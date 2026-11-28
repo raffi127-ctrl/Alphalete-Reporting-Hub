@@ -562,12 +562,18 @@ def sold_under_rules(log=print) -> List[dict]:
         date is payroll's spelling fix, not a move, and is skipped.
     Best-effort: an unreadable tab logs a NOTE and leaves the stretches.
     (11/28: the open end crashed this whole list from 11/25 -- every
-    picture and board fell back to the logins with a NOTE.)"""
+    picture and board fell back to the logins with a NOTE.)
+    ORDER: the tab's rows come FIRST -- real_seller takes the first rule that
+    matches, and one named sale beats a whole stretch (Carlos 11/28: "Jeems
+    Natesha Denise, this customer belongs to Eduardo. Written under
+    Esmeralda" -- whose login is Jacob's since 11/16). Payroll agrees: its
+    sync never adds a stretch row for a customer the tab already names."""
     from automations.nds_metrics.run import _parse_date
     from automations.vantura_payroll import run as VP
-    rules = [{"to": to, "from": _name_words(frm), "start": a, "end": b, "customer": [], "date": None,
-              "why": "stretch %s-%s" % (a.strftime("%m/%d"), b.strftime("%m/%d") if b else "on")}
-             for frm, to, a, b, _why in VP.SOLD_UNDER_PAYROLL]
+    stretches = [{"to": to, "from": _name_words(frm), "start": a, "end": b, "customer": [], "date": None,
+                  "why": "stretch %s-%s" % (a.strftime("%m/%d"), b.strftime("%m/%d") if b else "on")}
+                 for frm, to, a, b, _why in VP.SOLD_UNDER_PAYROLL]
+    rules: List[dict] = []
     try:
         from automations.recruiting_report.fill import open_by_key
         vals = open_by_key(VP.SHEET_ID).worksheet(VP.TRANSFERS_TAB).get_all_values()
@@ -581,7 +587,40 @@ def sold_under_rules(log=print) -> List[dict]:
     except Exception as e:  # noqa: BLE001
         log(f"[nds] rep order log: NOTE {type(e).__name__} reading the Payroll Transfers tab "
             f"({str(e)[:90]}) -- only the whole-stretch moves applied")
-    return rules
+    return rules + stretches
+
+
+def thread_pdf(shots: Dict[str, Path], today: dt.date, log=print, client=None,
+               dry: bool = False) -> Optional[Path]:
+    """Every rep's picture, one page each (by name), as ONE PDF in today's
+    NDS Metrics thread (#alphalete-gp-sales) -- Carlos 11/28: "Send all the
+    reps order log screenshot to alphaletegp on slack as well. Post them all
+    as a pdf in the nDS metrics thread". Posts only into a thread the
+    morning run opened (its state file); never opens one. `dry` = build the
+    PDF, post nothing. -> the PDF, or None when there is no thread."""
+    import json
+    from automations.nds_metrics import run as R
+    from automations.text_bundles import pdf as PDF
+    sp = R._state_path(today)
+    ts = (json.loads(sp.read_text()) or {}).get("ts") if sp.exists() else None
+    if not ts:
+        log(f"[nds] rep order log PDF: no NDS Metrics thread for {today} -- nothing posted")
+        return None
+    pages = [("Order Log — %s" % rep, "", [png]) for rep, png in sorted(shots.items())]
+    out = PDF.build(pages, R.OUT_DIR / ("NDS Rep Order Logs %s.pdf" % today.strftime("%m-%d-%Y")))
+    size = out.stat().st_size // 1024
+    if dry:
+        log(f"[nds] rep order log PDF: {len(pages)} page(s), {size} KB built -- dry, not posted")
+        return out
+    if client is None:
+        from automations.shared.slack_metrics_post import _client
+        client = _client()
+    client.files_upload_v2(
+        channel=R.CHANNEL[1], thread_ts=ts,
+        initial_comment=":clipboard: *Rep Order Logs* — all %d reps, %s" % (len(pages), today.strftime("%B %d")),
+        file_uploads=[{"file": str(out), "filename": out.name}])
+    log(f"[nds] rep order log PDF: {len(pages)} page(s), {size} KB -> NDS Metrics thread {ts}")
+    return out
 
 
 def real_seller(rules: Sequence[dict], rep: str, order_date, customer: str) -> str:

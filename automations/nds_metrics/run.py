@@ -2529,6 +2529,9 @@ def main(argv=None) -> int:
                     help="with --rep-shot: DM each rep THEIR OWN picture; KEY = the rep's name "
                          "words joined by '_' (jacob_ortega=U0ATXM9KYPM). Every KEY must match "
                          "exactly one rep or nothing is sent; reps with no KEY are skipped")
+    ap.add_argument("--thread-pdf", action="store_true",
+                    help="with --rep-shot: post every picture as ONE PDF into today's NDS Metrics "
+                         "thread (#alphalete-gp-sales; never opens a thread). With or without --dm")
     ap.add_argument("--dm-reps-dry", action="store_true",
                     help="with --rep-shot: log who would get which picture, send nothing "
                          "(covers --dm too)")
@@ -2628,9 +2631,19 @@ def main(argv=None) -> int:
                 everyone = sheet_all
             if str(a.dm_reps or "").strip().lower() == "sheet":
                 spec = sheet_spec
-        rc = ROL.send_shots(shots, today, everyone=everyone, spec=spec,
-                            daily=a.daily, dry=a.dm_reps_dry,
-                            lenient=str(a.dm_reps or "").strip().lower() == "sheet")
+        rc = 0
+        if everyone or spec or not a.thread_pdf:
+            rc = ROL.send_shots(shots, today, everyone=everyone, spec=spec,
+                                daily=a.daily, dry=a.dm_reps_dry,
+                                lenient=str(a.dm_reps or "").strip().lower() == "sheet")
+        if a.thread_pdf:
+            # Carlos 11/28: every picture as ONE PDF in today's NDS Metrics thread.
+            try:
+                if ROL.thread_pdf(shots, today, dry=a.dm_reps_dry) is None:
+                    rc = 1
+            except Exception as e:  # noqa: BLE001
+                print(f"[nds] rep order log PDF FAILED: {type(e).__name__}: {e}")
+                rc = 1
         print("=== done ===", flush=True)
         return rc
     only = set(a.only.split(",")) if a.only else None

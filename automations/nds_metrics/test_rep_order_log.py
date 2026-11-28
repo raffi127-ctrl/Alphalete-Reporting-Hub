@@ -728,10 +728,10 @@ class SoldUnder(unittest.TestCase):
         opened.assert_called_once_with(VP.SHEET_ID)
         book.worksheet.assert_called_once_with("Payroll Transfers")
         self.assertEqual([(r["to"], r["from"], r["start"], r["date"], r["customer"]) for r in rules],
-                         [("Jacob Isaiah Ortega", ["esmeralda", "gonzalez"], dt.date(2026, 11, 16), None, []),
-                          ("Jacob Isaiah Ortega", ["sebastian", "avellaneda"], None, dt.date(2026, 11, 11), []),
+                         [("Jacob Isaiah Ortega", ["sebastian", "avellaneda"], None, dt.date(2026, 11, 11), []),
                           ("Jacob Isaiah Ortega", ["aaron", "de", "la", "torre"], None, None,
-                           ["sundararaghandran", "viswanathan"])])
+                           ["sundararaghandran", "viswanathan"]),
+                          ("Jacob Isaiah Ortega", ["esmeralda", "gonzalez"], dt.date(2026, 11, 16), None, [])])
         with mock.patch.object(VP, "SOLD_UNDER_PAYROLL", stretch), \
                 mock.patch("automations.recruiting_report.fill.open_by_key", side_effect=RuntimeError("sheets down")):
             self.assertEqual(len(ROL.sold_under_rules(log=lambda *_a: None)), 1)       # the stretches survive a dead tab
@@ -748,7 +748,7 @@ class SoldUnder(unittest.TestCase):
         with mock.patch.object(VP, "SOLD_UNDER_PAYROLL", stretch), \
                 mock.patch("automations.recruiting_report.fill.open_by_key", return_value=book):
             rules = ROL.sold_under_rules(log=lambda *_a: None)
-        self.assertEqual([r["why"] for r in rules], ["stretch 11/16-on", "Payroll Transfers row 2"])
+        self.assertEqual([r["why"] for r in rules], ["Payroll Transfers row 2", "stretch 11/16-on"])
         rs = lambda rep, day, cust: ROL.real_seller(rules, rep, day, cust)
         self.assertEqual(rs("Esmeralda Gonzalez", dt.date(2026, 11, 27), "ANY B"), "Jacob Isaiah Ortega")
         self.assertEqual(rs("Esmeralda Gonzalez", dt.date(2027, 3, 1), "ANY B"), "Jacob Isaiah Ortega")
@@ -757,6 +757,87 @@ class SoldUnder(unittest.TestCase):
         self.assertEqual(rs("Stefany Michelle Zaldivar Justiniano", dt.date(2026, 11, 25), "MARIA R"),
                          "Yahir Uriel Lopez")
         self.assertEqual(rs("Stefany Michelle Zaldivar Justiniano", dt.date(2026, 11, 27), "DANIELA L"), "")
+
+    def test_one_named_sale_beats_the_logins_stretch(self):
+        """Carlos 11/28: "Jeems Natesha Denise, this customer belongs to Eduardo. Written under
+        Esmeralda" -- whose login is Jacob's from 11/16 on. The tab's row wins; her other sales stay Jacob's."""
+        from automations.vantura_payroll import run as VP
+        book = mock.Mock()
+        book.worksheet.return_value.get_all_values.return_value = [
+            ["Customer", "Sale Date", "From Rep", "To Rep"],
+            ["Jeems Natesha Denise", "", "Esmeralda Gonzalez", "Eduardo Alvarez"]]
+        stretch = [("Esmeralda Gonzalez", "Jacob Isaiah Ortega", dt.date(2026, 11, 16), None, "why")]
+        with mock.patch.object(VP, "SOLD_UNDER_PAYROLL", stretch), \
+                mock.patch("automations.recruiting_report.fill.open_by_key", return_value=book):
+            rules = ROL.sold_under_rules(log=lambda *_a: None)
+        rs = lambda cust: ROL.real_seller(rules, "Esmeralda Gonzalez", dt.date(2026, 11, 27), cust)
+        self.assertEqual(rs("JEEMS NATESHA D"), "Eduardo Alvarez")              # the export's short name
+        self.assertEqual(rs("Jeems Natesha Denise"), "Eduardo Alvarez")         # SaraPlus's full one
+        self.assertEqual(rs("SHARLENE I"), "Jacob Isaiah Ortega")
+        cols = Cols(self.HDR)
+        rows = [["Esmeralda Gonzalez", "11/27/2026", "JEEMS NATESHA D"], ["Esmeralda Gonzalez", "11/25/2026", "SHARLENE I"],
+                ["Eduardo Alvarez", "11/20/2026", "OWN C"], ["Jacob Isaiah Ortega", "11/25/2026", "LARUBYAN B"]]
+        out, moved = ROL.apply_sold_under(cols, rows, rules)
+        self.assertEqual([r[0] for r in out], ["Eduardo Alvarez", "Jacob Isaiah Ortega", "Eduardo Alvarez",
+                                               "Jacob Isaiah Ortega"])
+        self.assertEqual(moved, {("Esmeralda Gonzalez", "Eduardo Alvarez"): 1,
+                                 ("Esmeralda Gonzalez", "Jacob Isaiah Ortega"): 1})
+
+
+class ThreadPdf(unittest.TestCase):
+    """Carlos 11/28: "Post them all as a pdf in the nDS metrics thread"."""
+
+    def _shots(self, d):
+        from PIL import Image
+        shots = {}
+        for name, color in (("Yahir Uriel Lopez", "white"), ("Annett Climaco", "lightgrey")):
+            p = d / ("%s.png" % name.split()[0].lower())
+            Image.new("RGB", (900, 500), color).save(p)
+            shots[name] = p
+        return shots
+
+    def test_one_pdf_into_todays_thread(self):
+        import json
+        import tempfile
+        from pathlib import Path as _P
+        from automations.nds_metrics import run as R
+        d = _P(tempfile.mkdtemp())
+        (d / "thread.json").write_text(json.dumps({"ts": "1795.123", "posted": []}))
+        client, logs = mock.Mock(), []
+        with mock.patch.object(R, "_state_path", lambda _t: d / "thread.json"), mock.patch.object(R, "OUT_DIR", d):
+            out = ROL.thread_pdf(self._shots(d), dt.date(2026, 11, 28), log=logs.append, client=client)
+        self.assertEqual(out.name, "NDS Rep Order Logs 11-28-2026.pdf")
+        self.assertTrue(out.read_bytes().startswith(b"%PDF"))
+        kw = client.files_upload_v2.call_args.kwargs
+        self.assertEqual((kw["channel"], kw["thread_ts"]), ("C07J46MQNUX", "1795.123"))
+        self.assertIn("*Rep Order Logs*", kw["initial_comment"])
+        self.assertIn("all 2 reps", kw["initial_comment"])
+        self.assertEqual(kw["file_uploads"][0]["filename"], out.name)
+        self.assertIn("2 page(s)", logs[-1])
+
+    def test_no_thread_today_posts_nothing(self):
+        import tempfile
+        from pathlib import Path as _P
+        from automations.nds_metrics import run as R
+        d = _P(tempfile.mkdtemp())
+        client, logs = mock.Mock(), []
+        with mock.patch.object(R, "_state_path", lambda _t: d / "missing.json"), mock.patch.object(R, "OUT_DIR", d):
+            self.assertIsNone(ROL.thread_pdf(self._shots(d), dt.date(2026, 11, 28), log=logs.append, client=client))
+        client.files_upload_v2.assert_not_called()
+        self.assertIn("no NDS Metrics thread", logs[-1])
+
+    def test_dry_builds_but_does_not_post(self):
+        import json
+        import tempfile
+        from pathlib import Path as _P
+        from automations.nds_metrics import run as R
+        d = _P(tempfile.mkdtemp())
+        (d / "thread.json").write_text(json.dumps({"ts": "1795.123"}))
+        client = mock.Mock()
+        with mock.patch.object(R, "_state_path", lambda _t: d / "thread.json"), mock.patch.object(R, "OUT_DIR", d):
+            out = ROL.thread_pdf(self._shots(d), dt.date(2026, 11, 28), log=lambda *_a: None, client=client, dry=True)
+        self.assertTrue(out.exists())
+        client.files_upload_v2.assert_not_called()
 
 
 if __name__ == "__main__":
