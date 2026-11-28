@@ -109,6 +109,16 @@ the site's own words, nothing written.
 
 --preflight, --probe and --dry win over --fill --yes (so `lucy rerun
 vantura_nds_sara --probe` is safe: the registry's base_args are --fill --yes).
+
+SOLD UNDER SOMEONE ELSE'S LOGIN (Carlos 2026-11-28; transfers.py). Every
+live pass also follows the board workbook's 'Payroll Transfers' tab -- the
+one list payroll, the rep pictures and the revenue board read: a sale on a
+CLOSED day moves from the login's row to the real seller's row once, and the
+day being filled carries its moves inside SaraPlus's numbers. The tab's
+'Sales Board' column records each move (written first, so none is made
+twice).
+  lucy rerun vantura_nds_sara --transfers --dry   # what would move, no writes
+  lucy rerun vantura_nds_sara --transfers         # move now (no SaraPlus read)
 """
 from __future__ import annotations
 
@@ -122,6 +132,7 @@ from automations.icd_alerts import post as P
 from automations.shared import sale_hype as H
 from automations.shared import saraplus as SP
 from automations.vantura_nds_sara import config as CFG
+from automations.vantura_nds_sara import transfers as T
 from automations.vantura_orderlog_sales.run import FIRST_NAME_ALIASES
 from automations.vantura_slack_sales import run as R
 from automations.vantura_slack_sales import sara as S
@@ -982,6 +993,11 @@ def main(argv=None) -> int:
     ap.add_argument("--yes", action="store_true", help="actually write")
     ap.add_argument("--dry", "--dry-run", dest="dry", action="store_true",
                     help="never write, whatever else is passed")
+    ap.add_argument("--transfers", action="store_true",
+                    help="only move the 'Payroll Transfers' tab's sales on the board's "
+                         "closed days (plans unless --fill --yes); no SaraPlus read")
+    ap.add_argument("--no-transfers", action="store_true",
+                    help="leave the 'Payroll Transfers' tab out of this pass")
     a = ap.parse_args(argv)
 
     if a.passcode_mail or a.mail_query:
@@ -999,7 +1015,17 @@ def main(argv=None) -> int:
     write = bool(a.fill and a.yes and not a.probe and not a.dry)
     mode = ("PROBE" if a.probe else "WRITE" if write
             else "PLAN (dry)" if a.fill else "DRY REPORT")
+
+    # --- Payroll Transfers: closed days first (transfers.py) ----------------
+    if a.transfers:
+        _log("NDS Sales Board <- Payroll Transfers tab, %s" % ("WRITE" if write else "PLAN (dry)"))
+        T.sweep(None if a.no_transfers else T.load(log=_log), write=write, log=_log, now=now)
+        return 0
     _log("NDS Sales Board <- SaraPlus (source %s), %s, %s" % (a.source, R._md(day), mode))
+    xfer_ctx = None
+    if a.fill and not (a.probe or a.no_transfers):
+        xfer_ctx = T.load(log=_log)
+        T.sweep(xfer_ctx, write=write, log=_log, now=now)
 
     # --- the relay, unless the source is pinned away from it ----------------
     key, why, snap = None, "", None
@@ -1108,6 +1134,12 @@ def main(argv=None) -> int:
         _log("no column for %s on the board -- holding." % day.strftime("%A"))
         return EXIT_HOLD
 
+    # The day being filled carries its Payroll Transfers inside SaraPlus's
+    # numbers (a closed day was moved by the sweep above): set every pass,
+    # so the move stays. Recorded on the tab BEFORE the board write.
+    xfer = T.fill_moves(xfer_ctx, per_rep, day, g, board_rows, log=_log)
+    for xrow, xtext in sorted(xfer.items()):
+        _log("  [transfers] tab row %d %s -> %r" % (xrow, T.LEDGER, xtext))
     plan_rows, flags = plan(g, col, board_rows, per_rep, day=day)
     for f in flags:
         _log("  ! %s" % f)
@@ -1118,6 +1150,10 @@ def main(argv=None) -> int:
     if not write:
         _log("DRY RUN -- re-run with --fill --yes to write")
         return 0
+    if xfer and not T.write_ledger(xfer_ctx, xfer, log=_log):
+        _log("HOLDING -- the Payroll Transfers record could not be written first; "
+             "nothing written, the next pass retries")
+        return EXIT_HOLD
     if plan_rows:
         from automations.recruiting_report.fill import _retry
         _retry(ws.batch_update, batch_values(plan_rows))

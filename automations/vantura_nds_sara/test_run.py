@@ -420,8 +420,9 @@ class MainTest(unittest.TestCase):
              mock.patch.object(run, "load_board", return_value=(ws, g)), \
              mock.patch.object(CFG, "creds_status", return_value=creds), \
              mock.patch.object(run, "read_sara", self.read_mock), \
+             mock.patch.object(run.T, "load", return_value=None), \
              contextlib.redirect_stdout(out):
-            rc = run.main(argv)
+            rc = run.main(argv)   # (T.load patched: a test never reads the real Payroll Transfers tab)
         return rc, out.getvalue(), ws
 
     def rows(self):
