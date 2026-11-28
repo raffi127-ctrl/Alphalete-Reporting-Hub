@@ -56,8 +56,10 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import re
 import sys
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 try:
@@ -83,6 +85,19 @@ NEW_STARTS = "NEW STARTS"            # 'New Starts/Raf'
 TERMINATED = "TERMINATED"
 OFF_BOARD_MARK = "F"                 # Sunday Apps: off the board, not terminated
 ORDINAL = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th"}
+HOLD_FILE = Path(__file__).with_name("new_starts_hold.json")
+
+
+def held_names(monday: dt.date, path: Path = HOLD_FILE) -> Dict[str, str]:
+    """{normalized name: name} of the reps that stay New Starts on THIS roll
+    (Raf 2026-11-28, Zyon Wells: "technically starting monday, keep him on new
+    start sales board next week"). A hold counts only on its own roll_monday."""
+    try:
+        holds = json.loads(path.read_text(encoding="utf-8")).get("holds", [])
+    except FileNotFoundError:
+        return {}
+    return {_norm(base_name(h["name"])): h["name"].strip() for h in holds
+            if str(h.get("roll_monday", "")) == monday.isoformat()}
 
 
 def tab_title(prefix: str, sunday: dt.date) -> str:
@@ -188,9 +203,14 @@ def new_starts_box(values, start: int) -> Tuple[int, int, int]:
     return title, first, len(values)
 
 
-def plan(values, formulas, raw, monday: dt.date) -> Dict[str, object]:
+def plan(values, formulas, raw, monday: dt.date,
+         held: Optional[Dict[str, str]] = None) -> Dict[str, object]:
     """Everything the copy needs, read off LAST week's tab (values/formulas/raw
-    = formatted / FORMULA / UNFORMATTED_VALUE). Row numbers are the old tab's."""
+    = formatted / FORMULA / UNFORMATTED_VALUE). Row numbers are the old tab's.
+    held = held_names(): those stay New Starts one more week (box row kept,
+    Field Status not moved)."""
+    held = held_names(monday) if held is None else held
+    kept: List[str] = []
     lay = K.layout(values)
     nc = lay.name_col
     first, last = K.block_rows(values)
@@ -245,8 +265,11 @@ def plan(values, formulas, raw, monday: dt.date) -> Dict[str, object]:
             for c in range(c1, c2 + 1):
                 if _typed(formulas, r, c) and str(_cell(formulas, r, c)).strip():
                     cells[K.col_letter(c) + str(r)] = ""
-        # one week further in
-        nxt = next_status(_cell(values, r, fs_c), spelled) if fs_c and key else None
+        # one week further in -- not a held New Start: still his 1st week
+        if key in held:
+            kept.append(name.strip())
+        nxt = next_status(_cell(values, r, fs_c), spelled) \
+            if fs_c and key and key not in held else None
         if nxt:
             week, status = nxt
             cells[K.col_letter(fs_c) + str(r)] = status
@@ -274,6 +297,10 @@ def plan(values, formulas, raw, monday: dt.date) -> Dict[str, object]:
 
     # New Starts box: typed cells of its data rows go blank
     for r in range(ns_first, ns_last + 1) if ns_title else ():
+        if _norm(base_name(_cell(values, r, nc))) in held:
+            if str(_cell(values, r, nc)).strip() not in kept:
+                kept.append(str(_cell(values, r, nc)).strip())
+            continue
         for c, v in enumerate(values[r - 1], 1):
             if str(v).strip() and _typed(formulas, r, c):
                 cells[K.col_letter(c) + str(r)] = ""
@@ -295,6 +322,7 @@ def plan(values, formulas, raw, monday: dt.date) -> Dict[str, object]:
 
     return {"cells": cells, "delete": delete, "terminated": terminated,
             "off_board": off_board, "renames": renames, "missing": missing, "history_row": hist,
+            "kept_new_starts": sorted(set(kept)),
             "history_line": line, "first": first, "last": last, "name_col": nc}
 
 
@@ -692,6 +720,7 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
         print("    renamed (%d): %s" % (len(p["renames"]), "; ".join(
             "%s -> %s" % kv for kv in p["renames"].items()) or "-"))
         print("    New Starts not on the board: %s" % (", ".join(p["missing"]) or "-"))
+        print("    kept as New Starts one more week: %s" % (", ".join(p["kept_new_starts"]) or "-"))
         print("  PREVIEW -- nothing written (--apply writes)")
         return 0, []
     p = roll_board(sh, old_board, new_board, monday, tabs[old_board])
@@ -702,6 +731,9 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
     if p.get("off_board"):
         notes.append("Off the board with F, not terminated: " + ", ".join(p["off_board"]))
         print("    " + notes[-1])
+    if p.get("kept_new_starts"):
+        notes.append("Kept as New Starts one more week (new_starts_hold.json): "
+                     + ", ".join(p["kept_new_starts"]))
     if p["missing"]:
         notes.append("New Starts not on the board (not added): " + ", ".join(p["missing"]))
         print("    ! " + notes[-1])

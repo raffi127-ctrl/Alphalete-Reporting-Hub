@@ -319,5 +319,43 @@ class ClosedWeekSync(unittest.TestCase):
         self.assertIsNone(apps)
 
 
+class HeldNewStart(unittest.TestCase):
+    """Raf 2026-11-28: Zyon Wells starts Monday -- stays a New Start one more week."""
+
+    def _grid(self):
+        grid = [["", "", "", "MON", "", "", "SUN", "", "", "FIELD STATUS"],
+                ["", "#", "WE 11/23 - 11/29", "Apps", "Int", "Roll Call",
+                 "Apps", "Int", "Roll Call", ""],
+                ["", 1, "Zyon Wells", "1", "", "", "", "", "", "1st Wk"],
+                ["", 2, "Ana Other", "1", "", "", "", "", "", "1st Wk"],
+                ["", "", "TOTALS", "", "", "", "", "", "", ""],
+                ["", "", "New Starts/Raf", "", "", "", "", "", "", ""],
+                ["", "", "Zyon Wells", "Willie", "", "", "", "", "", ""],
+                ["", "", "Ana Other", "Willie", "", "", "", "", "", ""]]
+        return grid
+
+    def test_held_rep_keeps_box_row_and_first_week(self):
+        g = self._grid()
+        p = W.plan(g, g, g, dt.date(2026, 11, 30), held={"ZYON WELLS": "Zyon Wells"})
+        self.assertEqual(p["kept_new_starts"], ["Zyon Wells"])
+        self.assertNotIn("Zyon Wells", p["renames"])
+        self.assertNotIn("J3", p["cells"])          # Field Status stays 1st Wk
+        self.assertEqual(p["cells"].get("J4"), "2nd Wk")
+        self.assertNotIn("D7", p["cells"])          # his box row is not emptied
+        self.assertEqual(p["cells"].get("D8"), "")  # the others still are
+
+    def test_hold_counts_only_on_its_monday(self):
+        import json, tempfile, os
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "h.json"
+            f.write_text(json.dumps({"holds": [{"name": "Zyon Wells",
+                                                "roll_monday": "2026-11-30"}]}))
+            self.assertEqual(W.held_names(dt.date(2026, 11, 30), f), {"ZYON WELLS": "Zyon Wells"})
+            self.assertEqual(W.held_names(dt.date(2026, 12, 7), f), {})
+
+    def test_real_hold_file_reads(self):
+        self.assertIn("ZYON WELLS", W.held_names(dt.date(2026, 11, 30)))
+
 if __name__ == "__main__":
     unittest.main()

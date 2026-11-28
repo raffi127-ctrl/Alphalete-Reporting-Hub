@@ -1,0 +1,10 @@
+{
+  "_note": "Reps the Monday week roll leaves as NEW STARTS for one more week: their row in the New Starts box is not emptied and their board row stays '1st Wk' (no '(Wk 2)', no Entry Level). Each hold only counts on the roll of its 'roll_monday'; after that it does nothing and can be deleted. Code: week_roll.py held_names().",
+  "holds": [
+    {
+      "name": "Zyon Wells",
+      "roll_monday": "2026-11-30",
+      "why": "Raf 2026-11-28 (Slack): technically starts Monday 11/30, keep him on the new start sales board next week"
+    }
+  ]
+}
