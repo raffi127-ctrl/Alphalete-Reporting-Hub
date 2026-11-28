@@ -18203,8 +18203,8 @@
   },
   "install_nds_sale_revenue_agent": {
    "on_scheduler": false,
-   "_note": "One-shot installer for com.alphalete.nds-sale-revenue on Lucy 2: deploy/nds_sale_revenue.sh -> automations.nds_metrics.sale_revenue --publish every 5 minutes (StartInterval 300), silent outside 10am-12:20am. Writes the hidden 'NDS Revenue Today' tab only (nothing posted); the text shows the $ once icd_alerts/vantura_revenue.ENABLED is True. Log: `logtail nds-sale-revenue-<YYYY-MM-DD>`.",
-   "display_name": "Install NDS sale revenue agent (every 5 min)",
+   "_note": "One-shot installer for com.alphalete.nds-sale-revenue on Lucy 2: deploy/nds_sale_revenue.sh -> automations.nds_metrics.sale_revenue --publish every 2 minutes (StartInterval 120; Carlos 11/28 'every 2 minutes instead of 5'), silent outside 10am-12:20am. Writes the hidden 'NDS Revenue Today' tab only (nothing posted); the text shows the $ (icd_alerts/vantura_revenue.ENABLED = True since Carlos's OK 11/28). Log: `logtail nds-sale-revenue-<YYYY-MM-DD>`.",
+   "display_name": "Install NDS sale revenue agent (every 2 min)",
    "source_type": "none",
    "data_sources": [],
    "command": [

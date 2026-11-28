@@ -8,7 +8,7 @@ leaders text chain. i could be in the () like this - (2NL, $800)" and "go
 based off of where they're working / where there knocks are coming from for
 the day" (footprint.py).
 
-So nothing here posts any more. Every 5 minutes on LUCY 2 this reads the
+So nothing here posts any more. Every 2 minutes on LUCY 2 this reads the
 day's orders off NDS SaraPlus's wireless order report (one row per line:
 "Smartphone" = a new phone that ships, or BYOD; the plan; port / new number /
 upgrade), prices every line the way the revenue board does, and writes one
@@ -30,11 +30,13 @@ THE TAB (A1:I<n>, rewritten whole each check): Day | SaraPlus Name |
 Footprint | Phone Lines | Revenue | Orders | Port Rate | Air Rate | Updated.
 'Phone Lines' = the port / BYOD / new-number lines priced, so the text can
 add Port Rate for each NL the report does not show yet (a sale texts within
-~2 minutes, this checks every 5). One row per login with an order today AND
+~2 minutes, this checks every 2). One row per login with an order today AND
 per login on today's relay without one (its footprint, $0), plus a '*' row
 with the out-of-footprint rates for anyone else.
 
-Runs every 5 minutes on LUCY 2 (com.alphalete.nds-sale-revenue,
+Runs every 2 minutes on LUCY 2 (com.alphalete.nds-sale-revenue, StartInterval 120 --
+Carlos 11/28 "every 2 minutes instead of 5"; a check takes ~1 minute and launchd
+never starts one while another runs;
 deploy/nds_sale_revenue.sh --publish); a check does nothing outside 10am-
 12:20am. It keeps its own copy of the report (sale_revenue_feed.html), never
 nds_wireless_<date>.html, which the revenue board replays as the morning feed.

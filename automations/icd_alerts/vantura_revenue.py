@@ -5,7 +5,7 @@ it in the text chain in the a players and leaders text chain. i could be in
 the () like this - (2NL, $800)".
 
 Lucy 2 prices every order of the day off SaraPlus's wireless order report
-every 5 minutes (nds_metrics.sale_revenue) and writes one row per SaraPlus
+every 2 minutes (nds_metrics.sale_revenue) and writes one row per SaraPlus
 login to the hidden 'NDS Revenue Today' tab on the Vantura Master: its
 footprint (where the rep knocks today -- Raf's Ownerville = in footprint),
 the phone lines it priced and their $ (new phone / BYOD / new number /
@@ -14,7 +14,7 @@ that tab when the standings text is built and gives each row of the text:
 
     $ = the login's priced $
       + Port Rate x the text's NL the report has not shown yet
-        (the text goes out ~2 minutes after a sale; the report is read every 5)
+        (the text goes out ~2 minutes after a sale; the report is read every 2)
       + Air Rate x the text's Air (Air is not on that report)
 
 A login the tab does not have yet gets the '*' row (out of footprint).

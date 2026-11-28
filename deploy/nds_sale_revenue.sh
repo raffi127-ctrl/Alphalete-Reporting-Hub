@@ -4,7 +4,8 @@
 # this - (2NL, $800)"). Prices the day's orders off SaraPlus's order report
 # and writes the hidden 'NDS Revenue Today' tab on the Vantura Master, which
 # Lucy 1's standings text reads (icd_alerts/vantura_revenue.py). Nothing is
-# posted anywhere. Fired by launchd on LUCY 2 every 5 minutes
+# posted anywhere. Fired by launchd on LUCY 2 every 2 minutes (Carlos 11/28:
+# "can lucy check every 2 minutes instead of 5"; launchd never overlaps a run)
 # (com.alphalete.nds-sale-revenue); silent outside 10am-12:20am.
 #
 # See automations/nds_metrics/sale_revenue.py.
