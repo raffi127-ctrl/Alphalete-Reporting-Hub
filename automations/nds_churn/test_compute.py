@@ -285,14 +285,30 @@ class Compute(unittest.TestCase):
             VF.U_FORMULA.format(r=2, **cols))
 
     def test_is_byod_on_pending_lines(self):
-        # plan set: it decides. plan 'Pending' / blank: the device decides.
-        self.assertTrue(C.is_byod({"wireless_ip": "BYOD", "device": "iPhone 18 Pro - 256GB - Black"}))
-        self.assertFalse(C.is_byod({"wireless_ip": "Next36 w/o Next Up", "device": "XT2215-1"}))
+        # The device decides (Tableau's rule, 11/28); the plan only when there is no device.
+        self.assertFalse(C.is_byod({"wireless_ip": "BYOD", "device": "iPhone 18 Pro - 256GB - Black"}))
+        self.assertTrue(C.is_byod({"wireless_ip": "Next36 w/o Next Up", "device": "XT2215-1"}))
         self.assertTrue(C.is_byod({"wireless_ip": "Pending", "device": "XT2215-1"}))
         self.assertTrue(C.is_byod({"wireless_ip": "", "device": "SM-G991U BYO"}))
         self.assertTrue(C.is_byod({"wireless_ip": "Pending", "device": "iPhone 8 Plus (A1864)"}))
         self.assertFalse(C.is_byod({"wireless_ip": "Pending", "device": "Galaxy A17 5G - 128GB - Black"}))
         self.assertFalse(C.is_byod({"wireless_ip": "", "device": ""}))
+
+    def test_is_byod_goes_by_the_phone_like_tableau(self):
+        # Carlos 2026-11-28, Tableau's Non-BYOD 0-30 = 31/233 vs ours 25/228. New phones
+        # with 'BYOD' in the plan field are NOT BYODs; a customer's own phone on a Next36
+        # plan IS one (the deposit paid Kenny Nguyen's 11/16 line as 'BYOD - Port' $188).
+        beth = ["Galaxy S26 Ultra - 256GB - Sky Blue", "Galaxy S26+ - 256GB - Sky Blue",
+                "Galaxy S26+ - 256GB - Cobalt Violet", "iPhone 18 Pro - 256GB - Burgundy"]
+        for dev in beth + ["Galaxy A17 5G - 128GB - Black"]:             # Beth Childs, Vanessa Medina
+            self.assertFalse(C.is_byod({"wireless_ip": "BYOD", "device": dev, "package": "AT&T Premium 2.0"}), dev)
+        self.assertTrue(C.is_byod({"wireless_ip": "Next36 w/ Next Up Anytime",
+                                   "device": "iPhone 16 Pro (A3083)"}))   # Kenny Nguyen
+        self.assertTrue(C.is_byod({"wireless_ip": "Next36", "device": "BYOD"}))
+        # no device text: the plan field (or the package) still decides
+        self.assertTrue(C.is_byod({"wireless_ip": "BYOD", "device": ""}))
+        self.assertFalse(C.is_byod({"wireless_ip": "Next36 w/o Next Up", "device": ""}))
+        self.assertTrue(C.is_byod({"wireless_ip": "", "device": "", "package": "BYOD Unlimited"}))
 
     def test_counts_as_order(self):
         by = {l["customer"]: l for l in self.lines}

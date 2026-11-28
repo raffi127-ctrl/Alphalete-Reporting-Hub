@@ -138,22 +138,27 @@ def product_of(label: str) -> Optional[str]:
 
 
 def is_byod(rec: dict) -> bool:
-    """BYOD = the customer's own phone. The Wireless Installment Plan says so
-    once a line is active ('BYOD' vs 'Next36 ...'); until then it reads
-    'Pending' or blank, so a pending line is judged by its Device
-    Description: a bare model code ('XT2215-1', 'SM-G991U BYO', 'iPhone 8
-    Plus (...)') is the customer's phone, a retail name with ' - <size> -
-    <colour>' ('iPhone 18 Pro - 256GB - Black') is a financed new one.
-    Checked 2026-11-10 against all 130 active phone lines: the device rule
-    agreed with the plan field on every one."""
-    ip = str(rec.get("wireless_ip") or "").strip().upper()
-    blob = " ".join(str(rec.get(k) or "") for k in ("package", "device")).upper()
-    if "BYOD" in ip or "BYOD" in blob:
-        return True
-    if ip and ip != "PENDING":
-        return False                      # a financing plan: a new device
+    """BYOD = the customer's own phone, judged the way Smart Circle's Tableau
+    judges it -- by the PHONE (Carlos 2026-11-28: "lets mark those like
+    tableau has them"). The Device Description decides: 'BYOD' or a bare
+    model code ('XT2215-1', 'SM-G991U BYO', 'iPhone 8 Plus (...)') is the
+    customer's phone; a retail name with ' - <size> - <colour>' ('iPhone 18
+    Pro - 256GB - Black') is a new phone from AT&T. Only a line with no
+    device text falls back to the Wireless Installment Plan ('BYOD' vs
+    'Next36 ...'; 'Pending' until the line is active) or the package.
+
+    Until 11/28 the plan field came FIRST and the device only judged pending
+    lines. That day Tableau's Non-BYOD 0-30 read 31/233 and ours 25/228:
+    Beth Childs (4 new Galaxy S26 / iPhone 18 Pro) and Vanessa Medina (2 new
+    Galaxy A17) carried 'BYOD' in the plan field (paid in full, likely),
+    and Kenny Nguyen's own phone carried a Next36 plan -- the deposit paid
+    that line as 'BYOD - Port' $188. By the device every line splits exactly
+    as Tableau's view (Non-BYOD 31/233, BYOD 10/138)."""
     dev = str(rec.get("device") or "").strip()
-    return bool(dev) and " - " not in dev
+    if dev:
+        return "BYOD" in dev.upper() or " - " not in dev
+    ip = str(rec.get("wireless_ip") or "").strip().upper()
+    return "BYOD" in ip or "BYOD" in str(rec.get("package") or "").upper()
 
 
 # ------------------------------------------------------------------ load ----

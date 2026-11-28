@@ -199,9 +199,13 @@ def _rec(prod="WIRELESS", tn="port", device="iPhone 18 Pro - 256GB - Black", pac
 class Kinds(unittest.TestCase):
     def test_what_sold(self):
         self.assertEqual(RX.line_kind(_rec()), "new phone")                          # financed, ported
-        self.assertEqual(RX.line_kind(_rec(wip="BYOD")), "byod")                    # the plan says so
+        self.assertEqual(RX.line_kind(_rec(wip="BYOD", device="SM-S928U")), "byod")  # own phone, plan says so too
         self.assertEqual(RX.line_kind(_rec(device="XT2215-1")), "byod")             # pending: bare model = own phone
-        self.assertEqual(RX.line_kind(_rec(wip="Next36 w/o Next Up", device="SM-G991U")), "new phone")  # a plan beats the device rule
+        # The PHONE decides, as on Tableau (Carlos 11/28): a new phone with 'BYOD' in the plan
+        # field is a new phone (Beth Childs); an own phone on a Next36 plan is a BYOD (Kenny
+        # Nguyen -- the deposit paid it 'BYOD - Port' $188).
+        self.assertEqual(RX.line_kind(_rec(wip="BYOD")), "new phone")
+        self.assertEqual(RX.line_kind(_rec(wip="Next36 w/o Next Up", device="SM-G991U")), "byod")
         self.assertEqual(RX.line_kind(_rec(prod="AIR", tn="", wt="Unknown", package="AT&T Internet Air")), "air")
         self.assertEqual(RX.line_kind(_rec(tn="new", wt="Wearable", device="Apple Watch Ultra 2")), "device")
         self.assertEqual(RX.line_kind(_rec(tn="new")), "new number")
@@ -220,9 +224,10 @@ class Pricing(unittest.TestCase):
     def test_deposit_rates(self):
         self.assertEqual(RX.board_line_price(_rec(), RATES), 213)
         self.assertEqual(RX.board_line_price(_rec(ifoof="IF"), RATES), 193)
-        self.assertEqual(RX.board_line_price(_rec(wip="BYOD"), RATES), 188)
-        self.assertEqual(RX.board_line_price(_rec(wip="BYOD", ifoof="IF"), RATES), 168)
-        self.assertEqual(RX.board_line_price(_rec(wip="BYOD", tn="new"), RATES), 25)     # own phone, new number
+        self.assertEqual(RX.board_line_price(_rec(wip="BYOD", device="SM-S928U"), RATES), 188)
+        self.assertEqual(RX.board_line_price(_rec(wip="BYOD", device="SM-S928U", ifoof="IF"), RATES), 168)
+        self.assertEqual(RX.board_line_price(_rec(wip="BYOD", device="SM-S928U", tn="new"), RATES), 25)  # own phone, new number
+        self.assertEqual(RX.board_line_price(_rec(wip="BYOD"), RATES), 213)              # a new phone, whatever the plan says
         self.assertEqual(RX.board_line_price(_rec(tn="new"), RATES), 25)
         self.assertEqual(RX.board_line_price(_rec(tn="upgrade"), RATES), 30)
         self.assertEqual(RX.board_line_price(_rec(tn="new", wt="Wearable"), RATES), 25)
@@ -242,7 +247,7 @@ class Breakdown(unittest.TestCase):
     def test_apps_and_the_payout_variables(self):
         cols = R.Cols(self.HDR)
         rows = [self._row("Ana Lopez", "11/9/2026", "DSI1"),                                   # new phone, Extra
-                self._row("Ana Lopez", "11/9/2026", "DSI1", wip="BYOD", pkg="AT&T Premium 2.0"),  # BYOD, Premium
+                self._row("Ana Lopez", "11/9/2026", "DSI1", wip="BYOD", dev="SM-S928U", pkg="AT&T Premium 2.0"),  # BYOD, Premium
                 self._row("Ana Lopez", "11/9/2026", "DSI1", dev="XT2215-1", pkg="AT&T Value 2.0"),  # BYOD by device, Value
                 self._row("Ana Lopez", "11/10/2026", "DSI2", wip="Next36 w/ Next Up Anytime"),  # new phone + Next Up
                 self._row("Ana Lopez", "11/10/2026", "DSI2", tn="new", wt="Wearable", dev="Apple Watch"),  # device: not an app
