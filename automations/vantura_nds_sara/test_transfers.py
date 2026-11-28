@@ -179,11 +179,32 @@ class SweepPlanTest(unittest.TestCase):
     def test_a_formula_cell_is_not_written(self):
         g = week_board()
         f = [list(r) for r in g]
-        f[ROW["Eduardo Alvarez"] - 1][FRI_COL - 1] = "=IFERROR(INDEX(WeekData!$E$2:$E$5000,1))"
+        f[ROW["Jacob Ortega"] - 1][FRI_COL - 1] = "=IFERROR(INDEX(WeekData!$E$2:$E$5000,1))"
         cells, ledger, _ = plan(g=g, formulas=f)
         self.assertNotIn((ROW["Eduardo Alvarez"], FRI_COL), cells)
         self.assertNotIn((ROW["Jacob Ortega"], FRI_COL), cells)
         self.assertEqual(ledger[7], "Fri 11/27: not moved -- a Friday cell there is a formula")
+        # a To cell whose formula SHOWS a number is not written over either
+        g2 = week_board(Eduardo_Alvarez={"Friday": "3"})
+        f2 = [list(r) for r in g2]
+        f2[ROW["Eduardo Alvarez"] - 1][FRI_COL - 1] = "=IFERROR(INDEX(WeekData!$E$2:$E$5000,1))"
+        cells2, ledger2, _ = plan(g=g2, formulas=f2)
+        self.assertNotIn((ROW["Eduardo Alvarez"], FRI_COL), cells2)
+        self.assertEqual(ledger2[7], "Fri 11/27: not moved -- a Friday cell there is a formula")
+
+    def test_a_saturday_to_cell_still_on_its_formula_takes_the_sale(self):
+        # Carlos 11/28: Amira Salas, rung Saturday under Rocco's login, is Fernando's. The fill
+        # wrote Rocco's Saturday 1 over its WeekData formula; Fernando's still shows nothing.
+        sun = dt.date(2026, 11, 29)
+        g = board({"Rocco Dichiara": {"Saturday": "1"}, "Fernando Salazar": {"Saturday": ""}})
+        f = [list(r) for r in g]
+        f[5][9] = "=IFERROR(INDEX(WeekData!$G$2:$G$5000,MATCH($B6,WeekData!$B$2:$B$5000,0)))"
+        vals = tab(["Amira Salas", "", "Rocco Dichiara", "Fernando Salazar"])
+        lines = [OL_HDR, ["11/29/2026", "11/28/2026", "Rocco Casen Dichiara", "1", "Amira Salas",
+                          "iPhone 17 Pro - 256GB - Deep Blue", "Port", "AT&T Premium 2.0"]]
+        cells, ledger, _ = plan(tab_vals=vals, g=g, target=sun, formulas=f, lines=lines)
+        self.assertEqual(cells, {(5, 10): 0, (6, 10): 1})
+        self.assertEqual(ledger[2], "Sat 11/28: moved 1 Rocco Dichiara -> Fernando Salazar")
 
     def test_no_row_for_the_to_rep_waits_without_rewriting_the_tab(self):
         vals = [list(r) for r in TAB]

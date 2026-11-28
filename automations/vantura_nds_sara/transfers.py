@@ -222,8 +222,12 @@ def plan_sweep(rules: List[dict], by_rule: Dict[int, List[dict]], g,
       ledger  {tab row: new text}       'Sales Board' cells whose text changes
       notes   [str]                     one log line per decision
     `rows` = vantura_slack_sales.campaign_rows(g, "B2B"); `key_of` =
-    run.board_key; `formulas` = the board grid rendered as FORMULA (a cell
-    holding a formula is never written) or None."""
+    run.board_key; `formulas` = the board grid rendered as FORMULA or None.
+    A formula is never written over, with ONE exception: the To rep's cell
+    when its formula shows nothing. The Saturday / Sunday cells are WeekData
+    formulas until a rep sells, and the fill itself writes over them then
+    (Carlos 11/28: Amira Salas, rung Saturday under Rocco's login, is
+    Fernando's -- Fernando's Saturday cell was still the formula)."""
     from automations.vantura_slack_sales import run as R
     cells: Dict[Tuple[int, int], int] = {}
     ledger: Dict[int, str] = {}
@@ -294,7 +298,9 @@ def plan_sweep(rules: List[dict], by_rule: Dict[int, List[dict]], g,
                 if fk == to_key:
                     parts.append("nothing to move -- already on %s's row" % disp(to_key))
                     continue
-                if _is_formula(formulas, fr, col) or _is_formula(formulas, tr, col):
+                to_shows = str(R._cell(g, tr, col)).strip()
+                if _is_formula(formulas, fr, col) or (
+                        _is_formula(formulas, tr, col) and to_shows not in ("", "0")):
                     parts.append("not moved -- a %s cell there is a formula" % day.strftime("%A"))
                     continue
                 have = now_val(fr, col)
