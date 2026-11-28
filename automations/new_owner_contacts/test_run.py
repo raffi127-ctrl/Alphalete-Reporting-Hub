@@ -155,5 +155,29 @@ class ShotTest(unittest.TestCase):
             self.assertIsNone(R.tracker_shot(object(), "Hasan Salame", "Fiber"))
 
 
+class FirstSaleForTest(unittest.TestCase):
+    """Nelrose's subject said NDS for owners who sell fiber (Kareem, Jaden
+    11/2026): the first sale is looked up in BOTH order logs."""
+    D = dt.date
+
+    def test_found_in_the_other_log(self):
+        w = {"name": "Jaden Prevost", "program": "NDS"}
+        firsts = {"Fiber": {"jaden prevost": self.D(2026, 11, 24)}, "NDS": {}}
+        self.assertEqual(R.first_sale_for(w, firsts),
+                         (self.D(2026, 11, 24), "Fiber"))
+
+    def test_earliest_across_logs(self):
+        w = {"name": "Kareem Abdul Sultan", "program": "NDS"}
+        firsts = {"Fiber": {"kareem abdul sultan": self.D(2026, 11, 26)},
+                  "NDS": {"kareem abdul sultan": self.D(2026, 11, 25)}}
+        self.assertEqual(R.first_sale_for(w, firsts),
+                         (self.D(2026, 11, 25), "NDS"))
+
+    def test_no_sale_keeps_mail_program(self):
+        w = {"name": "A B", "program": "Fiber"}
+        self.assertEqual(R.first_sale_for(w, {"Fiber": {}, "NDS": {}}),
+                         (None, "Fiber"))
+
+
 if __name__ == "__main__":
     unittest.main()

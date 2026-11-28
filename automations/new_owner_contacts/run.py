@@ -15,6 +15,13 @@ split it in two:
     New Owners tab is the filter (Eve 2026-10-24: it was the Org Tree first).
     A row Eve marked Skip does not count.
 
+  Eve, 2026-11-28 — after Raf asked why Kareem Abdul Sultan (under Austin
+  Eldredge) and Jaden Prevost (under Chan Park) got no message: "prende el
+  aviso para que avise de todos los nuevos owners en la campaña, no solo los
+  de nuestra org". So EVERY owner in a Nelrose onboarding mail is watched now
+  (ALL_ONBOARDINGS); the New Owners tab still adds the rows that never had a
+  mail (Hasan, Algemar, Vincent).
+
 WHERE THE DATA COMES FROM (both land in raffi127, read over IMAP like
 fiber_owners_distro):
   Nelrose Lizada (nlizada@thesmartcircle.com), one mail per new owner:
@@ -78,6 +85,12 @@ WEEKLY_SUBJECT = "Participants"
 LOOKBACK_DAYS = 45      # how far back to read onboarding mails each pass
 ORG_RECHECK_DAYS = 30   # an onboarding not on New Owners is re-checked this long (Eve may add the row late)
 SALES_WINDOW_DAYS = 14  # order-log window read for first sales
+# Eve 2026-11-28: every onboarding is watched, not only New Owners rows.
+ALL_ONBOARDINGS = True
+# An owner picked up AFTER they started selling (the day ALL_ONBOARDINGS went
+# on, or a mail read late) is still news if the first sale is this recent;
+# older than this = they were already selling, recorded with no DM.
+FRESH_DAYS = 7
 EVE_USER_ID = "U088E2KJEV8"           # --preview-shot goes to Eve, never Raf
 
 # The picture under the DM (Raf 2026-11-24: "can we also have it take a small
@@ -291,6 +304,23 @@ def first_orders(text: str, owner_headers=("Owner Name",),
         if key not in out or d < out[key]:
             out[key] = d
     return out
+
+
+def first_sale_for(w: dict, firsts: Dict[str, Dict[str, dt.date]],
+                   aliases: Optional[dict] = None) -> Tuple[Optional[dt.date], str]:
+    """(earliest order, program it was in) across every order log pulled, or
+    (None, the owner's mail program). Pure — tested."""
+    names = [w["name"]]
+    if aliases:
+        from automations.focus_office_att.aliases import get_search_candidates
+        names += list(get_search_candidates(w["name"], aliases))
+    best: Tuple[Optional[dt.date], str] = (None, w.get("program", ""))
+    for prog, got in firsts.items():
+        for n in names:
+            day = got.get(norm_name(n))
+            if day is not None and (best[0] is None or day < best[0]):
+                best = (day, prog)
+    return best
 
 
 def message(w: dict, sale_day: dt.date) -> str:
@@ -684,12 +714,18 @@ def run(*, apply: bool, skip_sales: bool = False) -> int:
         if key in watch:
             watch[key]["phone"] = watch[key].get("phone") or phone_for(ob["email"], ob["owner"], ob.get("phone", ""))
             continue
-        if in_org(ob["owner"], tree, aliases):
+        if ALL_ONBOARDINGS or in_org(ob["owner"], tree, aliases):
+            # 'late' = the mail is older than the normal sales window, so the
+            # owner may have sold before this pass ever saw them: judged
+            # against the whole look-back, DM'd only if the first sale is fresh.
+            # A key in `pending` was seen before as 'not ours' -> also late.
+            late = (key in pending or
+                    (today - dt.date.fromisoformat(ob["date"])).days > SALES_WINDOW_DAYS)
             watch[key] = {"name": ob["owner"], "email": ob["email"],
                           "company": ob["company"], "program": ob["program"],
                           "onboarded": ob["date"], "added": today.isoformat(),
                           "phone": phone_for(ob["email"], ob["owner"], ob.get("phone", "")),
-                          "seeded": first_run}
+                          "seeded": first_run, "late": late and not first_run}
             pending.pop(key, None)
             print(f"  watching {ob['owner']} ({ob['program']}, onboarded {ob['date']})")
         else:
@@ -727,23 +763,27 @@ def run(*, apply: bool, skip_sales: bool = False) -> int:
     if open_watch and not skip_sales:
         # A seeded owner is judged against the whole look-back, so an order
         # from before the watch existed can't later read as a 'first' sale.
-        seeding = any(w.get("seeded") for w in open_watch.values())
-        firsts = pull_first_orders({w["program"] for w in open_watch.values()},
+        seeding = any(w.get("seeded") or w.get("late") for w in open_watch.values())
+        # BOTH order logs, always: Nelrose's subject says "AT&T NDS" on owners
+        # whose body says RES-ATT and who sell fiber (Kareem Abdul Sultan,
+        # Jaden Prevost, 11/2026), so the mail's program can't pick the log.
+        firsts = pull_first_orders({"Fiber", "NDS"},
                                    days=LOOKBACK_DAYS if seeding else SALES_WINDOW_DAYS)
         for key, w in sorted(open_watch.items()):
-            got = firsts.get(w["program"], {})
-            day = got.get(norm_name(w["name"]))
-            if day is None and aliases:
-                from automations.focus_office_att.aliases import get_search_candidates
-                for cand in get_search_candidates(w["name"], aliases):
-                    day = day or got.get(norm_name(cand))
+            day, prog = first_sale_for(w, firsts, aliases)
             if day is None:
                 print(f"  {w['name']}: no sale yet")
                 continue
             w["first_sale"] = day.isoformat()
+            w["program"] = prog
             if w.get("seeded"):
                 w["dm"] = "skipped: already selling when the watch started"
                 print(f"  {w['name']}: already selling at setup ({day}) - no DM")
+                continue
+            if w.get("late") and (today - day).days > FRESH_DAYS:
+                w["dm"] = f"skipped: first sale {day} was before Lucy watched them"
+                print(f"  {w['name']}: first sale {day}, older than "
+                      f"{FRESH_DAYS}d when first watched - no DM")
                 continue
             text = message(w, day)
             if not apply:
@@ -758,6 +798,7 @@ def run(*, apply: bool, skip_sales: bool = False) -> int:
         for w in open_watch.values():         # judged once: from now on a sale is news
             if not w.get("first_sale"):
                 w["seeded"] = False
+                w["late"] = False
     elif not open_watch:
         print("nobody waiting on a first sale")
 
