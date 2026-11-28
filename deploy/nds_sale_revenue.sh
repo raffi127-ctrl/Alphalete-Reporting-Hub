@@ -1,10 +1,11 @@
 #!/bin/bash
-# Each new NDS (AT&T) order priced and posted in #alphalete-gp-sales a few
-# minutes after the sale (Carlos 2026-11-28: "make her post the revenue
-# generated"). Fired by launchd on LUCY 2 every 5 minutes
+# Every rep's NDS (AT&T) $ for the day, for Carlos's live sales TEXT
+# (Carlos 2026-11-28: "i would want it in the text chain ... in the () like
+# this - (2NL, $800)"). Prices the day's orders off SaraPlus's order report
+# and writes the hidden 'NDS Revenue Today' tab on the Vantura Master, which
+# Lucy 1's standings text reads (icd_alerts/vantura_revenue.py). Nothing is
+# posted anywhere. Fired by launchd on LUCY 2 every 5 minutes
 # (com.alphalete.nds-sale-revenue); silent outside 10am-12:20am.
-#
-#   bash deploy/nds_sale_revenue.sh --baseline   # remember today's orders, post nothing
 #
 # See automations/nds_metrics/sale_revenue.py.
 
@@ -28,8 +29,8 @@ export NO_PROXY='*'
 export NO_COLOR=1
 export PYTHONPATH="$(pwd)"
 
-echo "[$(date)] nds sale revenue check (extra args: ${*:-none})" >> "$LOG_FILE"
-"$VENV_PY" -m automations.nds_metrics.sale_revenue --post "$@" >> "$LOG_FILE" 2>&1
+echo "[$(date)] nds sale revenue check -> tab (extra args: ${*:-none})" >> "$LOG_FILE"
+"$VENV_PY" -m automations.nds_metrics.sale_revenue --publish "$@" >> "$LOG_FILE" 2>&1
 rc=$?
 echo "[$(date)] nds sale revenue check done (exit $rc)" >> "$LOG_FILE"
 exit $rc

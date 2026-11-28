@@ -22,9 +22,10 @@
         <string>/Users/megan/1st Claude Folder</string>
     </dict>
 
-    <!-- Carlos 2026-11-28: the $ a sale generated, posted a few minutes after
-         the sale. Every 5 minutes; the wrapper is silent outside
-         10am-12:20am. launchd never starts a second copy while one runs. -->
+    <!-- Carlos 2026-11-28: every rep's $ for the day, written to the hidden
+         'NDS Revenue Today' tab for the live sales text ("(2NL, $800)").
+         Every 5 minutes; the wrapper is silent outside 10am-12:20am.
+         launchd never starts a second copy while one runs. -->
     <key>StartInterval</key>
     <integer>300</integer>
 

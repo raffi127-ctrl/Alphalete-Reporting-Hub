@@ -18183,8 +18183,8 @@
   },
   "nds_sale_revenue": {
    "on_scheduler": false,
-   "_note": "Carlos 2026-11-28: 'Lucy post on slack when someone makes a sale. Are you able to make her post the revenue generated?' -> 'Yes build it with a sample before going live'. Reads the day's orders off NDS SaraPlus's wireless order report (one row per line: new phone vs BYOD, plan, port / new number), prices each order not posted yet the way the revenue board does (line_revenue.price_line + addon_of, out-of-footprint until Tableau says otherwise) and posts 'AT&T — :dollar: <First>'s sale = $X · N new phones · Premium' in #alphalete-gp-sales. base_args are EMPTY = a DRY run: `lucy rerun nds_sale_revenue` pulls today's orders and prints what would post; --date YYYY-MM-DD the same for another day; --sample YYYY-MM-DD prices that day off the newest cached morning feed (no SaraPlus visit). --baseline remembers the day's orders and posts nothing. Posting is the LaunchAgent's job (com.alphalete.nds-sale-revenue, every 5 min, --post). State output/nds_metrics/sale_revenue_posted.json; its own feed copy sale_revenue_feed.html (never nds_wireless_<date>.html, the board's replay).",
-   "display_name": "NDS sale revenue posts (dry unless --post)",
+   "_note": "Carlos 2026-11-28: the $ every rep made today, for the live sales TEXT (A Players + Leaders: 'Anairt T. 6 (6 NL, $1,248)'), not Slack -- 'instead of the revenue being posted on slack ... i could be in the () like this - (2NL, $800)'. Reads the day's orders off NDS SaraPlus's wireless order report, prices every line like the revenue board (line_revenue.price_line + the Premium/Extra add-on on port lines) at the rep's footprint for the day (nds_metrics/footprint.py: more knocks on Raf's Ownerville than on Carlos's = in footprint, $193/$168; else $213/$188) and writes one row per SaraPlus login to the hidden 'NDS Revenue Today' tab on the Vantura Master; Lucy 1's text reads it (icd_alerts/vantura_revenue.py, ENABLED flag). base_args EMPTY = a DRY run: `lucy rerun nds_sale_revenue` pulls today's orders and prints the totals; --date YYYY-MM-DD the same for another day; --sample YYYY-MM-DD prices a past day off the cached morning feed (no SaraPlus visit); --publish writes the tab. Never run a live pull ~6:10-8:30 (the morning reports hold the SaraPlus profile).",
+   "display_name": "NDS sale revenue -> sales text tab (dry unless --publish)",
    "source_type": "local",
    "data_sources": [],
    "command": [
@@ -18203,7 +18203,7 @@
   },
   "install_nds_sale_revenue_agent": {
    "on_scheduler": false,
-   "_note": "One-shot installer for com.alphalete.nds-sale-revenue on Lucy 2: deploy/nds_sale_revenue.sh -> automations.nds_metrics.sale_revenue --post every 5 minutes (StartInterval 300), silent outside 10am-12:20am. Install ONLY after Carlos OKs the sample, and run `lucy rerun nds_sale_revenue --baseline` first on a day with orders already up. Log: `logtail nds-sale-revenue-<YYYY-MM-DD>`.",
+   "_note": "One-shot installer for com.alphalete.nds-sale-revenue on Lucy 2: deploy/nds_sale_revenue.sh -> automations.nds_metrics.sale_revenue --publish every 5 minutes (StartInterval 300), silent outside 10am-12:20am. Writes the hidden 'NDS Revenue Today' tab only (nothing posted); the text shows the $ once icd_alerts/vantura_revenue.ENABLED is True. Log: `logtail nds-sale-revenue-<YYYY-MM-DD>`.",
    "display_name": "Install NDS sale revenue agent (every 5 min)",
    "source_type": "none",
    "data_sources": [],

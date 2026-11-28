@@ -335,7 +335,8 @@ def decide_sales(sales: Dict, last_posted: Optional[Dict],
     return moved, merged, False
 
 
-def _nds_scoreboard(sales: Dict, fired: List[str], show=None, teams=None) -> str:
+def _nds_scoreboard(sales: Dict, fired: List[str], show=None, teams=None,
+                    money=None) -> str:
     """NDS: Air / lines / upgrades as three sections, upgrades OUTSIDE the
     total (Megan, 2026-09-22: "colten should have AIR / NLs / Upgrade - 3
     sections" ... "I don't think upgrades count as a unit of sale though").
@@ -363,6 +364,11 @@ def _nds_scoreboard(sales: Dict, fired: List[str], show=None, teams=None) -> str
         parts = ["%d Air" % air] if air else []
         parts += ["%d NL" % nl] if nl else []
         parts += ["%d Up" % up] if up else []
+        # The rep's $ for the day (Carlos 2026-11-28, "(2NL, $800)"):
+        # icd_alerts.vantura_revenue, Carlos's office only.
+        amount = _money_of(money, raw, nl, air)
+        if amount:
+            parts.append("${:,}".format(amount))
         line = "%s %d (%s)" % (N.short_name(name), n, ", ".join(parts))
         if raw in flames or name in flames:
             line += " " + N.FIRE
@@ -540,8 +546,18 @@ def _sara_moved(records: Dict, last: Dict) -> bool:
     return any(r.get(k, 0) != l.get(k, 0) for k in set(r) | set(l))
 
 
+def _money_of(money, raw, nl, air):
+    """money(raw login, nl, air) -> whole dollars, or None; never raises."""
+    if money is None:
+        return None
+    try:
+        return money(raw, nl, air)
+    except Exception:  # noqa: BLE001 -- the $, never the text
+        return None
+
+
 def scoreboard_text(sales: Dict, fired: List[str], campaign=None,
-                    show=None, teams=None) -> str:
+                    show=None, teams=None, money=None) -> str:
     """The day's standings for an office's TEXT GROUP -- Raf's partner-chat
     layout, off the office's own relayed sales (Megan, 2026-09-22: "for
     those enrolled in LucyECO can we build out this for their text alerts
@@ -564,7 +580,7 @@ def scoreboard_text(sales: Dict, fired: List[str], campaign=None,
     if names == ("Sales", "Volume", "Big", "Huge"):
         return _box_scoreboard(sales, fired, show)
     if str(campaign or "").strip().lower() == "nds":
-        return _nds_scoreboard(sales, fired, show, teams=teams)
+        return _nds_scoreboard(sales, fired, show, teams=teams, money=money)
     if names == ("Lines", "Sales"):
         return _verizon_scoreboard(sales, fired, show)
     if names != ("Int", "Int Up", "DTV", "NL"):
@@ -824,6 +840,18 @@ def _text_teams(key, office, day, log=print):
     return _KP._teams_for(office, day)
 
 
+def _text_money(key, day, log=print):
+    """money(login, nl, air) for Carlos's NDS standings text (vantura_revenue,
+    Carlos 2026-11-28), else None. Never raises."""
+    try:
+        from automations.icd_alerts import vantura_revenue as VR
+        if key not in VR.OFFICE_KEYS:
+            return None
+        return VR.for_day(day, log=lambda m: log("%-10s %s" % (key, m)))
+    except Exception:  # noqa: BLE001 -- a machine without the file: as before
+        return None
+
+
 def _week_team_block(key, day, office, sales, show, teams, log=print) -> str:
     """Carlos's 8:30pm-and-after week-by-team section (vantura_teams), or ''.
     Units count the way the text's TOTALS does. Never raises."""
@@ -854,7 +882,7 @@ def _standings_board(key, day, office, board_sales, flames, show, tab,
     from automations.icd_alerts import knocks_post as _KP
     teams = _text_teams(key, office, day, log=log)
     board = scoreboard_text(board_sales, flames, office.campaign, show,
-                            teams=teams)
+                            teams=teams, money=_text_money(key, day, log=log))
     if not board:
         return board, knocks_today
     board += _week_team_block(key, day, office, board_sales, show, teams, log)
