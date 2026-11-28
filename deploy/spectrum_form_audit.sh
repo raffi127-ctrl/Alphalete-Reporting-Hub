@@ -1,0 +1,32 @@
+#!/bin/bash
+# Spectrum web-form audit (Raf 2026-11-28): Sales Board vs the 'Spectrum Sales'
+# form, Monday -> yesterday, posted in #alphalete-sales tagging the reps who owe
+# a form + Raf + Twaddle. Fired by launchd com.alphalete.spectrum-form-audit on
+# LUCY 4: 10:00 (morning check) and 21:00 (night check = --night) every day.
+# Pass --dry-run to print instead of posting.
+
+set -u
+cd "$(dirname "$0")/.." || exit 1
+
+VENV_PY=".venv/bin/python"
+[ -x "$VENV_PY" ] || VENV_PY="python3"
+
+LOG_DIR="output/logs"
+mkdir -p "$LOG_DIR"
+LOG_FILE="$LOG_DIR/spectrum-form-audit-$(date +%Y-%m-%d).log"
+
+export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
+export NO_PROXY='*'
+export NO_COLOR=1
+export PYTHONPATH="$(pwd)"
+
+ARGS="--post"
+case " $* " in *" --dry-run "*) ARGS="" ;; esac
+NIGHT=""
+[ "$(date +%H)" -ge 18 ] && NIGHT="--night"
+
+echo "[$(date)] spectrum form audit starting $ARGS $NIGHT" >> "$LOG_FILE"
+"$VENV_PY" -m automations.spectrum_form_audit.run $ARGS $NIGHT >> "$LOG_FILE" 2>&1
+rc=$?
+echo "[$(date)] spectrum form audit done exit=$rc" >> "$LOG_FILE"
+exit $rc
