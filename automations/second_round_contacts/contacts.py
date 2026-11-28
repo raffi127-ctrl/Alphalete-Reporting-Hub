@@ -38,6 +38,51 @@ def existing_index(svc) -> Tuple[Dict[str, str], Dict[str, str]]:
     return K.existing_index(svc)
 
 
+def card_index(svc) -> Dict[str, str]:
+    """{state.key_for-style key: resourceName} for EVERY card on the account,
+    whoever made it -- 'p:<phone10>' for each number, 'e:<email>' for each
+    email.
+
+    For the put-back (Eve, 2026-11-28): a person this job took out can be
+    back on the phone by another road before their missing mark shows up --
+    typed in by hand, or added by reception_contacts_backfill once they are
+    on the Sales Board or set up in OwnerVille (Nicholas Garcia: out at 7pm
+    11/25 for no BOB mark, new start the next Monday). Creating a card then
+    would put the same person on the phone twice, which is what breaks
+    texting; the put-back adopts the card that is already there instead."""
+    from automations.applicant_contacts.extract import phone10
+    from automations.fiber_owners_distro import contacts_write as cw
+    out: Dict[str, str] = {}
+    token = None
+    while True:
+        resp = cw._retry(lambda: svc.people().connections().list(
+            resourceName="people/me", pageSize=1000,
+            personFields="phoneNumbers,emailAddresses",
+            pageToken=token).execute())
+        for p in resp.get("connections", []) or []:
+            rn = p.get("resourceName") or ""
+            for ph in p.get("phoneNumbers") or []:
+                d = phone10(ph.get("value", "") or "")
+                if d:
+                    out.setdefault("p:" + d, rn)
+            for e in p.get("emailAddresses") or []:
+                v = (e.get("value") or "").strip().lower()
+                if v:
+                    out.setdefault("e:" + v, rn)
+        token = resp.get("nextPageToken")
+        if not token:
+            return out
+
+
+def already_on_phone(index: Dict[str, str], entry: dict) -> str:
+    """resourceName of a card that already carries this person's phone or
+    email, or ''."""
+    from automations.applicant_contacts.extract import phone10
+    p = phone10(entry.get("phone", "") or "")
+    e = (entry.get("email", "") or "").strip().lower()
+    return (index.get("p:" + p) if p else "") or (index.get("e:" + e) if e else "") or ""
+
+
 #: What `note_for` writes at the end of every card this job creates. It is
 #: the signature that makes a card ours rather than one the owner typed.
 SIGNATURE = "second_round_contacts"

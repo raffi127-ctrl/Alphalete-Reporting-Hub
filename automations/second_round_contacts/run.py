@@ -157,9 +157,54 @@ def plan_adds(found: List[Tuple[str, dt.date, dict]], phones: Dict[str, str],
 
 # ----------------------------------------------------------------- pass --
 
+def lookback_found(app, offices: List[str], today: dt.date):
+    """[(label, day, applicant)] for the last ADD_LOOKBACK_DAYS, marks that
+    say somebody was brought on (C.LOOKBACK_LABELS), by whole weeks -- the
+    same reader the audit uses. A failure only loses the look-back: it is
+    logged and the ordinary adds still run."""
+    from automations.shared.onboarding_week import week_start_of
+
+    weeks, w = [], week_start_of(today - dt.timedelta(days=C.ADD_LOOKBACK_DAYS))
+    while w <= today:
+        weeks.append(w)
+        w += dt.timedelta(days=7)
+    out: List[Tuple[str, dt.date, dict]] = []
+    for office in offices:
+        try:
+            out.extend(read_weeks(app, office, C.LOOKBACK_LABELS, weeks, today))
+        except Exception as e:  # noqa: BLE001
+            _log("  look-back: office %s read failed (%s) -- this week's adds still run"
+                 % (office, type(e).__name__))
+    return out
+
+
+def lookback_keepers(back: List[Tuple[str, dt.date, dict]], today: dt.date):
+    """The look-back rows of the people whom the
+    standing rules would NOT take straight out again -- adding somebody at 6am
+    for the audit to delete is noise on the owner's phone."""
+    slot = {C.LABEL_BOB: "bob", C.LABEL_NS_SCHED: "ns_sched", C.LABEL_NS_SHOWED: "ns_showed"}
+    facts: Dict[str, dict] = {}
+    first: Dict[str, dt.date] = {}
+    for label, d, a in back:
+        k = S.key_for(a)
+        f = facts.setdefault(k, {})
+        if label in slot and (f.get(slot[label]) is None or d < f[slot[label]]):
+            f[slot[label]] = d
+        if k not in first or d < first[k]:
+            first[k] = d
+    keep = set()
+    for k, f in facts.items():
+        verdict, _ = rules.decide({"status": S.TRACKED, "second_round": first[k].isoformat()},
+                                  f, today)
+        if verdict != rules.DELETE:
+            keep.add(k)
+    return [(lab, d, a) for lab, d, a in back if S.key_for(a) in keep]
+
+
 def run_pass(owners: List[R.Owner], days: List[dt.date], *, write: bool,
-             ws=None) -> int:
+             ws=None, lookback: bool = False, today: Optional[dt.date] = None) -> int:
     from automations.applicant_tracker.applicantstream import session
+    today = today or dt.date.today()
     st = S.load()
     failed = 0
     with session() as app:
@@ -172,6 +217,10 @@ def run_pass(owners: List[R.Owner], days: List[dt.date], *, write: bool,
                 continue
             found, errors = read_offices(app, o.offices, C.ADD_LABELS, days)
             failed += len(errors)
+            if lookback:
+                back = lookback_keepers(lookback_found(app, o.offices, today), today)
+                _log("  look-back %d days: %d row(s) with BOB / a start" % (C.ADD_LOOKBACK_DAYS, len(back)))
+                found = found + back
             if len(errors) == len(o.offices):      # nothing was read at all
                 if ws is not None and write:
                     R.stamp(ws, o, "FAILED: " + "; ".join(errors))
@@ -435,6 +484,8 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
             failed += 1
             continue
         deleted = hired = waiting = restored = held = 0
+        on_phone = None          # K.card_index, read once, only if somebody comes back
+
         for k, f in facts.items():
             e = st[account][k]
             name = " ".join(x for x in (e.get("first_name"), e.get("last_name")) if x)
@@ -450,6 +501,33 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
                     "put back" if write else "would put back",
                     e.get("display", name), why))
                 if write:
+                    # ALREADY BACK ON THE PHONE ANOTHER WAY (2026-11-28): adopt
+                    # that card, never make a second one -- see K.card_index.
+                    if on_phone is None:
+                        try:
+                            on_phone = K.card_index(svc)
+                        except Exception as ex:  # noqa: BLE001
+                            # Same call as run_pass: better a possible
+                            # duplicate than a skipped put-back -- said loudly.
+                            _log("    could not read %s's cards (%s) -- putting back "
+                                 "without the duplicate check" % (o.owner, type(ex).__name__))
+                            on_phone = {}
+                    have = K.already_on_phone(on_phone, e)
+                    # KEPT, not TRACKED: that card is not this job's (typed by
+                    # hand, or the backfill's), so none of this job's removal
+                    # rules may ever delete it.
+                    if have:
+                        _log("    %s is already on the phone (added another way) "
+                             "-- kept, no second card" % e.get("display", name))
+                        e["resourceName"] = have
+                        e["status"] = S.KEPT
+                        e["kept"] = today.isoformat()
+                        e["restored"] = today.isoformat()
+                        e["reason"] = why
+                        e.pop("removed", None)
+                        e.pop("removed_by", None)
+                        e.pop("removed_rule", None)
+                        continue
                     try:
                         rn = K.create(svc, group, e,
                                       display=e.get("display") or name,
@@ -890,6 +968,10 @@ def main(argv=None) -> int:
                          "Never pass this before the day is over -- earlier, a "
                          "blank only means nobody has marked it yet.")
     ap.add_argument("--owner", default=None, help="only this roster row (name as on the tab)")
+    ap.add_argument("--lookback", action="store_true",
+                    help="adds: also read the last %d days for people marked "
+                         "BOB / with a start who are not on the phone yet "
+                         "(the 6am pass)" % C.ADD_LOOKBACK_DAYS)
     ap.add_argument("--date", default=None, help="adds: read only this day (YYYY-MM-DD)")
     ap.add_argument("--no-ownerville", action="store_true", help="audit without the View Progress check")
     ap.add_argument("--doctor", action="store_true",
@@ -978,7 +1060,7 @@ def main(argv=None) -> int:
         except ValueError:
             print("bad --date, use YYYY-MM-DD", file=sys.stderr)
             return 2
-        failed = run_pass(active, days, write=args.write, ws=ws)
+        failed = run_pass(active, days, write=args.write, ws=ws, lookback=args.lookback)
     if not args.write:
         _log("DRY RUN -- re-run with --write to apply")
     print("=== done ===", flush=True)

@@ -109,6 +109,21 @@ NO_SHOW_DAYS = 21
 BADGE_DAYS = 21
 AUDIT_LOOKBACK_DAYS = 35        # how far back the audit re-reads the report
 
+# LOOK BACK, ALWAYS (Eve, 2026-11-28). The adds read only THIS week, so
+# anybody whose second round came before an owner's row existed -- or on a
+# day the read failed -- never made it to the phone (Brian Sigman, Chrisjen
+# Davis, Bryson Knowles: 2nd rounds before Raf's row, ~11/11). The 6am pass
+# (--lookback) also reads the last ADD_LOOKBACK_DAYS for people with a mark
+# that says they were brought on (BOB, start booked, start showed) and adds
+# whoever is not on the phone and the rules would not take straight out.
+ADD_LOOKBACK_DAYS = 30
+LOOKBACK_LABELS = (LABEL_BOB, LABEL_NS_SCHED, LABEL_NS_SHOWED)
+
+# HOW LONG A REMOVAL STAYS UP FOR A PUT-BACK (Eve, 2026-11-28: "un mes para
+# atrás"): somebody taken out comes back if the mark they were missing shows
+# up within this many days of the removal -- see rules.restore.
+RESTORE_DAYS = 30
+
 # HOW FAR FORWARD THE BOB MARK IS READ (2026-11-17).
 #
 # WHY THIS WAS ADDED, AND WHY THAT REASON IS NOW IN DOUBT. It was added to

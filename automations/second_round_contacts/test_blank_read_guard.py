@@ -132,3 +132,49 @@ def test_without_it_the_removal_still_happens(monkeypatch):
     gone, entry = _audit_once(monkeypatch, restore_only=False)
     assert gone == ["people/c1"]
     assert entry["status"] == "removed"
+
+
+# ------------------------- put back, but never a second card (2026-11-28)
+
+def _put_back_once(monkeypatch, on_phone):
+    """Nicholas Garcia: taken out at 7pm 11/25 for no BOB mark, then marked
+    BOB later -- while the backfill (or a person) already put him back."""
+    from automations.second_round_contacts import run as RUN
+
+    entry = {"status": "removed", "second_round": "2026-11-25",
+             "removed": "2026-11-25", "removed_by": "evening",
+             "removed_rule": "evening", "reason": "not marked BOB",
+             "display": "Nicholas Garcia (2R 11/25)", "resourceName": "people/old",
+             "first_name": "Nicholas", "last_name": "Garcia",
+             "phone": "2149895040", "email": "nicholasg914@gmail.com",
+             "owner": "Raf", "office": "11280"}
+    monkeypatch.setattr(RUN.S, "load", lambda: {"a@x.com": {"p:2149895040": entry}})
+    monkeypatch.setattr(RUN.S, "save", lambda st: None)
+    monkeypatch.setattr(RUN, "gather_facts",
+                        lambda *a, **k: ({"p:2149895040": {"bob": dt.date(2026, 11, 27)}},
+                                         {C.EVENING_KEEPER}))
+    monkeypatch.setattr(RUN.K, "service", lambda a: object())
+    monkeypatch.setattr(RUN.K, "ensure_group", lambda *a, **k: {})
+    monkeypatch.setattr(RUN.K, "card_index", lambda svc: on_phone)
+    made = []
+    monkeypatch.setattr(RUN.K, "create", lambda *a, **k: made.append(1) or "people/new")
+    monkeypatch.setattr("automations.applicant_tracker.applicantstream.session",
+                        lambda *a, **k: _FakeSession())
+    o = type("O", (), {"owner": "Raf", "label": "Raf", "account": "a@x.com",
+                       "offices": ["11280"], "ov_campaign": "RES-AT&T",
+                       "active": True})()
+    RUN.run_audit([o], write=True, ownerville=False, today=dt.date(2026, 11, 28))
+    return made, entry
+
+
+def test_put_back_adopts_a_card_already_on_the_phone(monkeypatch):
+    made, entry = _put_back_once(monkeypatch, {"p:2149895040": "people/backfill"})
+    assert made == [], "no second card for the same person"
+    assert entry["resourceName"] == "people/backfill"
+    assert entry["status"] == "kept", "a card this job did not make is never audited"
+
+
+def test_put_back_still_creates_when_nobody_else_did(monkeypatch):
+    made, entry = _put_back_once(monkeypatch, {})
+    assert made == [1]
+    assert entry["status"] == "tracked" and entry["resourceName"] == "people/new"

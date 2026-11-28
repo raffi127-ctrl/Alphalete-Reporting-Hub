@@ -49,7 +49,7 @@ _REASON_PREFIX = {NOT_HIRED: "not hired", NO_SHOW: "new start never showed",
 
 # How long a removal stays up for review. Past this the mark that would bring
 # them back is older than the audit re-reads anyway.
-COMEBACK_DAYS = 60
+COMEBACK_DAYS = C.RESTORE_DAYS
 
 
 def rule_of(entry: dict) -> Optional[str]:

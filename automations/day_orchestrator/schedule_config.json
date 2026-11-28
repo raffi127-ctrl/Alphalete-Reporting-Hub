@@ -292,6 +292,57 @@
    "timeout_minutes": 40,
    "verify": null
   },
+  "reception_contacts_backfill": {
+   "on_scheduler": true,
+   "_note": "Eve 2026-11-28 (Raf: reps on the Sales Board with no number on reception's phone): every day, each rep on the two newest weekly tabs of the Alphalete SALES BOARD 2025 who is ACTIVE in OwnerVille and whose phone/email is not on alphaletereception gets a card (note protects it from the monthly cleanup). Lucy 1 = reception contacts token + OwnerVille. Stops above 60 adds. DMs Eve what it added / what to check by hand.",
+   "machine": "Lucy 1",
+   "display_name": "Reception contacts backfill (Sales Board reps)",
+   "source_type": "ownerville",
+   "data_sources": [],
+   "command": [
+    "automations.reception_contacts_backfill.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "not_before": "10:30"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 30,
+   "verify": null
+  },
+  "reception_contacts_backfill_dry": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "Build run: same as reception_contacts_backfill with --dry-run (lists who is missing, DMs Eve, adds nothing). Runs only through `lucy rerun`.",
+   "machine": "Lucy 1",
+   "display_name": "Reception contacts backfill (dry run)",
+   "source_type": "ownerville",
+   "data_sources": [],
+   "command": [
+    "automations.reception_contacts_backfill.run"
+   ],
+   "base_args": [
+    "--dry-run"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 30,
+   "verify": null
+  },
   "reception_contacts_cleanup_dry": {
    "on_scheduler": false,
    "_off_scheduler_note": "Build run: same as reception_contacts_cleanup with --dry-run (builds the list, DMs Eve the counts, deletes nothing). Runs only through `lucy rerun`.",
@@ -19777,7 +19828,8 @@
     "automations.second_round_contacts.run"
    ],
    "base_args": [
-    "--write"
+    "--write",
+    "--lookback"
    ],
    "cadence": {
     "not_before": "06:00",
@@ -19797,7 +19849,7 @@
    "freshness_target": null,
    "priority": "P3",
    "source_type": "appstream",
-   "timeout_minutes": 20,
+   "timeout_minutes": 35,
    "verify": null,
    "report_id": "linkedin-2nd-round-contacts",
    "_note": "Raf 2026-10-30 (#l10-alphalete 'Daily Update / Google Contacts / Lucy ECHO for New Owners'): every second round of a new owner's office lands in that owner's reception Gmail contacts (group '2nd Rounds', name 'First Last (2R m/d)'), from the '2R Contacts' tab on the Org workbook (Owner | AppStream office | reception email | Active). Carlos 2026-10-31: owners mark ApplicantStream late, so two passes a day; each re-reads the week. Dry by default; the card passes --write. Raf 2026-11-17 (onboarding review): the scan runs 6am / 11:30am / 7pm machine-local, replacing the old noon + 3:30pm pair. The 7pm pass is its own LaunchAgent (deploy/second_round_contacts_evening.sh) -- the 4am batch does not stay up that late. Needs that account's contacts-rw-token-<local>.json on Lucy 1."
