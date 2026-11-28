@@ -19,7 +19,7 @@ that tab when the standings text is built and gives each row of the text:
 
 A login the tab does not have yet gets the '*' row (out of footprint).
 
-OFF until Carlos OKs a sample (ENABLED). FAIL-SOFT: any error and the text
+ON since Carlos's OK 2026-11-28 (ENABLED). FAIL-SOFT: any error and the text
 goes out exactly as before, without the $. Read at most once a minute.
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ from typing import Callable, Dict, Optional, Tuple
 SHEET_ID = "1Hltk25zTudsaoYJFKvKqWlpT_4MF5_ZZq734XKVCJKY"   # Vantura Master
 TAB = "NDS Revenue Today"
 OFFICE_KEYS = frozenset({"carlos-b2batt"})
-ENABLED = False                       # Carlos OKs the sample -> True
+ENABLED = True                        # Carlos 2026-11-28: "yes good to turn it on"
 CACHE_SEC = 60
 DEFAULT_PORT, DEFAULT_AIR = 213, 93   # out of footprint, when the tab has nothing
 
