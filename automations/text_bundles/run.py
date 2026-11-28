@@ -81,14 +81,44 @@ def assemble(bundle: str, day: dt.date) -> Tuple[List[Tuple[str, str, List[str]]
     return pages, got
 
 
+def fetch_tracker(day: dt.date, now: dt.datetime) -> bool:
+    """Today's NDS Tracker from the Country Trackers thread into the morning
+    bundle (config.FETCHABLE), plus tracker_texts' .sent marker. False while
+    it has not posted (the late path still texts it when its capture lands)."""
+    try:
+        from automations.nds_metrics import tracker_copy as TC
+        png = TC.fetch(day, log=_log)
+    except Exception as e:  # noqa: BLE001 -- not up yet / Slack hiccup
+        _log("tracker not fetched from Slack (%s: %s)" % (type(e).__name__, str(e)[:120]))
+        return False
+    from automations.tracker_texts import config as TT
+    from automations.tracker_texts import run as TR
+    ST.drop(C.token("morning", "tracker"), TT.caption({"title": "NDS Tracker"}, day), [png], now=now)
+    try:
+        m = TR._sent_marker("nds", day)
+        m.parent.mkdir(parents=True, exist_ok=True)
+        if not m.exists():
+            m.write_text("%s (text_bundles took it from Slack)" % now.isoformat(timespec="seconds"))
+    except OSError:
+        pass
+    _log("tracker: its text never came -- took today's from the Country Trackers thread")
+    return True
+
+
 def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
-                force: bool = False, dm: Optional[str] = None) -> int:
+                force: bool = False, dm: Optional[str] = None,
+                now: Optional[dt.datetime] = None) -> int:
+    """`now` (the --due ticks) turns on the Slack fetch of a FETCHABLE part."""
     b = C.BUNDLES[bundle]
     if ST.is_sent(bundle, day) and not force and not dm:
         _log("%s: already sent today -- nothing to do" % bundle)
         return 0
     pages, got = assemble(bundle, day)
     gap = missing(bundle, got, day)
+    if (send and now is not None and (bundle, "tracker") in C.FETCHABLE and "tracker" not in got
+            and now.time() >= dt.time(*C.FETCH_FROM) and fetch_tracker(day, now)):
+        pages, got = assemble(bundle, day)
+        gap = missing(bundle, got, day)
     _log("%s: have %s; missing %s" % (bundle, sorted(got) or "nothing", gap or "nothing"))
     if gap and not final and not force:
         _log("%s: waiting for the missing part(s) -- next tick" % bundle)
@@ -145,7 +175,7 @@ def main(argv=None) -> int:
             return 0
         rc = 0
         for name, final in todo:
-            rc |= send_bundle(name, day, final=final, send=True, force=a.force)
+            rc |= send_bundle(name, day, final=final, send=True, force=a.force, now=now)
         return rc
     if not a.bundle:
         ap.error("--bundle or --due")

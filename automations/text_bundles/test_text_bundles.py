@@ -30,6 +30,9 @@ class _Tmp(unittest.TestCase):
         self.day = dt.date(2026, 11, 30)          # a Monday
         self.now = dt.datetime(2026, 11, 30, 7, 5)
 
+    def day_at(self, h, m):
+        return dt.datetime.combine(self.day, dt.time(h, m))
+
 
 class Store(_Tmp):
     def test_bad_tokens_fail(self):
@@ -101,6 +104,35 @@ class Send(_Tmp):
         with mock.patch("automations.day_orchestrator.text_outbox.drop") as again:
             R.send_bundle("morning", self.day, final=True, send=True)
         again.assert_not_called()
+
+    def test_a_missing_tracker_is_taken_from_slack_from_8am(self):
+        # 11/28: the 7:00 capture lost the Tableau browser; the 8:30 PDF went without page 1
+        self._fill_morning(skip=("tracker",))
+        slack_png = _png(self.tmp / "slack.png", color=(0, 0, 200))
+        marker_dir = self.tmp / "tracker_texts"
+        with mock.patch("automations.nds_metrics.tracker_copy.fetch", return_value=slack_png) as fetch, \
+             mock.patch("automations.tracker_texts.config.OUTPUT_DIR", marker_dir), \
+             mock.patch("automations.day_orchestrator.text_outbox.drop") as drop, \
+             mock.patch("automations.b2b_dispositions.run.OUTPUT_DIR", self.tmp / "out"):
+            R.send_bundle("morning", self.day, final=False, send=True, now=self.day_at(7, 45))
+            fetch.assert_not_called()                       # before 8:00 the capture may still come
+            drop.assert_not_called()
+            R.send_bundle("morning", self.day, final=False, send=True, now=self.day_at(8, 0))
+            fetch.assert_called_once()
+            drop.assert_called_once()                       # complete now: out at 8:00, not 8:30
+        self.assertIn("tracker", ST.parts("morning", self.day))
+        # the capture that lands later skips instead of texting the tracker alone
+        self.assertTrue((marker_dir / self.day.isoformat() / "nds.sent").exists())
+
+    def test_tracker_not_in_slack_yet_waits_as_before(self):
+        self._fill_morning(skip=("tracker",))
+        with mock.patch("automations.nds_metrics.tracker_copy.fetch", side_effect=RuntimeError("not yet")), \
+             mock.patch("automations.tracker_texts.config.OUTPUT_DIR", self.tmp / "tt"), \
+             mock.patch("automations.day_orchestrator.text_outbox.drop") as drop:
+            R.send_bundle("morning", self.day, final=False, send=True, now=self.day_at(8, 0))
+        drop.assert_not_called()
+        self.assertFalse(ST.is_sent("morning", self.day))
+        self.assertFalse((self.tmp / "tt" / self.day.isoformat() / "nds.sent").exists())
 
     def test_page_order_follows_config(self):
         self._fill_morning()

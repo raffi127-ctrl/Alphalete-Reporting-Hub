@@ -72,6 +72,18 @@ BUNDLES = {
 }
 
 
+# THE TRACKER CAN BE FETCHED WHEN ITS TEXT NEVER CAME (Carlos 2026-11-28:
+# "This morning report is missing the tracker"). Its 7:00 capture lost Lucy
+# 2's Tableau browser profile to the Box per-office run, gave up after 6
+# minutes and nothing retried, so the 8:30 PDF went without page 1. From
+# FETCH_FROM on, a tick that is still missing it takes today's NDS Tracker
+# from the Country Trackers thread in Slack (the copy the NDS Metrics thread
+# already uses, nds_metrics.tracker_copy) and marks tracker_texts' .sent, so
+# a capture that lands later is not texted a second time on its own.
+FETCH_FROM = (8, 0)
+FETCHABLE = {("morning", "tracker")}
+
+
 def kind(bundle: str) -> str:
     return "bundle_" + bundle
 
