@@ -57,6 +57,12 @@ class Pricing(unittest.TestCase):
         self.assertEqual(p["total"], 30 + 25)
         self.assertEqual(SR.describe(p), "1 upgrade · 1 tablet/watch")
 
+    def test_the_plan_add_on_rides_port_lines_only(self):
+        # the deposit's rule (Carlos 11/20): an upgrade on Premium is $30 and nothing else
+        p = SR.price([ln("D4", 1), ln("D4", 2, lt="Upgrade"), ln("D4", 3, lt="New")], RATES)
+        self.assertEqual(p["total"], (213 + 15) + 30 + 25)
+        self.assertEqual(SR.describe(p), "1 new phone · 1 new number · 1 upgrade · Premium")
+
     def test_an_all_cancelled_order_is_not_posted(self):
         rows = SR.lines_for({"D3": [ln("D3", 1, st="Cancelled")]}, ["D3"], FRI, RATES)
         self.assertEqual(rows, [])

@@ -18,7 +18,9 @@ one line per order:
 
 The revenue board's rules:
   * port with a new phone $213, BYOD port $188, new number $25, upgrade $30,
-    tablet / watch $25, + Premium $15 / Extra $10 a line (sow_rates.json);
+    tablet / watch $25 (sow_rates.json), + Premium $15 / Extra $10 on a PORT
+    line only -- the deposit's rule (rep_order_log.line_value: an upgrade is
+    $30 and nothing else, Carlos 11/20);
   * in-footprint is not known on the day (Tableau marks it later), so every
     port prices out-of-footprint, as the board does until then;
   * cancelled lines are $0; Internet Air is not on this report; the weekly
@@ -96,8 +98,8 @@ def order_groups(lines: List[dict], day: dt.date) -> Dict[str, List[dict]]:
 
 def price(order_lines: List[dict], rates: Optional[dict] = None) -> dict:
     """One order -> {"total", "lines", "kinds": {kind: n}, "plans": {"Premium"/"Extra": n},
-    "cancelled": n}. Every line the way the revenue board prices it once
-    active: base (price_line, out-of-footprint) + the plan add-on."""
+    "cancelled": n}. Every line the way the deposit pays it once active:
+    base (price_line, out-of-footprint) + the plan add-on on a port line."""
     from automations.nds_metrics import line_revenue as LR
     rates = rates or LR.sow_rates()
     out = {"total": 0.0, "lines": 0, "kinds": {}, "plans": {}, "cancelled": 0}
@@ -109,11 +111,12 @@ def price(order_lines: List[dict], rates: Optional[dict] = None) -> dict:
         if kind == "air" or kind.startswith("unpriced"):
             continue                    # Air is priced off the SOH, never this report
         plan = str(ln.get("plan") or "").lower()
-        out["total"] += base + LR.addon_of(plan, rates)
+        port = kind in ("port", "byod port")
+        out["total"] += base + (LR.addon_of(plan, rates) if port else 0.0)
         out["lines"] += 1
         out["kinds"][kind] = out["kinds"].get(kind, 0) + 1
         for word in ("Premium", "Extra"):
-            if word.lower() in plan:
+            if port and word.lower() in plan:
                 out["plans"][word] = out["plans"].get(word, 0) + 1
                 break
     return out
@@ -127,8 +130,9 @@ def describe(p: dict) -> str:
         if n:
             parts.append(f"{n} {one if n == 1 else many}")
     plans = p["plans"]
-    if len(plans) == 1 and sum(plans.values()) == p["lines"]:
-        parts.append(next(iter(plans)))         # every line on it: just the name
+    ports = p["kinds"].get("port", 0) + p["kinds"].get("byod port", 0)
+    if len(plans) == 1 and sum(plans.values()) == ports:
+        parts.append(next(iter(plans)))         # every port line on it: just the name
     else:
         parts += [f"{n} {name}" for name, n in plans.items()]
     return " · ".join(parts)
