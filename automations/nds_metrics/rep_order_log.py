@@ -555,15 +555,18 @@ def customer_matches(rule_words: Sequence[str], shown: str) -> bool:
 def sold_under_rules(log=print) -> List[dict]:
     """The moves payroll makes, as rules for real_seller:
       * vantura_payroll.SOLD_UNDER_PAYROLL -- a whole stretch under one login
-        (from rep, to rep, first / last ORDER date);
+        (from rep, to rep, first / last ORDER date; last None = no end yet,
+        Esmeralda -> Jacob since 11/25);
       * the board's 'Payroll Transfers' tab -- one sale (Customer and / or
         Sale Date, From Rep -> To Rep). A row with neither a customer nor a
         date is payroll's spelling fix, not a move, and is skipped.
-    Best-effort: an unreadable tab logs a NOTE and leaves the stretches."""
+    Best-effort: an unreadable tab logs a NOTE and leaves the stretches.
+    (11/28: the open end crashed this whole list from 11/25 -- every
+    picture and board fell back to the logins with a NOTE.)"""
     from automations.nds_metrics.run import _parse_date
     from automations.vantura_payroll import run as VP
     rules = [{"to": to, "from": _name_words(frm), "start": a, "end": b, "customer": [], "date": None,
-              "why": "stretch %s-%s" % (a.strftime("%m/%d"), b.strftime("%m/%d"))}
+              "why": "stretch %s-%s" % (a.strftime("%m/%d"), b.strftime("%m/%d") if b else "on")}
              for frm, to, a, b, _why in VP.SOLD_UNDER_PAYROLL]
     try:
         from automations.recruiting_report.fill import open_by_key
@@ -593,7 +596,7 @@ def real_seller(rules: Sequence[dict], rep: str, order_date, customer: str) -> s
             continue
         if rule["from"] and not all(w in have for w in rule["from"]):
             continue
-        if rule["start"] and not (order_date and rule["start"] <= order_date <= rule["end"]):
+        if rule["start"] and not (order_date and rule["start"] <= order_date <= (rule["end"] or dt.date.max)):
             continue
         if rule["date"] and order_date != rule["date"]:
             continue

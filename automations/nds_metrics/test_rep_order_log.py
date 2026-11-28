@@ -736,6 +736,28 @@ class SoldUnder(unittest.TestCase):
                 mock.patch("automations.recruiting_report.fill.open_by_key", side_effect=RuntimeError("sheets down")):
             self.assertEqual(len(ROL.sold_under_rules(log=lambda *_a: None)), 1)       # the stretches survive a dead tab
 
+    def test_an_open_ended_stretch_moves_every_order_from_its_start(self):
+        """11/28: SOLD_UNDER_PAYROLL's Esmeralda -> Jacob stretch has had no end since 11/25 (None), and
+        building the list crashed on it -- every picture and the board fell back to the logins."""
+        from automations.vantura_payroll import run as VP
+        book = mock.Mock()
+        book.worksheet.return_value.get_all_values.return_value = [
+            ["Customer", "Sale Date", "From Rep", "To Rep"],
+            ["Maria Ruiz De Hernandez", "", "Stefany Zaldivar", "Yahir Uriel Lopez"]]
+        stretch = [("Esmeralda Gonzalez", "Jacob Isaiah Ortega", dt.date(2026, 11, 16), None, "why")]
+        with mock.patch.object(VP, "SOLD_UNDER_PAYROLL", stretch), \
+                mock.patch("automations.recruiting_report.fill.open_by_key", return_value=book):
+            rules = ROL.sold_under_rules(log=lambda *_a: None)
+        self.assertEqual([r["why"] for r in rules], ["stretch 11/16-on", "Payroll Transfers row 2"])
+        rs = lambda rep, day, cust: ROL.real_seller(rules, rep, day, cust)
+        self.assertEqual(rs("Esmeralda Gonzalez", dt.date(2026, 11, 27), "ANY B"), "Jacob Isaiah Ortega")
+        self.assertEqual(rs("Esmeralda Gonzalez", dt.date(2027, 3, 1), "ANY B"), "Jacob Isaiah Ortega")
+        self.assertEqual(rs("Esmeralda Gonzalez", dt.date(2026, 11, 15), "ANY B"), "")     # before the start: hers
+        self.assertEqual(rs("Esmeralda Gonzalez", None, "ANY B"), "")
+        self.assertEqual(rs("Stefany Michelle Zaldivar Justiniano", dt.date(2026, 11, 25), "MARIA R"),
+                         "Yahir Uriel Lopez")
+        self.assertEqual(rs("Stefany Michelle Zaldivar Justiniano", dt.date(2026, 11, 27), "DANIELA L"), "")
+
 
 if __name__ == "__main__":
     unittest.main()
