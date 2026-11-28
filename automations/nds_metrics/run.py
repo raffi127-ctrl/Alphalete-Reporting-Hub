@@ -1627,6 +1627,29 @@ def build_knocks_final(cols, crew, today, log=print) -> Path:
     return cands[-1]
 
 
+def sold_under_lines(cols, crew, lines, log=print):
+    """-> (crew, lines, rules): both row lists with every line rung under
+    someone else's SaraPlus login moved to its real seller (copies, the
+    originals untouched) and the rules that did it. The rules are payroll's
+    own (rep_order_log.sold_under_rules: the SOLD_UNDER_PAYROLL stretches +
+    the board's 'Payroll Transfers' tab), so a row added there moves the
+    sale here, on the order-log pictures and in the deposit alike. An
+    unreadable list leaves the logins, as before ([] rules)."""
+    try:
+        from automations.nds_metrics import rep_order_log as ROL
+        rules = ROL.sold_under_rules(log=log)
+        if not rules:
+            return crew, lines, []
+        moved_lines, moved = ROL.apply_sold_under(cols, lines, rules)
+        moved_crew = moved_lines if lines is crew else ROL.apply_sold_under(cols, crew, rules)[0]
+    except Exception as e:  # noqa: BLE001 -- the board still ships, under the logins
+        log(f"[nds] revenue board: NOTE sold-under moves not applied ({type(e).__name__}: {str(e)[:100]})")
+        return crew, lines, []
+    for (frm, to), n in sorted(moved.items()):
+        log(f"[nds] revenue board: sold under -- {n} line(s) {frm} -> {to}")
+    return moved_crew, moved_lines, rules
+
+
 def build_revenue_board(cols, crew, today, log=print) -> Path:
     """#1 Revenue Board — styled like the B2B one, base-comp mode, but
     priced from the TABLEAU NDS log, not SaraPlus. 2026-10-23: both
@@ -1652,6 +1675,12 @@ def build_revenue_board(cols, crew, today, log=print) -> Path:
     # list you still want to add it for the revenue board" -- every line on
     # his owner prices here; the crew roster never drops one.
     lines = getattr(cols, "owner_lines", None) or crew
+    # Carlos 2026-11-28 ("Maria R. sold on 11/25, and Felix sold yesterday,
+    # belongs to Yahir. Can you get that changed on the revenue sales
+    # board"): a sale rung under someone else's SaraPlus login is the real
+    # seller's on this board too -- its $, its apps, its tier orders, its
+    # activated lines. Same moves as payroll and the order-log pictures.
+    crew, lines, sold_under = sold_under_lines(cols, crew, lines, log=log)
     extra = sorted({_c(cols, r, i_rep) for r in lines}
                    - {_c(cols, r, i_rep) for r in crew} - {""})
     if extra:
@@ -1691,7 +1720,7 @@ def build_revenue_board(cols, crew, today, log=print) -> Path:
         i_spm = cols.find("sp.spm number", "spm number")
         headers, cells, counts = revenue_tier_columns(cols, lines, monday, i_od, i_rep,
                                                       i_port, i_tn, i_spm, log=log)
-        ex = RX.gather(cols, lines, today, log=log, asof=asof)
+        ex = RX.gather(cols, lines, today, log=log, asof=asof, rules=sold_under)
         # Carlos 2026-11-15 pm: "just call it 23 apps, and then there should
         # be a breakdown of how many were new phones and how many were BYODs
         # ... only if it affects payout" -- the stacked name cell (first

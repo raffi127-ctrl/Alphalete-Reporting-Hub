@@ -119,11 +119,13 @@ def match_rep(name: str, candidates: Sequence[str]) -> Optional[str]:
     return None
 
 
-def activated_this_week(res: dict) -> Dict[str, Tuple[int, float]]:
+def activated_this_week(res: dict, rules=None, log=None) -> Dict[str, Tuple[int, float]]:
     """line_revenue result -> {SaraPlus rep: (wireless lines activated this
     Mon-Sun week, $ posted this week)}. Lines = the wireless report's lines
     whose bucket is posted_this (a line that died later still activated);
-    $ = the Activation Revenue Overview's this-week posted total."""
+    $ = the Activation Revenue Overview's this-week posted total. `rules` =
+    rep_order_log.sold_under_rules: a line rung under someone else's login
+    moves -- with its $ -- to its real seller (Carlos 11/28)."""
     out: Dict[str, List] = {}
     for d in res.get("detail") or []:
         if d.get("line") in ("PROTECT", "AIR", "(order)"):
@@ -133,7 +135,37 @@ def activated_this_week(res: dict) -> Dict[str, Tuple[int, float]]:
         out.setdefault(d["rep"], [0, 0.0])[0] += 1
     for row in (res.get("tables") or {}).get("this", {}).get("rows") or []:
         out.setdefault(row["rep"], [0, 0.0])[1] = float(row.get("posted") or 0)
+    if rules:
+        move_activated(out, res.get("detail") or [], rules, log=log)
     return {rep: (n, dollars) for rep, (n, dollars) in out.items()}
+
+
+def move_activated(out: Dict[str, List], detail, rules, log=None) -> None:
+    """In place: every posted-this-week detail entry a sold-under rule moves
+    leaves its login's (lines, $) for the real seller's -- filed under the
+    name SaraPlus spells that seller when they activated lines of their own
+    ("Yahir Uriel Lopez" -> "Yahir Lopez"), else the rule's To Rep. $ = the
+    entry's own base + add-on + tier + bundle, what the overview booked."""
+    from automations.nds_metrics import rep_order_log as ROL
+    from automations.nds_metrics.run import _parse_date
+    moved: Dict[tuple, int] = {}
+    for d in detail:
+        if not str(d.get("bucket") or "").startswith("posted_this"):
+            continue
+        rep = d.get("rep") or ""
+        to = ROL.real_seller(rules, rep, _parse_date(d.get("order_date")), d.get("customer") or "")
+        if not to:
+            continue
+        key = match_rep(to, [k for k in out if k != rep]) or to
+        n = 0 if d.get("line") in ("PROTECT", "AIR", "(order)") else 1
+        amt = sum(float(d.get(k) or 0) for k in ("base", "addon", "tier", "bundle"))
+        src, dst = out.setdefault(rep, [0, 0.0]), out.setdefault(key, [0, 0.0])
+        src[0], src[1] = max(0, src[0] - n), max(0.0, round(src[1] - amt, 2))
+        dst[0], dst[1] = dst[0] + n, round(dst[1] + amt, 2)
+        moved[(rep, key)] = moved.get((rep, key), 0) + 1
+    if log:
+        for (frm, to), k in sorted(moved.items()):
+            log(f"[nds] revenue board: lines activated -- {k} moved {frm} -> {to} (sold under)")
 
 
 def activated_for(rep: str, activated: Optional[Dict[str, Tuple[int, float]]]
@@ -454,11 +486,13 @@ def board_day(today: dt.date) -> dt.date:
     return today - dt.timedelta(days=1) if today.weekday() == 0 else today
 
 
-def gather(cols, lines, today: dt.date, log=print, asof: Optional[dt.date] = None) -> dict:
+def gather(cols, lines, today: dt.date, log=print, asof: Optional[dt.date] = None,
+           rules=None) -> dict:
     """-> {'activated': {rep: (lines, $)} | None, 'weeks': rows | None,
     'churn': box | None}; every part on its own, a failure logs a NOTE.
     `asof` = the board's last day (board_day) for the week-based parts; the
-    churn card always reads today's order-log pull."""
+    churn card always reads today's order-log pull. `rules` = the sold-under
+    moves (run.sold_under_lines) for the lines-activated column."""
     out = {"activated": None, "weeks": None, "churn": None}
     asof = asof or today
     soh = None
@@ -471,7 +505,7 @@ def gather(cols, lines, today: dt.date, log=print, asof: Optional[dt.date] = Non
             from automations.nds_metrics import line_revenue as LR
             res = LR.prepare(soh, asof, log=lambda *_a, **_k: None, save=False,
                              tableau=(cols, lines))
-            out["activated"] = activated_this_week(res)
+            out["activated"] = activated_this_week(res, rules=rules, log=log)
             n = sum(v[0] for v in out["activated"].values())
             d = sum(v[1] for v in out["activated"].values())
             log("[nds] revenue board: lines activated this week %d line(s) / $%s across %d rep(s)"

@@ -62,6 +62,76 @@ class Activated(unittest.TestCase):
         self.assertIsNone(RX.activated_for("Cara Diaz", None))                   # source missing
 
 
+STEF = "Stefany Michelle Zaldivar Justiniano"
+YAHIR_RULES = [{"to": "Yahir Uriel Lopez", "from": ["stefany", "zaldivar"], "start": None, "end": None,
+                "customer": ["maria", "ruiz", "de", "hernandez"], "date": None, "why": "tab row 11"},
+               {"to": "Yahir Uriel Lopez", "from": ["stefany", "zaldivar"], "start": None, "end": None,
+                "customer": ["felix", "antonio", "rodriguez", "betances"], "date": None, "why": "tab row 12"}]
+
+
+class SoldUnder(unittest.TestCase):
+    """Carlos 11/28: "Maria R. sold on 11/25, and Felix sold yesterday, belongs to Yahir. Can you get
+    that changed on the revenue sales board" -- both orders were rung under Stefany's login."""
+    RES = {"detail": [
+        {"rep": STEF, "customer": "Maria Ruiz De Hernandez", "order_date": "11/25/2026", "line": "1",
+         "bucket": "posted_this", "base": 168.0, "addon": 10.0, "tier": 50.0, "bundle": 0.0},
+        {"rep": STEF, "customer": "Maria Ruiz De Hernandez", "order_date": "11/25/2026", "line": "3",
+         "bucket": "posted_this", "base": 168.0, "addon": 10.0, "tier": 50.0, "bundle": 0.0},
+        {"rep": STEF, "customer": "Maria Ruiz De Hernandez", "order_date": "11/25/2026", "line": "2",
+         "bucket": "open", "base": 213.0, "addon": 10.0, "tier": 0.0, "bundle": 0.0},   # shipped: not activated
+        {"rep": STEF, "customer": "Daniela Lopez", "order_date": "11/24/2026", "line": "1",
+         "bucket": "posted_this", "base": 213.0, "addon": 10.0, "tier": 50.0, "bundle": 0.0},   # her own
+        {"rep": "Yahir Lopez", "customer": "Daniel Santacruz", "order_date": "11/23/2026", "line": "3",
+         "bucket": "posted_this", "base": 188.0, "addon": 10.0, "tier": 0.0, "bundle": 0.0},
+    ], "tables": {"this": {"rows": [{"rep": STEF, "posted": 729}, {"rep": "Yahir Lopez", "posted": 198}]}}}
+
+    def test_activated_lines_and_dollars_follow_the_real_seller(self):
+        self.assertEqual(RX.activated_this_week(self.RES), {STEF: (3, 729.0), "Yahir Lopez": (1, 198.0)})
+        logs = []
+        act = RX.activated_this_week(self.RES, rules=YAHIR_RULES, log=logs.append)
+        self.assertEqual(act, {STEF: (1, 273.0), "Yahir Lopez": (3, 654.0)})    # filed under SaraPlus's spelling
+        self.assertEqual(RX.activated_for("Yahir Uriel Lopez", act), (3, 654.0))
+        self.assertEqual(RX.activated_for("Stefany Zaldivar", act), (1, 273.0))
+        self.assertEqual(logs, ["[nds] revenue board: lines activated -- 2 moved %s -> Yahir Lopez (sold under)" % STEF])
+
+    def test_a_seller_with_nothing_of_their_own_gets_the_rules_name(self):
+        res = {"detail": self.RES["detail"][:2], "tables": {"this": {"rows": [{"rep": STEF, "posted": 456}]}}}
+        act = RX.activated_this_week(res, rules=YAHIR_RULES)
+        self.assertEqual(act, {STEF: (0, 0.0), "Yahir Uriel Lopez": (2, 456.0)})
+
+    def test_no_rules_no_change(self):
+        self.assertEqual(RX.activated_this_week(self.RES, rules=[]), RX.activated_this_week(self.RES))
+
+    def test_board_lines_move_to_the_real_seller(self):
+        from unittest import mock
+        cols = R.Cols(["Rep", "Order Date", "Customer Name"])
+        crew = [[STEF, "11/25/2026", "MARIA R"], [STEF, "11/27/2026", "DANIELA L"],
+                [STEF, "11/27/2026", "FELIX ANTONIO R"], ["Yahir Uriel Lopez", "11/23/2026", "DANIEL S"]]
+        owner = crew + [["Off Roster", "11/24/2026", "MARIA R"]]
+        logs = []
+        with mock.patch("automations.nds_metrics.rep_order_log.sold_under_rules", lambda log=print: YAHIR_RULES):
+            c2, l2, rules = R.sold_under_lines(cols, crew, owner, log=logs.append)
+        self.assertEqual([r[0] for r in c2], ["Yahir Uriel Lopez", STEF, "Yahir Uriel Lopez", "Yahir Uriel Lopez"])
+        self.assertEqual([r[0] for r in l2][-1], "Off Roster")                  # another login's Maria R stays
+        self.assertEqual(crew[0][0], STEF)                                       # the caller's rows untouched
+        self.assertIs(rules, YAHIR_RULES)
+        self.assertEqual(logs, ["[nds] revenue board: sold under -- 2 line(s) %s -> Yahir Uriel Lopez" % STEF])
+        with mock.patch("automations.nds_metrics.rep_order_log.sold_under_rules", lambda log=print: []):
+            self.assertEqual(R.sold_under_lines(cols, crew, owner, log=logs.append), (crew, owner, []))
+
+    def test_an_unreadable_list_keeps_the_logins(self):
+        from unittest import mock
+        cols = R.Cols(["Rep", "Order Date", "Customer Name"])
+        crew = [[STEF, "11/25/2026", "MARIA R"]]
+        logs = []
+
+        def boom(log=print):
+            raise RuntimeError("quota")
+        with mock.patch("automations.nds_metrics.rep_order_log.sold_under_rules", boom):
+            self.assertEqual(R.sold_under_lines(cols, crew, crew, log=logs.append), (crew, crew, []))
+        self.assertTrue(logs[0].startswith("[nds] revenue board: NOTE sold-under moves not applied (RuntimeError"))
+
+
 class Cards(unittest.TestCase):
     def test_weeks_boxes_oldest_first_with_bands(self):
         rows = [{"we": dt.date(2026, 10, 25), "rate": 0.772, "lines": 92},
