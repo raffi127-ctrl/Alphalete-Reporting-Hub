@@ -8740,6 +8740,26 @@
   "timeout_minutes": 15,
   "machine": "Lucy 4"
  },
+  "spectrum_audit_tab": {
+  "on_scheduler": false,
+  "_note": "Raf's 'Spectrum audit' tab (Alphalete SALES BOARD 2025, Raf 2026-11-28 2nd Loom): per day, New INT Sales (board 'Int', Spectrum reps) / Submissions (form) / Tableau New INT Sales (Charter Order Log, Internet). Last 14 days, from 11/23; Raf's =D-B formula + red when negative. By-hand door: no args = DRY RUN, --write to write. Needs Tableau, so Lucy 4.",
+  "display_name": "Spectrum audit tab — by hand",
+  "source_type": "sheets",
+  "command": [
+   "automations.spectrum_form_audit.tab_fill"
+  ],
+  "base_args": [],
+  "data_sources": [],
+  "cadence": {
+   "weekdays": []
+  },
+  "priority": "P3",
+  "freshness_target": null,
+  "depends_on": [],
+  "verify": null,
+  "timeout_minutes": 20,
+  "machine": "Lucy 4"
+ },
   "install_spectrum_form_audit_agent": {
   "on_scheduler": false,
   "_note": "One-shot installer for com.alphalete.spectrum-form-audit on LUCY 4: deploy/spectrum_form_audit.sh at 10:00 (morning check) and 21:00 (night check) every day. Log: `logtail spectrum-form-audit-<YYYY-MM-DD>`. Run `lucy rerun install_spectrum_form_audit_agent` after `update`, only once Eve OKs the preview.",
