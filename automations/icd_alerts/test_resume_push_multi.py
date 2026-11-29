@@ -98,5 +98,12 @@ class MultiOffice(unittest.TestCase):
             self.assertEqual(RP._listed(KHALIL), ("11901", "live"))
 
 
+class WalkLength(unittest.TestCase):
+    def test_raf_walks_longer_single_offices_unchanged(self):
+        self.assertEqual(RP.walk_minutes(RAF), RP.WALK_MINUTES_MULTI)
+        self.assertEqual(RP.walk_minutes(KHALIL), RP.WALK_MINUTES)
+        self.assertLess(RP.WALK_MINUTES_MULTI + 10, RP.LOCK_STALE_MINUTES)
+
+
 if __name__ == "__main__":
     unittest.main()

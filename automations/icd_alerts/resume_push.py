@@ -105,6 +105,16 @@ LOCK_STALE_MINUTES = 60
 # The walk stops itself this long after it starts, well inside the lock, so it
 # always writes its files and its result before the next tick could start.
 WALK_MINUTES = 15
+# A COMPUTER WITH SEVERAL OFFICES WALKS LONGER (Megan 2026-11-29: "we need to
+# fix raf now"). Raf's MacBook takes turns through three queues; 15-minute
+# walks left 32 / 23 applicants a run "out of time" and spent a few minutes
+# of every turn on sign-in, office switch and the AI text. Still well inside
+# the 60-minute stale-lock line.
+WALK_MINUTES_MULTI = 25
+
+
+def walk_minutes(record: Optional[dict] = None) -> int:
+    return WALK_MINUTES_MULTI if len(office_ids(record)) > 1 else WALK_MINUTES
 
 # WHICH OFFICE MACHINES PUSH, AND HOW. office_key -> (AppStream office ID,
 # "dry" or "live"). An office not listed here does nothing at all.
@@ -1153,8 +1163,9 @@ def _point_walk_here(office_id: str, record: dict) -> None:
     OC.REMOVE_NO_PHONE = False
     OC.ALLOW_RETEXT = False
     OC.REMOVE_BLOCKED_READ = False
-    OC.MAX_WALK_SECONDS = WALK_MINUTES * 60
-    OC.WALK_DEADLINE_EPOCH = time.time() + WALK_MINUTES * 60
+    _wm = walk_minutes(record)
+    OC.MAX_WALK_SECONDS = _wm * 60
+    OC.WALK_DEADLINE_EPOCH = time.time() + _wm * 60
 
 
 def _pin_office(seen: Optional[str], record: dict) -> "tuple[bool, str]":
