@@ -91,7 +91,7 @@ def run(log=print) -> int:
         iact = _find(hdr, "dtr active date", "active date", "activation date")
         itn = _find(hdr, "spe.tn")
         ispm = _find(hdr, "sp.spm number", "spm number")
-        iod = _find(hdr, "order date", "sp.order date", "sale date")
+        iod = _find(hdr, "sp.order date (copy)", "sp.order date", "order date")
         say("columns used: status=%s status date=%s active=%s tn=%s spm=%s order date=%s"
             % tuple(hdr[i] if i is not None else None for i in (ist, isd, iact, itn, ispm, iod)))
         seen = set()
@@ -128,7 +128,7 @@ def run(log=print) -> int:
         isd = _find(hdr, "dtr status date", "status date")
         ispm = _find(hdr, "sp.spm number", "spm number")
         itn = _find(hdr, "spe.tn")
-        iod = _find(hdr, "order date", "sp.order date", "sale date")
+        iod = _find(hdr, "sp.order date (copy)", "sp.order date", "order date")
         tab_cancel: Dict[str, set] = collections.defaultdict(set)
         tab_lines = collections.defaultdict(list)
         for r in grid[1:]:
@@ -175,6 +175,32 @@ def run(log=print) -> int:
                     "; ".join("…%s %s" % (tn[-4:] if tn else "no #", od or "") for tn, _d, od in tab_lines[oid])))
             say("summary: %s" % ", ".join("%s %d" % kv for kv in tally.most_common()))
 
+    # ---- Canceled lines vs the day Lucy's daily feed first showed them dead --
+    if path:
+        from automations.sp_order_log import wireless_lines as WL
+        state = WL.load_state()
+        say("")
+        say("=== Canceled/Disconnected lines: Tableau Status Date vs the day the SaraPlus feed first showed the line dead (Lucy's tracker, %d lines) ===" % len(state))
+        tally = collections.Counter()
+        for r in grid[1:]:
+            st = _cell(r, ist).lower()
+            if "cancel" not in st and "disconnect" not in st:
+                continue
+            tn = _digits(_cell(r, itn))
+            rec = state.get(tn) if tn else None
+            if not rec or not rec.get("first_dead"):
+                continue
+            t = _parse_date(_cell(r, isd))
+            f = dt.date.fromisoformat(rec["first_dead"])
+            k = (tn, st)
+            if k in tally:
+                continue
+            diff = (f - t).days if t else None
+            tally[k] = 1
+            say("  %-12s …%s  Tableau %s | first seen dead %s (%s) -> %s" % (
+                st, tn[-4:], t or "-", f, rec.get("status", ""),
+                "no Tableau date" if diff is None else ("SAME DAY" if diff == 0 else "%+d days" % diff)))
+
     # ---- the NDS Order Log tab's Cancelled lines --------------------------
     try:
         from automations.nds_metrics.order_log_tab import TAB as OL_TAB, VANTURA_SHEET_ID
@@ -188,8 +214,13 @@ def run(log=print) -> int:
         say("")
         say("=== NDS Order Log tab: %d Cancelled lines; %d of them have no Canceled line in the export ==="
             % (len(canc), len(missing)))
+        exp_status = collections.defaultdict(set)
+        if path:
+            for r in grid[1:]:
+                exp_status[_cell(r, ispm)].add("%s:%s" % (_digits(_cell(r, itn))[-4:] or "no#", _cell(r, ist) or "(blank)"))
         for r in missing[:40]:
-            say("  DSI %s …%s ordered %s" % (r[dsi], r[ph][-4:], r[od]))
+            say("  DSI %s …%s ordered %s -- export has: %s" % (
+                r[dsi], r[ph][-4:], r[od], ", ".join(sorted(exp_status.get(r[dsi], []))) or "NOT IN EXPORT"))
     except Exception as e:  # noqa: BLE001
         say("(order log tab not read: %s: %s)" % (type(e).__name__, str(e)[:120]))
 
