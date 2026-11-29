@@ -29,4 +29,12 @@ echo "[$(date)] spectrum form audit starting $ARGS $NIGHT" >> "$LOG_FILE"
 "$VENV_PY" -m automations.spectrum_form_audit.run $ARGS $NIGHT >> "$LOG_FILE" 2>&1
 rc=$?
 echo "[$(date)] spectrum form audit done exit=$rc" >> "$LOG_FILE"
+
+# Raf's 'Spectrum audit' tab (2nd Loom 11/28): board Int / form / Tableau per
+# day, last 14 days. Writes only on a real run; --dry-run just prints.
+FILL=""
+[ "$ARGS" = "--post" ] && FILL="--write"
+echo "[$(date)] spectrum audit tab starting $FILL" >> "$LOG_FILE"
+"$VENV_PY" -m automations.spectrum_form_audit.tab_fill $FILL >> "$LOG_FILE" 2>&1
+echo "[$(date)] spectrum audit tab done exit=$?" >> "$LOG_FILE"
 exit $rc
