@@ -650,7 +650,10 @@ def credico_rows(rows: list[list]) -> list[list]:
     one numeric column per week/month/campaign (layout not assumed — every numeric cell is kept with its header)."""
     from automations.override_bulletin.pulls import _num_locale
     rows = [list(r) for r in rows if any(str(c).strip() for c in r)]
-    hdr_i = next((i for i, r in enumerate(rows[:8]) if sum(1 for c in r[1:] if str(c).strip() and _num_locale(c) is None) >= 1), 0)
+    # 3 header rows on the live view (11/29): 'Period / cl.Processed Week', the month, then
+    # 'Period Total' + processed-week dates. The header is the last row before the first money row.
+    first_data = next((i for i, r in enumerate(rows) if any(_num_locale(c) is not None for c in r[1:])), len(rows))
+    hdr_i = max(0, first_data - 1)
     hdr = [str(c).strip() for c in rows[hdr_i]] if rows else []
     out = []
     for r in rows[hdr_i + 1:]:
