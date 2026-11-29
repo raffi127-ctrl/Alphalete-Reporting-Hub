@@ -1,0 +1,206 @@
+"""READ-ONLY: is Tableau's DTR Status Date the line's CANCEL date?
+
+Carlos 2026-11-29: "The DTR status would be the Cancel Date, and it's either
+going to have a Cancel Date, a Disconnect Date, or an Active Date ... go ahead
+and check the things that you said you haven't checked." Two checks, off the
+caches Lucy 2's nds_metrics run already keeps (nothing is pulled):
+
+  1. every DTR Status value in today's NDS-SN ORDERLOG export, with how many
+     carry a Status Date / Active Date / phone number (spe.TN) / order
+     number (sp.SPM Number);
+  2. on Canceled lines: the Tableau Status Date vs SaraPlus's own
+     "Wireless Cancel Date" (the Sales Order History export) for the same
+     order -- same day, off by N days, or one side blank;
+  3. the export's Order Date range vs NDS_SINCE (does the 60-day window
+     still reach the first NDS order?), and the NDS Order Log tab's
+     Cancelled lines with no Canceled line in the export.
+
+Writes the report to the control sheet's 'Cancel Probe' tab.
+
+    lucy rerun nds_cancel_date_probe
+Python 3.9-safe.
+"""
+from __future__ import annotations
+
+import collections
+import datetime as dt
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from automations.nds_metrics.run import NDS_SINCE, OUT_DIR, _parse_date
+
+TAB = "Cancel Probe"
+
+
+def _norm(s: str) -> str:
+    return " ".join(str(s or "").strip().lower().split())
+
+
+def _find(header, *names) -> Optional[int]:
+    h = [_norm(x) for x in header]
+    for n in names:
+        if n in h:
+            return h.index(n)
+    for n in names:
+        for i, x in enumerate(h):
+            if n in x:
+                return i
+    return None
+
+
+def _cell(r, i) -> str:
+    return str(r[i]).strip() if i is not None and i < len(r) and r[i] is not None else ""
+
+
+def _digits(v) -> str:
+    d = "".join(ch for ch in str(v or "") if ch.isdigit())
+    return d[-10:] if len(d) >= 10 else d
+
+
+def _latest(pattern: str) -> Optional[Path]:
+    files = sorted(OUT_DIR.glob(pattern), key=lambda p: p.stat().st_mtime)
+    return files[-1] if files else None
+
+
+def run(log=print) -> int:
+    from automations.office_metrics.nds_orderlog import _read_csv
+    out: List[str] = []
+
+    def say(s=""):
+        log(s)
+        out.append(str(s))
+
+    # ---- the Tableau export ------------------------------------------------
+    exports = sorted(OUT_DIR.glob("nds_orderlog_*.csv"), key=lambda p: p.stat().st_mtime)
+    say("Tableau exports cached: %s" % ", ".join(p.name for p in exports[-6:]))
+    import re
+    plain = [p for p in exports if re.match(r"nds_orderlog_\d{4}-", p.name)]
+    wide = [p for p in exports if re.match(r"nds_orderlog_\d+d_", p.name)]
+    path = plain[-1] if plain else None
+    widest = wide[-1] if wide else None
+    for p in [x for x in (path, widest) if x]:
+        grid = _read_csv(p)
+        say("")
+        say("=== %s: %d rows ===" % (p.name, max(0, len(grid) - 1)))
+        if not grid:
+            continue
+        hdr = grid[0]
+        say("header: %s" % " | ".join(hdr))
+        ist = _find(hdr, "dtr status (enriched)", "dtr status", "order status")
+        isd = _find(hdr, "dtr status date", "status date")
+        iact = _find(hdr, "dtr active date", "active date", "activation date")
+        itn = _find(hdr, "spe.tn")
+        ispm = _find(hdr, "sp.spm number", "spm number")
+        iod = _find(hdr, "order date", "sp.order date", "sale date")
+        say("columns used: status=%s status date=%s active=%s tn=%s spm=%s order date=%s"
+            % tuple(hdr[i] if i is not None else None for i in (ist, isd, iact, itn, ispm, iod)))
+        seen = set()
+        by_status = collections.Counter()
+        has = collections.defaultdict(collections.Counter)
+        ods = []
+        for r in grid[1:]:
+            key = (_cell(r, ispm), _digits(_cell(r, itn)), _cell(r, ist))
+            if key in seen:
+                continue
+            seen.add(key)
+            st = _cell(r, ist) or "(blank)"
+            by_status[st] += 1
+            has[st]["status date"] += bool(_parse_date(_cell(r, isd)))
+            has[st]["active date"] += bool(_parse_date(_cell(r, iact)))
+            has[st]["phone (spe.TN)"] += bool(_digits(_cell(r, itn)))
+            has[st]["order # (SPM)"] += bool(_cell(r, ispm))
+            od = _parse_date(_cell(r, iod))
+            if od:
+                ods.append(od)
+        for st, n in by_status.most_common():
+            say("  %-28s %4d lines   %s" % (st, n, ", ".join(
+                "%s %d" % (k, v) for k, v in sorted(has[st].items()))))
+        if ods:
+            say("order dates %s .. %s  (NDS since %s: %s)" % (
+                min(ods), max(ods), NDS_SINCE,
+                "reaches it" if min(ods) <= NDS_SINCE + dt.timedelta(days=7) else "DOES NOT reach it"))
+
+    # ---- Canceled lines vs SaraPlus's Wireless Cancel Date ------------------
+    if path:
+        grid = _read_csv(path)
+        hdr = grid[0]
+        ist = _find(hdr, "dtr status (enriched)", "dtr status", "order status")
+        isd = _find(hdr, "dtr status date", "status date")
+        ispm = _find(hdr, "sp.spm number", "spm number")
+        itn = _find(hdr, "spe.tn")
+        iod = _find(hdr, "order date", "sp.order date", "sale date")
+        tab_cancel: Dict[str, set] = collections.defaultdict(set)
+        tab_lines = collections.defaultdict(list)
+        for r in grid[1:]:
+            if "cancel" in _cell(r, ist).lower():
+                d = _parse_date(_cell(r, isd))
+                tab_cancel[_cell(r, ispm)].add(d)
+                tab_lines[_cell(r, ispm)].append((_digits(_cell(r, itn)), d, _parse_date(_cell(r, iod))))
+        soh = _latest("nds_soh_*.csv")
+        say("")
+        say("=== Canceled lines: Tableau Status Date vs SaraPlus Wireless Cancel Date (%s) ==="
+            % (soh.name if soh else "NO SOH CACHE"))
+        if soh:
+            import csv
+            import io
+            raw = soh.read_bytes().decode("utf-8-sig", errors="replace")
+            rows = list(csv.reader(io.StringIO(raw)))
+            sh = rows[0] if rows else []
+            ioid = _find(sh, "order id")
+            icd = _find(sh, "wireless cancel date")
+            iws = _find(sh, "wireless status", "order status")
+            soh_cd = {}
+            for r in rows[1:]:
+                soh_cd[_cell(r, ioid)] = (_parse_date(_cell(r, icd)), _cell(r, iws))
+            say("SOH columns: order id=%s cancel date=%s status=%s; %d orders"
+                % (sh[ioid] if ioid is not None else None, sh[icd] if icd is not None else None,
+                   sh[iws] if iws is not None else None, len(soh_cd)))
+            tally = collections.Counter()
+            for oid, ds in sorted(tab_cancel.items()):
+                t = sorted(d for d in ds if d)
+                s, sst = soh_cd.get(oid, (None, "(order not in SOH window)"))
+                if not t and not s:
+                    verdict = "both blank"
+                elif not t:
+                    verdict = "Tableau blank"
+                elif not s:
+                    verdict = "SaraPlus blank"
+                elif s in t:
+                    verdict = "SAME DAY"
+                else:
+                    verdict = "off by %+d days" % (t[0] - s).days
+                tally[verdict.split(" by")[0] if verdict.startswith("off") else verdict] += 1
+                say("  order %s: Tableau %s | SaraPlus %s (%s) -> %s   lines %s" % (
+                    oid, ",".join(str(d) for d in t) or "-", s or "-", sst, verdict,
+                    "; ".join("…%s %s" % (tn[-4:] if tn else "no #", od or "") for tn, _d, od in tab_lines[oid])))
+            say("summary: %s" % ", ".join("%s %d" % kv for kv in tally.most_common()))
+
+    # ---- the NDS Order Log tab's Cancelled lines --------------------------
+    try:
+        from automations.nds_metrics.order_log_tab import TAB as OL_TAB, VANTURA_SHEET_ID
+        from automations.recruiting_report.fill import _retry, open_by_key
+        v = _retry(lambda: open_by_key(VANTURA_SHEET_ID).worksheet(OL_TAB).get_all_values())
+        h = v[0]
+        ls, dsi, ph, od = (h.index(x) for x in ("Line Status", "DSI #", "Phone #", "Order Date"))
+        canc = [r for r in v[1:] if "cancel" in r[ls].lower()]
+        tab_spm = set(tab_cancel) if path else set()
+        missing = [r for r in canc if r[dsi] not in tab_spm]
+        say("")
+        say("=== NDS Order Log tab: %d Cancelled lines; %d of them have no Canceled line in the export ==="
+            % (len(canc), len(missing)))
+        for r in missing[:40]:
+            say("  DSI %s …%s ordered %s" % (r[dsi], r[ph][-4:], r[od]))
+    except Exception as e:  # noqa: BLE001
+        say("(order log tab not read: %s: %s)" % (type(e).__name__, str(e)[:120]))
+
+    try:
+        from automations.rc_contact_sync.status_probe import _upload_bytes
+        _upload_bytes("\n".join(out).encode(), TAB, log=log)
+    except Exception as e:  # noqa: BLE001
+        log("  (upload failed: %s: %s)" % (type(e).__name__, str(e)[:120]))
+    print("=== done ===", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())

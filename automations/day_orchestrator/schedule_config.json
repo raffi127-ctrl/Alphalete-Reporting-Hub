@@ -19515,6 +19515,27 @@
    "timeout_minutes": 30,
    "machine": "Lucy 2"
   },
+  "nds_cancel_date_probe": {
+   "on_scheduler": false,
+   "hand_run_only": true,
+   "_note": "READ-ONLY (Carlos 2026-11-29): does Tableau's DTR Status Date on Canceled lines match SaraPlus's Wireless Cancel Date, and does the ORDERLOG export still reach the first NDS order? Reads Lucy 2's cached exports; writes the control sheet's 'Cancel Probe' tab.",
+   "display_name": "NDS cancel-date probe",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.nds_metrics.cancel_date_probe"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 10,
+   "machine": "Lucy 2"
+  },
   "nds_metrics": {
    "order": 11.42,
    "_order_note": "2026-11-21 (Carlos: 'Yes move it ahead' of the churn report): nds_churn 11.38 -> nds_wireless_pull 11.40 -> nds_metrics 11.42 -> the 11.45+ NDS/RingCentral chain that waits on it. Unnumbered, 'nds_metrics' sorted BEFORE 'nds_wireless_pull' (by name), so every walk found it still waiting on the pull and went on to the Tableau wave (att_churn, 35-80 min) first. att_churn now also waits for this report.",
