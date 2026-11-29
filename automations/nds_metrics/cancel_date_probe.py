@@ -273,6 +273,81 @@ def byod_devices(log=print) -> int:
     return 0
 
 
+def byod_trends(log=print) -> int:
+    """Carlos 2026-11-29: "look more into the 166 says byod and the 91
+    pending and see if theres any more trends" -- one row per BYOD line
+    (NDS Order Log BYOD lines joined to the export by phone), crossed by
+    Tableau's Wireless Installment Plan. -> 'Cancel Probe' tab."""
+    from automations.office_metrics.nds_orderlog import _read_csv
+    from automations.nds_metrics.order_log_tab import TAB as OL_TAB, VANTURA_SHEET_ID
+    from automations.recruiting_report.fill import _retry, open_by_key
+    out: List[str] = []
+
+    def say(s=""):
+        log(s)
+        out.append(str(s))
+    exports = sorted(OUT_DIR.glob("nds_orderlog_2*.csv"), key=lambda p: p.stat().st_mtime)
+    grid = _read_csv(exports[-1])
+    hdr = grid[0]
+    ix = {k: _find(hdr, *names) for k, names in {
+        "tn": ("spe.tn",), "plan": ("wireless installment plan",), "model": ("phone model",),
+        "desc": ("device description",), "dtr": ("dtr status",), "tntype": ("spe.tn type",),
+        "otype": ("spe.dtr order type",), "pkg": ("package",), "act": ("dtr active date",),
+        "rep": ("rep",)}.items()}
+    tab = {}
+    for r in grid[1:]:
+        tn = _digits(_cell(r, ix["tn"]))
+        if not tn:
+            continue
+        cur = tab.setdefault(tn, {})
+        for k, i in ix.items():
+            v = _cell(r, i)
+            if v and not cur.get(k):
+                cur[k] = v
+    v = _retry(lambda: open_by_key(VANTURA_SHEET_ID).worksheet(OL_TAB).get_all_values())
+    h = v[0]
+    g = lambda r, n: r[h.index(n)]  # noqa: E731
+    lines = []
+    for r in v[1:]:
+        if "byod" not in (g(r, "Device") + g(r, "Line Status")).lower():
+            continue
+        t = tab.get(_digits(g(r, "Phone #")), {})
+        ls = g(r, "Line Status")
+        model = t.get("model", "")
+        desc = t.get("desc", "")
+        lines.append({
+            "plan": t.get("plan") or "(not in export)",
+            "status": ls or "(blank)",
+            "activated": "activated" if (g(r, "Activation Date") or ls == "Active") else "not activated",
+            "ship": "has ship date" if g(r, "Ship Date") else "no ship date",
+            "shipping": (g(r, "Shipping Status").split(" (")[0].split(" Nov")[0].split(" Oct")[0] or "(blank)"),
+            "model": ("Motorola XT2215-1" if desc.startswith("XT2215") else
+                      "Galaxy S21 (SM-G991U BYO)" if "G991U" in desc else "other real model" if model else "(none)"),
+            "tn type": t.get("tntype") or "-", "order type": t.get("otype") or "(blank)",
+            "package": t.get("pkg") or "(blank)", "dtr": t.get("dtr") or "(blank)",
+            "week": g(r, "Week Ending"), "rep": g(r, "Rep"),
+        })
+    say("%d BYOD lines on the NDS Order Log; export %s" % (len(lines), exports[-1].name))
+    plans = collections.Counter(l["plan"] for l in lines)
+    say("by Wireless Installment Plan: %s" % "; ".join("%s %d" % kv for kv in plans.most_common()))
+    for field in ("activated", "status", "dtr", "ship", "shipping", "model", "tn type", "order type",
+                  "package", "week", "rep"):
+        say("")
+        say("--- %s x installment plan ---" % field)
+        cross = collections.defaultdict(collections.Counter)
+        for l in lines:
+            cross[l[field]][l["plan"]] += 1
+        cols = [p for p, _n in plans.most_common()]
+        say("  %-34s %s" % ("", " | ".join("%12s" % c[:12] for c in cols)))
+        for val, c in sorted(cross.items(), key=lambda kv: -sum(kv[1].values())):
+            say("  %-34s %s" % (str(val)[:34], " | ".join("%12d" % c.get(p, 0) for p in cols)))
+    from automations.rc_contact_sync.status_probe import _upload_bytes
+    _upload_bytes("\n".join(out).encode(), TAB, log=log)
+    print("=== done ===", flush=True)
+    return 0
+
+
 if __name__ == "__main__":
     import sys as _sys
-    raise SystemExit(byod_devices() if "--byod" in _sys.argv else run())
+    raise SystemExit(byod_devices() if "--byod" in _sys.argv
+                     else byod_trends() if "--byod-trends" in _sys.argv else run())
