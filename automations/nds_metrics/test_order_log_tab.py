@@ -329,7 +329,7 @@ class ValidationTests(unittest.TestCase):
         # 11/14: Being worked on also offers "Not saveable"; Delivered Message Sent stays Yes / No
         opts = {d["range"]["startColumnIndex"]: [v["userEnteredValue"] for v in d["rule"]["condition"]["values"]]
                 for d in dv[1:]}
-        self.assertEqual(opts[T._COL["Being worked on"]], ["Yes", "No", "Not saveable"])
+        self.assertEqual(opts[T._COL["Being worked on"]], ["Yes", "No", "Not saveable", "We've Activated"])
         self.assertEqual(opts[T._COL["Delivered Message Sent"]], ["Yes", "No"])
 
 

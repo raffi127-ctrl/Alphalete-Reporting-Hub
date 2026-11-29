@@ -178,7 +178,10 @@ CARRIED = ("Shipping Status", "Taylor's Notes", "Notes", "Being worked on",
 # not saveable option" -- a customer nobody can win back, so the line stops
 # reading as open work. Nothing in the code reads this column's value.
 DROPDOWNS = {
-    "Being worked on": ("Yes", "No", "Not saveable"),      # the third one = NOT_SAVEABLE (purple row)
+    # "We've Activated" (Carlos 2026-11-29): we activated it, the data doesn't
+    # show it yet -- its own row under Pending on 'NDS Activation by WE' until
+    # the line really reads Active (activation_week_tab).
+    "Being worked on": ("Yes", "No", "Not saveable", "We've Activated"),   # Not saveable = NOT_SAVEABLE (purple row)
     "Delivered Message Sent": ("Yes", "No"),
 }
 _COL = {h: i for i, h in enumerate(HEADERS)}

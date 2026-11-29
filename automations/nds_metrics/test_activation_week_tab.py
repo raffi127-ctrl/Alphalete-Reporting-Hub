@@ -29,6 +29,14 @@ class Layout(unittest.TestCase):
         self.assertIn('"cancel|return"', p)
         self.assertIn('"disconnect"', p)
 
+    def test_weve_activated_is_part_of_pending(self):
+        f = W.formulas("C$3")
+        self.assertIn("we.ve activated", f["wa"])
+        self.assertNotIn("we.ve activated", f["pending"])                   # pending still counts them
+        self.assertEqual(W.ROW_OF["wa"], W.ROW_OF["pending"] + 1)
+        self.assertIn("We've Activated", __import__(
+            "automations.nds_metrics.order_log_tab", fromlist=["x"]).DROPDOWNS["Being worked on"])
+
     def test_grid_shape_newest_week_first(self):
         g = W.grid()
         self.assertEqual(g[W.HEADER_ROW - 1][0], "Week ending")

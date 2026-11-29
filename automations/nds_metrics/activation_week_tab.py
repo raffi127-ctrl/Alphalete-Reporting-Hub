@@ -28,6 +28,11 @@ Each order-log row is one LINE. Per line:
   * Not saveable  -- never activated, not cancelled/disconnected, and
                      "Being worked on" = Not saveable.
   * Pending       -- everything else that never activated.
+  * We've activated -- the Pending lines marked "We've Activated" under
+                     "Being worked on" (Carlos 2026-11-29: we turned it on,
+                     the data doesn't show it yet). A row UNDER Pending and
+                     part of it; once the line reads Active it leaves this
+                     row and counts as Activated.
   * Not active    -- Lines sold - Activated (= Pending + Not saveable +
                      Cancelled).
 Activation % colours on the activation boards' bands
@@ -52,6 +57,7 @@ ROWS = (  # (label, key) top to bottom from row 4
     ("Activation %", "rate"),
     ("Not active", "notact"),
     ("Pending", "pending"),
+    ("  ↳ We've activated", "wa"),
     ("Not saveable", "ns"),
     ("Cancelled", "cxl"),
     ("Disconnected", "dis"),
@@ -61,7 +67,7 @@ ROW_OF = {k: HEADER_ROW + 1 + i for i, (_l, k) in enumerate(ROWS)}
 # row tints, the order log's own status colours (green active, yellow
 # pending, purple not saveable, red cancelled/disconnected)
 TINT = {
-    "act": (0.851, 0.918, 0.827), "pending": (1, 0.949, 0.8),
+    "act": (0.851, 0.918, 0.827), "pending": (1, 0.949, 0.8), "wa": (0.937, 0.965, 0.886),
     "ns": (0.851, 0.824, 0.914), "cxl": (1, 0.78, 0.808), "dis": (0.957, 0.8, 0.8),
     "notact": (0.937, 0.937, 0.937),
 }
@@ -99,6 +105,7 @@ def formulas(cell: str, total: bool = False) -> Dict[str, str]:
     cxl = 'REGEXMATCH(LOWER(%s),"cancel|return")' % r["ls"]
     dis = 'REGEXMATCH(LOWER(%s),"disconnect")' % r["ls"]
     ns = '(LOWER(TRIM(%s))="not saveable")' % r["bw"]
+    wa = 'REGEXMATCH(LOWER(TRIM(%s)),"^we.ve activated$")' % r["bw"]   # straight or curly apostrophe
     never = "(1-%s)" % act
     open_ = "%s*(1-%s)*(1-%s)" % (never, cxl, dis)
 
@@ -114,6 +121,7 @@ def formulas(cell: str, total: bool = False) -> Dict[str, str]:
         "rate": 'IF(%s=0,"",%s/%s)' % (row("sold"), row("act"), row("sold")),
         "notact": "%s-%s" % (row("sold"), row("act")),
         "pending": sp("%s*(1-%s)" % (open_, ns)),
+        "wa": sp("%s*(1-%s)*%s" % (open_, ns, wa)),
         "ns": sp("%s*%s" % (open_, ns)),
         "cxl": sp("%s*%s" % (never, cxl)),
         "dis": sp(dis),
@@ -139,7 +147,7 @@ def grid() -> List[List[str]]:
                "Mon-Sun week), newest week on the left. It recounts the moment a status, an "
                "activation date or 'Being worked on' changes. Activated includes lines that later "
                "disconnected; Pending = not active, not cancelled, not disconnected, not marked "
-               "Not saveable." % T.TAB)
+               "Not saveable ('We've activated' = the pending lines marked so under Being worked on)." % T.TAB)
     rows.append(note)
     head = [""] * ncols
     head[0], head[1] = "Week ending", "All NDS"
