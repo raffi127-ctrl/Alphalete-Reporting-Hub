@@ -13,7 +13,8 @@ class Layout(unittest.TestCase):
         r = W.ranges()
         for key, name in (("we", "Week Ending"), ("ls", "Line Status"),
                           ("act", "Activation Date"), ("bw", "Being worked on"),
-                          ("dlv", "Delivered"), ("ss", "Shipping Status")):
+                          ("dlv", "Delivered"), ("ss", "Shipping Status"),
+                          ("dev", "Device"), ("ship", "Ship Date")):
             L = W.col_letter(T._COL[name])
             self.assertEqual(r[key], "'NDS Order Log'!$%s$2:$%s" % (L, L))
 
@@ -37,6 +38,8 @@ class Layout(unittest.TestCase):
         self.assertEqual(W.ROW_OF["nd"], W.ROW_OF["pending"] + 1)
         self.assertEqual(W.ROW_OF["wa"], W.ROW_OF["pending"] + 2)
         self.assertIn('"^delivered"', f["nd"])
+        self.assertIn('"byod"', f["nd"])                                     # eSIM BYODs left out
+        self.assertNotIn('"byod"', f["pending"])                             # ... but still pending
         self.assertIn("We've Activated", __import__(
             "automations.nds_metrics.order_log_tab", fromlist=["x"]).DROPDOWNS["Being worked on"])
 

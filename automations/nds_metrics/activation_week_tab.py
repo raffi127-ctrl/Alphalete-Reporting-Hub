@@ -31,7 +31,12 @@ Each order-log row is one LINE. Per line:
   * Not delivered -- the Pending lines whose phone/SIM hasn't arrived: no
                      Delivered date, Line Status not Delivered, Shipping
                      Status not "Delivered ..." (Carlos 2026-11-29: "under
-                     the pending row lets add a not delivered" row).
+                     the pending row lets add a not delivered" row). eSIM
+                     BYODs are left out: "BYODs with no shipping info are
+                     esim BYODs that should have been activated at point of
+                     sale. These are pending so should not count under the
+                     not delivered" -- a BYOD line with no Ship Date whose
+                     Line Status isn't Shipped / Pending Shipment.
   * We've activated -- the Pending lines marked "We've Activated" under
                      "Being worked on" (Carlos 2026-11-29: we turned it on,
                      the data doesn't show it yet). A row UNDER Pending and
@@ -96,7 +101,8 @@ def ranges() -> Dict[str, str]:
     out = {}
     for key, name in (("we", "Week Ending"), ("ls", "Line Status"),
                       ("act", "Activation Date"), ("bw", "Being worked on"),
-                      ("dlv", "Delivered"), ("ss", "Shipping Status")):
+                      ("dlv", "Delivered"), ("ss", "Shipping Status"),
+                      ("dev", "Device"), ("ship", "Ship Date")):
         L = col_letter(T._COL[name])
         out[key] = "'%s'!$%s$2:$%s" % (T.TAB, L, L)
     return out
@@ -115,6 +121,11 @@ def formulas(cell: str, total: bool = False) -> Dict[str, str]:
     # carrier's Shipping Status reads "Delivered ..."
     dlv = '(((%s="Delivered")+(%s<>"")+REGEXMATCH(LOWER(%s),"^delivered"))>0)' % (
         r["ls"], r["dlv"], r["ss"])
+    # an eSIM BYOD: the customer's own phone and nothing ever shipped (no Ship
+    # Date, Line Status not Shipped / Pending Shipment) -- activated at the
+    # point of sale, so it is pending but never "not delivered"
+    esim = ('(REGEXMATCH(LOWER(%s&" "&%s),"byod")*(%s="")*(1-REGEXMATCH(LOWER(%s),"shipped|shipment")))'
+            % (r["dev"], r["ls"], r["ship"], r["ls"]))
     wa = 'REGEXMATCH(LOWER(TRIM(%s)),"^we.ve activated$")' % r["bw"]   # straight or curly apostrophe
     never = "(1-%s)" % act
     open_ = "%s*(1-%s)*(1-%s)" % (never, cxl, dis)
@@ -131,7 +142,7 @@ def formulas(cell: str, total: bool = False) -> Dict[str, str]:
         "rate": 'IF(%s=0,"",%s/%s)' % (row("sold"), row("act"), row("sold")),
         "notact": "%s-%s" % (row("sold"), row("act")),
         "pending": sp("%s*(1-%s)" % (open_, ns)),
-        "nd": sp("%s*(1-%s)*(1-%s)" % (open_, ns, dlv)),
+        "nd": sp("%s*(1-%s)*(1-%s)*(1-%s)" % (open_, ns, dlv, esim)),
         "wa": sp("%s*(1-%s)*%s" % (open_, ns, wa)),
         "ns": sp("%s*%s" % (open_, ns)),
         "cxl": sp("%s*%s" % (never, cxl)),
