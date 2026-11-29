@@ -28,6 +28,13 @@ Each order-log row is one LINE. Per line:
   * Not saveable  -- never activated, not cancelled/disconnected, and
                      "Being worked on" = Not saveable.
   * Pending       -- everything else that never activated.
+  * Delivered new phone / Delivered BYOD -- the Pending lines delivered
+                     (Line Status Delivered, a Delivered date, or Shipping
+                     Status "Delivered ..."), split by whether the line is a
+                     BYOD (Carlos 2026-11-29).
+  * Shipped       -- the Pending lines not delivered yet but on their way:
+                     Line Status Shipped, or Shipping Status In transit /
+                     Held for pickup / Delayed / Out for delivery.
   * Not delivered -- the Pending lines whose phone/SIM hasn't arrived: no
                      Delivered date, Line Status not Delivered, Shipping
                      Status not "Delivered ..." (Carlos 2026-11-29: "under
@@ -66,6 +73,9 @@ ROWS = (  # (label, key) top to bottom from row 4
     ("Activation %", "rate"),
     ("Not active", "notact"),
     ("Pending", "pending"),
+    ("  ↳ Delivered new phone", "dnew"),
+    ("  ↳ Delivered BYOD", "dbyod"),
+    ("  ↳ Shipped", "shp"),
     ("  ↳ Not delivered", "nd"),
     ("  ↳ We've activated", "wa"),
     ("Not saveable", "ns"),
@@ -77,7 +87,8 @@ ROW_OF = {k: HEADER_ROW + 1 + i for i, (_l, k) in enumerate(ROWS)}
 # row tints, the order log's own status colours (green active, yellow
 # pending, purple not saveable, red cancelled/disconnected)
 TINT = {
-    "act": (0.851, 0.918, 0.827), "pending": (1, 0.949, 0.8), "nd": (1, 0.976, 0.902), "wa": (0.937, 0.965, 0.886),
+    "act": (0.851, 0.918, 0.827), "pending": (1, 0.949, 0.8), "dnew": (1, 0.976, 0.902), "dbyod": (1, 0.976, 0.902),
+    "shp": (1, 0.976, 0.902), "nd": (1, 0.976, 0.902), "wa": (0.937, 0.965, 0.886),
     "ns": (0.851, 0.824, 0.914), "cxl": (1, 0.78, 0.808), "dis": (0.957, 0.8, 0.8),
     "notact": (0.937, 0.937, 0.937),
 }
@@ -124,8 +135,13 @@ def formulas(cell: str, total: bool = False) -> Dict[str, str]:
     # an eSIM BYOD: the customer's own phone and nothing ever shipped (no Ship
     # Date, Line Status not Shipped / Pending Shipment) -- activated at the
     # point of sale, so it is pending but never "not delivered"
-    esim = ('(REGEXMATCH(LOWER(%s&" "&%s),"byod")*(%s="")*(1-REGEXMATCH(LOWER(%s),"shipped|shipment")))'
-            % (r["dev"], r["ls"], r["ship"], r["ls"]))
+    byod = 'REGEXMATCH(LOWER(%s&" "&%s),"byod")' % (r["dev"], r["ls"])
+    esim = ('(%s*(%s="")*(1-REGEXMATCH(LOWER(%s),"shipped|shipment")))'
+            % (byod, r["ship"], r["ls"]))
+    # on its way: Line Status Shipped, or the carrier has it moving ("Not
+    # shipped yet" / "No record yet" are not)
+    shipped = ('(((%s="Shipped")+REGEXMATCH(LOWER(%s),"^(shipped|in transit|held for pickup|delayed|out for delivery)"))>0)'
+               % (r["ls"], r["ss"]))
     wa = 'REGEXMATCH(LOWER(TRIM(%s)),"^we.ve activated$")' % r["bw"]   # straight or curly apostrophe
     never = "(1-%s)" % act
     open_ = "%s*(1-%s)*(1-%s)" % (never, cxl, dis)
@@ -142,6 +158,9 @@ def formulas(cell: str, total: bool = False) -> Dict[str, str]:
         "rate": 'IF(%s=0,"",%s/%s)' % (row("sold"), row("act"), row("sold")),
         "notact": "%s-%s" % (row("sold"), row("act")),
         "pending": sp("%s*(1-%s)" % (open_, ns)),
+        "dnew": sp("%s*(1-%s)*%s*(1-%s)" % (open_, ns, dlv, byod)),
+        "dbyod": sp("%s*(1-%s)*%s*%s" % (open_, ns, dlv, byod)),
+        "shp": sp("%s*(1-%s)*(1-%s)*%s" % (open_, ns, dlv, shipped)),
         "nd": sp("%s*(1-%s)*(1-%s)*(1-%s)" % (open_, ns, dlv, esim)),
         "wa": sp("%s*(1-%s)*%s" % (open_, ns, wa)),
         "ns": sp("%s*%s" % (open_, ns)),
