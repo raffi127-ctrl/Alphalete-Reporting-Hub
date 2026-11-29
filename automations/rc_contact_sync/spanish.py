@@ -90,10 +90,27 @@ def _words(name: str):
     return [w for w in re.split(r"[^a-z]+", s) if w]
 
 
+# Given names just as common in English: alone they say nothing (Elizabeth
+# Smith, David Johnson); they only count next to a Spanish surname or a
+# clearly Spanish given name.
+SHARED = set("""
+angela andrea brenda daniela david elizabeth emmanuel erika eva felix
+gabriel gloria hugo isabel israel julia monica nancy natalia oscar patricia
+rebeca samuel sandra sofia victor victoria virginia mario norma olga omar
+""".split())
+
+
 def is_spanish_name(name: str) -> bool:
-    """True when any word of the name is a common Spanish given name or
-    surname (accents and case ignored)."""
-    return any(w in SURNAMES or w in GIVEN for w in _words(name))
+    """True when the name has a common Spanish surname, or a clearly Spanish
+    given name in a GIVEN-name position (any word but the last). Carlos
+    2026-11-29, an English-named customer texted in Spanish: "clearly an english name" --
+    a GIVEN-only word in the SURNAME spot (the last word: Martin, Santos,
+    David) no longer counts, nor does a SHARED given name on its own."""
+    ws = _words(name)
+    if any(w in SURNAMES for w in ws):
+        return True
+    firsts = ws[:-1] if len(ws) > 1 else ws
+    return any(w in GIVEN and w not in SHARED for w in firsts)
 
 
 def language(name: str) -> str:

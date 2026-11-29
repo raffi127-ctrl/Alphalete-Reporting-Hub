@@ -48,3 +48,15 @@ class SpanishName(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Nov29SurnameSpot(unittest.TestCase):
+    def test_given_name_in_the_surname_spot_is_not_spanish(self):
+        from automations.rc_contact_sync import spanish as S
+        self.assertEqual(S.language("Pat Martin"), "en")
+        self.assertEqual(S.language("Pat Santos"), "es")          # Santos is a surname too
+        self.assertEqual(S.language("Elizabeth Smith"), "en")     # shared given name alone
+        self.assertEqual(S.language("Elizabeth Garcia"), "es")
+        self.assertEqual(S.language("Martin Example"), "es")      # Martin as the FIRST name
+        self.assertEqual(S.language("Maria Example"), "es")
+
