@@ -1,0 +1,151 @@
+"""Carlos's P&L pictures in his Slack DM (Carlos 2026-11-29).
+
+    "Every morning I want a screenshot of my overview sent like this and then every
+     week whenever there's an update to the weekly override by icd I want a
+     screenshot sent like this one"  -> Slack DM from Lucy (his pick)
+
+1. OVERVIEW — every run: the Dashboard tiles (Dashboard!A8:H19).
+2. OVERRIDE BY ICD — only when the newest week column (or its total) changed since
+   the last picture: 'Override by ICD (Tableau)' I1 grid, ICD + Total + 8 newest weeks.
+
+How the picture is made: Google's own PDF export of that range (same look as the
+sheet, spreadsheets scope is enough), rendered to PNG (pypdfium2, else macOS
+qlmanage). Runs on Lucy 2 after the Tiller + Security ledger jobs.
+Python 3.9-safe.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Optional
+
+from automations.carlos_finance.tiller_sync import PNL, TOKEN, _svc, col, log
+
+CARLOS_SLACK = "U046G04P5LG"
+DASH_TAB, DASH_RANGE = "Dashboard", "A8:H19"
+ICD_TAB = "Override by ICD (Tableau)"
+ICD_WEEKS = 8
+STATE = Path.home() / ".config" / "recruiting-report" / "carlos_snapshots.json"
+
+
+def _token() -> str:
+    from google.oauth2.credentials import Credentials
+    from google.auth.transport.requests import Request
+    c = Credentials.from_authorized_user_info(json.load(open(TOKEN)))
+    c.refresh(Request())
+    return c.token
+
+
+def export_png(gid: int, rng: str, out: Path, *, landscape: bool = True) -> Path:
+    import requests
+    url = ("https://docs.google.com/spreadsheets/d/%s/export?format=pdf&gid=%s&range=%s&portrait=%s&fitw=true"
+           "&gridlines=false&fzr=false&printtitle=false&sheetnames=false&pagenum=UNDEFINED&horizontal_alignment=CENTER"
+           "&top_margin=0.05&bottom_margin=0.05&left_margin=0.05&right_margin=0.05") % (PNL, gid, rng, str(not landscape).lower())
+    r = requests.get(url, headers={"Authorization": "Bearer " + _token()}, timeout=120)
+    r.raise_for_status()
+    if "pdf" not in r.headers.get("content-type", ""):
+        raise RuntimeError("export returned %s, not a PDF" % r.headers.get("content-type"))
+    pdf = out.with_suffix(".pdf")
+    pdf.write_bytes(r.content)
+    try:
+        import pypdfium2 as pdfium
+        page = pdfium.PdfDocument(str(pdf))[0]
+        page.render(scale=3).to_pil().save(str(out))
+    except ImportError:
+        tmp = Path(tempfile.mkdtemp())
+        subprocess.run(["qlmanage", "-t", "-s", "2400", "-o", str(tmp), str(pdf)], check=True, capture_output=True, timeout=120)
+        (tmp / (pdf.name + ".png")).replace(out)
+    _trim(out)
+    return out
+
+
+def _trim(png: Path) -> None:
+    """Cut the white page margin around the table (PIL if present; otherwise leave as is)."""
+    try:
+        from PIL import Image, ImageChops
+    except ImportError:
+        return
+    im = Image.open(png).convert("RGB")
+    box = ImageChops.difference(im, Image.new("RGB", im.size, (255, 255, 255))).getbbox()
+    if box:
+        pad = 12
+        im.crop((max(0, box[0] - pad), max(0, box[1] - pad), min(im.width, box[2] + pad), min(im.height, box[3] + pad))).save(png)
+
+
+def _gids(svc) -> dict:
+    return {s["properties"]["title"]: s["properties"]["sheetId"] for s in svc.get(spreadsheetId=PNL, fields="sheets.properties").execute()["sheets"]}
+
+
+def icd_grid(svc):
+    """(range A1 string for I1 grid trimmed to ICD + Total + 8 weeks, newest week label, newest week total)."""
+    v = svc.values().get(spreadsheetId=PNL, range="'%s'!I1:J400" % ICD_TAB).execute().get("values", [])
+    last = max((i for i, r in enumerate(v) if r and str(r[0]).strip()), default=0) + 1
+    top = svc.values().get(spreadsheetId=PNL, range="'%s'!K1:K2" % ICD_TAB).execute().get("values", [])
+    week = top[0][0] if top and top[0] else ""
+    total = top[1][0] if len(top) > 1 and top[1] else ""
+    last_col = col(10 + ICD_WEEKS - 1)          # I=8, J=9, K=10 … (col() is 0-based)
+    return "I1:%s%d" % (last_col, last), week, total
+
+
+def _state() -> dict:
+    try:
+        return json.loads(STATE.read_text())
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _save_state(st: dict) -> None:
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(st, indent=1))
+
+
+def _dm(png: Path, comment: str, dry: bool) -> str:
+    from automations.shared.slack_metrics_post import dm_user_with_file
+    res = dm_user_with_file(png, user=CARLOS_SLACK, comment=comment, file_name=png.name, dry_run=dry)
+    return json.dumps(res)[:200]
+
+
+def run(*, overview: bool, icd: str, dry: bool, out_dir: Optional[Path] = None) -> int:
+    svc = _svc()
+    gids = _gids(svc)
+    out_dir = out_dir or Path(tempfile.mkdtemp())
+    today = dt.date.today()
+    st = _state()
+    if overview:
+        png = export_png(gids[DASH_TAB], DASH_RANGE, out_dir / ("overview-%s.png" % today.isoformat()))
+        log("overview: %s -> %s" % (png, _dm(png, "Your overview · %s" % today.strftime("%a %b %-d"), dry)))
+    if icd != "off":
+        rng, week, total = icd_grid(svc)
+        key = "%s|%s" % (week, total)
+        if icd == "force" or key != st.get("icd_key"):
+            png = export_png(gids[ICD_TAB], rng, out_dir / ("override-by-icd-%s.png" % today.isoformat()))
+            log("override by icd (%s, %s): %s -> %s" % (week, total, png, _dm(png, "Override by ICD updated · newest %s = %s" % (week, total), dry)))
+            if not dry:
+                st["icd_key"] = key
+        else:
+            log("override by icd: no change (%s = %s) — not sent" % (week, total))
+    if not dry:
+        st["last_run"] = dt.datetime.now().isoformat(timespec="seconds")
+        _save_state(st)
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--dry-run", action="store_true", help="make the pictures, don't DM, don't update state")
+    ap.add_argument("--no-overview", action="store_true")
+    ap.add_argument("--icd", choices=["auto", "force", "off"], default="auto", help="auto = only when the newest week changed")
+    ap.add_argument("--out", help="folder to keep the PNGs (default: temp)")
+    a = ap.parse_args(argv)
+    out = Path(a.out) if a.out else None
+    if out:
+        out.mkdir(parents=True, exist_ok=True)
+    return run(overview=not a.no_overview, icd=a.icd, dry=a.dry_run, out_dir=out)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

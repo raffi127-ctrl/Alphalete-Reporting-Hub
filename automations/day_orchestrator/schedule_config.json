@@ -532,6 +532,30 @@
    "verify": null,
    "_note": "Appends new Tiller transactions to Carlos's P&L Ledger (manual category edits preserved) and rolls week/month columns. Idempotent; also runs 06:30/13:30 on Carlos's Mac. Added 2026-10-02."
   },
+  "carlos_pnl_snapshots": {
+   "on_scheduler": true,
+   "machine": "Lucy 2",
+   "display_name": "Carlos P&L - morning overview + override-by-ICD pictures (Slack DM)",
+   "source_type": "sheets",
+   "data_sources": [],
+   "command": [
+    "automations.carlos_finance.snapshots"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": [0, 1, 2, 3, 4, 5, 6],
+    "not_before": "07:00"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "after": [
+    "carlos_tiller_sync",
+    "carlos_security_ledger"
+   ],
+   "verify": null,
+   "_note": "Carlos 2026-11-29: every morning a picture of his P&L Dashboard tiles (Dashboard!A8:H19), and whenever the newest week of 'Override by ICD (Tableau)' changes, a picture of that grid (ICD + Total + 8 weeks). Both DM'd to him in Slack from Lucy (his pick). Google's PDF export of the range -> PNG. State (last ICD week sent) in ~/.config/recruiting-report/carlos_snapshots.json."
+  },
   "sheet_format_audit": {
    "on_scheduler": true,
    "machine": "Lucy 1",
