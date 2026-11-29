@@ -22,11 +22,14 @@
         <string>/Users/megan/1st Claude Folder</string>
     </dict>
 
-    <!-- Raf 2026-11-28: Spectrum web-form audit. Every day at 10:00 (morning
-         check) and 21:00 (night check; after 6 PM the script runs the night check). -->
+    <!-- Raf 2026-11-28: Spectrum web-form audit. Every day at 07:00 (morning
+         check) and 21:00 (night check; after 6 PM the script runs the night check).
+         Raf 2026-11-29: + 04:00 = his 'Spectrum audit' tab only (no Slack post),
+         so he can check it early; morning post moved 10 -> 7 (Raf 11/29). -->
     <key>StartCalendarInterval</key>
     <array>
-        <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
         <dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>0</integer></dict>
     </array>
 

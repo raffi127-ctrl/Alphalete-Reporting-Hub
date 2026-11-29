@@ -8746,7 +8746,7 @@
   },
   "spectrum_form_audit": {
   "on_scheduler": false,
-  "_note": "Spectrum web-form audit (Raf 2026-11-28, Loom): every Spectrum sale on 'Alphalete SALES BOARD 2025' week tab (Campaign = Spectrum, per-day Apps) vs the 'Spectrum Sales' Google Form tab, Monday -> yesterday (re-checks the whole week every run; starts 11/30). Posts in #alphalete-sales thread ':memo: Spectrum Web Form Audit', tagging reps who owe a form + Raf + Twaddle, and lists forms the board doesn't show yet. The timed runs are launchd com.alphalete.spectrum-form-audit (10:00 + 21:00, see install_spectrum_form_audit_agent); this entry is the by-hand door: no args = DRY RUN (prints), add --to-eve for a preview DM, --post [--night] to post.",
+  "_note": "Spectrum web-form audit (Raf 2026-11-28, Loom): every Spectrum sale on 'Alphalete SALES BOARD 2025' week tab (Campaign = Spectrum, per-day Apps) vs the 'Spectrum Sales' Google Form tab, Monday -> yesterday (re-checks the whole week every run; starts 11/30). Posts in #alphalete-sales thread ':memo: Spectrum Web Form Audit', tagging reps who owe a form + Raf + Twaddle, and lists forms the board doesn't show yet. The timed runs are launchd com.alphalete.spectrum-form-audit (04:00 tab only + 07:00 + 21:00, see install_spectrum_form_audit_agent); this entry is the by-hand door: no args = DRY RUN (prints), add --to-eve for a preview DM, --post [--night] to post.",
   "display_name": "Spectrum Web Form Audit — by hand",
   "source_type": "sheets",
   "command": [
@@ -8786,8 +8786,8 @@
  },
   "install_spectrum_form_audit_agent": {
   "on_scheduler": false,
-  "_note": "One-shot installer for com.alphalete.spectrum-form-audit on LUCY 4: deploy/spectrum_form_audit.sh at 10:00 (morning check) and 21:00 (night check) every day. Log: `logtail spectrum-form-audit-<YYYY-MM-DD>`. Run `lucy rerun install_spectrum_form_audit_agent` after `update`, only once Eve OKs the preview.",
-  "display_name": "Install Spectrum web form audit agent (10am + 9pm)",
+  "_note": "One-shot installer for com.alphalete.spectrum-form-audit on LUCY 4: deploy/spectrum_form_audit.sh at 04:00 (Raf's tab only, no post), 07:00 (morning check) and 21:00 (night check) every day. Log: `logtail spectrum-form-audit-<YYYY-MM-DD>`. Run `lucy rerun install_spectrum_form_audit_agent` after `update`, only once Eve OKs the preview.",
+  "display_name": "Install Spectrum web form audit agent (4am tab + 7am + 9pm)",
   "source_type": "none",
   "command": [
    "automations.day_orchestrator.install_agent"
