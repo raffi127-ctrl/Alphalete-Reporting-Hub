@@ -54,8 +54,8 @@ class Rows(unittest.TestCase):
         self.assertEqual(T.HEADERS[:4], ("Week Ending", "Pay Period", "Order Date", "Last Updated"))
         self.assertEqual(T.HEADERS[8], "Rep")
         self.assertEqual(T.HEADERS[-1], "Port Status")                           # 11/17 pm: moved to the very end
-        self.assertEqual(T.HEADERS[T._COL["Activation Date"] + 1], "Disconnect Date")
-        self.assertEqual(r[T._COL["Disconnect Date"]], "")
+        self.assertEqual(T.HEADERS[T._COL["Activation Date"] + 1], "Cancel / Disconnect Date")
+        self.assertEqual(r[T._COL["Cancel / Disconnect Date"]], "")
         self.assertEqual(r[T._COL["Taylor's Notes"]], "")
         self.assertEqual((r[T._COL["DSI #"]], r[T._COL["Wireless Order #"]], r[T._COL["BAN"]], r[T._COL["Line"]],
                           r[T._COL["Type"]]), ("DSI123", "WO555", "BAN9", "1", "New"))
@@ -620,7 +620,7 @@ class Nov17Columns(unittest.TestCase):
         r = dict(zip(T.HEADERS, out["rows"][0]))
         self.assertEqual((r["Notes"], r["Being worked on"], r["Shipping Notes"], r["Zip"], r["Email"]),
                          ("n1", "Not saveable", "11/16: x", "75060", "a@b.com"))
-        self.assertEqual((r["Phone #"], r["DSI #"], r["Taylor's Notes"], r["Disconnect Date"]),
+        self.assertEqual((r["Phone #"], r["DSI #"], r["Taylor's Notes"], r["Cancel / Disconnect Date"]),
                          ("945-392-8474", "DSI123", "", ""))
 
     def test_disconnect_date_off_the_export(self):
@@ -633,14 +633,14 @@ class Nov17Columns(unittest.TestCase):
         self.assertEqual(zi.disconnect_date("214-555-0000"), "")           # Posted: its status date is no disconnect
         self.assertEqual(zi.disconnect_for_line(line()), "11/12/2026")
         first = T.merge([], [line()], today=TODAY, disc_of=zi.disconnect_for_line)
-        self.assertEqual(first["rows"][0][T._COL["Disconnect Date"]], "11/12/2026")
+        self.assertEqual(first["rows"][0][T._COL["Cancel / Disconnect Date"]], "11/12/2026")
         prior = [list(x) for x in first["rows"]]
-        prior[0][T._COL["Disconnect Date"]] = ""
+        prior[0][T._COL["Cancel / Disconnect Date"]] = ""
         second = T.merge(prior, [], today=TODAY, disc_lookup=zi.disconnect_date)
-        self.assertEqual(second["rows"][0][T._COL["Disconnect Date"]], "11/12/2026")
+        self.assertEqual(second["rows"][0][T._COL["Cancel / Disconnect Date"]], "11/12/2026")
         third = T.merge(first["rows"], [line()], today=TODAY)              # no export today: kept
-        self.assertEqual(third["rows"][0][T._COL["Disconnect Date"]], "11/12/2026")
-        self.assertIn("Disconnect Date", T._DATE_COLS)
+        self.assertEqual(third["rows"][0][T._COL["Cancel / Disconnect Date"]], "11/12/2026")
+        self.assertIn("Cancel / Disconnect Date", T._DATE_COLS)
 
 
 class NobodyUsesLetters(unittest.TestCase):
@@ -718,7 +718,7 @@ class Nov27DateFold(unittest.TestCase):
     def test_the_five_dates_fold_right_after_order_date(self):
         self.assertEqual(T.HEADERS[:3], ("Week Ending", "Pay Period", "Order Date"))
         self.assertEqual(T.HEADERS[3:8], ("Last Updated", "Ship Date", "Delivered", "Activation Date",
-                                          "Disconnect Date"))
+                                          "Cancel / Disconnect Date"))
         self.assertEqual(T.group_spans(), [(3, 8), T.group_span()])
         reqs = T.group_requests(7, [])
         add = [(r["addDimensionGroup"]["range"]["startIndex"], r["addDimensionGroup"]["range"]["endIndex"])
@@ -793,3 +793,41 @@ class Nov27AccountPhoneNote(unittest.TestCase):
     def test_auto_note_alone_does_not_hold_a_stray(self):
         self.assertEqual(T.strip_contact_note(
             "Account phone (214) 555-0100 is NOT one of the ported numbers"), "")
+
+
+class Nov29CancelDate(unittest.TestCase):
+    def test_canceled_lines_get_their_status_date(self):
+        hdr = ["Customer Zip Simple", "spe.TN", "spe.Account BAN", "sp.SPM Number",
+               "DTR Active Date", "DTR Status", "Status Date"]
+        rows = [["75001", "2145550101", "1", "DSI1", "", "Canceled", "11/20/2026"],
+                ["75001", "2145550102", "1", "DSI1", "11/02/2026", "Disconnected", "11/22/2026"],
+                ["75001", "2145550103", "1", "DSI1", "11/02/2026", "Posted", "11/02/2026"]]
+        zi = T.ZipIndex.from_rows(hdr, rows)
+        self.assertEqual(zi.disconnect_date("2145550101"), "11/20/2026")
+        self.assertEqual(zi.disconnect_date("2145550102"), "11/22/2026")
+        self.assertEqual(zi.disconnect_date("2145550103"), "")
+
+    def test_old_disconnect_date_column_carries_over(self):
+        old = list(T.HEADERS)
+        old[old.index("Cancel / Disconnect Date")] = "Disconnect Date"
+        row = [""] * len(old)
+        row[old.index("Disconnect Date")] = "11/12/2026"
+        self.assertEqual(T.remap(row, old)[T._COL["Cancel / Disconnect Date"]], "11/12/2026")
+
+    def test_dead_line_without_tableau_date_uses_feed_day(self):
+        row = [""] * len(T.HEADERS)
+        row[T._COL["Line Status"]] = "Cancelled"
+        row[T._COL["Phone #"]] = "214-555-0101"
+        live = [""] * len(T.HEADERS)
+        live[T._COL["Line Status"]] = "Port Approved"
+        live[T._COL["Phone #"]] = "214-555-0102"
+        dated = list(row)
+        dated[T._COL["Cancel / Disconnect Date"]] = "11/20/2026"
+        rows = [row, live, dated]
+        seen = {"2145550101": "2026-11-23", "2145550102": "2026-11-23"}
+        n = T.fill_dead_dates(rows, lambda p: seen.get("".join(c for c in p if c.isdigit()), ""))
+        self.assertEqual(n, 1)
+        self.assertEqual(rows[0][T._COL["Cancel / Disconnect Date"]], "11/23/2026")
+        self.assertEqual(rows[1][T._COL["Cancel / Disconnect Date"]], "")          # not dead: never dated
+        self.assertEqual(rows[2][T._COL["Cancel / Disconnect Date"]], "11/20/2026")  # Tableau's date stays
+

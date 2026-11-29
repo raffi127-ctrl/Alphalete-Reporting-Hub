@@ -74,13 +74,19 @@ DAYS_KEPT: Optional[int] = None       # None = keep every line
 # Everything after Week Ending moved one column right (Delivered Message Sent
 # is X, was W); every reader resolves by header.
 HEADERS = ("Week Ending", "Pay Period", "Order Date",
-           "Last Updated", "Ship Date", "Delivered", "Activation Date", "Disconnect Date",  # DATE_GROUP_COLS, folded after Order Date
+           "Last Updated", "Ship Date", "Delivered", "Activation Date", "Cancel / Disconnect Date",  # DATE_GROUP_COLS, folded after Order Date
            "Rep", "Line", "Line Status", "Customer", "Device",
            "Phone #", "Email", "Zip", "DSI #", "Wireless Order #", "BAN",     # GROUP_COLS, folded beside Customer
            "Type", "Plan",                                                    # ... these two too (11/17 pm)
            "Shipping Status",
            "Taylor's Notes", "Notes", "Being worked on",
            "Shipping Notes", "Churn Bucket", "Delivered Message Sent", "Port Status")
+# 2026-11-29, Carlos: "The DTR status would be the Cancel Date, and it's either
+# going to have a Cancel Date, a Disconnect Date, or an Active Date. Let's just
+# put the Disconnect and Cancel dates together." -- "Disconnect Date" is now
+# "Cancel / Disconnect Date": Tableau's Status Date on a line whose DTR Status
+# is Disconnected OR Canceled (ZipIndex.disconnect_date). remap() carries the
+# old column's dates over.
 # 2026-11-27 night, Carlos: "lets move column S to the left of columen N"
 # (S = Phone #, N = Email then) -- Phone # is now the first column of the
 # folded customer group, right after Device.
@@ -135,7 +141,7 @@ HEADERS = ("Week Ending", "Pay Period", "Order Date",
 #    carries no date for it.
 GROUP_COLS = ("Phone #", "Email", "Zip", "DSI #", "Wireless Order #", "BAN", "Type", "Plan")
 GROUP_AFTER = "Device"      # the last always-visible column before the fold; the +/- sits above it
-DATE_GROUP_COLS = ("Last Updated", "Ship Date", "Delivered", "Activation Date", "Disconnect Date")
+DATE_GROUP_COLS = ("Last Updated", "Ship Date", "Delivered", "Activation Date", "Cancel / Disconnect Date")
 DATE_GROUP_AFTER = "Order Date"
 # every folded group: (the always-visible column before it, its columns)
 GROUPS = ((DATE_GROUP_AFTER, DATE_GROUP_COLS), (GROUP_AFTER, GROUP_COLS))
@@ -179,9 +185,9 @@ _COL = {h: i for i, h in enumerate(HEADERS)}
 _ID_COLS = ("DSI #", "Wireless Order #", "BAN", "Line")
 _TEXT_COLS = _ID_COLS + ("Zip", "Email")   # written as text, never a number
 _DATE_COLS = ("Week Ending", "Order Date", "Ship Date", "Delivered", "Activation Date",
-              "Disconnect Date", "Last Updated")                # one date pattern, so a sort sees one 11/08/2026
+              "Cancel / Disconnect Date", "Last Updated")                # one date pattern, so a sort sees one 11/08/2026
 # a change in any of these restamps Last Updated
-_STATE_COLS = ("Line Status", "Ship Date", "Delivered", "Activation Date", "Disconnect Date",
+_STATE_COLS = ("Line Status", "Ship Date", "Delivered", "Activation Date", "Cancel / Disconnect Date",
                "Port Status", "Type", "Phone #", "Device", "Plan")
 DEAD = ("disconnected", "cancelled", "canceled")
 
@@ -243,7 +249,7 @@ def line_row(line: dict, stamp: str, zip_of=None, email_of=None, active_of=None,
     cell["Email"] = str((email_of(line) if email_of else "") or "").strip()
     cell["Device"] = html.unescape(str(device_model(line) or "")).strip()
     cell["Activation Date"] = act
-    cell["Disconnect Date"] = str((disc_of(line) if disc_of else "") or "").strip()
+    cell["Cancel / Disconnect Date"] = str((disc_of(line) if disc_of else "") or "").strip()
     cell["Last Updated"] = stamp
     cell["Churn Bucket"] = _bucket(_parse_date(act), _parse_date(stamp))
     return [cell.get(h, "") for h in HEADERS]            # the CARRIED columns start blank
@@ -403,7 +409,7 @@ class ZipIndex:
                 if a and tn:
                     active.setdefault(tn, _fmt(a))
             if ist is not None and isd is not None and itn is not None \
-                    and "disconnect" in _cell(r, ist).lower():
+                    and re.search("disconnect|cancel", _cell(r, ist).lower()):
                 dd = _parse_date(_cell(r, isd))
                 tn = d(_cell(r, itn))
                 if dd and tn:
@@ -463,6 +469,9 @@ def remap(row: Sequence[str], header: Sequence[str]) -> List[str]:
     at = {n: i for i, n in enumerate(names)}
     if "Phone #" not in at and "Device" in at:
         at["Phone #"] = at.pop("Device")
+    # 2026-11-29: "Disconnect Date" became "Cancel / Disconnect Date"
+    if "Cancel / Disconnect Date" not in at and "Disconnect Date" in at:
+        at["Cancel / Disconnect Date"] = at.pop("Disconnect Date")
     out = []
     for h in HEADERS:
         i = at.get(h)
@@ -518,8 +527,8 @@ def merge(existing: Sequence[Sequence[str]], lines: Sequence[dict], *,
             row[_COL["Email"]] = str(email_lookup(row[_COL["DSI #"]]) or "")
         if active_lookup and not str(row[_COL["Activation Date"]]).strip():
             row[_COL["Activation Date"]] = str(active_lookup(row[_COL["Phone #"]]) or "")
-        if disc_lookup and not str(row[_COL["Disconnect Date"]]).strip():
-            row[_COL["Disconnect Date"]] = str(disc_lookup(row[_COL["Phone #"]]) or "")
+        if disc_lookup and not str(row[_COL["Cancel / Disconnect Date"]]).strip():
+            row[_COL["Cancel / Disconnect Date"]] = str(disc_lookup(row[_COL["Phone #"]]) or "")
         for c in _DATE_COLS:
             d = _parse_date(row[_COL[c]])
             if d:
@@ -545,8 +554,8 @@ def merge(existing: Sequence[Sequence[str]], lines: Sequence[dict], *,
                 fresh[_COL["Email"]] = prior[_COL["Email"]]
             if not fresh[_COL["Activation Date"]]:
                 fresh[_COL["Activation Date"]] = prior[_COL["Activation Date"]]
-            if not fresh[_COL["Disconnect Date"]]:
-                fresh[_COL["Disconnect Date"]] = prior[_COL["Disconnect Date"]]
+            if not fresh[_COL["Cancel / Disconnect Date"]]:
+                fresh[_COL["Cancel / Disconnect Date"]] = prior[_COL["Cancel / Disconnect Date"]]
             same = all(_norm(prior[_COL[c]]) == _norm(fresh[_COL[c]])
                        for c in _STATE_COLS)
             if same:
@@ -879,11 +888,52 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int,
     return reqs
 
 
+def fill_dead_dates(rows: List[List[str]], dead_lookup) -> int:
+    """A Cancelled / Disconnected / Returned line still without a Cancel /
+    Disconnect Date gets the day SaraPlus's feed FIRST showed it dead
+    (sp_order_log's line tracker, `dead_lookup(phone)`). Tableau's Status
+    Date stays first: the 11/29 probe found it 2-3 days EARLIER than the
+    feed on every one of 68 lines -- the real event day; the feed only
+    reports it later. This covers the lines Tableau shows blank/Confirmed
+    and orders older than the export's 60-day window."""
+    if not dead_lookup:
+        return 0
+    n = 0
+    ls, dd, ph = _COL["Line Status"], _COL["Cancel / Disconnect Date"], _COL["Phone #"]
+    for r in rows:
+        if str(r[dd]).strip() or not re.search("cancel|disconnect|return", str(r[ls]).lower()):
+            continue
+        d = _parse_date(dead_lookup(r[ph]) or "")
+        if d:
+            r[dd] = _fmt(d)
+            n += 1
+    return n
+
+
+def dead_seen_lookup(log=print):
+    """phone -> ISO day sp_order_log's tracker first saw the line dead."""
+    try:
+        from automations.sp_order_log import wireless_lines as WL
+        state = WL.load_state()
+    except Exception as e:  # noqa: BLE001
+        log("[nds] NDS Order Log tab: line tracker not read (%s)" % type(e).__name__)
+        return None
+    seen = {}
+    for k, rec in state.items():
+        d = "".join(ch for ch in str(k) if ch.isdigit())[-10:]
+        if len(d) == 10 and rec.get("first_dead"):
+            seen[d] = rec["first_dead"]
+    return lambda phone: seen.get("".join(ch for ch in str(phone or "") if ch.isdigit())[-10:], "")
+
+
 def push(lines: Sequence[dict], *, today: Optional[dt.date] = None,
          sheet_id: Optional[str] = None, log=print, zip_of=None,
          zip_lookup=None, email_of=None, email_lookup=None, email_known=None,
-         active_of=None, active_lookup=None, disc_of=None, disc_lookup=None) -> Dict[str, object]:
-    """Merge today's feed lines into the tab and rewrite it."""
+         active_of=None, active_lookup=None, disc_of=None, disc_lookup=None,
+         dead_lookup=None) -> Dict[str, object]:
+    """Merge today's feed lines into the tab and rewrite it. `dead_lookup(phone)`
+    -> the day SaraPlus first showed the line dead: the Cancel / Disconnect
+    Date for a dead line Tableau gives no date (fill_dead_dates)."""
     from automations.recruiting_report.fill import _retry, open_by_key
     if TAB in PROTECTED_TABS:
         raise RuntimeError("refusing to write: target tab is protected")
@@ -899,6 +949,10 @@ def push(lines: Sequence[dict], *, today: Optional[dt.date] = None,
     rows = result["rows"]
     if not rows:
         raise RuntimeError("NDS Order Log merge produced no rows -- refusing to blank the tab")
+    filled = fill_dead_dates(rows, dead_lookup)
+    if filled:
+        log("[nds] NDS Order Log tab: %d cancelled/disconnected line(s) dated off the SaraPlus feed "
+            "(Tableau had no date)" % filled)
     # a leading-zero zip would be typed in as a number otherwise
     zc = _COL["Zip"]
     for r in rows:
@@ -993,7 +1047,8 @@ def refresh(today: Optional[dt.date] = None, log=print) -> Optional[Dict[str, ob
                 active_of=zips.active_for_line if zips else None,
                 active_lookup=zips.active_date if zips else None,
                 disc_of=zips.disconnect_for_line if zips else None,
-                disc_lookup=zips.disconnect_date if zips else None)
+                disc_lookup=zips.disconnect_date if zips else None,
+                dead_lookup=dead_seen_lookup(log=log))
 
 
 def dry_run(today: Optional[dt.date] = None, log=print) -> int:
