@@ -35,7 +35,7 @@ class Layout(unittest.TestCase):
         f = W.formulas("C$3")
         self.assertIn("we.ve activated", f["wa"])
         self.assertNotIn("we.ve activated", f["pending"])                   # pending still counts them
-        self.assertEqual([W.ROW_OF[k] - W.ROW_OF["pending"] for k in ("dnew", "dbyod", "shp", "nd", "esim", "wa")],
+        self.assertEqual([W.ROW_OF[k] - W.ROW_OF["pending"] for k in ("dnew", "dbyod", "esim", "shp", "nd", "wa")],
                          [1, 2, 3, 4, 5, 6])
         self.assertIn("(1-REGEXMATCH(LOWER(", f["dnew"])                       # new phone = not BYOD
         self.assertNotIn('"^(shipped|in transit', f["dnew"])

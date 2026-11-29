@@ -81,9 +81,9 @@ ROWS = (  # (label, key) top to bottom from row 4
     ("Pending", "pending"),
     ("  ↳ Delivered new phone", "dnew"),
     ("  ↳ Delivered BYOD", "dbyod"),
+    ("  ↳ eSIM BYOD", "esim"),          # Carlos 2026-11-29: right under Delivered BYOD (row 10)
     ("  ↳ Shipped", "shp"),
     ("  ↳ Not yet shipped", "nd"),
-    ("  ↳ eSIM BYOD", "esim"),
     ("  ↳ We've activated", "wa"),
     ("Not saveable", "ns"),
     ("Cancelled", "cxl"),
