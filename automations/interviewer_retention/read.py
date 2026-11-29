@@ -166,6 +166,43 @@ def day_view(page, tok: str, day: dt.date) -> List[List[str]]:
     raise RuntimeError(f"the calendar never showed {ds}")
 
 
+def build_people(days: Dict[dt.date, List[List[str]]], names: Dict[str, str]) -> List[Dict]:
+    """One dict per ARS ROW (card step 3.12): each person who showed up to a 1st
+    round, with their 2nd round's outcome on the same row -- the shape the
+    interviewers type. The latest 2nd-round appearance after the 1st round wins
+    (a reschedule moves the date). Keys: name, key, date1, interviewer,
+    qualify, answer, booked, date2, show2, offered, bob."""
+    parsed = {d: parse_day(raw) for d, raw in sorted(days.items())}
+    people: Dict[Tuple[str, dt.date], Dict] = {}
+    for d, p in parsed.items():
+        for r in p["first"]:
+            got = fc.first_round(r["show"], r["action"], r["fus"])
+            if got is None:
+                continue
+            try:
+                who = fc.interviewer(r["done_by"], names)
+            except fc.UnknownInterviewer:
+                who = r["done_by"]
+            q, a, b = got
+            people[(r["key"], d)] = {"name": r["name"], "key": r["key"], "date1": d, "interviewer": who,
+                                     "qualify": q, "answer": a, "booked": b, "date2": None,
+                                     "show2": "", "offered": "", "bob": ""}
+    by_key: Dict[str, List[Dict]] = {}
+    for p in people.values():
+        by_key.setdefault(p["key"], []).append(p)
+    for d, p in parsed.items():
+        for r in p["second"]:
+            mine = [x for x in by_key.get(r["key"], []) if x["date1"] < d]
+            if not mine:
+                continue
+            row = max(mine, key=lambda x: x["date1"])
+            row["answer"], row["booked"], row["date2"] = bx.ANSWERED, bx.BOOKED, d
+            row["show2"] = fc.second_round(r["show"] == "offer", r["fus"])
+            row["offered"], row["bob"] = (fc.offered_bob(r["action"], r["fus"])
+                                          if row["show2"] == bx.SHOWED else ("", ""))
+    return sorted(people.values(), key=lambda x: (x["date1"], x["name"]))
+
+
 def read_days(office: str, days: List[dt.date], headless: bool = True) -> Dict[dt.date, List[List[str]]]:
     from automations.shared.tableau_patchright import appstream_direct_session
     from automations.sms_thread_dump import run as dump

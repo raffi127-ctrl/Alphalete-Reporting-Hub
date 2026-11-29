@@ -47,6 +47,15 @@ class FirstRound(unittest.TestCase):
         self.assertEqual(fc.first_round("radio1", "Schedule 2nd", ""), (bx.QUALIFY, "", ""))
 
 
+class OfferedBob(unittest.TestCase):
+    def test_rules_proven_on_six_weeks(self):
+        self.assertEqual(fc.offered_bob("Brought on Board (Nov 30) | Pause", "BOB - Booked"), ("YES", "BOB"))
+        self.assertEqual(fc.offered_bob("Disqualified (11-24) | Undisqualify", "Rejected or Not qualified"), ("NO", ""))
+        self.assertEqual(fc.offered_bob("Declined (11-24) | Undecline", "Rejected or Not qualified"), ("YES", "Declined"))
+        self.assertEqual(fc.offered_bob("First Day of Sales | Disqualify", "BOB - Called – SMS Sent"), ("YES", "No Answer"))
+        self.assertEqual(fc.offered_bob("Reschedule 2nd | Pause", "Cancelled"), ("", ""))
+
+
 class SecondRound(unittest.TestCase):
     def test_offer_dropdown_means_showed_even_when_leader_said_no(self):
         self.assertEqual(fc.second_round(True, "Rejected or Not qualified"), bx.SHOWED)

@@ -63,7 +63,7 @@ def table(box: List[Dict], block: str) -> str:
 
 
 def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
-              dry_run: bool = True, show=print) -> Dict:
+              dry_run: bool = True, show=print, rows_from: "dt.date | None" = None) -> Dict:
     """Read the office's week from AppStream, build the three boxes, and (unless
     dry_run) write them into `sheet` -- a TEST COPY only. Returns
     {owner, tab, wb_id, anchor, rows, boxes, flags}."""
@@ -88,7 +88,9 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
         rd.save_cache(office, have)
 
     # 2. boxes
-    rows, unknown, _ = rd.build({d: have[d] for d in want if d in have}, fc.load_names(office))
+    names = fc.load_names(office)
+    rows, unknown, _ = rd.build({d: have[d] for d in want if d in have}, names)
+    people = rd.build_people({d: have[d] for d in want if d in have}, names)
     boxes = bx.week(rows, anchor)
     flags = []
     from automations.shared import terminated_icds as ti        # card step 4.6: warns, never blocks
@@ -134,6 +136,15 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
     if moves:
         ws.spreadsheet.batch_update({"requests": moves})
     show(f"wrote the {anchor:%m/%d} boxes as plain values" + (", total moved next to the name" if moves else ""))
+
+    # 4. the typed-row columns (card 3.12), for 1st rounds on/after rows_from
+    #    (default: this Monday). Before that day the rows are the interviewers'.
+    grid = ws.get_all_values(value_render_option="UNFORMATTED_VALUE")
+    data, counts = wr.plan_rows(grid, people, rows_from or monday)
+    if data:
+        ws.batch_update(data, value_input_option="USER_ENTERED")
+    show(f"rows from {(rows_from or monday):%m/%d}: {counts['updated']} updated, {counts['added']} added")
+    out["row_counts"] = counts
     return out
 
 

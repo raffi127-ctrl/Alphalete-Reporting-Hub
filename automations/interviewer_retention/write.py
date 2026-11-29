@@ -114,6 +114,64 @@ def plan_week(grid, formulas, anchor: dt.date, computed: Dict[str, List[Dict]]) 
     return data
 
 
+ROW_COLS = {"owner": ("owner",), "date1": ("date 1st rd",), "interviewer": ("1st round interviewer",),
+            "name": ("full name",), "qualify": ("qualify",), "answer": ("answer call",),
+            "booked": ("booked to 2nd rd",), "date2": ("date 2nd rd",),
+            "show2": ("showed up to 2nd round",), "offered": ("offered positon", "offered position"),
+            "bob": ("bob",)}
+
+
+def _mdy(d) -> str:
+    return f"{d.month}/{d.day}/{d.year}" if d else ""
+
+
+def plan_rows(grid, people: List[Dict], cutover: dt.date) -> Tuple[List[Dict], Dict[str, int]]:
+    """Card step 3.12: the typed-row columns for everyone whose 1st round is on
+    or after `cutover` (the day the automation takes the tab over; before it,
+    rows belong to the interviewers and are never touched). Only these columns
+    are written, found by their row-1 header: Owner, Date 1st Rd, 1st Round
+    Interviewer, Full Name, Qualify, Answer Call, Booked to 2nd Rd, Date 2nd Rd,
+    Showed Up to 2nd Round, Offered Positon, BOB. Never written: the Month
+    formula column, Reasons, Ad Title, City, Star Rating, anything right of
+    them. A person already on the tab (same name + Date 1st Rd) is updated in
+    place; anyone else is added under the last row. Returns (batch data, counts)."""
+    head = [ck._norm(h) for h in grid[0]]
+    col = {}
+    for k, names in ROW_COLS.items():
+        hit = next((head.index(n) for n in names if n in head), None)
+        if hit is None:
+            raise LookupError(f"no '{names[0]}' header on row 1: not an ARS tab?")
+        col[k] = hit
+    owners = [ck._txt(r[col["owner"]]) for r in grid[1:] if col["owner"] < len(r) and ck._txt(r[col["owner"]]).strip()]
+    owner = max(set(owners), key=owners.count) if owners else ""
+    from automations.interviewer_retention.from_calendar import _key
+    existing, last = {}, 0
+    for i, r in enumerate(grid[1:], start=1):
+        d1 = ck._date(r[col["date1"]] if col["date1"] < len(r) else "")
+        nm = ck._txt(r[col["name"]]) if col["name"] < len(r) else ""
+        if d1 or nm.strip():
+            last = i
+        if d1 and nm.strip():
+            existing[(_key(nm), d1)] = i
+    data, counts, nxt = [], {"updated": 0, "added": 0}, last + 1
+    for p in people:
+        if p["date1"] < cutover:
+            continue
+        r = existing.get((p["key"], p["date1"]))
+        if r is None:
+            r, nxt = nxt, nxt + 1
+            counts["added"] += 1
+        else:
+            counts["updated"] += 1
+        vals = {"owner": owner, "date1": _mdy(p["date1"]), "interviewer": p["interviewer"],
+                "name": p["name"], "qualify": p["qualify"], "answer": p["answer"] or "",
+                "booked": p["booked"] or "", "date2": _mdy(p["date2"]), "show2": p["show2"],
+                "offered": p["offered"], "bob": p["bob"]}
+        for k, v in vals.items():
+            data.append({"range": _a1(r, col[k]), "values": [[v]]})
+    return data, counts
+
+
 def plan_add_box(grid, formulas, sheet_id: int, anchor: dt.date) -> Tuple[List[Dict], int]:
     """Card step 3.11: the tab has no box for `anchor` yet. Copy last week's
     three boxes (our blocks only -- the tab's other blocks are left alone)

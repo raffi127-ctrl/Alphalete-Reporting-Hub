@@ -98,6 +98,28 @@ def first_round(show_up: str, action: str, follow_up: str) -> Optional[Tuple[str
     return bx.QUALIFY, UNSET, ""
 
 
+def offered_bob(action: str, follow_up: str) -> Tuple[str, str]:
+    """2nd-round row -> (Offered Positon, BOB), as the interviewers type them.
+    Checked 2026-11-27 on 11280, 10/12-11/21, against the typed ARS rows:
+      Brought on Board                       -> YES, BOB        (266)
+      Disqualified                           -> NO,  ''         (237)
+      Declined                               -> YES, Declined   (63)
+      First Day of Sales + 'BOB - Called...' -> YES, No Answer  (41)
+      First Day of Sales, anything else      -> YES, ''
+      anything else (reschedule, no-show)    -> '',  ''"""
+    act = (action or "").strip().lower()
+    fus = _key(follow_up)
+    if act.startswith("brought on board"):
+        return "YES", "BOB"
+    if act.startswith("disqualified"):
+        return "NO", ""
+    if act.startswith("declined"):
+        return "YES", "Declined"
+    if act.startswith("first day of sales"):
+        return "YES", ("No Answer" if fus.startswith("bob called") or fus.startswith("bob waiting") else "")
+    return "", ""
+
+
 def second_round(offer_shown: bool, follow_up: str) -> str:
     if offer_shown:
         return bx.SHOWED
