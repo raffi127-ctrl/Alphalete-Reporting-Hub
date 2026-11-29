@@ -5912,10 +5912,12 @@
      2,
      3,
      4,
-     5
+     5,
+     6
     ],
     "not_before": "07:00"
    },
+   "_weekdays_note": "Carlos 2026-11-29: 'lets stop skipping sundays' -- Sunday added. Its afters (contact sync, wrap-up, tracking) don't all run Sunday; an after that isn't scheduled today never blocks (deps.KIND_NOT_TODAY).",
    "priority": "P2",
    "freshness_target": null,
    "depends_on": [],

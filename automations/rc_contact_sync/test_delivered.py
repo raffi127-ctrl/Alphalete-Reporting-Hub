@@ -174,3 +174,15 @@ class ByTracking(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Nov29Holds(unittest.TestCase):
+    def test_do_not_text_hold_and_not_saveable_are_held(self):
+        header = ["Customer", "Line", "Line Status", "Taylor's Notes", "Notes", "Being worked on"]
+        rows = [["Pat Example", "1", "Delivered", "", "DO NOT TEXT -- cancelled", ""],
+                ["Sam Example", "1", "Delivered", "HOLD TEXTS -- asked about bill", "", ""],
+                ["Lee Example", "1", "Delivered", "", "", "Not saveable"],
+                ["Kim Example", "1", "Delivered", "11/19 reached out", "", "Yes"]]
+        h = D.holds(header, rows)
+        self.assertEqual(set(h), {"pat example", "sam example", "lee example"})
+

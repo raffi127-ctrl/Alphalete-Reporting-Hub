@@ -215,9 +215,36 @@ def pick_targets(header: Sequence[str], rows: Sequence[Sequence[str]],
         t["lines"].append({"sheet_row": i + 2,          # +1 header, +1 one-based
                            "line": ln,
                            "device": _cell(row, cols, "Device"),
+                           "phone": _cell(row, cols, "Phone #"),
                            "why": ("status" if status == DELIVERED
                                    else "date" if delivered_by_date(row, cols, today=today) else "tracking")})
     return list(targets.values())
+
+
+def holds(header: Sequence[str], rows: Sequence[Sequence[str]]) -> Dict[str, str]:
+    """{customer (lower-cased): why} for every customer the tab says not to
+    text -- the same markers the check-in texts obey (checkin.DO_NOT_TEXT in
+    Taylor's Notes / Notes / Shipping Notes: "DO NOT TEXT", "HOLD TEXTS", ...,
+    or any line "Being worked on" = Not saveable). Carlos 2026-11-27: "for
+    those customers, we don't want to text again"."""
+    from automations.rc_contact_sync.checkin import DO_NOT_TEXT, NOTE_COLS, NOT_SAVEABLE
+    cols = _hdr(header)
+    out: Dict[str, str] = {}
+    for row in rows:
+        who = " ".join(_cell(row, cols, "Customer").split()).lower()
+        if not who or who in out:
+            continue
+        if "being worked on" in cols and _cell(row, cols, "Being worked on").lower() == NOT_SAVEABLE:
+            out[who] = "Not saveable"
+            continue
+        for nc in NOTE_COLS:
+            if nc == "Being worked on" or nc.lower() not in cols:
+                continue
+            v = _cell(row, cols, nc)
+            if any(w in v.lower() for w in DO_NOT_TEXT):
+                out[who] = "note: %s" % v[:100]
+                break
+    return out
 
 
 def pick_done_unmarked(header: Sequence[str], rows: Sequence[Sequence[str]],
@@ -346,6 +373,19 @@ def run(*, live: bool = False, limit: Optional[int] = None,
         print("=== done ===", flush=True)
         return 0
     targets = pick_targets(header, rows, sent_state, today=today)
+    held = holds(header, rows)
+    from automations.rc_contact_sync.checkin import lang_from_notes
+    hcols = _hdr(header)
+    notes_of: Dict[str, List[str]] = {}
+    for row in rows:
+        k = " ".join(_cell(row, hcols, "Customer").split()).lower()
+        for nc in ("Taylor's Notes", "Notes"):
+            v = _cell(row, hcols, nc) if nc.lower() in hcols else ""
+            if v:
+                notes_of.setdefault(k, []).append(v)
+    for t in [t for t in targets if " ".join(t["customer"].split()).lower() in held]:
+        log("  - %s: held -- %s" % (t["customer"], held[" ".join(t["customer"].split()).lower()]))
+    targets = [t for t in targets if " ".join(t["customer"].split()).lower() not in held]
     n_delivered_lines = sum(len(t["lines"]) for t in targets)
     log("tab: %d line(s); %d customer(s) with %d Delivered line(s) not yet texted"
         % (len(rows), len(targets), n_delivered_lines))
@@ -394,6 +434,14 @@ def run(*, live: bool = False, limit: Optional[int] = None,
         log("phone-number endpoint unavailable (%s) — using the canvas's %s"
             % (str(e)[:80], from_number))
     log("sending from %s (Taylor's line)" % from_number)
+    # Carlos 2026-11-29: "read messages with the customer to see if a convo is
+    # going on ... it would be weird to get that now" -- the check-ins' rule
+    # (checkin.in_conversation): texted us in the last 7 days, or 5+ texts in
+    # the last 60, on any of their numbers -> no canned delivered text.
+    from automations.rc_contact_sync import checkin, inbox
+    watch_token = RC.token(creds, jwt=creds["watch_jwt"]) if creds.get("watch_jwt") else token
+    chat = inbox._messages_since(watch_token, str(creds["watch_extension_id"]),
+                                 today - dt.timedelta(days=checkin.CHAT_LOOKBACK_DAYS))
 
     # 4. one group text per customer
     if limit:
@@ -408,6 +456,12 @@ def run(*, live: bool = False, limit: Optional[int] = None,
             log("  – %s (%s): no contact phone in the feed window — SKIPPED" % (who, lines_txt))
             skipped += 1
             continue
+        talking = checkin.in_conversation(
+            [RC.norm_phone(phone)] + [RC.norm_phone(l.get("phone", "")) for l in t["lines"]], chat, today)
+        if talking:
+            log("  – %s (%s): %s — SKIPPED" % (who, lines_txt, talking))
+            skipped += 1
+            continue
         rep_phone = reps.get(t["rep"])
         if not rep_phone:
             log("  – %s (%s): rep %r unresolved — SKIPPED"
@@ -415,7 +469,8 @@ def run(*, live: bool = False, limit: Optional[int] = None,
             skipped += 1
             continue
         to = [phone, rep_phone]
-        text = text_for(t["customer"])
+        asked = lang_from_notes(notes_of.get(" ".join(t["customer"].split()).lower(), []))
+        text = {"en": TEXT, "es": TEXT_ES}.get(asked) or text_for(t["customer"])
         lang = "es" if text is TEXT_ES else "en"
         why = ("status" if any(l["why"] == "status" for l in t["lines"])
                else "by date" if any(l["why"] == "date" for l in t["lines"]) else "by tracking")
