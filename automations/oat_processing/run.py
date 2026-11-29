@@ -848,6 +848,7 @@ def _send_landed(page, name: str, before_total, timeout_ms: int = 15000) -> str:
     new name."""
     deadline = time.time() + timeout_ms / 1000.0
     target = (name or "").strip().lower()
+    still_there = False       # the panel was read and still showed THIS person
     while time.time() < deadline:
         if "cannot send to ai" in _body(page):
             return "refused"
@@ -857,12 +858,21 @@ def _send_landed(page, name: str, before_total, timeout_ms: int = 15000) -> str:
             cur = ""
         if cur and target and cur != target:
             return "sent"
+        if cur and cur == target:
+            still_there = True
         if before_total is not None:
             now_total = _queue_total(page)
             if now_total is not None and now_total < before_total:
                 return "sent"
         page.wait_for_timeout(800)
-    return "unknown"
+    # THE PAGE MOVED ON AND COULD NOT BE READ BACK (Megan 2026-11-29: Michael
+    # Maese, filed "SEND DID NOT STICK" on Raf's 23965, was in the call list,
+    # sent). After a real send AppStream reloads the panel; the read fails
+    # the whole time ("extract failed ... null", "context destroyed"), so
+    # neither proof could be taken -- that is not "still in the slot". The
+    # 10/14-10/19 silent non-saves left the SAME person readable, which is
+    # still "unknown". A second click here would land on the NEXT applicant.
+    return "unknown" if (still_there or not target) else "moved_unread"
 
 
 _DIALOG_TEXT_JS = r"""() => {
@@ -1003,13 +1013,14 @@ def _try_overwrite_send(page) -> bool:
     # shows the applicant gone. "No refusal panel" alone is also what a bare
     # Overwrite that only cleared the duplicates looks like.
     if ("cannot send to ai" not in _body(page)
-            and _send_landed(page, _who, _before, timeout_ms=8000) == "sent"):
+            and _send_landed(page, _who, _before, timeout_ms=8000)
+            in ("sent", "moved_unread")):
         return True
     # A bare "Overwrite…" (no AI suffix) only cleared the duplicates; the send is
     # the NEXT click. Try it before calling this blocked.
     if (_guard_office_now(page, "Send to AI (post-overwrite)")
             and _click_first(page, ["Send to AI", "Send To AI"], timeout=6000)):
-        if _send_landed(page, _who, _before) == "sent":
+        if _send_landed(page, _who, _before) in ("sent", "moved_unread"):
             _log("    [override] send succeeded after the overwrite cleared the dups")
             return True
     return False
@@ -1180,6 +1191,10 @@ def do_send_ai(page, a: Applicant, live: bool) -> str:
         _log("    'Send to AI' button not found — skipped")
         return "no_button"
     _landed = _send_landed(page, _who, _before)
+    if _landed == "moved_unread":
+        # Never a second click: the page has moved past this person.
+        _log(f"    ✅ SENT to AI (the page moved on; read back unclear): {_who}")
+        return "sent"
     if _landed == "unknown":
         # A FORMER REP, LONG ENOUGH AGO (Megan 2026-10-26). AppStream answers a
         # re-applicant with its duplicate table instead of the cannot-send
@@ -1210,6 +1225,8 @@ def do_send_ai(page, a: Applicant, live: bool) -> str:
             untick_send_boxes(page, live=True)
             if _click_first(page, ["Send to AI", "Send To AI"]):
                 _landed = _send_landed(page, _who, _before)
+                if _landed == "moved_unread":
+                    _landed = "sent"
     if _landed == "sent":
         _log(f"    ✅ SENT to AI: {_who}")
         return "sent"
