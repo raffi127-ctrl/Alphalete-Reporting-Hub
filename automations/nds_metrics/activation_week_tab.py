@@ -143,8 +143,12 @@ def formulas(cell: str, total: bool = False) -> Dict[str, str]:
     # Date, Line Status not Shipped / Pending Shipment) -- activated at the
     # point of sale, so it is pending but never "not delivered"
     byod = 'REGEXMATCH(LOWER(%s&" "&%s),"byod")' % (r["dev"], r["ls"])
-    esim = ('(%s*(%s="")*(1-REGEXMATCH(LOWER(%s),"shipped|shipment")))'
-            % (byod, r["ship"], r["ls"]))
+    # ... except "BYOD - Motorola" / "BYOD - Galaxy S21": AT&T's stand-ins on
+    # SIM-kit BYODs (Carlos 2026-11-29: "safe to assume those are shipped
+    # sims") -- with no ship info they are Not yet shipped, not eSIM
+    kit = 'REGEXMATCH(LOWER(%s),"^byod - (motorola|galaxy s21)$")' % r["dev"]
+    esim = ('(%s*(1-%s)*(%s="")*(1-REGEXMATCH(LOWER(%s),"shipped|shipment")))'
+            % (byod, kit, r["ship"], r["ls"]))
     # on its way: Line Status Shipped, or the carrier has it moving ("Not
     # shipped yet" / "No record yet" are not)
     shipped = ('(((%s="Shipped")+REGEXMATCH(LOWER(%s),"^(shipped|in transit|held for pickup|delayed|out for delivery)"))>0)'

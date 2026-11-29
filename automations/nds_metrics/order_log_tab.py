@@ -353,12 +353,14 @@ class ZipIndex:
     matched by each key alone."""
 
     def __init__(self, by_phone: dict, by_ban: dict, by_dsi: dict, active_by_phone: Optional[dict] = None,
-                 disc_by_phone: Optional[dict] = None):
+                 disc_by_phone: Optional[dict] = None, model_by_phone: Optional[dict] = None):
         self.by_phone, self.by_ban, self.by_dsi = by_phone, by_ban, by_dsi
         # the line's DTR Active Date (Tableau = the paycheck), by spe.TN
         self.active_by_phone = active_by_phone or {}
         # the Status Date of the line Tableau calls Disconnected, by spe.TN
         self.disc_by_phone = disc_by_phone or {}
+        # the customer's own phone on a BYOD line (byod_model), by spe.TN
+        self.model_by_phone = model_by_phone or {}
 
     def __len__(self):
         return len(self.by_phone)
@@ -382,6 +384,9 @@ class ZipIndex:
     def active_for_line(self, line: dict) -> str:
         return self.active_date(line.get("device"))
 
+    def model_for(self, phone="") -> str:
+        return self.model_by_phone.get(self._digits(phone), "")
+
     def disconnect_date(self, phone="") -> str:
         return self.disc_by_phone.get(self._digits(phone), "")
 
@@ -400,12 +405,20 @@ class ZipIndex:
         # Disconnected (what nds_orderlog's Disconnects board dates by)
         ist = _find(list(header), "dtr status (enriched)", "dtr status", "order status")
         isd = _find(list(header), "dtr status date", "status date")
+        imod = _find(list(header), "phone model")
+        idesc = _find(list(header), "device description")
         if iz is None:
             raise RuntimeError("order-log export has no Customer Zip column -- header: %r"
                                % list(header)[:40])
-        by_phone, by_ban, by_dsi, active, disc = {}, {}, {}, {}, {}
+        by_phone, by_ban, by_dsi, active, disc, models = {}, {}, {}, {}, {}, {}
         d = cls._digits
         for r in rows:
+            if itn is not None and (imod is not None or idesc is not None):
+                m = byod_model(_cell(r, imod) if imod is not None else "",
+                               _cell(r, idesc) if idesc is not None else "")
+                tn = d(_cell(r, itn))
+                if m and tn:
+                    models.setdefault(tn, m)
             if iact is not None and itn is not None:
                 a = _parse_date(_cell(r, iact))
                 tn = d(_cell(r, itn))
@@ -424,7 +437,7 @@ class ZipIndex:
                 k = d(_cell(r, i)) if i is not None else ""
                 if k:
                     store.setdefault(k, z)
-        return cls(by_phone, by_ban, by_dsi, active, disc)
+        return cls(by_phone, by_ban, by_dsi, active, disc, models)
 
     @classmethod
     def from_export(cls, today: dt.date, log=print) -> Optional["ZipIndex"]:
@@ -452,6 +465,43 @@ class ZipIndex:
             % (len(zi.by_phone), len(zi.by_ban), len(zi.by_dsi), len(zi.active_by_phone),
                len(zi.disc_by_phone), path.name))
         return zi
+
+
+# Carlos 2026-11-29: "lets add the model on the device column. BYOD - Model.
+# for the XT2215-1 just put motorolla. if its a motorala or galazy s21 were
+# probably safe to assume those are shipped sims" -- a BYOD line's Device
+# reads "BYOD - <the customer's phone>" off Tableau's Phone Model (Device
+# Description when that says Other). XT2215-1 -> Motorola, SM-G991U BYO ->
+# Galaxy S21: the stand-ins AT&T records on SIM-kit BYODs (activation_week_tab
+# keeps those two out of eSIM BYOD).
+SIM_KIT_MODELS = ("Motorola", "Galaxy S21")
+
+
+def byod_model(model: str, desc: str) -> str:
+    model, desc = " ".join(str(model or "").split()), " ".join(str(desc or "").split())
+    if desc.upper().startswith("XT2215"):
+        return "Motorola"
+    if "G991U" in desc.upper():
+        return "Galaxy S21"
+    if model and model.lower() not in ("other", "unknown", "n/a"):
+        return model
+    return desc.split(" (")[0].strip()
+
+
+def fill_byod_models(rows: List[List[str]], model_lookup) -> int:
+    """Device "BYOD" -> "BYOD - <model>" when Tableau knows the phone."""
+    if not model_lookup:
+        return 0
+    n = 0
+    dv, ph = _COL["Device"], _COL["Phone #"]
+    for r in rows:
+        if _norm(r[dv]) != "byod":
+            continue
+        m = model_lookup(r[ph])
+        if m:
+            r[dv] = "BYOD - %s" % m
+            n += 1
+    return n
 
 
 def device_model(line: dict) -> str:
@@ -559,6 +609,9 @@ def merge(existing: Sequence[Sequence[str]], lines: Sequence[dict], *,
                 fresh[_COL["Activation Date"]] = prior[_COL["Activation Date"]]
             if not fresh[_COL["Cancel / Disconnect Date"]]:
                 fresh[_COL["Cancel / Disconnect Date"]] = prior[_COL["Cancel / Disconnect Date"]]
+            # the feed says plain "BYOD"; keep the model the tab already has
+            if _norm(fresh[_COL["Device"]]) == "byod" and _norm(prior[_COL["Device"]]).startswith("byod - "):
+                fresh[_COL["Device"]] = prior[_COL["Device"]]
             same = all(_norm(prior[_COL[c]]) == _norm(fresh[_COL[c]])
                        for c in _STATE_COLS)
             if same:
@@ -933,7 +986,7 @@ def push(lines: Sequence[dict], *, today: Optional[dt.date] = None,
          sheet_id: Optional[str] = None, log=print, zip_of=None,
          zip_lookup=None, email_of=None, email_lookup=None, email_known=None,
          active_of=None, active_lookup=None, disc_of=None, disc_lookup=None,
-         dead_lookup=None) -> Dict[str, object]:
+         dead_lookup=None, model_lookup=None) -> Dict[str, object]:
     """Merge today's feed lines into the tab and rewrite it. `dead_lookup(phone)`
     -> the day SaraPlus first showed the line dead: the Cancel / Disconnect
     Date for a dead line Tableau gives no date (fill_dead_dates)."""
@@ -952,6 +1005,9 @@ def push(lines: Sequence[dict], *, today: Optional[dt.date] = None,
     rows = result["rows"]
     if not rows:
         raise RuntimeError("NDS Order Log merge produced no rows -- refusing to blank the tab")
+    models = fill_byod_models(rows, model_lookup)
+    if models:
+        log("[nds] NDS Order Log tab: %d BYOD line(s) got their phone model off Tableau" % models)
     filled = fill_dead_dates(rows, dead_lookup)
     if filled:
         log("[nds] NDS Order Log tab: %d cancelled/disconnected line(s) dated off the SaraPlus feed "
@@ -1051,7 +1107,8 @@ def refresh(today: Optional[dt.date] = None, log=print) -> Optional[Dict[str, ob
                 active_lookup=zips.active_date if zips else None,
                 disc_of=zips.disconnect_for_line if zips else None,
                 disc_lookup=zips.disconnect_date if zips else None,
-                dead_lookup=dead_seen_lookup(log=log))
+                dead_lookup=dead_seen_lookup(log=log),
+                model_lookup=zips.model_for if zips else None)
 
 
 def dry_run(today: Optional[dt.date] = None, log=print) -> int:

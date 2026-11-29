@@ -831,3 +831,23 @@ class Nov29CancelDate(unittest.TestCase):
         self.assertEqual(rows[1][T._COL["Cancel / Disconnect Date"]], "")          # not dead: never dated
         self.assertEqual(rows[2][T._COL["Cancel / Disconnect Date"]], "11/20/2026")  # Tableau's date stays
 
+    def test_byod_model(self):
+        self.assertEqual(T.byod_model("Motorola", "XT2215-1"), "Motorola")
+        self.assertEqual(T.byod_model("Galaxy S21", "SM-G991U BYO"), "Galaxy S21")
+        self.assertEqual(T.byod_model("iPhone 14", "iPhone 14 A2649"), "iPhone 14")
+        self.assertEqual(T.byod_model("Other", "Pixel 7 (GVU6C)"), "Pixel 7")
+        self.assertEqual(T.byod_model("", ""), "")
+
+    def test_byod_device_gets_its_model_and_keeps_it(self):
+        hdr = ["Customer Zip Simple", "spe.TN", "Phone Model", "Device Description"]
+        zi = T.ZipIndex.from_rows(hdr, [["75001", "2145550101", "Motorola", "XT2215-1"]])
+        row = [""] * len(T.HEADERS)
+        row[T._COL["Device"]] = "BYOD"
+        row[T._COL["Phone #"]] = "214-555-0101"
+        new = list(row)
+        new[T._COL["Device"]] = "iPhone 18 Pro"
+        rows = [row, new]
+        self.assertEqual(T.fill_byod_models(rows, zi.model_for), 1)
+        self.assertEqual(rows[0][T._COL["Device"]], "BYOD - Motorola")
+        self.assertEqual(rows[1][T._COL["Device"]], "iPhone 18 Pro")             # a sold phone is never touched
+

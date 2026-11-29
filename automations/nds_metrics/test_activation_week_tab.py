@@ -45,6 +45,7 @@ class Layout(unittest.TestCase):
         self.assertIn('"^(shipped|in transit', f["nd"])                       # not yet shipped = not shipped either
         self.assertIn("Not yet shipped", [l.strip("  ↳ ") for l, _k in W.ROWS])
         self.assertNotIn('"byod"', f["pending"])                             # ... but still pending
+        self.assertIn("motorola|galaxy s21", f["esim"])                       # SIM-kit stand-ins are not eSIM
         self.assertIn("We've Activated", __import__(
             "automations.nds_metrics.order_log_tab", fromlist=["x"]).DROPDOWNS["Being worked on"])
 
