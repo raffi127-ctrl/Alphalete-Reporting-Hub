@@ -64,6 +64,32 @@ def collect(rows: List[list], today: str) -> Tuple[dict, dict]:
     return stats, health
 
 
+# NO ALARM BEFORE AN OFFICE HAS HAD TIME TO RUN (Megan 2026-11-29: "carlos
+# was alerted that his push stopped"). At 1:00:41 pm Sunday -- the minute the
+# weekend pause ended -- every office got "no push run has finished today",
+# and Carlos does not start until 3pm on Sundays. Each office gets GRACE_MIN
+# after its own start before "nothing finished" can be said.
+GRACE_MIN = 60
+DAY_START = dt.time(5, 30)
+SUNDAY_START = dt.time(13, 0)
+
+
+def push_start(now: dt.datetime, office: str) -> dt.datetime:
+    """When this office's pushing starts today (machine-local)."""
+    start = DAY_START
+    if now.weekday() == 6:
+        start = SUNDAY_START
+        try:
+            from automations.icd_alerts.resume_push import \
+                SUNDAY_START_HOUR_BY_OFFICE as SUN
+            h = SUN.get(str(office))
+            if h:
+                start = dt.time(int(h), 0)
+        except Exception:  # noqa: BLE001
+            pass
+    return dt.datetime.combine(now.date(), start)
+
+
 def in_hours(now: dt.datetime) -> bool:
     try:
         from automations.applicant_push.window import quiet_window
@@ -88,6 +114,10 @@ def check(now: dt.datetime, offices: List[Tuple[str, str, str]],
             continue
         s = stats.get((key, office))
         why = ""
+        if now < push_start(now, office) + dt.timedelta(minutes=GRACE_MIN):
+            if s:
+                st["sent"], st["day"] = s["sent"], now.date().isoformat()
+            continue
         last = s and s.get("last")
         lock = h.get("lock_min") or 0
         if (not last or (now - last) > dt.timedelta(minutes=STALE_MIN)) and (

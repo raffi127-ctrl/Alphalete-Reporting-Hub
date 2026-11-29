@@ -73,5 +73,21 @@ class GoesToTheOfficeGroup(unittest.TestCase):
         self.assertEqual(sent, [("raf", "STALL")])
 
 
+class Grace(unittest.TestCase):
+    def test_sunday_1pm_is_not_a_stall(self):
+        sun1 = dt.datetime(2026, 11, 29, 13, 0, 41)
+        self.assertEqual(SA.check(sun1, OFF, {}, H(), {}), [])
+
+    def test_carlos_waits_for_his_3pm_sunday_start(self):
+        c = [("carlos", "11580", "Carlos 11580")]
+        hc = {"carlos": {"in_window": True, "due": True, "lock_min": None,
+                         "last_result": "ok"}}
+        self.assertEqual(SA.check(dt.datetime(2026, 11, 29, 15, 30), c, {}, hc, {}), [])
+        self.assertEqual(len(SA.check(dt.datetime(2026, 11, 29, 16, 5), c, {}, hc, {})), 1)
+
+    def test_weekday_grace_after_530(self):
+        self.assertEqual(SA.check(dt.datetime(2026, 11, 30, 6, 0), OFF, {}, H(), {}), [])
+
+
 if __name__ == "__main__":
     unittest.main()
