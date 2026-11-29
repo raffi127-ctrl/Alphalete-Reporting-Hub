@@ -1060,6 +1060,25 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
         _retry(lambda: ws.update_cells(pending, value_input_option="RAW"))
         written += len(pending)
     log("[att] %s written on %d line(s)" % (COL_OUT, written))
+    # the same notes -> status pass as at the start, on what this run just
+    # wrote: a FedEx page that came back blank keeps yesterday's "Delivered
+    # Nov 24" in the notes (keep_fedex_from) while the line's status read
+    # "No record yet" -- Carlos 2026-11-29 found an order sitting like that
+    # for a day ("why does it having a shipping update on the shipping notes
+    # but not the shipping status").
+    try:
+        import gspread
+        after = _retry(lambda: ws.get_all_values())
+        i_st = _hdr(after[0])[COL_STATUS.lower()]
+        # only a weak status ("", Not checked, No record yet) is upgraded here
+        late = [f for f in status_sync(after[0], after[1:])
+                if (after[f["row"] - 1][i_st] if i_st < len(after[f["row"] - 1]) else "").strip() in WEAK_STATUS]
+        if late:
+            _retry(lambda: ws.update_cells([gspread.cell.Cell(f["row"], i_st + 1, f["status"]) for f in late],
+                                           value_input_option="RAW"))
+        log("[att] status from notes after the run: %d line(s) set" % len(late))
+    except Exception as e:  # noqa: BLE001
+        log("[att] status from notes after the run failed: %s" % type(e).__name__)
     return 0
 
 
