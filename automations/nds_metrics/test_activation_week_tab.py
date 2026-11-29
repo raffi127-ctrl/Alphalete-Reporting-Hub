@@ -12,7 +12,8 @@ class Layout(unittest.TestCase):
     def test_reads_the_order_log_columns_by_their_current_letters(self):
         r = W.ranges()
         for key, name in (("we", "Week Ending"), ("ls", "Line Status"),
-                          ("act", "Activation Date"), ("bw", "Being worked on")):
+                          ("act", "Activation Date"), ("bw", "Being worked on"),
+                          ("dlv", "Delivered"), ("ss", "Shipping Status")):
             L = W.col_letter(T._COL[name])
             self.assertEqual(r[key], "'NDS Order Log'!$%s$2:$%s" % (L, L))
 
@@ -33,7 +34,9 @@ class Layout(unittest.TestCase):
         f = W.formulas("C$3")
         self.assertIn("we.ve activated", f["wa"])
         self.assertNotIn("we.ve activated", f["pending"])                   # pending still counts them
-        self.assertEqual(W.ROW_OF["wa"], W.ROW_OF["pending"] + 1)
+        self.assertEqual(W.ROW_OF["nd"], W.ROW_OF["pending"] + 1)
+        self.assertEqual(W.ROW_OF["wa"], W.ROW_OF["pending"] + 2)
+        self.assertIn('"^delivered"', f["nd"])
         self.assertIn("We've Activated", __import__(
             "automations.nds_metrics.order_log_tab", fromlist=["x"]).DROPDOWNS["Being worked on"])
 

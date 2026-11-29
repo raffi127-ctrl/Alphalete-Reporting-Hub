@@ -28,6 +28,10 @@ Each order-log row is one LINE. Per line:
   * Not saveable  -- never activated, not cancelled/disconnected, and
                      "Being worked on" = Not saveable.
   * Pending       -- everything else that never activated.
+  * Not delivered -- the Pending lines whose phone/SIM hasn't arrived: no
+                     Delivered date, Line Status not Delivered, Shipping
+                     Status not "Delivered ..." (Carlos 2026-11-29: "under
+                     the pending row lets add a not delivered" row).
   * We've activated -- the Pending lines marked "We've Activated" under
                      "Being worked on" (Carlos 2026-11-29: we turned it on,
                      the data doesn't show it yet). A row UNDER Pending and
@@ -57,6 +61,7 @@ ROWS = (  # (label, key) top to bottom from row 4
     ("Activation %", "rate"),
     ("Not active", "notact"),
     ("Pending", "pending"),
+    ("  ↳ Not delivered", "nd"),
     ("  ↳ We've activated", "wa"),
     ("Not saveable", "ns"),
     ("Cancelled", "cxl"),
@@ -67,7 +72,7 @@ ROW_OF = {k: HEADER_ROW + 1 + i for i, (_l, k) in enumerate(ROWS)}
 # row tints, the order log's own status colours (green active, yellow
 # pending, purple not saveable, red cancelled/disconnected)
 TINT = {
-    "act": (0.851, 0.918, 0.827), "pending": (1, 0.949, 0.8), "wa": (0.937, 0.965, 0.886),
+    "act": (0.851, 0.918, 0.827), "pending": (1, 0.949, 0.8), "nd": (1, 0.976, 0.902), "wa": (0.937, 0.965, 0.886),
     "ns": (0.851, 0.824, 0.914), "cxl": (1, 0.78, 0.808), "dis": (0.957, 0.8, 0.8),
     "notact": (0.937, 0.937, 0.937),
 }
@@ -90,7 +95,8 @@ def ranges() -> Dict[str, str]:
     from automations.nds_metrics import order_log_tab as T
     out = {}
     for key, name in (("we", "Week Ending"), ("ls", "Line Status"),
-                      ("act", "Activation Date"), ("bw", "Being worked on")):
+                      ("act", "Activation Date"), ("bw", "Being worked on"),
+                      ("dlv", "Delivered"), ("ss", "Shipping Status")):
         L = col_letter(T._COL[name])
         out[key] = "'%s'!$%s$2:$%s" % (T.TAB, L, L)
     return out
@@ -105,6 +111,10 @@ def formulas(cell: str, total: bool = False) -> Dict[str, str]:
     cxl = 'REGEXMATCH(LOWER(%s),"cancel|return")' % r["ls"]
     dis = 'REGEXMATCH(LOWER(%s),"disconnect")' % r["ls"]
     ns = '(LOWER(TRIM(%s))="not saveable")' % r["bw"]
+    # delivered: the feed says Delivered, it has a Delivered date, or the
+    # carrier's Shipping Status reads "Delivered ..."
+    dlv = '(((%s="Delivered")+(%s<>"")+REGEXMATCH(LOWER(%s),"^delivered"))>0)' % (
+        r["ls"], r["dlv"], r["ss"])
     wa = 'REGEXMATCH(LOWER(TRIM(%s)),"^we.ve activated$")' % r["bw"]   # straight or curly apostrophe
     never = "(1-%s)" % act
     open_ = "%s*(1-%s)*(1-%s)" % (never, cxl, dis)
@@ -121,6 +131,7 @@ def formulas(cell: str, total: bool = False) -> Dict[str, str]:
         "rate": 'IF(%s=0,"",%s/%s)' % (row("sold"), row("act"), row("sold")),
         "notact": "%s-%s" % (row("sold"), row("act")),
         "pending": sp("%s*(1-%s)" % (open_, ns)),
+        "nd": sp("%s*(1-%s)*(1-%s)" % (open_, ns, dlv)),
         "wa": sp("%s*(1-%s)*%s" % (open_, ns, wa)),
         "ns": sp("%s*%s" % (open_, ns)),
         "cxl": sp("%s*%s" % (never, cxl)),
