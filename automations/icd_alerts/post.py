@@ -144,6 +144,9 @@ QUIET_WARN_AFTER_HOUR = 11
 # group DM with the owner it is nagging. The first nudge is not delayed.
 NUDGE_STILL_QUIET_MIN = 240
 QUIET_WARN_UNTIL_HOUR = 21
+# A Saturday check-in counts as "still going after the 17:00 end" only from
+# 17:15 on. The agent's own final pass lands seconds-to-minutes after 17:00.
+SAT_PAST_END_GRACE_MIN = 15
 
 
 def quiet_watch_open(local: dt.datetime,
@@ -170,14 +173,26 @@ def quiet_watch_open(local: dt.datetime,
     after that is a real stop, not the 16:58 one above. `last_local` is its
     last check-in on the OFFICE'S clock; such an office keeps the weekday
     watch (to QUIET_WARN_UNTIL_HOUR).
+
+    "AFTER" MEANS PAST A GRACE, NOT ONE SECOND PAST (2026-11-28). The agent's
+    own last Saturday pass can stamp a few seconds after 17:00 -- Jamis's
+    stamped 17:00:05, counted as "still resuming", and he got two "gone
+    quiet" DMs that evening (restarted his computer for nothing) before it
+    checked in at its 00:01 close-out as usual. SAT_PAST_END_GRACE_MIN keeps
+    that final pass on the normal side of the line; Cyrus's 17:51 is still
+    well past it.
     """
     from automations.icd_alerts import config as C
     if local.weekday() == 5:
         end_h, end_m = C.SATURDAY_END_HHMM
         if (local.hour, local.minute) >= (end_h, end_m):
+            cutoff = local.replace(hour=end_h, minute=end_m, second=0,
+                                   microsecond=0) + dt.timedelta(
+                                       minutes=SAT_PAST_END_GRACE_MIN)
             past_end = (last_local is not None
                         and last_local.date() == local.date()
-                        and (last_local.hour, last_local.minute) >= (end_h, end_m))
+                        and last_local.replace(tzinfo=None)
+                        >= cutoff.replace(tzinfo=None))
             if not past_end:
                 return False
     return QUIET_WARN_AFTER_HOUR <= local.hour <= QUIET_WARN_UNTIL_HOUR

@@ -110,6 +110,13 @@ class SaturdayEveningIsNotQuietTest(unittest.TestCase):
         # A 16:58 stop is still the agent's own Saturday end.
         self.assertFalse(P.quiet_watch_open(self._at(sat, 18, 40),
                                             self._at(sat, 16, 58)))
+        # 2026-11-28: Jamis's own final pass stamped 17:00:05 -- not "after".
+        self.assertFalse(P.quiet_watch_open(
+            self._at(sat, 17, 46), dt.datetime(2026, 11, 7, 17, 0, 5)))
+        self.assertFalse(P.quiet_watch_open(
+            self._at(sat, 21, 46), dt.datetime(2026, 11, 7, 17, 14, 59)))
+        self.assertTrue(P.quiet_watch_open(
+            self._at(sat, 18, 40), dt.datetime(2026, 11, 7, 17, 15)))
         # Friday's check-in proves nothing about Saturday evening.
         self.assertFalse(P.quiet_watch_open(
             self._at(sat, 18, 40), dt.datetime(2026, 11, 6, 20, 0)))
