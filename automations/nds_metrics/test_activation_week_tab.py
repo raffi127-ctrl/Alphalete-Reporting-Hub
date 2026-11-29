@@ -35,13 +35,15 @@ class Layout(unittest.TestCase):
         f = W.formulas("C$3")
         self.assertIn("we.ve activated", f["wa"])
         self.assertNotIn("we.ve activated", f["pending"])                   # pending still counts them
-        self.assertEqual([W.ROW_OF[k] - W.ROW_OF["pending"] for k in ("dnew", "dbyod", "shp", "nd", "wa")],
-                         [1, 2, 3, 4, 5])
+        self.assertEqual([W.ROW_OF[k] - W.ROW_OF["pending"] for k in ("dnew", "dbyod", "shp", "nd", "esim", "wa")],
+                         [1, 2, 3, 4, 5, 6])
         self.assertIn("(1-REGEXMATCH(LOWER(", f["dnew"])                       # new phone = not BYOD
         self.assertNotIn('"^(shipped|in transit', f["dnew"])
         self.assertIn('"^(shipped|in transit', f["shp"])
         self.assertIn('"^delivered"', f["nd"])
         self.assertIn('"byod"', f["nd"])                                     # eSIM BYODs left out
+        self.assertIn('"^(shipped|in transit', f["nd"])                       # not yet shipped = not shipped either
+        self.assertIn("Not yet shipped", [l.strip("  ↳ ") for l, _k in W.ROWS])
         self.assertNotIn('"byod"', f["pending"])                             # ... but still pending
         self.assertIn("We've Activated", __import__(
             "automations.nds_metrics.order_log_tab", fromlist=["x"]).DROPDOWNS["Being worked on"])

@@ -35,7 +35,10 @@ Each order-log row is one LINE. Per line:
   * Shipped       -- the Pending lines not delivered yet but on their way:
                      Line Status Shipped, or Shipping Status In transit /
                      Held for pickup / Delayed / Out for delivery.
-  * Not delivered -- the Pending lines whose phone/SIM hasn't arrived: no
+  * Not yet shipped -- (was "Not delivered" until Carlos 2026-11-29: "one
+                     line needs to be 'not yet shipped' one line should be
+                     'shipped'") the Pending lines not delivered AND not
+                     shipped. Before that it was every line whose phone/SIM hadn't arrived: no
                      Delivered date, Line Status not Delivered, Shipping
                      Status not "Delivered ..." (Carlos 2026-11-29: "under
                      the pending row lets add a not delivered" row). eSIM
@@ -44,6 +47,9 @@ Each order-log row is one LINE. Per line:
                      sale. These are pending so should not count under the
                      not delivered" -- a BYOD line with no Ship Date whose
                      Line Status isn't Shipped / Pending Shipment.
+  * eSIM BYOD      -- the Pending eSIM BYODs (never shipped, not delivered).
+                     Delivered new + Delivered BYOD + Shipped + Not yet
+                     shipped + eSIM BYOD = Pending.
   * We've activated -- the Pending lines marked "We've Activated" under
                      "Being worked on" (Carlos 2026-11-29: we turned it on,
                      the data doesn't show it yet). A row UNDER Pending and
@@ -76,7 +82,8 @@ ROWS = (  # (label, key) top to bottom from row 4
     ("  ↳ Delivered new phone", "dnew"),
     ("  ↳ Delivered BYOD", "dbyod"),
     ("  ↳ Shipped", "shp"),
-    ("  ↳ Not delivered", "nd"),
+    ("  ↳ Not yet shipped", "nd"),
+    ("  ↳ eSIM BYOD", "esim"),
     ("  ↳ We've activated", "wa"),
     ("Not saveable", "ns"),
     ("Cancelled", "cxl"),
@@ -88,7 +95,7 @@ ROW_OF = {k: HEADER_ROW + 1 + i for i, (_l, k) in enumerate(ROWS)}
 # pending, purple not saveable, red cancelled/disconnected)
 TINT = {
     "act": (0.851, 0.918, 0.827), "pending": (1, 0.949, 0.8), "dnew": (1, 0.976, 0.902), "dbyod": (1, 0.976, 0.902),
-    "shp": (1, 0.976, 0.902), "nd": (1, 0.976, 0.902), "wa": (0.937, 0.965, 0.886),
+    "shp": (1, 0.976, 0.902), "nd": (1, 0.976, 0.902), "esim": (1, 0.976, 0.902), "wa": (0.937, 0.965, 0.886),
     "ns": (0.851, 0.824, 0.914), "cxl": (1, 0.78, 0.808), "dis": (0.957, 0.8, 0.8),
     "notact": (0.937, 0.937, 0.937),
 }
@@ -161,7 +168,8 @@ def formulas(cell: str, total: bool = False) -> Dict[str, str]:
         "dnew": sp("%s*(1-%s)*%s*(1-%s)" % (open_, ns, dlv, byod)),
         "dbyod": sp("%s*(1-%s)*%s*%s" % (open_, ns, dlv, byod)),
         "shp": sp("%s*(1-%s)*(1-%s)*%s" % (open_, ns, dlv, shipped)),
-        "nd": sp("%s*(1-%s)*(1-%s)*(1-%s)" % (open_, ns, dlv, esim)),
+        "nd": sp("%s*(1-%s)*(1-%s)*(1-%s)*(1-%s)" % (open_, ns, dlv, shipped, esim)),
+        "esim": sp("%s*(1-%s)*(1-%s)*%s" % (open_, ns, dlv, esim)),
         "wa": sp("%s*(1-%s)*%s" % (open_, ns, wa)),
         "ns": sp("%s*%s" % (open_, ns)),
         "cxl": sp("%s*%s" % (never, cxl)),
