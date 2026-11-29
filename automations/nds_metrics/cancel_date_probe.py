@@ -233,5 +233,46 @@ def run(log=print) -> int:
     return 0
 
 
+def byod_devices(log=print) -> int:
+    """Carlos 2026-11-29: "in tableau when we do a byod does it show you the
+    make of the phone?" -- for the export's lines on orders the NDS Order Log
+    calls BYOD, every device-ish column's values (counts), plus the same
+    for non-BYOD lines to compare. -> 'Cancel Probe' tab."""
+    from automations.office_metrics.nds_orderlog import _read_csv
+    from automations.nds_metrics.order_log_tab import TAB as OL_TAB, VANTURA_SHEET_ID
+    from automations.recruiting_report.fill import _retry, open_by_key
+    out: List[str] = []
+
+    def say(s=""):
+        log(s)
+        out.append(str(s))
+    exports = sorted(OUT_DIR.glob("nds_orderlog_2*.csv"), key=lambda p: p.stat().st_mtime)
+    grid = _read_csv(exports[-1])
+    hdr = grid[0]
+    v = _retry(lambda: open_by_key(VANTURA_SHEET_ID).worksheet(OL_TAB).get_all_values())
+    h = v[0]
+    byod_tn = {_digits(r[h.index("Phone #")]) for r in v[1:]
+               if "byod" in (r[h.index("Device")] + r[h.index("Line Status")]).lower()}
+    ours_tn = {_digits(r[h.index("Phone #")]) for r in v[1:]}
+    itn = _find(hdr, "spe.tn")
+    cols = [i for i, x in enumerate(hdr) if any(k in _norm(x) for k in (
+        "device", "phone model", "product type", "tn type", "installment", "package",
+        "wireless type", "order type"))]
+    say("export %s; NDS Order Log BYOD lines: %d" % (exports[-1].name, len(byod_tn)))
+    for label, want in (("BYOD lines", byod_tn), ("our NON-BYOD lines", ours_tn - byod_tn)):
+        say("")
+        say("=== %s, as Tableau shows them ===" % label)
+        hits = [r for r in grid[1:] if _digits(_cell(r, itn)) in want]
+        say("%d export rows" % len(hits))
+        for i in cols:
+            c = collections.Counter(_cell(r, i) or "(blank)" for r in hits)
+            say("  %s: %s" % (hdr[i], "; ".join("%s x%d" % kv for kv in c.most_common(12))))
+    from automations.rc_contact_sync.status_probe import _upload_bytes
+    _upload_bytes("\n".join(out).encode(), TAB, log=log)
+    print("=== done ===", flush=True)
+    return 0
+
+
 if __name__ == "__main__":
-    raise SystemExit(run())
+    import sys as _sys
+    raise SystemExit(byod_devices() if "--byod" in _sys.argv else run())
