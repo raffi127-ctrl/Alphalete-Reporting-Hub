@@ -98,9 +98,76 @@ class History(unittest.TestCase):
                          ["C", "J", "K", "Z", "AA", "AB"])
 
     def test_formulas_step_back_a_week_per_column(self):
-        f = L.history_formulas(10)                       # K = 9th week back
-        self.assertEqual(f[f"K{L.R_HIST_HDR}"], "=$C$3-63")
-        self.assertIn(f"K${L.R_HIST_HDR}", f[f"K{L.R_HIST_FIRST}"])
+        f = L.history_formulas(9)                        # J = 8th week back
+        self.assertEqual(f[f"J{L.R_HIST_HDR}"], "=$C$3-56")
+        f = L.history_formulas(11)                       # L = 9th (K = reps)
+        self.assertEqual(f[f"L{L.R_HIST_HDR}"], "=$C$3-63")
+        self.assertIn(f"L${L.R_HIST_HDR}", f[f"L{L.R_HIST_FIRST}"])
+        with self.assertRaises(ValueError):
+            L.history_formulas(10)                       # K is Active Reps
+
+    def test_history_skips_the_reps_column(self):
+        self.assertEqual([L.hist_col(k) for k in (0, 7, 8, 9)], [2, 9, 11, 12])
+        self.assertEqual([L.hist_k(c) for c in (2, 9, 10, 11)], [0, 7, None, 8])
+        hdr = ["", "Campaign"] + [f"WE {i}" for i in range(8)] + ["", "WE x"]
+        self.assertEqual(L.history_weeks(hdr), 9)
+        self.assertEqual(L.history_weeks(hdr[:10]), 8)
+
+
+class FiberDash(unittest.TestCase):
+    MON = D(2026, 11, 23)
+    FIB = {D(2026, 11, 23) + dt.timedelta(days=k): n
+           for k, n in enumerate([914, 925, 808, 27, 970, 856, 49])}
+
+    def test_each_numbered_day_gets_its_fiber_count(self):
+        row = [1493, 1517, 1364, 65, 1702, 1446, ""]
+        pats = B.fiber_patterns(self.MON, row, self.FIB)
+        self.assertEqual(pats[0], '#,##0" - 914"')
+        self.assertEqual(pats[6], L.PLAIN)               # Sunday not on board
+        self.assertEqual(pats[7], '#,##0" - 4,500"')     # Mon..Sat only
+
+    def test_partial_fiber_week_leaves_grand_total_plain(self):
+        fib = {d: n for d, n in self.FIB.items() if d.day != 25}
+        pats = B.fiber_patterns(self.MON, [1, 2, 3, "", "", "", ""], fib)
+        self.assertEqual(pats[2], L.PLAIN)
+        self.assertEqual(pats[7], L.PLAIN)
+
+    def test_empty_row_all_plain(self):
+        self.assertEqual(B.fiber_patterns(self.MON, [""] * 7, self.FIB),
+                         [L.PLAIN] * 8)
+
+
+class _FakeWs:
+    def __init__(self, row=None):
+        self.row, self.writes, self.reqs, self.id = row or [], [], [], 7
+        self.spreadsheet = self
+
+    def batch_update(self, x, **_k):
+        (self.reqs if isinstance(x, dict) else self.writes).append(x)
+
+    def get(self, *_a, **_k):
+        return [self.row]
+
+
+class Extras(unittest.TestCase):
+    MON = D(2026, 11, 23)
+    ROWS = {"campaigns": {c: 6 + i for i, c in enumerate(L.CAMPAIGNS)}}
+
+    def test_reps_only_for_the_board_week(self):
+        ws = _FakeWs()
+        B.write_extras(ws, self.ROWS, self.MON, reps={
+            "ATT Fiber": {self.MON: 1130},
+            "Fios": {D(2026, 11, 16): 613},             # last week: not written
+            "Frontier": {self.MON: 483, D(2026, 11, 30): 1}},
+            logfn=lambda *_: None)
+        w, = ws.writes
+        self.assertEqual(sorted((u["range"], u["values"][0][0]) for u in w),
+                         [("K6", 1130), ("K9", 483)])
+
+    def test_no_fiber_data_leaves_formats_alone(self):
+        ws = _FakeWs([1493])
+        B.write_extras(ws, self.ROWS, self.MON, fiber={}, logfn=lambda *_: None)
+        self.assertEqual(ws.reqs, [])
 
 
 class Locate(unittest.TestCase):

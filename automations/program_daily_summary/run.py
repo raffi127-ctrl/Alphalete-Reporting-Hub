@@ -14,18 +14,34 @@ for yesterday exits 1 so the orchestrator flags it (Country Sales Board rule).
 
 Sources:
   Fios / Frontier  credico_pdf  — mail PDFs, land ~9:30am CT (sales thru yesterday)
-  ATT Fiber        Tableau D2D1-PAGERV4 'Sales By ICD (ATT) (V2)' + '(LW2)',
-                   summed over ALL owners (Country Sales Board's own pull)
+  ATT Fiber        Tableau D2D1-PAGERV4 'Summary Product by Day' Grand Total
+                   row (this week) + 'Sales By ICD (ATT) (V2) (LW2)' summed
+                   over all owners (last week — Tuesdays only, for the roll)
   ATT NDS / B2B    same workbooks/worksheets as the ORG Sales Board, BASE view
                    (country), NDS = WIRELESS like the board
+
+Raf 2026-11-29 (Loom 'Clarifying Fiber Count and Active Reps'):
+  ATT Fiber '- fiber only'  the NEW INTERNET row of that same pull (no extra
+                   download: its Grand Total row IS the ATT Fiber row).
+  Active Reps      reps with at least one sale this week, the country total:
+                   Fiber  D2D1-PAGERV4 'ICD Summary - ATT (V2)' Rep Count
+                   B2B    D2D1-PAGERV3 'ICD Summary - ATT (V2) (TW) (3)' Rep Count
+                   NDS    NDSDailyTracker 'TT-LineN/P Detail' Rep Count
+                   Fios / Frontier  Credico PDF totals row 'Scoring HC' (the
+                   PDFs the run already reads — no extra fetch)
+Tableau downloads per run: 6 (Tuesday 7) — 3 of them are the rep counts.
 """
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
+import io
+import re
 import sys
 import tempfile
 from pathlib import Path
+from typing import Dict, Optional
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -36,6 +52,166 @@ from automations.program_daily_summary import board, credico_pdf
 from automations.program_daily_summary import layout as L
 
 OUT = Path(__file__).resolve().parents[2] / "output" / "program_daily_summary"
+
+_TB = "https://us-east-1.online.tableau.com/#/site/sci/views/"
+FIBER_VIEW = _TB + "ATTTRACKER2_1-D2D/D2D1-PAGERV4"
+FIBER_BYDAY_SHEET = "Summary Product by Day"
+FIBER_PRODUCT = "NEW INTERNET"          # 'fiber only' (Raf: "how many fibers")
+REP_SHEETS = {
+    # campaign -> (view, worksheet). Each one's 'This Week' = the board's week
+    # (on a Monday both still show the week that just closed).
+    "ATT Fiber": (FIBER_VIEW, "ICD Summary - ATT (V2)"),
+    "B2B": (_TB + "ATTTRACKER-B2B/D2D1-PAGERV3", "ICD Summary - ATT (V2) (TW) (3)"),
+    "ATT NDS": (_TB + "NDS-SNRES-ATT-OOFWorkbook/NDSDailyTracker",
+                "TT-LineN/P Detail"),
+}
+_DAYHDR = re.compile(r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \((\d{1,2})-(\d{1,2})\)$")
+_MD = re.compile(r"(\d{1,2})/(\d{1,2})")
+
+
+def _read_rows(path: Path) -> list:
+    """A Tableau crosstab (UTF-16 TSV, sometimes UTF-8 CSV) as row lists."""
+    raw = Path(path).read_bytes()
+    text = ""
+    for enc in ("utf-16", "utf-8-sig", "latin-1"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    delim = "\t" if text.count("\t") > text.count(",") else ","
+    return list(csv.reader(io.StringIO(text), delimiter=delim))
+
+
+def _int(s) -> Optional[int]:
+    s = str(s or "").strip().replace(",", "")
+    try:
+        return int(float(s))
+    except ValueError:
+        return None
+
+
+def _md_date(mo: int, d: int, today: dt.date) -> dt.date:
+    """m/d with no year -> the date nearest `today` (a Dec/Jan week)."""
+    out = dt.date(today.year, mo, d)
+    return out.replace(year=today.year - 1) if out > today + dt.timedelta(days=7) else out
+
+
+def parse_product_by_day(rows: list, today: dt.date,
+                         product: str = FIBER_PRODUCT) -> Dict[dt.date, int]:
+    """{date: units} for one product row of 'Summary Product by Day'
+    (header 'Mon (11-23)' .. 'Sun (11-29)'). A blank cell = no number (not 0)."""
+    for i, r in enumerate(rows):
+        cols = {}
+        for j, c in enumerate(r):
+            m = _DAYHDR.match((c or "").strip())
+            if m:
+                cols[j] = _md_date(int(m.group(2)), int(m.group(3)), today)
+        if not cols:
+            continue
+        for r2 in rows[i + 1:]:
+            if r2 and r2[0].strip().upper() == product:
+                out = {}
+                for j, d in cols.items():
+                    n = _int(r2[j]) if j < len(r2) else None
+                    if n is not None:
+                        out[d] = n
+                return out
+        return {}
+    return {}
+
+
+def parse_rep_total(rows: list) -> Optional[int]:
+    """The 'Rep Count' of the crosstab's Grand Total / Total row."""
+    for i, r in enumerate(rows):
+        hdr = [c.strip() for c in r]
+        if "Rep Count" not in hdr:
+            continue
+        col = hdr.index("Rep Count")
+        for r2 in rows[i + 1:]:
+            if r2 and r2[0].strip().lower() in ("grand total", "total") \
+                    and col < len(r2):
+                return _int(r2[col])
+        return None
+    return None
+
+
+def parse_viewing_monday(rows: list, today: dt.date) -> Optional[dt.date]:
+    """NDS 'TT-LineN/P Detail': the Monday of the week its 'Currently Viewing'
+    column ('11/23 - 11/28') covers."""
+    for i, r in enumerate(rows):
+        hdr = [c.strip() for c in r]
+        if "Currently Viewing" not in hdr:
+            continue
+        col = hdr.index("Currently Viewing")
+        for r2 in rows[i + 1:]:
+            m = _MD.search(r2[col] if col < len(r2) else "")
+            if m:
+                return board.week_monday(
+                    _md_date(int(m.group(1)), int(m.group(2)), today))
+        return None
+    return None
+
+
+def _pull_rows(page, name: str, view: str, sheet: str) -> list:
+    from automations.shared.tableau_patchright import download_crosstab_patchright
+    path = OUT / f"country_campaign_{name}.csv"
+    download_crosstab_patchright(f"{view}?:refresh=yes", sheet, path,
+                                 page=page, verbose=False)
+    return _read_rows(path)
+
+
+def fiber_this_week(page, today: dt.date, logfn=print):
+    """(all units, fiber only) — {date: n} each — from ONE pull of
+    D2D1-PAGERV4 'Summary Product by Day'. Its Grand Total row equals the
+    'Sales By ICD (ATT) (V2)' sheet summed over every owner (the board's ATT
+    Fiber row until 2026-11-29: Mon..Sat 11/23-11/28 identical, 6 of 6), and
+    its NEW INTERNET row is the fiber-only count."""
+    rows = _pull_rows(page, "fiber_byday", FIBER_VIEW, FIBER_BYDAY_SHEET)
+    all_units = parse_product_by_day(rows, today, product="GRAND TOTAL")
+    fiber_only = parse_product_by_day(rows, today)
+    logfn("  ATT Fiber this week: " + ", ".join(
+        f"{d:%a %m/%d}={all_units[d]}-{fiber_only.get(d, '?')}"
+        for d in sorted(all_units)))
+    return all_units, fiber_only
+
+
+def rep_counts(page, today: dt.date, fiber_week: Optional[dt.date] = None,
+               logfn=print) -> dict:
+    """{campaign: {week Monday: country Rep Count}} for the AT&T campaigns,
+    one pull each (no sheet the run already downloads carries a rep count).
+    The week comes from the data where the sheet shows it (NDS 'Currently
+    Viewing', Fiber's by-day pull); B2B's has no dates, so it is the week
+    holding yesterday — what every ATT 'This Week' sheet shows (measured,
+    org_active_headcount.pull._monday_run). One failing pull leaves that
+    campaign's cell as it is, never the run."""
+    out = {}
+    for camp, (view, sheet) in REP_SHEETS.items():
+        try:
+            rows = _pull_rows(page, f"reps_{camp.lower().replace(' ', '_')}",
+                              view, sheet)
+            n = parse_rep_total(rows)
+            if camp == "ATT NDS":
+                wk = parse_viewing_monday(rows, today)
+            elif camp == "ATT Fiber" and fiber_week:
+                wk = fiber_week            # same view, same 'This Week'
+            else:
+                wk = board.target_monday(today)
+            if n is None or wk is None:
+                logfn(f"  Active Reps {camp}: no total/week in {sheet!r} — skipped")
+                continue
+            out[camp] = {wk: n}
+            logfn(f"  Active Reps {camp}: {n} (week of {wk})")
+        except Exception as e:  # noqa: BLE001
+            logfn(f"  Active Reps {camp} FAILED: {type(e).__name__}: {str(e)[:200]}")
+    return out
+
+
+def credico_reps(reps_by_we: dict) -> dict:
+    """{program: {week ending Sat: n}} -> {program: {board Monday: n}}. A
+    Credico week is Sun..Sat; the board's Mon..Sun shares its Mon..Sat."""
+    return {prog: {we - dt.timedelta(days=5): n for we, n in weeks.items()}
+            for prog, weeks in reps_by_we.items() if weeks}
 
 
 def _sum_owners(parsed) -> dict:
@@ -67,27 +243,46 @@ def _country_specs():
     return {"ATT NDS": nds, "B2B": b2b}
 
 
-def tableau_days(today: dt.date, logfn=print, last_week: bool = False) -> dict:
-    """{campaign: {date: n}} for the AT&T campaigns. Fiber reads this week +
-    last week; NDS/B2B read the reporting week only (see below)."""
+def tableau_days(today: dt.date, logfn=print, last_week: bool = False,
+                 extras: Optional[dict] = None) -> dict:
+    """{campaign: {date: n}} for the AT&T campaigns. Fiber reads this week
+    (+ last week on Tuesdays); NDS/B2B read the reporting week only (see
+    below). `extras`, if given, gets {'fiber': fiber-only by day, 'reps':
+    rep_counts()} from the same browser session."""
     import dataclasses
     from automations.shared.tableau_patchright import tableau_session
     from automations.country_sales_board import pull as fiber
     from automations.org_sales_board import section_pull as sp
     got = {}
+    fiber_only = {}
     with tableau_session(verbose=False) as page:
         days = {}
-        for lw in (True, False):
+        # LAST week only matters to the Tuesday roll (it freezes the closing
+        # week with its final Sunday) and to --backfill-last-week; any other
+        # day it is a week already frozen, so it is not pulled (Megan
+        # 2026-11-29: as few pulls as possible).
+        if last_week or today.weekday() == 1:
             try:
                 days.update(_sum_owners(fiber.pull_icd_days(
-                    page, OUT, last_week=lw, logfn=logfn)))
+                    page, OUT, last_week=True, logfn=logfn)))
             except fiber.NoDataYet as e:
-                logfn(f"  ATT Fiber {'LW' if lw else 'this week'}: {e}")
+                logfn(f"  ATT Fiber LW: {e}")
             except Exception as e:  # noqa: BLE001 — a Tableau load flake on
                 # one pull must not sink the other campaigns (2026-11-20: a
                 # toolbar timeout here killed the whole run)
-                logfn(f"  ATT Fiber {'LW' if lw else 'this week'} FAILED: "
-                      f"{type(e).__name__}: {str(e)[:200]}")
+                logfn(f"  ATT Fiber LW FAILED: {type(e).__name__}: {str(e)[:200]}")
+        # THIS week: ONE pull carries both numbers the row shows.
+        try:
+            all_units, fiber_only = fiber_this_week(page, today, logfn)
+            days.update(all_units)
+        except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            if "Couldn't find" in msg and FIBER_BYDAY_SHEET in msg:
+                logfn(f"  ATT Fiber this week: {FIBER_BYDAY_SHEET!r} not offered "
+                      f"— Tableau hides an empty sheet, so no sales yet")
+            else:
+                logfn(f"  ATT Fiber this week FAILED: {type(e).__name__}: "
+                      f"{msg[:200]}")
         if days:
             got["ATT Fiber"] = days
         for camp, spec in _country_specs().items():
@@ -121,6 +316,10 @@ def tableau_days(today: dt.date, logfn=print, last_week: bool = False) -> dict:
             for camp, d in _last_week_att(page, today, logfn).items():
                 got.setdefault(camp, {}).update(
                     {k: v for k, v in d.items() if k not in got.get(camp, {})})
+        if extras is not None:
+            extras["fiber"] = {d: n for d, n in fiber_only.items() if d < today}
+            wk = board.week_monday(min(fiber_only)) if fiber_only else None
+            extras["reps"] = rep_counts(page, today, wk, logfn)
     for camp, d in got.items():
         logfn(f"  {camp}: " + ", ".join(f"{k:%m/%d}={v}" for k, v in sorted(d.items())))
     return got
@@ -224,17 +423,23 @@ def main() -> int:
 
     data = {}
     with tempfile.TemporaryDirectory() as tmp:
-        for prog, days in credico_pdf.country_days(tmp).items():
+        cdays, creps = credico_pdf.country_data(tmp)
+        for prog, days in cdays.items():
             if days:
                 data[prog] = days
             else:
                 print(f"  {prog}: no scorecard PDF in the last days")
+    reps = credico_reps(creps)
+    extras = {}
     if not args.no_tableau:
         OUT.mkdir(parents=True, exist_ok=True)
-        data.update(tableau_days(today, last_week=args.backfill_last_week))
+        data.update(tableau_days(today, last_week=args.backfill_last_week,
+                                 extras=extras))
+        reps.update(extras.get("reps") or {})
 
     monday = board.run(data, today=today, dry_run=args.dry_run,
-                       enable_rollover=args.enable_rollover)
+                       enable_rollover=args.enable_rollover,
+                       fiber=extras.get("fiber"), reps=reps)
     if args.backfill_last_week:
         board.backfill_week(monday - dt.timedelta(days=7), data,
                             dry_run=args.dry_run)

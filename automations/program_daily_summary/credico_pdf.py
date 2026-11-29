@@ -108,6 +108,70 @@ def parse_week_words(words: List[Word], page_text: str
     return {}
 
 
+def parse_week_reps(words: List[Word], page_text: str
+                    ) -> Optional[Tuple[dt.date, int]]:
+    """(week ending, country 'Scoring HC') for one week page, or None.
+
+    'Scoring HC' = reps with at least one sale that week — the same thing the
+    Tableau trackers call 'Rep Count', so the board's Active Reps column means
+    one thing on every row (Raf 2026-11-29). Its column is the 'HC' under the
+    first 'Scoring' header word ('Prod. HC' sits left of it, 'Scoring Avg.'
+    right); the number is read off the totals row at that x."""
+    m = _WE.search(page_text)
+    if not m:
+        return None
+    we = dt.datetime.strptime(m.group(1), "%B %d, %Y").date()
+    lines = _lines([tuple(w[:5]) for w in words])
+    own_i = next((i for i, ln in enumerate(lines)
+                  if any(w[4] == "Owner" for w in ln)), None)
+    if not own_i:
+        return None
+    hcs = [w for w in lines[own_i] if w[4] == "HC"]
+    scoring = [w for w in lines[own_i - 1] if w[4] == "Scoring"]
+    if not hcs or not scoring:
+        return None
+    x = _xc(min(hcs, key=lambda w: abs(_xc(w) - _xc(scoring[0]))))
+    tot = _totals_line(lines, own_i)
+    if not tot:
+        return None
+    near = [w for w in tot if abs(_xc(w) - x) <= 8 and _NUM.match(w[4])]
+    return (we, int(near[0][4].replace(",", ""))) if near else None
+
+
+def _totals_line(lines, own_i):
+    """The first all-numeric line under the 'Owner Name' header whose first
+    word is at a day column (no name text) — the red totals row."""
+    xs = None
+    for ln in lines[:own_i]:
+        stamps = [w for w in ln if _MD.match(w[4])]
+        if len(stamps) == 7:
+            xs = [_xc(w) for w in stamps]
+    if not xs:
+        return None
+    half = min(b - a for a, b in zip(xs, xs[1:])) / 2
+    for ln in lines[own_i + 1:]:
+        if not ln or ln[0][0] < xs[0] - half - 1:
+            continue
+        if all(_NUM.match(w[4]) or _DEC.match(w[4]) or w[4] == "-" for w in ln):
+            return ln
+    return None
+
+
+def parse_pdf_reps(path: str | Path) -> Dict[dt.date, int]:
+    """{week ending (Saturday): country Scoring HC} for every week page."""
+    import fitz
+    out: Dict[dt.date, int] = {}
+    doc = fitz.open(str(path))
+    try:
+        for page in doc:
+            got = parse_week_reps(page.get_text("words"), page.get_text())
+            if got:
+                out.setdefault(*got)
+    finally:
+        doc.close()
+    return out
+
+
 def parse_pdf(path: str | Path) -> Dict[dt.date, int]:
     """{date: country units} across every WEEK page of one scorecard PDF
     (the month-to-date page has no dates and is skipped on its own)."""
@@ -159,11 +223,21 @@ def country_days(dest: str | Path, *, verbose: bool = False
                  ) -> Dict[str, Dict[dt.date, int]]:
     """{'Fios': {date: n}, 'Frontier': {date: n}} from the newest PDFs.
     A program whose PDF hasn't landed comes back as {} (the image says so)."""
-    out = {}
+    return country_data(dest, verbose=verbose)[0]
+
+
+def country_data(dest: str | Path, *, verbose: bool = False):
+    """(days, reps) from ONE fetch of each program's newest PDF:
+    days = {program: {date: units}}, reps = {program: {week ending: Scoring HC}}."""
+    days, reps = {}, {}
     for prog in SOURCES:
         p = fetch_pdf(prog, dest, verbose=verbose)
-        out[prog] = parse_pdf(p) if p else {}
-    return out
+        days[prog] = parse_pdf(p) if p else {}
+        try:
+            reps[prog] = parse_pdf_reps(p) if p else {}
+        except Exception:  # noqa: BLE001 — the reps column never sinks the sales
+            reps[prog] = {}
+    return days, reps
 
 
 if __name__ == "__main__":

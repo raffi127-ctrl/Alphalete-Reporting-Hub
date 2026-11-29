@@ -1,7 +1,7 @@
 """Country Campaign Board -> one image a day for Raf (Eve 2026-11-20).
 
 The TOP table only (title + Product Summary: campaign x Mon..Sun + Grand
-Total), rendered exactly as the Sheet looks (Sheets PDF export, no browser) and
+Total + Active Reps), rendered exactly as the Sheet looks (Sheets PDF export, no browser) and
 sent to:
   1. today's Tableau trackers thread in #alphalete-sales ('Tableau Country
      Trackers M/D/YYYY', found by tableau_screenshots.slack_post), as a reply;
@@ -46,14 +46,14 @@ def caption(today: dt.date) -> str:
 
 
 def render(today: dt.date, ws=None) -> Path:
-    """PNG of B<title>:J<Grand Total>, rows found by label."""
+    """PNG of B<title>:K<Grand Total> (K = Active Reps), rows found by label."""
     from automations.org_sales_board.screenshot_email import (
         _export_png, _access_token)
     ws = board._tab(ws)
     rows = board.locate(ws.col_values(2))
     OUT.mkdir(parents=True, exist_ok=True)
     out = OUT / f"Country Sales by Campaign {today - dt.timedelta(days=1)}.png"
-    return _export_png(ws.id, f"B{L.R_TITLE}:J{rows['total']}", out,
+    return _export_png(ws.id, f"B{L.R_TITLE}:{L.PS_LAST}{rows['total']}", out,
                        _access_token(), spreadsheet_id=L.SHEET_ID)
 
 

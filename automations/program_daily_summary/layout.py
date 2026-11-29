@@ -7,6 +7,10 @@ breakdown (Eve 2026-11-20):
   B2   title                                   COUNTRY - ALL CAMPAIGNS
   B3   Week Ending: <date>                     the week the board shows
   B4   Product Summary - This Week             campaign x Monday..Sunday + total
+       + K 'Active Reps' (Raf 2026-11-29): reps with at least one sale this
+       week, per campaign — Tableau 'Rep Count' / Credico 'Scoring HC'. The
+       ATT Fiber row reads '1,493 - 612' = all units - fiber only (a number
+       format on the cell, so the value stays 1493 for every formula).
   then ONE 'Current vs Prior Weeks' box per campaign (All Campaigns first),
   each the ORG board's box — Sales This Week / vs Prior Week / vs 4 WeekAVG /
   Sales (Last Week) / Sales (4 Week AVG) — every campaign compared with ITSELF.
@@ -55,6 +59,21 @@ R_HIST_TOTAL = R_HIST_FIRST + len(CAMPAIGNS)
 
 ROWS, COLS = R_HIST_TOTAL + 3, 11
 DATA_ROWS, DATA_COLS = 1000, 11       # 6 rows a week -> ~3 years
+
+# Raf 2026-11-29 (Loom): 'Active Reps' right of Grand Total, and the ATT Fiber
+# cells as '<all units> - <fiber only>'.
+REPS_HDR = "Active Reps"
+REPS_COL = "K"
+PS_LAST = REPS_COL                    # the top table spans B..K
+FIBER = "ATT Fiber"                   # the row that carries the fiber dash
+FIBER_NOTE = "ATT Fiber = All Units - Fiber Only"
+NOTE_FIRST = "H"                      # the note sits at H3:K3, right-aligned
+PLAIN = "#,##0"
+
+
+def dash_pattern(n: int) -> str:
+    """Number format that shows a cell's value followed by ' - <n>'."""
+    return f'#,##0" - {n:,}"'
 
 
 def _hex(h: str) -> dict:
@@ -111,6 +130,7 @@ def _values():
          f"B{R_WE}": WE_LABEL,
          f"B{R_PS_BAR}": PS_BAR,
          f"B{R_PS_HDR}": "Product Type", f"J{R_PS_HDR}": "Grand Total"}
+    v.update(_reps_values())
     for i, d in enumerate(DAYS):
         v[f"{DAYCOLS[i]}{R_PS_HDR}"] = d
     for k, name in enumerate(CAMPAIGNS):
@@ -217,23 +237,48 @@ def _name_cell(sid, r, name):
     return _fmt(_rng(sid, r, r, "B", "B"), PALE, CAMPAIGN_COLORS[name], True, 9)
 
 
+def _reps_values() -> dict:
+    """The Active Reps header + its Grand Total, and the fiber note."""
+    rng = f"{REPS_COL}{R_PS_FIRST}:{REPS_COL}{R_PS_TOTAL - 1}"
+    return {f"{REPS_COL}{R_PS_HDR}": REPS_HDR,
+            f"{REPS_COL}{R_PS_TOTAL}": f'=IF(COUNT({rng})=0,"",SUM({rng}))',
+            f"{NOTE_FIRST}{R_WE}": FIBER_NOTE}
+
+
+def _top_requests(sid):
+    """Title, Product Summary bar/header/total row and borders across B..K,
+    the Active Reps column and the fiber note. Shared by a fresh build and
+    add_reps_column (the live tab)."""
+    num = {"type": "NUMBER", "pattern": PLAIN}
+    k = PS_LAST
+    return [
+        _merge(_rng(sid, R_TITLE, R_TITLE, "B", k)),
+        _merge(_rng(sid, R_PS_BAR, R_PS_BAR, "B", k)),
+        _merge(_rng(sid, R_WE, R_WE, NOTE_FIRST, k)),
+        _fmt(_rng(sid, R_TITLE, R_TITLE, "B", k), PALE, DARK, True, 16),
+        _fmt(_rng(sid, R_WE, R_WE, NOTE_FIRST, k), None, DARK, False, 8,
+             align="RIGHT"),
+        _fmt(_rng(sid, R_PS_BAR, R_PS_BAR, "B", k), DARK, WHITE, True, 11),
+        _fmt(_rng(sid, R_PS_HDR, R_PS_HDR, "B", k), HEAD, INK, True, 9),
+        _fmt(_rng(sid, R_PS_FIRST, R_PS_TOTAL - 1, k, k), TOTAL, INK, True, 9,
+             num=num),
+        _fmt(_rng(sid, R_PS_TOTAL, R_PS_TOTAL, "B", k), HEAD, INK, True, 10,
+             num=num),
+        _border(_rng(sid, R_PS_HDR, R_PS_TOTAL, "B", k)),
+    ]
+
+
 def _requests(sid):
     pct = {"type": "PERCENT", "pattern": "0%"}
     num = {"type": "NUMBER", "pattern": "#,##0"}
     date = {"type": "DATE", "pattern": "m/d/yyyy"}
     reqs = [
-        _merge(_rng(sid, R_TITLE, R_TITLE, "B", "J")),
-        _merge(_rng(sid, R_PS_BAR, R_PS_BAR, "B", "J")),
-        _fmt(_rng(sid, R_TITLE, R_TITLE, "B", "J"), PALE, DARK, True, 16),
         _fmt(_rng(sid, R_WE, R_WE, "B", "B"), None, INK, True, 9, align="RIGHT"),
         _fmt(_rng(sid, R_WE, R_WE, "C", "C"), None, DARK, True, 9, align="LEFT", num=date),
-        _fmt(_rng(sid, R_PS_BAR, R_PS_BAR, "B", "J"), DARK, WHITE, True, 11),
-        _fmt(_rng(sid, R_PS_HDR, R_PS_HDR, "B", "J"), HEAD, INK, True, 9),
         _fmt(_rng(sid, R_PS_FIRST, R_PS_TOTAL - 1, "C", "I"), WHITE, INK, False, 9, num=num),
         _fmt(_rng(sid, R_PS_FIRST, R_PS_TOTAL - 1, "J", "J"), TOTAL, INK, True, 9, num=num),
-        _fmt(_rng(sid, R_PS_TOTAL, R_PS_TOTAL, "B", "J"), HEAD, INK, True, 10, num=num),
         *[_name_cell(sid, R_PS_FIRST + k, c) for k, c in enumerate(CAMPAIGNS)],
-        _border(_rng(sid, R_PS_HDR, R_PS_TOTAL, "B", "J")),
+        *_top_requests(sid),
     ]
     for i, name in enumerate(BOXES):
         bar, hdr, tw, vp, v4, lw, a4 = box_rows(i)
@@ -288,61 +333,56 @@ def _irng(sid, r0, r1, c0, c1):
 
 
 FIRST_HIST_COL = 2                       # C
-VISIBLE_HIST_COLS = len(WEEKCOLS)        # C..J stay open; K+ grouped
+VISIBLE_HIST_COLS = len(WEEKCOLS)        # C..J stay open; L+ grouped
+HIST_GAP = ord(REPS_COL) - 65            # K (10): the top table's Active Reps
+#   column. The Weekly History SKIPS it — its 9th+ weeks start at L — because a
+#   column is grouped (hidden) top to bottom, and hiding K would hide Active
+#   Reps too (Raf 2026-11-29).
+
+
+def hist_col(k: int) -> int:
+    """0-based column index of the k-th week back (k=0 = the week before C3)."""
+    c = FIRST_HIST_COL + k
+    return c + 1 if c >= HIST_GAP else c
+
+
+def hist_k(c: int):
+    """Inverse of hist_col: weeks back for column index `c`, None for the gap."""
+    if c < FIRST_HIST_COL or c == HIST_GAP:
+        return None
+    return c - FIRST_HIST_COL - (1 if c > HIST_GAP else 0)
 
 
 def history_formulas(c: int) -> dict:
     """A1 -> formula for history column index `c` (k-th week back)."""
-    col, k = _col(c), c - FIRST_HIST_COL
+    col, k = _col(c), hist_k(c)
+    if k is None:
+        raise ValueError(f"column {col} is not a Weekly History column")
     v = {f"{col}{R_HIST_HDR}": f"=$C$3-{7 * (k + 1)}"}
-    for r, name in [(R_HIST_FIRST + i, x) for i, x in enumerate(CAMPAIGNS)] +                    [(R_HIST_TOTAL, ALL)]:
+    for r, name in [(R_HIST_FIRST + i, x) for i, x in enumerate(CAMPAIGNS)] + \
+                   [(R_HIST_TOTAL, ALL)]:
         crit = f'{_d("B")},{col}${R_HIST_HDR},{_d("C")},"{name}"'
         v[f"{col}{r}"] = f'=IF(COUNTIFS({crit})=0,"",SUMIFS({_d("K")},{crit}))'
     return v
 
 
-def grow_history(ws, n_weeks: int, *, dry_run=False, logfn=print) -> int:
-    """Weekly History accumulates to the RIGHT (Eve 2026-11-20): one column
-    per stored week (newest left), never fewer than C..J. Columns past J are
-    grouped (collapsed by default) so the box still reads as 8 weeks.
-    Idempotent: only adds what is missing. Returns columns added."""
-    have = len(ws.row_values(R_HIST_HDR)) - FIRST_HIST_COL
-    want = max(VISIBLE_HIST_COLS, n_weeks)
-    if want <= have:
-        return 0
-    first, last = FIRST_HIST_COL + have, FIRST_HIST_COL + want - 1
-    logfn(f"  Weekly History: adding {want - have} week column(s) "
-          f"{_col(first)}..{_col(last)}")
-    if dry_run:
-        return want - have
+def history_weeks(header_row) -> int:
+    """Weeks the Weekly History holds, from its header row's values (the gap
+    column is blank and not counted)."""
+    return sum(1 for c in range(FIRST_HIST_COL, len(header_row))
+               if hist_k(c) is not None and str(header_row[c]).strip())
+
+
+def _regroup(ws, last: int) -> list:
+    """Requests: drop every column group, then group L..last (collapsed) so
+    the box reads as 8 weeks and K stays visible."""
     sid = ws.id
-    if ws.col_count < last + 1:
-        ws.add_cols(last + 1 - ws.col_count)
-    num = {"type": "NUMBER", "pattern": "#,##0"}
-    reqs = [
-        {"unmergeCells": {"range": _irng(sid, R_HIST_BAR, R_HIST_BAR, 1, last)}},
-        {"mergeCells": {"range": _irng(sid, R_HIST_BAR, R_HIST_BAR, 1, last),
-                        "mergeType": "MERGE_ALL"}},
-        _fmt(_irng(sid, R_HIST_BAR, R_HIST_BAR, first, last), DARK, WHITE, True, 11),
-        _fmt(_irng(sid, R_HIST_HDR, R_HIST_HDR, first, last), HEAD, INK, True, 9,
-             num={"type": "DATE", "pattern": "\"WE\" m/d"}),
-        _fmt(_irng(sid, R_HIST_FIRST, R_HIST_TOTAL - 1, first, last), WHITE, INK,
-             False, 9, num=num),
-        _fmt(_irng(sid, R_HIST_TOTAL, R_HIST_TOTAL, first, last), HEAD, INK, True,
-             10, num=num),
-        _border(_irng(sid, R_HIST_HDR, R_HIST_TOTAL, 1, last)),
-        {"updateDimensionProperties": {"range": {
-            "sheetId": sid, "dimension": "COLUMNS", "startIndex": first,
-            "endIndex": last + 1}, "properties": {"pixelSize": 92},
-            "fields": "pixelSize"}},
-    ]
-    g0 = FIRST_HIST_COL + VISIBLE_HIST_COLS                 # K
     meta = ws.spreadsheet.fetch_sheet_metadata(
         {"fields": "sheets(properties.sheetId,columnGroups)"})
     groups = next((x.get("columnGroups", []) for x in meta["sheets"]
                    if x["properties"]["sheetId"] == sid), [])
-    for g in groups:
-        reqs.append({"deleteDimensionGroup": {"range": g["range"]}})
+    reqs = [{"deleteDimensionGroup": {"range": g["range"]}} for g in groups]
+    g0 = HIST_GAP + 1                                       # L
     if last >= g0:
         rng = {"sheetId": sid, "dimension": "COLUMNS", "startIndex": g0,
                "endIndex": last + 1}
@@ -350,13 +390,115 @@ def grow_history(ws, n_weeks: int, *, dry_run=False, logfn=print) -> int:
                  {"updateDimensionGroup": {"dimensionGroup": {
                      "range": rng, "depth": 1, "collapsed": True},
                      "fields": "collapsed"}}]
+    return reqs
+
+
+def grow_history(ws, n_weeks: int, *, dry_run=False, logfn=print) -> int:
+    """Weekly History accumulates to the RIGHT (Eve 2026-11-20): one column
+    per stored week (newest left), never fewer than C..J; older weeks continue
+    at L (K is Active Reps). Columns past J are grouped (collapsed by default)
+    so the box still reads as 8 weeks. Idempotent: only adds what is missing.
+    Returns weeks added."""
+    have = history_weeks(ws.row_values(R_HIST_HDR))
+    want = max(VISIBLE_HIST_COLS, n_weeks)
+    if want <= have:
+        return 0
+    first, last = hist_col(have), hist_col(want - 1)
+    logfn(f"  Weekly History: adding {want - have} week column(s) "
+          f"{_col(first)}..{_col(last)}")
+    if dry_run:
+        return want - have
+    sid = ws.id
+    if ws.col_count < last + 1:
+        ws.add_cols(last + 1 - ws.col_count)
+    num = {"type": "NUMBER", "pattern": PLAIN}
+    reqs = [
+        _fmt(_irng(sid, R_HIST_BAR, R_HIST_BAR, first, last), DARK, WHITE, True, 11),
+        _fmt(_irng(sid, R_HIST_HDR, R_HIST_HDR, first, last), HEAD, INK, True, 9,
+             num={"type": "DATE", "pattern": "\"WE\" m/d"}),
+        _fmt(_irng(sid, R_HIST_FIRST, R_HIST_TOTAL - 1, first, last), WHITE, INK,
+             False, 9, num=num),
+        _fmt(_irng(sid, R_HIST_TOTAL, R_HIST_TOTAL, first, last), HEAD, INK, True,
+             10, num=num),
+        _border(_irng(sid, R_HIST_HDR, R_HIST_TOTAL, first, last)),
+        {"updateDimensionProperties": {"range": {
+            "sheetId": sid, "dimension": "COLUMNS", "startIndex": first,
+            "endIndex": last + 1}, "properties": {"pixelSize": 92},
+            "fields": "pixelSize"}},
+    ]
+    reqs += _regroup(ws, last)
     ws.spreadsheet.batch_update({"requests": reqs})
     vals = {}
     for c in range(first, last + 1):
-        vals.update(history_formulas(c))
+        if hist_k(c) is not None:
+            vals.update(history_formulas(c))
     ws.batch_update([{"range": a, "values": [[f]]} for a, f in vals.items()],
                     value_input_option="USER_ENTERED")
     return want - have
+
+
+def has_reps_column(ws) -> bool:
+    return (ws.acell(f"{REPS_COL}{R_PS_HDR}").value or "").strip() == REPS_HDR
+
+
+def add_reps_column(ws, *, dry_run=False, logfn=print):
+    """One-time move of a board built before 2026-11-29 to the Active Reps
+    layout. Idempotent: does nothing once K5 says 'Active Reps'.
+
+    Old layout: the Weekly History's 9th+ weeks sat in K.. (grouped). A column
+    is grouped top to bottom, so Active Reps can't live in K while K is hidden:
+    insert ONE blank column at K (every history formula keys on its own header
+    cell + $C$3, so the shift keeps them right), stretch the top table to K,
+    and regroup L+. Returns the worksheet (re-read when a column went in)."""
+    if has_reps_column(ws):
+        return ws
+    hist_hdr = ws.row_values(R_HIST_HDR)
+    shift = len(hist_hdr) > HIST_GAP and str(hist_hdr[HIST_GAP]).strip() != ""
+    logfn(f"  '{ws.title}': adding Active Reps in {REPS_COL}"
+          + (f" (history weeks {REPS_COL}+ move one column right)" if shift else ""))
+    if dry_run:
+        return ws
+    sid = ws.id
+    sh = ws.spreadsheet
+    if shift:
+        sh.batch_update({"requests": [{"insertDimension": {
+            "range": {"sheetId": sid, "dimension": "COLUMNS",
+                      "startIndex": HIST_GAP, "endIndex": HIST_GAP + 1},
+            "inheritFromBefore": False}}]})
+        ws = sh.worksheet(ws.title)          # fresh col_count
+    last = max(HIST_GAP, len(ws.row_values(R_HIST_HDR)) - 1)
+    none = {"style": "NONE"}
+    k = HIST_GAP
+    reqs = [
+        {"unmergeCells": {"range": _rng(sid, R_TITLE, R_TITLE, "B", PS_LAST)}},
+        {"unmergeCells": {"range": _rng(sid, R_WE, R_WE, "C", PS_LAST)}},
+        {"unmergeCells": {"range": _rng(sid, R_PS_BAR, R_PS_BAR, "B", PS_LAST)}},
+        {"unmergeCells": {"range": _irng(sid, R_HIST_BAR, R_HIST_BAR, 1, last)}},
+        *_top_requests(sid),
+        # Weekly History: bar over B..J only; K is a blank spacer in that box
+        _merge(_rng(sid, R_HIST_BAR, R_HIST_BAR, "B", WEEKCOLS[-1])),
+        _fmt(_irng(sid, R_HIST_BAR, R_HIST_TOTAL, k, k), WHITE, INK, False, 9),
+        {"updateBorders": {"range": _irng(sid, R_HIST_BAR, R_HIST_TOTAL, k, k),
+                           "top": none, "bottom": none, "right": none,
+                           "innerHorizontal": none}},
+        # the comparison boxes stop at J too
+        {"updateBorders": {"range": _irng(sid, R_BOX0, R_HIST_BAR - 1, k, k),
+                           "top": none, "bottom": none, "right": none,
+                           "innerHorizontal": none}},
+        {"updateDimensionProperties": {"range": {
+            "sheetId": sid, "dimension": "COLUMNS", "startIndex": k,
+            "endIndex": k + 1}, "properties": {"pixelSize": 92},
+            "fields": "pixelSize"}},
+    ]
+    if last > k:
+        reqs.append(_fmt(_irng(sid, R_HIST_BAR, R_HIST_BAR, k + 1, last),
+                         DARK, WHITE, True, 11))
+    reqs += _regroup(ws, last)
+    sh.batch_update({"requests": reqs})
+    ws.batch_update([{"range": a, "values": [[v]]}
+                     for a, v in _reps_values().items()],
+                    value_input_option="USER_ENTERED")
+    return ws
 
 
 def build(*, logfn=print):

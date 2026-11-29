@@ -79,6 +79,80 @@ def day_cells(monday: dt.date, data: Data, today: dt.date) -> Dict[str, list]:
     return out
 
 
+Reps = Dict[str, Dict[dt.date, int]]       # campaign -> {week Monday: reps}
+
+
+def fiber_patterns(monday: dt.date, board_row: list, fiber: Dict[dt.date, int]
+                   ) -> List[str]:
+    """Number formats for the ATT Fiber row's Mon..Sun + Grand Total cells, so
+    each reads '<all units> - <fiber only>' (Raf 2026-11-29).
+
+    `board_row` = the 7 day cells as the board holds them after the fill (a
+    number or ''): a day gets the dash only when it has a number AND a fiber
+    count. Grand Total gets the week's fiber sum only when EVERY numbered day
+    has one — a partial sum next to a full total would be a wrong number."""
+    pats, tot, complete, numbered = [], 0, True, False
+    for k in range(7):
+        d = monday + dt.timedelta(days=k)
+        has = isinstance(board_row[k] if k < len(board_row) else "", (int, float))
+        if has:
+            numbered = True
+            if d in fiber:
+                pats.append(L.dash_pattern(fiber[d]))
+                tot += fiber[d]
+                continue
+            complete = False
+        pats.append(L.PLAIN)
+    pats.append(L.dash_pattern(tot) if numbered and complete else L.PLAIN)
+    return pats
+
+
+def _num_fmt_requests(sid: int, row: int, pats: List[str]) -> list:
+    """repeatCell requests setting C{row}..J{row}'s number format only."""
+    out = []
+    for k, pat in enumerate(pats):
+        c = 2 + k                                           # C..J
+        out.append({"repeatCell": {
+            "range": {"sheetId": sid, "startRowIndex": row - 1, "endRowIndex": row,
+                      "startColumnIndex": c, "endColumnIndex": c + 1},
+            "cell": {"userEnteredFormat": {"numberFormat": {
+                "type": "NUMBER", "pattern": pat}}},
+            "fields": "userEnteredFormat.numberFormat"}})
+    return out
+
+
+def write_extras(ws, rows, monday: dt.date, *, fiber=None, reps=None,
+                 dry_run=False, logfn=print) -> None:
+    """Active Reps (col K) for the campaigns whose count is for THIS board
+    week, and the ATT Fiber '- fiber only' formats. Either input missing (a
+    pull failed) leaves what the board already shows."""
+    updates = []
+    for camp, weeks in sorted((reps or {}).items()):
+        if camp not in rows["campaigns"]:
+            continue
+        if monday not in weeks:
+            logfn(f"  Active Reps {camp}: nothing for the week of {monday} "
+                  f"(have {sorted(map(str, weeks))}) — left as is")
+            continue
+        n = weeks[monday]
+        logfn(f"  Active Reps {camp:<10} {n}")
+        updates.append({"range": f"{L.REPS_COL}{rows['campaigns'][camp]}",
+                        "values": [[n]]})
+    if updates and not dry_run:
+        ws.batch_update(updates, value_input_option="USER_ENTERED")
+    if not fiber:
+        return
+    r = rows["campaigns"][L.FIBER]
+    grid = ws.get(f"C{r}:I{r}", value_render_option="UNFORMATTED_VALUE")
+    row = (list(grid[0]) if grid else []) + [""] * 7
+    pats = fiber_patterns(monday, row[:7], fiber)
+    shown = [p.split('" - ')[-1].rstrip('"') if '" - ' in p else "-" for p in pats]
+    logfn(f"  {L.FIBER} fiber only: {shown}")
+    if not dry_run:
+        ws.spreadsheet.batch_update(
+            {"requests": _num_fmt_requests(ws.id, r, pats)})
+
+
 def history_rows(monday: dt.date, cells: Dict[str, list]) -> List[list]:
     """The rows one closed week adds: 'All Campaigns' first, then each
     campaign — WE | campaign | Mon..Sun | Grand Total."""
@@ -160,7 +234,8 @@ def snapshot(ws, *, dry_run: bool, logfn=print) -> None:
 
 
 def run(data: Data, *, today: Optional[dt.date] = None, dry_run: bool = False,
-        enable_rollover: bool = False, logfn=print, ws=None, data_ws=None
+        enable_rollover: bool = False, logfn=print, ws=None, data_ws=None,
+        fiber: Optional[Dict[dt.date, int]] = None, reps: Optional[Reps] = None
         ) -> dt.date:
     """Roll (Tuesdays, if enabled) then fill. Returns the Monday it filled.
 
@@ -175,9 +250,12 @@ def run(data: Data, *, today: Optional[dt.date] = None, dry_run: bool = False,
         (Sunday lands late), falling back to what the board showed;
       * without enable_rollover a due roll is NOT done and the run keeps
         filling the week the board shows, so nothing lands in the wrong week.
+
+    `fiber` ({date: fiber-only units}) and `reps` ({campaign: {Monday: n}})
+    feed the ATT Fiber dash and the Active Reps column (Raf 2026-11-29).
     """
     today = today or dt.date.today()
-    ws = _tab(ws)
+    ws = L.add_reps_column(_tab(ws), dry_run=dry_run, logfn=logfn)
     rows = locate(ws.col_values(2))
     shown_we = parse_we(ws.acell(f"C{rows['we']}",
                                  value_render_option="UNFORMATTED_VALUE").value)
@@ -203,8 +281,12 @@ def run(data: Data, *, today: Optional[dt.date] = None, dry_run: bool = False,
         elif not dry_run:
             _insert_history(dws, new)
         if not dry_run:
-            ws.batch_clear([f"C{min(rows['campaigns'].values())}:"
-                            f"I{max(rows['campaigns'].values())}"])
+            first = min(rows['campaigns'].values())
+            last = max(rows['campaigns'].values())
+            ws.batch_clear([f"C{first}:I{last}",
+                            f"{L.REPS_COL}{first}:{L.REPS_COL}{last}"])
+            ws.spreadsheet.batch_update({"requests": _num_fmt_requests(
+                ws.id, rows["campaigns"][L.FIBER], [L.PLAIN] * 8)})
     if shown != want:
         we = want + dt.timedelta(days=6)
         logfn(f"board week -> WE {we}")
@@ -222,6 +304,8 @@ def run(data: Data, *, today: Optional[dt.date] = None, dry_run: bool = False,
         logfn(f"  no data this run (left as is): {skipped}")
     if updates and not dry_run:
         ws.batch_update(updates, value_input_option="USER_ENTERED")
+    write_extras(ws, rows, want, fiber=fiber, reps=reps, dry_run=dry_run,
+                 logfn=logfn)
     grow(ws, want, dry_run=dry_run, logfn=logfn, data_ws=data_ws)
     return want
 
