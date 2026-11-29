@@ -80,13 +80,16 @@ HEADER_ROW = 3                 # 1-based row holding the week-ending dates
 # breakdown sits one step further in.
 #   (label, key, level)  level 0 = headline, 1 = part of Not active,
 #   2 = part of Pending; key None = a gap row
+# Carlos 2026-11-29, later: "the not active row is almost pointless to look
+# at. lets move it under the cancelled row. That pending row is the most
+# important one for us to be looking at" -- Pending leads the second block
+# (biggest, brightest), Not active is a quiet total under Cancelled.
 ROWS = (
     ("Lines sold", "sold", 0),
     ("Activated", "act", 0),
     ("Activation %", "rate", 0),
     (None, None, 0),
-    ("Not active", "notact", 0),
-    ("Pending", "pending", 1),
+    ("Pending", "pending", 0),
     ("Delivered - new phone", "dnew", 2),
     ("Delivered - BYOD", "dbyod", 2),
     ("eSIM BYOD (nothing shipped)", "esim", 2),     # Carlos 2026-11-29: right under Delivered BYOD
@@ -95,6 +98,7 @@ ROWS = (
     ("We've activated (marked)", "wa", 2),
     ("Not saveable", "ns", 1),
     ("Cancelled", "cxl", 1),
+    ("Not active (the 3 rows above)", "notact", 3),
     (None, None, 0),
     ("Disconnected (after activating)", "dis", 0),
 )
@@ -105,8 +109,8 @@ LAST_ROW = HEADER_ROW + len(ROWS)
 # pending, purple not saveable, red cancelled/disconnected); Pending's
 # breakdown rows stay white so the coloured rows read as the headlines
 TINT = {
-    "act": (0.851, 0.918, 0.827), "notact": (0.925, 0.925, 0.925),
-    "pending": (1, 0.949, 0.8), "ns": (0.898, 0.878, 0.949),
+    "act": (0.851, 0.918, 0.827),
+    "pending": (1, 0.902, 0.6), "ns": (0.898, 0.878, 0.949),
     "cxl": (0.988, 0.855, 0.867), "dis": (0.988, 0.855, 0.867),
 }
 GREEN, YELLOW, RED = (0.718, 0.882, 0.804), (0.988, 0.91, 0.698), (0.957, 0.78, 0.765)
@@ -312,15 +316,26 @@ def format_requests(sheet_id: int, n_rules: int) -> List[dict]:
         if tint:
             reqs.append(fmt(rng(r, r + 1), {"backgroundColor": _rgb(tint)},
                             "userEnteredFormat.backgroundColor"))
-        size, bold, color, pad, px = {0: (11, True, ink, 10, 28), 1: (10, True, ink, 26, 25),
-                                      2: (10, False, soft, 46, 22)}[lvl]
+        size, bold, color, pad, px = {0: (11, True, ink, 10, 28), 1: (10, True, ink, 10, 25),
+                                      2: (10, False, soft, 30, 22), 3: (9, False, soft, 10, 22)}[lvl]
+        if key == "pending":                        # the row to watch
+            size, px = 13, 34
         reqs.append(fmt(rng(r, r + 1, 0, 1), {
             "horizontalAlignment": "LEFT", "padding": {"left": pad},
             "textFormat": {"bold": bold, "fontSize": size, "foregroundColor": _rgb(color)}},
             "userEnteredFormat(horizontalAlignment,padding,textFormat)"))
         reqs.append(fmt(rng(r, r + 1, 2, ncols), {
-            "textFormat": {"bold": lvl == 0, "fontSize": size, "foregroundColor": _rgb(color)}},
+            "textFormat": {"bold": lvl == 0, "italic": lvl == 3, "fontSize": size,
+                           "foregroundColor": _rgb(color)}},
             "userEnteredFormat.textFormat"))
+        if key == "pending":
+            reqs.append(fmt(rng(r, r + 1, 1, 2), {
+                "textFormat": {"bold": True, "fontSize": size, "foregroundColor": _rgb(ink)}},
+                "userEnteredFormat.textFormat"))
+        if lvl == 3:
+            reqs.append(fmt(rng(r, r + 1, 0, 2), {
+                "textFormat": {"bold": False, "italic": True, "fontSize": size,
+                               "foregroundColor": _rgb(color)}}, "userEnteredFormat.textFormat"))
         reqs.append(height(r, r + 1, px))
     # Activation %: a percent, a size up
     r = ROW_OF["rate"] - 1
