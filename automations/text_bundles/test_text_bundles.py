@@ -60,9 +60,14 @@ class Store(_Tmp):
 
 class Due(unittest.TestCase):
     def test_ticks(self):
-        mon = dt.datetime(2026, 11, 30, 7, 31)
+        # Carlos 2026-11-29: from 6:30 every 15 min; 7:30 (the old first tick) is final.
+        mon = dt.datetime(2026, 11, 30, 6, 31)
         self.assertEqual(R.due(mon), [("morning", False)])
-        self.assertEqual(R.due(mon.replace(hour=8, minute=30)), [("morning", True)])
+        for h, m in ((6, 45), (7, 0), (7, 15)):
+            self.assertEqual(R.due(mon.replace(hour=h, minute=m)), [("morning", False)])
+        self.assertEqual(R.due(mon.replace(hour=7, minute=31)), [("morning", True)])
+        self.assertEqual(R.due(mon.replace(hour=8, minute=30)), [])
+        self.assertEqual(R.due(mon.replace(hour=6, minute=15)), [])
         self.assertEqual(R.due(mon.replace(hour=11, minute=35)), [("weeks", False)])
         self.assertEqual(R.due(mon.replace(hour=12, minute=1)), [("weeks", True)])
         self.assertEqual(R.due(mon.replace(hour=10, minute=0)), [])
@@ -105,8 +110,9 @@ class Send(_Tmp):
             R.send_bundle("morning", self.day, final=True, send=True)
         again.assert_not_called()
 
-    def test_a_missing_tracker_is_taken_from_slack_from_8am(self):
-        # 11/28: the 7:00 capture lost the Tableau browser; the 8:30 PDF went without page 1
+    def test_a_missing_tracker_is_taken_from_slack_from_the_first_tick(self):
+        # 11/28: the 7:00 capture lost the Tableau browser; the 8:30 PDF went without page 1.
+        # 11/29: the PDF moved up, so the thread copy is used from the first tick (6:30).
         self._fill_morning(skip=("tracker",))
         slack_png = _png(self.tmp / "slack.png", color=(0, 0, 200))
         marker_dir = self.tmp / "tracker_texts"
@@ -114,22 +120,43 @@ class Send(_Tmp):
              mock.patch("automations.tracker_texts.config.OUTPUT_DIR", marker_dir), \
              mock.patch("automations.day_orchestrator.text_outbox.drop") as drop, \
              mock.patch("automations.b2b_dispositions.run.OUTPUT_DIR", self.tmp / "out"):
-            R.send_bundle("morning", self.day, final=False, send=True, now=self.day_at(7, 45))
-            fetch.assert_not_called()                       # before 8:00 the capture may still come
+            R.send_bundle("morning", self.day, final=False, send=True, now=self.day_at(6, 20))
+            fetch.assert_not_called()                       # never before FETCH_FROM
             drop.assert_not_called()
-            R.send_bundle("morning", self.day, final=False, send=True, now=self.day_at(8, 0))
+            R.send_bundle("morning", self.day, final=False, send=True, now=self.day_at(6, 30))
             fetch.assert_called_once()
-            drop.assert_called_once()                       # complete now: out at 8:00, not 8:30
+            drop.assert_called_once()                       # complete now: out at 6:30
         self.assertIn("tracker", ST.parts("morning", self.day))
-        # the capture that lands later skips instead of texting the tracker alone
+        # a capture that has not started yet skips at its .sent check...
         self.assertTrue((marker_dir / self.day.isoformat() / "nds.sent").exists())
+        # ...and one already in flight lands after SENT: never texted alone a second time
+        with mock.patch.object(ST, "late_send") as late:
+            r = ST.drop("BUNDLE:morning:tracker", "NDS Tracker", [_png(self.tmp / "cap.png")],
+                        now=self.day_at(6, 33))
+        late.assert_not_called()
+        self.assertIn("skipped", r)
+
+    def test_a_late_part_the_pdf_never_had_is_still_texted_alone(self):
+        # The PDF went at the final tick without the tracker (Tableau late, 11/27):
+        # when it lands it is texted by itself, as before.
+        self._fill_morning(skip=("tracker",))
+        with mock.patch("automations.nds_metrics.tracker_copy.fetch", side_effect=RuntimeError("not yet")), \
+             mock.patch("automations.tracker_texts.config.OUTPUT_DIR", self.tmp / "tt"), \
+             mock.patch("automations.day_orchestrator.text_outbox.drop"), \
+             mock.patch("automations.b2b_dispositions.run.OUTPUT_DIR", self.tmp / "out"):
+            R.send_bundle("morning", self.day, final=True, send=True, now=self.day_at(7, 30))
+        self.assertTrue(ST.is_sent("morning", self.day))
+        with mock.patch.object(ST, "late_send", return_value={"late": True, "queued": True}) as late:
+            ST.drop("BUNDLE:morning:tracker", "NDS Tracker", [_png(self.tmp / "cap.png")],
+                    now=self.day_at(10, 25))
+        late.assert_called_once()
 
     def test_tracker_not_in_slack_yet_waits_as_before(self):
         self._fill_morning(skip=("tracker",))
         with mock.patch("automations.nds_metrics.tracker_copy.fetch", side_effect=RuntimeError("not yet")), \
              mock.patch("automations.tracker_texts.config.OUTPUT_DIR", self.tmp / "tt"), \
              mock.patch("automations.day_orchestrator.text_outbox.drop") as drop:
-            R.send_bundle("morning", self.day, final=False, send=True, now=self.day_at(8, 0))
+            R.send_bundle("morning", self.day, final=False, send=True, now=self.day_at(6, 45))
         drop.assert_not_called()
         self.assertFalse(ST.is_sent("morning", self.day))
         self.assertFalse((self.tmp / "tt" / self.day.isoformat() / "nds.sent").exists())

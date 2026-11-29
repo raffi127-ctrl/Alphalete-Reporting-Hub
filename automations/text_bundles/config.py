@@ -3,6 +3,7 @@
     "can all of these be posted in one pdf file? in the morning. NDS Tracker,
      today's 1st/2nd-round schedule, Customer Churn and Revenue Board, 2nd
      rounds and new starts by leader"            -> "morning", both chains, 7:30
+                                                    (6:30-7:30 since 11/29, below)
     "Lets post these all at once in one PDF file as well: AT&T and Verizon
      Week 1s, AT&T teams week so far, AT&T and Verizon Weeks 1-4"
                                                  -> "weeks", A Players only, 11:30
@@ -46,7 +47,18 @@ BUNDLES = {
         "label": "Morning Reports",
         "groups": [TEXT_GROUP_ALL, TEXT_GROUP_ATT],
         "weekdays": ALL_DAYS,
-        "ticks": [(7, 30), (7, 45), (8, 0), (8, 30)],     # last = final
+        # EARLIER (Carlos 2026-11-29: "If possible are you able to get the
+        # morning reports earlier?"). Was 7:30/7:45/8:00/8:30. Now it goes at
+        # the first tick that has every page, and 7:30 -- the old FIRST tick --
+        # is the final one. The pages were moved up to match: the 1st/2nd-round
+        # schedule reads at 6:00 (recruiting_day_texts carlos morning_at), the
+        # 2nd rounds by leader at 6:00 (second-round-leaders-daily), the NDS
+        # chain starts at the first report boundary after 6:00 once the NDS
+        # extract is fresh (schedule start_on_time), and the tracker is taken
+        # from the Country Trackers thread the moment it posts (FETCH_FROM).
+        # AT&T's Tableau refresh is the floor: the NDS Tracker posted between
+        # 5:54 and 7:10 on 9 of the 10 mornings before this change.
+        "ticks": [(6, 30), (6, 45), (7, 0), (7, 15), (7, 30)],     # last = final
         "parts": [
             ("tracker", "NDS Tracker", ALL_DAYS),
             ("schedule", "Today's 1st/2nd-round schedule", MON_SAT),
@@ -80,7 +92,13 @@ BUNDLES = {
 # from the Country Trackers thread in Slack (the copy the NDS Metrics thread
 # already uses, nds_metrics.tracker_copy) and marks tracker_texts' .sent, so
 # a capture that lands later is not texted a second time on its own.
-FETCH_FROM = (8, 0)
+#
+# Since 2026-11-29 (the earlier PDF) that is from the FIRST tick: the board in
+# the thread is the same picture Lucy 2's capture takes, and it is there as soon
+# as Tableau refreshes. A capture still in flight when the PDF goes would have
+# texted the tracker a second time on its own; store.drop skips a part the PDF
+# already carried from Slack (mark_fetched / was_fetched).
+FETCH_FROM = (6, 30)
 FETCHABLE = {("morning", "tracker")}
 
 

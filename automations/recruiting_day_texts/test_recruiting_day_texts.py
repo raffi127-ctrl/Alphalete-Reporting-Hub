@@ -266,6 +266,15 @@ class Clock(unittest.TestCase):
         self.assertTrue(self.RUN.is_due(pt, "morning", self.at(9, 5)))
         self.assertFalse(self.RUN.is_due(et, "morning", self.at(7, 0)))   # next zone's slot
 
+    def test_carlos_reads_at_six_for_the_morning_pdf(self):
+        # Carlos 2026-11-29: his schedule is a page of the 6:30 Morning Reports PDF.
+        carlos, cody = C.OFFICES["carlos"], C.OFFICES["cody"]
+        self.assertTrue(self.RUN.is_due(carlos, "morning", self.at(6, 2)))
+        self.assertFalse(self.RUN.is_due(carlos, "morning", self.at(7, 2)))   # once, not twice
+        self.assertFalse(self.RUN.is_due(cody, "morning", self.at(6, 2)))     # others keep 7:00
+        self.assertTrue(self.RUN.is_due(cody, "morning", self.at(7, 2)))
+        self.assertTrue(self.RUN.is_due(carlos, "showed", self.at(15, 50)))   # 4pm text unchanged
+
     def test_never_sunday(self):
         o = C.Office(key="c", appstream_id="1", owner="a b", team="t")
         self.assertFalse(self.RUN.is_due(o, "morning", self.at(7, 5, day=15)))

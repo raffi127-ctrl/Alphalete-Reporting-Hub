@@ -43,6 +43,21 @@ def mark_sent(bundle: str, day: dt.date, note: str = "") -> None:
     (d / "SENT").write_text("%s %s" % (dt.datetime.now().isoformat(timespec="seconds"), note))
 
 
+def _fetched_marker(bundle: str, part: str, day: dt.date) -> Path:
+    return bundle_dir(bundle, day) / ("%s.from_slack" % part)
+
+
+def mark_fetched(bundle: str, part: str, day: dt.date, note: str = "") -> None:
+    """This part was taken from Slack, not dropped by its own report."""
+    d = bundle_dir(bundle, day)
+    d.mkdir(parents=True, exist_ok=True)
+    _fetched_marker(bundle, part, day).write_text(note or dt.datetime.now().isoformat(timespec="seconds"))
+
+
+def was_fetched(bundle: str, part: str, day: dt.date) -> bool:
+    return _fetched_marker(bundle, part, day).exists()
+
+
 def drop(name: str, text: str, images: Sequence, now: Optional[dt.datetime] = None) -> Dict:
     """Keep one part for today's bundle. Returns what happened."""
     bundle, part = parse_token(name)
@@ -50,6 +65,13 @@ def drop(name: str, text: str, images: Sequence, now: Optional[dt.datetime] = No
     day = now.date()
     imgs = [Path(p) for p in (images or []) if Path(p).exists()]
     if is_sent(bundle, day):
+        if was_fetched(bundle, part, day):
+            # The PDF already carried this part, taken from Slack because its
+            # own report was late (run.fetch_tracker). This is that report
+            # finally landing: the same picture, so texting it again alone
+            # would be a duplicate to both chains.
+            return {"bundle": bundle, "part": part, "late": True, "queued": False,
+                    "skipped": "already in today's PDF (taken from Slack)"}
         return late_send(bundle, part, text, imgs, day)
     d = bundle_dir(bundle, day)
     d.mkdir(parents=True, exist_ok=True)

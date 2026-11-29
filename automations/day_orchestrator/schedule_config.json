@@ -18334,7 +18334,7 @@
   "second_round_report": {
    "on_scheduler": false,
    "machine": "Lucy 2",
-   "_note": "Carlos 2026-11-19: 2nd rounds this week (conducted / offered / accepted / closing %) AT&T vs Verizon by WHO DID the 2nd round (Sales Board rosters), off the Vantura Daily Update, checked day by day against AppStream Retention Details for office 11580 (funnel board 'Daily Log'). --view weeks --weeks 4 adds new starts scheduled / showed per week. Picture only by default; --dm U... sends it from Lucy; --note-to U1,U2 --send-note sends the offers-gap note. No timer (on request). --appstream-pull --from D --through D reads AppStream's per-person lists (Done By 2nd etc.) for office 11580 into the control sheet's '2R AppStream Pull' tab; --view leaders = by leader with the AppStream done-by check (Carlos Hidalgo in AppStream = left as the Daily Update has it, on purpose). --cards-only --text = the top cards to NEW A Players. --view leaders --through yesterday --text = the daily BY LEADER text (Mon-Sat 9:00, launchd com.alphalete.second-round-leaders-daily) to NEW A Players + ATT B2B Leaders, once per chain per day; --to aplayers|leaders picks one chain.",
+   "_note": "Carlos 2026-11-19: 2nd rounds this week (conducted / offered / accepted / closing %) AT&T vs Verizon by WHO DID the 2nd round (Sales Board rosters), off the Vantura Daily Update, checked day by day against AppStream Retention Details for office 11580 (funnel board 'Daily Log'). --view weeks --weeks 4 adds new starts scheduled / showed per week. Picture only by default; --dm U... sends it from Lucy; --note-to U1,U2 --send-note sends the offers-gap note. No timer (on request). --appstream-pull --from D --through D reads AppStream's per-person lists (Done By 2nd etc.) for office 11580 into the control sheet's '2R AppStream Pull' tab; --view leaders = by leader with the AppStream done-by check (Carlos Hidalgo in AppStream = left as the Daily Update has it, on purpose). --cards-only --text = the top cards to NEW A Players. --view leaders --through yesterday --text = the daily BY LEADER text (Mon-Sat 6:00 since 2026-11-29, launchd com.alphalete.second-round-leaders-daily; a page of the Morning Reports PDF) to NEW A Players + ATT B2B Leaders, once per chain per day; --to aplayers|leaders picks one chain.",
    "display_name": "2nd rounds + new starts report (AT&T vs Verizon)",
    "source_type": "api",
    "data_sources": [],
@@ -18399,7 +18399,7 @@
   },
   "install_second_round_leaders_daily_agent": {
    "on_scheduler": false,
-   "_note": "Installer for com.alphalete.second-round-leaders-daily on Lucy 2 (Carlos 2026-11-20: 'Send daily in the morning on the Aplayers and leaders text chain' / 'Leaders you can send at 9am'). Mon-Sat 9:00 + 9:20 retry: deploy/second_round_report.sh --view leaders --weeks 4 --through yesterday --text = the BY LEADER picture off the Daily Update (Carlos 11/20: no AppStream notes box, no AppStream done-by column; so no AppStream walk either), texted to NEW A Players + ATT B2B Leaders, once per chain per day. `lucy rerun install_second_round_leaders_daily_agent` after `lucy update`; `... --remove` to stop it.",
+   "_note": "Installer for com.alphalete.second-round-leaders-daily on Lucy 2 (Carlos 2026-11-20: 'Send daily in the morning on the Aplayers and leaders text chain' / 'Leaders you can send at 9am'). Mon-Sat 6:00 + 6:10 retry since 2026-11-29 (was 9:00/9:20, then 7:15/7:25 for the Morning Reports PDF; Carlos 11/29 'get the morning reports earlier'): deploy/second_round_report.sh --view leaders --weeks 4 --through yesterday --text = the BY LEADER picture off the Daily Update (Carlos 11/20: no AppStream notes box, no AppStream done-by column; so no AppStream walk either), texted to NEW A Players + ATT B2B Leaders, once per chain per day. `lucy rerun install_second_round_leaders_daily_agent` after `lucy update`; `... --remove` to stop it.",
    "display_name": "Install 2nd-round by-leader daily text (Mon-Sat 9am)",
    "source_type": "none",
    "data_sources": [],
@@ -19539,13 +19539,16 @@
      5,
      6
     ],
-    "not_before": "06:30"
+    "not_before": "06:00",
+    "start_on_time": true,
+    "_start_on_time_note": "Carlos 2026-11-29: 06:30 -> 06:00 + start_on_time, and now `after` nds_churn too so the Customer Churn section always shoots the fresh NDS CHURN tab. Its Customer Churn + Revenue Board pages feed the Morning Reports PDF (see nds_churn._start_on_time_note)."
    },
    "priority": "P3",
    "freshness_target": null,
    "depends_on": [],
    "after": [
-    "nds_wireless_pull"
+    "nds_wireless_pull",
+    "nds_churn"
    ],
    "verify": null,
    "timeout_minutes": 30,
@@ -19631,7 +19634,9 @@
    "machine": "Lucy 2",
    "display_name": "NDS Churn & Activations (Carlos's NDS code)",
    "source_type": "local",
-   "data_sources": [],
+   "data_sources": [
+    "tableau:tracker_nds"
+   ],
    "command": [
     "automations.nds_churn.run"
    ],
@@ -19647,6 +19652,8 @@
      6
     ],
     "not_before": "06:00",
+    "start_on_time": true,
+    "_start_on_time_note": "Carlos 2026-11-29 ('If possible are you able to get the morning reports earlier?'): start_on_time = start at the first report boundary after 06:00 instead of when Lucy 2's pass 1 ends (~07:15; it started 06:42-07:23 the week before), so the Customer Churn page is ready for the Morning Reports PDF (text_bundles, first tick 6:30). Gated on tableau:tracker_nds -- the NDS workbook freshness check the Country Trackers use -- so an early start never shoots yesterday's extract; that gate fails open at 06:30 like the trackers.",
     "_weekdays_note": "daily since 2026-11-09 11:40: first live write verified (reconciled 16/126 with the NDS CHURNRATES view, tab rendered, picture DM'd to Carlos)."
    },
    "priority": "P3",
@@ -19894,7 +19901,9 @@
      5,
      6
     ],
-    "not_before": "06:10"
+    "not_before": "06:00",
+    "start_on_time": true,
+    "_start_on_time_note": "Carlos 2026-11-29: 06:10 -> 06:00 + start_on_time, with the rest of the NDS morning chain (see nds_churn._start_on_time_note)."
    },
    "priority": "P3",
    "freshness_target": null,

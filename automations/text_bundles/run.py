@@ -94,6 +94,7 @@ def fetch_tracker(day: dt.date, now: dt.datetime) -> bool:
     from automations.tracker_texts import config as TT
     from automations.tracker_texts import run as TR
     ST.drop(C.token("morning", "tracker"), TT.caption({"title": "NDS Tracker"}, day), [png], now=now)
+    ST.mark_fetched("morning", "tracker", day, now.isoformat(timespec="seconds"))
     try:
         m = TR._sent_marker("nds", day)
         m.parent.mkdir(parents=True, exist_ok=True)

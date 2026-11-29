@@ -22,16 +22,20 @@
         <string>/Users/megan/1st Claude Folder</string>
     </dict>
 
-    <!-- Carlos 2026-11-27: morning texts as one PDF at 7:30 (both chains),
-         week tables as one PDF at 11:30 (A Players). Every tick runs --due;
+    <!-- Carlos 2026-11-27: morning texts as one PDF (both chains), week
+         tables as one PDF at 11:30 (A Players). Every tick runs the due check;
          which bundle (if any) is due, and which days, lives in
-         automations/text_bundles/config.py. Later ticks are retries. -->
+         automations/text_bundles/config.py. Later ticks are retries.
+         Carlos 2026-11-29 ("get the morning reports earlier"): morning ticks
+         6:30 / 6:45 / 7:00 / 7:15 / 7:30 (was 7:30 / 7:45 / 8:00 / 8:30). It
+         goes at the first tick with every page; 7:30 is the final one. -->
     <key>StartCalendarInterval</key>
     <array>
+        <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>45</integer></dict>
+        <dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>15</integer></dict>
         <dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
-        <dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>45</integer></dict>
-        <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
-        <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>
         <dict><key>Hour</key><integer>11</integer><key>Minute</key><integer>35</integer></dict>
         <dict><key>Hour</key><integer>11</integer><key>Minute</key><integer>45</integer></dict>
         <dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>0</integer></dict>

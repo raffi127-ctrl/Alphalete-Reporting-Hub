@@ -70,7 +70,7 @@ def local_now(o: C.Office, now: Optional[dt.datetime] = None) -> dt.datetime:
 def is_due(o: C.Office, mode: str, now: Optional[dt.datetime] = None) -> bool:
     """True when this office's own clock is in its trigger window."""
     loc = local_now(o, now)
-    h, m = C.MORNING_LOCAL if mode == "morning" else C.SHOWED_LOCAL
+    h, m = (o.morning_at or C.MORNING_LOCAL) if mode == "morning" else C.SHOWED_LOCAL
     start = loc.replace(hour=h, minute=m, second=0, microsecond=0)
     mins = (loc - start).total_seconds() / 60.0
     return 0 <= mins < C.DUE_WINDOW_MIN and loc.weekday() != 6   # never Sunday

@@ -87,6 +87,14 @@ class Report:
     # list). Unset = the alert falls back to manifest retry_args, then a whole
     # `lucy rerun`. Megan 2026-07-23: don't re-run the whole report for a few
     # missing owners.
+    start_on_time: bool = False
+    # OPT-IN (cadence.start_on_time, Carlos 2026-11-29): start this report at the
+    # first report boundary after its not_before, instead of when the pass ends.
+    # A pass visits a report once; one reached BEFORE its not_before is parked
+    # PENDING, and on a long pass (Lucy 2's runs ~04:00 -> ~07:15) "when the pass
+    # ends" is over an hour late. run._start_on_time re-checks flagged reports
+    # between reports through the SAME gates as the main loop. Off for everything
+    # else, so their timing is exactly what it was.
 
 
 @dataclass
@@ -120,6 +128,7 @@ def _build_report(rid: str, r: dict) -> Report:
         order=r.get("order"),
         duplicate_guard=bool(r.get("duplicate_guard", True)),
         scoped_rerun_cmd=r.get("scoped_rerun_cmd"),
+        start_on_time=bool(cad.get("start_on_time", False)),
     )
 
 

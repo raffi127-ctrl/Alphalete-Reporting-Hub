@@ -19,7 +19,7 @@ go -- a dry office renders and logs, it never texts.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Dict
+from typing import Dict, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,11 @@ class Office:
     texts_key: str = ""   # the Office Channels row that holds `group`'s approval,
                           # when it is NOT `key`. Carlos's NEW A Players is approved
                           # on his 'carlos-b2batt' row, not 'carlos' (2026-11-20).
+    morning_at: Optional[Tuple[int, int]] = None
+                          # office-local MORNING trigger when it is not
+                          # MORNING_LOCAL. Carlos 2026-11-29 ("get the morning
+                          # reports earlier"): his schedule is a page of the
+                          # Morning Reports PDF, which now goes from 6:30.
 
     @property
     def approval_key(self) -> str:
@@ -90,7 +95,10 @@ OFFICES: Dict[str, Office] = {
     # "not an approved text destination (has: ['Box B2B'])" -- texts_key fixes it.
     "carlos": Office(key="carlos", appstream_id="11580", owner="Carlos Hidalgo",
                   team="Alphalete", group="NEW A Players",
-                  tz="America/Chicago", texts_key="carlos-b2batt"),
+                  tz="America/Chicago", texts_key="carlos-b2batt",
+                  # 6:00 (Lucy 1's clock fires at 6 too) so it is in the
+                  # Morning Reports PDF by its 6:30 tick (text_bundles).
+                  morning_at=(6, 0)),
     "cody": Office(key="cody", appstream_id="21151", owner="Cody Cannon",
                   team="Aeon", group="ASC A-Players",
                   tz="America/Chicago"),

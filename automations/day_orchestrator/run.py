@@ -973,6 +973,51 @@ def _service_owed(ds, visited, target, cache, probed_at, *, dry_run, simulate):
         state.save(ds)
 
 
+def _start_on_time(cfg, ds, visited, cache, target, *, dry_run, simulate,
+                   channel, email_dry, now=None):
+    """Between reports, start an OPT-IN report (cadence.start_on_time) once its
+    not_before has passed, instead of leaving it for the end of the pass.
+
+    WHY (Carlos 2026-11-29: "If possible are you able to get the morning reports
+    earlier?"). The loop visits each report once per pass and judges not_before
+    against the PASS START clock, so a report it walks past early is parked
+    PENDING until the end-of-pass re-check. On Lucy 2 pass 1 runs ~04:00 to
+    ~07:15: the NDS chain (nds_churn 06:00 -> nds_wireless_pull -> nds_metrics)
+    is visited at ~04:05, so it only started 06:42-07:23, and two of its pages
+    held the Morning Reports PDF. Flagged reports are looked at again here, at
+    each report boundary, on the CURRENT clock.
+
+    Same gates as the main loop: this calls _process_one, so depends_on / after
+    / readiness all still apply -- it only changes WHEN a parked report is looked
+    at again, never whether it may run. A report that comes back still gated on
+    data goes STILL_TRYING and from then on belongs to _service_owed (which
+    throttles its probes); this function only ever touches PENDING ones.
+
+    Scope, like _service_owed: reports the loop has already walked past
+    (`visited`), in their run order, and only flagged ones -- every other report
+    keeps its end-of-pass timing. Never raises into the pass."""
+    for r, rs in visited:
+        if not getattr(r, "start_on_time", False):
+            continue
+        if rs.is_terminal() or rs.status != state.PENDING:
+            continue
+        clock = now or _now()
+        try:
+            if r.not_before and clock < _parse_hhmm(r.not_before, target):
+                continue
+            outcome = _process_one(cfg, ds, r, rs, cache, target, clock,
+                                   dry_run=dry_run, simulate=simulate,
+                                   channel=channel, email_dry=email_dry)
+        except Exception as e:  # noqa: BLE001 -- a check must never crash the pass
+            _log(f"  {r.report_id}: on-time start check errored "
+                 f"({type(e).__name__}: {str(e)[:80]}) -- the pass will get to it")
+            continue
+        if outcome is not None:
+            _log(f"  {r.report_id}: started on time (not_before "
+                 f"{r.not_before or '-'}) -> {outcome}")
+        state.save(ds)
+
+
 def _retry_flaked(ds, flaked, target, *, dry_run, simulate):
     """End-of-pass fast retry for reports that FLAKED this pass. The main loop runs
     every READY report first; then this comes back and retries the flaked one(s)
@@ -1035,6 +1080,10 @@ def _run_pass(cfg, ds, todays, cache, target, *, dry_run, simulate, stale_after,
         # pass. Bounds recovery by one report's runtime, not the whole pass.
         _service_owed(ds, visited, target, cache, probed_at,
                       dry_run=dry_run, simulate=simulate)
+        # ...and start any OPT-IN report whose not_before has passed since the
+        # loop walked by it (cadence.start_on_time -- the NDS morning chain).
+        _start_on_time(cfg, ds, visited, cache, target, dry_run=dry_run,
+                       simulate=simulate, channel=channel, email_dry=email_dry)
 
         # Email a terminally-failed report the moment it's determined — before the
         # 7:30 checkpoint / final summary, so it can be addressed while the batch
