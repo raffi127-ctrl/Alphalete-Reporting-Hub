@@ -28,6 +28,21 @@ THE RULE
     one. It deliberately has no interview date in it, so cleanup rule A
     cannot read it as an applicant.
 
+SECOND SOURCE: RAF'S OBCL (Eve, 2026-11-28). The board only shows a rep
+once they are selling, so a new start whose phone fell through still starts
+with no number on reception's phone. Three 11280 new starts found 11/28
+were brought on in October, never started, and were
+rescheduled to the 11/30 class: AppStream still shows the October BOB, so the
+second-round job reads them as no-shows and never puts them back. The OBCL is
+where the team writes who starts THIS week and NEXT, with phone and email on
+the row -- so every person on the dated "D2D OBCL m.d" tabs from the last 6
+days to the next 9 (this week's class and next week's) gets the same
+treatment as a board rep: already there by phone/email -> nothing; a card
+with the same name and another number -> check by hand; otherwise a card.
+Rows marked terminated / failed / no show / quit are left alone, and so is
+a row with neither phone nor email. An OBCL that cannot be read is logged
+and the board half still runs.
+
 Safety: --dry-run writes nothing; more than MAX_ADDS in one run = something
 is off (a half-read board, a different OwnerVille login) -> nothing is
 added and Eve gets a DM.
@@ -49,6 +64,11 @@ BOARD_KEY = "1MC9pfKryQrRtcMthUBL2hOciDCaa83U059pz0N2CmHc"  # Alphalete SALES BO
 BOARD_WEEKS = 2
 MAX_ADDS = 60
 NOTE = "Rep on the Sales Board (%s) - added by the reception contacts backfill"
+OBCL_NOTE = "New start on the OBCL (%s) - added by the reception contacts backfill"
+OBCL_PAST_DAYS = 6       # this week's class (the tab is dated its Monday)
+OBCL_AHEAD_DAYS = 9      # next week's class, once the team has built the tab
+_OBCL_SKIP_STATUS = ("terminat", "fail", "no show", "no-show", "quit", "declin",
+                     "did not", "didn't", "not starting", "withdr")
 _SUFFIX = {"jr", "sr", "ii", "iii", "iv", "rt"}
 _PLACEHOLDER_PHONES = {"1111111111", "0000000000"}
 _WEEK_TAB = re.compile(r"^\s*sales board we\s+(\d{1,2})\.(\d{1,2})\s*$", re.I)
@@ -212,9 +232,82 @@ def plan(board: List[dict], reps: List[dict], phones: Dict[str, str],
     return rows
 
 
-def person_body(row: dict, week: str, today: dt.date) -> dict:
+def obcl_tabs_for(titles: Iterable[str], today: dt.date) -> List[str]:
+    """The dated 'D2D OBCL m.d' tabs for this week's class and next week's:
+    dated from OBCL_PAST_DAYS ago to OBCL_AHEAD_DAYS ahead, newest first."""
+    from automations.shared import obcl_tabs
+    lo = today - dt.timedelta(days=OBCL_PAST_DAYS)
+    hi = today + dt.timedelta(days=OBCL_AHEAD_DAYS)
+    return [t for d, t in obcl_tabs.dated(titles, today) if lo <= d <= hi]
+
+
+def obcl_rows(rows: List[List], tab: str = "") -> List[dict]:
+    """[{'first', 'last', 'phone', 'email', 'tab'}] off one OBCL week tab.
+    Columns by header ('Name', 'Last Name', 'Phone', 'Email', 'Final Status'),
+    never by position. Rows with no phone and no email (the name-only helper
+    block some tabs carry under the class) and rows whose final status says
+    the person is out are dropped."""
+    head, col = None, {}
+    for i, row in enumerate(rows[:10]):
+        low = [str(c or "").strip().lower() for c in row]
+        if "name" in low and "last name" in low and "phone" in low:
+            head = i
+            col = {h: low.index(h) for h in ("name", "last name", "phone", "email", "final status")
+                   if h in low}
+            break
+    if head is None:
+        raise RuntimeError("no Name / Last Name / Phone header on OBCL tab %s" % tab)
+
+    def at(row, h):
+        j = col.get(h)
+        return str(row[j] or "").strip() if j is not None and len(row) > j else ""
+
+    out = []
+    for row in rows[head + 1:]:
+        first, last = at(row, "name"), at(row, "last name")
+        if not (first or last):
+            continue
+        status = at(row, "final status").lower()
+        if any(w in status for w in _OBCL_SKIP_STATUS):
+            continue
+        em = at(row, "email").lower()
+        em = em if "@" in em else ""
+        ph = phone10(at(row, "phone"))
+        if not (ph or em):
+            continue
+        out.append({"first": first, "last": last, "phone": ph, "email": em, "tab": tab})
+    return out
+
+
+def plan_obcl(people: List[dict], phones: Dict[str, str], emails: Dict[str, str],
+              contact_names: Dict[str, str]) -> List[dict]:
+    """Same statuses as plan() ('add' | 'exists' | 'check'), one row per
+    person (the same phone/email on two tabs counts once)."""
+    rows, seen = [], set()
+    for p in people:
+        ident = p["phone"] or p["email"]
+        if ident in seen:
+            continue
+        seen.add(ident)
+        k = name_key("%s %s" % (p["first"], p["last"]))
+        row = {"name": "%s %s" % (p["first"], p["last"]), "first": p["first"],
+               "last": p["last"], "phone": p["phone"], "email": p["email"],
+               "start": "", "tab": p["tab"]}
+        if (p["phone"] and p["phone"] in phones) or (p["email"] and p["email"] in emails):
+            hit = phones.get(p["phone"]) or emails.get(p["email"])
+            row.update(status="exists", why="already saved as %s" % hit)
+        elif k in contact_names:
+            row.update(status="check",
+                       why="a card named %s exists with another number" % contact_names[k])
+        else:
+            row.update(status="add", why="")
+        rows.append(row)
+    return rows
+
+
+def person_body(row: dict, week: str, today: dt.date, note: str = NOTE) -> dict:
     body = {"names": [{"givenName": row["first"], "familyName": row["last"]}],
-            "biographies": [{"value": "%s, %s" % (NOTE % week, today.strftime("%m/%d/%Y")),
+            "biographies": [{"value": "%s, %s" % (note % week, today.strftime("%m/%d/%Y")),
                              "contentType": "TEXT_PLAIN"}]}
     if row.get("phone"):
         body["phoneNumbers"] = [{"value": "+1" + row["phone"], "type": "mobile"}]
@@ -268,6 +361,20 @@ def _board(today: dt.date) -> Tuple[List[dict], List[str]]:
     return reps, tabs
 
 
+def _obcl(today: dt.date) -> Tuple[List[dict], List[str]]:
+    from automations.recruiting_report.fill import open_by_key
+    from automations.shared.workbooks import ALL_IN_ONE_RAF
+    ss = open_by_key(ALL_IN_ONE_RAF)
+    tabs = obcl_tabs_for([w.title for w in ss.worksheets()], today)
+    if not tabs:
+        return [], []
+    res = ss.values_batch_get(["'%s'" % t.replace("'", "''") for t in tabs])
+    people: List[dict] = []
+    for t, vr in zip(tabs, res.get("valueRanges", [])):
+        people += obcl_rows(vr.get("values", []), t)
+    return people, tabs
+
+
 def _dm_eve(text: str) -> None:
     try:
         from automations.shared import slack_metrics_post as sp
@@ -305,7 +412,29 @@ def main(argv=None) -> int:
     for r in by["unmatched"]:
         print("  unmatched  %-34s %s" % (r["name"], r["email"]))
 
-    lines = ["%s (%s)" % (r["name"], r["phone"] or r["email"]) for r in by["add"]]
+    # Second source: this week's and next week's class on Raf's OBCL.
+    obcl_add, obcl_check = [], []
+    try:
+        people, otabs = _obcl(today)
+        print("OBCL tabs: %s (%d people with a phone or email)"
+              % (", ".join(otabs) or "none in range", len(people)))
+        board_ids = ({r["phone"] for r in by["add"] if r["phone"]}
+                     | {r["email"] for r in by["add"] if r["email"]})
+        for r in plan_obcl(people, phones, emails, names):
+            if r["status"] == "add" and (r["phone"] in board_ids or r["email"] in board_ids):
+                continue                   # the board half already adds them
+            if r["status"] == "add":
+                obcl_add.append(r)
+            elif r["status"] == "check":
+                obcl_check.append(r)
+        for r in obcl_add + obcl_check:
+            print("  obcl %-6s %-28s %-12s %-30s %s" % (r["status"], r["name"], r["phone"],
+                                                        r["email"], r["why"]))
+    except Exception as e:  # noqa: BLE001 -- the board half still runs
+        print("OBCL read failed (%s: %s) -- board only today" % (type(e).__name__, str(e)[:200]))
+    by["check"] += obcl_check
+
+    lines = ["%s (%s)" % (r["name"], r["phone"] or r["email"]) for r in by["add"] + obcl_add]
     extra = ""
     if by["check"] or by["skip"]:
         extra = "\nCheck by hand: " + "; ".join(
@@ -314,15 +443,16 @@ def main(argv=None) -> int:
     if args.dry_run:
         if not args.no_dm:
             _dm_eve("Reception contacts backfill (TEST, nothing added): %d rep(s) on the "
-                    "Sales Board are missing from reception's phone: %s%s"
+                    "Sales Board / OBCL are missing from reception's phone: %s%s"
                     % (len(lines), ", ".join(lines) or "none", extra))
         print("DRY RUN -- nothing added")
         return 0
-    if len(by["add"]) > MAX_ADDS:
+    n_add = len(by["add"]) + len(obcl_add)
+    if n_add > MAX_ADDS:
         _dm_eve(":warning: Reception contacts backfill STOPPED: it wanted to add %d "
                 "contacts (limit %d). Nothing was added -- something looks off."
-                % (len(by["add"]), MAX_ADDS))
-        print("STOPPED: %d > %d" % (len(by["add"]), MAX_ADDS))
+                % (n_add, MAX_ADDS))
+        print("STOPPED: %d > %d" % (n_add, MAX_ADDS))
         return 1
     week = tabs[0].replace("Sales Board ", "")
     for r in by["add"]:
@@ -330,10 +460,15 @@ def main(argv=None) -> int:
         cw._retry(lambda: svc.people().createContact(body=body, personFields="names").execute())
         print("  added %s" % r["name"])
         time.sleep(1)
-    if (by["add"] or by["check"] or by["skip"]) and not args.no_dm:
-        _dm_eve("Reception contacts backfill: added %d rep(s) from the Sales Board to "
+    for r in obcl_add:
+        body = person_body(r, r["tab"], today, OBCL_NOTE)
+        cw._retry(lambda: svc.people().createContact(body=body, personFields="names").execute())
+        print("  added %s (OBCL)" % r["name"])
+        time.sleep(1)
+    if (lines or by["check"] or by["skip"]) and not args.no_dm:
+        _dm_eve("Reception contacts backfill: added %d rep(s) from the Sales Board / OBCL to "
                 "reception's phone: %s%s" % (len(lines), ", ".join(lines) or "none", extra))
-    print("done: added %d" % len(by["add"]))
+    print("done: added %d (%d board, %d OBCL)" % (len(lines), len(by["add"]), len(obcl_add)))
     return 0
 
 

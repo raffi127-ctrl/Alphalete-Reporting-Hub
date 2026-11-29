@@ -121,3 +121,48 @@ class NoteSurvivesMonthlyCleanup(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+OBCL_ROWS = [
+    ["11/30/2026"],
+    ["#", "2ND Round Interviewer", "Start Time", "Name", "Last Name", "Classroom",
+     "Contact Added", "Email", "Phone", "Location", "Final Status"],
+    ["1", "Interviewer A", "1:00", "Ana", "Lopez", "", "TRUE",
+     "ana@example.com", "12145550101", "", ""],
+    ["2", "Interviewer B", "1:00", "Ben", "Ruiz", "", "TRUE", "", "12145550102", "", ""],
+    ["3", "Interviewer C", "12:30", "Cam", "Diaz", "", "TRUE",
+     "cam@example.com", "12145550103", "Frisco", "Terminated"],
+    ["4", "X", "1:00", "Dee", "Moss", "", "TRUE", "e@x.com", "2145550104", "", "Failed BGC"],
+    ["", "", "", "Eli", "Park", "", "", "", "", "", ""],        # name-only helper block
+]
+
+
+class Obcl(unittest.TestCase):
+    def test_tabs_this_week_and_next(self):
+        titles = ["D2D OBCL 11.16", "D2D OBCL 11.23", "D2D OBCL 11.30", "D2D OBCL 12.14",
+                  "D2D OBCL", "OBCL - Funnel 2 (Tiff)"]
+        self.assertEqual(B.obcl_tabs_for(titles, dt.date(2026, 11, 28)),
+                         ["D2D OBCL 11.30", "D2D OBCL 11.23"])
+
+    def test_rows_skip_out_and_blank(self):
+        got = B.obcl_rows(OBCL_ROWS, "D2D OBCL 11.30")
+        self.assertEqual([(r["first"], r["phone"], r["email"]) for r in got],
+                         [("Ana", "2145550101", "ana@example.com"),
+                          ("Ben", "2145550102", "")])
+
+    def test_plan(self):
+        people = B.obcl_rows(OBCL_ROWS, "D2D OBCL 11.30")
+        people += [dict(people[0])]                       # same person on two tabs
+        rows = B.plan_obcl(people, {"2145550102": "Ben Ruiz"}, {},
+                           {"ana lopez": "Ana Lopez"})
+        self.assertEqual([(r["name"], r["status"]) for r in rows],
+                         [("Ana Lopez", "check"), ("Ben Ruiz", "exists")])
+        rows = B.plan_obcl(people, {}, {}, {})
+        self.assertEqual([r["status"] for r in rows], ["add", "add"])
+
+    def test_note_is_not_an_applicant_note(self):
+        body = B.person_body({"first": "Ana", "last": "Lopez", "phone": "2145550101",
+                              "email": ""}, "D2D OBCL 11.30", dt.date(2026, 11, 28), B.OBCL_NOTE)
+        note = body["biographies"][0]["value"]
+        self.assertIn("OBCL", note)
+        self.assertIsNone(CLEAN.interview_date(note))   # cleanup rule A must not read it as an applicant
