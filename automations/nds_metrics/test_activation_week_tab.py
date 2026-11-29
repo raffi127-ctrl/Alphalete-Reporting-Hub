@@ -1,0 +1,41 @@
+import unittest
+
+from automations.nds_metrics import activation_week_tab as W
+from automations.nds_metrics import order_log_tab as T
+
+
+class Layout(unittest.TestCase):
+    def test_col_letter(self):
+        self.assertEqual([W.col_letter(i) for i in (0, 25, 26, 28, 51, 52)],
+                         ["A", "Z", "AA", "AC", "AZ", "BA"])
+
+    def test_reads_the_order_log_columns_by_their_current_letters(self):
+        r = W.ranges()
+        for key, name in (("we", "Week Ending"), ("ls", "Line Status"),
+                          ("act", "Activation Date"), ("bw", "Being worked on")):
+            L = W.col_letter(T._COL[name])
+            self.assertEqual(r[key], "'NDS Order Log'!$%s$2:$%s" % (L, L))
+
+    def test_week_columns_blank_without_a_week(self):
+        f = W.formulas("D$3")
+        for k, v in f.items():
+            self.assertTrue(v.startswith('=IF(D$3="",""'), k)
+        self.assertIn("D4", f["rate"])
+        self.assertIn("D5", f["rate"])
+
+    def test_pending_leaves_out_not_saveable_cancelled_disconnected(self):
+        p = W.formulas("C$3")["pending"]
+        self.assertIn('(1-(LOWER(TRIM(', p)
+        self.assertIn('"cancel|return"', p)
+        self.assertIn('"disconnect"', p)
+
+    def test_grid_shape_newest_week_first(self):
+        g = W.grid()
+        self.assertEqual(g[W.HEADER_ROW - 1][0], "Week ending")
+        self.assertIn("FALSE", g[W.HEADER_ROW - 1][W.FIRST_WEEK_COL])     # sorted descending
+        self.assertEqual([row[0] for row in g[W.HEADER_ROW:]], [l for l, _k in W.ROWS])
+        self.assertEqual(len(g[0]), W.FIRST_WEEK_COL + W.WEEK_COLS)
+
+
+if __name__ == "__main__":
+    unittest.main()

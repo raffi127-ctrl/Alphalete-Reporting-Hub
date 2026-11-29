@@ -917,6 +917,12 @@ def push(lines: Sequence[dict], *, today: Optional[dt.date] = None,
             groups = s.get("columnGroups", [])
     _retry(lambda: sh.batch_update({"requests": _format_requests(ws.id, len(rows), n_rules, groups,
                                                                  devices=device_options(rows))}))
+    # the live weekly activation tab's formulas follow the columns' letters
+    try:
+        from automations.nds_metrics import activation_week_tab
+        activation_week_tab.lay_down(sh, log=log)
+    except Exception as e:  # noqa: BLE001 -- never fails the order log itself
+        log("[nds] NDS Activation by WE: not refreshed (%s: %s)" % (type(e).__name__, str(e)[:160]))
     log("[nds] NDS Order Log tab: %d line(s) on the tab (+%d new, %d changed, %d aged out)"
         % (len(rows), result["added"], result["changed"], result["aged_out"]))
     for what in result.get("strays_removed") or ():
