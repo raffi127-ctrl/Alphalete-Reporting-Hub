@@ -73,31 +73,41 @@ WEEK_COLS = 60                 # columns laid down for weeks (over a year of NDS
 FIRST_WEEK_COL = 2             # 0-based: A = labels, B = All NDS, C.. = weeks
 HEADER_ROW = 3                 # 1-based row holding the week-ending dates
 
-ROWS = (  # (label, key) top to bottom from row 4
-    ("Lines sold", "sold"),
-    ("Activated", "act"),
-    ("Activation %", "rate"),
-    ("Not active", "notact"),
-    ("Pending", "pending"),
-    ("  ↳ Delivered new phone", "dnew"),
-    ("  ↳ Delivered BYOD", "dbyod"),
-    ("  ↳ eSIM BYOD", "esim"),          # Carlos 2026-11-29: right under Delivered BYOD (row 10)
-    ("  ↳ Shipped", "shp"),
-    ("  ↳ Not yet shipped", "nd"),
-    ("  ↳ We've activated", "wa"),
-    ("Not saveable", "ns"),
-    ("Cancelled", "cxl"),
-    ("Disconnected", "dis"),
+# Carlos 2026-11-29: "change stuff on the nds activation by we tab to make it
+# easier to look at and read through" -- three blocks (the sale, what isn't
+# active and why, disconnects) split by thin gaps; indent = "part of the row
+# above": Not active = Pending + Not saveable + Cancelled, and Pending's own
+# breakdown sits one step further in.
+#   (label, key, level)  level 0 = headline, 1 = part of Not active,
+#   2 = part of Pending; key None = a gap row
+ROWS = (
+    ("Lines sold", "sold", 0),
+    ("Activated", "act", 0),
+    ("Activation %", "rate", 0),
+    (None, None, 0),
+    ("Not active", "notact", 0),
+    ("Pending", "pending", 1),
+    ("Delivered - new phone", "dnew", 2),
+    ("Delivered - BYOD", "dbyod", 2),
+    ("eSIM BYOD (nothing shipped)", "esim", 2),     # Carlos 2026-11-29: right under Delivered BYOD
+    ("Shipped - on the way", "shp", 2),
+    ("Not yet shipped", "nd", 2),
+    ("We've activated (marked)", "wa", 2),
+    ("Not saveable", "ns", 1),
+    ("Cancelled", "cxl", 1),
+    (None, None, 0),
+    ("Disconnected (after activating)", "dis", 0),
 )
-ROW_OF = {k: HEADER_ROW + 1 + i for i, (_l, k) in enumerate(ROWS)}
+ROW_OF = {k: HEADER_ROW + 1 + i for i, (_l, k, _v) in enumerate(ROWS) if k}
+LAST_ROW = HEADER_ROW + len(ROWS)
 
 # row tints, the order log's own status colours (green active, yellow
-# pending, purple not saveable, red cancelled/disconnected)
+# pending, purple not saveable, red cancelled/disconnected); Pending's
+# breakdown rows stay white so the coloured rows read as the headlines
 TINT = {
-    "act": (0.851, 0.918, 0.827), "pending": (1, 0.949, 0.8), "dnew": (1, 0.976, 0.902), "dbyod": (1, 0.976, 0.902),
-    "shp": (1, 0.976, 0.902), "nd": (1, 0.976, 0.902), "esim": (1, 0.976, 0.902), "wa": (0.937, 0.965, 0.886),
-    "ns": (0.851, 0.824, 0.914), "cxl": (1, 0.78, 0.808), "dis": (0.957, 0.8, 0.8),
-    "notact": (0.937, 0.937, 0.937),
+    "act": (0.851, 0.918, 0.827), "notact": (0.925, 0.925, 0.925),
+    "pending": (1, 0.949, 0.8), "ns": (0.898, 0.878, 0.949),
+    "cxl": (0.988, 0.855, 0.867), "dis": (0.988, 0.855, 0.867),
 }
 GREEN, YELLOW, RED = (0.718, 0.882, 0.804), (0.988, 0.91, 0.698), (0.957, 0.78, 0.765)
 DARK = (0.2, 0.255, 0.333)
@@ -196,11 +206,9 @@ def grid() -> List[List[str]]:
     title[0] = "NDS Activation by Week Ending"
     rows.append(title)
     note = [""] * ncols
-    note[0] = ("Live from the '%s' tab: every line by its Week Ending (the Sunday of the order's "
-               "Mon-Sun week), newest week on the left. It recounts the moment a status, an "
-               "activation date or 'Being worked on' changes. Activated includes lines that later "
-               "disconnected; Pending = not active, not cancelled, not disconnected, not marked "
-               "Not saveable ('We've activated' = the pending lines marked so under Being worked on)." % T.TAB)
+    note[0] = ("Live from the '%s' tab, by the week each line was sold (Mon-Sun), newest on the left. "
+               "Updates the moment a status or 'Being worked on' changes.   Not active = Pending + "
+               "Not saveable + Cancelled.   Activated includes lines that later disconnected." % T.TAB)
     rows.append(note)
     head = [""] * ncols
     head[0], head[1] = "Week ending", "All NDS"
@@ -210,11 +218,12 @@ def grid() -> List[List[str]]:
     cols = {1: formulas("B$%d" % HEADER_ROW, total=True)}
     for j in range(FIRST_WEEK_COL, ncols):
         cols[j] = formulas("%s$%d" % (col_letter(j), HEADER_ROW))
-    for label, key in ROWS:
+    for label, key, _lvl in ROWS:
         r = [""] * ncols
-        r[0] = label
-        for j, f in cols.items():
-            r[j] = f[key]
+        if key:
+            r[0] = label
+            for j, f in cols.items():
+                r[j] = f[key]
         rows.append(r)
     return rows
 
@@ -225,7 +234,8 @@ def _rgb(t) -> dict:
 
 def format_requests(sheet_id: int, n_rules: int) -> List[dict]:
     ncols = FIRST_WEEK_COL + WEEK_COLS
-    last_row = ROW_OF[ROWS[-1][1]]
+    last = LAST_ROW                       # 1-based last table row
+    ink, soft, line = (0.13, 0.13, 0.13), (0.38, 0.38, 0.38), (0.86, 0.86, 0.86)
 
     def rng(r0, r1, c0=0, c1=ncols):
         return {"sheetId": sheet_id, "startRowIndex": r0, "endRowIndex": r1,
@@ -234,55 +244,107 @@ def format_requests(sheet_id: int, n_rules: int) -> List[dict]:
     def fmt(r, cell, fields):
         return {"repeatCell": {"range": r, "cell": {"userEnteredFormat": cell}, "fields": fields}}
 
+    def height(r0, r1, px):
+        return {"updateDimensionProperties": {"range": {"sheetId": sheet_id, "dimension": "ROWS",
+                                                        "startIndex": r0, "endIndex": r1},
+                                              "properties": {"pixelSize": px}, "fields": "pixelSize"}}
+
+    def width(c0, c1, px):
+        return {"updateDimensionProperties": {"range": {"sheetId": sheet_id, "dimension": "COLUMNS",
+                                                        "startIndex": c0, "endIndex": c1},
+                                              "properties": {"pixelSize": px}, "fields": "pixelSize"}}
+
+    def border(style="SOLID", color=line):
+        return {"style": style, "color": _rgb(color)} if style != "NONE" else {"style": "NONE"}
+
     reqs: List[dict] = [{"deleteConditionalFormatRule": {"sheetId": sheet_id, "index": 0}}
                         for _ in range(n_rules)]
     reqs += [
         {"updateSheetProperties": {"properties": {
             "sheetId": sheet_id, "gridProperties": {"frozenRowCount": HEADER_ROW,
-                                                    "frozenColumnCount": FIRST_WEEK_COL}},
-            "fields": "gridProperties.frozenRowCount,gridProperties.frozenColumnCount"}},
-        fmt(rng(0, last_row), {"backgroundColor": _rgb((1, 1, 1)),
-                               "textFormat": {"bold": False, "italic": False, "fontSize": 10,
-                                              "foregroundColor": _rgb((0, 0, 0))},
-                               "horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE",
-                               "wrapStrategy": "CLIP"},
-            "userEnteredFormat(backgroundColor,textFormat,horizontalAlignment,verticalAlignment,wrapStrategy)"),
+                                                    "frozenColumnCount": FIRST_WEEK_COL,
+                                                    "hideGridlines": True}},
+            "fields": "gridProperties.frozenRowCount,gridProperties.frozenColumnCount,"
+                      "gridProperties.hideGridlines"}},
+        # a clean slate under everything this tab draws
+        {"updateBorders": {"range": rng(0, last + 10), "top": border("NONE"), "bottom": border("NONE"),
+                           "left": border("NONE"), "right": border("NONE"),
+                           "innerHorizontal": border("NONE"), "innerVertical": border("NONE")}},
+        fmt(rng(0, last + 10), {
+            "backgroundColor": _rgb((1, 1, 1)), "horizontalAlignment": "CENTER",
+            "verticalAlignment": "MIDDLE", "wrapStrategy": "CLIP",
+            "padding": {"left": 4, "right": 4},
+            "numberFormat": {"type": "NUMBER", "pattern": '#,##0;-#,##0;"–"'},
+            "textFormat": {"bold": False, "italic": False, "fontSize": 10, "fontFamily": "Arial",
+                           "foregroundColor": _rgb(ink)}},
+            "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,wrapStrategy,"
+            "padding,numberFormat,textFormat)"),
+        # title + note
         fmt(rng(0, 1), {"backgroundColor": _rgb(DARK), "horizontalAlignment": "LEFT",
-                        "wrapStrategy": "OVERFLOW_CELL",
-                        "textFormat": {"bold": True, "fontSize": 14,
-                                       "foregroundColor": _rgb((1, 1, 1))}},
-            "userEnteredFormat(backgroundColor,horizontalAlignment,wrapStrategy,textFormat)"),
+                        "wrapStrategy": "OVERFLOW_CELL", "padding": {"left": 10},
+                        "textFormat": {"bold": True, "fontSize": 15, "foregroundColor": _rgb((1, 1, 1))}},
+            "userEnteredFormat(backgroundColor,horizontalAlignment,wrapStrategy,padding,textFormat)"),
         fmt(rng(1, 2), {"horizontalAlignment": "LEFT", "wrapStrategy": "OVERFLOW_CELL",
-                        "textFormat": {"italic": True, "fontSize": 9,
-                                       "foregroundColor": _rgb((0.4, 0.4, 0.4))}},
-            "userEnteredFormat(horizontalAlignment,wrapStrategy,textFormat)"),
+                        "padding": {"left": 10},
+                        "textFormat": {"italic": True, "fontSize": 9, "foregroundColor": _rgb(soft)}},
+            "userEnteredFormat(horizontalAlignment,wrapStrategy,padding,textFormat)"),
+        # the week header
         fmt(rng(HEADER_ROW - 1, HEADER_ROW), {
-            "backgroundColor": _rgb(DARK), "numberFormat": {"type": "DATE", "pattern": "m/d"},
-            "textFormat": {"bold": True, "foregroundColor": _rgb((1, 1, 1))}},
+            "backgroundColor": _rgb((0.29, 0.345, 0.42)),
+            "numberFormat": {"type": "DATE", "pattern": "m/d"},
+            "textFormat": {"bold": True, "fontSize": 10, "foregroundColor": _rgb((1, 1, 1))}},
             "userEnteredFormat(backgroundColor,numberFormat,textFormat)"),
-        fmt(rng(HEADER_ROW, last_row, 0, 1), {"horizontalAlignment": "LEFT",
-                                              "textFormat": {"bold": True}},
-            "userEnteredFormat(horizontalAlignment,textFormat)"),
-        fmt(rng(HEADER_ROW, last_row, 1, 2), {"textFormat": {"bold": True}},
+        fmt(rng(HEADER_ROW - 1, HEADER_ROW, 0, 1), {"horizontalAlignment": "LEFT", "padding": {"left": 10}},
+            "userEnteredFormat(horizontalAlignment,padding)"),
+        # the All NDS column: bold, set off by a heavier line on its right
+        fmt(rng(HEADER_ROW, last, 1, 2), {"textFormat": {"bold": True, "fontSize": 10,
+                                                         "foregroundColor": _rgb(ink)}},
             "userEnteredFormat.textFormat"),
-        fmt(rng(ROW_OF["rate"] - 1, ROW_OF["rate"], 1, ncols),
-            {"numberFormat": {"type": "PERCENT", "pattern": "0%"}, "textFormat": {"bold": True}},
-            "userEnteredFormat(numberFormat,textFormat)"),
-        {"updateBorders": {"range": rng(HEADER_ROW - 1, last_row),
-                           "innerHorizontal": {"style": "SOLID", "color": _rgb((0.85, 0.85, 0.85))},
-                           "innerVertical": {"style": "SOLID", "color": _rgb((0.85, 0.85, 0.85))},
-                           "bottom": {"style": "SOLID", "color": _rgb((0.6, 0.6, 0.6))}}},
-        {"updateDimensionProperties": {"range": {"sheetId": sheet_id, "dimension": "COLUMNS",
-                                                 "startIndex": 0, "endIndex": 1},
-                                       "properties": {"pixelSize": 130}, "fields": "pixelSize"}},
-        {"updateDimensionProperties": {"range": {"sheetId": sheet_id, "dimension": "COLUMNS",
-                                                 "startIndex": 1, "endIndex": ncols},
-                                       "properties": {"pixelSize": 64}, "fields": "pixelSize"}},
+        width(0, 1, 240), width(1, 2, 78), width(2, ncols, 60),
+        height(0, 1, 36), height(1, 2, 22), height(HEADER_ROW - 1, HEADER_ROW, 30),
     ]
-    for key, tint in TINT.items():
-        r = ROW_OF[key] - 1
-        reqs.append(fmt(rng(r, r + 1, 0, ncols), {"backgroundColor": _rgb(tint)},
-                        "userEnteredFormat.backgroundColor"))
+    for i, (label, key, lvl) in enumerate(ROWS):
+        r = HEADER_ROW + i                          # 0-based
+        if not key:
+            reqs.append(height(r, r + 1, 10))
+            continue
+        tint = TINT.get(key)
+        if tint:
+            reqs.append(fmt(rng(r, r + 1), {"backgroundColor": _rgb(tint)},
+                            "userEnteredFormat.backgroundColor"))
+        size, bold, color, pad, px = {0: (11, True, ink, 10, 28), 1: (10, True, ink, 26, 25),
+                                      2: (10, False, soft, 46, 22)}[lvl]
+        reqs.append(fmt(rng(r, r + 1, 0, 1), {
+            "horizontalAlignment": "LEFT", "padding": {"left": pad},
+            "textFormat": {"bold": bold, "fontSize": size, "foregroundColor": _rgb(color)}},
+            "userEnteredFormat(horizontalAlignment,padding,textFormat)"))
+        reqs.append(fmt(rng(r, r + 1, 2, ncols), {
+            "textFormat": {"bold": lvl == 0, "fontSize": size, "foregroundColor": _rgb(color)}},
+            "userEnteredFormat.textFormat"))
+        reqs.append(height(r, r + 1, px))
+    # Activation %: a percent, a size up
+    r = ROW_OF["rate"] - 1
+    reqs.append(fmt(rng(r, r + 1, 1, ncols), {
+        "numberFormat": {"type": "PERCENT", "pattern": "0%"},
+        "textFormat": {"bold": True, "fontSize": 11, "foregroundColor": _rgb(ink)}},
+        "userEnteredFormat(numberFormat,textFormat)"))
+    # lines: each block boxed, light rules between its rows
+    blocks, start = [], None
+    for i, (_l, key, _v) in enumerate(ROWS):
+        r = HEADER_ROW + i
+        if key and start is None:
+            start = r
+        if not key and start is not None:
+            blocks.append((start, r))
+            start = None
+    if start is not None:
+        blocks.append((start, HEADER_ROW + len(ROWS)))
+    for r0, r1 in blocks:
+        reqs.append({"updateBorders": {"range": rng(r0, r1), "top": border(), "bottom": border(),
+                                       "innerHorizontal": border(), "innerVertical": border(),
+                                       "left": border(), "right": border()}})
+        reqs.append({"updateBorders": {"range": rng(r0, r1, 1, 2),
+                                       "right": border("SOLID_MEDIUM", (0.55, 0.55, 0.55))}})
     # Activation %: the activation boards' bands, by the week's age
     r = ROW_OF["rate"] - 1
     c = col_letter(FIRST_WEEK_COL)
@@ -311,11 +373,14 @@ def lay_down(sh=None, log=print) -> None:
     ws = titles.get(TAB)
     if ws is None:
         idx = titles[T.TAB].index + 1 if T.TAB in titles else None
-        ws = _retry(lambda: sh.add_worksheet(TAB, rows=ROW_OF[ROWS[-1][1]] + 5, cols=ncols, index=idx))
+        ws = _retry(lambda: sh.add_worksheet(TAB, rows=LAST_ROW + 10, cols=ncols, index=idx))
         log("[nds] %s: tab created after %s" % (TAB, T.TAB))
     if ws.col_count < ncols:
         _retry(lambda: ws.resize(cols=ncols))
+    if ws.row_count < LAST_ROW + 10:
+        _retry(lambda: ws.resize(rows=LAST_ROW + 10))
     body = grid()
+    _retry(lambda: ws.batch_clear(["A1:%s%d" % (col_letter(ncols - 1), LAST_ROW + 10)]))
     _retry(lambda: ws.update(body, "A1", value_input_option="USER_ENTERED"))
     meta = _retry(lambda: sh.fetch_sheet_metadata({"fields": "sheets(properties(sheetId),conditionalFormats)"}))
     n_rules = next((len(s.get("conditionalFormats", [])) for s in meta.get("sheets", [])

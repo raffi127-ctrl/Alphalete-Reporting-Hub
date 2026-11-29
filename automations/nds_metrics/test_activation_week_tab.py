@@ -43,7 +43,7 @@ class Layout(unittest.TestCase):
         self.assertIn('"^delivered"', f["nd"])
         self.assertIn('"byod"', f["nd"])                                     # eSIM BYODs left out
         self.assertIn('"^(shipped|in transit', f["nd"])                       # not yet shipped = not shipped either
-        self.assertIn("Not yet shipped", [l.strip("  ↳ ") for l, _k in W.ROWS])
+        self.assertIn("Not yet shipped", [l for l, _k, _v in W.ROWS])
         self.assertNotIn('"byod"', f["pending"])                             # ... but still pending
         self.assertIn("motorola|galaxy s21", f["esim"])                       # SIM-kit stand-ins are not eSIM
         self.assertIn("We've Activated", __import__(
@@ -53,7 +53,7 @@ class Layout(unittest.TestCase):
         g = W.grid()
         self.assertEqual(g[W.HEADER_ROW - 1][0], "Week ending")
         self.assertIn("FALSE", g[W.HEADER_ROW - 1][W.FIRST_WEEK_COL])     # sorted descending
-        self.assertEqual([row[0] for row in g[W.HEADER_ROW:]], [l for l, _k in W.ROWS])
+        self.assertEqual([row[0] for row in g[W.HEADER_ROW:]], [l or "" for l, _k, _v in W.ROWS])
         self.assertEqual(len(g[0]), W.FIRST_WEEK_COL + W.WEEK_COLS)
 
 
