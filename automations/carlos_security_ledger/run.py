@@ -666,6 +666,46 @@ def credico_rows(rows: list[list]) -> list[list]:
     return out
 
 
+def _pick_combo(page, want: str, tag: str) -> bool:
+    """Open each dropdown on the viz until one offers `want`, then click it. URL params don't reach
+    'Select Overrides' (11/29: every month came back empty), so this clicks it like a person would."""
+    fr = page.frame_locator('iframe[title="Data Visualization"]')
+    boxes = fr.locator(".tabComboBox")
+    n = min(boxes.count(), 12)
+    item_sels = (".tabMenuItemName", "[role='option']", "[role='menuitem']", ".tabComboBoxMenuItem", ".tabMenuItem")
+    for i in range(n):
+        try:
+            cur = " ".join((boxes.nth(i).inner_text(timeout=8_000) or "").split())
+        except Exception:  # noqa: BLE001
+            cur = "?"
+        if cur.lower() == want.lower():
+            log(f"credico[{tag}] box {i} already on {want}")
+            return True
+        try:
+            boxes.nth(i).click(timeout=15_000)
+        except Exception:  # noqa: BLE001
+            continue
+        page.wait_for_timeout(2_500)
+        for sel in item_sels:
+            loc = fr.locator(sel)
+            k = min(loc.count(), 200)
+            if not k:
+                continue
+            texts = [" ".join((loc.nth(j).inner_text(timeout=3_000) or "").split()) for j in range(k)]
+            log(f"credico[{tag}] box {i} ({cur!r}) {sel}: {' | '.join(t for t in texts[:25] if t)}"[:400])
+            hit = [j for j, t in enumerate(texts) if t.lower() == want.lower()]
+            if hit:
+                loc.nth(hit[0]).click(timeout=15_000)
+                page.wait_for_timeout(12_000)
+                log(f"credico[{tag}] picked {want} in box {i}")
+                return True
+            break
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(800)
+    log(f"credico[{tag}] no dropdown offers {want!r}")
+    return False
+
+
 def write_credico(svc, months: list[str]) -> str:
     """Carlos's Credico overrides per downline ICD and month → tab 'Credico Overrides (Tableau)', keyed by (month, owner, office, column)."""
     from automations.shared.tableau_patchright import download_crosstab_patchright, tableau_session
@@ -680,9 +720,13 @@ def write_credico(svc, months: list[str]) -> str:
     with tableau_session(headless=True, verbose=False) as pg:
         for mon in months:
             path = OUT_DIR / f"Credico_{mon}.csv"
-            url = _with_filter(_with_filter(ICD_VIEW, "Select Overrides", "Credico"), "Period", mon)
+            def hook(page, _viz=None, mon=mon):
+                if not _pick_combo(page, "Credico", mon):
+                    raise RuntimeError("no 'Credico' choice on the view")
+                if not _pick_combo(page, mon, mon):
+                    raise RuntimeError(f"no '{mon}' period after picking Credico")
             try:
-                download_crosstab_patchright(url, "My Override Summary", path, verbose=False, page=pg)
+                download_crosstab_patchright(ICD_VIEW, "My Override Summary", path, verbose=False, page=pg, pre_export=hook)
                 raw = read_crosstab(path)
             except Exception as e:  # noqa: BLE001
                 log(f"credico {mon}: no crosstab ({str(e)[:80]}) — an empty month looks like this too")
