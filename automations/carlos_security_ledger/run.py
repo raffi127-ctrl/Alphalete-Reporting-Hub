@@ -640,6 +640,68 @@ def write_override_by_icd(svc, periods: list[int]) -> str:
     return f"override by icd: {got} rows refreshed from periods {periods}; {len(keep)} on the tab"
 
 
+CREDICO_TAB = "Credico Overrides (Tableau)"
+CREDICO_HEADER = ["Month", "ICD owner", "ICD office", "Column", "Override", "Pulled", "Source"]
+CREDICO_SOURCE = "Tableau → Overrides ICD View → MY OVERRIDE SUMMARY, Select Overrides = Credico, Period = month (per Kirsten James, SCI, 11/23)"
+
+
+def credico_rows(rows: list[list]) -> list[list]:
+    """[owner, office, column header, amount] from a Credico 'My Override Summary' crosstab: one row per downline ICD,
+    one numeric column per week/month/campaign (layout not assumed — every numeric cell is kept with its header)."""
+    from automations.override_bulletin.pulls import _num_locale
+    rows = [list(r) for r in rows if any(str(c).strip() for c in r)]
+    hdr_i = next((i for i, r in enumerate(rows[:8]) if sum(1 for c in r[1:] if str(c).strip() and _num_locale(c) is None) >= 1), 0)
+    hdr = [str(c).strip() for c in rows[hdr_i]] if rows else []
+    out = []
+    for r in rows[hdr_i + 1:]:
+        name = re.sub(r"\s+", " ", str(r[0])).strip() if r else ""
+        if not name:
+            continue
+        m = re.match(r"^(.*?)\s*\[(.*)\]\s*$", name)
+        owner, office = (m.group(1), m.group(2)) if m else (name, "")
+        for ci in range(1, len(r)):
+            v = _num_locale(r[ci])
+            if v:
+                out.append([owner.title(), office.title(), hdr[ci] if ci < len(hdr) else f"col{ci}", round(v, 2)])
+    return out
+
+
+def write_credico(svc, months: list[str]) -> str:
+    """Carlos's Credico overrides per downline ICD and month → tab 'Credico Overrides (Tableau)', keyed by (month, owner, office, column)."""
+    from automations.shared.tableau_patchright import download_crosstab_patchright, tableau_session
+    from automations.override_bulletin.pulls import read_crosstab, _with_filter
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    tabs = {x["properties"]["title"] for x in svc.get(spreadsheetId=PNL_SHEET_ID, fields="sheets.properties").execute()["sheets"]}
+    if CREDICO_TAB not in tabs:
+        svc.batchUpdate(spreadsheetId=PNL_SHEET_ID, body={"requests": [{"addSheet": {"properties": {"title": CREDICO_TAB, "gridProperties": {"rowCount": 2000, "columnCount": 12, "frozenRowCount": 1}}}}]}).execute()
+    have = svc.values().get(spreadsheetId=PNL_SHEET_ID, range=f"'{CREDICO_TAB}'!A2:G", valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
+    keep = {(r[0], r[1], r[2], r[3]): r for r in have if len(r) >= 5}
+    today, got = dt.date.today().isoformat(), 0
+    with tableau_session(headless=True, verbose=False) as pg:
+        for mon in months:
+            path = OUT_DIR / f"Credico_{mon}.csv"
+            url = _with_filter(_with_filter(ICD_VIEW, "Select Overrides", "Credico"), "Period", mon)
+            try:
+                download_crosstab_patchright(url, "My Override Summary", path, verbose=False, page=pg)
+                raw = read_crosstab(path)
+            except Exception as e:  # noqa: BLE001
+                log(f"credico {mon}: no crosstab ({str(e)[:80]}) — an empty month looks like this too")
+                continue
+            for r in raw[:5]:
+                log(f"credico {mon} raw: {[str(c)[:30] for c in r[:10]]}")
+            rows = credico_rows(raw)
+            for k in [k for k in keep if k[0] == mon]:
+                del keep[k]
+            for owner, office, colname, amt in rows:
+                keep[(mon, owner, office, colname)] = [mon, owner, office, colname, amt, today, CREDICO_SOURCE]
+            got += len(rows)
+            log(f"credico {mon}: {len(rows)} cells; " + "; ".join(f"{o} {c} {a:,.2f}" for o, _, c, a in rows[:12]))
+            out = sorted(keep.values(), key=lambda r: (str(r[0]), str(r[1]), str(r[3])))
+            svc.values().clear(spreadsheetId=PNL_SHEET_ID, range=f"'{CREDICO_TAB}'!A2:G2000").execute()
+            svc.values().update(spreadsheetId=PNL_SHEET_ID, range=f"'{CREDICO_TAB}'!A1:G{len(out) + 1}", valueInputOption="RAW", body={"values": [CREDICO_HEADER] + out}).execute()
+    return f"credico: {got} cells from months {months}; {len(keep)} on the tab"
+
+
 def probe_override_detail(svc, period: int) -> str:
     """Discovery pull: every 'OVERRIDE' view of the Overrides ICD View workbook for one period, each crosstab sheet
     dumped raw (capped) onto tab 'Override Detail (probe)' so the per-ICD layout can be read before building on it."""
@@ -717,8 +779,13 @@ def main(argv=None) -> int:
     ap.add_argument("--icd-periods", default="", metavar="1,2,…", help="only refresh the Override by ICD tab for these periods (hub session)")
     ap.add_argument("--detail-probe", type=int, default=0, metavar="PERIOD", help="dump every OVERRIDE view of the workbook for one period onto a probe tab")
     ap.add_argument("--via", choices=["chrome", "hub"], default=default_via, help="chrome = copy Carlos's Chrome Tableau session (his Mac); hub = the Hub's shared Tableau session (Lucy)")
+    ap.add_argument("--credico-months", default="", metavar="Jul,Aug,…", help="pull Credico overrides per ICD for these months (hub session)")
     args = ap.parse_args(argv)
     log(f"tableau via: {args.via}")
+    if args.credico_months:
+        from automations.carlos_finance.tiller_sync import _svc
+        log(write_credico(_svc(), [x.strip() for x in args.credico_months.split(",") if x.strip()]))
+        return 0
     if args.weekly_periods:
         from automations.carlos_finance.tiller_sync import _svc
         log(write_overrides(_svc(), True, [int(x) for x in args.weekly_periods.split(",") if x.strip()]))
