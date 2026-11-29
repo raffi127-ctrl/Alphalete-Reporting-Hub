@@ -68,13 +68,18 @@ class _Retrying:
     def execute(self, *a, **k):
         import time as _t
         from googleapiclient.errors import HttpError
-        delay = 5
-        for attempt in range(6):
+        # ~6 min of patience, each wait capped at 60s (the quota window). The
+        # read quota is per Google USER, shared by every Lucy on that login, so
+        # one busy morning can hold it shut for minutes: on 11/29 it was still
+        # 429 after the old ladder's 155s and the run died with the Ledger
+        # already written and only the calendar roll left.
+        delay, tries = 5, 10
+        for attempt in range(tries):
             try:
                 return self._inner.execute(*a, **k)
             except HttpError as e:
-                if e.resp.status in (429, 500, 502, 503) and attempt < 5:
-                    log(f"Sheets API {e.resp.status} — retrying in {delay}s"); _t.sleep(delay); delay *= 2; continue
+                if e.resp.status in (429, 500, 502, 503) and attempt < tries - 1:
+                    log(f"Sheets API {e.resp.status} — retrying in {delay}s"); _t.sleep(delay); delay = min(delay * 2, 60); continue
                 raise
 
 

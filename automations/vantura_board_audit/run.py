@@ -1408,13 +1408,25 @@ def _audit_stations_tab(prefix, vals, form, week_board, known,
     # plan starts at the row whose col A carries its title; nothing below it
     # is the station grid, so the name scan stops there.
     PLAN_TITLE = "weekly meeting plan"
+    # A block's NOTES column is free text, never a person. Its header sits in
+    # the block's own header row ("Territory Status | Notes | Territory Leader
+    # | Rep #1 ..."), so it is found by that label, per block. "Same T" (B9,
+    # 11/25) and "New Needed" (B6, 11/29) were both notes typed there, and
+    # whitelisting each phrase in LABELS is the same losing game as above.
+    notes_cols = set()
     unknown = set()
     for i, row in enumerate(vals, start=1):
         if row and str(row[0]).strip().lower().startswith(PLAN_TITLE):
             break
-        if i < 4 or i in legend_hdr or _header_row(row):
+        if i < 4 or i in legend_hdr:
+            continue
+        if _header_row(row):
+            notes_cols = {j for j, c in enumerate(row)
+                          if str(c).strip().lower() in ("notes", "note")}
             continue
         for j in name_cols:
+            if j in notes_cols:
+                continue
             c = str(row[j]).strip() if len(row) > j else ""
             if (c and _person_shaped(c) and not LABELS.match(c)
                     and not matches(c)):

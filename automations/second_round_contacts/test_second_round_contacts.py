@@ -493,5 +493,28 @@ class Planning(unittest.TestCase):
         self.assertEqual(by["Ana"]["day"], dt.date(2026, 10, 28))
 
 
+
+
+class ViewProgressProbes(unittest.TestCase):
+    """Whole last name, then whole first name -- never their 4-letter
+    prefixes, which can't find a whole-name row the full word missed and
+    doubled the audit's OwnerVille time (2026-11-29, killed at 50m)."""
+
+    def test_last_then_first(self):
+        from automations.second_round_contacts.ownerville import _probes
+        self.assertEqual(_probes("Kimble Townsend"), ["Townsend", "Kimble"])
+
+    def test_no_prefix_probes(self):
+        from automations.second_round_contacts.ownerville import _probes
+        self.assertEqual(_probes("Haley Paul"), ["Paul", "Haley"])
+        self.assertNotIn("Town", _probes("Kimble Townsend"))
+
+    def test_short_and_single_names(self):
+        from automations.second_round_contacts.ownerville import _probes
+        self.assertEqual(_probes("Jo Li"), [])
+        self.assertEqual(_probes("Madonna"), ["Madonna"])
+        self.assertEqual(_probes(""), [])
+
+
 if __name__ == "__main__":
     unittest.main()

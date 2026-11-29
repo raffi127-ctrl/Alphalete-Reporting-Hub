@@ -101,6 +101,15 @@ class ReportRenderedDatesTest(unittest.TestCase):
         self.posted = []
         _n.post_alert = lambda *a, **k: self.posted.append((a, k))
         self.addCleanup(setattr, _n, "post_alert", real)
+        # ...nor the clean-read CLOSE (2026-11-29): the index is this machine's
+        # real one, so stub both the lookup and the resolve.
+        import automations.shared.incident_thread as _it
+        self.open = []
+        self.resolved = []
+        for name, fake in (("open_keys", lambda: list(self.open)),
+                           ("resolve", lambda **k: self.resolved.append(k) or True)):
+            self.addCleanup(setattr, _it, name, getattr(_it, name))
+            setattr(_it, name, fake)
 
     def _caps(self, board_id="nds"):
         from automations.tableau_screenshots import pages as pg
@@ -173,6 +182,33 @@ class ReportRenderedDatesTest(unittest.TestCase):
         caps = self._caps()
         run_mod._report_rendered_dates(self.TODAY, caps, dry_run=False)
         self.assertEqual(1, len(caps), "the capture list must be untouched")
+
+    def test_a_clean_read_closes_an_open_flag(self):
+        """11/28's flag sat open and went red after 11/29 read clean."""
+        self.open = ["tracker-rendered-date"]
+        cap.RENDERED_DATES["nds"] = [dt.date(2026, 8, 25)]
+        self.assertEqual([], run_mod._report_rendered_dates(
+            self.TODAY, self._caps(), dry_run=False))
+        self.assertEqual(["tracker-rendered-date"],
+                         [k["key"] for k in self.resolved])
+
+    def test_a_clean_read_with_nothing_open_touches_nothing(self):
+        cap.RENDERED_DATES["nds"] = [dt.date(2026, 8, 25)]
+        run_mod._report_rendered_dates(self.TODAY, self._caps(), dry_run=False)
+        self.assertEqual([], self.resolved)
+
+    def test_reading_nothing_never_closes(self):
+        """No board judged proves nothing -- the flag stays open."""
+        self.open = ["tracker-rendered-date"]
+        cap.RENDERED_DATES["nds"] = []
+        run_mod._report_rendered_dates(self.TODAY, self._caps(), dry_run=False)
+        self.assertEqual([], self.resolved)
+
+    def test_a_dry_run_never_closes(self):
+        self.open = ["tracker-rendered-date"]
+        cap.RENDERED_DATES["nds"] = [dt.date(2026, 8, 25)]
+        run_mod._report_rendered_dates(self.TODAY, self._caps(), dry_run=True)
+        self.assertEqual([], self.resolved)
 
 
 if __name__ == "__main__":

@@ -30,15 +30,35 @@ def _open_progress(page, campaign: str) -> None:
     _show_all(page)
 
 
+def _probes(name: str) -> list:
+    """What to type in the table search: the last name, then the first name.
+
+    NOT the 4-letter prefixes headshots also tries (2026-11-29). A row only
+    counts here when it carries the WHOLE name (`pat` below), and any row with
+    the whole name also matches the whole last/first name -- so a prefix search
+    returns the same rows plus more, and can only find what the full word
+    already found. Each probe that misses costs ~8s of waiting, and nearly
+    every lookup misses all of them ('not found'), so the prefixes doubled
+    the time: 80+ names took the audit past its 50-minute limit (11/29)."""
+    parts = [p for p in name.split() if p]
+    out, seen = [], set()
+    for cand in ([parts[-1], parts[0]] if len(parts) > 1 else parts):
+        c = cand.strip()
+        if len(c) >= 3 and c.lower() not in seen:
+            seen.add(c.lower())
+            out.append(c)
+    return out
+
+
 def progress_for(page, name: str) -> Optional[int]:
     """The Progress % on the (single) row carrying this whole name, or None
     when the row is missing, ambiguous, or has no percentage."""
-    from automations.headshots.ov_upload import _search_box, _search_probes
+    from automations.headshots.ov_upload import _search_box
     parts = [p for p in name.split() if p]
     if not parts:
         return None
     pat = re.compile(r"\s+".join(re.escape(p) for p in parts), re.I)
-    for probe in _search_probes(name):
+    for probe in _probes(name):
         box = _search_box(page)
         box.fill("")
         box.press_sequentially(probe, delay=40)

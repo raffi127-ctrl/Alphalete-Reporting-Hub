@@ -723,6 +723,7 @@ def _report_rendered_dates(today: dt.date, captures: list, *,
     if not target:
         return []
     suspect = []
+    judged = 0
     for spec, _png in captures:
         shown = _cap.RENDERED_DATES.get(spec["id"]) or []
         if not shown:
@@ -752,9 +753,12 @@ def _report_rendered_dates(today: dt.date, captures: list, *,
                   flush=True)
             continue
         newest = max(recent)
+        judged += 1
         if newest < target:
             suspect.append((spec, newest))
     if not suspect:
+        if judged and not dry_run:
+            _close_rendered_date_alert(today, judged)
         return []
     lines = [f"*Tableau Country Trackers — {len(suspect)} board(s) may be showing "
              f"an old period* ({today.isoformat()})"]
@@ -777,6 +781,26 @@ def _report_rendered_dates(today: dt.date, captures: list, *,
         print(f"  (rendered-date alert failed: {type(e).__name__}: {str(e)[:120]})",
               flush=True)
     return suspect
+
+
+def _close_rendered_date_alert(today: dt.date, judged: int) -> None:
+    """A clean read closes yesterday's flag. The flag is watch-only and used to
+    have no way out: 2026-11-28's 'Order Tiered Bonus shows 11/26' (Tableau was
+    a day late after Thanksgiving) sat open and went red, though every board
+    read clean the next morning. Only when at least one board was actually
+    JUDGED -- reading nothing proves nothing. The local index is checked first
+    so a normal clean run costs no Slack call."""
+    try:
+        from automations.shared import incident_thread as _it
+        if "tracker-rendered-date" not in _it.open_keys():
+            return
+        _it.resolve(key="tracker-rendered-date", lines=[
+            f"*tracker-rendered-date* \u2014 RESOLVED.",
+            f"Every board read on {today.isoformat()} shows the day it should "
+            f"({judged} judged), so the old-period flag no longer holds."])
+    except Exception as e:                            # noqa: BLE001
+        print(f"  (rendered-date close failed: {type(e).__name__}: "
+              f"{str(e)[:120]})", flush=True)
 
 
 def _alert_not_sent(today: dt.date, still_behind: dict, *, dry_run: bool) -> None:

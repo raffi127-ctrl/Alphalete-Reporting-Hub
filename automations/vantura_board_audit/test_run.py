@@ -1448,6 +1448,27 @@ class StationsNameHygiene(unittest.TestCase):
         found = self._findings("New Tyler Smith")
         self.assertTrue(any("New Tyler Smith" in f for f in found), found)
 
+    def _block(self, notes_cell, leader_cell=""):
+        """A real block shape: header row r5, data row r6 (2026-11-29)."""
+        rows, form = _stations_clean()
+        while len(rows) < 7:
+            rows.append([""] * 95)
+        rows[4][:4] = ["Territory Status", "Notes", "Territory Leader", "Rep #1"]
+        rows[5][:3] = ["good", notes_cell, leader_cell]
+        return audit_run.audit_stations(
+            _FakeSheet({"Stations": _FakeWS(rows, form),
+                        "NDS Sales Board": _FakeWS([], [], b2="")}),
+            5, [(5, "Casey Rep")], [], log=lambda *a: None)
+
+    def test_notes_column_is_not_a_name_column(self):
+        """'New Needed' sat in B6 under the block's 'Notes' header (11/29)."""
+        self.assertEqual(self._block("New Needed"), [])
+
+    def test_names_beside_the_notes_column_still_get_checked(self):
+        found = self._block("New Needed", leader_cell="Zed Unknownperson")
+        self.assertTrue(any("Zed Unknownperson" in f for f in found), found)
+        self.assertFalse(any("New Needed" in f for f in found), found)
+
 
 class StationsRollFilters(unittest.TestCase):
     """Only a formula filtering on "New Start" is a new-start list. The hidden
