@@ -8,6 +8,7 @@ import re
 from typing import Dict, Optional
 
 PCT = re.compile(r"(\d{1,3})\s*%")
+SEARCH_POLLS = 8          # x 500ms: how long one search waits for its row
 
 
 def _open_progress(page, campaign: str) -> None:
@@ -63,7 +64,12 @@ def progress_for(page, name: str) -> Optional[int]:
         box.fill("")
         box.press_sequentially(probe, delay=40)
         rows = None
-        for _ in range(16):
+        # 4s per search, not 8 (2026-11-29). Nearly every lookup is a miss
+        # (~140 of ~155 on 11/29), and a miss waits out the whole window, so
+        # this window IS the audit's run time: 49 of its 50 minutes that day.
+        # A slow-OwnerVille miss is safe -- no percentage means WAIT in
+        # rules.decide, never a removal -- it just checks again tomorrow.
+        for _ in range(SEARCH_POLLS):
             page.wait_for_timeout(500)
             rows = page.locator("tbody tr").filter(has_text=pat)
             if rows.count():

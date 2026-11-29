@@ -509,6 +509,11 @@ class ViewProgressProbes(unittest.TestCase):
         self.assertEqual(_probes("Haley Paul"), ["Paul", "Haley"])
         self.assertNotIn("Town", _probes("Kimble Townsend"))
 
+    def test_search_window_stays_short(self):
+        """The window is the audit's run time (49 of 50 min on 11/29)."""
+        from automations.second_round_contacts import ownerville as OV
+        self.assertLessEqual(OV.SEARCH_POLLS * 0.5, 4.0)
+
     def test_short_and_single_names(self):
         from automations.second_round_contacts.ownerville import _probes
         self.assertEqual(_probes("Jo Li"), [])
