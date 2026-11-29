@@ -560,6 +560,12 @@ def write(rows: list[list], balance: float | None, via_hub: bool = False):
             log(write_dates(svc))
         except Exception as e:  # noqa: BLE001
             log(f"dates refresh failed (rest of the run is fine): {str(e)[:160]}")
+        try:   # the two newest Credico months the view offers (on 11/29 it listed Jun–Oct)
+            t = dt.date.today().replace(day=1)
+            prev = [(t - dt.timedelta(days=1)), (t - dt.timedelta(days=1)).replace(day=1) - dt.timedelta(days=1)]
+            log(write_credico(svc, [d.strftime("%b") for d in prev]))
+        except Exception as e:  # noqa: BLE001
+            log(f"credico refresh failed (rest of the run is fine): {str(e)[:160]}")
     return svc
 
 
