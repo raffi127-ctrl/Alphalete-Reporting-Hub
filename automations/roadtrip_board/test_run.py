@@ -131,6 +131,26 @@ class Plan(unittest.TestCase):
         self.assertNotIn("AB5", c)           # prior not asked
 
 
+class RaiseOnly(unittest.TestCase):
+    def test_never_lowers_a_number(self):
+        lay = R.layout(TOP)
+        days = R.week_days(crosstab())
+        reps = [(5, "Nate Muñoz", "Oren Shezaf")]
+        cur = {(5, col("AS")): "4", (5, col("BD")): "1"}   # Mon NL 4 > 1; Tue NL 1 < 2
+        w, _ = R.plan(reps, [], {}, lay, "T", days=days, through=1, current=cur)
+        c = {x["range"].split("!")[1]: x["values"][0][0] for x in w}
+        self.assertNotIn("AS5", c)
+        self.assertEqual(c["BD5"], 2)
+
+
+class ParentLine(unittest.TestCase):
+    def test_added_once(self):
+        t = "*:wolf: Alphalete Production 12/01/2026*\n\n:bar_chart: Daily Production"
+        new = R.with_parent_line(t)
+        self.assertTrue(new.endswith(":red_car: Roadtrips Sales Board"))
+        self.assertIsNone(R.with_parent_line(new))
+
+
 class Dates(unittest.TestCase):
     def test_names(self):
         we = dt.date(2026, 12, 13)

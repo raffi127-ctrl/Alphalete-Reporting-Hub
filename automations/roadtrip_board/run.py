@@ -79,6 +79,7 @@ TAB_PREFIX = "Roadtrips WE "
 TMP_TAB = "_auto_roadtrip_tmp"
 LAST_DAY = dt.date(2026, 12, 20)
 POST_TITLE = "Roadtrips Sales Board"
+POST_REACT = "red_car"
 EXIT_STALE = 3
 
 # Tableau owner name -> (Team dropdown value on the tab, add missing reps?)
@@ -360,6 +361,13 @@ def _is_letter(v) -> bool:
         return True
 
 
+def _as_int(v) -> int:
+    try:
+        return int(float(str(v).replace(",", "").strip()))
+    except (TypeError, ValueError):
+        return 0
+
+
 def plan(reps, free, sales_by_week: Dict[str, dict], lay: dict, tab: str,
          days: Optional[Dict[str, dict]] = None, through: int = -1,
          current: Optional[Dict[Tuple[int, int], str]] = None):
@@ -446,7 +454,12 @@ def plan(reps, free, sales_by_week: Dict[str, dict], lay: dict, tab: str,
                 vals = {k: (m[k][wd] if m else 0) for k in METRICS}
                 for k in METRICS:
                     c = cols[k]
-                    if _is_letter(current.get((row, c))):
+                    now = current.get((row, c))
+                    if _is_letter(now):
+                        continue
+                    # only ever RAISE: a half-loaded Tableau must never lower
+                    # a number that is already right
+                    if _as_int(now) >= vals[k] and str(now or "").strip():
                         continue
                     writes.append({"range": t + a1(row, c), "values": [[vals[k]]]})
                 per_day.append(vals["INT"] + vals["DTV"] + vals["NL"])
@@ -580,6 +593,34 @@ def render_png(sh, tab: str, lay: dict, last_rep_row: int, through: int, out: Pa
         CAP._delete_gid(sh, gid)
 
 
+PARENT_LINE = f":{POST_REACT}: {POST_TITLE}"
+
+
+def with_parent_line(text: str) -> Optional[str]:
+    """The 🐺 parent's text plus the Roadtrips line, or None if it has it."""
+    if POST_TITLE in (text or ""):
+        return None
+    return (text or "").rstrip() + "\n" + PARENT_LINE
+
+
+def add_parent_line(client, channel: str, ts: str) -> None:
+    """Eve: 'a line in the original post saying Roadtrips Sales board'. The
+    parent is Lucy's own message, so Lucy can edit it."""
+    try:
+        msgs = client.conversations_replies(channel=channel, ts=ts, limit=1).get("messages", [])
+        new = with_parent_line(msgs[0].get("text", "") if msgs else "")
+        if new is None:
+            return
+        client.chat_update(channel=channel, ts=ts, text=new)
+        try:
+            client.reactions_add(channel=channel, timestamp=ts, name=POST_REACT)
+        except Exception:                                  # noqa: BLE001
+            pass
+        print(f"  {channel}: added '{POST_TITLE}' line to the parent")
+    except Exception as e:                                 # noqa: BLE001
+        print(f"  {channel}: could not edit the parent ({type(e).__name__}: {e})")
+
+
 def post_png(png: Path, today: dt.date) -> None:
     """Reply into today's 'Alphalete Production' thread, every channel it lives
     in. Never twice: a caption already in the thread is skipped."""
@@ -593,6 +634,7 @@ def post_png(png: Path, today: dt.date) -> None:
         if not ts:
             missing.append(ch)
             continue
+        add_parent_line(client, ch, ts)
         if caption.strip() in SP._posted_captions(client, ch, ts):
             print(f"  {ch}: already in today's thread")
             continue
