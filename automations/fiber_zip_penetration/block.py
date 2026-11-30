@@ -193,15 +193,19 @@ def clear_requests(sheet_id: int, col: int, width: int, rows: int) -> List[dict]
             {"updateCells": {"range": r, "fields": "userEnteredValue,userEnteredFormat"}}]
 
 
-def cf_delete_requests(sheet_id: int, existing: List[dict], cols: range) -> List[dict]:
-    """Drop the color rules that live entirely inside these columns (Lucy's own
-    penetration colors), highest index first. A rule that reaches outside them
-    is the owner's and stays."""
+def cf_delete_requests(sheet_id: int, existing: List[dict], cols) -> List[dict]:
+    """Drop the color rules that live entirely inside ONE of these column
+    ranges (Lucy's own penetration colors), highest index first. A rule that
+    reaches outside is the owner's and stays. `cols` = a range or a list."""
+    spans = [cols] if isinstance(cols, range) else list(cols)
+
+    def inside(g: dict) -> bool:
+        return any(sp.start <= g.get("startColumnIndex", -1)
+                   and g.get("endColumnIndex", 10 ** 6) <= sp.stop for sp in spans)
     out = []
     for i in reversed(range(len(existing))):
         rngs = existing[i].get("ranges", [])
-        if rngs and all(cols.start <= g.get("startColumnIndex", -1)
-                        and g.get("endColumnIndex", 10 ** 6) <= cols.stop for g in rngs):
+        if rngs and all(inside(g) for g in rngs):
             out.append({"deleteConditionalFormatRule": {"sheetId": sheet_id, "index": i}})
     return out
 

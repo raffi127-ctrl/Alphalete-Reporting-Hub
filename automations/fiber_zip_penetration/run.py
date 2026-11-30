@@ -162,9 +162,11 @@ def fill_block(o: dict, data: dict, dry_run: bool) -> bool:
                      if x["properties"]["sheetId"] == ws.id), [])
     # Color rules on the old spot and the new one go first (one pass, highest
     # index first), then the old spot is wiped if the block moves.
-    span = range(min(col, old if moving else col),
-                 max(col + block.WIDTH, old_cols.stop if moving else 0))
-    pre = block.cf_delete_requests(ws.id, existing, span)
+    # The new spot and (if moving) the old spot SEPARATELY -- never the stretch
+    # between them: on a shared Line Up another owner's block sits in there
+    # (11/30 Salik's move wiped Hammad's colors that way).
+    spans = [range(col, col + block.WIDTH)] + ([old_cols] if moving else [])
+    pre = block.cf_delete_requests(ws.id, existing, spans)
     if moving:
         pre += block.clear_requests(ws.id, old, spot["old_width"], spot["old_rows"])
     if pre:

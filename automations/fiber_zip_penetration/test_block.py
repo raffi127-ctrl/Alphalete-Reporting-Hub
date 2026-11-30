@@ -130,6 +130,14 @@ class BlockTest(unittest.TestCase):
         self.assertEqual(len(block.outside_changed(before, after2, 2)), 2)
         self.assertEqual(len(block.outside_changed(before, after2, 2, range(1, 2))), 1)  # B1 skipped
 
+    def test_cf_delete_spares_the_block_in_between(self):
+        # Salik moves S -> AR; Hammad's rules at AH (col 33) sit in between.
+        existing = [{"ranges": [{"startColumnIndex": 21, "endColumnIndex": 22}]},   # Salik old
+                    {"ranges": [{"startColumnIndex": 33, "endColumnIndex": 34}]},   # Hammad
+                    {"ranges": [{"startColumnIndex": 46, "endColumnIndex": 47}]}]   # Salik new
+        reqs = block.cf_delete_requests(7, existing, [range(43, 53), range(18, 27)])
+        self.assertEqual([r["deleteConditionalFormatRule"]["index"] for r in reqs], [2, 0])
+
 
 if __name__ == "__main__":
     unittest.main()
