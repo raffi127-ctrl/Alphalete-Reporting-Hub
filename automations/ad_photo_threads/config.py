@@ -207,6 +207,10 @@ NO_AD_ANSWERS = {
     "2026-11-23|kennedi brownie": "AT&T Retail Sales Associate, Bartlett, TN",
     "2026-11-23|kimberly wagner": "AT&T Retail Sales Associate, Bartlett, TN",
     "2026-11-23|winnie matches": "AT&T Retail Sales Associate, Bartlett, TN",
+    # Jacob, Camila 11/30: Grace Kurowski came from Monster; "Sandra
+    # Crawford" is Sandra Hale, the only Sandra that day.
+    "2026-11-23|grace kurowski": "Aptel Flow - Monster",
+    "2026-11-23|sandra crawford": "AT&T Retail Sales Associate, Bartlett, TN",
     # Frank, Camila 11/30 (his 1st rounds thread says "(Role not listed)").
     # No city given -> the city-less thread.
     "2026-11-23|myberli paul": "Entry Level Assistant Manager",
