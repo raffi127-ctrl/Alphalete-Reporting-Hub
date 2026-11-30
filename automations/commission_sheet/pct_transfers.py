@@ -12,6 +12,14 @@ open row whose customer ACTIVATED this week (= is on this week's DD):
   * SPLIT — Notes like "Safiya gets 70%, Leo gets 35%": the sale's revenue is
     paid as a customer bonus to each named rep at their %, and is left out of
     the sale rep's own commission (marked "Split sale").
+  * 50% SPLIT WITH A NEW START — the form's "splitting of commission with new
+    Start or leader training?" answer says 50% / split with a new start (form
+    changed 2026-11-29). The sale's revenue is shared 50/50 (each gets half as
+    Revenue Brought In) and the LEADER's % is paid on each half: $300 sale,
+    leader at 40% -> leader $60, new start $60 (Maud 2026-11-30). Who is the
+    new start: the person named in "Do you want to split this with a new
+    Start?" if it's a name, else whichever of the two is a new start / Entry
+    Level on the board, else "Your Name". Applied in pct_payout (needs the board).
 
 Status written back to the tab (column L), with column M ("Paid Weeks") keeping
 how many lines were paid in which week, so a re-run of the same week is safe:
@@ -41,12 +49,24 @@ DONE = {"PAID", "CANCELLED", "QUIT"}
 CANCEL_AFTER_DAYS = 45
 WEEKS_HEADER = "Paid Weeks"
 SPLIT_NOTE = "Split sale"
+#: the new start's half of a 50% split: in their Revenue Brought In, paid at
+#: the leader's % (not their own) — the payout tab's Commission skips it.
+NS_SPLIT_TAG = "New start 50% split"
+LEADER_SPLIT_TAG = "Leader 50% split"
+
+
+def is_ns_split(answer) -> bool:
+    """The form's split question answer -> 50% split with a new start?"""
+    t = str(answer or "").lower()
+    return "100%" not in t and ("50%" in t or ("split" in t and "new start" in t))
 
 
 @dataclass
 class Plan:
     moves: List[Tuple[int, str, str]] = field(default_factory=list)    # (edited idx, to rep, note)
     split: List[int] = field(default_factory=list)                     # edited idx
+    # (edited idxs, "Your Name" rep, rep the sale is under, named new start, check row)
+    ns_splits: List[tuple] = field(default_factory=list)
     bonuses: List[Tuple[str, str, float]] = field(default_factory=list)  # (rep, label, $)
     updates: Dict[int, Tuple[str, str]] = field(default_factory=dict)  # row -> (status, weeks)
     checks: List[list] = field(default_factory=list)                   # rows for the check tab
@@ -117,6 +137,8 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
     c_notes, c_qty = _col(header, "Notes"), _col(header, "Quantity")
     c_status = _col(header, "Status")
     c_weeks = next((i for i, h in enumerate(header) if WEEKS_HEADER.lower() in h.lower()), None)
+    c_kind = next((i for i, h in enumerate(header) if "splitting of commission" in h.lower()), None)
+    c_nsname = next((i for i, h in enumerate(header) if "split this with a new start" in h.lower()), None)
 
     by_cust = collections.defaultdict(list)
     for i, d in enumerate(edited):
@@ -136,8 +158,9 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
         if "test" in to_rep.lower() or "test" in frm.lower() or not cust:
             continue
         before = sum(v for k, v in weeks.items() if k != week_label)
-        is_bonus = "bonus" in to_rep.lower()
-        split = _splits(notes)
+        ns_split = c_kind is not None and is_ns_split(cells[c_kind])
+        is_bonus = "bonus" in to_rep.lower() and not ns_split
+        split = [] if ns_split else _splits(notes)
         qty = _qty(cells[c_qty])
         rate = None
         if is_bonus:
@@ -185,7 +208,28 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
         if units == 0:
             continue
 
-        if split:
+        if ns_split:
+            a, acands = match_person(to_rep, roster)
+            if not a:
+                check(f"50% split: can't tell who {to_rep!r} is"
+                      + (f" (could be {acands})" if acands else ""))
+                continue
+            if not match_person(frm, [dd_rep])[0] and nrm(dd_rep) != nrm(a):
+                check(f"50% split: DD has this sale under {dd_rep!r}, not {frm!r}")
+                continue
+            nsn = cells[c_nsname].strip() if c_nsname is not None else ""
+            nsm = (match_person(nsn, roster)[0]
+                   if nsn and nrm(nsn) not in ("yes", "no", "y", "n") else None)
+            if nrm(a) == nrm(dd_rep) and not (nsm and nrm(nsm) != nrm(dd_rep)):
+                check("50% split: 'Your Name' is who the sale is already under — "
+                      "who is the other person?")
+                continue
+            if nrm(a) == nrm(dd_rep):
+                a = nsm
+            P.ns_splits.append((list(hits), a, dd_rep, nsm,
+                                [n, cells[0], to_rep, frm, cust, cells[c_qty].strip(), notes]))
+            P.applied.append(f"r{n} {cust}: 50% split {a} / {dd_rep}")
+        elif split:
             who = []
             for first, pct in split:
                 m, cands = match_person(first, roster)

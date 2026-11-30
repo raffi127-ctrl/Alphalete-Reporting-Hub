@@ -32,7 +32,8 @@ THE % RULES (Maud 2026-11-24, "How You Get Paid" grid). First match wins:
   4  BOARD LEVEL — Leadership Status on the last 2 boards (newest first):
      In Training / Entry 35%, Level 1/2/3 40%, Mastermind 70%.
      LOST LEADERSHIP PAY: a Level 1/2/3 rep who was 'Late' on the Saturday
-     roll call of the DD week's board, or 'Late' 2+ times that week, gets 35%
+     roll call of the DD week's board gets 35%. 'Late' 2+ times (not
+     Saturday) is shown in E as 'Late Nx' but costs nothing (Maud 11/30)
      (reason in E, drop-down set to "Lose 5% + App Tier"). Every Level 1-3
      rep has the drop-down: - = level %, Lose 5% + App Tier = 35%,
      Lose 5% only = level % minus 5 (min 35%). Pink row while it's a Lose. Other levels have none.
@@ -470,6 +471,7 @@ class Board:
         self.in_box = set()    # key: in a New Starts box on the last 2 boards
         self.linkedin = {}     # key -> tab
         self.late = {}         # key -> reason   (DD week's board)
+        self.late_sat = set()  # key: Late on the Saturday roll call -> loses pay
         self.held = set()      # key: New Starts box on the DD week's board
         self.gas = {}          # key -> (board text, tab)  newest of the last 2 boards
         self.guarantee = {}    # key -> (amount, tab)  newest of the last 2 boards
@@ -624,8 +626,12 @@ def read_board(dd_sunday, run_date=None):
                     kinds = "/".join(sorted(offs, reverse=True))
                     b.off[key] = f"{kinds} all week — not paid"
             marks = _late_marks(BD, grid, lay, r) if key else []
+            # Only Late on SATURDAY costs leadership pay; Late 2x+ is still
+            # shown in Level / Rule but pay stays (Maud 2026-11-30).
             if 5 in marks:
-                b.late[key] = f"Late Sat {sat.month}/{sat.day}"
+                b.late[key] = f"Late Sat {sat.month}/{sat.day}" + (
+                    f" · Late {len(marks)}x" if len(marks) >= 2 else "")
+                b.late_sat.add(key)
             elif len(marks) >= 2:
                 b.late[key] = f"Late {len(marks)}x"
     else:
@@ -756,7 +762,10 @@ def rule_for(rep, board):
                 n, src = board.dd_apps.get(key, 0), " (DD)"
             pct = next((p for need, p in LEADER_APP_TIERS if n >= need), pct)
             note += f" · {n} app{'s' if n != 1 else ''}{src}"
-            return pct, "leader", note, board.late.get(key, ""), pct
+            late = board.late.get(key, "")
+            if late and key not in board.late_sat:   # shown, but no pay lost
+                return pct, "leader", f"{note} · {late}", "", pct
+            return pct, "leader", note, late, pct
         return pct, "set", note, "", None
     if key in board.in_box:
         return None, KIND_MISSING, "New Starts box — no level", "", None
@@ -1033,6 +1042,58 @@ def dd_sunday(raw, ix):
     return week + dt.timedelta(days=(6 - week.weekday()) % 7)
 
 
+def _is_new_start(name, board):
+    k = _name_key(name)
+    lvl = (board.levels.get(k) or ("",))[0]
+    return k in board.held or k in board.in_box or lvl in ("in training", "entry level")
+
+
+def _apply_ns_splits(ns_splits, edited, board, cust_bonus, checks):
+    """50% split with a new start (Maud 2026-11-30): each DD line is cut in
+    half — the leader keeps one half (paid at their % as usual), the new start
+    gets the other half as Revenue Brought In, tagged so it's left out of their
+    Commission, and is paid the LEADER's % on it as a customer-bonus line.
+    Returns the new start's half-lines to add to Edited."""
+    from automations.commission_sheet import pct_transfers as T
+    out = []
+    for hits, a, dd_rep, nsm, row in ns_splits:
+        pair = [a, dd_rep]
+        if nsm and _name_key(nsm) in {_name_key(x) for x in pair}:
+            ns = nsm
+        elif _is_new_start(dd_rep, board) and not _is_new_start(a, board):
+            ns = dd_rep
+        else:
+            ns = a                                 # "Your Name" = the new start
+        leader = dd_rep if ns == a else a
+        pct, kind, _n, lost, _l = rule_for(leader, board)
+        lp = LOST_LEADERSHIP_PCT if lost else pct
+        if lp is None:
+            checks.append(row + [f"50% split: {leader} has no % on the board — "
+                                 "split not applied, do it by hand"])
+            continue
+        half_total = 0.0
+        for i in hits:
+            d = edited[i]
+            amt = float(d["Total $ to ICD"] or 0)
+            half = round(amt / 2, 2)
+            rec = dict(d)
+            d["Total $ to ICD"] = round(amt - half, 2)
+            d["Rep Full Name"] = leader
+            d[NOTE_COL] = _add_note(d[NOTE_COL], f"{T.LEADER_SPLIT_TAG} with {ns}")
+            rec["Total $ to ICD"] = half
+            rec["Rep Full Name"] = ns
+            rec[NOTE_COL] = _add_note(rec[NOTE_COL],
+                                      f"{T.NS_SPLIT_TAG} with {leader} — paid at {lp:.0%}")
+            out.append(rec)
+            half_total += half
+        pay = round(half_total * lp, 2)
+        cust = str(row[4]).title()
+        cust_bonus[_name_key(ns)].append((f"{cust} 50% split w/ {leader} ({lp:.0%})", pay))
+        print(f"   transfer 50% split {cust}: {leader} + {ns}, each ${half_total:,.2f} "
+              f"revenue, {ns} paid ${pay:,.2f} at {lp:.0%}")
+    return out
+
+
 def _b_value(kind, pct, lvl, i, paid):
     """What the build puts in Commission % (B) on payout row i."""
     if paid and kind == "leader":
@@ -1166,6 +1227,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             for rep_, label, amt in tp.bonuses:
                 cust_bonus[_name_key(rep_)].append((label, amt))
             checks = tp.checks
+            edited += _apply_ns_splits(tp.ns_splits, edited, board, cust_bonus, checks)
             for line in tp.applied:
                 print("   transfer " + line)
             print(f"   transfers: {len(tp.moves)} line(s) moved, {len(tp.bonuses)} "
@@ -1251,6 +1313,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     last = ws.max_row
     A, J, K = (f"Edited!${c}$2:${c}${last}" for c in "AJG")   # K = note column
     SPLIT = "Split sale"
+    NS_TAG = "New start 50% split"                # = pct_transfers.NS_SPLIT_TAG
 
     # --- Reps Name & Commission Payout ------------------------------------
     wr = wb.create_sheet(TAB_PAYOUT)
@@ -1303,11 +1366,15 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                                             lost_val(lost) if leader else None))
         # $0 -> empty (Maud 2026-11-24)
         sun = (f'SUMIFS({J},{A},A{i},{K},"*{SUNDAY_NOTE}*")'
-               f'-SUMIFS({J},{A},A{i},{K},"*{SUNDAY_NOTE}*{SPLIT}*")')
+               f'-SUMIFS({J},{A},A{i},{K},"*{SUNDAY_NOTE}*{SPLIT}*")'
+               f'-SUMIFS({J},{A},A{i},{K},"*{SUNDAY_NOTE}*",{K},"*{NS_TAG}*")')
         wr.cell(i, PC["Sunday Internet Revenue"], f'=IF({sun}=0,"",{sun})').number_format = MONEY
         if key not in no_comm:
             pb, rv, sg = L_["Commission %"], L_["Revenue Brought In"], L_["Sunday Internet Revenue"]
-            wr.cell(i, PC["Commission"], f'=IF({pb}="","",({rv}-N({sg}))*{pb}'
+            # a new start's half of a 50% split is paid at the leader's % as a
+            # customer-bonus line, not here (Maud 2026-11-30)
+            ns_rev = f'SUMIFS({J},{A},A{i},{K},"*{NS_TAG}*")'
+            wr.cell(i, PC["Commission"], f'=IF({pb}="","",({rv}-N({sg})-{ns_rev})*{pb}'
                     f'+N({sg})*MAX({pb},{SUNDAY_INTERNET_PCT}))').number_format = MONEY
         cb = cust_bonus.get(key, []) if pay else []
         cb_amt = round(sum(a for _l, a in cb), 2) or None
