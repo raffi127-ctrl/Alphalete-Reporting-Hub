@@ -93,7 +93,7 @@ class Ledger(unittest.TestCase):
                                                       "Dallas", "2026-10-20", spend, applies)))
             store.merge_account(st, acct, [indeed.parse_job_row(jid, cells)], wide, {}, today, final_before=today)
         f = {("verizonretailassociatebilingualspanishrequired", "dallas", "2026-10-20"):
-             {"as_of": "2026-11-23", "cl": 70, "frb": 30, "frs": 12, "srb": 4, "srs": 2, "tb": 2, "ts": 1}}
+             {"as_of": "2026-11-23", "apps": 77, "cl": 70, "frb": 30, "frs": 12, "srb": 4, "srs": 2, "tb": 2, "ts": 1}}
         ledger, _ = store.tables(st, dt.datetime(2026, 11, 29), f)
         by = {r[1]: r for r in ledger[1:]}
         self.assertEqual(len({r[0] for r in ledger[1:]}), 2)                       # two different keys
@@ -149,6 +149,32 @@ class Ledger(unittest.TestCase):
         got = days_wanted(wide, dt.date(2026, 10, 17), dt.date(2026, 11, 29), {"2026-11-05"})
         self.assertEqual([d.isoformat() for d in got], ["2026-11-03", "2026-11-04", "2026-11-06", "2026-11-07"])
 
+
+
+class Score(unittest.TestCase):
+    """Cost per expected new start: spend / (applies x chance of a start)."""
+
+    def _f(self, apps, cl, frb, frs, srb, srs, tb, ts):
+        return {"as_of": "2026-11-29", "apps": apps, "cl": cl, "frb": frb, "frs": frs, "srb": srb, "srs": srs, "tb": tb, "ts": ts}
+
+    def test_a_lucky_small_ad_does_not_beat_a_proven_one(self):
+        today = dt.date(2026, 11, 29)
+        big = {"id": "BIG", "f": self._f(305, 284, 178, 97, 35, 23, 11, 7), "applies": 305, "spend": 1844.74, "posted": "2026-10-27"}
+        lucky = {"id": "LUCKY", "f": self._f(22, 20, 9, 5, 2, 1, 1, 1), "applies": 22, "spend": 300.0, "posted": "2026-11-01"}
+        avg = {"id": "AVG", "f": self._f(2000, 1800, 1050, 530, 220, 128, 78, 37), "applies": 2000, "spend": 24000.0, "posted": "2026-10-20"}
+        sc = store.scores([big, lucky, avg], today)
+        self.assertLess(sc["BIG"][1], sc["LUCKY"][1])            # raw: lucky is $300 per start, big is $264 -- and stays ahead
+        self.assertGreater(sc["LUCKY"][1], 300.0)                # one start out of 22 is not read as 4.5 per 100
+        self.assertAlmostEqual(sc["BIG"][1], 1844.74 / (305 * sc["BIG"][0] / 100), delta=1.0)
+
+    def test_too_new_or_too_small_is_not_scored(self):
+        today = dt.date(2026, 11, 29)
+        base = self._f(60, 55, 30, 15, 6, 4, 2, 1)
+        items = [{"id": "NEW", "f": base, "applies": 60, "spend": 400.0, "posted": "2026-11-27"},
+                 {"id": "SMALL", "f": self._f(8, 7, 4, 3, 1, 1, 0, 0), "applies": 8, "spend": 342.36, "posted": "2026-10-23"},
+                 {"id": "NOFUNNEL", "f": None, "applies": 55, "spend": 1105.08, "posted": "2026-10-18"},
+                 {"id": "OK", "f": base, "applies": 60, "spend": 400.0, "posted": "2026-11-10"}]
+        self.assertEqual(sorted(store.scores(items, today)), ["OK"])
 
 
 class Mirror(unittest.TestCase):

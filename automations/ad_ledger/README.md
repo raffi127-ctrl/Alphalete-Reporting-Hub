@@ -35,6 +35,18 @@ joined from `SL History`, the daily Source Report snapshot `since_live.py`
 keeps. A replaced version's funnel stops the day before its repost (the
 *Funnel As Of* column says which day).
 
+## The score
+
+`Score` (last column of **Ad Ledger**, second column of **Ad Scorecard**) is
+what the ad costs to get one new start to show up: spend ÷ (applies × the
+chance an applicant becomes a new start who shows). The chance is the ad's
+rate at each of the seven funnel steps (call list → 1st booked → 1st showed →
+2nd booked → 2nd showed → new start booked → new start showed) multiplied
+together, each step steadied with 10 applicants at the office's pooled rate
+so one lucky hire cannot put a small ad on top. Views, clicks and started
+applications are already inside the spend. Lower is better. An ad is scored
+once it has 20 applies and is 7 days old.
+
 ## The bridge between the two workbooks (`mirror.py`)
 
 Carlos's tracker (`carlos' live ads`) and his Ad Sales Board live in the
