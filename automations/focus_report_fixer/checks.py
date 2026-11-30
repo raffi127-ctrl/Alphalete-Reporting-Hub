@@ -72,7 +72,10 @@ ERRORS = ("#REF!", "#N/A", "#DIV/0!", "#VALUE!", "#NAME?", "#ERROR!", "#NUM!")
 # (added in rows_filled_by_reports) + what opt_phase computes and writes.
 OPT_WRITTEN = ("Total Apps", "AVG Apps Per Active Headcount",
                "AVG New INT Per Active Headcount", "30-60 Day Cancel Rate",
-               "Expected Fiber Sales Weekly")
+               "Expected Fiber Sales Weekly", "Expected Fiber Sales Weekly 2%",
+               "Expected Fiber Sales Weekly 3%", "Expected Fiber Sales Weekly 1.5%",
+               "Expected Fiber Sales Weekly 1%", "Total Zip Codes owned",
+               "Zip Codes under 1%")
 
 KIND_LABEL = {
     "fr_ref_error": "fórmula con #REF! (mostraba 0)",

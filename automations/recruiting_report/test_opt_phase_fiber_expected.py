@@ -37,5 +37,34 @@ class ExpectedIsLeadsTimesGoal(unittest.TestCase):
         self.assertIsNone(opt_phase._fiber_weekly(""))
 
 
+class RafRowsLoom1127(unittest.TestCase):
+    """Raf's Loom 2026-11-27: Weekly at 3% / 1.5% / 1% + zip counts."""
+
+    def test_other_goals(self):
+        # 123,634 leads (Kash on the Loom): x3%/17 = 218.2, x1.5% = 109.1, x1% = 72.7
+        self.assertEqual(opt_phase._fiber_weekly(123634, 0.03), 218)
+        self.assertEqual(opt_phase._fiber_weekly(123634, 0.015), 109)
+        self.assertEqual(opt_phase._fiber_weekly(123634, 0.01), 73)
+
+    def test_zip_counts(self):
+        head = ["Office Lead Penetration (Fixed)", "Account_Owner_Name__c",
+                "Customer Zip", "Lead Count", "Expected Fiber Sales (copy)",
+                "Total Sales", "Sales Needed", "Days Since Last Sale",
+                "Assigned Fiber Lead Penetration"]
+        rows = [
+            ["1.1%", "Kash Rai", "75126", "100", "2", "0", "2", "4 Days", "0.00%"],
+            ["1.1%", "Kash Rai", "75054", "1,483", "30", "8", "22", "4 Days", "0.99%"],
+            ["1.1%", "Kash Rai", "75002", "7,360", "147", "120", "27", "1 Days", "1.00%"],
+            # same zip twice (one stray lead in another state) counts once
+            ["1.1%", "Kash Rai", "75002", "1", "0", "0", "0", "N/A", "0.00%"],
+            ["2.0%", "Ozzy Centeno", "53007", "169", "3", "4", "0", "12 Days", "2.37%"],
+            ["", "Total", "", "", "", "", "", "", ""],
+        ]
+        text = "\n".join("\t".join(r) for r in [head] + rows)
+        got = opt_phase._fiber_zip_counts(text)
+        self.assertEqual(got[opt_phase._norm("Kash Rai")], (3, 2))
+        self.assertEqual(got[opt_phase._norm("Ozzy Centeno")], (1, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

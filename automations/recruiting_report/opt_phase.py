@@ -392,12 +392,44 @@ def _fiber_expected(leads) -> Optional[int]:
     return None if n is None else _round_half_up(n * FIBER_PENETRATION_GOAL)
 
 
-def _fiber_weekly(leads) -> Optional[int]:
+def _fiber_weekly(leads, goal: float = FIBER_PENETRATION_GOAL) -> Optional[int]:
     """Total Leads -> Expected Fiber Sales Weekly (goal spread over 17 wks).
     Uses the unrounded expected so 2,865 / 17 = 168.5 -> 169."""
     n = _leads_num(leads)
     return (None if n is None
-            else _round_half_up(n * FIBER_PENETRATION_GOAL / FIBER_GOAL_WEEKS))
+            else _round_half_up(n * goal / FIBER_GOAL_WEEKS))
+
+
+# Raf's Loom 2026-11-27 ("Penetration rate edit on Focus report", tab
+# 'Example'): the Expected Fiber rows move up under Scorecard Ranking, the
+# Weekly row becomes 'Weekly 2%', and three more goals + two zip counts sit
+# under it. AT&T takes zips back from owners whose zips stay under 1%, so
+# 'Zip Codes under 1%' is the count Raf chases (red when > 0 — a conditional
+# format on the tab, see fiber_rows_layout.py). Tabs that don't have a row yet
+# (not rolled out) are skipped quietly, never reported as a gap.
+FIBER_WEEKLY_EXTRA = (("Expected Fiber Sales Weekly 3%", 0.03),
+                      ("Expected Fiber Sales Weekly 1.5%", 0.015),
+                      ("Expected Fiber Sales Weekly 1%", 0.01))
+FIBER_ZIPS_OWNED = "Total Zip Codes owned"
+FIBER_ZIPS_UNDER = "Zip Codes under 1%"
+# A zip is 'under 1%' when its Assigned Fiber Lead Penetration, as Tableau
+# shows it (2 decimals), is 0.99% or less (Raf).
+FIBER_ZIP_FLOOR = 0.01
+FIBER_OPTIONAL_ROWS = tuple(l for l, _ in FIBER_WEEKLY_EXTRA) + (
+    FIBER_ZIPS_OWNED, FIBER_ZIPS_UNDER)
+
+
+def _fiber_zip_counts(raw_text: str) -> Dict[str, Tuple[int, int]]:
+    """{normalized owner: (zips owned, zips under 1%)} from the by-zip
+    crosstab. Same parser as the Line Up zip blocks (a zip listed twice for one
+    owner counts once). A zip whose % didn't parse counts as owned only."""
+    from automations.fiber_zip_penetration import core as _zcore
+    out: Dict[str, Tuple[int, int]] = {}
+    for owner, zips in _zcore.parse_zips(raw_text).items():
+        under = sum(1 for z in zips.values()
+                    if z.get("pct") is not None and z["pct"] < FIBER_ZIP_FLOOR - 1e-9)
+        out[_norm(owner)] = (len(zips), under)
+    return out
 # Sentinel value written when an ICD has no row in Tableau's Fiber data
 # (e.g. Khalil Mansour 2026-05-26 — neither the AUTOMATIONPULL-NICHURNVIEW
 # crosstab nor the bare workbook's owner-filtered scrape returned any
@@ -524,6 +556,8 @@ ALT_LABELS: Dict[str, List[str]] = {
     # Raf's new Auto-Bill-Pay row may be labelled a few ways across tabs.
     "ABP%": ["Auto Bill Pay %", "AutoBillPay %", "Auto Bill Pay", "ABP %",
              "AutoBillPay%", "New Internet ABP Mix %"],
+    # Raf's Loom 2026-11-27: renamed once the tab has the 3% / 1.5% / 1% rows.
+    "Expected Fiber Sales Weekly": ["Expected Fiber Sales Weekly 2%"],
 }
 
 # Rows legitimately absent on specific tabs — never flagged as data gaps.
@@ -1638,22 +1672,30 @@ def _download_fiber_bulk(icd_names: List[str], out_path: Path,
         _norm(o): v for o, v in by_owner.items()
     }
     logfn(f"OPT: Fiber bulk — crosstab has {len(by_owner)} owners")
+    try:
+        zip_counts = _fiber_zip_counts(raw)
+    except Exception as e:  # noqa: BLE001 — counts are extra, never block the pull
+        logfn(f"OPT: Fiber zip counts skipped ({type(e).__name__}: {str(e)[:120]})")
+        zip_counts = {}
 
     # For each Sheet tab, walk candidate names to find a matching owner row.
-    rows: List[Tuple[str, str, str, str]] = []
+    rows: List[Tuple[str, ...]] = []
     matched = unmatched = 0
     for tab in icd_names:
-        hit = None
+        hit = zc = None
         for cand in _fiber_name_candidates(tab, as_owner_map, aliases_map):
             hit = by_owner_norm.get(_norm(cand))
             if hit:
+                zc = zip_counts.get(_norm(cand))
                 break
         if hit:
             pen, leads, expected = hit
-            rows.append((tab, pen, leads, expected))
+            owned, under = (str(zc[0]), str(zc[1])) if zc else ("", "")
+            rows.append((tab, pen, leads, expected, owned, under))
             matched += 1
             logfn(f"OPT: Fiber {tab}: penetration={pen}, leads={leads}, "
-                  f"expected={expected}")
+                  f"expected={expected}, zips={owned or '-'} "
+                  f"(under 1%: {under or '-'})")
         else:
             # The ICD has no row in Tableau's Fiber data — verified empty
             # for Khalil Mansour 2026-05-26 in both the crosstab and the
@@ -1667,7 +1709,7 @@ def _download_fiber_bulk(icd_names: List[str], out_path: Path,
             unmatched += 1
             logfn(f"OPT: Fiber {tab}: no matching owner in crosstab "
                   f"({FIBER_NOT_ON_TABLEAU})")
-    out_lines = (["tab\tpenetration\tlead_count\texpected"]
+    out_lines = (["tab\tpenetration\tlead_count\texpected\tzips_owned\tzips_under_1"]
                  + ["\t".join(r) for r in rows])
     out_path.write_text("\n".join(out_lines), encoding="utf-8")
     logfn(f"OPT: Fiber bulk — matched {matched}/{len(rows)} tabs, "
@@ -1967,7 +2009,9 @@ def parse_fiber(path: Path) -> Dict[str, dict]:
         out[_norm(r[0])] = {"owner": r[0].strip(),
                             "penetration": r[1].strip(),
                             "lead_count": r[2].strip(),
-                            "expected": r[3].strip() if len(r) > 3 else ""}
+                            "expected": r[3].strip() if len(r) > 3 else "",
+                            "zips_owned": r[4].strip() if len(r) > 4 else "",
+                            "zips_under_1": r[5].strip() if len(r) > 5 else ""}
     return out
 
 
@@ -2135,6 +2179,15 @@ def fill_opt_for_tab(
         missing.append(sheet_label)
         return False
 
+    def _queue_optional(label_rows: Dict[str, int], sheet_label: str, value) -> bool:
+        """_queue for rows only rolled-out tabs have: absent = not a gap."""
+        if value is None:
+            return False
+        ok = _queue(label_rows, sheet_label, value)
+        if not ok:
+            missing.pop()
+        return ok
+
     # --- ATT crosstab ---
     if att_row:
         av = att_row["values"]
@@ -2273,6 +2326,8 @@ def fill_opt_for_tab(
                         "Expected Fiber Sales (120 days, 17wks)",
                         "Expected Fiber Sales Weekly"):
                 _queue(om_rows, lbl, FIBER_NOT_ON_TABLEAU)
+            for lbl in FIBER_OPTIONAL_ROWS:
+                _queue_optional(om_rows, lbl, FIBER_NOT_ON_TABLEAU)
         else:
             if pen:
                 _queue(om_rows, "Penetration Rate", pen)
@@ -2286,6 +2341,13 @@ def fill_opt_for_tab(
                        _fiber_expected(lead_n))
                 _queue(om_rows, "Expected Fiber Sales Weekly",
                        _fiber_weekly(lead_n))
+                for lbl, goal in FIBER_WEEKLY_EXTRA:
+                    _queue_optional(om_rows, lbl, _fiber_weekly(lead_n, goal))
+            owned = fiber_row.get("zips_owned", "").strip()
+            under = fiber_row.get("zips_under_1", "").strip()
+            if owned.isdigit() and under.isdigit():
+                _queue_optional(om_rows, FIBER_ZIPS_OWNED, int(owned))
+                _queue_optional(om_rows, FIBER_ZIPS_UNDER, int(under))
             # Fill-but-flag (Megan 2026-05-25): an impossible penetration
             # (>100% = more sales than leads, e.g. a brand-new ICD whose
             # Fiber isn't set up) is still written, but the whole Fiber
