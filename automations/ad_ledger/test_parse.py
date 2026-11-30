@@ -212,5 +212,23 @@ class Mirror(unittest.TestCase):
         self.assertTrue(mirror.tracker_settled([["h"] * 15, row[:5] + ["#1 Verizon Rep"] + row[6:]]))   # a title is not an error
 
 
+class Reopen(unittest.TestCase):
+    """status.py picks its postings by ledger key and by nothing looser."""
+
+    def test_targets_are_exactly_the_keys_asked_for(self):
+        from automations.ad_ledger import status
+        st = {"postings": {
+            "OLD": {"account": "Peak Sales Strategies", "title": "Verizon Sales Representative", "zip": "76065",
+                    "posted": "2026-10-27", "applicants": 305},
+            "NEW": {"account": "Peak Sales Strategies", "title": "Verizon Sales Representative", "zip": "76065",
+                    "posted": "2026-11-27", "applicants": 23},
+            "GV": {"account": "Peak Sales Strategies", "title": "Entry Level Sales Representative \u2013 Verizon",
+                   "zip": "76051", "posted": "2026-10-27", "applicants": 257}}}
+        got = status.targets(st, ["entrylevelsalesrepresentativeverizon|76051|2026-10-27|peaksalesstrategies"])
+        self.assertEqual([p["id"] for p in got["Peak Sales Strategies"]], ["GV"])     # not the twin titles in Midlothian
+        with self.assertRaises(SystemExit):
+            status.targets(st, ["verizonsalesrepresentative|76065|2026-10-28|peaksalesstrategies"])     # one day off = no match
+
+
 if __name__ == "__main__":
     unittest.main()
