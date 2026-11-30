@@ -109,6 +109,19 @@ class Ledger(unittest.TestCase):
         self.assertEqual(f[("eventmarketingsales", "fort worth", "2026-11-06")]["srb"], 6)
         self.assertEqual(store._funnel_cells(old, 310.81)[8], round(310.81 / 7, 2))
 
+    def test_a_repost_indeed_knows_about_cuts_the_old_funnel_before_sl_history_does(self):
+        """Peak 11/27: SL History still files the family under 10/27 for a day
+        or two after the repost -- those snapshots already hold the new ad's
+        applicants, so the old ad's funnel must stop before 11/27."""
+        H = [["2026-11-23", "Verizon Sales Representative", "Midlothian, TX", "2026-10-27", "300", "12", "288", "190", "105", "36", "24", "12", "7"],
+             ["2026-11-29", "Verizon Sales Representative", "Midlothian, TX", "2026-10-27", "328", "12", "315", "198", "111", "39", "26", "13", "8"]]
+        posts = {"OLD": {"title": "Verizon Sales Representative", "location": "Midlothian, TX 76065", "posted": "2026-10-27", "applicants": 305},
+                 "NEW": {"title": "Verizon Sales Representative", "location": "Midlothian, TX 76065", "posted": "2026-11-27", "applicants": 23}}
+        nxt = store.next_versions(posts)
+        self.assertEqual(nxt, {("verizonsalesrepresentative", "midlothian", "2026-10-27"): "2026-11-27"})
+        f = store.funnel_by_posting(H, nxt)[("verizonsalesrepresentative", "midlothian", "2026-10-27")]
+        self.assertEqual((f["as_of"], f["srb"]), ("2026-11-23", 36))
+
     def test_days_wanted_covers_each_postings_life_and_skips_done(self):
         wide = indeed.parse_report(_payload(_edge("A", "T", "C", "2026-11-04", 10.0, 2, last="2026-11-06")))
         got = days_wanted(wide, dt.date(2026, 10, 17), dt.date(2026, 11, 29), {"2026-11-05"})

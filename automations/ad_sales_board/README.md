@@ -1,5 +1,21 @@
 # Ad Sales Board — day-by-day names per ad, dressed as a sales board
 
+> **2026-11-29 — Carlos's copy moved.** Carlos's live-ads tracker and his own
+> Ad Sales Board now live in the **Vantura Master Sales Board** workbook
+> (`1Hltk25zTudsaoYJFKvKqWlpT_4MF5_ZZq734XKVCJKY`, tabs `carlos' live ads` and
+> `Ad Sales Board`, next to Daily Update) — "where I do everything else".
+> Nothing here changed its inputs: this job still writes `Ad Sales Data` in
+> the hub, and `since_live.py` / `billing_holds.py` / the registry still read
+> the hub's `carlos' live ads`. That hub tab is now a **COPY** — plain values
+> written every 10 minutes by `automations/ad_ledger/mirror.py` (office Mac,
+> launchd `com.alphalete.carlos-ad-mirror`), which also copies Carlos's rows of
+> `Ad Sales Data`, `SL Funnel` and `Billing Holds` the other way. **Log new and
+> closed ads in the VANTURA tab; an edit to the hub copy is overwritten.** The
+> pre-move tab, formulas and all, is kept hidden in the hub as
+> `carlos' live ads (pre-move backup 11-29)`. Cost columns (Ad CPA, Cost / 2nd
+> Booked, the new Ad Spend) read real Indeed spend from `Ad Ledger` — see
+> `automations/ad_ledger/README.md`.
+
 One tab on the **Alphalete Recruiting Dashboard**
 (`111Bmxx1JvT1UFXaLin7gPH53149WBZhMe0r7CHirHbA`) that LOOKS like the AT&T
 sales boards (Carlos's spec, 2026-08-26: "it needs to look like a sales

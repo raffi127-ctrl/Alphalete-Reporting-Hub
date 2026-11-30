@@ -50,6 +50,7 @@ SL_HISTORY_TAB = "SL History"       # Snapshot | Ad Title | City | Posted | Apps
 DAILY_HEAD = ["Key", "Date", "Indeed Account", "Ad Title", "City", "Zip", "Impressions", "Clicks",
               "Apply Starts", "Applies", "Spend", "Job Key"]
 DAY_FIELDS = ("impressions", "clicks", "apply_starts", "applies", "spend")
+SHOW_FROM = "2026-10-17"            # older postings stay in the local file: only part of their life was read
 
 
 def root() -> Path:
@@ -142,10 +143,28 @@ def _city(p: Dict) -> str:
     return loc.split(",")[0] if loc else (p.get("city") or "")
 
 
-def funnel_by_posting(history_rows: List[List[str]]) -> Dict:
+def next_versions(posts: Dict) -> Dict:
+    """{(squeezed title, city, posted): the posted date of the NEXT posting of
+    that title in that city} -- from Indeed's own list of postings, which
+    knows about a repost the day it happens (SL History learns a day later)."""
+    fam: Dict = {}
+    for p in posts.values():
+        if ran(p) and p.get("posted"):
+            fam.setdefault((squeeze(p.get("title")), _city(p).lower()), set()).add(p["posted"])
+    out = {}
+    for (t, c), dates in fam.items():
+        order = sorted(dates)
+        for a, b in zip(order, order[1:]):
+            out[(t, c, a)] = b
+    return out
+
+
+def funnel_by_posting(history_rows: List[List[str]], nxt_known: Optional[Dict] = None) -> Dict:
     """{(squeezed title, city, posted): {"as_of", "cl", "frb", "frs", "srb", "srs", "tb", "ts"}}
     off 'SL History' -- each posting's newest snapshot taken BEFORE the next
-    version of the same title + city went up (see the module note)."""
+    version of the same title + city went up (see the module note). The next
+    version's date is the earlier of what SL History shows and what the
+    ledger knows (`nxt_known`, from next_versions)."""
     snaps: Dict = {}
     for r in history_rows or []:
         r = list(r) + [""] * (13 - len(r))
@@ -158,6 +177,7 @@ def funnel_by_posting(history_rows: List[List[str]]) -> Dict:
         order = sorted(versions)
         for i, posted in enumerate(order):
             nxt = order[i + 1] if i + 1 < len(order) else "9999-99-99"
+            nxt = min(nxt, (nxt_known or {}).get((fam[0], fam[1], posted)) or "9999-99-99")
             days = sorted(d for d in versions[posted] if d < nxt)
             if not days:
                 continue
@@ -180,7 +200,7 @@ def tables(st: Dict, now: dt.datetime, funnel: Optional[Dict] = None):
     stamp = now.strftime("%Y-%m-%d %H:%M")
     ledger = []
     for jid, p in posts.items():
-        if not ran(p):
+        if not ran(p) or (p.get("posted") or "") < SHOW_FROM:
             continue
         life, a = p.get("life") or {}, per.get(jid, {})
         applies, spend = life.get("applies") or 0, life.get("spend") or 0
@@ -200,6 +220,8 @@ def tables(st: Dict, now: dt.datetime, funnel: Optional[Dict] = None):
         rows = []
         for jid, v in st["daily"][iso].items():
             p = posts.get(jid) or {}
+            if (p.get("posted") or "") < SHOW_FROM:
+                continue
             rows.append([key_of(p), iso, p.get("account") or "", p.get("title") or "", _city(p),
                          p.get("zip") or "", v[0], v[1], v[2], v[3], v[4], p.get("job_key") or ""])
         daily.extend(sorted(rows, key=lambda r: (r[2], r[3], r[0])))
@@ -239,7 +261,8 @@ def to_sheet(st: Dict, now: dt.datetime, log=print) -> None:
     from automations.recruiting_report.fill import open_by_key
     book = open_by_key(BOOK_ID)
     try:
-        funnel = funnel_by_posting(open_by_key(HUB_ID).worksheet(SL_HISTORY_TAB).get_all_values())
+        funnel = funnel_by_posting(open_by_key(HUB_ID).worksheet(SL_HISTORY_TAB).get_all_values(),
+                                   next_versions(st["postings"]))
     except Exception as e:  # noqa: BLE001 -- the Indeed numbers still go up; the funnel next run
         log("  sheet: could not read %s (%s) -- funnel columns left blank this time" % (
             SL_HISTORY_TAB, str(e).split("\n")[0][:80]))
