@@ -1,5 +1,6 @@
 #!/bin/bash
-# Hourly 2pm-7pm (machine-local; Lucy 3 is Central) — tick the new-start OBCL
+# Hourly 2pm-7pm, plus 8am Tue-Fri and noon Monday (machine-local; Lucy 3 is
+# Central) — tick the new-start OBCL
 # boxes OwnerVille shows done, and paint Owner Submit blue for anyone ready to
 # be submitted. launchd: com.alphalete.obcl-ov-sweep.
 #
