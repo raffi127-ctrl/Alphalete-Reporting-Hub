@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import re
 import sys
 import time
@@ -448,6 +449,13 @@ def status_from_clause(clause: str) -> str:
         return "Not checked"
     if low.startswith("ordered"):
         return "Not shipped yet"
+    # 11/29: an order sitting at "Out for delivery, shipped Nov 27" kept a
+    # blank status -- these two had no word of their own
+    # (after the no-record / not-checked words, which outrank them)
+    if low.startswith("out for delivery"):
+        return "Out for delivery" + tail
+    if low.startswith("shipped"):
+        return "Shipped" + tail
     return ""
 
 
@@ -517,7 +525,12 @@ def tracking_runs(body: str, trackings: Sequence[str]) -> List[dict]:
         runs.append({"startIndex": m.start(), "format": {"link": {"uri": url.format(n=n)},
                                                           "foregroundColor": {"red": 0.07, "green": 0.33, "blue": 0.8},
                                                           "underline": True}})
-        runs.append({"startIndex": m.end(), "format": {}})
+        # a run may not start AT the end of the text -- Sheets rejects the
+        # whole request ("startIndex must be less than the length"), and the
+        # label is always the cell's last words, so until 11/29 every write
+        # failed over to plain text: no link, no hover note, no Shipping Status
+        if m.end() < len(body):
+            runs.append({"startIndex": m.end(), "format": {}})
     # a run list must start at 0
     if runs and runs[0]["startIndex"] > 0:
         runs.insert(0, {"startIndex": 0, "format": {}})
@@ -1047,8 +1060,24 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                         _retry(lambda: sh.batch_update({"requests": reqs}))
                         written += len(batch)
                     except Exception as e:  # noqa: BLE001
-                        log("    (write failed, kept for the end: %s)" % type(e).__name__)
-                        pending.extend(batch)
+                        # the status cells ride in the same request, so a bad
+                        # link must not take them down too: once more without
+                        # the links, then plain text at the end
+                        log("    (write failed: %s -- trying again without the links)" % str(e)[:160])
+                        plain = []
+                        for rq in reqs:
+                            rq = json.loads(json.dumps(rq))
+                            for row in rq["updateCells"]["rows"]:
+                                for v in row["values"]:
+                                    v.pop("textFormatRuns", None)
+                            rq["updateCells"]["fields"] = rq["updateCells"]["fields"].replace(",textFormatRuns", "")
+                            plain.append(rq)
+                        try:
+                            _retry(lambda: sh.batch_update({"requests": plain}))
+                            written += len(batch)
+                        except Exception as e2:  # noqa: BLE001
+                            log("    (write failed again, kept for the end: %s)" % type(e2).__name__)
+                            pending.extend(batch)
         finally:
             ctx.close()
     log("[att] %d order(s) read, %d failed, %d line note(s) to write (%d already said this)"

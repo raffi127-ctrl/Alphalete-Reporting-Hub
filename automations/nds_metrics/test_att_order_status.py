@@ -347,3 +347,25 @@ class UntilDelivered(unittest.TestCase):
         self.assertEqual(A._checked_on("11/03: Shipped", TODAY), dt.date(2026, 11, 3))
         self.assertEqual(A._checked_on("12/30: Shipped", TODAY), dt.date(2025, 12, 30))
         self.assertEqual(A._checked_on("", TODAY), dt.date.min)
+
+
+class TrackingLinks(unittest.TestCase):
+    """11/29: every Shipping Notes write was refused -- the label is the
+    cell's last words and a run may not start at the end of the text."""
+
+    def test_no_run_starts_at_the_end_of_the_text(self):
+        body = "11/29: Out for delivery, shipped Nov 27 · FedEx …1234"
+        runs = A.tracking_runs(body, ["FedEx 999999991234"])
+        self.assertTrue(runs)
+        self.assertTrue(all(r["startIndex"] < len(body) for r in runs))
+        self.assertIn("999999991234", runs[-1]["format"]["link"]["uri"])
+
+    def test_label_in_the_middle_still_closes_the_link(self):
+        body = "11/29: Delivered Nov 28 · FedEx …1234 | Ordered"
+        runs = A.tracking_runs(body, ["FedEx 999999991234"])
+        self.assertEqual(runs[-1], {"startIndex": body.index(" |"), "format": {}})
+
+    def test_out_for_delivery_and_shipped_have_a_status(self):
+        self.assertEqual(A.status_from_clause("Out for delivery, shipped Nov 27 · FedEx …1234"),
+                         "Out for delivery")
+        self.assertEqual(A.status_from_clause("Shipped Nov 27 · FedEx …1234"), "Shipped")
