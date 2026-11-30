@@ -40,40 +40,114 @@ var LucyOffered = (function () {
     return m ? m[1] : '';
   }
 
+  // TWO V1 LAYOUTS. The call-center login has First Name / Last Name / Phone /
+  // Email columns. An owner's OWN login (Cody, account 21151, 11/30) puts the
+  // name, "Phone: ..." and "Email: ..." in ONE cell, with no such header --
+  // the old reader skipped every row there and said "Nobody marked Yes".
+  // So the reader keys on the Offer Position dropdown itself, and reads the
+  // person from the header columns or, failing that, from the "Phone:" cell.
+
+  // The Offer Position dropdown: the known id/class/name, or a Yes/No select
+  // that sits right after the words "Offer Position?" (not "Done By").
+  var isEmail = function (s) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s || ''); };
+  function isOfferSel(s) {
+    if (s.matches(OFFER_SEL)) return true;
+    var opts = Array.prototype.map.call(s.options, function (o) { return norm(o.text).toLowerCase(); })
+      .filter(Boolean);
+    if (!opts.length || !opts.every(function (t) { return /^(yes|no|select\b.*|-+)$/.test(t); })) return false;
+    for (var el = s, up = 0; el && up < 3; el = el.parentElement, up++) {
+      var before = '';
+      for (var p = el.previousSibling; p && before.length < 80; p = p.previousSibling) {
+        before = (p.textContent || '') + ' ' + before;
+      }
+      if (norm(before)) return /offer position\s*\??\s*:?$/i.test(norm(before));
+    }
+    return false;
+  }
+
+  // The person on the dropdown's row, from the cell that says "Phone:".
+  // Walks up through nested tables (an icon strip, a Show Up box) to the row
+  // that has that cell; the cell must not be the one holding the dropdown.
+  function personFromPhoneCell(sel) {
+    var tr = sel.closest('tr');
+    for (var up = 0; tr && up < 4; up++) {
+      var cell = Array.prototype.find.call(tr.children, function (c) {
+        return !c.contains(sel) && /Phone:/i.test(c.innerText || '');
+      });
+      if (cell) {
+        var t = cell.innerText || '';
+        var name = norm((t.split('\n').map(norm).filter(Boolean)[0] || ''));
+        if (/^(phone|email):/i.test(name)) name = '';
+        var ph = t.match(/Phone:\s*([+\d()\-. ]{7,})/i);
+        var em = t.match(/[^\s@:]+@[^\s@]+\.[^\s@]+/);
+        var parts = name.split(' ');
+        return {first: parts[0] || '', last: parts.slice(1).join(' '),
+                phone: ph ? norm(ph[1]) : '', email: em ? em[0] : ''};
+      }
+      tr = tr.parentElement && tr.parentElement.closest('tr');
+    }
+    return null;
+  }
+
   function readV1() {
-    var rows = [], section = '', header = null, sawSection = false;
-    var nodes = doc.querySelectorAll('tr, td, th, div, span, h1, h2, h3, h4, b, strong');
+    var rows = [], section = '', header = null, sawSection = false, offerWords = false;
+    var inSecond = function () { return section.indexOf('SECOND INTERVIEWS') === 0; };
+    var nodes = doc.querySelectorAll('tr, td, th, div, span, h1, h2, h3, h4, b, strong, select');
     for (var i = 0; i < nodes.length; i++) {
       var n = nodes[i];
+      if (n.tagName === 'SELECT') {
+        if (!isOfferSel(n)) continue;
+        var opt = n.options[n.selectedIndex];
+        var who = null;
+        var tr = n.closest('tr');
+        if (header && tr && !tr.querySelector('tr')) {
+          var texts = Array.prototype.map.call(tr.children, function (c) { return norm(c.innerText); });
+          var at = function (k) { return (k in header && header[k] < texts.length) ? texts[header[k]] : ''; };
+          if (at('first name') && (!at('email') || isEmail(at('email')))) {
+            who = {first: at('first name'), last: at('last name'), phone: at('phone'), email: at('email')};
+          }
+        }
+        who = who || personFromPhoneCell(n) || {first: '', last: '', phone: '', email: ''};
+        rows.push({first: who.first, last: who.last, phone: who.phone, email: who.email,
+                   offer: opt ? norm(opt.text) : '', section: section});
+        continue;
+      }
       if (n.tagName !== 'TR') {
         if (n.querySelector('tr')) continue;
-        var m = norm(n.innerText).match(BANNER);
+        var txt = norm(n.innerText);
+        var m = txt.match(BANNER);
         if (m && m[1] !== section) {
           section = m[1]; header = null;
-          if (section.indexOf('SECOND INTERVIEWS') === 0) sawSection = true;
+          if (inSecond()) sawSection = true;
         }
+        if (inSecond() && /offer position/i.test(txt)) offerWords = true;
         continue;
       }
       if (n.querySelector('tr')) continue;
-      var texts = Array.prototype.map.call(n.children, function (c) { return norm(c.innerText); });
-      var low = texts.map(function (t) { return t.toLowerCase().replace(/[^a-z ]/g, '').trim(); });
+      var low = Array.prototype.map.call(n.children, function (c) {
+        return norm(c.innerText).toLowerCase().replace(/[^a-z ]/g, '').trim();
+      });
       if (low.indexOf('first name') >= 0 && low.indexOf('email') >= 0) {
         if (header) section = '';
         header = {};
         ['first name', 'last name', 'phone', 'email'].forEach(function (k) {
           var j = low.indexOf(k); if (j >= 0) header[k] = j;
         });
-        continue;
       }
-      var sel = n.querySelector(OFFER_SEL);
-      if (!sel || !header) continue;
-      var opt = sel.options[sel.selectedIndex];
-      var at = function (k) { return (k in header && header[k] < texts.length) ? texts[header[k]] : ''; };
-      rows.push({first: at('first name'), last: at('last name'), phone: at('phone'),
-                 email: at('email'), offer: opt ? norm(opt.text) : '', section: section});
     }
     if (!sawSection) throw new Error('No "SECOND INTERVIEWS" section on this calendar page.');
-    return rows.filter(function (r) { return r.section.indexOf('SECOND INTERVIEWS') === 0; });
+    var second = rows.filter(function (r) { return r.section.indexOf('SECOND INTERVIEWS') === 0; });
+    // Never a quiet "nobody": words on the page with no dropdown found, or a
+    // Yes with no name read, means the page changed under us.
+    if (offerWords && !second.length) {
+      throw new Error('This calendar says "Offer Position" but Lucy couldn\'t find the dropdown -- the page changed? Send Megan a screenshot.');
+    }
+    var lost = second.filter(function (r) { return /^yes$/i.test(r.offer) && !r.first; }).length;
+    if (lost) {
+      throw new Error(lost + ' marked Yes but Lucy couldn\'t read ' + (lost === 1 ? 'their name' : 'the names') +
+                      ' -- the page changed? Send Megan a screenshot.');
+    }
+    return second;
   }
 
   function clickV2Tab() {
