@@ -27,7 +27,7 @@ VIEW_URL = ("https://us-east-1.online.tableau.com/#/site/sci/views/"
             "ATTTRACKER2_1-D2D/FiberLeadPerformance?:iid=1")
 WORKSHEET = "Office New Fiber Lead Penetration By Zip"
 
-TITLES = {k: f"{v} - Captainship Penetration"
+TITLES = {k: f"{v} - Captainship Penetration Rate (ongoing)"
           for k, v in core.CAPTAIN_OWNER.items()}
 
 
@@ -91,6 +91,7 @@ def main(argv=None) -> int:
                 continue
             fill.write_day(ws, today, data, dry_run=args.dry_run)
             if not args.dry_run:
+                fill.relabel(ws, TITLES[k])
                 fill.style(ws, k)
         except Exception as e:  # noqa: BLE001 — one captain must not stop the rest
             failed.append(k)

@@ -73,6 +73,24 @@ class Sheet(unittest.TestCase):
                           b["rep_header_row"]), (2, 3, 4))
         self.assertEqual(b["rep_rows"], {"bill fischer": 5, "gone owner": 6})
 
+    def test_new_wording_found_title_not_taken_for_header(self):
+        # Eve 11/30: the title now ALSO says "Penetration Rate (ongoing)"
+        col = ["Wayne Rude - Captainship Penetration Rate (ongoing)",
+               "Office Level Rate", "Captainship Avg", "Owner", "Bill Fischer"]
+        b = fill.find_boxes_in(col)["penetration"]
+        self.assertEqual((b["header_row"], b["office_avg_row"],
+                          b["rep_header_row"]), (2, 3, 4))
+        self.assertEqual(fill.relabel_cells(col[0], b, "T", col), [])
+
+    def test_old_tab_gets_relabeled(self):
+        b = fill.find_boxes_in(self.COL_A)["penetration"]
+        cells = fill.relabel_cells("Wayne Rude - Captainship Penetration Rate "
+                                   "(ongoing)", b, "T", self.COL_A)
+        self.assertEqual(sorted((c["range"], c["values"][0][0]) for c in cells),
+                         [("'T'!A1", "Wayne Rude - Captainship Penetration "
+                                     "Rate (ongoing)"),
+                          ("'T'!A2", "Office Level Rate")])
+
     def test_plan_new_tab_today_and_new_day(self):
         b = fill.find_boxes_in(self.COL_A)["penetration"]
         owners = {"Bill Fischer": "1.20%", "New Owner": "0.90%"}

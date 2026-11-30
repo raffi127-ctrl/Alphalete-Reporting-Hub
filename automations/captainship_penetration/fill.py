@@ -10,8 +10,8 @@ it never deletes a row or a tab.
 
 Layout (same shape as the activation-rate boxes, so daily_box_render draws it):
 
-    A1  <Captain> - Captainship Penetration
-    A2  PENETRATION RATE (ONGOING)    B2 date (newest), C2 the day before ...
+    A1  <Captain> - Captainship Penetration Rate (ongoing)
+    A2  Office Level Rate             B2 date (newest), C2 the day before ...
     A3  Captainship Avg               B3 %
     A4  Owner                         B4 '%'
     A5.. owners (Tableau spelling)    B5.. %
@@ -31,7 +31,11 @@ from automations.new_internet_churn import fill as _shared
 
 BOX = "penetration"
 MIN_COLS = 9          # A-I: owner + 8 days (Eve 11/26)
-HEADER = "PENETRATION RATE (ONGOING)"
+# Eve 2026-11-30 (on Wayne's tab): A2 says WHICH Tableau rate this is - the
+# 'Penetration Type = Office Level' default - and the "(ongoing)" moved up to
+# the title. OLD_HEADER is still found, so a tab not relabeled yet keeps working.
+HEADER = "Office Level Rate"
+OLD_HEADER = "PENETRATION RATE (ONGOING)"
 AVG = "Captainship Avg"
 OWNER_HDR = "Owner"
 
@@ -68,7 +72,7 @@ def find_boxes_in(col_a: List[str]) -> dict:
     """Pure half of find_boxes, over column A's values."""
     col_a = [(v or "").strip() for v in col_a]
     header = next((i + 1 for i, v in enumerate(col_a)
-                   if "PENETRATION RATE" in v.upper() and "ONGOING" in v.upper()),
+                   if v.upper() in (HEADER.upper(), OLD_HEADER)),
                   None)
     if header is None:
         return {}
@@ -234,6 +238,12 @@ def style_requests(sheet_id: int, box: dict, n_cols: int, color_hex: str) -> lis
             {"backgroundColor": light,
              "textFormat": {"bold": True, "fontSize": 11, "foregroundColor": black}},
             "backgroundColor,textFormat"),
+        # 'Office Level Rate' label: centered, bold italic, grey (Eve 11/30)
+        fmt(rng(box["header_row"], box["header_row"], 0, 1),
+            {"horizontalAlignment": "CENTER",
+             "textFormat": {"bold": True, "italic": True, "fontSize": 11,
+                            "foregroundColor": dark_grey}},
+            "horizontalAlignment,textFormat"),
         # number formats: owners as Tableau prints them (1 decimal), the
         # captainship avg with 2 (it's our weighted total, not Tableau's cell)
         fmt(rng(box["rep_header_row"] + 1, last_row, 1),
@@ -284,6 +294,26 @@ def sort_request(sheet_id: int, box: dict, n_cols: int) -> Optional[dict]:
                   "endRowIndex": max(rows), "startColumnIndex": 0,
                   "endColumnIndex": n_cols},
         "sortSpecs": [{"dimensionIndex": 1, "sortOrder": "DESCENDING"}]}}
+
+
+def relabel_cells(title: str, box: dict, tab: str, values: List[str]) -> list:
+    """Pure: the A-column title + header texts that differ from today's
+    layout (values = column A). Empty when the tab already matches."""
+    want = {box["header_row"]: HEADER}
+    if box["header_row"] > 1:
+        want[box["header_row"] - 1] = title
+    return [{"range": f"'{tab}'!A{r}", "values": [[v]]} for r, v in want.items()
+            if (values[r - 1] if len(values) >= r else "").strip() != v]
+
+
+def relabel(ws, title: str) -> None:
+    """Bring A1/A2 to the current wording (Eve 11/30) on an older tab."""
+    box = find_boxes(ws)[BOX]
+    col_a = _shared._retry(lambda: ws.col_values(1))
+    cells = relabel_cells(title, box, ws.title, col_a)
+    if cells:
+        ws.spreadsheet.values_batch_update(
+            {"valueInputOption": "USER_ENTERED", "data": cells})
 
 
 def style(ws, slug: str, *, logfn=print) -> None:
