@@ -95,6 +95,12 @@ def _known_ids() -> Dict[str, Tuple[str, str]]:
     return out
 
 
+# Card 4.7.5: ids PROVEN on a real day by lucy_probe (the people who showed up in
+# that AppStream office that day are the ones typed on the tab). Beats every list.
+PROVEN = {"Algemar Kennel": ("23965", "proven in AppStream 11/24: 24 of 26 same people"),
+          "Raf Hidalgo 3rd Funnel": ("24065", "proven in AppStream 11/24: 15 of 19 same people")}
+
+
 def ars_offices(logfn=print) -> List[Dict]:
     """Card step 4.7.5: every owner tab on Camila's six ARS files, with its
     AppStream office id where a list proves it. Megan 11/27: only ICDs on those
@@ -109,7 +115,7 @@ def ars_offices(logfn=print) -> List[Dict]:
         if any(x in name.lower() for x in NOT_OWNER_TABS):
             continue
         k = _key(name)
-        hit = ids.get(k)
+        hit = PROVEN.get(name) or ids.get(k)
         if not hit and not re.search(r"\d|funnel|test", k):   # 'Drew Tepper New' -> 'Drew Tepper'
             words = k.split()               # ('Raf Hidalgo 2nd funnel' is its own office: no loose match)
             cands = [v for n, v in ids.items()

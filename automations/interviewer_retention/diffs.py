@@ -31,7 +31,8 @@ TAB = "Differences"
 FIELDS = [("interviewer", "1st round interviewer", "Interviewer"), ("qualify", "qualify", "Qualify"),
           ("answer", "answer call", "Answer Call"), ("booked", "booked to 2nd rd", "Booked to 2nd"),
           ("date2", "date 2nd rd", "Date 2nd Rd"), ("show2", "showed up to 2nd round", "Showed Up 2nd"),
-          ("offered", "offered positon", "Offered"), ("bob", "bob", "BOB")]
+          ("offered", "offered positon", "Offered"), ("bob", "bob", "BOB"),
+          ("ad", "ad title", "Ad Title"), ("rating", "star rating", "Star Rating")]
 HEADER = ["Date 1st Rd", "Applicant", "What's different", "AppStream says", "Typed says",
           "Interviewer (AppStream)", "Interviewer (typed)"]
 
@@ -102,9 +103,11 @@ def differences(people: List[Dict], typed: Dict, lo: dt.date, hi: dt.date) -> Tu
         if t.get("spelled") and fc._key(t["spelled"]) != fc._key(a["name"]):
             diff.append(("Name spelled differently", a["name"], t["spelled"]))
         for k, _, label in FIELDS:
-            av, tv = a[k], t[k]
+            av, tv = a.get(k, ""), t[k]
             if k == "interviewer" and av == fc.NOT_MARKED:
                 diff.append(("Done By blank in AppStream", "(blank)", tv))
+                continue
+            if k == "ad" and fc._key(av or "") == fc._key(tv or ""):
                 continue
             if (av or "") != (tv or ""):
                 diff.append((label, _show(av), _show(tv)))
@@ -150,6 +153,7 @@ def main(argv=None) -> int:
     _, wb_id, tab = of.ars_tab(of.owner_of(a.office))
     grid = open_by_key(wb_id).worksheet(tab).get_all_values(value_render_option="UNFORMATTED_VALUE")
     people = rd.build_people(rd.load_cache(a.office), fc.load_names(a.office))
+    rd.add_ads(people, rd.load_lists(a.office))
     rows, n = differences(people, typed_rows(grid, lo, hi), lo, hi)
     title = f"{tab}: AppStream vs typed, Mon {lo.month}/{lo.day} to Sat {hi.month}/{hi.day}"
     print(title); print(n)

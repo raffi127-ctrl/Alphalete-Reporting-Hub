@@ -118,7 +118,8 @@ ROW_COLS = {"owner": ("owner",), "date1": ("date 1st rd",), "interviewer": ("1st
             "name": ("full name",), "qualify": ("qualify",), "answer": ("answer call",),
             "booked": ("booked to 2nd rd",), "date2": ("date 2nd rd",),
             "show2": ("showed up to 2nd round",), "offered": ("offered positon", "offered position"),
-            "bob": ("bob",)}
+            "bob": ("bob",), "ad": ("ad title",), "rating": ("star rating",)}
+FILL_ONLY = ("ad", "rating")    # written only when AppStream has a value: never blanked
 
 
 def _mdy(d) -> str:
@@ -131,9 +132,9 @@ def plan_rows(grid, people: List[Dict], cutover: dt.date) -> Tuple[List[Dict], D
     rows belong to the interviewers and are never touched). Only these columns
     are written, found by their row-1 header: Owner, Date 1st Rd, 1st Round
     Interviewer, Full Name, Qualify, Answer Call, Booked to 2nd Rd, Date 2nd Rd,
-    Showed Up to 2nd Round, Offered Positon, BOB. Never written: the Month
-    formula column, Reasons, Ad Title, City, Star Rating, anything right of
-    them. A person already on the tab (same name + Date 1st Rd) is updated in
+    Showed Up to 2nd Round, Offered Positon, BOB, and Ad Title + Star Rating
+    when AppStream has them (never blanked). Never written: the Month formula
+    column, Reasons, City, anything right of them. A person already on the tab (same name + Date 1st Rd) is updated in
     place; anyone else is added under the last row. Returns (batch data, counts)."""
     head = [ck._norm(h) for h in grid[0]]
     col = {}
@@ -166,8 +167,11 @@ def plan_rows(grid, people: List[Dict], cutover: dt.date) -> Tuple[List[Dict], D
         vals = {"owner": owner, "date1": _mdy(p["date1"]), "interviewer": p["interviewer"],
                 "name": p["name"], "qualify": p["qualify"], "answer": p["answer"] or "",
                 "booked": p["booked"] or "", "date2": _mdy(p["date2"]), "show2": p["show2"],
-                "offered": p["offered"], "bob": p["bob"]}
+                "offered": p["offered"], "bob": p["bob"],
+                "ad": p.get("ad", ""), "rating": p.get("rating", "")}
         for k, v in vals.items():
+            if k in FILL_ONLY and not v:
+                continue
             data.append({"range": _a1(r, col[k]), "values": [[v]]})
     return data, counts
 

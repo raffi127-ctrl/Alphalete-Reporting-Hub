@@ -92,6 +92,15 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
     names = fc.load_names(office)
     rows, unknown, _ = rd.build({d: have[d] for d in want if d in have}, names, today=day)
     people = rd.build_people({d: have[d] for d in want if d in have}, names, today=day)
+    lists = rd.load_lists(office)                            # ad + rating (card 3.9.5)
+    week_days = [d for d in want if monday <= d <= min(day, anchor)]
+    ad_flag = ""
+    try:                                 # best effort: a failed ad read never sinks the boxes
+        lists.update(rd.read_lists(office, week_days))
+        rd.save_lists(office, lists)
+    except Exception as e:  # noqa: BLE001
+        ad_flag = f"Ad Title / Star Rating not read this run ({type(e).__name__}); those cells were left as they were"
+    rd.add_ads(people, lists)
     boxes = bx.week(rows, anchor)
     flags = []
     from automations.shared import terminated_icds as ti        # card step 4.6: warns, never blocks
@@ -103,6 +112,8 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
     blank = [r for r in boxes["qualified"] if r["interviewer"] == fc.NOT_MARKED]
     if blank:
         flags.append(f"{sum(blank[0]['total'][k] for k in ('Q', 'Di', 'De'))} interviews with Done By left blank")
+    if ad_flag:
+        flags.append(ad_flag)
     for block in ck.BLOCKS:
         show(f"\n{block.upper()} (week of {anchor:%m/%d})\n{table(boxes[block], block)}")
     for f in flags:

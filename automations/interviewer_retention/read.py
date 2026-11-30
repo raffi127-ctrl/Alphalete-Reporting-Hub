@@ -208,6 +208,90 @@ def build_people(days: Dict[dt.date, List[List[str]]], names: Dict[str, str],
     return sorted(people.values(), key=lambda x: (x["date1"], x["name"]))
 
 
+LIST_LABEL = "First Interviews Showed Up"     # the Retention Details list with ad + rating
+
+
+def clean_ad(subject: str) -> str:
+    """AppStream's 'Ad (Subject Line)' -> the ad title the interviewers type.
+    '[Action required] New application for AT&T Sales Rep, Frisco, TX' ->
+    'AT&T Sales Rep, Frisco, TX'. Checked 11/23-11/28 on 11280: 275 of 279
+    match the typed Ad Title."""
+    s = re.sub(r"^\s*\[[^\]]*\]\s*", "", subject or "")
+    s = re.sub(r"^\s*(new application for|indeed\s*/)\s*", "", s, flags=re.I)
+    return s.strip()
+
+
+def star(rating: str) -> str:
+    """AppStream rating '3' -> '3 Star' (the ARS dropdown); 0 / blank -> ''.
+    Checked 11/23-11/28 on 11280: 266 of 279 match the typed Star Rating."""
+    m = re.match(r"\s*([1-5])\b", str(rating or ""))
+    return f"{m.group(1)} Star" if m else ""
+
+
+def lists_path(office: str) -> Path:
+    return OUT_DIR / f"lists_{office}.json"
+
+
+def read_lists(office: str, days: List[dt.date], headless: bool = True) -> Dict[dt.date, List[Dict]]:
+    """Card step 3.9.5: the Retention Details list behind 'First Interviews
+    Showed Up' for each day -> [{key, ad, rating}]. The calendar has neither
+    column (its Rating is blank, its Job Board just says 'Indeed')."""
+    from automations.applicant_tracker import applicantstream as A
+    from automations.linkedin_2nd_round_contacts.run import _READ_TABLE, _count
+    from automations.second_round_report.appstream_people import _hdr, _open_on
+    from automations.shared.tableau_patchright import appstream_direct_session
+    out: Dict[dt.date, List[Dict]] = {}
+    with appstream_direct_session(headless=headless, verbose=False) as page:
+        app = A.ApplicantStream()
+        app.page = page
+        app._capture_token()
+        app.select_office(office)
+        for d in days:
+            if d.weekday() == 6:
+                continue
+            if _hdr(d) not in set(_open_on(app, d)):
+                continue
+            h = app.detail_href(LIST_LABEL, _hdr(d))
+            if not h or not _count(h):
+                out[d] = []
+                continue
+            app._goto_detail(h)
+            t = app.page.evaluate(_READ_TABLE)
+            head = [" ".join((x or "").lower().split()) for x in t["header"]]
+            col = lambda *names: next((head.index(n) for n in names if n in head), None)  # noqa: E731
+            fi, li = col("first name"), col("last name")
+            ri, ai = col("rating"), col("ad (subject line)", "ad")
+            rows = []
+            for r in t["rows"]:
+                g = lambda i: (r[i] if i is not None and i < len(r) else "").strip()  # noqa: E731
+                if g(fi) or g(li):
+                    rows.append({"key": fc._key(f"{g(fi)} {g(li)}"), "ad": clean_ad(g(ai)), "rating": star(g(ri))})
+            out[d] = rows
+            print(f"  {office} {d:%a %m/%d}: {len(rows)} on the ad/rating list", flush=True)
+    return out
+
+
+def load_lists(office: str) -> Dict[dt.date, List[Dict]]:
+    p = lists_path(office)
+    if not p.exists():
+        return {}
+    return {dt.date.fromisoformat(k): v for k, v in json.loads(p.read_text(encoding="utf-8")).items()}
+
+
+def save_lists(office: str, lists: Dict[dt.date, List[Dict]]) -> None:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    lists_path(office).write_text(json.dumps({d.isoformat(): v for d, v in sorted(lists.items())},
+                                             ensure_ascii=False), encoding="utf-8")
+
+
+def add_ads(people: List[Dict], lists: Dict[dt.date, List[Dict]]) -> None:
+    """Put each person's ad + star rating on their row (same name, same day)."""
+    by = {(r["key"], d): r for d, rows in lists.items() for r in rows}
+    for p in people:
+        hit = by.get((p["key"], p["date1"]))
+        p["ad"], p["rating"] = (hit["ad"], hit["rating"]) if hit else ("", "")
+
+
 def read_days(office: str, days: List[dt.date], headless: bool = True) -> Dict[dt.date, List[List[str]]]:
     from automations.shared.tableau_patchright import appstream_direct_session
     from automations.sms_thread_dump import run as dump
