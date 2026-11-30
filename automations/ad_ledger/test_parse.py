@@ -176,6 +176,18 @@ class Score(unittest.TestCase):
                  {"id": "OK", "f": base, "applies": 60, "spend": 400.0, "posted": "2026-11-10"}]
         self.assertEqual(sorted(store.scores(items, today)), ["OK"])
 
+    def test_second_round_score_is_the_cost_of_one_second_round_booked(self):
+        today = dt.date(2026, 11, 29)
+        big = {"id": "BIG", "f": self._f(305, 284, 178, 97, 35, 23, 11, 7), "applies": 305, "spend": 1844.74, "posted": "2026-10-27"}
+        none = {"id": "NONE", "f": self._f(40, 36, 20, 9, 0, 0, 0, 0), "applies": 40, "spend": 500.0, "posted": "2026-11-01"}
+        avg = {"id": "AVG", "f": self._f(2000, 1800, 1050, 530, 220, 128, 78, 37), "applies": 2000, "spend": 24000.0, "posted": "2026-10-20"}
+        sc = store.scores([big, none, avg], today)
+        self.assertAlmostEqual(sc["BIG"][2], 1844.74 / 35, delta=4.0)      # a proven ad: close to its raw cost per second round
+        self.assertLess(sc["BIG"][2], sc["BIG"][1])                        # a second round always costs less than a start who shows
+        self.assertGreater(sc["NONE"][2], sc["BIG"][2])                    # no second rounds yet still gets a number, and a worse one
+        self.assertEqual(len(store.LEDGER_HEAD), 34)                       # new columns go at the END: sheets read it by number
+        self.assertEqual(store.LEDGER_HEAD[32:], ["Score", "2nd Round Score"])
+
 
 class Mirror(unittest.TestCase):
     """mirror.py's guards -- the pieces that decide what is safe to copy."""

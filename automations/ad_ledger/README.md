@@ -37,7 +37,7 @@ keeps. A replaced version's funnel stops the day before its repost (the
 
 ## The score
 
-`Score` (last column of **Ad Ledger**, second column of **Ad Scorecard**) is
+`Score` (second column of **Ad Scorecard**) is
 what the ad costs to get one new start to show up: spend ÷ (applies × the
 chance an applicant becomes a new start who shows). The chance is the ad's
 rate at each of the seven funnel steps (call list → 1st booked → 1st showed →
@@ -46,6 +46,13 @@ together, each step steadied with 10 applicants at the office's pooled rate
 so one lucky hire cannot put a small ad on top. Views, clicks and started
 applications are already inside the spend. Lower is better. An ad is scored
 once it has 20 applies and is 7 days old.
+
+`2nd Round Score` (last column of **Ad Ledger**, third column of **Ad
+Scorecard**; Carlos 2026-11-30) is the same math stopped at the fourth step:
+what the ad costs to get one second round BOOKED. It rests on far more people
+than the Score and moves weeks sooner, so it is the early read on a newer ad.
+New ledger columns always go at the END -- the tracker and the scorecard read
+'Ad Ledger' by column number.
 
 ## The bridge between the two workbooks (`mirror.py`)
 

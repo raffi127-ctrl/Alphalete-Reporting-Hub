@@ -49,7 +49,7 @@ LEDGER_HEAD = ["Key", "Indeed Account", "Ad Title", "City", "Zip", "Posted", "St
                "Job Key", "Updated",
                "Sent to CL", "FR Booked", "FR Showed", "SR Booked", "SR Showed", "Trn Booked",
                "Trn Showed", "Funnel As Of", "Cost / 2nd Booked", "Cost / New Start Booked",
-               "New Starts / 100 Applicants", "Score"]
+               "New Starts / 100 Applicants", "Score", "2nd Round Score"]
 SL_HISTORY_TAB = "SL History"       # Snapshot | Ad Title | City | Posted | Apps | Removed | Sent to CL | FR B | FR S | SR B | SR S | Trn B | Trn S
 DAILY_HEAD = ["Key", "Date", "Indeed Account", "Ad Title", "City", "Zip", "Impressions", "Clicks",
               "Apply Starts", "Applies", "Spend", "Job Key"]
@@ -65,6 +65,12 @@ DAY_FIELDS = ("impressions", "clicks", "apply_starts", "applies", "spend")
 SCORE_STEPS = (("cl", "apps"), ("frb", "cl"), ("frs", "frb"), ("srb", "frs"),
                ("srs", "srb"), ("tb", "srs"), ("ts", "tb"))
 SCORE_K = 10
+# THE 2ND ROUND SCORE (Carlos 2026-11-30: "lets add in a 2nd round booked
+# score"): the same math stopped at the fourth step -- what it costs this ad
+# to get ONE second round booked. It moves weeks sooner than the Score (a
+# second round is booked days after the apply, a start shows weeks after) and
+# rests on far more people, so it is the early read on a newer ad.
+SR_STEPS = SCORE_STEPS[:4]
 SCORE_MIN_APPLIES = 20              # fewer than this is not a sample
 SCORE_MIN_DAYS = 7                  # a newer ad's applicants have not had time to be interviewed
 SHOW_FROM = "2026-10-17"            # older postings stay in the local file: only part of their life was read
@@ -211,8 +217,8 @@ def funnel_by_posting(history_rows: List[List[str]], nxt_known: Optional[Dict] =
 
 
 def scores(items: List[Dict], today: dt.date) -> Dict:
-    """{id: (new starts per 100 applicants, score)} for the postings that can be
-    scored. items: {"id", "f" (a funnel_by_posting dict), "applies", "spend",
+    """{id: (new starts per 100 applicants, score, 2nd round score)} for the
+    postings that can be scored. items: {"id", "f" (a funnel_by_posting dict), "applies", "spend",
     "posted"}. The pooled rates come from every item with a funnel; a posting
     is scored once it has SCORE_MIN_APPLIES applies and SCORE_MIN_DAYS days."""
     have = [i for i in items if i.get("f") and i["f"].get("apps")]
@@ -226,12 +232,15 @@ def scores(items: List[Dict], today: dt.date) -> Dict:
             continue
         if (i.get("applies") or 0) < SCORE_MIN_APPLIES or age < SCORE_MIN_DAYS:
             continue
-        p = 1.0
+        p, p2 = 1.0, 0.0
         for s, d in SCORE_STEPS:
             done, tried = i["f"].get(s) or 0, i["f"].get(d) or 0
             p *= (min(done, tried) + SCORE_K * pool[s]) / (tried + SCORE_K)
+            if (s, d) == SR_STEPS[-1]:
+                p2 = p                              # the chance an applicant books a second round
         if p > 0 and i.get("spend"):
-            out[i["id"]] = (round(100 * p, 2), round(i["spend"] / (i["applies"] * p), 2))
+            out[i["id"]] = (round(100 * p, 2), round(i["spend"] / (i["applies"] * p), 2),
+                            round(i["spend"] / (i["applies"] * p2), 2) if p2 > 0 else "")
     return out
 
 
@@ -273,7 +282,7 @@ def tables(st: Dict, now: dt.datetime, funnel: Optional[Dict] = None):
                        applies, spend, round(spend / applies, 2) if applies else "",
                        a.get("first") or "", life.get("last_activity") or a.get("last") or "",
                        a.get("spend_days") or 0, p.get("job_key") or "", stamp]
-                      + _funnel_cells(mine(jid, p), spend) + list(sc.get(jid, ("", ""))))
+                      + _funnel_cells(mine(jid, p), spend) + list(sc.get(jid, ("", "", ""))))
     ledger.sort(key=lambda r: (r[5], r[1], r[2]), reverse=True)
     daily = []
     for iso in sorted(st["daily"], reverse=True):
