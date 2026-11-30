@@ -227,6 +227,15 @@ NO_AD_ANSWERS = {
     "2026-11-23|james wright": "Other (no ad)",
     "2026-11-24|reginald snow": "Other (no ad)",
     "2026-11-24|arike abdul": "Other (no ad)",
+    # Jairo, Camila 11/30: his interviewer leaves the Ad blank/"-----". No
+    # city -> city-less threads (Indeed prefix dropped, like Mary Garcia).
+    # Roscoe applied through Handshake, no ad named, and never interviewed
+    # (removed from calendar, declined by email) -> "Other (no ad)" (Eve).
+    "2026-11-20|sophia vazquez": "Junior Marketing Representative",
+    "2026-11-20|tony pi": "AT&T Customer Experience Representative",
+    "2026-11-23|roscoe parrish": "Other (no ad)",
+    "2026-11-25|emanuel hernandez": "Entry Level Assistant Manager",
+    "2026-11-25|dante melendez": "Aptel Flow - Monster",
 }
 # Eve 11/5: a person said this row is someone already on an ad thread under
 # another name: it only comes off the no-ad list, never posted twice.
