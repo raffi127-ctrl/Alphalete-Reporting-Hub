@@ -441,6 +441,9 @@ def _heartbeat(log=print, now: Optional[dt.datetime] = None) -> bool:
         "last_end": st.get("last_end"), "last_result": st.get("last_result"),
         "last_live": st.get("last_live"), "wall_streak": st.get("wall_streak"),
         "sent_today": (st.get("sent_by_day") or {}).get(now.date().isoformat()),
+        # Offices done for today (30 min before their last slot), so the stall
+        # alert does not call a finished day stuck (Raf 23965, 11/30 ~4pm).
+        "past_stop": [o for o in office_ids(rec) if _past_stop(now, o)],
         "log_tail": _log_tail(),
     }
     try:

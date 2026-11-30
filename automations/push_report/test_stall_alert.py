@@ -89,5 +89,24 @@ class Grace(unittest.TestCase):
         self.assertEqual(SA.check(dt.datetime(2026, 11, 30, 6, 0), OFF, {}, H(), {}), [])
 
 
+class PastStop(unittest.TestCase):
+    def test_an_office_done_for_the_day_is_not_stuck(self):
+        st = {}
+        stats = {("raf", "23965"): {"last": NOW, "sent": 93, "end": 33, "walled": False}}
+        SA.check(NOW, [("raf", "23965", "Raf 2nd funnel 23965")], stats, H(), st)
+        later = NOW + dt.timedelta(hours=1)
+        self.assertEqual(SA.check(later, [("raf", "23965", "Raf 2nd funnel 23965")],
+                                  stats, H(past_stop=["23965"]), st), [])
+
+
+    def test_older_computers_not_due_and_no_lock_are_done(self):
+        st = {}
+        stats = {("raf", "23965"): {"last": NOW, "sent": 93, "end": 33, "walled": False}}
+        o = [("raf", "23965", "Raf 2nd funnel 23965")]
+        SA.check(NOW, o, stats, H(), st)
+        self.assertEqual(SA.check(NOW + dt.timedelta(hours=1), o, stats,
+                                  H(due=False), st), [])
+
+
 if __name__ == "__main__":
     unittest.main()

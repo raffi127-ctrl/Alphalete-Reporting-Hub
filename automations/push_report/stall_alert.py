@@ -60,7 +60,9 @@ def collect(rows: List[list], today: str) -> Tuple[dict, dict]:
             health[key] = {"at": _when(r[7]), "due": bool(d.get("due")),
                            "in_window": bool(d.get("in_window")),
                            "lock_min": d.get("lock_min"),
-                           "last_result": d.get("last_result")}
+                           "last_result": d.get("last_result"),
+                           "past_stop": [str(x) for x in (d.get("past_stop") or [])],
+                           "_raw_keys": tuple(d.keys())}
     return stats, health
 
 
@@ -114,6 +116,14 @@ def check(now: dt.datetime, offices: List[Tuple[str, str, str]],
             continue
         s = stats.get((key, office))
         why = ""
+        done_all = (not h.get("due")) and not (h.get("lock_min") or 0)
+        if office in (h.get("past_stop") or []) or (
+                done_all and "past_stop" not in (h.get("_raw_keys") or ())):
+            # Done for the day by its own schedule -- not stuck (Megan's
+            # screenshot, 11/30: "33 waiting, nothing sent" after 23965 stopped).
+            if s:
+                st["sent"], st["day"] = s["sent"], now.date().isoformat()
+            continue
         if now < push_start(now, office) + dt.timedelta(minutes=GRACE_MIN):
             if s:
                 st["sent"], st["day"] = s["sent"], now.date().isoformat()
