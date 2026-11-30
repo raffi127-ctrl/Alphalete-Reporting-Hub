@@ -246,3 +246,19 @@ def cf_requests(sheet_id: int, lay: dict, col: int, last_row0: int,
         return out
     return core.cf_requests(sheet_id, {"header_row": lay["header_row"], "cols": {"pct": col}},
                             last_row0, [])
+
+
+def sort_request(sheet_id: int, lay: dict, col: int, last_row0: int,
+                 width: int) -> Optional[dict]:
+    """Eve 2026-11-30: zips sorted every day by TODAY's Current Penetration
+    Rate, lowest first (what Raf has to look at). Whole rows move, so every
+    day's history stays with its zip; SCI/Office rows sit above and never
+    move. None if the zip rows aren't one solid block (never sort anything
+    else along with them)."""
+    zrows = sorted(set(lay["zips"].values()) | set(range(lay["last_row"] + 1, last_row0 + 1)))
+    if not zrows or zrows != list(range(zrows[0], zrows[-1] + 1)):
+        return None
+    if any(r >= zrows[0] for r in lay["labels"].values()):
+        return None
+    return {"sortRange": {"range": _rng(sheet_id, zrows[0], zrows[-1] + 1, 0, width),
+                          "sortSpecs": [{"dimensionIndex": col, "sortOrder": "ASCENDING"}]}}

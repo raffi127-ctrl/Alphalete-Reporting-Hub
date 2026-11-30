@@ -101,6 +101,17 @@ class Tr(unittest.TestCase):
         self.assertEqual(r[1]["copyPaste"]["source"]["startColumnIndex"], 5)
         self.assertEqual(r[1]["copyPaste"]["destination"]["startColumnIndex"], 2)
 
+    def test_sort_zip_rows_by_today_lowest_first(self):
+        lay = T.layout(tab(["11/30/26"]))
+        r = T.sort_request(1, lay, 2, 6, 5)["sortRange"]
+        self.assertEqual((r["range"]["startRowIndex"], r["range"]["endRowIndex"]), (4, 7))
+        self.assertEqual(r["sortSpecs"], [{"dimensionIndex": 2, "sortOrder": "ASCENDING"}])
+
+    def test_no_sort_when_rows_have_a_gap(self):
+        v = tab(["11/30/26"])
+        v.insert(5, ["notes", "", "", "", ""])
+        self.assertIsNone(T.sort_request(1, T.layout(v), 2, 6, 5))
+
     def test_date_with_weekday(self):
         self.assertEqual(T.parse_date("Mon 11/30/26"), dt.date(2026, 11, 30))
         self.assertEqual(T.parse_date("12/01/26"), dt.date(2026, 12, 1))
