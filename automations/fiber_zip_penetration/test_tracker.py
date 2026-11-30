@@ -30,19 +30,21 @@ LINEUP = [("75001", "Addison, TX", 1000.0), ("75024", "Plano, TX", 2000.0),
 
 class Tr(unittest.TestCase):
     def test_today_group_reused(self):
-        v = tab(["11/30/26", "12/01/26"])
-        lay = T.layout(v)
-        self.assertEqual(T.pick_group(v, lay, dt.date(2026, 12, 1)), (5, False))
+        v = tab(["12/01/26", "11/30/26"])
+        self.assertEqual(T.pick_group(v, T.layout(v), dt.date(2026, 11, 30)), (5, False))
 
-    def test_typo_placeholder_taken_after_last_filled(self):
-        v = tab(["11/30/26", "12/01/26", "01/02/26"], data_in=(2, 5))
-        lay = T.layout(v)
-        self.assertEqual(T.pick_group(v, lay, dt.date(2026, 12, 2)), (8, False))
-
-    def test_new_group_after_last(self):
+    def test_new_day_goes_left(self):
         v = tab(["11/30/26"], data_in=(2,))
-        lay = T.layout(v)
-        self.assertEqual(T.pick_group(v, lay, dt.date(2026, 12, 1)), (5, True))
+        self.assertEqual(T.pick_group(v, T.layout(v), dt.date(2026, 12, 1)), (2, True))
+
+    def test_new_day_copies_subheader_text(self):
+        v = tab(["11/30/26"], data_in=(2,))
+        v.insert(4, ["Zip Code", "", "CPN", "SN", "CS"])
+        w, s = T.plan(v, T.layout(v), dt.date(2026, 12, 1), SCI, OFF, LINEUP)
+        got = {x["range"]: x["values"][0] for x in w}
+        self.assertTrue(s["new"])
+        self.assertEqual(got["C5"], ["CPN", "SN", "CS"])
+        self.assertEqual(got["C1"], ["12/01/2026"])
 
     def test_plan(self):
         v = tab(["11/30/26"])
@@ -71,6 +73,39 @@ class Tr(unittest.TestCase):
         r = C.cf_requests(1, lay, 2, [])
         cols = {q["addConditionalFormatRule"]["rule"]["ranges"][0]["startColumnIndex"] for q in r}
         self.assertEqual(cols, {2, 3})                    # gap colored by the row's rate
+
+    def test_cf_leaves_existing_rule_alone(self):
+        lay = T.layout(tab(["11/30/26"]))
+        raf = {"ranges": [{"startColumnIndex": 2, "endColumnIndex": 3}],
+               "booleanRule": {"condition": {"values": [{"userEnteredValue": "=C3<0.01"}]}}}
+        self.assertEqual(T.cf_requests(1, lay, 2, 6, [raf]), [])
+
+    def test_cf_copies_yesterdays_rules_shifted(self):
+        lay = T.layout(tab(["11/30/26"]))
+        y = {"ranges": [{"sheetId": 1, "startRowIndex": 2, "endRowIndex": 4,
+                         "startColumnIndex": 5, "endColumnIndex": 6},
+                        {"sheetId": 1, "startRowIndex": 5, "endRowIndex": 77,
+                         "startColumnIndex": 5, "endColumnIndex": 6}],
+             "booleanRule": {"condition": {"type": "CUSTOM_FORMULA", "values": [
+                 {"userEnteredValue": "=AND(ISNUMBER($F3),$F3<0.01)"}]}}}
+        r = T.cf_requests(1, lay, 2, 76, [y])
+        rule = r[0]["addConditionalFormatRule"]["rule"]
+        self.assertEqual([g["startColumnIndex"] for g in rule["ranges"]], [2, 2])
+        self.assertEqual([g["startRowIndex"] for g in rule["ranges"]], [2, 5])
+        self.assertEqual(rule["booleanRule"]["condition"]["values"][0]["userEnteredValue"],
+                         "=AND(ISNUMBER($C3),$C3<0.01)")
+
+    def test_insert_then_copy_look(self):
+        r = T.insert_requests(1, 2, 77, [105, 105, 105])
+        self.assertEqual(r[0]["insertDimension"]["range"]["startIndex"], 2)
+        self.assertEqual(r[1]["copyPaste"]["source"]["startColumnIndex"], 5)
+        self.assertEqual(r[1]["copyPaste"]["destination"]["startColumnIndex"], 2)
+
+    def test_date_with_weekday(self):
+        self.assertEqual(T.parse_date("Mon 11/30/26"), dt.date(2026, 11, 30))
+        self.assertEqual(T.parse_date("12/01/26"), dt.date(2026, 12, 1))
+        v = tab(["Tue 12/1/26", "Mon 11/30/26"])
+        self.assertEqual(T.pick_group(v, T.layout(v), dt.date(2026, 12, 1)), (2, False))
 
 
 if __name__ == "__main__":

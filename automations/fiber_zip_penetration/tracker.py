@@ -1,15 +1,17 @@
-"""Raf's 'Zip Code Tracker' tab: one 3-column group per day, newest on the right.
+"""Raf's 'Zip Code Tracker' tab: one 3-column group per day, NEWEST ON THE LEFT.
 
 Raf Loom 2026-11-28 ("Automated Zip Code Penetration Tracker Updates"):
 "an ongoing tracker of the zip codes ... every day that's the next day on here
-... update in the morning before every other thing starts". He built the tab:
+... update in the morning before every other thing starts". He built the tab,
+Eve dressed it up (11/30):
 
-    row 1   (date over each group)    11/30/26          12/01/26 ...
-    row 2   (blank) | (blank)          Current Penetration Rate | Sales Needed
-                                       for 1.5% | Current Sales  (repeats)
+    row 1   Raf Hidalgo's Local Office | <date over each day>
+    row 2   Zip Code Tracker           | Current Penetration Rate | Sales Needed
+                                         for 1.5% | Current Sales   (per day)
     row 3   SCI level
     row 4   Office Level
-    row 5+  City, State | Zip
+    row 5   Zip Code                   | CPN | SN | CS                (sub-header)
+    row 6+  City, State | Zip
 
 Per zip (SCI level numbers, same as his Line Up):
   Current Penetration Rate = Tableau 'Assigned Fiber Lead Penetration'
@@ -18,12 +20,15 @@ Per zip (SCI level numbers, same as his Line Up):
 SCI level row    = those zips added up (pen rate = sales / Tableau leads).
 Office Level row = same zips, from the view switched to 'Office Level'.
 
-Groups are found by the date in row 1, never by column letter. Today's group
-is rewritten if it's there; otherwise Lucy takes the first EMPTY group to the
-right of the last filled one (Raf typed placeholder dates) and stamps today's
-date on it, or adds a new group after the last one (format copied from the
-first group). Zips on his Line Up that aren't on the tracker are added at the
-bottom. Nothing in columns A/B is ever changed, no row or group is ever removed.
+Eve 2026-11-30: "como en todos los reportes de métricas, los días nuevos se
+agregan a la izquierda y a la derecha va quedando el histórico". So a new day =
+3 columns INSERTED in front of the newest day (history shifts right), with the
+newest day's look copied onto them: formats, sub-header text (CPN/SN/CS) and
+the % color rules. Lucy never restyles the tab -- whatever look Raf/Eve give
+the newest day is what tomorrow gets. A day already there (by the date in
+row 1, never by column letter) is just rewritten. Zips on his Line Up that
+aren't on the tracker are added at the bottom. Nothing in columns A/B is ever
+changed, no row or day is ever removed.
 """
 from __future__ import annotations
 
@@ -39,7 +44,9 @@ SCI, OFFICE = "sci level", "office level"
 
 
 def parse_date(s: str) -> Optional[dt.date]:
-    m = re.match(r"^\s*(\d{1,2})/(\d{1,2})/(\d{2}|\d{4})\s*$", str(s or ""))
+    # 'Mon 11/30/26' or plain '11/30/26'
+    m = re.match(r"^\s*(?:[A-Za-z]{3,9}\.?,?\s+)?(\d{1,2})/(\d{1,2})/(\d{2}|\d{4})\s*$",
+                 str(s or ""))
     if not m:
         return None
     y = int(m.group(3))
@@ -50,7 +57,7 @@ def parse_date(s: str) -> Optional[dt.date]:
 
 
 def layout(values: List[List[str]]) -> Optional[dict]:
-    """Header row = the one with 'Current Penetration Rate'; groups start at
+    """Header row = the one with 'Current Penetration Rate'; days start at
     each of those cells; label rows by column A; zip rows by column B."""
     for hr, row in enumerate(values[:6]):
         groups = [c for c, x in enumerate(row) if norm(x) == norm(HEADERS[0])]
@@ -70,28 +77,16 @@ def layout(values: List[List[str]]) -> Optional[dict]:
     return None
 
 
-def _filled(values: List[List[str]], lay: dict, c: int) -> bool:
-    for r in range(lay["header_row"] + 1, len(values)):
-        if any(str(x).strip() for x in values[r][c:c + W]):
-            return True
-    return False
-
-
 def pick_group(values: List[List[str]], lay: dict, today: dt.date) -> Tuple[int, bool]:
-    """(column, is_new). Today's date wins; else the first empty group right of
-    the last filled one; else a new group after the last."""
+    """(column, is_new). A day already dated today is rewritten in place;
+    otherwise a new day goes in at the leftmost day's column (inserted)."""
     date_row = lay["header_row"] - 1
-    groups = lay["groups"]
     if date_row >= 0:
-        for c in groups:
+        for c in lay["groups"]:
             v = values[date_row][c] if c < len(values[date_row]) else ""
             if parse_date(v) == today:
                 return c, False
-    filled = [c for c in groups if _filled(values, lay, c)]
-    after = [c for c in groups if not filled or c > max(filled)]
-    if after:
-        return after[0], False
-    return groups[-1] + W, True
+    return lay["groups"][0], True
 
 
 def _pct(sales: float, leads: float) -> str:
@@ -118,7 +113,8 @@ def rollup(zips: List[str], data: Dict[str, dict], doors: Dict[str, float]) -> L
 def plan(values: List[List[str]], lay: dict, today: dt.date, sci: Dict[str, dict],
          office: Optional[Dict[str, dict]], lineup: List[Tuple[str, str, float]]
          ) -> Tuple[List[dict], dict]:
-    """Cell writes for today's group (+ new zip rows at the bottom).
+    """Cell writes for today's day (+ new zip rows at the bottom), in the
+    coordinates AFTER a new day's columns are inserted (rows never move).
     lineup = [(zip, 'City, ST', fiber doors)] from Raf's Line Up zip table."""
     col, is_new = pick_group(values, lay, today)
     doors = {z: d for z, _, d in lineup}
@@ -136,6 +132,14 @@ def plan(values: List[List[str]], lay: dict, today: dt.date, sci: Dict[str, dict
     if hr >= 1:
         writes.append({"range": a1(hr - 1, col), "values": [[today.strftime("%m/%d/%Y")]]})
     writes.append({"range": a1(hr, col), "values": [HEADERS]})
+    if is_new:
+        # Text rows that aren't data (Eve's 'CPN | SN | CS' sub-header): same
+        # text as the day that was newest until now.
+        skip = set(lay["labels"].values()) | set(lay["zips"].values())
+        for r in range(hr + 1, lay["last_row"] + 1):
+            cells = (values[r] + [""] * (col + W))[col:col + W]
+            if r not in skip and any(str(x).strip() for x in cells):
+                writes.append({"range": a1(r, col), "values": [cells]})
     tz = list(rows)
     if SCI in lay["labels"]:
         writes.append({"range": a1(lay["labels"][SCI], col),
@@ -176,13 +180,69 @@ def lineup_rows(values: List[List[str]]) -> List[Tuple[str, str, float]]:
     return out
 
 
-def format_requests(sheet_id: int, lay: dict, col: int, last_row0: int) -> List[dict]:
-    """New group: copy the first group's look (date, headers, borders) onto it."""
-    src = lay["groups"][0]
-    top = max(lay["header_row"] - 1, 0)
-    return [{"copyPaste": {
-        "source": {"sheetId": sheet_id, "startRowIndex": top, "endRowIndex": last_row0 + 1,
-                   "startColumnIndex": src, "endColumnIndex": src + W},
-        "destination": {"sheetId": sheet_id, "startRowIndex": top, "endRowIndex": last_row0 + 1,
-                        "startColumnIndex": col, "endColumnIndex": col + W},
-        "pasteType": "PASTE_FORMAT"}}]
+def _rng(sid: int, r1: int, r2: int, c1: int, c2: int) -> dict:
+    return {"sheetId": sid, "startRowIndex": r1, "endRowIndex": r2,
+            "startColumnIndex": c1, "endColumnIndex": c2}
+
+
+def insert_requests(sheet_id: int, col: int, rows: int, widths: List[int]) -> List[dict]:
+    """New day: insert W columns at `col` (history shifts right), then give
+    them the look of the day now sitting at col+W -- formats incl. merges and
+    borders, and the same column widths."""
+    out = [{"insertDimension": {"range": {"sheetId": sheet_id, "dimension": "COLUMNS",
+                                          "startIndex": col, "endIndex": col + W},
+                                "inheritFromBefore": False}},
+           {"copyPaste": {"source": _rng(sheet_id, 0, rows, col + W, col + 2 * W),
+                          "destination": _rng(sheet_id, 0, rows, col, col + W),
+                          "pasteType": "PASTE_FORMAT"}}]
+    for k, px in enumerate(widths[:W]):
+        if px:
+            out.append({"updateDimensionProperties": {
+                "range": {"sheetId": sheet_id, "dimension": "COLUMNS",
+                          "startIndex": col + k, "endIndex": col + k + 1},
+                "properties": {"pixelSize": px}, "fields": "pixelSize"}})
+    return out
+
+
+def col_letter(c: int) -> str:
+    return re.sub(r"\d+$", "", a1(0, c))
+
+
+def _covers(cf: dict, col: int) -> bool:
+    return any(g.get("startColumnIndex", 0) <= col < g.get("endColumnIndex", 10 ** 6)
+               for g in cf.get("ranges", []))
+
+
+def cf_requests(sheet_id: int, lay: dict, col: int, last_row0: int,
+                existing: List[dict]) -> List[dict]:
+    """Color rules for today's day. Rules already covering its % column
+    (Raf's/Eve's, or carried over by the format copy) are left exactly as
+    they are. If there are none, copy the rules of the previous day (now at
+    col+W) shifted onto today's columns; if that day has none either, add
+    the standard red/yellow/green."""
+    from automations.fiber_zip_penetration import core
+    if any(_covers(cf, col) for cf in existing):
+        return []
+    src = range(col + W, col + 2 * W)
+    shift = {col_letter(c): col_letter(c - W) for c in src}
+    ref = re.compile(r"(?<![A-Za-z])(\$?)([A-Z]{1,3})(\$?\d+)")
+    out = []
+    for cf in existing:
+        rngs = cf.get("ranges", [])
+        if not rngs or not all(g.get("startColumnIndex", -1) in src
+                               and g.get("endColumnIndex", 10 ** 6) <= src.stop for g in rngs):
+            continue
+        rule = {k: v for k, v in cf.items() if k != "ranges"}
+        rule["ranges"] = [dict(g, startColumnIndex=g["startColumnIndex"] - W,
+                               endColumnIndex=g["endColumnIndex"] - W) for g in rngs]
+        cond = rule.get("booleanRule", {}).get("condition", {})
+        for v in cond.get("values", []):
+            if "userEnteredValue" in v:
+                v["userEnteredValue"] = ref.sub(
+                    lambda m: m.group(1) + shift.get(m.group(2), m.group(2)) + m.group(3),
+                    v["userEnteredValue"])
+        out.append({"addConditionalFormatRule": {"index": len(out), "rule": rule}})
+    if out:
+        return out
+    return core.cf_requests(sheet_id, {"header_row": lay["header_row"], "cols": {"pct": col}},
+                            last_row0, [])

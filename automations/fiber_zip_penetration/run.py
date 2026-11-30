@@ -217,14 +217,21 @@ def fill_tracker(o: dict, data: dict, office: dict, today: dt.date, dry_run: boo
     if dry_run:
         print("      (dry run: %d ranges not written)" % len(writes))
         return True
-    need_cols = s["col"] + tracker.W
-    if ws.col_count < need_cols:
-        ws.add_cols(need_cols - ws.col_count)
     if ws.row_count < s["last_row"] + 1:
         ws.add_rows(s["last_row"] + 1 - ws.row_count)
+    need_cols = max(len(r) for r in values) + (tracker.W if s["new"] else 0)
     reqs = []
     if s["new"]:
-        reqs += tracker.format_requests(ws.id, lay, s["col"], lay["last_row"])
+        # Newest day on the left: 3 columns inserted in front of yesterday,
+        # yesterday's look (formats, widths) copied onto them.
+        m = sh.fetch_sheet_metadata(params={
+            "ranges": ["'%s'!%s:%s" % (o["tab"].replace("'", "''"),
+                                       tracker.col_letter(s["col"]),
+                                       tracker.col_letter(s["col"] + tracker.W - 1))],
+            "includeGridData": "true", "fields": "sheets(data(columnMetadata(pixelSize)))"})
+        cm = m["sheets"][0]["data"][0].get("columnMetadata", [])
+        reqs += tracker.insert_requests(ws.id, s["col"], s["last_row"] + 1,
+                                        [x.get("pixelSize") for x in cm])
     if s["added"]:   # new zip rows look like the row above them
         reqs.append({"copyPaste": {
             "source": {"sheetId": ws.id, "startRowIndex": lay["last_row"],
@@ -242,10 +249,11 @@ def fill_tracker(o: dict, data: dict, office: dict, today: dt.date, dry_run: boo
     meta = sh.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),conditionalFormats)"})
     existing = next((x.get("conditionalFormats", []) for x in meta["sheets"]
                      if x["properties"]["sheetId"] == ws.id), [])
-    cf = core.cf_requests(ws.id, {"header_row": lay["header_row"], "cols": {"pct": s["col"]}},
-                          s["last_row"], existing)
-    sh.batch_update({"requests": cf})
-    print("      wrote %d ranges + colors" % len(writes))
+    reqs = tracker.cf_requests(ws.id, lay, s["col"], s["last_row"], existing)
+    if reqs:
+        sh.batch_update({"requests": reqs})
+    print("      wrote %d ranges%s" % (len(writes), ", %d color rules added" % len(reqs)
+                                       if reqs else ", color rules already there"))
     return True
 
 
