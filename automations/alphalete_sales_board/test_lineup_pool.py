@@ -79,6 +79,16 @@ class Pool(unittest.TestCase):
         self.assertTrue(log)
 
 
+class Stf(unittest.TestCase):
+    def test_stf_goes_under_the_typed_ones(self):
+        lu = [r + [""] for r in lineup()]
+        lu[2][-1] = "STF"
+        lu[3][-1] = "Pranish Shrestha"
+        marks = P.todays_marks(board(mon=("", "", "STF")), MON)
+        writes, _, _ = P.plan(lu, marks, {"written": []}, MON)
+        self.assertEqual(writes, [("F5", "Zyon Wells")])
+
+
 class Skip(unittest.TestCase):
     NOW = dt.datetime(2026, 11, 30, 9, 0)
 

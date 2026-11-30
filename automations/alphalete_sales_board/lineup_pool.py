@@ -40,7 +40,9 @@ STATE_FILE = Path.home() / ".config" / "recruiting-report" / "alphalete_lineup_p
 FULL_EVERY = dt.timedelta(hours=1)
 POOL_LABEL = "rep names from"
 # Roll Call word -> Line Up column header; keep = stays after the day is over
-TARGETS = {"OFF": ("OFF", False), "T": ("Terminated", True)}
+# STF too (11/30): people type STF names by hand on the Line Up, so its column
+# can't hold a formula either -- same option A as OFF.
+TARGETS = {"OFF": ("OFF", False), "T": ("Terminated", True), "STF": ("STF", False)}
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
