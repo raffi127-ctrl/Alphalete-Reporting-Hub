@@ -4,12 +4,15 @@ and two tabs in the Vantura Master Sales Board workbook.
   'Ad Ledger'  one row per posting -- lifetime numbers, straight from Indeed
   'Ad Daily'   one row per posting per day
 
-KEY (column A of both): "title|zip|posted", the title squeezed to lower-case
-letters and digits -- e.g. "verizonsalesrepresentative|76065|2026-11-27". A
-sheet formula rebuilds it from a row of 'carlos' live ads':
-  LOWER(REGEXREPLACE(F,"[^A-Za-z0-9]",""))&"|"&REGEXEXTRACT(I,"\\d{5}$")&"|"&TEXT(INT(B),"yyyy-mm-dd")
+KEY (column A of both): "title|zip|posted|account", title and account
+squeezed to lower-case letters and digits -- e.g.
+"verizonsalesrepresentative|76065|2026-11-27|peaksalesstrategies". A sheet
+formula rebuilds it from a row of 'carlos' live ads':
+  LOWER(REGEXREPLACE(F,"[^A-Za-z0-9]",""))&"|"&REGEXEXTRACT(I,"\\d{5}$")&"|"&TEXT(INT(B),"yyyy-mm-dd")&"|"&LOWER(REGEXREPLACE(D,"[^A-Za-z0-9]",""))
 so the tracker and the board join on it whatever the title's spacing or
-dashes. A repost has a new posted date, so it is a different key: versions
+dashes. (The tracker's account names are the Octo profile titles, with
+ACCOUNT_ALIASES applied -- a tracker row whose account is spelled another way
+simply shows no Ad Spend, which is visible; a shared key would be silent.) A repost has a new posted date, so it is a different key: versions
 never collide. Postings that never ran (no impressions, no applies, no
 spend) are left out.
 
@@ -89,7 +92,12 @@ def squeeze(title) -> str:
 
 
 def key_of(p: Dict) -> str:
-    return "%s|%s|%s" % (squeeze(p.get("title")), p.get("zip") or p.get("city") or "", p.get("posted") or "")
+    """title|zip|posted|account, title and account squeezed. The account is in
+    it because two accounts DID post the same ad in the same zip on the same
+    day (Pinnacle and Iron, Dallas 75217, 2026-10-20) and one key would have
+    handed the tracker the wrong account's spend."""
+    return "%s|%s|%s|%s" % (squeeze(p.get("title")), p.get("zip") or p.get("city") or "",
+                            p.get("posted") or "", squeeze(p.get("account")))
 
 
 def ran(p: Dict) -> bool:
@@ -198,6 +206,16 @@ def tables(st: Dict, now: dt.datetime, funnel: Optional[Dict] = None):
             a["first"], a["last"] = min(a["first"], iso), max(a["last"], iso)
             a["spend_days"] += 1 if v[4] else 0
     stamp = now.strftime("%Y-%m-%d %H:%M")
+    # 'SL History' knows title + city + posted date, not the account. When two
+    # accounts share all three, the funnel goes to the posting with the most
+    # applies and the other's funnel cells stay blank (never shown twice).
+    fkey = lambda p: (squeeze(p.get("title")), _city(p).lower(), p.get("posted") or "")   # noqa: E731
+    owner: Dict = {}
+    for jid, p in posts.items():
+        if ran(p) and (p.get("posted") or "") >= SHOW_FROM:
+            n = (p.get("life") or {}).get("applies") or p.get("applicants") or 0
+            if fkey(p) not in owner or n > owner[fkey(p)][0]:
+                owner[fkey(p)] = (n, jid)
     ledger = []
     for jid, p in posts.items():
         if not ran(p) or (p.get("posted") or "") < SHOW_FROM:
@@ -212,8 +230,8 @@ def tables(st: Dict, now: dt.datetime, funnel: Optional[Dict] = None):
                        applies, spend, round(spend / applies, 2) if applies else "",
                        a.get("first") or "", life.get("last_activity") or a.get("last") or "",
                        a.get("spend_days") or 0, p.get("job_key") or "", stamp]
-                      + _funnel_cells((funnel or {}).get((squeeze(p.get("title")), _city(p).lower(),
-                                                          p.get("posted") or "")), spend))
+                      + _funnel_cells((funnel or {}).get(fkey(p)) if owner.get(fkey(p), (0, ""))[1] == jid
+                                      else None, spend))
     ledger.sort(key=lambda r: (r[5], r[1], r[2]), reverse=True)
     daily = []
     for iso in sorted(st["daily"], reverse=True):

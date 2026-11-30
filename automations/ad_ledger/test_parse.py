@@ -72,12 +72,34 @@ class Ledger(unittest.TestCase):
                             final_before=today - dt.timedelta(days=1))
         ledger, daily = store.tables(st, dt.datetime(2026, 11, 29, 20, 0))
         keys = [r[0] for r in ledger[1:]]
-        self.assertEqual(keys, ["verizonsalesrepresentative|76109|2026-11-27",
-                                "verizonsalesrepresentative|76109|2026-11-04"])
+        self.assertEqual(keys, ["verizonsalesrepresentative|76109|2026-11-27|peaksalesstrategies",
+                                "verizonsalesrepresentative|76109|2026-11-04|peaksalesstrategies"])
         self.assertEqual([r[14] for r in ledger[1:]], [142.21, 1329.95])
         self.assertEqual(daily[1][:2] + daily[1][9:11],
-                         ["verizonsalesrepresentative|76109|2026-11-27", "2026-11-28", 7, 34.09])
+                         ["verizonsalesrepresentative|76109|2026-11-27|peaksalesstrategies", "2026-11-28", 7, 34.09])
         self.assertEqual(st["days_done"]["Peak Sales Strategies"], [])      # yesterday is not final yet
+
+    def test_two_accounts_same_ad_same_zip_same_day_stay_apart(self):
+        """Pinnacle and Iron, Dallas 75217, 10/20: two keys, and the funnel
+        (which SL History files without an account) goes to one of them only."""
+        st = {"postings": {}, "daily": {}, "days_done": {}}
+        cells = list(CELLS)
+        cells[2] = "Verizon Retail Associate (Bilingual Spanish Required) Dallas, TX 75217 Dallas, TX 75217"
+        cells[5] = "5 weeks ago October 20, 2026"
+        today = dt.date(2026, 11, 29)
+        for acct, jid, spend, applies in (("Iron Sales Group", "IRON", 968.78, 77),
+                                          ("Pinnacle Growth Acquisitions", "PIN", 102.94, 8)):
+            wide = indeed.parse_report(_payload(_edge(jid, "Verizon Retail Associate (Bilingual Spanish Required)",
+                                                      "Dallas", "2026-10-20", spend, applies)))
+            store.merge_account(st, acct, [indeed.parse_job_row(jid, cells)], wide, {}, today, final_before=today)
+        f = {("verizonretailassociatebilingualspanishrequired", "dallas", "2026-10-20"):
+             {"as_of": "2026-11-23", "cl": 70, "frb": 30, "frs": 12, "srb": 4, "srs": 2, "tb": 2, "ts": 1}}
+        ledger, _ = store.tables(st, dt.datetime(2026, 11, 29), f)
+        by = {r[1]: r for r in ledger[1:]}
+        self.assertEqual(len({r[0] for r in ledger[1:]}), 2)                       # two different keys
+        self.assertEqual(by["Iron Sales Group"][24], 4)                           # SR Booked on the big one
+        self.assertEqual(by["Pinnacle Growth Acquisitions"][24], "")              # and not copied onto the other
+        self.assertEqual(by["Iron Sales Group"][14], 968.78)
 
     def test_yesterday_is_marked_done_only_once_it_is_final(self):
         st = {"postings": {}, "daily": {}, "days_done": {}}

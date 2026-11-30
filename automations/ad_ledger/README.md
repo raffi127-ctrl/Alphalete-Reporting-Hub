@@ -25,7 +25,8 @@ The jobs list also shows a "$ total" per ad. It is **month-to-date** (the job
 page labels it "November 1 – Today"), so it is never used.
 
 **A repost is a new posting.** Indeed gives it a new id and a new posted date;
-the ledger key is `title|zip|posted date`, so versions never share a row. An
+the ledger key is `title|zip|posted date|account`, so versions never share a row
+(and neither do two accounts that post the same ad on the same day). An
 ad that is paused, held for billing, or closed and reopened keeps its id: the
 days it was dark simply show $0 and no applies — nothing has to be subtracted.
 
