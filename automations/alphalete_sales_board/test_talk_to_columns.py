@@ -196,7 +196,7 @@ class DayWorked(unittest.TestCase):
     EXPR = T.day_worked_expr(31, 36, 41, 7)          # AE apps, AJ tk, AO roll
 
     def test_the_roll_call_letters_that_are_out(self):
-        for letter in ('"X"', '"T"'):
+        for letter in ('"X"', '"T"', '"O-NA"'):
             self.assertIn('%s7=%s' % ("AE", letter), self.EXPR)
 
     def test_a_day_still_ahead_needs_a_trace_to_count(self):

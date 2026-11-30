@@ -325,7 +325,9 @@ def day_worked_expr(apps_col: int, tk_col: int, rc_col: int, row: int) -> str:
     an untouched day's TK is a `SUMIF` reading 0 rather than a blank, and
     "not empty" would count Thursday as a working day all week.
     """
-    return ('IF(OR({a}{r}="X",{a}{r}="T",{a}{r}=""),0,'
+    # O-NA (Raf 2026-11-30): the Apps cell shows the word itself now, and an
+    # O-NA day is a day out -- same as X.
+    return ('IF(OR({a}{r}="X",{a}{r}="T",{a}{r}="O-NA",{a}{r}=""),0,'
             'IF(OR({c}{r}<>"",N({k}{r})>0,{a}{r}<>0),1,0))').format(
         a=_col_letter(apps_col), k=_col_letter(tk_col),
         c=_col_letter(rc_col), r=row)
@@ -855,7 +857,7 @@ def team_totals(ss, ws, apply: bool = False) -> int:
 
     # The array form of `week_formulas.days`: out that day, AND the day happened.
     span = "+".join(
-        '({a}<>"X")*({a}<>"T")*({a}<>"")*(({c}<>"")+({k}<>"")*({k}<>0)+({a}<>0)>0)'
+        '({a}<>"X")*({a}<>"T")*({a}<>"O-NA")*({a}<>"")*(({c}<>"")+({k}<>"")*({k}<>0)+({a}<>0)>0)'
         .format(a=_rng(b[0]), k=_rng(sub_col(grid, b, ANCHOR)),
                 c=_rng(sub_col(grid, b, ROLL_CALL)))
         for b in work)

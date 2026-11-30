@@ -63,7 +63,7 @@ def days_and_talk(grid) -> dict:
             tk = _cell(grid, r, sub_col(grid, b, ANCHOR) or b[0])
             rc_col = sub_col(grid, b, ROLL_CALL)
             rc = _cell(grid, r, rc_col) if rc_col else ""
-            if apps in ("X", "T", ""):
+            if apps in ("X", "T", "O-NA", ""):
                 continue
             if rc or tk or apps not in ("0", "0.00"):
                 days += 1
