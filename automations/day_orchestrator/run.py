@@ -723,7 +723,7 @@ def _attempt_report_inner(ds, r, rs, target, *, dry_run, simulate) -> str:
     # job on this box and it holds no browser profile, so "a copy is running"
     # is not a collision (see registry.Report.duplicate_guard).
     if not (dry_run or simulate) and getattr(r, "duplicate_guard", True):
-        busy = _already_running(r.command[0])
+        busy = _busy_copies(r)
         if busy:
             ds.set(r.report_id, state.STILL_TRYING,
                    reason=("not launched — already running here (pid {}); "
@@ -1375,6 +1375,20 @@ def _already_running(module: str) -> list:
     return proc_guard.running_pids(module)
 
 
+def _busy_copies(r) -> list:
+    """PIDs of copies of `r`'s module that would really collide with it: what
+    _already_running finds, minus the sibling jobs the report names in
+    `duplicate_guard_ignore_args` (cancel_feedback's 10-minute reply
+    collector). A report that names none gets _already_running's answer
+    untouched. See proc_guard.drop_sibling_jobs."""
+    busy = _already_running(r.command[0])
+    ignore = getattr(r, "duplicate_guard_ignore_args", None) or ()
+    if not busy or not ignore:
+        return busy
+    from automations.day_orchestrator import proc_guard
+    return proc_guard.drop_sibling_jobs(r.command[0], busy, ignore)
+
+
 # Every persistent Chrome profile a scheduled browser report can leave an
 # orphan on. unstick_profile() defaults to '.browser_profile' alone, so every
 # guard below used to skip '.appstream_profile' even though they are all gated
@@ -1432,7 +1446,7 @@ def _run_report(r, target, *, dry_run, simulate, args_override=None):
     # 2026-09-01 — it cleared the pre-launch check at 08:54:53 and lost to an
     # approval-checker tick that started in the 3 seconds before this line.
     if getattr(r, "duplicate_guard", True):
-        busy = _already_running(r.command[0])
+        busy = _busy_copies(r)
         if busy:
             # The module plus the running copy's args — on a multi-tenant module
             # the holder is often a SIBLING report, and "already running" without
@@ -2142,7 +2156,7 @@ def _retry_incomplete_parts(ds, todays, target, *, dry_run, simulate):
         # 25-min pass tries again once the module is free. Mirrors what
         # _attempt_report_inner already does for the scheduled path.
         if getattr(r, "duplicate_guard", True):
-            busy = _already_running(r.command[0])
+            busy = _busy_copies(r)
             if busy:
                 from automations.day_orchestrator import proc_guard
                 who = (proc_guard.describe(r.command[0], busy)

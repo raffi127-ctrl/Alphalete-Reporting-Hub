@@ -136,6 +136,46 @@ def describe(module: str, pids=None) -> str:
     return ", ".join(bits)
 
 
+def drop_sibling_jobs(module: str, pids, ignore_args) -> List[str]:
+    """`pids` minus every copy of `module` whose arguments carry one of
+    `ignore_args` — a DIFFERENT job that happens to share the module.
+
+    WHY (2026-11-30). cancel_feedback's daily send and its every-10-minute
+    reply collector (deploy/cancel_feedback_collect_10min.sh) both run
+    `automations.cancel_feedback.run`; only `--collect-responses` tells them
+    apart. Lucy 4's long pass reached the send once, at 14:11:04, while the
+    14:10 collector tick was alive, so the guard deferred it, the backstop
+    retired it MISSED, and nobody was texted that day. The collector opens no
+    browser, so it cannot collide with the send. `duplicate_guard: false`
+    would be wrong here: the SEND does drive Tableau, and two sends must still
+    stand each other down. So the report names the sibling's flag instead
+    (`duplicate_guard_ignore_args` in schedule_config.json).
+
+    Only an exact argument match drops a pid. ps unable to answer keeps it
+    (can't tell → still busy, same rule as _is_python_process); a process that
+    is already gone is dropped. Never raises."""
+    ignore = {a for a in (ignore_args or ()) if a}
+    pids = list(pids or ())
+    if not ignore or not pids:
+        return pids
+    keep = []
+    for pid in pids:
+        line = _ps_command(pid)
+        if line is None:
+            keep.append(pid)       # can't tell → treat it as busy
+            continue
+        if not line:
+            continue               # exited between pgrep and here
+        try:
+            args = set(_args_after(module, line).split())
+        except Exception:  # noqa: BLE001 — a guard must never raise
+            keep.append(pid)
+            continue
+        if not (args & ignore):
+            keep.append(pid)
+    return keep
+
+
 def running_pids(module: str) -> List[str]:
     """PIDs on this machine already running `python -m <module>`.
 

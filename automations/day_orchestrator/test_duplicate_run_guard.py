@@ -611,3 +611,76 @@ class SharedModuleOptOut(_GuardBase):
         # board_emails.review_gate (--board headcount) as the watcher.
         self.assertEqual(off, ["country_sales_board_email",
                                "org_active_headcount_email"])
+
+
+class SiblingJobIgnored(_GuardBase):
+    """`duplicate_guard_ignore_args` — the guard stays on, but a running copy
+    of the module carrying a sibling job's flag does not block the report.
+
+    WHY (2026-11-30). cancel_feedback's daily send and its 10-minute reply
+    collector both run automations.cancel_feedback.run; only
+    `--collect-responses` tells them apart. Lucy 4 reached the send once, at
+    14:11:04, during the 14:10 collector tick: deferred, then retired MISSED by
+    the backstop, and nobody was texted that day."""
+
+    CF = "automations.cancel_feedback.run"
+
+    def _send(self):
+        r = _Report(report_id="cancel_feedback", command=[self.CF],
+                    base_args=["--scope", "full", "--live"])
+        r.duplicate_guard_ignore_args = ["--collect-responses"]
+        return r
+
+    def _ps(self, table):
+        self._p(mock.patch.object(proc_guard, "_ps_command",
+                                  lambda pid: table.get(pid)))
+
+    def test_the_collector_tick_does_not_defer_the_send(self):
+        self._busy(["80182"])
+        self._ps({"80182": ".venv/bin/python -m " + self.CF
+                  + " --collect-responses --live"})
+        r = self._send()
+        ds, rs = self._fresh(r)
+        outcome = R._attempt_report(ds, r, rs, TARGET, dry_run=False,
+                                    simulate=False)
+        self.assertEqual(outcome, "done")
+        self.assertEqual(self.runs, ["cancel_feedback"])
+
+    def test_a_second_send_still_defers(self):
+        """The send drives Tableau: two sends must still stand down."""
+        self._busy(["555"])
+        self._ps({"555": ".venv/bin/python -m " + self.CF
+                  + " --scope full --live"})
+        r = self._send()
+        ds, rs = self._fresh(r)
+        outcome = R._attempt_report(ds, r, rs, TARGET, dry_run=False,
+                                    simulate=False)
+        self.assertEqual(outcome, "deferred")
+        self.assertEqual(self.runs, [])
+
+    def test_ps_that_cannot_answer_keeps_the_copy_busy(self):
+        self._ps({})                                   # get() → None
+        self.assertEqual(
+            proc_guard.drop_sibling_jobs(self.CF, ["7"], ["--collect-responses"]),
+            ["7"])
+
+    def test_a_gone_process_is_dropped(self):
+        self._ps({"7": ""})
+        self.assertEqual(
+            proc_guard.drop_sibling_jobs(self.CF, ["7"], ["--collect-responses"]),
+            [])
+
+    def test_a_flag_that_only_starts_the_same_is_not_a_match(self):
+        self._ps({"7": "python -m " + self.CF + " --collect-responses-v2"})
+        self.assertEqual(
+            proc_guard.drop_sibling_jobs(self.CF, ["7"], ["--collect-responses"]),
+            ["7"])
+
+    def test_the_live_config_names_the_collector_flag(self):
+        from automations.day_orchestrator import registry
+        cfg = registry.load_config()
+        rep = cfg.reports["cancel_feedback"]
+        self.assertTrue(rep.duplicate_guard)
+        self.assertEqual(rep.duplicate_guard_ignore_args,
+                         ["--collect-responses"])
+

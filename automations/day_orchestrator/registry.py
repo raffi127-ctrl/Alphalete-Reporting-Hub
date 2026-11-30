@@ -79,6 +79,15 @@ class Report:
     # 3-second race to a --check tick and the review link never went up.
     # review_gate opens no browser at all: it reads the Sheet over OAuth and
     # exports PDFs.
+    duplicate_guard_ignore_args: List[str] = field(default_factory=list)
+    # The middle ground between the two: the guard stays ON, but a running copy
+    # of the module whose arguments carry one of these flags is a SIBLING job,
+    # not this report, and does not block it. For a report that drives a browser
+    # (so two of IT must still stand each other down) while a browser-less job
+    # on the same box shares its module. cancel_feedback is the case
+    # (2026-11-30): its 10-min reply collector runs the same module with
+    # --collect-responses, and one collector tick cost the day's send. See
+    # proc_guard.drop_sibling_jobs.
     scoped_rerun_cmd: Optional[str] = None
     # SURGICAL re-run prefix for a report whose INCOMPLETE misses are named UNITS
     # (owners / ICDs) rather than the whole report — e.g. "lucy focus_owner". When
@@ -127,6 +136,8 @@ def _build_report(rid: str, r: dict) -> Report:
         machine=r.get("machine", DEFAULT_MACHINE),
         order=r.get("order"),
         duplicate_guard=bool(r.get("duplicate_guard", True)),
+        duplicate_guard_ignore_args=[
+            str(a) for a in (r.get("duplicate_guard_ignore_args") or []) if a],
         scoped_rerun_cmd=r.get("scoped_rerun_cmd"),
         start_on_time=bool(cad.get("start_on_time", False)),
     )

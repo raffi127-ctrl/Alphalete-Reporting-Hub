@@ -387,6 +387,10 @@
   "cancel_feedback": {
    "on_scheduler": true,
    "machine": "Lucy 4",
+   "duplicate_guard_ignore_args": [
+    "--collect-responses"
+   ],
+   "_duplicate_guard_note": "2026-11-30: the daily send never launched. Lucy 4's pass reached it once, at 14:11:04, while the 14:10 tick of the reply collector (com.alphalete.cancel-feedback-collect, every 10 min, same module + --collect-responses) was alive; the guard read that as 'a copy is already running', deferred it, and the 14:00 backstop retired it MISSED. The collector opens no browser, so it cannot collide with the send; a copy carrying --collect-responses no longer blocks it. The guard stays on for a second SEND (that one drives Tableau). See proc_guard.drop_sibling_jobs.",
    "_note": "Texts yesterday's cancelled/disconnected customers across Raf's whole captainship (same rows as the #alphalete-sales daily cancels/disconnects) asking for written feedback, from Dylan's RC line 214-845-6450; logs every outreach + reply + opt-out to the 'Cancel Feedback' tabs on Raf's all-in-one sheet. Guards: once-per-customer, STOP opt-outs, 8am-9pm quiet hours. Needs cancel-feedback-rc-creds.json on this box. Went live 2026-11-18 (Dylan) after validating on 2026-11-14's batch.",
    "display_name": "Cancel/Disconnect Feedback Outreach",
    "source_type": "tableau",

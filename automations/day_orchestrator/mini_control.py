@@ -962,6 +962,13 @@ def _action_rerun(args: str) -> tuple[bool, str]:
     # morning (country_sales_board_email vs the 15-minute approval checker,
     # Eve 2026-09-01). See registry.Report.duplicate_guard.
     busy = _running_pids(r.command[0]) if getattr(r, "duplicate_guard", True) else []
+    if busy and getattr(r, "duplicate_guard_ignore_args", None):
+        # A sibling job sharing the module (cancel_feedback's 10-min reply
+        # collector) is not a second copy of this report. See
+        # registry.Report.duplicate_guard_ignore_args.
+        from automations.day_orchestrator import proc_guard
+        busy = proc_guard.drop_sibling_jobs(r.command[0], busy,
+                                            r.duplicate_guard_ignore_args)
     if busy:
         # Name the MODULE and the running copy's own args, never this report, as
         # though it were the thing running. The guard keys on the module, and a
