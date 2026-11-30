@@ -64,14 +64,19 @@ def _header_text(title: str, day: dt.date) -> str:
 
 def post_office(profile: Dict[str, str], day: dt.date,
                 missing: List[Dict[str, str]], total: int,
-                *, dry_run: bool, cancel_map: dict = None, log=print) -> str:
+                *, dry_run: bool, cancel_map: dict = None, test: bool = False,
+                log=print) -> str:
     """Header + threaded reply to one office's channel. Returns a status word.
     Same-workspace offices go through slack_metrics_post (default AO token); an
     office in another workspace (Trang → FRESH SUCCESS) posts with its own bot
-    token, the same file office_metrics uses."""
+    token, the same file office_metrics uses.
+
+    `test=True` (Dylan 2026-11-30): a real post, but the header says TEST, it
+    always opens its OWN header (never the day's saved thread, never saved),
+    and the rep streak/weekly history is not touched."""
     from automations.shared import slack_metrics_post as smp
 
-    title = C.SLACK_HEADER
+    title = (C.TEST_PREFIX + C.SLACK_HEADER) if test else C.SLACK_HEADER
     chan = profile.get("channel_id") or ""
     label = profile.get("channel_name") or profile["key"]
     token_file = profile.get("slack_token_file") or ""
@@ -83,7 +88,8 @@ def post_office(profile: Dict[str, str], day: dt.date,
     flagged = sorted({titlecase_name(m.get("rep", ""))
                       for m in missing if titlecase_name(m.get("rep", ""))})
     rep_stats = (history.update_and_stats(chan, flagged, day,
-                                          persist=not dry_run) if chan else {})
+                                          persist=not (dry_run or test))
+                 if chan else {})
     cancel_map = cancel_map or {}
     unmatched = [r for r in flagged if r not in cancel_map]
     if flagged and cancel_map and unmatched:
@@ -124,27 +130,29 @@ def post_office(profile: Dict[str, str], day: dt.date,
                 log("  [%s] cross-ws token %s not on this machine — skipped"
                     % (profile["key"], token_file))
                 return "no-token"
-            ts = C.saved_thread_ts(day, chan)
+            ts = None if test else C.saved_thread_ts(day, chan)
             if not ts:
                 head = client.chat_postMessage(channel=chan,
                                                text=_header_text(title, day))
                 ts = head.get("ts")
                 if not ts:
                     raise RuntimeError("no ts from cross-ws header: %s" % head)
-                C.save_thread_ts(day, chan, ts)
+                if not test:
+                    C.save_thread_ts(day, chan, ts)
             res = client.chat_postMessage(channel=chan, thread_ts=ts, text=body)
             log("  posted %s -> %s (cross-ws, reply ts=%s)"
                 % (profile["key"], label, res.get("ts")))
             return "ok"
 
         # --- same-workspace office (default AO token via smp) ---
-        ts = C.saved_thread_ts(day, chan)
+        ts = None if test else C.saved_thread_ts(day, chan)
         if not ts:
             head = smp.ensure_named_thread(title, day, channel_id=chan)
             ts = head.get("thread_ts")
             if not ts:
                 raise RuntimeError("no thread_ts came back: %s" % head)
-            C.save_thread_ts(day, chan, ts)
+            if not test:
+                C.save_thread_ts(day, chan, ts)
         res = smp.post_reply_text_only(body, thread_ts=ts, channel_id=chan)
         log("  posted %s -> %s (reply ts=%s)"
             % (profile["key"], label, res.get("ts")))
@@ -156,7 +164,8 @@ def post_office(profile: Dict[str, str], day: dt.date,
 
 
 def run(office_keys: Optional[List[str]] = None, day: Optional[dt.date] = None,
-        *, dry_run: bool = True, csv_path=None, log=print) -> int:
+        *, dry_run: bool = True, csv_path=None, test: bool = False,
+        log=print) -> int:
     day = day or C.yesterday()
     since = day - dt.timedelta(days=C.PULL_WINDOW_DAYS - 1)
     log("Office wrap-ups — target day %s%s"
@@ -224,12 +233,14 @@ def run(office_keys: Optional[List[str]] = None, day: Optional[dt.date] = None,
                                          c.get("business", "")])]
         log("  [%s] never messaged on %s: %d of %d"
             % (p["key"], line_label, len(missing), len(customers)))
-        held = (not dry_run) and p["key"] in C.PREVIEW_ONLY
+        # A --test post goes out even for a preview-only office (that's what
+        # the test is for); a normal --live run keeps the hold.
+        held = (not dry_run) and (not test) and p["key"] in C.PREVIEW_ONLY
         if held:
             log("  [%s] PREVIEW ONLY — printing, not posting" % p["key"])
         status = post_office(p, day, missing, len(customers),
                              dry_run=dry_run or held, cancel_map=cancel_map,
-                             log=log)
+                             test=test, log=log)
         if status == "failed":
             failed.append(p["key"])
 
@@ -268,14 +279,22 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="the default: print, don't post")
     ap.add_argument("--probe", action="store_true", help="READ-ONLY identity + counts")
     ap.add_argument("--csv", default=None, help="use this Order Log crosstab instead of pulling")
+    ap.add_argument("--test", action="store_true",
+                    help="REAL post marked TEST, needs --office; posts even a "
+                         "preview-only office; leaves the daily thread + streaks alone")
     args = ap.parse_args(argv)
     if args.live and args.dry_run:
         print("✗ --live and --dry-run are mutually exclusive.")
+        return 2
+    if args.test and not args.office:
+        print("✗ --test needs --office (never test-post every office at once).")
         return 2
     day = (dt.datetime.strptime(args.date, "%Y-%m-%d").date() if args.date else None)
     keys = args.office
     if args.probe:
         return probe(keys, day, csv_path=args.csv)
+    if args.test:
+        return run(keys, day, dry_run=False, csv_path=args.csv, test=True)
     return run(keys, day, dry_run=not args.live, csv_path=args.csv)
 
 

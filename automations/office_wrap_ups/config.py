@@ -63,6 +63,9 @@ RC_LINES: Dict[str, tuple] = {
 # until Dylan approves the dry run. Remove a key here to roll it out.
 PREVIEW_ONLY = {"oren"}
 
+# Header prefix for a `--test` post (Dylan 2026-11-30: "mark it as a test").
+TEST_PREFIX = ":test_tube: TEST — "
+
 
 def rc_line(office_key: str) -> tuple:
     """(extension id, label) of the RC line this office's wrap-ups go out on."""

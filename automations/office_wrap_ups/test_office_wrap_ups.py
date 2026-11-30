@@ -189,6 +189,18 @@ class TestTagging(unittest.TestCase):
         self.assertIn("<@U0BHD2UK0TA>", body)   # Dylan in Fresh Success
         self.assertIn("<@U09B65SUW5A>", body)   # Zadrian Kessler in Fresh Success
 
+    def test_test_flag_needs_office(self):
+        from automations.office_wrap_ups import run as R
+        self.assertEqual(R.main(["--test"]), 2)
+
+    def test_test_post_is_marked_and_dry_run_is_not(self):
+        lines = []
+        from automations.office_wrap_ups import run as R
+        R.post_office(_prof(), DAY, [], 0, dry_run=True, test=True,
+                      cancel_map={}, log=lambda *a: lines.append(" ".join(map(str, a))))
+        self.assertIn("TEST", "\n".join(lines))
+        self.assertNotIn("TEST", self._dry_body(_prof()))
+
     def test_samews_office_tags_only_dylan_ao(self):
         body = self._dry_body(_prof())          # same-ws, no token file
         self.assertIn("<@%s>" % C.TAG_USER_ID, body)
