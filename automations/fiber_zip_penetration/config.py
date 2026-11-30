@@ -42,6 +42,8 @@ OFFICE_VIEW_URL = "%s&%s=%s" % (_BASE_VIEW_URL, quote(PENETRATION_TYPE_FIELD),
 BLOCKS: List[Dict] = [
     {"owner": "Haytham Nagi", "sheet": "1le2wVPAeYsclQyP212IY9K92a9BAfoUWGd7n1DgIj8Y",
      "tab": "Territory Line Up"},
+    {"owner": "Haytham Nagi", "sheet": "1_WgfQzrq3k76OJ8Xf90xjYdsy8L7CjpRsDQzPjCFpdk",
+     "tab": "Line Up "},                               # Sales Board - Haytham Nagi (Raf 11/30)
     {"owner": "Cyrus Wade", "sheet": "1boVLrvhqKVFHgUdGeQWTSFywlLSAoHh0X8b-MT1ZCrA",
      "tab_regex": r"^\s*\d{1,2}\.\d{1,2}\s*Line\s*up\s*$"},
     {"owner": "Kash Rai", "sheet": "1deXnrN1uHmiSD_P31qjCuS60-kKRlZ7vv7-SOlvyYk8",
