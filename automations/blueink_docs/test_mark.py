@@ -33,9 +33,9 @@ class _Sheet:
     def batch_update(self, body, **_):
         if isinstance(body, dict):            # a format request
             for r in body["requests"]:
-                rc = r["repeatCell"]
-                self.painted[rc["range"]["startRowIndex"] + 1] = \
-                    rc["cell"]["userEnteredFormat"]["backgroundColor"]
+                uc = r["updateCells"]
+                self.painted[uc["start"]["rowIndex"] + 1] = \
+                    uc["rows"][0]["values"][0]["userEnteredFormat"]["backgroundColor"]
         else:                                 # a values write
             self.values += body
 
@@ -90,12 +90,12 @@ def main() -> int:
             pp.key = "|".join(reversed(pp.name.lower().split()))
         return out
 
-    real_read, real_out = ledger.read, completed.packets_out
+    real_read, real_state = ledger.read, completed.packet_state
     ledger.read = lambda wb: log
     try:
         # Blue Ink answered: Hal's packet was sent by hand, so only Blue Ink
         # knows about it; Dee has nothing anywhere.
-        completed.packets_out = lambda people, today=None: {"handsent|hal": "11/28/26"}
+        completed.packet_state = lambda people, today=None: ({"handsent|hal": "11/28/26"}, {})
         ws = _Sheet()
         ws.title = "D2D OBCL 9.21"
         run._repaint(None, ws, _people())
@@ -108,7 +108,7 @@ def main() -> int:
         # Blue Ink could NOT be read: nobody goes gray off a missing answer.
         def _down(people, today=None):
             raise RuntimeError("429")
-        completed.packets_out = _down
+        completed.packet_state = _down
         ws = _Sheet()
         ws.title = "D2D OBCL 9.21"
         run._repaint(None, ws, _people())
@@ -116,7 +116,24 @@ def main() -> int:
                      ws.painted == {20: mark.SENT_BLUE, 21: mark.DONE_BLUE,
                                     22: mark.SENT_BLUE, 24: mark.SENT_BLUE}, bad)
     finally:
-        ledger.read, completed.packets_out = real_read, real_out
+        ledger.read, completed.packet_state = real_read, real_state
+
+    # Signed in Blue Ink, box still empty (signed before a rescheduled start,
+    # outside the 7-day tick window): the repaint ticks it and colours it signed.
+    ledger.read = lambda wb: log
+    try:
+        completed.packet_state = lambda people, today=None: (
+            {"carried|cal": "11/9/26"}, {"carried|cal": "11/10/26"})
+        ws = _Sheet()
+        ws.title = "D2D OBCL 9.21"
+        cal = _Person("Cal Carried", 22)
+        cal.key = "carried|cal"
+        run._repaint(None, ws, [cal])
+        bad = _check("signed in Blue Ink but unticked -> ticked + signed blue",
+                     [v["values"] for v in ws.values] == [[["TRUE"]]]
+                     and ws.painted == {22: mark.DONE_BLUE}, bad)
+    finally:
+        ledger.read, completed.packet_state = real_read, real_state
 
     # The untick check (Megan 2026-09-22): a ticked box Blue Ink contradicts
     # comes off -- unless the read itself looks wrong.

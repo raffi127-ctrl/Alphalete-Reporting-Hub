@@ -457,20 +457,24 @@ def paint_ticked(worksheet, people: List[NewStart]) -> int:
 _OUT = {"ne", "re", "pe", "se", "st", "co"}
 
 
-def packets_out(people: List[NewStart], today: dt.date = None) -> Dict[str, str]:
-    """{person key: date sent} for everyone with a packet out in the last
-    UNTICK_LOOKBACK_DAYS -- signed or not, whoever sent it.
+def packet_state(people: List[NewStart], today: dt.date = None):
+    """({person key: date sent}, {person key: date signed}) from ONE sweep of
+    Blue Ink's bundle list -- everything the Blue Ink column says, read from
+    the only place that knows it (Megan 2026-11-30: gray = nothing sent, light
+    blue = sent, blue + ticked = signed).
 
-    What the gray in the Blue Ink column rests on (Megan 2026-11-30: gray =
-    nothing sent). The team hand-sends all the time, so our own log can't say
-    "nothing": only Blue Ink can. ONE sweep of the bundle list, matched on email
-    and then name, like the signed read. Raises when the API can't be read --
-    a failed read must never come back as "nobody has a packet", or the whole
-    column would go gray.
+    "Sent" = a packet delivered, opened or signed in the last
+    UNTICK_LOOKBACK_DAYS, whoever sent it: the team hand-sends all the time, so
+    our own log can't say "nothing". "Signed" uses the same window the untick
+    check already trusts -- a signature three weeks old on this week's tab is a
+    rescheduled start, and leaving it light blue says "waiting" about finished
+    paperwork (Madysen Drew and Mariah Gaines, 11.30). Matched on email, then
+    name. Raises when the API can't be read: a failed read must never come back
+    as "nobody has a packet", or the whole column would go gray.
     """
     config.api_key()                                # raises without a key
     today = today or dt.date.today()
-    by_email, by_name = {}, {}
+    out_e, out_n, sig_e, sig_n = {}, {}, {}, {}
     for page in range(1, UNTICK_PAGES + 1):
         rows = blueink._results(blueink._request(
             "GET", "/bundles/",
@@ -480,23 +484,38 @@ def packets_out(people: List[NewStart], today: dt.date = None) -> Dict[str, str]
         for b in rows:
             if str(b.get("status")) == "dr":
                 continue                            # never delivered
-            when = _iso_date(b.get("created"))
-            if not when or not 0 <= (today - when).days <= UNTICK_LOOKBACK_DAYS:
-                continue
-            stamp = _stamp(when)
+            created = _iso_date(b.get("created"))
+            fresh = bool(created) and 0 <= (today - created).days <= UNTICK_LOOKBACK_DAYS
             for pk in b.get("packets") or []:
-                if str(pk.get("status")) not in _OUT:
-                    continue
+                status = str(pk.get("status"))
                 em = (pk.get("email") or "").strip().lower()
-                if em:
-                    by_email.setdefault(em, stamp)
                 k = _norm_name(pk.get("name") or "")
-                if k:
-                    by_name.setdefault(k, stamp)
-    out = {}
-    for p in people:
-        em = (p.email or "").strip().lower()
-        stamp = (by_email.get(em) if em else None) or by_name.get(p.key)
-        if stamp:
-            out[p.key] = stamp
-    return out
+                if fresh and status in _OUT:
+                    stamp = _stamp(created)
+                    if em:
+                        out_e.setdefault(em, stamp)
+                    if k:
+                        out_n.setdefault(k, stamp)
+                if status == "co":
+                    when, exact = _signed_on(b, pk)
+                    span = UNTICK_LOOKBACK_DAYS if exact else UNTICK_LOOKBACK_DAYS * 2
+                    if when and 0 <= (today - when).days <= span:
+                        if em:
+                            sig_e.setdefault(em, _stamp(when))
+                        if k:
+                            sig_n.setdefault(k, _stamp(when))
+
+    def _match(by_email, by_name):
+        found = {}
+        for p in people:
+            em = (p.email or "").strip().lower()
+            stamp = (by_email.get(em) if em else None) or by_name.get(p.key)
+            if stamp:
+                found[p.key] = stamp
+        return found
+    return _match(out_e, out_n), _match(sig_e, sig_n)
+
+
+def packets_out(people: List[NewStart], today: dt.date = None) -> Dict[str, str]:
+    """{person key: date sent} -- the "sent" half of packet_state."""
+    return packet_state(people, today)[0]

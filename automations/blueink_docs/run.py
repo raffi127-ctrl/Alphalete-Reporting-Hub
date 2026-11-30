@@ -501,7 +501,8 @@ def _repaint(workbook, worksheet, people: List[NewStart]) -> int:
     """Re-apply the Blue Ink colours to the whole tab, by rule, every sweep
     (Megan 2026-11-30 -- three states, one colour each):
 
-      box ticked                                  blue, ticked  (signed)
+      box ticked, or Blue Ink shows it signed     blue, ticked  (signed --
+                                                  an empty box gets ticked)
       a packet out -- our log OR Blue Ink's own   light blue    (waiting)
       Blue Ink shows no packet at all             gray          (nothing sent)
 
@@ -519,11 +520,22 @@ def _repaint(workbook, worksheet, people: List[NewStart]) -> int:
     Idempotent and one batch per colour.
     """
     try:
-        out = completed.packets_out(people)
+        out, signed = completed.packet_state(people)
     except Exception as exc:                       # noqa: BLE001
-        print(f"Couldn't read Blue Ink's sent list ({exc}) -- nothing goes "
-              f"gray this pass; an unread person is not a proven 'nothing'.")
-        out = None
+        print(f"Couldn't read Blue Ink's list ({exc}) -- nothing goes gray "
+              f"this pass; an unread person is not a proven 'nothing'.")
+        out, signed = None, {}
+    # Signed in Blue Ink but the box is empty: tick it. The hourly tick pass
+    # only looks back 7 days, so somebody who signed before a rescheduled start
+    # stayed light blue for good (Megan 2026-11-30: "100% accurate").
+    late = [pp for pp in people if pp.row and pp.blueink_col
+            and pp.key in signed and not mark.is_ticked(pp)]
+    if late:
+        completed.tick(worksheet, late, signed)
+        for pp in late:
+            pp.blueink_val = "TRUE"
+        print(f"Ticked {len(late)} box(es) Blue Ink shows signed: "
+              + ", ".join(f"{pp.name} ({signed[pp.key]})" for pp in late))
     done, sent, unsent = _colour_groups(workbook, worksheet, people, out)
     return (mark.signed(worksheet, done) + mark.highlight(worksheet, sent)
             + mark.not_sent(worksheet, unsent))

@@ -321,6 +321,23 @@ class PacketsOut(unittest.TestCase):
                        created="2026-06-01T10:00:00Z")]
         self.assertEqual(self.out(rows, [person("Ann", "Lee", "ann@x.com")]), {})
 
+    def test_one_read_answers_sent_and_signed(self):
+        rows = [bundle([packet("Ann Lee", "ann@x.com", status="co",
+                               completed_at="2026-08-20T10:00:00Z")],
+                       status="co", created="2026-08-19T10:00:00Z"),
+                bundle([packet("Bo Kim", "bo@x.com", status="se")], status="se",
+                       created="2026-09-05T10:00:00Z")]
+        with mock.patch.object(completed.config, "api_key", return_value="k"), \
+             mock.patch.object(completed.blueink, "_request",
+                               side_effect=lambda m, p, params=None, **k:
+                               rows if params["page"] == 1 else []):
+            out, signed = completed.packet_state(
+                [person("Ann", "Lee", "ann@x.com"), person("Bo", "Kim", "bo@x.com")],
+                today=TODAY)
+        self.assertEqual(set(out), {"lee|ann", "kim|bo"})
+        # signed 19 days ago: outside the 7-day tick window, inside this one
+        self.assertEqual(signed, {"lee|ann": "8/20/26"})
+
     def test_an_unreadable_list_raises_rather_than_saying_nobody(self):
         with mock.patch.object(completed.config, "api_key", return_value="k"), \
              mock.patch.object(completed.blueink, "_request",

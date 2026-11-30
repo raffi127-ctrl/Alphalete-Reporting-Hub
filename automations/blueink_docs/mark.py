@@ -82,22 +82,21 @@ def not_sent(worksheet, people: List[NewStart]) -> int:
 def _paint(worksheet, cells) -> int:
     """[(person, colour)] -> ONE batch_update of background colours.
 
-    Google silently SKIPS rows a filter has hidden: the request succeeds, the
-    cell doesn't change (2026-09-21, 14 of 49 on the 9.21 tab). Nothing here
-    can see that, which is why the completed sweep re-applies the colours by
-    rule every run -- see run._repaint."""
+    updateCells, NOT repeatCell: Google silently SKIPS repeatCell formatting
+    on rows a filter has hidden -- the request succeeds and the cell doesn't
+    change (2026-09-21: 14 of 49 on the 9.21 tab; 2026-11-30: all 51 filtered-
+    out rows on 11.30). updateCells writes the cell itself and lands whether
+    the row is showing or not -- proven on Alma Hernandez, 11.30 row 73,
+    hidden by the team's filter, 2026-11-30.
+    """
     if not cells:
         return 0
     sheet_id = worksheet.id
     requests = [{
-        "repeatCell": {
-            "range": {
-                "sheetId": sheet_id,
-                "startRowIndex": p.row - 1, "endRowIndex": p.row,
-                "startColumnIndex": p.blueink_col - 1,
-                "endColumnIndex": p.blueink_col,
-            },
-            "cell": {"userEnteredFormat": {"backgroundColor": colour}},
+        "updateCells": {
+            "start": {"sheetId": sheet_id, "rowIndex": p.row - 1,
+                      "columnIndex": p.blueink_col - 1},
+            "rows": [{"values": [{"userEnteredFormat": {"backgroundColor": colour}}]}],
             "fields": "userEnteredFormat.backgroundColor",
         }
     } for p, colour in cells]
