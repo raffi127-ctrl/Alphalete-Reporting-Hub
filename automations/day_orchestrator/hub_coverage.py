@@ -252,10 +252,6 @@ _RETIRED: frozenset = frozenset({
     # the 11 owner boards stopped at 8/21-22. Module stays on disk: raf_daily_update
     # imports ensure_week and pick_sunday from it. Revive = delete these lines.
     "daily_update_fill", "daily-update-fill",
-    # Owner Rep Audit PAUSED 2026-11-03 (Eve): staff on the owner's list got
-    # deactivated (Kash 22177). Not retired for good: take it out of here and
-    # set on_scheduler true once the protected-staff veto ships.
-    "owner-rep-audit", "owner_rep_audit",
     # B2B Dispositions. Box-only since AT&T left HOURLY/DISPOSITION_CAMPAIGNS,
     # and every post went to Carlos (#alphalete-gp-sales + his "Box B2B" text
     # group). Carlos 2026-10-28: "all of these box automations you're good to

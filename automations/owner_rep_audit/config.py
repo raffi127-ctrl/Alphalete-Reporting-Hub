@@ -47,7 +47,9 @@ SEND_DAY = 1
 # prints one line and exits 0, so the job can sit on the scheduler early
 # without DMing 26 owners mid-month -- or tripping over the rehearsal's
 # test-mode state file for October.
-FIRST_LIVE_MONTH = "2026-11"
+# Eve 2026-11-30: paused 11/3, back on; November is skipped, first real
+# round December 1st.
+FIRST_LIVE_MONTH = "2026-12"
 REMIND_DAY = 4
 CLOSE_DAY = 8
 

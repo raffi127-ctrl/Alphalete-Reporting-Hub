@@ -490,3 +490,37 @@ class Sellers(unittest.TestCase):
                 {"name": "Still Asked", "email": "still@x.com"}]
         left = drop_sellers(reps, {"Justin Avila", "Elijah Rodriguez"})
         self.assertEqual([r["name"] for r in left], ["Still Asked"])
+
+
+class ProtectedNeverListed(unittest.TestCase):
+    """Eve 2026-11-30: protected staff must not even show up on the owner's
+    list, not just be kept at removal time."""
+
+    def test_protected_rep_is_not_on_the_owner_dm(self):
+        import json, os, tempfile
+        from unittest import mock
+        import automations.ao_cleanup.slack_read as SR
+        from automations.owner_rep_audit import sellers, slack_ops as S
+        rows = [{"office": "22177", "owner": "Kash Rai", "access": "granted",
+                 "reps": [{"name": "Staff Person", "email": "staff@x.com"},
+                          {"name": "Real Rep", "email": "rep@x.com"}]}]
+        users = [{"id": "U1", "name": "Kash Rai"},
+                 {"id": "U2", "name": "Staff Person", "email": "staff@x.com"},
+                 {"id": "U3", "name": "Real Rep", "email": "rep@x.com"}]
+        fd, path = tempfile.mkstemp(suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(rows, f)
+        self.addCleanup(os.remove, path)
+        out = mock.Mock(mode="live")
+        out.dm.return_value = ("D1", "1.0")
+        with mock.patch.object(SR, "all_users", return_value=users), \
+                mock.patch.object(S, "find_owner", return_value="U1"), \
+                mock.patch.object(S, "protected_and_missing",
+                                  return_value=({"U2"}, [])), \
+                mock.patch.object(sellers, "recent_sellers", return_value=None):
+            st = run.start(dt.date(2026, 12, 1), out, rosters_json=path)
+        self.assertEqual([r["name"] for r in st["offices"]["22177"]["reps"]],
+                         ["Real Rep"])
+        dm_text = out.dm.call_args_list[0][0][1]
+        self.assertIn("Real Rep", dm_text)
+        self.assertNotIn("Staff Person", dm_text)
