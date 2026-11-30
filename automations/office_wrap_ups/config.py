@@ -63,6 +63,13 @@ RC_LINES: Dict[str, tuple] = {
 # until Dylan approves the dry run. Remove a key here to roll it out.
 PREVIEW_ONLY = {"oren"}
 
+# Extra people tagged at the bottom of ONE office's post, on top of Dylan
+# (same workspace as that office's channel). Dylan 2026-11-30: tag Jean Bueno
+# on Oren's (U0CGHBU2W4T — the only "Jean Bueno" in the AO Slack).
+TAG_EXTRA_BY_OFFICE: Dict[str, List[str]] = {
+    "oren": ["U0CGHBU2W4T"],   # Jean Bueno
+}
+
 # The footer names the wrap-up number reps must add to the group chat, so an
 # office on its own RC line needs its own footer (Dylan 2026-11-30: Oren's post
 # must show 682-688-6044, not Dylan's 214 number). Others use FOOTER.

@@ -195,6 +195,13 @@ class TestTagging(unittest.TestCase):
         self.assertIn("682-688-6044", body)
         self.assertNotIn("214-845-6450", body)
 
+    def test_oren_tags_dylan_and_jean_bueno(self):
+        oren = next(p for p in C.office_profiles() if p["key"] == "oren")
+        body = self._dry_body(oren)
+        self.assertIn("<@%s>" % C.TAG_USER_ID, body)
+        self.assertIn("<@U0CGHBU2W4T>", body)
+        self.assertNotIn("U0CGHBU2W4T", self._dry_body(_prof()))
+
     def test_other_offices_keep_214_footer(self):
         self.assertIn("214-845-6450", self._dry_body(_prof()))
 

@@ -104,6 +104,8 @@ def post_office(profile: Dict[str, str], day: dt.date,
     tag_raw = (C.TAG_USER_ID_CROSSWS.get(token_file) if token_file
                else getattr(C, "TAG_USER_ID", ""))
     tag_ids = [tag_raw] if isinstance(tag_raw, str) else list(tag_raw or [])
+    tag_ids += [t for t in C.TAG_EXTRA_BY_OFFICE.get(profile["key"], [])
+                if t not in tag_ids]
     tag_ids = [t for t in tag_ids if t]
     if tag_ids:
         body = body + "\n\n" + " ".join("<@%s>" % t for t in tag_ids)
