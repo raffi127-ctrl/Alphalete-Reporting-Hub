@@ -8,16 +8,22 @@ stop") -- the Monday 12/21 run still fills Sunday 12/20, then it goes quiet.
 
 EVERY MORNING (Eve 2026-11-30: "que se complete todos los dias ... luego de
 nuestra local office sales board y se postee tambien con nuestra sales board"):
-  1. the tab for YESTERDAY's week -- created by copying last week's Roadtrips
-     tab if it does not exist yet (names/teams carried over, day numbers
-     cleared, header dates moved);
+  1. ONE tab for all three weeks (Eve 11/30: "sobre la misma tab, no creamos
+     una tab nueva"); which week it holds is its C3 header 'WE m/d - m/d';
   2. each day of that week through yesterday: Int / Int Up / DTV / NL in the
      day blocks (the day's Apps is the tab's own formula);
-  3. LAST WEEK'S and PRIOR WEEK'S TOTALS;
-  4. with --post: ONE image of the tab, as a reply in that morning's
-     'Alphalete Production' thread in #alphalete-sales (+ its mirror), i.e.
-     right under our own sales board. It runs AFTER alphalete_production
-     (depends_on), so a slow Tableau never holds our own post back.
+  3. with --post: ONE image of the tab, as a reply in that morning's
+     'Alphalete Production' thread in #alphalete-sales (+ its mirror), and a
+     ':red_car: Roadtrips Sales Board' line on the thread's parent. It runs
+     AFTER alphalete_production (depends_on), so a slow Tableau never holds
+     our own post back;
+  4. MONDAY, after Sunday is filled and posted: the closed week's totals move
+     to LAST WEEK'S TOTALS, last week's to PRIOR WEEK'S TOTALS (knocks and
+     Talk-To's too), the day blocks are cleared and C3 + the day numbers move
+     to the new week. No reset after the last week (12/14-12/20).
+KNOCKS (TK + Talk-To's): they knock on a guest pass in Raf's OwnerVille, so
+alphalete_production.tk_fill -- every 15 min, the pull our own board's TK
+comes from -- also calls fill_knocks() for this tab (11/30 .. 12/20).
 
 WHO IS ON IT
   * Kareem: ALL his reps (Raf: "All of Kareem's reps"). A Kareem rep who sold
@@ -38,7 +44,6 @@ THE COLUMNS (same reading as the normal board, calc.py):
     NEW INTERNET -> INT    UPGRADE INTERNET -> INT UP
     VIDEO        -> DTV    WIRELESS         -> NL
     Apps = INT + DTV + NL  (upgrades left out, like the board's own formula)
-Knocks (TK) are NOT filled: they knock in their own offices' OwnerVille.
 
 A day cell holding a LETTER (X, T, F, CR, RT ...) is never overwritten -- that is
 someone's roll call. Columns are found by their row-1 label + row-3 header, the
@@ -51,7 +56,8 @@ MUST RUN ON A LUCY (Tableau SSO rides OwnerVille):
     lucy rerun roadtrip_board                          # preview, writes nothing
     lucy rerun roadtrip_board --apply                  # writes the tab
     lucy rerun roadtrip_board --apply --post           # + the image in the thread
-    lucy rerun roadtrip_board --apply --only last      # just LAST WEEK'S TOTALS
+    lucy rerun roadtrip_board --apply --only last      # backfill LAST WEEK from Tableau
+    lucy rerun roadtrip_board --apply --post --no-reset   # Monday, without the reset
 Locally, `--from-dir <folder>` reads ps_<WE>.csv crosstabs instead of Tableau.
 """
 from __future__ import annotations
@@ -77,6 +83,7 @@ OUT_DIR = REPO / "output" / "roadtrip_board"
 SHEET_ID = "1MC9pfKryQrRtcMthUBL2hOciDCaa83U059pz0N2CmHc"
 TAB_PREFIX = "Roadtrips WE "
 TMP_TAB = "_auto_roadtrip_tmp"
+FIRST_DAY = dt.date(2026, 11, 30)   # guest pass in Raf OV starts
 LAST_DAY = dt.date(2026, 12, 20)
 POST_TITLE = "Roadtrips Sales Board"
 POST_REACT = "red_car"
@@ -263,7 +270,7 @@ def layout(top: List[List[str]]) -> dict:
     r1 = top[0] if top else []
     r3 = top[2] if len(top) > 2 else []
     lay = {"name": None, "team": None, "status": None, "sections": {}, "days": {},
-           "day_inputs": [], "running_apps": None}
+           "day_inputs": [], "running_apps": None, "blocks": {}}
     for i, h in enumerate(r3, 1):
         if str(h).strip().upper().startswith("WE ") and lay["name"] is None:
             lay["name"] = i
@@ -285,12 +292,17 @@ def layout(top: List[List[str]]) -> dict:
         start = at[0]
         nxt = min([i for i, _ in starts if i > start] or [len(r3) + 1])
         cols = {}
+        every = {}                          # every header, for the Monday move
         for c in range(start, nxt):
             h = hdr(c)
             if h in ("APPS", "TOTAL APPS") and "Apps" not in cols:
                 cols["Apps"] = c
             elif h in METRICS and h not in cols:
                 cols[h] = c
+            k = "APPS" if h == "TOTAL APPS" else h
+            if k and k not in every:
+                every[k] = c
+        lay["blocks"][key] = every
         if key == "running":
             lay["running_apps"] = cols.get("Apps")
         else:
@@ -485,7 +497,7 @@ def plan(reps, free, sales_by_week: Dict[str, dict], lay: dict, tab: str,
     return writes, lines
 
 
-# --- a new week's tab ---------------------------------------------------------
+# --- the tab, and the Monday reset ---------------------------------------------
 def _formula_free(cells: List[List[str]], r0: int, c: int, rows: range) -> List[Tuple[int, int]]:
     """Runs of consecutive rows in column c whose cell is NOT a formula."""
     runs, start, prev = [], None, None
@@ -504,44 +516,94 @@ def _formula_free(cells: List[List[str]], r0: int, c: int, rows: range) -> List[
     return runs
 
 
-def ensure_tab(sh, we: dt.date, apply: bool) -> Tuple[str, bool]:
-    """The tab for week `we`; built from the newest earlier Roadtrips tab when
-    missing. Returns (title, created). In preview, a missing tab is reported and
-    the earlier tab is read instead, so the numbers still show."""
-    want = tab_name(we)
-    sheets = sh.worksheets()
-    if any(w.title == want for w in sheets):
-        return want, False
-    earlier = []
-    for w in sheets:
-        d = tab_we(w.title, we.year) or tab_we(w.title, we.year - 1)
-        if d and d < we:
-            earlier.append((d, w))
-    if not earlier:
-        raise SystemExit(f"no {want!r} tab and no earlier Roadtrips tab to copy")
-    _, src = max(earlier, key=lambda x: x[0])
-    if not apply:
-        print(f"  {want!r} does not exist yet -- would copy it from {src.title!r}")
-        return src.title, False
+def find_tab(sh) -> str:
+    """THE Roadtrips tab. Eve 11/30: one tab for the whole three weeks, reset
+    in place every Monday -- never a new tab. Its name keeps the first week's
+    date; which week it holds is in C3."""
+    tabs = [w.title for w in sh.worksheets() if w.title.startswith(TAB_PREFIX)]
+    if not tabs:
+        raise SystemExit(f"no '{TAB_PREFIX}...' tab in the Sales Board workbook")
+    if len(tabs) > 1:
+        raise SystemExit(f"more than one Roadtrips tab {tabs} -- which one is live? "
+                         "Delete or rename the extra one.")
+    return tabs[0]
 
-    idx = next(i for i, w in enumerate(sheets) if w.id == src.id)
-    rep = sh.batch_update({"requests": [{"duplicateSheet": {
-        "sourceSheetId": src.id, "insertSheetIndex": idx, "newSheetName": want}}]})
-    print(f"  created {want!r} from {src.title!r}")
 
-    t = f"'{want}'!"
-    top = sh.values_get(t + "A1:EZ3")["values"]
-    lay = layout(top)
-    reps, _free = roster(sh, want, lay)
-    last_row = max([r for r, _, _ in reps] or [4])
-    writes = [{"range": t + a1(3, lay["name"]), "values": [[week_header(we)]]}]
-    mon = we - dt.timedelta(days=6)
+def header_week(top: List[List[str]], lay: dict, year: int) -> Optional[dt.date]:
+    """The Sunday the tab's C3 header ('WE 11/30 - 12/6') ends on."""
+    r3 = top[2] if len(top) > 2 else []
+    h = str(r3[lay["name"] - 1]) if lay["name"] - 1 < len(r3) else ""
+    nums = re.findall(r"(\d{1,2})\s*/\s*(\d{1,2})", h)
+    if len(nums) < 2:
+        return None
+    m, d = int(nums[1][0]), int(nums[1][1])
+    best = None
+    for y in (year - 1, year, year + 1):
+        try:
+            cand = dt.date(y, m, d)
+        except ValueError:
+            continue
+        if best is None or abs((cand - dt.date(year, 12, 1)).days) < abs((best - dt.date(year, 12, 1)).days):
+            best = cand
+    return best
+
+
+def reset_plan(lay: dict, tab: str, vals: List[List], last_row: int,
+               new_we: dt.date) -> Tuple[List[dict], List[str]]:
+    """Monday (Eve 11/30): the closed week -> LAST WEEK'S TOTALS, last week ->
+    PRIOR WEEK'S TOTALS, then the header + day numbers for the new week.
+
+    `vals` = the tab's computed values from row 4 down to `last_row` (column A
+    first). Every header the two sections share moves, knocks and Talk-To's
+    included. Pure: no Sheet calls. The day inputs are cleared separately."""
+    t = f"'{tab}'!"
+    run_b, last_b, prior_b = (lay["blocks"].get(k, {}) for k in ("running", "last", "prior"))
+    writes, lines = [], []
+
+    def col_vals(c):
+        return [[(row[c - 1] if c - 1 < len(row) else "")] for row in vals]
+
+    for dest, src, name in ((prior_b, last_b, "LAST -> PRIOR"),
+                            (last_b, run_b, "RUNNING -> LAST")):
+        moved = [h for h in dest if h in src]
+        for h in moved:
+            writes.append({"range": t + f"{a1(4, dest[h])}:{a1(last_row, dest[h])}",
+                           "values": col_vals(src[h])})
+        lines.append(f"  {name}: {', '.join(moved)}")
+    writes.append({"range": t + a1(3, lay["name"]), "values": [[week_header(new_we)]]})
+    mon = new_we - dt.timedelta(days=6)
     for wd, cols in lay["days"].items():
         writes.append({"range": t + a1(2, cols["_start"]),
                        "values": [[(mon + dt.timedelta(days=wd)).day]]})
-    sh.values_batch_update({"valueInputOption": "USER_ENTERED", "data": writes})
+    lines.append(f"  header -> {week_header(new_we)!r}, day numbers "
+                 f"{mon.day}..{new_we.day}")
+    return writes, lines
 
-    # clear last week's day inputs (numbers + roll-call letters), never a formula
+
+def reset_week(sh, tab: str, lay: dict, new_we: dt.date) -> None:
+    """Do the Monday reset on the live tab. The moves are written as VALUES:
+    the closed week's running totals are formulas over the day blocks, and the
+    day blocks are about to be cleared."""
+    t = f"'{tab}'!"
+    reps, _ = roster(sh, tab, lay)
+    if not reps:
+        print("  reset: no reps on the tab -- nothing to move")
+        return
+    last_row = max(r for r, _, _ in reps)
+    right = max(max(b.values()) for b in lay["blocks"].values() if b)
+    rng = t + f"A4:{a1(last_row, right)}"
+    vals = sh.values_get(rng, params={"valueRenderOption": "UNFORMATTED_VALUE"}).get("values", [])
+    # a Last/Prior column that is a FORMULA on this tab stays a formula
+    form = sh.values_get(rng, params={"valueRenderOption": "FORMULA"}).get("values", [])
+    for k in ("last", "prior"):
+        for h, c in list(lay["blocks"].get(k, {}).items()):
+            if any(str(row[c - 1]).startswith("=") for row in form if c - 1 < len(row)):
+                del lay["blocks"][k][h]
+    writes, lines = reset_plan(lay, tab, vals, last_row, new_we)
+    print("\n".join(lines))
+    sh.values_batch_update({"valueInputOption": "RAW", "data": writes})
+
+    # the closed week's day inputs (numbers + roll-call letters), never a formula
     cells = sh.values_get(t + f"A4:{a1(last_row, max(lay['day_inputs']))}",
                           params={"valueRenderOption": "FORMULA"}).get("values", [])
     ranges = []
@@ -550,9 +612,50 @@ def ensure_tab(sh, we: dt.date, apply: bool) -> Tuple[str, bool]:
             ranges.append(t + f"{a1(r1, c)}:{a1(r2, c)}")
     if ranges:
         sh.values_batch_clear(ranges)
-    print(f"  {want!r}: header {week_header(we)!r}, day numbers set, "
-          f"{len(ranges)} day-input range(s) cleared")
-    return want, True
+    print(f"  reset: {len(ranges)} day-input range(s) cleared -- {tab!r} now holds "
+          f"{week_header(new_we)}")
+
+
+# --- knocks (called by alphalete_production.tk_fill, every 15 minutes) ---------
+# OwnerVille name tags a guest-pass rep may carry ('... GP', '... Road Trip').
+_KNOCK_TAGS = ("gp road trip", "gp roadtrip", "gp rt", "road trip", "roadtrip",
+               "gp", "rt")
+
+
+def _strip_tags(name: str) -> str:
+    n = " ".join(str(name or "").split())
+    low = n.lower()
+    for tag in _KNOCK_TAGS:
+        if low.endswith(" " + tag) and len(low.split()) - len(tag.split()) >= 2:
+            return n[: len(n) - len(tag) - 1].strip()
+    return n
+
+
+def fill_knocks(ss, day: dt.date, knocks: Dict[str, int], talks: Dict[str, int],
+                *, apply: bool, retry, logfn=print) -> None:
+    """Eve 11/30: Kareem's and Oren's people knock on a guest pass in Raf's
+    OwnerVille (TeleMapper), so their TK + Talk-To's come off the SAME pull
+    tk_fill already makes for our board -- written into the Roadtrips tab by
+    tk_fill's own fill_tab (only raises, never touches a typed letter).
+    `knocks`/`talks` must be the pull BEFORE the Carlos guest split: a '... GP'
+    name would otherwise be taken as Carlos's and never reach us."""
+    if not (FIRST_DAY <= day <= LAST_DAY):
+        return
+    from automations.alphalete_production import tk_fill as TK
+    ws = ss.worksheet(find_tab(ss))
+    rows = TK.roster(ws.get_all_values())
+    k2: Dict[str, int] = {}
+    t2: Dict[str, int] = {}
+    for src, dst in ((knocks, k2), (talks, t2)):
+        for nm, n in src.items():
+            clean = _strip_tags(nm)
+            m, _u, _a = TK.match_rows({clean: n}, rows)
+            if m:
+                dst[clean] = max(dst.get(clean, 0), n)
+    logfn(f"roadtrips: {len(k2)} of the tab's {len(rows)} rep(s) knocked in Raf's "
+          f"ownerville on {day} ({sum(k2.values())} knocks)")
+    if k2 or t2:
+        TK.fill_tab(ws, day, k2, t2, apply=apply, retry=retry)
 
 
 # --- the post ------------------------------------------------------------------
@@ -652,7 +755,11 @@ def main(argv=None) -> int:
     ap.add_argument("--post", action="store_true",
                     help="post the tab's image into today's Alphalete Production thread")
     ap.add_argument("--only", choices=("days", "last", "prior"), action="append",
-                    help="fill only these parts (repeatable); default all three")
+                    help="fill these parts from Tableau (repeatable); default: days. "
+                         "last/prior are a hand backfill -- every Monday the tab "
+                         "moves its own totals")
+    ap.add_argument("--no-reset", action="store_true",
+                    help="Monday: fill + post Sunday but do NOT reset the tab")
     ap.add_argument("--today", help="YYYY-MM-DD, for testing")
     ap.add_argument("--tab", help="override the tab name")
     ap.add_argument("--from-dir", help="read ps_<WE>.csv from here instead of Tableau")
@@ -663,15 +770,30 @@ def main(argv=None) -> int:
     if day > LAST_DAY:
         print(f"Roadtrip board ended {LAST_DAY} -- nothing to do.")
         return 0
-    parts = set(a.only or ("days", "last", "prior"))
+    parts = set(a.only or ("days",))
     we = week_ending(day)
     through = day.weekday()
+
+    from automations.recruiting_report.fill import open_by_key
+    sh = open_by_key(SHEET_ID)
+    tab = a.tab or find_tab(sh)
+    top = sh.values_get(f"'{tab}'!A1:EZ3")["values"]
+    lay = layout(top)
+    holds = header_week(top, lay, today.year)
+    print(f"Roadtrip board -> {tab!r} holds WE {holds}; reporting {day} "
+          f"({', '.join(sorted(parts))})")
+    if "days" in parts and holds != we:
+        if holds == we + dt.timedelta(days=7):
+            print(f"  already reset for the week after {we} -- {day} was filled and "
+                  "posted before the reset. Nothing to do.")
+            return 0
+        raise SystemExit(f"the tab's header says WE {holds}, but {day} is in WE {we} "
+                         "-- fix C3 (or run with --tab) before filling")
+
     weeks = {"last": we - dt.timedelta(days=7), "prior": we - dt.timedelta(days=14)}
     need = {k: w for k, w in weeks.items() if k in parts}
     if "days" in parts:
         need["days"] = we
-    print(f"Roadtrip board -> week {we} through {day} ({', '.join(sorted(parts))})")
-
     if a.from_dir:
         paths = {w: Path(a.from_dir) / f"ps_{w.isoformat()}.csv" for w in need.values()}
     else:
@@ -686,17 +808,7 @@ def main(argv=None) -> int:
         days = week_days(crosstabs[we])
     sales = {k: totals(week_days(crosstabs[w])) for k, w in weeks.items() if k in parts}
 
-    from automations.recruiting_report.fill import open_by_key
-    sh = open_by_key(SHEET_ID)
-    if a.tab:
-        tab = a.tab
-    else:
-        tab, _created = ensure_tab(sh, we, a.apply)
-    print(f"  tab {tab!r}")
-    top = sh.values_get(f"'{tab}'!A1:EZ3")["values"]
-    lay = layout(top)
     reps, free = roster(sh, tab, lay)
-
     current: Dict[Tuple[int, int], str] = {}
     if days is not None and reps:
         last_row = max(r for r, _, _ in reps)
@@ -710,8 +822,13 @@ def main(argv=None) -> int:
                          through=through if days is not None else -1, current=current)
     print("\n".join(lines))
 
+    next_we = we + dt.timedelta(days=7)
+    resets = ("days" in parts and through == 6 and not a.no_reset
+              and next_we - dt.timedelta(days=6) <= LAST_DAY)
     if not a.apply:
-        print(f"\nPREVIEW -- {len(writes)} cell(s) would be written. Re-run with --apply.")
+        print(f"\nPREVIEW -- {len(writes)} cell(s) would be written."
+              + (f" Then (Monday) the tab would reset to {week_header(next_we)}."
+                 if resets else "") + " Re-run with --apply.")
         return 0
     if writes:
         sh.values_batch_update({"valueInputOption": "RAW", "data": writes})
@@ -724,6 +841,12 @@ def main(argv=None) -> int:
                          OUT_DIR / f"roadtrips_{today.isoformat()}.png")
         print(f"  image: {png}")
         post_png(png, today)
+
+    # Monday, after Sunday is filled AND posted: the same tab starts the new
+    # week. Not after the last week (Eve: 'esto tambien se corta el 20').
+    if resets:
+        print(f"\nMONDAY RESET -> {week_header(next_we)}")
+        reset_week(sh, tab, lay, next_we)
     return 0
 
 

@@ -440,11 +440,12 @@ def main(argv=None) -> int:
     # same workbook the SaraPlus sweep writes.
     from automations.alphalete_sales_board.config import GUEST_HOST
     from automations.total_knocks import guests as _guests
+    all_records = list(records)        # the Roadtrips tab reads the unsplit pull
     records, _guested = _guests.split(GUEST_HOST, records, logfn=_log)
 
-    def _counts(column):
+    def _counts(column, recs=None):
         out = {}
-        for rec in records:
+        for rec in (records if recs is None else recs):
             nm = str(rec.get(COL_REP, "")).strip()
             if not nm:
                 continue
@@ -491,6 +492,22 @@ def main(argv=None) -> int:
                 fill_tab(other, day, knocks, talks, apply=a.apply, retry=_retry)
         except Exception as e:  # noqa: BLE001 -- the twin must never fail the run
             _log(f"sandbox twin {twin!r} failed ({e}) -- production unaffected")
+
+    # THE ROADTRIPS TAB, from the SAME pull (Eve 2026-11-30): Kareem's and
+    # Oren's people knock on a guest pass in Raf's ownerville until 12/20.
+    # Like the sandbox twin it can never cost the main board its exit code.
+    if not a.tab and a.sheet_id == PROD_SHEET_ID:
+        try:
+            from automations.roadtrip_board import run as _roadtrip
+            _log("")
+            _log("--- roadtrips tab (does not affect the exit code)")
+            _roadtrip.fill_knocks(ss, day, _counts(COL_TOTAL_KNOCKS, all_records),
+                                  _counts(COL_TOTAL_TALK_TO, all_records),
+                                  apply=a.apply, retry=_retry, logfn=_log)
+        except BaseException as e:  # noqa: BLE001 -- incl. SystemExit from find_tab
+            if isinstance(e, KeyboardInterrupt):
+                raise
+            _log(f"roadtrips tab failed ({type(e).__name__}: {e}) -- production unaffected")
 
     return code
 

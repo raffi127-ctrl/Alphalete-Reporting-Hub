@@ -170,6 +170,49 @@ class Dates(unittest.TestCase):
         self.assertEqual(R._formula_free(cells, 4, 1, range(4, 9)), [(5, 6), (8, 8)])
 
 
+class MondayReset(unittest.TestCase):
+    def setUp(self):
+        self.lay = R.layout(TOP)
+        # two rep rows, every column A..EZ: running D=7, E=3, I(TK)=120;
+        # last P=4, U(TK)=90
+        row = [""] * 160
+        row[col("D") - 1], row[col("E") - 1], row[col("I") - 1] = 7, 3, 120
+        row[col("P") - 1], row[col("U") - 1] = 4, 90
+        self.vals = [list(row), list(row)]
+
+    def cells(self, writes):
+        return {w["range"].split("!")[1]: w["values"] for w in writes}
+
+    def test_running_to_last_to_prior(self):
+        w, _ = R.reset_plan(self.lay, "T", self.vals, 5, dt.date(2026, 12, 13))
+        c = self.cells(w)
+        self.assertEqual(c["P4:P5"], [[7], [7]])        # Total Apps -> Apps
+        self.assertEqual(c["Q4:Q5"], [[3], [3]])        # INT
+        self.assertEqual(c["U4:U5"], [[120], [120]])    # TK
+        self.assertEqual(c["AB4:AB5"], [[4], [4]])      # old last -> prior
+        self.assertEqual(c["AG4:AG5"], [[90], [90]])    # old last TK -> prior
+        self.assertEqual(c["C3"], [["WE 12/7 - 12/13"]])
+        self.assertEqual(c["AO2"], [[7]])
+        self.assertEqual(c["DC2"], [[13]])
+
+    def test_header_week(self):
+        self.assertEqual(R.header_week(TOP, self.lay, 2026), dt.date(2026, 12, 6))
+
+    def test_no_reset_after_the_last_week(self):
+        # Monday 12/21 reports Sunday 12/20; the week after starts 12/21 > LAST_DAY
+        nxt = R.week_ending(dt.date(2026, 12, 20)) + dt.timedelta(days=7)
+        self.assertGreater(nxt - dt.timedelta(days=6), R.LAST_DAY)
+
+
+class KnockNames(unittest.TestCase):
+    def test_guest_pass_tags(self):
+        self.assertEqual(R._strip_tags("Isaiah Dyson GP"), "Isaiah Dyson")
+        self.assertEqual(R._strip_tags("Logan Sibble Road Trip"), "Logan Sibble")
+        self.assertEqual(R._strip_tags("Jean Bueno RT"), "Jean Bueno")
+        self.assertEqual(R._strip_tags("Joe RT"), "Joe RT")       # never past 2 words
+        self.assertEqual(R._strip_tags("Eddie Cotton"), "Eddie Cotton")
+
+
 class Stop(unittest.TestCase):
     def test_ends_after_the_20th(self):
         self.assertEqual(R.main(["--today", "2026-12-22"]), 0)
