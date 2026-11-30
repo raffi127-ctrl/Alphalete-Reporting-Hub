@@ -78,5 +78,100 @@ class FixNoteReadsTodaysPosts(unittest.TestCase):
             "OwnerVille: uploaded :white_check_mark:")
 
 
+class RafsUploadsRunOnHisComputer(unittest.TestCase):
+    """Megan 2026-11-30: "we want these photos getting uploaded asap -
+    shouldn't this be running on Raf's eco machine"."""
+
+    def test_his_redos_stay_on_lucy_3_until_computers_can_redo(self):
+        raf, omar = config.OFFICES["raf"], config.OFFICES["omar"]
+        with mock.patch.object(config, "ECO_REDO_READY", False):
+            self.assertTrue(R._redo_on_lucy(raf))
+            self.assertFalse(R._redo_on_lucy(omar))
+        with mock.patch.object(config, "ECO_REDO_READY", True):
+            self.assertFalse(R._redo_on_lucy(raf))
+
+
+def _post(results, *, edit_ok=True):
+    from automations.headshots import eco
+    cl = mock.Mock()
+    edit = mock.Mock(return_value=edit_ok)
+    on_result = mock.Mock()
+    with mock.patch.object(eco, "results", return_value=results), \
+            mock.patch.object(eco, "mark_posted"):
+        n = eco.post_results(cl, dry_run=False, edit=edit, on_result=on_result,
+                             tags=lambda r: R.by_hand_tags(eco.result_line(r),
+                                                           "UREP", "UADM"))
+    return cl, edit, on_result, n
+
+
+def _r(status, **kw):
+    return {"job_id": "j", "office": "raf", "name": "Ana Diaz",
+            "channel": "C", "thread_ts": "1",
+            "result": dict(status=status, mode="live", **kw)}
+
+
+class OneMessagePerPerson(unittest.TestCase):
+
+    def test_a_good_upload_edits_the_photo_post_and_adds_nothing(self):
+        cl, edit, on_result, n = _post([_r("uploaded", verified=True)])
+        edit.assert_called_once()
+        self.assertEqual(edit.call_args.args[1], "OwnerVille: uploaded ✅")
+        cl.chat_postMessage.assert_not_called()
+        on_result.assert_called_once()
+        self.assertEqual(n, 1)
+
+    def test_a_miss_still_replies_so_the_tag_notifies(self):
+        cl, edit, _, _ = _post([_r("not_found")])
+        edit.assert_called_once()        # the post stops saying "uploading…"
+        text = cl.chat_postMessage.call_args.kwargs["text"]
+        self.assertIn("not uploaded", text)
+        self.assertIn("<@UADM>", text)
+
+    def test_when_the_edit_fails_it_replies_instead(self):
+        cl, _, _, _ = _post([_r("uploaded", verified=True)], edit_ok=False)
+        cl.chat_postMessage.assert_called_once()
+
+    def test_the_edit_swaps_the_ownerville_line_and_drops_the_link(self):
+        cl = mock.Mock()
+        cl.conversations_replies.return_value = {"messages": [
+            {"ts": "1"},
+            {"ts": "2", "bot_id": "B", "text":
+             "<@UREP> *Ana Diaz* — headshot ready ⤵\n"
+             "OwnerVille: uploading from your office computer…\n"
+             "↳ their photo: https://slack/p1"}]}
+        ok = R._edit_photo_post(cl, _r("uploaded"), "OwnerVille: uploaded ✅")
+        self.assertTrue(ok)
+        self.assertEqual(cl.chat_update.call_args.kwargs["text"],
+                         "<@UREP> *Ana Diaz* — headshot ready ⤵\n"
+                         "OwnerVille: uploaded ✅")
+
+
+class RafsObclTickFollowsHisComputer(unittest.TestCase):
+
+    def _scan(self, results):
+        from automations.headshots import eco
+        cl = mock.Mock()
+        cl.auth_test.return_value = {"user_id": "UBOT"}
+        with mock.patch.object(R, "_client", return_value=cl), \
+                mock.patch.object(R, "_load_state", return_value={}), \
+                mock.patch.object(R, "_scan_office"), \
+                mock.patch.object(R, "_edit_photo_post", return_value=True), \
+                mock.patch.object(R, "_tick_obcl") as tick, \
+                mock.patch.object(eco, "results", return_value=results), \
+                mock.patch.object(eco, "mark_posted"):
+            R.scan(dry_run=False)
+        return tick
+
+    def test_ticked_when_his_computer_uploads(self):
+        self._scan([_r("uploaded", verified=True)]).assert_called_once_with(
+            "Ana Diaz", {})
+
+    def test_not_ticked_for_a_miss_a_test_or_another_office(self):
+        dry = _r("uploaded")
+        dry["result"]["mode"] = "dry"
+        omar = dict(_r("uploaded"), office="omar")
+        self._scan([_r("not_found"), dry, omar]).assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -142,12 +142,12 @@ def mark_posted(job_ids: List[str]) -> int:
 
 def queued_line(mode: str, replace: bool = False) -> str:
     """The OwnerVille line on the headshot post, before the office answers."""
+    # Short, and REPLACED in place by the answer when it comes back
+    # (run._edit_photo_post) -- one message per person (Megan 2026-11-30).
     if mode == "live" and replace:
-        return ("\nOwnerVille: sent to your office computer to REPLACE the "
-                "photo on their profile — I'll reply here when it's done")
+        return "\nOwnerVille: replacing the photo from your office computer…"
     if mode == "live":
-        return ("\nOwnerVille: sent to your office computer to upload — "
-                "I'll reply here when it's on their profile")
+        return "\nOwnerVille: uploading from your office computer…"
     return ""
 
 
@@ -160,34 +160,47 @@ def manual_line(replace: bool = False) -> str:
             "office computer takes this over once it's set up on Lucy")
 
 
-def result_line(r: Dict) -> str:
-    """One thread reply for one answer from an office computer."""
-    name = r.get("name") or "this person"
-    res = r.get("result") or {}
+def status_line(res: Dict) -> str:
+    """The OwnerVille outcome alone: uploaded or not, one short line
+    (Megan 2026-11-30: "too much being posted"). A forgiven typo stays
+    visible."""
     st = res.get("status")
-    # Uploaded or not, one short line (Megan 2026-11-30: "too much being
-    # posted"). A forgiven typo stays visible.
     as_who = (" (matched to *%s*)" % res["matched_as"]
               if res.get("matched_as") else "")
     if st == "uploaded":
         ok = "" if res.get("verified") else " (double-check it)"
         what = "photo replaced" if res.get("replaced") else "uploaded"
-        return "*%s* — OwnerVille: %s ✅%s%s" % (name, what, ok, as_who)
+        return "OwnerVille: %s ✅%s%s" % (what, ok, as_who)
     if st == "already_uploaded":
-        return "*%s* — OwnerVille: already uploaded ✅%s" % (name, as_who)
+        return "OwnerVille: already uploaded ✅%s" % as_who
     if st in ("owner_submitted", "owner_submit_unknown"):
-        return ("⚠ *%s* — OwnerVille: not replaced (Owner Submitted) — swap "
-                "it by hand if needed" % name)
+        return ("⚠ OwnerVille: not replaced (Owner Submitted) — swap it by "
+                "hand if needed")
     if st == "dry_run_found":
-        return ("*%s* — OwnerVille (test, nothing uploaded): found, Photo "
-                "pill is %s%s" % (name, res.get("pill") or "?", as_who))
-    return ("⚠ *%s* — OwnerVille: not uploaded — please upload by hand"
-            % name)
+        return ("OwnerVille (test, nothing uploaded): found, Photo pill is "
+                "%s%s" % (res.get("pill") or "?", as_who))
+    return "⚠ OwnerVille: not uploaded — please upload by hand"
 
 
-def post_results(cl, *, dry_run: bool = True, log=print, tags=None) -> int:
-    """Reply in each office's thread with its computer's answers. Answers
-    with no thread (a --test-job) are left for `--results` to show."""
+def result_line(r: Dict) -> str:
+    """One thread reply for one answer from an office computer."""
+    name = r.get("name") or "this person"
+    line = status_line(r.get("result") or {})
+    if line.startswith("⚠ "):
+        return "⚠ *%s* — %s" % (name, line[2:])
+    return "*%s* — %s" % (name, line)
+
+
+def post_results(cl, *, dry_run: bool = True, log=print, tags=None,
+                 edit=None, on_result=None) -> int:
+    """Put each office computer's answer in its thread. Answers with no
+    thread (a --test-job) are left for `--results` to show.
+
+    `edit(r, status_line)` swaps the answer onto the photo post itself; a
+    good upload then adds NO message. A reply still goes out when the edit
+    can't be made, or when a person has to act (an edited @mention doesn't
+    notify anyone). `on_result(r)` runs first (Raf's OBCL tick); it must be
+    safe to repeat -- an answer whose reply fails is offered again."""
     try:
         got = results()
     except EcoError as e:
@@ -198,14 +211,28 @@ def post_results(cl, *, dry_run: bool = True, log=print, tags=None) -> int:
         if not (r.get("channel") and r.get("thread_ts")):
             continue
         line = result_line(r)
+        needs_person = "by hand" in line.lower()
         if tags:
             line += tags(r)          # submitter + admin when it needs a person
         if dry_run:
             log("  WOULD reply in %s: %s" % (r["channel"], line))
             continue
         try:
-            cl.chat_postMessage(channel=r["channel"],
-                                thread_ts=r["thread_ts"], text=line)
+            if on_result:
+                try:
+                    on_result(r)
+                except Exception as e:  # noqa: BLE001 -- never blocks the post
+                    log("  after-upload step failed for %s: %s"
+                        % (r.get("name"), type(e).__name__))
+            edited = False
+            if edit:
+                try:
+                    edited = bool(edit(r, status_line(r.get("result") or {})))
+                except Exception:  # noqa: BLE001
+                    edited = False
+            if needs_person or not edited:
+                cl.chat_postMessage(channel=r["channel"],
+                                    thread_ts=r["thread_ts"], text=line)
             posted.append(r["job_id"])
         except Exception as e:  # noqa: BLE001 -- retried next tick
             log("  could not reply for %s: %s" % (r.get("name"),

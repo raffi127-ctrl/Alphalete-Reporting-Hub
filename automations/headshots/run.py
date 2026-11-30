@@ -480,7 +480,7 @@ def redo(name: str, *, dry_run: bool = True,
                 "file": str(out_p)}
 
     act: dict = {}
-    if off.uploader == "lucy":
+    if off.uploader == "lucy" or _redo_on_lucy(off):
         ov = _ov_upload_note(got, out_p, act, replace=True)
     elif not off.eco_key or not config.ECO_REDO_READY:
         from automations.headshots import eco
@@ -552,11 +552,53 @@ def scan(*, dry_run: bool = True, channel: str | None = None) -> list[dict]:
         by_job = {v.get("job"): v.get("by", "") for v in state.values()
                   if isinstance(v, dict) and v.get("job")}
 
+        logs = {o.eco_key: o for o in offices if o.eco_key and o.sheet_log}
+
         def tags(r):
             return by_hand_tags(eco.result_line(r), by_job.get(r.get("job_id"), ""),
                                 admins.get(str(r.get("office", "")).lower(), ""))
-        eco.post_results(cl, dry_run=dry_run, tags=tags)
+
+        def obcl(r):
+            # Raf's OBCL box: ticked here once his computer says it's on the
+            # profile (it used to tick right after Lucy 3's own upload).
+            res = r.get("result") or {}
+            if (str(r.get("office", "")).lower() in logs
+                    and res.get("mode") != "dry"
+                    and res.get("status") in ("uploaded", "already_uploaded")):
+                _tick_obcl(str(r.get("name") or ""), {})
+
+        eco.post_results(cl, dry_run=dry_run, tags=tags,
+                         edit=lambda r, line: _edit_photo_post(cl, r, line),
+                         on_result=obcl)
     return actions
+
+
+def _edit_photo_post(cl, r: dict, line: str) -> bool:
+    """Put the office computer's answer ON the photo post, in place of its
+    "OwnerVille: uploading…" line, instead of a second message per person
+    (Megan 2026-11-30: "too much being posted"). False = couldn't (post not
+    found, edit refused): the caller replies in the thread instead."""
+    from automations.headshots import fix_note
+    try:
+        m = fix_note.find_post(cl, r["channel"], r["thread_ts"],
+                               str(r.get("name") or ""))
+        if not m:
+            return False
+        out, swapped = [], False
+        for ln in (m.get("text") or "").splitlines():
+            if not swapped and "ownerville" in ln.lower():
+                out.append(line)
+                swapped = True
+            elif not ln.lower().startswith("↳ their photo:"):
+                out.append(ln)
+        if not swapped:
+            out.append(line)
+        cl.chat_update(channel=r["channel"], ts=m["ts"], text="\n".join(out))
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"  could not edit the photo post for {r.get('name')}: "
+              f"{type(e).__name__}")
+        return False
 
 
 def by_hand_tags(note: str, submitter: str, admin: str,
@@ -713,7 +755,7 @@ def _scan_office(cl, me, off, state: dict, actions: list, run: dict, *,
             # Phase 2: push the clean headshot onto the rep's OwnerVille
             # profile. Best-effort — the thread post below goes out either
             # way, carrying the OV outcome so a miss gets handled by hand.
-            if off.uploader == "lucy":
+            if off.uploader == "lucy" or (is_redo and _redo_on_lucy(off)):
                 ov_note = _ov_upload_note(name, out_p, act, replace=is_redo)
             else:
                 ov_note = _eco_handoff_note(off, name, out_p, anchor["ts"],
@@ -798,6 +840,12 @@ def _maybe_redo_reply(cl, off, m: dict, anchor: dict, state: dict,
     _save_state(state)
 
 
+def _redo_on_lucy(off) -> bool:
+    """Raf's redos stay on Lucy 3 (which still holds his OwnerVille login)
+    until office computers can redo (config.ECO_REDO_READY)."""
+    return bool(off.lucy_redo) and not config.ECO_REDO_READY
+
+
 def _eco_handoff_note(off, name: str, photo, thread_ts: str, state: dict,
                       sk: str, act: dict, replace: bool = False) -> str:
     """Hand the headshot to the office's own computer (LucyEco) and return the
@@ -823,8 +871,7 @@ def _eco_handoff_note(off, name: str, photo, thread_ts: str, state: dict,
         except Exception as e:  # noqa: BLE001
             act["eco"] = {"status": "error", "error": str(e)[:200]}
             print(f"  ⚠ could not queue {name} for {off.key}'s computer: {e}")
-            return ("\n⚠ OwnerVille: couldn't hand this to your office "
-                    "computer — please upload it by hand")
+            return NOT_UPLOADED
         state.setdefault(sk, {})["job"] = job
         _save_state(state)
     act["eco"] = {"status": "queued", "job": job, "replace": replace}

@@ -24,14 +24,23 @@ CHANNEL_ID = (os.environ.get("HEADSHOTS_CHANNEL_ID", "").strip()
 # One row per office. Lucy 3 posts the Monday thread in `channel`, reads the
 # replies and makes the headshot for all of them; WHO UPLOADS differs:
 #
-#   uploader="lucy" -- Lucy 3 uploads with its own OwnerVille login. Raf's
-#                      office only (his login is the one Lucy 3 holds), and
-#                      only Raf's has an OBCL sheet to tick.
+#   uploader="lucy" -- Lucy 3 uploads with its own OwnerVille login. Was
+#                      Raf's until 2026-11-30 (his login is the one Lucy 3
+#                      holds). Nobody uses it now.
 #   uploader="eco"  -- the office's OWN computer uploads with the office's
 #                      own login, via the relay (icd_alerts/headshot_jobs.py).
-#                      Every other ICD. `eco_key` is the office's LucyEco
-#                      office key (the 'Relay Keys' tab) -- jobs go to the
-#                      computer holding that key and no other.
+#                      Every ICD, Raf's included since 2026-11-30: Megan "we
+#                      want these photos getting uploaded asap" after
+#                      Maibeth Labanino's upload waited an hour behind Lucy
+#                      3's other OwnerVille reports and gave up. `eco_key` is
+#                      the office's LucyEco office key (the 'Relay Keys' tab)
+#                      -- jobs go to the computer holding that key and no
+#                      other.
+#   lucy_redo       -- Lucy 3 still holds this office's OwnerVille login, so
+#                      a "redo" (replace a photo) runs THERE while the office
+#                      computers can't redo yet (ECO_REDO_READY). Raf's only.
+#   sheet_log       -- tick the OBCL sheet. Raf's only; done on Lucy 3 when
+#                      his computer reports the upload.
 #
 # mode:
 #   "dry"  -- NOTHING in the office's Slack: no Monday thread, no replies.
@@ -54,6 +63,7 @@ class Office:
     eco_key: str = ""             # LucyEco office key (uploader="eco")
     mode: str = "dry"             # "dry" | "live"
     sheet_log: bool = False       # tick the OBCL sheet (Raf's only)
+    lucy_redo: bool = False       # redos upload from Lucy 3 (Raf's only)
     # Who to tag, with the person who submitted it, when a headshot has to be
     # done BY HAND in OwnerVille (Megan 2026-11-10). The ICD names them at
     # enrollment; blank = only the submitter is tagged.
@@ -61,8 +71,12 @@ class Office:
 
 
 OFFICES = {
+    # Raf's own MacBook (LucyEco key `raf`, enrolled 2026-11-03) uploads
+    # since 2026-11-30; Lucy 3 still makes the headshot, posts it, ticks the
+    # OBCL and runs redos.
     "raf": Office(key="raf", owner="Rafael Hidalgo", channel=CHANNEL_ID,
-                  uploader="lucy", mode="live", sheet_log=True,
+                  uploader="eco", eco_key="raf", mode="live", sheet_log=True,
+                  lucy_redo=True,
                   admin_slack_id="U0BBG374GE9"),     # Alisson Rodriguez
     # Omar Mohamad, Kalkan Marketing (24153), in his recruiting room (Slack
     # Connect, Lucy Reporting is in it). Signed up on LucyEco 2026-10-26 as

@@ -121,11 +121,14 @@ class TheOfficeList(unittest.TestCase):
         enq.assert_not_called()
         self.assertIn("by hand for now", cl.files[0]["initial_comment"])
 
-    def test_only_raf_uploads_from_lucy_and_ticks_the_obcl(self):
+    def test_every_office_uploads_from_its_own_computer(self):
+        # Raf's too since 2026-11-30 ("uploaded asap"); only his ticks the
+        # OBCL and keeps redos on Lucy 3.
         for o in config.OFFICES.values():
-            if o.key != "raf":
-                self.assertEqual(o.uploader, "eco", o.key)
-                self.assertFalse(o.sheet_log, o.key)
+            self.assertEqual(o.uploader, "eco", o.key)
+            self.assertEqual(o.sheet_log, o.key == "raf", o.key)
+            self.assertEqual(o.lucy_redo, o.key == "raf", o.key)
+        self.assertEqual(config.OFFICES["raf"].eco_key, "raf")
 
     def test_a_dry_office_gets_no_thread(self):
         live = {o.key for o in config.live_offices()}
@@ -209,7 +212,7 @@ class ARedoForAnEcoOfficeReplacesOnItsComputer(unittest.TestCase):
         self.assertEqual(res["status"], "redone")
         self.assertTrue(enq.call_args.kwargs["replace"])
         lucy_upload.assert_not_called()
-        self.assertIn("REPLACE", cl.files[0]["initial_comment"])
+        self.assertIn("replacing", cl.files[0]["initial_comment"])
 
     def test_an_unknown_office_is_refused(self):
         _, res, _ = self._redo(mock.Mock(), office="nobody")
