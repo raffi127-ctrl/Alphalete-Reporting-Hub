@@ -235,15 +235,41 @@ class SetupTellsUsHowItEnded(unittest.TestCase):
         self.assertIn("left empty", self._said(self.Ask(user="a@b.com")))
 
     def test_line_is_its_own_stage_with_the_time(self):
+        import tempfile
+        from pathlib import Path
         from automations.icd_alerts import apex_2fa_setup as S
-        with mock.patch("automations.icd_alerts.relay.report_fault") as rf:
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(S, "_TOLD_PATH", Path(d) / "t.json"), \
+                mock.patch("automations.icd_alerts.relay.report_fault") as rf:
             S.tell_us("x")
         self.assertEqual(rf.call_args[0][0], "apex-setup")
         self.assertRegex(rf.call_args[0][1], r"^Apex setup \d\d:\d\d: x$")
+
+    def test_same_ending_at_most_twice_a_day_new_ending_right_away(self):
+        # Eve 2026-11-30: hourly "not pressed in 5 min" DMs were spam.
+        import datetime as dt
+        import tempfile
+        from pathlib import Path
+        from automations.icd_alerts import apex_2fa_setup as S
+        nope = 'finish: "Use Authenticator" not pressed in 5 min'
+        day = dt.datetime(2026, 11, 30, 9, 14)
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(S, "_TOLD_PATH", Path(d) / "t.json"):
+            told = [h for h in range(9, 20)
+                    if S.worth_telling(nope, day.replace(hour=h))]
+            self.assertEqual(told, [9, 15])            # 2 a day, 6h apart
+            # Jairo presses it: progress is told at once
+            self.assertTrue(S.worth_telling(
+                "finish: pressed Use Authenticator (same key), but Verify "
+                "not pressed in 5 min", day.replace(hour=19, minute=30)))
+            # next day the old ending counts again from zero
+            nxt = day + dt.timedelta(days=1)
+            self.assertTrue(S.worth_telling(nope, nxt))
+            self.assertFalse(S.worth_telling(nope, nxt.replace(hour=10)))
 
     def test_server_dms_only_the_approvers(self):
         from automations.icd_alerts import post as P
         src = inspect.getsource(P.notify_faults)
         i = src.index('f["stage"] == "apex-setup"')
-        self.assertIn("_group_dm(list(O.APPROVERS)", src[i:i + 600])
+        self.assertIn("_group_dm(list(O.APPROVERS)", src[i:i + 1200])
         self.assertLess(i, src.index('startswith("probe-")'))

@@ -141,9 +141,61 @@ def _office_key() -> str:
     return ""
 
 
+# NOT EVERY HOUR (Eve 2026-11-30: 'resultan spam... que si Jairo hace algo y
+# progresa la situacion nos avise y sino que nos avise solo una vez al día o
+# dos maximo'). pnl reopens the finish window every hour, and every try that
+# ends the same way ("Use Authenticator" not pressed) used to DM again. Now:
+# a DIFFERENT ending (progress, a crash, DONE) is told right away; the SAME
+# ending again is told at most TOLD_PER_DAY times a day, TOLD_GAP_H apart.
+TOLD_PER_DAY = 2
+TOLD_GAP_H = 6
+_TOLD_PATH = None   # set lazily: config.APP_DIR / "apex_setup_told.json"
+
+
+def _told_path():
+    if _TOLD_PATH is not None:
+        return _TOLD_PATH
+    from automations.icd_alerts import config as C
+    return C.APP_DIR / "apex_setup_told.json"
+
+
+def worth_telling(what: str, now=None) -> bool:
+    """True when this ending should reach Eve + Megan, and writes it down.
+    Never raises: unreadable state = tell."""
+    import json
+    now = now or dt.datetime.now()
+    path = _told_path()
+    try:
+        s = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 -- first time, or a bad file
+        s = {}
+    today = now.date().isoformat()
+    same = s.get("what") == what
+    if same:
+        n = int(s.get("n_today") or 0) if s.get("day") == today else 0
+        last = float(s.get("at") or 0)
+        if n >= TOLD_PER_DAY or (now.timestamp() - last) < TOLD_GAP_H * 3600:
+            return False
+    else:
+        n = 0
+    s = {"what": what, "day": today, "n_today": n + 1,
+         "at": now.timestamp()}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(s), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+    return True
+
+
 def tell_us(what: str, log=print, detail: str = "") -> None:
     """Best effort, never raises: the telling is never the work."""
     try:
+        if not worth_telling(what):
+            if log:
+                log("  (Apex setup: same ending as before -- not told again "
+                    "yet: %s)" % what)
+            return
         from automations.icd_alerts import relay as R
         R.report_fault(SETUP_STAGE, "Apex setup %s: %s"
                        % (dt.datetime.now().strftime("%H:%M"), what),
