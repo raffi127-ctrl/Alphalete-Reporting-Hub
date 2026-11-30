@@ -1,0 +1,146 @@
+"""The ledger's pure pieces: jobs-list rows, the report's answer, the merge.
+Run: .venv/bin/python -m unittest automations.ad_ledger.test_parse"""
+import datetime as dt
+import json
+import unittest
+
+from automations.ad_ledger import indeed, store
+from automations.ad_ledger.run import days_wanted
+
+CELLS = ["", "", "Verizon Sales Representative Fort Worth, TX 76109 Fort Worth, TX 76109",
+         "16 All 16 New Matches", "Standard $69.00 daily • $142.21 total Upgrade to Premium",
+         "2 days ago November 27, 2026", "TE", "Open", "Use up and down arrow keys"]
+
+
+def _edge(jid, title, city, created, spend, applies, imp=10, last="2026-11-24"):
+    return {"node": {"typedDimensions": [
+        {"dimensionId": "EMPLOYER_JOB_ID", "idValue": jid},
+        {"dimensionId": "JOB_ID", "idValue": "k" + jid},
+        {"dimensionId": "ACTUAL_TITLE", "stringValue": title},
+        {"dimensionId": "CITY", "stringValue": city},
+        {"dimensionId": "JOB_CREATE_DATE", "dateValue": created},
+        {"dimensionId": "METADATA_CATEGORY", "stringValue": "someone@example.com,shjverified"}],
+        "metrics": [{"metricId": "TOTAL_SPEND", "decimalValue": spend},
+                    {"metricId": "SUM_TOTAL_APPLIES", "integralValue": str(applies)},
+                    {"metricId": "SUM_TOTAL_IMPRESSIONS", "integralValue": str(imp)},
+                    {"metricId": "LAST_JOB_ACTIVITY_DATE", "dateValue": last}]}}
+
+
+def _payload(*edges):
+    return {"data": {"groupedAnalyticsMetrics": {"data": {"edges": list(edges)}}}}
+
+
+class Parse(unittest.TestCase):
+    def test_job_row(self):
+        p = indeed.parse_job_row("ID1", CELLS)
+        self.assertEqual((p["title"], p["zip"], p["posted"], p["status"], p["budget"], p["applicants"], p["plan"]),
+                         ("Verizon Sales Representative", "76109", "2026-11-27", "Open", 69.0, 16, "Standard"))
+
+    def test_free_job_has_no_budget(self):
+        cells = list(CELLS)
+        cells[3], cells[4] = "0 Applicants 0 New Matches", "Free Upgrade plan"
+        p = indeed.parse_job_row("ID2", cells)
+        self.assertIsNone(p["budget"])
+        self.assertEqual((p["plan"], p["applicants"]), ("Free", 0))
+
+    def test_report_rows_carry_the_posting_id_and_never_the_email(self):
+        rows = indeed.parse_report(_payload(_edge("A", "Verizon Sales Representative", "Midlothian",
+                                                  "2026-10-27", 1844.740004, 305)))
+        self.assertEqual((rows[0]["id"], rows[0]["spend"], rows[0]["applies"]), ("A", 1844.74, 305))
+        self.assertNotIn("example.com", json.dumps(rows))
+
+    def test_range_of(self):
+        body = json.dumps({"variables": {"queryInput": {"id": indeed.REPORT_QUERY, "filter": {"fieldFilters": [
+            {"dateRangeFilter": [{"id": "ACTIVITY_DATE", "start": "2026-11-28", "end": "2026-11-28"}]}]}}}})
+        self.assertEqual(indeed.range_of(body), ("2026-11-28", "2026-11-28"))
+        self.assertIsNone(indeed.range_of(body.replace(indeed.REPORT_QUERY, "jc_catalog")))
+
+
+class Ledger(unittest.TestCase):
+    def test_a_repost_is_its_own_posting(self):
+        """Same title, same zip, same account: two keys, two rows, two totals."""
+        st = {"postings": {}, "daily": {}, "days_done": {}}
+        jobs = [dict(indeed.parse_job_row("OLD", CELLS), posted="2026-11-04", status="Closed", budget=64.0),
+                indeed.parse_job_row("NEW", CELLS)]
+        wide = indeed.parse_report(_payload(
+            _edge("OLD", "Verizon Sales Representative", "Fort Worth", "2026-11-04", 1329.95, 194),
+            _edge("NEW", "Verizon Sales Representative", "Fort Worth", "2026-11-27", 142.21, 16, last="2026-11-29")))
+        day = indeed.parse_report(_payload(
+            _edge("NEW", "Verizon Sales Representative", "Fort Worth", "2026-11-27", 34.09, 7)))
+        today = dt.date(2026, 11, 29)
+        store.merge_account(st, "Peak Sales Strategies", jobs, wide, {"2026-11-28": day}, today,
+                            final_before=today - dt.timedelta(days=1))
+        ledger, daily = store.tables(st, dt.datetime(2026, 11, 29, 20, 0))
+        keys = [r[0] for r in ledger[1:]]
+        self.assertEqual(keys, ["verizonsalesrepresentative|76109|2026-11-27",
+                                "verizonsalesrepresentative|76109|2026-11-04"])
+        self.assertEqual([r[14] for r in ledger[1:]], [142.21, 1329.95])
+        self.assertEqual(daily[1][:2] + daily[1][9:11],
+                         ["verizonsalesrepresentative|76109|2026-11-27", "2026-11-28", 7, 34.09])
+        self.assertEqual(st["days_done"]["Peak Sales Strategies"], [])      # yesterday is not final yet
+
+    def test_yesterday_is_marked_done_only_once_it_is_final(self):
+        st = {"postings": {}, "daily": {}, "days_done": {}}
+        today = dt.date(2026, 11, 29)
+        rows = indeed.parse_report(_payload(_edge("A", "T", "C", "2026-11-01", 5.0, 1)))
+        store.merge_account(st, "Acct", [], rows, {"2026-11-26": rows, "2026-11-28": rows}, today,
+                            final_before=today - dt.timedelta(days=1))
+        self.assertEqual(st["days_done"]["Acct"], ["2026-11-26"])
+
+    def test_a_posting_that_never_ran_is_left_out(self):
+        st = {"postings": {}, "daily": {}, "days_done": {}}
+        cells = list(CELLS)
+        cells[3], cells[4] = "0 Applicants 0 New Matches", "Free Upgrade plan"
+        store.merge_account(st, "Acct", [indeed.parse_job_row("DRAFT", cells)], [], {}, dt.date(2026, 11, 29),
+                            final_before=dt.date(2026, 11, 28))
+        self.assertEqual(len(store.tables(st, dt.datetime(2026, 11, 29))[0]), 1)     # header only
+
+    def test_funnel_of_a_replaced_version_stops_the_day_before_its_repost(self):
+        """Until 11/11 a reposted family's snapshots ran from the OLDEST posting
+        and mixed both versions -- those days must not be read as the old ad's."""
+        H = [["Snapshot", "Ad Title", "City", "Posted", "Apps", "Removed", "Sent to CL", "FR Booked", "FR Showed",
+              "SR Booked", "SR Showed", "Trn Booked", "Trn Showed"],
+             ["2026-11-05", "Event Marketing & Sales", "Fort Worth, TX", "2026-10-19", "90", "8", "82", "40", "18", "7", "4", "4", "1"],
+             ["2026-11-10", "Event Marketing & Sales", "Fort Worth, TX", "2026-10-19", "120", "9", "111", "55", "25", "11", "6", "6", "2"],
+             ["2026-11-20", "Event Marketing & Sales", "Fort Worth, TX", "2026-11-06", "60", "5", "55", "30", "14", "6", "3", "3", "1"]]
+        f = store.funnel_by_posting(H)
+        old = f[("eventmarketingsales", "fort worth", "2026-10-19")]
+        self.assertEqual((old["as_of"], old["srb"]), ("2026-11-05", 7))
+        self.assertEqual(f[("eventmarketingsales", "fort worth", "2026-11-06")]["srb"], 6)
+        self.assertEqual(store._funnel_cells(old, 310.81)[8], round(310.81 / 7, 2))
+
+    def test_days_wanted_covers_each_postings_life_and_skips_done(self):
+        wide = indeed.parse_report(_payload(_edge("A", "T", "C", "2026-11-04", 10.0, 2, last="2026-11-06")))
+        got = days_wanted(wide, dt.date(2026, 10, 17), dt.date(2026, 11, 29), {"2026-11-05"})
+        self.assertEqual([d.isoformat() for d in got], ["2026-11-03", "2026-11-04", "2026-11-06", "2026-11-07"])
+
+
+
+class Mirror(unittest.TestCase):
+    """mirror.py's guards -- the pieces that decide what is safe to copy."""
+
+    def test_only_carlos_rows_and_no_names_or_inbox(self):
+        from automations.ad_ledger import mirror
+        col_a = [["Manager"], ["Rafael Hidalgo"], ["Carlos Hidalgo"], ["Carlos Hidalgo"], ["Khalil Mansour"]]
+        block = [["Carlos Hidalgo", "wk", "Peak", "inbox@example.com", "Verizon Sales Representative",
+                  "Midlothian, TX", 34, 30, 2, "A Person; B Person", 46349],
+                 ["Carlos Hidalgo", "wk", "", "", "TOTAL", "", 128]]
+        rows = mirror.carlos_rows(col_a, block, first_row=3)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(len(rows[0]), mirror.DATA_COLS)
+        self.assertEqual((rows[0][3], rows[0][8], rows[0][9]), ("", "", ""))
+        self.assertEqual((rows[0][4], rows[0][6], rows[0][10]), ("Verizon Sales Representative", 34, 46349))
+
+    def test_an_empty_or_misshaped_tracker_is_never_copied_to_the_hub(self):
+        from automations.ad_ledger import mirror
+        head = ["Week Ending", "Date Posted", "Closed Date", "Indeed Account", "Active", "Ad Title", "Daily Budget"]
+        good = [head] + [[46355, 46353.75, "", "Peak Sales Strategies", "Yes", "Verizon Sales Representative", 68]] * 12
+        self.assertTrue(mirror.tracker_ok(good))
+        self.assertFalse(mirror.tracker_ok([head]))                         # header only
+        self.assertFalse(mirror.tracker_ok([["Loading..."]]))               # a formula mid-load
+        self.assertFalse(mirror.tracker_ok([head] + [[46355, 46353.75, "", "Peak", "Yes", ""]] * 12))   # no titles
+        self.assertFalse(mirror.tracker_ok([["Date Posted"] + head] + good[1:]))                        # columns shifted
+
+
+if __name__ == "__main__":
+    unittest.main()

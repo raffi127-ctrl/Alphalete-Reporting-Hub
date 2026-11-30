@@ -1,0 +1,158 @@
+"""Keeps Carlos's ad tabs in the Vantura workbook fed, and the hub's copy of
+his tracker current -- by copying values, every few minutes.
+
+WHY (2026-11-29). Carlos moved his live-ads tracker and his Ad Sales Board
+into the Vantura Master Sales Board ("where I do everything else"). The
+board's numbers are still PRODUCED in the recruiting hub by jobs that serve
+every office (ad_sales_board on Lucy 2 -> 'Ad Sales Data'; since_live ->
+'SL Funnel'; billing_holds on Lucy 1 -> 'Billing Holds'), and those same
+jobs still READ his tracker from the hub. IMPORTRANGE was the obvious bridge
+and would not connect: Vantura's "Allow access" answered and never stuck
+(three tries), and a formula that says "Loading..." at 5am is how a job
+reads an empty tracker. So: plain copies, both ways, with a guard on each.
+
+  hub -> Vantura   'Ad Sales Data'  (Carlos's rows only; the inbox-email and
+                                     applicant-name columns are left blank)
+                   'SL Funnel', 'Billing Holds'
+  Vantura -> hub   'carlos' live ads'  (only once HOME says the tracker
+                                        lives in Vantura; never from a read
+                                        that looks empty or mis-shaped)
+
+Values are read UNFORMATTED and written RAW, so a number stays a number and
+a date stays a date serial; each tab keeps its own cell formats.
+
+    python -m automations.ad_ledger.mirror            # one pass
+    python -m automations.ad_ledger.mirror --dry-run  # read, compare, write nothing
+"""
+from __future__ import annotations  # the office machines run Python 3.9
+
+import argparse
+import datetime as dt
+import sys
+from typing import List
+
+from automations.ad_ledger.store import BOOK_ID, HUB_ID, _col
+
+MANAGER = "Carlos Hidalgo"
+DATA_TAB, FUNNEL_TAB, HOLDS_TAB, TRACKER_TAB = "Ad Sales Data", "SL Funnel", "Billing Holds", "carlos' live ads"
+DATA_COLS = 44                      # A..AR
+BLANK_COLS = (3, 8, 9)              # D Inbox Email, I # Names, J Names -- not needed by any formula
+TRACKER_COLS = 15                   # A..O
+TRACKER_HEAD = ["Week Ending", "Date Posted", "Closed Date", "Indeed Account", "Active", "Ad Title"]
+TRACKER_MIN_ROWS = 10               # fewer than this is a bad read, not a tracker
+STAMP_CELL = "AT1"                  # on Vantura 'Ad Sales Data': when the feed was last copied
+
+
+def _log(msg: str) -> None:
+    print("%s  %s" % (dt.datetime.now().strftime("%m-%d %H:%M:%S"), msg), flush=True)
+
+
+def _get(ws, rng: str) -> List[List]:
+    return ws.get(rng, value_render_option="UNFORMATTED_VALUE") or []
+
+
+def _pad(rows: List[List], width: int) -> List[List]:
+    return [list(r[:width]) + [""] * (width - len(r)) for r in rows]
+
+
+def _put(ws, rows: List[List], width: int, dry: bool) -> None:
+    """Write rows at A1 and blank whatever a longer, earlier copy left below."""
+    if dry:
+        return
+    need = len(rows) + 50
+    if ws.row_count < need:
+        ws.add_rows(need - ws.row_count)
+    if ws.col_count < width:
+        ws.add_cols(width - ws.col_count)
+    ws.update(range_name="A1", values=rows, value_input_option="RAW")
+    if ws.row_count > len(rows):
+        ws.batch_clear(["A%d:%s%d" % (len(rows) + 1, _col(width), ws.row_count)])
+
+
+def carlos_rows(col_a: List[List], block: List[List], first_row: int) -> List[List]:
+    """Carlos's rows out of a block of 'Ad Sales Data' that starts at sheet
+    row `first_row`, private columns blanked."""
+    out = []
+    for i, r in enumerate(block):
+        if (col_a[first_row - 1 + i] or [""])[0] != MANAGER:
+            continue
+        r = _pad([r], DATA_COLS)[0]
+        for c in BLANK_COLS:
+            r[c] = ""
+        out.append(r)
+    return out
+
+
+def tracker_ok(rows: List[List]) -> bool:
+    if len(rows) < TRACKER_MIN_ROWS + 1:
+        return False
+    head = [str(x).strip() for x in (rows[0] + [""] * 6)[:6]]
+    return head == TRACKER_HEAD and sum(1 for r in rows[1:] if len(r) > 5 and str(r[5]).strip()) >= TRACKER_MIN_ROWS
+
+
+def run(dry: bool = False, home: str = "") -> int:
+    from automations.recruiting_report.fill import open_by_key
+    hub, van = open_by_key(HUB_ID), open_by_key(BOOK_ID)
+    # --- hub -> Vantura: the board's feed
+    src = hub.worksheet(DATA_TAB)
+    col_a = _get(src, "A1:A")
+    mine = [i + 1 for i, r in enumerate(col_a) if r and r[0] == MANAGER]
+    if not mine:
+        _log("no %s rows on the hub's '%s' -- leaving Vantura's copy alone" % (MANAGER, DATA_TAB))
+        return 2
+    lo, hi = min(mine), max(mine)
+    head = _pad(_get(src, "A1:%s1" % _col(DATA_COLS)), DATA_COLS)
+    for c in BLANK_COLS:
+        head[0][c] = ""
+    rows = head + carlos_rows(col_a, _get(src, "A%d:%s%d" % (lo, _col(DATA_COLS), hi)), lo)
+    _put(van.worksheet(DATA_TAB), rows, DATA_COLS, dry)
+    _log("%s: %d rows -> Vantura%s" % (DATA_TAB, len(rows) - 1, " (dry run)" if dry else ""))
+    for tab, rng, width in ((FUNNEL_TAB, "A1:O200", 15), (HOLDS_TAB, "A1:D80", 4)):
+        got = _pad(_get(hub.worksheet(tab), rng), width)
+        if len(got) < 2:
+            _log("%s: the hub's tab read empty -- leaving Vantura's copy alone" % tab)
+            continue
+        _put(van.worksheet(tab), got, width, dry)
+        _log("%s: %d rows -> Vantura%s" % (tab, len(got) - 1, " (dry run)" if dry else ""))
+    if not dry:
+        ws = van.worksheet(DATA_TAB)
+        if ws.col_count < DATA_COLS + 2:
+            ws.add_cols(DATA_COLS + 2 - ws.col_count)
+        ws.update(range_name=STAMP_CELL, value_input_option="USER_ENTERED",
+                  values=[[dt.datetime.now().strftime("%m/%d/%Y %H:%M")]])
+    # --- Vantura -> hub: his tracker, once it lives in Vantura
+    home = home or tracker_home(van)
+    if home != "vantura":
+        _log("tracker: still lives in the hub -- nothing copied back")
+        return 0
+    t = _get(van.worksheet(TRACKER_TAB), "A1:%s400" % _col(TRACKER_COLS))
+    if not tracker_ok(t):
+        _log("tracker: Vantura's tab read empty or mis-shaped (%d rows) -- hub copy left as it was" % len(t))
+        return 3
+    _put(hub.worksheet(TRACKER_TAB), _pad(t, TRACKER_COLS), TRACKER_COLS, dry)
+    _log("tracker: %d rows -> hub%s" % (len(t) - 1, " (dry run)" if dry else ""))
+    return 0
+
+
+def tracker_home(van) -> str:
+    """'vantura' once the Vantura workbook's tracker tab says so in Q1 (a
+    cell, not code, so the flip and an un-flip are one edit and no deploy)."""
+    try:
+        return str((van.worksheet(TRACKER_TAB).get("Q1") or [[""]])[0][0]).strip().lower().replace("home: ", "")
+    except Exception:  # noqa: BLE001 -- no tab yet
+        return ""
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        return run(a.dry_run)
+    except Exception as e:  # noqa: BLE001 -- a Google hiccup: the next pass is minutes away
+        _log("mirror pass failed: %s" % str(e).split("\n")[0][:160])
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
