@@ -18,10 +18,16 @@ in its status dropdown. Then it reloads and reads the status back.
 WITHOUT --live it changes nothing: it opens the dropdown, lists the choices,
 and closes it again.
 
-IT STOPS RATHER THAN GUESS. If Indeed answers the click with any dialog (a
+IT STOPS RATHER THAN GUESS. If Indeed answers the click with a NEW dialog (a
 budget, a plan, a payment form, a confirmation it has not seen), it reads the
 dialog's text into the result, presses Escape, and leaves that posting for a
-person. It never types a budget or payment detail, never clicks a verify
+person. If Indeed sends the click to its "Sponsor job" page instead (seen
+2026-11-30 on a Premium ad: "This job must be sponsored because it's too
+similar to a recent job" -- pick a plan or a custom budget, then Save), it
+saves nothing there and reports the posting as waiting on its budget page.
+Indeed's own "Help us improve" survey prompt sits on the jobs list from the
+moment it loads; it is not an answer to the click and is ignored (11/30 it
+made a posting that HAD reopened read as "Indeed asked something"). It never types a budget or payment detail, never clicks a verify
 wall, never touches a posting it was not given, and a posting that is already
 Open is left alone (so running it twice is harmless).
 """
@@ -58,6 +64,15 @@ MARK_JS = r"""(id) => {
 DIALOG_JS = r"""() => [...document.querySelectorAll('[role=dialog],[aria-modal=true]')]
   .filter(d => d.offsetParent !== null || d.getClientRects().length)
   .map(d => (d.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 400)).filter(t => t)"""
+
+
+SURVEYS = ("help us improve",)   # Indeed's feedback prompt -- on the page before any click
+
+
+def new_questions(before: List[str], after: List[str]) -> List[str]:
+    """Dialogs that appeared because of the click: not there before, and not a survey prompt."""
+    seen = set(before)
+    return [d for d in after if d not in seen and d.strip().lower() not in SURVEYS]
 
 
 def _log(msg: str) -> None:
@@ -103,6 +118,7 @@ def reopen_one(page, post: Dict, live: bool) -> Dict:
         return res
     combo = page.locator("[%s] %s" % (MARK, COMBO)).first
     combo.scroll_into_view_if_needed(timeout=10000)
+    before = page.evaluate(DIALOG_JS)
     combo.click(timeout=15000)
     page.wait_for_timeout(1500)
     # EVERY row's menu is in the page at once (2026-11-29: 43 options on a
@@ -122,7 +138,10 @@ def reopen_one(page, post: Dict, live: bool) -> Dict:
         return res
     shown.get_by_text("Open", exact=True).first.click(timeout=10000)
     page.wait_for_timeout(4000)
-    dialogs = page.evaluate(DIALOG_JS)
+    if "/sponsor/" in page.url:
+        res["result"] = "Indeed opened its budget page (Sponsor job) -- nothing saved, left for a person"
+        return res
+    dialogs = new_questions(before, page.evaluate(DIALOG_JS))
     if dialogs:
         res["dialog"] = dialogs[0]
         page.keyboard.press("Escape")

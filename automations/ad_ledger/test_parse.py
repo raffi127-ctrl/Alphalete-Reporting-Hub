@@ -229,6 +229,14 @@ class Reopen(unittest.TestCase):
         with self.assertRaises(SystemExit):
             status.targets(st, ["verizonsalesrepresentative|76065|2026-10-28|peaksalesstrategies"])     # one day off = no match
 
+    def test_survey_prompt_is_not_a_question(self):
+        """2026-11-30: 'Help us improve' sits on the jobs list before any click; it must not read as Indeed asking."""
+        from automations.ad_ledger import status
+        self.assertEqual(status.new_questions(["Help us improve"], ["Help us improve"]), [])
+        self.assertEqual(status.new_questions([], ["Help us improve"]), [])                 # it popped up mid-run
+        self.assertEqual(status.new_questions(["Help us improve"], ["Help us improve", "Confirm your daily budget"]),
+                         ["Confirm your daily budget"])
+
 
 if __name__ == "__main__":
     unittest.main()
