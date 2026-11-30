@@ -137,7 +137,11 @@ NOT_ON_TEAM: Dict[str, tuple] = {
     "Raf": ("Steve McElwee",),
     "Sahil": ("Jeremiah Minor",),
     "Pat": ("Jesus Hawthorne", "Roberto Luconi", "William Sassenberg",
-            "Romeo Hise"),
+            "Romeo Hise",
+            "Alex Touati"),     # 2026-11-30: vuelve a Tony (ADOPTED["Tony"])
+    # 2026-11-30 (Tony, por mail): "Jay Turnage is out doing Spectrum now".
+    # Sale de la capitania fiber de Tony; sigue siendo ICD (oficina 21959).
+    "Tony": ("Jay Turnage",),
     "Jess": ("Angel Arias", "Mary Maya"),
     "Colten": ("Milan Godbolt", "Marcos Barbosa", "Fernando Munoz",
                "Fernando Muñoz", "Kyle Campas"),
@@ -389,6 +393,9 @@ def drop_expected_absent(went_dark: dict, slug: str, logfn=None) -> dict:
 # 182 celdas, backup en `output/touati-move-backup-2026-09-10.json`); esta
 # entrada es la que lo mantiene del lado de Pat en cada corrida diaria.
 # Borrarla el dia que SmartCircle lo pase a "Pat's Team".
+# 2026-11-30: REVERTIDO. Tony pregunto por mail por Alex; Eve: es de Tony.
+# Ahora ADOPTED["Tony"] lo trae de cualquier equipo y NOT_ON_TEAM["Pat"] lo
+# saca de Pat.
 #
 # 2026-11-05 (Starr, respondiendo su Captainship Report 11/4: "add Miguel"):
 # Miguel Zaragoza (oficina 24145, Nobilis; ex rep de Starr) entra a la
@@ -406,7 +413,9 @@ ANY_TEAM = "*"
 
 # team the report is BUILDING -> {rep: the team Tableau currently files them under}
 ADOPTED: Dict[str, Dict[str, str]] = {
-    "Pat": {"Alex Touati": "Tony's Team"},
+    # 2026-11-30 (Tony/Eve): Alex Touati vuelve a TONY. ANY_TEAM porque no se
+    # sabe si SmartCircle ya lo paso a "Pat's Team"; desde cualquiera, a Tony.
+    "Tony": {"Alex Touati": ANY_TEAM},
     "Starr": {"Miguel Zaragoza": ANY_TEAM,
               "Miguel Zaragoza Carranza": ANY_TEAM},
 }

@@ -72,7 +72,8 @@ OWNER_EMAILS: Dict[str, str] = {
     # tony
     "Chris Williams":      "kingslegacyconsultants@gmail.com",
     "German Lopez":        "orbitc2025@gmail.com",
-    "Jay Turnage":         "clearviewc.inc@gmail.com",
+    # Jay Turnage (clearviewc.inc@gmail.com) OUT 2026-11-30: off Tony's
+    # captainship, doing Spectrum (Tony).
     "Kobe Cireus":         "kcireus@gmail.com",
     "Tony Chavez":         "tonycv1920@gmail.com",
     # sahil

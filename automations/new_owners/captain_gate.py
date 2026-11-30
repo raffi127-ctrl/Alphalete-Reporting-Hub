@@ -104,9 +104,13 @@ EXCLUDE: Dict[str, tuple] = {
     # 2026-09-15 (Eve): "kobe de tonys" — Kobe Cireus sale de la capitania de
     # Tony (las dos cajas fiber + las dos delta). Revierte la decision del
     # 2026-08-25 de dejarlo por vender solo wireless.
+    # 2026-11-30 (Tony, por mail): "Is Alex Touati not part of the captainship
+    # anymore? Also Jay Turnage is out doing Spectrum now." Eve: Alex ES de
+    # Tony y Jay ya no. Se da vuelta la decision del 2026-09-03 (Alex vuelve a
+    # Tony, sale de Pat) y Jay sale de las cajas fiber de Tony.
     "Tony":   ("Melik El Jaiez", "Aden Berhane",         # 2026-08-19
-               "Alex Touati",                            # 2026-09-03
-               "Kobe Cireus"),                           # 2026-09-15
+               "Kobe Cireus",                            # 2026-09-15
+               "Jay Turnage"),                           # 2026-11-30
     "Khalil": ("Jimmy Bonilla", "Ayleen Gonzalez"),      # 2026-08-19
     "Colten": ("Javeon Lara", "Selena Powers"),          # 2026-08-19
     # 2026-09-07 (Eve): "de los captainship reports hay que eliminar Angel
@@ -120,7 +124,8 @@ EXCLUDE: Dict[str, tuple] = {
     # WE 08.30 en 0 en las DOS cajas fiber de Pat (ultima venta WE 08.23) y no
     # vende en ningun otro cuadro del board.
     "Pat":    ("Jesus Hawthorne",                        # 2026-09-07
-               "Roberto Luconi"),                        # 2026-09-08
+               "Roberto Luconi",                         # 2026-09-08
+               "Alex Touati"),                           # 2026-11-30 -> Tony
     "Jess":   ("Angel Arias", "Mary Maya"),              # 2026-09-07
     # 2026-09-15 (Eve), two-week zero rule: Max Powell cerro WE 09.13 y WE 09.06
     # en 0 en B2B - All Units de Luis (ultima venta WE 08.30) y no tiene filas

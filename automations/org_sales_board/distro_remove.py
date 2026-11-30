@@ -160,6 +160,8 @@ REMOVALS: dict = {
         # 2026-09-15 (Eve): Kobe Cireus sale de la capitania de Tony. Sale
         # tambien de config.RECIPIENTS["tony"] (seed_groups reconstruye desde ahi).
         ("Kobe Cireus", "kcireus@gmail.com"),
+        # 2026-11-30 (Tony): Jay Turnage sale, vende Spectrum. Sigue siendo ICD.
+        ("Jay Turnage", "clearviewc.inc@gmail.com"),
     ],
     "Carlos' Captain Team": [
         ("Ryan Kabbes", "ryankabbes@gmail.com"),
@@ -181,6 +183,8 @@ REMOVALS: dict = {
     # McElwee el 2026-08-20).
     "Pat's Captainship": [
         ("Roberto Luconi", "rluconi17@gmail.com"),
+        # 2026-11-30 (Tony/Eve): Alex Touati vuelve a la capitania de Tony.
+        ("Alex Touati", "skandertouati77@gmail.com"),
     ],
     "Khalil's Captainship": [
         ("Ayleen Gonzalez", "agonzalezz25@outlook.com"),

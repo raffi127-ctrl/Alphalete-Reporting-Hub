@@ -100,7 +100,7 @@ ICD_TIMEZONES: Dict[str, str] = {
     # tony
     "Chris Williams":   "America/Los_Angeles",           # Monterey, CA
     "German Lopez":     "America/Los_Angeles",           # Canoga Park, CA
-    "Jay Turnage":      "America/Chicago",               # Chicago, IL
+    # Jay Turnage OUT 2026-11-30: off Tony's captainship (Spectrum).
     "Kobe Cireus":      "America/Chicago",               # Austin, TX
     "Tony Chavez":      "America/Los_Angeles",           # San Diego, CA
     # sahil

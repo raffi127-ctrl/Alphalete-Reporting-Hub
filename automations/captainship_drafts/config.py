@@ -694,7 +694,9 @@ RECIPIENTS: dict = {
         # Tony. Salio del grupo vivo "Tony's Captainship" el mismo dia.
         "kingslegacyconsultants@gmail.com",
         "dmarilongmire7@gmail.com", "dylanjtwaddle@gmail.com",
-        "orbitc2025@gmail.com", "clearviewc.inc@gmail.com",
+        # OUT 2026-11-30 (Tony): clearviewc.inc@ — Jay Turnage, doing Spectrum.
+        # IN 2026-11-30 (Tony/Eve): skandertouati77@ — Alex Touati, back from Pat.
+        "orbitc2025@gmail.com", "skandertouati77@gmail.com",
         "maudmiller4@gmail.com",
         "raffi127@gmail.com",
         "tonycv1920@gmail.com",
@@ -913,7 +915,7 @@ RECIPIENTS["pat"] = [
     "gperez3rd@yahoo.com",           # Gabe Perez
     "aeldredge90@gmail.com",         # Austin Eldredge
     "ericzech23@gmail.com",          # Eric Zech
-    "skandertouati77@gmail.com",     # Alex Touati (ficha: "Iskander Touati")
+    # OUT 2026-11-30: skandertouati77@ — Alex Touati vuelve a Tony.
     "tre.mitchell60@gmail.com",      # Tre Mitchell
     "bill@zenithmgmtinc.com",        # Bill Fischer
     "f.castillo0021@gmail.com",      # Francisco Castillo

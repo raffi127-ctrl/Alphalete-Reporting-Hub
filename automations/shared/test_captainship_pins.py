@@ -73,7 +73,8 @@ def test_pinned_out_rep_does_not_hush_a_real_finding():
 def test_not_in_source_is_not_not_on_team():
     """The two lists must stay separate: these reps ARE on Tony's captainship,
     so their numbers must still reach every other tab of his."""
-    assert pins.names_for("tony") == ()
+    # 2026-11-30: Jay Turnage is the one real Tony pin (off, doing Spectrum).
+    assert pins.names_for("tony") == ("Jay Turnage",)
     assert not pins.is_pinned("tony", "Kobe Cireus")
 
 
@@ -106,5 +107,13 @@ def test_any_team_adoption_follows_the_rep_wherever_tableau_files_him():
 
 def test_any_team_adoption_leaves_everyone_else_alone():
     assert pins.route_team("Unassigned", "Juan Botero-Berrio") == "Unassigned"
-    assert pins.route_team("Tony's Team", "Alex Touati") == "Pat's Team"
-    assert pins.route_team("Wayne's Team", "Alex Touati") == "Wayne's Team"
+    assert pins.route_team("Wayne's Team", "Juan Botero-Berrio") == "Wayne's Team"
+
+
+def test_alex_touati_back_on_tony_and_jay_turnage_off():
+    """2026-11-30 (Tony/Eve): Alex Touati back to Tony from any team, off Pat;
+    Jay Turnage off Tony (doing Spectrum)."""
+    for team in ("Tony's Team", "Pat's Team", "Unassigned"):
+        assert pins.route_team(team, "Alex Touati") == "Tony's Team"
+    assert "Alex Touati" in pins.NOT_ON_TEAM["Pat"]
+    assert "Jay Turnage" in pins.NOT_ON_TEAM["Tony"]
