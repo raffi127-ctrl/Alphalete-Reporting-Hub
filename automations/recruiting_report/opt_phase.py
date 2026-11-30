@@ -1660,11 +1660,20 @@ def _download_fiber_bulk(icd_names: List[str], out_path: Path,
         owner = cols[owner_i].strip()
         if not owner or owner.lower() in ("grand total", "total"):
             continue
+        leads_v = cols[leads_i].strip().replace(",", "")
         if owner in by_owner:
+            # Keep the owner's LARGEST lead count: the Fixed total sits on
+            # every row, but on 2026-11-30 some owners' first row carried a
+            # single zip's count (Kash Rai 1, Carissa Ng 7 vs ~120k / ~77k).
+            try:
+                if float(leads_v) > float(by_owner[owner][1] or 0):
+                    by_owner[owner] = (by_owner[owner][0], leads_v, by_owner[owner][2])
+            except ValueError:
+                pass
             continue
         by_owner[owner] = (
             cols[pen_i].strip(),
-            cols[leads_i].strip().replace(",", ""),
+            leads_v,
             cols[exp_i].strip().replace(",", ""),
         )
     # Reindex by normalized name for matching.
@@ -1672,6 +1681,10 @@ def _download_fiber_bulk(icd_names: List[str], out_path: Path,
         _norm(o): v for o, v in by_owner.items()
     }
     logfn(f"OPT: Fiber bulk — crosstab has {len(by_owner)} owners")
+    if len(by_owner) < 20:
+        # A stuck Owner filter on the box hands back 1-2 owners; writing from
+        # that stamped 'Not On Tableau' over 20 real owners (2026-11-30).
+        raise RuntimeError(f"crosstab has only {len(by_owner)} owners (filter stuck?)")
     try:
         zip_counts = _fiber_zip_counts(raw)
     except Exception as e:  # noqa: BLE001 — counts are extra, never block the pull
