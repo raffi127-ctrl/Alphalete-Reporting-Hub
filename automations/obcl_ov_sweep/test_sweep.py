@@ -91,6 +91,14 @@ class Paint(unittest.TestCase):
         self.assertEqual(got[("Cara New", "UID Request")], config.NOT_FOUND_RED)
         self.assertFalse(any(n == "Dan Quit" for n, _ in got))
 
+    def test_unsigned_digi_docs_keeps_its_colour(self):
+        # Sent-but-unsigned is green on the sheet (painted at send time); the
+        # sweep only knows "signed", so it must not paint the cell red.
+        plan = sweep.paint_plan(sweep.people(_tab()))
+        got = {(p.name, c): col for p, c, col in plan}
+        self.assertNotIn(("Cara New", "Digi Docs"), got)
+        self.assertEqual(got[("Ben Carried", "Digi Docs")], config.DONE_GREEN)
+
     def test_bg_pending_owner_submit_is_yellow(self):
         plan = sweep.paint_plan(sweep.people(_tab()), bg_pending_rows=[8])
         got = {(p.name, c): col for p, c, col in plan}

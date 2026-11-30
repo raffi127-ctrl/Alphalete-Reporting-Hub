@@ -211,6 +211,14 @@ def paint_plan(everyone: List[Person], ticked_now=(), ready_rows=(),
             elif c == "Owner Submit" and (p.row in bg_wait
                                           or sheet_bg_pending(p)):
                 out.append((p, c, config.BG_PENDING_YELLOW))
+            elif c == "Digi Docs":
+                # NOT SIGNED YET -> LEAVE THE COLOUR ALONE (Megan 2026-11-30:
+                # "the OBCL is supposed to change to a green background once
+                # sent and then check green when completed"). Green-on-send is
+                # painted by Digi Docs itself and by the team's hand sends; this
+                # sweep can only see "signed", so painting red here wiped 23
+                # sent-but-unsigned cells back to red at the 15:00 pass.
+                continue
             elif c == "Owner Submit" and sheet_only:
                 # Without an OwnerVille read we can't know blue (or the OV-only
                 # yellow) — leave the last Lucy pass's colour alone rather than
