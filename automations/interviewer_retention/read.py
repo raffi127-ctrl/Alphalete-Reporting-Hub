@@ -90,8 +90,8 @@ def parse_day(raw: List[List[str]]) -> Dict[str, List[Dict]]:
     return out
 
 
-def build(days: Dict[dt.date, List[List[str]]], names: Dict[str, str]
-          ) -> Tuple[List[bx.Interview], Counter, List[str]]:
+def build(days: Dict[dt.date, List[List[str]]], names: Dict[str, str],
+          today: Optional[dt.date] = None) -> Tuple[List[bx.Interview], Counter, List[str]]:
     """(interviews, unknown Done By names, 2nd rounds with no 1st round found)."""
     unknown, orphans = Counter(), []
     firsts: Dict[str, List[Tuple[dt.date, Dict]]] = {}
@@ -124,8 +124,9 @@ def build(days: Dict[dt.date, List[List[str]]], names: Dict[str, str]
             first = max(before, key=lambda x: x[0])[1]
             if first["qualify"] == bx.QUALIFY:
                 first["answer"], first["booked"] = bx.ANSWERED, bx.BOOKED
+            future = today is not None and d > today        # booked, not happened yet
             rows2.append(bx.Interview(first["interviewer"], None, booked=bx.BOOKED, date2=d,
-                                      show2=fc.second_round(r["show"] == "offer", r["fus"])))
+                                      show2="" if future else fc.second_round(r["show"] == "offer", r["fus"])))
     rows = [bx.Interview(**rec) for rec in rows1.values()] + rows2
     return rows, unknown, orphans
 
@@ -166,7 +167,8 @@ def day_view(page, tok: str, day: dt.date) -> List[List[str]]:
     raise RuntimeError(f"the calendar never showed {ds}")
 
 
-def build_people(days: Dict[dt.date, List[List[str]]], names: Dict[str, str]) -> List[Dict]:
+def build_people(days: Dict[dt.date, List[List[str]]], names: Dict[str, str],
+                 today: Optional[dt.date] = None) -> List[Dict]:
     """One dict per ARS ROW (card step 3.12): each person who showed up to a 1st
     round, with their 2nd round's outcome on the same row -- the shape the
     interviewers type. The latest 2nd-round appearance after the 1st round wins
@@ -197,6 +199,9 @@ def build_people(days: Dict[dt.date, List[List[str]]], names: Dict[str, str]) ->
                 continue
             row = max(mine, key=lambda x: x["date1"])
             row["answer"], row["booked"], row["date2"] = bx.ANSWERED, bx.BOOKED, d
+            if today is not None and d > today:            # booked ahead: no outcome yet
+                row["show2"], row["offered"], row["bob"] = "", "", ""
+                continue
             row["show2"] = fc.second_round(r["show"] == "offer", r["fus"])
             row["offered"], row["bob"] = (fc.offered_bob(r["action"], r["fus"])
                                           if row["show2"] == bx.SHOWED else ("", ""))

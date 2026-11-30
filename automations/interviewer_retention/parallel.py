@@ -109,9 +109,19 @@ def main(argv=None) -> int:
     got = runner.fill_week(a.office, day, sheet=wr.TEST_COPY, dry_run=False, show=lambda *x: None)
     from automations.recruiting_report.fill import open_by_key
     real = open_by_key(got["wb_id"]).worksheet(got["tab"])
-    typed = ck.interviews(real.get_all_values(value_render_option="UNFORMATTED_VALUE"))
+    grid = real.get_all_values(value_render_option="UNFORMATTED_VALUE")
+    typed = ck.interviews(grid)
     theirs = bx.week(typed, got["anchor"])
     text = summary(a.office, got["owner"], day, got["boxes"], theirs, got["flags"])
+
+    # Megan 11/29: "see what isn't the same" -- person by person, on our copy
+    from automations.interviewer_retention import diffs as df
+    lo, hi = got["anchor"] - dt.timedelta(days=6), min(day, got["anchor"] - dt.timedelta(days=1))
+    drows, n = df.differences(got["people"], df.typed_rows(grid, lo, hi), lo, hi)
+    df.write_tab(wr.TEST_COPY, drows, n,
+                 f"{got['tab']}: AppStream vs typed, Mon {lo.month}/{lo.day} to {hi:%a} {hi.month}/{hi.day}")
+    text += (f"\n:mag: What isn't the same: {n['differ']} people differ, {n['not_typed']} not typed, "
+             f"{n['not_in_appstream']} not in AppStream (of {n['both']} on both) \u2192 the 'Differences' tab")
     print(text)
     if a.dm:
         dm_megan(text)

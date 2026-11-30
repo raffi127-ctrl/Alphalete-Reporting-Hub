@@ -38,6 +38,7 @@ from automations.interviewer_retention import read as rd
 from automations.interviewer_retention import write as wr
 
 LOOKBACK_DAYS = 14
+LOOKAHEAD_DAYS = 7          # booked 2nd rounds show their date + "Booked" the day they're booked
 
 
 def week_of(day: dt.date) -> dt.date:
@@ -79,7 +80,7 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
 
     # 1. AppStream
     want = [monday - dt.timedelta(days=LOOKBACK_DAYS) + dt.timedelta(days=i)
-            for i in range((min(day, anchor) - monday).days + LOOKBACK_DAYS + 1)]
+            for i in range((min(day, anchor) - monday).days + LOOKBACK_DAYS + LOOKAHEAD_DAYS + 1)]
     want = [d for d in want if d.weekday() != 6]
     have = rd.load_cache(office)
     todo = [d for d in want if d >= monday or d not in have]
@@ -89,8 +90,8 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
 
     # 2. boxes
     names = fc.load_names(office)
-    rows, unknown, _ = rd.build({d: have[d] for d in want if d in have}, names)
-    people = rd.build_people({d: have[d] for d in want if d in have}, names)
+    rows, unknown, _ = rd.build({d: have[d] for d in want if d in have}, names, today=day)
+    people = rd.build_people({d: have[d] for d in want if d in have}, names, today=day)
     boxes = bx.week(rows, anchor)
     flags = []
     from automations.shared import terminated_icds as ti        # card step 4.6: warns, never blocks
@@ -107,7 +108,7 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
     for f in flags:
         show("FLAG: " + f)
     out = {"owner": owner, "tab": tab, "wb_id": wb_id, "anchor": anchor, "rows": rows,
-           "boxes": boxes, "flags": flags}
+           "boxes": boxes, "flags": flags, "people": people}
     if dry_run:
         show("\ndry run: nothing written")
         return out
