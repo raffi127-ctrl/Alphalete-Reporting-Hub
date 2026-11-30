@@ -113,15 +113,19 @@ def _pct_num(s: str) -> Optional[float]:
 
 
 def groups(owners: Dict[str, dict]) -> Dict[str, List[str]]:
-    """{captain email -> sorted owners}; case variants fold together."""
+    """{captain email -> sorted owners}; case variants fold together.
+    An owner with TWO captains comes as one comma-joined value
+    ('raffi127@gmail.com,pthomp2133@gmail.com', seen 11/30) and goes to
+    BOTH captains' groups."""
     spelled: Dict[str, str] = {}
     out: Dict[str, set] = {}
     for o, d in owners.items():
-        e = d["email"]
-        if "@" not in e:
-            continue
-        e = spelled.setdefault(e.lower(), e)
-        out.setdefault(e, set()).add(o)
+        for e in d["email"].split(","):
+            e = e.strip()
+            if "@" not in e:
+                continue
+            e = spelled.setdefault(e.lower(), e)
+            out.setdefault(e, set()).add(o)
     return {e: sorted(v) for e, v in out.items()}
 
 

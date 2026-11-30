@@ -50,6 +50,14 @@ class Core(unittest.TestCase):
         self.assertEqual(d["owners"]["No Pct"], "")
         self.assertEqual(d["avg"], "1.00%")          # Wayne himself left out
 
+    def test_owner_with_two_captains_counts_for_both(self):
+        text = TEXT + "\n" + "\t".join(
+            ("1.4%", "Shared Owner", "raffi127@gmail.com, wayne.rude@gmail.com",
+             "10", "100", "2"))
+        o = core.parse_owners(text)
+        self.assertIn("Shared Owner", core.captainship("rafael", o)["owners"])
+        self.assertIn("Shared Owner", core.captainship("wayne", o)["owners"])
+
     def test_unknown_captain_raises(self):
         with self.assertRaises(ValueError):
             core.captainship("chan", self.o)
@@ -89,11 +97,13 @@ class Sheet(unittest.TestCase):
 
 
 class Drafts(unittest.TestCase):
-    def test_box_held_until_rollout(self):
+    def test_screenshot_rolled_out_box_still_held(self):
+        # Eve 11/30: the Market Expectations screenshot goes to every fiber
+        # captainship + Raf; the daily-tab box stays out of the email.
         from automations.captainship_drafts import config
-        for k in ("rafael", "wayne"):
+        for k in ("rafael", "wayne", "pat", "jess"):
             c = config.BY_KEY[k]
-            self.assertNotIn("penetration", [k for _, k in c.sections])
+            self.assertIn("penetration", [k for _, k in c.sections])
             # the daily tab's box is declared but never shown in the email
             self.assertNotIn("penetration", [b.slot for b in c.boxes_shown()])
 

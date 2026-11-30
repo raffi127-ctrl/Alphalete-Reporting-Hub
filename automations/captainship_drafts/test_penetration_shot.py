@@ -13,10 +13,12 @@ class T(unittest.TestCase):
         self.assertNotIn("Penetration View", u)
         self.assertNotIn("Account Captain Email", u)
 
-    def test_section_is_preview_only(self):
+    def test_section_rolled_out_to_every_fiber_captain(self):
+        # Eve 2026-11-30: on for Raf + every fiber captainship
         from automations.captainship_drafts import config
-        self.assertNotIn("penetration",
-                         [k for _, k in config.BY_KEY["rafael"].sections])
+        for c in config.CAPTAINS:
+            if c.flavor in ("rafael", "fiber"):
+                self.assertIn("penetration", [k for _, k in c.sections], c.key)
 
 
 if __name__ == "__main__":

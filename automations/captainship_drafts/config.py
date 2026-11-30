@@ -303,9 +303,9 @@ ATTACHMENT_ONLY_KINDS = {"knock_dispo", "daily_knocks"}
 # `--preview-kinds` on captainship_knocks / captainship_drafts sets the env
 # var below. Rolling out = deleting the flavor's entry here.
 PREVIEW_KINDS: Dict[str, set] = {
-    # Penetration Report (Raf 11/26): samples to Raf first, then roll out.
-    "rafael": {"penetration"},
-    "fiber": {"penetration"},
+    # Penetration Report (Raf 11/26) ROLLED OUT 2026-11-30 (Eve: "prendela
+    # para todas las capitanias de fiber"), once SmartCircle connected the
+    # Account Captain Email filter to Market Expectations (11/27).
     "b2b": {"daily_knocks", "knock_dispo"},     # 2026-09-28
 }
 PREVIEW_ENV = "CAPTAINSHIP_PREVIEW_KINDS"
