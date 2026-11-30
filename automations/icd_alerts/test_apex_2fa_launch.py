@@ -130,3 +130,15 @@ class CrashLine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoBareSleepWithWindowOpen(unittest.TestCase):
+    """Jairo 2026-11-30: the guard routes every request; a time.sleep while the
+    window waits for his click held the request his click made, the page spun
+    forever and we logged 'not pressed'. Waits must pump Playwright."""
+
+    def test_only_the_launch_retry_sleeps(self):
+        import inspect
+        from automations.icd_alerts import apex_2fa_setup as S
+        for fn in (S._run, S._finish, S._payroll_opens):
+            self.assertNotIn("time.sleep(", inspect.getsource(fn), fn.__name__)

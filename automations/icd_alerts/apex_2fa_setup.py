@@ -370,7 +370,7 @@ def _run(log, ask, end) -> int:
                     say(ask, SAY_TEXT_CODE)
                     deadline = time.time() + SIGNIN_WAIT_S
                     while time.time() < deadline and not L._past_login(page):
-                        time.sleep(3)
+                        page.wait_for_timeout(3000)
                 if not L._past_login(page):
                     log("  Apex setup: nobody finished signing in")
                     end[0] = ("email + password typed, but Apex sign-in was "
@@ -407,7 +407,7 @@ def _run(log, ask, end) -> int:
                 # 3. he presses Verify; a code that went stale is replaced
                 deadline = time.time() + VERIFY_WAIT_S
                 while time.time() < deadline and not _verified(page):
-                    time.sleep(2)
+                    page.wait_for_timeout(2000)
                     if time.time() - filled > 25 and not _verified(page):
                         try:
                             page.locator(L._CODE).first.fill(L.fresh_code(key))
@@ -466,6 +466,10 @@ def _run(log, ask, end) -> int:
 # a key different from the saved one is saved only after Verify.
 TWO_FA_PATH = "Identity/Account/Manage/TwoFactorAuthentication"
 PICK_WAIT_S = 300
+# Waits on an open window are page.wait_for_timeout, NEVER time.sleep: the
+# guard's route handler only runs while Playwright is called, so a bare sleep
+# held every request the owner's click made. Jairo pressed Use Authenticator
+# all day 11/30, the page spun forever and we logged 'not pressed'.
 # The owner has to SEE the button: the window fills the screen (maximized,
 # never bigger -- a too-wide window hides the button off the edge) and the
 # page fills the window.
@@ -506,7 +510,7 @@ def _payroll_opens(page) -> bool:
         AP._dismiss_modal(page)
         if AP.period_on_page(page):
             return True
-        time.sleep(1)
+        page.wait_for_timeout(1000)
     return False
 
 
@@ -570,7 +574,7 @@ def _finish(log, ask, end) -> int:
                     deadline = time.time() + PICK_WAIT_S
                     while (time.time() < deadline
                            and TWO_FA_PATH.lower() in page.url.lower()):
-                        time.sleep(2)
+                        page.wait_for_timeout(2000)
                     if TWO_FA_PATH.lower() in page.url.lower():
                         end[0] = 'finish: "Use Authenticator" not pressed in 5 min'
                         say(ask, "Nothing was pressed, so nothing changed.")
@@ -596,7 +600,7 @@ def _finish(log, ask, end) -> int:
                         say(ask, SAY_VERIFY)
                         deadline = time.time() + VERIFY_WAIT_S
                         while time.time() < deadline and not _verified(page):
-                            time.sleep(2)
+                            page.wait_for_timeout(2000)
                             if time.time() - filled > 25 and not _verified(page):
                                 try:
                                     page.locator(L._CODE).first.fill(L.fresh_code(key))

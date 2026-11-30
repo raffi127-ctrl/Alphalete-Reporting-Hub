@@ -117,7 +117,7 @@ def run(log=print) -> int:
                           timeout=60_000)
                 waited = 0
                 while waited < WAIT_SECONDS:
-                    time.sleep(POLL_SECONDS)
+                    page.wait_for_timeout(POLL_SECONDS * 1000)
                     waited += POLL_SECONDS
                     if not _past_login(page):
                         continue
