@@ -137,9 +137,18 @@ class TestForOffice(unittest.TestCase):
 
 
 class TestConfig(unittest.TestCase):
-    def test_all_twelve_offices_resolve(self):
+    def test_oren_has_own_rc_line_and_others_share_dylans(self):
+        self.assertEqual(C.rc_line("oren")[0], "932529017")
+        self.assertEqual(C.rc_line("aya")[0], C.WATCH_EXTENSION_ID)
+
+    def test_oren_posts_to_omnia_sales(self):
+        oren = next(p for p in C.office_profiles() if p["key"] == "oren")
+        self.assertEqual(oren["channel_name"], "#omnia-sales")
+        self.assertEqual(oren["owner"], "Oren Shezaf")
+
+    def test_all_offices_resolve(self):
         profs = C.office_profiles()
-        self.assertEqual(len(profs), 12)
+        self.assertEqual(len(profs), len(C.OFFICE_KEYS))
         # every one has a channel id except nothing; keys match
         self.assertEqual({p["key"] for p in profs}, set(C.OFFICE_KEYS))
         for p in profs:

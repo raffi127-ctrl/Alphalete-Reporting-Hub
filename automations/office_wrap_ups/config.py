@@ -45,10 +45,28 @@ TAG_USER_ID_CROSSWS = {
 # source, shared with the Raf report (Dylan 2026-10-21).
 FOOTER = RAF.FOOTER
 
-# The offices this report covers, by office_metrics.OFFICES key. Every one is an
-# owner in Raf's captainship. Hammad + Salik share #elite-prime-sales.
+# The offices this report covers, by office_metrics.OFFICES key. The first 12
+# are owners in Raf's captainship. Hammad + Salik share #elite-prime-sales.
+# Oren (Omnia Management, #omnia-sales) added 2026-11-30 with his own RC line.
 OFFICE_KEYS = ["haytham", "trang", "hammad", "jacob", "joseph", "kash",
-               "rashad", "aya", "cyrus", "nii", "cody", "salik"]
+               "rashad", "aya", "cyrus", "nii", "cody", "salik", "oren"]
+
+# Offices whose wrap-up texts go out from a DIFFERENT RingCentral line than the
+# shared Dylan line: office key -> (extension id, label). Same RC account, so
+# Dylan's rc_autoread login reads them (verified 2026-11-30: ext 122 readable).
+# Every office not listed here is checked against WATCH_EXTENSION_ID.
+RC_LINES: Dict[str, tuple] = {
+    "oren": ("932529017", "Omnia line (+1 682-688-6044, ext 122)"),
+}
+
+# Offices still in preview: even a --live run only PRINTS their post (no Slack)
+# until Dylan approves the dry run. Remove a key here to roll it out.
+PREVIEW_ONLY = {"oren"}
+
+
+def rc_line(office_key: str) -> tuple:
+    """(extension id, label) of the RC line this office's wrap-ups go out on."""
+    return RC_LINES.get(office_key, (WATCH_EXTENSION_ID, WATCH_LINE_LABEL))
 
 # Tableau "Owner Name" spellings to match per office, when they differ from or
 # add to the roster owner. Only exceptions need an entry; everything else

@@ -191,13 +191,18 @@ def run(office_keys: Optional[List[str]] = None, day: Optional[dt.date] = None,
         log("✗ RingCentral identity: %s" % e)
         _manifest(["ringcentral identity"], dry_run=dry_run, note=str(e)[:160])
         return 1
-    try:
-        msgs = RC.sms_since(token, C.WATCH_EXTENSION_ID, since)
-    except RC.RCError as e:
-        log("✗ reading %s: %s" % (C.WATCH_LINE_LABEL, e))
-        _manifest(["ringcentral messages"], dry_run=dry_run, note=str(e)[:160])
-        return 1
-    log("%s: %d SMS since %s" % (C.WATCH_LINE_LABEL, len(msgs), since))
+    # Each RC line read ONCE, then shared by every office on it (most offices
+    # use Dylan's line; some have their own — C.RC_LINES).
+    msgs_by_ext: Dict[str, list] = {}
+    for ext, label in sorted({C.rc_line(p["key"]) for p in profiles}):
+        try:
+            msgs_by_ext[ext] = RC.sms_since(token, ext, since)
+        except RC.RCError as e:
+            log("✗ reading %s: %s" % (label, e))
+            _manifest(["ringcentral messages"], dry_run=dry_run,
+                      note=str(e)[:160])
+            return 1
+        log("%s: %d SMS since %s" % (label, len(msgs_by_ext[ext]), since))
 
     # 2b. Per-rep ongoing cancel rate — ONE all-office pull covers every rep
     #     (fails open: {} just omits the cancel %).
@@ -211,14 +216,20 @@ def run(office_keys: Optional[List[str]] = None, day: Optional[dt.date] = None,
         if not customers:
             log("  [%s] no orders on %s — nothing to post" % (p["key"], day))
             continue
+        ext, line_label = C.rc_line(p["key"])
+        msgs = msgs_by_ext[ext]
         missing = [c for c in customers
                    if not RC.texted_any(msgs, [c["phone"]],
                                         [c.get("customer_name", ""),
                                          c.get("business", "")])]
-        log("  [%s] never messaged: %d of %d" % (p["key"], len(missing),
-                                                 len(customers)))
+        log("  [%s] never messaged on %s: %d of %d"
+            % (p["key"], line_label, len(missing), len(customers)))
+        held = (not dry_run) and p["key"] in C.PREVIEW_ONLY
+        if held:
+            log("  [%s] PREVIEW ONLY — printing, not posting" % p["key"])
         status = post_office(p, day, missing, len(customers),
-                             dry_run=dry_run, cancel_map=cancel_map, log=log)
+                             dry_run=dry_run or held, cancel_map=cancel_map,
+                             log=log)
         if status == "failed":
             failed.append(p["key"])
 
