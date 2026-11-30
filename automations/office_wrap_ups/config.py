@@ -61,7 +61,8 @@ RC_LINES: Dict[str, tuple] = {
 
 # Offices still in preview: even a --live run only PRINTS their post (no Slack)
 # until Dylan approves the dry run. Remove a key here to roll it out.
-PREVIEW_ONLY = {"oren"}
+# oren rolled out 2026-11-30 (Dylan approved the #omnia-sales TEST post).
+PREVIEW_ONLY: set = set()
 
 # Extra people tagged at the bottom of ONE office's post, on top of Dylan
 # (same workspace as that office's channel). Dylan 2026-11-30: tag Jean Bueno
