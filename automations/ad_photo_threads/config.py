@@ -207,6 +207,22 @@ NO_AD_ANSWERS = {
     "2026-11-23|kennedi brownie": "AT&T Retail Sales Associate, Bartlett, TN",
     "2026-11-23|kimberly wagner": "AT&T Retail Sales Associate, Bartlett, TN",
     "2026-11-23|winnie matches": "AT&T Retail Sales Associate, Bartlett, TN",
+    # Frank, Camila 11/30 (his 1st rounds thread says "(Role not listed)").
+    # No city given -> the city-less thread.
+    "2026-11-23|myberli paul": "Entry Level Assistant Manager",
+    "2026-11-24|samuel duarte": "AT&T Team Member (Full Time)",
+    "2026-11-24|denita franklin": "AT&T Team Member (Full Time)",
+    "2026-11-25|alpha barrie": "Entry Level Assistant Manager",
+    "2026-11-25|charelle nelson": "Entry Level Assistant Manager",
+    "2026-11-25|herlando allen": "AT&T Team Member (Full Time)",
+    # Eve 11/30, no clue anywhere -> the catch-all thread. Call List has no
+    # match, AppStream gave up, and the 1st rounds lines name no ad:
+    # Maxamad 11/23 9:45 "(no job title on appstream)"; Salik 11/24 1:20pm
+    # ":x: Reginald Snow//Retired"; Arike Abdul isn't in Tre's 11/24 thread
+    # (sheet row 2497: "Hopped Off").
+    "2026-11-23|james wright": "Other (no ad)",
+    "2026-11-24|reginald snow": "Other (no ad)",
+    "2026-11-24|arike abdul": "Other (no ad)",
 }
 # Eve 11/5: a person said this row is someone already on an ad thread under
 # another name: it only comes off the no-ad list, never posted twice.
