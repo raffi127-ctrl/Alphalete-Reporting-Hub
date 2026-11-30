@@ -18209,7 +18209,7 @@
    "priority": "P3",
    "freshness_target": null,
    "depends_on": [],
-   "timeout_minutes": 20,
+   "timeout_minutes": 45,
    "verify": null
   },
   "daily_plan_text": {
