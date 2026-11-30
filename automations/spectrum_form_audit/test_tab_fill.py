@@ -46,6 +46,9 @@ class TabFillTest(unittest.TestCase):
         self.assertEqual(got["'Spectrum audit'!D3"], 0)      # loaded, none sold
         self.assertNotIn("'Spectrum audit'!D4", got)        # not loaded yet
         self.assertNotIn("'Spectrum audit'!B4", got)        # no board count
+        # Sales Missing stays blank until Tableau has the day (Eve 11/30)
+        self.assertEqual(got["'Spectrum audit'!E4"],
+                         '=IF(ISNUMBER(D4),D4-B4,"")')
         self.assertEqual(app, [])
 
     def test_plan_appends_missing_day_with_formula_and_format(self):
@@ -58,7 +61,7 @@ class TabFillTest(unittest.TestCase):
         self.assertEqual(a["row"], 9)
         self.assertEqual(a["values"][0], T._serial(D(2026, 11, 30)))
         self.assertEqual(a["values"][1], 5)
-        self.assertEqual(a["values"][4], "=D9-B9")
+        self.assertEqual(a["values"][4], '=IF(ISNUMBER(D9),D9-B9,"")')
         self.assertEqual(a["format_from"], 2)               # Monday 11/23
 
     def test_plan_refuses_a_renamed_header(self):

@@ -12,7 +12,9 @@ or more, because he adds sales to the board late.
   D  Tableau New INT Sales  Tableau → Charter D2D Sales Metrics → Order Log →
                             'Order Log Raw' → Sup Category Code = Internet,
                             Owner_Name = Rafael Hidalgo, lines per Sale Date
-  E  Sales Missing          Raf's own formula =D-B (we keep it; new rows get it)
+  E  Sales Missing          =IF(ISNUMBER(D),D-B,"") — Raf's =D-B, but blank
+                            until Tableau has the day (Eve 11/30: a blank D
+                            showed fake -13s). Rewritten on every day we fill.
   F  Notes                  Raf's — never touched
 
 Red: E < 0 once Tableau has that day (conditional format, added once). Days
@@ -159,6 +161,10 @@ def plan(tab_grid: List[list], days: List[dt.date],
 
     cb, cf, ct, cm = col(H_BOARD), col(H_FORMS), col(H_TAB), col(H_MISS)
     letter = lambda j: chr(ord("A") + j)               # noqa: E731
+
+    def miss_formula(r: int) -> str:
+        d, b = "%s%d" % (letter(ct), r), "%s%d" % (letter(cb), r)
+        return '=IF(ISNUMBER(%s),%s-%s,"")' % (d, d, b)
     rows: Dict[dt.date, int] = {}
     for i, r in enumerate(tab_grid[1:], start=2):
         d = _as_date(r[0] if r else "")
@@ -179,6 +185,7 @@ def plan(tab_grid: List[list], days: List[dt.date],
             vals.get(ct, "(not loaded yet)"))
         if d in rows:
             r = rows[d]
+            vals[cm] = miss_formula(r)
             for j, v in vals.items():
                 updates.append({"range": "'%s'!%s%d" % (TAB, letter(j), r),
                                 "values": [[v]]})
@@ -190,7 +197,7 @@ def plan(tab_grid: List[list], days: List[dt.date],
             line[0] = _serial(d)
             for j, v in vals.items():
                 line[j] = v
-            line[cm] = "=%s%d-%s%d" % (letter(ct), r, letter(cb), r)
+            line[cm] = miss_formula(r)
             appends.append({"row": r, "values": line,
                             "format_from": rows.get(d - dt.timedelta(days=7))})
             rows[d] = r
