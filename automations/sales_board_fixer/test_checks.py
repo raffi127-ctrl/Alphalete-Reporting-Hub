@@ -136,6 +136,16 @@ class Formulas(unittest.TestCase):
         self.assertEqual(x[0].kind, "x_over_formula")
         self.assertEqual(x[0].value, "=SUM(E7)")
 
+    def test_x_on_an_stf_day_is_left_alone(self):
+        # Raf 2026-11-30: STF reps rarely go out, so Alisson types X -- it stays
+        for rc, flagged in (("STF", False), ("Here", True)):
+            rows = [("Rep %d" % i, GOOD, "1", "Here") for i in range(8)]
+            rows[3] = ("Rep 3", GOOD, "1", rc)
+            v, f = board(rows)
+            f[6][4] = v[6][4] = "X"           # MON Apps (E7), a formula, typed X
+            x = [y for y in K.check_formulas("t", v, f) if y.where == "E7"]
+            self.assertEqual(bool(x), flagged, rc)
+
     def test_first_rank_cell_is_not_pointed_at_the_header(self):
         v, f = board([("Rep %d" % i, GOOD, "1", "Here") for i in range(8)])
         self.assertFalse([y for y in K.check_formulas("t", v, f) if y.where == "B4"])

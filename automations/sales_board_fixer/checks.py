@@ -312,6 +312,7 @@ def check_formulas(tab: str, values, formulas) -> List[Finding]:
         return []
     width = max(len(r) for r in formulas[first - 1:last]) if formulas else 0
     name_col = layout(values).name_col
+    rc_of = _roll_call_of_col(values)
     # '# Days Worked' belongs to tenure.py: it only goes on rows WITH a start
     # date (on an empty one it counts from 1899), which a column majority can't know
     skip = {c for c, v in enumerate(values[0] if values else [], 1)
@@ -338,6 +339,13 @@ def check_formulas(tab: str, values, formulas) -> List[Finding]:
                 continue
             raw = _g(formulas, r, c)
             shown = _g(values, r, c).strip()
+            # STF (Straight to Field) counts like 'Here', but the rep rarely
+            # makes it out, so Alisson types X over that day's cell. That X
+            # stays (Raf + Eve 2026-11-30): "si marcan STF ... lucy fixer no
+            # corrije si luego ve 'x'".
+            if (p == "<typed>" and str(raw).strip().upper() == "X" and c in rc_of
+                    and _g(values, r, rc_of[c]).strip().upper() in STF_WORDS):
+                continue
             if p == "":
                 kind = "missing_formula"
             elif p == "<typed>":
@@ -1506,6 +1514,23 @@ def _short(s: str) -> str:
 
 
 # --- roll call -------------------------------------------------------------
+
+STF_WORDS = {"STF", "STRAIGHT TO FIELD"}
+
+
+def _roll_call_of_col(values) -> Dict[int, int]:
+    """{column: that day's Roll Call column}, for every column of a day block."""
+    out: Dict[int, int] = {}
+    blocks = day_blocks(values)
+    for cols in blocks.values():
+        rc = cols.get("roll call")
+        if not rc:
+            continue
+        lo, hi = min(cols.values()), max(cols.values())
+        for c in range(lo, hi + 1):
+            out[c] = rc
+    return out
+
 
 def roll_call_cols(values) -> Dict[str, Tuple[int, int]]:
     """{weekday: (int_col, roll_call_col)} -- Roll Call is the block's own
