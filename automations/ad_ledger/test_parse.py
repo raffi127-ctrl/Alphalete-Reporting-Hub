@@ -176,6 +176,15 @@ class Mirror(unittest.TestCase):
         self.assertFalse(mirror.tracker_ok([head] + [[46355, 46353.75, "", "Peak", "Yes", ""]] * 12))   # no titles
         self.assertFalse(mirror.tracker_ok([["Date Posted"] + head] + good[1:]))                        # columns shifted
 
+    def test_a_tracker_still_loading_sends_only_its_typed_columns(self):
+        from automations.ad_ledger import mirror
+        row = [46355, 46353.75, "", "Peak Sales Strategies", "Yes", "Verizon Sales Representative", 68, "No",
+               "Midlothian, TX 76065", 3, 23, 5.91, "", 0, 136.01]
+        self.assertTrue(mirror.tracker_settled([["h"] * 15, row]))
+        self.assertFalse(mirror.tracker_settled([["h"] * 15, row[:10] + ["Loading..."] + row[11:]]))
+        self.assertFalse(mirror.tracker_settled([["h"] * 15, row[:11] + ["#REF!"] + row[12:]]))
+        self.assertTrue(mirror.tracker_settled([["h"] * 15, row[:5] + ["#1 Verizon Rep"] + row[6:]]))   # a title is not an error
+
 
 if __name__ == "__main__":
     unittest.main()

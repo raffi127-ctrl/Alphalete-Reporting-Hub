@@ -6,17 +6,27 @@ into the Vantura Master Sales Board ("where I do everything else"). The
 board's numbers are still PRODUCED in the recruiting hub by jobs that serve
 every office (ad_sales_board on Lucy 2 -> 'Ad Sales Data'; since_live ->
 'SL Funnel'; billing_holds on Lucy 1 -> 'Billing Holds'), and those same
-jobs still READ his tracker from the hub. IMPORTRANGE was the obvious bridge
-and would not connect: Vantura's "Allow access" answered and never stuck
-(three tries), and a formula that says "Loading..." at 5am is how a job
-reads an empty tracker. So: plain copies, both ways, with a guard on each.
+jobs still READ his tracker from the hub.
 
-  hub -> Vantura   'Ad Sales Data'  (Carlos's rows only; the inbox-email and
-                                     applicant-name columns are left blank)
-                   'SL Funnel', 'Billing Holds'
-  Vantura -> hub   'carlos' live ads'  (only once HOME says the tracker
-                                        lives in Vantura; never from a read
-                                        that looks empty or mis-shaped)
+HOW THE TWO WORKBOOKS TALK (settled the same evening):
+
+* hub -> Vantura is LIVE. Vantura's 'Ad Sales Data', 'SL Funnel' and
+  'Billing Holds' are IMPORTRANGE formulas -- Carlos: "we need to make the
+  allow access click happen, I don't like this 10 min thing". (The "Allow
+  access" answered three times without sticking while the hub was slow, then
+  took.) Each formula is wrapped IFERROR(live, the '(sync)' copy), and THIS
+  job keeps those '<tab> (sync)' copies filled, so an import that errors
+  shows the last copy instead of an empty board.
+* Vantura -> hub stays a plain copy, on purpose: a formula that says
+  "Loading..." at 5am is how since_live or billing_holds reads an empty
+  tracker. Only once the tracker's Q1 says "home: vantura", and never from a
+  read that looks empty or mis-shaped.
+
+  hub -> Vantura   'Ad Sales Data (sync)'  (Carlos's rows only; the inbox-
+                                            email and applicant-name columns
+                                            are left blank)
+                   'SL Funnel (sync)', 'Billing Holds (sync)'
+  Vantura -> hub   'carlos' live ads'
 
 Values are read UNFORMATTED and written RAW, so a number stays a number and
 a date stays a date serial; each tab keeps its own cell formats.
@@ -40,7 +50,8 @@ BLANK_COLS = (3, 8, 9)              # D Inbox Email, I # Names, J Names -- not n
 TRACKER_COLS = 15                   # A..O
 TRACKER_HEAD = ["Week Ending", "Date Posted", "Closed Date", "Indeed Account", "Active", "Ad Title"]
 TRACKER_MIN_ROWS = 10               # fewer than this is a bad read, not a tracker
-STAMP_CELL = "AT1"                  # on Vantura 'Ad Sales Data': when the feed was last copied
+SYNC = " (sync)"                    # Vantura's fallback copy of a hub tab
+STAMP_CELL = "AT1"                  # on Vantura 'Ad Sales Data (sync)': when the copies were last made
 
 
 def _log(msg: str) -> None:
@@ -83,6 +94,17 @@ def carlos_rows(col_a: List[List], block: List[List], first_row: int) -> List[Li
     return out
 
 
+def tracker_settled(rows: List[List]) -> bool:
+    """False while the tracker's computed columns are still loading or in
+    error -- its pull / cost formulas read the live imports, and a copy taken
+    mid-load would put "Loading..." on the hub. (A..I are typed, not computed.)"""
+    for r in rows[1:]:
+        for v in r[9:TRACKER_COLS]:
+            if isinstance(v, str) and (v.startswith("#") or v.startswith("Loading")):
+                return False
+    return True
+
+
 def tracker_ok(rows: List[List]) -> bool:
     if len(rows) < TRACKER_MIN_ROWS + 1:
         return False
@@ -97,25 +119,25 @@ def run(dry: bool = False, home: str = "") -> int:
     src = hub.worksheet(DATA_TAB)
     col_a = _get(src, "A1:A")
     mine = [i + 1 for i, r in enumerate(col_a) if r and r[0] == MANAGER]
-    if not mine:
+    if not mine:        # a bad read of the hub must not stop the tracker going back
         _log("no %s rows on the hub's '%s' -- leaving Vantura's copy alone" % (MANAGER, DATA_TAB))
-        return 2
-    lo, hi = min(mine), max(mine)
-    head = _pad(_get(src, "A1:%s1" % _col(DATA_COLS)), DATA_COLS)
-    for c in BLANK_COLS:
-        head[0][c] = ""
-    rows = head + carlos_rows(col_a, _get(src, "A%d:%s%d" % (lo, _col(DATA_COLS), hi)), lo)
-    _put(van.worksheet(DATA_TAB), rows, DATA_COLS, dry)
-    _log("%s: %d rows -> Vantura%s" % (DATA_TAB, len(rows) - 1, " (dry run)" if dry else ""))
+    if mine:
+        lo, hi = min(mine), max(mine)
+        head = _pad(_get(src, "A1:%s1" % _col(DATA_COLS)), DATA_COLS)
+        for c in BLANK_COLS:
+            head[0][c] = ""
+        rows = head + carlos_rows(col_a, _get(src, "A%d:%s%d" % (lo, _col(DATA_COLS), hi)), lo)
+        _put(van.worksheet(DATA_TAB + SYNC), rows, DATA_COLS, dry)
+        _log("%s: %d rows -> Vantura copy%s" % (DATA_TAB, len(rows) - 1, " (dry run)" if dry else ""))
     for tab, rng, width in ((FUNNEL_TAB, "A1:O200", 15), (HOLDS_TAB, "A1:D80", 4)):
         got = _pad(_get(hub.worksheet(tab), rng), width)
         if len(got) < 2:
             _log("%s: the hub's tab read empty -- leaving Vantura's copy alone" % tab)
             continue
-        _put(van.worksheet(tab), got, width, dry)
-        _log("%s: %d rows -> Vantura%s" % (tab, len(got) - 1, " (dry run)" if dry else ""))
-    if not dry:
-        ws = van.worksheet(DATA_TAB)
+        _put(van.worksheet(tab + SYNC), got, width, dry)
+        _log("%s: %d rows -> Vantura copy%s" % (tab, len(got) - 1, " (dry run)" if dry else ""))
+    if not dry and mine:
+        ws = van.worksheet(DATA_TAB + SYNC)
         if ws.col_count < DATA_COLS + 2:
             ws.add_cols(DATA_COLS + 2 - ws.col_count)
         ws.update(range_name=STAMP_CELL, value_input_option="USER_ENTERED",
@@ -129,6 +151,15 @@ def run(dry: bool = False, home: str = "") -> int:
     if not tracker_ok(t):
         _log("tracker: Vantura's tab read empty or mis-shaped (%d rows) -- hub copy left as it was" % len(t))
         return 3
+    if not tracker_settled(t):
+        # the typed columns are what since_live / billing_holds read: send those,
+        # and leave the hub's computed columns as the last good copy left them
+        if not dry:
+            hub.worksheet(TRACKER_TAB).update(range_name="A1", values=[r[:9] for r in _pad(t, 9)],
+                                              value_input_option="RAW")
+        _log("tracker: %d rows -> hub, columns A-I only (computed columns still loading)%s" % (
+            len(t) - 1, " (dry run)" if dry else ""))
+        return 0
     _put(hub.worksheet(TRACKER_TAB), _pad(t, TRACKER_COLS), TRACKER_COLS, dry)
     _log("tracker: %d rows -> hub%s" % (len(t) - 1, " (dry run)" if dry else ""))
     return 0
