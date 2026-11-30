@@ -66,6 +66,7 @@ KIND_LABEL = {
     "cf_stray_cell": "regla de color pegada en una celda suelta (no la tiene el resto de la columna)",
     "background_shift": "colores de fondo corridos una columna en esta fila",
     "dropdown_blank_paint": "celda vacía de un desplegable con color viejo: vuelve a blanco",
+    "baked_cf_paint": "color del formato condicional pintado fijo en la celda (X / número quedan rojos): vuelve a blanco",
     "checkbox_leftover": "quedó TRUE del checkbox viejo: pasa a la palabra del desplegable",
     "cf_short": "formato condicional que no llega a las últimas filas",
     "cf_fragmented": "regla de formato condicional partida en muchas copias",
@@ -1238,6 +1239,63 @@ def check_dropdown_blank_paint(tab: str, sheet_id: int, values, rules, bgs) -> L
                     "range": _cell_range(sheet_id, r, c),
                     "rows": [{"values": [{"userEnteredFormat":
                         {"backgroundColor": json.loads(normal)} if normal else {}}]}],
+                    "fields": "userEnteredFormat.backgroundColor"}}))
+    return out
+
+
+def _cf_colors_at(rules: List[dict], r: int, c: int) -> set:
+    """Backgrounds the conditional rules covering (r, c) can paint, as json."""
+    out = set()
+    for rule in rules or []:
+        bg = (((rule.get("booleanRule") or {}).get("format") or {}).get("backgroundColor"))
+        if not bg:
+            continue
+        for rg in rule.get("ranges", []):
+            if (rg.get("startRowIndex", 0) < r <= rg.get("endRowIndex", 10 ** 6)
+                    and rg.get("startColumnIndex", 0) < c <= rg.get("endColumnIndex", 10 ** 6)):
+                out.add(json.dumps(bg, sort_keys=True))
+                break
+    return out
+
+
+def check_baked_cf_paint(tab: str, sheet_id: int, values, rules, bgs) -> List[Finding]:
+    """A cell whose OWN background is one of the colors a conditional rule on it
+    paints, in a column that is otherwise unpainted. Raf 2026-11-30 (Loom): the
+    X's of Willie, Travis, DJ and Basil stay red instead of white -- the Apps
+    cell got the '0.00' red (e06666) as a fixed fill (a paste that carried the
+    look), so it stays red whatever the cell says, an X or a 4.00. week_roll
+    copies the tab, so the paint rides into every new week. Only paint that
+    matches a rule's color comes off: any other color is somebody's highlight."""
+    first, last = block_rows(values)
+    named = [r for r in range(first, last + 1) if name_at(values, r)]
+    if len(named) < MIN_ROWS:
+        return []
+    lay = layout(values)
+
+    def at(r, c):
+        row = bgs[r - 1] if r - 1 < len(bgs) else []
+        p = (row[c - 1] if c - 1 < len(row) else None) or ""
+        if p and json.loads(p) in ({"red": 1, "green": 1, "blue": 1},
+                                   {"red": 1, "green": 1, "blue": 1, "alpha": 1}):
+            return ""
+        return p
+
+    width = max((len(r) for r in bgs[first - 1:last]), default=0)
+    out = []
+    for c in range(lay.name_col + 1, width + 1):
+        painted = [r for r in named if at(r, c)]
+        if not painted or len(named) - len(painted) < MAJORITY * len(named):
+            continue          # a painted column is the design, not a stray fill
+        for r in painted:
+            if at(r, c) not in _cf_colors_at(rules, r, c):
+                continue
+            out.append(Finding(
+                "baked_cf_paint", tab, a1(r, c),
+                "%s, columna %s" % (KIND_LABEL["baked_cf_paint"], header(values, c)),
+                row=r, name=name_at(values, r), before=at(r, c), after="sin color",
+                request={"updateCells": {
+                    "range": _cell_range(sheet_id, r, c),
+                    "rows": [{"values": [{"userEnteredFormat": {}}]}],
                     "fields": "userEnteredFormat.backgroundColor"}}))
     return out
 

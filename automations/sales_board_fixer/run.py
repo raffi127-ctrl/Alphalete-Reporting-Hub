@@ -346,6 +346,8 @@ def audit(t: dict, tenure=None, owner: bool = False) -> list:
             found += K.check_borders(title, t["sheet_id"], v, t.get("borders") or [],
                                      fill_blank=True)
             found += K.check_campaign(title, v)
+            found += K.check_baked_cf_paint(title, t["sheet_id"], v, t["rules"],
+                                            t.get("bgs") or [])
             # Trainer / Team / Field Status / Leadership never blank (Eve 2026-11-22)
             prev = (t.get("older") or [None])[0]
             found += DT.check(title, v, prev[2] if prev else None)
@@ -716,6 +718,8 @@ def run_tabs(sh, titles, stamp: str, do_apply: bool, label: str = "",
                 left = [x for x in left if x.kind in kinds]
             print("  después de arreglar quedan: %d (%d arreglables)"
                   % (len(left), sum(1 for x in left if x.fixable)))
+            if not owner:
+                _report_red_x(title, done, left)
         if LANE_NAME.search(title) and not title.startswith(SANDBOX_PREFIX):
             remember_lanes(sh, title)       # never learn from a sandbox copy
         results[label + title] = widened + found
@@ -1160,6 +1164,39 @@ def _dm_eve(text: str) -> bool:
     ch = client.conversations_open(users=EVE_USER_ID)["channel"]["id"]
     client.chat_postMessage(channel=ch, text=text)
     return True
+
+
+def red_x_message(title: str, done: list, left: list) -> str:
+    """'' when there was nothing to clear. Eve 2026-11-30: the fixer has had its
+    misses, so every day this check finds red-painted Apps cells she hears what
+    it cleared AND whether the re-read after writing still sees any."""
+    fixed = [x for x in done if x.kind == "baked_cf_paint"]
+    still = [x for x in left if x.kind == "baked_cf_paint"]
+    if not fixed and not still:
+        return ""
+    who = sorted({x.name for x in fixed if x.name})
+    lines = ["Salesboard Fixer, X rojas en '%s':" % title]
+    if fixed:
+        lines.append("• Lucy dejó en blanco %d celdas de Apps (%s)"
+                     % (len(fixed), ", ".join(who[:12]) + (" ..." if len(who) > 12 else "")))
+    if still:
+        lines.append("• ❌ NO FUNCIONÓ: después de escribir quedan %d pintadas: %s"
+                     % (len(still), ", ".join(x.where for x in still[:15])))
+    else:
+        lines.append("• Revisado después de escribir: quedan 0 ✅")
+    return "\n".join(lines)
+
+
+def _report_red_x(title: str, done: list, left: list) -> None:
+    text = red_x_message(title, done, left)
+    if not text:
+        print("  X rojas: ninguna pintada")
+        return
+    print("  " + text.replace("\n", "\n  "))
+    try:
+        _dm_eve(text)
+    except Exception as e:  # noqa: BLE001 -- a warning never stops the fixer
+        print("  DM a Eve (X rojas) no salió (%s)" % type(e).__name__)
 
 
 def _tell_eve(lines) -> None:
