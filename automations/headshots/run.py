@@ -270,34 +270,41 @@ def _ov_upload_note(name: str, photo, act: dict, *,
                          verbose=True, replace=replace)
             print(f"  OV retry succeeded for {name}")
         act["ov"] = res
-        # A forgiven typo must be VISIBLE — say whose profile it landed on.
-        as_who = (f" (matched to *{res['matched_as']}* in OwnerVille)"
+        # ONE short line: uploaded or not (Megan 2026-11-30: "too much being
+        # posted - just needs to say uploaded or not"). The why — campaigns
+        # walked, OBCL tick — goes to the run log, not the thread.
+        # A forgiven typo stays VISIBLE — say whose profile it landed on.
+        as_who = (f" (matched to *{res['matched_as']}*)"
                   if res.get("matched_as") else "")
         if res["status"] == "uploaded":
-            ok = "" if res.get("verified") else " (verify pill manually)"
-            what = ("replaced the photo on their profile"
-                    if res.get("replaced") else "uploaded to their profile")
-            return (f"\nOwnerVille: {what} ✅{ok}{as_who}"
-                    + _sheet_note(name, act))
-        if res["status"] == "owner_submitted":
-            return ("\nOwnerVille: already *Owner Submitted*, so the photo on "
-                    "their profile was NOT replaced — swap it by hand if it "
-                    "still needs changing")
-        if res["status"] == "owner_submit_unknown":
-            return ("\n⚠ OwnerVille: couldn't tell if they're Owner "
-                    "Submitted, so the photo was NOT replaced — check and "
-                    "swap it by hand")
+            _tick_obcl(name, act)
+            ok = "" if res.get("verified") else " (double-check it)"
+            what = "photo replaced" if res.get("replaced") else "uploaded"
+            return f"\nOwnerVille: {what} ✅{ok}{as_who}"
+        if res["status"] in ("owner_submitted", "owner_submit_unknown"):
+            return ("\n⚠ OwnerVille: not replaced (Owner Submitted) — swap "
+                    "it by hand if needed")
         if res["status"] == "already_uploaded":
-            return ("\nOwnerVille: a photo is already on their profile — "
-                    f"left as-is{as_who}" + _sheet_note(name, act))
-        return (f"\n⚠ OwnerVille: couldn't find *{name}* in View Progress "
-                f"{_looked_on(res)} — please upload this one manually")
+            _tick_obcl(name, act)
+            return f"\nOwnerVille: already uploaded ✅{as_who}"
+        print(f"  OV: couldn't find {name} {_looked_on(res)}")
+        return NOT_UPLOADED
     except Exception as e:  # noqa: BLE001
         act["ov"] = {"status": "error", "error": str(e)[:200]}
         print(f"  ⚠ OV upload failed for {name}: {type(e).__name__}: "
               f"{str(e)[:150]}")
-        return ("\n⚠ OwnerVille: upload didn't go through — please upload "
-                "this one manually")
+        return NOT_UPLOADED
+
+
+NOT_UPLOADED = "\n⚠ OwnerVille: not uploaded — please upload by hand"
+
+
+def _tick_obcl(name: str, act: dict) -> None:
+    """Tick the OBCL box; its outcome goes to the run log only (2026-11-30 —
+    the thread says uploaded or not, nothing else)."""
+    note = _sheet_note(name, act).strip()
+    if note:
+        print(f"  OBCL: {note}")
 
 
 def _looked_on(res: dict) -> str:
@@ -564,12 +571,12 @@ def by_hand_tags(note: str, submitter: str, admin: str,
     if not any(k in low for k in ("by hand", "manually", "didn't go through")):
         return ""
     who = [u for u in dict.fromkeys([submitter, admin]) if u]
-    if not who:
-        return ""
     tags = [u for u in who if u not in already]
     if not tags:
-        return "\nThis one needs doing by hand in OwnerVille."
-    return "\n" + " ".join(f"<@{u}>" for u in tags) + " this one needs doing by hand in OwnerVille."
+        return ""
+    # Same line as the "please upload by hand" it answers (2026-11-30: one
+    # line per post, not a second sentence repeating the first).
+    return ", " + " ".join(f"<@{u}>" for u in tags)
 
 
 def _state_key(off, ts: str) -> str:
@@ -742,28 +749,16 @@ def _scan_office(cl, me, off, state: dict, actions: list, run: dict, *,
             actions.append(act)
 
 
-def _permalink(cl, channel: str, ts: str) -> str:
-    """Link to one message. Never raises -- the post goes out without it."""
-    if not ts:
-        return ""
-    try:
-        return cl.chat_getPermalink(channel=channel,
-                                    message_ts=ts).get("permalink") or ""
-    except Exception:  # noqa: BLE001
-        return ""
-
-
 def _answer_to(cl, channel: str, m: dict, by: str, body: str) -> str:
-    """Make the finished headshot read as an answer to the photo it came from.
+    """Make the finished headshot read as an answer to the photo it came from:
+    the post opens with whoever sent the photo (their message also gets the
+    ✅ we already add).
 
-    Megan 2026-11-17 asked for a reply ON that message. Slack has no thread
-    inside a thread, so this is the nearest thing and the whole of it: the
-    post opens with whoever sent the photo and ends with a link to their
-    message, which Slack shows underneath as a quote of it. (Their message
-    also gets the ✅ we already add.)"""
+    NO link to their photo (Megan 2026-11-30: "too much being posted — no
+    link"). The 11/17 "↳ their photo: <permalink>" line is gone; don't bring
+    it back."""
     head = f"<@{by}> " if by else ""
-    link = _permalink(cl, channel, m.get("ts", ""))
-    return head + body + (f"\n↳ their photo: {link}" if link else "")
+    return head + body
 
 
 # "redo First Last" (also "Redo: First Last", "redo - First Last").

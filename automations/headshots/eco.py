@@ -165,37 +165,24 @@ def result_line(r: Dict) -> str:
     name = r.get("name") or "this person"
     res = r.get("result") or {}
     st = res.get("status")
-    as_who = (" (matched to *%s* in OwnerVille)" % res["matched_as"]
+    # Uploaded or not, one short line (Megan 2026-11-30: "too much being
+    # posted"). A forgiven typo stays visible.
+    as_who = (" (matched to *%s*)" % res["matched_as"]
               if res.get("matched_as") else "")
     if st == "uploaded":
-        ok = "" if res.get("verified") else " (check the Photo pill)"
-        what = ("replaced the photo on their profile" if res.get("replaced")
-                else "uploaded to their profile")
+        ok = "" if res.get("verified") else " (double-check it)"
+        what = "photo replaced" if res.get("replaced") else "uploaded"
         return "*%s* — OwnerVille: %s ✅%s%s" % (name, what, ok, as_who)
     if st == "already_uploaded":
-        return ("*%s* — OwnerVille: a photo is already on their profile — "
-                "left as-is%s" % (name, as_who))
-    if st == "owner_submitted":
-        return ("*%s* — OwnerVille: already *Owner Submitted*, so the photo "
-                "on their profile was NOT replaced. Swap it by hand if it "
-                "still needs changing." % name)
-    if st == "owner_submit_unknown":
-        return ("⚠ *%s* — OwnerVille: couldn't tell if they're Owner "
-                "Submitted, so the photo was NOT replaced. Check and swap it "
-                "by hand." % name)
+        return "*%s* — OwnerVille: already uploaded ✅%s" % (name, as_who)
+    if st in ("owner_submitted", "owner_submit_unknown"):
+        return ("⚠ *%s* — OwnerVille: not replaced (Owner Submitted) — swap "
+                "it by hand if needed" % name)
     if st == "dry_run_found":
         return ("*%s* — OwnerVille (test, nothing uploaded): found, Photo "
                 "pill is %s%s" % (name, res.get("pill") or "?", as_who))
-    if st == "not_found":
-        tried = [str(x) for x in (res.get("tried") or []) if str(x).strip()]
-        where = ("every campaign + Show All" if not tried
-                 else "looked on %s%s, + Show All"
-                      % (", ".join(tried[:4]),
-                         "" if len(tried) <= 4 else " +%d more" % (len(tried) - 4)))
-        return ("⚠ *%s* — OwnerVille: couldn't find them in View Progress "
-                "(%s) — please upload this one by hand" % (name, where))
-    return ("⚠ *%s* — OwnerVille: the upload didn't go through on the office "
-            "computer — please upload this one by hand" % name)
+    return ("⚠ *%s* — OwnerVille: not uploaded — please upload by hand"
+            % name)
 
 
 def post_results(cl, *, dry_run: bool = True, log=print, tags=None) -> int:

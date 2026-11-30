@@ -16,9 +16,10 @@ OwnerVille line is rewritten; the photo and everything else stay put.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 
-OK_LINE = "OwnerVille: uploaded to their profile :white_check_mark:"
+OK_LINE = "OwnerVille: uploaded :white_check_mark:"
 
 
 def _client():
@@ -35,7 +36,8 @@ def find_post(cl, channel: str, anchor_ts: str, name: str) -> dict | None:
         if m.get("ts") == anchor_ts:
             continue
         ours = m.get("bot_id") or m.get("subtype") == "bot_message"
-        text = (m.get("text") or "")
+        # Since 2026-11-17 the post opens with the submitter's @mention.
+        text = re.sub(r"^\s*<@[^>]+>\s*", "", m.get("text") or "")
         if ours and text.lower().startswith(want):
             return m
     return None
@@ -46,7 +48,13 @@ def corrected(text: str) -> str:
     out = []
     for line in text.splitlines():
         low = line.lower()
+        # Pre-2026-11-30 posts tagged the admin on a line of its own and
+        # linked the photo; neither belongs on a post that now reads done.
+        if ("needs doing by hand in ownerville" in low
+                or low.startswith("↳ their photo:")):
+            continue
         if "ownerville" in low and ("didn't go through" in low
+                                    or "not uploaded" in low
                                     or "couldn't find" in low
                                     or "⚠" in line):
             out.append(OK_LINE)

@@ -319,12 +319,14 @@ class LucyAnswersThePhotoShePickedUp(unittest.TestCase):
     thread inside a thread, so the post names the person who sent the photo
     and links their message (which Slack quotes underneath)."""
 
-    def test_the_post_opens_with_the_submitter_and_links_their_photo(self):
+    def test_the_post_opens_with_the_submitter_and_has_no_link(self):
+        # Megan 2026-11-30: "too much being posted ... no link".
         cl = FakeSlack([{"ts": "100"}, LOOSE])
         _run_scan(cl, {}, mock.Mock(return_value="j"))
         c = cl.files[0]["initial_comment"]
         self.assertTrue(c.startswith("<@UREP> "), c)
-        self.assertIn("https://slack/p102", c)
+        self.assertNotIn("https://slack/p102", c)
+        self.assertNotIn("their photo", c)
 
     def test_a_form_post_credits_the_person_not_jiraiya(self):
         cl = FakeSlack([{"ts": "100"}, REPLY])
@@ -397,10 +399,16 @@ class ByHandTagsWhoSubmittedAndTheAdmin(unittest.TestCase):
         self.assertEqual(config.OFFICES["raf"].admin_slack_id, "U0BBG374GE9")
 
     def test_a_by_hand_note_tags_both_once(self):
-        t = R.by_hand_tags("\n⚠ OwnerVille: upload didn't go through — please "
-                           "upload this one manually", "UREP", "UADMIN")
+        t = R.by_hand_tags(R.NOT_UPLOADED, "UREP", "UADMIN")
         self.assertIn("<@UREP> <@UADMIN>", t)
         self.assertEqual(R.by_hand_tags("x by hand", "UA", "UA").count("<@UA>"), 1)
+
+    def test_the_tags_ride_on_the_same_line(self):
+        # 2026-11-30: one line per outcome, no second sentence.
+        t = R.by_hand_tags(R.NOT_UPLOADED, "UREP", "UADMIN", already=("UREP",))
+        self.assertEqual(t, ", <@UADMIN>")
+        self.assertEqual(R.by_hand_tags(R.NOT_UPLOADED, "UREP", "",
+                                        already=("UREP",)), "")
 
     def test_a_good_upload_tags_nobody(self):
         self.assertEqual(R.by_hand_tags("\nOwnerVille: uploaded ✅", "U1", "U2"), "")
