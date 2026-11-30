@@ -22,6 +22,15 @@ class Person:
     location: object = None                    # None = chart has no Location col
     chart_date: object = None                  # date the person's chart is for
     status_col: int = 0                        # 1-indexed Final Status column
+    classroom: str = ""
+    charter: bool = False                      # config.is_charter for its tab
+
+    @property
+    def skipped_columns(self) -> tuple:
+        """Columns this sweep must neither tick nor untick for this row."""
+        if not self.charter:
+            return ()
+        return config.CHARTER_NA + config.CHARTER_NO_SUBMIT
 
     @property
     def name(self) -> str:
@@ -31,7 +40,8 @@ class Person:
     def open_columns(self) -> List[str]:
         """Mapped columns present on this chart and not yet ticked."""
         return [c for c in config.COLUMNS
-                if c in self.cols and not self.ticked.get(c)]
+                if c in self.cols and not self.ticked.get(c)
+                and c not in self.skipped_columns]
 
 
 def _truthy(v: str) -> bool:
@@ -43,7 +53,7 @@ def _gone(final_status: str) -> bool:
     return any(w in s for w in config.GONE_WORDS)
 
 
-def people(values: List[List[str]]) -> List[Person]:
+def people(values: List[List[str]], tab: str = "") -> List[Person]:
     """Everyone in EVERY chart on the tab — last week's carried chart too.
 
     Deliberately not blueink_docs.roster.parse_tab: that drops charts dated for
@@ -62,6 +72,7 @@ def people(values: List[List[str]]) -> List[Person]:
         bg = cols.get("BG Status : Last Checked")
         bi = cols.get("Blue Ink")
         lo = cols.get("Location")
+        cr = cols.get("Classroom")
         cdate = oc.chart_date(ch)
         mapped = {c: cols[c] for c in config.COLUMNS if c in cols}
         for r in range(ch["start_row"], ch["end_row"] + 1):
@@ -78,7 +89,8 @@ def people(values: List[List[str]]) -> List[Person]:
                 cols=mapped,
                 ticked={c: _truthy(cell(i)) for c, i in mapped.items()},
                 bg_status=cell(bg), blue_ink=_truthy(cell(bi)),
-                location=cell(lo) if lo else None, chart_date=cdate, status_col=fs or 0))
+                location=cell(lo) if lo else None, chart_date=cdate, status_col=fs or 0,
+                classroom=cell(cr), charter=config.is_charter(tab, cell(cr))))
     return out
 
 
@@ -163,6 +175,7 @@ def stale_ticks(p: Person, done: Dict[str, object]) -> List[str]:
     """
     return [c for c in config.COLUMNS
             if c not in config.NEVER_UNTICK
+            and c not in p.skipped_columns
             and c in p.cols
             and p.ticked.get(c)
             and done.get(c) is False]
@@ -206,6 +219,14 @@ def paint_plan(everyone: List[Person], ticked_now=(), ready_rows=(),
                 continue
             if p.ticked.get(c) or (p.row, c) in now:
                 out.append((p, c, config.DONE_GREEN))
+            elif p.charter and c in config.CHARTER_NA:
+                # Charter rep: an AT&T-only box does not apply (config note).
+                out.append((p, c, config.NOT_APPLICABLE_GREY))
+            elif p.charter and c in config.CHARTER_NO_SUBMIT:
+                # Charter's owner submit happens in the Charter programme,
+                # which this sweep does not read -- leave the colour alone
+                # rather than call it blue, yellow or red off the AT&T one.
+                continue
             elif c == "Owner Submit" and p.row in ready:
                 out.append((p, c, config.READY_BLUE))
             elif c == "Owner Submit" and (p.row in bg_wait

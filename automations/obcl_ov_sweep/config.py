@@ -89,6 +89,37 @@ NOT_FOUND_RED = {"red": 0xF4 / 255, "green": 0xCC / 255, "blue": 0xCC / 255}
 BG_PENDING_YELLOW = {"red": 0xFF / 255, "green": 0xF2 / 255, "blue": 0xCC / 255}
 DONE_GREEN = {"red": 0xD9 / 255, "green": 0xEA / 255, "blue": 0xD3 / 255}
 
+# CHARTER CLASSROOMS, PER TAB (Megan, 2026-11-30: "Those in classroom
+# Tiffani/MJ/Bas are being onboarded for Charter so won't need them", and
+# "jd is at&t"). This sweep reads OwnerVille's RES-AT&T programme, so for a
+# Charter rep its AT&T-only boxes can never turn green -- they sat light red
+# as if the rep were behind, which is wrong. For a classroom listed here:
+#   * CHARTER_NA columns read "doesn't apply": painted grey, never ticked and
+#     never unticked off the AT&T read (a hand tick is left as it is);
+#   * Owner Submit is never pressed under RES-AT&T and its colour is left
+#     alone. The press is an attestation to the AT&T campaign with no
+#     unsubmit, and a Charter rep that Digi Docs also added to RES-AT&T
+#     (all of Bas and Tiffani on 11/30) would otherwise be submitted there.
+# Keyed by TAB on purpose: who runs a Charter class is a fact about one week,
+# and a classroom name carried into next week's tab must not silently grey a
+# room of AT&T reps. A week not listed here is all AT&T, as before.
+# Digi Docs and Headshot Photo are untouched -- every rep gets those.
+CHARTER_CLASSROOMS = {
+    "D2D OBCL 11.30": ("Tiffani", "MJ", "Bas"),
+}
+CHARTER_NA = ("Onboarding Quizzes", "UID Request")
+CHARTER_NO_SUBMIT = ("Owner Submit",)
+# light gray 2: "doesn't apply to this rep".
+NOT_APPLICABLE_GREY = {"red": 0xD9 / 255, "green": 0xD9 / 255, "blue": 0xD9 / 255}
+
+
+def is_charter(tab: str, classroom: str) -> bool:
+    """Is this row a Charter rep on that week's tab? Case/space-insensitive."""
+    rooms = CHARTER_CLASSROOMS.get((tab or "").strip(), ())
+    c = " ".join((classroom or "").split()).lower()
+    return bool(c) and c in {" ".join(r.split()).lower() for r in rooms}
+
+
 TRUTHY = {"true", "yes", "y", "1", "x", "✓", "✔"}
 
 # Its own browser profile: Digi Docs' 5-minute tick and the headshots tick

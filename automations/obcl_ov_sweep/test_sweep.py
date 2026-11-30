@@ -614,3 +614,62 @@ class SearchBudgetTest(unittest.TestCase):
         # knocks_intraday waits 30 min for the session; one more ~35s miss
         # can land after the budget check.
         self.assertLessEqual(config.SEARCH_BUDGET_S + 60, 15 * 60)
+
+
+class CharterClassrooms(unittest.TestCase):
+    """Megan, 2026-11-30: Tiffani/MJ/Bas are Charter that week; JD is AT&T."""
+
+    HEAD_C = HEAD[:5] + ["Classroom"] + HEAD[5:]
+
+    def _tab(self, room, tab_rooms=("Tiffani", "MJ", "Bas")):
+        old = dict(config.CHARTER_CLASSROOMS)
+        config.CHARTER_CLASSROOMS.clear()
+        config.CHARTER_CLASSROOMS["D2D OBCL 11.30"] = tab_rooms
+        self.addCleanup(lambda: (config.CHARTER_CLASSROOMS.clear(),
+                                 config.CHARTER_CLASSROOMS.update(old)))
+        r = _row("Cara", "New", fs="Showed Up To CR")
+        values = [["11/30/2026"], self.HEAD_C, r[:5] + [room] + r[5:]]
+        return values
+
+    def _cara(self, room, tab="D2D OBCL 11.30", **kw):
+        return sweep.people(self._tab(room, **kw), tab)[0]
+
+    def test_listed_classroom_is_charter_case_insensitive(self):
+        self.assertTrue(self._cara("bas ").charter)
+        self.assertFalse(self._cara("JD").charter)
+
+    def test_same_room_on_another_weeks_tab_is_att(self):
+        self.assertFalse(self._cara("Bas", tab="D2D OBCL 12.7").charter)
+
+    def test_charter_never_ticks_quizzes_uid_or_owner_submit(self):
+        p = self._cara("MJ")
+        self.assertEqual(sorted(sweep.earned(p, ALL_DONE)), ["Digi Docs"])
+        self.assertNotIn("Owner Submit", p.open_columns)
+
+    def test_charter_never_unticks_its_skipped_columns(self):
+        p = self._cara("MJ")
+        p.ticked.update({"Onboarding Quizzes": True, "UID Request": True})
+        none_done = {c: False for c in config.COLUMNS}
+        stale = sweep.stale_ticks(p, none_done)
+        self.assertNotIn("Onboarding Quizzes", stale)
+        self.assertNotIn("UID Request", stale)
+
+    def test_charter_paints_grey_and_leaves_owner_submit_alone(self):
+        p = self._cara("Tiffani")
+        plan = {c: col for _, c, col in sweep.paint_plan([p], ready_rows=[p.row])}
+        self.assertIs(plan["Onboarding Quizzes"], config.NOT_APPLICABLE_GREY)
+        self.assertIs(plan["UID Request"], config.NOT_APPLICABLE_GREY)
+        self.assertNotIn("Owner Submit", plan)       # not blue, even if "ready"
+        self.assertNotIn("Digi Docs", plan)          # unsigned: colour kept
+
+    def test_hand_tick_on_charter_row_stays_green(self):
+        p = self._cara("Bas")
+        p.ticked["Onboarding Quizzes"] = True
+        plan = {c: col for _, c, col in sweep.paint_plan([p])}
+        self.assertIs(plan["Onboarding Quizzes"], config.DONE_GREEN)
+
+    def test_att_classroom_unchanged(self):
+        p = self._cara("JD")
+        plan = {c: col for _, c, col in sweep.paint_plan([p])}
+        self.assertIs(plan["Onboarding Quizzes"], config.NOT_FOUND_RED)
+        self.assertIn("Owner Submit", p.open_columns)

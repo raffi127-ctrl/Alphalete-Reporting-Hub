@@ -273,9 +273,11 @@ def _paint(ws, everyone, ticked_now, ready_rows, live: bool,
                             sheet_only=sheet_only)
     n = {k: sum(1 for *_, col in plan if col is v) for k, v in
          (("green", config.DONE_GREEN), ("blue", config.READY_BLUE),
-          ("yellow", config.BG_PENDING_YELLOW), ("red", config.NOT_FOUND_RED))}
+          ("yellow", config.BG_PENDING_YELLOW), ("red", config.NOT_FOUND_RED),
+          ("grey", config.NOT_APPLICABLE_GREY))}
     print(f"{'Painted' if live else 'Would paint'}: green {n['green']}, "
-          f"blue {n['blue']}, yellow {n['yellow']}, light red {n['red']}")
+          f"blue {n['blue']}, yellow {n['yellow']}, light red {n['red']}, "
+          f"grey (Charter, doesn't apply) {n['grey']}")
     if live and plan:
         ws.spreadsheet.batch_update({"requests":
             [_tint(ws, p, color, c) for p, c, color in plan]})
@@ -315,7 +317,7 @@ def main(argv=None) -> int:
         return 2
 
     ws, values = _open_tab(args.tab, office_key)
-    everyone = sweep.people(values)
+    everyone = sweep.people(values, ws.title)
     todo = sweep.to_check(everyone)
     if args.only:
         todo = [p for p in todo if p.name.lower() == args.only.strip().lower()]
@@ -484,7 +486,7 @@ def main(argv=None) -> int:
     # vanished is skipped.
     if args.tick:
         ws, values = _open_tab(args.tab or ws.title)
-        fresh = sweep.people(values)
+        fresh = sweep.people(values, ws.title)
         where = {_key(p): p for p in fresh}
         writes = [(where[_key(p)], c) for p, c in writes
                   if _key(p) in where and c in where[_key(p)].cols]
