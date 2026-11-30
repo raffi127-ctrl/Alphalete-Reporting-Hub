@@ -9,7 +9,8 @@ everything on their Line Up (GAP blank columns in between) and owns it:
     row 1   <Owner> - Fiber Zip Penetration (SCI level, Tableau) - Lucy updates daily
             (merged across the block, blue band)
     row 2   City, State | Zip Code | Fiber Leads | Current Penetration Rate |
-            Sales needed to be 1%+ Over 17 weeks | Total Current Sales |
+            Current sales - 1.5% or above sales needed |
+            Sales needed to be 1.5%+ Over 17 weeks | Total Current Sales |
             Sales Needed to be at 2% Over 17 wks |
             Expected Fiber Sales over 17 wks for 2% | Days since last Sale
     row 3+  one row per zip Tableau gives the owner, most leads first
@@ -35,14 +36,20 @@ from typing import Dict, Iterator, List, Optional, Tuple
 
 from automations.fiber_zip_penetration.core import a1, norm
 
-WIDTH = 9
+WIDTH = 10
 GAP = 3                 # blank columns between the owner's board and the block
+# Raf Loom 11/28 + Eve "roll out" 11/30: 1.5% goal (no /17) + the gap column,
+# same as Raf's own table. The block has no Fiber doors, so 1.5% is of Fiber Leads.
 HEADERS = ["City, State", "Zip Code", "Fiber Leads", "Current Penetration Rate",
-           "Sales needed to be 1%+ Over 17 weeks", "Total Current Sales",
+           "Current sales - 1.5% or above sales needed",
+           "Sales needed to be 1.5%+ Over 17 weeks", "Total Current Sales",
            "Sales Needed to be at 2% Over 17 wks",
            "Expected Fiber Sales over 17 wks for 2%", "Days since last Sale"]
 LEADS_OFFSET = 2
 PCT_OFFSET = 3          # Current Penetration Rate = 4th column of the block
+GAP15_OFFSET = 4        # Current sales - 1.5% (colored like the row's rate)
+NEED15_OFFSET = 5
+SALES_OFFSET = 6
 TITLE_TAIL = " - Fiber Zip Penetration (SCI level, Tableau) - Lucy updates daily"
 ZIP_CITY_CSV = Path(__file__).with_name("zip_city.csv")
 _ZIP_CITY: Dict[str, Tuple[str, str]] = {}
@@ -152,7 +159,8 @@ def grid(owner: str, data: Dict[str, dict], col: int, old_rows: int) -> Tuple[Li
         pct = rec.get("pct")
         out.append([city_state(z, rec.get("state", "")), z, _n(rec.get("leads")),
                     "" if pct is None else "%.2f%%" % (pct * 100),
-                    "=%s*1%%/17" % a1(r, col + LEADS_OFFSET),
+                    "=%s-%s" % (a1(r, col + SALES_OFFSET), a1(r, col + NEED15_OFFSET)),
+                    "=%s*1.5%%" % a1(r, col + LEADS_OFFSET),
                     _n(rec.get("sales")), _n(rec.get("needed")),
                     _n(rec.get("expected")), _n(rec.get("days"))])
     total = len(out)
@@ -164,8 +172,9 @@ def grid(owner: str, data: Dict[str, dict], col: int, old_rows: int) -> Tuple[Li
         sales = sum(r.get("sales") or 0 for _, r in zips)
         out.append(["Total", "", rng(LEADS_OFFSET, "SUM"),
                     "%.2f%%" % (100.0 * sales / leads) if leads else "",
-                    "=%s*1%%/17" % a1(total, col + LEADS_OFFSET),
-                    rng(5, "SUM"), rng(6, "SUM"), rng(7, "SUM"), rng(8, "MIN")])
+                    "=%s-%s" % (a1(total, col + SALES_OFFSET), a1(total, col + NEED15_OFFSET)),
+                    "=%s*1.5%%" % a1(total, col + LEADS_OFFSET),
+                    rng(6, "SUM"), rng(7, "SUM"), rng(8, "SUM"), rng(9, "MIN")])
     while len(out) < old_rows:
         out.append([""] * WIDTH)
     return out, total
@@ -204,8 +213,8 @@ WHITE = {"red": 1.0, "green": 1.0, "blue": 1.0}
 BLACK = {"red": 0.0, "green": 0.0, "blue": 0.0}
 COL_WIDTHS = [150, 80] + [110] * (WIDTH - 2)            # pixels: City, Zip, numbers
 NUMBER_FORMATS = ((LEADS_OFFSET, "NUMBER", "#,##0"), (PCT_OFFSET, "PERCENT", "0.00%"),
-                  (4, "NUMBER", "0.0"), (5, "NUMBER", "#,##0"), (6, "NUMBER", "#,##0"),
-                  (7, "NUMBER", "#,##0"), (8, "NUMBER", "0"))
+                  (4, "NUMBER", "0.0"), (5, "NUMBER", "0.0"), (6, "NUMBER", "#,##0"),
+                  (7, "NUMBER", "#,##0"), (8, "NUMBER", "#,##0"), (9, "NUMBER", "0"))
 
 
 def format_requests(sheet_id: int, col: int, total_row0: int, old_rows: int = 0) -> List[dict]:

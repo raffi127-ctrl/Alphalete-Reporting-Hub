@@ -20,11 +20,13 @@ class BlockTest(unittest.TestCase):
         self.assertEqual([g[2][1], g[3][1]], ["75002", "75001"])    # most leads first
         self.assertEqual(g[2][0], "Allen, TX")
         self.assertEqual(g[2][3], "2.00%")
-        self.assertEqual(g[2][4], "=M3*1%/17")                     # leads column = col+2 = M
+        self.assertEqual(g[2][4], "=Q3-P3")                        # sales - needed 1.5%
+        self.assertEqual(g[2][5], "=M3*1.5%")                      # leads column = col+2 = M
         self.assertEqual(total, 4)
         self.assertEqual(g[4][0], "Total")
         self.assertEqual(g[4][2], "=SUM(M3:M4)")
-        self.assertEqual(g[4][8], "=MIN(S3:S4)")
+        self.assertEqual(g[4][9], "=MIN(T3:T4)")
+        self.assertEqual(g[4][5], "=M5*1.5%")
         self.assertEqual(g[4][3], "1.75%")                         # 7 sales / 400 leads
         self.assertTrue(all(len(r) == block.WIDTH for r in g))
 
@@ -93,7 +95,7 @@ class BlockTest(unittest.TestCase):
         self.assertIn("mergeCells", kinds)
         self.assertIn("updateBorders", kinds)
         merge = next(r["mergeCells"]["range"] for r in reqs if "mergeCells" in r)
-        self.assertEqual((merge["startColumnIndex"], merge["endColumnIndex"]), (10, 19))
+        self.assertEqual((merge["startColumnIndex"], merge["endColumnIndex"]), (10, 10 + block.WIDTH))
         self.assertEqual(reqs[-1]["updateCells"]["range"]["startRowIndex"], 6)  # leftovers reset
 
     def test_table_title_span(self):

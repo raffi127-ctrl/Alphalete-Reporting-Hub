@@ -172,7 +172,8 @@ def fill_block(o: dict, data: dict, dry_run: bool) -> bool:
     q = "'%s'!" % tab.replace("'", "''")
     sh.values_batch_update({"valueInputOption": "USER_ENTERED", "data": [
         {"range": q + block.a1(0, col), "values": g}]})
-    lay = {"header_row": 1, "cols": {"pct": col + block.PCT_OFFSET}}
+    lay = {"header_row": 1, "cols": {"pct": col + block.PCT_OFFSET},
+           "gap15": col + block.GAP15_OFFSET}
     reqs = (block.format_requests(ws.id, col, total, old_rows)
             + core.cf_requests(ws.id, lay, total - 1, []))
     sh.batch_update({"requests": reqs})
