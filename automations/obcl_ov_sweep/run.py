@@ -317,7 +317,7 @@ def main(argv=None) -> int:
         return 2
 
     ws, values = _open_tab(args.tab, office_key)
-    everyone = sweep.people(values, ws.title)
+    everyone = sweep.people(values)
     todo = sweep.to_check(everyone)
     if args.only:
         todo = [p for p in todo if p.name.lower() == args.only.strip().lower()]
@@ -486,7 +486,7 @@ def main(argv=None) -> int:
     # vanished is skipped.
     if args.tick:
         ws, values = _open_tab(args.tab or ws.title)
-        fresh = sweep.people(values, ws.title)
+        fresh = sweep.people(values)
         where = {_key(p): p for p in fresh}
         writes = [(where[_key(p)], c) for p, c in writes
                   if _key(p) in where and c in where[_key(p)].cols]

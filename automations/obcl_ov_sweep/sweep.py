@@ -23,7 +23,7 @@ class Person:
     chart_date: object = None                  # date the person's chart is for
     status_col: int = 0                        # 1-indexed Final Status column
     classroom: str = ""
-    charter: bool = False                      # config.is_charter for its tab
+    charter: bool = False                      # config.is_charter for its chart's week
 
     @property
     def skipped_columns(self) -> tuple:
@@ -53,7 +53,7 @@ def _gone(final_status: str) -> bool:
     return any(w in s for w in config.GONE_WORDS)
 
 
-def people(values: List[List[str]], tab: str = "") -> List[Person]:
+def people(values: List[List[str]]) -> List[Person]:
     """Everyone in EVERY chart on the tab — last week's carried chart too.
 
     Deliberately not blueink_docs.roster.parse_tab: that drops charts dated for
@@ -90,7 +90,7 @@ def people(values: List[List[str]], tab: str = "") -> List[Person]:
                 ticked={c: _truthy(cell(i)) for c, i in mapped.items()},
                 bg_status=cell(bg), blue_ink=_truthy(cell(bi)),
                 location=cell(lo) if lo else None, chart_date=cdate, status_col=fs or 0,
-                classroom=cell(cr), charter=config.is_charter(tab, cell(cr))))
+                classroom=cell(cr), charter=config.is_charter(cdate, cell(cr))))
     return out
 
 

@@ -617,29 +617,41 @@ class SearchBudgetTest(unittest.TestCase):
 
 
 class CharterClassrooms(unittest.TestCase):
-    """Megan, 2026-11-30: Tiffani/MJ/Bas are Charter that week; JD is AT&T."""
+    """Megan, 2026-11-30: Tiffani/MJ/Bas are Charter THAT WEEK; JD is AT&T;
+    "this should only apply for this week"."""
 
     HEAD_C = HEAD[:5] + ["Classroom"] + HEAD[5:]
 
-    def _tab(self, room, tab_rooms=("Tiffani", "MJ", "Bas")):
+    def setUp(self):
         old = dict(config.CHARTER_CLASSROOMS)
         config.CHARTER_CLASSROOMS.clear()
-        config.CHARTER_CLASSROOMS["D2D OBCL 11.30"] = tab_rooms
+        config.CHARTER_CLASSROOMS["2026-11-30"] = ("Tiffani", "MJ", "Bas")
         self.addCleanup(lambda: (config.CHARTER_CLASSROOMS.clear(),
                                  config.CHARTER_CLASSROOMS.update(old)))
-        r = _row("Cara", "New", fs="Showed Up To CR")
-        values = [["11/30/2026"], self.HEAD_C, r[:5] + [room] + r[5:]]
-        return values
 
-    def _cara(self, room, tab="D2D OBCL 11.30", **kw):
-        return sweep.people(self._tab(room, **kw), tab)[0]
+    def _row(self, room, first="Cara"):
+        r = _row(first, "New", fs="Showed Up To CR")
+        return r[:5] + [room] + r[5:]
+
+    def _cara(self, room, date="11/30/2026"):
+        return sweep.people([[date], self.HEAD_C, self._row(room)])[0]
 
     def test_listed_classroom_is_charter_case_insensitive(self):
         self.assertTrue(self._cara("bas ").charter)
         self.assertFalse(self._cara("JD").charter)
 
-    def test_same_room_on_another_weeks_tab_is_att(self):
-        self.assertFalse(self._cara("Bas", tab="D2D OBCL 12.7").charter)
+    def test_same_room_next_week_is_att(self):
+        self.assertFalse(self._cara("Bas", date="12/7/2026").charter)
+
+    def test_carried_chart_keeps_its_own_week(self):
+        # Next week's tab carrying this week's chart above its own.
+        values = [["11/30/2026"], self.HEAD_C, self._row("Bas", "Old"), [],
+                  ["12/7/2026"], self.HEAD_C, self._row("Bas", "New")]
+        got = {p.first: p.charter for p in sweep.people(values)}
+        self.assertEqual(got, {"Old": True, "New": False})
+
+    def test_unreadable_chart_date_is_never_charter(self):
+        self.assertFalse(config.is_charter(None, "Bas"))
 
     def test_charter_never_ticks_quizzes_uid_or_owner_submit(self):
         p = self._cara("MJ")
@@ -649,8 +661,7 @@ class CharterClassrooms(unittest.TestCase):
     def test_charter_never_unticks_its_skipped_columns(self):
         p = self._cara("MJ")
         p.ticked.update({"Onboarding Quizzes": True, "UID Request": True})
-        none_done = {c: False for c in config.COLUMNS}
-        stale = sweep.stale_ticks(p, none_done)
+        stale = sweep.stale_ticks(p, {c: False for c in config.COLUMNS})
         self.assertNotIn("Onboarding Quizzes", stale)
         self.assertNotIn("UID Request", stale)
 
