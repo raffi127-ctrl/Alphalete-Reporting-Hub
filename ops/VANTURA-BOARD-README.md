@@ -23,6 +23,13 @@ Support tabs: `WeekData` (board archive, key `Rep|WE`), `RollCallData`
 `Name Aliases` (old-name → real-name bridges), `Commission` + `Rates`
 (payroll), hidden helpers.
 
+**Ad tabs (added 2026-11-29; full entry at the end, "2026-11-29 — Carlos's
+Indeed ad tabs moved onto this board"):** visible right after Daily Update:
+`carlos' live ads` (his Indeed ad tracker, now the source of truth),
+`Ad Sales Board` (his office only), `Ad Scorecard`. Hidden: `Ad Sales Data`,
+`SL Funnel`, `Billing Holds` (one live formula each in A1), their three
+`(sync)` copies, `Ad Ledger`, `Ad Daily`.
+
 ## Who talks to whom
 
 ```
@@ -95,6 +102,15 @@ Monday week roll: board → WeekData archive, day cells reset, week label flips 
   "BOX Stations", the Lucy* data tabs. Automations and the script's KEEP
   whitelist reference them literally (renamed 2026-10-03 — see that section
   for the full rename checklist).
+- **The 11 ad tabs (2026-11-29) are load-bearing too**: never rename or
+  delete `carlos' live ads`, `Ad Sales Board`, `Ad Scorecard`,
+  `Ad Sales Data`, `SL Funnel`, `Billing Holds`, the three `(sync)` copies,
+  `Ad Ledger` or `Ad Daily`. In `carlos' live ads` never type in columns E
+  or J–O below the header, and never clear its hidden cell **Q1**
+  (`home: vantura`). `Ad Sales Data` / `SL Funnel` / `Billing Holds` hold ONE
+  live formula in A1 each: never write values into them. Every tab that was
+  after Daily Update moved 3 places right on 11/29, so nothing may find a
+  tab by its position (checked 11/29; see that entry).
 
 ## The bound Apps Script ("Untitled project")
 
@@ -110,7 +126,10 @@ name-clash checks, the Commission ACTIVE/NOT-ACTIVE panel builder.
   no-op'd in effect by the sheet's own CF; don't re-enable.
 - `cleanupTabs` (menu) deletes any tab not on its KEEP whitelist. Leaders
   Retention, Sheet25 and (until its strings are updated) "Daily Update"
-  are unprotected. **Never run it casually.**
+  are unprotected. **Never run it casually.** None of the 11 ad tabs added
+  2026-11-29 are on the KEEP list, so running it would delete all of them
+  (Carlos's live-ads tracker included). Don't run it, and don't edit the
+  bound script without asking Carlos.
 - OPEN ITEM: 5 strings inside it still say "New DU" — until fixed, the
   "Add New Starts to Roll Call" menu errors, and its error message wrongly
   says to rename the tab back. **Never rename the tab back.**
@@ -2129,3 +2148,49 @@ Carlos: "patch them how" -> "go ahead, do all of them" (the three open items fro
 - **Run by hand:** `rerun vantura_nds_sara --transfers --dry` (plan) / `rerun vantura_nds_sara --transfers` (move now; no SaraPlus read). `--no-transfers` leaves the tab out of a pass. Queue it UNQUOTED (`--enqueue rerun vantura_nds_sara --transfers`) — a quoted string becomes one action and fails "unknown action".
 - **Timing:** the order log fills ~6:30 with the day before, so a sale reported the next morning moves on the 4pm pass.
 - **What breaks it:** renaming/removing the tab's `Sales Board` header (nothing moves, logged) or typing free text without a date in it (it is rewritten); hand-moving board cells WITHOUT adding the day to the column (the sweep would move again); renaming `NDS Order Log` columns Rep / Customer / Order Date / Type / Device / Plan.
+
+
+## 2026-11-29 — Carlos's Indeed ad tabs moved onto this board (recorded from the Indeed - Vantura chat)
+
+Carlos moved his Indeed live-ads tracker and his own Ad Sales Board into this workbook ("where I do everything else"). Built in the Indeed - Vantura chat on the Mac mini; recorded here the same night. How it all works: `automations/ad_ledger/README.md` and the note at the top of `automations/ad_sales_board/README.md` (both on main since `ad208b04d`).
+
+**The tabs.** 11 new tabs. Every tab that was after Daily Update moved 3 places right.
+
+| Tab | Shown? | What it is | Who writes it |
+|---|---|---|---|
+| `carlos' live ads` | visible, right after Daily Update | Carlos's Indeed ad tracker, now the SOURCE OF TRUTH. Log new and closed ads HERE: the hub's tab of the same name is now a copy, and an edit there is overwritten. Hidden cell Q1 = `home: vantura`. | Carlos. The cost columns (Ad CPA, Cost / 2nd Booked, Ad Spend) read real Indeed spend from `Ad Ledger`. |
+| `Ad Sales Board` | visible | his Ad Sales Board, his office only: names per ad per day | reads `Ad Sales Data` |
+| `Ad Scorecard` | visible | ad scorecard. How it is fed is not in either README. | — |
+| `Ad Sales Data`, `SL Funnel`, `Billing Holds` | hidden | ONE live formula each in A1: `IFERROR(IMPORTRANGE(<hub>...), '<tab> (sync)')` | the formula. Never write values in them. |
+| `Ad Sales Data (sync)`, `SL Funnel (sync)`, `Billing Holds (sync)` | hidden | the fallback copies the formulas show when an import errors | `automations/ad_ledger/mirror.py` (office Mac, launchd `com.alphalete.carlos-ad-mirror`, every 2 min) |
+| `Ad Ledger` | hidden | one row per Indeed posting (key = title, zip, posted date, account) | `automations/ad_ledger/run.py` (office Mac, launchd `com.alphalete.carlos-ad-ledger`, 6:15am / 2:15pm / 9:15pm) |
+| `Ad Daily` | hidden | one row per posting per day: impressions, clicks, apply starts, applies, spend | same job |
+
+**How the two workbooks talk.**
+- Hub → Vantura is live: the IMPORTRANGE formulas, with the `(sync)` copies as the fallback.
+- Vantura → hub is a plain copy of the tracker, every 2 minutes, by the mirror job. It only copies while Q1 says `home: vantura`, because a formula still loading at 5am is how a job reads an empty tracker. Clearing Q1 un-flips it.
+- The numbers are still made in the recruiting hub: `ad_sales_board` on Lucy 2 → `Ad Sales Data`, `since_live` → `SL Funnel`, `billing_holds` on Lucy 1 → `Billing Holds`. Those jobs, and the registry, still read the hub's copy of the tracker.
+- The tracker as it was before the move is kept hidden in the hub as `carlos' live ads (pre-move backup 11-29)`.
+
+**Rules (Carlos, through the Indeed - Vantura chat):**
+- Don't rename or delete any of the 11 tabs.
+- `carlos' live ads`: don't type in columns E or J–O below the header, and don't clear the hidden cell Q1.
+- `Ad Sales Data` / `SL Funnel` / `Billing Holds`: one live formula in A1 each. Never write values in them.
+- None of them are on the `cleanupTabs` KEEP list, so don't run `cleanupTabs` (it would delete all 11).
+- Don't edit the bound script without asking Carlos.
+
+**Tab positions: checked 11/29 on main `b88a5833e`.**
+- **Python: nothing finds a Vantura tab by its position.** Every reader opens tabs by NAME (`sh.worksheet("<title>")`) or by gid. The `meta["sheets"][0]` reads come after a metadata fetch that is already limited to one named tab's range. No `get_worksheet(n)`, `worksheets()[n]` or `.sheet1` touches this workbook.
+- **The three places that SET a tab's position all count from a named tab**, so a shifted strip doesn't break them:
+  - `vantura_payroll` puts a new `CS m.d` tab at the head of the CS block (or at the very end when there are no CS tabs yet).
+  - `nds_churn.sheet._duplicate` (setup only) puts a tab right after its `AFTER_TAB`.
+  - `rc_weekly_financials` puts a TEST copy right after its source tab.
+- **No search by part of a tab name picks up the new names.** Checked: `vantura_churn`'s fallback (any tab with "activation" in the name), `rc_weekly_financials`' month-tab regex, `nico_roster_check`'s week-tab keys, and `vantura_payroll`'s `<owner> DD RAW` tabs (those are on the control sheet). No Apps Script or JS in the repo touches this workbook.
+- **NOT checked: the bound Apps Script.** It is not in the repo. The only copy on this Mac is an old one from June (`~/Desktop/B2B local office/RollCall_Sync.gs`, 306 lines), and it finds tabs by name only. Everything this README records about the live `Code.gs` (~220KB) finds tabs by name too (`getSheetByName`, the KEEP list), but the live code was not read. Reading it means the script editor, and it is not to be edited without asking Carlos.
+
+**What breaks if you change it:**
+- **Renaming or deleting `carlos' live ads`:** the mirror job finds it by name (`van.worksheet(TRACKER_TAB)`). The hub's copy then goes stale, and `since_live`, `billing_holds` and the registry work off old ads.
+- **Clearing Q1:** stops the Vantura → hub copy (the un-flip).
+- **Typing a value into A1 of `Ad Sales Data` / `SL Funnel` / `Billing Holds`:** replaces the live import, so the Ad Sales Board stops updating.
+- **Renaming or deleting a `(sync)` copy:** the import has nothing to fall back on when it errors, and the mirror job fails on that tab.
+- **New code that looks a tab up by position** (`get_worksheet(n)`, `worksheets()[n]`, `getSheets()[n]`): don't. Use the name.
