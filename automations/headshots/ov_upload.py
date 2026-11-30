@@ -124,6 +124,90 @@ def _search_box(page):
     return box
 
 
+# THE TABLE HAS TO ANSWER BEFORE "NOT FOUND" MEANS ANYTHING (2026-11-30).
+# View Progress is server-side DataTables. That morning it took 20-30s to draw
+# its first rows and ~10-20s to answer each search, while find_rep gave every
+# probe 8s. So it read an EMPTY table, called real people "not found", and the
+# Digi Docs send pass "added" them again instead of sending -- 17 of Raf's
+# showed-up new starts in one afternoon (Addison Ragosino among them, who had
+# already SIGNED). These read the table's own draw state instead of guessing.
+_TABLE_STATE_JS = """() => {
+  const info = (document.querySelector('.dataTables_info') || {}).innerText || '';
+  const proc = document.querySelector('.dataTables_processing');
+  const busy = !!(proc && proc.offsetParent !== null
+                  && getComputedStyle(proc).display !== 'none');
+  let draw = -1, search = null, pending = false;
+  try {
+    const dt = jQuery(jQuery.fn.dataTable.tables()[0]).DataTable();
+    const s = dt.settings()[0];
+    draw = s.iDraw; search = dt.search();
+    // serverSide: iDraw goes up when the request is SENT, so "answered" also
+    // needs the request itself to have come back.
+    pending = !!(s.jqXHR && s.jqXHR.readyState !== 4);
+  } catch (e) {}
+  return {info, busy: busy || pending, draw, search};
+}"""
+
+#: How long one search probe may take to come back. Generous on purpose: a
+#: probe that answers early returns early, and only a real miss pays for it.
+SEARCH_ANSWER_MS = 45000
+#: How long the table may take to draw its first rows after a (re)load.
+TABLE_READY_MS = 60000
+
+
+def _table_state(page) -> dict:
+    """The table's info line, busy flag, draw counter and search term. Runs in
+    the PAGE's own context (isolated_context=False) because jQuery lives
+    there. {} when it cannot be read -- the callers treat that as "not yet"."""
+    try:
+        return page.evaluate(_TABLE_STATE_JS, isolated_context=False) or {}
+    except Exception:                                       # noqa: BLE001
+        return {}
+
+
+def _wait_table_ready(page, timeout_ms: int = TABLE_READY_MS) -> bool:
+    """Wait until the progress table has drawn ("Showing ... entries"). A
+    search typed before that is dropped or answered against nothing."""
+    waited = 0
+    while waited < timeout_ms:
+        st = _table_state(page)
+        if "entries" in (st.get("info") or "").lower() and not st.get("busy"):
+            return True
+        page.wait_for_timeout(500)
+        waited += 500
+    return False
+
+
+def _wait_search_answered(page, name: str, probe: str, before: dict,
+                          timeout_ms: int = SEARCH_ANSWER_MS):
+    """This person's row, or None once the table has ANSWERED `probe`.
+
+    Answered = the table's own search term is `probe`, a draw has happened
+    since we typed, and it is not still fetching. Where jQuery cannot be read
+    (draw stays -1), fall back to the info line changing -- weaker, so it
+    still gets the full wait before a miss is believed."""
+    waited = 0
+    while waited <= timeout_ms:
+        page.wait_for_timeout(500)
+        waited += 500
+        row = _rep_row(page, name, debug=False)
+        if row is not None:
+            return row
+        st = _table_state(page)
+        if st.get("busy"):
+            continue
+        draw, was = st.get("draw", -1), before.get("draw", -1)
+        if draw >= 0 and was >= 0:
+            if (draw > was and (st.get("search") or "").strip().lower()
+                    == probe.strip().lower()):
+                page.wait_for_timeout(500)          # let the rows paint
+                return _rep_row(page, name, debug=False)
+        elif (st.get("info") and st.get("info") != before.get("info")
+              and waited >= 8000):
+            return _rep_row(page, name, debug=False)
+    return None
+
+
 def _wait_loaded(page, timeout: int = 120000) -> None:
     """Wait for the page's LOAD event -- not networkidle, which OwnerVille
     never reaches (it keeps a background connection open)."""
@@ -632,8 +716,11 @@ def find_rep(page, name: str, *, verbose: bool = True, campaigns=None,
         for widen in (False, True):
             if widen:
                 _show_all(page)
+            # The table must have drawn before a search means anything.
+            _wait_table_ready(page)
             for probe in _search_probes(name):
                 box = _search_box(page)
+                before = _table_state(page)
                 box.fill("")
                 # Search a SHORT probe, not the full name (probe #6: the
                 # whole "First Last" string filters to zero — the searchable
@@ -650,12 +737,9 @@ def find_rep(page, name: str, *, verbose: bool = True, campaigns=None,
                 # 17:30 -- Mariah Gaines among them, whom the OBCL sweep found
                 # at 18:00 -- and "not found" reads as "not ready", so
                 # nothing alerted.
-                row = None
-                for _ in range(16):
-                    page.wait_for_timeout(500)
-                    row = _rep_row(page, name, debug=False)
-                    if row is not None:
-                        break
+                # 8s WAS NOT ENOUGH EITHER (2026-11-30): wait for the table to
+                # ANSWER this probe -- see _wait_search_answered.
+                row = _wait_search_answered(page, name, probe, before)
                 matched = name
                 if row is None:
                     # Exact text failed — allow a typo, but never a guess

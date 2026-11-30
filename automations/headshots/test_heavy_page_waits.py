@@ -85,3 +85,71 @@ class ShowAllClicksOnce(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheSearchWaitsForTheTableToAnswer(unittest.TestCase):
+    """2026-11-30: the table took 20-30s to draw and ~10-20s to answer each
+    search; find_rep gave every probe 8s, read an empty table and called 17
+    showed-up new starts "not found". A miss only counts once the table has
+    ANSWERED the probe."""
+
+    def test_find_rep_waits_for_the_table_then_for_each_answer(self):
+        s = src_of(U.find_rep)
+        self.assertIn("_wait_table_ready(page)", s)
+        self.assertIn("_wait_search_answered(page, name, probe, before)", s)
+        self.assertLess(s.index("before = _table_state(page)"),
+                        s.index("press_sequentially(probe"))
+        self.assertNotIn("for _ in range(16)", s)
+
+    def test_the_answer_wait_is_long_enough_for_a_slow_table(self):
+        self.assertGreaterEqual(U.SEARCH_ANSWER_MS, 30000)
+        self.assertGreaterEqual(U.TABLE_READY_MS, 45000)
+
+    def test_a_request_still_in_flight_is_not_an_answer(self):
+        self.assertIn("readyState !== 4", U._TABLE_STATE_JS)
+        self.assertIn('st.get("busy")', src_of(U._wait_search_answered))
+
+
+class FakePage:
+    """Just enough page for _wait_search_answered: a table state per poll."""
+
+    def __init__(self, states, row_at=None):
+        self.states, self.row_at, self.polls = list(states), row_at, 0
+
+    def wait_for_timeout(self, ms):
+        self.polls += 1
+
+    def evaluate(self, js, *a, **k):
+        return self.states[min(self.polls, len(self.states) - 1)]
+
+
+class AnsweredLogic(unittest.TestCase):
+    def setUp(self):
+        self._rep_row = U._rep_row
+        U._rep_row = lambda page, name, **k: (
+            "ROW" if page.row_at is not None and page.polls >= page.row_at else None)
+
+    def tearDown(self):
+        U._rep_row = self._rep_row
+
+    def test_keeps_waiting_while_the_request_is_in_flight_then_finds_them(self):
+        busy = {"info": "Showing 1 to 25 of 195 entries", "busy": True, "draw": 5, "search": "Ragosino"}
+        page = FakePage([busy] * 30, row_at=30)
+        before = {"info": "Showing 1 to 25 of 195 entries", "draw": 4}
+        self.assertEqual(U._wait_search_answered(page, "Addison Ragosino", "Ragosino", before), "ROW")
+
+    def test_a_real_miss_returns_once_answered_not_at_the_timeout(self):
+        done = {"info": "Showing 0 to 0 of 0 entries (filtered from 195 total entries)",
+                "busy": False, "draw": 5, "search": "Nobody"}
+        page = FakePage([done])
+        before = {"info": "Showing 1 to 25 of 195 entries", "draw": 4}
+        self.assertIsNone(U._wait_search_answered(page, "No Body", "Nobody", before))
+        self.assertLess(page.polls, 5)
+
+    def test_an_old_answer_for_a_different_probe_is_not_believed(self):
+        stale = {"info": "x", "busy": False, "draw": 5, "search": "Kinm"}
+        page = FakePage([stale] * 200)
+        before = {"info": "x", "draw": 4}
+        self.assertIsNone(U._wait_search_answered(page, "Addison Kinman", "Kinman", before,
+                                                  timeout_ms=10000))
+        self.assertGreaterEqual(page.polls, 20)        # waited, did not take it

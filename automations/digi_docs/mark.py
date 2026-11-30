@@ -29,7 +29,12 @@ LIGHT_GREEN = {"red": 0xD9 / 255, "green": 0xEA / 255, "blue": 0xD3 / 255}
 # that person and is waiting on their signature, so the cell must not read as
 # blank (nobody sent them anything) NOR as an ordinary send of ours. It is
 # neither: somebody else's send, still owed a signature.
-PENDING_GREEN = {"red": 0xB6 / 255, "green": 0xD7 / 255, "blue": 0xA8 / 255}
+#
+# SUPERSEDED 2026-11-30 (Megan, looking at D2D OBCL 11.30: "digi docs still has
+# different colors / is inconsistent"). The column is ONE green once sent --
+# ours or the team's -- and the tick is what says signed. Kept as a name so
+# the callers still say WHY they paint; the colour is LIGHT_GREEN.
+PENDING_GREEN = LIGHT_GREEN
 
 
 def _name_key(s: str) -> str:
