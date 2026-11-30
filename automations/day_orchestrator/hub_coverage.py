@@ -117,6 +117,9 @@ _NOT_A_REPORT = frozenset({
     # Saturday 4am: the week's 1st weeks from the New Starts box onto the
     # board (Eve 2026-11-22) -- same kind of step, DMs Eve
     "alphalete_sales_board_first_weeks", "alphalete-sales-board-first-weeks",
+    # Daily 4am: rep rows wiped by hand on this/last week's tab (Eve
+    # 2026-11-30) -- reports only, DMs Eve itself
+    "alphalete_sales_board_wiped_rows", "alphalete-sales-board-wiped-rows",
     # Office Expenses has no report card to sit behind (2026-10-20): its
     # failures reach the alert channel like any scheduled job
     "office_expenses_fixer", "office-expenses-fixer",

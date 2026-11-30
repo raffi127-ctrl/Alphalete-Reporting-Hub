@@ -5796,6 +5796,38 @@
    "verify": null,
    "close_on": "exit_zero"
   },
+  "alphalete_sales_board_wiped_rows": {
+   "on_scheduler": true,
+   "order": 6.3,
+   "_note": "EVERY DAY in the 4am batch (Eve 2026-11-30). On 11/23 around noon a hand edit wiped 31 reps of 'Sales Board WE 11.22' (name, numbers, formulas, color; only the # left) and nobody saw it for a week (260 apps instead of 438). This reads this week's and last week's 'Sales Board WE' tab and flags rows inside the rep block with NO name and NO formula where the reps carry formulas (spare rows keep their formulas, so they are not flagged). Reports only, never writes the board: DMs Eve as Lucy the tab, the rows and the reps that were there at the previous check (names kept in output/sales_board_wiped_rows/). Nothing wiped = no DM. Order 6.3 = after the Monday roll (6.1) on the same box. Preview: python -m automations.alphalete_sales_board.wiped_rows. Code: automations/alphalete_sales_board/wiped_rows.py.",
+   "display_name": "Alphalete Sales Board wiped-rows watch",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.alphalete_sales_board.wiped_rows"
+   ],
+   "base_args": [
+    "--notify"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "after": [],
+   "timeout_minutes": 10,
+   "verify": null,
+   "close_on": "exit_zero"
+  },
   "energy_crossref": {
    "_retired_note": "RETIRADO 2026-09-01 - se acabo el programa. Rafael Hidalgo en #alphalete-sales, sobre el chequeo del 8.31 (que salio limpio: Slack 1 / Board 0 / Webform 1, all accounted for): \"we can end the base energy cross referencing FYI we're done with that program!\". Sin ventas de Energy no hay nada que auditar ni a quien etiquetar, y este post ademas TAGUEA REPS REALES cada manana, asi que dejarlo prendido era mandar un nudge diario por un programa cerrado. Tres candados, no uno: (1) automations/energy_crossref/DISABLED - run.py sale 0 sin leer Slack, la Sales Board ni el webform, asi que un `lucy rerun energy_crossref` a mano tampoco postea; (2) on_scheduler:false + cadence.weekdays [] - el batch de las 4am no lo corre Y hub_coverage deja de rearmarle la card de la Report Library (weekdays [] solo no alcanza: on_scheduler:true lo mantiene en _scheduler_reports() y la card vuelve diciendo DUE TODAY todos los dias, igual que knocks_access_watch el 2026-08-26); (3) standalone_watch:false - sin eso machine_digest lo pierde de vista al pasar a on_scheduler:false, cae al baseline historico y postea \"didn't run today\" una vez por dia por ~una semana (lo que paso con indeed-source-report el 2026-08-28). NO hay LaunchAgent que descargar: esto vivia dentro del batch de las 4am (order 7, depends_on alphalete_production), no en un agente propio, asi que no hay `uninstall_...` que encolar. Nadie depende de el: ningun otro entry lo lista en depends_on/after. El codigo NO se toca y `lucy rerun energy_crossref` sigue resolviendo (registry.resolve_report cae al config crudo). SIGUEN VIVOS Y NO SE TOCARON: energy_slack_fill (llena la columna EN de la Sales Board desde Slack) y la seccion Energy Sales Board del post de alphalete_production - si Energy tambien deja de aparecer en el board de la noche, esos dos se bajan aparte. Para volver atras: borrar el archivo DISABLED, on_scheduler:true, weekdays [0..6], sacar standalone_watch y sacarlo de PAUSED_REPORTS en automations/dashboard.py.",
    "order": 7,
