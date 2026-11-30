@@ -444,11 +444,11 @@ def _handle_held(worksheet, to_send_all: List[NewStart], held: dict,
                        they already have their paperwork, and there is nothing
                        for anyone to do.
 
-    The clean ones get a DEEPER green than a fresh send. Without any mark their
-    row looks identical to somebody nobody touched, which is exactly what had
-    Megan asking why Jose Laureano was skipped (2026-08-31); and the shade
-    differs from the send tint because a packet from an earlier week usually
-    means a rescheduled start date.
+    The clean ones get the send blue. Without any mark their row looks
+    identical to somebody nobody touched, which is exactly what had Megan
+    asking why Jose Laureano was skipped (2026-08-31). (They had a DEEPER blue
+    until 2026-11-30, for "packet from an earlier week"; Megan folded it into
+    the one light blue -- sent is sent.)
 
     `carried` is the same thing reached by the other road: [(person, verdict)]
     for people OUR OWN ledger already has a send for, from an earlier week.
@@ -482,12 +482,12 @@ def _handle_held(worksheet, to_send_all: List[NewStart], held: dict,
              if _sent_this_week(verdict.get(id(pp), ""), worksheet.title)]
     fresh_ids = {id(pp) for pp in fresh}
     ok = [pp for pp in ok if id(pp) not in fresh_ids]
-    for group, color, what in ((fresh, None, "sent earlier this week, light blue"),
-                               (ok, mark.CARRIED_BLUE, "carried-over, deeper blue")):
+    for group, what in ((fresh, "sent earlier this week"),
+                        (ok, "carried over from an earlier week")):
         if not group:
             continue
         try:
-            tinted = mark.highlight(worksheet, group, color=color)
+            tinted = mark.highlight(worksheet, group)
             if tinted:
                 print(f"\nTinted {tinted} {what} on {worksheet.title!r}.")
         except Exception as exc:
@@ -498,13 +498,16 @@ def _handle_held(worksheet, to_send_all: List[NewStart], held: dict,
 
 
 def _repaint(workbook, worksheet, people: List[NewStart]) -> int:
-    """Re-apply the Blue Ink colours to the whole tab, by rule, every sweep:
+    """Re-apply the Blue Ink colours to the whole tab, by rule, every sweep
+    (Megan 2026-11-30 -- three states, one colour each):
 
-      box ticked                          green        (signed)
-      we sent it off THIS tab             light blue   (waiting on them)
-      we sent it in an EARLIER week       deeper blue  (carried over, waiting --
-                                                     only if still starting)
-      anyone else                         left exactly as it is
+      box ticked                                  blue, ticked  (signed)
+      a packet out -- our log OR Blue Ink's own   light blue    (waiting)
+      Blue Ink shows no packet at all             gray          (nothing sent)
+
+    Gray is only ever painted off a Blue Ink read that ANSWERED. The team
+    hand-sends, so our own log can't prove "nothing"; if Blue Ink can't be
+    read, the unproven cells are left exactly as they are.
 
     WHY every sweep and not just at send time (2026-09-21): Google silently
     SKIPS formatting on rows a filter has hidden -- the request succeeds and
@@ -512,34 +515,38 @@ def _repaint(workbook, worksheet, people: List[NewStart]) -> int:
     cells kept the old colour through a repaint that reported 49 done. The
     sweep can't clear the team's filter and shouldn't, so it just re-applies
     the rule; a hidden row catches up on the first sweep after it's shown.
-    Idempotent and one batch, so running it every two hours costs one write.
+    The same pass is what keeps a hand-painted cell uniform with the rest.
+    Idempotent and one batch per colour.
     """
-    done, sent, carried = _colour_groups(workbook, worksheet, people)
-    return (mark.green(worksheet, done) + mark.highlight(worksheet, sent)
-            + mark.highlight(worksheet, carried, color=mark.CARRIED_BLUE))
+    try:
+        out = completed.packets_out(people)
+    except Exception as exc:                       # noqa: BLE001
+        print(f"Couldn't read Blue Ink's sent list ({exc}) -- nothing goes "
+              f"gray this pass; an unread person is not a proven 'nothing'.")
+        out = None
+    done, sent, unsent = _colour_groups(workbook, worksheet, people, out)
+    return (mark.signed(worksheet, done) + mark.highlight(worksheet, sent)
+            + mark.not_sent(worksheet, unsent))
 
 
-def _colour_groups(workbook, worksheet, people: List[NewStart]):
-    """(signed, sent off this tab, carried over) -- who gets which colour."""
-    rows = ledger.read(workbook)
-    sent_map = ledger.already_sent(workbook, rows=rows)
-    this_tab = {r[ledger.COL_NAME].strip().lower() for r in rows
-                if len(r) > ledger.COL_BUNDLE and r[ledger.COL_WEEK].strip() == worksheet.title
-                and r[ledger.COL_BUNDLE].strip()}
-    done, sent, carried = [], [], []
+def _colour_groups(workbook, worksheet, people: List[NewStart], out=None):
+    """(signed, sent, nothing sent) -- who gets which colour.
+
+    `out` is Blue Ink's own {person key: date} of packets out (completed.
+    packets_out), or None when it couldn't be read -- then nobody is "nothing
+    sent", because nothing proved it."""
+    sent_map = ledger.already_sent(workbook)
+    done, sent, unsent = [], [], []
     for pp in people:
         if not (pp.row and pp.blueink_col):
             continue
         if mark.is_ticked(pp):
             done.append(pp)
-        elif pp.name.strip().lower() in this_tab:
+        elif ledger.seen(sent_map, pp) or (out is not None and pp.key in out):
             sent.append(pp)
-        elif pp.eligible and ledger.seen(sent_map, pp):
-            # eligible: an OLD packet on someone who has since declined or quit
-            # is not "waiting on them" -- Antashia Rich, 9.21, sent 9/7 and
-            # Declined on Friday. Their row keeps whatever it has.
-            carried.append(pp)
-    return done, sent, carried
+        elif out is not None:
+            unsent.append(pp)
+    return done, sent, unsent
 
 
 def _untick_check(workbook, worksheet, people: List[NewStart]) -> List[NewStart]:
@@ -549,8 +556,8 @@ def _untick_check(workbook, worksheet, people: List[NewStart]) -> List[NewStart]
     meant to (Jeremiah Ireland's Blue Ink read "signed", in red). A ticked box
     is a claim -- "this person signed" -- and Blue Ink is the only thing that
     can confirm it. So: ticked, but no signed packet in Blue Ink's last 45 days,
-    means the tick comes off and the cell goes back to blue (still waiting) or
-    white (no packet we know of). Refuses to act on a bad read -- see
+    means the tick comes off and the cell goes back to light blue (still
+    waiting) or gray (no packet at all). Refuses to act on a bad read -- see
     completed.wrongly_ticked for the two valves -- and prints every name it
     clears, so nobody has to wonder where a tick went.
     """
@@ -567,39 +574,35 @@ def _untick_check(workbook, worksheet, people: List[NewStart]) -> List[NewStart]
     print(f"Unticked {len(wrong)} box(es) Blue Ink shows NOT signed:")
     for pp in wrong:
         print(f"  row {pp.row:>3}  {pp.name}")
-    done, sent, carried = _colour_groups(workbook, worksheet, wrong)
-    known = {id(pp) for pp in sent + carried}
-    rest = [pp for pp in wrong if id(pp) not in known]
-    mark.highlight(worksheet, sent)
-    mark.highlight(worksheet, carried, color=mark.CARRIED_BLUE)
-    mark.clear(worksheet, rest)
+    _repaint(workbook, worksheet, wrong)
     return wrong
 
 
 def _sync_completed(worksheet, people: List[NewStart],
                     headless: bool = True, use_api: bool = True) -> int:
-    """Tick the Blue Ink checkbox -- and turn the cell green -- for anyone
-    Blue Ink shows as signed. Boxes already ticked (by us earlier, or by hand)
-    go green too; they're skipped by the lookup, so this is their only chance."""
+    """Tick the Blue Ink checkbox -- and give the cell the signed blue -- for
+    anyone Blue Ink shows as signed. Boxes already ticked (by us earlier, or by
+    hand) get it too; they're skipped by the lookup, so this is their only
+    chance."""
     done = completed.find_completed(people, headless=headless, use_api=use_api)
     n = completed.tick(worksheet, people, done) if done else 0
     try:
-        completed.green_ticked(worksheet, people)
+        completed.paint_ticked(worksheet, people)
     except Exception as exc:                       # noqa: BLE001 -- cosmetic
-        print(f"Couldn't turn the already-ticked boxes green: {exc}")
+        print(f"Couldn't colour the already-ticked boxes: {exc}")
     return n
 
 
 def _highlight_only(workbook, worksheet, people: List[NewStart]) -> int:
     """Back-fill the blue on everyone the log says already has their docs --
     for when a batch sent fine but the colour didn't land. Anyone already
-    signed goes green instead (mark.highlight decides)."""
+    signed gets the signed blue instead (mark.highlight decides)."""
     sent_map = ledger.already_sent(workbook)
     done = [p for p in people if ledger.seen(sent_map, p)]
     if not done:
         print("Nobody on this tab is in the log yet -- nothing to tint.")
         return 0
-    print(f"Colouring {len(done)} Blue Ink cell(s) on {worksheet.title!r} (blue = sent, green = signed):")
+    print(f"Colouring {len(done)} Blue Ink cell(s) on {worksheet.title!r} (light blue = sent, blue + ticked = signed):")
     for p in done:
         print(f"  {p.name:<28} row {p.row}")
     mark.highlight(worksheet, done)
@@ -814,7 +817,7 @@ def _main(argv=None) -> int:
         # types a password. Reads over the API don't touch the send quota, so
         # the sweep simply stops depending on the fragile thing.
         # Colours first, ticks second: _repaint works from the boxes as they
-        # were read, so anything that ticks in THIS sweep must be greened after
+        # were read, so anything that ticks in THIS sweep must be coloured after
         # it, not painted back to blue by a stale read.
         try:
             _repaint(workbook, ws, people)

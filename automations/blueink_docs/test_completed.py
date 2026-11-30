@@ -280,5 +280,54 @@ class TheSendIsUntouched(unittest.TestCase):
             self.assertNotIn(forbidden, src)
 
 
+
+class PacketsOut(unittest.TestCase):
+    """What the gray in the Blue Ink column rests on (Megan 2026-11-30): a
+    packet OUT -- sent, opened or signed, whoever sent it -- is not gray."""
+
+    def out(self, rows, people, today=TODAY):
+        with mock.patch.object(completed.config, "api_key", return_value="k"), \
+             mock.patch.object(completed.blueink, "_request",
+                               side_effect=lambda m, p, params=None, **k:
+                               rows if params["page"] == 1 else []):
+            return completed.packets_out(people, today=today)
+
+    def test_sent_opened_and_signed_all_count_as_out(self):
+        rows = [bundle([packet("Ann Lee", "ann@x.com", status="se")], status="se",
+                       created="2026-09-05T10:00:00Z"),
+                bundle([packet("Bo Kim", "bo@x.com", status="st")], status="st",
+                       created="2026-09-06T10:00:00Z"),
+                bundle([packet("Cy Ono", "cy@x.com", status="co")], status="co",
+                       created="2026-08-20T10:00:00Z")]
+        got = self.out(rows, [person("Ann", "Lee", "ann@x.com"),
+                              person("Bo", "Kim", "BO@x.com"),
+                              person("Cy", "Ono", "")])
+        self.assertEqual(set(got), {"lee|ann", "kim|bo", "ono|cy"})
+
+    def test_cancelled_expired_and_drafts_are_not_out(self):
+        rows = [bundle([packet("Ann Lee", "ann@x.com", status="ca")], status="ca",
+                       created="2026-09-05T10:00:00Z"),
+                bundle([packet("Bo Kim", "bo@x.com", status="ex")], status="ex",
+                       created="2026-09-05T10:00:00Z"),
+                bundle([packet("Cy Ono", "cy@x.com", status="ne")], status="dr",
+                       created="2026-09-05T10:00:00Z")]
+        got = self.out(rows, [person("Ann", "Lee", "ann@x.com"),
+                              person("Bo", "Kim", "bo@x.com"),
+                              person("Cy", "Ono", "cy@x.com")])
+        self.assertEqual(got, {})
+
+    def test_a_packet_older_than_the_window_is_not_out(self):
+        rows = [bundle([packet("Ann Lee", "ann@x.com", status="se")], status="se",
+                       created="2026-06-01T10:00:00Z")]
+        self.assertEqual(self.out(rows, [person("Ann", "Lee", "ann@x.com")]), {})
+
+    def test_an_unreadable_list_raises_rather_than_saying_nobody(self):
+        with mock.patch.object(completed.config, "api_key", return_value="k"), \
+             mock.patch.object(completed.blueink, "_request",
+                               side_effect=completed.blueink.BlueInkError("429")):
+            with self.assertRaises(completed.blueink.BlueInkError):
+                completed.packets_out([person("Ann", "Lee", "ann@x.com")], today=TODAY)
+
+
 if __name__ == "__main__":
     unittest.main()

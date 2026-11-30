@@ -1,7 +1,8 @@
-"""The Blue Ink column's colours (Megan 2026-09-21): blue while we wait on a
-signature, green once it's signed. The rule that is easy to break is the
-second half -- anything that repaints a SIGNED box blue says "still waiting"
-about a finished packet.
+"""The Blue Ink column's colours (Megan 2026-11-30): gray = nothing sent,
+light blue = sent and waiting, blue + ticked = signed. The rules that are easy
+to break: anything that repaints a SIGNED box light blue says "still waiting"
+about a finished packet, and anything that paints gray without Blue Ink having
+answered says "nothing sent" about a packet the team hand-sent.
 
     python -m automations.blueink_docs.test_mark
 """
@@ -53,55 +54,69 @@ def main() -> int:
                  ws.painted[3] == mark.SENT_BLUE, bad)
 
     ws = _Sheet()
-    mark.highlight(ws, [_Person("Ben", 4)], color=mark.CARRIED_BLUE)
-    bad = _check("a carried-over packet goes the deeper blue",
-                 ws.painted[4] == mark.CARRIED_BLUE, bad)
-
-    ws = _Sheet()
-    mark.highlight(ws, [_Person("Le'derius", 5, ticked="TRUE")],
-                   color=mark.CARRIED_BLUE)
-    bad = _check("an already-SIGNED box stays green, never back to blue",
-                 ws.painted[5] == mark.DONE_GREEN, bad)
+    mark.highlight(ws, [_Person("Le'derius", 5, ticked="TRUE")])
+    bad = _check("an already-SIGNED box keeps the signed blue, never light blue",
+                 ws.painted[5] == mark.DONE_BLUE, bad)
 
     ws = _Sheet()
     people = [_Person("Cy", 6), _Person("Di", 7)]
     completed.tick(ws, people, {"cy": "9/21/26"})
-    bad = _check("ticking a box turns it green in the same pass",
-                 ws.painted == {6: mark.DONE_GREEN}
+    bad = _check("ticking a box gives it the signed blue in the same pass",
+                 ws.painted == {6: mark.DONE_BLUE}
                  and [v["values"] for v in ws.values] == [[["TRUE"]]], bad)
 
     ws = _Sheet()
-    completed.green_ticked(ws, [_Person("Ed", 8, ticked="TRUE"),
+    completed.paint_ticked(ws, [_Person("Ed", 8, ticked="TRUE"),
                                 _Person("Flo", 9, ticked="FALSE"),
                                 _Person("Gus", 10, ticked="x")])
-    bad = _check("boxes ticked by hand go green; unticked ones are left alone",
+    bad = _check("boxes ticked by hand get the signed blue; unticked ones are left alone",
                  set(ws.painted) == {8, 10}
-                 and all(c == mark.DONE_GREEN for c in ws.painted.values()), bad)
+                 and all(c == mark.DONE_BLUE for c in ws.painted.values()), bad)
 
     # The sweep's repaint: the rule applied to a whole tab at once.
     from automations.blueink_docs import ledger, run
-    ws = _Sheet()
-    ws.title = "D2D OBCL 9.21"
     log = [["2026-09-21 07:40", "D2D OBCL 9.21", "Ann Sent", "a@x.com", "B1", "sent", "", ""],
            ["2026-09-21 07:41", "D2D OBCL 9.21", "Bo Signed", "b@x.com", "B2", "sent", "", ""],
            ["2026-09-07 07:40", "D2D OBCL 9.7", "Cal Carried", "c@x.com", "B3", "sent", "", ""]]
-    real = ledger.read
+
+    def _people():
+        out = [_Person("Ann Sent", 20), _Person("Bo Signed", 21, ticked="TRUE"),
+               _Person("Cal Carried", 22), _Person("Dee Declined", 23),
+               _Person("Hal Handsent", 25)]
+        quit_ = _Person("Cal Carried", 24)        # same old packet, but Declined
+        quit_.eligible = False
+        out.append(quit_)
+        for pp in out:
+            pp.key = "|".join(reversed(pp.name.lower().split()))
+        return out
+
+    real_read, real_out = ledger.read, completed.packets_out
     ledger.read = lambda wb: log
     try:
-        people = [_Person("Ann Sent", 20), _Person("Bo Signed", 21, ticked="TRUE"),
-                  _Person("Cal Carried", 22), _Person("Dee Declined", 23)]
-        quit_ = _Person("Cal Carried", 24)            # same old packet, but Declined
-        quit_.eligible = False
-        people.append(quit_)
-        for pp in people:
-            pp.key = "|".join(reversed(pp.name.lower().split()))
-        run._repaint(None, ws, people)
+        # Blue Ink answered: Hal's packet was sent by hand, so only Blue Ink
+        # knows about it; Dee has nothing anywhere.
+        completed.packets_out = lambda people, today=None: {"handsent|hal": "11/28/26"}
+        ws = _Sheet()
+        ws.title = "D2D OBCL 9.21"
+        run._repaint(None, ws, _people())
+        bad = _check("sweep repaint: signed=blue, any packet out=light blue "
+                     "(our log, earlier week, or hand-sent), nothing=gray",
+                     ws.painted == {20: mark.SENT_BLUE, 21: mark.DONE_BLUE,
+                                    22: mark.SENT_BLUE, 23: mark.NOT_SENT_GRAY,
+                                    24: mark.SENT_BLUE, 25: mark.SENT_BLUE}, bad)
+
+        # Blue Ink could NOT be read: nobody goes gray off a missing answer.
+        def _down(people, today=None):
+            raise RuntimeError("429")
+        completed.packets_out = _down
+        ws = _Sheet()
+        ws.title = "D2D OBCL 9.21"
+        run._repaint(None, ws, _people())
+        bad = _check("Blue Ink unreadable -> no gray; unproven cells left alone",
+                     ws.painted == {20: mark.SENT_BLUE, 21: mark.DONE_BLUE,
+                                    22: mark.SENT_BLUE, 24: mark.SENT_BLUE}, bad)
     finally:
-        ledger.read = real
-    bad = _check("sweep repaint: sent=blue, signed=green, carried=deeper blue, "
-                 "declined + everyone else untouched",
-                 ws.painted == {20: mark.SENT_BLUE, 21: mark.DONE_GREEN,
-                                22: mark.CARRIED_BLUE}, bad)
+        ledger.read, completed.packets_out = real_read, real_out
 
     # The untick check (Megan 2026-09-22): a ticked box Blue Ink contradicts
     # comes off -- unless the read itself looks wrong.
@@ -124,9 +139,9 @@ def main() -> int:
                  [v["values"] for v in ws.values] == [[["FALSE"]]]
                  and not mark.is_ticked(cy), bad)
 
-    bad = _check("the send colour is not green any more",
-                 mark.SENT_BLUE != mark.DONE_GREEN
-                 and mark.CARRIED_BLUE != mark.DONE_GREEN, bad)
+    bad = _check("three states, three different colours",
+                 len({tuple(sorted(c.items())) for c in
+                      (mark.SENT_BLUE, mark.DONE_BLUE, mark.NOT_SENT_GRAY)}) == 3, bad)
 
     print()
     print("all good" if not bad else f"{bad} FAILURE(S)")

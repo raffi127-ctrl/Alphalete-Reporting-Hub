@@ -106,9 +106,9 @@ def test_ledger_held_people_are_tinted_and_named():
         run.mark.highlight = real
 
     assert tinted["people"] == ["Le'derius Arnold", "Billy Garvin"]
-    # The DEEPER green -- a packet from an earlier week usually means a
-    # rescheduled start, and that has to be distinguishable from today's send.
-    assert tinted["color"] == run.mark.CARRIED_BLUE
+    # The ordinary send blue since 2026-11-30 (Megan): sent is sent, whichever
+    # week it went out in.
+    assert tinted["color"] is None
     assert problems == []
     body = sp.build_thread(36, [], None, pairs)
     assert "*2* not sent — already had a packet:" in body
@@ -182,7 +182,7 @@ def test_a_hold_from_this_week_is_not_carried_over():
     assert this_week == ["Alexa Diaz", "Cameron Bandy"]
     assert pairs == [("Billy Garvin", "Sent 9/21/26")]
     assert (["Alexa Diaz", "Cameron Bandy"], None) in calls          # send blue
-    assert (["Billy Garvin"], run.mark.CARRIED_BLUE) in calls
+    assert (["Billy Garvin"], None) in calls
     body = sp.build_thread(41, [], None, pairs, this_week)
     assert "*2* already sent earlier this week" in body
     assert "*1* not sent — already had a packet:" in body

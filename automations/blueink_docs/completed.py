@@ -1,9 +1,10 @@
 """Tick the "Blue Ink" checkbox for anyone whose packet is SIGNED.
 
-Two different marks live in that one column, and they mean different things:
+Three states live in that one column (Megan 2026-11-30, see mark.py):
 
-  blue background         we sent it, waiting   (mark.highlight, at send time)
-  checkbox ticked + green they have SIGNED it   (here)
+  gray                    nothing sent                (run._repaint)
+  light blue              we sent it, waiting         (mark.highlight)
+  blue + ticked           they have SIGNED it         (here)
 
 Sending is a moment; signing happens whenever the person gets round to it. So
 this is a separate pass that re-reads Blue Ink's own list and ticks whoever has
@@ -370,13 +371,13 @@ def tick(worksheet, people: List[NewStart], done_keys: Dict[str, str]) -> int:
         [{"range": gspread.utils.rowcol_to_a1(p.row, p.blueink_col),
           "values": [["TRUE"]]} for p in targets],
         value_input_option="USER_ENTERED")   # so the checkbox actually ticks
-    # Ticked and green go together (Megan 2026-09-21): blue means we're still
-    # waiting on them, so a box that ticks and stays blue says two things at
-    # once. Cosmetic -- never worth failing a sweep whose ticks already landed.
+    # Ticked and the signed blue go together: light blue means we're still
+    # waiting on them, so a box that ticks and stays light blue says two things
+    # at once. Cosmetic -- never worth failing a sweep whose ticks landed.
     try:
-        mark.green(worksheet, targets)
+        mark.signed(worksheet, targets)
     except Exception as exc:                       # noqa: BLE001
-        print(f"Ticked {len(targets)}, but couldn't turn them green: {exc}")
+        print(f"Ticked {len(targets)}, but couldn't colour them: {exc}")
     return len(targets)
 
 
@@ -442,9 +443,60 @@ def untick(worksheet, people: List[NewStart]) -> int:
     return len(targets)
 
 
-def green_ticked(worksheet, people: List[NewStart]) -> int:
-    """Green every box that is ALREADY ticked -- hand ticks, and anything
-    ticked before ticking also meant green. `find_completed` skips a ticked box
-    (nothing to look up), so without this those cells would stay blue for good."""
+def paint_ticked(worksheet, people: List[NewStart]) -> int:
+    """The signed blue on every box that is ALREADY ticked -- hand ticks
+    included. `find_completed` skips a ticked box (nothing to look up), so
+    without this those cells would keep whatever colour they had."""
     done = [p for p in people if p.blueink_col and p.row and mark.is_ticked(p)]
-    return mark.green(worksheet, done) if done else 0
+    return mark.signed(worksheet, done) if done else 0
+
+
+# Packet statuses that mean "it reached them": delivered, opened or signed.
+# Cancelled / expired / declined / failed / reassigned packets never count --
+# that person genuinely has nothing in hand -- and neither does a draft bundle.
+_OUT = {"ne", "re", "pe", "se", "st", "co"}
+
+
+def packets_out(people: List[NewStart], today: dt.date = None) -> Dict[str, str]:
+    """{person key: date sent} for everyone with a packet out in the last
+    UNTICK_LOOKBACK_DAYS -- signed or not, whoever sent it.
+
+    What the gray in the Blue Ink column rests on (Megan 2026-11-30: gray =
+    nothing sent). The team hand-sends all the time, so our own log can't say
+    "nothing": only Blue Ink can. ONE sweep of the bundle list, matched on email
+    and then name, like the signed read. Raises when the API can't be read --
+    a failed read must never come back as "nobody has a packet", or the whole
+    column would go gray.
+    """
+    config.api_key()                                # raises without a key
+    today = today or dt.date.today()
+    by_email, by_name = {}, {}
+    for page in range(1, UNTICK_PAGES + 1):
+        rows = blueink._results(blueink._request(
+            "GET", "/bundles/",
+            params={"page": page, "per_page": _API_PAGE_SIZE}))
+        if not rows:
+            break
+        for b in rows:
+            if str(b.get("status")) == "dr":
+                continue                            # never delivered
+            when = _iso_date(b.get("created"))
+            if not when or not 0 <= (today - when).days <= UNTICK_LOOKBACK_DAYS:
+                continue
+            stamp = _stamp(when)
+            for pk in b.get("packets") or []:
+                if str(pk.get("status")) not in _OUT:
+                    continue
+                em = (pk.get("email") or "").strip().lower()
+                if em:
+                    by_email.setdefault(em, stamp)
+                k = _norm_name(pk.get("name") or "")
+                if k:
+                    by_name.setdefault(k, stamp)
+    out = {}
+    for p in people:
+        em = (p.email or "").strip().lower()
+        stamp = (by_email.get(em) if em else None) or by_name.get(p.key)
+        if stamp:
+            out[p.key] = stamp
+    return out
