@@ -54,5 +54,26 @@ class EcoQuietDay(unittest.TestCase):
                  "scraping.", TimeoutError("ownerville timed out"))
 
 
+class EcoOfficesCarryTheirAccount(unittest.TestCase):
+    """The guard above only recognises the NUMBER search's wording. An office
+    with no ov_account fails the name search instead ('name not found in
+    ownerville') and pages anyway — Eveliz, Monday 2026-11-30, while Luke and
+    Valeria (numbers on file) were quiet."""
+
+    def test_eveliz_wright_is_18404(self):
+        from automations.shared.ownerville_office_pins import _load_fallback
+        self.assertEqual(_load_fallback().get("eveliz wright"), "18404")
+
+    def test_number_miss_reads_as_access(self):
+        from automations.focus_office_att.run_all_owners import \
+            _not_found_reason
+        self.assertTrue(r._no_office_access(RuntimeError(
+            "Couldn't impersonate 'Eveliz Wright' in ownerville: "
+            + _not_found_reason([], "18404"))))
+        self.assertFalse(r._no_office_access(RuntimeError(
+            "Couldn't impersonate 'Eveliz Wright' in ownerville: "
+            + _not_found_reason([], ""))))
+
+
 if __name__ == "__main__":
     unittest.main()
