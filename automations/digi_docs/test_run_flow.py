@@ -57,6 +57,7 @@ class _Args:
     only = ""
     due_now = False
     today = False
+    office = ""             # run.py reads args.office on the due-now path
 
 
 def _fake_ov(*, session_raises=None):
@@ -1646,7 +1647,7 @@ class SentTodayIsNotReopened(_NoNetwork):
                    mock.patch.object(R.roster, "starting_today",
                                      lambda s, today=None: s),
                    mock.patch.object(R.roster, "due_now",
-                                     lambda s, now=None: (s, [], []))):
+                                     lambda s, now=None, office_key="": (s, [], []))):
             pt.start()
             self.addCleanup(pt.stop)
         self.path = path

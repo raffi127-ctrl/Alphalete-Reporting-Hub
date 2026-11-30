@@ -215,12 +215,21 @@ def _search_rows(page, term: str, *, retry: bool = True) -> list:
     twice is a refusal with the reason attached, never a rep quietly dropped
     from the run.
     """
-    from automations.headshots.ov_upload import OV_TABLE_SEARCH
+    from automations.headshots.ov_upload import (
+        OV_TABLE_SEARCH, _table_state, _wait_table_ready, wait_table_answer)
     box = page.locator(OV_TABLE_SEARCH).first     # not OV's sidebar "Search menu"
     box.wait_for(state="visible", timeout=20000)
+    # WAIT FOR THE TABLE'S ANSWER, NOT A FIXED 1.5s (2026-11-30). On a slow
+    # OwnerVille day the email lookup read an empty table, and new_rep then
+    # refused "OwnerVille already has a record with this name (X) but none
+    # with X" -- the SAME address, just not read in time. Amyra Urquhart and
+    # Addison Ragosino were both stopped that way.
+    _wait_table_ready(page)
+    before = _table_state(page)
     box.fill("")
     box.press_sequentially(term, delay=25)
-    page.wait_for_timeout(1500)
+    if not wait_table_answer(page, term, before, timeout_ms=30000):
+        page.wait_for_timeout(1500)               # old behaviour, last resort
     out = []
     try:
         rows = page.locator("tbody tr")

@@ -178,6 +178,31 @@ def _wait_table_ready(page, timeout_ms: int = TABLE_READY_MS) -> bool:
     return False
 
 
+def wait_table_answer(page, probe: str, before: dict,
+                      timeout_ms: int = SEARCH_ANSWER_MS) -> bool:
+    """True once the DataTable on this page has ANSWERED a search for `probe`
+    (typed after `before = _table_state(page)` was read); False on timeout.
+    Shared by every OwnerVille table search -- View Progress here, the Sales
+    Reps list in bg_check_sync.ov_name_sync._search_rows."""
+    waited = 0
+    while waited <= timeout_ms:
+        page.wait_for_timeout(500)
+        waited += 500
+        st = _table_state(page)
+        if st.get("busy"):
+            continue
+        draw, was = st.get("draw", -1), before.get("draw", -1)
+        if draw >= 0 and was >= 0:
+            if (draw > was and (st.get("search") or "").strip().lower()
+                    == probe.strip().lower()):
+                page.wait_for_timeout(500)          # let the rows paint
+                return True
+        elif (st.get("info") and st.get("info") != before.get("info")
+              and waited >= 8000):
+            return True
+    return False
+
+
 def _wait_search_answered(page, name: str, probe: str, before: dict,
                           timeout_ms: int = SEARCH_ANSWER_MS):
     """This person's row, or None once the table has ANSWERED `probe`.

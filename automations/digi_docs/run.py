@@ -732,6 +732,10 @@ def _phases(args) -> int:
     # at 1pm still has to exist in OwnerVille by the time their 12:30 send comes
     # round. NOTE adding is itself a send: it mails the onboarding email.
     add_list = list(send)
+    # EARLIEST START FIRST (2026-11-30). The add pass can be cut short -- see
+    # _add_pass_should_yield -- so the people whose bundles are due soonest
+    # must be the ones it reaches. A blank start time sorts last.
+    add_list.sort(key=_by_send_time)
     no_time = []
     not_yet = []
     if args.due_now and do_send:
@@ -791,7 +795,24 @@ def _phases(args) -> int:
     # on the same machine the headshots tick is already driving — the exact
     # collision separate profiles only half-protect against. The Sheet read
     # above is enough to know there is no work.
-    if args.due_now and do_send and not send and not do_add:
+    #
+    # ...UNLESS A SEND IS MINUTES AWAY (2026-11-30). Then take OwnerVille NOW
+    # and hold it until they are due. A reservation cannot interrupt a run
+    # that already has the session, and on start days a two-hour report
+    # (captainship drafts held it ~10:30-12:50 that day) could slip in during
+    # the gap between ticks and make every send wait behind it. Holding the
+    # session idle for at most PREWARM_MIN costs other jobs a few minutes; a
+    # missed start time costs a new start their first-day paperwork.
+    hold_for = []
+    if args.due_now and do_send and not send and not do_add and not dry:
+        hold_for = _due_within(not_yet, PREWARM_MIN,
+                               office_key=getattr(args, "office", "") or "")
+        if hold_for:
+            print(f"{len(hold_for)} bundle(s) due within {PREWARM_MIN} min "
+                  f"({', '.join(c.name for c in hold_for[:3])}"
+                  f"{'…' if len(hold_for) > 3 else ''}) — taking OwnerVille "
+                  f"now and holding it until they are due", flush=True)
+    if args.due_now and do_send and not send and not do_add and not hold_for:
         print("nobody is due yet — not opening OwnerVille")
         # Nobody due, nobody still waiting on a later start time, nobody
         # refused = everyone on today's chart is already on this machine's
@@ -831,7 +852,7 @@ def _phases(args) -> int:
         _work(ov, page_ctx=ov.session(headless=not dry), do_add=do_add,
               do_send=do_send, send=send, add_list=add_list, dry=dry,
               added=added, done=done, refused=refused, args_ns=args, ws=ws,
-              settings=settings)
+              settings=settings, hold_for=hold_for)
     except Exception as e:                          # noqa: BLE001
         fatal = f"{type(e).__name__}: {str(e).splitlines()[0][:160]}"
         print(f"\n⛔ the run stopped before it finished — {fatal}")
@@ -865,8 +886,80 @@ def _tint_now(ws, c, dry, color=None) -> None:
               f"— the end-of-run tint will catch it)")
 
 
+def _by_send_time(c):
+    """Sort key: earliest send moment first, unreadable start times last."""
+    import datetime as _dt
+    try:
+        at = roster.send_due_at(c)
+    except Exception:                                       # noqa: BLE001
+        at = None
+    return (at is None, at or _dt.time(0, 0))
+
+
+#: How far ahead of a due send the tick takes OwnerVille and holds it.
+PREWARM_MIN = 10
+
+
+def _due_within(pending, minutes: int, *, office_key: str = "") -> list:
+    """The people in `pending` whose send moment falls within the next
+    `minutes` (on the office's clock), not yet sent by this machine today."""
+    import datetime as _dt
+    soon = _dt.datetime.now() + _dt.timedelta(minutes=minutes)
+    try:
+        due, _later, _no_time = roster.due_now(list(pending), now=soon,
+                                               office_key=office_key)
+    except Exception:                                       # noqa: BLE001
+        return []           # can't tell = don't hold OwnerVille for nobody
+    sent = _sent_today()
+    return [c for c in due if _ledger_key(c.name) not in sent]
+
+
+def _wait_until_due(hold_for, send, *, office_key: str = "",
+                    max_wait_s: int = (PREWARM_MIN + 2) * 60,
+                    _sleep=None) -> None:
+    """Hold here (OwnerVille already taken) until somebody in `hold_for` is
+    due, then move every now-due person onto `send` IN PLACE -- the caller
+    reads the same list afterwards for tinting and the Slack summary."""
+    import time as _time
+    sleep = _sleep or _time.sleep
+    waited = 0
+    while True:
+        due, _later, _nt = roster.due_now(list(hold_for), office_key=office_key)
+        if due or waited >= max_wait_s:
+            break
+        sleep(20)
+        waited += 20
+    have = {c.name for c in send}
+    send.extend(c for c in due if c.name not in have)
+
+
+def _add_pass_should_yield(add_list, *, office_key: str = "",
+                           dry: bool = False) -> list:
+    """Who in this cohort is already DUE a bundle that this machine has not
+    sent today -- non-empty means an add-only pass should stop now.
+
+    WHY (2026-11-30, D2D OBCL 11.30, 95 people): the 10:30 add pass is a
+    digi_docs.run process, and the five-minute send tick skips while one is
+    running. That pass took until 12:19 and was still going when it was
+    killed, so the 12:00 starters -- already in the classroom -- had no
+    bundles at all. Adding is only a head start: the send tick adds anybody
+    still missing as it reaches them. So once a send is due, the add pass
+    hands over instead of holding everyone's paperwork hostage to its own
+    progress. A failure to tell is "keep adding" -- the old behaviour."""
+    try:
+        due, _later, _no_time = roster.due_now(list(add_list),
+                                               office_key=office_key)
+    except Exception:                                       # noqa: BLE001
+        return []
+    if not dry:
+        sent = _sent_today()
+        due = [c for c in due if _ledger_key(c.name) not in sent]
+    return due
+
+
 def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
-          added, done, refused, args_ns=None, ws=None, settings=None):
+          added, done, refused, args_ns=None, ws=None, settings=None,
+          hold_for=()):
     """The two phases. Split out only so the caller can wrap the whole thing
     in one try/except without burying the loops inside it.
 
@@ -877,7 +970,13 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
     is worse: somebody starting at 1pm has to exist in OwnerVille before their
     12:30 send comes round."""
     created = []                # people this run put INTO OwnerVille
+    handed_over = False         # the add pass stopped early for the send tick
     with page_ctx as page:
+        if hold_for:
+            # OwnerVille is ours now -- wait here for their send moment.
+            _wait_until_due(hold_for, send,
+                            office_key=getattr(args_ns, "office", "") or "")
+            print(f"  holding done — {len(send)} due now", flush=True)
         if do_add:
             print("PHASE: add reps")
             # ONE roster read for the cohort instead of a whole-site search per
@@ -902,6 +1001,20 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
             parked_add, retried_add = [], set()
             streak_add = _Streak("add")
             for c in _retry_pass(add_list, parked_add):
+                # HAND OVER TO THE SEND TICK once anybody's bundle is due --
+                # an add-only pass only. See _add_pass_should_yield.
+                if not do_send:
+                    owed = _add_pass_should_yield(
+                        add_list, dry=dry,
+                        office_key=getattr(args_ns, "office", "") or "")
+                    if owed:
+                        handed_over = True
+                        print(f"  ⏭ {len(owed)} bundle(s) are due now "
+                              f"({', '.join(x.name for x in owed[:3])}"
+                              f"{'…' if len(owed) > 3 else ''}) -- stopping the "
+                              f"add pass so the send tick can run; it adds "
+                              f"anyone still missing as it sends", flush=True)
+                        break
                 try:
                     if trust and ov.present(roster, c.name):
                         print(f"  {c.name}: already in OwnerVille")
@@ -1016,7 +1129,14 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
             print(f"  created {len(created)} employee record(s) in "
                   f"OwnerVille: {', '.join(created)}")
 
-        if do_add:
+        if do_add and handed_over:
+            # A PASS THAT HANDED OVER DID NOT CHECK EVERYONE, so it cannot say
+            # "N/N in OwnerVille" (its dry run on 11/30 would have posted
+            # 76/76 having looked at nobody). The send tick's own thread
+            # reports each person as it goes.
+            print("  (add summary not posted: the add pass handed over to "
+                  "the send tick before checking everyone)")
+        elif do_add:
             # ONE post for the whole pass (Megan 2026-09-14). The count is the
             # thing a reader actually wants at 10:30 -- "are my people going to
             # get their documents" -- and the names only matter for whoever
