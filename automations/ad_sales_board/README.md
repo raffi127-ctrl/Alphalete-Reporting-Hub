@@ -7,9 +7,11 @@
 > Nothing here changed its inputs: this job still writes `Ad Sales Data` in
 > the hub, and `since_live.py` / `billing_holds.py` / the registry still read
 > the hub's `carlos' live ads`. That hub tab is now a **COPY** — plain values
-> written every 10 minutes by `automations/ad_ledger/mirror.py` (office Mac,
-> launchd `com.alphalete.carlos-ad-mirror`), which also copies Carlos's rows of
-> `Ad Sales Data`, `SL Funnel` and `Billing Holds` the other way. **Log new and
+> written every 2 minutes by `automations/ad_ledger/mirror.py` (office Mac,
+> launchd `com.alphalete.carlos-ad-mirror`). The other way is live: Vantura's
+> `Ad Sales Data` (Carlos's rows), `SL Funnel` and `Billing Holds` are
+> IMPORTRANGE formulas off this workbook, each with a `(sync)` fallback copy
+> the same job keeps filled — never write values into those tabs. **Log new and
 > closed ads in the VANTURA tab; an edit to the hub copy is overwritten.** The
 > pre-move tab, formulas and all, is kept hidden in the hub as
 > `carlos' live ads (pre-move backup 11-29)`. Cost columns (Ad CPA, Cost / 2nd

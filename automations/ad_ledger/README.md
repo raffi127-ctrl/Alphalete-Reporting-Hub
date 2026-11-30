@@ -35,6 +35,17 @@ joined from `SL History`, the daily Source Report snapshot `since_live.py`
 keeps. A replaced version's funnel stops the day before its repost (the
 *Funnel As Of* column says which day).
 
+## The bridge between the two workbooks (`mirror.py`)
+
+Carlos's tracker (`carlos' live ads`) and his Ad Sales Board live in the
+Vantura workbook; the jobs that feed and read them still work in the
+recruiting hub. Hub → Vantura is live (`IFERROR(IMPORTRANGE(...), '<tab> (sync)')`
+in `Ad Sales Data`, `SL Funnel`, `Billing Holds`). Vantura → hub is a plain
+copy of the tracker every 2 minutes (`com.alphalete.carlos-ad-mirror`), because
+a formula still loading at 5am is how a job reads an empty tracker. The same
+job refills the `(sync)` fallback copies. Un-flip: clear the tracker's hidden
+cell Q1 (`home: vantura`).
+
 ## Run it
 
 ```bash
