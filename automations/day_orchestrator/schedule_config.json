@@ -3613,21 +3613,36 @@
    "machine": "Lucy 1"
   },
   "roadtrip_board": {
-   "on_scheduler": false,
-   "_off_scheduler_note": "Roadtrip Sales Board (Raf Loom 2026-11-28; Eve 2026-11-30): Kareem Abdul Sultan's and Oren Shezaf's people training in Raf's office through 2026-12-20. Fills LAST WEEK'S + PRIOR WEEK'S TOTALS (Apps/INT/INT UP/DTV/NL) on the 'Roadtrips WE <m>.<d>' tab of the Alphalete SALES BOARD from Tableau PRODUCTSALESSUMMARY4WK - they sell under their own offices, so Raf's SaraPlus never sees them. All of Kareem's reps (adds missing ones), only Raf's 14 for Oren. Preview by default: `lucy rerun roadtrip_board`; write with `lucy rerun roadtrip_board --apply`. Stops by itself after 12/20. source_type tableau so chrome_guard runs first; no machine pin (build run -> least-loaded Lucy).",
+   "order": 6.5,
+   "on_scheduler": true,
+   "_note": "Roadtrip Sales Board (Raf Loom 2026-11-28; Eve 2026-11-30): Kareem Abdul Sultan's and Oren Shezaf's people training in Raf's office through 2026-12-20. DAILY (Eve 2026-11-30: 'que se complete todos los dias ... luego de nuestra local office sales board y se postee tambien con nuestra sales board'): on the 'Roadtrips WE <m>.<d>' tab of the Alphalete SALES BOARD (built by copying last week's tab when missing) fills each day through yesterday (Int/Int Up/DTV/NL) + LAST WEEK'S + PRIOR WEEK'S TOTALS from Tableau PRODUCTSALESSUMMARY4WK - they sell under their own offices, so Raf's SaraPlus never sees them - then posts ONE image as a reply in that morning's Alphalete Production thread (#alphalete-sales + mirror). depends_on alphalete_production so our own post is never held by Tableau; no thread yet = exit 1. Tableau with no sales at all yesterday = exit 3, nothing written. All of Kareem's reps (adds missing ones as RT), only Raf's 14 for Oren. By hand: `lucy rerun roadtrip_board` (preview), `--apply`, `--apply --post`, `--apply --only last`. Exits 0 doing nothing after 12/20 (the 12/21 run still fills Sunday 12/20) -> set on_scheduler false after that. No machine pin: runs where alphalete_production runs.",
    "display_name": "Roadtrip Sales Board (Kareem + Oren)",
    "source_type": "tableau",
    "data_sources": [],
    "command": [
     "automations.roadtrip_board.run"
    ],
-   "base_args": [],
+   "base_args": [
+    "--apply",
+    "--post"
+   ],
    "cadence": {
-    "weekdays": []
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
    },
    "priority": "P3",
    "freshness_target": null,
-   "depends_on": [],
+   "depends_on": [
+    "alphalete_production"
+   ],
+   "timeout_minutes": 45,
    "verify": null
   },
   "harvest_proof": {
