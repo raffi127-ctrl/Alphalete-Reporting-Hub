@@ -51,6 +51,12 @@ BLOCKS: List[Dict] = [
      "tab": "Line Up "},
     {"owner": "Rashad Reed", "sheet": "1uaR15Qf_Q1SzA6hStnczkMba2NQmkbvR4VvR-g_3zpw",
      "tab": "Line Up "},                               # All In One - Rashad Reed
+    # Raf (Slack 11/29): Stations + Line Up copied onto Rashad's SALES BOARD
+    # book too, zip block on its Stations tab (and kept fresh on the Line Up copy).
+    {"owner": "Rashad Reed", "sheet": "1MitP5ZgVlCQhH5tzjZ0ltfaqSW_l9zholzTz0AUSUl0",
+     "tab": "Stations"},                               # Rashad Reed - Sales Boards
+    {"owner": "Rashad Reed", "sheet": "1MitP5ZgVlCQhH5tzjZ0ltfaqSW_l9zholzTz0AUSUl0",
+     "tab": "Line Up "},
     {"owner": "Jacob Dover", "sheet": "10ISMTZxmg4fp96tehPGmAIm_VheFhDa_D4yc0Ojnbcs",
      "tab": "Line Up "},
     {"owner": "Cody Cannon", "sheet": "1Emdb7DfQ40Xd262gVDZwAB1LAIi1rPicsr7nYmCnNRk",
