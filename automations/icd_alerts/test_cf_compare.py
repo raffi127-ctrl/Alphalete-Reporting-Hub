@@ -107,5 +107,14 @@ class TrimTabs(unittest.TestCase):
         self.assertEqual(sorted(closed), ["c", "d", "e"])
 
 
+class HangSnapshot(unittest.TestCase):
+    def test_never_raises_with_nothing_running(self):
+        from unittest import mock
+        with mock.patch.object(RP, "_lucy_pids", lambda: []), \
+             mock.patch.object(RP, "_port_owner_pid", lambda: None):
+            s = RP._hang_snapshot()
+        self.assertIn("tabs=", s)
+
+
 if __name__ == "__main__":
     unittest.main()

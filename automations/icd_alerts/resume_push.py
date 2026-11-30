@@ -1094,6 +1094,51 @@ _STUCK_SIGNS = ("connect_over_cdp", "session closed", "target closed",
                 "websocket", "econnrefused")
 
 
+def _hang_snapshot() -> str:
+    """WHY DID LUCY'S CHROME STOP ANSWERING? (Megan 2026-11-30: "why is it
+    hung? this can't keep happening"). Taken right before a stuck Chrome is
+    quit: the open tabs, Chrome's CPU and run state, and whether macOS had it
+    napping (a hidden app on a MacBook). Never raises."""
+    bits = []
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/json/list" % PORT,
+                                    timeout=5) as r:
+            tabs = [t for t in json.loads(r.read()) if t.get("type") == "page"]
+        bits.append("tabs=%d" % len(tabs))
+        bits.append("urls=" + "|".join((t.get("url") or "")[:60] for t in tabs[:8]))
+    except Exception as e:  # noqa: BLE001
+        bits.append("tabs=? (%s)" % type(e).__name__)
+    if not IS_WINDOWS:
+        try:
+            pids = _lucy_pids()
+            bits.append("procs=%d" % len(pids))
+            if pids:
+                out = subprocess.run(["ps", "-o", "pid=,%cpu=,stat=,etime=", "-p",
+                                      ",".join(str(p) for p in pids[:12])],
+                                     capture_output=True, text=True, timeout=10).stdout
+                top = sorted((l.split() for l in out.splitlines() if l.strip()),
+                             key=lambda x: -float(x[1]) if len(x) > 1 else 0)[:3]
+                bits.append("cpu=" + ";".join(" ".join(x) for x in top))
+        except Exception as e:  # noqa: BLE001
+            bits.append("ps=? (%s)" % type(e).__name__)
+        if IS_MAC:
+            try:
+                owner = _port_owner_pid()
+                if owner:
+                    info = subprocess.run(["lsappinfo", "info", "-only",
+                                           "ApplicationType,LSUIElement,IsHidden,AppNap",
+                                           "-app", "pid=%d" % owner],
+                                          capture_output=True, text=True,
+                                          timeout=10).stdout.strip()
+                    bits.append("app=" + " ".join(info.split())[:160])
+                pm = subprocess.run(["pmset", "-g", "batt"], capture_output=True,
+                                    text=True, timeout=10).stdout
+                bits.append("power=" + ("battery" if "Battery Power" in pm else "AC"))
+            except Exception as e:  # noqa: BLE001
+                bits.append("mac=? (%s)" % type(e).__name__)
+    return " ; ".join(bits)[:900]
+
+
 def _is_stuck_chrome(e: BaseException) -> bool:
     low = ("%s %s" % (type(e).__name__, e)).lower()
     return any(s in low for s in _STUCK_SIGNS)
@@ -1940,6 +1985,15 @@ def push(live: bool, scheduled: bool = False,
     except Exception as e:  # noqa: BLE001
         result = "crash"
         if _is_stuck_chrome(e):
+            snap = _hang_snapshot()
+            _log("HANG SNAPSHOT: " + snap)
+            try:
+                from automations.icd_alerts import relay as R
+                R.report_fault("probe-chrome-hang", "lucy's chrome stopped answering",
+                               snap, log=_log, office_key=str(
+                                   push_record().get("office_key") or ""))
+            except Exception:  # noqa: BLE001
+                pass
             n = _quit_lucy_chrome()
             _log("Lucy's Chrome would not take orders (%s) -- quit it (%d "
                  "process(es)); the next run starts a fresh one"
