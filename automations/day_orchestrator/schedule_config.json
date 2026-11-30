@@ -1119,7 +1119,10 @@
    "priority": "P3",
    "freshness_target": null,
    "depends_on": [],
-   "verify": null,
+   "verify": {
+    "type": "manifest",
+    "report_id": "interviewer_retention_test"
+   },
    "timeout_minutes": 30,
    "machine": "Lucy 3"
   },
@@ -1143,6 +1146,27 @@
    "depends_on": [],
    "verify": null,
    "timeout_minutes": 15,
+   "machine": "Lucy 3"
+  },
+  "interviewer_retention_probe": {
+   "on_scheduler": false,
+   "hand_run_only": true,
+   "_note": "One-off READ-ONLY AppStream probe for the Interviewer Retention project (card steps 4.7.5 + 3.9.5): AppStream's office list + each unmatched ARS tab's candidate office proven on a real day, and Raf's Retention Details 'First Interviews Showed Up' list (to find the ad + rating columns). Writes ONLY to 'Probe - ...' tabs on the TEST COPY. Args: --proof-day YYYY-MM-DD --ads-from/--ads-through.",
+   "display_name": "Interviewer Retention — AppStream probe (office ids, ad + rating)",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.interviewer_retention.lucy_probe"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 45,
    "machine": "Lucy 3"
   },
   "sms_log": {

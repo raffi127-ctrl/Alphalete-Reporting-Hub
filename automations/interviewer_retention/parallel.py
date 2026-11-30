@@ -105,7 +105,41 @@ def main(argv=None) -> int:
     if a.due and not due(now):
         return 0
     day = dt.date.fromisoformat(a.date) if a.date else now.date()
+    try:
+        _run(a, now, day)
+    except Exception as e:  # noqa: BLE001 -- record it for the Hub + alert, then fail loudly
+        if a.dm:            # the scheduled pass only; a hand run just prints its error
+            _record(ok=False, note=f"{type(e).__name__}: {str(e)[:250]}", day=day)
+        raise
+    if a.dm:
+        _record(ok=True, note="", day=day)
+    return 0
 
+
+REPORT_ID = "interviewer_retention_test"           # slug-matches the Hub card id
+REPORT_NAME = "Interviewer Retention \u2014 test week"
+
+
+def _record(*, ok: bool, note: str, day: dt.date) -> None:
+    """Card step 4.5: the run's outcome for the Hub card + a failure alert in
+    #claudecorrections-and-requests (run_manifest does the alert). Best effort:
+    a broken record never hides the run's own result."""
+    try:
+        from automations.shared import run_manifest as rm
+        if ok:
+            rm.mark_clean(REPORT_ID, kind="step")
+        else:
+            rm.write_manifest(REPORT_ID, failed=["test week run"], kind="step", note=note,
+                              remediation=rm.make_remediation(
+                                  reason=f"The Interviewer Retention test run on Lucy 3 failed: {note}",
+                                  fix=f"Re-run on Lucy 3: rerun interviewer_retention_test --date {day.isoformat()}"))
+        from automations.day_orchestrator import hub_publish as hp
+        hp.publish_done(REPORT_ID, REPORT_NAME, status="success" if ok else "failed")
+    except Exception as e:  # noqa: BLE001
+        print(f"(could not record the run for the Hub: {e})")
+
+
+def _run(a, now: dt.datetime, day: dt.date) -> None:
     got = runner.fill_week(a.office, day, sheet=wr.TEST_COPY, dry_run=False, show=lambda *x: None)
     from automations.recruiting_report.fill import open_by_key
     real = open_by_key(got["wb_id"]).worksheet(got["tab"])
@@ -128,7 +162,6 @@ def main(argv=None) -> int:
         print("sent to Megan's DM")
     if a.due:
         _mark(now.date())
-    return 0
 
 
 if __name__ == "__main__":

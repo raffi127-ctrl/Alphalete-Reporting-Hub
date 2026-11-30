@@ -777,6 +777,68 @@ def _second_round_post_card() -> dict:
 
 
 AUTOMATED_REPORTS = [
+    # Interviewer Retention -- TEST WEEK (Megan 2026-11-27, "run it for the next
+    # week and make sure it matches before taking it live"; "Lucy first"). Its
+    # own LaunchAgent (com.alphalete.interviewer-retention-test) on Lucy 3, once
+    # a day Mon-Sat after 7 PM CT, NOT the 4am batch. Writes only a TEST COPY.
+    # CARD ID MUST SLUG-MATCH parallel.REPORT_ID (`interviewer_retention_test`).
+    # Project card: https://claude.ai/artifact/UP4JrLoKyHLDN3H2RtRHfg#interviewer-retention-sheet
+    {
+        "id": "interviewer-retention-test",
+        "name": "Interviewer Retention \u2014 test week (AppStream vs ARS, Raf)",
+        "category": "\U0001F3AF Recruiting",
+        "creator": "Megan & Claude",
+        "emoji": "\U0001F9EA",
+        "color": "#6A1B9A",          # the ARS tab's Qualified Retention purple
+        "assignees": ["Lucy 3"],
+        "run_machine": "Lucy 3",
+        "run_rerun_id": "interviewer_retention_test",
+        "self_scheduled": True,
+        "daily_runs": 1,
+        "schedule": {
+            "frequency": "daily",
+            "weekdays": [0, 1, 2, 3, 4, 5],
+            "time": "7:00 PM",
+            "time_label": "after 7:00 PM CT, Mon\u2013Sat",
+            "estimated_minutes": 10,
+        },
+        "sheet_url": (
+            "https://docs.google.com/spreadsheets/d/"
+            "1dUUbyM6_cCfuR4y0jRCYEIEgNQNwjcJIC-6t7LzFKDY/edit"
+        ),
+        "description": (
+            "A **test run** of filling Raf's ARS sheet (office 11280) straight "
+            "from **ApplicantStream**, instead of the interviewers typing it. "
+            "Every evening it fills a **test copy** of his tab and compares it "
+            "with what the interviewers typed on the real one."
+            "\n\n"
+            "Megan gets one DM with the week's numbers side by side, and the "
+            "copy's **Differences** tab lists every applicant who doesn't match. "
+            "The real ARS tab is never touched."
+        ),
+        "breakdown": (
+            "WHAT IT DOES\n"
+            "**\u2022** Reads Raf's AppStream calendar for the week so far "
+            "(plus 2 weeks back and 7 days ahead): who showed up, the "
+            "interviewer (**Done By**), Qualify / Disqualify / Decline, the "
+            "invite to the 2nd round, and the 2nd round's result.\n"
+            "**\u2022** Fills the three boxes (Qualified, Answered / Booked, 2nd "
+            "Round Showed) as plain numbers, week total next to the name, and "
+            "each person's row, on the TEST COPY only.\n"
+            "**\u2022** Compares with the interviewers' typed rows and writes the "
+            "**Differences** tab, then DMs Megan.\n"
+            "\n"
+            "WHAT TO WATCH\n"
+            "**\u2022** A blank **Done By** in AppStream can't be credited to "
+            "anyone: it shows on a 'Not marked in AppStream' row.\n"
+            "**\u2022** It's a test: it keeps running until it's switched off "
+            "(`rerun install_interviewer_retention_test_agent --remove` on Lucy 3)."
+        ),
+        "post_run": {
+            "message_success": "\u2705 Interviewer Retention test \u2014 copy filled and Megan's DM sent.",
+            "message_failed": "\u274c Interviewer Retention test failed \u2014 see the log above.",
+        },
+    },
     # 1st to 2nd Below the Mark — the HR alert. Its own LaunchAgent
     # (com.alphalete.below-the-mark) at each office's own 11:00 AM and 6:30 PM
     # (eight CT times, Mon-Sat), NOT the 4am batch, so
