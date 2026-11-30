@@ -145,6 +145,70 @@ def check(book, today: dt.date, state: Dict[str, List[str]]) -> Dict[str, dict]:
     return found
 
 
+# --- owners' boards (Eve 2026-11-30: "que revise tambien a los dueños") -------
+# Runs as a step of the owners' Salesboard Fixer, which already opens each
+# owner's board every morning -- BEFORE the fixer writes (it may put formulas
+# back on a blank row, which would hide the wipe). Owners' boards can carry
+# blank rows by design (Isaiah's separator rows), so here the rule is relative:
+# a tab is flagged only when it has MORE wiped-looking rows than at the last
+# check. The first look at a tab only takes the baseline.
+OWNERS_STATE = ROOT / "output" / "sales_board_wiped_rows" / "owners.json"
+
+
+def owner_step(sh, owner: str, sheet_id: str, tabs: List[str],
+               state: Dict[str, dict]) -> List[dict]:
+    """Findings for one owner's board tabs; updates state in place."""
+    out = []
+    for tab in tabs:
+        ws = sh.worksheet(tab)
+        values = ws.get_all_values()
+        if not K.is_board(values):
+            continue
+        formulas = ws.get_all_values(value_render_option="FORMULA")
+        rows, names = wiped_rows(values, formulas), rep_names(values)
+        key = "%s|%s" % (sheet_id, tab)
+        prev = state.get(key)
+        print("  %s · %s: %d reps, rows with no name/formulas: %d%s"
+              % (owner, tab, len(names), len(rows), "" if prev else " (baseline)"))
+        if prev and len(rows) > prev.get("wiped", 0):
+            out.append({"owner": owner, "tab": tab, "rows": rows,
+                        "gone": gone_since(prev.get("names", []), names)})
+            # keep the last good names so tomorrow still says who was there
+            state[key] = {"wiped": prev.get("wiped", 0), "names": prev.get("names", [])}
+        else:
+            state[key] = {"wiped": len(rows), "names": names}
+    return out
+
+
+def owner_message(found: List[dict]) -> str:
+    lines = ["Salesboard Fixer: rows wiped by hand on owners' boards (no name, "
+             "no formulas, more than yesterday) -- nothing was changed:"]
+    for f in found:
+        lines.append("- %s: %s rows %s" % (f["owner"], f["tab"],
+                                           ", ".join(str(r) for r in f["rows"])))
+        if f["gone"]:
+            lines.append("  reps there yesterday, gone now (%d): %s"
+                         % (len(f["gone"]), ", ".join(f["gone"])))
+    return "\n".join(lines)
+
+
+def owners_preview() -> int:
+    """Each owner's board as the fixer step sees it today. No state, no DM."""
+    from automations.sales_board_fixer import run as F
+    owners = json.loads(F.OWNERS_FILE.read_text(encoding="utf-8"))["owners"]
+    for o in owners:
+        try:
+            sh = F._book(o["sheet_id"])
+            tabs = ([t for t in o["tabs"] if t in F._tabs(sh)] if o.get("tabs")
+                    else F.owner_tabs(sh, o.get("boards", 1), o.get("week_end", False),
+                                      o.get("newest_right", False), o.get("copy_tabs", False)))
+            lanes = F.lane_tabs(sh, o.get("tabs"))
+            owner_step(sh, o["name"], o["sheet_id"], [t for t in tabs if t not in lanes], {})
+        except Exception as e:  # noqa: BLE001 -- one board never stops the rest
+            print("  %s: could not read (%s: %s)" % (o["name"], type(e).__name__, str(e)[:80]))
+    return 0
+
+
 def tell_eve(text: str) -> None:
     try:
         from automations.shared import slack_metrics_post as smp
@@ -165,7 +229,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--notify", action="store_true", help="DM Eve when rows are wiped")
     ap.add_argument("--sheet", help="test copy: this sheet id instead of the real board")
     ap.add_argument("--today", help="YYYY-MM-DD (default: today, Central)")
+    ap.add_argument("--owners", action="store_true",
+                    help="look at the owners' boards (as the fixer step would): prints only")
     a = ap.parse_args(argv)
+    if a.owners:
+        return owners_preview()
     if a.today:
         today = dt.date.fromisoformat(a.today)
     else:

@@ -58,6 +58,46 @@ class Names(unittest.TestCase):
         self.assertIn("Basil Elhassan", text)
 
 
+class _WS:
+    def __init__(self, values, formulas):
+        self.v, self.f = values, formulas
+
+    def get_all_values(self, value_render_option=None):
+        return self.f if value_render_option == "FORMULA" else self.v
+
+
+class _Book:
+    def __init__(self, ws):
+        self.ws = ws
+
+    def worksheet(self, title):
+        return self.ws
+
+
+class Owners(unittest.TestCase):
+    def _run(self, state):
+        with _patched(), mock.patch.object(R.K, "is_board", lambda v: True):
+            return R.owner_step(_Book(_WS(VALUES, FORMULAS)), "Isaiah", "sid", ["WE 11.29"], state)
+
+    def test_first_look_is_only_the_baseline(self):
+        state = {}
+        self.assertEqual(self._run(state), [])
+        self.assertEqual(state["sid|WE 11.29"]["wiped"], 2)
+
+    def test_same_blank_rows_as_yesterday_is_not_flagged(self):
+        state = {"sid|WE 11.29": {"wiped": 2, "names": ["Ana", "Bo", "Cy"]}}
+        self.assertEqual(self._run(state), [])
+
+    def test_more_blank_rows_than_yesterday_is_flagged_with_who_left(self):
+        state = {"sid|WE 11.29": {"wiped": 1, "names": ["Ana", "Bo", "Cy", "Dee"]}}
+        found = self._run(state)
+        self.assertEqual(found[0]["rows"], [5, 9])
+        self.assertEqual(found[0]["gone"], ["Dee"])
+        # baseline kept as it was, so tomorrow still flags it
+        self.assertEqual(state["sid|WE 11.29"]["wiped"], 1)
+        self.assertIn("Isaiah: WE 11.29 rows 5, 9", R.owner_message(found))
+
+
 class Weeks(unittest.TestCase):
     def test_this_and_last_sunday(self):
         self.assertEqual(R.week_sundays(dt.date(2026, 11, 30)),

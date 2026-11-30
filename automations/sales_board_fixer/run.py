@@ -1210,6 +1210,13 @@ def _tell_eve(lines) -> None:
 def run_owners(only, do_apply: bool, stamp: str) -> dict:
     owners = json.loads(OWNERS_FILE.read_text(encoding="utf-8"))["owners"]
     results, written, spaced, wrong_dates = {}, {}, [], []
+    # rep rows wiped by hand (Eve 2026-11-30): looked at before anything is written
+    from automations.alphalete_sales_board import wiped_rows as WR
+    try:
+        wiped_state = json.loads(WR.OWNERS_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        wiped_state = {}
+    wiped = []
     for o in owners:
         if only and only.lower() not in o["name"].lower():
             continue
@@ -1234,6 +1241,11 @@ def run_owners(only, do_apply: bool, stamp: str) -> dict:
                 rolled += roll_lanes(sh, title, o, on, stamp)
         except Exception as e:  # noqa: BLE001
             print("== %s: Lanes no se pudo pasar de semana (%s)" % (o["name"], type(e).__name__))
+        try:
+            wiped += WR.owner_step(sh, o["name"], o["sheet_id"],
+                                   [t for t in tabs if t not in lanes], wiped_state)
+        except Exception as e:  # noqa: BLE001 -- a look, never stops the fixer
+            print("== %s: no pude mirar filas borradas (%s)" % (o["name"], type(e).__name__))
         _spare_rows(sh, [t for t in tabs if t not in lanes], o["name"] + " · ", on, stamp)
         # Miami's big book (2026-10-14) ran the read quota out mid-owner: wait
         # out the minute and redo that owner (a fix already written re-audits
@@ -1278,6 +1290,18 @@ def run_owners(only, do_apply: bool, stamp: str) -> dict:
             _tell_eve([written[k] for k in again])
     _warn_spaced(spaced, do_apply)
     _warn_dates(wrong_dates, do_apply)
+    if do_apply and not only:        # the full scheduled pass keeps the baseline
+        WR.OWNERS_STATE.parent.mkdir(parents=True, exist_ok=True)
+        WR.OWNERS_STATE.write_text(json.dumps(wiped_state, indent=1, ensure_ascii=False),
+                                   encoding="utf-8")
+        if wiped:
+            try:
+                if _dm_eve(WR.owner_message(wiped)):
+                    print("  DM a Eve: filas borradas en %d tabs de dueños" % len(wiped))
+            except Exception as e:  # noqa: BLE001
+                print("! no pude avisar filas borradas a Eve (%s)" % type(e).__name__)
+    elif wiped:
+        print(WR.owner_message(wiped))
     return results
 
 
