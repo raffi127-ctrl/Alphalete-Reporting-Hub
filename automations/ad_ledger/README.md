@@ -69,7 +69,7 @@ cell Q1 (`home: vantura`).
 
 ```bash
 .venv/bin/python -m automations.ad_ledger.run                     # daily: last 3 days + any missed day
-.venv/bin/python -m automations.ad_ledger.run --from 2026-10-17   # backfill
+.venv/bin/python -m automations.ad_ledger.run --from 2026-10-01   # backfill
 .venv/bin/python -m automations.ad_ledger.run --sheet-only        # rewrite the tabs from the local file
 .venv/bin/python -m unittest automations.ad_ledger.test_parse
 ```

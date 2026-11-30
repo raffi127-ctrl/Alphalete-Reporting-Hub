@@ -73,7 +73,9 @@ SCORE_K = 10
 SR_STEPS = SCORE_STEPS[:4]
 SCORE_MIN_APPLIES = 20              # fewer than this is not a sample
 SCORE_MIN_DAYS = 7                  # a newer ad's applicants have not had time to be interviewed
-SHOW_FROM = "2026-10-17"            # older postings stay in the local file: only part of their life was read
+SHOW_FROM = "2026-10-01"            # Carlos 2026-11-30: "october - today" (was 10-17, the first postings on his
+                                    # tracker). Same day as run.LEDGER_START, so every posting shown has its whole
+                                    # life read; older ones stay in the local file
 
 
 def root() -> Path:

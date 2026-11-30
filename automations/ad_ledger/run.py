@@ -13,7 +13,7 @@ day -- and writes 'Ad Ledger' (one row per posting) and 'Ad Daily' (one row
 per posting per day) to the Vantura Master Sales Board workbook. READ-ONLY on Indeed; see indeed.py for the rules.
 
     python -m automations.ad_ledger.run                    # daily: last 3 days + any gap
-    python -m automations.ad_ledger.run --from 2026-10-17  # backfill every day since
+    python -m automations.ad_ledger.run --from 2026-10-01  # backfill every day since
     python -m automations.ad_ledger.run --sheet-only       # rewrite the tabs from the local file
     python -m automations.ad_ledger.run --accounts "Peak Sales Strategies" --no-sheet
 
@@ -34,7 +34,7 @@ from automations.ad_ledger import indeed, store
 from automations.oat_processing import octo_lookup as O
 
 OFFICE_ID = "11580"
-LEDGER_START = dt.date(2026, 10, 17)    # the first postings on 'carlos' live ads'
+LEDGER_START = dt.date(2026, 10, 1)     # Carlos 2026-11-30: "october - today" (the tracker's own first postings are 10/18)
 DAILY_DAYS = 3                          # re-read today and the two days before, every run
 GAP_LOOKBACK = 14                       # and any day in the last two weeks a run missed
 LOCK_WAIT_MIN = 40
