@@ -79,6 +79,39 @@ class Pool(unittest.TestCase):
         self.assertTrue(log)
 
 
+def board_int(mon_rc, mon_int):
+    rows = [["", "", "", "MON", "", ""], [""] * 6, ["", "#", "WE", "Apps", "Int", "Roll Call"]]
+    for i, name in enumerate(["Ana Griffin", "Travis Smith", "Zyon Wells"]):
+        rows.append(["", str(i + 1), name, "0", mon_int[i], mon_rc[i]])
+    rows.append(["", "", "TOTALS", "", "", ""])
+    return rows
+
+
+class IntX(unittest.TestCase):
+    def test_off_and_ona_get_an_x_in_int(self):
+        w, kept, _ = P.plan_int_x(board_int(("Off", "O-NA", "Here"), ("", "", "")), MON, {})
+        self.assertEqual(w, [("E4", "X"), ("E5", "X")])
+        self.assertEqual(kept, ["Ana Griffin", "Travis Smith"])
+
+    def test_a_sale_in_int_is_never_overwritten(self):
+        w, _, _ = P.plan_int_x(board_int(("Off", "", ""), ("2", "", "")), MON, {})
+        self.assertEqual(w, [])
+
+    def test_off_undone_takes_lucys_x_off(self):
+        st = {"int_x": ["Ana Griffin"], "int_x_day": MON.isoformat()}
+        w, kept, _ = P.plan_int_x(board_int(("Here", "", ""), ("X", "", "")), MON, st)
+        self.assertEqual(w, [("E4", "")])
+        self.assertEqual(kept, [])
+
+    def test_a_persons_x_is_never_taken_off(self):
+        w, _, _ = P.plan_int_x(board_int(("", "", ""), ("X", "", "")), MON, {})
+        self.assertEqual(w, [])
+
+    def test_stf_gets_no_x(self):
+        w, _, _ = P.plan_int_x(board_int(("STF", "", ""), ("", "", "")), MON, {})
+        self.assertEqual(w, [])
+
+
 class Stf(unittest.TestCase):
     def test_stf_goes_under_the_typed_ones(self):
         lu = [r + [""] for r in lineup()]

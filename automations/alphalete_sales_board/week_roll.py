@@ -140,6 +140,22 @@ def _label_cols(row, label: str) -> List[int]:
     return list(range(start, end + 1))
 
 
+SPLIT_LABELS = ("ATT TOTALS", "SPECTRUM TOTALS")
+
+
+def split_rows(values, tot: int) -> Dict[str, int]:
+    """{'ATT TOTALS': row, 'SPECTRUM TOTALS': row}: the campaign rows right
+    under TOTALS (Raf 2026-11-30), found by their col-C label. Missing on tabs
+    made before 11/30 -- then {}."""
+    nc = K.layout(values).name_col
+    out: Dict[str, int] = {}
+    for r in range(tot + 1, min(tot + 4, len(values)) + 1):
+        label = " ".join(str(_cell(values, r, nc)).split()).upper()
+        if label in SPLIT_LABELS:
+            out[label] = r
+    return out
+
+
 def base_name(name: str) -> str:
     return WK_TAG.sub("", str(name)).strip()
 
@@ -280,11 +296,14 @@ def plan(values, formulas, raw, monday: dt.date,
             if week == 1 and ld_c and _norm(_cell(values, r, ld_c)) == "IN TRAINING":
                 cells[K.col_letter(ld_c) + str(r)] = "Entry Level"
 
-    # the TOTALS row's own week columns follow the same shift
-    for src, dst in ((run_c, last_c), (last_c, prior_c)):
-        for s, d in zip(src, dst):
-            if _typed(formulas, tot, d) and _cell(raw, tot, s) != _cell(raw, tot, d):
-                cells[K.col_letter(d) + str(tot)] = _cell(raw, tot, s)
+    # the TOTALS row's own week columns follow the same shift, and so do the
+    # ATT / SPECTRUM TOTALS rows under it (Eve 2026-11-30)
+    for tr in [tot] + list(split_rows(values, tot).values()):
+        for src, dst in ((run_c, last_c), (last_c, prior_c)):
+            for s, d in zip(src, dst):
+                if _typed(formulas, tr, d) and _cell(raw, tr, s) != _cell(raw, tr, d):
+                    cells[K.col_letter(d) + str(tr)] = _cell(raw, tr, s)
+
 
     # the dates: row 2 day numbers under each day banner, and the C3 label
     for i, (a, _, _) in enumerate(days):
@@ -359,6 +378,12 @@ def plan_closed_week_sync(old_values, old_raw, new_values, new_formulas, new_raw
     tot, old_tot = last + 1, old_last + 1
     for s, d in zip(run_c, last_c):
         put(tot, d, _cell(old_raw, old_tot, s))
+    old_split = split_rows(old_values, old_tot)
+    for label, r in split_rows(new_values, tot).items():
+        if label in old_split:
+            for s, d in zip(run_c, last_c):
+                put(r, d, _cell(old_raw, old_split[label], s))
+
 
     # the closed week's history line, found by its own date label
     label = week_label(closed_monday)

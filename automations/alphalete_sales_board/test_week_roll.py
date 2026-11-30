@@ -291,6 +291,27 @@ class ClosedWeekSync(unittest.TestCase):
         self.assertEqual(cells["D8"], 21)      # history line
         self.assertEqual(apps, (18, 21))
 
+    def test_att_and_spectrum_rows_follow_totals(self):
+        """Raf/Eve 2026-11-30: the campaign rows under TOTALS carry last week too."""
+        old, new, formulas = self._tabs()
+        old.insert(6, ["", "", "ATT TOTALS", 16, 11, 0, 0])
+        old.insert(7, ["", "", "SPECTRUM TOTALS", 5, 3, 0, 0])
+        for t in (new, formulas):
+            t.insert(6, ["", "", "ATT TOTALS", 0, 0, "", ""])
+            t.insert(7, ["", "", "SPECTRUM TOTALS", 0, 0, "", ""])
+        cells, _ = self._plan(old, new, formulas)
+        self.assertEqual((cells["F7"], cells["G7"]), (16, 11))
+        self.assertEqual((cells["F8"], cells["G8"]), (5, 3))
+
+    def test_split_rows_found_by_label(self):
+        from unittest import mock
+        lay = mock.Mock(name_col=3)
+        grid = [[""] * 3] * 5 + [["", "", "TOTALS"], ["", "", " ATT  TOTALS"],
+                                 ["", "", "SPECTRUM TOTALS"], ["", "", "Total Reps"]]
+        with mock.patch.object(W.K, "layout", lambda v: lay):
+            self.assertEqual(W.split_rows(grid, 6), {"ATT TOTALS": 7, "SPECTRUM TOTALS": 8})
+            self.assertEqual(W.split_rows(grid[:6] + [["", "", ""]], 6), {})
+
     def test_older_history_and_formulas_stay(self):
         old, new, formulas = self._tabs()
         formulas[2][5] = "=SUM(y)"

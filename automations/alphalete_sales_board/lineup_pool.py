@@ -43,6 +43,10 @@ POOL_LABEL = "rep names from"
 # STF too (11/30): people type STF names by hand on the Line Up, so its column
 # can't hold a formula either -- same option A as OFF.
 TARGETS = {"OFF": ("OFF", False), "T": ("Terminated", True), "STF": ("STF", False)}
+# Eve 2026-11-30: Off / O-NA put an 'x' in the day's Int cell (the product
+# column) too, and the Apps cell shows a white X from it. Int is TYPED (the
+# sweep writes sales there), so Lucy writes the X, only into an EMPTY Int cell.
+INT_X_WORDS = ("OFF", "O-NA")
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
@@ -62,7 +66,7 @@ def todays_marks(board_values, day: dt.date) -> Dict[str, List[str]]:
     """{'OFF': [names], 'T': [names]} from the day's Roll Call, board order."""
     cols = K.day_blocks(board_values).get(WEEKDAYS[day.weekday()], {})
     rc = cols.get("roll call")
-    out: Dict[str, List[str]] = {k: [] for k in TARGETS}
+    out: Dict[str, List[str]] = {k: [] for k in list(TARGETS) + ["O-NA"]}
     if not rc:
         return out
     first, last = K.block_rows(board_values)
@@ -122,6 +126,39 @@ def plan(lineup_values, marks: Dict[str, List[str]], state: dict, day: dt.date
     return writes, new_state, log
 
 
+def plan_int_x(board_values, day: dt.date, state: dict
+               ) -> Tuple[List[Tuple[str, str]], List[str], List[str]]:
+    """([(board a1, 'X' or '')], names Lucy has an X on now, log lines).
+    Rows are found by NAME every time: the board re-sorts through the day.
+    Lucy clears only an X she wrote today, and only while it's still an X."""
+    cols = K.day_blocks(board_values).get(WEEKDAYS[day.weekday()], {})
+    ic, rc = cols.get("int"), cols.get("roll call")
+    if not ic or not rc:
+        return [], [], ["board: no Int / Roll Call for %s -- no X written" % day.strftime("%A")]
+    today = day.isoformat()
+    mine = {_norm(n) for n in state.get("int_x", []) if state.get("int_x_day") == today}
+    writes, kept, log = [], [], []
+    first, last = K.block_rows(board_values)
+    for r in range(first, last + 1):
+        name = K.name_at(board_values, r)
+        if not name:
+            continue
+        word = K._g(board_values, r, rc).strip().upper()
+        cell = K._g(board_values, r, ic).strip()
+        a1 = K.a1(r, ic)
+        if word in INT_X_WORDS:
+            if not cell:
+                writes.append((a1, "X"))
+                kept.append(name)
+                log.append("%s: X in Int for %s (Roll Call %s)" % (a1, name, word))
+            elif cell.upper() == "X" and _norm(name) in mine:
+                kept.append(name)
+        elif _norm(name) in mine and cell.upper() == "X":
+            writes.append((a1, ""))
+            log.append("%s: X off Int for %s (Roll Call now %r)" % (a1, name, word or "blank"))
+    return writes, kept, log
+
+
 def load_state(path: Path = STATE_FILE, tab: str = "") -> dict:
     try:
         s = json.loads(path.read_text(encoding="utf-8"))
@@ -179,6 +216,25 @@ def sync(sh, board_title: str, lineup_title: str, day: dt.date, apply: bool,
     if writes and apply:
         ws.batch_update([{"range": a, "values": [[v]]} for a, v in writes],
                         value_input_option="RAW")
+    xw, kept, xlog = plan_int_x(board_values, day, state)
+    if xw and apply:
+        # the grid in hand predates this sweep's sales: re-read those cells so
+        # an X never lands on a number that just came in
+        bws = sh.worksheet(board_title)
+        now_vals = bws.batch_get([a for a, _ in xw])
+        safe = []
+        for (a, v), got in zip(xw, now_vals):
+            cur = str(got[0][0]).strip() if got and got[0] else ""
+            if (v == "X" and not cur) or (v == "" and cur.upper() == "X"):
+                safe.append((a, v))
+        if safe:
+            bws.batch_update([{"range": a, "values": [[v]]} for a, v in safe],
+                             value_input_option="RAW")
+        xw = safe
+    for line in xlog:
+        log("  roll call x: " + line)
+    new_state["int_x"], new_state["int_x_day"] = kept, day.isoformat()
+    writes = writes + xw
     if apply:
         new_state.update(tab=lineup_title, marks=fingerprint(marks, day),
                          checked_at=now.isoformat(timespec="seconds"))
@@ -208,7 +264,7 @@ def main(argv=None) -> int:
     state = STATE_FILE if a.sheet == C.SPREADSHEET_ID else STATE_FILE.with_name(
         "lineup_pool_state.sandbox.json")
     n = sync(sh, board, lineup, day, apply=not a.dry_run, state_path=state, force=True)
-    print("%s %d cell(s) on %r" % ("would write" if a.dry_run else "wrote", n, lineup))
+    print("%s %d cell(s) (line up + board Int X)" % ("would write" if a.dry_run else "wrote", n))
     return 0
 
 
