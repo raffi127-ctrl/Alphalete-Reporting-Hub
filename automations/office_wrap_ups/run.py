@@ -108,8 +108,9 @@ def post_office(profile: Dict[str, str], day: dt.date,
     if tag_ids:
         body = body + "\n\n" + " ".join("<@%s>" % t for t in tag_ids)
     # Standing instruction at the very bottom (bold + italic).
-    if getattr(C, "FOOTER", ""):
-        body = body + "\n\n" + C.FOOTER
+    footer = C.footer_for(profile["key"])
+    if footer:
+        body = body + "\n\n" + footer
 
     if not chan:
         log("  [%s] no channel_id in the roster — skipped" % profile["key"])

@@ -63,6 +63,20 @@ RC_LINES: Dict[str, tuple] = {
 # until Dylan approves the dry run. Remove a key here to roll it out.
 PREVIEW_ONLY = {"oren"}
 
+# The footer names the wrap-up number reps must add to the group chat, so an
+# office on its own RC line needs its own footer (Dylan 2026-11-30: Oren's post
+# must show 682-688-6044, not Dylan's 214 number). Others use FOOTER.
+FOOTER_BY_OFFICE: Dict[str, str] = {
+    "oren": ("*_TO NOT GET TAGGED HERE YOU MUST ALWAYS INCLUDE THE NUMBER USED "
+             "FOR THE ORDER IN SARA AND THE WRAP UP NUMBER 682-688-6044 IN THE "
+             "GROUP CHATS_*"),
+}
+
+
+def footer_for(office_key: str) -> str:
+    return FOOTER_BY_OFFICE.get(office_key, FOOTER)
+
+
 # Header prefix for a `--test` post (Dylan 2026-11-30: "mark it as a test").
 TEST_PREFIX = ":test_tube: TEST — "
 

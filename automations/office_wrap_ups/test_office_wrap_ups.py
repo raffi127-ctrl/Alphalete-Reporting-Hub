@@ -189,6 +189,15 @@ class TestTagging(unittest.TestCase):
         self.assertIn("<@U0BHD2UK0TA>", body)   # Dylan in Fresh Success
         self.assertIn("<@U09B65SUW5A>", body)   # Zadrian Kessler in Fresh Success
 
+    def test_oren_footer_names_682_not_214(self):
+        oren = next(p for p in C.office_profiles() if p["key"] == "oren")
+        body = self._dry_body(oren)
+        self.assertIn("682-688-6044", body)
+        self.assertNotIn("214-845-6450", body)
+
+    def test_other_offices_keep_214_footer(self):
+        self.assertIn("214-845-6450", self._dry_body(_prof()))
+
     def test_test_flag_needs_office(self):
         from automations.office_wrap_ups import run as R
         self.assertEqual(R.main(["--test"]), 2)
