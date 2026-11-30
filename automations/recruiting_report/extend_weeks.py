@@ -141,6 +141,23 @@ def extend_tab(sh, ws, until: dt.date, *, dry_run: bool, budget: List[int],
                 if r.get("endColumnIndex") == c + 1:
                     r["endColumnIndex"] = c + 1 + n
             reqs.append({"updateConditionalFormatRule": {"index": idx, "sheetId": sid, "rule": rule}})
+    # Borders: the last week column carries the table's closing (thick) edge,
+    # and copying it stamped that edge on every new week -- thick lines from
+    # 1/24/27 on (Eve 2026-11-30). Inner weeks take the borders of the column
+    # BEFORE the last one; only the new last column keeps the closing edge.
+    if c >= 3 and bands:
+        bmeta = fill._retry(sh.fetch_sheet_metadata, {
+            "ranges": [f"'{ws.title}'!{_col_letter(c - 1)}1:{_col_letter(c - 1)}{rows}"],
+            "fields": "sheets(data(rowData(values(userEnteredFormat(borders)))))"})
+        rdata = bmeta["sheets"][0]["data"][0].get("rowData", [])
+        inner = [((rdata[i].get("values") or [{}])[0].get("userEnteredFormat", {}).get("borders", {})
+                  if i < len(rdata) else {}) for i in range(rows)]
+        for a, b in bands:
+            reqs.append({"updateCells": {
+                "rows": [{"values": [{"userEnteredFormat": {"borders": inner[i]}}] * n}
+                         for i in range(a, b)],
+                "fields": "userEnteredFormat.borders",
+                "start": {"sheetId": sid, "rowIndex": a, "columnIndex": c}}})
     fill._retry(sh.batch_update, {"requests": reqs})
     budget[0] -= grow * rows
 
