@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import email
+import email.utils
 import imaplib
 import os
 import re
@@ -108,13 +109,17 @@ def _connect() -> imaplib.IMAP4_SSL:
 FETCH_ATTEMPTS = 3
 
 
-def _fetch_one(M, mid, attempts: int = FETCH_ATTEMPTS):
+def _fetch_one(M, mid, attempts: int = FETCH_ATTEMPTS, uid_mode: bool = False):
     """FETCH one message, reconnecting on a transient IMAP abort. Returns
     (connection, payload) — the connection may be a NEW one, so callers must
-    keep the returned handle. payload is None if the message stays unreadable."""
+    keep the returned handle. payload is None if the message stays unreadable.
+    `uid_mode`: `mid` is a UID, not a sequence number."""
     for attempt in range(1, attempts + 1):
         try:
-            typ, msg_data = M.fetch(mid, "(RFC822)")
+            if uid_mode:
+                typ, msg_data = M.uid("FETCH", mid, "(BODY.PEEK[])")
+            else:
+                typ, msg_data = M.fetch(mid, "(RFC822)")
             return M, (msg_data[0][1] if msg_data and msg_data[0] else None)
         except (imaplib.IMAP4.abort, imaplib.IMAP4.error, OSError) as e:
             if attempt == attempts:
@@ -161,6 +166,94 @@ def _forwarded_from(msg) -> str:
     return ""
 
 
+# EVERY PASS USED TO DOWNLOAD THE WHOLE WINDOW, ONE MESSAGE AT A TIME. On
+# 2026-11-30 that was 945 fadv emails in raffi127 (Raf forwards ALL Sterling
+# mail since 11/05, ~30 a day): BG Check Sync's 8:00 pass took 2h15m (it reads
+# the window twice — 30 days here, 45 more in invited_pending), and Lucy 1's
+# hourly onboarding pass read the same flood out of lucysterlingreports until
+# its 60-minute cap killed it, every hour, all day (exit 142).
+#
+# A message never changes once it lands, so what we need from it is read ONCE
+# and kept on disk, keyed by its IMAP UID. Only UIDs not seen before are
+# fetched, a batch per FETCH. UIDVALIDITY changing (Gmail rebuilt the folder)
+# throws the whole cache away. The cache keeps the RAW INPUTS to classify, not
+# its verdict, so a change to parse.py still applies to every old message.
+CACHE_DIR = (Path(__file__).resolve().parents[2] / "output" / "cache"
+             / "bg_email")
+FETCH_BATCH = 50
+
+
+def _cache_path() -> Path:
+    safe = re.sub(r"[^\w.@-]", "_", (ACCOUNT or "unknown").lower())
+    return CACHE_DIR / f"{safe}.json"
+
+
+def _load_cache(uidvalidity: str) -> dict:
+    import json
+    try:
+        data = json.loads(_cache_path().read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — missing or torn: start over
+        return {}
+    if str(data.get("uidvalidity")) != str(uidvalidity):
+        return {}
+    return data.get("msgs") or {}
+
+
+def _save_cache(uidvalidity: str, msgs: dict) -> None:
+    import json
+    try:
+        p = _cache_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"uidvalidity": str(uidvalidity),
+                                   "msgs": msgs}), encoding="utf-8")
+        os.replace(tmp, p)
+    except Exception as e:  # noqa: BLE001 — a cache that won't save costs time, not data
+        print(f"[email_source] cache not saved ({type(e).__name__}: {e})")
+
+
+def _fields(raw: bytes) -> dict:
+    """What classify needs from one message — the part that is kept."""
+    msg = email.message_from_bytes(raw)
+    return {"sender": _decode(msg.get("From", "")),
+            "subject": _decode(msg.get("Subject", "")),
+            "date": msg.get("Date", ""),
+            "body": _best_text(msg),
+            "fwd": _forwarded_from(msg)}
+
+
+_UID_RE = re.compile(rb"UID (\d+)")
+
+
+def _fetch_batch(M, uids: List[bytes]):
+    """UID FETCH several messages in ONE round trip. Returns (connection,
+    {uid str: raw bytes}). On a transient abort it reconnects and falls back to
+    one-at-a-time for this batch, so one bad message still costs only itself."""
+    try:
+        typ, data = M.uid("FETCH", b",".join(uids), "(UID BODY.PEEK[])")
+        got = {}
+        for item in data or ():
+            if isinstance(item, tuple) and len(item) >= 2:
+                m = _UID_RE.search(item[0])
+                if m:
+                    got[m.group(1).decode()] = item[1]
+        return M, got
+    except (imaplib.IMAP4.abort, imaplib.IMAP4.error, OSError) as e:
+        print(f"[email_source] {type(e).__name__} on a batch of {len(uids)} "
+              f"— reconnecting, one at a time")
+        try:
+            M.logout()
+        except Exception:  # noqa: BLE001
+            pass
+        M = _connect()
+        got = {}
+        for uid in uids:
+            M, raw = _fetch_one(M, uid, uid_mode=True)
+            if raw is not None:
+                got[uid.decode()] = raw
+        return M, got
+
+
 def fetch_events(since_days: int = 30, verbose: bool = True) -> List[BGEvent]:
     """Fetch + parse every fadv background-check email in the window. Returns the
     BGEvents that classify to a real per-candidate status (bulk-invite / auth-code
@@ -168,27 +261,50 @@ def fetch_events(since_days: int = 30, verbose: bool = True) -> List[BGEvent]:
     M = _connect()
     try:
         since = (dt.date.today() - dt.timedelta(days=since_days)).strftime("%d-%b-%Y")
-        typ, data = M.search(None, f'(FROM "{FADV_SENDER}" SINCE {since})')
-        ids = (data[0] or b"").split()
+        try:
+            uidvalidity = (M.response("UIDVALIDITY")[1] or [b""])[0]
+            uidvalidity = (uidvalidity or b"").decode() if isinstance(
+                uidvalidity, bytes) else str(uidvalidity or "")
+        except Exception:  # noqa: BLE001
+            uidvalidity = ""
+        typ, data = M.uid("SEARCH", None, f'(FROM "{FADV_SENDER}" SINCE {since})')
+        uids = sorted((data[0] or b"").split(), key=int)
+        cache = _load_cache(uidvalidity) if uidvalidity else {}
+        missing = [u for u in uids if u.decode() not in cache]
+        for i in range(0, len(missing), FETCH_BATCH):
+            M, got = _fetch_batch(M, missing[i:i + FETCH_BATCH])
+            for uid, raw in got.items():
+                try:
+                    cache[uid] = _fields(raw)
+                except Exception as e:  # noqa: BLE001
+                    print(f"[email_source] uid {uid} unparseable ({type(e).__name__})")
+        if uidvalidity:
+            # Keep 120 days of what we have read, whatever window THIS caller
+            # asked for: the 30- and 45-day readers share one file.
+            keep_from = dt.date.today() - dt.timedelta(days=max(since_days, 120))
+            def _recent(f):
+                try:
+                    return email.utils.parsedate_to_datetime(
+                        f.get("date", "")).date() >= keep_from
+                except Exception:  # noqa: BLE001 — undated: keep it
+                    return True
+            _save_cache(uidvalidity, {u: f for u, f in cache.items()
+                                      if _recent(f)})
         events: List[BGEvent] = []
         skipped = 0
-        for mid in ids:
-            M, raw = _fetch_one(M, mid)
-            if raw is None:
+        for uid in uids:
+            f = cache.get(uid.decode())
+            if f is None:
                 skipped += 1
                 continue
-            msg = email.message_from_bytes(raw)
-            sender = _decode(msg.get("From", ""))
-            subject = _decode(msg.get("Subject", ""))
-            date = msg.get("Date", "")
-            iso = _to_iso(date)
-            body = _best_text(msg)
-            ev = parse.classify(sender, subject, body, date=iso, source_id=mid.decode())
+            ev = parse.classify(f["sender"], f["subject"], f["body"],
+                                date=_to_iso(f["date"]), source_id=uid.decode())
             if ev:
-                ev.forwarded_to = _forwarded_from(msg)
+                ev.forwarded_to = f["fwd"]
                 events.append(ev)
         if verbose:
-            print(f"[email_source] {ACCOUNT}: {len(ids)} fadv emails since {since}, "
+            print(f"[email_source] {ACCOUNT}: {len(uids)} fadv emails since {since} "
+                  f"({len(missing)} new, {len(uids) - len(missing)} from cache), "
                   f"{len(events)} status events parsed"
                   + (f", {skipped} unreadable" if skipped else ""))
         return events
