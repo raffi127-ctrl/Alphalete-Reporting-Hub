@@ -173,5 +173,174 @@ class StartOnTimeTest(unittest.TestCase):
         self.assertEqual(self.launched, [])
 
 
+class _SweepCache(_Cache):
+    """_Cache plus per-report blocks, for an unflagged data-gated report."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.blocked = set()
+
+    def report_ready(self, rpt):
+        rd = super().report_ready(rpt)
+        if rpt.report_id in self.blocked:
+            rd.ready = False
+            rd.reason = "tableau:order_log: not refreshed"
+        return rd
+
+
+class StartOnTimeOutsideTheLoopTest(unittest.TestCase):
+    """The on-time turn in the END-OF-PASS SWEEP and between FLAKED RETRIES.
+
+    2026-11-30, the first morning of the earlier PDF: Lucy 2's main loop ended
+    at 05:41 and the rest of pass 1 (vantura_churn 05:41-06:16, b2b_metrics,
+    valeria, luke, carlos_security_ledger, two retries -- to 07:36) ran inside
+    _recheck_gated, which never gave the NDS chain its turn. It had walked past
+    the chain (run order 3-5) at 05:41, before 06:00, so the 7:30 PDF went
+    without NDS Customer Churn and the Revenue Board. These replay that on the
+    REAL config with a simulated clock: each fake run moves the clock on."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cfg = registry.load_config()
+
+    def setUp(self):
+        self.clock = [at(5, 41)]
+        self.launched = []
+        self.runtime = {}     # report_id -> minutes, or a list popped per run
+        self.flaky = set()    # report_ids whose NEXT run flakes
+        self.after_run = {}   # report_id -> callable, after its run
+        self.cache = _SweepCache(nds_fresh=True)
+
+        def fake_attempt(ds, r, rs, target, *, dry_run, simulate):
+            rid = r.report_id
+            self.launched.append(rid)
+            mins = self.runtime.get(rid, 5)
+            if isinstance(mins, list):
+                mins = mins.pop(0)
+            self.clock[0] += dt.timedelta(minutes=mins)
+            if rid in self.after_run:
+                self.after_run[rid]()
+            if rid in self.flaky:
+                self.flaky.discard(rid)
+                ds.set(rid, state.STILL_TRYING, reason="run failed",
+                       waiting_on=R.FLAKE_WAITING_ON, bump_attempt=True)
+                return "flaked"
+            ds.set(rid, state.DONE, reason="test run")
+            return "done"
+
+        self._patches = [
+            mock.patch.object(R, "_attempt_report", side_effect=fake_attempt),
+            mock.patch.object(R, "_guard_chrome", lambda r, **kw: None),
+            mock.patch.object(R, "_log", lambda m: None),
+            mock.patch.object(R.state, "save", lambda ds: None),
+            mock.patch.object(R, "_now", lambda: self.clock[0]),
+            mock.patch.object(R.state, "_now", lambda: self.clock[0].isoformat()),
+            mock.patch.object(registry, "this_machine", lambda: "Lucy 2"),
+            mock.patch("automations.day_orchestrator.notify.post_alert",
+                       side_effect=AssertionError("a test must never post")),
+        ]
+        for p in self._patches:
+            p.start()
+        self.addCleanup(lambda: [p.stop() for p in self._patches])
+
+        self.todays = registry.scheduled_today(self.cfg, MON, machine="Lucy 2")
+        self.ds = state.DayState(date=MON.isoformat())
+        for r in self.todays:     # everything else already ran
+            self.ds.reports[r.report_id] = state.ReportState(
+                report_id=r.report_id, display_name=r.report_id)
+            self.ds.set(r.report_id, state.DONE, reason="ran earlier")
+
+    def park(self, *ids):
+        """What the main loop leaves behind at ~04:05: parked on the clock."""
+        for rid in ids:
+            self.ds.set(rid, state.PENDING, reason="before 06:00",
+                        waiting_on="clock < 06:00")
+
+    def gated(self, *ids):
+        """Data-gated earlier in the pass (STILL_TRYING); the sweep re-checks."""
+        for rid in ids:
+            self.ds.set(rid, state.STILL_TRYING, reason="not refreshed",
+                        waiting_on="not refreshed")
+
+    def sweep(self):
+        R._recheck_gated(self.cfg, self.ds, self.todays, self.cache, MON,
+                         dry_run=True, simulate=False, channel="email",
+                         email_dry=True)
+
+    def test_the_11_30_layout(self):
+        """The order this replays: the chain BEFORE the reports the sweep ran."""
+        order = [r.report_id for r in registry.run_order(self.todays, MON)]
+        for rid in CHAIN:
+            self.assertLess(order.index(rid), order.index("vantura_churn"), rid)
+        self.assertLess(order.index("vantura_churn"), order.index("b2b_metrics"))
+        self.assertLess(order.index("b2b_metrics"), order.index("valeria_metrics"))
+        self.assertLess(order.index("jamis_metrics"), order.index("nds_churn"))
+
+    def test_sweep_starts_the_chain_after_the_report_that_crossed_6(self):
+        """11/30: vantura_churn ran 05:41-06:16 in the sweep. Before: b2b_metrics
+        went next and the chain waited for the sweep's next round."""
+        self.park(*CHAIN)
+        self.gated("vantura_churn", "b2b_metrics")
+        self.runtime.update(vantura_churn=35, b2b_metrics=18)
+        self.sweep()
+        self.assertEqual(self.launched, ["vantura_churn", *CHAIN, "b2b_metrics"])
+
+    def test_nothing_starts_in_the_sweep_before_6(self):
+        self.park(*CHAIN)
+        self.gated("vantura_churn")
+        self.runtime["vantura_churn"] = 10            # 05:41 -> 05:51
+        self.sweep()
+        self.assertEqual(self.launched, ["vantura_churn"])
+        for rid in CHAIN:
+            self.assertEqual(self.ds.reports[rid].status, state.PENDING, rid)
+
+    def test_sweep_reprobes_nds_churn_once_the_extract_lands(self):
+        """Stale at 06:16: the pull goes, churn waits. The extract lands while
+        b2b_metrics runs, so churn -> metrics go before valeria, not next round."""
+        self.park(*CHAIN)
+        self.gated("vantura_churn", "b2b_metrics", "valeria_metrics")
+        self.cache.nds_fresh = False
+        self.runtime.update(vantura_churn=35, b2b_metrics=18, valeria_metrics=10)
+        self.after_run["b2b_metrics"] = lambda: setattr(self.cache, "nds_fresh", True)
+        self.sweep()
+        self.assertEqual(self.launched,
+                         ["vantura_churn", "nds_wireless_pull", "b2b_metrics",
+                          "nds_churn", "nds_metrics", "valeria_metrics"])
+
+    def test_the_turn_never_services_unflagged_reports(self):
+        """jamis_metrics (data-gated, before the sweep's position) whose data
+        lands mid-sweep still waits for the sweep's next round, as before."""
+        self.park(*CHAIN)
+        self.gated("jamis_metrics", "vantura_churn", "b2b_metrics")
+        self.cache.blocked.add("jamis_metrics")
+        self.runtime.update(vantura_churn=35, b2b_metrics=18)
+        self.after_run["vantura_churn"] = lambda: self.cache.blocked.discard("jamis_metrics")
+        self.sweep()
+        self.assertEqual(self.launched,
+                         ["vantura_churn", *CHAIN, "b2b_metrics", "jamis_metrics"])
+
+    def test_flaked_retries_give_the_chain_its_turn(self):
+        """A retry that runs past 06:00 doesn't hold the chain behind the next
+        retry (11/30: carlos_security_ledger's retry ran 07:16 -> 07:36)."""
+        self.clock[0] = at(5, 45)
+        self.park(*CHAIN)
+        self.gated("b2b_metrics", "carlos_security_ledger")
+        self.flaky.update({"b2b_metrics", "carlos_security_ledger"})
+        self.runtime.update(b2b_metrics=[2, 20], carlos_security_ledger=[3, 3])
+        self.sweep()
+        self.assertEqual(self.launched,
+                         ["b2b_metrics", "carlos_security_ledger",      # flake
+                          "b2b_metrics", *CHAIN,                        # 06:10
+                          "carlos_security_ledger"])
+
+    def test_a_turn_that_errors_never_breaks_the_sweep(self):
+        self.park(*CHAIN)
+        self.gated("vantura_churn")
+        self.runtime["vantura_churn"] = 35
+        with mock.patch.object(R, "_service_owed", side_effect=RuntimeError("boom")):
+            self.sweep()                               # must not raise
+        self.assertEqual(self.launched, ["vantura_churn", *CHAIN])
+
+
 if __name__ == "__main__":
     unittest.main()

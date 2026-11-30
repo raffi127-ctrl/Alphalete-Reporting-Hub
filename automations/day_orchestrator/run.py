@@ -1018,7 +1018,43 @@ def _start_on_time(cfg, ds, visited, cache, target, *, dry_run, simulate,
         state.save(ds)
 
 
-def _retry_flaked(ds, flaked, target, *, dry_run, simulate):
+def _on_time_turn(cfg, ds, ordered, cache, target, probed_at, *, dry_run,
+                  simulate, channel, email_dry):
+    """The between-report turn the main loop gives OPT-IN on-time reports
+    (cadence.start_on_time), for the parts of a pass OUTSIDE the main loop: the
+    end-of-pass sweep (_recheck_gated) and the flaked-run retries (_retry_flaked).
+
+    WHY (2026-11-30, the first morning of the earlier Morning Reports PDF): Lucy
+    2's main loop ended at 05:41 and the whole rest of pass 1 -- vantura_churn
+    05:41-06:16, b2b_metrics, valeria, luke, carlos_security_ledger and two
+    retries, to 07:36 -- ran inside the end-of-pass sweep. The on-time check
+    was only wired between MAIN-loop reports, and the sweep had walked past the
+    NDS chain (run order 3-5, not_before 06:00) at 05:41, so nothing looked at
+    it again until the sweep's next round (07:36). The 7:30 PDF went without NDS
+    Customer Churn and the NDS Revenue Board (texted alone at 07:49 / 07:50).
+
+    Only the flagged reports, so every other report keeps the sweep's run order
+    exactly as before: _start_on_time starts a PENDING one whose not_before has
+    passed, and _service_owed gives a STILL_TRYING one (the NDS extract not in
+    yet, or a flaked run) its throttled re-probe / retry, as it does in the
+    loop. Both stretches come after the main loop has walked past every report,
+    so this is the same scope `visited` is there. `ordered` must be in run
+    order. Never raises into the pass."""
+    scope = [(r, ds.reports[r.report_id]) for r in ordered
+             if getattr(r, "start_on_time", False) and r.report_id in ds.reports]
+    if not scope:
+        return
+    try:
+        _service_owed(ds, scope, target, cache, probed_at,
+                      dry_run=dry_run, simulate=simulate)
+    except Exception as e:  # noqa: BLE001 -- a check must never crash the pass
+        _log(f"  on-time service errored ({type(e).__name__}: {str(e)[:80]}) "
+             f"-- the sweep will get to it")
+    _start_on_time(cfg, ds, scope, cache, target, dry_run=dry_run,
+                   simulate=simulate, channel=channel, email_dry=email_dry)
+
+
+def _retry_flaked(ds, flaked, target, *, dry_run, simulate, between=None):
     """End-of-pass fast retry for reports that FLAKED this pass. The main loop runs
     every READY report first; then this comes back and retries the flaked one(s)
     after a short backoff — so a transient Tableau flake recovers in ~90s instead of
@@ -1026,7 +1062,11 @@ def _retry_flaked(ds, flaked, target, *, dry_run, simulate):
     (Megan 2026-07-09: "move to the next report, run it, then go back to the tableau
     report, run it"). ONE quick retry per flaked report per pass; anything still
     flaking stays STILL_TRYING for the next pass (retried again there), bounded
-    overall by MAX_RUN_RETRIES."""
+    overall by MAX_RUN_RETRIES.
+
+    `between` (optional, no arguments) runs after each retry -- the on-time turn
+    (_on_time_turn), so a retry that runs past 06:00 doesn't hold the NDS chain
+    behind the next one (11/30: carlos_security_ledger's retry ran 07:16-07:36)."""
     pending = [(r, rs) for (r, rs) in flaked
                if not rs.is_terminal() and rs.status == state.STILL_TRYING]
     if not pending:
@@ -1041,6 +1081,8 @@ def _retry_flaked(ds, flaked, target, *, dry_run, simulate):
         _log(f"  {r.report_id}: end-of-pass fast retry "
              f"(attempt {rs.attempts + 1}/{MAX_RUN_RETRIES})")
         _attempt_report(ds, r, rs, target, dry_run=dry_run, simulate=simulate)
+        if between is not None:
+            between()
     state.save(ds)
 
 
@@ -1092,7 +1134,14 @@ def _run_pass(cfg, ds, todays, cache, target, *, dry_run, simulate, stale_after,
 
     # End-of-pass: come back and retry any flaked report fast, now that the ready
     # reports have all run — instead of making it wait a full inter-pass gap.
-    _retry_flaked(ds, flaked, target, dry_run=dry_run, simulate=simulate)
+    # Between retries the on-time reports get their turn (the loop is done, so
+    # its `visited` is every report).
+    ordered = registry.run_order(todays, target)
+    _retry_flaked(ds, flaked, target, dry_run=dry_run, simulate=simulate,
+                  between=lambda: _on_time_turn(
+                      cfg, ds, ordered, cache, target, probed_at,
+                      dry_run=dry_run, simulate=simulate,
+                      channel=channel, email_dry=email_dry))
 
     # End-of-pass: a source a report was WAITING on may have landed while this
     # (often multi-hour) pass ground through the other reports. Re-check the
@@ -1236,12 +1285,25 @@ def _recheck_gated(cfg, ds, todays, cache, target, *, dry_run, simulate,
 
     RECHECK_ROUNDS rounds let a freed dependency cascade to its dependent within
     the one sweep (org_sales_board → org_sales_board_email). Best-effort: a report
-    still gated is a silent no-op; anything that flakes defers to the next pass."""
+    still gated is a silent no-op; anything that flakes defers to the next pass.
+
+    The sweep can itself run for hours (11/30: 05:41 -> 07:36), so between the
+    reports it runs, the OPT-IN on-time reports get the same turn the main loop
+    gives them (_on_time_turn) -- otherwise a report the sweep walked past before
+    its not_before waits for the sweep's next round."""
     announced = False
+    ordered = registry.run_order(todays, target)
+    probed_at = {}  # the on-time turn's re-probe throttle, as in _run_pass
+
+    def _turn():
+        _on_time_turn(cfg, ds, ordered, cache, target, probed_at,
+                      dry_run=dry_run, simulate=simulate,
+                      channel=channel, email_dry=email_dry)
+
     for _round in range(RECHECK_ROUNDS):
         ran_any = False
         flaked = []
-        for r in registry.run_order(todays, target):
+        for r in ordered:
             rs = ds.reports[r.report_id]
             if rs.is_terminal():
                 continue
@@ -1265,8 +1327,10 @@ def _recheck_gated(cfg, ds, todays, cache, target, *, dry_run, simulate,
                 flaked.append((r, rs))
             else:
                 ran_any = True
+            _turn()
         if flaked:
-            _retry_flaked(ds, flaked, target, dry_run=dry_run, simulate=simulate)
+            _retry_flaked(ds, flaked, target, dry_run=dry_run, simulate=simulate,
+                          between=_turn)
             ran_any = True
         state.save(ds)
         if not ran_any:
