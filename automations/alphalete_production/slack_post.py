@@ -79,10 +79,16 @@ def find_thread_ts(client, channel: str, today: dt.date):
     past one 200-msg page, so a mid-day rerun otherwise can't see the 4am parent and
     spawns a duplicate thread (happened 7/14). Return the OLDEST match = the canonical
     morning thread, so reruns always APPEND to it."""
-    oldest = dt.datetime.combine(today, dt.time.min).timestamp()
     # match the EMOJI-FREE title: Slack stores the 🐺 as the shortcode ':wolf:' in the
     # message text, so matching on the unicode 🐺 never hit -> every rerun duplicated.
     title = header_title(today).split(" ", 1)[1]        # "Alphalete Production MM/DD/YYYY"
+    return _find_today(client, channel, today, title)
+
+
+def _find_today(client, channel: str, today: dt.date, title: str):
+    """ts of the OLDEST top-level-or-thread message today whose text contains
+    `title` (None if none)."""
+    oldest = dt.datetime.combine(today, dt.time.min).timestamp()
     found, cursor = None, None
     for _ in range(20):                     # cap pages (~4000 msgs) so we never loop forever
         resp = client.conversations_history(
@@ -149,6 +155,83 @@ def _upload(client, channel: str, ts: str, png, caption: str):
                 pass
 
 
+def _share_ts(client, channel: str, resp, find) -> str:
+    """ts of the channel message a files_upload_v2 call just made. Slack fills
+    a file's `shares` a moment AFTER the upload returns, so poll files.info;
+    last resort `find()` (a history search for the message text)."""
+    files = resp.get("files") or []
+    for f in files[:1]:                 # slack_sdk may already carry the shares
+        for scope in ("public", "private"):
+            hit = ((f.get("shares") or {}).get(scope) or {}).get(channel)
+            if hit:
+                return hit[0]["ts"]
+    fids = [f.get("id") for f in files if f.get("id")]
+    for i in range(10):
+        for fid in fids[:1]:
+            try:
+                info = client.files_info(file=fid).get("file") or {}
+            except Exception:                              # noqa: BLE001
+                info = {}
+            shares = info.get("shares") or {}
+            for scope in ("public", "private"):
+                hit = (shares.get(scope) or {}).get(channel)
+                if hit:
+                    return hit[0]["ts"]
+        time.sleep(2)
+    ts = find()
+    if not ts:
+        raise RuntimeError(f"posted images to {channel} but could not find the "
+                           "message's ts to thread under")
+    return ts
+
+
+def _file_title(meta: dict, today: dt.date) -> str:
+    return f"{meta['title']} {_date(today)}"
+
+
+def _post_parent(client, channel: str, text: str, on_parent: list,
+                 today: dt.date) -> str:
+    """The 🐺 parent. Raf 11/29: Highrollers + Total Week Production ride ON
+    the parent itself (one message: header text + those images), so they show
+    in the channel without opening the thread. No such images -> plain text."""
+    if not on_parent:
+        return client.chat_postMessage(channel=channel, text=text)["ts"]
+    resp = client.files_upload_v2(
+        channel=channel, initial_comment=text,
+        file_uploads=[{"file": str(p), "filename": Path(p).name,
+                       "title": _file_title(m, today)} for m, p in on_parent])
+    return _share_ts(client, channel, resp,
+                     lambda: find_thread_ts(client, channel, today))
+
+
+def _post_own(client, channel: str, captures: list, today: dt.date, *,
+              banner: str = "", fresh: bool = False) -> list:
+    """Raf 11/29: sections flagged own_post (Lanes, Spectrum) ALSO go out as
+    their own top-level channel post -- '*Lanes MM/DD/YYYY*' + the image -- so
+    everyone sees them without opening the thread. Find-or-create per caption,
+    so a rerun never posts the same one twice."""
+    out = []
+    for meta, png in captures:
+        if not meta.get("own_post"):
+            continue
+        caption = reply_caption(meta, today)
+        if not fresh:
+            try:
+                if _find_today(client, channel, today, _file_title(meta, today)):
+                    out.append({"id": meta.get("id"), "ok": True,
+                                "skipped": "own post already in the channel"})
+                    continue
+            except Exception as e:                         # noqa: BLE001
+                print(f"  could not check {channel} for {caption} "
+                      f"({type(e).__name__}); posting", flush=True)
+        up = client.files_upload_v2(
+            channel=channel, file=str(png), filename=Path(png).name,
+            title=_file_title(meta, today), initial_comment=banner + caption)
+        out.append({"id": meta.get("id"), "ok": bool(up.get("ok"))})
+        time.sleep(3)
+    return out
+
+
 def _post_thread(client, channel: str, captures: list, sections: list,
                  today: dt.date, *, banner: str = "") -> dict:
     # ALPHALETE_NEW_THREAD (run.py --new-thread): a fresh dated parent even
@@ -159,8 +242,9 @@ def _post_thread(client, channel: str, captures: list, sections: list,
     ts = None if fresh else find_thread_ts(client, channel, today)
     created = ts is None
     if ts is None:
-        ts = client.chat_postMessage(
-            channel=channel, text=banner + header_text(sections, today, captures))["ts"]
+        ts = _post_parent(client, channel, banner + header_text(sections, today, captures),
+                          [(m, p) for m, p in captures if m.get("on_parent")], today)
+    own = _post_own(client, channel, captures, today, banner=banner, fresh=fresh)
     if not banner:                     # real post: react the section emojis onto parent
         for name in _reactions(sections):
             try:
@@ -179,7 +263,8 @@ def _post_thread(client, channel: str, captures: list, sections: list,
         posted.append({"id": meta.get("id"), "title": meta["title"], "ok": up.get("ok")})
         time.sleep(3)                  # keep images in order (large files post late)
     return {"channel": channel, "thread_ts": ts, "created": created, "posted": posted,
-            "ok": all(p.get("ok") for p in posted) if posted else False}
+            "own_posts": own,
+            "ok": (all(p.get("ok") for p in posted + own) if posted else False)}
 
 
 def post_all(captures: list, sections: list, today: dt.date | None = None,
@@ -191,6 +276,9 @@ def post_all(captures: list, sections: list, today: dt.date | None = None,
     if dry_run:
         return {"dry_run": True, "channel": CHANNEL, "mirrors_to": channels[1:],
                 "header": header_text(sections, today, captures),
+                "on_parent": [Path(p).name for m, p in captures if m.get("on_parent")],
+                "own_posts": [{"file": Path(p).name, "caption": reply_caption(m, today)}
+                              for m, p in captures if m.get("own_post")],
                 "replies": [{"file": Path(p).name, "caption": reply_caption(m, today)}
                             for m, p in captures]}
     client = smp._client()

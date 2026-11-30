@@ -260,6 +260,21 @@ def _campaign_col(grid) -> int:
                                         if _cell(grid, r, 2).strip() and _cell(grid, r, c).strip()))
 
 
+def campaign_hidden_values(grid, camp_col: int, keep: str) -> list:
+    """Every Campaign value on the rep rows EXCEPT `keep` (case-insensitive),
+    plus blank -- the hiddenValues list that leaves only that campaign showing.
+    Refuses when nobody carries `keep`: an all-hidden board would post as an
+    empty table instead of failing the section loudly."""
+    tot = _totals_row(grid)
+    vals = {_cell(grid, r, camp_col).strip() for r in range(3, tot - 1)
+            if _cell(grid, r, 2).strip()}
+    want = keep.strip().lower()
+    if not any(v.lower() == want for v in vals):
+        raise RuntimeError(f"no rep has Campaign = {keep!r} on this week's tab "
+                           f"(values seen: {sorted(v for v in vals if v)})")
+    return sorted({v for v in vals if v.lower() != want} | {""})
+
+
 def _is_wk5_plus(v: str) -> bool:
     """True if a Field Status value means 5th week or beyond (a 'veteran').
     Robust to minor label drift: '5th wk+', '5th Wk +', '5+' all match; the
@@ -733,6 +748,25 @@ def _render(ss, source_ws, grid, spec, today, out_dir, token, team=None):
             filt_specs.append({"columnIndex": camp_col, "filterCriteria": {"hiddenValues": hide_camp}})
             sorts = [(3, "DESCENDING")]           # rank by running-week APPS, high -> low
             subtotal_cols = [c for c in show if _cell(grid, 2, c).strip().lower() == "apps"]
+
+        elif kind == "campaign":
+            # Raf 11/29: "similar to this one, but just for Spectrum" -- the
+            # Daily Production leaderboard (same columns: days already played,
+            # no Leadership Status / Location) filtered to ONE Campaign value,
+            # ranked by running-week Apps. Campaign found by label.
+            show = _daily_show_cols(grid, team_avgs=False,
+                                    through=last_completed_day(today),
+                                    drop=("Leadership Status", "Location"))
+            export_rng = f"A1:{col_letter(max(show))}{tot_row}"
+            camp_col = _campaign_col(grid)
+            hide_camp = campaign_hidden_values(grid, camp_col, spec["campaign"])
+            filt_specs.append({"columnIndex": sun, "filterCriteria": {"hiddenValues": ["F", "T"]}})
+            filt_specs.append({"columnIndex": camp_col, "filterCriteria": {"hiddenValues": hide_camp}})
+            sorts = [(3, "DESCENDING")]
+            # 'Total Apps' too: the running column summed ALL campaigns (358 vs
+            # Spectrum's 96 on the first render, 11/30).
+            subtotal_cols = [c for c in show if _cell(grid, 2, c).strip().lower()
+                             in ("apps", "total apps")]
 
         else:
             raise ValueError(f"unknown kind {kind}")

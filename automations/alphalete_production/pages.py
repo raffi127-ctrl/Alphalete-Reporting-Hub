@@ -11,6 +11,11 @@ This is the ONE edit-to-add config file. Each section is a dict:
   sort    -- for 'ranking' kind: the running-week metric header to sort by (APPS/INT/NL)
   weekdays-- optional: post this section only on these weekdays (Mon=0). Absent
              means every day. See sections_for().
+  campaign-- for 'campaign' kind: the Campaign-column value to keep (e.g. Spectrum)
+  on_parent-- True: the image ALSO rides on the 🐺 parent message itself, so it
+             shows in the channel without opening the thread (Raf 11/29).
+  own_post -- True: the image ALSO goes out as its OWN top-level channel post,
+             '*Title MM/DD/YYYY*' + the image (Raf 11/29: Lanes, Spectrum).
 
 Team Sales (kind='team') fans out to ONE image per team (Raf 8/6 "what Eve sent"): normal
 day opens up that day's block, Monday shows the whole week. Order == thread (Megan 7/5).
@@ -24,6 +29,11 @@ SECTIONS = [
      "emoji": "\U0001F3C5", "react": "sports_medal", "kind": "team_totals"},
     {"id": "all_teams_sales_detail", "title": "All Teams Sales Board — Product Detail",
      "emoji": "\U0001F9FE", "react": "receipt", "kind": "team_totals_detail"},
+    # Raf 11/29 (Loom "Post Screenshots Outside Threads"): the Daily Production
+    # board filtered to Campaign = Spectrum -- its own channel post + in the thread.
+    {"id": "spectrum_sales", "title": "Spectrum Sales Board",
+     "emoji": "\U0001F4E1", "react": "satellite_antenna", "kind": "campaign",
+     "campaign": "Spectrum", "own_post": True},
     {"id": "daily_production_el", "title": "Daily Production — Entry Level",
      "emoji": "\U0001F331", "react": "seedling", "kind": "field_status"},
     {"id": "zero_streak", "title": "Zero Streak",
@@ -37,9 +47,11 @@ SECTIONS = [
     {"id": "team_sales", "title": "Team Sales",
      "emoji": "\U0001F465", "react": "busts_in_silhouette", "kind": "team"},
     {"id": "highrollers", "title": "Highrollers of the Day",
-     "emoji": "\U0001F48E", "react": "gem", "kind": "highrollers"},
+     "emoji": "\U0001F48E", "react": "gem", "kind": "highrollers",
+     "on_parent": True},
     {"id": "rank_apps", "title": "Total Week Production (Ranking based on Apps)",
-     "emoji": "\U0001F3C6", "react": "trophy", "kind": "ranking", "sort": "APPS"},
+     "emoji": "\U0001F3C6", "react": "trophy", "kind": "ranking", "sort": "APPS",
+     "on_parent": True},
     {"id": "rank_new_internets", "title": "Ranking based on New Internets",
      "emoji": "\U0001F310", "react": "globe_with_meridians", "kind": "ranking", "sort": "INT"},
     {"id": "rank_wireless", "title": "Ranking based on Wireless",
@@ -49,8 +61,10 @@ SECTIONS = [
     # Raf 9/26 (via Eve): Maud's 'Lanes' tab, as-is, in the daily thread.
     # Monday 4am it still shows last week as 'Current Week' -- the tab only
     # rolls once Eve builds the new Sales Board tab (see sales board lanes.py).
+    # Raf 11/29: ALSO its own channel post "Lanes", so everyone sees it.
     {"id": "lanes", "title": "Lanes",
-     "emoji": "\U0001F6E3️", "react": "motorway", "kind": "lanes"},
+     "emoji": "\U0001F6E3️", "react": "motorway", "kind": "lanes",
+     "own_post": True},
 ]
 
 ALL_WEEKDAYS = (0, 1, 2, 3, 4, 5, 6)
