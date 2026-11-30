@@ -114,6 +114,22 @@ class NewestWeekTab(unittest.TestCase):
         tabs = ["WE 11/1/26", "Copy of WE 10/25/26"]
         self.assertEqual(R.newest_week_tab(tabs, TUE, copies=True), "WE 11/1/26")
 
+    def test_dover_dated_tabs_with_year_and_copies_of_copies(self):
+        # 2026-11-30: '11/15/26' wasn't a board name, so the dead June
+        # 'NEW Sales Board' got picked. Each copy = one more week.
+        import datetime as dt
+        from automations.sales_board_fixer import run as R
+        tabs = ["NEW Sales Board", "WE 11/1/26 ", "WE 11/8/26 ", "11/15/26",
+                "Copy of 11/15/26", "Copy of Copy of 11/15/26", "Line Up "]
+        self.assertTrue(R.BOARD_NAME.search("11/15/26"))
+        self.assertTrue(R.BOARD_NAME.search("11/15/2026"))
+        self.assertFalse(R.BOARD_NAME.search("11/15/26 Stations"))
+        self.assertEqual(R.newest_week_tab(tabs, dt.date(2026, 11, 30), copies=True),
+                         "Copy of Copy of 11/15/26")
+        self.assertEqual(R.newest_week_tab(tabs + ["Copy of Copy of Copy of 11/15/26"],
+                                           dt.date(2026, 12, 1), copies=True),
+                         "Copy of Copy of Copy of 11/15/26")
+
     def test_salik(self):
         self.assertEqual(self.pick(["Fiber Sales Board", "10/26", "10/12", "Line Up "]), "10/26")
 

@@ -755,7 +755,9 @@ OWNERS_FILE = Path(__file__).with_name("owners.json")
 # a bare week date ('10.12', '10/12') is a board too: Cyrus keeps one set of
 # tabs per week, '10.12' + '10.12 Linep' + '10.12 Stations' (2026-10-13);
 # Salik/Hammad one tab per Monday, '10/12', '10/5'... (2026-10-14)
-BOARD_NAME = re.compile(r"sales\s*board|^\s*w\.?\s*e\b|^\s*\d{1,2}[./]\d{1,2}\s*$", re.I)
+# With a year too: Dover's '11/15/26' -- without it the fixer fell back to his
+# dead June 'NEW Sales Board' (2026-11-30).
+BOARD_NAME = re.compile(r"sales\s*board|^\s*w\.?\s*e\b|^\s*\d{1,2}[./]\d{1,2}(?:[./]\d{2}(?:\d{2})?)?\s*$", re.I)
 NEWEST_TAB_DAYS = 21
 COPY_PREFIX = re.compile(r"^\s*(?:copy of\s+)+", re.I)
 SIDE_NAME = re.compile(r"line\s*u?p|stations|car\s*rides?", re.I)   # Eveliz: 'Car Rides B2B'
@@ -822,8 +824,14 @@ def newest_week_tab(visible, today: dt.date, copies: bool = False):
     'Sales Board WE 11.03' from 2025 behind 'WE 12.21.25 NEW'.
     copies: this owner starts each week by duplicating the last one and works
     on 'Copy of ...' (Dover, Eve 2026-11-03), so a copy beats the tab it has the
-    same date as. Off for everyone else: a copy is usually a backup."""
+    same date as. Off for everyone else: a copy is usually a backup.
+    Each 'Copy of' of the newest named tab is one more week: Dover stopped
+    renaming, so 'Copy of Copy of 11/15/26' is WE 11/29 (its empty Thursday
+    is Thanksgiving, 2026-11-30). A copy of an older tab is left over."""
     this_week = today - dt.timedelta(days=today.weekday())
+    named = [WD.week_of(t, today) for t in visible
+             if not COPY_PREFIX.match(t) and BOARD_NAME.search(t)]
+    newest_named = max([w for w in named if w is not None], default=None)
     best, oldest_left = None, None
     for t in visible:
         is_copy = bool(COPY_PREFIX.match(t))
@@ -832,6 +840,8 @@ def newest_week_tab(visible, today: dt.date, copies: bool = False):
         week = WD.week_of(t, today)
         if week is None:
             continue
+        if is_copy and (newest_named is None or week >= newest_named):
+            week += dt.timedelta(weeks=COPY_PREFIX.match(t).group(0).lower().count("copy of"))
         stale = not ST.has_year(t) and oldest_left is not None and week > oldest_left
         oldest_left = week if oldest_left is None else min(oldest_left, week)
         if stale or week > this_week or (this_week - week).days > NEWEST_TAB_DAYS:
