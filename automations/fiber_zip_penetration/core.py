@@ -12,6 +12,13 @@ Tableau column  ->  Raf's column on the Line Up (row 2 headers):
 
 Colors on Current Penetration Rate (Raf's legend): red 0.99% or less,
 yellow 1% - 1.49%, green 1.5% +.
+
+Raf Loom 2026-11-28 ("Calculating Sales Needed for 1.5% Target", built on his
+'TEst' tab): the 1% column became
+  Sales needed to be 1.5%+ Over 17 weeks       = Fiber doors * 1.5%   (no /17)
+plus a new column right after the penetration rate:
+  Current sales - 1.5% or above sales needed   = Total Current Sales - that
+colored red/yellow/green the same as the row's penetration rate.
 """
 from __future__ import annotations
 
@@ -38,6 +45,8 @@ H_ZIP = "zip code"
 H_DOORS = "fiber doors"
 H_PCT = "current penetration rate"
 H_NEED1 = "sales needed to be 1%+ over 17 weeks"
+H_NEED15 = "sales needed to be 1.5%+ over 17 weeks"
+H_GAP15 = "current sales - 1.5% or above sales needed"
 # sheet header -> crosstab field key
 FIELDS = {
     H_PCT: "pct",
@@ -164,7 +173,9 @@ def layout(values: List[List[str]]) -> Optional[dict]:
         cols = {f: h.index(lab) for lab, f in FIELDS.items() if lab in h}
         return {"header_row": r, "zip": zips[-1], "cols": cols,
                 "doors": h.index(H_DOORS) if H_DOORS in h else None,
-                "need1": h.index(H_NEED1) if H_NEED1 in h else None}
+                "need1": h.index(H_NEED1) if H_NEED1 in h else None,
+                "need15": h.index(H_NEED15) if H_NEED15 in h else None,
+                "gap15": h.index(H_GAP15) if H_GAP15 in h else None}
     return None
 
 
@@ -205,12 +216,36 @@ def plan(values: List[List[str]], formulas: List[List[str]], lay: dict,
             if not str(f).strip():
                 writes.append({"range": a1(r, lay["need1"]),
                                "values": [["=%s*1%%/17" % a1(r, lay["doors"])]]})
+        writes += _need15_writes(formulas, lay, r)
     total = total_row(values, lay, last)
     if total is not None:
         writes += total_writes(formulas, lay, last, total, [data[z] for z in matched])
     extra = sorted(set(data) - set(matched))
     return writes, {"matched": matched, "missing": missing, "not_on_sheet": extra,
                     "first_row": lay["header_row"] + 1, "last_row": last, "total_row": total}
+
+
+def _cell(formulas: List[List[str]], r: int, c: int) -> str:
+    return str(formulas[r][c]).strip() if r < len(formulas) and c < len(formulas[r]) else ""
+
+
+def _stale(f: str) -> bool:
+    """Empty, '?', or still Raf's old 1%-over-17 formula -> Lucy (re)writes it."""
+    return not f or f == "?" or "/17" in f.replace(" ", "")
+
+
+def _need15_writes(formulas: List[List[str]], lay: dict, r: int) -> List[dict]:
+    """1.5% columns on one row (zip or Total). A hand-typed number or any other
+    formula is kept."""
+    out = []
+    n15, gap, doors = lay.get("need15"), lay.get("gap15"), lay.get("doors")
+    sales = lay["cols"].get("sales")
+    if n15 is not None and doors is not None and _stale(_cell(formulas, r, n15)):
+        out.append({"range": a1(r, n15), "values": [["=%s*1.5%%" % a1(r, doors)]]})
+    if gap is not None and n15 is not None and sales is not None             and _stale(_cell(formulas, r, gap)):
+        out.append({"range": a1(r, gap),
+                    "values": [["=%s-%s" % (a1(r, sales), a1(r, n15))]]})
+    return out
 
 
 def total_row(values: List[List[str]], lay: dict, last: int) -> Optional[int]:
@@ -242,6 +277,7 @@ def total_writes(formulas: List[List[str]], lay: dict, last: int, total: int,
         sales = sum(r.get("sales") or 0 for r in recs)
         out.append({"range": a1(total, cols["pct"]),
                     "values": [["%.2f%%" % (100.0 * sales / leads) if leads else ""]]})
+    out += _need15_writes(formulas, lay, total)
     if lay["need1"] is not None and lay["doors"] is not None:
         cur = formulas[total][lay["need1"]] if lay["need1"] < len(formulas[total]) else ""
         if not str(cur).strip() or str(cur).strip() == "?":
@@ -257,21 +293,29 @@ def cf_requests(sheet_id: int, lay: dict, last_row0: int, existing: List[dict]) 
     if c is None:
         return []
     r1, r2 = lay["header_row"] + 1, last_row0 + 1
+    gap = lay.get("gap15")
+    colored = [c] + ([gap] if gap is not None else [])
     reqs = []
     for i in reversed(range(len(existing))):
         rngs = existing[i].get("ranges", [])
-        if any(g.get("startColumnIndex") == c and g.get("endColumnIndex") == c + 1 for g in rngs):
+        if any(g.get("startColumnIndex") in colored
+               and g.get("endColumnIndex") == g.get("startColumnIndex") + 1 for g in rngs):
             reqs.append({"deleteConditionalFormatRule": {"sheetId": sheet_id, "index": i}})
-    rng = {"sheetId": sheet_id, "startRowIndex": r1, "endRowIndex": r2,
-           "startColumnIndex": c, "endColumnIndex": c + 1}
-    top = a1(r1, c)
+    # The 1.5% gap column takes the color of the penetration rate on its row
+    # (Raf: "red, yellow and green ... just matches the same way").
+    top = "$" + a1(r1, c)
     rules = (('=AND(ISNUMBER(%s),%s<0.01)' % (top, top), RED),
              ('=AND(ISNUMBER(%s),%s>=0.01,%s<0.015)' % (top, top, top), YELLOW),
              ('=AND(ISNUMBER(%s),%s>=0.015)' % (top, top), GREEN))
-    for i, (formula, color) in enumerate(rules):
-        reqs.append({"addConditionalFormatRule": {"index": i, "rule": {
-            "ranges": [rng],
-            "booleanRule": {"condition": {"type": "CUSTOM_FORMULA",
-                                          "values": [{"userEnteredValue": formula}]},
-                            "format": {"backgroundColor": color}}}}})
+    n = 0
+    for col in colored:
+        rng = {"sheetId": sheet_id, "startRowIndex": r1, "endRowIndex": r2,
+               "startColumnIndex": col, "endColumnIndex": col + 1}
+        for formula, color in rules:
+            reqs.append({"addConditionalFormatRule": {"index": n, "rule": {
+                "ranges": [rng],
+                "booleanRule": {"condition": {"type": "CUSTOM_FORMULA",
+                                              "values": [{"userEnteredValue": formula}]},
+                                "format": {"backgroundColor": color}}}}})
+            n += 1
     return reqs

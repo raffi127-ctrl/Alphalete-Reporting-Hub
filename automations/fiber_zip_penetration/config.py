@@ -23,6 +23,9 @@ PENETRATION_TYPE_FIELD = "Penetration Type"
 PENETRATION_TYPE = "SCI Level"
 VIEW_URL = "%s&%s=%s" % (_BASE_VIEW_URL, quote(PENETRATION_TYPE_FIELD),
                          quote(PENETRATION_TYPE))
+# Only the Zip Code Tracker's 'Office Level' row reads this one (2nd download).
+OFFICE_VIEW_URL = "%s&%s=%s" % (_BASE_VIEW_URL, quote(PENETRATION_TYPE_FIELD),
+                                quote("Office Level"))
 
 # owner (Tableau 'Account_Owner_Name__c' spelling) -> spreadsheet id.
 # The tab is found by name ('Line Up WE <m>.<d>'), the columns by header label.
@@ -71,4 +74,12 @@ TEMPLATE_LINEUP_TAB = "Line Up "
 OWNERS: List[Dict[str, str]] = [
     {"owner": "Rafael Hidalgo",
      "sheet": "1MC9pfKryQrRtcMthUBL2hOciDCaa83U059pz0N2CmHc"},  # Alphalete SALES BOARD 2025
+]
+
+# Raf Loom 2026-11-28: daily history of his zips on the tab he built
+# (tracker.py). Same book as his Line Up; doors come from that Line Up.
+TRACKERS: List[Dict[str, str]] = [
+    {"owner": "Rafael Hidalgo",
+     "sheet": "1MC9pfKryQrRtcMthUBL2hOciDCaa83U059pz0N2CmHc",
+     "tab": "Zip Code Tracker"},
 ]

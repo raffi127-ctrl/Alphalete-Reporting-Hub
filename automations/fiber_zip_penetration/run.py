@@ -189,12 +189,73 @@ def fill_block(o: dict, data: dict, dry_run: bool) -> bool:
     return not vbad
 
 
+def fill_tracker(o: dict, data: dict, office: dict, today: dt.date, dry_run: bool) -> bool:
+    """One day's group on the owner's 'Zip Code Tracker' (tracker.py)."""
+    from automations.recruiting_report.fill import open_by_key
+    from automations.fiber_zip_penetration import tracker
+    who = o["owner"]
+    sh = open_by_key(o["sheet"])
+    tabs = core.target_tabs([w.title for w in sh.worksheets()], today)
+    lineup = tracker.lineup_rows(sh.worksheet(tabs[0]).get_all_values()) if tabs else []
+    if not lineup:
+        print("  [%s] tracker: no Line Up zip table to read doors from -- skipped" % who)
+        return False
+    ws = sh.worksheet(o["tab"])
+    values = ws.get_all_values()
+    lay = tracker.layout(values)
+    if not lay:
+        print("  [%s] '%s': no 'Current Penetration Rate' header -- skipped" % (who, o["tab"]))
+        return False
+    writes, s = tracker.plan(values, lay, today, data, office, lineup)
+    print("  [%s] '%s': %s group at %s, %d zips, %d new zip rows %s, %d not in Tableau %s%s"
+          % (who, o["tab"], "NEW" if s["new"] else "using", core.a1(0, s["col"]),
+             len(lay["zips"]) + len(s["added"]), len(s["added"]), s["added"][:10],
+             len(s["missing"]), s["missing"][:10],
+             "" if office else " (no Office Level data)"))
+    for w in writes[:5]:
+        print("      %s <- %r" % (w["range"], w["values"][0]))
+    if dry_run:
+        print("      (dry run: %d ranges not written)" % len(writes))
+        return True
+    need_cols = s["col"] + tracker.W
+    if ws.col_count < need_cols:
+        ws.add_cols(need_cols - ws.col_count)
+    if ws.row_count < s["last_row"] + 1:
+        ws.add_rows(s["last_row"] + 1 - ws.row_count)
+    reqs = []
+    if s["new"]:
+        reqs += tracker.format_requests(ws.id, lay, s["col"], lay["last_row"])
+    if s["added"]:   # new zip rows look like the row above them
+        reqs.append({"copyPaste": {
+            "source": {"sheetId": ws.id, "startRowIndex": lay["last_row"],
+                       "endRowIndex": lay["last_row"] + 1,
+                       "startColumnIndex": 0, "endColumnIndex": need_cols},
+            "destination": {"sheetId": ws.id, "startRowIndex": lay["last_row"] + 1,
+                            "endRowIndex": s["last_row"] + 1,
+                            "startColumnIndex": 0, "endColumnIndex": need_cols},
+            "pasteType": "PASTE_FORMAT"}})
+    if reqs:
+        sh.batch_update({"requests": reqs})
+    q = "'%s'!" % o["tab"].replace("'", "''")
+    sh.values_batch_update({"valueInputOption": "USER_ENTERED", "data": [
+        {"range": q + w["range"], "values": w["values"]} for w in writes]})
+    meta = sh.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),conditionalFormats)"})
+    existing = next((x.get("conditionalFormats", []) for x in meta["sheets"]
+                     if x["properties"]["sheetId"] == ws.id), [])
+    cf = core.cf_requests(ws.id, {"header_row": lay["header_row"], "cols": {"pct": s["col"]}},
+                          s["last_row"], existing)
+    sh.batch_update({"requests": cf})
+    print("      wrote %d ranges + colors" % len(writes))
+    return True
+
+
 MIN_OWNERS = 20
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="fiber_zip_penetration")
     ap.add_argument("--csv", help="Use this crosstab file instead of pulling Tableau.")
+    ap.add_argument("--office-csv", help="With --csv: the Office Level crosstab (tracker row).")
     ap.add_argument("--owner", help="Only this owner (Tableau spelling).")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--date", help="Pretend today is YYYY-MM-DD (picks the tab).")
@@ -206,11 +267,11 @@ def main(argv=None) -> int:
     if not args.dry_run:
         _manifest(False, "run started but did not complete")
 
+    from automations.int_wow_penetration import pull
+    from automations.shared.tableau_patchright import download_crosstab_patchright
     if args.csv:
         text = core.decode(Path(args.csv))
     else:
-        from automations.int_wow_penetration import pull
-        from automations.shared.tableau_patchright import download_crosstab_patchright
         with tempfile.TemporaryDirectory(prefix="fiber_zip_") as tmp:
             p = download_crosstab_patchright(config.VIEW_URL, pull.WORKSHEET,
                                              Path(tmp) / "fiber_by_zip.csv")
@@ -224,6 +285,21 @@ def main(argv=None) -> int:
         print("  !! only %d owner(s) in the crosstab (expected ~60+) -- a Tableau "
               "filter is stuck; nothing written" % len(by_owner))
         return 1
+
+    trackers = [o for o in config.TRACKERS if not args.owner or o["owner"] == args.owner]
+    office = {}
+    if trackers and args.office_csv:
+        office = core.parse_zips(core.decode(Path(args.office_csv)))
+    elif trackers and not args.csv:
+        # The tracker's 'Office Level' row: same view, Penetration Type switched.
+        try:
+            with tempfile.TemporaryDirectory(prefix="fiber_zip_off_") as tmp:
+                p = download_crosstab_patchright(config.OFFICE_VIEW_URL, pull.WORKSHEET,
+                                                 Path(tmp) / "fiber_by_zip_office.csv")
+                office = core.parse_zips(core.decode(p))
+            print("  office-level crosstab: %d owners" % len(office))
+        except Exception as e:  # noqa: BLE001 -- the SCI numbers still go in
+            print("  !! office-level crosstab failed (%s) -- 'Office Level' row left blank" % e)
 
     owners = [o for o in config.OWNERS if not args.owner or o["owner"] == args.owner]
     bad = []
@@ -253,6 +329,18 @@ def main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001
             print("  [%s] FAILED: %s" % (o["owner"], e))
             bad.append(o["owner"])
+
+    for o in trackers:
+        data = by_owner.get(o["owner"])
+        if not data:
+            bad.append(o["owner"] + " (tracker)")
+            continue
+        try:
+            if not fill_tracker(o, data, office.get(o["owner"], {}), today, args.dry_run):
+                bad.append(o["owner"] + " (tracker)")
+        except Exception as e:  # noqa: BLE001
+            print("  [%s] tracker FAILED: %s" % (o["owner"], e))
+            bad.append(o["owner"] + " (tracker)")
 
     if bad:
         print("\nNOT filled: %s" % ", ".join(bad))
