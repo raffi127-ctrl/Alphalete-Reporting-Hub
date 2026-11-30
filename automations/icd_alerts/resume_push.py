@@ -959,6 +959,41 @@ def _open_window(url: str) -> bool:
     return False
 
 
+MAX_TABS = 4
+
+
+def _trim_tabs(keep: int = MAX_TABS) -> int:
+    """Close Lucy's extra tabs over plain HTTP BEFORE taking control (Raf's
+    MacBook 11/30: connect_over_cdp hung 180s nine times -- 'ws connected',
+    then nothing -- and every crash quit Chrome, so every next run met a fresh
+    Indeed check). Taking control attaches to every open tab; walled Indeed
+    pages kept for a person and Resume Helper's tabs piled up. Keeps the
+    first tab and the newest Indeed page. Returns how many were closed."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/json/list" % PORT,
+                                    timeout=5) as r:
+            pages = [t for t in json.loads(r.read()) if t.get("type") == "page"]
+    except Exception:  # noqa: BLE001
+        return 0
+    if len(pages) <= keep:
+        return 0
+    indeed = [t for t in pages if "indeed.com" in (t.get("url") or "")]
+    save = {pages[0].get("id")}
+    if indeed:
+        save.add(indeed[0].get("id"))    # /json/list is newest-first
+    closed = 0
+    for t in pages:
+        if t.get("id") in save:
+            continue
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/json/close/%s"
+                                        % (PORT, t.get("id")), timeout=5):
+                closed += 1
+        except Exception:  # noqa: BLE001
+            pass
+    return closed
+
+
 def _connect(p, background: bool, url: str = AS_BASE, guard=None):
     """(browser, ctx, page) on Lucy's Chrome, starting it if needed."""
     if guard:
@@ -970,6 +1005,12 @@ def _connect(p, background: bool, url: str = AS_BASE, guard=None):
     elif not launch_chrome(url, background):
         return None, None, None
     cdp = "http://127.0.0.1:%d" % PORT
+    try:
+        n = _trim_tabs()
+        if n:
+            _log("closed %d extra tab(s) in Lucy's Chrome before connecting" % n)
+    except Exception:  # noqa: BLE001
+        pass
     try:
         browser = p.chromium.connect_over_cdp(cdp)
     except Exception as e:  # noqa: BLE001

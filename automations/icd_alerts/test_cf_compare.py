@@ -80,5 +80,32 @@ class WalledChromeRestarts(unittest.TestCase):
         self.assertFalse(RP.restart_due(4, None))
 
 
+class TrimTabs(unittest.TestCase):
+    def test_keeps_first_and_newest_indeed_closes_rest(self):
+        import json as _j
+        from unittest import mock
+        pages = [{"id": "a", "type": "page", "url": "https://applicantstream.com/x"},
+                 {"id": "b", "type": "page", "url": "https://employers.indeed.com/1"},
+                 {"id": "c", "type": "page", "url": "https://employers.indeed.com/2"},
+                 {"id": "d", "type": "page", "url": "about:blank"},
+                 {"id": "e", "type": "page", "url": "chrome-extension://x"},
+                 {"id": "f", "type": "service_worker", "url": "x"}]
+        closed = []
+
+        class R:
+            def __init__(self, body=b""): self.body = body
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return self.body
+
+        def fake(url, timeout=5):
+            if url.endswith("/json/list"):
+                return R(_j.dumps(pages).encode())
+            closed.append(url.rsplit("/", 1)[-1]); return R()
+        with mock.patch.object(RP.urllib.request, "urlopen", fake):
+            self.assertEqual(RP._trim_tabs(keep=4), 3)
+        self.assertEqual(sorted(closed), ["c", "d", "e"])
+
+
 if __name__ == "__main__":
     unittest.main()
