@@ -441,6 +441,14 @@
       "as_company": "Relevant Specialized Connections, Inc.",
       "confidence": 1.0,
       "note": "tab added 2026-11-11 (Eve). He recruits under Raf's AppStream office \"Vincent's Funnel\" (24290) until he starts on his own account 24332 (U-VincentDodson, Relevant Specialized Connections, Inc.; access requested 11/11): switch office_id then. as_owner is on purpose Vincent's name (Tableau fallback), not Raf's, so Raf's numbers never land here."
+    },
+    {
+      "sheet_tab": "Algemar Kennel",
+      "office_id": "23965",
+      "as_owner": "Algemar Kennel",
+      "as_company": "",
+      "confidence": 1.0,
+      "note": "tab added 2026-12-01 (Maud). He recruits under Raf's AppStream office \"Algemar Kennel El Paso\" (23965, Raf's old funnel renamed 11/10) until he has his own account: switch office_id then. as_owner is on purpose Algemar's name (Tableau fallback), not Raf's, so Raf's numbers never land here."
     }
   ],
   "needs_review": [],
