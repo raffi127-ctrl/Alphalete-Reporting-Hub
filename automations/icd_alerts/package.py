@@ -383,6 +383,14 @@ AGENT_FILES = [
     # to write. That is what `onboarding_pass` was built to catch.
     "automations/icd_onboarding/sessions.py",
     "automations/icd_alerts/ov_session.py",
+    # THE BOARD'S OWN CLOCK, which `eco_job.board_due` imports UNGUARDED on
+    # every agent tick. Left out until 2026-12-01, so the scheduled pass
+    # raised ImportError on every office machine and the tick's own
+    # `except Exception` logged "onboarding board skipped: ImportError" to a
+    # file on that box and carried on. The on-demand pass could not have
+    # found this one either -- it calls the steps directly and never asks
+    # whether a pass is due. It imports no automations module of its own.
+    "automations/icd_onboarding/cadence.py",
     # READING APPLICANTSTREAM FROM THE OFFICE'S OWN COMPUTER, which the
     # seed and the no-shows walk both need. `eco_steps.appstream_here`
     # binds the DRIVER to the same Chrome the push already signs into

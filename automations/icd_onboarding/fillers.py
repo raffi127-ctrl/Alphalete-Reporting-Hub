@@ -264,10 +264,16 @@ def rows_anywhere(office_key: str, week_start, *, log=print) -> List[Dict]:
     ([[feedback_empty_means_proven_zero]]).
     """
     from automations.icd_onboarding import relay_board as RB
-    from automations.icd_onboarding import sheet as S
 
     if on_office_machine(office_key):
         return B.for_week(RB.week(office_key, week_start), week_start)
+    # BELOW THE BRANCH ON PURPOSE. `sheet` is the gspread half and does not
+    # ship to an office machine, which reaches its board through the relay
+    # above. Imported at the top of this function it raised ImportError on an
+    # office box before the branch could send it the other way -- which is
+    # how every step that reads before it writes came back with nothing
+    # there (2026-12-01).
+    from automations.icd_onboarding import sheet as S
     # `board_for`, NOT `open_board(workbook_for(...))`. The second reads the
     # old stacked `Onboarding` tab, and every office with a book of their own
     # -- a tab per week, Megan 2026-11-21 -- has their people somewhere else
@@ -343,9 +349,11 @@ def seed_anywhere(office_key: str, week_start, people, *,
     an hourly seed behaves the same wherever it runs.
     """
     from automations.icd_onboarding import relay_board as RB
-    from automations.icd_onboarding import sheet as S
 
     if not on_office_machine(office_key):
+        # `sheet` is the gspread half and does not ship to an office box; see
+        # rows_anywhere. Imported inside the branch that uses it.
+        from automations.icd_onboarding import sheet as S
         return S.seed(workbook_for(office_key), week_start, people,
                       dry_run=dry_run, log=log,
                       ws=S.board_for(office_key, week_start,
@@ -427,7 +435,6 @@ def mark_removed_anywhere(office_key: str, week_start, names, *,
     on the removed section").
     """
     from automations.icd_onboarding import relay_board as RB
-    from automations.icd_onboarding import sheet as S
 
     want = [str(n).strip() for n in (names or []) if str(n).strip()]
     if not want:
@@ -436,6 +443,8 @@ def mark_removed_anywhere(office_key: str, week_start, names, *,
         out = RB.mark(office_key, week_start, want, reason=reason,
                       restore=restore, dry_run=dry_run, log=log)
         return int((out or {}).get("changed") or 0)
+    # Below the branch; see rows_anywhere.
+    from automations.icd_onboarding import sheet as S
     ws = S.board_for(office_key, week_start, create=False)
     if ws is None:
         log("  no board for %s on the week of %s"
