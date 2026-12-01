@@ -143,6 +143,11 @@ def load(sh, title: str, titles=()) -> dict:
     elif LINEUP_NAME.search(title):
         t["home"], t["run_boards"] = _home_board(titles, title)
         t["boards"] = lineup_boards(sh, formulas, t["home"])
+    elif not K.is_board(values):
+        # Stations: its pool links the Line Up cell by cell (check_mirror)
+        pat = K.mirror_pattern(formulas)
+        if pat and pat[0] in _tabs(sh):
+            t["mirror_source"] = sh.worksheet(pat[0]).get_all_values()
     return t
 
 
@@ -365,6 +370,7 @@ def audit(t: dict, tenure=None, owner: bool = False) -> list:
         found += K.check_conditional(title, t["sheet_id"], t["rules"], t["ncols"])
         if owner:   # Line Up / Stations of an owner: Wk2 written their own way
             found += K.check_week_tags(title, t["sheet_id"], t["rules"], v)
+        found += K.check_mirror(title, v, f, t.get("mirror_source"))
         if t.get("boards"):
             found += K.check_lineup_names(title, f, t["boards"], t.get("home"),
                                           keep=t.get("run_boards", ()))

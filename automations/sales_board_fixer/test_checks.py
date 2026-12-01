@@ -692,3 +692,42 @@ class WeekTags(unittest.TestCase):
     def test_other_text_rules_untouched(self):
         self.assertEqual(K.check_week_tags("Line Up", 7, [self.rule("Yes")],
                                            self.grid("Jay Hernandez Wk2")), [])
+
+
+class Mirror(unittest.TestCase):
+    """Raf 2026-12-01: Stations' pool = the Line Up's, cell by cell."""
+
+    def _tab(self, n=25):
+        L = "'Line up WE 12.6'"
+        f = [[""] * 4 for _ in range(n + 3)]
+        v = [[""] * 4 for _ in range(n + 3)]
+        f[1][1], f[1][2], f[1][3] = "Rep names", "OFF", "Late to matchs up"
+        v[1] = list(f[1])
+        for r in range(3, n + 3):
+            for c in (2, 3, 4):
+                f[r - 1][c - 1] = "=%s!%s%d" % (L, "ABCD"[c - 1], r + 1)
+        f[n + 2][1] = "Paste without Formula"      # footer: left alone
+        return f, v
+
+    def test_off_by_one_typed_and_blank_go_back(self):
+        f, v = self._tab()
+        f[5][2] = "='Line up WE 12.6'!C6"           # C6 should read C7
+        f[8][3] = "Jorge (Hasans RT)"
+        v[8][3] = "Jorge (Hasans RT)"
+        f[10][1] = ""
+        got = {(x.where, x.kind, x.value) for x in K.check_mirror("Stations", v, f)}
+        self.assertEqual(got, {("C6", "mirror_link", "='Line up WE 12.6'!C7"),
+                               ("D9", "mirror_link", "='Line up WE 12.6'!D10"),
+                               ("B11", "mirror_link", "='Line up WE 12.6'!B12")})
+
+    def test_title_takes_the_line_ups_words(self):
+        f, v = self._tab()
+        src = [[""] * 4 for _ in range(30)]
+        src[2][1], src[2][2], src[2][3] = "Rep names", "OFF", "Late"
+        got = [(x.where, x.value) for x in K.check_mirror("Stations", v, f, src)]
+        self.assertEqual(got, [("D2", "Late")])
+
+    def test_few_links_is_not_a_mirror(self):
+        f, v = self._tab(n=5)
+        f[4][1] = "nonsense"
+        self.assertEqual(K.check_mirror("Stations", v, f), [])

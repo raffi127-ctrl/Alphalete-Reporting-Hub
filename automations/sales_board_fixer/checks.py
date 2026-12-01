@@ -80,6 +80,8 @@ KIND_LABEL = {
     "filter_short": "el filtro/orden no cubre las columnas del rep",
     "lineup_short": "Line Up: la lista de nombres no termina en la fila arriba de TOTALS del Sales Board",
     "lineup_old_week": "Line Up: la lista de nombres lee una semana vieja, no el board en uso",
+    "mirror_link": "Stations: celda que no copia la misma celda de la Line Up",
+    "mirror_header": "Stations: título distinto al de la Line Up",
     "start_date_moved": "Start Date de otro rep (quedó atrás al ordenar)",
     "days_formula": "# Days Worked sin fórmula o apuntando a otra fila",
     "lane_formula_lost": "Lanes: fórmula de un carril borrada o rota",
@@ -771,6 +773,79 @@ def check_lineup_names(tab: str, formulas, boards: Dict[str, Tuple[int, int, int
     return out
 
 
+# --- Stations = a mirror of the Line Up's pool ----------------------------
+
+# ='Line up WE 12.6'!F48 -- one cell of another tab, nothing else
+_CELL_REF = re.compile(r"=\s*(?:'((?:[^']|'')+)'|([A-Za-z0-9_.]+))!\$?([A-Z]+)\$?(\d+)\s*")
+MIRROR_MIN = 20      # this many same-column links: the tab is a mirror, not a stray ref
+
+
+def mirror_pattern(formulas):
+    """(source tab, row offset, columns, first row, last row) when the tab's
+    pool is cell-by-cell links to another tab, same column, one fixed row
+    offset (Stations row 44 = Line Up row 45). None otherwise."""
+    votes = collections.Counter()
+    where = collections.defaultdict(list)
+    for r, row in enumerate(formulas, start=1):
+        for c, f in enumerate(row, start=1):
+            m = _CELL_REF.fullmatch(str(f))
+            if not m or col_index(m.group(3)) != c:
+                continue
+            src = m.group(1).replace("''", "'") if m.group(1) is not None else m.group(2)
+            key = (src, int(m.group(4)) - r)
+            votes[key] += 1
+            where[key].append((r, c))
+    if not votes:
+        return None
+    key, n = votes.most_common(1)[0]
+    if n < MIRROR_MIN:
+        return None
+    cells = where[key]
+    per_col = collections.Counter(c for _, c in cells)
+    cols = sorted(c for c, k in per_col.items() if k >= MIRROR_MIN // 2)
+    rows = [r for r, c in cells if c in cols]
+    return key[0], key[1], cols, min(rows), max(rows)
+
+
+def check_mirror(tab: str, values, formulas, source_values=None) -> List[Finding]:
+    """Raf 2026-12-01 (Loom): Stations' OFF / Terminated / Late / STF ... are
+    the Line Up's, cell by cell, and must just match it. A link one row off
+    (Sydney Agnew twice, the next name lost), a name typed over a link, or a
+    deleted link all show the wrong people on Stations -- the link goes back.
+    The pool's title row too: it takes the Line Up's words ('Late', not
+    'Late to matchs up'). Only the block between the first and last link;
+    the footer under it is left alone."""
+    pat = mirror_pattern(formulas)
+    if not pat:
+        return []
+    src, off, cols, first, last = pat
+    quoted = "'%s'" % src.replace("'", "''")
+    out = []
+    for r in range(first, last + 1):
+        for c in cols:
+            want = "=%s!%s%d" % (quoted, col_letter(c), r + off)
+            have = str(_g(formulas, r, c))
+            if have.replace(" ", "") == want.replace(" ", ""):
+                continue
+            shown = _g(values, r, c)
+            why = ("apuntaba a otra fila (%s)" % have if have.startswith("=")
+                   else "tenía '%s' escrito a mano" % shown if shown.strip()
+                   else "estaba vacía (link borrado)")
+            out.append(Finding("mirror_link", tab, a1(r, c),
+                               "%s: %s" % (KIND_LABEL["mirror_link"], why),
+                               row=r, before=have or shown, after=want, value=want))
+    if source_values is not None and first > 1:
+        r = first - 1
+        for c in cols:
+            mine, theirs = _g(values, r, c), _g(source_values, r + off, c)
+            if (" ".join(mine.split()).lower() != " ".join(theirs.split()).lower()
+                    and theirs.strip() and not str(_g(formulas, r, c)).startswith("=")):
+                out.append(Finding("mirror_header", tab, a1(r, c),
+                                   "%s: '%s' en la Line Up" % (KIND_LABEL["mirror_header"], theirs),
+                                   row=r, before=mine, after=theirs, value=theirs))
+    return out
+
+
 # --- fonts -----------------------------------------------------------------
 
 def check_fonts(tab: str, sheet_id: int, values, fonts, fill_blank: bool = False) -> List[Finding]:
@@ -1431,6 +1506,8 @@ NOTE_LABEL = {
     "lane_extra_lost": "this formula had been deleted or broken",
     "lineup_short": "the name list didn't end on the last rep row of the Sales Board (right above TOTALS)",
     "lineup_old_week": "the name list was reading an old week's board",
+    "mirror_link": "this cell wasn't copying the same cell of the Line Up",
+    "mirror_header": "this title didn't match the Line Up's",
 }
 
 
