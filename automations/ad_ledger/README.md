@@ -88,3 +88,26 @@ but two dates. Shares the Octo run's lock, so the two never open one profile
 at once. A profile open on another computer is skipped, never stopped; the
 next run reads the days it missed. No email address, applicant name or phone
 number is read into a row, a log or a tracked file.
+
+## Applicants that never reach ApplicantStream (2026-12-01)
+
+`intake_watch.py` -- Carlos: "can you send a message to Maddie Buck and I on
+Slack together when something like this happens", after Hawk's 'AT&T Sales
+Representative' (Dallas 75211) took 21 applicants on Indeed and ApplicantStream
+got none.
+
+* Per open ad on the newest block of his tracker it compares Indeed's side
+  ('Ad Ledger' applicants, 'Ad Daily' applies per day) with ApplicantStream's
+  side (the tracker's Ad Pull, the per-day pull in 'Ad Sales Data' AC..AI).
+* **never**: 5+ applicants on Indeed, ad 3+ hours old, pull 0.
+  **stopped**: 5+ applies on Indeed yesterday, pull 0 yesterday and 0 today.
+* It sends nothing -- this Mac has no Slack sign-in. It prints the finished
+  message per broken ad. A scheduled task in Carlos's Claude desktop app
+  (`ad-intake-watch`, 7:45am / 2:45pm / 9:45pm, after each ledger run) runs it,
+  sends each message to the Slack DM between Carlos and Maddie Buck, then calls
+  `--told KEY` so an ad is said once when first seen, once each following day
+  while still broken, and once when it comes back or is closed.
+* Not judged: an ad that is not on the ledger yet (posted since the last
+  ledger run, or its Octo profile is open on another computer), an Indeed read
+  over 10 hours old, a tracker whose Ad Pull column is still loading.
+* State: `output/ad_ledger/intake_watch.json`. Tests: `test_intake_watch.py`.
