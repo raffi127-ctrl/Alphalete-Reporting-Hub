@@ -1700,6 +1700,37 @@ def is_dead_context(exc) -> bool:
     return any(m in msg for m in _DEAD_CONTEXT_MARKERS)
 
 
+def cached_crosstab(view_url: str, crosstab_sheet: str, out_path: Path,
+                    verbose: bool = False) -> Optional[Path]:
+    """Today's cached copy of (view_url, sheet), copied to out_path, or None.
+
+    Never opens a browser. This is the cache-hit half of
+    download_crosstab_patchright, split out so a caller that would otherwise
+    open a Tableau session FIRST and only then find every view cached can ask
+    before it logs in. churn.run did exactly that for every office on Lucy 4:
+    a Chrome launch and an OwnerVille SSO hop (holding the box's OwnerVille
+    lock) per office, to be served two files it already had (lucy-cleanup
+    3.2, 2026-12-01). Off unless METRICS_XTAB_CACHE is set, same as before.
+    """
+    hit = _xtab_cache_lookup(view_url, crosstab_sheet, verbose)
+    if hit is None:
+        return None
+    try:
+        out_path = Path(out_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(hit, out_path)
+        _ledger("crosstab", view_url, crosstab_sheet, cache="hit", extra="")
+        # Judge cache HITS too. The per-office metrics feeds pull one
+        # org-wide view once and serve it to ~20 offices from cache, so
+        # checking only the miss would mean a stale source is heard for
+        # office #1 and silent for the other nineteen — and on a day the
+        # first office is skipped, silent for every one of them.
+        _freshness(out_path, view_url, crosstab_sheet, verbose)
+        return out_path
+    except Exception:
+        return None             # copy failed → caller does a live download
+
+
 def download_crosstab_patchright(
     view_url: str,
     crosstab_sheet: str,
@@ -1734,23 +1765,9 @@ def download_crosstab_patchright(
     # (e.g. drives date fields), so the URL+sheet don't fully determine the output.
     cacheable = pre_export is None
     if cacheable:
-        hit = _xtab_cache_lookup(view_url, crosstab_sheet, verbose)
-        if hit is not None:
-            try:
-                out_path = Path(out_path)
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(hit, out_path)
-                _ledger("crosstab", view_url, crosstab_sheet, cache="hit",
-                        extra="" if cacheable else "pre_export")
-                # Judge cache HITS too. The per-office metrics feeds pull one
-                # org-wide view once and serve it to ~20 offices from cache, so
-                # checking only the miss would mean a stale source is heard for
-                # office #1 and silent for the other nineteen — and on a day the
-                # first office is skipped, silent for every one of them.
-                _freshness(out_path, view_url, crosstab_sheet, verbose)
-                return out_path
-            except Exception:
-                pass            # copy failed → fall through to a live download
+        served = cached_crosstab(view_url, crosstab_sheet, out_path, verbose)
+        if served is not None:
+            return served
 
     MAX_ATTEMPTS = 3
     BACKOFF_S = 3

@@ -490,6 +490,36 @@ OFFICE_TIMEZONES: dict = {
 DEFAULT_TIMEZONE = "America/Chicago"
 
 
+# WHICH LUCY RUNS A D2D OFFICE'S DAILY METRICS, by the office's time zone
+# (lucy-cleanup 2.2 + 6.2, Megan 2026-12-01: "divvy them up ... 100% lean").
+# Only boxes on Raf's OwnerVille login qualify (Tableau signs in through it,
+# and knocks read it): Lucy 1, 3, 4. Lucy 2 is Carlos's. Lucy 1 is the box
+# being lightened. office_onboarding.apply reads this so a NEW office lands on
+# a real box instead of defaulting to Lucy 1. West moves to Lucy 3 together
+# with the existing West offices (card step 2.7,
+# output/lucy-cleanup/apply_metrics_split.py), not before.
+METRICS_BOX_BY_ZONE = {"eastern": "Lucy 4", "central": "Lucy 4", "west": "Lucy 4"}
+_EASTERN_PREFIXES = ("America/New_York", "America/Detroit", "America/Indiana/",
+                     "America/Kentucky/")
+_WEST_PREFIXES = ("America/Denver", "America/Phoenix", "America/Boise",
+                  "America/Los_Angeles")
+
+
+def zone_group(timezone: str) -> str:
+    """'eastern', 'central' or 'west' for an IANA zone (unknown -> central)."""
+    tz = (timezone or "").strip()
+    if tz.startswith(_EASTERN_PREFIXES):
+        return "eastern"
+    if tz.startswith(_WEST_PREFIXES):
+        return "west"
+    return "central"
+
+
+def metrics_box_for(timezone: str) -> str:
+    """The Lucy that runs a D2D office's daily metrics for this time zone."""
+    return METRICS_BOX_BY_ZONE[zone_group(timezone)]
+
+
 
 def _merge_onboarded() -> None:
     if not _ONBOARDED_FILE.exists():

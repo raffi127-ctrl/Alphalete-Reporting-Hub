@@ -28,6 +28,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Optional
 
 from automations.shared import tableau_patchright
 from automations.shared.tableau_patchright import tableau_session
@@ -60,6 +61,37 @@ REPORTS = [
     ("new-internet", "New Internet Churn", ni_pull, ni_fill),
     ("wireless",     "Wireless Churn",     wl_pull, wl_fill),
 ]
+
+# Where each pull module writes when fetch_crosstab gets no out_path. The
+# --skip-download branch below reads the same two names.
+_DEFAULT_CSV = {
+    "new-internet": "new_internet_churn_local_office.csv",
+    "wireless":     "wireless_churn_local_office.csv",
+}
+
+
+def _cached_csv(slug: str, pull_mod) -> Optional[Path]:
+    """Today's saved copy of this view, WITHOUT opening Tableau, or None.
+
+    WHY (lucy-cleanup 3.2, 2026-12-01): Phase 1 used to open a Tableau session
+    first and only then find out both views were cached. On Lucy 4 that is
+    every office after the first: ~40 Chrome launches and OwnerVille SSO hops
+    a morning (each holding the box's OwnerVille lock, >=21s of fixed waits)
+    to be handed two files already on disk. Same two caches, same order, as
+    fetch_crosstab itself checks: the harvest, then the per-box crosstab cache.
+    Any miss or error -> None, and that view is pulled live exactly as before.
+    """
+    out = Path(tempfile.gettempdir()) / _DEFAULT_CSV[slug]
+    if os.environ.get("HARVEST_MODE", "off").strip().lower() == "on":
+        try:
+            from automations.harvest import adapter
+            hit = adapter.try_cache_view(pull_mod.VIEW_URL, pull_mod.WORKSHEET, out)
+            if hit is not None:
+                return Path(hit)
+        except Exception:
+            pass
+    return tableau_patchright.cached_crosstab(
+        pull_mod.VIEW_URL, pull_mod.WORKSHEET, out, verbose=False)
 
 
 def _run_fill_phase(label: str, pull_mod, fill_mod, parsed: dict,
@@ -281,12 +313,24 @@ def main(argv=None) -> int:
             csvs[slug] = default
             print(f"  ✓ {label}: cached {default}")
     else:
-        print("\nPhase 1: one Tableau patchright session, two Crosstab pulls...")
-        with tableau_session(verbose=False) as page:
-            for slug, label, pull_mod, _ in selected:
-                print(f"  → pulling {label}...")
-                csvs[slug] = pull_mod.fetch_crosstab(verbose=False, page=page)
-                print(f"    ✓ {csvs[slug]}")
+        # Saved copies first; a browser only for what is still missing.
+        missing = []
+        for sel in selected:
+            slug, label = sel[0], sel[1]
+            hit = _cached_csv(slug, sel[2])
+            if hit is not None:
+                csvs[slug] = hit
+                print(f"  ✓ {label}: today's saved copy, no Tableau login")
+            else:
+                missing.append(sel)
+        if missing:
+            print(f"\nPhase 1: one Tableau patchright session, "
+                  f"{len(missing)} Crosstab pull(s)...")
+            with tableau_session(verbose=False) as page:
+                for slug, label, pull_mod, _ in missing:
+                    print(f"  → pulling {label}...")
+                    csvs[slug] = pull_mod.fetch_crosstab(verbose=False, page=page)
+                    print(f"    ✓ {csvs[slug]}")
 
     # --- Phase 2: parse + fill each ---
     print("\nPhase 2: fill destination tabs")

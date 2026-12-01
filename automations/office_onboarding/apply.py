@@ -176,8 +176,19 @@ def _schedule_entry(rec: OnboardingRecord, order_hint: float) -> dict:
                   f"Machine {rec.machine()} (view owners)."),
         "_onboarded": True,
     }
-    if rec.machine() != "Lucy 1":
-        entry["machine"] = rec.machine()
+    # ALWAYS name the machine (lucy-cleanup 6.2, 2026-12-01). Leaving it out
+    # meant Lucy 1 by default, and Lucy 1 is the overloaded box. Carlos's
+    # (Lucy 2) family keeps its box; a D2D office goes to the metrics box for
+    # its time zone, picked in office_metrics/offices.py.
+    if rec.machine() == "Lucy 2":
+        entry["machine"] = "Lucy 2"
+    else:
+        from automations.office_metrics import offices as _off
+        tz = _off.OFFICE_TIMEZONES.get(rec.key, _off.DEFAULT_TIMEZONE)
+        entry["machine"] = _off.metrics_box_for(tz)
+        entry["_note"] = entry["_note"].replace(
+            "Machine {} (view owners).".format(rec.machine()),
+            "Machine {} (metrics box for {}).".format(entry["machine"], tz))
     return entry
 
 

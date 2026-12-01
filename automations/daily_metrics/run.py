@@ -396,8 +396,17 @@ def main(argv=None) -> int:
         # scrape, so this can only skip a redundant pull, never change output.
         # Every other metric (incl. the other churn reports elsewhere) stays live.
         # Rollback = delete this env branch. Plan: output/harvest-cutover-plan.md.
-        env = ({**os.environ, "HARVEST_MODE": "on", "HARVEST_VERBOSE": "1"}
-               if slug == "churn" else None)
+        #
+        # SAME-DAY CROSSTAB CACHE for every metric (lucy-cleanup 3.3,
+        # 2026-12-01) -- the one every office_metrics run has used since 7/14.
+        # Without it Canceled Orders and Disconnects each downloaded the same
+        # 60-day Order Log here, and churn logged in to Tableau for views it
+        # already had. A stale cached copy is re-pulled after 20 min
+        # (tableau_patchright._xtab_cache_lookup), same as for the offices.
+        env = {**os.environ,
+               "METRICS_XTAB_CACHE": str(REPO_ROOT / "output" / "metrics_xtab_cache")}
+        if slug == "churn":
+            env.update({"HARVEST_MODE": "on", "HARVEST_VERBOSE": "1"})
         ok, note = _run_one(label, module, base + module_args, env=env)
         results.append((label, ok, note))
         if ok and not module_args:

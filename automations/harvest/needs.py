@@ -250,17 +250,31 @@ def needs_for_report(report_id: str) -> List[DataNeed]:
     return REPORT_NEEDS.get(report_id) or _generated_needs().get(report_id, [])
 
 
-def scheduled_data_needs(target_date: dt.date, cfg=None) -> List[DataNeed]:
+_HERE = object()
+
+
+def scheduled_data_needs(target_date: dt.date, cfg=None,
+                         machine=_HERE) -> List[DataNeed]:
     """The morning harvest list = union of today's scheduled tableau reports'
     DataNeeds, de-duplicated by cache_key. Non-tableau reports declare nothing.
 
-    Reads the SAME registry the orchestrator uses (registry.scheduled_today);
-    machine=None so it unions across both runners (harvest is machine-agnostic).
+    Reads the SAME registry the orchestrator uses (registry.scheduled_today).
     Imports the registry lazily so this module stays browser-free.
+
+    ONLY THIS BOX'S REPORTS by default (lucy-cleanup 3.1, 2026-12-01). The
+    cache is a folder on the machine that pulled it, so a need whose report
+    runs on another Lucy is a pull nobody can read. This used to union every
+    machine (machine=None), and Lucy 1's 4am prime downloaded Rashad's and
+    Aya's two churn views each morning for rashad_metrics / aya_metrics, which
+    run on Lucy 4 -- and slice the all-office views there anyway
+    (offices.CHURN_USE_ALL_OFFICE). Four Tableau pulls a day read by nothing.
+    Pass machine=None for the old all-machine union.
     """
     from automations.day_orchestrator import registry
     cfg = cfg or registry.load_config()
-    todays = registry.scheduled_today(cfg, target_date, machine=None)
+    if machine is _HERE:
+        machine = registry.this_machine()
+    todays = registry.scheduled_today(cfg, target_date, machine=machine)
     needs: List[DataNeed] = []
     for r in todays:
         if r.source_type != "tableau":

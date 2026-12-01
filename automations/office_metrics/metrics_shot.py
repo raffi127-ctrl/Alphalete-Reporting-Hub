@@ -96,6 +96,42 @@ def all_owners() -> list[str]:
     return out
 
 
+def owners_on_this_box(today: "dt.date | None" = None) -> list[str]:
+    """The owners whose metrics run on THIS Lucy today, Raf's first if his
+    daily_metrics runs here. Falls back to all_owners() on any doubt.
+
+    WHY (lucy-cleanup 3.3 + 2.4.5, 2026-12-01): the shot cache is a folder on
+    the box, so the first office on each Lucy used to shoot every owner in the
+    org (~45, up to the 12-minute budget) and the box then posted only its own.
+    Lucy 1 posts Raf's picture alone and was rendering 44 others nobody on
+    Lucy 1 reads. Same login, same cache; just stop shooting other boxes'
+    offices. An office this misses (a hand rerun of a report scheduled on
+    another box) is not lost: own_first() always puts the caller's own owner
+    at the front, and its later runs capture from where this stopped.
+    """
+    import datetime as _dt
+    try:
+        from automations.day_orchestrator import registry
+        from automations.office_metrics import offices as _off
+        today = today or _dt.date.today()
+        here = registry.this_machine()
+        cfg = registry.load_config()
+        ids = {r.report_id for r in registry.scheduled_today(cfg, today,
+                                                             machine=here)}
+        owners = [MAIN_OWNER] if "daily_metrics" in ids else []
+        owners += [_off.OFFICES[k].owner for k in _off.ORDER
+                   if _off.OFFICES[k].report_id in ids]
+        seen, out = set(), []
+        for o in owners:
+            if o and o.lower() not in seen:
+                seen.add(o.lower()); out.append(o)
+        # Nothing scheduled here (a hand rerun routed to a quiet box): [] makes
+        # own_first() shoot just the office that asked.
+        return out
+    except Exception:  # noqa: BLE001 — the old list is always a safe answer
+        return all_owners()
+
+
 def _cache_dir(today: "dt.date | None" = None) -> Path:
     import datetime as _dt
     today = today or _dt.date.today()
@@ -274,7 +310,7 @@ def main(argv=None) -> int:
             else:
                 print("  no cached shot — capturing ALL offices in one session "
                       "(subsequent offices reuse these)", flush=True)
-                got = capture_all(own_first(args.owner, all_owners()),
+                got = capture_all(own_first(args.owner, owners_on_this_box()),
                                   filter_field=args.filter_field,
                                   headless=args.headless, verbose=True,
                                   budget_s=CAPTURE_BUDGET_S)

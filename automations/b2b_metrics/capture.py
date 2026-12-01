@@ -279,6 +279,40 @@ _LINE_CACHE: dict = {}
 
 _CSV_ONCE: dict = {}   # date -> shared ORDERLOG csv (pulled ONCE for the batch)
 
+# ACROSS PROCESSES, not just inside one batch (lucy-cleanup 3.4, 2026-12-01).
+# Lucy 2 runs this file's ~120MB ORDERLOG pull from SIX separate processes each
+# morning (b2b_metrics --all + jamis/luke/sabrina/eveliz/valeria --office), and
+# _CSV_ONCE only lives as long as one of them: on 12/01 the pull ran 9 times
+# between 4:24 and 8:31, ~15 min each, mostly back to back. A run that finds
+# today's file on disk, finished within REUSE_MAX_AGE_S, reads it instead. Kept
+# short on purpose: the 8:30 floor pass exists to get a NEWER extract, so a copy
+# older than this is always pulled again, and one a --require-fresh gate calls
+# behind is deleted so the next run pulls fresh (see _order_lines).
+REUSE_MAX_AGE_S = 30 * 60
+
+
+def _recent_shared(csv: Path):
+    """Minutes since today's shared export finished, if it's reusable, else None."""
+    import time
+    try:
+        st = csv.stat()
+    except OSError:
+        return None
+    age = time.time() - st.st_mtime
+    if st.st_size >= 1000 and 0 <= age < REUSE_MAX_AGE_S:
+        return int(age // 60)
+    return None
+
+
+def _too_old_to_share(csv: Path) -> None:
+    """Make _recent_shared() refuse this file from now on. Never raises."""
+    import time
+    try:
+        old = time.time() - REUSE_MAX_AGE_S - 60
+        os.utime(csv, (old, old))
+    except OSError:
+        pass
+
 
 def _order_lines(o: B2BOffice, out_dir: Path, log=print):
     """The un-pivoted AT&T sales lines for this owner. The ORDERLOG export is the
@@ -292,11 +326,22 @@ def _order_lines(o: B2BOffice, out_dir: Path, log=print):
     today = dt.date.today()
     dkey = today.isoformat()
     csv = _CSV_ONCE.get(dkey)
+    from_disk = False
     if csv is None:
         shared = REPO_ROOT / "output" / "b2b_metrics" / "_shared"
         shared.mkdir(parents=True, exist_ok=True)
         csv = shared / "orderlog_{}.csv".format(dkey)
-        al_run._pull(today, csv, log=log)
+        mins = _recent_shared(csv)
+        if mins is not None:
+            from_disk = True
+            log("  [order-log] reusing today's export another run pulled "
+                "{} min ago (no Tableau pull)".format(mins))
+        else:
+            # Pull to a side file and swap it in whole, so a run reading the
+            # shared file can never see half of a 120MB download.
+            part = shared / "orderlog_{}.part.csv".format(dkey)
+            al_run._pull(today, part, log=log)
+            os.replace(part, csv)
         _CSV_ONCE[dkey] = csv
     else:
         log("  [order-log] reusing this batch's export (pulled once)")
@@ -304,7 +349,15 @@ def _order_lines(o: B2BOffice, out_dir: Path, log=print):
     # DEFER (raise) if --require-fresh and the extract is behind. Runs BEFORE the
     # cache write so payout's re-call re-checks (it reuses the cached CSV, so no
     # re-pull) and both order-log sections defer together.
-    _require_fresh_gate(lines, log=log)
+    try:
+        _require_fresh_gate(lines, log=log)
+    except OrderLogNotFresh:
+        # Behind: age the shared file past REUSE_MAX_AGE_S so the NEXT run
+        # pulls fresh instead of borrowing the same stale copy for half an
+        # hour. Not deleted: payout's re-call in THIS process still reads it
+        # from the same path, exactly as before.
+        _too_old_to_share(csv)
+        raise
     _LINE_CACHE[o.key] = lines
     return lines
 
