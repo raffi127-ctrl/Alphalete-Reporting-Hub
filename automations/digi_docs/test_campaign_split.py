@@ -94,5 +94,44 @@ class Split(unittest.TestCase):
         self.assertIs(run._settings_for(ov, self._c("att"), house), house)
 
 
+
+class CharterBgAfterAdd(unittest.TestCase):
+    """The Background Check box goes on the moment a Spectrum rep is added."""
+
+    def _c(self, kind):
+        import types
+        return types.SimpleNamespace(name="Ann A", campaign_kind=kind)
+
+    def _go(self, kind, *, dry=False, outcome=("started", "Ann A: ok")):
+        from unittest import mock
+        from automations.digi_docs import run as R
+        from automations.obcl_ov_sweep import owner_submit
+        refused = []
+        with mock.patch.object(owner_submit, "start_bg_check",
+                               return_value=outcome) as sb, \
+             mock.patch.object(R, "_refuse",
+                               side_effect=lambda r, line, dry, **k:
+                               r.append(line)):
+            R._start_charter_bg(object(), self._c(kind), refused, dry)
+        return sb, refused
+
+    def test_spectrum_add_ticks_it_on_charter(self):
+        from automations.digi_docs import config as C
+        sb, refused = self._go("spectrum")
+        sb.assert_called_once()
+        self.assertEqual(C.SPECTRUM_CAMPAIGN, sb.call_args.kwargs["campaign"])
+        self.assertEqual([], refused)
+
+    def test_att_and_dry_runs_touch_nothing(self):
+        self.assertFalse(self._go("att")[0].called)
+        self.assertFalse(self._go("spectrum", dry=True)[0].called)
+
+    def test_a_box_that_wont_tick_is_named_not_fatal(self):
+        _sb, refused = self._go("spectrum",
+                                outcome=("refused", "Ann A: would not tick"))
+        self.assertEqual(1, len(refused))
+        self.assertIn("Background Check", refused[0])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -214,6 +214,12 @@ CHARTER_OWNER_SUBMIT_LIVE = True
 # 2026-11-30: "they are directly pulled from their resume so they are
 # correct"). Live with the press above, same OK.
 CHARTER_VERIFY_LIVE = True
+# Charter's Background Check box ("Background Check Started on ...") is ticked
+# by us for every Spectrum rep on Charter, so OwnerVille starts looking for the
+# Sterling result (Megan 2026-11-30: "each time someone is added to charter -
+# that this BG check gets ticked"). Not an attestation -- it starts the check,
+# it says nothing about the result. False = the sweep says WOULD START only.
+CHARTER_BG_START_LIVE = True
 
 # THERE IS NO UID REQUEST GATE, and this note is here so nobody adds one back.
 # A press was written on 2026-11-15 and thrown away the same day: OwnerVille's

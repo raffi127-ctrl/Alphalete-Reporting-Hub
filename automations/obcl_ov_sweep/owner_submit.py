@@ -513,3 +513,55 @@ def verify_contact(page, name: str, *, campaign: str,
         return "refused", f"{matched}: saved, but {', '.join(left)} not " \
                           f"COMPLETED — CHECK BY HAND"
     return "verified", f"{matched}: {', '.join(ticked)} now COMPLETED"
+
+
+# CHARTER'S BACKGROUND CHECK BOX (Megan 2026-11-30: "each time someone is
+# added to charter - that this BG check gets ticked - that let's OV know to
+# start 'scanning' sterling to get a passed result"). One checkbox in the
+# Background Check section; ticked, its label reads "Background Check Started
+# on <date>". Until it is ticked OwnerVille never looks for the Sterling result,
+# so the rep sits red no matter what Sterling says.
+BG_START_BOX = "#background_check_pending_started"
+
+
+def start_bg_check(page, name: str, *, campaign: str,
+                   dry_run: bool = True) -> tuple:
+    """(outcome, detail): 'started' | 'would start' | 'already' | 'refused'.
+
+    Opens the rep's Set Status on `campaign`, ticks the Background Check box
+    when it is not ticked, saves, and confirms on a fresh open that the box
+    reads ticked. An already-ticked box is never clicked -- a second click
+    would un-tick it."""
+    try:
+        modal, matched = ov.open_set_status(page, name, verbose=False,
+                                           campaign=campaign)
+    except Exception as e:                                  # noqa: BLE001
+        return "refused", f"could not open {name}: {type(e).__name__}: {e}"
+    box = modal.locator(BG_START_BOX).first
+    if not box.count():
+        return "refused", f"{matched}: no Background Check box on {campaign}"
+    if _checked(box):
+        return "already", f"{matched}: Background Check already started"
+    if dry_run:
+        return "would start", f"{matched}: would tick Background Check"
+    lab = modal.locator(f"label[for='{BG_START_BOX[1:]}']").first
+    if not _shown(lab if lab.count() else box):
+        head = _section_heading(modal, "BACKGROUND CHECK")
+        if head is not None and head.count():
+            head.click(timeout=6000)
+            page.wait_for_timeout(800)
+    if not _tick(lab if lab.count() else box, box):
+        return "refused", f"{matched}: Background Check box would not tick"
+    try:
+        ov._click_any(modal, "Save Changes", page=page)
+        page.wait_for_timeout(3000)
+        modal2, _ = ov.open_set_status(page, name, verbose=False,
+                                       campaign=campaign)
+        ok = _checked(modal2.locator(BG_START_BOX).first)
+    except Exception as e:                                  # noqa: BLE001
+        return "refused", f"{matched}: Background Check save/confirm " \
+                          f"failed ({type(e).__name__}) — CHECK BY HAND"
+    if not ok:
+        return "refused", f"{matched}: saved, but the Background Check box " \
+                          f"is not ticked — CHECK BY HAND"
+    return "started", f"{matched}: Background Check started"

@@ -129,5 +129,88 @@ class WhoTheSweepPresses(unittest.TestCase):
         self.assertIsInstance(config.CHARTER_VERIFY_LIVE, bool)
 
 
+
+class BackgroundCheckStart(unittest.TestCase):
+    """Megan 2026-11-30: "each time someone is added to charter - that this BG
+    check gets ticked - that let's OV know to start 'scanning' sterling"."""
+
+    def _p(self, **kw):
+        base = dict(charter=True, final_status="Showed Up To CR",
+                    bg_status="Sent", name="X", row=5)
+        base.update(kw)
+        return types.SimpleNamespace(**base)
+
+    def test_every_open_spectrum_row_whatever_sterling_says(self):
+        with mock.patch.object(run.sweep, "no_show", return_value=False):
+            got = run._charter_bg_candidates([
+                self._p(name="sent"), self._p(name="pending",
+                                              bg_status="Taken - Pending"),
+                self._p(name="att", charter=False),
+                self._p(name="quit", final_status="Quit during CR")])
+        self.assertEqual(["sent", "pending"], [p.name for p in got])
+
+    def _run(self, cell, *, live=True, gate=True):
+        people = [self._p(name="Ann A", row=7)]
+        cells = _cells(c4=cell)
+        reps = {"Ann A": cells}
+        with mock.patch.object(run, "match",
+                               return_value=({7: "Ann A"}, [])), \
+             mock.patch.object(config, "CHARTER_BG_START_LIVE", gate), \
+             mock.patch.object(owner_submit, "start_bg_check",
+                               return_value=("started", "Ann A: ok")) as sb:
+            run._charter_bg_start(object(), people, HEADS, reps, live=live)
+        return sb
+
+    def test_a_started_check_opens_nothing(self):
+        self.assertFalse(self._run(DONE).called)
+
+    def test_a_blank_check_gets_ticked_live(self):
+        sb = self._run(BLANK)
+        sb.assert_called_once()
+        self.assertEqual(config.CHARTER_CAMPAIGN, sb.call_args.kwargs["campaign"])
+        self.assertFalse(sb.call_args.kwargs["dry_run"])
+
+    def test_gate_off_or_dry_pass_only_says_would(self):
+        self.assertTrue(self._run(BLANK, gate=False).call_args.kwargs["dry_run"])
+        self.assertTrue(self._run(BLANK, live=False).call_args.kwargs["dry_run"])
+
+
+class StartBgCheckClicks(unittest.TestCase):
+    def _go(self, checked_before, *, dry=False, checked_after=True):
+        modal = mock.MagicMock()
+        modal.locator.return_value.first.count.return_value = 1
+        opens = [(modal, "Ann A"), (modal, "Ann A")]
+        state = iter([checked_before, checked_after])
+        with mock.patch.object(owner_submit.ov, "open_set_status",
+                               side_effect=opens), \
+             mock.patch.object(owner_submit.ov, "_click_any") as save, \
+             mock.patch.object(owner_submit, "_checked",
+                               side_effect=lambda b: next(state)), \
+             mock.patch.object(owner_submit, "_shown", return_value=True), \
+             mock.patch.object(owner_submit, "_tick", return_value=True) as tk:
+            out = owner_submit.start_bg_check(mock.MagicMock(), "Ann A",
+                                              campaign="C", dry_run=dry)
+        return out, tk, save
+
+    def test_already_ticked_is_never_clicked(self):
+        (o, _d), tk, save = self._go(True)
+        self.assertEqual("already", o)
+        self.assertFalse(tk.called or save.called)
+
+    def test_dry_never_clicks(self):
+        (o, _d), tk, save = self._go(False, dry=True)
+        self.assertEqual("would start", o)
+        self.assertFalse(tk.called or save.called)
+
+    def test_live_ticks_saves_and_confirms(self):
+        (o, _d), tk, save = self._go(False)
+        self.assertEqual("started", o)
+        self.assertTrue(tk.called and save.called)
+
+    def test_saved_but_not_ticked_says_check_by_hand(self):
+        (o, d), _tk, _save = self._go(False, checked_after=False)
+        self.assertEqual("refused", o)
+        self.assertIn("CHECK BY HAND", d)
+
 if __name__ == "__main__":
     unittest.main()

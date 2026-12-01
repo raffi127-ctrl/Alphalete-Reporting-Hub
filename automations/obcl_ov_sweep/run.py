@@ -215,6 +215,48 @@ def _charter_candidates(everyone) -> list:
             and "passed" in (p.bg_status or "").lower()]
 
 
+def _charter_bg_candidates(everyone) -> list:
+    """Every Spectrum row still onboarding -- the Background Check box is
+    wanted from the day they land on Charter, whatever Sterling says yet."""
+    return [p for p in everyone
+            if p.charter and not sweep._gone(p.final_status)
+            and not sweep.no_show(p)]
+
+
+def _charter_bg_start(page, people, heads, reps, *, live: bool) -> None:
+    """Tick Charter's Background Check box for anyone whose View Progress
+    cell says it has not started (Megan 2026-11-30: "each time someone is
+    added to charter - that this BG check gets ticked"). Only a NOT-done cell
+    opens a Set Status, so a settled week costs one table read, nothing more.
+    Never raises: a box that will not tick is logged and the pass goes on."""
+    if not people:
+        return
+    from automations.obcl_ov_sweep import owner_submit
+    real = bool(live and config.CHARTER_BG_START_LIVE)
+    hcol = next((i for i, h in enumerate(heads)
+                 if ov_table._h(h).startswith("background check")), None)
+    if hcol is None:
+        print("  CHARTER BG START: no Background Check column on "
+              f"{config.CHARTER_CAMPAIGN} — skipped", flush=True)
+        return
+    matched, _missing = match(people, reps)
+    for p in people:
+        ov_name = matched.get(p.row)
+        if not ov_name:
+            continue                    # not on Charter yet: nothing to tick
+        cells = reps[ov_name]
+        cell = cells[hcol] if hcol < len(cells) else {}
+        if ov_table.cell_done(cell.get("text", ""), cell.get("html", "")):
+            continue
+        try:
+            bo, bd = owner_submit.start_bg_check(
+                page, p.name, campaign=config.CHARTER_CAMPAIGN,
+                dry_run=not real)
+        except Exception as e:                              # noqa: BLE001
+            bo, bd = "refused", f"{p.name}: {type(e).__name__}: {e}"
+        print(f"  CHARTER BG START {bo.upper()}: {bd}", flush=True)
+
+
 def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
     """Owner-submit READY Spectrum reps on the Charter campaign (Megan
     2026-11-30). Returns [(person, "Owner Submit")] for every one OwnerVille
@@ -225,9 +267,12 @@ def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
     REAL only when OWNER_SUBMIT_LIVE and CHARTER_OWNER_SUBMIT_LIVE are both
     True; otherwise a dry walk that says WOULD SUBMIT."""
     cands = _charter_candidates(everyone)
+    bg_cands = _charter_bg_candidates(everyone)
     if only:
         cands = [p for p in cands if p.name.lower() == only.strip().lower()]
-    if not cands:
+        bg_cands = [p for p in bg_cands
+                    if p.name.lower() == only.strip().lower()]
+    if not cands and not bg_cands:
         return []
     from automations.icd_onboarding import sessions as OVA
     from automations.obcl_ov_sweep import owner_submit
@@ -242,6 +287,7 @@ def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
                               log=lambda m: print(m, flush=True)) as page:
         heads, reps, _complete = ov_table.read_table(
             page, campaign=config.CHARTER_CAMPAIGN)
+        _charter_bg_start(page, bg_cands, heads, reps, live=live)
         matched, missing = match(cands, reps)
         for p in missing:
             print(f"  {p.name}: not on {config.CHARTER_CAMPAIGN} — left alone")
@@ -433,7 +479,8 @@ def main(argv=None) -> int:
     if not todo:
         # Nothing to look up — still colour every box by its tick.
         if args.submit and office_key == ALPHALETE_KEY \
-                and _charter_candidates(everyone):
+                and (_charter_candidates(everyone)
+                     or _charter_bg_candidates(everyone)):
             # A Spectrum rep ready for Owner Submit has no AT&T box open, so
             # this branch is exactly where they would otherwise be skipped.
             try:

@@ -981,6 +981,31 @@ def _settings_for(ov, c, settings):
                                campaign=config.SPECTRUM_CAMPAIGN)
 
 
+def _start_charter_bg(page, c, refused, dry) -> None:
+    """Right after a Spectrum rep lands on Charter, tick Charter's Background
+    Check box so OwnerVille starts looking for the Sterling result (Megan
+    2026-11-30: "each time someone is added to charter - that this BG check
+    gets ticked"). AT&T rows and dry runs: nothing. A box that will not tick
+    costs only itself -- named in the summary, and the hourly OBCL sweep
+    (obcl_ov_sweep.run._charter_bg_start) tries again."""
+    if dry or getattr(c, "campaign_kind", "att") != "spectrum":
+        return
+    try:
+        from automations.obcl_ov_sweep import config as swc
+        from automations.obcl_ov_sweep import owner_submit
+        bo, bd = owner_submit.start_bg_check(
+            page, c.name, campaign=config.SPECTRUM_CAMPAIGN,
+            dry_run=not swc.CHARTER_BG_START_LIVE)
+    except Exception as e:                                  # noqa: BLE001
+        bo, bd = "refused", f"{c.name}: {type(e).__name__}: {e}"
+    print(f"  CHARTER BG START {bo.upper()}: {bd}", flush=True)
+    if bo == "refused":
+        _refuse(refused, f"{c.name}: added to Charter, but the Background "
+                         f"Check box was not ticked ({bd.split(': ', 1)[-1]}). "
+                         f"The hourly OBCL sweep will try again.",
+                dry, alert=False)
+
+
 def _add_pass_should_yield(add_list, *, office_key: str = "",
                            dry: bool = False) -> list:
     """Who in this cohort is already DUE a bundle that this machine has not
@@ -1083,6 +1108,8 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                         known_absent=trust and c.name not in retried_add)
                     if outcome in ("added", "dry"):
                         added.append(c.name)
+                    if outcome == "added":
+                        _start_charter_bg(page, c, refused, dry)
                     streak_add.ok()
                 except ov.Refused as e:
                     # SECOND SWEEP: CREATE THE PERSON, THEN ADD THEM (Megan
@@ -1145,6 +1172,8 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                             settings=_settings_for(ov, c, settings))
                         if outcome in ("added", "dry", "exists"):
                             added.append(c.name)
+                        if outcome == "added":
+                            _start_charter_bg(page, c, refused, dry)
                     except ov.Refused as e2:
                         # Created but not addable yet. Say so plainly: the
                         # record now exists, so the five-minute send tick will
