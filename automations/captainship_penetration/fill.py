@@ -178,7 +178,47 @@ def captain_color(slug: str) -> str:
     return BY_KEY[slug].title_bg
 
 
-def style_requests(sheet_id: int, box: dict, n_cols: int, color_hex: str) -> list:
+def title_unmerges(sheet_id: int, title_row: int,
+                   merges: Optional[list]) -> list:
+    """Pure: unmerge EVERY merge that touches the title row, by its own range.
+
+    WHY NOT ONE FIXED RANGE (2026-12-01, Wayne's tab). The daily new-day
+    column is inserted at B, inside the merged title, so the merge grows a
+    column each morning while the unmerge asked for A..n_cols. Sheets refuses
+    a range that covers part of a merge ("You must select all cells in a
+    merged range"), the whole batch is thrown out, and the tab never got its
+    style -- 3 attempts, all the same. Unmerging what is really there can't
+    half-cover anything. With no merge list, the whole row (no end column)
+    is the next-best cover."""
+    if merges is None:
+        return [{"unmergeCells": {"range": {
+            "sheetId": sheet_id, "startRowIndex": title_row - 1,
+            "endRowIndex": title_row}}}]
+    r0 = title_row - 1
+    out = []
+    for m in merges:
+        if m.get("sheetId", sheet_id) != sheet_id:
+            continue
+        if m.get("startRowIndex", 0) <= r0 < m.get("endRowIndex", 0):
+            out.append({"unmergeCells": {"range": dict(m, sheetId=sheet_id)}})
+    return out
+
+
+def sheet_merges(ws) -> Optional[list]:
+    """This tab's merged ranges, or None when they can't be read."""
+    try:
+        meta = _shared._retry(lambda: ws.spreadsheet.fetch_sheet_metadata(
+            {"fields": "sheets(properties(sheetId),merges)"}))
+    except Exception:                                  # noqa: BLE001
+        return None
+    for s in meta.get("sheets", []):
+        if (s.get("properties") or {}).get("sheetId") == ws.id:
+            return s.get("merges", [])
+    return None
+
+
+def style_requests(sheet_id: int, box: dict, n_cols: int, color_hex: str,
+                   merges: Optional[list] = None) -> list:
     """Pure: the formatting for the whole box (Eve 11/26: "more life, borders,
     less cramped, keep each captainship's color"). Re-applied every run, so new
     days and new owners pick it up. Values and the color RULES are untouched;
@@ -204,8 +244,8 @@ def style_requests(sheet_id: int, box: dict, n_cols: int, color_hex: str) -> lis
 
     reqs = []
     if title_row >= 1:
+        reqs += title_unmerges(sheet_id, title_row, merges)
         reqs += [
-            {"unmergeCells": {"range": rng(title_row, title_row)}},
             {"mergeCells": {"range": rng(title_row, title_row),
                             "mergeType": "MERGE_ALL"}},
             fmt(rng(title_row, title_row),
@@ -327,7 +367,8 @@ def style(ws, slug: str, *, logfn=print) -> None:
     sort = sort_request(ws.id, box, min(n_cols, ws.col_count))
     ws.spreadsheet.batch_update({"requests": ([sort] if sort else []) +
                                  style_requests(ws.id, box, n_cols,
-                                                captain_color(slug))})
+                                                captain_color(slug),
+                                                merges=sheet_merges(ws))})
 
 
 def plan(grid: List[List[str]], box: dict, today: dt.date,

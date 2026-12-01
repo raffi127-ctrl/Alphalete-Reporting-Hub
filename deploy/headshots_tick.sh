@@ -35,7 +35,17 @@ export NO_COLOR=1
 export PYTHONPATH="$(pwd)"
 
 LOG_FILE="$LOG_DIR/headshots-tick-$(date +%Y-%m-%d).log"
-"$VENV_PY" -u -m automations.headshots.run "$@" >> "$LOG_FILE" 2>&1
+# HARD CAP: 20 min (2026-12-01). A healthy tick takes a few minutes; run.py
+# already calls a lock held 20+ min hung (_STALE_LOCK_SECONDS), but only the
+# NEXT tick acts on that -- so a stuck run kept Lucy 3's one ownerville
+# session for 38-42 min twice on 11/30, and the knocks fill, /knocks, the
+# knock boards and Rep Knock Threads all skipped behind it. The cap ends it
+# on time. perl alarm = portable timeout (macOS ships no `timeout`); exit 142
+# is SIGALRM.
+HEADSHOTS_CAP_S="${HEADSHOTS_CAP_S:-1200}"
+perl -e 'alarm shift; exec @ARGV' "$HEADSHOTS_CAP_S" \
+    "$VENV_PY" -u -m automations.headshots.run "$@" >> "$LOG_FILE" 2>&1
 ST=$?
+[ $ST -eq 142 ] && echo "[$(date)] headshots tick hit its ${HEADSHOTS_CAP_S}s cap -- ended so it lets go of ownerville" >> "$LOG_FILE"
 [ $ST -ne 0 ] && echo "[$(date)] headshots tick exit=$ST" >> "$LOG_FILE"
 exit $ST

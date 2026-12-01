@@ -143,6 +143,36 @@ class Style(unittest.TestCase):
         border = next(r for r in reqs if "updateBorders" in r)["updateBorders"]
         self.assertEqual(border["range"]["endRowIndex"], 6)   # last owner row
 
+    def test_a_title_merge_that_grew_is_unmerged_whole(self):
+        """Wayne 12/01: the daily insert at B widened the title merge to
+        A1:J1 while the unmerge asked for A1:I1 -> Sheets 400, no style."""
+        b = fill.find_boxes_in(Sheet.COL_A)["penetration"]
+        title_row = b["header_row"] - 1
+        grown = {"sheetId": 7, "startRowIndex": title_row - 1,
+                 "endRowIndex": title_row, "startColumnIndex": 0,
+                 "endColumnIndex": 10}
+        elsewhere = {"sheetId": 7, "startRowIndex": title_row + 3,
+                     "endRowIndex": title_row + 4, "startColumnIndex": 0,
+                     "endColumnIndex": 3}
+        reqs = fill.style_requests(7, b, 8, "#E69138",
+                                   merges=[grown, elsewhere])
+        unmerges = [r["unmergeCells"]["range"] for r in reqs
+                    if "unmergeCells" in r]
+        self.assertEqual(unmerges, [grown])          # its real width, not 8
+        merge = next(r for r in reqs if "mergeCells" in r)["mergeCells"]
+        self.assertEqual(merge["range"]["endColumnIndex"], 8)
+
+    def test_no_merge_list_unmerges_the_whole_title_row(self):
+        b = fill.find_boxes_in(Sheet.COL_A)["penetration"]
+        reqs = fill.style_requests(7, b, 8, "#E69138")
+        rng = next(r for r in reqs if "unmergeCells" in r)["unmergeCells"]["range"]
+        self.assertNotIn("endColumnIndex", rng)
+
+    def test_a_title_row_with_no_merge_asks_for_no_unmerge(self):
+        b = fill.find_boxes_in(Sheet.COL_A)["penetration"]
+        reqs = fill.style_requests(7, b, 8, "#E69138", merges=[])
+        self.assertFalse([r for r in reqs if "unmergeCells" in r])
+
     def test_every_captain_has_a_color(self):
         from automations.captainship_penetration import core
         for k in core.CAPTAIN_OWNER:
