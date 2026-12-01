@@ -77,12 +77,12 @@ def _search(page, tok: str, q: str) -> Tuple[List[Tuple[str, str]], str]:
 
 def _typed_by_day(book_id: str, tab: str, upto: dt.date) -> Dict[dt.date, Set[str]]:
     """{day: names typed that day} for the 4 weeks before `upto` (one read)."""
-    from automations.recruiting_report.fill import open_by_key
-    sh = open_by_key(book_id)
-    ws = next((w for w in sh.worksheets() if w.title.strip().lower() == tab.strip().lower()), None)
+    from automations.recruiting_report.fill import _retry, open_by_key   # 12/1: Lucy 3 hit the read quota
+    sh = _retry(open_by_key, book_id)
+    ws = next((w for w in _retry(sh.worksheets) if w.title.strip().lower() == tab.strip().lower()), None)
     if ws is None:                       # renamed / removed since the roster was built
         return {}
-    grid = ws.get_all_values(value_render_option="UNFORMATTED_VALUE")
+    grid = _retry(ws.get_all_values, value_render_option="UNFORMATTED_VALUE")
     head = [ck._norm(h) for h in grid[0]] if grid else []
     if "date 1st rd" not in head or "full name" not in head:
         return {}
