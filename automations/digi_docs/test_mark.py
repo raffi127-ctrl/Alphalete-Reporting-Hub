@@ -31,7 +31,7 @@ def _cand(name, row, col=13):
 
 
 def _painted_rows(ws):
-    return [r["repeatCell"]["range"]["startRowIndex"] + 1
+    return [r["updateCells"]["start"]["rowIndex"] + 1
             for body in ws.requests for r in body["requests"]]
 
 
@@ -62,6 +62,25 @@ class TintFollowsThePerson(unittest.TestCase):
         mark.tint(ws, [_cand("Leo Fan", 42)], dry_run=False)
         self.assertEqual([42], _painted_rows(ws),
                          "a failed re-read must not cost the mark entirely")
+
+
+class TintLandsOnFilteredRows(unittest.TestCase):
+    """2026-11-30: Google silently skips repeatCell on rows the tab's filter
+    hides, so a send to someone filtered out never went green. updateCells
+    lands either way -- and it must still never write the checkbox."""
+
+    def test_tint_is_updatecells_colour_only(self):
+        ws = _WS()
+        ws.get_all_values = lambda: (_ for _ in ()).throw(RuntimeError("x"))
+        mark.tint(ws, [_cand("Leo Fan", 42)], dry_run=False)
+        req = ws.requests[0]["requests"][0]
+        self.assertNotIn("repeatCell", req)
+        uc = req["updateCells"]
+        self.assertEqual(uc["start"], {"sheetId": 0, "rowIndex": 41,
+                                       "columnIndex": 12})
+        self.assertEqual(uc["fields"], "userEnteredFormat.backgroundColor")
+        self.assertNotIn("userEnteredValue", uc["rows"][0]["values"][0],
+                         "the checkbox is a person's to tick")
 
 
 if __name__ == "__main__":

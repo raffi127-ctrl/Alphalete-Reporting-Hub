@@ -102,17 +102,20 @@ def tint(worksheet, cands: List, *, dry_run: bool = True, color=None) -> int:
 
     assert config.TINT_CELL_ONLY and not config.TINT_THE_NAME
     assert config.NEVER_WRITE_CHECKBOX
+    # updateCells, NOT repeatCell (2026-11-30): Google silently SKIPS
+    # repeatCell on rows the tab's filter hides -- the request succeeds and the
+    # cell keeps its old colour. The team filters this tab (11.30 sat filtered
+    # to Spectrum all evening), so a send to anyone filtered out never went
+    # green. updateCells lands whether the row is showing or not
+    # (blueink_docs.mark and headshots.sheet_log, same day).
     requests = [{
-        "repeatCell": {
-            "range": {
-                "sheetId": worksheet.id,
-                "startRowIndex": c.row - 1, "endRowIndex": c.row,
-                "startColumnIndex": c.digi_col - 1, "endColumnIndex": c.digi_col,
-            },
+        "updateCells": {
+            "start": {"sheetId": worksheet.id, "rowIndex": c.row - 1,
+                      "columnIndex": c.digi_col - 1},
             # backgroundColor ONLY. Not userEnteredValue -- writing a value here
             # is what would tick the checkbox somebody else owns.
-            "cell": {"userEnteredFormat": {
-                "backgroundColor": color or LIGHT_GREEN}},
+            "rows": [{"values": [{"userEnteredFormat": {
+                "backgroundColor": color or LIGHT_GREEN}}]}],
             "fields": "userEnteredFormat.backgroundColor",
         }
     } for c in cells]
