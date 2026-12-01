@@ -47,6 +47,11 @@ def _num(score):
 
 
 def _when(ts: str) -> dt.datetime | None:
+    """The bot's ts is ISO text ('2026-11-18T15:14:...'); a bare epoch also works."""
+    try:
+        return dt.datetime.fromisoformat((ts or "")[:19])
+    except ValueError:
+        pass
     try:
         return dt.datetime.fromtimestamp(float(ts), CT)
     except (TypeError, ValueError):
