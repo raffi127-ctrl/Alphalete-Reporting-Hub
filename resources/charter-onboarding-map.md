@@ -115,6 +115,36 @@ Learned along the way:
   - So a batch needs each page looked at to pick the **photo ID**: driver's license, state ID or passport. Never the SS card or birth certificate.
 - Reps who send their own use any subject ("Form of id", "<Name> documents", "Social Security", blank) and send phone photos (JPEG/PNG/HEIC). Some attach 2-3 images in one email.
 
+**Update, same night: the batches are CamScanner LINKS, not attachments.**
+- Two emails reached reception with no attachment, just a `link.camscanner.com/...` link:
+  - Alisson's "IDS 11-30-26.pdf" at 5:37pm (26 pages)
+  - Megan's "CamScanner 11-30-26 11.58.pdf" at 6:14pm (34 pages)
+  - Search reception for `camscanner`, never just `has:attachment`.
+- Open the link, then **Download → PDF**. That gives a multi-page PDF, one or more people per page.
+  - Some pages hold the SS card AND the license.
+  - Crop to just the photo ID (driver's license, state ID, or passport). Turn sideways scans upright.
+  - Upload it to the **Government ID** row (row 3, "JPEG or Image").
+- 11/30 result:
+  - A teammate did Rayner, Andre, Trenton and Daniel by hand while this was running. Re-check the row right before each upload.
+  - Claude did Charlie, Stephanie, Hailey, Katelin, Maliak and Madysen.
+  - All 16 Spectrum reps' Government ID went green.
+- Then ticked `D2D OBCL 11.30`'s Spectrum columns from OwnerVille: 115 boxes, ticks only, before-values in `output/obcl-spectrum-ticks-*.json`.
+
+**Later the same night (Megan's asks):**
+- **Green/red like AT&T.** 4 conditional-format rules on `D2D OBCL 11.30`, Spectrum rows only (`$G="Spectrum"`):
+  - Columns Q and S:AA show green `#D9EAD3` with a green check when TRUE, red `#F4CCCC` with a red check when FALSE.
+  - AT&T rows still get the sweep's static paint.
+- **Final Status → "Owner submitted"** once a Spectrum rep's Owner Submit is ticked (Charter "Review in Progress"/"Approved"). Only from Showed Up To CR / blank / Pending on OV / Needs BlueInk / Waiting on BGC.
+- **Headshot on Charter:** the Slack headshot bot uploads to RES-AT&T only. To copy it over:
+  1. Open the rep's RES-AT&T Set Status; the Photo row's "Uploaded" link returns the PNG itself.
+  2. Fetch it in the page.
+  3. Put it on the Charter Photo row's `input.uploadDocBtn`, then Save Changes.
+  - Done 11/30 for Hailey and Katelin. A teammate did Madysen. Stephanie has no headshot anywhere yet.
+- **Switching a rep to Spectrum** (Maibeth Labanino, 11/30):
+  1. On Charter: Add Sales Rep → pick the name → Add. She came over with her 4B doc and photo already green.
+  2. Upload ID (cropped from the batch) and her Sterling report.
+  - Her OBCL Owner Submit tick and "Owner submitted" are from her AT&T submit. Charter still needs its own.
+
 ## Things AT&T never showed us
 
 - **Charter can REJECT a submit.** Yashica Brown (11/25 class) has Owner Submit
@@ -137,13 +167,26 @@ Learned along the way:
 | OBCL sweep (`ov_table.py`) | Charter rows painted grey "doesn't apply" | read Charter's own columns |
 | Who is Charter | `config.CHARTER_CLASSROOMS`, one week at a time | same (ask Megan each week which classrooms) |
 
-## Two-campaign OBCL (built 2026-11-30, tab "LUCY OBCL TEMP")
+## Two-campaign OBCL (live 2026-11-30)
 
-Raf's workbook `1Ez-mbROADd5aCWbLak6kQkNapb-BEk9W81n2ln6DVB4`, tab
-**LUCY OBCL TEMP** (gid 48463234). This is not a "D2D OBCL <date>" tab, so no
-automation reads it yet.
+Raf's workbook `1Ez-mbROADd5aCWbLak6kQkNapb-BEk9W81n2ln6DVB4`. It was designed on the
+"LUCY OBCL TEMP" tab, which no longer exists, and applied to **D2D OBCL 11.30**, the rolling
+**D2D OBCL** stack, **OBCL - Funnel 2 (Tiff)** and **OBCL - Funnel 3 (Maria)**.
+They were changed by inserting columns only; each tab was diffed before and after
+(backups are in `output/obcl-backups/`, which hold personal info and stay out of git).
 
-- **Campaign** (column H) is a dropdown: Spectrum or AT&T. Spectrum shows hunter green, AT&T shows blue.
+- **Header row of a current chart** (34 columns): # · 2ND Round Interviewer · Start Time · Name ·
+  Last Name · Classroom · **Campaign** · Contact Added · Email · Phone · Location · Final
+  Status · BG Status · Digi Docs · Onboarding Quizzes · Blue Ink · Headshot Photo · UID
+  Request · 4B Compliance · ID Uploaded · BG Report Uploaded · Privacy Notice Signed · Phone
+  Verify · Email Verify · Charter D2D Course · Data Security Course · Owner Submit · Logged
+  into Telemapper · Logged into Skool · Logged into Slack · Upline Slack Made · In Saraplus ·
+  Added to APEX · Friday Confirmation.
+- **"BG Status" is the header now, by choice** (Megan: "I want the headers to just match
+  including the shortened BG status one"). `obcl_charts` gives it to readers asking for
+  "BG Status : Last Checked", and the Saturday roll call accepts it too.
+- **The funnel tabs keep "Trainer"** where 11.30 has "Start Time", because those cells hold trainer names.
+- **Campaign** (column G) is a dropdown: Spectrum or AT&T. Spectrum shows hunter green, AT&T shows blue.
 - **Spectrum-only columns** (S–Z, hunter green headers): 4B Compliance (Charter's own signed digital doc), ID Uploaded, BG Report Uploaded,
   Privacy Notice Signed, Phone Verify, Email Verify, Charter D2D Course,
   Data Security Course.
@@ -153,6 +196,8 @@ automation reads it yet.
   to APEX, Friday Confirmation.
 - **Steps that don't apply:** conditional formatting paints them solid dark grey (#666666),
   with the checkbox drawn in that same grey so it can't be seen.
-- **Before this becomes the weekly tab:** header M was renamed to "BG Status".
-  bg_check_sync and the sweep look for "BG Status : Last Checked", so put that name back.
-  The OBCL sweep doesn't read Campaign or the Spectrum columns yet.
+- **Who is Spectrum:** the row's Campaign cell (`sweep._charter`). The hand-kept
+  `CHARTER_CLASSROOMS` list now only decides when Campaign is blank. On 11/30, Tiffani, Bas and MJ
+  were Spectrum; upcoming charts are left blank for someone to pick.
+- **The hourly OBCL text** (`snapshot.py`) sends one ✅ line per campaign, and one picture per
+  group and campaign, each showing only that campaign's boxes.
