@@ -162,7 +162,7 @@ def board_rows(summary: List[dict]) -> List[dict]:
 
 
 # --- picture ------------------------------------------------------------------
-W = 1340
+W = 1435
 PAD = 24
 ROW_H = 40
 HEAD_H = 92
@@ -208,7 +208,8 @@ def _font(size: int, bold: bool = False):
 BREAK_COL = "Longest Break (min)"
 # (header, summary key, width)
 COLS = [
-    ("Rep", "Rep", 290), ("Doors", "Doors", 80), ("Assigned", "Assigned Houses", 100),
+    ("Rep", "Rep", 290), ("Doors", "Doors", 80),
+    ("Talk-To's", pull.TALK_TO_COL, 95), ("Assigned", "Assigned Houses", 100),
     ("Not Home", "Not Home", 100), ("Not Int.", "Not Interested", 90),
     ("Pres.", "Presentation (No Sale)", 75), ("Follow Up", "Follow Up", 100),
     ("Sold", "Sold", 70), ("First", "First Door", 100), ("Last", "Last Door", 100),
@@ -222,6 +223,7 @@ def render(rows: List[dict], title_sub: str, out: Path) -> Path:
     tot_doors = sum(r["Doors"] for r in knocked)
     tot_sold = sum(r["Sold"] + r.get("Mobile Sold", 0) for r in knocked)
     tot_pres = sum(r["Presentation (No Sale)"] for r in knocked)
+    tot_tt = sum(r.get(pull.TALK_TO_COL, 0) for r in knocked)
     firsts = [r["First Door"] for r in knocked if r["First Door"]]
 
     def mins(c):
@@ -237,7 +239,7 @@ def render(rows: List[dict], title_sub: str, out: Path) -> Path:
     d.text((PAD, 56), title_sub, font=_font(18), fill=(205, 220, 238))
     y = HEAD_H
     tiles = [("Reps knocking", str(len(knocked))), ("Doors", str(tot_doors)),
-             ("Presentations", str(tot_pres)), ("Sold", str(tot_sold)),
+             ("Talk-To's", str(tot_tt)), ("Presentations", str(tot_pres)), ("Sold", str(tot_sold)),
              ("First door", first)]
     tw = (W - 2 * PAD) // len(tiles)
     for i, (label, val) in enumerate(tiles):
@@ -265,7 +267,7 @@ def render(rows: List[dict], title_sub: str, out: Path) -> Path:
             if idle and key not in ("Rep", "Assigned Houses"):
                 val = "—" if key == "Doors" else ""
             txt = str(val)
-            f = _font(16, key in ("Rep", "Doors"))
+            f = _font(16, key in ("Rep", "Doors", pull.TALK_TO_COL))
             col = MUTED if idle else INK
             if key == "Sold" and not idle and (r["Sold"] or r.get("Mobile Sold")):
                 d.rectangle([x - 8, y + 4, x + cw - 16, y + ROW_H - 4], fill=GREEN_BG)
@@ -298,9 +300,10 @@ def text_caption(slot: Slot, day: dt.date, rows: List[dict]) -> str:
     """Plain words (no Slack markup, no sheet link -- not everyone in the chat
     can open the sheet)."""
     knocked = [r for r in rows if r["Doors"]]
-    return ("Spectrum Knocks · %s · %s %s — %d reps, %d doors, %d sold"
+    return ("Spectrum Knocks · %s · %s %s — %d reps, %d doors, %d talk-to's, %d sold"
             % (slot.label, day.strftime("%a"), _md(day), len(knocked),
                sum(r["Doors"] for r in knocked),
+               sum(r.get(pull.TALK_TO_COL, 0) for r in knocked),
                sum(r["Sold"] + r.get("Mobile Sold", 0) for r in knocked)))
 
 
@@ -377,9 +380,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         return pngs[s.label]
 
     def caption(s: Slot, link: bool = True) -> str:
-        head = ("*Spectrum Knocks · %s · %s %s* — %d reps, %d doors, %d sold"
+        head = ("*Spectrum Knocks · %s · %s %s* — %d reps, %d doors, %d talk-to's, %d sold"
                 % (s.label, day.strftime("%a"), _md(day), len(knocked),
                    sum(r["Doors"] for r in knocked),
+                   sum(r.get(pull.TALK_TO_COL, 0) for r in knocked),
                    sum(r["Sold"] + r.get("Mobile Sold", 0) for r in knocked)))
         return head + ("\nFull sheet: <%s|Spectrum Knocks tab>" % SHEET_URL if link else "")
 

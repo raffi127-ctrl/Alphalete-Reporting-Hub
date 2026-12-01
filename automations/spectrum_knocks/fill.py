@@ -41,7 +41,7 @@ TZ = "America/Chicago"
 LIVE_FROM_HOUR = 9
 
 BREAK_COL = f"Breaks ({pull.BREAK_MINUTES}+ min)"
-HEADER = (["Date", "Rep", "Doors", "Assigned Houses"] + pull.COLUMNS
+HEADER = (["Date", "Rep", "Doors", pull.TALK_TO_COL, "Assigned Houses"] + pull.COLUMNS
           + ["First Door", "Last Door", "Hours Knocking", BREAK_COL,
              "Longest Break (min)"])
 
@@ -218,7 +218,7 @@ def _style(sh, ws, header, body, date_i, end_row) -> None:
                 "fields": "userEnteredFormat.numberFormat"}})
 
     # Rep names left-aligned and bold; Doors bold.
-    for name in ("rep", "doors"):
+    for name in ("rep", "doors", _norm(pull.TALK_TO_COL)):
         if name in lab:
             c = lab.index(name)
             fmt = {"textFormat": {"bold": True}}

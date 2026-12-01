@@ -43,7 +43,18 @@ class Summarize(unittest.TestCase):
         self.assertEqual((aric["Not Home"], aric["Sold"], aric["Other"]), (1, 1, 1))
         self.assertEqual((aric["First Door"], aric["Last Door"]), ("12:00 PM", "1:00 PM"))
         self.assertEqual(aric["Longest Break (min)"], 55)
+        self.assertEqual(aric["Total Talk-To's"], 1)       # Sold yes; Not Home/Unoccupied no
         self.assertEqual(out[1]["Doors"], 0)
+
+    def test_talk_tos_are_everyone_who_answered(self):
+        res = ["Not Home", "Not Home 2nd Attempt", "Not Interested", "Follow Up",
+               "Presentation - No Sale", "Sold", "Mobile Sold", "Unoccupied"]
+        rows = [{"rep": "A", "result": r, "time": "11/17/2026 12:%02d PM" % i}
+                for i, r in enumerate(res)]
+        line = pull.summarize(rows, {"1": "A"})[0]
+        self.assertEqual((line["Doors"], line["Total Talk-To's"]), (8, 5))
+        hdr = fill.build_rows(dt.date(2026, 11, 17), [line], fill.HEADER)[0]
+        self.assertEqual(hdr[fill.HEADER.index("Total Talk-To's")], 5)
 
     def test_rows_skip_reps_without_doors(self):
         summary = pull.summarize(
@@ -86,11 +97,11 @@ class BoardSlots(unittest.TestCase):
         self.assertEqual([r["Rep"] for r in self.b.board_rows(summ)], ["D", "A", "B"])
 
     def test_text_caption_is_plain_words(self):
-        rows = [{"Rep": "A", "Doors": 30, "Sold": 2, "Mobile Sold": 1},
+        rows = [{"Rep": "A", "Doors": 30, "Total Talk-To's": 12, "Sold": 2, "Mobile Sold": 1},
                 {"Rep": "B", "Doors": 0, "Sold": 0}]
         cap = self.b.text_caption(next(x for x in self.b.SLOTS if x.hour == 17), dt.date(2026, 11, 18), rows)
         self.assertEqual(cap, "Spectrum Knocks · Money Lap · Wed 11/18 — "
-                              "1 reps, 30 doors, 3 sold")
+                              "1 reps, 30 doors, 12 talk-to's, 3 sold")
         self.assertNotIn("*", cap)
         self.assertNotIn("http", cap)
 

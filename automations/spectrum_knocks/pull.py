@@ -69,6 +69,12 @@ CATEGORY = {
     "Sold": "Sold",
     "Mobile Sold": "Mobile Sold",
 }
+# A talk-to = someone came to the door (JD 2026-12-01: "total talk tos").
+# Same idea as OwnerVille's "Total Talk to" (Not Interested + Presentation +
+# Come Back + Sale + DNK): everything but Not Home and Other (Unoccupied…).
+TALK_TO = ("Not Interested", "Presentation (No Sale)", "Follow Up", "Sold",
+           "Mobile Sold")
+TALK_TO_COL = "Total Talk-To's"
 COLUMNS = ["Not Home", "Not Interested", "Presentation (No Sale)", "Follow Up",
            "Sold", "Mobile Sold", "Other"]
 
@@ -190,12 +196,13 @@ def summarize(rows: List[dict], all_reps: Dict[str, str],
     out = []
     for name in sorted(set(all_reps.values()) | set(by_rep)):
         mine = sorted(by_rep.get(name, []), key=lambda d: _t(d["time"]))
-        line = {"Rep": name, "Doors": len(mine),
+        line = {"Rep": name, "Doors": len(mine), TALK_TO_COL: 0,
                 "Assigned Houses": assigned.get(name, "")}
         for col in COLUMNS:
             line[col] = 0
         for d in mine:
             line[CATEGORY.get(d["result"], "Other")] += 1
+        line[TALK_TO_COL] = sum(line[c] for c in TALK_TO)
         times = [_t(d["time"]) for d in mine]
         gaps = [(b - a).total_seconds() / 60 for a, b in zip(times, times[1:])]
         breaks = [g for g in gaps if g >= BREAK_MINUTES]
