@@ -1,19 +1,19 @@
 """One-off READ-ONLY AppStream probe, run on Lucy 3 (its login stays signed in).
 
-Answers two open questions on the project card, and writes the answers to
-tabs on the TEST COPY (never the real ARS workbooks):
+Answers open questions on the project card, and writes the answers to tabs
+on the TEST COPY (never the real ARS workbooks):
 
-  "Probe - offices"  (card step 4.7.5) AppStream's own office list (the office
-      switcher's list: id + owner + company) and, for every ARS tab with no
-      office id yet, each candidate office PROVEN on a real day: how many of
+  "Probe - office proof"  (card step 4.7.5) for every ARS tab with no office
+      id yet: each lead (another Hub list's id, or AppStream's office search)
+      PROVEN on a real day -- the tab's latest day with 5+ typed: how many of
       the people who showed up in that office's calendar are typed on that tab
       the same day. A name match alone is never taken as proof.
   "Probe - ads"      (card step 3.9.5) Raf's (11280) Retention Details list
       behind "First Interviews Showed Up", every column as AppStream shows it,
       for the days asked -- to find which columns carry the ad and the rating.
 
-    python -m automations.interviewer_retention.lucy_probe --proof-day 2026-11-24 \\
-        --ads-from 2026-11-23 --ads-through 2026-11-28
+    python -m automations.interviewer_retention.lucy_probe            # office ids only
+    python -m automations.interviewer_retention.lucy_probe --ads      # + Raf's ad/rating list
 """
 from __future__ import annotations
 
@@ -36,18 +36,71 @@ from automations.interviewer_retention import offices as of
 from automations.interviewer_retention import read as rd
 from automations.interviewer_retention import write as wr
 
-# two lists disagree on these, or they never matched by name (card 4.7.5)
-ALWAYS_PROVE = {"Raf Hidalgo 2nd funnel": ["23965", "24065"], "Raf Hidalgo 3rd Funnel": ["24065", "23965"],
-                "Algemar Kennel": ["23965"]}
+# Card 4.7.5, round 2 (11/30): ids other Hub lists give for the tabs still
+# without one. A list is a lead, never proof: each is PROVEN on a real day.
+CANDIDATES = {
+    "Calvin Ribero": ["22162"],          # first_to_second_below_mark/owner-office-ids.json
+    "Emiliano Villagrana": ["22001"],    # 'Milly Villagrana', Vincere Marketing (focus office mapping)
+    "Miguel Zaragoza": ["24145"],        # office-mapping.json; #24145-nobilis-marketing-group channel
+    "Nii Teiko": ["23275"],              # 'Nii Tagoe' in AppStream (owner-tab-aliases.json)
+    "Omar Mohammad": ["24232"],          # omar_daily_update; #24232-kalkan-marketing channel
+}
+# No list has an id for these: type the name into AppStream's office search.
+SEARCH = {"David Robinson": ["Robinson", "Iverson"],   # Slack note: 'Dana Iverson's office'
+          "Nicolás Luján": ["Lujan", "Luján"], "GC": [], "SANSKRITI JAIN": ["Jain"]}
+SKIP = {"Raf Hidalgo 2nd funnel"}        # retired: 23965 is now Algemar Kennel El Paso (ad_photo_threads config)
 
-_OFFICES_JS = r"""() => {
-  if (typeof jQuery === 'undefined') return null;
-  const inst = jQuery('#searchMC').autocomplete('instance');
-  if (!inst) return null;
-  const src = inst.options.source;
-  if (!Array.isArray(src)) return 'not-a-list';
-  return src.map(it => (it && typeof it === 'object') ? String(it.label ?? it.value ?? it.id ?? '') : String(it ?? ''));
+_SEARCH_JS = r"""async (q) => {
+  const el = document.querySelector('#searchMC');
+  if (!el || typeof jQuery === 'undefined') return {error: el ? 'no jQuery' : 'no #searchMC on this page'};
+  jQuery(el).val(q);
+  try { jQuery(el).autocomplete('search', q); } catch (e) { return {error: String(e)}; }
+  for (let i = 0; i < 30; i++) {
+    await new Promise(r => setTimeout(r, 300));
+    const items = [...document.querySelectorAll('ul.ui-autocomplete li')].filter(li => li.offsetParent !== null);
+    if (items.length) return {items: items.map(li => li.innerText)};
+  }
+  return {items: []};
 }"""
+
+
+def _search(page, tok: str, q: str) -> Tuple[List[Tuple[str, str]], str]:
+    """AppStream's office search for `q` -> [(office id, owner / company)], note."""
+    page.goto(f"https://www.applicantstream.com/index.cfm?p=104&rqst={tok}")
+    page.wait_for_load_state("networkidle")
+    got = page.evaluate(_SEARCH_JS, q) or {}
+    if got.get("error"):
+        return [], got["error"]
+    raw = got.get("items") or []
+    return _parse_offices(raw), f"{len(raw)} shown: " + " / ".join(" ".join(x.split()) for x in raw)[:300]
+
+
+def _typed_by_day(book_id: str, tab: str, upto: dt.date) -> Dict[dt.date, Set[str]]:
+    """{day: names typed that day} for the 4 weeks before `upto` (one read)."""
+    from automations.recruiting_report.fill import open_by_key
+    sh = open_by_key(book_id)
+    ws = next((w for w in sh.worksheets() if w.title.strip().lower() == tab.strip().lower()), None)
+    if ws is None:                       # renamed / removed since the roster was built
+        return {}
+    grid = ws.get_all_values(value_render_option="UNFORMATTED_VALUE")
+    head = [ck._norm(h) for h in grid[0]] if grid else []
+    if "date 1st rd" not in head or "full name" not in head:
+        return {}
+    c1, cn = head.index("date 1st rd"), head.index("full name")
+    out: Dict[dt.date, Set[str]] = {}
+    for r in grid[1:]:
+        d = ck._date(r[c1]) if c1 < len(r) else None
+        if d and upto - dt.timedelta(days=28) <= d <= upto and cn < len(r) and str(r[cn]).strip():
+            out.setdefault(d, set()).add(fc._key(str(r[cn])))
+    return out
+
+
+def _proof_day(typed: Dict[dt.date, Set[str]]) -> dt.date | None:
+    """The latest day with 5+ typed, else the busiest day; None if nothing typed."""
+    if not typed:
+        return None
+    busy = [d for d, v in typed.items() if len(v) >= 5]
+    return max(busy) if busy else max(typed, key=lambda d: (len(typed[d]), d))
 
 
 def _write(tab: str, rows: List[List]) -> None:
@@ -78,29 +131,6 @@ def _parse_offices(raw: List[str]) -> List[Tuple[str, str]]:
     return out
 
 
-def _candidates(tab: str, offices: List[Tuple[str, str]]) -> List[str]:
-    want = fc._key(tab).split()
-    want = [w for w in want if w not in ("new", "funnel", "2nd", "3rd")]
-    hits = []
-    for oid, label in offices:
-        have = set(fc._key(label).split())
-        near = lambda w: w in have or any(len(w) >= 4 and x[:4] == w[:4] for x in have)  # noqa: E731
-        if want and want[0] in have and (len(want) == 1 or any(near(w) for w in want[1:])):
-            hits.append(oid)
-    return list(dict.fromkeys(hits))[:3]
-
-
-def _typed(book_id: str, tab: str, day: dt.date) -> Set[str]:
-    from automations.recruiting_report.fill import open_by_key
-    grid = open_by_key(book_id).worksheet(tab).get_all_values(value_render_option="UNFORMATTED_VALUE")
-    head = [ck._norm(h) for h in grid[0]] if grid else []
-    if "date 1st rd" not in head or "full name" not in head:
-        return set()
-    c1, cn = head.index("date 1st rd"), head.index("full name")
-    return {fc._key(str(r[cn])) for r in grid[1:]
-            if c1 < len(r) and cn < len(r) and ck._date(r[c1]) == day and str(r[cn]).strip()}
-
-
 def _showed(page, tok: str, office: str, day: dt.date) -> Set[str]:
     page.goto(f"https://www.applicantstream.com/index.cfm?p=104&rqst={tok}&newOfficeId={office}")
     page.wait_for_load_state("networkidle")
@@ -112,12 +142,11 @@ def _showed(page, tok: str, office: str, day: dt.date) -> Set[str]:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="interviewer_retention.lucy_probe")
-    ap.add_argument("--proof-day", default="2026-11-24")
+    ap.add_argument("--ads", action="store_true", help="also dump Raf's ad/rating list (done 11/29)")
     ap.add_argument("--ads-office", default="11280")
     ap.add_argument("--ads-from", default="2026-11-23")
     ap.add_argument("--ads-through", default="2026-11-28")
     a = ap.parse_args(argv)
-    proof_day = dt.date.fromisoformat(a.proof_day)
     from automations.applicant_tracker import applicantstream as A
     from automations.first_to_second_below_mark.ars_reports import ARS_WORKBOOKS
     from automations.linkedin_2nd_round_contacts.run import _READ_TABLE, _count
@@ -126,33 +155,44 @@ def main(argv=None) -> int:
     from automations.sms_thread_dump import run as dump
 
     roster = json.loads(of.ROSTER_FILE.read_text(encoding="utf-8"))
-    targets = [r for r in roster if not r["office_id"] or r["tab"].strip() in ALWAYS_PROVE]
-    proof = [["ARS tab", "Workbook", "Candidate office", "AppStream owner / company",
-              f"Typed on {proof_day:%m/%d}", "Showed up in AppStream", "Same people"]]
+    targets = [r for r in roster if not r["office_id"] and r["tab"].strip() not in SKIP]
+    yesterday = dt.date.today() - dt.timedelta(days=1)
+    proof = [["ARS tab", "Workbook", "Candidate office", "Where the candidate came from", "Proof day",
+              "Typed that day", "Showed up in AppStream", "Same people"]]
     ads: List[List] = []
     with appstream_direct_session(headless=True, verbose=False) as page:
         tok = dump._rqst(page)
-        offices = _parse_offices(page.evaluate(_OFFICES_JS))
-        print(f"{len(offices)} offices in the switcher", flush=True)
-        _write("Probe - offices list", [["Office id", "Owner / company"]] + [list(o) for o in offices])
         for r in targets:
             name = r["tab"].strip()
-            cands = ALWAYS_PROVE.get(name) or _candidates(name, offices)
-            book_id = ARS_WORKBOOKS[r["workbook"]]
-            typed = _typed(book_id, r["tab"], proof_day)
-            if not cands:
-                proof.append([name, r["workbook"], "(no office in AppStream's list matches the name)", "",
-                              len(typed), "", ""])
-                continue
-            for oid in cands:
-                label = next((l for o, l in offices if o == oid), "")
+            typed = _typed_by_day(ARS_WORKBOOKS[r["workbook"]], r["tab"], yesterday)
+            day = _proof_day(typed)
+            cands = [(oid, "other Hub list") for oid in CANDIDATES.get(name, [])]
+            for q in SEARCH.get(name, []):
                 try:
-                    shown = _showed(page, tok, oid, proof_day)
-                    proof.append([name, r["workbook"], oid, label, len(typed), len(shown), len(typed & shown)])
+                    found, note = _search(page, tok, q)
+                except Exception as e:  # noqa: BLE001
+                    found, note = [], f"ERROR {type(e).__name__}: {e}"[:200]
+                print(f"  search {q!r}: {note}", flush=True)
+                cands += [(oid, f"office search '{q}': {label}") for oid, label in found]
+                if not found:
+                    proof.append([name, r["workbook"], "(none)", f"office search '{q}': {note}", "", "", "", ""])
+            if not cands and name not in SEARCH:
+                proof.append([name, r["workbook"], "(no lead)", "", "", "", "", ""])
+            for oid, src in list(dict.fromkeys(cands))[:6]:
+                if day is None:
+                    proof.append([name, r["workbook"], oid, src, "(nothing typed in 4 weeks)", 0, "", ""])
+                    continue
+                try:
+                    shown = _showed(page, tok, oid, day)
+                    proof.append([name, r["workbook"], oid, src, day.isoformat(), len(typed[day]), len(shown),
+                                  len(typed[day] & shown)])
                 except Exception as e:  # noqa: BLE001 -- one office must not sink the rest
-                    proof.append([name, r["workbook"], oid, label, len(typed), f"ERROR {type(e).__name__}", ""])
+                    proof.append([name, r["workbook"], oid, src, day.isoformat(), len(typed[day]),
+                                  f"ERROR {type(e).__name__}", ""])
                 print(f"  {name} ~ {oid}: {proof[-1][4:]}", flush=True)
         _write("Probe - office proof", proof)
+        if not a.ads:
+            return 0
 
         # ads + rating: the Retention Details list behind 'First Interviews Showed Up'
         app = A.ApplicantStream()
