@@ -369,6 +369,20 @@ AGENT_FILES = [
     # implementation and not a Hub copy beside an office copy.
     "automations/icd_onboarding/fillers.py",
     "automations/icd_onboarding/eco_steps.py",
+    # SIGNING IN TO OWNERVILLE FROM THE OFFICE'S OWN COMPUTER. `sessions`
+    # is the one door every step uses -- on an office machine it takes
+    # `ov_session.ownerville_here` and RETURNS before the Lucy-only
+    # `tableau_patchright` import below it is ever reached, which is why
+    # that module staying off the box costs nothing here.
+    #
+    # LEFT OUT UNTIL 2026-12-01, and the OwnerVille step could not run at
+    # all without them: Raf's box answered an on-demand pass with
+    # "ImportError: cannot import name 'sessions'". Nothing on this side
+    # could have seen it -- a step that dies on import writes no cell, and
+    # a pass that wrote no cell is indistinguishable from one with nothing
+    # to write. That is what `onboarding_pass` was built to catch.
+    "automations/icd_onboarding/sessions.py",
+    "automations/icd_alerts/ov_session.py",
     # READING APPLICANTSTREAM FROM THE OFFICE'S OWN COMPUTER, which the
     # seed and the no-shows walk both need. `eco_steps.appstream_here`
     # binds the DRIVER to the same Chrome the push already signs into
@@ -500,6 +514,15 @@ HUB_ONLY_IMPORTS = {
     # The import sits inside `session()` and nothing on an office box calls it.
     ("automations/applicant_tracker/applicantstream.py",
      "automations.shared.tableau_patchright", "session"),
+    # THE LUCY BRANCH OF `sessions.ownerville`, below an unconditional return
+    # taken on every office machine (`fillers.on_office_machine`). `unavailable`
+    # reaches the same module for its exception class and keeps it in a try, so
+    # a box without it gets the office-side class alone -- which is the only one
+    # its own branch can raise.
+    ("automations/icd_onboarding/sessions.py",
+     "automations.shared.tableau_patchright", "session_anywhere"),
+    ("automations/icd_onboarding/sessions.py",
+     "automations.shared.tableau_patchright", "unavailable"),
     # THE APEX JOB'S THREE HUB REACHES, each inside its own try and each with a
     # safe answer on an office machine (2026-11-24, when the job finally
     # shipped -- see APEX_WEEK_FILES below for the reasons it could not).
