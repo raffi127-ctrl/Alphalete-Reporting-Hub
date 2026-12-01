@@ -317,6 +317,33 @@ def _sent_today() -> set:
         return set()   # no ledger = check everyone in OwnerVille, as before
 
 
+def charter_ledger_path() -> str:
+    """Spectrum reps this machine has CONFIRMED on Charter today (added, or
+    found already there). The send tick's Spectrum backup skips them, so it
+    does not reopen OwnerVille every five minutes for people who are done."""
+    import datetime as _dt
+    return f"output/logs/.digi-docs-charter-{_dt.date.today().isoformat()}"
+
+
+def _on_charter_today() -> set:
+    try:
+        with open(charter_ledger_path()) as fh:
+            return {_ledger_key(l) for l in fh if l.strip()}
+    except Exception:                                       # noqa: BLE001
+        return set()
+
+
+def _record_on_charter(name: str) -> None:
+    import os
+    path = charter_ledger_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as fh:
+            fh.write(_ledger_key(name) + "\n")
+    except Exception:                                       # noqa: BLE001
+        pass   # worst case the next tick checks them in OwnerVille again
+
+
 def _record_sent(name: str) -> None:
     import os
     path = sent_ledger_path()
@@ -748,6 +775,7 @@ def _phases(args) -> int:
     add_list.sort(key=_by_send_time)
     no_time = []
     not_yet = []
+    spectrum_due = []
     if args.due_now and do_send:
         # ON THAT OFFICE'S CLOCK. `--office` is already the ECO office key, so
         # a bundle for an office outside Central is due at ITS 30-minutes-before,
@@ -764,6 +792,22 @@ def _phases(args) -> int:
                 send = [c for c in send if _ledger_key(c.name) not in ledger]
                 print(f"already sent today by an earlier tick: "
                       f"{len(already)} — not reopening them")
+        # SPECTRUM BACKUP ADD (Megan 2026-11-30: "Yes, add the backup"). The
+        # 10:30 add pass is the only thing that adds Spectrum reps, and it
+        # hands over to this tick as soon as AT&T bundles fall due -- so a
+        # Spectrum rep it never reached was never added that day. At their
+        # own 30-minutes-before moment this tick adds any still missing (and
+        # ticks Charter's Background Check). Ones already confirmed on
+        # Charter today are skipped before a browser opens.
+        spectrum_due, _s_later, _s_nt = roster.due_now(
+            spectrum, office_key=args.office)
+        if not dry:
+            onc = _on_charter_today()
+            spectrum_due = [c for c in spectrum_due
+                            if _ledger_key(c.name) not in onc]
+        if spectrum_due:
+            print(f"Spectrum due and not yet confirmed on Charter: "
+                  f"{len(spectrum_due)} — the backup add will check them")
         for c in not_yet:
             at = roster.send_due_at(c)
             # %-I is Mac-only; this has to run on Windows too.
@@ -830,7 +874,8 @@ def _phases(args) -> int:
                   f"({', '.join(c.name for c in hold_for[:3])}"
                   f"{'…' if len(hold_for) > 3 else ''}) — taking OwnerVille "
                   f"now and holding it until they are due", flush=True)
-    if args.due_now and do_send and not send and not do_add and not hold_for:
+    if args.due_now and do_send and not send and not do_add and not hold_for \
+            and not spectrum_due:
         print("nobody is due yet — not opening OwnerVille")
         # Nobody due, nobody still waiting on a later start time, nobody
         # refused = everyone on today's chart is already on this machine's
@@ -872,7 +917,8 @@ def _phases(args) -> int:
         _work(ov, page_ctx=ov.session(headless=not dry), do_add=do_add,
               do_send=do_send, send=send, add_list=add_list, dry=dry,
               added=added, done=done, refused=refused, args_ns=args, ws=ws,
-              settings=settings, hold_for=hold_for)
+              settings=settings, hold_for=hold_for,
+              spectrum_due=spectrum_due)
     except Exception as e:                          # noqa: BLE001
         fatal = f"{type(e).__name__}: {str(e).splitlines()[0][:160]}"
         print(f"\n⛔ the run stopped before it finished — {fatal}")
@@ -1034,7 +1080,7 @@ def _add_pass_should_yield(add_list, *, office_key: str = "",
 
 def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
           added, done, refused, args_ns=None, ws=None, settings=None,
-          hold_for=()):
+          hold_for=(), spectrum_due=()):
     """The two phases. Split out only so the caller can wrap the whole thing
     in one try/except without burying the loops inside it.
 
@@ -1110,6 +1156,7 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                         added.append(c.name)
                     if outcome == "added":
                         _start_charter_bg(page, c, refused, dry)
+                    _note_on_charter(c, outcome, dry)
                     streak_add.ok()
                 except ov.Refused as e:
                     # SECOND SWEEP: CREATE THE PERSON, THEN ADD THEM (Megan
@@ -1174,6 +1221,7 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                             added.append(c.name)
                         if outcome == "added":
                             _start_charter_bg(page, c, refused, dry)
+                        _note_on_charter(c, outcome, dry)
                     except ov.Refused as e2:
                         # Created but not addable yet. Say so plainly: the
                         # record now exists, so the five-minute send tick will
@@ -1498,6 +1546,55 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                             tab.close()
                         except Exception:           # noqa: BLE001
                             pass
+
+        # AFTER the AT&T sends: those are the ones on a clock with paperwork
+        # riding on it. See the SPECTRUM BACKUP ADD note in main().
+        if do_send and spectrum_due:
+            _add_spectrum_backup(ov, page, spectrum_due, dry=dry,
+                                 settings=settings, added=added,
+                                 refused=refused)
+
+
+def _note_on_charter(c, outcome, dry) -> None:
+    """A Spectrum rep OwnerVille now has on Charter goes on today's ledger."""
+    if (not dry and outcome in ("added", "exists")
+            and getattr(c, "campaign_kind", "att") == "spectrum"):
+        _record_on_charter(c.name)
+
+
+def _add_spectrum_backup(ov, page, people, *, dry, settings, added,
+                         refused) -> None:
+    """Add each due Spectrum rep to Charter if they are still not on it, tick
+    Charter's Background Check for anyone newly added, and create the
+    OwnerVille record first when the picker has nobody by that name -- the
+    same steps the 10:30 pass takes, for the people it never reached.
+    One person failing costs only that person."""
+    print(f"\nPHASE: Spectrum backup add ({len(people)} due)")
+    for c in people:
+        try:
+            try:
+                outcome = ov.add_sales_rep(
+                    page, c.name, dry_run=dry, known_absent=False,
+                    settings=_settings_for(ov, c, settings))
+            except ov.Refused as e:
+                if "add sales rep" not in str(e).lower() or dry:
+                    raise
+                _create_missing(ov, page, c)
+                outcome = ov.add_sales_rep(
+                    page, c.name, dry_run=dry, known_absent=False,
+                    settings=_settings_for(ov, c, settings))
+            print(f"  {c.name}: {outcome} (Charter)", flush=True)
+            if outcome in ("added", "dry"):
+                added.append(c.name)
+            if outcome == "added":
+                _start_charter_bg(page, c, refused, dry)
+            _note_on_charter(c, outcome, dry)
+        except Exception as e:                              # noqa: BLE001
+            _refuse(refused, f"{c.name}: Spectrum — not added to Charter "
+                             f"({type(e).__name__}: "
+                             f"{str(e).splitlines()[0][:110]}). The next tick "
+                             f"tries again.", dry)
+
 
 def _write_back(args, ws, send, added, done, refused, *, tinted_dry,
                 do_send, fatal):

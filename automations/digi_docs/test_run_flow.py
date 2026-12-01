@@ -160,6 +160,10 @@ class _NoNetwork(unittest.TestCase):
         _p = mock.patch.object(_R, "sent_ledger_path", lambda: _led)
         _p.start()
         self.addCleanup(_p.stop)
+        _cled = f"{tempfile.mkdtemp()}/.digi-docs-charter"
+        _pc = mock.patch.object(_R, "charter_ledger_path", lambda: _cled)
+        _pc.start()
+        self.addCleanup(_pc.stop)
 
         def _boom(*a, **k):
             raise AssertionError(
@@ -1703,6 +1707,82 @@ class SentTodayIsNotReopened(_NoNetwork):
         _run(self._ov(opens), rec, args)
         from automations.digi_docs import run as R
         self.assertEqual(set(), R._sent_today())
+
+
+class SpectrumBackupAdd(_NoNetwork):
+    """Megan 2026-11-30 ("Yes, add the backup"): the 10:30 add pass hands over
+    to the send tick once AT&T bundles fall due, and the send tick only ever
+    added AT&T people -- so a Spectrum rep the add pass never reached was never
+    added. Now the tick adds them at their own 30-minutes-before moment, ticks
+    Charter's Background Check, and remembers them for the rest of the day."""
+
+    def setUp(self):
+        super().setUp()
+        from automations.digi_docs import run as R
+        self.cand = _Cand("Sam Spec")
+        self.cand.campaign_kind = "spectrum"
+        self.bg = []
+        for pt in (mock.patch.object(R, "_mark_quiet_day", lambda q: None),
+                   mock.patch.object(R, "_mark_did_work", lambda d: None),
+                   mock.patch.object(R.roster, "starting_today",
+                                     lambda s, today=None: s),
+                   mock.patch.object(R.roster, "due_now",
+                                     lambda s, now=None, office_key="":
+                                     (list(s), [], [])),
+                   mock.patch.object(R, "_split_by_campaign",
+                                     lambda cands: ([], [self.cand], [])),
+                   mock.patch.object(R, "_settings_for",
+                                     lambda ov, c, s: s),
+                   mock.patch.object(R, "_start_charter_bg",
+                                     lambda page, c, refused, dry:
+                                     self.bg.append(c.name))):
+            pt.start()
+            self.addCleanup(pt.stop)
+
+    def _tick(self, outcome="added"):
+        adds = []
+        ov = _fake_ov()
+
+        def _add(page, name, **kw):
+            adds.append(name)
+            return outcome
+        ov.add_sales_rep = _add
+        args = _Args()
+        args.due_now = True
+        _run(ov, _Recorder(), args)
+        return adds
+
+    def test_a_missing_spectrum_rep_is_added_and_bg_ticked(self):
+        self.assertEqual(["Sam Spec"], self._tick("added"))
+        self.assertEqual(["Sam Spec"], self.bg)
+
+    def test_the_next_tick_does_not_reopen_them(self):
+        self._tick("added")
+        self.assertEqual([], self._tick("added"),
+                         "confirmed on Charter today = skipped before a "
+                         "browser opens")
+
+    def test_already_on_charter_is_remembered_without_a_bg_click(self):
+        self.assertEqual(["Sam Spec"], self._tick("exists"))
+        self.assertEqual([], self.bg)
+        self.assertEqual([], self._tick("exists"))
+
+    def test_a_failed_add_is_tried_again_next_tick(self):
+        ov_calls = []
+        ov = _fake_ov()
+
+        def _boom(page, name, **kw):
+            ov_calls.append(name)
+            raise RuntimeError("picker timed out")
+        ov.add_sales_rep = _boom
+        args = _Args()
+        args.due_now = True
+        rec = _Recorder()
+        _run(ov, rec, args)
+        self.assertEqual(1, len(rec.alerts))
+        self.assertIn("Sam Spec", rec.alerts[0])
+        self.assertEqual(["Sam Spec"], self._tick("added"),
+                         "a failure is not on the ledger, so it retries")
 
 
 class OneBadPageDoesNotEndTheAdd(_NoNetwork):
