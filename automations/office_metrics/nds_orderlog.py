@@ -101,10 +101,16 @@ def pull(out_path: Path | None = None, verbose: bool = False,
     tag = f"_{days}d" if days else ""
     cache = Path(tempfile.gettempdir()) / f"nds_orderlog{tag}_{today}.csv"
     if cache.exists() and cache.stat().st_size > 500:
-        if verbose:
-            print(f"[nds_orderlog] reusing today's cached export "
-                  f"({cache.stat().st_size:,} bytes)", flush=True)
-        return cache
+        with open(cache, "rb") as fh:
+            ok = _looks_like_export(fh.read(8192))
+        if ok:
+            if verbose:
+                print(f"[nds_orderlog] reusing today's cached export "
+                      f"({cache.stat().st_size:,} bytes)", flush=True)
+            return cache
+        print(f"[nds_orderlog] today's cached export isn't an export (a sign-in "
+              f"page?) -- discarding it and pulling again", flush=True)
+        cache.unlink()
     last = ""
     for attempt in (1, 2, 3):
         with tableau_session(verbose=verbose) as page:
@@ -115,6 +121,11 @@ def pull(out_path: Path | None = None, verbose: bool = False,
             if verbose:
                 print(f"[nds_orderlog] csv status={r.status} bytes={len(body):,} "
                       f"(try {attempt}/3)", flush=True)
+            if r.status == 200 and len(body) >= 500 and not _looks_like_export(body):
+                last = f"status=200 but not an export (sign-in page?) bytes={len(body)}"
+                if verbose:
+                    print(f"[nds_orderlog] {last} -- retrying", flush=True)
+                continue
             if r.status == 200 and len(body) >= 500:
                 # SCI's 12/1/26 Order Log layout -> old names too (no-op otherwise).
                 from automations.shared import order_log_columns as _olc
@@ -122,6 +133,34 @@ def pull(out_path: Path | None = None, verbose: bool = False,
                 return cache
             last = f"status={r.status} bytes={len(body)}"
     raise RuntimeError(f"NDS ORDER LOG export failed after 3 tries: {last}")
+
+
+def _looks_like_export(head: bytes) -> bool:
+    """True when these bytes start a real ORDERLOG export, not a sign-in page.
+
+    WHY (lucy-cleanup 2.6.5, 2026-12-01): a status-200 body over 500 bytes was
+    all `pull` asked for, and an expired Tableau session answers with exactly
+    that -- the SSO page. Saved as the day's export, it parsed to no 'Owner'
+    column, matched nobody, and every board said "No new canceled orders".
+    Lucy 3 read 0 of Jose's orders that way while Lucy 4 read 154. A real
+    export's first line names its 'Owner & Office' column.
+    """
+    for enc in ("utf-8-sig", "utf-16"):
+        try:
+            text = head[:8192].decode(enc, errors="strict")
+        except (UnicodeDecodeError, UnicodeError):
+            continue
+        first = text.lstrip().split("\n", 1)[0].lower()
+        if first.startswith("<"):
+            return False
+        return "owner" in first
+    return False
+
+
+class NotAnExport(RuntimeError):
+    """The NDS ORDERLOG file has no Owner column: not an export (a sign-in page,
+    an error page). Raised instead of reporting 'no orders' -- an empty board
+    must be a PROVEN zero."""
 
 
 def _read_csv(path: Path) -> list[list[str]]:
@@ -146,7 +185,12 @@ def load(path: Path, owner: str) -> tuple[list[str], list[list[str]]]:
         return [], []
     header = rows[0]
     idx = {_norm_h(h): i for i, h in enumerate(header)}
-    owner_col = next((idx[k] for k in idx if k.startswith("owner")), 0)
+    owner_col = next((idx[k] for k in idx if k.startswith("owner")), None)
+    if owner_col is None:
+        # Used to fall back to column 0, match nobody and report zero orders.
+        raise NotAnExport(
+            "%s has no Owner column -- not an ORDERLOG export (first cell: %r). "
+            "Refusing to report zero orders from it." % (path.name, (header or [""])[0][:60]))
     # THE ALIAS SHEET DECIDES SPELLING (owner_match): Tableau's 'Owner &
     # Office' says 'JUAN IGNACIO LUCIO [lucio marketing, inc.]' for Juan Lucio.
     from automations.office_metrics.owner_match import accepted_spellings, is_owner

@@ -499,6 +499,11 @@ DEFAULT_TIMEZONE = "America/Chicago"
 # with the existing West offices (card step 2.7,
 # output/lucy-cleanup/apply_metrics_split.py), not before.
 METRICS_BOX_BY_ZONE = {"eastern": "Lucy 4", "central": "Lucy 4", "west": "Lucy 4"}
+# NDS offices stay on Lucy 4 whatever their zone. Lucy 3's dry run on 12/01
+# read 0 of Jose's NDS orders where Lucy 4 read 154, and the NDS churn view
+# never loaded there (twice). Until that's explained (card step 2.6.5), an NDS
+# office on Lucy 3 would post wrong numbers with no error.
+METRICS_BOX_NDS = "Lucy 4"
 _EASTERN_PREFIXES = ("America/New_York", "America/Detroit", "America/Indiana/",
                      "America/Kentucky/")
 _WEST_PREFIXES = ("America/Denver", "America/Phoenix", "America/Boise",
@@ -515,8 +520,10 @@ def zone_group(timezone: str) -> str:
     return "central"
 
 
-def metrics_box_for(timezone: str) -> str:
+def metrics_box_for(timezone: str, nds: bool = False) -> str:
     """The Lucy that runs a D2D office's daily metrics for this time zone."""
+    if nds:
+        return METRICS_BOX_NDS
     return METRICS_BOX_BY_ZONE[zone_group(timezone)]
 
 

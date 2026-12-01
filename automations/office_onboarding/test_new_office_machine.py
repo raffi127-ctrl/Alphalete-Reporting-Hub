@@ -21,8 +21,8 @@ from automations.shared import fleet
 
 
 class _Rec:
-    def __init__(self, key, family="d2d", machine="Lucy 1"):
-        self.key, self.family, self._m = key, family, machine
+    def __init__(self, key, family="d2d", machine="Lucy 1", campaign="fiber_d2d"):
+        self.key, self.family, self._m, self.campaign = key, family, machine, campaign
         self.submitted_at, self.channel_name, self.email_to = "", "#x", []
 
     def machine(self):
@@ -52,7 +52,7 @@ class ZoneGroups(unittest.TestCase):
         self.assertEqual(OFF.zone_group(""), "central")
 
     def test_metrics_boxes_are_raf_login_and_not_lucy1(self):
-        for box in OFF.METRICS_BOX_BY_ZONE.values():
+        for box in list(OFF.METRICS_BOX_BY_ZONE.values()) + [OFF.METRICS_BOX_NDS]:
             m = fleet.get(box)
             self.assertIsNotNone(m, box)
             self.assertEqual(m.ownerville_account, "rhidalgo", box)
@@ -69,6 +69,15 @@ class NewOfficeEntry(unittest.TestCase):
     def test_unknown_zone_is_central(self):
         e = A._schedule_entry(_Rec("nobodyknows"), 37.0)
         self.assertEqual(e["machine"], OFF.METRICS_BOX_BY_ZONE["central"])
+
+    def test_nds_office_stays_on_the_nds_box_whatever_its_zone(self):
+        # Lucy 3 read 0 of Jose's 154 NDS orders on 12/01 (card 2.6.5).
+        with mock.patch.dict(OFF.OFFICE_TIMEZONES, {"ndsoffice": "America/Los_Angeles"}), \
+             mock.patch.dict(OFF.METRICS_BOX_BY_ZONE, {"west": "Lucy 3"}):
+            e = A._schedule_entry(_Rec("ndsoffice", campaign="nds_d2d"), 37.0)
+            d2d = A._schedule_entry(_Rec("fiberoffice", campaign="fiber_d2d"), 37.0)
+        self.assertEqual(e["machine"], OFF.METRICS_BOX_NDS)
+        self.assertEqual(d2d["machine"], OFF.METRICS_BOX_BY_ZONE["central"])
 
     def test_carlos_family_keeps_lucy2(self):
         e = A._schedule_entry(_Rec("b2bthing", family="b2b", machine="Lucy 2"), 7.9)

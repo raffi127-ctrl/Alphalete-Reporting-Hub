@@ -185,7 +185,8 @@ def _schedule_entry(rec: OnboardingRecord, order_hint: float) -> dict:
     else:
         from automations.office_metrics import offices as _off
         tz = _off.OFFICE_TIMEZONES.get(rec.key, _off.DEFAULT_TIMEZONE)
-        entry["machine"] = _off.metrics_box_for(tz)
+        nds = "nds" in (getattr(rec, "campaign", "") or "").lower()
+        entry["machine"] = _off.metrics_box_for(tz, nds=nds)
         entry["_note"] = entry["_note"].replace(
             "Machine {} (view owners).".format(rec.machine()),
             "Machine {} (metrics box for {}).".format(entry["machine"], tz))
