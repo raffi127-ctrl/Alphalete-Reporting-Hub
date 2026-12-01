@@ -347,7 +347,56 @@ def byod_trends(log=print) -> int:
     return 0
 
 
+def find(tokens, log=print) -> int:
+    """--find TOKEN...: every raw row that holds one of the tokens (an order
+    number, DSI #, BAN or phone) in today's SaraPlus feed lines and in every
+    cached Tableau export, all non-blank fields -- "does it say cancelled
+    anywhere?" (Carlos 2026-12-01)."""
+    from automations.office_metrics.nds_orderlog import _read_csv
+    from automations.nds_metrics import order_log_tab as T
+    out: List[str] = []
+
+    def say(s=""):
+        log(s)
+        out.append(str(s))
+
+    toks = [t for t in tokens if t]
+    digs = [_digits(t) for t in toks if len(_digits(t)) >= 10]
+
+    def hit(vals) -> bool:
+        blob = " ".join(str(v) for v in vals)
+        return any(t in blob for t in toks) or any(d and d in _digits_all(blob) for d in digs)
+
+    say("=== SaraPlus feed (today's cached lines) ===")
+    lines = T.today_lines(dt.date.today(), log=lambda *a, **k: None) or []
+    for ln in lines:
+        flat = {k: v for k, v in ln.items() if v not in (None, "", [], {})}
+        if hit(flat.values()):
+            say(" | ".join("%s=%s" % (k, str(v)[:80]) for k, v in sorted(flat.items())))
+    exports = sorted(OUT_DIR.glob("nds_orderlog_*.csv"), key=lambda p: p.stat().st_mtime)
+    for p in exports[-3:]:
+        grid = _read_csv(p)
+        if not grid:
+            continue
+        say("")
+        say("=== Tableau %s ===" % p.name)
+        hdr = grid[0]
+        for r in grid[1:]:
+            if hit(r):
+                say(" | ".join("%s=%s" % (h, _cell(r, i)) for i, h in enumerate(hdr) if _cell(r, i)))
+    from automations.rc_contact_sync.status_probe import _upload_bytes
+    _upload_bytes("\n".join(out).encode(), TAB, log=log)
+    print("=== done ===", flush=True)
+    return 0
+
+
+def _digits_all(s: str) -> str:
+    return " ".join("".join(ch for ch in w if ch.isdigit()) for w in str(s).split())
+
+
 if __name__ == "__main__":
     import sys as _sys
+    if "--find" in _sys.argv:
+        raise SystemExit(find(_sys.argv[_sys.argv.index("--find") + 1:]))
     raise SystemExit(byod_devices() if "--byod" in _sys.argv
                      else byod_trends() if "--byod-trends" in _sys.argv else run())
