@@ -52,7 +52,15 @@ SL_TAB = "SL Funnel"
 HIST_TAB = "SL History"
 HEADERS = ["Ad Title", "City", "Posted", "Apps", "Removed", "Sent to CL",
            "FR Booked", "FR Showed", "SR Booked", "SR Showed",
-           "Trn Booked", "Trn Showed", "Day1 Booked", "Day1 Showed", "Updated"]
+           "Trn Booked", "Trn Showed", "Day1 Booked", "Day1 Showed", "Updated",
+           "Account"]
+# 'Account' (column P, last on purpose -- everything reads this tab by column
+# position) is filled ONLY for a title + city that runs on two or more Indeed
+# accounts at once, with the account as the board spells it
+# (parse.account_name of the inbox); blank on every other row. Carlos
+# 2026-11-30: Hawk and Revolt both ran 'AT&T Sales Representative' in Dallas,
+# and one family meant one board line, one window (restarted at the newer
+# posting) and both accounts' applicants summed.
 MAX_AGE_DAYS = 35      # bound the fetch count; the board hides older weeks anyway
 LOOKAHEAD_DAYS = 28    # window END runs into the future: funnel events carry
                        # the APPOINTMENT date, not the booking date, so the
@@ -116,6 +124,50 @@ def _live_ads(sess, today):
         elif d > cur[2]:
             best[key] = (cur[0], cur[1], d)
     return list(best.values())
+
+
+def _live_ads_split(sess, today):
+    """(ads, split). `ads` is _live_ads with a fourth field, the Indeed
+    Account: "" for every family that runs on one account (those entries are
+    _live_ads' own, untouched), and one entry PER ACCOUNT -- each with that
+    account's newest posting date -- for a title + city that two or more
+    accounts posted inside the window. `split` maps those families' canonical
+    (title, city) to their account names as the tab spells them."""
+    base = _live_ads(sess, today)
+    accts = {}
+    for r in sheet.get_values(sess, LIVE_RANGE):
+        r = list(r) + [""] * 9
+        posted, acct, title, loc = r[1], r[3], r[5], r[8]
+        if not str(title).strip() or not str(acct).strip():
+            continue
+        d = _as_date(posted)
+        if d is None or (today - d).days > MAX_AGE_DAYS:
+            continue
+        city = re.sub(r"\s\d{5}$", "", str(loc)).strip()
+        key = (parse._canon_text(str(title).strip()), parse._canon_text(city))
+        fam = accts.setdefault(key, {})
+        a = parse._squeeze(acct)
+        cur = fam.get(a)
+        if cur is None:
+            fam[a] = (str(acct).strip(), d)
+        elif d > cur[1]:
+            fam[a] = (cur[0], d)
+    split = {k: [name for name, _d in v.values()]
+             for k, v in accts.items() if len(v) > 1}
+    ads = []
+    for t, c, d in base:
+        key = (parse._canon_text(t), parse._canon_text(c))
+        if key in split:
+            ads.extend((t, c, ad, name) for name, ad in accts[key].values())
+        else:
+            ads.append((t, c, d, ""))
+    return ads, split
+
+
+def _split_families(sess, today):
+    """Canonical (title, city) pairs that run on two or more accounts -- what
+    run.py hands parse.fold_into_registry so each account keeps its own row."""
+    return set(_live_ads_split(sess, today)[1])
 
 
 def _closed_families(sess, today):
@@ -191,6 +243,31 @@ def _append_history(sess, rows):
           % (today_iso, HIST_TAB, len(hist)), flush=True)
 
 
+def sum_by_family(groups, ads, split):
+    """({(title, city, account): summed record}, {same key: the account as the
+    board spells it}) for one report window. A family on one account has
+    account "" and takes every group that claims it, as it always has; a split
+    family's groups go to the account their inbox belongs to
+    (parse.match_account), and an inbox that fits none of them is left out."""
+    fam_keys = list(dict.fromkeys((ft, fc) for ft, fc, _pd, _a in ads))
+    by_fam, shown = {}, {}
+    for g in groups:
+        fam = parse.claim_registry_ad(g["title"], g["city"], fam_keys)
+        if fam is None:
+            continue
+        acct = ""
+        names_ = split.get((parse._canon_text(fam[0]), parse._canon_text(fam[1])))
+        if names_:
+            acct = parse.match_account(g.get("inbox"), names_)
+            if acct is None:
+                continue
+            shown[fam + (acct,)] = parse.account_name(g["inbox"])
+        tot = by_fam.setdefault(fam + (acct,), parse.blank())
+        for f in parse.FIELDS:
+            tot[f] += g["rec"][f]
+    return by_fam, shown
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
@@ -219,12 +296,15 @@ def main(argv=None):
         _ensure_tab(sess, SL_TAB)
         _ensure_tab(sess, HIST_TAB, n_rows=2000)
 
-    ads = _live_ads(sess, today)
+    ads, split = _live_ads_split(sess, today)
     if not ads:
         print("[since_live] no ads within %d days — nothing to do" % MAX_AGE_DAYS,
               flush=True)
         return 0
-    dates = sorted({d for _t, _c, d in ads})
+    dates = sorted({d for _t, _c, d, _a in ads})
+    for (st, sc), names_ in sorted(split.items()):
+        print("[since_live] one line per account: %s | %s -> %s"
+              % (st[:50], sc, ", ".join(sorted(names_))), flush=True)
     print("[since_live] %d ads, %d windows: %s" %
           (len(ads), len(dates), ", ".join(d.isoformat() for d in dates)),
           flush=True)
@@ -258,27 +338,20 @@ def main(argv=None):
             # so the family row showed 1 app). Claims are judged against ALL
             # families, not just this window's, so a variant that two ads
             # could own stays unmatched instead of guessed.
-            fam_keys = [(ft, fc) for ft, fc, _pd in ads]
-            by_fam = {}
-            for g in groups:
-                fam = parse.claim_registry_ad(g["title"], g["city"], fam_keys)
-                if fam is None:
-                    continue
-                tot = by_fam.setdefault(fam, parse.blank())
-                for f in parse.FIELDS:
-                    tot[f] += g["rec"][f]
+            by_fam, shown = sum_by_family(groups, ads, split)
             stamp = dt.datetime.now().isoformat(timespec="seconds")
-            for t, c, pd in ads:
+            for t, c, pd, acct in ads:
                 if pd != d:
                     continue
-                rec = by_fam.get((t, c))
+                rec = by_fam.get((t, c, acct))
                 if rec is None:
-                    misses.append("%s | %s | %s" % (t[:50], c, d))
+                    misses.append("%s | %s | %s%s" % (t[:50], c, d,
+                                                      " | " + acct if acct else ""))
                     continue
                 rows.append([t, c, d.isoformat(), rec["apps"], rec["removed"],
                              rec["scl"], rec["b1"], rec["s1"], rec["b2"],
                              rec["s2"], rec["tb"], rec["ts"], rec["nb"],
-                             rec["ns"], stamp])
+                             rec["ns"], stamp, shown.get((t, c, acct), "")])
 
     rows.sort(key=lambda r: (-int(r[3] or 0), r[0]))
     print("[since_live] matched %d/%d ads" % (len(rows), len(ads)), flush=True)
@@ -287,7 +360,7 @@ def main(argv=None):
               flush=True)
     if a.dry_run:
         for r in rows:
-            print("   " + " | ".join(str(x) for x in r[:14]), flush=True)
+            print("   " + " | ".join(str(x) for x in r[:14] + r[15:]), flush=True)
         return 0
     sheet.clear(sess, _sl_range("A1:P200"))
     sheet.put_values(sess, _sl_range("A1"), [HEADERS] + rows)

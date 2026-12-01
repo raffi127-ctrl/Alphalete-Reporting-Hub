@@ -52,6 +52,13 @@ NO_ACTIVITY = False
 # same way; the 2026-10-02 fold_cityless inconsistency cannot recur here.
 CANON_ACTIVE = []
 
+# Registry ads that run on two or more Indeed accounts at once -- canonical
+# (title, city) pairs. fold_into_registry keeps those apart by inbox, so each
+# account gets its own board row (Carlos 2026-11-30: Hawk and Revolt both ran
+# 'AT&T Sales Representative' in Dallas and the board made one line of them).
+# Empty for every other ad, and then the fold is exactly what it was.
+CANON_SPLIT = set()
+
 # Registry families whose newest week block is fully closed (no open repost):
 # {(canon title, canon city): close date}, same source tab. rows_for writes
 # "X" into those families' empty day cells from the close date on, so a blank
@@ -105,7 +112,7 @@ def ads_for_week(html):
     m, flags = parse.ads_for_month(names.WRAPPER.sub("", html),
                                    fold_cityless=not fetch.GROUP_SUBJECT)
     if CANON_ACTIVE:
-        m, folded = parse.fold_into_registry(m, CANON_ACTIVE)
+        m, folded = parse.fold_into_registry(m, CANON_ACTIVE, CANON_SPLIT)
         for line in folded:
             print("  [canon] %s" % line, flush=True)
     return m, flags
@@ -352,7 +359,7 @@ def main(argv=None):
     ap.add_argument("--no-group-subject", dest="group_subject",
                     action="store_false", help="legacy merged pull")
     a = ap.parse_args(argv)
-    global SPLIT_CITIES, NO_ACTIVITY, CANON_ACTIVE, CANON_CLOSED
+    global SPLIT_CITIES, NO_ACTIVITY, CANON_ACTIVE, CANON_CLOSED, CANON_SPLIT
     NO_ACTIVITY = a.no_activity
     if a.group_subject:
         fetch.GROUP_SUBJECT = True
@@ -466,13 +473,17 @@ def main(argv=None):
     # Canonical registry for offices that keep a live-ads tab (Carlos only).
     # Best-effort: a failed read means this pass simply runs without folding,
     # exactly like every pass before 2026-11-03 — never worth aborting over.
-    canon_by_office, closed_by_office = {}, {}
+    canon_by_office, closed_by_office, split_by_office = {}, {}, {}
     if any(str(o) == "11580" for o, _n in targets):
         try:
             from automations.ad_sales_board import since_live as _sl
             canon_by_office["11580"] = [
                 (t, c) for t, c, _d in _sl._live_ads(sess, today)]
             closed_by_office["11580"] = _sl._closed_families(sess, today)
+            split_by_office["11580"] = _sl._split_families(sess, today)
+            for _st, _sc in sorted(split_by_office["11580"]):
+                print("[ad_sales_board] one row per account: %s | %s"
+                      % (_st[:50], _sc), flush=True)
             print("[ad_sales_board] canonical registry (11580): %d ads, "
                   "%d closed families"
                   % (len(canon_by_office["11580"]),
@@ -526,6 +537,7 @@ def main(argv=None):
             oid, name = queue.pop(0)
             CANON_ACTIVE = canon_by_office.get(str(oid), [])
             CANON_CLOSED = closed_by_office.get(str(oid), {})
+            CANON_SPLIT = split_by_office.get(str(oid), set())
             try:
                 fetch.select_office(page, tok, oid)
                 agnostic = name in CITY_AGNOSTIC and not SPLIT_CITIES

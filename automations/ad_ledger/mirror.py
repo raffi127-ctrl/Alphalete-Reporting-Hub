@@ -129,7 +129,7 @@ def run(dry: bool = False, home: str = "") -> int:
         rows = head + carlos_rows(col_a, _get(src, "A%d:%s%d" % (lo, _col(DATA_COLS), hi)), lo)
         _put(van.worksheet(DATA_TAB + SYNC), rows, DATA_COLS, dry)
         _log("%s: %d rows -> Vantura copy%s" % (DATA_TAB, len(rows) - 1, " (dry run)" if dry else ""))
-    for tab, rng, width in ((FUNNEL_TAB, "A1:O200", 15), (HOLDS_TAB, "A1:D80", 4)):
+    for tab, rng, width in ((FUNNEL_TAB, "A1:P200", 16), (HOLDS_TAB, "A1:D80", 4)):
         got = _pad(_get(hub.worksheet(tab), rng), width)
         if len(got) < 2:
             _log("%s: the hub's tab read empty -- leaving Vantura's copy alone" % tab)

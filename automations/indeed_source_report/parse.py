@@ -364,13 +364,52 @@ def claim_registry_ad(title, city, registry):
     return None
 
 
-def fold_into_registry(groups, registry):
+def _squeeze(t):
+    """Letters and digits only, lowercase -- 'W Edge' and 'wedgestrategies'
+    then share a prefix, which is all an account match needs."""
+    return re.sub(r'[^a-z0-9]', '', str(t or '').lower())
+
+
+def match_account(inbox, accounts):
+    """Which of `accounts` (the live-ads tab's Indeed Account names) this inbox
+    belongs to, or None. Used ONLY for a title + city that runs on two or more
+    accounts at once (Carlos 2026-11-30: Hawk and Revolt both ran 'AT&T Sales
+    Representative' in Dallas and the board made one line of them). The inbox's
+    domain and the tab's account name are spelled differently ('ironsalesteam'
+    vs 'Iron Sales Group', 'New Ascendra' vs 'ascendraacquisitions'), so the
+    account with the LONGEST shared prefix wins; under 4 shared characters, or
+    a tie, is None -- unmatched but honest beats guessed."""
+    dom = _squeeze(str(inbox or '').split('@')[-1].split('.')[0])
+    best, score, tie = None, 0, False
+    for a in accounts:
+        q = _squeeze(a)
+        if q.startswith('new') and len(q) > 6:
+            q = q[3:]
+        n = 0
+        for x, y in zip(dom, q):
+            if x != y:
+                break
+            n += 1
+        if n > score:
+            best, score, tie = a, n, False
+        elif n == score and n:
+            tie = True
+    return best if score >= 4 and not tie else None
+
+
+def fold_into_registry(groups, registry, split=None):
     """Relabel each group to the registry ad that claims it and merge pieces
     that land on the same ad; unclaimed groups pass through untouched. Returns
     (groups, fold log lines). Every consumer that keys on (title, city) — the
     board's since-live formulas, ad_key day carry, names.attach — then sees
-    one canonical row instead of a located sliver plus a cityless orphan."""
+    one canonical row instead of a located sliver plus a cityless orphan.
+
+    `split` (optional) is a set of canonical (title, city) pairs that run on
+    two or more accounts at once. For those, pieces only merge within one
+    inbox, so each account keeps its own board row; every other ad folds
+    exactly as before."""
     out, folded = OrderedDict(), []
+    split = split or ()
     for g in groups:
         fam = claim_registry_ad(g['title'], g['city'], registry)
         if fam is None:
@@ -382,6 +421,8 @@ def fold_into_registry(groups, registry):
             folded.append('%s | %r -> %s | %s (%d apps)' % (
                 g['title'][:48], g['city'], rt[:48], rc, g['rec']['apps']))
         key = (_canon_text(rt), _canon_text(rc))
+        if key in split:
+            key = key + (str(g.get('inbox') or '').strip().lower(),)
         t = out.get(key)
         if t is None:
             out[key] = dict(g, title=rt, city=rc, base=base_role(rt))

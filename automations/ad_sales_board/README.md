@@ -176,3 +176,29 @@ Same chain as indeed_source_report (its sheet module is imported directly):
 applicant_tracker service account first, Carlos's OAuth token as fallback. The
 Call List read uses the same session — the service account writes that tab
 daily, so it can always read it.
+
+## One title + city on two Indeed accounts (2026-11-30)
+
+Every key in this pipeline was (title, city). When Hawk posted "AT&T Sales
+Representative" in Dallas 75211 while Revolt's ad with the same title was live in
+Dallas 75220, the two became one family: one board row, one since-live window
+(restarted at the newer posting) and both accounts' applicants summed.
+
+Now a title + city that two or more accounts posted inside the 35-day window is
+SPLIT by account, and only that ad -- everything else runs the code it always ran:
+
+* `since_live._live_ads_split` returns one entry per account for a split family,
+  each with that account's own posting date; `sum_by_family` gives each account
+  the groups from its own inbox (`parse.match_account`: longest shared prefix
+  between the inbox's domain and the tab's Indeed Account, 4+ characters, no ties).
+* 'SL Funnel' has a 16th column, **Account** (P, last on purpose), filled only on
+  a split family's rows with the account as the board spells it; blank elsewhere.
+* `parse.fold_into_registry(groups, registry, split)` merges a split family's
+  pieces only within one inbox, so 'Ad Sales Data' gets one row per account.
+* The board's far-right formulas look for a row whose Account matches first and
+  fall back to the old title + city lookup when the ad is not split.
+
+Known limits: names sent to the call list carry no account, so a split ad's names
+go to whichever of its rows has the larger pull; a split ad's closed-day X cells
+only appear once every account's copy is closed.
+Tests: `python -m unittest automations.ad_sales_board.test_split_accounts`.
