@@ -135,6 +135,13 @@ def _retarget(href: str, week_start: dt.date) -> str:
 
 def _detail_rows(app, want=WANT) -> List[Dict]:
     """The loaded detail page's table, as {header: value} per row."""
+    return _detail_page(app, want)["rows"]
+
+
+def _detail_page(app, want=WANT) -> Dict:
+    """The loaded detail page: its rows, plus what the page says about itself
+    -- the banner's date range and its "Total Apps" count -- so a caller can
+    check it read the page it asked for, and all of it (see _checked_rows)."""
     got = app.page.evaluate(
         """() => {
             const ts = [...document.querySelectorAll('table')];
@@ -145,26 +152,129 @@ def _detail_rows(app, want=WANT) -> List[Dict]:
             const trs = [...best.querySelectorAll('tr')];
             const head = [...trs[0].children].map(c => c.innerText.trim());
             const rows = [];
+            let drawn = 0;
             for (let i = 1; i < trs.length; i++) {
                 const tds = [...trs[i].querySelectorAll('td')];
                 if (!tds.length) continue;
+                drawn++;
                 const o = {};
                 head.forEach((h, j) => { if (h) o[h] = (tds[j] ? tds[j].innerText.trim() : ''); });
                 if (Object.values(o).some(v => v)) rows.push(o);
             }
-            return {head: head, rows: rows,
-                    banner: (document.body.innerText.match(/For Date[^\\n]*/) || [''])[0]};
+            const text = document.body.innerText;
+            return {head: head, rows: rows, drawn: drawn,
+                    banner: (text.match(/For Date[^\\n]*/) || [''])[0],
+                    total: (text.match(/Total Apps:\\s*(\\d+)/) || [])[1] || null};
         }"""
     )
     if not got:
-        raise RuntimeError("the detail page rendered no table")
+        raise NoDetailTable("the detail page rendered no table")
     missing = [c for c in want if c not in got["head"]]
     if missing:
         raise RuntimeError(
             "the detail table has no %s column (it has: %s). It was renamed or "
             "this is the wrong page — refusing to guess at a position."
             % (", ".join(missing), ", ".join(h for h in got["head"] if h)))
-    return got["rows"]
+    return got
+
+
+# ---------------------------------------------- did we read the page we asked
+
+class DetailNotReady(RuntimeError):
+    """The detail page never became the page that was asked for: another
+    week's banner, or fewer rows drawn than its own "Total Apps" says."""
+
+
+class NoDetailTable(RuntimeError):
+    """No table on the detail page (yet). A RuntimeError like before, so every
+    existing caller still treats it as an unread page."""
+
+
+# How long one detail page may take to become the week asked for, in full.
+# Each check is one evaluate() on a page that is already open; a page that
+# is right passes on the first look and costs nothing extra.
+CHECK_WAIT_S = 20.0
+CHECK_POLL_S = 1.5
+
+_BANNER_DATE = re.compile(r"([A-Z][a-z]{2,8})\.? (\d{1,2}), (\d{4})")
+
+
+def _banner_start(banner: str) -> Optional[dt.date]:
+    """The first date on a "For Date: Sunday, Nov 01, 2026 - Saturday, Nov
+    07, 2026 | Total Apps: 29" banner, or None when there is none."""
+    m = _BANNER_DATE.search(banner or "")
+    if not m:
+        return None
+    text = "%s %s, %s" % m.groups()
+    for fmt in ("%b %d, %Y", "%B %d, %Y"):
+        try:
+            return dt.datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _not_the_page(got: Dict, week_start: dt.date) -> str:
+    """Why this read is not the week asked for, in full -- or "" when it is.
+
+    WHY THIS EXISTS (2026-12-01). The 7pm 2nd-round cleanup on 11/30 read
+    Raf's office 11280 as 36-45 second rounds a week, nobody offered, and the
+    BOB and new-start rows with IDENTICAL counts week after week. The 10:26
+    pass the next morning read the same office and weeks as 100-128, 64-77
+    offered, 45-56 BOB. `_goto_detail` waits for ANY `table tr`, so a page
+    still drawing -- or another week's page -- was read as the answer, and on
+    that read 447 contacts came off six owners' phones as "not hired", most
+    of them put back the next morning. The page says which week it is and
+    how many people it holds; a read is only an answer when both agree with
+    what was asked."""
+    start = _banner_start(got.get("banner") or "")
+    if start is None:
+        return "the detail page has no 'For Date' banner (%r)" % (
+            (got.get("banner") or "")[:80])
+    if start != week_start:
+        return "the detail page shows the week of %s, asked for %s" % (
+            start, week_start)
+    total = got.get("total")
+    try:
+        total = int(total)
+    except (TypeError, ValueError):
+        return "the detail page does not say how many it holds (no 'Total Apps')"
+    drawn = got.get("drawn")
+    if drawn is None:
+        drawn = len(got.get("rows") or [])
+    if drawn < total:
+        return "the detail page drew %d of the %d it says it holds" % (
+            drawn, total)
+    return ""
+
+
+def _checked_rows(app, want, week_start: dt.date, *,
+                  wait_s: float = None, poll_s: float = None,
+                  sleep=None, clock=None) -> List[Dict]:
+    """`_detail_rows`, but only once the page is provably the week asked for,
+    drawn in full. Raises DetailNotReady when it never gets there: a caller
+    that removes people on what a page does NOT show must never be handed a
+    half-read page as a complete one ([[feedback_empty_means_proven_zero]])."""
+    import time
+    wait_s = CHECK_WAIT_S if wait_s is None else wait_s
+    poll_s = CHECK_POLL_S if poll_s is None else poll_s
+    sleep = sleep or time.sleep
+    clock = clock or time.monotonic
+    deadline = clock() + wait_s
+    while True:
+        try:
+            got = _detail_page(app, want)
+        except NoDetailTable as e:
+            # Still drawing. A missing COLUMN is not retried: that is the
+            # wrong page or a renamed one, and waiting will not change it.
+            got, why = None, str(e)
+        else:
+            why = _not_the_page(got, week_start)
+        if not why:
+            return got["rows"]
+        if clock() >= deadline:
+            raise DetailNotReady(why)
+        sleep(poll_s)
 
 
 def _day(text, week_start: Optional[dt.date]) -> Optional[dt.date]:
@@ -316,7 +426,11 @@ def read_weeks(app, office_id: str, labels, weeks, log=print, *,
         for w in weeks:
             want = week_start_of(w)
             app._goto_detail(href if shown == want else _retarget(href, want))
-            got[w] = _as_people(_detail_rows(app, WANT), stage=stage,
+            # CHECKED, not just read (2026-12-01): the page has to say it is
+            # this week and hold as many rows as it claims. Raises otherwise,
+            # and the 2nd-round audit then skips the owner instead of
+            # removing people a half-drawn page left out.
+            got[w] = _as_people(_checked_rows(app, WANT, want), stage=stage,
                                 week_start=want)
         out[label] = got
     return out

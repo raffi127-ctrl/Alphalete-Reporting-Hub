@@ -361,6 +361,29 @@ def gather_facts(app, offices: List[str], keys: set, today: dt.date) -> Dict[str
     return facts, seen
 
 
+def standing_removals(entries: Dict[str, dict], facts: Dict[str, dict],
+                      progress: Dict[str, Optional[int]], today: dt.date, *,
+                      evening: bool) -> Tuple[int, int]:
+    """(people the STANDING rules would remove, tracked people audited) for
+    one account -- the brake's two numbers. The evening BOB rule's removals
+    are left out on purpose: see rules.BRAKE_SHARE."""
+    removing = tracked = 0
+    for k, f in facts.items():
+        e = entries.get(k) or {}
+        if e.get("status") != S.TRACKED:
+            continue
+        tracked += 1
+        name = " ".join(x for x in (e.get("first_name"), e.get("last_name")) if x)
+        f = dict(f, progress=progress.get(name))
+        verdict, _why = rules.decide(e, f, today, evening=evening)
+        if verdict != rules.DELETE:
+            continue
+        if evening and rules.evening_removal(e, f, today):
+            continue
+        removing += 1
+    return removing, tracked
+
+
 def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
               evening: bool = False, restore_only: bool = False,
               ws=None, today: Optional[dt.date] = None) -> int:
@@ -457,9 +480,13 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
             _log("  %s: removals HELD for this office -- %s" % (o.owner, held_why))
         keeper_read = C.EVENING_KEEPER in seen_all.get(account, set())
         if evening and not keeper_read:
-            _log("  %s: NOT REMOVING ANYONE -- '%s' came back empty for every "
-                 "office and day read, so a missing mark cannot be told apart "
-                 "from a missing read" % (o.owner, C.EVENING_KEEPER))
+            # Says what it DOES (2026-12-01): only tonight's BOB rule is off.
+            # This line used to say nobody was being removed, while the 7-day
+            # rules below went on removing -- 27 of Algemar's on 11/30.
+            _log("  %s: tonight's BOB rule is OFF for this owner -- '%s' came "
+                 "back empty for every office and day read, so a missing mark "
+                 "cannot be told apart from a missing read"
+                 % (o.owner, C.EVENING_KEEPER))
             failed += 1
         # AND THE SAME RULE FOR THE DAYTIME PASS (2026-11-22). The guard
         # above was written for the evening keeper and never covered the
@@ -483,6 +510,18 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
                  "empties the owner's phone." % o.owner)
             failed += 1
             continue
+        # THE BRAKE, decided before anyone is touched (see rules.BRAKE_SHARE).
+        # decide() is pure, so this is the same verdict the loop below would
+        # reach -- counted first, so a bad read can't take half a phone with
+        # it before anything notices.
+        if not held_why:
+            brake = rules.removal_brake(*standing_removals(
+                st[account], facts, progress, today,
+                evening=evening and keeper_read))
+            if brake:
+                _log("  %s: removals HELD this pass -- %s" % (o.owner, brake))
+                held_why = brake
+                failed += 1
         deleted = hired = waiting = restored = held = 0
         on_phone = None          # K.card_index, read once, only if somebody comes back
 

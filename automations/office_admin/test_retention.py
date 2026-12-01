@@ -204,7 +204,8 @@ def test_read_weeks_opens_the_report_once_for_every_row_and_week(monkeypatch):
     shown = dt.date(2026, 11, 22)
     href = "detail.cfm?id=X&dt=11/22/2026&dt2=11/28/2026"
     app = _FakeApp({"A": href, "B": href.replace("X", "Y")}, shown)
-    monkeypatch.setattr(R, "_detail_rows", lambda app, want: [_row("Ada", "F", "a@x.com")])
+    monkeypatch.setattr(R, "_checked_rows",
+                        lambda app, want, week: [_row("Ada", "F", "a@x.com")])
     weeks = [dt.date(2026, 11, 15), shown]
     got = R.read_weeks(app, "11280", ["A", "B", "Missing"], weeks, log=lambda *a: None)
     assert app.opens == 1
@@ -213,3 +214,119 @@ def test_read_weeks_opens_the_report_once_for_every_row_and_week(monkeypatch):
     assert app.visited[1] == href                     # the shown week is not rebuilt
     assert got["Missing"] is None                     # unread, never "empty"
     assert [p["first_name"] for p in got["A"][shown]] == ["Ada"]
+
+
+# --------------------------------- a page is only an answer once it proves it
+#
+# 2026-12-01: the 11/30 7pm 2nd-round cleanup read half-drawn / other-week
+# detail pages as complete ones and took 447 contacts off six phones. A page
+# now has to say it is the week asked for and hold as many rows as it claims.
+
+NOV22 = dt.date(2026, 11, 22)
+BANNER = "For Date: Sunday, Nov 22, 2026 - Saturday, Nov 28, 2026 | Total Apps: %d"
+
+
+def _page(n_rows, total, banner=None):
+    rows = [_row("P%d" % i, "X", "p%d@x.com" % i) for i in range(n_rows)]
+    return {"head": list(R.WANT), "rows": rows, "drawn": n_rows,
+            "banner": banner if banner is not None else BANNER % total,
+            "total": str(total)}
+
+
+class _Pages:
+    """A page that answers a different payload on each look."""
+    def __init__(self, *payloads):
+        self.payloads, self.looks = list(payloads), 0
+
+    def evaluate(self, *a, **k):
+        p = self.payloads[min(self.looks, len(self.payloads) - 1)]
+        self.looks += 1
+        return p
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+def _checked(*payloads, wait_s=20.0):
+    app = FakeApp(None)
+    app.page = _Pages(*payloads)
+    clock = _Clock()
+    rows = R._checked_rows(app, R.WANT, NOV22, wait_s=wait_s, poll_s=1.5,
+                           sleep=clock.sleep, clock=clock)
+    return rows, app.page.looks
+
+
+def test_a_complete_page_for_the_right_week_is_read_on_the_first_look():
+    rows, looks = _checked(_page(29, 29))
+    assert len(rows) == 29 and looks == 1
+
+
+def test_a_page_still_drawing_is_waited_for_not_taken():
+    """36 of 108 is what Raf's office read as at 7pm on 11/30."""
+    rows, looks = _checked(_page(36, 108), _page(70, 108), _page(108, 108))
+    assert len(rows) == 108 and looks == 3
+
+
+def test_a_page_that_never_finishes_drawing_raises():
+    with pytest.raises(R.DetailNotReady, match="36 of the 108"):
+        _checked(_page(36, 108), wait_s=5)
+
+
+def test_another_weeks_page_raises_instead_of_answering_for_this_one():
+    other = "For Date: Sunday, Nov 15, 2026 - Saturday, Nov 21, 2026 | Total Apps: 3"
+    with pytest.raises(R.DetailNotReady, match="week of 2026-11-15"):
+        _checked(_page(3, 3, banner=other), wait_s=5)
+
+
+def test_a_page_with_no_banner_is_not_proof_of_anything():
+    with pytest.raises(R.DetailNotReady, match="For Date"):
+        _checked(_page(3, 3, banner=""), wait_s=0)
+
+
+def test_an_empty_week_is_an_answer_when_the_page_says_zero():
+    rows, _ = _checked(_page(0, 0))
+    assert rows == []
+
+
+def test_no_table_yet_is_waited_for():
+    rows, looks = _checked(None, _page(2, 2))
+    assert len(rows) == 2 and looks == 2
+
+
+def test_a_renamed_column_still_raises_at_once_not_after_waiting():
+    bad = {"head": ["First", "Last Name", "Email", "Phone"], "rows": [],
+           "drawn": 0, "banner": BANNER % 0, "total": "0"}
+    with pytest.raises(RuntimeError, match="First Name"):
+        _checked(bad)
+
+
+def test_the_banner_date_reads_both_month_spellings():
+    assert R._banner_start(BANNER % 1) == NOV22
+    assert R._banner_start("For Date: Sunday, November 22, 2026 | Total Apps: 1") == NOV22
+    assert R._banner_start("nothing here") is None
+
+
+def test_read_weeks_checks_every_page_it_reads(monkeypatch):
+    """The audit path, end to end: a week whose page never proves itself
+    sinks the read instead of coming back short."""
+    shown = NOV22
+    href = "detail.cfm?id=X&dt=11/22/2026&dt2=11/28/2026"
+    app = _FakeApp({"A": href}, shown)
+
+    def checked(app, want, week):
+        if week != shown:
+            raise R.DetailNotReady("the detail page drew 36 of the 108")
+        return [_row("Ada", "F", "a@x.com")]
+
+    monkeypatch.setattr(R, "_checked_rows", checked)
+    with pytest.raises(R.DetailNotReady):
+        R.read_weeks(app, "11280", ["A"], [dt.date(2026, 11, 15), shown],
+                     log=lambda *a: None)

@@ -51,8 +51,24 @@ def client():
                      timeout=120)
 
 
-def _paged(fn, key, **kwargs):
-    """Walk a cursor-paginated Slack endpoint, backing off on ratelimited."""
+def _dropped_connection(exc):
+    """A page that died in transit, not an answer from Slack.
+
+    2026-12-01 on Lucy 1: users.list got 74,664 of 342,512 bytes and the
+    connection closed (http.client.IncompleteRead). Slack never said no, so
+    there was no Retry-After, and the whole monthly run died on one page."""
+    import http.client
+    import socket
+    import urllib.error
+    return isinstance(exc, (http.client.IncompleteRead,
+                            http.client.RemoteDisconnected,
+                            ConnectionError, socket.timeout,
+                            urllib.error.URLError, ssl.SSLError))
+
+
+def _paged(fn, key, *, sleep=time.sleep, **kwargs):
+    """Walk a cursor-paginated Slack endpoint, backing off on ratelimited and
+    asking again for a page whose download was cut off."""
     out, cursor = [], None
     while True:
         for attempt in range(5):
@@ -60,11 +76,16 @@ def _paged(fn, key, **kwargs):
                 resp = fn(cursor=cursor, limit=200, **kwargs)
                 break
             except Exception as exc:                     # noqa: BLE001
+                if attempt == 4:
+                    raise
                 wait = getattr(getattr(exc, "response", None), "headers", {}) \
                     .get("Retry-After")
-                if wait is None or attempt == 4:
+                if wait is not None:
+                    sleep(int(wait) + 1)
+                elif _dropped_connection(exc):
+                    sleep(5 * (attempt + 1))
+                else:
                     raise
-                time.sleep(int(wait) + 1)
         out.extend(resp.get(key, []))
         cursor = (resp.get("response_metadata") or {}).get("next_cursor")
         if not cursor:

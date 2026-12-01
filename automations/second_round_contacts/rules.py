@@ -177,6 +177,35 @@ def removals_held(owner: str) -> str:
     return HOLD_REMOVALS.get((owner or "").strip(), "")
 
 
+# THE BRAKE (2026-12-01). On 11/30 the 7pm pass read half-drawn pages and
+# took 447 contacts off six phones in one go -- 203 of Raf's ~230, 104 of
+# Cyrus's 111, all 26 of Vincent's -- almost all on the 7-day "not hired"
+# rule, reaching back to 10/31. The next morning put most of them back.
+#
+# In a normal pass the standing rules only catch the one day's cohort that
+# just crossed 7 (or 21) days: the evening BOB rule already took out the
+# no-shows on their own day. So when the STANDING rules would take out more
+# than BRAKE_SHARE of an owner's tracked people at once, it is the read that
+# is wrong, not the candidates -- and the pass holds every removal for that
+# owner and says so, instead of acting on it. Put-backs still run.
+#
+# The evening BOB rule is not counted: emptying today's no-BOB second
+# rounds IS its job, and on a big day that is most of them.
+BRAKE_SHARE = 0.25
+BRAKE_MIN = 10
+
+
+def removal_brake(standing_removals: int, tracked: int) -> str:
+    """Why this pass must hold its removals for an owner, or ""."""
+    if standing_removals < BRAKE_MIN or tracked <= 0:
+        return ""
+    if standing_removals <= BRAKE_SHARE * tracked:
+        return ""
+    return ("the standing rules would take %d of %d tracked people off at once "
+            "(over %d%%) -- that is the shape of a bad read, not of a day's "
+            "candidates" % (standing_removals, tracked, round(BRAKE_SHARE * 100)))
+
+
 def decide(entry: dict, facts: dict, today: dt.date,
            evening: bool = False) -> Tuple[str, str]:
     """(verdict, reason) for one tracked contact.
