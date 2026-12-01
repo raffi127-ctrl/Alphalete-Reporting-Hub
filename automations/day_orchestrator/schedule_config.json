@@ -11509,7 +11509,7 @@
    }
   },
   "rashad_metrics": {
-   "order": 27,
+   "order": 30.04,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "_disabled_reason": "BUILDING 2026-06-28. 4 of 7 metrics wired (order_log, canceled_orders, disconnects, sales_6plus) via the org-wide-pull → filter-to-Rashad pattern. Posts AS Lucy by reusing the SAME Slack token path as daily_metrics (no separate token — on the mini that file is Lucy). Remaining 3 are FLAGGED, each needs a Tableau asset that doesn't exist: ongoing_cancel (a Rashad/org-wide cancel-rates view — current RafExpanded is Raf-only computed), churn (a Rashad churn view — INTLocalOffice bakes owner=Raf; also sheet-coupled, needs a Rashad tab or direct-render), knocks_gaps (Rashad's rep roster — Disposition-by-Rep has no owner column). Flip true only after a clean dry-run of the 4 wired on the mini + Megan's go-ahead (and the 3 flagged either built or accepted as omitted).",
@@ -12309,7 +12309,7 @@
    "verify": null
   },
   "cyrus_metrics": {
-   "order": 29,
+   "order": 30.05,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Cyrus's Daily Metrics (#ambient-sales-1)",
@@ -12351,7 +12351,7 @@
    "_order_note": "Megan's master sequence 2026-08-20 (drag-and-drop board): integer slots 1-60, one shared order across all days"
   },
   "hammad_metrics": {
-   "order": 26.2,
+   "order": 26.11,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Hammad's Daily Metrics (#elite-prime-sales)",
@@ -12393,7 +12393,7 @@
    "_order_note": "Megan's master sequence 2026-08-20 (drag-and-drop board): integer slots 1-60, one shared order across all days"
   },
   "kash_metrics": {
-   "order": 31,
+   "order": 30.06,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Kash's Daily Metrics (#palace-sales)",
@@ -12435,7 +12435,7 @@
    "_order_note": "Megan's master sequence 2026-08-20 (drag-and-drop board): integer slots 1-60, one shared order across all days"
   },
   "salik_metrics": {
-   "order": 26.3,
+   "order": 26.12,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Salik's Daily Metrics (#elite-prime-sales)",
@@ -12477,7 +12477,7 @@
    "_order_note": "Megan's master sequence 2026-08-20 (drag-and-drop board): integer slots 1-60, one shared order across all days"
   },
   "cody_metrics": {
-   "order": 36,
+   "order": 30.1,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Cody's Daily Metrics (#aeon-sales)",
@@ -12518,7 +12518,7 @@
    "_order_note": "Megan's master sequence 2026-08-20 (drag-and-drop board): integer slots 1-60, one shared order across all days"
   },
   "nii_metrics": {
-   "order": 26.4,
+   "order": 26.13,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Nii's Daily Metrics (nii-teiko-tagoe-office)",
@@ -15238,7 +15238,7 @@
    "machine": "Lucy 2"
   },
   "haytham_metrics": {
-   "order": 32,
+   "order": 30.07,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Haytham's Daily Metrics (horizon-edge-sales)",
@@ -15278,7 +15278,7 @@
    "_order_note": "Megan's master sequence 2026-08-20 (drag-and-drop board): integer slots 1-60, one shared order across all days"
   },
   "isaiah_metrics": {
-   "order": 33,
+   "order": 30.08,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Isaiah's Daily Metrics (everforward-sales)",
@@ -15398,7 +15398,7 @@
    "_note": "B2B metrics for luke (Luke Baldwin, Takeoff Enterprises, Pacific). Wired by hand 2026-10-06 (no form), modelled on jamis_metrics. on_scheduler false until a dry run on Lucy 2 proves it; channel comes from his Lucy ECO sign-up; per-office Tableau views pending Carlos. Hub: the consolidated b2b-metrics card."
   },
   "trang_metrics": {
-   "order": 35,
+   "order": 30.09,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "trang's Daily Metrics (#freshsuccess-all-leaders + #freshsuccess-team)",
@@ -17200,7 +17200,7 @@
    }
   },
   "joseph_metrics": {
-   "order": 36.56,
+   "order": 26.22,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Joseph's Daily Metrics (email: joseph@loganlegacygroup.com)",
@@ -17259,7 +17259,7 @@
    "machine": "Lucy 2"
   },
   "christian_metrics": {
-   "order": 36.57,
+   "order": 30.11,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Christian's Daily Metrics (email: resoundinc@gmail.com)",
@@ -17298,7 +17298,7 @@
    "_onboarded": true
   },
   "lajahnik_metrics": {
-   "order": 36.58,
+   "order": 34.04,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Lala's Daily Metrics (email: lajahnikv@gmail.com)",
@@ -17790,7 +17790,7 @@
    "verify": null
   },
   "colten_metrics": {
-   "order": 26.5,
+   "order": 26.14,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Colten's Daily Metrics (southshore-d2d-sales)",
@@ -18755,7 +18755,7 @@
    }
   },
   "khalil_metrics": {
-   "order": 36.59,
+   "order": 30.12,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Khalil's Daily Metrics (everforward-sales)",
@@ -18794,7 +18794,7 @@
    "_onboarded": true
   },
   "drew_metrics": {
-   "order": 26.6,
+   "order": 26.15,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Drew's Daily Metrics (precision-management-att-sales)",
@@ -18833,7 +18833,7 @@
    "_onboarded": true
   },
   "maxamad_metrics": {
-   "order": 36.61,
+   "order": 30.14,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Maxamad's Daily Metrics (maximal-sales)",
@@ -18872,7 +18872,7 @@
    "_onboarded": true
   },
   "jairo_metrics": {
-   "order": 26.7,
+   "order": 26.16,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Jairo's Daily Metrics (profitsmanagement-att-sales)",
@@ -18911,7 +18911,7 @@
    "_onboarded": true
   },
   "jacob_metrics": {
-   "order": 36.6,
+   "order": 30.13,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Jacob's Daily Metrics (rockstar-world-sales)",
@@ -18950,7 +18950,7 @@
    "_onboarded": true
   },
   "jenny_metrics": {
-   "order": 36.7,
+   "order": 26.23,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Jenny's Daily Metrics (figspire)",
@@ -18989,7 +18989,7 @@
    "_note": "Office metrics for jenny (Jennifer Figueroa, Figspire Management, Eastern). Wired by hand 2026-10-06 (no form). AT&T Fiber D2D like jacob. on_scheduler false until a dry run on Lucy 4 proves data on every board; channel comes from her Lucy ECO sign-up. Hub: the shared office-metrics card."
   },
   "tre_metrics": {
-   "order": 36.8,
+   "order": 30.15,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Tre's Daily Metrics",
@@ -19500,7 +19500,7 @@
    "_note": "B2B metrics for valeria (Valeria Tristan, Altura Marketing). Wired by hand 2026-10-08, modelled on luke_metrics. on_scheduler true after the 2026-10-08 16:19 capture run on Lucy 2 rendered 5 of 7 boards (activation_rate: no data yet; churn boards come from the shared churn pull once she is added there); channel comes from her Lucy ECO sign-up. Hub: the consolidated b2b-metrics card."
   },
   "frank_metrics": {
-   "order": 26.8,
+   "order": 26.17,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Frank's Daily Metrics (peakmanagement-att-sales)",
@@ -19539,7 +19539,7 @@
    "_onboarded": true
   },
   "hasani_metrics": {
-   "order": 26.9,
+   "order": 30.02,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Hasani's Daily Metrics (office-sales-covenant)",
@@ -19578,7 +19578,7 @@
    "_note": "Office metrics for hasani (Hasani Lynch, Covenant United, Inc., OwnerVille 23701). Wired by hand 2026-10-20 (Megan: enrolling in Lucy ECO today; metrics + trackers + weather; dry run first). AT&T D2D like tre/jenny, all 11 boards. SWITCHED ON 2026-10-20 ~16:50 CT: the Lucy 4 dry run (rerun-2026-10-20-134757) showed data on all 11 boards (34 reps) and his ECO sign-up named #office-sales-covenant (C0CAM3RUEH1)."
   },
   "steve_metrics": {
-   "order": 26.95,
+   "order": 30.03,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Steve's Daily Metrics (luxe-chat)",
@@ -19850,7 +19850,7 @@
    "_note": "Carlos 2026-11-09: the B2B LUCY CHURN report remade for NDS ('go through the order log and see if you can make the same report ... remove [CRU/IRU] ... anything that involved the captainship, we wouldn't need'). Pulls the NDS-SN ORDERLOG (nds_metrics.pull, owner Carlos), computes 0-30 bases/disconnects by activation date + the rolloff list (col J = Disconnect Reason) + the NDS Activations rows + activation rates, RECONCILES the wireless 0-30 count against the NDS workbook's CHURNRATES view (ChurnALlExp sliced to Carlos; a mismatch writes NOTHING, exit 1; no rows for Carlos = write UNVERIFIED, logged), then writes the 'NDS CHURN' tab on the Vantura Master Sales Board (1Hltk25z...). No activations tab (Carlos 11/09: the existing 'NDS Order Log' tab is the per-order view; a second 'activation'-named tab is also what vantura_churn's by-content resolver would grab if the B2B 'Activations' tab vanished again). Tier charts + the A13 status line come from nds_churn/comp.py (SOW Schedule A charts 1-4 + the latest Churn Notice: Tier 3-3 both, eff 11/02/2026 -- update comp.NOTICE when the next notice lands). not_before 06:00 so the tab is fresh for the 06:30+ NDS Metrics thread, whose customer_churn section shoots it (HELD_FROM_THREAD until Carlos okays the preview). Hand runs: `rerun nds_churn --probe` (export header/mapping), `--dry-run`, `--setup` (recreate the tabs), `--dm U046G04P5LG` (live + picture)."
   },
   "samuel_metrics": {
-   "order": 26.85,
+   "order": 26.19,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Samuel's Daily Metrics (dynasty-growth-sales)",
@@ -19889,7 +19889,7 @@
    "_onboarded": true
   },
   "omar_metrics": {
-   "order": 26.8,
+   "order": 26.18,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Omar's Daily Metrics (kalkan-marketing)",
@@ -19928,7 +19928,7 @@
    "_note": "Office metrics for omar (Omar Mohamad, Kalkan Marketing, OwnerVille 24153, Dearborn MI). Wired by hand 2026-10-26 during his Lucy ECO enrollment Zoom (Eve). AT&T D2D like steve/hasani, all 11 boards. OFF until `lucy rerun omar_metrics --dry-run` on Lucy 4 shows data on every board and his ECO sign-up names the channel -- never a blank first post."
   },
   "atef_metrics": {
-   "order": 26.8,
+   "order": 34.0,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Atef's Daily Metrics (domin8-nds-sales)",
@@ -19967,7 +19967,7 @@
    "_onboarded": true
   },
   "joseph_delgado_metrics": {
-   "order": 26.85,
+   "order": 30.01,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Joseph Delgado's Daily Metrics (goldenview-d2d-sales)",
@@ -20028,7 +20028,7 @@
    "machine": "Lucy 2"
   },
   "jose_metrics": {
-   "order": 26.8,
+   "order": 34.01,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Jose's Daily Metrics (westwavesales)",
@@ -20319,7 +20319,7 @@
    }
   },
   "aiden_metrics": {
-   "order": 26.9,
+   "order": 34.02,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Aiden's Daily Metrics (odysseyy)",
@@ -20358,7 +20358,7 @@
    "_note": "Office metrics for aiden. wired by hand 2026-11-03 (Megan: 'Aiden Atoori is enrolling today in ECO - he's NDS - let's dry run his metrics and wire up weather and trackers'). Atoori Management, Inc.; Tableau NDS-SN owner 'AIDEN ATOORI [atoori management, inc.]' (4,696 ORDER LOG measure rows in 45 days; the CSV carries a stray \\r inside the name, _norm_owner drops it). Referred by Jose Velasquez. Slack U07Q243HP7Z (aiden.originmgmt@gmail.com), Mac mini, Pacific. Sales zips 93535/93033/91350/91342/92336/91311 = Lancaster / Oxnard / Santa Clarita / Sylmar / Fontana: north LA county, weather city santa_clarita. Five NDS boards like joseph-delgado (no knocks board here: his ECO knock board will post in the same room). No Slack channel yet -- he is making one in the AO workspace; held on Megan's DM until then. Sheet 'Aiden Atoori - Lucy Metrics' 1LDgR5dYUc0TKnBcV23t8xN1UiQUzahu2oZ2naVu4Bwo copied from the Master Metrics Templates, writer alphaletereporting@. Scheduler OFF until the dry run shows data on every board. | 2026-11-03: dry run green on Lucy 4, room #odysseyy (C0CFFFDKTAL), scheduler ON."
   },
   "george_delgado_metrics": {
-   "order": 26.9,
+   "order": 26.2,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "George's Daily Metrics",
@@ -20397,7 +20397,7 @@
    "_note": "wired by hand 2026-11-12 (Colten: George Delgado's Miami office is getting an iMac for Lucy ECO; Eve: dry run before the 5 PM CT setup call). Skyline Elite, Inc., NDS wireless in Colten's org, OwnerVille/AppStream 22477. Five NDS boards like joseph-delgado / aiden. Miami = Eastern, weather city miami. Sheet 'George Delgado - Lucy Metrics' 1KlXsWBV5gAz8mn03Jw0LLuxMr_q0xK5K2Sllfs6DizA copied from the Master Metrics Templates (owner alphaletemarketing@, editor alphaletereporting@). Channel held on Megan's DM until his ECO sign-up names the room. Scheduler OFF until the dry run shows data on every board."
   },
   "sahil_metrics": {
-   "order": 26.9,
+   "order": 26.21,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Sahil's Daily Metrics (mcoast-sales)",
@@ -20436,7 +20436,7 @@
    "_note": "Office metrics for sahil. wired by hand 2026-11-04 (Eve: Sahil Multani joining Lucy ECO, dry run). M Coast, Inc, OwnerVille 20490, Raleigh NC. Off until the Lucy 4 dry run shows data on every board. | 2026-11-05: room #mcoast-sales (C0CEVPYDZCP), dry run green 11/04, scheduler ON."
   },
   "starr_metrics": {
-   "order": 26.95,
+   "order": 34.03,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Starr's Daily Metrics (nova-sales)",
@@ -20475,7 +20475,7 @@
    "_note": "Office metrics for starr. wired by hand 2026-11-04 (Eve: same dry run as Sahil Multani, Zoom to set up Lucy on 11/05). AT&T D2D like sahil/steve (OwnerVille/AppStream 17573, Nova Management, Inc., Fremont CA -- Pacific), all 11 D2D boards. No ICD Signup row yet: channel held on Megan's DM until her ECO sign-up names it. Sheet 'Starr Rodenhurst - Lucy Metrics' copied from the Master Metrics Templates, shared Editor with alphaletereporting@ (Lucy 4). Schedule off until the Lucy 4 dry run shows data on every board. | 2026-11-05: room #nova-sales (C0CF5AV722F), dry run green 11/04, scheduler ON."
   },
   "nigel_metrics": {
-   "order": 36.95,
+   "order": 34.05,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Nigel's Daily Metrics (channel from ECO sign-up)",
@@ -20592,7 +20592,7 @@
    "_machine_note": "Runs on MEGAN'S LAPTOP, not a Lucy (Megan 2026-11-06: 'we need to do it on this laptop in the background not a lucy'). Install it locally: python -m automations.day_orchestrator.install_agent verizon-house-feed."
   },
   "oren_metrics": {
-   "order": 26.05,
+   "order": 30.0,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Oren's Daily Metrics",
@@ -20631,7 +20631,7 @@
    "_note": "Office metrics for oren. wired by hand 2026-11-06 (Megan: 'Oren is set up to do a zoom to enroll - let's do his dry run'). Omnia Management Inc, OwnerVille/AppStream 22536 (office-mapping.json), AT&T Fiber on Starr's captainship (captainship_night_knocks/owners.py). Eleven fiber boards like tre on Lucy 4. No Slack room yet: held on Megan's DM until his ECO sign-up names it. Sheet 'Oren Shezaf - Lucy Metrics' 17zuMOIdwpgf4ssCUHkvhERTe1sf2MvQtNJVieIP7VDs (Master Metrics Templates copy, writer alphaletereporting@). Timezone from his Slack profile (Central) until his order-log zips say otherwise. Scheduler OFF until the dry run is read."
   },
   "miguel_metrics": {
-   "order": 36.97,
+   "order": 34.06,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Miguel's Daily Metrics",
@@ -21069,7 +21069,7 @@
    "machine": "Lucy 3"
   },
   "emiliano_metrics": {
-   "order": 36.995,
+   "order": 34.07,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Emiliano's Daily Metrics",
@@ -21108,7 +21108,7 @@
    "_note": "Office metrics for emiliano. wired by hand 2026-11-10 (Megan: 'Emiliano Villagrana is enrolling in ECO - let's do his dry run'). Vincere Marketing, Inc., OwnerVille/AppStream 22001 (office-mapping.json), AT&T Fiber on Starr's captainship (captainship_night_knocks/owners.py). Every system spells him 'Milly Villagrana' (AppStream, Tableau, the ICD Aliases canonical), so owner/knocks_office use that; the label and header say Emiliano. Eleven fiber boards like tre on Lucy 4. No Slack room yet: held on Megan's DM until his ECO sign-up names it. Sheet 'Emiliano Villagrana - Lucy Metrics' 1j32Le5tKLT2xf6GiQ7GMbL7cLx0Xo9xYyXdPLGlVEnE (Master Metrics Templates copy, writer alphaletereporting@). Gold River CA (captainship zones.py) = Sacramento, Pacific. Scheduler OFF until the dry run is read."
   },
   "natalia_metrics": {
-   "order": 36.996,
+   "order": 34.08,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Natalia's Daily Metrics",
@@ -21186,7 +21186,7 @@
    "_note": "Office metrics for hasan. wired by hand 2026-11-27 (Megan: 'Hasan Salame is enrolling in Eco- let's do the dry run'). Ascend Elite Marketing, Inc., OwnerVille/AppStream 24337 (office-mapping.json; he also recruits under Raf's funnel office 24279), AT&T Fiber, promoted out of Haytham Nagi's office. Waco TX, Central (captainship_night_knocks/zones.py). Eleven fiber boards like natalia on Lucy 4. No Slack channel yet: held on Megan's DM until his ECO sign-up names it. Sheet 'Hasan Salame - Lucy Metrics' 1x-hQ3-ksKIpECJzGOQqlWZzDZFXnwNeb18YxMknLsU0 (Master Metrics Templates copy, writer alphaletereporting@). Scheduler OFF until the dry run is read. NOT Hasani Lynch (key `hasani`, Covenant)."
   },
   "juan_metrics": {
-   "order": 36.98,
+   "order": 30.16,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Juan's Daily Metrics",
@@ -21225,7 +21225,7 @@
    "_onboarded": true
   },
   "zaid_metrics": {
-   "order": 36.989999999999995,
+   "order": 26.24,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Zaid's Daily Metrics",
