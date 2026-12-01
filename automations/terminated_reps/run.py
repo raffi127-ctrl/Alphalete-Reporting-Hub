@@ -106,11 +106,9 @@ def main(argv=None) -> int:
     ap.add_argument("--no-arc", dest="no_arc", action="store_true",
                     help="skip the ARC (Credico) termination step "
                          "(arc_terminate.py)")
+    # Retired 12/01 with the ✅ gate; still accepted so old queued commands run.
     ap.add_argument("--arc-approve", dest="arc_approve", action="append", default=[],
-                    metavar="NAME",
-                    help="Eve's go given in chat instead of the ✅: terminate this "
-                         "rep in ARC on THIS run (repeatable). Still needs a "
-                         "match on this/last week's tracker rows.")
+                    help=argparse.SUPPRESS)
     ap.add_argument("--back-weeks", dest="back_weeks", type=int, default=1,
                     help="how many PREVIOUS week tabs to read as well "
                          "(default 1 — Monday's new tab leaves the weekend's "
@@ -260,17 +258,16 @@ def main(argv=None) -> int:
         except Exception as e:                                  # noqa: BLE001
             print(f"  ⚠ auto-deactivation didn't run: {type(e).__name__}: {e}")
 
-    # 2c — terminate in ARC / Credico too (Raf, 2026-11-20). Only after
-    # Eve's ✅ gate decides who (see arc_terminate's docstring). Its
-    # results ride on the same status line as OwnerVille / Slack.
+    # 2c — terminate in ARC / Credico too (Raf, 2026-11-20). No approval
+    # gate since 12/01 (see arc_terminate's docstring). Its results ride on
+    # the same status line as OwnerVille / Slack.
     if not args.sandbox and not args.no_arc:
         try:
             from automations.terminated_reps import arc_terminate
             from automations.terminated_reps.board import norm_name
             from automations.terminated_reps.auto_deactivate import Outcome
             emails = {norm_name(o.name): o.email for o in (outcomes or []) if o.email}
-            arc = arc_terminate.run(today, apply=not dry, emails=emails,
-                                    approve=args.arc_approve)
+            arc = arc_terminate.run(today, apply=not dry, emails=emails)
             if arc:
                 if outcomes is None:
                     outcomes = []

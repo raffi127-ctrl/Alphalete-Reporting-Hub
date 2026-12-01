@@ -93,69 +93,44 @@ class StatusLine(unittest.TestCase):
                          " · ✅ OwnerVille · ✅ Slack · ✅ ARC")
 
 
-class Gate(unittest.TestCase):
-    """Eve 11/25: nothing is terminated in ARC without her ✅."""
+class NoGate(unittest.TestCase):
+    """Eve 12/01: no ✅ gate. Clean matches go; only problems reach Eve."""
 
     def setUp(self):
         import tempfile
         from pathlib import Path
         self._dir = tempfile.TemporaryDirectory()
-        self._old = (arc.GATE, arc.SEEN, arc._lucy_client)
-        arc.GATE = Path(self._dir.name) / "arc_gate.json"
+        self._old = (arc.TOLD, arc.SEEN, arc._lucy_client)
+        arc.TOLD = Path(self._dir.name) / "arc_gate.json"
         arc.SEEN = Path(self._dir.name) / "arc_shadow_seen.json"
         self.client = _FakeSlack()
         arc._lucy_client = lambda: self.client
 
     def tearDown(self):
-        arc.GATE, arc.SEEN, arc._lucy_client = self._old
+        arc.TOLD, arc.SEEN, arc._lucy_client = self._old
         self._dir.cleanup()
 
-    def _res(self, status="would"):
+    def _res(self, status):
         return arc.ArcResult("Roderick Evans", dt.date(2026, 11, 24), status,
                              "Roderick Evans <r@x.com> #514758")
 
-    def test_only_eves_tick_counts(self):
-        self.assertTrue(arc.approved({"reactions": [
-            {"name": "white_check_mark", "users": [arc.EVE_ID]}]}))
-        self.assertFalse(arc.approved({"reactions": [
-            {"name": "white_check_mark", "users": ["U045Z8N0ZQC"]}]}))
-        self.assertFalse(arc.approved({"reactions": [
-            {"name": "eyes", "users": [arc.EVE_ID]}]}))
-        self.assertFalse(arc.approved(None))
+    def test_done_and_would_send_no_dm(self):
+        arc._tell_eve([self._res("done"), self._res("would")], print)
+        self.assertEqual(self.client.posted, [])
 
-    def test_ask_goes_to_eve_once_and_says_how_to_approve(self):
-        g = arc.load_gate()
-        arc._ask_eve([self._res()], g, print)
-        arc._ask_eve([self._res()], arc.load_gate(), print)
+    def test_problem_goes_to_eve_once_without_asking_for_a_tick(self):
+        bad = self._res("2 active ARC agents match (a, b)")
+        arc._tell_eve([bad], print)
+        arc._tell_eve([bad], print)
         self.assertEqual(len(self.client.posted), 1)
         users, text = self.client.posted[0]
         self.assertEqual(users, arc.EVE_ID)
         self.assertIn("Roderick Evans", text)
-        self.assertIn("react ✅", text)
+        self.assertNotIn("✅", text)
 
-    def test_no_tick_no_approval_then_tick_approves(self):
-        arc._ask_eve([self._res()], arc.load_gate(), print)
-        key = arc.gate_key("Roderick Evans", dt.date(2026, 11, 24))
-        self.assertEqual(arc.approved_keys(arc.load_gate(), dt.date(2026, 11, 25), print), set())
-        self.client.reactions = [{"name": "white_check_mark", "users": [arc.EVE_ID]}]
-        self.assertEqual(arc.approved_keys(arc.load_gate(), dt.date(2026, 11, 25), print), {key})
-
-    def test_read_failure_keeps_gate_shut(self):
-        arc._ask_eve([self._res()], arc.load_gate(), print)
-        self.client.reactions = [{"name": "white_check_mark", "users": [arc.EVE_ID]}]
-        self.client.fail_read = True
-        old = arc._once_a_day
-        arc._once_a_day = lambda *a, **k: None
-        try:
-            self.assertEqual(arc.approved_keys(arc.load_gate(), dt.date(2026, 11, 25), print), set())
-        finally:
-            arc._once_a_day = old
-
-    def test_problem_rows_are_told_but_never_approvable(self):
-        arc._ask_eve([self._res("2 active ARC agents match (a, b)")], arc.load_gate(), print)
-        self.assertEqual(len(self.client.posted), 1)
-        self.assertNotIn("react ✅", self.client.posted[0][1])
-        self.assertEqual(arc.load_gate()["asks"], [])
+    def test_no_approval_machinery_left(self):
+        for gone in ("approved_keys", "approved", "load_gate", "_ask_eve", "APPROVE_EMOJI"):
+            self.assertFalse(hasattr(arc, gone), gone)
 
 
 class _FakeSlack:

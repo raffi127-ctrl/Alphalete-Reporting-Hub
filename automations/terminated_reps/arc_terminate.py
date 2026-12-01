@@ -29,13 +29,12 @@ reason is required. ARC refuses past dates, so the date is the day of the run,
 never the board's date. Afterwards the agent is read back through the API: the
 office end date must have moved off 5000-12-31, or it doesn't count.
 
-THE GATE (Eve 11/25). A termination in ARC can't be undone: there is no
-reactivate button, only a brand-new onboarding (Add Campaign -> documents ->
-Credico approval). So nobody is terminated until Eve says so. Lucy DMs Eve
-alone, one message per batch, listing who she would terminate; Eve forwards it
-to Raf, and when it's right she reacts ✅ on Lucy's message. The next run
-(4am / 8pm) terminates exactly the people in that message. No ✅, nothing
-happens. Only Eve's ✅ counts. Login trouble also goes to Eve alone.
+NO GATE (Eve 12/01: "ya no necesitamos este gate"). From 11/25 to 12/01 every
+match waited for Eve's ✅ on a Lucy DM. Now a clean match is terminated on the
+run that finds it. Still true: ARC has no undo (only a brand-new onboarding:
+Add Campaign -> documents -> Credico approval). What Lucy WON'T touch
+(two matches, a rehire, a form that failed) still goes to Eve alone in one DM,
+once per person, as does login trouble.
 
 Login: Raf's Credico session (`--account raf`). It's a 14-day token with no
 refresh, so when it dies this step reports '⏳ retrying' and does nothing until
@@ -62,9 +61,8 @@ NOTE = "Terminated on the Alphalete Sales Board ({day}). Auto - Lucy."
 OPEN_END = "5000-12-31"
 API = "https://arcapi.credico.com/"
 SEEN = Path(__file__).resolve().parents[2] / "output" / "terminated_reps" / "arc_shadow_seen.json"
-GATE = SEEN.with_name("arc_gate.json")   # {"asks": [{channel, ts, keys}], "told": [key]}
-APPROVE_EMOJI = {"white_check_mark", "heavy_check_mark"}
-EVE_ID = "U088E2KJEV8"           # only her ✅ opens the gate
+TOLD = SEEN.with_name("arc_gate.json")   # {"told": [key]} — problems Eve already heard about
+EVE_ID = "U088E2KJEV8"
 
 _FETCH = """async p=>{const a=JSON.parse(localStorage.getItem('CredicoArcAuth')||'{}');
 const r=await fetch('%s'+p,{headers:{authorization:'bearer '+(a.access_token||'')}});
@@ -198,39 +196,23 @@ def gate_key(name: str, term_date: dt.date) -> str:
     return f"{norm_name(name)}|{term_date}"
 
 
-def approved(msg: dict | None) -> bool:
-    """True when Eve reacted ✅ on the message. Anyone else's ✅ doesn't count."""
-    for r in (msg or {}).get("reactions") or []:
-        if r.get("name") in APPROVE_EMOJI and EVE_ID in (r.get("users") or []):
-            return True
-    return False
-
-
-def render_ask(results: list) -> str:
-    lines = [f"• {r.name} (terminated {r.term_date:%m/%d}) → "
-             + (f"terminate {r.agent}" if r.status == "would" else f"❌ won't touch: {r.status}")
+def render_problems(results: list) -> str:
+    lines = [f"• {r.name} (terminated {r.term_date:%m/%d}) → ❌ not terminated in ARC: {r.status}"
              for r in results]
-    asks = any(r.status == "would" for r in results)
-    return ("ARC terminations waiting for approval. Lucy will terminate these in ARC, "
-            f"reason '{OFFBOARD_REASON}', dated the day she runs:\n" + "\n".join(lines)
-            + ("\n\nCheck with Raf, then react ✅ to THIS message and Lucy does it on "
-               "her next run (4am / 8pm). No ✅ = nothing happens. A termination in ARC "
-               "can't be undone." if asks else ""))
+    return ("ARC: Lucy left these alone. Check them and terminate by hand in ARC "
+            "if they should go:\n" + "\n".join(lines))
 
 
-def load_gate() -> dict:
+def load_told() -> set:
     try:
-        g = json.loads(GATE.read_text(encoding="utf-8"))
+        return set(json.loads(TOLD.read_text(encoding="utf-8")).get("told") or [])
     except Exception:                                           # noqa: BLE001
-        g = {}
-    g.setdefault("asks", [])
-    g.setdefault("told", [])
-    return g
+        return set()
 
 
-def _save_gate(g: dict) -> None:
-    GATE.parent.mkdir(parents=True, exist_ok=True)
-    GATE.write_text(json.dumps(g, indent=1), encoding="utf-8")
+def _save_told(told: set) -> None:
+    TOLD.parent.mkdir(parents=True, exist_ok=True)
+    TOLD.write_text(json.dumps({"told": sorted(told)}, indent=1), encoding="utf-8")
 
 
 def _lucy_client():
@@ -247,34 +229,10 @@ def _lucy_client():
     return client
 
 
-def approved_keys(gate: dict, today: dt.date, logfn) -> set:
-    """Keys from every ask Eve ticked ✅. A read failure keeps the gate shut."""
-    ok: set = set()
-    if not gate["asks"]:
-        return ok
-    client = _lucy_client()
-    if client is None:
-        return ok
-    for ask in gate["asks"]:
-        try:
-            msgs = client.conversations_history(
-                channel=ask["channel"], latest=ask["ts"], oldest=ask["ts"],
-                inclusive=True, limit=1).get("messages") or []
-        except Exception as e:                                  # noqa: BLE001
-            logfn(f"  ⚠ ARC: couldn't read Eve's ✅ ({type(e).__name__})")
-            _once_a_day(today, "ARC: Lucy couldn't read the ✅ on her ARC approval "
-                        "message, so nobody was terminated in ARC. Nothing is lost: "
-                        "she tries again on the next run.", logfn, flag="arc_gate_read")
-            return set()
-        if msgs and approved(msgs[0]):
-            ok.update(ask.get("keys") or [])
-    return ok
-
-
-def _ask_eve(results: list, gate: dict, logfn) -> None:
-    """One new DM to Eve with whoever she hasn't been told about yet."""
-    told = set(gate["told"])
-    new = [r for r in results if r.status and r.status != "done"
+def _tell_eve(results: list, logfn) -> None:
+    """One DM to Eve with the problems she hasn't heard about yet."""
+    told = load_told()
+    new = [r for r in results if r.status and r.status not in ("done", "would")
            and gate_key(r.name, r.term_date) not in told]
     if not new:
         return
@@ -283,15 +241,11 @@ def _ask_eve(results: list, gate: dict, logfn) -> None:
         if client is None:
             return
         ch = client.conversations_open(users=EVE_ID)["channel"]["id"]
-        resp = client.chat_postMessage(channel=ch, text=render_ask(new))
+        client.chat_postMessage(channel=ch, text=render_problems(new))
     except Exception as e:                                      # noqa: BLE001
-        logfn(f"  ⚠ couldn't DM Eve the ARC approval list: {type(e).__name__}")
+        logfn(f"  ⚠ couldn't DM Eve the ARC problems: {type(e).__name__}")
         return
-    keys = [gate_key(r.name, r.term_date) for r in new if r.status == "would"]
-    if keys:
-        gate["asks"].append({"channel": ch, "ts": resp["ts"], "keys": keys})
-    gate["told"] = sorted(told | {gate_key(r.name, r.term_date) for r in new})
-    _save_gate(gate)
+    _save_told(told | {gate_key(r.name, r.term_date) for r in new})
 
 
 def _once_a_day(today: dt.date, text: str, logfn, flag: str = "arc_login_dm") -> None:
@@ -310,7 +264,7 @@ def _once_a_day(today: dt.date, text: str, logfn, flag: str = "arc_login_dm") ->
 # ---------------------------------------------------------------------- main
 
 def run(today: dt.date, *, apply: bool, emails: dict | None = None,
-        approve: list | None = None, logfn=print) -> list[ArcResult]:
+        logfn=print) -> list[ArcResult]:
     """Never raises. `emails` = {folded name: OwnerVille email} from step two."""
     from automations.terminated_reps.board import to_date, week_sunday
     from automations.terminated_reps.tracker import TAB, TRACKER_SHEET_ID, _open
@@ -327,14 +281,7 @@ def run(today: dt.date, *, apply: bool, emails: dict | None = None,
         r.email = (emails or {}).get(norm_name(r.name), "")
     if not reps:
         return []
-    gate = load_gate() if apply else {"asks": [], "told": []}
-    ok = approved_keys(gate, today, logfn) if apply else set()
-    # --arc-approve: Eve's go given in chat (11/25, Roderick Evans).
-    by_hand = {norm_name(n) for n in (approve or [])}
-    ok |= {gate_key(r.name, r.term_date) for r in reps
-           if apply and (norm_name(r.name) in by_hand or base_name(r.name) in by_hand)}
-    logfn(f"  ARC: checking {len(reps)} terminated rep(s) "
-          f"({len(ok)} approved by Eve)")
+    logfn(f"  ARC: checking {len(reps)} terminated rep(s)")
     out: list[ArcResult] = []
     try:
         from automations.credico.session import credico_session
@@ -347,7 +294,7 @@ def run(today: dt.date, *, apply: bool, emails: dict | None = None,
                         out.append(ArcResult(r.name, r.term_date, why))
                     continue
                 res = ArcResult(r.name, r.term_date, "would", label(a))
-                if apply and gate_key(r.name, r.term_date) in ok:
+                if apply:
                     try:
                         res.status = _terminate(page, a, r, today)
                     except Exception as e:                      # noqa: BLE001
@@ -368,5 +315,5 @@ def run(today: dt.date, *, apply: bool, emails: dict | None = None,
     for r in out:
         logfn(f"     ARC {r.name:28} {r.status} {r.agent}")
     if apply:
-        _ask_eve(out, gate, logfn)
+        _tell_eve(out, logfn)
     return out
