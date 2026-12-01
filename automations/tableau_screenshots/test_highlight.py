@@ -100,6 +100,75 @@ class AnswerShapeTest(unittest.TestCase):
             self.assertLessEqual(y1 - y0, 1000 + 30)
 
 
+class BandRangeTest(unittest.TestCase):
+    """Carlos 2026-12-01 ("Our name wasn't highlighted in any of the
+    trackers"): on the NDS Tracker's last slice (bands 73-96) Claude gave the
+    orange Total beside each name as the band (Carlos 14, George Delgado 9),
+    so the paint landed on rows at the TOP of the board."""
+
+    def test_a_number_from_inside_the_table_is_asked_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = _board(Path(d) / "b.png")            # 4 bands; row 2 prints '20'
+            first = [{"name": "Starr Rodenhurst", "band": 20, "text_read": "STARR RODENHURST"}]
+            second = [{"name": "Starr Rodenhurst", "band": 2, "text_read": "STARR RODENHURST"}]
+            with mock.patch.object(H, "_ask", side_effect=[first, second]) as ask:
+                got = H.locate(p, {"Starr Rodenhurst": ["Starr Rodenhurst"]})
+            bands = H.rows_of(Image.open(p))
+            self.assertEqual(got, {"Starr Rodenhurst": [bands[1]]})
+            self.assertEqual(ask.call_count, 2)
+            self.assertIn("Starr Rodenhurst 20", ask.call_args_list[1][1]["note"])
+
+    def test_still_outside_the_slice_means_no_paint(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = _board(Path(d) / "b.png")
+            wrong = [{"name": "Starr Rodenhurst", "band": 20, "text_read": "STARR RODENHURST"}]
+            with mock.patch.object(H, "_ask", side_effect=[wrong, wrong]):
+                self.assertEqual(H.locate(p, {"Starr Rodenhurst": ["Starr Rodenhurst"]}), {})
+
+    def test_good_answers_need_no_second_call(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = _board(Path(d) / "b.png")
+            good = [{"name": "Starr Rodenhurst", "band": 2, "text_read": "STARR RODENHURST"}]
+            with mock.patch.object(H, "_ask", return_value=good) as ask:
+                H.locate(p, {"Starr Rodenhurst": ["Starr Rodenhurst"]})
+            self.assertEqual(ask.call_count, 1)
+
+    def test_the_last_slice_keeps_its_good_rows_and_fixes_the_bad(self):
+        first = [{"name": "Jose Velasquez", "band": 71, "text_read": "JOSE VELASQUEZ"},   # wrong slice
+                 {"name": "Carlos Hidalgo", "band": 14, "text_read": "CARLOS HIDALGO"},
+                 {"name": "George Delgado", "band": 85, "text_read": "GEORGE DELGADO"}]
+        again = [{"name": "Carlos Hidalgo", "band": 76, "text_read": "CARLOS HIDALGO"},
+                 {"name": "George Delgado", "band": 9, "text_read": "GEORGE DELGADO"},
+                 {"name": "Jose Velasquez", "band": 30, "text_read": "JOSE VELASQUEZ"}]
+        with mock.patch.object(H, "_ask", side_effect=[first, again]):
+            got = H._ask_slice(None, {}, 73, 96)
+        self.assertEqual(sorted((f["name"], f["band"]) for f in got),
+                         [("Carlos Hidalgo", 76), ("George Delgado", 85)])
+
+    def test_the_prompt_names_the_slice_band_numbers(self):
+        sent = {}
+
+        class Fake:
+            def __init__(self, **kw):
+                self.messages = self
+
+            def create(self, **kw):
+                sent.update(kw)
+                return mock.Mock(content=[mock.Mock(type="text", text='{"found": []}')])
+        import sys
+        import types
+        fake_sdk = types.ModuleType("anthropic")
+        fake_sdk.Anthropic = Fake          # the runner has the SDK; a test box may not
+        with mock.patch.dict(sys.modules, {"anthropic": fake_sdk}), \
+             mock.patch("automations.brand_audit.credentials.anthropic_api_key", return_value="k"):
+            H._ask(Image.new("RGB", (10, 10), "white"), {"Carlos Hidalgo": ["Carlos Hidalgo"]},
+                   73, 96, note="NOTE-X\n")
+        text = sent["messages"][0]["content"][1]["text"]
+        self.assertIn("run from 73 to 96", text)
+        self.assertIn("NOTE-X", text)
+        self.assertEqual(sent["model"], H.MODEL)
+
+
 class TwoOwnerChannelTest(unittest.TestCase):
     def tearDown(self):
         H.FORCE = False

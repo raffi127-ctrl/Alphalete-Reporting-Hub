@@ -288,17 +288,36 @@ owner / ICD name column shows that person, and return its red band number and
 the name text exactly as printed in that row. Names are often ALL CAPS and may
 be shortened. Only return a person if you are sure; leave them out otherwise.
 If a person appears in more than one table, return each row.
-
+{range_note}
 People:
 {people}"""
 
+# Carlos 2026-12-01 ("Our name wasn't highlighted in any of the trackers"): on
+# the NDS Tracker's LAST slice Claude answered with the orange Total printed
+# next to each name (Carlos 14, George Delgado 9, Maxamad Aden 9, two more 8
+# and 6) instead of the red band numbers (73-96 there). The names it quoted
+# were right, so the text check passed and the yellow / blue landed on rows
+# 6-14 at the TOP of the board. Every slice now says which band numbers it
+# carries, and an answer outside them is asked again once, then dropped.
+_RANGE_NOTE = ("In this image the red band numbers run from {lo} to {hi}; no other band "
+               "exists here. Every other number on the board (totals, counts, ranks, "
+               "percentages) is table data, never a band number.\n")
+_RETRY_NOTE = ("Your last answer gave {bad}, but those are not band numbers in this "
+               "image: they look like numbers printed inside the table. For those "
+               "people, read the RED number in the white margin level with their name.\n")
 
-def _ask(img, people: dict) -> list:
+
+def _ask(img, people: dict, lo: int | None = None, hi: int | None = None,
+         note: str = "") -> list:
+    """One slice to Claude: [{name, band, text_read}]. `lo`..`hi` = the band
+    numbers drawn on this slice (named in the prompt); `note` = the retry's
+    correction (_RETRY_NOTE)."""
     import anthropic
     from automations.brand_audit import credentials
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     plist = "\n".join(f"- {k}: {', '.join(v)}" for k, v in people.items())
+    range_note = (_RANGE_NOTE.format(lo=lo, hi=hi) if lo and hi else "") + (note or "")
     # Short leash: this rides a run that already brushes its 30-min cap.
     client = anthropic.Anthropic(api_key=credentials.anthropic_api_key(),
                                  timeout=90, max_retries=1)
@@ -309,7 +328,8 @@ def _ask(img, people: dict) -> list:
             {"type": "image", "source": {
                 "type": "base64", "media_type": "image/png",
                 "data": base64.standard_b64encode(buf.getvalue()).decode()}},
-            {"type": "text", "text": _PROMPT.format(people=plist)}]}])
+            {"type": "text", "text": _PROMPT.format(people=plist,
+                                                    range_note=range_note)}]}])
     text = next((b.text for b in resp.content if b.type == "text"), "{}")
     return json.loads(text).get("found", [])
 
@@ -332,6 +352,38 @@ def _matches(text_read: str, spellings: list) -> bool:
     return False
 
 
+def _band_no(f: dict) -> int:
+    try:
+        return int(f.get("band") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _ask_slice(img, people: dict, lo: int, hi: int) -> list:
+    """The answers for one slice whose bands are numbered lo..hi. A band
+    outside lo..hi cannot be where that name is (2026-12-01: the orange
+    Total read as the band): those people are asked about once more with a
+    correction, and an answer still outside is dropped - no highlight beats
+    a wrong row."""
+    got = _ask(img, people, lo, hi)
+    bad = [f for f in got if not (lo <= _band_no(f) <= hi)]
+    if not bad:
+        return got
+    keep = [f for f in got if lo <= _band_no(f) <= hi]
+    names = {norm(f.get("name", "")) for f in bad}
+    said = ", ".join("%s %s" % (f.get("name"), f.get("band")) for f in bad)
+    print(f"   highlight: band(s) outside {lo}-{hi} on this slice ({said}) - asking again",
+          flush=True)
+    again = _ask(img, people, lo, hi, note=_RETRY_NOTE.format(bad=said))
+    fixed = [f for f in again if norm(f.get("name", "")) in names
+             and lo <= _band_no(f) <= hi]
+    left = names - {norm(f.get("name", "")) for f in fixed}
+    if left:
+        print(f"   highlight: still no band in {lo}-{hi} for "
+              f"{', '.join(sorted(left))} - left unpainted", flush=True)
+    return keep + fixed
+
+
 def locate(png: Path, people: dict, cache_dir: Path | None = None) -> dict:
     """{key: [band, ...]} for every person found on this image.
 
@@ -346,7 +398,8 @@ def locate(png: Path, people: dict, cache_dir: Path | None = None) -> dict:
         return {}
     digest = hashlib.sha1(Path(png).read_bytes()).hexdigest()[:16]
     want = hashlib.sha1(json.dumps(people, sort_keys=True).encode()).hexdigest()[:8]
-    cache = (cache_dir or Path(png).parent) / f".hl_{Path(png).stem}_{digest}_{want}.json"
+    # 'v2': answers cached before the band-range check (2026-12-01) are not reused
+    cache = (cache_dir or Path(png).parent) / f".hl2_{Path(png).stem}_{digest}_{want}.json"
     if cache.exists():
         try:
             raw = json.loads(cache.read_text(encoding="utf-8"))
@@ -357,8 +410,8 @@ def locate(png: Path, people: dict, cache_dir: Path | None = None) -> dict:
     found = []
     for y0, y1, start, end in tiles(im, bands):
         part = [(t - y0, b - y0, sg) for t, b, sg in bands[start:end]]
-        found += _ask(numbered(im.crop((0, y0, im.size[0], y1)), part,
-                               start + 1), people)
+        img = numbered(im.crop((0, y0, im.size[0], y1)), part, start + 1)
+        found += _ask_slice(img, people, start + 1, end)
     out: dict = {}
     # Claude echoes the name the way the board prints it ('TRE MITCHELL'),
     # not the way we asked - match the key on letters only.
