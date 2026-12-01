@@ -118,6 +118,8 @@ def main(argv=None) -> int:
     ap.add_argument("--slack-to", default=EVE, help="user or channel id to send the video to")
     ap.add_argument("--from-json", help="saved bot_export.py output (testing)")
     ap.add_argument("--dry-run", action="store_true", help="print the list, build nothing")
+    ap.add_argument("--text-only", action="store_true",
+                    help="send only the list to --slack-to, no video (the video already went)")
     a = ap.parse_args(argv)
 
     export = load_bot_export(a.from_json)
@@ -133,6 +135,15 @@ def main(argv=None) -> int:
     if not rows:
         raise SystemExit("no scored recordings for %r" % a.rep)
     if a.dry_run:
+        return 0
+    if a.text_only:
+        from automations.shared.slack_metrics_post import _client
+        client = _client()
+        channel = a.slack_to
+        if channel.startswith("U"):
+            channel = client.conversations_open(users=channel)["channel"]["id"]
+        client.chat_postMessage(channel=channel, text=text, unfurl_links=False)
+        log("sent the list (no video) to %s" % a.slack_to)
         return 0
     files = [PROCESSED / r["file"] for r in rows]
     missing = [f.name for f in files if not f.exists()]
