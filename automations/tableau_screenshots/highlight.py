@@ -14,6 +14,10 @@ HOW IT WORKS (no OCR install needed — runs the same on Mac and Windows):
      band has each of these names" and quotes the text it read there.
   3. the quoted text must match the owner (letters only, or an alias) or the
      answer is thrown away. A wrong row is worse than no row.
+  3b. the slices that had answers go to Claude AGAIN with red LETTER codes
+     instead of numbers (no total on a board reads 'CK'). A row both passes
+     name is painted; a row only one pass named is cut out alone and painted
+     only if Claude reads the person's name in it (Carlos 2026-12-01).
   4. highlighted copy = the band tinted yellow (multiply, so the numbers stay
      readable), written next to the original as <name>__hl_<key>.png.
 
@@ -68,6 +72,23 @@ _MIN_TILE_PX = 1000      # a slice is at least this tall (narrow boards)
 
 HL_COLOR = (255, 236, 64)   # highlighter yellow
 ORG_COLOR = (178, 214, 255)  # light blue: the rest of the org (Raf 11/15)
+
+# Band labels for the LETTER pass (Carlos 2026-12-01 pm, after the orange-Total
+# misread: "Tomorrow make sure the correct one is posted"). A board prints
+# numbers everywhere (totals, counts, ranks), so a red band NUMBER can be mixed
+# up with one, and the band-range check only catches that when the number falls
+# outside the slice. A red LETTER code can't be: no total reads 'CK'. I, O and
+# Q are left out because they read as 1 / 0 when small.
+_CODE_ABC = "ABCDEFGHJKLMNPRSTUVWXYZ"
+
+
+def band_code(n: int) -> str:
+    """Band n's letter label: 1 -> A, 23 -> Z, 24 -> AA, 25 -> AB ..."""
+    s = ""
+    while n > 0:
+        n, r = divmod(n - 1, len(_CODE_ABC))
+        s = _CODE_ABC[r] + s
+    return s
 
 
 def norm(s: str) -> str:
@@ -209,7 +230,7 @@ def rows_of(im) -> list:
     return out
 
 
-def numbered(im, bands: list, first: int = 1):
+def numbered(im, bands: list, first: int = 1, label=str):
     """Copy with a white margin on BOTH sides, the band number in each, and a
     thin red line between bands across the whole width.
 
@@ -232,8 +253,8 @@ def numbered(im, bands: list, first: int = 1):
     for i, (top, bot, _segs) in enumerate(bands, first):
         d.line([(0, top), (W + 2 * margin, top)], fill=(255, 90, 90), width=line)
         y = top + max(0, (bot - top - size) // 2)
-        d.text((2, y), str(i), fill=(220, 0, 0), font=font)
-        d.text((W + margin + 2, y), str(i), fill=(220, 0, 0), font=font)
+        d.text((2, y), label(i), fill=(220, 0, 0), font=font)
+        d.text((W + margin + 2, y), label(i), fill=(220, 0, 0), font=font)
     if bands:
         bot = bands[-1][1]
         d.line([(0, bot), (W + 2 * margin, bot)], fill=(255, 90, 90), width=line)
@@ -307,31 +328,188 @@ _RETRY_NOTE = ("Your last answer gave {bad}, but those are not band numbers in t
                "people, read the RED number in the white margin level with their name.\n")
 
 
-def _ask(img, people: dict, lo: int | None = None, hi: int | None = None,
-         note: str = "") -> list:
-    """One slice to Claude: [{name, band, text_read}]. `lo`..`hi` = the band
-    numbers drawn on this slice (named in the prompt); `note` = the retry's
-    correction (_RETRY_NOTE)."""
+def _claude(img, text: str, schema: dict) -> dict:
+    """One image + one question to Claude; the structured answer as a dict.
+    Raises on any failure - each caller decides what a failure means."""
     import anthropic
     from automations.brand_audit import credentials
     buf = io.BytesIO()
     img.save(buf, format="PNG")
-    plist = "\n".join(f"- {k}: {', '.join(v)}" for k, v in people.items())
-    range_note = (_RANGE_NOTE.format(lo=lo, hi=hi) if lo and hi else "") + (note or "")
     # Short leash: this rides a run that already brushes its 30-min cap.
     client = anthropic.Anthropic(api_key=credentials.anthropic_api_key(),
                                  timeout=90, max_retries=1)
     resp = client.messages.create(
         model=MODEL, max_tokens=4000,
-        output_config={"format": {"type": "json_schema", "schema": _SCHEMA}},
+        output_config={"format": {"type": "json_schema", "schema": schema}},
         messages=[{"role": "user", "content": [
             {"type": "image", "source": {
                 "type": "base64", "media_type": "image/png",
                 "data": base64.standard_b64encode(buf.getvalue()).decode()}},
-            {"type": "text", "text": _PROMPT.format(people=plist,
-                                                    range_note=range_note)}]}])
-    text = next((b.text for b in resp.content if b.type == "text"), "{}")
-    return json.loads(text).get("found", [])
+            {"type": "text", "text": text}]}])
+    out = next((b.text for b in resp.content if b.type == "text"), "{}")
+    return json.loads(out)
+
+
+def _ask(img, people: dict, lo: int | None = None, hi: int | None = None,
+         note: str = "") -> list:
+    """One slice to Claude: [{name, band, text_read}]. `lo`..`hi` = the band
+    numbers drawn on this slice (named in the prompt); `note` = the retry's
+    correction (_RETRY_NOTE)."""
+    plist = "\n".join(f"- {k}: {', '.join(v)}" for k, v in people.items())
+    range_note = (_RANGE_NOTE.format(lo=lo, hi=hi) if lo and hi else "") + (note or "")
+    return _claude(img, _PROMPT.format(people=plist, range_note=range_note),
+                   _SCHEMA).get("found", [])
+
+
+# ------------------------------------------------------------- letter check
+_CODE_SCHEMA = {
+    "type": "object",
+    "properties": {"found": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"name": {"type": "string"},
+                       "code": {"type": "string"},
+                       "text_read": {"type": "string"}},
+        "required": ["name", "code", "text_read"],
+        "additionalProperties": False}}},
+    "required": ["found"], "additionalProperties": False}
+
+_CODE_PROMPT = """This is a sales tracker table. Thin red lines split it into rows, and
+every row has a RED LETTER CODE in BOTH white margins, level with that row. In this
+image the codes run from {lo} to {hi}, top to bottom (A, B, C ... Z, then AA, AB ...;
+the letters I, O and Q are never used). Every number on the board is table data,
+never a code. For each person below, find the row whose owner / ICD name column
+shows that person, and return the red letter code between the same two red lines
+as the name, plus the name text exactly as printed in that row. Names are often
+ALL CAPS and may be shortened. Only return a person if you are sure; leave them
+out otherwise. If a person appears in more than one table, return each row.
+People:
+{people}"""
+
+_STRIP_SCHEMA = {
+    "type": "object",
+    "properties": {"names": {"type": "array", "items": {"type": "string"}}},
+    "required": ["names"], "additionalProperties": False}
+
+_STRIP_PROMPT = """This image is ONE row cut out of a sales tracker table (a wide row is
+cut into pieces stacked top to bottom). List every person's name printed in it,
+exactly as printed (often ALL CAPS, maybe shortened), without any city or other
+text. Return an empty list when the row shows no person's name (a header, a
+total, a date)."""
+
+
+def _strip(im, band, width: int = 1200, overlap: int = 200):
+    """One band cut out of the board as a small, legible image of its own: a
+    wide band is cut into overlapping pieces stacked top to bottom (the API
+    would shrink a 3400px-wide row until it can't be read), and a short row is
+    scaled up 2x."""
+    from PIL import Image
+    top, bot, _segs = band
+    W = im.size[0]
+    pieces, x = [], 0
+    while True:
+        x1 = min(W, x + width)
+        pieces.append(im.crop((x, top, x1, bot + 1)).convert("RGB"))
+        if x1 >= W:
+            break
+        x = x1 - overlap
+    gap = 12
+    out = Image.new("RGB", (max(p.size[0] for p in pieces),
+                            sum(p.size[1] + gap for p in pieces)), "white")
+    y = 0
+    for piece in pieces:
+        out.paste(piece, (0, y))
+        y += piece.size[1] + gap
+    if bot - top < 30:
+        out = out.resize((out.size[0] * 2, out.size[1] * 2))
+    return out
+
+
+def _strip_shows(im, band, spellings: list):
+    """Does this band, cut out ALONE (no labels at all, so nothing to mix up),
+    print the person's name? True / False; None when Claude couldn't be asked."""
+    try:
+        names = _claude(_strip(im, band), _STRIP_PROMPT,
+                        _STRIP_SCHEMA).get("names", [])
+    except Exception as e:   # noqa: BLE001
+        print(f"   highlight: row check failed ({type(e).__name__}: {e})", flush=True)
+        return None
+    for n in names:
+        if _matches(n, spellings):
+            return True
+        # 'GEORGE DELGADO FORT MYERS FL' - the name with its city run on
+        t = norm(re.sub(r"\[[^\]]*\]?", "", n or ""))
+        if any(len(norm(sp)) >= 8 and t.startswith(norm(sp)) for sp in spellings):
+            return True
+    return False
+
+
+def _key_for(f: dict, people: dict, keys: dict) -> str:
+    """The `people` key an answer is about, or ''. Claude echoes the name the
+    way the board prints it ('TRE MITCHELL'), not the way we asked - match on
+    letters only; a cut-off 'CARLOS HIDAL..' goes to the ONE person it fits."""
+    k = keys.get(norm(f.get("name", "")), "")
+    if not k:
+        fits = [p for p in people if _matches(f.get("name", ""), people[p])]
+        k = fits[0] if len(fits) == 1 else ""
+    return k
+
+
+def _letter_check(crop, part: list, lo: int, im, bands: list, people: dict,
+                  got: dict) -> dict:
+    """`got` = {key: {band numbers}} from the number pass on one slice. The
+    SAME slice goes to Claude again with red letter codes instead of numbers.
+    A band both passes name is painted. A band only ONE pass named is cut out
+    alone and painted only if that row shows the person's name. If the letter
+    pass can't run at all, the number answers stand (the behaviour before this
+    check existed)."""
+    hi = lo + len(part) - 1
+    who = {k: people[k] for k in got}
+    try:
+        img = numbered(crop, part, lo, label=band_code)
+        plist = "\n".join(f"- {k}: {', '.join(v)}" for k, v in who.items())
+        answers = _claude(img, _CODE_PROMPT.format(
+            lo=band_code(lo), hi=band_code(hi), people=plist),
+            _CODE_SCHEMA).get("found", [])
+    except Exception as e:   # noqa: BLE001
+        print(f"   highlight: letter check skipped on bands {lo}-{hi} "
+              f"({type(e).__name__}: {e}) - number answers kept", flush=True)
+        return got
+    valid = {band_code(i): i for i in range(lo, hi + 1)}
+    keys = {norm(k): k for k in who}
+    letters: dict = {}
+    for f in answers:
+        k = _key_for(f, who, keys)
+        c = re.sub(r"[^A-Z]", "", (f.get("code") or "").upper())
+        if k in who and c in valid and _matches(f.get("text_read", ""), who[k]):
+            letters.setdefault(k, set()).add(valid[c])
+    out: dict = {}
+    for k, nums in got.items():
+        mine = letters.get(k, set())
+        keep = nums & mine
+        for i in sorted(nums ^ mine):
+            shown = _strip_shows(im, bands[i - 1], who[k])
+            if shown:
+                keep.add(i)
+            said = "number" if i in nums else "letter"
+            seen = {True: "shows", False: "does not show",
+                    None: "could not be checked for"}[shown]
+            print(f"   highlight: {k} band {i} - only the {said} pass named it; "
+                  f"that row {seen} the name - "
+                  f"{'painted' if shown else 'left unpainted'}", flush=True)
+        if keep:
+            out[k] = keep
+    return out
+
+
+def _letter_check_safe(crop, part, lo, im, bands, people, got) -> dict:
+    """_letter_check that can never turn the highlights off: any surprise
+    keeps the number answers, exactly as before the check existed."""
+    try:
+        return _letter_check(crop, part, lo, im, bands, people, got)
+    except Exception as e:   # noqa: BLE001
+        print(f"   highlight: letter check error on bands {lo}+ "
+              f"({type(e).__name__}: {e}) - number answers kept", flush=True)
+        return got
 
 
 def _matches(text_read: str, spellings: list) -> bool:
@@ -388,18 +566,20 @@ def locate(png: Path, people: dict, cache_dir: Path | None = None) -> dict:
     """{key: [band, ...]} for every person found on this image.
 
     `people` = {key: [spellings]}. One Claude call per slice of the board
-    (tiles) for all of them at once; the answer
-    is cached next to the image (keyed by the image bytes) so a retry or a
-    --replace run never pays twice."""
+    (tiles) for all of them at once, then the letter check on every slice that
+    had answers (side by side, so a board costs one extra round trip); the
+    answer is cached next to the image (keyed by the image bytes) so a retry or
+    a --replace run never pays twice."""
     from PIL import Image
     im = Image.open(png)
     bands = rows_of(im)
     if not bands or not people:
         return {}
+    im.load()        # the letter checks crop it from several threads
     digest = hashlib.sha1(Path(png).read_bytes()).hexdigest()[:16]
     want = hashlib.sha1(json.dumps(people, sort_keys=True).encode()).hexdigest()[:8]
-    # 'v2': answers cached before the band-range check (2026-12-01) are not reused
-    cache = (cache_dir or Path(png).parent) / f".hl2_{Path(png).stem}_{digest}_{want}.json"
+    # 'v3': answers cached before the letter check (2026-12-01 pm) are not reused
+    cache = (cache_dir or Path(png).parent) / f".hl3_{Path(png).stem}_{digest}_{want}.json"
     if cache.exists():
         try:
             raw = json.loads(cache.read_text(encoding="utf-8"))
@@ -407,30 +587,34 @@ def locate(png: Path, people: dict, cache_dir: Path | None = None) -> dict:
                     for k, v in raw.items()}
         except Exception:   # noqa: BLE001
             pass
-    found = []
-    for y0, y1, start, end in tiles(im, bands):
-        part = [(t - y0, b - y0, sg) for t, b, sg in bands[start:end]]
-        img = numbered(im.crop((0, y0, im.size[0], y1)), part, start + 1)
-        found += _ask_slice(img, people, start + 1, end)
-    out: dict = {}
-    # Claude echoes the name the way the board prints it ('TRE MITCHELL'),
-    # not the way we asked - match the key on letters only.
     keys = {norm(k): k for k in people}
-    for f in found:
-        k, i = keys.get(norm(f.get("name", "")), ""), int(f.get("band") or 0)
-        if not k:
-            # On boards that cut names short Claude echoes the printed
-            # 'CARLOS HIDAL..' as the name: tie it to the ONE person it fits.
-            fits = [p for p in people
-                    if _matches(f.get("name", ""), people[p])]
-            k = fits[0] if len(fits) == 1 else ""
-        if k not in people or not (1 <= i <= len(bands)):
-            continue
-        if not _matches(f.get("text_read", ""), people[k]):
-            print(f"   highlight: {k} -> band {i} read "
-                  f"{f.get('text_read')!r}, not a match - skipped", flush=True)
-            continue
-        out.setdefault(k, []).append(bands[i - 1])
+    work = []
+    for y0, y1, start, end in tiles(im, bands):
+        crop = im.crop((0, y0, im.size[0], y1))
+        part = [(t - y0, b - y0, sg) for t, b, sg in bands[start:end]]
+        got: dict = {}
+        for f in _ask_slice(numbered(crop, part, start + 1), people, start + 1, end):
+            k, i = _key_for(f, people, keys), _band_no(f)
+            if k not in people or not (1 <= i <= len(bands)):
+                continue
+            if not _matches(f.get("text_read", ""), people[k]):
+                print(f"   highlight: {k} -> band {i} read "
+                      f"{f.get('text_read')!r}, not a match - skipped", flush=True)
+                continue
+            got.setdefault(k, set()).add(i)
+        if got:
+            work.append((crop, part, start + 1, got))
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        checked = list(pool.map(
+            lambda w: _letter_check_safe(w[0], w[1], w[2], im, bands, people, w[3]),
+            work))
+    out: dict = {}
+    for got in checked:
+        for k, nums in got.items():
+            for i in sorted(nums):
+                if bands[i - 1] not in out.setdefault(k, []):
+                    out[k].append(bands[i - 1])
     try:
         cache.write_text(json.dumps(out), encoding="utf-8")
     except Exception:   # noqa: BLE001

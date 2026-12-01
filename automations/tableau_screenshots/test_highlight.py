@@ -169,6 +169,147 @@ class BandRangeTest(unittest.TestCase):
         self.assertEqual(sent["model"], H.MODEL)
 
 
+class LetterCheckTest(unittest.TestCase):
+    """Carlos 2026-12-01 pm ("Tomorrow make sure the correct one is posted"):
+    the band-range check misses a table number that happens to fall INSIDE the
+    slice. Every slice with answers is read again with red LETTER codes; a row
+    only one pass named is cut out alone and painted only if it shows the name."""
+
+    PEOPLE = {"Starr Rodenhurst": ["Starr Rodenhurst"]}
+
+    def _locate(self, number, letter, row_check=None):
+        """locate() on the 4-row test board with the number pass answering
+        `number`, the letter pass `letter` (an Exception = it failed) and the
+        cut-out row check answering row_check(band_index) -> True/False/None."""
+        with tempfile.TemporaryDirectory() as d:
+            p = _board(Path(d) / "b.png")
+            bands = H.rows_of(Image.open(p))
+
+            def claude(img, text, schema):
+                if isinstance(letter, Exception):
+                    raise letter
+                return {"found": letter}
+
+            def shows(im, band, spellings):
+                return row_check(bands.index(band)) if row_check else None
+            with mock.patch.object(H, "_ask", return_value=number), \
+                    mock.patch.object(H, "_claude", side_effect=claude) as cl, \
+                    mock.patch.object(H, "_strip_shows", side_effect=shows) as rc:
+                got = H.locate(p, self.PEOPLE)
+            return got, bands, cl, rc
+
+    def test_codes_skip_letters_that_read_as_digits(self):
+        self.assertEqual([H.band_code(n) for n in (1, 2, 23, 24, 25)],
+                         ["A", "B", "Z", "AA", "AB"])
+        codes = [H.band_code(n) for n in range(1, 600)]
+        self.assertEqual(len(set(codes)), len(codes))
+        self.assertFalse(any(ch in c for c in codes for ch in "IOQ"))
+
+    def test_both_passes_agree_painted_with_no_row_check(self):
+        number = [{"name": "Starr Rodenhurst", "band": 2, "text_read": "STARR RODENHURST"}]
+        letter = [{"name": "STARR RODENHURST", "code": "B", "text_read": "STARR RODENHURST"}]
+        got, bands, cl, rc = self._locate(number, letter)
+        self.assertEqual(got, {"Starr Rodenhurst": [bands[1]]})
+        rc.assert_not_called()
+        self.assertIn("run from A to D", cl.call_args[0][1])
+
+    def test_a_table_number_inside_the_slice_is_overruled(self):
+        # The 12/1 misread, but on a slice where the Total IS a valid band:
+        # the number pass says row 1, the letter pass row 2; only row 2 shows Starr.
+        number = [{"name": "Starr Rodenhurst", "band": 1, "text_read": "STARR RODENHURST"}]
+        letter = [{"name": "Starr Rodenhurst", "code": "B", "text_read": "STARR RODENHURST"}]
+        got, bands, _, rc = self._locate(number, letter, row_check=lambda i: i == 1)
+        self.assertEqual(got, {"Starr Rodenhurst": [bands[1]]})
+        self.assertEqual(rc.call_count, 2)
+
+    def test_letter_pass_silent_number_row_needs_the_row_check(self):
+        number = [{"name": "Starr Rodenhurst", "band": 1, "text_read": "STARR RODENHURST"}]
+        got, _, _, _ = self._locate(number, [], row_check=lambda i: False)
+        self.assertEqual(got, {})
+        got, bands, _, _ = self._locate(number, [], row_check=lambda i: True)
+        self.assertEqual(got, {"Starr Rodenhurst": [bands[0]]})
+
+    def test_a_row_that_could_not_be_checked_is_not_painted(self):
+        number = [{"name": "Starr Rodenhurst", "band": 1, "text_read": "STARR RODENHURST"}]
+        letter = [{"name": "Starr Rodenhurst", "code": "B", "text_read": "STARR RODENHURST"}]
+        got, _, _, _ = self._locate(number, letter, row_check=lambda i: None)
+        self.assertEqual(got, {})
+
+    def test_letter_pass_down_keeps_the_number_answers(self):
+        number = [{"name": "Starr Rodenhurst", "band": 2, "text_read": "STARR RODENHURST"}]
+        got, bands, _, rc = self._locate(number, RuntimeError("overloaded"))
+        self.assertEqual(got, {"Starr Rodenhurst": [bands[1]]})
+        rc.assert_not_called()
+
+    def test_a_bug_in_the_check_never_turns_highlights_off(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = _board(Path(d) / "b.png")
+            bands = H.rows_of(Image.open(p))
+            number = [{"name": "Starr Rodenhurst", "band": 2, "text_read": "STARR RODENHURST"}]
+            with mock.patch.object(H, "_ask", return_value=number), \
+                    mock.patch.object(H, "_letter_check", side_effect=KeyError("x")):
+                got = H.locate(p, self.PEOPLE)
+        self.assertEqual(got, {"Starr Rodenhurst": [bands[1]]})
+
+    def test_a_code_outside_the_slice_or_a_wrong_name_is_ignored(self):
+        number = [{"name": "Starr Rodenhurst", "band": 2, "text_read": "STARR RODENHURST"}]
+        letter = [{"name": "Starr Rodenhurst", "code": "CK", "text_read": "STARR RODENHURST"},
+                  {"name": "Starr Rodenhurst", "code": "B", "text_read": "TRANG CANAVAN"}]
+        got, bands, _, rc = self._locate(number, letter, row_check=lambda i: i == 1)
+        self.assertEqual(got, {"Starr Rodenhurst": [bands[1]]})
+        self.assertEqual(rc.call_count, 1)        # only the number pass's row 2
+
+    def test_the_letter_image_carries_letters(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = _board(Path(d) / "b.png")
+            im = Image.open(p)
+            bands = H.rows_of(im)
+            a = H.numbered(im, bands, 1)
+            b = H.numbered(im, bands, 1, label=H.band_code)
+            self.assertEqual(a.size, b.size)
+            self.assertNotEqual(list(a.getdata()), list(b.getdata()))
+
+    def test_a_wide_row_is_cut_into_legible_pieces(self):
+        im = Image.new("RGB", (3400, 200), "white")
+        out = H._strip(im, (100, 120, [(0, 3399)]))
+        self.assertLessEqual(out.size[0], 2 * 1200)
+        self.assertGreater(out.size[1], 3 * 2 * 20)   # >= 3 pieces, scaled 2x
+
+    def test_row_check_accepts_the_name_with_its_city(self):
+        with mock.patch.object(H, "_claude", return_value={"names": ["GEORGE DELGADO Fort Myers, FL"]}):
+            self.assertTrue(H._strip_shows(Image.new("RGB", (50, 50)), (0, 20, [(0, 49)]),
+                                           ["George Delgado"]))
+        with mock.patch.object(H, "_claude", return_value={"names": ["NEW", "PORT"]}):
+            self.assertFalse(H._strip_shows(Image.new("RGB", (50, 50)), (0, 20, [(0, 49)]),
+                                            ["Carlos Hidalgo"]))
+
+
+class ProbeTest(unittest.TestCase):
+    """--probe-highlight never captures, posts or texts."""
+
+    def test_probe_returns_before_anything_else_runs(self):
+        from automations.tableau_screenshots import run as R
+        with tempfile.TemporaryDirectory() as d:
+            p = _board(Path(d) / "b.png")
+            spec = {"id": "nds", "title": "x"}
+            with mock.patch.object(R.pages_mod, "by_id", return_value=spec), \
+                    mock.patch.object(R.cap, "_sanitize", return_value="b"), \
+                    mock.patch.object(H.Highlighter, "png_for", return_value=p) as pf, \
+                    mock.patch.object(R.sp, "reset_transport_budget") as reset:
+                rc = R._main(["--probe-highlight", "nds", "--out-dir", d])
+            self.assertEqual(rc, 0)
+            pf.assert_called_once()
+            self.assertEqual(pf.call_args[0][0], R.PROBE_CHANNEL)
+            reset.assert_not_called()                  # returned before the run proper
+        H.FORCE = False
+
+    def test_unknown_tracker_is_an_error(self):
+        from automations.tableau_screenshots import run as R
+        with mock.patch.object(R.pages_mod, "by_id", return_value=None):
+            self.assertEqual(R._main(["--probe-highlight", "nope"]), 1)
+        H.FORCE = False
+
+
 class TwoOwnerChannelTest(unittest.TestCase):
     def tearDown(self):
         H.FORCE = False

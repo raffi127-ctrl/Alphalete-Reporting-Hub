@@ -991,6 +991,68 @@ def _capture_all(selected: list, page, out_dir: Path, force_crop):
     return captures, failed
 
 
+PROBE_CHANNEL = "C07J46MQNUX"      # #alphalete-gp-sales: Carlos + Nico (highlight.CHANNEL_OWNERS)
+CONTROL_SHEET = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
+
+
+def _probe_highlight(arg: str, out_dir: Path) -> int:
+    """--probe-highlight IDS[@CHANNEL]: today's captured PNG(s) through the
+    highlighter for one channel, NOTHING posted. Prints every row it paints
+    and base64s each painted copy into the control sheet's 'HL Check <id>' tab,
+    so the mini can look at it. Carlos 2026-12-01 ("Tomorrow make sure the
+    correct one is posted"): a highlight fix gets looked at on the real board
+    before the 4:31am run, not after. Named --probe-* so a queue rerun treats
+    it as a probe (no incident opened or closed)."""
+    import base64
+    from automations.tableau_screenshots import highlight as hl
+    ids, _, channel = arg.partition("@")
+    channel = channel.strip() or PROBE_CHANNEL
+    hl.FORCE = True
+    h = hl.Highlighter()
+    rc = 0
+    for tid in [x.strip() for x in ids.split(",") if x.strip()]:
+        spec = pages_mod.by_id(tid)
+        if not spec:
+            print(f"probe-highlight: no tracker with id {tid!r}", flush=True)
+            rc = 1
+            continue
+        png = out_dir / f"{cap._sanitize(spec['title'])}.png"
+        if not png.exists():
+            print(f"probe-highlight: {tid}: no capture on disk ({png.name})", flush=True)
+            rc = 1
+            continue
+        when = dt.datetime.fromtimestamp(png.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+        print(f"probe-highlight: {tid} = {png.name} (captured {when}) for {channel}",
+              flush=True)
+        src = Path(h.png_for(channel, png, spec))
+        for who, bs in sorted((h._located.get(str(png)) or {}).items()):
+            print(f"   located {who}: y " + ", ".join(f"{t}-{b}" for t, b, _ in bs),
+                  flush=True)
+        if src == png:
+            print(f"   {tid}: nothing painted for {channel}", flush=True)
+            continue
+        tab = f"HL Check {tid}"
+        try:
+            from automations.recruiting_report import fill as _fill
+            data = src.read_bytes()
+            b64 = base64.b64encode(data).decode()
+            chunks = [b64[i:i + 45000] for i in range(0, len(b64), 45000)]
+            sh = _fill._client().open_by_key(CONTROL_SHEET)
+            try:
+                ws = sh.worksheet(tab)
+            except Exception:                         # noqa: BLE001
+                ws = sh.add_worksheet(title=tab, rows=max(200, len(chunks) + 5), cols=1)
+            ws.clear()
+            ws.update([[c] for c in chunks], "A1")
+            print(f"   {tid}: painted copy -> tab {tab!r} ({len(data):,} bytes, "
+                  f"{len(chunks)} chunk(s))", flush=True)
+        except Exception as e:                        # noqa: BLE001
+            print(f"   {tid}: upload to {tab!r} failed: {type(e).__name__}: {e}",
+                  flush=True)
+            rc = 1
+    return rc
+
+
 def main(argv=None) -> int:
     rc = _main(argv)
     # After the pass is done (not before), so the queued rerun can't collide
@@ -1126,7 +1188,16 @@ def _main(argv=None) -> int:
                          "other Tableau reports + renders more reliably).")
     ap.add_argument("--out-dir", default=str(OUT_DIR),
                     help="Where to write PNGs (default: output/tableau_screenshots).")
+    ap.add_argument("--probe-highlight", default=None, metavar="IDS[@CHANNEL]",
+                    help="Read-only check of the painted rows: run highlight.py on "
+                         "today's captured PNG of these tracker id(s) (comma-"
+                         "separated) for one channel's owner(s) (default "
+                         f"{PROBE_CHANNEL} = #alphalete-gp-sales), print the rows "
+                         "it paints and put each painted copy in the control "
+                         "sheet's 'HL Check <id>' tab. No capture, no post, no text.")
     args = ap.parse_args(argv)
+    if args.probe_highlight:
+        return _probe_highlight(args.probe_highlight, Path(args.out_dir))
     if args.highlight:
         from automations.tableau_screenshots import highlight as _hl
         _hl.FORCE = True
