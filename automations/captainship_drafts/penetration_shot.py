@@ -68,20 +68,46 @@ def team(captain_key: str, today: dt.date) -> List[str]:
     return names
 
 
+#: How long the Penetration View dropdown gets to appear. 2026-12-01: on a
+#: busy morning the 20s hydrate was not always enough — Starr, Sahil and Jess
+#: failed with "could not find the dropdown" while Wayne and Tony, minutes
+#: apart on the same view, worked. A slow board, not a changed one.
+DROPDOWN_WAIT_MS = 60_000
+#: Whole-shot attempts. The 10/5 rule holds a captain whose section is
+#: missing, so one flaky load must not cost the whole report.
+SHOT_ATTEMPTS = 2
+
+
+def _find_view_box(fr, page, wait_ms: int = DROPDOWN_WAIT_MS):
+    """The Penetration View combobox, polled until it shows up. Returns
+    (box, already) — already=True when Tableau kept Market Expectations
+    selected from an earlier pick in the same session."""
+    sels = (".tabComboBoxNameContainer", "[role=combobox]", ".tabComboBox")
+    waited = 0
+    while True:
+        for label, already in (("Penetration by Zip", False),
+                               (VIEW_LABEL, True)):
+            for sel in sels:
+                cand = fr.locator(sel).filter(has_text=label)
+                if cand.count():
+                    return cand.first, already
+        if waited >= wait_ms:
+            return None, False
+        page.wait_for_timeout(2_000)
+        waited += 2_000
+
+
 def _pick_market_expectations(page, logfn=print) -> None:
     """Open the Penetration View dropdown and choose Market Expectations."""
     from automations.captainship_drafts.tableau_shot import _VIZ_IFRAME
     fr = page.frame_locator(_VIZ_IFRAME)
-    box = None
-    for sel in (".tabComboBoxNameContainer", "[role=combobox]",
-                ".tabComboBox"):
-        cand = fr.locator(sel).filter(has_text="Penetration by Zip")
-        if cand.count():
-            box = cand.first
-            break
+    box, already = _find_view_box(fr, page)
     if box is None:
         raise RuntimeError("could not find the 'Penetration View' dropdown "
                            "(showing 'Office Penetration by Zip')")
+    if already:
+        logfn(f"   · penetration: '{VIEW_LABEL}' already selected")
+        return
     box.click()
     page.wait_for_timeout(1_500)
     opt = fr.get_by_text(VIEW_LABEL, exact=True)
@@ -99,8 +125,22 @@ def _pick_market_expectations(page, logfn=print) -> None:
 
 def captain_penetration_shot(captain_key: str, today: dt.date, out_dir: Path,
                              *, logfn=print, verbose: bool = False) -> Path:
-    """PNG of Market Expectations for this captain's owners. Raises on
-    anything off (run.py turns it into the section's pending note)."""
+    """PNG of Market Expectations for this captain's owners, with one retry
+    on a fresh Tableau session. Raises on anything off after the last try
+    (run.py turns it into the section's pending note)."""
+    for attempt in range(1, SHOT_ATTEMPTS + 1):
+        try:
+            return _shot_once(captain_key, today, out_dir,
+                              logfn=logfn, verbose=verbose)
+        except RuntimeError as e:
+            if attempt >= SHOT_ATTEMPTS:
+                raise
+            logfn(f"   · penetration {captain_key}: try {attempt} failed "
+                  f"({e}) — retrying once")
+
+
+def _shot_once(captain_key: str, today: dt.date, out_dir: Path,
+               *, logfn=print, verbose: bool = False) -> Path:
     from automations.captainship_penetration.core import CAPTAIN_OWNER
     from automations.captainship_drafts import tableau_shot as ts
     from automations.shared.tableau_patchright import tableau_session
