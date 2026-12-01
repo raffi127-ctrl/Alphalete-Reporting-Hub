@@ -113,8 +113,8 @@ def ov_bg_updates(everyone: List[Person], said: Dict[str, str], key) -> List[tup
     """[(person, word)] for every "OV BG Status" cell OwnerVille's read says
     should read differently. `said` is {key(person): word} from THIS pass's
     reads -- AT&T rows off RES-AT&T, Spectrum rows off Charter, never crossed.
-    Somebody nobody read keeps whatever their cell says: unread is not
-    "Not Started"."""
+    Somebody nobody read keeps whatever their cell says: unread is not "NA"
+    (run._ov_bg_read only says NA off a complete read)."""
     out = []
     for p in everyone:
         word = said.get(key(p))

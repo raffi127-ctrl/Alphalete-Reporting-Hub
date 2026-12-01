@@ -154,11 +154,16 @@ def _ov_key(p) -> tuple:
     return (bool(getattr(p, "charter", False)), _key(p))
 
 
-def _ov_bg_read(people, heads, reps, *, charter: bool) -> None:
+def _ov_bg_read(people, heads, reps, *, charter: bool,
+                complete: bool = False) -> None:
     """Note what OwnerVille's Background Check cell says for each of `people`
     (config.OV_BG_COL). Called once per programme read, with that
     programme's own rows only -- an AT&T read never speaks for a Spectrum
-    rep, nor the other way round."""
+    rep, nor the other way round.
+
+    Somebody the roster does not hold is "NA" (Megan 2026-12-01: "if nothing
+    is there/blank then put 'NA'") -- but ONLY off a COMPLETE read. Missing
+    from half a roster is unread, not absent, and their cell is left alone."""
     people = [p for p in people if getattr(p, "ov_bg_col", 0)]
     if not people:
         return
@@ -166,6 +171,8 @@ def _ov_bg_read(people, heads, reps, *, charter: bool) -> None:
     for p in people:
         ov_name = matched.get(p.row)
         if not ov_name:
+            if complete:
+                OV_BG_SAID[_ov_key(p)] = ov_table.OV_NA
             continue
         word = ov_table.ov_bg_word(heads, reps[ov_name], charter=charter)
         if word:
@@ -361,7 +368,7 @@ def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
             page, campaign=config.CHARTER_CAMPAIGN)
         # Before the BG start below, so the column says what the read found;
         # a box ticked now shows as Started on the next pass.
-        _ov_bg_read(bg_cands, heads, reps, charter=True)
+        _ov_bg_read(bg_cands, heads, reps, charter=True, complete=_complete)
         _charter_bg_start(page, bg_cands, heads, reps, live=live)
         out_docs = _charter_docs_signed(bg_cands, heads, reps)
         matched, missing = match(cands, reps)
@@ -661,7 +668,7 @@ def main(argv=None) -> int:
                  and not sweep._gone(p.final_status)
                  and (not args.only
                       or p.name.lower() == args.only.strip().lower())],
-                heads, reps, charter=False)
+                heads, reps, charter=False, complete=complete)
     writes, log, ready, bg_wait, unticks, rq = [], [], [], [], [], []
     for p in todo:
         ov_name = matched.get(p.row)

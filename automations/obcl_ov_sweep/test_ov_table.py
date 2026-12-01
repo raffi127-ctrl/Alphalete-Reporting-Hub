@@ -97,11 +97,11 @@ def test_pending_with_or_without_a_date_is_pending():
     ) == "Pending"
 
 
-def test_an_empty_cell_is_not_started_on_both_programmes():
-    """Daniel Tubman / Addison Ragosino, 2026-12-01: Sterling Passed, OwnerVille
-    blank -- the attestation was never ticked, and that is the delay."""
-    assert OV.ov_bg_word(_HEADS, _row("", "")) == "Not Started"
-    assert OV.ov_bg_word(_HEADS, _row("", ""), charter=True) == "Not Started"
+def test_an_empty_cell_is_na_on_both_programmes():
+    """Megan 2026-12-01: "if nothing is there/blank then put 'NA'". (Daniel
+    Tubman / Addison Ragosino: Sterling Passed, OwnerVille blank.)"""
+    assert OV.ov_bg_word(_HEADS, _row("", "")) == "NA"
+    assert OV.ov_bg_word(_HEADS, _row("", ""), charter=True) == "NA"
 
 
 def test_red_is_failed():

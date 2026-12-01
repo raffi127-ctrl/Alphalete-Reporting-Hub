@@ -134,8 +134,9 @@ CHARTER_OWN_READ = ("Digi Docs",)
 # (Megan 2026-12-01: "add in a column that says 'OV BG Status' because it's
 # not always the same as Sterling and causes delay"). A word, not a tick --
 # ov_table.ov_bg_word -- written every pass the person is read: AT&T rows off
-# RES-AT&T (Passed / Pending / Not Started), Spectrum rows off Charter
-# (Started / Not Started: Charter shows no pass of its own).
+# RES-AT&T (Passed / Pending), Spectrum rows off Charter (Started: Charter
+# shows no pass of its own). Nothing there -- a blank cell, or not on that
+# programme's roster -- is "NA" (Megan: "if nothing is there/blank then put NA").
 OV_BG_COL = "OV BG Status"
 # light gray 2: "doesn't apply to this rep".
 NOT_APPLICABLE_GREY = {"red": 0xD9 / 255, "green": 0xD9 / 255, "blue": 0xD9 / 255}

@@ -243,8 +243,21 @@ class OvBgStatusWiring(unittest.TestCase):
         run.OV_BG_SAID.clear()
         self.assertEqual("Passed", self._read(DONE, charter=False))
 
-    def test_blank_is_not_started(self):
-        self.assertEqual("Not Started", self._read(BLANK, charter=False))
+    def test_blank_is_na(self):
+        self.assertEqual("NA", self._read(BLANK, charter=False))
+
+    def _absent(self, *, complete):
+        p = self._p(charter=False)
+        with mock.patch.object(run, "match", return_value=({}, [p])):
+            run._ov_bg_read([p], HEADS, {}, charter=False, complete=complete)
+        return run.OV_BG_SAID.get((False, "ann a"))
+
+    def test_not_on_the_roster_is_na_only_off_a_complete_read(self):
+        # Megan 2026-12-01: "if nothing is there/blank then put NA" -- but
+        # missing from half a roster is unread, so that cell is left alone.
+        self.assertEqual("NA", self._absent(complete=True))
+        run.OV_BG_SAID.clear()
+        self.assertIsNone(self._absent(complete=False))
 
     def test_a_row_with_no_column_is_not_read(self):
         self.assertIsNone(self._read(DONE, charter=True, ov_bg_col=0))
@@ -253,7 +266,7 @@ class OvBgStatusWiring(unittest.TestCase):
         ws = mock.MagicMock()
         run.OV_BG_SAID[(True, "ann a")] = "Started"
         same = self._p(ov_bg="Started")
-        moved = self._p(name="Bo B", row=9, ov_bg="Not Started")
+        moved = self._p(name="Bo B", row=9, ov_bg="NA")
         run.OV_BG_SAID[(True, "bo b")] = "Started"
         with mock.patch.object(run.sweep, "ov_bg_updates",
                                wraps=run.sweep.ov_bg_updates):
@@ -267,11 +280,11 @@ class OvBgStatusWiring(unittest.TestCase):
     def test_same_name_on_both_programmes_gets_its_own_answer(self):
         # Two Justin Garcias on 11.30: one Spectrum, one AT&T.
         run.OV_BG_SAID[(True, "ann a")] = "Started"
-        run.OV_BG_SAID[(False, "ann a")] = "Not Started"
+        run.OV_BG_SAID[(False, "ann a")] = "NA"
         spec = self._p(charter=True, row=7, ov_bg="")
         att = self._p(charter=False, row=8, ov_bg="")
         ws = mock.MagicMock()
         run._ov_bg_write(ws, [spec, att], live=True)
         self.assertEqual([{"range": "N7", "values": [["Started"]]},
-                          {"range": "N8", "values": [["Not Started"]]}],
+                          {"range": "N8", "values": [["NA"]]}],
                          ws.batch_update.call_args.args[0])

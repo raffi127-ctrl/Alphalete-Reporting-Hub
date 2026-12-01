@@ -808,5 +808,5 @@ class OvBgStatus(unittest.TestCase):
         self.assertEqual(ups, [])
 
     def test_bg_status_is_still_sterlings_column(self):
-        p = sweep.people(self._tab(ov_ann="Not Started"))[0]
+        p = sweep.people(self._tab(ov_ann="NA"))[0]
         self.assertEqual(p.bg_status, "Passed")

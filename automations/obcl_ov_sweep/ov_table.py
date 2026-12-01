@@ -267,8 +267,10 @@ def bg_status_text(headers: List[str], cells: List[dict]):
 # THE OBCL's "OV BG Status" COLUMN (Megan 2026-12-01: "add in a column that
 # says 'OV BG Status' because it's not always the same as Sterling and causes
 # delay"). OwnerVille's own words, so the cell can be checked against the page.
-OV_PASSED, OV_PENDING, OV_NOT_STARTED, OV_FAILED, OV_STARTED = (
-    "Passed", "Pending", "Not Started", "Failed", "Started")
+# NOTHING THERE = "NA" (Megan 2026-12-01: "if nothing is there/blank then put
+# 'NA'") -- a blank cell, and a rep the programme's roster does not hold.
+OV_PASSED, OV_PENDING, OV_NA, OV_FAILED, OV_STARTED = (
+    "Passed", "Pending", "NA", "Failed", "Started")
 
 
 def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
@@ -279,11 +281,11 @@ def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
     Charter rows):
       RES-AT&T  green check + date    -> Passed       (104)
                 "Pending" (+ a date)  -> Pending       (49)
-                empty                 -> Not Started   (50)  the attestation
+                empty                 -> NA            (50)  the attestation
                                          was never ticked -- Daniel Tubman's
                                          and Addison Ragosino's that day
       Charter   green check + date    -> Started       (78)
-                empty                 -> Not Started    (6)
+                empty                 -> NA             (6)
     CHARTER'S GREEN IS NOT A PASS. Jonathan Gomez's Sterling check was still
     only Sent while his Charter cell was green 11/30 9:34 AM: Charter goes
     green the moment its "Background Check Started" box is ticked, and has no
@@ -297,7 +299,7 @@ def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
     html = (cell.get("html") or "").lower()
     low = text.lower()
     if not text and not re.search(r"label|fa-", html):
-        return OV_NOT_STARTED
+        return OV_NA
     if "pending" in low:
         return OV_PENDING
     if any(m in html for m in RED_MARKERS):
