@@ -33,13 +33,36 @@ from typing import Dict, Optional, Set
 # not that office's work to do. See the module docstring.
 NEVER_HANDED_OVER = ("sterling",)
 
+# Every step an office's own machine can take, so an agent too old to NAME
+# what it took can still be read as having taken all of them.
+ALL = ("seed", "ownerville", "blueink", "contacts", "owner_submit", "no_shows")
+
 
 def armed_offices(book=None, log=print) -> Set[str]:
-    """Office keys whose OWN machine reports the board armed.
+    """Office keys whose OWN machine reports the board armed, for ANY step.
+
+    Kept for callers that only need the yes/no. What each one has taken over
+    is `armed_steps`, which is what `steps_for` reads.
+    """
+    return set(armed_steps(book=book, log=log))
+
+
+def armed_steps(book=None, log=print) -> Dict[str, Set[str]]:
+    """office key -> the step names that office's OWN machine has taken over.
+
+    ONE STEP AT A TIME (Megan, 2026-12-01: "start on step 2 and make sure it's
+    running then we move over step 3 .. so that we can check to make sure each
+    one goes through and not all at once where there are a 100 glitches and I
+    get lost"). An office is not armed or unarmed any more: it has taken over
+    some steps and not others, and the Hub side runs exactly the rest.
 
     Empty on any failure: the caller then runs everything, which is the safe
-    direction. A machine that reports nothing about the switch is NOT armed as
-    far as this is concerned.
+    direction. A machine that reports nothing about the switch has taken over
+    NOTHING as far as this is concerned.
+
+    AN OLD AGENT THAT SAYS ONLY "ARMED" MEANS EVERY STEP, because that is what
+    arming meant before steps were named, and a box armed yesterday must not
+    quietly stop being deferred to.
     """
     try:
         from automations.icd_alerts import post as P
@@ -55,7 +78,7 @@ def armed_offices(book=None, log=print) -> Set[str]:
             % (type(e).__name__, str(e)[:90]))
         return set()
 
-    out: Set[str] = set()
+    out: Dict[str, Set[str]] = {}
     for tab, col in ((P.RELAY_TAB, P.COL_MACHINES),
                      (P.KNOCKS_TAB, P.KN_MACHINES)):
         # BOTH TABS, the same reason fleet_release reads both: an office with
@@ -69,18 +92,36 @@ def armed_offices(book=None, log=print) -> Set[str]:
                 continue
             office = (row[P.COL_OFFICE] or "").strip().lower()
             for info in (P.machines_for(row, col) or {}).values():
-                if (info or {}).get("onboarding_on") is True:
-                    out.add(office)
+                if (info or {}).get("onboarding_on") is not True:
+                    continue
+                named = (info or {}).get("onboarding_steps")
+                if named is None:
+                    # Armed, but too old to say which steps -> all of them.
+                    out.setdefault(office, set()).update(ALL)
+                else:
+                    out.setdefault(office, set()).update(
+                        w for w in str(named).replace(",", " ").split() if w)
     return out
 
 
-def steps_for(office_key: str, steps, armed: Set[str]) -> list:
+def steps_for(office_key: str, steps, armed) -> list:
     """The step names the HUB side should still run for `office_key`.
 
-    An armed office keeps only what it cannot do for itself.
+    `armed` is either the {office: {steps}} map from `armed_steps` or the plain
+    set of office keys from `armed_offices`; a bare set means every step, which
+    is what it meant before steps were named.
+
+    WHAT THE OFFICE HAS TAKEN OVER COMES OFF, one step at a time, and
+    everything else stays here. A step this office has NOT taken over is still
+    run here even if its neighbours have moved -- that is the whole point of
+    moving them one at a time.
     """
     names = [n for n, _ in steps] if steps and not isinstance(steps[0], str) \
         else list(steps or [])
-    if (office_key or "").strip().lower() not in (armed or set()):
-        return names
-    return [n for n in names if n in NEVER_HANDED_OVER]
+    key = (office_key or "").strip().lower()
+    if isinstance(armed, dict):
+        gone = set(armed.get(key) or ())
+    else:
+        gone = set(ALL) if key in (armed or set()) else set()
+    return [n for n in names
+            if n in NEVER_HANDED_OVER or n not in gone]

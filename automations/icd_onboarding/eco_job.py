@@ -43,7 +43,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Set
 
 # HOW OFTEN IS `cadence`, NOT A NUMBER HERE. Megan, 2026-11-24: 15 minutes from
 # 8 to noon, 30 from noon to 3, hourly the rest of the day. One definition, so
@@ -97,14 +97,51 @@ def switched_on() -> bool:
         return False
 
 
-def switch_on(why: str = "") -> None:
+def switch_on(why: str = "", steps=None) -> None:
     """Arm the board on this machine. Deliberately a separate call from the
     installer's setup, so getting a machine READY and turning it ON are two
-    decisions and not one."""
+    decisions and not one.
+
+    `steps` names which steps this machine takes; None means all of them.
+    """
     p = on_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text("%s %s\n" % (dt.datetime.now().isoformat(timespec="seconds"),
-                              why), encoding="utf-8")
+    body = "%s %s\n" % (dt.datetime.now().isoformat(timespec="seconds"), why)
+    if steps is not None:
+        body += "steps: %s\n" % " ".join(sorted(set(steps)))
+    p.write_text(body, encoding="utf-8")
+
+
+def armed_steps() -> Set[str]:
+    """The steps this machine is switched on FOR -- not the ones it could do.
+
+    ONE STEP AT A TIME (Megan, 2026-12-01: "start on step 2 and make sure it's
+    running then we move over step 3 .. so that we can check to make sure each
+    one goes through and not all at once where there are a 100 glitches and I
+    get lost"). A board that moved all six steps the moment a box was armed
+    would, on its first bad morning, give six things to tell apart at once.
+
+    A MARKER WITH NO LIST IS EVERY STEP, because that is what a marker written
+    before this meant, and a box armed yesterday must not quietly go dark.
+
+    INTERSECTED WITH WHAT THIS COPY HAS. A step named here that this agent
+    does not carry is NOT armed -- the Hub side keeps running it, which is the
+    safe direction (`runs_itself`: a doubled pass repeats itself, a skipped
+    one leaves a board with no runner at all).
+    """
+    try:
+        txt = on_path().read_text(encoding="utf-8")
+    except Exception:       # noqa: BLE001 -- absent or unreadable is not armed
+        return set()
+    want: Set[str] = set()
+    for line in txt.splitlines():
+        line = line.strip()
+        if line.lower().startswith("steps:"):
+            want |= {w for w in line[6:].replace(",", " ").split() if w}
+    here = set(steps_here())
+    if not want or "all" in want:
+        return here
+    return want & here
 
 
 def switch_off() -> None:
@@ -263,7 +300,9 @@ def maybe_run(log=print, now: Optional[dt.datetime] = None) -> bool:
     # ApplicantStream read and its ECO reader is not built yet, so asking for
     # it here would start a pass with nothing to do every night and mark the
     # day done. A step this copy does not have is simply not run.
-    can = steps_here()
+    # WHAT THIS MACHINE IS ARMED FOR, not everything it could do. Steps move
+    # one at a time; the rest stay on the Hub side until they are named here.
+    can = sorted(armed_steps())
     if "no_shows" in can and no_shows_due(now, state):
         if not _start(["--only", "no_shows", "--write"], log):
             return False
@@ -273,9 +312,15 @@ def maybe_run(log=print, now: Optional[dt.datetime] = None) -> bool:
         log("onboarding: no-shows walk started in the background")
         return True
 
-    if not can or not board_due(now, state):
+    board = [n for n in can if n != "no_shows"]
+    if not board or not board_due(now, state):
         return False
-    if not _start(["--write"], log):
+    # NAMED, never "everything": a pass asks for exactly the armed steps, so
+    # arming one more is the only thing that makes this machine do one more.
+    only = []
+    for n in board:
+        only += ["--only", n]
+    if not _start(only + ["--write"], log):
         return False
     state["board"] = time.time()
     _save(state)
@@ -289,6 +334,8 @@ def status() -> str:
     last = float(state.get("board", 0) or 0)
     return "\n".join([
         "switched on : %s" % ("yes" if switched_on() else "NO (nothing runs)"),
+        "steps armed : %s" % (", ".join(sorted(armed_steps())) or "none"),
+        "steps here  : %s" % (", ".join(steps_here()) or "none"),
         "offices     : %s" % (", ".join(offices()) or "none on this machine"),
         "last pass   : %s" % (dt.datetime.fromtimestamp(last)
                               .isoformat(timespec="seconds") if last else "never"),
@@ -305,10 +352,15 @@ def main(argv=None) -> int:
     ap.add_argument("--on", action="store_true",
                     help="arm the board on this machine")
     ap.add_argument("--off", action="store_true", help="disarm it")
+    ap.add_argument("--steps", default=None,
+                    help="which steps this machine takes, e.g. 'seed ownerville'; "
+                         "left out means all of them")
     a = ap.parse_args(argv)
     if a.on:
-        switch_on("by hand")
-        print("the onboarding board is ON on this machine.")
+        switch_on("by hand",
+                  steps=(a.steps.replace(",", " ").split() if a.steps else None))
+        print("the onboarding board is ON on this machine for: %s"
+              % (", ".join(sorted(armed_steps())) or "nothing this copy has"))
     if a.off:
         switch_off()
         print("the onboarding board is OFF on this machine.")

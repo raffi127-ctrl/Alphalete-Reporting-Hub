@@ -307,6 +307,27 @@ def onboarding_on() -> "bool | None":
         return None
 
 
+def onboarding_steps() -> "str | None":
+    """WHICH STEPS this computer is armed for, space-separated.
+
+    Steps move one at a time (Megan, 2026-12-01: "start on step 2 and make
+    sure it's running then we move over step 3"), so "armed" on its own is no
+    longer enough for the Hub side to know what to stand down from.
+
+    None when nobody can say, and "" when armed for nothing -- the Hub side
+    must be able to tell those apart, because the first means "keep doing all
+    of it" and the second means the same thing for a different reason.
+    """
+    try:
+        from automations.icd_onboarding import eco_job as J
+    except Exception:       # noqa: BLE001 -- not an enrolled machine
+        return None
+    try:
+        return " ".join(sorted(J.armed_steps()))
+    except Exception:       # noqa: BLE001
+        return None
+
+
 def agent_release() -> str:
     """WHICH RELEASE THIS OFFICE IS ACTUALLY RUNNING, as the machine sees it.
 
@@ -503,6 +524,7 @@ def payload(records: Dict[str, int], day: dt.date,
         # ...and whether the onboarding board is ARMED here, so the Hub side
         # can stand down for this office. See onboarding_on().
         "onboarding_on": onboarding_on(),
+        "onboarding_steps": onboarding_steps(),
         # WHICH computer this came from. An older relay ignores the key, so an
         # office that has not updated simply stays as one unnamed machine.
         "machine": machine_id(),
@@ -687,6 +709,7 @@ def send_knocks(rows, day: Optional[dt.date] = None, *, time_tracker=None,
         # ...and whether the onboarding board is ARMED here, so the Hub side
         # can stand down for this office. See onboarding_on().
         "onboarding_on": onboarding_on(),
+        "onboarding_steps": onboarding_steps(),
         "local_time": dt.datetime.now().isoformat(timespec="seconds"),
     }
     # THE SAME ANSWERS RIDE HERE TOO. For an office with no SaraPlus this is
@@ -839,6 +862,7 @@ def report_fault(stage: str, summary: str, detail: str = "",
                 "agent": AGENT_VERSION,
                 "agent_release": agent_release(),
                 "onboarding_on": onboarding_on(),
+                "onboarding_steps": onboarding_steps(),
                 "platform": "%s %s" % (platform.system(), platform.release()),
                 "python": platform.python_version(),
             },
@@ -953,6 +977,7 @@ def report_forward(address: str, office_key: str = "", log=None,
                 "agent": AGENT_VERSION,
                 "agent_release": agent_release(),
                 "onboarding_on": onboarding_on(),
+                "onboarding_steps": onboarding_steps(),
                 "platform": "%s %s" % (platform.system(), platform.release()),
                 "python": platform.python_version(),
             },

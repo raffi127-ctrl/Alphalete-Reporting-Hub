@@ -1,0 +1,154 @@
+"""Flipping one office's board switch from here.
+
+The switch is a marker file on the office's own computer and stays that way.
+What these cover is the knock on the door: a relay job that reads it, and
+flips it only when told to in so many words.
+"""
+from __future__ import annotations
+
+import pathlib
+import shutil
+import unittest
+from unittest import mock
+
+from automations.icd_alerts import office_jobs as OJ
+from automations.icd_onboarding import arm, eco_job as EJ
+
+
+def _job(mode="dry", **payload):
+    return {"kind": "onboarding_switch", "mode": mode, "payload": payload}
+
+
+class TheBoxAnswers(unittest.TestCase):
+
+    def setUp(self):
+        """THE REAL SWITCH, in a throwaway folder. A mocked eco_job would not
+        have caught that `work` reaches it as a package ATTRIBUTE -- and the
+        marker file is the whole mechanism, so it is what should be read."""
+        import tempfile
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        p = mock.patch.object(EJ, "_app_dir", return_value=d)
+        p.start()
+        self.addCleanup(p.stop)
+
+    @property
+    def on(self):
+        return EJ.switched_on()
+
+    def arm_it(self):
+        EJ.switch_on("already on")
+
+    def test_status_reports_and_changes_nothing(self):
+        res = OJ.work(_job(), "raf", log=lambda *a: None)
+        self.assertEqual(res["steps"], [])
+        self.assertFalse(self.on)
+
+    def test_dry_never_flips_it(self):
+        """The default everywhere else, and the default here."""
+        res = OJ.work(_job(add=["ownerville"]), "raf", log=lambda *a: None)
+        self.assertEqual(res["status"], "dry_run")
+        self.assertEqual((res["steps"], res["would_be"]), ([], ["ownerville"]))
+        self.assertFalse(self.on)
+
+    def test_one_step_moves_and_the_others_stay_put(self):
+        """Megan, 2026-12-01: step 2, prove it, then step 3 -- "not all at
+        once where there are a 100 glitches and I get lost"."""
+        res = OJ.work(_job("live", add=["ownerville"], why="step 2 first"),
+                      "raf", log=lambda *a: None)
+        self.assertEqual(res["steps"], ["ownerville"])
+        self.assertIn("step 2 first", EJ.on_path().read_text())
+        # and the next one ADDS, it does not replace
+        res = OJ.work(_job("live", add=["blueink"]), "raf", log=lambda *a: None)
+        self.assertEqual(res["steps"], ["blueink", "ownerville"])
+
+    def test_one_step_can_come_back_without_the_others(self):
+        """A bad step must not force the whole thing back to the Lucys."""
+        OJ.work(_job("live", add=["ownerville", "blueink"]), "raf", log=lambda *a: None)
+        res = OJ.work(_job("live", drop=["ownerville"]), "raf", log=lambda *a: None)
+        self.assertEqual(res["steps"], ["blueink"])
+        self.assertTrue(self.on)
+
+    def test_dropping_the_last_step_is_off_not_armed_for_nothing(self):
+        """A marker naming no steps would read as the old "armed, didn't say"
+        and hand the WHOLE board over -- the opposite of what was asked."""
+        OJ.work(_job("live", add=["ownerville"]), "raf", log=lambda *a: None)
+        res = OJ.work(_job("live", drop=["ownerville"]), "raf", log=lambda *a: None)
+        self.assertEqual(res["steps"], [])
+        self.assertFalse(self.on)
+
+    def test_live_disarms_everything(self):
+        """The off switch is the reason this exists: a board writing the wrong
+        thing at 8am must be stoppable from here, not from Raf's desk."""
+        OJ.work(_job("live", add=["ownerville"]), "raf", log=lambda *a: None)
+        res = OJ.work(_job("live", on=False), "raf", log=lambda *a: None)
+        self.assertEqual(res["steps"], [])
+        self.assertFalse(self.on)
+
+    def test_a_step_this_copy_does_not_have_is_said_not_swallowed(self):
+        """Otherwise "armed" and "did nothing" look the same from the Hub."""
+        res = OJ.work(_job("live", add=["ownerville", "teleport"]),
+                      "raf", log=lambda *a: None)
+        self.assertEqual(res["steps"], ["ownerville"])
+        self.assertEqual(res["unknown_steps"], ["teleport"])
+
+    def test_a_broken_switch_is_an_error_not_a_lie(self):
+        with mock.patch.object(EJ, "switch_on", side_effect=OSError("read-only")):
+            res = OJ.work(_job("live", add=["ownerville"]), "raf", log=lambda *a: None)
+        self.assertEqual(res["status"], "error")
+        self.assertIn("read-only", res["error"])
+
+
+class WhatWeSend(unittest.TestCase):
+
+    def test_status_carries_no_on_field_at_all(self):
+        """Not `on: false` -- that would read as "turn it off"."""
+        with mock.patch.object(arm, "_call", return_value={"ok": True, "job_id": "j1"}) as c:
+            arm.queue("raf", on=None, live=False)
+        payload = c.call_args[0][0]["office_job_enqueue"]["payload"]
+        self.assertNotIn("on", payload)
+        self.assertNotIn("add", payload)
+
+    def test_we_send_the_change_not_the_whole_list(self):
+        """Two people arming two steps an hour apart: sending the whole list
+        would have the second quietly undo the first."""
+        with mock.patch.object(arm, "_call", return_value={"ok": True, "job_id": "j1"}) as c:
+            arm.queue("raf", on=None, live=True, add=["ownerville"])
+        payload = c.call_args[0][0]["office_job_enqueue"]["payload"]
+        self.assertEqual(payload["add"], ["ownerville"])
+        self.assertNotIn("on", payload)
+
+    def test_live_is_only_sent_when_asked(self):
+        with mock.patch.object(arm, "_call", return_value={"ok": True, "job_id": "j1"}) as c:
+            arm.queue("raf", on=None, live=False, add=["ownerville"])
+        self.assertEqual(c.call_args[0][0]["office_job_enqueue"]["mode"], "dry")
+
+    def test_a_refused_job_is_raised_not_swallowed(self):
+        with mock.patch.object(arm, "_call", return_value={"ok": False, "error": "admin only"}):
+            with self.assertRaises(RuntimeError):
+                arm.queue("raf", on=True, live=True)
+
+    def test_status_alone_can_never_flip_it_even_with_live(self):
+        """`--status --live` is a typo, not an instruction."""
+        with mock.patch.object(arm, "queue", return_value="j1") as q, \
+                mock.patch.object(arm, "wait", return_value={"result": {"steps": []}}):
+            arm.main(["raf", "--status", "--live"])
+        self.assertIs(q.call_args.kwargs["on"], None)
+        self.assertFalse(q.call_args.kwargs["live"])
+
+
+class TheRelayScript(unittest.TestCase):
+
+    def test_the_kind_is_admin_only(self):
+        """An office's own key queues its own sends; it must not be able to
+        turn its own board on and the Hub's off."""
+        from pathlib import Path
+        src = Path("resources/icd-alerts-relay.gs").read_text()
+        kinds = src.split("var OJ_KINDS")[1].split("};")[0]
+        admin = src.split("var OJ_ADMIN_ONLY")[1].split("};")[0]
+        self.assertIn("onboarding_switch", kinds)
+        self.assertIn("onboarding_switch", admin)
+
+
+if __name__ == "__main__":
+    unittest.main()

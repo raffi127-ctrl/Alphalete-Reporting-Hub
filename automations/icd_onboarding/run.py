@@ -580,9 +580,14 @@ def main(argv=None) -> int:
     # running: a doubled pass writes the same answers twice, a skipped one
     # leaves a board with no runner at all.
     from automations.icd_onboarding import runs_itself as RI
-    armed = RI.armed_offices(log=print) if not a.office else set()
-    if armed:
-        print("armed on their own machines: %s" % ", ".join(sorted(armed)))
+    # ONE STEP AT A TIME, not one office at a time (Megan, 2026-12-01: "start
+    # on step 2 and make sure it's running then we move over step 3"). An
+    # office has taken over SOME steps; every step it has not taken over is
+    # still run here.
+    armed = RI.armed_steps(log=print) if not a.office else {}
+    for office_key in sorted(armed):
+        print("%s runs these on its own machine: %s"
+              % (office_key, ", ".join(sorted(armed[office_key]))))
 
     bad = 0
     for office in offices:
@@ -593,8 +598,9 @@ def main(argv=None) -> int:
             print()
             continue
         if len(mine) != len(only):
-            print("%s · runs its own board now — keeping only %s here"
-                  % (office, ", ".join(mine)))
+            took = sorted(set(armed.get(office, ())) & set(_names(only)))
+            print("%s · its own machine has taken over %s — keeping %s here"
+                  % (office, ", ".join(took) or "nothing", ", ".join(mine)))
         got = for_office(office, week, dry_run=not a.write, only=mine)
         bad += sum(1 for v in got.values() if isinstance(v, str))
         print()
@@ -603,6 +609,13 @@ def main(argv=None) -> int:
     elif not bad:
         _record_delivery(offices)
     return 1 if bad else 0
+
+
+def _names(steps) -> list:
+    """Step names, whether `steps` is names or (name, fn) pairs."""
+    if steps and not isinstance(steps[0], str):
+        return [n for n, _ in steps]
+    return list(steps or [])
 
 
 def _record_delivery(offices: Sequence[str]) -> None:

@@ -17,6 +17,8 @@ KINDS
               The job says WHICH WEEK; who is in it is read here.
   zoho_signin / social_check / social_post -- online presence: this office's
               own Zoho (social_post.py).
+  onboarding_switch -- arm/disarm THIS computer's onboarding board
+              (icd_onboarding/eco_job). Admin key only, and dry only reports.
 
 A JOB IS NEVER DONE TWICE. The relay hands a job out once; this computer
 answers it once. If the work cannot START (another browser has Lucy's
@@ -194,6 +196,61 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                 genders=dict(payload.get("genders") or {}),
                 preview=bool(payload.get("preview")),
                 live=live, log=log)
+        elif kind == "onboarding_switch":
+            # WHO RUNS THIS OFFICE'S BOARD. The switch is a marker file on
+            # THIS computer and stays that way -- one source of truth, which
+            # is why the Hub side defers to it (icd_onboarding/runs_itself).
+            # This is only a way to REACH it: `eco_job --on` has to be typed
+            # here, so without this both arming an office and UNARMING it
+            # mean standing at its Mac. Those two are not equals -- if a
+            # board starts writing the wrong thing at 8am, "drive over" is
+            # not an off switch.
+            #
+            # DRY REPORTS AND CHANGES NOTHING, which is also how we ask a box
+            # what it thinks it is. Admin key only (OJ_ADMIN_ONLY in the
+            # relay script): an office's own key must not be able to turn its
+            # board on and the Hub's off.
+            # ONE STEP AT A TIME (Megan, 2026-12-01: "start on step 2 and
+            # make sure it's running then we move over step 3 .. not all at
+            # once where there are a 100 glitches and I get lost"). `add` and
+            # `drop` are a CHANGE to what this box has taken over, never the
+            # whole list: two steps armed an hour apart must not have the
+            # second quietly undo the first.
+            from automations.icd_onboarding import eco_job as EJ
+            payload = job.get("payload") or {}
+            was = sorted(EJ.armed_steps())
+            here = set(EJ.steps_here())
+            want = payload.get("on")
+            add = {str(x) for x in (payload.get("add") or [])}
+            drop = {str(x) for x in (payload.get("drop") or [])}
+            # A STEP THIS COPY DOES NOT HAVE IS SAID, not silently dropped --
+            # otherwise "armed" and "did nothing" look the same from the Hub.
+            unknown = sorted((add | drop) - here)
+            if want is None and not add and not drop:
+                res = {"status": "ok", "steps": was, "here": sorted(here)}
+            elif not live:
+                res = {"status": "dry_run", "steps": was, "here": sorted(here),
+                       "would_be": sorted(
+                           (here if want else set())
+                           if want is not None
+                           else ((set(was) | (add & here)) - drop))}
+            else:
+                if want is False:
+                    EJ.switch_off()
+                else:
+                    now = (here if want else (set(was) | (add & here)) - drop)
+                    if now:
+                        EJ.switch_on(str(payload.get("why") or "asked from the Hub"),
+                                     steps=sorted(now))
+                    else:
+                        # Armed for nothing IS off: a marker naming no steps
+                        # would read as the old "armed, didn't say" and hand
+                        # the whole board over.
+                        EJ.switch_off()
+                res = {"status": "ok", "steps": sorted(EJ.armed_steps()),
+                       "was": was}
+            if unknown:
+                res["unknown_steps"] = unknown
         elif kind in ("zoho_signin", "social_check", "social_post"):
             # Online presence: this office's OWN Zoho, signed in here
             # (social_post.py). Lucy 3 sends only approved posts.

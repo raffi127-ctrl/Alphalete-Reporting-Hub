@@ -991,8 +991,15 @@ var OJ_HEAD = ['Job ID', 'Office', 'Kind', 'Mode', 'Payload JSON', 'Queued At',
                'Collected At'];
 var OJ_KINDS = {bgc_send: true, drug_send: true, apex_week: true,
                 // online presence (icd_alerts/social_post.py): the office's own Zoho
-                zoho_signin: true, social_check: true, social_post: true};
-var OJ_ADMIN_ONLY = {zoho_signin: true, social_check: true, social_post: true};
+                zoho_signin: true, social_check: true, social_post: true,
+                // who runs that office's onboarding board (icd_onboarding/arm.py)
+                onboarding_switch: true};
+// ADMIN KEY ONLY. An office's own key queues its own sends -- that is the
+// admin page's job -- but onboarding_switch decides WHO RUNS THE BOARD, so a
+// key sitting on an office computer must not be able to turn its own board on
+// and the Hub's off.
+var OJ_ADMIN_ONLY = {zoho_signin: true, social_check: true, social_post: true,
+                     onboarding_switch: true};
 var OJ_MAX_PER_CALL = 2;
 
 function _ojSheet() {

@@ -1,0 +1,139 @@
+"""Arm or disarm one office's own onboarding board, from here.
+
+THE SWITCH LIVES ON THE BOX and always will: `eco_job.switched_on()` reads a
+marker file on the office's own computer, and the Hub-side runner stands down
+for an office whose machine reports it armed (`runs_itself`). That is the
+right place for it -- one source of truth, no window where both run and no
+gap where neither does.
+
+WHAT WAS MISSING IS A WAY TO REACH IT. `eco_job --on` has to be typed on the
+office's computer, so today arming Raf means standing at Raf's Mac, and so
+does UNARMING him. The two are not equals: arming can wait for somebody to
+visit, but if a board starts writing the wrong thing at 8am, "drive over" is
+not an off switch. At forty offices it is not even arming that breaks, it is
+the forty visits.
+
+So the switch is flipped by a relay job, the same lane and the same admin key
+as the Sterling invites and the Apex weeks (`icd_alerts/office_jobs.py`). The
+box still owns the switch; this just knocks on the door.
+
+ADMIN ONLY, and that matters more here than for a send. An office's own relay
+key can queue its own sends -- that is the admin page's whole job -- but the
+onboarding switch decides WHO RUNS THE BOARD, so a key that lives on an
+office computer must not be able to turn its own board on and the Hub's off.
+`OJ_ADMIN_ONLY` in the relay script refuses it over the office key.
+
+ONE STEP AT A TIME. Megan, 2026-12-01: "start on step 2 and make sure it's
+running then we move over step 3 .. so that we can check to make sure each one
+goes through and not all at once where there are a 100 glitches and I get
+lost". So the switch names STEPS, not a yes/no: a box takes `ownerville`,
+that one step stops running on the Lucys, and the other five carry on here
+untouched until they are named too.
+
+DRY IS THE DEFAULT, as everywhere else: a dry job reports the switch's
+current state and changes nothing, which is also the only way to ASK a box
+what it thinks it is. `--live` is what actually flips it.
+
+    python -m automations.icd_onboarding.arm raf --status
+    python -m automations.icd_onboarding.arm raf --add ownerville --live
+    python -m automations.icd_onboarding.arm raf --drop ownerville --live
+    python -m automations.icd_onboarding.arm raf --off --live
+"""
+from __future__ import annotations
+
+import argparse
+import time
+from typing import Dict, Optional
+
+KIND = "onboarding_switch"
+
+
+def _call(extra: Dict) -> Dict:
+    from automations.headshots import eco
+    return eco._call(extra)
+
+
+def queue(office: str, *, on: Optional[bool], live: bool, why: str = "",
+          add=None, drop=None) -> str:
+    """Queue the switch job for `office`. `on=None` with no steps only asks.
+
+    `add`/`drop` name STEPS, and are what moves one thing at a time. They are
+    a CHANGE and not a list, deliberately: sending the whole list would mean
+    that two people arming two steps an hour apart would have the second quietly
+    undo the first.
+    """
+    payload: Dict = {"why": why or "asked from the Hub"}
+    if add:
+        payload["add"] = sorted(set(add))
+    if drop:
+        payload["drop"] = sorted(set(drop))
+    if on is not None:
+        payload["on"] = bool(on)
+    out = _call({"office_job_enqueue": {
+        "office": (office or "").strip().lower(), "kind": KIND,
+        "mode": "live" if live else "dry", "payload": payload}})
+    if not out.get("ok"):
+        raise RuntimeError("relay refused the switch job: %s" % out.get("error"))
+    return str(out["job_id"])
+
+
+def answer(job_id: str) -> Optional[Dict]:
+    """The box's answer, or None while it has not asked yet."""
+    for r in (_call({"office_job_results": True}).get("results") or []):
+        if str(r.get("job_id")) == str(job_id) and r.get("answered"):
+            return r
+    return None
+
+
+def wait(job_id: str, *, minutes: float = 35.0, log=print) -> Optional[Dict]:
+    """Wait for the box. A machine with nothing set up asks every 30 minutes
+    (`office_jobs.IDLE_ASK_MINUTES`), so a shorter wait proves nothing."""
+    until = time.time() + minutes * 60
+    while time.time() < until:
+        got = answer(job_id)
+        if got:
+            return got
+        time.sleep(30)
+    log("  (no answer yet -- the box asks the relay every 3-30 min)")
+    return None
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Arm/disarm an office's own onboarding board.")
+    ap.add_argument("office")
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--add", nargs="+", metavar="STEP",
+                   help="the office's box takes over these steps (and keeps the ones it has)")
+    g.add_argument("--drop", nargs="+", metavar="STEP",
+                   help="these steps come back to the Hub side")
+    g.add_argument("--on", action="store_true",
+                   help="the box takes over EVERY step it can (rarely what you want)")
+    g.add_argument("--off", action="store_true", help="the Hub side runs all of it again")
+    g.add_argument("--status", action="store_true", help="ask the box, change nothing")
+    ap.add_argument("--live", action="store_true",
+                    help="actually flip it (without this it reports and changes nothing)")
+    ap.add_argument("--why", default="")
+    ap.add_argument("--wait", type=float, default=35.0, metavar="MIN")
+    args = ap.parse_args(argv)
+
+    want = True if args.on else (False if args.off else None)
+    live = args.live and (want is not None or args.add or args.drop)
+    jid = queue(args.office, on=want, live=live, why=args.why,
+                add=args.add, drop=args.drop)
+    print("queued %s for %s (%s) -- job %s"
+          % (KIND, args.office, "live" if live else "dry", jid))
+    got = wait(jid, minutes=args.wait)
+    if not got:
+        return 1
+    res = got.get("result") or {}
+    print("  %s now runs these itself: %s%s"
+          % (args.office, ", ".join(res.get("steps") or []) or "nothing",
+             "" if live else " (nothing changed -- no --live)"))
+    if res.get("error"):
+        print("  error: %s" % res["error"])
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

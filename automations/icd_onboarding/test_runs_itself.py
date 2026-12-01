@@ -92,8 +92,64 @@ class TheRunnerDefers(unittest.TestCase):
         src = inspect.getsource(R.main)
         self.assertIn("runs_itself", src)
         self.assertIn("steps_for", src)
-        self.assertIn("armed_offices", src)
+        self.assertIn("armed_steps", src)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneStepAtATime(unittest.TestCase):
+    """Megan, 2026-12-01: "start on step 2 and make sure it's running then we
+    move over step 3 .. not all at once where there are a 100 glitches and I
+    get lost"."""
+
+    def test_only_the_step_it_took_comes_off(self):
+        self.assertEqual(RI.steps_for("raf", STEPS, {"raf": {"ownerville"}}),
+                         ["seed", "sterling", "blueink", "contacts"])
+
+    def test_the_rest_keep_running_here_until_they_are_named(self):
+        got = RI.steps_for("raf", STEPS, {"raf": {"ownerville", "blueink"}})
+        self.assertEqual(got, ["seed", "sterling", "contacts"])
+
+    def test_sterling_never_comes_off_even_if_named(self):
+        """One inbox shared by every office: it belongs where that password
+        is, not on forty machines."""
+        self.assertIn("sterling",
+                      RI.steps_for("raf", STEPS, {"raf": {"sterling", "seed"}}))
+
+    def test_an_agent_too_old_to_name_steps_means_all_of_them(self):
+        """A box armed yesterday must not quietly stop being deferred to."""
+        self.assertEqual(RI.steps_for("raf", STEPS, {"raf"}), ["sterling"])
+
+    def test_another_office_is_untouched_by_a_neighbours_step(self):
+        self.assertEqual(RI.steps_for("omar", STEPS, {"raf": {"ownerville"}}),
+                         ["seed", "ownerville", "sterling", "blueink", "contacts"])
+
+
+class WhatTheRelayReports(unittest.TestCase):
+
+    def test_a_machine_that_names_steps_is_read_step_by_step(self):
+        rows = [["Office", "Machines"], ["raf", "x"]]
+        book = mock.MagicMock()
+        book.worksheet.return_value.get_all_values.return_value = rows
+        with mock.patch("automations.icd_alerts.post.machines_for",
+                        return_value={"m1": {"onboarding_on": True,
+                                             "onboarding_steps": "ownerville blueink"}}), \
+                mock.patch("automations.icd_alerts.post.COL_OFFICE", 0), \
+                mock.patch("automations.icd_alerts.post.RELAY_TAB", "T"), \
+                mock.patch("automations.icd_alerts.post.KNOCKS_TAB", "T"):
+            got = RI.armed_steps(book=book, log=lambda *a: None)
+        self.assertEqual(got, {"raf": {"ownerville", "blueink"}})
+
+    def test_armed_but_silent_about_steps_means_all(self):
+        rows = [["Office", "Machines"], ["raf", "x"]]
+        book = mock.MagicMock()
+        book.worksheet.return_value.get_all_values.return_value = rows
+        with mock.patch("automations.icd_alerts.post.machines_for",
+                        return_value={"m1": {"onboarding_on": True}}), \
+                mock.patch("automations.icd_alerts.post.COL_OFFICE", 0), \
+                mock.patch("automations.icd_alerts.post.RELAY_TAB", "T"), \
+                mock.patch("automations.icd_alerts.post.KNOCKS_TAB", "T"):
+            got = RI.armed_steps(book=book, log=lambda *a: None)
+        self.assertEqual(got, {"raf": set(RI.ALL)})
