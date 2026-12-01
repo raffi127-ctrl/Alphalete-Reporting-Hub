@@ -81,8 +81,10 @@ LUMP = {"Done By blank in AppStream": "have no interviewer in AppStream (Done By
         "Date 2nd Rd": "have a different 2nd-round date"}
 # the Qualify patterns, in words
 QUALIFY_WORDS = {
-    ("Qualify", "Disqualify - Declined"): "turned down the 2nd round: AppStream counts them as *Qualified*, "
-                                          "the sheet as *Declined*",
+    # Camila 12/1: passed the 1st round, then said no to the 2nd = Qualify -> Answered ->
+    # Not Booked; "everyone should use that one, if they are not, I'll talk with the team"
+    ("Qualify", "Disqualify - Declined"): "said no to the 2nd round, but the sheet says *Declined*. "
+                                          "Should be *Qualify \u2192 Answered \u2192 Not Booked* (Camila 12/1)",
     ("Disqualify", "Disqualify - Declined"): "AppStream says *Disqualified*, the sheet says *Declined*",
     ("Disqualify - Declined", "Disqualify"): "AppStream says *Declined*, the sheet says *Disqualified*",
     ("Qualify", "Disqualify"): "AppStream says *Qualified*, the sheet says *Disqualified*",
@@ -151,7 +153,7 @@ def reasons(drows: List[List], names: Dict[str, str], top: int = 5) -> List[str]
         if said:
             groups.setdefault(said, set()).add(person)
     out = []
-    verbs = ("are ", "have ", "were ", "turned ")       # reads on from "8 people ..."
+    verbs = ("are ", "have ", "were ", "said ")         # reads on from "8 people ..."
     one = {"are ": "is ", "have ": "has ", "were ": "was "}
     for text, people in sorted(groups.items(), key=lambda kv: -len(kv[1]))[:top]:
         n = len(people)
