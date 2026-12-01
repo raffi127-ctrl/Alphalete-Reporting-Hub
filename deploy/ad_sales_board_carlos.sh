@@ -60,6 +60,19 @@ echo "[$(date)] ad-sales-board-carlos START $*" >> "$LOG"
 rc=$?
 echo "[$(date)] ad-sales-board-carlos END rc=$rc" >> "$LOG"
 
+# ---- APPLICANTS THAT NEVER REACH APPLICANTSTREAM (Carlos 2026-12-01) ---------
+# Straight after the board pass, so it reads the pull that pass just refreshed
+# -- and BEFORE the since-live funnel, which can spend 20 minutes on a refresh
+# (12/1: 13:08-13:29, and failed). An open ad with applicants on Indeed and
+# none in ApplicantStream gets ONE group message from Lucy to Carlos and Maddie
+# Buck (once a day while broken, once when it clears). Four sheet reads, no
+# browser. A --dry-run of this script prints and sends nothing.
+case " $* " in *" --dry-run "*) WATCH="" ;; *) WATCH="--send" ;; esac
+echo "[$(date)] intake watch START" >> "$LOG"
+"$VENV_PY" -m automations.ad_ledger.intake_watch $WATCH >> "$LOG" 2>&1
+echo "[$(date)] intake watch END rc=$?" >> "$LOG"
+# -----------------------------------------------------------------------------
+
 # ---- SINCE-LIVE FUNNEL (Carlos 2026-10-30; gate reworked 2026-11-02) --------
 # One Source Report window per ad family [first posting -> today+28], so
 # cross-week funnel events (bookings, trainings, brought-on-board) stop
@@ -75,14 +88,4 @@ echo "[$(date)] since-live funnel START" >> "$LOG"
 echo "[$(date)] since-live funnel END rc=$?" >> "$LOG"
 # -----------------------------------------------------------------------------
 
-# ---- APPLICANTS THAT NEVER REACH APPLICANTSTREAM (Carlos 2026-12-01) ---------
-# Last, so it reads the pull this very pass just refreshed: an open ad with
-# applicants on Indeed and none in ApplicantStream gets ONE group message from
-# Lucy to Carlos and Maddie Buck (once a day while broken, once when it clears).
-# Four sheet reads, no browser. A --dry-run of this script prints and sends nothing.
-case " $* " in *" --dry-run "*) WATCH="" ;; *) WATCH="--send" ;; esac
-echo "[$(date)] intake watch START" >> "$LOG"
-"$VENV_PY" -m automations.ad_ledger.intake_watch $WATCH >> "$LOG" 2>&1
-echo "[$(date)] intake watch END rc=$?" >> "$LOG"
-# -----------------------------------------------------------------------------
 exit $rc
