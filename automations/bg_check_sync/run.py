@@ -311,8 +311,31 @@ def settle_by_ownerville(sh, pending: list, *, dry_run: bool, do_post: bool,
 
 OV_CHECKED_KEY = "_ov_checked"
 
+# REFUSED PROFILES WAIT BEFORE THE NEXT TRY (lucy-cleanup 4.1.5, 2026-12-01).
+# A refusal (no OwnerVille profile under that name yet, two that could be it, a
+# form that wouldn't save) was never remembered, so the hourly pass walked
+# every campaign for the same people all day: 11/28 noon "checking 3
+# profile(s) ... 3 refused", and the job ran a median 20-49 min an hour, 4.5-10.5
+# hours a day of Lucy 1. A refused person is tried again after this long, not
+# every hour. A refusal about the SESSION (OwnerVille wouldn't open) is not
+# about the person and is not remembered.
+OV_REFUSED_KEY = "_ov_refused"
+REFUSED_RETRY_HOURS = 6
+_SESSION_REFUSAL = "no OwnerVille session"
 
-def ov_targets_for(roster, matched, state, out: list) -> None:
+
+def _refused_recently(state, name: str, legal: str, now) -> bool:
+    rec = (state.get(OV_REFUSED_KEY) or {}).get(name) or {}
+    if rec.get("legal") != legal:
+        return False                    # a different Sterling name is a new question
+    try:
+        at = dt.datetime.fromisoformat(rec.get("at", ""))
+    except ValueError:
+        return False
+    return now - at < dt.timedelta(hours=REFUSED_RETRY_HOURS)
+
+
+def ov_targets_for(roster, matched, state, out: list, now=None) -> None:
     """Collect the people worth showing OwnerVille: everyone whose Sterling
     result we hold and whose OV profile we have not already confirmed.
 
@@ -321,6 +344,7 @@ def ov_targets_for(roster, matched, state, out: list) -> None:
     profile three times a day would spend minutes to learn nothing.
     """
     done = state.get(OV_CHECKED_KEY, {})
+    now = now or dt.datetime.now()
     seen = {c.sheet_name for c in out}
     for p in roster:
         ev = match.best_event(matched.get(p.key) or [])
@@ -334,6 +358,8 @@ def ov_targets_for(roster, matched, state, out: list) -> None:
         # asked again — skipping on the name alone would freeze somebody at
         # whatever we happened to see first.
         if name in seen or done.get(name) == legal:
+            continue
+        if _refused_recently(state, name, legal, now):
             continue
         seen.add(name)
         # Title-case here, not at the write: Sterling shouts some names
@@ -811,9 +837,15 @@ def run_ov_pass(targets: list, *, apply: bool, headless: bool,
         try:
             state = name_gate.load_state()
             done = state.setdefault(OV_CHECKED_KEY, {})
+            refused = state.setdefault(OV_REFUSED_KEY, {})
+            stamp = dt.datetime.now().isoformat(timespec="seconds")
             for r in results:
                 if r.action in ("match", "edited"):
                     done[r.sheet_name] = r.legal_name
+                    refused.pop(r.sheet_name, None)
+                elif (r.action == "refused"
+                      and _SESSION_REFUSAL not in (r.reason or "")):
+                    refused[r.sheet_name] = {"legal": r.legal_name, "at": stamp}
             name_gate.save_state(state)
         except Exception as e:  # noqa: BLE001
             print(f"[ov-names] state save skipped: {e}")
