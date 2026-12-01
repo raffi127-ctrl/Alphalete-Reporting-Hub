@@ -12,7 +12,7 @@ to add one ("Do not add the authentication", 2026-12-01):
 Never in the repo (it is public). Made once on Maud's Mac by
 `python -m automations.raf_admin_pay.setup <key>` (Raf/Maud type the
 password -- never Claude), then carried to the runner with
-mini_control push_cred_file raf-apex-<key> "Lucy 1".
+mini_control push_cred_file raf-apex-<key> "Lucy 4".
 
 use_account() points apex_login / apex_signin at that account's files for the
 length of a `with` block (their fail count and profile folder), so the lock

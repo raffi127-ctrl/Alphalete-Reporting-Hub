@@ -19,7 +19,7 @@ and the run exits 1 with the reason.
 
 Payroll never goes to the repo (it is public) or the log -- only counts.
 Drive token: raffi127's full-Drive token (commission_sheet.drive_auth), which
-already lives on Lucy 1.
+is pushed to Lucy 4 (the runner).
 """
 from __future__ import annotations
 

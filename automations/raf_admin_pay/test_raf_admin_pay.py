@@ -34,7 +34,7 @@ def test_profiles_never_collide_with_carlos_apex():
 def test_runs_off_lucy_2_where_carlos_session_lives():
     cfg = json.loads((ROOT / "day_orchestrator" / "schedule_config.json").read_text())
     job = cfg["reports"]["raf_admin_pay"]
-    assert job.get("machine", "Lucy 1") != "Lucy 2"
+    assert job["machine"] == "Lucy 4"                # Maud 2026-12-01; never Lucy 2
     assert job["cadence"]["weekdays"] == [3]          # Thursday
 
 

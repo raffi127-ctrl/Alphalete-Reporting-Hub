@@ -12,7 +12,7 @@ changed on Raf's account:
      (~/.config/recruiting-report/raf-apex-<key>.json, owner-only);
   2. Lucy proves it: signs in once in an empty browser under the Apex lock
      (reads only) and checks Payroll Entry opens;
-  3. if it worked, the login is sent on to the Thursday runner (Lucy 1)
+  3. if it worked, the login is sent on to the Thursday runner (Lucy 4)
      through mini_control's push_cred_file (--no-push to skip).
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ import sys
 
 from automations.raf_admin_pay.accounts import ACCOUNTS, load_login, save_login, use_account
 
-RUNNER = "Lucy 1"          # the Thursday run's machine (schedule_config: no "machine" key)
+RUNNER = "Lucy 4"          # the Thursday run's machine (schedule_config "machine")
 
 
 def push(key: str, target: str = RUNNER) -> str:
@@ -83,7 +83,7 @@ def main(argv=None) -> int:
     print(f"Saved the {name} login on this Mac. Testing one sign-in (about a minute) ...")
     if not prove(key):
         print("The test sign-in did NOT work -- check the password and run this again. "
-              "Not sent to Lucy 1.")
+              "Not sent to Lucy 4.")
         return 1
     print("Lucy signed in by herself.")
     if "--no-push" not in args:
