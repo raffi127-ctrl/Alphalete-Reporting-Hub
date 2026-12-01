@@ -252,6 +252,30 @@
       "name": "Justin Carlos Avila",
       "source": "slack search: Justin Avila / justinavila196@gmail.com (Dylan 2026-10-20)",
       "learned": "2026-10-20"
+    },
+    "jayden reeves": {
+      "id": "U0CMQN875V0",
+      "name": "Jayden Reeves",
+      "source": "spectrum_form_audit (Eve)",
+      "learned": "2026-12-01"
+    },
+    "milagros colon": {
+      "id": "U0BSPKEM864",
+      "name": "Milagros Colon",
+      "source": "spectrum_form_audit (Eve)",
+      "learned": "2026-12-01"
+    },
+    "kaniyah moore": {
+      "id": "U0CJZMMFFUH",
+      "name": "Kaniyah Moore",
+      "source": "spectrum_form_audit (Eve)",
+      "learned": "2026-12-01"
+    },
+    "khalil lofton": {
+      "id": "U0CK17Z08SV",
+      "name": "Khalil Lofton",
+      "source": "spectrum_form_audit (Eve)",
+      "learned": "2026-12-01"
     }
   }
 }
