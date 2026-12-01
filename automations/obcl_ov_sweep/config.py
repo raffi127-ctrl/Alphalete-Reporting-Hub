@@ -138,6 +138,13 @@ CHARTER_OWN_READ = ("Digi Docs",)
 # Pending-yellow / Passed-green"); nothing there -- a blank cell, or not on that
 # programme's roster -- is NA. Charter's green means started, but reads Passed.
 OV_BG_COL = "OV BG Status"
+# THE OTHER THREE TABS CARRY THE COLUMN TOO, AND STAY CURRENT (Megan
+# 2026-12-01, "Yes, all 4 tabs"): the rolling "D2D OBCL", "OBCL - Funnel 2
+# (Tiff)" and "OBCL - Funnel 3 (Maria)", by gid (they get renamed; the gid
+# stays). Written off the same rosters the pass already read for the dated
+# tab -- no second trip to OwnerVille (run._ov_bg_other_tabs). Only that one
+# column is ever written there.
+OV_BG_OTHER_TABS = (344988760, 1607107784, 1397494961)
 # HAND-SENT BUNDLES GET THEIR ATTESTATIONS TOO (Megan 2026-12-01, "Yes" to:
 # "Should Lucy tick BG, drug test and service for reps whose Digi Docs were
 # sent by hand?"). digi_docs ticks them only after its OWN send; the --submit

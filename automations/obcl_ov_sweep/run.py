@@ -145,6 +145,7 @@ SUBMIT_FAILURES: list = []   # [(name, reason)] this pass — for the group text
 LUCY_SUBMITTED: list = []    # names Lucy owner-submitted THIS pass
 ALERTED: list = []           # [True] once the Megan/Eve alert really posted
 OV_BG_SAID: dict = {}        # {_ov_key(person): OV BG word} read THIS pass
+ROSTERS: dict = {}           # {charter: (heads, reps)} read THIS pass
 
 
 def _ov_key(p) -> tuple:
@@ -201,6 +202,84 @@ def _ov_bg_write(ws, everyone, live: bool) -> None:
             [{"range": gspread.utils.rowcol_to_a1(p.row, p.ov_bg_col),
               "values": [[w]]} for p, w in ups],
             value_input_option="RAW")
+
+
+def ov_bg_other_updates(people, main_people, rosters) -> list:
+    """[(person, word)] for the OV BG Status cells on ANOTHER OBCL tab that
+    this pass's rosters say should read differently. Pure: `rosters` is
+    {charter: (heads, reps)} -- whichever programmes this pass read.
+
+    Same rules as the dated tab. A row the roster does not hold is left alone
+    (unread is not NA -- see _ov_bg_read). A quit/no-show row is left alone.
+    A programme not read this pass leaves its rows alone.
+
+    THE CAMPAIGN comes from the row, as on the dated tab -- except a chart with
+    no Campaign column reads AT&T by default, so a name that is Spectrum (and
+    only Spectrum) on the dated tab is Spectrum here too. The rolling tab's
+    11/30 chart has neither Campaign nor Classroom; without this its Spectrum
+    reps would be read off RES-AT&T."""
+    from automations.digi_docs import namematch
+    spectrum = {namematch.norm(p.name) for p in main_people if p.charter}
+    att = {namematch.norm(p.name) for p in main_people if not p.charter}
+
+    def charter(p) -> bool:
+        k = namematch.norm(p.name)
+        return bool(p.charter) or (k in spectrum and k not in att)
+
+    live = [p for p in people if getattr(p, "ov_bg_col", 0)
+            and not sweep._gone(p.final_status)]
+    out = []
+    for prog in (False, True):
+        if prog not in rosters:
+            continue
+        heads, reps = rosters[prog]
+        group = [p for p in live if charter(p) == prog]
+        if not group:
+            continue
+        matched, _missing = match(group, reps)
+        for p in group:
+            ov_name = matched.get(p.row)
+            if not ov_name:
+                continue
+            word = ov_table.ov_bg_word(heads, reps[ov_name], charter=prog)
+            if word and word != p.ov_bg:
+                out.append((p, word))
+    return out
+
+
+def _ov_bg_other_tabs(main_ws, main_people, live: bool) -> None:
+    """OV BG Status on the rolling and Funnel tabs (config.OV_BG_OTHER_TABS;
+    Megan 2026-12-01, "Yes, all 4 tabs"), off the rosters this pass already
+    read for the dated tab. Writes that one column only, each tab read just
+    before it is written. Never raises: the dated tab is already done, and a
+    side tab's trouble must not fail the sweep."""
+    if not ROSTERS:
+        return
+    for gid in config.OV_BG_OTHER_TABS:
+        if gid == getattr(main_ws, "id", None):
+            continue
+        try:
+            ws = main_ws.spreadsheet.get_worksheet_by_id(gid)
+            people = sweep.people(ws.get_all_values())
+            ups = ov_bg_other_updates(people, main_people, ROSTERS)
+            if not ups:
+                print(f"{config.OV_BG_COL} on {ws.title}: up to date",
+                      flush=True)
+                continue
+            from collections import Counter
+            tally = Counter(w for _p, w in ups)
+            print(f"{config.OV_BG_COL} on {ws.title}: "
+                  f"{'wrote' if live else 'would write'} {len(ups)} — "
+                  + ", ".join(f"{w} {n}" for w, n in tally.items()),
+                  flush=True)
+            if live:
+                ws.batch_update(
+                    [{"range": gspread.utils.rowcol_to_a1(p.row, p.ov_bg_col),
+                      "values": [[w]]} for p, w in ups],
+                    value_input_option="RAW")
+        except Exception as e:                              # noqa: BLE001
+            print(f"{config.OV_BG_COL} on tab {gid}: skipped "
+                  f"({type(e).__name__}: {str(e)[:160]})", flush=True)
 
 
 def _picture(ws, args) -> None:
@@ -406,6 +485,7 @@ def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
                               log=lambda m: print(m, flush=True)) as page:
         heads, reps, _complete = ov_table.read_table(
             page, campaign=config.CHARTER_CAMPAIGN)
+        ROSTERS[True] = (heads, reps)
         # Before the BG start below, so the column says what the read found;
         # a box ticked now shows as Passed on the next pass.
         _ov_bg_read(bg_cands, heads, reps, charter=True, complete=_complete)
@@ -577,6 +657,7 @@ def main(argv=None) -> int:
                          "note." % ALPHALETE_KEY)
     args = ap.parse_args(argv)
     OV_BG_SAID.clear()
+    ROSTERS.clear()
 
     office_key = str(args.office or ALPHALETE_KEY).strip().lower()
     programme = _programme(office_key)
@@ -628,6 +709,8 @@ def main(argv=None) -> int:
                         value_input_option="USER_ENTERED")
                 everyone = fresh
             _ov_bg_write(ws, everyone, args.tick)
+            if not args.only:
+                _ov_bg_other_tabs(ws, everyone, args.tick)
             _statuses(ws, everyone, [(p.row, c) for p, c in cw], args.tick)
             _paint(ws, everyone, [(p.row, c) for p, c in cw], (), args.tick)
             _picture(ws, args)
@@ -701,6 +784,7 @@ def main(argv=None) -> int:
             # are not unread -- they are not enrolled in this programme -- so
             # the read stays complete and they are reported, not searched.
             pass
+    ROSTERS[False] = (heads, reps)
     # OV BG Status for EVERY AT&T row still onboarding, not just the ones with
     # an open box: the roster read above already holds them all, so it costs
     # nothing, and an owner-submitted rep's cell should say Passed too.
@@ -886,6 +970,8 @@ def main(argv=None) -> int:
               "values": [["RQ"]]} for p in rq],
             value_input_option="RAW")
     _ov_bg_write(ws, everyone, args.tick)
+    if not args.only:
+        _ov_bg_other_tabs(ws, everyone, args.tick)
     _statuses(ws, everyone, [(p.row, c) for p, c in writes], args.tick)
     # Every box we tick also turns green (Megan 2026-09-21: "checkmark the box
     # and turn it green") — which is also what clears an Owner Submit blue.
