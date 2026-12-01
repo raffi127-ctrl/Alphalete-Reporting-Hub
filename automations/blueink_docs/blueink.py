@@ -13,7 +13,10 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
-import requests
+try:
+    import requests
+except ModuleNotFoundError:     # an office machine: see _urllib_request below
+    requests = None
 
 from automations.blueink_docs import config
 
@@ -57,16 +60,79 @@ RETRIES = 3
 RETRY_WAIT = 3          # seconds, doubled each time
 
 
+class _Resp:
+    """The four things this module reads off a response, and nothing else."""
+
+    def __init__(self, status_code: int, content: bytes):
+        self.status_code = status_code
+        self.content = content
+
+    @property
+    def ok(self) -> bool:
+        return 200 <= self.status_code < 300
+
+    @property
+    def text(self) -> str:
+        return self.content.decode("utf-8", "replace")
+
+    def json(self):
+        import json as _json
+        return _json.loads(self.content.decode("utf-8"))
+
+
+def _urllib_request(method: str, url: str, headers: dict, timeout: float,
+                    json=None, params=None) -> "_Resp":
+    """`requests.request` for a machine that has not got requests.
+
+    WHY THIS EXISTS. Blue Ink is reached over plain HTTPS with a token header,
+    and `requests` is the only thing in this module that is not in the
+    standard library -- but nothing installs Python packages on an office
+    machine: there is no pip step in install.sh or update.sh and the agent
+    declares no dependencies. So the Blue Ink step failed on Raf's box with
+    "No module named 'requests'" the moment it was asked to run there
+    (2026-12-01), and would on all forty-four.
+
+    ONLY WHAT THIS MODULE ACTUALLY SENDS: a JSON body or a query string, and
+    the four fields `_request` reads back. An HTTPError IS an answer -- Blue
+    Ink says 401 and 429 that way and the caller turns both into something an
+    owner can act on -- so it is handed back as a response rather than raised.
+    """
+    import json as _json
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    if params:
+        url = "%s?%s" % (url, urllib.parse.urlencode(params))
+    body = _json.dumps(json).encode("utf-8") if json is not None else None
+    req = urllib.request.Request(url, data=body, headers=dict(headers),
+                                 method=method.upper())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as got:
+            return _Resp(got.status, got.read())
+    except urllib.error.HTTPError as err:
+        return _Resp(err.code, err.read() or b"")
+
+
 def _request(method: str, path: str, **kw):
     url = f"{config.API_BASE}{path}"
     wait = RETRY_WAIT
+    # A TIMEOUT IS NOT AN ANSWER whichever library asked. The two branches
+    # raise their own classes for it, so the tuple is built rather than named.
+    import socket
+    import urllib.error
+    slow = (socket.timeout, urllib.error.URLError, TimeoutError, OSError)
+    if requests is not None:
+        slow = (requests.exceptions.Timeout,
+                requests.exceptions.ConnectionError)
     for attempt in range(RETRIES):
         try:
-            resp = requests.request(method, url, headers=_headers(),
-                                    timeout=TIMEOUT, **kw)
+            if requests is not None:
+                resp = requests.request(method, url, headers=_headers(),
+                                        timeout=TIMEOUT, **kw)
+            else:
+                resp = _urllib_request(method, url, _headers(), TIMEOUT, **kw)
             break
-        except (requests.exceptions.Timeout,
-                requests.exceptions.ConnectionError) as err:
+        except slow as err:
             if attempt == RETRIES - 1:
                 raise BlueInkError(
                     f"{method} {path}: Blue Ink did not answer after "
