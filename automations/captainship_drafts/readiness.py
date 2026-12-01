@@ -41,7 +41,10 @@ from typing import Callable, Dict, List, Tuple
 # 07:45 so a fill that is 30-60 min late still makes the 08:15 / 09:15 review
 # slots with the right numbers; past it, a draft with a stale box plus an alert
 # beats no draft.
-DEADLINE = dt.time(7, 45)
+# 07:45 -> 09:15 (Eve 2026-12-01): the build now starts at 08:30 (one build
+# after Tableau lands, not a 06:45 build plus a rebuild), so a 07:45 deadline
+# would already be past on the first look and never wait at all.
+DEADLINE = dt.time(9, 15)
 POLL_SECONDS = 300
 
 REPORT_ID = "captainship-drafts"

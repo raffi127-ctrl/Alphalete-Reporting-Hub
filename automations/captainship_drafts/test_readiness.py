@@ -79,22 +79,22 @@ class WaitForFills(unittest.TestCase):
         return out, clock["t"]
 
     def test_fresh_builds_immediately(self):
-        start = dt.datetime(2026, 9, 21, 6, 45)
+        start = dt.datetime(2026, 9, 21, 8, 30)
         out, end = self._run([{}], start)
         self.assertEqual((out, end), ({}, start))
 
     def test_waits_until_the_fill_lands(self):
-        start = dt.datetime(2026, 9, 21, 6, 45)
+        start = dt.datetime(2026, 9, 21, 8, 30)
         out, end = self._run([{"T": ["x"]}, {"T": ["x"]}, {}], start)
         self.assertEqual(out, {})
         self.assertEqual(end, start + dt.timedelta(minutes=10))
 
     def test_gives_up_at_the_deadline_and_reports_it(self):
-        start = dt.datetime(2026, 9, 21, 7, 40)
+        start = dt.datetime(2026, 9, 21, 9, 10)
         stale = {"T": ["x"]}
         out, end = self._run([stale] * 5, start)
         self.assertEqual(out, stale)
-        self.assertEqual(end, dt.datetime(2026, 9, 21, 7, 45))
+        self.assertEqual(end, dt.datetime(2026, 9, 21, 9, 15))
 
     def test_never_raises(self):
         with mock.patch.object(R, "_open_all", side_effect=RuntimeError("429")):

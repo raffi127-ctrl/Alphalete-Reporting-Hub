@@ -153,6 +153,11 @@ class TestJudge(Base):
         _write_eml(self.tmp, self.fiber)
         tab = lambda _t: ({}, {"tableau:tracker_att": "fresh"}, [])
         state = {}
+        # no freshness files = can't tell when it caught up -> rebuild (old way)
+        self.patch_no_marks = mock.patch.object(
+            A, "caught_up_after_build", lambda _d, _k: True)
+        self.patch_no_marks.start()
+        self.addCleanup(self.patch_no_marks.stop)
         v = A.judge(DAY, [self.fiber], state=state, visual=_clean_visual,
                     tableau=tab, verbose=False)[self.fiber]
         self.assertEqual(v.fixable, [A.TABLEAU_CAUGHT_UP])
@@ -160,6 +165,38 @@ class TestJudge(Base):
         v = A.judge(DAY, [self.fiber], state=state, visual=_clean_visual,
                     tableau=tab, verbose=False)[self.fiber]
         self.assertTrue(v.send)
+
+    def test_tracker_caught_up_before_the_build_does_not_rebuild(self):
+        # 12/1: building at 08:30, Tableau is usually already current — the
+        # draft has the new numbers, so no second build
+        import os, time
+        from automations.tableau_screenshots import freshness as fr
+        _write_eml(self.tmp, self.fiber)
+        mark = Path(self.tmp) / "_caught_up_today.json"
+        mark.write_text("{}")
+        old = time.time() - 3600
+        os.utime(mark, (old, old))
+        tab = lambda _t: ({}, {"tableau:tracker_att": "fresh"}, [])
+        with mock.patch.object(fr, "CAUGHT_UP_FILE", mark),                 mock.patch.object(fr, "VERDICT_FILE", Path(self.tmp) / "nope.json"):
+            v = A.judge(DAY, [self.fiber], state={}, visual=_clean_visual,
+                        tableau=tab, verbose=False)[self.fiber]
+        self.assertNotIn(A.TABLEAU_CAUGHT_UP, v.fixable)
+        self.assertTrue(v.send)
+
+    def test_tracker_caught_up_after_the_build_still_rebuilds(self):
+        import os, time
+        from automations.tableau_screenshots import freshness as fr
+        eml = _write_eml(self.tmp, self.fiber)
+        mark = Path(self.tmp) / "_caught_up_today.json"
+        mark.write_text("{}")
+        old = time.time() - 3600
+        for p in Path(self.tmp).glob("captainship_draft_*.eml"):
+            os.utime(p, (old, old))
+        tab = lambda _t: ({}, {"tableau:tracker_att": "fresh"}, [])
+        with mock.patch.object(fr, "CAUGHT_UP_FILE", mark),                 mock.patch.object(fr, "VERDICT_FILE", Path(self.tmp) / "nope.json"):
+            v = A.judge(DAY, [self.fiber], state={}, visual=_clean_visual,
+                        tableau=tab, verbose=False)[self.fiber]
+        self.assertEqual(v.fixable, [A.TABLEAU_CAUGHT_UP])
 
     def test_frozen_source_hit_by_captainship_holds(self):
         _write_eml(self.tmp, self.b2b)

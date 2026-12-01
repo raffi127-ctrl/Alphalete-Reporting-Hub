@@ -297,6 +297,30 @@ def structural_issues(today: dt.date, key: str) -> List[str]:
 # --------------------------------------------------------------------------
 # 2. Tableau: ¿los trackers están al día?
 # --------------------------------------------------------------------------
+def caught_up_after_build(today: dt.date, key: str) -> bool:
+    """¿El tracker se puso al día DESPUÉS de armar este draft? (Eve 2026-12-01)
+
+    Desde que el armado arranca 08:30, casi siempre se arma con Tableau ya al
+    día: re-armarlo igual era el doble armado que demoraba los mails. Se mira la
+    hora de los archivos de frescura contra la del .eml. Sin .eml o sin esos
+    archivos no hay cómo saberlo: True, como antes (re-armar de más es lento,
+    mandar datos viejos es peor)."""
+    try:
+        from automations.tableau_screenshots import freshness as fr
+        eml = _eml(today, key)
+        if not eml.exists():
+            return True
+        marks = [p.stat().st_mtime
+                 for p in (getattr(fr, "CAUGHT_UP_FILE", None),
+                           getattr(fr, "VERDICT_FILE", None))
+                 if p is not None and Path(p).exists()]
+        if not marks:
+            return True
+        return max(marks) > eml.stat().st_mtime
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def tableau_status(today: dt.date) -> Tuple[Dict[str, str], Dict[str, str],
                                             List[str]]:
     """({extract: por qué sigue atrasado}, {extract: se puso al día},
@@ -652,7 +676,8 @@ def judge(today: dt.date, keys: Sequence[str], *, state: dict,
                 v.waiting.extend(late)
             elif key not in tableau_rebuilt:
                 v.fixable.append(TABLEAU_DEADLINE_REBUILD)
-        elif eid in recovered and key not in tableau_rebuilt:
+        elif (eid in recovered and key not in tableau_rebuilt
+              and caught_up_after_build(today, key)):
             # El tracker se puso al día DESPUÉS de la mañana: el draft se armó
             # con el dato viejo. Se re-arma una vez con el nuevo.
             v.fixable.append(TABLEAU_CAUGHT_UP)
