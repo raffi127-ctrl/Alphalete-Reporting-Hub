@@ -790,6 +790,27 @@
    "verify": null,
    "timeout_minutes": 30
   },
+  "lucy_top_recordings_video": {
+   "on_scheduler": false,
+   "_note": "Raf's ask (Slack 2026-12-01): one rep's top N 2nd-round recordings (by audit score) joined into ONE black-background mp4 for Loom. Hand run only: `lucy rerun lucy_top_recordings_video --rep \"Tiffani Brown\"` (add --dry-run to just list). Sends the mp4 + list to Eve's DM as Lucy; Maud uploads it to Raf's Loom. STAYS ON LUCY 1: the audio is in ~/2nd-rd-audits/processed.",
+   "machine": "Lucy 1",
+   "stay_home": true,
+   "display_name": "LUCY top 2nd round recordings video (Raf)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.lucy_recordings_sheet.top_video"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 60
+  },
   "install_lucy_recordings_agent": {
    "on_scheduler": false,
    "_off_scheduler_note": "Install/refresh com.alphalete.lucy-recordings-nightly on LUCY 1 (LUCY 2nd round recordings sheet, 8:00 AM CT). install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",
