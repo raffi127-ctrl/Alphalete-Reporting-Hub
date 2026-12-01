@@ -212,7 +212,18 @@ def head_shoulders_box(cutout: Image.Image) -> tuple[int, int, int, int] | None:
     rs = [r for y, l, r in rows if top <= y <= bottom]
     left, right = min(ls), max(rs)
     pad = int((right - left) * 0.06)
-    return (max(0, left - pad), top, min(cutout.width, right + pad + 1), bottom)
+    box = (max(0, left - pad), top, min(cutout.width, right + pad + 1), bottom)
+
+    # A head-and-shoulders crop is about as tall as it is wide. One that is
+    # much WIDER than tall ended inside the head. Sa'Vonta Slaughter,
+    # 2026-11-30: long curly hair nearly as wide as the frame (white shirt,
+    # white wall, shoulders running off both edges) read as the shoulders, and
+    # the headshot was her forehead and eyes. 61 real submissions that day
+    # measured 0.93-1.38 tall per 1 wide; hers was 0.59. Keep the whole
+    # subject instead -- never cut a face.
+    if (box[3] - box[1]) < (box[2] - box[0]) * 0.75:
+        return None
+    return box
 
 
 # ---- the look (Megan 2026-11-10: "bright/clear/good cropping ... a very

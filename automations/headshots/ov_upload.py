@@ -850,6 +850,25 @@ def upload(name: str, photo: Path | None, *, dry_run: bool = True,
                               verbose=verbose, replace=replace)
 
 
+def plain_named(photo: Path) -> Path:
+    """The photo under a file name of plain letters, digits, spaces and
+    hyphens -- a temp copy when its own name has anything else.
+
+    Sa'Vonta Slaughter, 2026-11-30: "Sa'Vonta Slaughter - Headshot.png" went
+    into the Upload box twice (tick + retry) and OwnerVille never showed
+    "Uploaded" (the link stayed hidden); every name without an apostrophe
+    uploaded that day. Office computers already send "<job id> -
+    Headshot.png", so only Lucy 3's own uploads (Raf's redos) needed this."""
+    stem = re.sub(r"[^A-Za-z0-9 ._-]+", "", photo.stem).strip() or "headshot"
+    if stem == photo.stem:
+        return photo
+    import shutil
+    import tempfile
+    out = Path(tempfile.mkdtemp(prefix="hs-upload-")) / (stem + photo.suffix)
+    shutil.copyfile(photo, out)
+    return out
+
+
 def upload_on_page(page, name: str, photo: Path | None, *,
                    dry_run: bool = True, verbose: bool = True,
                    replace: bool = False, rqst: str | None = None,
@@ -911,17 +930,23 @@ def upload_on_page(page, name: str, photo: Path | None, *,
     # Upload via the file chooser — never the OS dialog. An <input
     # type=file> in the row is the most direct path; fall back to the
     # chooser event when the input is script-driven.
-    file_input = photo_row.locator("input[type='file']")
-    if file_input.count():
-        file_input.first.set_input_files(str(photo))
-    else:
-        with page.expect_file_chooser(timeout=20000) as fc:
-            _click_any(photo_row, "Upload", page=page)
-        fc.value.set_files(str(photo))
+    send = plain_named(photo)
+    try:
+        file_input = photo_row.locator("input[type='file']")
+        if file_input.count():
+            file_input.first.set_input_files(str(send))
+        else:
+            with page.expect_file_chooser(timeout=20000) as fc:
+                _click_any(photo_row, "Upload", page=page)
+            fc.value.set_files(str(send))
 
-    # Success = the Action cell flips to "Uploaded" (Megan's screenshot).
-    photo_row.get_by_text("Uploaded", exact=False).first.wait_for(
-        timeout=90000)
+        # Success = the Action cell flips to "Uploaded" (Megan's screenshot).
+        photo_row.get_by_text("Uploaded", exact=False).first.wait_for(
+            timeout=90000)
+    finally:
+        if send != photo:
+            import shutil
+            shutil.rmtree(send.parent, ignore_errors=True)
     if verbose:
         print(f"  {name}: photo uploaded — saving")
 
