@@ -98,7 +98,10 @@ def _known_ids() -> Dict[str, Tuple[str, str]]:
 # Card 4.7.5: ids PROVEN on a real day by lucy_probe (the people who showed up in
 # that AppStream office that day are the ones typed on the tab). Beats every list.
 PROVEN = {"Algemar Kennel": ("23965", "proven in AppStream 11/24: 24 of 26 same people"),
-          "Raf Hidalgo 3rd Funnel": ("24065", "proven in AppStream 11/24: 15 of 19 same people")}
+          "Raf Hidalgo 3rd Funnel": ("24065", "proven in AppStream 11/24: 15 of 19 same people"),
+          "Miguel Zaragoza": ("24145", "proven in AppStream 11/27: 10 of 13 same people"),
+          "Nii Teiko": ("23275", "proven in AppStream 11/27: 6 of 6 same people ('Nii Tagoe' there)"),
+          "Omar Mohammad": ("24232", "proven in AppStream 11/27: 10 of 12 same people")}
 
 
 def ars_offices(logfn=print) -> List[Dict]:
