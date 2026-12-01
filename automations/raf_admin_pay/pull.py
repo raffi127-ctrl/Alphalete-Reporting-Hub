@@ -2,9 +2,15 @@
 
 READ-ONLY, under Lucy's Apex lock (icd_alerts.apex_guard "block": only reads
 plus the sign-in forms leave the browser). Headless, in this account's own
-browser profile; signs in by herself with the saved login (accounts.py) when
-the session is gone -- one try per run, apex_login's fail count stops her
-after two misses so the account never gets locked.
+browser profile; signs in by herself with the saved user name + password
+(accounts.py) when the session is gone -- one try per run, and after two
+misses in a row she stops (apex_login's fail count) so the account never
+gets locked.
+
+PASSWORD ONLY, ON PURPOSE (Maud 2026-12-01: "Do not add the authentication").
+apex_login.sign_in is NOT used: on a 2-step screen it presses "Use
+Authenticator". sign_in() below presses nothing but the sign-in button; if
+Apex ever asks for a code or a 2-step choice it STOPS and says so.
 
 The page's own API token is picked up from its XHR (an init script hooks
 setRequestHeader), then plain GETs to apexapi.herbjoyent.com:
@@ -16,9 +22,10 @@ is printed but counts.
 """
 from __future__ import annotations
 
+import re
 import time
 
-from automations.raf_admin_pay.accounts import ACCOUNTS, use_account
+from automations.raf_admin_pay.accounts import ACCOUNTS, load_login, use_account
 
 API = "https://apexapi.herbjoyent.com/"
 FIELDS = ["Department", "BasisOfPay", "Salary", "Bonus", "DiscretionaryBonus",
@@ -124,6 +131,57 @@ def _to_payroll(page) -> None:
     raise RuntimeError("Payroll Entry did not load")
 
 
+_CODE_OR_2STEP = re.compile(r"verification code|authenticator|two-factor|2fa option|"
+                           r"select verification method|security code", re.I)
+
+
+def sign_in(page, login: dict, log=print):
+    """User name + password, nothing else. (ok, step). One try; counts misses
+    in this account's own state file (accounts.use_account must be active)."""
+    from automations.carlos_payroll_pull import run as AP
+    from automations.icd_alerts import apex_login as L
+    step = "open"
+    try:
+        page.goto(AP.APEX_URL, wait_until="domcontentloaded", timeout=60_000)
+        page.wait_for_timeout(4000)
+        if L._past_login(page):
+            return True, "already signed in"
+        step = "user name box"
+        user = page.locator(L._USER).first
+        user.wait_for(state="visible", timeout=30_000)
+        user.fill(login["username"])
+        step = "password box"
+        pw = page.locator(L._PASS).first
+        if not pw.count() or not pw.is_visible():
+            L._submit(page, user)
+            pw.wait_for(state="visible", timeout=30_000)
+        pw.fill(login["password"])
+        page.wait_for_timeout(L.PRE_SUBMIT_WAIT_S * 1000)   # Cloudflare clears itself
+        L._submit(page, pw)
+        step = "after password"
+        for _ in range(30):
+            page.wait_for_timeout(2000)
+            if L._past_login(page):
+                break
+            body = page.inner_text("body", timeout=5000) or ""
+            if page.locator(L._CODE).count() or _CODE_OR_2STEP.search(body):
+                # Apex's "set up multi-factor" reminder can flash up on a good
+                # sign-in too -- give the menu a moment before calling it a stop.
+                page.wait_for_timeout(5000)
+                if L._past_login(page):
+                    break
+                step = "Apex asked for a 2-step code (not set up on purpose -- nothing pressed)"
+                break
+        ok = L._past_login(page)
+    except Exception as e:  # noqa: BLE001
+        log(f"apex sign-in stopped at {step} ({type(e).__name__})")
+        ok = False
+    if not ok and "2-step" not in step:
+        step = f"{step} [{L.where(page)}]"
+    L._record(ok, step)
+    return ok, ("signed in" if ok else "failed at " + step)
+
+
 def _auth(page) -> str:
     """The page's API token; nudges the SPA (another in-app link and back) if
     it has not sent an API call yet."""
@@ -151,7 +209,7 @@ def pull(key: str, log=print, headless: bool = True) -> dict:
 
     corp, name = ACCOUNTS[key]["corp"], ACCOUNTS[key]["name"]
     with use_account(key):
-        login = L.creds()
+        login = load_login(key)
         if not login:
             raise PullError(f"{name}: no saved login on this machine -- run "
                             f"`python -m automations.raf_admin_pay.setup {key}` on Maud's Mac")
@@ -170,7 +228,7 @@ def pull(key: str, log=print, headless: bool = True) -> dict:
                     if L.stopped():
                         raise PullError(f"{name}: Lucy's own sign-in is stopped after "
                                         f"{L.MAX_FAILS} failed tries -- re-run the setup")
-                    ok, step = L.sign_in(page, login, log=log)
+                    ok, step = sign_in(page, login, log=log)
                     if not ok:
                         raise PullError(f"{name}: sign-in {step}")
                     log(f"{name}: signed in by herself")

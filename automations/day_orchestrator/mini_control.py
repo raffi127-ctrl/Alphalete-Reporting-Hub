@@ -5749,7 +5749,7 @@ _CRED_FILES = {
     "cancel-feedback-rc-creds":
         lambda: Path.home() / ".config" / "recruiting-report"
                 / "cancel-feedback-rc-creds.json",
-    # Raf's two Apex logins (user name, password, authenticator key) for the
+    # Raf's two Apex logins (user name + password ONLY, no 2-step) for the
     # Thursday admin-pay workbook (automations/raf_admin_pay, Maud 2026-12-01).
     # Made on Maud's Mac by raf_admin_pay.setup, pushed to the runner. One file
     # per account, whole (not merged). Never in the repo.

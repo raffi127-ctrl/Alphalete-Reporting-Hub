@@ -38,6 +38,28 @@ def test_runs_off_lucy_2_where_carlos_session_lives():
     assert job["cadence"]["weekdays"] == [3]          # Thursday
 
 
+def test_no_authentication_is_ever_added():
+    """Maud 2026-12-01: 'Do not add the authentication'. Password-only logins,
+    and nothing here goes near Apex's 2-step setup or its auto-pressing sign-in."""
+    import inspect
+    from automations.raf_admin_pay import setup as S
+    for mod in (A, P, S):
+        src = inspect.getsource(mod)
+        assert "apex_2fa_setup" not in src.replace("NOT touch", "")
+        assert "L.sign_in(" not in src and "totp" not in src.lower()
+
+
+def test_login_file_is_password_only(tmp_path, monkeypatch=None):
+    old = A.CONF
+    A.CONF = tmp_path
+    try:
+        A.save_login("os", "u", "p")
+        assert A.load_login("os") == {"username": "u", "password": "p"}
+        assert A.load_login("admins") == {}
+    finally:
+        A.CONF = old
+
+
 def test_tsv_shape_matches_builder():
     d = {"acct": "Alphalete Marketing Inc. (OS)",
          "per": [["2026-11-09", "2026-11-15", True, 100, 0, 100, 1],
