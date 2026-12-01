@@ -1021,6 +1021,13 @@ def _sso_to_tableau(page: Page, verbose: bool = True) -> None:
             print(f"-> SSO hop {'stalled' if timed_out else 'ended'} short of "
                   f"Tableau (at {url[:80]}) — attempt {attempt}/{_SSO_ATTEMPTS}",
                   flush=True)
+        # Only when THIS hop is the lock's sole holder (depth 1): nested inside a
+        # caller's own ownerville_session() the impersonation may be theirs, on
+        # purpose; without the lock it may be anybody's. Then just retry/raise.
+        if (_OV_LOCK_DEPTH == 1 and _bounced_by_impersonation(url)
+                and _clear_ov_impersonation(page)):
+            print("-> cleared a lingering OwnerVille impersonation "
+                  "(the p=2 bounce) — retrying the hop", flush=True)
     raise RuntimeError(
         f"Tableau SSO hop (ownerville p=81) never reached Tableau in "
         f"{_SSO_ATTEMPTS} tries (last page: {last_url[:80]}"
@@ -1028,6 +1035,53 @@ def _sso_to_tableau(page: Page, verbose: bool = True) -> None:
         + "). Ownerville allows ONE session per account, so the usual "
         "cause is another run or machine having taken this one over mid-hop."
     ) from timed_out
+
+
+def _bounced_by_impersonation(url: str) -> bool:
+    """OwnerVille's index.cfm?p=2 is where the server bounces every request
+    while the session is still impersonating an ICD (focus_office_att.
+    run_all_owners: "the server bounces ?p=901 -> ?p=2&bounce=990 until
+    exitImpersonate is called"). The SSO link p=81 lands there too."""
+    low = (url or "").lower()
+    return "ownerville.com" in low and re.search(r"[?&]p=2(&|$)", low) is not None
+
+
+def _clear_ov_impersonation(page) -> bool:
+    """Call OwnerVille's exitImpersonate on this session. True if it released one.
+
+    WHY (lucy-cleanup 2.6.5, 2026-12-01): an office-switching run that dies or
+    hangs mid-impersonation leaves the box's ONE shared OwnerVille session
+    inside that ICD. Every Tableau hop after it lands on p=2. On Lucy 3 that
+    lasted from ~14:00 to the evening, the keeper kept re-saving the stuck
+    session, and a fresh login (refresh_ownerville, 14:40) was overwritten.
+    Callers reach here only from _sso_to_tableau, which runs under the box's
+    OwnerVille session lock, so no live switching run is holding the session
+    -- any impersonation still in place is a leftover. Same AJAX call
+    run_all_owners._exit_impersonation makes at the start of every run;
+    harmless (ok=false) when nothing is impersonated. Never raises.
+    """
+    try:
+        m = re.search(r"[?&]rqst=([A-Za-z0-9_\-]+)", page.url or "")
+        if not m:
+            return False
+        res = page.evaluate(
+            """async (rqst) => {
+                try {
+                    const r = await fetch("components/promotions/promotions.cfc", {
+                        method: "POST", credentials: "same-origin",
+                        headers: {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                                  "X-Requested-With": "XMLHttpRequest"},
+                        body: new URLSearchParams({rqst: rqst, method: "exitImpersonate"}).toString()
+                    });
+                    let p = null; try { p = JSON.parse(await r.text()); } catch (e) {}
+                    return {ok: !!(p && p.data && p.data.success)};
+                } catch (e) { return {ok: false}; }
+            }""",
+            m.group(1),
+        )
+        return bool((res or {}).get("ok"))
+    except Exception:
+        return False
 
 
 def _landed_on_tableau(url: str) -> bool:
