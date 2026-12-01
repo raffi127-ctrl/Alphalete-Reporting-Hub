@@ -733,6 +733,8 @@ OPTIX_LOGIN = "Verizon Optix login needed"
 POWERED_OFF = "Computer off, asleep, or lost power"
 ON_NO_READINGS = "Computer on, but no sales readings"
 NEVER_SET_UP = "Setup not finished"
+ISSUES = (SARA_LOGIN, SERVICE_CLOUD_LOGIN, OPTIX_LOGIN, POWERED_OFF,
+          ON_NO_READINGS, NEVER_SET_UP)
 
 # The laptop's own wording for a SaraPlus sign-in only the owner can clear.
 _SARA_SIGNIN_WORDS = ("did not accept", "no saraplus login",
@@ -2065,6 +2067,12 @@ def html_table(rows: list, cols: list) -> str:
             # column name and a string.
             tone = (r.get("_reading_tone") or "") if c == "Last reading" \
                 else ""
+            # A NAMED PROBLEM IS RED WHEREVER THE ROW CAME FROM. The shipped
+            # snapshot drops every underscored key, `_reading_tone` with
+            # them, so a row served from it said "Computer off" on white.
+            if c == "Last reading" and any(
+                    line.strip() in ISSUES for line in str(v).split("\n")):
+                tone = "down"
             css = _TONE_CSS.get(tone or cell_tone(c, v), "")
             klass = ' class="name"' if c == "ICD" else ""
             cells.append(f'<td{klass} style="{css}">{_cell_html(v)}</td>')

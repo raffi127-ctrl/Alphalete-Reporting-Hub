@@ -99,6 +99,20 @@ class TheIssueInWords(unittest.TestCase):
             self.assertNotIn(EN.FIELD, v)
 
 
+class RedWithoutThePrivateKey(unittest.TestCase):
+    def test_a_named_problem_is_red_from_a_shipped_row(self):
+        """The shipped snapshot has no _reading_tone; the words decide."""
+        row = {"ICD": "Rashad Reed",
+               "Last reading": "2026-10-29 12:53\n" + EN.POWERED_OFF}
+        html = EN.html_table([row], ["ICD", "Last reading"])
+        self.assertIn(EN._TONE_CSS["down"], html)
+
+    def test_a_plain_time_is_not(self):
+        row = {"ICD": "Kash Rai", "Last reading": "2026-12-01 12:48"}
+        html = EN.html_table([row], ["ICD", "Last reading"])
+        self.assertNotIn(EN._TONE_CSS["down"], html)
+
+
 class Stamps(unittest.TestCase):
     def test_a_single_digit_hour_parses(self):
         self.assertEqual(EN._parse_stamp("2026-11-01 0:01:23"),
