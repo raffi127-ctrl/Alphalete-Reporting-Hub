@@ -688,6 +688,11 @@ RECIPIENTS: dict = {
         # Sales Board, asi que sus knocks salen del roster. Agregada primero
         # al grupo VIVO; aca para que seed_groups no la saque.
         "nuri@22select.com",
+        # IN 2026-12-01 (Chan Park, mail del 11/30 al correo de la capitania;
+        # Eve lo paso): Jaden Prevost, owner nuevo (ownerville 24313), recibe
+        # este reporte por sus knocks + daily knocks history. SOLO knocks
+        # (EXTRA_KNOCK_OWNERS), no esta en el bloque de Chan del Org SB.
+        "jaden.m.prevost@gmail.com",
     ],
     "tony": [
         # OUT 2026-09-15 (Eve): kcireus@ — Kobe Cireus sale de la capitania de
@@ -1285,7 +1290,10 @@ DROP_KNOCK_OWNERS: tuple = ("Karrington Moody", "Justin Fermin")
 # las 9 PM aunque este en dos capitanias (state.office_sent).
 EXTRA_KNOCK_OWNERS: Dict[str, Tuple[str, ...]] = {
     "rafael": ("Shealey Miller",),
-    "chan": ("Shealey Miller",),
+    # jaden prevost -> chan, 2026-12-01 (Chan Park: "added to this for the
+    # knocks and daily knocks history", ownerville 24313). Solo knocks, igual
+    # que Shealey; oficina clavada en shared/ownerville_office_pins.py.
+    "chan": ("Shealey Miller", "Jaden Prevost"),
 }
 
 # Knock boards for ANOTHER campaign than the owner's normal pin, captain ->
