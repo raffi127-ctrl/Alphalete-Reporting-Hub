@@ -1,0 +1,389 @@
+"""Raf admin pay workbook -> 'Raf Admin Pay - Current Admins.xlsx' (Maud, 2026-11-23..30).
+
+Input: one TSV per Apex account (pull.py writes the same shape: #ACCT, #PER, #ROSTER,
+#HDR, #ROWS), every pay period, each row carrying Apex's EmployeeStatusID.
+Layout = Maud's: 9-col detail tab, Totals by Admin (avg weekly paycheck per year),
+Week over Week (admins as rows with grouped details, week endings as columns under a
+monthly avg/wk column), Weekly Totals, Notes, then a tab per current admin.
+Pure openpyxl -- no payroll is printed. Called by run.py.
+"""
+from __future__ import annotations
+
+import datetime as dt
+from collections import defaultdict
+from pathlib import Path
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+
+
+RENAME = {"Ian Rodriguez": "Alisson Rodriguez"}           # Maud, 2026-11-23
+SHORT = {"Alphalete Marketing Inc. (Admins)": "Alphalete Marketing (Admins)",
+         "Alphalete Marketing Inc. (OS)": "Alphalete Marketing (OS)",
+         "Alphalete Marketing Inc.": "Alphalete Marketing Inc."}
+ACCT_ORDER = ["Alphalete Marketing (Admins)", "Alphalete Marketing (OS)", "Alphalete Marketing Inc."]
+
+NAVY = "1F3864"
+HEAD_FILL = PatternFill("solid", fgColor=NAVY)
+HEAD_FONT = Font(bold=True, color="FFFFFF")
+SUB_FILL = PatternFill("solid", fgColor="D9E1F2")
+BAND = PatternFill("solid", fgColor="F2F5FA")
+TOTAL_FILL = PatternFill("solid", fgColor="D9E1F2")
+THIN = Side(style="thin", color="BFBFBF")
+MONEY = '\\$#,##0.00;[Red]\\-\\$#,##0.00;"-"'
+DATE = "m/d/yyyy"
+
+
+def num(s):
+    s = (s or "").strip()
+    return float(s) if s else 0.0
+
+
+def read(path: Path):
+    acct, rows, hdr, sec = None, [], None, None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("#ACCT"):
+            acct = line.split("\t", 1)[1].strip()
+        elif line.startswith("#HDR"):
+            hdr = line.split("\t")[1:]
+        elif line.startswith("#"):
+            sec = line.split()[0]
+        elif line.strip() and sec == "#ROWS":
+            c = line.split("\t")
+            rows.append(dict(zip(hdr, c + [""] * (len(hdr) - len(c)))))
+    return SHORT.get(acct, acct), rows
+
+
+def head(ws, row, labels, col=1):
+    for j, h in enumerate(labels, col):
+        c = ws.cell(row, j, h)
+        c.fill, c.font = HEAD_FILL, HEAD_FONT
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+
+def fmt(c, kind, band=False):
+    if kind == "date":
+        c.number_format = DATE
+        c.alignment = Alignment(horizontal="center")
+    elif kind == "money":
+        c.number_format = MONEY
+    if band:
+        c.fill = BAND
+
+
+def safe_title(name, used):
+    t = "".join(ch for ch in name if ch not in '[]:*?/\\')[:31]
+    base, i = t, 2
+    while t in used:
+        t = f"{base[:28]} {i}"; i += 1
+    used.add(t)
+    return t
+
+
+def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print) -> dict:
+    """Write the workbook to `out`. Returns counts (no names, no pay)."""
+    LAST_WE = last_we
+    data, status = [], defaultdict(set)
+    for f in files:
+        acct, rows = read(f)
+        for r in rows:
+            we = dt.date.fromisoformat(r["End"])
+            if we > LAST_WE:
+                continue
+            raw = f"{r['First'].strip()} {r['Last'].strip()}"
+            name = RENAME.get(raw, raw)
+            status[name].add(r.get("EmployeeStatusID", ""))
+            g, a, d = num(r.get("GrossPay")), num(r.get("NetPayAddition")), num(r.get("NetPayDeduction"))
+            data.append({"we": we, "acct": acct, "name": name, "salary": num(r.get("Salary")),
+                         "bonus": num(r.get("CommissionBonus")), "gross": g, "add": a, "ded": d,
+                         "net": g + a - d})
+    active = {n for n, s in status.items() if "Active" in s}
+    gone = sorted(set(status) - active)
+    rows = [d for d in data if d["name"] in active]
+    rows.sort(key=lambda d: (d["we"], ACCT_ORDER.index(d["acct"]), d["name"]), reverse=True)
+    log(f"current admins: {len(active)}  left out (Terminated everywhere): {len(gone)}")
+
+    # per admin, one line per week ending (an admin paid from 2 accounts in one week = 1 line)
+    weekly = defaultdict(lambda: defaultdict(lambda: {"accts": [], "salary": 0, "bonus": 0, "gross": 0,
+                                                      "add": 0, "ded": 0}))
+    for d in rows:
+        w = weekly[d["name"]][d["we"]]
+        if d["acct"] not in w["accts"]:
+            w["accts"].append(d["acct"])
+        for k in ("salary", "bonus", "gross", "add", "ded"):
+            w[k] += d[k]
+    total = {n: sum(d["net"] for d in rows if d["name"] == n) for n in active}
+    people = sorted(active, key=lambda n: min(weekly[n]))           # longest-serving first
+    years = sorted({d["we"].year for d in rows})
+
+    wb = Workbook()
+    # ---------------- Tab 1: Admin Pay by Week (Maud's 9 columns)
+    ws = wb.active
+    ws.title = "Admin Pay by Week"
+    cols = ["Week Ending", "Apex Account", "Admin", "Salary", "Bonus", "Gross Pay",
+            "Net Pay Addition", "Net Pay Deduction", "Total Paid"]
+    head(ws, 1, cols)
+    for j, w in enumerate([13, 28, 24, 12, 12, 13, 15, 15, 13], 1):
+        ws.column_dimensions[get_column_letter(j)].width = w
+    for i, d in enumerate(rows, 2):
+        vals = [d["we"], d["acct"], d["name"], d["salary"], d["bonus"] or None, d["gross"],
+                d["add"] or None, d["ded"] or None, f"=F{i}+G{i}-H{i}"]
+        for j, v in enumerate(vals, 1):
+            c = ws.cell(i, j, v)
+            fmt(c, "date" if j == 1 else "money" if j >= 4 else "", i % 2 == 0)
+        ws.cell(i, 9).font = Font(bold=True)
+    last = len(rows) + 1
+    ws.freeze_panes = "D2"
+    ws.auto_filter.ref = f"A1:I{last}"
+    ws.row_dimensions[1].height = 30
+    D = "'Admin Pay by Week'!"
+    R = lambda col: f"{D}${col}$2:${col}${last}"  # noqa: E731
+
+    # ---------------- per-admin tabs (built first so Totals can point at them)
+    used = {"Admin Pay by Week", "Totals by Admin", "Weekly Totals", "Notes"}
+    tabs = {}
+    for n in people:
+        t = safe_title(n, used)
+        tabs[n] = t
+        a = wb.create_sheet(t)
+        weeks = sorted(weekly[n], reverse=True)
+        accts = sorted({x for w in weekly[n].values() for x in w["accts"]}, key=ACCT_ORDER.index)
+        a.cell(1, 1, n).font = Font(bold=True, size=14, color=NAVY)
+        a.cell(2, 1, f"Started WE {min(weeks):%m/%d/%Y}  ·  Last paid WE {max(weeks):%m/%d/%Y}  ·  "
+                     f"Apex: {', '.join(accts)}  ·  Status: Active").font = Font(italic=True, color="595959")
+        my_years = sorted({w.year for w in weeks})
+        top = 4
+        # Maud 11/30: no Apex Account / Net Pay Addition on the personal tabs. Total Paid still
+        # INCLUDES net pay additions -- it is pulled from 'Admin Pay by Week' for this name + week.
+        head(a, top, ["Year", "Weeks Paid", "Total Paid", "Avg Weekly Paycheck", "Salary", "Bonus",
+                      "Net Pay Ded."])
+        d0 = top + len(my_years) + 4            # detail header row
+        f1, fN = d0 + 1, d0 + len(weeks)
+        rg = lambda col: f"${col}${f1}:${col}${fN}"  # noqa: E731
+        for k, y in enumerate(my_years):
+            r = top + 1 + k
+            cond = f'{rg("A")},">="&DATE({y},1,1),{rg("A")},"<="&DATE({y},12,31)'
+            a.cell(r, 1, y).alignment = Alignment(horizontal="center")
+            a.cell(r, 2, f"=COUNTIFS({cond})")
+            a.cell(r, 3, f"=SUMIFS({rg('F')},{cond})")
+            a.cell(r, 4, f"=IFERROR(C{r}/B{r},0)")
+            for j, col in zip(range(5, 8), "BCE"):
+                a.cell(r, j, f"=SUMIFS({rg(col)},{cond})")
+            for j in range(3, 8):
+                fmt(a.cell(r, j), "money", k % 2 == 1)
+            a.cell(r, 4).font = Font(bold=True)
+        rt = top + 1 + len(my_years)
+        a.cell(rt, 1, "All time").font = Font(bold=True)
+        a.cell(rt, 2, f"=SUM(B{top + 1}:B{rt - 1})")
+        a.cell(rt, 3, f"=SUM(C{top + 1}:C{rt - 1})")
+        a.cell(rt, 4, f"=IFERROR(C{rt}/B{rt},0)")
+        for j, L in zip(range(5, 8), "EFG"):
+            a.cell(rt, j, f"=SUM({L}{top + 1}:{L}{rt - 1})")
+        for j in range(1, 8):
+            c = a.cell(rt, j)
+            c.fill, c.border = TOTAL_FILL, Border(top=THIN)
+            c.font = Font(bold=True)
+            if j >= 3:
+                c.number_format = MONEY
+        a.cell(d0 - 1, 1, "Weekly detail (newest first). Total Paid includes net pay additions.").font = Font(bold=True, color=NAVY)
+        head(a, d0, ["Week Ending", "Salary", "Bonus", "Gross Pay", "Net Pay Deduction", "Total Paid"])
+        for i, we in enumerate(weeks, f1):
+            w = weekly[n][we]
+            vals = [we, w["salary"], w["bonus"] or None, w["gross"], w["ded"] or None,
+                    f'=SUMIFS({R("I")},{R("C")},$A$1,{R("A")},$A{i})']
+            for j, v in enumerate(vals, 1):
+                c = a.cell(i, j, v)
+                fmt(c, "date" if j == 1 else "money", (i - f1) % 2 == 1)
+            a.cell(i, 6).font = Font(bold=True)
+        for j, wdt in enumerate([13, 12, 12, 20, 15, 13, 13], 1):
+            a.column_dimensions[get_column_letter(j)].width = wdt
+        a.freeze_panes = a.cell(d0 + 1, 1).coordinate
+        a.auto_filter.ref = f"A{d0}:F{fN}"
+        tabs[n] = (t, f1, fN)
+
+    # ---------------- Tab 2: Totals by Admin
+    s = wb.create_sheet("Totals by Admin", 1)
+    s.cell(1, 1, "Current admins: total paid and average weekly paycheck per year "
+                 "(Gross + Net Pay Addition − Net Pay Deduction)").font = Font(bold=True, size=12, color=NAVY)
+    s.cell(2, 1, f"From each admin's first week in Apex through WE {LAST_WE:%m/%d/%Y}. Avg weekly paycheck = "
+                 "that year's total ÷ weeks they were paid that year. Click an admin's name for their tab."
+           ).font = Font(italic=True, color="595959")
+    fixed = ["Admin", "Apex Account(s)", "Start (first week)", "Last Week", "Weeks Paid"]
+    ny = len(years)
+    tail = ["Salary", "Bonus", "Net Pay Add.", "Net Pay Ded.", "All-Time Total"]
+    c_tot, c_avg, c_tail = 6, 6 + ny, 6 + 2 * ny
+    # group header row 4, column header row 5
+    s.merge_cells(start_row=4, start_column=c_tot, end_row=4, end_column=c_avg - 1)
+    s.merge_cells(start_row=4, start_column=c_avg, end_row=4, end_column=c_tail - 1)
+    head(s, 4, ["Total Paid by Year"], c_tot)
+    head(s, 4, ["Avg Weekly Paycheck by Year"], c_avg)
+    for j in range(c_tot, c_tail):
+        s.cell(4, j).fill = HEAD_FILL
+    head(s, 5, fixed + [str(y) for y in years] + [str(y) for y in years] + tail)
+    for j in range(c_avg, c_tail):
+        s.cell(5, j).fill = PatternFill("solid", fgColor="2E75B6")
+    r = 6
+    for n in sorted(people, key=lambda n: -total[n]):
+        t, f1, fN = tabs[n]
+        T = f"'{t}'!"
+        rg = lambda col: f"{T}${col}${f1}:${col}${fN}"  # noqa: E731
+        accts = sorted({x for w in weekly[n].values() for x in w["accts"]}, key=ACCT_ORDER.index)
+        c = s.cell(r, 1, n)
+        c.hyperlink = f"#'{t}'!A1"
+        c.font = Font(color="0563C1", underline="single")
+        s.cell(r, 2, ", ".join(a.replace("Alphalete Marketing ", "") for a in accts))
+        s.cell(r, 3, min(weekly[n])).number_format = DATE
+        s.cell(r, 4, max(weekly[n])).number_format = DATE
+        s.cell(r, 5, f"=COUNT({rg('A')})")
+        for k, y in enumerate(years):
+            cond = f'{rg("A")},">="&DATE({y},1,1),{rg("A")},"<="&DATE({y},12,31)'
+            s.cell(r, c_tot + k, f"=SUMIFS({rg('F')},{cond})").number_format = MONEY
+            cc = s.cell(r, c_avg + k, f"=IFERROR(SUMIFS({rg('F')},{cond})/COUNTIFS({cond}),0)")
+            cc.number_format = MONEY
+        for k, col in enumerate("DEGHI"):     # salary, bonus, NPA, NPD, total -- from tab 1
+            s.cell(r, c_tail + k, f'=SUMIFS({R(col)},{R("C")},$A{r})').number_format = MONEY
+        s.cell(r, c_tail + 4).font = Font(bold=True)
+        if r % 2 == 1:
+            for j in range(2, c_tail + 5):
+                s.cell(r, j).fill = BAND
+        r += 1
+    s.cell(r, 1, "TOTAL").font = Font(bold=True)
+    for j in range(5, c_tail + 5):
+        if c_avg <= j < c_tail:
+            continue                                   # averages don't add up
+        L = get_column_letter(j)
+        c = s.cell(r, j, f"=SUM({L}6:{L}{r - 1})")
+        c.number_format = "0" if j == 5 else MONEY
+        c.font = Font(bold=True)
+    for j in range(1, c_tail + 5):
+        s.cell(r, j).fill = TOTAL_FILL
+        s.cell(r, j).border = Border(top=THIN)
+    for j, w in enumerate([24, 22, 12, 11, 9] + [12] * (2 * ny) + [13, 12, 13, 13, 14], 1):
+        s.column_dimensions[get_column_letter(j)].width = w
+    s.row_dimensions[5].height = 30
+    s.freeze_panes = "B6"
+
+    # ---------------- Tab 3: Weekly Totals
+    w3 = wb.create_sheet("Weekly Totals", 2)
+    accts = [a for a in ACCT_ORDER if any(d["acct"] == a for d in rows)]
+    head(w3, 1, ["Week Ending"] + accts + ["TOTALS"])
+    for j in range(1, len(accts) + 3):
+        w3.column_dimensions[get_column_letter(j)].width = 15 if j == 1 else 22
+    for i, wk in enumerate(sorted({d["we"] for d in rows}, reverse=True), 2):
+        w3.cell(i, 1, wk).number_format = DATE
+        for j, a in enumerate(accts, 2):
+            w3.cell(i, j, f'=SUMIFS({R("I")},{R("A")},$A{i},{R("B")},"{a}")').number_format = MONEY
+        c = w3.cell(i, len(accts) + 2, f"=SUM(B{i}:{get_column_letter(len(accts) + 1)}{i})")
+        c.number_format, c.font = MONEY, Font(bold=True)
+    w3.freeze_panes = "B2"
+    w3.row_dimensions[1].height = 30
+
+    # ---------------- Week over Week (Maud 11/30, flipped): rows = admins (Total row, with the
+    # detail rows grouped underneath), columns = week endings grouped under a month column that
+    # shows the average weekly paycheck for that month (weeks paid only). Newest first.
+    from openpyxl.worksheet.properties import Outline
+    wk = wb.create_sheet("Week over Week", 2)
+    wk.sheet_properties.outlinePr = Outline(summaryBelow=False, summaryRight=False)
+    order = sorted(people, key=lambda n: -total[n])
+    DET = [("Salary", "D"), ("Bonus", "E"), ("Gross Pay", "F"), ("Net Pay Add.", "G"), ("Net Pay Ded.", "H")]
+    wk.cell(1, 1, "Week over Week — total paid per admin").font = Font(bold=True, size=12, color=NAVY)
+    wk.cell(2, 1, "Click + next to a name to see salary / bonus / gross / additions / deductions. "
+                  "Shaded columns = average weekly paycheck that month (weeks paid only); "
+                  "click − above a month to fold its weeks away.").font = Font(italic=True, color="595959")
+    HR = 4                                   # header row: month label or week-ending date
+    head(wk, HR, ["Admin"])
+    wk.column_dimensions["A"].width = 22
+    weeks_all = sorted({d["we"] for d in rows}, reverse=True)
+    months = []
+    for we in weeks_all:
+        key = (we.year, we.month)
+        if not months or months[-1][0] != key:
+            months.append((key, []))
+        months[-1][1].append(we)
+    MON_FILL = PatternFill("solid", fgColor="DDEBF7")
+    MON_HEAD = PatternFill("solid", fgColor="2E75B6")
+    # row layout
+    prow = {}
+    r = HR + 1
+    for n in order:
+        prow[n] = r
+        c = wk.cell(r, 1, n)
+        c.font = Font(bold=True)
+        c.border = Border(top=THIN)
+        for k, (lbl, _) in enumerate(DET, 1):
+            wk.cell(r + k, 1, "   " + lbl).font = Font(color="595959")
+        wk.row_dimensions.group(r + 1, r + len(DET), hidden=True, outline_level=1)
+        r += len(DET) + 1
+    allr = r
+    wk.cell(allr, 1, "All Admins").font = Font(bold=True)
+    # columns
+    col = 2
+    for (y, m), wks in months:
+        mc = col
+        c1, cN = mc + 1, mc + len(wks)
+        hc = wk.cell(HR, mc, f"{dt.date(y, m, 1):%b %Y}\navg/wk")
+        hc.fill, hc.font = MON_HEAD, HEAD_FONT
+        hc.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        wk.column_dimensions[get_column_letter(mc)].width = 12
+        for j, we in enumerate(wks, c1):
+            h = wk.cell(HR, j, we)
+            h.fill, h.font, h.number_format = HEAD_FILL, HEAD_FONT, DATE
+            h.alignment = Alignment(horizontal="center", vertical="center")
+            wk.column_dimensions[get_column_letter(j)].width = 11
+            L = get_column_letter(j)
+            for n in order:
+                pr = prow[n]
+                c = wk.cell(pr, j, f'=SUMIFS({R("I")},{R("C")},"{n}",{R("A")},{L}${HR})')
+                c.number_format, c.font = MONEY, Font(bold=True)
+                for k, (_, src) in enumerate(DET, 1):
+                    wk.cell(pr + k, j, f'=SUMIFS({R(src)},{R("C")},"{n}",{R("A")},{L}${HR})').number_format = MONEY
+            c = wk.cell(allr, j, f'=SUMIFS({R("I")},{R("A")},{L}${HR})')
+            c.number_format, c.font = MONEY, Font(bold=True)
+        A1, AN = get_column_letter(c1), get_column_letter(cN)
+        M = get_column_letter(mc)
+        for n in order:
+            pr = prow[n]
+            for k in range(0, len(DET) + 1):
+                wk.cell(pr + k, mc, f'=IFERROR(SUM({A1}{pr + k}:{AN}{pr + k})/COUNTIF(${A1}${pr}:${AN}${pr},"<>0"),0)')
+        wk.cell(allr, mc, f'=IFERROR(SUM({A1}{allr}:{AN}{allr})/COUNTIF({A1}{allr}:{AN}{allr},"<>0"),0)')
+        for rr in range(HR + 1, allr + 1):
+            c = wk.cell(rr, mc)
+            c.fill, c.number_format = MON_FILL, MONEY
+            c.font = Font(bold=True, color=NAVY)
+        wk.column_dimensions.group(A1, AN, hidden=False, outline_level=1)
+        col = cN + 1
+    lastc = col - 1
+    for j in range(1, lastc + 1):
+        wk.cell(allr, j).fill = TOTAL_FILL
+        wk.cell(allr, j).border = Border(top=THIN)
+        for n in order:
+            wk.cell(prow[n], j).border = Border(top=THIN)
+    wk.row_dimensions[HR].height = 32
+    wk.freeze_panes = wk.cell(HR + 1, 2).coordinate
+
+    # ---------------- Notes
+    nt = wb.create_sheet("Notes", 4)
+    notes = [
+        "Source: Apex (apex.herbjoyent.com) → Payroll → Payroll Entry, Office Admins section only (no owner, no sales reps).",
+        f"Updated {pulled_on:%m/%d/%Y} by Lucy (every Thursday) from Raf's Apex accounts Alphalete Marketing Inc. (Admins) and (OS). "
+        "Alphalete Marketing Inc. history (no current admins paid there since Oct 2026) is from the 11/23/2026 pull.",
+        f"Covers each admin's full history in Apex (Apex goes back to 8/2019) through WE {LAST_WE:%m/%d/%Y}, "
+        "the newest pay week Apex marks complete.",
+        "CURRENT ADMINS ONLY: anyone Apex shows as Terminated in every account is left out "
+        f"({len(gone)} people). Weekly Totals therefore = current admins only.",
+        "Week Ending = the Sunday the Apex pay period ends (periods run Mon–Sun).",
+        "Rows are only weeks where the admin had gross pay, a net pay addition or a net pay deduction.",
+        "Total Paid = Gross Pay + Net Pay Addition − Net Pay Deduction.",
+        "Week over Week tab: one Total row per admin (+ to expand details), week endings across, newest first; shaded columns = that month's average weekly paycheck (weeks paid only).",
+        "Avg Weekly Paycheck = that year's Total Paid ÷ number of weeks the admin was paid that year.",
+        "On each admin's tab, a week paid from two Apex accounts shows as one line (amounts added together).",
+        "'Ian Rodriguez' in Apex is shown as 'Alisson Rodriguez'.",
+    ]
+    for i, t in enumerate(notes, 1):
+        nt.cell(i, 1, t)
+    nt.column_dimensions["A"].width = 130
+
+    wb.save(out)
+    return {"admins": len(active), "left_out": len(gone), "rows": len(rows),
+            "weeks": len({d["we"] for d in rows})}

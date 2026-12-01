@@ -11356,6 +11356,28 @@
    },
    "_order_note": "Megan's master sequence 2026-08-20 (drag-and-drop board): integer slots 1-60, one shared order across all days"
   },
+  "raf_admin_pay": {
+   "on_scheduler": true,
+   "display_name": "Raf Admin Pay - Thursday refresh (Apex -> Drive workbook)",
+   "source_type": "apex",
+   "data_sources": [],
+   "command": [
+    "automations.raf_admin_pay.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": [
+     3
+    ],
+    "not_before": "09:00"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 30,
+   "_note": "ADDED 2026-12-01 (Maud: 'updated every week on Thursday mornings ... Lucy should be able to access [Raf's Admins + OS] apex without me'). READ-ONLY on Apex: reads every pay period's Office Admin lines from Raf's (Admins) + (OS) accounts under the Apex lock (apex_guard block), Lucy signing in by herself with each account's saved login (raf-apex-admins / raf-apex-os, made by raf_admin_pay.setup on Maud's Mac + push_cred_file). Rebuilds 'Raf Admin Pay - Current Admins' and replaces the SAME Drive file (1UDxbPLr..., raffi127 drive-full-token). No 'machine' key = Lucy 1 ON PURPOSE: Carlos's Apex session lives on Lucy 2 and this must never touch it (own profiles under ~/.config/recruiting-report/raf-apex-*-profile, kills no process). All-or-nothing: an unreadable account leaves the Drive file as is and exits 1. `lucy rerun raf_admin_pay --dry-run` = build only."
+  },
   "country_metrics": {
    "order": 45,
    "on_scheduler": true,

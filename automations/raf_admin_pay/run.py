@@ -1,0 +1,141 @@
+"""Raf Admin Pay -- Thursday refresh of Maud's Google Drive workbook.
+
+    python -m automations.raf_admin_pay.run              # live: pull, build, replace the Drive file
+    python -m automations.raf_admin_pay.run --dry-run    # pull + build, save locally, no upload
+    python -m automations.raf_admin_pay.run --seed-inc PATH   # once: put the frozen Inc. history on Drive
+
+What it does (Maud 2026-12-01: "updated every week on Thursday mornings"):
+  1. reads every pay period from Raf's Apex accounts "(Admins)" and "(OS)"
+     (pull.py -- read-only, Lucy signs in by herself);
+  2. takes Alphalete Marketing Inc.'s history from a frozen TSV on Drive (no
+     current admin has been paid there since Oct 2026, and Lucy has no login
+     for it);
+  3. rebuilds the workbook (build.py) through the newest pay week Apex marks
+     complete in BOTH accounts;
+  4. replaces the content of the SAME Drive file (an .xlsx, so the link stays;
+     Drive keeps the old version in its history).
+All-or-nothing: if either account cannot be read, the Drive file is left as is
+and the run exits 1 with the reason.
+
+Payroll never goes to the repo (it is public) or the log -- only counts.
+Drive token: raffi127's full-Drive token (commission_sheet.drive_auth), which
+already lives on Lucy 1.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import io
+import sys
+import tempfile
+from pathlib import Path
+
+from automations.raf_admin_pay import build as B
+from automations.raf_admin_pay import pull as P
+from automations.raf_admin_pay.accounts import ACCOUNTS
+
+XLSX_ID = "1UDxbPLrFz5XOEjD67QmFQSTiyfdHBHrj"      # Maud's "Raf Admin Pay - Current Admins"
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+INC_TAG = ("raf_admin_pay", "inc_history")          # appProperties of the frozen Inc. TSV
+INC_NAME = "Raf Admin Pay - Inc. account history (Lucy uses this, do not edit).tsv"
+LOCAL_OUT = Path.home() / "Downloads" / "Raf Admin Pay - Current Admins (Lucy dry run).xlsx"
+
+
+def log(msg: str) -> None:
+    print(f"[{dt.datetime.now():%H:%M:%S}] {msg}", flush=True)
+
+
+def _drive():
+    from automations.commission_sheet import drive_auth
+    return drive_auth.service()
+
+
+def _find_inc(svc):
+    q = (f"appProperties has {{ key='{INC_TAG[0]}' and value='{INC_TAG[1]}' }} "
+         "and trashed = false")
+    files = svc.files().list(q=q, fields="files(id,name,modifiedTime)",
+                             supportsAllDrives=True, includeItemsFromAllDrives=True
+                             ).execute().get("files", [])
+    return files[0] if files else None
+
+
+def seed_inc(path: Path) -> int:
+    from googleapiclient.http import MediaFileUpload
+    svc = _drive()
+    parent = svc.files().get(fileId=XLSX_ID, fields="parents",
+                             supportsAllDrives=True).execute().get("parents", [])
+    media = MediaFileUpload(str(path), mimetype="text/tab-separated-values")
+    have = _find_inc(svc)
+    if have:
+        svc.files().update(fileId=have["id"], media_body=media,
+                           supportsAllDrives=True).execute()
+        log(f"replaced the Inc. history file on Drive ({have['id']})")
+    else:
+        f = svc.files().create(body={"name": INC_NAME, "parents": parent,
+                                     "appProperties": {INC_TAG[0]: INC_TAG[1]}},
+                               media_body=media, fields="id",
+                               supportsAllDrives=True).execute()
+        log(f"put the Inc. history file on Drive next to the workbook ({f['id']})")
+    return 0
+
+
+def _download_inc(svc, to: Path) -> Path:
+    from googleapiclient.http import MediaIoBaseDownload
+    f = _find_inc(svc)
+    if not f:
+        raise RuntimeError("the frozen Inc. history TSV is not on Drive -- run --seed-inc once")
+    buf = io.BytesIO()
+    dl = MediaIoBaseDownload(buf, svc.files().get_media(fileId=f["id"]))
+    done = False
+    while not done:
+        _, done = dl.next_chunk()
+    out = to / "acct_109136.tsv"
+    out.write_bytes(buf.getvalue())
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true", help="build locally, do not touch Drive's workbook")
+    ap.add_argument("--seed-inc", type=Path, help="upload the frozen Inc. history TSV, then stop")
+    ap.add_argument("--show", action="store_true", help="show the browser (debug)")
+    a = ap.parse_args(argv)
+    if a.seed_inc:
+        return seed_inc(a.seed_inc)
+
+    today = dt.date.today()
+    svc = _drive()
+    with tempfile.TemporaryDirectory(prefix="raf_admin_pay_") as tmp:
+        tmp = Path(tmp)
+        files, ends = [_download_inc(svc, tmp)], []
+        for key in ACCOUNTS:
+            try:
+                d = P.pull(key, log=log, headless=not a.show)
+            except P.PullError as e:
+                log(f"STOPPED -- Drive workbook left as it was. {e}")
+                return 1
+            ends.append(P.latest_complete(d))
+            f = tmp / f"acct_{ACCOUNTS[key]['corp']}.tsv"
+            f.write_text(P.to_tsv(d), encoding="utf-8")
+            files.append(f)
+        if not all(ends):
+            log("STOPPED -- an account has no completed pay week. Drive workbook left as it was.")
+            return 1
+        last_we = dt.date.fromisoformat(min(ends))
+        out = tmp / "Raf Admin Pay - Current Admins.xlsx"
+        n = B.build(sorted(files), out, last_we, today, log=log)
+        log(f"built through WE {last_we:%m/%d/%Y}: {n['admins']} current admins, "
+            f"{n['weeks']} weeks, {n['rows']} lines")
+        if a.dry_run:
+            LOCAL_OUT.write_bytes(out.read_bytes())
+            log(f"dry run -- saved {LOCAL_OUT}, Drive untouched")
+            return 0
+        from googleapiclient.http import MediaFileUpload
+        svc.files().update(fileId=XLSX_ID, media_body=MediaFileUpload(str(out), mimetype=XLSX_MIME),
+                           supportsAllDrives=True).execute()
+        log(f"Drive workbook updated (same link): https://docs.google.com/spreadsheets/d/{XLSX_ID}/edit")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

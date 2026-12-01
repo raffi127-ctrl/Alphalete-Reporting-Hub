@@ -5749,6 +5749,14 @@ _CRED_FILES = {
     "cancel-feedback-rc-creds":
         lambda: Path.home() / ".config" / "recruiting-report"
                 / "cancel-feedback-rc-creds.json",
+    # Raf's two Apex logins (user name, password, authenticator key) for the
+    # Thursday admin-pay workbook (automations/raf_admin_pay, Maud 2026-12-01).
+    # Made on Maud's Mac by raf_admin_pay.setup, pushed to the runner. One file
+    # per account, whole (not merged). Never in the repo.
+    "raf-apex-admins":
+        lambda: Path.home() / ".config" / "recruiting-report" / "raf-apex-admins.json",
+    "raf-apex-os":
+        lambda: Path.home() / ".config" / "recruiting-report" / "raf-apex-os.json",
 }
 
 # Of those, the file-keys that are a BAG OF INDEPENDENT CREDENTIALS: one flat
