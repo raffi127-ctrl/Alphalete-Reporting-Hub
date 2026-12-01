@@ -97,14 +97,59 @@ def _find_view_box(fr, page, wait_ms: int = DROPDOWN_WAIT_MS):
         waited += 2_000
 
 
+def _what_is_there(fr, page) -> str:
+    """Best-effort description of the board for the failure message: every
+    combobox's text, whether any text mentions 'Penetration', and a full-page
+    PNG under output/captainship_penetration/. Never raises."""
+    bits = []
+    try:
+        boxes = []
+        for sel in (".tabComboBoxNameContainer", "[role=combobox]",
+                    ".tabComboBox"):
+            loc = fr.locator(sel)
+            for i in range(min(loc.count(), 15)):
+                t = " ".join((loc.nth(i).inner_text(timeout=2_000) or "")
+                             .split())
+                if t and t not in boxes:
+                    boxes.append(t[:60])
+        bits.append("comboboxes: " + (" | ".join(boxes) if boxes else "NONE"))
+    except Exception as e:  # noqa: BLE001
+        bits.append(f"comboboxes unreadable ({type(e).__name__})")
+    try:
+        body = fr.locator("body").inner_text(timeout=5_000) or ""
+        hits = sorted({" ".join(ln.split())[:60] for ln in body.splitlines()
+                       if "enetration" in ln})
+        bits.append("lines with 'Penetration': "
+                    + (" | ".join(hits[:8]) if hits else "NONE")
+                    + f" ({len(body)} chars on board)")
+    except Exception as e:  # noqa: BLE001
+        bits.append(f"board text unreadable ({type(e).__name__})")
+    try:
+        d = Path("output") / "captainship_penetration"
+        d.mkdir(parents=True, exist_ok=True)
+        png = d / f"dropdown_missing_{dt.datetime.now():%Y%m%d_%H%M%S}.png"
+        page.screenshot(path=str(png), full_page=True)
+        bits.append(f"page shot: {png}")
+    except Exception as e:  # noqa: BLE001
+        bits.append(f"no page shot ({type(e).__name__})")
+    try:
+        bits.append(f"url: {page.url[:120]}")
+    except Exception:  # noqa: BLE001
+        pass
+    return "; ".join(bits)
+
+
 def _pick_market_expectations(page, logfn=print) -> None:
     """Open the Penetration View dropdown and choose Market Expectations."""
     from automations.captainship_drafts.tableau_shot import _VIZ_IFRAME
     fr = page.frame_locator(_VIZ_IFRAME)
     box, already = _find_view_box(fr, page)
     if box is None:
-        raise RuntimeError("could not find the 'Penetration View' dropdown "
-                           "(showing 'Office Penetration by Zip')")
+        # Say what IS on the board. The old message hardcoded "(showing
+        # 'Office Penetration by Zip')", which was never read off the page, so
+        # the 12/01 failure on all six fiber captains left nothing to go on.
+        raise RuntimeError("could not find the 'Penetration View' dropdown — "
+                           + _what_is_there(fr, page))
     if already:
         logfn(f"   · penetration: '{VIEW_LABEL}' already selected")
         return
