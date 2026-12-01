@@ -13,6 +13,14 @@ def row(interviewer, office, score, time="09:00", date="2026-10-06", **kw):
 
 
 class OfficePostTest(unittest.TestCase):
+    # these pin the scored format (SHOW_SCORES on); the office threads run
+    # without scores since 12/1 -- see test_office_fathom.NoScores
+    def setUp(self):
+        self._show, op.SHOW_SCORES = op.SHOW_SCORES, True
+
+    def tearDown(self):
+        op.SHOW_SCORES = self._show
+
     def test_raf_funnels_are_one_office_thread(self):
         rows = [row("Ana", "Rafael Hidalgo", 60), row("Bo", "Raf Hidalgo 2nd funnel", 40),
                 row("Cy", "Raf Hidalgo 3rd funnel", 50)]

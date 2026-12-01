@@ -124,6 +124,17 @@ SAME_OFFICE = {"Raf Hidalgo 2nd funnel": "Rafael Hidalgo",
                "Rafael Hidalgo 2nd Funnel": "Rafael Hidalgo",   # RAF 2nd/3rd FUNNEL columns (10/28)
                "Geoge Delgado": "George Delgado",
                "Salik Malik": "Salik Mallick"}                  # ZOOMS INFO spelling
+# Rafael via Camila, 2026-12-01: the owner tagged on the day's thread, with the
+# Fathom link of every interview, so they can watch them. Office -> owner's
+# Slack ID. Raf's first pick: Isaiah. A new office = one line here.
+# Camila, 2026-12-01: "I prefer for Perla and I to have the scores, but not
+# the interviewers". The office threads (interviewers read them) show the
+# feedback with NO score, color or ranking; #ars-recruiting-numbers (the
+# summary + per-interview posts) and the board keep the scores.
+SHOW_SCORES = False
+FATHOM_LINKS: Dict[str, str] = {
+    "Isaiah Revelle": "U05TRK2LV33",
+}
 LEDGER = Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards" / "posted.json"
 # ~30 threads + ~40 replies in one go: the first v2 sample (10/8) hit Slack's
 # 'ratelimited' halfway. Wait out Retry-After, and pace the posts and deletes.
@@ -184,29 +195,49 @@ def _plural(n: int) -> str:
     return f"{n} interview{'s' if n != 1 else ''}"
 
 
-def interviewers(rows: List[Dict]) -> List[tuple]:
+def interviewers(rows: List[Dict], *, by_score: bool = True) -> List[tuple]:
     """[(name, average, her rows)] lowest average first (Eve, 2026-10-08: the
-    weak ones are what to see first); an unnamed Zoom goes last."""
+    weak ones are what to see first); an unnamed Zoom goes last. by_score=False
+    (office threads without scores): by name, so the order ranks no one."""
     people: Dict[str, List[Dict]] = {}
     for r in rows:
         people.setdefault(r["interviewer"], []).append(r)
     out = [(n, board._avg([int(r["score"]) for r in mine]), mine) for n, mine in people.items()]
-    return sorted(out, key=lambda p: (bool(board._NOT_A_PERSON.match(p[0])), p[1], p[0]))
+    return sorted(out, key=lambda p: (bool(board._NOT_A_PERSON.match(p[0])),
+                                      p[1] if by_score else 0, p[0]))
 
 
-def head_text(office: str, day: dt.date) -> str:
+def office_people(rows: List[Dict]) -> List[tuple]:
+    """interviewers() in the order the office thread shows them."""
+    return interviewers(rows, by_score=SHOW_SCORES)
+
+
+def head_text(office: str, day: dt.date, *, sample: bool = False) -> str:
     """The thread's parent: the title alone (Rafael, 2026-10-09: "less
-    verbiage on the title of the thread, and more instead of the thread")."""
-    return f"📋 *1st Round Scorecards — {office}'s office — {day:%a} {day.month}/{day.day}*"
+    verbiage on the title of the thread, and more instead of the thread").
+    A FATHOM_LINKS office also tags its owner on a 2nd line (a plain name in
+    the sample, so the owner isn't pinged by a test)."""
+    title = f"📋 *1st Round Scorecards — {office}'s office — {day:%a} {day.month}/{day.day}*"
+    uid = FATHOM_LINKS.get(office)
+    if not uid:
+        return title
+    who = f"@{office}" if sample else f"<@{uid}>"
+    return f"{title}\n{who} today's interview recordings are in the thread 🎥"
 
 
 OVERVIEW = "_overview"      # the overview reply's name in posts() and the ledger
 OVERVIEW_START = "Office average"
+OVERVIEW_NO_SCORE = "Today's 1st rounds"
+OVERVIEW_STARTS = (OVERVIEW_START, OVERVIEW_NO_SCORE)
 
 
 def overview_text(rows: List[Dict]) -> str:
     """The thread's first reply: the office's day at a glance, one interviewer
     per line, lowest first (Carlos Hidalgo, 2026-10-09: "spaced out more")."""
+    if not SHOW_SCORES:
+        lines = [f"{OVERVIEW_NO_SCORE}: *{_plural(len(rows))}*", ""]
+        lines += [f"• {n} — {_plural(len(mine))}" for n, _, mine in office_people(rows)]
+        return "\n".join(lines)
     avg = board._avg([int(r["score"]) for r in rows])
     lines = [f"{OVERVIEW_START}: *{avg}/100* {emoji(avg)}  ·  {_plural(len(rows))}", ""]
     lines += [f"{emoji(a)}  {n} — *{a}*" for n, a, _ in interviewers(rows)]
@@ -220,7 +251,9 @@ def _bullets(tally: str) -> List[str]:
 def person_text(name: str, avg: int, mine: List[Dict]) -> str:
     """One interviewer's scorecard = one reply in the thread, behind a divider.
     Each section is its own block, one item per line, a blank line between."""
-    blocks = [[DIVIDER, f"*{name}* — {avg}/100 {emoji(avg)}  ·  {_plural(len(mine))}"]]
+    top = (f"*{name}* — {avg}/100 {emoji(avg)}  ·  {_plural(len(mine))}" if SHOW_SCORES
+           else f"*{name}* — {_plural(len(mine))}")
+    blocks = [[DIVIDER, top]]
     flags = [f for r in mine for f in r.get("flags") or []]
     missed = [m for r in mine for m in r.get("missed") or []]
     if flags:
@@ -235,6 +268,9 @@ def person_text(name: str, avg: int, mine: List[Dict]) -> str:
     audits = [f"<{_doc_url(r['doc'])}|{_clock(r.get('time'))}>" for r in mine if r.get("doc")]
     if audits:
         blocks.append(["📄 *Full audits:*  " + "  ·  ".join(audits)])
+    videos = [f"<{r['fathom']}|{_clock(r.get('time'))}>" for r in mine if r.get("fathom")]
+    if videos:
+        blocks.append(["🎥 *Fathom recordings:*  " + "  ·  ".join(videos)])
     return "\n\n".join("\n".join(b) for b in blocks)
 
 
@@ -244,14 +280,47 @@ def _clock(hhmm: str) -> str:
     return dt.datetime.strptime(hhmm, "%H:%M").strftime("%I:%M %p").lstrip("0")
 
 
-def posts(rows: List[Dict], day: dt.date) -> List[tuple]:
+def add_fathom(rows: List[Dict], day: dt.date, meetings=None) -> None:
+    """Put each FATHOM_LINKS office's Fathom share link on its audit rows
+    (r['fathom']). The audit doc's text has no link in it, so the day's
+    recordings are matched by owner (ZOOMS INFO, as run.py does) + start
+    minute -- the doc's name carries the same start time. Only fetched when
+    a FATHOM_LINKS office interviewed that day; no match = no link."""
+    want = [r for r in rows if r.get("date") == day.isoformat()
+            and office_name(r.get("office") or "") in FATHOM_LINKS]
+    if not want or all("fathom" in r for r in want):
+        return
+    if meetings is None:
+        from automations.first_round_scorecards import zooms
+        meetings = fathom.meetings_on(day)
+        for m in meetings:
+            m["owner"] = zooms.owner(m, fathom.start_ct(m))
+    links = {}
+    for m in meetings:
+        url = m.get("share_url") or m.get("url")
+        if url and m.get("owner"):
+            links[(office_name(m["owner"]), fathom.start_ct(m).strftime("%H:%M"))] = url
+    for r in want:
+        r["fathom"] = links.get((office_name(r["office"]), r.get("time") or ""), "")
+        if not r["fathom"]:
+            print(f"  {r['office']} {r.get('interviewer')} {r.get('time')}: no Fathom link found")
+
+
+def _safe_fathom(rows: List[Dict], day: dt.date) -> None:
+    try:
+        add_fathom(rows, day)
+    except Exception as exc:  # noqa: BLE001 -- the scorecards go out without links
+        print(f"FATHOM LINKS FAILED {type(exc).__name__}: {exc} - posted without them")
+
+
+def posts(rows: List[Dict], day: dt.date, *, sample: bool = False) -> List[tuple]:
     """[(office, channel or '', parent text, [(interviewer, reply text)])] for
     the day, offices by name. The first reply is the overview (OVERVIEW)."""
     out = []
     for office, mine in sorted(by_office(rows, day).items()):
-        out.append((office, CHANNELS.get(office, ""), head_text(office, day),
+        out.append((office, CHANNELS.get(office, ""), head_text(office, day, sample=sample),
                     [(OVERVIEW, overview_text(mine))]
-                    + [(n, person_text(n, a, r)) for n, a, r in interviewers(mine)]))
+                    + [(n, person_text(n, a, r)) for n, a, r in office_people(mine)]))
     return out
 
 
@@ -273,18 +342,28 @@ def post_day(rows: List[Dict], day: dt.date, *, sample: bool, only: str = "") ->
     after a failure finishes the same thread and never posts one twice.
     Returns 1 if any post failed."""
     client = _client()
-    todo = [p for p in posts(rows, day) if not only or p[0] == only]
+    _safe_fathom(rows, day)       # run.py hands board.LAST_ROWS straight here
+    todo = [p for p in posts(rows, day, sample=sample) if not only or p[0] == only]
     if not todo:
         print("OFFICE POSTS: no audited interview with an office that day")
         return 0
     dm = ""
     if sample:
         dm = client.conversations_open(users=",".join(SAMPLE_TO))["channel"]["id"]
-        _say(client, channel=dm, text=(
-            f"👀 *Sample v2 — 1st Round office scorecards for {day:%a} {day.month}/{day.day}*\n"
-            "Each office gets ONE thread like the ones below in its recruiting channel, every "
-            "day after 6 PM once the day is audited. Open the thread for each interviewer's "
-            "scorecard (lowest score first). Nothing has gone to the offices yet."))
+        if only in FATHOM_LINKS:
+            _say(client, channel=dm, text=(
+                f"👀 *Sample — {only}'s office thread with Fathom links, "
+                f"{day:%a} {day.month}/{day.day}*\n"
+                f"Same daily thread as now, plus: {only} tagged on top, and each "
+                "interviewer's reply ends with a 🎥 link to every recording of the day. "
+                "No scores in any office thread anymore: feedback only (the scores stay "
+                "in #ars-recruiting-numbers). Nothing has gone to the office yet."))
+        else:
+            _say(client, channel=dm, text=(
+                f"👀 *Sample v2 — 1st Round office scorecards for {day:%a} {day.month}/{day.day}*\n"
+                "Each office gets ONE thread like the ones below in its recruiting channel, every "
+                "day after 6 PM once the day is audited. Open the thread for each interviewer's "
+                "feedback. Nothing has gone to the offices yet."))
     failed = 0
     for office, channel, head, replies in todo:
         if not sample and not channel:
@@ -443,7 +522,7 @@ def restyle(rows: List[Dict], day: dt.date, office: str, *, channel: str = "",
     channel = channel or CHANNELS.get(office, "")
     head = head_text(office, day)
     top = overview_text(mine)
-    new = {n: person_text(n, a, r) for n, a, r in interviewers(mine)}
+    new = {n: person_text(n, a, r) for n, a, r in office_people(mine)}
     client = _client()
     me = client.auth_test()["user_id"]
     start = dt.datetime.combine(day, dt.time(), tzinfo=fathom.CT).timestamp()
@@ -463,11 +542,11 @@ def restyle(rows: List[Dict], day: dt.date, office: str, *, channel: str = "",
     edited = set()
     replies = [r for r in client.conversations_replies(channel=channel, ts=ts, limit=200)
                ["messages"][1:] if r.get("user") == me]
-    old_thread = not any((r.get("text") or "").startswith(OVERVIEW_START) for r in replies)
+    old_thread = not any((r.get("text") or "").startswith(OVERVIEW_STARTS) for r in replies)
     for i, r in enumerate(replies):
         text = r.get("text") or ""
         name = _reply_name(text)
-        with_top = text.startswith(OVERVIEW_START) or (old_thread and i == 0 and name in new)
+        with_top = text.startswith(OVERVIEW_STARTS) or (old_thread and i == 0 and name in new)
         if not with_top and name not in new:
             if prune and name:      # a name that was really someone else's (fix_day)
                 _drop(client, channel, r["ts"])
@@ -508,7 +587,9 @@ def restyle_all(rows: List[Dict], day: dt.date) -> int:
 def day_rows(day: dt.date) -> List[Dict]:
     """The week's audit rows with the 'Same person?' merges, like the board."""
     rows = board.scores(board.monday(day))
-    return board.apply_merges(rows, board.merges(board.read_same()))
+    rows = board.apply_merges(rows, board.merges(board.read_same()))
+    _safe_fathom(rows, day)
+    return rows
 
 
 def main(argv=None) -> int:

@@ -26,6 +26,7 @@ When you confirm a new ID, add it here in the same commit.
 | Owner | Office | Slack ID | Notes |
 |---|---|---|---|
 | Aisha Ceron | | U083X5ZJWSH | |
+| Isaiah Revelle | 19717 | `U05TRK2LV33` | Confirmed 2026-12-01 via Slack user search; tagged on his 1st Round office thread (office_post.FATHOM_LINKS) |
 | Analay Ruiz | | U069URK7752 | |
 | Algemar Kennel | 2nd-round owner, mid-launch (no ECO office yet) | `U09MXMU76MB` | Central (America/Chicago). Confirmed 2026-11-18 via users.list |
 | Aya Al-Khafaji | Aya's Local Office (ECO `aya`) | U07QGLA10EN | |

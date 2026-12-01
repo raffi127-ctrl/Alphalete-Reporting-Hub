@@ -1,0 +1,77 @@
+"""Office thread: owner tag + Fathom links for FATHOM_LINKS offices (Raf, 2026-12-01).
+
+    python -m unittest automations.first_round_scorecards.test_office_fathom
+"""
+import datetime as dt
+import unittest
+
+from automations.first_round_scorecards import office_post as op
+
+DAY = dt.date(2026, 12, 1)
+
+
+def _row(office, time, who="Ana"):
+    return {"interviewer": who, "date": DAY.isoformat(), "time": time, "score": 70,
+            "office": office, "doc": "d" + time, "flags": [], "missed": [], "coaching": []}
+
+
+def _meeting(owner, hhmm, url):
+    h, m = map(int, hhmm.split(":"))
+    start = dt.datetime.combine(DAY, dt.time(h, m), tzinfo=op.fathom.CT)
+    return {"owner": owner, "share_url": url,
+            "recording_start_time": start.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+class FathomLinks(unittest.TestCase):
+    def test_links_match_owner_and_minute(self):
+        rows = [_row("Isaiah Revelle", "10:00"), _row("Isaiah Revelle", "11:30"),
+                _row("Carlos Hidalgo", "10:00")]
+        op.add_fathom(rows, DAY, meetings=[_meeting("Isaiah Revelle", "10:00", "https://f/a"),
+                                           _meeting("Carlos Hidalgo", "10:00", "https://f/c")])
+        self.assertEqual(rows[0]["fathom"], "https://f/a")
+        self.assertEqual(rows[1]["fathom"], "")          # no recording at 11:30
+        self.assertNotIn("fathom", rows[2])              # not a FATHOM_LINKS office
+
+    def test_reply_lists_recordings(self):
+        r = _row("Isaiah Revelle", "10:00")
+        r["fathom"] = "https://f/a"
+        text = op.person_text("Ana", 70, [r])
+        self.assertIn("🎥 *Fathom recordings:*  <https://f/a|10:00 AM>", text)
+
+    def test_head_tags_owner_live_not_in_sample(self):
+        live = op.head_text("Isaiah Revelle", DAY)
+        self.assertIn("<@U05TRK2LV33>", live)
+        self.assertNotIn("<@", op.head_text("Isaiah Revelle", DAY, sample=True))
+        self.assertNotIn("<@", op.head_text("Carlos Hidalgo", DAY))
+        # restyle finds the thread by its first line: unchanged
+        self.assertEqual(live.split("\n")[0], op.head_text("Carlos Hidalgo", DAY)
+                         .replace("Carlos Hidalgo", "Isaiah Revelle"))
+
+
+class NoScores(unittest.TestCase):
+    """Camila, 2026-12-01: scores for her + Perla, not for the interviewers."""
+
+    def test_office_threads_hide_scores_by_default(self):
+        self.assertFalse(op.SHOW_SCORES)
+
+    def test_no_score_color_or_ranking_in_the_thread(self):
+        rows = [_row("Carlos Hidalgo", "10:00", who="Zoe"), _row("Carlos Hidalgo", "11:00", who="Bo")]
+        rows[0]["score"], rows[1]["score"] = 30, 90
+        _, _, _, replies = op.posts(rows, DAY)[0]
+        self.assertEqual([n for n, _ in replies], [op.OVERVIEW, "Bo", "Zoe"])   # by name
+        self.assertEqual(replies[0][1], "Today's 1st rounds: *2 interviews*\n\n"
+                                        "• Bo — 1 interview\n• Zoe — 1 interview")
+        for _, text in replies:
+            self.assertNotIn("/100", text)
+            for dot in ("🔴", "🔵", "🟢"):
+                self.assertNotIn(dot, text)
+        self.assertTrue(replies[1][1].startswith(op.DIVIDER + "\n*Bo* — 1 interview"))
+        self.assertEqual(op._reply_name(replies[1][1]), "Bo")      # restyle still finds it
+
+    def test_summary_keeps_the_scores(self):
+        text = op.summary_text([_row("Carlos Hidalgo", "10:00")], DAY)
+        self.assertIn("*Ana* 70", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
