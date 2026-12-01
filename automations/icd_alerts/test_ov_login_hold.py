@@ -84,15 +84,67 @@ class OvLoginHoldTest(unittest.TestCase):
         n, _ = self._session(login_exc=RuntimeError("x"))
         self.assertEqual(n, 1)
 
-    def test_two_failures_on_one_password_hold_until_reentered(self):
-        self._session(login_exc=RuntimeError("x"))
+    def _expire_hold(self):
         hold = json.loads(C.OV_HOLD_PATH.read_text())
         hold["until"] = "2000-01-01T00:00:00"
         C.OV_HOLD_PATH.write_text(json.dumps(hold))
+
+    def _hours_held(self):
+        until = json.loads(C.OV_HOLD_PATH.read_text())["until"]
+        return (dt.datetime.fromisoformat(until)
+                - dt.datetime.now()).total_seconds() / 3600
+
+    def test_second_failure_waits_three_hours_not_forever(self):
+        """Starr 2026-11-30: both tries fell inside an OwnerVille outage and
+        her board stopped for the day; Natalia's stopped for eleven."""
         self._session(login_exc=RuntimeError("x"))
+        self._expire_hold()
+        self._session(login_exc=RuntimeError("x"))
+        self.assertAlmostEqual(self._hours_held(), 3, delta=0.1)
+        n, msg = self._session(login_exc=RuntimeError("x"))
+        self.assertEqual(n, 0, "held during the wait")
+        self.assertIn("2 times in a row", msg)
+        self.assertIn("tries once more after", msg)
+        self.assertIn("box asking for your OwnerVille password", msg)
+        self.assertTrue(OV.needs_password_box(), "a person can still fix it sooner")
+        self._expire_hold()
+        n, _ = self._session(rqst=None, login_exc=RuntimeError("x"))
+        self.assertEqual(n, 1, "the wait ends in one more try")
+
+    def test_third_failure_waits_a_day_and_says_tomorrow(self):
+        for _ in range(3):
+            self._session(login_exc=RuntimeError("x"))
+            if _ < 2:
+                self._expire_hold()
+        self.assertAlmostEqual(self._hours_held(), 24, delta=0.1)
+        msg = OV.ov_hold_message()
+        self.assertIn("3 times in a row", msg)
+        self.assertIn("tomorrow at", msg)
+
+    def test_fourth_failure_stops_until_reentered(self):
+        for i in range(4):
+            self._session(login_exc=RuntimeError("x"))
+            if i < 3:
+                self._expire_hold()
+        hold = json.loads(C.OV_HOLD_PATH.read_text())
+        self.assertEqual((hold["reason"], hold["until"]), ("bad_login", ""))
         n, msg = self._session(login_exc=RuntimeError("x"))
         self.assertEqual(n, 0)
+        self.assertIn("stopped trying", msg)
         self.assertIn("box asking for your OwnerVille password", msg)
+        C.save_ownerville_creds(CREDS["username"], CREDS["password"])
+        n, _ = self._session(login_exc=RuntimeError("x"))
+        self.assertEqual(n, 1, "re-entering the password starts again")
+
+    def test_a_stop_left_by_the_old_rule_gets_one_more_try(self):
+        """The old rule stopped for good at two failures and wrote no time
+        (Natalia, since 11/19). That hold must not stay stuck forever."""
+        OV._write_hold({"fp": OV._creds_fp(CREDS), "reason": "bad_login",
+                        "fails": 2, "until": ""})
+        self.assertEqual(OV.ov_hold_message(), "")
+        n, _ = self._session(login_exc=RuntimeError("x"))
+        self.assertEqual(n, 1)
+        self.assertAlmostEqual(self._hours_held(), 24, delta=0.1)
 
     def test_reentering_the_same_password_clears_the_hold(self):
         self._session(login_exc=K.AccountLocked("locked"))

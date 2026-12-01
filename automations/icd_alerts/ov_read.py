@@ -272,15 +272,30 @@ def _context(p, headless: bool, quiet: bool = False):
 # the message must not tell her it is. Same lesson as
 # sara_read.hold_sara (Khalil, 123 refused logins in a day).
 #
-# So: a failed sign-in holds the next one for an hour; a SECOND failure on
-# the same saved password holds until somebody enters the password again
-# (retrying a password that failed twice only spends strikes). A locked
-# account is re-checked every few hours -- harmless, the lock shows on the
-# password step and nothing is submitted -- so support's unlock gets noticed.
-# Saving a new login (the OwnerVille password box, run --set-ownerville-login)
-# clears any hold at once.
+# So: a failed sign-in holds the next one for an hour. A locked account is
+# re-checked every few hours -- harmless, the lock shows on the password step
+# and nothing is submitted -- so support's unlock gets noticed. Saving a new
+# login (the OwnerVille password box, run --set-ownerville-login) clears any
+# hold at once.
 OV_RETRY_MINUTES = 60
 OV_LOCKED_RECHECK_MINUTES = 180
+# A SECOND FAILURE IS NOT PROOF OF A WRONG PASSWORD. It used to stop signing
+# in for good until somebody retyped the password. Then OwnerVille itself
+# bounced sign-ins back to its login page for a few hours (2026-11-30): a
+# dozen offices failed once and got in on the hour's retry, but Starr's retry
+# fell inside the outage too, and her board and gap list stopped for the
+# day. Natalia's computer stopped the same way on 11/19 and no board went out
+# for eleven days, because nobody walked over to retype a password that was
+# never wrong. (Megan 2026-11-30: "yes, fix it".)
+#
+# So the 2nd and 3rd failures WAIT instead of stopping -- three hours, then a
+# day -- and only the 4th stops until the password is re-entered. That is at
+# most four failed sign-ins on one saved password, ever: two more than
+# before, and nowhere near the 134 in a day that got Jenny locked. The
+# password box still pops up during the waits, so a person can fix it sooner.
+OV_SECOND_FAIL_WAIT_MINUTES = 3 * 60
+OV_THIRD_FAIL_WAIT_MINUTES = 24 * 60
+OV_MAX_FAILS = 4
 # SEEN LOCKED TWICE = THE LOCK IS OWNERVILLE'S, not this browser's. Jenny
 # 2026-10-13: fresh cookies and a freshly typed password both landed on the
 # same "Admin unlock required" page. Only OwnerVille support undoes that, so
@@ -305,13 +320,18 @@ _LOCKED_MSG = (
     "the board comes back by itself after the unlock. (If your own browser "
     "still works, that is a sign-in from before the lock.)")
 _BAD_LOGIN_MSG = (
-    "Lucy could not sign in to OwnerVille with the saved password twice in a "
-    "row, so she has stopped trying (more tries can lock the account). "
+    "Lucy could not sign in to OwnerVille with the saved password %d times in "
+    "a row, so she has stopped trying (more tries can lock the account). "
     + _PASSWORD_BOX)
+_BAD_LOGIN_WAIT_MSG = (
+    "Lucy could not sign in to OwnerVille with the saved password %d times in "
+    "a row. She waits so the account does not get locked, and tries once more "
+    "after %s. " + _PASSWORD_BOX)
 
 
 def needs_password_box() -> bool:
-    """True while signing in is held on a password that failed twice.
+    """True while signing in is held on a password that failed twice or more
+    (waiting for the next try, or stopped).
 
     NOT for a lock: the box was offered for one on 2026-10-13 and Jenny typed
     her password into it twice for nothing -- the lock is OwnerVille's."""
@@ -371,6 +391,7 @@ def ov_hold_message() -> str:
     if hold.get("fp") != _creds_fp(cr):
         clear_ov_hold()
         return ""
+    fails = int(hold.get("fails") or 0)
     until = hold.get("until")
     if until:
         try:
@@ -381,9 +402,20 @@ def ov_hold_message() -> str:
     if hold.get("reason") == "locked":
         return _LOCKED_MSG % cr["username"]
     if not until:
-        return _BAD_LOGIN_MSG
+        if hold.get("reason") == "bad_login" and fails < OV_MAX_FAILS:
+            # LEFT BY THE OLD RULE, which stopped for good at two failures
+            # (Natalia, stuck since 11/19). Under this rule it is a wait that
+            # is already over: one more try now, then the new schedule.
+            return ""
+        return _BAD_LOGIN_MSG % max(fails, 2)
+    at = dt.datetime.fromisoformat(until)
+    when = at.strftime("%H:%M")
+    if at.date() != dt.date.today():
+        when = "tomorrow at " + when     # the day-long wait reads as today otherwise
+    if hold.get("reason") == "bad_login":
+        return _BAD_LOGIN_WAIT_MSG % (fails, when)
     return ("The last OwnerVille sign-in failed; Lucy will try once more "
-            "after %s." % dt.datetime.fromisoformat(until).strftime("%H:%M"))
+            "after %s." % when)
 
 
 def _note_failure(cr: Dict[str, str], locked: bool, log=print) -> None:
@@ -399,10 +431,18 @@ def _note_failure(cr: Dict[str, str], locked: bool, log=print) -> None:
                 "until": until.isoformat(timespec="seconds")}
         log("OwnerVille says this account is locked; not trying until %s"
             % until.strftime("%H:%M"))
-    elif fails >= 2:
+    elif fails >= OV_MAX_FAILS:
         hold = {"fp": fp, "reason": "bad_login", "fails": fails, "until": ""}
         log("OwnerVille sign-in failed %d times on this password; holding "
             "until it is re-entered" % fails)
+    elif fails >= 2:
+        wait = (OV_SECOND_FAIL_WAIT_MINUTES if fails == 2
+                else OV_THIRD_FAIL_WAIT_MINUTES)
+        until = now + dt.timedelta(minutes=wait)
+        hold = {"fp": fp, "reason": "bad_login", "fails": fails,
+                "until": until.isoformat(timespec="seconds")}
+        log("OwnerVille sign-in failed %d times on this password; trying "
+            "once more after %s" % (fails, until.strftime("%Y-%m-%d %H:%M")))
     else:
         until = now + dt.timedelta(minutes=OV_RETRY_MINUTES)
         hold = {"fp": fp, "reason": "failed", "fails": fails,
