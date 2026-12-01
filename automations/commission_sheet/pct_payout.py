@@ -197,6 +197,8 @@ GAS_RULE = re.compile(r"\$?\s*([\d,]+(?:\.\d+)?)(?:.*?(\d+)\s*\+?\s*apps?)?", re
 #: Order Log (Tableau ATT Tracker 2.1 - D2D, Raf's view, last ~1 month).
 #: Lines only, no $ (Maud 2026-11-24).
 PENDING_BANNER = "Pending / Disconnect / Cancel"
+#: label of the row under a rep tab's sales that sums Total $ to ICD
+LINES_TOTAL = "Total"
 PENDING_COLS = ["Order Date", "Customer Name", "Package", "Product Type",
                 "Status", "Install Date", "Activation Date"]
 BOARD_COUNT = 2                      # "the last 2 boards"
@@ -973,10 +975,19 @@ def style_workbook(wb):
         pend = next((r for r in range(hdr, ws.max_row + 1)
                      if str(ws.cell(r, 1).value or "").startswith(PENDING_BANNER)), None)
         end = (pend - 2) if pend else ws.max_row
+        tot = end if end > hdr and ws.cell(end, 8).value == LINES_TOTAL else None
+        if tot:
+            end -= 1
         if end >= hdr:                            # sales header, then sales
             _header_row(ws, hdr, 1, ncol - 1)
             _fill_by_product(ws, hdr + 1, end, ncol - 1, 3, fills)
             _box(ws, hdr, end, 1, ncol - 1)
+        if tot:                                   # the Total row, bold
+            for c in (8, 9):
+                ws.cell(tot, c).font = Font(bold=True)
+                ws.cell(tot, c).fill = FINAL_FILL
+                ws.cell(tot, c).border = BORDER
+                ws.cell(tot, c).alignment = CENTER
         if pend:                                  # Order Log pendings
             n = len(PENDING_COLS)
             ws.merge_cells(start_row=pend, start_column=1, end_row=pend, end_column=n)
@@ -1493,6 +1504,10 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             wt.append([c for c, _ in EDITED_COLS[1:]])
         for d in mine:
             wt.append([d[c] for c, _ in EDITED_COLS[1:]])
+            wt.cell(wt.max_row, 9).number_format = MONEY
+        if mine:                                  # Total under Total $ to ICD (Maud 12/1)
+            first, last = wt.max_row - len(mine) + 1, wt.max_row
+            wt.append([""] * 7 + [LINES_TOTAL, f"=SUM(I{first}:I{last})"])
             wt.cell(wt.max_row, 9).number_format = MONEY
         lines = pending.get(_name_key(rep), [])
         if pending_label and lines:               # nothing pending -> no section
