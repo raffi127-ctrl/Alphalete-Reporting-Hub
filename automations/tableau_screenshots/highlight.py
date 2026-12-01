@@ -455,15 +455,16 @@ def _key_for(f: dict, people: dict, keys: dict) -> str:
 
 
 def _letter_check(crop, part: list, lo: int, im, bands: list, people: dict,
-                  got: dict) -> dict:
+                  got: dict) -> tuple:
     """`got` = {key: {band numbers}} from the number pass on one slice. The
     SAME slice goes to Claude again with red letter codes instead of numbers.
     A band both passes name is painted. A band only ONE pass named is cut out
     alone and painted only if that row shows the person's name. If the letter
     pass can't run at all, the number answers stand (the behaviour before this
-    check existed)."""
+    check existed). Returns (the bands to paint, counts for the log line)."""
     hi = lo + len(part) - 1
     who = {k: people[k] for k in got}
+    info = {"agreed": 0, "alone": 0, "alone_painted": 0, "skipped": 0}
     try:
         img = numbered(crop, part, lo, label=band_code)
         plist = "\n".join(f"- {k}: {', '.join(v)}" for k, v in who.items())
@@ -473,7 +474,7 @@ def _letter_check(crop, part: list, lo: int, im, bands: list, people: dict,
     except Exception as e:   # noqa: BLE001
         print(f"   highlight: letter check skipped on bands {lo}-{hi} "
               f"({type(e).__name__}: {e}) - number answers kept", flush=True)
-        return got
+        return got, dict(info, skipped=1)
     valid = {band_code(i): i for i in range(lo, hi + 1)}
     keys = {norm(k): k for k in who}
     letters: dict = {}
@@ -486,10 +487,13 @@ def _letter_check(crop, part: list, lo: int, im, bands: list, people: dict,
     for k, nums in got.items():
         mine = letters.get(k, set())
         keep = nums & mine
+        info["agreed"] += len(keep)
         for i in sorted(nums ^ mine):
             shown = _strip_shows(im, bands[i - 1], who[k])
+            info["alone"] += 1
             if shown:
                 keep.add(i)
+                info["alone_painted"] += 1
             said = "number" if i in nums else "letter"
             seen = {True: "shows", False: "does not show",
                     None: "could not be checked for"}[shown]
@@ -498,10 +502,10 @@ def _letter_check(crop, part: list, lo: int, im, bands: list, people: dict,
                   f"{'painted' if shown else 'left unpainted'}", flush=True)
         if keep:
             out[k] = keep
-    return out
+    return out, info
 
 
-def _letter_check_safe(crop, part, lo, im, bands, people, got) -> dict:
+def _letter_check_safe(crop, part, lo, im, bands, people, got) -> tuple:
     """_letter_check that can never turn the highlights off: any surprise
     keeps the number answers, exactly as before the check existed."""
     try:
@@ -509,7 +513,7 @@ def _letter_check_safe(crop, part, lo, im, bands, people, got) -> dict:
     except Exception as e:   # noqa: BLE001
         print(f"   highlight: letter check error on bands {lo}+ "
               f"({type(e).__name__}: {e}) - number answers kept", flush=True)
-        return got
+        return got, {"skipped": 1}
 
 
 def _matches(text_read: str, spellings: list) -> bool:
@@ -610,11 +614,21 @@ def locate(png: Path, people: dict, cache_dir: Path | None = None) -> dict:
             lambda w: _letter_check_safe(w[0], w[1], w[2], im, bands, people, w[3]),
             work))
     out: dict = {}
-    for got in checked:
+    tot = {"agreed": 0, "alone": 0, "alone_painted": 0, "skipped": 0}
+    for got, info in checked:
+        for k, v in info.items():
+            tot[k] = tot.get(k, 0) + v
         for k, nums in got.items():
             for i in sorted(nums):
                 if bands[i - 1] not in out.setdefault(k, []):
                     out[k].append(bands[i - 1])
+    if work:
+        # One line per board, so a morning log shows the check ran and held.
+        print(f"   highlight: {Path(png).stem}: letter check - {tot['agreed']} row(s) "
+              f"both reads agree on, {tot['alone']} named by one read only "
+              f"({tot['alone_painted']} painted after the row check)"
+              + (f", {tot['skipped']} slice(s) NOT checked" if tot["skipped"] else ""),
+              flush=True)
     try:
         cache.write_text(json.dumps(out), encoding="utf-8")
     except Exception:   # noqa: BLE001
@@ -812,16 +826,25 @@ class Highlighter:
                 self._located[key] = locate(Path(png), people)
             hits = self._located[key]
             names = (owner,) if isinstance(owner, str) else tuple(owner)
-            bands = [b for o in names for b in hits.get(o) or []]
+            # One paint per row: two spellings of one person ('Max Aden' and
+            # 'Maxamad Aden', 12/1) both found the same row and the multiply
+            # tint went on twice - a darker band than everyone else's.
+            bands, seen = [], set()
+            for b in (b for o in names for b in hits.get(o) or []):
+                if (b[0], b[1]) not in seen:
+                    seen.add((b[0], b[1]))
+                    bands.append(b)
             blue = []
             if org and any(in_org(o, org) for o in names):
-                mine = {(b[0], b[1]) for b in bands}
                 for who, bs in hits.items():
                     if any(same_person(who, o) for o in names):
                         continue
                     if not in_org(who, org):
                         continue
-                    blue += [b for b in bs if (b[0], b[1]) not in mine]
+                    for b in bs:
+                        if (b[0], b[1]) not in seen:
+                            seen.add((b[0], b[1]))
+                            blue.append(b)
             if not bands and not blue:
                 return png
             out = highlighted(Path(png), "_".join(norm(o) for o in names),

@@ -235,6 +235,17 @@ class LetterCheckTest(unittest.TestCase):
         got, _, _, _ = self._locate(number, letter, row_check=lambda i: None)
         self.assertEqual(got, {})
 
+    def test_one_log_line_per_board_says_the_check_ran(self):
+        number = [{"name": "Starr Rodenhurst", "band": 2, "text_read": "STARR RODENHURST"}]
+        letter = [{"name": "Starr Rodenhurst", "code": "B", "text_read": "STARR RODENHURST"}]
+        import io
+        import contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self._locate(number, letter)
+        self.assertIn("b: letter check - 1 row(s) both reads agree on, 0 named by one "
+                      "read only (0 painted after the row check)", buf.getvalue())
+
     def test_letter_pass_down_keeps_the_number_answers(self):
         number = [{"name": "Starr Rodenhurst", "band": 2, "text_read": "STARR RODENHURST"}]
         got, bands, _, rc = self._locate(number, RuntimeError("overloaded"))
@@ -361,6 +372,27 @@ class OrgBlueTest(unittest.TestCase):
         yellow, blue, b = self._run("Starr Rodenhurst")
         self.assertEqual(yellow, [b[1]])
         self.assertEqual(blue, [b[2]])          # Trang; Sahil is not org
+
+    def test_one_person_under_two_spellings_is_painted_once(self):
+        # 'Max Aden' and 'Maxamad Aden' (both on the Org Tree) found the same
+        # row on 12/1 and it went a darker blue than every other row.
+        H._ORG = list(self.ORG) + ["Max Aden", "Maxamad Aden"]
+        with tempfile.TemporaryDirectory() as d:
+            p = _board(Path(d) / "b.png")
+            b = H.rows_of(Image.open(p))
+            found = {"Starr Rodenhurst": [b[1]], "Max Aden": [b[3]],
+                     "Maxamad Aden": [b[3]]}
+            H.FORCE = True
+            hl = H.Highlighter(rows=[{"key": "x", "owner": "Starr Rodenhurst",
+                                      "channel_ids": ["CX"]}])
+            with mock.patch.object(H, "org_channel_owners", return_value={}), \
+                    mock.patch.object(H, "locate", return_value=found), \
+                    mock.patch.object(H, "spellings", side_effect=lambda o: [o]), \
+                    mock.patch.object(H, "highlighted", return_value=Path("x")) as hi:
+                hl.png_for("CX", p)
+            _png, _key, yellow, blue = hi.call_args[0]
+        self.assertEqual(yellow, [b[1]])
+        self.assertEqual(blue, [b[3]])
 
     def test_owner_outside_org_gets_only_yellow(self):
         yellow, blue, b = self._run("Sahil Multani")
