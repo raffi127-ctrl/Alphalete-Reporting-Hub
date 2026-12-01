@@ -82,7 +82,9 @@ class TheWalkStartsAtTheOfficesCampaign(unittest.TestCase):
         self.assertEqual(body.count("find_rep("), 2,
                          "expected the lookup and the verify")
         self.assertIn("_campaign_for(office_key)", body)
-        self.assertIn("then_rest=True", body)
+        # Widens only when the OBCL did not name the campaign (2026-11-30:
+        # a Spectrum rep must never fall through to RES-AT&T).
+        self.assertIn("then_rest=campaigns is None", body)
 
     def test_the_verify_rereads_the_campaign_it_was_found_on(self):
         body = code()[code().index("def upload_on_page"):]

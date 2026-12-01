@@ -6,8 +6,9 @@ text to "ORIENTATION CREW - Real". "A change MUST have happened" — so the
 comparison is on what the picture shows (every cell value + colour), and the
 very first pass only records a baseline.
 
-Who's in it: this week's chart, people with a Location AND a Final Status of
-at least "Showed Up To CR" (anything filled that isn't quit / no-show / etc.).
+Who's in it: this week's chart, people with a Final Status of at least
+"Showed Up To CR" (anything filled that isn't quit / no-show / etc.). It used to
+need a Location too; that dropped an Owner-submitted rep (11/30).
 
 Why the poller sends it and not this process: macOS grants "control Messages"
 per responsible process. The Lucy 3 poller holds that grant; this job runs
@@ -126,20 +127,31 @@ def columns_for(campaign: str) -> list:
 # exactly as it does for Final Status. These are the chip colours sampled from
 # Megan's own screenshot of the OBCL (2026-09-28), so the picture matches the
 # sheet. A classroom not listed here draws plain, never a guessed colour.
+#
+# (chip fill, chip text). RE-SAMPLED 2026-11-30 off the live OBCL's own
+# rendered grid -- the exact pixels Sheets draws, not a by-eye match -- after
+# Megan: "our text should match the colors on the OBCL as well for everything
+# even the classroom trainer names". Marchetti is the dark-blue chip with
+# light-blue text (JD inverted), Tiffani hot pink, Raf red. Aimee and Safiya
+# are the 9/28 samples (neither is on a chart now).
 CLASSROOM_COLORS = {
-    "aimee":  (251, 230, 168),
-    "al":     (247, 209, 202),
-    "bas":    (246, 202, 174),
-    "drew":   (217, 236, 192),
-    "jd":     (198, 224, 244),
-    "mj":     (226, 208, 240),
-    "safiya": (85, 52, 129),
-    "willie": (53, 113, 78),
+    "aimee":     ((251, 230, 168), (0, 0, 0)),
+    "al":        ((255, 207, 201), (177, 2, 2)),
+    "bas":       ((255, 200, 170), (117, 56, 0)),
+    "drew":      ((212, 237, 188), (17, 115, 75)),
+    "jd":        ((191, 225, 246), (10, 83, 168)),
+    "marchetti": ((10, 83, 168), (191, 224, 246)),
+    "mj":        ((230, 207, 242), (90, 50, 134)),
+    "raf":       ((227, 54, 54), (255, 255, 255)),
+    "safiya":    ((85, 52, 129), (255, 255, 255)),
+    "tiffani":   ((247, 26, 155), (71, 56, 33)),
+    "willie":    ((17, 115, 75), (255, 255, 255)),
 }
 
 STATUS_COLORS = {
-    "showed up to cr":        ((39, 106, 64), (255, 255, 255)),
-    "owner submitted":        ((205, 235, 139), (0, 0, 0)),
+    # These two sampled off the live sheet 2026-11-30, like the classrooms.
+    "showed up to cr":        ((17, 115, 75), (212, 237, 188)),
+    "owner submitted":        ((196, 245, 117), (10, 12, 6)),
     "pending on ov":          ((201, 218, 233), (31, 60, 110)),
     "needs blueink":          ((17, 85, 204), (255, 255, 255)),
     "activations email sent": ((134, 72, 12), (255, 255, 255)),
@@ -170,9 +182,13 @@ def this_weeks_chart(values):
 
 
 def included(row_vals: dict) -> bool:
+    """Anyone with a Final Status who has not quit / no-showed. Location is NOT
+    required any more (Megan 2026-11-30: "i count a total of 32 for spectrum"
+    -- the picture said 31, because Keiri Diaz was Owner submitted with her
+    Location still blank). A blank Location is a gap on the sheet, not proof
+    somebody never came."""
     fs = (row_vals.get("Final Status") or "").strip()
-    return bool(fs and (row_vals.get("Location") or "").strip()
-                and not sweep._gone(fs))
+    return bool(fs and not sweep._gone(fs))
 
 
 def collect(ws, values) -> List[dict]:
@@ -200,7 +216,8 @@ def collect(ws, values) -> List[dict]:
     right = rowcol_to_a1(last, max([32] + [cols[c] for c in READ if c in cols]))
     meta = ws.spreadsheet.fetch_sheet_metadata(params={
         "ranges": [f"'{ws.title}'!A{first}:{right}"], "includeGridData": "true",
-        "fields": "sheets(data(rowData(values(effectiveFormat(backgroundColor)))))"})
+        "fields": "sheets(data(rowData(values(effectiveFormat("
+                  "backgroundColor,textFormat(foregroundColor))))))"})
     grid = meta["sheets"][0]["data"][0].get("rowData", [])
     out = []
     for r, vals in rows:
@@ -208,14 +225,23 @@ def collect(ws, values) -> List[dict]:
                  if r - first < len(grid) else [])
         rec = {}
         for c in READ:
-            bg = None
+            bg = fg = None
             if c in cols and cols[c] - 1 < len(cells):
-                b = (cells[cols[c] - 1].get("effectiveFormat") or {}).get(
-                    "backgroundColor")
+                ef = cells[cols[c] - 1].get("effectiveFormat") or {}
+                b = ef.get("backgroundColor")
                 if b:
                     bg = tuple(round(b.get(k, 0.0), 3)
                                for k in ("red", "green", "blue"))
-            rec[c] = {"v": vals[c], "bg": bg}
+                # The cell's TEXT colour too (Megan 2026-11-30: "our text
+                # should match the colors on the OBCL as well for everything"):
+                # magenta/purple names, green "Passed", green "RQ", and the
+                # colour Sheets paints a checkbox in -- green ticked, red open.
+                # An empty foregroundColor is Sheets' way of saying black.
+                f = (ef.get("textFormat") or {}).get("foregroundColor")
+                if f is not None:
+                    fg = tuple(round(f.get(k, 0.0), 3)
+                               for k in ("red", "green", "blue"))
+            rec[c] = {"v": vals[c], "bg": bg, "fg": fg}
         out.append(rec)
     # Grouped by classroom (Megan 2026-09-28: "group them by that person"),
     # and by start time inside each group as before.
@@ -261,58 +287,17 @@ def _font(size: int, bold: bool = True):
 
 
 def _rgb(bg, default=(255, 255, 255)):
-    return tuple(int(x * 255) for x in bg) if bg else default
+    return tuple(int(round(x * 255)) for x in bg) if bg else default
 
 
-def _luma(rgb) -> float:
-    r, g, b = (c / 255 for c in rgb)
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-
-def _ink_for(fill):
-    """Black or white, whichever can be read on `fill` (Safiya and Willie are
-    dark chips; the rest are pastels)."""
-    return (0, 0, 0) if _luma(fill) > 0.55 else (255, 255, 255)
-
-
-def classroom_fill(name: str):
+def classroom_chip(name: str):
+    """(fill, text) of the classroom's dropdown chip, or None when unknown."""
     return CLASSROOM_COLORS.get((name or "").strip().lower())
 
 
-def _contrast(a, b) -> float:
-    """WCAG contrast ratio between two colours (1 = identical, 21 = max)."""
-    la, lb = sorted((_luma(a), _luma(b)))
-    return (lb + 0.05) / (la + 0.05)
-
-
-def classroom_ink(name: str, on=(255, 255, 255)):
-    """The classroom's colour as TEXT on the cell it sits in.
-
-    A pastel chip is invisible as ink, and these name cells are themselves
-    tinted green or pink by the sheet. Simply darkening the chip to WCAG AA
-    (4.5:1) turned every classroom into near-black and lost the one thing the
-    colour is for -- telling them apart. So the hue is kept, the lightness
-    dropped and the saturation raised: a deep version of the same colour, held
-    to 3:1 (AA for bold text, which this is at 22pt).
-    """
-    fill = classroom_fill(name)
-    if not fill:
-        return None
-    import colorsys
-    h, l, sat = colorsys.rgb_to_hls(*[c / 255 for c in fill])
-    # Start from the chip's OWN lightness and go down only as far as it must.
-    # Flattening every classroom to one lightness made MJ (pale lavender) and
-    # Safiya (deep violet) the same ink, which is exactly the distinction the
-    # colour is there to make.
-    sat = max(sat, 0.50)
-    ink = fill
-    for _ in range(24):
-        ink = tuple(int(round(c * 255))
-                    for c in colorsys.hls_to_rgb(h, l, sat))
-        if _contrast(ink, on) >= 3.0 or l <= 0.08:
-            return ink
-        l -= 0.04
-    return ink
+def classroom_fill(name: str):
+    chip = classroom_chip(name)
+    return chip[0] if chip else None
 
 
 def classroom_key(name: str):
@@ -363,38 +348,43 @@ def render(recs: List[dict], title: str, out: Path,
             rules.append(y)
         for c, cw in zip(shown, widths):
             cell = r[c]
-            fill, ink = _rgb(cell["bg"]), None
+            # EVERY colour is the sheet's own (Megan 2026-11-30: "our text
+            # should match the colors on the OBCL as well for everything even
+            # the classroom trainer names"): the cell's effective background
+            # and text colour, conditional formatting included. Only the two
+            # dropdown chips come from the palette above, because the API
+            # never hands chip colours out.
+            fill, ink = _rgb(cell["bg"]), _rgb(cell.get("fg"), (0, 0, 0))
             if c == "Final Status":
                 fill, ink = STATUS_COLORS.get(cell["v"].strip().lower(),
-                                              (fill, None))
+                                              (fill, ink))
             elif c == "Classroom":
-                chip = classroom_fill(cell["v"])
+                chip = classroom_chip(cell["v"])
                 if chip:
-                    fill, ink = chip, _ink_for(chip)
+                    fill, ink = chip
             d.rectangle([x, y, x + cw, y + rh], fill=fill,
                         outline=(170, 170, 170))
-            if c in CHECKBOXES:
-                ticked = cell["v"].lower() in config.TRUTHY
+            v = cell["v"].strip()
+            is_box = c in CHECKBOXES and (not v or v.upper() in
+                                          ("TRUE", "FALSE"))
+            if is_box:
+                ticked = v.lower() in config.TRUTHY
                 s = 22
                 bx, by = x + cw / 2 - s / 2, y + rh / 2 - s / 2
-                if ticked:
-                    d.rectangle([bx, by, bx + s, by + s], fill=(56, 118, 29))
+                if cell.get("fg") is not None and ink == fill:
+                    pass        # the sheet's grey "doesn't apply": no box
+                elif ticked:
+                    d.rectangle([bx, by, bx + s, by + s], fill=ink)
                     d.line([bx + 5, by + 11, bx + 9, by + 16, bx + 17, by + 6],
                            fill="white", width=3)
                 else:
-                    d.rectangle([bx, by, bx + s, by + s], outline=(90, 90, 90),
+                    d.rectangle([bx, by, bx + s, by + s], outline=ink,
                                 width=2)
             else:
-                # The name carries its classroom's colour, so the groups
-                # read at a glance (Megan 2026-09-28). No classroom yet: the
-                # magenta the picture has always used.
-                color = ink
-                if color is None and c in ("Name", "Last Name"):
-                    color = (classroom_ink(r["Classroom"]["v"], fill)
-                             or (255, 0, 255))
-                color = color or "black"
+                # Text, in the cell's own colour -- including a word sitting
+                # in a checkbox column, like UID's green "RQ".
                 d.text((x + cw / 2, y + rh / 2), cell["v"], font=f,
-                       fill=color, anchor="mm")
+                       fill=ink, anchor="mm")
             x += cw
     # AFTER the cells: a rule drawn inside the loop is painted over by the
     # next row's own rectangle.
@@ -442,47 +432,113 @@ def split(recs: List[dict], lucy_new=()):
     return [(g, out[g]) for g in GROUPS]
 
 
+# THE TEXT'S ORDER, AND HOW EACH CAMPAIGN IS WRITTEN IN IT (Megan 2026-11-30,
+# her exact copy: "✅ 11/20 owner submitted For Spectrum / ✅ 5/20 owner
+# submitted For At&t"). Spectrum first.
+TEXT_ORDER = ("Spectrum", "AT&T")
+TEXT_NAME = {"Spectrum": "Spectrum", "AT&T": "At&t"}
+BOTH = "both"
+
+
+def _stack(parts: list, out: Path) -> Path:
+    """One PNG out of several, top to bottom, with a white gap -- so a line of
+    the text that covers both campaigns is ONE picture, while each campaign's
+    table keeps its own boxes."""
+    from PIL import Image
+    ims = [Image.open(p).convert("RGB") for p in parts]
+    gap = 24
+    W = max(i.width for i in ims)
+    H = sum(i.height for i in ims) + gap * (len(ims) - 1)
+    canvas = Image.new("RGB", (W, H), (255, 255, 255))
+    y = 0
+    for im in ims:
+        canvas.paste(im, (0, y))
+        y += im.height + gap
+    canvas.save(out)
+    for p in parts:
+        if Path(p) != Path(out):
+            try:
+                Path(p).unlink()
+            except Exception:                               # noqa: BLE001
+                pass
+    return out
+
+
 def draw_set(recs: List[dict], week: str, stamp: str, clock: str,
              lucy_new=()) -> list:
-    """Render one PNG per non-empty (group, campaign); returns
-    [(group, campaign, count, png)]. AT&T first, then Spectrum, inside each
-    group, each drawn with ITS campaign's boxes only. An empty one is
-    skipped, never drawn as a blank picture."""
+    """ONE PICTURE PER LINE OF THE TEXT (Megan 2026-11-30: "it should then have
+    4 images (1 for each outline)"):
+      1  Owner Submitted — Spectrum
+      2  Owner Submitted — AT&T
+      3  New Lucy Owner Submitted — both campaigns, stacked
+      4  Waiting on BG / Still Missing Checks — both campaigns, stacked
+    Each campaign's table is drawn with ITS campaign's boxes only; a stacked
+    picture is the two tables one above the other. Returns
+    [(group, campaign or BOTH, count, png)]. An empty one is skipped, never
+    drawn as a blank picture."""
+    groups = dict(split(recs, lucy_new))
     made, i = [], 0
-    for g, rows in split(recs, lucy_new):
-        for camp in CAMPAIGNS:
-            mine = [r for r in rows if campaign_of(r) == camp]
-            if not mine:
-                continue
+
+    def table(rows, g, camp, out):
+        return render(rows, f"{g} — {camp} ({len(rows)})  ·  New Starts "
+                            f"{week}  ·  {clock}", out,
+                      columns=columns_for(camp))
+
+    g0 = GROUPS[0]
+    for camp in TEXT_ORDER:
+        mine = [r for r in groups[g0] if campaign_of(r) == camp]
+        if mine:
             i += 1
-            png = render(mine, f"{g} — {camp} ({len(mine)})  ·  New Starts "
-                               f"{week}  ·  {clock}",
-                         SHOT_DIR / f"obcl_{stamp}_{i}.png",
-                         columns=columns_for(camp))
-            made.append((g, camp, len(mine), png))
+            made.append((g0, camp, len(mine),
+                         table(mine, g0, camp,
+                               SHOT_DIR / f"obcl_{stamp}_{i}.png")))
+    for g in GROUPS[1:]:
+        parts, n = [], 0
+        for camp in TEXT_ORDER:
+            mine = [r for r in groups[g] if campaign_of(r) == camp]
+            if mine:
+                n += len(mine)
+                parts.append(table(mine, g, camp, SHOT_DIR /
+                                   f"obcl_{stamp}_{i + 1}_{camp[:4]}.png"))
+        if parts:
+            i += 1
+            out = SHOT_DIR / f"obcl_{stamp}_{i}.png"
+            made.append((g, BOTH, n, _stack(parts, out) if len(parts) > 1
+                         else Path(parts[0]).rename(out)))
     return made
 
 
 def caption(made, failures=(), alerted: bool = False,
-            campaigns=("AT&T",)) -> str:
+            campaigns=("AT&T",), totals=None) -> str:
     """Megan 2026-11-30 — exactly this shape:
         OBCL update
-        ✅ 11 owner submitted for AT&T
-        ✅ 5 owner submitted for Spectrum
+        ✅ 11/20 owner submitted For Spectrum
+        ✅ 5/20 owner submitted For At&t
         ➡️ 6 New Lucy Owner Submitted          (this pass, both campaigns)
-        ⚠️ 47 waiting on BG / still missing checks
+        ⚠️ 47/53 waiting on BG / still missing checks   (of everyone)
         ❌ 1 need owner submit by hand: Jane Doe
-    One ✅ line per campaign on this week's chart (`campaigns`); a week with
-    no Spectrum class says nothing about Spectrum. (2026-09-22 shape before
-    that: one ✅ line for everyone.)"""
+    One ✅ line per campaign on this week's chart (`campaigns`), Spectrum
+    first; X/Y is submitted out of that campaign's people in the picture
+    (`totals`). A week with no Spectrum class says nothing about Spectrum."""
     def n(group, camp=None):
         return sum(k for g, c, k, _ in made
                    if g == group and (camp is None or c == camp))
+    totals = totals or {}
     out = ["OBCL update"]
-    out += [f"✅ {n(GROUPS[0], c)} owner submitted for {c}"
-            for c in CAMPAIGNS if c in campaigns]
+    for c in TEXT_ORDER:
+        if c in campaigns:
+            done = n(GROUPS[0], c)
+            of = totals.get(c)
+            out.append(f"✅ {done}/{of if of is not None else done} owner "
+                       f"submitted For {TEXT_NAME[c]}")
+    # The ⚠️ line carries a total too (Megan 2026-11-30: "⚠️ 47/53 waiting on
+    # BG / still missing checks ... so it shows a total"): out of EVERYONE in
+    # the pictures, both campaigns.
+    everyone = (sum(totals.values()) if totals
+                else n(GROUPS[0]) + n(GROUPS[2]))
     out += [f"➡️ {n(GROUPS[1])} New Lucy Owner Submitted",
-            f"⚠️ {n(GROUPS[2])} waiting on BG / still missing checks"]
+            f"⚠️ {n(GROUPS[2])}/{everyone} waiting on BG / still missing "
+            f"checks"]
     # SHORT (Megan 2026-09-22: "this text is way too long"): count + names only.
     # The reason lives in the alerts channel post, not here.
     if failures:
@@ -507,9 +563,12 @@ def after_pass(ws, values, *, live: bool, text: bool, failures=(),
     names = " ".join(m[-1].name for m in made)
     if made:  # the caption travels with the pictures, next to the first one
         present = {campaign_of(r) for r in recs}
+        totals = {c: sum(1 for r in recs if campaign_of(r) == c)
+                  for c in CAMPAIGNS}
         made[0][-1].with_suffix(".txt").write_text(
             caption(made, failures, alerted,
-                    campaigns=[c for c in CAMPAIGNS if c in present]))
+                    campaigns=[c for c in CAMPAIGNS if c in present],
+                    totals=totals))
     # A failed submit is part of what changed: fold it into the fingerprint,
     # so a NEW failure sends and the same one repeating next hour doesn't.
     recs = recs + [{"_submit_failures": sorted(failures)}] if failures else recs

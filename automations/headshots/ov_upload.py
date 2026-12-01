@@ -682,6 +682,31 @@ def _campaign_for(office_key: str = ""):
     return [want or HEADSHOT_CAMPAIGN]
 
 
+def _obcl_campaign(name: str):
+    """[campaign] for `name` off Alphalete's OBCL Campaign column, or None.
+
+    Megan 2026-11-30 (Stephanie Romero): "we need to read the campaign before
+    uploading the headshot". Her photo went up at 8:05 to RES-AT&T -- this
+    job's only campaign -- while she is a Spectrum rep, so Charter never got
+    it. A Spectrum row is uploaded under Charter, an AT&T (or blank) row under
+    RES-AT&T. None -- not on the OBCL, two rows that disagree, or the sheet
+    unreadable -- leaves the old behaviour alone."""
+    try:
+        from automations.digi_docs import namematch
+        from automations.obcl_ov_sweep import config as swc
+        from automations.obcl_ov_sweep import run as sw
+        from automations.obcl_ov_sweep import sweep as swp
+        _ws, values = sw._open_tab_alphalete("")
+        want = namematch.norm(name)
+        kinds = {p.charter for p in swp.people(values)
+                 if namematch.norm(p.name) == want}
+    except Exception:                                       # noqa: BLE001
+        return None
+    if len(kinds) != 1:
+        return None
+    return [swc.CHARTER_CAMPAIGN if kinds.pop() else HEADSHOT_CAMPAIGN]
+
+
 def find_rep(page, name: str, *, verbose: bool = True, campaigns=None,
              rqst: str | None = None, then_rest: bool = False,
              employee_id: str | None = None, why: dict | None = None):
@@ -899,11 +924,14 @@ def upload(name: str, photo: Path | None, *, dry_run: bool = True,
     already on file and whatever this run produces.
     """
     from automations.shared.tableau_patchright import ownerville_session
+    campaigns = _obcl_campaign(name)
+    if verbose and campaigns:
+        print(f"  {name}: OBCL says {campaigns[0]} — uploading there only")
     with ownerville_session(headless=headless, verbose=verbose,
                             profile_dir=PROFILE_DIR) as page:
         return upload_on_page(page, name, photo, dry_run=dry_run,
                               verbose=verbose, replace=replace,
-                              employee_id=employee_id)
+                              employee_id=employee_id, campaigns=campaigns)
 
 
 def plain_named(photo: Path) -> Path:
@@ -929,16 +957,22 @@ def upload_on_page(page, name: str, photo: Path | None, *,
                    dry_run: bool = True, verbose: bool = True,
                    replace: bool = False, rqst: str | None = None,
                    office_key: str = "",
-                   employee_id: str | None = None) -> dict:
+                   employee_id: str | None = None,
+                   campaigns: list | None = None) -> dict:
     """upload(), on a page that is already signed in to OwnerVille.
+
+    `campaigns` (from the OBCL, see _obcl_campaign) pins the search to that
+    campaign ONLY: a Spectrum rep not yet on Charter must come back not_found,
+    never fall through to RES-AT&T and land there.
 
     Split out so an ICD's own computer can run the SAME click-path with its
     own login (icd_alerts/headshot_jobs.py) -- one uploader, not a copy: a
     fix here reaches every office machine on its next self-update."""
     why: dict = {}
     row, campaign, matched = find_rep(page, name, verbose=verbose,
-                                      rqst=rqst, then_rest=True,
-                                      campaigns=_campaign_for(office_key),
+                                      rqst=rqst, then_rest=campaigns is None,
+                                      campaigns=(campaigns
+                                                 or _campaign_for(office_key)),
                                       employee_id=employee_id, why=why)
     if row is None and why.get("ambiguous"):
         # Two profiles carry this name -- a person picks (see find_rep).

@@ -32,28 +32,77 @@ class Grouping(unittest.TestCase):
 
 
 class Colours(unittest.TestCase):
-    def test_chip_fill_matches_the_sheet(self):
-        self.assertEqual(sn.classroom_fill("Willie"), (53, 113, 78))
-        self.assertEqual(sn.classroom_fill("aimee"), (251, 230, 168))
+    """Megan 2026-11-30: "our text should match the colors on the OBCL as
+    well for everything even the classroom trainer names"."""
 
-    def test_dark_chips_get_white_text_pastels_black(self):
-        self.assertEqual(sn._ink_for(sn.classroom_fill("Safiya")),
-                         (255, 255, 255))
-        self.assertEqual(sn._ink_for(sn.classroom_fill("Aimee")), (0, 0, 0))
+    def test_chips_are_the_sheets_sampled_pixels(self):
+        self.assertEqual(sn.classroom_chip("Willie"),
+                         ((17, 115, 75), (255, 255, 255)))
+        self.assertEqual(sn.classroom_chip("marchetti"),
+                         ((10, 83, 168), (191, 224, 246)))
+        self.assertEqual(sn.classroom_fill("Tiffani"), (247, 26, 155))
 
-    def test_name_ink_is_readable_on_the_tinted_cell(self):
-        # The name cells are themselves green/pink; a raw pastel chip as ink
-        # is invisible on them.
-        for room in sn.CLASSROOM_COLORS:
-            for fill in ((255, 255, 255), (217, 234, 211), (244, 204, 204)):
-                ink = sn.classroom_ink(room, fill)
-                self.assertGreaterEqual(
-                    sn._contrast(ink, fill), 3.0,
-                    f"{room} on {fill} is too faint: {ink}")
+    def test_every_classroom_on_the_dropdown_has_a_chip(self):
+        # The 11.30 tab's Classroom dropdown list, plus Raf on a row.
+        for room in ("Al", "Bas", "Tiffani", "Drew", "JD", "MJ", "Safiya",
+                     "Willie", "Marchetti", "Raf"):
+            self.assertIsNotNone(sn.classroom_chip(room), room)
 
     def test_unknown_classroom_draws_plain(self):
+        self.assertIsNone(sn.classroom_chip("Someone New"))
         self.assertIsNone(sn.classroom_fill("Someone New"))
-        self.assertIsNone(sn.classroom_ink("Someone New"))
+
+
+class Drawn(unittest.TestCase):
+    """Render one row and read the pixels back."""
+
+    def _draw(self, cells, cols=None):
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+        cols = cols or ["Name", "Classroom", "UID Request", "Digi Docs",
+                        "Headshot Photo"]
+        r = {c: {"v": "", "bg": None, "fg": None} for c in sn.READ}
+        r.update(cells)
+        out = Path(tempfile.mkdtemp()) / "t.png"
+        sn.render([r], "t", out, columns=cols)
+        im = Image.open(out).convert("RGB")
+        return im, im.getcolors(im.width * im.height)
+
+    def _has(self, colours, rgb):
+        return any(c == rgb for _, c in colours)
+
+    def test_name_uses_the_sheets_own_text_colour(self):
+        _, colours = self._draw({"Name": {"v": "Amar", "bg": (1, 1, 1),
+                                          "fg": (1, 0, 1)}})
+        self.assertTrue(self._has(colours, (255, 0, 255)))   # magenta
+
+    def test_rq_is_green_text_not_an_empty_box(self):
+        green = (0.22, 0.463, 0.114)
+        _, colours = self._draw({"UID Request": {
+            "v": "RQ", "bg": (0.851, 0.918, 0.827), "fg": green}})
+        self.assertTrue(self._has(colours, sn._rgb(green)))
+
+    def test_open_box_is_drawn_in_the_sheets_red(self):
+        _, colours = self._draw({"Digi Docs": {
+            "v": "FALSE", "bg": (1, 1, 1), "fg": (0.8, 0, 0)}})
+        self.assertTrue(self._has(colours, (204, 0, 0)))
+
+    def test_greyed_out_box_draws_no_box(self):
+        grey = (0.4, 0.4, 0.4)
+        im, _ = self._draw({"Headshot Photo": {"v": "TRUE", "bg": grey,
+                                                "fg": grey}},
+                           cols=["Headshot Photo"])
+        # The one data cell, inside its border: grey and nothing else -- the
+        # sheet hides the box there (no white tick), so the picture does too.
+        cell = im.crop((3, im.height - 37, im.width - 3, im.height - 3))
+        self.assertEqual({c for _, c in cell.getcolors()},
+                         {sn._rgb(grey)})
+
+    def test_classroom_chip_text_colour(self):
+        _, colours = self._draw({"Classroom": {"v": "Marchetti", "bg": None,
+                                               "fg": None}})
+        self.assertTrue(self._has(colours, (10, 83, 168)))
 
 
 if __name__ == "__main__":

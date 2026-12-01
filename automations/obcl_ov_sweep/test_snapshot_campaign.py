@@ -19,29 +19,52 @@ def _rec(name, campaign, owner_submit="FALSE"):
     return r
 
 
+class WhoIsCounted(unittest.TestCase):
+    def test_a_blank_location_still_counts(self):
+        # Keiri Diaz, 11/30: Owner submitted, Location blank -> was left out,
+        # so the text said 31 Spectrum where the sheet has 32.
+        self.assertTrue(sn.included({"Final Status": "Owner submitted",
+                                     "Location": ""}))
+
+    def test_quit_and_blank_status_stay_out(self):
+        self.assertFalse(sn.included({"Final Status": "Quit during CR",
+                                      "Location": "McKinney"}))
+        self.assertFalse(sn.included({"Final Status": "", "Location": "Plano"}))
+
+
 class Caption(unittest.TestCase):
     def test_megans_shape_with_both_campaigns(self):
+        # Megan 2026-11-30, her exact copy: X/Y per campaign, Spectrum first.
         G = sn.GROUPS
-        made = [(G[0], "AT&T", 11, None), (G[0], "Spectrum", 5, None),
-                (G[1], "AT&T", 4, None), (G[1], "Spectrum", 2, None),
-                (G[2], "AT&T", 40, None), (G[2], "Spectrum", 7, None)]
+        # The ⚠️ line is out of EVERYONE ("47/53 ... so it shows a total").
+        made = [(G[0], "Spectrum", 11, None), (G[0], "AT&T", 5, None),
+                (G[1], sn.BOTH, 6, None), (G[2], sn.BOTH, 37, None)]
         self.assertEqual(
-            sn.caption(made, campaigns=["AT&T", "Spectrum"]),
+            sn.caption(made, campaigns=["AT&T", "Spectrum"],
+                       totals={"Spectrum": 30, "AT&T": 23}),
             "OBCL update\n"
-            "✅ 11 owner submitted for AT&T\n"
-            "✅ 5 owner submitted for Spectrum\n"
+            "✅ 11/30 owner submitted For Spectrum\n"
+            "✅ 5/23 owner submitted For At&t\n"
             "➡️ 6 New Lucy Owner Submitted\n"
-            "⚠️ 47 waiting on BG / still missing checks")
+            "⚠️ 37/53 waiting on BG / still missing checks")
+
+    def test_waiting_total_without_totals_is_everyone_drawn(self):
+        G = sn.GROUPS
+        made = [(G[0], "AT&T", 4, None), (G[2], sn.BOTH, 9, None)]
+        self.assertIn("⚠️ 9/13 waiting on BG", sn.caption(made))
 
     def test_a_spectrum_class_with_nobody_submitted_still_says_zero(self):
         made = [(sn.GROUPS[0], "AT&T", 3, None),
-                (sn.GROUPS[2], "Spectrum", 9, None)]
-        cap = sn.caption(made, campaigns=["AT&T", "Spectrum"])
-        self.assertIn("✅ 0 owner submitted for Spectrum", cap)
+                (sn.GROUPS[2], sn.BOTH, 9, None)]
+        cap = sn.caption(made, campaigns=["AT&T", "Spectrum"],
+                         totals={"AT&T": 5, "Spectrum": 7})
+        self.assertIn("✅ 0/7 owner submitted For Spectrum", cap)
 
     def test_an_att_only_week_says_nothing_about_spectrum(self):
-        cap = sn.caption([(sn.GROUPS[0], "AT&T", 3, None)])
+        cap = sn.caption([(sn.GROUPS[0], "AT&T", 3, None)],
+                         totals={"AT&T": 4})
         self.assertNotIn("Spectrum", cap)
+        self.assertIn("✅ 3/4 owner submitted For At&t", cap)
 
 
 class Campaign(unittest.TestCase):
@@ -66,26 +89,34 @@ class Campaign(unittest.TestCase):
 
 
 class Pictures(unittest.TestCase):
-    def test_one_picture_per_group_and_campaign_with_its_own_columns(self):
+    def test_four_pictures_one_per_line_of_the_text(self):
+        # Megan 2026-11-30: "4 images (1 for each outline)".
         recs = [_rec("Ann", "AT&T", "TRUE"), _rec("Bo", "Spectrum", "TRUE"),
-                _rec("Cy", "Spectrum"), _rec("Di", "")]
-        drawn = []
+                _rec("Cy", "Spectrum"), _rec("Di", ""),
+                _rec("Ed", "Spectrum", "TRUE")]
+        drawn, stacked = [], []
 
         def fake(rows, title, out, columns=None):
             drawn.append((title.split("  ·")[0], [r["Name"]["v"] for r in rows],
                           columns))
             return Path(out)
 
-        with mock.patch.object(sn, "render", side_effect=fake):
-            made = sn.draw_set(recs, "11/30/2026", "stamp", "7:00 PM")
+        with mock.patch.object(sn, "render", side_effect=fake), \
+                mock.patch.object(sn, "_stack",
+                                  side_effect=lambda parts, out:
+                                  stacked.append(len(parts)) or out), \
+                mock.patch.object(Path, "rename", lambda self, t: Path(t)):
+            made = sn.draw_set(recs, "11/30/2026", "stamp", "7:00 PM",
+                               lucy_new=["Ed X"])
         self.assertEqual([(g, c, n) for g, c, n, _ in made], [
-            (sn.GROUPS[0], "AT&T", 1), (sn.GROUPS[0], "Spectrum", 1),
-            (sn.GROUPS[2], "AT&T", 1), (sn.GROUPS[2], "Spectrum", 1)])
-        self.assertEqual(drawn[1][1], ["Bo"])
-        self.assertEqual(drawn[1][2], sn.SPECTRUM_COLUMNS)
-        self.assertEqual(drawn[2][1], ["Di"])           # blank = AT&T
-        self.assertEqual(drawn[2][2], sn.COLUMNS)
-        self.assertTrue(drawn[0][0].startswith("Owner Submitted — AT&T (1)"))
+            (sn.GROUPS[0], "Spectrum", 2), (sn.GROUPS[0], "AT&T", 1),
+            (sn.GROUPS[1], sn.BOTH, 1), (sn.GROUPS[2], sn.BOTH, 2)])
+        # Spectrum's table drawn with Spectrum's boxes, AT&T's with AT&T's
+        self.assertEqual(drawn[0][2], sn.SPECTRUM_COLUMNS)
+        self.assertEqual(drawn[1][2], sn.COLUMNS)
+        # the waiting picture is two tables (Cy on Spectrum, Di on AT&T) stacked
+        self.assertEqual(stacked, [2])
+        self.assertEqual(len({str(p) for *_, p in made}), 4)
 
 
 if __name__ == "__main__":

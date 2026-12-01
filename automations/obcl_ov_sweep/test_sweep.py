@@ -396,7 +396,7 @@ class FailureCaption(unittest.TestCase):
                           alerted=True)
         self.assertIn("❌ 1 need owner submit by hand: Jane Doe "
                       "(Eve & Megan notified)", told)
-        self.assertTrue(cap.startswith("OBCL update\n✅ 21 owner submitted for AT&T\n"
+        self.assertTrue(cap.startswith("OBCL update\n✅ 21/21 owner submitted For At&t\n"
                                        "➡️ 4 New Lucy Owner Submitted"))
 
     def test_lucy_new_are_counted_in_owner_submitted_too(self):
