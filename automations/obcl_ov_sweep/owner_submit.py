@@ -43,6 +43,17 @@ REQUIRED = ("LOGIN CREATED", "ONBOARDING DOCUMENTS", "BACKGROUND CHECK",
             "2024 CONSENT DECREE MANUAL", "UPLOAD DOCUMENTS",
             "AT&T UID REQUEST", "SERVICE")
 OTHER_SECTIONS = ("OWNER SUBMIT", "BADGE", "SARA PLUS", "SUPPLEMENT")
+# CHARTER (Spectrum) HAS ITS OWN CHECKLIST (Megan 2026-11-30: "we need to make
+# sure you can owner submit the charter people"). Read off the Charter
+# Communications D2D - SCI Set Status modal that night -- see
+# resources/charter-onboarding-map.md. Badge comes AFTER the submit, exactly as
+# on AT&T, and none of AT&T's sections (Login Created, Drug Test, the six
+# courses, UID, Service) exist there.
+CHARTER_REQUIRED = ("4B COMPLIANCE", "BACKGROUND CHECK", "UPLOAD DOCUMENTS",
+                    "PHONE VERIFY", "EMAIL VERIFY", "CHARTER COMMUNICATIONS",
+                    "DATA SECURITY AND INTEGRITY TRAINING")
+_KNOWN_SECTIONS = tuple(dict.fromkeys(REQUIRED + CHARTER_REQUIRED
+                                      + OTHER_SECTIONS))
 # "NOT SUBMITTED" is Owner Submit's own wording for "nobody has submitted yet".
 STATES = ("COMPLETED", "REQUIRED ACTION", "PENDING", "REVIEW IN PROGRESS",
           "OPTIONAL", "APPROVED", "DENIED", "REJECTED", "IN PROGRESS",
@@ -53,7 +64,7 @@ def _section(line: str):
     """The known section this line names, or None. Prefix match so the dash in
     "AT&T COMPLIANCE – 2023" and the "/SPI" tail can't miss."""
     up = " ".join((line or "").upper().split())
-    for known in REQUIRED + OTHER_SECTIONS:
+    for known in _KNOWN_SECTIONS:
         if up.startswith(known):
             return known
     return None
@@ -87,11 +98,12 @@ def section_states(modal, states: tuple = STATES) -> dict:
     return out
 
 
-def blockers(states: dict) -> list:
+def blockers(states: dict, required: tuple = REQUIRED) -> list:
     """Required sections that don't read COMPLETED — including any the modal
-    never showed, which is not the same as done."""
+    never showed, which is not the same as done. `required` is the campaign's
+    own list: AT&T's by default, CHARTER_REQUIRED for a Spectrum rep."""
     out = []
-    for sec in REQUIRED:
+    for sec in required:
         got = states.get(sec)
         if got != "COMPLETED":
             out.append(f"{sec}={got or 'not shown'}")
@@ -311,7 +323,7 @@ def _tick(lab, box) -> bool:
 
 
 def submit_one(page, name: str, *, dry_run: bool = True,
-               campaign: str = "") -> tuple:
+               campaign: str = "", required: tuple = REQUIRED) -> tuple:
     """(outcome, detail). outcome: 'submitted' | 'would submit' | 'already' |
     'refused'. Only 'submitted' and 'already' mean OwnerVille shows it done.
 
@@ -330,18 +342,33 @@ def submit_one(page, name: str, *, dry_run: bool = True,
     os_state = st.get("OWNER SUBMIT", "")
     if os_state in SUBMITTED_STATES:
         return "already", f"{matched}: Owner Submit already {os_state}"
-    bad = blockers(st)
+    # REJECTED IS A PERSON'S JOB, NEVER A RESUBMIT (Charter rejected Yashica
+    # Brown 2026-11 for a missing "Telecom D2D - Commission Grid" document).
+    # The box then reads "Resubmit"; ticking it again without fixing what the
+    # campaign asked for is the same attestation over the same gap.
+    if os_state in ("REJECTED", "DENIED"):
+        note = ""
+        try:
+            txt = " ".join((modal.inner_text() or "").split())
+            i = txt.lower().find("resubmit note")
+            note = (" — " + txt[i:i + 160]) if i >= 0 else ""
+        except Exception:                                   # noqa: BLE001
+            pass
+        return "refused", f"{matched}: Owner Submit was {os_state}{note} " \
+                          f"— a person has to fix it and resubmit"
+    bad = blockers(st, required)
     service_caught_up = False
     # SERVICE IS OURS TO FINISH, and only SERVICE. If it is the one thing in
     # the way, pick it, save, and read the page again -- a sweep that refused
     # on a radio nobody has to think about is a sweep that leaves people
     # unsubmitted for days (Megan, 2026-11-16).
-    if bad and all(b.startswith("%s=" % SERVICE_SECTION) for b in bad) \
+    if bad and SERVICE_SECTION in required \
+            and all(b.startswith("%s=" % SERVICE_SECTION) for b in bad) \
             and not dry_run:
         fixed = _complete_service(page, modal, name, campaign=campaign)
         if fixed is not None:
             st, modal = fixed
-            bad = blockers(st)
+            bad = blockers(st, required)
             # SAY IT, EVERY TIME. SERVICE belongs to the digi docs SEND
             # (Megan, 2026-11-16: "when we send the digi docs is when the
             # service is supposed to be checked"); this is a catch-up for
@@ -404,3 +431,85 @@ def submit_one(page, name: str, *, dry_run: bool = True,
         return "submitted", f"{matched}: Owner Submit now {after}{note}"
     return "refused", f"{matched}: saved, but Owner Submit reads " \
                       f"{after or 'nothing'} — CHECK BY HAND"
+
+
+# CHARTER PHONE + EMAIL VERIFY ARE OURS TO TICK (Megan 2026-11-30: "for
+# spectrum - we need to go in and check the verify phone and verify email -
+# they are directly pulled from their resume so they are correct"). Each
+# section holds the number/address OwnerVille already has and one "Verified"
+# checkbox. Ticked only when the field beside it is filled in -- an empty
+# number is nothing to verify.
+VERIFY_BOXES = (("PHONE VERIFY", "#rep_phone_verify_val"),
+                ("EMAIL VERIFY", "#rep_email_verify_val"))
+
+
+def _section_heading(modal, section: str):
+    try:
+        return modal.locator("a").filter(
+            has_text=__import__("re").compile(
+                r"^\s*" + section.title(), __import__("re").I)).first
+    except Exception:                                       # noqa: BLE001
+        return None
+
+
+def verify_contact(page, name: str, *, campaign: str,
+                   dry_run: bool = True) -> tuple:
+    """(outcome, detail): 'verified' | 'would verify' | 'already' | 'refused'.
+
+    Opens the rep's Charter Set Status, ticks Phone Verify and Email Verify's
+    "Verified" boxes where the field holds a value and the box is not ticked,
+    saves, and confirms on a fresh open that both sections read COMPLETED."""
+    try:
+        modal, matched = ov.open_set_status(page, name, verbose=False,
+                                           campaign=campaign)
+    except Exception as e:                                  # noqa: BLE001
+        return "refused", f"could not open {name}: {type(e).__name__}: {e}"
+    st = section_states(modal)
+    todo = [(sec, sel) for sec, sel in VERIFY_BOXES
+            if st.get(sec) != "COMPLETED"]
+    if not todo:
+        return "already", f"{matched}: phone and email already verified"
+    ticked = []
+    for sec, sel in todo:
+        box = modal.locator(sel).first
+        if not box.count():
+            return "refused", f"{matched}: no Verified box in {sec}"
+        if not _shown(box):
+            head = _section_heading(modal, sec)
+            if head is not None and head.count():
+                head.click(timeout=6000)
+                page.wait_for_timeout(800)
+        field = box.locator("xpath=ancestor::*[.//input[@type='text' or "
+                            "@type='email' or @type='tel']][1]"
+                            "//input[@type='text' or @type='email' or "
+                            "@type='tel']").first
+        try:
+            value = (field.input_value(timeout=3000) or "").strip()
+        except Exception:                                   # noqa: BLE001
+            value = ""
+        if not value:
+            return "refused", f"{matched}: {sec} has no value to verify"
+        if dry_run:
+            ticked.append(sec)
+            continue
+        if not _checked(box):
+            lab = modal.locator(f"label[for='{sel[1:]}']").first
+            if not _tick(lab if lab.count() else box, box):
+                return "refused", f"{matched}: {sec} box would not tick"
+        ticked.append(sec)
+    if dry_run:
+        return "would verify", f"{matched}: would tick {', '.join(ticked)}"
+    try:
+        ov._click_any(modal, "Save Changes", page=page)
+        page.wait_for_timeout(3000)
+        modal2, _ = ov.open_set_status(page, name, verbose=False,
+                                       campaign=campaign)
+        st2 = section_states(modal2)
+    except Exception as e:                                  # noqa: BLE001
+        return "refused", f"{matched}: verify save/confirm failed " \
+                          f"({type(e).__name__}) — CHECK BY HAND"
+    left = [sec for sec, _ in VERIFY_BOXES if st2.get(sec) != "COMPLETED"]
+    if left:
+        return "refused", f"{matched}: saved, but {', '.join(left)} not " \
+                          f"COMPLETED — CHECK BY HAND"
+    return "verified", f"{matched}: {', '.join(ticked)} now COMPLETED"

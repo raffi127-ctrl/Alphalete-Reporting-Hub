@@ -33,6 +33,15 @@ class Candidate:
     # INFORMATIONAL ONLY -- never gates a send. True once the chart's date has
     # passed with no status and no location against their name.
     no_show: bool = False
+    # The chart's "Campaign" cell (AT&T / Spectrum), and whether the chart has
+    # that column at all. See config.campaign_kind for what each answer does.
+    campaign: str = ""
+    campaign_col: int = 0
+
+    @property
+    def campaign_kind(self) -> str:
+        return config.campaign_kind(self.campaign,
+                                    has_column=bool(self.campaign_col))
 
     @property
     def name(self) -> str:
@@ -130,6 +139,10 @@ def candidates(values: List[List[str]], tab_name: str,
             if st is not None:
                 c.start_col = st + 1
                 c.start_time = _bir._cell(row, st)
+            cp = _bir._col(header, config.COL_CAMPAIGN)
+            if cp is not None:
+                c.campaign_col = cp + 1
+                c.campaign = _bir._cell(row, cp)
         if day_one_passed and not _showed_up(p.final_status, c.location):
             c.no_show = True
         out.append(c)

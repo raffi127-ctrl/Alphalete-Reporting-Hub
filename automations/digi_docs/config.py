@@ -23,6 +23,36 @@ COL_DIGI_DOCS = "Digi Docs"
 # once the chart's date has passed, means nobody ever saw them.
 COL_LOCATION = "Location"
 
+# --- Which campaign each new start is on: the OBCL decides --------------
+# Megan 2026-11-30: "before sending out digi docs, we need to check the OBCL
+# to make sure they get added under the correct campaign" -- and "charter
+# doesn't get digi docs". Every row on the tab carries a Campaign picker
+# (AT&T or Spectrum) since that night. So, per person:
+#   AT&T      -> added under RES-AT&T and sent the bundle, exactly as before
+#   Spectrum  -> added under the Charter campaign, and NO bundle at all
+#   blank /   -> HELD: not added anywhere, nothing sent, and said out loud.
+#   anything     Adding is itself a send (it mails that campaign's onboarding
+#   else         email) and a bundle generated on the wrong campaign cannot
+#                be regenerated, so a guess is the one thing this must not do.
+# A chart with NO Campaign column (an ICD office's board, an old tab) is all
+# AT&T, the way every chart was before the column existed.
+COL_CAMPAIGN = "Campaign"
+SPECTRUM_CAMPAIGN = "Charter Communications D2D - SCI"     # OwnerVille bid 316
+
+
+def campaign_kind(cell: str, *, has_column: bool = True) -> str:
+    """'att', 'spectrum', 'blank' or 'other' for one OBCL Campaign cell."""
+    if not has_column:
+        return "att"
+    v = " ".join((cell or "").split()).lower()
+    if not v:
+        return "blank"
+    if v.startswith(("spectrum", "charter")):
+        return "spectrum"
+    if v.replace(" ", "").startswith(("at&t", "att", "res-at&t")):
+        return "att"
+    return "other"
+
 # --- Day-1 no-show: DETECTED, NOT A SEND GATE ----------------------------
 # Megan 2026-08-25: "if they haven't been marked as showed up or a location
 # entered by the date on the chart that means they no showed to day 1" -- and

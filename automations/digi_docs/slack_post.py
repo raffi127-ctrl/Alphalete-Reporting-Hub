@@ -307,7 +307,7 @@ def headline_and_need(line: str):
 
 
 def post_add_summary(ready: int, total: int, failed: List[str], *,
-                     dry_run: bool = True) -> bool:
+                     dry_run: bool = True, spectrum: int = 0) -> bool:
     """One line at the end of the 10:30 pass: how many are in OwnerVille, and
     when their documents go.
 
@@ -331,6 +331,12 @@ def post_add_summary(ready: int, total: int, failed: List[str], *,
     head = f"*{HEADER} — {ready}/{total} in OwnerVille*"
     lines = [head,
              "Their documents go out 30 minutes before each start time."]
+    # SPECTRUM IS IN THE COUNT BUT GETS NO BUNDLE (Megan 2026-11-30: "charter
+    # doesn't get digi docs"). Without this line "48/48 ... their documents go
+    # out" would promise Spectrum reps a bundle that is never coming.
+    if spectrum:
+        lines.append(f"{spectrum} of them are Spectrum: added under Charter, "
+                     f"no Digi Docs.")
     if failed:
         lines.append(f"\n*Could not add* ({len(failed)}):")
         lines += [f"   • {f}" for f in failed]

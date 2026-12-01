@@ -17,6 +17,7 @@ class Person:
     final_status: str = ""
     cols: Dict[str, int] = field(default_factory=dict)   # label -> 1-indexed
     ticked: Dict[str, bool] = field(default_factory=dict)
+    cell_text: Dict[str, str] = field(default_factory=dict)  # raw, per mapped col
     bg_status: str = ""
     blue_ink: bool = False
     location: object = None                    # None = chart has no Location col
@@ -95,6 +96,7 @@ def people(values: List[List[str]]) -> List[Person]:
                 first=first, last=last, row=r, final_status=cell(fs),
                 cols=mapped,
                 ticked={c: _truthy(cell(i)) for c, i in mapped.items()},
+                cell_text={c: cell(i) for c, i in mapped.items()},
                 bg_status=cell(bg), blue_ink=_truthy(cell(bi)),
                 location=cell(lo) if lo else None, chart_date=cdate, status_col=fs or 0,
                 classroom=cell(cr), charter=_charter(cdate, cell(cr),
@@ -132,10 +134,23 @@ def no_show(p: Person, today=None) -> bool:
 
 def to_check(everyone: List[Person]) -> List[Person]:
     """People worth an OwnerVille lookup: something still open, not gone,
-    not already owner-submitted."""
+    not already owner-submitted -- UNLESS the Owner Submit box or the UID box
+    is still open.
+
+    WHY THE EXCEPTION (Megan 2026-11-30, Heather Calisto): Final Status read
+    "Owner submitted" (set by hand) while the Owner Submit box sat unticked and
+    red, and her UID read Requested in OwnerVille with nothing on the OBCL --
+    because a Final Status of "Owner submitted" meant she was never looked up
+    again. The UID comes back from AT&T days AFTER the submit, so it can only
+    turn green on a lookup that still happens. The 2026-09-21 "waste of time"
+    was a 20-second search box per person; since 2026-11-21 the whole roster
+    comes in one request, so asking costs nothing."""
     return [p for p in everyone
             if p.open_columns and not _gone(p.final_status)
-            and not owner_submitted(p) and not no_show(p)]
+            and not no_show(p)
+            and (not owner_submitted(p)
+                 or any(c in p.open_columns
+                        for c in ("Owner Submit", UID_COL)))]
 
 
 def earned(p: Person, done: Dict[str, object]) -> List[str]:
@@ -143,9 +158,31 @@ def earned(p: Person, done: Dict[str, object]) -> List[str]:
 
     Only a literal True ticks — False (not done) and None (header missing,
     so unread) both leave the box alone. Already-ticked columns are never
-    returned, and nothing here ever un-ticks.
+    returned, and nothing here ever un-ticks. A UID that is only "Requested"
+    is NOT a tick -- see uid_requested: it shows as a green RQ instead.
     """
     return [c for c in p.open_columns if done.get(c) is True]
+
+
+UID_COL = "UID Request"
+
+
+def uid_requested(p: Person, done: Dict[str, object]) -> bool:
+    """Should this row's UID Request cell read "RQ" (painted green)?
+
+    Megan 2026-11-30 (Heather Calisto): "it should be an orange RQ if
+    requested, then go to a green check if passed" -- and later that night,
+    "make the RQ in UID the same green color so we can see the red unsent more
+    easily". So RQ is painted DONE green; only a box nobody has started is red. OwnerVille's "Requested"
+    means the rep sent the form and AT&T has not answered with a UID yet
+    (ov_table.uid_cell). So: Requested -> the cell holds the TEXT "RQ", painted
+    green; the UID number arriving -> `earned` ticks it TRUE and it paints
+    green like every other done box. Never over a tick, never on a column this
+    row skips (Spectrum), and not rewritten when it already says RQ."""
+    from automations.obcl_ov_sweep import ov_table
+    return (UID_COL in p.open_columns
+            and done.get(UID_COL) == ov_table.UID_REQUESTED
+            and (p.cell_text.get(UID_COL, "") or "").strip().upper() != "RQ")
 
 
 def stale_ticks(p: Person, done: Dict[str, object]) -> List[str]:
@@ -208,7 +245,7 @@ def sheet_bg_pending(p: Person) -> bool:
 
 
 def paint_plan(everyone: List[Person], ticked_now=(), ready_rows=(),
-               bg_pending_rows=(), sheet_only: bool = False):
+               bg_pending_rows=(), sheet_only: bool = False, rq_rows=()):
     """[(person, column, colour)] for EVERY sweep column of every active
     person — not only the boxes this pass ticked (Megan 2026-09-21: hand-ticked
     boxes were left white). Ticked (before or now) = GREEN; Owner Submit ready
@@ -218,6 +255,7 @@ def paint_plan(everyone: List[Person], ticked_now=(), ready_rows=(),
     now = set(ticked_now)
     ready = set(ready_rows)
     bg_wait = set(bg_pending_rows)
+    rq = set(rq_rows)
     out = []
     for p in everyone:
         if _gone(p.final_status) or no_show(p):
@@ -227,6 +265,11 @@ def paint_plan(everyone: List[Person], ticked_now=(), ready_rows=(),
                 continue
             if p.ticked.get(c) or (p.row, c) in now:
                 out.append((p, c, config.DONE_GREEN))
+            elif c == UID_COL and (p.row in rq or (p.cell_text.get(c, "")
+                                                  or "").strip().upper() == "RQ"):
+                # Requested, no UID back from AT&T yet: green RQ (Megan
+                # 2026-11-30). The number arriving ticks it -> green above.
+                out.append((p, c, config.UID_RQ_GREEN))
             elif p.charter and c in config.CHARTER_NA:
                 # Charter rep: an AT&T-only box does not apply (config note).
                 out.append((p, c, config.NOT_APPLICABLE_GREY))

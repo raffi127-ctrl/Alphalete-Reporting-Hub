@@ -1,0 +1,98 @@
+"""The OBCL's Campaign cell decides who is added where, and who gets a bundle.
+
+Megan 2026-11-30: "before sending out digi docs, we need to check the OBCL to
+make sure they get added under the correct campaign" / "charter doesn't get
+digi docs".
+
+Run:  PYTHONPATH=. .venv/bin/python -m unittest \
+          automations.digi_docs.test_campaign_split
+"""
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+import types
+import unittest
+
+from automations.digi_docs import config, roster, run
+from automations.digi_docs.office_config import Bundle
+
+HEADER = ["#", "2ND Round Interviewer", "Start Time", "Name", "Last Name",
+          "Classroom", "Campaign", "Contact Added", "Email", "Phone",
+          "Location", "Final Status", "BG Status", "Digi Docs",
+          "Onboarding Quizzes", "Blue Ink", "Headshot Photo"]
+
+
+def _row(n, first, last, campaign):
+    r = [""] * len(HEADER)
+    r[0], r[2], r[3], r[4], r[6] = str(n), "10:00", first, last, campaign
+    r[8] = f"{first.lower()}@example.com"
+    r[10], r[11], r[12], r[13] = "Frisco", "Showed Up To CR", "Passed", "FALSE"
+    return r
+
+
+def _tab(rows, with_campaign=True):
+    hdr = list(HEADER)
+    if not with_campaign:
+        hdr[6] = "Spare"
+    return [["11/30/2026"], hdr] + rows
+
+
+class CampaignKind(unittest.TestCase):
+    def test_cells(self):
+        k = config.campaign_kind
+        self.assertEqual(k("AT&T"), "att")
+        self.assertEqual(k(" at&t "), "att")
+        self.assertEqual(k("Spectrum"), "spectrum")
+        self.assertEqual(k("Charter"), "spectrum")
+        self.assertEqual(k(""), "blank")
+        self.assertEqual(k("Water"), "other")
+
+    def test_no_column_is_att_as_before(self):
+        self.assertEqual(config.campaign_kind("", has_column=False), "att")
+
+
+class RosterReadsCampaign(unittest.TestCase):
+    def test_each_person_carries_their_cell(self):
+        vals = _tab([_row(1, "Ann", "Att", "AT&T"),
+                     _row(2, "Sam", "Spec", "Spectrum"),
+                     _row(3, "Bea", "Blank", "")])
+        cands = {c.name: c for c in roster.candidates(
+            vals, "D2D OBCL 11.30", today=dt.date(2026, 11, 30))}
+        self.assertEqual(cands["Ann Att"].campaign_kind, "att")
+        self.assertEqual(cands["Sam Spec"].campaign_kind, "spectrum")
+        self.assertEqual(cands["Bea Blank"].campaign_kind, "blank")
+
+    def test_tab_without_the_column_is_all_att(self):
+        vals = _tab([_row(1, "Bea", "Blank", "")], with_campaign=False)
+        c = roster.candidates(vals, "D2D OBCL 11.30",
+                              today=dt.date(2026, 11, 30))[0]
+        self.assertEqual(c.campaign_col, 0)
+        self.assertEqual(c.campaign_kind, "att")
+
+
+class Split(unittest.TestCase):
+    def _c(self, kind):
+        return types.SimpleNamespace(name=kind, campaign_kind=kind)
+
+    def test_three_buckets(self):
+        att, spec, held = run._split_by_campaign(
+            [self._c("att"), self._c("spectrum"), self._c("blank"),
+             self._c("other")])
+        self.assertEqual([c.name for c in att], ["att"])
+        self.assertEqual([c.name for c in spec], ["spectrum"])
+        self.assertEqual([c.name for c in held], ["blank", "other"])
+
+    def test_spectrum_is_added_under_charter_and_att_is_untouched(self):
+        house = Bundle(office="raf", campaign="RES-AT&T", bundle_type="B",
+                       bundle="X", commission=("c",))
+        ov = types.SimpleNamespace(bundle_settings=lambda s: s or house)
+        spec = run._settings_for(ov, self._c("spectrum"), house)
+        self.assertEqual(spec.campaign, config.SPECTRUM_CAMPAIGN)
+        self.assertEqual(dataclasses.replace(spec, campaign="RES-AT&T"),
+                         house)
+        self.assertIs(run._settings_for(ov, self._c("att"), house), house)
+
+
+if __name__ == "__main__":
+    unittest.main()

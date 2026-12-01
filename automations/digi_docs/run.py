@@ -728,10 +728,20 @@ def _phases(args) -> int:
             return 0
         _mark_quiet_day(False)
 
+    # WHICH CAMPAIGN, FROM THE OBCL (Megan 2026-11-30) -- see
+    # config.COL_CAMPAIGN. Spectrum people are ADDED (under Charter) but never
+    # sent a bundle; a blank/unknown Campaign is held out of both passes.
+    send, spectrum, no_campaign = _split_by_campaign(send)
+    args.held_no_campaign = len(no_campaign)
+    if spectrum or no_campaign:
+        print(f"campaign (OBCL): {len(send)} AT&T · {len(spectrum)} Spectrum "
+              f"(added under Charter, no Digi Docs) · {len(no_campaign)} "
+              f"held, no Campaign picked")
+
     # The ADD pass takes everyone starting today, due or not: somebody starting
     # at 1pm still has to exist in OwnerVille by the time their 12:30 send comes
     # round. NOTE adding is itself a send: it mails the onboarding email.
-    add_list = list(send)
+    add_list = list(send) + list(spectrum)
     # EARLIEST START FIRST (2026-11-30). The add pass can be cut short -- see
     # _add_pass_should_yield -- so the people whose bundles are due soonest
     # must be the ones it reaches. A blank start time sorts last.
@@ -764,6 +774,14 @@ def _phases(args) -> int:
           f"({'DRY RUN' if dry else 'LIVE'})\n")
 
     added, done, refused = [], [], []
+    # No campaign picked = not added anywhere and nothing sent, said by name so
+    # somebody picks one; the next tick after they do picks the person up.
+    for c in no_campaign:
+        why = (f"Campaign says {c.campaign!r}" if c.campaign.strip()
+               else "no Campaign picked")
+        _refuse(refused, f"{c.name}: {why} on the OBCL — not added to "
+                         f"OwnerVille and no Digi Docs until it says AT&T or "
+                         f"Spectrum", dry)
     # Somebody whose start time we cannot read is NEVER sent on a guess, and
     # never silently dropped either -- they go in refused, so the channel names
     # them and a person can put a time in the cell.
@@ -820,7 +838,9 @@ def _phases(args) -> int:
         # killed pass leaves the ticket open on "nothing can confirm it
         # delivered" (2026-11-09).
         if not dry and not not_yet and not refused:
-            _manifest_all_sent([c.name for c in add_list])
+            _manifest_all_sent([c.name for c in add_list
+                                if getattr(c, "campaign_kind", "att")
+                                == "att"])
         return _write_back(args, ws, send, added, done, refused,
                            tinted_dry=dry, do_send=do_send, fatal="")
     # `fatal` is what makes the WORST case the loudest one. Everything below
@@ -933,6 +953,34 @@ def _wait_until_due(hold_for, send, *, office_key: str = "",
     send.extend(c for c in due if c.name not in have)
 
 
+def _split_by_campaign(cands) -> tuple:
+    """(AT&T, Spectrum, held) off each person's OBCL Campaign cell.
+
+    AT&T goes on exactly as before (added under RES-AT&T, then sent the
+    bundle). Spectrum is added under Charter and never sent a bundle -- Megan
+    2026-11-30: "charter doesn't get digi docs". Blank or anything else is held
+    out of BOTH passes, because adding mails that campaign's onboarding email
+    and a wrong guess cannot be taken back. See config.COL_CAMPAIGN."""
+    att, spectrum, held = [], [], []
+    for c in cands:
+        kind = getattr(c, "campaign_kind", "att")
+        (att if kind == "att" else spectrum if kind == "spectrum"
+         else held).append(c)
+    return att, spectrum, held
+
+
+def _settings_for(ov, c, settings):
+    """The office's add/send settings with the campaign swapped to Charter for
+    a Spectrum row. Only the CAMPAIGN is used for a Spectrum person -- they are
+    added, never sent a bundle -- so the bundle fields riding along unchanged
+    can never generate anything."""
+    if getattr(c, "campaign_kind", "att") != "spectrum":
+        return settings
+    import dataclasses
+    return dataclasses.replace(ov.bundle_settings(settings),
+                               campaign=config.SPECTRUM_CAMPAIGN)
+
+
 def _add_pass_should_yield(add_list, *, office_key: str = "",
                            dry: bool = False) -> list:
     """Who in this cohort is already DUE a bundle that this machine has not
@@ -947,8 +995,10 @@ def _add_pass_should_yield(add_list, *, office_key: str = "",
     hands over instead of holding everyone's paperwork hostage to its own
     progress. A failure to tell is "keep adding" -- the old behaviour."""
     try:
-        due, _later, _no_time = roster.due_now(list(add_list),
-                                               office_key=office_key)
+        # Spectrum people are in the add list but are never owed a bundle.
+        owed = [c for c in add_list
+                if getattr(c, "campaign_kind", "att") == "att"]
+        due, _later, _no_time = roster.due_now(owed, office_key=office_key)
     except Exception:                                       # noqa: BLE001
         return []
     if not dry:
@@ -1021,7 +1071,8 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                         streak_add.ok()
                         continue
                     outcome = ov.add_sales_rep(
-                        page, c.name, dry_run=dry, settings=settings,
+                        page, c.name, dry_run=dry,
+                        settings=_settings_for(ov, c, settings),
                         employee_id=getattr(args_ns, "employee_id", "") or None,
                         # A RETRY ALWAYS RE-CHECKS. known_absent skips the "is
                         # this person already here?" lookup, which is only safe
@@ -1091,7 +1142,7 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                     try:
                         outcome = ov.add_sales_rep(
                             page, c.name, dry_run=dry, known_absent=False,
-                            settings=settings)
+                            settings=_settings_for(ov, c, settings))
                         if outcome in ("added", "dry", "exists"):
                             added.append(c.name)
                     except ov.Refused as e2:
@@ -1143,10 +1194,17 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
             # did not make it.
             try:
                 from automations.digi_docs import slack_post
-                ready = len(add_list) - len(refused)
+                # Held-for-no-Campaign people are in `refused` but not in
+                # add_list, so they count in the total too: "46/48" with two
+                # named as not added is the true picture.
+                held = int(getattr(args_ns, "held_no_campaign", 0) or 0)
+                ready = len(add_list) + held - len(refused)
                 slack_post.post_add_summary(
-                    ready, len(add_list),
-                    [r for r in refused], dry_run=dry)
+                    ready, len(add_list) + held,
+                    [r for r in refused], dry_run=dry,
+                    spectrum=sum(1 for x in add_list
+                                 if getattr(x, "campaign_kind", "att")
+                                 == "spectrum"))
             except Exception as e:                          # noqa: BLE001
                 print(f"  (add summary not posted: {type(e).__name__}: "
                       f"{str(e)[:90]})")

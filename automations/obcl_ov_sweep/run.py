@@ -203,6 +203,90 @@ def _submit(ready, writes, *, live: bool, office_key: str = ALPHALETE_KEY,
                 ready.remove(p)
 
 
+def _charter_candidates(everyone) -> list:
+    """Spectrum rows the Charter press may look at: Owner Submit not ticked,
+    still onboarding, and the OBCL's BG Status saying Passed -- Sterling is the
+    truth for the background check, so a Charter row is never pressed on
+    OwnerVille's pill alone."""
+    return [p for p in everyone
+            if p.charter and "Owner Submit" in p.cols
+            and not p.ticked.get("Owner Submit")
+            and not sweep._gone(p.final_status) and not sweep.no_show(p)
+            and "passed" in (p.bg_status or "").lower()]
+
+
+def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
+    """Owner-submit READY Spectrum reps on the Charter campaign (Megan
+    2026-11-30). Returns [(person, "Owner Submit")] for every one OwnerVille
+    shows submitted -- ours or somebody's by hand -- for the caller to tick.
+
+    Looked up on config.CHARTER_CAMPAIGN, judged on Charter's own checklist
+    (ov_table.charter_ready) and pressed with owner_submit.CHARTER_REQUIRED.
+    REAL only when OWNER_SUBMIT_LIVE and CHARTER_OWNER_SUBMIT_LIVE are both
+    True; otherwise a dry walk that says WOULD SUBMIT."""
+    cands = _charter_candidates(everyone)
+    if only:
+        cands = [p for p in cands if p.name.lower() == only.strip().lower()]
+    if not cands:
+        return []
+    from automations.icd_onboarding import sessions as OVA
+    from automations.obcl_ov_sweep import owner_submit
+    real = bool(live and config.OWNER_SUBMIT_LIVE
+                and config.CHARTER_OWNER_SUBMIT_LIVE)
+    print(f"\nCHARTER OWNER SUBMIT ({len(cands)} Spectrum to check"
+          f"{'' if real else ', DRY WALK -- config.CHARTER_OWNER_SUBMIT_LIVE'}"
+          f")", flush=True)
+    out = []
+    with OVA.session_anywhere(ALPHALETE_KEY, campaign=config.CHARTER_CAMPAIGN,
+                              profile_dir=PROFILE_DIR,
+                              log=lambda m: print(m, flush=True)) as page:
+        heads, reps, _complete = ov_table.read_table(
+            page, campaign=config.CHARTER_CAMPAIGN)
+        matched, missing = match(cands, reps)
+        for p in missing:
+            print(f"  {p.name}: not on {config.CHARTER_CAMPAIGN} — left alone")
+        verify_real = bool(live and config.CHARTER_VERIFY_LIVE)
+        for p in cands:
+            ov_name = matched.get(p.row)
+            if not ov_name:
+                continue
+            state, gaps = ov_table.charter_ready(heads, reps[ov_name])
+            # PHONE / EMAIL VERIFY ARE OURS (Megan 2026-11-30) -- tick them
+            # first, then judge again, so a rep held up only by those two
+            # goes through on this same pass.
+            if state == "not_ready" and any(
+                    g.upper().startswith(("PHONE VERIFY", "EMAIL VERIFY"))
+                    for g in gaps):
+                vo, vd = owner_submit.verify_contact(
+                    page, p.name, campaign=config.CHARTER_CAMPAIGN,
+                    dry_run=not verify_real)
+                print(f"  CHARTER VERIFY {vo.upper()}: {vd}", flush=True)
+                if vo == "verified":
+                    gaps = [g for g in gaps if not g.upper().startswith(
+                        ("PHONE VERIFY", "EMAIL VERIFY"))]
+                    state = "ready" if not gaps else state
+            if state == "already":
+                out.append((p, "Owner Submit"))
+                print(f"  {p.name}: already submitted on Charter")
+                continue
+            if state != "ready":
+                print(f"  {p.name}: {state} — {', '.join(gaps)}")
+                continue
+            outcome, detail = owner_submit.submit_one(
+                page, p.name, dry_run=not real,
+                campaign=config.CHARTER_CAMPAIGN,
+                required=owner_submit.CHARTER_REQUIRED)
+            print(f"  CHARTER OWNER SUBMIT {outcome.upper()}: {detail}",
+                  flush=True)
+            if real and outcome == "refused":
+                SUBMIT_FAILURES.append((p.name, detail.split(": ", 1)[-1]))
+            if outcome == "submitted":
+                LUCY_SUBMITTED.append(p.name)
+            if outcome in ("submitted", "already"):
+                out.append((p, "Owner Submit"))
+    return out
+
+
 ALERT_CHANNEL = "C0BK5PRG259"          # #claudecorrections-and-requests
 ALERT_TAGS = ("<@U04G5HJBGFN>", "<@U088E2KJEV8>")   # Megan, Eve
 
@@ -256,6 +340,18 @@ def _tint(ws, p, color, column: str = "Owner Submit") -> dict:
         "fields": "userEnteredFormat.backgroundColor"}}
 
 
+def _checkbox_rule(ws, p, column: str, *, clear: bool = False) -> dict:
+    """setDataValidation for ONE cell: the checkbox rule back, or (clear=True)
+    no rule at all -- what an "RQ" cell needs to show its text cleanly."""
+    col = p.cols[column]
+    req = {"range": {"sheetId": ws.id, "startRowIndex": p.row - 1,
+                     "endRowIndex": p.row, "startColumnIndex": col - 1,
+                     "endColumnIndex": col}}
+    if not clear:
+        req["rule"] = {"condition": {"type": "BOOLEAN"}}
+    return {"setDataValidation": req}
+
+
 def _statuses(ws, everyone, ticked_now, live: bool) -> None:
     """Final Status -> "Owner submitted" once Owner Submit + Blue Ink are both
     ticked. One batched write; the value only, never the cell's formatting."""
@@ -271,17 +367,19 @@ def _statuses(ws, everyone, ticked_now, live: bool) -> None:
 
 
 def _paint(ws, everyone, ticked_now, ready_rows, live: bool,
-           bg_pending_rows=(), sheet_only: bool = False) -> None:
+           bg_pending_rows=(), sheet_only: bool = False, rq_rows=()) -> None:
     """Green = ticked, blue = ready for Owner Submit, light red = not done —
     all four sweep columns, every active person, one batch_update."""
     plan = sweep.paint_plan(everyone, ticked_now, ready_rows, bg_pending_rows,
-                            sheet_only=sheet_only)
+                            sheet_only=sheet_only, rq_rows=rq_rows)
     n = {k: sum(1 for *_, col in plan if col is v) for k, v in
          (("green", config.DONE_GREEN), ("blue", config.READY_BLUE),
           ("yellow", config.BG_PENDING_YELLOW), ("red", config.NOT_FOUND_RED),
-          ("grey", config.NOT_APPLICABLE_GREY))}
+          ("grey", config.NOT_APPLICABLE_GREY),
+          ("rq", config.UID_RQ_GREEN))}
     print(f"{'Painted' if live else 'Would paint'}: green {n['green']}, "
           f"blue {n['blue']}, yellow {n['yellow']}, light red {n['red']}, "
+          f"green RQ {n['rq']}, "
           f"grey (Charter, doesn't apply) {n['grey']}")
     if live and plan:
         ws.spreadsheet.batch_update({"requests":
@@ -334,6 +432,35 @@ def main(argv=None) -> int:
         return 0
     if not todo:
         # Nothing to look up — still colour every box by its tick.
+        if args.submit and office_key == ALPHALETE_KEY \
+                and _charter_candidates(everyone):
+            # A Spectrum rep ready for Owner Submit has no AT&T box open, so
+            # this branch is exactly where they would otherwise be skipped.
+            try:
+                cw = _charter_submit(everyone, live=args.tick,
+                                     only=args.only or "")
+                _alert_failures(args.tick)
+            except Exception as e:                          # noqa: BLE001
+                cw = []
+                print(f"  ⚠ Charter owner submit skipped: "
+                      f"{type(e).__name__}: {str(e)[:120]}", flush=True)
+            if args.tick and cw:
+                ws, values = _open_tab(args.tab or ws.title, office_key)
+                fresh = sweep.people(values)
+                where = {_key(p): p for p in fresh}
+                cw = [(where[_key(p)], c) for p, c in cw
+                      if _key(p) in where and c in where[_key(p)].cols]
+                ws.batch_update(
+                    [{"range": gspread.utils.rowcol_to_a1(p.row, p.cols[c]),
+                      "values": [["TRUE"]]} for p, c in cw],
+                    value_input_option="USER_ENTERED")
+                everyone = fresh
+            _statuses(ws, everyone, [(p.row, c) for p, c in cw], args.tick)
+            _paint(ws, everyone, [(p.row, c) for p, c in cw], (), args.tick)
+            _picture(ws, args)
+            if args.tick:
+                _record_delivery(ws.title, "Charter owner submit pass only")
+            return 0
         _statuses(ws, everyone, (), args.tick)
         _paint(ws, everyone, (), (), args.tick)
         _picture(ws, args)
@@ -401,7 +528,7 @@ def main(argv=None) -> int:
             # are not unread -- they are not enrolled in this programme -- so
             # the read stays complete and they are reported, not searched.
             pass
-    writes, log, ready, bg_wait, unticks = [], [], [], [], []
+    writes, log, ready, bg_wait, unticks, rq = [], [], [], [], [], []
     for p in todo:
         ov_name = matched.get(p.row)
         if not ov_name:
@@ -411,6 +538,8 @@ def main(argv=None) -> int:
         new = sweep.earned(p, done)
         for col in new:
             writes.append((p, col))
+        if sweep.uid_requested(p, done):
+            rq.append(p)
         # Boxes the sheet claims that OwnerVille says are NOT done. Only on a
         # COMPLETE read: half a View Progress looks exactly like a person who
         # has done nothing, and this is the one write here that destroys work.
@@ -482,6 +611,15 @@ def main(argv=None) -> int:
         _submit(ready, writes, live=args.tick, office_key=office_key,
                 programme=programme)
         _alert_failures(args.tick)
+    # SPECTRUM: its own campaign, its own checklist (see _charter_submit).
+    if args.submit and office_key == ALPHALETE_KEY:
+        try:
+            writes += _charter_submit(everyone, live=args.tick,
+                                      only=args.only or "")
+            _alert_failures(args.tick)
+        except Exception as e:                              # noqa: BLE001
+            print(f"  ⚠ Charter owner submit skipped: {type(e).__name__}: "
+                  f"{str(e)[:120]}", flush=True)
     # RE-READ BEFORE WRITING (2026-09-21, 7:22pm). The OwnerVille part takes
     # minutes; someone deleted last week's chart and inserted a Classroom
     # column meanwhile, and colours painted at the rows/columns read at the
@@ -501,6 +639,9 @@ def main(argv=None) -> int:
                    if _key(p) in where and c in where[_key(p)].cols]
         ready = [where[_key(p)] for p in ready if _key(p) in where]
         bg_wait = [where[_key(p)] for p in bg_wait if _key(p) in where]
+        rq = [where[_key(p)] for p in rq
+              if _key(p) in where and sweep.UID_COL in where[_key(p)].cols
+              and not where[_key(p)].ticked.get(sweep.UID_COL)]
         everyone = fresh
     if untick_live and unticks:
         # BACK UP FIRST. Overwriting a mapped cell is allowed; doing it with no
@@ -523,15 +664,39 @@ def main(argv=None) -> int:
         print(f"  un-ticked {len(unticks)} box(es).")
 
     if args.tick and writes:
+        # A UID cell that held "RQ" has NO checkbox rule (cleared below, so the
+        # text shows without Sheets' red invalid-value corner). Put the
+        # checkbox back before ticking it, or TRUE lands as the word "TRUE".
+        back = [_checkbox_rule(ws, p, sweep.UID_COL) for p, c in writes
+                if c == sweep.UID_COL
+                and (p.cell_text.get(c, "") or "").strip().upper() == "RQ"]
+        if back:
+            ws.spreadsheet.batch_update({"requests": back})
         ws.batch_update(
             [{"range": gspread.utils.rowcol_to_a1(p.row, p.cols[c]),
               "values": [["TRUE"]]} for p, c in writes],
             value_input_option="USER_ENTERED")   # so the checkbox ticks
+    if rq:
+        print(f"{'Wrote' if args.tick else 'Would write'} green RQ (UID "
+              f"requested, not back from AT&T): "
+              + ", ".join(p.name for p in rq), flush=True)
+    if args.tick and rq:
+        # RQ IS TEXT, SO THE CELL LOSES ITS CHECKBOX RULE (Megan 2026-11-30:
+        # "we need to remove the data validation from these boxes" -- text in
+        # a checkbox cell wears a red invalid corner). The tick above puts the
+        # checkbox back when AT&T's UID arrives.
+        ws.spreadsheet.batch_update({"requests": [
+            _checkbox_rule(ws, p, sweep.UID_COL, clear=True) for p in rq]})
+        ws.batch_update(
+            [{"range": gspread.utils.rowcol_to_a1(p.row, p.cols[sweep.UID_COL]),
+              "values": [["RQ"]]} for p in rq],
+            value_input_option="RAW")
     _statuses(ws, everyone, [(p.row, c) for p, c in writes], args.tick)
     # Every box we tick also turns green (Megan 2026-09-21: "checkmark the box
     # and turn it green") — which is also what clears an Owner Submit blue.
     _paint(ws, everyone, [(p.row, c) for p, c in writes],
-           [p.row for p in ready], args.tick, [p.row for p in bg_wait])
+           [p.row for p in ready], args.tick, [p.row for p in bg_wait],
+           rq_rows=[p.row for p in rq])
 
     _picture(ws, args)
 

@@ -46,15 +46,51 @@ class Roster(unittest.TestCase):
         self.assertNotIn("Blue Ink", p.cols)
         self.assertEqual(p.cols["Headshot Photo"], 11)
 
-    def test_to_check_skips_finished_gone_and_owner_submitted(self):
+    def test_to_check_skips_finished_and_gone(self):
+        # Eve's Final Status says "Owner submitted" but her Owner Submit and
+        # UID boxes are still open, so she IS looked up (Heather Calisto,
+        # 2026-11-30: submitted by hand, box red, UID Requested unseen).
         names = [p.name for p in sweep.to_check(sweep.people(_tab()))]
-        self.assertEqual(names, ["Ben Carried", "Cara New"])
+        self.assertEqual(names, ["Ben Carried", "Cara New", "Eve Owner"])
 
-    def test_owner_submit_ticked_is_skipped_too(self):
+    def test_submitted_with_uid_back_is_skipped(self):
         tab = _tab()
-        tab[7] = _row("Cara", "New", own="TRUE")
+        tab[7] = _row("Cara", "New", own="TRUE", uid="TRUE")
         names = [p.name for p in sweep.to_check(sweep.people(tab))]
         self.assertNotIn("Cara New", names)
+
+    def test_submitted_but_uid_still_out_is_looked_up(self):
+        # The UID comes back from AT&T after the submit; only a lookup can
+        # turn its orange RQ green.
+        tab = _tab()
+        tab[7] = _row("Cara", "New", own="TRUE", uid="RQ")
+        names = [p.name for p in sweep.to_check(sweep.people(tab))]
+        self.assertIn("Cara New", names)
+
+
+class UidRequested(unittest.TestCase):
+    def _cara(self, uid="FALSE"):
+        tab = _tab()
+        tab[7] = _row("Cara", "New", uid=uid)
+        return [p for p in sweep.people(tab) if p.first == "Cara"][0]
+
+    def test_requested_is_an_rq_not_a_tick(self):
+        done = dict(ALL_DONE, **{"UID Request": ov_table.UID_REQUESTED})
+        p = self._cara()
+        self.assertNotIn("UID Request", sweep.earned(p, done))
+        self.assertTrue(sweep.uid_requested(p, done))
+
+    def test_rq_is_not_rewritten_and_paints_orange(self):
+        done = {"UID Request": ov_table.UID_REQUESTED}
+        p = self._cara(uid="RQ")
+        self.assertFalse(sweep.uid_requested(p, done))
+        plan = {(q.name, c): col for q, c, col in sweep.paint_plan([p])}
+        self.assertIs(plan[("Cara New", "UID Request")], config.UID_RQ_GREEN)
+
+    def test_the_uid_number_turns_rq_into_a_green_tick(self):
+        p = self._cara(uid="RQ")
+        self.assertIn("UID Request",
+                      sweep.earned(p, {"UID Request": True}))
 
 
 class Earned(unittest.TestCase):

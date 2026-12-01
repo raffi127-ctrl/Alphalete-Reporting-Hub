@@ -88,6 +88,11 @@ NOT_FOUND_RED = {"red": 0xF4 / 255, "green": 0xCC / 255, "blue": 0xCC / 255}
 # light yellow 3: everything done except a background check still Pending.
 BG_PENDING_YELLOW = {"red": 0xFF / 255, "green": 0xF2 / 255, "blue": 0xCC / 255}
 DONE_GREEN = {"red": 0xD9 / 255, "green": 0xEA / 255, "blue": 0xD3 / 255}
+# UID Request reads "RQ" -- the rep requested it, AT&T has not sent the UID
+# yet. Megan 2026-11-30 first said orange, then the same night: "make the RQ in
+# UID the same green color so we can see the red unsent more easily". Same
+# colour as DONE_GREEN, but its own dict so the paint counts can tell them apart.
+UID_RQ_GREEN = {"red": 0xD9 / 255, "green": 0xEA / 255, "blue": 0xD3 / 255}
 
 # CHARTER CLASSROOMS, ONE WEEK'S CLASS AT A TIME (Megan, 2026-11-30: "Those
 # in classroom Tiffani/MJ/Bas are being onboarded for Charter so won't need
@@ -193,6 +198,22 @@ def owner_submit_live(office_key: str = "") -> bool:
     if key in ("", "raf", "alphalete"):
         return OWNER_SUBMIT_LIVE
     return key in OWNER_SUBMIT_LIVE_OFFICES
+
+# CHARTER (SPECTRUM) OWNER SUBMIT (Megan 2026-11-30: "we need to make sure you
+# can owner submit the charter people"). Spectrum rows are looked up on THIS
+# campaign, judged on Charter's own checklist (ov_table.charter_ready) and, when
+# every step but Badge is done and the OBCL's BG Status says Passed, pressed
+# with owner_submit.CHARTER_REQUIRED. Same attestation as AT&T -- a background
+# check reviewed and PASSED, no unsubmit. LIVE since 2026-11-30 on Megan's
+# "Commit, live", after six Spectrum reps were submitted by hand the same
+# night on exactly this rule. False = a dry walk that says WOULD SUBMIT.
+# OWNER_SUBMIT_LIVE above still has to be True as well.
+CHARTER_CAMPAIGN = "Charter Communications D2D - SCI"     # OwnerVille bid 316
+CHARTER_OWNER_SUBMIT_LIVE = True
+# Phone Verify + Email Verify on Charter are ticked by us, not the rep (Megan
+# 2026-11-30: "they are directly pulled from their resume so they are
+# correct"). Live with the press above, same OK.
+CHARTER_VERIFY_LIVE = True
 
 # THERE IS NO UID REQUEST GATE, and this note is here so nobody adds one back.
 # A press was written on 2026-11-15 and thrown away the same day: OwnerVille's

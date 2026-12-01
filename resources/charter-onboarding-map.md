@@ -145,6 +145,25 @@ Learned along the way:
   2. Upload ID (cropped from the batch) and her Sterling report.
   - Her OBCL Owner Submit tick and "Owner submitted" are from her AT&T submit. Charter still needs its own.
 
+## Automation, from 11/30 night
+
+- **Digi Docs reads the OBCL Campaign column**, per person (`digi_docs/config.campaign_kind`):
+  - AT&T: added to RES-AT&T and sent the bundle, as before.
+  - Spectrum: added under the Charter campaign, no bundle (Megan: "charter doesn't get digi docs").
+  - Blank or anything else: held out of both passes and named in the channel. Once someone picks a campaign, the next tick picks the person up.
+  - A chart with no Campaign column is all AT&T, as before.
+- **Owner Submit for Spectrum.** The OBCL sweep's `--submit` pass now also:
+  1. Reads the Charter campaign.
+  2. Judges each rep on Charter's own checklist (`ov_table.charter_ready`; `owner_submit.CHARTER_REQUIRED`).
+  3. Presses only when every step but Badge is green AND the OBCL BG Status says Passed.
+  - "Rejected" is refused with the campaign's note and left for a person.
+  - Gate: `config.CHARTER_OWNER_SUBMIT_LIVE`. It started False (dry walk).
+  - 11/30 by hand: Jeny, Donnell, Alexis, Cesar, Anna and Maddock submitted. All read "Review In Progress".
+- **JD's class switched to Spectrum on 11/30.**
+  - All 15 got photo + ID.
+  - The 12 with Passed got their Sterling report.
+  - Proc Sanders (Taken - Pending), Jonathan Gomez and Anthony Johnson (Sent) are still waiting on Sterling.
+
 ## Things AT&T never showed us
 
 - **Charter can REJECT a submit.** Yashica Brown (11/25 class) has Owner Submit

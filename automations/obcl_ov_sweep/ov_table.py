@@ -626,3 +626,51 @@ def _settle(page):
             same = 0
         last = info
         page.wait_for_timeout(600)
+
+
+# CHARTER'S OWN CHECKLIST (Spectrum, OwnerVille bid 316 -- mapped 2026-11-30,
+# resources/charter-onboarding-map.md). Every step left of Owner Submit; Badge
+# comes after, as on AT&T. Upload Documents is done when none of its REQUIRED
+# pills (Photo, Background Check, Government ID, Privacy Notice) is red -- the
+# optional ones render grey and never count.
+CHARTER_READY = ("4b compliance", "background check", "upload documents",
+                 "phone verify", "email verify", "charter communications",
+                 "data security and integrity training")
+
+
+def charter_ready(headers: List[str], cells: List[dict]) -> tuple:
+    """(state, gaps) for one Charter View Progress row.
+
+    state: 'already' (Owner Submit reads Review in Progress / Approved),
+    'rejected' (the campaign sent it back -- a person's job), 'ready' (every
+    step in CHARTER_READY is done), 'not_ready' (gaps names what is open), or
+    'unknown' (a column could not be found -- no opinion, never a press)."""
+    heads = [_h(x) for x in headers]
+
+    def col(want):
+        for i, h in enumerate(heads):
+            if h.startswith(want):
+                return i
+        return None
+
+    o = col("owner submit")
+    if o is not None and o < len(cells):
+        t, h = cells[o].get("text", ""), cells[o].get("html", "")
+        if "rejected" in (t or "").lower():
+            return "rejected", ["Owner Submit was REJECTED"]
+        if owner_submitted_cell(t, h):
+            return "already", []
+    gaps = []
+    for want in CHARTER_READY:
+        i = col(want)
+        if i is None or i >= len(cells):
+            return "unknown", [f"{want} (column not found)"]
+        t, h = cells[i].get("text", ""), cells[i].get("html", "")
+        if want == "upload documents":
+            ok = "label-danger" not in (h or "").lower() and "photo" in (t or "").lower()
+        else:
+            ok = cell_done(t, h)
+        if not ok:
+            gaps.append(headers[i].replace("\n", " ").strip())
+    return ("ready", []) if not gaps else ("not_ready", gaps)
+
