@@ -663,9 +663,100 @@ def maybe_run(log=print) -> bool:
         run_check(log=log)
         return True
     if apex_due(state):
-        run_apex_check(log=log)
+        # Marked tried BEFORE the start, so the next ticks do not start a
+        # second one while this one runs (the child marks it again).
+        state["apex_tried_v1"] = time.time()
+        _save(state)
+        start_apex_check(log=log)
         return True
     return False
+
+
+# THE APEX CHECK NEVER HOLDS THE TICK (Jairo 2026-12-01). It ran inside the
+# agent's tick; at 13:18 CT the hourly check started, never came back, and
+# the whole Mac went quiet -- no knocks, no alerts, "last checked in 13:18".
+# launchd does not start a tick while the last one is still running, so one
+# stuck Apex page stopped everything. Now it runs in its own process, and a
+# watchdog in that process ends it after APEX_MAX_S: Chrome on Lucy's Apex
+# profile is closed, a fault row says so, and the process exits.
+APEX_MAX_S = 600
+
+
+def start_apex_check(log=print) -> bool:
+    """Start `pnl --apex` detached, nothing on screen. The tick goes on."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    kw: Dict = {"cwd": str(root), "stdin": subprocess.DEVNULL}
+    if os.name == "nt":
+        kw["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 0x8)
+                               | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP",
+                                         0x200)
+                               | getattr(subprocess, "CREATE_NO_WINDOW", 0x8000000))
+    else:
+        kw["start_new_session"] = True
+    try:
+        C.APP_DIR.mkdir(parents=True, exist_ok=True)
+        out = open(C.APP_DIR / "pnl-apex.log", "a", encoding="utf-8")
+        out.write("\n[%s] apex check\n"
+                  % dt.datetime.now().isoformat(timespec="seconds"))
+        out.flush()
+        subprocess.Popen([sys.executable, "-u", "-m",
+                          "automations.icd_alerts.pnl", "--apex"],
+                         stdout=out, stderr=subprocess.STDOUT, **kw)
+    except Exception as e:  # noqa: BLE001 -- never lose a tick to this
+        log("pnl: apex check could not start: %s" % type(e).__name__)
+        return False
+    log("pnl: apex check started on its own")
+    return True
+
+
+def _close_apex_chrome() -> int:
+    """End the Chrome on Lucy's Apex profile (Mac/Linux). Best effort."""
+    import signal
+    from automations.icd_alerts import apex_signin as AS
+    from automations.icd_alerts import apex_2fa_setup as S
+    n = 0
+    for pid in S._pgrep("user-data-dir=%s" % AS.APEX_PROFILE_DIR, {os.getpid()}):
+        try:
+            os.kill(pid, signal.SIGTERM)
+            n += 1
+        except OSError:
+            pass
+    return n
+
+
+def _stuck(log=print, exit=os._exit) -> None:
+    """The watchdog's end: say it, close Chrome, leave."""
+    from automations.icd_alerts import relay as R
+    try:
+        closed = _close_apex_chrome()
+    except Exception:  # noqa: BLE001
+        closed = 0
+    for rec in C.active_enrollments():
+        if wanted(rec):
+            R.report_fault(
+                "probe-pnl-apex",
+                "%s: Apex check stuck for %d min -- stopped it (closed %d "
+                "Chrome); the rest of Lucy kept running"
+                % (_owner_name(rec), APEX_MAX_S // 60, closed),
+                office_key=rec["office_key"], log=log)
+    log("pnl: apex check stuck %ds -- stopped" % APEX_MAX_S)
+    exit(3)
+
+
+def run_apex_check_limited(log=print, max_s: float = APEX_MAX_S,
+                           stuck=None) -> int:
+    """run_apex_check with a watchdog: past max_s, `stuck` ends the process."""
+    import threading
+    t = threading.Timer(max_s, stuck or (lambda: _stuck(log=log)))
+    t.daemon = True
+    t.start()
+    try:
+        return run_apex_check(log=log)
+    finally:
+        t.cancel()
 
 
 def main(argv=None) -> int:
@@ -679,7 +770,7 @@ def main(argv=None) -> int:
         print("filed %d check(s)" % run_check())
         return 0
     if a.apex:
-        print("filed %d check(s)" % run_apex_check())
+        print("filed %d check(s)" % run_apex_check_limited())
         return 0
     ap.print_help()
     return 2

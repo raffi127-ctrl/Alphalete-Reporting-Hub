@@ -374,5 +374,48 @@ class ScreenInAlertTests(unittest.TestCase):
                 "x [screen: b]", now=now + dt.timedelta(minutes=60)))
 
 
+class OwnerGetsTheKeyForHisPhone(unittest.TestCase):
+    """Jairo 2026-12-01: once 2FA was on he could not sign in by hand -- the
+    key lived only in Lucy's file. The setup now shows it for his phone."""
+    KEY = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+    class _Ask:
+        def __init__(self):
+            self.said = []
+
+        def message(self, body, error=False):
+            self.said.append((body, error))
+
+    def test_key_in_groups_of_four(self):
+        from automations.icd_alerts import apex_2fa_setup as S
+        txt = S.phone_text(self.KEY.lower())
+        self.assertIn("JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP", txt)
+        self.assertIn("Google Authenticator", txt)
+
+    def test_phone_command_shows_saved_key(self):
+        from unittest import mock
+        from automations.icd_alerts import apex_2fa_setup as S
+        ask = self._Ask()
+        with mock.patch.object(S.L, "creds", return_value={
+                "username": "u", "password": "p", "totp_key": self.KEY}):
+            self.assertEqual(S.show_phone_key(ask=ask, wait_s=3), 0)
+        self.assertIn("JBSW", ask.said[0][0])
+        self.assertFalse(ask.said[0][1])
+
+    def test_phone_command_without_setup(self):
+        from unittest import mock
+        from automations.icd_alerts import apex_2fa_setup as S
+        ask = self._Ask()
+        with mock.patch.object(S.L, "creds", return_value={}):
+            self.assertEqual(S.show_phone_key(ask=ask, wait_s=3), 1)
+        self.assertTrue(ask.said[0][1])
+
+    def test_both_flows_show_the_phone_step(self):
+        import inspect
+        from automations.icd_alerts import apex_2fa_setup as S
+        for fn in (S._run, S._finish):
+            self.assertIn("phone_text(key)", inspect.getsource(fn), fn.__name__)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,9 @@ WHAT THE OWNER DOES (about 5 minutes):
      like any sign-in;
   3. presses "Verify" on Apex's "Configure authenticator app" page, where
      Lucy has already typed the code in for him;
-  4. takes a photo of the backup codes Apex shows, and keeps it.
+  4. adds Apex to Google Authenticator on his phone (Lucy shows him the key),
+     so HE can still sign in by hand once the app code is on;
+  5. takes a photo of the backup codes Apex shows, and keeps it.
 
 WHAT LUCY DOES: opens that page, reads the key Apex prints on it (the same key
 a phone app would scan), makes the code from it, and after Verify saves the
@@ -69,6 +71,52 @@ SAY_BACKUP = ("Apex is showing backup codes.\n\n"
               "Press OK when you have it.\n\n"
               "Then a new window opens for about a minute while Lucy tests "
               "her sign-in. Don't touch it -- it closes by itself.")
+# THE OWNER NEEDS THE CODE TOO. Once the app code is on, Apex asks for it on
+# EVERY sign-in, his included. Jairo 2026-12-01, the same afternoon his setup
+# went through: "I now can only log into apex with an Authenticator, how can
+# I have access to that code?" -- the key lived only in Lucy's file. So right
+# after Verify, Lucy shows him the key to type into his phone. Same key, same
+# codes: Lucy keeps working.
+#     python -m automations.icd_alerts.apex_2fa_setup --phone
+# shows the same box again (an owner who set up before this step, or a new
+# phone).
+TURN_PHONE = "YOUR TURN: ADD APEX TO YOUR PHONE"
+TURN_PHONE_DETAIL = "Follow Lucy's small box. Then press OK in it."
+SAY_PHONE = ("One more step, so YOU can sign into Apex too. "
+             "You only do this once.\n\n"
+             "1. On your phone, get the free app Google Authenticator "
+             "(App Store or Play Store).\n"
+             "2. In the app, tap +, then \"Enter a setup key\".\n"
+             "3. Name: Apex\n"
+             "    Key: %s\n"
+             "4. Save.\n\n"
+             "From now on, every time you sign into Apex: type your email and "
+             "password like always, then Apex asks for a 6-number code -- "
+             "open the app and type the numbers it shows next to \"Apex\".\n\n"
+             "Press OK when it's in your phone.")
+SAY_PHONE_NO_KEY = ("Apex is not set up on this computer yet, so there is no "
+                    "key to show. Lucy's team will look at it.")
+
+
+def phone_text(key: str) -> str:
+    """The box with the key in groups of 4, easy to type on a phone."""
+    k = L.clean_key(key).rstrip("=")
+    return SAY_PHONE % " ".join(k[i:i + 4] for i in range(0, len(k), 4))
+
+
+def show_phone_key(ask=None, wait_s=None) -> int:
+    """--phone: the key box alone, from the saved login."""
+    wait_s = BACKUP_WAIT_S if wait_s is None else wait_s
+    if ask is None:
+        from automations.icd_alerts import dialogs as ask
+    login = L.creds()
+    if not login:
+        say(ask, SAY_PHONE_NO_KEY, error=True, wait_s=wait_s)
+        return 1
+    say(ask, phone_text(login["totp_key"]), wait_s=wait_s)
+    return 0
+
+
 SAY_DONE = "Done. Lucy signed into Apex by herself. Nothing else to do."
 SAY_SAVED_NOT_PROVEN = ("Saved. Lucy could not prove the sign-in yet -- "
                         "she will try again later. Nothing else to do.")
@@ -514,6 +562,10 @@ def _run(log, ask, end) -> int:
                 browser_banner.show(page, WAIT, WAIT_DETAIL)
                 L.save_creds(user, pwd, key)
                 log("  Apex setup: the app code is on; login saved on this computer")
+                browser_banner.show(page, TURN_PHONE, TURN_PHONE_DETAIL,
+                                    browser_banner.GREEN)
+                say(ask, phone_text(key), wait_s=BACKUP_WAIT_S)
+                browser_banner.show(page, WAIT, WAIT_DETAIL)
                 page.wait_for_timeout(2000)
                 if "recoverycodes" in page.url.lower().replace("-", ""):
                     browser_banner.show(page, TURN_PHOTO, TURN_PHOTO_DETAIL,
@@ -715,6 +767,9 @@ def _finish(log, ask, end) -> int:
                             return 1
                         if not same:
                             L.save_creds(login["username"], login["password"], key)
+                        browser_banner.show(page, TURN_PHONE, TURN_PHONE_DETAIL,
+                                            browser_banner.GREEN)
+                        say(ask, phone_text(key), wait_s=BACKUP_WAIT_S)
                         browser_banner.show(page, WAIT, WAIT_DETAIL)
                         page.wait_for_timeout(2000)
                         if "recoverycodes" in page.url.lower().replace("-", ""):
@@ -744,7 +799,10 @@ def _finish(log, ask, end) -> int:
 
 
 def main(argv=None) -> int:
-    if "--finish" in (sys.argv[1:] if argv is None else argv):
+    args = sys.argv[1:] if argv is None else argv
+    if "--phone" in args:
+        return show_phone_key()
+    if "--finish" in args:
         return finish()
     return run()
 

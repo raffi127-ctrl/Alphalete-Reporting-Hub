@@ -175,5 +175,61 @@ class ApexTests(unittest.TestCase):
         self.assertIn("NOT asked again", text)
 
 
+class ApexCheckNeverHoldsTheTick(unittest.TestCase):
+    """Jairo 2026-12-01 13:18 CT: the hourly Apex check hung inside the tick
+    and the whole Mac went quiet. It now runs on its own, with a limit."""
+
+    def test_due_apex_check_is_started_not_run(self):
+        from unittest import mock
+        from automations.icd_alerts import pnl
+        saved = {}
+        with mock.patch.object(pnl, "wanted", return_value=True),              mock.patch.object(pnl.C, "active_enrollments",
+                               return_value=[{"office_key": "jairo15"}]),              mock.patch.object(pnl, "_load", return_value={}),              mock.patch.object(pnl, "_save", side_effect=saved.update),              mock.patch.object(pnl, "check_due", return_value=False),              mock.patch.object(pnl, "apex_due", return_value=True),              mock.patch.object(pnl, "start_apex_check") as start,              mock.patch.object(pnl, "run_apex_check") as inline,              mock.patch.dict(pnl.os.environ, {}, clear=False):
+            pnl.os.environ.pop("LUCY_NO_PNL", None)
+            self.assertTrue(pnl.maybe_run(log=lambda *a: None))
+        start.assert_called_once()
+        inline.assert_not_called()
+        self.assertIn("apex_tried_v1", saved)   # no second start next tick
+
+    def test_watchdog_fires_when_stuck(self):
+        import threading
+        from unittest import mock
+        from automations.icd_alerts import pnl
+        fired = threading.Event()
+        release = threading.Event()
+
+        def hang(log=print):
+            release.wait(5)
+            return 0
+        with mock.patch.object(pnl, "run_apex_check", side_effect=hang):
+            def stuck():
+                fired.set()
+                release.set()
+            pnl.run_apex_check_limited(log=lambda *a: None, max_s=0.2,
+                                       stuck=stuck)
+        self.assertTrue(fired.is_set())
+
+    def test_watchdog_quiet_when_quick(self):
+        from unittest import mock
+        from automations.icd_alerts import pnl
+        called = []
+        with mock.patch.object(pnl, "run_apex_check", return_value=1):
+            self.assertEqual(pnl.run_apex_check_limited(
+                log=lambda *a: None, max_s=5,
+                stuck=lambda: called.append(1)), 1)
+        self.assertEqual(called, [])
+
+    def test_stuck_says_it_and_exits(self):
+        from unittest import mock
+        from automations.icd_alerts import pnl
+        from automations.icd_alerts import relay as R
+        exits = []
+        with mock.patch.object(pnl, "_close_apex_chrome", return_value=2),              mock.patch.object(pnl, "wanted", return_value=True),              mock.patch.object(pnl.C, "active_enrollments",
+                               return_value=[{"office_key": "jairo15"}]),              mock.patch.object(pnl, "_owner_name", return_value="Jairo Ruiz"),              mock.patch.object(R, "report_fault") as rf:
+            pnl._stuck(log=lambda *a: None, exit=exits.append)
+        self.assertEqual(exits, [3])
+        self.assertIn("stuck", rf.call_args[0][1])
+
+
 if __name__ == "__main__":
     unittest.main()
