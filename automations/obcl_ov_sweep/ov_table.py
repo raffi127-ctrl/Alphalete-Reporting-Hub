@@ -273,9 +273,10 @@ def bg_status_text(headers: List[str], cells: List[dict]):
 OV_PASSED, OV_PENDING, OV_NA, OV_FAILED = "Passed", "Pending", "NA", "Failed"
 
 
-def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):  # noqa: ARG001
-    """What OwnerVille's View Progress "Background Check" cell says, as one
-    word for the OBCL. None when the column can't be read -- never written.
+def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
+    """What OwnerVille says about the background check, as one word for the
+    OBCL: NA / Pending / Passed. None when the column can't be read -- never
+    written.
 
     Read off both programmes on 2026-12-01 (getStatus, 203 AT&T rows, 84
     Charter rows):
@@ -284,16 +285,18 @@ def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
                 empty                 -> NA            (50)  the attestation
                                          was never ticked -- Daniel Tubman's
                                          and Addison Ragosino's that day
-      Charter   green check + date    -> Passed        (78)
-                empty                 -> NA             (6)
-    CHARTER'S GREEN IS OWNERVILLE'S GATE, NOT STERLING'S ANSWER. Jonathan
-    Gomez's Sterling check was still only Sent while his Charter cell was green
-    11/30 9:34 AM: Charter goes green the moment its "Background Check Started"
-    box is ticked and has no pending state of its own. It still reads Passed
-    here (Megan: "what is 'started' - it should be NA / Pending / Passed"),
-    because this column says what OWNERVILLE shows -- for a Spectrum rep the
-    real answer stays Sterling's BG Status beside it. `charter` is kept so the
-    callers say which programme they read."""
+      Charter   empty                 -> NA             (6)
+                green check + date    -> Pending, until Upload Documents'
+                                         "Background Check" pill is green
+                                         (the Sterling report is in) -> Passed
+    CHARTER'S GREEN CHECK IS ONLY "STARTED". It goes green the moment the
+    "Background Check Started" box is ticked -- Lucy ticked all of them on
+    11/30 between 9:20 and 10:05 -- and has no pending/passed state of its
+    own. Reading it as Passed made Megan read Anthony Johnson, Jonathan Gomez
+    and Proc Sanders as passed in OwnerVille with no report uploaded (2026-12-01:
+    "Ownerville will not pass if there's no Sterling report"), when Sterling
+    still said Sent / Taken - Pending. On Charter, OwnerVille's own pass is the
+    uploaded report, so that is what Passed means there."""
     i = header_index(headers, "background check")
     if i is None or i >= len(cells):
         return None
@@ -308,7 +311,9 @@ def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
     if any(m in html for m in RED_MARKERS):
         return OV_FAILED
     if DATE_RE.search(text):
-        return OV_PASSED
+        if not charter:
+            return OV_PASSED
+        return OV_PASSED if bg_report_uploaded(headers, cells) else OV_PENDING
     # Something we have not seen. Say what it says (an icon with no words is
     # no answer at all -- left as it is).
     return re.sub(r"\s+", " ", text) or None
@@ -341,6 +346,26 @@ def attest_owed(headers: List[str], cells: List[dict]) -> List[str]:
         if _blank(cells[i]):
             owed.append(step)
     return owed
+
+
+# A document pill on Charter's Upload Documents cell: <div class="label
+# label-success label-document">Background Check</div>. Green = uploaded.
+_PILL_RE = re.compile(r"""class\s*=\s*['"]([^'"]*)['"][^>]*>\s*([^<]+?)\s*<""", re.I)
+
+
+def bg_report_uploaded(headers: List[str], cells: List[dict]) -> bool:
+    """True only when Upload Documents shows the Background Check pill GREEN
+    -- the Sterling report is in OwnerVille. Anything else, or a column that
+    can't be read, is False: never Passed on a guess."""
+    i = header_index(headers, "upload documents")
+    if i is None or i >= len(cells):
+        return False
+    html = (cells[i] or {}).get("html") or ""
+    for cls, label in _PILL_RE.findall(html):
+        if label.strip().lower() == "background check":
+            c = cls.lower()
+            return "success" in c and not any(m in c for m in ("danger", "default", "warning"))
+    return False
 
 def header_index(headers: List[str], want: str):
     hs = [_h(x) for x in headers]

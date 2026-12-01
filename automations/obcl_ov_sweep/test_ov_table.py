@@ -82,18 +82,53 @@ def test_att_green_with_a_date_is_passed():
     assert OV.ov_bg_word(_HEADS, _row("11/30/26 9:20 AM", _GREEN)) == "Passed"
 
 
-def test_charter_green_reads_passed_too():
-    """Megan 2026-12-01: "what is 'started' - it should be NA-white /
-    Pending-yellow / Passed-green". Three words, both programmes."""
-    assert OV.ov_bg_word(_HEADS, _row("11/30/26 9:34 AM", _GREEN),
+_CH_HEADS = ["Name", "Background Check", "Upload Documents"]
+_UP_BG = ("<div class='label label-success label-document'>Photo</div>"
+          "<div class='label label-success label-document'>Background Check</div>")
+_UP_NO_BG = ("<div class='label label-success label-document'>Photo</div>"
+             "<div class='label label-danger label-document'>Background Check</div>")
+
+
+def _ch(bg_text, bg_html, up_html):
+    return [_cell("Rep"), _cell(bg_text, bg_html),
+            _cell("Photo Background Check", up_html)]
+
+
+def test_charter_green_without_the_report_is_pending_not_passed():
+    """Anthony Johnson, 2026-12-01: Charter cell green 11/30 10:02 AM (the
+    Started box), Sterling still Sent, no report uploaded. Megan read
+    "Passed" as OwnerVille passing him -- it isn't."""
+    assert OV.ov_bg_word(_CH_HEADS, _ch("11/30/26 10:02 AM", _GREEN, _UP_NO_BG),
+                         charter=True) == "Pending"
+
+
+def test_charter_green_with_the_report_uploaded_is_passed():
+    assert OV.ov_bg_word(_CH_HEADS, _ch("11/30/26 9:20 AM", _GREEN, _UP_BG),
                          charter=True) == "Passed"
 
 
+def test_charter_never_passed_when_upload_documents_cannot_be_read():
+    assert OV.ov_bg_word(_HEADS[:2], _row("11/30/26 9:20 AM", _GREEN)[:2],
+                         charter=True) == "Pending"
+    assert OV.ov_bg_word(_CH_HEADS, _ch("11/30/26 9:20 AM", _GREEN, ""),
+                         charter=True) == "Pending"
+
+
+def test_charter_not_started_is_na():
+    assert OV.ov_bg_word(_CH_HEADS, _ch("", "", _UP_BG), charter=True) == "NA"
+
+
+def test_att_green_is_passed_whatever_upload_documents_says():
+    assert OV.ov_bg_word(_CH_HEADS, _ch("11/30/26 9:20 AM", _GREEN, _UP_NO_BG),
+                         charter=False) == "Passed"
+
+
 def test_only_the_three_words_for_every_cell_seen():
-    seen = [_row("11/30/26 9:20 AM", _GREEN), _row("Pending", _PENDING),
-            _row("", "")]
+    seen = [_ch("11/30/26 9:20 AM", _GREEN, _UP_BG),
+            _ch("Pending", _PENDING, ""),
+            _ch("", "", "")]
     for charter in (True, False):
-        assert {OV.ov_bg_word(_HEADS, c, charter=charter) for c in seen} == \
+        assert {OV.ov_bg_word(_CH_HEADS, c, charter=charter) for c in seen} == \
             {"Passed", "Pending", "NA"}
 
 

@@ -237,10 +237,22 @@ class OvBgStatusWiring(unittest.TestCase):
                             charter=charter)
         return run.OV_BG_SAID.get((p.charter, "ann a"))
 
-    def test_green_is_passed_on_both_programmes(self):
-        self.assertEqual("Passed", self._read(DONE, charter=True))
+    def test_charter_green_is_pending_until_the_report_is_uploaded(self):
+        # Anthony Johnson 2026-12-01: Started box ticked, Sterling still Sent.
+        self.assertEqual("Pending", self._read(DONE, charter=True))
         run.OV_BG_SAID.clear()
         self.assertEqual("Passed", self._read(DONE, charter=False))
+
+    def test_charter_green_with_the_report_uploaded_is_passed(self):
+        up = {"text": "Photo Background Check",
+              "html": "<div class='label label-success label-document'>Photo</div>"
+                      "<div class='label label-success label-document'>"
+                      "Background Check</div>"}
+        p = self._p(charter=True)
+        with mock.patch.object(run, "match", return_value=({7: "Ann A"}, [])):
+            run._ov_bg_read([p], HEADS, {"Ann A": _cells(c4=DONE, c5=up)},
+                            charter=True)
+        self.assertEqual("Passed", run.OV_BG_SAID.get((True, "ann a")))
 
     def test_blank_is_na(self):
         self.assertEqual("NA", self._read(BLANK, charter=False))
