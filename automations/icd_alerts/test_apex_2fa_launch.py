@@ -141,6 +141,93 @@ class NoBareSleepWithWindowOpen(unittest.TestCase):
         for fn in (S._run, S._finish, S._payroll_opens):
             self.assertNotIn("time.sleep(", inspect.getsource(fn), fn.__name__)
 
+    def test_payroll_route_never_sleeps(self):
+        # 12/01 13:25: same hold on the in-app Payroll link and the period
+        # picker -- the pull and the finish check both walk this route.
+        import inspect
+        from automations.carlos_payroll_pull import run as AP
+        from automations.icd_alerts import pnl
+        for fn in (AP.goto_payroll_entry, AP._dismiss_modal, AP._collapse_sidebar,
+                   AP._open_dropdown, AP.list_periods, AP.export_period,
+                   pnl.to_payroll):
+            self.assertNotIn("time.sleep(", inspect.getsource(fn), fn.__name__)
+
+
+class FinishedButBounced(unittest.TestCase):
+    """Jairo 2026-12-01 13:25: Verify went through ('Your account is set up
+    with multi-factor authentication') but every page still landed on that
+    2FA page. Lucy signs in again by herself; his window is never reopened."""
+
+    class _Ctx:
+        def __init__(self):
+            self.cleared = 0
+
+        def clear_cookies(self):
+            self.cleared += 1
+
+    class _Pg:
+        def __init__(self, url, body):
+            self.url, self.body = url, body
+            self.context = FinishedButBounced._Ctx()
+
+        def inner_text(self, sel, timeout=None):
+            return self.body
+
+    URL = "https://apex.herbjoyent.com/Identity/Account/Manage/TwoFactorAuthentication"
+    ON = "Two-factor authentication (2FA) Your account is set up with multi-factor authentication."
+    PICK = "Two-factor authentication (2FA) Select a 2FA option"
+
+    def test_bounced_only_when_2fa_already_on(self):
+        from automations.icd_alerts import apex_login as L
+        self.assertTrue(L.mfa_on_but_bounced(self._Pg(self.URL, self.ON)))
+        self.assertFalse(L.mfa_on_but_bounced(self._Pg(self.URL, self.PICK)))
+        self.assertFalse(L.mfa_on_but_bounced(
+            self._Pg("https://apex.herbjoyent.com/payrolls", self.ON)))
+
+    def test_sign_in_again_drops_the_old_session(self):
+        from automations.icd_alerts import apex_login as L
+        pg = self._Pg(self.URL, self.ON)
+        with mock.patch.object(L, "sign_in", return_value=(True, "signed in")) as si:
+            self.assertEqual(L.sign_in_again(pg, {"username": "u"}, log=lambda *_: None),
+                             (True, "signed in"))
+        self.assertEqual(pg.context.cleared, 1)
+        si.assert_called_once()
+
+    def test_finish_check_signs_in_again_then_opens(self):
+        from automations.icd_alerts import apex_2fa_setup as S
+        from automations.icd_alerts import apex_login as L
+        from automations.icd_alerts import pnl
+        pg = self._Pg(self.URL, self.ON)
+        tries = []
+
+        def to_payroll(page):
+            tries.append(page.context.cleared)
+            if not page.context.cleared:
+                raise RuntimeError("Payroll Entry did not load")
+
+        with mock.patch.object(pnl, "to_payroll", side_effect=to_payroll), \
+                mock.patch.object(L, "sign_in", return_value=(True, "signed in")):
+            self.assertTrue(S._payroll_opens(pg, {"username": "u"}, log=lambda *_: None))
+        self.assertEqual(tries, [0, 1])
+
+    def test_finish_check_does_not_resign_on_the_pick_page(self):
+        from automations.icd_alerts import apex_2fa_setup as S
+        from automations.icd_alerts import apex_login as L
+        from automations.icd_alerts import pnl
+        pg = self._Pg(self.URL, self.PICK)
+        with mock.patch.object(pnl, "to_payroll", side_effect=RuntimeError("x")), \
+                mock.patch.object(L, "sign_in") as si:
+            self.assertFalse(S._payroll_opens(pg, {"username": "u"}, log=lambda *_: None))
+        si.assert_not_called()
+        self.assertEqual(pg.context.cleared, 0)
+
+    def test_no_window_once_he_finished(self):
+        from automations.icd_alerts import pnl
+        self.assertIn(pnl.MFA_ON_SIGN, "page /Identity/Account/Manage/TwoFactorAuthentication "
+                      "says 'Your account is set up with multi-factor authentic'")
+        from automations.icd_alerts import apex_login as L
+        self.assertEqual(pnl.MFA_ON_SIGN, L.MFA_ON_SIGN)
+
 
 class _Loc:
     def __init__(self, texts):

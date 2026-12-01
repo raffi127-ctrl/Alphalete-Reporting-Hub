@@ -170,7 +170,8 @@ class Wiring(unittest.TestCase):
         from automations.icd_alerts import pnl
         src = inspect.getsource(pnl.run_apex_check)
         before = src[:src.index('AU.offer("apex_2fa_finish"')][-300:]
-        for need in ("APEX_FINISH_KEYS", "_apex_login_saved()", "FINISH_SIGN in status"):
+        for need in ("APEX_FINISH_KEYS", "_apex_login_saved()", "FINISH_SIGN in status",
+                     "MFA_ON_SIGN not in status"):
             self.assertIn(need, before)
 
     def test_finish_owner_presses_the_account_buttons(self):

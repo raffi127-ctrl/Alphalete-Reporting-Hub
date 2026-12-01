@@ -71,6 +71,14 @@ def ensure_chrome() -> None:
     time.sleep(10)
 
 
+def _wait(page, seconds: float) -> None:
+    """Wait on the page, never time.sleep: Lucy's Apex window routes every
+    request through apex_guard, and sync Playwright only runs route handlers
+    while a Playwright call is in progress -- a bare sleep held the SPA's own
+    requests, so Payroll Entry never loaded (Jairo 2026-12-01)."""
+    page.wait_for_timeout(int(seconds * 1000))
+
+
 def period_on_page(page):
     try:
         m = PER.search(page.inner_text("body", timeout=5000))
@@ -98,7 +106,7 @@ def goto_payroll_entry(page) -> None:
     if period_on_page(page) and "/payrolls" in page.url:
         return
     page.goto(APEX_URL, wait_until="domcontentloaded")
-    time.sleep(4)
+    _wait(page, 4)
     if logged_out(page):
         raise SystemExit("APEX SESSION EXPIRED — Carlos must sign in once in the Apex Chrome window "
                          "(profile /tmp/carlos_apex_cdp_profile). Nothing was typed by this job.")
@@ -107,7 +115,7 @@ def goto_payroll_entry(page) -> None:
     for _ in range(40):
         if period_on_page(page):
             return
-        time.sleep(1)
+        _wait(page, 1)
     raise RuntimeError("Payroll Entry did not load (no pay-period text on page)")
 
 
@@ -116,7 +124,7 @@ def _dismiss_modal(page) -> None:
     try:
         btn = page.locator('button:has-text("Close")')
         if btn.count() and btn.first.is_visible():
-            btn.first.click(); time.sleep(1)
+            btn.first.click(); _wait(page, 1)
     except Exception:  # noqa: BLE001
         pass
 
@@ -126,7 +134,7 @@ def _collapse_sidebar(page) -> None:
     try:
         page.evaluate("""() => { const el = Array.from(document.querySelectorAll('div,button,a,span'))
             .find(e => e.children.length < 3 && /COLLAPSE MENU/i.test(e.innerText || '')); if (el) el.click(); }""")
-        time.sleep(1)
+        _wait(page, 1)
     except Exception:  # noqa: BLE001
         pass
 
@@ -139,7 +147,7 @@ def _open_dropdown(page):
         wrap.click(timeout=10000)
     except Exception:  # noqa: BLE001
         wrap.scroll_into_view_if_needed(); wrap.click(force=True, timeout=10000)
-    time.sleep(1.2)
+    _wait(page, 1.2)
     owns = wrap.get_attribute("aria-owns") or ""
     items = page.locator(f'[id="{owns}"] li') if owns else page.locator("ul[role=listbox]:visible li")   # ids start with a digit → attribute selector
     try:
@@ -153,7 +161,7 @@ def _open_dropdown(page):
 def list_periods(page):
     """Open the Kendo dropdown, return [(index, start, end)] for every entry, close it."""
     _open_dropdown(page)
-    time.sleep(1.2)
+    _wait(page, 1.2)
     items = page.locator("ul[role=listbox] li")
     out = []
     for i in range(items.count()):
@@ -162,7 +170,7 @@ def list_periods(page):
             out.append((i, dt.datetime.strptime(m.group(1), "%m/%d/%Y").date(),
                         dt.datetime.strptime(m.group(2), "%m/%d/%Y").date()))
     page.keyboard.press("Escape")
-    time.sleep(0.5)
+    _wait(page, 0.5)
     return out
 
 
@@ -174,10 +182,10 @@ def export_period(page, idx: int, end: dt.date) -> Path:
         pr = period_on_page(page)
         if pr and pr[1] == want:
             break
-        time.sleep(0.5)
+        _wait(page, 0.5)
     else:
         raise RuntimeError(f"pay period did not switch to {want}")
-    time.sleep(1.5)
+    _wait(page, 1.5)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     with page.expect_download(timeout=60000) as dl:
         page.get_by_role("button", name="Export").first.click()

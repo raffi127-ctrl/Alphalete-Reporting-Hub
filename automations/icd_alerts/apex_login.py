@@ -323,3 +323,35 @@ def sign_in(page, login: Dict[str, str], *, wait_s: int = PRE_SUBMIT_WAIT_S,
         step = "%s [%s]" % (step, where(page))
     _record(ok, step)
     return ok, ("signed in" if ok else "failed at " + step)
+
+
+# Jairo 2026-12-01 13:25: he pressed Verify, Apex said "Your account is set up
+# with multi-factor authentication" -- and every page still went back to that
+# same 2FA page. The session was the one signed in BEFORE 2FA was on, so Apex
+# keeps treating it as "not set up". The cure is Lucy signing out and back in
+# with her code (a read, nothing on his account changes) -- never his window.
+TWO_FA_PAGE = "/identity/account/manage/twofactorauthentication"
+MFA_ON_SIGN = "set up with mult"        # survives where()'s 50-char cut
+
+
+def mfa_on_but_bounced(page) -> bool:
+    """On Apex's 2FA page although the account already has 2FA on."""
+    try:
+        if TWO_FA_PAGE not in page.url.lower():
+            return False
+        body = (page.inner_text("body", timeout=5000) or "").lower()
+    except Exception:  # noqa: BLE001
+        return False
+    return "set up with multi-factor authentication" in body
+
+
+def sign_in_again(page, login: Dict[str, str], *, log=print) -> Tuple[bool, str]:
+    """Drop the old Apex session (cookies of this window) and sign in fresh,
+    code included. For a session from before 2FA was turned on."""
+    log("apex sign-in: account has 2FA on but the session predates it -- "
+        "signing in again")
+    try:
+        page.context.clear_cookies()
+    except Exception as e:  # noqa: BLE001
+        return False, "could not drop the old session (%s)" % type(e).__name__
+    return sign_in(page, login, log=log)

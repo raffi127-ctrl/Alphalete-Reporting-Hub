@@ -588,19 +588,27 @@ SAY_FINISH_NOT = ("Thanks -- that is saved. Lucy still could not open the "
                   "payroll; her team will look at it. Nothing else to do.")
 
 
-def _payroll_opens(page) -> bool:
-    from automations.carlos_payroll_pull import run as AP
+def _payroll_opens(page, login=None, log=print) -> bool:
+    """The real proof, by the same route as the hourly pull (in-app Payroll
+    link first: a page load by URL always lands on Apex's 2FA page). When
+    Apex says 2FA is already on but still bounces, the session is from before
+    it was on: Lucy signs in again with her code and tries once more."""
+    from automations.icd_alerts import pnl
     try:
-        page.goto(AP.APEX_URL.rstrip("/") + "/payrolls",
-                  wait_until="domcontentloaded", timeout=60_000)
-    except Exception:  # noqa: BLE001
+        pnl.to_payroll(page)
+        return True
+    except (Exception, SystemExit):  # noqa: BLE001 -- SystemExit = signed out
+        pass
+    if not (login and L.mfa_on_but_bounced(page)):
         return False
-    for _ in range(40):
-        AP._dismiss_modal(page)
-        if AP.period_on_page(page):
-            return True
-        page.wait_for_timeout(1000)
-    return False
+    ok, _ = L.sign_in_again(page, login, log=log)
+    if not ok:
+        return False
+    try:
+        pnl.to_payroll(page)
+        return True
+    except (Exception, SystemExit):  # noqa: BLE001 -- SystemExit = signed out
+        return False
 
 
 def finish(log=print, ask=None) -> int:
@@ -648,7 +656,7 @@ def _finish(log, ask, end) -> int:
                     end[0] = "finish: Lucy's sign-in %s" % step
                     say(ask, SAY_FINISH_NOT, error=True)
                     return 1
-                if _payroll_opens(page):
+                if _payroll_opens(page, login, log=log):
                     end[0] = "finish: payroll already opens -- nothing to press"
                     ok = True
                 else:
@@ -715,7 +723,7 @@ def _finish(log, ask, end) -> int:
                             say(ask, SAY_BACKUP, wait_s=BACKUP_WAIT_S)
                             browser_banner.show(page, WAIT, WAIT_DETAIL)
                     # 4. the real proof: the payroll page opens
-                    ok = _payroll_opens(page)
+                    ok = _payroll_opens(page, login, log=log)
                     end[0] = ("DONE (finish, %s) -- payroll opens" % key_note if ok
                               else "finish (%s): payroll still does not open [%s]"
                               % (key_note, L.where(page)))

@@ -66,6 +66,7 @@ APEX_HAND_SIGNIN_KEYS = frozenset({"jairo15"})
 # the owner (Jairo: planned 2026-11-25).
 APEX_FINISH_KEYS = frozenset({"jairo15"})
 FINISH_SIGN = "TwoFactorAuthentication"
+MFA_ON_SIGN = "set up with mult"       # = apex_login.MFA_ON_SIGN
 
 TABLEAU = "https://us-east-1.online.tableau.com"
 # The view our Lucys already read for DD by rep (override_bulletin.pulls
@@ -404,7 +405,7 @@ def to_payroll(page) -> None:
         AP._dismiss_modal(page)
         if AP.period_on_page(page):
             return
-        time.sleep(1)
+        page.wait_for_timeout(1000)     # never time.sleep: see AP._wait
     raise RuntimeError("Payroll Entry did not load, not even at /payrolls")
 
 
@@ -452,6 +453,17 @@ def read_apex(log=print):
                 ok, step = L.sign_in(page, login, log=log)
                 if not ok:
                     return "signed out (Lucy's own sign-in %s)" % step, None
+                to_payroll(page)
+            except RuntimeError:
+                # 2FA already on but the session predates it (Jairo 12/01):
+                # Lucy signs in again by herself, once, under the same lock.
+                from automations.icd_alerts import apex_login as L
+                login = L.creds()
+                if not (login and L.mfa_on_but_bounced(page)) or L.stopped():
+                    raise
+                ok, step = L.sign_in_again(page, login, log=log)
+                if not ok:
+                    return "signed out (Lucy's own sign-in again %s)" % step, None
                 to_payroll(page)
             today = dt.date.today()
             done = [pp for pp in AP.list_periods(page) if pp[2] < today]
@@ -593,8 +605,10 @@ def run_apex_check(log=print) -> int:
             # the browser to knocks tries again within the hour.
             if pay and weeks and not setup_still_wanted(key):
                 state["apex_ok_v1"] = dt.date.today().isoformat()
+        # 'set up with multi-factor' = he already finished: nothing left for
+        # him to press, so no window (Jairo 2026-12-01).
         if (key in APEX_FINISH_KEYS and _apex_login_saved()
-                and FINISH_SIGN in status):
+                and FINISH_SIGN in status and MFA_ON_SIGN not in status):
             from automations.icd_alerts import autoprompt as AU
             shown = AU.offer("apex_2fa_finish", log=log)
             line += "; 2FA-option window %s" % (
