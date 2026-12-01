@@ -10,8 +10,11 @@ day by then), once a day:
      always shows what the automation would have written;
   2. compares this week so far: AppStream vs what the interviewers typed on
      the REAL ARS tab (read only, never written);
-  3. sends Megan, and only Megan, a short summary in a Lucy DM (11/27: previews
-     go to her alone, never a test channel).
+  3. sends Megan and Camila a short summary in one Lucy group DM (11/27:
+     previews go to Megan alone, never a test channel; 12/1 Megan: "I also want
+     that dm of discrepancies to be sent to both Camila and I"). It leads with
+     what doesn't match and the biggest reasons why (12/1: "too hard to
+     understand at a glance where the discrepancies are").
 
     python -m automations.interviewer_retention.parallel --office 11280            # print only
     python -m automations.interviewer_retention.parallel --office 11280 --dm       # and DM Megan
@@ -41,6 +44,8 @@ from automations.interviewer_retention import write as wr
 CENTRAL = ZoneInfo("America/Chicago")
 AFTER = dt.time(19, 0)
 MEGAN = "U04G5HJBGFN"                      # resources/owner-slack-ids.md
+CAMILA = "U07FWSYP3NV"                     # Camila Hornos Kraschinsky (ARS reports)
+TO = [MEGAN, CAMILA]
 LEDGER = rd.OUT_DIR / "parallel_done.json"
 COPY_URL = f"https://docs.google.com/spreadsheets/d/{wr.TEST_COPY}/edit"
 
@@ -62,36 +67,146 @@ def due(now: dt.datetime) -> bool:
     return now.weekday() < 6 and now.time() >= AFTER and now.date().isoformat() not in _done()
 
 
-def summary(office: str, owner: str, day: dt.date, mine: Dict, theirs: Dict, flags: List[str]) -> str:
-    t = {b: (cmp._tot(mine[b], b), cmp._tot(theirs[b], b)) for b in ck.BLOCKS}
-    pair = lambda b, k: f"{t[b][0][k]} / {t[b][1][k]}"            # noqa: E731
-    agree = total = 0
-    for b in ck.BLOCKS:
-        c1, c2 = cmp._cells(mine[b]), cmp._cells(theirs[b])
-        for key in set(c1) | set(c2):
-            total += 1
-            agree += int(c1.get(key, 0) == c2.get(key, 0))
-    monday = runner.week_of(day) - dt.timedelta(days=6)
-    lines = [f":test_tube: *Interviewer Retention: test week*  {owner} ({office}), "
-             f"Mon {monday.month}/{monday.day} to {day:%a} {day.month}/{day.day}",
-             "_AppStream / typed by the interviewers_",
-             f"• Qualified {pair('qualified', 'Q')}  ·  Disqualified {pair('qualified', 'Di')}  ·  "
-             f"Declined {pair('qualified', 'De')}",
-             f"• Answered {pair('answered', 'A')}  ·  Booked to 2nd {pair('answered', 'B')}",
-             f"• 2nd round: Booked {pair('second', 'B')}  ·  Showed {pair('second', 'S')}  ·  "
-             f"No Show {pair('second', 'NS')}  ·  Reschedule {pair('second', 'RR')}  ·  "
-             f"Cancelled {pair('second', 'C')}",
-             f"• Per interviewer, per day: {100 * agree / max(total, 1):.0f}% identical"]
-    lines += [f":warning: {f}" for f in flags]
-    lines.append(f"<{COPY_URL}|Test copy> (the real ARS tab is not touched)")
+# the box totals, in the order the DM lists them: (block, key, plain name)
+LINES = [("qualified", "Q", "Qualified"), ("qualified", "Di", "Disqualified"), ("qualified", "De", "Declined"),
+         ("answered", "A", "Answered"), ("answered", "B", "Booked to 2nd"),
+         ("second", "B", "2nd rounds booked"), ("second", "S", "Showed"), ("second", "NS", "No Show"),
+         ("second", "RR", "Reschedule"), ("second", "C", "Cancelled")]
+# Differences-tab kinds counted as one reason each, said in plain words
+# (12/1 Megan: "I still don't understand the reasons")
+LUMP = {"Done By blank in AppStream": "have no interviewer in AppStream (Done By left blank), so we can't tell who did them",
+        "Not typed on the ARS tab": "are in AppStream but not typed on the sheet yet",
+        "Not in AppStream as showing up that day": "are on the sheet but didn't show up in AppStream that day",
+        "Star Rating": "have a different star rating", "Ad Title": "have a different ad title",
+        "Date 2nd Rd": "have a different 2nd-round date"}
+# the Qualify patterns, in words
+QUALIFY_WORDS = {
+    ("Qualify", "Disqualify - Declined"): "turned down the 2nd round: AppStream counts them as *Qualified*, "
+                                          "the sheet as *Declined*",
+    ("Disqualify", "Disqualify - Declined"): "AppStream says *Disqualified*, the sheet says *Declined*",
+    ("Disqualify - Declined", "Disqualify"): "AppStream says *Declined*, the sheet says *Disqualified*",
+    ("Qualify", "Disqualify"): "AppStream says *Qualified*, the sheet says *Disqualified*",
+    ("Disqualify", "Qualify"): "AppStream says *Disqualified*, the sheet says *Qualified*",
+}
+ORDER = {label: i for i, (_, _, label) in enumerate(__import__(
+    "automations.interviewer_retention.diffs", fromlist=["FIELDS"]).FIELDS)}   # the sheet's column order
+QUIET_FLAGS = ("Not on the interviewer list", "interviews with Done By left blank")   # already a reason
+
+
+def _empty(v: str) -> bool:
+    return v in ("", "(blank)", "-")
+
+
+def _and(items: List[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _say(diffs: List[tuple]) -> str:
+    """One person's differences -> one plain sentence."""
+    parts, sheet_blank, app_blank = [], [], []
+    q = next(((a, t) for w, a, t in diffs if w == "Qualify"), None)
+    sheet_said_no = bool(q) and q[1].startswith("Disqualify")
+    for w, a, t in diffs:
+        if w == "Qualify":
+            parts.append(QUALIFY_WORDS.get((a, t), f"AppStream says *{a}*, the sheet says *{t}*"))
+        elif _empty(t):
+            if not (sheet_said_no and w in ("Answer Call", "Booked to 2nd")):   # not asked after a No
+                sheet_blank.append((w, a))
+        elif _empty(a):
+            app_blank.append(w)
+        else:
+            parts.append(f"{w}: AppStream says *{a}*, the sheet says *{t}*")
+    if sheet_blank:
+        if len(sheet_blank) == 1:
+            w, a = sheet_blank[0]
+            parts.append(f"AppStream says *{a}*, the sheet left {w} blank")
+        else:
+            parts.append(f"the sheet left {_and([w for w, _ in sheet_blank])} blank")
+    if app_blank:
+        parts.append(f"AppStream has no {_and(app_blank)}")
+    return "; ".join(parts)
+
+
+def reasons(drows: List[List], names: Dict[str, str], top: int = 5) -> List[str]:
+    """The Differences tab boiled down: people grouped by the SAME set of
+    differences, biggest group first, each said as one plain sentence."""
+    from collections import defaultdict
+    known = set(names) | set(names.values())
+    lumps: Dict[str, set] = defaultdict(set)
+    fields: Dict[tuple, list] = defaultdict(list)
+    for r in drows:
+        when, who, what, a, t = r[0], r[1], r[2], r[3], r[4]
+        if what == "Name spelled differently":     # moves no number; stays on the Differences tab
+            continue
+        if what in LUMP:
+            lumps[LUMP[what]].add((when, who))
+        elif what == "Interviewer" and a not in known:
+            lumps[f"were interviewed by *{a}*, who isn't on our name list yet"
+                  + (f" (the sheet calls her *{t}*)" if not _empty(t) else "")].add((when, who))
+        else:
+            fields[(when, who)].append((what, a, t))
+    groups: Dict[str, set] = dict(lumps)
+    for person, diffs in fields.items():
+        said = _say(sorted(set(diffs), key=lambda d: ORDER.get(d[0], 99)))
+        if said:
+            groups.setdefault(said, set()).add(person)
+    out = []
+    verbs = ("are ", "have ", "were ", "turned ")       # reads on from "8 people ..."
+    one = {"are ": "is ", "have ": "has ", "were ": "was "}
+    for text, people in sorted(groups.items(), key=lambda kv: -len(kv[1]))[:top]:
+        n = len(people)
+        if text.startswith(verbs):
+            if n == 1:
+                text = next((one[v] + text[len(v):] for v in one if text.startswith(v)), text)
+            out.append(f"*{n}* {'person' if n == 1 else 'people'} {text}")
+        else:
+            out.append(f"*{n}* {'person' if n == 1 else 'people'}: {text}")
+    return out
+
+
+def summary(office: str, owner: str, lo: dt.date, hi: dt.date, totals: Dict, drows: List[List],
+            n: Dict[str, int], flags: List[str], names: Dict[str, str]) -> str:
+    """totals = {block: (AppStream totals, typed totals)} as compare._tot gives them."""
+    when = f"{lo:%a} {lo.month}/{lo.day}" + ("" if hi == lo else f" to {hi:%a} {hi.month}/{hi.day}")
+    same = [label for b, k, label in LINES if totals[b][0][k] == totals[b][1][k]]
+    off = [(label, totals[b][0][k], totals[b][1][k]) for b, k, label in LINES if totals[b][0][k] != totals[b][1][k]]
+    off.sort(key=lambda x: -abs(x[1] - x[2]))
+    both = n["both"]
+    lines = [f":test_tube: *Interviewer Retention test* \u00b7 {owner} ({office}) \u00b7 {when}",
+             f"*{n['same']} of {both} people match the sheet exactly.* {n['differ']} don't."]
+    if off:
+        lines.append("")
+        lines.append(":x: *Different*  (AppStream vs sheet)")
+        lines += [f"\u2022 {label}: *{a}* vs *{t}*" for label, a, t in off]
+    if same:
+        lines.append(":white_check_mark: *Same:* " + " \u00b7 ".join(same))
+    why = reasons(drows, names)
+    if why:
+        lines.append("")
+        lines.append(":mag: *Why they don't match*")
+        lines += [f"{i}. {w}" for i, w in enumerate(why, 1)]
+    extra = [f for f in flags if not f.startswith(QUIET_FLAGS) and QUIET_FLAGS[1] not in f]
+    lines += [f":warning: {f}" for f in extra]
+    lines.append("")
+    lines.append(f"<{COPY_URL}|Every person: the 'Differences' tab>  (the real ARS tab is not touched)")
     return "\n".join(lines)
 
 
 def dm_megan(text: str) -> str:
+    """One group DM with Megan + Camila; if Slack won't open the group, each
+    gets her own DM (same text), so nobody silently misses it."""
     from automations.shared import slack_metrics_post as smp
     client = smp._client()
-    channel = client.conversations_open(users=MEGAN)["channel"]["id"]
-    return client.chat_postMessage(channel=channel, text=text).get("ts", "")
+    try:
+        channel = client.conversations_open(users=",".join(TO))["channel"]["id"]
+        return client.chat_postMessage(channel=channel, text=text).get("ts", "")
+    except Exception as e:  # noqa: BLE001
+        print(f"(group DM failed: {e}; sending one DM each)")
+    ts = ""
+    for uid in TO:
+        channel = client.conversations_open(users=uid)["channel"]["id"]
+        ts = client.chat_postMessage(channel=channel, text=text).get("ts", "") or ts
+    return ts
 
 
 def main(argv=None) -> int:
@@ -146,20 +261,19 @@ def _run(a, now: dt.datetime, day: dt.date) -> None:
     grid = real.get_all_values(value_render_option="UNFORMATTED_VALUE")
     typed = ck.interviews(grid)
     theirs = bx.week(typed, got["anchor"])
-    text = summary(a.office, got["owner"], day, got["boxes"], theirs, got["flags"])
-
     # Megan 11/29: "see what isn't the same" -- person by person, on our copy
     from automations.interviewer_retention import diffs as df
+    from automations.interviewer_retention import from_calendar as fc
     lo, hi = got["anchor"] - dt.timedelta(days=6), min(day, got["anchor"] - dt.timedelta(days=1))
     drows, n = df.differences(got["people"], df.typed_rows(grid, lo, hi), lo, hi)
     df.write_tab(wr.TEST_COPY, drows, n,
                  f"{got['tab']}: AppStream vs typed, Mon {lo.month}/{lo.day} to {hi:%a} {hi.month}/{hi.day}")
-    text += (f"\n:mag: What isn't the same: {n['differ']} people differ, {n['not_typed']} not typed, "
-             f"{n['not_in_appstream']} not in AppStream (of {n['both']} on both) \u2192 the 'Differences' tab")
+    totals = {b: (cmp._tot(got["boxes"][b], b), cmp._tot(theirs[b], b)) for b in ck.BLOCKS}
+    text = summary(a.office, got["owner"], lo, hi, totals, drows, n, got["flags"], fc.load_names(a.office))
     print(text)
     if a.dm:
         dm_megan(text)
-        print("sent to Megan's DM")
+        print("sent to Megan + Camila")
     if a.due:
         _mark(now.date())
 

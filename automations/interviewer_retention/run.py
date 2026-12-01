@@ -108,7 +108,7 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
     if term_flag:
         flags.append(term_flag)
     if unknown:
-        flags.append(f"Done By names not on the list: {dict(unknown)}")
+        flags.append("Not on the interviewer list: " + ", ".join(f"{k} ({v})" for k, v in unknown.most_common()))
     blank = [r for r in boxes["qualified"] if r["interviewer"] == fc.NOT_MARKED]
     if blank:
         flags.append(f"{sum(blank[0]['total'][k] for k in ('Q', 'Di', 'De'))} interviews with Done By left blank")
