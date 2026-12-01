@@ -31,5 +31,14 @@ class WeekUrl(unittest.TestCase):
         self.assertIn("2026-12-05,2026-11-28", run.orderlog_url(today))
 
 
+class EmptyWeek(unittest.TestCase):
+    def test_week_without_data_dictionary_is_none_not_a_crash(self):
+        from unittest import mock
+        from automations.spectrum_order_log import probe
+        with mock.patch.object(probe, "_split_bootstrap", return_value=[{"secondaryInfo": {"x": 1}}]), \
+             mock.patch.object(probe, "_tables_from_bootstrap", side_effect=KeyError("dataDictionary")):
+            self.assertIsNone(run._table_from(["body"]))
+
+
 if __name__ == "__main__":
     unittest.main()

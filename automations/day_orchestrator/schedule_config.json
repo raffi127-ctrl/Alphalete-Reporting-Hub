@@ -211,6 +211,8 @@
  "reports": {
   "fiber_zip_penetration": {
    "on_scheduler": true,
+   "order": 0.5,
+   "_order_note": "Eve 2026-12-01: FIRST in Lucy 1's 4am run. Raf asked for it before 6am (Loom 11/20); with no order it sat behind every numbered report and reached the Zip Code Tracker after 8am. Takes ~7 min, so daily_focus and the rest start ~7 min later.",
    "display_name": "Fiber Zip Penetration -> Line Up",
    "source_type": "tableau",
    "data_sources": [],

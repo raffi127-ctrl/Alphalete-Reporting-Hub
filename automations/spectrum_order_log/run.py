@@ -131,7 +131,14 @@ def _table_from(bodies: list):
             if not info:
                 continue
             _print_filters(part)
-            tables = probe._tables_from_bootstrap(info)
+            try:
+                tables = probe._tables_from_bootstrap(info)
+            except (KeyError, TypeError, IndexError) as e:
+                # A Sale Week with no Spectrum sales (11/14, before the data
+                # starts) comes back with no dataDictionary at all (12/1).
+                print(f"  no table data in this load ({type(e).__name__}: {e})",
+                      flush=True)
+                continue
             if SHEET in tables:
                 return tables[SHEET]
     return None
