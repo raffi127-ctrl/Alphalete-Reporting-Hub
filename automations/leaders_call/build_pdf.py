@@ -58,7 +58,9 @@ TOP10 = colors.HexColor("#2A1418")              # subtle red-tint highlight band
 
 styles = getSampleStyleSheet()
 
-SECTION_ORDER = ["Fiber", "NDS", "B2B", "BOX", "Costco"]   # JE removed (Carlos 2026-07-21)
+SECTION_ORDER = ["Fiber", "NDS", "B2B", "Spectrum", "BOX", "Costco"]   # JE removed (Carlos 2026-07-21)
+# Spectrum (Megan 2026-11-30) is read off Raf's Sales Board by build_pdf itself
+# (leaders_call.spectrum), not the Tableau pull / Leader's Call tab.
 REVENUE_TITLE = "Revenue over 2K"
 
 # Body height available under the header/footer, and the smallest row that still
@@ -558,7 +560,8 @@ def _rows_ok(rows) -> bool:
 def build_pdf(results: dict, out_path, qualifiers: dict,
               week_end: "dt.date | None" = None, summary: "str | None" = None,
               promotions: "list | None" = None, rr: bool = True,
-              org_apps="auto", chat: bool = True, cr: bool = True) -> Path:
+              org_apps="auto", chat: bool = True, cr: bool = True,
+              spectrum="auto") -> Path:
     """Render the Leader's Call widescreen deck from a run's `results` dict.
 
     results: {section_title: [(rep, owner, value)]}. Empty/None sections are
@@ -569,7 +572,11 @@ def build_pdf(results: dict, out_path, qualifiers: dict,
     org_apps: the org's total apps for the week on the cover (leaders_call.org_apps
     .OrgApps). "auto" (default) reads it off the Alphalete ORG Sales Board for
     week_end; None leaves the cover without the stat. A board read that fails is
-    printed and skipped — the deck still builds (the call needs the slides)."""
+    printed and skipped — the deck still builds (the call needs the slides).
+    spectrum: leaders_call.spectrum.SpectrumWeek. "auto" (default) reads Raf's
+    Sales Board for week_end: its 8+ reps become the Spectrum slide (unless
+    results already carries one) and its total joins the cover. None = no
+    Spectrum. Fail-soft like org_apps."""
     out_path = Path(out_path)
     bases = bases_from_campaigns()
     if week_end is None:
@@ -589,6 +596,21 @@ def build_pdf(results: dict, out_path, qualifiers: dict,
         except Exception as e:             # noqa: BLE001 — fail-soft, but say so
             print(f"   \u26a0 org total apps NOT on the cover (board read failed): {e}")
             org_apps = None
+
+    if isinstance(spectrum, str) and spectrum == "auto":
+        try:
+            from automations.leaders_call.spectrum import spectrum_week
+            spectrum = spectrum_week(week_end)
+            print(f"   Spectrum WE {week_end}: {spectrum.total} apps, "
+                  f"{len(spectrum.rows)} rep(s) on the slide")
+        except Exception as e:             # noqa: BLE001 — fail-soft, but say so
+            print(f"   ⚠ Spectrum NOT in the deck (Sales Board read failed): {e}")
+            spectrum = None
+    if spectrum is not None:
+        from automations.leaders_call.spectrum import SECTION_TITLE, add_to_org
+        if not _rows_ok(results.get(SECTION_TITLE)):
+            results = {**results, SECTION_TITLE: spectrum.rows}
+        org_apps = add_to_org(org_apps, spectrum)
 
     # Title slide shows just the logo + week (Megan 2026-07-21: dropped the summary
     # line). summary stays None → _draw_cover skips it.
@@ -669,6 +691,8 @@ def qualifiers_from_campaigns() -> dict:
         c = CAMPAIGNS[k]
         q[c.section_title] = f"{int(c.threshold)}+ Apps"
     q["Costco"] = q["Costco"] + " (No Up)"
+    from automations.leaders_call.spectrum import SECTION_TITLE, THRESHOLD
+    q[SECTION_TITLE] = f"{THRESHOLD}+ Apps"
     q[REVENUE_TITLE] = "Over $2K"
     return q
 
@@ -680,5 +704,7 @@ def bases_from_campaigns() -> dict:
     for k in ("fiber", "nds", "b2b", "box", "costco"):
         c = CAMPAIGNS[k]
         b[c.section_title] = int(c.threshold)
+    from automations.leaders_call.spectrum import SECTION_TITLE, THRESHOLD
+    b[SECTION_TITLE] = THRESHOLD
     b[REVENUE_TITLE] = 2000
     return b
