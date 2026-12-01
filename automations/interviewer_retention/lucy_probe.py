@@ -46,32 +46,32 @@ CANDIDATES = {
     "Omar Mohammad": ["24232"],          # omar_daily_update; #24232-kalkan-marketing channel
 }
 # No list has an id for these: type the name into AppStream's office search.
-SEARCH = {"David Robinson": ["Robinson", "Iverson"],   # Slack note: 'Dana Iverson's office'
-          "Nicolás Luján": ["Lujan", "Luján"], "GC": [], "SANSKRITI JAIN": ["Jain"]}
+SEARCH = {"David Robinson": ["Robinson", "Iverson", "Dana"],   # Slack note: 'Dana Iverson's office'
+          "Nicolás Luján": ["Lujan", "Luján", "Nicolas"]}
 SKIP = {"Raf Hidalgo 2nd funnel"}        # retired: 23965 is now Algemar Kennel El Paso (ad_photo_threads config)
 
-_SEARCH_JS = r"""async (q) => {
-  const el = document.querySelector('#searchMC');
-  if (!el || typeof jQuery === 'undefined') return {error: el ? 'no jQuery' : 'no #searchMC on this page'};
-  jQuery(el).val(q);
-  try { jQuery(el).autocomplete('search', q); } catch (e) { return {error: String(e)}; }
-  for (let i = 0; i < 30; i++) {
-    await new Promise(r => setTimeout(r, 300));
-    const items = [...document.querySelectorAll('ul.ui-autocomplete li')].filter(li => li.offsetParent !== null);
-    if (items.length) return {items: items.map(li => li.innerText)};
-  }
-  return {items: []};
-}"""
-
-
 def _search(page, tok: str, q: str) -> Tuple[List[Tuple[str, str]], str]:
-    """AppStream's office search for `q` -> [(office id, owner / company)], note."""
-    page.goto(f"https://www.applicantstream.com/index.cfm?p=104&rqst={tok}")
-    page.wait_for_load_state("networkidle")
-    got = page.evaluate(_SEARCH_JS, q) or {}
-    if got.get("error"):
-        return [], got["error"]
-    raw = got.get("items") or []
+    """AppStream's office switcher (#searchMC, on the Retention Details page)
+    for `q` -> [(office id, owner / company)], note. Real keystrokes, the same
+    way applicantstream.select_office drives it (11/30: setting the box's value
+    from script found no switcher on the calendar page)."""
+    from automations.applicant_tracker import applicantstream as A
+    app = A.ApplicantStream()
+    app.page = page
+    app.token = tok
+    app._reload_console()
+    if not app._focus_search_box():
+        return [], "no office search box on the page"
+    box = page.locator("#searchMC")
+    box.fill("")
+    box.type(q, delay=60)
+    try:
+        page.locator("ul.ui-autocomplete li").first.wait_for(timeout=10000)
+    except Exception:  # noqa: BLE001
+        return [], "nothing came up"
+    page.wait_for_timeout(800)
+    raw = [t for t in page.locator("ul.ui-autocomplete li").all_inner_texts() if t.strip()]
+    box.fill("")
     return _parse_offices(raw), f"{len(raw)} shown: " + " / ".join(" ".join(x.split()) for x in raw)[:300]
 
 
