@@ -204,7 +204,9 @@ def wait_table_answer(page, probe: str, before: dict,
 
 
 def _wait_search_answered(page, name: str, probe: str, before: dict,
-                          timeout_ms: int = SEARCH_ANSWER_MS):
+                          timeout_ms: int = SEARCH_ANSWER_MS, *,
+                          employee_id: str | None = None,
+                          why: dict | None = None):
     """This person's row, or None once the table has ANSWERED `probe`.
 
     Answered = the table's own search term is `probe`, a draw has happened
@@ -215,7 +217,8 @@ def _wait_search_answered(page, name: str, probe: str, before: dict,
     while waited <= timeout_ms:
         page.wait_for_timeout(500)
         waited += 500
-        row = _rep_row(page, name, debug=False)
+        row = _rep_row(page, name, debug=False,
+                       employee_id=employee_id, why=why)
         if row is not None:
             return row
         st = _table_state(page)
@@ -226,10 +229,12 @@ def _wait_search_answered(page, name: str, probe: str, before: dict,
             if (draw > was and (st.get("search") or "").strip().lower()
                     == probe.strip().lower()):
                 page.wait_for_timeout(500)          # let the rows paint
-                return _rep_row(page, name, debug=False)
+                return _rep_row(page, name, debug=False,
+                                employee_id=employee_id, why=why)
         elif (st.get("info") and st.get("info") != before.get("info")
               and waited >= 8000):
-            return _rep_row(page, name, debug=False)
+            return _rep_row(page, name, debug=False,
+                            employee_id=employee_id, why=why)
     return None
 
 
@@ -243,7 +248,7 @@ def _wait_loaded(page, timeout: int = 120000) -> None:
 
 
 def _rep_row(page, name: str, *, debug: bool = False,
-             employee_id: str | None = None):
+             employee_id: str | None = None, why: dict | None = None):
     """The table row containing `name` (case-insensitive, any cell).
 
     Probe #5 (2026-08-23) proved reading only the FIRST td misses real reps
@@ -270,7 +275,13 @@ def _rep_row(page, name: str, *, debug: bool = False,
     So: exactly one match is a match. More than one is answered by
     `employee_id` — OV writes the id into the row as "Name (9447431)" — and
     without one it is a refusal, returning None so the caller reports a skip
-    rather than acting on a guess.
+    rather than acting on a guess. The refusal is also written into `why`
+    (why["ambiguous"] = the rows' ids), so find_rep can STOP instead of
+    reading "refused" as "not here" and walking on to another campaign.
+
+    AN ID, WHEN GIVEN, IS REQUIRED — even of a lone row (2026-11-30, Jone
+    Williams). A human names the id because the name alone went wrong; a single
+    same-named row on some other campaign is exactly the wrong one.
     """
     parts = [p for p in name.split() if p]
     if not parts:
@@ -278,25 +289,45 @@ def _rep_row(page, name: str, *, debug: bool = False,
     pat = re.compile(r"\s*".join(re.escape(p) for p in parts), re.I)
     rows = page.locator("tbody tr").filter(has_text=pat)
     n = rows.count()
+    if employee_id and n:
+        eid = str(employee_id).strip()
+        byid = rows.filter(has_text=re.compile(r"\b" + re.escape(eid) + r"\b"))
+        if byid.count() == 1:
+            if debug or n > 1:
+                print(f"    {n} row(s) named {name!r} — took employee id {eid}")
+            return byid.first
+        if n > 1:
+            _note_twins(rows, name, why,
+                        f"employee id {eid} matched {byid.count()} of them")
+        return None
     if n == 1:
         return rows.first
     if n > 1:
-        if employee_id:
-            eid = str(employee_id).strip()
-            byid = rows.filter(has_text=re.compile(re.escape(eid)))
-            if byid.count() == 1:
-                if debug:
-                    print(f"    {n} rows named {name!r} — took employee id {eid}")
-                return byid.first
-            print(f"    AMBIGUOUS {name!r}: {n} rows, and employee id {eid} "
-                  f"matched {byid.count()} of them — refusing to guess")
-            return None
-        print(f"    AMBIGUOUS {name!r}: {n} rows share this name and no "
-              f"employee id was given — refusing to guess")
+        _note_twins(rows, name, why, "no employee id was given")
         return None
     if debug:
         print(f"    (no row matched — {_sample_rows(page)})")
     return None
+
+
+def _note_twins(rows, name: str, why: dict | None, detail: str) -> None:
+    """Record (and say once) that `name` is more than one OwnerVille profile.
+
+    The search loop calls _rep_row every half second, so the line is printed
+    the first time only -- Jone Williams' run printed it 40 times."""
+    first = why is None or "ambiguous" not in why
+    if first:
+        print(f"    AMBIGUOUS {name!r}: {rows.count()} rows share this name "
+              f"and {detail} — refusing to guess")
+    if why is None:
+        return
+    try:
+        texts = rows.all_inner_texts()
+    except Exception:                                       # noqa: BLE001
+        texts = []
+    ids = [m.group(1) for t in texts
+           for m in [re.search(r"\((\d{5,})\)", t or "")] if m]
+    why["ambiguous"] = ids or [f"{rows.count()} rows"]
 
 
 # --- typo-tolerant name matching ----------------------------------------------
@@ -369,7 +400,7 @@ def _name_score(want: str, got: str) -> float:
 
 
 def _fuzzy_row(page, name: str, *, verbose: bool = True,
-               min_score: float = _MIN_SCORE):
+               min_score: float = _MIN_SCORE, why: dict | None = None):
     """Best typo-tolerant row match, or None. Returns (row, matched_name).
 
     Refuses to return an ambiguous winner — two near-equal candidates mean
@@ -395,6 +426,8 @@ def _fuzzy_row(page, name: str, *, verbose: bool = True,
         if verbose:
             print(f"    AMBIGUOUS {name!r}: {got!r} ({best:.2f}) vs "
                   f"{scored[1][2]!r} ({runner:.2f}) — refusing to guess")
+        if why is not None:
+            why.setdefault("ambiguous", [got, scored[1][2]])
         return None, None
     if verbose and best < 1.0:
         print(f"    fuzzy-matched {name!r} -> {got!r} ({best:.2f})")
@@ -650,12 +683,23 @@ def _campaign_for(office_key: str = ""):
 
 
 def find_rep(page, name: str, *, verbose: bool = True, campaigns=None,
-             rqst: str | None = None, then_rest: bool = False):
+             rqst: str | None = None, then_rest: bool = False,
+             employee_id: str | None = None, why: dict | None = None):
     """Locate the rep across campaigns/filters, tolerating typos.
 
     Returns (row, campaign, matched_name) or (None, tried_campaigns, None).
     matched_name is what the OV table actually calls them, which can differ
     from what was typed in Slack.
+
+    TWO PROFILES WITH THE NAME STOPS THE WALK (2026-11-30, Jone Williams).
+    RES-AT&T held her twice (9597161, 9596747); the refusal to pick one was
+    read as "not here", the walk went on, found one "Jone Williams" on Charter
+    Communications D2D - SCI and uploaded her photo THERE -- Slack said
+    "uploaded ✅", her AT&T profile still had no photo, and the OBCL sweep
+    un-ticked the box an hour later. A refusal is an answer, not a miss: the
+    walk stops, `why` gets {"ambiguous": [...ids], "campaign": label}, and a
+    person picks. `employee_id` (a human read it off OwnerVille) is how they
+    pick.
 
     `campaigns` LIMITS the walk to the campaign labels given, instead of every
     option in the dropdown (Megan 2026-09-07: "we SHOULD only be sending res
@@ -685,6 +729,7 @@ def find_rep(page, name: str, *, verbose: bool = True, campaigns=None,
     `rqst` is for a caller that already holds the session token -- an ICD's
     own computer (automations/icd_alerts/headshot_jobs.py), which signs in
     with its own login and does not ship the b2b_dispositions reader."""
+    why = why if why is not None else {}
     rqst = rqst or _lucy_rqst(page)
     # View Progress renders a huge DataTable (every rep + a pill per column)
     # — the default 30s goto timed out on the mini (2026-08-23 probe). Give
@@ -764,15 +809,18 @@ def find_rep(page, name: str, *, verbose: bool = True, campaigns=None,
                 # nothing alerted.
                 # 8s WAS NOT ENOUGH EITHER (2026-11-30): wait for the table to
                 # ANSWER this probe -- see _wait_search_answered.
-                row = _wait_search_answered(page, name, probe, before)
+                row = _wait_search_answered(page, name, probe, before,
+                                            employee_id=employee_id, why=why)
                 matched = name
-                if row is None:
+                if row is None and not employee_id and not why.get("ambiguous"):
                     # Exact text failed — allow a typo, but never a guess
                     # between near-twins, and only a close one on a campaign
-                    # the office does not work.
+                    # the office does not work. Not with an employee id: the
+                    # person was named exactly, a typo match proves nothing.
                     row, got = _fuzzy_row(
                         page, name, verbose=verbose,
-                        min_score=_MIN_SCORE if fuzzy_ok else _MIN_SCORE_OTHER)
+                        min_score=_MIN_SCORE if fuzzy_ok else _MIN_SCORE_OTHER,
+                        why=why)
                     if row is not None:
                         matched = got or name
                 if row:
@@ -780,6 +828,13 @@ def find_rep(page, name: str, *, verbose: bool = True, campaigns=None,
                         print(f"  found {matched!r} under {label}"
                               f"{' (Show All)' if widen else ''}")
                     return row, label, matched
+                if why.get("ambiguous"):
+                    why["campaign"] = label
+                    if verbose:
+                        print(f"  STOPPED: more than one {name!r} under "
+                              f"{label} ({', '.join(why['ambiguous'])}) — not "
+                              f"searching other campaigns; a person picks")
+                    return None, tried, None
             if verbose:
                 print(f"    ({label}{' / Show All' if widen else ''}: "
                       f"{_sample_rows(page)}{_row_names(page)}"
@@ -830,7 +885,7 @@ def _click_any(scope, label: str, *, page=None, timeout: int = 12000) -> None:
 
 def upload(name: str, photo: Path | None, *, dry_run: bool = True,
            headless: bool = True, verbose: bool = True,
-           replace: bool = False) -> dict:
+           replace: bool = False, employee_id: str | None = None) -> dict:
     """Find the rep and upload `photo` to their profile. Returns a result
     dict: {status: uploaded|already_uploaded|not_found|dry_run_found, ...}.
 
@@ -847,7 +902,8 @@ def upload(name: str, photo: Path | None, *, dry_run: bool = True,
     with ownerville_session(headless=headless, verbose=verbose,
                             profile_dir=PROFILE_DIR) as page:
         return upload_on_page(page, name, photo, dry_run=dry_run,
-                              verbose=verbose, replace=replace)
+                              verbose=verbose, replace=replace,
+                              employee_id=employee_id)
 
 
 def plain_named(photo: Path) -> Path:
@@ -872,15 +928,22 @@ def plain_named(photo: Path) -> Path:
 def upload_on_page(page, name: str, photo: Path | None, *,
                    dry_run: bool = True, verbose: bool = True,
                    replace: bool = False, rqst: str | None = None,
-                   office_key: str = "") -> dict:
+                   office_key: str = "",
+                   employee_id: str | None = None) -> dict:
     """upload(), on a page that is already signed in to OwnerVille.
 
     Split out so an ICD's own computer can run the SAME click-path with its
     own login (icd_alerts/headshot_jobs.py) -- one uploader, not a copy: a
     fix here reaches every office machine on its next self-update."""
+    why: dict = {}
     row, campaign, matched = find_rep(page, name, verbose=verbose,
                                       rqst=rqst, then_rest=True,
-                                      campaigns=_campaign_for(office_key))
+                                      campaigns=_campaign_for(office_key),
+                                      employee_id=employee_id, why=why)
+    if row is None and why.get("ambiguous"):
+        # Two profiles carry this name -- a person picks (see find_rep).
+        return {"status": "ambiguous", "name": name, "tried": campaign,
+                "campaign": why.get("campaign"), "ids": why["ambiguous"]}
     if row is None:
         return {"status": "not_found", "name": name, "tried": campaign}
     # What OV calls them, when a typo was forgiven — surfaced so the
@@ -961,7 +1024,7 @@ def upload_on_page(page, name: str, photo: Path | None, *,
     # Verify on the campaign they were FOUND on, not the office default --
     # with the walk widened (then_rest) that is not always the same one.
     row2, _, _ = find_rep(page, name, verbose=False, rqst=rqst,
-                          campaigns=[campaign])
+                          campaigns=[campaign], employee_id=employee_id)
     verified = row2 is not None and _photo_pill(row2) == "uploaded"
     return {"status": "uploaded", "name": name, "campaign": campaign,
             "verified": verified, "replaced": bool(replace and
@@ -1031,6 +1094,9 @@ def main(argv=None) -> int:
     ap.add_argument("--replace", action="store_true",
                     help="upload OVER a photo already on the profile — only "
                          "for correcting one that went up wrong")
+    ap.add_argument("--employee-id", default=None,
+                    help="OwnerVille id from the row, e.g. 9597161 -- picks one "
+                         "of two same-named profiles (the bot never guesses)")
     ap.add_argument("--headed", action="store_true",
                     help="show the browser (debug)")
     ap.add_argument("--announce", action="store_true",
@@ -1047,7 +1113,8 @@ def main(argv=None) -> int:
             return 1
         print(f"using archived headshot: {photo}")
     res = upload(args.name, photo, dry_run=args.dry_run,
-                 headless=not args.headed, replace=args.replace)
+                 headless=not args.headed, replace=args.replace,
+                 employee_id=args.employee_id)
     print(res)
     if args.announce or args.announce_dry:
         announce(res, dry_run=args.announce_dry)

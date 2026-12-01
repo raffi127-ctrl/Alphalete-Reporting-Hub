@@ -96,7 +96,7 @@ class TheSearchWaitsForTheTableToAnswer(unittest.TestCase):
     def test_find_rep_waits_for_the_table_then_for_each_answer(self):
         s = src_of(U.find_rep)
         self.assertIn("_wait_table_ready(page)", s)
-        self.assertIn("_wait_search_answered(page, name, probe, before)", s)
+        self.assertIn("_wait_search_answered(page, name, probe, before,", s)
         self.assertLess(s.index("before = _table_state(page)"),
                         s.index("press_sequentially(probe"))
         self.assertNotIn("for _ in range(16)", s)

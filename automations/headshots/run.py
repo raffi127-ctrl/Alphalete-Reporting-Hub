@@ -290,6 +290,12 @@ def _ov_upload_note(name: str, photo, act: dict, *,
         if res["status"] == "already_uploaded":
             _tick_obcl(name, act)
             return f"\nOwnerVille: already uploaded ✅{as_who}"
+        if res["status"] == "ambiguous":
+            # Two profiles carry the name: never pick one (ov_upload.find_rep).
+            print(f"  OV: {name} is more than one profile on "
+                  f"{res.get('campaign')} ({', '.join(res.get('ids') or [])})"
+                  f" — not uploaded; by hand, or ov_upload --employee-id")
+            return NOT_UPLOADED
         print(f"  OV: couldn't find {name} {_looked_on(res)}")
         return NOT_UPLOADED
     except Exception as e:  # noqa: BLE001
