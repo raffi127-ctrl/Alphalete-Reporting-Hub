@@ -116,3 +116,32 @@ got none.
   over 10 hours old, a tracker whose Ad Pull column is still loading.
 * State: `output/ad_ledger/intake_watch.json` on Lucy 2. Tests: `test_intake_watch.py`.
 * On this Mac (no Slack sign-in) run it with no flag: it prints what it would say.
+
+## One sweep, three times a day, billing included (2026-12-01)
+
+Carlos, told his accounts were opened five times a day (the Octo run's billing
+check at 5am and 1pm, this ledger at 6:15, 2:15 and 9:15): "why so often? lets
+do once at 4am, once at 12pm, and then 7pm".
+
+* launchd `com.alphalete.carlos-ad-ledger` now fires at **4:00, 12:00, 19:00**
+  and runs `run --billing`.
+* `--billing` reads each account's billing in the SAME opening the ledger
+  uses: `octo_lookup.billing_on(ctx, ...)` is the Octo run's own read (All
+  Jobs page scan, screenshot, the account's billing mail), split out of
+  `check_billing` so it can run on a context somebody else holds. It runs
+  first, on its own tab, so a ledger read that fails does not cost the check.
+* The sweep files the same `probe-octo-lookup` tally the Octo run files
+  (`billing_summary`, `ran.by = "ad_ledger"`), so Lucy 1's `billing_holds`,
+  the 'Billing Holds' tab and the Slack notes are unchanged.
+* Then `octo_lookup.mark_billing_swept()`. The office agent's own slots stay
+  where they were, as the fallback: a slot that starts within
+  `BILLING_FRESH_H` (3) hours of a whole sweep skips the billing -- 5am keeps
+  its phone lookups (which only open an account with a name to find), 1pm
+  opens nothing. No sweep, or a partial one (`--accounts`, or more than 3
+  accounts unread), and the slots do the billing check exactly as before.
+* The agent-side half (`maybe_kick`) reaches the office computer with the next
+  agent release. Until then `mark_billing_swept` also stamps the 1pm slot done
+  in the agent's own state, which an older release understands; the 5am pass
+  still reads billing until that release lands.
+* `--no-report` reads and prints, files nothing (how it was tried on one
+  account before the schedule moved). Tests: `test_billing_sweep.py`.

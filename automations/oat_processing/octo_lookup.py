@@ -103,6 +103,17 @@ API_PORT = int(os.environ.get("OCTO_API_PORT", "58888"))
 # once-a-day, before-the-first-walk thing. (name, start, until, with lookups)
 SLOTS = (("am", (5, 0), (7, 0), True),
          ("pm", (13, 0), (15, 0), False))
+# ONE OPENING PER ACCOUNT, NOT TWO (Carlos 2026-12-01, told his accounts were
+# opened five times a day -- this run at 5am and 1pm, the ad ledger at 6:15,
+# 2:15 and 9:15: "why so often? lets do once at 4am, once at 12pm, and then
+# 7pm"). The ad ledger's sweep (ad_ledger.run --billing: 4am, noon, 7pm) has
+# every account open anyway, so it reads the billing in that same opening and
+# says so here (mark_billing_swept). A slot that starts within this many hours
+# of that read does not open the accounts again: 5am keeps its lookups (which
+# only open an account with a name to find) and skips the billing; 1pm does
+# nothing. The slots stay as they are on purpose -- if the ledger's sweep did
+# not run, they are the billing check, exactly as before.
+BILLING_FRESH_H = 3
 KICK_FILE = "octo_kick.json"    # a run-now request that travels with the code (kick_request)
 KICK_MAX_AGE_H = 6              # older than this, the request is history, not an order
 LOCK_STALE_MINUTES = 60
@@ -1080,56 +1091,69 @@ def check_billing(ws: str, title: str, shot_dir: Optional[Path], log=_log) -> Di
     try:
         with sync_playwright() as p:
             browser = p.chromium.connect_over_cdp(ws, timeout=60000)
-            ctx = browser.contexts[0]
-            page = ctx.new_page()
-            try:
-                page.set_viewport_size({"width": 1500, "height": 1000})
-            except Exception:  # noqa: BLE001
-                pass
-            page.goto(JOBS_URL, wait_until="domcontentloaded", timeout=60000)
-            t, is_walled, deadline, reloaded = "", True, time.time() + BILLING_WAIT_S, False
-            while time.time() < deadline:
-                time.sleep(8)
-                if not reloaded and time.time() > deadline - BILLING_WAIT_S / 2:
-                    reloaded = True
-                    try:
-                        page.reload(wait_until="domcontentloaded", timeout=60000)
-                    except Exception:  # noqa: BLE001
-                        pass
-                t = body_text(page)
-                is_walled = walled(page)
-                if not is_walled and len(t) > 300:
-                    break
-            time.sleep(5)
-            t = body_text(page) or t
-            if shot_dir is not None:
+            return billing_on(browser.contexts[0], title, shot_dir, log)
+    except Exception as e:  # noqa: BLE001
+        rec["error"] = "%s: %s" % (type(e).__name__, str(e)[:160])
+    return rec
+
+
+def billing_on(ctx, title: str, shot_dir: Optional[Path], log=_log) -> Dict:
+    """check_billing's whole read, on a profile somebody already has open
+    (`ctx` = its browser context): its own tab on the All Jobs page, the
+    alert scan, the screenshot, the account's billing mail. The ad ledger's
+    sweep calls this while it holds the account, so the account is opened
+    once for both. Never raises."""
+    rec: Dict = {"title": title, "status": "error", "hits": [], "shot": "", "error": "", "mail": {}}
+    try:
+        page = ctx.new_page()
+        try:
+            page.set_viewport_size({"width": 1500, "height": 1000})
+        except Exception:  # noqa: BLE001
+            pass
+        page.goto(JOBS_URL, wait_until="domcontentloaded", timeout=60000)
+        t, is_walled, deadline, reloaded = "", True, time.time() + BILLING_WAIT_S, False
+        while time.time() < deadline:
+            time.sleep(8)
+            if not reloaded and time.time() > deadline - BILLING_WAIT_S / 2:
+                reloaded = True
                 try:
-                    shot_dir.mkdir(parents=True, exist_ok=True)
-                    shot = shot_dir / (re.sub(r"[^A-Za-z0-9]+", "_", title).strip("_") + ".png")
-                    try:
-                        page.screenshot(path=str(shot), full_page=False, timeout=20000,
-                                        animations="disabled")
-                    except Exception:  # noqa: BLE001 -- fonts never settle: ask Chrome directly
-                        import base64
-                        cdp = ctx.new_cdp_session(page)
-                        data = cdp.send("Page.captureScreenshot", {"format": "png"})["data"]
-                        shot.write_bytes(base64.b64decode(data))
-                    rec["shot"] = str(shot)
-                except Exception as e:  # noqa: BLE001 -- the picture is a bonus
-                    log("    %-28s no screenshot (%s)" % (title, type(e).__name__))
-            if is_walled or len(t) <= 300:
-                rec["status"] = "walled" if is_walled else "blank"
-            else:
-                rec["hits"] = billing_hits(t)
-                rec["status"] = "problem" if rec["hits"] else "ok"
+                    page.reload(wait_until="domcontentloaded", timeout=60000)
+                except Exception:  # noqa: BLE001
+                    pass
+            t = body_text(page)
+            is_walled = walled(page)
+            if not is_walled and len(t) > 300:
+                break
+        time.sleep(5)
+        t = body_text(page) or t
+        if shot_dir is not None:
             try:
-                page.close()
-            except Exception:  # noqa: BLE001
-                pass
-            rec["mail"] = read_billing_mail(ctx, log)
-            m = rec["mail"]
-            log("    %-28s mail: %s" % (title, "signed out" if m.get("signed_in") is False else
-                                        (", ".join("%s %s" % (k, m[k]) for k in ("declined", "paid", "live") if m.get(k)) or "no billing mail")))
+                shot_dir.mkdir(parents=True, exist_ok=True)
+                shot = shot_dir / (re.sub(r"[^A-Za-z0-9]+", "_", title).strip("_") + ".png")
+                try:
+                    page.screenshot(path=str(shot), full_page=False, timeout=20000,
+                                    animations="disabled")
+                except Exception:  # noqa: BLE001 -- fonts never settle: ask Chrome directly
+                    import base64
+                    cdp = ctx.new_cdp_session(page)
+                    data = cdp.send("Page.captureScreenshot", {"format": "png"})["data"]
+                    shot.write_bytes(base64.b64decode(data))
+                rec["shot"] = str(shot)
+            except Exception as e:  # noqa: BLE001 -- the picture is a bonus
+                log("    %-28s no screenshot (%s)" % (title, type(e).__name__))
+        if is_walled or len(t) <= 300:
+            rec["status"] = "walled" if is_walled else "blank"
+        else:
+            rec["hits"] = billing_hits(t)
+            rec["status"] = "problem" if rec["hits"] else "ok"
+        try:
+            page.close()
+        except Exception:  # noqa: BLE001
+            pass
+        rec["mail"] = read_billing_mail(ctx, log)
+        m = rec["mail"]
+        log("    %-28s mail: %s" % (title, "signed out" if m.get("signed_in") is False else
+                                    (", ".join("%s %s" % (k, m[k]) for k in ("declined", "paid", "live") if m.get(k)) or "no billing mail")))
     except Exception as e:  # noqa: BLE001
         rec["error"] = "%s: %s" % (type(e).__name__, str(e)[:160])
     return rec
@@ -1494,6 +1518,35 @@ def enabled() -> List[str]:
         return []
 
 
+def billing_swept_recently(now: Optional[dt.datetime] = None) -> bool:
+    """True when the ad ledger's sweep read every account's billing on this
+    computer in the last BILLING_FRESH_H hours (see BILLING_FRESH_H)."""
+    try:
+        at = dt.datetime.fromisoformat(str(_state().get("billing_swept_at") or ""))
+    except ValueError:
+        return False
+    now = now or dt.datetime.now()
+    return dt.timedelta(0) <= now - at <= dt.timedelta(hours=BILLING_FRESH_H)
+
+
+def mark_billing_swept(now: Optional[dt.datetime] = None) -> None:
+    """Called by the sweep that just read every account's billing."""
+    now = now or dt.datetime.now()
+    st = _state()
+    st["billing_swept_at"] = now.isoformat(timespec="seconds")
+    # An agent release from before billing_swept_recently only knows
+    # last_day_<slot>. A billing-ONLY slot that is open now, or opens within
+    # BILLING_FRESH_H hours, has had its work done -- say so in its own words.
+    for name, start, until, with_lookups in SLOTS:
+        if with_lookups:
+            continue
+        opens = now.replace(hour=start[0], minute=start[1], second=0, microsecond=0)
+        shuts = now.replace(hour=until[0], minute=until[1], second=0, microsecond=0)
+        if opens - dt.timedelta(hours=BILLING_FRESH_H) <= now < shuts:
+            st["last_day_" + name] = now.date().isoformat()
+    _save_state(st)
+
+
 def slot_now(now: Optional[dt.datetime] = None) -> Optional[str]:
     """The slot this minute falls in ('am', 'pm'), or None."""
     now = now or dt.datetime.now()
@@ -1575,6 +1628,15 @@ def maybe_kick(log=print) -> bool:
         return False
     with_lookups = slot_has_lookups(slot) if slot else kick["lookups"]
     with_billing = True if slot else kick["billing"]
+    if slot and with_billing and billing_swept_recently():
+        with_billing = False            # the ad ledger's sweep had every account open (BILLING_FRESH_H)
+        if not with_lookups:
+            st = _state()
+            st["last_day_" + slot] = dt.date.today().isoformat()
+            _save_state(st)
+            log("octo billing check not needed this slot -- the ad ledger's sweep read every "
+                "account's billing at %s" % str(st.get("billing_swept_at"))[11:16])
+            return False
     st = _state()
     if slot:
         st["last_day_" + slot] = dt.date.today().isoformat()
