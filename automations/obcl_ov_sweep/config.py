@@ -134,10 +134,17 @@ CHARTER_OWN_READ = ("Digi Docs",)
 # (Megan 2026-12-01: "add in a column that says 'OV BG Status' because it's
 # not always the same as Sterling and causes delay"). A word, not a tick --
 # ov_table.ov_bg_word -- written every pass the person is read: AT&T rows off
-# RES-AT&T (Passed / Pending), Spectrum rows off Charter (Started: Charter
-# shows no pass of its own). Nothing there -- a blank cell, or not on that
-# programme's roster -- is "NA" (Megan: "if nothing is there/blank then put NA").
+# RES-AT&T, Spectrum rows off Charter. Three words (Megan: "NA-white /
+# Pending-yellow / Passed-green"); nothing there -- a blank cell, or not on that
+# programme's roster -- is NA. Charter's green means started, but reads Passed.
 OV_BG_COL = "OV BG Status"
+# HAND-SENT BUNDLES GET THEIR ATTESTATIONS TOO (Megan 2026-12-01, "Yes" to:
+# "Should Lucy tick BG, drug test and service for reps whose Digi Docs were
+# sent by hand?"). digi_docs ticks them only after its OWN send; the --submit
+# pass now ticks whatever is still empty for an AT&T rep whose bundle is out
+# (owner_submit.attest_hand_sent -- never clicks a ticked box). False = a dry
+# walk that says WOULD ATTEST.
+ATT_ATTEST_LIVE = True
 # light gray 2: "doesn't apply to this rep".
 NOT_APPLICABLE_GREY = {"red": 0xD9 / 255, "green": 0xD9 / 255, "blue": 0xD9 / 255}
 

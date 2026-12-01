@@ -217,9 +217,8 @@ if __name__ == "__main__":
 
 
 class OvBgStatusWiring(unittest.TestCase):
-    """The OBCL's "OV BG Status" column (Megan 2026-12-01): a Charter read
-    says Started, an AT&T read of the same green cell says Passed, and only a
-    changed cell is written."""
+    """The OBCL's "OV BG Status" column (Megan 2026-12-01): NA / Pending /
+    Passed off either programme's read, and only a changed cell is written."""
 
     def _p(self, **kw):
         base = dict(charter=True, name="Ann A", row=7, ov_bg_col=14, ov_bg="")
@@ -238,8 +237,8 @@ class OvBgStatusWiring(unittest.TestCase):
                             charter=charter)
         return run.OV_BG_SAID.get((p.charter, "ann a"))
 
-    def test_charter_green_is_started_att_green_is_passed(self):
-        self.assertEqual("Started", self._read(DONE, charter=True))
+    def test_green_is_passed_on_both_programmes(self):
+        self.assertEqual("Passed", self._read(DONE, charter=True))
         run.OV_BG_SAID.clear()
         self.assertEqual("Passed", self._read(DONE, charter=False))
 
@@ -264,27 +263,27 @@ class OvBgStatusWiring(unittest.TestCase):
 
     def test_write_only_when_live_and_changed(self):
         ws = mock.MagicMock()
-        run.OV_BG_SAID[(True, "ann a")] = "Started"
-        same = self._p(ov_bg="Started")
+        run.OV_BG_SAID[(True, "ann a")] = "Passed"
+        same = self._p(ov_bg="Passed")
         moved = self._p(name="Bo B", row=9, ov_bg="NA")
-        run.OV_BG_SAID[(True, "bo b")] = "Started"
+        run.OV_BG_SAID[(True, "bo b")] = "Passed"
         with mock.patch.object(run.sweep, "ov_bg_updates",
                                wraps=run.sweep.ov_bg_updates):
             run._ov_bg_write(ws, [same, moved], live=False)
             ws.batch_update.assert_not_called()
             run._ov_bg_write(ws, [same, moved], live=True)
         ws.batch_update.assert_called_once()
-        self.assertEqual([{"range": "N9", "values": [["Started"]]}],
+        self.assertEqual([{"range": "N9", "values": [["Passed"]]}],
                          ws.batch_update.call_args.args[0])
 
     def test_same_name_on_both_programmes_gets_its_own_answer(self):
         # Two Justin Garcias on 11.30: one Spectrum, one AT&T.
-        run.OV_BG_SAID[(True, "ann a")] = "Started"
+        run.OV_BG_SAID[(True, "ann a")] = "Passed"
         run.OV_BG_SAID[(False, "ann a")] = "NA"
         spec = self._p(charter=True, row=7, ov_bg="")
         att = self._p(charter=False, row=8, ov_bg="")
         ws = mock.MagicMock()
         run._ov_bg_write(ws, [spec, att], live=True)
-        self.assertEqual([{"range": "N7", "values": [["Started"]]},
+        self.assertEqual([{"range": "N7", "values": [["Passed"]]},
                           {"range": "N8", "values": [["NA"]]}],
                          ws.batch_update.call_args.args[0])

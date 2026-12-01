@@ -82,11 +82,19 @@ def test_att_green_with_a_date_is_passed():
     assert OV.ov_bg_word(_HEADS, _row("11/30/26 9:20 AM", _GREEN)) == "Passed"
 
 
-def test_charter_green_is_only_started_never_passed():
-    """Jonathan Gomez: Sterling still 'Sent', Charter cell green 11/30 9:34 AM.
-    Charter turns green when the Started box is ticked -- that is not a pass."""
+def test_charter_green_reads_passed_too():
+    """Megan 2026-12-01: "what is 'started' - it should be NA-white /
+    Pending-yellow / Passed-green". Three words, both programmes."""
     assert OV.ov_bg_word(_HEADS, _row("11/30/26 9:34 AM", _GREEN),
-                         charter=True) == "Started"
+                         charter=True) == "Passed"
+
+
+def test_only_the_three_words_for_every_cell_seen():
+    seen = [_row("11/30/26 9:20 AM", _GREEN), _row("Pending", _PENDING),
+            _row("", "")]
+    for charter in (True, False):
+        assert {OV.ov_bg_word(_HEADS, c, charter=charter) for c in seen} == \
+            {"Passed", "Pending", "NA"}
 
 
 def test_pending_with_or_without_a_date_is_pending():
@@ -116,3 +124,37 @@ def test_no_background_check_column_writes_nothing():
 
 def test_an_icon_with_no_words_is_no_answer():
     assert OV.ov_bg_word(_HEADS, _row("", '<div class="label label-info"></div>')) is None
+
+
+# ------------------------------- attestations a hand-sent bundle never got
+_AH = ["Name", "Onboarding Documents", "Background Check", "Drug Test", "Service"]
+_DONE = _cell("11/30/26 9:20 AM", _GREEN)
+_PEND = _cell("Pending", _PENDING)
+_EMPTY = _cell("", "")
+
+
+def test_hand_sent_bundle_with_empty_boxes_is_owed():
+    """Daniel Tubman, 11/30: bundle signed, all three empty in OwnerVille."""
+    cells = [_cell("Rep"), _DONE, _EMPTY, _EMPTY, _EMPTY]
+    assert OV.attest_owed(_AH, cells) == ["background check", "drug test", "service"]
+
+
+def test_a_pending_bundle_counts_as_out():
+    cells = [_cell("Rep"), _PEND, _EMPTY, _EMPTY, _EMPTY]
+    assert OV.attest_owed(_AH, cells) == ["background check", "drug test", "service"]
+
+
+def test_only_the_empty_ones_are_owed():
+    """Joseph Garcia: BG ticked (Pending) by hand, drug test + service empty."""
+    cells = [_cell("Rep"), _DONE, _PEND, _EMPTY, _EMPTY]
+    assert OV.attest_owed(_AH, cells) == ["drug test", "service"]
+
+
+def test_no_bundle_yet_is_digi_docs_own_job():
+    cells = [_cell("Rep"), _EMPTY, _EMPTY, _EMPTY, _EMPTY]
+    assert OV.attest_owed(_AH, cells) == []
+
+
+def test_all_done_owes_nothing_and_a_missing_column_never_guesses():
+    assert OV.attest_owed(_AH, [_cell("Rep"), _DONE, _DONE, _DONE, _DONE]) == []
+    assert OV.attest_owed(_AH[:4], [_cell("Rep"), _DONE, _EMPTY, _EMPTY]) == []

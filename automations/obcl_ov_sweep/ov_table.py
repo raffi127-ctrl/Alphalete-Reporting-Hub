@@ -267,13 +267,13 @@ def bg_status_text(headers: List[str], cells: List[dict]):
 # THE OBCL's "OV BG Status" COLUMN (Megan 2026-12-01: "add in a column that
 # says 'OV BG Status' because it's not always the same as Sterling and causes
 # delay"). OwnerVille's own words, so the cell can be checked against the page.
-# NOTHING THERE = "NA" (Megan 2026-12-01: "if nothing is there/blank then put
-# 'NA'") -- a blank cell, and a rep the programme's roster does not hold.
-OV_PASSED, OV_PENDING, OV_NA, OV_FAILED, OV_STARTED = (
-    "Passed", "Pending", "NA", "Failed", "Started")
+# THREE WORDS (Megan 2026-12-01: "it should be NA-white / Pending-yellow /
+# Passed-green"). NA is nothing there -- a blank cell, or a rep the
+# programme's roster does not hold. Failed only for a red cell, never seen yet.
+OV_PASSED, OV_PENDING, OV_NA, OV_FAILED = "Passed", "Pending", "NA", "Failed"
 
 
-def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
+def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):  # noqa: ARG001
     """What OwnerVille's View Progress "Background Check" cell says, as one
     word for the OBCL. None when the column can't be read -- never written.
 
@@ -284,13 +284,16 @@ def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
                 empty                 -> NA            (50)  the attestation
                                          was never ticked -- Daniel Tubman's
                                          and Addison Ragosino's that day
-      Charter   green check + date    -> Started       (78)
+      Charter   green check + date    -> Passed        (78)
                 empty                 -> NA             (6)
-    CHARTER'S GREEN IS NOT A PASS. Jonathan Gomez's Sterling check was still
-    only Sent while his Charter cell was green 11/30 9:34 AM: Charter goes
-    green the moment its "Background Check Started" box is ticked, and has no
-    pending/passed state of its own. Calling that "Passed" would be the exact
-    Sterling-vs-OwnerVille mix-up this column exists to show."""
+    CHARTER'S GREEN IS OWNERVILLE'S GATE, NOT STERLING'S ANSWER. Jonathan
+    Gomez's Sterling check was still only Sent while his Charter cell was green
+    11/30 9:34 AM: Charter goes green the moment its "Background Check Started"
+    box is ticked and has no pending state of its own. It still reads Passed
+    here (Megan: "what is 'started' - it should be NA / Pending / Passed"),
+    because this column says what OWNERVILLE shows -- for a Spectrum rep the
+    real answer stays Sterling's BG Status beside it. `charter` is kept so the
+    callers say which programme they read."""
     i = header_index(headers, "background check")
     if i is None or i >= len(cells):
         return None
@@ -305,11 +308,39 @@ def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
     if any(m in html for m in RED_MARKERS):
         return OV_FAILED
     if DATE_RE.search(text):
-        return OV_STARTED if charter else OV_PASSED
+        return OV_PASSED
     # Something we have not seen. Say what it says (an icon with no words is
     # no answer at all -- left as it is).
     return re.sub(r"\s+", " ", text) or None
 
+
+
+# THE ATTESTATIONS A HAND-SENT BUNDLE NEVER GOT (Megan 2026-12-01). Asked of
+# View Progress, not the modal: a bundle is out (Onboarding Documents shows
+# anything -- signed or still pending), and one of these three is still empty.
+ATTEST_STEPS = ("background check", "drug test", "service")
+
+
+def _blank(cell: dict) -> bool:
+    text = (cell.get("text") or "").strip()
+    return not text and not re.search(r"label|fa-", (cell.get("html") or "").lower())
+
+
+def attest_owed(headers: List[str], cells: List[dict]) -> List[str]:
+    """Which of ATTEST_STEPS are still empty for a rep whose bundle is out.
+    [] when nothing is owed, the bundle is not out yet (digi_docs' own send
+    ticks them), or a column cannot be read (never act on a guess)."""
+    d = header_index(headers, "onboarding documents")
+    if d is None or d >= len(cells) or _blank(cells[d]):
+        return []
+    owed = []
+    for step in ATTEST_STEPS:
+        i = header_index(headers, step)
+        if i is None or i >= len(cells):
+            return []
+        if _blank(cells[i]):
+            owed.append(step)
+    return owed
 
 def header_index(headers: List[str], want: str):
     hs = [_h(x) for x in headers]

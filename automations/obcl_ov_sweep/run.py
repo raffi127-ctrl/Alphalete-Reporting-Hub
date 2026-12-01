@@ -257,6 +257,43 @@ def _submit(ready, writes, *, live: bool, office_key: str = ALPHALETE_KEY,
                 ready.remove(p)
 
 
+
+def _att_attest(people, *, live: bool) -> None:
+    """Tick the AT&T attestations still empty for reps whose bundle somebody
+    sent by hand (config.ATT_ATTEST_LIVE). One line per rep in the log, and
+    every box actually ticked goes in output/logs/obcl-attest-<date>.jsonl --
+    the drug-screen box is an assertion to AT&T, so who got it is kept."""
+    if not people:
+        return
+    from automations.icd_onboarding import sessions as OVA
+    from automations.obcl_ov_sweep import owner_submit
+    real = bool(live and config.ATT_ATTEST_LIVE)
+    print(f"\nAT&T ATTESTATIONS for hand-sent bundles ({len(people)}"
+          f"{'' if real else ', DRY WALK'})", flush=True)
+    audit = ROOT / "output" / "logs" / f"obcl-attest-{dt.date.today().isoformat()}.jsonl"
+    with OVA.session_anywhere(ALPHALETE_KEY, campaign=config.CAMPAIGN,
+                              profile_dir=PROFILE_DIR,
+                              log=lambda m: print(m, flush=True)) as page:
+        for p in people:
+            try:
+                outcome, detail, ticked = owner_submit.attest_hand_sent(
+                    page, p.name, dry_run=not real)
+            except Exception as e:                          # noqa: BLE001
+                outcome, detail, ticked = "refused", \
+                    f"{p.name}: {type(e).__name__}: {e}", []
+            print(f"  ATTEST {outcome.upper()}: {detail}", flush=True)
+            if real and ticked:
+                try:
+                    audit.parent.mkdir(parents=True, exist_ok=True)
+                    with open(audit, "a", encoding="utf-8") as fh:
+                        fh.write(json.dumps({
+                            "when": dt.datetime.now().isoformat(timespec="seconds"),
+                            "rep": p.name, "row": p.row, "ticked": ticked,
+                            "outcome": outcome}) + "\n")
+                except Exception:                           # noqa: BLE001
+                    pass
+
+
 def _charter_candidates(everyone) -> list:
     """Spectrum rows the Charter press may look at: Owner Submit not ticked,
     still onboarding, and the OBCL's BG Status saying Passed -- Sterling is the
@@ -367,7 +404,7 @@ def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
         heads, reps, _complete = ov_table.read_table(
             page, campaign=config.CHARTER_CAMPAIGN)
         # Before the BG start below, so the column says what the read found;
-        # a box ticked now shows as Started on the next pass.
+        # a box ticked now shows as Passed on the next pass.
         _ov_bg_read(bg_cands, heads, reps, charter=True, complete=_complete)
         _charter_bg_start(page, bg_cands, heads, reps, live=live)
         out_docs = _charter_docs_signed(bg_cands, heads, reps)
@@ -670,6 +707,7 @@ def main(argv=None) -> int:
                       or p.name.lower() == args.only.strip().lower())],
                 heads, reps, charter=False, complete=complete)
     writes, log, ready, bg_wait, unticks, rq = [], [], [], [], [], []
+    attest = []
     for p in todo:
         ov_name = matched.get(p.row)
         if not ov_name:
@@ -689,6 +727,10 @@ def main(argv=None) -> int:
                 unticks.append((p, col))
         state = ov_table.owner_submit_state(heads, cells)
         is_ready = state == "ready"
+        owed = ([] if p.charter or sweep._gone(p.final_status)
+                or sweep.no_show(p) else ov_table.attest_owed(heads, cells))
+        if owed:
+            attest.append(p)
         if "Owner Submit" in p.open_columns and "Owner Submit" not in new:
             if state == "ready":
                 ready.append(p)
@@ -715,6 +757,8 @@ def main(argv=None) -> int:
         elif gaps:
             # Named in OwnerVille's own wording, so it can be found on the page.
             mark += "  ⏳ OwnerVille still needs: " + ", ".join(gaps)
+        if owed:
+            mark += "  ✍ bundle out, attestations empty: " + ", ".join(owed)
         print(f"  row {p.row:>3}  {p.name:<28} → {mark}")
 
     for p in missing:
@@ -752,6 +796,12 @@ def main(argv=None) -> int:
         _submit(ready, writes, live=args.tick, office_key=office_key,
                 programme=programme)
         _alert_failures(args.tick)
+    if attest and args.submit and office_key == ALPHALETE_KEY:
+        try:
+            _att_attest(attest, live=args.tick)
+        except Exception as e:                              # noqa: BLE001
+            print(f"  ⚠ AT&T attestations skipped: {type(e).__name__}: "
+                  f"{str(e)[:120]}", flush=True)
     # SPECTRUM: its own campaign, its own checklist (see _charter_submit).
     if args.submit and office_key == ALPHALETE_KEY:
         try:
