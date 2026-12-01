@@ -1120,12 +1120,18 @@ def run_once(office_key: str, week_start: dt.date, *, dry_run: bool = True,
     getting one would look done, and the second would be found the slow way --
     the same rule `finish_setup` keeps for its own steps.
     """
+    from automations.icd_onboarding import sessions as SES
     total = 0
-    for name, fn in STEPS:
-        try:
-            total += int(fn(office_key, week_start, dry_run=dry_run, log=log) or 0)
-        except Exception as e:      # noqa: BLE001 -- said in full, never swallowed
-            log("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
+    # ONE APPLICANTSTREAM SESSION FOR THE WHOLE PASS. The seed and the
+    # no-shows walk both read it, and opening one each closed the browser out
+    # from under the second (`sessions.hold_appstream`). Opened lazily, so a
+    # pass with neither step opens no browser at all.
+    with SES.hold_appstream(office_key, log=log):
+        for name, fn in STEPS:
+            try:
+                total += int(fn(office_key, week_start, dry_run=dry_run, log=log) or 0)
+            except Exception as e:  # noqa: BLE001 -- said in full, never swallowed
+                log("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
     return total
 
 

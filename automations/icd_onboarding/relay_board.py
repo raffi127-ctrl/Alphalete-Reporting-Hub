@@ -214,6 +214,40 @@ def advance(office_key: str, week_start: dt.date, column: str,
     return out
 
 
+def write_values(office_key: str, week_start: dt.date, column: str,
+                 values: Dict[str, str], *, dry_run: bool = True,
+                 log=print) -> Dict:
+    """Write an explicit value into `column` for each name. WRITE-ONCE.
+
+    `tick` stamps the date, which is right for evidence that something
+    happened and wrong for a step this office does not do: `n/a` is the
+    answer there, and a date would read as somebody having done it. The relay
+    leaves any non-status cell that already says something exactly as it is,
+    so this can only ever fill a blank.
+
+    `advance` is the status columns' version of the same thing and ranks
+    forwards; this one does not rank, because the steps it writes have no
+    ranking -- they are done, not done, or not theirs to do.
+    """
+    week = B.week_label(week_start)
+    want = {str(k).strip(): str(v or "").strip()
+            for k, v in (values or {}).items()
+            if str(k).strip() and str(v or "").strip()}
+    if not want:
+        log("  %s: nothing to say" % column)
+        return {"ok": True, "changed": 0, "names": []}
+    if dry_run:
+        log("  (dry run — would write %s for %d on week %s)"
+            % (column, len(want), week))
+        return {"ok": True, "changed": 0, "names": [], "dry_run": True}
+    out = _call(office_key, "board_tick",
+                {"week": week, "weekTab": K.tab_name(week_start),
+                 "column": column, "values": want})
+    log("  %s: %d written, %d already said something"
+        % (column, int(out.get("changed") or 0), int(out.get("left_alone") or 0)))
+    return out
+
+
 def is_not_deployed(err: Exception) -> bool:
     """Is this failure "the relay has not been updated yet"?
 

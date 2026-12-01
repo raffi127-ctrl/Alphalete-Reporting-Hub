@@ -300,15 +300,19 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                     if payload.get("week") else _dt.date.today())
             week = week_start_of(week)
             out: Dict = {}
-            for name, fn in ES.STEPS:
-                if name not in run:
-                    continue
-                try:
-                    out[name] = {"wrote": int(fn(
-                        office_key, week, dry_run=not live, log=log) or 0)}
-                except Exception as e:  # noqa: BLE001 -- said, never swallowed
-                    out[name] = {"error": "%s: %s" % (type(e).__name__,
-                                                      str(e)[:160])}
+            # One ApplicantStream session for the whole pass, the same as the
+            # scheduled one -- see sessions.hold_appstream.
+            from automations.icd_onboarding import sessions as SES
+            with SES.hold_appstream(office_key, log=log):
+                for name, fn in ES.STEPS:
+                    if name not in run:
+                        continue
+                    try:
+                        out[name] = {"wrote": int(fn(
+                            office_key, week, dry_run=not live, log=log) or 0)}
+                    except Exception as e:  # noqa: BLE001 -- said, never swallowed
+                        out[name] = {"error": "%s: %s" % (type(e).__name__,
+                                                          str(e)[:160])}
             res = {"status": "ok" if out else "error", "steps": out,
                    "week": week.isoformat(), "ran": run}
             if refused:

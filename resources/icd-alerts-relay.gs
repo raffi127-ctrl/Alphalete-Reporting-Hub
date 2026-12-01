@@ -2456,6 +2456,14 @@ function _boardTick(office, a) {
     });
   } else {
     (a.names || []).forEach(function (n) { want[_boardKey(n)] = stamp; });
+    // AN EXPLICIT VALUE WHERE A DATE IS THE WRONG ANSWER. A step this office
+    // does not do is marked 'n/a', and a date there would read as somebody
+    // having done it. Still write-once below -- a non-status cell that
+    // already says something is never touched -- so this can only ever fill
+    // a blank, which is the same promise a tick makes.
+    Object.keys(a.values || {}).forEach(function (k) {
+      want[_boardKey(k)] = String(a.values[k] == null ? '' : a.values[k]).trim();
+    });
   }
 
   var wrote = [], held = 0;

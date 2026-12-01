@@ -195,17 +195,17 @@ def mark_not_applicable(office_key, week_start, *, dry_run: bool = True,
     Only ever fills an EMPTY cell -- `write_step` sees to that -- so a step
     somebody has already earned is never overwritten by a later answer.
     """
-    from automations.icd_onboarding import board as B
     from automations.icd_onboarding import fillers as F
-    from automations.icd_onboarding import sheet as S
 
     steps = skipped_for(office_key)
     if not steps:
         return 0
-    ws = S.board_for(office_key, week_start, create=False)
-    if ws is None:
-        return 0
-    rows = B.for_week(S.rows_of(ws.get_all_values()), week_start)
+    # WHICHEVER WAY THIS MACHINE CAN REACH THE BOARD. This used to open the
+    # tab with gspread and read `ws.get_all_values()` with no office branch at
+    # all, so on an office machine -- which has no Google access and reaches
+    # the board through the relay -- it raised "cannot import name 'sheet'"
+    # and took the whole owner-submit step down with it (2026-12-01).
+    rows = F.rows_anywhere(office_key, week_start, log=log)
     names = [("%s %s" % (r.get("Name", ""), r.get("Last Name", ""))).strip()
              for r in rows if r.get("Name") or r.get("Last Name")]
     if not names:
@@ -214,8 +214,22 @@ def mark_not_applicable(office_key, week_start, *, dry_run: bool = True,
         % (office_key, " and ".join(steps), len(names)))
     if dry_run:
         return 0
-    book = F.workbook_for(office_key)
     n = 0
+    if F.on_office_machine(office_key):
+        # `write_values`, not `tick`: a tick stamps the date, and a date in a
+        # step this office does not do reads as somebody having done it.
+        from automations.icd_onboarding import relay_board as RB
+        for column in steps:
+            out = RB.write_values(office_key, week_start, column,
+                                  {name: NOT_APPLICABLE for name in names},
+                                  dry_run=False, log=log)
+            n += int((out or {}).get("changed") or 0)
+        return n
+    from automations.icd_onboarding import sheet as S
+    ws = S.board_for(office_key, week_start, create=False)
+    if ws is None:
+        return 0
+    book = F.workbook_for(office_key)
     for column in steps:
         n += S.write_step(book, week_start, column,
                           {name: NOT_APPLICABLE for name in names},

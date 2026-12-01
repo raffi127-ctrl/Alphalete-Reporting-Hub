@@ -30,7 +30,10 @@ office machine must never reach the line that imports it.
 from __future__ import annotations
 
 import contextlib
-from typing import Optional
+from typing import Dict, Optional
+
+# ONE SESSION FOR A WHOLE PASS, not one per step. See `hold_appstream`.
+_HELD: Dict[str, Dict] = {}
 
 
 @contextlib.contextmanager
@@ -92,6 +95,52 @@ def unavailable():
 
 
 @contextlib.contextmanager
+def hold_appstream(office_key: str = "", *, log=print):
+    """Hold ONE ApplicantStream session for everything inside this block.
+
+    THE SEED AND THE NO-SHOWS WALK BOTH READ APPLICANTSTREAM, and a pass runs
+    them one after the other. Each used to open its own `sync_playwright()`
+    and connect over CDP to the Chrome `resume_push` owns -- and when the
+    first block exited, Playwright closed the browser it had connected to,
+    which is the real Chrome. The second step then got a page that died under
+    it:
+
+        TargetClosedError: Locator.count: Target page, context or browser
+        has been closed
+
+    Both steps failed that way on Raf's box on 2026-12-01, after the import
+    errors ahead of them were fixed and they could finally reach a browser at
+    all.
+
+    SO THE PASS OWNS THE SESSION AND THE STEPS BORROW IT. Inside this block
+    `appstream_anywhere` yields the same driver to every caller and closes
+    nothing; the session is opened at the first step that asks for one -- a
+    pass with no ApplicantStream step opens no browser -- and closed once,
+    here, when the block ends.
+
+    Nested or not held at all, the old behaviour stands: a step called on its
+    own still opens and closes its own session, which is what a hand run and
+    every test does.
+    """
+    key = (office_key or "").strip().lower()
+    if key in _HELD:                    # already held by an outer block
+        yield
+        return
+    _HELD[key] = {}
+    try:
+        yield
+    finally:
+        rec = _HELD.pop(key, None) or {}
+        close = rec.get("close")
+        if close:
+            try:
+                close()
+            except Exception as e:      # noqa: BLE001 -- a pass must not fail
+                log("  (could not close the ApplicantStream session: %s)"
+                    % type(e).__name__)
+
+
+@contextlib.contextmanager
 def appstream_anywhere(office_key: str = "", *, log=print):
     """Yield an `ApplicantStream` driver, from whichever session this machine
     has.
@@ -109,12 +158,29 @@ def appstream_anywhere(office_key: str = "", *, log=print):
     """
     from automations.icd_onboarding import fillers as F
 
+    key = (office_key or "").strip().lower()
+    held = _HELD.get(key)
+    if held is not None and "app" in held:
+        # Borrowed from the pass that holds it (`hold_appstream`).
+        yield held["app"]
+        return
+
     if F.on_office_machine(office_key):
         from automations.icd_onboarding.eco_steps import appstream_here
-        with appstream_here(log=log) as app:
+        opened = appstream_here(log=log)
+    else:
+        from automations.applicant_tracker.applicantstream import session
+        opened = session()
+
+    if held is None:
+        with opened as app:
             yield app
         return
 
-    from automations.applicant_tracker.applicantstream import session
-    with session() as app:
-        yield app
+    # HELD: open it once and leave it open. The block that holds it closes it,
+    # so the next step in the pass gets this same browser rather than
+    # reconnecting to one the last step's teardown has just shut.
+    app = opened.__enter__()
+    held["app"] = app
+    held["close"] = lambda: opened.__exit__(None, None, None)
+    yield app
