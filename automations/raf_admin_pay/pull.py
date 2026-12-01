@@ -12,8 +12,7 @@ apex_login.sign_in is NOT used: on a 2-step screen it presses "Use
 Authenticator". sign_in() below presses nothing but the sign-in button; if
 Apex ever asks for a code or a 2-step choice it STOPS and says so.
 
-The page's own API token is picked up from its XHR (an init script hooks
-setRequestHeader), then plain GETs to apexapi.herbjoyent.com:
+The page's own API token is picked up from its requests (watch_token), then plain GETs to apexapi.herbjoyent.com:
     corporations/module/Payroll        -> which company this login sees (checked)
     payrolls/icd-corporation/<corp>    -> every pay period
     payrolls/<PayrollID>               -> OfficeAdminPayrollEntries + totals
@@ -35,18 +34,29 @@ FIELDS = ["Department", "BasisOfPay", "Salary", "Bonus", "DiscretionaryBonus",
           "NetPayAddition", "NetPayDeduction", "Comments", "EmployeeStatusID",
           "EmployeeID"]
 
-HOOK_JS = """(() => {
-  if (window.__rafHooked) return; window.__rafHooked = 1;
-  const o = XMLHttpRequest.prototype.setRequestHeader;
-  XMLHttpRequest.prototype.setRequestHeader = function (k, v) {
-    if (/authorization/i.test(k) && v) window.__rafAuth = v;
-    return o.apply(this, arguments);
-  };
-})();"""
+def watch_token(ctx) -> dict:
+    """Pick the page's API token off its own requests to the API host. (An
+    in-page hook does not work here: patchright runs our scripts in a world of
+    their own, so they never see the app's XHR -- setup run 2026-12-01.)"""
+    box = {}
+
+    def seen(req):
+        try:
+            if "apexapi.herbjoyent.com" in req.url:
+                a = req.headers.get("authorization")
+                if not a and not box.get("auth"):
+                    a = req.all_headers().get("authorization")
+                if a:
+                    box["auth"] = a
+        except Exception:  # noqa: BLE001 -- a note, never the run
+            pass
+
+    ctx.on("request", seen)
+    return box
+
 
 # Every period, 4 at a time. Returns plain data; Python writes the TSV.
-PULL_JS = """async ([api, corp, F]) => {
-  const auth = window.__rafAuth;
+PULL_JS = """async ([api, corp, F, auth]) => {
   const get = async p => {
     for (let t = 0; t < 3; t++) {
       const r = await fetch(api + p, {headers: {Authorization: auth}});
@@ -112,23 +122,39 @@ def latest_complete(d: dict) -> str:
     return max(ends) if ends else ""
 
 
-def _to_payroll(page) -> None:
-    """Payroll Entry by the in-app link (pnl.to_payroll's route); a login form
-    raises SystemExit (carlos_payroll_pull's 'session expired')."""
+def _open_app(page, box: dict) -> str:
+    """Open Apex, step into Payroll Entry by the in-app link and return the
+    page's API token. Payroll Entry does NOT have to finish drawing: the data
+    comes from the API, so the token is all that is needed (setup 2026-12-01:
+    signed in fine, but the period text never showed on the Admins account).
+    A login form raises SystemExit (carlos_payroll_pull's 'session expired')."""
     from automations.carlos_payroll_pull import run as AP
     try:
-        AP.goto_payroll_entry(page)
-        return
-    except RuntimeError:
+        page.set_viewport_size({"width": 1600, "height": 1000})
+    except Exception:  # noqa: BLE001
         pass
+    page.goto(AP.APEX_URL, wait_until="domcontentloaded", timeout=60_000)
+    time.sleep(4)
+    if AP.logged_out(page):
+        raise SystemExit("signed out")
     AP._dismiss_modal(page)
-    page.goto(AP.APEX_URL.rstrip("/") + "/payrolls", wait_until="domcontentloaded")
-    for _ in range(40):
-        AP._dismiss_modal(page)
-        if AP.period_on_page(page):
-            return
-        time.sleep(1)
-    raise RuntimeError("Payroll Entry did not load")
+    page.evaluate("""() => { const a = document.querySelector('a[href="/payrolls"]'); a && a.click(); }""")
+    return _auth(page, box)
+
+
+CORPS_JS = """async ([api, auth]) => {
+  const r = await fetch(api + 'corporations/module/Payroll', {headers: {Authorization: auth}});
+  if (!r.ok) return {error: r.status};
+  return {ids: (await r.json() || []).map(c => c.Id)};
+}"""
+
+
+def sees_corp(page, corp: int, auth: str) -> bool:
+    """This login sees the expected Apex company (a read)."""
+    d = page.evaluate(CORPS_JS, [API, auth])
+    if d.get("error"):
+        raise PullError(f"company list would not load ({d['error']})")
+    return corp in d["ids"]
 
 
 _CODE_OR_2STEP = re.compile(r"verification code|authenticator|two-factor|2fa option|"
@@ -182,14 +208,13 @@ def sign_in(page, login: dict, log=print):
     return ok, ("signed in" if ok else "failed at " + step)
 
 
-def _auth(page) -> str:
+def _auth(page, box: dict) -> str:
     """The page's API token; nudges the SPA (another in-app link and back) if
     it has not sent an API call yet."""
     for attempt in range(3):
         for _ in range(10):
-            a = page.evaluate("() => window.__rafAuth || ''")
-            if a:
-                return a
+            if box.get("auth"):
+                return box["auth"]
             time.sleep(1)
         page.evaluate("""() => { const a = document.querySelector('a[href="/payroll-invoices"]')
                                  || document.querySelector('a[href="/payroll/grosspayhistory"]');
@@ -197,7 +222,8 @@ def _auth(page) -> str:
         time.sleep(4)
         page.evaluate("""() => { const a = document.querySelector('a[href="/payrolls"]'); a && a.click(); }""")
         time.sleep(4)
-    raise PullError("the Apex page never sent its API token")
+    from automations.icd_alerts import apex_login as L
+    raise PullError(f"the Apex page never sent its API token [{L.where(page)}]")
 
 
 def pull(key: str, log=print, headless: bool = True) -> dict:
@@ -220,10 +246,10 @@ def pull(key: str, log=print, headless: bool = True) -> dict:
                 args=["--disable-sync"], **G.launch_args())
             guard = G.install(ctx, "block")      # the lock goes on before Apex opens
             try:
-                ctx.add_init_script(HOOK_JS)
+                box = watch_token(ctx)
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
                 try:
-                    _to_payroll(page)
+                    auth = _open_app(page, box)
                 except SystemExit:
                     if L.stopped():
                         raise PullError(f"{name}: Lucy's own sign-in is stopped after "
@@ -232,9 +258,8 @@ def pull(key: str, log=print, headless: bool = True) -> dict:
                     if not ok:
                         raise PullError(f"{name}: sign-in {step}")
                     log(f"{name}: signed in by herself")
-                    _to_payroll(page)
-                _auth(page)
-                d = page.evaluate(PULL_JS, [API, corp, FIELDS])
+                    auth = _open_app(page, box)
+                d = page.evaluate(PULL_JS, [API, corp, FIELDS, auth])
             finally:
                 guard.save()
                 ctx.close()

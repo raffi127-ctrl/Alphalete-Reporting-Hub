@@ -11,7 +11,7 @@ changed on Raf's account:
      (Raf or Maud), never by Claude; saved on this computer only
      (~/.config/recruiting-report/raf-apex-<key>.json, owner-only);
   2. Lucy proves it: signs in once in an empty browser under the Apex lock
-     (reads only) and checks Payroll Entry opens;
+     (reads only) and checks the login reads THIS account's Apex company;
   3. if it worked, the login is sent on to the Thursday runner (Lucy 4)
      through mini_control's push_cred_file (--no-push to skip).
 """
@@ -32,26 +32,37 @@ def push(key: str, target: str = RUNNER) -> str:
 
 
 def prove(key: str, log=print) -> bool:
-    """One sign-in in an empty browser, under the lock, then Payroll Entry."""
+    """One sign-in in an empty browser, under the lock, then a read of which
+    Apex company this login sees -- it must be this account's."""
     from patchright.sync_api import sync_playwright
     from automations.icd_alerts import apex_guard as G
+    from automations.icd_alerts import apex_login as L
     from automations.raf_admin_pay import pull as P
+    corp = ACCOUNTS[key]["corp"]
     with use_account(key), sync_playwright() as p:
         browser = p.chromium.launch(headless=False)
+        page = None
         try:
             ctx = browser.new_context(**G.launch_args())
             guard = G.install(ctx, "block")
             try:
+                box = P.watch_token(ctx)
                 page = ctx.new_page()
                 ok, step = P.sign_in(page, load_login(key), log=log)
                 log(f"  test sign-in: {step}")
-                if ok:
-                    P._to_payroll(page)
-                return ok
+                if not ok:
+                    return False
+                auth = P._open_app(page, box)
+                if not P.sees_corp(page, corp, auth):
+                    log(f"  this login does not see company {corp} -- wrong account's login?")
+                    return False
+                log(f"  reads company {corp}: ok")
+                return True
             finally:
                 guard.save()
-        except Exception as e:  # noqa: BLE001
-            log(f"  test sign-in stopped: {type(e).__name__}: {str(e)[:120]}")
+        except BaseException as e:  # noqa: BLE001 -- SystemExit too
+            where = L.where(page) if page is not None else "no page"
+            log(f"  test stopped: {type(e).__name__}: {str(e)[:120]} [{where}]")
             return False
         finally:
             browser.close()
@@ -82,8 +93,7 @@ def main(argv=None) -> int:
     save_login(key, user, pwd)
     print(f"Saved the {name} login on this Mac. Testing one sign-in (about a minute) ...")
     if not prove(key):
-        print("The test sign-in did NOT work -- check the password and run this again. "
-              "Not sent to Lucy 4.")
+        print("The test did NOT work (see the line above) -- nothing sent to Lucy 4.")
         return 1
     print("Lucy signed in by herself.")
     if "--no-push" not in args:
