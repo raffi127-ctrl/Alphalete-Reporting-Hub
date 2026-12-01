@@ -116,6 +116,22 @@ def _verify_miss(guard, page) -> str:
                    else " -- no error text on the page")
 
 
+def _fill_configure(page, pwd: str, key: str) -> None:
+    """Type everything Apex's configure page asks for, so the owner only
+    presses Verify. Apex's page has a "Current password" box above the code
+    (Jairo's screenshot 2026-12-01 10:08: he pressed Verify and Apex said
+    "Password is required." -- Lucy had typed only the code). The password box
+    is filled only when the page has one, and again after a refused Verify
+    reloads the page empty."""
+    try:
+        pw = page.locator(L._PASS).first
+        if pw.count() and not pw.input_value():
+            pw.fill(pwd)
+    except Exception:  # noqa: BLE001 -- no password box on this page
+        pass
+    page.locator(L._CODE).first.fill(L.fresh_code(key, sleep=_waiter(page)))
+
+
 def _waiter(page):
     """A sleep that keeps the guard answering (see the BIG_WINDOW note):
     fresh_code may wait a few seconds for the next code, and a time.sleep
@@ -437,8 +453,7 @@ def _run(log, ask, end) -> int:
                                 "so nothing changed. Lucy's team will look at it.",
                                 error=True)
                     return 1
-                code_box = page.locator(L._CODE).first
-                code_box.fill(L.fresh_code(key))
+                _fill_configure(page, pwd, key)
                 filled = time.time()
                 browser_banner.show(page, TURN_VERIFY, TURN_VERIFY_DETAIL,
                                     browser_banner.GREEN)
@@ -450,7 +465,7 @@ def _run(log, ask, end) -> int:
                     page.wait_for_timeout(2000)
                     if time.time() - filled > 25 and not _verified(page):
                         try:
-                            page.locator(L._CODE).first.fill(L.fresh_code(key))
+                            _fill_configure(page, pwd, key)
                             filled = time.time()
                         except Exception:  # noqa: BLE001 -- page moving on
                             pass
@@ -633,7 +648,7 @@ def _finish(log, ask, end) -> int:
                             return 1
                         same = L.clean_key(key) == L.clean_key(login["totp_key"])
                         key_note = "same key" if same else "NEW key"
-                        page.locator(L._CODE).first.fill(L.fresh_code(key, sleep=_waiter(page)))
+                        _fill_configure(page, login["password"], key)
                         filled = time.time()
                         browser_banner.show(page, TURN_VERIFY, TURN_VERIFY_DETAIL,
                                             browser_banner.GREEN)
@@ -643,7 +658,7 @@ def _finish(log, ask, end) -> int:
                             page.wait_for_timeout(2000)
                             if time.time() - filled > 25 and not _verified(page):
                                 try:
-                                    page.locator(L._CODE).first.fill(L.fresh_code(key, sleep=_waiter(page)))
+                                    _fill_configure(page, login["password"], key)
                                     filled = time.time()
                                 except Exception:  # noqa: BLE001
                                     pass

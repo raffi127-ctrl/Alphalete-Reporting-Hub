@@ -196,5 +196,58 @@ class VerifyMissTests(unittest.TestCase):
         self.assertEqual(p.waited, [2500])
 
 
+class _Box:
+    def __init__(self, present=True, value=""):
+        self.present, self.value, self.filled = present, value, []
+
+    @property
+    def first(self):
+        return self
+
+    def count(self):
+        return 1 if self.present else 0
+
+    def input_value(self):
+        return self.value
+
+    def fill(self, v):
+        self.filled.append(v)
+        self.value = v
+
+
+class _ConfigurePage(_Page):
+    def __init__(self, pw_present=True, pw_value=""):
+        super().__init__()
+        self.pw = _Box(pw_present, pw_value)
+        self.code = _Box()
+
+    def locator(self, sel):
+        from automations.icd_alerts import apex_login as L
+        return self.pw if sel == L._PASS else self.code
+
+
+class FillConfigureTests(unittest.TestCase):
+    """Jairo 2026-12-01 10:08: Apex's configure page also asks for the
+    current password; Verify with only the code said 'Password is required.'"""
+    KEY = "JBSWY3DPEHPK3PXP"
+
+    def test_password_and_code_typed(self):
+        p = _ConfigurePage()
+        S._fill_configure(p, "pw1", self.KEY)
+        self.assertEqual(p.pw.filled, ["pw1"])
+        self.assertEqual(len(p.code.filled), 1)
+
+    def test_no_password_box_still_types_code(self):
+        p = _ConfigurePage(pw_present=False)
+        S._fill_configure(p, "pw1", self.KEY)
+        self.assertEqual(p.pw.filled, [])
+        self.assertEqual(len(p.code.filled), 1)
+
+    def test_password_already_there_left_alone(self):
+        p = _ConfigurePage(pw_value="pw1")
+        S._fill_configure(p, "pw1", self.KEY)
+        self.assertEqual(p.pw.filled, [])
+
+
 if __name__ == "__main__":
     unittest.main()
