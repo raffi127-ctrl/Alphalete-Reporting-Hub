@@ -249,5 +249,43 @@ class FillConfigureTests(unittest.TestCase):
         self.assertEqual(p.pw.filled, [])
 
 
+class _ScreenPage(_Page):
+    url = "https://apex.herbjoyent.com/Identity/Account/Manage/EnableAuthenticator"
+
+    def evaluate(self, js):
+        return {"say": ["Configure authenticator app"], "btn": ["Verify"],
+                "box": ["Input.Password", "Input.Code"], "opt": []}
+
+
+class ScreenInAlertTests(unittest.TestCase):
+    """Eve 2026-12-01: every failed ending carries what the screen showed, so
+    nobody has to ask the owner for a screenshot."""
+
+    def test_failed_ending_gets_the_screen(self):
+        end = ["finish: pressed Use Authenticator (same key), but Verify pressed"]
+        S._add_screen(end, _ScreenPage(["Password is required."]))
+        self.assertIn("[screen: page /Identity/Account/Manage/EnableAuthenticator", end[0])
+        self.assertIn("Password is required.", end[0])
+        self.assertIn("Verify", end[0])
+
+    def test_done_is_left_alone(self):
+        end = ["DONE (finish, same key) -- payroll opens"]
+        S._add_screen(end, _ScreenPage())
+        self.assertEqual(end, ["DONE (finish, same key) -- payroll opens"])
+
+    def test_no_page_is_left_alone(self):
+        end = ["finish: no saved login on this computer -- needs the setup"]
+        S._add_screen(end, None)
+        self.assertNotIn("[screen:", end[0])
+
+    def test_throttle_ignores_the_screen_tail(self):
+        import datetime as dt
+        with tempfile.TemporaryDirectory() as d,                 mock.patch.object(S, "_told_path", lambda: Path(d) / "t.json"):
+            now = dt.datetime(2026, 12, 1, 10, 0)
+            self.assertTrue(S.worth_telling("x [screen: a]", now=now))
+            self.assertFalse(S.worth_telling(
+                "x [screen: b]", now=now + dt.timedelta(minutes=60)))
+
+
 if __name__ == "__main__":
     unittest.main()

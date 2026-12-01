@@ -116,6 +116,37 @@ def _verify_miss(guard, page) -> str:
                    else " -- no error text on the page")
 
 
+def _screen(page) -> str:
+    """What the owner's screen showed when it went wrong, as words for the
+    alert: the page, its headings/buttons/boxes (L.where never reads what is
+    typed) and Apex's red text. So nobody has to ask the owner for a
+    screenshot (Eve 2026-12-01: Jairo's photo found the missing password in
+    minutes, after a day of guessing). The 2FA key is never in it."""
+    out = L.where(page, limit=260)
+    try:
+        red = []
+        for t in page.locator(_ERROR_TEXT).all_inner_texts():
+            t = " ".join(t.split())
+            if t and t not in red:
+                red.append(t)
+        if red:
+            out += "; red text: '%s'" % "' / '".join(red)[:160]
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _add_screen(end, page) -> None:
+    """On any ending but DONE, put the screen into the alert line. Never
+    raises: the window still has to close."""
+    try:
+        if page is None or str(end[0]).startswith("DONE") or "[screen:" in end[0]:
+            return
+        end[0] = "%s [screen: %s]" % (end[0], _screen(page))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _fill_configure(page, pwd: str, key: str) -> None:
     """Type everything Apex's configure page asks for, so the owner only
     presses Verify. Apex's page has a "Current password" box above the code
@@ -226,7 +257,9 @@ def worth_telling(what: str, now=None) -> bool:
     except Exception:  # noqa: BLE001 -- first time, or a bad file
         s = {}
     today = now.date().isoformat()
-    same = s.get("what") == what
+    # the [screen: ...] tail can differ run to run; the ending is the part before
+    base = lambda w: str(w or "").split(" [screen:")[0]
+    same = base(s.get("what")) == base(what)
     if same:
         n = int(s.get("n_today") or 0) if s.get("day") == today else 0
         last = float(s.get("at") or 0)
@@ -488,6 +521,7 @@ def _run(log, ask, end) -> int:
                     say(ask, SAY_BACKUP, wait_s=BACKUP_WAIT_S)
                     browser_banner.show(page, WAIT, WAIT_DETAIL)
             finally:
+                _add_screen(end, locals().get("page"))
                 guard.save()
                 try:
                     ctx.close()
@@ -686,6 +720,7 @@ def _finish(log, ask, end) -> int:
                               else "finish (%s): payroll still does not open [%s]"
                               % (key_note, L.where(page)))
             finally:
+                _add_screen(end, locals().get("page"))
                 guard.save()
                 try:
                     ctx.close()
