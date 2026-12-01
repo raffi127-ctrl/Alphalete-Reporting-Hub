@@ -101,7 +101,9 @@ PROVEN = {"Algemar Kennel": ("23965", "proven in AppStream 11/24: 24 of 26 same 
           "Raf Hidalgo 3rd Funnel": ("24065", "proven in AppStream 11/24: 15 of 19 same people"),
           "Miguel Zaragoza": ("24145", "proven in AppStream 11/27: 10 of 13 same people"),
           "Nii Teiko": ("23275", "proven in AppStream 11/27: 6 of 6 same people ('Nii Tagoe' there)"),
-          "Omar Mohammad": ("24232", "proven in AppStream 11/27: 10 of 12 same people")}
+          "Omar Mohammad": ("24232", "proven in AppStream 11/27: 10 of 12 same people"),
+          "David Robinson": ("19085", "proven in AppStream 11/30: 27 of 29 same people (Thrive Management)"),
+          "Nicolás Luján": ("23942", "proven in AppStream 11/30: 11 of 11 same people (Summit Promotions)")}
 
 
 def ars_offices(logfn=print) -> List[Dict]:
