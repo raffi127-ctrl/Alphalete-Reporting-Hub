@@ -69,6 +69,14 @@ _DEFAULT_CSV = {
     "wireless":     "wireless_churn_local_office.csv",
 }
 
+# Each pull module's OWN fetch, captured at import -- before any caller (see
+# office_metrics.nds_churn) monkeypatches a different view in. _cached_csv
+# trusts VIEW_URL as the cache key only while the fetch is still this one.
+_OWN_FETCH = {
+    "new-internet": ni_pull.fetch_crosstab,
+    "wireless":     wl_pull.fetch_crosstab,
+}
+
 
 def _cached_csv(slug: str, pull_mod) -> Optional[Path]:
     """Today's saved copy of this view, WITHOUT opening Tableau, or None.
@@ -80,7 +88,15 @@ def _cached_csv(slug: str, pull_mod) -> Optional[Path]:
     to be handed two files already on disk. Same two caches, same order, as
     fetch_crosstab itself checks: the harvest, then the per-box crosstab cache.
     Any miss or error -> None, and that view is pulled live exactly as before.
+
+    ONLY WHEN THE PULL IS THE MODULE'S OWN. office_metrics.nds_churn swaps in
+    its own fetch_crosstab (the NDS ChurnALlExp view) but leaves VIEW_URL at
+    the D2D default, so a cache check keyed on VIEW_URL would hand an NDS
+    office Raf's WirelessLocalOffice file wherever that is cached (Lucy 1,
+    from daily_metrics). A swapped fetch -> None -> its own pull, as before.
     """
+    if getattr(pull_mod, "fetch_crosstab", None) is not _OWN_FETCH.get(slug):
+        return None
     out = Path(tempfile.gettempdir()) / _DEFAULT_CSV[slug]
     if os.environ.get("HARVEST_MODE", "off").strip().lower() == "on":
         try:

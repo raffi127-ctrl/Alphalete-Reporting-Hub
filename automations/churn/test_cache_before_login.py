@@ -64,7 +64,7 @@ class TestCacheBeforeLogin(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text)
 
-    def _run_phase1(self, session_pages):
+    def _run_phase1(self, session_pages, argv=("--dry-run",), swapped_wl=False):
         """Run main() up to Phase 2. Returns (csvs given to parse, sessions opened)."""
         seen = {}
         opened = []
@@ -90,12 +90,19 @@ class TestCacheBeforeLogin(unittest.TestCase):
                 return out
             return _fetch
 
+        ni_fetch, wl_fetch = fake_fetch("ni"), fake_fetch("wl")
+        # The fakes stand in for each module's OWN fetch, except when the test
+        # plays nds_churn: then wl's fetch is a swapped-in one.
+        own = {"new-internet": ni_fetch,
+               "wireless": self.run._OWN_FETCH["wireless"] if swapped_wl else wl_fetch}
         with mock.patch.object(self.run, "tableau_session", fake_session), \
              mock.patch.object(self.run.ni_pull, "parse", stop("new-internet")), \
-             mock.patch.object(self.run.ni_pull, "fetch_crosstab", fake_fetch("ni")), \
-             mock.patch.object(self.run.wl_pull, "fetch_crosstab", fake_fetch("wl")):
+             mock.patch.object(self.run.wl_pull, "parse", stop("wireless")), \
+             mock.patch.object(self.run.ni_pull, "fetch_crosstab", ni_fetch), \
+             mock.patch.object(self.run.wl_pull, "fetch_crosstab", wl_fetch), \
+             mock.patch.dict(self.run._OWN_FETCH, own):
             with self.assertRaises(_StopAtPhase2):
-                self.run.main(["--dry-run"])
+                self.run.main(list(argv))
         return seen, opened
 
     def test_both_cached_opens_no_tableau_session(self):
@@ -124,6 +131,17 @@ class TestCacheBeforeLogin(unittest.TestCase):
         seen, opened = self._run_phase1(object())
         self.assertEqual(len(opened), 1)
         self.assertEqual(seen["new-internet"].read_text(), "live ni")
+
+    def test_swapped_in_view_never_reads_the_default_views_cache(self):
+        # nds_churn swaps wl_pull.fetch_crosstab for the NDS view but leaves
+        # VIEW_URL at the D2D default. A cached D2D file under that key must
+        # NOT be handed to the NDS office.
+        self._seed(self.run.wl_pull, "D2D wireless file")
+        seen, opened = self._run_phase1(object(), argv=("--dry-run", "--only", "wireless"),
+                                        swapped_wl=True)
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(self.fetched, ["wl"])
+        self.assertEqual(seen["wireless"].read_text(), "live wl")
 
 
 if __name__ == "__main__":
