@@ -39,7 +39,13 @@ def _write_eml(out: Path, key: str, *, pending: str = "", cid_ok: bool = True):
     msg.add_alternative(body, subtype="html")
     msg.get_payload()[1].add_related(
         PNG, "image", "png", cid="<img1@x>" if cid_ok else "<other@x>")
-    (out / f"captainship_draft_{key}_{DAY:%Y%m%d}.eml").write_bytes(bytes(msg))
+    p = out / f"captainship_draft_{key}_{DAY:%Y%m%d}.eml"
+    prev = p.stat().st_mtime_ns if p.exists() else None
+    p.write_bytes(bytes(msg))
+    # A rewrite inside the same clock tick (Windows) keeps the old mtime, and
+    # review_gate tells a rebuilt draft by its mtime changing: nudge it.
+    if prev is not None and p.stat().st_mtime_ns == prev:
+        os.utime(p, ns=(prev + 1_000_000, prev + 1_000_000))
 
 
 def _clean_visual(_today, _key):
@@ -436,6 +442,34 @@ class TestGateFlow(Base):
         self.assertTrue(any("rebuilt automatically" in t for t in self.posted))
         self.assertEqual(self.alerts, [])
 
+    def test_rebuild_that_stops_short_waits_instead_of_holding(self):
+        # 2026-12-01: the rebuild died partway, the re-check read the OLD
+        # drafts and the channel was told "Already rebuilt, still the same".
+        _write_eml(self.tmp, self.fiber, pending="Fiber Activations PNG")
+        _write_eml(self.tmp, self.b2b, pending="Fiber Activations PNG")
+
+        def dies_after_first(_t, keys, **_kw):
+            _write_eml(self.tmp, self.fiber)      # never gets to b2b
+            return 1
+        rc = self._run([self.fiber, self.b2b], rebuild=dies_after_first)
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.sent, [self.fiber])
+        self.assertEqual(self.alerts, [])          # b2b waits, not held
+        self.assertFalse(any(A.HELD_MARKER in t for t in self.posted))
+        self.assertEqual(A.load_state(DAY)["rebuild_misses"], {self.b2b: 1})
+
+    def test_rebuild_that_keeps_stopping_short_holds_and_says_so(self):
+        _write_eml(self.tmp, self.b2b, pending="Fiber Activations PNG")
+        rc = self._run([self.b2b], rebuild=lambda *a, **kw: 1,
+                       ticks=self.rg.REBUILD_MISS_LIMIT)
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(len(self.alerts), 1)
+        notes = [t for t in self.posted if A.HELD_MARKER in t]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("stopped before reaching", notes[0])
+        self.assertNotIn("Already rebuilt", notes[0])
+
     def test_missing_knocks_board_rebuilds_with_fresh_pull(self):
         # 2026-10-11: the reuse manifest kept the morning's failed knocks
         # capture, so a plain rebuild shipped the same hole all day.
@@ -495,7 +529,8 @@ class TestGateFlow(Base):
         caught = lambda _t: ({}, {"tableau:tracker_att": "fresh"}, [])
         with _at(10, 45):
             rc = self._run([self.fiber], tab=caught,
-                           rebuild=lambda t, k, **kw: rebuilt.append(list(k)))
+                           rebuild=lambda t, k, **kw: rebuilt.append(list(k))
+                           or [_write_eml(self.tmp, x) for x in k] and 0)
         self.assertEqual(rc, 0)
         self.assertEqual(rebuilt, [[self.fiber]])
         self.assertEqual(self.sent, [self.fiber])
@@ -508,7 +543,8 @@ class TestGateFlow(Base):
         rebuilt = []
         with _at(12, 0):
             rc = self._run([self.fiber], tab=behind, ticks=2,
-                           rebuild=lambda t, k, **kw: rebuilt.append(list(k)))
+                           rebuild=lambda t, k, **kw: rebuilt.append(list(k))
+                           or [_write_eml(self.tmp, x) for x in k] and 0)
         self.assertEqual(rc, 0)
         self.assertEqual(rebuilt, [[self.fiber]])     # una sola vez
         self.assertEqual(self.sent, [self.fiber])

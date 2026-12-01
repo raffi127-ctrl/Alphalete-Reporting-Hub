@@ -1102,6 +1102,29 @@ def hold_weekend(parent: dict, block: "config.Block", reason: str,
 
 DEFER_REBUILD = "needs a rebuild after the build that is running"
 
+# Eve 2026-12-01: the 10:53 rebuild of eight captains died partway through Chan
+# (it never got to Sahil, Jess, Luke or Colten), the re-check read their OLD
+# drafts, and the channel was told "Already rebuilt, still the same" for four
+# drafts nobody had rebuilt. A captain whose draft the rebuild did not rewrite
+# now WAITS for the next check, which tries the rebuild again. It is only held
+# after REBUILD_MISS_LIMIT rebuilds in a row stopped short of it, and then
+# the note says so instead of claiming a rebuild happened.
+REBUILD_UNFINISHED = ("the automatic rebuild stopped before reaching it — "
+                      "trying again on the next check")
+REBUILD_MISS_LIMIT = 2
+REBUILD_DIED = ("the automatic rebuild stopped before reaching this report "
+                f"{REBUILD_MISS_LIMIT} times in a row (see the "
+                "captainship-review log on Lucy 3)")
+
+
+def _draft_stamp(today: dt.date, key: str) -> Optional[int]:
+    """The draft's mtime (ns), or None if there is none. Compared before and
+    after a rebuild: a changed stamp = the rebuild rewrote it. (Not "newer than
+    the clock at start": file clocks and time.time() disagree by a few ms.)"""
+    from automations.captainship_drafts import auto_send as A
+    p = A._eml(today, key)
+    return p.stat().st_mtime_ns if p.exists() else None
+
 # Eve 2026-12-01: "cuando alguien se suma a una capitania, ese mail se tiene que
 # rearmar con esa persona, sino no se envia sin ella ese dia". Vincent Dodson's
 # ✅ line went up at 07:42 CT and Rafael's report went out at 08:06 CT without
@@ -1251,9 +1274,27 @@ def auto_check(today: dt.date, blocks: Sequence["config.Block"],
         held = {k: ([DEFER_REBUILD] if k in fix else v.held_reasons())
                 for k, v in verdicts.items() if not v.send}
         return ok, held, {}
+    unfinished: Dict[str, List[str]] = {}
     if fix and act:
+        before = {k: _draft_stamp(today, k) for k in fix}
         A.rebuild(today, fix, fresh_knocks=A.needs_fresh_knocks(
             [r for k in fix for r in verdicts[k].fixable]))
+        misses = state.setdefault("rebuild_misses", {})
+        redone = []
+        for k in fix:
+            now = _draft_stamp(today, k)
+            if now is not None and now != before[k]:
+                misses.pop(k, None)
+                redone.append(k)
+                continue
+            misses[k] = misses.get(k, 0) + 1
+            unfinished[k] = ([REBUILD_UNFINISHED]
+                             if misses[k] < REBUILD_MISS_LIMIT
+                             else [REBUILD_DIED] + list(verdicts[k].fixable))
+            if verbose:
+                print(f"  auto-send: the rebuild did not rewrite {k} "
+                      f"(miss {misses[k]}/{REBUILD_MISS_LIMIT})", flush=True)
+        fix = redone
         tb = set(state.get("tableau_rebuilt") or [])
         for k in fix:
             fixed[k] = list(verdicts[k].fixable)
@@ -1271,11 +1312,14 @@ def auto_check(today: dt.date, blocks: Sequence["config.Block"],
                 tb.add(k)
         state["tableau_rebuilt"] = sorted(tb)
         A.save_state(today, state)
-        verdicts.update(A.judge(today, fix, state=state,
-                                upstream_held=upstream, verbose=verbose))
+        if fix:
+            verdicts.update(A.judge(today, fix, state=state,
+                                    upstream_held=upstream, verbose=verbose))
     A.save_state(today, state)
-    ok = {k for k, v in verdicts.items() if v.send}
-    held = {k: v.held_reasons() for k, v in verdicts.items() if not v.send}
+    ok = {k for k, v in verdicts.items() if v.send and k not in unfinished}
+    held = {k: v.held_reasons() for k, v in verdicts.items()
+            if not v.send and k not in unfinished}
+    held.update(unfinished)
     return ok, held, fixed
 
 
@@ -1370,6 +1414,15 @@ def auto_day(today: dt.date, blocks: Sequence["config.Block"],
             waiting.extend(config.block_of(k) for k in deferred)
             print(f"  auto-send: needs a rebuild once the build ends: "
                   f"{', '.join(sorted(deferred))}", flush=True)
+    # El re-armado se corto antes de llegar a estos: no estan frenados, esperan
+    # al proximo chequeo, que lo intenta de nuevo (ver REBUILD_UNFINISHED).
+    retry = [k for k, why in held.items() if why == [REBUILD_UNFINISHED]]
+    for k in retry:
+        held.pop(k)
+    if retry:
+        waiting.extend(config.block_of(k) for k in retry)
+        print(f"  auto-send: rebuild stopped short, retrying next check: "
+              f"{', '.join(sorted(retry))}", flush=True)
     # Tableau atrasado (antes de las 12:00 CT) no es un frenado: espera callado,
     # sin link ni @ ni corrections, y el proximo chequeo lo vuelve a mirar
     # (Eve 2026-10-21, ver auto_send.TABLEAU_DEADLINE).
