@@ -124,6 +124,12 @@ CHARTER_CLASSROOMS = {
 }
 CHARTER_NA = ("Onboarding Quizzes", "UID Request")
 CHARTER_NO_SUBMIT = ("Owner Submit",)
+# DIGI DOCS ON A CHARTER ROW COMES FROM CHARTER'S 4B, NEVER THE AT&T READ
+# (2026-11-30: the OBCL merged "Digi Docs" and "4B Compliance" into one
+# "Digi Doc / 4 B" column -- Megan: "Digi docs and 4B are the same thing").
+# The RES-AT&T read must neither tick nor untick it for a Spectrum rep; the
+# Charter pass (run._charter_submit) ticks it off Charter's own 4B cell.
+CHARTER_OWN_READ = ("Digi Docs",)
 # light gray 2: "doesn't apply to this rep".
 NOT_APPLICABLE_GREY = {"red": 0xD9 / 255, "green": 0xD9 / 255, "blue": 0xD9 / 255}
 

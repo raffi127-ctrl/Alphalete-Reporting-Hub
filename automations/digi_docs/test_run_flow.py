@@ -160,10 +160,6 @@ class _NoNetwork(unittest.TestCase):
         _p = mock.patch.object(_R, "sent_ledger_path", lambda: _led)
         _p.start()
         self.addCleanup(_p.stop)
-        _cled = f"{tempfile.mkdtemp()}/.digi-docs-charter"
-        _pc = mock.patch.object(_R, "charter_ledger_path", lambda: _cled)
-        _pc.start()
-        self.addCleanup(_pc.stop)
 
         def _boom(*a, **k):
             raise AssertionError(
@@ -1709,19 +1705,17 @@ class SentTodayIsNotReopened(_NoNetwork):
         self.assertEqual(set(), R._sent_today())
 
 
-class SpectrumBackupAdd(_NoNetwork):
-    """Megan 2026-11-30 ("Yes, add the backup"): the 10:30 add pass hands over
-    to the send tick once AT&T bundles fall due, and the send tick only ever
-    added AT&T people -- so a Spectrum rep the add pass never reached was never
-    added. Now the tick adds them at their own 30-minutes-before moment, ticks
-    Charter's Background Check, and remembers them for the rest of the day."""
+class SpectrumGetsTheTelecomBundle(_NoNetwork):
+    """Megan 2026-11-30: "for digi docs on charter (we do send them) it's all
+    the same up to this point but for charter we choose telecom". A Spectrum
+    rep is opened on Charter, read on its 4B COMPLIANCE row, sent the bundle
+    with the Telecom grid, and gets Charter's Background Check box -- never the
+    AT&T drug test / service boxes. An AT&T rep reads exactly as before."""
 
     def setUp(self):
         super().setUp()
         from automations.digi_docs import run as R
-        self.cand = _Cand("Sam Spec")
-        self.cand.campaign_kind = "spectrum"
-        self.bg = []
+        self.calls = {"open": [], "row": [], "gen": [], "att": [], "bg": []}
         for pt in (mock.patch.object(R, "_mark_quiet_day", lambda q: None),
                    mock.patch.object(R, "_mark_did_work", lambda d: None),
                    mock.patch.object(R.roster, "starting_today",
@@ -1729,60 +1723,78 @@ class SpectrumBackupAdd(_NoNetwork):
                    mock.patch.object(R.roster, "due_now",
                                      lambda s, now=None, office_key="":
                                      (list(s), [], [])),
-                   mock.patch.object(R, "_split_by_campaign",
-                                     lambda cands: ([], [self.cand], [])),
-                   mock.patch.object(R, "_settings_for",
-                                     lambda ov, c, s: s),
-                   mock.patch.object(R, "_start_charter_bg",
-                                     lambda page, c, refused, dry:
-                                     self.bg.append(c.name))):
+                   mock.patch.object(R, "_charter_attest",
+                                     lambda page, c, dry:
+                                     self.calls["bg"].append(c.name)
+                                     or ["Background Check (Charter)"])):
             pt.start()
             self.addCleanup(pt.stop)
 
-    def _tick(self, outcome="added"):
-        adds = []
+    def _ov(self):
         ov = _fake_ov()
+        calls = self.calls
 
-        def _add(page, name, **kw):
-            adds.append(name)
-            return outcome
-        ov.add_sales_rep = _add
-        args = _Args()
-        args.due_now = True
-        _run(ov, _Recorder(), args)
-        return adds
+        def _open(page, name, **kw):
+            calls["open"].append(kw.get("campaign", ""))
+            return object(), name
 
-    def test_a_missing_spectrum_rep_is_added_and_bg_ticked(self):
-        self.assertEqual(["Sam Spec"], self._tick("added"))
-        self.assertEqual(["Sam Spec"], self.bg)
+        def _state(modal, row=""):
+            calls["row"].append(row)
+            return "REQUIRED ACTION"
 
-    def test_the_next_tick_does_not_reopen_them(self):
-        self._tick("added")
-        self.assertEqual([], self._tick("added"),
-                         "confirmed on Charter today = skipped before a "
-                         "browser opens")
+        ov.open_set_status = _open
+        ov.docs_row_state = _state
+        ov.open_docs_portal = lambda page, modal, row="": object()
 
-    def test_already_on_charter_is_remembered_without_a_bg_click(self):
-        self.assertEqual(["Sam Spec"], self._tick("exists"))
-        self.assertEqual([], self.bg)
-        self.assertEqual([], self._tick("exists"))
+        def _gen(tab, name, dry_run=True, settings=None, **kw):
+            calls["gen"].append(settings)
+            return "generated"
+        ov.generate_bundle = _gen
+        ov.confirm_generated = lambda tab, name: True
 
-    def test_a_failed_add_is_tried_again_next_tick(self):
-        ov_calls = []
-        ov = _fake_ov()
+        def _att(page, modal, dry_run=True):
+            calls["att"].append(1)
+            return ["BG"]
+        ov.tick_attestations = _att
+        import dataclasses as _dc
+        from automations.digi_docs import office_config as _oc
+        ov.bundle_settings = lambda s: s or _oc.Bundle(
+            office="raf", campaign="RES-AT&T", bundle_type="Base",
+            bundle="Door to Door- General 1",
+            commission=("AT&T Door to Door with Drug Free Workplace Policy",))
+        return ov
 
-        def _boom(page, name, **kw):
-            ov_calls.append(name)
-            raise RuntimeError("picker timed out")
-        ov.add_sales_rep = _boom
+    def _send(self, kind):
+        from automations.digi_docs import run as R
+        cand = _Cand("Sam Spec")
+        cand.campaign_kind = kind
         args = _Args()
         args.due_now = True
         rec = _Recorder()
-        _run(ov, rec, args)
-        self.assertEqual(1, len(rec.alerts))
-        self.assertIn("Sam Spec", rec.alerts[0])
-        self.assertEqual(["Sam Spec"], self._tick("added"),
-                         "a failure is not on the ledger, so it retries")
+        with mock.patch.object(R, "_split_by_campaign",
+                               lambda cands: (([cand], [], []) if kind == "att"
+                                              else ([], [cand], []))):
+            _run(self._ov(), rec, args)
+        return rec
+
+    def test_spectrum_is_sent_on_charter_with_telecom(self):
+        from automations.digi_docs import config as C
+        rec = self._send("spectrum")
+        self.assertEqual([C.SPECTRUM_CAMPAIGN], self.calls["open"])
+        self.assertEqual([C.SPECTRUM_DOCS_ROW], self.calls["row"])
+        self.assertEqual(C.SPECTRUM_CAMPAIGN, self.calls["gen"][0].campaign)
+        self.assertEqual(tuple(C.SPECTRUM_COMMISSION),
+                         self.calls["gen"][0].commission)
+        self.assertEqual(["Sam Spec"], self.calls["bg"])
+        self.assertEqual([], self.calls["att"], "no AT&T drug test/service")
+        self.assertEqual(1, rec.calls[0]["sent"])
+
+    def test_att_reads_exactly_as_before(self):
+        self._send("att")
+        self.assertEqual([""], self.calls["open"])
+        self.assertEqual([""], self.calls["row"])
+        self.assertEqual([1], self.calls["att"])
+        self.assertEqual([], self.calls["bg"])
 
 
 class OneBadPageDoesNotEndTheAdd(_NoNetwork):

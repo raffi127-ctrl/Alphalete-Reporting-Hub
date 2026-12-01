@@ -89,8 +89,11 @@ class Split(unittest.TestCase):
         ov = types.SimpleNamespace(bundle_settings=lambda s: s or house)
         spec = run._settings_for(ov, self._c("spectrum"), house)
         self.assertEqual(spec.campaign, config.SPECTRUM_CAMPAIGN)
-        self.assertEqual(dataclasses.replace(spec, campaign="RES-AT&T"),
-                         house)
+        # Same bundle type and bundle; the Telecom grid instead of AT&T's
+        # (Megan 2026-11-30: "for charter we choose telecom").
+        self.assertEqual(spec.commission, ("Telecom D2D- Commission Grid",))
+        self.assertEqual(dataclasses.replace(spec, campaign="RES-AT&T",
+                                             commission=("c",)), house)
         self.assertIs(run._settings_for(ov, self._c("att"), house), house)
 
 

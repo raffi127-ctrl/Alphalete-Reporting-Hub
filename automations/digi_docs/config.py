@@ -18,18 +18,28 @@ from automations.blueink_docs.config import (      # noqa: F401
 )
 
 # --- Columns on the OBCL tabs ----------------------------------------------
-COL_DIGI_DOCS = "Digi Docs"
+# "Digi Doc", not "Digi Docs": the lookup is CONTAINS, and the OBCL header is
+# now "Digi Doc / 4 B" (Megan 2026-11-30, merged with Charter's 4B). This one
+# fragment finds the old header and the new one.
+COL_DIGI_DOCS = "Digi Doc"
 # Read to spot a day-1 no-show: blank Location AND blank Final Status,
 # once the chart's date has passed, means nobody ever saw them.
 COL_LOCATION = "Location"
 
 # --- Which campaign each new start is on: the OBCL decides --------------
 # Megan 2026-11-30: "before sending out digi docs, we need to check the OBCL
-# to make sure they get added under the correct campaign" -- and "charter
-# doesn't get digi docs". Every row on the tab carries a Campaign picker
-# (AT&T or Spectrum) since that night. So, per person:
+# to make sure they get added under the correct campaign". Every row on the
+# tab carries a Campaign picker (AT&T or Spectrum) since that night. So, per
+# person:
 #   AT&T      -> added under RES-AT&T and sent the bundle, exactly as before
-#   Spectrum  -> added under the Charter campaign, and NO bundle at all
+#   Spectrum  -> added under the Charter campaign and sent the SAME bundle,
+#                with the Telecom commission grid instead of the AT&T one
+#                (Megan, later that night: "for digi docs on charter (we do
+#                send them) it's all the same up to this point but for
+#                charter we choose telecom". An earlier "charter doesn't get
+#                digi docs" is superseded -- and Charter REJECTED Yashica
+#                Brown's owner submit for exactly the missing "Telecom D2D -
+#                Commission Grid compliance document".)
 #   blank /   -> HELD: not added anywhere, nothing sent, and said out loud.
 #   anything     Adding is itself a send (it mails that campaign's onboarding
 #   else         email) and a bundle generated on the wrong campaign cannot
@@ -38,6 +48,16 @@ COL_LOCATION = "Location"
 # AT&T, the way every chart was before the column existed.
 COL_CAMPAIGN = "Campaign"
 SPECTRUM_CAMPAIGN = "Charter Communications D2D - SCI"     # OwnerVille bid 316
+# The one Spectrum difference on the Generate Document page: this commission
+# box is ticked INSTEAD of "AT&T Door to Door with Drug Free Workplace Policy".
+SPECTRUM_COMMISSION = ("Telecom D2D- Commission Grid",)
+# Charter's Set Status calls the digital-doc row "4B Compliance" (RES-AT&T:
+# "Onboarding Documents"). Same "Access Digital Doc Portal" button inside it.
+SPECTRUM_DOCS_ROW = "4B COMPLIANCE"
+# ...and the OBCL tracks a Spectrum rep's bundle in its "4B Compliance" column
+# (the "Digi Docs" column is greyed out on Spectrum rows), so that is the cell
+# a Spectrum send tints and the box that says it is signed.
+COL_SPECTRUM_DOCS = "4B Compliance"
 
 
 def campaign_kind(cell: str, *, has_column: bool = True) -> str:

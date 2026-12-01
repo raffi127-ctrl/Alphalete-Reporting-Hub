@@ -690,9 +690,12 @@ class CharterClassrooms(unittest.TestCase):
         self.assertFalse(config.is_charter(None, "Bas"))
 
     def test_charter_never_ticks_quizzes_uid_or_owner_submit(self):
+        # Nor Digi Docs: on a Charter row that box is Charter's 4B (the OBCL's
+        # merged "Digi Doc / 4 B", 2026-11-30), ticked by the Charter pass.
         p = self._cara("MJ")
-        self.assertEqual(sorted(sweep.earned(p, ALL_DONE)), ["Digi Docs"])
+        self.assertEqual(sorted(sweep.earned(p, ALL_DONE)), [])
         self.assertNotIn("Owner Submit", p.open_columns)
+        self.assertNotIn("Digi Docs", p.open_columns)
 
     def test_charter_never_unticks_its_skipped_columns(self):
         p = self._cara("MJ")
@@ -753,5 +756,14 @@ class CampaignColumn(unittest.TestCase):
 
     def test_spectrum_row_never_ticks_quizzes_uid_or_owner_submit(self):
         p = self._p("JD", "Spectrum")
-        self.assertEqual(sorted(sweep.earned(p, ALL_DONE)), ["Digi Docs"])
+        self.assertEqual(sorted(sweep.earned(p, ALL_DONE)), [])
         self.assertNotIn("Owner Submit", p.open_columns)
+
+    def test_spectrum_digi_doc_is_never_unticked_off_the_att_read(self):
+        # The merged Digi Doc / 4 B box on a Spectrum row says Charter's 4B is
+        # signed; RES-AT&T's Onboarding Documents saying otherwise must not
+        # clear it.
+        p = self._p("JD", "Spectrum")
+        p.ticked["Digi Docs"] = True
+        stale = sweep.stale_ticks(p, {c: False for c in config.COLUMNS})
+        self.assertNotIn("Digi Docs", stale)

@@ -75,10 +75,14 @@ class Campaign(unittest.TestCase):
 
     def test_each_campaign_shows_only_its_own_boxes(self):
         att, spec = sn.columns_for("AT&T"), sn.columns_for("Spectrum")
-        for c in ("Digi Docs", "Onboarding Quizzes", "UID Request"):
+        for c in ("Onboarding Quizzes", "UID Request"):
             self.assertIn(c, att)
             self.assertNotIn(c, spec)
-        for c in ("4B Compliance", "ID Uploaded", "BG Report Uploaded",
+        # One merged column, both campaigns (Megan 2026-11-30: "Digi docs and
+        # 4B are the same thing").
+        self.assertIn("Digi Docs", att)
+        self.assertIn("Digi Docs", spec)
+        for c in ("ID Uploaded", "BG Report Uploaded",
                   "Privacy Notice Signed", "Phone Verify", "Email Verify",
                   "Charter D2D Course", "Data Security Course"):
             self.assertIn(c, spec)

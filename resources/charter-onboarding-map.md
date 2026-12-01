@@ -9,7 +9,7 @@ Onboard → View Progress. Campaign dropdown: **Charter Communications D2D - SCI
 | Step | RES-AT&T | Charter D2D - SCI |
 |---|---|---|
 | Login Created | yes | **no** |
-| Digi docs bundle | "Onboarding Documents" | **"4B Compliance"** (same signed bundle; reads "Digital doc signed on …") |
+| Digi docs bundle | "Onboarding Documents" | **"4B Compliance"** (same signed bundle; reads "Digital doc signed on …"). Same Generate Document steps (Base → Door to Door- General 1) but the commission box is **Telecom D2D- Commission Grid**, not the AT&T one (Megan 11/30). Charter rejects an owner submit without it. |
 | Background Check | yes | yes ("Background Check Started on …") |
 | Drug Test | yes | **no** |
 | Training | 6 AT&T courses (FTC, Protective Advantage, Broadband Facts, CPNI, Compliance, Consent Decree) | **2 courses, in PowerLearn:** "Charter Communications – D2D" + "Data Security and Integrity Training" |
@@ -220,3 +220,14 @@ They were changed by inserting columns only; each tab was diffed before and afte
   were Spectrum; upcoming charts are left blank for someone to pick.
 - **The hourly OBCL text** (`snapshot.py`) sends one ✅ line per campaign, and one picture per
   group and campaign, each showing only that campaign's boxes.
+
+## OBCL: one "Digi Doc / 4 B" column (2026-11-30)
+
+Megan: "Digi docs and 4B are the same thing". The OBCL's "Digi Docs" and
+"4B Compliance" columns were merged into one "Digi Doc / 4 B" column on D2D OBCL
+11.30, the rolling D2D OBCL tab, and both Funnel tabs. The merge kept every tick
+(4 Spectrum 4B ticks moved across; the dropped column held only unticked boxes),
+and the diff against the backups showed 0 unexpected cells. Code still asks for
+"Digi Docs" / "4B Compliance"; `shared/obcl_charts._alias_digi` answers both
+names to the merged column. Raf's "LUCY OBCL TEMP" tab was not in the list and
+still has the two separate columns.

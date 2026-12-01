@@ -317,33 +317,6 @@ def _sent_today() -> set:
         return set()   # no ledger = check everyone in OwnerVille, as before
 
 
-def charter_ledger_path() -> str:
-    """Spectrum reps this machine has CONFIRMED on Charter today (added, or
-    found already there). The send tick's Spectrum backup skips them, so it
-    does not reopen OwnerVille every five minutes for people who are done."""
-    import datetime as _dt
-    return f"output/logs/.digi-docs-charter-{_dt.date.today().isoformat()}"
-
-
-def _on_charter_today() -> set:
-    try:
-        with open(charter_ledger_path()) as fh:
-            return {_ledger_key(l) for l in fh if l.strip()}
-    except Exception:                                       # noqa: BLE001
-        return set()
-
-
-def _record_on_charter(name: str) -> None:
-    import os
-    path = charter_ledger_path()
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "a") as fh:
-            fh.write(_ledger_key(name) + "\n")
-    except Exception:                                       # noqa: BLE001
-        pass   # worst case the next tick checks them in OwnerVille again
-
-
 def _record_sent(name: str) -> None:
     import os
     path = sent_ledger_path()
@@ -758,24 +731,27 @@ def _phases(args) -> int:
     # WHICH CAMPAIGN, FROM THE OBCL (Megan 2026-11-30) -- see
     # config.COL_CAMPAIGN. Spectrum people are ADDED (under Charter) but never
     # sent a bundle; a blank/unknown Campaign is held out of both passes.
-    send, spectrum, no_campaign = _split_by_campaign(send)
+    att, spectrum, no_campaign = _split_by_campaign(send)
     args.held_no_campaign = len(no_campaign)
     if spectrum or no_campaign:
-        print(f"campaign (OBCL): {len(send)} AT&T · {len(spectrum)} Spectrum "
-              f"(added under Charter, no Digi Docs) · {len(no_campaign)} "
+        print(f"campaign (OBCL): {len(att)} AT&T · {len(spectrum)} Spectrum "
+              f"(Charter, Telecom commission grid) · {len(no_campaign)} "
               f"held, no Campaign picked")
+    # BOTH CAMPAIGNS GET A BUNDLE (Megan 2026-11-30: "for digi docs on charter
+    # (we do send them)"). Each person's own campaign, commission grid and
+    # Set Status row come from _settings_for / _open_kw / _docs_kw.
+    send = att + spectrum
 
     # The ADD pass takes everyone starting today, due or not: somebody starting
     # at 1pm still has to exist in OwnerVille by the time their 12:30 send comes
     # round. NOTE adding is itself a send: it mails the onboarding email.
-    add_list = list(send) + list(spectrum)
+    add_list = list(send)
     # EARLIEST START FIRST (2026-11-30). The add pass can be cut short -- see
     # _add_pass_should_yield -- so the people whose bundles are due soonest
     # must be the ones it reaches. A blank start time sorts last.
     add_list.sort(key=_by_send_time)
     no_time = []
     not_yet = []
-    spectrum_due = []
     if args.due_now and do_send:
         # ON THAT OFFICE'S CLOCK. `--office` is already the ECO office key, so
         # a bundle for an office outside Central is due at ITS 30-minutes-before,
@@ -792,22 +768,6 @@ def _phases(args) -> int:
                 send = [c for c in send if _ledger_key(c.name) not in ledger]
                 print(f"already sent today by an earlier tick: "
                       f"{len(already)} — not reopening them")
-        # SPECTRUM BACKUP ADD (Megan 2026-11-30: "Yes, add the backup"). The
-        # 10:30 add pass is the only thing that adds Spectrum reps, and it
-        # hands over to this tick as soon as AT&T bundles fall due -- so a
-        # Spectrum rep it never reached was never added that day. At their
-        # own 30-minutes-before moment this tick adds any still missing (and
-        # ticks Charter's Background Check). Ones already confirmed on
-        # Charter today are skipped before a browser opens.
-        spectrum_due, _s_later, _s_nt = roster.due_now(
-            spectrum, office_key=args.office)
-        if not dry:
-            onc = _on_charter_today()
-            spectrum_due = [c for c in spectrum_due
-                            if _ledger_key(c.name) not in onc]
-        if spectrum_due:
-            print(f"Spectrum due and not yet confirmed on Charter: "
-                  f"{len(spectrum_due)} — the backup add will check them")
         for c in not_yet:
             at = roster.send_due_at(c)
             # %-I is Mac-only; this has to run on Windows too.
@@ -874,8 +834,7 @@ def _phases(args) -> int:
                   f"({', '.join(c.name for c in hold_for[:3])}"
                   f"{'…' if len(hold_for) > 3 else ''}) — taking OwnerVille "
                   f"now and holding it until they are due", flush=True)
-    if args.due_now and do_send and not send and not do_add and not hold_for \
-            and not spectrum_due:
+    if args.due_now and do_send and not send and not do_add and not hold_for:
         print("nobody is due yet — not opening OwnerVille")
         # Nobody due, nobody still waiting on a later start time, nobody
         # refused = everyone on today's chart is already on this machine's
@@ -883,9 +842,7 @@ def _phases(args) -> int:
         # killed pass leaves the ticket open on "nothing can confirm it
         # delivered" (2026-11-09).
         if not dry and not not_yet and not refused:
-            _manifest_all_sent([c.name for c in add_list
-                                if getattr(c, "campaign_kind", "att")
-                                == "att"])
+            _manifest_all_sent([c.name for c in add_list])
         return _write_back(args, ws, send, added, done, refused,
                            tinted_dry=dry, do_send=do_send, fatal="")
     # `fatal` is what makes the WORST case the loudest one. Everything below
@@ -917,8 +874,7 @@ def _phases(args) -> int:
         _work(ov, page_ctx=ov.session(headless=not dry), do_add=do_add,
               do_send=do_send, send=send, add_list=add_list, dry=dry,
               added=added, done=done, refused=refused, args_ns=args, ws=ws,
-              settings=settings, hold_for=hold_for,
-              spectrum_due=spectrum_due)
+              settings=settings, hold_for=hold_for)
     except Exception as e:                          # noqa: BLE001
         fatal = f"{type(e).__name__}: {str(e).splitlines()[0][:160]}"
         print(f"\n⛔ the run stopped before it finished — {fatal}")
@@ -1003,8 +959,9 @@ def _split_by_campaign(cands) -> tuple:
     """(AT&T, Spectrum, held) off each person's OBCL Campaign cell.
 
     AT&T goes on exactly as before (added under RES-AT&T, then sent the
-    bundle). Spectrum is added under Charter and never sent a bundle -- Megan
-    2026-11-30: "charter doesn't get digi docs". Blank or anything else is held
+    bundle). Spectrum is added under Charter and sent the same bundle with the
+    Telecom commission grid (config.SPECTRUM_COMMISSION). Blank or anything
+    else is held
     out of BOTH passes, because adding mails that campaign's onboarding email
     and a wrong guess cannot be taken back. See config.COL_CAMPAIGN."""
     att, spectrum, held = [], [], []
@@ -1016,15 +973,31 @@ def _split_by_campaign(cands) -> tuple:
 
 
 def _settings_for(ov, c, settings):
-    """The office's add/send settings with the campaign swapped to Charter for
-    a Spectrum row. Only the CAMPAIGN is used for a Spectrum person -- they are
-    added, never sent a bundle -- so the bundle fields riding along unchanged
-    can never generate anything."""
+    """The office's add/send settings for this person. A Spectrum row gets
+    the Charter campaign and the Telecom commission grid; bundle type and
+    bundle are the same as AT&T's (Megan 2026-11-30: "it's all the same up to
+    this point but for charter we choose telecom")."""
     if getattr(c, "campaign_kind", "att") != "spectrum":
         return settings
     import dataclasses
     return dataclasses.replace(ov.bundle_settings(settings),
-                               campaign=config.SPECTRUM_CAMPAIGN)
+                               campaign=config.SPECTRUM_CAMPAIGN,
+                               commission=tuple(config.SPECTRUM_COMMISSION))
+
+
+def _is_spectrum(c) -> bool:
+    return getattr(c, "campaign_kind", "att") == "spectrum"
+
+
+def _docs_kw(c) -> dict:
+    """Charter's digital-doc row is 4B COMPLIANCE. Empty for AT&T, so every
+    AT&T call reads exactly as it always has."""
+    return {"row": config.SPECTRUM_DOCS_ROW} if _is_spectrum(c) else {}
+
+
+def _open_kw(c) -> dict:
+    return ({"campaign": config.SPECTRUM_CAMPAIGN} if _is_spectrum(c)
+            else {})
 
 
 def _start_charter_bg(page, c, refused, dry) -> None:
@@ -1052,6 +1025,23 @@ def _start_charter_bg(page, c, refused, dry) -> None:
                 dry, alert=False)
 
 
+def _charter_attest(page, c, dry) -> list:
+    """After a Charter bundle: make sure the Background Check box is ticked.
+    Returns what is ticked, like tick_attestations; raises with .missed so the
+    caller names the box for a person to tick by hand."""
+    from automations.obcl_ov_sweep import config as swc
+    from automations.obcl_ov_sweep import owner_submit
+    bo, bd = owner_submit.start_bg_check(
+        page, c.name, campaign=config.SPECTRUM_CAMPAIGN,
+        dry_run=dry or not swc.CHARTER_BG_START_LIVE)
+    print(f"  CHARTER BG START {bo.upper()}: {bd}", flush=True)
+    if bo == "refused":
+        err = RuntimeError(bd)
+        err.ticked, err.missed = [], ["Background Check (Charter)"]
+        raise err
+    return ["Background Check (Charter)"]
+
+
 def _add_pass_should_yield(add_list, *, office_key: str = "",
                            dry: bool = False) -> list:
     """Who in this cohort is already DUE a bundle that this machine has not
@@ -1066,10 +1056,8 @@ def _add_pass_should_yield(add_list, *, office_key: str = "",
     hands over instead of holding everyone's paperwork hostage to its own
     progress. A failure to tell is "keep adding" -- the old behaviour."""
     try:
-        # Spectrum people are in the add list but are never owed a bundle.
-        owed = [c for c in add_list
-                if getattr(c, "campaign_kind", "att") == "att"]
-        due, _later, _no_time = roster.due_now(owed, office_key=office_key)
+        due, _later, _no_time = roster.due_now(list(add_list),
+                                               office_key=office_key)
     except Exception:                                       # noqa: BLE001
         return []
     if not dry:
@@ -1080,7 +1068,7 @@ def _add_pass_should_yield(add_list, *, office_key: str = "",
 
 def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
           added, done, refused, args_ns=None, ws=None, settings=None,
-          hold_for=(), spectrum_due=()):
+          hold_for=()):
     """The two phases. Split out only so the caller can wrap the whole thing
     in one try/except without burying the loops inside it.
 
@@ -1156,7 +1144,6 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                         added.append(c.name)
                     if outcome == "added":
                         _start_charter_bg(page, c, refused, dry)
-                    _note_on_charter(c, outcome, dry)
                     streak_add.ok()
                 except ov.Refused as e:
                     # SECOND SWEEP: CREATE THE PERSON, THEN ADD THEM (Megan
@@ -1221,7 +1208,6 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                             added.append(c.name)
                         if outcome == "added":
                             _start_charter_bg(page, c, refused, dry)
-                        _note_on_charter(c, outcome, dry)
                     except ov.Refused as e2:
                         # Created but not addable yet. Say so plainly: the
                         # record now exists, so the five-minute send tick will
@@ -1301,7 +1287,8 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                 blipped = False
                 try:
                     try:
-                        modal, matched = ov.open_set_status(page, c.name)
+                        modal, matched = ov.open_set_status(
+                            page, c.name, **_open_kw(c))
                     except ov.Refused as miss:
                         # ADD THE STRAGGLERS (Megan 2026-09-07: "we need to
                         # correct the issue").
@@ -1353,7 +1340,7 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                         try:
                             outcome = ov.add_sales_rep(
                                 page, c.name, dry_run=dry, known_absent=True,
-                                settings=settings)
+                                settings=_settings_for(ov, c, settings))
                         except ov.Refused as none_such:
                             if ("add sales rep" not in str(none_such).lower()
                                     or dry):
@@ -1364,9 +1351,11 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                             created.append(c.name)
                             outcome = ov.add_sales_rep(
                                 page, c.name, dry_run=dry, known_absent=False,
-                                settings=settings)
+                                settings=_settings_for(ov, c, settings))
                         if outcome in ("added", "dry", "exists"):
                             added.append(c.name)
+                        if outcome == "added":
+                            _start_charter_bg(page, c, refused, dry)
                         # LET A BRAND-NEW REP SETTLE (2026-09-28). Breija Smith
                         # and Ammi Rojas were both added seconds earlier and
                         # then failed inside the portal — one on "no clickable
@@ -1379,8 +1368,9 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                         page.wait_for_timeout(SETTLE_AFTER_ADD_MS)
                         # ONE retry, never a loop: if they still cannot be
                         # found after being added, that is a real refusal.
-                        modal, matched = ov.open_set_status(page, c.name)
-                    state = ov.docs_row_state(modal)
+                        modal, matched = ov.open_set_status(
+                            page, c.name, **_open_kw(c))
+                    state = ov.docs_row_state(modal, **_docs_kw(c))
                     sendable = getattr(ov.config, "DOCS_SENDABLE_STATES",
                                        (ov.config.DOCS_NEEDED_STATE,))
                     # PENDING: ASK THE ROW, NOT THE CHIP (2026-10-05). Five
@@ -1388,7 +1378,8 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                     # because the chip cannot say whether a bundle went. The
                     # opened row can — see ownerville.docs_generated.
                     if state == "PENDING" and hasattr(ov, "docs_generated"):
-                        gen, body = ov.docs_generated(modal, page)
+                        gen, body = ov.docs_generated(modal, page,
+                                                      **_docs_kw(c))
                         print(f"    Onboarding Documents row: "
                               f"{body[:160] or '(would not open)'}")
                         if gen is False:
@@ -1453,9 +1444,10 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                                 f"this person up on its own; check them in "
                                 f"OwnerVille.")
                         continue
-                    tab = ov.open_docs_portal(page, modal)
+                    tab = ov.open_docs_portal(page, modal, **_docs_kw(c))
                     ov.generate_bundle(tab, c.name, dry_run=dry,
-                                       settings=settings)
+                                       settings=_settings_for(ov, c,
+                                                              settings))
                     if not dry and not ov.confirm_generated(tab, c.name):
                         why = ""
                         if hasattr(ov, "why_not_generated"):
@@ -1474,7 +1466,13 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                     # them as sent, tint the cell, and raise the attestation
                     # separately for what it is: a compliance step still owed.
                     try:
-                        ticked = ov.tick_attestations(page, modal, dry_run=dry)
+                        if _is_spectrum(c):
+                            # Charter has no drug test or service section;
+                            # its one box is the Background Check start.
+                            ticked = _charter_attest(page, c, dry)
+                        else:
+                            ticked = ov.tick_attestations(page, modal,
+                                                          dry_run=dry)
                     except Exception as e:              # noqa: BLE001
                         # STILL TINTED (Megan 2026-08-31: "no cells are turned
                         # green for those the digi doc bundle sent to"). The
@@ -1546,54 +1544,6 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                             tab.close()
                         except Exception:           # noqa: BLE001
                             pass
-
-        # AFTER the AT&T sends: those are the ones on a clock with paperwork
-        # riding on it. See the SPECTRUM BACKUP ADD note in main().
-        if do_send and spectrum_due:
-            _add_spectrum_backup(ov, page, spectrum_due, dry=dry,
-                                 settings=settings, added=added,
-                                 refused=refused)
-
-
-def _note_on_charter(c, outcome, dry) -> None:
-    """A Spectrum rep OwnerVille now has on Charter goes on today's ledger."""
-    if (not dry and outcome in ("added", "exists")
-            and getattr(c, "campaign_kind", "att") == "spectrum"):
-        _record_on_charter(c.name)
-
-
-def _add_spectrum_backup(ov, page, people, *, dry, settings, added,
-                         refused) -> None:
-    """Add each due Spectrum rep to Charter if they are still not on it, tick
-    Charter's Background Check for anyone newly added, and create the
-    OwnerVille record first when the picker has nobody by that name -- the
-    same steps the 10:30 pass takes, for the people it never reached.
-    One person failing costs only that person."""
-    print(f"\nPHASE: Spectrum backup add ({len(people)} due)")
-    for c in people:
-        try:
-            try:
-                outcome = ov.add_sales_rep(
-                    page, c.name, dry_run=dry, known_absent=False,
-                    settings=_settings_for(ov, c, settings))
-            except ov.Refused as e:
-                if "add sales rep" not in str(e).lower() or dry:
-                    raise
-                _create_missing(ov, page, c)
-                outcome = ov.add_sales_rep(
-                    page, c.name, dry_run=dry, known_absent=False,
-                    settings=_settings_for(ov, c, settings))
-            print(f"  {c.name}: {outcome} (Charter)", flush=True)
-            if outcome in ("added", "dry"):
-                added.append(c.name)
-            if outcome == "added":
-                _start_charter_bg(page, c, refused, dry)
-            _note_on_charter(c, outcome, dry)
-        except Exception as e:                              # noqa: BLE001
-            _refuse(refused, f"{c.name}: Spectrum — not added to Charter "
-                             f"({type(e).__name__}: "
-                             f"{str(e).splitlines()[0][:110]}). The next tick "
-                             f"tries again.", dry)
 
 
 def _write_back(args, ws, send, added, done, refused, *, tinted_dry,

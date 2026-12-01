@@ -73,6 +73,28 @@ def _alias_bg(cols: Dict[str, int]) -> Dict[str, int]:
     return cols
 
 
+DIGI_LABEL = "Digi Docs"
+FOURB_LABEL = "4B Compliance"
+# THE MERGED HEADER (Megan 2026-11-30: "Digi docs and 4B are the same thing -
+# so column should be 'Digi Doc / 4 B'"). One column holds the bundle for
+# both campaigns now; every reader still asks for its old name.
+MERGED_DIGI_LABEL = "Digi Doc / 4 B"
+
+
+def _alias_digi(cols: Dict[str, int]) -> Dict[str, int]:
+    """Answer to "Digi Docs" AND "4B Compliance" when the header is the merged
+    "Digi Doc / 4 B". A tab that still has the two separate columns is left
+    exactly as is, each name pointing at its own column."""
+    merged = next((col for head, col in cols.items()
+                   if head.lower().startswith("digi doc")
+                   and head != DIGI_LABEL), None)
+    if merged is None:
+        return cols
+    cols.setdefault(DIGI_LABEL, merged)
+    cols.setdefault(FOURB_LABEL, merged)
+    return cols
+
+
 def is_blank_row(row: List[str]) -> bool:
     return not any((c or "").strip() for c in row)
 
@@ -142,8 +164,9 @@ def find_charts(values: List[List[str]], *, first_label: str = "Name",
             continue
         if is_header_row(row, first_label, last_label):
             close()
-            cols = _alias_bg({norm(c): j + 1 for j, c in enumerate(row)
-                              if norm(c)})
+            cols = _alias_digi(_alias_bg({norm(c): j + 1
+                                          for j, c in enumerate(row)
+                                          if norm(c)}))
             cur = {"header_row": rownum, "start_row": rownum + 1, "cols": cols,
                    "date_text": pending_date_text}
             last_cols = cols

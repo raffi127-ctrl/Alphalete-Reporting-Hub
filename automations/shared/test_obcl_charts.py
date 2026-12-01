@@ -146,3 +146,23 @@ def test_long_bg_header_is_left_alone():
             ["#", "Name", "Last Name", "\nBG Status : Last Checked "],
             ["1", "Ann", "A", "Passed"]]
     assert oc.find_charts(vals)[0]["cols"]["BG Status : Last Checked"] == 4
+
+
+def test_merged_digi_doc_header_answers_both_old_names():
+    """Megan 2026-11-30: "Digi docs and 4B are the same thing - so column
+    should be 'Digi Doc / 4 B'". Readers still ask for either old name."""
+    from automations.shared import obcl_charts as oc
+    vals = [["11/30/2026"],
+            ["#", "Name", "Last Name", "Campaign", "Digi Doc / 4 B", "BG Status"],
+            ["1", "A", "B", "Spectrum", "TRUE", "Passed"]]
+    cols = oc.find_charts(vals)[0]["cols"]
+    assert cols["Digi Docs"] == 5 and cols["4B Compliance"] == 5
+
+
+def test_separate_columns_are_left_alone():
+    from automations.shared import obcl_charts as oc
+    vals = [["11/30/2026"],
+            ["#", "Name", "Last Name", "Digi Docs", "4B Compliance"],
+            ["1", "A", "B", "TRUE", "FALSE"]]
+    cols = oc.find_charts(vals)[0]["cols"]
+    assert cols["Digi Docs"] == 4 and cols["4B Compliance"] == 5

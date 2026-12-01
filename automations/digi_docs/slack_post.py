@@ -331,12 +331,12 @@ def post_add_summary(ready: int, total: int, failed: List[str], *,
     head = f"*{HEADER} — {ready}/{total} in OwnerVille*"
     lines = [head,
              "Their documents go out 30 minutes before each start time."]
-    # SPECTRUM IS IN THE COUNT BUT GETS NO BUNDLE (Megan 2026-11-30: "charter
-    # doesn't get digi docs"). Without this line "48/48 ... their documents go
-    # out" would promise Spectrum reps a bundle that is never coming.
+    # SPECTRUM IS ADDED UNDER CHARTER and gets the same bundle with the
+    # Telecom commission grid (Megan 2026-11-30: "for digi docs on charter (we
+    # do send them)").
     if spectrum:
         lines.append(f"{spectrum} of them are Spectrum: added under Charter, "
-                     f"no Digi Docs.")
+                     f"Telecom commission grid.")
     if failed:
         lines.append(f"\n*Could not add* ({len(failed)}):")
         lines += [f"   • {f}" for f in failed]

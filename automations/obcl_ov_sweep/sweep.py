@@ -31,7 +31,8 @@ class Person:
         """Columns this sweep must neither tick nor untick for this row."""
         if not self.charter:
             return ()
-        return config.CHARTER_NA + config.CHARTER_NO_SUBMIT
+        return (config.CHARTER_NA + config.CHARTER_NO_SUBMIT
+                + config.CHARTER_OWN_READ)
 
     @property
     def name(self) -> str:

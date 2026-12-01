@@ -257,6 +257,31 @@ def _charter_bg_start(page, people, heads, reps, *, live: bool) -> None:
         print(f"  CHARTER BG START {bo.upper()}: {bd}", flush=True)
 
 
+def _charter_docs_signed(people, heads, reps) -> list:
+    """[(person, "Digi Docs")] for every Spectrum rep whose Charter 4B
+    COMPLIANCE cell says signed and whose OBCL box is not ticked yet -- the
+    merged "Digi Doc / 4 B" column's tick for a Charter row (see
+    config.CHARTER_OWN_READ). Tick-on only."""
+    col = next((i for i, h in enumerate(heads)
+                if ov_table._h(h).startswith("4b compliance")), None)
+    if col is None:
+        return []
+    matched, _missing = match(people, reps)
+    out = []
+    for p in people:
+        ov_name = matched.get(p.row)
+        if not ov_name or "Digi Docs" not in p.cols \
+                or p.ticked.get("Digi Docs"):
+            continue
+        cells = reps[ov_name]
+        cell = cells[col] if col < len(cells) else {}
+        if ov_table.cell_done(cell.get("text", ""), cell.get("html", "")):
+            out.append((p, "Digi Docs"))
+            print(f"  {p.name}: Charter 4B signed — ticking Digi Doc / 4 B",
+                  flush=True)
+    return out
+
+
 def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
     """Owner-submit READY Spectrum reps on the Charter campaign (Megan
     2026-11-30). Returns [(person, "Owner Submit")] for every one OwnerVille
@@ -288,6 +313,7 @@ def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
         heads, reps, _complete = ov_table.read_table(
             page, campaign=config.CHARTER_CAMPAIGN)
         _charter_bg_start(page, bg_cands, heads, reps, live=live)
+        out_docs = _charter_docs_signed(bg_cands, heads, reps)
         matched, missing = match(cands, reps)
         for p in missing:
             print(f"  {p.name}: not on {config.CHARTER_CAMPAIGN} — left alone")
@@ -330,7 +356,7 @@ def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
                 LUCY_SUBMITTED.append(p.name)
             if outcome in ("submitted", "already"):
                 out.append((p, "Owner Submit"))
-    return out
+    return out + out_docs
 
 
 ALERT_CHANNEL = "C0BK5PRG259"          # #claudecorrections-and-requests

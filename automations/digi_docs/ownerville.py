@@ -609,7 +609,7 @@ def docs_still_owed(modal) -> bool:
     return docs_row_state(modal) == config.DOCS_NEEDED_STATE
 
 
-def docs_row_state(modal) -> str:
+def docs_row_state(modal, row: str = "") -> str:
     """The ONBOARDING DOCUMENTS chip, for a caller that wants to SAY it.
 
     Probe 6 (2026-08-25) read 23 of 29 reps as PENDING and 6 as REQUIRED
@@ -617,10 +617,10 @@ def docs_row_state(modal) -> str:
     and COMPLETED are not the same claim -- one is a bundle out and unsigned,
     the other is done -- and the Monday reader of that log should not have to
     know which one the code meant."""
-    return _row_state(modal, config.DOCS_ROW)
+    return _row_state(modal, row or config.DOCS_ROW)
 
 
-def docs_generated(modal, page) -> tuple:
+def docs_generated(modal, page, row: str = "") -> tuple:
     """Has OwnerVille generated a bundle for this rep? (True/False/None, text)
 
     THE DISCRIMINATOR PENDING NEVER HAD (2026-10-05). The chip reads PENDING
@@ -639,15 +639,16 @@ def docs_generated(modal, page) -> tuple:
 
     The text is returned so the log shows what was read either way.
     """
-    _expand(modal, config.DOCS_ROW, page, verbose=False)
+    label = row or config.DOCS_ROW
+    _expand(modal, label, page, verbose=False)
     if not _revealed(modal, "Access Digital Doc Portal", ms=4000):
         return None, ""
     body = ""
-    for row in _status_rows(modal, config.DOCS_ROW):
+    for r in _status_rows(modal, label):
         try:
-            if not row.is_visible():
+            if not r.is_visible():
                 continue
-            txt = row.inner_text(timeout=3000) or ""
+            txt = r.inner_text(timeout=3000) or ""
         except Exception:                                   # noqa: BLE001
             continue
         if "access digital doc portal" in txt.lower():
@@ -669,7 +670,7 @@ def docs_generated(modal, page) -> tuple:
     return None, body
 
 
-def open_docs_portal(page, modal):
+def open_docs_portal(page, modal, row: str = ""):
     """Expand ONBOARDING DOCUMENTS → gray `Access Digital Doc Portal`.
 
     It opens a NEW TAB, so the click is wrapped in expect_page(): the click
@@ -680,7 +681,7 @@ def open_docs_portal(page, modal):
     # Already open when docs_generated() just read it — clicking the row again
     # would COLLAPSE it and hide the button.
     if not _revealed(modal, "Access Digital Doc Portal", ms=500):
-        _expand(modal, config.DOCS_ROW, page)
+        _expand(modal, row or config.DOCS_ROW, page)
     with page.context.expect_page(timeout=30000) as popup:
         _click_any(modal, "Access Digital Doc Portal", page=page)
     tab = popup.value
@@ -1150,11 +1151,18 @@ def generate_bundle(tab, name: str, *, dry_run: bool = True,
                     expect_single=config.BUNDLE_EXPECT_SINGLE_OPTION,
                     verbose=verbose)
 
-    # 4. Tick ours, leave the others strictly alone.
+    # 4. Tick ours, leave the others strictly alone. ONLY CLICK AN UNTICKED
+    #    BOX (2026-11-30): a click toggles, so a box the page already ticked
+    #    would be UN-ticked and the bundle would go without its commission
+    #    grid. Then prove each one we want reads ticked.
     for label in s.commission:
         box = tab.locator("label", has_text=label).first
         box.wait_for(state="visible", timeout=20000)
-        box.click(timeout=10000)
+        if _commission_ticked(tab, box) is not True:
+            box.click(timeout=10000)
+        if _commission_ticked(tab, box) is False:
+            raise Refused(f"{name}: the {label!r} commission box would not "
+                          f"tick — not sending a bundle without it")
 
     # 5. Opens the long per-document form. Still not the submit.
     _click_any(tab, "Get Documents for Selected Bundle", page=tab)
@@ -1180,6 +1188,20 @@ def generate_bundle(tab, name: str, *, dry_run: bool = True,
     btn.click(timeout=20000)
     tab.wait_for_load_state("networkidle", timeout=90000)
     return "generated"
+
+
+def _commission_ticked(tab, label_loc):
+    """True/False for the checkbox a commission label belongs to; None when it
+    cannot be read (then the old one-click behaviour stands)."""
+    try:
+        for_id = label_loc.get_attribute("for", timeout=3000)
+        box = (tab.locator(f"input[id='{for_id}']").first if for_id
+               else label_loc.locator("input[type='checkbox']").first)
+        if not box.count():
+            return None
+        return bool(box.is_checked(timeout=3000))
+    except Exception:                                       # noqa: BLE001
+        return None
 
 
 def confirm_generated(tab, name: str) -> bool:

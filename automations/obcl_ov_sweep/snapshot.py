@@ -89,16 +89,18 @@ COLUMNS = ["Start Time", "Name", "Last Name", "Classroom", "Location",
 # is drawn with Spectrum's steps (resources/charter-onboarding-map.md) and an
 # AT&T person with AT&T's -- never one table with the other campaign's boxes
 # sitting empty, which reads as "behind" when it means "doesn't apply".
+# "Digi Docs" here IS 4B: the OBCL merged them into one "Digi Doc / 4 B"
+# column (Megan 2026-11-30), and obcl_charts answers either name to it.
 SPECTRUM_COLUMNS = ["Start Time", "Name", "Last Name", "Classroom", "Location",
-                    "Final Status", "BG Status : Last Checked", "Blue Ink",
-                    "Headshot Photo", "4B Compliance", "ID Uploaded",
+                    "Final Status", "BG Status : Last Checked", "Digi Docs",
+                    "Blue Ink", "Headshot Photo", "ID Uploaded",
                     "BG Report Uploaded", "Privacy Notice Signed",
                     "Phone Verify", "Email Verify", "Charter D2D Course",
                     "Data Security Course", "Owner Submit"]
 CAMPAIGNS = ("AT&T", "Spectrum")
 LABELS = {"BG Status : Last Checked": "BG Status",
           "Onboarding Quizzes": "Quizzes", "Headshot Photo": "Headshot",
-          "4B Compliance": "4B", "ID Uploaded": "ID",
+          "Digi Docs": "Digi Doc / 4B", "ID Uploaded": "ID",
           "BG Report Uploaded": "BG Report", "Privacy Notice Signed": "Privacy",
           "Phone Verify": "Phone", "Email Verify": "Email",
           "Charter D2D Course": "Charter Course",

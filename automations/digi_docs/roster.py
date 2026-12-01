@@ -143,6 +143,14 @@ def candidates(values: List[List[str]], tab_name: str,
             if cp is not None:
                 c.campaign_col = cp + 1
                 c.campaign = _bir._cell(row, cp)
+            # A SPECTRUM ROW'S "DIGI DOCS" IS ITS 4B COMPLIANCE CELL (Megan
+            # 2026-11-30). Its Digi Docs cell is greyed out as not applying;
+            # Charter's signed bundle is tracked under 4B Compliance, so that
+            # is the cell the send tints and the tick that says "done".
+            fb = _bir._col(header, config.COL_SPECTRUM_DOCS)
+            if fb is not None and c.campaign_kind == "spectrum":
+                c.digi_col = fb + 1
+                c.digi_val = _bir._cell(row, fb)
         if day_one_passed and not _showed_up(p.final_status, c.location):
             c.no_show = True
         out.append(c)
