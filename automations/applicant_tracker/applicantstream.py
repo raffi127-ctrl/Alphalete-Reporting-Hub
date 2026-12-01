@@ -68,7 +68,6 @@ except Exception:  # noqa: BLE001 — patchright not installed (laptop) → play
     PWTimeout = _PWTimeoutP
 
 from . import config
-from . import sheets
 
 BASE = "https://applicantstream.com/index.cfm"
 PAGES = {"calendar": 102, "call_list": 501, "retention_details": 701}
@@ -174,6 +173,15 @@ class ApplicantStream:
                    or self.page.get_by_role(
                        "link", name=re.compile("log ?out", re.I)).count() > 0)
         if not already:
+            # IMPORTED HERE, NOT AT THE TOP. `sheets` opens the credentials
+            # tab with gspread, and an office machine has no Google access at
+            # all -- it reaches everything through the relay. At module level
+            # this import took the whole module down on an office box with
+            # "cannot import name 'sheets'", which is how the seed and the
+            # no-shows walk both failed there (2026-12-01). Only this branch
+            # needs it, and only on a Lucy: a box that has been told its own
+            # AppStream login never reaches this line.
+            from . import sheets
             username, password = sheets.read_as_credentials()  # README B1/B2
             try:
                 self.page.wait_for_selector(self._USER_SEL, timeout=15000)

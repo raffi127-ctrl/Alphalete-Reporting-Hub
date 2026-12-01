@@ -552,7 +552,18 @@ class ShippedClosureTests(unittest.TestCase):
         for rel in sorted(f for f in shipped if f.endswith(".py")):
             for node in ast.parse((repo / rel).read_text()).body:
                 mods = []
-                if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("automations"):
+                if isinstance(node, ast.ImportFrom) and node.level:
+                    # RELATIVE IMPORTS COUNT. `from . import sheets` names no
+                    # package and so slipped past the first version of this
+                    # test -- which is exactly how `applicant_tracker.sheets`
+                    # reached an office box as a module-level import and took
+                    # the seed and the no-shows walk down with it.
+                    pkg = str(Path(rel).parent).replace("/", ".")
+                    base = pkg.rsplit(".", node.level - 1)[0] if node.level > 1 else pkg
+                    m0 = "%s.%s" % (base, node.module) if node.module else base
+                    mods.append(m0)
+                    mods += ["%s.%s" % (m0, a.name) for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("automations"):
                     mods.append(node.module)
                     mods += ["%s.%s" % (node.module, a.name) for a in node.names]
                 elif isinstance(node, ast.Import):
