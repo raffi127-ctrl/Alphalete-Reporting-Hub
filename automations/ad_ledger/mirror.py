@@ -14,9 +14,13 @@ HOW THE TWO WORKBOOKS TALK (settled the same evening):
   'Billing Holds' are IMPORTRANGE formulas -- Carlos: "we need to make the
   allow access click happen, I don't like this 10 min thing". (The "Allow
   access" answered three times without sticking while the hub was slow, then
-  took.) Each formula is wrapped IFERROR(live, the '(sync)' copy), and THIS
-  job keeps those '<tab> (sync)' copies filled, so an import that errors
-  shows the last copy instead of an empty board.
+  took.) Each formula is wrapped ARRAYFORMULA(IFERROR(live, the '(sync)'
+  copy)), and THIS job keeps those '<tab> (sync)' copies filled, so an import
+  that errors shows the last copy instead of an empty board. The ARRAYFORMULA
+  is not decoration: until 2026-12-01 the wrap was a bare IFERROR(live, range),
+  which answers an import error with "#VALUE! A matching value could not be
+  found" in A1 -- so every hub hiccup (13:50-13:58 that day) blanked the board
+  instead of falling back.
 * Vantura -> hub stays a plain copy, on purpose: a formula that says
   "Loading..." at 5am is how since_live or billing_holds reads an empty
   tracker. Only once the tracker's Q1 says "home: vantura", and never from a
