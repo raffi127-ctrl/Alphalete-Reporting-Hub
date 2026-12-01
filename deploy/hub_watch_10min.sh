@@ -1,8 +1,8 @@
 #!/bin/bash
 # Hub change watcher — every 10 min on the always-on Mac mini via launchd
-# (com.alphalete.hub-watch). Emails Megan when a card is published/edited through
-# the Hub's upload flow (hub_library_watch — the shared "Report Library" Sheet).
-# The per-commit email (hub_push_watch) was turned OFF 2026-12-01 at Megan's ask.
+# (com.alphalete.hub-watch). Used to email Megan on every commit (hub_push_watch)
+# and every Hub card publish/edit (hub_library_watch). Both turned OFF
+# 2026-12-01 at Megan's ask — this wrapper is now a no-op.
 # Both run from the mini because it always has the mail app password + the Sheets
 # OAuth token; a teammate's Hub might not.
 #
@@ -30,10 +30,13 @@ export PYTHONPATH="$(pwd)"
 
 FAIL=0
 
-# Commit emails are OFF (Megan, 2026-12-01: "stop these update emails that come
-# to me when someone is making adjustments"). hub_push_watch stays in the repo
-# but this wrapper no longer calls it — don't add it back unless she asks.
-"$VENV_PY" -m automations.hub_library_watch.run "$@" >> "$LOG_FILE" 2>&1 || FAIL=1
+# BOTH emails are OFF (Megan, 2026-12-01: "stop these update emails that come
+# to me when someone is making adjustments", then "turn off the card update
+# emails too"). hub_push_watch and hub_library_watch stay in the repo but this
+# wrapper no longer calls either — don't add them back unless she asks. The
+# LaunchAgent still fires every 10 min and now does nothing.
+#   "$VENV_PY" -m automations.hub_push_watch.run    "$@" >> "$LOG_FILE" 2>&1 || FAIL=1
+#   "$VENV_PY" -m automations.hub_library_watch.run "$@" >> "$LOG_FILE" 2>&1 || FAIL=1
 
 if [ "$FAIL" -ne 0 ]; then
   # A watcher hit a transient error (fetch/read/send). State is left untouched

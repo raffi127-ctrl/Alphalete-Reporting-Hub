@@ -11,8 +11,10 @@ prompted to eyeball it against the full [[hub-card-review-checklist]].
 > `<name>` was added; go review it" — with a link to the card and this checklist.
 > Don't wait for her to notice. (Matches her standing "prompt me, I forget" rule.)
 
-The `hub-watch` mini watcher already emails Megan on any Hub code/card change
-([[hub-watch]]). This checklist is what that ping should point her at.
+The `hub-watch` mini watcher used to email Megan on every Hub code/card change;
+she turned those emails off on 2026-12-01 ([[hub-watch]]), so the proactive
+ping above is the only notice now. This checklist is what that ping should
+point her at.
 
 ## Before the card is considered "live"
 

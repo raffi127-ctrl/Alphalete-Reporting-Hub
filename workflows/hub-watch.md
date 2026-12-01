@@ -1,9 +1,10 @@
 # Hub change notifications — email Megan on every code/card change
 
-> **Commit emails are OFF (Megan, 2026-12-01).** She asked to stop the
-> "N new commits" emails. `deploy/hub_watch_10min.sh` no longer runs
-> `hub_push_watch`; only the Hub-upload card email below still sends. Don't
-> turn the commit email back on unless she asks.
+> **ALL emails are OFF (Megan, 2026-12-01).** She asked to stop the
+> "N new commits" emails, then the "Hub card updated" emails too.
+> `deploy/hub_watch_10min.sh` no longer runs `hub_push_watch` or
+> `hub_library_watch` — the LaunchAgent still fires but does nothing. Don't
+> turn either email back on unless she asks.
 
 Originally Megan wanted an email whenever Hub code or a card changed, from **either** path:
 
