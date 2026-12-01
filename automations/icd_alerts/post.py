@@ -2621,6 +2621,23 @@ SYSTEMS = {
                "OwnerVille also says the account is locked when you sign in "
                "yourself, reply here and we will get it unlocked.",
     },
+    # A SIGN-IN THAT STOPPED FOR GOOD (Megan 2026-11-30: "fix this"). After
+    # its 4th failed OwnerVille sign-in the office computer stops trying so
+    # the account does not get locked (ov_read.OV_MAX_FAILS) -- and that
+    # fault was filed as "Nothing to do, it usually fixes itself", which it
+    # never does. Natalia's board was gone eleven days (11/19-11/30) and
+    # nobody at her office was told. Worded so it does not insist the
+    # password changed: the 11/30 stops were an OwnerVille outage.
+    "ownerville_stopped": {
+        "name": "OwnerVille",
+        "what": "Your knocks board and gap list",
+        "why": " Lucy's OwnerVille sign-in failed several times in a row, so "
+               "she stopped trying to keep the account from getting locked.",
+        "how": "Sit at that computer for a few minutes: an OwnerVille window "
+               "opens by itself. Sign in there once, like you always do.\n"
+               "Nothing opens? Open this on that computer and follow the "
+               "steps:\n" + FINISH_SETUP_PAGE,
+    },
 }
 
 
@@ -2629,8 +2646,9 @@ def _signin_system(fault: Dict) -> Optional[str]:
 
     A "signin-<system>" stage names it outright. Two plain faults are sign-in
     problems too and are recognised by the laptop's own wording: a refused
-    SaraPlus password ("did not accept that email and password") and an
-    OwnerVille LOCKED sign-in page."""
+    SaraPlus password ("did not accept that email and password"), an
+    OwnerVille LOCKED sign-in page, and an OwnerVille sign-in that has
+    "stopped trying"."""
     stage = str(fault.get("stage") or "")
     if stage.startswith("signin-"):
         return stage.split("-", 1)[1]
@@ -2640,6 +2658,11 @@ def _signin_system(fault: Dict) -> Optional[str]:
         return "saraplus_password"
     if stage == "knocks" and "locked page" in text:
         return "ownerville_locked"
+    # AFTER the lock: the locked message says "stopped trying" too. The
+    # waits before the stop ("tries once more after ...") fix themselves and
+    # stay in the calm thread.
+    if stage == "knocks" and "stopped trying" in text:
+        return "ownerville_stopped"
     return None
 
 
@@ -3508,6 +3531,7 @@ SIGNIN_FIXED_PATH = (Path.home() / ".config" / "recruiting-report"
 _SIGNIN_PROOF = {"saraplus": "relay", "saraplus_password": "relay",
                  "servicecloud": "relay", "ownerville": "knocks",
                  "ownerville_locked": "knocks", "optix": "knocks",
+                 "ownerville_stopped": "knocks",
                  # Resume pushing files no relay rows, so the office computer
                  # files a quiet probe when a run gets past Indeed again after
                  # the alert (resume_push._note_wall). Filed, never posted.

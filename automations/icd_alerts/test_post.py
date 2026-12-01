@@ -734,6 +734,51 @@ class FaultReporting(unittest.TestCase):
             self.assertEqual(posts, [], stage + " must not reach the channel")
             tab.update_cell.assert_called_once()
 
+    def test_an_ownerville_sign_in_that_stopped_goes_to_the_office_dm(self):
+        """Natalia 11/19-11/30: the stop was filed as "Nothing to do, it
+        usually fixes itself" and her board was gone eleven days with nobody
+        at her office told (Megan 2026-11-30: "fix this")."""
+        from automations.icd_alerts import ov_read as OV
+        summary = "KnocksProblem: " + OV._BAD_LOGIN_MSG % 4
+        asked = []
+        with mock.patch.object(P, "ask_office_to_sign_in",
+                               lambda *a, **k: asked.append(k)):
+            _out, posts, tab = self._run(
+                [self._row(stage="knocks", summary=summary, detail="")])
+        self.assertEqual([k["system"] for k in asked], ["ownerville_stopped"])
+        self.assertTrue(asked[0]["send"])
+        self.assertEqual(posts, [], "the channel can't sign in for them")
+        tab.update_cell.assert_called_once()
+        self.assertEqual(P._SIGNIN_PROOF["ownerville_stopped"], "knocks",
+                         "'good to go' follows when the knocks come back")
+
+    def test_the_wait_before_the_stop_is_not_dmd(self):
+        from automations.icd_alerts import ov_read as OV
+        for msg in (OV._BAD_LOGIN_WAIT_MSG % (2, "14:05"),
+                    OV._BAD_LOGIN_WAIT_MSG % (3, "tomorrow at 11:05"),
+                    "The last OwnerVille sign-in failed; Lucy will try once "
+                    "more after 11:04."):
+            self.assertIsNone(P._signin_system(
+                {"stage": "knocks", "summary": "KnocksProblem: " + msg}), msg)
+
+    def test_an_office_still_on_the_old_release_is_dmd_too(self):
+        old = ("KnocksProblem: Lucy could not sign in to OwnerVille with the "
+               "saved password twice in a row, so she has stopped trying "
+               "(more tries can lock the account).")
+        self.assertEqual(P._signin_system({"stage": "knocks", "summary": old}),
+                         "ownerville_stopped")
+
+    def test_the_stopped_dm_reads_simply(self):
+        logged = []
+        with mock.patch.object(P, "_once_a_day", lambda *a, **k: False):
+            P.ask_office_to_sign_in("kash", "13:13", system="ownerville_stopped",
+                                    send=False, log=logged.append)
+        text = logged[0]
+        self.assertIn("Your knocks board and gap list stopped updating at 13:13", text)
+        self.assertIn("OwnerVille window opens by itself", text)
+        self.assertIn(P.FINISH_SETUP_PAGE, text)
+        self.assertNotIn("password changed", text.lower())
+
     def test_any_office_must_act_fault_is_dmd_not_posted(self):
         dms = []
         with mock.patch.object(P, "dm_office_people",

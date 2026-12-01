@@ -319,6 +319,9 @@ _LOCKED_MSG = (
     "unlock that login. Lucy has stopped trying and checks once a day, so "
     "the board comes back by itself after the unlock. (If your own browser "
     "still works, that is a sign-in from before the lock.)")
+# KEEP "stopped trying" IN THE STOP AND OUT OF THE WAIT: post._signin_system
+# DMs the office on those words (a stop needs a person), and leaves the wait
+# in the calm thread (a wait tries again by itself).
 _BAD_LOGIN_MSG = (
     "Lucy could not sign in to OwnerVille with the saved password %d times in "
     "a row, so she has stopped trying (more tries can lock the account). "
