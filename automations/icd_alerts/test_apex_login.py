@@ -267,9 +267,47 @@ class SetupTellsUsHowItEnded(unittest.TestCase):
             self.assertTrue(S.worth_telling(nope, nxt))
             self.assertFalse(S.worth_telling(nope, nxt.replace(hour=10)))
 
+    def test_server_holds_only_a_repeat_not_pressed(self):
+        # Eve 2026-12-01: anything new on the screen always; "not pressed"
+        # / "nothing changed" only once a day.
+        import datetime as dt
+        from automations.icd_alerts import post as P
+        day = dt.date(2026, 12, 1)
+        nope = 'finish: "Use Authenticator" not pressed in 5 min'
+
+        def row(summary, posted="x"):
+            r = [""] * (P.F_POSTED + 1)
+            r[P.F_OFFICE], r[P.F_DAY], r[P.F_STAGE] = "jairo15", "2026-12-01", "apex-setup"
+            r[P.F_SUMMARY], r[P.F_POSTED] = summary, posted
+            return r
+        rows = [[""] * (P.F_POSTED + 1),
+                row("Apex setup 11:16: %s [screen: page A]" % nope),
+                row("Apex setup 10:13: finish: Apex says 'Password is required.'")]
+        sent = P.apex_setup_dms_sent(rows, day)
+        f = lambda s: {"office": "jairo15", "summary": s}   # noqa: E731
+        # same "not pressed", other screen tail -> held
+        self.assertTrue(P.apex_setup_held(
+            f("Apex setup 12:16: %s [screen: page B]" % nope), sent))
+        # a different "not pressed" (one step further) -> goes
+        self.assertFalse(P.apex_setup_held(f(
+            "Apex setup 12:16: finish: pressed Use Authenticator (same key), "
+            "but Verify not pressed in 5 min"), sent))
+        # a repeated real error -> goes; DONE -> goes
+        self.assertFalse(P.apex_setup_held(
+            f("Apex setup 12:16: finish: Apex says 'Password is required.'"), sent))
+        self.assertFalse(P.apex_setup_held(
+            f("Apex setup 12:16: DONE (finish, same key) -- payroll opens"), sent))
+        # first "not pressed" of the day -> goes
+        self.assertFalse(P.apex_setup_held(f("Apex setup 9:00: x"), {}))
+        self.assertFalse(P.apex_setup_held(
+            f("Apex setup 09:00: %s" % nope), {}))
+        # a held row does not count as told
+        held = [rows[0], row("Apex setup 11:16: %s" % nope, "x held")]
+        self.assertEqual(P.apex_setup_dms_sent(held, day), {})
+
     def test_server_dms_only_the_approvers(self):
         from automations.icd_alerts import post as P
         src = inspect.getsource(P.notify_faults)
         i = src.index('f["stage"] == "apex-setup"')
-        self.assertIn("_group_dm(list(O.APPROVERS)", src[i:i + 1200])
+        self.assertIn("_group_dm(list(O.APPROVERS)", src[i:i + 2400])
         self.assertLess(i, src.index('startswith("probe-")'))

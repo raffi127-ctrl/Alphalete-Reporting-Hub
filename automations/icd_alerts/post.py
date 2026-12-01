@@ -58,6 +58,46 @@ APEX_SETUP_QUIET_DAYS = frozenset({
     dt.date(2026, 11, 26), dt.date(2026, 11, 27),
     dt.date(2026, 11, 28), dt.date(2026, 11, 29),
 })
+# "NOTHING WAS PRESSED" ONCE A DAY, EVERYTHING ELSE ALWAYS (Eve 2026-12-01,
+# after three DMs about Jairo by 11:16: "si algo distinto le aparece en la
+# pantalla quiero saberlo, lo unico que no quiero recibir es el aviso
+# constante de que no presiono un boton o que no cambio nada"). An ending
+# that says "not pressed" is DMed the first time today; the SAME ending again
+# that day is held. A different ending -- progress, a new page, an Apex
+# error, a crash, DONE -- always goes. A held row is still marked on the ICD
+# Faults tab ("<stamp> held"), so it is there to read.
+APEX_SETUP_HELD = "held"
+
+
+def apex_setup_ending(summary: str) -> str:
+    """'Apex setup 11:16: finish: X [screen: ...]' -> 'finish: X'."""
+    s = str(summary or "").split(" [screen:")[0]
+    return re.sub(r"^.*?Apex setup \d\d:\d\d: ", "", s).strip()
+
+
+def apex_setup_dms_sent(rows, day: dt.date) -> Dict[str, set]:
+    """Per office: the endings of `day`'s apex-setup rows already DMed
+    (marked, not held). `rows` = the ICD Faults tab, header first."""
+    sent: Dict[str, set] = {}
+    for row in rows[1:]:
+        if len(row) <= F_POSTED or (row[F_STAGE] or "").strip() != "apex-setup":
+            continue
+        if _day_key(row[F_DAY]) != day.isoformat():
+            continue
+        mark = (row[F_POSTED] or "").strip()
+        if not mark or mark.endswith(APEX_SETUP_HELD):
+            continue
+        office = (row[F_OFFICE] or "").strip().lower()
+        sent.setdefault(office, set()).add(apex_setup_ending(row[F_SUMMARY]))
+    return sent
+
+
+def apex_setup_held(f: Dict, sent: Dict[str, set]) -> bool:
+    """True = a 'not pressed' ending already DMed today: hold it."""
+    end = apex_setup_ending(f.get("summary"))
+    return "not pressed" in end and end in sent.get(f["office"], set())
+
+
 # The fault row, written by the laptop except for the last column, which
 # is ours and is what stops one problem being announced twice.
 F_OFFICE, F_DAY, F_STAGE, F_SUMMARY, F_DETAIL = 0, 1, 2, 3, 4
@@ -3710,6 +3750,7 @@ def notify_faults(day: Optional[dt.date] = None, *, send: bool = False,
     stamp = dt.datetime.now().isoformat(timespec="seconds")
     # Read once, and only when an empty credit-check read needs it.
     sales_today = _UNREAD
+    apex_sent = None   # apex-setup DMs already sent today, read on first need
 
     for f in faults:
         # A LOST SESSION IS NOT A LAPTOP FAULT. It is the one failure here
@@ -3738,8 +3779,21 @@ def notify_faults(day: Optional[dt.date] = None, *, send: bool = False,
                 except Exception as e:  # noqa: BLE001
                     log("could not mark the apex setup row: %s" % type(e).__name__)
                 continue
+            if apex_sent is None:
+                apex_sent = apex_setup_dms_sent(tab.get_all_values(), day)
+            if apex_setup_held(f, apex_sent):
+                log("HELD   %-10s apex-setup -- nothing new, told today: %s"
+                    % (f["office"], f["summary"]))
+                try:
+                    tab.update_cell(f["rownum"], F_POSTED + 1,
+                                    "%s %s" % (stamp, APEX_SETUP_HELD))
+                except Exception as e:  # noqa: BLE001
+                    log("could not mark the apex setup row: %s" % type(e).__name__)
+                continue
             try:
                 _group_dm(list(O.APPROVERS), "%s -- %s" % (label, f["summary"]))
+                apex_sent.setdefault(f["office"], set()).add(
+                    apex_setup_ending(f["summary"]))
                 tab.update_cell(f["rownum"], F_POSTED + 1, stamp)
             except Exception as e:  # noqa: BLE001 -- one must not stop the rest
                 log("could not DM the apex setup line: %s" % type(e).__name__)
