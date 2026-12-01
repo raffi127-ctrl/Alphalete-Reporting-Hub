@@ -114,14 +114,58 @@ def sale_weeks(today: dt.date) -> "list[dt.date]":
 
 
 def orderlog_url(today: dt.date) -> str:
+    return week_url(sale_weeks(today))
+
+
+def week_url(weeks: "list[dt.date]") -> str:
     from automations.spectrum_order_log import probe
-    weeks = ",".join(f"{d:%Y-%m-%d}" for d in sale_weeks(today))
-    return f"{probe.ORDERLOG_URL}?Sale%20Week={weeks}"
+    return f"{probe.ORDERLOG_URL}?Sale%20Week=" + ",".join(f"{d:%Y-%m-%d}" for d in weeks)
 
 
+def _table_from(bodies: list):
+    """The 'Order Log Raw' (fields, rows) from captured bootstrap replies, or None."""
+    from automations.spectrum_order_log import probe
+    for b in bodies:
+        for part in probe._split_bootstrap(b):
+            info = part.get("secondaryInfo")
+            if not info:
+                continue
+            _print_filters(part)
+            tables = probe._tables_from_bootstrap(info)
+            if SHEET in tables:
+                return tables[SHEET]
+    return None
+
+
+def merge_weeks(parts: "list[tuple[list[str], list[list]]]") -> "tuple[list[str], list[list]]":
+    """One table from several one-week loads. Columns are matched BY NAME (each
+    load lists its own field order); a line seen twice (same Unique Id) is kept once."""
+    fields: list = []
+    for f, _ in parts:
+        for name in f:
+            if name not in fields:
+                fields.append(name)
+    rows, seen = [], set()
+    for f, rs in parts:
+        idx = {name: i for i, name in enumerate(f)}
+        for r in rs:
+            row = [r[idx[n]] if n in idx and idx[n] < len(r) else "" for n in fields]
+            key = row[fields.index("Unique Id")] if "Unique Id" in fields else None
+            if key:
+                if key in seen:
+                    continue
+                seen.add(key)
+            rows.append(row)
+    return fields, rows
+
+
+# 2026-12-01: the whole-month load came back with NO table data (worked 11/30;
+# the same page opened on one week still had it). Once a view holds too many
+# marks Tableau stops sending the rows to the browser and draws the table on
+# the server as a picture, so the bootstrap reply has nothing to read — and the
+# month only grows. Fallback: one load per Sale Week, merged.
 def pull(today: "dt.date | None" = None) -> "tuple[list[str], list[list]]":
     from automations.shared.tableau_patchright import tableau_session
-    from automations.spectrum_order_log import probe
 
     bodies: list = []
 
@@ -132,26 +176,42 @@ def pull(today: "dt.date | None" = None) -> "tuple[list[str], list[list]]":
             except Exception as e:  # noqa: BLE001
                 print(f"  bootstrap body unreadable: {type(e).__name__}: {e}")
 
-    with tableau_session(verbose=True) as page:
-        page.context.on("response", _grab)
-        url = orderlog_url(today or dt.date.today())
+    def _load(page, url):
+        bodies.clear()
         print(f"  opening {url}", flush=True)
         page.goto(url, wait_until="domcontentloaded")
         viz = page.frame_locator('iframe[title="Data Visualization"]')
         viz.locator('[data-tb-test-id="viz-viewer-toolbar-button-download"]'
                     ).wait_for(state="visible", timeout=120_000)
         page.wait_for_timeout(15_000)
-    for b in bodies:
-        for part in probe._split_bootstrap(b):
-            info = part.get("secondaryInfo")
-            if not info:
+        return _table_from(bodies)
+
+    weeks = sale_weeks(today or dt.date.today())
+    with tableau_session(verbose=True) as page:
+        page.context.on("response", _grab)
+        whole = _load(page, week_url(weeks))
+        if whole is not None:
+            return whole
+        print(f"  no '{SHEET}' rows with {len(weeks)} weeks at once "
+              f"({len(bodies)} bootstrap repl(ies)) — loading one week at a time",
+              flush=True)
+        parts, empty = [], []
+        for w in weeks:
+            t = _load(page, week_url([w]))
+            if t is None:
+                empty.append(w)
                 continue
-            _print_filters(part)
-            tables = probe._tables_from_bootstrap(info)
-            if SHEET in tables:
-                return tables[SHEET]
-    raise RuntimeError(f"no '{SHEET}' worksheet in the Order Log page "
-                       f"({len(bodies)} bootstrap repl(ies)) — dashboard changed?")
+            print(f"    week {w:%m/%d/%Y}: {len(t[1])} line(s)", flush=True)
+            parts.append(t)
+    if not parts:
+        raise RuntimeError(f"no '{SHEET}' worksheet in the Order Log page, not even "
+                           f"one week at a time — dashboard changed?")
+    if empty:
+        # A week with no sales can come back without the table; a week that HAS
+        # sales and still comes back empty would make the log short — say so.
+        print(f"  ⚠ no '{SHEET}' rows for week(s) "
+              f"{', '.join(f'{w:%m/%d/%Y}' for w in empty)}", flush=True)
+    return merge_weeks(parts)
 
 
 # ------------------------------------------------------------------ shape
