@@ -32,11 +32,14 @@ import time
 
 # The columns this page may ever show. Anything not here is a leak, and the
 # test that checks it is the point of the list existing.
-SAFE_COLUMNS = ["ICD", "Campaigns", "LucyECO", "Sara+ Alerts",
-                "Text Scoreboard", "Call-outs", "Knock & Dispo Boards",
-                "Gap Alerts", "Weather Report", "Ad Photo Threads",
-                "Resume Pushing", "Metrics Thread", "Tableau Trackers",
-                "Last reading", "On latest update"]
+# LAST READING SITS NEXT TO THE NAME (Megan 2026-12-01: "so it's seen
+# first"). It is the one column that says whether anything else on the row
+# is actually working, and it carries the problem in words when it is not.
+SAFE_COLUMNS = ["ICD", "Last reading", "Campaigns", "LucyECO",
+                "Sara+ Alerts", "Text Scoreboard", "Call-outs",
+                "Knock & Dispo Boards", "Gap Alerts", "Weather Report",
+                "Ad Photo Threads", "Resume Pushing", "Metrics Thread",
+                "Tableau Trackers", "On latest update"]
 
 # Separates the columns inside one cell. The page splits on it to build a
 # small aligned table; anything reading these as plain text still gets a
@@ -445,11 +448,25 @@ def _collapse(names, groups) -> list:
     def group_of(k):
         return frozenset(next((g for g in groups if k in g), {k}))
 
+    def canonical(n) -> bool:
+        try:
+            return _letters(_canon(n)) == _letters(n)
+        except Exception:   # noqa: BLE001
+            return False
+
     pick: dict = {}
     for n in names:
         g = group_of(_letters(n))
         cur = pick.get(g)
-        if cur is None or (_letters(n) in board and _letters(cur) not in board):
+        on_board, cur_on_board = _letters(n) in board, \
+            cur is not None and _letters(cur) in board
+        # OFF THE BOARD, THE ALIAS SHEET'S OWN SPELLING WINS, not whichever
+        # source was read first: 'Nico Murrugarra' won by arriving first,
+        # and the bulletin's campaign -- filed under 'Nicolas' -- fell off
+        # the merged row (2026-12-01).
+        if (cur is None or (on_board and not cur_on_board)
+                or (not on_board and not cur_on_board
+                    and canonical(n) and not canonical(cur))):
             pick[g] = n
     return sorted(set(pick.values()))
 
@@ -463,20 +480,27 @@ def _last_reading_of(feeds, st=None) -> str:
     Active, because those two were answered from different places. An
     owner can run two machines, so the freshest of them is the answer.
     """
-    best = None
+    best, best_raw = None, ""
     try:
         from automations.icd_sales_board import relay_read as _RR
         for f in (feeds or []):
             key = getattr(f, "key", "") or ""
             if not key:
                 continue
-            got = (_RR.last_reading(key) or {}).get("local_time")
-            if got and (best is None or str(got) > str(best)):
-                best = str(got)
+            got = str((_RR.last_reading(key) or {}).get("local_time") or "")
+            when = _parse_stamp(got)
+            # COMPARED AS TIMES, not text: '2026-12-01 9:05' sorts after
+            # '2026-12-01 10:00' as a string.
+            if when and (best is None or when > best):
+                best = when
+            elif got and best is None and not best_raw:
+                best_raw = got
     except Exception:   # noqa: BLE001
         pass
     if best:
-        return best[:16]            # 'YYYY-MM-DD HH:MM', seconds are noise
+        return best.strftime("%Y-%m-%d %H:%M")   # seconds are noise
+    if best_raw:
+        return best_raw[:16]
     return ((st or {}).get("Last reading") or "").strip()
 
 
@@ -597,6 +621,254 @@ def _first_office(feeds, alert_office):
         if o is not None:
             return o
     return None
+
+
+# Not offices. Both are test rows that exist in the ECO registries.
+_TEST_OWNERS = {"ztest", "testoffice"}
+
+HIDDEN_FILE = pathlib.Path(__file__).resolve().parent / "lucyeco_hidden.json"
+
+
+def hidden_names() -> set:
+    """Offices Megan asked to keep off this page, as written in the file.
+
+    NOT THE RETIRED LIST. Retiring (icd_profiles.json) takes an office off
+    every surface, its own sales board included; these eight still have
+    boards, metrics threads and ad photo threads that keep running (Megan
+    2026-12-01: "remove these ICDs from the list"). This hides the row and
+    touches nothing else."""
+    try:
+        import json
+        raw = json.loads(HIDDEN_FILE.read_text(encoding="utf-8"))
+        return {n.strip() for n in (raw.get("hidden") or {}) if n.strip()}
+    except Exception:   # noqa: BLE001 — no file, nothing hidden
+        return set()
+
+
+def _feeds_for(icd: str, groups, all_feeds: dict, offices: dict) -> list:
+    """Every ECO machine this ICD owns, matched THROUGH THE ALIAS SHEET.
+
+    eco_feeds.for_icd matches letters only, so a machine signed up under
+    another spelling never met its row: Milly's is 'Emiliano Villagrana' and
+    Zaid's is 'Zaid Arabyat', and both read 'Not on' while relaying every
+    few minutes (Megan 2026-12-01: "I'm pretty sure he is"). The ICD Aliases
+    sheet already joins those names; this asks it.
+
+    Also takes the hand-entered ECO offices that no sign-up row ever named
+    -- Raf's MacBook ('raf') and Aiden's machine ('aiden') relay, and
+    neither was on this page at all.
+
+    Relaying machines first, like for_icd, so the first one is the live one.
+    """
+    from automations.icd_sales_board import eco_feeds as _E
+    from automations.icd_sales_board import relay_read as _RR
+    me = _letters(icd)
+    mine = next((g for g in (groups or []) if me in g), {me})
+    out = {k: f for k, f in (all_feeds or {}).items()
+           if _letters(f.owner) in mine}
+    for k, o in (offices or {}).items():
+        if k in out or not getattr(o, "active", False):
+            continue
+        if _letters(getattr(o, "owner", "")) in mine:
+            out[k] = _E.Feed(k, o.owner, getattr(o, "campaign", "") or "att")
+
+    def live(f):
+        try:
+            return bool((_RR.last_reading(f.key) or {}).get("day"))
+        except Exception:   # noqa: BLE001
+            return False
+    return sorted(out.values(), key=lambda f: (not live(f), f.key))
+
+
+def _campaigns_of(feeds, bulletin: str) -> str:
+    """'Verizon, JE Retail' -- what the office's machines sell, plus the
+    org bulletin's campaign when it names a different one.
+
+    Only for offices with no status row (everyone off the ORG board): their
+    Campaigns cell came from the bulletin alone, so Nicolas read 'JE
+    Retail' while his machine relays Verizon (Megan 2026-12-01: "doing a
+    new campaign so it should be on there"). A bulletin entry that is the
+    same programme in its own words ('ATT-RES-Fiber' beside 'AT&T Fiber')
+    is left out rather than listed twice.
+    """
+    from automations.icd_sales_board import relay_read as _RR
+    labels = []
+    for f in feeds or []:
+        try:
+            if not (_RR.last_reading(f.key) or {}).get("day"):
+                continue
+        except Exception:   # noqa: BLE001
+            continue
+        lab = f.label
+        if lab == (f.campaign or ""):          # no friendly name on file
+            lab = lab.replace("_", " ").title()
+        if lab and lab not in labels:
+            labels.append(lab)
+    b = (bulletin or "").strip()
+    if b:
+        b_letters = _letters(b)
+        same = any(len(w) >= 3 and w in b_letters
+                   for lab in labels for w in
+                   (_letters(x) for x in lab.split()))
+        if not same:
+            labels.append(b)
+    return ", ".join(labels)
+
+
+# ---------------------------------------------------------------------------
+# WHAT IS WRONG, IN WORDS (Megan 2026-12-01: "I also want it to say the issue
+# like 'Sara login needed' or power lost"). A red time says THAT something is
+# wrong; nobody can act on it without the why.
+#
+# Two places know: the office's own machine writes every problem it hits to
+# the relay's 'ICD Faults' tab, and its readings stop when it is off. Only the
+# problems an OWNER has to fix get named here. OwnerVille and AppStream are
+# deliberately absent: those logins never need a person
+# (resources/lucy-login-standard.md), so naming one would send somebody to
+# fix a thing that fixes itself.
+# ---------------------------------------------------------------------------
+SARA_LOGIN = "Sara login needed"
+SERVICE_CLOUD_LOGIN = "Service Cloud login needed"
+OPTIX_LOGIN = "Verizon Optix login needed"
+POWERED_OFF = "Computer off, asleep, or lost power"
+ON_NO_READINGS = "Computer on, but no sales readings"
+NEVER_SET_UP = "Setup not finished"
+
+# The laptop's own wording for a SaraPlus sign-in only the owner can clear.
+_SARA_SIGNIN_WORDS = ("did not accept", "no saraplus login",
+                      "will not finish signing in", "code it emails",
+                      "emailed code", "new password")
+
+# How recent a fault must be to still be the problem, and how recent any row
+# from the machine must be to prove it is switched on. Faults repeat every
+# tick while they last, so two hours is many repeats.
+_CURRENT_MIN = 120
+
+
+def _parse_stamp(value):
+    """'2026-11-01 0:01:23' / '2026-12-01 13:17' -> datetime, else None.
+
+    The relay writes single-digit hours, so cutting the string at 16
+    characters left '2026-11-01 0:01:' on the page, and comparing two of
+    them as TEXT put 9:05 after 10:00."""
+    v = str(value or "").strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%m/%d/%Y %H:%M:%S"):
+        try:
+            return dt.datetime.strptime(v, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def _signin_issue(stage: str, summary: str) -> str:
+    """The owner-must-sign-in problem this fault row is, or ''."""
+    st_ = (stage or "").strip().lower()
+    s = (summary or "").lower()
+    if st_.startswith("probe-"):
+        return ""                      # diagnostics, not problems
+    if st_ == "signin-saraplus" or (
+            st_ in ("sweep", "login") and any(p in s for p in
+                                               _SARA_SIGNIN_WORDS)):
+        return SARA_LOGIN
+    if st_ == "signin-servicecloud":
+        return SERVICE_CLOUD_LOGIN
+    if st_ == "signin-optix":
+        return OPTIX_LOGIN
+    return ""
+
+
+def _faults_recent() -> dict:
+    """{office_key: [(stage, summary, local datetime)]} from 'ICD Faults',
+    today and yesterday only. Never raises; cached like the other reads.
+
+    TWO SMALL READS, NOT THE TAB. The tab keeps every fault since September
+    (16,000+ rows), so the Day column is read first and only the rows from
+    yesterday on are fetched."""
+    key = "faults"
+    now = time.time()
+    if key in _CACHE and now - _CACHE[key][0] < _TTL:
+        return _CACHE[key][1]
+    out: dict = {}
+    try:
+        from automations.icd_alerts import post as _PO
+        from automations.recruiting_report.fill import open_by_key
+        ws = open_by_key(_PO.RELAY_SPREADSHEET_ID).worksheet(_PO.FAULTS_TAB)
+        days = ws.col_values(_PO.F_DAY + 1)
+        since = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+        first = next((i for i, d in enumerate(days)
+                      if i and _PO._day_key(d) >= since), None)
+        if first is not None:
+            got = ws.get(f"A{first + 1}:{chr(ord('A') + _PO.F_LOCAL)}"
+                         f"{len(days)}") or []
+            for r in got:
+                if len(r) <= _PO.F_LOCAL:
+                    continue
+                office = (r[_PO.F_OFFICE] or "").strip().lower()
+                when = _parse_stamp(r[_PO.F_LOCAL])
+                if office and when:
+                    out.setdefault(office, []).append(
+                        ((r[_PO.F_STAGE] or "").strip(),
+                         (r[_PO.F_SUMMARY] or "").strip(), when))
+    except Exception:   # noqa: BLE001 — no faults read is not an error
+        out = {}
+    _CACHE[key] = (now, out)
+    return out
+
+
+def _office_clock(office):
+    """Now, on the office's own clock; Central when we do not know theirs.
+
+    Never the server's clock: the hosted page runs on UTC, which would make
+    every office look five or six hours staler than it is."""
+    try:
+        from automations.icd_alerts import offices as _O
+        if office is not None:
+            return _O.office_now(office)
+    except Exception:   # noqa: BLE001
+        pass
+    try:
+        from zoneinfo import ZoneInfo
+        return dt.datetime.now(ZoneInfo("America/Chicago")).replace(
+            tzinfo=None)
+    except Exception:   # noqa: BLE001
+        return dt.datetime.now()
+
+
+def issue_for(stamp: str, feeds, office, faults: dict, now=None) -> str:
+    """The problem in words, or '' when nothing is wrong.
+
+    `stamp` is the Last reading as shown ('' / 'never' when none). Order:
+      1. a sign-in only the owner can do, still happening after the last
+         good reading -> 'Sara login needed' (and Service Cloud, Optix);
+      2. no reading for 2+ hours in selling hours, or for 2+ days at any
+         hour -> the machine is either off (nothing at all from it) or on
+         and not reading (it is still writing other rows);
+      3. signed up and never once checked in -> setup not finished.
+    """
+    if not feeds:
+        return ""                      # not on ECO: nothing to be broken
+    now = now or _office_clock(office)
+    rows_ = [r for f in feeds for r in (faults or {}).get(f.key, [])]
+    recent = [r for r in rows_
+              if dt.timedelta(0) <= now - r[2]
+              <= dt.timedelta(minutes=_CURRENT_MIN)]
+    alive = bool(recent)
+    v = str(stamp or "").strip()
+    if not v or v.lower() == "never":
+        return ON_NO_READINGS if alive else NEVER_SET_UP
+    last = _parse_stamp(v)
+    for stage, summary, when in sorted(recent, key=lambda r: r[2],
+                                       reverse=True):
+        lab = _signin_issue(stage, summary)
+        if lab and (last is None or when >= last):
+            return lab
+    if last is None:
+        return ""
+    stale = (now.date() - last.date()).days >= 2 or \
+        reading_tone(v, office, now) == "down"
+    if not stale:
+        return ""
+    return ON_NO_READINGS if alive else POWERED_OFF
 
 
 def _names_of(feeds, chan, field) -> list:
@@ -1010,6 +1282,7 @@ def rows(icds=None, admin: bool = False) -> list:
         # joined them all along.
         names = sorted(icds if icds is not None else P.load())
         bulletin_campaign = {}
+        _groups = None
         if icds is None:
             # ANYONE WE RUN SOMETHING FOR BELONGS HERE, not only the offices
             # on the ORG sales board (Megan 2026-10-05: "anyone getting ad
@@ -1094,6 +1367,33 @@ def rows(icds=None, admin: bool = False) -> list:
                 names = sorted(names)
             except Exception:   # noqa: BLE001
                 pass
+            # EVERY OFFICE ON LUCYECO IS ON THIS PAGE (Megan 2026-12-01:
+            # "make sure all those who are on ECO ARE on this sheet"). The
+            # sign-up tab is not the whole of ECO: Aiden and Raf's MacBook
+            # were enrolled by hand in icd_alerts.offices and never filled
+            # the form, so Aiden relayed daily and had no row here at all.
+            # Every switched-on ECO office, plus the owner of every machine
+            # that has actually relayed.
+            try:
+                from automations.icd_alerts import offices as _AO0
+                from automations.icd_sales_board import relay_read as _RR0
+                have = {_letters(n) for n in names}
+                live = set(_RR0.offices())
+                owners = [getattr(o, "owner", "") for o in _AO0.active()]
+                owners += [f.owner for k, f in E.feeds().items()
+                           if k in live]
+                for own in owners:
+                    own = (own or "").strip()
+                    if not own or _letters(own) in _TEST_OWNERS:
+                        continue
+                    own = _canon(own)
+                    if _letters(own) in have:
+                        continue
+                    names.append(own)
+                    have.add(_letters(own))
+                names = sorted(names)
+            except Exception:   # noqa: BLE001
+                pass
 
             # A RETIRED OFFICE STAYS GONE, whichever source named it.
             # profiles.load() drops them, but the two blocks above append
@@ -1121,6 +1421,23 @@ def rows(icds=None, admin: bool = False) -> list:
                     names = [n for n in names if _letters(n) not in _gone]
             except Exception:   # noqa: BLE001
                 pass
+            # ASKED OFF THIS PAGE, every spelling, same as retired -- but
+            # page only (see hidden_names).
+            try:
+                _hide = {_letters(n) for n in hidden_names()}
+                if _hide:
+                    for _g in _groups:
+                        if _g & _hide:
+                            _hide |= _g
+                    names = [n for n in names if _letters(n) not in _hide]
+            except Exception:   # noqa: BLE001
+                pass
+        if _groups is None:
+            _groups = _name_groups()
+        try:
+            _all_feeds = E.feeds()
+        except Exception:   # noqa: BLE001
+            _all_feeds = {}
         chan = _channels()
         sched = _metrics_schedule()
 
@@ -1266,10 +1583,19 @@ def rows(icds=None, admin: bool = False) -> list:
         except Exception:   # noqa: BLE001
             ads = set()
         try:
+            # EVERY ECO OFFICE, not only the ones with an Office Channels
+            # row: the hours and timezone come from here, and an office
+            # missing from it was judged on the server's clock.
             from automations.icd_alerts import offices as AO
-            alert_office = {k: AO.get(k) for k in chan}
+            alert_office = dict(AO.all_offices())
+            for k in chan:
+                if k not in alert_office:
+                    o = AO.get(k)
+                    if o is not None:
+                        alert_office[k] = o
         except Exception:   # noqa: BLE001
             alert_office = {}
+        faults = _faults_recent()
         try:
             from automations.icd_alerts import post as AP2
             approved_rooms = AP2.approved_channels()
@@ -1300,7 +1626,19 @@ def rows(icds=None, admin: bool = False) -> list:
 
         for icd in names:
             me = _letters(icd)
-            feeds = E.for_icd(icd)
+            feeds = (_feeds_for(icd, _groups, _all_feeds, alert_office)
+                     or E.for_icd(icd))
+            _office = _first_office(feeds, alert_office)
+            _stamp = _last_reading_of(feeds, st=status.get(icd, {}))
+            _issue = issue_for(_stamp, feeds, _office, faults)
+            if _stamp.lower() == "never":
+                _stamp = "Never"
+            # THE PROBLEM GOES IN THE SAME CELL, under the time: the cell
+            # is the red one, so the reason is where the eye already is.
+            _shown = "\n".join(x for x in (_stamp, _issue) if x)
+            _tone = "down" if _issue else (
+                reading_tone(_stamp, _office, _office_clock(_office))
+                if _stamp else "")
             # An office's ECO switches are per FEED key, and one owner can run
             # two. Enrolled in either is enrolled.
             mine = [chan.get(f.key, {}) for f in feeds]
@@ -1312,7 +1650,8 @@ def rows(icds=None, admin: bool = False) -> list:
                 # The relay knows the campaign for an office we relay for;
                 # for everyone else the bulletin does.
                 "Campaigns": (st.get("Campaign", "")
-                              or bulletin_campaign.get(me, "")),
+                              or _campaigns_of(
+                                  feeds, bulletin_campaign.get(me, ""))),
                 "LucyECO": eco_state(st.get("Status", "")),
                 "Sara+ Alerts": _with_where(
                     ALWAYS_ON if on("alerts") else "",
@@ -1362,15 +1701,13 @@ def rows(icds=None, admin: bool = False) -> list:
                 # minutes "never relayed" -- the same lie as calling a dead
                 # one Active, just pointing the other way.
                 "_relayed": _has_relayed(feeds, st),
-                **({"Last reading": _last_reading_of(feeds, st),
-                    "On latest update": st.get("On latest update", ""),
-                    # NOT A COLUMN -- html_table reads it to colour the cell,
-                    # and it is only ever built on the admin rows, so the
-                    # ungated page cannot pick it up.
-                    "_reading_tone": reading_tone(
-                        st.get("Last reading", ""),
-                        _first_office(feeds, alert_office))}
-                   if True else {}),
+                "Last reading": _shown,
+                "On latest update": st.get("On latest update", ""),
+                # NOT A COLUMN -- html_table reads it to colour the cell.
+                # Judged from the reading SHOWN, not the status row's: that
+                # row exists only for offices on the ORG board, so Tre sat
+                # a month stale with no colour at all.
+                "_reading_tone": _tone,
                 "Tableau Trackers": (
                     "Emailed Daily" if mkey in emailed else
                     _with_where(ENROLLED, [metrics_room[mkey]])
@@ -1458,6 +1795,11 @@ def rows(icds=None, admin: bool = False) -> list:
             # tests read it.
             if not admin:
                 r.pop("_relayed", None)
+        # ANYONE IN RED GOES TO THE TOP (Megan 2026-12-01), A-Z within each
+        # half, so the offices that need something done are never below the
+        # fold.
+        out.sort(key=lambda r: (r.get("_reading_tone") != "down",
+                                str(r.get("ICD") or "").lower()))
     except Exception:   # noqa: BLE001
         return out
     return out
