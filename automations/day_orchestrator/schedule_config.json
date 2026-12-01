@@ -20566,7 +20566,7 @@
    "_machine_note": "Runs on MEGAN'S LAPTOP, not a Lucy (Megan 2026-11-06: 'we need to do it on this laptop in the background not a lucy'). Install it locally: python -m automations.day_orchestrator.install_agent verizon-house-feed."
   },
   "oren_metrics": {
-   "order": 36.96,
+   "order": 26.05,
    "machine": "Lucy 4",
    "on_scheduler": true,
    "display_name": "Oren's Daily Metrics",
