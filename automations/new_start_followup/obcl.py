@@ -188,6 +188,10 @@ def read_new_starts(monday: Optional[dt.date] = None, sheet_id: str = SHEET_ID):
 
     i_conf = _optional_col(CONFIRMATION_HEADER)
     i_bg = _optional_col(BG_STATUS_HEADER)
+    if i_bg < 0:
+        # Shortened to plain "BG Status" by hand on 2026-11-30 (Megan: "I want
+        # the headers to just match including the shortened BG status one").
+        i_bg = _optional_col("BG Status")
 
     def cell(row: List[str], idx: int) -> str:
         return (row[idx] if idx < len(row) else "").strip()

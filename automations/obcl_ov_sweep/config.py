@@ -111,6 +111,9 @@ DONE_GREEN = {"red": 0xD9 / 255, "green": 0xEA / 255, "blue": 0xD3 / 255}
 # this week's Charter reps stay Charter wherever their rows sit. A week not
 # listed here is all AT&T, as before.
 # Digi Docs and Headshot Photo are untouched -- every rep gets those.
+# SINCE 2026-11-30 THIS IS ONLY THE FALLBACK: a row's own "Campaign" cell
+# decides (campaign_says_spectrum). The list still answers for a row whose
+# Campaign is blank and for a tab with no Campaign column.
 CHARTER_CLASSROOMS = {
     "2026-11-30": ("Tiffani", "MJ", "Bas"),
 }
@@ -118,6 +121,19 @@ CHARTER_NA = ("Onboarding Quizzes", "UID Request")
 CHARTER_NO_SUBMIT = ("Owner Submit",)
 # light gray 2: "doesn't apply to this rep".
 NOT_APPLICABLE_GREY = {"red": 0xD9 / 255, "green": 0xD9 / 255, "blue": 0xD9 / 255}
+
+
+def campaign_says_spectrum(value: str):
+    """The row's own "Campaign" cell, which is THE answer since 2026-11-30
+    (Megan: the checker "should read the new Campaign column instead" of
+    the hand-kept classroom list). True = Spectrum, False = AT&T (or any
+    other campaign), None = blank: no answer, so CHARTER_CLASSROOMS below
+    still decides -- which is what keeps a tab without the column, or a row
+    nobody has picked yet, behaving exactly as before."""
+    v = " ".join((value or "").split()).lower()
+    if not v:
+        return None
+    return v.startswith("spectrum") or v.startswith("charter")
 
 
 def is_charter(chart_date, classroom: str) -> bool:

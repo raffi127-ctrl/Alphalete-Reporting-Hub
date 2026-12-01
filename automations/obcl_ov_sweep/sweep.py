@@ -23,7 +23,7 @@ class Person:
     chart_date: object = None                  # date the person's chart is for
     status_col: int = 0                        # 1-indexed Final Status column
     classroom: str = ""
-    charter: bool = False                      # config.is_charter for its chart's week
+    charter: bool = False                      # Campaign cell, else the week's classroom list
 
     @property
     def skipped_columns(self) -> tuple:
@@ -51,6 +51,13 @@ def _truthy(v: str) -> bool:
 def _gone(final_status: str) -> bool:
     s = (final_status or "").lower()
     return any(w in s for w in config.GONE_WORDS)
+
+
+def _charter(chart_date, classroom: str, campaign: str) -> bool:
+    """Spectrum/Charter row? The row's Campaign cell when it has one; the
+    week's classroom list only when it is blank or the chart has no column."""
+    said = config.campaign_says_spectrum(campaign)
+    return config.is_charter(chart_date, classroom) if said is None else said
 
 
 def people(values: List[List[str]]) -> List[Person]:
@@ -90,7 +97,8 @@ def people(values: List[List[str]]) -> List[Person]:
                 ticked={c: _truthy(cell(i)) for c, i in mapped.items()},
                 bg_status=cell(bg), blue_ink=_truthy(cell(bi)),
                 location=cell(lo) if lo else None, chart_date=cdate, status_col=fs or 0,
-                classroom=cell(cr), charter=config.is_charter(cdate, cell(cr))))
+                classroom=cell(cr), charter=_charter(cdate, cell(cr),
+                                                     cell(cols.get("Campaign")))))
     return out
 
 

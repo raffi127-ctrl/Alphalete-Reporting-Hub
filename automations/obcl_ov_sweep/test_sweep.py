@@ -684,3 +684,38 @@ class CharterClassrooms(unittest.TestCase):
         plan = {c: col for _, c, col in sweep.paint_plan([p])}
         self.assertIs(plan["Onboarding Quizzes"], config.NOT_FOUND_RED)
         self.assertIn("Owner Submit", p.open_columns)
+
+
+class CampaignColumn(unittest.TestCase):
+    """Megan, 2026-11-30: read the Campaign column, not the hand-kept
+    classroom list -- so nobody has to tell the sweep each week."""
+
+    HEAD_CC = HEAD[:5] + ["Classroom", "Campaign"] + HEAD[5:]
+
+    def setUp(self):
+        old = dict(config.CHARTER_CLASSROOMS)
+        config.CHARTER_CLASSROOMS.clear()
+        config.CHARTER_CLASSROOMS["2026-11-30"] = ("Bas",)
+        self.addCleanup(lambda: (config.CHARTER_CLASSROOMS.clear(),
+                                 config.CHARTER_CLASSROOMS.update(old)))
+
+    def _p(self, room, campaign, date="12/7/2026"):
+        r = _row("Cara", "New", fs="Showed Up To CR")
+        return sweep.people([[date], self.HEAD_CC,
+                             r[:5] + [room, campaign] + r[5:]])[0]
+
+    def test_spectrum_in_the_column_is_charter_any_week_any_room(self):
+        self.assertTrue(self._p("JD", "Spectrum").charter)
+        self.assertTrue(self._p("", " spectrum ").charter)
+
+    def test_att_in_the_column_beats_the_classroom_list(self):
+        self.assertFalse(self._p("Bas", "AT&T", date="11/30/2026").charter)
+
+    def test_blank_campaign_falls_back_to_the_list(self):
+        self.assertTrue(self._p("Bas", "", date="11/30/2026").charter)
+        self.assertFalse(self._p("Bas", "", date="12/7/2026").charter)
+
+    def test_spectrum_row_never_ticks_quizzes_uid_or_owner_submit(self):
+        p = self._p("JD", "Spectrum")
+        self.assertEqual(sorted(sweep.earned(p, ALL_DONE)), ["Digi Docs"])
+        self.assertNotIn("Owner Submit", p.open_columns)
