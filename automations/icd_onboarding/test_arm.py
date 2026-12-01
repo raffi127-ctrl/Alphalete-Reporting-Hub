@@ -182,9 +182,9 @@ class ProvingAStepRunsThere(unittest.TestCase):
     def _pass(self, mode="dry", **payload):
         return {"kind": "onboarding_pass", "mode": mode, "payload": payload}
 
-    def test_it_runs_only_what_the_box_is_armed_for(self):
-        """Running a step the office has not taken over would run it in two
-        places at once -- the collision the switch exists to prevent."""
+    def test_live_runs_only_what_the_box_is_armed_for(self):
+        """WRITING a step the office has not taken over would write it from
+        two machines at once -- the collision the switch exists to prevent."""
         EJ.switch_on("t", steps=["ownerville"])
         calls = []
 
@@ -195,11 +195,33 @@ class ProvingAStepRunsThere(unittest.TestCase):
             return fn
         steps = (("seed", fake("seed")), ("ownerville", fake("ownerville")))
         with mock.patch("automations.icd_onboarding.eco_steps.STEPS", steps):
-            res = OJ.work(self._pass(steps=["seed", "ownerville"]), "raf",
-                          log=lambda *a: None)
+            res = OJ.work(self._pass("live", steps=["seed", "ownerville"]),
+                          "raf", log=lambda *a: None)
         self.assertEqual([c[0] for c in calls], ["ownerville"])
         self.assertEqual(res["steps"]["ownerville"]["wrote"], 3)
-        self.assertEqual(res["not_armed"], ["seed"])
+        self.assertEqual(res["refused"], ["seed"])
+
+    def test_dry_will_try_ANY_step_the_box_has(self):
+        """A dry pass writes nothing, so the two-writers reason does not apply
+        -- and refusing it cost the only way to find out whether a step would
+        work BEFORE handing it over (Megan, 2026-12-01: "I want to get more
+        than one thing moved today")."""
+        EJ.switch_on("t", steps=["ownerville"])
+        calls = []
+
+        def fake(name):
+            def fn(office, week, dry_run=True, log=None):
+                calls.append(name)
+                return 2
+            return fn
+        steps = (("seed", fake("seed")), ("ownerville", fake("ownerville")))
+        with mock.patch("automations.icd_onboarding.eco_steps.STEPS", steps):
+            res = OJ.work(self._pass(steps=["seed", "ownerville"]), "raf",
+                          log=lambda *a: None)
+        self.assertEqual(sorted(calls), ["ownerville", "seed"])
+        # and it says which of those the Lucys still run, so a reader cannot
+        # mistake a dry trial for a handover
+        self.assertEqual(res["ran_but_not_armed"], ["seed"])
 
     def test_dry_reads_for_real_and_writes_nothing(self):
         EJ.switch_on("t", steps=["ownerville"])
@@ -229,13 +251,24 @@ class ProvingAStepRunsThere(unittest.TestCase):
             res = OJ.work(self._pass(), "raf", log=lambda *a: None)
         self.assertIn("sign-in timed out", res["steps"]["ownerville"]["error"])
 
-    def test_an_unarmed_box_says_so_instead_of_answering_ok(self):
+    def test_a_live_pass_on_an_unarmed_box_says_so_instead_of_answering_ok(self):
         with mock.patch("automations.icd_onboarding.eco_steps.STEPS",
                         (("ownerville", lambda *a, **k: 0),)):
-            res = OJ.work(self._pass(steps=["ownerville"]), "raf",
+            res = OJ.work(self._pass("live", steps=["ownerville"]), "raf",
                           log=lambda *a: None)
         self.assertEqual(res["status"], "error")
         self.assertIn("not armed", res["error"])
+
+    def test_a_step_this_copy_does_not_have_is_refused_even_dry(self):
+        """Dry lifts the ARMED rule, not the "this box has it" rule: a step
+        the agent does not carry cannot be run anywhere."""
+        EJ.switch_on("t", steps=["ownerville"])
+        with mock.patch("automations.icd_onboarding.eco_steps.STEPS",
+                        (("ownerville", lambda *a, **k: 0),)):
+            res = OJ.work(self._pass(steps=["teleport"]), "raf",
+                          log=lambda *a: None)
+        self.assertEqual(res["refused"], ["teleport"])
+        self.assertEqual(res["status"], "error")
 
     def test_the_pass_kind_is_admin_only(self):
         src = pathlib.Path("resources/icd-alerts-relay.gs").read_text()

@@ -155,8 +155,11 @@ def main(argv=None) -> int:
                 print("  %-13s ok      %s cell(s)%s"
                       % (name, info.get("wrote"),
                          "" if args.live else " it would write"))
-        if res.get("not_armed"):
-            print("  not armed for: %s" % ", ".join(res["not_armed"]))
+        if res.get("ran_but_not_armed"):
+            print("  (ran dry, still run by the Lucys: %s)"
+                  % ", ".join(res["ran_but_not_armed"]))
+        if res.get("refused"):
+            print("  this box does not have: %s" % ", ".join(res["refused"]))
         if res.get("error"):
             print("  %s" % res["error"])
             return 1

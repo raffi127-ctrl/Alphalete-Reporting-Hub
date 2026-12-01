@@ -268,18 +268,34 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # reads OwnerVille for real and writes no cell, which is the whole
             # proof wanted and costs the board nothing.
             #
-            # ONLY STEPS THIS BOX IS ARMED FOR. Asking for a step the office
-            # has not taken over would run it in two places at once, which is
-            # the collision the switch exists to prevent.
+            # ONLY STEPS THIS BOX IS ARMED FOR -- WHEN IT WRITES. Running a
+            # step the office has not taken over would write it from two
+            # machines at once, which is the collision the switch exists to
+            # prevent.
+            #
+            # A DRY PASS WRITES NOTHING, so that reason does not apply to it:
+            # it signs in, reads the source, works out every cell and writes
+            # none. Refusing a dry run of an unarmed step bought no safety
+            # and cost the only way to find out whether a step WOULD work
+            # before handing it over -- which turned a night of moving one
+            # step into a night of finding one break at a time (Megan,
+            # 2026-12-01: "I want to get more than one thing moved today").
+            # So dry runs whatever is asked and says which of those the box
+            # is not armed for; live still runs armed steps alone.
             import datetime as _dt
             from automations.icd_onboarding import eco_job as EJ
             from automations.icd_onboarding import eco_steps as ES
             from automations.shared.onboarding_week import week_start_of
             payload = job.get("payload") or {}
             armed = EJ.armed_steps()
+            here = set(EJ.steps_here())
             asked = [str(x) for x in (payload.get("steps") or [])]
-            run = [n for n in asked if n in armed] if asked else sorted(armed)
+            allowed = here if not live else armed
+            run = [n for n in (asked or sorted(allowed)) if n in allowed]
+            # Named so a reader can tell "ran it, nobody has taken it over"
+            # from "ran it, this is the office's now".
             refused = sorted(set(asked) - set(run))
+            not_armed = sorted(set(run) - set(armed))
             week = (_dt.date.fromisoformat(str(payload["week"]))
                     if payload.get("week") else _dt.date.today())
             week = week_start_of(week)
@@ -296,7 +312,9 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             res = {"status": "ok" if out else "error", "steps": out,
                    "week": week.isoformat(), "ran": run}
             if refused:
-                res["not_armed"] = refused
+                res["refused"] = refused
+            if not_armed:
+                res["ran_but_not_armed"] = not_armed
             if not out:
                 res["error"] = ("this box is not armed for %s"
                                 % (", ".join(asked or ["any step"])))
