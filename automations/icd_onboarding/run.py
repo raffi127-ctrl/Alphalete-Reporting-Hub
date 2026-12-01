@@ -572,9 +572,30 @@ def main(argv=None) -> int:
         except Exception:      # noqa: BLE001 — never fail a run over the pill
             pass
 
+    # AN OFFICE THAT RUNS ITS OWN BOARD IS NOT RUN HERE TOO (2026-12-01).
+    # Megan: "I only want to start on Raf's". The box's own switch is the
+    # whole handover -- `relay.onboarding_on` reports it and this defers, so
+    # there is no window where both run and no gap where neither does. An
+    # unreadable relay answers "nobody is armed", which keeps this side
+    # running: a doubled pass writes the same answers twice, a skipped one
+    # leaves a board with no runner at all.
+    from automations.icd_onboarding import runs_itself as RI
+    armed = RI.armed_offices(log=print) if not a.office else set()
+    if armed:
+        print("armed on their own machines: %s" % ", ".join(sorted(armed)))
+
     bad = 0
     for office in offices:
-        got = for_office(office, week, dry_run=not a.write, only=only)
+        mine = RI.steps_for(office, only, armed)
+        if not mine:
+            print("%s · runs its own board now — nothing for this machine"
+                  % office)
+            print()
+            continue
+        if len(mine) != len(only):
+            print("%s · runs its own board now — keeping only %s here"
+                  % (office, ", ".join(mine)))
+        got = for_office(office, week, dry_run=not a.write, only=mine)
         bad += sum(1 for v in got.values() if isinstance(v, str))
         print()
     if not a.write:

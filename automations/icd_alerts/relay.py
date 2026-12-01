@@ -280,6 +280,33 @@ def _never_sleeps() -> Optional[bool]:
         return None
 
 
+def onboarding_on() -> "bool | None":
+    """Is this office's onboarding board ARMED on this computer?
+
+    WHY IT IS REPORTED. The board is moving off the Lucys and onto each
+    office's own machine, and for one office there must be exactly ONE runner:
+    both would walk the same OwnerVille and write the same board, which is the
+    collision the profile lock exists to stop and worse, because they are on
+    different computers. So the box says whether it is armed and the Hub side
+    DEFERS to that -- one source of truth, no gap in the handover and no
+    window where both run.
+
+    None, NOT False, when nobody can say: an agent older than this function,
+    or a copy where `eco_job` will not import. The Hub side treats None as
+    "keep doing it", because "I could not look" must never read as "the office
+    has it covered" -- that is the one mistake that leaves a board with no
+    runner at all.
+    """
+    try:
+        from automations.icd_onboarding import eco_job as J
+    except Exception:       # noqa: BLE001 -- not an enrolled machine
+        return None
+    try:
+        return bool(J.switched_on())
+    except Exception:       # noqa: BLE001
+        return None
+
+
 def agent_release() -> str:
     """WHICH RELEASE THIS OFFICE IS ACTUALLY RUNNING, as the machine sees it.
 
@@ -473,6 +500,9 @@ def payload(records: Dict[str, int], day: dt.date,
         "agent": AGENT_VERSION,
         # ...and which RELEASE that agent is on. See agent_release().
         "agent_release": agent_release(),
+        # ...and whether the onboarding board is ARMED here, so the Hub side
+        # can stand down for this office. See onboarding_on().
+        "onboarding_on": onboarding_on(),
         # WHICH computer this came from. An older relay ignores the key, so an
         # office that has not updated simply stays as one unnamed machine.
         "machine": machine_id(),
@@ -654,6 +684,9 @@ def send_knocks(rows, day: Optional[dt.date] = None, *, time_tracker=None,
         "agent": AGENT_VERSION,
         # ...and which RELEASE that agent is on. See agent_release().
         "agent_release": agent_release(),
+        # ...and whether the onboarding board is ARMED here, so the Hub side
+        # can stand down for this office. See onboarding_on().
+        "onboarding_on": onboarding_on(),
         "local_time": dt.datetime.now().isoformat(timespec="seconds"),
     }
     # THE SAME ANSWERS RIDE HERE TOO. For an office with no SaraPlus this is
@@ -805,6 +838,7 @@ def report_fault(stage: str, summary: str, detail: str = "",
                 "detail": _scrub(detail, rec),
                 "agent": AGENT_VERSION,
                 "agent_release": agent_release(),
+                "onboarding_on": onboarding_on(),
                 "platform": "%s %s" % (platform.system(), platform.release()),
                 "python": platform.python_version(),
             },
@@ -918,6 +952,7 @@ def report_forward(address: str, office_key: str = "", log=None,
                 "detail": "",
                 "agent": AGENT_VERSION,
                 "agent_release": agent_release(),
+                "onboarding_on": onboarding_on(),
                 "platform": "%s %s" % (platform.system(), platform.release()),
                 "python": platform.python_version(),
             },
