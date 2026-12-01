@@ -195,16 +195,22 @@ def mark(ws, row: int, col: int, *, dry_run: bool = False) -> None:
     """Tick the checkbox and tint the cell green — ONE batched request.
 
     Only this cell is touched; a per-cell loop would burn the write quota and
-    429 the next report as well as this one."""
+    429 the next report as well as this one.
+
+    updateCells, NOT repeatCell (2026-11-30, Jone Williams): Google silently
+    SKIPS repeatCell on a row the tab's filter hides -- the request succeeds,
+    nothing changes, and this reported "marked" while her box stayed unticked
+    (the team had the tab filtered to Spectrum). updateCells writes the cell
+    whether the row is showing or not; blueink_docs.mark learned it first."""
     if dry_run:
         return
     ws.spreadsheet.batch_update({"requests": [{
-        "repeatCell": {
-            "range": {"sheetId": ws.id,
-                      "startRowIndex": row - 1, "endRowIndex": row,
-                      "startColumnIndex": col - 1, "endColumnIndex": col},
-            "cell": {"userEnteredValue": {"boolValue": True},
-                     "userEnteredFormat": {"backgroundColor": LIGHT_GREEN}},
+        "updateCells": {
+            "start": {"sheetId": ws.id, "rowIndex": row - 1,
+                      "columnIndex": col - 1},
+            "rows": [{"values": [{
+                "userEnteredValue": {"boolValue": True},
+                "userEnteredFormat": {"backgroundColor": LIGHT_GREEN}}]}],
             "fields": ("userEnteredValue,"
                        "userEnteredFormat.backgroundColor"),
         }

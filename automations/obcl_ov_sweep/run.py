@@ -241,13 +241,18 @@ def _key(p) -> str:
 
 
 def _tint(ws, p, color, column: str = "Owner Submit") -> dict:
-    """Background of ONE cell only — a tint never touches the checkbox value."""
+    """Background of ONE cell only — a tint never touches the checkbox value.
+
+    updateCells, NOT repeatCell (2026-11-30): Google silently SKIPS repeatCell
+    on rows the tab's filter hides, so every pass left filtered-out boxes in
+    their old colour -- 12 ticked Headshot boxes sat light red on 11.30 while
+    the team had the tab filtered. updateCells lands on hidden rows too
+    (blueink_docs.mark, same day)."""
     col = p.cols[column]
-    return {"repeatCell": {
-        "range": {"sheetId": ws.id, "startRowIndex": p.row - 1,
-                  "endRowIndex": p.row, "startColumnIndex": col - 1,
-                  "endColumnIndex": col},
-        "cell": {"userEnteredFormat": {"backgroundColor": color}},
+    return {"updateCells": {
+        "start": {"sheetId": ws.id, "rowIndex": p.row - 1,
+                  "columnIndex": col - 1},
+        "rows": [{"values": [{"userEnteredFormat": {"backgroundColor": color}}]}],
         "fields": "userEnteredFormat.backgroundColor"}}
 
 
