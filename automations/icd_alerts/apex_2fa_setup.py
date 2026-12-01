@@ -83,6 +83,46 @@ def _verified(page) -> bool:
         return False
 
 
+# Apex's own red text on the configure page ("Verification code is invalid.")
+# -- ASP.NET Identity puts it in these.
+_ERROR_TEXT = ('.validation-summary-errors, .text-danger:visible, '
+               '[role="alert"]:visible, .alert-danger:visible')
+
+
+def _verify_miss(guard, page) -> str:
+    """Why Verify did not go through, for the alert: did HE press it (the
+    watch guard writes down every POST to the configure page), and what red
+    text Apex shows. Jairo 2026-12-01 09:10: 'Verify not pressed' could have
+    been either, and only his Mac knew."""
+    try:
+        sent = sum(n for k, n in guard.stopped.items()
+                   if k.startswith("POST ")
+                   and ENABLE_PATH.lower() in k.lower())
+    except Exception:  # noqa: BLE001
+        sent = 0
+    errs = []
+    try:
+        for t in page.locator(_ERROR_TEXT).all_inner_texts():
+            t = " ".join(t.split())
+            if t and t not in errs:
+                errs.append(t)
+    except Exception:  # noqa: BLE001
+        pass
+    if not sent:
+        return "Verify not pressed in 5 min"
+    note = "Verify pressed %d time%s but Apex did not take it" % (
+        sent, "" if sent == 1 else "s")
+    return note + (" -- Apex says: '%s'" % " / ".join(errs)[:200] if errs
+                   else " -- no error text on the page")
+
+
+def _waiter(page):
+    """A sleep that keeps the guard answering (see the BIG_WINDOW note):
+    fresh_code may wait a few seconds for the next code, and a time.sleep
+    there would hold the owner's Verify click."""
+    return lambda secs: page.wait_for_timeout(int(secs * 1000))
+
+
 def _fill_user_pass(page, user: str, pwd: str, log=print) -> None:
     """Best effort: if the form is not what we expect, the owner types it."""
     try:
@@ -593,7 +633,7 @@ def _finish(log, ask, end) -> int:
                             return 1
                         same = L.clean_key(key) == L.clean_key(login["totp_key"])
                         key_note = "same key" if same else "NEW key"
-                        page.locator(L._CODE).first.fill(L.fresh_code(key))
+                        page.locator(L._CODE).first.fill(L.fresh_code(key, sleep=_waiter(page)))
                         filled = time.time()
                         browser_banner.show(page, TURN_VERIFY, TURN_VERIFY_DETAIL,
                                             browser_banner.GREEN)
@@ -603,15 +643,18 @@ def _finish(log, ask, end) -> int:
                             page.wait_for_timeout(2000)
                             if time.time() - filled > 25 and not _verified(page):
                                 try:
-                                    page.locator(L._CODE).first.fill(L.fresh_code(key))
+                                    page.locator(L._CODE).first.fill(L.fresh_code(key, sleep=_waiter(page)))
                                     filled = time.time()
                                 except Exception:  # noqa: BLE001
                                     pass
                         if not _verified(page):
+                            miss = _verify_miss(guard, page)
                             end[0] = ("finish: pressed Use Authenticator (%s), but "
-                                      "Verify not pressed in 5 min" % key_note)
-                            say(ask, "Verify was not pressed. Lucy's team will "
-                                        "look at it.", error=True)
+                                      "%s" % (key_note, miss))
+                            say(ask, ("Verify was not pressed. " if
+                                      miss.startswith("Verify not") else
+                                      "Apex did not take the code. ")
+                                + "Lucy's team will look at it.", error=True)
                             return 1
                         if not same:
                             L.save_creds(login["username"], login["password"], key)

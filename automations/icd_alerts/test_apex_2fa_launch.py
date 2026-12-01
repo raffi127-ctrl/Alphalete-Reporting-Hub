@@ -128,8 +128,6 @@ class CrashLine(unittest.TestCase):
         self.assertIn("Traceback", detail)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class NoBareSleepWithWindowOpen(unittest.TestCase):
@@ -142,3 +140,61 @@ class NoBareSleepWithWindowOpen(unittest.TestCase):
         from automations.icd_alerts import apex_2fa_setup as S
         for fn in (S._run, S._finish, S._payroll_opens):
             self.assertNotIn("time.sleep(", inspect.getsource(fn), fn.__name__)
+
+
+class _Loc:
+    def __init__(self, texts):
+        self.texts = texts
+
+    def all_inner_texts(self):
+        return self.texts
+
+
+class _Page:
+    def __init__(self, texts=()):
+        self.texts, self.waited = list(texts), []
+
+    def locator(self, sel):
+        return _Loc(self.texts)
+
+    def wait_for_timeout(self, ms):
+        self.waited.append(ms)
+
+
+class _Guard:
+    def __init__(self, stopped):
+        self.stopped = stopped
+
+
+class VerifyMissTests(unittest.TestCase):
+    """Jairo 2026-12-01 09:10: 'Verify not pressed' -- or pressed and refused?
+    The alert now says which, from the watch guard's list of POSTs."""
+    EP = "POST apex.herbjoyent.com/Identity/Account/Manage/EnableAuthenticator"
+
+    def test_no_post_is_not_pressed(self):
+        g = _Guard({"POST apex.herbjoyent.com/Identity/Account/Manage/"
+                    "TwoFactorAuthentication": 1})
+        self.assertEqual(S._verify_miss(g, _Page()),
+                         "Verify not pressed in 5 min")
+
+    def test_post_with_red_text(self):
+        got = S._verify_miss(_Guard({self.EP: 2}),
+                             _Page(["Verification code is invalid.", ""]))
+        self.assertIn("Verify pressed 2 times", got)
+        self.assertIn("Verification code is invalid.", got)
+
+    def test_post_without_red_text(self):
+        got = S._verify_miss(_Guard({self.EP: 1}), _Page())
+        self.assertIn("Verify pressed 1 time but", got)
+        self.assertIn("no error text", got)
+
+    def test_waiter_uses_the_page_not_time_sleep(self):
+        p = _Page()
+        with mock.patch.object(time, "sleep") as sl:
+            S._waiter(p)(2.5)
+        sl.assert_not_called()
+        self.assertEqual(p.waited, [2500])
+
+
+if __name__ == "__main__":
+    unittest.main()
