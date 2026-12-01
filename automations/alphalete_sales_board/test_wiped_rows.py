@@ -69,9 +69,21 @@ class _WS:
 class _Book:
     def __init__(self, ws):
         self.ws = ws
+        self.reads = 0
 
     def worksheet(self, title):
         return self.ws
+
+    def values_batch_get(self, ranges, params=None):
+        self.reads += 1
+        grid = self.ws.get_all_values(
+            "FORMULA" if params["valueRenderOption"] == "FORMULA" else None)
+        # the API drops trailing blanks: rows come back ragged
+        ragged = [[c for c in r] for r in grid]
+        for r in ragged:
+            while r and r[-1] == "":
+                r.pop()
+        return {"valueRanges": [{"values": ragged} for _ in ranges]}
 
 
 class Owners(unittest.TestCase):
@@ -96,6 +108,42 @@ class Owners(unittest.TestCase):
         # baseline kept as it was, so tomorrow still flags it
         self.assertEqual(state["sid|WE 11.29"]["wiped"], 1)
         self.assertIn("Isaiah: WE 11.29 rows 5, 9", R.owner_message(found))
+
+    def test_many_tabs_cost_two_reads_not_two_per_tab(self):
+        book, state = _Book(_WS(VALUES, FORMULAS)), {}
+        with _patched(), mock.patch.object(R.K, "is_board", lambda v: True):
+            R.owner_step(book, "Cyrus", "sid", ["a", "b", "c", "d"], state)
+        self.assertEqual(book.reads, 2)
+        self.assertEqual(state["sid|d"]["wiped"], 2)
+
+
+class OwnersRun(unittest.TestCase):
+    def test_baseline_is_saved_after_each_owner_not_only_at_the_end(self):
+        """12/01: killed at 90 min -> the end-of-run save never happened."""
+        from automations.sales_board_fixer import run as F
+        owners = {"owners": [{"name": "A", "sheet_id": "s1", "tabs": ["t"]},
+                             {"name": "B", "sheet_id": "s2", "tabs": ["t"]}]}
+        saves = []
+
+        def step(sh, owner, sid, tabs, state):
+            state[sid + "|t"] = {"wiped": 0, "names": []}
+            if owner == "B":
+                raise SystemExit("killed")      # the timeout, mid-run
+            return []
+        with mock.patch.object(F, "OWNERS_FILE") as of, \
+                mock.patch.object(F, "_book", lambda sid: object()), \
+                mock.patch.object(F, "_tabs", lambda sh: {"t": 1}), \
+                mock.patch.object(F, "lane_tabs", lambda sh, t: []), \
+                mock.patch.object(R, "owner_step", step), \
+                mock.patch.object(R, "save_owners_state", lambda s: saves.append(dict(s))), \
+                mock.patch.object(F, "_spare_rows", lambda *a: None), \
+                mock.patch.object(F, "run_tabs", lambda *a, **k: {}):
+            import json
+            of.read_text.return_value = json.dumps(owners)
+            with self.assertRaises(SystemExit):
+                F.run_owners(None, True, "stamp")
+        self.assertEqual(len(saves), 1)
+        self.assertIn("s1|t", saves[0])
 
 
 class Weeks(unittest.TestCase):

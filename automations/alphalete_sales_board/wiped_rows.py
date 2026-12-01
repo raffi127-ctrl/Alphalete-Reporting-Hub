@@ -155,16 +155,33 @@ def check(book, today: dt.date, state: Dict[str, List[str]]) -> Dict[str, dict]:
 OWNERS_STATE = ROOT / "output" / "sales_board_wiped_rows" / "owners.json"
 
 
+def _grids(sh, tabs: List[str], render: str) -> List[list]:
+    """Every tab in one read, padded like get_all_values()."""
+    from gspread.utils import fill_gaps
+    res = sh.values_batch_get(["'%s'" % t.replace("'", "''") for t in tabs],
+                              params={"valueRenderOption": render})
+    return [fill_gaps(vr.get("values", [])) if vr.get("values") else []
+            for vr in res["valueRanges"]]
+
+
+def save_owners_state(state: Dict[str, dict]) -> None:
+    OWNERS_STATE.parent.mkdir(parents=True, exist_ok=True)
+    OWNERS_STATE.write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
 def owner_step(sh, owner: str, sheet_id: str, tabs: List[str],
                state: Dict[str, dict]) -> List[dict]:
-    """Findings for one owner's board tabs; updates state in place."""
+    """Findings for one owner's board tabs; updates state in place.
+    All tabs in two batch reads (2026-12-01): two reads PER TAB (Cyrus has 20)
+    ran the read quota out and the 12/01 run hit its 90-min cap."""
     out = []
-    for tab in tabs:
-        ws = sh.worksheet(tab)
-        values = ws.get_all_values()
+    if not tabs:
+        return out
+    values_all = _grids(sh, tabs, "FORMATTED_VALUE")
+    formulas_all = _grids(sh, tabs, "FORMULA")
+    for tab, values, formulas in zip(tabs, values_all, formulas_all):
         if not K.is_board(values):
             continue
-        formulas = ws.get_all_values(value_render_option="FORMULA")
         rows, names = wiped_rows(values, formulas), rep_names(values)
         key = "%s|%s" % (sheet_id, tab)
         prev = state.get(key)

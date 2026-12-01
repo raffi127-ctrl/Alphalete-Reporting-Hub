@@ -1260,6 +1260,10 @@ def run_owners(only, do_apply: bool, stamp: str) -> dict:
         try:
             wiped += WR.owner_step(sh, o["name"], o["sheet_id"],
                                    [t for t in tabs if t not in lanes], wiped_state)
+            # saved owner by owner: the 12/01 run was killed at 90 min and the
+            # whole baseline (written only at the end) was lost
+            if do_apply and not only:
+                WR.save_owners_state(wiped_state)
         except Exception as e:  # noqa: BLE001 -- a look, never stops the fixer
             print("== %s: no pude mirar filas borradas (%s)" % (o["name"], type(e).__name__))
         _spare_rows(sh, [t for t in tabs if t not in lanes], o["name"] + " · ", on, stamp)
@@ -1307,9 +1311,7 @@ def run_owners(only, do_apply: bool, stamp: str) -> dict:
     _warn_spaced(spaced, do_apply)
     _warn_dates(wrong_dates, do_apply)
     if do_apply and not only:        # the full scheduled pass keeps the baseline
-        WR.OWNERS_STATE.parent.mkdir(parents=True, exist_ok=True)
-        WR.OWNERS_STATE.write_text(json.dumps(wiped_state, indent=1, ensure_ascii=False),
-                                   encoding="utf-8")
+        WR.save_owners_state(wiped_state)
         if wiped:
             try:
                 if _dm_eve(WR.owner_message(wiped)):
