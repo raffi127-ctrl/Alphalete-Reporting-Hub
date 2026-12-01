@@ -45,7 +45,8 @@ CENTRAL = ZoneInfo("America/Chicago")
 AFTER = dt.time(19, 0)
 MEGAN = "U04G5HJBGFN"                      # resources/owner-slack-ids.md
 CAMILA = "U07FWSYP3NV"                     # Camila Hornos Kraschinsky (ARS reports)
-TO = [MEGAN, CAMILA]
+PERLA = "U07R68ZGHT6"                      # Perla Falabella (Megan 12/1: "add perla to the DM")
+TO = [MEGAN, CAMILA, PERLA]
 LEDGER = rd.OUT_DIR / "parallel_done.json"
 COPY_URL = f"https://docs.google.com/spreadsheets/d/{wr.TEST_COPY}/edit"
 
@@ -195,8 +196,8 @@ def summary(office: str, owner: str, lo: dt.date, hi: dt.date, totals: Dict, dro
 
 
 def dm_megan(text: str) -> str:
-    """One group DM with Megan + Camila; if Slack won't open the group, each
-    gets her own DM (same text), so nobody silently misses it."""
+    """One group DM with Megan, Camila and Perla; if Slack won't open the group,
+    each gets her own DM (same text), so nobody silently misses it."""
     from automations.shared import slack_metrics_post as smp
     client = smp._client()
     try:
