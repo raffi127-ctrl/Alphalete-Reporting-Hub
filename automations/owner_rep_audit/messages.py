@@ -101,27 +101,44 @@ def thread_intro(month: str) -> str:
             "Nothing to approve here._")
 
 
+def _who(o: Dict) -> str:
+    """'ALANTE ATKINS' reads as shouting in a long list; mixed-case names
+    (McBroom, UI Haque) stay as typed."""
+    name = o["owner"].title() if o["owner"].isupper() else o["owner"]
+    return f"{name} ({o['office']})"
+
+
+def _list(title: str, offices: List[Dict]) -> List[str]:
+    """A section header and one owner per line (Eve 12/1: the comma run of 88
+    names was unreadable)."""
+    return ["", f"*{title} ({len(offices)})*"] + [f"> {_who(o)}" for o in offices]
+
+
 def summary(offices: List[Dict]) -> str:
-    """The month's results, edited in place as owners answer.
+    """The month's results, edited in place as owners answer: the counts as
+    bullets on top, then each list one name per line.
 
     offices: [{owner, office, status, removed:[names], confirmed_on}]"""
     done_ = [o for o in offices if o["status"] == "done" and o["removed"]]
     n = sum(len(o["removed"]) for o in done_)
-    out = [f"{C.SUMMARY_HEAD}: {n} people removed from AO across "
-           f"{len(done_)} offices"]
-    for o in done_:
-        out.append(f"🏢 *{o['owner']}* ({o['office']}) · Owner confirmed "
-                   f"termination {o.get('confirmed_on', '')}".rstrip())
-        out += [f"> {name}" for name in o["removed"]]
-    out += _kept_line(offices)
     clean = [o for o in offices if o["status"] == "done" and not o["removed"]]
-    if clean:
-        out.append("✅ Nobody left: " + ", ".join(
-            f"{o['owner']} ({o['office']})" for o in clean))
     waiting = [o for o in offices if o["status"] != "done"]
+    out = [f"*{C.SUMMARY_HEAD}*",
+           f"• Removed from AO: *{n}* {'person' if n == 1 else 'people'} "
+           f"({len(done_)} office{'' if len(done_) == 1 else 's'})",
+           f"• Answered, nobody left: *{len(clean)}*",
+           f"• No reply yet: *{len(waiting)}*"]
+    for o in done_:
+        out += ["", f"🏢 *{_who(o)}* · Owner confirmed termination "
+                    f"{o.get('confirmed_on', '')}".rstrip()]
+        out += [f"> {name}" for name in o["removed"]]
+    kept = _kept_line(offices)
+    if kept:
+        out += [""] + kept
+    if clean:
+        out += _list("✅ Nobody left", clean)
     if waiting:
-        out.append("⚠️ No reply yet: " + ", ".join(
-            f"{o['owner']} ({o['office']})" for o in waiting))
+        out += _list("⚠️ No reply yet", waiting)
     return "\n".join(out)
 
 
@@ -141,8 +158,7 @@ def update(new: List[Dict], waiting: int) -> str:
     out += _kept_line(new)
     clean = [o for o in new if not o["removed"]]
     if clean:
-        out.append("✅ Nobody left: " + ", ".join(
-            f"{o['owner']} ({o['office']})" for o in clean))
+        out += _list("✅ Nobody left", clean) + [""]
     if waiting:
         out.append(f"⚠️ Still no reply: {waiting} owner"
                    f"{'' if waiting == 1 else 's'}")

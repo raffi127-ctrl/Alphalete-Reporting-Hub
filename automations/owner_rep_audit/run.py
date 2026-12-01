@@ -309,6 +309,25 @@ def summary(st: dict, out: Out) -> None:
     post_update(st, out)
 
 
+def refresh_summary(today: dt.date, out) -> int:
+    """Re-render the month's summary and edit the existing post (Eve 12/1:
+    the new one-name-per-line layout on the post already in the thread).
+    Only the edit: no poll, no update reply, so nothing else moves."""
+    st = load_state(today)
+    if not st or not st.get("summary_ts"):
+        print("no summary post this month yet, nothing to refresh")
+        return 0
+    text = M.summary(_summary_rows(st))
+    if out is None:
+        print(text)
+        return 0
+    out.edit(st["summary_ts"], text)
+    st["summary_text"] = text
+    save_state(today, st)
+    print(f"summary {st['summary_ts']} rewritten in place")
+    return 0
+
+
 def post_update(st: dict, out: Out) -> None:
     """A new reply in the thread for the owners who finished since the last
     one. At most one per run, nothing when nobody new finished."""
@@ -367,6 +386,10 @@ def main(argv=None) -> int:
                     help="read-only: print who this machine protects, then stop")
     ap.add_argument("--ov-status", action="store_true",
                     help="read-only: where review_people.json stands in OwnerVille")
+    ap.add_argument("--refresh-summary", action="store_true",
+                    help="with --live: only rewrite this month's summary post "
+                         "in place (e.g. after a format change). No polling, "
+                         "no DMs, no removals, no new posts.")
     a = ap.parse_args(argv)
 
     if a.check_protected:
@@ -388,6 +411,8 @@ def main(argv=None) -> int:
         print(f"owner rep audit · {today} · live starts {C.FIRST_LIVE_MONTH} "
               "— nothing to do yet")
         return 0
+    if a.refresh_summary:
+        return refresh_summary(today, Out(mode, a.test_to) if mode != "dry" else None)
     out = Out(mode, a.test_to)
     st = load_state(today) if mode != "dry" else None
     if st and st.get("mode") != mode:

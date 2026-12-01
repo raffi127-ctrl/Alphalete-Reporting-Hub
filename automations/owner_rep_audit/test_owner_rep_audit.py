@@ -120,11 +120,21 @@ class Posts(unittest.TestCase):
              "removed": ["X", "Y"], "confirmed_on": "11/3"},
             {"owner": "B", "office": "2", "status": "done", "removed": []},
             {"owner": "C", "office": "3", "status": "sent", "removed": []}])
-        self.assertTrue(text.startswith(
-            f"{C.SUMMARY_HEAD}: 2 people removed from AO across 1 offices"))
+        self.assertTrue(text.startswith(f"*{C.SUMMARY_HEAD}*"))
+        self.assertIn("• Removed from AO: *2* people (1 office)", text)
+        self.assertIn("• Answered, nobody left: *1*", text)
+        self.assertIn("• No reply yet: *1*", text)
         self.assertIn("> X", text)
-        self.assertIn("✅ Nobody left: B (2)", text)
-        self.assertIn("⚠️ No reply yet: C (3)", text)
+        self.assertIn("*✅ Nobody left (1)*\n> B (2)", text)
+        self.assertIn("*⚠️ No reply yet (1)*\n> C (3)", text)
+
+    def test_summary_tames_all_caps_owner(self):
+        text = M.summary([{"owner": "ALANTE ATKINS", "office": "9",
+                           "status": "sent", "removed": []},
+                          {"owner": "Kiarri McBroom", "office": "8",
+                           "status": "sent", "removed": []}])
+        self.assertIn("> Alante Atkins (9)", text)
+        self.assertIn("> Kiarri McBroom (8)", text)
         self.assertNotIn("OwnerVille", text)
 
     def test_monthly_title(self):
@@ -164,7 +174,7 @@ class Updates(unittest.TestCase):
         st.pop("summary_ts")
         run.summary(st, out)
         self.assertEqual(len(out.posts), 1)
-        self.assertTrue(out.posts[0][0].startswith(C.SUMMARY_HEAD))
+        self.assertTrue(out.posts[0][0].startswith(f"*{C.SUMMARY_HEAD}*"))
 
     def test_new_answers_post_once_in_the_same_thread(self):
         st, out = self.state(), self.FakeOut()
@@ -184,6 +194,19 @@ class Updates(unittest.TestCase):
         run.summary(st, out)            # next run, nobody new
         self.assertEqual(len(out.posts), 1)
 
+    def test_refresh_summary_only_edits(self):
+        from unittest import mock
+        st, out = self.state(), self.FakeOut()
+        st["offices"]["2"].update(status="done", removed=["Ann Rep"])
+        saved = []
+        with mock.patch.object(run, "load_state", return_value=st),                 mock.patch.object(run, "save_state",
+                                  side_effect=lambda d, s: saved.append(s)):
+            self.assertEqual(run.refresh_summary(dt.date(2026, 12, 1), out), 0)
+        self.assertEqual(out.edits, ["S1"])
+        self.assertEqual(out.posts, [])         # no update reply, no new post
+        self.assertNotIn("announced", st)
+        self.assertTrue(saved[0]["summary_text"].startswith(f"*{C.SUMMARY_HEAD}*"))
+
     def test_owners_who_only_picked_names_are_not_news(self):
         st, out = self.state(), self.FakeOut()
         st["announced"] = run._finished(st)
@@ -202,7 +225,7 @@ class Updates(unittest.TestCase):
         text = M.update([{"owner": "A", "office": "1", "removed": []},
                          {"owner": "B", "office": "2", "removed": []}], 0)
         self.assertIn("2 more owners answered", text)
-        self.assertIn("✅ Nobody left: A (1), B (2)", text)
+        self.assertIn("*✅ Nobody left (2)*\n> A (1)\n> B (2)", text)
         self.assertIn("Every owner has answered", text)
 
 
