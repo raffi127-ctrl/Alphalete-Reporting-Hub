@@ -684,6 +684,22 @@ def apply_sold_under(cols, rows: Sequence, rules: Sequence[dict]):
     return out, dict(moved)
 
 
+def move_with_owner(cols, crew: Sequence, owner: Sequence, rules: Sequence[dict]):
+    """Sold-under moves over EVERY line on the owner, not just the crew's.
+    A login that left the board (Esmeralda, 12/1: 52 lines dropped as
+    non-crew) still carries sales that belong to crew reps -- Jacob's
+    stretch, Eduardo's Jeems / Abel -- and moving only the crew's rows
+    lost every one of them. -> (crew rows + any non-crew row moved onto a
+    real seller, the moved owner rows, {(login, seller): lines})."""
+    moved_owner, moved = apply_sold_under(cols, owner, rules)
+    in_crew = {id(r) for r in crew}
+    if not any(id(r) in in_crew for r in owner):   # crew not drawn from owner: old path
+        crew2, moved = apply_sold_under(cols, crew, rules)
+        return crew2, moved_owner, moved
+    crew2 = [m for r, m in zip(owner, moved_owner) if id(r) in in_crew or m is not r]
+    return crew2, moved_owner, moved
+
+
 def _next_up(wip: str, wireless_type: str) -> str:
     if (wireless_type or "").lower() == "tablet":
         return "-"
@@ -1108,8 +1124,7 @@ def picture_lines(cols, crew: Sequence, today: dt.date, log=print) -> dict:
     logins = owner                         # the export as Smart Circle sees it: one rep per LOGIN
     try:                                   # lines rung under someone else's login go to the real seller
         rules = sold_under_rules(log=log)
-        crew, moved = apply_sold_under(cols, crew, rules)
-        owner = apply_sold_under(cols, owner, rules)[0]
+        crew, owner, moved = move_with_owner(cols, crew, owner, rules)
         for (frm, to), n in sorted(moved.items()):
             log(f"[nds] rep order log: sold under -- {n} line(s) {frm} -> {to}")
     except Exception as e:  # noqa: BLE001 -- the pictures still ship, under the logins

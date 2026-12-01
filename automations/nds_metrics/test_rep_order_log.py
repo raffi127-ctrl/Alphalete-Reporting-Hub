@@ -784,6 +784,24 @@ class SoldUnder(unittest.TestCase):
                                  ("Esmeralda Gonzalez", "Jacob Isaiah Ortega"): 1})
 
 
+    def test_a_login_off_the_board_still_moves_its_sales(self):
+        """12/1: Esmeralda left the board, so load_crew dropped her 52 lines as non-crew and none of
+        her sales reached Jacob or Eduardo. The moves now run over the owner's lines."""
+        cols = Cols(self.HDR)
+        owner = [["Esmeralda Gonzalez", "11/19/2026", "JARROD P"],      # stretch -> Jacob
+                 ["Esmeralda Gonzalez", "11/10/2026", "MIRIAM R"],      # before the stretch: hers, stays out
+                 ["Jacob Isaiah Ortega", "11/20/2026", "OWN C"],
+                 ["Aaron De La Torre", "11/12/2026", "Sundararaghandran V"]]
+        crew = [owner[2], owner[3]]                                      # Esmeralda is not crew any more
+        crew2, owner2, moved = ROL.move_with_owner(cols, crew, owner, self.RULES)
+        self.assertEqual(sorted((r[0], r[2]) for r in crew2),
+                         [("Jacob Isaiah Ortega", "JARROD P"), ("Jacob Isaiah Ortega", "OWN C"),
+                          ("Jacob Isaiah Ortega", "Sundararaghandran V")])
+        self.assertEqual(moved, {("Esmeralda Gonzalez", "Jacob Isaiah Ortega"): 1,
+                                 ("Aaron De La Torre", "Jacob Isaiah Ortega"): 1})
+        self.assertEqual(len(owner2), 4)
+        self.assertEqual(owner[0][0], "Esmeralda Gonzalez")              # the caller's rows untouched
+
 class ThreadPdf(unittest.TestCase):
     """Carlos 11/28: "Post them all as a pdf in the nDS metrics thread"."""
 
