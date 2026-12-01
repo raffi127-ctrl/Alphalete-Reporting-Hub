@@ -31,6 +31,20 @@ if str(_ROOT) not in sys.path:
 
 from automations.icd_sales_board import enrollment as EN  # noqa: E402
 
+# A DEPLOY DOES NOT RELOAD AN IMPORTED MODULE. Streamlit Cloud re-runs this
+# file from disk after every pull but keeps `enrollment` as it was when the
+# server started, so the 2026-12-01 changes (Last reading moved, red rows
+# first, eight offices hidden) were deployed and the link kept showing the
+# old table (Megan: "my link still isn't updated"). Reloaded whenever its
+# file changes -- once per deploy, not on every visit.
+import importlib  # noqa: E402
+
+_EN_STAMP = Path(EN.__file__).stat().st_mtime
+_RELOADED = getattr(EN, "_page_stamp", None) != _EN_STAMP
+if _RELOADED:
+    EN = importlib.reload(EN)
+    EN._page_stamp = _EN_STAMP
+
 st.set_page_config(page_title="Lucy ECOsystem — who gets what",
                    page_icon=":material/hub:", layout="wide")
 
@@ -44,6 +58,12 @@ def _rows():
     every deploy does, and what made somebody wait seventy seconds for the
     first view each time."""
     return EN.rows_cached()
+
+
+# The ten-minute cache above would otherwise keep serving the old code's
+# table after the reload.
+if _RELOADED:
+    _rows.clear()
 
 
 def main() -> None:
