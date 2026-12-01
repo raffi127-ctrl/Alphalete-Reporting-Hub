@@ -251,10 +251,10 @@ class OvBgStatusWiring(unittest.TestCase):
             run._ov_bg_read([p], HEADS, {}, charter=False, complete=complete)
         return run.OV_BG_SAID.get((False, "ann a"))
 
-    def test_not_on_the_roster_is_na_only_off_a_complete_read(self):
-        # Megan 2026-12-01: "if nothing is there/blank then put NA" -- but
-        # missing from half a roster is unread, so that cell is left alone.
-        self.assertEqual("NA", self._absent(complete=True))
+    def test_not_on_the_roster_is_left_alone_even_off_a_complete_read(self):
+        # 2026-12-01 13:27: Lucy 3's RES-AT&T read came back 60 of 203 while
+        # calling itself complete. "Not found" is never written as NA hourly.
+        self.assertIsNone(self._absent(complete=True))
         run.OV_BG_SAID.clear()
         self.assertIsNone(self._absent(complete=False))
 

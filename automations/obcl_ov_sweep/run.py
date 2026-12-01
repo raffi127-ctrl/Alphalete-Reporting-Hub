@@ -161,9 +161,14 @@ def _ov_bg_read(people, heads, reps, *, charter: bool,
     programme's own rows only -- an AT&T read never speaks for a Spectrum
     rep, nor the other way round.
 
-    Somebody the roster does not hold is "NA" (Megan 2026-12-01: "if nothing
-    is there/blank then put 'NA'") -- but ONLY off a COMPLETE read. Missing
-    from half a roster is unread, not absent, and their cell is left alone."""
+    A BLANK cell is NA (Megan 2026-12-01: "if nothing is there/blank then put
+    'NA'"). Somebody the roster does NOT HOLD is left alone, even off a read
+    that calls itself complete: at 13:27 on 2026-12-01 Lucy 3's RES-AT&T read
+    came back 60 records where it is 203 (the session had just served another
+    office's run), and "not found" off that read would have overwritten real
+    answers with NA. The one-time fill of the four tabs wrote NA for them from
+    a roster checked by hand; the hourly pass only ever writes what it saw.
+    `complete` is accepted and deliberately unused for that reason."""
     people = [p for p in people if getattr(p, "ov_bg_col", 0)]
     if not people:
         return
@@ -171,8 +176,6 @@ def _ov_bg_read(people, heads, reps, *, charter: bool,
     for p in people:
         ov_name = matched.get(p.row)
         if not ov_name:
-            if complete:
-                OV_BG_SAID[_ov_key(p)] = ov_table.OV_NA
             continue
         word = ov_table.ov_bg_word(heads, reps[ov_name], charter=charter)
         if word:
