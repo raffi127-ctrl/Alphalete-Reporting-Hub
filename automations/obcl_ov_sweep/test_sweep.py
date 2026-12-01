@@ -352,7 +352,7 @@ class OwnerSubmitGate(unittest.TestCase):
 class FailureCaption(unittest.TestCase):
     def test_failed_submit_is_named_in_the_text(self):
         from automations.obcl_ov_sweep import snapshot as sn
-        made = [(sn.GROUPS[0], 21, None), (sn.GROUPS[1], 4, None)]
+        made = [(sn.GROUPS[0], "AT&T", 21, None), (sn.GROUPS[1], "AT&T", 4, None)]
         cap = sn.caption(made, [("Jane Doe", "confirm box would not tick")])
         self.assertIn("❌ 1 need owner submit by hand: Jane Doe", cap)
         self.assertNotIn("confirm box", cap)          # reason -> alerts channel
@@ -360,7 +360,7 @@ class FailureCaption(unittest.TestCase):
                           alerted=True)
         self.assertIn("❌ 1 need owner submit by hand: Jane Doe "
                       "(Eve & Megan notified)", told)
-        self.assertTrue(cap.startswith("OBCL update\n✅ 21 owner submitted\n"
+        self.assertTrue(cap.startswith("OBCL update\n✅ 21 owner submitted for AT&T\n"
                                        "➡️ 4 New Lucy Owner Submitted"))
 
     def test_lucy_new_are_counted_in_owner_submitted_too(self):
@@ -379,7 +379,7 @@ class FailureCaption(unittest.TestCase):
 
     def test_no_failures_no_extra_line(self):
         from automations.obcl_ov_sweep import snapshot as sn
-        self.assertNotIn("❌", sn.caption([(sn.GROUPS[0], 3, None)]))
+        self.assertNotIn("❌", sn.caption([(sn.GROUPS[0], "AT&T", 3, None)]))
 
 
 class OwnerSubmitReview(unittest.TestCase):

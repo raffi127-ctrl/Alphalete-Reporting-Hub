@@ -76,13 +76,46 @@ ROOT = Path(__file__).resolve().parents[2]
 SHOT_DIR = ROOT / "output" / "obcl_ov_sweep" / "shots"
 STATE = ROOT / "output" / "obcl_ov_sweep" / "last_shot_state.json"
 
+# The AT&T picture -- unchanged since September, Megan 2026-11-30: "at&t is
+# already correct".
 COLUMNS = ["Start Time", "Name", "Last Name", "Classroom", "Location",
            "Final Status", "BG Status : Last Checked", "Digi Docs",
            "Onboarding Quizzes", "Blue Ink", "Headshot Photo", "UID Request",
            "Owner Submit"]
+# TWO CAMPAIGNS ON ONE OBCL (Megan 2026-11-30). The tab carries a "Campaign"
+# column (Spectrum / AT&T) and Spectrum's own OwnerVille steps, and the text
+# "would only show the boxes needed for that campaign". So a Spectrum person
+# is drawn with Spectrum's steps (resources/charter-onboarding-map.md) and an
+# AT&T person with AT&T's -- never one table with the other campaign's boxes
+# sitting empty, which reads as "behind" when it means "doesn't apply".
+SPECTRUM_COLUMNS = ["Start Time", "Name", "Last Name", "Classroom", "Location",
+                    "Final Status", "BG Status : Last Checked", "Blue Ink",
+                    "Headshot Photo", "4B Compliance", "ID Uploaded",
+                    "BG Report Uploaded", "Privacy Notice Signed",
+                    "Phone Verify", "Email Verify", "Charter D2D Course",
+                    "Data Security Course", "Owner Submit"]
+CAMPAIGNS = ("AT&T", "Spectrum")
 LABELS = {"BG Status : Last Checked": "BG Status",
-          "Onboarding Quizzes": "Quizzes", "Headshot Photo": "Headshot"}
-CHECKBOXES = set(COLUMNS[7:])
+          "Onboarding Quizzes": "Quizzes", "Headshot Photo": "Headshot",
+          "4B Compliance": "4B", "ID Uploaded": "ID",
+          "BG Report Uploaded": "BG Report", "Privacy Notice Signed": "Privacy",
+          "Phone Verify": "Phone", "Email Verify": "Email",
+          "Charter D2D Course": "Charter Course",
+          "Data Security Course": "Data Security"}
+CHECKBOXES = set(COLUMNS[7:]) | set(SPECTRUM_COLUMNS[7:])
+# Everything read off the sheet: both campaigns' columns plus the picker.
+READ = list(dict.fromkeys(COLUMNS + SPECTRUM_COLUMNS + ["Campaign"]))
+
+
+def campaign_of(rec: dict) -> str:
+    """"Spectrum" or "AT&T". A blank Campaign is AT&T -- every tab before
+    2026-11-30 is AT&T-only and has no Campaign column at all."""
+    v = ((rec.get("Campaign") or {}).get("v") or "").strip().lower()
+    return "Spectrum" if v.startswith("spectrum") else "AT&T"
+
+
+def columns_for(campaign: str) -> list:
+    return SPECTRUM_COLUMNS if campaign == "Spectrum" else COLUMNS
 
 # Final Status is a dropdown whose colours live on the CHIPS, and the Sheets
 # API does not expose chip colours (it returns the option list only, and the
@@ -154,14 +187,19 @@ def collect(ws, values) -> List[dict]:
     for r in range(ch["start_row"], ch["end_row"] + 1):
         row = values[r - 1] if r - 1 < len(values) else []
         vals = {c: (row[cols[c] - 1].strip() if c in cols
-                    and cols[c] - 1 < len(row) else "") for c in COLUMNS}
+                    and cols[c] - 1 < len(row) else "") for c in READ}
         if vals.get("Name") and vals["Name"] != "Name" and included(vals):
             rows.append((r, vals))
     if not rows:
         return []
     first, last = rows[0][0], rows[-1][0]
+    # As wide as the furthest column the picture reads. It was a fixed A:AF,
+    # and a column pushed past AF silently lost its colour (Spectrum's steps
+    # moved Owner Submit right on 2026-11-30).
+    from gspread.utils import rowcol_to_a1
+    right = rowcol_to_a1(last, max([32] + [cols[c] for c in READ if c in cols]))
     meta = ws.spreadsheet.fetch_sheet_metadata(params={
-        "ranges": [f"'{ws.title}'!A{first}:AF{last}"], "includeGridData": "true",
+        "ranges": [f"'{ws.title}'!A{first}:{right}"], "includeGridData": "true",
         "fields": "sheets(data(rowData(values(effectiveFormat(backgroundColor)))))"})
     grid = meta["sheets"][0]["data"][0].get("rowData", [])
     out = []
@@ -169,7 +207,7 @@ def collect(ws, values) -> List[dict]:
         cells = (grid[r - first].get("values", [])
                  if r - first < len(grid) else [])
         rec = {}
-        for c in COLUMNS:
+        for c in READ:
             bg = None
             if c in cols and cols[c] - 1 < len(cells):
                 b = (cells[cols[c] - 1].get("effectiveFormat") or {}).get(
@@ -284,18 +322,20 @@ def classroom_key(name: str):
     return (1, "") if not n else (0, n.lower())
 
 
-def render(recs: List[dict], title: str, out: Path) -> Path:
+def render(recs: List[dict], title: str, out: Path,
+           columns: Optional[list] = None) -> Path:
     from PIL import Image, ImageDraw
+    shown = columns or COLUMNS               # this picture's campaign
     f, fh = _font(22), _font(22)
     rh, hh, pad = 40, 64, 14
-    heads = [LABELS.get(c, c) for c in COLUMNS]
+    heads = [LABELS.get(c, c) for c in shown]
     probe = ImageDraw.Draw(Image.new("RGB", (10, 10)))
 
     def w(t):
         return probe.textlength(t, font=f)
 
     widths = []
-    for c, h in zip(COLUMNS, heads):
+    for c, h in zip(shown, heads):
         if c in CHECKBOXES:
             widths.append(max(w(h) + 2 * pad, 90))
         else:
@@ -308,7 +348,7 @@ def render(recs: List[dict], title: str, out: Path) -> Path:
     d.rectangle([0, 0, W, 56], fill=(0, 0, 0))
     d.text((pad, 14), title, font=_font(26), fill="white")
     x = 0
-    for c, h, cw in zip(COLUMNS, heads, widths):
+    for c, h, cw in zip(shown, heads, widths):
         d.rectangle([x, 56, x + cw, 56 + hh], fill=(204, 204, 204),
                     outline=(120, 120, 120))
         d.text((x + cw / 2, 56 + hh / 2), h, font=fh, fill="black",
@@ -321,7 +361,7 @@ def render(recs: List[dict], title: str, out: Path) -> Path:
         if i and (classroom_key(r["Classroom"]["v"])
                   != classroom_key(recs[i - 1]["Classroom"]["v"])):
             rules.append(y)
-        for c, cw in zip(COLUMNS, widths):
+        for c, cw in zip(shown, widths):
             cell = r[c]
             fill, ink = _rgb(cell["bg"]), None
             if c == "Final Status":
@@ -404,31 +444,45 @@ def split(recs: List[dict], lucy_new=()):
 
 def draw_set(recs: List[dict], week: str, stamp: str, clock: str,
              lucy_new=()) -> list:
-    """Render one PNG per non-empty group; returns [(group, count, png)]. An
-    empty group is skipped, never drawn as a blank picture."""
-    made = []
-    for i, (g, rows) in enumerate(split(recs, lucy_new), start=1):
-        if not rows:
-            continue
-        png = render(rows, f"{g} ({len(rows)})  ·  New Starts {week}  ·  {clock}",
-                     SHOT_DIR / f"obcl_{stamp}_{i}.png")
-        made.append((g, len(rows), png))
+    """Render one PNG per non-empty (group, campaign); returns
+    [(group, campaign, count, png)]. AT&T first, then Spectrum, inside each
+    group, each drawn with ITS campaign's boxes only. An empty one is
+    skipped, never drawn as a blank picture."""
+    made, i = [], 0
+    for g, rows in split(recs, lucy_new):
+        for camp in CAMPAIGNS:
+            mine = [r for r in rows if campaign_of(r) == camp]
+            if not mine:
+                continue
+            i += 1
+            png = render(mine, f"{g} — {camp} ({len(mine)})  ·  New Starts "
+                               f"{week}  ·  {clock}",
+                         SHOT_DIR / f"obcl_{stamp}_{i}.png",
+                         columns=columns_for(camp))
+            made.append((g, camp, len(mine), png))
     return made
 
 
-def caption(made, failures=(), alerted: bool = False) -> str:
-    """Megan 2026-09-22 — exactly this shape:
+def caption(made, failures=(), alerted: bool = False,
+            campaigns=("AT&T",)) -> str:
+    """Megan 2026-11-30 — exactly this shape:
         OBCL update
-        ✅ 21 owner submitted          (everyone, Lucy's included)
-        ➡️ 4 New Lucy Owner Submitted  (this pass)
-        ⚠️ 9 waiting on BG / still missing checks
-        ❌ 1 Couldn't owner submit in OV: Jane Doe — confirm box would not tick
-    (count first, then each name with its reason; several are joined by "; ")"""
-    counts = {g: n for g, n, _ in made}
-    lines = [("✅", GROUPS[0], "owner submitted"),
-             ("➡️", GROUPS[1], "New Lucy Owner Submitted"),
-             ("⚠️", GROUPS[2], "waiting on BG / still missing checks")]
-    out = ["OBCL update"] + [f"{e} {counts.get(g, 0)} {t}" for e, g, t in lines]
+        ✅ 11 owner submitted for AT&T
+        ✅ 5 owner submitted for Spectrum
+        ➡️ 6 New Lucy Owner Submitted          (this pass, both campaigns)
+        ⚠️ 47 waiting on BG / still missing checks
+        ❌ 1 need owner submit by hand: Jane Doe
+    One ✅ line per campaign on this week's chart (`campaigns`); a week with
+    no Spectrum class says nothing about Spectrum. (2026-09-22 shape before
+    that: one ✅ line for everyone.)"""
+    def n(group, camp=None):
+        return sum(k for g, c, k, _ in made
+                   if g == group and (camp is None or c == camp))
+    out = ["OBCL update"]
+    out += [f"✅ {n(GROUPS[0], c)} owner submitted for {c}"
+            for c in CAMPAIGNS if c in campaigns]
+    out += [f"➡️ {n(GROUPS[1])} New Lucy Owner Submitted",
+            f"⚠️ {n(GROUPS[2])} waiting on BG / still missing checks"]
     # SHORT (Megan 2026-09-22: "this text is way too long"): count + names only.
     # The reason lives in the alerts channel post, not here.
     if failures:
@@ -450,9 +504,12 @@ def after_pass(ws, values, *, live: bool, text: bool, failures=(),
     ch = this_weeks_chart(values)
     made = draw_set(recs, ch.get("date_text") or ws.title, stamp, clock,
                     lucy_new)
-    names = " ".join(p.name for _, _, p in made)
+    names = " ".join(m[-1].name for m in made)
     if made:  # the caption travels with the pictures, next to the first one
-        made[0][2].with_suffix(".txt").write_text(caption(made, failures, alerted))
+        present = {campaign_of(r) for r in recs}
+        made[0][-1].with_suffix(".txt").write_text(
+            caption(made, failures, alerted,
+                    campaigns=[c for c in CAMPAIGNS if c in present]))
     # A failed submit is part of what changed: fold it into the fingerprint,
     # so a NEW failure sends and the same one repeating next hour doesn't.
     recs = recs + [{"_submit_failures": sorted(failures)}] if failures else recs

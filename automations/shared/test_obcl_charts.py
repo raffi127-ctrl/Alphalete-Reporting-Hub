@@ -128,3 +128,21 @@ def test_end_row_stops_at_the_last_real_row():
     vals += [list(BLANK), list(BLANK)]
     c = oc.find_charts(vals)[0]
     assert c["end_row"] == c["start_row"]
+
+
+def test_short_bg_header_answers_to_the_long_name():
+    # 2026-11-30: the header was shortened to "BG Status" by hand; every
+    # reader asks for "BG Status : Last Checked". Same column, either name.
+    vals = [["11/30/2026"],
+            ["#", "Name", "Last Name", "\nBG Status", "BG Report Uploaded"],
+            ["1", "Ann", "A", "Passed", "FALSE"]]
+    ch = oc.find_charts(vals)[0]
+    assert ch["cols"]["BG Status : Last Checked"] == 4
+    assert oc.column(ch, "BG Status") == 4
+
+
+def test_long_bg_header_is_left_alone():
+    vals = [["11/30/2026"],
+            ["#", "Name", "Last Name", "\nBG Status : Last Checked "],
+            ["1", "Ann", "A", "Passed"]]
+    assert oc.find_charts(vals)[0]["cols"]["BG Status : Last Checked"] == 4

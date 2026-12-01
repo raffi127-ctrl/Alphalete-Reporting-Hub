@@ -53,6 +53,26 @@ def norm(s: str) -> str:
     return re.sub(r"\s+", " ", (s or "")).strip()
 
 
+BG_LABEL = "BG Status : Last Checked"
+
+
+def _alias_bg(cols: Dict[str, int]) -> Dict[str, int]:
+    """Answer to the long BG name when the header says only "BG Status".
+
+    The header was shortened by hand on 2026-11-30 (the live 11.30 tab and
+    LUCY OBCL TEMP both), and every reader asks for the long name -- so the
+    hourly OBCL picture drew a blank BG Status for everybody and the sweep
+    lost its "waiting on BG" yellow, with nothing erroring. Same column,
+    either name; a header that says the long name is left exactly as is."""
+    if BG_LABEL in cols:
+        return cols
+    for head, col in list(cols.items()):
+        if head.lower().startswith("bg status"):
+            cols[BG_LABEL] = col
+            break
+    return cols
+
+
 def is_blank_row(row: List[str]) -> bool:
     return not any((c or "").strip() for c in row)
 
@@ -122,7 +142,8 @@ def find_charts(values: List[List[str]], *, first_label: str = "Name",
             continue
         if is_header_row(row, first_label, last_label):
             close()
-            cols = {norm(c): j + 1 for j, c in enumerate(row) if norm(c)}
+            cols = _alias_bg({norm(c): j + 1 for j, c in enumerate(row)
+                              if norm(c)})
             cur = {"header_row": rownum, "start_row": rownum + 1, "cols": cols,
                    "date_text": pending_date_text}
             last_cols = cols
