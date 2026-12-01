@@ -2256,6 +2256,12 @@ def _state_path(today: dt.date) -> Path:
     return OUT_DIR / f"thread_{today.isoformat()}.json"
 
 
+def thread_header(today: dt.date) -> str:
+    """The parent message that opens the day's thread. Lucy 1 finds the
+    thread by this text to post the owners' tables (owner_weeks.todays_thread_ts)."""
+    return f"NDS Metrics — {today.strftime('%B %d, %Y')}"
+
+
 # Sections that ALSO go out as a text the moment they hit the thread (Carlos
 # 2026-11-14, the churn rolloff shot: "texted every single morning in the B2B
 # leaders text chain and the A-players text chain right after you get it for
@@ -2345,7 +2351,7 @@ def post_thread(artifacts, today, log=print, force: bool = False,
     state = json.loads(sp.read_text()) if sp.exists() else {}
     ts = state.get("ts")
     if not ts:
-        header = f"NDS Metrics — {today.strftime('%B %d, %Y')}"
+        header = thread_header(today)
         ts = client.chat_postMessage(channel=CHANNEL[1], text=header)["ts"]
         contents = "\n".join(f"{emoji} {title}"
                              for _id, emoji, title, _fn in thread_sections())

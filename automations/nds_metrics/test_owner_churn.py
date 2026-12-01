@@ -150,6 +150,7 @@ class Thread(unittest.TestCase):
     def test_churn_summary_goes_in_the_thread(self):
         o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {"0-30 Day": {"act": 5, "disc": 1}}, {}, 9)
         client = mock.Mock()
+        client.conversations_replies.return_value = {"messages": []}   # not in the thread yet
         with mock.patch.object(OC, "read_offices", return_value=([o], [])), \
              mock.patch.object(OC, "tableau_phones", return_value={}), \
              mock.patch.object(OC, "summary_png", return_value="/tmp/c.png"), \
@@ -160,6 +161,59 @@ class Thread(unittest.TestCase):
         kw = client.files_upload_v2.call_args[1]
         self.assertEqual(kw["thread_ts"], "9.9")
         self.assertIn("Wireless Churn", kw["initial_comment"])
+
+
+class ThreadOwners(unittest.TestCase):
+    """Carlos 2026-12-01: "post on the nds metrics thread as well moving
+    forward. also post the churn for me khlail colten jiaro as well" -- the
+    thread's copy has those four, the DM keeps every owner."""
+
+    def _offices(self):
+        return [OC.OfficeChurn(n, "D2D" if n.startswith("Rafael") else "NDS",
+                               {"0-30 Day": {"act": 10, "disc": 1}}, {}, 9)
+                for n in ("Carlos Hidalgo", "Khalil Mansour", "Colten Wright", "Jairo Ruiz",
+                          "Rafael Hidalgo")]
+
+    def _run(self, thread_owners):
+        offices = self._offices()
+        built, events = [], []
+
+        def png(offs, today, out_dir=None, file_name="owner_churn_summary.png"):
+            built.append(([o.label for o in offs], file_name))
+            return "/tmp/" + file_name
+        with mock.patch.object(OC, "read_offices", return_value=(offices, [])), \
+             mock.patch.object(OC, "tableau_phones", return_value={}), \
+             mock.patch.object(OC, "summary_png", side_effect=png), \
+             mock.patch.object(OC, "dm_table",
+                               side_effect=lambda path, *a, **k: events.append(("dm", path))), \
+             mock.patch.object(OC.OW, "post_to_todays_thread",
+                               side_effect=lambda path, cap, ts, today, **k: events.append(
+                                   ("thread", path, ts, k["title"]))):
+            OC.run([o.label for o in offices], dm="U046G04P5LG", log=lambda m: None, today=TODAY,
+                   thread_ts="today", thread_owners=thread_owners)
+        return built, events
+
+    def test_four_in_the_thread_everyone_in_the_dm(self):
+        built, events = self._run(["Carlos Hidalgo", "Khalil Mansour", "Colten Wright", "Jairo Ruiz"])
+        self.assertEqual(built[0][0][-1], "Rafael Hidalgo")                 # the DM's table
+        self.assertEqual(built[1], (["Carlos Hidalgo", "Khalil Mansour", "Colten Wright", "Jairo Ruiz"],
+                                    "owner_churn_thread.png"))
+        self.assertEqual(events, [("dm", "/tmp/owner_churn_summary.png"),
+                                  ("thread", "/tmp/owner_churn_thread.png", "today", OC.THREAD_TITLE)])
+
+    def test_no_thread_owners_posts_the_dm_table(self):
+        built, events = self._run(None)
+        self.assertEqual(len(built), 1)
+        self.assertEqual(events[1][1], "/tmp/owner_churn_summary.png")
+
+    def test_flags(self):
+        with mock.patch.object(OC, "run", return_value=0) as run:
+            OC.entry(["--owner-churn", "Carlos Hidalgo;Rafael Hidalgo", "--dm", "U1", "--thread-ts",
+                      "today", "--thread-owners", "Carlos Hidalgo;Khalil", "Mansour", "--force"])
+        kw = run.call_args[1]
+        self.assertEqual(run.call_args[0][0], ["Carlos Hidalgo", "Rafael Hidalgo"])
+        self.assertEqual((kw["thread_ts"], kw["thread_owners"], kw["force"]),
+                         ("today", ["Carlos Hidalgo", "Khalil Mansour"], True))
 
 
 class Entry(unittest.TestCase):

@@ -33,9 +33,14 @@ rules. Both pulled with a 150-day ORDER-date window so a line activated up to
 120 days ago (the 90 Day bucket) is on it.
 
     lucy rerun nds_metrics_probe --owner-churn "Carlos Hidalgo;Khalil Mansour;Colten Wright;Jairo Ruiz;Rafael Hidalgo" [--dm U046G04P5LG]
+    ... [--thread-ts today [--thread-owners "Carlos Hidalgo;Khalil Mansour;Colten Wright;Jairo Ruiz"]]
 
 Run it on LUCY 1: Lucy 2's Tableau login sees only 5 NDS owners. Nothing is
-sent without --dm, and --dm goes to those Slack ids only.
+sent without --dm or --thread-ts, and --dm goes to those Slack ids only.
+--thread-ts puts the table in the NDS Metrics thread ("today" finds today's
+thread); --thread-owners = only those owners' rows in the thread's copy
+(Carlos 2026-12-01: "also post the churn for me khlail colten jiaro as
+well"), the DM keeps every owner asked for.
 Python 3.9-safe (Lucy runtime).
 """
 from __future__ import annotations
@@ -212,7 +217,8 @@ def cells(total: dict, covered: int = LOOKBACK_DAYS) -> dict:
     return out
 
 
-def summary_png(offices: Sequence[OfficeChurn], today: dt.date, out_dir: Path = OUT_DIR) -> Path:
+def summary_png(offices: Sequence[OfficeChurn], today: dt.date, out_dir: Path = OUT_DIR,
+                file_name: str = "owner_churn_summary.png") -> Path:
     from automations.b2b_metrics.rep_boards import render_table_png
     columns = [b for b, _lo, _hi in BUCKETS]
     rows = [(o.label, "", False, cells(o.total, o.covered)) for o in offices]
@@ -225,7 +231,7 @@ def summary_png(offices: Sequence[OfficeChurn], today: dt.date, out_dir: Path = 
               (" (%s: his office's D2D wireless churn view)" % " & ".join(d2d)) if d2d else "",
               ("; %s: counted off the order log, not on the view" % " & ".join(own)) if own else ""))
     return render_table_png("WIRELESS CHURN — OWNERS (AIRS + BYODS INCLUDED)", sub,
-                            columns, rows, out_dir / "owner_churn_summary.png")
+                            columns, rows, out_dir / file_name)
 
 
 def log_office(o: OfficeChurn, log=print) -> None:
@@ -346,9 +352,16 @@ def tableau_check(offices: Sequence[OfficeChurn], today: dt.date, log=print) -> 
             % (o.label, theirs or "no rows on the view", ours))
 
 
+THREAD_TITLE = "Owners — Wireless Churn (Airs + BYODs)"
+
+
 def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         today: Optional[dt.date] = None, check: bool = False,
-        thread_ts: Optional[str] = None) -> int:
+        thread_ts: Optional[str] = None, thread_owners: Optional[Sequence[str]] = None,
+        force: bool = False) -> int:
+    """`thread_ts` (a ts or "today") = the table also goes in the NDS Metrics
+    thread, after the DM; `thread_owners` = only those owners on the thread's
+    copy (the DM keeps everyone)."""
     import os
     today = today or dt.date.today()
     offices, missing = read_offices(queries, today, log=log)
@@ -362,13 +375,31 @@ def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
     apply_tableau(offices, tableau_phones(offices, today, log=log), log=log)
     path = summary_png(offices, today)
     log("[owner-churn] built %s" % path)
+    if dm:
+        dm_table(path, offices, missing, dm, today, log=log)
+    elif not thread_ts:
+        log("[owner-churn] no --dm: built only, nothing sent")
     if thread_ts:
-        OW.post_to_thread(path, "\U0001F43A *Owners — Wireless Churn (Airs + BYODs)*"
-                          "\nSource: Tableau", thread_ts, log=log)
-    if not dm:
-        if not thread_ts:
-            log("[owner-churn] no --dm: built only, nothing sent")
-        return 0
+        thread_path = path
+        if thread_owners:
+            some = OW.pick(offices, thread_owners)
+            if not some:
+                log("[owner-churn] --thread-owners %s matched nobody -- nothing for the thread"
+                    % "; ".join(thread_owners))
+                return 0
+            if len(some) < len(offices):
+                thread_path = summary_png(some, today, file_name="owner_churn_thread.png")
+                log("[owner-churn] thread copy: %s -> %s"
+                    % (", ".join(o.label for o in some), thread_path))
+        OW.post_to_todays_thread(thread_path, "\U0001F43A *%s*\nSource: Tableau" % THREAD_TITLE,
+                                 thread_ts, today, title=THREAD_TITLE, force=force, log=log)
+    return 0
+
+
+def dm_table(path: Path, offices: Sequence[OfficeChurn], missing: Sequence[str], dm: str,
+             today: dt.date, log=print) -> None:
+    """The table to the Slack ids in `dm` (Carlos)."""
+    import os
     from automations.shared import slack_metrics_post as smp
     as_bot = bool(os.environ.get("SLACK_BOT_TOKEN")) or smp.BOT_TOKEN_PATH.exists()
     if not as_bot:
@@ -381,7 +412,6 @@ def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         smp.dm_user_with_file(path, user=user, file_name=path.name, comment=comment,
                               as_bot=as_bot)
         log("[owner-churn] DM'd the churn summary to %s" % user)
-    return 0
 
 
 def entry(args: Sequence[str]) -> int:
@@ -403,4 +433,6 @@ def entry(args: Sequence[str]) -> int:
         dm = args[j + 1] if j + 1 < len(args) else None
     return run(queries, dm=dm, log=lambda m: print(m, flush=True),
                check="--tableau-check" in args,
-               thread_ts=OW._arg(args, "--thread-ts"))
+               thread_ts=OW._arg(args, "--thread-ts"),
+               thread_owners=OW.names_after(args, "--thread-owners") or None,
+               force="--force" in args)

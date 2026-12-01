@@ -21,19 +21,25 @@ WHOLE office: every rep under the owner, no crew filter.
     activated.
 
 One summary picture first (an office-total row per owner, a column per
-week ending), then one board per owner with a row per rep. Nothing is
-sent without --dm, and --dm sends to those Slack ids only, never a
-channel.
+week ending), then one board per owner with a row per rep. The last
+SUMMARY_WEEKS (6) weeks, the newest week on the far LEFT (Carlos
+2026-12-01). Nothing is sent without --dm or --thread-ts: --dm sends to
+those Slack ids only; --thread-ts puts the summary in the NDS Metrics
+thread ("today" finds today's thread in #alphalete-gp-sales; Carlos
+2026-12-01: "post on the nds metrics thread as well moving forward").
 
     lucy rerun nds_metrics_probe --owner-weeks "Khalil Mansour;Colten Wright;Jairo Ruiz;Rafael Hidalgo"
     lucy rerun nds_metrics_probe --owner-weeks "..." --dm U046G04P5LG
+    lucy rerun nds_metrics_probe --owner-weeks "..." --summary-only --thread-ts today
 Python 3.9-safe (Lucy runtime).
 """
 from __future__ import annotations
 
 import collections
 import datetime as dt
+import json
 import re
+import time
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -41,6 +47,18 @@ from automations.nds_metrics import activation_by_week as AW
 from automations.nds_metrics.run import OUT_DIR, Cols, _c
 
 LOOKBACK_DAYS = 60          # both pulls' windows (run.pull / fiber_metrics.pull)
+# Carlos 2026-12-01: "the activation report by WE can you make it the last 6
+# weeks of activations instead. make the most recent week on the far left"
+# ("moving forward"). The owners' boards only: the crew's own two boards in
+# the NDS Metrics thread keep activation_by_week.WEEKS. 6 weeks + the one in
+# progress = at most 49 days, inside the 60-day pulls.
+SUMMARY_WEEKS = 6
+# --thread-ts today: today's NDS Metrics thread opens ~7am on Lucy 2; the
+# owners' tables are built on Lucy 1 from 9:00. A late thread is waited for
+# this long, looked for every THREAD_POLL_S, then the post is skipped (the
+# DM has already gone).
+THREAD_WAIT_S = 1800
+THREAD_POLL_S = 300
 
 
 def _tokens(s: str) -> List[str]:
@@ -163,7 +181,8 @@ def read_offices(queries: Sequence[str], today: dt.date, log=print,
             % (q, owner_name(hit[0]), len(rows),
                _counts(ncols, rows, "product type (broken out)", "product type"),
                _counts(ncols, rows, "dtr status", "spe.status")))
-        weeks, data = AW.aggregate_tableau(ncols, rows, today, since=since)
+        weeks, data = AW.aggregate_tableau(ncols, rows, today, weeks=SUMMARY_WEEKS,
+                                           since=since)
         found[q] = Office(q, _label(q, hit[0]), "NDS", weeks, data, n_pulled)
     fallback = [q for q in missing]
     missing = []
@@ -190,7 +209,8 @@ def read_offices(queries: Sequence[str], today: dt.date, log=print,
                 % (q, owner_name(hit[0]), len(rows),
                    _counts(dcols, rows, "product type (broken out)", "product type", "product"),
                    _counts(dcols, rows, "dtr status", "spe.status")))
-            weeks, data = AW.aggregate_tableau(dcols, rows, today, since=since)
+            weeks, data = AW.aggregate_tableau(dcols, rows, today, weeks=SUMMARY_WEEKS,
+                                               since=since)
             found[q] = Office(q, _label(q, hit[0]), "D2D", weeks, data, d_pulled)
     for q in missing:
         log("[owner-weeks] %r: NOT FOUND on either export -- left off" % q)
@@ -206,8 +226,8 @@ def _sub(o: Office, today: dt.date) -> str:
             "his own AT&T codes, no NDS code; fiber / video lines left out")
     return ("%s's whole office — %s (of the sales made each Mon–Sun week: "
             "activated/sold %s; activated = Posted or Disconnected; cancels count as sold; "
-            "* = week in progress; export pulled %s)"
-            % (o.label, today.strftime("%B %d, %Y"), what,
+            "* = week in progress; last %d weeks, newest on the left; export pulled %s)"
+            % (o.label, today.strftime("%B %d, %Y"), what, SUMMARY_WEEKS,
                o.pulled_at.strftime("%m/%d %H:%M") if o.pulled_at else "n/a"))
 
 
@@ -220,14 +240,21 @@ def board_name(o: Office) -> str:
 def owner_png(o: Office, today: dt.date, out_dir: Path = OUT_DIR) -> Path:
     slug = re.sub(r"[^a-z0-9]+", "_", o.label.lower()).strip("_")
     out = out_dir / ("owner_weeks_%s.png" % slug)
-    return AW.render(o.weeks, o.data, out, today=today,
+    return AW.render(newest_first(o.weeks), o.data, out, today=today,
                      title="%s — %s" % (o.label.upper(), board_name(o).upper()),
                      sub=_sub(o, today), total_label="Office Total",
                      active_reps_only=True)
 
 
-def summary_weeks(offices: Sequence[Office], weeks: int = AW.WEEKS) -> List[dt.date]:
-    return sorted({we for o in offices for we in o.weeks})[-weeks:]
+def newest_first(weeks) -> List[dt.date]:
+    """Week endings newest first: the column order of every owners' board
+    (Carlos 2026-12-01: "make the most recent week on the far left")."""
+    return sorted(weeks, reverse=True)
+
+
+def summary_weeks(offices: Sequence[Office], weeks: int = SUMMARY_WEEKS) -> List[dt.date]:
+    """The last `weeks` week endings any office has, NEWEST FIRST."""
+    return newest_first({we for o in offices for we in o.weeks})[:weeks]
 
 
 def summary_png(offices: Sequence[Office], today: dt.date, out_dir: Path = OUT_DIR) -> Path:
@@ -245,10 +272,11 @@ def summary_png(offices: Sequence[Office], today: dt.date, out_dir: Path = OUT_D
     d2d = [o.label.split()[0] for o in offices if o.campaign != "NDS"]
     sub = ("Whole offices — %s (of the sales made each Mon–Sun week: activated/sold "
            "wireless lines + rate off Tableau's NDS-SN order log%s; activated = Posted or "
-           "Disconnected; cancels count as sold; * = week in progress)"
+           "Disconnected; cancels count as sold; * = week in progress; last %d weeks, "
+           "newest on the left)"
            % (today.strftime("%B %d, %Y"),
               ("; %s's off the D2D order log (his own AT&T codes)" % " & ".join(d2d))
-              if d2d else ""))
+              if d2d else "", len(weeks)))
     return render_table_png("ACTIVATION RATE BY WEEK ENDING — OWNERS", sub, columns,
                             rows, out_dir / "owner_weeks_summary.png")
 
@@ -264,20 +292,131 @@ def log_office(o: Office, today: dt.date, log=print) -> None:
 
 # ------------------------------------------------------------------ main ----
 
+def todays_thread_ts(today: dt.date, *, client=None, wait_s: int = THREAD_WAIT_S,
+                     poll_s: int = THREAD_POLL_S, log=print, sleep=time.sleep
+                     ) -> Optional[str]:
+    """Today's NDS Metrics thread: the newest top-level message in
+    #alphalete-gp-sales whose text is run.thread_header(today). Read off the
+    channel, not Lucy 2's thread_<date>.json: the owners' tables are built
+    on Lucy 1, which never has that file (its own copy, if a test run ever
+    left one, is the fallback when the channel can't be read). Waits up to
+    `wait_s` for a thread that opens late; None = no thread today."""
+    from automations.nds_metrics import run as R
+    from automations.nds_metrics import tracker_copy as TC
+    header = R.thread_header(today)
+    deadline = time.time() + max(0, wait_s)
+    while True:
+        try:
+            if client is None:
+                from automations.shared import slack_metrics_post as smp
+                client = smp._client()
+            hits = [m for m in TC._history(client, R.CHANNEL[1], today)
+                    if TC._unescape(m.get("text")).strip().startswith(header)
+                    # a parent, not a reply sent back to the channel
+                    and m.get("thread_ts", m.get("ts")) == m.get("ts")]
+        except Exception as e:  # noqa: BLE001
+            log("[owner] could not read %s for today's thread (%s: %s)"
+                % (R.CHANNEL[0], type(e).__name__, str(e)[:160]))
+            sp = R._state_path(today)
+            try:
+                return (json.loads(sp.read_text()).get("ts") or None) if sp.exists() else None
+            except (OSError, ValueError):
+                return None
+        if hits:
+            ts = max(hits, key=lambda m: float(m.get("ts") or 0))["ts"]
+            log("[owner] today's NDS Metrics thread: %s" % ts)
+            return ts
+        if time.time() + poll_s > deadline:
+            log("[owner] no '%s' thread in %s" % (header, R.CHANNEL[0]))
+            return None
+        log("[owner] '%s' not posted yet -- looking again in %ds" % (header, poll_s))
+        sleep(poll_s)
+
+
+def resolve_thread_ts(thread_ts: Optional[str], today: dt.date, log=print,
+                      **kw) -> Optional[str]:
+    """--thread-ts as given: a ts, or "today" = today's NDS Metrics thread."""
+    if thread_ts and thread_ts.strip().lower() == "today":
+        return todays_thread_ts(today, log=log, **kw)
+    return thread_ts
+
+
+def in_thread(client, channel: str, thread_ts: str, title: str, file_name: str) -> bool:
+    """Is this table already a reply in the thread? Its caption names the
+    title in bold, or -- an upload's text can come back empty -- its file
+    name does (nds_metrics.run.reply_is_section's rule)."""
+    from automations.nds_metrics.tracker_copy import _unescape
+    resp = client.conversations_replies(channel=channel, ts=thread_ts, limit=200)
+    for m in resp.get("messages", []) or []:
+        if m.get("ts") == thread_ts:
+            continue
+        if ("*%s*" % title) in _unescape(m.get("text")):
+            return True
+        if any((f.get("name") or "") == file_name for f in (m.get("files") or [])):
+            return True
+    return False
+
+
 def post_to_thread(path, comment: str, thread_ts: str, log=print,
-                   channel: Optional[str] = None) -> None:
+                   channel: Optional[str] = None, *, title: Optional[str] = None,
+                   force: bool = False) -> bool:
     """One picture as a reply in a thread of #alphalete-gp-sales (the NDS
     Metrics thread) from the metrics token -- the token that thread is
     posted with (nds_metrics.run.post_thread), so it reads as one poster.
     Carlos 2026-11-23: "Send the churn and activation of totals on the nDS
-    metrics thread"."""
+    metrics thread"; 2026-12-01: every day ("moving forward"). With `title`
+    a table already in the thread is not posted again (a rerun of the 9:00
+    job) unless `force`. -> posted?"""
     from automations.nds_metrics.run import CHANNEL
     from automations.shared import slack_metrics_post as smp
     client = smp._client()
-    client.files_upload_v2(channel=channel or CHANNEL[1], thread_ts=thread_ts,
+    channel = channel or CHANNEL[1]
+    if title and not force and in_thread(client, channel, thread_ts, title, Path(path).name):
+        log("[owner] %s is already in thread %s -- not posted again (--force re-posts)"
+            % (title, thread_ts))
+        return False
+    client.files_upload_v2(channel=channel, thread_ts=thread_ts,
                            initial_comment=comment,
                            file_uploads=[{"file": str(path), "filename": Path(path).name}])
     log("[owner] posted %s in thread %s" % (Path(path).name, thread_ts))
+    return True
+
+
+def post_to_todays_thread(path, comment: str, thread_ts: str, today: dt.date, *,
+                          title: str, force: bool = False, log=print) -> bool:
+    """post_to_thread after resolving --thread-ts ("today" = find it). No
+    thread -> logged, nothing posted, never raises past a Slack error."""
+    ts = resolve_thread_ts(thread_ts, today, log=log)
+    if not ts:
+        log("[owner] %s: no NDS Metrics thread to post in -- skipped" % title)
+        return False
+    return post_to_thread(path, comment, ts, log=log, title=title, force=force)
+
+
+def names_after(args: Sequence[str], flag: str) -> List[str]:
+    """The owner names after `flag`: every word up to the next flag, split on
+    ';' or ',' -- so a quoted "Khalil Mansour;Colten Wright" and the queue's
+    unquoted words read the same."""
+    args = list(args)
+    if flag not in args:
+        return []
+    words = []
+    for a in args[args.index(flag) + 1:]:
+        if a.startswith("--"):
+            break
+        words.append(a.strip("'\""))
+    return [q.strip() for q in re.split(r"[;,]", " ".join(words)) if q.strip()]
+
+
+def pick(offices: Sequence, names: Sequence[str]) -> list:
+    """The offices whose label is one of `names` (case-insensitive; a
+    one-word name matches the first name), in the offices' own order."""
+    want = [n.strip().lower() for n in names if n and n.strip()]
+
+    def hit(label: str) -> bool:
+        lab = label.strip().lower()
+        return any(lab == w or (" " not in w and lab.split()[:1] == [w]) for w in want)
+    return [o for o in offices if hit(o.label)]
 
 
 def _arg(args: Sequence[str], flag: str) -> Optional[str]:
@@ -287,11 +426,16 @@ def _arg(args: Sequence[str], flag: str) -> Optional[str]:
     return args[j + 1] if j + 1 < len(args) else None
 
 
+THREAD_TITLE = "Owners — Activation Rate by Week Ending"
+
+
 def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         today: Optional[dt.date] = None, summary_only: bool = False,
-        thread_ts: Optional[str] = None) -> int:
+        thread_ts: Optional[str] = None, force: bool = False) -> int:
     """`summary_only` = build + send just the owners summary (Carlos
-    2026-11-23, on the summary: "I like this one. Add me to it")."""
+    2026-11-23, on the summary: "I like this one. Add me to it").
+    `thread_ts` (a ts or "today") = the summary also goes in the NDS
+    Metrics thread, after the DM so a late thread never holds the DM up."""
     today = today or dt.date.today()
     offices, missing = read_offices(queries, today, log=log)
     if not offices:
@@ -307,13 +451,18 @@ def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         shots.append((o.label, owner_png(o, today)))
     for name, path in shots:
         log("[owner-weeks] built %s -> %s" % (name, path))
+    if dm:
+        dm_shots(shots, offices, missing, dm, today, log=log)
+    elif not thread_ts:
+        log("[owner-weeks] no --dm: built only, nothing sent")
     if thread_ts:
-        post_to_thread(shots[0][1], "\U0001F4C6 *Owners — Activation Rate by Week Ending*"
-                       "\nSource: Tableau", thread_ts, log=log)
-    if not dm:
-        if not thread_ts:
-            log("[owner-weeks] no --dm: built only, nothing sent")
-        return 0
+        post_to_todays_thread(shots[0][1], "\U0001F4C6 *%s*\nSource: Tableau" % THREAD_TITLE,
+                              thread_ts, today, title=THREAD_TITLE, force=force, log=log)
+    return 0
+
+
+def dm_shots(shots, offices, missing, dm: str, today: dt.date, log=print) -> None:
+    """The pictures to the Slack ids in `dm` (Carlos), one DM each."""
     import os
     from automations.shared import slack_metrics_post as smp
     # Lucy 1 (the machine whose Tableau sees every owner) has no 'Lucy' bot
@@ -337,7 +486,6 @@ def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
             smp.dm_user_with_file(Path(path), user=user, file_name=Path(path).name,
                                   comment=comment, as_bot=as_bot)
         log("[owner-weeks] DM'd %s to %s" % (name, dm))
-    return 0
 
 
 def entry(args: Sequence[str]) -> int:
@@ -360,4 +508,4 @@ def entry(args: Sequence[str]) -> int:
         dm = args[j + 1] if j + 1 < len(args) else None
     return run(queries, dm=dm, log=lambda m: print(m, flush=True),
                summary_only="--summary-only" in args,
-               thread_ts=_arg(args, "--thread-ts"))
+               thread_ts=_arg(args, "--thread-ts"), force="--force" in args)

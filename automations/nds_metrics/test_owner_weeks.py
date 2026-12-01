@@ -120,7 +120,7 @@ class Board(unittest.TestCase):
                         lambda title, sub, columns, rows, out: got.update(
                             rows=rows, columns=columns) or out):
             OW.summary_png([o1, o2], TODAY, out_dir=mock.MagicMock())
-        self.assertEqual(got["columns"], ["WE 11/15", "WE 11/22"])
+        self.assertEqual(got["columns"], ["WE 11/22", "WE 11/15"])        # newest on the left
         self.assertEqual([r[0] for r in got["rows"]], ["Khalil Mansour", "Rafael Hidalgo"])
         self.assertEqual(got["rows"][0][3]["WE 11/22"]["rate"], "75.0%")
 
@@ -230,6 +230,7 @@ class Thread(unittest.TestCase):
         o = OW.Office("Carlos Hidalgo", "Carlos Hidalgo", "NDS", [dt.date(2026, 11, 22)],
                       {AW.TOTAL: {dt.date(2026, 11, 22): collections.Counter(lines=4, activated=3)}})
         client = mock.Mock()
+        client.conversations_replies.return_value = {"messages": []}   # not in the thread yet
         with mock.patch.object(OW, "read_offices", return_value=([o], [])), \
              mock.patch.object(OW, "summary_png", return_value="/tmp/s.png"), \
              mock.patch.object(OW, "owner_png") as board, \
@@ -248,6 +249,182 @@ class Thread(unittest.TestCase):
             OW.entry(["--owner-weeks", "Carlos Hidalgo", "--summary-only", "--thread-ts", "1.2"])
         self.assertEqual(run.call_args[1]["thread_ts"], "1.2")
         self.assertIsNone(run.call_args[1]["dm"])
+
+
+class SixWeeksNewestLeft(unittest.TestCase):
+    """Carlos 2026-12-01: "the activation report by WE can you make it the last
+    6 weeks of activations instead. make the most recent week on the far left"."""
+
+    WEEKS = [dt.date(2026, 10, 11) + dt.timedelta(days=7 * i) for i in range(8)]   # 10/11 .. 11/29
+
+    def _office(self, label, weeks):
+        import collections
+        return OW.Office(label, label, "NDS", list(weeks),
+                         {AW.TOTAL: {we: collections.Counter(lines=4, activated=2) for we in weeks}})
+
+    def test_six_weeks_newest_first(self):
+        got = OW.summary_weeks([self._office("A", self.WEEKS[:7]), self._office("B", self.WEEKS[3:])])
+        self.assertEqual(got, sorted(self.WEEKS, reverse=True)[:6])
+        self.assertEqual(got[0], dt.date(2026, 11, 29))
+        self.assertEqual(len(got), OW.SUMMARY_WEEKS)
+
+    def test_summary_columns_newest_on_the_left(self):
+        got = {}
+        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png",
+                        lambda title, sub, columns, rows, out: got.update(
+                            columns=columns, sub=sub) or out):
+            OW.summary_png([self._office("Khalil Mansour", self.WEEKS)], dt.date(2026, 12, 1),
+                           out_dir=mock.MagicMock())
+        self.assertEqual(got["columns"], ["WE 11/29", "WE 11/22", "WE 11/15", "WE 11/8",
+                                          "WE 11/1", "WE 10/25"])
+        self.assertIn("last 6 weeks, newest on the left", got["sub"])
+
+    def test_in_progress_week_is_the_far_left_column(self):
+        weeks = self.WEEKS[2:] + [dt.date(2026, 12, 6)]
+        got = {}
+        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png",
+                        lambda title, sub, columns, rows, out: got.update(columns=columns) or out):
+            OW.summary_png([self._office("Jairo Ruiz", weeks)], dt.date(2026, 12, 1),
+                           out_dir=mock.MagicMock())
+        self.assertEqual(got["columns"][0], "WE 12/6*")
+        self.assertEqual(len(got["columns"]), 6)
+
+    def test_each_office_is_read_six_weeks_deep(self):
+        import tempfile
+        from pathlib import Path
+        seen = []
+        real = AW.aggregate_tableau
+
+        def spy(*a, **k):
+            seen.append(k.get("weeks"))
+            return real(*a, **k)
+        with tempfile.TemporaryDirectory() as td:
+            n = Path(td, "nds.csv")
+            n.write_text("x")
+            with mock.patch("automations.office_metrics.nds_orderlog._read_csv",
+                            return_value=export()), \
+                 mock.patch.object(AW, "aggregate_tableau", side_effect=spy):
+                OW.read_offices(["Khalil Mansour"], TODAY, log=lambda m: None, nds_path=n)
+        self.assertEqual(seen, [6])
+
+    def test_owner_board_newest_first_too(self):
+        o = self._office("Colten Wright", self.WEEKS)
+        with mock.patch.object(AW, "render", return_value="x") as render:
+            OW.owner_png(o, dt.date(2026, 12, 1), out_dir=mock.MagicMock())
+        self.assertEqual(render.call_args[0][0][0], dt.date(2026, 11, 29))
+
+    def test_crews_own_boards_keep_five(self):
+        self.assertEqual(AW.WEEKS, 5)
+
+
+class TodaysThread(unittest.TestCase):
+    """Carlos 2026-12-01: "post on the nds metrics thread as well moving
+    forward" -- the 9:00 job on Lucy 1 finds that day's thread itself."""
+
+    DAY = dt.date(2026, 12, 1)
+    HEADER = "NDS Metrics — December 01, 2026"
+
+    def _client(self, pages):
+        c = mock.Mock()
+        c.conversations_history.side_effect = [{"messages": p} for p in pages]
+        return c
+
+    def test_header_matches_the_thread_nds_metrics_opens(self):
+        from automations.nds_metrics import run as R
+        self.assertEqual(R.thread_header(self.DAY), self.HEADER)
+
+    def test_finds_the_parent_in_the_channel(self):
+        c = self._client([[{"ts": "9.1", "text": "Week Tables"},
+                           {"ts": "7.5", "text": self.HEADER, "thread_ts": "7.5"},
+                           {"ts": "8.2", "text": self.HEADER, "thread_ts": "7.5"}]])  # a reply sent to the channel
+        ts = OW.todays_thread_ts(self.DAY, client=c, wait_s=0, log=lambda m: None)
+        self.assertEqual(ts, "7.5")
+        self.assertEqual(c.conversations_history.call_args[1]["channel"], "C07J46MQNUX")
+
+    def test_waits_for_a_late_thread(self):
+        c = self._client([[], [{"ts": "7.5", "text": self.HEADER}]])
+        naps = []
+        ts = OW.todays_thread_ts(self.DAY, client=c, wait_s=1800, poll_s=300,
+                                 log=lambda m: None, sleep=naps.append)
+        self.assertEqual((ts, naps), ("7.5", [300]))
+
+    def test_no_thread_gives_up(self):
+        c = mock.Mock()
+        c.conversations_history.return_value = {"messages": []}
+        with mock.patch("time.time", side_effect=[0, 0, 300, 600]):
+            ts = OW.todays_thread_ts(self.DAY, client=c, wait_s=600, poll_s=300,
+                                     log=lambda m: None, sleep=lambda s: None)
+        self.assertIsNone(ts)
+
+    def test_a_literal_ts_is_used_as_is(self):
+        with mock.patch.object(OW, "todays_thread_ts") as find:
+            self.assertEqual(OW.resolve_thread_ts("1795440292.801759", self.DAY), "1795440292.801759")
+        find.assert_not_called()
+
+    def _post(self, replies, force=False):
+        client = mock.Mock()
+        client.conversations_replies.return_value = {"messages": [{"ts": "7.5"}] + replies}
+        with mock.patch("automations.shared.slack_metrics_post._client", return_value=client):
+            posted = OW.post_to_thread("/x/owner_weeks_summary.png", "cap", "7.5",
+                                       log=lambda m: None, title=OW.THREAD_TITLE, force=force)
+        return posted, client
+
+    def test_posts_once(self):
+        posted, client = self._post([{"ts": "7.6", "text": ":spiral_calendar_pad: *Owners — Activation "
+                                                          "Rate by Week Ending*\nSource: Tableau"}])
+        self.assertFalse(posted)
+        client.files_upload_v2.assert_not_called()
+        posted, client = self._post([{"ts": "7.6", "text": "", "files": [{"name": "owner_weeks_summary.png"}]}])
+        self.assertFalse(posted)
+        posted, client = self._post([{"ts": "7.6", "text": "*NDS Activation Rate by Week Ending (Tableau)*"}])
+        self.assertTrue(posted)
+        posted, client = self._post([{"ts": "7.6", "files": [{"name": "owner_weeks_summary.png"}]}], force=True)
+        self.assertTrue(posted)
+
+    def test_dm_first_then_the_thread(self):
+        import collections
+        o = OW.Office("Carlos Hidalgo", "Carlos Hidalgo", "NDS", [dt.date(2026, 11, 29)],
+                      {AW.TOTAL: {dt.date(2026, 11, 29): collections.Counter(lines=4, activated=3)}})
+        order = []
+        with mock.patch.object(OW, "read_offices", return_value=([o], [])), \
+             mock.patch.object(OW, "summary_png", return_value="/tmp/s.png"), \
+             mock.patch.object(OW, "dm_shots", side_effect=lambda *a, **k: order.append("dm")), \
+             mock.patch.object(OW, "post_to_todays_thread",
+                               side_effect=lambda *a, **k: order.append(("thread", a[2], k["title"]))):
+            OW.run(["Carlos Hidalgo"], dm="U046G04P5LG", log=lambda m: None, today=self.DAY,
+                   summary_only=True, thread_ts="today")
+        self.assertEqual(order, ["dm", ("thread", "today", OW.THREAD_TITLE)])
+
+    def test_no_thread_still_dms_and_exits_clean(self):
+        import collections
+        o = OW.Office("Carlos Hidalgo", "Carlos Hidalgo", "NDS", [dt.date(2026, 11, 29)],
+                      {AW.TOTAL: {dt.date(2026, 11, 29): collections.Counter(lines=4, activated=3)}})
+        with mock.patch.object(OW, "read_offices", return_value=([o], [])), \
+             mock.patch.object(OW, "summary_png", return_value="/tmp/s.png"), \
+             mock.patch.object(OW, "dm_shots") as dm, \
+             mock.patch.object(OW, "todays_thread_ts", return_value=None), \
+             mock.patch.object(OW, "post_to_thread") as post:
+            rc = OW.run(["Carlos Hidalgo"], dm="U1", log=lambda m: None, today=self.DAY,
+                        summary_only=True, thread_ts="today")
+        self.assertEqual(rc, 0)
+        dm.assert_called_once()
+        post.assert_not_called()
+
+    def test_flags(self):
+        with mock.patch.object(OW, "run", return_value=0) as run:
+            OW.entry(["--owner-weeks", "Carlos Hidalgo", "--summary-only", "--dm", "U1",
+                      "--thread-ts", "today", "--force"])
+        self.assertEqual(run.call_args[1]["thread_ts"], "today")
+        self.assertTrue(run.call_args[1]["force"])
+
+    def test_names_after_and_pick(self):
+        args = ["--owner-churn", "X", "--thread-owners", "Carlos", "Hidalgo;Khalil", "Mansour;jairo", "--dm", "U1"]
+        self.assertEqual(OW.names_after(args, "--thread-owners"),
+                         ["Carlos Hidalgo", "Khalil Mansour", "jairo"])
+        offs = [mock.Mock(label=n) for n in ("Carlos Hidalgo", "Khalil Mansour", "Colten Wright",
+                                             "Jairo Ruiz", "Rafael Hidalgo")]
+        self.assertEqual([o.label for o in OW.pick(offs, OW.names_after(args, "--thread-owners"))],
+                         ["Carlos Hidalgo", "Khalil Mansour", "Jairo Ruiz"])
 
 
 class Entry(unittest.TestCase):
