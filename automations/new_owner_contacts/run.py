@@ -271,6 +271,9 @@ def _parse_date(s: str) -> Optional[dt.date]:
     return None
 
 
+ORDER_DATE_HEADERS = ("sp.order date (copy)", "sp.order date", "order date")
+
+
 def first_orders(text: str, owner_headers=("Owner Name",),
                  owner_prefix: bool = False) -> Dict[str, dt.date]:
     """{normalized owner: earliest order date} from an order-log export.
@@ -286,7 +289,15 @@ def first_orders(text: str, owner_headers=("Owner Name",),
     oi = next((i for i, h in enumerate(head) if h in want), None)
     if oi is None and owner_prefix:
         oi = next((i for i, h in enumerate(head) if h.startswith("owner")), None)
-    di = next((i for i, h in enumerate(head) if "order date" in h), None)
+    # The ORDER date, by exact label first. The NDS .csv export lists headers
+    # alphabetically, so a bare "contains 'order date'" landed on 'Order date
+    # to Install Date Days' (a day count, index 14) ahead of 'sp.Order Date
+    # (copy)' (24): '5' never parses, every NDS first sale fell back to TODAY,
+    # and a late-watched owner who'd sold for weeks read as fresh news.
+    di = next((head.index(w) for w in ORDER_DATE_HEADERS if w in head), None)
+    if di is None:
+        di = next((i for i, h in enumerate(head)
+                   if "order date" in h and "days" not in h), None)
     if oi is None:
         raise ValueError(f"order log has no owner column: {rows[0][:6]}")
     out: Dict[str, dt.date] = {}

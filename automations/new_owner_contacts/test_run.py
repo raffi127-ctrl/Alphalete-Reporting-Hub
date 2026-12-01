@@ -95,6 +95,17 @@ class OrdersTest(unittest.TestCase):
         got = R.first_orders(text, ("Owner & Office", "Owner Name"), owner_prefix=True)
         self.assertEqual(got, {"jane doe": dt.date(2026, 10, 20)})
 
+    def test_nds_alphabetical_header_reads_the_real_order_date(self):
+        # The real NDS .csv lists headers A-Z: 'Order date to Install Date
+        # Days' (a day count) comes BEFORE 'sp.Order Date (copy)'. Reading the
+        # day count gave every NDS first sale TODAY's date.
+        text = ('Customer Name,Order date to Install Date Days,Owner & Office,'
+                'Rep,sp.Order Date (copy)\n'
+                'C1,5,"JANE DOE\n[Tampa, FL]",R1,11/02/2026\n'
+                'C2,9,"JANE DOE\n[Tampa, FL]",R2,11/05/2026\n')
+        got = R.first_orders(text, ("Owner & Office", "Owner Name"), owner_prefix=True)
+        self.assertEqual(got, {"jane doe": dt.date(2026, 11, 2)})
+
     def test_no_owner_column_raises(self):
         with self.assertRaises(ValueError):
             R.first_orders("Rep\tOrder Date\nA\t10/1/2026\n")
