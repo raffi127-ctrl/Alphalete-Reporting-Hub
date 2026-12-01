@@ -760,6 +760,26 @@ def _launch_persistent(p, user_data_dir, *, headless: bool, label: str,
             except Exception as e:
                 last = e
                 if _is_profile_in_use(e) and attempt < retries - 1:
+                    # WE HOLD THE LOCK AND CHROME STILL SAYS "IN USE" -> ORPHAN.
+                    #
+                    # `_clear_orphan_holder` only ran while QUEUING for the lock,
+                    # which is the case where a live sibling has it. The case
+                    # that killed Omar's and Algemar's Daily Update on
+                    # 2026-11-30 is the other one: the lock was FREE (taken
+                    # first try, no wait message in the log) and Chrome refused
+                    # anyway, because a Chrome orphaned by an earlier run still
+                    # held the profile. Nothing in the retry path looked for it,
+                    # so all four attempts were spent waiting 8s for something
+                    # that never lets go -- and patchright's own "kill EPERM"
+                    # in that log is why these orphans survive at all.
+                    #
+                    # Holding the lock is what makes this safe: no sibling can
+                    # legitimately be in the profile, so a Chrome that is must
+                    # be dead wood. Orphans only (PPID 1, exact profile name) --
+                    # the clearer still refuses to touch a live sibling.
+                    if lock_fd is not None and _clear_orphan_holder(
+                            user_data_dir, verbose=verbose, label=label):
+                        continue            # retry at once; no need to wait
                     if verbose:
                         print(f"[{label}] browser profile is in use by another run "
                               f"— waiting {_LAUNCH_WAIT_S:.0f}s then retrying "

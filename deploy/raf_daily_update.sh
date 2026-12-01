@@ -44,7 +44,12 @@ try:
     from automations.day_orchestrator import notify
     from automations.day_orchestrator.registry import load_config
     log, rid, name = sys.argv[1:4]
-    tail = Path(log).read_text().splitlines()[-15:]
+    # The real error, not the last 15 lines. On a browser run those are
+    # always patchright teardown + Python end-of-life warnings, which is
+    # exactly what the 2026-11-30 Omar/Algemar alerts carried instead of the
+    # traceback sitting 40 lines above them.
+    from automations.shared import log_excerpt
+    tail = log_excerpt.from_file(log, limit=25)
     notify.post_alert(f":rotating_light: *{name}* failed",
                       ["```"] + tail + ["```",
                        f'Re-run: `lucy rerun {rid} --machine "Lucy 2"`'],
@@ -86,7 +91,8 @@ from pathlib import Path
 try:
     from automations.day_orchestrator import notify
     from automations.day_orchestrator.registry import load_config
-    tail = Path(sys.argv[1]).read_text().splitlines()[-15:]
+    from automations.shared import log_excerpt
+    tail = log_excerpt.from_file(sys.argv[1], limit=25)
     notify.post_alert(
         ":rotating_light: *Raf Daily Update · Showed To Day 1* failed",
         ["```"] + tail + ["```",
