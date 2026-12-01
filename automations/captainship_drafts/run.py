@@ -301,6 +301,46 @@ def _send_reviewed(selected, today: dt.date, *, to_override=None,
                 logfn(f"  ⚠ {blk.key}: the reviewed PDF carries no fingerprint "
                       f"(built before this check existed) — sending unverified")
 
+    # GUARD 3 — nobody who joined the captainship TODAY is left out (Eve
+    # 2026-12-01: "ese mail se tiene que rearmar con esa persona, sino no se
+    # envia sin ella ese dia"; Rafael's went out at 08:06 CT without Vincent
+    # Dodson, whose ✅ line had gone up at 07:42). Refuses a captain whose ✅
+    # line from today is still unticked, or whose draft is older than a row
+    # added today. The auto-check (review_gate.newcomer_check) is what applies
+    # the ✅, tops the numbers off and rebuilds; this is the last lock, so a
+    # human ✅ or a hand-run --send-reviewed can't slip past it either.
+    # Sample sends (--to) are exempt. Fails OPEN on a read error.
+    if not to_override:
+        try:
+            from automations.new_owners import bank, captain_gate as _G
+            _entries = bank.log_entries(bank.open_log(
+                bank.open_by_key(bank.SHEET_ID), logfn=lambda *_: None))
+        except Exception as e:  # noqa: BLE001
+            _entries = None
+            logfn(f"  ⚠ could not read who joined a captainship today "
+                  f"({type(e).__name__}: {str(e)[:80]}) — not checked")
+        if _entries is not None:
+            keep = []
+            for captain in selected:
+                j = _G.joins_today(captain.key, today, entries=_entries)
+                eml = _preview_eml(captain, today)
+                built = eml.stat().st_mtime if eml.exists() else None
+                late = [n for n, at in j["added"]
+                        if at is not None and built is not None
+                        and built < at.timestamp()]
+                if j["pending"] or late:
+                    failures += 1
+                    who = ", ".join(j["pending"] or late)
+                    logfn(f"  ✗ REFUSING TO SEND {captain.key}: {who} joined "
+                          f"this captainship today and "
+                          + ("the ✅ is still missing" if j["pending"] else
+                             "this draft was built before they were added")
+                          + " — the auto-check rebuilds it with them and "
+                            "sends it.")
+                    continue
+                keep.append(captain)
+            selected = keep
+
     # One SMTP login for the whole set (see mailer.py for why SMTP and not the
     # Gmail API). Opened lazily, so a run where every preview is missing never
     # touches the network.

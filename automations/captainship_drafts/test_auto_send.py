@@ -348,6 +348,9 @@ class TestGateFlow(Base):
                 ("upload_pdf", lambda *_a, **_k: "http://link"),
                 ("eml_digest", lambda *_a, **_k: "d"),
                 ("preview_htmls", lambda *_a, **_k: [("x", "y")]),
+                # Reads the REAL New Owners Log and can apply ✅ lines to the
+                # real board — never from a test.
+                ("newcomer_check", lambda *_a, **_k: ({}, {})),
                 ("send_reviewed", send_reviewed)):
             p = mock.patch.object(rg, name, val)
             p.start()

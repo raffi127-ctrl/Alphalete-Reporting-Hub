@@ -379,8 +379,13 @@ def resolve(ws, *, today: Optional[dt.date] = None, dry_run: bool = False,
         # log tab keeps the record (who approved, which rows, when). Only the
         # FAILURE path above posts, which is what makes the silence readable.
         if not dry_run:
+            # The UTC time after the date is what lets the captainship email
+            # tell a draft built BEFORE this add from one built after it
+            # (joins_today / review_gate.newcomer_check, Eve 2026-12-01).
+            _at = dt.datetime.now(dt.timezone.utc).strftime("%H:%M")
             bank.update_log(lws, e["row"],
-                            action=f"{ADDED} {who} {today.strftime('%m/%d/%Y')}",
+                            action=(f"{ADDED} {who} {today.strftime('%m/%d/%Y')}"
+                                    f" {_at} UTC"),
                             notes=f"{e['notes']} · {note}"[:480], logfn=logfn)
         out["added"].append({"name": e["name"], "captain": e["scope"],
                              "approved_by": who, "rows": res.get("rows", {})})
@@ -390,4 +395,59 @@ def resolve(ws, *, today: Optional[dt.date] = None, dry_run: bool = False,
               f"{', '.join(out['unresolved'])}")
     if out["waiting"]:
         logfn(f"  🕓 {out['waiting']} rep(s) still waiting for a ✅")
+    return out
+
+
+# --------------------------------------------------------------------------
+# who joined a captainship TODAY — read by the captainship email
+# --------------------------------------------------------------------------
+# Eve, 2026-12-01: "cuando alguien se suma a una capitania, ese mail se tiene
+# que rearmar con esa persona, sino no se envia sin ella ese dia". That morning
+# Vincent Dodson's gate went up at 07:42 CT (13:42 UTC) and Rafael's report
+# went out at 08:06 CT without him — the draft was built at ~06:45 and the rows
+# only land at the next 5am board fill. The email side
+# (captainship_drafts.review_gate.newcomer_check + run.py's send guard) reads
+# this to hold the report while the ✅ is missing and rebuild it once the rows
+# are in.
+import re as _re
+
+_ADDED_AT = _re.compile(r"(\d{2}/\d{2}/\d{4})(?:\s+(\d{1,2}):(\d{2})\s*UTC)?")
+
+
+def joins_today(captain: str, today: Optional[dt.date] = None, *,
+                entries: Optional[List[dict]] = None,
+                logfn=print) -> Dict[str, list]:
+    """{'pending': [name, ...], 'added': [(name, utc datetime | None), ...]}
+    for `captain` (a slug, 'Raf', a board title — anything captain_name reads).
+
+    pending = gate line posted TODAY, still no ✅ applied. Only today's: a line
+    nobody ticked for three days must not hold the report forever.
+    added   = rows put on the board TODAY. The time is None on rows logged
+    before the time stamp existed."""
+    today = today or dt.date.today()
+    if entries is None:
+        entries = bank.log_entries(bank.open_log(
+            bank.open_by_key(bank.SHEET_ID), logfn=logfn))
+    want = captain_name(captain)
+    stamp = today.strftime("%m/%d/%Y")
+    out: Dict[str, list] = {"pending": [], "added": []}
+    for e in entries:
+        if e["kind"].strip().lower() != bank.KIND_CAPTAINSHIP.lower():
+            continue
+        if captain_name(e["scope"]) != want:
+            continue
+        act = e["action"]
+        if act.startswith(PENDING):
+            if e["date"].strip() == stamp:
+                out["pending"].append(e["name"])
+        elif act.startswith(ADDED):
+            m = _ADDED_AT.search(act[len(ADDED):])
+            if not m or m.group(1) != stamp:
+                continue
+            at = None
+            if m.group(2):
+                at = dt.datetime.strptime(
+                    f"{m.group(1)} {int(m.group(2)):02d}:{m.group(3)}",
+                    "%m/%d/%Y %H:%M").replace(tzinfo=dt.timezone.utc)
+            out["added"].append((e["name"], at))
     return out

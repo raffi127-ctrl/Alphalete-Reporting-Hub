@@ -598,6 +598,10 @@ RECIPIENTS: dict = {
         # IN 2026-11-24 (Raf mail "add him to my captainship report", Eve OK):
         # Hasan Salame (Ascend Elite, ATT Fiber, promoted out of Haytham).
         "hsalame1124@gmail.com",
+        # IN 2026-12-01 (Eve, sobre el gate de Lucy "new in the Raf
+        # captainship"): Vincent Dodson (ATT Fiber, 24290 "Vincent's Funnel").
+        # Agregado primero al grupo VIVO; aca para que seed_groups no lo saque.
+        "vincentroisdodsonjr@gmail.com",
         # OUT 2026-08-20 (Eve): Steve McElwee (mcelwee.steve95@gmail.com) is not
         # in Rafael's captainship. Off the board, off his six metrics tabs and
         # off the live "Raf's Captain Team" group the same day — and since that

@@ -1102,6 +1102,94 @@ def hold_weekend(parent: dict, block: "config.Block", reason: str,
 
 DEFER_REBUILD = "needs a rebuild after the build that is running"
 
+# Eve 2026-12-01: "cuando alguien se suma a una capitania, ese mail se tiene que
+# rearmar con esa persona, sino no se envia sin ella ese dia". Vincent Dodson's
+# ✅ line went up at 07:42 CT and Rafael's report went out at 08:06 CT without
+# him. See captain_gate.joins_today.
+NEWCOMER_REBUILD = "joined this captainship after the draft was built"
+
+
+def _names(names: Sequence[str]) -> str:
+    return ", ".join(f"*{n}*" for n in names)
+
+
+def newcomer_check(today: dt.date, keys: Sequence[str], *, state: dict,
+                   act: bool = True, verbose: bool = True
+                   ) -> Tuple[Dict[str, str], Dict[str, List[str]]]:
+    """Who joined each of `keys` today, and what that means for its email.
+
+    Returns ({key: hold reason}, {key: [names to rebuild with]}).
+
+      * a ✅ line posted today and not ticked  -> HOLD. The report waits; the
+        reason says to tick it.
+      * ticked but not yet on the board        -> with `act`, apply it now
+        (captain_gate.resolve: rows on the Org Sales Board) instead of
+        waiting for tomorrow's 5am fill, then treat it as added.
+      * added today AFTER this draft was built -> REBUILD with them (the caller
+        tops off the board numbers first).
+
+    FAILS OPEN: a Sheets/Slack hiccup here logs and holds nothing — this check
+    must never become the reason twelve reports don't go out."""
+    from automations.captainship_drafts import auto_send as A
+    try:
+        from automations.new_owners import bank, captain_gate as G
+        lws = bank.open_log(bank.open_by_key(bank.SHEET_ID), logfn=lambda *_: None)
+        entries = bank.log_entries(lws)
+        joins = {k: G.joins_today(k, today, entries=entries) for k in keys}
+        if act and any(j["pending"] for j in joins.values()):
+            from automations.org_sales_board import run as OSB
+            ws = OSB.open_by_key(OSB.SHEET_ID).worksheet(OSB.SANDBOX_TAB)
+            res = G.resolve(ws, today=today)
+            if res.get("added"):
+                entries = bank.log_entries(lws)
+                joins = {k: G.joins_today(k, today, entries=entries)
+                         for k in keys}
+    except Exception as e:  # noqa: BLE001 — fail open, see docstring
+        if verbose:
+            print(f"  ⚠ newcomer check skipped ({type(e).__name__}: "
+                  f"{str(e)[:100]})", flush=True)
+        return {}, {}
+
+    done_for = state.setdefault("newcomer_rebuilt", {})
+    hold: Dict[str, str] = {}
+    stale: Dict[str, List[str]] = {}
+    for k, j in joins.items():
+        if j["pending"]:
+            hold[k] = (f"{_names(j['pending'])} joined this captainship today "
+                       f"and the ✅ on the new-owner line is still missing — "
+                       f"the report waits so it doesn't go out without them. "
+                       f"Tick it and it's rebuilt with them and sent.")
+            continue
+        eml = A._eml(today, k)
+        built = eml.stat().st_mtime if eml.exists() else None
+        late = []
+        for name, at in j["added"]:
+            if name in (done_for.get(k) or []):
+                continue
+            # No time on the log row (logged before the stamp existed): rebuild
+            # once — it can't be told apart, and once is cheap.
+            if at is None or built is None or built < at.timestamp():
+                late.append(name)
+        if late:
+            stale[k] = late
+    if verbose:
+        for k, r in hold.items():
+            print(f"  newcomer HOLD {k}: {r}", flush=True)
+        for k, n in stale.items():
+            print(f"  newcomer REBUILD {k}: {', '.join(n)}", flush=True)
+    return hold, stale
+
+
+def topoff_board(verbose: bool = True) -> int:
+    """Fill the day's numbers into freshly added captainship rows before a
+    rebuild reads them (captain_gate.resolve inserts them EMPTY — Eve
+    2026-11-24, Hasan). Same module the 06:30 job runs; it only raises."""
+    cmd = [sys.executable, "-u", "-m",
+           "automations.org_sales_board.captainship_topoff"]
+    if verbose:
+        print(f"→ {' '.join(cmd)}", flush=True)
+    return subprocess.call(cmd)
+
 
 def auto_check(today: dt.date, blocks: Sequence["config.Block"],
                done: Set[str], *, act: bool = True, verbose: bool = True,
@@ -1139,10 +1227,23 @@ def auto_check(today: dt.date, blocks: Sequence["config.Block"],
         upstream = {k: f"a report this email depends on failed today ({names})"
                     for k in hit if k in keys}
 
+    # Someone joined the captainship today (Eve 2026-12-01): hold while the ✅
+    # is missing, rebuild once they're on the board.
+    nc_hold, nc_stale = newcomer_check(today, keys, state=state, act=act,
+                                       verbose=verbose)
+    for k, why in nc_hold.items():
+        upstream.setdefault(k, why)
+
     verdicts = A.judge(today, keys, state=state, upstream_held=upstream,
                        verbose=verbose)
+    for k, names in nc_stale.items():
+        v = verdicts.get(k)
+        if v is not None and not v.blocked:
+            v.fixable.append(f"{', '.join(names)} {NEWCOMER_REBUILD}")
     fixed: Dict[str, List[str]] = {}
     fix = [k for k, v in verdicts.items() if v.fixable and not v.blocked]
+    if fix and act and rebuild and any(k in nc_stale for k in fix):
+        topoff_board(verbose=verbose)
     if fix and act and not rebuild:
         # `rebuild=False` (hay un armado corriendo): ni se re-arma ni se frena.
         A.save_state(today, state)
@@ -1156,8 +1257,14 @@ def auto_check(today: dt.date, blocks: Sequence["config.Block"],
         tb = set(state.get("tableau_rebuilt") or [])
         for k in fix:
             fixed[k] = list(verdicts[k].fixable)
+            if k in nc_stale:
+                got = state.setdefault("newcomer_rebuilt", {}).setdefault(k, [])
+                got.extend(n for n in nc_stale[k] if n not in got)
+            # A newcomer rebuild is not a FIX of a broken draft: it must not
+            # spend the one rebuild MAX_REBUILDS allows for real problems.
             if [r for r in verdicts[k].fixable
-                    if r not in A.TABLEAU_REBUILDS]:
+                    if r not in A.TABLEAU_REBUILDS
+                    and not r.endswith(NEWCOMER_REBUILD)]:
                 state.setdefault("rebuilds", {})[k] = \
                     state.get("rebuilds", {}).get(k, 0) + 1
             if set(A.TABLEAU_REBUILDS) & set(verdicts[k].fixable):
@@ -2236,6 +2343,27 @@ def main(argv=None) -> int:
                       f"({len([k for k in block.captains if k in done])} "
                       f"already out, {len(held_here)} held)", flush=True)
                 continue
+            # Someone joined today (Eve 2026-12-01): a human ✅ was given on a
+            # PDF without them. Apply their ✅ line if ticked, top off, rebuild
+            # (run.py --dry-run re-stamps the reviewed PDF, so guard 1 still
+            # passes) — or wait while it's unticked. auto_day skips approved
+            # blocks, so this path has to do it itself.
+            st = _A.load_state(today)
+            nc_hold, nc_stale = newcomer_check(today, going, state=st)
+            if nc_stale:
+                topoff_board()
+                _A.rebuild(today, sorted(nc_stale))
+                for k, names in nc_stale.items():
+                    got_ = st.setdefault("newcomer_rebuilt", {}).setdefault(k, [])
+                    got_.extend(n_ for n_ in names if n_ not in got_)
+            _A.save_state(today, st)
+            if nc_hold:
+                going = [k for k in going if k not in nc_hold]
+                pending += 1
+                if not going:
+                    print(f"— {block.key}: held — "
+                          + "; ".join(nc_hold.values()), flush=True)
+                    continue
             n, got = send_reviewed(today, only=going)
             failures += n
             mark_block_sent(parent, block, n, args.channel, sent=going,
