@@ -46,6 +46,7 @@ import time
 from typing import Dict, Optional
 
 KIND = "onboarding_switch"
+PASS_KIND = "onboarding_pass"
 
 
 def _call(extra: Dict) -> Dict:
@@ -74,6 +75,26 @@ def queue(office: str, *, on: Optional[bool], live: bool, why: str = "",
         "mode": "live" if live else "dry", "payload": payload}})
     if not out.get("ok"):
         raise RuntimeError("relay refused the switch job: %s" % out.get("error"))
+    return str(out["job_id"])
+
+
+def run_pass(office: str, *, steps=None, live: bool = False, week: str = "") -> str:
+    """Ask the office's box to RUN its board steps now and report back.
+
+    The only proof from here that a step works there: a pass writes cells and
+    nothing else, so one with nothing to write looks exactly like one that
+    never ran. Dry reads the source for real and writes no cell.
+    """
+    payload: Dict = {}
+    if steps:
+        payload["steps"] = sorted(set(steps))
+    if week:
+        payload["week"] = week
+    out = _call({"office_job_enqueue": {
+        "office": (office or "").strip().lower(), "kind": PASS_KIND,
+        "mode": "live" if live else "dry", "payload": payload}})
+    if not out.get("ok"):
+        raise RuntimeError("relay refused the pass job: %s" % out.get("error"))
     return str(out["job_id"])
 
 
@@ -110,11 +131,36 @@ def main(argv=None) -> int:
                    help="the box takes over EVERY step it can (rarely what you want)")
     g.add_argument("--off", action="store_true", help="the Hub side runs all of it again")
     g.add_argument("--status", action="store_true", help="ask the box, change nothing")
+    g.add_argument("--run", nargs="*", metavar="STEP",
+                   help="run the board on the box NOW and report what each step did; "
+                        "no names means every step it is armed for")
     ap.add_argument("--live", action="store_true",
                     help="actually flip it (without this it reports and changes nothing)")
     ap.add_argument("--why", default="")
     ap.add_argument("--wait", type=float, default=35.0, metavar="MIN")
     args = ap.parse_args(argv)
+
+    if args.run is not None:
+        jid = run_pass(args.office, steps=args.run, live=args.live)
+        print("queued %s for %s (%s) -- job %s"
+              % (PASS_KIND, args.office, "live" if args.live else "dry", jid))
+        got = wait(jid, minutes=args.wait)
+        if not got:
+            return 1
+        res = got.get("result") or {}
+        for name, info in sorted((res.get("steps") or {}).items()):
+            if info.get("error"):
+                print("  %-13s FAILED  %s" % (name, info["error"]))
+            else:
+                print("  %-13s ok      %s cell(s)%s"
+                      % (name, info.get("wrote"),
+                         "" if args.live else " it would write"))
+        if res.get("not_armed"):
+            print("  not armed for: %s" % ", ".join(res["not_armed"]))
+        if res.get("error"):
+            print("  %s" % res["error"])
+            return 1
+        return 0
 
     want = True if args.on else (False if args.off else None)
     live = args.live and (want is not None or args.add or args.drop)

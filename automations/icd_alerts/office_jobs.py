@@ -19,6 +19,11 @@ KINDS
               own Zoho (social_post.py).
   onboarding_switch -- arm/disarm THIS computer's onboarding board
               (icd_onboarding/eco_job). Admin key only, and dry only reports.
+  onboarding_pass -- run the board steps this box is armed for, NOW, and
+              answer with what each one did. The only way to prove from the
+              Hub that a step works here: a pass writes cells and nothing
+              else, so one that had nothing to write is indistinguishable
+              from one that never ran. Dry reads for real and writes nothing.
 
 A JOB IS NEVER DONE TWICE. The relay hands a job out once; this computer
 answers it once. If the work cannot START (another browser has Lucy's
@@ -251,6 +256,50 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                        "was": was}
             if unknown:
                 res["unknown_steps"] = unknown
+        elif kind == "onboarding_pass":
+            # PROVE IT RAN, from here. Megan, 2026-12-01: "I want to make sure
+            # step 2 is fully working on the ECO machine". A board pass writes
+            # cells and nothing else, so a pass that ran and had nothing to
+            # write looks exactly like a pass that never ran -- which is no
+            # way to hand over six steps one at a time.
+            #
+            # So the box runs the step ON DEMAND and answers with what each
+            # one did. Dry by default, like everything else here: a dry pass
+            # reads OwnerVille for real and writes no cell, which is the whole
+            # proof wanted and costs the board nothing.
+            #
+            # ONLY STEPS THIS BOX IS ARMED FOR. Asking for a step the office
+            # has not taken over would run it in two places at once, which is
+            # the collision the switch exists to prevent.
+            import datetime as _dt
+            from automations.icd_onboarding import eco_job as EJ
+            from automations.icd_onboarding import eco_steps as ES
+            from automations.shared.onboarding_week import week_start_of
+            payload = job.get("payload") or {}
+            armed = EJ.armed_steps()
+            asked = [str(x) for x in (payload.get("steps") or [])]
+            run = [n for n in asked if n in armed] if asked else sorted(armed)
+            refused = sorted(set(asked) - set(run))
+            week = (_dt.date.fromisoformat(str(payload["week"]))
+                    if payload.get("week") else _dt.date.today())
+            week = week_start_of(week)
+            out: Dict = {}
+            for name, fn in ES.STEPS:
+                if name not in run:
+                    continue
+                try:
+                    out[name] = {"wrote": int(fn(
+                        office_key, week, dry_run=not live, log=log) or 0)}
+                except Exception as e:  # noqa: BLE001 -- said, never swallowed
+                    out[name] = {"error": "%s: %s" % (type(e).__name__,
+                                                      str(e)[:160])}
+            res = {"status": "ok" if out else "error", "steps": out,
+                   "week": week.isoformat(), "ran": run}
+            if refused:
+                res["not_armed"] = refused
+            if not out:
+                res["error"] = ("this box is not armed for %s"
+                                % (", ".join(asked or ["any step"])))
         elif kind in ("zoho_signin", "social_check", "social_post"):
             # Online presence: this office's OWN Zoho, signed in here
             # (social_post.py). Lucy 3 sends only approved posts.

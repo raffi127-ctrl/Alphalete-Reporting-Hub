@@ -164,3 +164,82 @@ class TheRelayScript(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProvingAStepRunsThere(unittest.TestCase):
+    """Megan, 2026-12-01: "I want to make sure step 2 is fully working on the
+    ECO machine". A pass writes cells and nothing else, so one with nothing to
+    write is indistinguishable from one that never ran."""
+
+    def setUp(self):
+        import tempfile
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        p = mock.patch.object(EJ, "_app_dir", return_value=d)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _pass(self, mode="dry", **payload):
+        return {"kind": "onboarding_pass", "mode": mode, "payload": payload}
+
+    def test_it_runs_only_what_the_box_is_armed_for(self):
+        """Running a step the office has not taken over would run it in two
+        places at once -- the collision the switch exists to prevent."""
+        EJ.switch_on("t", steps=["ownerville"])
+        calls = []
+
+        def fake(name):
+            def fn(office, week, dry_run=True, log=None):
+                calls.append((name, dry_run))
+                return 3
+            return fn
+        steps = (("seed", fake("seed")), ("ownerville", fake("ownerville")))
+        with mock.patch("automations.icd_onboarding.eco_steps.STEPS", steps):
+            res = OJ.work(self._pass(steps=["seed", "ownerville"]), "raf",
+                          log=lambda *a: None)
+        self.assertEqual([c[0] for c in calls], ["ownerville"])
+        self.assertEqual(res["steps"]["ownerville"]["wrote"], 3)
+        self.assertEqual(res["not_armed"], ["seed"])
+
+    def test_dry_reads_for_real_and_writes_nothing(self):
+        EJ.switch_on("t", steps=["ownerville"])
+        seen = []
+        steps = (("ownerville", lambda o, w, dry_run=True, log=None:
+                  seen.append(dry_run) or 0),)
+        with mock.patch("automations.icd_onboarding.eco_steps.STEPS", steps):
+            OJ.work(self._pass(), "raf", log=lambda *a: None)
+        self.assertEqual(seen, [True])
+
+    def test_live_writes(self):
+        EJ.switch_on("t", steps=["ownerville"])
+        seen = []
+        steps = (("ownerville", lambda o, w, dry_run=True, log=None:
+                  seen.append(dry_run) or 0),)
+        with mock.patch("automations.icd_onboarding.eco_steps.STEPS", steps):
+            OJ.work(self._pass("live"), "raf", log=lambda *a: None)
+        self.assertEqual(seen, [False])
+
+    def test_a_step_that_blows_up_is_reported_not_swallowed(self):
+        EJ.switch_on("t", steps=["ownerville"])
+
+        def boom(office, week, dry_run=True, log=None):
+            raise RuntimeError("OwnerVille sign-in timed out")
+        with mock.patch("automations.icd_onboarding.eco_steps.STEPS",
+                        (("ownerville", boom),)):
+            res = OJ.work(self._pass(), "raf", log=lambda *a: None)
+        self.assertIn("sign-in timed out", res["steps"]["ownerville"]["error"])
+
+    def test_an_unarmed_box_says_so_instead_of_answering_ok(self):
+        with mock.patch("automations.icd_onboarding.eco_steps.STEPS",
+                        (("ownerville", lambda *a, **k: 0),)):
+            res = OJ.work(self._pass(steps=["ownerville"]), "raf",
+                          log=lambda *a: None)
+        self.assertEqual(res["status"], "error")
+        self.assertIn("not armed", res["error"])
+
+    def test_the_pass_kind_is_admin_only(self):
+        src = pathlib.Path("resources/icd-alerts-relay.gs").read_text()
+        kinds = src.split("var OJ_KINDS")[1].split("};")[0]
+        admin = src.split("var OJ_ADMIN_ONLY")[1].split("};")[0]
+        self.assertIn("onboarding_pass", kinds)
+        self.assertIn("onboarding_pass", admin)
