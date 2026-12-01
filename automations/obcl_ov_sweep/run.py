@@ -144,6 +144,53 @@ def match(people, reps: dict):
 SUBMIT_FAILURES: list = []   # [(name, reason)] this pass — for the group text
 LUCY_SUBMITTED: list = []    # names Lucy owner-submitted THIS pass
 ALERTED: list = []           # [True] once the Megan/Eve alert really posted
+OV_BG_SAID: dict = {}        # {_ov_key(person): OV BG word} read THIS pass
+
+
+def _ov_key(p) -> tuple:
+    """Name AND campaign: two people can share a name across the two
+    programmes (two Justin Garcias on 11.30, one Spectrum, one AT&T), and
+    each must get only its own programme's answer."""
+    return (bool(getattr(p, "charter", False)), _key(p))
+
+
+def _ov_bg_read(people, heads, reps, *, charter: bool) -> None:
+    """Note what OwnerVille's Background Check cell says for each of `people`
+    (config.OV_BG_COL). Called once per programme read, with that
+    programme's own rows only -- an AT&T read never speaks for a Spectrum
+    rep, nor the other way round."""
+    people = [p for p in people if getattr(p, "ov_bg_col", 0)]
+    if not people:
+        return
+    matched, _missing = match(people, reps)
+    for p in people:
+        ov_name = matched.get(p.row)
+        if not ov_name:
+            continue
+        word = ov_table.ov_bg_word(heads, reps[ov_name], charter=charter)
+        if word:
+            OV_BG_SAID[_ov_key(p)] = word
+
+
+def _ov_bg_write(ws, everyone, live: bool) -> None:
+    """Write the OV BG Status cells this pass's reads changed. `everyone` must
+    be the FRESH read when live (see RE-READ BEFORE WRITING in main)."""
+    ups = sweep.ov_bg_updates(everyone, OV_BG_SAID, _ov_key)
+    if not ups:
+        if OV_BG_SAID:
+            print(f"{config.OV_BG_COL}: up to date ({len(OV_BG_SAID)} read)",
+                  flush=True)
+        return
+    from collections import Counter
+    tally = Counter(w for _p, w in ups)
+    print(f"{config.OV_BG_COL}: {'wrote' if live else 'would write'} "
+          f"{len(ups)} — " + ", ".join(f"{w} {n}" for w, n in tally.items()),
+          flush=True)
+    if live:
+        ws.batch_update(
+            [{"range": gspread.utils.rowcol_to_a1(p.row, p.ov_bg_col),
+              "values": [[w]]} for p, w in ups],
+            value_input_option="RAW")
 
 
 def _picture(ws, args) -> None:
@@ -312,6 +359,9 @@ def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
                               log=lambda m: print(m, flush=True)) as page:
         heads, reps, _complete = ov_table.read_table(
             page, campaign=config.CHARTER_CAMPAIGN)
+        # Before the BG start below, so the column says what the read found;
+        # a box ticked now shows as Started on the next pass.
+        _ov_bg_read(bg_cands, heads, reps, charter=True)
         _charter_bg_start(page, bg_cands, heads, reps, live=live)
         out_docs = _charter_docs_signed(bg_cands, heads, reps)
         matched, missing = match(cands, reps)
@@ -479,6 +529,7 @@ def main(argv=None) -> int:
                          "not the sheet -- see WHAT --office DOES in the module "
                          "note." % ALPHALETE_KEY)
     args = ap.parse_args(argv)
+    OV_BG_SAID.clear()
 
     office_key = str(args.office or ALPHALETE_KEY).strip().lower()
     programme = _programme(office_key)
@@ -517,17 +568,19 @@ def main(argv=None) -> int:
                 cw = []
                 print(f"  ⚠ Charter owner submit skipped: "
                       f"{type(e).__name__}: {str(e)[:120]}", flush=True)
-            if args.tick and cw:
+            if args.tick and (cw or OV_BG_SAID):
                 ws, values = _open_tab(args.tab or ws.title, office_key)
                 fresh = sweep.people(values)
                 where = {_key(p): p for p in fresh}
                 cw = [(where[_key(p)], c) for p, c in cw
                       if _key(p) in where and c in where[_key(p)].cols]
-                ws.batch_update(
-                    [{"range": gspread.utils.rowcol_to_a1(p.row, p.cols[c]),
-                      "values": [["TRUE"]]} for p, c in cw],
-                    value_input_option="USER_ENTERED")
+                if cw:
+                    ws.batch_update(
+                        [{"range": gspread.utils.rowcol_to_a1(p.row, p.cols[c]),
+                          "values": [["TRUE"]]} for p, c in cw],
+                        value_input_option="USER_ENTERED")
                 everyone = fresh
+            _ov_bg_write(ws, everyone, args.tick)
             _statuses(ws, everyone, [(p.row, c) for p, c in cw], args.tick)
             _paint(ws, everyone, [(p.row, c) for p, c in cw], (), args.tick)
             _picture(ws, args)
@@ -601,6 +654,14 @@ def main(argv=None) -> int:
             # are not unread -- they are not enrolled in this programme -- so
             # the read stays complete and they are reported, not searched.
             pass
+    # OV BG Status for EVERY AT&T row still onboarding, not just the ones with
+    # an open box: the roster read above already holds them all, so it costs
+    # nothing, and an owner-submitted rep's cell should say Passed too.
+    _ov_bg_read([p for p in everyone if not p.charter
+                 and not sweep._gone(p.final_status)
+                 and (not args.only
+                      or p.name.lower() == args.only.strip().lower())],
+                heads, reps, charter=False)
     writes, log, ready, bg_wait, unticks, rq = [], [], [], [], [], []
     for p in todo:
         ov_name = matched.get(p.row)
@@ -764,6 +825,7 @@ def main(argv=None) -> int:
             [{"range": gspread.utils.rowcol_to_a1(p.row, p.cols[sweep.UID_COL]),
               "values": [["RQ"]]} for p in rq],
             value_input_option="RAW")
+    _ov_bg_write(ws, everyone, args.tick)
     _statuses(ws, everyone, [(p.row, c) for p, c in writes], args.tick)
     # Every box we tick also turns green (Megan 2026-09-21: "checkmark the box
     # and turn it green") — which is also what clears an Owner Submit blue.

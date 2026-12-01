@@ -767,3 +767,46 @@ class CampaignColumn(unittest.TestCase):
         p.ticked["Digi Docs"] = True
         stale = sweep.stale_ticks(p, {c: False for c in config.COLUMNS})
         self.assertNotIn("Digi Docs", stale)
+
+
+class OvBgStatus(unittest.TestCase):
+    """The OBCL's "OV BG Status" column (Megan 2026-12-01), right of BG."""
+    HEAD_OV = HEAD[:7] + ["BG Status", "OV BG Status"] + HEAD[7:]
+
+    def _tab(self, ov_ann="", ov_ben="Pending"):
+        def r(first, last, ov):
+            row = _row(first, last)
+            return row[:7] + ["Passed", ov] + row[7:]
+        return [["11/30/2026"], self.HEAD_OV,
+                r("Ann", "Same", ov_ann), r("Ben", "Moved", ov_ben),
+                r("Cy", "Unread", "")]
+
+    def test_the_column_is_found_by_label(self):
+        p = sweep.people(self._tab(ov_ben="Pending"))[1]
+        self.assertEqual(p.ov_bg_col, 9)
+        self.assertEqual(p.ov_bg, "Pending")
+        # never a checkbox column: the sweep neither ticks nor unticks it
+        self.assertNotIn(config.OV_BG_COL, p.cols)
+
+    def test_only_cells_that_changed_are_written(self):
+        everyone = sweep.people(self._tab(ov_ann="Passed", ov_ben="Pending"))
+        key = lambda p: p.name
+        said = {"Ann Same": "Passed", "Ben Moved": "Passed"}
+        ups = sweep.ov_bg_updates(everyone, said, key)
+        self.assertEqual([(p.name, w) for p, w in ups], [("Ben Moved", "Passed")])
+
+    def test_somebody_nobody_read_keeps_their_cell(self):
+        everyone = sweep.people(self._tab())
+        ups = sweep.ov_bg_updates(everyone, {}, lambda p: p.name)
+        self.assertEqual(ups, [])
+
+    def test_a_chart_without_the_column_is_left_alone(self):
+        everyone = sweep.people(_tab())
+        self.assertTrue(all(p.ov_bg_col == 0 for p in everyone))
+        ups = sweep.ov_bg_updates(everyone, {"Cara New": "Passed"},
+                                  lambda p: p.name)
+        self.assertEqual(ups, [])
+
+    def test_bg_status_is_still_sterlings_column(self):
+        p = sweep.people(self._tab(ov_ann="Not Started"))[0]
+        self.assertEqual(p.bg_status, "Passed")

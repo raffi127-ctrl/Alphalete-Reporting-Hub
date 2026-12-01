@@ -61,3 +61,58 @@ def test_it_is_not_sterlings_answer():
     import inspect
     src = inspect.getsource(OV.bg_status_text)
     assert "sterling" in src.lower(), "the distinction has to be written down"
+
+
+# ------------------------------------------- the OBCL's "OV BG Status" column
+# Cells exactly as getStatus served them on 2026-12-01 (Megan: "add in a column
+# that says 'OV BG Status' because it's not always the same as Sterling").
+
+_GREEN = ('<div class="m-t-2 m-b-2 text-center"> <div class="label label-success">'
+          '<i class="fa fa-check"></i>    </div>  <div class="date-font-12"> '
+          '11/30/26<br>9:20 AM </div>  </div>')
+_PENDING = '<div class="label label-pending">Pending</div>'
+_HEADS = ["Name", "Background Check", "Owner Submit"]
+
+
+def _row(text, html):
+    return [_cell("Rep"), _cell(text, html), _cell()]
+
+
+def test_att_green_with_a_date_is_passed():
+    assert OV.ov_bg_word(_HEADS, _row("11/30/26 9:20 AM", _GREEN)) == "Passed"
+
+
+def test_charter_green_is_only_started_never_passed():
+    """Jonathan Gomez: Sterling still 'Sent', Charter cell green 11/30 9:34 AM.
+    Charter turns green when the Started box is ticked -- that is not a pass."""
+    assert OV.ov_bg_word(_HEADS, _row("11/30/26 9:34 AM", _GREEN),
+                         charter=True) == "Started"
+
+
+def test_pending_with_or_without_a_date_is_pending():
+    assert OV.ov_bg_word(_HEADS, _row("Pending", _PENDING)) == "Pending"
+    assert OV.ov_bg_word(
+        _HEADS, _row("Pending 11/30/26 9:00 AM",
+                     _PENDING + '<div class="date-font-12">11/30/26</div>')
+    ) == "Pending"
+
+
+def test_an_empty_cell_is_not_started_on_both_programmes():
+    """Daniel Tubman / Addison Ragosino, 2026-12-01: Sterling Passed, OwnerVille
+    blank -- the attestation was never ticked, and that is the delay."""
+    assert OV.ov_bg_word(_HEADS, _row("", "")) == "Not Started"
+    assert OV.ov_bg_word(_HEADS, _row("", ""), charter=True) == "Not Started"
+
+
+def test_red_is_failed():
+    assert OV.ov_bg_word(
+        _HEADS, _row("11/30/26", '<i class="fa fa-times text-red"></i>')) == "Failed"
+
+
+def test_no_background_check_column_writes_nothing():
+    assert OV.ov_bg_word(["Name", "Owner Submit"], [_cell("Rep"), _cell()]) is None
+    assert OV.ov_bg_word(_HEADS, [_cell("Rep")]) is None
+
+
+def test_an_icon_with_no_words_is_no_answer():
+    assert OV.ov_bg_word(_HEADS, _row("", '<div class="label label-info"></div>')) is None

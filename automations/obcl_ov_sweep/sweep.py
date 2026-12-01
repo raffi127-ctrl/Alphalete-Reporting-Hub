@@ -25,6 +25,8 @@ class Person:
     status_col: int = 0                        # 1-indexed Final Status column
     classroom: str = ""
     charter: bool = False                      # Campaign cell, else the week's classroom list
+    ov_bg_col: int = 0                         # 1-indexed "OV BG Status"; 0 = chart has none
+    ov_bg: str = ""                            # what that cell says now
 
     @property
     def skipped_columns(self) -> tuple:
@@ -82,6 +84,7 @@ def people(values: List[List[str]]) -> List[Person]:
         bi = cols.get("Blue Ink")
         lo = cols.get("Location")
         cr = cols.get("Classroom")
+        ob = cols.get(config.OV_BG_COL)
         cdate = oc.chart_date(ch)
         mapped = {c: cols[c] for c in config.COLUMNS if c in cols}
         for r in range(ch["start_row"], ch["end_row"] + 1):
@@ -101,7 +104,22 @@ def people(values: List[List[str]]) -> List[Person]:
                 bg_status=cell(bg), blue_ink=_truthy(cell(bi)),
                 location=cell(lo) if lo else None, chart_date=cdate, status_col=fs or 0,
                 classroom=cell(cr), charter=_charter(cdate, cell(cr),
-                                                     cell(cols.get("Campaign")))))
+                                                     cell(cols.get("Campaign"))),
+                ov_bg_col=ob or 0, ov_bg=cell(ob)))
+    return out
+
+
+def ov_bg_updates(everyone: List[Person], said: Dict[str, str], key) -> List[tuple]:
+    """[(person, word)] for every "OV BG Status" cell OwnerVille's read says
+    should read differently. `said` is {key(person): word} from THIS pass's
+    reads -- AT&T rows off RES-AT&T, Spectrum rows off Charter, never crossed.
+    Somebody nobody read keeps whatever their cell says: unread is not
+    "Not Started"."""
+    out = []
+    for p in everyone:
+        word = said.get(key(p))
+        if p.ov_bg_col and word and word != p.ov_bg:
+            out.append((p, word))
     return out
 
 

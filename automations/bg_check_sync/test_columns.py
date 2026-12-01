@@ -46,6 +46,16 @@ class HeaderTests(unittest.TestCase):
         self.assertEqual(cols["first"], 4)
         self.assertEqual(cols["last"], 5)
 
+    def test_ov_bg_status_is_never_sterlings_column(self):
+        # Megan 2026-12-01: "OV BG Status" sits right of BG. Even dragged to
+        # its LEFT, Sterling's results must still go to BG Status.
+        right = NEW[:12] + ["OV BG Status"] + NEW[12:]
+        left = NEW[:11] + ["OV BG Status"] + NEW[11:]
+        self.assertEqual(match.a1_col(match.header_columns(right)["status"]), "L")
+        self.assertEqual(match.a1_col(match.header_columns(left)["status"]), "M")
+        self.assertNotIn("status", match.header_columns(
+            ["#", "Name", "Last Name", "Final Status", "OV BG Status"]))
+
     def test_a_header_with_no_bg_column_reports_none(self):
         self.assertNotIn("status", match.header_columns(
             ["#", "Name", "Last Name", "Final Status"]))

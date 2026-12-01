@@ -214,3 +214,64 @@ class StartBgCheckClicks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OvBgStatusWiring(unittest.TestCase):
+    """The OBCL's "OV BG Status" column (Megan 2026-12-01): a Charter read
+    says Started, an AT&T read of the same green cell says Passed, and only a
+    changed cell is written."""
+
+    def _p(self, **kw):
+        base = dict(charter=True, name="Ann A", row=7, ov_bg_col=14, ov_bg="")
+        base.update(kw)
+        return types.SimpleNamespace(**base)
+
+    def setUp(self):
+        run.OV_BG_SAID.clear()
+        self.addCleanup(run.OV_BG_SAID.clear)
+
+    def _read(self, cell, *, charter, **kw):
+        # an AT&T read is only ever handed AT&T rows, a Charter read Charter rows
+        p = self._p(**{"charter": charter, **kw})
+        with mock.patch.object(run, "match", return_value=({7: "Ann A"}, [])):
+            run._ov_bg_read([p], HEADS, {"Ann A": _cells(c4=cell)},
+                            charter=charter)
+        return run.OV_BG_SAID.get((p.charter, "ann a"))
+
+    def test_charter_green_is_started_att_green_is_passed(self):
+        self.assertEqual("Started", self._read(DONE, charter=True))
+        run.OV_BG_SAID.clear()
+        self.assertEqual("Passed", self._read(DONE, charter=False))
+
+    def test_blank_is_not_started(self):
+        self.assertEqual("Not Started", self._read(BLANK, charter=False))
+
+    def test_a_row_with_no_column_is_not_read(self):
+        self.assertIsNone(self._read(DONE, charter=True, ov_bg_col=0))
+
+    def test_write_only_when_live_and_changed(self):
+        ws = mock.MagicMock()
+        run.OV_BG_SAID[(True, "ann a")] = "Started"
+        same = self._p(ov_bg="Started")
+        moved = self._p(name="Bo B", row=9, ov_bg="Not Started")
+        run.OV_BG_SAID[(True, "bo b")] = "Started"
+        with mock.patch.object(run.sweep, "ov_bg_updates",
+                               wraps=run.sweep.ov_bg_updates):
+            run._ov_bg_write(ws, [same, moved], live=False)
+            ws.batch_update.assert_not_called()
+            run._ov_bg_write(ws, [same, moved], live=True)
+        ws.batch_update.assert_called_once()
+        self.assertEqual([{"range": "N9", "values": [["Started"]]}],
+                         ws.batch_update.call_args.args[0])
+
+    def test_same_name_on_both_programmes_gets_its_own_answer(self):
+        # Two Justin Garcias on 11.30: one Spectrum, one AT&T.
+        run.OV_BG_SAID[(True, "ann a")] = "Started"
+        run.OV_BG_SAID[(False, "ann a")] = "Not Started"
+        spec = self._p(charter=True, row=7, ov_bg="")
+        att = self._p(charter=False, row=8, ov_bg="")
+        ws = mock.MagicMock()
+        run._ov_bg_write(ws, [spec, att], live=True)
+        self.assertEqual([{"range": "N7", "values": [["Started"]]},
+                          {"range": "N8", "values": [["Not Started"]]}],
+                         ws.batch_update.call_args.args[0])

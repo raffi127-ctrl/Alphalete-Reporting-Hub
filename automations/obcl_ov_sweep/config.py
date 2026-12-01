@@ -130,6 +130,13 @@ CHARTER_NO_SUBMIT = ("Owner Submit",)
 # The RES-AT&T read must neither tick nor untick it for a Spectrum rep; the
 # Charter pass (run._charter_submit) ticks it off Charter's own 4B cell.
 CHARTER_OWN_READ = ("Digi Docs",)
+# WHAT OWNERVILLE SAYS ABOUT THE BACKGROUND CHECK, beside Sterling's BG Status
+# (Megan 2026-12-01: "add in a column that says 'OV BG Status' because it's
+# not always the same as Sterling and causes delay"). A word, not a tick --
+# ov_table.ov_bg_word -- written every pass the person is read: AT&T rows off
+# RES-AT&T (Passed / Pending / Not Started), Spectrum rows off Charter
+# (Started / Not Started: Charter shows no pass of its own).
+OV_BG_COL = "OV BG Status"
 # light gray 2: "doesn't apply to this rep".
 NOT_APPLICABLE_GREY = {"red": 0xD9 / 255, "green": 0xD9 / 255, "blue": 0xD9 / 255}
 

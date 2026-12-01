@@ -74,7 +74,11 @@ def header_columns(header: list[str]) -> dict:
         key = _HEADER_EXACT.get(h)
         if key and key not in out:
             out[key] = idx
-        elif "bg status" in h and "status" not in out:
+        elif ("bg status" in h and "status" not in out
+              and not h.startswith("ov ")):
+            # "OV BG Status" (Megan 2026-12-01) is OwnerVille's answer, sitting
+            # right of this one. Sterling's results must never land in it,
+            # whichever side of BG somebody drags it to.
             out["status"] = idx
         elif h == "final status" and "final_status" not in out:
             out["final_status"] = idx
