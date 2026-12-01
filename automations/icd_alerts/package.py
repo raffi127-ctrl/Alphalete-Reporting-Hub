@@ -391,6 +391,23 @@ AGENT_FILES = [
     # found this one either -- it calls the steps directly and never asks
     # whether a pass is due. It imports no automations module of its own.
     "automations/icd_onboarding/cadence.py",
+    # THE REST OF WHAT THE SHIPPED CODE IMPORTS AT MODULE LEVEL, closed
+    # 2026-12-01. Each of these is reached by a file already in this list
+    # from its top level, so leaving it out is a guaranteed ImportError the
+    # moment that file is imported -- no guard can help, and the box finds
+    # out, not us. Raf's box answered two on-demand passes in a row with one
+    # of these (`sessions`, then `b2b_dispositions.config`) before the list
+    # was closed by walking the whole graph instead of the next error.
+    "automations/b2b_dispositions/config.py",
+    "automations/blueink_docs/session.py",
+    "automations/digi_docs/config.py",
+    "automations/digi_docs/ownerville.py",
+    "automations/shared/new_start_timing.py",
+    "automations/shared/obcl_tabs.py",
+    # A leaf: `shared.names.fold_accents` and nothing else, and
+    # `digi_docs.ownerville._select_person` needs it to tell two people with
+    # the same name apart.
+    "automations/digi_docs/namematch.py",
     # READING APPLICANTSTREAM FROM THE OFFICE'S OWN COMPUTER, which the
     # seed and the no-shows walk both need. `eco_steps.appstream_here`
     # binds the DRIVER to the same Chrome the push already signs into
@@ -527,6 +544,21 @@ HUB_ONLY_IMPORTS = {
     # reaches the same module for its exception class and keeps it in a try, so
     # a box without it gets the office-side class alone -- which is the only one
     # its own branch can raise.
+    # DIGI DOCS' OWN HUB REACHES, each inside the function that needs it and
+    # none of them on a path an office machine takes. `digi_docs.ownerville`
+    # is shipped because `obcl_ov_sweep.owner_submit` imports it at module
+    # level -- that import must not raise -- but a box drives OwnerVille
+    # through `icd_onboarding.sessions`, never through this module's own
+    # `session`, and reads its settings off the relay rather than the
+    # workbook `bundle_settings` and `office_tz` open.
+    ("automations/digi_docs/ownerville.py",
+     "automations.shared.tableau_patchright", "session"),
+    ("automations/digi_docs/ownerville.py",
+     "automations.digi_docs.office_config", "bundle_settings"),
+    ("automations/digi_docs/config.py",
+     "automations.eco_onboarding", "office_tz"),
+    ("automations/digi_docs/config.py",
+     "automations.eco_onboarding.settings", "office_tz"),
     ("automations/icd_onboarding/sessions.py",
      "automations.shared.tableau_patchright", "session_anywhere"),
     ("automations/icd_onboarding/sessions.py",

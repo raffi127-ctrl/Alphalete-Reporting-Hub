@@ -526,6 +526,45 @@ class ShippedClosureTests(unittest.TestCase):
         self.assertEqual(sorted(set(missing)), [],
                          "shipped code imports something not in the package")
 
+    def test_nothing_shipped_imports_an_unshipped_module_at_its_TOP_LEVEL(self):
+        """The gap the other closure test leaves, found the hard way.
+
+        `test_every_import_the_agent_makes_is_shipped` allows a guarded,
+        Hub-only import by (file, module, enclosing function) -- which is
+        right for an import inside a branch an office machine never takes.
+        A MODULE-LEVEL import has no such escape: the moment anything imports
+        that file the import runs, on every machine, and an office box gets
+        an ImportError before a line of the step executes.
+
+        Raf's box answered two on-demand passes in a row with exactly that
+        (`icd_onboarding.sessions`, then `b2b_dispositions.config`), and
+        neither could be seen from the Hub: a step that dies on import writes
+        no cell, which is indistinguishable from a step with nothing to
+        write. This walks the whole graph instead of waiting for the next
+        error, and no entry in HUB_ONLY_IMPORTS excuses a top-level import.
+        """
+        import ast
+        from pathlib import Path
+        from automations.icd_alerts.package import AGENT_FILES
+        repo = Path(__file__).resolve().parents[2]
+        shipped = set(AGENT_FILES)
+        bad = []
+        for rel in sorted(f for f in shipped if f.endswith(".py")):
+            for node in ast.parse((repo / rel).read_text()).body:
+                mods = []
+                if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("automations"):
+                    mods.append(node.module)
+                    mods += ["%s.%s" % (node.module, a.name) for a in node.names]
+                elif isinstance(node, ast.Import):
+                    mods += [a.name for a in node.names if a.name.startswith("automations")]
+                for m in mods:
+                    cand = m.replace(".", "/") + ".py"
+                    if (repo / cand).exists() and cand not in shipped:
+                        bad.append((rel, cand))
+        self.assertEqual(sorted(set(bad)), [],
+                         "a shipped file imports an unshipped module at module "
+                         "level -- an office machine cannot get past that")
+
     def test_the_sale_module_specifically_is_shipped(self):
         from automations.icd_alerts.package import AGENT_FILES
         self.assertIn("automations/shared/sale_hype.py", AGENT_FILES)
