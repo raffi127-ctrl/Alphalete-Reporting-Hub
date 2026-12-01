@@ -77,15 +77,38 @@ class SsoRetryTest(unittest.TestCase):
 
     # -- the happy path has to stay exactly what it was ------------------
 
-    def test_clean_goto_returns_without_judging_the_landing_url(self):
-        """A goto that returns normally is accepted as-is: no URL check, no
-        second attempt. We never verified the landing URL before, so a hop that
-        legitimately ends somewhere other than tableau.com must not start
-        failing now."""
-        page = FakePage(["https://v2.ownerville.com/viewable.cfm?x=1"])
+    def test_clean_goto_onto_tableau_is_one_hop(self):
+        page = FakePage([TABLEAU_HOME])
         tp._sso_to_tableau(page, verbose=False)
         self.assertEqual(len(page.hops), 1)
         self.assertEqual(len(self.tokens), 1)
+
+    # -- a clean goto that stops short (lucy-cleanup 2.6.5, 2026-12-01) ----
+    # This used to be accepted unjudged. Fleet logs, week to 12/01: every
+    # landing on Lucy 1/2/4 (208/76/107) was tableau.com; Lucy 3 stopped on
+    # OwnerVille p=2 five times and every view after it hit "Sign in to
+    # Tableau Cloud" -- the NDS export read as zero orders.
+
+    def test_a_clean_goto_that_stays_on_ownerville_retries_on_a_fresh_token(self):
+        p2 = "https://v2.ownerville.com/index.cfm?p=2&rqst=DA8D4D77"
+        page = FakePage([p2, TABLEAU_HOME])
+        tp._sso_to_tableau(page, verbose=False)
+        self.assertEqual(len(page.hops), 2)
+        self.assertEqual(len(self.tokens), 2, "the retry must fetch a NEW rqst")
+
+    def test_never_reaching_tableau_raises_instead_of_pretending(self):
+        p2 = "https://v2.ownerville.com/index.cfm?p=2&rqst=DA8D4D77"
+        page = FakePage([p2] * tp._SSO_ATTEMPTS)
+        with self.assertRaises(RuntimeError) as caught:
+            tp._sso_to_tableau(page, verbose=False)
+        self.assertIn("never reached Tableau", str(caught.exception))
+        self.assertIn("p=2", str(caught.exception))
+
+    def test_tableaus_own_signin_error_page_is_not_a_landing(self):
+        err = "https://us-east-1.online.tableau.com/#/error/signin/16"
+        page = FakePage([err, TABLEAU_HOME])
+        tp._sso_to_tableau(page, verbose=False)
+        self.assertEqual(len(page.hops), 2)
 
     def test_the_hop_still_rides_the_90s_budget(self):
         page = FakePage([TABLEAU_HOME])

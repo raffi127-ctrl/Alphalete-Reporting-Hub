@@ -25,6 +25,10 @@ class _FakePage:
 
     def goto(self, url, **kw):
         self.gotos.append((url, kw))
+        if "p=81" in url:
+            # El link SSO aterriza en Tableau. Desde 12/01 se verifica donde
+            # termino (lucy-cleanup 2.6.5); quedarse en ownerville ya no pasa.
+            self.url = "https://us-east-1.online.tableau.com/#/site/sci/search/workbooks"
 
     def wait_for_timeout(self, ms):
         pass

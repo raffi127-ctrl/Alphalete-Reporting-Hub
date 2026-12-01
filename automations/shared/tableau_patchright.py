@@ -974,11 +974,18 @@ def _sso_to_tableau(page: Page, verbose: bool = True) -> None:
     from the exception. If it really stalled short, one more attempt on a fresh
     token; only then does this raise.
 
-    INERT ON THE HAPPY PATH: when the goto returns normally this behaves exactly
-    as it did before — same 15s settle, same return, and NO check of the landing
-    URL, which we never verified and must not start failing on now. The new
-    logic runs only after a goto that already raised."""
+    THE LANDING IS CHECKED ON EVERY PATH NOW (lucy-cleanup 2.6.5, 2026-12-01).
+    It used to be skipped when the goto returned normally — "never verified,
+    must not start failing on it". The fleet's own logs settled that: in the
+    week to 12/01 every landing on Lucy 1/2/4 (208/76/107) was on tableau.com,
+    and the only other landing was Lucy 3 stopping on OwnerVille's p=2 page, 5
+    times, every one followed by views that bounced to "Sign in to Tableau
+    Cloud" (screenshot) — the NDS export came back as the sign-in page's HTML
+    and read as zero orders, the Metrics shot burned 3x120s. A landing short of
+    Tableau (or on its sign-in error page) now gets the same fresh-token retry
+    a timeout gets, and raises if it never arrives."""
     timed_out = None
+    last_url = ""
     for attempt in range(1, _SSO_ATTEMPTS + 1):
         if verbose:
             print(f"-> Fetching SSO token from {OWNERVILLE_V2_URL}", flush=True)
@@ -1004,20 +1011,30 @@ def _sso_to_tableau(page: Page, verbose: bool = True) -> None:
                       f"landed anyway…", flush=True)
         page.wait_for_timeout(15_000)
         url = page.url or ""
-        if timed_out is None or "tableau.com" in url.lower():
+        if _landed_on_tableau(url):
             if verbose:
                 print(f"-> Tableau session established (page at {url[:80]})",
                       flush=True)
             return
+        last_url = url
         if verbose:
-            print(f"-> SSO hop stalled short of Tableau (at {url[:80]}) — "
-                  f"attempt {attempt}/{_SSO_ATTEMPTS}", flush=True)
+            print(f"-> SSO hop {'stalled' if timed_out else 'ended'} short of "
+                  f"Tableau (at {url[:80]}) — attempt {attempt}/{_SSO_ATTEMPTS}",
+                  flush=True)
     raise RuntimeError(
-        "Tableau SSO hop (ownerville p=81) timed out "
-        f"{_SSO_ATTEMPTS}x at {SSO_NAV_TIMEOUT_MS // 1000}s and never reached "
-        "Tableau. Ownerville allows ONE session per account, so the usual "
-        "cause is another machine having taken this one over mid-run."
+        f"Tableau SSO hop (ownerville p=81) never reached Tableau in "
+        f"{_SSO_ATTEMPTS} tries (last page: {last_url[:80]}"
+        + (f"; timed out at {SSO_NAV_TIMEOUT_MS // 1000}s" if timed_out else "")
+        + "). Ownerville allows ONE session per account, so the usual "
+        "cause is another run or machine having taken this one over mid-hop."
     ) from timed_out
+
+
+def _landed_on_tableau(url: str) -> bool:
+    """The SSO chain ended inside Tableau Cloud, signed in. Its own sign-in
+    error page (#/error/signin/...) is Tableau but NOT signed in."""
+    low = (url or "").lower()
+    return "tableau.com" in low and "/error/" not in low
 
 
 def _drive_login_form(page: Page, verbose: bool,
