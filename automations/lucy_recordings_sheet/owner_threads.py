@@ -44,6 +44,18 @@ EXTRA_CHANNELS = {
 EXTRA_TAGS = {
     "Rafael Hidalgo": ["U0B9924FHCL"],    # tiff (Tiffani Brown)
 }
+# Same, but only through a date (inclusive) - then it stops on its own.
+# Raf 2026-11-30 (Cody's channel): "tag me for the next 2 weeks, and then after
+# 2 weeks, it stops tagging me".
+EXTRA_TAGS_UNTIL = {
+    "Cody Cannon": [("U045Z8N0ZQC", dt.date(2026, 12, 14))],   # Rafael Hidalgo
+}
+
+
+def extra_tags(owner: str, today: dt.date) -> list:
+    """Slack ids tagged next to the owner today."""
+    return list(EXTRA_TAGS.get(owner, [])) + [
+        uid for uid, until in EXTRA_TAGS_UNTIL.get(owner, []) if today <= until]
 PAUSE_S = 1.2
 
 
@@ -234,7 +246,7 @@ def post(client, owner_plan: dict, pdfs: dict, list_text, month_png: Path | None
         tag = slack_tag(owner, recs.get(owner))
         if not tag.startswith("<@"):
             tag = slack_tag(name)
-        tag = " ".join([tag] + ["<@%s>" % u for u in EXTRA_TAGS.get(owner, [])])
+        tag = " ".join([tag] + ["<@%s>" % u for u in extra_tags(owner, today)])
         if test_to:
             tag = "*%s* (test: would tag %s)" % (owner, tag.replace("<@", "").replace(">", ""))
         head = "*%s* — %s" % (TITLE, _day_label(today.isoformat(), long=True))

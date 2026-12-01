@@ -48,6 +48,16 @@ class ChannelFor(unittest.TestCase):
         self.assertEqual(ot.channel_for("Nobody Here", self.CH, self.SAME), ("", ""))
 
 
+class ExtraTags(unittest.TestCase):
+    def test_raf_on_cody_thread_through_dec_14_only(self):
+        self.assertEqual(ot.extra_tags("Cody Cannon", D(2026, 12, 2)), ["U045Z8N0ZQC"])
+        self.assertEqual(ot.extra_tags("Cody Cannon", D(2026, 12, 14)), ["U045Z8N0ZQC"])
+        self.assertEqual(ot.extra_tags("Cody Cannon", D(2026, 12, 15)), [])
+
+    def test_tiff_stays_on_raf_thread(self):
+        self.assertEqual(ot.extra_tags("Rafael Hidalgo", D(2027, 1, 1)), ["U0B9924FHCL"])
+
+
 EXPORT = {"owners": [{"id": "o1", "name": "Rafael Hidalgo"}, {"id": "o2", "name": "Jacob Dover"}],
           "reps": {"U1": {"owner_id": "o1"}, "U2": {"owner_id": "o2"}}, "names": {}}
 
