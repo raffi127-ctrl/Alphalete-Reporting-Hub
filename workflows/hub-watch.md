@@ -1,6 +1,11 @@
 # Hub change notifications — email Megan on every code/card change
 
-Megan wants an email whenever Hub code or a card changes, from **either** path:
+> **Commit emails are OFF (Megan, 2026-12-01).** She asked to stop the
+> "N new commits" emails. `deploy/hub_watch_10min.sh` no longer runs
+> `hub_push_watch`; only the Hub-upload card email below still sends. Don't
+> turn the commit email back on unless she asks.
+
+Originally Megan wanted an email whenever Hub code or a card changed, from **either** path:
 
 - **Pushed from a Claude session** (commits land on the GitHub repo, bypassing
   the Hub) → `automations/hub_push_watch/run.py`

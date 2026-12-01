@@ -1,11 +1,8 @@
 #!/bin/bash
 # Hub change watcher — every 10 min on the always-on Mac mini via launchd
-# (com.alphalete.hub-watch). Emails Megan whenever Hub code/cards change, from
-# EITHER path:
-#   1. hub_push_watch    — new commits pushed to the repo (code changed directly
-#                          from a Claude session, bypassing the Hub).
-#   2. hub_library_watch — a card published/edited through the Hub's upload flow
-#                          (lands in the shared "Report Library" Google Sheet).
+# (com.alphalete.hub-watch). Emails Megan when a card is published/edited through
+# the Hub's upload flow (hub_library_watch — the shared "Report Library" Sheet).
+# The per-commit email (hub_push_watch) was turned OFF 2026-12-01 at Megan's ask.
 # Both run from the mini because it always has the mail app password + the Sheets
 # OAuth token; a teammate's Hub might not.
 #
@@ -33,7 +30,9 @@ export PYTHONPATH="$(pwd)"
 
 FAIL=0
 
-"$VENV_PY" -m automations.hub_push_watch.run    "$@" >> "$LOG_FILE" 2>&1 || FAIL=1
+# Commit emails are OFF (Megan, 2026-12-01: "stop these update emails that come
+# to me when someone is making adjustments"). hub_push_watch stays in the repo
+# but this wrapper no longer calls it — don't add it back unless she asks.
 "$VENV_PY" -m automations.hub_library_watch.run "$@" >> "$LOG_FILE" 2>&1 || FAIL=1
 
 if [ "$FAIL" -ne 0 ]; then

@@ -1605,11 +1605,10 @@ def _action_install_hub_watch(args: str) -> tuple[bool, str]:
         hub_notify_email.send_html(
             "✅ Hub change-watcher installed",
             f'<p>The Hub change-watcher is now installed on <b>{host}</b>. '
-            "You'll get an email whenever Hub code or a card changes — a commit "
-            "pushed to the repo, or a card published/edited through the Hub. "
-            "This is a one-time install confirmation.</p>",
-            f"Hub change-watcher installed on {host} — you'll be emailed on "
-            "every Hub code/card change (git push or Hub upload).",
+            "You'll get an email whenever a card is published/edited through "
+            "the Hub. This is a one-time install confirmation.</p>",
+            f"Hub change-watcher installed on {host} — you'll be emailed when "
+            "a card is published/edited through the Hub.",
             tag="hub-watch-installed")
     except Exception as e:  # noqa: BLE001
         return False, ("plist OK but the confirmation email FAILED — SMTP/creds "
