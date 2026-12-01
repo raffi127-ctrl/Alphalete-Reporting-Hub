@@ -688,9 +688,21 @@ function _restartFacts(body) {
   // is kept and means "asked, has no self-update stamp yet"; a MISSING key
   // means the agent is too old to have been asked. Those read differently and
   // both are useful, so neither is turned into the other.
+  //
+  // onboarding_on / onboarding_steps ride here for the same reason, and had
+  // to: the Hub side decides whether to run an office's onboarding board by
+  // reading them back off column 11 (icd_onboarding/runs_itself), and a field
+  // this whitelist does not name is DROPPED. Raf's box reported the switch
+  // correctly on 2026-12-01 and the Hub read nothing, because the answer never
+  // reached the sheet. Absent still means "too old to have been asked", and
+  // an EMPTY onboarding_steps means "asked, has taken over nothing" -- those
+  // read differently and the Hub side treats only the first as "keep running
+  // it here".
   return {starts_itself: body.starts_itself, sleep_off: body.sleep_off,
           powers_back_on: body.powers_back_on, auto_login: body.auto_login,
-          filevault: body.filevault, agent_release: body.agent_release};
+          filevault: body.filevault, agent_release: body.agent_release,
+          onboarding_on: body.onboarding_on,
+          onboarding_steps: body.onboarding_steps};
 }
 
 function _mergeMachine(sh, rowNum, machine, machineName, desktop, osName, facts) {

@@ -139,6 +139,18 @@ class WhatWeSend(unittest.TestCase):
 
 class TheRelayScript(unittest.TestCase):
 
+    def test_the_switch_fields_are_actually_STORED(self):
+        """The one that was missed. A box can report the switch on every
+        sweep and the Hub still read nothing, because `_restartFacts` is a
+        WHITELIST and a field it does not name is dropped on the way into the
+        sheet. Found live 2026-12-01: Raf's box reported `ownerville`
+        correctly and `runs_itself` read {}."""
+        from pathlib import Path
+        src = Path("resources/icd-alerts-relay.gs").read_text()
+        facts = src.split("function _restartFacts")[1].split("}")[0]
+        self.assertIn("onboarding_on: body.onboarding_on", facts)
+        self.assertIn("onboarding_steps: body.onboarding_steps", facts)
+
     def test_the_kind_is_admin_only(self):
         """An office's own key queues its own sends; it must not be able to
         turn its own board on and the Hub's off."""
