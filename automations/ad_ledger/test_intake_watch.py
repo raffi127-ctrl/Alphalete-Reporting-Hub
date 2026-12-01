@@ -61,7 +61,7 @@ class Never(unittest.TestCase):
         r = W.judge(*sheets(), {}, NOW)
         self.assertEqual([a["kind"] for a in r["alerts"]], ["never"])
         t = r["alerts"][0]["text"]
-        self.assertIn("AT&T Sales Representative", t)
+        self.assertIn("AT&amp;T Sales Representative", t)      # Slack's escaping; it shows as AT&T
         self.assertIn("Hawk Specialized Marketing", t)
         self.assertIn("Dallas, TX 75211", t)
         self.assertIn("21 applicants", t)
@@ -187,6 +187,56 @@ class Telling(unittest.TestCase):
         r = W.judge(tr, le, da, sd, {}, NOW)
         st = W.told({}, r, [r["alerts"][0]["key"]], NOW.date())
         self.assertEqual(W.judge(tr, le[:2], da, sd, st, NOW)["recovered"], [])
+
+
+class Sending(unittest.TestCase):
+    def _go(self, state, s, now=NOW, fail=()):
+        sent, logs = [], []
+
+        def say(text):
+            if any(f in text for f in fail):
+                raise RuntimeError("slack said no")
+            sent.append(text)
+        r = W.judge(*s, state, now)
+        return W.send(state, r, now, say=say, log=logs.append), sent, logs
+
+    def test_each_broken_ad_goes_out_once_and_is_remembered(self):
+        st, sent, _ = self._go({}, sheets())
+        self.assertEqual(len(sent), 1)
+        self.assertIn("*Ad alert*", sent[0])
+        self.assertNotIn("**", sent[0])          # Slack's own bold, not markdown's
+        st, sent, _ = self._go(st, sheets())
+        self.assertEqual(sent, [])
+
+    def test_a_send_that_fails_is_tried_again_next_pass(self):
+        st, sent, logs = self._go({}, sheets(), fail=("Hawk",))
+        self.assertEqual((sent, st), ([], {}))
+        self.assertIn("NOT sent", logs[0])
+        st, sent, _ = self._go(st, sheets())
+        self.assertEqual(len(sent), 1)
+
+    def test_nothing_goes_out_before_eight(self):
+        early = dt.datetime(2026, 12, 2, 7, 5)
+        tr, le, da, sd = sheets(read="2026-12-02 06:26")
+        sd.append(srow("Revoltconsulting Marketing", REVOLT[1], "Dallas, TX", 0))
+        st, sent, logs = self._go({}, (tr, le, da, sd), now=early)
+        self.assertEqual((sent, st), ([], {}))
+        self.assertIn("held until 8:00", logs[0])
+        st, sent, _ = self._go(st, (tr, le, da, sd), now=dt.datetime(2026, 12, 2, 8, 5))
+        self.assertEqual(len(sent), 1)
+
+    def test_the_group_is_carlos_and_the_maddie_who_answers(self):
+        self.assertEqual(W.PEOPLE, ("U046G04P5LG", "U09HN07PPU5"))
+        self.assertNotIn("U0AN0E5LQ92", W.PEOPLE)
+
+    def test_cleared_goes_out_once_too(self):
+        st, sent, _ = self._go({}, sheets())
+        x = [srow("Hawkspecialized Marketing", HAWK[1], "Dallas, TX", 12, days=(8, 4))]
+        st, sent, _ = self._go(st, sheets(hawk_pull=12, extra_data=x))
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Ad alert cleared", sent[0])
+        st, sent, _ = self._go(st, sheets(hawk_pull=12, extra_data=x))
+        self.assertEqual((sent, st), ([], {}))
 
 
 class Accounts(unittest.TestCase):

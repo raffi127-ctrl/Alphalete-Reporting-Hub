@@ -74,4 +74,15 @@ echo "[$(date)] since-live funnel START" >> "$LOG"
 "$VENV_PY" -m automations.ad_sales_board.since_live --max-age-hours 5 >> "$LOG" 2>&1
 echo "[$(date)] since-live funnel END rc=$?" >> "$LOG"
 # -----------------------------------------------------------------------------
+
+# ---- APPLICANTS THAT NEVER REACH APPLICANTSTREAM (Carlos 2026-12-01) ---------
+# Last, so it reads the pull this very pass just refreshed: an open ad with
+# applicants on Indeed and none in ApplicantStream gets ONE group message from
+# Lucy to Carlos and Maddie Buck (once a day while broken, once when it clears).
+# Four sheet reads, no browser. A --dry-run of this script prints and sends nothing.
+case " $* " in *" --dry-run "*) WATCH="" ;; *) WATCH="--send" ;; esac
+echo "[$(date)] intake watch START" >> "$LOG"
+"$VENV_PY" -m automations.ad_ledger.intake_watch $WATCH >> "$LOG" 2>&1
+echo "[$(date)] intake watch END rc=$?" >> "$LOG"
+# -----------------------------------------------------------------------------
 exit $rc

@@ -101,13 +101,18 @@ got none.
   side (the tracker's Ad Pull, the per-day pull in 'Ad Sales Data' AC..AI).
 * **never**: 5+ applicants on Indeed, ad 3+ hours old, pull 0.
   **stopped**: 5+ applies on Indeed yesterday, pull 0 yesterday and 0 today.
-* It sends nothing -- this Mac has no Slack sign-in. It prints the finished
-  message per broken ad. A scheduled task in Carlos's Claude desktop app
-  (`ad-intake-watch`, 7:45am / 2:45pm / 9:45pm, after each ledger run) runs it,
-  sends each message to the Slack DM between Carlos and Maddie Buck, then calls
-  `--told KEY` so an ad is said once when first seen, once each following day
-  while still broken, and once when it comes back or is closed.
+* **Lucy says it, in one group message with Carlos and Maddie Buck** (Carlos,
+  an hour after the first cut posted from his own Slack to a second, unused
+  "Maddie Buck" account: "wrong maddie. and i dont want it coming from me. i
+  want it from you in a group message like you send to megan eve and i"). It
+  is the last step of `deploy/ad_sales_board_carlos.sh` on Lucy 2 (every 30
+  min, 7:05am-9:35pm), `--send`; nothing goes out before 8am. An ad is said
+  once when first seen, once each following day while still broken, and once
+  when it comes back or is closed. Maddie's id is `PEOPLE` in the module --
+  there are two Slack accounts with her name and a name search finds the
+  silent one.
 * Not judged: an ad that is not on the ledger yet (posted since the last
   ledger run, or its Octo profile is open on another computer), an Indeed read
   over 10 hours old, a tracker whose Ad Pull column is still loading.
-* State: `output/ad_ledger/intake_watch.json`. Tests: `test_intake_watch.py`.
+* State: `output/ad_ledger/intake_watch.json` on Lucy 2. Tests: `test_intake_watch.py`.
+* On this Mac (no Slack sign-in) run it with no flag: it prints what it would say.

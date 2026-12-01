@@ -25,15 +25,22 @@ ledger reads Indeed at 6:15 / 2:15 / 9:15; the board refreshes every half hour
 7:05am-9:35pm), so the lag between them can only hide a problem for a few
 hours, never invent one. Run it after the ledger, not before.
 
-IT SENDS NOTHING. This machine has no Slack sign-in. It prints what is broken,
-each with the finished message; whoever runs it sends that and then calls
---told so the same ad is not repeated until tomorrow:
+WHO SAYS IT. Lucy, in ONE GROUP MESSAGE with Carlos and Maddie Buck -- the
+same way the billing check writes to Megan, Eve and Carlos. The first cut sent
+it from Carlos's own Slack to a second, unused "Maddie Buck" account; Carlos,
+the same hour: "wrong maddie. and i dont want it coming from me. i want it
+from you in a group message like you send to megan eve and i". So it runs
+where Lucy's Slack sign-in is: the last step of Carlos's half-hourly board
+pass on Lucy 2 (deploy/ad_sales_board_carlos.sh), right after the board has
+re-read ApplicantStream.
 
-    python -m automations.ad_ledger.intake_watch            # print (JSON)
+    python -m automations.ad_ledger.intake_watch            # print only (JSON)
+    python -m automations.ad_ledger.intake_watch --send     # Lucy sends, then remembers
     python -m automations.ad_ledger.intake_watch --told KEY [KEY ...]
 
 An ad is told once when it is first seen broken, once each following day while
-it still is, and once when it comes back.
+it still is, and once when it comes back or is closed. Nothing is sent before
+SEND_FROM_HOUR; whatever is found earlier waits for the first pass after it.
 """
 from __future__ import annotations  # the office machines run Python 3.9
 
@@ -53,6 +60,12 @@ NEW_HOURS = 3        # ...and the ad has to be at least this old when Indeed was
 DAY_MIN = 5          # applies on Indeed in one day before "none that day" means something
 STALE_HOURS = 10     # an Indeed read older than this is not judged against
 DAY_COL0 = 28        # 'Ad Sales Data' column AC = Monday's pull; AI = Sunday's
+SEND_FROM_HOUR = 8   # the board's first pass is 7:05am; nobody is pinged before 8
+# THE GROUP: Carlos and Maddie Buck. There are TWO Slack accounts named Maddie
+# Buck. U09HN07PPU5 is the one she uses (and the one ad_photo_threads already
+# writes to); U0AN0E5LQ92 is a second, silent one -- do not "correct" this id
+# from a name search, which returns only the silent one.
+PEOPLE = ("U046G04P5LG", "U09HN07PPU5")
 
 
 def state_path():
@@ -176,6 +189,11 @@ def account_week(ad: Dict, day: dt.date, data: List[List]) -> Optional[int]:
     return sum(_int(_cell(r, 6)) for r in block if _cell(r, 2) and _same_account(_cell(r, 2), ad["account"]))
 
 
+def _esc(v) -> str:
+    """Slack reads & < > as markup: 'AT&T' has to travel as 'AT&amp;T'."""
+    return str(v).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def _clock(d: dt.datetime) -> str:
     return d.strftime("%a %m/%d %I:%M %p").replace(" 0", " ")
 
@@ -185,9 +203,9 @@ def _text(ad: Dict, kind: str, lines: List[str], day_no: int, check: str) -> str
             "stopped": "Applicants on this ad stopped reaching ApplicantStream:"}[kind]
     if day_no > 1:
         head = "Still broken (day %d). %s" % (day_no, head)
-    body = ["- **Ad:** %s" % ad["title"], "- **Account:** %s" % ad["account"],
-            "- **Location:** %s" % ad["location"], "- **Posted:** %s" % ad["posted_text"]] + lines
-    return "**Ad alert** (automatic check for Carlos)\n\n%s\n%s\n\n%s" % (head, "\n".join(body), check)
+    body = ["• *Ad:* %s" % _esc(ad["title"]), "• *Account:* %s" % _esc(ad["account"]),
+            "• *Location:* %s" % _esc(ad["location"]), "• *Posted:* %s" % _esc(ad["posted_text"])] + lines
+    return ":rotating_light: *Ad alert*\n%s\n%s\n\n%s" % (head, "\n".join(body), check)
 
 
 def judge(tracker: List[List], ledger: List[List], daily: List[List], data: List[List],
@@ -224,8 +242,8 @@ def judge(tracker: List[List], ledger: List[List], daily: List[List], data: List
             if p["indeed"] >= NEW_MIN and age >= NEW_HOURS:
                 kind = "never"
                 rest = account_week(ad, today, data)
-                lines = ["- **Indeed:** %d applicants as of %s" % (p["indeed"], _clock(p["read"])),
-                         "- **ApplicantStream:** 0 for this ad" + (
+                lines = ["• *Indeed:* %d applicants as of %s" % (p["indeed"], _clock(p["read"])),
+                         "• *ApplicantStream:* 0 for this ad" + (
                              "; %d from this account's other ads this week" % rest if rest
                              else "; 0 from this account this week")]
                 check = "First thing to check: where this posting sends its applications."
@@ -236,8 +254,8 @@ def judge(tracker: List[List], ledger: List[List], daily: List[List], data: List
             was, got_y, got_t = indeed_day(p["key"], yday, daily), stream_day(ad, yday, data), stream_day(ad, today, data)
             if was is not None and was >= DAY_MIN and got_y == 0 and got_t == 0:
                 kind = "stopped"
-                lines = ["- **Indeed:** %d applicants yesterday (%s)" % (was, yday.strftime("%a %m/%d")),
-                         "- **ApplicantStream:** 0 yesterday and 0 so far today (%d before that)" % ad["pull"]]
+                lines = ["• *Indeed:* %d applicants yesterday (%s)" % (was, yday.strftime("%a %m/%d")),
+                         "• *ApplicantStream:* 0 yesterday and 0 so far today (%d before that)" % ad["pull"]]
                 check = "First thing to check: whether this account's inbox is still feeding ApplicantStream."
         if not kind:
             fine.add(p["key"])
@@ -259,8 +277,8 @@ def judge(tracker: List[List], ledger: List[List], daily: List[List], data: List
             why = "is no longer open, so this alert is closed."
         else:
             continue                    # could not look at everything: say nothing yet
-        out["recovered"].append({"key": key, "text": "**Ad alert cleared** (automatic check for Carlos)\n\n%s %s"
-                                 % (seen.get("name") or key, why)})
+        out["recovered"].append({"key": key, "text": ":white_check_mark: *Ad alert cleared*\n%s %s"
+                                 % (_esc(seen.get("name") or key), why)})
     out["names"] = broken
     return out
 
@@ -273,6 +291,33 @@ def told(state: Dict, result: Dict, keys: List[str], today: dt.date) -> Dict:
             state[k] = {"first": first[k], "told": today.isoformat(), "name": (result.get("names") or {}).get(k, k)}
         elif k in state and any(r["key"] == k for r in result.get("recovered", [])):
             del state[k]
+    return state
+
+
+def _lucy_group(text: str) -> None:
+    """One group message from Lucy to PEOPLE. Refuses (SystemExit) on a machine
+    whose Slack sign-in is not Lucy's -- it must never go out under a person's name."""
+    from automations.icd_alerts import post as P
+    P._group_dm(list(PEOPLE), text)
+
+
+def send(state: Dict, result: Dict, now: dt.datetime, say=None, log=print) -> Dict:
+    """Send what `judge` found and remember each one AS it goes, so a failure
+    half way leaves the rest for the next pass instead of repeating the first."""
+    todo = list(result.get("alerts", [])) + list(result.get("recovered", []))
+    if not todo:
+        return state
+    if now.hour < SEND_FROM_HOUR:
+        log("intake watch: %d message(s) held until %d:00" % (len(todo), SEND_FROM_HOUR))
+        return state
+    for item in todo:
+        try:
+            (say or _lucy_group)(item["text"])
+        except (Exception, SystemExit) as e:  # noqa: BLE001 -- not sent = not remembered = tried again next pass
+            log("intake watch: NOT sent (%s: %s) -- %s" % (type(e).__name__, str(e).split("\n")[0][:140], item["key"]))
+            continue
+        told(state, result, [item["key"]], now.date())
+        log("intake watch: sent -- %s" % item["key"])
     return state
 
 
@@ -301,6 +346,7 @@ def _save(st: Dict) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--send", action="store_true", help="Lucy sends each message to the group, then remembers it")
     ap.add_argument("--told", nargs="*", default=None, metavar="KEY",
                     help="these keys' messages were sent: do not repeat them today")
     a = ap.parse_args(argv)
@@ -313,6 +359,14 @@ def main(argv=None) -> int:
     if a.told is not None:
         _save(told(state, result, a.told, now.date()))
         print(json.dumps({"remembered": a.told}))
+        return 0
+    if a.send:
+        stamp = lambda m: print("%s  %s" % (dt.datetime.now().strftime("%m-%d %H:%M:%S"), m), flush=True)   # noqa: E731
+        stamp("intake watch: %d ad(s) judged, %d broken to say, %d cleared to say%s%s" % (
+            result["checked"], len(result["alerts"]), len(result["recovered"]),
+            "; not judged: " + " | ".join(result["skipped"]) if result["skipped"] else "",
+            "; " + result["note"] if result["note"] else ""))
+        _save(send(state, result, now, log=stamp))
         return 0
     result.pop("names", None)
     print(json.dumps(result, indent=1))
