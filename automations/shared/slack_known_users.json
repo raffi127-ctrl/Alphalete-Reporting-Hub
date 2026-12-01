@@ -276,6 +276,12 @@
       "name": "Khalil Lofton",
       "source": "spectrum_form_audit (Eve)",
       "learned": "2026-12-01"
+    },
+    "jay turnage": {
+      "id": "U0BRB32JBBJ",
+      "name": "Jay Turnage",
+      "source": "spectrum_form_audit (Slack exact name)",
+      "learned": "2026-12-01"
     }
   }
 }
