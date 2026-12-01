@@ -17,6 +17,10 @@ class HyphenatedSurnames(unittest.TestCase):
         self.assertEqual(f("Damarrion Hawkins - Brown"),
                          "Damarrion Hawkins-Brown")
 
+    def test_an_iphone_curly_apostrophe_is_a_name(self):
+        # Alisson 2026-11-30: "Ron’Nae Lavender" got "who is it?".
+        self.assertEqual(f("Ron’Nae Lavender "), "Ron'Nae Lavender")
+
     def test_tight_hyphen_still_works(self):
         self.assertEqual(f("Damarrion Hawkins-Brown"),
                          "Damarrion Hawkins-Brown")

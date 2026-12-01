@@ -162,6 +162,9 @@ def name_from_caption(text: str) -> str | None:
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if not cleaned:
         return None
+    # iPhones type a CURLY apostrophe: Alisson's "Ron’Nae Lavender"
+    # (2026-11-30) got "who is it?" because ’ isn't '. Straighten them.
+    cleaned = re.sub(r"[‘’ʼ`´]", "'", cleaned)
     # A hyphenated surname typed with spaces around the hyphen — JD posted
     # "Damarrion Hawkins - Brown" (2026-09-28) and the bare "-" made this a
     # 4-word caption with a non-name word in it, so the bot asked "who is
