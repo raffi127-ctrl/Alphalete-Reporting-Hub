@@ -92,6 +92,9 @@ def download_view_csv(workbook: str, view: str, out_path: Path,
             f"Tableau CSV download returned unexpected content-type "
             f"{ct!r} for {workbook}/{view}")
     out_path.write_bytes(r.content)
+    # SCI's 12/1/26 Order Log layout -> old column names too (no-op otherwise).
+    from automations.shared import order_log_columns
+    order_log_columns.translate_file(out_path)
     # Freshness gate (2026-08-17). This HTTP path bypasses the patchright
     # chokepoint where the shared check lives, exactly as it bypassed the access
     # ledger above — so a view pulled this way would have been the one blind spot

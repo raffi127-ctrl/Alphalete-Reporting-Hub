@@ -136,7 +136,9 @@ def pull_long(today: dt.date, log=print, days: int = LOOKBACK_DAYS,
             log(f"[captain] OL csv ({days}d) status={r.status} bytes={len(body):,} "
                 f"valid={ok} (try {attempt}/3)")
             if ok:
-                out.write_bytes(body)
+                # SCI's 12/1/26 Order Log layout -> old names too (no-op otherwise).
+                from automations.shared import order_log_columns as _olc
+                out.write_bytes(_olc.translate_bytes(body)[0])
                 return out
             last = f"status={r.status} bytes={len(body)}"
     raise RuntimeError(f"NDS ORDERLOG {days}-day export failed after 3 tries: {last}")

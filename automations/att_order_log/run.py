@@ -82,7 +82,13 @@ def _fetch_csv(page, url: str, log=print) -> bytes:
     its backfills, carlos_captainship_bonus). Any other url: unchanged GET."""
     if _is_bare_orderlog_csv(url):
         return _orderlog_csv_via_crosstab(page, url, log=log)
-    return _fetch_direct_csv(page, url, log=log)
+    # SCI's 12/1/26 Order Log layout -> old column names too (no-op otherwise;
+    # the crosstab branch above already got it inside drive_crosstab_dialog).
+    from automations.shared import order_log_columns
+    body, added = order_log_columns.translate_bytes(_fetch_direct_csv(page, url, log=log))
+    if added:
+        log("  [csv] SCI 12/1 order-log layout -> added {}".format(", ".join(added)))
+    return body
 
 
 def _fetch_direct_csv(page, url: str, log=print) -> bytes:

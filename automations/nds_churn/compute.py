@@ -69,7 +69,11 @@ FIELDS = {
     "spe": ("spe.name",),
     "tn": ("spe.tn",),
     "tn_type": ("spe.tn type", "tn type"),
-    "device": ("spe.phone", "device", "phone"),
+    # Device Description BEFORE a bare 'device': is_byod is calibrated on its
+    # ' - <size> - <colour>' retail names (11/28), and SCI's 12/1/26 layout
+    # renames D2D's spe.Phone to 'Device', which would otherwise win the exact
+    # match on an export carrying both. spe.Phone (D2D) still wins first.
+    "device": ("spe.phone", "device description", "device", "phone"),
     "wireless_ip": ("wireless installment plan", "wireless ip"),
     "wireless_type": ("spe.wireless type", "wireless type"),
     "abp": ("auto bill pay", "abp"),

@@ -1112,6 +1112,10 @@ def drive_crosstab_dialog(page, view_url: str, crosstab_sheet: str,
     dl_info.value.save_as(str(out_path))
     if verbose:
         print(f"saved crosstab: {out_path} ({out_path.stat().st_size:,} bytes)", flush=True)
+    # SCI's 12/1/26 Order Log layout: add the old column names back so every
+    # reader keeps working (no-op for any other view). See order_log_columns.
+    from automations.shared import order_log_columns
+    order_log_columns.translate_file(out_path, verbose=verbose)
     return out_path
 
 
@@ -1317,8 +1321,11 @@ def _scrape_one_view_data(page, ctx, view_url: str, verbose: bool = True,
     least that big for this scrape and put back after (see _fit_viewport)."""
     restore = _fit_viewport(page, viewport, verbose) if viewport else None
     try:
-        return _scrape_one_view_data_inner(page, ctx, view_url, verbose,
-                                           activate_xy, scrape_kwargs)
+        fields, records = _scrape_one_view_data_inner(page, ctx, view_url, verbose,
+                                                      activate_xy, scrape_kwargs)
+        # SCI's 12/1/26 Order Log layout -> old field names too (no-op otherwise).
+        from automations.shared import order_log_columns
+        return order_log_columns.translate_fields(fields, records)
     finally:
         if restore:
             try:

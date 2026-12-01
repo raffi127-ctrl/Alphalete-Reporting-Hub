@@ -1232,6 +1232,9 @@ def download_view_crosstab(view: ViewConfig, out_path: Path,
                     f"update sheet_thumbnail_match.")
 
         dl.save_as(str(out_path))
+        # SCI's 12/1/26 Order Log layout -> old names too (no-op otherwise).
+        from automations.shared import order_log_columns
+        order_log_columns.translate_file(out_path, verbose=verbose)
         if verbose:
             print(f"  ✓ saved {out_path} "
                   f"({out_path.stat().st_size:,} bytes)", flush=True)

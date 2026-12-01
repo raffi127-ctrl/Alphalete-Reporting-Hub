@@ -116,7 +116,9 @@ def pull(out_path: Path | None = None, verbose: bool = False,
                 print(f"[nds_orderlog] csv status={r.status} bytes={len(body):,} "
                       f"(try {attempt}/3)", flush=True)
             if r.status == 200 and len(body) >= 500:
-                cache.write_bytes(body)
+                # SCI's 12/1/26 Order Log layout -> old names too (no-op otherwise).
+                from automations.shared import order_log_columns as _olc
+                cache.write_bytes(_olc.translate_bytes(body)[0])
                 return cache
             last = f"status={r.status} bytes={len(body)}"
     raise RuntimeError(f"NDS ORDER LOG export failed after 3 tries: {last}")

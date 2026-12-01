@@ -160,7 +160,9 @@ def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS) -> Path:
             log(f"[nds] OL csv status={r.status} bytes={len(body):,} "
                 f"valid={ok} (try {attempt}/3)")
             if ok:
-                out.write_bytes(body)
+                # SCI's 12/1/26 Order Log layout -> old names too (no-op otherwise).
+                from automations.shared import order_log_columns as _olc
+                out.write_bytes(_olc.translate_bytes(body)[0])
                 return out
             last = (f"status={r.status} bytes={len(body)} "
                     f"csv-like={_looks_like_csv(body)}")

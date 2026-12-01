@@ -398,6 +398,9 @@ def download_crosstab(out_path: Path, verbose: bool = True,
             print(f"Download fired: {dl.suggested_filename}", flush=True)
         # save_as() returns None — validate the target path we wrote to.
         dl.save_as(str(out_path))
+        # SCI's 12/1/26 Order Log layout -> old names too (no-op otherwise).
+        from automations.shared import order_log_columns
+        order_log_columns.translate_file(out_path, verbose=verbose)
         rows = _validate_download(out_path)
         if verbose:
             detail = f"{rows} non-empty lines" if rows is not None else f"{out_path.stat().st_size:,} bytes"

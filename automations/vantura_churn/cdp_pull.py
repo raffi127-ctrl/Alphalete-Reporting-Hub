@@ -532,6 +532,9 @@ def _download_orderlog_direct(page, today, out, log) -> bool:
     try:
         r = page.context.request.get(url, timeout=300_000)
         body = r.body() or b""
+        # SCI's 12/1/26 Order Log layout -> old column names too (no-op otherwise).
+        from automations.shared import order_log_columns as _olc
+        body = _olc.translate_bytes(body)[0]
         if r.status != 200 or len(body) < 100_000:
             log(f"[direct] status={r.status} bytes={len(body)} — fallback")
             return False
@@ -706,7 +709,9 @@ def download_views(specs, today=None, verbose=True, log=print,
                             f"csv fetch {url[:80]} → status {r.status}, "
                             f"{len(body)} bytes")
                     out.parent.mkdir(parents=True, exist_ok=True)
-                    out.write_bytes(body)
+                    # SCI's 12/1/26 Order Log layout -> old names too (no-op otherwise).
+                    from automations.shared import order_log_columns as _olc
+                    out.write_bytes(_olc.translate_bytes(body)[0])
                 except Exception as ex:
                     if not optional:
                         raise

@@ -1269,6 +1269,9 @@ STATUS_ORDER = [
     "Pending Shipment",
     "Scheduled",
     "Shipped",
+    # SCI's 12/1/26 merged status: AT&T's in-flight word on a wireless line
+    # (SaraPlus's finer word is gone from the export) — pending, like Shipped.
+    "Confirmed",
     "",
 ]
 
@@ -1281,6 +1284,7 @@ STATUS_COLORS = {
     "Open":             "FFD666",
     "Pending Shipment": "FFD666",
     "Shipped":          "FFD666",
+    "Confirmed":        "FFD666",
     "Delivered":        "F6B26B",
     # NDS: plain "Pending" is in-flight (yellow); these two need the rep —
     # same light red as the Pending Orders board (Colten 2026-11-10).
