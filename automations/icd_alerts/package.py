@@ -408,6 +408,14 @@ AGENT_FILES = [
     # `digi_docs.ownerville._select_person` needs it to tell two people with
     # the same name apart.
     "automations/digi_docs/namematch.py",
+    # THE SEED AND THE NO-SHOWS WALK read ApplicantStream's own settings, and
+    # OWNER SUBMIT reads `press_hiccups` to tell a press that did not take
+    # from one nobody made. Both are leaves -- `applicant_tracker.config`
+    # imports nothing at all and `press_hiccups` only `board` -- and both
+    # were found by Raf's box answering a dry pass of all six steps at once
+    # (2026-12-01), which is what that pass is for.
+    "automations/applicant_tracker/config.py",
+    "automations/icd_onboarding/press_hiccups.py",
     # READING APPLICANTSTREAM FROM THE OFFICE'S OWN COMPUTER, which the
     # seed and the no-shows walk both need. `eco_steps.appstream_here`
     # binds the DRIVER to the same Chrome the push already signs into
