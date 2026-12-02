@@ -64,7 +64,10 @@ class ShoutoutsTest(unittest.TestCase):
     def test_live_window(self):
         wed = dt.datetime(2026, 12, 2)
         self.assertFalse(r.live_window(wed.replace(hour=8, minute=0)))
-        self.assertTrue(r.live_window(wed.replace(hour=8, minute=15)))
+        self.assertFalse(r.live_window(wed.replace(hour=8, minute=15)))   # morning fire only
+        self.assertTrue(r.live_window(wed.replace(hour=8, minute=30)))
+        self.assertTrue(r.live_window(wed.replace(hour=9, minute=0)))
+        self.assertFalse(r.live_window(wed.replace(hour=9, minute=15)))
         self.assertFalse(r.live_window(wed.replace(hour=17, minute=0)))
 
 

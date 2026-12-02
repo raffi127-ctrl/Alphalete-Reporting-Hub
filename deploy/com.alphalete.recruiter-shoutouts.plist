@@ -7,7 +7,7 @@
 
     <!-- Lucy recruiter shoutouts -> #ars-team-random (Eve + Camila, 2026-12-02).
          Mon-Fri 8:15 AM CT morning message + 5:00 PM CT shoutouts. Fires at
-         minute 0 and 15 of EVERY hour on the local clock; the module's
+         minute 0, 15 and 30 of EVERY hour (live 5-star check on :00 and :30) on the local clock; the module's
          scheduled gate picks the Central window and sends each once a day.
          Path is the laptop placeholder; install_agent.py rewrites it:
          python -m automations.day_orchestrator.install_agent recruiter-shoutouts -->
@@ -35,6 +35,10 @@
         <dict>
             <key>Minute</key>
             <integer>15</integer>
+        </dict>
+        <dict>
+            <key>Minute</key>
+            <integer>30</integer>
         </dict>
     </array>
 

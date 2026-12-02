@@ -440,7 +440,7 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False) -> None
 
 
 # THE REAL CLOCK = deploy/com.alphalete.recruiter-shoutouts.plist on ONE Lucy
-# (Lucy 3), firing at :00 and :15 of every hour on the local clock. --scheduled
+# (Lucy 3), firing at :00, :15 and :30 of every hour on the local clock. --scheduled
 # decides from the CENTRAL time, so the Mac's own zone doesn't matter:
 #   8:15-11:59 CT -> morning (after 10 it is the recording reminder only)
 #   17:00-19:59 CT -> end of day
@@ -464,7 +464,10 @@ def scheduled_mode(now_ct: dt.datetime):
 def live_window(now_ct: dt.datetime) -> bool:
     """LIVE 5-star announcements (Eve 12/2): every 15-min pass, 8:15 AM to 5 PM
     CT, Mon-Fri. After 5 the wrap-up line in the evening post covers the rest."""
-    return now_ct.weekday() < 5 and (8, 15) <= (now_ct.hour, now_ct.minute) < (17, 0)
+    # Every 30 min, not every pass (Eve 12/2: "no van a haber tantos updates"):
+    # the agent fires at :00, :15 and :30; live runs on the :00 and :30 fires.
+    return (now_ct.weekday() < 5 and (8, 15) <= (now_ct.hour, now_ct.minute) < (17, 0)
+            and now_ct.minute % 30 < 15)
 
 
 LIVE_LINES = [
