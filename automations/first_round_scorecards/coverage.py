@@ -1,0 +1,395 @@
+"""1st Round Recordings Check -- was every 1st round that happened recorded?
+
+Eve, 2026-12-02: the scorecards grade what Fathom recorded, but nothing says
+what WASN'T recorded. Here, per day:
+
+    happened  AppStream's Weekly Calendar: every slot of the owner's calendar
+              with at least one applicant marked 'Interview Completed' (a
+              slot where everyone was a No Show needs no recording). The 1st
+              round is a group interview: ONE recording covers the slot, so
+              this counts slots, not applicants.
+    recorded  Fathom: a recording on the owner's Zoom (ZOOMS INFO) that
+              starts between EARLY_MIN before and LATE_MIN after the slot.
+
+A slot with no recording = missing. Each one goes to the interviewer whose
+recording on that owner's Zoom is closest in time that day (the names come
+from the day's audit docs, board.scores); no recording at all that day = the
+line carries the Zoom's name instead.
+
+Where: #ars-recruiting-numbers, ONE thread per week ("1st Round Recordings
+Check - WE 12.6"), pinned (last week's unpinned), one reply per day in blocks:
+
+    📅 Monday 12/1
+    ⚠️ Valentina - 6 interviews · 4 recorded
+       Missing: 10:15 AM, 2:45 PM
+    ✅ Everyone else recorded all their interviews
+
+Only Fathom for now. Interviewers who upload to Google Drive instead are
+waiting on the girls' answer (Eve 12/2): until then their missing slots read
+as missing.
+
+    python -m automations.first_round_scorecards.coverage --date 2026-12-01            # dry-run: print
+    python -m automations.first_round_scorecards.coverage --date 2026-12-01 --preview-to-eve --post
+    python -m automations.first_round_scorecards.coverage --post                       # LIVE
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import re
+import sys
+import unicodedata
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional, Tuple
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:  # noqa: BLE001
+    pass
+
+# run.py runs it after the 6 PM post (live since Eve OKd the sample, 12/2).
+LIVE = True
+CHANNEL_ID = "C0C42793AKS"          # #ars-recruiting-numbers (Eve, 2026-12-02)
+STATE = Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards" / "coverage.json"
+EARLY_MIN = 15                      # a recording this early still covers the slot
+LATE_MIN = 29                       # ... or this late (slots are 30 min apart)
+COMPLETED = "interview completed"   # AppStream's status for who showed up
+SHIFTS = (0, 1, -1, 2)              # office clock minus Central, in hours
+
+# The owner (as ZOOMS INFO names it) -> the AppStream calendars their 1st
+# rounds book on, where the other lists don't say it or say it differently.
+# Raf's funnels: 11280 = his main one, 23965 = Algemar's, 24065 = the Zoom
+# "RAF 3rd FUNNEL" (named "Rafael Hidalgo 2nd Funnel" in the sheet).
+OWNER_OFFICES: Dict[str, List[str]] = {
+    "Rafael Hidalgo": ["11280"],
+    "Rafael Hidalgo 2nd Funnel": ["24065"],
+    "Algemar Kennel": ["23965"],
+    "Hasan Salame": ["24337", "24279"],
+    "Max Amed": ["23066"],               # Maxamad Aden
+    "José Velazquez": ["22434"],         # Jose Velasquez
+    "Roshan Ahmad": ["19833"],           # Roshan Amin Ahmad
+    "Andre Burton": ["22041"],           # Andre Burton Jr
+}
+# Two spellings of one owner in ZOOMS INFO -> one line
+ALIASES = {"Geoge Delgado": "George Delgado"}
+
+
+def _fold(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode()
+    return " ".join(re.split(r"[^a-z]+", s.lower())).strip()
+
+
+def offices_for(owner: str) -> List[str]:
+    """The owner's AppStream calendars; [] = not known (that owner isn't checked)."""
+    if owner in OWNER_OFFICES:
+        return list(OWNER_OFFICES[owner])
+    try:
+        from automations.ad_photo_threads import config as ads
+        for o in ads.OFFICES:
+            if _fold(o.get("owner", "")) == _fold(owner):
+                ids = [s["office_id"] for s in o.get("sources", []) if s.get("office_id")]
+                if ids:
+                    return ids
+    except Exception:  # noqa: BLE001
+        pass
+    from automations.first_round_scorecards import appstream
+    return sorted(appstream.own_offices(owner))
+
+
+def served(accounts: Dict[str, Dict[str, str]]) -> Dict[str, Dict[str, object]]:
+    """{owner: {zooms: [names], am: bool, pm: bool}} -- every owner a Zoom
+    serves, and in which half of the day (a morning-only owner's afternoon
+    1st rounds run somewhere else, so they aren't asked of this Zoom)."""
+    from automations.first_round_scorecards import checker
+    out: Dict[str, Dict[str, object]] = {}
+    for a in accounts.values():
+        for half, who in (("am", a.get("morning", "")), ("pm", a.get("afternoon", ""))):
+            who = (who or "").strip()
+            if who in checker._NO_OFFICE or who in checker.NOT_AUDITED:
+                continue
+            o = out.setdefault(who, {"zooms": [], "am": False, "pm": False})
+            o[half] = True
+            if a.get("zoom") and a["zoom"] not in o["zooms"]:
+                o["zooms"].append(a["zoom"])
+    return out
+
+
+def _at(day: dt.date, t: dt.time) -> dt.datetime:
+    from automations.first_round_scorecards import fathom
+    return dt.datetime.combine(day, t, fathom.CT)
+
+
+def _clock(t: dt.datetime) -> str:
+    return t.strftime("%I:%M %p").lstrip("0")
+
+
+def _hit(slot_ct: dt.datetime, recs) -> bool:
+    return any(-EARLY_MIN * 60 <= (s - slot_ct).total_seconds() <= LATE_MIN * 60 for s, _ in recs)
+
+
+def check(day: dt.date, bookings: List[Dict], recordings: List[Tuple[str, dt.datetime, str]],
+          owners: Dict[str, Dict[str, object]], offices: Dict[str, List[str]]):
+    """Pure: (lines, unchecked).
+    bookings   [{office, time 'H:MM AM', status}] off AppStream
+    recordings [(owner, start CT, interviewer name or '')]
+    lines      [{who, owner, slots, recorded, missing [datetime]}], one per
+               interviewer (or Zoom) that had interviews
+    unchecked  owners with no AppStream calendar on file"""
+    from automations.first_round_scorecards import appstream, zooms
+    merged: Dict[str, Dict[str, object]] = {}
+    for o, info in owners.items():
+        m = merged.setdefault(ALIASES.get(o, o), {"zooms": [], "am": False, "pm": False})
+        m["am"], m["pm"] = m["am"] or info["am"], m["pm"] or info["pm"]
+        m["zooms"] += [z for z in info["zooms"] if z not in m["zooms"]]
+    owners = merged
+    recordings = [(ALIASES.get(o, o), s, n) for o, s, n in recordings]
+    # An office Lucy can't open leaves AppStream on the office read before it,
+    # so its rows come back as a copy of that one (Andre 22041 = Jairo 21270,
+    # 12/1): a calendar identical to an earlier one is not read at all.
+    seen, copies = {}, set()
+    for off in dict.fromkeys(b.get("office") for b in bookings):
+        sig = frozenset((b.get("time"), b.get("name")) for b in bookings if b.get("office") == off)
+        if sig in seen:
+            print(f"calendar {off} is a copy of {seen[sig]} (no access?) - not checked")
+            copies.add(off)
+        else:
+            seen[sig] = off
+    lines: Dict[Tuple[str, str], Dict] = {}
+    unchecked = []
+    for owner, info in sorted(owners.items()):
+        offs = [x for x in (offices.get(owner) or offices.get(
+            next((k for k, v in ALIASES.items() if v == owner), ""), []) or []) if x not in copies]
+        if not offs:
+            unchecked.append(owner)
+            continue
+        slots = set()
+        for b in bookings:
+            t = appstream.slot_time(b.get("time", ""))
+            if (t and b.get("office") in offs
+                    and (b.get("status") or "").strip().lower() == COMPLETED):
+                pm = t >= zooms.AFTERNOON_FROM
+                if (pm and info["pm"]) or (not pm and info["am"]):
+                    slots.add(_at(day, t))
+        if not slots:
+            continue
+        recs = [(s, n) for o, s, n in recordings if o == owner]
+        named = [(s, n) for s, n in recs if n]
+        fallback = " / ".join(info["zooms"]) or owner
+        # AppStream shows the OFFICE's own clock (Samuel's Miami 4:15 PM is
+        # 3:15 PM Central): the shift that lines the most slots up with the
+        # recordings wins, no shift on a tie. Times shown stay AppStream's.
+        shift = max(SHIFTS, key=lambda h: (sum(_hit(sl - dt.timedelta(hours=h), recs)
+                                               for sl in slots), -abs(h)))
+        for slot in sorted(slots):
+            ct = slot - dt.timedelta(hours=shift)
+            hit = _hit(ct, recs)
+            who = (min(named, key=lambda r: abs((r[0] - ct).total_seconds()))[1]
+                   if named else fallback)
+            ln = lines.setdefault((who, owner), {"who": who, "owner": owner, "slots": 0,
+                                                 "recorded": 0, "missing": []})
+            ln["slots"] += 1
+            if hit:
+                ln["recorded"] += 1
+            else:
+                ln["missing"].append(slot)
+    out = sorted(lines.values(), key=lambda l: (-len(l["missing"]), l["who"].lower()))
+    return out, unchecked
+
+
+MAX_TIMES = 5                       # more missing than this: just the count
+
+
+def _short(t: dt.datetime) -> str:
+    return t.strftime("%I:%M").lstrip("0")
+
+
+def _label(l: Dict) -> str:
+    """'Camilo (Khalil)'; a line with no interviewer name carries the Zoom and
+    the owner's full name: 'Jairo's Zoom (Jairo Ruiz)'."""
+    named = l["who"] != l["owner"] and not re.search(r"(?i)zoom|funnel", l["who"])
+    return f"{l['who']} ({l['owner'].split()[0] if named else l['owner']})"
+
+
+def day_text(day: dt.date, lines: List[Dict], unchecked: Iterable[str] = ()) -> str:
+    """The day's block, two groups (Eve 12/2): nothing recorded / some missing."""
+    out = [f":calendar: *{day:%A} {day.month}/{day.day}*"]
+    red = sorted((l for l in lines if l["missing"] and not l["recorded"]),
+                 key=lambda l: -l["slots"])
+    yellow = sorted((l for l in lines if l["missing"] and l["recorded"]),
+                    key=lambda l: (-len(l["missing"]), l["who"].lower()))
+    if red:
+        out += ["", ":red_circle: *Nothing recorded*"]
+        out += [f"• {_label(l)} – 0 of {l['slots']}" for l in red]
+    if yellow:
+        out += ["", ":large_yellow_circle: *Some missing*"]
+        for l in yellow:
+            ln = f"• {_label(l)} – {l['recorded']} of {l['slots']}"
+            if len(l["missing"]) <= MAX_TIMES:
+                ln += " · missing " + ", ".join(_short(t) for t in l["missing"])
+            out.append(ln)
+    out.append("")
+    if not lines:
+        out.append("No 1st rounds on AppStream for this day")
+    elif red or yellow:
+        out.append(":white_check_mark: Everyone else recorded all their interviews")
+    else:
+        out.append(":white_check_mark: Everyone recorded all their interviews")
+    unchecked = list(unchecked)
+    if unchecked:
+        out.append(f"_Not checked (no AppStream calendar on file): {', '.join(unchecked)}_")
+    return "\n".join(out)
+
+
+def week_title(day: dt.date) -> str:
+    sunday = day + dt.timedelta(days=6 - day.weekday())
+    return f":movie_camera: *1st Round Recordings Check – WE {sunday.month}.{sunday.day}*"
+
+
+# ---- reading ----------------------------------------------------------------
+def _names(day: dt.date) -> List[Tuple[str, dt.datetime, str]]:
+    """[(owner, start CT, interviewer)] off the day's audit docs ([] if unread)."""
+    from automations.first_round_scorecards import board
+    try:
+        rows = board.scores(day - dt.timedelta(days=day.weekday()))
+    except Exception as exc:  # noqa: BLE001 -- names are a nicety, the check still runs
+        print(f"audit docs not read ({type(exc).__name__}: {exc}) - lines show the Zoom")
+        return []
+    out = []
+    for r in rows:
+        if r.get("date") != day.isoformat() or not r.get("time"):
+            continue
+        h, m = map(int, r["time"].split(":"))
+        out.append((r.get("office") or "", _at(day, dt.time(h, m)), r["interviewer"]))
+    return out
+
+
+def _named(owner: str, start: dt.datetime, docs: List[Tuple[str, dt.datetime, str]]) -> str:
+    """The interviewer of the audit doc for this recording (same owner, started
+    within 2 minutes). A doc filed under a Zoom ('ZOOM 13') isn't a name."""
+    for o, s, n in docs:
+        if _fold(o) == _fold(owner) and abs((s - start).total_seconds()) <= 120:
+            return "" if re.search(r"(?i)^(ars )?zoom\b|'s zoom$|funnel", n) else n
+    return ""
+
+
+def _raw_path(day: dt.date) -> Path:
+    return STATE.parent / f"coverage-{day.isoformat()}.json"
+
+
+def gather(day: dt.date, *, saved: bool = False):
+    """Read Fathom + AppStream (+ the audit docs' names) and check. The raw
+    reads are kept next to the state file; saved=True re-checks them
+    without opening AppStream again."""
+    from automations.first_round_scorecards import appstream, fathom, zooms
+    if saved:
+        raw = json.loads(_raw_path(day).read_text(encoding="utf-8"))
+        recs = [(o, dt.datetime.fromisoformat(s), n) for o, s, n in raw["recordings"]]
+        return check(day, raw["bookings"], recs, raw["owners"], raw["offices"])
+    owners = served(zooms.accounts())
+    offices = {o: offices_for(o) for o in owners}
+    docs = _names(day)
+    recordings = []
+    for m in fathom.meetings_on(day):
+        s = fathom.start_ct(m)
+        o = zooms.owner(m, s)
+        if o:
+            recordings.append((o, s, _named(o, s, docs)))
+    wanted = sorted({x for v in offices.values() for x in v})
+    bookings = appstream.booked(day, wanted)
+    print(f"{day}: {len(recordings)} recordings, {len(bookings)} bookings on {len(wanted)} calendars")
+    _raw_path(day).parent.mkdir(parents=True, exist_ok=True)
+    _raw_path(day).write_text(json.dumps({
+        "owners": owners, "offices": offices, "bookings": bookings,
+        "recordings": [(o, s.isoformat(), n) for o, s, n in recordings]}, indent=1),
+        encoding="utf-8")
+    return check(day, bookings, recordings, owners, offices)
+
+
+# ---- posting ----------------------------------------------------------------
+def _state() -> Dict:
+    try:
+        return json.loads(STATE.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _save(data: Dict) -> None:
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(data, indent=1), encoding="utf-8")
+
+
+def _pin(cl, ts: str, add: bool) -> None:
+    try:
+        (cl.pins_add if add else cl.pins_remove)(channel=CHANNEL_ID, timestamp=ts)
+    except Exception as exc:  # noqa: BLE001 -- a pin never costs the post
+        if "already_pinned" not in str(exc) and "no_pin" not in str(exc):
+            print(f"pin {'add' if add else 'remove'} failed: {str(exc).splitlines()[0][:160]}")
+
+
+def _week_thread(cl, day: dt.date) -> str:
+    """This week's thread, opened (and pinned, last week's unpinned) once."""
+    monday = (day - dt.timedelta(days=day.weekday())).isoformat()
+    st = _state()
+    threads = st.setdefault("threads", {})
+    if monday in threads:
+        return threads[monday]
+    ts = cl.chat_postMessage(channel=CHANNEL_ID, text=week_title(day), unfurl_links=False)["ts"]
+    for k, old in threads.items():
+        _pin(cl, old, add=False)
+    _pin(cl, ts, add=True)
+    threads[monday] = ts
+    for k in sorted(threads)[:-60]:
+        del threads[k]
+    _save(st)
+    return ts
+
+
+def run(day: dt.date, *, post: bool, preview: bool, saved: bool = False,
+        to: str = "") -> int:
+    lines, unchecked = gather(day, saved=saved)
+    text = day_text(day, lines, unchecked)
+    print(week_title(day) + "\n\n" + text)
+    if not post:
+        print("\nDRY-RUN: nothing posted")
+        return 0
+    from automations.shared import slack_metrics_post as smp
+    cl = smp._client()
+    if preview:
+        from automations.first_round_scorecards import run as r
+        ch = to or r._dm_channel(cl)
+        parent = cl.chat_postMessage(channel=ch, text=week_title(day))["ts"]
+        cl.chat_postMessage(channel=ch, thread_ts=parent, text=text)
+        print("posted to Eve's DM (preview: no pin, no state)")
+        return 0
+    st = _state()
+    if day.isoformat() in st.get("days", []):
+        print(f"{day} already posted - nothing to do")
+        return 0
+    thread = _week_thread(cl, day)
+    cl.chat_postMessage(channel=CHANNEL_ID, thread_ts=thread, text=text)
+    st = _state()
+    st["days"] = (st.get("days", []) + [day.isoformat()])[-120:]
+    _save(st)
+    print("posted to #ars-recruiting-numbers")
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="first_round_scorecards.coverage")
+    ap.add_argument("--date", help="YYYY-MM-DD (default: today, Central)")
+    ap.add_argument("--post", action="store_true", help="actually post (default: dry-run)")
+    ap.add_argument("--preview-to-eve", action="store_true", help="post in Eve's DM")
+    ap.add_argument("--saved", action="store_true",
+                    help="re-check the day's last read (no AppStream/Fathom)")
+    ap.add_argument("--to", default="", help="with --preview-to-eve: this channel id instead "
+                    "(Windows: Eve's self-DM D087ZGE2B0F, the token has no im:write)")
+    a = ap.parse_args(argv)
+    from automations.first_round_scorecards import fathom
+    day = (dt.date.fromisoformat(a.date) if a.date
+           else dt.datetime.now(dt.timezone.utc).astimezone(fathom.CT).date())
+    return run(day, post=a.post, preview=a.preview_to_eve, saved=a.saved, to=a.to)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

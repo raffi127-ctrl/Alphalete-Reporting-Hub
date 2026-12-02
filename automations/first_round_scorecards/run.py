@@ -684,6 +684,14 @@ def main(argv=None) -> int:
                 checker.run(day, post=True, preview=False, missed=missed)
             except Exception as exc:  # noqa: BLE001
                 print(f"AUDIT CHECKER FAILED {type(exc).__name__}: {exc}")
+        # 1st Round Recordings Check (Eve 12/2): every slot AppStream says
+        # happened vs what Fathom recorded -> the week's pinned thread
+        from automations.first_round_scorecards import coverage
+        if coverage.LIVE:
+            try:
+                coverage.run(day, post=True, preview=False)
+            except Exception as exc:  # noqa: BLE001
+                print(f"RECORDINGS CHECK FAILED {type(exc).__name__}: {exc}")
     return rc
 
 

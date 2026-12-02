@@ -38,7 +38,8 @@ NAME_MATCH = 0.8               # 0-1 closeness of a transcript name to a booked 
 
 
 def booked(day: dt.date, offices: Iterable[str] = OFFICES) -> List[Dict]:
-    """[{office, time: 'H:MM AM', name}] for every 1st round booked that day."""
+    """[{office, time: 'H:MM AM', name, status}] for every 1st round booked that
+    day. status = AppStream's own ('Interview Completed', 'No Show', ...)."""
     from automations.shared.tableau_patchright import appstream_direct_session
     from automations.sms_thread_dump import run as dump
     ds = dump._fmt(day)
@@ -57,7 +58,8 @@ def booked(day: dt.date, offices: Iterable[str] = OFFICES) -> List[Dict]:
                 if dump._expand_day(page, ds) < 0:
                     continue
                 for r in dump._day_rows(page, ds):
-                    out.append({"office": office, "time": r["time"], "name": r["name"]})
+                    out.append({"office": office, "time": r["time"], "name": r["name"],
+                                "status": r.get("status") or ""})
             except Exception as exc:  # noqa: BLE001 -- one office can't hold the rest
                 body = " ".join((page.evaluate("() => document.body.innerText") or "").split())
                 print(f"AppStream office {office} not read ({type(exc).__name__}: {exc}) "
