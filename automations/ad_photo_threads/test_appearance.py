@@ -108,9 +108,16 @@ class RunTests(Base):
         self.assertIn("*1. Candela*", text)
         self.assertIn("*2. Perla*", text)
         self.assertIn("unmade bed", text)
-        self.assertIn('Zoom name: "iPhone"', text)
+        self.assertIn("Zoom name: :white_check_mark:", text)   # Background only: name ok
+        self.assertNotIn("iPhone", text)
         self.assertNotIn("Ana", text)                         # only the alerts
         self.assertNotIn("appearance", text)
+
+    def test_wrong_zoom_name_gets_a_cross_and_the_name(self):
+        bad = {"found": True, "label_seen": "ARS ZOOM 5", "tile": b"PNG",
+               "problems": [("Name on Zoom", "no own name")]}
+        got, cl, _ = self.go(rep(cand("A", "Eugenia", "F1")), {"Eugenia": bad})
+        self.assertIn('Zoom name: :x: _"ARS ZOOM 5"_', cl.uploads[0]["initial_comment"])
 
     def test_three_interviewers_two_then_one(self):
         r = rep(cand("A", "Ana", "F1"), cand("B", "Bea", "F2"), cand("C", "Cata", "F3"))

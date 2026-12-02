@@ -263,8 +263,12 @@ def item(i: int, who: str, got: dict, day: dt.date) -> str:
     side by side were hard to follow)."""
     label = got.get("label_seen", "")
     line = f"*{i}. {who}*  ·  _{day.month}/{day.day}_"
-    if label and _norm(label) != _norm(who):
-        line += f"  ·  _Zoom name: \"{label}\"_"
+    # Eve 12/2: a correct Zoom name is just a check; a wrong one a cross + it.
+    bad_name = any("name" in k.lower() for k, _ in got["problems"])
+    if bad_name:
+        line += f"  ·  Zoom name: :x: _\"{label}\"_" if label else "  ·  Zoom name: :x:"
+    else:
+        line += "  ·  Zoom name: :white_check_mark:"
     return "\n".join([line] + [f"> *{k}:* {r}" for k, r in got["problems"]])
 
 
