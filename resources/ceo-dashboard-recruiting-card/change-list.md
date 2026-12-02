@@ -1,7 +1,7 @@
 <!-- Mock (proposed board): https://claude.ai/artifact/Pjo7S36EnFstcKy231RXWc -->
 <!-- Dev handoff doc (sources + mapping): https://claude.ai/artifact/2SLGeXVoABQcwrAfCM4fyN -->
 
-# CEO Dashboard → Recruiting: changes we'd want (sent to Adam with the dev handoff doc)
+# CEO Dashboard → Recruiting: changes we'd want (for Adam, with the dev handoff doc)
 
 Mock: https://claude.ai/artifact/Pjo7S36EnFstcKy231RXWc
 What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture.md`
