@@ -54,6 +54,8 @@ neat and polished, centred in the frame.
    with "HR" / "| Alphalete Marketing" (e.g. "Isabella HR" is fine). NOT OK
    (red flag): no name of their own, such as "Hiring Manager", "HR",
    "ARS ZOOM 5", a phone or computer name.
+   Never flag the name just because it differs from the interviewer name
+   you were given: any real first name of their own on the tile is fine.
 8. Framing: the interviewer is centred in their tile, sitting up facing the
    camera. NOT OK: off to one side, cut off, tilted, lying down, in a car
    or outside.

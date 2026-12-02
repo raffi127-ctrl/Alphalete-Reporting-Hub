@@ -97,6 +97,23 @@ class GlobeTests(unittest.TestCase):
         self.assertFalse(appearance._globe_as_hat("Lighting", "blue light on the face"))
 
 
+class NameTests(unittest.TestCase):
+    def test_real_name_is_never_a_name_problem(self):
+        for label in ("Ludmila | Alphalete Marketing | HR", "Isabella HR", "EVA HR",
+                      "Valentina | Alphalete Marketing"):
+            self.assertTrue(appearance._name_is_fine("Name on Zoom", label), label)
+
+    def test_generic_tiles_stay_flagged(self):
+        for label in ("Hiring Manager", "ARS ZOOM 5", "Christian's iPhone", "HR",
+                      "+1 (214) 555-0101", ""):
+            self.assertFalse(appearance._name_is_fine("Name on Zoom", label), label)
+
+    def test_owner_is_not_a_person_to_check(self):
+        r = rep(cand("A", "Owner", "F1"), cand("B", "Ana", "F2"))
+        self.assertEqual(list(appearance.first_shots(r)), ["Ana"])
+        self.assertEqual(list(appearance.new_shots(r, set())), ["Ana"])
+
+
 class RunTests(Base):
     def test_one_day_block_in_the_office_thread_with_all_tiles(self):
         r = rep(cand("A", "Candela", "F1"), cand("B", "Perla", "F2"), cand("C", "Ana", "F3"))

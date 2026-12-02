@@ -178,6 +178,28 @@ def _globe_as_hat(item: str, reason: str) -> bool:
     return covering and globe
 
 
+_GENERIC_TILE = re.compile(
+    r"^(hr|hiring\s*manager|recruit(er|ing)?|interviewer|host|ars\s*zoom\s*\d*|"
+    r"zoom(\s*user)?|meeting|room\s*\d*|.*\b(iphone|ipad|android|galaxy|pixel|"
+    r"desktop|laptop|macbook|pc)\b.*|[\d\s()+-]+)$", re.I)
+
+
+def _name_is_fine(item: str, label: str) -> bool:
+    """A Zoom-name call is kept ONLY when the tile carries no name of its own
+    (Hiring Manager, ARS ZOOM 5, a phone/computer, a number). A real name on
+    the tile is fine even if the sheet spells the interviewer differently
+    (Eve 12/2: "Ludmila | Alphalete Marketing | HR" flagged against "Owner")."""
+    if "name" not in item.lower():
+        return False
+    core = re.split(r"[|\-]", label or "")[0].strip()
+    core = re.sub(r"\bhr\b", "", core, flags=re.I).strip()
+    return bool(core) and not _GENERIC_TILE.match(core) and not _GENERIC_TILE.match(label.strip())
+
+
+# Sheet "interviewer" values that are not a person: nothing to look for.
+_NOT_A_PERSON = {"owner", "n/a", "na", "-", "tbd", "none", "unknown"}
+
+
 def check_shot(data: bytes, interviewer: str, file_id: str = "", client=None,
                use_cache: bool = True) -> dict:
     """{"found", "label_seen", "problems": [(item, reason)], "tile": PNG bytes}.
@@ -202,7 +224,8 @@ def check_shot(data: bytes, interviewer: str, file_id: str = "", client=None,
     got = {"found": bool(raw.get("found")), "label_seen": raw.get("label_seen", ""),
            "problems": [(c.get("item", ""), c.get("reason", ""))
                         for c in raw.get("checks") or [] if not c.get("ok", True)
-                        and not _globe_as_hat(c.get("item", ""), c.get("reason", ""))]}
+                        and not _globe_as_hat(c.get("item", ""), c.get("reason", ""))
+                        and not _name_is_fine(c.get("item", ""), raw.get("label_seen", ""))]}
     tile = b""
     box = crop._box(raw, small.width, small.height) if got["found"] else None
     if box:
@@ -233,7 +256,7 @@ def first_shots(rep: collect.DayReport) -> Dict[str, dict]:
     seen = set()
     for c in rep.candidates:
         k = _norm(c.interviewer)
-        if not k or k in seen or not c.images:
+        if not k or k in _NOT_A_PERSON or k in seen or not c.images:
             continue
         seen.add(k)
         out[c.interviewer.strip()] = c.images[0]
@@ -247,7 +270,7 @@ def new_shots(rep: collect.DayReport, seen_ids) -> Dict[str, dict]:
     out: Dict[str, dict] = {}
     for c in rep.candidates:
         k = c.interviewer.strip()
-        if not _norm(k) or any(_norm(k) == _norm(w) for w in out):
+        if not _norm(k) or _norm(k) in _NOT_A_PERSON or any(_norm(k) == _norm(w) for w in out):
             continue
         f = next((i for i in c.images if i.get("id") not in seen_ids), None)
         if f:
