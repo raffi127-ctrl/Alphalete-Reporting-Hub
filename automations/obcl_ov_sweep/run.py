@@ -254,6 +254,87 @@ def ov_bg_other_updates(people, main_people, rosters) -> list:
     return out
 
 
+# What Final Status goes back to when a Rejected Owner Submit is unticked: the
+# rep showed up and is NOT submitted. The dropdown has no "Rejected".
+SHOWED_UP = "Showed Up To CR"
+
+
+def rejected_unticks(people, rosters) -> list:
+    """[person] whose Owner Submit box is ticked while OwnerVille's Owner
+    Submit reads REJECTED on the row's own programme. Pure.
+
+    THE ONE OWNER SUBMIT UN-TICK (Megan 2026-12-02: "i want it to be 100%
+    accurate of what is on OV"). sweep.stale_ticks never clears Owner Submit,
+    because a false untick puts somebody back in the submit queue and a submit
+    can't be withdrawn. A Rejected one can't be pressed again -- charter_ready
+    and the AT&T path both stop at "rejected" -- so clearing it re-queues
+    nothing; leaving it showed four Spectrum reps as owner submitted on
+    2026-12-02 while OwnerVille had sent all four back. Only the literal word
+    Rejected counts: blank, unread or not on the roster is left alone."""
+    out = []
+    for prog in (False, True):
+        if prog not in rosters:
+            continue
+        heads, reps = rosters[prog]
+        j = ov_table.header_index(heads, "owner submit")
+        if j is None:
+            continue
+        group = [p for p in people if bool(p.charter) == prog
+                 and "Owner Submit" in p.cols and p.ticked.get("Owner Submit")]
+        if not group:
+            continue
+        matched, _missing = match(group, reps)
+        for p in group:
+            ov_name = matched.get(p.row)
+            cells = reps.get(ov_name) if ov_name else None
+            if cells and j < len(cells) and ov_table.owner_submit_rejected(cells[j]):
+                out.append(p)
+    return out
+
+
+def _rejected_unticks(ws, everyone, live: bool):
+    """Clear Owner Submit (and Final Status "Owner submitted" -> SHOWED_UP)
+    for every rejected_unticks row, off a fresh read of the tab. Backs up
+    first. Returns the fresh people when it wrote, else `everyone`, so the
+    paint that follows colours what the tab now says. Never raises."""
+    try:
+        fresh = sweep.people(ws.get_all_values())
+        hits = rejected_unticks(fresh, ROSTERS)
+        if not hits:
+            return everyone
+        real = bool(live and config.UNTICK_STALE_LIVE)
+        print(f"\n{'UN-TICKING' if real else 'WOULD un-tick'} Owner Submit "
+              f"OwnerVille shows REJECTED: "
+              + ", ".join(f"{p.name} (row {p.row})" for p in hits), flush=True)
+        if not real:
+            return everyone
+        reset = [p for p in hits if p.status_col and (p.final_status or "")
+                 .strip().lower() == sweep.OWNER_SUBMITTED.lower()]
+        stamp = dt.datetime.now().strftime("%Y-%m-%d-%H%M%S")
+        backup = (ROOT / "output" /
+                  f"obcl-rejected-{ws.title.replace(' ', '-')}-{stamp}.json")
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        backup.write_text(json.dumps(
+            {"tab": ws.title, "when": stamp, "note": "values BEFORE",
+             "cleared": [{"row": p.row, "name": p.name,
+                          "Owner Submit": "TRUE",
+                          "Final Status": p.final_status} for p in hits]},
+            indent=2), encoding="utf-8")
+        ws.batch_update(
+            [{"range": gspread.utils.rowcol_to_a1(p.row, p.cols["Owner Submit"]),
+              "values": [["FALSE"]]} for p in hits]
+            + [{"range": gspread.utils.rowcol_to_a1(p.row, p.status_col),
+                "values": [[SHOWED_UP]]} for p in reset],
+            value_input_option="USER_ENTERED")
+        print(f"  un-ticked {len(hits)}, Final Status reset {len(reset)} "
+              f"(backup {backup})", flush=True)
+        return sweep.people(ws.get_all_values())
+    except Exception as e:                                  # noqa: BLE001
+        print(f"  ⚠ Rejected Owner Submit check skipped: {type(e).__name__}: "
+              f"{str(e)[:160]}", flush=True)
+        return everyone
+
+
 def _ov_bg_other_tabs(main_ws, main_people, live: bool) -> None:
     """OV BG Status on the rolling and Funnel tabs (config.OV_BG_OTHER_TABS;
     Megan 2026-12-01, "Yes, all 4 tabs"), off the rosters this pass already
@@ -714,6 +795,8 @@ def main(argv=None) -> int:
                           "values": [["TRUE"]]} for p, c in cw],
                         value_input_option="USER_ENTERED")
                 everyone = fresh
+            if not args.only:
+                everyone = _rejected_unticks(ws, everyone, args.tick)
             _ov_bg_write(ws, everyone, args.tick)
             if not args.only:
                 _ov_bg_other_tabs(ws, everyone, args.tick)
@@ -975,6 +1058,8 @@ def main(argv=None) -> int:
             [{"range": gspread.utils.rowcol_to_a1(p.row, p.cols[sweep.UID_COL]),
               "values": [["RQ"]]} for p in rq],
             value_input_option="RAW")
+    if not args.only:
+        everyone = _rejected_unticks(ws, everyone, args.tick)
     _ov_bg_write(ws, everyone, args.tick)
     if not args.only:
         _ov_bg_other_tabs(ws, everyone, args.tick)

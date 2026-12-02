@@ -290,6 +290,12 @@ def _submitted_pill(cell) -> bool:
     return any(w in t for w in _SUBMITTED_WORDS)
 
 
+def owner_submit_rejected(cell) -> bool:
+    """OwnerVille sent this Owner Submit back: the cell's own word is
+    "Rejected" (Charter: label-danger, fa-ban). The word, never a colour."""
+    return "rejected" in ((cell or {}).get("text") or "").lower()
+
+
 def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
     """What OwnerVille says about the background check, as one word for the
     OBCL: NA / Pending / Passed. None when the column can't be read -- never
