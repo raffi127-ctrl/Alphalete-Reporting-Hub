@@ -5879,6 +5879,36 @@
    "verify": null,
    "close_on": "exit_zero"
   },
+  "cy_sales_board_week_roll": {
+   "on_scheduler": true,
+   "order": 6.2,
+   "_note": "MONDAYS 4am: Cyrus Wade's Sales Board (1v7UeU6..., Fiber template, same layout as ours) gets this week's 'Sales Board WE <m.d>' tab, made by the SAME week_roll as our office (--sheet = his book; no DM is sent with --sheet). Eve 2026-12-02: 'no podriamos automatizarlo como el de nuestra oficina? el template es el mismo' -> tested on a sandbox copy (WE 12.13 made OK) -> 'si, el lunes tambien'. The owner live fill (owner_live_board) only writes once this tab exists.",
+   "display_name": "Cy Sales Board new week tab",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.alphalete_sales_board.week_roll"
+   ],
+   "base_args": [
+    "--sheet",
+    "1v7UeU6PyIuSbPe89jMgKf0eKLREw3meFSQrDdZQvpJY",
+    "--apply"
+   ],
+   "cadence": {
+    "weekdays": [
+     0
+    ]
+   },
+   "priority": "P2",
+   "freshness_target": null,
+   "depends_on": [],
+   "after": [
+    "alphalete_sales_board_week_roll"
+   ],
+   "timeout_minutes": 15,
+   "verify": null,
+   "close_on": "exit_zero"
+  },
   "ov_sales_board_ov_pull": {
    "on_scheduler": true,
    "order": 89,
