@@ -193,6 +193,11 @@ DATE_RATES = {dt.date(2026, 11, 26): (0.70, "Thanksgiving 70%")}
 #: (rep, sale date) whose Sunday new internet is paid as regular pay, no
 #: Sunday 85% (Maud 2026-12-02: Ian Rodriguez's 11/29 sale).
 NO_SUNDAY_BONUS = {("Ian Rodriguez", dt.date(2026, 11, 29))}
+#: Like DATE_RATES, for one source's lines only, over a sale-date range:
+#: (source, first day, last day, %, note). Maud 2026-12-02: every Spectrum /
+#: Charter sale 11/16-11/21 pays 70% (or the rep's own % if higher).
+SOURCE_DATE_RATES = [("Spectrum", dt.date(2026, 11, 16), dt.date(2026, 11, 21),
+                      0.70, "Spectrum 70% (11/16-11/21)")]
 #: ATT Sales Transfers rows like "70% gross revenue bonus": the sale's lines
 #: pay that % (or the rep's own if higher) — tag on the line.
 RATE_NOTE = "{:.0%} gross revenue bonus"
@@ -1191,12 +1196,18 @@ def is_sunday_internet(rec):
 
 def date_rate(rec):
     """(%, note) when the sale date has its own rate (DATE_RATES), else None."""
-    return DATE_RATES.get(_date(rec["Sale Date"]))
+    d = _date(rec["Sale Date"])
+    if d in DATE_RATES:
+        return DATE_RATES[d]
+    for src, lo, hi, pct, note in SOURCE_DATE_RATES:
+        if rec.get("_src") == src and d and lo <= d <= hi:
+            return pct, note
+    return None
 
 
 def rate_tags(edited):
     """[(%, note)] of every special-rate tag on this week's lines."""
-    tags = {v for v in DATE_RATES.values()}
+    tags = {v for v in DATE_RATES.values()} | {(x[3], x[4]) for x in SOURCE_DATE_RATES}
     tags |= {(float(m.group(1)) / 100, m.group(0))
              for d in edited for m in [re.search(
                  RATE_NOTE.replace("{:.0%}", r"(\d+)%"), str(d[NOTE_COL] or ""))] if m}
