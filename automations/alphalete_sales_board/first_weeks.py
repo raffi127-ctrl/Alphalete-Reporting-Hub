@@ -12,6 +12,8 @@ WHO MOVES UP. Everyone in the box who is NOT marked Terminated anywhere in the
 week (same rule as Apex New Starts: `apex_new_starts.board.to_add`). The box's
 strike-through is NOT the rule: Kimberly Arreaga was struck on 11/22 with
 'Off'/'O-NA' days and no Terminated, and she is a working 1st week.
+'Week 1 again?' ticked in the box = NOT moved up either (Eve 2026-12-02): they
+came in but never went to the field, and stay in the box for next week.
 
 ALREADY ON THE BOARD. The team adds people mid-week once they sell, and the
 5-minute sweep adds any rep who sells with no row. A box name is "already
@@ -189,8 +191,15 @@ def plan(grid, people) -> Dict[str, list]:
     missing = [c for c in ("Trainer", "Field Status", "Team") if c not in cols]
     if missing:
         raise RuntimeError("board has no %s column on row 1" % ", ".join(missing))
-    add_list, skipped = AB.to_add(people)
-    out = {"add": [], "complete": [], "doubt": [], "skipped": []}
+    # 'Week 1 again?' ticked in the box: came in but never went to the field --
+    # they stay in the box, their real Week 1 is next week (Eve 2026-12-02)
+    from automations.alphalete_sales_board import week_roll as W
+    again = W.week1_again(grid, 1, B.NAME_COL)
+    add_list, skipped = AB.to_add(
+        [p for p in people if W._norm(W.base_name(p.name)) not in again])
+    out = {"add": [], "complete": [], "doubt": [],
+           "skipped": ["%s (Week 1 again -- stays in the box)" % p.name
+                       for p in people if W._norm(W.base_name(p.name)) in again]}
     for p, why in skipped:
         back = came_back(p)
         if back:

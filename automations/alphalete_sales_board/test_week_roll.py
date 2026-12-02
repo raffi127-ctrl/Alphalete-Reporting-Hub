@@ -365,6 +365,48 @@ class HeldNewStart(unittest.TestCase):
         self.assertNotIn("D7", p["cells"])          # his box row is not emptied
         self.assertEqual(p["cells"].get("D8"), "")  # the others still are
 
+    def _grid_checkbox(self):
+        # Eve 2026-12-02: 'Week 1 again?' checkbox column in each New Starts box
+        return [["", "", "", "MON", "", "", "SUN", "", "", "FIELD STATUS", ""],
+                ["", "#", "WE 11/30 - 12/6", "Apps", "Int", "Roll Call",
+                 "Apps", "Int", "Roll Call", "", ""],
+                ["", 1, "Ana Other", "1", "", "", "", "", "", "1st Wk", ""],
+                ["", "", "TOTALS", "", "", "", "", "", "", "", ""],
+                ["", "", "New Starts/Raf", "", "", "", "", "", "", "", ""],
+                ["", "", "Classroom", "Trainers", "Monday", "", "Saturday", "", "", "Notes", "Week 1 again?"],
+                ["", "", "", "", "Roll Call", "", "Roll Call", "", "", "", ""],
+                ["", "", "Zyon Wells", "Willie", "CR", "", "Here", "", "", "no field", "TRUE"],
+                ["", "", "Ana Other", "Willie", "CR", "", "Here", "", "", "", "FALSE"],
+                ["", "", "New Starts - El Paso", "", "", "", "", "", "", "", ""],
+                ["", "", "Classroom", "Trainers", "Monday", "", "Saturday", "", "", "Notes", "Week 1 again?"],
+                ["", "", "", "", "Roll Call", "", "Roll Call", "", "", "", ""],
+                ["", "", "Hilario Pena", "", "Hwk1C", "", "Here", "", "", "", "TRUE"]]
+
+    def test_checkbox_keeps_row_and_wipes_only_roll_call(self):
+        g = self._grid_checkbox()
+        p = W.plan(g, g, g, dt.date(2026, 12, 7), held={})
+        c = p["cells"]
+        self.assertEqual(sorted(p["kept_new_starts"]), ["Hilario Pena", "Zyon Wells"])
+        self.assertEqual((c.get("E8"), c.get("G8")), ("", ""))   # roll call wiped
+        for a1 in ("C8", "D8", "J8"):                             # rest untouched
+            self.assertNotIn(a1, c)
+        self.assertIs(c.get("K8"), False)                         # tick comes off
+        self.assertIs(c.get("K13"), False)
+        self.assertEqual((c.get("E13"), c.get("G13")), ("", ""))  # El Paso box too
+        self.assertNotIn("C13", c)
+        self.assertEqual(c.get("C9"), "")                         # unticked: emptied
+        self.assertEqual(c.get("J3"), "2nd Wk")
+        for a1 in ("C10", "C11", "K11", "E12"):                   # 2nd box headers stay
+            self.assertNotIn(a1, c)
+        self.assertEqual(p["missing"], [])   # ticked people not on the board: no DM
+
+    def test_checkbox_rep_already_on_board_stays_first_week(self):
+        g = self._grid_checkbox()
+        g[2][2] = "Zyon Wells"
+        p = W.plan(g, g, g, dt.date(2026, 12, 7), held={})
+        self.assertNotIn("J3", p["cells"])
+        self.assertNotIn("Zyon Wells", p["renames"])
+
     def test_hold_counts_only_on_its_monday(self):
         import json, tempfile, os
         from pathlib import Path

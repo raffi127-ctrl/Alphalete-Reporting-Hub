@@ -26,6 +26,12 @@ does on the COPY what Eve did by hand:
     "se completa con fórmula" -- and the reps are sorted A-Z, Extra rows last.
   * the New Starts box is emptied ("ya están transferidos"). First every name
     in it is checked against the board: one missing is DM'd to Eve, not added.
+  * 'Week 1 again?' checkbox ticked in the box (Eve 2026-12-02, Raf: came in
+    but never went to the field, next week is their real Week 1): the row
+    STAYS in the box -- its Mon-Sat Roll Call goes blank and the checkbox is
+    UNticked (so the week after they move up like any 1st week); everything
+    else is left as it is. Not DM'd as missing; if somebody already put them
+    on the board, they stay '1st Wk' there.
   * row 2 day numbers and the C3 'WE m/d - m/d' label move to the new week.
 
 The Line Up is NOT made here: a person refreshes it by hand on Fridays (Eve,
@@ -98,6 +104,42 @@ def held_names(monday: dt.date, path: Path = HOLD_FILE) -> Dict[str, str]:
         return {}
     return {_norm(base_name(h["name"])): h["name"].strip() for h in holds
             if str(h.get("roll_monday", "")) == monday.isoformat()}
+
+
+WEEK1_AGAIN = "WEEK 1 AGAIN"         # box header 'Week 1 again?' (checkbox column)
+
+
+def _box_header(row) -> bool:
+    """A title / header row of a New Starts box ('New Starts/Raf', 'New Starts
+    - El Paso', 'Classroom', the 'Roll Call' sub-row) -- never a person."""
+    c = _norm(row[2] if len(row) > 2 else "")
+    return c.startswith(NEW_STARTS) or c == "CLASSROOM" \
+        or "ROLL CALL" in {_norm(x) for x in row}
+
+
+def week1_again_cells(values, start: int, name_col: int) -> List[Tuple[int, int, str]]:
+    """[(row, checkbox col, name)] of the box rows whose 'Week 1 again?'
+    checkbox is ticked (Eve 2026-12-02, Raf: a new start who came in but didn't
+    go to the field -- next week is their real Week 1). Every box below `start`
+    counts (New Starts/Raf and New Starts - El Paso); the column is found by
+    its header, per box."""
+    out: List[Tuple[int, int, str]] = []
+    col = 0
+    for r in range(start, len(values) + 1):
+        row = values[r - 1]
+        hit = next((i + 1 for i, x in enumerate(row) if WEEK1_AGAIN in _norm(x)), 0)
+        if hit:
+            col = hit
+            continue
+        name = str(_cell(values, r, name_col)).strip()
+        if col and name and _norm(_cell(values, r, col)) == "TRUE":
+            out.append((r, col, name))
+    return out
+
+
+def week1_again(values, start: int, name_col: int) -> Dict[str, str]:
+    """{normalized name: name} of the ticked 'Week 1 again?' rows."""
+    return {_norm(base_name(n)): n for _, _, n in week1_again_cells(values, start, name_col)}
 
 
 def tab_title(prefix: str, sunday: dt.date) -> str:
@@ -225,7 +267,7 @@ def plan(values, formulas, raw, monday: dt.date,
     = formatted / FORMULA / UNFORMATTED_VALUE). Row numbers are the old tab's.
     held = held_names(): those stay New Starts one more week (box row kept,
     Field Status not moved)."""
-    held = held_names(monday) if held is None else held
+    held = dict(held_names(monday) if held is None else held)
     kept: List[str] = []
     lay = K.layout(values)
     nc = lay.name_col
@@ -236,10 +278,21 @@ def plan(values, formulas, raw, monday: dt.date,
 
     # New Starts box: who was terminated there, who never reached the board
     ns_title, ns_first, ns_last = new_starts_box(values, tot)
+    # 'Week 1 again?' ticked = stays in the box one more week, roll call wiped
+    ticked = week1_again_cells(values, ns_title, nc) if ns_title else []
+    again = {_norm(base_name(n)): n for _, _, n in ticked}
+    held.update(again)
+    # ...and the tick comes off on the new tab, so the week after they move up
+    # like any 1st week (Eve 2026-12-02: "lo destildes solo")
+    for r, c, _ in ticked:
+        cells[K.col_letter(c) + str(r)] = False
+    rc_cols = sorted({c for r in range(ns_title, ns_last + 1) if ns_title
+                      for c, x in enumerate(values[r - 1], 1)
+                      if _norm(x) == "ROLL CALL"})
     ns_term, ns_names = set(), []
     for r in range(ns_first, ns_last + 1) if ns_title else ():
         name = str(_cell(values, r, nc)).strip()
-        if not name:
+        if not name or _box_header(values[r - 1]):
             continue
         ns_names.append(name)
         if any(_norm(x) == TERMINATED for x in values[r - 1]):
@@ -314,11 +367,18 @@ def plan(values, formulas, raw, monday: dt.date,
     if WE_LABEL.match(old_label) and _typed(formulas, lay.sub_row, nc):
         cells[K.col_letter(nc) + str(lay.sub_row)] = week_label(monday)
 
-    # New Starts box: typed cells of its data rows go blank
+    # New Starts box: typed cells of its data rows go blank. A held rep keeps
+    # the row; only Mon-Sat roll call starts again (Eve 2026-12-02). The box
+    # headers (a second box's title, Classroom, Roll Call) are never touched.
     for r in range(ns_first, ns_last + 1) if ns_title else ():
+        if _box_header(values[r - 1]):
+            continue
         if _norm(base_name(_cell(values, r, nc))) in held:
             if str(_cell(values, r, nc)).strip() not in kept:
                 kept.append(str(_cell(values, r, nc)).strip())
+            for c in rc_cols:
+                if str(_cell(values, r, c)).strip() and _typed(formulas, r, c):
+                    cells[K.col_letter(c) + str(r)] = ""
             continue
         for c, v in enumerate(values[r - 1], 1):
             if str(v).strip() and _typed(formulas, r, c):
@@ -326,7 +386,8 @@ def plan(values, formulas, raw, monday: dt.date,
     off_keys = {_norm(base_name(n)) for n in off_board}
     missing = [n for n in ns_names if _norm(base_name(n)) not in on_board
                and _norm(base_name(n)) not in ns_term
-               and _norm(base_name(n)) not in off_keys]
+               and _norm(base_name(n)) not in off_keys
+               and _norm(base_name(n)) not in again]
 
     # the week that closed, for the top of the history
     hist = next((r for r in range(tot + 1, len(values) + 1)

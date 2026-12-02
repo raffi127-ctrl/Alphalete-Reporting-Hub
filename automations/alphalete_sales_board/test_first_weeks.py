@@ -85,6 +85,17 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(p["add"], [])
         self.assertTrue(p["skipped"])
 
+    def test_week1_again_ticked_stays_in_the_box(self):
+        # Eve 2026-12-02: 'Week 1 again?' checkbox -> not moved up this week
+        g = _grid(ROSTER)
+        g += [["", "", "New Starts/Raf"] + [""] * 9,
+              ["", "", "Classroom"] + [""] * 8 + ["Week 1 again?"],
+              ["", "", "Zyon Wells"] + [""] * 8 + ["TRUE"],
+              ["", "", "Jovani Martinez"] + [""] * 8 + ["FALSE"]]
+        p = FW.plan(g, [_cand("Zyon Wells", "Willie"), _cand("Jovani Martinez", "Pranish")])
+        self.assertEqual([c.name for c, _ in p["add"]], ["Jovani Martinez"])
+        self.assertTrue(any("Zyon Wells" in s and "Week 1 again" in s for s in p["skipped"]))
+
     def test_blank_days_after_terminated_still_terminated(self):
         g = _grid(ROSTER)
         p = FW.plan(g, [_cand("Toni Gabaldon", "Willie",
