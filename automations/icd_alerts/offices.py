@@ -298,7 +298,7 @@ OFFICES: Dict[str, AlertOffice] = {
         key="raf", owner="Rafael Hidalgo", label="Rafael's Local Office",
         # UNROUTED on purpose: the installer asks them where they want
         # their alerts, and a human approves it. Nothing posts until then.
-        channels=("C068PH3RFSM",),   # #alphalete-sales -- where his sales board sweep posts today (Megan 2026-11-03: "exactly as it is now")
+        channels=(Channel("C068PH3RFSM", "#alphalete-sales"),),   # #alphalete-sales -- where his sales board sweep posts today (Megan 2026-11-03: "exactly as it is now")
         timezone="America/Chicago", active=True, platform="mac",
         slack_user_id="U045Z8N0ZQC",
         # Hours are the ORG DEFAULT, not this owner's own -- nobody
@@ -314,7 +314,7 @@ OFFICES: Dict[str, AlertOffice] = {
         # #odysseyy, his own private room (Megan 2026-11-03). Enrolled by
         # command, so no installer request ever named it: until this line
         # his credit checks fell through to Megan's DM.
-        channels=("C0CES186PGC",),   # the second #odysseyy -- Megan 2026-11-03: "This should be his slack channel"
+        channels=(Channel("C0CES186PGC", "#odysseyy"),),   # the second #odysseyy -- Megan 2026-11-03: "This should be his slack channel"
         timezone="America/Los_Angeles", active=True, platform="mac",
         slack_user_id="U07Q243HP7Z",
         # His own hours, from his installer's knocks note (2026-11-03):
@@ -327,7 +327,7 @@ OFFICES: Dict[str, AlertOffice] = {
         key="nicolas", owner="Nicolas Murrugarra", label="Nicolas's Local Office",
         # His sales cheers go where his reps post the 🩸 tally (Megan
         # 2026-11-07: they were landing in her DM as "no Slack channel set").
-        channels=("C07J46MQNUX",),           # #alphalete-gp-sales (shared with Carlos)
+        channels=(Channel("C07J46MQNUX", "#alphalete-gp-sales"),),   # #alphalete-gp-sales (shared with Carlos)
         timezone="America/Chicago", active=True, platform="mac",
         slack_user_id="U047D64M0RW",
         # Hours are the ORG DEFAULT, not this owner's own -- nobody
@@ -852,10 +852,24 @@ def destinations(office: "AlertOffice", approved=None):
     alerts are real, somebody just has not said where they belong yet.
     """
     if approved:
-        return list(approved), False
+        return [_as_channel(c) for c in approved], False
     if office.channels:
-        return list(office.channels), False
+        # A CODE ROW MAY SAY A BARE ID ("C0CES186PGC",) -- raf, aiden and
+        # nicolas all do. Every caller reads .id/.name, so a bare string here
+        # crashed the poster on AttributeError for the whole tick. It only
+        # showed once the sheet approval was gone and this fallback ran:
+        # Aiden's reinstall cleared his on 2026-12-01 and his sales stopped
+        # posting from 13:02 PT until someone noticed.
+        return [_as_channel(c) for c in office.channels], False
     return [Channel(HOLDING_DM, HOLDING_LABEL)], True
+
+
+def _as_channel(c) -> "Channel":
+    """A Channel, whether the row held one or just its id."""
+    if isinstance(c, Channel):
+        return c
+    cid = str(c).strip()
+    return Channel(cid, cid)
 
 
 def is_enrolled(key: str) -> bool:
