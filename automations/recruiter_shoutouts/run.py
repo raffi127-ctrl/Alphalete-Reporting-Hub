@@ -499,6 +499,12 @@ LIVE_LINES = [
     "⭐ ¡Mirá eso! *{who}* just found a 5-star candidate 🌟",
     "⭐ 5-star alert! *{who}* — ¡qué ojo! 👀",
     "⭐ *{who}* just landed a 5-star interview, ¡bravo! 👏",
+    "🔥 *{who}* is on fire — just interviewed a 5-star candidate! ⭐",
+    "⭐ ¡Golazo! *{who}* just found a 5-star candidate ⚽",
+    "💎 Hidden gem alert! *{who}* just interviewed a 5-star candidate ⭐",
+    "⭐ ¡Crack! *{who}* just spotted a 5-star candidate 🙌",
+    "🚀 *{who}* keeps raising the bar — a 5-star candidate just came through! ⭐",
+    "⭐ ¡Eso es! *{who}* just interviewed a 5-star candidate 💪",
 ]
 
 
