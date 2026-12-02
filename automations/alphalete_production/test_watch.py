@@ -69,5 +69,28 @@ class DecideTest(unittest.TestCase):
         self.assertTrue(a.startswith("none"))
 
 
+class UpdateBannerTest(unittest.TestCase):
+    def _run(self, env):
+        import os
+        from unittest import mock
+        from automations.alphalete_production import slack_post as S
+        seen = []
+        fake = lambda client, ch, caps, secs, today, banner="": (
+            seen.append(banner) or {"ok": True})
+        with mock.patch.dict(os.environ, env, clear=False),                 mock.patch.object(S.smp, "_client", return_value=object()),                 mock.patch.object(S.smp, "mirror_channels", return_value=[]),                 mock.patch.object(S, "_post_thread", side_effect=fake):
+            os.environ.pop("ALPHALETE_UPDATE", None) if not env else None
+            S.post_all([], [], TODAY)
+        return seen
+
+    def test_update_flags_the_post(self):
+        self.assertEqual(self._run({"ALPHALETE_UPDATE": "1"}),
+                         [__import__("automations.alphalete_production.slack_post",
+                                     fromlist=["x"]).UPDATE_BANNER])
+        self.assertIn("UPDATE", self._run({"ALPHALETE_UPDATE": "1"})[0])
+
+    def test_4am_post_unchanged(self):
+        self.assertEqual(self._run({}), [""])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -107,8 +107,13 @@ def main():
                     help="post a NEW dated parent thread instead of appending "
                          "to today's -- a full repost after late sales were "
                          "added by hand")
+    ap.add_argument("--update", action="store_true",
+                    help="post as a new message flagged UPDATE (watch.py, when "
+                         "the board changed after the morning post)")
     args = ap.parse_args()
 
+    if args.update:
+        os.environ["ALPHALETE_UPDATE"] = "1"
     if args.new_thread:
         os.environ["ALPHALETE_NEW_THREAD"] = "1"
 

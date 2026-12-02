@@ -15,8 +15,10 @@ How it works:
     reads the board once and compares.
   * A change must hold for TWO ticks in a row before it re-posts, so a
     half-typed update is never photographed.
-  * Then it runs `run --new-thread --only highrollers spectrum_sales`: a new
-    🐺 parent with Highrollers on it + a new Spectrum Sales Board post. At most
+  * Then it runs `run --update --only highrollers spectrum_sales`: the 4am post
+    stays as it is, and a NEW post flagged ':rotating_light: UPDATE' goes out
+    (Highrollers on a new parent + a new Spectrum Sales Board post) -- Slack
+    can't replace the image inside a message already posted. At most
     MAX_REPOSTS a day.
   * No live post today (4am failed / not run yet) -> it does nothing.
 
@@ -41,6 +43,10 @@ STATE_PATH = (Path(__file__).resolve().parents[2] / "output" / "alphalete_produc
               / "watch_state.json")
 REPOST_IDS = ("highrollers", "spectrum_sales")
 MAX_REPOSTS = 1                       # per day -- one extra post, never a stream
+# OFF until Rafael says yes (Eve 2026-12-02: "no lo prendas todavía hasta que
+# rafael no responda"). While False a live tick only logs; --dry-run and
+# --preview-dm still work. Turning it on = flip this to True + push + update.
+ENABLED = False
 
 
 def _spectrum_value() -> str:
@@ -142,11 +148,14 @@ def main() -> int:
           f"-> {action}", flush=True)
     if args.dry_run:
         return 0
+    if not ENABLED:
+        print("[watch] OFF (watch.ENABLED = False) -- nothing posted", flush=True)
+        return 0
     if action != "repost":
         if new_state != state:
             save_state(new_state)
         return 0
-    rc = _run_post(["--new-thread"])
+    rc = _run_post(["--update"])
     # Counted even when it failed: a re-post that died halfway must not open
     # yet another new thread every 15 minutes. On success run.py has already
     # saved the new baseline (record_posted).

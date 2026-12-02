@@ -267,6 +267,9 @@ def _post_thread(client, channel: str, captures: list, sections: list,
             "ok": (all(p.get("ok") for p in posted + own) if posted else False)}
 
 
+UPDATE_BANNER = ":rotating_light: *UPDATE* — the board changed since this morning's post\n"
+
+
 def post_all(captures: list, sections: list, today: dt.date | None = None,
              *, dry_run: bool = False) -> dict:
     # Raf 8/23: the whole thread ALSO posts to #alphalete-lvl1-chat — its own
@@ -282,7 +285,12 @@ def post_all(captures: list, sections: list, today: dt.date | None = None,
                 "replies": [{"file": Path(p).name, "caption": reply_caption(m, today)}
                             for m, p in captures]}
     client = smp._client()
-    results = [_post_thread(client, ch, captures, sections, today)
+    # run.py --update (watch.py, Eve 2026-12-02): the board changed after the
+    # 4am post. Slack can't swap the image inside a message that's already up,
+    # so it goes out again as a new post flagged UPDATE. The banner also makes
+    # it a fresh parent + fresh own posts (see _post_thread).
+    banner = UPDATE_BANNER if os.environ.get("ALPHALETE_UPDATE") == "1" else ""
+    results = [_post_thread(client, ch, captures, sections, today, banner=banner)
                for ch in channels]
     out = dict(results[0])
     out["ok"] = all(r.get("ok") for r in results)
