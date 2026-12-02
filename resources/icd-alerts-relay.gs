@@ -32,6 +32,10 @@
  *                     Sales JSON | Last Posted Sales JSON
  *   'ICD Knocks'      Office | Day | Rows JSON | Tracker JSON | Rep Count |
  *                     Received At | Local Time | Last Posted At
+ *   'VZ Sale Leads'   Office | Order # | Day | Rep | Disposition | Fields JSON |
+ *                     Field Names | Received At | Local Time | Agent
+ *                     (sold houses off Optix, one row per order -- see the
+ *                     VZ SALE LEADS section at the bottom)
  *   'Office Channels' Office | Owner | Alerts: Wanted |
  *                     Alerts: Channels JSON | Requested At |
  *                     Alerts Approved JSON | Alerts Approved |
@@ -66,6 +70,7 @@ var RELAY_TAB = 'ICD Relay';
 var KEYS_TAB = 'Relay Keys';
 var CHANNELS_TAB = 'Office Channels';
 var KNOCKS_TAB = 'ICD Knocks';
+var SALE_LEADS_TAB = 'VZ Sale Leads';   // sold houses off Optix, see _upsertSaleLeads
 var FAULTS_TAB = 'ICD Faults';
 var SIGNUP_TAB = 'ICD Signup';
 var HEADSHOT_TAB = 'Headshot Jobs';
@@ -159,6 +164,13 @@ function doPost(e) {
     // admin's computer, with the office's key) adds rows for its own
     // office only. See PHONE LOOKUPS at the bottom.
     if (body.phone_lookups) return _reply(_phoneLookups(office, body.phone_lookups));
+    // SOLD HOUSES OFF OPTIX (Lucy Optix extension 1.0.3, Megan's OK
+    // 2026-12-02): the day rides INSIDE sale_leads and there is no top-level
+    // one on purpose, so a relay on the older script answers "bad day" below
+    // and writes nothing. See VZ SALE LEADS at the bottom.
+    if (body.sale_leads) return _reply(_upsertSaleLeads(office, body.sale_leads,
+                                                        String(body.agent || ''),
+                                                        String(body.local_time || '')));
 
     // FAULTS ARE HANDLED BEFORE THE DAY CHECK, because they carry their own
     // day and deliberately send no top-level one -- that is what makes a
@@ -2829,6 +2841,79 @@ function _bobDone(sess, office, a) {
     cell.setNumberFormat('@');
     cell.setValue(day);
     return {ok: true, already: false, day: day};
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+
+// --- VZ SALE LEADS ----------------------------------------------------------
+// SOLD HOUSES OFF A VERIZON OFFICE'S OPTIX, from the Lucy Optix Chrome
+// extension (automations/icd_alerts/optix_extension, 1.0.3). Megan's yes on
+// 2026-12-02, asked by Carlos: Credico's daily Sales Verification names the
+// customer and nothing else to find them by, so the Verizon Order Log
+// (automations/verizon_office/order_log_tab.py) takes the house's address
+// (and phone, if Optix has one) from here, joined by the Verizon order number
+// Optix writes into the disposition ("Sale Made - Wireless - 281630024").
+//
+//   'VZ Sale Leads'  Office | Order # | Day | Rep | Disposition | Fields JSON |
+//                    Field Names | Received At | Local Time | Agent
+//
+// ONE ROW PER OFFICE + ORDER, updated in place: the extension re-sends every
+// sold house of the day each 10-minute read. ONLY SOLD HOUSES ever arrive --
+// a knocked-and-not-sold house leaves the office's computer as a count. The
+// office key scopes the write, as everywhere else: an office can only ever add
+// to its own rows. 'Field Names' is the Optix row's column names (no values)
+// so the reader can see what Optix actually carries.
+//
+// The call carries NO top-level day -- the day is inside sale_leads -- so a
+// relay still on the older script answers "bad day" and writes nothing.
+var SALE_LEADS_HEAD = ['Office', 'Order #', 'Day', 'Rep', 'Disposition', 'Fields JSON',
+                       'Field Names', 'Received At', 'Local Time', 'Agent'];
+
+function _upsertSaleLeads(office, sl, agent, localTime) {
+  var day = String((sl && sl.day) || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return {ok: false, error: 'bad sale_leads day'};
+  var leads = (sl && sl.leads) || [];
+  if (!leads.length) return {ok: true, sale_leads: 0};
+  var names = JSON.stringify((sl && sl.field_names) || []);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = _book().getSheetByName(SALE_LEADS_TAB);
+    if (!sh) {
+      sh = _book().insertSheet(SALE_LEADS_TAB);
+      sh.appendRow(SALE_LEADS_HEAD);
+    }
+    _ensureCols(sh, SALE_LEADS_HEAD.length);
+    var rows = _keyRows(sh, 2);    // office, order # -- never the fields JSON
+    var now = new Date();
+    var at = {};
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]).trim().toLowerCase() === office) at[String(rows[i][1]).trim()] = i + 1;
+    }
+    var n = 0;
+    for (var j = 0; j < leads.length; j++) {
+      var l = leads[j] || {};
+      var order = String(l.order || '').replace(/\D/g, '');
+      if (!order) continue;
+      var vals = [day, String(l.agent || ''), String(l.disposition || ''),
+                  JSON.stringify(l.fields || {}), names, now, localTime, agent];
+      var r = at[order];
+      if (r) {
+        sh.getRange(r, 3, 1, vals.length).setValues([vals]);
+      } else {
+        sh.appendRow([office, order].concat(vals));
+        r = sh.getLastRow();
+        at[order] = r;
+      }
+      // ORDER # AND DAY STAY TEXT: Sheets would make 281630024 a number and
+      // '2026-12-02' a Date, and the Python join compares strings.
+      sh.getRange(r, 2).setNumberFormat('@').setValue(order);
+      sh.getRange(r, 3).setNumberFormat('@').setValue(day);
+      n++;
+    }
+    return {ok: true, sale_leads: n};
   } finally {
     lock.releaseLock();
   }

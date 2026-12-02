@@ -1,10 +1,19 @@
 // Lucy Optix — reads the Lead Details tab the office already has open in its
-// OWN Chrome and sends per-rep COUNTS to the Lucy relay. Never an address.
+// OWN Chrome and sends per-rep COUNTS to the Lucy relay.
 // Megan 2026-11-06: Optix refuses data to any browser a program launches, so
 // Lucy reads it from the office's everyday Chrome instead.
+//
+// THE ONE EXCEPTION TO "NEVER AN ADDRESS" (Megan's yes, 2026-12-02, asked by
+// Carlos): the houses marked SALE MADE today also go out, with the Verizon
+// order number Optix writes into the disposition, so the Verizon Order Log
+// (verizon_office/order_log_tab) can show where each sale is -- Credico's
+// daily file has the customer's name and nothing else to find them by. A
+// house that was knocked and not sold still leaves this computer as a count
+// and nothing more. See saleLeads() below for exactly which fields travel.
 const RELAY = "https://script.google.com/macros/s/AKfycbwl4YR_SsJyWWRFV3cEQrNGq3vzqFDMUBGm4v692ZBJnfHVFMvnTfFm9vxG_r5cE4Wn/exec";
 const LEAD_DETAILS = "optixtogo.verizon.com/SimplexMS/Web/LeadListWeb/";
 const EVERY_MIN = 10;
+const AGENT = "lucy-optix-ext/1.0.3";   // 1.0.3 = sold houses to the Order Log
 
 chrome.runtime.onInstalled.addListener(() => chrome.alarms.create("read", {periodInMinutes: EVERY_MIN}));
 chrome.runtime.onStartup.addListener(() => chrome.alarms.create("read", {periodInMinutes: EVERY_MIN}));
@@ -73,7 +82,33 @@ async function pageRead(mdy) {
         && /\d{1,2}:\d{2}/.test(String(x[k] || "")));
       const sample = s.summaryList.find(x => timeKey(x));
       const tk = sample ? timeKey(sample) : "";
-      return {page: Number(m[1]), timeField: tk, rows: s.summaryList.map(x => ({agent: x.agent,
+      // SOLD HOUSES ONLY (Megan 2026-12-02): the rows whose latest
+      // disposition is "Sale Made - ... - <order number>". From each, the
+      // fields that say WHERE the house is or HOW to reach the customer
+      // (address, city, state, zip, phone, customer name) -- plain values,
+      // no nested objects, never Angular's own $$hashKey. The row's field
+      // NAMES (no values) ride along once, so the Python side can see what
+      // Optix actually has -- whether a phone exists is unknown until then.
+      const WANT = /addr|street|city|state|zip|postal|phone|mobile|mtn|\btn\b|cust|name|first|last/i;
+      const SKIP = /^\$\$|^agent$|disposition|^total/i;
+      const sales = [];
+      for (const x of s.summaryList) {
+        const d = String(x.latestDisposition || "");
+        if (!/^\s*sale made/i.test(d)) continue;
+        const om = /(\d{8,12})/.exec(d);
+        const fields = {};
+        for (const k of Object.keys(x)) {
+          if (SKIP.test(k) || !WANT.test(k)) continue;
+          const v = x[k];
+          if (v === null || v === undefined || typeof v === "object") continue;
+          const sv = String(v).replace(/\s+/g, " ").trim();
+          if (sv) fields[k] = sv;
+        }
+        sales.push({agent: x.agent, order: om ? om[1] : "", disposition: d.trim(), fields});
+      }
+      const fieldNames = sales.length ? Object.keys(s.summaryList.find(x => /^\s*sale made/i.test(String(x.latestDisposition || ""))))
+        .filter(k => !/^\$\$/.test(k)) : [];
+      return {page: Number(m[1]), timeField: tk, sales, fieldNames, rows: s.summaryList.map(x => ({agent: x.agent,
         latestDisposition: x.latestDisposition, totalDisposition: x.totalDisposition,
         when: tk ? String(x[tk] || "") : ""}))};
     }
@@ -151,7 +186,7 @@ async function reportSignedOut(cfg, day, why) {
   await post({office_key: cfg.office, key: cfg.key, local_time: new Date().toISOString(),
               fault: {day: day.iso, stage: "signin-optix",
                       summary: "Verizon Optix is signed out on this computer",
-                      detail: why, agent: "lucy-optix-ext/1.0.2", platform: "chrome-extension"}});
+                      detail: why, agent: AGENT, platform: "chrome-extension"}});
 }
 
 async function signedOut() {
@@ -233,13 +268,29 @@ async function readNow(why) {
     return r;
   });
   const sales = Object.fromEntries(Object.entries(reps).filter(([, c]) => c.Sale).map(([rep, c]) => [rep, {Sales: c.Sale}]));
-  if (cfg.dry) return status(`Test mode: ${rows.length} reps, ${knocks} knocks — nothing sent.`, true);
-  const base = {office_key: cfg.office, key: cfg.key, day: day.iso, agent: "lucy-optix-ext/1.0.2", local_time: new Date().toISOString()};
+  const sold = (out.sales || []).filter(x => x.order);
+  if (cfg.dry) return status(`Test mode: ${rows.length} reps, ${knocks} knocks, ${sold.length} sold house(s) — nothing sent.`, true);
+  const base = {office_key: cfg.office, key: cfg.key, day: day.iso, agent: AGENT, local_time: new Date().toISOString()};
   const a = await post({...base, knocks_rows: rows, knocks_time_tracker: []});
-  // NO SALES FROM HERE: an office's sales row has ONE writer. Verizon counts
-  // APPS (lines) off the room's Slack tally (verizon_office/slack_tally); Optix
-  // only knows houses. "Sale Made" still shows on the knock board (Sale column).
+  // NO SALES COUNTS FROM HERE: an office's sales row has ONE writer. Verizon
+  // counts APPS (lines) off the room's Slack tally (verizon_office/slack_tally);
+  // Optix only knows houses. "Sale Made" still shows on the knock board (Sale column).
+  const soldNote = await saleLeads(cfg, day, sold, out.fieldNames || []);
   const note = (unknown.length ? ` · new outcomes: ${unknown.join(", ")}` : "")
-    + (Object.keys(optixTimes).length ? ` · times from Optix (${out.timeField})` : " · times from Lucy's reads");
+    + (Object.keys(optixTimes).length ? ` · times from Optix (${out.timeField})` : " · times from Lucy's reads")
+    + soldNote;
   return status(a && a.ok ? `Sent ${rows.length} reps, ${knocks} knocks${note}` : `Relay said: ${JSON.stringify(a)}`, !!(a && a.ok));
+}
+
+// THE SOLD HOUSES, ITS OWN CALL (never inside knocks_rows, which every knock
+// board reads). Deliberately NO top-level day: a relay still running the old
+// script answers "bad day" and writes nothing at all, instead of treating
+// this as a records hand-over. The new script reads sale_leads.day itself
+// (resources/icd-alerts-relay.gs, 'VZ Sale Leads').
+async function saleLeads(cfg, day, sold, fieldNames) {
+  if (!sold.length) return "";
+  const r = await post({office_key: cfg.office, key: cfg.key, agent: AGENT, local_time: new Date().toISOString(),
+                        sale_leads: {day: day.iso, leads: sold, field_names: fieldNames}});
+  if (r && r.ok && r.sale_leads !== undefined) return ` · ${sold.length} sold house(s) → Order Log`;
+  return ` · ${sold.length} sold house(s) NOT taken (relay needs the 2026-12 script)`;
 }

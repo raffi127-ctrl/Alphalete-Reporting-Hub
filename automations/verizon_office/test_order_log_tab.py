@@ -156,6 +156,37 @@ class MergeTest(unittest.TestCase):
         a = next(x for x in r["rows"] if x[C["Order #"]] == "1001")
         self.assertEqual(a[C["Notes"]], "keep me")
 
+    def test_optix_sold_houses_fill_blank_address_zip_phone_by_order(self):
+        enrich = {"1001": {"Address": "123 Main St, Dallas TX", "Zip": "75201", "Phone #": "2145550100"},
+                  "9999": {"Address": "not on the log"}}
+        r = T.merge([], self.lines, today=self.today, enrich=enrich)
+        rows = {(x[C["Order #"]], x[C["Line"]]): x for x in r["rows"]}
+        a = rows[("1001", "1")]
+        self.assertEqual((a[C["Address"]], a[C["Zip"]], a[C["Phone #"]]),
+                         ("123 Main St, Dallas TX", "75201", "2145550100"))
+        self.assertEqual(rows[("1002", "1")][C["Address"]], "")
+        self.assertEqual(r["enriched"], 3)
+
+    def test_optix_never_overwrites_typed_or_credico_values_and_carries(self):
+        first = T.merge([], self.lines, today=self.today)["rows"]
+        for x in first:
+            if x[C["Order #"]] == "1001":
+                x[C["Zip"]] = "75001"                       # Carlos typed it
+        enrich = {"1001": {"Address": "123 Main St", "Zip": "75201"}}
+        r = T.merge(first, self.lines, today=self.today, existing_header=list(H), enrich=enrich)
+        a = next(x for x in r["rows"] if x[C["Order #"]] == "1001")
+        self.assertEqual((a[C["Address"]], a[C["Zip"]]), ("123 Main St", "75001"))
+        # next day, no feed at all: the address the tab already holds stays
+        r2 = T.merge(r["rows"], self.lines, today=self.today, existing_header=list(H))
+        b = next(x for x in r2["rows"] if x[C["Order #"]] == "1001")
+        self.assertEqual(b[C["Address"]], "123 Main St")
+        # the live tab still on the pre-Address header: nothing shifts
+        old = [h for h in H if h != "Address"]
+        old_rows = [[v for h, v in zip(H, row) if h != "Address"] for row in r["rows"]]
+        r3 = T.merge(old_rows, self.lines, today=self.today, existing_header=old, enrich=enrich)
+        c = next(x for x in r3["rows"] if x[C["Order #"]] == "1001")
+        self.assertEqual((c[C["Address"]], c[C["Zip"]], c[C["Notes"]]), ("123 Main St", "75001", ""))
+
 
 class GuardTest(unittest.TestCase):
     def test_tab_is_not_protected_and_sandbox_is_default(self):

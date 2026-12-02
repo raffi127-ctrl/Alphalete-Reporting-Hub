@@ -27,6 +27,13 @@ in case Credico adds them. `--probe` prints the Order Detail header + a
 per-column fill count (no values) and, with --push, lands that on the control
 sheet so the answer can be read from any machine.
 
+ADDRESS (AND PHONE, IF OPTIX HAS ONE) COME FROM OPTIX, NOT CREDICO (Carlos
+2026-11-30, Megan's yes 2026-12-02): the Lucy Optix extension in Nico's own
+Chrome sends today's SOLD houses with the Verizon order number to the relay's
+'VZ Sale Leads' tab; sale_leads.read() turns them into Address / Zip / Phone #
+by Order #, and merge(enrich=...) fills only what is BLANK on every line of
+that order -- typed values and Credico's own always win.
+
 CUSTOMER NAMES ARE ON THIS TAB. The Vantura Master is Carlos's own workbook
 and its NDS Order Log carries them (Carlos 2026-10-29: "include the customers
 first and last name"). The Slack Order Log xlsx in the Verizon Metrics thread
@@ -70,12 +77,15 @@ PROBE_TAB = "VZ Order Detail Header"     # control-sheet tab the --probe --push 
 # wireless order #). "Status Reason", "Approval Date", "Cancel Date", "Port
 # Carrier", "Add-ons" and "AutoPay" are Credico extras the NDS feed does not
 # carry; Ship Date / Delivered are Credico's own Ship Date / Delivery Date.
-HEADERS = ("Week Ending", "Pay Period", "Rep", "Customer", "Zip", "Email", "Order Date",
+HEADERS = ("Week Ending", "Pay Period", "Rep", "Customer", "Address", "Zip", "Email", "Order Date",
            "Order #", "Line", "Type", "Port Carrier", "Phone #", "Device", "Plan", "Add-ons",
            "AutoPay", "Line Status", "Status Reason", "Ship Date", "Delivered", "Approval Date",
            "Activation Date", "Cancel Date", "Churn Bucket", "Last Updated", "Notes",
            "Being worked on")
 CARRIED = ("Notes", "Being worked on")      # typed by hand, carried by line key
+# Who the customer is / how to reach them: a fresh blank never erases these,
+# and the Optix sold-house feed (sale_leads) fills only what is blank.
+CUSTOMER_COLS = ("Customer", "Address", "Zip", "Email", "Phone #")
 _COL = {h: i for i, h in enumerate(HEADERS)}
 _TEXT_COLS = ("Order #", "Line", "Zip", "Email", "Phone #")
 _DATE_COLS = ("Week Ending", "Order Date", "Ship Date", "Delivered", "Approval Date",
@@ -339,11 +349,18 @@ def _key(row: Sequence[str]) -> tuple:
 
 
 def merge(existing: Sequence[Sequence[str]], fresh_lines: Sequence[Dict[str, str]], *,
-          today: dt.date, existing_header: Optional[Sequence[str]] = None) -> Dict[str, object]:
+          today: dt.date, existing_header: Optional[Sequence[str]] = None,
+          enrich: Optional[Dict[str, Dict[str, str]]] = None) -> Dict[str, object]:
     """Kept-if-absent, replaced-if-present, aged-out past DAYS_KEPT by Order
     Date. Last Updated restamps only when the line's state changed. Notes and
-    Being worked on carry by key. A fresh blank in Zip / Email / Phone # / Customer
-    never erases what the tab already holds (typed in, or from a file that had it)."""
+    Being worked on carry by key. A fresh blank in Address / Zip / Email /
+    Phone # / Customer never erases what the tab already holds (typed in, or
+    from a file that had it).
+
+    `enrich` = {Order #: {column: value}} from the Optix sold-house feed
+    (sale_leads.read): fills BLANK Address / Zip / Phone # on every line of
+    that order, carried or fresh. Never overwrites a value already there --
+    what Carlos typed, or what Credico sent, wins."""
     stamp = _fmt(today)
     merged: "collections.OrderedDict[tuple, List[str]]" = collections.OrderedDict()
     for row in existing:
@@ -367,7 +384,7 @@ def merge(existing: Sequence[Sequence[str]], fresh_lines: Sequence[Dict[str, str
         if prior is None:
             added += 1
         else:
-            for c in ("Customer", "Zip", "Email", "Phone #"):
+            for c in CUSTOMER_COLS:
                 if not fresh[_COL[c]]:
                     fresh[_COL[c]] = prior[_COL[c]]
             same = all(_norm(prior[_COL[c]]) == _norm(fresh[_COL[c]]) for c in _STATE_COLS)
@@ -379,12 +396,18 @@ def merge(existing: Sequence[Sequence[str]], fresh_lines: Sequence[Dict[str, str
                 fresh[_COL[c]] = prior[_COL[c]]
             fresh[_COL["Pay Period"]] = prior[_COL["Pay Period"]]      # prior for the fallback below
         merged[_key(fresh)] = fresh
-    kept, aged = [], 0
+    kept, aged, enriched = [], 0, 0
     for row in merged.values():
         od = _d(row[_COL["Order Date"]])
         if od and od < oldest:
             aged += 1
             continue
+        extra = (enrich or {}).get(_norm(row[_COL["Order #"]])) or {}
+        for c in ("Address", "Zip", "Phone #"):
+            v = str(extra.get(c) or "").strip()
+            if v and not str(row[_COL[c]]).strip():
+                row[_COL[c]] = v
+                enriched += 1
         act = _d(row[_COL["Activation Date"]])
         row[_COL["Pay Period"]] = pay_period_for(row[_COL["Line Status"]], act,
                                                  prior=row[_COL["Pay Period"]])
@@ -393,7 +416,7 @@ def merge(existing: Sequence[Sequence[str]], fresh_lines: Sequence[Dict[str, str
     kept.sort(key=lambda r: (-(_d(r[_COL["Order Date"]]) or dt.date.min).toordinal(),
                              _norm(r[_COL["Rep"]]), _norm(r[_COL["Customer"]]),
                              r[_COL["Line"]].zfill(6)))
-    return {"rows": kept, "added": added, "changed": changed, "aged_out": aged}
+    return {"rows": kept, "added": added, "changed": changed, "aged_out": aged, "enriched": enriched}
 
 
 # ------------------------------------------------------------ the sheet ----
@@ -449,7 +472,7 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int) -> List[di
         "showCustomUi": True, "strict": False}}})
     reqs.append({"autoResizeDimensions": {"dimensions": {"sheetId": sheet_id, "dimension": "COLUMNS",
                                                          "startIndex": 0, "endIndex": n_cols}}})
-    for name, px in (("Notes", 220), ("Being worked on", 130), ("Customer", 190), ("Rep", 190),
+    for name, px in (("Notes", 220), ("Being worked on", 130), ("Customer", 190), ("Address", 240), ("Rep", 190),
                      ("Device", 170), ("Plan", 170), ("Add-ons", 190), ("Email", 210),
                      ("Pay Period", 185), ("Churn Bucket", 110), ("Port Carrier", 150),
                      ("Status Reason", 170)):
@@ -473,9 +496,23 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int) -> List[di
     return reqs
 
 
+def sold_houses(office_key: str = "nicolas", *, log=print) -> Dict[str, Dict[str, str]]:
+    """The Optix sold-house feed, or {} -- its failure never costs the tab."""
+    try:
+        from automations.verizon_office import sale_leads as SL
+        got = SL.read(office_key)
+        log("[verizon] sold houses off Optix (%s): %d order(s) with an address/phone" % (SL.TAB, len(got)))
+        return got
+    except Exception as e:  # noqa: BLE001
+        log("[verizon] sold-house feed skipped: %s: %s" % (type(e).__name__, str(e)[:160]))
+        return {}
+
+
 def push(fresh_lines: Sequence[Dict[str, str]], *, today: Optional[dt.date] = None,
-         sheet_id: str = SANDBOX_SHEET_ID, log=print) -> Dict[str, object]:
-    """Merge today's Credico lines into the tab and rewrite it."""
+         sheet_id: str = SANDBOX_SHEET_ID, log=print,
+         enrich: Optional[Dict[str, Dict[str, str]]] = None) -> Dict[str, object]:
+    """Merge today's Credico lines (and the Optix sold houses, `enrich`) into
+    the tab and rewrite it."""
     from automations.recruiting_report.fill import _retry, open_by_key
     if TAB in PROTECTED_TABS:
         raise RuntimeError("refusing to write: target tab is protected")
@@ -484,7 +521,7 @@ def push(fresh_lines: Sequence[Dict[str, str]], *, today: Optional[dt.date] = No
     ws = _ensure_tab(sh, TAB, cols=len(HEADERS))
     prior = _retry(lambda: ws.get_all_values())
     result = merge(prior[1:] if prior else [], fresh_lines, today=today,
-                   existing_header=prior[0] if prior else None)
+                   existing_header=prior[0] if prior else None, enrich=enrich)
     rows = result["rows"]
     if not rows:
         raise RuntimeError("Verizon Order Log merge produced no rows -- refusing to blank the tab")
@@ -508,8 +545,8 @@ def push(fresh_lines: Sequence[Dict[str, str]], *, today: Optional[dt.date] = No
             n_rules = len(s.get("conditionalFormats", []))
     _retry(lambda: sh.batch_update({"requests": _format_requests(ws.id, len(rows), n_rules)}))
     where = "PROD" if sheet_id == PROD_SHEET_ID else "sandbox"
-    log("[verizon] %s tab (%s): %d line(s) (+%d new, %d changed, %d aged out)"
-        % (TAB, where, len(rows), result["added"], result["changed"], result["aged_out"]))
+    log("[verizon] %s tab (%s): %d line(s) (+%d new, %d changed, %d aged out, %d cell(s) filled from Optix)"
+        % (TAB, where, len(rows), result["added"], result["changed"], result["aged_out"], result["enriched"]))
     return result
 
 
@@ -534,7 +571,8 @@ def push_probe(table: List[List[str]], *, log=print) -> bool:
 def refresh(sv_path: Path, *, today: Optional[dt.date] = None, prod: bool = False, log=print) -> Dict[str, object]:
     """One call for daily.py: parse + merge + write. Raises on a changed file."""
     return push(lines(Path(sv_path)), today=today,
-                sheet_id=PROD_SHEET_ID if prod else SANDBOX_SHEET_ID, log=log)
+                sheet_id=PROD_SHEET_ID if prod else SANDBOX_SHEET_ID, log=log,
+                enrich=sold_houses(log=log))
 
 
 # ------------------------------------------------------------------ cli ----
@@ -572,16 +610,18 @@ def main(argv=None) -> int:
         print("✗ %s" % e)
         return 1
     print("%d wireless line(s) in Order Detail" % len(fresh))
-    have = [c for c in ("Customer", "Zip", "Email", "Phone #") if any(l.get(c) for l in fresh)]
+    have = [c for c in CUSTOMER_COLS if any(l.get(c) for l in fresh)]
     print("optional columns present: %s" % (", ".join(have) or "none (Customer/Zip/Email/Phone # stay blank)"))
+    enrich = sold_houses()
     if not a.write:
-        plan = merge([], fresh, today=today)
+        plan = merge([], fresh, today=today, enrich=enrich)
+        print("%d cell(s) filled from Optix sold houses" % plan["enriched"])
         out = ROOT / "output" / ("verizon_order_log_preview_%s.tsv" % today.isoformat())
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text("\n".join("\t".join(r) for r in [list(HEADERS)] + plan["rows"]), encoding="utf-8")
         print("DRY RUN -- %d row(s) planned, nothing written (preview %s)" % (len(plan["rows"]), out))
         return 0
-    push(fresh, today=today, sheet_id=PROD_SHEET_ID if a.prod else SANDBOX_SHEET_ID)
+    push(fresh, today=today, sheet_id=PROD_SHEET_ID if a.prod else SANDBOX_SHEET_ID, enrich=enrich)
     return 0
 
 
