@@ -170,6 +170,7 @@ def main(argv=None) -> int:
         if not got:
             return 1
         res = got.get("result") or {}
+        print("  answered by     : release %s" % (res.get("release") or "?"))
         print("  chrome answering : %s (port %s)"
               % (res.get("alive"), res.get("port")))
         print("  pages open      : %s" % res.get("pages"))
@@ -211,6 +212,9 @@ def main(argv=None) -> int:
         if not got:
             return 1
         res = got.get("result") or {}
+        # WHICH CODE RAN IT. A box self-updates on its own tick, so a pass
+        # queued just after a release is usually answered by the one before.
+        print("  answered by release %s" % (res.get("release") or "?"))
         for name, info in sorted((res.get("steps") or {}).items()):
             if info.get("error"):
                 print("  %-13s FAILED  %s" % (name, info["error"]))

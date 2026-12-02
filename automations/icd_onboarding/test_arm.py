@@ -344,3 +344,31 @@ class TheAttachProbeIsAskedForOrItDoesNotRun(unittest.TestCase):
             self.assertEqual(expect, bool(called),
                              "payload %r attached: %r" % (payload, bool(called)))
             self.assertIn("mode", res)
+
+
+class EveryAnswerSaysWhichReleaseMadeIt(unittest.TestCase):
+    """A box self-updates on its own tick, so a job queued a minute after a
+    release is usually answered by the release BEFORE it. Three readings on
+    2026-12-02 were "the fix did not work" when the fix was not on the box
+    yet, and nothing in the answer said so."""
+
+    def test_the_result_carries_the_applied_release(self):
+        from automations.icd_alerts import selfupdate as SU
+        with mock.patch.object(SU, "applied_release", return_value="2026.12.02.6"):
+            res = OJ.work({"kind": "chrome_state", "mode": "dry", "payload": {}},
+                          "raf", log=lambda *a: None)
+        self.assertEqual("2026.12.02.6", res.get("release"))
+
+    def test_an_unreadable_version_does_not_fail_the_job(self):
+        from automations.icd_alerts import selfupdate as SU
+        with mock.patch.object(SU, "applied_release",
+                               side_effect=OSError("no such file")):
+            res = OJ.work({"kind": "chrome_state", "mode": "dry", "payload": {}},
+                          "raf", log=lambda *a: None)
+        self.assertIn("mode", res)
+
+    def test_both_readouts_print_it(self):
+        import inspect
+        src = inspect.getsource(arm.main)
+        self.assertEqual(2, src.count('res.get("release")'),
+                         "the probe and the pass both have to say it")

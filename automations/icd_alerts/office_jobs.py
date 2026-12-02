@@ -573,6 +573,16 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
     except Exception as e:  # noqa: BLE001
         res = {"status": "error", "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
     res["mode"] = "live" if live else "dry"
+    # WHICH CODE ANSWERED. Every result today was ambiguous about this: a box
+    # self-updates on its own tick, so a job queued a minute after a release
+    # is often answered by the release before it -- and three readings on
+    # 2026-12-02 were "the fix did not work" when the fix was not there yet.
+    # One field, and the question stops being askable.
+    try:
+        from automations.icd_alerts import selfupdate as SU
+        res["release"] = SU.applied_release() or "unknown"
+    except Exception:       # noqa: BLE001 -- never worth failing a job over
+        pass
     return res
 
 
