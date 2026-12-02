@@ -18,6 +18,13 @@ if pgrep -f "automations.alphalete_production.tk_fill" > /dev/null 2>&1; then
     echo "[$(date)] production-tk SKIPPED — previous pass still running"; exit 0
 fi
 
+# RAF'S OWN MACHINE FIRST (Megan 2026-12-02, lucy-cleanup 3.8.4: "Yes, turn it
+# on"). Each tick reads the knocks Raf's MacBook already relays when that copy
+# is under 30 min old, instead of opening an ownerville session (up to 72 a day
+# on Lucy 3). A stale, missing or unreadable copy falls back to the ownerville
+# scrape, so the worst case is the old behaviour. TK_FILL_RELAY=0 turns it off.
+export TK_FILL_RELAY="${TK_FILL_RELAY:-1}"
+
 VENV_PY=".venv/bin/python3.14"; [ -x "$VENV_PY" ] || VENV_PY=".venv/bin/python"
 mkdir -p output/logs
 LOG="output/logs/production_tk_fill_$(date +%Y%m%d).log"
