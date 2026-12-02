@@ -242,16 +242,37 @@ def new_shots(rep: collect.DayReport, seen_ids) -> Dict[str, dict]:
     return out
 
 
+def block(day: dt.date, flagged: List[Tuple[str, dict]], ok: List[str],
+          check_no: int = 1) -> str:
+    """One message per day per check, like the Indeed ad threads (Eve 12/2):
+    the day in bold, how many to talk to, then each interviewer numbered with
+    what's off as quotes underneath; their photos ride on the same message in
+    the same order. Who looked fine closes the block."""
+    rule = "━━━━━━━━━━━━━━━━━━━━"
+    head = f":calendar: *{day.strftime('%A').upper()} {day.month}/{day.day}*"
+    if check_no > 1:
+        head += f"  ·  _update {check_no}_"
+    n = len(flagged)
+    lines = [rule, head, rule,
+             f":warning: {n} interviewer{'s' if n != 1 else ''} to talk to "
+             "about their professional look", ""]
+    for i, (who, got) in enumerate(flagged, 1):
+        label = got.get("label_seen", "")
+        line = f"*{i}. {who}*"
+        if label and _norm(label) != _norm(who):
+            line += f"  ·  _Zoom name: \"{label}\"_"
+        lines.append(line)
+        lines += [f"> *{item}:* {reason}" for item, reason in got["problems"]]
+        lines.append("")
+    if ok:
+        lines.append(":white_check_mark: _Looked fine: " + ", ".join(ok) + "_")
+    return "\n".join(lines)
+
+
 def message(owner: str, interviewer: str, day: dt.date,
             problems: List[Tuple[str, str]], label: str = "") -> str:
-    lines = [f":warning: *Heads up: interviewer professional look: {interviewer} "
-             f"({owner}, {day.month}/{day.day})*",
-             f"You may want to talk to *{interviewer}* about their professional look "
-             f"on the 1st round Zooms:"]
-    lines += [f"• *{item}:* {reason}" for item, reason in problems]
-    if label and _norm(label) != _norm(interviewer):
-        lines.append(f"_Name on Zoom: \"{label}\"_")
-    return "\n".join(lines)
+    """One interviewer alone (the --dm preview and the logs)."""
+    return block(day, [(interviewer, {"problems": problems, "label_seen": label})], [])
 
 
 # ---- once a week per interviewer --------------------------------------------
@@ -274,7 +295,7 @@ def _thread(cl, o: dict, day: dt.date) -> str:
     the Indeed ad threads: one per office per week, "... WE 12.6" (Eve 12/2).
     Its opening message tags Perla + Camila; the warnings inside never tag.
     The new week's thread is pinned and last week's unpinned.
-    Inside, each day starts with its own date line (_day_line)."""
+    Inside, each check of a day is ONE block (block()), like the ad threads."""
     monday = day - dt.timedelta(days=day.weekday())
     key = f"{o['key']}|{monday.isoformat()}"
     state = post._load_state()
@@ -305,22 +326,16 @@ def _thread(cl, o: dict, day: dt.date) -> str:
     return ts
 
 
-def _day_line(cl, thread: str, day: dt.date) -> None:
-    """A date line before the first warning of each day in the week's thread,
-    so Monday's, Tuesday's... warnings read as separate blocks."""
+def _check_no(thread: str, day: dt.date) -> int:
+    """1 for the day's first block in this thread, 2 for the next, ..."""
     key = f"{thread}|{day.isoformat()}"
     state = post._load_state()
-    done = state.setdefault("_appearance_days", [])
-    if key in done:
-        return
-    cl.chat_postMessage(channel=config.APPEARANCE_CHANNEL, thread_ts=thread,
-                        text=f":calendar: *{day:%A} {day.month}/{day.day}*",
-                        unfurl_links=False)
-    state = post._load_state()
-    done = state.setdefault("_appearance_days", [])
-    done.append(key)
-    del done[:-200]
+    blocks = state.setdefault("_appearance_blocks", {})
+    blocks[key] = blocks.get(key, 0) + 1
+    for k in list(blocks)[:-200]:
+        del blocks[k]
     post._save_state(state)
+    return blocks[key]
 
 
 def _posted_key(o: dict, who: str, day: dt.date) -> str:
@@ -361,6 +376,8 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
     counts = {"interviewers": 0, "checked": 0, "not_found": 0, "warned": 0,
               "quiet": 0, "ok": 0}
     where = thread = None
+    flagged: List[Tuple[str, dict]] = []
+    ok_names: List[str] = []
     seen_key = f"{o['key']}|{day.isoformat()}"
     seen = set(state.get("_appearance_seen", {}).get(seen_key, []))
     shots = new_shots(rep, seen) if to == "live" else first_shots(rep)
@@ -386,28 +403,30 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
             continue
         if not got["problems"]:
             counts["ok"] += 1
+            ok_names.append(who)
             print(f"  appearance: {who}: OK")
             continue
-        text = message(o["owner"], who, day, got["problems"], got.get("label_seen", ""))
         # Not the message itself: its bullet killed a Windows console once.
         print(f"  appearance: {who}: WARN - " + "; ".join(i for i, _ in got['problems']))
-        if not to:
-            continue
-        if where is None:
-            if to == "preview":
-                where = cl.conversations_open(
-                    users=",".join(preview_to or []))["channel"]["id"]
-            else:
-                where, thread = config.APPEARANCE_CHANNEL, _thread(cl, o, day)
-                _day_line(cl, thread, day)
-        extra = {"thread_ts": thread} if thread else {}
-        if got.get("tile"):
-            post.upload_with_retry(cl, channel=where, initial_comment=text,
-                                   file_uploads=[{"content": got["tile"],
-                                                  "filename": f"{who}.png"}], **extra)
-        else:
-            cl.chat_postMessage(channel=where, text=text, unfurl_links=False, **extra)
-        counts["warned"] += 1
+        flagged.append((who, got))
+    counts["warned"] = len(flagged)
+    if not to or not flagged:
+        return counts
+    if to == "preview":
+        where = cl.conversations_open(users=",".join(preview_to or []))["channel"]["id"]
+        n = 1
+    else:
+        where, thread = config.APPEARANCE_CHANNEL, _thread(cl, o, day)
+        n = _check_no(thread, day)
+    extra = {"thread_ts": thread} if thread else {}
+    text = block(day, flagged, ok_names, n)
+    tiles = [{"content": g["tile"], "filename": f"{w}.png"} for w, g in flagged if g.get("tile")]
+    if tiles:
+        post.upload_with_retry(cl, channel=where, initial_comment=text,
+                               file_uploads=tiles, **extra)
+    else:
+        cl.chat_postMessage(channel=where, text=text, unfurl_links=False, **extra)
+    for who, _ in flagged:
         if thread:
             _mark_posted(o, who, day)
         if to == "live":

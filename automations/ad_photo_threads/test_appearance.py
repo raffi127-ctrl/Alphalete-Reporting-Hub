@@ -90,39 +90,48 @@ class ShotTests(unittest.TestCase):
 
 
 class RunTests(Base):
-    def test_warning_goes_in_the_office_thread_with_the_tile(self):
-        r = rep(cand("A", "Candela", "F1"), cand("B", "Perla", "F2"))
-        got, cl, _ = self.go(r, {"Candela": BAD, "Perla": BAD})
+    def test_one_day_block_in_the_office_thread_with_all_tiles(self):
+        r = rep(cand("A", "Candela", "F1"), cand("B", "Perla", "F2"), cand("C", "Ana", "F3"))
+        bad2 = dict(BAD, tile=b"t2")
+        got, cl, _ = self.go(r, {"Candela": BAD, "Perla": bad2, "Ana": OK})
         self.assertEqual(got["warned"], 2)
         self.assertEqual(cl.opened, [])                       # no DM
-        self.assertEqual(len(cl.posts), 2)                    # week thread + day line
+        self.assertEqual(len(cl.posts), 1)                    # only the week thread
         self.assertEqual(cl.posts[0]["channel"], config.APPEARANCE_CHANNEL)
         self.assertIn("Test Office", cl.posts[0]["text"])
         self.assertIn("WE 12.6", cl.posts[0]["text"])        # week of Mon 11/30
-        self.assertEqual(cl.posts[1]["thread_ts"], "TS1")
-        self.assertIn("Monday 11/30", cl.posts[1]["text"])
         self.assertIn("<@U07R68ZGHT6> <@U07FWSYP3NV>", cl.posts[0]["text"])   # Perla, Camila
-        self.assertNotIn("<@", cl.uploads[0]["initial_comment"])            # not on each warning
-        for u in cl.uploads:
-            self.assertEqual((u["channel"], u["thread_ts"]), (config.APPEARANCE_CHANNEL, "TS1"))
-        text = cl.uploads[0]["initial_comment"]
-        self.assertIn("professional look: Candela (Test Office", text)
-        self.assertIn("You may want to talk to *Candela* about their professional look", text)
-        self.assertNotIn("appearance", text)
+        self.assertEqual(len(cl.uploads), 1)                  # ONE block for the day
+        u = cl.uploads[0]
+        self.assertEqual((u["channel"], u["thread_ts"]), (config.APPEARANCE_CHANNEL, "TS1"))
+        self.assertEqual([f["filename"] for f in u["file_uploads"]], ["Candela.png", "Perla.png"])
+        text = u["initial_comment"]
+        self.assertNotIn("<@", text)                          # tags only on the opener
+        self.assertIn("━━", text)
+        self.assertIn("MONDAY 11/30", text)
+        self.assertIn("2 interviewers to talk to about their professional look", text)
+        self.assertIn("*1. Candela*", text)
+        self.assertIn("*2. Perla*", text)
         self.assertIn("unmade bed", text)
-        self.assertIn('Name on Zoom: "iPhone"', text)
+        self.assertIn('Zoom name: "iPhone"', text)
+        self.assertIn("Looked fine: Ana", text)
+        self.assertNotIn("appearance", text)
 
-    def test_same_week_thread_new_day_line_new_week_new_thread(self):
+    def test_same_week_thread_second_check_new_week_new_thread(self):
         r = rep(cand("A", "Candela", "F1"))
         self.go(r, {"Candela": BAD}, to="test")
         got, cl, _ = self.go(r, {"Candela": BAD}, to="test", day=D + dt.timedelta(days=1))
-        self.assertEqual([p.get("thread_ts") for p in cl.posts], ["TS1"])   # only Tuesday's line
-        self.assertIn("Tuesday 12/1", cl.posts[0]["text"])
+        self.assertEqual(cl.posts, [])                        # same week: no new thread
         self.assertEqual(cl.uploads[0]["thread_ts"], "TS1")
-        got, cl, _ = self.go(r, {"Candela": BAD}, to="test", day=D + dt.timedelta(days=7))
-        self.assertNotIn("thread_ts", cl.posts[0])                          # new week's thread
+        self.assertIn("TUESDAY 12/1", cl.uploads[0]["initial_comment"])
+        self.assertNotIn("update", cl.uploads[0]["initial_comment"])
+        r.candidates.append(cand("B", "Ana", "F2"))
+        got, cl, _ = self.go(r, {"Candela": BAD, "Ana": BAD}, to="test", day=D + dt.timedelta(days=1))
+        self.assertIn("update 2", cl.uploads[0]["initial_comment"])   # 2nd check that day
+        got, cl, _ = self.go(r, {"Candela": BAD, "Ana": BAD}, to="test", day=D + dt.timedelta(days=7))
+        self.assertNotIn("thread_ts", cl.posts[0])                    # new week's thread
         self.assertIn("WE 12.13", cl.posts[0]["text"])
-        self.assertEqual(cl.pins, [("-", "TS1"), ("+", "TS1")])   # FakeSlack ts restarts per run
+        self.assertEqual(cl.pins, [("-", "TS1"), ("+", "TS1")])       # FakeSlack ts restarts per run
 
     def test_all_ok_or_not_found_sends_nothing(self):
         r = rep(cand("A", "Candela", "F1"), cand("B", "Perla", "F2"))
