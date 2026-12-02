@@ -255,8 +255,11 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
     # 3. 5 stars, grouped per recruiter
     fives = sorted((k, d[D].five) for k, d in people.items() if D in d and d[D].five)
     if fives:
-        msgs.append(f"⭐ *5-star candidates* — {pick(TITLES['five'], D)}\n" + "\n".join(
-            f"• *{names[k]}*: " + ", ".join(_short(n) for n in ns) for k, ns in fives))
+        # Eve 12/2: each one is announced LIVE during the day (live_five_stars);
+        # the 5 PM post keeps only a one-line wrap-up.
+        n_c = sum(len(ns) for _, ns in fives)
+        msgs.append(f"⭐ *{len(fives)} recruiters found {n_c} five-star candidates today* — "
+                    f"{pick(TITLES['five'], D)}")
     # 4. Green streak — days without interviews are skipped (don't break it);
     #    announced only at 5, 10, 15... so it is news, not a daily list.
     streaks = []
@@ -458,26 +461,99 @@ def scheduled_mode(now_ct: dt.datetime):
     return None
 
 
+def live_window(now_ct: dt.datetime) -> bool:
+    """LIVE 5-star announcements (Eve 12/2): every 15-min pass, 8:15 AM to 5 PM
+    CT, Mon-Fri. After 5 the wrap-up line in the evening post covers the rest."""
+    return now_ct.weekday() < 5 and (8, 15) <= (now_ct.hour, now_ct.minute) < (17, 0)
+
+
+LIVE_LINES = [
+    "⭐ *{who}* just interviewed a 5-star candidate! 👀",
+    "⭐ ¡Mirá eso! *{who}* just found a 5-star candidate 🌟",
+    "⭐ 5-star alert! *{who}* — ¡qué ojo! 👀",
+    "⭐ *{who}* just landed a 5-star interview, ¡bravo! 👏",
+]
+
+
+def five_star_keys(rows, D: dt.date) -> dict:
+    """{row key: recruiter} for every 5-star row dated D. The key is office +
+    recruiter + candidate, so the same candidate is announced once."""
+    out = {}
+    for r in rows:
+        if _parse_date(r["date"]) == D and star(r["star"]) == 5 and r["name"].strip():
+            out[f"{r['office']}|{_key(r['who'])}|{_key(r['name'])}"] = r["who"].strip()
+    return out
+
+
+def live_message(new: dict, D: dt.date):
+    """ONE message for everything new in this pass: a line per recruiter
+    (x2 when they found two). None when nothing is new."""
+    if not new:
+        return None
+    per = collections.Counter(new.values())
+    lines = []
+    for i, (who, n) in enumerate(sorted(per.items())):
+        line = pick(LIVE_LINES, D, i).format(who=who)
+        if n > 1:
+            line = line.replace("a 5-star candidate", f"{n} five-star candidates")
+            line += f" (×{n})" if f"{n} five-star" not in line else ""
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def run_live(channel: str, now: dt.datetime, data=None) -> None:
+    """Announce the 5-star rows that appeared since the last pass. State per day
+    on THIS Lucy. If the day's state does not exist yet and it is already past
+    9 AM CT (the agent was off / just installed), the rows so far are only
+    recorded, never dumped on the channel at once."""
+    D = now.date()
+    f = STATE / f"five-stars-{D.isoformat()}.json"
+    data = data or pull_rows()
+    found = five_star_keys(data["rows"], D)
+    if not f.exists():
+        STATE.mkdir(parents=True, exist_ok=True)
+        if now.hour >= 9:
+            f.write_text(json.dumps(sorted(found)), encoding="utf-8")
+            print(f"[{now:%H:%M} CT] live: first pass of the day after 9 — seeded {len(found)}, posted nothing")
+            return
+        seen = set()
+    else:
+        seen = set(json.loads(f.read_text(encoding="utf-8")))
+    new = {k: v for k, v in found.items() if k not in seen}
+    msg = live_message(new, D)
+    if msg:
+        from automations.shared.slack_metrics_post import _client
+        _client().chat_postMessage(channel=channel, text=msg)
+        print(f"[{now:%H:%M} CT] live: posted {len(new)} new 5-star")
+    else:
+        print(f"[{now:%H:%M} CT] live: nothing new")
+    f.write_text(json.dumps(sorted(seen | set(found))), encoding="utf-8")
+
+
 def run_scheduled(channel: str) -> None:
     now = _ct_now()
     if PAUSED.exists():
         print(f"[{now:%H:%M} CT] PAUSED file present — nothing sent")
         return
-    mode = scheduled_mode(now)
-    if not mode:
-        print(f"[{now:%H:%M} CT] not a send window")
-        return
     D = now.date()
-    flag = STATE / f"sent-{mode}-{D.isoformat()}"
-    if flag.exists():
-        print(f"[{now:%H:%M} CT] {mode} already sent today")
-        return
-    if mode == "morning":
-        post("recording" if now.hour >= LATE_MORNING_HOUR else "morning", None, D, channel)
-    else:
-        post("evening", pull_rows(), D, channel)
-    STATE.mkdir(parents=True, exist_ok=True)
-    flag.write_text(now.isoformat(), encoding="utf-8")
+    mode = scheduled_mode(now)
+    data = None
+    if mode:
+        flag = STATE / f"sent-{mode}-{D.isoformat()}"
+        if flag.exists():
+            print(f"[{now:%H:%M} CT] {mode} already sent today")
+        else:
+            if mode == "morning":
+                post("recording" if now.hour >= LATE_MORNING_HOUR else "morning", None, D, channel)
+            else:
+                data = pull_rows()
+                post("evening", data, D, channel)
+            STATE.mkdir(parents=True, exist_ok=True)
+            flag.write_text(now.isoformat(), encoding="utf-8")
+    if live_window(now):
+        run_live(channel, now, data)
+    elif not mode:
+        print(f"[{now:%H:%M} CT] not a send window")
 
 
 def main(argv=None):

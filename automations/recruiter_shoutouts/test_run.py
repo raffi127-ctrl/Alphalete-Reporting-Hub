@@ -48,6 +48,25 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertIn("1 of 2", line)
         self.assertNotIn("B", line.replace("ARS", ""))
 
+    def test_live_five_stars_one_message_and_wrapup_line(self):
+        rows = [row("Val", "12/1/2026", "Qualify", "5 Star", "A B"),
+                row("Val", "12/1/2026", "Qualify", "5 Star", "C D"),
+                row("Mavi", "12/1/2026", "Qualify", "5 Star", "E F")]
+        keys = r.five_star_keys(rows, self.D)
+        self.assertEqual(len(keys), 3)
+        msg = r.live_message(keys, self.D)
+        self.assertEqual(len(msg.splitlines()), 2)      # one line per recruiter
+        self.assertIn("Val", msg)
+        self.assertNotIn("A B", msg)                    # candidate names never posted
+        wrap = [m for m in r.build({"rows": rows}, self.D) if m.startswith("⭐")][0]
+        self.assertIn("2 recruiters found 3 five-star", wrap)
+
+    def test_live_window(self):
+        wed = dt.datetime(2026, 12, 2)
+        self.assertFalse(r.live_window(wed.replace(hour=8, minute=0)))
+        self.assertTrue(r.live_window(wed.replace(hour=8, minute=15)))
+        self.assertFalse(r.live_window(wed.replace(hour=17, minute=0)))
+
 
 if __name__ == "__main__":
     unittest.main()
