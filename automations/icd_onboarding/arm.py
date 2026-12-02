@@ -99,11 +99,18 @@ def run_pass(office: str, *, steps=None, live: bool = False, week: str = "") -> 
     return str(out["job_id"])
 
 
-def chrome_state(office: str) -> str:
-    """Ask the box whether its Chrome is answering. Read-only."""
+def chrome_state(office: str, *, attach: bool = False) -> str:
+    """Ask the box whether its Chrome is answering. Read-only.
+
+    `attach=True` also has it TAKE HOLD of that Chrome and time its first
+    three calls (`office_jobs.attach_probe`). That is the one thing the
+    read-only probe cannot answer -- "Chrome is there" is not "Playwright can
+    hold it" -- and the seed dies between the two. It is off by default
+    because it really does drive the browser.
+    """
     out = _call({"office_job_enqueue": {
         "office": (office or "").strip().lower(), "kind": CHROME_KIND,
-        "mode": "dry", "payload": {}}})
+        "mode": "dry", "payload": ({"attach": True} if attach else {})}})
     if not out.get("ok"):
         raise RuntimeError("relay refused the probe: %s" % out.get("error"))
     return str(out["job_id"])
@@ -147,6 +154,9 @@ def main(argv=None) -> int:
     g.add_argument("--run", nargs="*", metavar="STEP",
                    help="run the board on the box NOW and report what each step did; "
                         "no names means every step it is armed for")
+    ap.add_argument("--attach", action="store_true",
+                    help="with --chrome: also take hold of that Chrome and time "
+                         "its first three calls (it drives the browser)")
     ap.add_argument("--live", action="store_true",
                     help="actually flip it (without this it reports and changes nothing)")
     ap.add_argument("--why", default="")
@@ -154,7 +164,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     if args.chrome:
-        jid = chrome_state(args.office)
+        jid = chrome_state(args.office, attach=args.attach)
         print("queued %s for %s -- job %s" % (CHROME_KIND, args.office, jid))
         got = wait(jid, minutes=args.wait)
         if not got:
@@ -170,6 +180,22 @@ def main(argv=None) -> int:
               % (res.get("pass_running"),
                  ("  (%s min, pid %s)" % (res.get("pass_age_min"), res.get("pass_pid")))
                  if res.get("pass_running") else ""))
+        att = res.get("attach")
+        if att:
+            print("  attach:")
+            for k in ("connect_s", "connected", "contexts", "pages", "url",
+                      "note", "error", "failed_after_s"):
+                if k in att:
+                    print("    %-14s %s" % (k, att[k]))
+            for k in ("evaluate", "title", "searchMC_count"):
+                got = att.get(k)
+                if not got:
+                    continue
+                print("    %-14s %s" % (k, "ok %ss -> %s" % (got.get("s"), got.get("got"))
+                                        if got.get("ok") else
+                                        "FAILED after %ss: %s (still connected: %s)"
+                                        % (got.get("s"), got.get("error"),
+                                           got.get("still_connected"))))
         for l in (res.get("last_log") or []):
             print("    | %s" % l[:150])
         if res.get("error"):

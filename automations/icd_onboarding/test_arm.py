@@ -305,3 +305,42 @@ class RefusedEvenDry(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheAttachProbeIsAskedForOrItDoesNotRun(unittest.TestCase):
+    """`chrome_state` is read-only by default and must stay that way: it is
+    the probe somebody runs to find out WHETHER anything is wrong, and one
+    that drives the browser cannot be trusted to have found the browser as it
+    was. The attach measurement is a separate, deliberate ask."""
+
+    def test_the_default_probe_carries_no_attach(self):
+        seen = {}
+
+        def call(extra):
+            seen.update(extra["office_job_enqueue"])
+            return {"ok": True, "job_id": "j1"}
+        with mock.patch.object(arm, "_call", side_effect=call):
+            arm.chrome_state("raf")
+        self.assertEqual({}, seen["payload"])
+
+    def test_asking_for_it_sends_it(self):
+        seen = {}
+
+        def call(extra):
+            seen.update(extra["office_job_enqueue"])
+            return {"ok": True, "job_id": "j1"}
+        with mock.patch.object(arm, "_call", side_effect=call):
+            arm.chrome_state("raf", attach=True)
+        self.assertEqual({"attach": True}, seen["payload"])
+
+    def test_the_box_only_attaches_when_asked(self):
+        from automations.icd_alerts import office_jobs as OJ
+        for payload, expect in (({}, False), ({"attach": True}, True)):
+            called = []
+            with mock.patch.object(OJ, "attach_probe",
+                                   side_effect=lambda: called.append(1) or {}):
+                res = OJ.work({"kind": "chrome_state", "mode": "dry",
+                               "payload": payload}, "raf", log=lambda *a: None)
+            self.assertEqual(expect, bool(called),
+                             "payload %r attached: %r" % (payload, bool(called)))
+            self.assertIn("mode", res)

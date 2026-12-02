@@ -64,6 +64,87 @@ _STATE = C.APP_DIR / "office-jobs.json"
 PASS_TIMEOUT_S = 1800
 
 
+def attach_probe() -> Dict:
+    """Does ATTACHING to this box's Chrome survive its first call?
+
+    A measurement, not a theory. The seed and the no-shows walk both die on
+    their first read with
+
+        TargetClosedError / "browser connected=False contexts=0"
+
+    on a Chrome a read-only probe shows alive, on the right page, signed in.
+    Seven explanations have been wrong, and every one of them was about what
+    OUR code does around the attach. Nobody has yet measured the attach
+    itself -- and there is already a note on the other side of it: `_trim_tabs`
+    exists because on this same machine on 2026-11-30 `connect_over_cdp` hung
+    180 seconds nine times, "ws connected, then nothing", and every crash quit
+    Chrome.
+
+    So this does the attach and nothing else, and times each step: connect,
+    then a plain evaluate, then a title, then the exact locator count the seed
+    dies on. Whichever one stops answering IS the diagnosis, and the ones
+    before it rule out everything earlier in the chain.
+
+    NOT PART OF THE DEFAULT PROBE. It is behind `{"attach": true}` in the
+    payload because, unlike reading the port over HTTP, this really does take
+    control of the browser -- and on this machine that has quit Chrome before,
+    which costs the next run a fresh Indeed check. The hourly seed already
+    does exactly this; running it on purpose adds no risk the box is not
+    already carrying, but it is not something to do by accident.
+    """
+    out: Dict = {}
+    t0 = time.monotonic()
+    try:
+        from automations.icd_alerts import resume_push as RP
+        try:
+            from patchright.sync_api import sync_playwright
+        except ImportError:         # noqa: F401 -- a box without patchright
+            from playwright.sync_api import sync_playwright
+        if not RP._port_alive():
+            return {"error": "Chrome is not answering on port %d, so there "
+                             "was nothing to attach to" % RP.PORT}
+        with sync_playwright() as p:
+            browser = p.chromium.connect_over_cdp(
+                "http://127.0.0.1:%d" % RP.PORT)
+            out["connect_s"] = round(time.monotonic() - t0, 1)
+            out["connected"] = bool(browser.is_connected())
+            out["contexts"] = len(browser.contexts)
+            ctx = browser.contexts[0] if browser.contexts else None
+            out["pages"] = len(ctx.pages) if ctx is not None else 0
+            page = ctx.pages[0] if (ctx is not None and ctx.pages) else None
+            if page is None:
+                out["note"] = ("attached, but Chrome had no page to ask "
+                               "anything of")
+                return out
+            out["url"] = (page.url or "")[:120]
+            # IN THIS ORDER, cheapest first. `evaluate` needs only the page's
+            # own JS; `title` needs the frame; the locator is the exact call
+            # the seed dies on. The first one that fails says how far the
+            # attach got.
+            steps = (("evaluate", lambda: page.evaluate("1+1")),
+                     ("title", lambda: page.title()),
+                     ("searchMC_count", lambda: page.locator("#searchMC").count()))
+            for name, call in steps:
+                t = time.monotonic()
+                try:
+                    got = call()
+                except Exception as e:  # noqa: BLE001 -- the answer, not a fault
+                    rec = {"ok": False, "s": round(time.monotonic() - t, 1),
+                           "error": "%s: %s" % (type(e).__name__, str(e)[:120])}
+                    try:
+                        rec["still_connected"] = bool(browser.is_connected())
+                    except Exception:   # noqa: BLE001
+                        rec["still_connected"] = "unreadable"
+                    out[name] = rec
+                    break
+                out[name] = {"ok": True, "s": round(time.monotonic() - t, 1),
+                             "got": str(got)[:60]}
+    except Exception as e:  # noqa: BLE001
+        out["error"] = "%s: %s" % (type(e).__name__, str(e)[:160])
+        out["failed_after_s"] = round(time.monotonic() - t0, 1)
+    return out
+
+
 def _load() -> Dict:
     try:
         return json.loads(_STATE.read_text(encoding="utf-8"))
@@ -445,6 +526,11 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             except Exception as e:  # noqa: BLE001
                 res = {"status": "error",
                        "error": "%s: %s" % (type(e).__name__, str(e)[:160])}
+            # THE ATTACH ITSELF, when asked for. See `attach_probe`: the HTTP
+            # read above says Chrome is there, which is not the same as saying
+            # Playwright can hold it.
+            if (job.get("payload") or {}).get("attach"):
+                res["attach"] = attach_probe()
             try:
                 from automations.icd_onboarding import eco_job as EJ
                 res["armed"] = sorted(EJ.armed_steps())
