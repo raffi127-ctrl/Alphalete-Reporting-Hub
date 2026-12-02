@@ -65,6 +65,8 @@ CHECK = {
         "Indeed Charges … Investment into local office": "from his month tab one week back — see NOTES if it wasn't finished",
     },
     "raf": {
+        "Kia": "Kia Finance dashboard (kiafinance.com) → Principal Balance; Maud/Raf signs in, then fill --set \"Kia=-<balance>\"",
+        "Lambo": "Mobility CU (online.mobilitycu.com) → Indirect Used Vehicle loan → Current Balance (incl. fees); fill --set \"Lambo=-<balance>\"",
         "Office Space": "Loom says it changes — confirm",
         "Bas Overrides": "0, except every 4th week (8.2, 8.30, 9.27, 10.25, …) it's left blank for you",
     },
@@ -483,7 +485,8 @@ def pull(we: dt.date) -> Path:
     notes += n1
     r.update(ars(we))
     r.update(raf_local_office(prior))
-    r.update(loans())
+    # Kia / Lambo: NOT the Running TOTALS loan tables (they leave out interest + fees — Maud's Loom 2026-12-02).
+    # Kept from last week; Claude reads the real balances off the lender sites Friday and fills with --set.
     r.update(banks("raf"))
     ind_new, ind_prev, n2 = raf_indeed(we)
     r.update(ind_new)
