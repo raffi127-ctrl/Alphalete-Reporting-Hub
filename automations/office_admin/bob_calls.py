@@ -35,6 +35,25 @@ from automations.office_admin import sheets as S
 TAB = "BOB Calls Done"
 HEADERS = ["Office Key", "Day", "Marked At", "By", "Note"]
 
+# THE GATE STAYS OFF UNTIL THE BUTTON IS LIVE (Megan, 2026-12-02: "it's not
+# live yet"). The press has no live way in: the pop-up is switched off
+# (extension/office-admin/bob.js -- Megan 11/19, "don't take anything live yet")
+# and no office uses the admin page's button. A gate waiting on a press nobody
+# can make held every daily update that posts (Raf, Omar, Algemar, Cyrus,
+# Vincent) from 11/24 on, with the "BOB Calls Done" tab still empty on 12/2.
+# Flip to True in the SAME change that switches the button on.
+GATE_LIVE = False
+
+
+def gate_holds(office_key: str, day: Optional[dt.date] = None) -> bool:
+    """Should this office's daily update be held for want of a press?
+
+    False while the gate is off. Once it is on, held until the office says its
+    calls are made (and held when the tab cannot be read -- see `done`)."""
+    if not GATE_LIVE:
+        return False
+    return not done(office_key, day)
+
 
 def _tab(sheet_id: str = ""):
     return S.open_tab(TAB, HEADERS, sheet_id)

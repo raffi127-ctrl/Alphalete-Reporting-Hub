@@ -181,3 +181,26 @@ def test_a_failed_read_does_not_offer_the_button_as_though_it_were_fresh():
     body = src[at:end]
     assert "Could not check" in body
     assert body.index("Could not check") < body.index("st.button")
+
+
+# --- the gate itself (2026-12-02: it held every update while the button was off)
+def test_gate_off_never_holds(monkeypatch):
+    monkeypatch.setattr(BOB, "GATE_LIVE", False)
+    assert BOB.gate_holds("algemar", DAY) is False
+
+
+def test_gate_on_holds_until_pressed(_own_tab, monkeypatch):
+    monkeypatch.setattr(BOB, "GATE_LIVE", True)
+    assert BOB.gate_holds("algemar", DAY) is True
+    BOB.mark("algemar", day=DAY, by="test")
+    assert BOB.gate_holds("algemar", DAY) is False
+
+
+def test_gate_stays_off_while_the_popup_is_off():
+    # Flip GATE_LIVE in the same change that switches bob.js on.
+    import re
+    from pathlib import Path
+    js = Path("extension/office-admin/bob.js").read_text(encoding="utf-8")
+    m = re.search(r"var\s+ARMED\s*=\s*(true|false)", js)
+    assert m, "bob.js lost its ARMED switch"
+    assert BOB.GATE_LIVE == (m.group(1) == "true")

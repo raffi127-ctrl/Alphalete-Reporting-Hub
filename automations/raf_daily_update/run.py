@@ -927,9 +927,10 @@ def main(argv=None) -> int:
     # --force-post is the way past it for a day somebody pressed nothing and
     # the office wants it anyway, and it says so in the log rather than being
     # silent about having skipped the gate.
+    # The gate is OFF until the button goes live (bob_calls.GATE_LIVE).
     if args.post and not args.force_post:
         from automations.office_admin import bob_calls as BOB
-        if not BOB.done(office.key, day):
+        if BOB.gate_holds(office.key, day):
             log("  HELD — %s has not marked today's BOB calls done, so the "
                 "update is not posted. The sheet and the picture are still "
                 "made. (--force-post posts anyway.)" % office.key)
