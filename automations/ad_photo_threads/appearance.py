@@ -273,6 +273,7 @@ def _thread(cl, o: dict, day: dt.date) -> str:
     """The office's thread for `day`'s week in #interviewers-compliance, like
     the Indeed ad threads: one per office per week, "... WE 12.6" (Eve 12/2).
     Its opening message tags Perla + Camila; the warnings inside never tag.
+    The new week's thread is pinned and last week's unpinned.
     Inside, each day starts with its own date line (_day_line)."""
     monday = day - dt.timedelta(days=day.weekday())
     key = f"{o['key']}|{monday.isoformat()}"
@@ -287,6 +288,14 @@ def _thread(cl, o: dict, day: dt.date) -> str:
             + "".join(f" <@{u}>" for u in config.APPEARANCE_TAG))
     ts = cl.chat_postMessage(channel=config.APPEARANCE_CHANNEL, text=head,
                              unfurl_links=False)["ts"]
+    # The new week's thread is pinned, the office's older ones unpinned (they
+    # stay in the channel) -- Eve 12/2. A pin error never costs the warning.
+    for k, old_ts in threads.items():
+        if k.split("|")[0] == o["key"] and k != key:
+            post._pin(cl, config.APPEARANCE_CHANNEL, old_ts, add=False)
+    err = post._pin(cl, config.APPEARANCE_CHANNEL, ts, add=True)
+    if err:
+        print(f"  appearance: pin failed: {err}")
     state = post._load_state()
     t = state.setdefault("_appearance_threads", {})
     t[key] = ts

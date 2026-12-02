@@ -171,12 +171,6 @@ def nightly(day: Optional[dt.date] = None, explicit_date: bool = False,
             except Exception as e:            # noqa: BLE001 — retried next tick
                 failed.append(f"{o['key']}-audit")
                 print(f"[{o['key']}] audit FAILED: {type(e).__name__}: {str(e)[:300]}")
-            try:
-                from automations.ad_photo_threads import appearance
-                appearance.if_due(o, dt.datetime.now(ZoneInfo(config.office_zone(o))))
-            except Exception as e:            # noqa: BLE001 -- retried next tick
-                failed.append(f"{o['key']}-appearance")
-                print(f"[{o['key']}] appearance FAILED: {type(e).__name__}: {str(e)[:300]}")
     return 1 if failed else 0
 
 
@@ -557,6 +551,11 @@ def main(argv=None) -> int:
     mode.add_argument("--audit", action="store_true",
                       help="1st Round Audit for --office on --date (default today): "
                            "prints what's missing; with --dm / --channel posts it.")
+    mode.add_argument("--appearance-tick", action="store_true",
+                      help="The interviewer appearance check's own hourly tick "
+                           "(deploy/interviewer_appearance.sh on Lucy 3, NOT Lucy 1: "
+                           "Megan asked for nothing more on Lucy 1). Every office "
+                           "in config.APPEARANCE_OFFICES, new screenshots only.")
     mode.add_argument("--appearance", action="store_true",
                       help="Megan 12/1: interviewer appearance check for --office on "
                            "--date (appearance.py). Prints only; --test-dm posts it in "
@@ -734,6 +733,19 @@ def main(argv=None) -> int:
         else:
             print(audit.run(o, day)["text"] or "All done.")
         return 0
+    if a.appearance_tick:
+        from automations.ad_photo_threads import appearance
+        failed = 0
+        for o in config.OFFICES:
+            if not o.get("live") or not config.appearance_on(o["key"]):
+                continue
+            try:
+                got = appearance.if_due(o, dt.datetime.now(ZoneInfo(config.office_zone(o))))
+                print(f"[{o['key']}] appearance: {got}")
+            except Exception as e:            # noqa: BLE001 -- next office still runs
+                failed += 1
+                print(f"[{o['key']}] appearance FAILED: {type(e).__name__}: {str(e)[:300]}")
+        return 1 if failed else 0
     if a.appearance:
         from automations.ad_photo_threads import appearance
         o = config.office(a.office or "rafael")

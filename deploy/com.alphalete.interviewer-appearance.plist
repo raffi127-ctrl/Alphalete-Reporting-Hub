@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.alphalete.interviewer-appearance</string>
+    <!-- PATHS ARE MEGAN'S LAPTOP and are rewritten at install time by
+         `lucy install_interviewer_appearance` to the machine's repo root. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/megan/1st Claude Folder/deploy/interviewer_appearance.sh</string>
+    </array>
+    <key>WorkingDirectory</key><string>/Users/megan/1st Claude Folder</string>
+    <key>EnvironmentVariables</key><dict><key>PYTHONPATH</key><string>/Users/megan/1st Claude Folder</string></dict>
+    <!-- Every hour (Eve 12/2). Mon-Fri + the hourly gate are in appearance.if_due. -->
+    <key>StartInterval</key><integer>3600</integer>
+    <key>StandardOutPath</key><string>/tmp/com.alphalete.interviewer-appearance.out</string>
+    <key>StandardErrorPath</key><string>/tmp/com.alphalete.interviewer-appearance.err</string>
+    <key>RunAtLoad</key><false/>
+</dict>
+</plist>

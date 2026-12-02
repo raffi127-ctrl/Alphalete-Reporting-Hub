@@ -28,7 +28,7 @@ def rep(*cands):
 
 class FakeSlack:
     def __init__(self):
-        self.opened, self.posts, self.uploads = [], [], []
+        self.opened, self.posts, self.uploads, self.pins = [], [], [], []
 
     def conversations_open(self, users):
         self.opened.append(users)
@@ -40,6 +40,12 @@ class FakeSlack:
 
     def files_upload_v2(self, **kw):
         self.uploads.append(kw)
+
+    def pins_add(self, channel, timestamp):
+        self.pins.append(("+", timestamp))
+
+    def pins_remove(self, channel, timestamp):
+        self.pins.append(("-", timestamp))
 
 
 class Base(unittest.TestCase):
@@ -116,6 +122,7 @@ class RunTests(Base):
         got, cl, _ = self.go(r, {"Candela": BAD}, to="test", day=D + dt.timedelta(days=7))
         self.assertNotIn("thread_ts", cl.posts[0])                          # new week's thread
         self.assertIn("WE 12.13", cl.posts[0]["text"])
+        self.assertEqual(cl.pins, [("-", "TS1"), ("+", "TS1")])   # FakeSlack ts restarts per run
 
     def test_all_ok_or_not_found_sends_nothing(self):
         r = rep(cand("A", "Candela", "F1"), cand("B", "Perla", "F2"))
