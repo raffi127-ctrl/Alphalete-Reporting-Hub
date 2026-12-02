@@ -228,8 +228,8 @@ def first_shots(rep: collect.DayReport) -> Dict[str, dict]:
 
 def message(owner: str, interviewer: str, day: dt.date,
             problems: List[Tuple[str, str]], label: str = "") -> str:
-    lines = [f":warning: *Heads up: interviewer professional look ({owner}, "
-             f"{day.month}/{day.day})*",
+    lines = [f":warning: *Heads up: interviewer professional look: {interviewer} "
+             f"({owner}, {day.month}/{day.day})*",
              f"You may want to talk to *{interviewer}* about their professional look "
              f"on the 1st round Zooms:"]
     lines += [f"• *{item}:* {reason}" for item, reason in problems]
