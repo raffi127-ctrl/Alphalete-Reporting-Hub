@@ -292,7 +292,7 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
             users = list(preview_to or config.APPEARANCE_PREVIEW_TO) if to == "preview" else list(config.APPEARANCE_TO)
             where = cl.conversations_open(users=",".join(users))["channel"]["id"]
         if to == "preview":
-            text = "[SAMPLE – only Camila and Evelyn see this] " + text
+            text = "[SAMPLE – only Camila, Perla and Evelyn see this] " + text
         if got.get("tile"):
             post.upload_with_retry(cl, channel=where, initial_comment=text,
                                    file_uploads=[{"content": got["tile"],

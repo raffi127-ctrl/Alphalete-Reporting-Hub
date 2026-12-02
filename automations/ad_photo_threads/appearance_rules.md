@@ -19,8 +19,11 @@ Check ONLY the interviewer's own tile, never the candidates. The FINE example
 pictures show the look we want: an official AT&T background, good light,
 neat and polished, centred in the frame.
 
-1. Lighting: the face is well lit and easy to see. NOT OK: dark, shadowy or
-   back-lit face, or camera off / profile picture only.
+1. Lighting: the face is bright, evenly lit and clear, like in the FINE
+   examples. NOT OK: a dim, greyish, shadowy or back-lit face, a face darker
+   than the background behind it, or camera off / profile picture only.
+   Check this on EVERY interviewer, even when something else is also wrong:
+   bad light is the most common problem and is easy to miss.
 2. Not too much skin: shoulders and chest covered. A tank top is OK only if
    it covers the chest and has wide straps. NOT OK: spaghetti / thin straps,
    strapless, bare shoulders, a low neckline or cleavage.
@@ -45,4 +48,6 @@ neat and polished, centred in the frame.
    camera. NOT OK: off to one side, cut off, tilted, lying down, in a car
    or outside.
 
+Say each problem once, under the rule it fits best (bare shoulders go under
+rule 2 only, not again under clothes).
 Only flag what you can actually see. If you're not sure, it's OK.
