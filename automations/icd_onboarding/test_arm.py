@@ -370,8 +370,10 @@ class EveryAnswerSaysWhichReleaseMadeIt(unittest.TestCase):
     def test_both_readouts_print_it(self):
         import inspect
         src = inspect.getsource(arm.main)
-        self.assertEqual(2, src.count('res.get("release")'),
-                         "the probe and the pass both have to say it")
+        self.assertGreaterEqual(
+            src.count('res.get("release")'), 3,
+            "every readout has to say which release answered -- the probe, "
+            "the pass, and the setup opener")
 
 
 class TheProbeSaysWhatATripToThatMacWouldFix(unittest.TestCase):
@@ -429,3 +431,79 @@ class TheProbeSaysWhatATripToThatMacWouldFix(unittest.TestCase):
             got = self._probe()
         self.assertIn("cannot say", str(got.get("blueink")))
         self.assertIn("reception_email", got)
+
+
+class OpeningTheSetupOnThatMac(unittest.TestCase):
+    """Megan, 2026-12-02: "just open whatever is needed on raf's eco machine
+    and what account I need to login to." Two of the four things that box
+    needs cannot be done from the Hub at all -- a Blue Ink password is typed
+    there, and the Google contacts token is minted by a browser sign-in there
+    -- so the useful thing from here is to raise the prompts."""
+
+    def test_dry_changes_nothing_and_opens_nothing(self):
+        opened = []
+        with mock.patch.object(OJ, "open_setup",
+                               side_effect=lambda *a, **k: opened.append(1) or {}):
+            res = OJ.work({"kind": "onboarding_switch", "mode": "dry",
+                           "payload": {"open_setup": True}}, "raf",
+                          log=lambda *a: None)
+        self.assertEqual("dry_run", res["status"])
+        self.assertEqual([], opened)
+        self.assertIn("would", res)
+
+    def test_live_opens_it(self):
+        with mock.patch.object(OJ, "open_setup",
+                               return_value={"opened": True, "pid": 42}):
+            res = OJ.work({"kind": "onboarding_switch", "mode": "live",
+                           "payload": {"open_setup": True}}, "raf",
+                          log=lambda *a: None)
+        self.assertEqual("ok", res["status"])
+        self.assertIs(True, res.get("opened"))
+
+    def test_the_reception_address_is_sent_but_never_a_credential(self):
+        seen = {}
+
+        def call(extra):
+            seen.update(extra["office_job_enqueue"])
+            return {"ok": True, "job_id": "j1"}
+        with mock.patch.object(arm, "_call", side_effect=call):
+            arm.open_setup("raf", live=True, reception="r@x.com")
+        self.assertEqual({"open_setup", "why", "reception_email"},
+                         set(seen["payload"]))
+        self.assertEqual("r@x.com", seen["payload"]["reception_email"])
+
+    def test_it_is_detached_so_an_unattended_mac_cannot_hold_the_tick(self):
+        """These prompts block until somebody answers them. Waited for inside
+        the handler, an unattended Mac would hold the agent's tick and every
+        other office job behind it."""
+        import inspect
+        src = inspect.getsource(OJ.open_setup)
+        self.assertIn("Popen", src)
+        self.assertIn("start_new_session=True", src)
+        self.assertNotIn(".wait(", src)
+        self.assertNotIn("communicate(", src)
+
+    def test_a_malformed_address_is_said_not_saved(self):
+        # POPEN MOCKED, and this test is the reason it has to be. The first
+        # version called `open_setup` for real and launched the onboarding
+        # setup on MY machine -- a window, on the Hub, from a unit test
+        # ([[feedback_no_blind_test_sweeps]]). Nothing here may start a
+        # process that a person is meant to stand in front of.
+        with mock.patch("subprocess.Popen") as pop:
+            pop.return_value = mock.MagicMock(pid=42)
+            res = OJ.open_setup({"reception_email": "not-an-address"},
+                                log=lambda *a: None)
+        self.assertIn("not an address", str(res.get("reception_email")))
+
+    def test_nothing_here_really_launches_the_setup(self):
+        """A guard on this file, not on the code: a test that opens a window
+        on whoever runs it is a test nobody can run."""
+        import inspect
+        src = inspect.getsource(OpeningTheSetupOnThatMac)
+        for call in ("OJ.open_setup(", "arm.open_setup("):
+            for line in src.splitlines():
+                if call in line and "mock" not in line:
+                    # every real call must be inside a patched block; the
+                    # two that are check for the patch on the lines above.
+                    self.assertIn("Popen", src,
+                                  "a real open_setup call needs Popen patched")

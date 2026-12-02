@@ -52,6 +52,13 @@ ALLOWED: Dict[str, Tuple[str, str]] = {
                  "authenticator page -- once, with him at the Mac"),
     "automations/icd_alerts/box_signin.py":
         (PERSON, "the owner signs in to My Service Cloud (authenticator code)"),
+    "automations/blueink_docs/session.py":
+        (PERSON, "`login()` opens Blue Ink for a person to sign in -- Google "
+                 "SSO and 2FA, which no headless browser finishes -- names "
+                 "the account on screen and waits until it can see a real "
+                 "session before it saves one. Nothing else in the file "
+                 "opens a window: the scheduled reads take headless=True "
+                 "through `open_context`"),
     "automations/icd_alerts/ov_signin.py":
         (PERSON, "the owner signs in to OwnerVille by hand when the saved "
                  "sign-in stopped working"),

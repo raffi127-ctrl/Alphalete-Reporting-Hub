@@ -193,6 +193,68 @@ def setup_state() -> Dict:
     return out
 
 
+def open_setup(payload: Dict, log=print) -> Dict:
+    """Open the onboarding setup ON THIS MACHINE for a person to finish.
+
+    Megan, 2026-12-02: *"just open whatever is needed on raf's eco machine and
+    what account I need to login to."* Two of the four things that box still
+    needs cannot be done from the Hub at all -- a Blue Ink password has to be
+    typed here, and the Google contacts token is minted by a browser sign-in
+    here -- so the useful thing to do from there is OPEN them and say which
+    account.
+
+    A VISIBLE WINDOW, AND THIS IS THE CASE THAT ALLOWS ONE. The rule is that
+    nothing on an office computer opens anything the owner can see
+    ([[feedback_eco_runs_in_background]]) -- except where a PERSON has to act
+    in it, which is a sign-in box and a password prompt exactly. It is in
+    `icd_alerts.visible_windows` with that reason.
+
+    DETACHED, NOT WAITED FOR. These prompts block until somebody answers
+    them. Run inside the job handler they would hold the agent's tick for as
+    long as the Mac sat unattended, and every other office job on this box
+    behind it. So it is started and the job answers "opened"; what happened
+    is read back afterwards with the setup probe.
+
+    The reception address is saved FIRST and without asking, because it is not
+    a secret and the Hub knows it -- one less prompt for whoever is standing
+    there. A password or a token is never carried here.
+    """
+    out: Dict = {}
+    said = str(payload.get("reception_email") or "").strip()
+    if said:
+        if "@" not in said:
+            out["reception_email"] = "not an address, ignored"
+        else:
+            try:
+                from automations.icd_alerts import config as _C
+                rows = _C.enrollments()
+                rec = dict(rows[0]) if rows else {}
+                if rec.get("office_key"):
+                    rec["reception_email"] = said
+                    _C.add_enrollment(rec)
+                    out["reception_email"] = "saved"
+                else:
+                    out["reception_email"] = "this computer has no enrolment to save it on"
+            except Exception as e:      # noqa: BLE001
+                out["reception_email"] = "could not save (%s)" % type(e).__name__
+    import subprocess as _sp
+    import sys as _sys
+    try:
+        proc = _sp.Popen(
+            [_sys.executable, "-u", "-m", "automations.icd_alerts.onboarding_setup"],
+            cwd=str(pathlib.Path(__file__).resolve().parents[2]),
+            stdout=_sp.DEVNULL, stderr=_sp.DEVNULL, stdin=_sp.DEVNULL,
+            start_new_session=True)
+        out["opened"] = True
+        out["pid"] = proc.pid
+        log("office jobs: opened the onboarding setup for somebody to finish "
+            "(pid %s)" % proc.pid)
+    except Exception as e:              # noqa: BLE001
+        out["opened"] = False
+        out["error"] = "%s: %s" % (type(e).__name__, str(e)[:160])
+    return out
+
+
 def _stamp(res: Dict, live: bool) -> Dict:
     """The mode and the release on every answer, wherever it leaves `work`.
 
@@ -389,6 +451,18 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             payload = job.get("payload") or {}
             was = sorted(EJ.armed_steps())
             here = set(EJ.steps_here())
+            # OPEN IT FOR A PERSON (`open_setup`). Handled before the switch
+            # so one job can both set the address and raise the prompts.
+            if payload.get("open_setup"):
+                if not live:
+                    res = {"status": "dry_run",
+                           "would": "open the onboarding setup on this "
+                                    "computer for somebody to finish",
+                           "steps": sorted(EJ.armed_steps())}
+                else:
+                    res = {"status": "ok"}
+                    res.update(open_setup(payload, log=log))
+                return _stamp(res, live)
             want = payload.get("on")
             add = {str(x) for x in (payload.get("add") or [])}
             drop = {str(x) for x in (payload.get("drop") or [])}

@@ -99,6 +99,29 @@ def run_pass(office: str, *, steps=None, live: bool = False, week: str = "") -> 
     return str(out["job_id"])
 
 
+def open_setup(office: str, *, live: bool = False, reception: str = "") -> str:
+    """Ask the box to OPEN its onboarding setup for a person standing there.
+
+    Two of the things a box still needs cannot be done from here at all: a
+    Blue Ink password has to be typed on that machine, and the Google contacts
+    token is minted by a browser sign-in on it. So the useful thing from here
+    is to raise the prompts and say which account to use.
+
+    `reception` is saved on the box first when given -- it is not a secret and
+    the Hub knows it, so that is one less prompt for whoever is standing
+    there. No password or token is ever sent.
+    """
+    payload: Dict = {"open_setup": True, "why": "opened from the Hub"}
+    if reception:
+        payload["reception_email"] = reception
+    out = _call({"office_job_enqueue": {
+        "office": (office or "").strip().lower(), "kind": KIND,
+        "mode": "live" if live else "dry", "payload": payload}})
+    if not out.get("ok"):
+        raise RuntimeError("relay refused the setup job: %s" % out.get("error"))
+    return str(out["job_id"])
+
+
 def chrome_state(office: str, *, attach: bool = False) -> str:
     """Ask the box whether its Chrome is answering. Read-only.
 
@@ -151,6 +174,10 @@ def main(argv=None) -> int:
     g.add_argument("--status", action="store_true", help="ask the box, change nothing")
     g.add_argument("--chrome", action="store_true",
                    help="ask the box whether its Chrome is answering")
+    g.add_argument("--open-setup", action="store_true", dest="open_setup",
+                   help="open the onboarding setup ON THAT MAC for somebody "
+                        "standing there to finish (the Blue Ink password and "
+                        "the Google sign-in cannot be done from here)")
     g.add_argument("--run", nargs="*", metavar="STEP",
                    help="run the board on the box NOW and report what each step did; "
                         "no names means every step it is armed for")
@@ -159,9 +186,27 @@ def main(argv=None) -> int:
                          "its first three calls (it drives the browser)")
     ap.add_argument("--live", action="store_true",
                     help="actually flip it (without this it reports and changes nothing)")
+    ap.add_argument("--reception", default="", metavar="EMAIL",
+                    help="with --open-setup: save this reception address on "
+                         "the box first, so that prompt is already answered")
     ap.add_argument("--why", default="")
     ap.add_argument("--wait", type=float, default=35.0, metavar="MIN")
     args = ap.parse_args(argv)
+
+    if args.open_setup:
+        jid = open_setup(args.office, live=args.live,
+                         reception=args.reception)
+        print("queued %s for %s (%s) -- job %s"
+              % (KIND, args.office, "live" if args.live else "dry", jid))
+        got = wait(jid, minutes=args.wait)
+        if not got:
+            return 1
+        res = got.get("result") or {}
+        print("  answered by release %s" % (res.get("release") or "?"))
+        for k in ("would", "reception_email", "opened", "pid", "error"):
+            if k in res:
+                print("  %-16s %s" % (k, res[k]))
+        return 0 if res.get("status") in ("ok", "dry_run") else 1
 
     if args.chrome:
         jid = chrome_state(args.office, attach=args.attach)
