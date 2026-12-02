@@ -1186,6 +1186,49 @@ STEPS: Sequence[Tuple[str, object]] = (
 )
 
 
+# WHICH BROWSER SESSION EACH STEP NEEDS, because two cannot be open at once.
+#
+# A SYNC PLAYWRIGHT IS PER THREAD AND THERE IS ONE OF IT. `hold_appstream`
+# holds the AppStream session -- and with it an open `sync_playwright()` --
+# for the whole pass, which was right when the seed and the no-shows walk were
+# the only steps that needed a browser. The moment a step that opens its OWN
+# Playwright ran inside that hold, it got:
+#
+#     Error: It looks like you are using Playwright Sync API inside the
+#     asyncio loop. Please use the Async API instead.
+#
+# which is Playwright saying "there is already one of me here", not anything
+# about asyncio. Raf's box, 2026-12-02, 10:22: the seed opened AppStream, and
+# `ownerville` -- the very next step -- raised that before it touched a page.
+# Proven, not guessed: the attach probe in the same minute connected to that
+# same Chrome in 0.4s and ran evaluate, title and the seed's own locator
+# count, all fine.
+#
+# So steps are RUN IN SESSION GROUPS: everything that needs no shared session
+# first, each opening and closing its own; then the AppStream steps together
+# inside one hold. At no point is one session held open while another is
+# opened. The saving `hold_appstream` exists for is kept -- the seed and the
+# walk still share one browser -- and the collision is structurally gone
+# rather than ordered around.
+APPSTREAM_STEPS = ("seed", "no_shows")
+
+
+def _in_session_groups(steps):
+    """[(needs_appstream, [(name, fn), ...]), ...] in the order to run them.
+
+    Non-AppStream first: the AppStream hold is the one that lasts, so it goes
+    last and nothing opens a browser inside it.
+    """
+    own = [(n, f) for n, f in steps if n not in APPSTREAM_STEPS]
+    app = [(n, f) for n, f in steps if n in APPSTREAM_STEPS]
+    out = []
+    if own:
+        out.append((False, own))
+    if app:
+        out.append((True, app))
+    return out
+
+
 def run_once(office_key: str, week_start: dt.date, *, dry_run: bool = True,
              log=print, results: Optional[Dict] = None) -> int:
     """Every step this machine can do, for one office and one week.
@@ -1196,28 +1239,38 @@ def run_once(office_key: str, week_start: dt.date, *, dry_run: bool = True,
     """
     from automations.icd_onboarding import sessions as SES
     total = 0
-    # ONE APPLICANTSTREAM SESSION FOR THE WHOLE PASS. The seed and the
-    # no-shows walk both read it, and opening one each closed the browser out
-    # from under the second (`sessions.hold_appstream`). Opened lazily, so a
-    # pass with neither step opens no browser at all.
-    with SES.hold_appstream(office_key, log=log):
-        for name, fn in STEPS:
-            try:
-                wrote = int(fn(office_key, week_start, dry_run=dry_run, log=log) or 0)
-                total += wrote
-                if results is not None:
-                    results[name] = {"wrote": wrote}
-            except StepNotHere as e:
-                # NOT an error row and NOT a zero: the source was never read.
-                log("  %s: %s" % (name, str(e).strip()))
-                if results is not None:
-                    results[name] = {"skipped": str(e).strip()[:400]}
-            except Exception as e:  # noqa: BLE001 -- said in full, never swallowed
-                log("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
-                if results is not None:
-                    results[name] = {"error": "%s: %s" % (type(e).__name__,
-                                                          str(e).strip()[:400]),
-                                     "trace": _trace()}
+
+    def _one(name, fn):
+        total = 0
+        try:
+            wrote = int(fn(office_key, week_start, dry_run=dry_run, log=log) or 0)
+            total += wrote
+            if results is not None:
+                results[name] = {"wrote": wrote}
+        except StepNotHere as e:
+            # NOT an error row and NOT a zero: the source was never read.
+            log("  %s: %s" % (name, str(e).strip()))
+            if results is not None:
+                results[name] = {"skipped": str(e).strip()[:400]}
+        except Exception as e:      # noqa: BLE001 -- said in full, never swallowed
+            log("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
+            if results is not None:
+                results[name] = {"error": "%s: %s" % (type(e).__name__,
+                                                      str(e).strip()[:400]),
+                                 "trace": _trace()}
+        return total
+
+    # IN SESSION GROUPS (`_in_session_groups`): nothing opens a browser inside
+    # the AppStream hold, because a sync Playwright is per thread and there is
+    # one of it.
+    for needs_appstream, group in _in_session_groups(STEPS):
+        if needs_appstream:
+            with SES.hold_appstream(office_key, log=log):
+                for name, fn in group:
+                    total += _one(name, fn)
+        else:
+            for name, fn in group:
+                total += _one(name, fn)
     return total
 
 
@@ -1277,27 +1330,40 @@ def main(argv=None) -> int:
     # only hand back text and an exit code, so the answers go in a file.
     report: Dict[str, Dict] = {}
     from automations.icd_onboarding import sessions as SES
+    def _one(key, name, fn):
+        try:
+            wrote = int(fn(key, week, dry_run=not a.write, log=print) or 0)
+            report[name] = {"wrote": wrote}
+            return wrote
+        except StepNotHere as e:
+            # The source is not on this machine, so the zero means nothing.
+            # Reported as itself, never as "ok, 0 cells".
+            print("  %s: %s" % (name, str(e).strip()))
+            report[name] = {"skipped": str(e).strip()[:400]}
+        except Exception as e:      # noqa: BLE001
+            print("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
+            import traceback as _tb
+            _tb.print_exc()
+            report[name] = {"error": "%s: %s"
+                            % (type(e).__name__, str(e).strip()[:400]),
+                            "trace": _trace()}
+        return 0
+
     for key in keys:
         print("%s · week of %s%s"
               % (key, B.week_label(week), "" if a.write else "  (DRY RUN)"))
-        with SES.hold_appstream(key, log=print):
-            for name, fn in steps:
-                try:
-                    wrote = int(fn(key, week, dry_run=not a.write, log=print) or 0)
-                    total += wrote
-                    report[name] = {"wrote": wrote}
-                except StepNotHere as e:
-                    # The source is not on this machine, so the zero means
-                    # nothing. Reported as itself, never as "ok, 0 cells".
-                    print("  %s: %s" % (name, str(e).strip()))
-                    report[name] = {"skipped": str(e).strip()[:400]}
-                except Exception as e:  # noqa: BLE001
-                    print("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
-                    import traceback as _tb
-                    _tb.print_exc()
-                    report[name] = {"error": "%s: %s"
-                                    % (type(e).__name__, str(e).strip()[:400]),
-                                    "trace": _trace()}
+        # IN SESSION GROUPS. This is the loop the box actually runs -- the
+        # scheduled pass and the on-demand one both come through here -- and
+        # it is where `ownerville` raised "using Playwright Sync API inside
+        # the asyncio loop" inside the seed's AppStream hold (Raf, 2026-12-02).
+        for needs_appstream, group in _in_session_groups(steps):
+            if needs_appstream:
+                with SES.hold_appstream(key, log=print):
+                    for name, fn in group:
+                        total += _one(key, name, fn)
+            else:
+                for name, fn in group:
+                    total += _one(key, name, fn)
     print("%d cell(s)%s" % (total, "" if a.write else " would be written"))
     if a.report:
         try:
