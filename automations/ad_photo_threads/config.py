@@ -274,15 +274,18 @@ def audit_on(key: str) -> bool:
 # Interviewer appearance check (Megan 12/1, see appearance.py): Lucy looks at
 # the interviewer on the day's 1st-round screenshots and, if something is off,
 # posts "you may want to talk to <interviewer> about their professional look"
-# with their tile in #interviewers-compliance, one thread per office (Eve 12/2:
+# with their tile in #interviewers-compliance, one thread per office per week
+# with a date line per day, like the Indeed ad threads (Eve 12/2:
 # the channel instead of the group DM). Criteria: appearance_rules.md + the
-# pictures in appearance_refs/ (Camila + Perla). OFF until Eve picks the
-# offices: a set of office keys or "all".
-APPEARANCE_OFFICES: object = set()
+# pictures in appearance_refs/ (Camila + Perla). On for the offices below
+# (a set of office keys or "all").
+APPEARANCE_OFFICES: object = {"rafael", "rafael_f2", "rafael_f3"}   # Eve 12/2: Raf first
 APPEARANCE_CHANNEL = "C0CNU2L4H98"   # #interviewers-compliance
 # Tagged ONCE, on the message that opens each office's thread -- never on the
 # warnings inside it (Eve 12/2).
 APPEARANCE_TAG: list = ["U07R68ZGHT6", "U07FWSYP3NV"]   # Perla, Camila
+# How often it looks for new 1st-round screenshots (Eve 12/2: hourly).
+APPEARANCE_EVERY_MIN = 60
 # One warning per interviewer per day at most (Eve 12/2: daily cadence).
 APPEARANCE_QUIET_DAYS = 1
 

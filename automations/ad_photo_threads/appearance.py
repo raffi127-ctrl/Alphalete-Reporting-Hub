@@ -10,7 +10,7 @@ The criteria live in appearance_rules.md, plus the example pictures in
 appearance_refs/ (good_*.png / bad_*.png). Camila supplies them, and Lucy
 re-reads both on every run.
 
-- When: every tick of the agent (every 30 min). As soon as the day's 1st
+- When: once an hour (the agent ticks every 30 min). As soon as the day's 1st
   Rounds thread has screenshots, each interviewer's first unchecked one is
   checked, and again whenever new ones are uploaded (Eve 12/2). Checked file
   ids are kept per office per day in the state (`_appearance_seen`). The model
@@ -269,23 +269,49 @@ def _office_ids(o: dict) -> str:
     return ", ".join(s["office_id"] for s in o.get("sources", []) if s.get("office_id"))
 
 
-def _thread(cl, o: dict) -> str:
-    """The office's thread in #interviewers-compliance: made once, then every
-    warning for that office goes inside it (Eve 12/2)."""
+def _thread(cl, o: dict, day: dt.date) -> str:
+    """The office's thread for `day`'s week in #interviewers-compliance, like
+    the Indeed ad threads: one per office per week, "... WE 12.6" (Eve 12/2).
+    Its opening message tags Perla + Camila; the warnings inside never tag.
+    Inside, each day starts with its own date line (_day_line)."""
+    monday = day - dt.timedelta(days=day.weekday())
+    key = f"{o['key']}|{monday.isoformat()}"
     state = post._load_state()
     threads = state.setdefault("_appearance_threads", {})
-    if o["key"] in threads:
-        return threads[o["key"]]
+    if key in threads:
+        return threads[key]
     ids = _office_ids(o)
+    we = monday + dt.timedelta(days=6)
     head = (f":office: *{o['owner']}" + (f" - {ids}" if ids else "")
-            + "* - interviewer professional look"
+            + f" - interviewer professional look WE {we.month}.{we.day}*"
             + "".join(f" <@{u}>" for u in config.APPEARANCE_TAG))
     ts = cl.chat_postMessage(channel=config.APPEARANCE_CHANNEL, text=head,
                              unfurl_links=False)["ts"]
     state = post._load_state()
-    state.setdefault("_appearance_threads", {})[o["key"]] = ts
+    t = state.setdefault("_appearance_threads", {})
+    t[key] = ts
+    for k in sorted(t)[:-60]:              # keep ~a year of office-weeks
+        del t[k]
     post._save_state(state)
     return ts
+
+
+def _day_line(cl, thread: str, day: dt.date) -> None:
+    """A date line before the first warning of each day in the week's thread,
+    so Monday's, Tuesday's... warnings read as separate blocks."""
+    key = f"{thread}|{day.isoformat()}"
+    state = post._load_state()
+    done = state.setdefault("_appearance_days", [])
+    if key in done:
+        return
+    cl.chat_postMessage(channel=config.APPEARANCE_CHANNEL, thread_ts=thread,
+                        text=f":calendar: *{day:%A} {day.month}/{day.day}*",
+                        unfurl_links=False)
+    state = post._load_state()
+    done = state.setdefault("_appearance_days", [])
+    done.append(key)
+    del done[:-200]
+    post._save_state(state)
 
 
 def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
@@ -343,7 +369,8 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
                 where = cl.conversations_open(
                     users=",".join(preview_to or []))["channel"]["id"]
             else:
-                where, thread = config.APPEARANCE_CHANNEL, _thread(cl, o)
+                where, thread = config.APPEARANCE_CHANNEL, _thread(cl, o, day)
+                _day_line(cl, thread, day)
         extra = {"thread_ts": thread} if thread else {}
         if got.get("tile"):
             post.upload_with_retry(cl, channel=where, initial_comment=text,
@@ -361,7 +388,7 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
 
 
 def if_due(o: dict, now: dt.datetime) -> Optional[Dict[str, object]]:
-    """Every tick of the ad-photo-threads agent (every 30 min, Eve 12/2): as
+    """Every hour (APPEARANCE_EVERY_MIN, on the agent's 30-min tick; Eve 12/2): as
     soon as the day's 1st Rounds thread has screenshots, each interviewer's
     newest unchecked one is checked, and again whenever new ones are uploaded.
     An interviewer gets at most one warning a day (APPEARANCE_QUIET_DAYS).
@@ -370,4 +397,11 @@ def if_due(o: dict, now: dt.datetime) -> Optional[Dict[str, object]]:
         return None
     if now.weekday() not in config.POST_WEEKDAYS:
         return None
+    # Once an hour, not every 30-min tick (Eve 12/2: don't overload Lucy).
+    state = post._load_state()
+    last = state.get("_appearance_last", {}).get(o["key"])
+    if last and (now - dt.datetime.fromisoformat(last)).total_seconds()             < config.APPEARANCE_EVERY_MIN * 60 - 120:
+        return None
+    state.setdefault("_appearance_last", {})[o["key"]] = now.isoformat()
+    post._save_state(state)
     return run(o, now.date(), to="live")

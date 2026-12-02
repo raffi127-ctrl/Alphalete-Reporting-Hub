@@ -89,9 +89,12 @@ class RunTests(Base):
         got, cl, _ = self.go(r, {"Candela": BAD, "Perla": BAD})
         self.assertEqual(got["warned"], 2)
         self.assertEqual(cl.opened, [])                       # no DM
-        self.assertEqual(len(cl.posts), 1)                    # one office thread
+        self.assertEqual(len(cl.posts), 2)                    # week thread + day line
         self.assertEqual(cl.posts[0]["channel"], config.APPEARANCE_CHANNEL)
         self.assertIn("Test Office", cl.posts[0]["text"])
+        self.assertIn("WE 12.6", cl.posts[0]["text"])        # week of Mon 11/30
+        self.assertEqual(cl.posts[1]["thread_ts"], "TS1")
+        self.assertIn("Monday 11/30", cl.posts[1]["text"])
         self.assertIn("<@U07R68ZGHT6> <@U07FWSYP3NV>", cl.posts[0]["text"])   # Perla, Camila
         self.assertNotIn("<@", cl.uploads[0]["initial_comment"])            # not on each warning
         for u in cl.uploads:
@@ -103,12 +106,16 @@ class RunTests(Base):
         self.assertIn("unmade bed", text)
         self.assertIn('Name on Zoom: "iPhone"', text)
 
-    def test_office_thread_is_reused_next_day(self):
+    def test_same_week_thread_new_day_line_new_week_new_thread(self):
         r = rep(cand("A", "Candela", "F1"))
         self.go(r, {"Candela": BAD}, to="test")
         got, cl, _ = self.go(r, {"Candela": BAD}, to="test", day=D + dt.timedelta(days=1))
-        self.assertEqual(cl.posts, [])                        # no new parent
+        self.assertEqual([p.get("thread_ts") for p in cl.posts], ["TS1"])   # only Tuesday's line
+        self.assertIn("Tuesday 12/1", cl.posts[0]["text"])
         self.assertEqual(cl.uploads[0]["thread_ts"], "TS1")
+        got, cl, _ = self.go(r, {"Candela": BAD}, to="test", day=D + dt.timedelta(days=7))
+        self.assertNotIn("thread_ts", cl.posts[0])                          # new week's thread
+        self.assertIn("WE 12.13", cl.posts[0]["text"])
 
     def test_all_ok_or_not_found_sends_nothing(self):
         r = rep(cand("A", "Candela", "F1"), cand("B", "Perla", "F2"))
@@ -149,18 +156,18 @@ class RunTests(Base):
 
 
 class DueTests(Base):
-    def test_off_by_default_costs_nothing(self):
-        self.assertEqual(config.APPEARANCE_OFFICES, set())
+    def test_off_for_other_offices_costs_nothing(self):
         with mock.patch.object(appearance, "run") as run:
             self.assertIsNone(appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 20, 0)))
             run.assert_not_called()
+        self.assertTrue(config.appearance_on("rafael"))
 
-    def test_every_tick_on_weekdays_when_on(self):
+    def test_hourly_on_weekdays_when_on(self):
         with mock.patch.object(config, "APPEARANCE_OFFICES", {"t"}),                 mock.patch.object(appearance, "run", return_value={}) as run:
-            appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 10, 0))
-            appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 10, 30))
-            appearance.if_due(OFFICE, dt.datetime(2026, 11, 29, 10, 0))   # Sunday
-            self.assertEqual(run.call_count, 2)
+            for h, m in ((10, 0), (10, 30), (11, 0), (11, 30), (12, 1)):
+                appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, h, m))
+            appearance.if_due(OFFICE, dt.datetime(2026, 11, 29, 14, 0))   # Sunday
+            self.assertEqual(run.call_count, 3)                           # 10:00, 11:00, 12:01
             self.assertEqual(run.call_args[1]["to"], "live")
 
 
