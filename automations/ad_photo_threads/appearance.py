@@ -10,7 +10,7 @@ The criteria live in appearance_rules.md, plus the example pictures in
 appearance_refs/ (good_*.png / bad_*.png). Camila supplies them, and Lucy
 re-reads both on every run.
 
-- When: once an hour (the agent ticks every 30 min). As soon as the day's 1st
+- When: 10:15 and 14:15 Central (the agent ticks every 15 min). As soon as the day's 1st
   Rounds thread has screenshots, each interviewer's first unchecked one is
   checked, and again whenever new ones are uploaded (Eve 12/2). Checked file
   ids are kept per office per day in the state (`_appearance_seen`). The model
@@ -397,7 +397,7 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
 
 
 def if_due(o: dict, now: dt.datetime) -> Optional[Dict[str, object]]:
-    """Every hour (APPEARANCE_EVERY_MIN, on the agent's 30-min tick; Eve 12/2): as
+    """At 10:15 and 14:15 Central (APPEARANCE_SLOTS_CT, Eve 12/2): as
     soon as the day's 1st Rounds thread has screenshots, each interviewer's
     newest unchecked one is checked, and again whenever new ones are uploaded.
     An interviewer gets at most one warning a day (APPEARANCE_QUIET_DAYS).
@@ -406,11 +406,19 @@ def if_due(o: dict, now: dt.datetime) -> Optional[Dict[str, object]]:
         return None
     if now.weekday() not in config.POST_WEEKDAYS:
         return None
-    # Once an hour, not every 30-min tick (Eve 12/2: don't overload Lucy).
-    state = post._load_state()
-    last = state.get("_appearance_last", {}).get(o["key"])
-    if last and (now - dt.datetime.fromisoformat(last)).total_seconds()             < config.APPEARANCE_EVERY_MIN * 60 - 120:
+    # Twice a day at fixed Central times (Eve 12/2: 10:15 and 14:15 CT). The
+    # agent ticks every 15 min; each slot runs once, on the first tick after it.
+    from zoneinfo import ZoneInfo
+    ct = ZoneInfo("America/Chicago")
+    now_ct = now.astimezone(ct) if now.tzinfo else now.replace(tzinfo=ct)
+    due = [f"{h:02d}:{m:02d}" for h, m in config.APPEARANCE_SLOTS_CT
+           if (now_ct.hour, now_ct.minute) >= (h, m)]
+    if not due:
         return None
-    state.setdefault("_appearance_last", {})[o["key"]] = now.isoformat()
+    mark = f"{now_ct.date().isoformat()} {due[-1]}"
+    state = post._load_state()
+    if state.get("_appearance_slot", {}).get(o["key"]) == mark:
+        return None
+    state.setdefault("_appearance_slot", {})[o["key"]] = mark
     post._save_state(state)
-    return run(o, now.date(), to="live")
+    return run(o, now_ct.date(), to="live")

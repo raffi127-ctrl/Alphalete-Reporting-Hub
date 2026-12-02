@@ -169,12 +169,12 @@ class DueTests(Base):
             run.assert_not_called()
         self.assertTrue(config.appearance_on("rafael"))
 
-    def test_hourly_on_weekdays_when_on(self):
+    def test_1015_and_1415_central_on_weekdays_when_on(self):
         with mock.patch.object(config, "APPEARANCE_OFFICES", {"t"}),                 mock.patch.object(appearance, "run", return_value={}) as run:
-            for h, m in ((10, 0), (10, 30), (11, 0), (11, 30), (12, 1)):
+            for h, m in ((9, 0), (10, 0), (10, 15), (10, 30), (13, 0), (14, 30), (16, 0)):
                 appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, h, m))
-            appearance.if_due(OFFICE, dt.datetime(2026, 11, 29, 14, 0))   # Sunday
-            self.assertEqual(run.call_count, 3)                           # 10:00, 11:00, 12:01
+            appearance.if_due(OFFICE, dt.datetime(2026, 11, 29, 14, 30))   # Sunday
+            self.assertEqual(run.call_count, 2)                           # 10:15, 14:30
             self.assertEqual(run.call_args[1]["to"], "live")
 
 

@@ -2385,7 +2385,7 @@ def _action_install_interviewer_appearance(args: str) -> tuple[bool, str]:
     """Install (or reinstall) the INTERVIEWER APPEARANCE check on THIS machine.
     INSTALL IT ON LUCY 3 (Eve 12/2): Megan asked for nothing more on Lucy 1,
     and Lucy 3's Slack token downloads the 1st-round screenshots (proven by
-    the 12/2 sample). Every hour it checks the new screenshots of the offices
+    the 12/2 sample). At 10:15 and 14:15 Central it checks the new screenshots of the offices
     in ad_photo_threads/config.APPEARANCE_OFFICES and posts in
     #interviewers-compliance.
 
@@ -2436,7 +2436,7 @@ def _action_install_interviewer_appearance(args: str) -> tuple[bool, str]:
     if boot.returncode != 0:
         return False, (f"smoke ok; bootstrap FAILED: "
                        f"{(boot.stdout or '').strip()[:150]}")
-    return True, f"installed {label} (hourly) · {smoke[:110]}"
+    return True, f"installed {label} (10:15 + 14:15 CT) · {smoke[:110]}"
 
 
 def _action_install_ad_photo_threads(args: str) -> tuple[bool, str]:

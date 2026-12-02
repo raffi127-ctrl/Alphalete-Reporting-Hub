@@ -284,8 +284,8 @@ APPEARANCE_CHANNEL = "C0CNU2L4H98"   # #interviewers-compliance
 # Tagged ONCE, on the message that opens each office's thread -- never on the
 # warnings inside it (Eve 12/2).
 APPEARANCE_TAG: list = ["U07R68ZGHT6", "U07FWSYP3NV"]   # Perla, Camila
-# How often it looks for new 1st-round screenshots (Eve 12/2: hourly).
-APPEARANCE_EVERY_MIN = 60
+# When it looks for new 1st-round screenshots, Central time (Eve 12/2).
+APPEARANCE_SLOTS_CT = [(10, 15), (14, 15)]
 # One warning per interviewer per day at most (Eve 12/2: daily cadence).
 APPEARANCE_QUIET_DAYS = 1
 

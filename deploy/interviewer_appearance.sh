@@ -1,11 +1,12 @@
 #!/bin/bash
-# Interviewer appearance check (Megan 12/1, Eve 12/2): every hour, Lucy looks at
+# Interviewer appearance check (Megan 12/1, Eve 12/2): at 10:15 and 14:15 CT, Lucy looks at
 # the new 1st-round Zoom screenshots of the offices in
 # config.APPEARANCE_OFFICES and posts in #interviewers-compliance when an
 # interviewer's professional look is off (automations/ad_photo_threads/appearance.py).
 # Its own LaunchAgent (com.alphalete.interviewer-appearance.plist) on LUCY 3,
 # not inside Lucy 1's ad-photo-threads tick: Megan asked for nothing more on
-# Lucy 1. Mon-Fri and the hourly gate live in Python (appearance.if_due).
+# Lucy 1. Ticks every 15 min; Mon-Fri and the slot gate live in Python
+# (appearance.if_due), so an idle tick costs nothing.
 #
 # Manual:  bash deploy/interviewer_appearance.sh      (a tick)
 set -u

@@ -12,8 +12,9 @@
     </array>
     <key>WorkingDirectory</key><string>/Users/megan/1st Claude Folder</string>
     <key>EnvironmentVariables</key><dict><key>PYTHONPATH</key><string>/Users/megan/1st Claude Folder</string></dict>
-    <!-- Every hour (Eve 12/2). Mon-Fri + the hourly gate are in appearance.if_due. -->
-    <key>StartInterval</key><integer>3600</integer>
+    <!-- Every 15 min; the 10:15 / 14:15 Central slots + Mon-Fri gate are in
+         appearance.if_due (calendar plists have fired +2h on this fleet). -->
+    <key>StartInterval</key><integer>900</integer>
     <key>StandardOutPath</key><string>/tmp/com.alphalete.interviewer-appearance.out</string>
     <key>StandardErrorPath</key><string>/tmp/com.alphalete.interviewer-appearance.err</string>
     <key>RunAtLoad</key><false/>
