@@ -44,6 +44,8 @@
     # 1st Round Audit (Raf 10/22): what is missing in the sheet / 1st-rounds thread
     python -m automations.ad_photo_threads.run --office aya --audit --date 2026-10-22
     python -m automations.ad_photo_threads.run --office aya --audit --dm U088E2KJEV8   # Eve preview
+    # Megan 12/1: interviewer appearance check (prints; --dm = preview to one person)
+    python -m automations.ad_photo_threads.run --office rafael --appearance --date 2026-11-30 --test-dm   # sample to Camila + Perla + Eve
     # + write it into a tab of his All in One (the nightly does 'Ad Scorecard'):
     python -m automations.ad_photo_threads.run --office rafael --scorecard --sheet-tab "Ad Scorecard"
 
@@ -169,6 +171,12 @@ def nightly(day: Optional[dt.date] = None, explicit_date: bool = False,
             except Exception as e:            # noqa: BLE001 — retried next tick
                 failed.append(f"{o['key']}-audit")
                 print(f"[{o['key']}] audit FAILED: {type(e).__name__}: {str(e)[:300]}")
+            try:
+                from automations.ad_photo_threads import appearance
+                appearance.if_due(o, dt.datetime.now(ZoneInfo(config.office_zone(o))))
+            except Exception as e:            # noqa: BLE001 -- retried next tick
+                failed.append(f"{o['key']}-appearance")
+                print(f"[{o['key']}] appearance FAILED: {type(e).__name__}: {str(e)[:300]}")
     return 1 if failed else 0
 
 
@@ -549,6 +557,10 @@ def main(argv=None) -> int:
     mode.add_argument("--audit", action="store_true",
                       help="1st Round Audit for --office on --date (default today): "
                            "prints what's missing; with --dm / --channel posts it.")
+    mode.add_argument("--appearance", action="store_true",
+                      help="Megan 12/1: interviewer appearance check for --office on "
+                           "--date (appearance.py). Prints only; --test-dm sends the sample "
+                           "to Camila + Perla + Evelyn; --dm USER(S) to whoever you name.")
     mode.add_argument("--appstream-ads", action="store_true",
                       help="Look up, on AppStream, the ad each blank-title 1st round "
                            "of --office applied to (appstream_ads.py). Prints only; "
@@ -721,6 +733,12 @@ def main(argv=None) -> int:
             print("Posted to:", audit.if_due(o, dt.datetime.now(), force_day=day, to=to))
         else:
             print(audit.run(o, day)["text"] or "All done.")
+        return 0
+    if a.appearance:
+        from automations.ad_photo_threads import appearance
+        o = config.office(a.office or "rafael")
+        print(appearance.run(o, day, to="preview" if (a.dm or a.test_dm) else None,
+                             preview_to=a.dm.split(",") if a.dm else None))
         return 0
     if a.scorecard:
         from automations.ad_photo_threads import scorecard

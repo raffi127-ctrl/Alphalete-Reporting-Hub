@@ -1,0 +1,48 @@
+# Interviewer appearance check: the criteria Lucy uses
+
+<!--
+Megan 2026-12-01: Lucy looks at each interviewer on the 1st-round Zoom
+screenshots and, if something is off, sends a group DM to Perla, Camila,
+Rafael, Megan and Evelyn: "you may want to talk to this interviewer about
+their appearance".
+
+Camila + Perla + Eve, 2026-12-02: the rules below are theirs. To change them:
+  - Replace the rules below with her text, as she wrote it.
+  - Put her example pictures in appearance_refs/: good_<anything>.png for
+    "this is fine" and bad_<anything>.png for "this is not". Lucy shows them
+    to the model before every screenshot.
+Lucy reads this file on every run, so changing it needs no code change.
+Everything between these comment markers is left out of what the model sees.
+-->
+
+Check ONLY the interviewer's own tile, never the candidates. The FINE example
+pictures show the look we want: an official AT&T background, good light,
+neat and polished, centred in the frame.
+
+1. Lighting: the face is well lit and easy to see. NOT OK: dark, shadowy or
+   back-lit face, or camera off / profile picture only.
+2. Not too much skin: shoulders and chest covered. A tank top is OK only if
+   it covers the chest and has wide straps. NOT OK: spaghetti / thin straps,
+   strapless, bare shoulders, a low neckline or cleavage.
+3. Clothes: colours and a discreet pattern are fine. NOT OK: loud, flashy
+   patterns (e.g. big pink Hawaiian flowers on electric blue), sleepwear or
+   gym clothes.
+4. Clean, fresh face: looks groomed and put together. Women: some light,
+   delicate makeup. NOT OK: looks just out of bed, or heavy/flashy makeup.
+5. Hair: neat and well presented, no loose or frizzy strands, nothing sloppy.
+   Avoid a ponytail (read as informal in the US): a ponytail that is neat
+   and tidy is OK; a messy one is not. NOT OK: messy, unbrushed, or covered
+   by a hat or hood.
+6. Background: ONLY one of the official virtual backgrounds shown (the AT&T
+   globe offices, Box Energy, Highline Management Team or Verizon offices). NOT OK: any other virtual
+   background (e.g. a generic living room or loft with no logo), or a real
+   room.
+7. Name on Zoom: the tile shows the interviewer's own first name, alone or
+   with "HR" / "| Alphalete Marketing" (e.g. "Isabella HR" is fine). NOT OK
+   (red flag): no name of their own, such as "Hiring Manager", "HR",
+   "ARS ZOOM 5", a phone or computer name.
+8. Framing: the interviewer is centred in their tile, sitting up facing the
+   camera. NOT OK: off to one side, cut off, tilted, lying down, in a car
+   or outside.
+
+Only flag what you can actually see. If you're not sure, it's OK.

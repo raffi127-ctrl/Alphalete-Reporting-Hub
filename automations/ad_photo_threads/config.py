@@ -271,6 +271,29 @@ AUDIT_TAG: list = ["U045Z8N0ZQC", "U07FWSYP3NV"]   # Rafael Hidalgo, Camila Horn
 def audit_on(key: str) -> bool:
     return AUDIT_OFFICES == "all" or key in AUDIT_OFFICES
 
+# Interviewer appearance check (Megan 12/1, see appearance.py): Lucy looks at
+# the interviewer on the day's 1st-round screenshots and, if something is off,
+# group-DMs these five "you may want to talk to this interviewer about their
+# professional look". The criteria are in appearance_rules.md (Camila). OFF until Eve
+# turns it on after Camila's parameters: a set of office keys or "all".
+APPEARANCE_OFFICES: object = set()
+APPEARANCE_TO: list = [
+    "U07R68ZGHT6",   # Perla Falabella
+    "U07FWSYP3NV",   # Camila Hornos Kraschinsky
+    "U045Z8N0ZQC",   # Rafael Hidalgo
+    "U04G5HJBGFN",   # Megan Hines
+    "U088E2KJEV8",   # Evelyn Sobrino
+]
+# The sample (preview) before it goes live: Camila + Perla + Eve (Eve 12/2).
+APPEARANCE_PREVIEW_TO: list = ["U07FWSYP3NV", "U07R68ZGHT6",
+                               "U088E2KJEV8"]   # Camila, Perla, Evelyn
+# The same interviewer is warned about at most once per this many days.
+APPEARANCE_QUIET_DAYS = 7
+
+
+def appearance_on(key: str) -> bool:
+    return APPEARANCE_OFFICES == "all" or key in APPEARANCE_OFFICES
+
 # Threads that stay UNPINNED for good, {channel: {thread_ts}} -- the nightly
 # pin pass never puts them back. Raf's funnels got their own channels
 # 2026-09-28: these 9 threads in his original channel hold ONLY 2nd-funnel

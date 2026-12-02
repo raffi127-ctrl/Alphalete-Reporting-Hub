@@ -1,0 +1,143 @@
+"""Interviewer appearance check (Megan 2026-12-01). No Slack, no API."""
+import datetime as dt
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from automations.ad_photo_threads import appearance, config, post
+from automations.ad_photo_threads.collect import Candidate, DayReport
+
+D = dt.date(2026, 11, 30)
+OFFICE = {"key": "t", "owner": "Test Office", "live_channel": "C_T"}
+
+
+def cand(name, interviewer, file_id=None):
+    c = Candidate(name=name, title_raw="", interviewer=interviewer,
+                  qualify="", stars="", source="")
+    if file_id:
+        c.images = [{"id": file_id}]
+    return c
+
+
+def rep(*cands):
+    r = DayReport(day=D, book=None)
+    r.candidates = list(cands)
+    return r
+
+
+class FakeSlack:
+    def __init__(self):
+        self.opened, self.posts, self.uploads = [], [], []
+
+    def conversations_open(self, users):
+        self.opened.append(users)
+        return {"channel": {"id": "G_DM"}}
+
+    def chat_postMessage(self, **kw):
+        self.posts.append(kw)
+
+    def files_upload_v2(self, **kw):
+        self.uploads.append(kw)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.mkdtemp()
+        p = mock.patch.object(post, "STATE_PATH", Path(d) / "state.json")
+        p.start()
+        self.addCleanup(p.stop)
+        u = mock.patch.object(config, "use", lambda o: None)
+        u.start()
+        self.addCleanup(u.stop)
+
+    def go(self, r, results, to="live", day=D):
+        cl = FakeSlack()
+        calls = []
+
+        def check(data, who, fid):
+            calls.append(who)
+            return results[who]
+        got = appearance.run(OFFICE, day, to=to, cl=cl, rep=r, check=check,
+                             download=lambda f: (b"img", "png"))
+        return got, cl, calls
+
+
+BAD = {"found": True, "label_seen": "iPhone",
+       "problems": [("Background", "unmade bed behind her")], "tile": b"PNG"}
+OK = {"found": True, "label_seen": "Candela Ruiz", "problems": [], "tile": b"PNG"}
+LOST = {"found": False, "label_seen": "", "problems": [], "tile": b""}
+
+
+class ShotTests(unittest.TestCase):
+    def test_one_shot_per_interviewer_spelling_folded(self):
+        r = rep(cand("A", "Candela", "F1"), cand("B", "candela ", "F2"),
+                cand("C", "Perla", None), cand("D", "Perla", "F3"), cand("E", "", "F4"))
+        got = appearance.first_shots(r)
+        self.assertEqual({k: v["id"] for k, v in got.items()},
+                         {"Candela": "F1", "Perla": "F3"})
+
+    def test_rules_drop_our_notes(self):
+        self.assertNotIn("the rules below are theirs", appearance.rules())
+        self.assertIn("official virtual backgrounds", appearance.rules())
+
+
+class RunTests(Base):
+    def test_warning_goes_to_the_five_with_the_tile(self):
+        got, cl, _ = self.go(rep(cand("A", "Candela", "F1")), {"Candela": BAD})
+        self.assertEqual(got["warned"], 1)
+        self.assertEqual(cl.opened, [",".join(config.APPEARANCE_TO)])
+        for u in ("U07R68ZGHT6", "U07FWSYP3NV", "U045Z8N0ZQC", "U04G5HJBGFN", "U088E2KJEV8"):
+            self.assertIn(u, cl.opened[0])
+        text = cl.uploads[0]["initial_comment"]
+        self.assertIn("You may want to talk to *Candela* about their professional look", text)
+        self.assertNotIn("appearance", text)
+        self.assertIn("unmade bed", text)
+        self.assertIn('Name on Zoom: "iPhone"', text)
+
+    def test_all_ok_or_not_found_sends_nothing(self):
+        r = rep(cand("A", "Candela", "F1"), cand("B", "Perla", "F2"))
+        got, cl, _ = self.go(r, {"Candela": OK, "Perla": LOST})
+        self.assertEqual((got["ok"], got["not_found"], got["warned"]), (1, 1, 0))
+        self.assertEqual(cl.opened + cl.posts + cl.uploads, [])
+
+    def test_once_a_week_per_interviewer(self):
+        r = rep(cand("A", "Candela", "F1"))
+        self.go(r, {"Candela": BAD})
+        got, cl, calls = self.go(r, {"Candela": BAD}, day=D + dt.timedelta(days=3))
+        self.assertEqual((got["quiet"], got["warned"], calls), (1, 0, []))
+        got, _, _ = self.go(r, {"Candela": BAD}, day=D + dt.timedelta(days=7))
+        self.assertEqual(got["warned"], 1)
+
+    def test_preview_only_to_one_person_and_no_lock(self):
+        r = rep(cand("A", "Candela", "F1"))
+        got, cl, _ = self.go(r, {"Candela": BAD}, to="preview")
+        self.assertEqual(cl.opened, ["U07FWSYP3NV,U07R68ZGHT6,U088E2KJEV8"])   # Camila + Perla + Eve only
+        self.assertTrue(cl.uploads[0]["initial_comment"].startswith("[SAMPLE"))
+        got, _, _ = self.go(r, {"Candela": BAD}, to="live")
+        self.assertEqual(got["warned"], 1)
+
+    def test_dry_run_posts_nothing(self):
+        got, cl, _ = self.go(rep(cand("A", "Candela", "F1")), {"Candela": BAD}, to=None)
+        self.assertEqual(cl.opened + cl.uploads, [])
+
+
+class DueTests(Base):
+    def test_off_by_default_costs_nothing(self):
+        self.assertEqual(config.APPEARANCE_OFFICES, set())
+        with mock.patch.object(appearance, "run") as run:
+            self.assertIsNone(appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 20, 0)))
+            run.assert_not_called()
+
+    def test_once_per_evening_when_on(self):
+        with mock.patch.object(config, "APPEARANCE_OFFICES", {"t"}), \
+                mock.patch.object(appearance, "run", return_value={}) as run:
+            appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 17, 0))   # too early
+            appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 19, 0))
+            appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 19, 30))
+            appearance.if_due(OFFICE, dt.datetime(2026, 11, 29, 19, 0))   # Sunday
+            self.assertEqual(run.call_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

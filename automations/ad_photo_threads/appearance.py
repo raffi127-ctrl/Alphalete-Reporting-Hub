@@ -1,0 +1,335 @@
+"""Interviewer appearance check (Megan 2026-12-01).
+
+Lucy looks at the interviewer on each day's 1st-round Zoom screenshots
+(background, name on Zoom, presentation, professional look). When something
+is off, a group DM goes to Perla, Camila, Rafael, Megan and Evelyn
+(config.APPEARANCE_TO): "you may want to talk to <interviewer> about their
+professional look" (Eve 12/1: not "appearance"), with what's off and the interviewer's own tile attached.
+
+The criteria live in appearance_rules.md, plus the example pictures in
+appearance_refs/ (good_*.png / bad_*.png). Camila supplies them, and Lucy
+re-reads both on every run.
+
+- ONE screenshot per interviewer per day (the first one we have for them). The
+  same person looks the same all day, so one check is enough and keeps the cost
+  low. It uses the same model as the cropper (crop.MODEL).
+- A warning about the same interviewer goes out at most once per
+  APPEARANCE_QUIET_DAYS, so nobody gets the same message every evening.
+- If the interviewer's tile can't be found (the label doesn't match, or their
+  camera isn't on the shot), nothing is sent and the run log says so.
+- Off until config.APPEARANCE_OFFICES names an office (Eve's OK after
+  Camila's parameters). Sample: `--appearance --test-dm` sends to Camila + Eve
+  (config.APPEARANCE_PREVIEW_TO) and ignores the once-a-week lock.
+
+Python 3.9-safe (runs on the mini).
+"""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import hashlib
+import io
+import json
+import re
+import unicodedata
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from automations.ad_photo_threads import collect, config, crop, post
+
+HERE = Path(__file__).resolve().parent
+RULES_PATH = HERE / "appearance_rules.md"
+REFS_DIR = HERE / "appearance_refs"
+CACHE_DIR = crop.REPO / "output" / "ad_photo_threads" / "appearance"
+EVE = "U088E2KJEV8"
+
+_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "found": {"type": "boolean"},
+        "label_seen": {"type": "string"},
+        "x0": {"type": "integer"}, "y0": {"type": "integer"},
+        "x1": {"type": "integer"}, "y1": {"type": "integer"},
+        "checks": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "item": {"type": "string"},
+                    "ok": {"type": "boolean"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["item", "ok", "reason"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["found", "label_seen", "x0", "y0", "x1", "y1", "checks"],
+    "additionalProperties": False,
+}
+
+
+def rules() -> str:
+    """The criteria, without the <!-- notes --> meant for us."""
+    text = RULES_PATH.read_text(encoding="utf-8")
+    return re.sub(r"<!--.*?-->", "", text, flags=re.S).strip()
+
+
+def refs() -> List[Tuple[str, bytes, str, str, str]]:
+    """[(good|bad, bytes, media type, interviewer tile)] -- Camila's example
+    pictures. File name: good_<n>_<Tile-Name>.png; the part after the number
+    tells the model which tile is the interviewer (the candidate is also in
+    the shot and is never judged). Optional "__why" at the end of the name
+    (bad_5_EVA-HR__poor-lighting.png) says what the example is about."""
+    out = []
+    if REFS_DIR.is_dir():
+        for p in sorted(REFS_DIR.iterdir()):
+            kind = p.name.split("_", 1)[0].lower()
+            mt = {".png": "image/png", ".jpg": "image/jpeg",
+                  ".jpeg": "image/jpeg"}.get(p.suffix.lower())
+            if kind in ("good", "bad", "official") and mt:
+                stem, _, why = p.stem.partition("__")
+                parts = stem.split("_")
+                who = (parts[-1] if len(parts) > 1 else "").replace("-", " ")
+                out.append((kind, p.read_bytes(), mt, who,
+                            why.replace("-", " ")))
+    return out
+
+
+def _system() -> str:
+    return (
+        "You review screenshots of group Zoom job interviews for a sales "
+        "company. Each participant is a tile with their display name on it. "
+        "You are told the INTERVIEWER's name. Find the interviewer's tile "
+        "(match the name leniently: first or last name alone, a missing accent "
+        "or a typo is fine; a host badge or the presenter position may help; "
+        "if no tile carries their name but one has a generic label such as "
+        "'Hiring Manager', 'HR', 'Recruiter', 'ARS ZOOM 5' or a room/computer "
+        "name, that tile IS the interviewer and the generic label is itself "
+        "a problem under the name rule) "
+        "and return its rectangle in pixels of the screenshot as given "
+        "(x0,y0 top-left, x1,y1 bottom-right). Then check ONLY that tile "
+        "against the rules below: one entry in `checks` per numbered rule, "
+        "`item` = the rule's short name, `ok` = true unless you can clearly see "
+        "a problem, `reason` = what you see, in a few plain English words. "
+        "If you can't tell which tile is the interviewer, set found=false and "
+        "return no checks.\n\nRULES:\n" + rules())
+
+
+def _ask(img: bytes, size: Tuple[int, int], interviewer: str, client=None,
+         model: Optional[str] = None) -> dict:
+    import anthropic
+    if client is None:
+        from automations.brand_audit import credentials
+        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    content: list = []
+    for kind, data, mt, who, why in refs():
+        if kind == "official":
+            content += [
+                {"type": "text", "text": "One of the OFFICIAL virtual "
+                 "backgrounds (the interviewer's background must be one of "
+                 "these; it may look cropped, zoomed or partly hidden behind "
+                 "them):"},
+                {"type": "image", "source": {"type": "base64", "media_type": mt,
+                 "data": base64.standard_b64encode(data).decode("ascii")}}]
+            continue
+        tile = (f" (the interviewer is the tile labelled '{who}'; ignore the "
+                "candidate)") if who and who != kind else ""
+        if why:
+            tile += f" -- why: {why}"
+        content += [
+            {"type": "text", "text": "Example of an interviewer who is "
+             + ("FINE" if kind == "good" else "NOT fine") + tile + ":"},
+            {"type": "image", "source": {"type": "base64", "media_type": mt,
+             "data": base64.standard_b64encode(data).decode("ascii")}}]
+    w, h = size
+    content += [
+        {"type": "text", "text": "The screenshot to check:"},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+         "data": base64.standard_b64encode(img).decode("ascii")}},
+        {"type": "text", "text": f"Image size: {w} x {h} pixels.\n"
+         f"Interviewer: {interviewer}"}]
+    resp = client.messages.create(
+        model=model or crop.MODEL, max_tokens=4000, system=_system(),
+        output_config={"format": {"type": "json_schema", "schema": _SCHEMA}},
+        messages=[{"role": "user", "content": content}])
+    if resp.stop_reason != "end_turn":
+        raise RuntimeError(f"model stopped: {resp.stop_reason}")
+    return json.loads(next((b.text for b in resp.content if b.type == "text"), "{}"))
+
+
+def _rules_hash() -> str:
+    h = hashlib.sha1(rules().encode())
+    for kind, data, _, _who, _why in refs():
+        h.update(kind.encode() + data)
+    return h.hexdigest()[:10]
+
+
+def check_shot(data: bytes, interviewer: str, file_id: str = "", client=None,
+               use_cache: bool = True) -> dict:
+    """{"found", "label_seen", "problems": [(item, reason)], "tile": PNG bytes}.
+    Cached per (screenshot, interviewer, rules), so new criteria re-check."""
+    from PIL import Image
+    key = hashlib.sha1(f"{file_id}|{_norm(interviewer)}|{_rules_hash()}"
+                       .encode()).hexdigest()[:16]
+    jp, tp = CACHE_DIR / f"{key}.json", CACHE_DIR / f"{key}.png"
+    if use_cache and file_id and jp.exists():
+        got = json.loads(jp.read_text(encoding="utf-8"))
+        got["tile"] = tp.read_bytes() if tp.exists() else b""
+        return got
+    img = Image.open(io.BytesIO(data))
+    img.load()
+    img = img.convert("RGB")
+    scale = min(1.0, crop.MAX_EDGE / max(img.size))
+    small = img if scale >= 1.0 else img.resize(
+        (round(img.width * scale), round(img.height * scale)))
+    buf = io.BytesIO()
+    small.save(buf, "PNG")
+    raw = _ask(buf.getvalue(), small.size, interviewer, client)
+    got = {"found": bool(raw.get("found")), "label_seen": raw.get("label_seen", ""),
+           "problems": [(c.get("item", ""), c.get("reason", ""))
+                        for c in raw.get("checks") or [] if not c.get("ok", True)]}
+    tile = b""
+    box = crop._box(raw, small.width, small.height) if got["found"] else None
+    if box:
+        out = io.BytesIO()
+        img.crop(tuple(round(v / scale) for v in box)).save(out, "PNG")
+        tile = out.getvalue()
+    if not got["found"]:
+        got["problems"] = []
+    if file_id and use_cache:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(got), encoding="utf-8")
+        if tile:
+            tp.write_bytes(tile)
+    got["tile"] = tile
+    return got
+
+
+def _norm(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode()
+    return " ".join(re.sub(r"[^a-z ]", " ", s.lower()).split())
+
+
+def first_shots(rep: collect.DayReport) -> Dict[str, dict]:
+    """{interviewer as the sheet spells it: first Slack file of their day}.
+    Interviewers spelled differently on the sheet ("Candela" / "candela ")
+    count as one person."""
+    out: Dict[str, dict] = {}
+    seen = set()
+    for c in rep.candidates:
+        k = _norm(c.interviewer)
+        if not k or k in seen or not c.images:
+            continue
+        seen.add(k)
+        out[c.interviewer.strip()] = c.images[0]
+    return out
+
+
+def message(owner: str, interviewer: str, day: dt.date,
+            problems: List[Tuple[str, str]], label: str = "") -> str:
+    lines = [f":warning: *Heads up: interviewer professional look ({owner}, "
+             f"{day.month}/{day.day})*",
+             f"You may want to talk to *{interviewer}* about their professional look "
+             f"on the 1st round Zooms:"]
+    lines += [f"• *{item}:* {reason}" for item, reason in problems]
+    if label and _norm(label) != _norm(interviewer):
+        lines.append(f"_Name on Zoom: \"{label}\"_")
+    return "\n".join(lines)
+
+
+# ---- once a week per interviewer --------------------------------------------
+def _warned(state: dict, office: str, who: str) -> Optional[dt.date]:
+    d = state.get("_appearance", {}).get(office, {}).get(_norm(who))
+    return dt.date.fromisoformat(d) if d else None
+
+
+def _quiet(state: dict, office: str, who: str, day: dt.date) -> bool:
+    last = _warned(state, office, who)
+    return bool(last and (day - last).days < config.APPEARANCE_QUIET_DAYS)
+
+
+def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
+        rep: Optional[collect.DayReport] = None, check=None,
+        download=None, preview_to: Optional[List[str]] = None) -> Dict[str, object]:
+    """Check `day` for office `o`. to=None: print only (dry run).
+    to="preview": the sample, a group DM to `preview_to` (default
+    config.APPEARANCE_PREVIEW_TO = Camila + Eve), no once-a-week lock.
+    to="live": the group DM to config.APPEARANCE_TO."""
+    check = check or check_shot
+    if download is None:
+        from automations.sara_down.run import _download_image as download
+    cl = cl or collect._client()
+    config.use(o)
+    rep = rep or collect.build(day, cl=cl)
+    state = post._load_state()
+    counts = {"interviewers": 0, "checked": 0, "not_found": 0, "warned": 0,
+              "quiet": 0, "ok": 0}
+    where = None
+    for who, f in first_shots(rep).items():
+        counts["interviewers"] += 1
+        if to == "live" and _quiet(state, o["key"], who, day):
+            counts["quiet"] += 1
+            continue
+        data, _ = download(f)
+        got = check(data, who, f.get("id", ""))
+        counts["checked"] += 1
+        if not got["found"]:
+            counts["not_found"] += 1
+            print(f"  appearance: {who!r} not found on {f.get('id', '')} "
+                  f"(label seen: {got.get('label_seen') or '-'})")
+            continue
+        if not got["problems"]:
+            counts["ok"] += 1
+            print(f"  appearance: {who}: OK")
+            continue
+        text = message(o["owner"], who, day, got["problems"], got.get("label_seen", ""))
+        # Not the message itself: its bullet killed a Windows console once.
+        print(f"  appearance: {who}: WARN - " + "; ".join(i for i, _ in got['problems']))
+        if not to:
+            continue
+        if where is None:
+            users = list(preview_to or config.APPEARANCE_PREVIEW_TO) if to == "preview" else list(config.APPEARANCE_TO)
+            where = cl.conversations_open(users=",".join(users))["channel"]["id"]
+        if to == "preview":
+            text = "[SAMPLE – only Camila and Evelyn see this] " + text
+        if got.get("tile"):
+            post.upload_with_retry(cl, channel=where, initial_comment=text,
+                                   file_uploads=[{"content": got["tile"],
+                                                  "filename": f"{who}.png"}])
+        else:
+            cl.chat_postMessage(channel=where, text=text, unfurl_links=False)
+        counts["warned"] += 1
+        if to == "live":
+            state = post._load_state()
+            state.setdefault("_appearance", {}).setdefault(o["key"], {})[
+                _norm(who)] = day.isoformat()
+            post._save_state(state)
+    return counts
+
+
+def _done(channel: str, day: dt.date) -> bool:
+    return day.isoformat() in post._load_state().get(channel, {}).get("appearance_done", [])
+
+
+def _mark_done(channel: str, day: dt.date) -> None:
+    state = post._load_state()
+    done = state.setdefault(channel, {}).setdefault("appearance_done", [])
+    done[:] = sorted(set(done) | {day.isoformat()})[-14:]
+    post._save_state(state)
+
+
+def if_due(o: dict, now: dt.datetime) -> Optional[Dict[str, object]]:
+    """The nightly tick: once per office per weekday, after AUDIT_AFTER on the
+    office's clock. Nothing (and no API cost) unless the office is on."""
+    if not config.appearance_on(o["key"]):
+        return None
+    day = now.date()
+    if day.weekday() not in config.POST_WEEKDAYS or \
+            (now.hour, now.minute) < config.AUDIT_AFTER:
+        return None
+    if _done(o["live_channel"], day):
+        return None
+    got = run(o, day, to="live")
+    _mark_done(o["live_channel"], day)
+    return got
