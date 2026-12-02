@@ -57,6 +57,11 @@ def _truthy(v: str) -> bool:
 
 def _gone(final_status: str) -> bool:
     s = (final_status or "").lower()
+    # Charter's send-back note is CHARTER'S words, not our status: a note like
+    # "background check failed review" must not read as the rep being gone,
+    # which would drop them off the picture and stop their boxes ticking.
+    if s.strip().startswith(config.SENT_BACK_PREFIX.strip().lower()):
+        return False
     return any(w in s for w in config.GONE_WORDS)
 
 

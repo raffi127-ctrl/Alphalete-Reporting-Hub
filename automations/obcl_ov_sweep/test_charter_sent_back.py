@@ -152,5 +152,13 @@ class ExtrasWrite(unittest.TestCase):
         self.assertIs(everyone, run._charter_extras(self.ws, everyone, live=True))
 
 
+class NoteIsNotGone(unittest.TestCase):
+    def test_a_note_with_a_gone_word_keeps_the_rep(self):
+        self.assertFalse(sweep._gone("Charter: Background check failed review"))
+        self.assertFalse(sweep._gone("Charter: Agent declined the grid, please resend"))
+        self.assertTrue(sweep._gone("Terminated"))
+        self.assertTrue(sweep._gone("Failed BGC"))
+
+
 if __name__ == "__main__":
     unittest.main()
