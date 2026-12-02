@@ -42,6 +42,24 @@ from automations.icd_onboarding import board as BB          # the moved seed's n
 from automations.icd_onboarding import fillers as F
 
 
+class StepNotHere(Exception):
+    """This step's SOURCE is not on this machine, so nothing was read.
+
+    Not an error and not a zero, which is the whole point. The module note
+    above already says a step that cannot read its source ticks nothing and
+    says so -- but it said so only in the LOG, and answered its caller with
+    `return 0`. From the Hub that is indistinguishable from a week where
+    nobody has signed anything, and the on-demand prover printed it as
+    "ok  0 cell(s)" for Blue Ink and Contact Added on Raf's box on
+    2026-12-01, which is how I came to tell Megan two steps were moved when
+    neither had read a thing ([[feedback_empty_means_proven_zero]]).
+
+    So it is its own answer. `run_once` records {"skipped": why}, the pass
+    log says the same sentence it always did, and nothing is written -- the
+    behaviour is unchanged; only the REPORT stops lying.
+    """
+
+
 def reception_account(office_key: str) -> str:
     """The office's OWN reception Gmail, off the second-round roster.
 
@@ -119,14 +137,15 @@ def contacts(office_key: str, week_start: dt.date, *,
 
     account = reception_account(office_key)
     if not account:
-        log("  contacts: %s has no reception account on the second-round "
-            "roster -- nothing to read" % office_key)
-        return 0
+        raise StepNotHere(
+            "%s has no reception account -- not on the second-round roster "
+            "and none given to the installer -- so Google Contacts was never "
+            "opened. Nothing was read." % office_key)
     if not K.has_token(account):
-        log("  contacts: no Contacts token for %s on this machine (%s) -- "
-            "this runs where that token is. Nothing ticked."
+        raise StepNotHere(
+            "no Google Contacts token for %s on this machine (%s), so "
+            "nothing was read. This step runs where that token is."
             % (account, K.token_file(account)))
-        return 0
 
     # THE BOARD FIRST, AND OFTEN NOTHING AFTER IT. Reading this account means
     # paging the WHOLE of it -- Alphalete's reception Gmail holds 16,000-odd
@@ -1035,9 +1054,16 @@ def _has_blueink(office_key: str, log=print) -> bool:
         from automations.blueink_docs import config as BC
         if BC.ECO_CREDS_PATH.exists():
             return True
-        log("  blueink: this computer has no Blue Ink login or key saved, so "
-            "%s does not do Blue Ink -- nothing to read" % office_key)
-        return False
+        # NOT "they do not do Blue Ink". Nobody can tell an office with no
+        # account from an office whose box has not had the login set up yet,
+        # and Raf's box -- an office the Hub records as HAVING Blue Ink --
+        # answered this branch and reported a clean zero (2026-12-01).
+        raise StepNotHere(
+            "no Blue Ink login or key is saved on this computer, so nothing "
+            "was read. If %s has an account, set it up here with "
+            "`python -m automations.icd_alerts.blueink_setup`; if they have "
+            "no Blue Ink at all, record that on Office Settings and the "
+            "column is written n/a instead." % office_key)
 
     from automations.icd_onboarding import office_steps as OS
     if OS.uses_blueink(office_key) is False:
@@ -1163,6 +1189,11 @@ def run_once(office_key: str, week_start: dt.date, *, dry_run: bool = True,
                 total += wrote
                 if results is not None:
                     results[name] = {"wrote": wrote}
+            except StepNotHere as e:
+                # NOT an error row and NOT a zero: the source was never read.
+                log("  %s: %s" % (name, str(e).strip()))
+                if results is not None:
+                    results[name] = {"skipped": str(e).strip()[:400]}
             except Exception as e:  # noqa: BLE001 -- said in full, never swallowed
                 log("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
                 if results is not None:
@@ -1236,6 +1267,11 @@ def main(argv=None) -> int:
                     wrote = int(fn(key, week, dry_run=not a.write, log=print) or 0)
                     total += wrote
                     report[name] = {"wrote": wrote}
+                except StepNotHere as e:
+                    # The source is not on this machine, so the zero means
+                    # nothing. Reported as itself, never as "ok, 0 cells".
+                    print("  %s: %s" % (name, str(e).strip()))
+                    report[name] = {"skipped": str(e).strip()[:400]}
                 except Exception as e:  # noqa: BLE001
                     print("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
                     report[name] = {"error": "%s: %s"

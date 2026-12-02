@@ -214,6 +214,10 @@ def main(argv=None) -> int:
         for name, info in sorted((res.get("steps") or {}).items()):
             if info.get("error"):
                 print("  %-13s FAILED  %s" % (name, info["error"]))
+            elif info.get("skipped"):
+                # NOT "ok 0 cells". The source was never read, so there is
+                # nothing to conclude from the zero (`eco_steps.StepNotHere`).
+                print("  %-13s NOT HERE  %s" % (name, info["skipped"]))
             else:
                 print("  %-13s ok      %s cell(s)%s"
                       % (name, info.get("wrote"),
