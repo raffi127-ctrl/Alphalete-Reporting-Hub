@@ -42,6 +42,24 @@ from automations.icd_onboarding import board as BB          # the moved seed's n
 from automations.icd_onboarding import fillers as F
 
 
+def _trace(limit: int = 1800) -> str:
+    """The failing step's traceback, for a caller that is not on this machine.
+
+    A MESSAGE IS NOT A DIAGNOSIS. Every wrong answer about this board in the
+    last two days came back as one line -- "Target page, context or browser
+    has been closed", "No module named ...", "using Playwright Sync API inside
+    the asyncio loop" -- and each cost a guess, a release and a wait, because
+    the one thing a line does not say is WHERE. The frames were sitting in the
+    subprocess the whole time and nothing carried them out.
+
+    Trimmed from the END, where the cause is; the top frames are always this
+    module's own loop.
+    """
+    import traceback as _tb
+    txt = _tb.format_exc()
+    return txt[-limit:] if len(txt) > limit else txt
+
+
 class StepNotHere(Exception):
     """This step's SOURCE is not on this machine, so nothing was read.
 
@@ -1198,7 +1216,8 @@ def run_once(office_key: str, week_start: dt.date, *, dry_run: bool = True,
                 log("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
                 if results is not None:
                     results[name] = {"error": "%s: %s" % (type(e).__name__,
-                                                          str(e).strip()[:400])}
+                                                          str(e).strip()[:400]),
+                                     "trace": _trace()}
     return total
 
 
@@ -1274,8 +1293,11 @@ def main(argv=None) -> int:
                     report[name] = {"skipped": str(e).strip()[:400]}
                 except Exception as e:  # noqa: BLE001
                     print("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
+                    import traceback as _tb
+                    _tb.print_exc()
                     report[name] = {"error": "%s: %s"
-                                    % (type(e).__name__, str(e).strip()[:400])}
+                                    % (type(e).__name__, str(e).strip()[:400]),
+                                    "trace": _trace()}
     print("%d cell(s)%s" % (total, "" if a.write else " would be written"))
     if a.report:
         try:

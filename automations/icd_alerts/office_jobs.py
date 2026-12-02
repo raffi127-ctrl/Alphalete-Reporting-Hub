@@ -552,7 +552,7 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                 try:
                     res["last_log"] = [
                         l.rstrip() for l in
-                        EJ.log_path().read_text(errors="replace").splitlines()[-6:]]
+                        EJ.log_path().read_text(errors="replace").splitlines()[-30:]]
                 except Exception:   # noqa: BLE001
                     pass
             except Exception:       # noqa: BLE001 -- not fatal to the probe

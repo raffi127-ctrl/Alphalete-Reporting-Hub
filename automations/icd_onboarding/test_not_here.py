@@ -108,3 +108,51 @@ class ThePassReportsItAsItself(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AFailureCarriesItsFrames(unittest.TestCase):
+    """Two days of wrong answers about this board all arrived as ONE LINE from
+    a subprocess on somebody else's Mac. The frames were there the whole time
+    and nothing carried them out."""
+
+    def test_run_once_records_the_traceback(self):
+        out = {}
+        with mock.patch.object(
+                ES, "STEPS",
+                (("teleport", lambda *a, **k: (_ for _ in ()).throw(
+                    RuntimeError("nonsense"))),)):
+            ES.run_once("raf", WEEK, dry_run=True, log=lambda *a: None,
+                        results=out)
+        trace = out["teleport"].get("trace") or ""
+        self.assertIn("RuntimeError", trace)
+        self.assertIn("Traceback", trace)
+
+    def test_a_skipped_step_carries_none(self):
+        """Nothing is wrong, so there are no frames worth reading."""
+        out = {}
+        with mock.patch.object(
+                ES, "STEPS",
+                (("teleport", lambda *a, **k: (_ for _ in ()).throw(
+                    ES.StepNotHere("not here"))),)):
+            ES.run_once("raf", WEEK, dry_run=True, log=lambda *a: None,
+                        results=out)
+        self.assertNotIn("trace", out["teleport"])
+
+    def test_it_is_trimmed_from_the_end_where_the_cause_is(self):
+        def deep(n=60):
+            if n:
+                return deep(n - 1)
+            raise RuntimeError("the actual cause, at the bottom")
+        out = {}
+        with mock.patch.object(ES, "STEPS",
+                               (("teleport", lambda *a, **k: deep()),)):
+            ES.run_once("raf", WEEK, dry_run=True, log=lambda *a: None,
+                        results=out)
+        trace = out["teleport"]["trace"]
+        self.assertLessEqual(len(trace), 1800)
+        self.assertIn("the actual cause", trace)
+
+    def test_the_prover_prints_it(self):
+        import inspect
+        from automations.icd_onboarding import arm as ARM
+        self.assertIn('info.get("trace")', inspect.getsource(ARM.main))

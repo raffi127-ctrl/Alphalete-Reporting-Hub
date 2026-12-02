@@ -214,6 +214,9 @@ def main(argv=None) -> int:
         for name, info in sorted((res.get("steps") or {}).items()):
             if info.get("error"):
                 print("  %-13s FAILED  %s" % (name, info["error"]))
+                # THE FRAMES, not just the sentence. See `eco_steps._trace`.
+                for l in (info.get("trace") or "").splitlines():
+                    print("      %s" % l[:160])
             elif info.get("skipped"):
                 # NOT "ok 0 cells". The source was never read, so there is
                 # nothing to conclude from the zero (`eco_steps.StepNotHere`).
