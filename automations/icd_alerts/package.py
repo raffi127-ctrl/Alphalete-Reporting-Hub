@@ -416,6 +416,13 @@ AGENT_FILES = [
     # (2026-12-01), which is what that pass is for.
     "automations/applicant_tracker/config.py",
     "automations/icd_onboarding/press_hiccups.py",
+    # `presses._step_done` asks it ONE constant -- DONE_STATUSES, which says
+    # whether a background-check cell means finished. Its own Hub reaches
+    # (the chase `run`, `office_by_address`, `events`) are each inside their
+    # own function and none is on a path an office box takes; they are
+    # registered below. Found by Raf's box on 2026-12-01, one layer behind
+    # `presses` itself.
+    "automations/icd_onboarding/bg_status.py",
     # READING APPLICANTSTREAM FROM THE OFFICE'S OWN COMPUTER, which the
     # seed and the no-shows walk both need. `eco_steps.appstream_here`
     # binds the DRIVER to the same Chrome the push already signs into
@@ -563,6 +570,19 @@ HUB_ONLY_IMPORTS = {
      "automations.shared.tableau_patchright", "session"),
     ("automations/digi_docs/ownerville.py",
      "automations.digi_docs.office_config", "bundle_settings"),
+    # BG_STATUS' OWN HUB REACHES. An office box asks this module for one
+    # constant; the chase that writes the board, the address lookup and the
+    # inbox read are all a Lucy's work and sit in their own functions.
+    ("automations/icd_onboarding/bg_status.py",
+     "automations.icd_onboarding", "run"),
+    ("automations/icd_onboarding/bg_status.py",
+     "automations.icd_alerts", "office_by_address"),
+    ("automations/icd_onboarding/bg_status.py",
+     "automations.recruiting_report.fill", "office_by_address"),
+    ("automations/icd_onboarding/bg_status.py",
+     "automations.bg_check_sync", "events"),
+    ("automations/icd_onboarding/bg_status.py",
+     "automations.icd_alerts", "_creds"),
     ("automations/digi_docs/config.py",
      "automations.eco_onboarding", "office_tz"),
     ("automations/digi_docs/config.py",

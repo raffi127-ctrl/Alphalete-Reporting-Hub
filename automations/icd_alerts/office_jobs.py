@@ -343,6 +343,19 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                 res["port"] = RP.PORT
                 res["alive"] = bool(RP._port_alive())
                 res["pages"] = int(RP._page_count()) if res["alive"] else 0
+                # THE URLS, because "1 page open" does not say WHICH page.
+                # `_connect` takes ctx.pages[0] and closes the rest, so a
+                # single page that is not ApplicantStream is a different
+                # problem from no page at all -- and the step that failed
+                # died ON that page, with Chrome still answering.
+                if res["alive"]:
+                    import json as _json
+                    import urllib.request as _ur
+                    with _ur.urlopen("http://127.0.0.1:%d/json/list" % RP.PORT,
+                                     timeout=5) as r:
+                        tabs = _json.loads(r.read())
+                    res["urls"] = [str(t.get("url") or "")[:120]
+                                   for t in tabs if t.get("type") == "page"]
             except Exception as e:  # noqa: BLE001
                 res = {"status": "error",
                        "error": "%s: %s" % (type(e).__name__, str(e)[:160])}

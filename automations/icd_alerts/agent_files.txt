@@ -1,6 +1,6 @@
 # The files that make up the Lucy Reports agent, one per line.
 # Generated from package.AGENT_FILES -- see test_knocks.UpdateScriptTests.
-# release: 2026.12.01.16   <- must equal agent_release.txt (selfupdate refuses a stale list)
+# release: 2026.12.01.17   <- must equal agent_release.txt (selfupdate refuses a stale list)
 automations/icd_alerts/__init__.py
 automations/icd_alerts/config.py
 automations/icd_alerts/relay.py
@@ -161,6 +161,7 @@ automations/shared/obcl_tabs.py
 automations/digi_docs/namematch.py
 automations/applicant_tracker/config.py
 automations/icd_onboarding/press_hiccups.py
+automations/icd_onboarding/bg_status.py
 automations/applicant_tracker/__init__.py
 automations/applicant_tracker/applicantstream.py
 automations/office_admin/__init__.py

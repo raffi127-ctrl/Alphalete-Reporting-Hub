@@ -163,6 +163,8 @@ def main(argv=None) -> int:
         print("  chrome answering : %s (port %s)"
               % (res.get("alive"), res.get("port")))
         print("  pages open      : %s" % res.get("pages"))
+        for u in (res.get("urls") or []):
+            print("    - %s" % u)
         print("  steps armed     : %s" % (", ".join(res.get("armed") or []) or "none"))
         if res.get("error"):
             print("  error: %s" % res["error"])
