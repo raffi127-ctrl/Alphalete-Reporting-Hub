@@ -1147,9 +1147,40 @@ def _is_stuck_chrome(e: BaseException) -> bool:
     return any(s in low for s in _STUCK_SIGNS)
 
 
-def _quit_lucy_chrome() -> int:
+def _board_pass_running() -> bool:
+    """Is this box's onboarding board reading ApplicantStream right now?
+
+    THE BOARD SHARES THIS CHROME. Since offices started running their own
+    board (2026-12-01) the push is no longer the only thing driving it, and
+    quitting it mid-read takes the board's page, context and browser with it:
+
+        page closed=True; context pages=0; browser connected=False
+
+    which is what the seed and the no-shows walk answered five times on Raf's
+    box while every probe showed Chrome healthy before and after. The board
+    pass holds `eco_job`'s lock for exactly as long as it is working, so this
+    asks it. Unreadable, missing, or an older copy with no such module means
+    no pass is running, which keeps the push's own recovery working.
+    """
+    try:
+        from automations.icd_onboarding import eco_job as EJ
+        return bool(EJ.board_lock_held())
+    except Exception:  # noqa: BLE001 -- not an ECO box, or an older copy
+        return False
+
+
+def _quit_lucy_chrome(force: bool = False) -> int:
     """Kill Lucy's own Chrome (by its profile folder). Returns how many
-    processes were asked to stop. Never touches another Chrome."""
+    processes were asked to stop. Never touches another Chrome.
+
+    WAITS FOR THE BOARD unless `force`. A hung Chrome is worth quitting; a
+    Chrome the board is reading through is not, and the board pass is minutes
+    long, not hours. The next push tick quits it instead.
+    """
+    if not force and _board_pass_running():
+        _log("Lucy's Chrome is being used by the onboarding board right now "
+             "-- leaving it alone; the next run will quit it if it needs to")
+        return 0
     try:
         if IS_WINDOWS:
             ps = ("Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | "
@@ -1997,7 +2028,10 @@ def push(live: bool, scheduled: bool = False,
                                    push_record().get("office_key") or ""))
             except Exception:  # noqa: BLE001
                 pass
-            n = _quit_lucy_chrome()
+            # FORCED: this Chrome has stopped answering, so nothing is
+            # reading through it productively -- the board included. Waiting
+            # for a board pass here would leave a hung browser hung.
+            n = _quit_lucy_chrome(force=True)
             _log("Lucy's Chrome would not take orders (%s) -- quit it (%d "
                  "process(es)); the next run starts a fresh one"
                  % (type(e).__name__, n))
