@@ -307,16 +307,45 @@ def open_setup(payload: Dict, log=print) -> Dict:
                 out["reception_email"] = "could not save (%s)" % type(e).__name__
     import subprocess as _sp
     import sys as _sys
+    import tempfile as _tf
+    # ITS OUTPUT IS KEPT, and the first version threw it away. `stderr` went
+    # to DEVNULL and `opened` was set to True because Popen had not raised --
+    # which is not evidence that anything appeared on anybody's screen. Megan
+    # stood at Raf's Mac and said "still nothing" twice while this answered
+    # "opened True" ([[feedback_green_means_delivered]]: exit 0 is not green).
+    #
+    # THE LIKELY REASON IS WORTH KNOWING: the agent runs under launchd, which
+    # has no access to the desktop session, so a GUI dialog started from here
+    # may not be able to draw at all. That is a sentence somebody can act on,
+    # and it was in the output that was being discarded.
+    tail = pathlib.Path(_tf.mkdtemp()) / "setup.log"
     try:
+        fh = open(str(tail), "wb")
         proc = _sp.Popen(
             [_sys.executable, "-u", "-m", "automations.icd_alerts.onboarding_setup"],
             cwd=str(pathlib.Path(__file__).resolve().parents[2]),
-            stdout=_sp.DEVNULL, stderr=_sp.DEVNULL, stdin=_sp.DEVNULL,
+            stdout=fh, stderr=_sp.STDOUT, stdin=_sp.DEVNULL,
             start_new_session=True)
-        out["opened"] = True
         out["pid"] = proc.pid
-        log("office jobs: opened the onboarding setup for somebody to finish "
-            "(pid %s)" % proc.pid)
+        # DID IT SURVIVE ITS OWN STARTUP? A dialog that cannot draw exits at
+        # once, and the difference between "waiting for a person" and "gone
+        # before it drew anything" is the whole answer.
+        time.sleep(3)
+        gone = proc.poll()
+        out["opened"] = gone is None
+        if gone is not None:
+            out["exited"] = gone
+            try:
+                said = tail.read_text(errors="replace").strip().splitlines()
+            except Exception:           # noqa: BLE001
+                said = []
+            out["said"] = [l[:200] for l in said[-8:]]
+            out["note"] = ("it started and exited at once -- nothing is "
+                           "waiting on screen. The agent runs under launchd, "
+                           "which cannot reach the desktop session, so this "
+                           "may have to be run in Terminal on that Mac.")
+        log("office jobs: onboarding setup pid %s, %s"
+            % (proc.pid, "running" if gone is None else "exited %s" % gone))
     except Exception as e:              # noqa: BLE001
         out["opened"] = False
         out["error"] = "%s: %s" % (type(e).__name__, str(e)[:160])

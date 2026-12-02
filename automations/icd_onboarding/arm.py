@@ -243,9 +243,11 @@ def main(argv=None) -> int:
         res = got.get("result") or {}
         print("  answered by release %s" % (res.get("release") or "?"))
         for k in ("would", "oauth_client", "reception_email", "opened",
-                  "pid", "error"):
+                  "pid", "exited", "note", "error"):
             if k in res:
                 print("  %-16s %s" % (k, res[k]))
+        for l in (res.get("said") or []):
+            print("      | %s" % l)
         return 0 if res.get("status") in ("ok", "dry_run") else 1
 
     if args.chrome:

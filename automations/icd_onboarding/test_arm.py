@@ -653,3 +653,58 @@ class SendingTheFileWithoutRaisingASecondSetOfPrompts(unittest.TestCase):
                           "raf", log=lambda *a: None)
         self.assertEqual(["file"], did, "it must not open anything")
         self.assertEqual("ok", res["status"])
+
+
+class OpenedMeansSOMETHINGISWAITING(unittest.TestCase):
+    """The first version sent the setup's output to DEVNULL and set
+    `opened: True` because Popen had not raised. Megan stood at Raf's Mac and
+    said "still nothing" twice while this reported success
+    ([[feedback_green_means_delivered]]: exit 0 is not green). The sentence
+    that would have explained it was in the output being discarded."""
+
+    def _proc(self, poll):
+        return mock.MagicMock(pid=99, poll=mock.Mock(return_value=poll))
+
+    def test_a_process_that_died_at_once_is_not_opened(self):
+        with mock.patch("time.sleep"), \
+             mock.patch("subprocess.Popen", return_value=self._proc(1)):
+            res = OJ.open_setup({}, log=lambda *a: None)
+        self.assertIs(False, res["opened"])
+        self.assertEqual(1, res["exited"])
+        self.assertIn("launchd", res["note"])
+
+    def test_one_still_running_is_opened(self):
+        with mock.patch("time.sleep"), \
+             mock.patch("subprocess.Popen", return_value=self._proc(None)):
+            res = OJ.open_setup({}, log=lambda *a: None)
+        self.assertIs(True, res["opened"])
+        self.assertNotIn("exited", res)
+
+    def test_what_it_printed_comes_back(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            # Popen writes to the handle open_setup opened; simulate by
+            # having poll() report a death and the file hold its words.
+            real_open = open
+
+            def fake_open(path, mode="r", *a, **k):
+                fh = real_open(path, mode, *a, **k)
+                if "w" in mode:
+                    fh.write(b"cannot open a window from here\n")
+                    fh.flush()
+                    fh.seek(0)
+                return fh
+            with mock.patch("time.sleep"), \
+                 mock.patch("builtins.open", side_effect=fake_open), \
+                 mock.patch("subprocess.Popen", return_value=self._proc(1)):
+                res = OJ.open_setup({}, log=lambda *a: None)
+        self.assertTrue(any("cannot open a window" in l
+                            for l in res.get("said") or []),
+                        "it has to hand back what the process said: %r"
+                        % res.get("said"))
+
+    def test_the_readout_prints_the_note_and_the_words(self):
+        import inspect
+        src = inspect.getsource(arm.main)
+        self.assertIn('"note"', src)
+        self.assertIn('res.get("said")', src)
