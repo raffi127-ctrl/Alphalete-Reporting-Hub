@@ -1,0 +1,73 @@
+import datetime as dt
+import unittest
+
+from automations.alphalete_production import watch as W
+
+TODAY = dt.date(2026, 12, 2)          # yesterday = Tue 12/1
+
+
+def _grid(ana_tue="2", bo_tue="1", ana_running="9", bo_mon="3"):
+    # cols: # | _ | name | running APPS | Campaign | MON Apps Int | TUES Apps Int
+    return [
+        ["#", "", "", "RUNNING", "Campaign", "MON", "", "TUES", ""],
+        ["", "", "", "", "", "30", "", "1", ""],
+        ["", "", "Name", "APPS", "", "Apps", "Int", "Apps", "Int"],
+        ["1", "", "Ana", ana_running, "Spectrum", "1", "0", ana_tue, "1"],
+        ["2", "", "Bo", "5", "Fiber", bo_mon, "0", bo_tue, "0"],
+        ["", "", "", "", "", "", "", "", ""],
+        ["", "", "TOTALS", "", "", "", "", "", ""],
+    ]
+
+
+class FingerprintTest(unittest.TestCase):
+    def fp(self, **kw):
+        return W.board_fingerprint(_grid(**kw), TODAY)
+
+    def test_yesterday_edit_changes_it(self):
+        self.assertNotEqual(self.fp(), self.fp(bo_tue="4"))     # highrollers
+
+    def test_spectrum_earlier_day_changes_it(self):
+        base = W.board_fingerprint(_grid(), TODAY)
+        g = _grid()
+        g[3][5] = "7"                                           # Ana (Spectrum) Monday
+        self.assertNotEqual(base, W.board_fingerprint(g, TODAY))
+
+    def test_running_total_does_not(self):
+        # the 5-min sweep adds TODAY's sales to running totals all day
+        self.assertEqual(self.fp(), self.fp(ana_running="12"))
+
+    def test_non_spectrum_earlier_day_does_not(self):
+        self.assertEqual(self.fp(), self.fp(bo_mon="8"))
+
+
+class DecideTest(unittest.TestCase):
+    def st(self, **kw):
+        return dict({"date": TODAY.isoformat(), "posted": "A", "reposts": 0,
+                     "pending": None}, **kw)
+
+    def test_no_post_today(self):
+        a, _ = W.decide({"date": "2026-12-01", "posted": "A"}, TODAY, "B")
+        self.assertTrue(a.startswith("none"))
+
+    def test_same(self):
+        a, _ = W.decide(self.st(), TODAY, "A")
+        self.assertTrue(a.startswith("none"))
+
+    def test_change_waits_one_tick_then_reposts(self):
+        a, s = W.decide(self.st(), TODAY, "B")
+        self.assertTrue(a.startswith("wait"))
+        a, _ = W.decide(s, TODAY, "B")
+        self.assertEqual(a, "repost")
+
+    def test_still_typing_keeps_waiting(self):
+        _, s = W.decide(self.st(), TODAY, "B")
+        a, _ = W.decide(s, TODAY, "C")
+        self.assertTrue(a.startswith("wait"))
+
+    def test_cap(self):
+        a, _ = W.decide(self.st(reposts=W.MAX_REPOSTS, pending="B"), TODAY, "B")
+        self.assertTrue(a.startswith("none"))
+
+
+if __name__ == "__main__":
+    unittest.main()

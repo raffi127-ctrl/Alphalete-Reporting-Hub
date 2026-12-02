@@ -16387,6 +16387,51 @@
     "type": "not_configured"
    }
   },
+  "alphalete_production_watch": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false = NOT in the 4am batch. Eve 2026-12-02: Raf updates the Spectrum numbers on the Sales Board after the 4am Alphalete Production post and was asking every day for a re-post of Highrollers + the Spectrum Sales Board. Every live alphalete_production post saves a fingerprint of the cells those two images show (output/alphalete_production/watch_state.json, so it MUST run on the same box as the 4am post: Lucy 1). The standalone com.alphalete.alphalete-production-watch LaunchAgent (every 15 min, 06:00-15:59, install via `lucy rerun install_alphalete_production_watch_agent`) compares; a change that holds two ticks runs `alphalete_production --new-thread --only highrollers spectrum_sales`, at most once a day. Present here so `lucy rerun alphalete_production_watch --dry-run` / `--preview-dm <id>` work.",
+   "machine": "Lucy 1",
+   "display_name": "Alphalete Production - re-post Highrollers + Spectrum on board update",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.alphalete_production.watch"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 45,
+   "verify": {
+    "type": "not_configured"
+   }
+  },
+  "install_alphalete_production_watch_agent": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false. Installs or refreshes the com.alphalete.alphalete-production-watch LaunchAgent (StartInterval 900, wrapper gates 06:00-15:59) on Lucy 1, the box that runs the 4am alphalete_production post. See alphalete_production_watch.",
+   "machine": "Lucy 1",
+   "display_name": "Install Alphalete Production re-post watcher (15-min)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "alphalete-production-watch"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   }
+  },
   "install_alphalete_lanes_agent": {
    "on_scheduler": false,
    "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Installs or refreshes the standalone com.alphalete.alphalete-lanes LaunchAgent (StartInterval 600, wrapper gates 06:00-21:59) on Lucy 4 (moved from Lucy 1 2026-10-19, Lucy 1 down; same box as the Salesboard Fixer). That agent runs automations.alphalete_sales_board.lanes --apply: re-points the 10 FILTER formulas on the Sales Board 'Lanes' tab to this week's / last week's 'Sales Board WE' tab and the row above TOTALS (Rafael + Maud 2026-09-24). install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",

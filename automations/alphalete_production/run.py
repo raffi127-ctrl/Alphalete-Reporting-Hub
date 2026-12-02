@@ -18,7 +18,7 @@ import json
 import os
 from pathlib import Path
 
-from automations.alphalete_production import capture, slack_post
+from automations.alphalete_production import capture, slack_post, watch
 from automations.alphalete_production.pages import sections_for
 from automations.shared import run_manifest
 
@@ -153,6 +153,12 @@ def main():
                                          "created": res.get("created")}, indent=2), flush=True)
         if not res.get("ok"):
             raise RuntimeError("slack post reported not ok: " + json.dumps(res)[:300])
+        # The channel now shows these numbers: baseline for watch.py, which
+        # re-posts Highrollers + Spectrum when Raf updates the board later.
+        # Only when BOTH images went out, or a `--only lanes` repair would
+        # hide a change nobody re-posted.
+        if set(watch.REPOST_IDS) <= {m.get("id") for m, _ in captures}:
+            watch.record_posted(_grid, today)
         if dropped:
             _alert_dropped(dropped, captures)      # thread is live but SHORT
         else:
