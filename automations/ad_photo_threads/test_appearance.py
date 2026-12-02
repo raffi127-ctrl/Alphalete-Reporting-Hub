@@ -114,13 +114,23 @@ class RunTests(Base):
         self.assertEqual((got["ok"], got["not_found"], got["warned"]), (1, 1, 0))
         self.assertEqual(cl.opened + cl.posts + cl.uploads, [])
 
-    def test_once_a_week_per_interviewer(self):
-        r = rep(cand("A", "Candela", "F1"))
+    def test_once_a_day_per_interviewer(self):
+        r = rep(cand("A", "Candela", "F1"), cand("B", "Candela", "F2"))
         self.go(r, {"Candela": BAD})
-        got, cl, calls = self.go(r, {"Candela": BAD}, day=D + dt.timedelta(days=3))
+        got, cl, calls = self.go(r, {"Candela": BAD})          # same day, new shot
         self.assertEqual((got["quiet"], got["warned"], calls), (1, 0, []))
-        got, _, _ = self.go(r, {"Candela": BAD}, day=D + dt.timedelta(days=7))
+        got, _, _ = self.go(r, {"Candela": BAD}, day=D + dt.timedelta(days=1))
         self.assertEqual(got["warned"], 1)
+
+    def test_new_uploads_get_checked_on_the_next_tick(self):
+        r = rep(cand("A", "Candela", "F1"))
+        got, _, calls = self.go(r, {"Candela": OK})
+        self.assertEqual(calls, ["Candela"])
+        got, _, calls = self.go(r, {"Candela": OK})            # nothing new
+        self.assertEqual((calls, got["interviewers"]), ([], 0))
+        r.candidates.append(cand("B", "Candela", "F2"))        # new screenshot
+        got, cl, calls = self.go(r, {"Candela": BAD})
+        self.assertEqual((calls, got["warned"]), (["Candela"], 1))
 
     def test_test_run_and_preview_set_no_lock(self):
         r = rep(cand("A", "Candela", "F1"))
@@ -143,14 +153,13 @@ class DueTests(Base):
             self.assertIsNone(appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 20, 0)))
             run.assert_not_called()
 
-    def test_once_per_evening_when_on(self):
-        with mock.patch.object(config, "APPEARANCE_OFFICES", {"t"}), \
-                mock.patch.object(appearance, "run", return_value={}) as run:
-            appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 17, 0))   # too early
-            appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 19, 0))
-            appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 19, 30))
-            appearance.if_due(OFFICE, dt.datetime(2026, 11, 29, 19, 0))   # Sunday
-            self.assertEqual(run.call_count, 1)
+    def test_every_tick_on_weekdays_when_on(self):
+        with mock.patch.object(config, "APPEARANCE_OFFICES", {"t"}),                 mock.patch.object(appearance, "run", return_value={}) as run:
+            appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 10, 0))
+            appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 10, 30))
+            appearance.if_due(OFFICE, dt.datetime(2026, 11, 29, 10, 0))   # Sunday
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_args[1]["to"], "live")
 
 
 if __name__ == "__main__":

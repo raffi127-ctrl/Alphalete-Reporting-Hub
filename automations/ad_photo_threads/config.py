@@ -280,8 +280,8 @@ def audit_on(key: str) -> bool:
 # offices: a set of office keys or "all".
 APPEARANCE_OFFICES: object = set()
 APPEARANCE_CHANNEL = "C0CNU2L4H98"   # #interviewers-compliance
-# The same interviewer is warned about at most once per this many days.
-APPEARANCE_QUIET_DAYS = 7
+# One warning per interviewer per day at most (Eve 12/2: daily cadence).
+APPEARANCE_QUIET_DAYS = 1
 
 
 def appearance_on(key: str) -> bool:

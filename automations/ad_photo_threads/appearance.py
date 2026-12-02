@@ -10,11 +10,12 @@ The criteria live in appearance_rules.md, plus the example pictures in
 appearance_refs/ (good_*.png / bad_*.png). Camila supplies them, and Lucy
 re-reads both on every run.
 
-- ONE screenshot per interviewer per day (the first one we have for them). The
-  same person looks the same all day, so one check is enough and keeps the cost
-  low. It uses the same model as the cropper (crop.MODEL).
-- A warning about the same interviewer goes out at most once per
-  APPEARANCE_QUIET_DAYS, so nobody gets the same message every evening.
+- When: every tick of the agent (every 30 min). As soon as the day's 1st
+  Rounds thread has screenshots, each interviewer's first unchecked one is
+  checked, and again whenever new ones are uploaded (Eve 12/2). Checked file
+  ids are kept per office per day in the state (`_appearance_seen`). The model
+  is the cropper's (crop.MODEL).
+- An interviewer gets at most one warning per APPEARANCE_QUIET_DAYS (1 = a day).
 - If the interviewer's tile can't be found (the label doesn't match, or their
   camera isn't on the shot), nothing is sent and the run log says so.
 - Off until config.APPEARANCE_OFFICES names an office (Eve's OK after
@@ -226,6 +227,21 @@ def first_shots(rep: collect.DayReport) -> Dict[str, dict]:
     return out
 
 
+def new_shots(rep: collect.DayReport, seen_ids) -> Dict[str, dict]:
+    """{interviewer: their first Slack file of the day NOT checked yet}. The
+    live run checks one new screenshot per interviewer per tick, so a fresh
+    upload to the 1st Rounds thread gets looked at on the next tick."""
+    out: Dict[str, dict] = {}
+    for c in rep.candidates:
+        k = c.interviewer.strip()
+        if not _norm(k) or any(_norm(k) == _norm(w) for w in out):
+            continue
+        f = next((i for i in c.images if i.get("id") not in seen_ids), None)
+        if f:
+            out[k] = f
+    return out
+
+
 def message(owner: str, interviewer: str, day: dt.date,
             problems: List[Tuple[str, str]], label: str = "") -> str:
     lines = [f":warning: *Heads up: interviewer professional look: {interviewer} "
@@ -289,7 +305,10 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
     counts = {"interviewers": 0, "checked": 0, "not_found": 0, "warned": 0,
               "quiet": 0, "ok": 0}
     where = thread = None
-    for who, f in first_shots(rep).items():
+    seen_key = f"{o['key']}|{day.isoformat()}"
+    seen = set(state.get("_appearance_seen", {}).get(seen_key, []))
+    shots = new_shots(rep, seen) if to == "live" else first_shots(rep)
+    for who, f in shots.items():
         counts["interviewers"] += 1
         if to == "live" and _quiet(state, o["key"], who, day):
             counts["quiet"] += 1
@@ -297,6 +316,13 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         data, _ = download(f)
         got = check(data, who, f.get("id", ""))
         counts["checked"] += 1
+        if to == "live":
+            state = post._load_state()
+            all_seen = state.setdefault("_appearance_seen", {})
+            for k in [k for k in all_seen if k.split("|")[-1] < (day - dt.timedelta(days=7)).isoformat()]:
+                del all_seen[k]
+            all_seen.setdefault(seen_key, []).append(f.get("id", ""))
+            post._save_state(state)
         if not got["found"]:
             counts["not_found"] += 1
             print(f"  appearance: {who!r} not found on {f.get('id', '')} "
@@ -333,28 +359,14 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
     return counts
 
 
-def _done(channel: str, day: dt.date) -> bool:
-    return day.isoformat() in post._load_state().get(channel, {}).get("appearance_done", [])
-
-
-def _mark_done(channel: str, day: dt.date) -> None:
-    state = post._load_state()
-    done = state.setdefault(channel, {}).setdefault("appearance_done", [])
-    done[:] = sorted(set(done) | {day.isoformat()})[-14:]
-    post._save_state(state)
-
-
 def if_due(o: dict, now: dt.datetime) -> Optional[Dict[str, object]]:
-    """The nightly tick: once per office per weekday, after AUDIT_AFTER on the
-    office's clock. Nothing (and no API cost) unless the office is on."""
+    """Every tick of the ad-photo-threads agent (every 30 min, Eve 12/2): as
+    soon as the day's 1st Rounds thread has screenshots, each interviewer's
+    newest unchecked one is checked, and again whenever new ones are uploaded.
+    An interviewer gets at most one warning a day (APPEARANCE_QUIET_DAYS).
+    Nothing (and no API cost) unless the office is on."""
     if not config.appearance_on(o["key"]):
         return None
-    day = now.date()
-    if day.weekday() not in config.POST_WEEKDAYS or \
-            (now.hour, now.minute) < config.AUDIT_AFTER:
+    if now.weekday() not in config.POST_WEEKDAYS:
         return None
-    if _done(o["live_channel"], day):
-        return None
-    got = run(o, day, to="live")
-    _mark_done(o["live_channel"], day)
-    return got
+    return run(o, now.date(), to="live")
