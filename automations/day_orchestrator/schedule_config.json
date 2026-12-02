@@ -21148,6 +21148,29 @@
    },
    "timeout_minutes": 150
   },
+  "lucy_say": {
+    "on_scheduler": false,
+    "_off_scheduler_note": "HAND-RUN ONLY: one Slack message posted AS LUCY (Carlos 2026-12-02: 'the slack message should come from you not me'). Group DM (--users U1,U2) or a channel (--channel C...), text inline or --text-b64 so line breaks survive the queue. Refuses on a machine whose token is not Lucy Reporting. `lucy rerun lucy_say -- --users ... --text-b64 ...`. Nothing scheduled, nothing delivered on its own.",
+    "display_name": "Say it as Lucy (one Slack message, by hand)",
+    "source_type": "none",
+    "data_sources": [],
+    "command": [
+      "automations.shared.lucy_say"
+    ],
+    "base_args": [],
+    "cadence": {
+      "weekdays": []
+    },
+    "priority": "P3",
+    "freshness_target": null,
+    "depends_on": [],
+    "verify": {
+      "type": "not_configured"
+    },
+    "close_on": "exit_zero",
+    "_close_on_note": "exit 0 only after chat.postMessage answered -- the send IS the delivery; a refused identity or a Slack error exits non-zero.",
+    "timeout_minutes": 5
+  },
   "verizon_inbox_probe": {
    "on_scheduler": false,
    "_off_scheduler_note": "READ-ONLY probe (Carlos 2026-11-15: 'there's got to be somewhere where we can see the customer's phone number before it hits the ARC file'): lists every Credico attachment in the Hub inbox for the office over the last 21 days, each xlsx's sheets + headers, and flags columns whose values look like phone numbers -- names and counts only -> control sheet tab 'VZ Inbox Probe'. Lucy 4: it has the Hub inbox login. `lucy rerun verizon_inbox_probe` (-- --days 45 for more).",
