@@ -279,7 +279,7 @@ def audit_on(key: str) -> bool:
 # the channel instead of the group DM). Criteria: appearance_rules.md + the
 # pictures in appearance_refs/ (Camila + Perla). On for the offices below
 # (a set of office keys or "all").
-APPEARANCE_OFFICES: object = {"rafael", "rafael_f2", "rafael_f3"}   # Eve 12/2: Raf first
+APPEARANCE_OFFICES: object = {"rafael", "rafael_f3"}   # Eve 12/2: Raf first (funnel 2 no longer exists, Camila 12/2)
 APPEARANCE_CHANNEL = "C0CNU2L4H98"   # #interviewers-compliance
 # Tagged ONCE, on the message that opens each office's thread -- never on the
 # warnings inside it (Eve 12/2).
