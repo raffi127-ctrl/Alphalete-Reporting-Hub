@@ -36,6 +36,7 @@ class FakeSlack:
 
     def chat_postMessage(self, **kw):
         self.posts.append(kw)
+        return {"ts": f"TS{len(self.posts)}"}
 
     def files_upload_v2(self, **kw):
         self.uploads.append(kw)
@@ -83,17 +84,29 @@ class ShotTests(unittest.TestCase):
 
 
 class RunTests(Base):
-    def test_warning_goes_to_the_five_with_the_tile(self):
-        got, cl, _ = self.go(rep(cand("A", "Candela", "F1")), {"Candela": BAD})
-        self.assertEqual(got["warned"], 1)
-        self.assertEqual(cl.opened, [",".join(config.APPEARANCE_TO)])
-        for u in ("U07R68ZGHT6", "U07FWSYP3NV", "U045Z8N0ZQC", "U04G5HJBGFN", "U088E2KJEV8"):
-            self.assertIn(u, cl.opened[0])
+    def test_warning_goes_in_the_office_thread_with_the_tile(self):
+        r = rep(cand("A", "Candela", "F1"), cand("B", "Perla", "F2"))
+        got, cl, _ = self.go(r, {"Candela": BAD, "Perla": BAD})
+        self.assertEqual(got["warned"], 2)
+        self.assertEqual(cl.opened, [])                       # no DM
+        self.assertEqual(len(cl.posts), 1)                    # one office thread
+        self.assertEqual(cl.posts[0]["channel"], config.APPEARANCE_CHANNEL)
+        self.assertIn("Test Office", cl.posts[0]["text"])
+        for u in cl.uploads:
+            self.assertEqual((u["channel"], u["thread_ts"]), (config.APPEARANCE_CHANNEL, "TS1"))
         text = cl.uploads[0]["initial_comment"]
+        self.assertIn("professional look: Candela (Test Office", text)
         self.assertIn("You may want to talk to *Candela* about their professional look", text)
         self.assertNotIn("appearance", text)
         self.assertIn("unmade bed", text)
         self.assertIn('Name on Zoom: "iPhone"', text)
+
+    def test_office_thread_is_reused_next_day(self):
+        r = rep(cand("A", "Candela", "F1"))
+        self.go(r, {"Candela": BAD}, to="test")
+        got, cl, _ = self.go(r, {"Candela": BAD}, to="test", day=D + dt.timedelta(days=1))
+        self.assertEqual(cl.posts, [])                        # no new parent
+        self.assertEqual(cl.uploads[0]["thread_ts"], "TS1")
 
     def test_all_ok_or_not_found_sends_nothing(self):
         r = rep(cand("A", "Candela", "F1"), cand("B", "Perla", "F2"))
@@ -109,11 +122,12 @@ class RunTests(Base):
         got, _, _ = self.go(r, {"Candela": BAD}, day=D + dt.timedelta(days=7))
         self.assertEqual(got["warned"], 1)
 
-    def test_preview_only_to_one_person_and_no_lock(self):
+    def test_test_run_and_preview_set_no_lock(self):
         r = rep(cand("A", "Candela", "F1"))
+        self.go(r, {"Candela": BAD}, to="test")
         got, cl, _ = self.go(r, {"Candela": BAD}, to="preview")
-        self.assertEqual(cl.opened, ["U07FWSYP3NV,U07R68ZGHT6,U088E2KJEV8"])   # Camila + Perla + Eve only
-        self.assertTrue(cl.uploads[0]["initial_comment"].startswith("[SAMPLE"))
+        self.assertEqual(len(cl.opened), 1)                   # --dm: a DM only
+        self.assertNotIn("thread_ts", cl.uploads[0])
         got, _, _ = self.go(r, {"Candela": BAD}, to="live")
         self.assertEqual(got["warned"], 1)
 

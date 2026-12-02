@@ -2,9 +2,9 @@
 
 Lucy looks at the interviewer on each day's 1st-round Zoom screenshots
 (background, name on Zoom, presentation, professional look). When something
-is off, a group DM goes to Perla, Camila, Rafael, Megan and Evelyn
-(config.APPEARANCE_TO): "you may want to talk to <interviewer> about their
-professional look" (Eve 12/1: not "appearance"), with what's off and the interviewer's own tile attached.
+is off, Lucy posts in #interviewers-compliance (config.APPEARANCE_CHANNEL),
+inside that office's own thread (Eve 12/2): "you may want to talk to
+<interviewer> about their professional look" (Eve 12/1: not "appearance"), with what's off and the interviewer's own tile attached.
 
 The criteria live in appearance_rules.md, plus the example pictures in
 appearance_refs/ (good_*.png / bad_*.png). Camila supplies them, and Lucy
@@ -18,8 +18,8 @@ re-reads both on every run.
 - If the interviewer's tile can't be found (the label doesn't match, or their
   camera isn't on the shot), nothing is sent and the run log says so.
 - Off until config.APPEARANCE_OFFICES names an office (Eve's OK after
-  Camila's parameters). Sample: `--appearance --test-dm` sends to Camila + Eve
-  (config.APPEARANCE_PREVIEW_TO) and ignores the once-a-week lock.
+  Camila's parameters). Test by hand: `--appearance --test-dm` posts in the
+  same channel/thread and ignores the once-a-week lock.
 
 Python 3.9-safe (runs on the mini).
 """
@@ -249,13 +249,36 @@ def _quiet(state: dict, office: str, who: str, day: dt.date) -> bool:
     return bool(last and (day - last).days < config.APPEARANCE_QUIET_DAYS)
 
 
+def _office_ids(o: dict) -> str:
+    return ", ".join(s["office_id"] for s in o.get("sources", []) if s.get("office_id"))
+
+
+def _thread(cl, o: dict) -> str:
+    """The office's thread in #interviewers-compliance: made once, then every
+    warning for that office goes inside it (Eve 12/2)."""
+    state = post._load_state()
+    threads = state.setdefault("_appearance_threads", {})
+    if o["key"] in threads:
+        return threads[o["key"]]
+    ids = _office_ids(o)
+    head = (f":office: *{o['owner']}" + (f" - {ids}" if ids else "")
+            + "* - interviewer professional look")
+    ts = cl.chat_postMessage(channel=config.APPEARANCE_CHANNEL, text=head,
+                             unfurl_links=False)["ts"]
+    state = post._load_state()
+    state.setdefault("_appearance_threads", {})[o["key"]] = ts
+    post._save_state(state)
+    return ts
+
+
 def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         rep: Optional[collect.DayReport] = None, check=None,
         download=None, preview_to: Optional[List[str]] = None) -> Dict[str, object]:
     """Check `day` for office `o`. to=None: print only (dry run).
-    to="preview": the sample, a group DM to `preview_to` (default
-    config.APPEARANCE_PREVIEW_TO = Camila + Eve), no once-a-week lock.
-    to="live": the group DM to config.APPEARANCE_TO."""
+    to="live": into the office's thread in #interviewers-compliance
+    (config.APPEARANCE_CHANNEL), and the once-a-week lock is set.
+    to="test": same place, no lock (a test run by hand).
+    to="preview": a DM to `preview_to` only, no lock."""
     check = check or check_shot
     if download is None:
         from automations.sara_down.run import _download_image as download
@@ -265,7 +288,7 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
     state = post._load_state()
     counts = {"interviewers": 0, "checked": 0, "not_found": 0, "warned": 0,
               "quiet": 0, "ok": 0}
-    where = None
+    where = thread = None
     for who, f in first_shots(rep).items():
         counts["interviewers"] += 1
         if to == "live" and _quiet(state, o["key"], who, day):
@@ -289,16 +312,18 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         if not to:
             continue
         if where is None:
-            users = list(preview_to or config.APPEARANCE_PREVIEW_TO) if to == "preview" else list(config.APPEARANCE_TO)
-            where = cl.conversations_open(users=",".join(users))["channel"]["id"]
-        if to == "preview":
-            text = "[SAMPLE – only Camila, Perla and Evelyn see this] " + text
+            if to == "preview":
+                where = cl.conversations_open(
+                    users=",".join(preview_to or []))["channel"]["id"]
+            else:
+                where, thread = config.APPEARANCE_CHANNEL, _thread(cl, o)
+        extra = {"thread_ts": thread} if thread else {}
         if got.get("tile"):
             post.upload_with_retry(cl, channel=where, initial_comment=text,
                                    file_uploads=[{"content": got["tile"],
-                                                  "filename": f"{who}.png"}])
+                                                  "filename": f"{who}.png"}], **extra)
         else:
-            cl.chat_postMessage(channel=where, text=text, unfurl_links=False)
+            cl.chat_postMessage(channel=where, text=text, unfurl_links=False, **extra)
         counts["warned"] += 1
         if to == "live":
             state = post._load_state()

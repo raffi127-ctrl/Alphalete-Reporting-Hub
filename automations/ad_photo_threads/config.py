@@ -273,20 +273,13 @@ def audit_on(key: str) -> bool:
 
 # Interviewer appearance check (Megan 12/1, see appearance.py): Lucy looks at
 # the interviewer on the day's 1st-round screenshots and, if something is off,
-# group-DMs these five "you may want to talk to this interviewer about their
-# professional look". The criteria are in appearance_rules.md (Camila). OFF until Eve
-# turns it on after Camila's parameters: a set of office keys or "all".
+# posts "you may want to talk to <interviewer> about their professional look"
+# with their tile in #interviewers-compliance, one thread per office (Eve 12/2:
+# the channel instead of the group DM). Criteria: appearance_rules.md + the
+# pictures in appearance_refs/ (Camila + Perla). OFF until Eve picks the
+# offices: a set of office keys or "all".
 APPEARANCE_OFFICES: object = set()
-APPEARANCE_TO: list = [
-    "U07R68ZGHT6",   # Perla Falabella
-    "U07FWSYP3NV",   # Camila Hornos Kraschinsky
-    "U045Z8N0ZQC",   # Rafael Hidalgo
-    "U04G5HJBGFN",   # Megan Hines
-    "U088E2KJEV8",   # Evelyn Sobrino
-]
-# The sample (preview) before it goes live: Camila + Perla + Eve (Eve 12/2).
-APPEARANCE_PREVIEW_TO: list = ["U07FWSYP3NV", "U07R68ZGHT6",
-                               "U088E2KJEV8"]   # Camila, Perla, Evelyn
+APPEARANCE_CHANNEL = "C0CNU2L4H98"   # #interviewers-compliance
 # The same interviewer is warned about at most once per this many days.
 APPEARANCE_QUIET_DAYS = 7
 

@@ -45,7 +45,7 @@
     python -m automations.ad_photo_threads.run --office aya --audit --date 2026-10-22
     python -m automations.ad_photo_threads.run --office aya --audit --dm U088E2KJEV8   # Eve preview
     # Megan 12/1: interviewer appearance check (prints; --dm = preview to one person)
-    python -m automations.ad_photo_threads.run --office rafael --appearance --date 2026-11-30 --test-dm   # sample to Camila + Perla + Eve
+    python -m automations.ad_photo_threads.run --office rafael --appearance --date 2026-11-30 --test-dm   # test into #interviewers-compliance
     # + write it into a tab of his All in One (the nightly does 'Ad Scorecard'):
     python -m automations.ad_photo_threads.run --office rafael --scorecard --sheet-tab "Ad Scorecard"
 
@@ -559,8 +559,8 @@ def main(argv=None) -> int:
                            "prints what's missing; with --dm / --channel posts it.")
     mode.add_argument("--appearance", action="store_true",
                       help="Megan 12/1: interviewer appearance check for --office on "
-                           "--date (appearance.py). Prints only; --test-dm sends the sample "
-                           "to Camila + Perla + Evelyn; --dm USER(S) to whoever you name.")
+                           "--date (appearance.py). Prints only; --test-dm posts it in "
+                           "#interviewers-compliance (office thread); --dm USER(S) to whoever you name.")
     mode.add_argument("--appstream-ads", action="store_true",
                       help="Look up, on AppStream, the ad each blank-title 1st round "
                            "of --office applied to (appstream_ads.py). Prints only; "
@@ -737,7 +737,7 @@ def main(argv=None) -> int:
     if a.appearance:
         from automations.ad_photo_threads import appearance
         o = config.office(a.office or "rafael")
-        print(appearance.run(o, day, to="preview" if (a.dm or a.test_dm) else None,
+        print(appearance.run(o, day, to="preview" if a.dm else ("test" if a.test_dm else None),
                              preview_to=a.dm.split(",") if a.dm else None))
         return 0
     if a.scorecard:
