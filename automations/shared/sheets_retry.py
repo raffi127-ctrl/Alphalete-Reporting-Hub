@@ -88,8 +88,27 @@ def open_sheet(client, sheet_id: str, *, tries: int = _TRIES,
             last = e
             if attempt == tries - 1 or not is_retryable(e):
                 raise
+            say_waiting(status_code(e), base_delay * (2 ** attempt), client.open_by_key,
+                        attempt + 1, tries)
             sleeper(base_delay * (2 ** attempt))
     raise last                                        # pragma: no cover
+
+
+def say_waiting(status, wait: float, fn=None, attempt: int = 0,
+                attempts: int = 0) -> None:
+    """One line on stderr each time Google makes a job wait (lucy-cleanup,
+    2026-12-02). The waits were silent, so a run that spent minutes on them
+    looked like slow work. A run log now shows them, and grepping
+    'Google Sheets' counts them. stderr, not stdout: some callers print
+    JSON on stdout for a parent to parse. Never raises."""
+    try:
+        import sys
+        why = "too many requests" if status == 429 else "Google error {}".format(status)
+        what = getattr(fn, "__name__", "") or "call"
+        print("⏳ Google Sheets: {} — waiting {:.0f}s ({}, try {}/{})".format(
+            why, wait, what, attempt, attempts), file=sys.stderr, flush=True)
+    except Exception:                                 # noqa: BLE001
+        pass
 
 
 def call(fn: Callable, *args, tries: int = _TRIES,
@@ -116,5 +135,7 @@ def call(fn: Callable, *args, tries: int = _TRIES,
             last = e
             if attempt == tries - 1 or not is_retryable(e):
                 raise
+            say_waiting(status_code(e), base_delay * (2 ** attempt), fn,
+                        attempt + 1, tries)
             sleeper(base_delay * (2 ** attempt))
     raise last                                        # pragma: no cover

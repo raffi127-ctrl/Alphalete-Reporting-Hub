@@ -37,13 +37,28 @@ def _retry(fn, *args, attempts: int = 6, base_delay: float = 1.5, **kwargs):
             if status == 429 and i < attempts - 1:
                 # Wait at least 30s for quota window to reset
                 wait = max(30, base_delay * (2 ** i)) + random.uniform(0, 5)
+                _say_waiting(status, wait, fn, i + 1, attempts)
                 time.sleep(wait)
                 continue
             if status and 500 <= status < 600 and i < attempts - 1:
                 wait = base_delay * (2 ** i) + random.uniform(0, 0.5)
+                _say_waiting(status, wait, fn, i + 1, attempts)
                 time.sleep(wait)
                 continue
             raise
+
+
+def _say_waiting(status, wait: float, fn, attempt: int, attempts: int) -> None:
+    """One line on stderr per Google wait, so a run log shows where its minutes
+    went (lucy-cleanup, 2026-12-02: ABP % took 13s for some offices and 80s or
+    210s for others, with nothing in the log; these 30s+ quota waits were the
+    whole difference). stderr, not stdout: some callers print JSON on stdout
+    for a parent to parse. Never raises."""
+    try:
+        from automations.shared.sheets_retry import say_waiting
+        say_waiting(status, wait, fn, attempt, attempts)
+    except Exception:                                 # noqa: BLE001
+        pass
 
 # Sheet ID resolution order:
 #   1. RECRUITING_REPORT_SHEET_ID env var (for ad-hoc overrides)
