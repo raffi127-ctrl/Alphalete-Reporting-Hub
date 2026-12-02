@@ -49,13 +49,39 @@ def capture_rqst(page) -> str:
     m = re.search(r"rqst=([A-Za-z0-9_\-]+)", page.url or "")
     if m:
         return m.group(1)
-    page.goto("https://v2.ownerville.com/", wait_until="networkidle", timeout=25000)
-    m = re.search(r"rqst=([A-Za-z0-9_\-]+)", page.url or "")
-    if not m:
-        raise RuntimeError(
-            "No rqst token on v2.ownerville.com — the OwnerVille session isn't "
-            "live. Re-export .ownerville_storage_state.json on this machine.")
-    return m.group(1)
+    # `domcontentloaded`, NOT `networkidle`. OWNERVILLE NEVER GOES IDLE: it
+    # holds a background connection open, which every other OwnerVille `goto`
+    # in this repo already accounts for -- `tableau_patchright` uses
+    # domcontentloaded at all five of its OwnerVille navigations, and
+    # `obcl_ov_sweep.ov_table` says the reason in a comment. This one asked for
+    # idle and so timed out at 25s on an office box every time the token was
+    # not already in the URL, which is every first read of a pass:
+    #
+    #     TimeoutError: Page.goto: Timeout 25000ms exceeded.
+    #       - navigating to "https://v2.ownerville.com/", waiting until "networkidle"
+    #
+    # It read as "OwnerVille is down" on Raf's Mac on 2026-12-02 and it was
+    # not: the page had loaded and minted the token, and we were waiting for a
+    # socket that will never close.
+    #
+    # ALL THIS CALL WANTS IS THE URL. The root bounces to a Welcome page
+    # carrying a fresh rqst, and the bounce is finished by the time the final
+    # document fires DOMContentLoaded. The poll is for the rare case where the
+    # redirect is still in flight -- cheap, and it costs a second rather than
+    # a whole step.
+    page.goto("https://v2.ownerville.com/", wait_until="domcontentloaded",
+              timeout=25000)
+    for _ in range(20):
+        m = re.search(r"rqst=([A-Za-z0-9_\-]+)", page.url or "")
+        if m:
+            return m.group(1)
+        try:
+            page.wait_for_timeout(500)
+        except Exception:       # noqa: BLE001 -- a closed page is the raise below
+            break
+    raise RuntimeError(
+        "No rqst token on v2.ownerville.com — the OwnerVille session isn't "
+        "live. Re-export .ownerville_storage_state.json on this machine.")
 
 
 # --- campaign-aware URL building + verification -------------------------------
