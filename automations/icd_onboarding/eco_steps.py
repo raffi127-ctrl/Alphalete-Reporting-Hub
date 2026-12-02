@@ -235,7 +235,36 @@ def appstream_here(log=print):
         # console answers every office select with a timeout, which reads as a
         # broken office instead of an expired login (applicantstream.session
         # checks the same thing, for the same reason).
-        if page.locator("#searchMC").count() == 0:
+        # SAY WHAT THE BROWSER WAS DOING WHEN IT WENT, not just that it went.
+        # This check answered "Target page, context or browser has been closed"
+        # five times on Raf's box while a probe showed Chrome alive with the
+        # right page open, and every theory about WHO closed it -- the two
+        # steps sharing a session, a dead browser, the scheduled pass racing
+        # this one -- was wrong. A caller cannot tell a closed page from a
+        # closed context from a closed browser, and the difference is the
+        # whole diagnosis, so it is read off the objects at the moment it
+        # fails rather than guessed afterwards.
+        try:
+            gone = page.locator("#searchMC").count() == 0
+        except Exception as e:          # noqa: BLE001
+            state = []
+            for what, obj in (("page", page), ("context", ctx),
+                              ("browser", browser)):
+                try:
+                    if what == "page":
+                        state.append("page closed=%s url=%s"
+                                     % (obj.is_closed(), (obj.url or "")[:80]))
+                    elif what == "context":
+                        state.append("context pages=%d" % len(obj.pages))
+                    else:
+                        state.append("browser connected=%s contexts=%d"
+                                     % (obj.is_connected(), len(obj.contexts)))
+                except Exception as e2:  # noqa: BLE001
+                    state.append("%s unreadable (%s)" % (what, type(e2).__name__))
+            raise RuntimeError(
+                "ApplicantStream went away mid-read (%s). At that moment: %s"
+                % (type(e).__name__, "; ".join(state))) from None
+        if gone:
             raise RuntimeError(
                 "this computer's ApplicantStream session has gone -- the "
                 "console came back without the office switcher, so no office "
