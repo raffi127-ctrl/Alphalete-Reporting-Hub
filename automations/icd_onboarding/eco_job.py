@@ -183,6 +183,31 @@ def _take_lock() -> None:
     p.write_text("%.0f" % time.time(), encoding="utf-8")
 
 
+def _drop_lock() -> None:
+    try:
+        lock_path().unlink()
+    except OSError:
+        pass
+
+
+# PUBLIC, FOR ANYTHING ELSE THAT DRIVES THIS BOX'S CHROME. The on-demand pass
+# (`icd_alerts.office_jobs`) runs in its own process, and two processes on the
+# one ApplicantStream Chrome close each other's pages -- `_connect` keeps
+# `pages[0]` and closes the rest, so the loser gets TargetClosedError on a
+# browser that is perfectly healthy. Named rather than reaching for the
+# underscores from outside.
+def board_lock_held(now: Optional[float] = None) -> bool:
+    return _lock_held(now)
+
+
+def take_board_lock() -> None:
+    _take_lock()
+
+
+def drop_board_lock() -> None:
+    _drop_lock()
+
+
 def offices() -> list:
     """The offices this machine works.
 

@@ -302,20 +302,55 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             week = (_dt.date.fromisoformat(str(payload["week"]))
                     if payload.get("week") else _dt.date.today())
             week = week_start_of(week)
+            # NEVER BESIDE THE SCHEDULED PASS. Both drive the ONE Chrome
+            # this box keeps for ApplicantStream, and `resume_push._connect`
+            # closes every tab but the first -- so whichever connects second
+            # closes the other's page out from under it:
+            #
+            #   TargetClosedError: Locator.count: Target page, context or
+            #   browser has been closed
+            #
+            # That is what the seed and the no-shows walk kept answering while
+            # Chrome was demonstrably alive and signed in (Raf's box,
+            # 2026-12-01: one page open, applicantstream.com, a live rqst
+            # session). Not a dead browser and not the two steps closing each
+            # other's session -- a second PROCESS, the scheduled pass that
+            # `maybe_run` starts on an agent tick, which this box has been
+            # armed for since this evening.
+            #
+            # The lock the scheduled pass already takes is the answer; this
+            # waits for its turn rather than racing it, and SAYS SO instead of
+            # returning a browser error that reads like a broken step.
+            if EJ.board_lock_held():
+                res = {"status": "error", "busy": True,
+                       "error": "this box is running its scheduled board pass "
+                                "right now -- both would drive the same Chrome "
+                                "and close each other's page. Ask again in a "
+                                "few minutes."}
+                res["mode"] = "live" if live else "dry"
+                return res
+            EJ.take_board_lock()
             out: Dict = {}
-            # One ApplicantStream session for the whole pass, the same as the
-            # scheduled one -- see sessions.hold_appstream.
-            from automations.icd_onboarding import sessions as SES
-            with SES.hold_appstream(office_key, log=log):
-                for name, fn in ES.STEPS:
-                    if name not in run:
-                        continue
-                    try:
-                        out[name] = {"wrote": int(fn(
-                            office_key, week, dry_run=not live, log=log) or 0)}
-                    except Exception as e:  # noqa: BLE001 -- said, never swallowed
-                        out[name] = {"error": "%s: %s" % (type(e).__name__,
-                                                          str(e)[:160])}
+            # try/finally, not a line at the end: a pass that raises must not
+            # leave the lock held. It goes stale on its own after
+            # STALE_LOCK_MINUTES, but that is a floor, not a plan -- it would
+            # block the scheduled pass until then.
+            try:
+                # One ApplicantStream session for the whole pass, the same
+                # as the scheduled one -- see sessions.hold_appstream.
+                from automations.icd_onboarding import sessions as SES
+                with SES.hold_appstream(office_key, log=log):
+                    for name, fn in ES.STEPS:
+                        if name not in run:
+                            continue
+                        try:
+                            out[name] = {"wrote": int(fn(
+                                office_key, week, dry_run=not live, log=log) or 0)}
+                        except Exception as e:  # noqa: BLE001 -- said, never swallowed
+                            out[name] = {"error": "%s: %s" % (type(e).__name__,
+                                                              str(e)[:160])}
+            finally:
+                EJ.drop_board_lock()    # the scheduled pass may have its turn
             res = {"status": "ok" if out else "error", "steps": out,
                    "week": week.isoformat(), "ran": run}
             if refused:
