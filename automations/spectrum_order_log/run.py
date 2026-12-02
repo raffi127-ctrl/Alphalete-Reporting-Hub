@@ -60,6 +60,12 @@ COLUMNS = [
     ("Sale Week", "Sale Week"),
 ]
 
+# SCI renames Tableau fields now and then. A known new name for the same
+# column is read in its place instead of killing the run. 12/02/2026: 'Gig+ Ind'
+# (true/false) became 'Gig+ Type' -- the Spectrum log dropped out of the
+# morning Metrics thread over it.
+COLUMN_ALIASES = {"Gig+ Ind": ("Gig+ Type",)}
+
 # Same colors as the AT&T log (uploaded.order_log.STATUS_COLORS).
 STATUS_FILL = {"installed": "57BB8A", "pending": "FFD666", "canceled": "E67C73",
                "cancelled": "E67C73"}
@@ -223,10 +229,17 @@ def pull(today: "dt.date | None" = None) -> "tuple[list[str], list[list]]":
 
 # ------------------------------------------------------------------ shape
 def shape(fields: list, rows: list) -> "list[dict]":
-    missing = [f for f, _ in COLUMNS if f not in fields]
+    at = {f: i for i, f in enumerate(fields)}
+    for f, _ in COLUMNS:
+        if f not in at:
+            alt = next((a for a in COLUMN_ALIASES.get(f, ()) if a in at), None)
+            if alt:
+                print(f"  column '{f}' is now '{alt}' in Tableau -- reading that",
+                      flush=True)
+                at[f] = at[alt]
+    missing = [f for f, _ in COLUMNS if f not in at]
     if missing:
         raise RuntimeError(f"Order Log Raw lost column(s) {missing}; has {fields}")
-    at = {f: i for i, f in enumerate(fields)}
     out = []
     for r in rows:
         rec = {h: r[at[f]] for f, h in COLUMNS}

@@ -40,5 +40,21 @@ class EmptyWeek(unittest.TestCase):
             self.assertIsNone(run._table_from(["body"]))
 
 
+
+class GigRenameTest(unittest.TestCase):
+    def test_gig_type_read_in_place_of_gig_ind(self):
+        fields = [f for f, _ in run.COLUMNS]
+        fields[fields.index("Gig+ Ind")] = "Gig+ Type"
+        fields.append("Blank")
+        row = ["x"] * len(fields)
+        row[fields.index("Gig+ Type")] = "Gig+ 1G"
+        out = run.shape(fields, [row])
+        self.assertEqual(out[0]["Gig+"], "Gig+ 1G")
+
+    def test_truly_missing_column_still_fails(self):
+        fields = [f for f, _ in run.COLUMNS if f != "Gig+ Ind"]
+        with self.assertRaises(RuntimeError):
+            run.shape(fields, [])
+
 if __name__ == "__main__":
     unittest.main()
