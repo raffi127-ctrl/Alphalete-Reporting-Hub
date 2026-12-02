@@ -244,10 +244,8 @@ def new_shots(rep: collect.DayReport, seen_ids) -> Dict[str, dict]:
 
 def block(day: dt.date, flagged: List[Tuple[str, dict]], ok: List[str],
           check_no: int = 1) -> str:
-    """One message per day per check, like the Indeed ad threads (Eve 12/2):
-    the day in bold, how many to talk to, then each interviewer numbered with
-    what's off as quotes underneath; their photos ride on the same message in
-    the same order. Only the alerts: who looked fine is not listed (Eve 12/2)."""
+    """The day header of each check (Eve 12/2): ruled date + how many to talk
+    to. Each interviewer follows as its own message (item()). Only alerts."""
     rule = "━━━━━━━━━━━━━━━━━━━━"
     head = f":calendar: *{day.strftime('%A').upper()} {day.month}/{day.day}*"
     if check_no > 1:
@@ -256,21 +254,25 @@ def block(day: dt.date, flagged: List[Tuple[str, dict]], ok: List[str],
     lines = [rule, head, rule,
              f":warning: {n} interviewer{'s' if n != 1 else ''} to talk to "
              "about their professional look", ""]
-    for i, (who, got) in enumerate(flagged, 1):
-        label = got.get("label_seen", "")
-        line = f"*{i}. {who}*"
-        if label and _norm(label) != _norm(who):
-            line += f"  ·  _Zoom name: \"{label}\"_"
-        lines.append(line)
-        lines += [f"> *{item}:* {reason}" for item, reason in got["problems"]]
-        lines.append("")
     return "\n".join(lines).rstrip()
+
+
+def item(i: int, who: str, got: dict, day: dt.date) -> str:
+    """One interviewer = one message under the day header, with ONLY their
+    photo, so the picture sits right under its text (Eve 12/2: two photos
+    side by side were hard to follow)."""
+    label = got.get("label_seen", "")
+    line = f"*{i}. {who}*  ·  _{day.month}/{day.day}_"
+    if label and _norm(label) != _norm(who):
+        line += f"  ·  _Zoom name: \"{label}\"_"
+    return "\n".join([line] + [f"> *{k}:* {r}" for k, r in got["problems"]])
 
 
 def message(owner: str, interviewer: str, day: dt.date,
             problems: List[Tuple[str, str]], label: str = "") -> str:
     """One interviewer alone (the --dm preview and the logs)."""
-    return block(day, [(interviewer, {"problems": problems, "label_seen": label})], [])
+    got = {"problems": problems, "label_seen": label}
+    return block(day, [(interviewer, got)], []) + "\n" + item(1, interviewer, got, day)
 
 
 # ---- once a week per interviewer --------------------------------------------
@@ -371,7 +373,7 @@ def redo_day(o: dict, day: dt.date, cl=None) -> int:
     me = cl.auth_test()["user_id"]
     md = f"{day.month}/{day.day}"
     marks = (f"*{day:%A} {md}*", f"{day.strftime('%A').upper()} {md}*",
-             f"({o['owner']}, {md})")
+             f"({o['owner']}, {md})", f"·  _{md}_")
     gone, cursor = 0, None
     while True:
         page = cl.conversations_replies(channel=config.APPEARANCE_CHANNEL, ts=thread,
@@ -455,13 +457,16 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         where, thread = config.APPEARANCE_CHANNEL, _thread(cl, o, day)
         n = _check_no(thread, day)
     extra = {"thread_ts": thread} if thread else {}
-    text = block(day, flagged, ok_names, n)
-    tiles = [{"content": g["tile"], "filename": f"{w}.png"} for w, g in flagged if g.get("tile")]
-    if tiles:
-        post.upload_with_retry(cl, channel=where, initial_comment=text,
-                               file_uploads=tiles, **extra)
-    else:
-        cl.chat_postMessage(channel=where, text=text, unfurl_links=False, **extra)
+    cl.chat_postMessage(channel=where, text=block(day, flagged, ok_names, n),
+                        unfurl_links=False, **extra)
+    for i, (w, g) in enumerate(flagged, 1):
+        text = item(i, w, g, day)
+        if g.get("tile"):
+            post.upload_with_retry(cl, channel=where, initial_comment=text,
+                                   file_uploads=[{"content": g["tile"],
+                                                  "filename": f"{w}.png"}], **extra)
+        else:
+            cl.chat_postMessage(channel=where, text=text, unfurl_links=False, **extra)
     for who, _ in flagged:
         if thread:
             _mark_posted(o, who, day)

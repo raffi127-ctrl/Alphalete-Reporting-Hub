@@ -96,38 +96,38 @@ class RunTests(Base):
         got, cl, _ = self.go(r, {"Candela": BAD, "Perla": bad2, "Ana": OK})
         self.assertEqual(got["warned"], 2)
         self.assertEqual(cl.opened, [])                       # no DM
-        self.assertEqual(len(cl.posts), 1)                    # only the week thread
+        self.assertEqual(len(cl.posts), 2)                    # week thread + day header
         self.assertEqual(cl.posts[0]["channel"], config.APPEARANCE_CHANNEL)
         self.assertIn("Test Office", cl.posts[0]["text"])
         self.assertIn("WE 12.6", cl.posts[0]["text"])        # week of Mon 11/30
         self.assertIn("<@U07R68ZGHT6> <@U07FWSYP3NV>", cl.posts[0]["text"])   # Perla, Camila
-        self.assertEqual(len(cl.uploads), 1)                  # ONE block for the day
-        u = cl.uploads[0]
-        self.assertEqual((u["channel"], u["thread_ts"]), (config.APPEARANCE_CHANNEL, "TS1"))
-        self.assertEqual([f["filename"] for f in u["file_uploads"]], ["Candela.png", "Perla.png"])
-        text = u["initial_comment"]
-        self.assertNotIn("<@", text)                          # tags only on the opener
-        self.assertIn("━━", text)
-        self.assertIn("MONDAY 11/30", text)
-        self.assertIn("2 interviewers to talk to about their professional look", text)
+        head = cl.posts[1]
+        self.assertEqual(head["thread_ts"], "TS1")
+        self.assertIn("MONDAY 11/30", head["text"])
+        self.assertIn("2 interviewers to talk to about their professional look", head["text"])
+        self.assertNotIn("<@", head["text"])
+        self.assertEqual(len(cl.uploads), 2)                  # one photo per message
+        for u, who in zip(cl.uploads, ("Candela", "Perla")):
+            self.assertEqual((u["channel"], u["thread_ts"]), (config.APPEARANCE_CHANNEL, "TS1"))
+            self.assertEqual([f["filename"] for f in u["file_uploads"]], [f"{who}.png"])
+        text = cl.uploads[0]["initial_comment"]
         self.assertIn("*1. Candela*", text)
-        self.assertIn("*2. Perla*", text)
+        self.assertIn("*2. Perla*", cl.uploads[1]["initial_comment"])
         self.assertIn("unmade bed", text)
         self.assertIn('Zoom name: "iPhone"', text)
-        self.assertNotIn("Ana", text)                         # only the alerts
+        self.assertNotIn("Ana", head["text"] + text)          # only the alerts
         self.assertNotIn("appearance", text)
 
     def test_same_week_thread_second_check_new_week_new_thread(self):
         r = rep(cand("A", "Candela", "F1"))
         self.go(r, {"Candela": BAD}, to="test")
         got, cl, _ = self.go(r, {"Candela": BAD}, to="test", day=D + dt.timedelta(days=1))
-        self.assertEqual(cl.posts, [])                        # same week: no new thread
-        self.assertEqual(cl.uploads[0]["thread_ts"], "TS1")
-        self.assertIn("TUESDAY 12/1", cl.uploads[0]["initial_comment"])
-        self.assertNotIn("update", cl.uploads[0]["initial_comment"])
+        self.assertEqual([p.get("thread_ts") for p in cl.posts], ["TS1"])   # header only
+        self.assertIn("TUESDAY 12/1", cl.posts[0]["text"])
+        self.assertNotIn("update", cl.posts[0]["text"])
         r.candidates.append(cand("B", "Ana", "F2"))
         got, cl, _ = self.go(r, {"Candela": BAD, "Ana": BAD}, to="test", day=D + dt.timedelta(days=1))
-        self.assertIn("update 2", cl.uploads[0]["initial_comment"])   # 2nd check that day
+        self.assertIn("update 2", cl.posts[0]["text"])                 # 2nd check that day
         got, cl, _ = self.go(r, {"Candela": BAD, "Ana": BAD}, to="test", day=D + dt.timedelta(days=7))
         self.assertNotIn("thread_ts", cl.posts[0])                    # new week's thread
         self.assertIn("WE 12.13", cl.posts[0]["text"])
