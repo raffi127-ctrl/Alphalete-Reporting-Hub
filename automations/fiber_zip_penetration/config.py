@@ -49,8 +49,8 @@ BLOCKS: List[Dict] = [
      "tab": "Line Up "},                               # Sales Board - Haytham Nagi (Raf 11/30)
     {"owner": "Hasan Salame", "sheet": "1RAP45UzEUeU51qJIT4a3GyBzrylQ0gFfbSDs0WUMfjA",
      "tab": "Line Up ", "new_owner": True},            # Sales Board - Hasan Salame (Raf 11/30)
-    {"owner": "Cyrus Wade", "sheet": "1boVLrvhqKVFHgUdGeQWTSFywlLSAoHh0X8b-MT1ZCrA",
-     "tab_regex": r"^\s*\d{1,2}\.\d{1,2}\s*Line\s*up\s*$"},
+    {"owner": "Cyrus Wade", "sheet": "1v7UeU6PyIuSbPe89jMgKf0eKLREw3meFSQrDdZQvpJY",
+     "tab": "Line Up "},                               # Sales Board - Cyrus Wade (new template, 12/2)
     {"owner": "Kash Rai", "sheet": "1deXnrN1uHmiSD_P31qjCuS60-kKRlZ7vv7-SOlvyYk8",
      "tab": "Territory Line Up"},                      # All In One - Kash
     {"owner": "Aya Al-Khafaji", "sheet": "1t8dCKc5NX6zkBPzRFzD5hWFL3d8ll27XoMgY2PoRALE",
