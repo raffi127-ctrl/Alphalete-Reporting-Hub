@@ -128,8 +128,10 @@ ST_OMAR=$?
 # One after another, never together: all of these drive this machine's one
 # AppStream console. Each has its own Hub status and its own failure alert.
 MEGAN_DM="U04G5HJBGFN"
+# Algemar is OUT of Megan's DM (2026-12-02: "this post should be going to Al's
+# channel C0CFLK9MK4H") -- no --channel, so it posts in offices.py's `channel`.
 run_one daily_update_algemar "Algemar Daily Update Post" algemar-daily-update-post \
-    --office algemar --post --channel "$MEGAN_DM"
+    --office algemar --post
 ST_ALGEMAR=$?
 run_one daily_update_cyrus "Cyrus Daily Update Post" cyrus-daily-update-post \
     --office cyrus --post --channel "$MEGAN_DM"

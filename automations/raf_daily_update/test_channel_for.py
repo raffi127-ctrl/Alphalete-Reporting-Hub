@@ -33,10 +33,19 @@ def test_an_office_that_has_not_answered_keeps_the_table(monkeypatch):
 
 
 def test_an_office_with_neither_has_no_channel(monkeypatch):
-    """algemar, cyrus and vincent today: nothing in the table, nothing
-    answered. The run refuses to --post rather than inventing a room."""
+    """cyrus and vincent today: nothing in the table, nothing answered.
+    The run refuses to --post rather than inventing a room."""
     _sheet(monkeypatch, [])
-    assert OFF.channel_for(OFF.get("algemar"), log=lambda *a: None) == ""
+    assert OFF.channel_for(OFF.get("cyrus"), log=lambda *a: None) == ""
+
+
+def test_algemar_posts_in_his_own_room(monkeypatch):
+    """Megan, 2026-12-02: "this post should be going to Al's channel
+    C0CFLK9MK4H" -- out of her DM, into #aglemar-kennel-recruiting."""
+    _sheet(monkeypatch, [])
+    al = OFF.get("algemar")
+    assert OFF.channel_for(al, log=lambda *a: None) == "C0CFLK9MK4H"
+    assert al.posts_in_own_channel
 
 
 def test_a_name_where_an_id_belongs_falls_back_and_says_so(monkeypatch):
@@ -69,10 +78,11 @@ def test_answering_the_form_does_not_turn_posting_on(monkeypatch):
     """WHERE IS NOT WHETHER. `posts_in_own_channel` is Megan's go, one office
     at a time, and an answer on an enrolment form is not it -- otherwise
     filling in a form is how an office starts posting to real people."""
-    _sheet(monkeypatch, [_row("algemar", "C0NEWROOM1")])
-    alg = OFF.get("algemar")
-    assert OFF.channel_for(alg, log=lambda *a: None) == "C0NEWROOM1"
-    assert alg.posts_in_own_channel is False
+    # cyrus, not algemar: Algemar got his go 2026-12-02.
+    _sheet(monkeypatch, [_row("cyrus", "C0NEWROOM1")])
+    cy = OFF.get("cyrus")
+    assert OFF.channel_for(cy, log=lambda *a: None) == "C0NEWROOM1"
+    assert cy.posts_in_own_channel is False
 
 
 def test_the_form_asks_for_it_and_refuses_a_name():
