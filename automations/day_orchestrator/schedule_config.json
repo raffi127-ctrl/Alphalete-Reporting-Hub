@@ -270,6 +270,48 @@
    "timeout_minutes": 15,
    "verify": null
   },
+  "recruiter_shoutouts": {
+   "hand_run_only": true,
+   "on_scheduler": false,
+   "_note": "Eve + Camila 2026-12-02: Lucy shoutouts for the 1st round recruiters in #ars-team-random (C0CNRMYQE6A), tagging @channel, Mon-Fri. 8:15 AM CT pep talk + record-your-interviews reminder (after 10 AM CT: the reminder only); 5:00 PM CT from the 6 ARS REPORT workbooks: Top 3 qualified retention, green 60%+ grouped by %, 5-star candidates, green streak at 5/10/15 days, personal best week (Fridays), 'N of M had the ARS 100% complete' (no names) + a separate close-your-sheet reminder. Real clock = deploy/com.alphalete.recruiter-shoutouts.plist on Lucy 4 (:00 and :15 every hour; --scheduled picks the CT window, once a day each; output/recruiter_shoutouts/PAUSED stops it). Every post first checks the channel and skips if Lucy already posted it today. Hand runs: `lucy rerun recruiter_shoutouts --evening` / `--morning [--recording-only]` (add --dry-run to send nothing).",
+   "display_name": "Recruiter shoutouts — #ars-team-random",
+   "source_type": "api",
+   "command": [
+    "automations.recruiter_shoutouts.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "timeout_minutes": 20,
+   "verify": null
+  },
+  "install_recruiter_shoutouts_agent": {
+   "on_scheduler": true,
+   "_note": "NOT a report — one-shot LaunchAgent installer: `lucy rerun install_recruiter_shoutouts_agent`. Bootstraps com.alphalete.recruiter-shoutouts (8:15 AM + 5 PM CT recruiter shoutouts) on Lucy 4. Needs the Lucy Slack token + Sheets.",
+   "machine": "Lucy 4",
+   "display_name": "Install recruiter-shoutouts agent",
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "recruiter-shoutouts"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "source_type": "local",
+   "timeout_minutes": 5,
+   "verify": null
+  },
   "reception_contacts_cleanup": {
    "on_scheduler": true,
    "_note": "JD/Eve 2026-11-19: monthly cleanup of alphaletereception contacts. Rule A old applicants (>30d, never hired), rule B retired in OwnerVille + never on a Sales Board (start >= 2024-07-01). Lucy 1 = has the reception contacts token + OwnerVille. Stops itself above 1500 deletes. DMs Eve the count.",

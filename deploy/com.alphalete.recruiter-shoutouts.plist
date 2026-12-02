@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.alphalete.recruiter-shoutouts</string>
+
+    <!-- Lucy recruiter shoutouts -> #ars-team-random (Eve + Camila, 2026-12-02).
+         Mon-Fri 8:15 AM CT morning message + 5:00 PM CT shoutouts. Fires at
+         minute 0 and 15 of EVERY hour on the local clock; the module's
+         scheduled gate picks the Central window and sends each once a day.
+         Path is the laptop placeholder; install_agent.py rewrites it:
+         python -m automations.day_orchestrator.install_agent recruiter-shoutouts -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/megan/1st Claude Folder/deploy/recruiter_shoutouts.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/megan/1st Claude Folder</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONPATH</key>
+        <string>/Users/megan/1st Claude Folder</string>
+    </dict>
+
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict>
+            <key>Minute</key>
+            <integer>0</integer>
+        </dict>
+        <dict>
+            <key>Minute</key>
+            <integer>15</integer>
+        </dict>
+    </array>
+
+    <key>StandardOutPath</key>
+    <string>/tmp/recruiter-shoutouts.out</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/recruiter-shoutouts.err</string>
+</dict>
+</plist>

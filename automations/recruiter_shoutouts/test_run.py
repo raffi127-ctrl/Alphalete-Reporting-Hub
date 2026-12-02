@@ -1,0 +1,53 @@
+import datetime as dt
+import unittest
+
+from automations.recruiter_shoutouts import run as r
+
+
+def row(who, day, q, st="", name="Ann Lee"):
+    return {"office": "X", "date": day, "who": who, "name": name, "qualify": q, "star": st}
+
+
+class ShoutoutsTest(unittest.TestCase):
+    D = dt.date(2026, 12, 1)
+
+    def test_send_windows_are_central_time(self):
+        wed = dt.datetime(2026, 12, 2)
+        at = lambda h, m: r.scheduled_mode(wed.replace(hour=h, minute=m))
+        self.assertIsNone(at(8, 0))
+        self.assertEqual(at(8, 15), "morning")
+        self.assertIsNone(at(12, 0))
+        self.assertEqual(at(17, 0), "evening")
+        self.assertIsNone(at(20, 0))
+        self.assertIsNone(r.scheduled_mode(dt.datetime(2026, 12, 5, 17, 0)))   # Saturday
+
+    def test_stars_only_required_on_qualified_rows(self):
+        rows = [row("A", "12/1/2026", "Qualify", "4 Star"),
+                row("A", "12/1/2026", "Disqualify"),           # no stars: fine
+                row("B", "12/1/2026", "Qualify")]              # qualified, no stars
+        people, _ = r.by_person_day(rows)
+        self.assertEqual(people["a"][self.D].missing, 0)
+        self.assertEqual(people["b"][self.D].missing, 1)
+        self.assertIsNotNone(r.sheet_reminder({"rows": rows}, self.D))
+
+    def test_green_is_60_and_up_and_grouped_by_percent(self):
+        rows = []
+        for who, q in (("A", 9), ("B", 9), ("C", 6)):
+            rows += [row(who, "12/1/2026", "Qualify", "3 Star")] * q
+            rows += [row(who, "12/1/2026", "Disqualify")] * (10 - q)
+        people, names = r.by_person_day(rows)
+        self.assertTrue(r.is_green(people["c"][self.D]))          # 60%
+        g = r.group_by_pct([(k, people[k][self.D]) for k in ("a", "b")], names)
+        self.assertEqual(g, [("90%", ["A", "B"])])
+
+    def test_sheet_line_never_names_anyone(self):
+        rows = [row("A", "12/1/2026", "Qualify", "3 Star")] * 5 + \
+               [row("B", "12/1/2026", "Qualify")] * 5
+        msgs = r.build({"rows": rows}, self.D)
+        line = [m for m in msgs if m.startswith("📝")][0]
+        self.assertIn("1 of 2", line)
+        self.assertNotIn("B", line.replace("ARS", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

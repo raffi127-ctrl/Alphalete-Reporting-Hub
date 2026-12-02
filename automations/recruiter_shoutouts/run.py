@@ -59,6 +59,9 @@ STREAK_EVERY = 5       # announce a streak at 5, 10, 15... days (not every day)
 # Sample goes to this group DM (Eve 12/2). resources/owner-slack-ids.md
 PERLA, CAMILA, EVE = "U07R68ZGHT6", "U07FWSYP3NV", "U088E2KJEV8"
 SAMPLE_USERS = [PERLA, CAMILA, EVE]
+# Live channel (Eve 12/2, from Camila): #ars-team-random. NOT posting there yet:
+# needs the times + Eve's go-live OK, and must post as Lucy from the mini.
+CHANNEL = "C0CNRMYQE6A"
 
 
 # ------------------------------------------------------------------ reading
@@ -137,7 +140,7 @@ class Day:
     def __init__(self):
         self.Q = self.Di = self.De = 0
         self.rows = 0
-        self.missing = 0                         # rows without Qualify or Stars
+        self.missing = 0                         # rows without Qualify, or qualified without stars
         self.five = []                           # candidate names rated 5
 
     @property
@@ -165,7 +168,10 @@ def by_person_day(rows):
         if o:
             setattr(day, o, getattr(day, o) + 1)
         st = star(r["star"])
-        if not o or st is None:
+        # Complete = Qualify on every row + stars on every QUALIFIED row. Stars
+        # only go to qualified candidates (since 11/16: 5,059 of 5,248
+        # qualified rated vs 88 of 3,548 disqualified) -- Eve 12/2.
+        if not o or (o == "Q" and st is None):
             day.missing += 1
         if st == 5 and r["name"].strip():
             day.five.append(r["name"])
@@ -195,6 +201,30 @@ def is_green(x) -> bool:
     return x.graded >= MIN_GRADED and GREEN_LO <= x.qr < GREEN_HI
 
 
+def group_by_pct(rows, names):
+    """[(k, Day)] high->low -> [('85%', ['Priscilla', 'Natalia T']), ...]
+    (Eve 12/2: one line per %, names together, so the list is not 22 lines)."""
+    out = []
+    for k, x in rows:
+        p = f"{round(x.qr * 100)}%"
+        if out and out[-1][0] == p:
+            out[-1][1].append(names[k])
+        else:
+            out.append((p, [names[k]]))
+    return out
+
+
+def to_blocks(msgs: list) -> list:
+    """Slack Block Kit: each shoutout its own section with a real divider line
+    between them (Eve 12/2: blank lines collapse and the sections ran together)."""
+    blocks = []
+    for i, m in enumerate(msgs):
+        if i:
+            blocks.append({"type": "divider"})
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": m[:3000]}})
+    return blocks
+
+
 def build(data: dict, D: dt.date, sample: bool = False) -> list:
     """Return the shoutout messages (Slack mrkdwn) for day D, in post order."""
     people, names = by_person_day(data["rows"])
@@ -208,19 +238,19 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
     # 1. Top 3
     if ranked:
         medals = ["🥇", "🥈", "🥉"]
-        msgs.append(f"🏆 *Top 3 qualified retention — {day_lbl}* ¡Las mejores del día!\n" + "\n".join(
+        msgs.append(f"🏆 *Top 3 qualified retention — {day_lbl}* {pick(TITLES['top'], D)}\n" + "\n".join(
             f"{medals[i]} *{names[k]}*: {pct(x.qr)} ({x.Q} of {x.graded} qualified)"
             for i, (k, x) in enumerate(ranked[:3])))
     # 2. Green (beyond the top 3)
     top = {k for k, _ in ranked[:3]}
     green = [(k, x) for k, x in ranked if k not in top and is_green(x)]
     if green:
-        msgs.append(f"🟢 *In the green (60%+) — {day_lbl}* ¡Muy bien!\n" +
-                    "\n".join(f"• *{names[k]}* ({pct(x.qr)})" for k, x in green))
+        msgs.append(f"🟢 *In the green (60%+) — {day_lbl}* {pick(TITLES['green'], D)}\n" +
+                    "\n".join(f"*{p}*: " + ", ".join(ns) for p, ns in group_by_pct(green, names)))
     # 3. 5 stars, grouped per recruiter
     fives = sorted((k, d[D].five) for k, d in people.items() if D in d and d[D].five)
     if fives:
-        msgs.append("⭐ *5-star candidates* — ¡qué ojo! 👀\n" + "\n".join(
+        msgs.append(f"⭐ *5-star candidates* — {pick(TITLES['five'], D)}\n" + "\n".join(
             f"• *{names[k]}*: " + ", ".join(_short(n) for n in ns) for k, ns in fives))
     # 4. Green streak — days without interviews are skipped (don't break it);
     #    announced only at 5, 10, 15... so it is news, not a daily list.
@@ -241,7 +271,7 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
     if sample:
         streaks = sorted(streaks, reverse=True)[:3]   # sample: just show the look
     if streaks:
-        msgs.append("🔥 *Green streak* — ¡imparables!\n" + "\n".join(
+        msgs.append(f"🔥 *Green streak* — {pick(TITLES['streak'], D)}\n" + "\n".join(
             f"• *{names[k]}*: {n} interview days in a row in the green"
             for n, k in sorted(streaks, reverse=True)))
     # 5. Personal best week — sent on Fridays for the week just ending.
@@ -262,24 +292,36 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
             msgs.append(f"📈 *Personal best week* ¡Récord personal! ({mon.month}/{mon.day}–{fri.month}/{fri.day}, "
                         f"your best in {RECORD_LOOKBACK} weeks)\n" + "\n".join(
                 f"• *{names[k]}*: {pct(q)}" for q, k in sorted(bests, reverse=True)))
-    # 6. Sheet up to date
-    tidy = sorted(names[k] for k, d in people.items()
-                  if D in d and d[D].rows and d[D].missing == 0)
-    if tidy:
-        msgs.append(f"📝 *ARS sheet 100% complete for {day_lbl}* (Qualify + stars on every interview)\n"
-                    + ", ".join(f"*{n}*" for n in tidy) + " — ¡gracias! 🙏")
+    # 6. Sheet up to date -- ONE line, no names (Eve 12/2: a 41-name list is
+    #    not news, and naming who is missing would expose them).
+    worked = [d[D] for d in people.values() if D in d and d[D].rows]
+    done = sum(1 for x in worked if x.missing == 0)
+    if worked and done == len(worked):
+        msgs.append("📝 *¡Todo el equipo!* Everyone had the ARS 100% complete 🎉")
+    elif done:
+        msgs.append(f"📝 *{done} of {len(worked)}* recruiters had the ARS 100% complete — ¡gracias! 🙏")
     if msgs:
         msgs.append(pick(CLOSERS, D))
     return msgs
 
 
+def sheet_reminder(data: dict, D: dt.date):
+    """Separate message under the shoutouts when not everyone closed the sheet
+    (Eve 12/2). Never names anyone. None when everyone is complete."""
+    people, _ = by_person_day(data["rows"])
+    if any(d[D].missing for d in people.values() if D in d):
+        return pick(SHEET_REMINDERS, D)
+    return None
+
+
 # LUCY'S VOICE: English with a few Spanish phrases riding along, never full
 # Spanish sentences -- same rule as the sales channels (Megan 2026-10-06, see
 # icd_alerts/gap_callouts.py). Eve 12/2: "mixear espanol e ingles como Lucy".
-# One line per pool, picked by the date so a rerun of the same day says the same.
+# Every pool rotates by date (same day = same line, so a rerun repeats it).
 CLOSERS = [
     "¡Eso es! 🙌", "¡Qué equipo! 💪", "¡Vamos! 🔥", "Keep it up, ¡cracks! 🚀",
-    "¡Bien ahí! 👏", "That's how it's done, ¡felicidades! 🎉",
+    "¡Bien ahí! 👏", "That's how it's done, ¡felicidades! 🎉", "¡Grande, equipo! 🙌",
+    "Proud of you all — ¡a seguir así! 💜", "Another great day, ¡bravo! 👏",
 ]
 MORNING = [
     "☀️ ¡Buenos días, team! Let's rock today's interviews! 🎤",
@@ -287,9 +329,28 @@ MORNING = [
     "☀️ ¡Arriba, equipo! Let's find some stars today ⭐",
     "☀️ Coffee ready? ☕ ¡A romperla! Let's make today's interviews count 🚀",
     "☀️ ¡Buenos días! Every interview is a chance to find the next top rep 💼",
+    "☀️ Good morning, ¡cracks! Let's make today a green day 🟢",
+    "☀️ ¡Vamos, team! Bring your best energy to every call today 🔥",
 ]
-RECORDING_LINE = ("🎥 Friendly reminder: record every 1st round interview and upload it, "
-                  "¡no te olvides! It helps us coach and celebrate your best calls.")
+RECORDING_LINES = [
+    "🎥 Friendly reminder: record every 1st round interview and upload it, ¡no te olvides!",
+    "🎥 Don't forget to record and upload your interviews — ¡gracias, team!",
+    "🎥 Record every interview today, ¡porfa! It helps us coach and celebrate your best calls.",
+]
+SHEET_REMINDERS = [
+    "⏰ Quick reminder: close your ARS sheet every day by 5 PM CT — result on every interview "
+    "and stars on every qualified one. ¡Gracias! 🙏",
+    "⏰ ¡Ojo, team! Some ARS rows are still open. Please finish yours: Qualify on every "
+    "interview + stars on every qualified candidate, by 5 PM CT 📝",
+    "⏰ Don't leave rows open, ¡porfa! ARS 100% complete by 5 PM CT = you're in tomorrow's "
+    "shoutout 📝",
+]
+TITLES = {
+    "top": ["¡Las mejores del día!", "¡Qué nivel!", "¡Fuego! 🔥", "¡Increíbles!"],
+    "green": ["¡Muy bien!", "¡Bien ahí!", "¡Así se hace!", "¡Excelente!"],
+    "five": ["¡qué ojo! 👀", "¡joyitas! 💎", "¡buenísimos!", "¡estrellas! 🌟"],
+    "streak": ["¡imparables!", "¡on fire! 🔥", "¡qué constancia!"],
+}
 
 
 def pick(pool: list, D: dt.date, salt: int = 0) -> str:
@@ -298,7 +359,7 @@ def pick(pool: list, D: dt.date, salt: int = 0) -> str:
 
 def morning_message(D: dt.date) -> str:
     """Mon-Fri morning, before interviews start: pep talk + recording reminder."""
-    return pick(MORNING, D) + "\n" + RECORDING_LINE
+    return pick(MORNING, D) + "\n" + pick(RECORDING_LINES, D, 1)
 
 
 def last_workday(today: dt.date) -> dt.date:
@@ -308,38 +369,166 @@ def last_workday(today: dt.date) -> dt.date:
     return d
 
 
+LATE_MORNING_HOUR = 10      # after 10 AM CT interviews have started: no pep talk, reminder only (Eve 12/2)
+
+
+def _ct_now() -> dt.datetime:
+    try:
+        from zoneinfo import ZoneInfo
+        return dt.datetime.now(ZoneInfo("America/Chicago"))
+    except Exception:  # noqa: BLE001 -- no tz database: the minis run on CT anyway
+        return dt.datetime.now()
+
+
+TAG = "<!channel>"          # Camila 12/2: tag the channel so everyone gets notified
+MARK = {"morning": "Friendly reminder|Don't forget to record|Record every interview",
+        "recording": "Friendly reminder|Don't forget to record|Record every interview",
+        "evening": "qualified retention —"}
+
+
+def already_posted(cl, channel: str, mode: str, D: dt.date) -> bool:
+    """True if Lucy already posted this mode today in the channel. The schedule
+    can fire on any Lucy, and a hand rerun on another one must not double it."""
+    import re
+    import time
+    start = dt.datetime.combine(D, dt.time(0)).timestamp()
+    try:
+        hist = cl.conversations_history(channel=channel, oldest=str(start), limit=100)
+    except Exception as exc:  # noqa: BLE001 -- can't read: better to post than to stay silent
+        print(f"  (could not read channel history: {exc}; posting anyway)")
+        return False
+    me = cl.auth_test()["user_id"]
+    pat = re.compile(MARK[mode])
+    for m in hist.get("messages", []):
+        if m.get("user") == me and pat.search(m.get("text", "")):
+            return True
+    return False
+
+
+def post(mode: str, data, D: dt.date, channel: str, force: bool = False) -> None:
+    from automations.shared.slack_metrics_post import _client
+    cl = _client()
+    if not force and already_posted(cl, channel, mode, D):
+        print(f"{mode}: already posted today in {channel} — skipping")
+        return
+    if mode in ("morning", "recording"):
+        text = f"{TAG} " + (morning_message(D) if mode == "morning"
+                            else pick(RECORDING_LINES, D, 1))
+        cl.chat_postMessage(channel=channel, text=text)
+        print(f"morning: posted to {channel}")
+        return
+    msgs = build(data, D)
+    if not msgs:
+        print("evening: no interviews graded today — nothing to post")
+        return
+    blocks = to_blocks(msgs)
+    blocks[0]["text"]["text"] = f"{TAG} " + blocks[0]["text"]["text"]
+    cl.chat_postMessage(channel=channel, text=f"{TAG} " + "\n\n".join(msgs), blocks=blocks)
+    reminder = sheet_reminder(data, D)
+    if reminder:
+        cl.chat_postMessage(channel=channel, text=reminder)
+    print(f"evening: posted to {channel}" + (" + sheet reminder" if reminder else ""))
+
+
+# THE REAL CLOCK = deploy/com.alphalete.recruiter-shoutouts.plist on ONE Lucy
+# (Lucy 4), firing at :00 and :15 of every hour on the local clock. --scheduled
+# decides from the CENTRAL time, so the Mac's own zone doesn't matter:
+#   8:15-11:59 CT -> morning (after 10 it is the recording reminder only)
+#   17:00-19:59 CT -> end of day
+# once per mode per day (flag file + the channel check). Mon-Fri only.
+# output/recruiter_shoutouts/PAUSED stops both.
+STATE = ROOT / "output" / "recruiter_shoutouts"
+PAUSED = STATE / "PAUSED"
+
+
+def scheduled_mode(now_ct: dt.datetime):
+    if now_ct.weekday() >= 5:
+        return None
+    hm = (now_ct.hour, now_ct.minute)
+    if (8, 15) <= hm < (12, 0):
+        return "morning"
+    if (17, 0) <= hm < (20, 0):
+        return "evening"
+    return None
+
+
+def run_scheduled(channel: str) -> None:
+    now = _ct_now()
+    if PAUSED.exists():
+        print(f"[{now:%H:%M} CT] PAUSED file present — nothing sent")
+        return
+    mode = scheduled_mode(now)
+    if not mode:
+        print(f"[{now:%H:%M} CT] not a send window")
+        return
+    D = now.date()
+    flag = STATE / f"sent-{mode}-{D.isoformat()}"
+    if flag.exists():
+        print(f"[{now:%H:%M} CT] {mode} already sent today")
+        return
+    if mode == "morning":
+        post("recording" if now.hour >= LATE_MORNING_HOUR else "morning", None, D, channel)
+    else:
+        post("evening", pull_rows(), D, channel)
+    STATE.mkdir(parents=True, exist_ok=True)
+    flag.write_text(now.isoformat(), encoding="utf-8")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--day", help="YYYY-MM-DD (default: last weekday)")
+    ap.add_argument("--morning", action="store_true", help="8:15 AM CT pep talk + recording reminder")
+    ap.add_argument("--evening", action="store_true", help="5 PM CT shoutouts for TODAY")
+    ap.add_argument("--day", help="YYYY-MM-DD (default: today for --morning/--evening, "
+                                  "last weekday otherwise)")
     ap.add_argument("--dry-run", action="store_true", help="print only")
     ap.add_argument("--cached", action="store_true", help="reuse the last pull")
+    ap.add_argument("--recording-only", action="store_true",
+                    help="with --morning: only the recording reminder (late start)")
+    ap.add_argument("--force", action="store_true", help="post even if already posted today")
+    ap.add_argument("--channel", default=CHANNEL)
+    ap.add_argument("--scheduled", action="store_true",
+                    help="the LaunchAgent pass: decides morning/evening from the CT clock")
     ap.add_argument("--send-sample", action="store_true",
                     help="post to the Perla + Camila + Eve group DM")
     a = ap.parse_args(argv)
+    if a.scheduled:
+        run_scheduled(a.channel)
+        return
 
-    D = dt.date.fromisoformat(a.day) if a.day else last_workday(dt.date.today())
+    today = _ct_now().date()
+    if a.day:
+        D = dt.date.fromisoformat(a.day)
+    else:
+        D = today if (a.morning or a.evening) else last_workday(today)
+    if (a.morning or a.evening) and D.weekday() >= 5:
+        print("weekend — nothing to post")
+        return
+
+    if a.morning:
+        # --recording-only: just the recording reminder, no pep talk (Eve 12/2:
+        # on a day it goes out after interviews already started).
+        mode = "recording" if (a.recording_only or _ct_now().hour >= LATE_MORNING_HOUR) else "morning"
+        print(f"{TAG} " + (morning_message(D) if mode == "morning" else pick(RECORDING_LINES, D, 1)))
+        if not a.dry_run:
+            post(mode, None, D, a.channel, a.force)
+        return
+
     data = (json.loads(CACHE.read_text(encoding="utf-8")) if a.cached and CACHE.exists()
             else pull_rows())
-    msgs = build(data, D, sample=a.send_sample or a.dry_run)
-    morning = morning_message(dt.date.today())
-    evening = "\n\n".join(msgs)           # end of day = ONE Lucy message, all blocks
+    msgs = build(data, D, sample=a.send_sample)
     print(f"\nday {D}  rows {len(data['rows'])}\n")
-    print("--- MORNING (Mon-Fri) ---\n" + morning + "\n")
-    print("--- END OF DAY (Mon-Fri) ---\n" + evening)
-    if a.send_sample and not a.dry_run:
+    print("\n\n".join(msgs))
+    rem = sheet_reminder(data, D)
+    if rem:
+        print("\n--- separate message ---\n" + rem)
+    if a.evening and not a.dry_run:
+        post("evening", data, D, a.channel, a.force)
+    elif a.send_sample and not a.dry_run:
         from automations.shared.slack_metrics_post import _client
         cl = _client()
         ch = cl.conversations_open(users=",".join(SAMPLE_USERS))["channel"]["id"]
-        head = (f"🧪 *SAMPLE — Lucy recruiter shoutouts* (real ARS data for "
-                f"{D.strftime('%a')} {D.month}/{D.day}). Nothing posted to the channel yet. "
-                "Lucy would send two messages a day:\n"
-                "• Green = 60%+ qualified (Camila 12/2).\n"
-                "• Streaks post only at 5, 10, 15… days. Personal best posts on Fridays.\n"
-                "• 5-star: the candidate's picture comes next.")
-        cl.chat_postMessage(channel=ch, text=head)
-        cl.chat_postMessage(channel=ch, text="*1) Morning:*\n\n" + morning)
-        cl.chat_postMessage(channel=ch, text="*2) End of day:*\n\n" + evening)
-        print(f"sent 3 messages to {ch}")
+        cl.chat_postMessage(channel=ch, text="\n\n".join(msgs), blocks=to_blocks(msgs))
+        print(f"sample sent to {ch}")
 
 
 if __name__ == "__main__":
