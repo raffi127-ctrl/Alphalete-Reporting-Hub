@@ -352,7 +352,10 @@ LALA = {
         {"kind": "email", "name": "", "channel_id": "",
          "emails": ["lajahnikv@gmail.com"],
          # 0 = SLOT_CADENCE (defined below): fixed times, read `slots`.
-         "cadence_min": 0, "slots": ["21:00"]},
+         "cadence_min": 0, "slots": ["21:00"],
+         # A tick lost at 9:00 (ownerville busy) still sends up to 9:59.
+         # 2026-12-01 she got no night mail: 9:00 SKIPPED, then "nothing due".
+         "catch_up_min": 60},
     ],
 }
 
@@ -377,7 +380,10 @@ LALA_QF = {
     "destinations": [
         {"kind": "email", "name": "", "channel_id": "",
          "emails": ["lajahnikv@gmail.com"],
-         "cadence_min": 0, "slots": ["21:00"]},
+         "cadence_min": 0, "slots": ["21:00"],
+         # A tick lost at 9:00 (ownerville busy) still sends up to 9:59.
+         # 2026-12-01 she got no night mail: 9:00 SKIPPED, then "nothing due".
+         "catch_up_min": 60},
     ],
 }
 
@@ -547,6 +553,16 @@ def dest_slots(dest: Dict) -> List[str]:
         if 0 <= h <= 23 and 0 <= m <= 59 and m % TICK_MINUTES == 0:
             out.append("%02d:%02d" % (h, m))
     return out
+
+
+def dest_catch_up(dest: Dict) -> int:
+    """Minutes after a fixed slot during which a MISSED slot is still sent
+    (`catch_up_min` on the destination). 0 = never late, the default: most
+    slots are moments. Only meaningful on a fixed-slot destination."""
+    try:
+        return max(0, int(dest.get("catch_up_min") or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def dest_cadence(dest: Dict) -> int:

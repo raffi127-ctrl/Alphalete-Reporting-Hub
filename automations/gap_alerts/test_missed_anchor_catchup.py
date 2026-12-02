@@ -102,3 +102,56 @@ def test_a_failed_send_leaves_the_board_still_owed(tmp_path, monkeypatch):
     assert R._last_dest_anchor(RAF, CHAT) is None
     R._mark_dest_anchors(RAF, [CHAT], _at(20, 15))
     assert R._last_dest_anchor(RAF, CHAT) == "2026-09-03T20:15"
+
+
+# --- fixed slots that MAY arrive late (`catch_up_min`) -----------------------
+# Lala's 9 PM email, 2026-12-01: the 9:00 tick was SKIPPED (another run held
+# the ownerville session) and every later tick logged "nothing due", so she got
+# no night mail at all. An end-of-day email is still worth having at 9:20.
+
+LALA = {"key": "lajahnik", "name": "Lajahnik Valentine"}   # no tz = machine clock
+LATE_OK = {"kind": "email", "emails": ["x@example.com"],
+           "cadence_min": C.SLOT_CADENCE, "slots": ["21:00"], "catch_up_min": 60}
+
+
+def _owed(monkeypatch, stamp=None):
+    monkeypatch.setattr(R, "_state", lambda: {"_last_anchor": (
+        {"lajahnik|%s" % C.dest_label(LATE_OK): stamp} if stamp else {})})
+
+
+def test_catch_up_slot_is_owed_after_a_lost_tick(monkeypatch):
+    _owed(monkeypatch)
+    assert R._dest_due(LATE_OK, _at(21, 0), cfg=LALA)
+    assert R._dest_due(LATE_OK, _at(21, 5), cfg=LALA)     # the 9:00 tick was lost
+    assert R._dest_due(LATE_OK, _at(21, 59), cfg=LALA)
+
+
+def test_catch_up_slot_closes_after_its_window(monkeypatch):
+    _owed(monkeypatch)
+    assert not R._dest_due(LATE_OK, _at(20, 55), cfg=LALA)
+    assert not R._dest_due(LATE_OK, _at(22, 0), cfg=LALA)
+
+
+def test_catch_up_slot_sends_once(monkeypatch):
+    _owed(monkeypatch, "2026-09-03T21:00")
+    assert not R._dest_due(LATE_OK, _at(21, 5), cfg=LALA)
+    assert not R._dest_due(LATE_OK, _at(21, 30), cfg=LALA)
+
+
+def test_yesterdays_stamp_does_not_cover_today(monkeypatch):
+    _owed(monkeypatch, "2026-09-02T21:00")
+    assert R._dest_due(LATE_OK, _at(21, 5), cfg=LALA)
+
+
+def test_catch_up_slot_is_stamped_when_sent(tmp_path, monkeypatch):
+    monkeypatch.setattr(C, "STATE_PATH", tmp_path / "state.json")
+    R._mark_dest_anchors(LALA, [LATE_OK], _at(21, 7))
+    assert R._last_dest_anchor(LALA, LATE_OK) == "2026-09-03T21:00"
+    # the morning --force re-send is outside the window: no stamp, no harm
+    R._mark_dest_anchors(LALA, [LATE_OK], dt.datetime(2026, 9, 4, 8, 57))
+    assert R._last_dest_anchor(LALA, LATE_OK) == "2026-09-03T21:00"
+
+
+def test_lala_both_emails_catch_up():
+    for cfg in (C.LALA, C.LALA_QF):
+        assert C.dest_catch_up(cfg["destinations"][0]) == 60

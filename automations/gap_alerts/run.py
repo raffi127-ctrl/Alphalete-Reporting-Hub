@@ -369,6 +369,14 @@ def _dest_due(dest: Dict, now: Optional[dt.datetime] = None,
     """
     now = now or dt.datetime.now()
     slots = C.dest_slots(dest)
+    if slots and C.dest_catch_up(dest):
+        # A SLOT THAT MAY ARRIVE LATE (`catch_up_min`). Owed from the slot
+        # until catch_up_min after it, once: the stamp _mark_dest_anchors
+        # writes for it ends the debt. Lala's 9 PM email, 2026-12-01: the 9:00
+        # tick was SKIPPED (second_round_contacts held the ownerville
+        # session), 9:05 on logged "nothing due", and she got no night mail.
+        cur = _slot_catch_up_anchor(dest, cfg, now)
+        return cur is not None and cur != _last_dest_anchor(cfg, dest)
     if slots:
         # FIXED TIMES ARE NOT STAGGERED. "First Knocks 2:00 PM" means 2:00,
         # not 2:05 — the moment is the point of the board.
@@ -410,6 +418,8 @@ def _dest_anchor(dest: Dict, cfg: Optional[Dict], now: dt.datetime):
     rather than intervals and must never be caught up late — a board stamped
     "First Knocks 2:00 PM" arriving at 3:10 is not the thing that was asked for.
     """
+    if C.dest_slots(dest) and C.dest_catch_up(dest):
+        return _slot_catch_up_anchor(dest, cfg, now)
     cadence = C.dest_cadence(dest)
     if cadence <= 0:
         return None
@@ -427,6 +437,24 @@ def _dest_anchor(dest: Dict, cfg: Optional[Dict], now: dt.datetime):
     a -= (a - C.dest_offset(dest, cfg or {})) % cadence
     at = base.replace(hour=0, minute=0) + dt.timedelta(minutes=a)
     return at.strftime("%Y-%m-%dT%H:%M")
+
+
+def _slot_catch_up_anchor(dest: Dict, cfg: Optional[Dict],
+                          now: dt.datetime) -> Optional[str]:
+    """For a fixed-slot destination WITH `catch_up_min`: the latest slot today
+    (office clock) whose catch-up window holds `now`, as 'YYYY-MM-DDTHH:MM'.
+    None outside every window. Opt-in per destination: an end-of-day email is
+    still worth having at 9:20, a "First Knocks 2:00 PM" board at 3:10 is not
+    (see _dest_anchor)."""
+    local = C.office_now(cfg or {}, now).replace(second=0, microsecond=0)
+    width = dt.timedelta(minutes=C.dest_catch_up(dest))
+    best = None
+    for t in C.dest_slots(dest):
+        h, m = [int(x) for x in t.split(":")]
+        at = local.replace(hour=h, minute=m)
+        if at <= local < at + width and (best is None or at > best):
+            best = at
+    return best.strftime("%Y-%m-%dT%H:%M") if best else None
 
 
 def _board_key(cfg: Optional[Dict], dest: Dict) -> str:
@@ -2125,6 +2153,13 @@ def tick(day: dt.date, *, send: bool, only: str = "",
             # That is the ordinary quiet case, not a fault: never post blank.
             if not body:
                 _log("  %s: no board and no gaps — nothing sent" % cfg["key"])
+                # A catch-up slot was ANSWERED: the pull worked and there was
+                # nothing to say. Stamp it, or every tick until the window
+                # closes would drive OwnerVille again for the same empty day.
+                if send:
+                    _mark_dest_anchors(cfg, [d for d in due
+                                             if C.dest_catch_up(d)],
+                                       dt.datetime.now())
                 # …for the HOST. A guest whose reps did knock still has a
                 # board waiting, and it goes to a different room.
                 _send_guest_boards(cfg, guest_due, guest_boards, all_gaps,
