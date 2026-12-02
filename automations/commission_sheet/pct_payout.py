@@ -631,7 +631,7 @@ def read_board(dd_sunday, run_date=None):
             # Only Late on SATURDAY costs leadership pay; Late 2x+ is still
             # shown in Level / Rule but pay stays (Maud 2026-11-30).
             if 5 in marks:
-                b.late[key] = f"Late Sat {sat.month}/{sat.day}" + (
+                b.late[key] = "Late Sat" + (
                     f" · Late {len(marks)}x" if len(marks) >= 2 else "")
                 b.late_sat.add(key)
             elif len(marks) >= 2:
