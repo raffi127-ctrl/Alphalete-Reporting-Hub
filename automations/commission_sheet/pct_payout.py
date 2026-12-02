@@ -1873,12 +1873,12 @@ def hand_moves(sheet_id):
 
 
 def rebuild(old_id, dd, out, name, order_log=None, carry_from=None,
-            moves=(), log=print, spectrum=None):
+            moves=(), log=print, spectrum=None, write_transfers=False):
     """Re-make a live sheet from the DD: keeps its hand moves (plus any new
     `moves`), then remake() keeps every other hand entry."""
     mv = hand_moves(old_id) + list(moves)
     main(dd, out, carry_from=carry_from, pending_file=order_log, moves=mv,
-         spectrum=spectrum)
+         spectrum=spectrum, write_transfers=write_transfers)
     return remake(old_id, out, name, log=log)
 
 

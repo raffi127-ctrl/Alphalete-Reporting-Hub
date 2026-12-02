@@ -9631,6 +9631,156 @@
    "verify": null,
    "timeout_minutes": 10
   },
+  "credico_pull_1400": {
+   "on_scheduler": true,
+   "_note": "Maud 2026-12-02: Credico ARC posts the week's Spectrum fee report Wednesday 1-4pm CT. Lucy 4 (holds credico-creds.json, set_credico_login) signs in, downloads '<Saturday>~Alphalete Marketing~Commissions.xlsx' (Saturday = this week's RH sheet Sunday + 6) and hands it to Lucy 1 through the control sheet tab 'Credico Commissions'; Lucy 1's commission_refresh pass then re-makes the RH sheet with the Spectrum lines. Wed 14:00, 14:30, 15:00, 15:30, 15:55 (kept before 16:00: test_schedule_config) plus a Thu 09:00 catch-up = ONE ENTRY PER SLOT, all on the one Hub card credico_pull_1400 (hub_publish._HUB_CARD). A pass before the report is posted, or once this Saturday's file is handed over, does nothing.",
+   "machine": "Lucy 4",
+   "display_name": "Raf Commission Sheet — Credico (Spectrum) pull",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.commission_sheet.credico_pull"
+   ],
+   "base_args": [
+    "--write"
+   ],
+   "cadence": {
+    "weekdays": [
+     2
+    ],
+    "not_before": "14:00"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 10
+  },
+  "credico_pull_1430": {
+   "on_scheduler": true,
+   "_note": "Maud 2026-12-02: Credico ARC posts the week's Spectrum fee report Wednesday 1-4pm CT. Lucy 4 (holds credico-creds.json, set_credico_login) signs in, downloads '<Saturday>~Alphalete Marketing~Commissions.xlsx' (Saturday = this week's RH sheet Sunday + 6) and hands it to Lucy 1 through the control sheet tab 'Credico Commissions'; Lucy 1's commission_refresh pass then re-makes the RH sheet with the Spectrum lines. Wed 14:00, 14:30, 15:00, 15:30, 15:55 (kept before 16:00: test_schedule_config) plus a Thu 09:00 catch-up = ONE ENTRY PER SLOT, all on the one Hub card credico_pull_1400 (hub_publish._HUB_CARD). A pass before the report is posted, or once this Saturday's file is handed over, does nothing.",
+   "machine": "Lucy 4",
+   "display_name": "Raf Commission Sheet — Credico (Spectrum) pull",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.commission_sheet.credico_pull"
+   ],
+   "base_args": [
+    "--write"
+   ],
+   "cadence": {
+    "weekdays": [
+     2
+    ],
+    "not_before": "14:30"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 10
+  },
+  "credico_pull_1500": {
+   "on_scheduler": true,
+   "_note": "Maud 2026-12-02: Credico ARC posts the week's Spectrum fee report Wednesday 1-4pm CT. Lucy 4 (holds credico-creds.json, set_credico_login) signs in, downloads '<Saturday>~Alphalete Marketing~Commissions.xlsx' (Saturday = this week's RH sheet Sunday + 6) and hands it to Lucy 1 through the control sheet tab 'Credico Commissions'; Lucy 1's commission_refresh pass then re-makes the RH sheet with the Spectrum lines. Wed 14:00, 14:30, 15:00, 15:30, 15:55 (kept before 16:00: test_schedule_config) plus a Thu 09:00 catch-up = ONE ENTRY PER SLOT, all on the one Hub card credico_pull_1400 (hub_publish._HUB_CARD). A pass before the report is posted, or once this Saturday's file is handed over, does nothing.",
+   "machine": "Lucy 4",
+   "display_name": "Raf Commission Sheet — Credico (Spectrum) pull",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.commission_sheet.credico_pull"
+   ],
+   "base_args": [
+    "--write"
+   ],
+   "cadence": {
+    "weekdays": [
+     2
+    ],
+    "not_before": "15:00"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 10
+  },
+  "credico_pull_1530": {
+   "on_scheduler": true,
+   "_note": "Maud 2026-12-02: Credico ARC posts the week's Spectrum fee report Wednesday 1-4pm CT. Lucy 4 (holds credico-creds.json, set_credico_login) signs in, downloads '<Saturday>~Alphalete Marketing~Commissions.xlsx' (Saturday = this week's RH sheet Sunday + 6) and hands it to Lucy 1 through the control sheet tab 'Credico Commissions'; Lucy 1's commission_refresh pass then re-makes the RH sheet with the Spectrum lines. Wed 14:00, 14:30, 15:00, 15:30, 15:55 (kept before 16:00: test_schedule_config) plus a Thu 09:00 catch-up = ONE ENTRY PER SLOT, all on the one Hub card credico_pull_1400 (hub_publish._HUB_CARD). A pass before the report is posted, or once this Saturday's file is handed over, does nothing.",
+   "machine": "Lucy 4",
+   "display_name": "Raf Commission Sheet — Credico (Spectrum) pull",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.commission_sheet.credico_pull"
+   ],
+   "base_args": [
+    "--write"
+   ],
+   "cadence": {
+    "weekdays": [
+     2
+    ],
+    "not_before": "15:30"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 10
+  },
+  "credico_pull_1555": {
+   "on_scheduler": true,
+   "_note": "Maud 2026-12-02: Credico ARC posts the week's Spectrum fee report Wednesday 1-4pm CT. Lucy 4 (holds credico-creds.json, set_credico_login) signs in, downloads '<Saturday>~Alphalete Marketing~Commissions.xlsx' (Saturday = this week's RH sheet Sunday + 6) and hands it to Lucy 1 through the control sheet tab 'Credico Commissions'; Lucy 1's commission_refresh pass then re-makes the RH sheet with the Spectrum lines. Wed 14:00, 14:30, 15:00, 15:30, 15:55 (kept before 16:00: test_schedule_config) plus a Thu 09:00 catch-up = ONE ENTRY PER SLOT, all on the one Hub card credico_pull_1400 (hub_publish._HUB_CARD). A pass before the report is posted, or once this Saturday's file is handed over, does nothing.",
+   "machine": "Lucy 4",
+   "display_name": "Raf Commission Sheet — Credico (Spectrum) pull",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.commission_sheet.credico_pull"
+   ],
+   "base_args": [
+    "--write"
+   ],
+   "cadence": {
+    "weekdays": [
+     2
+    ],
+    "not_before": "15:55"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 10
+  },
+  "credico_pull_thu_0900": {
+   "on_scheduler": true,
+   "_note": "Maud 2026-12-02: Credico ARC posts the week's Spectrum fee report Wednesday 1-4pm CT. Lucy 4 (holds credico-creds.json, set_credico_login) signs in, downloads '<Saturday>~Alphalete Marketing~Commissions.xlsx' (Saturday = this week's RH sheet Sunday + 6) and hands it to Lucy 1 through the control sheet tab 'Credico Commissions'; Lucy 1's commission_refresh pass then re-makes the RH sheet with the Spectrum lines. Wed 14:00, 14:30, 15:00, 15:30, 15:55 (kept before 16:00: test_schedule_config) plus a Thu 09:00 catch-up = ONE ENTRY PER SLOT, all on the one Hub card credico_pull_1400 (hub_publish._HUB_CARD). A pass before the report is posted, or once this Saturday's file is handed over, does nothing.",
+   "machine": "Lucy 4",
+   "display_name": "Raf Commission Sheet — Credico (Spectrum) pull",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.commission_sheet.credico_pull"
+   ],
+   "base_args": [
+    "--write"
+   ],
+   "cadence": {
+    "weekdays": [
+     3
+    ],
+    "not_before": "09:00"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 10
+  },
   "raf_captainship_bonus": {
    "on_scheduler": true,
    "_note": "Raf Captainship Bonus — Maud's weekly Tuesday fill of the 'Captainship Bonuses' tab in the *Alphalete Org/Captainship Reports* sheet (each active rep's Total Activations for Raf's team from Tableau CaptainsBonus, current cycle + team New Internet 60-day churn % and Activation % rolling 4 weeks; Total Sales / Money Made / TOTAL MONEY MADE recompute, chart re-points, PDF DM'd to Raf, Dylan + Maud on Slack as Lucy — nothing saved to Downloads). No 'machine' key = Lucy 1 (the mini). cadence.weekdays [] = the 4am orchestrator NEVER auto-runs it — its real schedule is the Tuesday 10:00am launchd job (com.alphalete.raf-captainship-bonus-tue, installed via install_raf_captainship_bonus_agent) on Lucy 1. This handle exists so `lucy rerun raf_captainship_bonus --dry-run` (safe probe) and `lucy rerun raf_captainship_bonus` (LIVE fill) work, and matches the Hub card's run buttons. source_type 'tableau' so rerun runs the chrome-guard + readiness gate. Runs off the mini's warm Tableau session.",

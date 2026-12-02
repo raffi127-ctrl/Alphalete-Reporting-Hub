@@ -212,9 +212,48 @@ def refresh(write: bool) -> int:
     if not write:
         _log("(dry run — add --write)")
         return 0
+    try:
+        if add_spectrum(ours, week, f):
+            return 0                # the re-make already synced + re-laid the tabs
+    except Exception as e:                          # noqa: BLE001
+        _log(f"!! Spectrum not added ({type(e).__name__}: {e}) — tries again next pass")
     pct_payout.sync_from_board(f["id"], log=_log)
     pct_payout.refresh_rep_tabs(f["id"], log=_log)
     return 0
+
+
+def add_spectrum(ours, week: dt.date, f: dict) -> Optional[str]:
+    """Credico's Spectrum lines onto this week's RH sheet (Maud 2026-12-02).
+    Lucy 4 (credico_pull) hands the "<Saturday>~Alphalete Marketing~
+    Commissions.xlsx" over on Wednesday afternoon; the first pass here after
+    that re-makes the sheet with them (pct_payout.rebuild: hand entries and
+    hand moves kept, the old version to the Drive trash). Skipped once the
+    sheet has a "Raw Spectrum" tab. Returns the new sheet id, or None."""
+    from automations.commission_sheet import credico_pull as CP
+    from automations.commission_sheet import pct_payout
+    from automations.recruiting_report.fill import open_by_key
+    want = week + dt.timedelta(days=6)
+    titles = [w.title for w in open_by_key(f["id"]).worksheets()]
+    if pct_payout.TAB_RAW_SPECTRUM in titles:
+        return None
+    env = CP.fetch(log=_log)
+    if not env or env.get("saturday") != want.isoformat():
+        _log(f"   Spectrum: no Credico file for {want:%m/%d} handed over yet")
+        return None
+    work = Path(tempfile.mkdtemp(prefix="commission_spectrum_"))
+    xlsx = CP.save_xlsx(env, work)
+    from automations.commission_sheet.sources import fetch_dd
+    _log(f"   Spectrum: {env.get('filename')} ({env.get('lines')} lines) — re-making "
+         f"{f['name'].strip()!r} with it")
+    dd = fetch_dd(work / "dd.csv")
+    if dd_week_sunday(dd) != week:
+        raise RuntimeError(f"Tableau DD is for {dd_week_sunday(dd)}, the sheet is {week}")
+    prev = existing_for_week(ours, week - dt.timedelta(days=7))
+    new = pct_payout.rebuild(f["id"], dd, work / "rh.xlsx", f["name"].strip(),
+                             carry_from=prev[0]["id"] if prev else None,
+                             spectrum=xlsx, write_transfers=True, log=_log)
+    _log(f"   Spectrum added — new sheet {new}")
+    return new
 
 
 def main(argv=None) -> int:
