@@ -457,14 +457,19 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         where, thread = config.APPEARANCE_CHANNEL, _thread(cl, o, day)
         n = _check_no(thread, day)
     extra = {"thread_ts": thread} if thread else {}
-    cl.chat_postMessage(channel=where, text=block(day, flagged, ok_names, n),
-                        unfurl_links=False, **extra)
-    for i, (w, g) in enumerate(flagged, 1):
-        text = item(i, w, g, day)
-        if g.get("tile"):
+    # At most 2 interviewers (2 photos) per message, the first one under the
+    # day header (Eve 12/2: more photos side by side are hard to follow).
+    numbered = list(enumerate(flagged, 1))
+    for c in range(0, len(numbered), 2):
+        chunk = numbered[c:c + 2]
+        parts = [block(day, flagged, ok_names, n)] if c == 0 else []
+        parts += [item(i, w, g, day) for i, (w, g) in chunk]
+        text = "\n\n".join(parts)
+        tiles = [{"content": g["tile"], "filename": f"{w}.png"}
+                 for _, (w, g) in chunk if g.get("tile")]
+        if tiles:
             post.upload_with_retry(cl, channel=where, initial_comment=text,
-                                   file_uploads=[{"content": g["tile"],
-                                                  "filename": f"{w}.png"}], **extra)
+                                   file_uploads=tiles, **extra)
         else:
             cl.chat_postMessage(channel=where, text=text, unfurl_links=False, **extra)
     for who, _ in flagged:

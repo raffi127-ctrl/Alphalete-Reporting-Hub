@@ -35,7 +35,9 @@ neat and polished, centred in the frame.
 5. Hair: neat and well presented, no loose or frizzy strands, nothing sloppy.
    Avoid a ponytail (read as informal in the US): a ponytail that is neat
    and tidy is OK; a messy one is not. NOT OK: messy, unbrushed, or covered
-   by a hat or hood.
+   by a hat or hood. Only flag a hat/hood/headwrap when it is CLEARLY one:
+   hair that looks fine is fine. A headset, a headband, or the AT&T globe of
+   the background showing behind the head is NOT a head covering.
 6. Background: ONLY one of the official virtual backgrounds shown (the AT&T
    globe offices, Box Energy, Highline Management Team or Verizon offices). NOT OK: any other virtual
    background (e.g. a generic living room or loft with no logo), or a real
