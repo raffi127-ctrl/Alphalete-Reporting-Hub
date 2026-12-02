@@ -168,19 +168,69 @@ def _save(s: Dict) -> None:
 
 
 def _lock_held(now: Optional[float] = None) -> bool:
-    """Is a pass running? A lock older than STALE_LOCK_MINUTES is not."""
+    """Is a pass running?
+
+    THE PID IS THE ANSWER WHERE THERE IS ONE. The pass is detached and nothing
+    clears this lock when it finishes, so for a long time "held" only meant
+    "written less than STALE_LOCK_MINUTES ago" -- ninety minutes. That was
+    harmless while the only reader was `maybe_run`, which simply would not
+    start a second scheduled pass; it stopped being harmless the moment the
+    on-demand pass began asking too (2026-12-01), because every scheduled pass
+    then blocked it for an hour and a half.
+
+    So the lock carries the pass's pid, and a pid that is gone is not a lock.
+    The age still applies on top -- a recycled pid on a box that has been up
+    for weeks should not hold the board forever -- and a lock with no pid in
+    it (written by an older release) falls back to the age alone.
+    """
     now = time.time() if now is None else now
     try:
-        started = float(lock_path().read_text(encoding="utf-8").strip())
+        raw = lock_path().read_text(encoding="utf-8").strip().split()
     except Exception:       # noqa: BLE001 -- no lock, or an unreadable one
         return False
-    return (now - started) < STALE_LOCK_MINUTES * 60
+    if not raw:
+        return False
+    try:
+        started = float(raw[0])
+    except ValueError:
+        return False
+    if (now - started) >= STALE_LOCK_MINUTES * 60:
+        return False
+    if len(raw) > 1:
+        try:
+            pid = int(raw[1])
+        except ValueError:
+            return True
+        if pid > 0 and not _pid_alive(pid):
+            return False
+    return True
 
 
-def _take_lock() -> None:
+def _pid_alive(pid: int) -> bool:
+    """Is that process still there? Unknowable counts as yes, because a lock
+    wrongly dropped lets two passes drive one Chrome -- the failure this is
+    here to prevent."""
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:     # somebody else's process, but alive
+        return True
+    except Exception:           # noqa: BLE001 -- Windows, odd platforms
+        return True
+
+
+def _take_lock(pid: Optional[int] = None) -> None:
+    """Mark a pass as running. `pid` is the process doing it -- the detached
+    board pass for the scheduled one, this process for the on-demand one --
+    so `_lock_held` can tell a finished pass from a running one."""
     p = lock_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text("%.0f" % time.time(), encoding="utf-8")
+    body = "%.0f" % time.time()
+    if pid is None:
+        pid = _last_pid[-1] if _last_pid else os.getpid()
+    p.write_text("%s %d" % (body, int(pid)), encoding="utf-8")
 
 
 def _drop_lock() -> None:
@@ -201,7 +251,7 @@ def board_lock_held(now: Optional[float] = None) -> bool:
 
 
 def take_board_lock() -> None:
-    _take_lock()
+    _take_lock(os.getpid())
 
 
 def drop_board_lock() -> None:
@@ -284,13 +334,22 @@ def _start(args: list, log) -> bool:
         # runner and its steps reach Google Sheets and the Hub's OwnerVille
         # session. This machine runs the steps that reach their source the
         # ECO way, with its own logins, and writes through the relay.
-        subprocess.Popen([sys.executable, "-u", "-m",
-                          "automations.icd_onboarding.eco_steps"] + args,
-                         stdout=out, stderr=subprocess.STDOUT, **kw)
+        proc = subprocess.Popen([sys.executable, "-u", "-m",
+                                 "automations.icd_onboarding.eco_steps"] + args,
+                                stdout=out, stderr=subprocess.STDOUT, **kw)
     except Exception as e:  # noqa: BLE001 -- never lose a tick to this
         log("onboarding board could not start: %s" % type(e).__name__)
         return False
+    # THE PID, so the lock can say whether the pass is still ALIVE rather than
+    # only how old it is. See `_lock_held`.
+    _last_pid.append(proc.pid)
     return True
+
+
+# Set by `_start`, read by `maybe_run` when it takes the lock. A list because
+# the two are separate calls and this is the simplest thing that carries one
+# integer between them without a module-level global being reassigned.
+_last_pid: list = []
 
 
 def maybe_run(log=print, now: Optional[dt.datetime] = None) -> bool:

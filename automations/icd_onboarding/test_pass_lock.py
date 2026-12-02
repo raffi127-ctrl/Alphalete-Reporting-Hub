@@ -86,6 +86,54 @@ class TheOnDemandPassWaitsItsTurn(unittest.TestCase):
         self.assertEqual(res["status"], "ok")
 
 
+class ALockIsOnlyHeldWhileThePassIsALIVE(unittest.TestCase):
+    """Nothing clears this lock when the detached pass finishes, so "held"
+    used to mean only "written less than ninety minutes ago". Harmless while
+    `maybe_run` was its only reader; the moment the on-demand pass asked too,
+    every scheduled pass blocked it for an hour and a half (2026-12-01)."""
+
+    def setUp(self):
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        p = mock.patch.object(EJ, "_app_dir", return_value=d)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_finished_pass_does_not_hold_it(self):
+        import time
+        # a pid that cannot be running: the kernel's max is far below this
+        EJ.lock_path().parent.mkdir(parents=True, exist_ok=True)
+        EJ.lock_path().write_text("%.0f 999999" % time.time(), encoding="utf-8")
+        with mock.patch.object(EJ, "_pid_alive", return_value=False):
+            self.assertFalse(EJ.board_lock_held())
+
+    def test_a_running_pass_does_hold_it(self):
+        EJ.take_board_lock()            # records this process, which is alive
+        self.assertTrue(EJ.board_lock_held())
+
+    def test_an_old_lock_from_before_the_pid_still_goes_stale(self):
+        import time
+        old = time.time() - (EJ.STALE_LOCK_MINUTES + 1) * 60
+        EJ.lock_path().parent.mkdir(parents=True, exist_ok=True)
+        EJ.lock_path().write_text("%.0f" % old, encoding="utf-8")
+        self.assertFalse(EJ.board_lock_held())
+
+    def test_an_old_lock_from_before_the_pid_is_still_honoured_while_fresh(self):
+        import time
+        EJ.lock_path().parent.mkdir(parents=True, exist_ok=True)
+        EJ.lock_path().write_text("%.0f" % time.time(), encoding="utf-8")
+        self.assertTrue(EJ.board_lock_held())
+
+    def test_a_pid_we_cannot_ask_about_counts_as_alive(self):
+        """A lock wrongly dropped lets two passes drive one Chrome, which is
+        the failure this is here to prevent."""
+        import time
+        EJ.lock_path().parent.mkdir(parents=True, exist_ok=True)
+        EJ.lock_path().write_text("%.0f 4242" % time.time(), encoding="utf-8")
+        with mock.patch("os.kill", side_effect=PermissionError):
+            self.assertTrue(EJ.board_lock_held())
+
+
 class TheHelpersAreNamed(unittest.TestCase):
 
     def test_office_jobs_does_not_reach_for_the_underscores(self):
