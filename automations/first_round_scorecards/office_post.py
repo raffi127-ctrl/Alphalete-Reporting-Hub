@@ -133,9 +133,8 @@ SAME_OFFICE = {"Raf Hidalgo 2nd funnel": "Rafael Hidalgo",
 # summary + per-interview posts) and the board keep the scores.
 SHOW_SCORES = False
 # Eve 2026-12-02: every owner, not just Isaiah. IDs from resources/owner-slack-ids.md
-# or a one-account Slack user search. Left out until their ID is confirmed:
-# Blue Mendoza, Juan Botero, Ellen Dent, David Robinson (Dana Iverson's office),
-# Andre Burton, Mercy Ohiokhai.
+# (Eve confirmed Blue, Juan, Ellen, Mercy and Dana the same day). Left out on
+# purpose: Andre Burton (Eve: office probably closed, no tag).
 FATHOM_LINKS: Dict[str, str] = {
     "Isaiah Revelle": "U05TRK2LV33",
     "Rafael Hidalgo": "U045Z8N0ZQC",
@@ -176,6 +175,11 @@ FATHOM_LINKS: Dict[str, str] = {
     "Hasan Salame": "U09DS6TJETF",
     "Algemar Kennel": "U09MXMU76MB",
     "Vincent Dodson": "U09K1SXDZK2",
+    "Blue Mendoza": "U09FWNPA9RN",
+    "Juan Botero": "U0BQ1B7S1JT",
+    "Ellen Dent": "U0AV7DPC5B8",
+    "Mercy Ohiokhai": "U0BTU765Q30",
+    "David Robinson": "U0C04K0KQ91",    # Dana Iverson, the owner of this office
 }
 LEDGER = Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards" / "posted.json"
 # ~30 threads + ~40 replies in one go: the first v2 sample (10/8) hit Slack's

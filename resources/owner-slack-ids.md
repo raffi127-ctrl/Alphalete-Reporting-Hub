@@ -88,6 +88,11 @@ When you confirm a new ID, add it here in the same commit.
 | Jennifer Figueroa | 1st Round office thread (Fathom tag) | U08390TSW02 | jenniferfigueroa55@gmail.com. Only Slack account under that name (search 2026-12-02) |
 | Joshua Ghorbani | 1st Round office thread (Fathom tag) | U0C5X9CR9T9 | jhghorb@gmail.com. Only Slack account under that name (search 2026-12-02) |
 | Nicolas Lujan | 1st Round office thread (Fathom tag) | U0C3DDY4D2M | nicolaslujan17@icloud.com. Only Slack account under that name (search 2026-12-02) |
+| Blue Mendoza | 1st Round office thread (Fathom tag) | U09FWNPA9RN | Slack name "Audrey Blue Mendoza" (adreyb15@gmail.com). Confirmed by Eve 2026-12-02 |
+| Juan Botero | 1st Round office thread (Fathom tag) | U0BQ1B7S1JT | Slack name "Juan Felipe Botero Berrio". Confirmed by Eve 2026-12-02 |
+| Ellen Dent | 1st Round office thread (Fathom tag) | U0AV7DPC5B8 | Slack name "ellen" (elldeemusic@gmail.com). Confirmed by Eve 2026-12-02 |
+| Mercy Ohiokhai | 1st Round office thread (Fathom tag) | U0BTU765Q30 | not found by name search. Confirmed by Eve 2026-12-02 |
+| Dana Iverson | 1st Round office thread (Fathom tag) | U0C04K0KQ91 | owner of the office ZOOMS INFO calls "David Robinson". Confirmed by Eve 2026-12-02 |
 
 ## Recruiting audit channels — one per AppStream account number
 
