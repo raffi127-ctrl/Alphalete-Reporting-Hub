@@ -19,6 +19,9 @@ KINDS
               own Zoho (social_post.py).
   onboarding_switch -- arm/disarm THIS computer's onboarding board
               (icd_onboarding/eco_job). Admin key only, and dry only reports.
+  chrome_state -- is this box's Chrome answering, and how many pages has it?
+              Read-only; launches nothing, because a probe that starts a
+              browser cannot say whether one was already running.
   onboarding_pass -- run the board steps this box is armed for, NOW, and
               answer with what each one did. The only way to prove from the
               Hub that a step works here: a pass writes cells and nothing
@@ -322,6 +325,32 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             if not out:
                 res["error"] = ("this box is not armed for %s"
                                 % (", ".join(asked or ["any step"])))
+        elif kind == "chrome_state":
+            # WHAT THIS BOX'S CHROME IS DOING, because guessing it from here
+            # cost two speculative fixes. The seed and the no-shows walk both
+            # failed with "Target page, context or browser has been closed" at
+            # the FIRST step, which rules out the session sharing they were
+            # blamed on and points at the browser itself -- and nothing on the
+            # Hub side can see a browser on somebody's desk.
+            #
+            # READ-ONLY AND OPENS NOTHING. It asks the port whether Chrome is
+            # answering and how many pages it has; it never launches one,
+            # because a probe that starts a browser cannot tell you whether
+            # one was running.
+            from automations.icd_alerts import resume_push as RP
+            res = {"status": "ok"}
+            try:
+                res["port"] = RP.PORT
+                res["alive"] = bool(RP._port_alive())
+                res["pages"] = int(RP._page_count()) if res["alive"] else 0
+            except Exception as e:  # noqa: BLE001
+                res = {"status": "error",
+                       "error": "%s: %s" % (type(e).__name__, str(e)[:160])}
+            try:
+                from automations.icd_onboarding import eco_job as EJ
+                res["armed"] = sorted(EJ.armed_steps())
+            except Exception:       # noqa: BLE001 -- not fatal to the probe
+                pass
         elif kind in ("zoho_signin", "social_check", "social_post"):
             # Online presence: this office's OWN Zoho, signed in here
             # (social_post.py). Lucy 3 sends only approved posts.

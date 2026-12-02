@@ -47,6 +47,7 @@ from typing import Dict, Optional
 
 KIND = "onboarding_switch"
 PASS_KIND = "onboarding_pass"
+CHROME_KIND = "chrome_state"
 
 
 def _call(extra: Dict) -> Dict:
@@ -98,6 +99,16 @@ def run_pass(office: str, *, steps=None, live: bool = False, week: str = "") -> 
     return str(out["job_id"])
 
 
+def chrome_state(office: str) -> str:
+    """Ask the box whether its Chrome is answering. Read-only."""
+    out = _call({"office_job_enqueue": {
+        "office": (office or "").strip().lower(), "kind": CHROME_KIND,
+        "mode": "dry", "payload": {}}})
+    if not out.get("ok"):
+        raise RuntimeError("relay refused the probe: %s" % out.get("error"))
+    return str(out["job_id"])
+
+
 def answer(job_id: str) -> Optional[Dict]:
     """The box's answer, or None while it has not asked yet."""
     for r in (_call({"office_job_results": True}).get("results") or []):
@@ -131,6 +142,8 @@ def main(argv=None) -> int:
                    help="the box takes over EVERY step it can (rarely what you want)")
     g.add_argument("--off", action="store_true", help="the Hub side runs all of it again")
     g.add_argument("--status", action="store_true", help="ask the box, change nothing")
+    g.add_argument("--chrome", action="store_true",
+                   help="ask the box whether its Chrome is answering")
     g.add_argument("--run", nargs="*", metavar="STEP",
                    help="run the board on the box NOW and report what each step did; "
                         "no names means every step it is armed for")
@@ -139,6 +152,22 @@ def main(argv=None) -> int:
     ap.add_argument("--why", default="")
     ap.add_argument("--wait", type=float, default=35.0, metavar="MIN")
     args = ap.parse_args(argv)
+
+    if args.chrome:
+        jid = chrome_state(args.office)
+        print("queued %s for %s -- job %s" % (CHROME_KIND, args.office, jid))
+        got = wait(jid, minutes=args.wait)
+        if not got:
+            return 1
+        res = got.get("result") or {}
+        print("  chrome answering : %s (port %s)"
+              % (res.get("alive"), res.get("port")))
+        print("  pages open      : %s" % res.get("pages"))
+        print("  steps armed     : %s" % (", ".join(res.get("armed") or []) or "none"))
+        if res.get("error"):
+            print("  error: %s" % res["error"])
+            return 1
+        return 0
 
     if args.run is not None:
         jid = run_pass(args.office, steps=args.run, live=args.live)

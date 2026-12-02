@@ -108,7 +108,8 @@ def readiness(row: Dict, column: str) -> int:
     return sum(1 for c in before if _step_done(c, row.get(c)))
 
 
-def candidates(office_key: str, week_start: dt.date, column: str) -> List[str]:
+def candidates(office_key: str, week_start: dt.date, column: str,
+               *, log=print) -> List[str]:
     """Who on this week's board has `column` still blank and is not marked off,
     READIEST FIRST.
 
@@ -128,17 +129,20 @@ def candidates(office_key: str, week_start: dt.date, column: str) -> List[str]:
     So the readiest go first (`readiness`), and board order breaks ties. This
     changes who is ASKED first and nothing else.
     """
-    from automations.icd_onboarding import sheet as S
-
-    # `board_for`, not `open_board(workbook_for(...))`: an office with a
-    # book of their own has a tab PER WEEK, and the old stacked tab is
-    # empty for them -- so this offered NOBODY to submit (2026-11-24).
-    ws = S.board_for(office_key, week_start, create=False)
-    if ws is None:
-        return []
+    # WHICHEVER WAY THIS MACHINE CAN READ THE BOARD. `rows_anywhere` is
+    # gspread on a Lucy and the relay on an office's own computer, and it
+    # already applies the week filter and the per-week-tab rule this used to
+    # get right by hand (`board_for`, not the old stacked tab -- an office
+    # with a book of their own has a tab PER WEEK, and reading the stacked one
+    # offered NOBODY to submit, 2026-11-24).
+    #
+    # UNTIL 2026-12-01 THIS OPENED THE TAB WITH GSPREAD, with no office
+    # branch, so owner submit died on an office machine with "cannot import
+    # name 'sheet'" -- Raf's box said so twice, the second time after the
+    # same bug was fixed one layer further out in `mark_not_applicable`.
+    rows = F.rows_anywhere(office_key, week_start, log=log)
     scored = []
-    for seen, r in enumerate(B.for_week(S.rows_of(ws.get_all_values()),
-                                        week_start)):
+    for seen, r in enumerate(rows):
         if not (r.get("Name") or r.get("Last Name")):
             continue
         if str(r.get(B.TERMINATED_AT) or "").strip():

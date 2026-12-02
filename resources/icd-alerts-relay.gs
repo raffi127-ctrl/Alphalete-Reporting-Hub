@@ -1007,13 +1007,16 @@ var OJ_KINDS = {bgc_send: true, drug_send: true, apex_week: true,
                 // who runs that office's onboarding board (icd_onboarding/arm.py)
                 onboarding_switch: true,
                 // run that board NOW and answer with what each step did
-                onboarding_pass: true};
+                onboarding_pass: true,
+                // is that box's Chrome answering? (read-only, launches nothing)
+                chrome_state: true};
 // ADMIN KEY ONLY. An office's own key queues its own sends -- that is the
 // admin page's job -- but onboarding_switch decides WHO RUNS THE BOARD, so a
 // key sitting on an office computer must not be able to turn its own board on
 // and the Hub's off.
 var OJ_ADMIN_ONLY = {zoho_signin: true, social_check: true, social_post: true,
-                     onboarding_switch: true, onboarding_pass: true};
+                     onboarding_switch: true, onboarding_pass: true,
+                     chrome_state: true};
 var OJ_MAX_PER_CALL = 2;
 
 function _ojSheet() {
