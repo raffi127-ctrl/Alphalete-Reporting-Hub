@@ -148,9 +148,18 @@ class RunTests(Base):
         got, cl, calls = self.go(r, {"Candela": BAD})
         self.assertEqual((calls, got["warned"]), (["Candela"], 1))
 
+    def test_same_interviewer_never_twice_the_same_day_test_runs_included(self):
+        r = rep(cand("A", "Valentina", "F1"))
+        self.go(r, {"Valentina": BAD}, to="test")
+        got, cl, _ = self.go(r, {"Valentina": BAD}, to="test")
+        self.assertEqual((got["warned"], cl.uploads), (0, []))
+        got, _, _ = self.go(r, {"Valentina": BAD}, to="live")
+        self.assertEqual(got["warned"], 0)
+        got, _, _ = self.go(r, {"Valentina": BAD}, to="test", day=D + dt.timedelta(days=1))
+        self.assertEqual(got["warned"], 1)                    # another day: posted again
+
     def test_test_run_and_preview_set_no_lock(self):
         r = rep(cand("A", "Candela", "F1"))
-        self.go(r, {"Candela": BAD}, to="test")
         got, cl, _ = self.go(r, {"Candela": BAD}, to="preview")
         self.assertEqual(len(cl.opened), 1)                   # --dm: a DM only
         self.assertNotIn("thread_ts", cl.uploads[0])

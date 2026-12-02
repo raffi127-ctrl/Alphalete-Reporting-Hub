@@ -323,6 +323,26 @@ def _day_line(cl, thread: str, day: dt.date) -> None:
     post._save_state(state)
 
 
+def _posted_key(o: dict, who: str, day: dt.date) -> str:
+    return f"{o['key']}|{day.isoformat()}|{_norm(who)}"
+
+
+def _posted(state: dict, o: dict, who: str, day: dt.date) -> bool:
+    """Already in the channel for that day: an interviewer is never posted
+    twice for the SAME day, test runs included (Eve 12/2: Valentina went up
+    twice). Another day is posted again -- it shows the look still isn't
+    fixed."""
+    return _posted_key(o, who, day) in state.get("_appearance_posted", [])
+
+
+def _mark_posted(o: dict, who: str, day: dt.date) -> None:
+    state = post._load_state()
+    done = state.setdefault("_appearance_posted", [])
+    done.append(_posted_key(o, who, day))
+    del done[:-500]
+    post._save_state(state)
+
+
 def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         rep: Optional[collect.DayReport] = None, check=None,
         download=None, preview_to: Optional[List[str]] = None) -> Dict[str, object]:
@@ -346,7 +366,7 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
     shots = new_shots(rep, seen) if to == "live" else first_shots(rep)
     for who, f in shots.items():
         counts["interviewers"] += 1
-        if to == "live" and _quiet(state, o["key"], who, day):
+        if (to == "live" and _quiet(state, o["key"], who, day)) or                 (to in ("live", "test") and _posted(state, o, who, day)):
             counts["quiet"] += 1
             continue
         data, _ = download(f)
@@ -388,6 +408,8 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         else:
             cl.chat_postMessage(channel=where, text=text, unfurl_links=False, **extra)
         counts["warned"] += 1
+        if thread:
+            _mark_posted(o, who, day)
         if to == "live":
             state = post._load_state()
             state.setdefault("_appearance", {}).setdefault(o["key"], {})[
