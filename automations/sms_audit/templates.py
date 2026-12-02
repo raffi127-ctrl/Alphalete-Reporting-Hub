@@ -154,6 +154,13 @@ WHY = {
         "Written in block capitals",
         "Block capitals read as shouting, and they trip spam filters. Job "
         "titles and company names are not counted here."),
+    "RETAIL": (
+        "Calls it a retail / in-store job",
+        "This office's job is door-to-door, not in a store. An applicant "
+        "who is told \u201cretail\u201d or \u201cin-store\u201d shows up "
+        "expecting a store job and walks out of the interview (Aptel, "
+        "11/17: applicants \u201cthought they would be working at a "
+        "store\u201d)."),
     "BASE PAY": (
         "Says there is a base pay",
         "Our pay answer is weekly pay of $1,000–$1,500, never a “base”. "
@@ -259,6 +266,12 @@ def lint(bodies, states, office=None):
             findings.append(("SHOUTING",
                              "{}: \u201c{}\u201d in block capitals.".format(
                                  where, shout)))
+        retail = R.says_retail(office.get("office", ""), body)
+        if retail:
+            findings.append(("RETAIL",
+                             "{}: says \u201c{}\u201d \u2014 this office's "
+                             "job is door-to-door, not retail.".format(
+                                 where, retail)))
         base = R.says_base_pay(body)
         if base:
             findings.append(("BASE PAY",

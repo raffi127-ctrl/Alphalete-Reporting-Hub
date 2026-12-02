@@ -480,7 +480,39 @@ def gather(oid, use_sheets=True):
                    if rec_rows else None)
 
         def _worked(e):
-            return on_list is None or SC.key_of(e.get("sender") or "") in on_list
+            # the AI isn't a recruiter, but what it sends still counts
+            return (on_list is None or SC.is_ai(e.get("sender") or "")
+                    or SC.key_of(e.get("sender") or "") in on_list)
+
+        # The job ad's title calls the job retail (Megan 2026-11-17: on a
+        # door-to-door campaign "no one should ever be saying retail").
+        from automations.sms_audit import rebuttals as RB
+        if RB.OFFICE_CAMPAIGN.get(oid) not in RB.RETAIL_CAMPAIGNS:
+            titles = RB.retail_titles(
+                r.get("body") for r in log
+                if (r.get("type") or "").strip() == "Out")
+            if titles:
+                n = sum(titles.values())
+                words.append({
+                    "source": "Job ad", "kind": "RETAIL TITLE",
+                    "title": "Your job title says \u201cRetail\u201d \u2014 "
+                             "it went out in {:,} texts".format(n),
+                    "where": "Job ad title",
+                    "found": "\n".join("\u2022 {} \u2014 {:,} text{}".format(
+                        t, c, "" if c == 1 else "s")
+                        for t, c in titles.most_common(6)),
+                    "why": "Orange, not red: the retail ads stay up (Megan "
+                           "2026-11-17). The ad's title fills in your "
+                           "templates and AI texts, so applicants hear "
+                           "\u201cretail\u201d before anyone talks to "
+                           "them. That makes what the recruiter says next "
+                           "matter: they should never call it a retail or "
+                           "in-store job (Aptel, 11/17: applicants "
+                           "\u201cthought they would be working at a "
+                           "store\u201d).",
+                    "steps": ["Keep the ad. Make sure recruiters and the AI "
+                              "describe the job as it really is, never as "
+                              "retail or in a store."]})
 
         errs = sorted(merge_slips([e for e in msgs.get("errors") or []
                                    if _worked(e)]),
@@ -503,9 +535,19 @@ def gather(oid, use_sheets=True):
                 continue
             # Megan 2026-11-16: "if it's 3 or less texts then it should
             # only be in their individual scorecard".
-            if (e.get("count") or 0) < HOUSE_MIN:
+            # ...except retail: one text calling a door-to-door job a store
+            # job is a red flag (Megan 2026-11-17).
+            if (e.get("count") or 0) < HOUSE_MIN and \
+                    "retail" not in (e.get("issue") or "").lower():
                 continue
-            words.append(F.house_rule(e))
+            item = F.house_rule(e)
+            if "retail" in (e.get("issue") or "").lower():
+                item["kind"] = "RETAIL SAID"
+                if SC.is_ai(e.get("sender") or ""):
+                    item["source"] = "AI replies"
+                    ai.append(item)
+                    continue
+            words.append(item)
     else:
         words_skip.append("recruiter texts not checked — no SMS log")
 

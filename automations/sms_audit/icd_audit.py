@@ -98,6 +98,7 @@ def apply_office_facts(office):
     RB.set_zoom(oid, [office.get("zoom_id"), office.get("zoom"),
                       office.get("zoom2_id"), office.get("zoom2")])
     RB.set_pay(oid, office.get("pay_low"), office.get("pay_high"))
+    RB.set_campaign(oid, office.get("campaign"))
 
 
 def message_findings(office):

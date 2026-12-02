@@ -190,6 +190,9 @@ def _spans(kind, body, detail):
         return [(i, i + len(q))] if i >= 0 else []
     if kind == "BASE PAY":
         return [m.span() for m in re.finditer(r"\bbase\b", body, re.I)]
+    if kind == "RETAIL":
+        from automations.sms_audit import rebuttals as _R
+        return [m.span() for m in _R._RETAIL.finditer(body)]
     out = []
     for frag in (QUOTED.findall(detail or "") + URL.findall(detail or "")
                  + PHONE.findall(detail or "")):
@@ -232,6 +235,7 @@ PLAIN_FIX = {
     "SHOUTING": "Write the red part in normal letters, not all capitals",
     "BASE PAY": "Take out the word \u201cbase\u201d: pay is $1,000-$1,500 a "
                 "week",
+    "RETAIL": "Take out the red word: this job is door-to-door, not retail",
 }
 PLAIN_WHY = {
     "NOT PLAIN TEXT": "It's a curly \u2019 (or long \u2014) pasted in from "
@@ -540,12 +544,12 @@ def gather(sinfo=None, prefs=None, esc_rows=None, bodies=None, states=None,
         out["prefs"] = []
         for key, label, meaning in PREFS:
             now = (prefs or {}).get(key)
+            if key in PREFS_IF_PRESENT and not str(now or "").strip():
+                continue
             flag = None
             # Flag only what the card grades (fixes.check_preferences), so
             # page 2 never contradicts page 1 over a 45 vs 60.
             hit = [i for i in F.check_preferences({key: now})]
-            if key in PREFS_IF_PRESENT and not str(now or "").strip():
-                continue
             if hit:
                 flag = _flag("We recommend {}".format(_mins(
                     F.STANDARD[key])), "", hit[0]["why"], APTEL_FIX)

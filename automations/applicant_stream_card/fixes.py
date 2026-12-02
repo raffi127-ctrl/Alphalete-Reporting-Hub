@@ -78,6 +78,10 @@ TEMPLATE_HOW = {
     "SHOUTING": "Retype the words in capitals in normal case "
                 "(“Alphalete Marketing”, not "
                 "“ALPHALETE MARKETING”).",
+    "RETAIL": "Take out “retail” / “in-store”: this office's job is "
+              "door-to-door. If the words come from the job title "
+              "(adPostingTitle), the Indeed ad itself says retail \u2014 "
+              "change the ad title too.",
     "BASE PAY": "Take out the word “base”. Say weekly pay "
                 "{pay}.",
     "DEAD LINK": "Delete the link and type it again by hand. A look-alike "
@@ -605,7 +609,7 @@ def reply_rule_findings(bodies, city=None):
 # costs (an email signature is SUPPOSED to carry the address), and a second
 # office number in a signature is not a wrong one, so those are left out.
 EMAIL_TPL_KINDS = {"WRONG ROOM", "WRONG MEETING ID", "WRONG ADDRESS",
-                   "BASE PAY", "DEAD LINK", "MERGE"}
+                   "BASE PAY", "DEAD LINK", "MERGE", "RETAIL"}
 EMAIL_RULE_KINDS = {"GRAMMAR", "WHO WE HIRE", "LOW PAY", "WRONG CITY"}
 
 

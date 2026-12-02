@@ -181,3 +181,44 @@ class UnitBoundary(unittest.TestCase):
         self.assertTrue(RB.wrong_address(
             "11280", "Our office is at 3100 Premier Drive, Suite 232 "
                      "Irving, TX", self.SEP))
+
+
+class RetailTest(unittest.TestCase):
+    """Megan 2026-11-17: a door-to-door job is never 'retail'."""
+
+    def tearDown(self):
+        RB.OFFICE_CAMPAIGN.pop("TESTRETAIL", None)
+
+    def test_flags_what_the_ai_sent_jakiya(self):
+        self.assertEqual(RB.says_retail(
+            "TESTRETAIL", "the full-time, on-site AT&T Retail Associate, "
+                          "Plano, TX position"), "Retail")
+        self.assertTrue(RB.says_retail(
+            "TESTRETAIL", "Yes, this is an in-store position with AT&T."))
+        self.assertTrue(RB.says_retail(
+            "TESTRETAIL", "You'd be working at an AT&T store"))
+
+    def test_saying_it_is_not_retail_is_fine(self):
+        self.assertIsNone(RB.says_retail(
+            "TESTRETAIL", "This is not a retail or in-store job."))
+        self.assertIsNone(RB.says_retail(
+            "TESTRETAIL", "See you at the office tomorrow!"))
+        self.assertIsNone(RB.says_retail(
+            "TESTRETAIL", "this position is not an MLM program and is not "
+                          "based inside Costco, Sam's Club, Walmart, or "
+                          "other retail stores"))
+
+    def test_the_ad_title_counts_once_not_per_sender(self):
+        t = ("Congrats on being invited to a second interview for the AT&T "
+             "Retail Associate (Spanish Needed), Carrollton, TX role!")
+        self.assertIsNone(RB.says_retail("TESTRETAIL", t, titles_too=False))
+        self.assertTrue(RB.says_retail(
+            "TESTRETAIL", t + " Yes, it's an in-store job.", titles_too=False))
+        self.assertEqual(RB.retail_titles([t, t]),
+                         {"AT&T Retail Associate (Spanish Needed)": 2})
+
+    def test_a_retail_campaign_is_left_alone(self):
+        RB.set_campaign("TESTRETAIL", "Retail")
+        self.assertIsNone(RB.says_retail("TESTRETAIL", "AT&T Retail Associate"))
+        RB.set_campaign("TESTRETAIL", "D2D")
+        self.assertTrue(RB.says_retail("TESTRETAIL", "AT&T Retail Associate"))

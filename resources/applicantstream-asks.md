@@ -119,6 +119,13 @@ Blue Ink key:
 
     python -m automations.blueink_docs.dob_audit
 
+4. **A reason field when an interviewer disqualifies or declines someone**
+   (2026-12-02, proposed while building the CEO Dashboard mock: not yet
+   confirmed by Megan). Camila's ARS site shows "Disqualified – Why" and
+   "Declined – Why" per ad, from reasons the interviewers type by hand.
+   ApplicantStream records the disqualify/decline action but not why, so
+   the dashboard can't show those two boxes without it.
+
 ## Done
 
 (nothing yet)

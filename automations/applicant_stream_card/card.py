@@ -38,12 +38,14 @@ DOT = {GREEN: "#22A35A", YELLOW: "#E8A317", RED: "#D93A3A", GREY: "#9AA0A6"}
 
 # Findings that put wrong information in front of an applicant.
 WRONG_INFO = {"WRONG ROOM", "WRONG MEETING ID", "WRONG ADDRESS", "WRONG CITY",
-              "CHECK PHONE", "DEAD LINK", "MERGE", "ADDRESS"}
+              "CHECK PHONE", "DEAD LINK", "MERGE", "ADDRESS", "RETAIL",
+              "RETAIL SAID"}
 # A live template whose whole body is "test" is wording, not wrong info,
 # but it reaches applicants today, so it ranks with the AI faults.
 # The AI answering an applicant with nothing, or the wrong thing.
 AI_BROKEN = {"SILENT AND BLANK", "DEFLECTS", "PROMISES A CALL",
-             "PAY WORDING", "AI IS A REAL PERSON", "SAME NAME", "ROUTING"}
+             "PAY WORDING", "AI IS A REAL PERSON", "SAME NAME", "ROUTING",
+             "RETAIL SAID"}
 WORDING = {"SHOUTING", "BASE PAY", "NOT PLAIN TEXT", "TOO LONG", "GRAMMAR",
            "NO OPT-OUT", "TYPO", "HOUSE RULE"}
 
@@ -98,6 +100,9 @@ ACTION = {
     "NO OPT-OUT": "Add “Reply STOP to opt out” to {w}",
     "SHOUTING": "Take the all-caps out of {w}",
     "BASE PAY": "Take “base pay” out of {w}",
+    "RETAIL": "Take “retail” / “in-store” out of {w}",
+    "RETAIL TITLE": "Heads up: your job ad title says “Retail”",
+    "RETAIL SAID": "Stop telling applicants it's a retail / in-store job",
     "NOT PLAIN TEXT": "Swap curly quotes and long dashes in {w}",
     "TOO LONG": "Shorten {w}",
     "GRAMMAR": "Fix the grammar in {w}",
@@ -144,6 +149,13 @@ def _action(item):
     if k == "HOUSE RULE":
         return "Coach {}: {}".format(item["where"], item["title"].split(
             " — ")[0].lower())
+    if k == "RETAIL SAID":
+        who = item.get("where") or "them"
+        if who.strip().lower() == "ai messaging":
+            return ("\u27e6The AI is telling applicants it's a retail / "
+                    "in-store job\u27e7")
+        return ("\u27e6Coach {}: stop telling applicants it's a retail / "
+                "in-store job\u27e7".format(who))
     tpl = ACTION.get(k)
     if not tpl:
         return "{}: {}".format(item["title"], item["where"])
@@ -700,7 +712,7 @@ def fold(items):
     out = []
     for k in order:
         g = groups[k]
-        if len(g) < FOLD_AT or k[1] in ("TYPO", "HOUSE RULE"):
+        if len(g) < FOLD_AT or k[1] in ("TYPO", "HOUSE RULE", "RETAIL SAID"):
             out.extend(g)
             continue
         first = g[0]
@@ -741,6 +753,11 @@ def _checked_line(key, icon, title, items, skipped, red_kinds):
 
 def _rank(item):
     k = item["kind"]
+    # Megan 2026-11-17: the ad title saying Retail is only orange - "they're
+    # still going to post the retail ads". A person SAYING retail / in-store
+    # is red (RETAIL SAID, in WRONG_INFO).
+    if k == "RETAIL TITLE":
+        return 4.5
     if k in WRONG_INFO:
         return 0
     if k in AI_BROKEN or k == "PLACEHOLDER":
@@ -760,6 +777,8 @@ def todo(lines, n=TOP_N):
     cands = []
     for ln in lines:
         for i in ln["items"]:
+            if i["kind"] == "RETAIL TITLE":
+                continue            # an orange note under the list instead
             cands.append((_rank(i), {"text": i["action"], "item": i,
                                      "line": ln["key"]}))
         if ln.get("action"):
@@ -909,7 +928,7 @@ label.go{color:#1a56c4;font-weight:bold;cursor:pointer;text-decoration:underline
      grid-row:2;width:100%}}
 .up{color:#156E46;font-weight:bold}.down{color:#A8322A;font-weight:bold}
 .steady{color:#b06d00;font-weight:bold}
-.redx{color:#A8322A}
+.headsup details{border-left:4px solid #E8A317;background:#FFF7E6;border-radius:8px;padding:.5em .8em;margin:.6em 0}.headsup .hu{display:inline-block;background:#E8A317;color:#fff;border-radius:6px;padding:0 .45em;margin-right:.5em;font-size:.85em}.redx{color:#A8322A}
 ul.dfix{padding-left:1.1em;margin:.2em 0}
 ul.dfix li{margin:.5em 0}
 .who{color:#1a56c4}
@@ -1126,7 +1145,7 @@ def _by_recruiter(items):
     # are repeat mistakes, most likely living in a recruiter's saved reply.
     ln = _checked_line("words", "\u270d\ufe0f",
                        "Likely saved replies to fix ASAP",
-                       items, [], set())
+                       items, [], {"RETAIL SAID"})
     if not ln["items"]:
         return ln
     people = {}
@@ -1233,6 +1252,24 @@ def _todo_html(card):
                 _e(ln.get("text", "")), _facts(ln.get("facts")),
                 _fixes_html(ln.get("fixes"))))
         out.append("</div></details>")
+    out.append("</div>")
+    out.append(_heads_up_html(card))
+    return "".join(out)
+
+
+def _heads_up_html(card):
+    """Orange notes: worth knowing, not a fix (Megan 2026-11-17, the retail
+    ad title: "it should just orange flag ... because they're still going
+    to post the retail ads")."""
+    notes = [i for ln in card["lines"] for i in ln["items"]
+             if i["kind"] == "RETAIL TITLE"]
+    if not notes:
+        return ""
+    out = ["<div class='headsup'>"]
+    for i in notes:
+        out.append("<details><summary><span class='hu'>Heads up</span>"
+                   "<span class='t'>{}</span></summary><div class='body'>{}"
+                   "</div></details>".format(_e(i["title"]), _fix_body(i)))
     out.append("</div>")
     return "".join(out)
 

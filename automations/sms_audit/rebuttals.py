@@ -273,6 +273,70 @@ SAYS_BASE = re.compile(r"(?<!touch\s)\bbase\s+(weekly\s+)?(pay|salary|rate)\b|"
                        re.I)
 
 
+# ---------------------------------------------------------- retail
+
+# Megan 2026-11-17: "if they're on Box, B2B, or any door-to-door campaign,
+# which is mainly what we'll be working with, no one should ever be saying
+# retail. So if the word retail is used or they're saying it's a retail
+# position, that should red flag really quickly." Camila (Aptel) the same
+# day: applicants "thought they would be working at a store" after the AI
+# texted "AT&T Retail Associate" and "Yes, this is an in-store position".
+# Every campaign we run is door-to-door, so an office with no campaign on
+# file is checked too; only a campaign that IS retail switches it off.
+OFFICE_CAMPAIGN = {}
+RETAIL_CAMPAIGNS = {"retail", "in-store", "in store", "store"}
+_RETAIL = re.compile(
+    r"\bretail\b|\bin[- ]store\b"
+    r"|\b(?:at|in|inside)\s+(?:an?|the)\s+(?:at&t\s+|att\s+)?store\b"
+    r"|\bstore\s+(?:position|job|role)\b", re.I)
+# "this is NOT a retail job" is the right answer, not the mistake
+_NOT_BEFORE = re.compile(
+    r"\b(?:not|isn'?t|aren'?t|never|no|nor|instead of)\b[^.!?]{0,80}$",
+    re.I)
+
+
+# The job ad's own title ("AT&T Retail Associate (Spanish Needed)") rides
+# into every template and AI text through adPostingTitle. That is one fix
+# at the ad, not a mistake by whoever sent it, so the grade card counts it
+# once for the office (retail_titles) and per-person checks skip it.
+RETAIL_TITLE = re.compile(
+    r"(?:AT&T\s+|ATT\s+)?Retail\s+(?:Sales\s+)?(?:Associate|Representative|"
+    r"Rep|Consultant|Specialist)(?:\s*\([^)]{0,30}\))?", re.I)
+
+
+def retail_titles(texts):
+    """Counter of job titles with 'Retail' in them, across `texts`."""
+    import collections as _c
+    out = _c.Counter()
+    for t in texts or ():
+        for m in RETAIL_TITLE.finditer(" ".join((t or "").split())):
+            out[" ".join(m.group(0).split())] += 1
+    return out
+
+
+def set_campaign(office, campaign):
+    if (campaign or "").strip():
+        OFFICE_CAMPAIGN[str(office)] = campaign.strip().lower()
+    else:
+        OFFICE_CAMPAIGN.pop(str(office), None)
+
+
+def says_retail(office, text, titles_too=True):
+    """The words calling a door-to-door job retail / in-store, or None.
+    `titles_too=False` ignores the ad's job title (see RETAIL_TITLE)."""
+    if OFFICE_CAMPAIGN.get(str(office or "")) in RETAIL_CAMPAIGNS:
+        return None
+    body = " ".join((text or "").split())
+    if not titles_too:
+        body = RETAIL_TITLE.sub("the job", body)
+    for m in _RETAIL.finditer(body):
+        # Nirisy, 11280: "is not based inside Costco, Sam's Club, Walmart,
+        # or other retail stores" - the "not" sits 50+ characters back.
+        if not _NOT_BEFORE.search(body[max(0, m.start() - 100):m.start()]):
+            return m.group(0)
+    return None
+
+
 def says_base_pay(text):
     m = SAYS_BASE.search(" ".join((text or "").split()))
     return m.group(0).strip() if m else None

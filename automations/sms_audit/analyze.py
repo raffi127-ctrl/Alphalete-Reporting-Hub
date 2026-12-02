@@ -2299,6 +2299,9 @@ COACHING = (
      lambda o, b, w: __import__("automations.sms_audit.rebuttals", fromlist=["x"])
      .wrong_address(o, b, w)),
     ("Left the suite off the address", address_no_suite),
+    ("Called it a retail / in-store job",
+     lambda o, b, w: __import__("automations.sms_audit.rebuttals", fromlist=["x"])
+     .says_retail(o, b, titles_too=False)),
     ("Shouted in capitals",
      lambda o, b, w: __import__("automations.sms_audit.rebuttals", fromlist=["x"])
      .shouts(b)),

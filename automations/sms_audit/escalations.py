@@ -48,6 +48,11 @@ MUST_ANSWER = {
 }
 
 WHY = {
+    "RETAIL": ("The AI calls it a retail / in-store job",
+               "This office's job is door-to-door, not in a store. An "
+               "applicant told \u201cretail\u201d or \u201cin-store\u201d "
+               "comes in expecting a store job (Aptel, 11/17: applicants "
+               "\u201cthought they would be working at a store\u201d)."),
     "SILENT AND BLANK": (
         "The AI answers these with nothing",
         "This situation is set to Silent and has no custom message, so an "
@@ -187,6 +192,11 @@ def lint(rows, office=None):
                 "GRAMMAR", "{}: {} \u2014 \u201c{}\u201d".format(
                     where, kind, detail)))
 
+        retail = R.says_retail(office.get("office", ""), msg)
+        if retail:
+            findings.append((
+                "RETAIL", "{}: says \u201c{}\u201d \u2014 \u201c{}\u201d".format(
+                    where, retail, msg[:130])))
         shout = R.shouts(msg)
         if shout:
             findings.append((
