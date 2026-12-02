@@ -16497,6 +16497,50 @@
     "type": "not_configured"
    }
   },
+  "owner_live_board": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false = NOT in the 4am batch. Raf 2026-12-02 ('Can we get LUCY ECO to update the sales board live as sales come in?'): each owner's Lucy ECO sales (ICD Relay) written onto their Google Sheet sales board, today's block only, same safety as our board (never blanks a number, never over a roll-call letter but X, never adds a rep). Runs ITSELF every 10 min 11:00-21:59 from the com.alphalete.owner-live-board LaunchAgent (install_owner_live_board_agent, Lucy 3). Writes only for boards with apply:true in automations/owner_live_board/config.json. Present here so `lucy rerun owner_live_board` shows a dry run.",
+   "display_name": "Owner Sales Boards - live sales from Lucy ECO",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.owner_live_board.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 10,
+   "verify": {
+    "type": "not_configured"
+   }
+  },
+  "install_owner_live_board_agent": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false. Installs or refreshes the com.alphalete.owner-live-board LaunchAgent (StartInterval 600, wrapper gates 11:00-21:59) on Lucy 3 (nearly idle after 08:30; the job keeps no per-machine state). See owner_live_board.",
+   "machine": "Lucy 3",
+   "display_name": "Install Owner Sales Boards live fill (10-min)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "owner-live-board"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   }
+  },
   "alphalete_production_watch": {
    "on_scheduler": false,
    "_off_scheduler_note": "on_scheduler:false = NOT in the 4am batch. Eve 2026-12-02: Raf updates the Spectrum numbers on the Sales Board after the 4am Alphalete Production post and was asking every day for a re-post of Highrollers + the Spectrum Sales Board. Every live alphalete_production post saves a fingerprint of the cells those two images show (output/alphalete_production/watch_state.json, so it MUST run on the same box as the 4am post: Lucy 1). The standalone com.alphalete.alphalete-production-watch LaunchAgent (every 15 min, 06:00-15:59, install via `lucy rerun install_alphalete_production_watch_agent`) compares; a change that holds two ticks runs `alphalete_production --new-thread --only highrollers spectrum_sales`, at most once a day. Present here so `lucy rerun alphalete_production_watch --dry-run` / `--preview-dm <id>` work.",
