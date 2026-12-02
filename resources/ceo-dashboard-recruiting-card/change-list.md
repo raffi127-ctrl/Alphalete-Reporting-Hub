@@ -1,0 +1,134 @@
+<!-- Mock (proposed board): https://claude.ai/artifact/Pjo7S36EnFstcKy231RXWc -->
+<!-- Dev handoff doc (sources + mapping): https://claude.ai/artifact/2SLGeXVoABQcwrAfCM4fyN -->
+
+# CEO Dashboard → Recruiting: changes we'd want (sent to Adam with the dev handoff doc)
+
+Mock: https://claude.ai/artifact/Pjo7S36EnFstcKy231RXWc
+What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture.md`
+
+## 1. Structure
+
+- Merge the **Recruiting** and **Recruiting Card** tabs into one **Recruiting**
+  tab with sub-tabs: Overview · Vitals · Interviewers · Recruiters · What moves
+  show-ups · Setup checks · Ads & job boards. Today it's one long scroll.
+- Add an **Office** picker beside the week picker, for CEOs with several
+  accounts (11280 / 11580 / 19833).
+- The **week picker** should say "Week ending 11/28". Today it says "6 weeks
+  ending 11/28" while the band below says "10/18 to 11/28".
+
+## 2. Overview (new, first sub-tab)
+
+- **Fix these first**: the top 3 actions, each opening to what was found, why
+  and the fix. This is the grade card's #1 section, and it's missing today.
+- A wrong-info item (wrong city, address or Zoom link) shows only what's
+  wrong ("It says Irving, TX. This office is in Plano."), with no Why or
+  Recommend lines. The fix is obvious.
+- Every template item says whether that template is **switched on**. A
+  template that isn't switched on is never a "fix first" item (11280's
+  "1st Left Message – Call List" says Irving but isn't activated).
+- **Heads up** notes in orange for things to know but not fix. For example, the
+  job ad title says "Retail" (533 texts), or 52 1st rounds have no interviewer
+  in Done By.
+- **Health checks** list with a red/yellow/green dot each: address/Zoom/phone,
+  texts that didn't arrive, AI texts, template wording, interview slots, AI vs
+  recruiters.
+- A red health check gets a solid red **"Big deal, fix now"** tag beside its
+  name, so it isn't marked by a tiny dot alone.
+- Header tiles are **last week only**, so label them that way ("Last week: Sun
+  11/22 – Sat 11/28"). Today the band says "6 weeks, 10/18 to 11/28" right
+  above them, so it reads as if the tiles are 6-week numbers. Keep "6 weeks"
+  for the tables only.
+- Header tiles: add **Booked same day as call list** and **Brought on board**.
+  Each tile shows its change, ▲/▼ and colored, not just the number.
+
+## 3. Vitals
+
+- Keep the 6-week table, sparkline and change pill. It works.
+- Add **Invited to 2nd interviews**: the three "Invite to next –" rows (Booked +
+  SMS sent + NA) on the Retention Details report, p=783 (Carlos asked for it).
+- Shade the rows in funnel groups (call list → 1st round → 2nd round → offer /
+  BOB / new starts), so 14 rows read as 4 blocks.
+- Make the "same day as the call list" label match everywhere ("Booked same day
+  as the call list").
+
+## 4. Interviewers (new: replaces Camila's ARS tracker)
+
+- Three switchable tables for the week, one row per interviewer:
+  **Qualified** (Qualified / Disqualified / Declined / Qualified %),
+  **Answered / booked** (Qualified / Answered / Booked to 2nd / %s),
+  **2nd round showed** (Booked to 2nd / Showed / retention).
+- Source: the ApplicantStream calendar, interviewer = **Done By**. Answered
+  comes from Follow Up Status: "Invite to next – Booked" = Answered + Booked,
+  "Declined Next Round" = Answered + not booked, "Invite to next – SMS sent" /
+  NA = No Answer.
+- Show a **"Not marked in AppStream"** row, highlighted, for interviews with no
+  Done By, rather than dropping them (52 of 11280's 1st rounds the week ending
+  11/21).
+- Daily and weekly views. Raf: put the week total next to the interviewer's
+  name.
+
+## 5. Recruiters
+
+- Keep the table. Add a **Grade** column (A–F, from the weekly grade card), and
+  make the name open that recruiter's scorecard (typing, house rules, reply
+  speed, week over week).
+- Only list recruiters who worked the account that week. Keep their history
+  saved so a recruiter who comes back still shows week over week.
+- "Raf Hidalgo" and "Rafael Hidalgo" are two rows; merge them.
+- Rename "A week" to **Avg. # 1st Rounds Booked / Week**.
+- Replace "Interview same or next day" with **% booked same day** (1st round
+  held the same day the resume hit the call list). That's the number we
+  want high, and "same or next day" hides the gap between them.
+
+## 6. What moves show-ups
+
+- Keep it. Show bars instead of numbers only, and use plain verdicts: "Real
+  difference · held in 6 of 6 weeks", "About the same", "Too few to be sure".
+
+## 7. Setup checks (new)
+
+- What ApplicantStream is set to send, checked against the office's own facts:
+  address/Zoom/phone in templates, AI replies and buffers (60/60/60), wording
+  house rules (never "base pay", never "retail" / "in-store"), saved replies
+  with repeat typos, texts that didn't arrive.
+- Each check is written in plain words: what's wrong, then "What we compare
+  to".
+- Each check names the exact messages it found behind a "See which messages"
+  toggle (hidden until opened), and labels each one SMS template, email
+  template or AI SMS template. It also has a **"Where to change
+  it"** dropdown with the ApplicantStream click path (e.g. SMS/Email → SMS
+  Templates → pencil → Save → Activate again).
+- "Same mistake sent over and over" names the recruiter and shows the text
+  that went out, with how many people got it.
+- Texts that didn't arrive: point the office to the eStream team
+  (support@applicantstream.com), not Aptel, and give them a ready-to-send
+  message with their numbers (texts sent, % not delivered, % carrier-blocked)
+  and what we think the cause is.
+- List the 3 AI timing settings as their own rows, each with its value and
+  whether it meets the 60-minute standard: earliest time the AI can offer,
+  earliest time an applicant can pick, and the ghosting threshold.
+- Needs a Zoom meeting ID field per office to grade against (already on our
+  ApplicantStream asks list).
+
+## 8. Ads & job boards
+
+- Job board retention (today it's inside "What moves show-ups"), plus Ad Titles
+  and Ads × Stars **in Camila's ARS layout (Raf prefers it)**:
+  - Ad Titles: Month filter and ad search; "Disqualified – Why" and
+    "Declined – Why" boxes; one wide table (Total Interviews, Qualify,
+    Disqualified + %, Declined + %, Answer Call, Booked 2nd Rd, Showed 2nd
+    Rd, Offered, BOB, then 1–5 Star each with % of Qualified).
+  - Ads × Stars: Month filter and minimum-rated control; overall average
+    with a star color key; Highest / Lowest rated top-5 cards; a table with
+    the average (green above / red below overall), a colored 1–5★
+    distribution bar, counts, % 4–5★, % 1–2★, interviews.
+  - Source: the ApplicantStream Retention Details report (p=783) →
+    "First Interviews Showed Up" list → its Ad and Rating columns, matched
+    to the calendar by name and day.
+  - The DQ / Declined reasons are not in ApplicantStream. They need a
+    reason field (add to the ApplicantStream asks list) or stay typed by
+    the interviewers.
+
+## 9. Look
+
+- [Megan to fill in: what you don't love about the look]
