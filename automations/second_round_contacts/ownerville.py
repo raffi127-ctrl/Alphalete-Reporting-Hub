@@ -9,6 +9,15 @@ from typing import Dict, Optional
 
 PCT = re.compile(r"(\d{1,3})\s*%")
 SEARCH_POLLS = 8          # x 500ms: how long one search waits for its row
+# OwnerVille errors IN A ROW before the rest of the list is left for tomorrow
+# (2026-12-02). On 12/1 OwnerVille stopped answering at ~7:30pm and all 213
+# lookups of the 7pm cleanup timed out one by one: the run took 4 hours and
+# held Lucy 1's one ownerville session the whole time, so Rep Knock Breakdown
+# and Rep Knock Threads failed behind it. A name that is not checked is the
+# same as a miss -- WAIT in rules.decide, never a removal -- so giving up
+# early costs nothing but a day. A plain "not found" is NOT an error and does
+# not count: only a lookup that raised does.
+GIVE_UP_AFTER = 5
 
 
 def _open_progress(page, campaign: str) -> None:
@@ -87,10 +96,16 @@ def progress_for(page, name: str) -> Optional[int]:
     return None
 
 
-def progress_many(names_by_campaign: Dict[str, list], log=print) -> Dict[str, Optional[int]]:
-    """{name: progress%} for every (campaign -> [names]) in ONE OwnerVille session."""
+def progress_many(names_by_campaign: Dict[str, list], log=print,
+                  give_up_after: int = GIVE_UP_AFTER) -> Dict[str, Optional[int]]:
+    """{name: progress%} for every (campaign -> [names]) in ONE OwnerVille session.
+
+    Stops after `give_up_after` lookups in a row raise: the names it never
+    got to are left out of the result, which every caller reads as None."""
     from automations.digi_docs import ownerville as ov
     out: Dict[str, Optional[int]] = {}
+    total = sum(len(v) for v in names_by_campaign.values())
+    in_a_row = 0
     with ov.session(headless=True, verbose=False) as page:
         for campaign, names in names_by_campaign.items():
             if not names:
@@ -99,8 +114,15 @@ def progress_many(names_by_campaign: Dict[str, list], log=print) -> Dict[str, Op
             for n in names:
                 try:
                     out[n] = progress_for(page, n)
+                    in_a_row = 0
                 except Exception as e:  # noqa: BLE001
                     log("  %s: OwnerVille read failed (%s)" % (n, type(e).__name__))
                     out[n] = None
+                    in_a_row += 1
                 log("  View Progress %s: %s -> %s" % (campaign, n, "%s%%" % out[n] if out[n] is not None else "not found"))
+                if in_a_row >= give_up_after:
+                    log("  OwnerVille stopped answering (%d lookups in a row failed) -- the other %d "
+                        "wait for tomorrow's check; nobody is removed for it"
+                        % (in_a_row, total - len(out)))
+                    return out
     return out

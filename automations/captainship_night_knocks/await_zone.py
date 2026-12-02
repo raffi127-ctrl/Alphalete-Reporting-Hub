@@ -33,6 +33,13 @@ except Exception:  # noqa: BLE001 — Windows console, best effort
 
 from automations.captainship_night_knocks import zones as Z
 
+# How long to wait for a busy ownerville before leaving it for tomorrow.
+# MUST stay under this job's schedule_config timeout_minutes (20). It used
+# wait_for_ownerville's default -- 150 min -- so on a busy morning the job was
+# KILLED at 20 min and alerted as FAILED (12/2, twice, behind
+# captainship_drafts) instead of taking the "busy -> tomorrow" exit below.
+OWNERVILLE_WAIT_S = 12 * 60
+
 
 def pending() -> List[str]:
     """AUTO_ZONE_ICDS offices that no layer can place yet."""
@@ -99,7 +106,7 @@ def main(argv=None) -> int:
     print("[await-zone] pending: %s" % ", ".join(todo), flush=True)
 
     from automations.knocks_request.service import wait_for_ownerville
-    if not wait_for_ownerville():
+    if not wait_for_ownerville(timeout_s=OWNERVILLE_WAIT_S):
         print("[await-zone] ownerville busy — tomorrow's run tries again")
         return 0
 

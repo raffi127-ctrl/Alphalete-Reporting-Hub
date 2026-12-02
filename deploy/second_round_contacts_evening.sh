@@ -69,16 +69,28 @@ if [ "$MODE" = "write" ]; then
     "$VENV_PY" -c "from automations.day_orchestrator import hub_publish; hub_publish.publish_running('linkedin-2nd-round-contacts','2nd rounds -> owners reception contacts')" >> "$LOG_FILE" 2>&1 || true
 fi
 
+# HARD CAP per step: 75 min, the same limit the 6am/11:30 scheduler passes
+# have (2026-12-02). This LaunchAgent bypasses the orchestrator, so nothing
+# else ever cut it: on 12/1 step 2 ran 7pm-10:58pm while OwnerVille was down,
+# holding Lucy 1's ownerville session and failing the knock reports behind
+# it. ownerville.GIVE_UP_AFTER is the real fix; this is the backstop. perl
+# alarm = portable timeout (macOS ships no `timeout`); exit 142 is SIGALRM.
+STEP_CAP_S="${STEP_CAP_S:-4500}"
+
 echo "--- step 1: adds ---" >> "$LOG_FILE"
-"$VENV_PY" -u -m automations.second_round_contacts.run \
+perl -e 'alarm shift; exec @ARGV' "$STEP_CAP_S" \
+    "$VENV_PY" -u -m automations.second_round_contacts.run \
     ${WRITE[@]+"${WRITE[@]}"} >> "$LOG_FILE" 2>&1
 ADD=$?
+[ "$ADD" -eq 142 ] && echo "[$(date)] step 1 hit its ${STEP_CAP_S}s cap" >> "$LOG_FILE"
 echo "--- step 1 exit=$ADD ---" >> "$LOG_FILE"
 
 echo "--- step 2: end-of-day cleanup ---" >> "$LOG_FILE"
-"$VENV_PY" -u -m automations.second_round_contacts.run --audit --evening \
+perl -e 'alarm shift; exec @ARGV' "$STEP_CAP_S" \
+    "$VENV_PY" -u -m automations.second_round_contacts.run --audit --evening \
     ${WRITE[@]+"${WRITE[@]}"} >> "$LOG_FILE" 2>&1
 CLEAN=$?
+[ "$CLEAN" -eq 142 ] && echo "[$(date)] step 2 hit its ${STEP_CAP_S}s cap" >> "$LOG_FILE"
 echo "--- step 2 exit=$CLEAN ---" >> "$LOG_FILE"
 
 ST=0

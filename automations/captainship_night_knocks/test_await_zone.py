@@ -67,6 +67,18 @@ class AutoLayer(unittest.TestCase):
             self.assertEqual(AZ.main([]), 0)
         w.assert_not_called()
 
+    def test_busy_ownerville_gives_up_before_the_job_is_killed(self):
+        # 12/2: it waited with the 150-min default and was killed at 20 min.
+        import json as _json
+        cfg = _json.load(open("automations/day_orchestrator/schedule_config.json"))
+        cap_s = cfg["reports"]["night_knocks_await_zone"]["timeout_minutes"] * 60
+        with mock.patch.object(AZ, "pending", return_value=["Jaden Prevost"]), \
+                mock.patch("automations.knocks_request.service."
+                           "wait_for_ownerville", return_value=False) as w:
+            self.assertEqual(AZ.main([]), 0)          # busy = clean exit
+        waited = w.call_args.kwargs["timeout_s"]
+        self.assertLess(waited + 5 * 60, cap_s)        # room to start + exit
+
 
 if __name__ == "__main__":
     unittest.main()
