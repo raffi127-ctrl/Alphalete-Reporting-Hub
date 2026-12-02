@@ -1056,6 +1056,18 @@ def _main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001 — never lose a sweep to this
             _log("self-update (push hours) skipped: %s" % type(e).__name__)
 
+        # THE LUCY OPTIX FOLDER CHROME READS, on the release this computer
+        # runs. Self-update only replaces the agent's own copy; Chrome loads
+        # ~/Documents/Lucy Optix, copied once at install, so without this an
+        # extension change never reached a Verizon office (Megan 2026-12-02).
+        # Ahead of the gate: two small reads when there is nothing to do.
+        if not args.dry_run:
+            try:
+                from automations.icd_alerts import optix_ext_sync
+                optix_ext_sync.ensure(log=_log)
+            except Exception as e:  # noqa: BLE001 — never lose a sweep to this
+                _log("Lucy Optix folder check skipped: %s" % type(e).__name__)
+
         # RESUME PUSHING, for an office that asked for it. Its own hours
         # (7am-10pm, every day) and its own process, so it goes ahead of the
         # gate and never holds up a sweep (Carlos 2026-10-05).

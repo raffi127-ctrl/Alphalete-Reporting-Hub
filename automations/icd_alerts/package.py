@@ -47,6 +47,9 @@ AGENT_FILES = [
     # Ships with selfupdate, which calls it: an office that does not have this
     # file keeps the cadence its installer wrote and nothing says so.
     "automations/icd_alerts/sweep_cadence.py",
+    # Keeps ~/Documents/Lucy Optix (the folder Chrome loads) on the shipped
+    # extension. Without it no extension change ever reached an office.
+    "automations/icd_alerts/optix_ext_sync.py",
     # Ships with the agent so the awake status in every relay is read by the
     # SAME code that set it. A machine reporting from an older copy of this
     # file would be answering a question we are no longer asking.
