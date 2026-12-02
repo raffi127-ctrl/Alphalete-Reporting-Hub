@@ -65,3 +65,58 @@ class QuittingChromeWaitsForTheBoard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThePushAndTheBoardTakeTheSameLock(unittest.TestCase):
+    """`_board_pass_running` already stopped the push QUITTING a Chrome the
+    board reads through. It did not stop it WALKING in -- and `_connect`
+    keeps ctx.pages[0] and closes every other tab, so the push closed the
+    board's ApplicantStream tab and the board answered
+
+        TargetClosedError: Locator.count: Target page, context or browser
+        has been closed
+
+    at `applicantstream._focus_search_box`. That is the traceback Raf's box
+    handed back on 2026-12-02, with an Indeed resume tab open beside
+    AppStream in the same minute's probe.
+    """
+
+    def test_the_walk_takes_it_and_gives_it_back(self):
+        import datetime as dt
+        import pathlib
+        import shutil
+        import tempfile
+        from automations.icd_onboarding import eco_job as EJ
+
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        with mock.patch.object(EJ, "_app_dir", return_value=d):
+            self.assertFalse(EJ.board_lock_held())
+            self.assertTrue(RP._take_chrome_lock())
+            self.assertTrue(EJ.board_lock_held())
+            RP._drop_chrome_lock()
+            self.assertFalse(EJ.board_lock_held())
+
+    def test_a_box_that_is_not_an_eco_box_is_not_blocked(self):
+        """The push runs on Lucys too, where there is no board at all."""
+        with mock.patch.dict("sys.modules",
+                             {"automations.icd_onboarding.eco_job": None}):
+            self.assertFalse(RP._take_chrome_lock())
+            RP._drop_chrome_lock()      # must not raise
+
+    def test_the_walk_defers_while_the_board_holds_it(self):
+        import inspect
+        src = inspect.getsource(RP.push)
+        at_defer = src.find("_board_pass_running()")
+        at_lock = src.find("LOCK_PATH.write_text")
+        self.assertNotEqual(-1, at_defer)
+        self.assertLess(at_defer, at_lock,
+                        "it has to check BEFORE it claims the push's own lock")
+
+    def test_the_lock_is_given_back_first_in_the_finally(self):
+        import inspect
+        src = inspect.getsource(RP.push)
+        tail = src[src.rindex("finally:"):]
+        self.assertLess(tail.find("_drop_chrome_lock"), tail.find("_quit_lucy_chrome"),
+                        "a lock left held blocks every board pass until it "
+                        "goes stale")

@@ -1169,6 +1169,45 @@ def _board_pass_running() -> bool:
         return False
 
 
+def _take_chrome_lock() -> bool:
+    """Claim this box's one Chrome for the push's walk. False = not an ECO box.
+
+    THE SAME LOCK THE BOARD PASS TAKES, on purpose. `_board_pass_running`
+    already stops the push QUITTING a Chrome the board is reading through --
+    but not from walking Indeed in it, and `_connect` keeps `ctx.pages[0]` and
+    closes every other tab. So the push closes the board's ApplicantStream tab
+    and the board answers
+
+        TargetClosedError: Locator.count: Target page, context or browser
+        has been closed
+
+    at `applicantstream._focus_search_box`, which is exactly the traceback
+    Raf's box handed back on 2026-12-02 with an Indeed resume tab open beside
+    AppStream in the same minute's probe. The comment left on the lock the day
+    before said this was still available to "resume_push itself, the Indeed
+    walk, a person opening a tab". Two of those three are ours.
+
+    A person opening a tab is not, and cannot be: `_connect`'s habit of
+    closing other people's tabs is a single-runner assumption that stopped
+    being true when offices started running their own board. The lock closes
+    the half we own.
+    """
+    try:
+        from automations.icd_onboarding import eco_job as EJ
+        EJ.take_board_lock()
+        return True
+    except Exception:  # noqa: BLE001 -- not an ECO box, or an older copy
+        return False
+
+
+def _drop_chrome_lock() -> None:
+    try:
+        from automations.icd_onboarding import eco_job as EJ
+        EJ.drop_board_lock()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _quit_lucy_chrome(force: bool = False) -> int:
     """Kill Lucy's own Chrome (by its profile folder). Returns how many
     processes were asked to stop. Never touches another Chrome.
@@ -1941,6 +1980,13 @@ def push(live: bool, scheduled: bool = False,
     if live and quiet_now():
         _log("weekend quiet window (Fri 1pm - Sun 1pm): nothing pushes")
         return 0
+    # THE BOARD IS DRIVING THIS CHROME: wait, do not walk into it. Deferring
+    # costs one tick; walking in closes the board's tab (`_take_chrome_lock`).
+    if _board_pass_running():
+        _log("the onboarding board is reading ApplicantStream in Lucy's "
+             "Chrome right now -- not starting a walk that would close its "
+             "tab; the next tick will push")
+        return 0
     C.APP_DIR.mkdir(parents=True, exist_ok=True)
     LOCK_PATH.write_text(str(time.time()))
     st = _state()
@@ -1952,6 +1998,9 @@ def push(live: bool, scheduled: bool = False,
     _save_state(st)
     result, out, guard = "ok", {}, None
     restart_chrome = False
+    # HELD FOR THE WHOLE WALK, and given back in the `finally` below -- so the
+    # board pass defers instead of having its tab closed mid-read.
+    _took_chrome = _take_chrome_lock()
     try:
         from patchright.sync_api import sync_playwright
         guard = _FocusGuard().start() if scheduled else None
@@ -2040,6 +2089,11 @@ def push(live: bool, scheduled: bool = False,
                      traceback.format_exc())
         return 1
     finally:
+        # GIVEN BACK FIRST, before anything else in here can raise: a lock
+        # left held blocks every board pass until it goes stale, which is the
+        # one failure worse than the collision it prevents.
+        if _took_chrome:
+            _drop_chrome_lock()
         if restart_chrome:
             n = _quit_lucy_chrome()
             _log("Indeed blocked %d runs in a row -- quit Lucy's Chrome (%d "
