@@ -593,8 +593,15 @@ _MORE = [
     # started 11/3; #24279-hasans-funnel posts "*Ascend Elite Marketing -
     # November - 3rd 1st Round*" (the "EOD ... Interviewers Daily Report" recap
     # does not match). Photos channel created by Eve 11/2.
-    ("hasan", "Hasan Salame", ARS_D_TO_I, "Hasan Salame", "24279", "Ascend Elite Marketing",
-     "C0CAZ17H5NF", "C0CF59TUGBA", r"ascend\s*elite.*1st\s*round"),
+    # HIS OWN APPSTREAM SINCE 11/29 (Megan 12/01: "this is his new recruiting
+    # channel since he got his own app stream account"): office 24337, and the
+    # daily "Ascend Elite Marketing - 1st rounds" thread moved to
+    # #24337-ascend-elite-marketing-inc-hasan-salame (C0CMLPE743G, a Slack
+    # Connect channel owned by aptel -- READ only here, nothing posts to it).
+    # The old #24279-hasans-funnel (C0CAZ17H5NF) answers channel_not_found,
+    # which is what stopped his 12/01 evening post. Photos channel unchanged.
+    ("hasan", "Hasan Salame", ARS_D_TO_I, "Hasan Salame", "24337", "Ascend Elite Marketing",
+     "C0CMLPE743G", "C0CF59TUGBA", r"ascend\s*elite.*1st\s*round"),
     # Tre Mitchell (Mission III Management, Houston): Raf asked 11/13. Daily
     # thread "MISSION III MANAGEMENT - 1st Rounds - November 13" in his
     # recruiting channel; ARS R-Z tab "Tre Mitchell". Photos go to

@@ -110,7 +110,7 @@ CHANNELS: Dict[str, str] = {
     "Andre Burton": "C0BHQJ9GB29",            # #22041-kaizen-solutions-inc-andre-burton-jr
     "Frank Matos": "C0C6BT2CZT3",             # #frank-matos-recruiting
     "Nicolas Lujan": "C0C2W413YJ3",           # #nicolas-lujan-interviews
-    "Hasan Salame": "C0CAZ17H5NF",            # #24279-hasans-funnel-rafael-hidalgo20261026
+    "Hasan Salame": "C0CMLPE743G",            # #24337-ascend-elite-marketing-inc-hasan-salame (was C0CAZ17H5NF, gone 12/01; Lucy added 12/01)
     # Eve 2026-11-23: audited since 11/11-ish, never posted to their own room.
     # Same channels their ad photo threads read (Lucy already in them). Not in
     # grade.OFFICES on purpose: no script of their own yet -> Rafael's (Eve),

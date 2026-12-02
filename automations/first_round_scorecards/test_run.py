@@ -305,8 +305,9 @@ class ScheduledTest(unittest.TestCase):
         self.assertFalse(appstream._same_person("Luis Vargas", "Luis Vazquez Garcia"))
 
     def test_hasan_calendar_is_read(self):
-        self.assertIn("24279", appstream.other_offices())
-        self.assertEqual(appstream.own_offices("Hasan Salame"), {"24279"})
+        """His own AppStream since 11/29 (Megan 12/01), was Raf's funnel 24279."""
+        self.assertIn("24337", appstream.other_offices())
+        self.assertEqual(appstream.own_offices("Hasan Salame"), {"24337"})
 
     def test_one_interviewer_office_ignores_misheard_name(self):
         m = dict(MEETING, owner="Hasan Salame")

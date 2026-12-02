@@ -31,7 +31,9 @@ OFFICES = ["11280", "23965", "24065"]
 # interviews the three funnels didn't place -- ~130 offices is minutes.
 MAPPINGS = Path(__file__).resolve().parents[1] / "recruiting_report"
 # Offices that book on a calendar missing from those mappings (Hasan, Eve 2026-11-04)
-OWNER_OFFICES = {"Hasan Salame": "24279"}
+# Hasan on his own AppStream since 11/29 (Megan 12/01: "we need to pull the
+# info needed from his app stream"): 24337, was Raf's funnel 24279.
+OWNER_OFFICES = {"Hasan Salame": "24337"}
 NAME_MATCH = 0.8               # 0-1 closeness of a transcript name to a booked one
 
 
