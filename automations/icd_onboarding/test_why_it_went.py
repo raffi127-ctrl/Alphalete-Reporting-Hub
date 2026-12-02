@@ -153,3 +153,22 @@ class ADroppedAttachIsRetriedOnce(unittest.TestCase):
         self.assertIn("dropped twice", said)
         self.assertIn("Nothing was read", said)
         self.assertEqual(2, len(calls), "it must not retry for ever")
+
+
+class SameChromeOrADifferentOne(unittest.TestCase):
+    """The listeners said CLOSED, not CRASHED -- so something closed it, and
+    the candidates split cleanly on one question. `_quit_lucy_chrome(force=
+    True)` on the push's hang path bypasses the board lock, and a
+    quit-and-relaunch shows up as different pids. Same pids means the browser
+    lived through it and only our context was taken, which is a Playwright
+    teardown rather than a killed process."""
+
+    def test_the_failure_reports_the_pids_both_times(self):
+        import inspect
+        src = inspect.getsource(ES.appstream_here)
+        self.assertIn("_pids_at_start", src)
+        self.assertIn("CHROME WAS RESTARTED", src)
+        self.assertIn("SAME CHROME", src)
+        self.assertLess(src.index("_pids_at_start ="),
+                        src.index("CHROME WAS RESTARTED"),
+                        "it has to be read BEFORE the work, not after")

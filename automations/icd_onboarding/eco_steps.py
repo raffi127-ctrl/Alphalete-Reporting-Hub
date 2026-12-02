@@ -327,6 +327,10 @@ def appstream_here(log=print):
         # ruled out the other two.
         _gone: list = []
         try:
+            _pids_at_start = sorted(RP._lucy_pids())
+        except Exception:               # noqa: BLE001
+            _pids_at_start = []
+        try:
             page.on("crash", lambda _p: _gone.append("the page's renderer CRASHED"))
             page.on("close", lambda _p: _gone.append("the page was CLOSED"))
             ctx.on("close", lambda _c: _gone.append("the browser context was CLOSED"))
@@ -370,6 +374,21 @@ def appstream_here(log=print):
                     state.append("%s unreadable (%s)" % (what, type(e2).__name__))
             if _gone:
                 state.append("and it said why: %s" % "; ".join(_gone))
+            # CLOSED, NOT CRASHED -- so SOMETHING closed it. The one thing
+            # that separates the candidates is whether Chrome is still the
+            # same Chrome: `_quit_lucy_chrome(force=True)` on the push's hang
+            # path bypasses the board lock, and a quit-and-relaunch shows up
+            # here as different pids. Same pids means the browser lived
+            # through it and only our context was taken, which points at a
+            # Playwright teardown rather than at the process being killed.
+            try:
+                now_pids = sorted(RP._lucy_pids())
+                state.append("chrome pids at the start %s, now %s%s"
+                             % (_pids_at_start, now_pids,
+                                " -- SAME CHROME" if now_pids == _pids_at_start
+                                else " -- CHROME WAS RESTARTED"))
+            except Exception:           # noqa: BLE001
+                pass
             raise RuntimeError(
                 "ApplicantStream went away mid-read (%s). At that moment: %s"
                 % (type(e).__name__, "; ".join(state))) from None
