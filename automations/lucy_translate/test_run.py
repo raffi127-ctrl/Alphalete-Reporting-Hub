@@ -228,6 +228,33 @@ class TestHubNeverBlocks(Base):
         self.assertEqual(spawned, ["success", "failed"])
 
 
+class TestGreetings(Base):
+    """Megan 2026-12-02: "skip one-word greetings like hola"."""
+
+    def test_one_word_greetings_are_skipped(self):
+        for t in ("Hola", "Holaaaa <@U0B6BPSFKEY>", "hola :wave::skin-tone-2:",
+                  "Buenasss!!", "CHAU", "adiós", "holis 😊"):
+            self.assertTrue(run.is_lone_greeting(t), t)
+
+    def test_anything_more_still_gets_translated(self):
+        for t in ("hola eveee", "Hola a todos", "gracias", "siiii",
+                  "<!channel>!! Les presento a <@U1>", "Buen día"):
+            self.assertFalse(run.is_lone_greeting(t), t)
+
+    def test_greeting_post_gets_no_reply_and_no_claude_call(self):
+        called = []
+
+        def translator(text):
+            called.append(text)
+            return "EN"
+        cl = FakeSlack([msg(600, "Holaaaa <@U0VALEN>")])
+        self.go_live(cl)
+        acts = self.scan(cl, translator=translator)
+        self.assertEqual([a["action"] for a in acts], ["greeting"])
+        self.assertEqual((cl.posted, called), ([], []))
+        self.assertEqual(self.scan(cl, translator=translator), [])
+
+
 class TestPrepare(unittest.TestCase):
     def test_leading_channel_ping_leaves_no_stray_punctuation(self):
         self.assertEqual(run.prepare("<!channel>!! Les presento a Eve"),

@@ -1898,6 +1898,8 @@ AUTOMATED_REPORTS = [
             "**•** Every new post in Spanish gets a reply **in its thread** "
             "from Lucy: 🇺🇸 *In English:* + the translation.\n"
             "**•** Posts already in English get nothing.\n"
+            "**•** One-word greetings (**Hola**, **Buenas**, **Chau** — even "
+            "with a tag or emoji) get nothing.\n"
             "**•** Workflow posts (the daily EOD retention form) are skipped.\n"
             "**•** Fix the post later and Lucy fixes her reply — never a "
             "second one.\n"

@@ -174,6 +174,19 @@ def prepare(text: str, names: Optional[Dict[str, str]] = None) -> str:
     return re.sub(r"\n{3,}", "\n\n", out).strip()
 
 
+def is_lone_greeting(raw: str) -> bool:
+    """True when the post is just one greeting word (config.SKIP_GREETINGS) —
+    tags, links, emoji and punctuation around it don't count as words."""
+    import unicodedata
+    t = _LINK.sub(" ", raw or "")                       # <@U…>, <!channel>, links
+    t = re.sub(r":[a-z0-9_+\-']+:", " ", t.lower())     # :wave: :skin-tone-2:
+    t = "".join(c for c in unicodedata.normalize("NFKD", t)
+                if not unicodedata.combining(c))        # adiós -> adios
+    words = re.findall(r"[a-z]+", t)
+    return (len(words) == 1
+            and re.sub(r"(.)\1+", r"\1", words[0]) in config.SKIP_GREETINGS)
+
+
 _PING = re.compile(r"<(?:@[A-Z0-9]+|!(?:channel|here|everyone|subteam)[^>]*)>")
 
 
@@ -361,6 +374,13 @@ def scan(*, dry_run: bool = True, channels: Optional[Dict[str, str]] = None,
             if not seen and age > max_age:
                 continue
 
+            if is_lone_greeting(m["text"]):     # "Hola" / "Holaaa @Eve" — no reply
+                st.update(src=src, english=False)
+                st.pop("attempts", None)
+                state[key] = st
+                actions.append(dict(base, action="greeting", text=m["text"]))
+                continue
+
             text = prepare(m["text"], _mention_names(cl, m["text"], names))
             try:
                 english = translator(text)
@@ -522,7 +542,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         where = "#%s %s" % (a["channel_name"], a["when"])
         if act == "baselined":
             continue
-        if act == "already_english":
+        if act == "greeting":
+            print("\n%s  one-word greeting — no reply\n  > %s" % (where, a["text"]))
+        elif act == "already_english":
             print("\n%s  English already — no reply\n  > %s"
                   % (where, a["text"].replace("\n", "\n  > ")))
         elif act in ("would_post", "would_update", "posted", "updated"):

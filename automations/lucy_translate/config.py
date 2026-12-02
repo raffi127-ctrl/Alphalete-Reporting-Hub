@@ -31,6 +31,17 @@ LUCY_USER_ID = "U0BCG8F9B5Z"
 # it and old threads stop being recognised.
 REPLY_HEADER = ":flag-us: *In English:*"
 
+# --- What Lucy leaves alone ---------------------------------------------------
+# A post that is ONE of these words and nothing else (tags, emoji and
+# punctuation don't count) gets no reply — Megan 2026-12-02: "skip one-word
+# greetings like hola". Stretched spellings count too: "Holaaaa @Eve!!",
+# "buenasss", "CHAU :wave:". Two words or more ("hola a todos") still get
+# translated. Write each word lowercase, no accents, no doubled letters.
+SKIP_GREETINGS = frozenset({
+    "hola", "holi", "holis", "holu", "ola",
+    "buenas", "chau", "chao", "adios", "saludos",
+})
+
 # --- Timing -------------------------------------------------------------------
 # Wait this long after a post before translating, so a quick typo fix lands
 # first. Later edits are still caught: the reply is updated in place.
