@@ -507,3 +507,114 @@ class OpeningTheSetupOnThatMac(unittest.TestCase):
                     # two that are check for the patch on the lines above.
                     self.assertIn("Popen", src,
                                   "a real open_setup call needs Popen patched")
+
+
+class SendingGooglesOauthClientFile(unittest.TestCase):
+    """The one thing a person at that Mac cannot provide: the Contacts
+    sign-in cannot open Google's consent screen without it, and it is ours.
+    Megan authorised the transport on 2026-12-02 after being told the payload
+    persists in the relay sheet row and that the lane is admin-key-only.
+
+    It is a client id and secret identifying the APPLICATION -- it grants
+    nothing until somebody signs in to the account and approves. A password or
+    a session token never goes this way, and nothing is ever logged.
+    """
+
+    GOOD = b'{"installed": {"client_id": "x.apps.googleusercontent.com", "client_secret": "s"}}'
+
+    def _box(self, tmp, exists=False):
+        import pathlib as _pl
+        from automations.fiber_owners_distro import contacts_write as CW
+        path = _pl.Path(tmp) / "oauth-client.json"
+        if exists:
+            path.write_bytes(b'{"installed": {"client_id": "already"}}')
+        return mock.patch.object(CW, "OAUTH_CLIENT_PATH", path), path
+
+    def _send(self, raw, tmp, exists=False):
+        import base64
+        patch, path = self._box(tmp, exists)
+        with patch:
+            res = OJ.install_oauth_client(
+                {"oauth_client_b64": base64.b64encode(raw).decode()},
+                log=lambda *a: None)
+        return res, path
+
+    def test_it_lands_with_tight_permissions(self):
+        import stat, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            res, path = self._send(self.GOOD, tmp)
+            self.assertIn("written to", res["oauth_client"])
+            self.assertEqual(self.GOOD, path.read_bytes())
+            self.assertEqual(0o600, stat.S_IMODE(path.stat().st_mode))
+
+    def test_it_never_overwrites_one_already_there(self):
+        """A file already there may have tokens minted against it; replacing
+        it would invalidate them in silence."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            res, path = self._send(self.GOOD, tmp, exists=True)
+            self.assertIn("left alone", res["oauth_client"])
+            self.assertIn(b"already", path.read_bytes())
+
+    def test_a_wrong_shaped_file_writes_nothing(self):
+        import tempfile
+        for raw in (b"not json at all", b'{"something": "else"}', b"[]"):
+            with tempfile.TemporaryDirectory() as tmp:
+                res, path = self._send(raw, tmp)
+                self.assertIn("nothing written", res["oauth_client"])
+                self.assertFalse(path.exists(), "it wrote %r" % raw)
+
+    def test_bad_base64_writes_nothing(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            patch, path = self._box(tmp)
+            with patch:
+                res = OJ.install_oauth_client({"oauth_client_b64": "!!!!"},
+                                              log=lambda *a: None)
+            self.assertIn("nothing written", res["oauth_client"])
+            self.assertFalse(path.exists())
+
+    def test_the_contents_are_never_logged(self):
+        import tempfile
+        said = []
+        with tempfile.TemporaryDirectory() as tmp:
+            patch, _ = self._box(tmp)
+            import base64
+            with patch:
+                OJ.install_oauth_client(
+                    {"oauth_client_b64": base64.b64encode(self.GOOD).decode()},
+                    log=lambda *a: said.append(" ".join(str(x) for x in a)))
+        blob = " ".join(said)
+        # THE VALUES, not a letter. The first version of this asserted that
+        # the log contained no "s", which every English sentence fails and
+        # which proved nothing about the secret.
+        self.assertNotIn("client_secret", blob)
+        self.assertNotIn("x.apps.googleusercontent.com", blob)
+        self.assertNotIn("eyJ", blob)                    # nor the base64
+        self.assertNotIn(self.GOOD.decode(), blob)       # nor the whole file
+
+    def test_the_file_goes_before_the_prompts(self):
+        """Raising the prompts first would mean raising them twice: the
+        Contacts step cannot open without the file."""
+        order = []
+        with mock.patch.object(OJ, "install_oauth_client",
+                               side_effect=lambda *a, **k: order.append("file") or {}), \
+             mock.patch.object(OJ, "open_setup",
+                               side_effect=lambda *a, **k: order.append("prompts") or {}):
+            OJ.work({"kind": "onboarding_switch", "mode": "live",
+                     "payload": {"open_setup": True, "oauth_client_b64": "x"}},
+                    "raf", log=lambda *a: None)
+        self.assertEqual(["file", "prompts"], order)
+
+    def test_a_dry_run_sends_nothing_and_opens_nothing(self):
+        did = []
+        with mock.patch.object(OJ, "install_oauth_client",
+                               side_effect=lambda *a, **k: did.append(1) or {}), \
+             mock.patch.object(OJ, "open_setup",
+                               side_effect=lambda *a, **k: did.append(1) or {}):
+            res = OJ.work({"kind": "onboarding_switch", "mode": "dry",
+                           "payload": {"open_setup": True,
+                                       "oauth_client_b64": "x"}},
+                          "raf", log=lambda *a: None)
+        self.assertEqual("dry_run", res["status"])
+        self.assertEqual([], did)

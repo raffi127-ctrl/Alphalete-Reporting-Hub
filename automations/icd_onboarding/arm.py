@@ -99,7 +99,8 @@ def run_pass(office: str, *, steps=None, live: bool = False, week: str = "") -> 
     return str(out["job_id"])
 
 
-def open_setup(office: str, *, live: bool = False, reception: str = "") -> str:
+def open_setup(office: str, *, live: bool = False, reception: str = "",
+               oauth_client: bool = False) -> str:
     """Ask the box to OPEN its onboarding setup for a person standing there.
 
     Two of the things a box still needs cannot be done from here at all: a
@@ -114,6 +115,26 @@ def open_setup(office: str, *, live: bool = False, reception: str = "") -> str:
     payload: Dict = {"open_setup": True, "why": "opened from the Hub"}
     if reception:
         payload["reception_email"] = reception
+    if oauth_client:
+        # GOOGLE'S DESKTOP OAUTH CLIENT, the one thing a person at that Mac
+        # cannot provide: the Contacts sign-in cannot open Google's consent
+        # screen without it, and it is ours, not the office's. Read off THIS
+        # machine and sent as base64 on an admin-key-only job.
+        #
+        # It is a client id and secret that identify the APPLICATION. It
+        # grants nothing by itself -- somebody still signs in to the account
+        # in a browser and approves the permission. A password or a session
+        # token never goes this way.
+        import base64
+        import pathlib as _pl
+        from automations.fiber_owners_distro import contacts_write as CW
+        here = _pl.Path(CW.OAUTH_CLIENT_PATH)
+        if not here.exists():
+            raise RuntimeError(
+                "there is no OAuth client file on this machine either (%s) "
+                "-- nothing to send" % here)
+        payload["oauth_client_b64"] = base64.b64encode(
+            here.read_bytes()).decode("ascii")
     out = _call({"office_job_enqueue": {
         "office": (office or "").strip().lower(), "kind": KIND,
         "mode": "live" if live else "dry", "payload": payload}})
@@ -186,6 +207,11 @@ def main(argv=None) -> int:
                          "its first three calls (it drives the browser)")
     ap.add_argument("--live", action="store_true",
                     help="actually flip it (without this it reports and changes nothing)")
+    ap.add_argument("--send-oauth-client", action="store_true",
+                    dest="send_oauth_client",
+                    help="with --open-setup: also send Google's desktop OAuth "
+                         "client file from this machine, which the Contacts "
+                         "sign-in needs before it can open at all")
     ap.add_argument("--reception", default="", metavar="EMAIL",
                     help="with --open-setup: save this reception address on "
                          "the box first, so that prompt is already answered")
@@ -195,7 +221,8 @@ def main(argv=None) -> int:
 
     if args.open_setup:
         jid = open_setup(args.office, live=args.live,
-                         reception=args.reception)
+                         reception=args.reception,
+                         oauth_client=args.send_oauth_client)
         print("queued %s for %s (%s) -- job %s"
               % (KIND, args.office, "live" if args.live else "dry", jid))
         got = wait(jid, minutes=args.wait)
@@ -203,7 +230,8 @@ def main(argv=None) -> int:
             return 1
         res = got.get("result") or {}
         print("  answered by release %s" % (res.get("release") or "?"))
-        for k in ("would", "reception_email", "opened", "pid", "error"):
+        for k in ("would", "oauth_client", "reception_email", "opened",
+                  "pid", "error"):
             if k in res:
                 print("  %-16s %s" % (k, res[k]))
         return 0 if res.get("status") in ("ok", "dry_run") else 1

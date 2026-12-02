@@ -193,6 +193,74 @@ def setup_state() -> Dict:
     return out
 
 
+def install_oauth_client(payload: Dict, log=print) -> Dict:
+    """Put Google's desktop OAuth client file on this box. Megan said to.
+
+    THE ONE THING A PERSON AT THAT MAC CANNOT PROVIDE. The Contacts sign-in
+    needs this file before it can even open Google's consent screen, and it
+    is ours, not the office's -- `onboarding_setup` says as much, telling
+    whoever is standing there to "ask the reporting team to send it to this
+    computer". This is that, without the asking.
+
+    WHAT IT IS AND IS NOT. A desktop OAuth client: a client id and secret that
+    identify the APPLICATION. It grants nothing on its own -- somebody still
+    has to sign in to the account in a browser and approve the permission, and
+    the token that comes out of that is what reads contacts. It is not a
+    password and it is not a token.
+
+    IT DOES SIT IN THE RELAY SHEET. The job lane is a Google Sheet, so the
+    payload persists in that row; the lane is admin-key-only
+    (OJ_ADMIN_ONLY), and Megan authorised this transport on 2026-12-02 after
+    being told that. A password or a session token still never goes this way,
+    and nothing here is ever logged.
+
+    IT REFUSES TO OVERWRITE. A file already there may be a different client
+    with tokens already minted against it, and replacing it would invalidate
+    them silently.
+    """
+    out: Dict = {}
+    try:
+        from automations.fiber_owners_distro import contacts_write as CW
+        path = CW.OAUTH_CLIENT_PATH
+    except Exception as e:      # noqa: BLE001
+        return {"oauth_client": "this box has no contacts module (%s)"
+                                % type(e).__name__}
+    if path.exists():
+        return {"oauth_client": "already on this box -- left alone"}
+    import base64 as _b64
+    try:
+        raw = _b64.b64decode(str(payload.get("oauth_client_b64") or ""),
+                             validate=True)
+    except Exception:           # noqa: BLE001
+        return {"oauth_client": "not readable base64 -- nothing written"}
+    # THE SHAPE, before anything is written. A truncated or wrong file here
+    # fails later as "invalid_client" in a browser on somebody's desk, which
+    # is a long way from the cause.
+    # NARROW ON PURPOSE. This was `except Exception` around an alias that did
+    # not exist, so a NameError came back as "not readable JSON" about a file
+    # that was perfectly good -- a broad except turning my own bug into a
+    # confident wrong answer about somebody else's data.
+    try:
+        got = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return {"oauth_client": "not readable JSON -- nothing written"}
+    if not isinstance(got, dict) or not ({"installed", "web"} & set(got)):
+        return {"oauth_client": "not a Google OAuth client file -- nothing "
+                                "written"}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+        try:
+            path.chmod(0o600)
+        except OSError:
+            pass
+        out["oauth_client"] = "written to %s" % path
+        log("office jobs: saved the Google OAuth client file")
+    except Exception as e:      # noqa: BLE001
+        out["oauth_client"] = "could not write it (%s)" % type(e).__name__
+    return out
+
+
 def open_setup(payload: Dict, log=print) -> Dict:
     """Open the onboarding setup ON THIS MACHINE for a person to finish.
 
@@ -453,14 +521,20 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             here = set(EJ.steps_here())
             # OPEN IT FOR A PERSON (`open_setup`). Handled before the switch
             # so one job can both set the address and raise the prompts.
-            if payload.get("open_setup"):
+            if payload.get("open_setup") or payload.get("oauth_client_b64"):
                 if not live:
                     res = {"status": "dry_run",
                            "would": "open the onboarding setup on this "
                                     "computer for somebody to finish",
                            "steps": sorted(EJ.armed_steps())}
-                else:
-                    res = {"status": "ok"}
+                    return _stamp(res, live)
+                res = {"status": "ok"}
+                # THE FILE FIRST. The Contacts sign-in cannot open Google's
+                # consent screen without it, so sending it after the prompts
+                # were raised would mean raising them twice.
+                if payload.get("oauth_client_b64"):
+                    res.update(install_oauth_client(payload, log=log))
+                if payload.get("open_setup"):
                     res.update(open_setup(payload, log=log))
                 return _stamp(res, live)
             want = payload.get("on")
