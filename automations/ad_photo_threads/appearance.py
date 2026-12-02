@@ -278,7 +278,8 @@ def _thread(cl, o: dict) -> str:
         return threads[o["key"]]
     ids = _office_ids(o)
     head = (f":office: *{o['owner']}" + (f" - {ids}" if ids else "")
-            + "* - interviewer professional look")
+            + "* - interviewer professional look"
+            + "".join(f" <@{u}>" for u in config.APPEARANCE_TAG))
     ts = cl.chat_postMessage(channel=config.APPEARANCE_CHANNEL, text=head,
                              unfurl_links=False)["ts"]
     state = post._load_state()

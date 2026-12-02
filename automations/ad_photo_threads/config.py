@@ -280,6 +280,9 @@ def audit_on(key: str) -> bool:
 # offices: a set of office keys or "all".
 APPEARANCE_OFFICES: object = set()
 APPEARANCE_CHANNEL = "C0CNU2L4H98"   # #interviewers-compliance
+# Tagged ONCE, on the message that opens each office's thread -- never on the
+# warnings inside it (Eve 12/2).
+APPEARANCE_TAG: list = ["U07R68ZGHT6", "U07FWSYP3NV"]   # Perla, Camila
 # One warning per interviewer per day at most (Eve 12/2: daily cadence).
 APPEARANCE_QUIET_DAYS = 1
 

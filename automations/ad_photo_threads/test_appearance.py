@@ -92,6 +92,8 @@ class RunTests(Base):
         self.assertEqual(len(cl.posts), 1)                    # one office thread
         self.assertEqual(cl.posts[0]["channel"], config.APPEARANCE_CHANNEL)
         self.assertIn("Test Office", cl.posts[0]["text"])
+        self.assertIn("<@U07R68ZGHT6> <@U07FWSYP3NV>", cl.posts[0]["text"])   # Perla, Camila
+        self.assertNotIn("<@", cl.uploads[0]["initial_comment"])            # not on each warning
         for u in cl.uploads:
             self.assertEqual((u["channel"], u["thread_ts"]), (config.APPEARANCE_CHANNEL, "TS1"))
         text = cl.uploads[0]["initial_comment"]
