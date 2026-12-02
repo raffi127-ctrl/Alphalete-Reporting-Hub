@@ -597,10 +597,17 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
                     log("    %d start day(s) off the training calendar"
                         % fixed)
             except Exception as e:                          # noqa: BLE001
-                log("  calendar for %s unreadable (%s) -- the Retention row "
-                    "stands alone for this funnel, so its people keep the "
-                    "week's Sunday as their Start" % (account,
-                                                      type(e).__name__))
+                # THE MESSAGE, NOT JUST THE CLASS. This printed
+                # "unreadable (Error)" on both of Raf's funnels -- `Error` is
+                # patchright's base class, so the line said a browser call
+                # failed and threw away which one and why. The fallback is
+                # sound and the people still land on the board, which is
+                # exactly why nobody would notice this read never works.
+                log("  calendar for %s unreadable (%s: %s) -- the Retention "
+                    "row stands alone for this funnel, so its people keep "
+                    "the week's Sunday as their Start"
+                    % (account, type(e).__name__,
+                       " ".join(str(e).split())[:200] or "no message"))
     got = F.seed_anywhere(office_key, week_start, people,
                           dry_run=dry_run, log=log)
     if not names_only:
@@ -909,11 +916,23 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
             # been looked for in the whole roster and are not in it, which is
             # a real answer and the one somebody acts on -- they have not been
             # added to this programme yet. Their columns stay untouched.
+            # HOW BIG THE ROSTER WAS, and who is in it. "90 of this week's
+            # 90 are not in the RES-AT&T roster" is the right answer for a
+            # week of brand-new starts nobody has enrolled yet, AND the right
+            # answer for a read that returned four people off the wrong
+            # campaign -- and the line could not tell them apart, so neither
+            # could I ([[feedback_dont_explain_away_a_zero]]).
             log("  ownerville: %d of this week's %d are not in the %s roster "
                 "(read was complete, so the search cannot find them): %s"
                 % (len(missing), len(wanted), programme,
                    ", ".join(missing[:8])
                    + (" ..." if len(missing) > 8 else "")))
+            log("    the roster it looked in holds %d rep(s)%s"
+                % (len(reps),
+                   ": " + ", ".join(list(reps)[:6]) + (
+                       " ..." if len(reps) > 6 else "") if reps else
+                   " -- EMPTY, which is a read that found nothing rather "
+                   "than a roster nobody is on"))
         if missing and not complete:
             # DON'T ASK AGAIN ABOUT SOMEBODY OWNERVILLE ALREADY SAID IT HAS
             # NOT GOT. Measured 2026-11-19: 21 of 29 were not there, each
