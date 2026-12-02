@@ -334,6 +334,11 @@ def main(argv=None) -> int:
     for o in blocks:
         data = by_owner.get(o["owner"])
         if not data:
+            if o.get("new_owner"):
+                # New office, no fiber rows in Tableau yet -- nothing to fill,
+                # and not a failure. Fills by itself once the owner shows up.
+                print("  [%s] new owner, not in the crosstab yet -- skipped (ok)" % o["owner"])
+                continue
             print("  [%s] not in the crosstab -- skipped" % o["owner"])
             bad.append(o["owner"])
             continue
