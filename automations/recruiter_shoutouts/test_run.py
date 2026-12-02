@@ -61,6 +61,18 @@ class ShoutoutsTest(unittest.TestCase):
         wrap = [m for m in r.build({"rows": rows}, self.D) if m.startswith("⭐")][0]
         self.assertIn("2 recruiters found 3 five-star", wrap)
 
+    def test_top3_is_showed_up_retention_on_the_2nd_round_date(self):
+        def r2(who, showed):
+            x = row(who, "11/30/2026", "Qualify", "3 Star")
+            x.update(booked="Booked", date2="12/1/2026", showed=showed)
+            return x
+        rows = [r2("A", "Showed")] * 3 + [r2("B", "Showed")] * 2 + [r2("B", "No Show")]
+        msgs = r.build({"rows": rows}, self.D)
+        top = [m for m in msgs if m.startswith("🏆")][0]
+        self.assertIn("showed up retention", top)
+        self.assertIn("*A*: 100% (3 of 3 showed)", top)
+        self.assertIn("*B*: 67% (2 of 3 showed)", top)
+
     def test_live_window(self):
         wed = dt.datetime(2026, 12, 2)
         self.assertFalse(r.live_window(wed.replace(hour=8, minute=0)))

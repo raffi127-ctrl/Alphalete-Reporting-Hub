@@ -48,10 +48,16 @@ ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "output" / "recruiter_shoutouts" / "ars_rows.json"
 
 COLS = {"date": "Date 1st Rd", "who": "1st Round Interviewer",
-        "name": "Full Name", "qualify": "Qualify", "star": "Star Rating"}
+        "name": "Full Name", "qualify": "Qualify", "star": "Star Rating",
+        # SHOWED UP RETENTION (the Top 3, Perla/Camila 12/2) = the sheet's own
+        # '2ND RD SHOWED RETENTION' box: per 1st-round interviewer, per Date
+        # 2nd Rd, Showed / Booked. Green there = 50%.
+        "booked": "Booked to 2nd Rd", "date2": "Date 2nd Rd",
+        "showed": "Showed Up to 2nd Round"}
 GOAL_DEFAULT = 0.5
 MIN_GRADED = 5          # a day needs >= 5 graded interviews to rank / count green
 GREEN_LO, GREEN_HI = 0.60, 9.99   # green = 60%+ (Camila 12/2: 80%+ counts as green too)
+MIN_BOOKED = 3          # 2nd rounds booked that day to enter the Top 3
 MIN_WEEK = 10           # a week needs >= 10 graded interviews for a personal best
 RECORD_LOOKBACK = 8     # weeks compared for the personal best
 STREAK_EVERY = 5       # announce a streak at 5, 10, 15... days (not every day)
@@ -110,7 +116,8 @@ def pull_rows(logfn=print) -> dict:
                     continue
                 rows.append({"office": tab, "date": g("date"), "who": g("who"),
                              "name": g("name"), "qualify": g("qualify"),
-                             "star": g("star")})
+                             "star": g("star"), "booked": g("booked"),
+                             "date2": g("date2"), "showed": g("showed")})
         logfn(f"  {title}: {len(rows) - n0} rows")
     data = {"pulled": dt.datetime.now().isoformat(timespec="seconds"),
             "goal": goal or GOAL_DEFAULT, "rows": rows}
@@ -142,6 +149,7 @@ class Day:
         self.rows = 0
         self.missing = 0                         # rows without Qualify, or qualified without stars
         self.five = []                           # candidate names rated 5
+        self.B = self.S = 0                      # 2nd rounds booked / showed ON this day (Date 2nd Rd)
 
     @property
     def graded(self):
@@ -150,6 +158,10 @@ class Day:
     @property
     def qr(self):
         return self.Q / self.graded if self.graded else 0.0
+
+    @property
+    def sr(self):
+        return self.S / self.B if self.B else 0.0
 
 
 def by_person_day(rows):
@@ -175,6 +187,14 @@ def by_person_day(rows):
             day.missing += 1
         if st == 5 and r["name"].strip():
             day.five.append(r["name"])
+        # 2nd round on its OWN date, same formula as the sheet's box:
+        # B = 'Booked' in Booked to 2nd Rd, S = 'Showed' in Showed Up.
+        d2 = _parse_date(r.get("date2", ""))
+        if d2 and r.get("booked", "").strip().lower() == "booked":
+            day2 = out[k][d2]
+            day2.B += 1
+            if r.get("showed", "").strip().lower() == "showed":
+                day2.S += 1
     return out, names
 
 
@@ -235,17 +255,21 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
     ranked = sorted(((k, d[D]) for k, d in people.items()
                      if D in d and d[D].graded >= MIN_GRADED),
                     key=lambda kv: (-kv[1].qr, -kv[1].Q))
-    # 1. Top 3
-    if ranked:
+    # 1. Top 3 SHOWED UP retention (2nd rounds that day: showed / booked).
+    #    Perla 12/2: the Top 3 is show-up, the green list is qualified.
+    shown = sorted(((k, d[D]) for k, d in people.items()
+                    if D in d and d[D].B >= MIN_BOOKED),
+                   key=lambda kv: (-kv[1].sr, -kv[1].S))
+    if shown:
         medals = ["🥇", "🥈", "🥉"]
-        msgs.append(f"🏆 *Top 3 qualified retention — {day_lbl}* {pick(TITLES['top'], D)}\n" + "\n".join(
-            f"{medals[i]} *{names[k]}*: {pct(x.qr)} ({x.Q} of {x.graded} qualified)"
-            for i, (k, x) in enumerate(ranked[:3])))
-    # 2. Green (beyond the top 3)
-    top = {k for k, _ in ranked[:3]}
-    green = [(k, x) for k, x in ranked if k not in top and is_green(x)]
+        msgs.append(f"🏆 *Top 3 showed up retention — {day_lbl}* {pick(TITLES['top'], D)}\n" + "\n".join(
+            f"{medals[i]} *{names[k]}*: {pct(x.sr)} ({x.S} of {x.B} showed)"
+            for i, (k, x) in enumerate(shown[:3])))
+    # 2. Green QUALIFIED retention (60%+) -- everyone in it, the Top 3 is a
+    #    different number now
+    green = [(k, x) for k, x in ranked if is_green(x)]
     if green:
-        msgs.append(f"🟢 *In the green (60%+) — {day_lbl}* {pick(TITLES['green'], D)}\n" +
+        msgs.append(f"🟢 *Qualified retention in the green (60%+) — {day_lbl}* {pick(TITLES['green'], D)}\n" +
                     "\n".join(f"*{p}*: " + ", ".join(ns) for p, ns in group_by_pct(green, names)))
     # 2b. Zero declines that day (Camila 12/2) -- min interviews like the rest
     zero = sorted(names[k] for k, x in ranked if x.De == 0)
@@ -392,7 +416,7 @@ def _ct_now() -> dt.datetime:
 TAG = "<!channel>"          # Camila 12/2: tag the channel so everyone gets notified
 MARK = {"morning": "Friendly reminder|Don't forget to record|Record every interview",
         "recording": "Friendly reminder|Don't forget to record|Record every interview",
-        "evening": "qualified retention —"}
+        "evening": "qualified retention in the green|showed up retention —"}
 
 
 def already_posted(cl, channel: str, mode: str, D: dt.date) -> bool:
