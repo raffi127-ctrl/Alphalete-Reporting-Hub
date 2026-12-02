@@ -479,7 +479,15 @@ class ShippedClosureTests(unittest.TestCase):
         repo = Path(__file__).resolve().parents[2]
 
         def wanted(module, names):
-            """Every repo path an import statement could be reaching for."""
+            """Every repo path an import statement could be reaching for.
+
+            `from pkg import name` is satisfied by the PACKAGE here, on
+            purpose: `name` may be an attribute of its `__init__.py` and this
+            test cannot tell. The stricter reading -- that a `name` with a
+            matching `pkg/name.py` in the repo is a module and must ship --
+            is `test_from_package_import_module_is_really_shipped` below,
+            which carries the baseline of what that reading already finds.
+            """
             out = []
             if module and module.startswith("automations"):
                 base = module.replace(".", "/")
@@ -509,9 +517,21 @@ class ShippedClosureTests(unittest.TestCase):
             tree = ast.parse((repo / rel).read_text())
             for node, fn in nodes_with_function(tree):
                 # Named, guarded Hub-only extras: test_resume_walk_ships.
-                if (isinstance(node, ast.ImportFrom)
-                        and (rel, node.module, fn) in HUB_ONLY_IMPORTS):
-                    continue
+                #
+                # EITHER SPELLING. An entry may name the package the `from`
+                # clause mentions (`automations.icd_alerts`) or the module it
+                # lands on (`automations.icd_alerts.post`), and since this
+                # guard started checking submodules the second is the useful
+                # one -- it says WHICH module is the Hub's, where the package
+                # spelling exempts every import from that package in the same
+                # function. Checking only one spelling silently ignored the
+                # entries written the other way (2026-12-02).
+                if isinstance(node, ast.ImportFrom) and node.module:
+                    spellings = {node.module}
+                    spellings |= {"%s.%s" % (node.module, a.name)
+                                  for a in node.names if a.name != "*"}
+                    if any((rel, m, fn) in HUB_ONLY_IMPORTS for m in spellings):
+                        continue
                 if isinstance(node, ast.ImportFrom):
                     paths = wanted(node.module or "",
                                    [a.name for a in node.names])

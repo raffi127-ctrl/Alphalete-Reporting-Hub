@@ -97,11 +97,23 @@ class ThePushAndTheBoardTakeTheSameLock(unittest.TestCase):
             RP._drop_chrome_lock()
             self.assertFalse(EJ.board_lock_held())
 
-    def test_a_box_that_is_not_an_eco_box_is_not_blocked(self):
-        """The push runs on Lucys too, where there is no board at all."""
-        with mock.patch.dict("sys.modules",
-                             {"automations.icd_onboarding.eco_job": None}):
+    def test_an_older_bundle_without_the_board_is_not_blocked(self):
+        """The push ships to machines whose agent predates the board, and it
+        has to run there exactly as it did.
+
+        THE FAILURE IS INJECTED AT THE CALL, not at the import. The first
+        version of this test put None in `sys.modules` and passed only when it
+        ran before anything else had imported `eco_job`: `from pkg import
+        attr` finds an attribute already on the package object and never
+        consults `sys.modules`. It went green in isolation and red in the
+        suite, which is the wrong way round for a test about a fallback.
+        """
+        from automations.icd_onboarding import eco_job as EJ
+        with mock.patch.object(EJ, "take_board_lock",
+                               side_effect=ImportError("no board here")):
             self.assertFalse(RP._take_chrome_lock())
+        with mock.patch.object(EJ, "drop_board_lock",
+                               side_effect=ImportError("no board here")):
             RP._drop_chrome_lock()      # must not raise
 
     def test_the_walk_defers_while_the_board_holds_it(self):

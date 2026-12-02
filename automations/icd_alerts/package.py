@@ -186,6 +186,7 @@ AGENT_FILES = [
     "automations/icd_alerts/sterling_send.py",
     "automations/icd_alerts/sterling_forward.py",
     "automations/icd_alerts/sterling_setup.py",
+    "automations/icd_alerts/blueink_setup.py",
     # finish_setup's Leader In Calendar step (cb6a46b put it in agent_files.txt only).
     "automations/icd_alerts/leader_in_calendar.py",
     # The owner's PNL, done on their own computer (Eve + Megan 2026-10-29).
@@ -268,6 +269,7 @@ AGENT_FILES = [
     "automations/obcl_ov_sweep/__init__.py",
     "automations/obcl_ov_sweep/config.py",
     "automations/obcl_ov_sweep/ov_table.py",
+    "automations/obcl_ov_sweep/ov_json.py",
     "automations/icd_onboarding/ov_misses.py",
     "automations/shared/new_start_steps.py",
     "automations/b2b_dispositions/__init__.py",
@@ -400,6 +402,7 @@ AGENT_FILES = [
     # was closed by walking the whole graph instead of the next error.
     "automations/b2b_dispositions/config.py",
     "automations/blueink_docs/session.py",
+    "automations/blueink_docs/auto_login.py",
     "automations/digi_docs/config.py",
     "automations/digi_docs/ownerville.py",
     "automations/shared/new_start_timing.py",
