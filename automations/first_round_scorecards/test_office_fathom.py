@@ -40,10 +40,22 @@ class FathomLinks(unittest.TestCase):
         rows = [_row("Isaiah Revelle", "10:00"), _row("Isaiah Revelle", "11:30"),
                 _row("Carlos Hidalgo", "10:00")]
         op.add_fathom(rows, DAY, meetings=[_meeting("Isaiah Revelle", "10:00", "https://f/a"),
-                                           _meeting("Carlos Hidalgo", "10:00", "https://f/c")])
+                                           _meeting("Carlos Hidalgo", "10:00", "https://f/c")],
+                      doc_link=lambda d: "")
         self.assertEqual(rows[0]["fathom"], "https://f/a")
         self.assertEqual(rows[1]["fathom"], "")          # no recording at 11:30
         self.assertNotIn("fathom", rows[2])              # not a FATHOM_LINKS office
+
+    def test_missing_link_read_from_the_audit_doc(self):
+        # Gabby 12/1 1:47 PM: graded from Fathom, not in the day's list -> doc's link
+        rows = [_row("Isaiah Revelle", "13:47"), _row("Isaiah Revelle", "10:00")]
+        rows[0]["doc"], rows[1]["doc"] = "d1", "d2"
+        asked = []
+        op.add_fathom(rows, DAY, meetings=[_meeting("Isaiah Revelle", "10:00", "https://f/a")],
+                      doc_link=lambda d: asked.append(d) or "https://f/doc")
+        self.assertEqual(rows[0]["fathom"], "https://f/doc")
+        self.assertEqual(rows[1]["fathom"], "https://f/a")
+        self.assertEqual(asked, ["d1"])                  # only the one missing a link
 
     def test_reply_lists_recordings(self):
         r = _row("Isaiah Revelle", "10:00")

@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import sys
 import time
 import time
@@ -326,7 +327,7 @@ def _clock(hhmm: str) -> str:
     return dt.datetime.strptime(hhmm, "%H:%M").strftime("%I:%M %p").lstrip("0")
 
 
-def add_fathom(rows: List[Dict], day: dt.date, meetings=None) -> None:
+def add_fathom(rows: List[Dict], day: dt.date, meetings=None, doc_link=None) -> None:
     """Put each FATHOM_LINKS office's Fathom share link on its audit rows
     (r['fathom']). The audit doc's text has no link in it, so the day's
     recordings are matched by owner (ZOOMS INFO, as run.py does) + start
@@ -348,8 +349,31 @@ def add_fathom(rows: List[Dict], day: dt.date, meetings=None) -> None:
             links[(office_name(m["owner"]), fathom.start_ct(m).strftime("%H:%M"))] = url
     for r in want:
         r["fathom"] = links.get((office_name(r["office"]), r.get("time") or ""), "")
+    # Eve 12/02: Gabby's 12/1 1:47 PM (Miguel Zaragoza) was graded from Fathom,
+    # but the day's list no longer matched it. The audit doc carries the link
+    # (doc.py writes it): read it from there for the few rows still missing one.
+    for r in want:
+        if not r["fathom"] and r.get("doc"):
+            r["fathom"] = (doc_link or _doc_fathom_link)(r["doc"])
         if not r["fathom"]:
             print(f"  {r['office']} {r.get('interviewer')} {r.get('time')}: no Fathom link found")
+
+
+_FATHOM_URL = re.compile(r"https://fathom\.video/share/[A-Za-z0-9_-]+")
+
+
+def _doc_fathom_link(doc_id: str) -> str:
+    """The audit doc's 'Fathom recording' link ('' if none / unreadable). The
+    plain-text export drops links, so this one reads the doc as HTML."""
+    try:
+        from automations.first_round_scorecards import drive_auth
+        html = drive_auth.service().files().export(
+            fileId=doc_id, mimeType="text/html").execute().decode("utf-8", "replace")
+    except Exception as exc:  # noqa: BLE001 -- one doc must not sink the post
+        print(f"  audit doc {doc_id}: unreadable ({type(exc).__name__})")
+        return ""
+    hit = _FATHOM_URL.search(html)
+    return hit.group(0) if hit else ""
 
 
 def _safe_fathom(rows: List[Dict], day: dt.date) -> None:
