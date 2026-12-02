@@ -92,6 +92,28 @@ def outreach_map(log=print) -> Dict[str, str]:
         return {}
 
 
+def outreach_meta_map(log=print) -> Dict[str, Dict[str, str]]:
+    """phone -> {customer, owner, kind} for everyone we've texted, so a reply can
+    be tagged with the office that sold it and whether it was a cancel or a
+    disconnect (the Responses tab has no owner/kind of its own)."""
+    if not configured():
+        return {}
+    try:
+        ws = _ws(C.OUTREACH_TAB, C.OUTREACH_HEADERS)
+        out: Dict[str, Dict[str, str]] = {}
+        for r in ws.get_all_records():
+            p = normalize_phone(str(r.get("Phone", "")))
+            if p:
+                out[p] = {"customer": str(r.get("Customer", "")).strip(),
+                          "owner": str(r.get("Owner", "")).strip(),
+                          "kind": str(r.get("Kind", "")).strip(),
+                          "rep": str(r.get("Rep", "")).strip()}
+        return out
+    except Exception as e:                                 # noqa: BLE001
+        log("  (couldn't read outreach meta map: %s: %s)" % (type(e).__name__, str(e)[:120]))
+        return {}
+
+
 def logged_reply_ids(log=print) -> Set[str]:
     """Message IDs already written to Responses, so re-runs don't double-log."""
     if not configured():
@@ -129,6 +151,7 @@ def record_responses(entries: List[Dict], log=print) -> int:
     ws = _ws(C.RESPONSES_TAB, C.RESPONSES_HEADERS)
     rows = [[e.get("received_at", ""), e.get("phone", ""), e.get("customer", ""),
              e.get("feedback", ""), "yes" if e.get("opted_out") else "",
-             e.get("message_id", "")] for e in entries]
+             e.get("message_id", ""), e.get("owner", ""), e.get("kind", ""),
+             e.get("rep", "")] for e in entries]
     ws.append_rows(rows, value_input_option="RAW")
     return len(rows)

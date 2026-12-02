@@ -135,16 +135,19 @@ def collect_responses(since: Optional[dt.date] = None, *, dry_run: bool = True,
     since = since or (dt.date.today() - dt.timedelta(days=14))
     creds = C.rc_creds()
     token = rc.get_access_token(creds, log=log)            # ONE token for the run
-    our = flog.outreach_map(log=log)                       # phone -> customer
+    meta = flog.outreach_meta_map(log=log)                 # phone -> {customer, owner, kind}
     already = flog.logged_reply_ids(log=log)
     replies = rc.replies_since(creds, since, token=token, log=log)
     new: List[Dict] = []
     for r in replies:
-        if r["phone"] not in our or r["id"] in already:
+        if r["phone"] not in meta or r["id"] in already:
             continue
+        m = meta[r["phone"]]
         new.append({"received_at": r["time"], "phone": r["phone"],
-                    "customer": our.get(r["phone"], ""), "feedback": r["text"],
-                    "opted_out": rc.is_opt_out(r["text"]), "message_id": r["id"]})
+                    "customer": m.get("customer", ""), "feedback": r["text"],
+                    "opted_out": rc.is_opt_out(r["text"]), "message_id": r["id"],
+                    "owner": m.get("owner", ""), "kind": m.get("kind", ""),
+                    "rep": m.get("rep", "")})
     log("new replies to log: %d" % len(new))
     for e in new:
         tag = "  (OPT-OUT)" if e["opted_out"] else ""

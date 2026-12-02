@@ -420,7 +420,7 @@
    "priority": "P3",
    "freshness_target": null,
    "depends_on": [],
-   "timeout_minutes": 30,
+   "timeout_minutes": 50,
    "verify": null
   },
   "install_cancel_feedback_collect_agent": {

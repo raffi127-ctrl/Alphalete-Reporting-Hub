@@ -63,7 +63,7 @@ RESPONSES_TAB = "Cancel Feedback - Responses"
 OUTREACH_HEADERS = ["Texted At", "Customer", "Phone", "Kind", "Reason", "Rep",
                     "Owner", "Status", "Message ID"]
 RESPONSES_HEADERS = ["Received At", "Phone", "Customer", "Feedback", "Opted Out",
-                     "Message ID"]
+                     "Message ID", "Owner", "Kind", "Rep"]
 
 # --- Source window -----------------------------------------------------------
 # Status Date == the target day (yesterday). The crosstab URL still pulls a wide
