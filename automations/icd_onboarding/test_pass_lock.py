@@ -39,39 +39,47 @@ class TheOnDemandPassWaitsItsTurn(unittest.TestCase):
         self.addCleanup(p.stop)
         EJ.switch_on("t", steps=["ownerville"])
         self.ran = []
-        self.steps = (("ownerville",
-                       lambda o, w, dry_run=True, log=None:
-                       self.ran.append(o) or 1),)
+
+        def run(cmd, **kw):
+            import json
+            self.ran.append(cmd)
+            path = cmd[cmd.index("--report") + 1]
+            pathlib.Path(path).write_text(json.dumps({"ownerville": {"wrote": 1}}),
+                                          encoding="utf-8")
+            return mock.MagicMock(returncode=0, stdout="", stderr="")
+        self.fake_run = run
 
     def test_it_refuses_while_a_scheduled_pass_holds_the_lock(self):
         EJ.take_board_lock()
-        with mock.patch("automations.icd_onboarding.eco_steps.STEPS", self.steps):
+        with mock.patch("subprocess.run", side_effect=self.fake_run):
             res = OJ.work(_job(), "raf", log=lambda *a: None)
         self.assertTrue(res.get("busy"))
         self.assertIn("same Chrome", res["error"])
         self.assertEqual(self.ran, [])
 
-    def test_it_runs_and_takes_the_lock_when_nothing_holds_it(self):
+    def test_it_runs_and_takes_the_lock_while_the_subprocess_works(self):
+        import json
         held = []
-        steps = (("ownerville",
-                  lambda o, w, dry_run=True, log=None:
-                  held.append(EJ.board_lock_held()) or 1),)
-        with mock.patch("automations.icd_onboarding.eco_steps.STEPS", steps):
+
+        def run(cmd, **kw):
+            held.append(EJ.board_lock_held())
+            path = cmd[cmd.index("--report") + 1]
+            pathlib.Path(path).write_text(json.dumps({"ownerville": {"wrote": 1}}),
+                                          encoding="utf-8")
+            return mock.MagicMock(returncode=0, stdout="", stderr="")
+        with mock.patch("subprocess.run", side_effect=run):
             res = OJ.work(_job(), "raf", log=lambda *a: None)
         self.assertEqual(res["status"], "ok")
-        self.assertEqual(held, [True], "the pass should hold the lock while it runs")
+        self.assertEqual(held, [True], "the lock should be held while it runs")
 
     def test_the_lock_is_given_back_afterwards(self):
-        with mock.patch("automations.icd_onboarding.eco_steps.STEPS", self.steps):
+        with mock.patch("subprocess.run", side_effect=self.fake_run):
             OJ.work(_job(), "raf", log=lambda *a: None)
         self.assertFalse(EJ.board_lock_held())
 
     def test_the_lock_is_given_back_even_if_the_pass_blows_up(self):
         """Otherwise it blocks the scheduled pass until the lock goes stale."""
-        def boom(office, week, dry_run=True, log=None):
-            raise KeyboardInterrupt("pulled")
-        with mock.patch("automations.icd_onboarding.eco_steps.STEPS",
-                        (("ownerville", boom),)):
+        with mock.patch("subprocess.run", side_effect=KeyboardInterrupt("pulled")):
             with self.assertRaises(KeyboardInterrupt):
                 OJ.work(_job(), "raf", log=lambda *a: None)
         self.assertFalse(EJ.board_lock_held())
@@ -81,7 +89,7 @@ class TheOnDemandPassWaitsItsTurn(unittest.TestCase):
         EJ.take_board_lock()
         old = time.time() - (EJ.STALE_LOCK_MINUTES + 1) * 60
         EJ.lock_path().write_text("%.0f" % old, encoding="utf-8")
-        with mock.patch("automations.icd_onboarding.eco_steps.STEPS", self.steps):
+        with mock.patch("subprocess.run", side_effect=self.fake_run):
             res = OJ.work(_job(), "raf", log=lambda *a: None)
         self.assertEqual(res["status"], "ok")
 

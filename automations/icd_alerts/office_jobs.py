@@ -44,6 +44,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import pathlib
 import time
 from typing import Dict, List, Optional
 
@@ -56,6 +57,11 @@ IDLE_ASK_MINUTES = 30     # nothing set up here yet: still reachable for a first
 HOURS = (7, 22)
 
 _STATE = C.APP_DIR / "office-jobs.json"
+
+# A whole six-step pass on an office Mac: the OwnerVille read alone has
+# taken 275 s there. Generous, because killing a pass half way through a
+# live write is worse than waiting.
+PASS_TIMEOUT_S = 1800
 
 
 def _load() -> Dict:
@@ -336,23 +342,64 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # STALE_LOCK_MINUTES, but that is a floor, not a plan -- it would
             # block the scheduled pass until then.
             try:
-                # One ApplicantStream session for the whole pass, the same
-                # as the scheduled one -- see sessions.hold_appstream.
-                from automations.icd_onboarding import sessions as SES
-                with SES.hold_appstream(office_key, log=log):
-                    for name, fn in ES.STEPS:
-                        if name not in run:
-                            continue
-                        try:
-                            out[name] = {"wrote": int(fn(
-                                office_key, week, dry_run=not live, log=log) or 0)}
-                        except Exception as e:  # noqa: BLE001 -- said, never swallowed
-                            # 400, not 160: the browser-state line this raises
-                            # on a closed page is the whole diagnosis and was
-                            # being cut in half by the old limit, which is the
-                            # same mistake as the fifteen-line alert.
-                            out[name] = {"error": "%s: %s" % (type(e).__name__,
-                                                              str(e)[:400])}
+                # A SUBPROCESS, EXACTLY LIKE THE SCHEDULED PASS -- and this is
+                # the whole reason the steps kept "failing" here while the
+                # scheduled pass ran them fine.
+                #
+                # This job runs inside the AGENT process, which drives
+                # Playwright of its own. A second sync_playwright context in
+                # one process tears the first one down, and the step sees
+                #
+                #   page closed=True; context pages=0;
+                #   browser connected=False contexts=0
+                #
+                # with Chrome still alive and signed in on the other side of
+                # it -- which is exactly what a probe showed, before and
+                # after, five times (Raf's box, 2026-12-01). Every "seed is
+                # broken" reported from here was this, not the seed.
+                #
+                # So the work goes where it already works, and the answers
+                # come back through a file (`eco_steps --report`), because a
+                # subprocess can only hand back text and an exit code.
+                if run:
+                    # NOTHING TO RUN MEANS RUN NOTHING. `eco_steps` with no
+                    # --only runs EVERY step, so spawning it here on an empty
+                    # list would turn "that step is not one this box has" into a
+                    # full pass -- a live one, if the job said live. Found by the
+                    # test that asks for a step that does not exist.
+                    # NOTHING TO RUN MEANS RUN NOTHING. `eco_steps` with no
+                    # --only runs EVERY step, so starting it on an empty list
+                    # would turn "this box has not got that step" into a full
+                    # pass -- a live one, if the job said live. Found by the test
+                    # that asks for a step which does not exist.
+                    import json as _json
+                    import subprocess as _sp
+                    import sys as _sys
+                    import tempfile as _tf
+                    args = []
+                    for n in run:
+                        args += ["--only", n]
+                    args += ["--office", office_key, "--week", week.isoformat()]
+                    if live:
+                        args.append("--write")
+                    rep = pathlib.Path(_tf.mkdtemp()) / "pass.json"
+                    args += ["--report", str(rep)]
+                    root = pathlib.Path(__file__).resolve().parents[2]
+                    done = _sp.run([_sys.executable, "-u", "-m",
+                                    "automations.icd_onboarding.eco_steps"] + args,
+                                   cwd=str(root), capture_output=True, text=True,
+                                   timeout=PASS_TIMEOUT_S)
+                    try:
+                        out.update(_json.loads(rep.read_text(encoding="utf-8")))
+                    except Exception:   # noqa: BLE001 -- it died before the report
+                        from automations.shared import log_excerpt as LE
+                        tail = LE.error_tail((done.stdout or "").splitlines()
+                                             + (done.stderr or "").splitlines())
+                        out = {n: {"error": "the pass ended without an answer "
+                                            "(exit %s): %s"
+                                            % (done.returncode,
+                                               " | ".join(tail[-4:])[:380])}
+                               for n in run}
             finally:
                 EJ.drop_board_lock()    # the scheduled pass may have its turn
             res = {"status": "ok" if out else "error", "steps": out,

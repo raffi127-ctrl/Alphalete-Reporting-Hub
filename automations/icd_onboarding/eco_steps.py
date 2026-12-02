@@ -33,8 +33,9 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import pathlib
 import sys
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Sequence, Tuple, Optional
 
 from automations.icd_onboarding import board as B
 from automations.icd_onboarding import board as BB          # the moved seed's name for it
@@ -1142,7 +1143,7 @@ STEPS: Sequence[Tuple[str, object]] = (
 
 
 def run_once(office_key: str, week_start: dt.date, *, dry_run: bool = True,
-             log=print) -> int:
+             log=print, results: Optional[Dict] = None) -> int:
     """Every step this machine can do, for one office and one week.
 
     ONE STEP NEVER COSTS THE OTHERS. An office needing two things done and
@@ -1158,9 +1159,15 @@ def run_once(office_key: str, week_start: dt.date, *, dry_run: bool = True,
     with SES.hold_appstream(office_key, log=log):
         for name, fn in STEPS:
             try:
-                total += int(fn(office_key, week_start, dry_run=dry_run, log=log) or 0)
+                wrote = int(fn(office_key, week_start, dry_run=dry_run, log=log) or 0)
+                total += wrote
+                if results is not None:
+                    results[name] = {"wrote": wrote}
             except Exception as e:  # noqa: BLE001 -- said in full, never swallowed
                 log("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
+                if results is not None:
+                    results[name] = {"error": "%s: %s" % (type(e).__name__,
+                                                          str(e).strip()[:400])}
     return total
 
 
@@ -1193,6 +1200,10 @@ def main(argv=None) -> int:
                     help="run only these steps")
     ap.add_argument("--write", action="store_true",
                     help="really tick the board (default is a dry run)")
+    ap.add_argument("--report", default=None, metavar="PATH",
+                    help="write {step: result} as JSON here -- how the "
+                         "on-demand pass gets a per-step answer out of a "
+                         "subprocess (icd_alerts.office_jobs)")
     a = ap.parse_args(argv)
 
     day = dt.date.fromisoformat(a.week) if a.week else dt.date.today()
@@ -1209,15 +1220,33 @@ def main(argv=None) -> int:
         return 2
 
     total = 0
+    # PER STEP, FOR A CALLER THAT IS NOT A PERSON. The on-demand pass runs
+    # this as a SUBPROCESS -- in the agent's own process a second Playwright
+    # context tears the first one down, which cost a night of "the step is
+    # broken" when the step was fine (2026-12-01) -- and a subprocess can
+    # only hand back text and an exit code, so the answers go in a file.
+    report: Dict[str, Dict] = {}
     for key in keys:
         print("%s · week of %s%s"
               % (key, B.week_label(week), "" if a.write else "  (DRY RUN)"))
-        for name, fn in steps:
-            try:
-                total += int(fn(key, week, dry_run=not a.write, log=print) or 0)
-            except Exception as e:  # noqa: BLE001
-                print("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
+        with SES.hold_appstream(key, log=print):
+            for name, fn in steps:
+                try:
+                    wrote = int(fn(key, week, dry_run=not a.write, log=print) or 0)
+                    total += wrote
+                    report[name] = {"wrote": wrote}
+                except Exception as e:  # noqa: BLE001
+                    print("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
+                    report[name] = {"error": "%s: %s"
+                                    % (type(e).__name__, str(e).strip()[:400])}
     print("%d cell(s)%s" % (total, "" if a.write else " would be written"))
+    if a.report:
+        try:
+            import json as _json
+            pathlib.Path(a.report).write_text(_json.dumps(report),
+                                              encoding="utf-8")
+        except Exception as e:  # noqa: BLE001 -- the run still happened
+            print("(could not write the report: %s)" % type(e).__name__)
     return 0
 
 

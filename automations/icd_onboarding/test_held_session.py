@@ -116,10 +116,16 @@ class BothPassesHoldIt(unittest.TestCase):
         from automations.icd_onboarding import eco_steps as ES
         self.assertIn("hold_appstream", inspect.getsource(ES.run_once))
 
-    def test_the_on_demand_pass_wraps_its_loop(self):
+    def test_the_on_demand_pass_holds_it_IN_THE_SUBPROCESS(self):
+        """It stopped running the steps itself (2026-12-01): in the agent's
+        own process a second Playwright context tore the first one down. It
+        spawns `eco_steps` now, and that is where the session is held."""
         import inspect
         from automations.icd_alerts import office_jobs as OJ
-        self.assertIn("hold_appstream", inspect.getsource(OJ.work))
+        from automations.icd_onboarding import eco_steps as ES
+        src = inspect.getsource(OJ.work)
+        self.assertIn("automations.icd_onboarding.eco_steps", src)
+        self.assertIn("hold_appstream", inspect.getsource(ES.main))
 
 
 if __name__ == "__main__":
