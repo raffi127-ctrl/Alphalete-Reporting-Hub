@@ -800,6 +800,20 @@ class OvBgStatus(unittest.TestCase):
         ups = sweep.ov_bg_updates(everyone, {}, lambda p: p.name)
         self.assertEqual(ups, [])
 
+    def test_owner_submitted_is_passed_read_or_not(self):
+        """Megan 2026-12-01: can't be Pending once owner submitted. Old weeks'
+        reps are off OwnerVille's roster, so the sheet's own submit decides."""
+        tab = self._tab(ov_ann="NA", ov_ben="Pending")
+        tab[2][6] = "Owner submitted"          # Ann: Final Status
+        tab[3][-1] = "TRUE"                    # Ben: Owner Submit box
+        tab[4][6] = "Sara+ Received"           # Cy: past owner submit
+        everyone = sweep.people(tab)
+        ups = sweep.ov_bg_updates(everyone, {"Ben Moved": "Pending"},
+                                  lambda p: p.name)
+        self.assertEqual(sorted((p.name, w) for p, w in ups),
+                         [("Ann Same", "Passed"), ("Ben Moved", "Passed"),
+                          ("Cy Unread", "Passed")])
+
     def test_a_chart_without_the_column_is_left_alone(self):
         everyone = sweep.people(_tab())
         self.assertTrue(all(p.ov_bg_col == 0 for p in everyone))

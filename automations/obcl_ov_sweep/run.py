@@ -209,9 +209,10 @@ def ov_bg_other_updates(people, main_people, rosters) -> list:
     this pass's rosters say should read differently. Pure: `rosters` is
     {charter: (heads, reps)} -- whichever programmes this pass read.
 
-    Same rules as the dated tab. A row the roster does not hold is left alone
-    (unread is not NA -- see _ov_bg_read). A quit/no-show row is left alone.
-    A programme not read this pass leaves its rows alone.
+    Same rules as the dated tab. An owner-submitted row is Passed, read or
+    not (sweep.ov_bg_updates). Otherwise: a row the roster does not hold is
+    left alone (unread is not NA -- see _ov_bg_read); a quit/no-show row is
+    left alone; a programme not read this pass leaves its rows alone.
 
     THE CAMPAIGN comes from the row, as on the dated tab -- except a chart with
     no Campaign column reads AT&T by default, so a name that is Spectrum (and
@@ -226,9 +227,15 @@ def ov_bg_other_updates(people, main_people, rosters) -> list:
         k = namematch.norm(p.name)
         return bool(p.charter) or (k in spectrum and k not in att)
 
-    live = [p for p in people if getattr(p, "ov_bg_col", 0)
-            and not sweep._gone(p.final_status)]
     out = []
+    # Owner submitted is Passed, read or not -- see sweep.ov_bg_updates.
+    for p in people:
+        if (getattr(p, "ov_bg_col", 0) and sweep.past_owner_submit(p)
+                and p.ov_bg != ov_table.OV_PASSED):
+            out.append((p, ov_table.OV_PASSED))
+    live = [p for p in people if getattr(p, "ov_bg_col", 0)
+            and not sweep._gone(p.final_status)
+            and not sweep.past_owner_submit(p)]
     for prog in (False, True):
         if prog not in rosters:
             continue
@@ -252,9 +259,8 @@ def _ov_bg_other_tabs(main_ws, main_people, live: bool) -> None:
     Megan 2026-12-01, "Yes, all 4 tabs"), off the rosters this pass already
     read for the dated tab. Writes that one column only, each tab read just
     before it is written. Never raises: the dated tab is already done, and a
-    side tab's trouble must not fail the sweep."""
-    if not ROSTERS:
-        return
+    side tab's trouble must not fail the sweep. With nothing read this pass
+    only the sheet's own rule runs: owner submitted is Passed."""
     for gid in config.OV_BG_OTHER_TABS:
         if gid == getattr(main_ws, "id", None):
             continue

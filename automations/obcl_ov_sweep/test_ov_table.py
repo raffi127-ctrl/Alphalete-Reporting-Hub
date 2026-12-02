@@ -123,6 +123,69 @@ def test_att_green_is_passed_whatever_upload_documents_says():
                          charter=False) == "Passed"
 
 
+# Upload Documents and Owner Submit EXACTLY as getStatus served them for Alayla
+# Coleman / Alexis Palma / Anna Yetter on 2026-12-01 -- the ICON INSIDE the
+# pill is what the first pill reader missed (every report read "not uploaded",
+# 14 owner-submitted Spectrum reps read Pending). Keep the real markup here.
+_REAL_UP = ('<div class="m-t-2 m-b-2 text-center"> <div class="label label-success '
+            'label-document"> <i class="fa fa-check"></i> Photo </div> </div> '
+            '<div class="m-t-2 m-b-2 text-center"> <div class="label label-success '
+            'label-document"> <i class="fa fa-check"></i> Background Check </div> '
+            '</div>')
+_REAL_UP_RED = _REAL_UP.replace('label-success label-document"> <i class="fa fa-check">'
+                                '</i> Background Check',
+                                'label-danger label-document"> <i class="fa fa-times">'
+                                '</i> Background Check')
+_OS_ACCEPTED = ('<div class="m-t-2 m-b-2 text-center"> <div class="label label-success">'
+                ' <i class="fa fa-check"></i> Accepted </div> </div>')
+_OS_APPROVED = ('<div class="m-t-2 m-b-2 text-center"> <div class="label label-success">'
+                ' <i class="fa fa-check"></i> Approved </div> <div class="date-font-12">'
+                ' 12/01/26 12:00 AM </div> </div>')
+_OS_REJECTED = ('<div class="m-t-2 m-b-2 text-center"> <div class="label label-danger">'
+                ' <i class="fa fa-ban"></i> Rejected </div> </div>')
+_FULL = ["Name", "Background Check", "Upload Documents", "Owner Submit"]
+
+
+def _full(up_html, os_text="", os_html="", bg_html=_GREEN):
+    return [_cell("Rep"), _cell("11/30/26 9:20 AM", bg_html),
+            _cell("Photo Background Check", up_html), _cell(os_text, os_html)]
+
+
+def test_real_pill_with_its_icon_reads_uploaded():
+    assert OV.bg_report_uploaded(_FULL, _full(_REAL_UP)) is True
+    assert OV.bg_report_uploaded(_FULL, _full(_REAL_UP_RED)) is False
+
+
+def test_charter_report_uploaded_with_the_real_markup_is_passed():
+    assert OV.ov_bg_word(_FULL, _full(_REAL_UP), charter=True) == "Passed"
+    assert OV.ov_bg_word(_FULL, _full(_REAL_UP_RED), charter=True) == "Pending"
+
+
+def test_owner_submitted_in_ownerville_is_passed_whatever_the_bg_cell_says():
+    """Megan 2026-12-01: "The ownerville background status can't be pending
+    if they've been owner submitted." """
+    for text, html in (("Accepted", _OS_ACCEPTED), ("Approved", _OS_APPROVED),
+                       ("Review in Progress", '<div class="label label-info">'
+                                              'Review in Progress</div>')):
+        for charter in (True, False):
+            cells = _full(_REAL_UP_RED, text, html, bg_html=_PENDING)
+            cells[1] = _cell("Pending", _PENDING)
+            assert OV.ov_bg_word(_FULL, cells, charter=charter) == "Passed", text
+
+
+def test_rejected_is_not_submitted_and_falls_to_the_bg_cell():
+    assert OV.ov_bg_word(_FULL, _full(_REAL_UP_RED, "Rejected", _OS_REJECTED),
+                         charter=True) == "Pending"
+    assert OV.ov_bg_word(_FULL, _full(_REAL_UP, "Rejected", _OS_REJECTED),
+                         charter=True) == "Passed"
+
+
+def test_not_submitted_blank_owner_submit_changes_nothing():
+    cells = _full(_REAL_UP_RED)
+    cells[1] = _cell("Pending", _PENDING)
+    assert OV.ov_bg_word(_FULL, cells, charter=False) == "Pending"
+
+
 def test_only_the_three_words_for_every_cell_seen():
     seen = [_ch("11/30/26 9:20 AM", _GREEN, _UP_BG),
             _ch("Pending", _PENDING, ""),

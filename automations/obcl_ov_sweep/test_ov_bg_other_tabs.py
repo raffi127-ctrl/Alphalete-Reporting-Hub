@@ -21,10 +21,12 @@ UP_BG = {"text": "Photo Background Check",
                  "Background Check</div>"}
 
 
-def _p(name, row, *, charter=False, ov_bg="NA", final_status="", col=14):
+def _p(name, row, *, charter=False, ov_bg="NA", final_status="", col=14,
+       submitted=False):
     return types.SimpleNamespace(name=name, row=row, charter=charter,
                                  ov_bg=ov_bg, final_status=final_status,
-                                 ov_bg_col=col)
+                                 ov_bg_col=col,
+                                 ticked={"Owner Submit": submitted})
 
 
 ATT = (HEADS, {"Daniel Tubman": _cells(c4=DONE),
@@ -83,6 +85,22 @@ class OtherTabWords(unittest.TestCase):
                 _p("Daniel Tubman", 41, charter=False)]
         self.assertEqual({"Daniel Tubman": "Passed"}, words([row], main))
 
+    def test_owner_submitted_is_passed_even_off_the_roster_or_gone(self):
+        # 278 old-week reps on the rolling tab, submitted, read NA off the fill
+        self.assertEqual(
+            {"Old Rep": "Passed", "Quit Later": "Passed", "Sara Rep": "Passed",
+             "Anthony Johnson": "Passed"},
+            words([_p("Old Rep", 5, submitted=True),
+                   _p("Quit Later", 6, submitted=True, final_status="Terminated"),
+                   _p("Sara Rep", 7, final_status="Sara+ Received"),
+                   _p("Anthony Johnson", 8, charter=True,
+                      final_status="Owner submitted", ov_bg="Pending")]))
+
+    def test_submitted_rule_runs_with_nothing_read(self):
+        self.assertEqual({"Old Rep": "Passed"},
+                         words([_p("Old Rep", 5, submitted=True),
+                                _p("Daniel Tubman", 6)], rosters={}))
+
     def test_row_without_the_column_is_skipped(self):
         self.assertEqual({}, words([_p("Daniel Tubman", 5, col=0)]))
 
@@ -122,10 +140,11 @@ class OtherTabWrites(unittest.TestCase):
         for ws in self.tabs.values():
             ws.batch_update.assert_not_called()
 
-    def test_nothing_read_this_pass_touches_no_tab(self):
+    def test_nothing_read_this_pass_writes_only_the_submitted_rule(self):
         run.ROSTERS.clear()
         run._ov_bg_other_tabs(self.main, [], live=True)
-        self.assertEqual({}, self.tabs)
+        for ws in self.tabs.values():
+            ws.batch_update.assert_not_called()   # Tubman: unread, not submitted
 
     def test_one_tab_failing_does_not_stop_the_others_or_raise(self):
         bad = config.OV_BG_OTHER_TABS[1]

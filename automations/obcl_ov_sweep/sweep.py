@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List
 
 from automations.obcl_ov_sweep import config
+from automations.obcl_ov_sweep.ov_table import OV_PASSED
 from automations.shared import obcl_charts as oc
 
 
@@ -109,16 +110,38 @@ def people(values: List[List[str]]) -> List[Person]:
     return out
 
 
+# Final Statuses that come only AFTER an Owner Submit went through -- a row
+# that reads one of these was submitted even if nobody ticked the box (seven
+# such rows on the rolling tab, 2026-12-01).
+PAST_SUBMIT_WORDS = ("sara+ received", "activations email sent")
+
+
+def past_owner_submit(p: Person) -> bool:
+    """The OBCL says this person was owner submitted: the box, Final Status
+    "Owner submitted", or a status that only comes after it."""
+    s = (getattr(p, "final_status", "") or "").lower()
+    ticked = getattr(p, "ticked", None) or {}
+    return ("owner submit" in s or bool(ticked.get("Owner Submit"))
+            or any(w in s for w in PAST_SUBMIT_WORDS))
+
+
 def ov_bg_updates(everyone: List[Person], said: Dict[str, str], key) -> List[tuple]:
-    """[(person, word)] for every "OV BG Status" cell OwnerVille's read says
-    should read differently. `said` is {key(person): word} from THIS pass's
-    reads -- AT&T rows off RES-AT&T, Spectrum rows off Charter, never crossed.
+    """[(person, word)] for every "OV BG Status" cell that should read
+    differently. `said` is {key(person): word} from THIS pass's reads --
+    AT&T rows off RES-AT&T, Spectrum rows off Charter, never crossed.
     Somebody nobody read keeps whatever their cell says: unread is not "NA"
-    (run._ov_bg_read only says NA off a complete read)."""
+    (run._ov_bg_read only says NA off a complete read).
+
+    OWNER SUBMITTED IS PASSED, read or not (Megan 2026-12-01: "The ownerville
+    background status can't be pending if they've been owner submitted").
+    OwnerVille takes no Owner Submit before the background check passes, and
+    a rep from an old week is no longer on its roster to ask."""
     out = []
     for p in everyone:
-        word = said.get(key(p))
-        if p.ov_bg_col and word and word != p.ov_bg:
+        if not p.ov_bg_col:
+            continue
+        word = OV_PASSED if past_owner_submit(p) else said.get(key(p))
+        if word and word != p.ov_bg:
             out.append((p, word))
     return out
 

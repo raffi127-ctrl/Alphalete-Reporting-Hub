@@ -15,6 +15,7 @@ appears once OwnerVille has recorded the step.
 from __future__ import annotations
 
 import re
+from html import unescape as _html_unescape
 from typing import Dict, List
 
 from automations.obcl_ov_sweep import config
@@ -273,6 +274,22 @@ def bg_status_text(headers: List[str], cells: List[dict]):
 OV_PASSED, OV_PENDING, OV_NA, OV_FAILED = "Passed", "Pending", "NA", "Failed"
 
 
+# Owner Submit words that mean OwnerVille HAS the submit. "Accepted" is what
+# Charter shows (Alayla Coleman, 2026-12-01); AT&T shows Approved / Review in
+# Progress. Only these words count -- never a bare date or icon, so a pill we
+# have not seen can't turn a Pending into Passed. Rejected never counts.
+_SUBMITTED_WORDS = ("review in progress", "approved", "accepted")
+
+
+def _submitted_pill(cell) -> bool:
+    cell = cell or {}
+    t = (cell.get("text") or "").lower()
+    h = (cell.get("html") or "").lower()
+    if "rejected" in t or any(m in h for m in RED_MARKERS):
+        return False
+    return any(w in t for w in _SUBMITTED_WORDS)
+
+
 def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
     """What OwnerVille says about the background check, as one word for the
     OBCL: NA / Pending / Passed. None when the column can't be read -- never
@@ -300,6 +317,15 @@ def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
     i = header_index(headers, "background check")
     if i is None or i >= len(cells):
         return None
+    # OWNER SUBMITTED MEANS PASSED (Megan 2026-12-01: "The ownerville
+    # background status can't be pending if they've been owner submitted").
+    # OwnerVille takes no Owner Submit until the background check has passed,
+    # so a row it shows as submitted -- Review in Progress, Accepted, Approved
+    # -- is Passed whatever the BG cell's own pill shows. Rejected is not
+    # submitted: it falls through to the BG cell.
+    j = header_index(headers, "owner submit")
+    if j is not None and j < len(cells) and _submitted_pill(cells[j]):
+        return OV_PASSED
     cell = cells[i] or {}
     text = (cell.get("text") or "").strip()
     html = (cell.get("html") or "").lower()
@@ -348,9 +374,28 @@ def attest_owed(headers: List[str], cells: List[dict]) -> List[str]:
     return owed
 
 
-# A document pill on Charter's Upload Documents cell: <div class="label
-# label-success label-document">Background Check</div>. Green = uploaded.
-_PILL_RE = re.compile(r"""class\s*=\s*['"]([^'"]*)['"][^>]*>\s*([^<]+?)\s*<""", re.I)
+# A document pill on Charter's Upload Documents cell, AS OWNERVILLE SERVES IT:
+#   <div class="label label-success label-document"> <i class="fa fa-check"></i>
+#   Background Check </div>
+# THE ICON SITS INSIDE THE PILL, before the words. The first version of this
+# read only text that came straight after the class's ">", so it never saw a
+# label at all -- every uploaded report read "not uploaded" and 14 owner-
+# submitted Spectrum reps read Pending on 2026-12-01 (Megan: "The ownerville
+# background status can't be pending if they've been owner submitted"). The
+# test fixture had no icon, which is why the tests passed. Now: the pill is the
+# div whose class carries "label", up to its </div>, every tag stripped.
+_PILL_RE = re.compile(
+    r"""<div\b[^>]*\bclass\s*=\s*['"]([^'"]*\blabel\b[^'"]*)['"][^>]*>(.*?)</div>""",
+    re.I | re.S)
+
+
+def _pills(html: str) -> List[tuple]:
+    """[(class, label)] for every pill in a cell, label with tags stripped."""
+    out = []
+    for cls, inner in _PILL_RE.findall(html or ""):
+        label = " ".join(_html_unescape(re.sub(r"<[^>]+>", " ", inner)).split())
+        out.append((cls, label))
+    return out
 
 
 def bg_report_uploaded(headers: List[str], cells: List[dict]) -> bool:
@@ -361,7 +406,7 @@ def bg_report_uploaded(headers: List[str], cells: List[dict]) -> bool:
     if i is None or i >= len(cells):
         return False
     html = (cells[i] or {}).get("html") or ""
-    for cls, label in _PILL_RE.findall(html):
+    for cls, label in _pills(html):
         if label.strip().lower() == "background check":
             c = cls.lower()
             return "success" in c and not any(m in c for m in ("danger", "default", "warning"))
