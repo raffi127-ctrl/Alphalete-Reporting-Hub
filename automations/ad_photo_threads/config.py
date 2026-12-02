@@ -286,6 +286,11 @@ APPEARANCE_CHANNEL = "C0CNU2L4H98"   # #interviewers-compliance
 APPEARANCE_TAG: list = ["U07R68ZGHT6", "U07FWSYP3NV"]   # Perla, Camila
 # When it looks for new 1st-round screenshots, Central time (Eve 12/2).
 APPEARANCE_SLOTS_CT = [(10, 15), (14, 15)]
+# Interviewers Eve/Camila/Perla cleared by hand for a day: never posted for
+# that day even if the model flags them. "office|YYYY-MM-DD|name".
+APPEARANCE_CLEARED = {
+    "rafael|2026-12-02|ludmila",   # Eve 12/2: hair + background were fine (AT&T globe behind her)
+}
 # One warning per interviewer per day at most (Eve 12/2: daily cadence).
 APPEARANCE_QUIET_DAYS = 1
 

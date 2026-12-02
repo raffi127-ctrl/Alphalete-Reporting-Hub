@@ -42,10 +42,14 @@ neat and polished, centred in the frame.
    often sits right behind the interviewer's head: it is the WALL, never a
    hat, cap or headwrap. If what you see on the head is blue and white with
    stripes, it is the globe: hair is OK.
-6. Background: ONLY one of the official virtual backgrounds shown (the AT&T
-   globe offices, Box Energy, Highline Management Team or Verizon offices). NOT OK: any other virtual
-   background (e.g. a generic living room or loft with no logo), or a real
-   room.
+6. Background: one of the official virtual backgrounds shown (AT&T globe
+   offices, Box Energy, Highline Management Team or Verizon offices). The
+   interviewer sits in the CENTRE, so the logo is often partly or almost
+   fully hidden behind their head or body: that is expected and fine. If the
+   room matches an official one (e.g. white wall, plants, window, sofa) or any
+   piece of the logo shows, it IS official. NOT OK only when it is clearly a
+   different background: a generic living room / loft / office that matches
+   none of the official ones, or a real room.
 7. Name on Zoom: the tile shows the interviewer's own first name, alone or
    with "HR" / "| Alphalete Marketing" (e.g. "Isabella HR" is fine). NOT OK
    (red flag): no name of their own, such as "Hiring Manager", "HR",

@@ -127,6 +127,11 @@ class RunTests(Base):
         got, cl, _ = self.go(rep(cand("A", "Eugenia", "F1")), {"Eugenia": bad})
         self.assertIn('Zoom name: :x: _"ARS ZOOM 5"_', cl.uploads[0]["initial_comment"])
 
+    def test_cleared_by_hand_is_never_posted(self):
+        with mock.patch.object(config, "APPEARANCE_CLEARED", {"t|2026-11-30|ludmila"}):
+            got, cl, _ = self.go(rep(cand("A", "Ludmila", "F1")), {"Ludmila": BAD})
+        self.assertEqual((got["warned"], cl.uploads), (0, []))
+
     def test_three_interviewers_two_then_one(self):
         r = rep(cand("A", "Ana", "F1"), cand("B", "Bea", "F2"), cand("C", "Cata", "F3"))
         got, cl, _ = self.go(r, {"Ana": BAD, "Bea": BAD, "Cata": BAD})

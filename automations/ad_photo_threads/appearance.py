@@ -456,6 +456,8 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
             print(f"  appearance: {who!r} not found on {f.get('id', '')} "
                   f"(label seen: {got.get('label_seen') or '-'})")
             continue
+        if f"{o['key']}|{day.isoformat()}|{_norm(who)}" in config.APPEARANCE_CLEARED:
+            got = dict(got, problems=[])
         if not got["problems"]:
             counts["ok"] += 1
             ok_names.append(who)
