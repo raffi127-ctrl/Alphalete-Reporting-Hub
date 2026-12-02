@@ -100,6 +100,16 @@ from automations.total_knocks.pull import (
 CENTRAL = ZoneInfo("America/Chicago")
 
 SHEET_ID = os.environ.get("TK_FILL_SHEET_ID", PROD_SHEET_ID)
+
+# RAF'S OWN MACHINE FIRST (lucy-cleanup 3.8, Megan 2026-12-01). His MacBook is an
+# ECO office ('raf') and relays his office's knocks through the day; compared
+# with this fill's own ownerville scrape for 11/23-11/30 it matched on every
+# rep, every day (172 rep-days, 0 differences). Reading it takes this 15-minute
+# job off the box's one shared ownerville session. OFF until Megan OKs it:
+# TK_FILL_RELAY=1 or --relay. A quiet or stale machine falls back to the
+# scrape, so the worst case is today's behaviour.
+RELAY_KEY, RELAY_OWNER = "raf", "Rafael Hidalgo"
+USE_RELAY = os.environ.get("TK_FILL_RELAY", "").strip() == "1"
 METRIC = "TK"          # the per-day sub-column Total Knocks lands in
 # The Talk-To's column, on the tabs that have it. Older tabs do not, and that is
 # not an error: the fill writes TK there and says the column is missing.
@@ -382,6 +392,53 @@ def build_plan(g, col: int, matched: dict, rows: dict):
     return plan, protected
 
 
+def relay_records(day: dt.date, now: dt.datetime):
+    """Today's rows from Raf's own machine, or None (= scrape). Only for TODAY:
+    a back-dated --date run is a repair and goes to ownerville as always."""
+    if day != now.date():
+        return None
+    try:
+        from automations.rashad_metrics import knocks_relay as KR
+        return KR.todays_rows(RELAY_KEY, RELAY_OWNER,
+                              now=now.replace(tzinfo=None), log=_log)
+    except Exception as e:  # noqa: BLE001 -- the relay is an extra, never the failure
+        _log(f"relay read failed ({type(e).__name__}: {e}) -- scraping")
+        return None
+
+
+def compare_relay(day: dt.date, now: dt.datetime) -> int:
+    """Pull BOTH sources for today and print them rep by rep. Writes nothing.
+    The evidence for switching: knocks only rise, so the relay may trail the
+    scrape by up to one relay interval, never lead it."""
+    rel = relay_records(day, now)
+    try:
+        pulled_day, scraped = pull_disposition_day(day, verbose=False)
+    except KnocksPullFailed as e:
+        _log(f"ownerville pull FAILED: {e}")
+        return 75
+
+    def _tk(recs):
+        out = {}
+        for r in recs or []:
+            nm = str(r.get(COL_REP, "")).strip()
+            if nm:
+                out[nm] = (_as_int(r.get(COL_TOTAL_KNOCKS, 0)) or 0,
+                           _as_int(r.get(COL_TOTAL_TALK_TO, 0)) or 0)
+        return out
+    a, b = _tk(rel), _tk(scraped)
+    if rel is None:
+        _log("relay: none usable (see the line above) -- nothing to compare")
+        return 1
+    same = sum(1 for k in a if a.get(k) == b.get(k))
+    _log(f"compare {_md(day)}: relay {len(a)} reps {sum(v[0] for v in a.values())} "
+         f"knocks · ownerville {len(b)} reps {sum(v[0] for v in b.values())} knocks "
+         f"· identical {same}/{len(set(a) | set(b))}")
+    for nm in sorted(set(a) | set(b)):
+        if a.get(nm) != b.get(nm):
+            _log(f"   {nm}: relay {a.get(nm)} vs ownerville {b.get(nm)}  (knocks, talk-to)")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--date", help="the day to fill (YYYY-MM-DD); default today CT")
@@ -400,6 +457,13 @@ def main(argv=None) -> int:
     ap.add_argument("--no-sandbox", action="store_true",
                     help=f"skip the '{SANDBOX_PREFIX}<tab>' twin, which every "
                          "pass fills from the same pull")
+    ap.add_argument("--relay", action="store_true",
+                    help="read Raf's own machine's relayed knocks first (falls "
+                         "back to ownerville when it is quiet); same as "
+                         "TK_FILL_RELAY=1")
+    ap.add_argument("--compare-relay", action="store_true",
+                    help="pull BOTH Raf's relay and ownerville for today and "
+                         "print them rep by rep. Writes nothing.")
     a = ap.parse_args(argv)
 
     day = dt.date.fromisoformat(a.date) if a.date else central_today()
@@ -410,24 +474,33 @@ def main(argv=None) -> int:
         _log(f"outside the active window ({ACTIVE_HOURS} CT) -- nothing to do")
         return 0
 
-    # ONE ownerville session per account. A pass that would fight the morning
-    # knocks pull or the captainship build steps aside; the next tick is 15
-    # minutes out and knocks only ever accumulate, so nothing is lost.
-    if not a.force:
-        from automations.knocks_request.service import ownerville_busy
-        busy = ownerville_busy()
-        if busy:
-            _log(f"ownerville is held by {', '.join(busy)} -- skipping this pass")
-            return 0
+    if a.compare_relay:
+        return compare_relay(day, now)
 
-    try:
-        pulled_day, records = pull_disposition_day(day, verbose=True)
-    except KnocksPullFailed as e:
-        _log(f"ownerville pull FAILED: {e}")
-        return 75
-    if pulled_day != day:
-        _log(f"ownerville answered for {pulled_day}, not {day} -- writing nothing")
-        return 75
+    records = relay_records(day, now) if (USE_RELAY or a.relay) else None
+    source = "Raf's machine (relay)" if records is not None else "ownerville"
+    if records is not None:
+        pulled_day = day
+    else:
+        # ONE ownerville session per account. A pass that would fight the
+        # morning knocks pull or the captainship build steps aside; the next
+        # tick is 15 minutes out and knocks only ever accumulate, so nothing
+        # is lost.
+        if not a.force:
+            from automations.knocks_request.service import ownerville_busy
+            busy = ownerville_busy()
+            if busy:
+                _log(f"ownerville is held by {', '.join(busy)} -- skipping this pass")
+                return 0
+
+        try:
+            pulled_day, records = pull_disposition_day(day, verbose=True)
+        except KnocksPullFailed as e:
+            _log(f"ownerville pull FAILED: {e}")
+            return 75
+        if pulled_day != day:
+            _log(f"ownerville answered for {pulled_day}, not {day} -- writing nothing")
+            return 75
 
     # REPS WHO KNOCK UNDER THIS OFFICE BUT BELONG TO ANOTHER OWNER never reach
     # the board (Raf 2026-09-29: "carlos's reps that are selling in my code
@@ -457,7 +530,7 @@ def main(argv=None) -> int:
 
     knocks = _counts(COL_TOTAL_KNOCKS)
     talks = _counts(COL_TOTAL_TALK_TO)
-    _log(f"ownerville: {len(knocks)} rep(s) with knocks so far today "
+    _log(f"{source}: {len(knocks)} rep(s) with knocks so far today "
          f"({sum(knocks.values())} knocks, {sum(talks.values())} talk-to's)")
 
     from automations.recruiting_report.fill import open_by_key, _retry

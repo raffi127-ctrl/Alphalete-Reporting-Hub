@@ -357,6 +357,94 @@ def relayed_rows(office_key: str, office_name: str, day: dt.date,
 
 
 # --- preview -----------------------------------------------------------------
+#: How old today's relay may be before a live reader scrapes instead.
+TODAY_MAX_AGE_MIN = 30
+
+
+def todays_rows(office_key: str, owner_name: str, *, now: dt.datetime,
+                max_age_min: int = TODAY_MAX_AGE_MIN, log=print,
+                values=None) -> Optional[List[Dict]]:
+    """TODAY's rows so far from the office's own machine, if it relayed recently.
+
+    relayed_rows serves FINISHED days to the morning boards. This serves the
+    day in progress to a fill that runs every 15 minutes and only ever raises
+    (alphalete_production.tk_fill, lucy-cleanup 3.8, 2026-12-01). Same guards
+    except the finished-day one, which a live day can never pass; in its place
+    the last relay must be within `max_age_min` of `now` (naive, the box's
+    Central clock -- the same clock 'Received At' is written in). A machine
+    that went quiet is a scrape, exactly as before.
+
+    Identity is the ECO office itself: the key must be enrolled, active, and
+    owned by `owner_name` (surname match, as everywhere here), and the relayed
+    grid must be the campaign it is enrolled as. None means SCRAPE, and every
+    refusal says which one it was.
+    """
+    from automations.icd_alerts import offices as O
+    from automations.icd_alerts import post as P
+
+    key = (office_key or "").strip().lower()
+    allowed = _rollout()
+    if not key or (allowed is not None and key not in allowed):
+        log("[knocks-relay] %r is not in the relay rollout — scraping." % key)
+        return None
+    try:
+        office = O.get(key)
+        enrolled = bool(office) and O.is_enrolled(key) and office.active
+    except Exception:  # noqa: BLE001
+        office, enrolled = None, False
+    if not enrolled:
+        log("[knocks-relay] %s is not an active ECO office — scraping." % key)
+        return None
+    if not owner_name or not same_owner(getattr(office, "owner", "") or "", owner_name):
+        log("[knocks-relay] ⚠ the ECO office under key %r is %r, not %r — "
+            "scraping." % (key, getattr(office, "owner", ""), owner_name))
+        return None
+
+    if values is None:
+        values = _knocks_values()
+    if values is None:
+        log("[knocks-relay] could not read the relay workbook — scraping.")
+        return None
+    want = now.date().isoformat()
+    row = None
+    for r in values[1:]:
+        r = list(r) + [""] * (P.KN_MACHINES + 1 - len(r))
+        if (r[0] or "").strip().lower() == key and P._day_key(r[1]) == want:
+            row = r
+    if row is None:
+        log("[knocks-relay] %s relayed nothing yet for %s — scraping." % (key, want))
+        return None
+    received = _received_at(row[5])
+    if received is None:
+        log("[knocks-relay] %s %s: no readable 'Received At' — scraping." % (key, want))
+        return None
+    age = (now - received).total_seconds() / 60
+    if age > max_age_min or age < -5:
+        log("[knocks-relay] %s's machine last relayed at %s (%.0f min ago, limit "
+            "%d) — scraping." % (key, received.strftime("%H:%M"), age, max_age_min))
+        return None
+
+    try:
+        raw = json.loads(row[2] or "[]")
+        tracker = json.loads(row[3] or "[]") if row[3] else []
+    except ValueError:
+        log("[knocks-relay] %s %s relayed unreadable rows — scraping." % (key, want))
+        return None
+    from automations.icd_alerts import campaign_guard, knocks_map as M
+    bad = campaign_guard.check(getattr(office, "campaign", "") or "", raw)
+    if bad:
+        log("[knocks-relay] %s %s — %s — scraping." % (key, want, bad))
+        return None
+    rows = M.to_rows(raw, tracker)
+    if not rows:
+        log("[knocks-relay] %s %s relayed no rows yet — scraping." % (key, want))
+        return None
+    log("[knocks-relay] ✅ %s today — %d rep(s) from %s's own machine (relayed "
+        "%s, %.0f min ago). No ownerville session needed."
+        % (key, len(rows), office.owner, received.strftime("%H:%M"), age))
+    return rows
+
+
 def main(argv=None) -> int:
     import argparse
 
