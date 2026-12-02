@@ -247,6 +247,11 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
     if green:
         msgs.append(f"🟢 *In the green (60%+) — {day_lbl}* {pick(TITLES['green'], D)}\n" +
                     "\n".join(f"*{p}*: " + ", ".join(ns) for p, ns in group_by_pct(green, names)))
+    # 2b. Zero declines that day (Camila 12/2) -- min interviews like the rest
+    zero = sorted(names[k] for k, x in ranked if x.De == 0)
+    if zero:
+        msgs.append(f"🙅 *Zero declines — {day_lbl}* {pick(TITLES['zero'], D)}\n"
+                    + ", ".join(f"*{n}*" for n in zero))
     # 3. 5 stars, grouped per recruiter
     fives = sorted((k, d[D].five) for k, d in people.items() if D in d and d[D].five)
     if fives:
@@ -350,6 +355,7 @@ TITLES = {
     "green": ["¡Muy bien!", "¡Bien ahí!", "¡Así se hace!", "¡Excelente!"],
     "five": ["¡qué ojo! 👀", "¡joyitas! 💎", "¡buenísimos!", "¡estrellas! 🌟"],
     "streak": ["¡imparables!", "¡on fire! 🔥", "¡qué constancia!"],
+    "zero": ["¡nadie dijo que no!", "¡perfecto!", "¡impecable!", "¡crack!"],
 }
 
 
@@ -431,7 +437,7 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False) -> None
 
 
 # THE REAL CLOCK = deploy/com.alphalete.recruiter-shoutouts.plist on ONE Lucy
-# (Lucy 4), firing at :00 and :15 of every hour on the local clock. --scheduled
+# (Lucy 3), firing at :00 and :15 of every hour on the local clock. --scheduled
 # decides from the CENTRAL time, so the Mac's own zone doesn't matter:
 #   8:15-11:59 CT -> morning (after 10 it is the recording reminder only)
 #   17:00-19:59 CT -> end of day

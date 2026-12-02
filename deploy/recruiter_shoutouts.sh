@@ -3,7 +3,7 @@
 # 2026-12-02). Mon-Fri: 8:15 AM CT pep talk + record-your-interviews reminder,
 # 5:00 PM CT shoutouts from the ARS REPORT workbooks (sheets due complete by 5).
 #
-# Installed by `lucy rerun install_recruiter_shoutouts_agent` (Lucy 4).
+# Installed by `lucy rerun install_recruiter_shoutouts_agent` (Lucy 3, the lightest Lucy — Eve 12/2).
 # launchd fires at :00 and :15 of every hour on the local clock; the module's
 # --scheduled gate decides from the CENTRAL time and sends each message once a
 # day, whatever zone the Mac is on. output/recruiter_shoutouts/PAUSED stops it.
