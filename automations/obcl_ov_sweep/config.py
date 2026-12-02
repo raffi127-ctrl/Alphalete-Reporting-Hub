@@ -130,6 +130,31 @@ CHARTER_NO_SUBMIT = ("Owner Submit",)
 # The RES-AT&T read must neither tick nor untick it for a Spectrum rep; the
 # Charter pass (run._charter_submit) ticks it off Charter's own 4B cell.
 CHARTER_OWN_READ = ("Digi Docs",)
+# CHARTER'S OWN BOXES ARE OURS TOO (Megan 2026-12-02: "we should still update
+# the tick boxes if they go green in OV"). OBCL label -> where Charter's View
+# Progress shows it done: ("pill", Upload Documents pill) or ("col", header
+# prefix). Spectrum rows only, tick-ON only -- a box a person ticked is never
+# cleared from here. Headshot Photo has a second writer (the Headshot Bot);
+# both only ever tick it on.
+CHARTER_BOXES = {
+    "Headshot Photo": ("pill", "photo"),
+    "ID Uploaded": ("pill", "government id"),
+    "BG Report Uploaded": ("pill", "background check"),
+    "Privacy Notice Signed": ("pill", "privacy notice"),
+    "Phone Verify": ("col", "phone verify"),
+    "Email Verify": ("col", "email verify"),
+    "Charter D2D Course": ("col", "charter communications"),
+    "Data Security Course": ("col", "data security"),
+}
+# CHARTER SENT IT BACK (Megan 2026-12-02: "anytime charter comes back with a
+# request we should put what they say in the 'final Status' column and not do
+# anything more for them- it should also be red"). Final Status reads
+# "Charter: <their note>", the cell goes red, and the dropdown comes off that
+# one cell (it is strict, and would refuse the note). Once OwnerVille shows the
+# rep submitted again, Final Status goes back to "Owner submitted", dropdown
+# and colour restored.
+SENT_BACK_PREFIX = "Charter: "
+SENT_BACK_RED = {"red": 0xEA / 255, "green": 0x99 / 255, "blue": 0x99 / 255}
 # WHAT OWNERVILLE SAYS ABOUT THE BACKGROUND CHECK, beside Sterling's BG Status
 # (Megan 2026-12-01: "add in a column that says 'OV BG Status' because it's
 # not always the same as Sterling and causes delay"). A word, not a tick --

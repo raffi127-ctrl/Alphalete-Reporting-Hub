@@ -28,6 +28,8 @@ class Person:
     charter: bool = False                      # Campaign cell, else the week's classroom list
     ov_bg_col: int = 0                         # 1-indexed "OV BG Status"; 0 = chart has none
     ov_bg: str = ""                            # what that cell says now
+    extra_cols: Dict[str, int] = field(default_factory=dict)  # CHARTER_BOXES on this chart
+    extra_ticked: Dict[str, bool] = field(default_factory=dict)
 
     @property
     def skipped_columns(self) -> tuple:
@@ -88,6 +90,7 @@ def people(values: List[List[str]]) -> List[Person]:
         ob = cols.get(config.OV_BG_COL)
         cdate = oc.chart_date(ch)
         mapped = {c: cols[c] for c in config.COLUMNS if c in cols}
+        extra = {c: cols[c] for c in config.CHARTER_BOXES if c in cols}
         for r in range(ch["start_row"], ch["end_row"] + 1):
             row = values[r - 1] if r - 1 < len(values) else []
 
@@ -106,7 +109,9 @@ def people(values: List[List[str]]) -> List[Person]:
                 location=cell(lo) if lo else None, chart_date=cdate, status_col=fs or 0,
                 classroom=cell(cr), charter=_charter(cdate, cell(cr),
                                                      cell(cols.get("Campaign"))),
-                ov_bg_col=ob or 0, ov_bg=cell(ob)))
+                ov_bg_col=ob or 0, ov_bg=cell(ob),
+                extra_cols=extra,
+                extra_ticked={c: _truthy(cell(i)) for c, i in extra.items()}))
     return out
 
 
@@ -351,6 +356,12 @@ STATUS_BEFORE_SUBMIT = {"", "showed up to cr", "pending on ov",
 OWNER_SUBMITTED = "Owner submitted"      # the dropdown's exact spelling
 
 
+def sent_back(p) -> bool:
+    """Final Status holds Charter's send-back note (config.SENT_BACK_PREFIX)."""
+    return (getattr(p, "final_status", "") or "").strip().lower().startswith(
+        config.SENT_BACK_PREFIX.strip().lower())
+
+
 def status_updates(everyone: List[Person], ticked_now=()) -> List[Person]:
     """People whose Final Status should now read "Owner submitted" (Megan
     2026-09-21): Owner Submit ticked AND Blue Ink ticked — someone still
@@ -363,7 +374,7 @@ def status_updates(everyone: List[Person], ticked_now=()) -> List[Person]:
         submitted = (p.ticked.get("Owner Submit")
                      or (p.row, "Owner Submit") in now)
         if (submitted and p.blue_ink
-                and (p.final_status or "").strip().lower()
-                in STATUS_BEFORE_SUBMIT):
+                and ((p.final_status or "").strip().lower()
+                     in STATUS_BEFORE_SUBMIT or sent_back(p))):
             out.append(p)
     return out

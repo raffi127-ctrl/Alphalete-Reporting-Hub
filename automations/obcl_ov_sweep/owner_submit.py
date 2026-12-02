@@ -20,6 +20,8 @@ individual and confirmed that it passes". So:
 """
 from __future__ import annotations
 
+import re
+
 from automations.digi_docs import ownerville as ov
 
 CONFIRM_TEXT = "I confirm that this statement is accurate and true"
@@ -325,6 +327,33 @@ def _tick(lab, box) -> bool:
         if _checked(box):
             return True
     return False
+
+
+def resubmit_note(text: str) -> str:
+    """Charter's own words after "Resubmit Note:" in the Set Status modal's
+    text, up to the next section ("Badge", "Notes", "Save Changes")."""
+    t = " ".join((text or "").split())
+    m = re.search(r"Resubmit Note:\s*(.*?)(?:\s+(?:Badge|Notes|Save Changes|Close)\b|$)",
+                  t, re.I)
+    return (m.group(1).strip() if m else "")[:300]
+
+
+def sent_back_note(page, name: str, *, campaign: str = "") -> str:
+    """Open the rep's Set Status window READ-ONLY and return Charter's
+    resubmit note ("" when there is none). Never saves; closes the window.
+    text_content, not inner_text: the note sits in a collapsed section."""
+    modal, _matched = ov.open_set_status(page, name, verbose=False,
+                                         campaign=campaign)
+    try:
+        return resubmit_note(modal.text_content() or "")
+    finally:
+        try:
+            modal.get_by_role("button", name="Close").last.click(timeout=5000)
+        except Exception:                                   # noqa: BLE001
+            try:
+                page.keyboard.press("Escape")
+            except Exception:                               # noqa: BLE001
+                pass
 
 
 def submit_one(page, name: str, *, dry_run: bool = True,

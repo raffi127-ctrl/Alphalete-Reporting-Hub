@@ -409,6 +409,30 @@ def _pills(html: str) -> List[tuple]:
     return out
 
 
+def charter_box_done(headers: List[str], cells: List[dict], how: str,
+                     what: str):
+    """True/False for one config.CHARTER_BOXES entry, None when OwnerVille's
+    table has no such column or pill (never a tick off a guess).
+    "pill": the Upload Documents pill named `what` -- green (or the yellow
+    flag Government ID carries once it is up) is uploaded; red/grey is not.
+    "col": the column whose header starts with `what`, done by cell_done."""
+    if how == "pill":
+        i = header_index(headers, "upload documents")
+        if i is None or i >= len(cells):
+            return None
+        for cls, label in _pills((cells[i] or {}).get("html") or ""):
+            if label.strip().lower() == what:
+                c = cls.lower()
+                return (("success" in c or "warning" in c)
+                        and not any(m in c for m in ("danger", "default")))
+        return None
+    i = header_index(headers, what)
+    if i is None or i >= len(cells):
+        return None
+    cell = cells[i] or {}
+    return cell_done(cell.get("text", ""), cell.get("html", ""))
+
+
 def bg_report_uploaded(headers: List[str], cells: List[dict]) -> bool:
     """True only when Upload Documents shows the Background Check pill GREEN
     -- the Sterling report is in OwnerVille. Anything else, or a column that

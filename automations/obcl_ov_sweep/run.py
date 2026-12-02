@@ -258,6 +258,128 @@ def ov_bg_other_updates(people, main_people, rosters) -> list:
 # rep showed up and is NOT submitted. The dropdown has no "Rejected".
 SHOWED_UP = "Showed Up To CR"
 
+# Charter's resubmit notes read this pass: {OwnerVille name: note}.
+SENT_BACK_NOTES: dict = {}
+
+
+def charter_box_ticks(people, heads, reps) -> list:
+    """[(person, OBCL label)] for every config.CHARTER_BOXES box on a Spectrum
+    row that OwnerVille's Charter read shows done and the OBCL hasn't ticked.
+    Pure. Tick-on only; a gone row is left alone."""
+    group = [p for p in people if p.charter and getattr(p, "extra_cols", None)
+             and not sweep._gone(p.final_status)]
+    if not group or not reps:
+        return []
+    matched, _missing = match(group, reps)
+    out = []
+    for p in group:
+        ov_name = matched.get(p.row)
+        if not ov_name:
+            continue
+        for label, (how, what) in config.CHARTER_BOXES.items():
+            if label not in p.extra_cols or p.extra_ticked.get(label):
+                continue
+            if ov_table.charter_box_done(heads, reps[ov_name], how, what):
+                out.append((p, label))
+    return out
+
+
+def sent_back_updates(people, reps, notes) -> list:
+    """[(person, Final Status text)] for Spectrum rows whose Charter Owner
+    Submit is sent back (ov_table.owner_submit_rejected) and whose Final
+    Status doesn't already say Charter's note. Pure. `notes` = {ov name:
+    note}; a sent-back rep whose note could not be read still turns red."""
+    group = [p for p in people if p.charter and p.status_col
+             and not sweep._gone(p.final_status)]
+    if not group or not reps:
+        return []
+    heads_rows = reps
+    matched, _missing = match(group, heads_rows)
+    out = []
+    for p in group:
+        ov_name = matched.get(p.row)
+        if not ov_name or ov_name not in notes:
+            continue
+        note = (notes.get(ov_name) or "").strip() or "sent back (see OwnerVille)"
+        text = config.SENT_BACK_PREFIX + note
+        if (p.final_status or "").strip() != text:
+            out.append((p, text))
+    return out
+
+
+def _read_sent_back_notes(page, everyone, heads, reps) -> dict:
+    """{ov name: note} for every Spectrum OBCL row Charter has sent back.
+    Opens each one's Set Status window read-only (a handful at most)."""
+    from automations.obcl_ov_sweep import owner_submit
+    j = ov_table.header_index(heads, "owner submit")
+    if j is None:
+        return {}
+    group = [p for p in everyone if p.charter and not sweep._gone(p.final_status)]
+    matched, _missing = match(group, reps)
+    out = {}
+    for ov_name in sorted(set(matched.values())):
+        cells = reps.get(ov_name) or []
+        if j < len(cells) and ov_table.owner_submit_rejected(cells[j]):
+            try:
+                out[ov_name] = owner_submit.sent_back_note(
+                    page, ov_name, campaign=config.CHARTER_CAMPAIGN)
+            except Exception as e:                          # noqa: BLE001
+                out[ov_name] = ""
+                print(f"  {ov_name}: sent back; note not read "
+                      f"({type(e).__name__})", flush=True)
+            print(f"  {ov_name}: Charter sent it back -- "
+                  f"{out[ov_name] or '(no note)'}", flush=True)
+    return out
+
+
+def _charter_extras(ws, everyone, live: bool):
+    """Charter's own boxes ticked on, and Charter's send-back notes into Final
+    Status (red, dropdown off that cell), off a fresh read of the tab. Returns
+    the fresh people when it wrote, else `everyone`. Never raises."""
+    if True not in ROSTERS:
+        return everyone
+    try:
+        heads, reps = ROSTERS[True]
+        fresh = sweep.people(ws.get_all_values())
+        ticks = charter_box_ticks(fresh, heads, reps)
+        notes = sent_back_updates(fresh, reps, SENT_BACK_NOTES)
+        if ticks:
+            print(f"{'Ticked' if live else 'Would tick'} Charter boxes off "
+                  f"OwnerVille: " + ", ".join(f"{p.name} {c}" for p, c in ticks),
+                  flush=True)
+        for p, text in notes:
+            print(f"{'Final Status' if live else 'Would set Final Status'} "
+                  f"{p.name} (row {p.row}) -> {text!r}", flush=True)
+        if not live or not (ticks or notes):
+            return everyone
+        if ticks:
+            ws.batch_update(
+                [{"range": gspread.utils.rowcol_to_a1(p.row, p.extra_cols[c]),
+                  "values": [["TRUE"]]} for p, c in ticks],
+                value_input_option="USER_ENTERED")
+        if notes:
+            reqs = []
+            for p, _t in notes:
+                rng = {"sheetId": ws.id, "startRowIndex": p.row - 1,
+                       "endRowIndex": p.row, "startColumnIndex": p.status_col - 1,
+                       "endColumnIndex": p.status_col}
+                reqs.append({"setDataValidation": {"range": rng}})
+                reqs.append({"repeatCell": {
+                    "range": rng,
+                    "cell": {"userEnteredFormat": {
+                        "backgroundColor": config.SENT_BACK_RED}},
+                    "fields": "userEnteredFormat.backgroundColor"}})
+            ws.spreadsheet.batch_update({"requests": reqs})
+            ws.batch_update(
+                [{"range": gspread.utils.rowcol_to_a1(p.row, p.status_col),
+                  "values": [[t]]} for p, t in notes],
+                value_input_option="RAW")
+        return sweep.people(ws.get_all_values())
+    except Exception as e:                                  # noqa: BLE001
+        print(f"  ⚠ Charter boxes/notes skipped: {type(e).__name__}: "
+              f"{str(e)[:160]}", flush=True)
+        return everyone
+
 
 def rejected_unticks(people, rosters) -> list:
     """[person] whose Owner Submit box is ticked while OwnerVille's Owner
@@ -573,6 +695,13 @@ def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
         heads, reps, _complete = ov_table.read_table(
             page, campaign=config.CHARTER_CAMPAIGN)
         ROSTERS[True] = (heads, reps)
+        SENT_BACK_NOTES.clear()
+        try:
+            SENT_BACK_NOTES.update(
+                _read_sent_back_notes(page, everyone, heads, reps))
+        except Exception as e:                              # noqa: BLE001
+            print(f"  ⚠ Charter send-back notes skipped: "
+                  f"{type(e).__name__}: {str(e)[:120]}", flush=True)
         # Before the BG start below, so the column says what the read found;
         # a box ticked now shows as Passed on the next pass.
         _ov_bg_read(bg_cands, heads, reps, charter=True, complete=_complete)
@@ -696,10 +825,43 @@ def _statuses(ws, everyone, ticked_now, live: bool) -> None:
           f"{sweep.OWNER_SUBMITTED!r}: {len(ups)}"
           + (f" — {', '.join(p.name for p in ups)}" if ups else ""))
     if live and ups:
+        _restore_status_cells(ws, everyone, [p for p in ups if sweep.sent_back(p)])
         ws.batch_update(
             [{"range": gspread.utils.rowcol_to_a1(p.row, p.status_col),
               "values": [[sweep.OWNER_SUBMITTED]]} for p in ups],
             value_input_option="USER_ENTERED")
+
+
+def _restore_status_cells(ws, everyone, rows) -> None:
+    """A sent-back rep is submitted again: put the Final Status dropdown back
+    (copied from a row that still has it) and clear the red. Never raises --
+    the status word still lands without it."""
+    if not rows:
+        return
+    try:
+        donor = next((p for p in everyone if p.status_col
+                      and not sweep.sent_back(p)), None)
+        reqs = []
+        for p in rows:
+            dst = {"sheetId": ws.id, "startRowIndex": p.row - 1,
+                   "endRowIndex": p.row, "startColumnIndex": p.status_col - 1,
+                   "endColumnIndex": p.status_col}
+            if donor:
+                src = {"sheetId": ws.id, "startRowIndex": donor.row - 1,
+                       "endRowIndex": donor.row,
+                       "startColumnIndex": donor.status_col - 1,
+                       "endColumnIndex": donor.status_col}
+                reqs.append({"copyPaste": {"source": src, "destination": dst,
+                                           "pasteType": "PASTE_DATA_VALIDATION"}})
+            reqs.append({"repeatCell": {
+                "range": dst,
+                "cell": {"userEnteredFormat": {"backgroundColor": {
+                    "red": 1, "green": 1, "blue": 1}}},
+                "fields": "userEnteredFormat.backgroundColor"}})
+        ws.spreadsheet.batch_update({"requests": reqs})
+    except Exception as e:                                  # noqa: BLE001
+        print(f"  ⚠ Final Status dropdown not restored: {type(e).__name__}",
+              flush=True)
 
 
 def _paint(ws, everyone, ticked_now, ready_rows, live: bool,
@@ -745,6 +907,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     OV_BG_SAID.clear()
     ROSTERS.clear()
+    SENT_BACK_NOTES.clear()
 
     office_key = str(args.office or ALPHALETE_KEY).strip().lower()
     programme = _programme(office_key)
@@ -797,6 +960,7 @@ def main(argv=None) -> int:
                 everyone = fresh
             if not args.only:
                 everyone = _rejected_unticks(ws, everyone, args.tick)
+                everyone = _charter_extras(ws, everyone, args.tick)
             _ov_bg_write(ws, everyone, args.tick)
             if not args.only:
                 _ov_bg_other_tabs(ws, everyone, args.tick)
@@ -1060,6 +1224,7 @@ def main(argv=None) -> int:
             value_input_option="RAW")
     if not args.only:
         everyone = _rejected_unticks(ws, everyone, args.tick)
+        everyone = _charter_extras(ws, everyone, args.tick)
     _ov_bg_write(ws, everyone, args.tick)
     if not args.only:
         _ov_bg_other_tabs(ws, everyone, args.tick)
