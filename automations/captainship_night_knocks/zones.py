@@ -284,7 +284,9 @@ def provenance(icd: str) -> Optional[str]:
 # ICD keeps the old rule.
 # ---------------------------------------------------------------------------
 
-AUTO_ZONE_ICDS: Tuple[str, ...] = ("Shealey Miller",)
+# Eve 2026-12-02: Jaden Prevost (office 24313, Chan's captainship, knocks
+# only) — access to 24313 landed; same rule, the next await_zone run places him.
+AUTO_ZONE_ICDS: Tuple[str, ...] = ("Shealey Miller", "Jaden Prevost")
 
 AUTO_ZONE_JSON = Path("output") / "icd_zones_auto.json"
 
