@@ -1,7 +1,11 @@
 """Say something in Slack AS LUCY, from a Lucy, by hand.
 
-    lucy rerun lucy_say -- --users U04G5HJBGFN,U088E2KJEV8 --text "short note"
-    lucy rerun lucy_say -- --channel C07J46MQNUX --text-b64 <base64 of the text>
+    lucy rerun lucy_say --users U04G5HJBGFN,U088E2KJEV8 --text "short note"
+    lucy rerun lucy_say --channel C07J46MQNUX --text-b64 <base64 of the text>
+
+NO `--` BEFORE THE FLAGS: the queue hands it straight to argparse, which then
+reads everything after it as positionals (first run, 2026-12-02 14:49). A
+stray one is dropped here anyway.
 
 WHY: a message about the Hub's own work should come from Lucy, not from
 whoever's laptop ran the command (Carlos 2026-12-02: "the slack message
@@ -37,6 +41,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--text", default="")
     ap.add_argument("--text-b64", default="", help="the text, base64 (line breaks survive the queue)")
     ap.add_argument("--dry-run", action="store_true")
+    argv = [x for x in (sys.argv[1:] if argv is None else list(argv)) if x != "--"]
     a = ap.parse_args(argv)
     text = _text(a).strip()
     users = [u.strip() for u in a.users.split(",") if u.strip()]

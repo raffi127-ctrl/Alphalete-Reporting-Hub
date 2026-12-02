@@ -21150,7 +21150,7 @@
   },
   "lucy_say": {
     "on_scheduler": false,
-    "_off_scheduler_note": "HAND-RUN ONLY: one Slack message posted AS LUCY (Carlos 2026-12-02: 'the slack message should come from you not me'). Group DM (--users U1,U2) or a channel (--channel C...), text inline or --text-b64 so line breaks survive the queue. Refuses on a machine whose token is not Lucy Reporting. `lucy rerun lucy_say -- --users ... --text-b64 ...`. Nothing scheduled, nothing delivered on its own.",
+    "_off_scheduler_note": "HAND-RUN ONLY: one Slack message posted AS LUCY (Carlos 2026-12-02: 'the slack message should come from you not me'). Group DM (--users U1,U2) or a channel (--channel C...), text inline or --text-b64 so line breaks survive the queue. Refuses on a machine whose token is not Lucy Reporting. `lucy rerun lucy_say --users ... --text-b64 ...` (no `--` before the flags: the queue hands it to argparse as-is). Nothing scheduled, nothing delivered on its own.",
     "display_name": "Say it as Lucy (one Slack message, by hand)",
     "source_type": "none",
     "data_sources": [],
