@@ -550,7 +550,8 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     msg = live_message(new, D)
     if msg:
         from automations.shared.slack_metrics_post import _client
-        _client().chat_postMessage(channel=channel, text=msg)
+        # Eve 12/2: the live 5-star posts tag the channel too
+        _client().chat_postMessage(channel=channel, text=f"{TAG} {msg}")
         print(f"[{now:%H:%M} CT] live: posted {len(new)} new 5-star")
     else:
         print(f"[{now:%H:%M} CT] live: nothing new")
