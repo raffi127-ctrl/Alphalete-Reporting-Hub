@@ -154,3 +154,40 @@ class TheHelpersAreNamed(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EveryExitIsStamped(unittest.TestCase):
+    """`work` has more than one exit, and the busy one -- the single answer
+    whose whole job is "ask again later" -- was the one that could not say
+    which code it came from (2026-12-02)."""
+
+    def setUp(self):
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        p = mock.patch.object(EJ, "_app_dir", return_value=d)
+        p.start()
+        self.addCleanup(p.stop)
+        EJ.switch_on("t", steps=["ownerville"])
+        from automations.icd_alerts import selfupdate as SU
+        q = mock.patch.object(SU, "applied_release", return_value="2026.12.02.8")
+        q.start()
+        self.addCleanup(q.stop)
+
+    def test_the_busy_answer_says_its_release(self):
+        EJ.take_board_lock()
+        res = OJ.work(_job(), "raf", log=lambda *a: None)
+        self.assertTrue(res.get("busy"))
+        self.assertEqual("2026.12.02.8", res.get("release"))
+        self.assertEqual("dry", res.get("mode"))
+
+    def test_an_unknown_kind_says_its_release_too(self):
+        res = OJ.work({"kind": "teleport", "mode": "dry", "payload": {}},
+                      "raf", log=lambda *a: None)
+        self.assertEqual("2026.12.02.8", res.get("release"))
+
+    def test_work_has_no_unstamped_return(self):
+        import inspect
+        src = inspect.getsource(OJ.work)
+        bad = [l.strip() for l in src.splitlines()
+               if l.strip().startswith("return ") and "_stamp(" not in l]
+        self.assertEqual([], bad, "every exit goes through _stamp: %s" % bad)

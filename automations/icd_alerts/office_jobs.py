@@ -145,6 +145,30 @@ def attach_probe() -> Dict:
     return out
 
 
+def _stamp(res: Dict, live: bool) -> Dict:
+    """The mode and the release on every answer, wherever it leaves `work`.
+
+    WHICH CODE ANSWERED. A box self-updates on its own tick, so a job queued a
+    minute after a release is often answered by the release before it -- and
+    three readings on 2026-12-02 were "the fix did not work" when the fix was
+    not on the machine yet. One field, and the question stops being askable.
+
+    It is a function rather than two lines at the end because `work` has more
+    than one exit, and the first one written after this went out missed both
+    of them.
+    """
+    # A HANDLER THAT ALREADY SET ONE KEEPS IT: the Apex refusals answer with
+    # the office's own apex_mode ("off", or whatever it is set to), which is
+    # the useful thing to say there and not this job's live/dry.
+    res.setdefault("mode", "live" if live else "dry")
+    try:
+        from automations.icd_alerts import selfupdate as SU
+        res["release"] = SU.applied_release() or "unknown"
+    except Exception:       # noqa: BLE001 -- never worth failing a job over
+        pass
+    return res
+
+
 def _load() -> Dict:
     try:
         return json.loads(_STATE.read_text(encoding="utf-8"))
@@ -254,10 +278,11 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             o = OC.office(office_key)
             mode = (o.apex_mode if o else "off") or "off"
             if mode == "off":
-                return {"status": "error", "mode": "off",
-                        "error": "new starts -> Apex is not switched on for %s "
-                                 "(apex_mode is off in office_admin.config)."
-                                 % office_key}
+                return _stamp({"status": "error", "mode": "off",
+                               "error": "new starts -> Apex is not switched on "
+                                        "for %s (apex_mode is off in "
+                                        "office_admin.config)." % office_key},
+                              live)
             # NO BLUE INK, NO APEX. Every field Apex needs -- date of birth,
             # address, city, zip -- is read out of the signed packet, so an
             # office without an account would have every person blocked with
@@ -265,11 +290,12 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # than discovered one person at a time (Megan, 2026-11-09).
             from automations.icd_onboarding import office_steps as OS
             if OS.uses_blueink(office_key) is False:
-                return {"status": "error", "mode": mode,
-                        "error": "%s has no Blue Ink account, and Apex needs "
-                                 "the date of birth and address off the signed "
-                                 "packet. Those two steps are marked n/a on "
-                                 "this office's board." % office_key}
+                return _stamp({"status": "error", "mode": mode,
+                               "error": "%s has no Blue Ink account, and Apex "
+                                        "needs the date of birth and address "
+                                        "off the signed packet. Those two "
+                                        "steps are marked n/a on this "
+                                        "office's board." % office_key}, live)
             live = live and mode == "live"
             # New starts -> Apex. The job carries a DATE and nothing else: who
             # is in the week is read here, off this office's own training
@@ -414,8 +440,12 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                                 "right now -- both would drive the same Chrome "
                                 "and close each other's page. Ask again in a "
                                 "few minutes."}
-                res["mode"] = "live" if live else "dry"
-                return res
+                # NOT an early return. Every other answer picks up its mode
+                # and its release at the single exit below, and this one
+                # skipped both -- so the one answer that says "ask again
+                # later" was also the one that could not say which code it
+                # came from, which is exactly backwards.
+                return _stamp(res, live)
             EJ.take_board_lock()
             out: Dict = {}
             # try/finally, not a line at the end: a pass that raises must not
@@ -572,18 +602,7 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             res = {"status": "error", "error": "this computer doesn't know job kind %r yet -- update Lucy" % kind}
     except Exception as e:  # noqa: BLE001
         res = {"status": "error", "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
-    res["mode"] = "live" if live else "dry"
-    # WHICH CODE ANSWERED. Every result today was ambiguous about this: a box
-    # self-updates on its own tick, so a job queued a minute after a release
-    # is often answered by the release before it -- and three readings on
-    # 2026-12-02 were "the fix did not work" when the fix was not there yet.
-    # One field, and the question stops being askable.
-    try:
-        from automations.icd_alerts import selfupdate as SU
-        res["release"] = SU.applied_release() or "unknown"
-    except Exception:       # noqa: BLE001 -- never worth failing a job over
-        pass
-    return res
+    return _stamp(res, live)
 
 
 def run_once(log=print) -> int:
