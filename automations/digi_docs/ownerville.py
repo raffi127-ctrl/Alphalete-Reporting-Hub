@@ -84,7 +84,24 @@ def session(*, headless: bool = True, verbose: bool = True):
     holder finishes, instead of losing a coin flip to whichever Tableau job
     polls first.
     """
-    from automations.shared.tableau_patchright import ownerville_session
+    # GUARDED. This module ships to an office box; `tableau_patchright` does
+    # not -- it pulls in `recruiting_report.opt_phase` and the Hub behind it.
+    # No shipped caller reaches this function today (every caller of
+    # `ov.session` is a Hub-only file), so the crash is latent -- but the
+    # alternative way to satisfy the ship guard, listing `session` as an
+    # unreachable entry point, would exempt the name everywhere and so undo
+    # the same guard on `applicant_tracker.applicantstream.session`, which IS
+    # reachable from a box. A sentence costs nothing and exempts nothing.
+    try:
+        from automations.shared.tableau_patchright import ownerville_session
+    except ImportError as e:
+        raise RuntimeError(
+            "OwnerVille cannot be opened this way on this computer. This "
+            "session is the one the Hub's machines share, and the module "
+            "behind it is not on an office box. The office-side session is "
+            "`icd_alerts.ov_session.ownerville_here`, and "
+            "`icd_onboarding.sessions.session_anywhere` is the call that "
+            "picks between the two. (%s)" % e) from None
     return ownerville_session(headless=headless, verbose=verbose,
                               profile_dir=PROFILE_DIR,
                               priority="scheduled")
@@ -105,7 +122,27 @@ def bundle_settings(settings=None):
     """
     if settings is not None:
         return settings
-    from automations.digi_docs import office_config as OC
+    # GUARDED, AND IT REFUSES RATHER THAN GUESSING. `office_config` holds the
+    # per-office list and does not ship to an office box, while this module
+    # does -- and three call sites in this very file pass a `settings` that
+    # may be None. On a box that was a bare
+    # ModuleNotFoundError: automations.digi_docs.office_config.
+    #
+    # The answer is NOT to fall back to the constants: this function's whole
+    # reason for existing is that the wrong bundle is mailed to a real person
+    # before anybody notices, and Alphalete's is the wrong bundle for every
+    # office but one ([[feedback_no_cross_icd_account_overlap]],
+    # [[feedback_house_rules_per_office]]). So a box that reaches here is a
+    # caller that forgot to pass the office's own answers, and it is told so.
+    try:
+        from automations.digi_docs import office_config as OC
+    except ImportError as e:
+        raise RuntimeError(
+            "no Digi Docs settings were passed, and the per-office list "
+            "(digi_docs.office_config) is not on this computer -- it is the "
+            "Hub's. Defaulting to Alphalete's bundle here would mail one "
+            "office's documents to another office's new start, so this "
+            "refuses: pass this office's own settings. (%s)" % e) from None
     return OC.for_office(OC.HOUSE)
 
 

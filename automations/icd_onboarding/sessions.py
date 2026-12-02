@@ -63,7 +63,21 @@ def session_anywhere(office_key: str = "", *, campaign: str = "",
             yield page
         return
 
-    from automations.shared.tableau_patchright import ownerville_session
+    # GUARDED, THOUGH THE BRANCH ABOVE IS THE REAL PROTECTION. An office box
+    # returns before this line; this is what happens when it does not --
+    # `on_office_machine` answering False on a machine that IS one, because an
+    # enrolment did not read. A sentence names the branch that was supposed to
+    # be taken, where ModuleNotFoundError names a module nobody has heard of.
+    try:
+        from automations.shared.tableau_patchright import ownerville_session
+    except ImportError as e:
+        raise RuntimeError(
+            "the Hub's shared OwnerVille session is not on this computer, and "
+            "this call took the Hub branch anyway -- so "
+            "`fillers.on_office_machine` said this is not an office machine. "
+            "If it is one, its LucyEco enrolment is what did not read. The "
+            "office-side session is `icd_alerts.ov_session.ownerville_here`. "
+            "(%s)" % e) from None
     with ownerville_session(headless=headless, verbose=False,
                             profile_dir=profile_dir) as page:
         yield page

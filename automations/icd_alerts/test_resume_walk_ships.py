@@ -31,7 +31,17 @@ HERE = pathlib.Path(__file__).resolve().parent
 
 
 def _imports_by_function(rel):
-    """[(module, function, inside_try)] for every automations import."""
+    """[(module, function, inside_try)] for every automations import.
+
+    BOTH SPELLINGS OF ONE IMPORT. `from automations.digi_docs import
+    office_config` is the package in the ast's `module` field and
+    `automations.digi_docs.office_config` as a module path, and
+    `package.HUB_ONLY_IMPORTS` is written in whichever of the two names the
+    thing being guarded. Recognising only the package made every entry
+    written the other way look like a stale registration, and this test sat
+    red on main over exactly that -- a guard that fails for everybody
+    protects nobody (2026-12-02).
+    """
     tree = ast.parse((REPO / rel).read_text())
     out = []
 
@@ -42,6 +52,9 @@ def _imports_by_function(rel):
             if (isinstance(c, ast.ImportFrom) and c.module
                     and c.module.startswith("automations")):
                 out.append((c.module, fn, t))
+                for alias in (c.names or ()):
+                    if alias.name and alias.name != "*":
+                        out.append(("%s.%s" % (c.module, alias.name), fn, t))
             walk(c, f, t)
     walk(tree, None, False)
     return out

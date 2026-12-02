@@ -541,8 +541,8 @@ HUB_ONLY_IMPORTS = {
      "automations.recruiting_report.fill", "workbook_for"),
     ("automations/icd_onboarding/fillers.py",
      "automations.office_metrics", "workbook_for"),
-    ("automations/icd_onboarding/fillers.py",
-     "automations.shared.workbooks", "workbook_for"),
+    # `shared.workbooks` SHIPS, so it was never a Hub-only reach -- dropped
+    # rather than guarded (2026-12-02).
     # The second-round ROSTER is ours: a Google Sheet. An office machine
     # answers from what the ICD told the installer
     # (onboarding_setup.reception_email) and never reaches this; the whole
@@ -573,6 +573,11 @@ HUB_ONLY_IMPORTS = {
     # workbook `bundle_settings` and `office_tz` open.
     ("automations/digi_docs/ownerville.py",
      "automations.shared.tableau_patchright", "session"),
+    # NAMED BY WHAT IT LANDS ON (`automations.digi_docs.office_config`), not
+    # by the package the `from` clause mentions. Both guards accept either
+    # spelling now -- `test_resume_walk_ships` used to recognise only the
+    # package, which is why it sat red on main over this entry while
+    # `test_knocks` was green (registered 2026-12-01, found 2026-12-02).
     ("automations/digi_docs/ownerville.py",
      "automations.digi_docs.office_config", "bundle_settings"),
     # BG_STATUS' OWN HUB REACHES. An office box asks this module for one
@@ -580,14 +585,17 @@ HUB_ONLY_IMPORTS = {
     # inbox read are all a Lucy's work and sit in their own functions.
     ("automations/icd_onboarding/bg_status.py",
      "automations.icd_onboarding", "run"),
-    ("automations/icd_onboarding/bg_status.py",
-     "automations.icd_alerts", "office_by_address"),
+    # NOT REGISTERED, because they are not Hub-only: the unguarded
+    # `automations.icd_alerts` imports in `_creds` and `office_by_address` are
+    # `code_answer`, which SHIPS. Registering a shipped module as Hub-only
+    # claims a reach that does not exist and sends the next reader looking for
+    # a guard that should not be there. `office_by_address`'s real Hub reach
+    # (`icd_alerts.post`, with `recruiting_report.fill` behind it) is inside
+    # its own try and registered below.
     ("automations/icd_onboarding/bg_status.py",
      "automations.recruiting_report.fill", "office_by_address"),
     ("automations/icd_onboarding/bg_status.py",
      "automations.bg_check_sync", "events"),
-    ("automations/icd_onboarding/bg_status.py",
-     "automations.icd_alerts", "_creds"),
     ("automations/digi_docs/config.py",
      "automations.eco_onboarding", "office_tz"),
     ("automations/digi_docs/config.py",

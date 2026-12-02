@@ -571,7 +571,32 @@ def session(headless: bool | None = None):
     window.jQuery/window.cal are invisible; only the calendar BOB-date scrape
     degrades (open_calendar_for is best-effort). start()/login() are now dead
     (kept only for the one-time headed-login helper)."""
-    from automations.shared.tableau_patchright import appstream_direct_session
+    # GUARDED, AND IT SAYS WHERE TO GO INSTEAD. `shared.tableau_patchright`
+    # does not ship to an office box -- it pulls in `recruiting_report.opt_phase`
+    # and the Hub behind it -- and this function is reachable from two files
+    # that DO ship: `office_admin.fdot.main` (a hand CLI) and
+    # `office_admin.wk3.find`, whose `session=None` default falls through to
+    # here. No scheduled path on a box takes either today, so the crash is
+    # latent rather than live; the next shipped caller of `wk3.find(office)`
+    # would have met a bare ModuleNotFoundError naming a module they have
+    # never heard of.
+    #
+    # The ship-list guard (`test_resume_walk_ships`) has been red on main over
+    # exactly this, so it was protecting nothing. Registering `session` as an
+    # unreachable entry point would have turned it green by asserting
+    # something untrue.
+    try:
+        from automations.shared.tableau_patchright import appstream_direct_session
+    except ImportError as e:
+        raise RuntimeError(
+            "ApplicantStream cannot be opened this way on this computer. "
+            "`session()` binds to the warm console `shared.tableau_patchright` "
+            "keeps alive on our own machines, and that module is not on an "
+            "office box. The office-side session is "
+            "`icd_onboarding.eco_steps.appstream_here`, and "
+            "`icd_onboarding.sessions.appstream_anywhere` is the call that "
+            "picks between the two -- a step should ask for that one rather "
+            "than this. (%s)" % e) from None
     with appstream_direct_session(verbose=True) as page:   # headed, like daily_focus
         app = ApplicantStream(headless=headless)
         app.page = page

@@ -218,10 +218,36 @@ def workbook_for(office_key: str):
     Raises rather than returning None: a silent miss here is a tick that never
     lands and nobody notices.
     """
-    from automations.recruiting_report.fill import open_by_key
+    # GUARDED, AND IT NAMES THE CALL THAT SHOULD HAVE BEEN MADE. This is the
+    # gspread half: neither `recruiting_report.fill` nor `office_metrics` is
+    # on an office box. Four write paths reached it there anyway and answered
+    #
+    #     ModuleNotFoundError: No module named 'automations.recruiting_report.fill'
+    #
+    # with nothing saying what to use instead -- which on 2026-12-02 cost a
+    # day of calling owner submit "blocked". They go through
+    # `apply_anywhere` / `rows_anywhere` now, and a guard holds that; this is
+    # the belt for the fifth one, so it arrives as an instruction rather than
+    # as a module name.
+    try:
+        from automations.recruiting_report.fill import open_by_key
+    except ImportError as e:
+        raise RuntimeError(
+            "the board cannot be opened with gspread on this computer -- it "
+            "reaches its board through the relay. Use "
+            "`fillers.rows_anywhere` to read and `fillers.apply_anywhere` to "
+            "write; both pick gspread on a Lucy and the relay here. (%s)"
+            % e) from None
 
     key = str(office_key or "").strip().lower()
-    from automations.office_metrics import offices as OM
+    try:
+        from automations.office_metrics import offices as OM
+    except ImportError as e:
+        raise RuntimeError(
+            "the office list that holds each office's workbook id "
+            "(office_metrics.offices) is the Hub's and is not on this "
+            "computer. This board is reached through the relay here -- see "
+            "`fillers.apply_anywhere`. (%s)" % e) from None
     rows = OM.OFFICES if isinstance(OM.OFFICES, list) else list(OM.OFFICES.values())
     for o in rows:
         if str(getattr(o, "key", "")).strip().lower() == key:

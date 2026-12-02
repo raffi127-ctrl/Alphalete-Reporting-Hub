@@ -80,7 +80,25 @@ def events(since_days: int = 30, verbose: bool = True) -> List:
     Reuses bg_check_sync's reader wholesale — the parsing, the compliance rule
     about never inferring a pass, and the de-duplication are all its.
     """
-    from automations.bg_check_sync import email_source
+    # GUARDED. `bg_check_sync.parse` ships (an office box reads its own
+    # Sterling mail with it); `email_source`, the IMAP reader, does not. Only
+    # the Hub chase (`run`) calls this, so the crash is latent -- a sentence
+    # costs nothing and names where the office-side read lives.
+    #
+    # ImportError, NOT ModuleNotFoundError, and that is the whole catch:
+    # `bg_check_sync/__init__.py` SHIPS and `email_source.py` does not, and
+    # `from <shipped package> import <unshipped submodule>` raises the parent
+    # class. The narrower except would have caught nothing on the one machine
+    # it was written for -- found by `test_hub_reach_messages`, which makes
+    # the module genuinely unimportable instead of asserting on the source.
+    try:
+        from automations.bg_check_sync import email_source
+    except ImportError as e:
+        raise RuntimeError(
+            "the Sterling inbox reader (bg_check_sync.email_source) is not "
+            "on this computer -- it is the Hub's, and this inbox is the one "
+            "every ICD forwards to. An office box reads its OWN Sterling "
+            "mail through `icd_alerts.code_answer`. (%s)" % e) from None
 
     before = {k: os.environ.get(k) for k in _creds()}
     os.environ.update(_creds())
