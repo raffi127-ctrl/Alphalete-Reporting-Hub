@@ -199,7 +199,41 @@ class TestSafety(Base):
         self.assertEqual(cl.posted, [])
 
 
+class TestHubNeverBlocks(Base):
+    """Go-live day: a Hub publish per post hit Sheets 429s and stalled a tick
+    ~3 min. Now: detached, and a green row at most once an hour."""
+
+    def test_publishes_detached_at_most_hourly(self):
+        spawned = []
+        posted = [{"action": "posted"}]
+        self.assertEqual(run._hub(posted, False, spawn=spawned.append, now=NOW),
+                         "success")
+        self.assertIsNone(run._hub(posted, False, spawn=spawned.append, now=NOW + 60))
+        self.assertEqual(run._hub(posted, False, spawn=spawned.append,
+                                  now=NOW + run.HUB_EVERY_SECONDS + 1), "success")
+        self.assertEqual(spawned, ["success", "success"])
+
+    def test_quiet_ticks_and_dry_runs_publish_nothing(self):
+        spawned = []
+        self.assertIsNone(run._hub([], False, spawn=spawned.append, now=NOW))
+        self.assertIsNone(run._hub([{"action": "posted"}], True,
+                                   spawn=spawned.append, now=NOW))
+        self.assertEqual(spawned, [])
+
+    def test_give_up_publishes_even_inside_the_hour(self):
+        spawned = []
+        run._hub([{"action": "posted"}], False, spawn=spawned.append, now=NOW)
+        run._hub([{"action": "failed", "gave_up": True}], False,
+                 spawn=spawned.append, now=NOW + 60)
+        self.assertEqual(spawned, ["success", "failed"])
+
+
 class TestPrepare(unittest.TestCase):
+    def test_leading_channel_ping_leaves_no_stray_punctuation(self):
+        self.assertEqual(run.prepare("<!channel>!! Les presento a Eve"),
+                         "Les presento a Eve")
+
+
     def test_mentions_links_and_specials(self):
         out = run.prepare("Hola <@U1>! <!subteam^S1|@ars> mirá <https://x.com|esto> "
                           "en <#C1|general> <!here>", {"U1": "Valen"})

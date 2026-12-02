@@ -166,6 +166,9 @@ def prepare(text: str, names: Optional[Dict[str, str]] = None) -> str:
         return mt.group(0)
 
     out = _LINK.sub(sub, text or "")
+    if re.match(r"\s*<!(?:channel|here|everyone)", text or ""):
+        # "<!channel>!! Les presento…" must not become "!! Les presento…"
+        out = re.sub(r"^[\s!:,.]+", "", out)
     out = re.sub(r"[ \t]+\n", "\n", out)
     out = re.sub(r"[ \t]{2,}", " ", out)
     return re.sub(r"\n{3,}", "\n\n", out).strip()
@@ -417,21 +420,52 @@ def scan(*, dry_run: bool = True, channels: Optional[Dict[str, str]] = None,
 
 
 # ---- CLI ---------------------------------------------------------------------
-def _hub(actions: List[dict], dry_run: bool) -> None:
+# The Hub card gets a green row at most this often. Go-live day (2026-12-02):
+# a burst of posts meant a Hub publish (3 Sheets reads + 1 write) EVERY minute,
+# the fleet's Sheets quota answered 429, and one tick sat ~3 min in retries
+# while new posts waited for their translation.
+HUB_EVERY_SECONDS = 3600
+
+
+def _spawn_hub_publish(status: str) -> None:
+    """Publish in a DETACHED child (own session, so launchd neither waits on it
+    nor kills it): a slow or rate-limited Sheet can never delay a translation."""
+    import subprocess
+    subprocess.Popen(
+        [sys.executable, "-m", "automations.lucy_translate.run",
+         "--hub-publish", status],
+        cwd=str(Path(__file__).resolve().parents[2]),
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def _hub(actions: List[dict], dry_run: bool, *,
+         spawn: Callable[[str], None] = _spawn_hub_publish,
+         now: Optional[float] = None) -> Optional[str]:
     """Publish only when something happened (a 1-minute poller would bury the
-    Hub log otherwise) — same rule as sara_down / lucy_broadcast."""
+    Hub log otherwise) — same rule as sara_down / lucy_broadcast — and a green
+    row at most once an hour. Returns the status handed off, if any."""
     try:
         from automations.shared import hub_autopublish
+        hub_autopublish.nothing_to_report()     # this process never publishes
+    except Exception:   # noqa: BLE001
+        pass
+    try:
         delivered = [a for a in actions if a["action"] in ("posted", "updated")]
         gave_up = [a for a in actions if a.get("gave_up")]
         if dry_run or not (delivered or gave_up):
-            hub_autopublish.nothing_to_report()
-            return
-        from automations.day_orchestrator.hub_publish import publish_done
-        publish_done("lucy_translate", "Lucy Translate",
-                     "failed" if gave_up else "success")
+            return None
+        status = "failed" if gave_up else "success"
+        now = now if now is not None else time.time()
+        state = _load_state()
+        if status == "success" and now - state.get("_hub_at", 0) < HUB_EVERY_SECONDS:
+            return None
+        state["_hub_at"] = now
+        _save_state(state)
+        spawn(status)
+        return status
     except Exception:   # noqa: BLE001 — the Hub is never worth a failed tick
-        pass
+        return None
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -446,7 +480,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                     % config.MAX_POST_AGE_HOURS)
     ap.add_argument("--text", default=None,
                     help="just translate this text and print it (no Slack)")
+    ap.add_argument("--hub-publish", default=None, choices=("success", "failed"),
+                    help=argparse.SUPPRESS)   # the detached Hub child (_hub)
     args = ap.parse_args(argv)
+
+    if args.hub_publish:
+        from automations.day_orchestrator.hub_publish import publish_done
+        publish_done("lucy_translate", "Lucy Translate", args.hub_publish)
+        return 0
 
     if args.text is not None:
         try:
@@ -467,6 +508,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         actions = scan(dry_run=args.dry_run, channels=channels,
                        limit=args.limit, max_age_hours=args.hours)
+        _hub(actions, args.dry_run)     # never waits: the publish is detached
     except TranslateError as e:
         print("NOT RUN: %s" % e)
         _hub([], True)
@@ -474,7 +516,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     finally:
         release_lock()
 
-    _hub(actions, args.dry_run)
     rc = 0
     for a in actions:
         act = a["action"]
