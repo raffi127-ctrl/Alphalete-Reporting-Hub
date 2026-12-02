@@ -243,10 +243,15 @@ def _payout_ws(sh):
         return sh.worksheet(TAB_PAYOUT)
     except Exception:                                   # noqa: BLE001
         return sh.worksheet(OLD_TAB_PAYOUT)
-TAB_RAW = "Raw"
+#: Raw tabs: the untouched Tableau DD rows (ATT) and Credico's CommissionDetail
+#: rows (Spectrum) — Maud 2026-12-02. Sheets made before then have "Raw".
+TAB_RAW = "Raw ATT"
+OLD_TAB_RAW = "Raw"
+TAB_RAW_SPECTRUM = "Raw Spectrum"
 TAB_EXTRA = "Extra Payouts"            # Maud types NPA / Clawback / Other here
 TAB_CHECK = "Transfers to Check"
-NOT_REP_TABS = (TAB_EDITED, TAB_PAYOUT, TAB_RAW, TAB_EXTRA, TAB_CHECK)
+NOT_REP_TABS = (TAB_EDITED, TAB_PAYOUT, TAB_RAW, OLD_TAB_RAW, TAB_RAW_SPECTRUM,
+                TAB_EXTRA, TAB_CHECK)
 EXTRA_TYPES = ("NPA", "Clawback")     # "Other" dropped (Maud 2026-11-24)
 EXTRA_ROWS = 150
 PAYOUT_HEADERS = ["Rep Name", "Team", "Commission %", "Revenue Brought In", "Total Payout",
@@ -408,6 +413,12 @@ def money(s):
     except ValueError:
         return 0.0
     return -v if neg else v
+
+
+def raw_ws(sh):
+    """The live sheet's ATT raw tab ("Raw ATT", or "Raw" before 12/2)."""
+    titles = [w.title for w in sh.worksheets()]
+    return sh.worksheet(TAB_RAW if TAB_RAW in titles else OLD_TAB_RAW)
 
 
 def clean_name(s):
@@ -859,15 +870,19 @@ def product_fills(products):
     """One blue per product: hues spread from teal-blue to periwinkle, light and
     mid tints alternating so neighbouring products read as different. Black
     text stays readable on every shade."""
-    names = sorted({(p or "").strip() for p in products}, key=str.lower)
-    n = max(len(names) - 1, 1)
+    from automations.commission_sheet.credico import PRODUCT_PREFIX
+    every = sorted({(p or "").strip() for p in products}, key=str.lower)
     fills = {}
-    for i, name in enumerate(names):
-        hue = (190 + 40 * i / n) / 360
-        light = (0.93, 0.85, 0.78)[i % 3]
-        r, g, b = colorsys.hls_to_rgb(hue, light, 0.62)
-        fills[name] = PatternFill("solid", fgColor="%02X%02X%02X" % (
-            round(r * 255), round(g * 255), round(b * 255)))
+    # ATT: blues (teal to periwinkle); Spectrum: purples (Maud 2026-12-02)
+    for names, lo, span in (([x for x in every if not x.startswith(PRODUCT_PREFIX)], 190, 40),
+                            ([x for x in every if x.startswith(PRODUCT_PREFIX)], 268, 34)):
+        n = max(len(names) - 1, 1)
+        for i, name in enumerate(names):
+            hue = (lo + span * i / n) / 360
+            light = (0.93, 0.85, 0.78)[i % 3]
+            r, g, b = colorsys.hls_to_rgb(hue, light, 0.62)
+            fills[name] = PatternFill("solid", fgColor="%02X%02X%02X" % (
+                round(r * 255), round(g * 255), round(b * 255)))
     return fills
 
 
@@ -1018,19 +1033,21 @@ def style_workbook(wb):
                         ws.cell(r, c).alignment = CENTER
             _box(ws, pend, ws.max_row, 1, n)
 
-    if TAB_RAW in wb.sheetnames:
-        raw = wb[TAB_RAW]
-        _header_row(raw, 1, 1, raw.max_column)
-        _box(raw, 1, raw.max_row, 1, raw.max_column)
+    for name in (TAB_RAW, OLD_TAB_RAW, TAB_RAW_SPECTRUM):
+        if name in wb.sheetnames:
+            raw = wb[name]
+            _header_row(raw, 1, 1, raw.max_column)
+            _box(raw, 1, raw.max_row, 1, raw.max_column)
 
 
 def require_raw(wb, expected_rows=None):
     """Every workbook this makes keeps a Raw tab with the untouched Tableau
     rows (Maud 2026-11-23: "always keep a tab with the Raw data"). Refuse to
     save without it."""
-    if TAB_RAW not in wb.sheetnames:
+    name = TAB_RAW if TAB_RAW in wb.sheetnames else OLD_TAB_RAW
+    if name not in wb.sheetnames:
         raise RuntimeError("no Raw tab - refusing to save without the raw data")
-    have = wb[TAB_RAW].max_row - 1
+    have = wb[name].max_row - 1
     if have < 1 or (expected_rows is not None and have != expected_rows):
         raise RuntimeError(f"Raw tab has {have} data rows, expected "
                            f"{expected_rows if expected_rows is not None else '1+'}")
@@ -1041,7 +1058,7 @@ def restyle(src, out):
     keeping every value, formula and typed % as it is."""
     wb = load_workbook(src)
     for ws in wb.worksheets:
-        if ws.title == TAB_RAW:
+        if ws.title in (TAB_RAW, OLD_TAB_RAW, TAB_RAW_SPECTRUM):
             continue
         for row in (1, 6):
             for c in ws[row]:
@@ -1168,7 +1185,8 @@ def is_sunday_internet(rec):
     if (d and any(_name_key(r) == _name_key(rec.get("Rep Full Name", "")) and d == sd
                   for r, sd in NO_SUNDAY_BONUS)):
         return False
-    return bool(d and d.weekday() == 6 and NEW_INTERNET.match(str(rec["Product"]).strip()))
+    return bool(d and d.weekday() == 6 and (rec.get("_new_internet")
+                                             or NEW_INTERNET.match(str(rec["Product"]).strip())))
 
 
 def date_rate(rec):
@@ -1193,7 +1211,8 @@ MOVED_NOTE = "Moved by hand from "
 
 
 def main(src, out, use_board=True, carry_from=None, run_date=None,
-         pending_file=None, transfers=True, write_transfers=False, moves=None):
+         pending_file=None, transfers=True, write_transfers=False, moves=None,
+         spectrum=None):
     """moves: [{"customer", "to", optional "from" / "product" / "sale_date"}] —
     DD lines moved to another rep by hand (see MOVED_NOTE)."""
     rows = read_crosstab(Path(src))
@@ -1226,6 +1245,24 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             rec[NOTE_COL] = _add_note(rec[NOTE_COL], date_rate(rec)[1])
         edited.append(rec)
 
+    # Spectrum: Credico's Commissions file, same rules (Maud 2026-12-02)
+    sp_head, sp_raw = [], []
+    if spectrum:
+        from automations.commission_sheet import credico as CR
+        sp_head, sp_raw = CR.read(spectrum)
+        for rec in CR.records(sp_head, sp_raw):
+            if not rec["Rep Full Name"]:          # office line: its own row
+                rec["Rep Full Name"] = rec["Product"]
+                extra_labels.append(rec["Product"])
+            if is_sunday_internet(rec):
+                rec[NOTE_COL] = _add_note(rec[NOTE_COL], SUNDAY_NOTE)
+            elif date_rate(rec):
+                rec[NOTE_COL] = _add_note(rec[NOTE_COL], date_rate(rec)[1])
+            edited.append(rec)
+        print(f"   Spectrum: {len(sp_raw)} Credico line(s), "
+              f"${sum(r['Total $ to ICD'] for r in edited if r.get('_src') == CR.SOURCE):,.2f} "
+              f"({CR.week_saturday(sp_raw, sp_head):%m/%d/%Y} report)")
+
     carried, carried_from, carried_bonus = [], None, {}
     if carry_from:
         carried, carried_from = carried_lines(carry_from)
@@ -1241,6 +1278,24 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         except Exception as e:                          # noqa: BLE001
             print(f"!! could not read Raf's board ({type(e).__name__}: {e}) — "
                   "every % left blank")
+    if sp_raw:                  # Credico's legal names -> the board / ATT spelling
+        from automations.commission_sheet.names import match_person
+        known = {re.sub(r"\s*\([^)]*\)", "", n).strip() for n in board.names.values()}
+        known |= {d["Rep Full Name"] for d in edited if not d.get("_src")
+                  and d["Rep Full Name"] not in extra_labels}
+        known |= set(BASE_PAY) | set(SPECIAL_PCT)
+        seen = {}
+        for d in edited:
+            nm = d["Rep Full Name"]
+            if d.get("_src") and nm not in extra_labels:
+                if nm not in seen:
+                    seen[nm] = match_person(nm, sorted(known))[0] or nm
+                    if seen[nm] == nm and nm not in known:
+                        print(f"!! Spectrum rep {nm!r}: not on the board / ATT sheet — check the name")
+                d["Rep Full Name"] = seen[nm]
+        if sunday and CR.week_saturday(sp_raw, sp_head) != sunday + dt.timedelta(days=6):
+            print(f"!! Credico report is {CR.week_saturday(sp_raw, sp_head)}, this sheet "
+                  f"wants {sunday + dt.timedelta(days=6)} — check it's the right week")
 
     # ATT Sales Transfers: move transferred sales, customer bonuses, splits.
     cust_bonus = collections.defaultdict(list)          # rep key -> [(label, $)]
@@ -1570,6 +1625,11 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     header(wraw, [x.strip() for x in h])
     for r in raw:
         wraw.append(r)
+    if sp_head:                   # Credico CommissionDetail, untouched
+        wsp = wb.create_sheet(TAB_RAW_SPECTRUM)
+        header(wsp, sp_head)
+        for r in sp_raw:
+            wsp.append(r)
 
     style_workbook(wb)
     require_raw(wb, expected_rows=len(raw))
@@ -1715,7 +1775,7 @@ def add_rep(sheet_id, name, log=print):
     if name in names:
         log(f"{name} is already on the payout tab")
         return None
-    raw = sh.worksheet(TAB_RAW).get_values()
+    raw = raw_ws(sh).get_values()
     ix = {h.strip(): i for i, h in enumerate(raw[0])}
     dds = dd_sunday(raw[1:], ix)
     board = read_board(dds, run_date=dds + dt.timedelta(days=7))
@@ -1802,11 +1862,12 @@ def hand_moves(sheet_id):
 
 
 def rebuild(old_id, dd, out, name, order_log=None, carry_from=None,
-            moves=(), log=print):
+            moves=(), log=print, spectrum=None):
     """Re-make a live sheet from the DD: keeps its hand moves (plus any new
     `moves`), then remake() keeps every other hand entry."""
     mv = hand_moves(old_id) + list(moves)
-    main(dd, out, carry_from=carry_from, pending_file=order_log, moves=mv)
+    main(dd, out, carry_from=carry_from, pending_file=order_log, moves=mv,
+         spectrum=spectrum)
     return remake(old_id, out, name, log=log)
 
 
@@ -1984,7 +2045,7 @@ def sync_from_board(sheet_id, log=print):
     if head[AUTO_COL - 1] != AUTO_HEADER:
         log("   board check: sheet has no auto column (made before 11/24) — skipped")
         return []
-    raw = sh.worksheet(TAB_RAW).get_values()
+    raw = raw_ws(sh).get_values()
     ix = {h.strip(): i for i, h in enumerate(raw[0])}
     dds = dd_sunday(raw[1:], ix)
     board = read_board(dds, run_date=dds + dt.timedelta(days=7))
@@ -2182,6 +2243,8 @@ def cli(argv=None):
                     "(else it's pulled from Tableau)")
     ap.add_argument("--refresh", metavar="SHEET_ID",
                     help="re-lay the rep tabs' top blocks on this Google Sheet, then stop")
+    ap.add_argument("--spectrum", help="Credico '<Saturday>~Alphalete Marketing~"
+                    "Commissions.xlsx' to add the Spectrum lines")
     ap.add_argument("--carry-from", help="last week's RH sheet id: carry its held "
                                          "new starts' sales onto this week")
     a = ap.parse_args(argv)
@@ -2198,7 +2261,7 @@ def cli(argv=None):
     if not dd:
         from automations.commission_sheet.sources import fetch_dd
         dd = fetch_dd()
-    main(dd, a.out, use_board=not a.no_board, carry_from=a.carry_from,
+    main(dd, a.out, use_board=not a.no_board, carry_from=a.carry_from, spectrum=a.spectrum,
          pending_file=a.order_log_file, write_transfers=a.write_transfers)
 
 

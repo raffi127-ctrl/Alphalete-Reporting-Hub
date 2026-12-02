@@ -148,7 +148,7 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
     from automations.shared.workbooks import ALL_IN_ONE_RAF
     rh = open_by_key(rh_sheet_id)
     pay = P._payout_ws(rh).get_values(value_render_option="UNFORMATTED_VALUE")
-    raw = rh.worksheet(P.TAB_RAW).get_values()
+    raw = P.raw_ws(rh).get_values()
     ix = {h.strip(): i for i, h in enumerate(raw[0])}
     dds = P.dd_sunday(raw[1:], ix)
     label = f"WE {dds.month}/{dds.day}"
@@ -367,7 +367,13 @@ def top_up_extra(sh, t, log=_log, want=MIN_EXTRA):
     # insert ABOVE the last row, so the totals' ranges (…3:last) grow with it;
     # fill the new rows + the last row from a copy of the last row, then empty
     # the bottom `need` rows — the last row's content ends up at `last`.
-    sh.batch_update({"requests": [
+    # the column-A filter hides the EXTRA row being copied, and copyPaste
+    # refuses ranges with filtered-out rows (12/2): lift the filter for the
+    # copy, then put the same filter back (grown by the new rows)
+    meta = sh.fetch_sheet_metadata({"fields": "sheets(properties(sheetId),basicFilter)"})
+    bf = next((x.get("basicFilter") for x in meta["sheets"]
+               if x["properties"]["sheetId"] == sid), None)
+    sh.batch_update({"requests": ([{"clearBasicFilter": {"sheetId": sid}}] if bf else []) + [
         {"insertDimension": {"range": {"sheetId": sid, "dimension": "ROWS",
                                        "startIndex": last - 1, "endIndex": last - 1 + need},
                              "inheritFromBefore": True}},
@@ -376,6 +382,11 @@ def top_up_extra(sh, t, log=_log, want=MIN_EXTRA):
                        "destination": {"sheetId": sid, "startRowIndex": last - 1,
                                        "endRowIndex": last - 1 + need},
                        "pasteType": "PASTE_NORMAL"}}]})
+    if bf:
+        bf = {k: v for k, v in bf.items() if k in ("range", "filterSpecs")}
+        if "endRowIndex" in bf["range"]:
+            bf["range"]["endRowIndex"] += need
+        sh.batch_update({"requests": [{"setBasicFilter": {"filter": bf}}]})
     head = ws.get_values("2:2")
     head = head[0] if head else []
     money_cols = [j for j, x in enumerate(head)
