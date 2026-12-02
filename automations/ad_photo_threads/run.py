@@ -594,6 +594,10 @@ def main(argv=None) -> int:
                     help="With --pins: really pin/unpin. Without it the "
                          "pass only lists what it would change.")
     ap.add_argument("--reply-ts", help="With --unmerge: the moved replies' ts, comma-separated.")
+    ap.add_argument("--redo-day", action="store_true",
+                    help="with --appearance --test-dm: delete Lucy's posts of --date "
+                         "in the office's #interviewers-compliance thread and post "
+                         "the day again in the current format")
     ap.add_argument("--test-dm", action="store_true",
                     help="Post into the test group DM (config.TEST_DM_USERS + Lucy).")
     ap.add_argument("--dm", metavar="USER_IDS",
@@ -749,6 +753,8 @@ def main(argv=None) -> int:
     if a.appearance:
         from automations.ad_photo_threads import appearance
         o = config.office(a.office or "rafael")
+        if a.redo_day:
+            print(f"deleted {appearance.redo_day(o, day)} message(s) of {day}")
         print(appearance.run(o, day, to="preview" if a.dm else ("test" if a.test_dm else None),
                              preview_to=a.dm.split(",") if a.dm else None))
         return 0

@@ -114,7 +114,7 @@ class RunTests(Base):
         self.assertIn("*2. Perla*", text)
         self.assertIn("unmade bed", text)
         self.assertIn('Zoom name: "iPhone"', text)
-        self.assertIn("Looked fine: Ana", text)
+        self.assertNotIn("Ana", text)                         # only the alerts
         self.assertNotIn("appearance", text)
 
     def test_same_week_thread_second_check_new_week_new_thread(self):
@@ -166,6 +166,25 @@ class RunTests(Base):
         self.assertEqual(got["warned"], 0)
         got, _, _ = self.go(r, {"Valentina": BAD}, to="test", day=D + dt.timedelta(days=1))
         self.assertEqual(got["warned"], 1)                    # another day: posted again
+
+    def test_redo_day_deletes_only_lucys_posts_of_that_day_and_reposts(self):
+        r = rep(cand("A", "Valentina", "F1"))
+        self.go(r, {"Valentina": BAD}, to="test")                 # Monday 11/30 posted
+        cl = FakeSlack()
+        cl.auth_test = lambda: {"user_id": "LUCY"}
+        msgs = [{"ts": "TS1", "user": "LUCY", "text": "opener"},
+                {"ts": "a", "user": "LUCY", "text": ":calendar: *Monday 11/30*"},
+                {"ts": "b", "user": "LUCY", "text": "Heads up: ... (Test Office, 11/30)*"},
+                {"ts": "c", "user": "LUCY", "text": ":calendar: *MONDAY 11/30*"},
+                {"ts": "d", "user": "LUCY", "text": ":calendar: *TUESDAY 12/1*"},
+                {"ts": "e", "user": "UCAMILA", "text": "ok, Monday 11/30 talked to her"}]
+        cl.conversations_replies = lambda **kw: {"messages": msgs}
+        deleted = []
+        cl.chat_delete = lambda channel, ts: deleted.append(ts)
+        self.assertEqual(appearance.redo_day(OFFICE, D, cl=cl), 3)
+        self.assertEqual(deleted, ["a", "b", "c"])
+        got, _, _ = self.go(r, {"Valentina": BAD}, to="test")    # posts again
+        self.assertEqual(got["warned"], 1)
 
     def test_test_run_and_preview_set_no_lock(self):
         r = rep(cand("A", "Candela", "F1"))

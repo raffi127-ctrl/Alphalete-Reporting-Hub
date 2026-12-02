@@ -247,7 +247,7 @@ def block(day: dt.date, flagged: List[Tuple[str, dict]], ok: List[str],
     """One message per day per check, like the Indeed ad threads (Eve 12/2):
     the day in bold, how many to talk to, then each interviewer numbered with
     what's off as quotes underneath; their photos ride on the same message in
-    the same order. Who looked fine closes the block."""
+    the same order. Only the alerts: who looked fine is not listed (Eve 12/2)."""
     rule = "━━━━━━━━━━━━━━━━━━━━"
     head = f":calendar: *{day.strftime('%A').upper()} {day.month}/{day.day}*"
     if check_no > 1:
@@ -264,9 +264,7 @@ def block(day: dt.date, flagged: List[Tuple[str, dict]], ok: List[str],
         lines.append(line)
         lines += [f"> *{item}:* {reason}" for item, reason in got["problems"]]
         lines.append("")
-    if ok:
-        lines.append(":white_check_mark: _Looked fine: " + ", ".join(ok) + "_")
-    return "\n".join(lines)
+    return "\n".join(lines).rstrip()
 
 
 def message(owner: str, interviewer: str, day: dt.date,
@@ -356,6 +354,44 @@ def _mark_posted(o: dict, who: str, day: dt.date) -> None:
     done.append(_posted_key(o, who, day))
     del done[:-500]
     post._save_state(state)
+
+
+def redo_day(o: dict, day: dt.date, cl=None) -> int:
+    """Take `day`'s posts out of the office's week thread so the day can be
+    posted again in the current format (Eve 12/2: "edit today's post"). Only
+    Lucy's own replies for that day: the old date line, the old one-per-
+    interviewer warnings "(Owner, M/D)" and the new day blocks. Then forgets
+    that the day was posted. Returns how many messages were deleted."""
+    cl = cl or collect._client()
+    monday = day - dt.timedelta(days=day.weekday())
+    state = post._load_state()
+    thread = state.get("_appearance_threads", {}).get(f"{o['key']}|{monday.isoformat()}")
+    if not thread:
+        return 0
+    me = cl.auth_test()["user_id"]
+    md = f"{day.month}/{day.day}"
+    marks = (f"*{day:%A} {md}*", f"{day.strftime('%A').upper()} {md}*",
+             f"({o['owner']}, {md})")
+    gone, cursor = 0, None
+    while True:
+        page = cl.conversations_replies(channel=config.APPEARANCE_CHANNEL, ts=thread,
+                                        cursor=cursor, limit=200)
+        for m in page.get("messages", []):
+            if m.get("ts") == thread or m.get("user") != me:
+                continue
+            if any(k in (m.get("text") or "") for k in marks):
+                cl.chat_delete(channel=config.APPEARANCE_CHANNEL, ts=m["ts"])
+                gone += 1
+        cursor = (page.get("response_metadata") or {}).get("next_cursor")
+        if not cursor:
+            break
+    state = post._load_state()
+    pre = f"{o['key']}|{day.isoformat()}|"
+    state["_appearance_posted"] = [k for k in state.get("_appearance_posted", [])
+                                   if not k.startswith(pre)]
+    state.get("_appearance_blocks", {}).pop(f"{thread}|{day.isoformat()}", None)
+    post._save_state(state)
+    return gone
 
 
 def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
