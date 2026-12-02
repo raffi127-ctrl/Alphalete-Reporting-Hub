@@ -43,10 +43,9 @@ STATE_PATH = (Path(__file__).resolve().parents[2] / "output" / "alphalete_produc
               / "watch_state.json")
 REPOST_IDS = ("highrollers", "spectrum_sales")
 MAX_REPOSTS = 1                       # per day -- one extra post, never a stream
-# OFF until Rafael says yes (Eve 2026-12-02: "no lo prendas todavía hasta que
-# rafael no responda"). While False a live tick only logs; --dry-run and
-# --preview-dm still work. Turning it on = flip this to True + push + update.
-ENABLED = False
+# ON since 2026-12-02: Rafael said yes ("yeah thats great!", 15:45). While
+# False a live tick only logs; --dry-run and --preview-dm still work.
+ENABLED = True
 
 
 def _spectrum_value() -> str:
