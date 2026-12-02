@@ -1226,6 +1226,7 @@ def main(argv=None) -> int:
     # broken" when the step was fine (2026-12-01) -- and a subprocess can
     # only hand back text and an exit code, so the answers go in a file.
     report: Dict[str, Dict] = {}
+    from automations.icd_onboarding import sessions as SES
     for key in keys:
         print("%s · week of %s%s"
               % (key, B.week_label(week), "" if a.write else "  (DRY RUN)"))

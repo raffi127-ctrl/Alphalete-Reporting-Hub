@@ -130,3 +130,47 @@ class BothPassesHoldIt(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MainActuallyRuns(unittest.TestCase):
+    """`eco_steps.main` is what BOTH passes run -- the scheduled one through
+    `eco_job._start` and the on-demand one as a subprocess. A name missing
+    inside it takes the office's whole board down, and on 2026-12-01 one did:
+
+        NameError: name 'SES' is not defined
+
+    shipped in .24 and found by Raf's box, not by this suite, because nothing
+    here had ever executed main's body.
+    """
+
+    def test_main_runs_a_step_end_to_end_without_a_browser(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from automations.icd_onboarding import eco_steps as ES
+        rep = Path(tempfile.mkdtemp()) / "r.json"
+        with mock.patch.object(ES, "STEPS",
+                               (("seed", lambda o, w, dry_run=True, log=None: 4),)), \
+                mock.patch.object(ES, "offices", return_value=["raf"]), \
+                mock.patch("builtins.print", lambda *a, **k: None):
+            rc = ES.main(["--office", "raf", "--week", "2026-11-29",
+                          "--only", "seed", "--report", str(rep)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(rep.read_text())["seed"], {"wrote": 4})
+
+    def test_main_reports_a_step_that_raises(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from automations.icd_onboarding import eco_steps as ES
+
+        def boom(o, w, dry_run=True, log=None):
+            raise RuntimeError("OwnerVille sign-in failed")
+        rep = Path(tempfile.mkdtemp()) / "r.json"
+        with mock.patch.object(ES, "STEPS", (("ownerville", boom),)), \
+                mock.patch.object(ES, "offices", return_value=["raf"]), \
+                mock.patch("builtins.print", lambda *a, **k: None):
+            ES.main(["--office", "raf", "--week", "2026-11-29",
+                     "--only", "ownerville", "--report", str(rep)])
+        got = json.loads(rep.read_text())["ownerville"]
+        self.assertIn("sign-in failed", got["error"])
