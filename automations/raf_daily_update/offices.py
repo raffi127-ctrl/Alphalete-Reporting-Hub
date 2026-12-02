@@ -99,6 +99,10 @@ OFFICES: Dict[str, Office] = {
         # ECO office (`cyrus`), so his Slack id comes from the owner list
         # rather than the roster, where his cell is blank.
         key="cyrus", office_id="22815", owner="Cyrus Wade",
+        # Megan, 2026-12-02: "cy and vincent should go to their own channels".
+        # Same room his 1st-round scorecards and ad photo threads use.
+        channel="C0AUC4PAF2A",   # #cyrus-wade-office-recruiting-22815
+        posts_in_own_channel=True,
         tag_helpers={"Cyrus Wade": "U06A1QA642X"}),
     "vincent": Office(
         # 24290, NOT 24332 (Megan, 2026-11-18: "24290 is Vincent's AppStream").
@@ -106,6 +110,11 @@ OFFICES: Dict[str, Office] = {
         # which is how the wrong id was caught. Access was granted on 24332, so
         # a first run here is also the check that Lucy can see 24290 at all.
         key="vincent", office_id="24290", owner="Vincent Dodson",
+        # Megan, 2026-12-02: "cy and vincent should go to their own channels".
+        # His recruiting room since 11/23 (the old C0CDETE7Z61 is gone); same
+        # one his 1st-round scorecards and ad photo threads use.
+        channel="C0CGSERGH9T",   # #24332-relevant-specialized-connections-inc-vincent-dodson
+        posts_in_own_channel=True,
         tag_helpers={"Vincent Dodson": "U09K1SXDZK2"}),
 }
 

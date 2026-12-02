@@ -33,19 +33,24 @@ def test_an_office_that_has_not_answered_keeps_the_table(monkeypatch):
 
 
 def test_an_office_with_neither_has_no_channel(monkeypatch):
-    """cyrus and vincent today: nothing in the table, nothing answered.
-    The run refuses to --post rather than inventing a room."""
+    """A new office not in the table yet, nothing answered. The run refuses
+    to --post rather than inventing a room."""
     _sheet(monkeypatch, [])
-    assert OFF.channel_for(OFF.get("cyrus"), log=lambda *a: None) == ""
+    assert OFF.channel_for(OFF.get("99999"), log=lambda *a: None) == ""
 
 
-def test_algemar_posts_in_his_own_room(monkeypatch):
-    """Megan, 2026-12-02: "this post should be going to Al's channel
-    C0CFLK9MK4H" -- out of her DM, into #aglemar-kennel-recruiting."""
+@pytest.mark.parametrize("key,room", [
+    # Megan, 2026-12-02: "this post should be going to Al's channel
+    # C0CFLK9MK4H", then "cy and vincent should go to their own channels".
+    ("algemar", "C0CFLK9MK4H"),   # #algemar-kennel-recruiting
+    ("cyrus", "C0AUC4PAF2A"),     # #cyrus-wade-office-recruiting-22815
+    ("vincent", "C0CGSERGH9T"),   # #24332-relevant-specialized-connections-inc-vincent-dodson
+])
+def test_the_three_post_in_their_own_rooms(monkeypatch, key, room):
     _sheet(monkeypatch, [])
-    al = OFF.get("algemar")
-    assert OFF.channel_for(al, log=lambda *a: None) == "C0CFLK9MK4H"
-    assert al.posts_in_own_channel
+    o = OFF.get(key)
+    assert OFF.channel_for(o, log=lambda *a: None) == room
+    assert o.posts_in_own_channel
 
 
 def test_a_name_where_an_id_belongs_falls_back_and_says_so(monkeypatch):
@@ -78,11 +83,11 @@ def test_answering_the_form_does_not_turn_posting_on(monkeypatch):
     """WHERE IS NOT WHETHER. `posts_in_own_channel` is Megan's go, one office
     at a time, and an answer on an enrolment form is not it -- otherwise
     filling in a form is how an office starts posting to real people."""
-    # cyrus, not algemar: Algemar got his go 2026-12-02.
-    _sheet(monkeypatch, [_row("cyrus", "C0NEWROOM1")])
-    cy = OFF.get("cyrus")
-    assert OFF.channel_for(cy, log=lambda *a: None) == "C0NEWROOM1"
-    assert cy.posts_in_own_channel is False
+    # A new office, not one of ours: all five have had their go (2026-12-02).
+    new = OFF.Office(key="newoffice", office_id="99999", owner="New Owner")
+    _sheet(monkeypatch, [_row("newoffice", "C0NEWROOM1")])
+    assert OFF.channel_for(new, log=lambda *a: None) == "C0NEWROOM1"
+    assert new.posts_in_own_channel is False
 
 
 def test_the_form_asks_for_it_and_refuses_a_name():

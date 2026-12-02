@@ -127,17 +127,19 @@ ST_OMAR=$?
 #
 # One after another, never together: all of these drive this machine's one
 # AppStream console. Each has its own Hub status and its own failure alert.
-MEGAN_DM="U04G5HJBGFN"
-# Algemar is OUT of Megan's DM (2026-12-02: "this post should be going to Al's
-# channel C0CFLK9MK4H") -- no --channel, so it posts in offices.py's `channel`.
+# ALL THREE ARE OUT OF MEGAN'S DM (2026-12-02): Algemar first ("this post
+# should be going to Al's channel C0CFLK9MK4H"), then "cy and vincent should
+# go to their own channels" the same day. No --channel, so each posts in its
+# offices.py `channel`. A NEW office's first posts still go to her DM: pass
+# --channel U04G5HJBGFN on its line until she gives it its go.
 run_one daily_update_algemar "Algemar Daily Update Post" algemar-daily-update-post \
     --office algemar --post
 ST_ALGEMAR=$?
 run_one daily_update_cyrus "Cyrus Daily Update Post" cyrus-daily-update-post \
-    --office cyrus --post --channel "$MEGAN_DM"
+    --office cyrus --post
 ST_CYRUS=$?
 run_one daily_update_vincent "Vincent Daily Update Post" vincent-daily-update-post \
-    --office vincent --post --channel "$MEGAN_DM"
+    --office vincent --post
 ST_VINCENT=$?
 
 [ $ST_RAF -eq 0 ] && [ $ST_DAY1 -eq 0 ] && [ $ST_OMAR -eq 0 ] \
