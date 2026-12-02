@@ -159,7 +159,21 @@ def whose_account() -> str:
     try:
         from automations.icd_alerts import config as C
         if C.install():
-            return ""
+            # EXCEPT ALPHALETE'S OWN, which is enrolled like any other office
+            # now. Raf's office IS Alphalete -- `office_steps.uses_blueink`
+            # already treats that key as having our account -- so saying
+            # "your own Blue Ink account" to somebody standing at that Mac
+            # names nothing, and the account they want is the one this line
+            # refuses to print (found 2026-12-02, opening that setup from the
+            # Hub). For every other office the refusal stands: signing in as
+            # ours would send their new starts our contract bundle.
+            try:
+                key = C.base_office_key(
+                    (C.enrollments() or [{}])[0].get("office_key") or "")
+            except Exception:                   # noqa: BLE001
+                key = ""
+            if str(key).strip().lower() not in ("raf", "alphalete"):
+                return ""
     except Exception:                           # noqa: BLE001 -- not an ECO box
         pass
     return "alphaletemarketing@gmail.com"
