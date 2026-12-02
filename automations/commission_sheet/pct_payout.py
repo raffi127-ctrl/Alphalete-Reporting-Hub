@@ -186,6 +186,16 @@ BONUS_TAB = "RAF PNL 2026 (NEW)"
 LINKEDIN_PCT = 0.70
 SUNDAY_INTERNET_PCT = 0.85
 SUNDAY_NOTE = "Sunday internet 85%"
+#: Sales on these dates pay this % (or the rep's own % if higher), any product
+#: (Maud 2026-12-02: Thanksgiving sales are 70%). Paid by SALE date, so they
+#: keep paying right whatever week they activate in.
+DATE_RATES = {dt.date(2026, 11, 26): (0.70, "Thanksgiving 70%")}
+#: (rep, sale date) whose Sunday new internet is paid as regular pay, no
+#: Sunday 85% (Maud 2026-12-02: Ian Rodriguez's 11/29 sale).
+NO_SUNDAY_BONUS = {("Ian Rodriguez", dt.date(2026, 11, 29))}
+#: ATT Sales Transfers rows like "70% gross revenue bonus": the sale's lines
+#: pay that % (or the rep's own if higher) — tag on the line.
+RATE_NOTE = "{:.0%} gross revenue bonus"
 #: New internet only — upgrades ('Upgrade Internet 1000') don't qualify.
 NEW_INTERNET = re.compile(r"^internet \d+$", re.I)
 #: DD lines with no rep that are NOT shown (Maud: Captain Bonus can't be on it).
@@ -1155,7 +1165,25 @@ def _same_cell(cur, want):
 
 def is_sunday_internet(rec):
     d = _date(rec["Sale Date"])
+    if (d and any(_name_key(r) == _name_key(rec.get("Rep Full Name", "")) and d == sd
+                  for r, sd in NO_SUNDAY_BONUS)):
+        return False
     return bool(d and d.weekday() == 6 and NEW_INTERNET.match(str(rec["Product"]).strip()))
+
+
+def date_rate(rec):
+    """(%, note) when the sale date has its own rate (DATE_RATES), else None."""
+    return DATE_RATES.get(_date(rec["Sale Date"]))
+
+
+def rate_tags(edited):
+    """[(%, note)] of every special-rate tag on this week's lines."""
+    tags = {v for v in DATE_RATES.values()}
+    tags |= {(float(m.group(1)) / 100, m.group(0))
+             for d in edited for m in [re.search(
+                 RATE_NOTE.replace("{:.0%}", r"(\d+)%"), str(d[NOTE_COL] or ""))] if m}
+    return sorted(t for t in tags
+                  if any(t[1] in str(d[NOTE_COL] or "") for d in edited))
 
 
 #: Description Detail note on a DD line moved to another rep by hand (Maud
@@ -1194,6 +1222,8 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         rec["_ctype"] = r[ix["cl.Commission Type"]].strip()
         if is_sunday_internet(rec):
             rec[NOTE_COL] = _add_note(rec[NOTE_COL], SUNDAY_NOTE)
+        elif date_rate(rec):
+            rec[NOTE_COL] = _add_note(rec[NOTE_COL], date_rate(rec)[1])
         edited.append(rec)
 
     carried, carried_from, carried_bonus = [], None, {}
@@ -1237,6 +1267,15 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                 edited[i][NOTE_COL] = _add_note(edited[i][NOTE_COL], T.SPLIT_NOTE)
             for rep_, label, amt in tp.bonuses:
                 cust_bonus[_name_key(rep_)].append((label, amt))
+            for idxs, pct_, earner in tp.rate_lines:      # "70% gross revenue bonus"
+                for j in idxs:
+                    d = edited[j]
+                    if _name_key(d["Rep Full Name"]) != _name_key(earner):
+                        d[NOTE_COL] = _add_note(d[NOTE_COL], f"Transferred from {d['Rep Full Name']}")
+                        d["Rep Full Name"] = earner
+                    have = [r for r, t in rate_tags([d]) if t in str(d[NOTE_COL] or "")]
+                    if SUNDAY_NOTE not in str(d[NOTE_COL] or "") and not any(r >= pct_ for r in have):
+                        d[NOTE_COL] = _add_note(d[NOTE_COL], RATE_NOTE.format(pct_))
             checks = tp.checks
             edited += _apply_ns_splits(tp.ns_splits, edited, board, cust_bonus, checks)
             for line in tp.applied:
@@ -1331,6 +1370,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     header(wr, PAYOUT_HEADERS)
     results, tabbed = {}, []
     lpct = LOST_LEADERSHIP_PCT
+    tags = rate_tags(edited)
     for i, name in enumerate(reps + extras, 2):
         key = _name_key(name)
         if name in extras:
@@ -1385,8 +1425,14 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             # a new start's half of a 50% split is paid at the leader's % as a
             # customer-bonus line, not here (Maud 2026-11-30)
             ns_rev = f'SUMIFS({J},{A},A{i},{K},"*{NS_TAG}*")'
+            # special-rate lines (Thanksgiving 70%, "70% gross revenue bonus"):
+            # paid the rep's % above, plus the top-up to that rate if it's higher
+            top = "".join(
+                f'+(SUMIFS({J},{A},A{i},{K},"*{t}*")-SUMIFS({J},{A},A{i},{K},"*{t}*{SPLIT}*")'
+                f'-SUMIFS({J},{A},A{i},{K},"*{t}*",{K},"*{NS_TAG}*"))*MAX(0,{r}-{pb})'
+                for r, t in tags)
             wr.cell(i, PC["Commission"], f'=IF({pb}="","",({rv}-N({sg})-{ns_rev})*{pb}'
-                    f'+N({sg})*MAX({pb},{SUNDAY_INTERNET_PCT}))').number_format = MONEY
+                    f'+N({sg})*MAX({pb},{SUNDAY_INTERNET_PCT}){top})').number_format = MONEY
         cb = cust_bonus.get(key, []) if pay else []
         cb_amt = round(sum(a for _l, a in cb), 2) or None
         for hd, v in (("Guarantee", g_amt), ("Base Pay", base),

@@ -68,6 +68,8 @@ class Plan:
     # (edited idxs, "Your Name" rep, rep the sale is under, named new start, check row)
     ns_splits: List[tuple] = field(default_factory=list)
     bonuses: List[Tuple[str, str, float]] = field(default_factory=list)  # (rep, label, $)
+    # "70% gross revenue bonus": (edited idxs, %, rep the sale is under / earner)
+    rate_lines: List[Tuple[List[int], float, str]] = field(default_factory=list)
     updates: Dict[int, Tuple[str, str]] = field(default_factory=dict)  # row -> (status, weeks)
     checks: List[list] = field(default_factory=list)                   # rows for the check tab
     applied: List[str] = field(default_factory=list)                   # log lines
@@ -160,10 +162,12 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
         before = sum(v for k, v in weeks.items() if k != week_label)
         ns_split = c_kind is not None and is_ns_split(cells[c_kind])
         is_bonus = "bonus" in to_rep.lower() and not ns_split
+        # "70% gross revenue bonus" — a % of the sale, not a $ amount (12/2)
+        pct_m = re.search(r"(\d+(?:\.\d+)?)\s*%", to_rep) if is_bonus and not _money(to_rep) else None
         split = [] if ns_split else _splits(notes)
         qty = _qty(cells[c_qty])
         rate = None
-        if is_bonus:
+        if is_bonus and not pct_m:
             m = re.search(r"\$\s*([\d.]+)\s*[x×]\s*(\d+)", notes, re.I)
             if m:
                 rate, qty = float(m.group(1)), int(m.group(2))
@@ -246,6 +250,15 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
             for m, pct in who:
                 P.bonuses.append((m, f"{cust.title()} split {pct:.0%}", round(rev * pct, 2)))
             P.applied.append(f"r{n} {cust}: split {who} of ${rev:,.2f}")
+        elif pct_m:
+            earner, cands = match_person(frm, roster)
+            if not earner:
+                check(f"bonus earner {frm!r} not found"
+                      + (f" (could be {cands})" if cands else ""))
+                continue
+            pct = float(pct_m.group(1)) / 100
+            P.rate_lines.append((list(hits), pct, earner))
+            P.applied.append(f"r{n} {cust}: {pct:.0%} rate -> {earner} ({units} line(s))")
         elif is_bonus:
             earner, cands = match_person(frm, roster)
             if not earner:
