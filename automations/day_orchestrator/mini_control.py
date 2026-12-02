@@ -5629,6 +5629,12 @@ _CRED_FILES = {
     # is PUBLIC), so `lucy update` will never carry it.
     "saraplus-creds":
         lambda: Path.home() / ".config" / "recruiting-report" / "saraplus-creds.json",
+    # Credico ARC login (arc.credico.com) for the Wednesday Spectrum pull onto
+    # Raf's RH commission sheet (commission_sheet.set_credico_login, Maud
+    # 2026-12-02). The site's sign-in lasts 14 days, so the job signs itself
+    # in. Outside the repo; moved with push_cred_file, never pasted.
+    "credico-creds":
+        lambda: Path.home() / ".config" / "recruiting-report" / "credico-creds.json",
     # The NDS dealer's SaraPlus login (alphaletegp -- Carlos 2026-10-22: the
     # crew's NDS orders live on this dealer now; nds_metrics pulls it on
     # Lucy 2). Its own file + Chrome profile, never the b2b or Raf dealers'.
