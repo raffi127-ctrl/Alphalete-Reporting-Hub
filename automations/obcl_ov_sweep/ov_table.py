@@ -290,10 +290,15 @@ def _submitted_pill(cell) -> bool:
     return any(w in t for w in _SUBMITTED_WORDS)
 
 
+SENT_BACK_WORDS = ("rejected", "correctable", "denied", "resubmit")
+
+
 def owner_submit_rejected(cell) -> bool:
     """OwnerVille sent this Owner Submit back: the cell's own word is
-    "Rejected" (Charter: label-danger, fa-ban). The word, never a colour."""
-    return "rejected" in ((cell or {}).get("text") or "").lower()
+    "Rejected", or since 2026-12-02 "Correctable" (Charter: label-danger,
+    fa-ban; the modal's box then reads "Resubmit"). The word, never a colour."""
+    t = ((cell or {}).get("text") or "").lower()
+    return any(w in t for w in SENT_BACK_WORDS)
 
 
 def ov_bg_word(headers: List[str], cells: List[dict], *, charter: bool = False):
@@ -810,8 +815,8 @@ def charter_ready(headers: List[str], cells: List[dict]) -> tuple:
     o = col("owner submit")
     if o is not None and o < len(cells):
         t, h = cells[o].get("text", ""), cells[o].get("html", "")
-        if "rejected" in (t or "").lower():
-            return "rejected", ["Owner Submit was REJECTED"]
+        if owner_submit_rejected(cells[o]):
+            return "rejected", ["Owner Submit was sent back: " + (t or "").strip()]
         if owner_submitted_cell(t, h):
             return "already", []
     gaps = []

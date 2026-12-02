@@ -105,5 +105,54 @@ class Write(unittest.TestCase):
                                                       live=True))
 
 
+# ---- "Correctable" (Charter 2026-12-02) is a send-back, never re-pressed ----
+CORRECTABLE = {"text": "Correctable",
+               "html": "<div class='label label-danger'><i class='fa fa-ban'></i>"
+                       " Correctable </div>"}
+
+_MODAL = ("Donnell Allen - Set Status\n4B Compliance\nCompleted\nBackground Check\n"
+          "Completed\nUpload Documents\nCompleted\nPhone Verify\nCompleted\n"
+          "Email Verify\nCompleted\nCharter Communications \u2013 D2D\nCompleted\n"
+          "Data Security and Integrity Training\nCompleted\nOwner Submit\n{state}\n"
+          "Resubmit\nNote: Please provide proof of SSN.\nBadge\nRequired Action\n"
+          "Save Changes\nClose")
+
+
+class CorrectableIsSentBack(unittest.TestCase):
+    def test_correctable_cell_counts_as_sent_back(self):
+        self.assertTrue(ov_table.owner_submit_rejected(CORRECTABLE))
+
+    def test_charter_ready_says_rejected_not_ready(self):
+        state, gaps = ov_table.charter_ready(HEADS, _cells(c10=CORRECTABLE))
+        self.assertEqual("rejected", state)
+        self.assertIn("Correctable", gaps[0])
+
+    def test_correctable_box_is_unticked_like_rejected(self):
+        r = {True: (HEADS, {"Donnell Allen": _cells(c10=CORRECTABLE)})}
+        self.assertEqual(["Donnell Allen"], names([_p("Donnell Allen", 60)], r))
+
+    def _submit(self, state):
+        from automations.obcl_ov_sweep import owner_submit
+        modal = mock.MagicMock()
+        modal.inner_text.return_value = _MODAL.format(state=state)
+        with mock.patch.object(owner_submit.ov, "open_set_status",
+                               return_value=(modal, "Donnell Allen")), \
+             mock.patch.object(owner_submit, "blockers",
+                               side_effect=AssertionError("got past the guard")):
+            return owner_submit.submit_one(
+                mock.MagicMock(), "Donnell Allen", dry_run=False,
+                campaign=config.CHARTER_CAMPAIGN,
+                required=owner_submit.CHARTER_REQUIRED)
+
+    def test_submit_refuses_correctable_live(self):
+        outcome, detail = self._submit("Correctable")
+        self.assertEqual("refused", outcome)
+        self.assertIn("CORRECTABLE", detail)
+
+    def test_submit_refuses_an_unknown_state_that_offers_resubmit(self):
+        outcome, _ = self._submit("Sent Back For Review")
+        self.assertEqual("refused", outcome)
+
+
 if __name__ == "__main__":
     unittest.main()

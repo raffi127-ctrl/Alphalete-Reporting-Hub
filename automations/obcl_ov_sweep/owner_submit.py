@@ -57,7 +57,12 @@ _KNOWN_SECTIONS = tuple(dict.fromkeys(REQUIRED + CHARTER_REQUIRED
 # "NOT SUBMITTED" is Owner Submit's own wording for "nobody has submitted yet".
 STATES = ("COMPLETED", "REQUIRED ACTION", "PENDING", "REVIEW IN PROGRESS",
           "OPTIONAL", "APPROVED", "DENIED", "REJECTED", "IN PROGRESS",
-          "NOT STARTED", "NOT SUBMITTED")
+          "NOT STARTED", "NOT SUBMITTED", "CORRECTABLE")
+# SENT BACK BY THE CAMPAIGN. Charter shows "Correctable" (Donnell Allen
+# 2026-12-02: "Resubmit Note: Please provide proof of SSN.") where it used to
+# show "Rejected"; the box below it reads "Resubmit". None of these is ever
+# pressed again by code -- a person fixes what the note asks, then resubmits.
+SENT_BACK_STATES = ("REJECTED", "DENIED", "CORRECTABLE")
 
 
 def _section(line: str):
@@ -346,7 +351,13 @@ def submit_one(page, name: str, *, dry_run: bool = True,
     # Brown 2026-11 for a missing "Telecom D2D - Commission Grid" document).
     # The box then reads "Resubmit"; ticking it again without fixing what the
     # campaign asked for is the same attestation over the same gap.
-    if os_state in ("REJECTED", "DENIED"):
+    # An Owner Submit state we can't read, on a modal offering "Resubmit", is
+    # a send-back too: never press a word we have not seen.
+    try:
+        _offers_resubmit = "resubmit" in (modal.inner_text() or "").lower()
+    except Exception:                                       # noqa: BLE001
+        _offers_resubmit = False
+    if os_state in SENT_BACK_STATES or (not os_state and _offers_resubmit):
         note = ""
         try:
             txt = " ".join((modal.inner_text() or "").split())
