@@ -100,7 +100,7 @@ def run_pass(office: str, *, steps=None, live: bool = False, week: str = "") -> 
 
 
 def open_setup(office: str, *, live: bool = False, reception: str = "",
-               oauth_client: bool = False) -> str:
+               oauth_client: bool = False, prompts: bool = True) -> str:
     """Ask the box to OPEN its onboarding setup for a person standing there.
 
     Two of the things a box still needs cannot be done from here at all: a
@@ -112,7 +112,14 @@ def open_setup(office: str, *, live: bool = False, reception: str = "",
     the Hub knows it, so that is one less prompt for whoever is standing
     there. No password or token is ever sent.
     """
-    payload: Dict = {"open_setup": True, "why": "opened from the Hub"}
+    # WITHOUT THE PROMPTS, when a setup is ALREADY open on that Mac. The
+    # Contacts step runs after Blue Ink, so a file landing while somebody is
+    # still on the first prompt is found by the window already in front of
+    # them -- where opening a second set would just be two of everything to
+    # choose between (Raf's Mac, 2026-12-02).
+    payload: Dict = {"why": "opened from the Hub"}
+    if prompts:
+        payload["open_setup"] = True
     if reception:
         payload["reception_email"] = reception
     if oauth_client:
@@ -207,6 +214,10 @@ def main(argv=None) -> int:
                          "its first three calls (it drives the browser)")
     ap.add_argument("--live", action="store_true",
                     help="actually flip it (without this it reports and changes nothing)")
+    ap.add_argument("--no-prompts", action="store_true", dest="no_prompts",
+                    help="with --open-setup: send the files and do NOT raise "
+                         "the prompts, for when a setup is already open on "
+                         "that Mac")
     ap.add_argument("--send-oauth-client", action="store_true",
                     dest="send_oauth_client",
                     help="with --open-setup: also send Google's desktop OAuth "
@@ -222,7 +233,8 @@ def main(argv=None) -> int:
     if args.open_setup:
         jid = open_setup(args.office, live=args.live,
                          reception=args.reception,
-                         oauth_client=args.send_oauth_client)
+                         oauth_client=args.send_oauth_client,
+                         prompts=not args.no_prompts)
         print("queued %s for %s (%s) -- job %s"
               % (KIND, args.office, "live" if args.live else "dry", jid))
         got = wait(jid, minutes=args.wait)

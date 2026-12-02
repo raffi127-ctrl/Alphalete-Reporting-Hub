@@ -618,3 +618,38 @@ class SendingGooglesOauthClientFile(unittest.TestCase):
                           "raf", log=lambda *a: None)
         self.assertEqual("dry_run", res["status"])
         self.assertEqual([], did)
+
+
+class SendingTheFileWithoutRaisingASecondSetOfPrompts(unittest.TestCase):
+    """A setup was already open on Raf's Mac when the file was ready to send.
+    The Contacts step runs after Blue Ink, so a file landing while somebody is
+    still on the first prompt is found by the window in front of them --
+    where a second set would be two of everything to choose between."""
+
+    def _payload(self, **kw):
+        seen = {}
+
+        def call(extra):
+            seen.update(extra["office_job_enqueue"])
+            return {"ok": True, "job_id": "j1"}
+        with mock.patch.object(arm, "_call", side_effect=call):
+            arm.open_setup("raf", live=True, **kw)
+        return seen["payload"]
+
+    def test_prompts_by_default(self):
+        self.assertIs(True, self._payload().get("open_setup"))
+
+    def test_no_prompts_leaves_it_out_entirely(self):
+        self.assertNotIn("open_setup", self._payload(prompts=False))
+
+    def test_the_box_still_acts_on_a_file_only_job(self):
+        did = []
+        with mock.patch.object(OJ, "install_oauth_client",
+                               side_effect=lambda *a, **k: did.append("file") or {}), \
+             mock.patch.object(OJ, "open_setup",
+                               side_effect=lambda *a, **k: did.append("prompts") or {}):
+            res = OJ.work({"kind": "onboarding_switch", "mode": "live",
+                           "payload": {"oauth_client_b64": "x"}},
+                          "raf", log=lambda *a: None)
+        self.assertEqual(["file"], did, "it must not open anything")
+        self.assertEqual("ok", res["status"])
