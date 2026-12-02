@@ -729,9 +729,11 @@
   },
   {
     "key": "hasan",
-    "label": "Hasan's Local Office (channel from ECO sign-up)",
+    "label": "#ascend-elite-marketing",
     "owner": "Hasan Salame",
-    "channel_ids": [],
+    "channel_ids": [
+      "C0CNY6ENR42"
+    ],
     "trackers": [
       "att_country",
       "att_country_internet_only",

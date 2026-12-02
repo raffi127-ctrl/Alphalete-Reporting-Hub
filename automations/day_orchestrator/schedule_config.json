@@ -21394,7 +21394,7 @@
   "hasan_metrics": {
    "order": 36.997,
    "machine": "Lucy 4",
-   "on_scheduler": false,
+   "on_scheduler": true,
    "display_name": "Hasan's Daily Metrics (channel from ECO sign-up)",
    "source_type": "tableau",
    "data_sources": [
