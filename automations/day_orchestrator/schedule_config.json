@@ -4410,6 +4410,52 @@
    },
    "machine": "Lucy 1"
   },
+  "lucy_translate": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false = NOT in the 4am batch. Lucy Translate (Megan 2026-12-02) runs ITSELF every minute, 24/7, via the STANDALONE com.alphalete.lucy-translate LaunchAgent (StartInterval 60) on Lucy 3 -- Lucy 3 because it already holds a Claude key (the Pitch Auditor runs there) and Lucy 1 is the box everything piles onto. Reads #ars-team-announcements + #ars-team-random (automations/lucy_translate/config.py CHANNELS) and replies in each Spanish post's thread with the English; English posts get nothing. Present here so `lucy rerun lucy_translate` works and a Hub 'play' routes to Lucy 3 (the dedupe state is per-machine; the run also checks the thread for Lucy's reply, and refuses to post from any token that isn't Lucy Reporting). Add --dry-run to preview with no post.",
+   "display_name": "Lucy Translate",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.lucy_translate.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "logs_on_event_only": true,
+   "_event_log_note": "logs_on_event_only: publishes to the Hub only when a translation is posted/updated (or a post gives up), not on quiet 1-min ticks -- same reason as sara_down and lucy_broadcast.",
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   },
+   "machine": "Lucy 3"
+  },
+  "install_lucy_translate_agent": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Present only so `lucy rerun install_lucy_translate_agent --machine \"Lucy 3\"` installs/refreshes the STANDALONE com.alphalete.lucy-translate LaunchAgent (deploy/lucy_translate_1min.sh, StartInterval 60). FIRST live run BASELINES each channel's existing posts (posts nothing). install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",
+   "machine": "Lucy 3",
+   "display_name": "Install Lucy Translate agent (1-min)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "lucy-translate"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   }
+  },
   "install_keep_awake_agent": {
    "hand_run_only": true,
    "on_scheduler": true,

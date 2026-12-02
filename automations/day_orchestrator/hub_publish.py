@@ -270,6 +270,9 @@ _HUB_CARD = {
     # Lucy Broadcast: same 5-min poller shape — publishes only when a post
     # actually goes out, so a quiet card = nothing new to send.
     "lucy_broadcast": "lucy-broadcast",
+    # Lucy Translate: 1-min poller — publishes only when a translation is
+    # posted/updated, so a quiet card = no new Spanish posts.
+    "lucy_translate": "lucy-translate",
     # Every per-office metrics feed publishes to the ONE consolidated card
     # (dashboard._office_metrics_card) — same as the Tableau trackers. The card's
     # per-office ✅/❌ checklist carries which office missed; the pill is the

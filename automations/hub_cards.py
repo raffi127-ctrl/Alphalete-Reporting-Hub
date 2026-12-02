@@ -1882,6 +1882,64 @@ AUTOMATED_REPORTS = [
         ],
     },
     {
+        "id": "lucy-translate",
+        "name": "Lucy Translate (ARS channels)",
+        "creator": "Megan & Claude",
+        "emoji": "🇺🇸",
+        # Amber = ongoing self-running job, like lucy-broadcast.
+        "color": "#F59E0B",
+        "category": "📲 Ops",
+        "assignees": ["Lucy 3"],
+        "description": "Someone posts in Spanish in #ars-team-announcements or #ars-team-random — Lucy replies in the thread with it in English.",
+        "breakdown": (
+            "WHAT IT DOES\n"
+            "**•** Checks **#ars-team-announcements** and **#ars-team-random** "
+            "**every minute, 24/7**.\n"
+            "**•** Every new post in Spanish gets a reply **in its thread** "
+            "from Lucy: 🇺🇸 *In English:* + the translation.\n"
+            "**•** Posts already in English get nothing.\n"
+            "**•** Workflow posts (the daily EOD retention form) are skipped.\n"
+            "**•** Fix the post later and Lucy fixes her reply — never a "
+            "second one.\n"
+            "**•** Nobody gets pinged twice: @names and @channel in the post "
+            "are plain text in Lucy's reply.\n\n"
+            "TO ADD A CHANNEL\n"
+            "Invite **Lucy Reporting** to it, then add its ID to "
+            "`automations/lucy_translate/config.py`. Posts already there are "
+            "skipped; new ones get translated.\n\n"
+            "WHEN IT RUNS\n"
+            "**Continuously, every minute.** A quiet card means no new Spanish "
+            "posts."
+        ),
+        "assignee_note": "Runs unattended on Lucy 3 as a LaunchAgent.",
+        "self_scheduled": True,
+        "hide_schedule": True,
+        "schedule": {
+            "frequency": "daily",
+            "time": "12:00 AM",
+            "time_label": "24/7",
+            "estimated_minutes": 1,
+        },
+        # Per-machine dedupe state + Lucy 3's Claude key.
+        "run_machine": "Lucy 3",
+        "run_rerun_id": "lucy_translate",
+        "checklist": [],
+        "post_run": {
+            "message_success": "✅ Checked the ARS channels. Any new Spanish post has its English reply.",
+            "message_failed": "❌ Check failed. See the log above — the 1-minute job keeps running regardless.",
+        },
+        "actions": [
+            {
+                "label": "Check Now",
+                "icon": "▶",
+                "primary": True,
+                "help": "Checks both ARS channels right now instead of waiting for the next minute.",
+                "module": "automations.lucy_translate.run",
+                "args_fn": (lambda: []),
+            },
+        ],
+    },
+    {
         "id": "recruiting",
         # LAST STEP = the Focus Report Fixer (Mondays 18:00, Lucy 4): a gate
         # behind the fill, not a card of its own (Eve 2026-10-19).
