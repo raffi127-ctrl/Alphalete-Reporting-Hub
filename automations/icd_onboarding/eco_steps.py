@@ -257,11 +257,49 @@ def appstream_here(log=print):
         from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
-        browser, ctx, page = RP._connect(p, background=True, url=RP.AS_BASE)
-        if page is None:
+        # ATTACH, AND CHECK THE ATTACH SURVIVED ITSELF.
+        #
+        # The failure this step keeps hitting reports, at its very FIRST call:
+        #
+        #     page closed=True; context pages=0; browser connected=False
+        #
+        # `browser connected=False` is the whole CDP connection gone, not a
+        # dead page -- so it is not the renderer, and it is not any of the
+        # eleven things already ruled out, every one of which leaves the
+        # browser connected.
+        #
+        # THERE IS PRIOR ART ON THIS EXACT MAC. `_trim_tabs` exists because on
+        # 2026-11-30 `connect_over_cdp` there "hung 180s nine times -- 'ws
+        # connected', then nothing -- and every crash quit Chrome". That is
+        # this, one symptom further on: the socket is accepted and then drops.
+        # The probes miss it because they attach once and ask immediately; a
+        # step attaches and then works for minutes.
+        #
+        # So a dropped attach is RETRIED ONCE rather than failing the step.
+        # Not a guess about why the socket drops -- a bounded answer to a
+        # documented flakiness, and it says when it happens so the frequency
+        # is visible instead of showing up as "the step is broken".
+        browser = ctx = page = None
+        for attempt in (1, 2):
+            browser, ctx, page = RP._connect(p, background=True, url=RP.AS_BASE)
+            if page is None:
+                raise RuntimeError(
+                    "Lucy's Chrome would not open, so ApplicantStream was "
+                    "never read. Nothing was seeded.")
+            try:
+                alive = bool(browser.is_connected()) and not page.is_closed()
+            except Exception:           # noqa: BLE001 -- unreadable is dead
+                alive = False
+            if alive:
+                break
+            if attempt == 1:
+                log("  the attach to Lucy's Chrome dropped as soon as it was "
+                    "made -- connecting once more")
+        else:
             raise RuntimeError(
-                "Lucy's Chrome would not open, so ApplicantStream was never "
-                "read. Nothing was seeded.")
+                "the attach to Lucy's Chrome dropped twice in a row as soon "
+                "as it was made. Chrome is answering on its port; it is the "
+                "CDP connection that will not hold. Nothing was read.")
         app = ApplicantStream(headless=True)
         app.page = page
         # WHY THE PAGE WENT, FROM THE PAGE ITSELF.

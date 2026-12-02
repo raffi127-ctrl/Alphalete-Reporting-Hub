@@ -96,3 +96,60 @@ class TheWalkPicksItUp(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ADroppedAttachIsRetriedOnce(unittest.TestCase):
+    """The step's own first call reports `browser connected=False contexts=0`
+    -- the whole CDP connection gone, not a dead page. That rules out the
+    renderer and all eleven earlier explanations, every one of which leaves
+    the browser connected.
+
+    Prior art on this exact Mac: `_trim_tabs` exists because on 2026-11-30
+    `connect_over_cdp` there "hung 180s nine times -- 'ws connected', then
+    nothing". The probes miss it because they attach and ask immediately; a
+    step attaches and then works for minutes.
+    """
+
+    def _conn(self, *alive):
+        """A `_connect` that hands back browsers with the given liveness."""
+        calls = []
+
+        def fake(p, background, url=None, guard=None):
+            i = len(calls)
+            calls.append(True)
+            ok = alive[i] if i < len(alive) else False
+            browser = mock.MagicMock()
+            browser.is_connected.return_value = ok
+            page = mock.MagicMock()
+            page.is_closed.return_value = not ok
+            page.locator.return_value.count.return_value = 1
+            return browser, mock.MagicMock(), page
+        return fake, calls
+
+    def _run(self, fake):
+        from automations.icd_alerts import resume_push as RP
+        from automations.applicant_tracker import applicantstream as AS
+        with mock.patch.object(RP, "_connect", fake), \
+             mock.patch.object(AS.ApplicantStream, "_capture_token",
+                               lambda self: None):
+            with ES.appstream_here(log=lambda *a: None) as app:
+                return app
+
+    def test_a_good_attach_is_used_as_is(self):
+        fake, calls = self._conn(True)
+        self._run(fake)
+        self.assertEqual(1, len(calls), "it must not reconnect needlessly")
+
+    def test_one_that_drops_is_made_again(self):
+        fake, calls = self._conn(False, True)
+        self._run(fake)
+        self.assertEqual(2, len(calls))
+
+    def test_two_in_a_row_is_said_plainly_and_nothing_is_read(self):
+        fake, calls = self._conn(False, False)
+        with self.assertRaises(RuntimeError) as got:
+            self._run(fake)
+        said = str(got.exception)
+        self.assertIn("dropped twice", said)
+        self.assertIn("Nothing was read", said)
+        self.assertEqual(2, len(calls), "it must not retry for ever")
