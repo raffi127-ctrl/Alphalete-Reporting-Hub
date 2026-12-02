@@ -206,11 +206,16 @@ def products(kind: str, notes: str) -> Tuple[Dict[str, int], List[str]]:
     """({metric: qty}, [unknown product words])."""
     out: Dict[str, int] = {}
     unknown: List[str] = []
-    for part in re.split(r"[,/&+]| and ", _clean(kind).lower()):
-        part = part.strip()
+    # The campaign is not a product: 'Spectrum - INT' is an internet sale
+    # (form row 335, 2026-12-02).
+    text = re.sub(r"\b(?:spectrum|at&t|att)\b", " ", _clean(kind).lower())
+    for part in re.split(r"[,/&+]| and | - ", text):
+        part = part.strip(" -")
         if not part:
             continue
         metric = next((m for word, m in PRODUCTS if word in part), None)
+        if metric is None and re.search(r"\bint\b", part):
+            metric = "Int"
         if metric is None:
             unknown.append(part)
             continue
@@ -274,6 +279,12 @@ def quantities(text: str, ticked: Dict[str, int], vague: bool = False
             # 'NL wearable - 2': read, but moves nothing -- see NOT_A_SALE.
             covered.add(metric or "NL")
             continue
+        if not nums and metric in ("Int", "Int Up", "DTV") and re.fullmatch(
+                r"(?:new\s+)?(?:int\w*|fiber|dtv|directv|upg\w*(?:\s+int\w*)?)",
+                part.strip(" -")):
+            # 'New internet' with no number is one -- internet/DTV are one per
+            # sale; lines with no count stay unread (form row 335, 2026-12-02).
+            nums = ["1"]
         if metric is None or len(nums) != 1:
             return {}, "quantity %r: cannot read %r" % (raw, part.strip())
         covered.add(metric)
