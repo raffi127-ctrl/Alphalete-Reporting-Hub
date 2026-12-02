@@ -474,11 +474,18 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # waits for its turn rather than racing it, and SAYS SO instead of
             # returning a browser error that reads like a broken step.
             if EJ.board_lock_held():
+                # SAY WHICH JOB, not which job it probably is. The resume
+                # push takes this same lock for its whole Indeed walk since
+                # 2026-12-02, so the old wording named the board pass for
+                # refusals the board pass had nothing to do with.
+                try:
+                    who = EJ.lock_owner() or "another job"
+                except Exception:   # noqa: BLE001 -- older copy
+                    who = "another job"
                 res = {"status": "error", "busy": True,
-                       "error": "this box is running its scheduled board pass "
-                                "right now -- both would drive the same Chrome "
-                                "and close each other's page. Ask again in a "
-                                "few minutes."}
+                       "error": "%s has this box's Chrome right now -- both "
+                                "would drive it and close each other's page. "
+                                "Ask again in a few minutes." % who}
                 # NOT an early return. Every other answer picks up its mode
                 # and its release at the single exit below, and this one
                 # skipped both -- so the one answer that says "ask again

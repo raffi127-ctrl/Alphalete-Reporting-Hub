@@ -1194,7 +1194,10 @@ def _take_chrome_lock() -> bool:
     """
     try:
         from automations.icd_onboarding import eco_job as EJ
-        EJ.take_board_lock()
+        # NAMED. Its walk is minutes long, and a board pass refused in that
+        # window used to be told "the scheduled board pass is running", which
+        # was not true of it.
+        EJ.take_board_lock(owner="the resume push, walking Indeed")
         return True
     except Exception:  # noqa: BLE001 -- not an ECO box, or an older copy
         return False

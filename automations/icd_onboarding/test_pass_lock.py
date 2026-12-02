@@ -15,6 +15,7 @@ whichever connects second closes the first one's page.
 from __future__ import annotations
 
 import datetime as dt
+import os
 import pathlib
 import shutil
 import tempfile
@@ -54,7 +55,10 @@ class TheOnDemandPassWaitsItsTurn(unittest.TestCase):
         with mock.patch("subprocess.run", side_effect=self.fake_run):
             res = OJ.work(_job(), "raf", log=lambda *a: None)
         self.assertTrue(res.get("busy"))
-        self.assertIn("same Chrome", res["error"])
+        self.assertIn("this box's Chrome", res["error"])
+        self.assertIn("onboarding board", res["error"])
+        self.assertNotIn("-0 min", res["error"],
+                         "a lock taken a moment ago is 0 minutes old, not -0")
         self.assertEqual(self.ran, [])
 
     def test_it_runs_and_takes_the_lock_while_the_subprocess_works(self):
@@ -191,3 +195,58 @@ class EveryExitIsStamped(unittest.TestCase):
         bad = [l.strip() for l in src.splitlines()
                if l.strip().startswith("return ") and "_stamp(" not in l]
         self.assertEqual([], bad, "every exit goes through _stamp: %s" % bad)
+
+
+class TheRefusalNamesTheJobThatHasIt(unittest.TestCase):
+    """This lock began as the board pass's own, so a refusal could safely say
+    "this box is running its scheduled board pass". Then the resume push took
+    the same lock -- rightly, it drives the same Chrome -- and its Indeed walk
+    is minutes long. Six on-demand passes in half an hour were then refused
+    with a reason that may have been true of none of them, and nothing here
+    could tell ([[feedback_busy_is_not_frozen]])."""
+
+    def setUp(self):
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        p = mock.patch.object(EJ, "_app_dir", return_value=d)
+        p.start()
+        self.addCleanup(p.stop)
+        EJ.switch_on("t", steps=["ownerville"])
+
+    def test_nobody_holding_it_has_no_owner(self):
+        self.assertEqual("", EJ.lock_owner())
+
+    def test_the_push_is_named_as_the_push(self):
+        from automations.icd_alerts import resume_push as RP
+        RP._take_chrome_lock()
+        said = EJ.lock_owner()
+        self.assertIn("resume push", said)
+        self.assertIn("min in", said, "how long it has had it, too")
+
+    def test_the_board_is_named_as_the_board(self):
+        EJ.take_board_lock()
+        self.assertIn("onboarding board", EJ.lock_owner())
+
+    def test_a_lock_from_before_owners_existed_does_not_guess(self):
+        import time
+        EJ.lock_path().write_text("%.0f %d" % (time.time(), os.getpid()),
+                                  encoding="utf-8")
+        said = EJ.lock_owner()
+        self.assertIn("did not say which", said)
+
+    def test_the_refusal_quotes_it(self):
+        from automations.icd_alerts import resume_push as RP
+        RP._take_chrome_lock()
+        res = OJ.work(_job(), "raf", log=lambda *a: None)
+        self.assertTrue(res.get("busy"))
+        self.assertIn("resume push", res["error"])
+        self.assertNotIn("scheduled board pass", res["error"],
+                         "it must not name the board pass for a push's lock")
+
+    def test_the_liveness_check_still_works_with_an_owner_appended(self):
+        import time
+        EJ.lock_path().write_text("%.0f 999999 the resume push\n" % time.time(),
+                                  encoding="utf-8")
+        with mock.patch.object(EJ, "_pid_alive", return_value=False):
+            self.assertFalse(EJ.board_lock_held())
+            self.assertEqual("", EJ.lock_owner())

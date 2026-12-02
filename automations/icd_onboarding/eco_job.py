@@ -221,16 +221,57 @@ def _pid_alive(pid: int) -> bool:
         return True
 
 
-def _take_lock(pid: Optional[int] = None) -> None:
+def _take_lock(pid: Optional[int] = None, owner: str = "") -> None:
     """Mark a pass as running. `pid` is the process doing it -- the detached
     board pass for the scheduled one, this process for the on-demand one --
-    so `_lock_held` can tell a finished pass from a running one."""
+    so `_lock_held` can tell a finished pass from a running one.
+
+    `owner` is WHO holds it, in words, and it stopped being optional on
+    2026-12-02. This lock started out as the board pass's own, so every
+    refusal could safely say "this box is running its scheduled board pass".
+    Then the resume push took the same lock -- rightly, it drives the same
+    Chrome -- and its Indeed walk is minutes long, so that sentence started
+    naming the wrong job. Six on-demand passes in half an hour were refused
+    with a reason that may not have been true of any of them, and there was
+    no way to tell from here.
+    """
     p = lock_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     body = "%.0f" % time.time()
     if pid is None:
         pid = _last_pid[-1] if _last_pid else os.getpid()
-    p.write_text("%s %d" % (body, int(pid)), encoding="utf-8")
+    line = "%s %d" % (body, int(pid))
+    owner = " ".join(str(owner or "").split())
+    if owner:
+        line += " %s" % owner
+    p.write_text(line + "\n", encoding="utf-8")
+
+
+def lock_owner() -> str:
+    """Who holds the Chrome lock, in words, and how long they have had it.
+
+    "" when nobody does. A lock written before owners existed says so rather
+    than guessing, because the whole point is to stop asserting which job it
+    is ([[feedback_busy_is_not_frozen]]: prove it before saying it).
+    """
+    if not _lock_held():
+        return ""
+    try:
+        parts = lock_path().read_text(encoding="utf-8").split()
+    except Exception:       # noqa: BLE001
+        return ""
+    if not parts:
+        return ""
+    who = " ".join(parts[2:]) if len(parts) > 2 else "a job that did not say which"
+    try:
+        # CLAMPED AT ZERO. The timestamp is written with "%.0f", so a lock
+        # taken a moment ago can read a hair in the future and print
+        # "(-0 min in)", which looks like a bug in the thing you are reading
+        # about.
+        mins = max(0.0, (time.time() - float(parts[0])) / 60.0)
+        return "%s (%.0f min in)" % (who, mins)
+    except Exception:       # noqa: BLE001
+        return who
 
 
 def _drop_lock() -> None:
@@ -250,8 +291,8 @@ def board_lock_held(now: Optional[float] = None) -> bool:
     return _lock_held(now)
 
 
-def take_board_lock() -> None:
-    _take_lock(os.getpid())
+def take_board_lock(owner: str = "the onboarding board") -> None:
+    _take_lock(os.getpid(), owner=owner)
 
 
 def drop_board_lock() -> None:
@@ -392,7 +433,7 @@ def maybe_run(log=print, now: Optional[dt.datetime] = None) -> bool:
             return False
         state["no_shows_day"] = now.date().isoformat()
         _save(state)
-        _take_lock()
+        _take_lock(owner="the scheduled no-shows walk")
         log("onboarding: no-shows walk started in the background")
         return True
 
@@ -408,7 +449,7 @@ def maybe_run(log=print, now: Optional[dt.datetime] = None) -> bool:
         return False
     state["board"] = time.time()
     _save(state)
-    _take_lock()
+    _take_lock(owner="the scheduled board pass")
     log("onboarding board started in the background")
     return True
 
