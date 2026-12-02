@@ -1015,6 +1015,12 @@ def upload_on_page(page, name: str, photo: Path | None, *,
     modal = page.locator(".modal:visible, [role='dialog']:visible").filter(
         has_text="Set Status").first
     modal.wait_for(state="visible", timeout=20000)
+    # THE WINDOW MUST BE THIS REP'S (2026-12-02, Jeny Madrid Pineda): Jonathan
+    # Gomez's headshot ended up on her profile while her own correct headshot
+    # never landed. Whatever window is open gets the file and the Save, so it
+    # is read by its own title -- "<OV name> - Set Status" -- before anything
+    # goes in.
+    _require_own_window(modal, matched or name)
 
     # UPLOAD DOCUMENTS section — expand if collapsed (the Photo row's
     # Upload link is hidden until the section opens).
@@ -1027,6 +1033,13 @@ def upload_on_page(page, name: str, photo: Path | None, *,
     # Upload via the file chooser — never the OS dialog. An <input
     # type=file> in the row is the most direct path; fall back to the
     # chooser event when the input is script-driven.
+    # A Photo row that ALREADY says "Uploaded" while the table's pill said it
+    # wasn't is a window carrying someone else's upload: the "Uploaded" wait
+    # below would pass on it at once and Save would keep their file.
+    if not (replace and pill == "uploaded") and _row_says_uploaded(photo_row):
+        raise OVUploadError(
+            f"{name}: the Photo row already shows Uploaded before anything was "
+            "sent -- not this rep's upload; stopped")
     send = plain_named(photo)
     try:
         file_input = photo_row.locator("input[type='file']")
@@ -1060,10 +1073,88 @@ def upload_on_page(page, name: str, photo: Path | None, *,
     row2, _, _ = find_rep(page, name, verbose=False, rqst=rqst,
                           campaigns=[campaign], employee_id=employee_id)
     verified = row2 is not None and _photo_pill(row2) == "uploaded"
+    # A GREEN PILL IS NOT THE RIGHT PHOTO (2026-12-02): Jeny's pill went green
+    # with Jonathan's headshot behind it. Read back the photo now on the
+    # profile and compare it, byte for byte, with the file sent.
+    same = None
+    if row2 is not None:
+        try:
+            same = photo_matches(page, row2, matched or name, photo)
+        except Exception as e:                              # noqa: BLE001
+            print(f"  {name}: photo read-back failed ({type(e).__name__})")
+    if same is False:
+        return {"status": "wrong_photo", "name": name, "campaign": campaign,
+                **extra}
     return {"status": "uploaded", "name": name, "campaign": campaign,
-            "verified": verified, "replaced": bool(replace and
-                                                   pill == "uploaded"),
-            **extra}
+            "verified": bool(verified and same), "replaced": bool(
+                replace and pill == "uploaded"), **extra}
+
+
+def _require_own_window(modal, who: str, timeout_s: float = 15) -> None:
+    """Wait for the Set Status window to be titled for `who`; refuse if not."""
+    want = re.compile(r"\s+".join(map(re.escape, who.split())) + r"\s*-\s*Set Status",
+                      re.I)
+    end = time.time() + timeout_s
+    while time.time() < end:
+        try:
+            if want.search(" ".join((modal.inner_text() or "").split())):
+                return
+        except Exception:                                   # noqa: BLE001
+            pass
+        time.sleep(0.5)
+    raise OVUploadError(f"the Set Status window open is not {who}'s; stopped")
+
+
+def _row_says_uploaded(photo_row) -> bool:
+    try:
+        up = photo_row.get_by_text("Uploaded", exact=True)
+        return any(up.nth(i).is_visible() for i in range(up.count()))
+    except Exception:                                       # noqa: BLE001
+        return False
+
+
+_DIGEST_JS = """async (href) => {
+  const r = await fetch(href, {credentials: 'include'});
+  const b = await r.arrayBuffer();
+  const d = await crypto.subtle.digest('SHA-256', b);
+  return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join('');
+}"""
+
+
+def photo_matches(page, row, who: str, photo) -> bool | None:
+    """Open `who`'s Set Status read-only, fetch the Photo on their profile and
+    compare its SHA-256 with `photo`'s. True/False; None when it could not be
+    read (never a guess). Closes the window without saving."""
+    import hashlib
+    want = hashlib.sha256(Path(photo).read_bytes()).hexdigest()
+    _click_any(row, "Edit", page=page)
+    modal = page.locator(".modal:visible, [role='dialog']:visible").filter(
+        has_text="Set Status").first
+    modal.wait_for(state="visible", timeout=20000)
+    try:
+        _require_own_window(modal, who)
+        photo_row = modal.locator("tr").filter(
+            has_text=re.compile(r"\bPhoto\b", re.I)).first
+        if not photo_row.is_visible():
+            _click_any(modal, "UPLOAD DOCUMENTS", page=page)
+            photo_row.wait_for(state="visible", timeout=15000)
+        link = photo_row.get_by_text("Uploaded", exact=True).first
+        href = link.evaluate("a => a.href")
+        if not href:
+            return None
+        got = page.evaluate(_DIGEST_JS, href)
+        if got != want:
+            print(f"  {who}: the photo on the profile is NOT the one sent "
+                  f"({got[:12]} vs {want[:12]})")
+        return got == want
+    finally:
+        try:
+            modal.get_by_role("button", name="Close").last.click(timeout=5000)
+        except Exception:                                   # noqa: BLE001
+            try:
+                page.keyboard.press("Escape")
+            except Exception:                               # noqa: BLE001
+                pass
 
 
 def archived_headshot(name: str) -> Path | None:

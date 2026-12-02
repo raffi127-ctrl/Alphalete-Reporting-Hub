@@ -1,0 +1,87 @@
+"""The uploader proves the photo on the profile is the one it sent -- Jeny
+Madrid Pineda, 2026-12-02: Jonathan Gomez's headshot sat on her OwnerVille
+profile while the thread said hers was uploaded.
+
+Run:  PYTHONPATH=. .venv/bin/python -m unittest automations.headshots.test_right_photo
+"""
+from __future__ import annotations
+
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from automations.headshots import ov_upload as U
+
+
+class _Modal:
+    def __init__(self, text):
+        self.text = text
+
+    def inner_text(self):
+        return self.text
+
+
+class OwnWindow(unittest.TestCase):
+    def test_title_must_name_the_rep(self):
+        U._require_own_window(_Modal("Jeny Madrid Pineda - Set Status\n4B ..."),
+                              "Jeny Madrid Pineda", timeout_s=0.2)
+        with self.assertRaises(U.OVUploadError):
+            U._require_own_window(_Modal("Jonathan Gomez - Set Status"),
+                                  "Jeny Madrid Pineda", timeout_s=0.2)
+
+
+class StaleRow(unittest.TestCase):
+    def test_uploaded_before_sending_is_seen(self):
+        row = mock.MagicMock()
+        up = row.get_by_text.return_value
+        up.count.return_value = 1
+        up.nth.return_value.is_visible.return_value = True
+        self.assertTrue(U._row_says_uploaded(row))
+        up.nth.return_value.is_visible.return_value = False
+        self.assertFalse(U._row_says_uploaded(row))
+
+
+class ReadBack(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.photo = Path(self.tmp.name) / "Jeny Madrid - Headshot.png"
+        self.photo.write_bytes(b"jeny's headshot")
+        self.page = mock.MagicMock()
+        modal = self.page.locator.return_value.filter.return_value.first
+        modal.inner_text.return_value = "Jeny Madrid Pineda - Set Status"
+        row = modal.locator.return_value.filter.return_value.first
+        row.is_visible.return_value = True
+        row.get_by_text.return_value.first.evaluate.return_value = "https://x/doc"
+        mock.patch.object(U, "_click_any").start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_same_bytes_match(self):
+        self.page.evaluate.return_value = hashlib.sha256(
+            b"jeny's headshot").hexdigest()
+        self.assertTrue(U.photo_matches(self.page, mock.MagicMock(),
+                                        "Jeny Madrid Pineda", self.photo))
+
+    def test_someone_elses_photo_does_not(self):
+        self.page.evaluate.return_value = hashlib.sha256(
+            b"jonathan's headshot").hexdigest()
+        self.assertFalse(U.photo_matches(self.page, mock.MagicMock(),
+                                         "Jeny Madrid Pineda", self.photo))
+
+
+class ThreadNote(unittest.TestCase):
+    def test_wrong_photo_is_said_and_not_ticked(self):
+        from automations.headshots import config as C, run as R
+        with mock.patch.object(C, "OV_UPLOAD_ENABLED", True), \
+             mock.patch("automations.headshots.ov_upload.upload",
+                        return_value={"status": "wrong_photo", "name": "Jeny"}), \
+             mock.patch.object(R, "_tick_obcl") as tick, \
+             mock.patch("time.sleep"):
+            note = R._ov_upload_note("Jeny Madrid", Path("x.png"), {})
+        self.assertIn("NOT this headshot", note)
+        tick.assert_not_called()
+
+if __name__ == "__main__":
+    unittest.main()

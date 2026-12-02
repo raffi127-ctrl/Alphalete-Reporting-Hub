@@ -284,6 +284,10 @@ def _ov_upload_note(name: str, photo, act: dict, *,
             ok = "" if res.get("verified") else " (double-check it)"
             what = "photo replaced" if res.get("replaced") else "uploaded"
             return f"\nOwnerVille: {what} ✅{ok}{as_who}"
+        if res["status"] == "wrong_photo":
+            # Never tick the OBCL on it (2026-12-02, Jeny Madrid Pineda).
+            return ("\n:warning: OwnerVille: the photo now on their profile is "
+                    "NOT this headshot -- please check it and fix it by hand")
         if res["status"] in ("owner_submitted", "owner_submit_unknown"):
             return ("\n⚠ OwnerVille: not replaced (Owner Submitted) — swap "
                     "it by hand if needed")
