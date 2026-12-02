@@ -372,3 +372,60 @@ class EveryAnswerSaysWhichReleaseMadeIt(unittest.TestCase):
         src = inspect.getsource(arm.main)
         self.assertEqual(2, src.count('res.get("release")'),
                          "the probe and the pass both have to say it")
+
+
+class TheProbeSaysWhatATripToThatMacWouldFix(unittest.TestCase):
+    """Blue Ink and Contact Added both need a person AT the office's machine.
+    Walking over and only then finding out which file is missing is a wasted
+    trip, so the probe answers it from here."""
+
+    def _probe(self):
+        return OJ.work({"kind": "chrome_state", "mode": "dry", "payload": {}},
+                       "raf", log=lambda *a: None).get("setup") or {}
+
+    def test_it_reports_the_blue_ink_credential_as_a_yes_or_no(self):
+        from automations.icd_alerts import blueink_setup as BS
+        with mock.patch.object(BS, "have_login", return_value=False), \
+             mock.patch.object(BS, "have_key", return_value=False):
+            got = self._probe()
+        self.assertIs(False, got.get("blueink_login"))
+        self.assertIs(False, got.get("blueink_key"))
+
+    def test_it_reports_the_reception_address_and_whether_it_is_signed_in(self):
+        from automations.icd_alerts import onboarding_setup as OS
+        from automations.second_round_contacts import contacts as K
+        with mock.patch.object(OS, "reception_email", return_value="r@x.com"), \
+             mock.patch.object(K, "has_token", return_value=True):
+            got = self._probe()
+        self.assertEqual("r@x.com", got.get("reception_email"))
+        self.assertIs(True, got.get("contacts_token"))
+
+    def test_an_unset_address_is_never_reported_as_signed_in(self):
+        from automations.icd_alerts import onboarding_setup as OS
+        from automations.second_round_contacts import contacts as K
+        with mock.patch.object(OS, "reception_email", return_value=""), \
+             mock.patch.object(K, "has_token", return_value=True):
+            got = self._probe()
+        self.assertEqual("", got.get("reception_email"))
+        self.assertIs(False, got.get("contacts_token"),
+                      "no address means nothing to have a token for")
+
+    def test_it_carries_no_credential(self):
+        """It answers whether a file is there, never what is in it."""
+        import json
+        from automations.icd_alerts import blueink_setup as BS
+        with mock.patch.object(BS, "have_login", return_value=True), \
+             mock.patch.object(BS, "have_key", return_value=True):
+            got = self._probe()
+        blob = json.dumps(got).lower()
+        for leak in ("password", "secret", "apikey", "api_key", "token\":\"",
+                     "private"):
+            self.assertNotIn(leak, blob, "the probe is leaking %r" % leak)
+
+    def test_one_broken_lookup_leaves_the_rest_readable(self):
+        from automations.icd_alerts import blueink_setup as BS
+        with mock.patch.object(BS, "have_login",
+                               side_effect=OSError("unreadable")):
+            got = self._probe()
+        self.assertIn("cannot say", str(got.get("blueink")))
+        self.assertIn("reception_email", got)

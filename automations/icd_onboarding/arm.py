@@ -181,6 +181,15 @@ def main(argv=None) -> int:
               % (res.get("pass_running"),
                  ("  (%s min, pid %s)" % (res.get("pass_age_min"), res.get("pass_pid")))
                  if res.get("pass_running") else ""))
+        setup = res.get("setup")
+        if setup:
+            print("  still needs on that Mac:")
+            for k in ("blueink_login", "blueink_key", "reception_email",
+                      "google_oauth_client", "google_oauth_client_path",
+                      "contacts_token", "blueink"):
+                if k in setup:
+                    print("    %-22s %s" % (k, setup[k] if setup[k] != "" else
+                                            "(not set)"))
         att = res.get("attach")
         if att:
             print("  attach:")

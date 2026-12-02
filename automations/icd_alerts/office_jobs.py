@@ -145,6 +145,45 @@ def attach_probe() -> Dict:
     return out
 
 
+def setup_state() -> Dict:
+    """What this box still needs before its remaining board steps can run.
+
+    BOOLEANS AND ONE ADDRESS, never a credential. The point is to answer
+    "is a trip to that Mac going to fix this?" from here, because the two
+    steps left on Raf's box -- Blue Ink and Contact Added -- both need a
+    person AT the machine, and finding out WHICH files are missing after
+    walking over is a wasted trip.
+
+    Every lookup is its own try: an older copy of the agent, or a module that
+    does not ship, must leave the rest of the answer readable.
+    """
+    out: Dict = {}
+    try:
+        from automations.icd_alerts import blueink_setup as BS
+        out["blueink_login"] = bool(BS.have_login())
+        out["blueink_key"] = bool(BS.have_key())
+    except Exception as e:      # noqa: BLE001
+        out["blueink"] = "cannot say (%s)" % type(e).__name__
+    try:
+        from automations.icd_alerts import onboarding_setup as OS
+        out["reception_email"] = OS.reception_email() or ""
+    except Exception as e:      # noqa: BLE001
+        out["reception_email"] = "cannot say (%s)" % type(e).__name__
+    try:
+        from automations.fiber_owners_distro import contacts_write as CW
+        out["google_oauth_client"] = bool(CW.OAUTH_CLIENT_PATH.exists())
+        out["google_oauth_client_path"] = str(CW.OAUTH_CLIENT_PATH)
+    except Exception:           # noqa: BLE001 -- does not ship to every box
+        out["google_oauth_client"] = "not on this box"
+    try:
+        from automations.second_round_contacts import contacts as K
+        acct = out.get("reception_email") or ""
+        out["contacts_token"] = bool(acct and K.has_token(acct))
+    except Exception:           # noqa: BLE001
+        out["contacts_token"] = "cannot say"
+    return out
+
+
 def _stamp(res: Dict, live: bool) -> Dict:
     """The mode and the release on every answer, wherever it leaves `work`.
 
@@ -561,6 +600,12 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # Playwright can hold it.
             if (job.get("payload") or {}).get("attach"):
                 res["attach"] = attach_probe()
+            # WHAT A TRIP TO THIS MAC WOULD HAVE TO FIX. Booleans and the
+            # office's own reception address; never a credential.
+            try:
+                res["setup"] = setup_state()
+            except Exception:   # noqa: BLE001 -- never worth failing a probe
+                pass
             try:
                 from automations.icd_onboarding import eco_job as EJ
                 res["armed"] = sorted(EJ.armed_steps())
