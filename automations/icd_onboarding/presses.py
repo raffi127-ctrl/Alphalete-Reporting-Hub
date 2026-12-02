@@ -239,9 +239,8 @@ def _press(office_key: str, week_start: dt.date, *, column: str, what: str,
     if not askable:
         log("  %s: every name is on that cooldown — nothing to search for "
             "this pass" % what)
-        return F.apply(F.workbook_for(office_key), week_start, "ownerville",
-                       {}, dry_run=dry_run, log=log,
-                       office_key=office_key)
+        return F.apply_anywhere(office_key, week_start, "ownerville",
+                                {}, dry_run=dry_run, log=log)
     budget = OVC.SEARCH_BUDGET_S if budget_s is None else budget_s
     verdicts: Dict[str, Dict[str, object]] = {}
     failures: List = []
@@ -305,9 +304,14 @@ def _press(office_key: str, week_start: dt.date, *, column: str, what: str,
     if real:
         _alert(office_key, what, failures, log=log)
     # Ticked off what OWNERVILLE says, through the one place a tick is decided.
-    return F.apply(F.workbook_for(office_key), week_start, "ownerville",
-                   verdicts, dry_run=dry_run, log=log,
-                   office_key=office_key)
+    # `apply_anywhere`, NOT `apply(workbook_for(...))`. The second opens the
+    # board with gspread, which an office box has neither the module nor the
+    # credentials for: owner submit died on Raf's machine with "No module named
+    # 'automations.recruiting_report.fill'" AFTER it had already walked
+    # OwnerVille and decided who was ready (2026-12-01). On a Lucy this is the
+    # same gspread call it always was; on a box it is the relay.
+    return F.apply_anywhere(office_key, week_start, "ownerville",
+                            verdicts, dry_run=dry_run, log=log)
 
 
 def press_owner_submit(office_key: str, week_start: dt.date, *,

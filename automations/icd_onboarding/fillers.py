@@ -390,8 +390,12 @@ def alert(office_key: str, week_start, source: str,
         verdicts[str(who)] = {cols[0]: ALERT_PREFIX + said}
     if not verdicts:
         return 0
-    return apply(workbook_for(office_key), week_start, source, verdicts,
-                 dry_run=dry_run, log=log)
+    # THROUGH `apply_anywhere`. `apex_new_starts.eco_run` calls this on an
+    # office's own computer, where `workbook_for` opens the board with gspread
+    # -- a module that box does not have. Same shape as the owner-submit write
+    # fixed the same day (2026-12-01).
+    return apply_anywhere(office_key, week_start, source, verdicts,
+                          dry_run=dry_run, log=log)
 
 
 def tick(office_key: str, week_start, source: str, names: Iterable[str],
@@ -414,12 +418,17 @@ def tick(office_key: str, week_start, source: str, names: Iterable[str],
     verdicts = {str(n): {cols[0]: True} for n in names if str(n or "").strip()}
     if not verdicts:
         return 0
+    # THROUGH `apply_anywhere`, for the same reason `alert` does: the docstring
+    # above was written when "a machine that already has Google access" was the
+    # only machine this ran on, and `apex_new_starts.eco_run` now calls it on
+    # the office's own computer, which has neither gspread nor credentials
+    # (2026-12-01). The relay path answers 0 and SAYS why rather than raising.
     try:
-        book = workbook_for(office_key)
+        return apply_anywhere(office_key, week_start, source, verdicts,
+                              dry_run=dry_run, log=log)
     except RuntimeError as e:
         log("  board: %s" % e)
         return 0
-    return apply(book, week_start, source, verdicts, dry_run=dry_run, log=log)
 
 
 def mark_removed_anywhere(office_key: str, week_start, names, *,
