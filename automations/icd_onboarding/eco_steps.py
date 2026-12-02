@@ -381,12 +381,16 @@ def appstream_here(log=print):
             # here as different pids. Same pids means the browser lived
             # through it and only our context was taken, which points at a
             # Playwright teardown rather than at the process being killed.
+            # THE VERDICT FIRST, and the pid lists after it. Written the
+            # other way round the answer was the last thing in the sentence
+            # and the step's 400-character cap cut it off mid-list -- a
+            # measurement that reached the Hub with its conclusion removed.
             try:
                 now_pids = sorted(RP._lucy_pids())
-                state.append("chrome pids at the start %s, now %s%s"
-                             % (_pids_at_start, now_pids,
-                                " -- SAME CHROME" if now_pids == _pids_at_start
-                                else " -- CHROME WAS RESTARTED"))
+                state.insert(0, "SAME CHROME" if now_pids == _pids_at_start
+                             else "CHROME WAS RESTARTED")
+                state.append("chrome pids at the start %s, now %s"
+                             % (_pids_at_start, now_pids))
             except Exception:           # noqa: BLE001
                 pass
             raise RuntimeError(
@@ -1379,12 +1383,12 @@ def run_once(office_key: str, week_start: dt.date, *, dry_run: bool = True,
             # NOT an error row and NOT a zero: the source was never read.
             log("  %s: %s" % (name, str(e).strip()))
             if results is not None:
-                results[name] = {"skipped": str(e).strip()[:400]}
+                results[name] = {"skipped": str(e).strip()[:900]}
         except Exception as e:      # noqa: BLE001 -- said in full, never swallowed
             log("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
             if results is not None:
                 results[name] = {"error": "%s: %s" % (type(e).__name__,
-                                                      str(e).strip()[:400]),
+                                                      str(e).strip()[:900]),
                                  "trace": _trace()}
         return total
 
@@ -1467,13 +1471,13 @@ def main(argv=None) -> int:
             # The source is not on this machine, so the zero means nothing.
             # Reported as itself, never as "ok, 0 cells".
             print("  %s: %s" % (name, str(e).strip()))
-            report[name] = {"skipped": str(e).strip()[:400]}
+            report[name] = {"skipped": str(e).strip()[:900]}
         except Exception as e:      # noqa: BLE001
             print("  %s stopped: %s" % (name, str(e).strip() or type(e).__name__))
             import traceback as _tb
             _tb.print_exc()
             report[name] = {"error": "%s: %s"
-                            % (type(e).__name__, str(e).strip()[:400]),
+                            % (type(e).__name__, str(e).strip()[:900]),
                             "trace": _trace()}
         return 0
 
