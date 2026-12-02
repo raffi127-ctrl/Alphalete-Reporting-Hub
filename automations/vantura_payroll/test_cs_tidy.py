@@ -149,6 +149,28 @@ class Rates(unittest.TestCase):
         self.assertEqual(ws.wrote, ("E3:E5", [[T.RATE_HDR], [0.4], [0.75]]))
 
 
+class SoldUnder(unittest.TestCase):
+    def test_a_sale_under_another_login_counts_for_the_real_seller(self):
+        hdr = ["Rep", "DSI #", "Line Status", "Type", "Order Date", "Customer"]
+        vals = [hdr, ["Esme Login", "D1", "", "Port", "11/28/2026", "Charlie Sol"],
+                ["Esme Login", "D1", "", "Port", "11/28/2026", "Charlie Sol"],
+                ["Rocky New", "D2", "", "Port", "11/28/2026", "Amy Sal"],
+                ["Esme Login", "D3", "", "Port", "11/27/2026", "Other Person"]]
+        rules = [{"to": "Rocky New", "from": ["esme", "login"], "start": None, "end": None,
+                  "customer": ["charlie", "sol"], "date": None, "why": "t"},
+                 {"to": "Fern Sal", "from": ["rocky", "new"], "start": None, "end": None,
+                  "customer": ["amy", "sal"], "date": None, "why": "t"}]
+        moved = T.move_sold_under(vals, rules)
+        self.assertEqual([r[0] for r in moved[1:]], ["Rocky New", "Rocky New", "Fern Sal", "Esme Login"])
+        self.assertEqual(vals[1][0], "Esme Login")                    # the original is untouched
+        got = T.order_counts(moved, ["Rocky New", "Fern Sal"], WK.replace(day=29))
+        self.assertEqual(got, {"Rocky New": (1, 2), "Fern Sal": (1, 1)})
+
+    def test_no_rules_leaves_the_log_alone(self):
+        vals = [["Rep", "Customer", "Order Date"], ["A B", "C D", "11/1/2026"]]
+        self.assertIs(T.move_sold_under(vals, []), vals)
+
+
 class Payout(unittest.TestCase):
     def row(self, rep, sale="", desc="", cust="", amt="", com=""):
         r = [""] * 15

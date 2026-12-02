@@ -91,6 +91,28 @@ def _mdy(s):
         return None
 
 
+def move_sold_under(order_vals, rules) -> list:
+    """The order log with each line's Rep set to the rep it really belongs to,
+    by the same rules payroll and the 9am pictures follow (Payroll Transfers
+    rows + whole-login stretches). Carlos 12/2: Charles Solomon was Rocco's
+    sale under Esmeralda's login and has to count for Rocco here too."""
+    if not order_vals or not rules:
+        return order_vals
+    from automations.nds_metrics.rep_order_log import real_seller
+    hdr = [str(h).strip().lower() for h in order_vals[0]]
+    if not all(k in hdr for k in ("rep", "customer", "order date")):
+        return order_vals
+    ri, ci, di = hdr.index("rep"), hdr.index("customer"), hdr.index("order date")
+    out = [order_vals[0]]
+    for r in order_vals[1:]:
+        r = list(r) + [""] * (len(hdr) - len(r))
+        to = real_seller(rules, r[ri], _mdy(r[di]), r[ci]) if str(r[ri]).strip() else ""
+        if to:
+            r = r[:ri] + [to] + r[ri + 1:]
+        out.append(r)
+    return out
+
+
 def order_counts(order_vals, names, through: dt.date, aliases: dict = None,
                  order_col: str = "dsi #") -> dict:
     """{name: (orders, apps)} off an order log tab's values (NDS: 'DSI #';
@@ -542,7 +564,13 @@ def finish_cs(sh, ws, mat, week: dt.date, *, log) -> dict:
         names = [str(mat[i + 2 + k][0]).strip() for k in range(n)]
         if names:
             al = _alias_map(sh)
-            counts = order_counts(sh.worksheet("NDS Order Log").get_all_values(), names, week, al)
+            ol = sh.worksheet("NDS Order Log").get_all_values()
+            try:
+                from automations.nds_metrics.rep_order_log import sold_under_rules
+                ol = move_sold_under(ol, sold_under_rules(log=log))
+            except Exception as e:  # noqa: BLE001 -- counted by login instead, never a blocker
+                log(f"commission sheet: sold-under moves not applied to the order counts ({type(e).__name__}: {e})")
+            counts = order_counts(ol, names, week, al)
             bons = training_bonuses(sh.worksheet("Adjustments").get_all_values(), names, week, al)
             filled = {nm: (*counts[nm], bons[nm]) for nm in names}
         sh.batch_update({"requests": fs_requests(ws.id, panels)})
