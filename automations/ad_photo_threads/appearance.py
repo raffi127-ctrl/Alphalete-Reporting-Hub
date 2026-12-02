@@ -166,6 +166,18 @@ def _rules_hash() -> str:
     return h.hexdigest()[:10]
 
 
+def _globe_as_hat(item: str, reason: str) -> bool:
+    """The model keeps reading the blue-and-white AT&T globe of the official
+    background, right behind the head, as a striped hat or headwrap (Ludmila,
+    12/2, flagged twice after the rule said not to). A head-covering call
+    described in the globe's colours/stripes is dropped (Eve 12/2)."""
+    t = f"{item} {reason}".lower()
+    covering = any(w in t for w in ("hat", "headwrap", "head wrap", "cap", "beanie",
+                                     "turban", "scarf", "covered", "covering"))
+    globe = "blue" in t or "stripe" in t or "globe" in t or "at&t" in t
+    return covering and globe
+
+
 def check_shot(data: bytes, interviewer: str, file_id: str = "", client=None,
                use_cache: bool = True) -> dict:
     """{"found", "label_seen", "problems": [(item, reason)], "tile": PNG bytes}.
@@ -189,7 +201,8 @@ def check_shot(data: bytes, interviewer: str, file_id: str = "", client=None,
     raw = _ask(buf.getvalue(), small.size, interviewer, client)
     got = {"found": bool(raw.get("found")), "label_seen": raw.get("label_seen", ""),
            "problems": [(c.get("item", ""), c.get("reason", ""))
-                        for c in raw.get("checks") or [] if not c.get("ok", True)]}
+                        for c in raw.get("checks") or [] if not c.get("ok", True)
+                        and not _globe_as_hat(c.get("item", ""), c.get("reason", ""))]}
     tile = b""
     box = crop._box(raw, small.width, small.height) if got["found"] else None
     if box:

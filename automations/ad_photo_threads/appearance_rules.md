@@ -38,6 +38,10 @@ neat and polished, centred in the frame.
    by a hat or hood. Only flag a hat/hood/headwrap when it is CLEARLY one:
    hair that looks fine is fine. A headset, a headband, or the AT&T globe of
    the background showing behind the head is NOT a head covering.
+   The official background has a big blue-and-white striped AT&T globe that
+   often sits right behind the interviewer's head: it is the WALL, never a
+   hat, cap or headwrap. If what you see on the head is blue and white with
+   stripes, it is the globe: hair is OK.
 6. Background: ONLY one of the official virtual backgrounds shown (the AT&T
    globe offices, Box Energy, Highline Management Team or Verizon offices). NOT OK: any other virtual
    background (e.g. a generic living room or loft with no logo), or a real

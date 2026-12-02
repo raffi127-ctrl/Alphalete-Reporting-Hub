@@ -89,6 +89,14 @@ class ShotTests(unittest.TestCase):
         self.assertIn("official virtual backgrounds", appearance.rules())
 
 
+class GlobeTests(unittest.TestCase):
+    def test_globe_read_as_hat_is_dropped(self):
+        self.assertTrue(appearance._globe_as_hat(
+            "Hair", "Head covered by a blue and white striped hat or headwrap hiding the hair"))
+        self.assertFalse(appearance._globe_as_hat("Hair", "Wearing a black beanie"))
+        self.assertFalse(appearance._globe_as_hat("Lighting", "blue light on the face"))
+
+
 class RunTests(Base):
     def test_one_day_block_in_the_office_thread_with_all_tiles(self):
         r = rep(cand("A", "Candela", "F1"), cand("B", "Perla", "F2"), cand("C", "Ana", "F3"))
