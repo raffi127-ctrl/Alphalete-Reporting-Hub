@@ -397,6 +397,27 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             try:
                 from automations.icd_onboarding import eco_job as EJ
                 res["armed"] = sorted(EJ.armed_steps())
+                # THE LOCK, because "a pass is running" and "a pass is hung"
+                # look identical from the Hub: the pid is alive either way.
+                # Its AGE is what tells them apart, so the probe reports it
+                # rather than leaving somebody to guess from how many times
+                # they have been told the box is busy ([[feedback_busy_is_not_frozen]]).
+                res["pass_running"] = bool(EJ.board_lock_held())
+                try:
+                    raw = EJ.lock_path().read_text(encoding="utf-8").split()
+                    if raw:
+                        import time as _t
+                        res["pass_age_min"] = round((_t.time() - float(raw[0])) / 60, 1)
+                        if len(raw) > 1:
+                            res["pass_pid"] = int(raw[1])
+                except Exception:   # noqa: BLE001 -- no lock is not an error
+                    pass
+                try:
+                    res["last_log"] = [
+                        l.rstrip() for l in
+                        EJ.log_path().read_text(errors="replace").splitlines()[-6:]]
+                except Exception:   # noqa: BLE001
+                    pass
             except Exception:       # noqa: BLE001 -- not fatal to the probe
                 pass
         elif kind in ("zoho_signin", "social_check", "social_post"):

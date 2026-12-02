@@ -166,6 +166,12 @@ def main(argv=None) -> int:
         for u in (res.get("urls") or []):
             print("    - %s" % u)
         print("  steps armed     : %s" % (", ".join(res.get("armed") or []) or "none"))
+        print("  pass running    : %s%s"
+              % (res.get("pass_running"),
+                 ("  (%s min, pid %s)" % (res.get("pass_age_min"), res.get("pass_pid")))
+                 if res.get("pass_running") else ""))
+        for l in (res.get("last_log") or []):
+            print("    | %s" % l[:150])
         if res.get("error"):
             print("  error: %s" % res["error"])
             return 1
