@@ -24,7 +24,7 @@ Eve 2026-11-30: "como en todos los reportes de métricas, los días nuevos se
 agregan a la izquierda y a la derecha va quedando el histórico". So a new day =
 3 columns INSERTED in front of the newest day (history shifts right), with the
 newest day's look copied onto them: formats, sub-header text (CPN/SN/CS) and
-the % color rules. Lucy never restyles the tab -- whatever look Raf/Eve give
+the % color rules (only ever on the CPN columns). Lucy never restyles the tab -- whatever look Raf/Eve give
 the newest day is what tomorrow gets. A day already there (by the date in
 row 1, never by column letter) is just rewritten. Zips on his Line Up that
 aren't on the tracker are added at the bottom. Nothing in columns A/B is ever
@@ -208,44 +208,53 @@ def col_letter(c: int) -> str:
     return re.sub(r"\d+$", "", a1(0, c))
 
 
-def _covers(cf: dict, col: int) -> bool:
-    return any(g.get("startColumnIndex", 0) <= col < g.get("endColumnIndex", 10 ** 6)
-               for g in cf.get("ranges", []))
+def _cpn_format(existing: List[dict], kind: str) -> Optional[dict]:
+    """The look Eve gave a color (red/yellow/green), read off the old rule."""
+    for cf in existing:
+        f = "".join(v.get("userEnteredValue", "") for v in
+                    cf.get("booleanRule", {}).get("condition", {}).get("values", []))
+        f = f.replace(" ", "")
+        hit = {"red": "<0.01)" in f and ">=" not in f,
+               "yellow": ">=0.01," in f and "<0.015)" in f,
+               "green": ">=0.015)" in f}[kind]
+        if hit and cf.get("booleanRule", {}).get("format"):
+            return cf["booleanRule"]["format"]
+    return None
 
 
 def cf_requests(sheet_id: int, lay: dict, col: int, last_row0: int,
-                existing: List[dict]) -> List[dict]:
-    """Color rules for today's day. Rules already covering its % column
-    (Raf's/Eve's, or carried over by the format copy) are left exactly as
-    they are. If there are none, copy the rules of the previous day (now at
-    col+W) shifted onto today's columns; if that day has none either, add
-    the standard red/yellow/green."""
+                existing: List[dict], new: bool = False) -> List[dict]:
+    """Red/yellow/green on EVERY day's Current Penetration Rate column -- and
+    nowhere else (Eve 2026-12-02: SN and CS stay white, like 11/30).
+
+    Rebuilt every run. Why: inserting the new day's columns in front of a
+    rule makes Google Sheets STRETCH that rule over the new columns while its
+    $-anchored column stays on the oldest day -- by 12/2 one rule covered
+    C:I, coloring SN/CS red and every day by 11/30's %. So: drop every rule
+    that sits in the day columns, then add 3 rules whose ranges are just the
+    CPN columns, with a relative formula (each cell judged by its own %).
+    Eve's colors are kept (read off the old rules); standard ones if none."""
     from automations.fiber_zip_penetration import core
-    if any(_covers(cf, col) for cf in existing):
-        return []
-    src = range(col + W, col + 2 * W)
-    shift = {col_letter(c): col_letter(c - W) for c in src}
-    ref = re.compile(r"(?<![A-Za-z])(\$?)([A-Z]{1,3})(\$?\d+)")
+    cols = sorted(set([col] + [g + W for g in lay["groups"]] if new else lay["groups"]))
+    first = cols[0]
     out = []
-    for cf in existing:
-        rngs = cf.get("ranges", [])
-        if not rngs or not all(g.get("startColumnIndex", -1) in src
-                               and g.get("endColumnIndex", 10 ** 6) <= src.stop for g in rngs):
-            continue
-        rule = {k: v for k, v in cf.items() if k != "ranges"}
-        rule["ranges"] = [dict(g, startColumnIndex=g["startColumnIndex"] - W,
-                               endColumnIndex=g["endColumnIndex"] - W) for g in rngs]
-        cond = rule.get("booleanRule", {}).get("condition", {})
-        for v in cond.get("values", []):
-            if "userEnteredValue" in v:
-                v["userEnteredValue"] = ref.sub(
-                    lambda m: m.group(1) + shift.get(m.group(2), m.group(2)) + m.group(3),
-                    v["userEnteredValue"])
-        out.append({"addConditionalFormatRule": {"index": len(out), "rule": rule}})
-    if out:
-        return out
-    return core.cf_requests(sheet_id, {"header_row": lay["header_row"], "cols": {"pct": col}},
-                            last_row0, [])
+    for i in reversed(range(len(existing))):
+        rngs = existing[i].get("ranges", [])
+        if rngs and all(g.get("startColumnIndex", 0) >= first for g in rngs):
+            out.append({"deleteConditionalFormatRule": {"sheetId": sheet_id, "index": i}})
+    r1, r2 = lay["header_row"] + 1, last_row0 + 1
+    top = a1(r1, first)            # relative: Sheets shifts it per cell/range
+    rules = (("red", "=AND(ISNUMBER(%s),%s<0.01)" % (top, top), core.RED),
+             ("yellow", "=AND(ISNUMBER(%s),%s>=0.01,%s<0.015)" % (top, top, top), core.YELLOW),
+             ("green", "=AND(ISNUMBER(%s),%s>=0.015)" % (top, top), core.GREEN))
+    for n, (kind, formula, color) in enumerate(rules):
+        fmt = _cpn_format(existing, kind) or {"backgroundColor": color}
+        out.append({"addConditionalFormatRule": {"index": n, "rule": {
+            "ranges": [_rng(sheet_id, r1, r2, c, c + 1) for c in cols],
+            "booleanRule": {"condition": {"type": "CUSTOM_FORMULA",
+                                          "values": [{"userEnteredValue": formula}]},
+                            "format": fmt}}}})
+    return out
 
 
 def sort_request(sheet_id: int, lay: dict, col: int, last_row0: int,

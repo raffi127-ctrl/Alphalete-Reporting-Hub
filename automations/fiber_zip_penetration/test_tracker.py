@@ -74,26 +74,43 @@ class Tr(unittest.TestCase):
         cols = {q["addConditionalFormatRule"]["rule"]["ranges"][0]["startColumnIndex"] for q in r}
         self.assertEqual(cols, {2, 3})                    # gap colored by the row's rate
 
-    def test_cf_leaves_existing_rule_alone(self):
-        lay = T.layout(tab(["11/30/26"]))
-        raf = {"ranges": [{"startColumnIndex": 2, "endColumnIndex": 3}],
-               "booleanRule": {"condition": {"values": [{"userEnteredValue": "=C3<0.01"}]}}}
-        self.assertEqual(T.cf_requests(1, lay, 2, 6, [raf]), [])
+    def _stretched(self):
+        """What Sheets left on 12/2: one rule per color over C:I, anchored on $I."""
+        out = []
+        for f, red in (("=AND(ISNUMBER($I3),$I3<0.01)", 0.9),
+                       ("=AND(ISNUMBER($I3),$I3>=0.01,$I3<0.015)", 0.5),
+                       ("=AND(ISNUMBER($I3),$I3>=0.015)", 0.1)):
+            out.append({"ranges": [{"sheetId": 1, "startRowIndex": 2, "endRowIndex": 4,
+                                    "startColumnIndex": 2, "endColumnIndex": 9},
+                                   {"sheetId": 1, "startRowIndex": 5, "endRowIndex": 77,
+                                    "startColumnIndex": 2, "endColumnIndex": 9}],
+                        "booleanRule": {"condition": {"type": "CUSTOM_FORMULA", "values": [
+                            {"userEnteredValue": f}]},
+                            "format": {"backgroundColor": {"red": red}}}})
+        return out
 
-    def test_cf_copies_yesterdays_rules_shifted(self):
-        lay = T.layout(tab(["11/30/26"]))
-        y = {"ranges": [{"sheetId": 1, "startRowIndex": 2, "endRowIndex": 4,
-                         "startColumnIndex": 5, "endColumnIndex": 6},
-                        {"sheetId": 1, "startRowIndex": 5, "endRowIndex": 77,
-                         "startColumnIndex": 5, "endColumnIndex": 6}],
-             "booleanRule": {"condition": {"type": "CUSTOM_FORMULA", "values": [
-                 {"userEnteredValue": "=AND(ISNUMBER($F3),$F3<0.01)"}]}}}
-        r = T.cf_requests(1, lay, 2, 76, [y])
+    def test_cf_rebuilt_only_on_cpn_columns(self):
+        lay = T.layout(tab(["12/2/26", "12/1/26", "11/30/26"]))
+        old = self._stretched() + [{"ranges": [{"startColumnIndex": 0, "endColumnIndex": 1}]}]
+        r = T.cf_requests(1, lay, 2, 76, old)
+        dels = [q["deleteConditionalFormatRule"]["index"] for q in r if "deleteConditionalFormatRule" in q]
+        self.assertEqual(dels, [2, 1, 0])                 # col-A rule left alone
+        adds = [q["addConditionalFormatRule"]["rule"] for q in r if "addConditionalFormatRule" in q]
+        self.assertEqual(len(adds), 3)
+        for rule in adds:
+            self.assertEqual([(g["startColumnIndex"], g["endColumnIndex"]) for g in rule["ranges"]],
+                             [(2, 3), (5, 6), (8, 9)])     # C, F, I only -- never SN/CS
+        self.assertEqual(adds[0]["booleanRule"]["condition"]["values"][0]["userEnteredValue"],
+                         "=AND(ISNUMBER(C3),C3<0.01)")    # relative: each cell its own %
+        self.assertEqual([a["booleanRule"]["format"]["backgroundColor"]["red"] for a in adds],
+                         [0.9, 0.5, 0.1])                 # Eve's colors kept
+
+    def test_cf_new_day_counts_inserted_columns(self):
+        lay = T.layout(tab(["12/1/26", "11/30/26"]))       # before the insert
+        r = T.cf_requests(1, lay, 2, 76, [], new=True)
         rule = r[0]["addConditionalFormatRule"]["rule"]
-        self.assertEqual([g["startColumnIndex"] for g in rule["ranges"]], [2, 2])
-        self.assertEqual([g["startRowIndex"] for g in rule["ranges"]], [2, 5])
-        self.assertEqual(rule["booleanRule"]["condition"]["values"][0]["userEnteredValue"],
-                         "=AND(ISNUMBER($C3),$C3<0.01)")
+        self.assertEqual([g["startColumnIndex"] for g in rule["ranges"]], [2, 5, 8])
+        self.assertEqual(rule["booleanRule"]["format"]["backgroundColor"], C.RED)
 
     def test_insert_then_copy_look(self):
         r = T.insert_requests(1, 2, 77, [105, 105, 105])

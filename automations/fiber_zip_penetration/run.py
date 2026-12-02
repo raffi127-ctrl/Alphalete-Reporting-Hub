@@ -252,14 +252,14 @@ def fill_tracker(o: dict, data: dict, office: dict, today: dt.date, dry_run: boo
     meta = sh.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),conditionalFormats)"})
     existing = next((x.get("conditionalFormats", []) for x in meta["sheets"]
                      if x["properties"]["sheetId"] == ws.id), [])
-    reqs = tracker.cf_requests(ws.id, lay, s["col"], s["last_row"], existing)
+    reqs = tracker.cf_requests(ws.id, lay, s["col"], s["last_row"], existing, s["new"])
     srt = tracker.sort_request(ws.id, lay, s["col"], s["last_row"], need_cols)
     if srt is None:
         print("      !! zip rows aren't one solid block -- not sorted")
     if reqs or srt:
         sh.batch_update({"requests": reqs + ([srt] if srt else [])})
-    print("      wrote %d ranges%s" % (len(writes), ", %d color rules added" % len(reqs)
-                                       if reqs else ", color rules already there"))
+    print("      wrote %d ranges%s" % (len(writes), ", color rules rebuilt on the CPN columns (%d requests)" % len(reqs)
+                                       if reqs else ""))
     return True
 
 
