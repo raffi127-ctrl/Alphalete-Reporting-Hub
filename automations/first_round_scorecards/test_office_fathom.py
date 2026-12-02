@@ -7,6 +7,19 @@ import unittest
 
 from automations.first_round_scorecards import office_post as op
 
+
+# The tests need offices with and without a tag; since 12/02 nearly every
+# office has one, so pin the mechanism to Isaiah alone here.
+_REAL_LINKS = op.FATHOM_LINKS
+
+
+def setUpModule():
+    op.FATHOM_LINKS = {"Isaiah Revelle": "U05TRK2LV33"}
+
+
+def tearDownModule():
+    op.FATHOM_LINKS = _REAL_LINKS
+
 DAY = dt.date(2026, 12, 1)
 
 

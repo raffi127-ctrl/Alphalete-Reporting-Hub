@@ -77,6 +77,17 @@ When you confirm a new ID, add it here in the same commit.
 | Valeria Zavala | | U054BLVL94N | ⚠ two Valerias |
 | Valeria Tristan | Altura Marketing | U08A243AV9Q | valeriavtristan@gmail.com. Confirmed by Slack search + owner_rep_audit 2026-11-04 |
 | Jacob Dover | Rockstarworld (23607) | U08M5S3BVMF | ⚠ two accounts, both his: U08M5S3BVMF (jacobdover92@gmail.com, has posted) and U0C46UZJZKP (doverjacob94@gmail.com, the address our email lists use; no public posts). 2026-11-04 group DM went to both |
+| Drew Tepper | 1st Round office thread (Fathom tag) | U089H518M40 | drewtepp2735@gmail.com. Only Slack account under that name (search 2026-12-02) |
+| Jamis Garay | 1st Round office thread (Fathom tag) | U0AK99W6LR0 | jamisgaray18@gmail.com. Only Slack account under that name (search 2026-12-02) |
+| Ryan McSpadden | 1st Round office thread (Fathom tag) | U046QJGBT99 | rmcspadden95@gmail.com. Only Slack account under that name (search 2026-12-02) |
+| Salik Mallick | 1st Round office thread (Fathom tag) | U048NEC1S3Y | salikmallick6@gmail.com. Only Slack account under that name (search 2026-12-02) |
+| Christopher Williams | 1st Round office thread (Fathom tag) | U0BH0UFLKJ5 | kingslegacyconsultants@gmail.com. Only Slack account under that name (search 2026-12-02) |
+| JC Pascual | 1st Round office thread (Fathom tag) | U0BQ1AZNUNB | jpascual@elevaremanagementinc.com. Only Slack account under that name (search 2026-12-02) |
+| Joe (Joseph) Logan | 1st Round office thread (Fathom tag) | U0B5PM6MR5E | joseph@loganlegacygroup.com. Only Slack account under that name (search 2026-12-02) |
+| Nii Tagoe | 1st Round office thread (Fathom tag) | U0B7063T771 | niitagoe4@gmail.com, Slack name "Nii". Only Slack account under that name (search 2026-12-02) |
+| Jennifer Figueroa | 1st Round office thread (Fathom tag) | U08390TSW02 | jenniferfigueroa55@gmail.com. Only Slack account under that name (search 2026-12-02) |
+| Joshua Ghorbani | 1st Round office thread (Fathom tag) | U0C5X9CR9T9 | jhghorb@gmail.com. Only Slack account under that name (search 2026-12-02) |
+| Nicolas Lujan | 1st Round office thread (Fathom tag) | U0C3DDY4D2M | nicolaslujan17@icloud.com. Only Slack account under that name (search 2026-12-02) |
 
 ## Recruiting audit channels — one per AppStream account number
 

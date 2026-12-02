@@ -132,8 +132,50 @@ SAME_OFFICE = {"Raf Hidalgo 2nd funnel": "Rafael Hidalgo",
 # feedback with NO score, color or ranking; #ars-recruiting-numbers (the
 # summary + per-interview posts) and the board keep the scores.
 SHOW_SCORES = False
+# Eve 2026-12-02: every owner, not just Isaiah. IDs from resources/owner-slack-ids.md
+# or a one-account Slack user search. Left out until their ID is confirmed:
+# Blue Mendoza, Juan Botero, Ellen Dent, David Robinson (Dana Iverson's office),
+# Andre Burton, Mercy Ohiokhai.
 FATHOM_LINKS: Dict[str, str] = {
     "Isaiah Revelle": "U05TRK2LV33",
+    "Rafael Hidalgo": "U045Z8N0ZQC",
+    "Carlos Hidalgo": "U046G04P5LG",
+    "Colten Wright": "U047M3AAN0G",
+    "Cyrus Wade": "U06A1QA642X",
+    "Drew Tepper": "U089H518M40",
+    "Eveliz Wright": "U048WU3EUFJ",
+    "George Delgado": "U0C93NP6WJC",
+    "Haytham Nagi": "U0740MXJFFC",
+    "Jacob Dover": "U08M5S3BVMF",
+    "Jairo Ruiz": "U0BVCKR63CK",
+    "Jamis Garay": "U0AK99W6LR0",
+    "Max Amed": "U09SDDHGWQH",
+    "Rashad Reed": "U08LSELFTDW",
+    "Roshan Ahmad": "U066B1ZUT4J",
+    "Ryan McSpadden": "U046QJGBT99",
+    "Salik Mallick": "U048NEC1S3Y",
+    "Samuel Acay": "U0BV4FKFZ25",
+    "Christopher Williams": "U0BH0UFLKJ5",
+    "Cody Cannon": "U06JC024Y2U",
+    "JC Pascual": "U0BQ1AZNUNB",
+    "Joe Logan": "U0B5PM6MR5E",
+    "Steve McElwee": "U07UML6M3EY",
+    "Tre Mitchell": "U07TYS3V32A",
+    "Nii Tagoe": "U0B7063T771",
+    "Omar Mohammad": "U0C144X8SBD",
+    "Luke Baldwin": "U0B7HR6TVEE",
+    "Jennifer Figueroa": "U08390TSW02",
+    "Miguel Zaragoza": "U0BQLCVB2BW",
+    "Joshua Ghorbani": "U0C5X9CR9T9",
+    "Khalil Mansour": "U045F9JCPJT",
+    "Kash Rai": "U046XBPN0G2",
+    "Atef Choudhury": "U06E0GV0RNH",
+    "José Velazquez": "U07K1FNKRLY",
+    "Frank Matos": "U089GE0HG1H",
+    "Nicolas Lujan": "U0C3DDY4D2M",
+    "Hasan Salame": "U09DS6TJETF",
+    "Algemar Kennel": "U09MXMU76MB",
+    "Vincent Dodson": "U09K1SXDZK2",
 }
 LEDGER = Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards" / "posted.json"
 # ~30 threads + ~40 replies in one go: the first v2 sample (10/8) hit Slack's
