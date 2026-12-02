@@ -3,7 +3,7 @@
 This is the Hub-button entrypoint. It orchestrates the full pipeline:
 
   Monday:   full wipe -> scrape ALL days -> Tableau -> full cosmetic pass
-  Tue-Sun:  re-scrape yesterday + today -> incremental -> Tableau -> skip-unchanged
+  Tue-Sun:  scrape yesterday -> incremental -> Tableau -> skip-unchanged
   Both:     refresh tab colors + desktop notification on success/failure
 
 Why Monday is special: per Raf, each Monday the previous week is
@@ -130,7 +130,7 @@ def wipe_future_day_blocks(sh, today: "dt.date") -> int:
 def clear_incomplete_current_days(sh, today: "dt.date") -> int:
     """Clear current-week day-blocks for days that are NOT yet complete
     (date >= today), so the report only ever shows the fully-completed day
-    before. The mid-week scrape re-pulls yesterday+today (today is always a
+    before. The mid-week scrape used to re-pull yesterday+today (today is always a
     partial snapshot); this strips today's partial back out AFTER the fill so
     only the completed day before is shown (Megan 2026-06-27).
 
@@ -1697,7 +1697,8 @@ def main() -> int:
             return 1
         say("  Phase 3 done.")
 
-        # Strip today's partial data back out — the scrape re-pulls yesterday+today
+        # Strip today's partial data back out — the scrape used to re-pull yesterday+today
+        # (since 2026-12-02 it pulls yesterday only; this stays as a safety net)
         # but today is never complete, so only the fully-completed day before should
         # show (Megan 2026-06-27). Date-aware + after the fill so the scrape can't
         # re-add it. No-op on Monday (current block still shows last week).

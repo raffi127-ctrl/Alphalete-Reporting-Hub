@@ -170,15 +170,29 @@ def _pull(office_name: str, extras: list, target):
         return rows, extra_totals, target
 
     if extras:
-        target, pulled = pull_offices_knocks([office_name] + extras, target)
+        # A FINISHED day's extras already in the cache are not pulled again
+        # (lucy-cleanup, 2026-12-02): this branch used to re-impersonate Chan
+        # inside every scraping office's session -- the same frozen day, once
+        # per office, on top of the one pull that filled the file. Today is
+        # still moving, so a hand-run for today always pulls fresh.
+        cached = _read_extra_cache(target) if target < central_today() else {}
+        have = [(n, cached[n]) for n in extras if cached.get(n)]
+        missing = [n for n in extras if not cached.get(n)]
+        if have:
+            print(f"[rashad_knocks] totals for {', '.join(n for n, _ in have)} "
+                  f"read from today's cache — not pulled again.", flush=True)
+        target, pulled = pull_offices_knocks([office_name] + missing, target)
         _, rows, err0 = pulled[0]
         if err0 is not None:
             raise err0
-        extra_totals = _fiber_totals(pulled[1:])
+        fresh = _fiber_totals(pulled[1:])
         # Warm the shared cache: an office that still scrapes pays for Chan
         # anyway, and every relay-backed office behind it now reads the file
         # instead of opening its own session.
-        _write_extra_cache(target, extra_totals)
+        _write_extra_cache(target, fresh)
+        got = dict(have + fresh)
+        extra_totals = [(n, got[n]) for n in extras
+                        if got.get(n) and COL_TOTAL_KNOCKS in got[n][0]]
     else:
         target, rows = pull_office_knocks(office_name, target)
         extra_totals = []

@@ -261,6 +261,35 @@ PERCENT_METRICS = {
 
 _global_retry_installed = False
 
+# Google Sheets calls this process made, printed once at exit (lucy-cleanup
+# step 39, 2026-12-02). With the per-wait lines from _say_waiting, a run log
+# shows how many reads a report makes and how long Google made it wait, which
+# says which report's reads to cut first. GET = read; anything else = write.
+_CALLS = {"reads": 0, "writes": 0}
+_calls_reported = False
+
+
+def _count_call(method) -> None:
+    global _calls_reported
+    try:
+        _CALLS["reads" if str(method).upper() == "GET" else "writes"] += 1
+        if not _calls_reported:
+            _calls_reported = True
+            import atexit
+            atexit.register(_report_calls)
+    except Exception:                                 # noqa: BLE001
+        pass
+
+
+def _report_calls() -> None:
+    """One stderr line at exit. stderr so stdout JSON callers are untouched."""
+    try:
+        if _CALLS["reads"] or _CALLS["writes"]:
+            print("📊 Google Sheets this run: {} reads, {} writes".format(
+                _CALLS["reads"], _CALLS["writes"]), file=sys.stderr, flush=True)
+    except Exception:                                 # noqa: BLE001
+        pass
+
 
 def _install_global_retry() -> None:
     """Wrap gspread's single HTTP chokepoint so EVERY Sheets call — reads,
@@ -285,6 +314,7 @@ def _install_global_retry() -> None:
         # with nobody due. READS only: a write that timed out may have landed,
         # and re-sending an append would add the row twice.
         import requests
+        _count_call(method)
         tries = 3 if str(method).upper() == "GET" else 1
         for i in range(tries):
             try:

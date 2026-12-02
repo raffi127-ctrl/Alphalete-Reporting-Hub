@@ -745,3 +745,73 @@ class SameOwnerTest(__import__("unittest").TestCase):
     def test_two_people_under_one_key_still_refuse(self):
         from automations.rashad_metrics.knocks_relay import same_owner
         self.assertFalse(same_owner("Joseph Delgado", "Joseph Logan"))
+
+
+class ScrapePathReusesTheCache(unittest.TestCase):
+    """An office that still scrapes no longer re-pulls Chan for a finished day
+    already in the cache (lucy-cleanup, 2026-12-02): on Lucy 4 every scraping
+    office used to impersonate him again for the same frozen day."""
+
+    ROWS = [{"Rep": "Ann", "Total Knocks": 30}]
+    CHAN = [{"Rep": "Chan", "Total Knocks": 12}]
+
+    def setUp(self):
+        import pathlib
+        import tempfile
+        from unittest import mock
+        from automations.rashad_metrics import knocks_run as KRUN
+        self.KRUN = KRUN
+        self._tmp = tempfile.TemporaryDirectory()
+        self.asked = []
+
+        def _fake_pull(names, target):
+            self.asked.append(list(names))
+            out = [(names[0], self.ROWS, None)]
+            out += [(n, self.CHAN, None) for n in names[1:]]
+            return target, out
+
+        self.patches = [
+            mock.patch.object(KRUN, "EXTRA_CACHE_DIR", pathlib.Path(self._tmp.name)),
+            mock.patch.object(KRUN.knocks_relay, "relayed_rows", return_value=None),
+            mock.patch.object(KRUN, "_office_key", return_value="ann"),
+            mock.patch.object(KRUN, "_log_day"),
+            mock.patch.object(KRUN, "pull_offices_knocks", side_effect=_fake_pull),
+            mock.patch.object(KRUN, "central_today", return_value=dt.date(2026, 12, 2)),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self._tmp.cleanup()
+
+    def test_cached_chan_is_not_pulled_again(self):
+        day = dt.date(2026, 12, 1)
+        self.KRUN._write_extra_cache(day, [("Chan Park", self.CHAN)])
+        rows, extra, target = self.KRUN._pull("Ann Office", ["Chan Park"], day)
+        self.assertEqual(self.asked, [["Ann Office"]])
+        self.assertEqual(rows, self.ROWS)
+        self.assertEqual(extra, [("Chan Park", self.CHAN)])
+        self.assertEqual(target, day)
+
+    def test_uncached_chan_is_pulled_in_the_same_session_and_saved(self):
+        day = dt.date(2026, 12, 1)
+        _, extra, _ = self.KRUN._pull("Ann Office", ["Chan Park"], day)
+        self.assertEqual(self.asked, [["Ann Office", "Chan Park"]])
+        self.assertEqual(extra, [("Chan Park", self.CHAN)])
+        self.assertEqual(self.KRUN._read_extra_cache(day), {"Chan Park": self.CHAN})
+
+    def test_today_is_always_pulled_fresh(self):
+        day = dt.date(2026, 12, 2)
+        self.KRUN._write_extra_cache(day, [("Chan Park", [{"Rep": "Chan", "Total Knocks": 1}])])
+        _, extra, _ = self.KRUN._pull("Ann Office", ["Chan Park"], day)
+        self.assertEqual(self.asked, [["Ann Office", "Chan Park"]])
+        self.assertEqual(extra, [("Chan Park", self.CHAN)])
+
+    def test_this_offices_own_failure_still_raises(self):
+        day = dt.date(2026, 12, 1)
+        self.KRUN.pull_offices_knocks.side_effect = (
+            lambda names, target: (target, [(names[0], [], RuntimeError("switch failed"))]))
+        with self.assertRaises(RuntimeError):
+            self.KRUN._pull("Ann Office", ["Chan Park"], day)

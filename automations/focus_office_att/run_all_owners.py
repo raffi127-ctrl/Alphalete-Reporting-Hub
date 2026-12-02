@@ -797,6 +797,12 @@ def _scrape_one_owner(page, ws, days: list[dt.date], rqst: str,
     }
 
 
+
+def daily_window_days(today: dt.date) -> list:
+    """The days a --daily-window run scrapes: yesterday only (lucy-cleanup,
+    2026-12-02). Today is incomplete and the report never shows it."""
+    return [today - dt.timedelta(days=1)]
+
 def main() -> int:
     # Pace Sheets calls under Google's quota — the per-owner design pass
     # is read-heavy; without this a full run 429-storms.
@@ -812,10 +818,10 @@ def main() -> int:
     ap.add_argument("--week-start", default=None,
                     help="Monday of week to scrape (YYYY-MM-DD); defaults to current week.")
     ap.add_argument("--daily-window", action="store_true",
-                    help="Re-scrape yesterday + today only (fast incremental "
-                         "path for mid-week daily runs). Yesterday is re-pulled "
-                         "because the prior run scraped it as a still-in-progress "
-                         "partial day — this run finalizes it now that it's done.")
+                    help="Scrape yesterday only (fast incremental path for "
+                         "mid-week daily runs): the day is complete, so its "
+                         "numbers are final. Today is not scraped; the report "
+                         "only shows completed days.")
     ap.add_argument("--backfill-lastweek", default=None, metavar="MONDAY",
                     help="Backfill the FROZEN 'LAST WEEK' block for the week "
                          "whose Monday is MONDAY (YYYY-MM-DD). Scrapes Fri/Sat/Sun "
@@ -863,12 +869,15 @@ def main() -> int:
         bf_monday = dt.datetime.strptime(args.backfill_lastweek, "%Y-%m-%d").date()
         days = [bf_monday + dt.timedelta(days=i) for i in (1, 2, 3, 4, 5, 6)]  # Tue–Sun
     elif args.daily_window:
-        # Mid-week fast path: re-scrape yesterday + today only. Yesterday
-        # is re-pulled because the prior run scraped it as a partial,
-        # still-in-progress day; now that it's complete its numbers are
-        # final. Today is scraped for an early read — the next run
-        # finalizes it. Days before yesterday don't change.
-        days = [today - dt.timedelta(days=1), today]
+        # Mid-week fast path: scrape YESTERDAY only, now complete and final.
+        # Days before it don't change. Today used to be scraped too "for an
+        # early read", but daily.py's clear_incomplete_current_days strips
+        # today's partial column straight back out after the fill (Megan
+        # 2026-06-27: only the completed day before shows), so that was two
+        # ownerville page loads per owner thrown away on Lucy 3, the busiest
+        # ownerville box (lucy-cleanup, 2026-12-02). The clear stays as a
+        # safety net.
+        days = daily_window_days(today)
     else:
         if args.week_start:
             monday = dt.datetime.strptime(args.week_start, "%Y-%m-%d").date()

@@ -14,10 +14,18 @@ finish the job by moving the last two holdouts as well. She said not to:
 These are cheap import-level assertions rather than behaviour tests on
 purpose: the failure mode they guard is a whole module being rewired to the
 relay, which shows up here long before any of its own tests notice.
+
+RAF'S PART WAS LIFTED, ONE REPORT AT A TIME (Megan 2026-12-01, lucy-cleanup
+3.8): Raf now has his own ECO machine (his MacBook) and said to use it. His
+knocks may come from his machine's relay row, but only through a report on
+RAF_RELAY_READERS below, each switched on separately by Megan (TK fill first,
+gap alerts last). gap_alerts stays pinned until its own switch. AO is
+unchanged: still Alphalete's own office, still read here.
 """
 from __future__ import annotations
 
 import ast
+import re
 import pathlib
 import unittest
 
@@ -72,6 +80,35 @@ class RafStaysOnOurMachines(unittest.TestCase):
             self.assertEqual(used, [], "%s reaches into the ICD relay (%s). "
                                        "Raf's boards come from OwnerVille, "
                                        "never the relay." % (rel, used))
+
+
+class RafsKnocksFromHisOwnMachineOnly(unittest.TestCase):
+    """The 2026-12-01 lift, kept narrow: a Raf report may read the relay only
+    if it is on this list, and only Raf's own row (never another office's)."""
+
+    # report file -> the relay functions it may call. Add a report here only
+    # when Megan switches it to Raf's machine (card step 3.8.4).
+    RAF_RELAY_READERS = {
+        "automations/alphalete_production/tk_fill.py": {"todays_rows"},
+    }
+
+    def test_tk_fill_reads_only_rafs_own_row(self):
+        from automations.alphalete_production import tk_fill as T
+        self.assertEqual((T.RELAY_KEY, T.RELAY_OWNER), ("raf", "Rafael Hidalgo"))
+
+    def test_listed_readers_call_only_their_listed_relay_functions(self):
+        for rel, allowed in self.RAF_RELAY_READERS.items():
+            text = (ROOT / rel).read_text()
+            called = set(re.findall(r"\bKR\.(\w+)\(", text))
+            self.assertTrue(called, "%s no longer reads the relay; take it "
+                                    "off RAF_RELAY_READERS" % rel)
+            self.assertEqual(called - allowed, set(),
+                             "%s reads more of the relay than it was cleared "
+                             "for (%s)" % (rel, sorted(called - allowed)))
+
+    def test_rafs_relay_switch_is_off_unless_turned_on(self):
+        src = (ROOT / "automations/alphalete_production/tk_fill.py").read_text()
+        self.assertIn('os.environ.get("TK_FILL_RELAY", "").strip() == "1"', src)
 
 
 class AOStaysOnOurMachines(unittest.TestCase):

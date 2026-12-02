@@ -6,6 +6,7 @@ nothing in the log: 30s+ quota waits inside the shared retry. Pinned here:
   * sheets_retry.call / open_sheet do the same
   * nothing goes to stdout (some callers print JSON there for a parent)
   * no wait, no line; a non-retryable error still raises at once
+  * each run ends with one line counting its Sheets reads and writes
 
   python -m automations.shared.test_sheets_wait_logged
 
@@ -114,6 +115,50 @@ class SharedRetry(unittest.TestCase):
             client, "id", sleeper=lambda s: None))
         self.assertEqual(got, "book")
         self.assertEqual(err.count("Google Sheets"), 1)
+
+
+class CallCount(unittest.TestCase):
+    """Each run ends with one line: how many Sheets reads and writes it made."""
+
+    def setUp(self):
+        self.calls = mock.patch.dict(fill._CALLS, {"reads": 0, "writes": 0})
+        self.calls.start()
+        self.reported = mock.patch.object(fill, "_calls_reported", True)
+        self.reported.start()
+
+    def tearDown(self):
+        self.reported.stop()
+        self.calls.stop()
+
+    def _wrapped(self):
+        import gspread.http_client as hc
+        def orig(self, method, *a, **k):         # a plain function: a Mock
+            return "ok"                            # looks already-wrapped
+        with mock.patch.object(hc.HTTPClient, "request", orig), \
+                mock.patch.object(fill, "_global_retry_installed", False):
+            fill._install_global_retry()
+            return hc.HTTPClient.request
+
+    def test_reads_and_writes_are_counted(self):
+        w = self._wrapped()
+        w(None, "get", "u")
+        w(None, "GET", "u")
+        w(None, "post", "u")
+        self.assertEqual(fill._CALLS, {"reads": 2, "writes": 1})
+        _, out, err = _capture(fill._report_calls)
+        self.assertEqual(out, "")
+        self.assertIn("Google Sheets this run: 2 reads, 1 writes", err)
+
+    def test_no_calls_no_line(self):
+        _, out, err = _capture(fill._report_calls)
+        self.assertEqual((out, err), ("", ""))
+
+    def test_the_exit_line_is_registered_once(self):
+        with mock.patch.object(fill, "_calls_reported", False), \
+                mock.patch("atexit.register") as reg:
+            fill._count_call("GET")
+            fill._count_call("POST")
+        self.assertEqual(reg.call_count, 1)
 
 
 if __name__ == "__main__":
