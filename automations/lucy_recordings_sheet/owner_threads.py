@@ -52,6 +52,12 @@ EXTRA_TAGS_UNTIL = {
 }
 
 
+# Owners whose scorecards go out the SAME NIGHT instead (day_post.py, 9:30 PM CT) -
+# no morning thread for them, so they don't get the same scorecards twice.
+# Raf 2026-12-01 "Yes please!" to same-night for Cody.
+NIGHT_POST_OWNERS = {"Cody Cannon"}
+
+
 def extra_tags(owner: str, today: dt.date) -> list:
     """Slack ids tagged next to the owner today."""
     return list(EXTRA_TAGS.get(owner, [])) + [
@@ -228,6 +234,9 @@ def post(client, owner_plan: dict, pdfs: dict, list_text, month_png: Path | None
     posted = 0
     for owner in sorted(owner_plan):
         if only and not (_words(only) <= _words(owner)):
+            continue
+        if owner in NIGHT_POST_OWNERS:
+            log("[owner threads] %s: gets the 9:30 PM same-day post instead - skipped" % owner)
             continue
         name, channel = channel_for(owner)
         if not channel:

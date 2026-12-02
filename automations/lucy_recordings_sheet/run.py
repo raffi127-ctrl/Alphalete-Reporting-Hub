@@ -1406,6 +1406,11 @@ def main(argv=None) -> int:
     ap.add_argument("--owner-threads-fix-day", metavar="YYYY-MM-DD",
                     help="with --owner-threads --owner-threads-only OWNER: rebuild that one "
                          "day's PDF and reply with it in today's thread (no new thread)")
+    ap.add_argument("--day-scores", nargs="?", const="live", metavar="TARGET",
+                    help="Raf 11/30: tonight's post with Cody's office's 2nd round scorecards "
+                         "of the day (--day, default today CT) in his channel, tagging Cody "
+                         "(+ Raf until 12/14). Pass a channel or user id to post there instead "
+                         "(test). Only this - no sheet, no email.")
     a = ap.parse_args(argv)
 
     export = load_bot_export(a.from_json)
@@ -1454,6 +1459,8 @@ def main(argv=None) -> int:
     if no_uid:
         log("%d recording(s) with no known uploader -> '%s'" % (no_uid, NO_OWNER))
 
+    if a.day_scores:
+        return _day_scores(a, kept_all, dropped, export, guesses)
     day = a.day or (dt.datetime.now(CT).date() - dt.timedelta(days=1)).isoformat()
     y_all = yesterday_rows(kept_all, dropped, export, guesses, day)
     y_rows = [r for r in y_all if in_yesterday_scope(r[2])]
@@ -1590,6 +1597,34 @@ def _owner_threads(a, kept_all, export, guesses, day, y_all, month_html, dry_run
     n = ot.post(_client(), owner_plan, pdfs, list_text, png, yday, export, today,
                 test_to=test_to, only=a.owner_threads_only or "", log=log)
     log("owner threads: %d posted%s" % (n, " (TEST to %s)" % test_to if test_to else ""))
+
+
+def _day_scores(a, kept_all, dropped, export, guesses) -> int:
+    """Raf 2026-11-30 - see day_post.py."""
+    from automations.lucy_recordings_sheet import day_post as dp
+    from automations.lucy_recordings_sheet import owner_threads as ot
+    day = dt.date.fromisoformat(a.day) if a.day else dt.datetime.now(CT).date()
+    rows = [r for r in yesterday_rows(kept_all, dropped, export, guesses, day.isoformat())
+            if dp.is_owner(r[2])]
+    owner_plan = dp.plan_day(kept_all, export, guesses, day)
+    log("day scores %s: %d recording(s), %d office(s) with counted ones" % (
+        day, len(rows), len(owner_plan)))
+    pdfs = ot.build_pdfs(owner_plan, export.get("names") or {}, day,
+                         run_bot) if owner_plan else {}
+    print(dp.message(day, rows))
+    if a.dry_run:
+        log("day scores: dry run - %d PDF(s) built, nothing posted" % len(pdfs))
+        return 0
+    target = dp.CHANNEL if a.day_scores == "live" else a.day_scores
+    if not target:
+        log("day scores NOT posted: day_post.CHANNEL is not set")
+        return 1
+    if not rows:
+        log("day scores: no recordings %s - nothing posted" % day)
+        return 0
+    from automations.shared.slack_metrics_post import _client
+    dp.post(_client(), target, day, rows, pdfs, log=log)
+    return 0
 
 
 def _send_org(month: str, totals: list, owner_rows: list, ssid: str, extra_html: str = "") -> int:

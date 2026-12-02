@@ -836,6 +836,29 @@
     "type": "not_configured"
    }
   },
+  "install_lucy_day_scores_agent": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "Install/refresh com.alphalete.lucy-day-scores on LUCY 1: 9:30 PM CT, Cody Cannon's office's LUCY 2nd round scorecards of the day in Cody's recruiting channel C0ATYN2L73R, tagging Cody (+ Raf until 2026-12-14) (Raf, Slack 2026-11-30). Same code as lucy_recordings_sheet with --day-scores; test: `lucy rerun lucy_recordings_sheet -- --day-scores --dry-run`. install_agent only rewrites and reloads the plist.",
+   "machine": "Lucy 1",
+   "display_name": "Install LUCY day scores agent (9:30 PM CT)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "lucy-day-scores"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   }
+  },
   "lucy_transcriber": {
    "on_scheduler": false,
    "_note": "Raf's ask (#lucy-projects 2026-11-21); Megan: a BOT, not a channel, like the 2nd round auditor. Reps DM the Lucy Pitch Auditor Slack app (code folder lucy_transcriber) (its own app, automations/lucy_transcriber/slack_app_manifest.json, Socket Mode) a pitch recording; it replies in the DM with a Rep/Customer transcript and DMs Raf a copy; replies under either copy are saved as feedback for Phase 2. The bot = com.alphalete.lucy-transcriber on LUCY 3, always on (KeepAlive; install_lucy_transcriber_agent). STAYS ON LUCY 3: that box holds the bot tokens (~/.config/recruiting-report/transcriber-bot-token + transcriber-app-token), state and saved feedback in output/lucy_transcriber/ -- two copies of the bot would answer every DM twice. Needs Apple silicon (mlx-whisper) and the Anthropic key -- Lucy 3 has both (its --doctor 2026-11-21); Lucy 4 has no Claude key, which is why it moved off Lucy 4 the same day. This entry is for hand checks only, posts nothing: `lucy rerun lucy_transcriber --doctor --fix --machine \"Lucy 3\"`.",

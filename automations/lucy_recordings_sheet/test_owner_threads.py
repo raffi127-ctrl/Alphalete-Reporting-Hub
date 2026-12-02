@@ -145,6 +145,13 @@ class Post(unittest.TestCase):
         self._post(c)
         self.assertNotIn("U0B9924FHCL", c.calls[1][1]["text"])
 
+    def test_cody_gets_no_morning_thread_night_post_instead(self):
+        self.plan = {"Cody Cannon": {"2026-11-16": [rec("U1", "2026-11-16T09:00:00")]}}
+        self.pdfs = {("Cody Cannon", "2026-11-16"): (self.pdf, 1)}
+        c = FakeClient()
+        self.assertEqual(self._post(c), 0)
+        self.assertEqual(c.calls, [])
+
     def test_live_never_posts_twice_a_day(self):
         self._post(FakeClient())
         c = FakeClient()
