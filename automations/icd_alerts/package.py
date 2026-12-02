@@ -423,6 +423,11 @@ AGENT_FILES = [
     # registered below. Found by Raf's box on 2026-12-01, one layer behind
     # `presses` itself.
     "automations/icd_onboarding/bg_status.py",
+    # The useful part of a failed run's output, for the on-demand pass's
+    # fallback when the subprocess dies before writing its report. Pure
+    # standard library. Its import sits in that fallback, so the top-level
+    # guard could not see it and the box found it instead (2026-12-01).
+    "automations/shared/log_excerpt.py",
     # READING APPLICANTSTREAM FROM THE OFFICE'S OWN COMPUTER, which the
     # seed and the no-shows walk both need. `eco_steps.appstream_here`
     # binds the DRIVER to the same Chrome the push already signs into
