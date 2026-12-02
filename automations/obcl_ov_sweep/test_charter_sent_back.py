@@ -160,5 +160,24 @@ class NoteIsNotGone(unittest.TestCase):
         self.assertTrue(sweep._gone("Failed BGC"))
 
 
+class TextLine(unittest.TestCase):
+    def test_caption_counts_charter_requests(self):
+        from automations.obcl_ov_sweep import snapshot as sn
+        made = [(sn.GROUPS[0], "Spectrum", 2, None), (sn.GROUPS[2], "Spectrum", 4, None)]
+        cap = sn.caption(made, campaigns=["Spectrum"], totals={"Spectrum": 6},
+                         charter_requests=4)
+        self.assertIn("🔴 4 reps have update requests from Charter", cap)
+        self.assertIn("🔴 1 rep has an update request from Charter",
+                      sn.caption(made, charter_requests=1))
+        self.assertNotIn("Charter", sn.caption(made))
+
+    def test_count_comes_from_the_red_final_statuses(self):
+        from automations.obcl_ov_sweep import snapshot as sn
+        recs = [{"Final Status": {"v": "Charter: Please provide proof of SSN."}},
+                {"Final Status": {"v": "Showed Up To CR"}},
+                {"Final Status": {"v": "charter: lower case too"}}]
+        self.assertEqual(2, sn.charter_requests(recs))
+
+
 if __name__ == "__main__":
     unittest.main()

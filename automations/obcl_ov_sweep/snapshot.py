@@ -511,7 +511,7 @@ def draw_set(recs: List[dict], week: str, stamp: str, clock: str,
 
 
 def caption(made, failures=(), alerted: bool = False,
-            campaigns=("AT&T",), totals=None) -> str:
+            campaigns=("AT&T",), totals=None, charter_requests: int = 0) -> str:
     """Megan 2026-11-30 — exactly this shape:
         OBCL update
         ✅ 11/20 owner submitted For Spectrum
@@ -541,6 +541,13 @@ def caption(made, failures=(), alerted: bool = False,
     out += [f"➡️ {n(GROUPS[1])} New Lucy Owner Submitted",
             f"⚠️ {n(GROUPS[2])}/{everyone} waiting on BG / still missing "
             f"checks"]
+    # CHARTER'S SEND-BACKS (Megan 2026-12-02: "it should add like '4 reps have
+    # update requests from Charter'"): the red "Charter: ..." Final Statuses in
+    # the pictures. Said only when there is one.
+    if charter_requests:
+        out.append(f"🔴 {charter_requests} "
+                   + ("rep has an update request" if charter_requests == 1
+                      else "reps have update requests") + " from Charter")
     # SHORT (Megan 2026-09-22: "this text is way too long"): count + names only.
     # The reason lives in the alerts channel post, not here.
     if failures:
@@ -548,6 +555,14 @@ def caption(made, failures=(), alerted: bool = False,
         tail = " (Eve & Megan notified)" if alerted else ""
         out.append(f"❌ {len(failures)} need owner submit by hand: {who}{tail}")
     return "\n".join(out)
+
+
+def charter_requests(recs: List[dict]) -> int:
+    """How many people in the pictures carry Charter's send-back note."""
+    pre = config.SENT_BACK_PREFIX.strip().lower()
+    return sum(1 for r in recs
+               if ((r.get("Final Status") or {}).get("v") or "").strip()
+               .lower().startswith(pre))
 
 
 def after_pass(ws, values, *, live: bool, text: bool, failures=(),
@@ -570,7 +585,8 @@ def after_pass(ws, values, *, live: bool, text: bool, failures=(),
         made[0][-1].with_suffix(".txt").write_text(
             caption(made, failures, alerted,
                     campaigns=[c for c in CAMPAIGNS if c in present],
-                    totals=totals))
+                    totals=totals,
+                    charter_requests=charter_requests(recs)))
     # A failed submit is part of what changed: fold it into the fingerprint,
     # so a NEW failure sends and the same one repeating next hour doesn't.
     recs = recs + [{"_submit_failures": sorted(failures)}] if failures else recs
