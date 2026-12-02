@@ -1,0 +1,98 @@
+"""When the page goes, make the page say why.
+
+Eleven explanations for `TargetClosedError` on the no-shows walk have been
+tested and eliminated -- session sharing, a dead browser, a closed tab, the
+scheduled pass racing, the push quitting Chrome, two Playwright lifetimes, two
+sessions at once, the CDP attach, `_connect`, `minimize`, and the new-tab
+handler. Every probe of that browser succeeds before and after.
+
+None of them covers the RENDERER CRASHING, which is exactly
+`TargetClosedError` on the next call with Chrome itself perfectly alive -- and
+which fits what actually fails: the Retention Report (seconds) is fine and the
+training-calendar walk (10s + 15s of waiting per day, seven days, re-rendering
+a heavy ColdFusion table) is not, in both the seed and the no-shows walk.
+
+Playwright will say so if asked. These hold that the asking reaches somebody:
+the listeners are registered on the session, and the sentence is picked up
+where the error is actually CAUGHT -- down in the walk, not in the function
+that registered them.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import unittest
+from unittest import mock
+
+from automations.icd_onboarding import eco_steps as ES
+
+WEEK = dt.date(2026, 11, 29)
+
+
+class _App:
+    def __init__(self, said=()):
+        self._went_away = list(said)
+        self.page = mock.MagicMock()
+
+    def select_office(self, *a, **k):
+        pass
+
+
+class WhatThePageSaid(unittest.TestCase):
+
+    def test_a_crash_is_added_to_the_error(self):
+        app = _App(["the page's renderer CRASHED"])
+        said = ES._why_it_went(app, RuntimeError("Locator.count: ...closed"))
+        self.assertIn("Locator.count", said)
+        self.assertIn("renderer CRASHED", said)
+
+    def test_nothing_recorded_leaves_the_error_alone(self):
+        app = _App()
+        self.assertEqual("boom", ES._why_it_went(app, RuntimeError("boom")))
+
+    def test_an_error_with_no_message_still_names_its_class(self):
+        app = _App()
+        self.assertEqual("TimeoutError",
+                         ES._why_it_went(app, TimeoutError()))
+
+    def test_a_session_too_old_to_have_the_field_is_fine(self):
+        self.assertEqual("boom", ES._why_it_went(object(), RuntimeError("boom")))
+
+
+class TheWalkPicksItUp(unittest.TestCase):
+    """The listeners are registered in `appstream_here`; the failures happen
+    down in `fdot`. Registered and never read is the same as not registered."""
+
+    def test_no_shows_reports_it(self):
+        from automations.icd_onboarding import sessions as SES
+        from automations.office_admin import fdot
+        import contextlib
+
+        app = _App(["the page's renderer CRASHED"])
+
+        @contextlib.contextmanager
+        def held(office_key="", *, log=print):
+            yield app
+
+        with mock.patch.object(ES, "_appstream_id", return_value="11280"), \
+             mock.patch.object(SES, "appstream_anywhere", held), \
+             mock.patch.object(fdot, "no_shows_week",
+                               side_effect=RuntimeError("Locator.count: closed")):
+            with self.assertRaises(RuntimeError) as got:
+                ES.from_no_shows("raf", WEEK, dry_run=True, log=lambda *a: None)
+        self.assertIn("renderer CRASHED", str(got.exception))
+
+    def test_the_seed_reports_it_in_its_log_line(self):
+        import inspect
+        src = inspect.getsource(ES.seed)
+        self.assertIn("_why_it_went(app, e)", src)
+
+    def test_the_listeners_are_registered_on_the_session(self):
+        import inspect
+        src = inspect.getsource(ES.appstream_here)
+        for ev in ('page.on("crash"', 'page.on("close"', 'ctx.on("close"'):
+            self.assertIn(ev, src)
+        self.assertIn("_went_away", src)
+
+
+if __name__ == "__main__":
+    unittest.main()

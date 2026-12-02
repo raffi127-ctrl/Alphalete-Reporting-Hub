@@ -264,6 +264,37 @@ def appstream_here(log=print):
                 "read. Nothing was seeded.")
         app = ApplicantStream(headless=True)
         app.page = page
+        # WHY THE PAGE WENT, FROM THE PAGE ITSELF.
+        #
+        # Eleven explanations for `TargetClosedError` on this step have been
+        # tested and eliminated: session sharing, a dead browser, a closed
+        # tab, the scheduled pass racing, the push quitting Chrome, two
+        # Playwright lifetimes, two sessions at once, the CDP attach,
+        # `_connect`, `minimize`, and the new-tab handler. Every probe of that
+        # browser succeeds, before and after.
+        #
+        # WHAT NONE OF THEM COVERS IS THE RENDERER CRASHING. A crashed tab is
+        # exactly `TargetClosedError` on the next call, with Chrome itself
+        # perfectly alive -- which is why a probe a minute later connects fine
+        # and reads the same selector. And it fits what actually fails: the
+        # Retention Report (seconds) is fine and the training-calendar walk
+        # (10s + 15s of waiting per day, seven days, re-rendering a heavy
+        # ColdFusion table each time) is not, in both the seed and the
+        # no-shows walk. It also explains `pages[0]` being a different page
+        # between probes.
+        #
+        # Playwright will say so if asked, so ask. A listener costs nothing
+        # and turns a symptom into a cause -- and if it never fires, that
+        # rules the twelfth explanation out as cheaply as the measurements
+        # ruled out the other two.
+        _gone: list = []
+        try:
+            page.on("crash", lambda _p: _gone.append("the page's renderer CRASHED"))
+            page.on("close", lambda _p: _gone.append("the page was CLOSED"))
+            ctx.on("close", lambda _c: _gone.append("the browser context was CLOSED"))
+        except Exception:               # noqa: BLE001 -- older driver
+            pass
+        app._went_away = _gone
         try:
             page.set_default_timeout(DEFAULT_TIMEOUT_MS)
             page.set_default_navigation_timeout(NAV_TIMEOUT_MS)
@@ -299,6 +330,8 @@ def appstream_here(log=print):
                                      % (obj.is_connected(), len(obj.contexts)))
                 except Exception as e2:  # noqa: BLE001
                     state.append("%s unreadable (%s)" % (what, type(e2).__name__))
+            if _gone:
+                state.append("and it said why: %s" % "; ".join(_gone))
             raise RuntimeError(
                 "ApplicantStream went away mid-read (%s). At that moment: %s"
                 % (type(e).__name__, "; ".join(state))) from None
@@ -325,6 +358,21 @@ def appstream_here(log=print):
 # writes already went through `fillers.seed_anywhere` / `apply_anywhere`, which
 # is gspread on a Lucy and the relay on an office box -- so nothing in here
 # knows or cares which machine it is.
+
+def _why_it_went(app, e: Exception) -> str:
+    """What the page itself said, appended to whatever the caller caught.
+
+    `appstream_here` registers crash/close listeners and hangs the result on
+    the session (`_went_away`). The failures happen DOWN IN THE WALK, not in
+    that function, so the sentence has to be picked up where the error is
+    actually caught or it never reaches anybody.
+    """
+    said = list(getattr(app, "_went_away", None) or ())
+    base = str(e).strip() or type(e).__name__
+    if not said:
+        return base
+    return "%s -- and the page said why: %s" % (base, "; ".join(said))
+
 
 def _appstream_id(office_key: str) -> str:
     from automations.office_admin import config as OC
@@ -607,7 +655,8 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
                     "row stands alone for this funnel, so its people keep "
                     "the week's Sunday as their Start"
                     % (account, type(e).__name__,
-                       " ".join(str(e).split())[:200] or "no message"))
+                       " ".join(_why_it_went(app, e).split())[:260]
+                       or "no message"))
     got = F.seed_anywhere(office_key, week_start, people,
                           dry_run=dry_run, log=log)
     if not names_only:
@@ -688,8 +737,11 @@ def from_no_shows(office_key: str, week_start: dt.date, *,
         log("  no_shows: %s has no ApplicantStream id" % office_key)
         return 0
     with SES.appstream_anywhere(office_key, log=log) as app:
-        app.select_office(account)
-        people = fdot.no_shows_week(app, account, week_start, log=log)
+        try:
+            app.select_office(account)
+            people = fdot.no_shows_week(app, account, week_start, log=log)
+        except Exception as e:      # noqa: BLE001 -- re-raised with the reason
+            raise RuntimeError(_why_it_went(app, e)) from None
     if not people:
         log("  no_shows: nobody was marked No this week")
         return 0
