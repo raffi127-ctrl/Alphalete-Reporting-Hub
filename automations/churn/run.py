@@ -93,11 +93,20 @@ def _cached_csv(slug: str, pull_mod) -> Optional[Path]:
     its own fetch_crosstab (the NDS ChurnALlExp view) but leaves VIEW_URL at
     the D2D default, so a cache check keyed on VIEW_URL would hand an NDS
     office Raf's WirelessLocalOffice file wherever that is cached (Lucy 1,
-    from daily_metrics). A swapped fetch -> None -> its own pull, as before.
+    from daily_metrics). A swapped fetch -> None -> its own pull, as before --
+    UNLESS the swapped fetch names its own view in `cache_view` (nds_churn
+    does, 2026-12-02): then only the per-box crosstab cache is asked, under
+    THAT view's key -- the same key its own download stores under -- and never
+    the harvest, which holds no NDS views.
     """
-    if getattr(pull_mod, "fetch_crosstab", None) is not _OWN_FETCH.get(slug):
-        return None
     out = Path(tempfile.gettempdir()) / _DEFAULT_CSV[slug]
+    fetch = getattr(pull_mod, "fetch_crosstab", None)
+    if fetch is not _OWN_FETCH.get(slug):
+        own = getattr(fetch, "cache_view", None)
+        if not (isinstance(own, tuple) and len(own) == 2 and all(own)):
+            return None
+        return tableau_patchright.cached_crosstab(own[0], own[1], out,
+                                                  verbose=False)
     if os.environ.get("HARVEST_MODE", "off").strip().lower() == "on":
         try:
             from automations.harvest import adapter

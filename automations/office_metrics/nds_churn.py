@@ -179,6 +179,12 @@ def run(owner: str | None = None, *, dry_run: bool = False,
     _SLICE_OWNER = owner or ""
     wl_pull.fetch_crosstab = _fetch      # monkeypatch: same module churn.run holds
     wl_pull.parse = _parse
+    # Tell churn.run's saved-copy check which view this fetch really pulls, so
+    # an NDS office reads today's ChurnALlExp copy instead of logging in to
+    # Tableau first (lucy-cleanup, 2026-12-02: 11 NDS offices = 11 logins a
+    # morning on Lucy 4). Without this the check stands aside for a swapped
+    # fetch (17bfd067), because wl_pull.VIEW_URL still names the D2D view.
+    _fetch.cache_view = (CHURN_VIEW_URL, WORKSHEET)
     argv = ["--only", "wireless"]
     if dry_run:
         argv.append("--dry-run")

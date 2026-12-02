@@ -143,6 +143,62 @@ class TestCacheBeforeLogin(unittest.TestCase):
         self.assertEqual(self.fetched, ["wl"])
         self.assertEqual(seen["wireless"].read_text(), "live wl")
 
+    def test_swapped_fetch_that_names_its_view_reads_that_views_copy(self):
+        # nds_churn tags its fetch with the NDS view (2026-12-02), so an NDS
+        # office gets today's ChurnALlExp copy -- not the D2D one -- and no login.
+        nds_view = ("https://us-east-1.online.tableau.com/#/site/sci/views/"
+                    "NDS-SNRES-ATT-OOFWorkbook/CHURNRATES/x/ChurnALlExp?:iid=1",
+                    "Churn Rates (ICD)")
+        self._seed(self.run.wl_pull, "D2D wireless file")
+        root = __import__("pathlib").Path(os.environ["METRICS_XTAB_CACHE"])
+        p = self.tp._xtab_cache_path(root, nds_view[0], nds_view[1])
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("NDS churn file")
+
+        def nds_fetch(verbose=False, page=None):
+            raise AssertionError("must not pull: today's NDS copy is cached")
+        nds_fetch.cache_view = nds_view
+        seen = {}
+
+        def parse(path):
+            seen["wireless"] = Path(path)
+            raise _StopAtPhase2()
+
+        @contextlib.contextmanager
+        def no_session(verbose=False):
+            raise AssertionError("logged in to Tableau with the NDS view cached")
+            yield
+        with mock.patch.object(self.run, "tableau_session", no_session), \
+             mock.patch.object(self.run.wl_pull, "parse", parse), \
+             mock.patch.object(self.run.wl_pull, "fetch_crosstab", nds_fetch):
+            with self.assertRaises(_StopAtPhase2):
+                self.run.main(["--dry-run", "--only", "wireless"])
+        self.assertEqual(seen["wireless"].read_text(), "NDS churn file")
+
+    def test_swapped_fetch_with_an_uncached_view_still_pulls(self):
+        nds_view = ("https://example/NDS/ChurnALlExp", "Churn Rates (ICD)")
+        pulled = []
+
+        def nds_fetch(verbose=False, page=None):
+            pulled.append(1)
+            out = self.tmp / "live_nds.csv"
+            out.write_text("live nds")
+            return out
+        nds_fetch.cache_view = nds_view
+
+        @contextlib.contextmanager
+        def session(verbose=False):
+            yield object()
+
+        def parse(path):
+            raise _StopAtPhase2()
+        with mock.patch.object(self.run, "tableau_session", session), \
+             mock.patch.object(self.run.wl_pull, "parse", parse), \
+             mock.patch.object(self.run.wl_pull, "fetch_crosstab", nds_fetch):
+            with self.assertRaises(_StopAtPhase2):
+                self.run.main(["--dry-run", "--only", "wireless"])
+        self.assertEqual(pulled, [1])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
