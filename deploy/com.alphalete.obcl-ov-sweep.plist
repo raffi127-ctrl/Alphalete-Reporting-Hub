@@ -34,14 +34,22 @@
          (Megan 2026-09-21).
          Monday NOON instead (Megan 2026-11-30): the class does all six
          onboarding quizzes ~10:20-11:40am on start day, and with nothing
-         before 2pm the Quizzes column sat all-red past lunch. -->
+         before 2pm the Quizzes column sat all-red past lunch.
+         HOURLY FROM 9AM (Megan 2026-12-02, "Yes, from 9am"): with nothing
+         between 8am and 2pm, ten reps owner submitted mid-morning sat
+         unmarked on the OBCL until 2pm. Every day 9am-7pm now; the Monday
+         noon pass is the 12:00 one. The 8am Tue-Fri catch-up stays. -->
     <key>StartCalendarInterval</key>
     <array>
         <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
         <dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
         <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
         <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
-        <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>12</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>11</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>13</integer><key>Minute</key><integer>0</integer></dict>
         <dict><key>Hour</key><integer>14</integer><key>Minute</key><integer>0</integer></dict>
         <dict><key>Hour</key><integer>15</integer><key>Minute</key><integer>0</integer></dict>
         <dict><key>Hour</key><integer>16</integer><key>Minute</key><integer>0</integer></dict>
