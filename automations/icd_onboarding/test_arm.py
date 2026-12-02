@@ -708,3 +708,42 @@ class OpenedMeansSOMETHINGISWAITING(unittest.TestCase):
         src = inspect.getsource(arm.main)
         self.assertIn('"note"', src)
         self.assertIn('res.get("said")', src)
+
+
+class TheTwoProbesDifferInOneThing(unittest.TestCase):
+    """`attach_probe` connects over CDP itself and runs evaluate, title and
+    the seed's own `#searchMC` count -- all fine on Raf's box in the same
+    minute the no-shows walk died on that exact locator. A step does not get
+    there that way: it goes through `resume_push._connect`, which also trims
+    tabs, closes every page but the first, and (background=True, no focus
+    guard -- the office path) calls `minimize`, whose exceptions are
+    swallowed. So the two probes differ in `_connect`, and that is the
+    comparison nine explanations have been offered without."""
+
+    def test_the_step_path_probe_goes_through_connect(self):
+        import inspect
+        src = inspect.getsource(OJ.connect_probe)
+        self.assertIn("RP._connect(p, background=True", src)
+
+    def test_the_raw_probe_does_not(self):
+        import inspect
+        src = inspect.getsource(OJ.attach_probe)
+        self.assertNotIn("_connect(", src)
+        self.assertIn("connect_over_cdp", src)
+
+    def test_it_asks_about_minimize_directly(self):
+        """The one thing `_connect` does on this path that the working probe
+        does not -- and the one whose failure is swallowed."""
+        import inspect
+        src = inspect.getsource(OJ.connect_probe)
+        self.assertIn("minimize", src)
+        self.assertIn("after_minimize_count", src)
+
+    def test_both_run_only_when_the_attach_is_asked_for(self):
+        for payload, want in (({}, False), ({"attach": True}, True)):
+            with mock.patch.object(OJ, "attach_probe", return_value={}), \
+                 mock.patch.object(OJ, "connect_probe", return_value={}):
+                res = OJ.work({"kind": "chrome_state", "mode": "dry",
+                               "payload": payload}, "raf",
+                              log=lambda *a: None)
+            self.assertEqual(want, "via_connect" in res)

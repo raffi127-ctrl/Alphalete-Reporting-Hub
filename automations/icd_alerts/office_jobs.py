@@ -154,6 +154,79 @@ def attach_probe() -> Dict:
     return out
 
 
+def connect_probe() -> Dict:
+    """The same three calls, but reached the way a STEP reaches them.
+
+    A CONTROLLED COMPARISON, which is the only thing this symptom has not had.
+    `attach_probe` connects over CDP itself and runs evaluate, title and the
+    seed's own `#searchMC` count -- all fine on Raf's box, in the same minute
+    that the no-shows walk died on that exact locator. The steps do not
+    connect that way: they go through `resume_push._connect`, which also
+    trims tabs, closes every page but the first, and -- with background=True
+    and no focus guard, which is precisely the office path -- calls
+    `minimize()`.
+
+    `minimize` opens a raw CDP session on the page and asks Chrome to put the
+    window in the Dock, and its exceptions are SWALLOWED ("a visible window is
+    not a failure"). So if that is what takes the page down, nothing has ever
+    said so.
+
+    This runs `_connect` exactly as a step does and reports after each stage,
+    so the two probes differ in one thing. Nine explanations have been offered
+    for this symptom; this one is a measurement, not a tenth.
+    """
+    out: Dict = {}
+    try:
+        from automations.icd_alerts import resume_push as RP
+        try:
+            from patchright.sync_api import sync_playwright
+        except ImportError:         # noqa: F401
+            from playwright.sync_api import sync_playwright
+        if not RP._port_alive():
+            return {"error": "Chrome is not answering on port %d" % RP.PORT}
+        with sync_playwright() as p:
+            t = time.monotonic()
+            browser, ctx, page = RP._connect(p, background=True, url=RP.AS_BASE)
+            out["connect_s"] = round(time.monotonic() - t, 1)
+            if page is None:
+                out["note"] = "_connect gave back no page at all"
+                return out
+            for name, call in (("after_connect_connected",
+                                lambda: browser.is_connected()),
+                               ("after_connect_closed", lambda: page.is_closed()),
+                               ("evaluate", lambda: page.evaluate("1+1")),
+                               ("title", lambda: page.title()),
+                               ("searchMC_count",
+                                lambda: page.locator("#searchMC").count())):
+                t = time.monotonic()
+                try:
+                    out[name] = {"ok": True, "s": round(time.monotonic() - t, 1),
+                                 "got": str(call())[:60]}
+                except Exception as e:  # noqa: BLE001 -- the answer
+                    out[name] = {"ok": False,
+                                 "s": round(time.monotonic() - t, 1),
+                                 "error": "%s: %s" % (type(e).__name__,
+                                                      str(e)[:120])}
+                    break
+            # AND WHETHER MINIMIZE IS THE ONE, asked directly rather than
+            # inferred: it is the only thing `_connect` does on this path that
+            # the working probe does not.
+            try:
+                RP.minimize(ctx, page)
+                out["minimize_raised"] = False
+            except Exception as e:      # noqa: BLE001
+                out["minimize_raised"] = "%s: %s" % (type(e).__name__,
+                                                     str(e)[:120])
+            try:
+                out["after_minimize_count"] = page.locator("#searchMC").count()
+            except Exception as e:      # noqa: BLE001
+                out["after_minimize_count"] = "%s: %s" % (type(e).__name__,
+                                                          str(e)[:120])
+    except Exception as e:              # noqa: BLE001
+        out["error"] = "%s: %s" % (type(e).__name__, str(e)[:200])
+    return out
+
+
 def setup_state() -> Dict:
     """What this box still needs before its remaining board steps can run.
 
@@ -810,6 +883,9 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # Playwright can hold it.
             if (job.get("payload") or {}).get("attach"):
                 res["attach"] = attach_probe()
+                # THE SAME CALLS, REACHED AS A STEP REACHES THEM. The two
+                # differ in `_connect`, and that is the comparison.
+                res["via_connect"] = connect_probe()
             # WHAT A TRIP TO THIS MAC WOULD HAVE TO FIX. Booleans and the
             # office's own reception address; never a credential.
             try:

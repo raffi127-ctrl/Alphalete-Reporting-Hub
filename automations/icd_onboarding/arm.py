@@ -293,6 +293,15 @@ def main(argv=None) -> int:
                                         "FAILED after %ss: %s (still connected: %s)"
                                         % (got.get("s"), got.get("error"),
                                            got.get("still_connected"))))
+        via = res.get("via_connect")
+        if via:
+            print("  via _connect (the way a step gets there):")
+            for k, v in via.items():
+                if isinstance(v, dict):
+                    v = ("ok %ss -> %s" % (v.get("s"), v.get("got"))
+                         if v.get("ok") else
+                         "FAILED after %ss: %s" % (v.get("s"), v.get("error")))
+                print("    %-24s %s" % (k, v))
         for l in (res.get("last_log") or []):
             print("    | %s" % l[:150])
         if res.get("error"):
