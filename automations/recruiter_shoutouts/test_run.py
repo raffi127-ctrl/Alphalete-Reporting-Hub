@@ -56,6 +56,9 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertEqual(len(keys), 3)
         msg = r.live_message(keys, self.D)
         self.assertEqual(len(msg.splitlines()), 2)      # one line per recruiter
+        self.assertNotIn("ravioles", msg)               # only when asked for
+        self.assertEqual(r.live_message(keys, self.D, ravioles=True).splitlines()[-1], r.RAVIOLES)
+        self.assertNotIn("ravioles", r.live_message({"k": "Val"}, self.D, ravioles=True))  # alone: never
         self.assertIn("Val", msg)
         self.assertNotIn("A B", msg)                    # candidate names never posted
         wrap = [m for m in r.build({"rows": rows}, self.D) if m.startswith("⭐")][0]

@@ -505,6 +505,11 @@ LIVE_LINES = [
     "⭐ ¡Crack! *{who}* just spotted a 5-star candidate 🙌",
     "🚀 *{who}* keeps raising the bar — a 5-star candidate just came through! ⭐",
     "⭐ ¡Eso es! *{who}* just interviewed a 5-star candidate 💪",
+    "🕺 ¡Pero qué cancheeer! *{who}* just interviewed a 5-star candidate ⭐",
+    "⭐ *{who}* just brought a 5-star candidate — in da house! 🏠",
+    "🌠 ¡Barrilete cósmico! *{who}* just found a 5-star candidate ⭐",
+    "⭐ *{who}* just interviewed a 5-star candidate — solo te falta cerrar el estadio, los genios hacen eso 🏟️",
+    "⭐ *{who}* is THE ONE! Just interviewed a 5-star candidate 🙌",
 ]
 
 
@@ -518,9 +523,17 @@ def five_star_keys(rows, D: dt.date) -> dict:
     return out
 
 
-def live_message(new: dict, D: dt.date):
+# Eve 12/2: the movie quote goes out ONCE, the first time 2+ recruiters land in
+# the same pass -- a test to see how the team takes it. This file on the Lucy
+# marks it as used; delete it to allow one more.
+RAVIOLES_DONE = STATE / "ravioles-posted"
+RAVIOLES = "🍝 Yo hago ravioles, ella hace ravioles 😂"
+
+
+def live_message(new: dict, D: dt.date, ravioles: bool = False):
     """ONE message for everything new in this pass: a line per recruiter
-    (x2 when they found two). None when nothing is new."""
+    (x2 when they found two). None when nothing is new. ravioles=True adds the
+    movie quote when 2+ recruiters are in the message."""
     if not new:
         return None
     per = collections.Counter(new.values())
@@ -531,6 +544,8 @@ def live_message(new: dict, D: dt.date):
             line = line.replace("a 5-star candidate", f"{n} five-star candidates")
             line += f" (×{n})" if f"{n} five-star" not in line else ""
         lines.append(line)
+    if ravioles and len(per) > 1:
+        lines.append(RAVIOLES)
     return "\n".join(lines)
 
 
@@ -553,12 +568,14 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     else:
         seen = set(json.loads(f.read_text(encoding="utf-8")))
     new = {k: v for k, v in found.items() if k not in seen}
-    msg = live_message(new, D)
+    msg = live_message(new, D, ravioles=not RAVIOLES_DONE.exists())
     if msg:
         from automations.shared.slack_metrics_post import _client
         # Eve 12/2: the live 5-star posts tag the channel too
         _client().chat_postMessage(channel=channel, text=f"{TAG} {msg}")
         print(f"[{now:%H:%M} CT] live: posted {len(new)} new 5-star")
+        if RAVIOLES in msg:
+            RAVIOLES_DONE.write_text(now.isoformat(), encoding="utf-8")
     else:
         print(f"[{now:%H:%M} CT] live: nothing new")
     f.write_text(json.dumps(sorted(seen | set(found))), encoding="utf-8")
