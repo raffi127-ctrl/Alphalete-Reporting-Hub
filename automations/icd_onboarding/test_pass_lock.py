@@ -38,6 +38,14 @@ class TheOnDemandPassWaitsItsTurn(unittest.TestCase):
         p = mock.patch.object(EJ, "_app_dir", return_value=d)
         p.start()
         self.addCleanup(p.stop)
+        # NO REAL WAITING IN A TEST ABOUT THE REFUSAL. `work` now waits up to
+        # WAIT_FOR_CHROME_S for the Chrome before giving a job back as busy,
+        # so every test here that holds the lock and expects a refusal sat
+        # through six real minutes -- the whole module went from 0.07s to
+        # minutes and looked hung.
+        w = mock.patch.object(OJ, "WAIT_FOR_CHROME_S", 0)
+        w.start()
+        self.addCleanup(w.stop)
         EJ.switch_on("t", steps=["ownerville"])
         self.ran = []
 
@@ -171,6 +179,14 @@ class EveryExitIsStamped(unittest.TestCase):
         p = mock.patch.object(EJ, "_app_dir", return_value=d)
         p.start()
         self.addCleanup(p.stop)
+        # NO REAL WAITING IN A TEST ABOUT THE REFUSAL. `work` now waits up to
+        # WAIT_FOR_CHROME_S for the Chrome before giving a job back as busy,
+        # so every test here that holds the lock and expects a refusal sat
+        # through six real minutes -- the whole module went from 0.07s to
+        # minutes and looked hung.
+        w = mock.patch.object(OJ, "WAIT_FOR_CHROME_S", 0)
+        w.start()
+        self.addCleanup(w.stop)
         EJ.switch_on("t", steps=["ownerville"])
         from automations.icd_alerts import selfupdate as SU
         q = mock.patch.object(SU, "applied_release", return_value="2026.12.02.8")
@@ -211,6 +227,14 @@ class TheRefusalNamesTheJobThatHasIt(unittest.TestCase):
         p = mock.patch.object(EJ, "_app_dir", return_value=d)
         p.start()
         self.addCleanup(p.stop)
+        # NO REAL WAITING IN A TEST ABOUT THE REFUSAL. `work` now waits up to
+        # WAIT_FOR_CHROME_S for the Chrome before giving a job back as busy,
+        # so every test here that holds the lock and expects a refusal sat
+        # through six real minutes -- the whole module went from 0.07s to
+        # minutes and looked hung.
+        w = mock.patch.object(OJ, "WAIT_FOR_CHROME_S", 0)
+        w.start()
+        self.addCleanup(w.stop)
         EJ.switch_on("t", steps=["ownerville"])
 
     def test_nobody_holding_it_has_no_owner(self):
@@ -250,3 +274,62 @@ class TheRefusalNamesTheJobThatHasIt(unittest.TestCase):
         with mock.patch.object(EJ, "_pid_alive", return_value=False):
             self.assertFalse(EJ.board_lock_held())
             self.assertEqual("", EJ.lock_owner())
+
+
+class TheOnDemandPassWaitsBeforeItRefuses(unittest.TestCase):
+    """Eight on-demand passes in a row were refused, and once the refusal
+    named the holder it was never the board pass -- it was the resume push,
+    walking Indeed, which runs many times a day and holds that Chrome for
+    minutes. A person is waiting for an on-demand pass; the push is routine.
+    So it waits its turn."""
+
+    def setUp(self):
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        p = mock.patch.object(EJ, "_app_dir", return_value=d)
+        p.start()
+        self.addCleanup(p.stop)
+        EJ.switch_on("t", steps=["ownerville"])
+        self.slept = []
+        q = mock.patch("time.sleep", side_effect=self.slept.append)
+        q.start()
+        self.addCleanup(q.stop)
+
+    def _run(self):
+        import json
+
+        def run(cmd, **kw):
+            path = cmd[cmd.index("--report") + 1]
+            pathlib.Path(path).write_text(json.dumps({"ownerville": {"wrote": 1}}),
+                                          encoding="utf-8")
+            return mock.MagicMock(returncode=0, stdout="", stderr="")
+        with mock.patch("subprocess.run", side_effect=run):
+            return OJ.work(_job(), "raf", log=lambda *a: None)
+
+    def test_a_lock_that_clears_while_it_waits_lets_the_pass_run(self):
+        EJ.take_board_lock(owner="the resume push, walking Indeed")
+        calls = {"n": 0}
+        real = EJ.board_lock_held
+
+        def held(*a, **k):
+            calls["n"] += 1
+            if calls["n"] > 3:          # the walk finishes
+                EJ.drop_board_lock()
+            return real(*a, **k)
+        with mock.patch.object(EJ, "board_lock_held", side_effect=held):
+            res = self._run()
+        self.assertEqual("ok", res["status"])
+        self.assertTrue(self.slept, "it has to actually wait")
+
+    def test_it_gives_up_rather_than_holding_the_tick_for_ever(self):
+        EJ.take_board_lock(owner="the resume push, walking Indeed")
+        res = self._run()
+        self.assertTrue(res.get("busy"))
+        self.assertIn("resume push", res["error"])
+        self.assertLessEqual(sum(self.slept), OJ.WAIT_FOR_CHROME_S,
+                             "a stuck lock must not take the job loop with it")
+
+    def test_a_free_chrome_is_not_waited_for_at_all(self):
+        res = self._run()
+        self.assertEqual("ok", res["status"])
+        self.assertEqual([], self.slept)

@@ -63,6 +63,15 @@ _STATE = C.APP_DIR / "office-jobs.json"
 # live write is worse than waiting.
 PASS_TIMEOUT_S = 1800
 
+# HOW LONG AN ON-DEMAND PASS WAITS FOR THIS BOX'S CHROME before giving the
+# job back as busy. A person is waiting for an on-demand pass; the resume
+# push that holds the same lock is routine. Bounded because the wait blocks
+# the agent's job loop, so every other office job on this box queues behind
+# it -- six minutes outlasts most of an Indeed walk without letting a stuck
+# lock take the tick with it.
+WAIT_FOR_CHROME_S = 360
+WAIT_POLL_S = 15
+
 
 def attach_probe() -> Dict:
     """Does ATTACHING to this box's Chrome survive its first call?
@@ -473,6 +482,23 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # The lock the scheduled pass already takes is the answer; this
             # waits for its turn rather than racing it, and SAYS SO instead of
             # returning a browser error that reads like a broken step.
+            # WAIT FOR ITS TURN BEFORE REFUSING. A person is waiting for this
+            # one; the resume push is routine and runs many times a day, and
+            # since it started taking this same lock (2026-12-02) its Indeed
+            # walk has held the Chrome through every on-demand pass anybody
+            # asked for -- eight in a row, which is how it was found: the
+            # refusal finally named the push instead of guessing at the board.
+            #
+            # BOUNDED, because this blocks the agent's job loop while it
+            # waits, and every other office job on this box queues behind it.
+            # Six minutes is long enough to outlast most of a walk and short
+            # enough that a stuck lock does not take the tick with it.
+            waited = 0.0
+            while EJ.board_lock_held() and waited < WAIT_FOR_CHROME_S:
+                time.sleep(WAIT_POLL_S)
+                waited += WAIT_POLL_S
+            if waited:
+                log("office jobs: waited %.0fs for this box's Chrome" % waited)
             if EJ.board_lock_held():
                 # SAY WHICH JOB, not which job it probably is. The resume
                 # push takes this same lock for its whole Indeed walk since
