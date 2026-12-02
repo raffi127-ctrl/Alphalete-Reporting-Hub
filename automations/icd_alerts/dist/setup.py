@@ -205,7 +205,20 @@ def install_deps():
     # python.org Python on macOS ships with no CA bundle at all, and without it
     # every single relay dies with a certificate error that reads like a broken
     # internet connection.
-    if run([py, "-m", "pip", "install", "--quiet", "patchright", "certifi"]) != 0:
+    # THE GOOGLE CLIENT LIBRARIES, since the contacts step moved onto the
+    # office's own computer. Contact Added reads that office's reception
+    # Google Contacts from here now, and the sign-in that mints its token is
+    # `google_auth_oauthlib`. Raf's Mac, 2026-12-02, with Megan standing at
+    # it: the setup printed
+    #
+    #     Reception contacts  did not finish: ModuleNotFoundError:
+    #                         No module named 'google_auth_oauthlib'
+    #
+    # and nothing opened. Shipping the code that needs a package is only half
+    # of shipping it.
+    if run([py, "-m", "pip", "install", "--quiet", "patchright", "certifi",
+            "google-auth-oauthlib", "google-auth",
+            "google-api-python-client"]) != 0:
         raise SystemExit(
             "Could not download the program's components. This is usually a "
             "company firewall or a dropped connection -- try again on a normal "

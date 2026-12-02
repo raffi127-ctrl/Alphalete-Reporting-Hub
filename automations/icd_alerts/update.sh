@@ -64,6 +64,24 @@ if [ "$fail" -ne 0 ] || [ "$count" -eq 0 ]; then
   exit 1
 fi
 
+# THE PACKAGES THE NEW FILES NEED, not just the files. An update that brings
+# code whose imports are not installed leaves the box WORSE than before: the
+# step fails on import, which a board reads as a step with nothing to write.
+# Raf's Mac, 2026-12-02: Contact Added had moved onto the office's own
+# computer and `google_auth_oauthlib` had never been installed anywhere but
+# the Hub, so the sign-in died before it could open a browser -- and because
+# this script only ever copied files, `lucy update` could not have fixed it.
+#
+# ONLY WHAT IS MISSING, and quietly. Already-satisfied packages are a no-op,
+# and a failure here does NOT fail the update: yesterday's code with today's
+# files still runs every step that does not need these.
+PY="$HOME/.lucy-reports/venv/bin/python"
+if ! "$PY" -c "import google_auth_oauthlib, googleapiclient" 2>/dev/null; then
+  echo "  fetching the Google libraries the contacts step needs..."
+  "$PY" -m pip install --quiet google-auth-oauthlib google-auth \
+      google-api-python-client || echo "  (could not install them -- tell the reporting team)"
+fi
+
 # Prove it still starts. A syntax error in a file we just replaced would
 # otherwise show up as silence at the next tick.
 if "$HOME/.lucy-reports/venv/bin/python" -c "import automations.icd_alerts.run" 2>/dev/null; then
