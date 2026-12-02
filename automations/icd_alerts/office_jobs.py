@@ -222,6 +222,34 @@ def connect_probe() -> Dict:
             except Exception as e:      # noqa: BLE001
                 out["after_minimize_count"] = "%s: %s" % (type(e).__name__,
                                                           str(e)[:120])
+            # THE STAGE THE FIRST TWO PROBES BOTH SKIPPED: opening a page.
+            #
+            # `_connect` registers `ctx.on("page", lambda pg: minimize(ctx, pg))`
+            # on this path, so a NEW TAB makes Playwright call `minimize` from
+            # inside its own event callback -- sync CDP calls driven from the
+            # driver's loop, which is the family the earlier "Playwright Sync
+            # API inside the asyncio loop" came from. Both probes registered
+            # that handler and neither ever opened a tab, so neither fired it.
+            #
+            # AND THAT IS WHERE THE STEPS DIE. The seed reads the Retention
+            # Report fine -- 92 scheduled, 55 showed up -- and falls over at
+            # the training-calendar walk, which opens a tab per day; the
+            # no-shows walk is that same seven-page walk and nothing else.
+            try:
+                extra = ctx.new_page()
+                out["opened_a_tab"] = True
+                try:
+                    out["count_after_a_tab"] = page.locator("#searchMC").count()
+                except Exception as e:  # noqa: BLE001 -- THE answer, if it is
+                    out["count_after_a_tab"] = "%s: %s" % (type(e).__name__,
+                                                           str(e)[:120])
+                try:
+                    extra.close()
+                except Exception:       # noqa: BLE001
+                    pass
+            except Exception as e:      # noqa: BLE001
+                out["opened_a_tab"] = "%s: %s" % (type(e).__name__,
+                                                  str(e)[:120])
     except Exception as e:              # noqa: BLE001
         out["error"] = "%s: %s" % (type(e).__name__, str(e)[:200])
     return out

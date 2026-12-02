@@ -747,3 +747,33 @@ class TheTwoProbesDifferInOneThing(unittest.TestCase):
                                "payload": payload}, "raf",
                               log=lambda *a: None)
             self.assertEqual(want, "via_connect" in res)
+
+
+class TheStageBothProbesSkipped(unittest.TestCase):
+    """Both probes came back identical -- `_connect`, minimize, the count
+    before and after, all fine -- while the steps still died. Neither ever
+    OPENED A TAB, and `_connect` registers
+    `ctx.on("page", lambda pg: minimize(ctx, pg))`, so a new tab makes
+    Playwright call minimize from inside its own event callback.
+
+    That is where the steps die: the seed reads the Retention Report fine and
+    falls over at the training-calendar walk, which opens a tab per day, and
+    the no-shows walk is that same walk and nothing else.
+    """
+
+    def test_the_probe_opens_one_and_reads_again_afterwards(self):
+        import inspect
+        src = inspect.getsource(OJ.connect_probe)
+        self.assertIn("ctx.new_page()", src)
+        self.assertIn("count_after_a_tab", src)
+        self.assertLess(src.index("minimize_raised"),
+                        src.index("ctx.new_page()"),
+                        "the tab goes last -- it may break what follows")
+
+    def test_it_closes_the_tab_it_opened(self):
+        """A probe that leaves a tab behind changes the thing it measures:
+        `_connect` keeps pages[0] and closes the rest, so the next run would
+        be reading a different browser than the one before it."""
+        import inspect
+        src = inspect.getsource(OJ.connect_probe)
+        self.assertIn("extra.close()", src)
