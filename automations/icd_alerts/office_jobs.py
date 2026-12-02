@@ -347,8 +347,12 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                             out[name] = {"wrote": int(fn(
                                 office_key, week, dry_run=not live, log=log) or 0)}
                         except Exception as e:  # noqa: BLE001 -- said, never swallowed
+                            # 400, not 160: the browser-state line this raises
+                            # on a closed page is the whole diagnosis and was
+                            # being cut in half by the old limit, which is the
+                            # same mistake as the fifteen-line alert.
                             out[name] = {"error": "%s: %s" % (type(e).__name__,
-                                                              str(e)[:160])}
+                                                              str(e)[:400])}
             finally:
                 EJ.drop_board_lock()    # the scheduled pass may have its turn
             res = {"status": "ok" if out else "error", "steps": out,
