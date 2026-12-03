@@ -367,12 +367,28 @@ def match_reps(dd_reps, apex_names) -> Tuple[List[str], List[str], List[str]]:
     return hit, miss, sorted(set(apex_names) - used)
 
 
+def dd_week_for(per, weeks) -> Optional[dt.date]:
+    """The DD week that goes with an Apex pay period, or None.
+
+    The same day when they line up (a Mon-Sun period ends on the DD Sunday),
+    else the day after: Apex now closes Sun-Sat, so period 11/22-11/28 is DD
+    week 11/29 (Jairo, 2026-12-02 -- Apex OK, but the exact-day lookup found
+    'no DD week ending 2026-11-28 (DD has 2026-11-29)' and never matched)."""
+    if not (per and weeks):
+        return None
+    for day in (per[1], per[1] + dt.timedelta(days=1)):
+        if day in weeks:
+            return day
+    return None
+
+
 def apex_line(per, pay: Dict[str, float], weeks) -> str:
     """Counts and names only -- no money (the payroll stays on this Mac)."""
     span = ("%s-%s" % (per[0].strftime("%m/%d"), per[1].strftime("%m/%d"))
             if per else "?")
     line = "Apex OK: period %s, %d people paid" % (span, len(pay))
-    dd = weeks.get(per[1]) if (per and weeks) else None
+    we = dd_week_for(per, weeks)
+    dd = weeks.get(we) if we else None
     if dd is None and weeks:
         line += "; no DD week ending %s (DD has %s)" % (
             per[1] if per else "?",
@@ -380,7 +396,7 @@ def apex_line(per, pay: Dict[str, float], weeks) -> str:
     elif dd is not None:
         hit, miss, extra = match_reps(dd, pay)
         line += "; DD WE %s reps found in Apex %d/%d" % (
-            per[1].isoformat(), len(hit), len(hit) + len(miss))
+            we.isoformat(), len(hit), len(hit) + len(miss))
         if miss:
             line += "; DD not in Apex: %s" % ", ".join(miss)[:300]
         if extra:

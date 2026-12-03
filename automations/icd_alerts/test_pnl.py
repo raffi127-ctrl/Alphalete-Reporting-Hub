@@ -121,6 +121,24 @@ class ApexTests(unittest.TestCase):
         self.assertNotIn("$", line)
         self.assertNotIn("400", line)
 
+    def test_sun_sat_period_matches_the_next_dd_sunday(self):
+        # Apex closes Sun-Sat (11/22-11/28); the DD calls that week 11/29.
+        per = (dt.date(2026, 11, 22), dt.date(2026, 11, 28))
+        weeks = {dt.date(2026, 11, 29): {"Danny Perez": 1.0}}
+        self.assertEqual(P.dd_week_for(per, weeks), dt.date(2026, 11, 29))
+        line = P.apex_line(per, {"Danny Perez": 5.0}, weeks)
+        self.assertIn("DD WE 2026-11-29 reps found in Apex 1/1", line)
+        self.assertNotIn("no DD week", line)
+
+    def test_same_day_wins_and_two_days_off_is_no_match(self):
+        per = (dt.date(2026, 10, 19), dt.date(2026, 10, 25))
+        both = {dt.date(2026, 10, 25): {}, dt.date(2026, 10, 26): {}}
+        self.assertEqual(P.dd_week_for(per, both), dt.date(2026, 10, 25))
+        far = {dt.date(2026, 10, 27): {"X": 1.0}}
+        self.assertIsNone(P.dd_week_for(per, far))
+        self.assertIn("no DD week ending 2026-10-25",
+                      P.apex_line(per, {"X": 1.0}, far))
+
     def test_apex_waits_for_the_dd_then_hourly(self):
         import time
         noon = dt.datetime(2026, 10, 29, 12)
