@@ -70,27 +70,51 @@ class GigRenameTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             run.shape(fields, [])
 
-class SaleWeekLabel(unittest.TestCase):
-    """Raf 12/03: the week banners read like install weeks — they are sale weeks."""
-    def test_banner_says_sold(self):
-        self.assertEqual(run.week_label(dt.date(2026, 11, 22), dt.date(2026, 11, 28)),
-                         "Sold 11/22 to 11/28")
-
-    def test_rep_tab_carries_the_no_install_date_note(self):
-        import tempfile, os
-        from openpyxl import load_workbook
-        rec = {h: "" for h in run.REP_TAB_COLUMNS}
+class InstallWeeks(unittest.TestCase):
+    """Raf 12/03: 'The install date should be added' — rep tabs group by INSTALL week."""
+    def _rec(self, **kw):
+        rec = {h: "" for _, h in run.COLUMNS}
         rec.update({"Rep": "Ann Lee", "Status": "Installed", "Sale Week": "11/28/2026",
-                    "Sale Date": "11/24/2026", "Customer Name": "X", "Product Type": "Internet",
-                    "Package": "P", "Gig+": "", "PIA $": "", "Auto Bill Pay": "", "Usage": "",
-                    "City": "", "Zip": "", "Account Number": "", "Order #": ""})
+                    "Sale Date": "11/24/2026", "Customer Name": "X",
+                    "Product Type": "Internet", "Package": "P"})
+        rec.update(kw)
+        return rec
+
+    def _text(self, recs):
+        import tempfile
+        from openpyxl import load_workbook
         with tempfile.TemporaryDirectory() as d:
-            p = run.to_xlsx([rec], Path(d) / "x.xlsx", dt.date(2026, 12, 3))
+            p = run.to_xlsx(recs, Path(d) / "x.xlsx", dt.date(2026, 12, 3))
             ws = load_workbook(p)["Ann Lee"]
-            text = " ".join(str(c.value) for row in ws.iter_rows() for c in row if c.value)
-            self.assertIn("no install date", text)
-            self.assertIn("Sold 11/22 to 11/28", text)
-            self.assertNotIn("Week 11/22", text)
+            return " ".join(str(c.value) for row in ws.iter_rows() for c in row if c.value)
+
+    def test_install_week_is_sun_to_sat(self):
+        self.assertEqual(run.install_week(dt.date(2026, 11, 30)), dt.date(2026, 12, 5))
+        self.assertEqual(run.install_week(dt.date(2026, 12, 5)), dt.date(2026, 12, 5))
+        self.assertEqual(run.install_week(dt.date(2026, 11, 29)), dt.date(2026, 12, 5))
+
+    def test_sold_one_week_installed_the_next_lands_in_install_week(self):
+        text = self._text([self._rec(**{"Install Date": "12/1/2026"})])
+        self.assertIn("Installed 11/29 to 12/05", text)
+        self.assertNotIn("Sold", text)
+        self.assertIn("INSTALLED", text)
+
+    def test_installed_without_date_gets_own_section(self):
+        text = self._text([self._rec()])
+        self.assertIn("no install date", text)
+
+    def test_null_dates_blank_and_old_load_without_columns_still_runs(self):
+        fields = [f for f, _ in run.COLUMNS]
+        row = ["x"] * len(fields)
+        row[fields.index("Install Date")] = "NULL"
+        out = run.shape(fields, [row])
+        self.assertEqual(out[0]["Install Date"], "")
+        old = [f for f in fields if f not in run.OPTIONAL_FIELDS]
+        out = run.shape(old, [["x"] * len(old)])
+        self.assertEqual(out[0]["Cancel Date"], "")
+
+    def test_iso_dates_parse(self):
+        self.assertEqual(run._parse_date("2026-12-01 00:00:00"), dt.date(2026, 12, 1))
 
 
 if __name__ == "__main__":

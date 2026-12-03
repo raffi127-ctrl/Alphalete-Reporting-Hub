@@ -37,6 +37,7 @@ OUT_DIR = REPO_ROOT / "output" / "spectrum_order_log"
 
 SHEET = "Order Log Raw"
 EVE_SLACK_ID = "U088E2KJEV8"   # resources/owner-slack-ids.md
+RAF_SLACK_ID = "U045Z8N0ZQC"   # resources/owner-slack-ids.md
 METRICS_CHANNEL = "C068PH3RFSM"   # #alphalete-sales (same as the AT&T log)
 NON_REP_TABS = {"Order Log", "By Rep"}
 
@@ -53,6 +54,8 @@ COLUMNS = [
     ("Sup Category Code", "Product Type"),
     ("Product Name", "Package"),
     ("Sup Status Code", "Status"),
+    ("Install Date", "Install Date"),
+    ("Cancel Date", "Cancel Date"),
     ("PIA $", "PIA $"),
     ("Gig+ Ind", "Gig+"),
     ("Auto Bill Pay", "Auto Bill Pay"),
@@ -65,6 +68,11 @@ COLUMNS = [
 # (true/false) became 'Gig+ Type' -- the Spectrum log dropped out of the
 # morning Metrics thread over it.
 COLUMN_ALIASES = {"Gig+ Ind": ("Gig+ Type",)}
+
+# SCI added these on 12/03/2026 (Raf: "The install date should be added").
+# Missing in an older load = blank cells, never a failed run.
+OPTIONAL_FIELDS = {"Install Date", "Cancel Date"}
+EMPTY_VALUES = {"", "null", "none", "%null%"}
 
 # Same colors as the AT&T log (uploaded.order_log.STATUS_COLORS).
 STATUS_FILL = {"installed": "57BB8A", "pending": "FFD666", "canceled": "E67C73",
@@ -240,12 +248,17 @@ def shape(fields: list, rows: list) -> "list[dict]":
                 print(f"  column '{f}' is now '{alt}' in Tableau -- reading that",
                       flush=True)
                 at[f] = at[alt]
-    missing = [f for f, _ in COLUMNS if f not in at]
+    missing = [f for f, _ in COLUMNS if f not in at and f not in OPTIONAL_FIELDS]
     if missing:
         raise RuntimeError(f"Order Log Raw lost column(s) {missing}; has {fields}")
+    for f in OPTIONAL_FIELDS - set(at):
+        print(f"  ⚠ no '{f}' column in Tableau -- left blank", flush=True)
     out = []
     for r in rows:
-        rec = {h: r[at[f]] for f, h in COLUMNS}
+        rec = {h: (r[at[f]] if f in at and at[f] < len(r) else "") for f, h in COLUMNS}
+        for h in ("Install Date", "Cancel Date"):
+            if str(rec[h]).strip().lower() in EMPTY_VALUES:
+                rec[h] = ""
         if not str(rec["Rep"]).strip() and not str(rec["Order #"]).strip():
             continue
         out.append(rec)
@@ -264,24 +277,27 @@ def shape(fields: list, rows: list) -> "list[dict]":
 # Columns on each rep's own tab (Raf 2026-11-25: "Can we do a tab per rep?").
 # Rep is in the tab name and Sale Week is in each section banner, so both drop.
 REP_TAB_COLUMNS = [
-    "Sale Date", "Customer Name", "Package", "Product Type", "Status",
-    "Account Number", "Order #", "City", "Zip", "PIA $", "Gig+",
+    "Sale Date", "Install Date", "Customer Name", "Package", "Product Type",
+    "Status", "Cancel Date", "Account Number", "Order #", "City", "Zip", "PIA $", "Gig+",
     "Auto Bill Pay", "Usage",
 ]
 _BAD_SHEET_CHARS = str.maketrans({c: " " for c in r":\/?*[]"})
 
 
 def _parse_date(v):
-    try:
-        return dt.datetime.strptime(str(v), "%m/%d/%Y").date()
-    except ValueError:
-        return None
+    s = str(v or "").strip().split(" ")[0]
+    for fmt in ("%m/%d/%Y", "%Y-%m-%d"):
+        try:
+            return dt.datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    return None
 
 
 def _cell_value(h: str, v):
     """Tableau text -> what the cell holds: real dates, PIA as a number,
     Gig+ as Yes/No, everything else text (account #s keep leading zeros)."""
-    if h in ("Sale Date", "Sale Week"):
+    if h in ("Sale Date", "Sale Week", "Install Date", "Cancel Date"):
         return _parse_date(v) or v
     if h == "Gig+":
         s = str(v).lower()
@@ -305,23 +321,31 @@ def _sheet_title(name: str, used: set) -> str:
     return title
 
 
-# Sections are SALE weeks, not install weeks. SCI's Order Log has no install
-# date at all — 'Sup Status Code' only says Installed today. Raf 12/03/2026:
-# "Week 11/22 to 11/28 • 3 installed" read as an install/pay week and muddled
-# that night's paycheck talks. The banner says SOLD, and a note row says it.
-NO_INSTALL_DATE_NOTE = ("Weeks below = week the sale was MADE. Spectrum's data "
-                        "has no install date, so this is not an install / pay week.")
+# Sections are INSTALL weeks (Sun-Sat), like the AT&T log. History: until
+# 12/03/2026 SCI's Order Log had no install date, so the sections were sale
+# weeks — Raf read them as install/pay weeks ("Sold mm/dd" banner, 187075334).
+# SCI then added 'Install Date'; Raf 12/03: "The install date should be added,
+# can we get these remade." An installed line with no date yet goes in its own
+# section instead of being guessed into a week.
+INSTALL_WEEK_NOTE = ("Weeks below = week the line was INSTALLED "
+                     "(Spectrum's Install Date).")
+NO_DATE = dt.date.min
+
+
+def install_week(d: "dt.date") -> "dt.date":
+    """The Saturday that closes the Sun-Sat week holding d."""
+    return d + dt.timedelta(days=(5 - d.weekday()) % 7)
 
 
 def week_label(start, wk) -> str:
     if start is None:
-        return "Sold: week ?"
-    return f"Sold {start:%m/%d} to {wk:%m/%d}"
+        return "Installed: no install date in Spectrum's data yet"
+    return f"Installed {start:%m/%d} to {wk:%m/%d}"
 
 
 def _add_rep_tabs(wb, recs: "list[dict]", border, head_font) -> int:
     """One tab per rep, laid out like the AT&T log's rep tabs: a section per
-    Sale Week with the INSTALLED lines (earliest week first), then one
+    INSTALL week with the installed lines (earliest week first), then one
     'Pending / Canceled' section. Returns how many tabs were added."""
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
@@ -340,7 +364,8 @@ def _add_rep_tabs(wb, recs: "list[dict]", border, head_font) -> int:
             continue
         b = per_rep.setdefault(rep, {"weeks": {}, "open": []})
         if str(rec["Status"]).lower() == "installed":
-            b["weeks"].setdefault(_parse_date(rec["Sale Week"]) or dt.date.min,
+            inst = _parse_date(rec.get("Install Date"))
+            b["weeks"].setdefault(install_week(inst) if inst else NO_DATE,
                                   []).append(rec)
         else:
             b["open"].append(rec)
@@ -373,20 +398,24 @@ def _add_rep_tabs(wb, recs: "list[dict]", border, head_font) -> int:
     def by_date(rec):
         return _parse_date(rec["Sale Date"]) or dt.date.min
 
+    def by_install(rec):
+        return (_parse_date(rec.get("Install Date")) or dt.date.min, by_date(rec))
+
     for rep in sorted(per_rep, key=str.lower):
         b = per_rep[rep]
         sh = wb.create_sheet(_sheet_title(rep, used))
         r = 1
         if b["weeks"]:
-            note = sh.cell(row=r, column=1, value=NO_INSTALL_DATE_NOTE)
+            note = sh.cell(row=r, column=1, value=INSTALL_WEEK_NOTE)
             note.font = Font(italic=True, bold=True, color="7F7F7F")
             note.alignment = Alignment(wrap_text=True, vertical="center")
             sh.merge_cells(start_row=r, start_column=1, end_row=r, end_column=ncol)
             sh.row_dimensions[r].height = 30
             r += 2
-        for wk in sorted(b["weeks"]):
-            rows = sorted(b["weeks"][wk], key=by_date)
-            start = wk - dt.timedelta(days=6) if wk != dt.date.min else None
+        # Dated weeks first (earliest on top), the undated bucket last.
+        for wk in sorted(b["weeks"], key=lambda w: (w == NO_DATE, w)):
+            rows = sorted(b["weeks"][wk], key=by_install)
+            start = wk - dt.timedelta(days=6) if wk != NO_DATE else None
             label = week_label(start, wk)
             banner(sh, r, f"{label}  •  {len(rows)} installed", week_fill)
             header(sh, r + 1)
@@ -498,6 +527,8 @@ def main(argv=None) -> int:
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--sample", action="store_true",
                    help="DM the same thread to Eve only (preview)")
+    g.add_argument("--sample-raf", action="store_true",
+                   help="same sample, group DM Raf + Eve (Raf 12/03: 'sent to me first')")
     g.add_argument("--post", action="store_true",
                    help="#alphalete-sales: one thread, name index + a file per rep")
     args = ap.parse_args(argv)
@@ -536,18 +567,23 @@ def main(argv=None) -> int:
                                 stamp, title_text="Spectrum Order Log",
                                 emoji="📡", skip=NON_REP_TABS)
 
-    if args.sample:
+    if args.sample or args.sample_raf:
         from automations.shared.slack_metrics_post import _client
         # Lucy USER token: the bot-app token only exists on Lucy 2 (failed on
-        # Lucy 4 11/25). DM Lucy <-> Eve, nobody else.
+        # Lucy 4 11/25). --sample = DM Lucy <-> Eve; --sample-raf = group DM
+        # Raf + Eve (an owner DM always includes Eve). Nobody else.
         client = _client()
-        ch = client.conversations_open(users=EVE_SLACK_ID)["channel"]["id"]
-        client.chat_postMessage(
-            channel=ch, text=(f"SAMPLE — {comment} ({len(recs)} lines). The "
-                              f"post below is what goes in #alphalete-sales "
-                              f"once you say go 👇"))
+        users = f"{RAF_SLACK_ID},{EVE_SLACK_ID}" if args.sample_raf else EVE_SLACK_ID
+        ch = client.conversations_open(users=users)["channel"]["id"]
+        text = (f"For your review before it goes out — {comment}, now with "
+                f"the install date ({len(recs)} lines). Each rep's tab is "
+                f"grouped by the week the line was INSTALLED 👇"
+                if args.sample_raf else
+                f"SAMPLE — {comment} ({len(recs)} lines). The post below is "
+                f"what goes in #alphalete-sales once you say go 👇")
+        client.chat_postMessage(channel=ch, text=text)
         _thread(client, ch)
-        print(f"  ✓ sample thread DM'd to Eve ({ch})")
+        print(f"  ✓ sample thread DM'd ({'Raf + Eve' if args.sample_raf else 'Eve'}, {ch})")
         return 0
     if args.post:
         from automations.shared.slack_metrics_post import (
