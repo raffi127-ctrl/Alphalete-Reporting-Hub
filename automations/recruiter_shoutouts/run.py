@@ -649,6 +649,173 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     f.write_text(json.dumps(sorted(seen | set(found))), encoding="utf-8")
 
 
+# ------------------------------------------------------------ team record (Messi)
+# Eve 12/3: when the WHOLE TEAM qualifies more candidates in one day than on
+# any day of the previous 6 weeks (all 6 ARS workbooks, by Date 1st Rd), Lucy posts Messi:
+# a GIF / photo of him, alternating. Once a day at most. The bar is
+# the best day of the last 6 weeks (Eve 12/3: not the all-time max) -- it slides on its own.
+RECORD_WEEKS = 6
+MESSI_DONE = STATE / "messi-record"          # holds the date it last went out
+# Eve 12/3: images only, no quotes. Alternate. 'Qué mirás bobo' GIF dropped (off-context). Checked frame by frame 12/3 -- all are the footballer.
+MESSI_GIFS = [
+    ("https://media.tenor.com/cFvGMZhAE5UAAAAd/clapping-lionel-messi.gif", "Messi clapping"),
+    ("https://media.tenor.com/U88X4g1tddQAAAAd/lionel-messi.gif", "Messi with a shy smile"),
+    ("https://media1.giphy.com/media/ltzvNoivI1TvBXuiZq/giphy.gif", "Messi clapping from the bench"),
+    # Eve 12/3: the "mirá vos" pout (photo she sent). Local file -> uploaded with the post.
+    (str(Path(__file__).with_name("messi-mira-vos.jpg")), "Messi: mirá vos"),
+    # Eve 12/3: 3 more she sent (local, uploaded with the post).
+    (str(Path(__file__).with_name("messi-shy-2010.gif")), "Messi shy, 2010 interview"),
+    (str(Path(__file__).with_name("messi-smile.gif")), "Messi smiling"),
+    (str(Path(__file__).with_name("messi-kiss-cup.gif")), "Messi kissing the World Cup"),
+]
+
+
+def qualified_by_day(rows) -> collections.Counter:
+    out = collections.Counter()
+    for r in rows:
+        d = _parse_date(r["date"])
+        if d and _outcome(r["qualify"]) == "Q":
+            out[d] += 1
+    return out
+
+
+def team_record(rows, D: dt.date):
+    """(today, previous best, its date) when D beats every day of the previous
+    RECORD_WEEKS weeks, else None."""
+    q = qualified_by_day(rows)
+    since = D - dt.timedelta(weeks=RECORD_WEEKS)
+    past = {d: n for d, n in q.items() if since <= d < D}
+    if not past or q[D] <= max(past.values()):
+        return None
+    best_day = max(past, key=lambda d: (past[d], d))
+    return q[D], past[best_day], best_day
+
+
+def messi_message(today: int, prev: int, prev_day: dt.date, D: dt.date):
+    """(text, blocks, local file). The image rotates by day. A web GIF goes
+    in the blocks; a local photo comes back as the file to upload instead."""
+    url, alt = MESSI_GIFS[D.toordinal() % len(MESSI_GIFS)]
+    text = (f"{TAG} 🐐 *NEW TEAM RECORD!* {today} qualified today — the best day in {RECORD_WEEKS} weeks "
+            f"(last best: {prev} on {prev_day.month}/{prev_day.day}). ¡Vamos, equipo! 🏆")
+    if not url.startswith("http"):              # local photo: posted as a file upload
+        return text, None, url
+    blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": text}},
+              {"type": "image", "image_url": url, "alt_text": alt}]
+    return text, blocks, None
+
+
+def _post_with_image(channel: str, text: str, blocks, photo) -> None:
+    from automations.shared.slack_metrics_post import _client
+    cl = _client()
+    if photo:
+        cl.files_upload_v2(channel=channel, file=photo, filename=Path(photo).name,
+                           initial_comment=text)
+    else:
+        cl.chat_postMessage(channel=channel, text=text, blocks=blocks)
+
+
+def _done_today(mark: Path, D: dt.date) -> bool:
+    return mark.exists() and mark.read_text(encoding="utf-8").strip() == D.isoformat()
+
+
+# ------------------------------------------------------------ comeback (remontada)
+# Eve 12/3: the day starts slow and then shoots up -> "¡Háblame de remontada
+# histórica!". Every pass saves the team's qualified count so far; the NOON
+# count is compared with other days' noon counts (so the usual "sheet loads
+# late" lag is already in the comparison). A day counts as a comeback when:
+#   - at noon the team was 25%+ below the average noon of the last 6 weeks, and
+#   - later (3-8 PM CT) it is already above the average FULL day of 6 weeks.
+# Needs >= 8 days of noon snapshots before it can fire (it starts 12/3).
+COMEBACK_DONE = STATE / "comeback-posted"
+COMEBACK_SLOW = 0.75           # noon below 75% of the usual noon = bad start
+COMEBACK_MIN_DAYS = 8
+NOON = "12:00"
+
+
+def _snap_file(D: dt.date) -> Path:
+    return STATE / f"team-qualified-{D.isoformat()}.json"
+
+
+def save_snapshot(D: dt.date, now: dt.datetime, count: int) -> dict:
+    f = _snap_file(D)
+    snaps = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    snaps.setdefault(f"{now:%H:%M}", count)
+    STATE.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(snaps, sort_keys=True), encoding="utf-8")
+    return snaps
+
+
+def noon_count(snaps: dict):
+    """The first snapshot taken at or after 12:00 (and before 1 PM)."""
+    keys = sorted(k for k in snaps if NOON <= k < "13:00")
+    return snaps[keys[0]] if keys else None
+
+
+def comeback(rows, D: dt.date, now: dt.datetime, snaps: dict, past_noons: list):
+    """(noon count, count now) when today is a comeback, else None."""
+    if now.hour < 15 or len(past_noons) < COMEBACK_MIN_DAYS:
+        return None
+    noon = noon_count(snaps)
+    if noon is None or noon >= COMEBACK_SLOW * (sum(past_noons) / len(past_noons)):
+        return None
+    q = qualified_by_day(rows)
+    since = D - dt.timedelta(weeks=RECORD_WEEKS)
+    full = [n for d, n in q.items() if since <= d < D and d.weekday() < 5 and n]
+    if not full or q[D] <= sum(full) / len(full):
+        return None
+    return noon, q[D]
+
+
+def past_noon_counts(D: dt.date) -> list:
+    out = []
+    for i in range(1, RECORD_WEEKS * 7 + 1):
+        f = _snap_file(D - dt.timedelta(days=i))
+        if f.exists():
+            n = noon_count(json.loads(f.read_text(encoding="utf-8")))
+            if n is not None:
+                out.append(n)
+    return out
+
+
+def comeback_message(noon: int, now_n: int, D: dt.date):
+    """Same image rotation as the record, shifted so it is not the same picture."""
+    _, blocks, photo = messi_message(0, 0, D, D + dt.timedelta(days=3))
+    text = (f"{TAG} 🔥 *¡Háblame de remontada histórica!* At noon we were at {noon} "
+            f"qualified — now we're at *{now_n}* 🚀 ¡Qué equipo!")
+    if blocks:
+        blocks[0]["text"]["text"] = text
+    return text, blocks, photo
+
+
+def run_record(channel: str, now: dt.datetime, data) -> None:
+    D = now.date()
+    q_today = qualified_by_day(data["rows"])[D]
+    snaps = save_snapshot(D, now, q_today)
+    if not _done_today(MESSI_DONE, D):
+        rec = team_record(data["rows"], D)
+        if rec:
+            _post_with_image(channel, *messi_message(*rec, D))
+            STATE.mkdir(parents=True, exist_ok=True)
+            MESSI_DONE.write_text(D.isoformat(), encoding="utf-8")
+            # a record day already got its Messi: no second post for the comeback
+            COMEBACK_DONE.write_text(D.isoformat(), encoding="utf-8")
+            print(f"[{now:%H:%M} CT] record: {rec[0]} qualified beats {rec[1]} — Messi posted")
+            return
+    if not _done_today(COMEBACK_DONE, D):
+        cb = comeback(data["rows"], D, now, snaps, past_noon_counts(D))
+        if cb:
+            _post_with_image(channel, *comeback_message(*cb, D))
+            COMEBACK_DONE.write_text(D.isoformat(), encoding="utf-8")
+            print(f"[{now:%H:%M} CT] comeback: noon {cb[0]} -> {cb[1]} — posted")
+
+
+def record_window(now_ct: dt.datetime) -> bool:
+    """Mon-Fri 8:15 AM - 8 PM CT, on the :00 and :30 fires (the sheet keeps
+    loading after 5 PM, so this runs past the live 5-star window)."""
+    return (now_ct.weekday() < 5 and (8, 15) <= (now_ct.hour, now_ct.minute) < (20, 0)
+            and now_ct.minute % 30 < 15)
+
+
 def run_scheduled(channel: str) -> None:
     now = _ct_now()
     if PAUSED.exists():
@@ -670,8 +837,14 @@ def run_scheduled(channel: str) -> None:
             STATE.mkdir(parents=True, exist_ok=True)
             flag.write_text(now.isoformat(), encoding="utf-8")
     if live_window(now):
+        data = data or pull_rows()
         run_live(channel, now, data)
-    elif not mode:
+    if record_window(now):
+        try:
+            run_record(channel, now, data or pull_rows())
+        except Exception as e:                  # never let Messi break the shoutouts
+            print(f"[{now:%H:%M} CT] record check failed: {e}")
+    if not live_window(now) and not mode:
         print(f"[{now:%H:%M} CT] not a send window")
 
 

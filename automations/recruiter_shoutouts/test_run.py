@@ -1,5 +1,6 @@
 import datetime as dt
 import unittest
+from pathlib import Path
 
 from automations.recruiter_shoutouts import run as r
 
@@ -84,6 +85,52 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertTrue(r.live_window(wed.replace(hour=9, minute=0)))
         self.assertFalse(r.live_window(wed.replace(hour=9, minute=15)))
         self.assertFalse(r.live_window(wed.replace(hour=17, minute=0)))
+
+    def test_messi_only_when_the_team_beats_every_earlier_day(self):
+        rows = ([row(f"A{i}", "11/10/2026", "Qualify") for i in range(4)]
+                + [row(f"Z{i}", "9/8/2026", "Qualify") for i in range(9)]   # > 6 weeks ago: ignored
+                + [row("B", "12/1/2026", "Qualify") for _ in range(4)]
+                + [row("C", "12/1/2026", "Disqualify")])
+        self.assertIsNone(r.team_record(rows, self.D))            # 4 = ties 4: no
+        rows.append(row("C", "12/1/2026", "Qualify"))
+        today, prev, day = r.team_record(rows, self.D)
+        self.assertEqual((today, prev, day), (5, 4, dt.date(2026, 11, 10)))
+        text, blocks, photo = r.messi_message(today, prev, day, self.D)
+        self.assertIn("5 qualified", text)
+        self.assertIn("11/10", text)
+        self.assertTrue(blocks or photo)
+
+    def test_messi_image_alternates_and_the_photo_ships_in_the_repo(self):
+        seen = set()
+        for i in range(len(r.MESSI_GIFS)):
+            _, blocks, photo = r.messi_message(5, 4, self.D, self.D + dt.timedelta(days=i))
+            seen.add(photo or blocks[1]["image_url"])
+        self.assertEqual(len(seen), len(r.MESSI_GIFS))
+        for url, _ in r.MESSI_GIFS:
+            if not url.startswith("http"):
+                self.assertTrue(Path(url).exists(), url)
+
+    def test_record_window(self):
+        at = lambda h, m: r.record_window(dt.datetime(2026, 12, 2, h, m))
+        self.assertTrue(at(9, 0))
+        self.assertTrue(at(19, 30))
+        self.assertFalse(at(20, 0))
+        self.assertFalse(at(9, 15))
+
+    def test_comeback_slow_noon_then_above_a_normal_day(self):
+        D = dt.date(2026, 12, 2)                                    # Wednesday
+        rows = ([row(f"P{i}", "11/25/2026", "Qualify") for i in range(10)]
+                + [row(f"T{i}", "12/2/2026", "Qualify") for i in range(11)])
+        noons = [8] * 8                                             # usual noon = 8
+        at3 = dt.datetime(2026, 12, 2, 15, 0)
+        self.assertEqual(r.comeback(rows, D, at3, {"12:00": 5}, noons), (5, 11))
+        self.assertIsNone(r.comeback(rows, D, at3, {"12:00": 7}, noons))     # not slow enough
+        self.assertIsNone(r.comeback(rows, D, at3, {"12:00": 5}, noons[:7])) # too little history
+        self.assertIsNone(r.comeback(rows, D, at3.replace(hour=14), {"12:00": 5}, noons))
+        self.assertIsNone(r.comeback(rows[:-2], D, at3, {"12:00": 5}, noons))  # 9 < usual 10
+        text = r.comeback_message(5, 11, D)[0]
+        self.assertIn("remontada", text)
+        self.assertIn("*11*", text)
 
 
 if __name__ == "__main__":
