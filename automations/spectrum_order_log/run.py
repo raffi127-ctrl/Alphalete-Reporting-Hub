@@ -38,6 +38,11 @@ OUT_DIR = REPO_ROOT / "output" / "spectrum_order_log"
 SHEET = "Order Log Raw"
 EVE_SLACK_ID = "U088E2KJEV8"   # resources/owner-slack-ids.md
 RAF_SLACK_ID = "U045Z8N0ZQC"   # resources/owner-slack-ids.md
+
+# Eve 12/03/2026: "pausa hasta que rafa confirme" -- the install-week layout
+# went to Raf as a sample; --post (incl. the daily Metrics step) posts nothing
+# until he OKs it. Samples still work.
+HOLD_POST = True
 METRICS_CHANNEL = "C068PH3RFSM"   # #alphalete-sales (same as the AT&T log)
 NON_REP_TABS = {"Order Log", "By Rep"}
 
@@ -584,6 +589,11 @@ def main(argv=None) -> int:
         client.chat_postMessage(channel=ch, text=text)
         _thread(client, ch)
         print(f"  ✓ sample thread DM'd ({'Raf + Eve' if args.sample_raf else 'Eve'}, {ch})")
+        return 0
+    if args.post and HOLD_POST:
+        # Not a failure: the daily Metrics run must not open an incident.
+        print("  ⏸ HOLD_POST: not posted -- waiting for Raf to OK the install-date "
+              "sample (Eve 12/03). Flip HOLD_POST to False to resume.")
         return 0
     if args.post:
         from automations.shared.slack_metrics_post import (
