@@ -530,6 +530,7 @@ def live_window(now_ct: dt.datetime) -> bool:
 
 
 LIVE_LINES = [
+    "🎤 Britney escribió 'Oops!... I Did It Again', pero *{who}* la resignificó: ¡otra 5 estrellas! ⭐",
     "⭐ *{who}* just interviewed a 5-star candidate! 👀",
     "⭐ ¡Mirá eso! *{who}* just found a 5-star candidate 🌟",
     "⭐ 5-star alert! *{who}* — ¡qué ojo! 👀",
