@@ -79,8 +79,15 @@ STATE = ROOT / "output" / "obcl_ov_sweep" / "last_shot_state.json"
 
 # The AT&T picture -- unchanged since September, Megan 2026-11-30: "at&t is
 # already correct".
+# OV BG STATUS ON BOTH PICTURES (Megan 2026-12-03: "we added a column for
+# 'OV BG Status' that should be shown in the texts for onboarding on all
+# campaigns so that we know what the hold up is" -- Kylian Williams read ready
+# for Owner Submit with Sterling Passed, while OwnerVille's own check still
+# said Pending). It sits right after Sterling's BG Status so the two read
+# side by side.
 COLUMNS = ["Start Time", "Name", "Last Name", "Classroom", "Location",
-           "Final Status", "BG Status : Last Checked", "Digi Docs",
+           "Final Status", "BG Status : Last Checked", "OV BG Status",
+           "Digi Docs",
            "Onboarding Quizzes", "Blue Ink", "Headshot Photo", "UID Request",
            "Owner Submit"]
 # TWO CAMPAIGNS ON ONE OBCL (Megan 2026-11-30). The tab carries a "Campaign"
@@ -92,20 +99,24 @@ COLUMNS = ["Start Time", "Name", "Last Name", "Classroom", "Location",
 # "Digi Docs" here IS 4B: the OBCL merged them into one "Digi Doc / 4 B"
 # column (Megan 2026-11-30), and obcl_charts answers either name to it.
 SPECTRUM_COLUMNS = ["Start Time", "Name", "Last Name", "Classroom", "Location",
-                    "Final Status", "BG Status : Last Checked", "Digi Docs",
+                    "Final Status", "BG Status : Last Checked",
+                    "OV BG Status", "Digi Docs",
                     "Blue Ink", "Headshot Photo", "ID Uploaded",
                     "BG Report Uploaded", "Privacy Notice Signed",
                     "Phone Verify", "Email Verify", "Charter D2D Course",
                     "Data Security Course", "Owner Submit"]
 CAMPAIGNS = ("AT&T", "Spectrum")
-LABELS = {"BG Status : Last Checked": "BG Status",
+LABELS = {"BG Status : Last Checked": "BG Status", "OV BG Status": "OV BG",
           "Onboarding Quizzes": "Quizzes", "Headshot Photo": "Headshot",
           "Digi Docs": "Digi Doc / 4B", "ID Uploaded": "ID",
           "BG Report Uploaded": "BG Report", "Privacy Notice Signed": "Privacy",
           "Phone Verify": "Phone", "Email Verify": "Email",
           "Charter D2D Course": "Charter Course",
           "Data Security Course": "Data Security"}
-CHECKBOXES = set(COLUMNS[7:]) | set(SPECTRUM_COLUMNS[7:])
+# The boxes start at Digi Docs on both pictures -- found by label, never a
+# fixed position (a text column added before them must not become a box).
+CHECKBOXES = (set(COLUMNS[COLUMNS.index("Digi Docs"):])
+              | set(SPECTRUM_COLUMNS[SPECTRUM_COLUMNS.index("Digi Docs"):]))
 # Everything read off the sheet: both campaigns' columns plus the picker.
 READ = list(dict.fromkeys(COLUMNS + SPECTRUM_COLUMNS + ["Campaign"]))
 

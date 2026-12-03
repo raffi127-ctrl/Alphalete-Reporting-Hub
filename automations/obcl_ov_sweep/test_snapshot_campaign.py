@@ -88,7 +88,10 @@ class Campaign(unittest.TestCase):
             self.assertIn(c, spec)
             self.assertNotIn(c, att)
         self.assertEqual(att, sn.COLUMNS)          # AT&T picture unchanged
-        for c in spec[7:] + att[7:]:
+        # Boxes start at Digi Docs (by label: OV BG Status, a text column,
+        # sits before them since 2026-12-03).
+        for c in (spec[spec.index("Digi Docs"):]
+                  + att[att.index("Digi Docs"):]):
             self.assertIn(c, sn.CHECKBOXES)
 
 

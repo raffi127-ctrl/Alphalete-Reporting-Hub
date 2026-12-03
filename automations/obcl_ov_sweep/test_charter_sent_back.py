@@ -179,5 +179,17 @@ class TextLine(unittest.TestCase):
         self.assertEqual(2, sn.charter_requests(recs))
 
 
+class OvBgOnThePictures(unittest.TestCase):
+    def test_both_pictures_show_ov_bg_as_text_after_bg_status(self):
+        from automations.obcl_ov_sweep import snapshot as sn
+        for cols in (sn.COLUMNS, sn.SPECTRUM_COLUMNS):
+            i = cols.index("BG Status : Last Checked")
+            self.assertEqual("OV BG Status", cols[i + 1])
+        self.assertNotIn("OV BG Status", sn.CHECKBOXES)
+        self.assertIn("Digi Docs", sn.CHECKBOXES)
+        self.assertNotIn("BG Status : Last Checked", sn.CHECKBOXES)
+        self.assertIn("OV BG Status", sn.READ)
+
+
 if __name__ == "__main__":
     unittest.main()
