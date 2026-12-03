@@ -507,8 +507,16 @@ NY_ALL_IN_ONE = [
     "✨ New year, new stars ⭐ ¡Arrancamos! No se olviden de grabar 🎥",
 ]
 NY_FRIDAY = [
-    "🎆 ¡Feliz Año Nuevo, team! Happy New Year — no se olviden de grabar 🎥",
+    "🎆 TGIF! Last Friday of the year, ¡a cerrarlo con todo! No se olviden de grabar 🎥",
 ]
+# Jan 1 is a day off (Eve 12/3): nothing posts on it. Instead Lucy greets the
+# team at MIDNIGHT ARGENTINA (00:00 ART = 21:00 CT on 12/31), once.
+DAYS_OFF = {(1, 1)}
+NEW_YEAR_GREETING = (
+    "🎆🥂 ¡FELIZ AÑO NUEVO, team! Happy New Year! 🎉\n"
+    "Gracias por todo lo que dieron este año — every interview, every star, every qualified "
+    "candidate. ¡Que el {year} venga con todo! Rest up, enjoy, and see you back on Monday 💜🍾"
+)
 NY_CLOSERS = [
     "¡Qué manera de cerrar el año! 🥂", "Cheers to you, ¡cracks! 🥂", "¡Feliz fin de año, equipo! 🎆",
     "Ending the year on top, ¡bravo! 🏆", "¡Brindamos por ustedes! 🍾",
@@ -584,8 +592,23 @@ def _ct_now() -> dt.datetime:
         return dt.datetime.now()
 
 
+def _art_now() -> dt.datetime:
+    """Argentina time (no DST): the New Year greeting fires at their midnight."""
+    try:
+        from zoneinfo import ZoneInfo
+        return dt.datetime.now(ZoneInfo("America/Argentina/Buenos_Aires"))
+    except Exception:  # noqa: BLE001 -- no tz database: ART = UTC-3 all year
+        return dt.datetime.utcnow() - dt.timedelta(hours=3)
+
+
+def new_year_window(now_art: dt.datetime) -> bool:
+    """First 3 hours of Jan 1 in Argentina (= 9 PM-midnight CT on 12/31)."""
+    return (now_art.month, now_art.day) == (1, 1) and now_art.hour < 3
+
+
 TAG = "<!channel>"          # Camila 12/2: tag the channel so everyone gets notified
-MARK = {"morning": "Friendly reminder|Don't forget to record|Record every interview|no se olviden de grabar",
+MARK = {"newyear": "FELIZ AÑO NUEVO",
+        "morning": "Friendly reminder|Don't forget to record|Record every interview|no se olviden de grabar",
         "recording": "Friendly reminder|Don't forget to record|Record every interview",
         "evening": "qualified retention in the green|showed up retention —"}
 
@@ -1086,6 +1109,21 @@ def run_scheduled(channel: str) -> None:
         print(f"[{now:%H:%M} CT] PAUSED file present — nothing sent")
         return
     D = now.date()
+    art = _art_now()
+    if new_year_window(art):
+        flag = STATE / f"sent-newyear-{art.year}"
+        if not flag.exists():
+            from automations.shared.slack_metrics_post import _client
+            cl = _client()
+            if not already_posted(cl, channel, "newyear", D):
+                cl.chat_postMessage(channel=channel,
+                                    text=f"{TAG} " + NEW_YEAR_GREETING.format(year=art.year))
+                print(f"[{now:%H:%M} CT] new year greeting posted to {channel}")
+            STATE.mkdir(parents=True, exist_ok=True)
+            flag.write_text(now.isoformat(), encoding="utf-8")
+    if (D.month, D.day) in DAYS_OFF:
+        print(f"[{now:%H:%M} CT] day off — nothing sent")
+        return
     mode = scheduled_mode(now)
     data = None
     if mode == "morning" and BIRTHDAYS_ON:

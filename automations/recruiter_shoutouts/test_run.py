@@ -248,6 +248,12 @@ class ChristmasTest(unittest.TestCase):
         self.assertFalse(r.is_newyear(_dt.date(2027, 1, 4)))
         self.assertIn(r.pick(r.CLOSERS, _dt.date(2026, 12, 29)), r.NY_CLOSERS)
         self.assertEqual(r.morning_message(_dt.date(2027, 1, 1)), r.NY_FRIDAY[0])
+        # greeting: midnight Argentina = 9 PM CT on 12/31; Jan 1 itself is off
+        self.assertTrue(r.new_year_window(_dt.datetime(2027, 1, 1, 0, 0)))
+        self.assertFalse(r.new_year_window(_dt.datetime(2026, 12, 31, 23, 45)))
+        self.assertFalse(r.new_year_window(_dt.datetime(2027, 1, 1, 9, 0)))
+        self.assertIn((1, 1), r.DAYS_OFF)
+        self.assertTrue(_re.search(r.MARK["newyear"], r.NEW_YEAR_GREETING))
         self.assertIn(r.pick(r.CLOSERS, _dt.date(2027, 1, 4)), r.CLOSERS)
         mark = _re.compile(r.MARK["morning"], _re.I)
         for line in r.NY_RECORDING + r.NY_ALL_IN_ONE + r.NY_FRIDAY + r.XMAS_ALL_IN_ONE + r.XMAS_FRIDAY + r.XMAS_WEEKEND_FRIDAY:
