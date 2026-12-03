@@ -21,6 +21,10 @@ HOW THE TWO WORKBOOKS TALK (settled the same evening):
   which answers an import error with "#VALUE! A matching value could not be
   found" in A1 -- so every hub hiccup (13:50-13:58 that day) blanked the board
   instead of falling back.
+  'Ad Sales Data' also checks what the import brought (2026-12-03): twice
+  that day it arrived with no error and columns G onward blank, so every Ad
+  Pull read 0 for up to 13 minutes. Its LET ends IF(header G is "Pull" and
+  column G holds a number, live, the '(sync)' copy).
 * Vantura -> hub stays a plain copy, on purpose: a formula that says
   "Loading..." at 5am is how since_live or billing_holds reads an empty
   tracker. Only once the tracker's Q1 says "home: vantura", and never from a

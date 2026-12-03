@@ -65,6 +65,15 @@ a formula still loading at 5am is how a job reads an empty tracker. The same
 job refills the `(sync)` fallback copies. Un-flip: clear the tracker's hidden
 cell Q1 (`home: vantura`).
 
+`Ad Sales Data` has a second lock (2026-12-03). Twice that day the import came
+back with no error but with columns G onward blank, header included, while the
+hub tab was complete (about 9:17 to 9:20 and 12:36 to 12:49): every Ad Pull on
+the tracker read 0 and `IFERROR` had nothing to catch. The formula now shows
+the live import only when its header says `Pull` in column G and that column
+holds at least one number; otherwise it shows the `(sync)` copy. Why the import
+arrives half-empty is not known. The formula as it was before the change:
+same LET, ending `HSTACK(...)` with no `IF` around it.
+
 ## Run it
 
 ```bash
