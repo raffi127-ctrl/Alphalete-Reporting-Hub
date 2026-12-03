@@ -1,0 +1,10 @@
+{
+ "_note": "Owner offices whose own Sales Transfer form moves sales on their own Sales Board, the same way sale_transfers.py does for Raf's board. Runs from deploy/sale_transfers.sh on Lucy 1 (05:00 / 06:00 / 08:00). apply:false = preview only. Cy added 2026-12-03 (Eve).",
+ "boards": [
+  {"owner": "Cyrus Wade",
+   "sheet_id": "1v7UeU6PyIuSbPe89jMgKf0eKLREw3meFSQrDdZQvpJY",
+   "form_tab": "Sales Transfer", "tab_prefix": "Sales Board", "name_col": 2,
+   "aliases": {"DAYVION FULTS": "Davyion Fults", "MICHAEL NEWMAN": "Mike Newman (NC)"},
+   "apply": true}
+ ]
+}

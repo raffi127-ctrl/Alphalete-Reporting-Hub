@@ -53,6 +53,13 @@ echo "[$(date)] sale transfers starting (${APPLY:-preview})" > "$LOG_FILE"
 ST=$?
 echo "[$(date)] sale_transfers exit=$ST" >> "$LOG_FILE"
 
+# Owner offices with their own Sales Transfer form + Sales Board (Cy first,
+# Eve 2026-12-03): same rules, own record per owner, see
+# automations/owner_sale_transfers/config.json. Its own failure never touches
+# $ST (Raf's board) -- it is logged here and the next slot retries it.
+"$VENV_PY" -u -m automations.owner_sale_transfers.run $APPLY >> "$LOG_FILE" 2>&1
+echo "[$(date)] owner_sale_transfers exit=$?" >> "$LOG_FILE"
+
 # Monday, after the last slot: the new tab's history + Last Week read last week's
 # tab again, late transfers included (Eve 2026-11-09, 380 vs 375).
 if [ -n "$APPLY" ] && [ "$(date +%u)" = "1" ] && [ "$(date +%H%M)" -ge "0800" ]; then
