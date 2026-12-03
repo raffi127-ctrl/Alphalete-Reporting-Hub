@@ -528,7 +528,7 @@ def run(words: List[str], since: dt.date, until: dt.date, *,
         d = int(c.get("seconds") or 0)
         rows.append("%s  %s  %s  (%s)  [%s call · %s · %d:%02d]" % (
             c["when"].strftime("%Y-%m-%d %H:%M"), "CALL", RC.e164(other), numbers[other],
-            "incoming" if c["inbound"] else "we called", c.get("result") or "?",
+            "incoming" if c["inbound"] else "outgoing", c.get("result") or "?",
             d // 60, d % 60))
         n_calls += 1
     rows.sort()
