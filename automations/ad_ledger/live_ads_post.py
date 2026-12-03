@@ -13,6 +13,15 @@ with nothing live (every Octo profile in oat_processing/octo_profiles.json that
 has no open ad). Plus a two-line caption with the same totals and names, so it
 reads on a phone without opening the picture.
 
+THE SIDE NOTE (Carlos, same day: "If there's history that the ad doesn't
+forward the resumes, can you make a side note next to the name of the account
+for the ones that don't have live ads?"). An empty account gets a note when its
+MOST RECENT ads took applicants on Indeed ('Ad Ledger') and none reached
+ApplicantStream ('Ad Sales Data') in the weeks those ads ran -- see
+forwarding_notes(). Pinnacle on 12/3: its last 2 ads, 60 applicants, 0 arrived.
+An account with no ad on the ledger gets no note: nothing to judge is not a
+history.
+
 HOW A REQUEST REACHES LUCY. This Mac holds no Slack token. The request is one
 line in live_ads_post_request.txt ("YYYY-MM-DD HH:MM  who asked"), committed;
 Lucy 2's 30-minute board pass pulls the repo, and intake_watch --send calls
@@ -44,6 +53,7 @@ TRACKER_TAB = "carlos' live ads"
 PEOPLE = ("U046G04P5LG", "U09HN07PPU5")     # Carlos, Maddie Buck (the account she uses) -- same group as intake_watch
 REQUEST_MAX_AGE = dt.timedelta(hours=24)
 MAX_TRIES = 2                               # per request line
+MIN_APPLICANTS = 5                          # an ad with fewer on Indeed proves nothing about forwarding
 
 
 # --- what is live -----------------------------------------------------------
@@ -78,9 +88,11 @@ def _money(v) -> float:
         return 0.0
 
 
-def build(rows: List[List], accounts: List[str]) -> Dict:
-    """The open ads of the newest week block, and the accounts with none.
-    `rows` is the tracker A..I as it displays, header first."""
+def build(rows: List[List], accounts: List[str], ledger: Optional[List[List]] = None,
+          feed: Optional[List[List]] = None) -> Dict:
+    """The open ads of the newest week block, the accounts with none, and a
+    forwarding note for those of them that earned one. `rows` is the tracker
+    A..I as it displays, header first."""
     body = [list(r) + [""] * (9 - len(r)) for r in rows[1:]]
     weeks = [w for w in (_week(r[0]) for r in body) if w]
     if not weeks:
@@ -98,7 +110,77 @@ def build(rows: List[List], accounts: List[str]) -> Dict:
     have = {store.account_name(a["account"]).lower() for a in ads}
     empty = [a for a in accounts if a.lower() not in have]
     daily = sum(a["budget"] for a in ads)
-    return {"ads": ads, "empty": empty, "daily": daily, "weekly": daily * 7, "week_ending": newest}
+    notes = forwarding_notes(ledger or [], feed or [], empty)
+    return {"ads": ads, "empty": empty, "notes": notes, "daily": daily, "weekly": daily * 7, "week_ending": newest}
+
+
+def _squeeze(v: str) -> str:
+    return re.sub(r"[^a-z]", "", str(v).lower())
+
+
+def _day(v) -> Optional[dt.date]:
+    s = str(v or "").strip()[:10]
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y"):
+        try:
+            return dt.datetime.strptime(s, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _monday(d: dt.date) -> dt.date:
+    return d - dt.timedelta(days=d.weekday())
+
+
+def forwarding_notes(ledger: List[List], feed: List[List], accounts: List[str]) -> Dict[str, str]:
+    """{account: note} for the accounts whose most recent ads did not forward.
+
+    Per ad on the ledger with MIN_APPLICANTS or more on Indeed: the account's
+    whole pull on 'Ad Sales Data' over the ad's weeks (posting week to last-
+    activity week). By ACCOUNT, not by title -- the board renames titles
+    ('AT&T Sales Representative (Spanish Required)' arrives as 'AT&T Sales
+    Representative'). Zero pull = that ad did not forward. Counted back from
+    the newest ad and stopped at the first one that did forward, so a break
+    that was fixed is not held against the account."""
+    if not ledger or not feed:
+        return {}
+    lx = {n: i for i, n in enumerate(ledger[0])}
+    need = ("Indeed Account", "Posted", "Applicants (Indeed)", "Applies", "Last Activity")
+    if any(n not in lx for n in need):
+        return {}
+    pulls = []                                       # (squeezed account, week start, pull)
+    for r in feed[1:]:
+        r = list(r) + [""] * (11 - len(r))
+        wk = _day(r[10])
+        if wk and str(r[2]).strip():
+            pulls.append((_squeeze(r[2]), wk, _money(r[6])))
+    if not pulls:
+        return {}                                    # the feed did not load: no verdicts from an empty read
+    out: Dict[str, str] = {}
+    for acct in accounts:
+        key = _squeeze(acct)[:6]
+        ads = []
+        for r in ledger[1:]:
+            r = list(r) + [""] * (len(ledger[0]) - len(r))
+            if store.account_name(str(r[lx["Indeed Account"]]).strip()) != acct:
+                continue
+            posted = _day(r[lx["Posted"]])
+            n = int(max(_money(r[lx["Applicants (Indeed)"]]), _money(r[lx["Applies"]])))
+            if posted and n >= MIN_APPLICANTS:
+                ads.append((posted, _day(r[lx["Last Activity"]]) or posted, n))
+        bad = []
+        for posted, last, n in sorted(ads, reverse=True):
+            lo, hi = _monday(posted), _monday(max(last, posted))
+            if sum(p for a, wk, p in pulls if a.startswith(key) and lo <= wk <= hi) > 0:
+                break
+            bad.append((posted, n))
+        if bad:
+            since = min(d for d, _n in bad)
+            out[acct] = ("Not forwarding resumes: its last %s took %d applicants on Indeed since %d/%d, "
+                         "and 0 reached ApplicantStream" % (
+                             "ad" if len(bad) == 1 else "%d ads" % len(bad), sum(n for _d, n in bad),
+                             since.month, since.day))
+    return out
 
 
 def caption(data: Dict, now: dt.datetime) -> str:
@@ -106,7 +188,8 @@ def caption(data: Dict, now: dt.datetime) -> str:
     return ("Carlos asked me to send you both his live ads. As of %s: *%d ads live*, $%s a day ($%s a week).\n"
             "Accounts with nothing live: %s." % (
                 when, len(data["ads"]), format(data["daily"], ",.0f"), format(data["weekly"], ",.0f"),
-                ", ".join(data["empty"]) or "none"))
+                ", ".join(e + (" (not forwarding resumes)" if e in (data.get("notes") or {}) else "")
+                          for e in data["empty"]) or "none"))
 
 
 # --- the picture ------------------------------------------------------------
@@ -147,9 +230,13 @@ def render(data: Dict, now: dt.datetime, path: Path) -> Path:
     sub = "%s · %d ads · $%s a day · $%s a week" % (when, len(data["ads"]), format(data["daily"], ",.0f"),
                                                     format(data["weekly"], ",.0f"))
     empty_lines = data["empty"] or ["None: every account has a live ad"]
-    width = max(table_w, w(sub, small), max(w(e, plain) for e in empty_lines) + pad * 2, 640) + margin * 2
+    notes = data.get("notes") or {}
+    note_h = 36
+    width = max([table_w, w(sub, small), 640] + [w(e, plain) + pad * 2 for e in empty_lines]
+                + [w(n, small) + pad * 2 for n in notes.values()]) + margin * 2
+    table_w = width - margin * 2                    # a long note widens the bands, never runs off them
     height = (margin + 56 + 44 + 24 + row_h * (len(data["ads"]) + 2) + 56 + 40 + 16
-              + row_h * len(empty_lines) + margin)
+              + row_h * len(empty_lines) + note_h * sum(1 for e in empty_lines if e in notes) + margin)
     img = Image.new("RGB", (width, height), "#ffffff")
     d = ImageDraw.Draw(img)
     ink, mute, line, band, dark = "#16202b", "#5b6877", "#d9dee5", "#f4f6f9", "#1f2d3d"
@@ -182,10 +269,13 @@ def render(data: Dict, now: dt.datetime, path: Path) -> Path:
     d.text((margin, y), "Accounts with no live ads (%d)" % len(data["empty"]), font=bold, fill=ink)
     y += 40 + 16
     for i, e in enumerate(empty_lines):
+        h = row_h + (note_h if e in notes else 0)
         if not i % 2:
-            d.rectangle([margin, y, margin + table_w, y + row_h], fill=band)
+            d.rectangle([margin, y, margin + table_w, y + h], fill=band)
         d.text((margin + pad, y + 12), e, font=plain, fill=ink)
-        y += row_h
+        if e in notes:
+            d.text((margin + pad, y + 12 + 36), notes[e], font=small, fill="#b3261e")
+        y += h
     path.parent.mkdir(parents=True, exist_ok=True)
     img.save(str(path), "PNG")
     return path
@@ -224,9 +314,12 @@ def _save(state: Dict) -> None:
     STATE_PATH.write_text(json.dumps(state, indent=1))
 
 
-def read_tracker() -> List[List]:
+def read_sheets():
+    """(tracker A..I, 'Ad Ledger', 'Ad Sales Data' A..K) as they display."""
     from automations.recruiting_report.fill import open_by_key
-    return open_by_key(store.BOOK_ID).worksheet(TRACKER_TAB).get("A1:I400")
+    book = open_by_key(store.BOOK_ID)
+    return (book.worksheet(TRACKER_TAB).get("A1:I400"), book.worksheet(store.LEDGER_TAB).get("A1:U400"),
+            book.worksheet("Ad Sales Data").get("A1:K3000"))
 
 
 def _upload(png: Path, text: str) -> None:
@@ -241,7 +334,7 @@ def _upload(png: Path, text: str) -> None:
                            initial_comment=text)
 
 
-def deliver_if_asked(now: Optional[dt.datetime] = None, log=print, read=read_tracker, upload=_upload) -> bool:
+def deliver_if_asked(now: Optional[dt.datetime] = None, log=print, read=read_sheets, upload=_upload) -> bool:
     """Send the picture when a request is owed. True when it went."""
     now = now or dt.datetime.now()
     state = _load()
@@ -251,15 +344,16 @@ def deliver_if_asked(now: Optional[dt.datetime] = None, log=print, read=read_tra
     tries = state.setdefault("tries", {})
     if tries.get(line, 0) >= MAX_TRIES:
         return False                                 # failed twice: stop, do not risk a double post
-    data = build(read(), all_accounts())
+    tracker, ledger, feed = read()
+    data = build(tracker, all_accounts(), ledger, feed)
     png = render(data, now, PNG_PATH)
     tries[line] = tries.get(line, 0) + 1             # counted BEFORE the upload: a timeout can still have posted
     _save(state)
     upload(png, caption(data, now))
     state.setdefault("sent", {})[line] = now.isoformat(timespec="minutes")
     _save(state)
-    log("live ads picture: sent to the group (%d ads, %d empty accounts) for request '%s'" % (
-        len(data["ads"]), len(data["empty"]), line[:60]))
+    log("live ads picture: sent to the group (%d ads, %d empty accounts, %d with a forwarding note) for request '%s'" % (
+        len(data["ads"]), len(data["empty"]), len(data["notes"]), line[:60]))
     return True
 
 
@@ -274,9 +368,12 @@ def main(argv=None) -> int:
         if not sent:
             print("live ads picture: no request owed")
         return 0
-    data = build(read_tracker(), all_accounts())
+    tracker, ledger, feed = read_sheets()
+    data = build(tracker, all_accounts(), ledger, feed)
     print(render(data, now, Path(a.out)))
     print(caption(data, now))
+    for acct, note in data["notes"].items():
+        print("note: %s -- %s" % (acct, note))
     print("request owed: %s" % (pending(now, _load()) or "none"))
     return 0
 

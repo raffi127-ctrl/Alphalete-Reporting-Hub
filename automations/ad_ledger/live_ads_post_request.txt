@@ -2,3 +2,4 @@
 # 'YYYY-MM-DD HH:MM  who asked'. Lucy 2's board pass sends the live-ads picture once per line,
 # and only while the line is under a day old. To ask again: replace the line, commit, push.
 # held 13:32, carlos asked for forwarding notes first: 2026-12-03 13:11  carlos asked in chat: live ads and empty accounts to him and maddie buck
+2026-12-03 13:34  carlos asked in chat: live ads and empty accounts, with forwarding notes, to him and maddie buck
