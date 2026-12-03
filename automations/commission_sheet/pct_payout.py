@@ -514,6 +514,7 @@ class Board:
         self.held = set()      # key: New Starts box on the DD week's board
         self.gas = {}          # key -> (board text, tab)  newest of the last 2 boards
         self.guarantee = {}    # key -> (amount, tab)  newest of the last 2 boards
+        self.worked = {}       # key -> days with a roll call on the DD week's board
         self.names = {}        # key -> name as the board spells it
         self.teams = {}        # key -> board "Team"   newest of the last 2 boards
         self.apps = {}         # key -> apps that week (DD week's board "Apps")
@@ -606,6 +607,21 @@ def paid_before(dd_sunday):
     return out
 
 
+#: a guarantee is for a full week; fewer days = that share of it (Maud 2026-12-03)
+FULL_WEEK_DAYS = 6
+
+
+def guarantee_for(key, board):
+    """(amount, note) — the board's guarantee x days worked / 6, or (None, "")."""
+    g = board.guarantee.get(key, (None, ""))[0]
+    if not g:
+        return None, ""
+    days = board.worked.get(key)
+    if days is None or days >= FULL_WEEK_DAYS:
+        return g, ""
+    return round(g * days / FULL_WEEK_DAYS, 2), f" ({days} of {FULL_WEEK_DAYS} days)"
+
+
 def read_board(dd_sunday, run_date=None):
     from automations.terminated_reps import board as BD
     run_date = run_date or dt.date.today()
@@ -691,6 +707,11 @@ def read_board(dd_sunday, run_date=None):
                         worked += 1
                 # T all week, or T and X mixed = not paid; X alone is still
                 # paid (Maud 2026-11-24)
+                # days worked for the guarantee = days with a roll call mark
+                # (Here / Late / STF…) — Maud 2026-12-03: Lance 5 of 6 days
+                b.worked[key] = sum(1 for _wd, c1, c2 in lay.day_blocks
+                                    if any(str(BD._cell(grid, r, c) or "").strip()
+                                           for c in range(c1, c2 + 1) if c in rc))
                 if "T" in offs and not worked:
                     kinds = "/".join(sorted(offs, reverse=True))
                     b.off[key] = f"{kinds} all week — not paid"
@@ -795,8 +816,52 @@ def read_pending(csv_path=None, log=print):
     return dict(out), (f"through {last.month}/{last.day}" if last else "")
 
 
+#: Spectrum Order Log status -> P / D / C; Installed = paid, not listed.
+SPECTRUM_PDC = {"Pending": "P", "Pending Usage": "P", "Disconnect": "D", "Canceled": "C"}
+
+
+def _pdc(status):
+    from automations.uploaded import order_log as OL
+    st = str(status or "").strip()
+    return SPECTRUM_PDC.get(st) or OL._pdc_code(st)
+
+
+def read_spectrum_pending(board, recs=None, log=print):
+    """({rep key: [line dict]}, 'through m/d') from Lucy's Spectrum Order Log
+    (Tableau Charter D2D Sales Metrics -> Order Log, Maud 2026-12-03): the
+    Pending / Disconnect / Canceled lines, same columns and colors as the
+    AT&T ones, Package prefixed "Spectrum ". Names matched to the board."""
+    import datetime as _dt
+    from automations.commission_sheet.names import match_person
+    if recs is None:
+        from automations.spectrum_order_log import run as S
+        log("   pulling Lucy's Spectrum Order Log (Tableau Charter D2D Sales Metrics)…")
+        f, rows = S.pull(_dt.date.today())
+        recs = S.shape(f, rows)
+    known = sorted({re.sub(r"\s*\([^)]*\)", "", n).strip() for n in board.names.values()})
+    out, seen, last = collections.defaultdict(list), {}, None
+    for rec in recs:
+        rep_ = str(rec.get("Rep") or "").strip()
+        d = _date(rec.get("Sale Date"))
+        if d and (last is None or d > last):
+            last = d
+        st = str(rec.get("Status") or "").strip()
+        if not rep_ or st not in SPECTRUM_PDC:
+            continue
+        if rep_ not in seen:
+            seen[rep_] = match_person(rep_, known)[0] or rep_
+        out[_name_key(seen[rep_])].append({
+            "Order Date": rec.get("Sale Date") or "", "Customer Name": rec.get("Customer Name") or "",
+            "Package": "Spectrum " + str(rec.get("Package") or "").strip(),
+            "Product Type": rec.get("Product Type") or "", "Status": st,
+            "Install Date": "", "Activation Date": ""})
+    return dict(out), (f"through {last.month}/{last.day}" if last else "")
+
+
 #: Faded versions of the Order Log's status colors (Maud 2026-11-24).
-PENDING_RED = {"Cancelled", "Disconnected", "Pending Valid Payment", "Porting Issue"}
+#: Spectrum's Canceled / Disconnect get the same red (Maud 2026-12-03).
+PENDING_RED = {"Cancelled", "Disconnected", "Pending Valid Payment", "Porting Issue",
+               "Canceled", "Disconnect"}
 PENDING_ORANGE = {"Delivered"}
 
 
@@ -1288,7 +1353,7 @@ MOVED_NOTE = "Moved by hand from "
 
 def main(src, out, use_board=True, carry_from=None, run_date=None,
          pending_file=None, transfers=True, write_transfers=False, moves=None,
-         spectrum=None):
+         spectrum=None, spectrum_pending=None):
     """moves: [{"customer", "to", optional "from" / "product" / "sale_date"}] —
     DD lines moved to another rep by hand (see MOVED_NOTE)."""
     rows = read_crosstab(Path(src))
@@ -1454,6 +1519,24 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         except Exception as e:                          # noqa: BLE001
             print(f"!! could not read the Order Log ({type(e).__name__}: {e}) "
                   "— no Pending section on the rep tabs")
+    if use_board or spectrum_pending is not None:
+        try:
+            sp_pend, sp_label = read_spectrum_pending(board, recs=spectrum_pending)
+            for k, lines in sp_pend.items():
+                pending.setdefault(k, []).extend(lines)
+            if sp_label:
+                pending_label = " · ".join(x for x in (
+                    pending_label, f"Spectrum Order Log {sp_label}") if x)
+            from automations.uploaded import order_log as OL
+            for k in pending:     # still in flight first, then Disconnect, then Cancel
+                pending[k].sort(key=lambda r: ("PDC".index(_pdc(r["Status"]) or "P"),
+                                               OL._status_sort_key(r["Status"]),
+                                               _date(r["Order Date"]) or dt.date.min))
+            print(f"   Spectrum Order Log: {sum(len(v) for v in sp_pend.values())} "
+                  f"pending / disconnect / cancel line(s), {sp_label}")
+        except Exception as e:                          # noqa: BLE001
+            print(f"!! could not read the Spectrum Order Log ({type(e).__name__}: {e}) "
+                  "— no Spectrum lines in the Pending sections")
 
     # Everyone with sales, plus anyone paid without sales: base pay, a bonus,
     # or a guarantee ("if they don't have commission they still get it").
@@ -1514,11 +1597,11 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             pct, kind, note, lost, lvl = rule_for(name, board)
         off = key in board.off                    # T / X all week: nothing at all
         pay = name not in extras and not off
-        g_amt = board.guarantee.get(key, (None, ""))[0] if pay else None
+        g_amt, g_days = guarantee_for(key, board) if pay else (None, "")
         base = base_by_key.get(key) if pay else None
         bonus = bonus_by_key.get(key) if pay else None
         if g_amt:
-            note += " · Guarantee"
+            note += " · Guarantee" + g_days
         # orange (no level / not on the boards): no bonus either (Maud 2026-12-02)
         bonus_ok = pay and kind != KIND_MISSING
         gas = gas_for(name, board, apps) if bonus_ok else None
@@ -1679,7 +1762,9 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                 PL["Commission"]: bool(rev) and _p is not None, PL["Guarantee"]: bool(g_amt),
                 PL["Base Pay"]: bool(base), PL["Bonus"]: bool(bonus), PL["Gas Bonus"]: bool(gas),
                 PL["Total Payout"]: True}
-        show[PL["Final Pay"]] = bool(bonus)      # Bonus sits after Final Pay
+        # Final Pay only when it differs from Total Payout, i.e. an Extra
+        # Bonus is typed in — added by the refresh then (Maud 2026-12-03)
+        show[PL["Final Pay"]] = False
         for r, (a, b, c) in enumerate(top_spec(rep, show, cb, []), 1):
             wt.cell(r, 1, a)
             wt.cell(r, 2, b)
@@ -1699,7 +1784,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         lines = pending.get(_name_key(rep), [])
         if pending_label and lines:               # nothing pending -> no section
             wt.append([])
-            wt.append([f"{PENDING_BANNER} — Order Log {pending_label}"])
+            wt.append([PENDING_BANNER])          # title stops at "Cancel" (Maud 12/3)
             wt.append(PENDING_COLS)
             for ln in lines:
                 wt.append([_md_date(ln[c]) if "Date" in c else ln[c]
@@ -1724,7 +1809,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         wt.cell(1, 1, "Rep")
         wt.cell(1, 2, rep)
         wt.append([])
-        wt.append([f"{PENDING_BANNER} — Order Log {pending_label}"])
+        wt.append([PENDING_BANNER])          # title stops at "Cancel" (Maud 12/3)
         wt.append(PENDING_COLS)
         for ln in pending[_name_key(rep)]:
             wt.append([_md_date(ln[c]) if "Date" in c else ln[c] for c in PENDING_COLS])
@@ -2001,6 +2086,7 @@ def remake(old_id, xlsx, name, log=print):
     group_columns(new)
     sync_from_board(new, log=log)
     refresh_rep_tabs(new, log=log)
+    fit_rows(new)
     svc.files().update(fileId=old_id, body={"trashed": True},
                        supportsAllDrives=True).execute()
     log(f"old version {old_id} moved to the Drive trash")
@@ -2017,6 +2103,17 @@ def fit_columns(sheet_id):
         "sheetId": ws.id, "dimension": "COLUMNS",
         "startIndex": 0, "endIndex": len(PAYOUT_HEADERS)}}}]})
     return len(PAYOUT_HEADERS)
+
+
+def fit_rows(sheet_id):
+    """Google Sheets: every row of every tab fit to its text ("Fit to data",
+    Maud 2026-12-03). Run last, after the rep tabs are re-laid."""
+    from automations.recruiting_report.fill import open_by_key
+    sh = open_by_key(sheet_id)
+    sh.batch_update({"requests": [{"autoResizeDimensions": {"dimensions": {
+        "sheetId": w.id, "dimension": "ROWS", "startIndex": 0,
+        "endIndex": max(w.row_count, 1)}}} for w in sh.worksheets()]})
+    return len(sh.worksheets())
 
 
 #: Collapsible column groups on the payout tab (Maud 2026-11-24): the pay
@@ -2189,10 +2286,10 @@ def sync_from_board(sheet_id, log=print):
         if held_now:
             continue
         off = key in board.off
-        g_amt = None if off else board.guarantee.get(key, (None, ""))[0]
+        g_amt, g_days = (None, "") if off else guarantee_for(key, board)
         gas = None if off or kind == KIND_MISSING else gas_for(name, board, apps)
         if g_amt:
-            note += " · Guarantee"
+            note += " · Guarantee" + g_days
         if lost:
             note += f" · {lost}"
         leader = pct is not None and kind == "leader"
@@ -2300,8 +2397,9 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
                     "Guarantee", "Base Pay", "Bonus", "Gas Bonus", "Training Bonus",
                     "Extra Bonus")},
                 # Final Pay shown when something sits around it (Maud 11/24)
-                PL["Final Pay"]: (_nz(v["Extra Bonus"]) or _nz(v["Bonus"])
-                                  or bool(extras.get(rep)))}
+                # Final Pay = Total Payout + Extra Bonus: only shown when
+                # it's different (Maud 2026-12-03)
+                PL["Final Pay"]: _nz(v["Extra Bonus"])}
         cb = [(a, b) for a, b, _c in cur[1:top]
               if str(a).strip() and str(a) not in STD_LABELS
               and not _extra_type(a) and not str(a).startswith("=")]
@@ -2326,6 +2424,10 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
         changed.append(w.title)
     if reqs:
         sh.batch_update({"requests": reqs})
+        try:
+            fit_rows(sheet_id)                  # re-laid rows fit their text too
+        except Exception as e:                  # noqa: BLE001
+            log(f"   refresh: row fit skipped ({type(e).__name__})")
     log(f"   refresh: {len(changed)} rep tab(s) re-laid"
         + (f": {', '.join(changed)}" if changed else " (nothing new)"))
     update_rep_pnl(sheet_id, log)
