@@ -22,7 +22,8 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertEqual(at(11, 15), "morning")
         self.assertEqual(at(11, 20), "wellness")
         self.assertEqual(at(11, 45), "wellness")
-        self.assertIsNone(at(15, 30))
+        self.assertIsNone(at(15, 30))                       # 12/2: before the icebreakers start
+        self.assertEqual(r.scheduled_mode(dt.datetime(2026, 12, 4, 15, 30)), "icebreaker")
         # a different line every workday; every line once per round; no repeat across rounds
         days = [dt.date(2026, 12, 7) + dt.timedelta(days=i) for i in range(400)]
         days = [d for d in days if d.weekday() < 5]
@@ -111,7 +112,7 @@ class ShoutoutsTest(unittest.TestCase):
     def test_live_milestones_only_counts_once_each(self):
         rows = [row("Val", "12/1/2026", "Qualify")] * 11 + [row("Mavi", "12/1/2026", "Qualify")] * 5
         marks = r.milestone_keys(rows, self.D)
-        self.assertEqual(set(marks), {"q|val|5", "q|val|10", "q|mavi|5"})
+        self.assertEqual(set(marks), {"q|val|3", "q|val|5", "q|val|10", "q|mavi|3", "q|mavi|5"})
         msg = r.milestone_message(marks, self.D)
         self.assertEqual(len(msg.splitlines()), 2)         # Val jumped 0 -> 10: only "10"
         self.assertIn("*10 qualified*", msg)
@@ -250,6 +251,37 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertEqual(r.slay_emoji("Gonzalo"), "🤠")
         self.assertEqual(r.slay_emoji("Camilo"), "🤠")
         self.assertEqual(r.slay_emoji("Camila G"), "💅")
+
+    def test_icebreakers_alternate_and_never_repeat_early(self):
+        days = [dt.date(2026, 12, 7) + dt.timedelta(days=i) for i in range(60)]
+        days = [d for d in days if d.weekday() < 5 and not r.is_xmas(d)] or []
+        days = [dt.date(2027, 2, 1) + dt.timedelta(days=i) for i in range(42)]
+        days = [d for d in days if d.weekday() < 5]
+        posts = [r.icebreaker(d) for d in days]
+        kinds = ["poll" if e else "q" for _, e in posts]
+        self.assertTrue(all(a != b for a, b in zip(kinds, kinds[1:])))   # alternate
+        for pool, seed in ((r.ICE_QUESTIONS, "ice-q"), (r.ICE_POLLS, "ice-p")):
+            n = len(pool)
+            for rnd in range(3):                                          # each round: every item once
+                got = [r.wellness_line(None, pool, seed=seed, k=rnd * n + i) for i in range(n)]
+                self.assertEqual(len({str(g) for g in got}), n)
+        self.assertTrue(all(len(e) == 3 for _, e in posts if e))
+
+    def test_third_five_star_gets_the_line(self):
+        self.assertIn("Mejor que 2 son 3", r.live_message({"k": "Ana"}, self.D, third={"Ana"}))
+        self.assertNotIn("Mejor que 2 son 3", r.live_message({"k": "Ana"}, self.D))
+
+    def test_three_qualified_line_and_no_dump_the_day_it_starts(self):
+        msg = r.milestone_message({"q|ana|3": ("q", "Ana", 3)}, self.D)
+        self.assertIn("Mejor que 2 son 3", msg)
+        import tempfile, json
+        from pathlib import Path as P
+        from unittest import mock
+        rows = [row("Val", "12/3/2026", "Qualify")] * 4
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(r, "STATE", P(tmp)),                 mock.patch("automations.shared.slack_metrics_post._client") as cl:
+            (P(tmp) / "five-stars-2026-12-03.json").write_text(json.dumps(["_milestones"]), encoding="utf-8")
+            r.run_live("C", dt.datetime(2026, 12, 3, 15, 0), {"rows": rows})
+            cl.return_value.chat_postMessage.assert_not_called()      # Val's 3 was already reached
 
 
 if __name__ == "__main__":

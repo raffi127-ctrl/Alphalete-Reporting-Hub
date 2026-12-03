@@ -432,7 +432,7 @@ def workday_number(D: dt.date) -> int:
     return week * 5 + min(wd, 4)
 
 
-def wellness_line(D: dt.date, lines: list = None) -> str:
+def wellness_line(D: dt.date, lines: list = None, seed: str = "wellness", k: int = None) -> str:
     """A different line every workday; once all of them went out, a NEW mixed
     order starts, and the next round never opens with the line that closed the
     last one (Eve 12/3). Deterministic (no state file): workday number ->
@@ -441,21 +441,72 @@ def wellness_line(D: dt.date, lines: list = None) -> str:
     import random
     lines = lines or WELLNESS_LINES
     n = len(lines)
-    wd = workday_number(D)
+    wd = workday_number(D) if k is None else k
     rnd, pos = divmod(wd, n)
 
     def order(k):
         o = list(range(n))
-        random.Random(f"wellness-{k}").shuffle(o)
+        random.Random(f"{seed}-{k}").shuffle(o)
         if k > 0 and n > 2:                       # don't open with the last round's closer
             prev = list(range(n))
-            random.Random(f"wellness-{k - 1}").shuffle(prev)
+            random.Random(f"{seed}-{k - 1}").shuffle(prev)
             if o[0] == prev[-1]:
                 o[0], o[1] = o[1], o[0]
         return o
 
     return lines[order(rnd)[pos]]
 
+
+
+# ICE BREAKERS (Camila + Eve 12/3): ONE a day, Mon-Fri, 3:30 PM CT, @channel.
+# Workdays alternate: a question (answers in the thread) / a poll (3 options,
+# Lucy adds the 3 emoji herself so voting is one click). Each list rotates
+# like the wellness lines: no repeats until all went out. Add freely.
+ICE_FROM = dt.date(2026, 12, 4)
+ICE_QUESTIONS = [
+    "☕ ¿Qué están tomando ahora mismo?",
+    "🎧 ¿Qué música escuchan entre entrevistas?",
+    "🎵 ¿Cómo estuvo su Spotify Wrapped este año?",
+    "🍕 Si hoy pudieran pedir delivery de lo que quieran, ¿qué sería?",
+    "📺 ¿Qué serie están mirando?",
+    "🐶 ¿Tienen mascota? ¡Foto en el hilo!",
+    "✈️ ¿Próximo viaje soñado?",
+    "😂 ¿La respuesta más rara que les dio un candidato? (sin nombres)",
+    "🧉 ¿Mate dulce o amargo?",
+    "🎂 ¿Cuál es su comida favorita de las fiestas?",
+]
+# (question, [(emoji, slack shortcode, option), x3])
+ICE_POLLS = [
+    ("¿La mejor banda de la historia?",
+     [("🎸", "guitar", "Queen"), ("🪲", "beetle", "The Beatles"), ("🇦🇷", "flag-ar", "Soda Stereo")]),
+    ("¿Con qué arrancan el día?",
+     [("☕", "coffee", "Café"), ("🧉", "mate_drink", "Mate"), ("🥤", "cup_with_straw", "Energizante")]),
+    ("¿Son de mañana o de noche?",
+     [("🌅", "sunrise", "De mañana"), ("🌙", "crescent_moon", "De noche"), ("😴", "sleeping", "Ninguna")]),
+    ("¿Qué comida gana?",
+     [("🍕", "pizza", "Pizza"), ("🍔", "hamburger", "Hamburguesa"), ("🥟", "dumpling", "Empanadas")]),
+    ("¿Team perro o team gato?",
+     [("🐶", "dog", "Perro"), ("🐱", "cat", "Gato"), ("🐠", "tropical_fish", "Ninguno")]),
+    ("¿Vacaciones soñadas?",
+     [("🏖️", "beach_with_umbrella", "Playa"), ("🏔️", "snow_capped_mountain", "Montaña"),
+      ("🏙️", "cityscape", "Ciudad")]),
+]
+ICE_XMAS_POLL = ("¿Qué no puede faltar en Navidad?",
+                 [("🍖", "meat_on_bone", "Asado"), ("🍗", "poultry_leg", "Vitel toné"),
+                  ("🍞", "bread", "Pan dulce")])
+
+
+def icebreaker(D: dt.date):
+    """(text, [shortcodes to add as reactions]) for day D."""
+    wd = workday_number(D)
+    if wd % 2 == 0:
+        q = wellness_line(D, ICE_QUESTIONS, seed="ice-q", k=wd // 2)
+        return f"{TAG} 💬 *Pregunta del día:* {q} ¡Cuenten en el hilo! 👇", []
+    polls = ICE_POLLS + ([ICE_XMAS_POLL] if is_xmas(D) else [])
+    title, opts = wellness_line(D, polls, seed="ice-p", k=wd // 2)
+    body = "\n".join(f"{e} {o}" for e, _, o in opts)
+    return (f"{TAG} 🗳️ *Encuesta del día:* {title}\n\n{body}\n\n_Voten con el emoji_ 👇",
+            [c for _, c, _ in opts])
 
 # Fridays only (Eve 12/3).
 FRIDAY_MORNING = [
@@ -716,7 +767,8 @@ MARK = {"wellness": "take a break|tomate un break|take 5|break time",
         "newyear": "FELIZ AÑO NUEVO", "xmas": "FELIZ NAVIDAD",
         "morning": "Friendly reminder|Don't forget to record|Record every interview|no se olviden de grabar",
         "recording": "Friendly reminder|Don't forget to record|Record every interview",
-        "evening": "qualified retention in the green|showed up retention —"}
+        "evening": "qualified retention in the green|showed up retention —",
+        "icebreaker": "Pregunta del día|Encuesta del día"}
 
 
 def already_posted(cl, channel: str, mode: str, D: dt.date) -> bool:
@@ -744,6 +796,16 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
     cl = _client()
     if not force and already_posted(cl, channel, mode, D):
         print(f"{mode}: already posted today in {channel} — skipping")
+        return
+    if mode == "icebreaker":                    # Camila 12/3: @channel, 1 a day
+        text, emojis = icebreaker(D)
+        r = cl.chat_postMessage(channel=channel, text=text)
+        for e in emojis:                         # Lucy seeds the 3 votes
+            try:
+                cl.reactions_add(channel=channel, timestamp=r["ts"], name=e)
+            except Exception as exc:  # noqa: BLE001 -- a missing emoji never kills the post
+                print(f"  icebreaker: couldn't add :{e}: ({exc})")
+        print(f"icebreaker: posted to {channel}")
         return
     if mode == "wellness":                      # gentle: no @channel (Eve 12/3)
         cl.chat_postMessage(channel=channel, text=wellness_line(D))
@@ -779,6 +841,7 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
 # decides from the CENTRAL time, so the Mac's own zone doesn't matter:
 #   8:15-11:19 CT -> morning (after 10 it is the recording reminder only)
 #   11:20-11:59 CT -> wellness (interviewers' break; launchd also fires at :20)
+#   15:30-16:59 CT -> icebreaker (question / poll, from 12/4)
 #   17:00-19:59 CT -> end of day
 # once per mode per day (flag file + the channel check). Mon-Fri only.
 # output/recruiter_shoutouts/PAUSED stops both.
@@ -797,6 +860,8 @@ def scheduled_mode(now_ct: dt.datetime):
         return "morning"
     if (11, 20) <= hm < (12, 0):
         return "wellness"
+    if (15, 30) <= hm < (17, 0) and now_ct.date() >= ICE_FROM:
+        return "icebreaker"
     if (17, 0) <= hm < (20, 0):
         return "evening"
     return None
@@ -881,7 +946,7 @@ def next_quote(D: dt.date):
 # of a mass thing at the end"). Only COUNTS that can't go down are announced
 # live -- a % can drop 10 min later when more interviews load, a "5 qualified
 # today" stays true. Percentages stay in the 5 PM post (Eve 12/2).
-QUAL_STEPS = (5, 10, 15, 20, 25, 30)       # qualified candidates today, per recruiter
+QUAL_STEPS = (3, 5, 10, 15, 20, 25, 30)    # qualified today, per recruiter (3 = Eve 12/3: "mejor que 2 son 3")
 TEAM_STEPS = (250, 500)                    # qualified today, whole team (Eve 12/3: 250 + 500 only)
 QUAL_LINES = [
     "🙌 *{who}* just hit *{n} qualified* candidates today! ¡Vamos!",
@@ -972,6 +1037,9 @@ NY_POOLS = {id(MORNING): NY_MORNING, id(RECORDING_LINES): NY_RECORDING,
 
 # marker in the day's live file: milestones are tracked in it
 MS_ON = "_milestones"
+# same idea for the 3-qualified step added 12/3: the day it starts, the 3s
+# already reached are marked seen, never dumped
+MS3_ON = "_milestones3"
 
 
 def milestone_keys(rows, D: dt.date) -> dict:
@@ -1001,14 +1069,19 @@ def milestone_message(new: dict, D: dt.date, used: dict = None):
             team = max(team, n)
         else:
             best[who] = max(best.get(who, 0), n)
-    lines = [qual_line(w, n, D, i + n // 5, used)
+    lines = [(f"*{w}* ya tiene *3 qualified* today. {THIRD_STAR}" if n == 3
+              else qual_line(w, n, D, i + n // 5, used))
              for i, (w, n) in enumerate(sorted(best.items(), key=lambda x: (-x[1], x[0])))]
     if team:
         lines.append(pick(TEAM_LINES[team], D, 0))
     return "\n".join(lines) or None
 
 
-def live_message(new: dict, D: dt.date, ravioles=False):
+# Eve 12/3: the pass where someone goes from 2 to 3 five-star candidates today.
+THIRD_STAR = "Mejor que 2 son 3 🎸 👏"
+
+
+def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()):
     """ONE message for everything new in this pass: a line per recruiter
     (x2 when they found two). None when nothing is new. ravioles=True adds the
     movie quote when 2+ recruiters are in the message."""
@@ -1021,6 +1094,8 @@ def live_message(new: dict, D: dt.date, ravioles=False):
         if n > 1:
             line = line.replace("a 5-star candidate", f"{n} five-star candidates")
             line += f" (×{n})" if f"{n} five-star" not in line else ""
+        if who in third:
+            line += f" {THIRD_STAR}"
         lines.append(line)
     if ravioles and len(per) > 1:
         lines.append(ravioles if isinstance(ravioles, str) else RAVIOLES)
@@ -1040,7 +1115,7 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     if not f.exists():
         STATE.mkdir(parents=True, exist_ok=True)
         if now.hour >= 9:
-            f.write_text(json.dumps(sorted(set(found) | set(marks) | {MS_ON})), encoding="utf-8")
+            f.write_text(json.dumps(sorted(set(found) | set(marks) | {MS_ON, MS3_ON})), encoding="utf-8")
             print(f"[{now:%H:%M} CT] live: first pass of the day after 9 — seeded {len(found) + len(marks)}, posted nothing")
             return
         seen = set()
@@ -1051,6 +1126,9 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     if MS_ON not in seen and now.hour >= 9:
         seen |= set(marks)
     seen.add(MS_ON)
+    if MS3_ON not in seen and now.hour >= 9:
+        seen |= {k for k in marks if k.endswith("|3")}
+    seen.add(MS3_ON)
     new = {k: v for k, v in found.items() if k not in seen}
     new_m = {k: v for k, v in marks.items() if k not in seen}
     quote = next_quote(D)
@@ -1061,7 +1139,10 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
         used = json.loads(uf.read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
         used = {}
-    parts = [m for m in (live_message(new, D, ravioles=text),
+    had = collections.Counter(v for k, v in found.items() if k in seen)
+    now_n = collections.Counter(found.values())
+    third = {w for w in now_n if had[w] < 3 <= now_n[w] and w in new.values()}
+    parts = [m for m in (live_message(new, D, ravioles=text, third=third),
                          milestone_message(new_m, D, used)) if m]
     msg = "\n".join(parts)
     if msg:
@@ -1319,8 +1400,8 @@ def run_scheduled(channel: str) -> None:
         if flag.exists():
             print(f"[{now:%H:%M} CT] {mode} already sent today")
         else:
-            if mode == "wellness":
-                post("wellness", None, D, channel)
+            if mode in ("wellness", "icebreaker"):
+                post(mode, None, D, channel)
             elif mode == "morning":
                 post("recording" if now.hour >= LATE_MORNING_HOUR else "morning", None, D, channel)
             else:
@@ -1344,6 +1425,7 @@ def run_scheduled(channel: str) -> None:
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--morning", action="store_true", help="8:15 AM CT pep talk + recording reminder")
+    ap.add_argument("--icebreaker", action="store_true", help="3:30 PM CT question / poll, now")
     ap.add_argument("--wellness", action="store_true", help="11:20 AM CT take-a-break note, now")
     ap.add_argument("--evening", action="store_true", help="5 PM CT shoutouts for TODAY")
     ap.add_argument("--day", help="YYYY-MM-DD (default: today for --morning/--evening, "
@@ -1370,6 +1452,12 @@ def main(argv=None):
         D = today if (a.morning or a.evening) else last_workday(today)
     if (a.morning or a.evening) and D.weekday() >= 5:
         print("weekend — nothing to post")
+        return
+
+    if a.icebreaker:
+        print(icebreaker(today)[0])
+        if not a.dry_run and today.weekday() < 5:
+            post("icebreaker", None, today, a.channel, a.force)
         return
 
     if a.wellness:
