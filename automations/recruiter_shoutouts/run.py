@@ -473,7 +473,8 @@ def already_posted(cl, channel: str, mode: str, D: dt.date) -> bool:
     return False
 
 
-def post(mode: str, data, D: dt.date, channel: str, force: bool = False) -> None:
+def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
+         first_line: str = "") -> None:
     from automations.shared.slack_metrics_post import _client
     cl = _client()
     if not force and already_posted(cl, channel, mode, D):
@@ -489,6 +490,8 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False) -> None
     if not msgs:
         print("evening: no interviews graded today — nothing to post")
         return
+    if first_line:                              # the comeback line opens the close
+        msgs = [first_line] + msgs
     blocks = to_blocks(msgs)
     blocks[0]["text"]["text"] = f"{TAG} " + blocks[0]["text"]["text"]
     cl.chat_postMessage(channel=channel, text=f"{TAG} " + "\n\n".join(msgs), blocks=blocks)
@@ -655,6 +658,10 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
 # a GIF / photo of him, alternating. Once a day at most. The bar is
 # the best day of the last 6 weeks (Eve 12/3: not the all-time max) -- it slides on its own.
 RECORD_WEEKS = 6
+# Eve 12/3: OFF until the girls confirm (Camila yes, Perla pending). While off,
+# the team counts are still saved every pass (the comeback needs 8 days of
+# them), but no Messi post and no comeback line go out. Flip to True to go live.
+CELEBRATIONS_ON = False
 MESSI_DONE = STATE / "messi-record"          # holds the date it last went out
 # Eve 12/3: images only, no quotes. Alternate. 'Qué mirás bobo' GIF dropped (off-context). Checked frame by frame 12/3 -- all are the footballer.
 MESSI_GIFS = [
@@ -720,14 +727,17 @@ def _done_today(mark: Path, D: dt.date) -> bool:
 
 # ------------------------------------------------------------ comeback (remontada)
 # Eve 12/3: the day starts slow and then shoots up -> "¡Háblame de remontada
-# histórica!". Every pass saves the team's qualified count so far; the NOON
-# count is compared with other days' noon counts (so the usual "sheet loads
-# late" lag is already in the comparison). A day counts as a comeback when:
-#   - at noon the team was 25%+ below the average noon of the last 6 weeks, and
-#   - later (3-8 PM CT) it is already above the average FULL day of 6 weeks.
-# Needs >= 8 days of noon snapshots before it can fire (it starts 12/3).
-COMEBACK_DONE = STATE / "comeback-posted"
+# histórica!". NOT its own post (Eve: don't overload the channel): it is the
+# FIRST LINE of the 5 PM close. Every pass saves the team's qualified count so
+# far; the NOON count is compared with other days' noon counts (so the usual
+# "sheet loads late" lag is already in the comparison). A comeback is:
+#   - a normal noon vs today's noon: today 25%+ below the usual noon, AND
+#   - a normal close vs today's close: today 20%+ ABOVE the usual full day
+#     (an extraordinary close, not just an average one).
+# Usual = average of the last 6 weeks (weekdays). Needs >= 8 days of noon
+# snapshots before it can fire (they start 12/3).
 COMEBACK_SLOW = 0.75           # noon below 75% of the usual noon = bad start
+COMEBACK_STRONG = 1.20         # close 20%+ above the usual full day = extraordinary
 COMEBACK_MIN_DAYS = 8
 NOON = "12:00"
 
@@ -761,7 +771,7 @@ def comeback(rows, D: dt.date, now: dt.datetime, snaps: dict, past_noons: list):
     q = qualified_by_day(rows)
     since = D - dt.timedelta(weeks=RECORD_WEEKS)
     full = [n for d, n in q.items() if since <= d < D and d.weekday() < 5 and n]
-    if not full or q[D] <= sum(full) / len(full):
+    if not full or q[D] < COMEBACK_STRONG * (sum(full) / len(full)):
         return None
     return noon, q[D]
 
@@ -777,36 +787,34 @@ def past_noon_counts(D: dt.date) -> list:
     return out
 
 
-def comeback_message(noon: int, now_n: int, D: dt.date):
-    """Same image rotation as the record, shifted so it is not the same picture."""
-    _, blocks, photo = messi_message(0, 0, D, D + dt.timedelta(days=3))
-    text = (f"{TAG} 🔥 *¡Háblame de remontada histórica!* At noon we were at {noon} "
-            f"qualified — now we're at *{now_n}* 🚀 ¡Qué equipo!")
-    if blocks:
-        blocks[0]["text"]["text"] = text
-    return text, blocks, photo
+def comeback_line(noon: int, now_n: int) -> str:
+    return (f"🔥 *¡Háblame de remontada histórica!* Arrancamos el día con {noon} "
+            f"qualified at noon y cerramos con *{now_n}* 🚀")
+
+
+def comeback_today(data, D: dt.date, now: dt.datetime) -> str:
+    """The comeback line for the close, or "" (never breaks the close)."""
+    try:
+        f = _snap_file(D)
+        snaps = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        cb = comeback(data["rows"], D, now, snaps, past_noon_counts(D))
+        return comeback_line(*cb) if cb else ""
+    except Exception as e:
+        print(f"comeback check failed: {e}")
+        return ""
 
 
 def run_record(channel: str, now: dt.datetime, data) -> None:
     D = now.date()
     q_today = qualified_by_day(data["rows"])[D]
-    snaps = save_snapshot(D, now, q_today)
-    if not _done_today(MESSI_DONE, D):
+    save_snapshot(D, now, q_today)
+    if CELEBRATIONS_ON and not _done_today(MESSI_DONE, D):
         rec = team_record(data["rows"], D)
         if rec:
             _post_with_image(channel, *messi_message(*rec, D))
             STATE.mkdir(parents=True, exist_ok=True)
             MESSI_DONE.write_text(D.isoformat(), encoding="utf-8")
-            # a record day already got its Messi: no second post for the comeback
-            COMEBACK_DONE.write_text(D.isoformat(), encoding="utf-8")
             print(f"[{now:%H:%M} CT] record: {rec[0]} qualified beats {rec[1]} — Messi posted")
-            return
-    if not _done_today(COMEBACK_DONE, D):
-        cb = comeback(data["rows"], D, now, snaps, past_noon_counts(D))
-        if cb:
-            _post_with_image(channel, *comeback_message(*cb, D))
-            COMEBACK_DONE.write_text(D.isoformat(), encoding="utf-8")
-            print(f"[{now:%H:%M} CT] comeback: noon {cb[0]} -> {cb[1]} — posted")
 
 
 def record_window(now_ct: dt.datetime) -> bool:
@@ -833,7 +841,8 @@ def run_scheduled(channel: str) -> None:
                 post("recording" if now.hour >= LATE_MORNING_HOUR else "morning", None, D, channel)
             else:
                 data = pull_rows()
-                post("evening", data, D, channel)
+                save_snapshot(D, now, qualified_by_day(data["rows"])[D])
+                post("evening", data, D, channel, first_line=comeback_today(data, D, now) if CELEBRATIONS_ON else "")
             STATE.mkdir(parents=True, exist_ok=True)
             flag.write_text(now.isoformat(), encoding="utf-8")
     if live_window(now):

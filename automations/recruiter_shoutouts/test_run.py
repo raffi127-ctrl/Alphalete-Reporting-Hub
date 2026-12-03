@@ -117,20 +117,19 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertFalse(at(20, 0))
         self.assertFalse(at(9, 15))
 
-    def test_comeback_slow_noon_then_above_a_normal_day(self):
+    def test_comeback_needs_slow_noon_and_extraordinary_close(self):
         D = dt.date(2026, 12, 2)                                    # Wednesday
-        rows = ([row(f"P{i}", "11/25/2026", "Qualify") for i in range(10)]
-                + [row(f"T{i}", "12/2/2026", "Qualify") for i in range(11)])
+        rows = ([row(f"P{i}", "11/25/2026", "Qualify") for i in range(10)]   # usual day = 10
+                + [row(f"T{i}", "12/2/2026", "Qualify") for i in range(12)])  # today 12 = +20%
         noons = [8] * 8                                             # usual noon = 8
-        at3 = dt.datetime(2026, 12, 2, 15, 0)
-        self.assertEqual(r.comeback(rows, D, at3, {"12:00": 5}, noons), (5, 11))
-        self.assertIsNone(r.comeback(rows, D, at3, {"12:00": 7}, noons))     # not slow enough
-        self.assertIsNone(r.comeback(rows, D, at3, {"12:00": 5}, noons[:7])) # too little history
-        self.assertIsNone(r.comeback(rows, D, at3.replace(hour=14), {"12:00": 5}, noons))
-        self.assertIsNone(r.comeback(rows[:-2], D, at3, {"12:00": 5}, noons))  # 9 < usual 10
-        text = r.comeback_message(5, 11, D)[0]
-        self.assertIn("remontada", text)
-        self.assertIn("*11*", text)
+        at5 = dt.datetime(2026, 12, 2, 17, 0)
+        self.assertEqual(r.comeback(rows, D, at5, {"12:00": 5}, noons), (5, 12))
+        self.assertIsNone(r.comeback(rows, D, at5, {"12:00": 7}, noons))      # noon not slow
+        self.assertIsNone(r.comeback(rows, D, at5, {"12:00": 5}, noons[:7]))  # too little history
+        self.assertIsNone(r.comeback(rows[:-1], D, at5, {"12:00": 5}, noons)) # 11 = good, not extraordinary
+        line = r.comeback_line(5, 11)
+        self.assertIn("remontada", line)
+        self.assertIn("*11*", line)
 
 
 if __name__ == "__main__":
