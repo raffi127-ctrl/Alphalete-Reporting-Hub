@@ -98,9 +98,9 @@ class ShoutoutsTest(unittest.TestCase):
         new["q|camilo|15"] = ("q", "Camilo", 15)
         new["q|naiara|20"] = ("q", "Naiara", 20)
         msg = r.milestone_message(new, self.D, {}, avoid=r.BUSY_CLOSERS[0]).splitlines()
-        self.assertEqual(msg[:3], ["*Naiara*: 20 qualified today",
-                                   "*Camila G* y *Camilo*: 15 qualified today",
-                                   "*Gabriela M*, *Miroslava* y *Nicole Paz*: 5 qualified today"])
+        self.assertEqual(msg[:3], ["*Naiara*: 20 qualified today 🏆",
+                                   "*Camila G* y *Camilo*: 15 qualified today 🔥",
+                                   "*Gabriela M*, *Miroslava* y *Nicole Paz*: 5 qualified today 👏"])
         self.assertIn(msg[3], [r.tidy(c) for c in r.BUSY_CLOSERS])
         self.assertNotEqual(msg[3], r.tidy(r.BUSY_CLOSERS[0]))      # 5-star closer never repeated
         self.assertEqual(len(msg), 4)

@@ -1117,6 +1117,8 @@ def qual_group_line(names: list, n: int, D: dt.date, salt: int, used: dict = Non
 # (BUSY_LINES+ qualified lines in one pass) the lines go plain and ONE
 # general closer ends the block. Never the same closer twice in a day.
 BUSY_LINES = 3
+# Eve 12/3: plain lines looked bland -- one emoji at the END of each, by step
+STEP_EMOJI = {30: "🐐", 25: "👑", 20: "🏆", 15: "🔥", 10: "💪", 5: "👏", 3: "🎸"}
 BUSY_CLOSERS = [
     "🇦🇷 ¡Pero la Scaloneta un poroto, mirá!",
     "🙌 ¡Qué equipazo, vamos!",
@@ -1165,7 +1167,7 @@ def milestone_message(new: dict, D: dt.date, used: dict = None, avoid: str = "")
             lines.append(f"{join_names(names)} ya {'tiene' if len(names) == 1 else 'tienen'} "
                          f"*3 qualified* today. {THIRD_STAR}")
         elif busy:
-            lines.append(f"{join_names(names)}: {n} qualified today")
+            lines.append(f"{join_names(names)}: {n} qualified today {STEP_EMOJI.get(n, '✨')}")
         elif len(names) == 1:
             lines.append(qual_line(names[0], n, D, i + n // 5, used))
         else:
