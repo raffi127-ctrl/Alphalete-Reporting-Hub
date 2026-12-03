@@ -10,8 +10,9 @@ What it does (Maud 2026-12-01: "updated every week on Thursday mornings"):
   2. takes Alphalete Marketing Inc.'s history from a frozen TSV on Drive (no
      current admin has been paid there since Oct 2026, and Lucy has no login
      for it);
-  3. rebuilds the workbook (build.py) through the newest pay week Apex marks
-     complete in BOTH accounts;
+  3. rebuilds the workbook (build.py) through the newest FINISHED week with admin
+     pay entered in BOTH accounts (not "marked Complete": on Thursday the week is
+     in but not yet Complete -- Maud 2026-12-03 wanted WE 11/29 that day);
   4. replaces the content of the SAME Drive file (an .xlsx, so the link stays;
      Drive keeps the old version in its history).
 All-or-nothing: if either account cannot be read, the Drive file is left as is
@@ -114,12 +115,12 @@ def main(argv=None) -> int:
             except P.PullError as e:
                 log(f"STOPPED -- Drive workbook left as it was. {e}")
                 return 1
-            ends.append(P.latest_complete(d))
+            ends.append(P.latest_paid(d, today.isoformat()))
             f = tmp / f"acct_{ACCOUNTS[key]['corp']}.tsv"
             f.write_text(P.to_tsv(d), encoding="utf-8")
             files.append(f)
         if not all(ends):
-            log("STOPPED -- an account has no completed pay week. Drive workbook left as it was.")
+            log("STOPPED -- an account has no admin pay at all. Drive workbook left as it was.")
             return 1
         last_we = dt.date.fromisoformat(min(ends))
         out = tmp / "Raf Admin Pay - Current Admins.xlsx"

@@ -74,3 +74,15 @@ def test_tsv_shape_matches_builder():
     hdr = [l for l in lines if l.startswith("#HDR")][0].split("\t")[1:]
     row = lines[-1].split("\t")
     assert len(row) == len(hdr) and row[hdr.index("Comments")] == "a b"
+
+
+def test_newest_finished_week_with_pay_not_complete_flag():
+    """Maud 2026-12-03: WE 11/29 belongs on Thursday's sheet even though Apex
+    has not marked it Complete; the running week (pre-filled) stays out."""
+    d = {"per": [["2026-11-17", "2026-11-23", True, 1, 0, 1, 1],
+                 ["2026-11-24", "2026-11-30", False, 1, 0, 1, 1],
+                 ["2026-12-01", "2026-12-07", False, 1, 0, 1, 1]],
+         "rows": [["2026-11-23", "A", "B"], ["2026-11-30", "A", "B"], ["2026-12-07", "A", "B"]]}
+    assert P.latest_complete(d) == "2026-11-23"
+    assert P.latest_paid(d, "2026-12-03") == "2026-11-30"
+    assert P.latest_paid(d) == "2026-12-07"

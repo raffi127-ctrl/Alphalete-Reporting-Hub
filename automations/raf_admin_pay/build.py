@@ -369,7 +369,7 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print) -> 
         f"Updated {pulled_on:%m/%d/%Y} by Lucy (every Thursday) from Raf's Apex accounts Alphalete Marketing Inc. (Admins) and (OS). "
         "Alphalete Marketing Inc. history (no current admins paid there since Oct 2026) is from the 11/23/2026 pull.",
         f"Covers each admin's full history in Apex (Apex goes back to 8/2019) through WE {LAST_WE:%m/%d/%Y}, "
-        "the newest pay week Apex marks complete.",
+        "the newest pay week with admin pay entered in Apex (it may still change until Apex marks it complete; next Thursday's update picks that up).",
         "CURRENT ADMINS ONLY: anyone Apex shows as Terminated in every account is left out "
         f"({len(gone)} people). Weekly Totals therefore = current admins only.",
         "Week Ending = the Sunday the Apex pay period ends (periods run Mon–Sun).",

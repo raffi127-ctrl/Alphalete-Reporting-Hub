@@ -21,6 +21,7 @@ is printed but counts.
 """
 from __future__ import annotations
 
+import datetime as dt
 import re
 import time
 
@@ -119,6 +120,16 @@ def to_tsv(d: dict) -> str:
 def latest_complete(d: dict) -> str:
     """Newest period end Apex marks Complete ('' if none)."""
     ends = [r[1] for r in d["per"] if r[2]]
+    return max(ends) if ends else ""
+
+
+def latest_paid(d: dict, today: str = "") -> str:
+    """Newest FINISHED week (ends before `today`, ISO) that has admin pay
+    entered in Apex, Complete or not ('' if none). Apex pre-fills the running
+    week's salaries (12/03 it already had WE 12/06), so that one is left out. Maud 2026-12-03: "I don't see the WE 11.29 updated" -- on
+    Thursday Apex has the week's admin pay in but not yet marked Complete, so
+    waiting for Complete always left the sheet a week behind."""
+    ends = {r[0] for r in d["rows"] if not today or r[0] < today}
     return max(ends) if ends else ""
 
 
@@ -268,5 +279,6 @@ def pull(key: str, log=print, headless: bool = True) -> dict:
     if d["errs"]:
         raise PullError(f"{name}: {len(d['errs'])} of {d['n']} pay periods would not load")
     log(f"{name}: {d['n']} pay periods, {len(d['rows'])} admin lines, "
-        f"newest complete WE {latest_complete(d) or '-'}")
+        f"newest finished week with pay WE {latest_paid(d, dt.date.today().isoformat()) or '-'} "
+        f"(newest marked Complete: {latest_complete(d) or '-'})")
     return d
