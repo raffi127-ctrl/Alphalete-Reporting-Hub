@@ -89,7 +89,10 @@ What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture
 - Daily and weekly views. Raf: put the week total next to the interviewer's
   name.
 
-## 5. Recruiters
+## 5. Bookers (was Recruiters)
+
+- Rename the tab and every label on the card from "recruiters" to **Bookers**,
+  the word ApplicantStream uses.
 
 - Keep the table. Add a **Grade** column (A–F, from the weekly grade card), and
   make the name open that recruiter's scorecard (typing, house rules, reply
