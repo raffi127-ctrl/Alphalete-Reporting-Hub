@@ -25,13 +25,14 @@ report answers for any past day, so nothing is lost.
 ONE OPENING PER ACCOUNT (Carlos 2026-12-01). His accounts were being opened
 five times a day by two jobs -- the Octo run's billing check at 5am and 1pm,
 this ledger at 6:15, 2:15 and 9:15. "why so often? lets do once at 4am, once
-at 12pm, and then 7pm". So this sweep runs at 4:00, 12:00 and 19:00 and, with
+at 12pm, and then 7pm" (2026-12-02: "lets move the 12pm to 230pm and the 7pm
+to 8pm"). So this sweep runs at 4:00, 14:30 and 20:00 and, with
 --billing (what the schedule passes), reads each account's billing in the
 SAME opening: octo_lookup.billing_on, the Octo run's own read, on the context
 this sweep already holds. It files the same tally the Octo run files, so Lucy
 1's 'Billing Holds' and its Slack notes go on unchanged, and it tells the
 Octo run it has been done (mark_billing_swept), so 5am keeps only its phone
-lookups and 1pm opens nothing. If this sweep does not run, the Octo run's
+lookups and 3:30pm opens nothing. If this sweep does not run, the Octo run's
 slots are still there and do the billing check as before.
 
     python -m automations.ad_ledger.run --billing                      # what launchd runs
@@ -197,7 +198,7 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
     bill: Optional[Dict] = {} if billing else None
     shot_dir = (O._out_dir() / ("octo-billing-%s" % today.isoformat())) if billing else None
     waited = 0
-    while O._lock_held():                               # the 5am / 1pm Octo run is at work
+    while O._lock_held():                               # the 5am / 3:30pm Octo run is at work
         if waited >= LOCK_WAIT_MIN:
             _log("the Octo run still holds its lock after %d min -- not starting" % waited)
             return 3

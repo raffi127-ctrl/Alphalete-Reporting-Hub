@@ -22,7 +22,7 @@ redeployed. Octo Browser profiles live in Octo's cloud, so the same profiles
 whichever computer is signed in to Octo.
 
 WHAT IT DOES, 5:00 AM LOCAL (the agent's tick kicks it: maybe_kick; a second,
-billing-only pass runs at 1pm -- see SLOTS):
+billing-only pass runs at 3:30pm -- see SLOTS):
   1. who: the newest flagged snapshot the walk left (output/oat-flagged-*.json,
      <= 3 days old), its "nophone" bucket -- name + the Indeed account each
      applied through -- minus anyone already looked up this week.
@@ -99,20 +99,27 @@ API_PORT = int(os.environ.get("OCTO_API_PORT", "58888"))
 # TWO PASSES A DAY (Carlos 2026-11-16: "check for it, and actually do it twice
 # a day"). The first agent tick inside a slot runs it; a machine that was off
 # for the whole slot waits for the next one. 5am: the lookups, then every
-# account's billing. 1pm: every account's billing only -- the lookups stay a
+# account's billing. 3:30pm: every account's billing only -- the lookups stay a
 # once-a-day, before-the-first-walk thing. (name, start, until, with lookups)
+# The afternoon slot was 1pm until 2026-12-02; it moved WITH the ledger's
+# afternoon sweep (see below) so it stays the hour AFTER that sweep, never the
+# hour before it -- a slot that opens first reads the billing itself and the
+# accounts get opened twice in one afternoon.
 SLOTS = (("am", (5, 0), (7, 0), True),
-         ("pm", (13, 0), (15, 0), False))
+         ("pm", (15, 30), (17, 30), False))
 # ONE OPENING PER ACCOUNT, NOT TWO (Carlos 2026-12-01, told his accounts were
 # opened five times a day -- this run at 5am and 1pm, the ad ledger at 6:15,
 # 2:15 and 9:15: "why so often? lets do once at 4am, once at 12pm, and then
-# 7pm"). The ad ledger's sweep (ad_ledger.run --billing: 4am, noon, 7pm) has
+# 7pm"; 2026-12-02: "lets move the 12pm to 230pm and the 7pm to 8pm"). The ad
+# ledger's sweep (ad_ledger.run --billing: 4am, 2:30pm, 8pm) has
 # every account open anyway, so it reads the billing in that same opening and
 # says so here (mark_billing_swept). A slot that starts within this many hours
 # of that read does not open the accounts again: 5am keeps its lookups (which
-# only open an account with a name to find) and skips the billing; 1pm does
-# nothing. The slots stay as they are on purpose -- if the ledger's sweep did
-# not run, they are the billing check, exactly as before.
+# only open an account with a name to find) and skips the billing; 3:30pm
+# does nothing. The slots are kept on purpose -- if the ledger's sweep did
+# not run, they are the billing check, exactly as before. MOVE A SWEEP AND
+# YOU MOVE ITS SLOT: each slot has to open after its sweep ends (the sweep is
+# capped at 50 minutes) and within BILLING_FRESH_H of it.
 BILLING_FRESH_H = 3
 KICK_FILE = "octo_kick.json"    # a run-now request that travels with the code (kick_request)
 KICK_MAX_AGE_H = 6              # older than this, the request is history, not an order

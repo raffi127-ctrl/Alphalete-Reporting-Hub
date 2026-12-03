@@ -1,5 +1,6 @@
 """The ledger sweep doing the Octo run's billing check in the same opening
-(Carlos 2026-12-01: "lets do once at 4am, once at 12pm, and then 7pm"). Run:
+(Carlos 2026-12-01: "lets do once at 4am, once at 12pm, and then 7pm";
+2026-12-02: "lets move the 12pm to 230pm and the 7pm to 8pm"). Run:
 .venv/bin/python -m unittest automations.ad_ledger.test_billing_sweep"""
 import datetime as dt
 import json
@@ -11,7 +12,7 @@ from unittest import mock
 from automations.ad_ledger import run as R
 from automations.oat_processing import octo_lookup as O
 
-NOW = dt.datetime(2026, 12, 2, 12, 31)
+NOW = dt.datetime(2026, 12, 3, 14, 51)
 
 
 class Summary(unittest.TestCase):
@@ -41,7 +42,7 @@ class Summary(unittest.TestCase):
         self.assertEqual(s["billing_mail"]["Iron Sales Group"], {"signed_in": False})
         self.assertEqual(s["checked"], 2)
         self.assertEqual(s["result"], "0 found, 0 not; billing: 2 account(s) read, 1 alert(s)")
-        self.assertEqual((s["at"], s["date"], s["office"]), ("12:31", "2026-12-02", "11580"))
+        self.assertEqual((s["at"], s["date"], s["office"]), ("14:51", "2026-12-03", "11580"))
         self.assertEqual((s["ran"]["by"], s["ran"]["billing"], s["ran"]["lookups"]), ("ad_ledger", True, False))
 
     def test_what_lucy_reads_survives_the_trip(self):
@@ -49,7 +50,7 @@ class Summary(unittest.TestCase):
         s = self._s({"Peak Sales Strategies": {"status": "ok", "hits": [], "mail": {}}})
         body = json.loads(json.dumps({k: s.get(k) for k in ("office", "date", "at", "billing", "billing_mail")}))
         self.assertTrue(body["billing"])
-        self.assertEqual(body["at"], "12:31")
+        self.assertEqual(body["at"], "14:51")
 
 
 class Swept(unittest.TestCase):
@@ -64,17 +65,34 @@ class Swept(unittest.TestCase):
     def test_fresh_then_stale(self):
         self.assertFalse(O.billing_swept_recently(NOW))
         O.mark_billing_swept(NOW)
-        self.assertTrue(O.billing_swept_recently(NOW + dt.timedelta(minutes=29)))      # the 1pm slot
+        self.assertTrue(O.billing_swept_recently(NOW + dt.timedelta(minutes=39)))      # the 3:30pm slot
         self.assertFalse(O.billing_swept_recently(NOW + dt.timedelta(hours=3, minutes=1)))
         self.assertFalse(O.billing_swept_recently(NOW - dt.timedelta(minutes=5)))       # a clock gone backwards
 
-    def test_noon_marks_the_1pm_slot_done_for_an_older_release(self):
+    def test_the_afternoon_sweep_marks_its_slot_done(self):
         O.mark_billing_swept(NOW)
-        self.assertEqual(O._state().get("last_day_pm"), "2026-12-02")
+        self.assertEqual(O._state().get("last_day_pm"), "2026-12-03")
         self.assertNotIn("last_day_am", O._state())
 
-    def test_4am_and_7pm_leave_the_slots_alone(self):
-        for when in (dt.datetime(2026, 12, 2, 4, 28), dt.datetime(2026, 12, 2, 19, 25)):
+    def test_every_slot_opens_after_its_sweep_and_inside_the_fresh_window(self):
+        """Move a sweep and its slot has to move with it: a slot that opens
+        before the sweep reads the billing itself (the accounts open twice)."""
+        plist = (Path(__file__).resolve().parents[2] / "deploy" / "com.alphalete.carlos-ad-ledger.plist").read_text()
+        import re
+        sweeps = [(int(h), int(m)) for h, m in re.findall(
+            r"<key>Hour</key><integer>(\d+)</integer><key>Minute</key><integer>(\d+)</integer>", plist)]
+        self.assertEqual(sweeps, [(4, 0), (14, 30), (20, 0)])
+        day = dt.datetime(2026, 12, 3)
+        for name, start, until, _ in O.SLOTS:
+            opens = day.replace(hour=start[0], minute=start[1])
+            before = [day.replace(hour=h, minute=m) for h, m in sweeps if day.replace(hour=h, minute=m) < opens]
+            self.assertTrue(before, name)
+            sweep = max(before)
+            self.assertGreaterEqual(opens - sweep, dt.timedelta(minutes=50), name)          # --max-min 50
+            self.assertLessEqual(opens - sweep, dt.timedelta(hours=O.BILLING_FRESH_H), name)
+
+    def test_4am_and_8pm_leave_the_slots_alone(self):
+        for when in (dt.datetime(2026, 12, 3, 4, 28), dt.datetime(2026, 12, 3, 20, 25)):
             self.p.write_text("{}")
             O.mark_billing_swept(when)
             self.assertEqual(sorted(O._state()), ["billing_swept_at"])
@@ -96,7 +114,7 @@ class Swept(unittest.TestCase):
         self.assertIn("--no-billing", started[0])
         self.assertNotIn("--billing-only", started[0])
 
-    def test_1pm_after_a_noon_sweep_opens_nothing(self):
+    def test_the_afternoon_slot_after_its_sweep_opens_nothing(self):
         got, started = self._kick("pm", True)
         self.assertEqual((got, started), (False, []))
         self.assertEqual(O._state().get("last_day_pm"), dt.date.today().isoformat())

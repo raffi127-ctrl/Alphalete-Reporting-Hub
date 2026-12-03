@@ -181,20 +181,20 @@ class WhenTheTickFires(unittest.TestCase):
         self.p.start()
         self.addCleanup(self.p.stop)
 
-    def test_the_five_am_and_one_pm_slots(self):
+    def test_the_five_am_and_half_past_three_slots(self):
         d = dt.datetime
         self.assertEqual(OL.slot_now(d(2026, 11, 17, 5, 0)), "am")
         self.assertEqual(OL.slot_now(d(2026, 11, 17, 6, 59)), "am")
-        self.assertEqual(OL.slot_now(d(2026, 11, 17, 13, 0)), "pm")
-        self.assertEqual(OL.slot_now(d(2026, 11, 17, 14, 59)), "pm")
-        for hm in ((4, 59), (7, 0), (12, 59), (15, 0), (21, 0)):
+        self.assertEqual(OL.slot_now(d(2026, 11, 17, 15, 30)), "pm")
+        self.assertEqual(OL.slot_now(d(2026, 11, 17, 17, 29)), "pm")
+        for hm in ((4, 59), (7, 0), (13, 0), (15, 29), (17, 30), (21, 0)):
             self.assertIsNone(OL.slot_now(d(2026, 11, 17, *hm)), hm)
             self.assertFalse(OL.in_window(d(2026, 11, 17, *hm)))
         self.assertTrue(OL.slot_has_lookups("am"))
         self.assertFalse(OL.slot_has_lookups("pm"))
 
     def test_once_per_slot_per_day_and_never_over_a_running_one(self):
-        am, pm = dt.datetime(2026, 11, 17, 5, 2), dt.datetime(2026, 11, 17, 13, 4)
+        am, pm = dt.datetime(2026, 11, 17, 5, 2), dt.datetime(2026, 11, 17, 15, 34)
         self.assertEqual(OL.due(am), "am")
         OL._save_state({"last_day_am": "2026-11-17"})
         self.assertIsNone(OL.due(am), "the morning ran already")

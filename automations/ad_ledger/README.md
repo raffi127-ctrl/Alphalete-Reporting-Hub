@@ -75,7 +75,7 @@ cell Q1 (`home: vantura`).
 ```
 
 Scheduled on the office Mac by `deploy/com.alphalete.carlos-ad-ledger.plist`
-(6:15am, 2:15pm and 9:15pm — clear of the 5am / 1pm Octo run) through `deploy/ad_ledger.sh`.
+(4:00am, 2:30pm and 8:00pm — see "One sweep, three times a day" below) through `deploy/ad_ledger.sh`.
 About 20–40 seconds per account. Local copy of everything read:
 `output/ad_ledger/office_11580.json` — a Google outage loses nothing, and
 `--sheet-only` writes it up later.
@@ -113,7 +113,7 @@ got none.
   silent one.
 * Not judged: an ad that is not on the ledger yet (posted since the last
   ledger run, or its Octo profile is open on another computer), an Indeed read
-  over 10 hours old, a tracker whose Ad Pull column is still loading.
+  over 12 hours old, a tracker whose Ad Pull column is still loading.
 * State: `output/ad_ledger/intake_watch.json` on Lucy 2. Tests: `test_intake_watch.py`.
 * On this Mac (no Slack sign-in) run it with no flag: it prints what it would say.
 
@@ -121,9 +121,10 @@ got none.
 
 Carlos, told his accounts were opened five times a day (the Octo run's billing
 check at 5am and 1pm, this ledger at 6:15, 2:15 and 9:15): "why so often? lets
-do once at 4am, once at 12pm, and then 7pm".
+do once at 4am, once at 12pm, and then 7pm". The next day (2026-12-02): "lets
+move the 12pm to 230pm and the 7pm to 8pm".
 
-* launchd `com.alphalete.carlos-ad-ledger` now fires at **4:00, 12:00, 19:00**
+* launchd `com.alphalete.carlos-ad-ledger` fires at **4:00, 14:30, 20:00**
   and runs `run --billing`.
 * `--billing` reads each account's billing in the SAME opening the ledger
   uses: `octo_lookup.billing_on(ctx, ...)` is the Octo run's own read (All
@@ -133,15 +134,24 @@ do once at 4am, once at 12pm, and then 7pm".
 * The sweep files the same `probe-octo-lookup` tally the Octo run files
   (`billing_summary`, `ran.by = "ad_ledger"`), so Lucy 1's `billing_holds`,
   the 'Billing Holds' tab and the Slack notes are unchanged.
-* Then `octo_lookup.mark_billing_swept()`. The office agent's own slots stay
-  where they were, as the fallback: a slot that starts within
-  `BILLING_FRESH_H` (3) hours of a whole sweep skips the billing -- 5am keeps
-  its phone lookups (which only open an account with a name to find), 1pm
-  opens nothing. No sweep, or a partial one (`--accounts`, or more than 3
-  accounts unread), and the slots do the billing check exactly as before.
-* The agent-side half (`maybe_kick`) reaches the office computer with the next
-  agent release. Until then `mark_billing_swept` also stamps the 1pm slot done
-  in the agent's own state, which an older release understands; the 5am pass
-  still reads billing until that release lands.
+* Then `octo_lookup.mark_billing_swept()`. The office agent's own slots
+  (`octo_lookup.SLOTS`: 5:00-7:00 and 15:30-17:30) are the fallback: a slot
+  that starts within `BILLING_FRESH_H` (3) hours of a whole sweep skips the
+  billing -- 5am keeps its phone lookups (which only open an account with a
+  name to find), 3:30pm opens nothing. No sweep, or a partial one
+  (`--accounts`, or more than 3 accounts unread), and the slots do the billing
+  check exactly as before.
+* **Move a sweep and you move its slot.** Each slot has to open AFTER its
+  sweep ends (the sweep is capped at 50 minutes) and within `BILLING_FRESH_H`
+  of it. The afternoon slot was 1pm while the sweep was at noon; left there
+  with the sweep at 2:30pm it would have read the billing itself at 1pm and
+  the accounts would have been opened four times a day.
+  `test_billing_sweep.test_every_slot_opens_after_its_sweep_and_inside_the_fresh_window`
+  reads the plist and fails if the two drift apart.
+* The slot times live in agent code, so a change to them reaches the office
+  computer with the next agent release; the sweep times are this Mac's launchd
+  and change the moment the plist is reloaded. `mark_billing_swept` also
+  stamps the afternoon slot done in the agent's own state (`last_day_pm`),
+  which every release understands.
 * `--no-report` reads and prints, files nothing (how it was tried on one
   account before the schedule moved). Tests: `test_billing_sweep.py`.

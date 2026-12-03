@@ -58,7 +58,7 @@ TRACKER_TAB, DATA_TAB = "carlos' live ads", "Ad Sales Data"
 NEW_MIN = 5          # applicants on Indeed before "none arrived" means something
 NEW_HOURS = 3        # ...and the ad has to be at least this old when Indeed was read
 DAY_MIN = 5          # applies on Indeed in one day before "none that day" means something
-STALE_HOURS = 10     # an Indeed read older than this is not judged against
+STALE_HOURS = 12     # an Indeed read older than this is not judged against (the sweeps are 4am, 2:30pm, 8pm: 10.5 h apart at most)
 DAY_COL0 = 28        # 'Ad Sales Data' column AC = Monday's pull; AI = Sunday's
 SEND_FROM_HOUR = 8   # the board's first pass is 7:05am; nobody is pinged before 8
 # THE GROUP: Carlos and Maddie Buck. There are TWO Slack accounts named Maddie
