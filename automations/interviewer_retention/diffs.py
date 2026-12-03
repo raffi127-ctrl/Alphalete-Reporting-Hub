@@ -7,6 +7,8 @@ real tab is only read). Three kinds:
   * typed on the ARS tab, but a field differs   -> which field, AppStream vs typed
   * in AppStream, never typed on the ARS tab    -> "Not typed"
   * typed on the ARS tab, not in AppStream      -> "Not in AppStream"
+A name typed with a small typo is paired with its AppStream person and is not
+a difference (Megan 12/3: "we should just match that").
 A blank Done By in AppStream is listed as its own difference, never guessed.
 
     python -m automations.interviewer_retention.diffs --office 11280 --week 2026-11-29         # print
@@ -100,8 +102,8 @@ def differences(people: List[Dict], typed: Dict, lo: dt.date, hi: dt.date) -> Tu
             continue
         n["both"] += 1
         diff = []
-        if t.get("spelled") and fc._key(t["spelled"]) != fc._key(a["name"]):
-            diff.append(("Name spelled differently", a["name"], t["spelled"]))
+        # a name typed with a typo ('Thierman-' for Thieman) is the same person and
+        # a MATCH, not a difference (Megan 12/3: "we should just match that")
         for k, _, label in FIELDS:
             av, tv = a.get(k, ""), t[k]
             if k == "interviewer" and av == fc.NOT_MARKED:

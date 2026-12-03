@@ -145,8 +145,6 @@ def reasons(drows: List[List], names: Dict[str, str], top: int = 5) -> List[str]
     typed_by: Counter = Counter()
     for r in drows:
         when, who, what, a, t = r[0], r[1], r[2], r[3], r[4]
-        if what == "Name spelled differently":     # moves no number; stays on the Differences tab
-            continue
         if what == "Not typed on the ARS tab" and len(r) > 5 and r[5] == fc.NOT_MARKED:
             lumps[NOBODY].add((when, who))
             continue
