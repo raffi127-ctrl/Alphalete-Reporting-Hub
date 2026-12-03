@@ -7388,10 +7388,28 @@ def _action_post_note(args: str) -> tuple[bool, str]:
             who = smp._client().auth_test().get("user", "?")
         except Exception:  # noqa: BLE001
             pass
+        # A line that is just '---' becomes a thin Slack divider between
+        # sections (Eve 2026-12-03: topics in one post, split by a line).
+        blocks = None
+        if re.search(r"(?m)^---$", text):
+            chunks = [c.strip("\n") for c in re.split(r"(?m)^---$", text)]
+            chunks = [c for c in chunks if c.strip()]
+            text = "\n".join(chunks)
+            blocks = []
+            for i, c in enumerate(chunks):
+                if i:
+                    blocks.append({"type": "divider"})
+                blocks.append({"type": "section",
+                               "text": {"type": "mrkdwn", "text": c[:3000]}})
         if edit_ts:
-            smp._client().chat_update(channel=channel, ts=edit_ts, text=text)
+            kw = {"channel": channel, "ts": edit_ts, "text": text}
+            if blocks:
+                kw["blocks"] = blocks
+            smp._client().chat_update(**kw)
         else:
             kw = {"channel": channel, "text": text}
+            if blocks:
+                kw["blocks"] = blocks
             if thread_ts:
                 kw["thread_ts"] = thread_ts
             smp._client().chat_postMessage(**kw)
