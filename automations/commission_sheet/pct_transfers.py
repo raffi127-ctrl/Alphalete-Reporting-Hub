@@ -111,6 +111,31 @@ def _splits(note) -> List[Tuple[str, float]]:
     return out
 
 
+def split_pay(who, rev) -> List[Tuple[str, str, float]]:
+    """[(person, label, $)] for a split note.
+
+    %s adding up to more than 100% ("Safiya gets 70%, Leo gets 35%"): the
+    biggest % is the payout on the revenue, the others are shares OF that
+    payout, and the biggest-% person gets the rest (Maud 2026-12-02: $300 ->
+    $210 payout, Leo 35% = $73.50, Safiya $136.50). Otherwise each % is of
+    the revenue, as before."""
+    if len(who) > 1 and sum(p for _m, p in who) > 1.0001:
+        top = max(range(len(who)), key=lambda i: who[i][1])
+        rate = who[top][1]
+        payout = round(rev * rate, 2)
+        out, given = [None] * len(who), 0.0
+        for i, (m, p) in enumerate(who):
+            if i != top:
+                amt = round(payout * p, 2)
+                given += amt
+                out[i] = (m, f"{p:.0%} of {rate:.0%}", amt)
+        rest = round(payout - given, 2)
+        share = rest / payout if payout else 0
+        out[top] = (who[top][0], f"{share:.0%} of {rate:.0%}", rest)
+        return out
+    return [(m, f"{p:.0%}", round(rev * p, 2)) for m, p in who]
+
+
 def load(sheet_id: str = C.ALL_IN_ONE_ID):
     from automations.recruiting_report.fill import open_by_key
     ws = open_by_key(sheet_id).worksheet(C.TAB_TRANSFERS)
@@ -247,8 +272,8 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
                 continue
             rev = sum(edited[i]["Total $ to ICD"] for i in hits)
             P.split.extend(hits)
-            for m, pct in who:
-                P.bonuses.append((m, f"{cust.title()} split {pct:.0%}", round(rev * pct, 2)))
+            for m, label, amt in split_pay(who, rev):
+                P.bonuses.append((m, f"{cust.title()} split {label}", amt))
             P.applied.append(f"r{n} {cust}: split {who} of ${rev:,.2f}")
         elif pct_m:
             earner, cands = match_person(frm, roster)

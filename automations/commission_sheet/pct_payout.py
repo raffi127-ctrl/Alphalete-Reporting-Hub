@@ -118,6 +118,10 @@ LEVEL_PCT = {
     "level 3": 0.40,
     "mastermind": 0.70,
 }
+#: Lowest to highest: when the 2 boards disagree, the higher level shows (Maud
+#: 2026-12-02: "if someone got promoted on this current week sales board
+#: that's the level that should show").
+LEVEL_ORDER = ["in training", "entry level", "level 1", "level 2", "level 3", "mastermind"]
 #: Levels that lose leadership pay (drop to LOST_LEADERSHIP_PCT).
 LEADER_LEVELS = {"level 1", "level 2", "level 3"}
 #: "How You Get Paid" grid: a Level 1-3 rep's % goes up with their apps that
@@ -172,6 +176,10 @@ SPECIAL_PCT = {
     "Amjad Malhas": 0.85,
     "Algemar Kennel": 0.70,         # Maud 11/24: commission too, if he has sales
 }
+#: Special deals for a set number of paychecks: rep -> (%, last DD Sunday it
+#: applies to). Maud 2026-12-02: Mason Odonnell 70% for his first 2 paychecks
+#: (WE 11.29 + WE 12.6).
+SPECIAL_PCT_UNTIL = {"Mason Odonnell": (0.70, dt.date(2026, 12, 6))}
 #: Fixed weekly base pay, on top of everything else.
 BASE_PAY = {"Bas El Hassan": 1000.0, "Algemar Kennel": 1000.0}
 #: Weekly bonus from RAF PNL 2026 (NEW), matched on the start of the row label.
@@ -511,6 +519,8 @@ class Board:
         self.last_week_apps = {}  # key -> next board's "LAST WEEK'S TOTALS" Apps
         self.tabs = []         # titles read, for the log
         self.held_tab = None
+        self.dd_sunday = None
+        self.first_pay = {}    # key -> why: off all week but it's their FIRST paycheck
 
 
 def _grid(sh, title):
@@ -568,6 +578,31 @@ def read_bonuses(dd_sunday):
     return out
 
 
+def paid_before(dd_sunday):
+    """Name keys with any "Got Paid" before the DD week on Raf's per-rep PNL
+    tabs — i.e. who has had a paycheck already."""
+    from automations.commission_sheet import rep_pnl as R
+    from automations.recruiting_report.fill import open_by_key
+    from automations.shared.workbooks import ALL_IN_ONE_RAF
+    sh = open_by_key(ALL_IN_ONE_RAF)
+    cutoff = (dd_sunday - dt.date(1899, 12, 30)).days
+    out = set()
+    for t in R.TABS:
+        v = sh.worksheet(t).get_values(value_render_option="UNFORMATTED_VALUE")
+        if len(v) < 3:
+            continue
+        top, head = v[0], v[1]
+        cols = [j + k for j, x in enumerate(top) if isinstance(x, (int, float)) and x < cutoff
+                for k in range(4) if j + k < len(head) and str(head[j + k]).strip() == "Got Paid"]
+        for r in v[2:]:
+            r = list(r) + [""] * len(head)
+            name = f"{r[4]} {r[5]}".strip()
+            if name and any(isinstance(r[c], (int, float)) and r[c] > 0 for c in cols):
+                out.add(_name_key(name))
+                out.add(_name_key(R.ALIASES.get(_name_key(name), name)))
+    return out
+
+
 def read_board(dd_sunday, run_date=None):
     from automations.terminated_reps import board as BD
     run_date = run_date or dt.date.today()
@@ -611,6 +646,9 @@ def read_board(dd_sunday, run_date=None):
             level = BD._norm(BD._cell(grid, r, lv_col)) if lv_col else ""
             if level and key not in b.levels:
                 b.levels[key] = (level, title)
+            elif (level and level in LEVEL_ORDER and b.levels[key][0] in LEVEL_ORDER
+                  and LEVEL_ORDER.index(level) > LEVEL_ORDER.index(b.levels[key][0])):
+                b.levels[key] = (level, title)     # higher on the other board
             if li_col and "linkedin" in BD._norm(BD._cell(grid, r, li_col)).replace(" ", ""):
                 b.linkedin.setdefault(key, title)
         for r in _box_rows(BD, grid, lay):
@@ -664,6 +702,16 @@ def read_board(dd_sunday, run_date=None):
                 b.late[key] = f"Late {len(marks)}x"
     else:
         print(f"!! no board tab for WE {_md(dd_sunday)} — lateness not checked")
+    b.dd_sunday = dd_sunday
+    # T / X all week, but it's their FIRST paycheck: still paid (Maud 2026-12-02,
+    # Priscilla) — only that one; the next week they're unpaid again.
+    if b.off:
+        try:
+            before = paid_before(dd_sunday)
+            for key in [k for k in b.off if k not in before]:
+                b.first_pay[key] = b.off.pop(key)
+        except Exception as e:                          # noqa: BLE001
+            print(f"!! couldn't check first paychecks on the PNL ({type(e).__name__}: {e})")
 
     # Reps missing from the DD week's board: the NEXT board's "LAST WEEK'S
     # TOTALS" block has their Apps for the DD week (col P on WE 11.29; Maud
@@ -760,6 +808,14 @@ def rule_for(rep, board):
     """(pct, kind, note in E, lost-leadership reason for F, level pct if leader).
 
     kind: 'held' | 'missing' | 'leader' | 'set'."""
+    pct, kind, note, lost, lvl = _rule_for(rep, board)
+    why = getattr(board, "first_pay", {}).get(_name_key(rep))
+    if why:
+        note = f"{note} · First paycheck ({why.split(' — ')[0]})"
+    return pct, kind, note, lost, lvl
+
+
+def _rule_for(rep, board):
     key = _name_key(rep)
     if key in board.off:                         # T / X all week: nothing paid
         return None, KIND_MISSING, board.off[key], "", None
@@ -767,6 +823,10 @@ def rule_for(rep, board):
         return 0.0, "set", "Base pay + bonus (no commission)", "", None
     if key in board.held and key not in board.guarantee:
         return None, KIND_HELD, NOTE_HELD, "", None
+    until = {_name_key(n): v for n, v in SPECIAL_PCT_UNTIL.items()}
+    dds = getattr(board, "dd_sunday", None)
+    if key in until and dds and dds <= until[key][1]:
+        return until[key][0], "set", f"Special deal (through WE {_md(until[key][1])})", "", None
     specials = {_name_key(n): p for n, p in SPECIAL_PCT.items()}
     if key in specials:
         return specials[key], "set", "Special deal", "", None
@@ -1261,7 +1321,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     if spectrum:
         from automations.commission_sheet import credico as CR
         sp_head, sp_raw = CR.read(spectrum)
-        for rec in CR.records(sp_head, sp_raw):
+        for rec in CR.records(sp_head, sp_raw, names=CR.customer_names(spectrum)):
             if not rec["Rep Full Name"]:          # office line: its own row
                 rec["Rep Full Name"] = rec["Product"]
                 extra_labels.append(rec["Product"])
@@ -1450,7 +1510,9 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         bonus = bonus_by_key.get(key) if pay else None
         if g_amt:
             note += " · Guarantee"
-        gas = gas_for(name, board, apps) if pay else None
+        # orange (no level / not on the boards): no bonus either (Maud 2026-12-02)
+        bonus_ok = pay and kind != KIND_MISSING
+        gas = gas_for(name, board, apps) if bonus_ok else None
         if lost:
             note += f" · {lost}"
         L_ = {hd: f"{c}{i}" for hd, c in PL.items()}   # this row's cells by header
@@ -1499,7 +1561,10 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                 for r, t in tags)
             wr.cell(i, PC["Commission"], f'=IF({pb}="","",({rv}-N({sg})-{ns_rev})*{pb}'
                     f'+N({sg})*MAX({pb},{SUNDAY_INTERNET_PCT}){top})').number_format = MONEY
-        cb = cust_bonus.get(key, []) if pay else []
+        cb = cust_bonus.get(key, []) if bonus_ok else []
+        if cust_bonus.get(key) and not bonus_ok and pay:
+            print(f"   {name}: orange — customer bonus not paid "
+                  f"(${sum(a for _l, a in cust_bonus[key]):,.2f})")
         cb_amt = round(sum(a for _l, a in cb), 2) or None
         for hd, v in (("Guarantee", g_amt), ("Base Pay", base),
                       ("Bonus", bonus[0] if bonus else None),
@@ -2089,7 +2154,7 @@ def sync_from_board(sheet_id, log=print):
             continue
         off = key in board.off
         g_amt = None if off else board.guarantee.get(key, (None, ""))[0]
-        gas = None if off else gas_for(name, board, apps)
+        gas = None if off or kind == KIND_MISSING else gas_for(name, board, apps)
         if g_amt:
             note += " · Guarantee"
         if lost:

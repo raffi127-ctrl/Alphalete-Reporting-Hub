@@ -29,7 +29,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 DETAIL_TAB = "CommissionDetail"
 PRODUCT_PREFIX = "Spectrum "
@@ -81,9 +81,41 @@ def week_saturday(rows, head) -> dt.date:
     raise RuntimeError("no CommissionWeek in the Credico file")
 
 
-def records(head, rows) -> List[dict]:
-    """Edited records (same keys as the ATT ones) for every CommissionDetail row."""
+def _account(ext) -> str:
+    """ExternalID '8260130043175747M~2026~1116' -> '8260130043175747': a
+    mobile line's account is the internet sale's with an M on the end."""
+    return str(ext or "").split("~", 1)[0].strip().rstrip("Mm")
+
+
+def customer_names(path) -> Dict[str, str]:
+    """{account: customer name} from every tab of the file that has
+    ExternalID + CustomerName (or CustomerFirstName/LastName)."""
+    from openpyxl import load_workbook
+    wb = load_workbook(Path(path), read_only=True, data_only=True)
+    out = {}
+    for ws in wb.worksheets:
+        rows = list(ws.iter_rows(values_only=True))
+        hi = next((i for i, r in enumerate(rows[:5]) if r and "ExternalID" in r), None)
+        if hi is None:
+            continue
+        ix = {str(h).strip(): i for i, h in enumerate(rows[hi]) if h is not None}
+        for r in rows[hi + 1:]:
+            r = list(r) + [None] * len(ix)
+            name = str(r[ix["CustomerName"]] or "").strip() if "CustomerName" in ix else " ".join(
+                str(r[ix[k]] or "").strip() for k in ("CustomerFirstName", "CustomerLastName")
+                if k in ix).strip()
+            acct = _account(r[ix["ExternalID"]])
+            if acct and name:
+                out.setdefault(acct, name)
+    return out
+
+
+def records(head, rows, names=None) -> List[dict]:
+    """Edited records (same keys as the ATT ones) for every CommissionDetail row.
+    `names` (customer_names) fills a blank CustomerName — Spectrum Mobile
+    lines come with none (Maud 2026-12-02: show the cx name)."""
     ix = {h: i for i, h in enumerate(head)}
+    names = names or {}
 
     def g(r, k):
         v = r[ix[k]] if k in ix and ix[k] < len(r) else ""
@@ -108,7 +140,8 @@ def records(head, rows) -> List[dict]:
             "Tier": str(g(r, "Factor1")).strip(),
             "Description Detail": str(g(r, "Detail")).strip(),
             "Order Type": cat,
-            "Customer Name": str(g(r, "CustomerName")).strip(),
+            "Customer Name": (str(g(r, "CustomerName")).strip()
+                              or names.get(_account(g(r, "ExternalID")), "")),
             "Total $ to ICD": amt,
             # one per line (like ATT's SPE number): app + line
             "_spe": f"{g(r, 'AppID')}-{g(r, 'AppItemNum')}" if g(r, "AppID") != "" else "",
