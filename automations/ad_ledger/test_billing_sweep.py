@@ -53,6 +53,26 @@ class Summary(unittest.TestCase):
         self.assertEqual(body["at"], "14:51")
 
 
+class Whole(unittest.TestCase):
+    def _s(self, ok, elsewhere=0, failed=0):
+        bill = {"ok %d" % i: "ok" for i in range(ok)}
+        bill.update({"away %d" % i: "in use on another computer" for i in range(elsewhere)})
+        bill.update({"bad %d" % i: "could not start (Failed to get proxy data)" for i in range(failed)})
+        return {"billing": bill, "checked": ok}
+
+    def test_accounts_open_on_another_computer_are_not_misses(self):
+        """2026-12-03 4am: 13 read, 4 open elsewhere -- the 5am slot must stay shut."""
+        self.assertTrue(R.whole_sweep(self._s(13, elsewhere=4), 17))
+        self.assertTrue(R.whole_sweep(self._s(10, elsewhere=4, failed=3), 17))
+
+    def test_real_failures_still_leave_the_slot_on(self):
+        self.assertTrue(R.whole_sweep(self._s(14, failed=3), 17))
+        self.assertFalse(R.whole_sweep(self._s(13, failed=4), 17))
+        self.assertFalse(R.whole_sweep(self._s(9, elsewhere=4, failed=4), 17))
+        self.assertFalse(R.whole_sweep(self._s(0, elsewhere=17), 17))      # nothing read is never a check
+        self.assertFalse(R.whole_sweep({"billing": {}, "checked": 0}, 17))
+
+
 class Swept(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

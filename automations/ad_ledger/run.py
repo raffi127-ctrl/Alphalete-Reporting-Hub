@@ -69,7 +69,7 @@ LEDGER_START = dt.date(2026, 10, 1)     # Carlos 2026-11-30: "october - today" (
 DAILY_DAYS = 3                          # re-read today and the two days before, every run
 GAP_LOOKBACK = 14                       # and any day in the last two weeks a run missed
 LOCK_WAIT_MIN = 40
-BILLING_MISSES_OK = 3                   # this many accounts unread (open elsewhere, walled) still counts as the check done
+BILLING_MISSES_OK = 3                   # this many accounts unread (walled, would not start) still counts as the check done; see whole_sweep
 
 
 def _log(msg: str) -> None:
@@ -98,6 +98,19 @@ def days_wanted(wide: List[Dict], start: dt.date, today: dt.date, done: set) -> 
         for d in _days(max(first, start), min(last, today)):
             want.add(d)
     return sorted(d for d in want if d.isoformat() not in done)
+
+
+def whole_sweep(summary: Dict, n_profiles: int) -> bool:
+    """Did this sweep do the billing check, so the Octo run's own slot can
+    stay shut? An account open on ANOTHER computer is not a miss the slot
+    could make good -- the Octo run skips it for the same reason -- so it is
+    left out of the count. (2026-12-03: four accounts were open elsewhere at
+    4am, the sweep read the other 13, called itself partial, and the 5am slot
+    opened those same 13 again for nothing. Carlos wants each account opened
+    at the three sweeps and no more.) Of the accounts this computer COULD
+    open, all but BILLING_MISSES_OK have to have been read."""
+    elsewhere = sum(1 for v in (summary.get("billing") or {}).values() if v == "in use on another computer")
+    return summary.get("checked", 0) >= max(1, n_profiles - elsewhere - BILLING_MISSES_OK)
 
 
 def billing_summary(office_id: str, bill: Dict[str, Dict], minutes: float, now: dt.datetime,
@@ -374,7 +387,7 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
         _log("billing: %d of %d account(s) read, %d alert(s)%s" % (
             summary["checked"], len(profs), len(summary["billing_problems"]),
             "" if report else " -- not filed (--no-report)"))
-        whole = bill is not None and not accounts and summary["checked"] >= max(1, len(profs) - BILLING_MISSES_OK)
+        whole = bill is not None and not accounts and whole_sweep(summary, len(profs))
         if report:
             O._report(office_id, summary, log=_log)
             if bill is None:

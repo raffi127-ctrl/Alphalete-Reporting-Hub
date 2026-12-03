@@ -141,6 +141,10 @@ move the 12pm to 230pm and the 7pm to 8pm".
   name to find), 3:30pm opens nothing. No sweep, or a partial one
   (`--accounts`, or more than 3 accounts unread), and the slots do the billing
   check exactly as before.
+* An account open on another computer does not make a sweep partial
+  (`run.whole_sweep`, 2026-12-03): the agent's slot would skip it too, so
+  reopening every other account an hour later buys nothing. Only accounts this
+  computer could have opened and did not read count toward the 3.
 * **Move a sweep and you move its slot.** Each slot has to open AFTER its
   sweep ends (the sweep is capped at 50 minutes) and within `BILLING_FRESH_H`
   of it. The afternoon slot was 1pm while the sweep was at noon; left there
