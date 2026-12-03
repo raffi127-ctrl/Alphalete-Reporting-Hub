@@ -175,7 +175,10 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertTrue(any("moria" in u for u, _ in r.MESSI_GIFS))
         for i, (u, _) in enumerate(r.MESSI_GIFS):
             text = r.messi_message(5, 4, self.D, self.D, idx=i)[0]
-            if "susana-moria" in u:
+            if "ricardo-fort" in u:
+                self.assertNotIn("🐐", text)
+                self.assertIn("El jurado dice... ¡Excelente CHICOS!", text)
+            elif "susana-moria" in u:
                 self.assertNotIn("🐐", text)
                 self.assertIn("mi amoooooor", text)
             elif "moria" in u:
