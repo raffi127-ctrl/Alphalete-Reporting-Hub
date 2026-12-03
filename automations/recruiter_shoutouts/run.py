@@ -327,7 +327,8 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
                         f"your best in {RECORD_LOOKBACK} weeks)\n" + "\n".join(
                 f"• *{names[k]}*: {pct(q)}" for q, k in sorted(bests, reverse=True)))
     if msgs:
-        msgs.append(pick(CLOSERS, D))
+        i = after_xmas_index(D)
+        msgs.append(AFTER_XMAS_CLOSERS[i] if i is not None else pick(CLOSERS, D))
     return msgs
 
 
@@ -434,12 +435,12 @@ TITLES = {
 # Same rules as the normal pools: morning/recording lines carry the MARK words
 # ("Don't forget to record" / "no se olviden de grabar"), live lines keep
 # "a 5-star candidate" + {who}, milestone lines keep {who} + {n}.
-XMAS_FROM, XMAS_TO = (12, 8), (12, 25)
+XMAS_FROM, XMAS_TO = (12, 7), (12, 25)    # Eve 12/3: from Monday 12/7
 XMAS_MORNING = [
     "🎄 ¡Buenos días, team! Christmas season is here — let's find some stars for the tree today ⭐",
-    "☃️ ¡Buen día, equipo! Cafecito, villancicos y let's rock today's interviews 🎶",
+    "🎄 ¡Buen día, equipo! Cafecito, villancicos y let's rock today's interviews 🎶",
     "🎅 Ho ho ho, ¡buenos días! Santa's checking who's having a great interview day 👀",
-    "❄️ Good morning, ¡cracks! Let's make today as bright as a Christmas tree 🎄✨",
+    "✨ Good morning, ¡cracks! Let's make today as bright as a Christmas tree 🎄✨",
     "🎁 ¡Buen día! Every great candidate is a little gift — let's unwrap some today 🎁",
     "🦌 ¡Arriba, equipo! Rudolph is leading the way — let's have a great day 🔴",
 ]
@@ -450,9 +451,10 @@ XMAS_RECORDING = [
 ]
 XMAS_ALL_IN_ONE = [
     "🎄 ¡Buenos días, team! Luces prendidas, cámaras también — no se olviden de grabar 🎥",
-    "☕🎅 Chocolate caliente en mano and Don't forget to record 🎥 ¡Buena jornada, team!",
+    "🧉🎅 Mate y pan dulce en mano, and Don't forget to record 🎥 ¡Buena jornada, team!",
+    "☕🎅 Cafecito y pan dulce en mano — no se olviden de grabar 🎥 ¡Buena jornada, team!",
     "🎁 ¡Vamos, equipo! Let's wrap up some great interviews — no se olviden de grabar 🎥",
-    "❄️ ¡Arrancamos! Camera ready, Christmas spirit ready — Don't forget to record 🎥",
+    "✨ ¡Arrancamos! Camera ready, Christmas spirit ready — Don't forget to record 🎥",
 ]
 XMAS_FRIDAY = [
     "🎄 TGIF, team! ¡Último empujón de la semana! Christmas is around the corner — no se olviden de grabar 🎥",
@@ -480,7 +482,7 @@ XMAS_LIVE = [
     "🎅 Santa's list just got longer — *{who}* interviewed a 5-star candidate! ⭐",
     "✨ ¡Regalito! *{who}* just found a 5-star candidate 🎁",
     "🦌 *{who}* is flying like Rudolph — just interviewed a 5-star candidate! ⭐",
-    "❄️ ¡Crack! *{who}* just spotted a 5-star candidate — Christmas came early 🎄",
+    "✨ ¡Crack! *{who}* just spotted a 5-star candidate — Christmas came early 🎄",
 ]
 XMAS_QUAL = [
     "🎄 *{who}* just hit *{n} qualified* candidates today! ¡Ho ho ho!",
@@ -509,9 +511,23 @@ NY_ALL_IN_ONE = [
 NY_FRIDAY = [
     "🎆 TGIF! Last Friday of the year, ¡a cerrarlo con todo! No se olviden de grabar 🎥",
 ]
-# Jan 1 is a day off (Eve 12/3): nothing posts on it. Instead Lucy greets the
-# team at MIDNIGHT ARGENTINA (00:00 ART = 21:00 CT on 12/31), once.
-DAYS_OFF = {(1, 1)}
+# Jan 1 is a day off (Eve 12/3): nothing posts on it. Lucy greets the team at
+# MIDNIGHT ARGENTINA (00:00 ART = 21:00 CT the night before), once each:
+# Christmas (12/25 -- family time, nothing religious, Eve 12/3) and New Year.
+DAYS_OFF = {(12, 25), (1, 1)}       # Eve 12/3: nobody works either day
+# Morning of the last workday before each day off (Eve 12/3: "holiday weekend"
+# only makes sense right before the holiday).
+HOLIDAY_EVE = {
+    (12, 24): "🎅 ¡Último día antes de Navidad! Finish strong and go enjoy the holiday weekend — "
+              "Don't forget to record 🎥",
+    (12, 31): "🥂 ¡Último día del año! Finish strong and enjoy the long weekend — "
+              "Don't forget to record 🎥",
+}
+XMAS_GREETING = (
+    "🎄✨ ¡FELIZ NAVIDAD, team! Merry Christmas! 🎁\n"
+    "Hoy es para desconectar y disfrutar con la familia y la gente que quieren 💜 "
+    "¡A comer rico, abrazarse mucho y pasarla lindo! 🥂"
+)
 NEW_YEAR_GREETING = (
     "🎆🥂 ¡FELIZ AÑO NUEVO, team! Happy New Year! 🎉\n"
     "Gracias por todo lo que dieron este año — every interview, every star, every qualified "
@@ -547,26 +563,52 @@ def is_xmas(D: dt.date) -> bool:
     return XMAS_FROM <= (D.month, D.day) <= XMAS_TO
 
 
-def is_christmas_weekend_friday(D: dt.date) -> bool:
-    """The Friday of the weekend Christmas falls on (Christmas on Fri, Sat or Sun)."""
-    return D.weekday() == 4 and 0 <= (dt.date(D.year, 12, 25) - D).days <= 2
-
-
 def pick(pool: list, D: dt.date, salt: int = 0) -> str:
+    """Holiday seasons MIX their lines into the usual ones (Eve 12/3: not every
+    post has to be Christmas / New Year)."""
     if is_xmas(D):
-        if pool is FRIDAY_MORNING and is_christmas_weekend_friday(D):
-            pool = XMAS_WEEKEND_FRIDAY
-        else:
-            pool = XMAS_POOLS.get(id(pool), pool)
+        pool = pool + XMAS_POOLS.get(id(pool), [])
     elif is_newyear(D):
-        pool = NY_POOLS.get(id(pool), pool)
+        pool = pool + NY_POOLS.get(id(pool), [])
     return pool[(D.toordinal() + salt) % len(pool)]
+
+
+# First 2 workdays after Christmas (Eve 12/3): everyone is still full and a bit
+# scattered -- laugh about it together, positive reinforcement + bonding.
+AFTER_XMAS_MORNING = [
+    "🍗🍰 ¡Buenos días, team! ¿Quién sigue rodando de tanto vitel toné y pan dulce? 🙋 "
+    "Totally normal to feel a little slow today — de a poquito y juntos we get back in rhythm 💜 "
+    "No se olviden de grabar 🎥",
+    "🥘 ¡Volvimos! Still digesting the holidays? Same here 😅 Hoy vamos tranqui, one interview at "
+    "a time, y nos damos una mano entre todos 🤝 Don't forget to record 🎥",
+]
+AFTER_XMAS_CLOSERS = [
+    "Full bellies and still crushing it — ¡qué equipo! 🍰💜",
+    "Entre turrones y sobremesas, you showed up for each other. ¡Gracias, team! 🤝🎄",
+]
+
+
+def after_xmas_index(D: dt.date):
+    """0 / 1 on the first / second workday after 12/25, else None."""
+    d, n = dt.date(D.year, 12, 25), 0
+    while n < 2:
+        d += dt.timedelta(days=1)
+        if d.weekday() < 5 and (d.month, d.day) not in DAYS_OFF:
+            if d == D:
+                return n
+            n += 1
+    return None
 
 
 def morning_message(D: dt.date) -> str:
     """Mon-Fri morning, before interviews start: pep talk + recording reminder.
     Fridays: a TGIF line. Other days alternate the classic two-liner with an
     all-in-one line (greeting + recording together) -- Eve 12/3."""
+    i = after_xmas_index(D)
+    if i is not None:
+        return AFTER_XMAS_MORNING[i]
+    if (D.month, D.day) in HOLIDAY_EVE:
+        return HOLIDAY_EVE[(D.month, D.day)]
     if D.weekday() == 4:
         return pick(FRIDAY_MORNING, D)
     if D.toordinal() % 2:
@@ -601,13 +643,26 @@ def _art_now() -> dt.datetime:
         return dt.datetime.utcnow() - dt.timedelta(hours=3)
 
 
+def greeting_for(now_art: dt.datetime):
+    """(key, text) in the first 3 hours of 12/25 or 1/1 in Argentina
+    (= 9 PM-midnight CT the night before), else None."""
+    if now_art.hour >= 3:
+        return None
+    md = (now_art.month, now_art.day)
+    if md == (12, 25):
+        return "xmas", XMAS_GREETING
+    if md == (1, 1):
+        return "newyear", NEW_YEAR_GREETING.format(year=now_art.year)
+    return None
+
+
 def new_year_window(now_art: dt.datetime) -> bool:
-    """First 3 hours of Jan 1 in Argentina (= 9 PM-midnight CT on 12/31)."""
-    return (now_art.month, now_art.day) == (1, 1) and now_art.hour < 3
+    g = greeting_for(now_art)
+    return bool(g) and g[0] == "newyear"
 
 
 TAG = "<!channel>"          # Camila 12/2: tag the channel so everyone gets notified
-MARK = {"newyear": "FELIZ AÑO NUEVO",
+MARK = {"newyear": "FELIZ AÑO NUEVO", "xmas": "FELIZ NAVIDAD",
         "morning": "Friendly reminder|Don't forget to record|Record every interview|no se olviden de grabar",
         "recording": "Friendly reminder|Don't forget to record|Record every interview",
         "evening": "qualified retention in the green|showed up retention —"}
@@ -1110,15 +1165,16 @@ def run_scheduled(channel: str) -> None:
         return
     D = now.date()
     art = _art_now()
-    if new_year_window(art):
-        flag = STATE / f"sent-newyear-{art.year}"
+    greet = greeting_for(art)
+    if greet:
+        key, text = greet
+        flag = STATE / f"sent-{key}-{art.year}"
         if not flag.exists():
             from automations.shared.slack_metrics_post import _client
             cl = _client()
-            if not already_posted(cl, channel, "newyear", D):
-                cl.chat_postMessage(channel=channel,
-                                    text=f"{TAG} " + NEW_YEAR_GREETING.format(year=art.year))
-                print(f"[{now:%H:%M} CT] new year greeting posted to {channel}")
+            if not already_posted(cl, channel, key, D):
+                cl.chat_postMessage(channel=channel, text=f"{TAG} " + text)
+                print(f"[{now:%H:%M} CT] {key} greeting posted to {channel}")
             STATE.mkdir(parents=True, exist_ok=True)
             flag.write_text(now.isoformat(), encoding="utf-8")
     if (D.month, D.day) in DAYS_OFF:

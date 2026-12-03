@@ -229,16 +229,26 @@ class ChristmasTest(unittest.TestCase):
         import datetime as _dt
         import re as _re
         from automations.recruiter_shoutouts import run as r
-        self.assertFalse(r.is_xmas(_dt.date(2026, 12, 7)))
-        self.assertTrue(r.is_xmas(_dt.date(2026, 12, 8)))
+        self.assertFalse(r.is_xmas(_dt.date(2026, 12, 6)))
+        self.assertTrue(r.is_xmas(_dt.date(2026, 12, 7)))
         self.assertTrue(r.is_xmas(_dt.date(2026, 12, 25)))
         self.assertFalse(r.is_xmas(_dt.date(2026, 12, 26)))
-        self.assertIn(r.pick(r.CLOSERS, _dt.date(2026, 12, 9)), r.XMAS_CLOSERS)
+        days = [_dt.date(2026, 12, 7) + _dt.timedelta(days=i) for i in range(18)]
+        got = {r.pick(r.CLOSERS, d) for d in days}
+        self.assertTrue(got & set(r.XMAS_CLOSERS) and got & set(r.CLOSERS))   # mixed
+        self.assertEqual(r.morning_message(_dt.date(2026, 12, 28)), r.AFTER_XMAS_MORNING[0])
+        self.assertEqual(r.morning_message(_dt.date(2026, 12, 29)), r.AFTER_XMAS_MORNING[1])
+        self.assertIsNone(r.after_xmas_index(_dt.date(2026, 12, 30)))
         self.assertIn(r.pick(r.CLOSERS, _dt.date(2027, 1, 5)), r.CLOSERS)
-        self.assertEqual(r.morning_message(_dt.date(2026, 12, 25)), r.XMAS_WEEKEND_FRIDAY[0])
+        self.assertIn((12, 25), r.DAYS_OFF)
+        self.assertIn("holiday weekend", r.morning_message(_dt.date(2026, 12, 24)))
+        self.assertIn("long weekend", r.morning_message(_dt.date(2026, 12, 31)))
+        mk = _re.compile(r.MARK["morning"], _re.I)
+        for line in r.HOLIDAY_EVE.values():
+            self.assertTrue(mk.search(line), line)
         for fri in (_dt.date(2026, 12, 11), _dt.date(2026, 12, 18)):
-            self.assertIn(r.morning_message(fri), r.XMAS_FRIDAY)
-        self.assertIn(r.pick(r.SHEET_REMINDERS, _dt.date(2026, 12, 10)), r.XMAS_SHEET)
+            self.assertIn(r.morning_message(fri), r.XMAS_FRIDAY + r.FRIDAY_MORNING)
+        self.assertIn(r.pick(r.SHEET_REMINDERS, _dt.date(2026, 12, 10)), r.XMAS_SHEET + r.SHEET_REMINDERS)
         rec = _re.compile(r.MARK["recording"], _re.I)
         for line in r.XMAS_RECORDING:
             self.assertTrue(rec.search(line), line)
@@ -246,13 +256,16 @@ class ChristmasTest(unittest.TestCase):
             self.assertTrue(r.is_newyear(_dt.date(2026, 12, d)))
         self.assertTrue(r.is_newyear(_dt.date(2027, 1, 1)))
         self.assertFalse(r.is_newyear(_dt.date(2027, 1, 4)))
-        self.assertIn(r.pick(r.CLOSERS, _dt.date(2026, 12, 29)), r.NY_CLOSERS)
-        self.assertEqual(r.morning_message(_dt.date(2027, 1, 1)), r.NY_FRIDAY[0])
+        self.assertIn(r.pick(r.CLOSERS, _dt.date(2026, 12, 30)), r.NY_CLOSERS + r.CLOSERS)
         # greeting: midnight Argentina = 9 PM CT on 12/31; Jan 1 itself is off
         self.assertTrue(r.new_year_window(_dt.datetime(2027, 1, 1, 0, 0)))
         self.assertFalse(r.new_year_window(_dt.datetime(2026, 12, 31, 23, 45)))
         self.assertFalse(r.new_year_window(_dt.datetime(2027, 1, 1, 9, 0)))
         self.assertIn((1, 1), r.DAYS_OFF)
+        self.assertEqual(r.greeting_for(_dt.datetime(2026, 12, 25, 0, 15))[0], "xmas")
+        self.assertIsNone(r.greeting_for(_dt.datetime(2026, 12, 24, 23, 45)))
+        self.assertIsNone(r.greeting_for(_dt.datetime(2026, 12, 25, 10, 0)))
+        self.assertTrue(_re.search(r.MARK["xmas"], r.XMAS_GREETING))
         self.assertTrue(_re.search(r.MARK["newyear"], r.NEW_YEAR_GREETING))
         self.assertIn(r.pick(r.CLOSERS, _dt.date(2027, 1, 4)), r.CLOSERS)
         mark = _re.compile(r.MARK["morning"], _re.I)
