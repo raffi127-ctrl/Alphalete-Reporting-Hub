@@ -165,7 +165,10 @@ class RunTests(Base):
         self.assertNotIn("update", cl.uploads[0]["initial_comment"])
         r.candidates.append(cand("B", "Ana", "F2"))
         got, cl, _ = self.go(r, {"Candela": BAD, "Ana": BAD}, to="test", day=D + dt.timedelta(days=1))
-        self.assertIn("update 2", cl.uploads[0]["initial_comment"])    # 2nd check that day
+        txt = cl.uploads[0]["initial_comment"]                        # 2nd check that day:
+        self.assertNotIn("TUESDAY", txt)                              # no header again,
+        self.assertNotIn("update", txt)                               # no "update 2",
+        self.assertTrue(txt.startswith("*2. Ana*"))                   # numbering goes on
         got, cl, _ = self.go(r, {"Candela": BAD, "Ana": BAD}, to="test", day=D + dt.timedelta(days=7))
         self.assertNotIn("thread_ts", cl.posts[0])                    # new week's thread
         self.assertIn("WE 12.13", cl.posts[0]["text"])

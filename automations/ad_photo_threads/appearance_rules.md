@@ -27,6 +27,11 @@ neat and polished, centred in the frame.
 2. Not too much skin: shoulders and chest covered. A tank top is OK only if
    it covers the chest and has wide straps. NOT OK: spaghetti / thin straps,
    strapless, bare shoulders, a low neckline or cleavage.
+   Only flag bare shoulders when you can CLEARLY see bare skin on the
+   shoulder. A dark top against a dark or shadowy background often looks
+   like it ends at the neck: that is NOT off-shoulder. A round or scoop
+   neckline that covers the chest is fine, even if a higher neck would be
+   a little better.
 3. Clothes: colours and a discreet pattern are fine. NOT OK: loud, flashy
    patterns (e.g. big pink Hawaiian flowers on electric blue), sleepwear or
    gym clothes.

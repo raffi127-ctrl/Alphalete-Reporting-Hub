@@ -290,6 +290,7 @@ APPEARANCE_SLOTS_CT = [(10, 15), (14, 15)]
 # that day even if the model flags them. "office|YYYY-MM-DD|name".
 APPEARANCE_CLEARED = {
     "rafael|2026-12-02|ludmila",   # Eve 12/2: hair + background were fine (AT&T globe behind her)
+    "rafael|2026-12-02|violeta",   # Eve 12/3: shoulders are covered (dark top), not off-shoulder
 }
 # One warning per interviewer per day at most (Eve 12/2: daily cadence).
 APPEARANCE_QUIET_DAYS = 1

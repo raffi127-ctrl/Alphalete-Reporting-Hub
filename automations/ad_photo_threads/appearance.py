@@ -278,14 +278,12 @@ def new_shots(rep: collect.DayReport, seen_ids) -> Dict[str, dict]:
     return out
 
 
-def block(day: dt.date, flagged: List[Tuple[str, dict]], ok: List[str],
-          check_no: int = 1) -> str:
-    """The day header of each check (Eve 12/2): ruled date + how many to talk
-    to. Each interviewer follows as its own message (item()). Only alerts."""
+def block(day: dt.date, flagged: List[Tuple[str, dict]], ok: List[str]) -> str:
+    """The day header, posted ONCE a day per thread (Eve 12/2): ruled date +
+    how many to talk to. A later check that day adds its interviewers right
+    under it, no header, no "update N" (Eve 12/3: one fluid list a day)."""
     rule = "━━━━━━━━━━━━━━━━━━━━"
     head = f":calendar: *{day.strftime('%A').upper()} {day.month}/{day.day}*"
-    if check_no > 1:
-        head += f"  ·  _update {check_no}_"
     n = len(flagged)
     lines = [rule, head, rule,
              f":warning: {n} interviewer{'s' if n != 1 else ''} to talk to "
@@ -366,16 +364,19 @@ def _thread(cl, o: dict, day: dt.date) -> str:
     return ts
 
 
-def _check_no(thread: str, day: dt.date) -> int:
-    """1 for the day's first block in this thread, 2 for the next, ..."""
+def _already_listed(thread: str, day: dt.date, adding: int) -> int:
+    """How many interviewers this thread already listed that day (0 = the
+    day's header still has to go out); counts `adding` in for next time, so
+    a later check keeps numbering 3., 4., ... under the same day."""
     key = f"{thread}|{day.isoformat()}"
     state = post._load_state()
-    blocks = state.setdefault("_appearance_blocks", {})
-    blocks[key] = blocks.get(key, 0) + 1
-    for k in list(blocks)[:-200]:
-        del blocks[k]
+    listed = state.setdefault("_appearance_listed", {})
+    before = listed.get(key, 0)
+    listed[key] = before + adding
+    for k in list(listed)[:-200]:
+        del listed[k]
     post._save_state(state)
-    return blocks[key]
+    return before
 
 
 def _posted_key(o: dict, who: str, day: dt.date) -> str:
@@ -432,6 +433,7 @@ def redo_day(o: dict, day: dt.date, cl=None) -> int:
     state["_appearance_posted"] = [k for k in state.get("_appearance_posted", [])
                                    if not k.startswith(pre)]
     state.get("_appearance_blocks", {}).pop(f"{thread}|{day.isoformat()}", None)
+    state.get("_appearance_listed", {}).pop(f"{thread}|{day.isoformat()}", None)
     post._save_state(state)
     return gone
 
@@ -494,17 +496,17 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         return counts
     if to == "preview":
         where = cl.conversations_open(users=",".join(preview_to or []))["channel"]["id"]
-        n = 1
+        before = 0
     else:
         where, thread = config.APPEARANCE_CHANNEL, _thread(cl, o, day)
-        n = _check_no(thread, day)
+        before = _already_listed(thread, day, len(flagged))
     extra = {"thread_ts": thread} if thread else {}
     # At most 2 interviewers (2 photos) per message, the first one under the
     # day header (Eve 12/2: more photos side by side are hard to follow).
-    numbered = list(enumerate(flagged, 1))
+    numbered = list(enumerate(flagged, before + 1))
     for c in range(0, len(numbered), 2):
         chunk = numbered[c:c + 2]
-        parts = [block(day, flagged, ok_names, n)] if c == 0 else []
+        parts = [block(day, flagged, ok_names)] if c == 0 and not before else []
         parts += [item(i, w, g, day) for i, (w, g) in chunk]
         text = "\n\n".join(parts)
         tiles = [{"content": g["tile"], "filename": f"{w}.png"}
