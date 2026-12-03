@@ -114,3 +114,76 @@ class TheBannedSentenceIsGone(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AConnectThatHangsIsRetriedAndDescribed(unittest.TestCase):
+    """The real failure on Raf's Mac, found 2026-12-03:
+
+        TimeoutError: BrowserType.connect_over_cdp: Timeout 180000ms exceeded.
+          - <ws connected> ws://127.0.0.1:9247/devtools/browser/...
+
+    The websocket is accepted and then nothing answers, for three minutes.
+    That is VERBATIM the failure `_trim_tabs` was written for on 2026-11-30 on
+    this same machine -- twelve explanations were tested for this symptom and
+    the answer was already in our own docstring.
+
+    The retry added the day before only covered a connection that came back
+    DEAD, so a connect that RAISES went straight past it.
+    """
+
+    def _connects(self, *outcomes):
+        calls = []
+
+        def fake(p, background, url=None, guard=None):
+            i = len(calls)
+            calls.append(True)
+            out = outcomes[i] if i < len(outcomes) else outcomes[-1]
+            if isinstance(out, Exception):
+                raise out
+            browser = mock.MagicMock()
+            browser.is_connected.return_value = True
+            page = _Page([1])
+            return browser, mock.MagicMock(), page
+        return fake, calls
+
+    def _run(self, fake, log=None):
+        from automations.icd_alerts import resume_push as RP
+        from automations.applicant_tracker import applicantstream as AS
+        with mock.patch.object(RP, "_connect", fake), \
+             mock.patch.object(RP, "_lucy_pids", return_value=[1]), \
+             mock.patch.object(AS.ApplicantStream, "_capture_token",
+                               lambda self: None), \
+             mock.patch.object(ES, "_chrome_targets",
+                               return_value="chrome targets: 1 page"):
+            with ES.appstream_here(log=log or (lambda *a: None)) as app:
+                return app
+
+    def test_a_hang_is_tried_once_more(self):
+        fake, calls = self._connects(TimeoutError("Timeout 180000ms"), "ok")
+        self._run(fake)
+        self.assertEqual(2, len(calls))
+
+    def test_two_hangs_read_nothing_and_say_what_chrome_had_open(self):
+        fake, calls = self._connects(TimeoutError("Timeout 180000ms"))
+        with self.assertRaises(RuntimeError) as got:
+            self._run(fake)
+        said = str(got.exception)
+        self.assertIn("nothing replies on it", said)
+        self.assertIn("chrome targets", said)
+        self.assertIn("Nothing was read", said)
+        self.assertEqual(2, len(calls), "it must not retry for ever")
+
+    def test_the_target_count_is_by_type_not_just_pages(self):
+        """`_trim_tabs` only ever counted `type == "page"`, so a browser with
+        one tab and a pile of extension or worker targets looks tidy to it and
+        still hangs the attach. Raf's Mac hangs with one page open."""
+        import ast
+        import inspect
+        src = inspect.getsource(ES._chrome_targets)
+        # THE BODY, not the docstring -- which quotes the very phrase this
+        # asserts is absent, and so failed on its own explanation.
+        fn = ast.parse(src.lstrip()).body[0]
+        body = ast.unparse(ast.Module(body=fn.body[1:], type_ignores=[]))
+        self.assertIn('type', body)
+        self.assertNotIn('== \'page\'', body)
+        self.assertNotIn('== "page"', body)

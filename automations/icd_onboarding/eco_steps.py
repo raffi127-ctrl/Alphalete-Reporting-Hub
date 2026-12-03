@@ -281,7 +281,34 @@ def appstream_here(log=print):
         # is visible instead of showing up as "the step is broken".
         browser = ctx = page = None
         for attempt in (1, 2):
-            browser, ctx, page = RP._connect(p, background=True, url=RP.AS_BASE)
+            # A CONNECT THAT RAISES IS A DROPPED ATTACH TOO. The retry below
+            # only ever covered a connection that came back dead; on
+            # 2026-12-03 the thing that actually happens on this Mac turned
+            # out to be
+            #
+            #     TimeoutError: BrowserType.connect_over_cdp: Timeout 180000ms
+            #       - <ws connected> ws://127.0.0.1:9247/devtools/browser/...
+            #
+            # -- the websocket is accepted and then nothing answers, for three
+            # minutes. That is VERBATIM the failure `_trim_tabs` was written
+            # for ("hung 180s nine times -- 'ws connected', then nothing",
+            # 2026-11-30, this same machine). Twelve explanations were tested
+            # for this symptom and the answer was in our own docstring.
+            try:
+                browser, ctx, page = RP._connect(p, background=True,
+                                                 url=RP.AS_BASE)
+            except Exception as e:      # noqa: BLE001
+                if attempt == 1:
+                    log("  attaching to Lucy's Chrome did not answer (%s) -- "
+                        "%s; trying once more"
+                        % (type(e).__name__, _chrome_targets()))
+                    continue
+                raise RuntimeError(
+                    "attaching to Lucy's Chrome did not answer twice in a "
+                    "row (%s). The port is open and the websocket is "
+                    "accepted -- nothing replies on it. At that moment: %s. "
+                    "Nothing was read." % (type(e).__name__, _chrome_targets())
+                ) from None
             if page is None:
                 raise RuntimeError(
                     "Lucy's Chrome would not open, so ApplicantStream was "
@@ -452,6 +479,35 @@ def appstream_here(log=print):
 # writes already went through `fillers.seed_anywhere` / `apply_anywhere`, which
 # is gspread on a Lucy and the relay on an office box -- so nothing in here
 # knows or cares which machine it is.
+
+def _chrome_targets() -> str:
+    """What Chrome says it has open, BY TYPE, over plain HTTP.
+
+    `connect_over_cdp` attaches to every TARGET, not just the tabs, and
+    `_trim_tabs` only ever counted `type == "page"` -- so a browser with one
+    tab and a pile of extension or service-worker targets looks tidy to it and
+    still hangs the attach. Raf's Mac hangs with a single page open, which is
+    exactly that shape.
+
+    Read over HTTP on purpose: this runs when the CDP attach is the thing that
+    failed, so it cannot be asked through the driver.
+    """
+    try:
+        import json as _j
+        import urllib.request as _ur
+        from automations.icd_alerts import resume_push as RP
+        with _ur.urlopen("http://127.0.0.1:%d/json/list" % RP.PORT,
+                         timeout=5) as r:
+            targets = _j.loads(r.read())
+    except Exception as e:      # noqa: BLE001
+        return "could not ask the port what it has open (%s)" % type(e).__name__
+    counts: Dict[str, int] = {}
+    for t in targets:
+        counts[str(t.get("type") or "?")] = counts.get(
+            str(t.get("type") or "?"), 0) + 1
+    return "chrome targets: %s" % (", ".join(
+        "%d %s" % (n, k) for k, n in sorted(counts.items())) or "none at all")
+
 
 def _why_it_went(app, e: Exception) -> str:
     """What the page itself said, appended to whatever the caller caught.
