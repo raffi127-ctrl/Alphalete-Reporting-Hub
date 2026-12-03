@@ -265,25 +265,27 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
         msgs.append(f"🏆 *Top 3 showed up retention — {day_lbl}* {pick(TITLES['top'], D)}\n" + "\n".join(
             f"{medals[i]} *{names[k]}*: {pct(x.sr)} ({x.S} of {x.B} showed)"
             for i, (k, x) in enumerate(shown[:3])))
-    # 2. Green QUALIFIED retention (60%+) -- everyone in it, the Top 3 is a
-    #    different number now
+    # 2. ONE summary line (Megan 12/2: "this is a LOT to read"; the counts were
+    #    already celebrated live during the day). Green = qualified retention
+    #    60%+, zero declines and 5 stars as counts, no name lists.
     green = [(k, x) for k, x in ranked if is_green(x)]
+    zero = [k for k, x in ranked if x.De == 0]
+    n_five = sum(len(d[D].five) for d in people.values() if D in d)
+    n_q = sum(d[D].Q for d in people.values() if D in d)
+    worked = [d[D] for d in people.values() if D in d and d[D].rows]
+    done = sum(1 for x in worked if x.missing == 0)
+    bits = [f"✅ *{n_q}* qualified"]
     if green:
-        msgs.append(f"🟢 *Qualified retention in the green (60%+) — {day_lbl}* {pick(TITLES['green'], D)}\n" +
-                    "\n".join(f"*{p}*: " + ", ".join(ns) for p, ns in group_by_pct(green, names)))
-    # 2b. Zero declines that day (Camila 12/2) -- min interviews like the rest
-    zero = sorted(names[k] for k, x in ranked if x.De == 0)
+        bits.append(f"🟢 *{len(green)}* in the green (60%+)")
     if zero:
-        msgs.append(f"🙅 *Zero declines — {day_lbl}* {pick(TITLES['zero'], D)}\n"
-                    + ", ".join(f"*{n}*" for n in zero))
-    # 3. 5 stars, grouped per recruiter
-    fives = sorted((k, d[D].five) for k, d in people.items() if D in d and d[D].five)
-    if fives:
-        # Eve 12/2: each one is announced LIVE during the day (live_five_stars);
-        # the 5 PM post keeps only a one-line wrap-up.
-        n_c = sum(len(ns) for _, ns in fives)
-        msgs.append(f"⭐ *{len(fives)} recruiters found {n_c} five-star candidates today* — "
-                    f"{pick(TITLES['five'], D)}")
+        bits.append(f"🙅 *{len(zero)}* with zero declines")
+    if n_five:
+        bits.append(f"⭐ *{n_five}* five-star candidates")
+    if worked:
+        bits.append(f"📝 *{done} of {len(worked)}* ARS 100% complete")
+    if n_q:
+        msgs.append("📊 *Today:* " + " · ".join(bits)
+                    + ("\n👇 _Names in the thread_" if green or zero else ""))
     # 4. Green streak — days without interviews are skipped (don't break it);
     #    announced only at 5, 10, 15... so it is news, not a daily list.
     streaks = []
@@ -324,14 +326,6 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
             msgs.append(f"📈 *Personal best week* ¡Récord personal! ({mon.month}/{mon.day}–{fri.month}/{fri.day}, "
                         f"your best in {RECORD_LOOKBACK} weeks)\n" + "\n".join(
                 f"• *{names[k]}*: {pct(q)}" for q, k in sorted(bests, reverse=True)))
-    # 6. Sheet up to date -- ONE line, no names (Eve 12/2: a 41-name list is
-    #    not news, and naming who is missing would expose them).
-    worked = [d[D] for d in people.values() if D in d and d[D].rows]
-    done = sum(1 for x in worked if x.missing == 0)
-    if worked and done == len(worked):
-        msgs.append("📝 *¡Todo el equipo!* Everyone had the ARS 100% complete 🎉")
-    elif done:
-        msgs.append(f"📝 *{done} of {len(worked)}* recruiters had the ARS 100% complete — ¡gracias! 🙏")
     if msgs:
         msgs.append(pick(CLOSERS, D))
     return msgs
@@ -344,6 +338,27 @@ def sheet_reminder(data: dict, D: dt.date):
     if any(d[D].missing for d in people.values() if D in d):
         return pick(SHEET_REMINDERS, D)
     return None
+
+
+def names_reply(data: dict, D: dt.date):
+    """The names behind the 5 PM summary line, as a reply IN THE THREAD of that
+    post (Eve 12/2: the post stays short, the names are one tap away).
+    None when nobody is in the green and nobody had zero declines."""
+    people, names = by_person_day(data["rows"])
+    day_lbl = f"{D.strftime('%a')} {D.month}/{D.day}"
+    ranked = sorted(((k, d[D]) for k, d in people.items()
+                     if D in d and d[D].graded >= MIN_GRADED),
+                    key=lambda kv: (-kv[1].qr, -kv[1].Q))
+    out = []
+    green = [(k, x) for k, x in ranked if is_green(x)]
+    if green:
+        out.append(f"🟢 *Qualified retention in the green (60%+) — {day_lbl}* {pick(TITLES['green'], D)}\n" +
+                   "\n".join(f"*{p}*: " + ", ".join(ns) for p, ns in group_by_pct(green, names)))
+    zero = sorted(names[k] for k, x in ranked if x.De == 0)
+    if zero:
+        out.append(f"🙅 *Zero declines — {day_lbl}* {pick(TITLES['zero'], D)}\n"
+                   + ", ".join(f"*{n}*" for n in zero))
+    return out or None
 
 
 # LUCY'S VOICE: English with a few Spanish phrases riding along, never full
@@ -494,7 +509,11 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
         msgs = [first_line] + msgs
     blocks = to_blocks(msgs)
     blocks[0]["text"]["text"] = f"{TAG} " + blocks[0]["text"]["text"]
-    cl.chat_postMessage(channel=channel, text=f"{TAG} " + "\n\n".join(msgs), blocks=blocks)
+    res = cl.chat_postMessage(channel=channel, text=f"{TAG} " + "\n\n".join(msgs), blocks=blocks)
+    who = names_reply(data, D)
+    if who and res.get("ts"):
+        cl.chat_postMessage(channel=channel, thread_ts=res["ts"], text="\n\n".join(who),
+                            blocks=to_blocks(who))
     reminder = sheet_reminder(data, D)
     if reminder:
         cl.chat_postMessage(channel=channel, text=reminder)
@@ -598,6 +617,75 @@ def next_quote(D: dt.date):
     return None
 
 
+# LIVE MILESTONES (Megan 12/2: "consistent uplifts throughout the day instead
+# of a mass thing at the end"). Only COUNTS that can't go down are announced
+# live -- a % can drop 10 min later when more interviews load, a "5 qualified
+# today" stays true. Percentages stay in the 5 PM post (Eve 12/2).
+QUAL_STEPS = (5, 10, 15, 20, 25, 30)       # qualified candidates today, per recruiter
+TEAM_STEPS = (250, 500)                    # qualified today, whole team (Eve 12/3: 250 + 500 only)
+QUAL_LINES = [
+    "🙌 *{who}* just hit *{n} qualified* candidates today! ¡Vamos!",
+    "🔥 *{who}*: *{n} qualified* today and counting — ¡imparable!",
+    "💪 ¡Eso es! *{who}* is at *{n} qualified* today",
+    "🚀 *{who}* reached *{n} qualified* candidates today, ¡crack!",
+    "👏 *{n} qualified* today for *{who}* — ¡bien ahí!",
+]
+TEAM_LINES = {
+    250: [
+        "🎉 *TEAM:* 250 qualified candidates today — ¡qué equipo!",
+        "🎉 *TEAM:* 250 qualified candidates today — ¡E-QUI-PA-ZO!",
+        "🎉 ¡Ya llegamos a *250*! En un abrir y cerrar de ojos podemos estar en 500, ¡vamos vamos! 🚀",
+        "🎉 ¡Vamos, team! We just passed *250 qualified* today 🚀",
+        "🎉 *250 qualified* today as a team — keep it rolling, ¡cracks!",
+        "🎉 *250* qualified y contando… ¡a por los 500! 💪",
+    ],
+    # the last step: no next goal -> "vamos por más" (Eve 12/3: 750 is too much)
+    500: [
+        "🎉 *TEAM:* 500 qualified candidates today — ¡vamos por más! 🔥",
+        "🎉 *500 qualified* today, team — proud but never satisfied 💪",
+        "🎉 ¡*500*! ¡E-QUI-PA-ZO! Y vamos por más 🚀",
+    ],
+}
+
+
+# marker in the day's live file: milestones are tracked in it
+MS_ON = "_milestones"
+
+
+def milestone_keys(rows, D: dt.date) -> dict:
+    """{key: (kind, who, n)} for every milestone already reached on day D.
+    Keys are stable ('q|<person>|10', 'team|200') so each one posts once."""
+    people, names = by_person_day(rows)
+    out, total = {}, 0
+    for k, d in people.items():
+        q = d[D].Q if D in d else 0
+        total += q
+        for n in QUAL_STEPS:
+            if q >= n:
+                out[f"q|{k}|{n}"] = ("q", names[k], n)
+    for n in TEAM_STEPS:
+        if total >= n:
+            out[f"team|{n}"] = ("team", "", n)
+    return out
+
+
+def milestone_message(new: dict, D: dt.date):
+    """ONE message for the milestones new in this pass: per recruiter only the
+    highest new step (someone jumping 5 -> 10 between passes gets "10"), team
+    line last. None when nothing is new."""
+    best, team = {}, 0
+    for kind, who, n in new.values():
+        if kind == "team":
+            team = max(team, n)
+        else:
+            best[who] = max(best.get(who, 0), n)
+    lines = [pick(QUAL_LINES, D, i + n // 5).format(who=w, n=n)
+             for i, (w, n) in enumerate(sorted(best.items(), key=lambda x: (-x[1], x[0])))]
+    if team:
+        lines.append(pick(TEAM_LINES[team], D, 0))
+    return "\n".join(lines) or None
+
+
 def live_message(new: dict, D: dt.date, ravioles=False):
     """ONE message for everything new in this pass: a line per recruiter
     (x2 when they found two). None when nothing is new. ravioles=True adds the
@@ -626,30 +714,38 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     f = STATE / f"five-stars-{D.isoformat()}.json"
     data = data or pull_rows()
     found = five_star_keys(data["rows"], D)
+    marks = milestone_keys(data["rows"], D)
     if not f.exists():
         STATE.mkdir(parents=True, exist_ok=True)
         if now.hour >= 9:
-            f.write_text(json.dumps(sorted(found)), encoding="utf-8")
-            print(f"[{now:%H:%M} CT] live: first pass of the day after 9 — seeded {len(found)}, posted nothing")
+            f.write_text(json.dumps(sorted(set(found) | set(marks) | {MS_ON})), encoding="utf-8")
+            print(f"[{now:%H:%M} CT] live: first pass of the day after 9 — seeded {len(found) + len(marks)}, posted nothing")
             return
         seen = set()
     else:
         seen = set(json.loads(f.read_text(encoding="utf-8")))
+    # The day's file was started before milestones existed (the day they go
+    # live): count the milestones reached so far as seen, never dump them.
+    if MS_ON not in seen and now.hour >= 9:
+        seen |= set(marks)
+    seen.add(MS_ON)
     new = {k: v for k, v in found.items() if k not in seen}
+    new_m = {k: v for k, v in marks.items() if k not in seen}
     quote = next_quote(D)
     text = quote[1] if quote else EXTRA_QUOTES[
         int(now.timestamp() // 1800) % len(EXTRA_QUOTES)][1]
-    msg = live_message(new, D, ravioles=text)
+    msg = "\n".join(m for m in (live_message(new, D, ravioles=text),
+                                milestone_message(new_m, D)) if m)
     if msg:
         from automations.shared.slack_metrics_post import _client
         # Eve 12/2: the live 5-star posts tag the channel too
         _client().chat_postMessage(channel=channel, text=f"{TAG} {msg}")
-        print(f"[{now:%H:%M} CT] live: posted {len(new)} new 5-star")
+        print(f"[{now:%H:%M} CT] live: posted {len(new)} new 5-star, {len(new_m)} milestones")
         if quote and quote[1] in msg:
             quote[0].write_text(_week_key(D), encoding="utf-8")
     else:
         print(f"[{now:%H:%M} CT] live: nothing new")
-    f.write_text(json.dumps(sorted(seen | set(found))), encoding="utf-8")
+    f.write_text(json.dumps(sorted(seen | set(found) | set(marks))), encoding="utf-8")
 
 
 # ------------------------------------------------------------ team record (Messi)
@@ -658,10 +754,9 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
 # a GIF / photo of him, alternating. Once a day at most. The bar is
 # the best day of the last 6 weeks (Eve 12/3: not the all-time max) -- it slides on its own.
 RECORD_WEEKS = 6
-# Eve 12/3: OFF until the girls confirm (Camila yes, Perla pending). While off,
-# the team counts are still saved every pass (the comeback needs 8 days of
-# them), but no Messi post and no comeback line go out. Flip to True to go live.
-CELEBRATIONS_ON = False
+# Eve 12/3: ON -- Camila and Perla said yes (12/3). False = no Messi post and
+# no comeback line (the team counts are still saved every pass).
+CELEBRATIONS_ON = True
 MESSI_DONE = STATE / "messi-record"          # holds the date it last went out
 # Eve 12/3: images only, no quotes. Alternate. 'Qué mirás bobo' GIF dropped (off-context). Checked frame by frame 12/3 -- all are the footballer.
 MESSI_GIFS = [

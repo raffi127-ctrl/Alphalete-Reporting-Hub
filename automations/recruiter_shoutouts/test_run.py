@@ -45,9 +45,9 @@ class ShoutoutsTest(unittest.TestCase):
         rows = [row("A", "12/1/2026", "Qualify", "3 Star")] * 5 + \
                [row("B", "12/1/2026", "Qualify")] * 5
         msgs = r.build({"rows": rows}, self.D)
-        line = [m for m in msgs if m.startswith("📝")][0]
-        self.assertIn("1 of 2", line)
-        self.assertNotIn("B", line.replace("ARS", ""))
+        line = [m for m in msgs if m.startswith("📊")][0]
+        self.assertIn("1 of 2* ARS", line)
+        self.assertNotIn("A", line.replace("ARS", "").replace("Today", ""))
 
     def test_live_five_stars_one_message_and_wrapup_line(self):
         rows = [row("Val", "12/1/2026", "Qualify", "5 Star", "A B"),
@@ -62,8 +62,8 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertNotIn("ravioles", r.live_message({"k": "Val"}, self.D, ravioles=True))  # alone: never
         self.assertIn("Val", msg)
         self.assertNotIn("A B", msg)                    # candidate names never posted
-        wrap = [m for m in r.build({"rows": rows}, self.D) if m.startswith("⭐")][0]
-        self.assertIn("2 recruiters found 3 five-star", wrap)
+        wrap = [m for m in r.build({"rows": rows}, self.D) if m.startswith("📊")][0]
+        self.assertIn("*3* five-star", wrap)
 
     def test_top3_is_showed_up_retention_on_the_2nd_round_date(self):
         def r2(who, showed):
@@ -76,6 +76,45 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertIn("showed up retention", top)
         self.assertIn("*A*: 100% (3 of 3 showed)", top)
         self.assertIn("*B*: 67% (2 of 3 showed)", top)
+
+    def test_evening_is_short_no_name_lists(self):
+        rows = []
+        for who in ("Ana", "Bea", "Cy"):
+            rows += [row(who, "12/1/2026", "Qualify", "3 Star")] * 7
+            rows += [row(who, "12/1/2026", "Disqualify")] * 3
+        msgs = r.build({"rows": rows}, self.D)
+        self.assertFalse([m for m in msgs if m.startswith("🟢") or m.startswith("🙅")])
+        line = [m for m in msgs if m.startswith("📊")][0]
+        self.assertIn("*21* qualified", line)
+        self.assertIn("*3* in the green", line)
+        self.assertNotIn("Ana", line)
+        reply = r.names_reply({"rows": rows}, self.D)          # the names go in the thread
+        self.assertIn("*70%*: Ana, Bea, Cy", reply[0])
+
+    def test_live_milestones_only_counts_once_each(self):
+        rows = [row("Val", "12/1/2026", "Qualify")] * 11 + [row("Mavi", "12/1/2026", "Qualify")] * 5
+        marks = r.milestone_keys(rows, self.D)
+        self.assertEqual(set(marks), {"q|val|5", "q|val|10", "q|mavi|5"})
+        msg = r.milestone_message(marks, self.D)
+        self.assertEqual(len(msg.splitlines()), 2)         # Val jumped 0 -> 10: only "10"
+        self.assertIn("*10 qualified*", msg)
+        self.assertIn("Mavi", msg)
+        seen = set(marks)                                  # next pass: nothing new
+        rows += [row("Val", "12/1/2026", "Qualify")]
+        new = {k: v for k, v in r.milestone_keys(rows, self.D).items() if k not in seen}
+        self.assertIsNone(r.milestone_message(new, self.D))
+
+    def test_team_milestone(self):
+        rows = [row(f"R{i}", "12/1/2026", "Qualify") for i in range(260)]
+        marks = r.milestone_keys(rows, self.D)
+        self.assertIn("team|250", marks)
+        self.assertNotIn("team|100", marks)                     # every 250, not 100
+        self.assertIn("250", r.milestone_message({"team|250": marks["team|250"]}, self.D))
+        rows += [row(f"S{i}", "12/1/2026", "Qualify") for i in range(600)]
+        marks = r.milestone_keys(rows, self.D)
+        self.assertNotIn("team|750", marks)                     # Eve: 750 is too much
+        msg = r.milestone_message({"team|500": marks["team|500"]}, self.D)
+        self.assertTrue("más" in msg or "never satisfied" in msg)
 
     def test_live_window(self):
         wed = dt.datetime(2026, 12, 2)
@@ -130,6 +169,20 @@ class ShoutoutsTest(unittest.TestCase):
         line = r.comeback_line(5, 11)
         self.assertIn("remontada", line)
         self.assertIn("*11*", line)
+
+    def test_go_live_day_does_not_dump_milestones(self):
+        import json, tempfile
+        from pathlib import Path as P
+        from unittest import mock
+        rows = [row("Val", "12/3/2026", "Qualify")] * 12
+        with tempfile.TemporaryDirectory() as tmp,                 mock.patch.object(r, "STATE", P(tmp)),                 mock.patch("automations.shared.slack_metrics_post._client") as cl:
+            (P(tmp) / "five-stars-2026-12-03.json").write_text("[]", encoding="utf-8")  # old-style file
+            now = dt.datetime(2026, 12, 3, 13, 0)
+            r.run_live("C", now, {"rows": rows})
+            cl.return_value.chat_postMessage.assert_not_called()
+            rows += [row("Val", "12/3/2026", "Qualify")] * 3                       # Val reaches 15
+            r.run_live("C", now.replace(hour=13, minute=30), {"rows": rows})
+            self.assertIn("15 qualified", cl.return_value.chat_postMessage.call_args.kwargs["text"])
 
 
 if __name__ == "__main__":
