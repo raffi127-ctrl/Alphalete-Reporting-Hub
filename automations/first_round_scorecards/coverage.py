@@ -202,6 +202,46 @@ def check(day: dt.date, bookings: List[Dict], recordings: List[Tuple[str, dt.dat
 
 
 MAX_TIMES = 5                       # more missing than this: just the count
+FEW_FROM = 0.75                     # recorded >= 3/4 of the slots = orange (Eve 12/3)
+RED = ":red_circle: *Nothing recorded*"
+YELLOW = ":large_yellow_circle: *Some missing*"
+ORANGE = ":large_orange_circle: *A few missing*"
+
+
+def _few(recorded: int, slots: int) -> bool:
+    return slots > 0 and recorded / slots >= FEW_FROM
+
+
+def regroup(text: str) -> str:
+    """A block already posted, its partly-recorded lines re-sorted into the
+    current colours by the 'N of M' each line carries (no data needed) --
+    for editing a post made before the orange group existed."""
+    rows = text.split("\n")
+    titles = (RED, YELLOW, ORANGE)
+    first = next((i for i, r in enumerate(rows) if r in titles), None)
+    if first is None:
+        return text
+    last = max(i for i, r in enumerate(rows) if r.startswith("•"))
+    head, body, tail = rows[:first], rows[first:last + 1], rows[last + 1:]
+    groups: Dict[str, List[Tuple[int, str]]] = {t: [] for t in titles}
+    for r in body:
+        m = re.search(r"– (\d+) of (\d+)", r)
+        if not r.startswith("•") or not m:
+            continue
+        rec, slots = int(m.group(1)), int(m.group(2))
+        t = RED if rec == 0 else ORANGE if _few(rec, slots) else YELLOW
+        groups[t].append((rec - slots, r))
+    out = list(head)
+    if out and out[-1] != "":
+        out.append("")
+    for t in titles:
+        if groups[t]:
+            if out and out[-1] != "":
+                out.append("")
+            out.append(t)
+            # red keeps its order; the others most-missing first, as day_text
+            out += [r for _, r in (groups[t] if t == RED else sorted(groups[t], key=lambda x: x[0]))]
+    return "\n".join(out + tail)
 
 
 def _short(t: dt.datetime) -> str:
@@ -216,18 +256,23 @@ def _label(l: Dict) -> str:
 
 
 def day_text(day: dt.date, lines: List[Dict], unchecked: Iterable[str] = ()) -> str:
-    """The day's block, two groups (Eve 12/2): nothing recorded / some missing."""
+    """The day's block, three groups (Eve 12/2, orange 12/3): nothing recorded /
+    some missing (under 3/4 recorded) / a few missing (3/4 or more recorded)."""
     out = [f":calendar: *{day:%A} {day.month}/{day.day}*"]
     red = sorted((l for l in lines if l["missing"] and not l["recorded"]),
                  key=lambda l: -l["slots"])
-    yellow = sorted((l for l in lines if l["missing"] and l["recorded"]),
-                    key=lambda l: (-len(l["missing"]), l["who"].lower()))
+    part = [l for l in lines if l["missing"] and l["recorded"]]
+    order = lambda l: (-len(l["missing"]), l["who"].lower())   # noqa: E731
+    yellow = sorted((l for l in part if not _few(l["recorded"], l["slots"])), key=order)
+    orange = sorted((l for l in part if _few(l["recorded"], l["slots"])), key=order)
     if red:
-        out += ["", ":red_circle: *Nothing recorded*"]
+        out += ["", RED]
         out += [f"• {_label(l)} – 0 of {l['slots']}" for l in red]
-    if yellow:
-        out += ["", ":large_yellow_circle: *Some missing*"]
-        for l in yellow:
+    for title, group in ((YELLOW, yellow), (ORANGE, orange)):
+        if not group:
+            continue
+        out += ["", title]
+        for l in group:
             ln = f"• {_label(l)} – {l['recorded']} of {l['slots']}"
             got = l.get("got") or []
             if len(l["missing"]) <= MAX_TIMES:
@@ -240,7 +285,7 @@ def day_text(day: dt.date, lines: List[Dict], unchecked: Iterable[str] = ()) -> 
     out.append("")
     if not lines:
         out.append("No 1st rounds on AppStream for this day")
-    elif red or yellow:
+    elif red or part:
         out.append(":white_check_mark: Everyone else recorded all their interviews")
     else:
         out.append(":white_check_mark: Everyone recorded all their interviews")
@@ -426,7 +471,7 @@ def edit_posted(day: dt.date, apply: bool) -> int:
     for m in cl.conversations_replies(channel=CHANNEL_ID, ts=thread, limit=200)["messages"]:
         txt = m.get("text") or ""
         if m["ts"] != thread and txt.startswith(head):
-            new = drop_lines(txt, sorted(checker.NOT_AUDITED))
+            new = regroup(drop_lines(txt, sorted(checker.NOT_AUDITED)))
             if new == txt:
                 print("nothing to drop in the %s block" % day)
                 return 0
