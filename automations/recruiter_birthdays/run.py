@@ -16,6 +16,13 @@ users:read, so names map to Slack ids in slack_ids.json (matched without accents
 or case). A name that isn't there goes out as plain text, and Eve gets ONE DM per
 new name so the id can be added.
 
+Eve answers that DM in its thread with the id (Eve 12/3: "dale"): the next run
+reads the thread, keeps the first U-id Eve typed (bare or as a @mention) in
+output/recruiter_birthdays/learned_ids.json -- merged into slack_ids.json at load
+-- and replies "Anotado" with the @mention so Eve sees it's the right person.
+Read via conversations.replies on the DM (im:history on Lucy Reporting). A read
+that fails just waits for the next run.
+
 Run by hand:
     python -m automations.recruiter_birthdays.run --dry-run [--day YYYY-MM-DD]
     python -m automations.recruiter_birthdays.run --upcoming     # next 60 days
@@ -38,6 +45,9 @@ except Exception:  # noqa: BLE001
 ROOT = Path(__file__).resolve().parents[2]
 STATE = ROOT / "output" / "recruiter_birthdays"
 IDS_FILE = Path(__file__).resolve().parent / "slack_ids.json"
+LEARNED_FILE = STATE / "learned_ids.json"     # {name: id} from Eve's thread replies
+ASKED_FILE = STATE / "asked.json"             # {norm name: {name, channel, ts}} open DMs
+UID_RE = re.compile(r"\b(U[A-Z0-9]{8,12})\b")
 
 SHEET_ID = "1IqKSeg7FZCzLPVwI5t8J0M7ovpyOXphKfNkwFEFdbfo"   # "PTO" (Camila)
 TAB_KEY = "cumpleanos"                                        # matched without accents/case
@@ -93,12 +103,30 @@ def nice_name(s: str) -> str:
     return " ".join(w[:1].upper() + w[1:] for w in re.split(r"\s+", (s or "").strip()) if w)
 
 
-def load_ids() -> dict:
+def _read_json(path: Path, default):
     try:
-        raw = json.loads(IDS_FILE.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return default
+
+
+def _write_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def load_ids() -> dict:
+    """slack_ids.json (repo) + ids Eve answered in the DM thread (this machine).
+    The repo file wins if both have the name."""
+    raw = dict(_read_json(LEARNED_FILE, {}))
+    raw.update(_read_json(IDS_FILE, {}))
     return {_norm(k): v for k, v in raw.items() if not k.startswith("_")}
+
+
+def id_in_reply(text: str) -> str:
+    """'U0CEMF57Z0U' / '<@U0CEMF57Z0U>' / 'es U0CEMF57Z0U' -> the id; else ''."""
+    m = UID_RE.search(text or "")
+    return m.group(1) if m else ""
 
 
 # ------------------------------------------------------------------ reading
@@ -201,25 +229,60 @@ def _already_posted(cl, channel: str, D: dt.date) -> bool:
 
 
 def _flag_unmapped(cl, names: list, ids: dict) -> None:
-    """One DM to Eve per name that has no Slack id yet (so it can be tagged)."""
+    """One DM to Eve per name that has no Slack id yet (one DM = one name, so
+    her reply in its thread can only mean that person)."""
     seen_f = STATE / "unmapped-notified.json"
-    try:
-        seen = set(json.loads(seen_f.read_text(encoding="utf-8")))
-    except (FileNotFoundError, ValueError):
-        seen = set()
-    new = [n for n in names if _norm(n) not in ids and _norm(n) not in seen]
-    if not new:
-        return
-    try:
-        cl.chat_postMessage(channel=EVE, text=(
-            "🎂 Cumples de recruiters: no tengo el Slack de " + _join(new) +
-            ". Las saludo sin etiquetar hasta que se agreguen en "
-            "automations/recruiter_birthdays/slack_ids.json"))
-    except Exception as exc:  # noqa: BLE001
-        print(f"  (could not DM Eve about {new}: {exc})")
-        return
-    STATE.mkdir(parents=True, exist_ok=True)
-    seen_f.write_text(json.dumps(sorted(seen | {_norm(n) for n in new})), encoding="utf-8")
+    seen = set(_read_json(seen_f, []))
+    asked = _read_json(ASKED_FILE, {})
+    for n in names:
+        k = _norm(n)
+        if k in ids or k in seen:
+            continue
+        try:
+            r = cl.chat_postMessage(channel=EVE, text=(
+                f"🎂 Cumples de recruiters: no tengo el Slack de {n}. La saludo sin "
+                "etiquetar hasta tener su ID. Respondeme en este hilo con su ID de "
+                "Slack (ej. U0ABC12345) y lo anoto solo."))
+        except Exception as exc:  # noqa: BLE001
+            print(f"  (could not DM Eve about {n}: {exc})")
+            continue
+        seen.add(k)
+        asked[k] = {"name": n, "channel": r["channel"], "ts": r["ts"]}
+        _write_json(seen_f, sorted(seen))
+        _write_json(ASKED_FILE, asked)
+
+
+def learn_from_replies(cl) -> dict:
+    """Open DMs whose thread has Eve's reply with an id -> learned_ids.json.
+    Returns {name: id} learned on this pass."""
+    asked = _read_json(ASKED_FILE, {})
+    if not asked:
+        return {}
+    learned = _read_json(LEARNED_FILE, {})
+    got = {}
+    for k, a in list(asked.items()):
+        try:
+            msgs = cl.conversations_replies(channel=a["channel"], ts=a["ts"], limit=50).get("messages", [])
+        except Exception as exc:  # noqa: BLE001 -- try again next run
+            print(f"  (could not read the DM thread for {a['name']}: {exc})")
+            continue
+        uid = next((id_in_reply(m.get("text", "")) for m in msgs[1:]
+                    if m.get("user") == EVE and id_in_reply(m.get("text", ""))), "")
+        if not uid:
+            continue
+        learned[a["name"]] = uid
+        got[a["name"]] = uid
+        del asked[k]
+        _write_json(LEARNED_FILE, learned)
+        _write_json(ASKED_FILE, asked)
+        try:
+            cl.chat_postMessage(channel=a["channel"], thread_ts=a["ts"],
+                                text=f"✅ Anotado: {a['name']} → <@{uid}>. Desde ahora la etiqueto.")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  (could not confirm {a['name']} in the thread: {exc})")
+    if got:
+        print(f"birthdays: learned Slack ids from Eve's replies: {got}")
+    return got
 
 
 def post_today(D: dt.date, channel: str = CHANNEL, dry_run: bool = False, force: bool = False) -> str:
@@ -227,6 +290,11 @@ def post_today(D: dt.date, channel: str = CHANNEL, dry_run: bool = False, force:
     if flag.exists() and not force and not dry_run:
         print(f"birthdays: already posted {D}")
         return ""
+    cl = None
+    if not dry_run:
+        from automations.shared.slack_metrics_post import _client
+        cl = _client()
+        learn_from_replies(cl)
     bdays, ids = read_birthdays(), load_ids()
     unmapped = [b["name"] for b in bdays if _norm(b["name"]) not in ids]
     if unmapped:
@@ -236,8 +304,6 @@ def post_today(D: dt.date, channel: str = CHANNEL, dry_run: bool = False, force:
     if dry_run:
         print(f"[dry-run] would post to {channel}:\n{text}" if text else f"birthdays: nobody on {D}")
         return text
-    from automations.shared.slack_metrics_post import _client
-    cl = _client()
     if unmapped:
         _flag_unmapped(cl, unmapped, ids)
     if not text:
