@@ -117,6 +117,14 @@ def _splits(note) -> List[Tuple[str, float]]:
 SPLIT_FULL_RATE = {"safiya mahmoud"}
 
 
+#: DD products that stay with the rep the sale is under, never transferred
+LEADER_KEEPS = ("tier volume bonus",)
+
+
+def leader_keeps(rec) -> bool:
+    return any(k in str(rec.get("Product") or "").lower() for k in LEADER_KEEPS)
+
+
 def split_pay(who, rev) -> List[Tuple[str, str, float]]:
     """[(person, label, $)] for a split note.
 
@@ -189,7 +197,9 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
         status = cells[c_status].strip().upper()
         weeks = _weeks(cells[c_weeks] if c_weeks is not None else "")
         this_week_done = week_label in weeks
-        if status in DONE and not this_week_done:
+        # QUIT: never applied, not even again in the week it was paid (Maud
+        # 2026-12-03: Carmen / Kaylon quit — the sale stays with the DD rep)
+        if status == "QUIT" or (status in DONE and not this_week_done):
             continue
         if "test" in to_rep.lower() or "test" in frm.lower() or not cust:
             continue
@@ -241,6 +251,10 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
             continue
 
         dd_rep = edited[hits[0]]["Rep Full Name"]
+        # the leader's own tier bonus stays with them: only the sale itself
+        # is transferred / shared (Maud 2026-12-03: Carmen gets the Internet
+        # 1000, Willie keeps the Tier Volume Bonus)
+        hits = [i for i in hits if not leader_keeps(edited[i])]
         if qty:
             units = min(units, max(qty - before, 0)) or units
         if units == 0:

@@ -155,7 +155,7 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
     # columns by header; Got Paid = Final Pay, which leaves out Bonus (from RAF
     # PNL), NPA and Clawback (Maud 2026-11-24)
     c_rev, c_rule, c_fin = (P._hcol(pay[0], h) for h in
-                            ("Revenue Brought In", "Level / Rule", "Final Pay"))
+                            ("Revenue Brought In", "Level / Note", "Final Pay"))
     reps = []
     for r in pay[1:]:
         r = list(r) + [""] * 25
@@ -231,6 +231,18 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
                 writes.setdefault(t, []).append((f"D{i}", [[d]]))
                 leader.append(f"{name}: Leader {'Y' if d else 'blank'}")
 
+    # off this week's sheet now (e.g. a transfer undone, Maud 2026-12-03:
+    # Carmen / Kaylon) -> the week's Brought In / Got Paid go back to blank
+    for t in tabs:
+        for i, f, nm in t.rows:
+            if (t.title, i) in seen or i - 1 >= len(t.v):
+                continue
+            cur = list(t.v[i - 1]) + [""] * (col + 2)
+            if _num(cur[col]) or _num(cur[col + 1]):
+                writes.setdefault(t, []).append(
+                    (f"{_a1(col)}{i}:{_a1(col + 1)}{i}", [["", ""]]))
+                leader.append(f"{nm}: not on this week's sheet — {label} cleared "
+                              f"(was ${_num(cur[col]):,.2f} / ${_num(cur[col + 1]):,.2f})")
     for t in tabs:
         for i, f, nm in t.rows:
             if f == "Y" and (t.title, i) not in seen and P._name_key(nm) in prev_off:
@@ -307,7 +319,7 @@ def _prev_off(dds, log=_log):
         if not prev:
             return set()
         v = P._payout_ws(open_by_key(prev[0]["id"])).get_values()
-        e = P._hcol(v[0], "Level / Rule")
+        e = P._hcol(v[0], "Level / Note")
         return {P._name_key(r[0]) for r in v[1:] if len(r) > e and OFF in str(r[e])}
     except Exception as e:                          # noqa: BLE001
         log(f"   rep PNL: last week's sheet not read ({type(e).__name__}: {e})")

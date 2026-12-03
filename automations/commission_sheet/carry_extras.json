@@ -1,7 +1,42 @@
 {
   "2026-11-29": [
-    {"rep": "Alyssa Moreno", "type": "Clawback", "amount": 15, "note": "Movie (from WE 11.22)"},
-    {"rep": "Milagros Colon", "type": "Clawback", "amount": 15, "note": "Movie (from WE 11.22)"},
-    {"rep": "Sosa", "type": "Clawback", "amount": 15, "note": "Movie (from WE 11.22)"}
+    {
+      "rep": "Alyssa Moreno",
+      "type": "Clawback",
+      "amount": 15,
+      "note": "Movie (from WE 11.22)"
+    },
+    {
+      "rep": "Milagros Colon",
+      "type": "Clawback",
+      "amount": 15,
+      "note": "Movie (from WE 11.22)"
+    },
+    {
+      "rep": "Sosa",
+      "type": "Clawback",
+      "amount": 15,
+      "note": "Movie (from WE 11.22)"
+    }
+  ],
+  "2026-12-06": [
+    {
+      "rep": "Alyssa Moreno",
+      "type": "Clawback",
+      "amount": 15,
+      "note": "Movie (from WE 11.22)"
+    },
+    {
+      "rep": "Jordan Ruiz",
+      "type": "Clawback",
+      "amount": 54,
+      "note": "Heated Jacket 1/2 (from WE 11.29)"
+    },
+    {
+      "rep": "Mohammad Samandary",
+      "type": "Clawback",
+      "amount": 20,
+      "note": "Cash for Gas (from WE 11.29)"
+    }
   ]
 }

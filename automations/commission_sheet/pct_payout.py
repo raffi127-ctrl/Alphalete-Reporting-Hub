@@ -8,12 +8,12 @@ DD Detail crosstab this builds an .xlsx with:
             TABLET copied into the empty cl.Product cell.
   Reps Name & Commission Payout
             A Rep | B % (yellow, editable) | C Revenue | D Total Payout |
-            E Level / Rule (+ lost-leadership reason) | F Lost Leadership
+            E Level / Note (+ lost-leadership reason) | F Lost Leadership
             Pay checkbox, Level 1-3 only (ticked = 35%) |
             G Sunday Internet Revenue | H Commission | I Guarantee |
             J Base Pay | K Bonus | L Gas Bonus.   D = MAX(H, I) + J + K + L.
   <rep>     one tab per paid rep: the payout details that apply to them
-            (nothing 0 / blank / "No"; no Level / Rule), their sales, then
+            (nothing 0 / blank / "No"; no Level / Note), their sales, then
             their Pending / Disconnect / Cancel lines from Lucy's Order Log.
             No tab for held new starts or reps not on the last 2 boards.
   Raw       Raf's office rows untouched. ALWAYS present - require_raw()
@@ -69,6 +69,7 @@ boards" = the two newest 'Sales Board WE m.d' tabs up to this week's Sunday.
 """
 import argparse
 import collections
+from copy import copy
 import colorsys
 import datetime as dt
 import json
@@ -138,14 +139,15 @@ LOST_LEADERSHIP_PCT = 0.35
 #: Late on the board -> "Lose 5% + App Tier" by default (what the old tick did).
 #: Labels per Maud 2026-11-27; the first-day labels are still read (OLD_LOST).
 LOST_NO, LOST_ALL, LOST_5 = "-", "Lose 5% + App Tier", "Lose 5% only"
-LOST_CHOICES = (LOST_NO, LOST_ALL, LOST_5)          # drop-down order
+LOST_CHOICES = (LOST_NO, LOST_5, LOST_ALL)          # drop-down order
 OLD_LOST = {"no": LOST_NO, "lose 5%": LOST_5, "lose 5% + apps": LOST_ALL}
 LEADERSHIP_CUT = 0.05
 
 
 def lost_val(flag):
-    """Built value for a leader's Lost Leadership cell."""
-    return LOST_ALL if flag else LOST_NO
+    """Built value for a leader's Lost Leadership cell — "Lose 5% only" is the
+    default (Maud 2026-12-03; was "Lose 5% + App Tier")."""
+    return LOST_5 if flag else LOST_NO
 
 
 def lost_norm(v):
@@ -175,6 +177,7 @@ SPECIAL_PCT = {
     "Thomas Crenshaw": 0.70,
     "Amjad Malhas": 0.85,
     "Algemar Kennel": 0.70,         # Maud 11/24: commission too, if he has sales
+    "Jay Turnage": 0.70,            # Maud 12/3: always 70% (Credico: "James")
 }
 #: Special deals for a set number of paychecks: rep -> (%, last DD Sunday it
 #: applies to). Maud 2026-12-02: Mason Odonnell 70% for his first 2 paychecks
@@ -268,8 +271,11 @@ NOT_REP_TABS = (TAB_EDITED, TAB_PAYOUT, TAB_RAW, OLD_TAB_RAW, TAB_RAW_SPECTRUM,
 EXTRA_TYPES = ("NPA", "Clawback")     # "Other" dropped (Maud 2026-11-24)
 EXTRA_ROWS = 150
 SOURCE_HEADER = "AT&T / Spectrum"
+APPS_HEADER = "App Last Week"         # Maud 2026-12-03
+#: "Level / Note" was "Level / Rule" before 12/3 — old sheets are read by either
+OLD_HEADERS = {"Level / Note": "Level / Rule"}
 PAYOUT_HEADERS = ["Rep Name", SOURCE_HEADER, "Team", "Commission %", "Revenue Brought In", "Total Payout",
-                  "Level / Rule", "Lost Leadership Pay", "Sunday Internet Revenue",
+                  APPS_HEADER, "Level / Note", "Lost Leadership Pay", "Sunday Internet Revenue",
                   "Commission", "Guarantee", "Base Pay", "Gas Bonus",
                   "Customer Bonus", "Training Bonus", "Extra Bonus",
                   "Final Pay", "Bonus", "NPA", "Clawback"]
@@ -292,6 +298,9 @@ FINAL_COL = PC["Final Pay"]
 FINAL_FILL = PatternFill("solid", fgColor="E7E6E6")
 #: Rep tab: label, payout-tab column, number format. Rows 1..len, sales below.
 REP_DETAILS = [
+    # right under the name (Maud 2026-12-03); typed notes show here too
+    ("Level / Note", PL["Level / Note"], None),
+    ("App Last Week", PL[APPS_HEADER], None),
     ("Commission %", PL["Commission %"], "0%"),
     ("Revenue Brought In", PL["Revenue Brought In"], MONEY),
     ("Sunday Internet Revenue (85%)", PL["Sunday Internet Revenue"], MONEY),
@@ -299,7 +308,7 @@ REP_DETAILS = [
     ("Commission", PL["Commission"], MONEY),
     ("Guarantee", PL["Guarantee"], MONEY),
     # "Worked 5/6 days" when the guarantee was cut for days (Maud 2026-12-03)
-    ("Lost Guarantee Pay", PL["Level / Rule"], None),
+    ("Lost Guarantee Pay", PL["Level / Note"], None),
     ("Base Pay", PL["Base Pay"], MONEY),
     ("Gas Bonus", PL["Gas Bonus"], MONEY),
     # (customer bonuses go here, one row per customer, from the build)
@@ -318,6 +327,8 @@ REP_DETAILS = [
 #: (refresh_rep_tabs — every 30 min Wed-Fri on the mini, or by hand).
 REP_SKIP = {PL["NPA"], PL["Clawback"]}   # shown per entry instead of as totals
 STD_LABELS = {lab for lab, _c, _f in REP_DETAILS} | {"Rep"}
+#: top-block rows whose show-flag is keyed by label, not payout column
+LABEL_SHOW = {"Level / Note", "App Last Week", "Lost Guarantee Pay"}
 NAME_ROW_FONT = ("FFFFFF", 14)
 #: Rep tab: detail rows from row 1 down to the first blank row (only the
 #: details that apply), one blank row, then the sales header.
@@ -370,15 +381,18 @@ def top_spec(rep, show, cb, extras):
         idx = f"INDEX({look}${col}:${col},MATCH($B$1,{look}$A:$A,0))"
         if col == PL["Training Bonus"]:
             rows += [(cl, ca, "") for cl, ca in cb]
-        if col in REP_SKIP or not show.get(col):
+        # rows that share a payout column are switched on by label
+        on = show.get(label) if label in LABEL_SHOW else show.get(col)
+        if col in REP_SKIP or not on:
             continue
         if col == PL["Lost Leadership Pay"]:
-            # the Level / Rule reason, not a plain "Yes" (Maud 11/24)
-            lr = PL["Level / Rule"]
+            # the Level / Note reason, not a plain "Yes" (Maud 11/24)
+            lr = PL["Level / Note"]
             why = idx.replace(f"${col}:${col}", f"${lr}:${lr}")
-            rows.append((label, f'=IFERROR(IF(LEFT({idx},4)="Lose",IF({why}="",{idx},{why}&" · "&{idx}),""),"")', ""))
-        elif col == PL["Level / Rule"]:
-            # "Guarantee (5 of 6 days)" in Level / Rule -> "Worked 5/6 days"
+            # just the reason ("Late Sat"), not the drop-down choice (Maud 12/3)
+            rows.append((label, f'=IFERROR(IF(LEFT({idx},4)="Lose",IFERROR(REGEXEXTRACT({why},"Late Sat"),"Yes"),""),"")', ""))
+        elif label == "Lost Guarantee Pay":
+            # "Guarantee (5 of 6 days)" in Level / Note -> "Worked 5/6 days"
             rows.append((label, f'=IFERROR("Worked "&REGEXREPLACE(REGEXEXTRACT({idx},'
                                 f'"\\d+ of \\d+ days"),"(\\d+) of (\\d+) days","$1/$2 days"),"")', ""))
         else:
@@ -520,6 +534,7 @@ class Board:
         self.held = set()      # key: New Starts box on the DD week's board
         self.gas = {}          # key -> (board text, tab)  newest of the last 2 boards
         self.guarantee = {}    # key -> (amount, tab)  newest of the last 2 boards
+        self.t_marked = set()  # keys with a T (terminated) on either of the last 2 boards
         self.worked = {}       # key -> days with a roll call on the DD week's board
         self.names = {}        # key -> name as the board spells it
         self.teams = {}        # key -> board "Team"   newest of the last 2 boards
@@ -628,6 +643,19 @@ def guarantee_for(key, board):
     return round(g * days / FULL_WEEK_DAYS, 2), f" ({days} of {FULL_WEEK_DAYS} days)"
 
 
+def _apps_cols(BD, grid, lay):
+    hdr = grid[lay.header_row - 1] if lay.header_row else []
+    return [c for _wd, c1, c2 in lay.day_blocks for c in range(c1, c2 + 1)
+            if c - 1 < len(hdr) and BD._norm(hdr[c - 1]) == "apps"]
+
+
+#: DD bonus lines a rep with a T on the board never gets (Maud 2026-12-03:
+#: Priscilla / Cherish Kickstart, Taryn Converged). They become no-rep lines
+#: (the office keeps them -> PNL "Extra on DD").
+NO_BONUS_IF_T = ("kickstart bonus", "converged bonus")
+T_NOT_PAID = " (T — not paid)"
+
+
 def read_board(dd_sunday, run_date=None):
     from automations.terminated_reps import board as BD
     run_date = run_date or dt.date.today()
@@ -668,6 +696,9 @@ def read_board(dd_sunday, run_date=None):
             _guarantee(key, r)
             _team(key, r)
             b.names.setdefault(key, _display(BD._cell(grid, r, lay.name_col)))
+            if any(str(BD._cell(grid, r, c) or "").strip().lower() == "t"
+                   for c in _apps_cols(BD, grid, lay)):
+                b.t_marked.add(key)
             level = BD._norm(BD._cell(grid, r, lv_col)) if lv_col else ""
             if level and key not in b.levels:
                 b.levels[key] = (level, title)
@@ -725,7 +756,7 @@ def read_board(dd_sunday, run_date=None):
                     b.off[key] = f"{kinds} all week — not paid"
             marks = _late_marks(BD, grid, lay, r) if key else []
             # Only Late on SATURDAY costs leadership pay; Late 2x+ is still
-            # shown in Level / Rule but pay stays (Maud 2026-11-30).
+            # shown in Level / Note but pay stays (Maud 2026-11-30).
             if 5 in marks:
                 b.late[key] = "Late Sat" + (
                     f" · Late {len(marks)}x" if len(marks) >= 2 else "")
@@ -936,6 +967,21 @@ def _rule_for(rep, board):
     return None, KIND_MISSING, NOTE_NOT_ON, "", None
 
 
+_APPS_RE = re.compile(r" · (\d+) apps?( \(DD\))?")
+
+
+def split_apps(note, key, board):
+    """(Apps cell, Level / Note without the app count) — the count is its own
+    column before Level / Note (Maud 2026-12-03). Level 1-3: the count their %
+    used ("6", or "6 (DD)" when counted from their DD customers); everyone
+    else: the DD week's board Apps, blank when not on that board."""
+    m = _APPS_RE.search(note or "")
+    if m:
+        n = int(m.group(1))
+        return (f"{n} (DD)" if m.group(2) else n), (note[:m.start()] + note[m.end():])
+    return board.apps.get(key), note
+
+
 #: board spellings of owners' names (the board says "Bas", "MJ"…)
 BOARD_NICKNAMES = {"bas el hassan": "bas", "basil elhassan": "bas", "amjad malhas": "mj",
                    "algemar kennel": "algemar"}
@@ -961,11 +1007,11 @@ def team_for(board, name):
 def _hcol(head, h):
     """0-based column of header h on a payout tab — sheets made before the
     Team column (11/24) have everything one column to the left."""
-    try:
-        return [str(x).strip() for x in head].index(h)
-    except ValueError:
-        hs = [str(x).strip() for x in head]
-        return PAYOUT_HEADERS.index(h) - sum(1 for x in (SOURCE_HEADER, "Team")
+    hs = [str(x).strip() for x in head]
+    for name in (h, OLD_HEADERS.get(h)):
+        if name and name in hs:
+            return hs.index(name)
+    return PAYOUT_HEADERS.index(h) - sum(1 for x in (SOURCE_HEADER, "Team", APPS_HEADER)
                                              if x not in hs and PAYOUT_HEADERS.index(x) < PAYOUT_HEADERS.index(h))
 
 
@@ -974,7 +1020,7 @@ def carried_lines(sheet_id):
     from automations.recruiting_report.fill import open_by_key
     sh = open_by_key(sheet_id)
     pay = _payout_ws(sh).get_values(value_render_option="UNFORMATTED_VALUE")
-    e = _hcol(pay[0], "Level / Rule") if pay else 4
+    e = _hcol(pay[0], "Level / Note") if pay else 4
     held = {r[0] for r in pay[1:] if len(r) > e and str(r[e]).startswith("New start")}
     if not held:
         return [], sh.title
@@ -1000,7 +1046,7 @@ def carried_customer_bonus(sheet_id):
     if not pay or "Customer Bonus" not in pay[0]:
         return {}
     c = pay[0].index("Customer Bonus")
-    e = _hcol(pay[0], "Level / Rule")
+    e = _hcol(pay[0], "Level / Note")
     out = {}
     for r in pay[1:]:
         if len(r) > c and str(r[e]).startswith("New start") and money(r[c]):
@@ -1049,6 +1095,26 @@ def _fill_by_product(ws, r1, r2, ncols, product_col, fills):
                 c.fill = f
 
 
+#: the whole workbook's text size (Maud 2026-12-03); rows already bigger
+#: (rep name 14, Total Payout / Final Pay 13) keep their size
+BASE_FONT = 12
+
+
+def base_font(wb, size=BASE_FONT):
+    """Every cell with text smaller than `size` (or no size) -> `size`."""
+    for ws in wb.worksheets:
+        # empty cells too, so what's typed in later is 12 as well; the Extra
+        # Payouts entry rows go further down than anything written there
+        last = max(ws.max_row, EXTRA_ROWS + 1 if ws.title == TAB_EXTRA else 0)
+        for row in ws.iter_rows(min_row=1, max_row=last, max_col=ws.max_column):
+            for c in row:
+                f = c.font
+                if f is None or not f.sz or f.sz < size:
+                    nf = copy(f)
+                    nf.sz = size
+                    c.font = nf
+
+
 def style_workbook(wb):
     """Centered text, borders on every table, navy headers, rows shaded by
     product; payout rows colored by rule. Works on a fresh build or on an
@@ -1069,7 +1135,7 @@ def style_workbook(wb):
         pcols += 1
     _header_row(wr, 1, 1, pcols)
     for r in range(2, last + 1):
-        e = str(wr.cell(r, PC["Level / Rule"]).value or "") if pcols >= PC["Level / Rule"] else ""
+        e = str(wr.cell(r, PC["Level / Note"]).value or "") if pcols >= PC["Level / Note"] else ""
         row_fill = None
         if str(wr.cell(r, 1).value).strip().upper() == "TOTAL":
             row_fill = LABEL_FILL
@@ -1282,12 +1348,31 @@ def _b_value(kind, pct, lvl, i, paid):
     return pct if pct is not None else ""
 
 
-def _auto_json(rep, lead, pct, f, manual=False):
+def typed_note(cell, auto_e):
+    """What's typed into Level / Note on top of the system's note (`auto_e`,
+    from the hidden auto column): ("extra", text) when text was added after
+    it, ("all", text) when the note was typed over, (None, "") when nothing
+    was typed (Maud 2026-12-03: an extra note stays, and shows on the tab)."""
+    cell = str(cell or "")
+    if auto_e is None or cell == auto_e:
+        return None, ""
+    if auto_e and cell.startswith(auto_e):
+        return "extra", cell[len(auto_e):]
+    return "all", cell
+
+
+def with_typed(note, kind, text):
+    return note + text if kind == "extra" else (text if kind == "all" else note)
+
+
+def _auto_json(rep, lead, pct, f, manual=False, e=None):
     """Hidden auto column: what the system put in Commission % / Lost Leadership for THIS rep — no row
     numbers in it, so a sort can't make it point at the wrong row.
     manual = the row was added by hand (add_rep), so a re-make re-adds it."""
     import json
     d = {"rep": rep, "lead": bool(lead), "pct": pct, "f": f}
+    if e is not None:
+        d["e"] = e                     # the Level / Note the system wrote
     if manual:
         d["manual"] = True
     return json.dumps(d)
@@ -1510,6 +1595,15 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             hit += 1
         print(f"   moved by hand: {mv['customer']} -> {mv['to']} ({hit} line(s))"
               + ("" if hit else "  !! no DD line matched"))
+    for d in edited:                             # T on the board: no Kickstart / Converged
+        if (_name_key(d["Rep Full Name"]) in board.t_marked
+                and any(k in str(d["Product"]).lower() for k in NO_BONUS_IF_T)):
+            label = f"{d['Product']}{T_NOT_PAID}"
+            d[NOTE_COL] = _add_note(d[NOTE_COL], f"{d['Rep Full Name']} is T — not paid")
+            d["Rep Full Name"] = label
+            if label not in extra_labels:
+                extra_labels.append(label)
+    extras = sorted(set(extra_labels), key=str.lower)
     edited.sort(key=lambda d: (d["Rep Full Name"].lower(), d["Product"].lower()))
     names_by_key = {_name_key(n): n for n in
                     list(board.names.values()) + [d["Rep Full Name"] for d in edited]}
@@ -1593,6 +1687,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     results, tabbed = {}, []
     lpct = LOST_LEADERSHIP_PCT
     tags = rate_tags(edited)
+    _apps_by_rep = {}                             # rep -> App Last Week cell
     srcs = {}                                     # rep -> {"AT&T", "Spectrum"}
     for d in edited:
         srcs.setdefault(_name_key(d["Rep Full Name"]), set()).add(
@@ -1639,11 +1734,14 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             wr.cell(i, PC["Total Payout"],
                     f'=IF(COUNT({hi}:{oi})=0,"",MAX(N({hi}),N({ji}))'
                     f'+N({ki})+N({li})+N({mi})+N({oi}))').number_format = MONEY
-        wr.cell(i, PC["Level / Rule"], note)
+        apps_v, note = split_apps(note, key, board)
+        _apps_by_rep[name] = apps_v
+        wr.cell(i, PC[APPS_HEADER], apps_v)
+        wr.cell(i, PC["Level / Note"], note)
         wr.cell(i, PC["Lost Leadership Pay"], lost_val(lost) if leader else None)  # -> drop-down
         if name not in extras and kind != KIND_HELD:
             wr.cell(i, AUTO_COL, _auto_json(name, leader, lvl if leader else pct,
-                                            lost_val(lost) if leader else None))
+                                            lost_val(lost) if leader else None, e=note))
         # $0 -> empty (Maud 2026-11-24)
         sun = (f'SUMIFS({J},{A},A{i},{K},"*{SUNDAY_NOTE}*")'
                f'-SUMIFS({J},{A},A{i},{K},"*{SUNDAY_NOTE}*{SPLIT}*")'
@@ -1703,21 +1801,34 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     wr.column_dimensions[get_column_letter(AUTO_COL)].hidden = True
     note_cell = f"{get_column_letter(AUTO_COL + 1)}1"
     wr[note_cell] = ("Yellow % can be typed over; each rep's tab follows. Level 1-3 "
-                "reps have a Lost Leadership Pay drop-down: - = their level %, Lose 5% + App Tier = "
-                "Entry Level 35% (late reps start on that; the reason is in Level / Rule), "
-                "Lose 5% only = level % minus 5. Team = sales board. "
+                "reps have a Lost Leadership Pay drop-down: - = their level %, Lose 5% only = level % "
+                "minus 5 (late reps start on that; the reason is in Level / Note), Lose 5% + App "
+                "Tier = Entry Level 35%. Anything typed after the Level / Note text stays there "
+                "and shows on the rep's tab. Team = sales board. "
                 "Total Payout = higher of Commission or Guarantee, + Base Pay + Gas Bonus + "
                 "Customer Bonus + Training Bonus. Final Pay = Total Payout + Extra Bonus. "
                 "Bonus (from RAF PNL), NPA and Clawback are listed after Final Pay, not in it "
                 "(NPA / Clawback come from the Extra Payouts tab). "
-                "Level 1-3: apps = board Apps that week; '(DD)' = not on that board, counted from "
-                "their DD customers. Light yellow = type in. "
+                "Apps = board Apps that week (Level 1-3: what their % used; '(DD)' = not on that "
+                "board, counted from their DD customers). Light yellow = type in. "
                 "Orange = no level, type a %. Purple = new start, paid next week. "
                 "Green = guarantee (not LinkedIn). Grey = DD line with no rep. Pink = lost leadership pay.")
     wr[note_cell].font = Font(italic=True)
+    # level % reference, always there (Maud 2026-12-03), from the rules above
+    ref = [("Entry Lvl", LEVEL_PCT["entry level"]), ("LVL 1", LEVEL_PCT["level 1"])]
+    ref += [(f"{n} apps", pct_) for n, pct_ in sorted(LEADER_APP_TIERS)]
+    ref += [("Mastermind", LEVEL_PCT["mastermind"])]
+    rc0 = AUTO_COL + 1
+    for k, (lab, pct_) in enumerate(ref, 3):
+        a_, b_ = wr.cell(k, rc0, lab), wr.cell(k, rc0 + 1, pct_)
+        b_.number_format = "0%"
+        for c in (a_, b_):
+            c.border, c.alignment = BORDER, CENTER
+    wr.column_dimensions[get_column_letter(rc0)].width = 16
+    wr.column_dimensions[get_column_letter(rc0 + 1)].width = 10
     wr.auto_filter.ref = f"A1:{get_column_letter(AUTO_COL)}{n}"   # auto too: a sort must move it
     wr.freeze_panes = "B2"            # rep names (and the header) stay in view
-    widths(wr, [28, 16, 18, 14, 20, 14, 40, 22, 22, 14, 14, 14, 14, 16, 16, 14, 14, 14, 12, 12])
+    widths(wr, [28, 16, 18, 14, 20, 14, 10, 40, 22, 22, 14, 14, 14, 14, 16, 16, 14, 14, 14, 12, 12])
 
     # --- Extra: NPA / Clawback / Extra Bonus, typed in by hand ---------------
     from openpyxl.worksheet.datavalidation import DataValidation
@@ -1767,7 +1878,9 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         show = {PL["Commission %"]: bool(rev) and _p is not None,
                 PL["Revenue Brought In"]: bool(rev), PL["Sunday Internet Revenue"]: bool(sun),
                 PL["Lost Leadership Pay"]: bool(lost),
-                PL["Level / Rule"]: bool(guarantee_for(_name_key(rep), board)[1]),
+                "Lost Guarantee Pay": bool(guarantee_for(_name_key(rep), board)[1]),
+                "Level / Note": True,
+                "App Last Week": _apps_by_rep.get(rep) not in (None, ""),
                 PL["Commission"]: bool(rev) and _p is not None, PL["Guarantee"]: bool(g_amt),
                 PL["Base Pay"]: bool(base), PL["Bonus"]: bool(bonus), PL["Gas Bonus"]: bool(gas),
                 PL["Total Payout"]: True}
@@ -1844,6 +1957,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             wsp.append(r)
 
     style_workbook(wb)
+    base_font(wb)
     require_raw(wb, expected_rows=len(raw))
     wb.save(out)
 
@@ -1895,7 +2009,7 @@ def copy_manual_entries(old_id, new_id):
     row_of = {r[0]: i for i, r in enumerate(pn, 1) if r and r[0]}
     import json
     data = []
-    c_pct, c_rule, c_lost = PC["Commission %"] - 1, PC["Level / Rule"] - 1, PC["Lost Leadership Pay"] - 1
+    c_pct, c_rule, c_lost = PC["Commission %"] - 1, PC["Level / Note"] - 1, PC["Lost Leadership Pay"] - 1
     for oi, r in enumerate(po[1:], 2):
         if not r or r[0] not in row_of or r[0] == "TOTAL":
             continue
@@ -1908,6 +2022,11 @@ def copy_manual_entries(old_id, new_id):
         f_typed = has_box and f is not None and (not was or f != lost_norm(was.get("f")))
         if f_typed:                               # changed by hand
             data.append({"range": f"{PL['Lost Leadership Pay']}{i}", "values": [[f]]})
+        e_old = cells.get("Level / Note", cells.get(OLD_HEADERS["Level / Note"], ""))
+        t_kind, t_text = typed_note(e_old, was.get("e") if was else None)
+        if t_kind:                                # a note typed in: keep it
+            data.append({"range": f"{PL['Level / Note']}{i}",
+                         "values": [[with_typed(str(new_row[c_rule]), t_kind, t_text)]]})
         b = cells.get("Commission %")
         m_old = (re.match(r"^=IF\([A-Z]+\d+=TRUE,[\d.]+,([\d.]+)\)$", b)
                  if isinstance(b, str) else None)
@@ -1977,7 +2096,7 @@ def add_rep(sheet_id, name, log=print):
     """Google Sheets: add a rep who isn't on this week's DD (e.g. someone only
     getting a Training Bonus — Maud 2026-11-24, Brian Sigman) — a payout row
     in alphabetical order with the same formulas as everyone else, the board's
-    % / Level / Rule, and their own tab. Type their bonus in afterwards.
+    % / Level / Note, and their own tab. Type their bonus in afterwards.
     Flagged in the hidden auto record, so a re-make adds them again."""
     from automations.recruiting_report.fill import open_by_key
     sh = open_by_key(sheet_id)
@@ -1996,7 +2115,7 @@ def add_rep(sheet_id, name, log=print):
         pct, kind, note = None, KIND_MISSING, "New start (no sales this week)"
     leader = pct is not None and kind == "leader"
     total = names.index("TOTAL") + 1
-    c_rule, c_tp, c_g, c_pct = (PC[h] - 1 for h in ("Level / Rule", "Total Payout",
+    c_rule, c_tp, c_g, c_pct = (PC[h] - 1 for h in ("Level / Note", "Total Payout",
                                                      "Guarantee", "Commission %"))
     reps = [(i, n) for i, n in enumerate(names[:total - 1], 1)
             if i > 1 and n and str((rows[i - 1] + [""] * AUTO_COL)[c_rule]) != NOTE_EXTRA]
@@ -2024,7 +2143,7 @@ def add_rep(sheet_id, name, log=print):
     vals = [{"range": f"A{i}", "values": [[name]]},
             {"range": f"{PL['Team']}{i}", "values": [[team_for(board, name)]]},
             {"range": f"{PL['Commission %']}{i}", "values": [[b]]},
-            {"range": f"{PL['Level / Rule']}{i}", "values": [[note]]},
+            {"range": f"{PL['Level / Note']}{i}", "values": [[note]]},
             {"range": f"{PL['Lost Leadership Pay']}{i}", "values": [[lost_val(lost) if leader else ""]]},
             {"range": f"{PL['Guarantee']}{i}:{PL['Training Bonus']}{i}",
              "values": [[""] * (PC["Training Bonus"] - PC["Guarantee"] + 1)]},
@@ -2101,6 +2220,7 @@ def remake(old_id, xlsx, name, log=print):
     group_columns(new)
     sync_from_board(new, log=log)
     refresh_rep_tabs(new, log=log)
+    default_font(new)
     fit_columns(new)
     fit_rows(new)
     svc.files().update(fileId=old_id, body={"trashed": True},
@@ -2122,6 +2242,15 @@ def fit_columns(sheet_id):
         "endIndex": len(PAYOUT_HEADERS) if w.id == ws.id else max(w.col_count, 1)}}}
         for w in sh.worksheets()]})
     return len(PAYOUT_HEADERS)
+
+
+def default_font(sheet_id, size=BASE_FONT):
+    """Google Sheets: the spreadsheet's default text size (empty cells, what
+    gets typed in later) -> `size` (Maud 2026-12-03)."""
+    from automations.recruiting_report.fill import open_by_key
+    open_by_key(sheet_id).batch_update({"requests": [{"updateSpreadsheetProperties": {
+        "properties": {"defaultFormat": {"textFormat": {"fontSize": size}}},
+        "fields": "defaultFormat.textFormat.fontSize"}}]})
 
 
 def fit_rows(sheet_id):
@@ -2211,9 +2340,7 @@ def _api_cell(v, *, fmt=None, fill=None, bold=False, italic=False, size=None,
         val = {"formulaValue": str(v)}
     else:
         val = {"stringValue": str(v)}
-    font = {"bold": bold, "italic": italic}
-    if size:
-        font["fontSize"] = size
+    font = {"bold": bold, "italic": italic, "fontSize": max(size or 0, BASE_FONT)}
     if color:
         font["foregroundColor"] = _rgb(color)
     f = {"horizontalAlignment": "LEFT" if left else "CENTER",
@@ -2259,7 +2386,7 @@ def _same(x, y):
 
 def sync_from_board(sheet_id, log=print):
     """Google Sheets: re-read Raf's sales board (levels, LinkedIn, apps, T/X,
-    lateness, guarantee, gas bonus) and update the payout tab — Level / Rule,
+    lateness, guarantee, gas bonus) and update the payout tab — Level / Note,
     Guarantee, Gas Bonus, and Commission % / Lost Leadership tick unless typed
     over by hand (Maud 2026-11-24: "always recheck the sales board"). Rows that
     would change between held / not held, or that would need a new rep tab, are
@@ -2287,7 +2414,7 @@ def sync_from_board(sheet_id, log=print):
     apps = {k: len(v) for k, v in custs.items()}
     board.dd_apps = apps
     data, changed, notes = [], [], []
-    c_rule, c_pct, c_lost = (PC[h] - 1 for h in ("Level / Rule", "Commission %",
+    c_rule, c_pct, c_lost = (PC[h] - 1 for h in ("Level / Note", "Commission %",
                                                   "Lost Leadership Pay"))
     for i, r in enumerate(rows[1:], 2):
         r = r + [""] * AUTO_COL
@@ -2316,8 +2443,12 @@ def sync_from_board(sheet_id, log=print):
         want_f = lost_val(lost) if leader else None
         was = _auto_load(auto, name)
         upd = {}
-        if e_cur != note:
-            upd[PL["Level / Rule"]] = note
+        apps_v, note = split_apps(note, key, board)
+        if str(r[PC[APPS_HEADER] - 1]) != str("" if apps_v is None else apps_v):
+            upd[PL[APPS_HEADER]] = "" if apps_v is None else apps_v
+        t_kind, t_text = typed_note(e_cur, was.get("e") if was else None)
+        if e_cur != with_typed(note, t_kind, t_text):
+            upd[PL["Level / Note"]] = with_typed(note, t_kind, t_text)
         team = team_for(board, name)
         if team and str(r[PC["Team"] - 1]).strip() != team:
             upd[PL["Team"]] = team                # Team follows the board
@@ -2335,12 +2466,14 @@ def sync_from_board(sheet_id, log=print):
             notes.append(f"{name}: now on the board — re-make the sheet for their tab")
         if not upd:
             continue
-        if b_auto or f_auto:
-            upd[get_column_letter(AUTO_COL)] = _auto_json(
+        if was:
+            new_auto = _auto_json(
                 name, leader if b_auto else was["lead"],
                 (lvl if leader else pct) if b_auto else was["pct"],
                 want_f if f_auto and want_f is not None else was["f"],
-                manual=was.get("manual", False))
+                manual=was.get("manual", False), e=note)
+            if new_auto != auto:
+                upd[get_column_letter(AUTO_COL)] = new_auto
         for col, v in upd.items():
             data.append({"range": f"{col}{i}", "values": [[v]]})
         changed.append(f"{name} ({', '.join(c for c in upd if c != get_column_letter(AUTO_COL))})")
@@ -2410,7 +2543,9 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
         v = {h: row[PC[h] - 1] for h in PAYOUT_HEADERS}
         show = {PL["Commission %"]: v["Commission %"] not in (None, "") and _nz(v["Commission"]),
                 PL["Lost Leadership Pay"]: is_lost(v["Lost Leadership Pay"]),
-                PL["Level / Rule"]: bool(re.search(r"\d+ of \d+ days", str(v["Level / Rule"]))),
+                "Lost Guarantee Pay": bool(re.search(r"\d+ of \d+ days", str(v["Level / Note"]))),
+                "Level / Note": str(v["Level / Note"]).strip() != "",
+                "App Last Week": str(v[APPS_HEADER]).strip() != "",
                 PL["Total Payout"]: True,
                 **{PL[h]: _nz(v[h]) for h in (
                     "Revenue Brought In", "Sunday Internet Revenue", "Commission",
