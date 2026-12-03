@@ -89,6 +89,22 @@ class ShotTests(unittest.TestCase):
         self.assertIn("official virtual backgrounds", appearance.rules())
 
 
+class ChristmasBackgroundTests(unittest.TestCase):
+    """Approved Christmas backgrounds count as official only in December."""
+
+    def kinds(self, day):
+        return [k for k, *_ in appearance.refs(day)]
+
+    def test_december_backgrounds_only_in_december(self):
+        self.assertGreaterEqual(self.kinds(dt.date(2026, 12, 15)).count("december"), 5)
+        self.assertNotIn("december", self.kinds(dt.date(2027, 1, 2)))
+        self.assertNotIn("december", self.kinds(dt.date(2026, 11, 30)))
+
+    def test_regular_official_backgrounds_all_year(self):
+        for d in (dt.date(2026, 12, 15), dt.date(2027, 1, 2)):
+            self.assertGreaterEqual(self.kinds(d).count("official"), 8)
+
+
 class GlobeTests(unittest.TestCase):
     def test_globe_read_as_hat_is_dropped(self):
         self.assertTrue(appearance._globe_as_hat(

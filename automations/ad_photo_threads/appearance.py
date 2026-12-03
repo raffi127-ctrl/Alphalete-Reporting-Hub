@@ -76,7 +76,14 @@ def rules() -> str:
     return re.sub(r"<!--.*?-->", "", text, flags=re.S).strip()
 
 
-def refs() -> List[Tuple[str, bytes, str, str, str]]:
+# Seasonal official backgrounds: december_*.jpg are the approved Christmas
+# versions (Eve 2026-12-03). They count as official ONLY in December; the rest
+# of the year they are not even shown to the model, so a Christmas background
+# in January gets flagged like any other non-official one.
+SEASONAL = {"december": 12}
+
+
+def refs(today: Optional[dt.date] = None) -> List[Tuple[str, bytes, str, str, str]]:
     """[(good|bad, bytes, media type, interviewer tile)] -- Camila's example
     pictures. File name: good_<n>_<Tile-Name>.png; the part after the number
     tells the model which tile is the interviewer (the candidate is also in
@@ -88,7 +95,10 @@ def refs() -> List[Tuple[str, bytes, str, str, str]]:
             kind = p.name.split("_", 1)[0].lower()
             mt = {".png": "image/png", ".jpg": "image/jpeg",
                   ".jpeg": "image/jpeg"}.get(p.suffix.lower())
-            if kind in ("good", "bad", "official") and mt:
+            if kind in SEASONAL:
+                if (today or dt.date.today()).month != SEASONAL[kind]:
+                    continue
+            if kind in ("good", "bad", "official", *SEASONAL) and mt:
                 stem, _, why = p.stem.partition("__")
                 parts = stem.split("_")
                 who = (parts[-1] if len(parts) > 1 else "").replace("-", " ")
@@ -131,6 +141,16 @@ def _ask(img: bytes, size: Tuple[int, int], interviewer: str, client=None,
                  "backgrounds (the interviewer's background must be one of "
                  "these; it may look cropped, zoomed or partly hidden behind "
                  "them):"},
+                {"type": "image", "source": {"type": "base64", "media_type": mt,
+                 "data": base64.standard_b64encode(data).decode("ascii")}}]
+            continue
+        if kind in SEASONAL:
+            content += [
+                {"type": "text", "text": "One of the OFFICIAL virtual "
+                 "backgrounds, approved Christmas version (garland, tree, "
+                 "gifts, lights added to an official office). It is fully "
+                 "official and fine this month; Christmas decor is NOT a "
+                 "problem (it may look cropped, zoomed or partly hidden):"},
                 {"type": "image", "source": {"type": "base64", "media_type": mt,
                  "data": base64.standard_b64encode(data).decode("ascii")}}]
             continue
