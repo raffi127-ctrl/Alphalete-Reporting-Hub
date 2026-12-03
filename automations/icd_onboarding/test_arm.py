@@ -316,7 +316,7 @@ class TheAttachProbeIsAskedForOrItDoesNotRun(unittest.TestCase):
     def test_the_default_probe_carries_no_attach(self):
         seen = {}
 
-        def call(extra):
+        def call(extra, **kw):
             seen.update(extra["office_job_enqueue"])
             return {"ok": True, "job_id": "j1"}
         with mock.patch.object(arm, "_call", side_effect=call):
@@ -326,7 +326,7 @@ class TheAttachProbeIsAskedForOrItDoesNotRun(unittest.TestCase):
     def test_asking_for_it_sends_it(self):
         seen = {}
 
-        def call(extra):
+        def call(extra, **kw):
             seen.update(extra["office_job_enqueue"])
             return {"ok": True, "job_id": "j1"}
         with mock.patch.object(arm, "_call", side_effect=call):
@@ -463,7 +463,7 @@ class OpeningTheSetupOnThatMac(unittest.TestCase):
     def test_the_reception_address_is_sent_but_never_a_credential(self):
         seen = {}
 
-        def call(extra):
+        def call(extra, **kw):
             seen.update(extra["office_job_enqueue"])
             return {"ok": True, "job_id": "j1"}
         with mock.patch.object(arm, "_call", side_effect=call):
@@ -629,7 +629,7 @@ class SendingTheFileWithoutRaisingASecondSetOfPrompts(unittest.TestCase):
     def _payload(self, **kw):
         seen = {}
 
-        def call(extra):
+        def call(extra, **kw):
             seen.update(extra["office_job_enqueue"])
             return {"ok": True, "job_id": "j1"}
         with mock.patch.object(arm, "_call", side_effect=call):
@@ -836,3 +836,77 @@ class AFailedReadIsNotAnAnswer(unittest.TestCase):
                            side_effect=lambda n: clock.__setitem__(0, clock[0] + n)):
             arm.wait("j1", minutes=0.5, log=said.append)
         self.assertTrue(any("relay read(s) failed" in s for s in said), said)
+
+
+class ABlipOnTheWayOutIsNotAFailedArming(unittest.TestCase):
+    """A relay call that failed is retried -- EXCEPT the one that starts work.
+
+    2026-12-03: `wait` was hardened for the read loop that morning, and the
+    very next command died on the ENQUEUE, three lines earlier, and reported
+    "arming failed" for a job the relay had never been sent.
+    """
+
+    def _tries(self, fn, *, fails):
+        """Run `fn` with a relay that fails `fails` times, then answers.
+
+        PATCHED UNDER `arm._call`, NOT AT IT. The retry lives inside `_call`,
+        so a fake standing in for `_call` is a fake standing in for the thing
+        being tested -- which is how the first draft of this test "passed"
+        while proving nothing.
+        """
+        from automations.headshots import eco
+        n = [0]
+
+        def call(extra):
+            n[0] += 1
+            if n[0] <= fails:
+                raise RuntimeError("RelayError")
+            return {"ok": True, "job_id": "j9"}
+
+        with mock.patch.object(eco, "_call", side_effect=call), \
+                mock.patch.object(arm.time, "sleep", lambda *_: None):
+            out = fn()
+        return out, n[0]
+
+    def test_a_switch_survives_two_blips(self):
+        got, tries = self._tries(
+            lambda: arm.queue("raf", on=None, live=True, add=["no_shows"]),
+            fails=2)
+        self.assertEqual("j9", got)
+        self.assertEqual(3, tries)
+
+    def test_the_setup_job_survives_one(self):
+        got, tries = self._tries(
+            lambda: arm.open_setup("raf", live=True), fails=1)
+        self.assertEqual("j9", got)
+        self.assertEqual(2, tries)
+
+    def test_the_chrome_probe_survives_one(self):
+        got, tries = self._tries(lambda: arm.chrome_state("raf"), fails=1)
+        self.assertEqual("j9", got)
+        self.assertEqual(2, tries)
+
+    def test_it_gives_up_rather_than_retrying_for_ever(self):
+        with self.assertRaises(RuntimeError):
+            self._tries(lambda: arm.queue("raf", on=True, live=True),
+                        fails=99)
+
+    def test_a_PASS_IS_NEVER_RETRIED(self):
+        """THE ONE THAT MUST NOT. A failed call may have reached the relay
+        with only its answer lost, and a pass queued twice runs the board on
+        that office twice."""
+        with self.assertRaises(RuntimeError):
+            self._tries(lambda: arm.run_pass("raf", live=True), fails=1)
+
+    def test_the_pass_sends_exactly_one_call(self):
+        n = [0]
+
+        def call(extra, **kw):
+            n[0] += 1
+            self.assertEqual(1, kw.get("tries", 1),
+                             "the pass enqueue asked for retries")
+            return {"ok": True, "job_id": "j9"}
+
+        with mock.patch.object(arm, "_call", side_effect=call):
+            arm.run_pass("raf", live=True)
+        self.assertEqual(1, n[0])

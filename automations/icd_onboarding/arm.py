@@ -50,9 +50,40 @@ PASS_KIND = "onboarding_pass"
 CHROME_KIND = "chrome_state"
 
 
-def _call(extra: Dict) -> Dict:
+# HOW MANY TIMES A RELAY CALL IS TRIED, and why it is not one. The relay
+# errored on 2 of 24 calls on the afternoon of 2026-12-03 -- often enough that
+# most commands hit it, and every one of them read as the WORK having failed.
+# `wait` was hardened that day for the read loop; the very next command died on
+# the ENQUEUE instead, at a line that had never been retried, and reported
+# "arming failed" for a job that was never sent at all.
+RELAY_TRIES = 3
+RELAY_PAUSE_S = 4.0
+
+
+def _call(extra: Dict, *, tries: int = 1, log=None) -> Dict:
+    """One relay call. `tries` > 1 retries a FAILED CALL -- see `RELAY_TRIES`.
+
+    THE DEFAULT IS ONE ON PURPOSE. A call that failed may still have reached
+    the relay, with only its answer lost, so a blind retry can mean the job
+    runs twice. That is harmless for a call that states a desired state (a
+    switch names the steps it wants armed; arming `no_shows` twice is the same
+    office either way) and NOT harmless for one that starts work -- a pass
+    queued twice runs the board on that office twice. So each caller opts in,
+    and `run_pass` deliberately does not.
+    """
     from automations.headshots import eco
-    return eco._call(extra)
+    last = None
+    for n in range(max(1, int(tries))):
+        try:
+            return eco._call(extra)
+        except Exception as e:      # noqa: BLE001 -- a blip, not an answer
+            last = e
+            if n + 1 < max(1, int(tries)):
+                if log:
+                    log("  (the relay would not answer just now: %s -- "
+                        "trying again)" % type(e).__name__)
+                time.sleep(RELAY_PAUSE_S)
+    raise last
 
 
 def queue(office: str, *, on: Optional[bool], live: bool, why: str = "",
@@ -73,7 +104,8 @@ def queue(office: str, *, on: Optional[bool], live: bool, why: str = "",
         payload["on"] = bool(on)
     out = _call({"office_job_enqueue": {
         "office": (office or "").strip().lower(), "kind": KIND,
-        "mode": "live" if live else "dry", "payload": payload}})
+        "mode": "live" if live else "dry", "payload": payload}},
+        tries=RELAY_TRIES)
     if not out.get("ok"):
         raise RuntimeError("relay refused the switch job: %s" % out.get("error"))
     return str(out["job_id"])
@@ -91,6 +123,9 @@ def run_pass(office: str, *, steps=None, live: bool = False, week: str = "") -> 
         payload["steps"] = sorted(set(steps))
     if week:
         payload["week"] = week
+    # NO RETRY HERE, alone among the enqueues. A failed call may have
+    # reached the relay anyway, and a pass queued twice runs the board on that
+    # office twice -- see `_call`. A blip here is reported and re-run by hand.
     out = _call({"office_job_enqueue": {
         "office": (office or "").strip().lower(), "kind": PASS_KIND,
         "mode": "live" if live else "dry", "payload": payload}})
@@ -144,7 +179,8 @@ def open_setup(office: str, *, live: bool = False, reception: str = "",
             here.read_bytes()).decode("ascii")
     out = _call({"office_job_enqueue": {
         "office": (office or "").strip().lower(), "kind": KIND,
-        "mode": "live" if live else "dry", "payload": payload}})
+        "mode": "live" if live else "dry", "payload": payload}},
+        tries=RELAY_TRIES)
     if not out.get("ok"):
         raise RuntimeError("relay refused the setup job: %s" % out.get("error"))
     return str(out["job_id"])
@@ -161,7 +197,8 @@ def chrome_state(office: str, *, attach: bool = False) -> str:
     """
     out = _call({"office_job_enqueue": {
         "office": (office or "").strip().lower(), "kind": CHROME_KIND,
-        "mode": "dry", "payload": ({"attach": True} if attach else {})}})
+        "mode": "dry", "payload": ({"attach": True} if attach else {})}},
+        tries=RELAY_TRIES)
     if not out.get("ok"):
         raise RuntimeError("relay refused the probe: %s" % out.get("error"))
     return str(out["job_id"])
