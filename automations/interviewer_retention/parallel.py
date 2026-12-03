@@ -75,7 +75,7 @@ LINES = [("qualified", "Q", "Qualified"), ("qualified", "Di", "Disqualified"), (
          ("second", "RR", "Reschedule"), ("second", "C", "Cancelled")]
 # Differences-tab kinds counted as one reason each, said in plain words
 # (12/1 Megan: "I still don't understand the reasons")
-LUMP = {"Done By blank in AppStream": "have no interviewer in AppStream (Done By left blank), so we can't tell who did them",
+LUMP = {"Done By blank in AppStream": "have no interviewer in AppStream (Done By left blank)",
         "Not typed on the ARS tab": "are in AppStream but not typed on the sheet yet",
         "Not in AppStream as showing up that day": "are on the sheet but didn't show up in AppStream that day",
         "Star Rating": "have a different star rating", "Ad Title": "have a different ad title",
@@ -94,6 +94,9 @@ QUALIFY_WORDS = {
 ORDER = {label: i for i, (_, _, label) in enumerate(__import__(
     "automations.interviewer_retention.diffs", fromlist=["FIELDS"]).FIELDS)}   # the sheet's column order
 QUIET_FLAGS = ("Not on the interviewer list", "interviews with Done By left blank")   # already a reason
+# Megan 12/3: "can we pinpoint who isn't marking if they did the interview?" -- a blank
+# Done By names the interviewer the sheet has; blank on BOTH sides is its own line
+NOBODY = "have no interviewer anywhere: Done By blank in AppStream, and not typed on the sheet"
 
 
 def _empty(v: str) -> bool:
@@ -137,10 +140,18 @@ def reasons(drows: List[List], names: Dict[str, str], top: int = 5) -> List[str]
     known = set(names) | set(names.values())
     lumps: Dict[str, set] = defaultdict(set)
     fields: Dict[tuple, list] = defaultdict(list)
+    from collections import Counter
+    from automations.interviewer_retention import from_calendar as fc
+    typed_by: Counter = Counter()
     for r in drows:
         when, who, what, a, t = r[0], r[1], r[2], r[3], r[4]
         if what == "Name spelled differently":     # moves no number; stays on the Differences tab
             continue
+        if what == "Not typed on the ARS tab" and len(r) > 5 and r[5] == fc.NOT_MARKED:
+            lumps[NOBODY].add((when, who))
+            continue
+        if what == "Done By blank in AppStream":
+            typed_by["(blank)" if _empty(t) else t] += 1
         if what in LUMP:
             lumps[LUMP[what]].add((when, who))
         elif what == "Interviewer" and a not in known:
@@ -148,6 +159,11 @@ def reasons(drows: List[List], names: Dict[str, str], top: int = 5) -> List[str]
                   + (f" (the sheet calls her *{t}*)" if not _empty(t) else "")].add((when, who))
         else:
             fields[(when, who)].append((what, a, t))
+    blank = LUMP["Done By blank in AppStream"]
+    if blank in lumps and typed_by:                 # who the sheet says ran them
+        lumps[blank + ". The sheet says: " + ", ".join(
+            f"*{k} {v}*" if i == 0 else f"{k} {v}" for i, (k, v) in enumerate(typed_by.most_common()))
+              ] = lumps.pop(blank)
     groups: Dict[str, set] = dict(lumps)
     for person, diffs in fields.items():
         said = _say(sorted(set(diffs), key=lambda d: ORDER.get(d[0], 99)))
@@ -259,9 +275,9 @@ def _record(*, ok: bool, note: str, day: dt.date) -> None:
 
 def _run(a, now: dt.datetime, day: dt.date) -> None:
     got = runner.fill_week(a.office, day, sheet=wr.TEST_COPY, dry_run=False, show=lambda *x: None)
-    from automations.recruiting_report.fill import open_by_key
-    real = open_by_key(got["wb_id"]).worksheet(got["tab"])
-    grid = real.get_all_values(value_render_option="UNFORMATTED_VALUE")
+    from automations.recruiting_report.fill import _retry, open_by_key   # Lucy 3 hits the read quota
+    real = _retry(_retry(open_by_key, got["wb_id"]).worksheet, got["tab"])
+    grid = _retry(real.get_all_values, value_render_option="UNFORMATTED_VALUE")
     typed = ck.interviews(grid)
     theirs = bx.week(typed, got["anchor"])
     # Megan 11/29: "see what isn't the same" -- person by person, on our copy

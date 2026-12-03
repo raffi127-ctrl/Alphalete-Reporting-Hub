@@ -121,21 +121,25 @@ def differences(people: List[Dict], typed: Dict, lo: dt.date, hi: dt.date) -> Tu
 
 
 def write_tab(sheet_id: str, rows: List[List], n: Dict[str, int], title: str) -> None:
-    from automations.recruiting_report.fill import open_by_key
-    sh = open_by_key(sheet_id)
+    import gspread
+    from automations.recruiting_report.fill import _retry, open_by_key
+    sh = _retry(open_by_key, sheet_id)
     try:
-        ws = sh.worksheet(TAB)
-    except Exception:  # noqa: BLE001 -- first run: make our own tab
-        ws = sh.add_worksheet(TAB, rows=max(len(rows) + 20, 200), cols=len(HEADER))
-    ws.clear()
+        ws = _retry(sh.worksheet, TAB)
+    except gspread.exceptions.WorksheetNotFound:   # first run: make our own tab
+        # (12/3: a bare except here took Lucy 3's read-quota 429 for "no tab"
+        #  and died on "Differences already exists")
+        ws = _retry(sh.add_worksheet, TAB, rows=max(len(rows) + 20, 200), cols=len(HEADER))
+    _retry(ws.clear)
     top = [[title], [f"Same: {n['same']}  ·  Differ: {n['differ']}  ·  Not typed: {n['not_typed']}  ·  "
                      f"Not in AppStream: {n['not_in_appstream']}  (people on both: {n['both']})"], [], HEADER]
     if ws.row_count < len(top) + len(rows) + 5:
-        ws.add_rows(len(top) + len(rows) + 5 - ws.row_count)
-    ws.update(values=top + rows, range_name="A1", value_input_option="RAW")
-    ws.format("A1:G1", {"textFormat": {"bold": True, "fontSize": 12}})
-    ws.format("A4:G4", {"textFormat": {"bold": True}, "backgroundColor": {"red": .93, "green": .93, "blue": .93}})
-    ws.freeze(rows=4)
+        _retry(ws.add_rows, len(top) + len(rows) + 5 - ws.row_count)
+    _retry(ws.update, values=top + rows, range_name="A1", value_input_option="RAW")
+    _retry(ws.format, "A1:G1", {"textFormat": {"bold": True, "fontSize": 12}})
+    _retry(ws.format, "A4:G4", {"textFormat": {"bold": True},
+                                "backgroundColor": {"red": .93, "green": .93, "blue": .93}})
+    _retry(ws.freeze, rows=4)
 
 
 def main(argv=None) -> int:
