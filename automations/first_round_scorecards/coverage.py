@@ -202,14 +202,16 @@ def check(day: dt.date, bookings: List[Dict], recordings: List[Tuple[str, dt.dat
 
 
 MAX_TIMES = 5                       # more missing than this: just the count
-FEW_FROM = 0.75                     # recorded >= 3/4 of the slots = orange (Eve 12/3)
+ALMOST_FROM = 0.75                  # 3/4 or more of the slots missing = orange (Eve 12/3)
 RED = ":red_circle: *Nothing recorded*"
 YELLOW = ":large_yellow_circle: *Some missing*"
-ORANGE = ":large_orange_circle: *A few missing*"
+ORANGE = ":large_orange_circle: *Almost nothing recorded*"
+OLD_TITLES = (":large_orange_circle: *A few missing*",)   # posted 12/3 for a few minutes
 
 
-def _few(recorded: int, slots: int) -> bool:
-    return slots > 0 and recorded / slots >= FEW_FROM
+def _almost(recorded: int, slots: int) -> bool:
+    """Recorded something, but 3/4 or more of the slots are missing."""
+    return slots > 0 and recorded > 0 and (slots - recorded) / slots >= ALMOST_FROM
 
 
 def regroup(text: str) -> str:
@@ -217,8 +219,8 @@ def regroup(text: str) -> str:
     current colours by the 'N of M' each line carries (no data needed) --
     for editing a post made before the orange group existed."""
     rows = text.split("\n")
-    titles = (RED, YELLOW, ORANGE)
-    first = next((i for i, r in enumerate(rows) if r in titles), None)
+    titles = (RED, ORANGE, YELLOW)
+    first = next((i for i, r in enumerate(rows) if r in titles + OLD_TITLES), None)
     if first is None:
         return text
     last = max(i for i, r in enumerate(rows) if r.startswith("•"))
@@ -229,7 +231,7 @@ def regroup(text: str) -> str:
         if not r.startswith("•") or not m:
             continue
         rec, slots = int(m.group(1)), int(m.group(2))
-        t = RED if rec == 0 else ORANGE if _few(rec, slots) else YELLOW
+        t = RED if rec == 0 else ORANGE if _almost(rec, slots) else YELLOW
         groups[t].append((rec - slots, r))
     out = list(head)
     if out and out[-1] != "":
@@ -257,18 +259,18 @@ def _label(l: Dict) -> str:
 
 def day_text(day: dt.date, lines: List[Dict], unchecked: Iterable[str] = ()) -> str:
     """The day's block, three groups (Eve 12/2, orange 12/3): nothing recorded /
-    some missing (under 3/4 recorded) / a few missing (3/4 or more recorded)."""
+    almost nothing recorded (3/4 or more missing) / some missing."""
     out = [f":calendar: *{day:%A} {day.month}/{day.day}*"]
     red = sorted((l for l in lines if l["missing"] and not l["recorded"]),
                  key=lambda l: -l["slots"])
     part = [l for l in lines if l["missing"] and l["recorded"]]
     order = lambda l: (-len(l["missing"]), l["who"].lower())   # noqa: E731
-    yellow = sorted((l for l in part if not _few(l["recorded"], l["slots"])), key=order)
-    orange = sorted((l for l in part if _few(l["recorded"], l["slots"])), key=order)
+    orange = sorted((l for l in part if _almost(l["recorded"], l["slots"])), key=order)
+    yellow = sorted((l for l in part if not _almost(l["recorded"], l["slots"])), key=order)
     if red:
         out += ["", RED]
         out += [f"• {_label(l)} – 0 of {l['slots']}" for l in red]
-    for title, group in ((YELLOW, yellow), (ORANGE, orange)):
+    for title, group in ((ORANGE, orange), (YELLOW, yellow)):
         if not group:
             continue
         out += ["", title]

@@ -132,25 +132,30 @@ class FewRecorded(unittest.TestCase):
 
 
 class Orange(unittest.TestCase):
-    # Eve 12/3: 3rd colour -- 3/4 or more recorded = orange 'A few missing'
+    # Eve 12/3: 3rd colour -- 3/4 or more MISSING = orange 'Almost nothing recorded'
     def _l(self, rec, slots):
         miss = [dt.datetime(2026, 12, 3, 9, 0, tzinfo=fathom.CT)] * (slots - rec)
         return {"who": "Ana", "owner": "Bo Co", "slots": slots, "recorded": rec,
                 "missing": miss, "got": []}
 
-    def test_three_quarters_is_orange(self):
-        txt = coverage.day_text(dt.date(2026, 12, 3), [self._l(9, 12), self._l(8, 12)])
-        orange = txt.split(coverage.ORANGE)[1]
-        yellow = txt.split(coverage.YELLOW)[1].split(coverage.ORANGE)[0]
-        self.assertIn("9 of 12", orange)
-        self.assertIn("8 of 12", yellow)
+    def test_three_quarters_missing_is_orange(self):
+        txt = coverage.day_text(dt.date(2026, 12, 3), [self._l(3, 12), self._l(4, 12)])
+        orange = txt.split(coverage.ORANGE)[1].split(coverage.YELLOW)[0]
+        yellow = txt.split(coverage.YELLOW)[1]
+        self.assertIn("3 of 12", orange)        # 9 of 12 missing = 3/4
+        self.assertIn("4 of 12", yellow)
+        self.assertLess(txt.index(coverage.ORANGE), txt.index(coverage.YELLOW))
 
     def test_regroup_an_old_post(self):
         old = (":calendar: *Wednesday 12/3*\n\n" + coverage.YELLOW + "\n"
-               "• A (B) – 2 of 25\n• C (D) – 9 of 10 · missing 3:45\n\nok")
+               "• A (B) – 2 of 25\n• C (D) – 9 of 10 · missing 3:45\n\n"
+               ":large_orange_circle: *A few missing*\n• E (F) – 1 of 2\n\nok")
         new = coverage.regroup(old)
-        self.assertIn(coverage.ORANGE + "\n• C (D)", new)
-        self.assertIn(coverage.YELLOW + "\n• A (B)", new)
+        self.assertIn(coverage.ORANGE + "\n• A (B)", new)
+        self.assertIn(coverage.YELLOW + "\n", new)
+        self.assertIn("• C (D)", new.split(coverage.YELLOW)[1])
+        self.assertIn("• E (F)", new.split(coverage.YELLOW)[1])
+        self.assertNotIn("A few missing", new)
         self.assertEqual(coverage.regroup(new), new)
 
 
