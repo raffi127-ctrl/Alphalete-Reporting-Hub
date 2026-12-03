@@ -48,14 +48,20 @@ What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture
 
 ## 2b. Raise booking & show-up (new, second sub-tab; Raf's ask)
 
-- Two cards: call-list booking (RTCL) and 1st round retention. Each shows last
-  week, the 6-week trend and up to 3 ranked recommendations (Now / Why it
-  matters / Do this / From which AppStream page).
-- Below the cards: the "What gets people to show up" bars as the proof. That
-  section merges in here; it's no longer its own tab.
-- An "Already done" list of past fixes (AI timing 60/60/60, Aptel's lead-time
-  chip, Booked <=6h, Booked Too Far Out flag, Unmarked count), re-checked
-  weekly so nobody redoes them.
+- Two cards: call-list booking (RTCL) and 1st round retention, each with last
+  week's number and a 6-week sparkline.
+- Under each, 3 topics shown the same way, always open: the topic, the
+  office's numbers as bars (best green, problem red), and ONE plain Fix line.
+  e.g. "Your bookers take twice as long as the AI. Call new applicants the day
+  their resume gets sent to the call list."
+- Wording rule: one plain sentence + one action, in ApplicantStream's own
+  terms (bookers, "sent to the call list", 1st round, time slots).
+- Texts topic carries a ready-to-send email to support@applicantstream.com
+  (is our number approved / anything to improve delivery), same as Setup checks.
+- "What gets people to show up" is merged in here (no separate tab); weekday
+  and morning/afternoon findings dropped (no real difference).
+- "Already done" (closed): only changes the owner can see in ApplicantStream,
+  e.g. AI timing set to 60 / 60 / 60. Nothing from Aptel's internal screens.
 
 ## 3. Vitals
 
