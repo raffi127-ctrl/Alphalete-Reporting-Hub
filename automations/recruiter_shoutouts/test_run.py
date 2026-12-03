@@ -87,9 +87,10 @@ class ShoutoutsTest(unittest.TestCase):
 
     def test_live_five_stars_same_count_share_one_line_and_one_closer(self):
         keys = {"1": "Naiara", "2": "Agustina", "3": "Candela", "4": "Rafaela"}
-        msg = r.live_message(keys, self.D, ravioles=r.RAVIOLES)
-        self.assertEqual(msg.splitlines(), [
-            f"*Agustina*, *Candela*, *Naiara* y *Rafaela* sumaron un 5-star candidate ⭐ {r.tidy(r.RAVIOLES)}"])
+        msg = r.live_message(keys, self.D, ravioles=r.RAVIOLES).splitlines()
+        self.assertEqual(len(msg), 1)
+        self.assertTrue(msg[0].startswith("⭐ *Agustina*, *Candela*, *Naiara* y *Rafaela* sumaron un 5-star candidate! "))
+        self.assertIn(r._words(r.RAVIOLES), r._words(msg[0]))      # what run_live checks
         self.assertEqual(r.join_names(["Eva", "Isabella"]), "*Eva* e *Isabella*")
 
     def test_live_milestones_busy_pass_plain_lines_one_closer(self):
@@ -98,11 +99,11 @@ class ShoutoutsTest(unittest.TestCase):
         new["q|camilo|15"] = ("q", "Camilo", 15)
         new["q|naiara|20"] = ("q", "Naiara", 20)
         msg = r.milestone_message(new, self.D, {}, avoid=r.BUSY_CLOSERS[0]).splitlines()
-        self.assertEqual(msg[:3], ["*Naiara*: 20 qualified today 🏆",
-                                   "*Camila G* y *Camilo*: 15 qualified today 🔥",
-                                   "*Gabriela M*, *Miroslava* y *Nicole Paz*: 5 qualified today 👏"])
-        self.assertIn(msg[3], [r.tidy(c) for c in r.BUSY_CLOSERS])
-        self.assertNotEqual(msg[3], r.tidy(r.BUSY_CLOSERS[0]))      # 5-star closer never repeated
+        self.assertEqual(msg[:3], ["🏆 *Naiara*: 20 qualified today",
+                                   "*Camila G* y *Camilo*: 15 qualified today ⚡",
+                                   "👏 *Gabriela M*, *Miroslava* y *Nicole Paz*: 5 qualified today"])
+        self.assertIn(msg[3], [r.tidy(c, True) for c in r.BUSY_CLOSERS] + [r.tidy(c) for c in r.BUSY_CLOSERS])
+        self.assertNotIn(msg[3], (r.tidy(r.BUSY_CLOSERS[0]), r.tidy(r.BUSY_CLOSERS[0], True)))      # 5-star closer never repeated
         self.assertEqual(len(msg), 4)
         new["team|250"] = ("team", "", 250)                  # team line closes instead
         msg = r.milestone_message(new, self.D, {}).splitlines()
@@ -110,11 +111,14 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertIn("250", msg[3])
         self.assertFalse(any("team" in c.lower() for c in r.BUSY_CLOSERS))
 
-    def test_no_emoji_at_the_start_of_a_line(self):
+    def test_one_emoji_per_line_alternating_start_end(self):
         self.assertEqual(r.tidy("🔥 *Amy*: *10 qualified* today and counting — ¡imparable!"),
                          "*Amy*: 10 qualified today and counting — ¡imparable! 🔥")
-        self.assertEqual(r.tidy("⭐ *Ana* just interviewed a 5-star candidate! 👀"),
-                         "*Ana* just interviewed a 5-star candidate! 👀")
+        self.assertEqual(r.tidy("🔥 *Amy*: *10 qualified* today", lead=True),
+                         "🔥 *Amy*: 10 qualified today")
+        self.assertEqual(r.tidy("*Amy*: 10 qualified today 💪", lead=True), "💪 *Amy*: 10 qualified today")
+        self.assertEqual(r.tidy("⭐ *Ana* just interviewed a 5-star candidate! 👀", lead=True),
+                         "⭐ *Ana* just interviewed a 5-star candidate!")
         self.assertEqual(r.tidy("🎉 *TEAM:* 250 qualified candidates today — ¡qué equipo!"),
                          "Team: 250 qualified candidates today — ¡qué equipo! 🎉")
 

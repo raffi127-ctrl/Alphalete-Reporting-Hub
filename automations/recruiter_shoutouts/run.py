@@ -1118,7 +1118,7 @@ def qual_group_line(names: list, n: int, D: dt.date, salt: int, used: dict = Non
 # general closer ends the block. Never the same closer twice in a day.
 BUSY_LINES = 3
 # Eve 12/3: plain lines looked bland -- one emoji at the END of each, by step
-STEP_EMOJI = {30: "🐐", 25: "👑", 20: "🏆", 15: "🔥", 10: "💪", 5: "👏", 3: "🎸"}
+STEP_EMOJI = {30: "🐐", 25: "👑", 20: "🏆", 15: "⚡", 10: "💪", 5: "👏", 3: "🎸"}   # not 🔥: "on fire" closer
 BUSY_CLOSERS = [
     "🇦🇷 ¡Pero la Scaloneta un poroto, mirá!",
     "🙌 ¡Qué equipazo, vamos!",
@@ -1178,7 +1178,7 @@ def milestone_message(new: dict, D: dt.date, used: dict = None, avoid: str = "")
         lines.append(busy_closer(D, used, avoid))   # never the 5-star closer again
     if team:
         lines.append(pick(TEAM_LINES[team], D, 0))
-    return "\n".join(tidy(l) for l in lines) or None
+    return "\n".join(tidy(l, i % 2 == 0) for i, l in enumerate(lines)) or None
 
 
 # Eve 12/3: the pass where someone goes from 2 to 3 five-star candidates today.
@@ -1202,18 +1202,26 @@ def _is_emoji_token(tok: str) -> bool:
     return bool(tok) and not any(ch.isalnum() or ch in "*¡¿@<" for ch in tok)
 
 
-def tidy(line: str) -> str:
-    """Eve 12/3 (look of #alphalete-sales): no emoji at the START of a line --
-    it moves to the end, unless the line already ends in one -- and only the
-    names stay bold ('*10 qualified*' -> '10 qualified')."""
+def _words(text: str) -> str:
+    """Text without its emojis: tidy() moves them, so "is this line in the
+    post" is checked on the words only."""
+    return " ".join(w for w in text.split() if not _is_emoji_token(w))
+
+
+def tidy(line: str, lead: bool = False) -> str:
+    """Eve 12/3: ONE emoji per line, alternating -- lead=True puts it at the
+    START, False at the END (no line with one at both ends), so the post
+    reads balanced, not loaded. Only the names stay bold ('*10 qualified*'
+    -> '10 qualified'). Emojis inside the text (the star, SLAY) stay."""
     line = re.sub(r"\*(\d+(?: five-star)? qualified)\*", r"\1", line)
     line = re.sub(r"\*(\d+)\*", r"\1", line).replace("*TEAM:*", "Team:")
-    head, _, rest = line.partition(" ")
-    if _is_emoji_token(head) and rest:
-        line = rest
-        if not _is_emoji_token(line.rsplit(" ", 1)[-1]):
-            line = f"{line} {head}"
-    return line
+    words = line.split(" ")
+    head = words.pop(0) if len(words) > 1 and _is_emoji_token(words[0]) else ""
+    tail = words.pop() if len(words) > 1 and _is_emoji_token(words[-1]) else ""
+    emoji, body = (head or tail) if lead else (tail or head), " ".join(words)
+    if not emoji:
+        return body
+    return f"{emoji} {body}" if lead else f"{body} {emoji}"
 
 
 def join_names(names) -> str:
@@ -1238,7 +1246,7 @@ def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()
     groups = collections.defaultdict(list)          # count -> [who]
     for who, n in per.items():
         groups[n].append(who)
-    lines, closer_used = [], False
+    lines, closer_used, closer_at = [], False, None
     for i, n in enumerate(sorted(groups)):
         names = sorted(groups[n])
         if len(names) == 1:
@@ -1250,15 +1258,19 @@ def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()
                 line += f" (×{n})" if f"{n} five-star" not in line else ""
         else:
             what = "un 5-star candidate" if n == 1 else f"{n} five-star candidates"
-            line = f"{join_names(names)} sumaron {what} ⭐"
+            line = f"⭐ {join_names(names)} sumaron {what}!"
             if ravioles and not closer_used:
-                line += " " + tidy(ravioles if isinstance(ravioles, str) else RAVIOLES)
+                closer_at = (len(lines), tidy(ravioles if isinstance(ravioles, str) else RAVIOLES))
                 closer_used = True
         lines.append(line)
     for who in sorted(third):
         if who in per:
             lines.append(f"*{who}* ya va 3 five-star hoy. {THIRD_STAR}")
-    return "\n".join(tidy(l) for l in lines)
+    out = [tidy(l, i % 2 == 0) for i, l in enumerate(lines)]
+    if closer_at:
+        i, closer = closer_at
+        out[i] = out[i].rstrip("!") + "! " + closer if not out[i].endswith("!") else f"{out[i]} {closer}"
+    return "\n".join(out)
 
 
 def run_live(channel: str, now: dt.datetime, data=None) -> None:
@@ -1329,10 +1341,10 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
         if new_m:
             STATE.mkdir(parents=True, exist_ok=True)
             uf.write_text(json.dumps(used, ensure_ascii=False), encoding="utf-8")
-        if THIRD_STAR in msg:
+        if _words(THIRD_STAR) in _words(msg):
             STATE.mkdir(parents=True, exist_ok=True)
             THIRD_DONE.write_text(D.isoformat(), encoding="utf-8")
-        if quote and quote[1] in msg:
+        if quote and _words(quote[1]) in _words(msg):
             quote[0].write_text(_week_key(D), encoding="utf-8")
     else:
         print(f"[{now:%H:%M} CT] live: nothing new")
