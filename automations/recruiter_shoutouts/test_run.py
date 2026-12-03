@@ -223,6 +223,14 @@ class ShoutoutsTest(unittest.TestCase):
             rows += [row("Val", "12/3/2026", "Qualify")] * 3                       # Val reaches 15
             r.run_live("C", now.replace(hour=13, minute=30), {"rows": rows})
             self.assertIn("15 qualified", cl.return_value.chat_postMessage.call_args.kwargs["text"])
+            # one topic only -> no divider; 5 stars + milestones -> a divider between them
+            blocks = cl.return_value.chat_postMessage.call_args.kwargs["blocks"]
+            self.assertEqual([b["type"] for b in blocks], ["section", "divider"])
+            five = dict(row("Val", "12/3/2026", "Qualify"), star="5 Star")
+            rows += [five] + [row("Val", "12/3/2026", "Qualify")] * 4             # 5-star + Val reaches 20
+            r.run_live("C", now.replace(hour=14), {"rows": rows})
+            blocks = cl.return_value.chat_postMessage.call_args.kwargs["blocks"]
+            self.assertEqual([b["type"] for b in blocks], ["section", "divider", "section", "divider"])
 
 
 if __name__ == "__main__":

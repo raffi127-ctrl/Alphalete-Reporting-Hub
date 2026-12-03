@@ -7392,6 +7392,8 @@ def _action_post_note(args: str) -> tuple[bool, str]:
         # sections (Eve 2026-12-03: topics in one post, split by a line).
         blocks = None
         if re.search(r"(?m)^---$", text):
+            # a trailing '---' = a closing line, so the next post reads apart
+            closing = bool(re.search(r"(?m)^---\s*\Z", text))
             chunks = [c.strip("\n") for c in re.split(r"(?m)^---$", text)]
             chunks = [c for c in chunks if c.strip()]
             text = "\n".join(chunks)
@@ -7401,6 +7403,8 @@ def _action_post_note(args: str) -> tuple[bool, str]:
                     blocks.append({"type": "divider"})
                 blocks.append({"type": "section",
                                "text": {"type": "mrkdwn", "text": c[:3000]}})
+            if closing:
+                blocks.append({"type": "divider"})
         if edit_ts:
             kw = {"channel": channel, "ts": edit_ts, "text": text}
             if blocks:

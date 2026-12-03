@@ -1004,12 +1004,17 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     quote = next_quote(D)
     text = quote[1] if quote else EXTRA_QUOTES[
         int(now.timestamp() // 1800) % len(EXTRA_QUOTES)][1]
-    msg = "\n".join(m for m in (live_message(new, D, ravioles=text),
-                                milestone_message(new_m, D)) if m)
+    parts = [m for m in (live_message(new, D, ravioles=text),
+                         milestone_message(new_m, D)) if m]
+    msg = "\n".join(parts)
     if msg:
         from automations.shared.slack_metrics_post import _client
-        # Eve 12/2: the live 5-star posts tag the channel too
-        _client().chat_postMessage(channel=channel, text=f"{TAG} {msg}")
+        # Eve 12/2: the live 5-star posts tag the channel too.
+        # Eve 12/3: a thin divider line between topics (5 stars | qualified milestones).
+        # + a closing line, so back-to-back Lucy posts read apart.
+        parts[0] = f"{TAG} {parts[0]}"
+        _client().chat_postMessage(channel=channel, text=f"{TAG} {msg}",
+                                   blocks=to_blocks(parts) + [{"type": "divider"}])
         print(f"[{now:%H:%M} CT] live: posted {len(new)} new 5-star, {len(new_m)} milestones")
         if quote and quote[1] in msg:
             quote[0].write_text(_week_key(D), encoding="utf-8")
