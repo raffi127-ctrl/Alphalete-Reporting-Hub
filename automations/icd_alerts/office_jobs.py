@@ -61,7 +61,26 @@ _STATE = C.APP_DIR / "office-jobs.json"
 # A whole six-step pass on an office Mac: the OwnerVille read alone has
 # taken 275 s there. Generous, because killing a pass half way through a
 # live write is worse than waiting.
-PASS_TIMEOUT_S = 1800
+#
+# BUT IT MUST BE UNDER THE TICK'S CEILING, which is the bug this number had
+# until 2026-12-03. An on-demand pass runs BLOCKING, inside the agent tick, and
+# `watchdog.arm_hard_ceiling` ends that tick at HARD_CEILING_SECONDS (20 min)
+# with `os._exit` after SIGKILLing every child. At 1800 s this timeout could
+# never fire: a pass between 20 and 30 minutes was killed by the ceiling first,
+# so the `except` below never ran, the job was never answered, and the
+# `finally` that drops the board lock never ran either -- leaving the lock held
+# until it went stale, which blocks the SCHEDULED pass as well. From the Hub it
+# looked like a box that took a job and went quiet (Raf's box, 2026-12-03).
+#
+# So it is kept a clear margin under the ceiling: the pass is stopped by its
+# OWN timeout, which answers the job and releases the lock, rather than by the
+# ceiling, which does neither.
+PASS_TIMEOUT_S = 10 * 60
+
+# THE MARGIN that keeps the above true, asserted by a test rather than trusted.
+# The rest of a tick (the update check, both close-outs, the other job kinds)
+# has to fit in what is left.
+PASS_TIMEOUT_MARGIN_S = 5 * 60
 
 # AN ON-DEMAND PASS NO LONGER WAITS: it refuses at once and names who holds
 # the office's AppStream account. It used to wait up to six minutes, bounded
@@ -893,21 +912,52 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                     rep = pathlib.Path(_tf.mkdtemp()) / "pass.json"
                     args += ["--report", str(rep)]
                     root = pathlib.Path(__file__).resolve().parents[2]
-                    done = _sp.run([_sys.executable, "-u", "-m",
-                                    "automations.icd_onboarding.eco_steps"] + args,
-                                   cwd=str(root), capture_output=True, text=True,
-                                   timeout=PASS_TIMEOUT_S)
+                    # A TIMEOUT IS AN ANSWER, not an escape. `_sp.run` raises
+                    # TimeoutExpired, and until 2026-12-03 that raised straight
+                    # out of `work` -- past the json read below, through the
+                    # `finally`, and out to run.py, which logged "office jobs
+                    # skipped" and moved on. The job was left unanswered, so
+                    # the Hub waited on a box that had already given up.
+                    done = None
                     try:
-                        out.update(_json.loads(rep.read_text(encoding="utf-8")))
-                    except Exception:   # noqa: BLE001 -- it died before the report
-                        from automations.shared import log_excerpt as LE
-                        tail = LE.error_tail((done.stdout or "").splitlines()
-                                             + (done.stderr or "").splitlines())
-                        out = {n: {"error": "the pass ended without an answer "
-                                            "(exit %s): %s"
-                                            % (done.returncode,
-                                               " | ".join(tail[-4:])[:380])}
-                               for n in run}
+                        done = _sp.run([_sys.executable, "-u", "-m",
+                                        "automations.icd_onboarding.eco_steps"]
+                                       + args,
+                                       cwd=str(root), capture_output=True,
+                                       text=True, timeout=PASS_TIMEOUT_S)
+                    except _sp.TimeoutExpired:
+                        pass        # answered just below, not raised
+                    if done is None:
+                        # STOPPED BY ITS OWN TIMEOUT. Whatever finished before
+                        # that really did finish, so the report is read first
+                        # and only the steps missing from it are called
+                        # stopped -- a pass that wrote four steps and ran long
+                        # on the fifth must not report all five as failed.
+                        try:
+                            out.update(_json.loads(
+                                rep.read_text(encoding="utf-8")))
+                        except Exception:   # noqa: BLE001 -- none written yet
+                            pass
+                        for n in run:
+                            out.setdefault(n, {
+                                "error": "this step was still going after %d "
+                                         "minutes, so the pass was stopped. "
+                                         "Nothing after it ran."
+                                         % (PASS_TIMEOUT_S // 60)})
+                    else:
+                        try:
+                            out.update(_json.loads(
+                                rep.read_text(encoding="utf-8")))
+                        except Exception:   # noqa: BLE001 -- died before the report
+                            from automations.shared import log_excerpt as LE
+                            tail = LE.error_tail(
+                                (done.stdout or "").splitlines()
+                                + (done.stderr or "").splitlines())
+                            out = {n: {"error": "the pass ended without an "
+                                                "answer (exit %s): %s"
+                                                % (done.returncode,
+                                                   " | ".join(tail[-4:])[:380])}
+                                   for n in run}
             finally:
                 EJ.drop_board_lock()    # the scheduled pass may have its turn
             res = {"status": "ok" if out else "error", "steps": out,

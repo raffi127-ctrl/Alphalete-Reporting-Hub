@@ -338,3 +338,65 @@ class TheOnDemandPassRefusesAtOnce(unittest.TestCase):
         res = self._run()
         self.assertEqual("ok", res["status"])
         self.assertEqual([], self.slept)
+
+
+class APassStoppedByTheClockStillAnswers(unittest.TestCase):
+    """The on-demand pass runs BLOCKING inside the agent tick, and that tick is
+    ended at `watchdog.HARD_CEILING_SECONDS` with `os._exit` after every child
+    is SIGKILLed.
+
+    Until 2026-12-03 `PASS_TIMEOUT_S` was 1800 s against a 1200 s ceiling, so
+    the timeout could never fire: the ceiling killed the pass first, the job
+    was never answered, and the `finally` that drops the board lock never ran
+    either -- so the lock stayed held and blocked the SCHEDULED pass too. From
+    the Hub it looked like a box that took a job and went quiet (Raf's box).
+    """
+
+    def test_the_pass_timeout_is_under_the_tick_ceiling(self):
+        from automations.icd_alerts import office_jobs as OJ, watchdog as W
+        self.assertLess(
+            OJ.PASS_TIMEOUT_S, W.HARD_CEILING_SECONDS,
+            "a pass that outlives the tick is killed without answering")
+
+    def test_it_leaves_room_for_the_rest_of_the_tick(self):
+        from automations.icd_alerts import office_jobs as OJ, watchdog as W
+        self.assertLessEqual(
+            OJ.PASS_TIMEOUT_S + OJ.PASS_TIMEOUT_MARGIN_S,
+            W.HARD_CEILING_SECONDS,
+            "the update check, the close-outs and the other job kinds have to "
+            "fit in what is left of the tick")
+
+    def test_a_timeout_is_answered_and_not_raised(self):
+        """TimeoutExpired must not leave `work` -- run.py would log 'office
+        jobs skipped' and the Hub would wait on a box that had given up."""
+        import inspect
+        from automations.icd_alerts import office_jobs as OJ
+        src = inspect.getsource(OJ)
+        self.assertIn("except _sp.TimeoutExpired:", src)
+        self.assertIn("answered just below, not raised", src)
+
+    def test_a_timeout_never_touches_the_dead_handle(self):
+        """`done` is None after a timeout, so the report-tail branch -- which
+        reads done.stdout / done.returncode -- must not be the one that runs."""
+        import inspect
+        from automations.icd_alerts import office_jobs as OJ
+        src = inspect.getsource(OJ)
+        _, _, tail = src.partition("if done is None:")
+        after, _, _ = tail.partition("else:")
+        self.assertTrue(after.strip(), "the timeout branch went missing")
+        for attr in ("done.stdout", "done.stderr", "done.returncode"):
+            self.assertNotIn(
+                attr, after,
+                "the timeout branch reads %s, which is None there" % attr)
+
+    def test_the_steps_that_finished_keep_their_answers(self):
+        """A pass that wrote four steps and ran long on the fifth must not
+        report all five as stopped."""
+        import inspect
+        from automations.icd_alerts import office_jobs as OJ
+        src = inspect.getsource(OJ)
+        _, _, tail = src.partition("if done is None:")
+        after, _, _ = tail.partition("else:")
+        self.assertIn("out.setdefault(", after,
+                      "a finished step's answer is overwritten by the "
+                      "stopped message")
