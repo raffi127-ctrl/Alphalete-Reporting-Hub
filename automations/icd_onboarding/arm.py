@@ -177,14 +177,39 @@ def answer(job_id: str) -> Optional[Dict]:
 
 def wait(job_id: str, *, minutes: float = 35.0, log=print) -> Optional[Dict]:
     """Wait for the box. A machine with nothing set up asks every 30 minutes
-    (`office_jobs.IDLE_ASK_MINUTES`), so a shorter wait proves nothing."""
+    (`office_jobs.IDLE_ASK_MINUTES`), so a shorter wait proves nothing.
+
+    A FAILED READ IS NOT AN ANSWER, and until 2026-12-03 it ended the wait.
+    One `RelayError` out of the relay raised straight out of here, so the
+    command died with a traceback -- while the job it had just queued sat
+    there, queued, on its way to the box. Twice in a row that read as "arming
+    Raf's box failed" when the arming was fine and a read had blipped; the
+    relay errored on 2 of 24 reads that afternoon, which is often enough to
+    hit most waits.
+
+    So a read that fails is retried, and how many failed is SAID at the end
+    rather than swallowed -- a relay erroring half the time is worth knowing
+    about even when the answer eventually arrives.
+    """
     until = time.time() + minutes * 60
+    errs = 0
     while time.time() < until:
-        got = answer(job_id)
+        try:
+            got = answer(job_id)
+        except Exception as e:      # noqa: BLE001 -- a blip, not an answer
+            errs += 1
+            if errs == 1:
+                log("  (the relay would not answer just now: %s -- still "
+                    "waiting; the job is queued)" % type(e).__name__)
+            time.sleep(20)
+            continue
         if got:
+            if errs:
+                log("  (%d relay read(s) failed while waiting)" % errs)
             return got
         time.sleep(30)
-    log("  (no answer yet -- the box asks the relay every 3-30 min)")
+    log("  (no answer yet -- the box asks the relay every 3-30 min%s)"
+        % ("; %d relay read(s) failed while waiting" % errs if errs else ""))
     return None
 
 

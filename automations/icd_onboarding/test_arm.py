@@ -793,3 +793,46 @@ class TheStageBothProbesSkipped(unittest.TestCase):
         import inspect
         src = inspect.getsource(OJ.connect_probe)
         self.assertIn("extra.close()", src)
+
+
+class AFailedReadIsNotAnAnswer(unittest.TestCase):
+    """`wait` used to raise the first `RelayError` straight out, so a command
+    that had successfully queued a job died with a traceback and read as
+    "arming the box failed". The relay errored on 2 of 24 reads on
+    2026-12-03, which is often enough to hit most waits."""
+
+    def test_a_blip_does_not_end_the_wait(self):
+        calls = {"n": 0}
+
+        def flaky(job_id):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("RelayError")
+            return {"job_id": job_id, "answered": True, "result": "{}"}
+        said = []
+        with mock.patch.object(arm, "answer", side_effect=flaky), \
+                mock.patch("time.sleep"):
+            got = arm.wait("j1", minutes=5, log=said.append)
+        self.assertTrue(got)
+        self.assertTrue(any("would not answer" in s for s in said),
+                        "it has to say a read blipped, not hide it")
+
+    def test_it_still_gives_up_eventually(self):
+        with mock.patch.object(arm, "answer",
+                               side_effect=RuntimeError("RelayError")), \
+                mock.patch("time.sleep"):
+            self.assertIsNone(arm.wait("j1", minutes=0, log=lambda *a: None))
+
+    def test_the_count_of_failed_reads_is_reported(self):
+        """A relay erroring half the time is worth knowing about even when the
+        answer eventually arrives, so the count is said rather than
+        swallowed."""
+        clock = [0.0]
+        said = []
+        with mock.patch.object(arm, "answer",
+                               side_effect=RuntimeError("RelayError")), \
+                mock.patch("time.time", side_effect=lambda: clock[0]), \
+                mock.patch("time.sleep",
+                           side_effect=lambda n: clock.__setitem__(0, clock[0] + n)):
+            arm.wait("j1", minutes=0.5, log=said.append)
+        self.assertTrue(any("relay read(s) failed" in s for s in said), said)

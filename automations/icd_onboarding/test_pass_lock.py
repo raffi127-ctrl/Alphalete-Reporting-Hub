@@ -63,7 +63,7 @@ class TheOnDemandPassWaitsItsTurn(unittest.TestCase):
         with mock.patch("subprocess.run", side_effect=self.fake_run):
             res = OJ.work(_job(), "raf", log=lambda *a: None)
         self.assertTrue(res.get("busy"))
-        self.assertIn("this box's Chrome", res["error"])
+        self.assertIn("AppStream account", res["error"])
         self.assertIn("onboarding board", res["error"])
         self.assertNotIn("-0 min", res["error"],
                          "a lock taken a moment ago is 0 minutes old, not -0")
@@ -276,12 +276,22 @@ class TheRefusalNamesTheJobThatHasIt(unittest.TestCase):
             self.assertEqual("", EJ.lock_owner())
 
 
-class TheOnDemandPassWaitsBeforeItRefuses(unittest.TestCase):
-    """Eight on-demand passes in a row were refused, and once the refusal
-    named the holder it was never the board pass -- it was the resume push,
-    walking Indeed, which runs many times a day and holds that Chrome for
-    minutes. A person is waiting for an on-demand pass; the push is routine.
-    So it waits its turn."""
+class TheOnDemandPassRefusesAtOnce(unittest.TestCase):
+    """IT USED TO WAIT SIX MINUTES, and the wait was the mistake.
+
+    The reasoning was that a person is waiting for an on-demand pass while
+    the push that holds the lock is routine, so waiting its turn beat
+    refusing. What that missed is in the comment the wait carried: the wait
+    blocks the AGENT'S JOB LOOP, so every other office job on the box queues
+    behind it. On the busiest pushing machine the push holds the lock most of
+    the afternoon, so the wait never once succeeded and took the box's whole
+    job lane with it -- on 2026-12-03 that lane went silent for most of an
+    hour, 22 clean reads of the relay with no answer to a job the box had
+    already taken.
+
+    "Ask again in a few minutes", delivered at once, is worth more than the
+    same sentence six minutes later, and it leaves the other jobs answerable.
+    """
 
     def setUp(self):
         d = pathlib.Path(tempfile.mkdtemp())
@@ -306,28 +316,23 @@ class TheOnDemandPassWaitsBeforeItRefuses(unittest.TestCase):
         with mock.patch("subprocess.run", side_effect=run):
             return OJ.work(_job(), "raf", log=lambda *a: None)
 
-    def test_a_lock_that_clears_while_it_waits_lets_the_pass_run(self):
-        EJ.take_board_lock(owner="the resume push, walking Indeed")
-        calls = {"n": 0}
-        real = EJ.board_lock_held
-
-        def held(*a, **k):
-            calls["n"] += 1
-            if calls["n"] > 3:          # the walk finishes
-                EJ.drop_board_lock()
-            return real(*a, **k)
-        with mock.patch.object(EJ, "board_lock_held", side_effect=held):
-            res = self._run()
-        self.assertEqual("ok", res["status"])
-        self.assertTrue(self.slept, "it has to actually wait")
-
-    def test_it_gives_up_rather_than_holding_the_tick_for_ever(self):
+    def test_it_refuses_without_sleeping_at_all(self):
+        """THE WHOLE POINT. A held lock must cost the job loop nothing."""
         EJ.take_board_lock(owner="the resume push, walking Indeed")
         res = self._run()
         self.assertTrue(res.get("busy"))
         self.assertIn("resume push", res["error"])
-        self.assertLessEqual(sum(self.slept), OJ.WAIT_FOR_CHROME_S,
-                             "a stuck lock must not take the job loop with it")
+        self.assertEqual([], self.slept,
+                         "a held lock must not hold the agent's job loop")
+
+    def test_the_refusal_names_the_account_not_the_browser(self):
+        """They have a browser each since 2026-12-03, so a refusal that blamed
+        the browser would be describing a collision that cannot happen. What
+        they still share is the office's one AppStream login."""
+        EJ.take_board_lock(owner="the resume push, walking Indeed")
+        res = self._run()
+        self.assertIn("AppStream account", res["error"])
+        self.assertNotIn("close each other", res["error"])
 
     def test_a_free_chrome_is_not_waited_for_at_all(self):
         res = self._run()

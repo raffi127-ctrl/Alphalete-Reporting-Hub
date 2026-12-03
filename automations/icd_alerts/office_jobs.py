@@ -63,14 +63,19 @@ _STATE = C.APP_DIR / "office-jobs.json"
 # live write is worse than waiting.
 PASS_TIMEOUT_S = 1800
 
-# HOW LONG AN ON-DEMAND PASS WAITS FOR THIS BOX'S CHROME before giving the
-# job back as busy. A person is waiting for an on-demand pass; the resume
-# push that holds the same lock is routine. Bounded because the wait blocks
-# the agent's job loop, so every other office job on this box queues behind
-# it -- six minutes outlasts most of an Indeed walk without letting a stuck
-# lock take the tick with it.
-WAIT_FOR_CHROME_S = 360
-WAIT_POLL_S = 15
+# AN ON-DEMAND PASS NO LONGER WAITS: it refuses at once and names who holds
+# the office's AppStream account. It used to wait up to six minutes, bounded
+# precisely because the wait blocks the agent's job loop and every other
+# office job on the box queues behind it. On the busiest pushing machine the
+# push holds that lock most of the afternoon, so the wait achieved nothing
+# and cost the box its whole job lane for the duration.
+#
+# KEPT AS NAMES, both zero, because the agent on an office box is older than
+# this change for as long as it takes a release to land, and a test or a
+# reader that looks for them should find the answer rather than an
+# AttributeError.
+WAIT_FOR_CHROME_S = 0
+WAIT_POLL_S = 0
 
 
 def browser_state(port: int) -> Dict:
@@ -783,42 +788,42 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             week = (_dt.date.fromisoformat(str(payload["week"]))
                     if payload.get("week") else _dt.date.today())
             week = week_start_of(week)
-            # NEVER BESIDE THE SCHEDULED PASS. Both drive the ONE Chrome
-            # this box keeps for ApplicantStream, and `resume_push._connect`
-            # closes every tab but the first -- so whichever connects second
-            # closes the other's page out from under it:
+            # NEVER BESIDE ANOTHER PASS, and it NO LONGER WAITS TO SAY SO.
+            #
+            # This used to sit here for up to six minutes. The reason was a
+            # collision: the board read ApplicantStream through the Chrome the
+            # resume push owns, `resume_push._connect` closes every tab but
+            # the first, and whichever connected second lost its page --
             #
             #   TargetClosedError: Locator.count: Target page, context or
             #   browser has been closed
             #
-            # That is what the seed and the no-shows walk kept answering while
-            # Chrome was demonstrably alive and signed in (Raf's box,
-            # 2026-12-01: one page open, applicantstream.com, a live rqst
-            # session). Not a dead browser and not the two steps closing each
-            # other's session -- a second PROCESS, the scheduled pass that
-            # `maybe_run` starts on an agent tick, which this box has been
-            # armed for since this evening.
+            # -- which is what the seed and the no-shows walk answered for
+            # three days on Raf's box while every probe showed Chrome alive
+            # and signed in. THAT IS FIXED AT THE ROOT NOW: the board runs its
+            # own browser (`icd_onboarding.board_chrome`, 2026-12-03), so
+            # neither can reach the other's tabs at all.
             #
-            # The lock the scheduled pass already takes is the answer; this
-            # waits for its turn rather than racing it, and SAYS SO instead of
-            # returning a browser error that reads like a broken step.
-            # WAIT FOR ITS TURN BEFORE REFUSING. A person is waiting for this
-            # one; the resume push is routine and runs many times a day, and
-            # since it started taking this same lock (2026-12-02) its Indeed
-            # walk has held the Chrome through every on-demand pass anybody
-            # asked for -- eight in a row, which is how it was found: the
-            # refusal finally named the push instead of guessing at the board.
+            # WHAT THE WAIT COST, which is why it goes. The comment that
+            # bounded it at six minutes said the thing out loud: it "blocks
+            # the agent's job loop while it waits, and every other office job
+            # on this box queues behind it". On Raf's box -- the busiest
+            # pushing machine we have -- the push holds that lock most of the
+            # afternoon, so every on-demand pass spent six minutes achieving
+            # nothing and took the box's whole job lane down with it. On
+            # 2026-12-03 that lane went silent for most of an hour: 22 clean
+            # reads of the relay, no answer to a job the box had already
+            # taken.
             #
-            # BOUNDED, because this blocks the agent's job loop while it
-            # waits, and every other office job on this box queues behind it.
-            # Six minutes is long enough to outlast most of a walk and short
-            # enough that a stuck lock does not take the tick with it.
-            waited = 0.0
-            while EJ.board_lock_held() and waited < WAIT_FOR_CHROME_S:
-                time.sleep(WAIT_POLL_S)
-                waited += WAIT_POLL_S
-            if waited:
-                log("office jobs: waited %.0fs for this box's Chrome" % waited)
+            # SO IT REFUSES AT ONCE AND SAYS WHO HAS IT. A person is waiting
+            # on this answer, and "ask again in a few minutes" delivered
+            # immediately is worth more than the same sentence delivered six
+            # minutes later -- and it leaves every other job on the box
+            # answerable in the meantime.
+            #
+            # THE LOCK ITSELF STAYS. What the two still share is the office's
+            # ONE AppStream login, and nothing here can see the far side of
+            # two sessions on it at once.
             if EJ.board_lock_held():
                 # SAY WHICH JOB, not which job it probably is. The resume
                 # push takes this same lock for its whole Indeed walk since
@@ -829,9 +834,9 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                 except Exception:   # noqa: BLE001 -- older copy
                     who = "another job"
                 res = {"status": "error", "busy": True,
-                       "error": "%s has this box's Chrome right now -- both "
-                                "would drive it and close each other's page. "
-                                "Ask again in a few minutes." % who}
+                       "error": "%s is on this office's AppStream account "
+                                "right now, and both would be signed in to it "
+                                "at once. Ask again in a few minutes." % who}
                 # NOT an early return. Every other answer picks up its mode
                 # and its release at the single exit below, and this one
                 # skipped both -- so the one answer that says "ask again
