@@ -41,6 +41,15 @@ What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture
 - Header tiles: add **Booked same day as call list** and **Brought on board**.
   Each tile shows its change, ▲/▼ and colored, not just the number.
 
+## 2b. Raise booking & show-up (new, second sub-tab; Raf's ask)
+
+- Two cards: call-list booking (RTCL) and 1st round retention. Each shows last
+  week, the 6-week trend and up to 3 ranked recommendations (Now / Why it
+  matters / Do this / From which AppStream page).
+- An "Already done" list of past fixes (AI timing 60/60/60, Aptel's lead-time
+  chip, Booked <=6h, Booked Too Far Out flag, Unmarked count), re-checked
+  weekly so nobody redoes them.
+
 ## 3. Vitals
 
 - Keep the 6-week table, sparkline and change pill. It works.
