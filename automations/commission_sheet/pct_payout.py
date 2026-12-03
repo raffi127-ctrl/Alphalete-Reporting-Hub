@@ -708,10 +708,12 @@ def read_board(dd_sunday, run_date=None):
                 # T all week, or T and X mixed = not paid; X alone is still
                 # paid (Maud 2026-11-24)
                 # days worked for the guarantee = days with a roll call mark
-                # (Here / Late / STF…) — Maud 2026-12-03: Lance 5 of 6 days
-                b.worked[key] = sum(1 for _wd, c1, c2 in lay.day_blocks
-                                    if any(str(BD._cell(grid, r, c) or "").strip()
-                                           for c in range(c1, c2 + 1) if c in rc))
+                # (Here / Late / STF…) whose Apps isn't X / T — Maud
+                # 2026-12-03: Lance 5 of 6 days, Jason 3 (his X days don't count)
+                b.worked[key] = sum(1 for (_wd, c1, c2), d in zip(lay.day_blocks, days)
+                                    if d not in OFF_MARKS
+                                    and any(str(BD._cell(grid, r, c) or "").strip()
+                                            for c in range(c1, c2 + 1) if c in rc))
                 if "T" in offs and not worked:
                     kinds = "/".join(sorted(offs, reverse=True))
                     b.off[key] = f"{kinds} all week — not paid"
