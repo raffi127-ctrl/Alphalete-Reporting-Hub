@@ -190,10 +190,11 @@ def check(day: dt.date, bookings: List[Dict], recordings: List[Tuple[str, dt.dat
             who = (min(named, key=lambda r: abs((r[0] - ct).total_seconds()))[1]
                    if named else fallback)
             ln = lines.setdefault((who, owner), {"who": who, "owner": owner, "slots": 0,
-                                                 "recorded": 0, "missing": []})
+                                                 "recorded": 0, "missing": [], "got": []})
             ln["slots"] += 1
             if hit:
                 ln["recorded"] += 1
+                ln.setdefault("got", []).append(slot)
             else:
                 ln["missing"].append(slot)
     out = sorted(lines.values(), key=lambda l: (-len(l["missing"]), l["who"].lower()))
@@ -228,8 +229,13 @@ def day_text(day: dt.date, lines: List[Dict], unchecked: Iterable[str] = ()) -> 
         out += ["", ":large_yellow_circle: *Some missing*"]
         for l in yellow:
             ln = f"• {_label(l)} – {l['recorded']} of {l['slots']}"
+            got = l.get("got") or []
             if len(l["missing"]) <= MAX_TIMES:
                 ln += " · missing " + ", ".join(_short(t) for t in l["missing"])
+            elif got and len(got) <= MAX_TIMES:
+                # Eve 12/3: many missing, few recorded -> name the few that
+                # WERE recorded; every other slot that day is missing
+                ln += " · only recorded " + ", ".join(_short(t) for t in got)
             out.append(ln)
     out.append("")
     if not lines:

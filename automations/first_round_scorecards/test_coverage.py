@@ -119,5 +119,17 @@ class Text(unittest.TestCase):
         self.assertIn("Some missing", out)
 
 
+class FewRecorded(unittest.TestCase):
+    def test_many_missing_names_the_few_recorded(self):
+        # Eve 12/3: 'Frank 2 of 25' -> say which 2 were recorded
+        day = dt.date(2026, 12, 2)
+        slots = [dt.datetime(2026, 12, 2, 9 + i // 4, (i % 4) * 15, tzinfo=fathom.CT) for i in range(25)]
+        l = {"who": "Frank's Zoom", "owner": "Frank Matos", "slots": 25, "recorded": 2,
+             "got": slots[:2], "missing": slots[2:]}
+        txt = coverage.day_text(day, [l])
+        self.assertIn("2 of 25 · only recorded 9:00, 9:15", txt)
+        self.assertNotIn("missing 9:30", txt)
+
+
 if __name__ == "__main__":
     unittest.main()
