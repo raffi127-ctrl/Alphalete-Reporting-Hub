@@ -221,6 +221,12 @@ def judge(tracker: List[List], ledger: List[List], daily: List[List], data: List
     if not settled:
         out["note"] = "the tracker's Ad Pull column is still loading -- nothing judged"
         return out
+    if len(ads) >= 3 and not any(a["pull"] for a in ads):
+        # 2026-12-03 9:17am: for three minutes the feed came through with its
+        # ad names and none of its numbers, and EVERY ad read 0. Three or more
+        # open ads all at zero is the feed reloading, not every inbox dead.
+        out["note"] = "every open ad reads 0 pull -- the feed is reloading, nothing judged"
+        return out
     today, yday = now.date(), now.date() - dt.timedelta(days=1)
     if stream_day(ads[0], today, data) is None:
         out["note"] = "'Ad Sales Data' has no block for this week -- nothing judged"

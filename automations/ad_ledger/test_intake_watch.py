@@ -127,6 +127,15 @@ class Guards(unittest.TestCase):
         self.assertEqual((r["alerts"], r["checked"]), ([], 0))
         self.assertIn("loading", r["note"])
 
+    def test_every_ad_at_zero_is_the_feed_reloading(self):
+        """2026-12-03: the feed arrived without its numbers and all 19 ads read 0."""
+        tracker, ledger, daily, data = sheets()
+        tracker[1][10] = "0"                                     # Revolt, 190 on Indeed
+        tracker.insert(2, trow("W Edge", "AT&T Wireless Associate", "Keller, TX 76248", "11/2/2026 2:00 PM", 0))
+        got = W.judge(tracker, ledger, daily, data, {}, NOW)
+        self.assertEqual((got["alerts"], got["checked"]), ([], 0))
+        self.assertIn("reloading", got["note"])
+
     def test_no_block_for_this_week_is_not_judged(self):
         tr, le, da, sd = sheets()
         r = W.judge(tr, le, da, [S_HEAD], {}, NOW)
