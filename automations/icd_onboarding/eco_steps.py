@@ -397,11 +397,44 @@ def appstream_here(log=print):
                 "ApplicantStream went away mid-read (%s). At that moment: %s"
                 % (type(e).__name__, "; ".join(state))) from None
         if gone:
-            raise RuntimeError(
-                "this computer's ApplicantStream session has gone -- the "
-                "console came back without the office switcher, so no office "
-                "could be selected. Sign in again with "
-                "`python -m automations.icd_alerts.as_signin`.")
+            # SIGN IN, DO NOT ASK SOMEBODY TO. This used to raise "Sign in
+            # again with `python -m automations.icd_alerts.as_signin`" -- an
+            # instruction to a human, which is the one thing
+            # `resources/lucy-login-standard.md` says never to write: logging
+            # in never needs a person, the Cloudflare box clears itself given
+            # the 20-30s waits, and `resume_push.sign_in` already does it
+            # unattended every push. Where the code and that doc disagree the
+            # CODE is the stale one (Megan, 2026-09-03).
+            #
+            # It cost two steps a whole day. Raf's box, 2026-12-03: the seed
+            # and the no-shows walk both answered "the session has gone" and
+            # sat there, while the thing that fixes it runs on that same
+            # machine, on that same browser, several times an hour.
+            log("  this computer's ApplicantStream session has gone -- "
+                "signing in again (nobody needs to do this by hand)")
+            if not RP.sign_in(page, ctx, log=log):
+                raise RuntimeError(
+                    "this computer's ApplicantStream session has gone and "
+                    "signing in again did not take. Nothing was read. The "
+                    "login saved here is the office's own "
+                    "(`lucy set_appstream_username`), and `as_signin` shows "
+                    "the same attempt on screen if somebody wants to watch "
+                    "it fail.")
+            try:
+                gone = page.locator("#searchMC").count() == 0
+            except Exception as e:      # noqa: BLE001
+                raise RuntimeError(
+                    "signing ApplicantStream in again left the page "
+                    "unusable (%s). Nothing was read." % type(e).__name__
+                ) from None
+            if gone:
+                raise RuntimeError(
+                    "signed ApplicantStream in again and the console STILL "
+                    "came back without the office switcher, so no office "
+                    "could be selected. Nothing was read -- this is the "
+                    "console rendering without a token, which "
+                    "`lucy-login-standard.md` ties to a misspelled user "
+                    "name.")
         app._capture_token()
         yield app
 
