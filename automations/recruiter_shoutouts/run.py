@@ -889,7 +889,59 @@ QUAL_LINES = [
     "💪 ¡Eso es! *{who}* is at *{n} qualified* today",
     "🚀 *{who}* reached *{n} qualified* candidates today, ¡crack!",
     "👏 *{n} qualified* today for *{who}* — ¡bien ahí!",
+    # Eve 12/3: more, short; a few more "special" ones are fine
+    "*{who}* is at *{n} qualified* today. ¡Qué cancheeer! 🕺",
+    "🌠 ¡Barrilete cósmico! *{who}* ya va *{n} qualified* today",
+    "🏟️ *{who}*: *{n} qualified* today. Tenés que cerrar el estadio, solo los genios hacen eso",
+    "🪢 *{who}* la tiene atada: *{n} qualified* today",
+    "👀 Watch out for *{who}*, que ya llegó a *{n} qualified*!",
+    "🦁 You roar, *{who}*! *{n} qualified* today",
+    "SLAY {slay} *{who}*: *{n} qualified* today",
+    "🎯 *{who}* no falla: *{n} qualified* y contando",
+    "⚡ *{who}* está en modo turbo — *{n} qualified* today",
+    "🔝 *{n} qualified* for *{who}* — ¡qué nivel!",
+    "🏆 *{who}*: *{n} qualified* today, ¡de otro planeta! 🪐",
+    "🧉 *{who}* ya va *{n} qualified*… ¡y sin despeinarse!",
 ]
+# The SLAY line's emoji (Eve 12/3): 💅 for everyone, 🤠 for the two men on
+# the team (Eve: "solo dos, Camilo Ovalle y Gonzalo"). Matched on the first name
+# as the ARS sheets write it.
+SLAY_MEN = {"camilo", "gonzalo"}
+
+
+def slay_emoji(who: str) -> str:
+    first = (who or "").strip().split(" ")[0].lower().strip(".")
+    return "🤠" if first in SLAY_MEN else "💅"
+
+
+def qual_line(who: str, n: int, D: dt.date, salt: int, used: dict = None) -> str:
+    """Eve 12/3: never the same line twice in a day, and spread over the week.
+    `used` = this week's record {"counts": {line: n}, "days": {date: [lines]}}
+    (run_live keeps it in STATE); it is updated in place. Without it, the plain
+    date rotation."""
+    pool = QUAL_LINES
+    if is_xmas(D):
+        pool = pool + XMAS_QUAL
+    elif is_newyear(D):
+        pool = pool + NY_QUAL
+    start = (D.toordinal() + salt) % len(pool)
+    order = pool[start:] + pool[:start]
+    if used is not None:
+        today = set(used.setdefault("days", {}).setdefault(D.isoformat(), []))
+        counts = used.setdefault("counts", {})
+        fresh = [l for l in order if l not in today] or order
+        line = min(fresh, key=lambda l: counts.get(l, 0))   # min keeps rotation order on ties
+        counts[line] = counts.get(line, 0) + 1
+        used["days"][D.isoformat()].append(line)
+    else:
+        line = order[0]
+    return line.format(who=who, n=n, slay=slay_emoji(who))
+
+
+def _qual_used_file(D: dt.date):
+    return STATE / f"qual-lines-{_week_key(D)}.json"
+
+
 TEAM_LINES = {
     250: [
         "🎉 *TEAM:* 250 qualified candidates today — ¡qué equipo!",
@@ -939,7 +991,7 @@ def milestone_keys(rows, D: dt.date) -> dict:
     return out
 
 
-def milestone_message(new: dict, D: dt.date):
+def milestone_message(new: dict, D: dt.date, used: dict = None):
     """ONE message for the milestones new in this pass: per recruiter only the
     highest new step (someone jumping 5 -> 10 between passes gets "10"), team
     line last. None when nothing is new."""
@@ -949,7 +1001,7 @@ def milestone_message(new: dict, D: dt.date):
             team = max(team, n)
         else:
             best[who] = max(best.get(who, 0), n)
-    lines = [pick(QUAL_LINES, D, i + n // 5).format(who=w, n=n)
+    lines = [qual_line(w, n, D, i + n // 5, used)
              for i, (w, n) in enumerate(sorted(best.items(), key=lambda x: (-x[1], x[0])))]
     if team:
         lines.append(pick(TEAM_LINES[team], D, 0))
@@ -1004,8 +1056,13 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     quote = next_quote(D)
     text = quote[1] if quote else EXTRA_QUOTES[
         int(now.timestamp() // 1800) % len(EXTRA_QUOTES)][1]
+    uf = _qual_used_file(D)
+    try:
+        used = json.loads(uf.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        used = {}
     parts = [m for m in (live_message(new, D, ravioles=text),
-                         milestone_message(new_m, D)) if m]
+                         milestone_message(new_m, D, used)) if m]
     msg = "\n".join(parts)
     if msg:
         from automations.shared.slack_metrics_post import _client
@@ -1016,6 +1073,9 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
         _client().chat_postMessage(channel=channel, text=f"{TAG} {msg}",
                                    blocks=to_blocks(parts) + [{"type": "divider"}])
         print(f"[{now:%H:%M} CT] live: posted {len(new)} new 5-star, {len(new_m)} milestones")
+        if new_m:
+            STATE.mkdir(parents=True, exist_ok=True)
+            uf.write_text(json.dumps(used, ensure_ascii=False), encoding="utf-8")
         if quote and quote[1] in msg:
             quote[0].write_text(_week_key(D), encoding="utf-8")
     else:

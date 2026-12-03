@@ -232,6 +232,25 @@ class ShoutoutsTest(unittest.TestCase):
             blocks = cl.return_value.chat_postMessage.call_args.kwargs["blocks"]
             self.assertEqual([b["type"] for b in blocks], ["section", "divider", "section", "divider"])
 
+    def test_qual_lines_never_repeat_in_a_day_and_spread_over_the_week(self):
+        import collections
+        used = {}
+        mon = dt.date(2026, 11, 30)
+        for d in range(5):
+            D = mon + dt.timedelta(days=d)
+            got = [r.qual_line(w, n, D, i, used) for i, (w, n) in
+                   enumerate((w, n) for n in (5, 10) for w in ("Ana", "Bea", "Cami", "Dora", "Eli", "Fede"))]
+            lines = used["days"][D.isoformat()]
+            self.assertEqual(len(lines), len(set(lines)))          # 12 posts, 12 different lines
+        c = collections.Counter(used["counts"].values())
+        self.assertLessEqual(max(used["counts"].values()) - min(used["counts"].values()), 1)
+        self.assertEqual(len(used["counts"]), len(r.QUAL_LINES))  # every line used
+
+    def test_slay_emoji(self):
+        self.assertEqual(r.slay_emoji("Gonzalo"), "🤠")
+        self.assertEqual(r.slay_emoji("Camilo"), "🤠")
+        self.assertEqual(r.slay_emoji("Camila G"), "💅")
+
 
 if __name__ == "__main__":
     unittest.main()
