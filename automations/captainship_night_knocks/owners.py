@@ -59,6 +59,9 @@ OWNER_EMAILS: Dict[str, str] = {
     "Marcial Rodriguez":   "marcial.enrique@yahoo.com",
     "Nicholas Weldon":     "nweldon0130@gmail.com",
     "Sam Park":            "samjpark1497@gmail.com",
+    # IN 2026-12-01 (Chan Park, mail a su capitania): knocks only, office
+    # 24313 (EXTRA_KNOCK_OWNERS). Same address as captainship_drafts RECIPIENTS.
+    "Jaden Prevost":       "jaden.m.prevost@gmail.com",
     # starr
     "Blue Mendoza":        "adreyb15@gmail.com",
     "JC Pascual":          "jpascual@elevaremanagementinc.com",
