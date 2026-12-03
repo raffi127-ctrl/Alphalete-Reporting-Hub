@@ -47,7 +47,7 @@ Re-running fill for a week that already has its column refreshes it in place (no
 | Total CC Debt | −(5 Chase CCs + BOFA - LTD + AMEX - Local Office CC) from Raf's Tiller |
 | Money in the Bank | Chase total minus ARS = Local Office + LTD + Personal + Personal Savings + STR Carrollton |
 | Money in Security | Tableau SFDC Total Balance |
-| Kia / Lambo | **Lender sites, every Friday** (Maud's Loom 2026-12-02 — the Running TOTALS loan tables leave out interest + fees, don't use them). Kia: kiafinance.com dashboard → **Principal Balance**. Lambo: online.mobilitycu.com → Indirect Used Vehicle loan → **Current Balance** (includes fees like the CPI insurance add-on). Maud/Raf signs in by hand in Chrome (Claude never types the passwords); Claude reads the page and fills `--set "Kia=-…" --set "Lambo=-…"`. |
+| Kia / Lambo | **Raf's Tiller** → Balance History, latest balance of the Kia Finance and Mobility CU loan accounts (linked 2026-12-02) = what the lender sites show (Kia principal balance; Mobility CU current balance incl. fees). NOT the Running TOTALS loan tables (no interest/fees — Maud's Loom 2026-12-02). If a loan is missing from Tiller or its balance is >7 days old the run says so: then read it off kiafinance.com / online.mobilitycu.com (someone signs in by hand) and fill `--set "Kia=-…"` |
 
 ## Raf Friday checks (Maud's Loom 2026-11-27) — printed after `fill --who raf`, never auto-changed
 - **Personal Pay** = −(salary 3,270 × 1.12 + owner's draw 5,000) = −8,662.40. Source: Apex **Admins** account, the payroll submitted that week (period one back). Only salary + owner's draw count — extra net-pay additions don't.

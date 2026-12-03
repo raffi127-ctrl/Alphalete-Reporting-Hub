@@ -65,8 +65,6 @@ CHECK = {
         "Indeed Charges … Investment into local office": "from his month tab one week back — see NOTES if it wasn't finished",
     },
     "raf": {
-        "Kia": "Kia Finance dashboard (kiafinance.com) → Principal Balance; Maud/Raf signs in, then fill --set \"Kia=-<balance>\"",
-        "Lambo": "Mobility CU (online.mobilitycu.com) → Indirect Used Vehicle loan → Current Balance (incl. fees); fill --set \"Lambo=-<balance>\"",
         "Office Space": "Loom says it changes — confirm",
         "Bas Overrides": "0, except every 4th week (8.2, 8.30, 9.27, 10.25, …) it's left blank for you",
     },
@@ -359,18 +357,36 @@ def ars(week: dt.date) -> dict:
     return got
 
 
-def loans() -> dict:
-    """Raf: Kia + Lambo = last 'Money Owed left' in Running TOTALS 2026 (loan tables)."""
-    v = bank.sheets().values().get(spreadsheetId=PEOPLE["raf"]["sheet"], range="'Running TOTALS 2026'!A40:H200",
+LOAN_BANKS = {"Kia": "kia", "Lambo": "mobility"}   # Tiller institution name contains … (Raf's Tiller, linked 2026-12-02)
+
+
+def loans() -> tuple[dict, list]:
+    """Raf: Kia + Lambo = the lender's balance in Raf's Tiller (Balance History, latest row per loan account).
+    Same number as the lender sites (Kia principal balance / Mobility CU current balance incl. fees) — Maud's Loom
+    2026-12-02. NOT the Running TOTALS loan tables, which leave out interest + fees."""
+    v = bank.sheets().values().get(spreadsheetId=bank.PEOPLE["raf"]["tiller"], range="Balance History!A1:P40000",
                                    valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
-    head = next(i for i, r in enumerate(v) if r and _n(r[0]) == "lambo loan")
-    out = {}
-    for label, col in (("Lambo", 2), ("Kia", 6)):
-        vals = [r[col] for r in v[head + 1:] if len(r) > col and isinstance(r[col], (int, float))]
-        if vals:
-            out[label] = -round(vals[-1], 2)
-    print(f"  loans: {out}")
-    return out
+    h = v[0]
+    d_, ac, inst, bal = h.index("Date"), h.index("Account"), h.index("Institution"), h.index("Balance")
+    latest = {}
+    for r in v[1:]:
+        r = r + [""] * len(h)
+        for label, key in LOAN_BANKS.items():
+            if key in str(r[inst]).lower() and isinstance(r[bal], (int, float)) and isinstance(r[d_], (int, float)):
+                if label not in latest or r[d_] >= latest[label][0]:
+                    latest[label] = (r[d_], r[bal], r[ac])
+    out, notes = {}, []
+    for label in LOAN_BANKS:
+        if label in latest:
+            d, b, name = latest[label]
+            out[label] = -round(abs(b), 2)
+            age = (dt.date.today() - (EPOCH + dt.timedelta(days=int(d)))).days
+            if age > 7:
+                notes.append(f"raf {label}: Tiller balance for '{name}' is {age} days old — check the lender site")
+        else:
+            notes.append(f"raf {label}: not in Raf's Tiller yet — kept last week's; read it off the lender site")
+    print(f"  loans (Tiller): {out}")
+    return out, notes
 
 
 def banks(who: str) -> dict:
@@ -485,8 +501,12 @@ def pull(we: dt.date) -> Path:
     notes += n1
     r.update(ars(we))
     r.update(raf_local_office(prior))
-    # Kia / Lambo: NOT the Running TOTALS loan tables (they leave out interest + fees — Maud's Loom 2026-12-02).
-    # Kept from last week; Claude reads the real balances off the lender sites Friday and fills with --set.
+    try:   # Kia / Lambo from Raf's Tiller (not the Running TOTALS loan tables — no interest/fees there)
+        ln, n3 = loans()
+        r.update(ln)
+        notes += n3
+    except Exception as e:  # noqa: BLE001
+        notes.append(f"raf Kia/Lambo: couldn't read Tiller ({str(e)[:80]}) — kept last week's")
     r.update(banks("raf"))
     ind_new, ind_prev, n2 = raf_indeed(we)
     r.update(ind_new)
