@@ -516,10 +516,26 @@ def run(words: List[str], since: dt.date, until: dt.date, *,
         body = (m.get("subject") or "").replace("\n", " ⏎ ")
         rows.append("%s  %s  %s  (%s)  %s" % (
             _when(m), tag, RC.e164(hit[0]), numbers[hit[0]], body))
+    # Carlos 2026-12-03: "are there texts with her? recent calls?" -- the
+    # line's voice calls with any of the customer's numbers, in the same list.
+    from automations.rc_contact_sync import followup as F
+    calls = F.call_log(watch_token, watch_ext, since, log=log)
+    n_calls = 0
+    for c in calls or []:
+        other = c["from"] if c["inbound"] else c["to"]
+        if other not in numbers or (inbound_only and not c["inbound"]):
+            continue
+        d = int(c.get("seconds") or 0)
+        rows.append("%s  %s  %s  (%s)  [%s call · %s · %d:%02d]" % (
+            c["when"].strftime("%Y-%m-%d %H:%M"), "CALL", RC.e164(other), numbers[other],
+            "incoming" if c["inbound"] else "we called", c.get("result") or "?",
+            d // 60, d % 60))
+        n_calls += 1
     rows.sort()
     inbound = sum(1 for r in rows if "  IN   " in r or "  IN  " in r)
-    log("%d message(s) with %s — %d inbound (from the customer)"
-        % (len(rows), " ".join(words), inbound))
+    log("%d message(s) with %s — %d inbound (from the customer); %s call(s)%s"
+        % (len(rows) - n_calls, " ".join(words), inbound, n_calls,
+           " (call log NOT readable)" if calls is None else ""))
     for r in rows:
         log("  " + r)
     try:
