@@ -6538,6 +6538,8 @@
   },
   "office_wrap_ups": {
    "on_scheduler": true,
+   "order": 4.8,
+   "_order_note": "4.8 = FIRST on Lucy 4, just ahead of sales_board_fixer (4.85). With no order it ran LAST (99), behind ~60 per-office metrics runners: 12/2 posted 13:34 CT, 12/3 still not out at 11:35. Dylan 2026-12-03: the offices need it 'at the same time as our local offices' (Raf's rc_contact_sync_raf, 05:00) for AM coaching. The ALLREPS Order Log already has yesterday by 4am (daily_metrics runs at 4.06 off the same extract).",
    "_note": "Reps-didn't-send-wrap-ups across Raf's captainship offices (automations/office_wrap_ups), off the ORG-WIDE Tableau Order Log (disconnects.pull.fetch_crosstab) — NO per-office SaraPlus logins. Runs on LUCY 4, the box that already pulls the Order Log for every per-office metrics runner and holds the Slack tokens + roster. ARMED --live 2026-10-21 (Dylan) after the aya dry-run verified real Order Log data (5 customers, all messaged). Posts each office's wrap-up status to its own channel (office_metrics.OFFICES) each morning; one shared Dylan RingCentral line (rc_autoread) is the texted check for all. `lucy rerun office_wrap_ups --machine \"Lucy 4\"` re-posts; add `--office <key>` for one office or `--dry-run` to preview. Trang (#freshsuccess-all-leaders) is a different Slack workspace and posts with its own bot token (~/.config/recruiting-report/slack-token-freshsuccess, wired 2026-10-21); if that file is missing on Lucy 4, Trang alone is skipped.",
    "display_name": "Office Wrap-Up Check (captainship)",
    "machine": "Lucy 4",
