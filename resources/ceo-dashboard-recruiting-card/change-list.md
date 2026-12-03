@@ -134,6 +134,11 @@ What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture
 
 ## 8. Ads & job boards
 
+- **Top ads** (This week / This month) is ONE table, one row per ad: Ad,
+  1st Rounds Showed, BOB (with %), Avg. Stars. The winner of each column gets
+  a green tag on its name ("Most interviews", "Most BOB", "Highest rated").
+  Replaces 3 separate cards that repeated the same ads in different colours.
+
 - Job board retention (today it's inside "What moves show-ups"), plus Ad Titles
   and Ads × Stars **in Camila's ARS layout (Raf prefers it)**:
   - Ad Titles: Month filter and ad search; "Disqualified – Why" and
