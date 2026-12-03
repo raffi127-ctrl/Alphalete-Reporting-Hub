@@ -5825,6 +5825,10 @@ _CRED_FILES = {
         lambda: Path.home() / ".config" / "recruiting-report" / "raf-apex-admins.json",
     "raf-apex-os":
         lambda: Path.home() / ".config" / "recruiting-report" / "raf-apex-os.json",
+    # Maud's own Apex login (no 2-step) for ENTERING Raf's Thursday sales-rep
+    # payroll (automations/raf_apex_payroll, Maud 2026-12-03). Same setup.
+    "raf-apex-payroll":
+        lambda: Path.home() / ".config" / "recruiting-report" / "raf-apex-payroll.json",
 }
 
 # Of those, the file-keys that are a BAG OF INDEPENDENT CREDENTIALS: one flat

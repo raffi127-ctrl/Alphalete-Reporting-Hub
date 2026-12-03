@@ -19,7 +19,7 @@ The export itself is only reads.
 One exception to "reads pass": Apex's account pages (NEVER_OPEN) change the
 account when merely opened, so they are stopped even for a GET.
 
-Two modes:
+Three modes:
     "block" -- Lucy's own run (pnl.read_apex). Anything not allowed is
                stopped and written down.
     "watch" -- the sign-in window a PERSON uses (apex_signin). Nothing is
@@ -27,6 +27,8 @@ Two modes:
                stopped is written down. That is how the sign-in / 2-step
                requests get learned on the owner's first sign-in, before Lucy
                ever signs in alone.
+    "payroll-entries" -- "block", plus saving one rep's line on a pay period
+               (raf_apex_payroll). Never Submit, never anything else.
 
 What is written down: METHOD host/path and a count. Never the query, never
 the body -- no payroll in the file. It lives on this Mac (apex-guard.json),
@@ -86,7 +88,22 @@ NEVER_OPEN = (
 )
 
 GUARD_FILE = C.APP_DIR / "apex-guard.json"
-MODES = ("block", "watch")
+MODES = ("block", "watch", "payroll-entries")
+
+# "payroll-entries" (Maud 2026-12-03, automations/raf_apex_payroll): "block"
+# plus ONE kind of change -- saving one rep's line on a pay period, the
+# request Apex's own "Save & Recalculate" sends (PayrollService.savePayrollEntry:
+# PUT apexapi/payrolls/<PayrollID>/entries/<PayPeriodID>). Nothing else:
+# Submit Payroll is PUT payrolls/<id>/locked/true, the memo is .../memo,
+# pending/visible/disclosed/completed are their own paths -- all stay stopped.
+PAYROLL_ENTRY_HOST = "apexapi.herbjoyent.com"
+PAYROLL_ENTRY_PATH = re.compile(r"^/payrolls/\d+/entries/\d+$")
+
+
+def payroll_entry_write(method: str, url: str) -> bool:
+    m, host, path = key(method, url)
+    return (m == "PUT" and host == PAYROLL_ENTRY_HOST
+            and bool(PAYROLL_ENTRY_PATH.match(path)))
 
 
 def _path(p: str) -> str:
@@ -130,7 +147,9 @@ class Guard:
 
     def handle(self, route) -> None:
         req = route.request
-        if allowed(req.method, req.url):
+        if allowed(req.method, req.url) or (
+                self.mode == "payroll-entries"
+                and payroll_entry_write(req.method, req.url)):
             route.continue_()
             return
         m, host, path = key(req.method, req.url)

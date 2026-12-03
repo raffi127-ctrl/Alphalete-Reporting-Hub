@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import sys
 
-from automations.raf_admin_pay.accounts import ACCOUNTS, load_login, save_login, use_account
+from automations.raf_admin_pay.accounts import ALL_ACCOUNTS as ACCOUNTS, load_login, save_login, use_account
 
 RUNNER = "Lucy 4"          # the Thursday run's machine (schedule_config "machine")
 

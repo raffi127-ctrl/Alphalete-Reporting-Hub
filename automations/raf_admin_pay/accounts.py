@@ -36,6 +36,14 @@ ACCOUNTS = {
     "os": {"corp": 111631, "name": "Alphalete Marketing Inc. (OS)"},
 }
 
+# Not read by the admin-pay run (run.py loops over ACCOUNTS only): the login
+# raf_apex_payroll uses to ENTER the Thursday sales-rep payroll (Maud's own
+# Apex user, no 2-step code -- Maud 2026-12-03). Same files, same setup.
+PAYROLL_ACCOUNTS = {
+    "payroll": {"corp": 109136, "name": "Alphalete Marketing Inc."},
+}
+ALL_ACCOUNTS = {**ACCOUNTS, **PAYROLL_ACCOUNTS}
+
 
 def creds_path(key: str) -> Path:
     return CONF / f"raf-apex-{key}.json"
@@ -76,8 +84,8 @@ def _paths(key: str) -> dict:
 @contextlib.contextmanager
 def use_account(key: str):
     """Swap Lucy's single Apex login for this account's, then put it back."""
-    if key not in ACCOUNTS:
-        raise KeyError(f"unknown account {key!r} -- one of {', '.join(ACCOUNTS)}")
+    if key not in ALL_ACCOUNTS:
+        raise KeyError(f"unknown account {key!r} -- one of {', '.join(ALL_ACCOUNTS)}")
     from automations.icd_alerts import apex_login as L
     from automations.icd_alerts import apex_signin as AS
 

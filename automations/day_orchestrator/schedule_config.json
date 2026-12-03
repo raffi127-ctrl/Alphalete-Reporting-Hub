@@ -11695,6 +11695,27 @@
    "timeout_minutes": 30,
    "_note": "ADDED 2026-12-01 (Maud: 'updated every week on Thursday mornings ... Lucy should be able to access [Raf's Admins + OS] apex without me'). READ-ONLY on Apex: reads every pay period's Office Admin lines from Raf's (Admins) + (OS) accounts under the Apex lock (apex_guard block), Lucy signing in by herself with user name + password only -- NO 2-step is ever added (Maud 2026-12-01) -- from each account's saved login (raf-apex-admins / raf-apex-os, made by raf_admin_pay.setup on Maud's Mac + push_cred_file). Rebuilds 'Raf Admin Pay - Current Admins' and replaces the SAME Drive file (1UDxbPLr..., raffi127 drive-full-token, pushed to Lucy 4). Lucy 4 (Maud 2026-12-01: 'Can this be on Lucy 3 or 4'), NEVER Lucy 2: Carlos's Apex session lives on Lucy 2 and this must never touch it (own profiles under ~/.config/recruiting-report/raf-apex-*-profile, kills no process). All-or-nothing: an unreadable account leaves the Drive file as is and exits 1. `lucy rerun raf_admin_pay --dry-run` = build only."
   },
+  "raf_apex_payroll": {
+   "hand_run_only": true,
+   "on_scheduler": false,
+   "machine": "Lucy 4",
+   "display_name": "Raf Apex Payroll - Thursday entry (RH sheet -> Apex, never submits)",
+   "source_type": "apex",
+   "data_sources": [],
+   "command": [
+    "automations.raf_apex_payroll.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 30,
+   "_note": "ADDED 2026-12-03 (Maud: 'I want you to login without me for next week'). HAND-RUN ONLY on purpose: payroll goes into Apex only after Maud says the RH commission sheet + PNL are final, then Claude queues it on Lucy 4. Reads the week's RH sheet (payout tab + Extra Payouts notes), enters Commission Adjustment (Final Pay - Clawback), Bonus, Net Pay Addition per rep in Raf's Apex (Alphalete Marketing Inc., corp 109136) with Maud's own Apex user (no 2-step; saved by `python -m automations.raf_admin_pay.setup payroll` on Maud's Mac, pushed to Lucy 4). Never pays Amjad Malhas or Jay (James) Turnage. Apex lock mode 'payroll-entries': only 'save one rep line' can leave; Submit Payroll can't. Never submits. base_args empty = a plain rerun is a DRY RUN; the Thursday run is queued as 'rerun raf_apex_payroll --write' on Lucy 4."
+  },
   "country_metrics": {
    "order": 45,
    "on_scheduler": true,
