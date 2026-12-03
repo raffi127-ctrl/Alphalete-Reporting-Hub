@@ -407,6 +407,19 @@ MORNING_ALL_IN_ONE = [
     "🚀 ¡Arrancamos! Camera ready, smile ready — no se olviden de grabar 🎥",
     "☀️ ¡Buenos días, cracks! Go crush it today — and don't forget to record 🎥",
 ]
+# 3:30 PM CT, once a day, NO @channel (Eve 12/3): after the 2-3 PM interview
+# peak, when energy dips. Every line MUST carry one of MARK["wellness"]'s words
+# (Slack hands emoji back as :shortcodes:, so match words, never emoji).
+WELLNESS_LINES = [
+    "🧘 Cuando tengan 5', take a break: párense, estiren las piernas, tomen agua y coman algo. "
+    "We all need a boost 🫂",
+    "💧 Break time, team! Un vasito de agua, una fruta y a estirar un poquito 🙆 ¡A cuidar la máquina! 💪",
+    "🚶 Take 5: levántense de la silla, caminen un toque, respiren hondo. Your best interviews come "
+    "from a rested you 💜",
+    "🍎 Friendly nudge: ¿comieron algo? Take a break, hidrátense y vuelvan con todo 🧡",
+    "☀️ Mini break time 🙌 Estiren el cuello, los hombros, tomen agua. Small pause, big difference 💚",
+    "🧉 Tomate un break: un mate, un snack, un estiramiento. Cuidarse también es parte del trabajo 🤗",
+]
 # Fridays only (Eve 12/3).
 FRIDAY_MORNING = [
     "🎉 TGIF, team! ¡Rómpanla hoy que el finde se descansa! No se olviden de grabar 🎥",
@@ -662,7 +675,8 @@ def new_year_window(now_art: dt.datetime) -> bool:
 
 
 TAG = "<!channel>"          # Camila 12/2: tag the channel so everyone gets notified
-MARK = {"newyear": "FELIZ AÑO NUEVO", "xmas": "FELIZ NAVIDAD",
+MARK = {"wellness": "take a break|tomate un break|take 5|break time",
+        "newyear": "FELIZ AÑO NUEVO", "xmas": "FELIZ NAVIDAD",
         "morning": "Friendly reminder|Don't forget to record|Record every interview|no se olviden de grabar",
         "recording": "Friendly reminder|Don't forget to record|Record every interview",
         "evening": "qualified retention in the green|showed up retention —"}
@@ -693,6 +707,10 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
     cl = _client()
     if not force and already_posted(cl, channel, mode, D):
         print(f"{mode}: already posted today in {channel} — skipping")
+        return
+    if mode == "wellness":                      # gentle: no @channel (Eve 12/3)
+        cl.chat_postMessage(channel=channel, text=pick(WELLNESS_LINES, D))
+        print(f"wellness: posted to {channel}")
         return
     if mode in ("morning", "recording"):
         text = f"{TAG} " + (morning_message(D) if mode == "morning"
@@ -739,6 +757,8 @@ def scheduled_mode(now_ct: dt.datetime):
     hm = (now_ct.hour, now_ct.minute)
     if (8, 15) <= hm < (12, 0):
         return "morning"
+    if (15, 30) <= hm < (17, 0):
+        return "wellness"
     if (17, 0) <= hm < (20, 0):
         return "evening"
     return None
@@ -1193,7 +1213,9 @@ def run_scheduled(channel: str) -> None:
         if flag.exists():
             print(f"[{now:%H:%M} CT] {mode} already sent today")
         else:
-            if mode == "morning":
+            if mode == "wellness":
+                post("wellness", None, D, channel)
+            elif mode == "morning":
                 post("recording" if now.hour >= LATE_MORNING_HOUR else "morning", None, D, channel)
             else:
                 data = pull_rows()

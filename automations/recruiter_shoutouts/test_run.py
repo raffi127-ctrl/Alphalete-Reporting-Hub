@@ -19,6 +19,11 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertEqual(at(8, 15), "morning")
         self.assertIsNone(at(12, 0))
         self.assertEqual(at(17, 0), "evening")
+        self.assertIsNone(at(15, 15))
+        self.assertEqual(at(15, 30), "wellness")
+        import re as _re
+        for line in r.WELLNESS_LINES:
+            self.assertTrue(_re.search(r.MARK["wellness"], line, _re.I), line)
         self.assertIsNone(at(20, 0))
         self.assertIsNone(r.scheduled_mode(dt.datetime(2026, 12, 5, 17, 0)))   # Saturday
 
