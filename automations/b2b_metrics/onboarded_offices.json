@@ -68,7 +68,7 @@
     "channel_id": "C0BSJT46P47",
     "channel_name": "alisei-b2b-sales",
     "sheet_id": "1tR3Bhp-o0kxq6p39ilhdQck6FPwqlBjVOjIx5LMuiMk",
-    "knocks_office": "Sabrina Alicea",
+    "knocks_office": "",
     "ov_account": "21291",
     "owner_office": "SABRINA ALICEA [alisei, inc.]",
     "business_name": "Alisei Inc.",
@@ -103,7 +103,7 @@
     },
     "machine": "Lucy 2",
     "campaign": "b2b_att",
-    "notes": "",
+    "notes": "knocks OFF 2026-12-03 (Megan: 'remove sabrina from us trying to get her knocks'). Our OwnerVille login never got her office access (request pending since 11/13), so every run dropped the knocks section and paged. Blank knocks_office = no knocks section. To turn it back on once access lands: knocks_office -> 'Sabrina Alicea'.",
     "channel_plans": [
       {
         "channel_id": "C0BSJT46P47",
