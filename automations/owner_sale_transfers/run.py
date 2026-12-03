@@ -56,6 +56,35 @@ def _slug(owner: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", owner.lower()).strip("_")
 
 
+# Cy's form names the internet SPEED ('ATT - New Internet 300/500/1000/5000'),
+# and reps repeat it in the quantity answer: "Internet 1000 - 1". The shared
+# quantity reader would take the 1000 for a count and leave the row for a
+# person. Every speed is one New Internet (Eve 2026-12-03), so the speed is
+# dropped from the quantity text before it is read.
+_SPEED = re.compile(r"(internet|int)\s*(?:air\s*)?\b(?:300|500|1000|5000|1\s*gig|2\s*gig|5\s*gig)\b",
+                    re.I)
+
+
+# 'ATT - Internet Air' is an UPGRADE on Cy's board, not a New Internet (Eve
+# 2026-12-03: "AIR = upgrade"). The shared reader would see 'internet' and say
+# Int, so Air is renamed to Upgrade -- in the product AND the quantity answer
+# ("Air - 1") -- before anything reads it.
+_AIR = re.compile(r"\b(?:internet\s+)?air\b", re.I)
+
+
+def clean_product(text: str) -> str:
+    return _AIR.sub("Upgrade", text or "")
+
+
+def clean_qty(text: str) -> str:
+    return _SPEED.sub(r"\1", clean_product(text))
+
+
+def read_form(values) -> List[Dict]:
+    return [dict(t, product=clean_product(t.get("product", "")),
+                 qty=clean_qty(t.get("qty", ""))) for t in ST.read_form(values)]
+
+
 def state_path(owner: str) -> Path:
     return STATE_DIR / ("owner_sale_transfers_%s.json" % _slug(owner))
 
@@ -154,7 +183,7 @@ def run_board(gc, cfg: Dict, day: dt.date, apply: bool, force: bool) -> int:
     book = gc.open_by_key(cfg["sheet_id"])
     done = {} if force else ST.load_state(state_path(owner))
     form = book.worksheet(cfg.get("form_tab", "Sales Transfer")).get_all_values()
-    todo, notes, late = ST.select(ST.read_form(form), day, done)
+    todo, notes, late = ST.select(read_form(form), day, done)
     print("%d to move from the form" % len(todo))
     catchup = [t for t in late if t.get("catchup")]
     late = [t for t in late if not t.get("catchup")]

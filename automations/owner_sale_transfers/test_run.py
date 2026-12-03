@@ -70,6 +70,28 @@ class OwnerTransfers(unittest.TestCase):
         self.assertEqual(moved, [])
         self.assertTrue(any("TO not on the board" in n for n in notes))
 
+    def test_cy_product_options(self):
+        for product, want in [("ATT - New Internet 300", {"Int": 1}),
+                              ("ATT - New Internet 5000", {"Int": 1}),
+                              ("ATT - Internet Air", {"Int Up": 1}),
+                              ("ATT - DTV Entertainment", {"DTV": 1}),
+                              ("ATT - DTV Choice", {"DTV": 1}),
+                              ("ATT - New Line(s)", {"NL": 1}),
+                              ("ATT - New Internet 1000, ATT - New Line(s)", {"Int": 1, "NL": 1})]:
+            t = R.read_form(form(resp("A B", "C D", product)))[0]
+            self.assertEqual(ST.form_metrics(t), (want, ""), product)
+
+    def test_speed_in_quantity_is_not_a_count(self):
+        for product, qty, want in [
+                ("ATT - New Internet 1000, ATT - New Line(s)",
+                 "Internet 1000 - 1 | New Line - 3", {"Int": 1, "NL": 3}),
+                ("ATT - New Internet 300", "New Internet 300 - 2", {"Int": 2}),
+                ("ATT - New Internet 500", "2", {"Int": 2}),
+                ("ATT - Internet Air, ATT - New Internet 300", "Air - 2 | Internet 300 - 1",
+                 {"Int Up": 2, "Int": 1})]:
+            t = R.read_form(form(resp("A B", "C D", product, qty)))[0]
+            self.assertEqual(ST.form_metrics(t), (want, ""), qty)
+
     def test_week_tab_found_by_sunday(self):
         self.assertEqual(R.week_tab_title(["Sales Board WE 12.6", "Line Up "], WED),
                          "Sales Board WE 12.6")
