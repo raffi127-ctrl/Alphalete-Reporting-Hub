@@ -96,7 +96,7 @@ class ChristmasBackgroundTests(unittest.TestCase):
         return [k for k, *_ in appearance.refs(day)]
 
     def test_december_backgrounds_only_in_december(self):
-        self.assertGreaterEqual(self.kinds(dt.date(2026, 12, 15)).count("december"), 5)
+        self.assertGreaterEqual(self.kinds(dt.date(2026, 12, 15)).count("december"), 9)
         self.assertNotIn("december", self.kinds(dt.date(2027, 1, 2)))
         self.assertNotIn("december", self.kinds(dt.date(2026, 11, 30)))
 
