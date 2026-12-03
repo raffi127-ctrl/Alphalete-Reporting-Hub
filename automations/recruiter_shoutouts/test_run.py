@@ -63,10 +63,10 @@ class ShoutoutsTest(unittest.TestCase):
     def test_sheet_line_never_names_anyone(self):
         rows = [row("A", "12/1/2026", "Qualify", "3 Star")] * 5 + \
                [row("B", "12/1/2026", "Qualify")] * 5
-        msgs = r.build({"rows": rows}, self.D)
-        line = [m for m in msgs if m.startswith("📊")][0]
-        self.assertIn("1 of 2* ARS", line)
-        self.assertNotIn("A", line.replace("ARS", "").replace("Today", ""))
+        self.assertNotIn("ARS", "\n".join(r.build({"rows": rows}, self.D)))   # not in the 5 PM post (Megan 12/3)
+        line = r.sheet_reminder({"rows": rows}, self.D)       # its own message
+        self.assertIsNotNone(line)
+        self.assertNotIn("A", line.replace("ARS", "").replace("PM CT", ""))
 
     def test_live_five_stars_one_message_and_wrapup_line(self):
         rows = [row("Val", "12/1/2026", "Qualify", "5 Star", "A B"),
@@ -82,8 +82,6 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertNotIn("ravioles", r.live_message({"k": "Val"}, self.D, ravioles=True))  # alone: never
         self.assertIn("Val", msg)
         self.assertNotIn("A B", msg)                    # candidate names never posted
-        wrap = [m for m in r.build({"rows": rows}, self.D) if m.startswith("📊")][0]
-        self.assertIn("*3* five-star", wrap)
 
     def test_live_five_stars_same_count_share_one_line_and_one_closer(self):
         keys = {"1": "Naiara", "2": "Agustina", "3": "Candela", "4": "Rafaela"}
@@ -137,8 +135,7 @@ class ShoutoutsTest(unittest.TestCase):
         msgs = r.build({"rows": rows}, self.D)
         top = [m for m in msgs if m.startswith("🏆")][0]
         self.assertIn("showed up retention", top)
-        self.assertIn("*A*: 100% (3 of 3 showed)", top)
-        self.assertIn("*B*: 67% (2 of 3 showed)", top)
+        self.assertIn("🥇 *A* 100% · 🥈 *B* 67%", top)          # one line (Megan 12/3)
 
     def test_evening_is_short_no_name_lists(self):
         rows = []
@@ -146,13 +143,31 @@ class ShoutoutsTest(unittest.TestCase):
             rows += [row(who, "12/1/2026", "Qualify", "3 Star")] * 7
             rows += [row(who, "12/1/2026", "Disqualify")] * 3
         msgs = r.build({"rows": rows}, self.D)
-        self.assertFalse([m for m in msgs if m.startswith("🟢") or m.startswith("🙅")])
-        line = [m for m in msgs if m.startswith("📊")][0]
+        lines = [l for m in msgs for l in m.splitlines()]
+        self.assertFalse([l for l in lines if l.startswith("🟢") or l.startswith("🙅")])
+        line = [l for l in lines if l.startswith("✅")][0]
         self.assertIn("*21* qualified", line)
-        self.assertIn("*3* in the green", line)
-        self.assertNotIn("Ana", line)
+        self.assertNotIn("Ana", "\n".join(lines))
         reply = r.names_reply({"rows": rows}, self.D)          # the names go in the thread
         self.assertIn("*70%*: Ana, Bea, Cy", reply[0])
+
+    def test_evening_is_one_compact_block(self):
+        """Megan 12/3: 'bulky'. One message, no sign-off line, no emoji per stat."""
+        def r2(who, showed):
+            x = row(who, "11/30/2026", "Qualify", "3 Star")
+            x.update(booked="Booked", date2="12/1/2026", showed=showed)
+            return x
+        rows = [r2("A", "Showed")] * 3 + [r2("B", "Showed")] * 3
+        for who in ("Ana", "Bea"):
+            rows += [row(who, "12/1/2026", "Qualify", "5 Star")] * 7
+            rows += [row(who, "12/1/2026", "Disqualify")] * 3
+        msgs = r.build({"rows": rows}, self.D)
+        self.assertEqual(len(msgs), 1)                       # one block, no dividers
+        lines = msgs[0].splitlines()
+        self.assertEqual(len(lines), 3)                      # title, Top 3 on one line, team total
+        self.assertFalse(set(lines) & set(r.CLOSERS))        # no everyday sign-off line
+        self.assertNotIn("thread", msgs[0].lower())          # no "Names in the thread" pointer
+        self.assertIn("in the green", r.names_reply({"rows": rows}, self.D)[0].lower())  # names still in the reply
 
     def test_live_milestones_only_counts_once_each(self):
         rows = [row("Val", "12/1/2026", "Qualify")] * 11 + [row("Mavi", "12/1/2026", "Qualify")] * 5
@@ -185,7 +200,9 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertFalse(r.live_window(wed.replace(hour=8, minute=15)))   # morning fire only
         self.assertTrue(r.live_window(wed.replace(hour=8, minute=30)))
         self.assertTrue(r.live_window(wed.replace(hour=9, minute=0)))
-        self.assertFalse(r.live_window(wed.replace(hour=9, minute=15)))
+        self.assertTrue(r.live_window(wed.replace(hour=9, minute=15)))    # every 15 min (Megan 12/3)
+        self.assertTrue(r.live_window(wed.replace(hour=9, minute=45)))
+        self.assertFalse(r.live_window(wed.replace(hour=11, minute=20)))  # break / ice breaker fire
         self.assertFalse(r.live_window(wed.replace(hour=17, minute=0)))
 
     def test_messi_only_when_the_team_beats_every_earlier_day(self):

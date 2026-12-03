@@ -253,40 +253,24 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
     day_lbl = f"{D.strftime('%a')} {D.month}/{D.day}"
     msgs = []
 
-    ranked = sorted(((k, d[D]) for k, d in people.items()
-                     if D in d and d[D].graded >= MIN_GRADED),
-                    key=lambda kv: (-kv[1].qr, -kv[1].Q))
     # 1. Top 3 SHOWED UP retention (2nd rounds that day: showed / booked).
     #    Perla 12/2: the Top 3 is show-up, the green list is qualified.
     shown = sorted(((k, d[D]) for k, d in people.items()
                     if D in d and d[D].B >= MIN_BOOKED),
                    key=lambda kv: (-kv[1].sr, -kv[1].S))
+    # Megan 12/3: "I don't like how bulky her posts are", then "still really
+    # bulky". The 5 PM post is now just: Top 3 on ONE line + the team total
+    # (+ a streak / best-week line on the days there is one). Everything else
+    # was already celebrated live during the day; the green / zero-declines
+    # NAMES still go in the thread reply (names_reply), with no pointer line;
+    # the sheet count lives in the separate sheet reminder.
     if shown:
         medals = ["🥇", "🥈", "🥉"]
-        msgs.append(f"🏆 *Top 3 showed up retention — {day_lbl}* {pick(TITLES['top'], D)}\n" + "\n".join(
-            f"{medals[i]} *{names[k]}*: {pct(x.sr)} ({x.S} of {x.B} showed)"
-            for i, (k, x) in enumerate(shown[:3])))
-    # 2. ONE summary line (Megan 12/2: "this is a LOT to read"; the counts were
-    #    already celebrated live during the day). Green = qualified retention
-    #    60%+, zero declines and 5 stars as counts, no name lists.
-    green = [(k, x) for k, x in ranked if is_green(x)]
-    zero = [k for k, x in ranked if x.De == 0]
-    n_five = sum(len(d[D].five) for d in people.values() if D in d)
+        msgs.append(f"🏆 *Top 3 showed up retention — {day_lbl}* {pick(TITLES['top'], D)}\n" + " · ".join(
+            f"{medals[i]} *{names[k]}* {pct(x.sr)}" for i, (k, x) in enumerate(shown[:3])))
     n_q = sum(d[D].Q for d in people.values() if D in d)
-    worked = [d[D] for d in people.values() if D in d and d[D].rows]
-    done = sum(1 for x in worked if x.missing == 0)
-    bits = [f"✅ *{n_q}* qualified"]
-    if green:
-        bits.append(f"🟢 *{len(green)}* in the green (60%+)")
-    if zero:
-        bits.append(f"🙅 *{len(zero)}* with zero declines")
-    if n_five:
-        bits.append(f"⭐ *{n_five}* five-star candidates")
-    if worked:
-        bits.append(f"📝 *{done} of {len(worked)}* ARS 100% complete")
     if n_q:
-        msgs.append("📊 *Today:* " + " · ".join(bits)
-                    + ("\n👇 _Names in the thread_" if green or zero else ""))
+        msgs.append(f"✅ *{n_q}* qualified today as a team")
     # 4. Green streak — days without interviews are skipped (don't break it);
     #    announced only at 5, 10, 15... so it is news, not a daily list.
     streaks = []
@@ -306,9 +290,8 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
     if sample:
         streaks = sorted(streaks, reverse=True)[:3]   # sample: just show the look
     if streaks:
-        msgs.append(f"🔥 *Green streak* — {pick(TITLES['streak'], D)}\n" + "\n".join(
-            f"• *{names[k]}*: {n} interview days in a row in the green"
-            for n, k in sorted(streaks, reverse=True)))
+        msgs.append("🔥 *Green streak:* " + " · ".join(
+            f"*{names[k]}* {n} days" for n, k in sorted(streaks, reverse=True)))
     # 5. Personal best week — sent on Fridays for the week just ending.
     #    In the sample (not a Friday) it shows last week, labelled as such.
     if D.weekday() == 4 or sample:
@@ -323,14 +306,15 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
             if len(past) >= 3 and this > max(past):
                 bests.append((this, k))
         if bests:
-            fri = mon + dt.timedelta(days=4)
-            msgs.append(f"📈 *Personal best week* ¡Récord personal! ({mon.month}/{mon.day}–{fri.month}/{fri.day}, "
-                        f"your best in {RECORD_LOOKBACK} weeks)\n" + "\n".join(
-                f"• *{names[k]}*: {pct(q)}" for q, k in sorted(bests, reverse=True)))
-    if msgs:
-        i = after_xmas_index(D)
-        msgs.append(AFTER_XMAS_CLOSERS[i] if i is not None else pick(CLOSERS, D))
-    return msgs
+            msgs.append(f"📈 *Best week in {RECORD_LOOKBACK} weeks:* " + " · ".join(
+                f"*{names[k]}* {pct(q)}" for q, k in sorted(bests, reverse=True)))
+    # The everyday sign-off line is gone (Megan 12/3: bulky; the title's
+    # "¡Qué nivel!" carries Lucy's voice). Only the 2 days after Christmas
+    # keep theirs -- it's the point of those days.
+    i = after_xmas_index(D)
+    if msgs and i is not None:
+        msgs.append(AFTER_XMAS_CLOSERS[i])
+    return ["\n".join(msgs)] if msgs else []
 
 
 def sheet_reminder(data: dict, D: dt.date):
@@ -873,10 +857,12 @@ def scheduled_mode(now_ct: dt.datetime):
 def live_window(now_ct: dt.datetime) -> bool:
     """LIVE 5-star announcements (Eve 12/2): every 15-min pass, 8:15 AM to 5 PM
     CT, Mon-Fri. After 5 the wrap-up line in the evening post covers the rest."""
-    # Every 30 min, not every pass (Eve 12/2: "no van a haber tantos updates"):
-    # the agent fires at :00, :15 and :30; live runs on the :00 and :30 fires.
-    return (now_ct.weekday() < 5 and (8, 15) <= (now_ct.hour, now_ct.minute) < (17, 0)
-            and now_ct.minute % 30 < 15)
+    # Every 15 min again (Megan 12/3: "I want more real time recognition" --
+    # smaller posts closer to the moment, not a pile every half hour). The
+    # agent fires at :00 :15 :30 :45 (+ :20 for the break / ice breaker,
+    # which live skips). Starts 8:30 so the 8:15 morning post stands alone.
+    return (now_ct.weekday() < 5 and (8, 30) <= (now_ct.hour, now_ct.minute) < (17, 0)
+            and now_ct.minute % 15 < 5)
 
 
 LIVE_LINES = [
@@ -1304,7 +1290,7 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     new_m = {k: v for k, v in marks.items() if k not in seen}
     quote = next_quote(D)
     text = quote[1] if quote else EXTRA_QUOTES[
-        int(now.timestamp() // 1800) % len(EXTRA_QUOTES)][1]
+        int(now.timestamp() // 900) % len(EXTRA_QUOTES)][1]
     uf = _qual_used_file(D)
     try:
         used = json.loads(uf.read_text(encoding="utf-8"))
