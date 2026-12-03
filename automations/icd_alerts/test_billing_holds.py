@@ -180,6 +180,41 @@ class HoldsTest(unittest.TestCase):
         self.assertTrue(any("back live" in t and "Iron Sales Group" in t for t in dms))
         self.assertFalse(any("Kinetic" in t for t in dms), "no DM for ads that were closed, not paid")
 
+    def test_a_row_showing_date_serials_is_still_an_open_ad(self):
+        """12/3: the hub's tab is a values-only copy; four rows of the newest
+        block had lost their date format and showed '46362'. Hawk's one open ad
+        was one of them, so its hold closed as 'no ad open'."""
+        tab = FakeTab([["Hawk Specialized Marketing", "12/01/2026 23:47", "", "opened"],
+                       ["Titanium TX", "11/30/2026 14:12", "", "opened"]])
+        live = [["12/6/2026", "11/5/2026 9:45 AM", "", "Revolt Consulting Marketing"],
+                ["46362", "46356.55764", "", "Hawk Specialized Marketing"],        # 12/6/2026, posted 11/30 1:23 PM
+                ["46362", "46330.50694", "46358.79097", "Titanium TX"],            # closed 12/2/2026 6:59 PM
+                ["11/29/2026", "11/5/2026 9:45 AM", "46351.77986", "Hawk Specialized Marketing"]]
+        ads = BH.ads_on_accounts(FakeDash(tab, live))
+        self.assertEqual(ads["hawk specialized marketing"]["open"], 1)
+        self.assertEqual(ads["revolt consulting marketing"]["open"], 1)
+        self.assertEqual(ads["titanium tx"], {"open": 0, "closed": dt.datetime(2026, 12, 2, 18, 59)})
+        BH._save_state({"open": {"11580|Hawk Specialized Marketing": {"since": "2026-12-01T23:47"},
+                                 "11580|Titanium TX": {"since": "2026-11-30T14:12"}}})
+        faults = [_row("2026-12-03", "10:03", {"Hawk Specialized Marketing": "ok", "Titanium TX": "ok"})]
+        dms = []
+        did = BH.run(dt.date(2026, 12, 3), send=True, book=FakeBook(faults), dash=FakeDash(tab, live),
+                     dm=lambda k, t: dms.append(t), log=lambda m: None)
+        ev = {a["account"]: a for a in did}
+        self.assertEqual(ev["Hawk Specialized Marketing"]["event"], "live")
+        self.assertNotIn("NOT confirmed paid", tab.rows[1][3])
+        self.assertTrue(any("back live" in t and "Hawk" in t for t in dms))
+        self.assertEqual(ev["Titanium TX"]["event"], "closed-no-ads")
+        self.assertEqual(ev["Titanium TX"]["end"], "2026-12-02T18:59", "a close time shown as a serial still reads")
+
+    def test_a_cell_that_is_not_a_date_is_not_one(self):
+        for v in ("", "Week Ending", "60", "0", "-3", "999999", None):
+            self.assertIsNone(BH._cell_dt(v), v)
+        self.assertEqual(BH._cell_dt("12/6/2026"), dt.datetime(2026, 12, 6))
+        self.assertEqual(BH._cell_dt("46362"), dt.datetime(2026, 12, 6))
+        self.assertEqual(BH._cell_dt(46362), dt.datetime(2026, 12, 6))
+        self.assertEqual(BH._cell_dt("11/25/2026 6:57 PM"), dt.datetime(2026, 11, 25, 18, 57))
+
     def test_the_poster_calls_it_inside_a_try(self):
         src = (Path(P.__file__)).read_text()
         i = src.index("billing_holds.run(day, send=args.send)")

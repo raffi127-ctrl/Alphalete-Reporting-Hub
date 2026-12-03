@@ -69,12 +69,11 @@ def ads_on_accounts(dash) -> Optional[Dict[str, Dict]]:
     rows = []
     for r in vals:
         r = list(r) + [""] * (4 - len(r))
-        try:
-            we = dt.datetime.strptime(r[0].strip(), "%m/%d/%Y").date()
-        except ValueError:
+        we = _cell_dt(r[0])
+        if we is None:
             continue
         if r[3].strip():
-            rows.append((we, r[2].strip(), r[3].strip().lower()))
+            rows.append((we.date(), r[2].strip(), r[3].strip().lower()))
     if not rows:
         return None
     newest = max(we for we, _c, _a in rows)
@@ -86,7 +85,7 @@ def ads_on_accounts(dash) -> Optional[Dict[str, Dict]]:
         if not closed:
             rec["open"] += 1
         else:
-            d = _parse(closed)
+            d = _cell_dt(closed)
             if d and (rec["closed"] is None or d > rec["closed"]):
                 rec["closed"] = d
     return out
@@ -113,6 +112,31 @@ def _parse(ts: Optional[str]) -> Optional[dt.datetime]:
         except ValueError:
             continue
     return None
+
+
+def _cell_dt(v) -> Optional[dt.datetime]:
+    """A date cell of the live-ads tab as a datetime, however it DISPLAYS.
+    The hub's tab is a values-only copy of Carlos's tracker, so a cell that has
+    lost its date format shows the serial ('46362', '46351.77986'). On
+    2026-12-03 four rows of the newest block showed serials, the old strptime
+    skipped them, Hawk's one open ad was among them, and its hold was closed as
+    'no ad open ... billing NOT confirmed paid' with no back-live note."""
+    s = str(v if v is not None else "").strip()
+    if not s:
+        return None
+    try:
+        n = float(s)
+    except ValueError:
+        n = None
+    if n is not None:
+        if not 30000 < n < 80000:          # 1982..2119: anything else is not a date serial
+            return None
+        d = dt.datetime(1899, 12, 30) + dt.timedelta(days=n)
+        return (d + dt.timedelta(seconds=30)).replace(second=0, microsecond=0)
+    try:
+        return dt.datetime.strptime(s, "%m/%d/%Y")
+    except ValueError:
+        return _parse(s)
 
 
 def _sheet_ts(d: dt.datetime) -> str:

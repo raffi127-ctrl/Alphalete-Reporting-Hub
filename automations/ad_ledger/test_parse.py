@@ -192,6 +192,18 @@ class Score(unittest.TestCase):
 class Mirror(unittest.TestCase):
     """mirror.py's guards -- the pieces that decide what is safe to copy."""
 
+    def test_the_hub_copy_keeps_its_three_date_columns_formatted(self):
+        """12/3: four rows of the hub copy showed date serials and the billing
+        check lost Hawk's open ad. One updateCells per pass, rows 2..n, A:C."""
+        from automations.ad_ledger import mirror
+        u = mirror.date_format_request(777001, 128)["updateCells"]
+        self.assertEqual(u["range"], {"sheetId": 777001, "startRowIndex": 1, "endRowIndex": 128,
+                                      "startColumnIndex": 0, "endColumnIndex": 3})
+        self.assertEqual(len(u["rows"]), 127)
+        kinds = [c["userEnteredFormat"]["numberFormat"]["type"] for c in u["rows"][0]["values"]]
+        self.assertEqual(kinds, ["DATE", "DATE_TIME", "DATE_TIME"])
+        self.assertEqual(u["fields"], "userEnteredFormat.numberFormat", "the number format only: nothing else is touched")
+
     def test_only_carlos_rows_and_no_names_or_inbox(self):
         from automations.ad_ledger import mirror
         col_a = [["Manager"], ["Rafael Hidalgo"], ["Carlos Hidalgo"], ["Carlos Hidalgo"], ["Khalil Mansour"]]

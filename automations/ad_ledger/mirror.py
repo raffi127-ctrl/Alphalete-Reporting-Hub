@@ -88,6 +88,29 @@ def _put(ws, rows: List[List], width: int, dry: bool) -> None:
         ws.batch_clear(["A%d:%s%d" % (len(rows) + 1, _col(width), ws.row_count)])
 
 
+def date_format_request(sheet_id: int, n_rows: int) -> dict:
+    """The hub copy's Week Ending / Date Posted / Closed Date as dates, rows
+    2..n_rows. Values are written RAW, so a cell with no date format SHOWS the
+    serial, and whoever reads the copy as text (billing_holds.ads_on_accounts,
+    octo_report) loses the row: 2026-12-03, four rows of the newest block.
+    updateCells on purpose -- that day repeatCell (and gspread's ws.format)
+    answered OK and left those cells unformatted."""
+    day = {"userEnteredFormat": {"numberFormat": {"type": "DATE", "pattern": "m/d/yyyy"}}}
+    stamp = {"userEnteredFormat": {"numberFormat": {"type": "DATE_TIME", "pattern": "m/d/yyyy h:mm am/pm"}}}
+    return {"updateCells": {
+        "range": {"sheetId": sheet_id, "startRowIndex": 1, "endRowIndex": max(2, n_rows),
+                  "startColumnIndex": 0, "endColumnIndex": 3},
+        "rows": [{"values": [day, stamp, stamp]} for _ in range(max(1, n_rows - 1))],
+        "fields": "userEnteredFormat.numberFormat"}}
+
+
+def _date_formats(book, ws, n_rows: int) -> None:
+    try:
+        book.batch_update({"requests": [date_format_request(ws.id, n_rows)]})
+    except Exception as e:  # noqa: BLE001 -- the values went; the readers also take serials
+        _log("tracker: date formats not set on the hub copy (%s)" % type(e).__name__)
+
+
 def carlos_rows(col_a: List[List], block: List[List], first_row: int) -> List[List]:
     """Carlos's rows out of a block of 'Ad Sales Data' that starts at sheet
     row `first_row`, private columns blanked."""
@@ -163,12 +186,16 @@ def run(dry: bool = False, home: str = "") -> int:
         # the typed columns are what since_live / billing_holds read: send those,
         # and leave the hub's computed columns as the last good copy left them
         if not dry:
-            hub.worksheet(TRACKER_TAB).update(range_name="A1", values=[r[:9] for r in _pad(t, 9)],
-                                              value_input_option="RAW")
+            hw = hub.worksheet(TRACKER_TAB)
+            hw.update(range_name="A1", values=[r[:9] for r in _pad(t, 9)], value_input_option="RAW")
+            _date_formats(hub, hw, len(t))
         _log("tracker: %d rows -> hub, columns A-I only (computed columns still loading)%s" % (
             len(t) - 1, " (dry run)" if dry else ""))
         return 0
-    _put(hub.worksheet(TRACKER_TAB), _pad(t, TRACKER_COLS), TRACKER_COLS, dry)
+    hw = hub.worksheet(TRACKER_TAB)
+    _put(hw, _pad(t, TRACKER_COLS), TRACKER_COLS, dry)
+    if not dry:
+        _date_formats(hub, hw, len(t))
     _log("tracker: %d rows -> hub%s" % (len(t) - 1, " (dry run)" if dry else ""))
     return 0
 
