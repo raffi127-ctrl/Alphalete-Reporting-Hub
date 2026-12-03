@@ -32,6 +32,19 @@ class WeekUrl(unittest.TestCase):
         self.assertIn("2026-12-05,2026-11-28", run.orderlog_url(today))
 
 
+class ProgramStartWindow(unittest.TestCase):
+    def test_window_runs_from_program_start_to_yesterday(self):
+        first, end = run.window(dt.date(2027, 2, 10))
+        self.assertEqual(first, run.PROGRAM_START)
+        self.assertEqual(end, dt.date(2027, 2, 9))
+
+    def test_weeks_reach_back_to_first_sale_week(self):
+        weeks = run.sale_weeks(dt.date(2027, 2, 10))
+        self.assertIn(dt.date(2026, 11, 21), weeks)
+        self.assertIn(dt.date(2026, 11, 14), weeks)
+        self.assertEqual(min(weeks), dt.date(2026, 11, 14))
+
+
 class EmptyWeek(unittest.TestCase):
     def test_week_without_data_dictionary_is_none_not_a_crash(self):
         from unittest import mock

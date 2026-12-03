@@ -95,17 +95,20 @@ def _print_filters(obj, depth: int = 0) -> None:
             _print_filters(v, depth + 1)
 
 
-# Same window as the AT&T log (uploaded.order_log START_DATE/END_DATE): from
-# the same day last month through YESTERDAY, by sale date (Eve 2026-11-25).
+# Window: from the START OF THE SPECTRUM PROGRAM through YESTERDAY, by sale
+# date. Was AT&T's "same day last month -> yesterday" (Eve 2026-11-25); Raf
+# 2026-12-03 (payroll): "show all activations from the beginning of the
+# program". First Sale Week with lines = 11/21 (11/14 came back empty), so the
+# start sits on the Sunday of the 11/14 week to be safe. The per-week fallback
+# in pull() keeps working as the list of weeks grows.
+PROGRAM_START = dt.date(2026, 11, 8)
 # The dashboard opens on
 # the current Sale Week only; a URL filter widens it. Sale Week = the Saturday
 # that closes a Sun-Sat week, and ONLY yyyy-mm-dd works in the URL (probe
 # --weeks: m/d/yyyy and mm/dd/yyyy came back with this week only).
 def window(today: dt.date) -> "tuple[dt.date, dt.date]":
-    """(first, last) sale date kept — AT&T's 'last month -> yesterday'."""
-    from dateutil.relativedelta import relativedelta
-    end = today - dt.timedelta(days=1)
-    return end - relativedelta(months=1), end
+    """(first, last) sale date kept — program start -> yesterday."""
+    return PROGRAM_START, today - dt.timedelta(days=1)
 
 
 def sale_weeks(today: dt.date) -> "list[dt.date]":
