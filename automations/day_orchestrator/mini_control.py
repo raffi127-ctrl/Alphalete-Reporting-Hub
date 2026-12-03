@@ -3975,6 +3975,11 @@ def _action_focus_dm_check(args: str) -> tuple[bool, str]:
                 when = dt.datetime.fromtimestamp(float(m["ts"])).strftime("%H:%M")
                 out.append(f"  {cs}: SENT at {when} ({len(m.get('files') or [])} "
                            f"image(s)){' ×' + str(len(hits)) if len(hits) > 1 else ''}")
+                if len(hits) > 1:
+                    # a repeat send: name the room + every copy's ts, so the
+                    # extra one can go with `slack_delete <ch> <ts>` (12/03)
+                    out.append(f"    ch={ch} ts=" + ",".join(
+                        h["ts"] for h in reversed(hits)))
             else:
                 out.append(f"  {cs}: NOT SENT ({len(msgs)} other msg(s) that day)")
         except Exception as e:  # noqa: BLE001
