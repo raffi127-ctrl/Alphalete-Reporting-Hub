@@ -99,6 +99,16 @@ class Text(unittest.TestCase):
         self.assertIn("WE 12.6", coverage.week_title(DAY))
         self.assertIn("WE 12.6", coverage.week_title(dt.date(2026, 12, 6)))
 
+    def test_own_recording_listed_not_checked(self):
+        t = coverage.day_text(DAY, [], [])
+        self.assertIn("record on their own, not on Fathom): Jairo Ruiz", t)
+
+    def test_opening_post_tags_camila_and_perla_once(self):
+        txt = coverage.opening_text(DAY)
+        self.assertTrue(txt.startswith(coverage.week_title(DAY)))
+        self.assertEqual(txt.count("<@U07FWSYP3NV>"), 1)
+        self.assertEqual(txt.count("<@U07R68ZGHT6>"), 1)
+
     def test_edit_drops_an_office_no_longer_audited(self):
         # Eve 12/3: Tre was on the 12/2 post after ARS stopped recruiting for him
         t = (":calendar: *Wednesday 12/2*\n\n:red_circle: *Nothing recorded*\n"

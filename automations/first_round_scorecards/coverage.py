@@ -73,6 +73,13 @@ OWNER_OFFICES: Dict[str, List[str]] = {
 }
 # Two spellings of one owner in ZOOMS INFO -> one line
 ALIASES = {"Geoge Delgado": "George Delgado"}
+# Owners whose 1st rounds are recorded outside Fathom (Camila 12/3: Jairo's
+# "graban por su cuenta" -> Drive). Listed as not checked instead of red,
+# until their Drive folder is shared and read.
+OWN_RECORDING = {"Jairo Ruiz"}
+# Tagged once, on the post that opens each week's thread (Eve, 2026-12-03):
+# Camila Hornos Kraschinsky, Perla Falabella (resources/owner-slack-ids.md)
+TAG_ON_OPEN = ("U07FWSYP3NV", "U07R68ZGHT6")
 
 
 def _fold(s: str) -> str:
@@ -140,7 +147,7 @@ def check(day: dt.date, bookings: List[Dict], recordings: List[Tuple[str, dt.dat
     merged: Dict[str, Dict[str, object]] = {}
     from automations.first_round_scorecards import checker
     for o, info in owners.items():
-        if o in checker.NOT_AUDITED:
+        if o in checker.NOT_AUDITED or o in OWN_RECORDING:
             continue
         m = merged.setdefault(ALIASES.get(o, o), {"zooms": [], "am": False, "pm": False})
         m["am"], m["pm"] = m["am"] or info["am"], m["pm"] or info["pm"]
@@ -312,6 +319,8 @@ def day_text(day: dt.date, lines: List[Dict], unchecked: Iterable[str] = ()) -> 
     unchecked = list(unchecked)
     if unchecked:
         out.append(f"_Not checked (no AppStream calendar on file): {', '.join(unchecked)}_")
+    if OWN_RECORDING:
+        out.append(f"_Not checked (record on their own, not on Fathom): {', '.join(sorted(OWN_RECORDING))}_")
     return "\n".join(out)
 
 
@@ -401,6 +410,11 @@ def _pin(cl, ts: str, add: bool) -> None:
             print(f"pin {'add' if add else 'remove'} failed: {str(exc).splitlines()[0][:160]}")
 
 
+def opening_text(day: dt.date) -> str:
+    """The post that opens the week's thread: title + one tag for the girls."""
+    return week_title(day) + "\n" + " ".join(f"<@{u}>" for u in TAG_ON_OPEN)
+
+
 def _week_thread(cl, day: dt.date) -> str:
     """This week's thread, opened (and pinned, last week's unpinned) once."""
     monday = (day - dt.timedelta(days=day.weekday())).isoformat()
@@ -408,7 +422,7 @@ def _week_thread(cl, day: dt.date) -> str:
     threads = st.setdefault("threads", {})
     if monday in threads:
         return threads[monday]
-    ts = cl.chat_postMessage(channel=CHANNEL_ID, text=week_title(day), unfurl_links=False)["ts"]
+    ts = cl.chat_postMessage(channel=CHANNEL_ID, text=opening_text(day), unfurl_links=False)["ts"]
     for k, old in threads.items():
         _pin(cl, old, add=False)
     _pin(cl, ts, add=True)
@@ -506,7 +520,8 @@ def edit_posted(day: dt.date, apply: bool) -> int:
     if not thread:
         title = week_title(day)
         for m in cl.conversations_history(channel=CHANNEL_ID, limit=200)["messages"]:
-            if (m.get("text") or "").strip() == title:
+            # first line: the opening post also carries the girls' tag
+            if (m.get("text") or "").strip().split("\n")[0] == title:
                 thread = m["ts"]
                 break
     if not thread:

@@ -48,7 +48,8 @@ _NO_OFFICE = {"", "LOST"}
 # Offices whose 1st rounds aren't audited on purpose: never flagged.
 # Joshua interviews on his own Zoom (Camila 10/21: not needed).
 # Tre: Camila's ARS team no longer does his recruiting (Eve 2026-12-03).
-NOT_AUDITED = {"Joshua Ghorbani", "Tre Mitchell"}
+# Mercy Ohiokhai: no longer with us (Camila, 2026-12-03)
+NOT_AUDITED = {"Joshua Ghorbani", "Tre Mitchell", "Mercy Ohiokhai"}
 # Offices whose Zoom is set up before they start interviewing: not 'quiet'
 # before this day, and the 2-weekday window counts from it. Camila 10/29:
 # Hasan launches 11/3, ZOOM 11 records nothing until then.
