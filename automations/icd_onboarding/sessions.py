@@ -175,9 +175,49 @@ def appstream_anywhere(office_key: str = "", *, log=print):
     key = (office_key or "").strip().lower()
     held = _HELD.get(key)
     if held is not None and "app" in held:
-        # Borrowed from the pass that holds it (`hold_appstream`).
-        yield held["app"]
-        return
+        # Borrowed from the pass that holds it (`hold_appstream`) -- BUT ONLY
+        # IF IT IS STILL USABLE.
+        #
+        # A held session that has already died was handed to the next step
+        # regardless, which is why these two always failed as a PAIR and the
+        # second one failed instantly: the seed's page went, and the no-shows
+        # walk then borrowed that same dead page and reported the same
+        # sentence about it (Raf's box, 2026-12-03). One broken step was
+        # quietly making the next one broken too, and the shared session --
+        # which exists to save a browser open -- was the thing doing it.
+        #
+        # ONE STEP NEVER COSTS THE OTHERS is the rule `run_once` already keeps
+        # for exceptions; this is the same rule for the session they share.
+        app = held["app"]
+        # ONLY AN EXPLICIT "YES, CLOSED" COUNTS. Written as
+        # `not app.page.is_closed()` this threw away a perfectly good session
+        # whenever that call answered with anything other than a bool, and the
+        # two tests that pin the sharing caught it at once: a shared browser
+        # was being reopened for every step, which is the cost `hold_appstream`
+        # exists to avoid. Borrowing is the default and dead has to be proven.
+        try:
+            usable = app.page.is_closed() is not True
+        except AttributeError:
+            # NOT A PAGE WE CAN ASK ABOUT, which is not evidence of death --
+            # a session object that does not expose one is a different kind
+            # of thing, not a broken one. Borrowing stays the default.
+            usable = True
+        except Exception:       # noqa: BLE001 -- asking FAILED: the target is gone
+            usable = False
+        if usable:
+            yield app
+            return
+        log("  the held ApplicantStream session is no longer usable -- "
+            "opening a fresh one for this step")
+        close = held.pop("close", None)
+        held.pop("app", None)
+        if close:
+            try:
+                close()
+            except Exception as e:      # noqa: BLE001 -- it is already gone
+                log("  (the dead session would not close: %s)"
+                    % type(e).__name__)
+        # and fall through to open one, which re-fills `held` below
 
     if F.on_office_machine(office_key):
         from automations.icd_onboarding.eco_steps import appstream_here
