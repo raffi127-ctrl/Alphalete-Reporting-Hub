@@ -492,11 +492,22 @@ def fetch_week(week_label="7.19.26", page=None, verbose=True,
             # single file node named `<date>~<office>~Commissions.xlsx`; the
             # download only fires on THAT. Drill to the first node whose name has
             # a file extension before waiting for the download.
+            # Raf's login (12/03) shows one folder MORE — the week again, then
+            # the office, then the file — so keep drilling (up to 3 folders)
+            # until a file node shows up instead of stopping one level short.
             if not re.search(r"\.\w{2,5}$", name):
-                node.click()
-                page.wait_for_timeout(3500)
-                leaf = next(((el, t) for el, t in _items()
-                             if re.search(r"\.\w{2,5}$", t)), None)
+                leaf = None
+                for _depth in range(3):
+                    node.click()
+                    page.wait_for_timeout(3500)
+                    now = _items()
+                    leaf = next(((el, t) for el, t in now
+                                 if re.search(r"\.\w{2,5}$", t)), None)
+                    if leaf is not None or not now:
+                        break
+                    node, folder = now[0]
+                    if office == want:
+                        office = folder    # name the office, not the date
                 if leaf is None:
                     rows.append(["NO FILE NODE", name,
                                  "; ".join(t for _, t in _items())[:300] or "(empty)"])
