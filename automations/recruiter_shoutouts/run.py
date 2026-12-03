@@ -529,6 +529,9 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
 # output/recruiter_shoutouts/PAUSED stops both.
 STATE = ROOT / "output" / "recruiter_shoutouts"
 PAUSED = STATE / "PAUSED"
+# Recruiters' birthdays (automations/recruiter_birthdays) ride on the morning pass.
+# ON since 12/3 (Eve: "si, prendelo").
+BIRTHDAYS_ON = True
 
 
 def scheduled_mode(now_ct: dt.datetime):
@@ -927,6 +930,12 @@ def run_scheduled(channel: str) -> None:
     D = now.date()
     mode = scheduled_mode(now)
     data = None
+    if mode == "morning" and BIRTHDAYS_ON:
+        try:                                    # Camila 12/3: recruiters' birthdays (PTO web)
+            from automations.recruiter_birthdays.run import post_today
+            post_today(D, channel)
+        except Exception as e:                  # never let a birthday break the shoutouts
+            print(f"[{now:%H:%M} CT] birthdays failed: {e}")
     if mode:
         flag = STATE / f"sent-{mode}-{D.isoformat()}"
         if flag.exists():
