@@ -88,3 +88,37 @@ class ShoutoutsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MorningVariantsTest(unittest.TestCase):
+    def test_every_morning_is_caught_by_already_posted(self):
+        import datetime as _dt
+        import re as _re
+        from automations.recruiter_shoutouts import run as r
+        pat = _re.compile(r.MARK["morning"], _re.I)
+        for line in r.MORNING_ALL_IN_ONE + r.FRIDAY_MORNING:
+            self.assertTrue(pat.search(line), line)
+        for i in range(30):
+            d = _dt.date(2026, 12, 1) + _dt.timedelta(days=i)
+            if d.weekday() < 5:
+                self.assertTrue(pat.search(r.morning_message(d)), d)
+        self.assertIn(r.morning_message(_dt.date(2026, 12, 4)), r.FRIDAY_MORNING)
+
+
+class QuoteWeeklyTest(unittest.TestCase):
+    def test_each_quote_once_a_week(self):
+        import datetime as _dt
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from automations.recruiter_shoutouts import run as r
+        with tempfile.TemporaryDirectory() as t:
+            rav, puc = Path(t) / "r", Path(t) / "p"
+            with mock.patch.object(r, "RAVIOLES_DONE", rav), mock.patch.object(r, "PUCHERO_DONE", puc):
+                D = _dt.date(2026, 12, 3)
+                self.assertEqual(r.next_quote(D)[1], r.RAVIOLES)
+                rav.write_text(r._week_key(D), encoding="utf-8")
+                self.assertEqual(r.next_quote(D)[1], r.PUCHERO)
+                puc.write_text(r._week_key(D), encoding="utf-8")
+                self.assertIsNone(r.next_quote(D))
+                self.assertEqual(r.next_quote(D + _dt.timedelta(days=7))[1], r.RAVIOLES)

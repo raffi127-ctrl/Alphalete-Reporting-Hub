@@ -359,15 +359,44 @@ MORNING = [
     "☀️ ¡Buenos días, team! Let's rock today's interviews! 🎤",
     "☀️ New day, new candidates — ¡vamos con todo! 💪",
     "☀️ ¡Arriba, equipo! Let's find some stars today ⭐",
-    "☀️ Coffee ready? ☕ ¡A romperla! Let's make today's interviews count 🚀",
+    "☀️ Coffee ready? ☕ Let's make today's interviews count 🚀",
     "☀️ ¡Buenos días! Every interview is a chance to find the next top rep 💼",
     "☀️ Good morning, ¡cracks! Let's make today a green day 🟢",
     "☀️ ¡Vamos, team! Bring your best energy to every call today 🔥",
+    "☀️ ¡Buen día, team! Respiren hondo, agarren el cafecito y let's have a good one ☕",
+    "🌤️ ¡Buen día, equipo! Tranqui, sin apuro — one interview at a time 😊",
+    "☀️ ¡Hola, equipo! Ojalá hayan descansado — hoy va a ser un lindo día 💜",
+    "🌻 ¡Buen día! Arrancamos con buena onda y lindas charlas hoy ✨",
+    "☀️ ¡Buen día! Pongan musiquita, pónganse cómodos and let's meet some great people today 🎶",
+    "🌞 ¡Buenos días, team! Disfruten las entrevistas de hoy — enjoy every conversation 😊",
 ]
 RECORDING_LINES = [
     "🎥 Friendly reminder: record every 1st round interview and upload it, ¡no te olvides!",
     "🎥 Don't forget to record and upload your interviews — ¡gracias, team!",
     "🎥 Record every interview today, ¡porfa! It helps us coach and celebrate your best calls.",
+    "🎥 Recordatorio cortito: no se olviden de grabar antes de cada entrevista, ¡gracias!",
+    "🎥 Cámaras listas y a grabar — no se olviden de grabar hoy, ¡porfa! 🙏",
+    "🎥 Record every interview today y súbanlas cuando terminen 😊",
+]
+# Eve 12/3: all-in-one mornings (greeting + recording in one line), mixed into
+# the rotation. Every line MUST say "no se olviden de grabar" or "Don't forget
+# to record": that's how already_posted() (MARK) knows the morning went out.
+MORNING_ALL_IN_ONE = [
+    "🧉 Mientras se preparan un mate, no se olviden de grabar — get those cameras ready! "
+    "¡Buena jornada, team!",
+    "☕ ¡Energícense con un buen café! And don't forget to record 🎥 "
+    "¡Buena jornada, team!",
+    "💪 ¡Vamos, equipo! Go get 'em — no se olviden de grabar cada entrevista 🎥",
+    "🌟 You've got this! ¡Confíen en ustedes! Y no se olviden de grabar cada entrevista 🎥",
+    "🚀 ¡Arrancamos! Camera ready, smile ready — no se olviden de grabar 🎥",
+    "☀️ ¡Buenos días, cracks! Go crush it today — and don't forget to record 🎥",
+]
+# Fridays only (Eve 12/3).
+FRIDAY_MORNING = [
+    "🎉 TGIF, team! ¡Rómpanla hoy que el finde se descansa! No se olviden de grabar 🎥",
+    "🙌 ¡Viernes! Last push of the week — finish strong. Don't forget to record 🎥 "
+    "¡Buena jornada!",
+    "😎 TGIF! ¡Un último esfuerzo y a disfrutar el finde! No se olviden de grabar 🎥",
 ]
 SHEET_REMINDERS = [
     "⏰ Quick reminder: close your ARS sheet every day by 5 PM CT — result on every interview "
@@ -391,7 +420,13 @@ def pick(pool: list, D: dt.date, salt: int = 0) -> str:
 
 
 def morning_message(D: dt.date) -> str:
-    """Mon-Fri morning, before interviews start: pep talk + recording reminder."""
+    """Mon-Fri morning, before interviews start: pep talk + recording reminder.
+    Fridays: a TGIF line. Other days alternate the classic two-liner with an
+    all-in-one line (greeting + recording together) -- Eve 12/3."""
+    if D.weekday() == 4:
+        return pick(FRIDAY_MORNING, D)
+    if D.toordinal() % 2:
+        return pick(MORNING_ALL_IN_ONE, D)
     return pick(MORNING, D) + "\n" + pick(RECORDING_LINES, D, 1)
 
 
@@ -414,7 +449,7 @@ def _ct_now() -> dt.datetime:
 
 
 TAG = "<!channel>"          # Camila 12/2: tag the channel so everyone gets notified
-MARK = {"morning": "Friendly reminder|Don't forget to record|Record every interview",
+MARK = {"morning": "Friendly reminder|Don't forget to record|Record every interview|no se olviden de grabar",
         "recording": "Friendly reminder|Don't forget to record|Record every interview",
         "evening": "qualified retention in the green|showed up retention —"}
 
@@ -431,7 +466,7 @@ def already_posted(cl, channel: str, mode: str, D: dt.date) -> bool:
         print(f"  (could not read channel history: {exc}; posting anyway)")
         return False
     me = cl.auth_test()["user_id"]
-    pat = re.compile(MARK[mode])
+    pat = re.compile(MARK[mode], re.I)
     for m in hist.get("messages", []):
         if m.get("user") == me and pat.search(m.get("text", "")):
             return True
@@ -525,12 +560,41 @@ def five_star_keys(rows, D: dt.date) -> dict:
 
 # Eve 12/2: the movie quote goes out ONCE, the first time 2+ recruiters land in
 # the same pass -- a test to see how the team takes it. This file on the Lucy
-# marks it as used; delete it to allow one more.
+# holds the ISO week it last went out (max once a week each, Eve 12/3).
 RAVIOLES_DONE = STATE / "ravioles-posted"
 RAVIOLES = "🍝 Yo hago ravioles, ella hace ravioles 😂"
+# Eve 12/3: a second one, same rule (once, the NEXT time 2+ land together
+# after the ravioles one was used). Its own mark file.
+PUCHERO_DONE = STATE / "puchero-posted"
+PUCHERO = "¡Qué increíble! Yo hago puchero, ella hace puchero 🍲"
+# Eve 12/3: NOT specials -- these rotate freely (no weekly cap). They close a
+# 2+ recruiter message whenever no special is left this week.
+EXTRA_QUOTES = [
+    ("roll", "😎 See? That's just the way we roll!"),
+    ("golazo", "⚽ ¡Golazo de mitad de cancha!"),
+    ("messi", "🐐 Messi estaría orgulloso"),
+    ("park", "⚾ Knocked it out of the park!"),
+]
 
 
-def live_message(new: dict, D: dt.date, ravioles: bool = False):
+def _week_key(D: dt.date) -> str:
+    y, w, _ = D.isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def next_quote(D: dt.date):
+    """Eve 12/3: the quotes are part of the regular lines now, but each one
+    at most ONCE A WEEK. Its mark file holds the week it last went out.
+    Returns (mark file, quote) for the first one not used this week, or None."""
+    wk = _week_key(D)
+    for done, quote in ((RAVIOLES_DONE, RAVIOLES), (PUCHERO_DONE, PUCHERO)):
+        used = done.read_text(encoding="utf-8").strip() if done.exists() else ""
+        if used != wk:
+            return done, quote
+    return None
+
+
+def live_message(new: dict, D: dt.date, ravioles=False):
     """ONE message for everything new in this pass: a line per recruiter
     (x2 when they found two). None when nothing is new. ravioles=True adds the
     movie quote when 2+ recruiters are in the message."""
@@ -545,7 +609,7 @@ def live_message(new: dict, D: dt.date, ravioles: bool = False):
             line += f" (×{n})" if f"{n} five-star" not in line else ""
         lines.append(line)
     if ravioles and len(per) > 1:
-        lines.append(RAVIOLES)
+        lines.append(ravioles if isinstance(ravioles, str) else RAVIOLES)
     return "\n".join(lines)
 
 
@@ -568,14 +632,17 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     else:
         seen = set(json.loads(f.read_text(encoding="utf-8")))
     new = {k: v for k, v in found.items() if k not in seen}
-    msg = live_message(new, D, ravioles=not RAVIOLES_DONE.exists())
+    quote = next_quote(D)
+    text = quote[1] if quote else EXTRA_QUOTES[
+        int(now.timestamp() // 1800) % len(EXTRA_QUOTES)][1]
+    msg = live_message(new, D, ravioles=text)
     if msg:
         from automations.shared.slack_metrics_post import _client
         # Eve 12/2: the live 5-star posts tag the channel too
         _client().chat_postMessage(channel=channel, text=f"{TAG} {msg}")
         print(f"[{now:%H:%M} CT] live: posted {len(new)} new 5-star")
-        if RAVIOLES in msg:
-            RAVIOLES_DONE.write_text(now.isoformat(), encoding="utf-8")
+        if quote and quote[1] in msg:
+            quote[0].write_text(_week_key(D), encoding="utf-8")
     else:
         print(f"[{now:%H:%M} CT] live: nothing new")
     f.write_text(json.dumps(sorted(seen | set(found))), encoding="utf-8")
