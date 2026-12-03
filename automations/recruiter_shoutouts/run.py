@@ -32,6 +32,7 @@ import argparse
 import collections
 import datetime as dt
 import json
+import re
 import sys
 import unicodedata
 from pathlib import Path
@@ -895,6 +896,7 @@ LIVE_LINES = [
     "🌠 ¡Barrilete cósmico! *{who}* just found a 5-star candidate ⭐",
     "⭐ *{who}* just interviewed a 5-star candidate — solo te falta cerrar el estadio, los genios hacen eso 🏟️",
     "⭐ *{who}* is THE ONE! Just interviewed a 5-star candidate 🙌",
+    "⭐ *{who}* just found a 5-star candidate. {El} que puede, puede; {el} que no, critica 👑",   # Eve 12/3
 ]
 
 
@@ -924,6 +926,7 @@ EXTRA_QUOTES = [
     ("golazo", "⚽ ¡Golazo de mitad de cancha!"),
     ("messi", "🐐 Messi estaría orgulloso"),
     ("park", "⚾ Knocked it out of the park!"),
+    ("scaloneta", "🇦🇷 ¡Pero la Scaloneta un poroto, mirá!"),     # Eve 12/3
 ]
 
 
@@ -969,6 +972,8 @@ QUAL_LINES = [
     "🔝 *{n} qualified* for *{who}* — ¡qué nivel!",
     "🏆 *{who}*: *{n} qualified* today, ¡de otro planeta! 🪐",
     "🧉 *{who}* ya va *{n} qualified*… ¡y sin despeinarse!",
+    # Eve 12/3: {el} = el/la by SLAY_MEN
+    "👑 *{who}*: *{n} qualified* today. {El} que puede, puede; {el} que no, critica",
 ]
 # The SLAY line's emoji (Eve 12/3): 💅 for everyone, 🤠 for the two men on
 # the team (Eve: "solo dos, Camilo Ovalle y Gonzalo"). Matched on the first name
@@ -979,6 +984,12 @@ SLAY_MEN = {"camilo", "gonzalo"}
 def slay_emoji(who: str) -> str:
     first = (who or "").strip().split(" ")[0].lower().strip(".")
     return "🤠" if first in SLAY_MEN else "💅"
+
+
+def article(who: str) -> str:
+    """el / la for the recruiter (Eve 12/3: the men are SLAY_MEN)."""
+    first = (who or "").strip().split(" ")[0].lower().strip(".")
+    return "el" if first in SLAY_MEN else "la"
 
 
 def qual_line(who: str, n: int, D: dt.date, salt: int, used: dict = None) -> str:
@@ -1002,7 +1013,8 @@ def qual_line(who: str, n: int, D: dt.date, salt: int, used: dict = None) -> str
         used["days"][D.isoformat()].append(line)
     else:
         line = order[0]
-    return line.format(who=who, n=n, slay=slay_emoji(who))
+    el = article(who)
+    return line.format(who=who, n=n, slay=slay_emoji(who), el=el, El=el.capitalize())
 
 
 def _qual_used_file(D: dt.date):
@@ -1061,22 +1073,110 @@ def milestone_keys(rows, D: dt.date) -> dict:
     return out
 
 
-def milestone_message(new: dict, D: dt.date, used: dict = None):
+# Eve 12/3: when 2+ recruiters hit the SAME count in one pass they share ONE
+# line and ONE closer at the end ("*A*, *B* y *C*: *5 qualified* today — ...").
+# Emoji first, then the closer text. Never repeated in a day, like qual_line.
+QUAL_GROUP_TAILS = [
+    ("🔥", "¡imparables!"),
+    ("🕺", "¡Qué cancheeer!"),
+    ("🌠", "¡barrilete cósmico!"),
+    ("🏟️", "tienen que cerrar el estadio, solo los genios hacen eso"),
+    ("🪢", "la tienen atada"),
+    ("🦁", "you roar!"),
+    ("🎯", "no fallan"),
+    ("⚡", "en modo turbo"),
+    ("🔝", "¡qué nivel!"),
+    ("🪐", "¡de otro planeta!"),
+    ("🧉", "¡y sin despeinarse!"),
+    ("👏", "¡bien ahí!"),
+    ("💪", "¡eso es!"),
+    ("✨", "sharp!!"),
+]
+
+
+def qual_group_line(names: list, n: int, D: dt.date, salt: int, used: dict = None) -> str:
+    start = (D.toordinal() + salt) % len(QUAL_GROUP_TAILS)
+    order = QUAL_GROUP_TAILS[start:] + QUAL_GROUP_TAILS[:start]
+    if used is not None:
+        key = lambda t: "group|" + t[1]
+        today = set(used.setdefault("days", {}).setdefault(D.isoformat(), []))
+        counts = used.setdefault("counts", {})
+        # also skip a tail whose emoji a single line already used today
+        # (e.g. 🌠 barrilete cósmico), so the same joke never shows twice
+        fresh = [t for t in order if key(t) not in today
+                 and not any(t[0] in l for l in today)] or order
+        tail = min(fresh, key=lambda t: counts.get(key(t), 0))
+        counts[key(tail)] = counts.get(key(tail), 0) + 1
+        used["days"][D.isoformat()].append(key(tail))
+    else:
+        tail = order[0]
+    return f"{tail[0]} {join_names(names)}: *{n} qualified* today — {tail[1]}"
+
+
+# Eve 12/3: muletillas only land when 1-2 people are announced. With MANY
+# (BUSY_LINES+ qualified lines in one pass) the lines go plain and ONE
+# general closer ends the block. Never the same closer twice in a day.
+BUSY_LINES = 3
+BUSY_CLOSERS = [
+    "🇦🇷 ¡Pero la Scaloneta un poroto, mirá!",
+    "🙌 ¡Qué equipazo, vamos!",
+    "😎 See? That's just the way we roll!",
+    "🔥 ¡Están on fire!",
+    "🚀 ¡Imparables, sigan así!",
+    "⚽ ¡Golazo de mitad de cancha!",
+]
+
+
+def busy_closer(D: dt.date, used: dict = None, avoid: str = "") -> str:
+    start = D.toordinal() % len(BUSY_CLOSERS)
+    order = [c for c in BUSY_CLOSERS[start:] + BUSY_CLOSERS[:start] if c != avoid]
+    if used is None:
+        return order[0]
+    today = used.setdefault("days", {}).setdefault(D.isoformat(), [])
+    counts = used.setdefault("counts", {})
+    fresh = [c for c in order if "busy|" + c not in today] or order
+    c = min(fresh, key=lambda c: counts.get("busy|" + c, 0))
+    counts["busy|" + c] = counts.get("busy|" + c, 0) + 1
+    today.append("busy|" + c)
+    return c
+
+
+def milestone_message(new: dict, D: dt.date, used: dict = None, avoid: str = ""):
     """ONE message for the milestones new in this pass: per recruiter only the
-    highest new step (someone jumping 5 -> 10 between passes gets "10"), team
-    line last. None when nothing is new."""
+    highest new step (someone jumping 5 -> 10 between passes gets "10"),
+    recruiters on the same step grouped in one line (Eve 12/3), team line
+    last. Busy pass (BUSY_LINES+ lines): plain lines + one general closer.
+    None when nothing is new."""
     best, team = {}, 0
     for kind, who, n in new.values():
         if kind == "team":
             team = max(team, n)
         else:
             best[who] = max(best.get(who, 0), n)
-    lines = [(f"*{w}* ya tiene *3 qualified* today. {THIRD_STAR}" if n == 3
-              else qual_line(w, n, D, i + n // 5, used))
-             for i, (w, n) in enumerate(sorted(best.items(), key=lambda x: (-x[1], x[0])))]
+    groups = collections.defaultdict(list)
+    for w, n in best.items():
+        groups[n].append(w)
+    steps = sorted(groups, reverse=True)
+    busy = len(steps) >= BUSY_LINES
+    lines = []
+    for i, n in enumerate(steps):
+        names = sorted(groups[n])
+        if n == 3:
+            lines.append(f"{join_names(names)} ya {'tiene' if len(names) == 1 else 'tienen'} "
+                         f"*3 qualified* today. {THIRD_STAR}")
+        elif busy:
+            lines.append(f"{join_names(names)}: {n} qualified today")
+        elif len(names) == 1:
+            lines.append(qual_line(names[0], n, D, i + n // 5, used))
+        else:
+            lines.append(qual_group_line(names, n, D, i + n // 5, used))
+    # Eve 12/3: the team line already closes the post -- no second closer
+    # (and no "team" twice in a row)
+    if busy and not team:
+        lines.append(busy_closer(D, used, avoid))   # never the 5-star closer again
     if team:
         lines.append(pick(TEAM_LINES[team], D, 0))
-    return "\n".join(lines) or None
+    return "\n".join(tidy(l) for l in lines) or None
 
 
 # Eve 12/3: the pass where someone goes from 2 to 3 five-star candidates today.
@@ -1096,25 +1196,67 @@ def third_due(D: dt.date) -> bool:
     return workday_number(D) - workday_number(last) >= THIRD_EVERY
 
 
+def _is_emoji_token(tok: str) -> bool:
+    return bool(tok) and not any(ch.isalnum() or ch in "*¡¿@<" for ch in tok)
+
+
+def tidy(line: str) -> str:
+    """Eve 12/3 (look of #alphalete-sales): no emoji at the START of a line --
+    it moves to the end, unless the line already ends in one -- and only the
+    names stay bold ('*10 qualified*' -> '10 qualified')."""
+    line = re.sub(r"\*(\d+(?: five-star)? qualified)\*", r"\1", line)
+    line = re.sub(r"\*(\d+)\*", r"\1", line).replace("*TEAM:*", "Team:")
+    head, _, rest = line.partition(" ")
+    if _is_emoji_token(head) and rest:
+        line = rest
+        if not _is_emoji_token(line.rsplit(" ", 1)[-1]):
+            line = f"{line} {head}"
+    return line
+
+
+def join_names(names) -> str:
+    """'*A*', '*A* y *B*', '*A*, *B* y *C*' -- 'e' before an i-sound (Isabella)."""
+    names = [f"*{n}*" for n in names]
+    if len(names) < 2:
+        return "".join(names)
+    last = names[-1].strip("*").lower()
+    y = "e" if (last.startswith("i") or last.startswith("hi")) and not last.startswith("hie") else "y"
+    return f"{', '.join(names[:-1])} {y} {names[-1]}"
+
+
 def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()):
-    """ONE message for everything new in this pass: a line per recruiter
-    (x2 when they found two). None when nothing is new. ravioles=True adds the
-    movie quote when 2+ recruiters are in the message."""
+    """ONE message for everything new in this pass. None when nothing is new.
+    Eve 12/3: one recruiter alone -> her own line (LIVE_LINES); 2+ with the
+    same count -> ONE line naming them all and ONE closer at the end
+    (the ravioles/quote passed in `ravioles`), not a muletilla each --
+    otherwise the post gets long and burns every line at once."""
     if not new:
         return None
     per = collections.Counter(new.values())
-    lines = []
-    for i, (who, n) in enumerate(sorted(per.items())):
-        line = pick(LIVE_LINES, D, i).format(who=who)
-        if n > 1:
-            line = line.replace("a 5-star candidate", f"{n} five-star candidates")
-            line += f" (×{n})" if f"{n} five-star" not in line else ""
-        if who in third:
-            line += f" {THIRD_STAR}"
+    groups = collections.defaultdict(list)          # count -> [who]
+    for who, n in per.items():
+        groups[n].append(who)
+    lines, closer_used = [], False
+    for i, n in enumerate(sorted(groups)):
+        names = sorted(groups[n])
+        if len(names) == 1:
+            who = names[0]
+            el = article(who)
+            line = pick(LIVE_LINES, D, i).format(who=who, el=el, El=el.capitalize())
+            if n > 1:
+                line = line.replace("a 5-star candidate", f"{n} five-star candidates")
+                line += f" (×{n})" if f"{n} five-star" not in line else ""
+        else:
+            what = "un 5-star candidate" if n == 1 else f"{n} five-star candidates"
+            line = f"{join_names(names)} sumaron {what} ⭐"
+            if ravioles and not closer_used:
+                line += " " + tidy(ravioles if isinstance(ravioles, str) else RAVIOLES)
+                closer_used = True
         lines.append(line)
-    if ravioles and len(per) > 1:
-        lines.append(ravioles if isinstance(ravioles, str) else RAVIOLES)
-    return "\n".join(lines)
+    for who in sorted(third):
+        if who in per:
+            lines.append(f"*{who}* ya va 3 five-star hoy. {THIRD_STAR}")
+    return "\n".join(tidy(l) for l in lines)
 
 
 def run_live(channel: str, now: dt.datetime, data=None) -> None:
@@ -1171,7 +1313,7 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
             new_m.pop(k)
             seen.add(k)
     parts = [m for m in (live_message(new, D, ravioles=text, third=third),
-                         milestone_message(new_m, D, used)) if m]
+                         milestone_message(new_m, D, used, avoid=text)) if m]
     msg = "\n".join(parts)
     if msg:
         from automations.shared.slack_metrics_post import _client

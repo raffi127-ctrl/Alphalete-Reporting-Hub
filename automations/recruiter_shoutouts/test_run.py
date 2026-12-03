@@ -77,12 +77,52 @@ class ShoutoutsTest(unittest.TestCase):
         msg = r.live_message(keys, self.D)
         self.assertEqual(len(msg.splitlines()), 2)      # one line per recruiter
         self.assertNotIn("ravioles", msg)               # only when asked for
-        self.assertEqual(r.live_message(keys, self.D, ravioles=True).splitlines()[-1], r.RAVIOLES)
+        # Val (2) and Mavi (1) have different counts: two lines, no shared closer
+        self.assertNotIn("ravioles", r.live_message(keys, self.D, ravioles=True))
         self.assertNotIn("ravioles", r.live_message({"k": "Val"}, self.D, ravioles=True))  # alone: never
         self.assertIn("Val", msg)
         self.assertNotIn("A B", msg)                    # candidate names never posted
         wrap = [m for m in r.build({"rows": rows}, self.D) if m.startswith("📊")][0]
         self.assertIn("*3* five-star", wrap)
+
+    def test_live_five_stars_same_count_share_one_line_and_one_closer(self):
+        keys = {"1": "Naiara", "2": "Agustina", "3": "Candela", "4": "Rafaela"}
+        msg = r.live_message(keys, self.D, ravioles=r.RAVIOLES)
+        self.assertEqual(msg.splitlines(), [
+            f"*Agustina*, *Candela*, *Naiara* y *Rafaela* sumaron un 5-star candidate ⭐ {r.tidy(r.RAVIOLES)}"])
+        self.assertEqual(r.join_names(["Eva", "Isabella"]), "*Eva* e *Isabella*")
+
+    def test_live_milestones_busy_pass_plain_lines_one_closer(self):
+        new = {f"q|{w.lower()}|5": ("q", w, 5) for w in ("Gabriela M", "Miroslava", "Nicole Paz")}
+        new["q|camila|15"] = ("q", "Camila G", 15)
+        new["q|camilo|15"] = ("q", "Camilo", 15)
+        new["q|naiara|20"] = ("q", "Naiara", 20)
+        msg = r.milestone_message(new, self.D, {}, avoid=r.BUSY_CLOSERS[0]).splitlines()
+        self.assertEqual(msg[:3], ["*Naiara*: 20 qualified today",
+                                   "*Camila G* y *Camilo*: 15 qualified today",
+                                   "*Gabriela M*, *Miroslava* y *Nicole Paz*: 5 qualified today"])
+        self.assertIn(msg[3], [r.tidy(c) for c in r.BUSY_CLOSERS])
+        self.assertNotEqual(msg[3], r.tidy(r.BUSY_CLOSERS[0]))      # 5-star closer never repeated
+        self.assertEqual(len(msg), 4)
+        new["team|250"] = ("team", "", 250)                  # team line closes instead
+        msg = r.milestone_message(new, self.D, {}).splitlines()
+        self.assertEqual(len(msg), 4)
+        self.assertIn("250", msg[3])
+        self.assertFalse(any("team" in c.lower() for c in r.BUSY_CLOSERS))
+
+    def test_no_emoji_at_the_start_of_a_line(self):
+        self.assertEqual(r.tidy("🔥 *Amy*: *10 qualified* today and counting — ¡imparable!"),
+                         "*Amy*: 10 qualified today and counting — ¡imparable! 🔥")
+        self.assertEqual(r.tidy("⭐ *Ana* just interviewed a 5-star candidate! 👀"),
+                         "*Ana* just interviewed a 5-star candidate! 👀")
+        self.assertEqual(r.tidy("🎉 *TEAM:* 250 qualified candidates today — ¡qué equipo!"),
+                         "Team: 250 qualified candidates today — ¡qué equipo! 🎉")
+
+    def test_live_milestones_two_groups_keep_their_muletillas(self):
+        new = {"a": ("q", "Camila G", 15), "b": ("q", "Camilo", 15), "c": ("q", "Naiara", 20)}
+        msg = r.milestone_message(new, self.D, {}).splitlines()
+        self.assertEqual(len(msg), 2)
+        self.assertIn("*Camila G* y *Camilo*: 15 qualified today — ", msg[1])
 
     def test_top3_is_showed_up_retention_on_the_2nd_round_date(self):
         def r2(who, showed):
@@ -116,7 +156,7 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertEqual(set(marks), {"q|val|3", "q|val|5", "q|val|10", "q|mavi|3", "q|mavi|5"})
         msg = r.milestone_message(marks, self.D)
         self.assertEqual(len(msg.splitlines()), 2)         # Val jumped 0 -> 10: only "10"
-        self.assertIn("*10 qualified*", msg)
+        self.assertIn("10 qualified", msg)
         self.assertIn("Mavi", msg)
         seen = set(marks)                                  # next pass: nothing new
         rows += [row("Val", "12/1/2026", "Qualify")]
