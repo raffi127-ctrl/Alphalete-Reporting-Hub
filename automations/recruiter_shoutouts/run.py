@@ -1079,6 +1079,19 @@ def milestone_message(new: dict, D: dt.date, used: dict = None):
 
 # Eve 12/3: the pass where someone goes from 2 to 3 five-star candidates today.
 THIRD_STAR = "Mejor que 2 son 3 🎸 👏"
+# Eve 12/3: not every time -- once every THIRD_EVERY workdays, to the first one
+# who gets there. Other days a 3rd star posts without it and the 3-qualified
+# step stays silent (it only exists for this line). File = date it last went out.
+THIRD_EVERY = 3
+THIRD_DONE = STATE / "third-last"
+
+
+def third_due(D: dt.date) -> bool:
+    try:
+        last = dt.date.fromisoformat(THIRD_DONE.read_text(encoding="utf-8").strip())
+    except (FileNotFoundError, ValueError):
+        return True
+    return workday_number(D) - workday_number(last) >= THIRD_EVERY
 
 
 def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()):
@@ -1142,6 +1155,19 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     had = collections.Counter(v for k, v in found.items() if k in seen)
     now_n = collections.Counter(found.values())
     third = {w for w in now_n if had[w] < 3 <= now_n[w] and w in new.values()}
+    threes = sorted(k for k in new_m if k.startswith("q|") and k.endswith("|3"))
+    due = third_due(D)
+    keep3 = set()
+    if due and third:
+        third = {sorted(third)[0]}                # one per turn
+    elif due and threes:
+        third, keep3 = set(), {threes[0]}
+    else:
+        third = set()
+    for k in threes:                              # the rest of the 3s: seen, not posted
+        if k not in keep3:
+            new_m.pop(k)
+            seen.add(k)
     parts = [m for m in (live_message(new, D, ravioles=text, third=third),
                          milestone_message(new_m, D, used)) if m]
     msg = "\n".join(parts)
@@ -1157,6 +1183,9 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
         if new_m:
             STATE.mkdir(parents=True, exist_ok=True)
             uf.write_text(json.dumps(used, ensure_ascii=False), encoding="utf-8")
+        if THIRD_STAR in msg:
+            STATE.mkdir(parents=True, exist_ok=True)
+            THIRD_DONE.write_text(D.isoformat(), encoding="utf-8")
         if quote and quote[1] in msg:
             quote[0].write_text(_week_key(D), encoding="utf-8")
     else:

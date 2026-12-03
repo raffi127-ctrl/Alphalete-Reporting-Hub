@@ -283,6 +283,26 @@ class ShoutoutsTest(unittest.TestCase):
             r.run_live("C", dt.datetime(2026, 12, 3, 15, 0), {"rows": rows})
             cl.return_value.chat_postMessage.assert_not_called()      # Val's 3 was already reached
 
+    def test_two_to_three_only_every_few_workdays(self):
+        import tempfile, json
+        from pathlib import Path as P
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(r, "STATE", P(tmp)),                 mock.patch.object(r, "THIRD_DONE", P(tmp) / "third-last"),                 mock.patch("automations.shared.slack_metrics_post._client") as cl:
+            def day(D, who):
+                ds = f"{D.month}/{D.day}/{D.year}"
+                (P(tmp) / f"five-stars-{D.isoformat()}.json").write_text(
+                    json.dumps(["_milestones", "_milestones3"]), encoding="utf-8")
+                rows = [row(w, ds, "Qualify") for w in who for _ in range(3)]
+                cl.reset_mock()
+                r.run_live("C", dt.datetime(D.year, D.month, D.day, 10, 0), {"rows": rows})
+                return [c.kwargs["text"] for c in cl.return_value.chat_postMessage.call_args_list]
+            got = day(dt.date(2026, 12, 7), ["Ana", "Bea"])            # due: ONE line, one person
+            self.assertEqual(sum(t.count("Mejor que 2 son 3") for t in got), 1)
+            self.assertEqual(day(dt.date(2026, 12, 8), ["Ana"]), [])      # 1 workday later: silent
+            self.assertEqual(day(dt.date(2026, 12, 9), ["Ana"]), [])      # 2: silent
+            got = day(dt.date(2026, 12, 10), ["Ana"])                     # 3: again
+            self.assertIn("Mejor que 2 son 3", got[0])
+
 
 if __name__ == "__main__":
     unittest.main()
