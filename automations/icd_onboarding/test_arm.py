@@ -714,16 +714,32 @@ class TheTwoProbesDifferInOneThing(unittest.TestCase):
     """`attach_probe` connects over CDP itself and runs evaluate, title and
     the seed's own `#searchMC` count -- all fine on Raf's box in the same
     minute the no-shows walk died on that exact locator. A step does not get
-    there that way: it goes through `resume_push._connect`, which also trims
-    tabs, closes every page but the first, and (background=True, no focus
-    guard -- the office path) calls `minimize`, whose exceptions are
-    swallowed. So the two probes differ in `_connect`, and that is the
-    comparison nine explanations have been offered without."""
+    there that way: it goes through the board's own attach, which also trims
+    tabs, closes every page but the first, and (background, no focus guard --
+    the office path) calls `minimize`, whose exceptions are swallowed. So the
+    two probes differ in the attach, and that is the comparison nine
+    explanations have been offered without."""
 
-    def test_the_step_path_probe_goes_through_connect(self):
+    def test_the_step_path_probe_goes_through_the_steps_attach(self):
+        """`BC.connect`, which is what a step calls since 2026-12-03. Left on
+        `RP._connect` this probe would be copying a path no step takes any
+        more -- and measuring the push's browser while reporting on the
+        board's."""
         import inspect
         src = inspect.getsource(OJ.connect_probe)
-        self.assertIn("RP._connect(p, background=True", src)
+        self.assertIn("BC.connect(p)", src)
+        self.assertNotIn("RP._connect(", src)
+
+    def test_both_probes_measure_the_boards_browser(self):
+        """A probe read when a BOARD step failed must be about the board's
+        browser. Both were on the push's port until the step moved off it."""
+        import inspect
+        from automations.icd_onboarding import board_chrome as BC
+        for fn in (OJ.attach_probe, OJ.connect_probe):
+            src = inspect.getsource(fn)
+            self.assertIn("BC.PORT", src, fn.__name__)
+            self.assertNotIn("RP.PORT", src, fn.__name__)
+        self.assertNotEqual(BC.PORT, 9247)
 
     def test_the_raw_probe_does_not(self):
         import inspect

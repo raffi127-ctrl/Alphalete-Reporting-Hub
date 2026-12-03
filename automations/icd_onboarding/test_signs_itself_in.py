@@ -21,6 +21,7 @@ import unittest
 from unittest import mock
 
 from automations.icd_onboarding import eco_steps as ES
+from automations.icd_onboarding import board_chrome as BC
 
 
 class _Page:
@@ -52,10 +53,10 @@ def _run(counts, sign_in_ok=True, log=None):
     ctx = mock.MagicMock()
     browser = mock.MagicMock()
     browser.is_connected.return_value = True
-    with mock.patch.object(RP, "_connect",
+    with mock.patch.object(BC, "connect",
                            return_value=(browser, ctx, page)), \
          mock.patch.object(RP, "_lucy_pids", return_value=[1]), \
-         mock.patch.object(RP, "sign_in", return_value=sign_in_ok) as si, \
+         mock.patch.object(BC, "sign_in", return_value=sign_in_ok) as si, \
          mock.patch.object(AS.ApplicantStream, "_capture_token",
                            lambda self: None):
         with ES.appstream_here(log=log or (lambda *a: None)) as app:
@@ -109,7 +110,7 @@ class TheBannedSentenceIsGone(unittest.TestCase):
         at = src.index("signing in again")
         before = src[:at]
         self.assertNotIn("Sign in again with", before)
-        self.assertIn("RP.sign_in(page, ctx", src)
+        self.assertIn("BC.sign_in(page, ctx", src)
 
 
 if __name__ == "__main__":
@@ -134,7 +135,7 @@ class AConnectThatHangsIsRetriedAndDescribed(unittest.TestCase):
     def _connects(self, *outcomes):
         calls = []
 
-        def fake(p, background, url=None, guard=None):
+        def fake(p, url="", log=None):
             i = len(calls)
             calls.append(True)
             out = outcomes[i] if i < len(outcomes) else outcomes[-1]
@@ -149,7 +150,7 @@ class AConnectThatHangsIsRetriedAndDescribed(unittest.TestCase):
     def _run(self, fake, log=None):
         from automations.icd_alerts import resume_push as RP
         from automations.applicant_tracker import applicantstream as AS
-        with mock.patch.object(RP, "_connect", fake), \
+        with mock.patch.object(BC, "connect", fake), \
              mock.patch.object(RP, "_lucy_pids", return_value=[1]), \
              mock.patch.object(AS.ApplicantStream, "_capture_token",
                                lambda self: None), \
@@ -224,7 +225,7 @@ class APageClosedUnderUsReattachesOnce(unittest.TestCase):
             pg.locator.return_value.count.side_effect = counter
             return pg
 
-        def fake(p, background, url=None, guard=None):
+        def fake(p, url="", log=None):
             made.append(True)
             if len(made) > connects:
                 return None, None, None
@@ -232,9 +233,9 @@ class APageClosedUnderUsReattachesOnce(unittest.TestCase):
             browser.is_connected.return_value = True
             return browser, mock.MagicMock(), page()
 
-        with mock.patch.object(RP, "_connect", fake), \
+        with mock.patch.object(BC, "connect", fake), \
              mock.patch.object(RP, "_lucy_pids", return_value=[1]), \
-             mock.patch.object(RP, "sign_in", return_value=True), \
+             mock.patch.object(BC, "sign_in", return_value=True), \
              mock.patch.object(AS.ApplicantStream, "_capture_token",
                                lambda self: None):
             with ES.appstream_here(log=log or (lambda *a: None)) as app:

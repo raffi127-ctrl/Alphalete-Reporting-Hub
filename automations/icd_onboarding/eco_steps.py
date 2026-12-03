@@ -233,24 +233,29 @@ def appstream_here(log=print):
     `automations` import in applicantstream.py is inside `session()`, and the
     class itself needs nothing but a Playwright page.
 
-    THE SAME CHROME THE PUSH USES (`resume_push`), on purpose and for the same
-    reason `as_signin` gives: the session and the security check it passed are
-    exactly what this reuses. A read proven in some other browser would prove
-    nothing about that one -- and this office's AppStream login already lives
-    there, which is the whole point of the step running here.
+    ITS OWN CHROME, NOT THE PUSH'S (`icd_onboarding.board_chrome`), since
+    2026-12-03. It used to share the push's browser, on the reasoning that
+    `as_signin` gives: that one already holds this office's sign-in, and a
+    sign-in proven in some other browser proves nothing about the one the
+    scheduled reads use. True of the LOGIN and wrong about the BROWSER --
+    `_connect` keeps `ctx.pages[0]` and closes every other tab, so the two
+    owners took each other's page and the loser reported a dead browser that
+    every probe showed healthy. Thirteen fixes and the symptom never moved;
+    `board_chrome` has the whole account of it. The board's profile signs
+    itself in on its first read, unattended, so nothing is owed to a person.
 
     BACKGROUND, ALWAYS. A scheduled read on somebody's office computer opens
     nothing they can see ([[feedback_eco_runs_in_background]]). `_connect`
     hides the window and keeps focus where it was; this is not in
     `icd_alerts.visible_windows` and must never be.
 
-    It does NOT close the browser. Lucy's Chrome is shared with the push and
-    the walk, and closing it from under them is how a run that worked takes
-    the next one down.
+    It does NOT close the browser. One pass runs several steps and each opens
+    a session, so closing it here would cost a cold start -- and a warm
+    browser on its own profile costs nobody anything.
     """
     from automations.applicant_tracker.applicantstream import (
         ApplicantStream, DEFAULT_TIMEOUT_MS, NAV_TIMEOUT_MS)
-    from automations.icd_alerts import resume_push as RP
+    from automations.icd_onboarding import board_chrome as BC
     try:
         from patchright.sync_api import sync_playwright
     except ImportError:                 # noqa: F401 -- a box without patchright
@@ -295,24 +300,23 @@ def appstream_here(log=print):
             # 2026-11-30, this same machine). Twelve explanations were tested
             # for this symptom and the answer was in our own docstring.
             try:
-                browser, ctx, page = RP._connect(p, background=True,
-                                                 url=RP.AS_BASE)
+                browser, ctx, page = BC.connect(p, log=log)
             except Exception as e:      # noqa: BLE001
                 if attempt == 1:
-                    log("  attaching to Lucy's Chrome did not answer (%s) -- "
-                        "%s; trying once more"
+                    log("  attaching to the board's own Chrome did not "
+                        "answer (%s) -- %s; trying once more"
                         % (type(e).__name__, _chrome_targets()))
                     continue
                 raise RuntimeError(
-                    "attaching to Lucy's Chrome did not answer twice in a "
-                    "row (%s). The port is open and the websocket is "
-                    "accepted -- nothing replies on it. At that moment: %s. "
-                    "Nothing was read." % (type(e).__name__, _chrome_targets())
-                ) from None
+                    "attaching to the board's own Chrome did not answer "
+                    "twice in a row (%s). The port is open and the websocket "
+                    "is accepted -- nothing replies on it. At that moment: "
+                    "%s. Nothing was read."
+                    % (type(e).__name__, _chrome_targets())) from None
             if page is None:
                 raise RuntimeError(
-                    "Lucy's Chrome would not open, so ApplicantStream was "
-                    "never read. Nothing was seeded.")
+                    "the board's own Chrome would not open, so "
+                    "ApplicantStream was never read. Nothing was seeded.")
             try:
                 alive = bool(browser.is_connected()) and not page.is_closed()
             except Exception:           # noqa: BLE001 -- unreadable is dead
@@ -320,13 +324,14 @@ def appstream_here(log=print):
             if alive:
                 break
             if attempt == 1:
-                log("  the attach to Lucy's Chrome dropped as soon as it was "
-                    "made -- connecting once more")
+                log("  the attach to the board's own Chrome dropped as soon "
+                    "as it was made -- connecting once more")
         else:
             raise RuntimeError(
-                "the attach to Lucy's Chrome dropped twice in a row as soon "
-                "as it was made. Chrome is answering on its port; it is the "
-                "CDP connection that will not hold. Nothing was read.")
+                "the attach to the board's own Chrome dropped twice in a row "
+                "as soon as it was made. Chrome is answering on its port; it "
+                "is the CDP connection that will not hold. Nothing was "
+                "read.")
         app = ApplicantStream(headless=True)
         app.page = page
         # WHY THE PAGE WENT, FROM THE PAGE ITSELF.
@@ -354,7 +359,7 @@ def appstream_here(log=print):
         # ruled out the other two.
         _gone: list = []
         try:
-            _pids_at_start = sorted(RP._lucy_pids())
+            _pids_at_start = sorted(BC.pids())
         except Exception:               # noqa: BLE001
             _pids_at_start = []
         try:
@@ -411,8 +416,7 @@ def appstream_here(log=print):
                         "last pass's browser was probably still shutting "
                         "down; attaching again" % type(e).__name__)
                     try:
-                        browser, ctx, page = RP._connect(
-                            p, background=True, url=RP.AS_BASE)
+                        browser, ctx, page = BC.connect(p, log=log)
                     except Exception:   # noqa: BLE001 -- reported below
                         page = None
                     if page is not None:
@@ -446,7 +450,7 @@ def appstream_here(log=print):
                 # and the step's 400-character cap cut it off mid-list -- a
                 # measurement that reached the Hub with its conclusion removed.
                 try:
-                    now_pids = sorted(RP._lucy_pids())
+                    now_pids = sorted(BC.pids())
                     state.insert(0, "SAME CHROME" if now_pids == _pids_at_start
                                  else "CHROME WAS RESTARTED")
                     state.append("chrome pids at the start %s, now %s"
@@ -472,7 +476,7 @@ def appstream_here(log=print):
             # machine, on that same browser, several times an hour.
             log("  this computer's ApplicantStream session has gone -- "
                 "signing in again (nobody needs to do this by hand)")
-            if not RP.sign_in(page, ctx, log=log):
+            if not BC.sign_in(page, ctx, log=log):
                 raise RuntimeError(
                     "this computer's ApplicantStream session has gone and "
                     "signing in again did not take. Nothing was read. The "
@@ -528,8 +532,8 @@ def _chrome_targets() -> str:
     try:
         import json as _j
         import urllib.request as _ur
-        from automations.icd_alerts import resume_push as RP
-        with _ur.urlopen("http://127.0.0.1:%d/json/list" % RP.PORT,
+        from automations.icd_onboarding import board_chrome as BC
+        with _ur.urlopen("http://127.0.0.1:%d/json/list" % BC.PORT,
                          timeout=5) as r:
             targets = _j.loads(r.read())
     except Exception as e:      # noqa: BLE001

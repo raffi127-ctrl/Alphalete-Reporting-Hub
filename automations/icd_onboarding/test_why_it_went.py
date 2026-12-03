@@ -24,6 +24,7 @@ import unittest
 from unittest import mock
 
 from automations.icd_onboarding import eco_steps as ES
+from automations.icd_onboarding import board_chrome as BC
 
 WEEK = dt.date(2026, 11, 29)
 
@@ -111,10 +112,11 @@ class ADroppedAttachIsRetriedOnce(unittest.TestCase):
     """
 
     def _conn(self, *alive):
-        """A `_connect` that hands back browsers with the given liveness."""
+        """A `board_chrome.connect` that hands back browsers with the
+        given liveness."""
         calls = []
 
-        def fake(p, background, url=None, guard=None):
+        def fake(p, url="", log=None):
             i = len(calls)
             calls.append(True)
             ok = alive[i] if i < len(alive) else False
@@ -129,7 +131,7 @@ class ADroppedAttachIsRetriedOnce(unittest.TestCase):
     def _run(self, fake):
         from automations.icd_alerts import resume_push as RP
         from automations.applicant_tracker import applicantstream as AS
-        with mock.patch.object(RP, "_connect", fake), \
+        with mock.patch.object(BC, "connect", fake), \
              mock.patch.object(AS.ApplicantStream, "_capture_token",
                                lambda self: None):
             with ES.appstream_here(log=lambda *a: None) as app:

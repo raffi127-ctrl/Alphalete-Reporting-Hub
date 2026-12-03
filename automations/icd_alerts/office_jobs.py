@@ -73,6 +73,38 @@ WAIT_FOR_CHROME_S = 360
 WAIT_POLL_S = 15
 
 
+def browser_state(port: int) -> Dict:
+    """Whether a browser is answering on `port`, and what it has open.
+
+    READ-ONLY AND OPENS NOTHING: it asks the debugging port, and never
+    launches a browser, because a probe that starts one cannot say whether one
+    was running.
+
+    TAKES THE PORT because an ECO box runs two browsers since 2026-12-03 --
+    the resume push's and the onboarding board's
+    (`icd_onboarding.board_chrome`) -- and for three days every reading of
+    "this box's Chrome" meant whichever one the reader assumed.
+    """
+    # IMPORTED IN HERE, not at the top: `resume_push` pulls in a browser
+    # driver, and this module is imported on every relay tick.
+    from automations.icd_alerts import resume_push as RP
+    got: Dict = {"port": port, "alive": bool(RP._port_alive(port))}
+    got["pages"] = int(RP._page_count(port)) if got["alive"] else 0
+    # THE URLS, because "1 page open" does not say WHICH page. The attach
+    # takes ctx.pages[0] and closes the rest, so a single page that is not
+    # ApplicantStream is a different problem from no page at all -- and the
+    # step that failed died ON that page, with Chrome still answering.
+    if got["alive"]:
+        import json as _json
+        import urllib.request as _ur
+        with _ur.urlopen("http://127.0.0.1:%d/json/list" % port,
+                         timeout=5) as r:
+            tabs = _json.loads(r.read())
+        got["urls"] = [str(t.get("url") or "")[:120]
+                       for t in tabs if t.get("type") == "page"]
+    return got
+
+
 def attach_probe() -> Dict:
     """Does ATTACHING to this box's Chrome survive its first call?
 
@@ -94,27 +126,32 @@ def attach_probe() -> Dict:
     dies on. Whichever one stops answering IS the diagnosis, and the ones
     before it rule out everything earlier in the chain.
 
+    THE BOARD'S OWN BROWSER, not the push's, since 2026-12-03. The step moved
+    to its own Chrome (`icd_onboarding.board_chrome`) and a probe left on the
+    push's port would answer confidently about a browser the step never
+    touches -- a measurement with somebody else's subject.
+
     NOT PART OF THE DEFAULT PROBE. It is behind `{"attach": true}` in the
     payload because, unlike reading the port over HTTP, this really does take
-    control of the browser -- and on this machine that has quit Chrome before,
-    which costs the next run a fresh Indeed check. The hourly seed already
-    does exactly this; running it on purpose adds no risk the box is not
-    already carrying, but it is not something to do by accident.
+    control of the browser. The hourly seed already does exactly this;
+    running it on purpose adds no risk the box is not already carrying, but
+    it is not something to do by accident.
     """
     out: Dict = {}
     t0 = time.monotonic()
     try:
-        from automations.icd_alerts import resume_push as RP
+        from automations.icd_onboarding import board_chrome as BC
         try:
             from patchright.sync_api import sync_playwright
         except ImportError:         # noqa: F401 -- a box without patchright
             from playwright.sync_api import sync_playwright
-        if not RP._port_alive():
-            return {"error": "Chrome is not answering on port %d, so there "
-                             "was nothing to attach to" % RP.PORT}
+        if not BC.running():
+            return {"error": "the board's own Chrome is not answering on "
+                             "port %d, so there was nothing to attach to"
+                             % BC.PORT}
         with sync_playwright() as p:
             browser = p.chromium.connect_over_cdp(
-                "http://127.0.0.1:%d" % RP.PORT)
+                "http://127.0.0.1:%d" % BC.PORT)
             out["connect_s"] = round(time.monotonic() - t0, 1)
             out["connected"] = bool(browser.is_connected())
             out["contexts"] = len(browser.contexts)
@@ -171,25 +208,30 @@ def connect_probe() -> Dict:
     not a failure"). So if that is what takes the page down, nothing has ever
     said so.
 
-    This runs `_connect` exactly as a step does and reports after each stage,
+    This runs the attach exactly as a step does and reports after each stage,
     so the two probes differ in one thing. Nine explanations have been offered
     for this symptom; this one is a measurement, not a tenth.
+
+    ON THE BOARD'S OWN BROWSER since 2026-12-03, for the same reason
+    `attach_probe` moved: a step's path is what this is supposed to copy, and
+    the step's path is `board_chrome.connect`.
     """
     out: Dict = {}
     try:
-        from automations.icd_alerts import resume_push as RP
+        from automations.icd_onboarding import board_chrome as BC
         try:
             from patchright.sync_api import sync_playwright
         except ImportError:         # noqa: F401
             from playwright.sync_api import sync_playwright
-        if not RP._port_alive():
-            return {"error": "Chrome is not answering on port %d" % RP.PORT}
+        if not BC.running():
+            return {"error": "the board's own Chrome is not answering on "
+                             "port %d" % BC.PORT}
         with sync_playwright() as p:
             t = time.monotonic()
-            browser, ctx, page = RP._connect(p, background=True, url=RP.AS_BASE)
+            browser, ctx, page = BC.connect(p)
             out["connect_s"] = round(time.monotonic() - t, 1)
             if page is None:
-                out["note"] = "_connect gave back no page at all"
+                out["note"] = "the attach gave back no page at all"
                 return out
             for name, call in (("after_connect_connected",
                                 lambda: browser.is_connected()),
@@ -884,25 +926,31 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # answering and how many pages it has; it never launches one,
             # because a probe that starts a browser cannot tell you whether
             # one was running.
+            # TWO BROWSERS ON AN ECO BOX SINCE 2026-12-03, so both are
+            # reported and each is named. The push walks Indeed in one and the
+            # onboarding board reads ApplicantStream in the other
+            # (`icd_onboarding.board_chrome`), and for three days every
+            # reading of "this box's Chrome" meant whichever of them the
+            # reader assumed. A probe that does not say which browser it
+            # measured is how that happens.
             from automations.icd_alerts import resume_push as RP
             res = {"status": "ok"}
+
             try:
-                res["port"] = RP.PORT
-                res["alive"] = bool(RP._port_alive())
-                res["pages"] = int(RP._page_count()) if res["alive"] else 0
-                # THE URLS, because "1 page open" does not say WHICH page.
-                # `_connect` takes ctx.pages[0] and closes the rest, so a
-                # single page that is not ApplicantStream is a different
-                # problem from no page at all -- and the step that failed
-                # died ON that page, with Chrome still answering.
-                if res["alive"]:
-                    import json as _json
-                    import urllib.request as _ur
-                    with _ur.urlopen("http://127.0.0.1:%d/json/list" % RP.PORT,
-                                     timeout=5) as r:
-                        tabs = _json.loads(r.read())
-                    res["urls"] = [str(t.get("url") or "")[:120]
-                                   for t in tabs if t.get("type") == "page"]
+                from automations.icd_onboarding import board_chrome as BC
+                board_port = BC.PORT
+            except Exception:   # noqa: BLE001 -- an agent older than the board
+                board_port = 0
+            try:
+                # THE BOARD'S FIRST, because this probe is read when a board
+                # step failed. The push's stays under its own name so a reader
+                # cannot mistake one for the other.
+                if board_port:
+                    res["board_browser"] = browser_state(board_port)
+                res["push_browser"] = browser_state(RP.PORT)
+                # KEPT FLAT AS WELL, for the push's browser, so an older
+                # reader of this probe still finds the keys it knows.
+                res.update({k: v for k, v in res["push_browser"].items()})
             except Exception as e:  # noqa: BLE001
                 res = {"status": "error",
                        "error": "%s: %s" % (type(e).__name__, str(e)[:160])}
@@ -912,7 +960,7 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             if (job.get("payload") or {}).get("attach"):
                 res["attach"] = attach_probe()
                 # THE SAME CALLS, REACHED AS A STEP REACHES THEM. The two
-                # differ in `_connect`, and that is the comparison.
+                # differ in the attach, and that is the comparison.
                 res["via_connect"] = connect_probe()
             # WHAT A TRIP TO THIS MAC WOULD HAVE TO FIX. Booleans and the
             # office's own reception address; never a credential.

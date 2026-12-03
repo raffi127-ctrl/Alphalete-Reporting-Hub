@@ -557,31 +557,44 @@ def chrome_path() -> Optional[str]:
     return None
 
 
-def _port_alive() -> bool:
+def _port_alive(port: int = 0) -> bool:
     try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/json/version" % PORT,
-                                    timeout=2):
+        with urllib.request.urlopen(
+                "http://127.0.0.1:%d/json/version" % (port or PORT),
+                timeout=2):
             return True
     except Exception:  # noqa: BLE001
         return False
 
 
-def launch_chrome(url: str, background: bool) -> bool:
+def launch_chrome(url: str, background: bool, profile=None,
+                  port: int = 0) -> bool:
     """Start Lucy's Chrome on its own profile. In the background it never takes
     focus. False = it could not start (no Chrome, or nobody is logged in to the
-    computer, which a real browser needs)."""
+    computer, which a real browser needs).
+
+    `profile` and `port` name WHICH browser, and they default to the push's.
+    The onboarding board runs its own (`icd_onboarding.board_chrome`) so that
+    nothing either of them does can reach the other's tabs; everything that
+    makes a browser usable on somebody's office computer -- the background
+    flags, the stale singleton locks, the "is anybody logged in to this Mac"
+    answer, the Windows startupinfo -- is here, and a second copy of it would
+    be the one that rots.
+    """
     app = chrome_path()
     if not app:
         _log("Google Chrome is not installed on this computer")
         return False
-    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    profile = PROFILE_DIR if profile is None else profile
+    port = port or PORT
+    profile.mkdir(parents=True, exist_ok=True)
     for lock in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
         try:
-            (PROFILE_DIR / lock).unlink()
+            (profile / lock).unlink()
         except OSError:
             pass
-    args = ["--user-data-dir=%s" % PROFILE_DIR,
-            "--remote-debugging-port=%d" % PORT,
+    args = ["--user-data-dir=%s" % profile,
+            "--remote-debugging-port=%d" % port,
             "--no-first-run", "--no-default-browser-check", "--disable-sync",
             "--hide-crash-restore-bubble", "--window-size=1400,900"]
     args += _BACKGROUND_FLAGS + [url]
@@ -607,7 +620,7 @@ def launch_chrome(url: str, background: bool) -> bool:
         subprocess.Popen([app] + args, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, **kw)
     for _ in range(30):
-        if _port_alive():
+        if _port_alive(port):
             return True
         time.sleep(1)
     _log("Chrome started but never answered")
@@ -718,10 +731,12 @@ class _FocusGuard:
                             else self.POLL_SECONDS)
 
 
-def _lucy_pids():
+def _lucy_pids(profile=None):
     try:
-        out = subprocess.run(["pgrep", "-f", "user-data-dir=%s" % PROFILE_DIR],
-                             capture_output=True, text=True).stdout
+        out = subprocess.run(
+            ["pgrep", "-f",
+             "user-data-dir=%s" % (PROFILE_DIR if profile is None else profile)],
+            capture_output=True, text=True).stdout
         return [int(x) for x in out.split()]
     except Exception:  # noqa: BLE001
         return []
@@ -830,14 +845,22 @@ def _on_console(page, ctx) -> bool:
     return False
 
 
-def sign_in(page, ctx, log=_log) -> bool:
-    """Reach this office's AppStream console as THEIR account."""
+def sign_in(page, ctx, log=_log, profile=None) -> bool:
+    """Reach this office's AppStream console as THEIR account.
+
+    `profile` is the browser profile being signed in, and it matters: the
+    marker that says whose account this browser already holds lives in it.
+    The board's browser is a second profile, so its first run signs itself in
+    -- by itself, the way `resources/lucy-login-standard.md` says every login
+    on these machines does.
+    """
     from automations.shared import ownerville_knocks as K
     cr = C.appstream_creds()
     if not cr:
         log("no AppStream login saved on this computer")
         return False
-    marker = PROFILE_DIR / ".appstream_account"
+    profile = PROFILE_DIR if profile is None else profile
+    marker = profile / ".appstream_account"
     try:
         last = marker.read_text().strip() if marker.exists() else ""
     except OSError:
@@ -931,18 +954,19 @@ def describe_page(page, ctx) -> str:
 _NO_PROFILE = "context management is not supported"
 
 
-def _page_count() -> int:
+def _page_count(port: int = 0) -> int:
     """Open tabs in Lucy's Chrome; -1 when it cannot be asked."""
     try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/json/list" % PORT,
-                                    timeout=5) as r:
+        with urllib.request.urlopen(
+                "http://127.0.0.1:%d/json/list" % (port or PORT),
+                timeout=5) as r:
             return sum(1 for t in json.loads(r.read())
                        if t.get("type") == "page")
     except Exception:  # noqa: BLE001
         return -1
 
 
-def _open_window(url: str) -> bool:
+def _open_window(url: str, port: int = 0) -> bool:
     """Ask Lucy's Chrome for a new window over plain HTTP. That loads her
     profile again, which is all connect_over_cdp was missing. Measured: it
     brings a windowless Chrome back without restarting it, on any OS."""
@@ -950,13 +974,14 @@ def _open_window(url: str) -> bool:
     try:
         req = urllib.request.Request(
             "http://127.0.0.1:%d/json/new?%s"
-            % (PORT, urllib.parse.quote(url, safe=":/?=&")), method="PUT")
+            % (port or PORT, urllib.parse.quote(url, safe=":/?=&")),
+            method="PUT")
         with urllib.request.urlopen(req, timeout=10):
             pass
     except Exception:  # noqa: BLE001
         return False
     for _ in range(10):
-        if _page_count() > 0:
+        if _page_count(port) > 0:
             return True
         time.sleep(0.5)
     return False
@@ -965,16 +990,17 @@ def _open_window(url: str) -> bool:
 MAX_TABS = 4
 
 
-def _trim_tabs(keep: int = MAX_TABS) -> int:
+def _trim_tabs(keep: int = MAX_TABS, port: int = 0) -> int:
     """Close Lucy's extra tabs over plain HTTP BEFORE taking control (Raf's
     MacBook 11/30: connect_over_cdp hung 180s nine times -- 'ws connected',
     then nothing -- and every crash quit Chrome, so every next run met a fresh
     Indeed check). Taking control attaches to every open tab; walled Indeed
     pages kept for a person and Resume Helper's tabs piled up. Keeps the
     first tab and the newest Indeed page. Returns how many were closed."""
+    port = port or PORT
     try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/json/list" % PORT,
-                                    timeout=5) as r:
+        with urllib.request.urlopen(
+                "http://127.0.0.1:%d/json/list" % port, timeout=5) as r:
             pages = [t for t in json.loads(r.read()) if t.get("type") == "page"]
     except Exception:  # noqa: BLE001
         return 0
@@ -990,26 +1016,40 @@ def _trim_tabs(keep: int = MAX_TABS) -> int:
             continue
         try:
             with urllib.request.urlopen("http://127.0.0.1:%d/json/close/%s"
-                                        % (PORT, t.get("id")), timeout=5):
+                                        % (port, t.get("id")), timeout=5):
                 closed += 1
         except Exception:  # noqa: BLE001
             pass
     return closed
 
 
-def _connect(p, background: bool, url: str = AS_BASE, guard=None):
-    """(browser, ctx, page) on Lucy's Chrome, starting it if needed."""
+def _connect(p, background: bool, url: str = AS_BASE, guard=None,
+             profile=None, port: int = 0):
+    """(browser, ctx, page) on Lucy's Chrome, starting it if needed.
+
+    `profile` and `port` name WHICH browser; they default to the push's own.
+    The onboarding board passes its own pair, and that is the whole reason
+    this function grew them: it keeps `ctx.pages[0]` and CLOSES EVERY OTHER
+    TAB, which is right for one runner and was wrong the moment an office
+    started running its board in the Chrome the push walks Indeed in. Two
+    runners in one browser is not something a lock can fix for good -- the
+    loser gets `TargetClosedError` on a browser that is perfectly healthy --
+    so they get a browser each ([[feedback_machines_never_depend_on_each_other]],
+    applied to two jobs on one box).
+    """
+    profile = PROFILE_DIR if profile is None else profile
+    port = port or PORT
     if guard:
         guard.expect(30)            # a cold Chrome takes a while to come up
-    if _port_alive():
-        if _page_count() == 0:
+    if _port_alive(port):
+        if _page_count(port) == 0:
             _log("Lucy's Chrome was open with no window -- opening one")
-            _open_window(url)
-    elif not launch_chrome(url, background):
+            _open_window(url, port)
+    elif not launch_chrome(url, background, profile=profile, port=port):
         return None, None, None
-    cdp = "http://127.0.0.1:%d" % PORT
+    cdp = "http://127.0.0.1:%d" % port
     try:
-        n = _trim_tabs()
+        n = _trim_tabs(port=port)
         if n:
             _log("closed %d extra tab(s) in Lucy's Chrome before connecting" % n)
     except Exception:  # noqa: BLE001
@@ -1019,7 +1059,7 @@ def _connect(p, background: bool, url: str = AS_BASE, guard=None):
     except Exception as e:  # noqa: BLE001
         # The window check above can lose a race with a window closing; the
         # message is the proof, so give it one more window and one more try.
-        if _NO_PROFILE not in str(e).lower() or not _open_window(url):
+        if _NO_PROFILE not in str(e).lower() or not _open_window(url, port):
             raise
         _log("Lucy's Chrome had no window -- opened one, connecting again")
         browser = p.chromium.connect_over_cdp(cdp)
@@ -1034,7 +1074,7 @@ def _connect(p, background: bool, url: str = AS_BASE, guard=None):
         if IS_MAC and guard:
             # A Chrome the installer left on screen gets tucked away -- unless
             # it is in front, which means somebody is looking at it.
-            lucy = _lucy_pids()
+            lucy = _lucy_pids(profile)
             if _front_pid() not in lucy:
                 for pid in lucy:
                     _hide_app(pid)        # helpers are not apps; a no-op
@@ -1150,17 +1190,25 @@ def _is_stuck_chrome(e: BaseException) -> bool:
 def _board_pass_running() -> bool:
     """Is this box's onboarding board reading ApplicantStream right now?
 
-    THE BOARD SHARES THIS CHROME. Since offices started running their own
-    board (2026-12-01) the push is no longer the only thing driving it, and
-    quitting it mid-read takes the board's page, context and browser with it:
+    NOT THE SAME CHROME ANY MORE, and still worth asking. Until 2026-12-03
+    the board read through this browser, and the reason for this check was
+    that quitting it or walking into it mid-read took the board's page,
+    context and browser with it:
 
         page closed=True; context pages=0; browser connected=False
 
-    which is what the seed and the no-shows walk answered five times on Raf's
-    box while every probe showed Chrome healthy before and after. The board
-    pass holds `eco_job`'s lock for exactly as long as it is working, so this
-    asks it. Unreadable, missing, or an older copy with no such module means
-    no pass is running, which keeps the push's own recovery working.
+    The board has its own browser now (`icd_onboarding.board_chrome`), so
+    neither can reach the other's tabs and that failure is gone at the root.
+    WHAT IS STILL SHARED IS THE ACCOUNT. Both sign in to AppStream as the
+    office's one login, and nothing here knows whether AppStream will hold two
+    sessions for it at once; a session it drops is a walk or a read that fails
+    for a reason neither job could explain. So they still take turns, which
+    costs the push a tick and costs nobody a browser.
+
+    The board pass holds `eco_job`'s lock for exactly as long as it is
+    working, so this asks it. Unreadable, missing, or an older copy with no
+    such module means no pass is running, which keeps the push's own recovery
+    working.
     """
     try:
         from automations.icd_onboarding import eco_job as EJ
@@ -1170,27 +1218,26 @@ def _board_pass_running() -> bool:
 
 
 def _take_chrome_lock() -> bool:
-    """Claim this box's one Chrome for the push's walk. False = not an ECO box.
+    """Claim this box's AppStream account for the push's walk. False = not an
+    ECO box.
 
-    THE SAME LOCK THE BOARD PASS TAKES, on purpose. `_board_pass_running`
-    already stops the push QUITTING a Chrome the board is reading through --
-    but not from walking Indeed in it, and `_connect` keeps `ctx.pages[0]` and
-    closes every other tab. So the push closes the board's ApplicantStream tab
-    and the board answers
+    THE SAME LOCK THE BOARD PASS TAKES, on purpose, and its reason moved on
+    2026-12-03. It was written because the two drove one Chrome: `_connect`
+    keeps `ctx.pages[0]` and closes every other tab, so the push closed the
+    board's ApplicantStream tab and the board answered
 
         TargetClosedError: Locator.count: Target page, context or browser
         has been closed
 
-    at `applicantstream._focus_search_box`, which is exactly the traceback
-    Raf's box handed back on 2026-12-02 with an Indeed resume tab open beside
-    AppStream in the same minute's probe. The comment left on the lock the day
-    before said this was still available to "resume_push itself, the Indeed
-    walk, a person opening a tab". Two of those three are ours.
+    at `applicantstream._focus_search_box` -- the traceback Raf's box handed
+    back on 2026-12-02 with an Indeed resume tab open beside AppStream in the
+    same minute's probe. A lock makes two owners take turns, which is not the
+    same as not colliding, and the symptom survived four releases of taking
+    turns. The board has its own browser now, which is what actually fixed it.
 
-    A person opening a tab is not, and cannot be: `_connect`'s habit of
-    closing other people's tabs is a single-runner assumption that stopped
-    being true when offices started running their own board. The lock closes
-    the half we own.
+    THIS LOCK STAYS FOR WHAT IS STILL SHARED: the office's one AppStream
+    login. Two browsers signed in as it at the same moment is not something
+    either job can see the far side of, so they do not try it.
     """
     try:
         from automations.icd_onboarding import eco_job as EJ
@@ -1215,9 +1262,12 @@ def _quit_lucy_chrome(force: bool = False) -> int:
     """Kill Lucy's own Chrome (by its profile folder). Returns how many
     processes were asked to stop. Never touches another Chrome.
 
-    WAITS FOR THE BOARD unless `force`. A hung Chrome is worth quitting; a
-    Chrome the board is reading through is not, and the board pass is minutes
-    long, not hours. The next push tick quits it instead.
+    WAITS FOR THE BOARD unless `force`. It can no longer take the board's
+    browser with it -- that one is found by its own profile folder
+    (`icd_onboarding.board_chrome`) and this pgreps the push's -- but a quit
+    here is followed by a fresh sign-in, and that is the office's one
+    AppStream account, which the board may be mid-read on. The board pass is
+    minutes long, not hours; the next push tick quits it instead.
     """
     if not force and _board_pass_running():
         _log("Lucy's Chrome is being used by the onboarding board right now "
@@ -1983,12 +2033,13 @@ def push(live: bool, scheduled: bool = False,
     if live and quiet_now():
         _log("weekend quiet window (Fri 1pm - Sun 1pm): nothing pushes")
         return 0
-    # THE BOARD IS DRIVING THIS CHROME: wait, do not walk into it. Deferring
-    # costs one tick; walking in closes the board's tab (`_take_chrome_lock`).
+    # THE BOARD IS ON THIS OFFICE'S APPSTREAM ACCOUNT: wait, do not sign in
+    # beside it. It has its own browser now, so this is no longer about tabs
+    # (`_take_chrome_lock` has the history) -- it is the one login.
     if _board_pass_running():
-        _log("the onboarding board is reading ApplicantStream in Lucy's "
-             "Chrome right now -- not starting a walk that would close its "
-             "tab; the next tick will push")
+        _log("the onboarding board is reading ApplicantStream right now -- "
+             "not signing in beside it on the same account; the next tick "
+             "will push")
         return 0
     C.APP_DIR.mkdir(parents=True, exist_ok=True)
     LOCK_PATH.write_text(str(time.time()))

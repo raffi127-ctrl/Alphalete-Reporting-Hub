@@ -374,6 +374,10 @@ AGENT_FILES = [
     # implementation and not a Hub copy beside an office copy.
     "automations/icd_onboarding/fillers.py",
     "automations/icd_onboarding/eco_steps.py",
+    # THE BOARD'S OWN BROWSER on an office box. Its own profile folder and its
+    # own debugging port, so nothing the resume push does reaches its tabs and
+    # nothing it does reaches the push's (2026-12-03).
+    "automations/icd_onboarding/board_chrome.py",
     # SIGNING IN TO OWNERVILLE FROM THE OFFICE'S OWN COMPUTER. `sessions`
     # is the one door every step uses -- on an office machine it takes
     # `ov_session.ownerville_here` and RETURNS before the Lucy-only

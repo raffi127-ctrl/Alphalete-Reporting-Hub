@@ -163,9 +163,13 @@ def appstream_anywhere(office_key: str = "", *, log=print):
     steps whose source is the OFFICE's -- their recruiting calendar, their
     Retention Report, their login. On a Lucy that is the warm console
     `tableau_patchright` keeps for everybody; on an office's own computer it is
-    the Chrome `resume_push` already signs in (`eco_steps.appstream_here`), and
-    `as_signin` says why that matters: a sign-in proven in some other browser
-    proves nothing about the one the scheduled reads use.
+    the board's OWN Chrome (`eco_steps.appstream_here` ->
+    `icd_onboarding.board_chrome`), signed in with that office's own login.
+    It used to be the Chrome `resume_push` signs in, for the reason
+    `as_signin` gives -- a sign-in proven in some other browser proves nothing
+    about the one the scheduled reads use. That holds for the login and not
+    for the browser: two owners in one Chrome close each other's tabs, and
+    `board_chrome` carries the three days of evidence.
 
     Same branch and same reason as `session_anywhere` above, and the Hub import
     sits inside its own branch because `shared.tableau_patchright` cannot ship.
