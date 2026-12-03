@@ -458,7 +458,9 @@ def wellness_line(D: dt.date, lines: list = None, seed: str = "wellness", k: int
 
 
 
-# ICE BREAKERS (Camila + Eve 12/3): ONE a day, Mon-Fri, 3:30 PM CT, @channel.
+# ICE BREAKERS (Camila + Eve 12/3): ONE a day, Mon-Fri, 12:20 PM CT, @channel.
+# (Eve 12/3: one hour after the wellness break, before the 2nd shift starts,
+# so people have time to answer.)
 # Workdays alternate: a question (answers in the thread) / a poll (3 options,
 # Lucy adds the 3 emoji herself so voting is one click). Each list rotates
 # like the wellness lines: no repeats until all went out. Add freely.
@@ -841,7 +843,7 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
 # decides from the CENTRAL time, so the Mac's own zone doesn't matter:
 #   8:15-11:19 CT -> morning (after 10 it is the recording reminder only)
 #   11:20-11:59 CT -> wellness (interviewers' break; launchd also fires at :20)
-#   15:30-16:59 CT -> icebreaker (question / poll, from 12/4)
+#   12:20-12:59 CT -> icebreaker (question / poll, from 12/4; launchd fires at :20)
 #   17:00-19:59 CT -> end of day
 # once per mode per day (flag file + the channel check). Mon-Fri only.
 # output/recruiter_shoutouts/PAUSED stops both.
@@ -860,7 +862,7 @@ def scheduled_mode(now_ct: dt.datetime):
         return "morning"
     if (11, 20) <= hm < (12, 0):
         return "wellness"
-    if (15, 30) <= hm < (17, 0) and now_ct.date() >= ICE_FROM:
+    if (12, 20) <= hm < (13, 0) and now_ct.date() >= ICE_FROM:
         return "icebreaker"
     if (17, 0) <= hm < (20, 0):
         return "evening"
@@ -1454,7 +1456,7 @@ def run_scheduled(channel: str) -> None:
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--morning", action="store_true", help="8:15 AM CT pep talk + recording reminder")
-    ap.add_argument("--icebreaker", action="store_true", help="3:30 PM CT question / poll, now")
+    ap.add_argument("--icebreaker", action="store_true", help="12:20 PM CT question / poll, now")
     ap.add_argument("--wellness", action="store_true", help="11:20 AM CT take-a-break note, now")
     ap.add_argument("--evening", action="store_true", help="5 PM CT shoutouts for TODAY")
     ap.add_argument("--day", help="YYYY-MM-DD (default: today for --morning/--evening, "

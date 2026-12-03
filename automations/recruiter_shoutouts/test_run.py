@@ -22,8 +22,9 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertEqual(at(11, 15), "morning")
         self.assertEqual(at(11, 20), "wellness")
         self.assertEqual(at(11, 45), "wellness")
-        self.assertIsNone(at(15, 30))                       # 12/2: before the icebreakers start
-        self.assertEqual(r.scheduled_mode(dt.datetime(2026, 12, 4, 15, 30)), "icebreaker")
+        self.assertIsNone(at(12, 20))                       # 12/2: before the icebreakers start
+        self.assertEqual(r.scheduled_mode(dt.datetime(2026, 12, 4, 12, 20)), "icebreaker")
+        self.assertIsNone(r.scheduled_mode(dt.datetime(2026, 12, 4, 15, 30)))   # moved to 12:20 (Eve 12/3)
         # a different line every workday; every line once per round; no repeat across rounds
         days = [dt.date(2026, 12, 7) + dt.timedelta(days=i) for i in range(400)]
         days = [d for d in days if d.weekday() < 5]
