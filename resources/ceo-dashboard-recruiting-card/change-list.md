@@ -136,8 +136,11 @@ What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture
 
 - **Top ads** (This week / This month) is ONE table, one row per ad: Ad,
   1st Rounds Showed, BOB (with %), Avg. Stars. The winner of each column gets
-  a green tag on its name ("Most interviews", "Most BOB", "Highest rated").
+  a green flag on its name ("Most 1st Rounds Showed", "Top BOB", "Top Quality").
   Replaces 3 separate cards that repeated the same ads in different colours.
+- **Job boards** moves to the bottom of the tab and starts closed.
+- **Ads × Stars** shows only the Highest / Lowest rated cards until opened;
+  the filters, full table and by-week view open on click.
 
 - Job board retention (today it's inside "What moves show-ups"), plus Ad Titles
   and Ads × Stars **in Camila's ARS layout (Raf prefers it)**:
