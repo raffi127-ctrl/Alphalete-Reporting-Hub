@@ -19540,6 +19540,29 @@
    "timeout_minutes": 30,
    "verify": null
   },
+  "first_round_recordings_edit": {
+   "hand_run_only": true,
+   "on_scheduler": false,
+   "_note": "Hand-run handle (Eve 2026-12-03): re-writes a day's block ALREADY posted in the week's '1st Round Recordings Check' thread in #ars-recruiting-numbers, minus the offices in checker.NOT_AUDITED (Tre left the 12/2 post after ARS stopped recruiting for him). Reads the post itself, no saved data, so any Lucy with the Lucy Slack token runs it. `lucy rerun first_round_recordings_edit --date YYYY-MM-DD`; drop --post from the args to preview.",
+   "display_name": "1st Round Recordings Check - edit a posted day",
+   "source_type": "api",
+   "command": [
+    "automations.first_round_scorecards.coverage"
+   ],
+   "base_args": [
+    "--edit",
+    "--post"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "timeout_minutes": 10,
+   "verify": null
+  },
   "first_round_audit_checker": {
    "hand_run_only": true,
    "on_scheduler": false,

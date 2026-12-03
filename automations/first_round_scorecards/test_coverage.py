@@ -99,6 +99,25 @@ class Text(unittest.TestCase):
         self.assertIn("WE 12.6", coverage.week_title(DAY))
         self.assertIn("WE 12.6", coverage.week_title(dt.date(2026, 12, 6)))
 
+    def test_edit_drops_an_office_no_longer_audited(self):
+        # Eve 12/3: Tre was on the 12/2 post after ARS stopped recruiting for him
+        t = (":calendar: *Wednesday 12/2*\n\n:red_circle: *Nothing recorded*\n"
+             "• Jairo's Zoom (Jairo Ruiz) – 0 of 23\n"
+             "• ZOOM 19 (Tre Mitchell) – 0 of 11\n\n"
+             ":large_yellow_circle: *Some missing*\n• Sharon (Samuel) – 15 of 16\n\nok")
+        out = coverage.drop_lines(t, ["Tre Mitchell"])
+        self.assertNotIn("Tre", out)
+        self.assertIn("Jairo Ruiz", out)
+        self.assertIn("Sharon", out)
+
+    def test_edit_drops_a_group_left_empty(self):
+        t = (":calendar: *X*\n\n:red_circle: *Nothing recorded*\n"
+             "• ZOOM 19 (Tre Mitchell) – 0 of 11\n\n"
+             ":large_yellow_circle: *Some missing*\n• A (B) – 1 of 2\n\nok")
+        out = coverage.drop_lines(t, ["Tre Mitchell"])
+        self.assertNotIn("Nothing recorded", out)
+        self.assertIn("Some missing", out)
+
 
 if __name__ == "__main__":
     unittest.main()

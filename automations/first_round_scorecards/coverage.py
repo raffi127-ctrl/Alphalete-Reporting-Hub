@@ -138,7 +138,10 @@ def check(day: dt.date, bookings: List[Dict], recordings: List[Tuple[str, dt.dat
     unchecked  owners with no AppStream calendar on file"""
     from automations.first_round_scorecards import appstream, zooms
     merged: Dict[str, Dict[str, object]] = {}
+    from automations.first_round_scorecards import checker
     for o, info in owners.items():
+        if o in checker.NOT_AUDITED:
+            continue
         m = merged.setdefault(ALIASES.get(o, o), {"zooms": [], "am": False, "pm": False})
         m["am"], m["pm"] = m["am"] or info["am"], m["pm"] or info["pm"]
         m["zooms"] += [z for z in info["zooms"] if z not in m["zooms"]]
@@ -375,6 +378,63 @@ def run(day: dt.date, *, post: bool, preview: bool, saved: bool = False,
     return 0
 
 
+def drop_lines(text: str, owners: Iterable[str]) -> str:
+    """The posted block minus the lines of offices no longer audited (a
+    bullet naming the owner, full name or '(First)'); a group left empty
+    loses its title too. Pure -- for editing a post that already went out."""
+    keys = []
+    for o in owners:
+        keys += [o.lower(), "(%s)" % o.split()[0].lower()]
+    rows = [r for r in text.split("\n")
+            if not (r.startswith("•") and any(k in r.lower() for k in keys))]
+    out = []
+    for i, r in enumerate(rows):
+        if r.startswith((":red_circle:", ":large_yellow_circle:")) and \
+                not (i + 1 < len(rows) and rows[i + 1].startswith("•")):
+            if out and out[-1] == "":
+                out.pop()
+            continue
+        out.append(r)
+    return "\n".join(out)
+
+
+def edit_posted(day: dt.date, apply: bool) -> int:
+    """Re-write the day's block already in this week's thread without the
+    offices in checker.NOT_AUDITED (Eve 12/3: Tre on the 12/2 post). Reads the
+    post itself -- needs no saved data, so any Lucy can run it."""
+    from automations.first_round_scorecards import checker
+    from automations.shared import slack_metrics_post as smp
+    cl = smp._client()
+    monday = (day - dt.timedelta(days=day.weekday())).isoformat()
+    thread = _state().get("threads", {}).get(monday)
+    if not thread:
+        title = week_title(day)
+        for m in cl.conversations_history(channel=CHANNEL_ID, limit=200)["messages"]:
+            if (m.get("text") or "").strip() == title:
+                thread = m["ts"]
+                break
+    if not thread:
+        print("no week thread found for %s" % monday)
+        return 1
+    head = f":calendar: *{day:%A} {day.month}/{day.day}*"
+    for m in cl.conversations_replies(channel=CHANNEL_ID, ts=thread, limit=200)["messages"]:
+        txt = m.get("text") or ""
+        if m["ts"] != thread and txt.startswith(head):
+            new = drop_lines(txt, sorted(checker.NOT_AUDITED))
+            if new == txt:
+                print("nothing to drop in the %s block" % day)
+                return 0
+            print(new)
+            if apply:
+                cl.chat_update(channel=CHANNEL_ID, ts=m["ts"], text=new)
+                print("EDITED %s" % m["ts"])
+            else:
+                print("DRY-RUN: --post to edit")
+            return 0
+    print("no %s block in the thread" % day)
+    return 1
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="first_round_scorecards.coverage")
     ap.add_argument("--date", help="YYYY-MM-DD (default: today, Central)")
@@ -384,10 +444,15 @@ def main(argv=None) -> int:
                     help="re-check the day's last read (no AppStream/Fathom)")
     ap.add_argument("--to", default="", help="with --preview-to-eve: this channel id instead "
                     "(Windows: Eve's self-DM D087ZGE2B0F, the token has no im:write)")
+    ap.add_argument("--edit", action="store_true",
+                    help="re-write the day's block already posted, without the offices "
+                         "no longer audited (checker.NOT_AUDITED); with --post it writes")
     a = ap.parse_args(argv)
     from automations.first_round_scorecards import fathom
     day = (dt.date.fromisoformat(a.date) if a.date
            else dt.datetime.now(dt.timezone.utc).astimezone(fathom.CT).date())
+    if a.edit:
+        return edit_posted(day, a.post)
     return run(day, post=a.post, preview=a.preview_to_eve, saved=a.saved, to=a.to)
 
 
