@@ -19,8 +19,10 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertEqual(at(8, 15), "morning")
         self.assertIsNone(at(12, 0))
         self.assertEqual(at(17, 0), "evening")
-        self.assertIsNone(at(15, 15))
-        self.assertEqual(at(15, 30), "wellness")
+        self.assertEqual(at(11, 15), "morning")
+        self.assertEqual(at(11, 20), "wellness")
+        self.assertEqual(at(11, 45), "wellness")
+        self.assertIsNone(at(15, 30))
         # a different line every workday; every line once per round; no repeat across rounds
         days = [dt.date(2026, 12, 7) + dt.timedelta(days=i) for i in range(400)]
         days = [d for d in days if d.weekday() < 5]

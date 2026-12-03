@@ -4,7 +4,7 @@
 # 5:00 PM CT shoutouts from the ARS REPORT workbooks (sheets due complete by 5).
 #
 # Installed by `lucy rerun install_recruiter_shoutouts_agent` (Lucy 3, the lightest Lucy — Eve 12/2).
-# launchd fires at :00, :15 and :30 of every hour on the local clock; the module's
+# launchd fires at :00, :15, :20 (11:20 CT break note) and :30 of every hour on the local clock; the module's
 # --scheduled gate decides from the CENTRAL time and sends each message once a
 # day, whatever zone the Mac is on. output/recruiter_shoutouts/PAUSED stops it.
 #

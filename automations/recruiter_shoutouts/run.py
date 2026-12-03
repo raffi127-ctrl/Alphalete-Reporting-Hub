@@ -407,8 +407,8 @@ MORNING_ALL_IN_ONE = [
     "🚀 ¡Arrancamos! Camera ready, smile ready — no se olviden de grabar 🎥",
     "☀️ ¡Buenos días, cracks! Go crush it today — and don't forget to record 🎥",
 ]
-# 3:30 PM CT, once a day, NO @channel (Eve 12/3): after the 2-3 PM interview
-# peak, when energy dips. Every line MUST carry one of MARK["wellness"]'s words
+# 11:20 AM CT, once a day, NO @channel (Eve 12/3): the interviewers' break --
+# no 1st-round slots between the 10:45 and the 12:15 (ARS Doc, Zoom confirmation calls). Every line MUST carry one of MARK["wellness"]'s words
 # (Slack hands emoji back as :shortcodes:, so match words, never emoji).
 WELLNESS_LINES = [
     "🧘 Cuando tengan 5', take a break: párense, estiren las piernas, tomen agua y coman algo. "
@@ -777,7 +777,8 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
 # THE REAL CLOCK = deploy/com.alphalete.recruiter-shoutouts.plist on ONE Lucy
 # (Lucy 3), firing at :00, :15 and :30 of every hour on the local clock. --scheduled
 # decides from the CENTRAL time, so the Mac's own zone doesn't matter:
-#   8:15-11:59 CT -> morning (after 10 it is the recording reminder only)
+#   8:15-11:19 CT -> morning (after 10 it is the recording reminder only)
+#   11:20-11:59 CT -> wellness (interviewers' break; launchd also fires at :20)
 #   17:00-19:59 CT -> end of day
 # once per mode per day (flag file + the channel check). Mon-Fri only.
 # output/recruiter_shoutouts/PAUSED stops both.
@@ -792,9 +793,9 @@ def scheduled_mode(now_ct: dt.datetime):
     if now_ct.weekday() >= 5:
         return None
     hm = (now_ct.hour, now_ct.minute)
-    if (8, 15) <= hm < (12, 0):
+    if (8, 15) <= hm < (11, 20):
         return "morning"
-    if (15, 30) <= hm < (17, 0):
+    if (11, 20) <= hm < (12, 0):
         return "wellness"
     if (17, 0) <= hm < (20, 0):
         return "evening"
@@ -1278,6 +1279,7 @@ def run_scheduled(channel: str) -> None:
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--morning", action="store_true", help="8:15 AM CT pep talk + recording reminder")
+    ap.add_argument("--wellness", action="store_true", help="11:20 AM CT take-a-break note, now")
     ap.add_argument("--evening", action="store_true", help="5 PM CT shoutouts for TODAY")
     ap.add_argument("--day", help="YYYY-MM-DD (default: today for --morning/--evening, "
                                   "last weekday otherwise)")
@@ -1303,6 +1305,12 @@ def main(argv=None):
         D = today if (a.morning or a.evening) else last_workday(today)
     if (a.morning or a.evening) and D.weekday() >= 5:
         print("weekend — nothing to post")
+        return
+
+    if a.wellness:
+        print(wellness_line(today))
+        if not a.dry_run and today.weekday() < 5:
+            post("wellness", None, today, a.channel, a.force)
         return
 
     if a.morning:
