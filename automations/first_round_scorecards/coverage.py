@@ -225,6 +225,8 @@ def regroup(text: str) -> str:
         return text
     last = max(i for i, r in enumerate(rows) if r.startswith("•"))
     head, body, tail = rows[:first], rows[first:last + 1], rows[last + 1:]
+    if any(r.startswith("•") and not re.search(r"– \d+ of \d+", r) for r in body):
+        return text          # grouped by slots (12/3 on): already current
     groups: Dict[str, List[Tuple[int, str]]] = {t: [] for t in titles}
     for r in body:
         m = re.search(r"– (\d+) of (\d+)", r)
@@ -257,6 +259,27 @@ def _label(l: Dict) -> str:
     return f"{l['who']} ({l['owner'].split()[0] if named else l['owner']})"
 
 
+ORANGE_SUB = "slots recorded (the rest are missing)"
+YELLOW_SUB = "missing slots"
+
+
+def same_slots(group: List[Dict], key: str) -> List[str]:
+    """One bullet per identical set of slot times (l[key]):
+    '• 9:15, 9:30 → Vicky (Rafael) 2 of 14 · Ludmila (Colten) 2 of 10'.
+    Bullets ordered by the most missing in them, people inside likewise."""
+    sets: Dict[Tuple[str, ...], List[Dict]] = {}
+    for l in group:
+        times = tuple(_short(t) for t in sorted(l.get(key) or []))
+        sets.setdefault(times, []).append(l)
+    rows = []
+    for times, ls in sets.items():
+        ls.sort(key=lambda l: (-len(l["missing"]), l["who"].lower()))
+        who = " · ".join(f"{_label(l)} {l['recorded']} of {l['slots']}" for l in ls)
+        rows.append((-len(ls[0]["missing"]), ", ".join(times) or "(times not saved)", who))
+    rows.sort(key=lambda r: (r[0], r[2].lower()))
+    return [f"• {t} → {w}" for _, t, w in rows]
+
+
 def day_text(day: dt.date, lines: List[Dict], unchecked: Iterable[str] = ()) -> str:
     """The day's block, three groups (Eve 12/2, orange 12/3): nothing recorded /
     almost nothing recorded (3/4 or more missing) / some missing."""
@@ -270,20 +293,15 @@ def day_text(day: dt.date, lines: List[Dict], unchecked: Iterable[str] = ()) -> 
     if red:
         out += ["", RED]
         out += [f"• {_label(l)} – 0 of {l['slots']}" for l in red]
-    for title, group in ((ORANGE, orange), (YELLOW, yellow)):
+    # Eve 12/3: orange names the slots that WERE recorded (the shorter list),
+    # yellow the ones missing; people with the very same slots share a line;
+    # lines and people most-missing first; '13 of 15' stays by every name.
+    for title, sub, group, key in ((ORANGE, ORANGE_SUB, orange, "got"),
+                                   (YELLOW, YELLOW_SUB, yellow, "missing")):
         if not group:
             continue
-        out += ["", title]
-        for l in group:
-            ln = f"• {_label(l)} – {l['recorded']} of {l['slots']}"
-            got = l.get("got") or []
-            if len(l["missing"]) <= MAX_TIMES:
-                ln += " · missing " + ", ".join(_short(t) for t in l["missing"])
-            elif got and len(got) <= MAX_TIMES:
-                # Eve 12/3: many missing, few recorded -> name the few that
-                # WERE recorded; every other slot that day is missing
-                ln += " · only recorded " + ", ".join(_short(t) for t in got)
-            out.append(ln)
+        out += ["", f"{title}  _{sub}_"]
+        out += same_slots(group, key)
     out.append("")
     if not lines:
         out.append("No 1st rounds on AppStream for this day")

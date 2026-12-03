@@ -86,8 +86,8 @@ class Text(unittest.TestCase):
         t = coverage.day_text(DAY, lines)
         self.assertIn("*Tuesday 12/1*", t)
         self.assertIn("*Nothing recorded*\n• Jairo's Zoom (Jairo Ruiz) – 0 of 23", t)
-        self.assertIn("• Camilo (Khalil) – 7 of 10 · missing 10:15, 1:15, 3:45", t)
-        self.assertIn("• Frank's Zoom (Frank Matos) – 3 of 23\n", t)     # too many: no times
+        self.assertIn("• 10:15, 1:15, 3:45 → Camilo (Khalil) 7 of 10", t)
+        self.assertIn("→ Frank's Zoom (Frank Matos) 3 of 23\n", t)    # orange, by slots
         self.assertIn("Everyone else recorded all their interviews", t)
         self.assertNotIn("Mia", t)
 
@@ -127,7 +127,7 @@ class FewRecorded(unittest.TestCase):
         l = {"who": "Frank's Zoom", "owner": "Frank Matos", "slots": 25, "recorded": 2,
              "got": slots[:2], "missing": slots[2:]}
         txt = coverage.day_text(day, [l])
-        self.assertIn("2 of 25 · only recorded 9:00, 9:15", txt)
+        self.assertIn("• 9:00, 9:15 → Frank's Zoom (Frank Matos) 2 of 25", txt)
         self.assertNotIn("missing 9:30", txt)
 
 
@@ -157,6 +157,26 @@ class Orange(unittest.TestCase):
         self.assertIn("• E (F)", new.split(coverage.YELLOW)[1])
         self.assertNotIn("A few missing", new)
         self.assertEqual(coverage.regroup(new), new)
+
+
+class SameSlots(unittest.TestCase):
+    # Eve 12/3: people with the very same slots share one line, most missing first
+    def test_shared_line_and_order(self):
+        t = lambda m: dt.datetime(2026, 12, 3, 9, m, tzinfo=fathom.CT)
+        a = {"who": "Vicky", "owner": "Rafael H", "slots": 14, "recorded": 2,
+             "got": [t(15), t(30)], "missing": [t(0)] * 12}
+        b = {"who": "Isabella", "owner": "Carlos X", "slots": 13, "recorded": 2,
+             "got": [t(30), t(15)], "missing": [t(0)] * 11}
+        c = {"who": "Frank's Zoom", "owner": "Frank Matos", "slots": 25, "recorded": 1,
+             "got": [t(45)], "missing": [t(0)] * 24}
+        rows = coverage.same_slots([b, a, c], "got")
+        self.assertEqual(rows, [
+            "• 9:45 → Frank's Zoom (Frank Matos) 1 of 25",
+            "• 9:15, 9:30 → Vicky (Rafael) 2 of 14 · Isabella (Carlos) 2 of 13"])
+
+    def test_regroup_leaves_a_grouped_post_alone(self):
+        txt = coverage.ORANGE + "  _x_\n• 9:15 → A (B) 1 of 9"
+        self.assertEqual(coverage.regroup(txt), txt)
 
 
 if __name__ == "__main__":
