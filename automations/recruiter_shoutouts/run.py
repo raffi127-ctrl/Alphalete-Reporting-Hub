@@ -430,7 +430,128 @@ TITLES = {
 }
 
 
+# CHRISTMAS (Eve 12/3): Dec 8-25 (then New Year's week, below) every pool below swaps for its Christmas twin.
+# Same rules as the normal pools: morning/recording lines carry the MARK words
+# ("Don't forget to record" / "no se olviden de grabar"), live lines keep
+# "a 5-star candidate" + {who}, milestone lines keep {who} + {n}.
+XMAS_FROM, XMAS_TO = (12, 8), (12, 25)
+XMAS_MORNING = [
+    "🎄 ¡Buenos días, team! Christmas season is here — let's find some stars for the tree today ⭐",
+    "☃️ ¡Buen día, equipo! Cafecito, villancicos y let's rock today's interviews 🎶",
+    "🎅 Ho ho ho, ¡buenos días! Santa's checking who's having a great interview day 👀",
+    "❄️ Good morning, ¡cracks! Let's make today as bright as a Christmas tree 🎄✨",
+    "🎁 ¡Buen día! Every great candidate is a little gift — let's unwrap some today 🎁",
+    "🦌 ¡Arriba, equipo! Rudolph is leading the way — let's have a great day 🔴",
+]
+XMAS_RECORDING = [
+    "🎥🎄 Friendly reminder: Don't forget to record every interview — ¡es el mejor regalo para el equipo! 🎁",
+    "🎅 Santa is making a list… Don't forget to record your interviews, ¡gracias! 🎥",
+    "🎥 Don't forget to record and upload your interviews — ¡felices fiestas, team! 🎄",
+]
+XMAS_ALL_IN_ONE = [
+    "🎄 ¡Buenos días, team! Luces prendidas, cámaras también — no se olviden de grabar 🎥",
+    "☕🎅 Chocolate caliente en mano and Don't forget to record 🎥 ¡Buena jornada, team!",
+    "🎁 ¡Vamos, equipo! Let's wrap up some great interviews — no se olviden de grabar 🎥",
+    "❄️ ¡Arrancamos! Camera ready, Christmas spirit ready — Don't forget to record 🎥",
+]
+XMAS_FRIDAY = [
+    "🎄 TGIF, team! ¡Último empujón de la semana! Christmas is around the corner — no se olviden de grabar 🎥",
+    "🎅 ¡Viernes! Finish strong, Santa is watching 👀 Don't forget to record 🎥",
+]
+# Eve 12/3: "holiday weekend" only makes sense the Friday of Christmas weekend.
+XMAS_WEEKEND_FRIDAY = [
+    "🎅 ¡Viernes! Finish strong and go enjoy the holiday weekend — Don't forget to record 🎥",
+]
+XMAS_SHEET = [
+    "🎅 You don't want to be on Santa's naughty list… ¡porfa, cierren todas sus planillas! "
+    "Qualify on every interview + stars on every qualified candidate, by 5 PM CT 📝",
+    "🎄 Santa is checking his list twice ✅✅ ¡Cierren sus planillas, porfa! ARS 100% complete "
+    "by 5 PM CT 📝",
+    "🎁 Best gift for the team? A closed ARS sheet 😉 ¡Cierren todas sus planillas! "
+    "Qualify + stars on every qualified candidate, by 5 PM CT 📝",
+]
+XMAS_CLOSERS = [
+    "¡Felices fiestas, equipo! 🎄", "Santa approves, ¡cracks! 🎅", "¡Qué regalazo de día! 🎁",
+    "Ho ho ho, ¡bravo! 🎄👏", "¡Brillan más que el arbolito! ✨🎄", "Merry everything, ¡qué equipo! 💜🎄",
+]
+XMAS_LIVE = [
+    "🎁 *{who}* just unwrapped a 5-star candidate! ⭐",
+    "🎄 ¡Mirá eso! *{who}* just found a 5-star candidate for the top of the tree ⭐",
+    "🎅 Santa's list just got longer — *{who}* interviewed a 5-star candidate! ⭐",
+    "✨ ¡Regalito! *{who}* just found a 5-star candidate 🎁",
+    "🦌 *{who}* is flying like Rudolph — just interviewed a 5-star candidate! ⭐",
+    "❄️ ¡Crack! *{who}* just spotted a 5-star candidate — Christmas came early 🎄",
+]
+XMAS_QUAL = [
+    "🎄 *{who}* just hit *{n} qualified* candidates today! ¡Ho ho ho!",
+    "🎁 *{who}*: *{n} qualified* today — ¡qué regalazo!",
+    "🎅 ¡Eso es! *{who}* is at *{n} qualified* today — straight to Santa's nice list",
+    "✨ *{n} qualified* today for *{who}* — ¡brillando como el arbolito! 🎄",
+]
+
+
+# NEW YEAR'S WEEK (Eve 12/3): Dec 26 - Jan 1, same idea, its own twins.
+NY_MORNING = [
+    "🥂 ¡Buenos días, team! Last week of the year — let's close it with a bang 💥",
+    "🎆 ¡Buen día, equipo! One more push before the new year — let's rock today's interviews 🎤",
+    "✨ Good morning, ¡cracks! Let's find the first great reps of the new year today 🚀",
+    "🗓️ ¡Buen día! Year-end energy: tranqui, con buena onda, one interview at a time 😊",
+]
+NY_RECORDING = [
+    "🎥🥂 Friendly reminder: Don't forget to record every interview — ¡cerremos el año prolijos!",
+    "🎥 Don't forget to record and upload your interviews — ¡feliz fin de año, team! 🎆",
+]
+NY_ALL_IN_ONE = [
+    "🥂 ¡Brindemos por un gran cierre de año! And Don't forget to record 🎥",
+    "🎆 ¡Vamos, equipo! Last interviews of the year — no se olviden de grabar 🎥",
+    "✨ New year, new stars ⭐ ¡Arrancamos! No se olviden de grabar 🎥",
+]
+NY_FRIDAY = [
+    "🎆 ¡Feliz Año Nuevo, team! Happy New Year — no se olviden de grabar 🎥",
+]
+NY_CLOSERS = [
+    "¡Qué manera de cerrar el año! 🥂", "Cheers to you, ¡cracks! 🥂", "¡Feliz fin de año, equipo! 🎆",
+    "Ending the year on top, ¡bravo! 🏆", "¡Brindamos por ustedes! 🍾",
+]
+NY_LIVE = [
+    "🎆 *{who}* just found a 5-star candidate — ¡fuegos artificiales! ⭐",
+    "🥂 ¡Salud! *{who}* just interviewed a 5-star candidate ⭐",
+    "🍾 Pop the champagne — *{who}* just found a 5-star candidate! ⭐",
+    "✨ ¡Mirá eso! *{who}* is ending the year with a 5-star candidate ⭐",
+]
+NY_QUAL = [
+    "🎆 *{who}* just hit *{n} qualified* candidates today! ¡Qué cierre de año!",
+    "🥂 *{who}*: *{n} qualified* today — ¡salud!",
+    "🍾 ¡Eso es! *{who}* is at *{n} qualified* today — finishing the year strong",
+]
+NY_SHEET = [
+    "🥂 Don't take open rows into the new year 😉 ¡Cierren todas sus planillas! Qualify on every "
+    "interview + stars on every qualified candidate, by 5 PM CT 📝",
+    "🎆 New year's resolution: ARS 100% complete by 5 PM CT 📝 ¡Cierren sus planillas, porfa!",
+]
+
+
+def is_newyear(D: dt.date) -> bool:
+    return (D.month, D.day) >= (12, 26) or (D.month, D.day) == (1, 1)
+
+
+def is_xmas(D: dt.date) -> bool:
+    return XMAS_FROM <= (D.month, D.day) <= XMAS_TO
+
+
+def is_christmas_weekend_friday(D: dt.date) -> bool:
+    """The Friday of the weekend Christmas falls on (Christmas on Fri, Sat or Sun)."""
+    return D.weekday() == 4 and 0 <= (dt.date(D.year, 12, 25) - D).days <= 2
+
+
 def pick(pool: list, D: dt.date, salt: int = 0) -> str:
+    if is_xmas(D):
+        if pool is FRIDAY_MORNING and is_christmas_weekend_friday(D):
+            pool = XMAS_WEEKEND_FRIDAY
+        else:
+            pool = XMAS_POOLS.get(id(pool), pool)
+    elif is_newyear(D):
+        pool = NY_POOLS.get(id(pool), pool)
     return pool[(D.toordinal() + salt) % len(pool)]
 
 
@@ -650,6 +771,16 @@ TEAM_LINES = {
     ],
 }
 
+
+# normal pool -> its Christmas twin (looked up by pick() Dec 8-25)
+XMAS_POOLS = {id(MORNING): XMAS_MORNING, id(RECORDING_LINES): XMAS_RECORDING,
+              id(MORNING_ALL_IN_ONE): XMAS_ALL_IN_ONE, id(FRIDAY_MORNING): XMAS_FRIDAY,
+              id(CLOSERS): XMAS_CLOSERS, id(SHEET_REMINDERS): XMAS_SHEET, id(LIVE_LINES): XMAS_LIVE, id(QUAL_LINES): XMAS_QUAL}
+
+NY_POOLS = {id(MORNING): NY_MORNING, id(RECORDING_LINES): NY_RECORDING,
+            id(MORNING_ALL_IN_ONE): NY_ALL_IN_ONE, id(FRIDAY_MORNING): NY_FRIDAY,
+            id(CLOSERS): NY_CLOSERS, id(SHEET_REMINDERS): NY_SHEET, id(LIVE_LINES): NY_LIVE,
+            id(QUAL_LINES): NY_QUAL}
 
 # marker in the day's live file: milestones are tracked in it
 MS_ON = "_milestones"

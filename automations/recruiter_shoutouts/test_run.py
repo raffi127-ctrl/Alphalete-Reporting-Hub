@@ -224,6 +224,47 @@ class MorningVariantsTest(unittest.TestCase):
         self.assertIn(r.morning_message(_dt.date(2026, 12, 4)), r.FRIDAY_MORNING)
 
 
+class ChristmasTest(unittest.TestCase):
+    def test_christmas_lines_only_dec_8_to_25_and_keep_the_rules(self):
+        import datetime as _dt
+        import re as _re
+        from automations.recruiter_shoutouts import run as r
+        self.assertFalse(r.is_xmas(_dt.date(2026, 12, 7)))
+        self.assertTrue(r.is_xmas(_dt.date(2026, 12, 8)))
+        self.assertTrue(r.is_xmas(_dt.date(2026, 12, 25)))
+        self.assertFalse(r.is_xmas(_dt.date(2026, 12, 26)))
+        self.assertIn(r.pick(r.CLOSERS, _dt.date(2026, 12, 9)), r.XMAS_CLOSERS)
+        self.assertIn(r.pick(r.CLOSERS, _dt.date(2027, 1, 5)), r.CLOSERS)
+        self.assertEqual(r.morning_message(_dt.date(2026, 12, 25)), r.XMAS_WEEKEND_FRIDAY[0])
+        for fri in (_dt.date(2026, 12, 11), _dt.date(2026, 12, 18)):
+            self.assertIn(r.morning_message(fri), r.XMAS_FRIDAY)
+        self.assertIn(r.pick(r.SHEET_REMINDERS, _dt.date(2026, 12, 10)), r.XMAS_SHEET)
+        rec = _re.compile(r.MARK["recording"], _re.I)
+        for line in r.XMAS_RECORDING:
+            self.assertTrue(rec.search(line), line)
+        for d in (26, 31):
+            self.assertTrue(r.is_newyear(_dt.date(2026, 12, d)))
+        self.assertTrue(r.is_newyear(_dt.date(2027, 1, 1)))
+        self.assertFalse(r.is_newyear(_dt.date(2027, 1, 4)))
+        self.assertIn(r.pick(r.CLOSERS, _dt.date(2026, 12, 29)), r.NY_CLOSERS)
+        self.assertEqual(r.morning_message(_dt.date(2027, 1, 1)), r.NY_FRIDAY[0])
+        self.assertIn(r.pick(r.CLOSERS, _dt.date(2027, 1, 4)), r.CLOSERS)
+        mark = _re.compile(r.MARK["morning"], _re.I)
+        for line in r.NY_RECORDING + r.NY_ALL_IN_ONE + r.NY_FRIDAY + r.XMAS_ALL_IN_ONE + r.XMAS_FRIDAY + r.XMAS_WEEKEND_FRIDAY:
+            self.assertTrue(mark.search(line), line)
+        for line in r.NY_RECORDING:
+            self.assertTrue(rec.search(line), line)
+        for line in r.NY_LIVE:
+            self.assertTrue("a 5-star candidate" in line and "{who}" in line, line)
+        for line in r.NY_QUAL:
+            self.assertTrue("{who}" in line and "{n}" in line, line)
+        for line in r.XMAS_LIVE:
+            self.assertIn("a 5-star candidate", line)
+            self.assertIn("{who}", line)
+        for line in r.XMAS_QUAL:
+            self.assertTrue("{who}" in line and "{n}" in line, line)
+
+
 class QuoteWeeklyTest(unittest.TestCase):
     def test_each_quote_once_a_week(self):
         import datetime as _dt
