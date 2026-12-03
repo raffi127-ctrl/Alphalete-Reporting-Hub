@@ -287,14 +287,15 @@ def profile_for(account, office_id=None, profs: Optional[List[Dict]] = None) -> 
 
 
 # --- who needs a number -------------------------------------------------------
-def snapshot_path(office_id, today: Optional[dt.date] = None) -> Optional[Path]:
+def snapshot_path(office_id, today: Optional[dt.date] = None,
+                  out: Optional[Path] = None) -> Optional[Path]:
     """The newest flagged snapshot the walk left for this office, <= 3 days
     old: output/oat-flagged-<date>.json, or -<date>-<office>.json on a machine
     that walks several offices (the suffixed one wins for a date)."""
     today = today or dt.date.today()
     oid = str(office_id or "")
     best: Optional[Tuple[dt.date, int, Path]] = None
-    for p in glob.glob(str(_out_dir() / "oat-flagged-*.json")):
+    for p in glob.glob(str((out or _out_dir()) / "oat-flagged-*.json")):
         m = re.search(r"oat-flagged-(\d{4}-\d{2}-\d{2})(-(\d+))?\.json$", p)
         if not m:
             continue
@@ -314,14 +315,15 @@ def snapshot_path(office_id, today: Optional[dt.date] = None) -> Optional[Path]:
 
 
 def wanted(office_id, today: Optional[dt.date] = None,
-           csv_rows: Optional[List[Dict]] = None) -> Tuple[List[Dict], Dict]:
+           csv_rows: Optional[List[Dict]] = None,
+           out: Optional[Path] = None) -> Tuple[List[Dict], Dict]:
     """[{name, account, domain}] to look up, and how the list was made.
     The snapshot's nophone bucket, one entry per (name, account), minus
     anyone with a row in the CSV from this week (found, or found and left
     for a person -- either way it was looked up)."""
     today = today or dt.date.today()
     info: Dict = {"snapshot": None, "listed": 0, "skipped_recent": 0, "unreadable": 0}
-    p = snapshot_path(office_id, today)
+    p = snapshot_path(office_id, today, out)
     if p is None:
         return [], info
     try:
@@ -332,7 +334,8 @@ def wanted(office_id, today: Optional[dt.date] = None,
     info["snapshot"] = p.name
     info["snapshot_at"] = "%s %s" % (snap.get("date") or "", snap.get("at") or "")
     recent = set()
-    for r in (csv_rows if csv_rows is not None else read_csv(csv_path())):
+    for r in (csv_rows if csv_rows is not None
+              else read_csv((out / CSV_NAME) if out else csv_path())):
         if _row_age_days(r, today) <= ROW_MAX_AGE_DAYS:
             recent.add((fold(r.get("name")), domain(r.get("account_email") or r.get("account"))))
     out, seen = [], set()
@@ -862,126 +865,135 @@ def lookup_names(ws: str, items: List[Dict], log=_log,
     Returns one result per item: status in found / not_in_account /
     not_in_list / no_call_button / popup_no_number / walled / out_of_time /
     error."""
-    results: List[Dict] = []
-    deadline = deadline or (time.time() + ACCOUNT_BUDGET_MIN * 60)
     sync_playwright = _sync_playwright()
     with sync_playwright() as p:
         browser = p.chromium.connect_over_cdp(ws, timeout=60000)
-        ctx = browser.contexts[0]
-        pages = [pg for pg in ctx.pages if "employers.indeed.com/candidates" in pg.url]
-        page = pages[-1] if pages else ctx.new_page()
-        if not pages:
-            try:
-                page.set_viewport_size({"width": 1400, "height": 1000})
-            except Exception:  # noqa: BLE001
-                pass
-            page.goto(LIST_URL, wait_until="domcontentloaded", timeout=60000)
-            time.sleep(8)
+        return lookup_names_on(browser.contexts[0], items, log, deadline)
+
+
+def lookup_names_on(ctx, items: List[Dict], log=_log,
+                    deadline: Optional[float] = None) -> List[Dict]:
+    """lookup_names on a context somebody else already holds -- the ad
+    ledger's sweep, which has every account open at its own times anyway
+    (Carlos 2026-12-02: "why don't you see what indeed account the ad came
+    from and go straight to the octobrowser account to grab the phone
+    number?" ... "check it at the new times"). Same steps, same results."""
+    results: List[Dict] = []
+    deadline = deadline or (time.time() + ACCOUNT_BUDGET_MIN * 60)
+    pages = [pg for pg in ctx.pages if "employers.indeed.com/candidates" in pg.url]
+    page = pages[-1] if pages else ctx.new_page()
+    if not pages:
         try:
-            page.bring_to_front()
+            page.set_viewport_size({"width": 1400, "height": 1000})
         except Exception:  # noqa: BLE001
             pass
-        stopped = ""
-        for it in items:
-            name = it["name"]
-            rec = dict(it)
-            rec.update({"status": "", "phone": "", "shown_as": "", "url": ""})
-            if stopped:
-                rec["status"] = stopped
-                results.append(rec)
-                continue
-            if time.time() > deadline:
-                rec["status"] = stopped = "out_of_time"
-                results.append(rec)
-                continue
-            try:
-                if "candidates/view" in page.url:
-                    page.go_back()
-                    time.sleep(4)
-                if page.locator('a[data-testid="NameCell"]').count() == 0 and "candidates?" not in page.url:
-                    page.goto(LIST_URL, wait_until="domcontentloaded", timeout=60000)
-                    time.sleep(8)
-                if not wait_clear(page, log):
-                    rec["status"] = stopped = "walled"
-                    results.append(rec)
-                    continue
-                box = find_search(page)
-                if box is not None:
-                    _type_search(page, box, name)
-                else:
-                    # The compact layout (Revolt) has no search box: the
-                    # list's own search link does the same.
-                    q = urllib.request.quote(name)
-                    page.goto("%s&q=%s&candidateName=%s" % (LIST_URL, q, q),
-                              wait_until="domcontentloaded", timeout=60000)
-                time.sleep(7)
-                if not wait_clear(page, log):
-                    rec["status"] = stopped = "walled"
-                    results.append(rec)
-                    continue
-                body = body_text(page)
-                if "Showing 1-0" in body or "0 of 0" in body or "No candidates" in body:
-                    rec["status"] = "not_in_account"
-                    results.append(rec)
-                    log("    %-28s not in this account" % name)
-                    time.sleep(PAUSE_S)
-                    continue
-                picked, shown = _pick_candidate(page, name)
-                if picked is None:
-                    rec["status"] = "not_in_list"
-                    rec["shown"] = shown[:12]
-                    results.append(rec)
-                    log("    %-28s not in the list (shown: %s)" % (name, ", ".join(shown[:6])))
-                    time.sleep(PAUSE_S)
-                    continue
-                rec["shown_as"] = shown
-                picked.click()
-                time.sleep(6)
-                rec["url"] = page.url
-                call = page.get_by_role("button", name=re.compile(r"^\s*call\s*$", re.I))
-                end = time.time() + 30
-                while time.time() < end and call.count() == 0:
-                    time.sleep(2)
-                if call.count() == 0:
-                    call = page.get_by_text(re.compile(r"^\s*call\s*$", re.I))
-                if call.count() == 0:
-                    rec["status"] = "no_call_button"
-                    results.append(rec)
-                    log("    %-28s no Call button on the candidate page" % name)
-                    time.sleep(PAUSE_S)
-                    continue
-                call.first.scroll_into_view_if_needed()
-                time.sleep(1)
-                call.first.click()
-                time.sleep(4)
-                pop = dialog_text(page)
-                if not pop.strip():
-                    time.sleep(3)
-                    pop = dialog_text(page)
-                phone = parse_phone(pop)
-                if phone:
-                    rec["phone"] = phone
-                    rec["status"] = "found"
-                    log("    %-28s number read off the Call pop-up" % name)
-                else:
-                    rec["status"] = "popup_no_number"
-                    rec["popup"] = pop[:200]
-                    log("    %-28s Call pop-up opened, no number on it" % name)
-                page.keyboard.press("Escape")
-                time.sleep(2)
-                if page.locator("[role=dialog],[aria-modal=true]").count():
-                    page.keyboard.press("Escape")
-                    time.sleep(1)
-            except Exception as e:  # noqa: BLE001 -- one name, not the account
-                rec["status"] = "error"
-                rec["error"] = "%s: %s" % (type(e).__name__, str(e)[:160])
-                log("    %-28s error: %s" % (name, rec["error"][:120]))
-                try:
-                    page.keyboard.press("Escape")
-                except Exception:  # noqa: BLE001
-                    pass
+        page.goto(LIST_URL, wait_until="domcontentloaded", timeout=60000)
+        time.sleep(8)
+    try:
+        page.bring_to_front()
+    except Exception:  # noqa: BLE001
+        pass
+    stopped = ""
+    for it in items:
+        name = it["name"]
+        rec = dict(it)
+        rec.update({"status": "", "phone": "", "shown_as": "", "url": ""})
+        if stopped:
+            rec["status"] = stopped
             results.append(rec)
-            time.sleep(PAUSE_S)
+            continue
+        if time.time() > deadline:
+            rec["status"] = stopped = "out_of_time"
+            results.append(rec)
+            continue
+        try:
+            if "candidates/view" in page.url:
+                page.go_back()
+                time.sleep(4)
+            if page.locator('a[data-testid="NameCell"]').count() == 0 and "candidates?" not in page.url:
+                page.goto(LIST_URL, wait_until="domcontentloaded", timeout=60000)
+                time.sleep(8)
+            if not wait_clear(page, log):
+                rec["status"] = stopped = "walled"
+                results.append(rec)
+                continue
+            box = find_search(page)
+            if box is not None:
+                _type_search(page, box, name)
+            else:
+                # The compact layout (Revolt) has no search box: the
+                # list's own search link does the same.
+                q = urllib.request.quote(name)
+                page.goto("%s&q=%s&candidateName=%s" % (LIST_URL, q, q),
+                          wait_until="domcontentloaded", timeout=60000)
+            time.sleep(7)
+            if not wait_clear(page, log):
+                rec["status"] = stopped = "walled"
+                results.append(rec)
+                continue
+            body = body_text(page)
+            if "Showing 1-0" in body or "0 of 0" in body or "No candidates" in body:
+                rec["status"] = "not_in_account"
+                results.append(rec)
+                log("    %-28s not in this account" % name)
+                time.sleep(PAUSE_S)
+                continue
+            picked, shown = _pick_candidate(page, name)
+            if picked is None:
+                rec["status"] = "not_in_list"
+                rec["shown"] = shown[:12]
+                results.append(rec)
+                log("    %-28s not in the list (shown: %s)" % (name, ", ".join(shown[:6])))
+                time.sleep(PAUSE_S)
+                continue
+            rec["shown_as"] = shown
+            picked.click()
+            time.sleep(6)
+            rec["url"] = page.url
+            call = page.get_by_role("button", name=re.compile(r"^\s*call\s*$", re.I))
+            end = time.time() + 30
+            while time.time() < end and call.count() == 0:
+                time.sleep(2)
+            if call.count() == 0:
+                call = page.get_by_text(re.compile(r"^\s*call\s*$", re.I))
+            if call.count() == 0:
+                rec["status"] = "no_call_button"
+                results.append(rec)
+                log("    %-28s no Call button on the candidate page" % name)
+                time.sleep(PAUSE_S)
+                continue
+            call.first.scroll_into_view_if_needed()
+            time.sleep(1)
+            call.first.click()
+            time.sleep(4)
+            pop = dialog_text(page)
+            if not pop.strip():
+                time.sleep(3)
+                pop = dialog_text(page)
+            phone = parse_phone(pop)
+            if phone:
+                rec["phone"] = phone
+                rec["status"] = "found"
+                log("    %-28s number read off the Call pop-up" % name)
+            else:
+                rec["status"] = "popup_no_number"
+                rec["popup"] = pop[:200]
+                log("    %-28s Call pop-up opened, no number on it" % name)
+            page.keyboard.press("Escape")
+            time.sleep(2)
+            if page.locator("[role=dialog],[aria-modal=true]").count():
+                page.keyboard.press("Escape")
+                time.sleep(1)
+        except Exception as e:  # noqa: BLE001 -- one name, not the account
+            rec["status"] = "error"
+            rec["error"] = "%s: %s" % (type(e).__name__, str(e)[:160])
+            log("    %-28s error: %s" % (name, rec["error"][:120]))
+            try:
+                page.keyboard.press("Escape")
+            except Exception:  # noqa: BLE001
+                pass
+        results.append(rec)
+        time.sleep(PAUSE_S)
     return results
 
 

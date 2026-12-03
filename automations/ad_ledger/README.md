@@ -155,3 +155,30 @@ move the 12pm to 230pm and the 7pm to 8pm".
   which every release understands.
 * `--no-report` reads and prints, files nothing (how it was tried on one
   account before the schedule moved). Tests: `test_billing_sweep.py`.
+
+## The phone lookups ride the same opening (2026-12-02)
+
+Carlos: "why don't you see what indeed account the ad came from and go
+straight to the octobrowser account to grab the phone number?" ... "check it
+at the new times". Until now the numbers were looked up once, at 5am, off
+yesterday's list, so anyone the day's walks flagged "no number" waited a day
+(7 of the 10 on the 12/2 noon to-do list had been flagged after 5am).
+
+* Every sweep now reads the walk's newest flagged list (`octo_lookup.wanted`,
+  less anyone already found this week) from the WALK's folder
+  (`walk_out_dir()`: `~/.lucy-reports/app/output`, not this clone's), puts
+  each person under the Octo profile of the account they applied through,
+  opens those accounts first, and on each reads the numbers off Indeed's Call
+  pop-up (`octo_lookup.lookup_names_on`, the 5am run's own steps on the
+  context the sweep already holds) -- after the billing read, before the
+  ledger read.
+* Found numbers merge into that folder's `phone-lookups.csv`; the next walk
+  types them in and clicks Send to AI. Same rules: never removes anyone, a
+  +52 is saved but never typed.
+* The tally it files (`probe-octo-lookup`, `ran.by = "ad_ledger"`) now carries
+  found / missing / listed like the 5am row. An account open on another
+  computer leaves its people "account in use" for the next sweep.
+* So the lookups run at whatever times the sweep runs. `--no-lookups` turns
+  them off for one run; a backfill (`--from`) never looks anyone up;
+  `--no-report` reads but writes no CSV. The 5am Octo slot still looks up too.
+* Tests: `test_billing_sweep.Lookups`.

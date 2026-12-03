@@ -35,6 +35,18 @@ Octo run it has been done (mark_billing_swept), so 5am keeps only its phone
 lookups and 3:30pm opens nothing. If this sweep does not run, the Octo run's
 slots are still there and do the billing check as before.
 
+THE PHONE LOOKUPS RIDE THE SAME OPENING (Carlos 2026-12-02: "why don't you
+see what indeed account the ad came from and go straight to the octobrowser
+account to grab the phone number?" ... "check it at the new times"). Before
+this the numbers were looked up once, at 5am, off yesterday's list, so anyone
+the day's walks flagged "no number" waited a day. Now every sweep takes the
+walk's newest flagged list (octo_lookup.wanted -- the same list, less anyone
+already found this week), and on each account it opens anyway it reads those
+people's numbers off Indeed's Call pop-up (octo_lookup.lookup_names_on) into
+output/phone-lookups.csv, which the next walk types in and sends. Whatever
+times the sweep runs at, the lookups run at. --no-lookups turns it off; a
+backfill (--from) never looks anyone up.
+
     python -m automations.ad_ledger.run --billing                      # what launchd runs
     python -m automations.ad_ledger.run --billing --no-report --no-sheet --accounts "Market Minds"   # a look, nothing filed
 """
@@ -46,6 +58,7 @@ import os
 import platform
 import sys
 import time
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from automations.ad_ledger import indeed, store
@@ -87,7 +100,8 @@ def days_wanted(wide: List[Dict], start: dt.date, today: dt.date, done: set) -> 
     return sorted(d for d in want if d.isoformat() not in done)
 
 
-def billing_summary(office_id: str, bill: Dict[str, Dict], minutes: float, now: dt.datetime) -> Dict:
+def billing_summary(office_id: str, bill: Dict[str, Dict], minutes: float, now: dt.datetime,
+                    look: Optional[Dict] = None) -> Dict:
     """What this sweep read about billing, in the Octo run's own tally shape
     (octo_lookup.run builds the same keys; billing_holds on Lucy 1 reads
     'billing', 'billing_mail' and 'at'). `bill` = {profile title: billing_on's
@@ -117,15 +131,91 @@ def billing_summary(office_id: str, bill: Dict[str, Dict], minutes: float, now: 
             s["accounts"][title] = "billing only"
         else:                                            # never opened: the Octo run's own words
             s["billing"][title] = s["accounts"][title] = status
+    if look:
+        add_lookups(s, look)
     checked = [t for t, v in s["billing"].items() if v == "ok" or v.startswith("PROBLEM")]
     s["checked"] = len(checked)
-    s["result"] = "0 found, 0 not; billing: %d account(s) read, %d alert(s)" % (
-        len(checked), len(s["billing_problems"]))
+    s["result"] = "%d found, %d not; billing: %d account(s) read, %d alert(s)" % (
+        len(s["found"]), len(s["missing"]), len(checked), len(s["billing_problems"]))
     return s
 
 
+def add_lookups(s: Dict, look: Dict) -> None:
+    """The lookups into the tally, the way the Octo run writes them: found =
+    [name, domain], missing = [name, domain, why], accounts[title] = 'N of M
+    found'. `look` = {"info": wanted()'s info, "results": {title: [rec]},
+    "csv_rows": n or None}."""
+    info = look.get("info") or {}
+    s["snapshot"] = info.get("snapshot") or "(no flagged snapshot)"
+    s["snapshot_at"] = info.get("snapshot_at")
+    s["listed"] = info.get("listed") or 0
+    s["skipped_recent"] = info.get("skipped_recent") or 0
+    s["csv_rows"] = look.get("csv_rows")
+    s["ran"]["lookups"] = True
+    for title, recs in (look.get("results") or {}).items():
+        n = 0
+        for r in recs:
+            if r.get("status") == "found":
+                n += 1
+                s["found"].append([r["name"], r.get("domain", "")])
+            else:
+                s["missing"].append([r["name"], r.get("domain", ""), r.get("status") or "?"])
+        if recs and title:
+            s["accounts"][title] = "%d of %d found" % (n, len(recs))
+
+
+def walk_out_dir() -> Path:
+    """The output/ folder the office's WALK reads and writes: its flagged
+    no-number list (oat-flagged-*.json) and output/phone-lookups.csv. This
+    sweep runs from its own clone (~/alphalete-ad-ledger), so its own output/
+    is NOT that folder; the installed agent's is (~/.lucy-reports/app). A
+    machine without an installed agent (a hand-run) uses this tree's own."""
+    from automations.icd_alerts.boot_schedule import INSTALLED_ROOT
+    out = Path(INSTALLED_ROOT) / "output"
+    return out if out.is_dir() else O._out_dir()
+
+
+def plan_lookups(office_id: str, profs: List[Dict], today: dt.date, out: Optional[Path] = None):
+    """(info, {profile title: [people]}) -- the walk's newest no-number list
+    (octo_lookup.wanted: less anyone already found this week), each person
+    under the Octo profile of the account they applied through. People whose
+    account has no profile go in info['no_profile'] with that reason; people
+    whose profile is not in this sweep (--accounts) are left for another."""
+    items, info = O.wanted(office_id, today, out=out)
+    allp = O.profiles(office_id)
+    here = {x["title"] for x in profs}
+    by_title: Dict[str, List[Dict]] = {}
+    lost: List[Dict] = []
+    for it in items:
+        pr = O.profile_for(it["account"], office_id, allp)
+        if pr is None:
+            lost.append(dict(it, status="no Octo profile for this account"))
+        elif pr["title"] in here:
+            by_title.setdefault(pr["title"], []).append(it)
+    info["no_profile"] = lost
+    return info, by_title
+
+
+def save_lookups(look: Dict[str, List[Dict]], today: dt.date, write: bool,
+                 out: Optional[Path] = None) -> Optional[int]:
+    """The numbers found into output/phone-lookups.csv -- the file the walk
+    reads -- merged the Octo run's way. Nothing written with --no-report."""
+    found = [dict(r, office_id=r.get("office_id") or OFFICE_ID)
+             for recs in look.values() for r in recs if r.get("status") == "found" and r.get("phone")]
+    if not write:
+        _log("phone lookups: %d number(s) read -- not written (--no-report)" % len(found))
+        return None
+    path = (out / O.CSV_NAME) if out else O.csv_path()
+    rows = O.merge_rows(O.read_csv(path), found, today)
+    O.write_csv(path, rows)
+    _log("phone lookups: %s now %d row(s) for the walk (%d new this sweep)" % (
+        path, len(rows), len(found)))
+    return len(rows)
+
+
 def one_account(p, prof: Dict, st: Dict, today: dt.date, backfill_from: Optional[dt.date],
-                redo: bool, bill: Optional[Dict] = None, shot_dir=None) -> str:
+                redo: bool, bill: Optional[Dict] = None, shot_dir=None,
+                names: Optional[List[Dict]] = None, look: Optional[Dict] = None) -> str:
     title = prof["title"]
     account = store.account_name(title)
     ws = O.octo_start(prof["uuid"], _log)
@@ -133,6 +223,9 @@ def one_account(p, prof: Dict, st: Dict, today: dt.date, backfill_from: Optional
         why = O.last_start_error()
         if bill is not None:
             bill[title] = {"status": why if why == "in use on another computer" else "could not start (%s)" % why}
+        if names and look is not None:
+            look[title] = [dict(it, status="account " + ("in use" if why == "in use on another computer"
+                                                          else "could not start")) for it in names]
         return "skipped: " + why
     page = None
     try:
@@ -142,6 +235,15 @@ def one_account(p, prof: Dict, st: Dict, today: dt.date, backfill_from: Optional
             b = bill[title] = O.billing_on(browser.contexts[0], title, shot_dir, _log)
             _log("    %-28s billing: %s" % (title, "ALERT -- " + b["hits"][0][:120] if b.get("hits")
                                           else b.get("status")))
+        if names and look is not None:
+            # the no-number people who applied through this account, on its own tab
+            try:
+                look[title] = O.lookup_names_on(browser.contexts[0], names, _log,
+                                                time.time() + O.ACCOUNT_BUDGET_MIN * 60)
+            except Exception as e:  # noqa: BLE001 -- the ledger read below still runs
+                look[title] = [dict(it, status="error", error=str(e).split("\n")[0][:120]) for it in names]
+            _log("    %-28s phone lookups: %d of %d found" % (
+                title, sum(1 for r in look[title] if r.get("status") == "found"), len(names)))
         page = browser.contexts[0].new_page()
         page.set_viewport_size({"width": 1700, "height": 1300})
         jobs, why = indeed.read_jobs(page, O.walled, O.wait_clear, _log)
@@ -182,6 +284,8 @@ def one_account(p, prof: Dict, st: Dict, today: dt.date, backfill_from: Optional
     except Exception as e:  # noqa: BLE001
         if bill is not None and title not in bill:
             bill[title] = {"status": "error", "hits": [], "error": str(e).split("\n")[0][:120]}
+        if names and look is not None and title not in look:
+            look[title] = [dict(it, status="error") for it in names]
         return "error: " + str(e).split("\n")[0][:140]
     finally:
         try:
@@ -193,7 +297,8 @@ def one_account(p, prof: Dict, st: Dict, today: dt.date, backfill_from: Optional
 
 
 def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[dt.date],
-        to_sheet: bool, redo: bool, max_min: int, billing: bool = False, report: bool = True) -> int:
+        to_sheet: bool, redo: bool, max_min: int, billing: bool = False, report: bool = True,
+        lookups: bool = True) -> int:
     today = dt.date.today()
     bill: Optional[Dict] = {} if billing else None
     shot_dir = (O._out_dir() / ("octo-billing-%s" % today.isoformat())) if billing else None
@@ -214,6 +319,17 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
         profs = [x for x in profs if x["title"].lower() in pick or store.account_name(x["title"]).lower() in pick]
     st = store.load(office_id)
     result: Dict[str, str] = {}
+    # WHO NEEDS A NUMBER, by the account they applied through; those accounts first
+    walk_out = walk_out_dir() if lookups and not backfill_from else None
+    look_info, by_title = (plan_lookups(office_id, profs, today, walk_out) if walk_out
+                           else (None, {}))
+    look: Dict[str, List[Dict]] = {}
+    if look_info is not None:
+        _log("phone lookups: %d to look up (%s in %s; %d listed, %d found this week already)" % (
+            sum(len(v) for v in by_title.values()), look_info.get("snapshot") or "no flagged snapshot", walk_out,
+            look_info.get("listed") or 0, look_info.get("skipped_recent") or 0))
+        look.update({"": look_info.pop("no_profile")} if look_info.get("no_profile") else {})
+        profs = sorted(profs, key=lambda x: -len(by_title.get(x["title"]) or []))
     t0 = time.time()
     # Octo cannot run headless (Indeed walls a headless browser), so do what the
     # 5am run does: keep its windows behind everything, off the owner's screen.
@@ -222,12 +338,16 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
     try:
         with O._sync_playwright()() as p:
             for prof in profs:
+                names = by_title.get(prof["title"])
                 if max_min and (time.time() - t0) > max_min * 60:
                     result[prof["title"]] = "not reached: out of time"
+                    if names:
+                        look[prof["title"]] = [dict(it, status="out_of_time") for it in names]
                     continue
                 O._write_lock()                         # keep the lock young on a long backfill
                 t1 = time.time()
-                result[prof["title"]] = one_account(p, prof, st, today, backfill_from, redo, bill, shot_dir)
+                result[prof["title"]] = one_account(p, prof, st, today, backfill_from, redo, bill, shot_dir,
+                                                    names, look)
                 store.save(office_id, st)
                 _log("%-30s %s  (%.0fs)" % (prof["title"], result[prof["title"]], time.time() - t1))
                 time.sleep(2)
@@ -243,18 +363,23 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
         "mode": "backfill from %s" % backfill_from if backfill_from else "daily",
         "minutes": round((time.time() - t0) / 60, 1), "accounts": result}]
     store.save(office_id, st)
-    if bill is not None:
+    looked = None
+    if look_info is not None:
+        looked = {"info": look_info, "results": look, "csv_rows": save_lookups(look, today, report, walk_out)}
+    if bill is not None or (looked and looked["results"]):
         # THE BILLING CHECK'S TALLY, filed the way the Octo run files its own.
         # Only a sweep of EVERY account that read nearly all of them counts as
         # the check done; anything less and the Octo run's own slot still runs.
-        summary = billing_summary(office_id, bill, (time.time() - t0) / 60, dt.datetime.now())
+        summary = billing_summary(office_id, bill or {}, (time.time() - t0) / 60, dt.datetime.now(), looked)
         _log("billing: %d of %d account(s) read, %d alert(s)%s" % (
             summary["checked"], len(profs), len(summary["billing_problems"]),
             "" if report else " -- not filed (--no-report)"))
-        whole = not accounts and summary["checked"] >= max(1, len(profs) - BILLING_MISSES_OK)
+        whole = bill is not None and not accounts and summary["checked"] >= max(1, len(profs) - BILLING_MISSES_OK)
         if report:
             O._report(office_id, summary, log=_log)
-            if whole:
+            if bill is None:
+                pass
+            elif whole:
                 O.mark_billing_swept()
             else:
                 _log("billing: not a whole sweep -- the Octo run's own billing slot stays on")
@@ -283,13 +408,16 @@ def main(argv=None) -> int:
     ap.add_argument("--billing", action="store_true",
                     help="read each account's billing in the same opening and file the Octo run's tally")
     ap.add_argument("--no-report", action="store_true", help="with --billing: read and print, file nothing")
+    ap.add_argument("--no-lookups", action="store_true",
+                    help="skip the no-number people's phone lookups this sweep does on the accounts it opens")
     a = ap.parse_args(argv)
     if a.sheet_only:
         store.to_sheet(store.load(a.office), dt.datetime.now(), _log)
         return 0
     return run(a.office, [x for x in a.accounts.split(",") if x.strip()] or None,
                dt.date.fromisoformat(a.start) if a.start else None,
-               not a.no_sheet, a.redo, a.max_min, billing=a.billing, report=not a.no_report)
+               not a.no_sheet, a.redo, a.max_min, billing=a.billing, report=not a.no_report,
+               lookups=not a.no_lookups)
 
 
 if __name__ == "__main__":

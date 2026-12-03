@@ -128,5 +128,72 @@ class Swept(unittest.TestCase):
         self.assertIn("--billing-only", started[0])
 
 
+class Lookups(unittest.TestCase):
+    """Carlos 2026-12-02: look the no-number people up on the accounts each
+    sweep opens anyway, at whatever times the sweep runs."""
+    PROFS = [{"title": "Raw Sales Group Marketing", "uuid": "a"},
+             {"title": "Haus Specialized Marketing", "uuid": "b"},
+             {"title": "Market Minds", "uuid": "c"}]
+
+    def _pf(self, account, office_id=None, profs=None):
+        return {"rawsalesgroupmarketing.com": self.PROFS[0],
+                "hausspecializedmarketing.com": self.PROFS[1]}.get(account)
+
+    def test_people_go_under_the_account_they_applied_through(self):
+        items = [{"name": "Omar Verdu", "account": "rawsalesgroupmarketing.com", "domain": "rawsalesgroupmarketing.com"},
+                 {"name": "Christian Ibarra", "account": "hausspecializedmarketing.com", "domain": "hausspecializedmarketing.com"},
+                 {"name": "Nobody Known", "account": "elsewhere.com", "domain": "elsewhere.com"}]
+        with mock.patch.object(O, "wanted", lambda oid, today=None, out=None: (list(items), {"snapshot": "x", "listed": 3, "skipped_recent": 0})), \
+                mock.patch.object(O, "profiles", lambda oid: self.PROFS), \
+                mock.patch.object(O, "profile_for", self._pf):
+            info, by = R.plan_lookups("11580", self.PROFS[1:], NOW.date())   # Raw Sales not in this sweep
+        self.assertEqual(list(by), ["Haus Specialized Marketing"])
+        self.assertEqual(by["Haus Specialized Marketing"][0]["name"], "Christian Ibarra")
+        self.assertEqual([r["name"] for r in info["no_profile"]], ["Nobody Known"])
+
+    def test_found_numbers_reach_the_walks_file_and_the_tally(self):
+        look = {"Haus Specialized Marketing": [
+                    {"name": "Christian Ibarra", "domain": "hausspecializedmarketing.com", "status": "found", "phone": "2145550100"},
+                    {"name": "Ana Ruiz", "domain": "hausspecializedmarketing.com", "status": "not_in_account", "phone": ""}],
+                "Raw Sales Group Marketing": [
+                    {"name": "Omar Verdu", "domain": "rawsalesgroupmarketing.com", "status": "account in use"}]}
+        with tempfile.TemporaryDirectory() as d:
+            csvp = Path(d) / "phone-lookups.csv"
+            with mock.patch.object(O, "csv_path", lambda: csvp):
+                self.assertIsNone(R.save_lookups(look, NOW.date(), write=False))
+                self.assertFalse(csvp.exists())
+                self.assertEqual(R.save_lookups(look, NOW.date(), write=True), 1)
+                rows = O.read_csv(csvp)
+        self.assertEqual((rows[0]["name"], rows[0]["phone"], rows[0]["office_id"]), ("Christian Ibarra", "2145550100", "11580"))
+        with mock.patch.object(O, "_release", lambda: "test"):
+            s = R.billing_summary("11580", {"Haus Specialized Marketing": {"status": "ok", "hits": []}}, 3.0, NOW,
+                                  {"info": {"snapshot": "oat-flagged-2026-12-02-11580.json", "listed": 3, "skipped_recent": 0},
+                                   "results": look, "csv_rows": 1})
+        self.assertEqual(s["found"], [["Christian Ibarra", "hausspecializedmarketing.com"]])
+        self.assertIn(["Omar Verdu", "rawsalesgroupmarketing.com", "account in use"], s["missing"])
+        self.assertEqual(s["accounts"]["Haus Specialized Marketing"], "1 of 2 found")
+        self.assertTrue(s["ran"]["lookups"])
+        self.assertEqual(s["result"], "1 found, 2 not; billing: 1 account(s) read, 0 alert(s)")
+        self.assertEqual(s["billing"]["Haus Specialized Marketing"], "ok")
+
+    def test_the_walks_folder_not_the_sweeps_own_clone(self):
+        with tempfile.TemporaryDirectory() as d:
+            app = Path(d) / "app"
+            with mock.patch("automations.icd_alerts.boot_schedule.INSTALLED_ROOT", app):
+                self.assertEqual(R.walk_out_dir(), O._out_dir())       # no installed agent: own tree
+                (app / "output").mkdir(parents=True)
+                self.assertEqual(R.walk_out_dir(), app / "output")
+                (app / "output" / "oat-flagged-2026-12-02-11580.json").write_text(json.dumps(
+                    {"date": "2026-12-02", "nophone": [{"name": "Ashley Henriquez", "account": "hr@revoltconsultingmarketing.com"}]}))
+                items, info = O.wanted("11580", NOW.date(), out=app / "output")
+        self.assertEqual([i["name"] for i in items], ["Ashley Henriquez"])
+        self.assertEqual(info["snapshot"], "oat-flagged-2026-12-02-11580.json")
+
+    def test_the_lookup_on_a_held_context_is_the_same_lookup(self):
+        import inspect
+        self.assertIn("lookup_names_on(browser.contexts[0]", inspect.getsource(O.lookup_names))
+        self.assertIn("O.lookup_names_on(browser.contexts[0]", inspect.getsource(R.one_account))
+
+
 if __name__ == "__main__":
     unittest.main()
