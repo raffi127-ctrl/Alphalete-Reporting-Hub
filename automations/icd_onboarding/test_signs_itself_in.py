@@ -187,3 +187,80 @@ class AConnectThatHangsIsRetriedAndDescribed(unittest.TestCase):
         self.assertIn('type', body)
         self.assertNotIn('== \'page\'', body)
         self.assertNotIn('== "page"', body)
+
+
+class APageClosedUnderUsReattachesOnce(unittest.TestCase):
+    """The third shape of a dropped attach: `is_connected()` and
+    `is_closed()` both answer happily and the very next call finds the page
+    and the context gone. On the timing it is OUR OWN teardown -- a pass's
+    `hold_appstream` exit closes the browser Playwright connected to, and that
+    browser is Lucy's real Chrome; the lock frees when that process exits but
+    the teardown is still in flight. Raf's box, 2026-12-03: the scheduled pass
+    had the Chrome nine minutes earlier and the page was CLOSED and the
+    context was CLOSED."""
+
+    class _Dies:
+        """Counts fine the second time it is asked, on a second page."""
+
+        def __init__(self, fail_first=True):
+            self.asked = 0
+            self.fail_first = fail_first
+
+        def __call__(self):
+            self.asked += 1
+            if self.fail_first and self.asked == 1:
+                raise RuntimeError("Target page, context or browser has been closed")
+            return 1
+
+    def _run(self, counter, connects=2, log=None):
+        from automations.icd_alerts import resume_push as RP
+        from automations.applicant_tracker import applicantstream as AS
+        made = []
+
+        def page():
+            pg = mock.MagicMock()
+            pg.is_closed.return_value = False
+            pg.url = "https://applicantstream.com/"
+            pg.locator.return_value.count.side_effect = counter
+            return pg
+
+        def fake(p, background, url=None, guard=None):
+            made.append(True)
+            if len(made) > connects:
+                return None, None, None
+            browser = mock.MagicMock()
+            browser.is_connected.return_value = True
+            return browser, mock.MagicMock(), page()
+
+        with mock.patch.object(RP, "_connect", fake), \
+             mock.patch.object(RP, "_lucy_pids", return_value=[1]), \
+             mock.patch.object(RP, "sign_in", return_value=True), \
+             mock.patch.object(AS.ApplicantStream, "_capture_token",
+                               lambda self: None):
+            with ES.appstream_here(log=log or (lambda *a: None)) as app:
+                return app, made
+
+    def test_it_attaches_again_and_carries_on(self):
+        app, made = self._run(self._Dies())
+        self.assertEqual(2, len(made), "it should have attached twice")
+        self.assertIsNotNone(app)
+
+    def test_it_says_what_it_is_doing(self):
+        said = []
+        self._run(self._Dies(),
+                  log=lambda *a: said.append(" ".join(str(x) for x in a)))
+        self.assertIn("attaching again", " ".join(said))
+
+    def test_a_good_read_attaches_once(self):
+        app, made = self._run(self._Dies(fail_first=False))
+        self.assertEqual(1, len(made))
+
+    def test_twice_in_a_row_still_reports_the_browser_state(self):
+        class _Always:
+            def __call__(self):
+                raise RuntimeError("Target page, context or browser has been closed")
+        with self.assertRaises(RuntimeError) as got:
+            self._run(_Always())
+        said = str(got.exception)
+        self.assertIn("went away mid-read", said)
+        self.assertIn("SAME CHROME", said)

@@ -382,47 +382,80 @@ def appstream_here(log=print):
         # closed context from a closed browser, and the difference is the
         # whole diagnosis, so it is read off the objects at the moment it
         # fails rather than guessed afterwards.
-        try:
-            gone = page.locator("#searchMC").count() == 0
-        except Exception as e:          # noqa: BLE001
-            state = []
-            for what, obj in (("page", page), ("context", ctx),
-                              ("browser", browser)):
-                try:
-                    if what == "page":
-                        state.append("page closed=%s url=%s"
-                                     % (obj.is_closed(), (obj.url or "")[:80]))
-                    elif what == "context":
-                        state.append("context pages=%d" % len(obj.pages))
-                    else:
-                        state.append("browser connected=%s contexts=%d"
-                                     % (obj.is_connected(), len(obj.contexts)))
-                except Exception as e2:  # noqa: BLE001
-                    state.append("%s unreadable (%s)" % (what, type(e2).__name__))
-            if _gone:
-                state.append("and it said why: %s" % "; ".join(_gone))
-            # CLOSED, NOT CRASHED -- so SOMETHING closed it. The one thing
-            # that separates the candidates is whether Chrome is still the
-            # same Chrome: `_quit_lucy_chrome(force=True)` on the push's hang
-            # path bypasses the board lock, and a quit-and-relaunch shows up
-            # here as different pids. Same pids means the browser lived
-            # through it and only our context was taken, which points at a
-            # Playwright teardown rather than at the process being killed.
-            # THE VERDICT FIRST, and the pid lists after it. Written the
-            # other way round the answer was the last thing in the sentence
-            # and the step's 400-character cap cut it off mid-list -- a
-            # measurement that reached the Hub with its conclusion removed.
+        # CLOSED UNDER US IS A DROPPED ATTACH TOO, and the third shape of it.
+        # The loop above catches a connect that hangs and one that comes back
+        # dead; this is the one where `is_connected()` and `is_closed()` both
+        # answer happily and the very next call finds the page and the context
+        # gone.
+        #
+        # IT IS OUR OWN TEARDOWN, on the timing. A pass holds this session
+        # through `hold_appstream`, and closing it exits the `sync_playwright`
+        # block -- which closes the browser Playwright connected to, and that
+        # browser IS Lucy's real Chrome. The lock frees the moment that
+        # process exits, but its teardown is still in flight, so the next pass
+        # attaches to a context being destroyed. Raf's box, 2026-12-03: the
+        # scheduled pass had the Chrome nine minutes before this one, and the
+        # page was CLOSED and the context was CLOSED.
+        #
+        # So the attach is simply made again, once. Thirteen explanations have
+        # been offered for this symptom and this is the first that is about
+        # our own shutdown rather than somebody else's browser.
+        gone = None
+        for read_try in (1, 2):
             try:
-                now_pids = sorted(RP._lucy_pids())
-                state.insert(0, "SAME CHROME" if now_pids == _pids_at_start
-                             else "CHROME WAS RESTARTED")
-                state.append("chrome pids at the start %s, now %s"
-                             % (_pids_at_start, now_pids))
-            except Exception:           # noqa: BLE001
-                pass
-            raise RuntimeError(
-                "ApplicantStream went away mid-read (%s). At that moment: %s"
-                % (type(e).__name__, "; ".join(state))) from None
+                gone = page.locator("#searchMC").count() == 0
+                break
+            except Exception as e:      # noqa: BLE001
+                if read_try == 1:
+                    log("  the page went while it was being read (%s) -- the "
+                        "last pass's browser was probably still shutting "
+                        "down; attaching again" % type(e).__name__)
+                    try:
+                        browser, ctx, page = RP._connect(
+                            p, background=True, url=RP.AS_BASE)
+                    except Exception:   # noqa: BLE001 -- reported below
+                        page = None
+                    if page is not None:
+                        app.page = page
+                        continue
+                state = []
+                for what, obj in (("page", page), ("context", ctx),
+                                  ("browser", browser)):
+                    try:
+                        if what == "page":
+                            state.append("page closed=%s url=%s"
+                                         % (obj.is_closed(), (obj.url or "")[:80]))
+                        elif what == "context":
+                            state.append("context pages=%d" % len(obj.pages))
+                        else:
+                            state.append("browser connected=%s contexts=%d"
+                                         % (obj.is_connected(), len(obj.contexts)))
+                    except Exception as e2:  # noqa: BLE001
+                        state.append("%s unreadable (%s)" % (what, type(e2).__name__))
+                if _gone:
+                    state.append("and it said why: %s" % "; ".join(_gone))
+                # CLOSED, NOT CRASHED -- so SOMETHING closed it. The one thing
+                # that separates the candidates is whether Chrome is still the
+                # same Chrome: `_quit_lucy_chrome(force=True)` on the push's hang
+                # path bypasses the board lock, and a quit-and-relaunch shows up
+                # here as different pids. Same pids means the browser lived
+                # through it and only our context was taken, which points at a
+                # Playwright teardown rather than at the process being killed.
+                # THE VERDICT FIRST, and the pid lists after it. Written the
+                # other way round the answer was the last thing in the sentence
+                # and the step's 400-character cap cut it off mid-list -- a
+                # measurement that reached the Hub with its conclusion removed.
+                try:
+                    now_pids = sorted(RP._lucy_pids())
+                    state.insert(0, "SAME CHROME" if now_pids == _pids_at_start
+                                 else "CHROME WAS RESTARTED")
+                    state.append("chrome pids at the start %s, now %s"
+                                 % (_pids_at_start, now_pids))
+                except Exception:           # noqa: BLE001
+                    pass
+                raise RuntimeError(
+                    "ApplicantStream went away mid-read (%s). At that moment: %s"
+                    % (type(e).__name__, "; ".join(state))) from None
         if gone:
             # SIGN IN, DO NOT ASK SOMEBODY TO. This used to raise "Sign in
             # again with `python -m automations.icd_alerts.as_signin`" -- an
