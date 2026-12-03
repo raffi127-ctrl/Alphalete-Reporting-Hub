@@ -298,6 +298,8 @@ REP_DETAILS = [
     ("Lost Leadership Pay", PL["Lost Leadership Pay"], None),
     ("Commission", PL["Commission"], MONEY),
     ("Guarantee", PL["Guarantee"], MONEY),
+    # "Worked 5/6 days" when the guarantee was cut for days (Maud 2026-12-03)
+    ("Lost Guarantee Pay", PL["Level / Rule"], None),
     ("Base Pay", PL["Base Pay"], MONEY),
     ("Gas Bonus", PL["Gas Bonus"], MONEY),
     # (customer bonuses go here, one row per customer, from the build)
@@ -375,6 +377,10 @@ def top_spec(rep, show, cb, extras):
             lr = PL["Level / Rule"]
             why = idx.replace(f"${col}:${col}", f"${lr}:${lr}")
             rows.append((label, f'=IFERROR(IF(LEFT({idx},4)="Lose",IF({why}="",{idx},{why}&" · "&{idx}),""),"")', ""))
+        elif col == PL["Level / Rule"]:
+            # "Guarantee (5 of 6 days)" in Level / Rule -> "Worked 5/6 days"
+            rows.append((label, f'=IFERROR("Worked "&REGEXREPLACE(REGEXEXTRACT({idx},'
+                                f'"\\d+ of \\d+ days"),"(\\d+) of (\\d+) days","$1/$2 days"),"")', ""))
         else:
             rows.append((label, f'=IFERROR({idx},"")', ""))
     # NPA / Clawback are NOT in Final Pay (Maud 11/24) -> listed after it
@@ -1761,6 +1767,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         show = {PL["Commission %"]: bool(rev) and _p is not None,
                 PL["Revenue Brought In"]: bool(rev), PL["Sunday Internet Revenue"]: bool(sun),
                 PL["Lost Leadership Pay"]: bool(lost),
+                PL["Level / Rule"]: bool(guarantee_for(_name_key(rep), board)[1]),
                 PL["Commission"]: bool(rev) and _p is not None, PL["Guarantee"]: bool(g_amt),
                 PL["Base Pay"]: bool(base), PL["Bonus"]: bool(bonus), PL["Gas Bonus"]: bool(gas),
                 PL["Total Payout"]: True}
@@ -2088,6 +2095,7 @@ def remake(old_id, xlsx, name, log=print):
     group_columns(new)
     sync_from_board(new, log=log)
     refresh_rep_tabs(new, log=log)
+    fit_columns(new)
     fit_rows(new)
     svc.files().update(fileId=old_id, body={"trashed": True},
                        supportsAllDrives=True).execute()
@@ -2101,9 +2109,12 @@ def fit_columns(sheet_id):
     from automations.recruiting_report.fill import open_by_key
     sh = open_by_key(sheet_id)
     ws = _payout_ws(sh)
+    # every tab's columns too (Maud 2026-12-03); the payout tab stops at its
+    # last header so the hidden "auto" column stays as it is
     sh.batch_update({"requests": [{"autoResizeDimensions": {"dimensions": {
-        "sheetId": ws.id, "dimension": "COLUMNS",
-        "startIndex": 0, "endIndex": len(PAYOUT_HEADERS)}}}]})
+        "sheetId": w.id, "dimension": "COLUMNS", "startIndex": 0,
+        "endIndex": len(PAYOUT_HEADERS) if w.id == ws.id else max(w.col_count, 1)}}}
+        for w in sh.worksheets()]})
     return len(PAYOUT_HEADERS)
 
 
@@ -2393,6 +2404,7 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
         v = {h: row[PC[h] - 1] for h in PAYOUT_HEADERS}
         show = {PL["Commission %"]: v["Commission %"] not in (None, "") and _nz(v["Commission"]),
                 PL["Lost Leadership Pay"]: is_lost(v["Lost Leadership Pay"]),
+                PL["Level / Rule"]: bool(re.search(r"\d+ of \d+ days", str(v["Level / Rule"]))),
                 PL["Total Payout"]: True,
                 **{PL[h]: _nz(v[h]) for h in (
                     "Revenue Brought In", "Sunday Internet Revenue", "Commission",
@@ -2427,7 +2439,8 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
     if reqs:
         sh.batch_update({"requests": reqs})
         try:
-            fit_rows(sheet_id)                  # re-laid rows fit their text too
+            fit_columns(sheet_id)               # re-laid tabs fit their text too
+            fit_rows(sheet_id)
         except Exception as e:                  # noqa: BLE001
             log(f"   refresh: row fit skipped ({type(e).__name__})")
     log(f"   refresh: {len(changed)} rep tab(s) re-laid"

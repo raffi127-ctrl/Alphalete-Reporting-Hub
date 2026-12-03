@@ -280,9 +280,21 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
             if who is None:
                 continue
             rev = sum(edited[i]["Total $ to ICD"] for i in hits)
-            P.split.extend(hits)
-            for m, label, amt in split_pay(who, rev):
-                P.bonuses.append((m, f"{cust.title()} split {label}", amt))
+            pays = split_pay(who, rev)
+            full = [m for (m, _p), (_m, label, _a) in zip(who, pays)
+                    if " ".join(str(m).lower().split()) in SPLIT_FULL_RATE
+                    and "of" not in label]
+            if full:
+                # Maud 2026-12-03: not shared on her end — the sales stay hers,
+                # paid at the full rate like a "70% gross revenue bonus"; the
+                # others still get their share as a split line
+                rate = max(p_ for _m, p_ in who)
+                P.rate_lines.append((list(hits), rate, full[0]))
+            else:
+                P.split.extend(hits)
+            for m, label, amt in pays:
+                if m not in full:
+                    P.bonuses.append((m, f"{cust.title()} split {label}", amt))
             P.applied.append(f"r{n} {cust}: split {who} of ${rev:,.2f}")
         elif pct_m:
             earner, cands = match_person(frm, roster)
