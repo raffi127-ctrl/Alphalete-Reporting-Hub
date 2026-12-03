@@ -111,6 +111,12 @@ def _splits(note) -> List[Tuple[str, float]]:
     return out
 
 
+#: on a share-of-payout split, these reps keep the FULL payout % on their end
+#: (not reduced by the other person's share) — Maud 2026-12-03: Safiya gets
+#: 70% on the sales shared with Leo; Leo stays 35% of the 70%.
+SPLIT_FULL_RATE = {"safiya mahmoud"}
+
+
 def split_pay(who, rev) -> List[Tuple[str, str, float]]:
     """[(person, label, $)] for a split note.
 
@@ -129,9 +135,12 @@ def split_pay(who, rev) -> List[Tuple[str, str, float]]:
                 amt = round(payout * p, 2)
                 given += amt
                 out[i] = (m, f"{p:.0%} of {rate:.0%}", amt)
-        rest = round(payout - given, 2)
-        share = rest / payout if payout else 0
-        out[top] = (who[top][0], f"{share:.0%} of {rate:.0%}", rest)
+        if " ".join(str(who[top][0]).lower().split()) in SPLIT_FULL_RATE:
+            out[top] = (who[top][0], f"{rate:.0%}", payout)
+        else:
+            rest = round(payout - given, 2)
+            share = rest / payout if payout else 0
+            out[top] = (who[top][0], f"{share:.0%} of {rate:.0%}", rest)
         return out
     return [(m, f"{p:.0%}", round(rev * p, 2)) for m, p in who]
 

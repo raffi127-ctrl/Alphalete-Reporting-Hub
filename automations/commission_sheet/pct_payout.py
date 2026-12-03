@@ -267,12 +267,15 @@ NOT_REP_TABS = (TAB_EDITED, TAB_PAYOUT, TAB_RAW, OLD_TAB_RAW, TAB_RAW_SPECTRUM,
                 TAB_EXTRA, TAB_CHECK)
 EXTRA_TYPES = ("NPA", "Clawback")     # "Other" dropped (Maud 2026-11-24)
 EXTRA_ROWS = 150
-PAYOUT_HEADERS = ["Rep Name", "Team", "Commission %", "Revenue Brought In", "Total Payout",
+SOURCE_HEADER = "AT&T / Spectrum"
+PAYOUT_HEADERS = ["Rep Name", SOURCE_HEADER, "Team", "Commission %", "Revenue Brought In", "Total Payout",
                   "Level / Rule", "Lost Leadership Pay", "Sunday Internet Revenue",
                   "Commission", "Guarantee", "Base Pay", "Gas Bonus",
                   "Customer Bonus", "Training Bonus", "Extra Bonus",
                   "Final Pay", "Bonus", "NPA", "Clawback"]
-#: Team (B) from the sales board, right after the name (Maud 2026-11-24).
+#: AT&T / Spectrum (B): where the rep's DD lines came from — Tableau = AT&T,
+#: Credico = Spectrum, both = "AT&T + Spectrum" (Maud 2026-12-03).
+#: Team (C) from the sales board, right after it (Maud 2026-11-24).
 #: Total Payout (E) = MAX(Commission, Guarantee) + Base + Gas + Customer +
 #: Training Bonus. Final Pay (P) = Total Payout + Extra Bonus. Bonus (Q, from
 #: RAF PNL), NPA and Clawback sit after Final Pay and are NOT in it (Maud
@@ -888,7 +891,9 @@ def _hcol(head, h):
     try:
         return [str(x).strip() for x in head].index(h)
     except ValueError:
-        return PAYOUT_HEADERS.index(h) - (0 if "Team" in head else 1)
+        hs = [str(x).strip() for x in head]
+        return PAYOUT_HEADERS.index(h) - sum(1 for x in (SOURCE_HEADER, "Team")
+                                             if x not in hs and PAYOUT_HEADERS.index(x) < PAYOUT_HEADERS.index(h))
 
 
 def carried_lines(sheet_id):
@@ -1497,6 +1502,10 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     results, tabbed = {}, []
     lpct = LOST_LEADERSHIP_PCT
     tags = rate_tags(edited)
+    srcs = {}                                     # rep -> {"AT&T", "Spectrum"}
+    for d in edited:
+        srcs.setdefault(_name_key(d["Rep Full Name"]), set()).add(
+            "Spectrum" if d.get("_src") == "Spectrum" else "AT&T")
     for i, name in enumerate(reps + extras, 2):
         key = _name_key(name)
         if name in extras:
@@ -1518,6 +1527,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         L_ = {hd: f"{c}{i}" for hd, c in PL.items()}   # this row's cells by header
         wr.cell(i, 1, name)
         wr.cell(i, PC["Team"], team_for(board, name) or None)
+        wr.cell(i, PC[SOURCE_HEADER], " + ".join(sorted(srcs.get(key, ()))) or None)
         paid = pct is not None and key not in no_comm
         leader = paid and kind == "leader"
         if leader:
@@ -1616,7 +1626,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     wr[note_cell].font = Font(italic=True)
     wr.auto_filter.ref = f"A1:{get_column_letter(AUTO_COL)}{n}"   # auto too: a sort must move it
     wr.freeze_panes = "B2"            # rep names (and the header) stay in view
-    widths(wr, [28, 18, 14, 20, 14, 40, 22, 22, 14, 14, 14, 14, 16, 16, 14, 14, 14, 12, 12])
+    widths(wr, [28, 16, 18, 14, 20, 14, 40, 22, 22, 14, 14, 14, 14, 16, 16, 14, 14, 14, 12, 12])
 
     # --- Extra: NPA / Clawback / Extra Bonus, typed in by hand ---------------
     from openpyxl.worksheet.datavalidation import DataValidation
@@ -1695,6 +1705,32 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                 wt.append([_md_date(ln[c]) if "Date" in c else ln[c]
                            for c in PENDING_COLS])
         widths(wt, [30, 34, 30, 16, 9, 18, 16, 26, 14, 28])
+
+    # --- reps with no pay this week but sales on the Order Log: a tab with
+    # just their upcoming sales, so they can see them (Maud 2026-12-03).
+    # Not for orange (no level / not on the boards), held or T-all-week reps.
+    have = {_name_key(r) for r in tabbed} | {_name_key(r) for r in results}
+    order_only = []
+    for key, lines in (pending.items() if pending_label else []):
+        name = board.names.get(key)
+        if not lines or not name or key in have or key in board.off:
+            continue
+        _pct, kind, _note, _lost, _lvl = rule_for(name, board)
+        if kind in (KIND_MISSING, KIND_HELD):
+            continue
+        order_only.append(name)
+    for rep in sorted(order_only):
+        wt = wb.create_sheet(safe_title(rep, used))
+        wt.cell(1, 1, "Rep")
+        wt.cell(1, 2, rep)
+        wt.append([])
+        wt.append([f"{PENDING_BANNER} — Order Log {pending_label}"])
+        wt.append(PENDING_COLS)
+        for ln in pending[_name_key(rep)]:
+            wt.append([_md_date(ln[c]) if "Date" in c else ln[c] for c in PENDING_COLS])
+        widths(wt, [30, 34, 30, 16, 9, 18, 16, 26, 14, 28])
+    if order_only:
+        print(f"  Order Log only tabs {len(order_only)}: {sorted(order_only)}")
 
     # --- Raw (Raf's office rows, untouched) -------------------------------
     wraw = wb.create_sheet(TAB_RAW)
@@ -2252,7 +2288,8 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
             top += 1
         row = pay.get(rep)
         if row is None:
-            log(f"   refresh: {rep!r} not on the payout tab — tab left alone")
+            if not any(str(c[0]).startswith(PENDING_BANNER) for c in cur[:4]):
+                log(f"   refresh: {rep!r} not on the payout tab — tab left alone")
             continue
         v = {h: row[PC[h] - 1] for h in PAYOUT_HEADERS}
         show = {PL["Commission %"]: v["Commission %"] not in (None, "") and _nz(v["Commission"]),
