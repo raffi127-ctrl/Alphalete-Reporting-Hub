@@ -222,6 +222,11 @@ def contacts(office_key: str, week_start: dt.date, *,
 
 
 # --- ApplicantStream, on this office's own computer ---------------------------
+# Set the first time a pass starts the board's browser in this process --
+# see `appstream_here`.
+_BOARD_CHROME_FRESH = False
+
+
 @contextlib.contextmanager
 def appstream_here(log=print):
     """An `ApplicantStream` driver bound to THIS office's own Chrome.
@@ -260,6 +265,52 @@ def appstream_here(log=print):
         from patchright.sync_api import sync_playwright
     except ImportError:                 # noqa: F401 -- a box without patchright
         from playwright.sync_api import sync_playwright
+
+    # A BROWSER OF THIS PASS'S OWN, not whatever is already open.
+    #
+    # MEASURED, after four releases of guessing (Raf's box, 2026-12-03, on
+    # release .10). The seed attached fine and then its very first page read
+    # found everything shut:
+    #
+    #   SAME CHROME; page closed=True; context pages=0;
+    #   browser connected=False contexts=0;
+    #   and it said why: the page was CLOSED; the browser context was CLOSED;
+    #   chrome pids at the start [55266, 55274, ...], now [the same eight]
+    #
+    # Chrome never moved -- same eight processes before and after -- so nothing
+    # crashed and nothing was killed. Playwright was handed explicit close
+    # events for the page AND the context. Something else's teardown closed
+    # the context we had just joined, which is what this module's own comment
+    # predicted: a pass holds the session through `hold_appstream`, and
+    # closing it exits that pass's `sync_playwright` block, which closes the
+    # context -- and the board lock frees when that PROCESS exits, while its
+    # teardown is still in flight.
+    #
+    # A LOCK CANNOT FIX THAT, which is the lesson of the thirteen attempts
+    # before it: the window is after the owner is gone. Giving the board its
+    # own browser (release .7) removed the push from the picture and was
+    # right, and it left the board's two passes sharing one.
+    #
+    # So a pass starts the board's browser fresh and owns it alone. A browser
+    # with exactly one client cannot have another client's teardown close its
+    # context. It costs one cold start per pass on a profile nobody looks at,
+    # in the background ([[feedback_eco_runs_in_background]]), against a step
+    # that has not completed on this box in three days.
+    #
+    # ONCE PER PROCESS, not once per step: a pass runs several steps and
+    # `hold_appstream` already keeps one session across them, but a step
+    # called on its own must not inherit a browser either.
+    global _BOARD_CHROME_FRESH
+    if not _BOARD_CHROME_FRESH:
+        _BOARD_CHROME_FRESH = True
+        try:
+            n = BC.quit_it()
+            if n:
+                log("  closed the board's own Chrome (%d process(es)) so this "
+                    "pass has it to itself" % n)
+        except Exception as e:      # noqa: BLE001 -- connect launches one anyway
+            log("  (could not close the board's old Chrome: %s)"
+                % type(e).__name__)
 
     with sync_playwright() as p:
         # ATTACH, AND CHECK THE ATTACH SURVIVED ITSELF.

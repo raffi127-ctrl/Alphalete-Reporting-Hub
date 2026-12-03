@@ -171,3 +171,58 @@ class TheProbeSaysWhichBrowser(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class APassOwnsTheBoardBrowserAlone(unittest.TestCase):
+    """Release .10 measured it on Raf's box: the seed attached, and its FIRST
+    page read found page, context and browser connection all closed, with
+    Chrome's eight pids identical before and after. Nothing crashed and
+    nothing was killed -- another client's teardown closed the context this
+    pass had joined.
+
+    A lock cannot close that window: it opens after the owner's process is
+    gone and its Playwright teardown is still in flight. So a pass starts the
+    board's browser fresh and is its only client.
+    """
+
+    def test_a_pass_starts_the_board_browser_fresh(self):
+        import inspect
+        from automations.icd_onboarding import eco_steps as ES
+        src = inspect.getsource(ES.appstream_here)
+        self.assertIn("BC.quit_it()", src,
+                      "the pass joins whatever browser is already open")
+
+    def test_it_does_that_before_connecting(self):
+        import inspect
+        from automations.icd_onboarding import eco_steps as ES
+        src = inspect.getsource(ES.appstream_here)
+        self.assertLess(src.index("BC.quit_it()"), src.index("BC.connect("),
+                        "quitting after attaching would close our own browser")
+
+    def test_only_once_per_process_not_once_per_step(self):
+        """A pass runs several steps; restarting the browser for each would
+        undo what `hold_appstream` is for."""
+        import inspect
+        from automations.icd_onboarding import eco_steps as ES
+        src = inspect.getsource(ES.appstream_here)
+        self.assertIn("_BOARD_CHROME_FRESH", src)
+        self.assertIn("global _BOARD_CHROME_FRESH", src)
+
+    def test_a_browser_that_will_not_close_does_not_fail_the_step(self):
+        """`connect` launches one regardless, so this must never be fatal."""
+        import inspect
+        from automations.icd_onboarding import eco_steps as ES
+        src = inspect.getsource(ES.appstream_here)
+        head, _, tail = src.partition("BC.quit_it()")
+        after, _, _ = tail.partition("with sync_playwright()")
+        self.assertIn("except Exception", after,
+                      "a browser that will not die takes the step with it")
+
+    def test_quit_it_reaches_only_the_boards_own_processes(self):
+        """The push's Chrome must not be reachable from here even by mistake."""
+        import inspect
+        from automations.icd_onboarding import board_chrome as BC
+        src = inspect.getsource(BC.quit_it)
+        self.assertIn("pids()", src)
+        self.assertNotIn("RP.PORT", src)
+        self.assertNotIn("_lucy_pids(None", src)
