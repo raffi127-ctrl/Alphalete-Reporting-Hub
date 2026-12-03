@@ -469,6 +469,26 @@ def drop_lines(text: str, owners: Iterable[str]) -> str:
     return "\n".join(out)
 
 
+def rebuilt(day: dt.date) -> str:
+    """The day's block written again in today's format (Eve 12/3: the edited
+    12/2 post kept the old lines -- slot grouping and 'slots recorded' need
+    the times, which the old text doesn't carry). The day's saved read if this
+    Lucy has it, else Fathom + AppStream read again; '' if neither works (the
+    caller then only re-sorts the posted text)."""
+    for saved in (True, False):
+        if saved and not _raw_path(day).exists():
+            continue
+        try:
+            lines, unchecked = gather(day, saved=saved)
+        except Exception as e:          # no Fathom key / AppStream login here
+            print("could not re-read %s (%s): %s" % (day, "saved" if saved else "live", e))
+            continue
+        print("rebuilt from the %s read" % ("saved" if saved else "live"))
+        return day_text(day, lines, unchecked)
+    print("re-sorting the posted text only (times can't be added)")
+    return ""
+
+
 def edit_posted(day: dt.date, apply: bool) -> int:
     """Re-write the day's block already in this week's thread without the
     offices in checker.NOT_AUDITED (Eve 12/3: Tre on the 12/2 post). Reads the
@@ -488,10 +508,11 @@ def edit_posted(day: dt.date, apply: bool) -> int:
         print("no week thread found for %s" % monday)
         return 1
     head = f":calendar: *{day:%A} {day.month}/{day.day}*"
+    fresh = rebuilt(day)
     for m in cl.conversations_replies(channel=CHANNEL_ID, ts=thread, limit=200)["messages"]:
         txt = m.get("text") or ""
         if m["ts"] != thread and txt.startswith(head):
-            new = regroup(drop_lines(txt, sorted(checker.NOT_AUDITED)))
+            new = fresh or regroup(drop_lines(txt, sorted(checker.NOT_AUDITED)))
             if new == txt:
                 print("nothing to drop in the %s block" % day)
                 return 0
