@@ -302,6 +302,20 @@ def _sheet_title(name: str, used: set) -> str:
     return title
 
 
+# Sections are SALE weeks, not install weeks. SCI's Order Log has no install
+# date at all — 'Sup Status Code' only says Installed today. Raf 12/03/2026:
+# "Week 11/22 to 11/28 • 3 installed" read as an install/pay week and muddled
+# that night's paycheck talks. The banner says SOLD, and a note row says it.
+NO_INSTALL_DATE_NOTE = ("Weeks below = week the sale was MADE. Spectrum's data "
+                        "has no install date, so this is not an install / pay week.")
+
+
+def week_label(start, wk) -> str:
+    if start is None:
+        return "Sold: week ?"
+    return f"Sold {start:%m/%d} to {wk:%m/%d}"
+
+
 def _add_rep_tabs(wb, recs: "list[dict]", border, head_font) -> int:
     """One tab per rep, laid out like the AT&T log's rep tabs: a section per
     Sale Week with the INSTALLED lines (earliest week first), then one
@@ -360,11 +374,17 @@ def _add_rep_tabs(wb, recs: "list[dict]", border, head_font) -> int:
         b = per_rep[rep]
         sh = wb.create_sheet(_sheet_title(rep, used))
         r = 1
+        if b["weeks"]:
+            note = sh.cell(row=r, column=1, value=NO_INSTALL_DATE_NOTE)
+            note.font = Font(italic=True, bold=True, color="7F7F7F")
+            note.alignment = Alignment(wrap_text=True, vertical="center")
+            sh.merge_cells(start_row=r, start_column=1, end_row=r, end_column=ncol)
+            sh.row_dimensions[r].height = 30
+            r += 2
         for wk in sorted(b["weeks"]):
             rows = sorted(b["weeks"][wk], key=by_date)
             start = wk - dt.timedelta(days=6) if wk != dt.date.min else None
-            label = (f"Week {start:%m/%d} to {wk:%m/%d}" if start
-                     else "Week ?")
+            label = week_label(start, wk)
             banner(sh, r, f"{label}  •  {len(rows)} installed", week_fill)
             header(sh, r + 1)
             r += 2

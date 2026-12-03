@@ -1,6 +1,7 @@
 """python -m unittest automations.spectrum_order_log.test_run"""
 import datetime as dt
 import unittest
+from pathlib import Path
 
 from automations.spectrum_order_log import run
 
@@ -55,6 +56,29 @@ class GigRenameTest(unittest.TestCase):
         fields = [f for f, _ in run.COLUMNS if f != "Gig+ Ind"]
         with self.assertRaises(RuntimeError):
             run.shape(fields, [])
+
+class SaleWeekLabel(unittest.TestCase):
+    """Raf 12/03: the week banners read like install weeks — they are sale weeks."""
+    def test_banner_says_sold(self):
+        self.assertEqual(run.week_label(dt.date(2026, 11, 22), dt.date(2026, 11, 28)),
+                         "Sold 11/22 to 11/28")
+
+    def test_rep_tab_carries_the_no_install_date_note(self):
+        import tempfile, os
+        from openpyxl import load_workbook
+        rec = {h: "" for h in run.REP_TAB_COLUMNS}
+        rec.update({"Rep": "Ann Lee", "Status": "Installed", "Sale Week": "11/28/2026",
+                    "Sale Date": "11/24/2026", "Customer Name": "X", "Product Type": "Internet",
+                    "Package": "P", "Gig+": "", "PIA $": "", "Auto Bill Pay": "", "Usage": "",
+                    "City": "", "Zip": "", "Account Number": "", "Order #": ""})
+        with tempfile.TemporaryDirectory() as d:
+            p = run.to_xlsx([rec], Path(d) / "x.xlsx", dt.date(2026, 12, 3))
+            ws = load_workbook(p)["Ann Lee"]
+            text = " ".join(str(c.value) for row in ws.iter_rows() for c in row if c.value)
+            self.assertIn("no install date", text)
+            self.assertIn("Sold 11/22 to 11/28", text)
+            self.assertNotIn("Week 11/22", text)
+
 
 if __name__ == "__main__":
     unittest.main()
