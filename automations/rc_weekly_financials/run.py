@@ -203,12 +203,15 @@ def carlos_red_rows(week: dt.date) -> tuple[dict, list]:
         # Nico's weekly management fee — High Value Acquisitions pays Carlos (started 11/3/2026). It's marked
         # Carlos-only in the month tab as a credit (negative), so it moves OUT of Investment onto its own row.
         fee = sum(r[3] for r in v if isinstance(r[2], (int, float)) and r[2] > 40000 and str(r[4]).strip().lower() == "x"
-                  and isinstance(r[3], (int, float)) and "high value acq" in _n(r[1]) and re.search(r"manag|mngmt", _n(r[1]))
+                  and isinstance(r[3], (int, float))
+                  and (("high value acq" in _n(r[1]) and re.search(r"manag|mngmt", _n(r[1])))
+                       # Maud 2026-12-03: Nico's ledger transfers marked x are his fee too (incl. the 11/18 one — not an outside deal)
+                       or (r[3] < 0 and "security transfer" in _n(r[1]) and re.search(r"nicolas|murrugarra", _n(r[1]))))
                   and lo <= EPOCH + dt.timedelta(days=int(r[2])) <= week)
         if rent:
             notes.append(f"Carlos Rent/Utilities: {rent:,.2f} paid to the landlord in {want}")
         # Nico's fee also comes as a 'Security Transfer FROM Nicolas Murrugarra' (ledger) from the week of 11/23 on —
-        # that's his management fee, not an outside deal (Maud 2026-11-27; the 11/18 $5,000 one stays an outside deal).
+        # that's his management fee, not an outside deal (Maud 2026-11-27; 2026-12-03: the 11/18 $5,000 one is his fee too, marked x).
         # Credit rows only: the expense list shows it negative; the income list higher up has it positive.
         sec = [(EPOCH + dt.timedelta(days=int(r[2])), r[3]) for r in v if isinstance(r[2], (int, float)) and r[2] > 40000
                and not str(r[4]).strip() and isinstance(r[3], (int, float)) and r[3] < 0 and "security transfer" in _n(r[1])
