@@ -46,6 +46,8 @@ What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture
 - Two cards: call-list booking (RTCL) and 1st round retention. Each shows last
   week, the 6-week trend and up to 3 ranked recommendations (Now / Why it
   matters / Do this / From which AppStream page).
+- Below the cards: the "What gets people to show up" bars as the proof. That
+  section merges in here; it's no longer its own tab.
 - An "Already done" list of past fixes (AI timing 60/60/60, Aptel's lead-time
   chip, Booked <=6h, Booked Too Far Out flag, Unmarked count), re-checked
   weekly so nobody redoes them.
