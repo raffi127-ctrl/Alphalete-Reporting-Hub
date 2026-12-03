@@ -204,9 +204,9 @@ def check(day: dt.date, bookings: List[Dict], recordings: List[Tuple[str, dt.dat
 MAX_TIMES = 5                       # more missing than this: just the count
 ALMOST_FROM = 0.75                  # 3/4 or more of the slots missing = orange (Eve 12/3)
 RED = ":red_circle: *Nothing recorded*"
-YELLOW = ":large_yellow_circle: *Some missing*"
+YELLOW = ":large_yellow_circle: *Almost all recorded*"   # was 'Some missing' (Eve 12/3)
 ORANGE = ":large_orange_circle: *Almost nothing recorded*"
-OLD_TITLES = (":large_orange_circle: *A few missing*",)   # posted 12/3 for a few minutes
+OLD_TITLES = (":large_orange_circle: *A few missing*", ":large_yellow_circle: *Some missing*")   # posted 12/3 for a few minutes
 
 
 def _almost(recorded: int, slots: int) -> bool:
@@ -282,7 +282,7 @@ def same_slots(group: List[Dict], key: str) -> List[str]:
 
 def day_text(day: dt.date, lines: List[Dict], unchecked: Iterable[str] = ()) -> str:
     """The day's block, three groups (Eve 12/2, orange 12/3): nothing recorded /
-    almost nothing recorded (3/4 or more missing) / some missing."""
+    almost nothing recorded (3/4 or more missing) / almost all recorded."""
     out = [f":calendar: *{day:%A} {day.month}/{day.day}*"]
     red = sorted((l for l in lines if l["missing"] and not l["recorded"]),
                  key=lambda l: -l["slots"])
