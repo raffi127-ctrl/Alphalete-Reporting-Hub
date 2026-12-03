@@ -499,38 +499,63 @@ _col() { printf "\\$(printf '%03o' $((65+$1)))"; }   # 0 -> A
 # value is the cell to the right; PW is the row below. Only labels, UN/PW
 # positions and whether a UN is empty are kept -- password cells are read as
 # part of the tab but never kept, shown or written down.
-_pw_map() {   # -> "BLOCK<TAB>label<TAB>keycol<TAB>freeUNrow(0=none)" lines + one "SPOT<TAB>keycol<TAB>row"
-  local t pl; t="$(mktemp -d)"
+_pw_map() {   # "Label|alias|..." -> ranked MATCH lines + TEMPLATE + SPOT
+  # MATCH <TAB> block|loose <TAB> keycol <TAB> freeUNrow <TAB> have(row=user|...) <TAB> labelrow <TAB> keys-empty(1/0)
+  # Maud's run (2026-12-03): "Sterling" and "BlueInk" were on the tab but
+  # Lucy added them again at the bottom -- one label didn't match exactly, the
+  # other block had no UN/PW words. Now: spacing/capitals/punctuation don't
+  # matter, a label CONTAINING the name counts (exact wins), and a matching
+  # label with two value rows under it counts even without UN/PW.
+  local t; t="$(mktemp -d)"
   _s_api GET "$SHEET_ID/values/${PW_TAB}%21A1:Z500" "" "$t/all.json" >/dev/null
   cat > "$t/map.pl" <<'PERL'
 use strict; use warnings; use JSON::PP;
-my $f = shift; open(my $fh,'<',$f) or exit; local $/; my $d = eval { decode_json(<$fh>) } || {}; close $fh;
+my ($f,$aliases) = @ARGV; open(my $fh,'<',$f) or exit; local $/; my $d = eval { decode_json(<$fh>) } || {}; close $fh;
 my @v = @{ $d->{values} || [] };
 sub cell { my ($r,$c)=@_; return '' if $r<0 || $c<0 || $r>$#v; my $x=$v[$r][$c]; return defined $x ? $x : ''; }
 sub key  { my $s = uc cell(@_); $s =~ s/[\s:]//g; return $s; }
-my (%lastrow, $maxkc);
+sub norm { my $s = lc shift; $s =~ s/[^a-z0-9]//g; return $s; }
+my @al = grep { length } map { norm($_) } split /\|/, ($aliases // '');
+sub rank { my $n = norm(shift); for (@al) { return 2 if $n eq $_ } for (@al) { return 1 if length($_)>=4 && index($n,$_)>=0 } return 0 }
+my (%lastrow, $maxkc, @m, %seen, $tpl);
 for my $r (0..$#v) { for my $c (0..$#{$v[$r]}) {
   next unless key($r,$c) eq 'UN';
-  next if $r>0 && (key($r-1,$c) eq 'UN' || key($r-1,$c) eq 'PW');   # not the first pair
-  my $label = '';
-  for my $up (1,2) { for my $cc ($c-1,$c,$c+1) { my $x = cell($r-$up,$cc); if ($x ne '') { $label=$x; last } } last if $label ne ''; }
+  next if $r>0 && (key($r-1,$c) eq 'UN' || key($r-1,$c) eq 'PW');
+  my ($label,$lr,$lc) = ('',-1,-1);
+  for my $up (1,2) { for my $cc ($c-1,$c,$c+1) { my $x = cell($r-$up,$cc); if ($x ne '') { ($label,$lr,$lc)=($x,$r-$up,$cc); last } } last if $label ne ''; }
   my ($k,$free,@have) = ($r,0);
   while (key($k,$c) eq 'UN' || key($k,$c) eq 'PW') {
     $free = $k+1 if !$free && key($k,$c) eq 'UN' && cell($k,$c+1) eq '';
     push @have, ($k+1).'='.lc(cell($k,$c+1)) if key($k,$c) eq 'UN' && cell($k,$c+1) ne '';
     $k++;
   }
-  $label =~ s/\t/ /g; s/[\t|]/ /g for @have;
-  print "BLOCK\t$label\t$c\t$free\t", join('|',@have), "\n";
+  $seen{"$lr,$lc"} = 1;
+  $tpl //= [$lr+1, $c];
+  s/[\t|]/ /g for @have;
+  my $rk = rank($label);
+  push @m, [$rk*2+1, "MATCH\tblock\t$c\t$free\t".join('|',@have)."\t".($lr+1)."\t0"] if $rk;
   $lastrow{$c} = $k if !defined $lastrow{$c} || $k > $lastrow{$c};
   $maxkc = $c if !defined $maxkc || $c > $maxkc;
 }}
+# labels with no UN/PW under them: value one column further right, two rows down
+for my $r (0..$#v) { for my $c (0..$#{$v[$r]}) {
+  next if $seen{"$r,$c"}; my $x = cell($r,$c); next if $x eq '';
+  my $rk = rank($x); next unless $rk;
+  next if key($r+1,$c+1) eq 'UN';
+  my $kc = $c+1; my $free = cell($r+1,$kc+1) eq '' ? $r+2 : 0;
+  my $have = cell($r+1,$kc+1) ne '' ? ($r+2).'='.lc(cell($r+1,$kc+1)) : '';
+  $have =~ s/[\t|]/ /g;
+  my $ke = (cell($r+1,$kc) eq '' && cell($r+2,$kc) eq '') ? 1 : 0;
+  push @m, [$rk*2, "MATCH\tloose\t$kc\t$free\t$have\t".($r+1)."\t$ke"];
+}}
+print "$_->[1]\n" for sort { $b->[0] <=> $a->[0] } @m;
+print "TEMPLATE\t$tpl->[0]\t$tpl->[1]\n" if $tpl;
 $maxkc = 5 unless defined $maxkc;
 my $end = $lastrow{$maxkc} // 0;
 for my $r ($end..$#v) { for my $cc ($maxkc-1..$maxkc+1) { $end = $r+1 if cell($r,$cc) ne '' } }
-print "SPOT\t$maxkc\t", $end+2, "\n";   # label row of a new block, 1-based, one blank row after the last
+print "SPOT\t$maxkc\t", $end+2, "\n";
 PERL
-  perl "$t/map.pl" "$t/all.json"
+  perl "$t/map.pl" "$t/all.json" "$1"
   rm -rf "$t"
 }
 _sheet_gid() {
@@ -543,10 +568,27 @@ _sheet_gid() {
   done
   rm -rf "$t"; echo "$g"
 }
-_paint() {   # row(1-based) col(0-based) green|clear
-  local gid rgb; gid="$(_sheet_gid)"; [ -n "$gid" ] || return 1
-  [ "$3" = green ] && rgb='"red":0.72,"green":0.94,"blue":0.72' || rgb='"red":1,"green":1,"blue":1'
-  _s_api POST "$SHEET_ID:batchUpdate" "{\"requests\":[{\"repeatCell\":{\"range\":{\"sheetId\":$gid,\"startRowIndex\":$(($1-1)),\"endRowIndex\":$1,\"startColumnIndex\":$2,\"endColumnIndex\":$(($2+1))},\"cell\":{\"userEnteredFormat\":{\"backgroundColor\":{$rgb}}},\"fields\":\"userEnteredFormat.backgroundColor\"}}]}" /dev/null >/dev/null
+_cell_bg() {   # row(1-based) col(0-based) -> the cell's own fill as JSON ({} = none)
+  local t; t="$(mktemp -d)"
+  _s_api GET "$SHEET_ID?ranges=${PW_TAB}%21$(_col $2)$1&fields=sheets.data.rowData.values.userEnteredFormat.backgroundColor" "" "$t/c.json" >/dev/null
+  perl -MJSON::PP -e 'local $/; open my $f,"<",$ARGV[0] or do { print "{}"; exit }; my $d=eval{decode_json(<$f>)}||{};
+    my $c=eval{ $d->{sheets}[0]{data}[0]{rowData}[0]{values}[0]{userEnteredFormat}{backgroundColor} } || {};
+    print JSON::PP->new->canonical->encode($c)' "$t/c.json" 2>/dev/null || echo '{}'
+  rm -rf "$t"
+}
+_paint() {   # row(1-based) col(0-based) green | <colour JSON to put back>
+  # Clearing used to paint WHITE, wiping the tab's own blue (Maud, 2026-12-03:
+  # "it erased the formatting"). Callers save _cell_bg first and pass it back.
+  local gid col; gid="$(_sheet_gid)"; [ -n "$gid" ] || return 1
+  [ "$3" = green ] && col='{"red":0.72,"green":0.94,"blue":0.72}' || col="${3:-{\}}"
+  _s_api POST "$SHEET_ID:batchUpdate" "{\"requests\":[{\"repeatCell\":{\"range\":{\"sheetId\":$gid,\"startRowIndex\":$(($1-1)),\"endRowIndex\":$1,\"startColumnIndex\":$2,\"endColumnIndex\":$(($2+1))},\"cell\":{\"userEnteredFormat\":{\"backgroundColor\":$col}},\"fields\":\"userEnteredFormat.backgroundColor\"}}]}" /dev/null >/dev/null
+}
+_copy_block_look() {   # from-labelrow from-keycol  to-labelrow to-keycol  (3 rows x 3 cols)
+  local gid; gid="$(_sheet_gid)"; [ -n "$gid" ] || return 1
+  local fr=$(($1-1)) fc=$(($2-1)) tr=$(($3-1)) tc=$(($4-1))
+  _s_api POST "$SHEET_ID:batchUpdate" "{\"requests\":[
+    {\"copyPaste\":{\"source\":{\"sheetId\":$gid,\"startRowIndex\":$fr,\"endRowIndex\":$((fr+3)),\"startColumnIndex\":$fc,\"endColumnIndex\":$((fc+3))},\"destination\":{\"sheetId\":$gid,\"startRowIndex\":$tr,\"endRowIndex\":$((tr+3)),\"startColumnIndex\":$tc,\"endColumnIndex\":$((tc+3))},\"pasteType\":\"PASTE_FORMAT\"}},
+    {\"mergeCells\":{\"range\":{\"sheetId\":$gid,\"startRowIndex\":$tr,\"endRowIndex\":$((tr+1)),\"startColumnIndex\":$tc,\"endColumnIndex\":$((tc+3))},\"mergeType\":\"MERGE_ALL\"}}]}" /dev/null >/dev/null
 }
 _put() {   # A1  value
   local v="${2//\"/\\\"}"
@@ -578,40 +620,50 @@ UN: ${user:-your username}
 PW: ${note:-your password}" "All in One: $name"
     return
   fi
-  local map hit kc unrow="" spot row same
-  map="$(_pw_map)"
+  local map hit kc unrow="" spot row same kind ke lr tpl
+  map="$(_pw_map "$labels")"
   # ALREADY THERE (Megan, 2026-11-12: "this is already filled but shouldn't it
   # still highlight green?"): the same username is in the block -> green those
   # boxes so they can see it, and don't add a second copy.
   if [ -n "$user" ]; then
-    same="$(echo "$map" | awk -F'\t' -v L="$labels" -v U="$(echo "$user" | tr 'A-Z' 'a-z')" 'BEGIN{n=split(tolower(L),a,"|")} $1=="BLOCK"{l=tolower($2); gsub(/^ +| +$/,"",l); for(i=1;i<=n;i++) if(l==a[i]){m=split($5,h,"|"); for(j=1;j<=m;j++){split(h[j],p,"="); if(p[2]==U){print $3"\t"p[1]; exit}}}}')"
+    same="$(echo "$map" | awk -F'\t' -v U="$(echo "$user" | tr 'A-Z' 'a-z')" '$1=="MATCH"{m=split($5,h,"|"); for(j=1;j<=m;j++){split(h[j],p,"="); if(p[2]==U){print $3"\t"p[1]; exit}}}')"
     if [ -n "$same" ]; then
       kc="${same%%	*}"; unrow="${same##*	}"
       local sc; sc="$(_col $((kc+1)))"
+      local b1 b2; b1="$(_cell_bg "$unrow" $((kc+1)))"; b2="$(_cell_bg $((unrow+1)) $((kc+1)))"
       _paint "$unrow" $((kc+1)) green; _paint $((unrow+1)) $((kc+1)) green
       human "$key" "Click your All in One tab (pinned in Chrome).
 
 Your ${name} login is already there, in GREEN (${sc}${unrow}, ${sc}$((unrow+1))).
 Check it's right." "All in One: $name (already there)"
-      _paint "$unrow" $((kc+1)) clear; _paint $((unrow+1)) $((kc+1)) clear
+      _paint "$unrow" $((kc+1)) "$b1"; _paint $((unrow+1)) $((kc+1)) "$b2"
       return
     fi
   fi
-  hit="$(echo "$map" | awk -F'\t' -v L="$labels" 'BEGIN{n=split(tolower(L),a,"|")} $1=="BLOCK"{l=tolower($2); gsub(/^ +| +$/,"",l); for(i=1;i<=n;i++) if(l==a[i] && $4>0){print $3"\t"$4; exit}}')"
+  hit="$(echo "$map" | awk -F'\t' '$1=="MATCH" && $4>0 {print $3"\t"$4"\t"$2"\t"$7; exit}')"
   if [ -n "$hit" ]; then
-    kc="${hit%%	*}"; unrow="${hit##*	}"
+    IFS='	' read -r kc unrow kind ke <<< "$hit"
+    # a block with no UN/PW words: write them in (only into empty cells)
+    if [ "$kind" = loose ] && [ "$ke" = 1 ]; then
+      _put "$(_col $kc)$unrow" "UN"; _put "$(_col $kc)$((unrow+1))" "PW"
+    fi
   else
     # no block, or every pair in it is already filled -> a new block below the
     # last one in the right-most column of blocks
     spot="$(echo "$map" | awk -F'\t' '$1=="SPOT"{print $2"\t"$3}')"
     kc="${spot%%	*}"; row="${spot##*	}"
     [ -n "$kc" ] || { kc=5; row=1; }
+    # the new block wears an existing block's look (header colour, merged
+    # header, blue cells) instead of plain cells (Maud, 2026-12-03)
+    tpl="$(echo "$map" | awk -F'\t' '$1=="TEMPLATE"{print $2"\t"$3}')"
+    [ -n "$tpl" ] && _copy_block_look "${tpl%%	*}" "${tpl##*	}" "$row" "$kc"
     _put "$(_col $((kc-1)))$row" "$name"; _put "$(_col $kc)$((row+1))" "UN"; _put "$(_col $kc)$((row+2))" "PW"
     unrow=$((row+1))
   fi
   local vcol=$((kc+1)) uncell pwcell
   uncell="$(_col $vcol)$unrow"; pwcell="$(_col $vcol)$((unrow+1))"
   [ -n "$user" ] && _put "$uncell" "$user"
+  local bun bpw; bun="$(_cell_bg "$unrow" $vcol)"; bpw="$(_cell_bg $((unrow+1)) $vcol)"
   [ -z "$user" ] && [ -z "$note" ] && _paint "$unrow" $vcol green
   if [ -n "$note" ]; then
     _put "$pwcell" "$note"; mark_done "$key"; ok "All in One: $name filled ($note)"; return
@@ -626,9 +678,9 @@ Type your ${name} password in the GREEN box (${pwcell})." "All in One: $name"
     human "$key" "Click your All in One tab (pinned in Chrome).
 
 Type the ${name} username and password in the GREEN boxes (${uncell}, ${pwcell})." "All in One: $name"
-    _paint "$unrow" $vcol clear
+    _paint "$unrow" $vcol "$bun"
   fi
-  _paint $((unrow+1)) $vcol clear
+  _paint $((unrow+1)) $vcol "$bpw"
 }
 
 # The OWNER's own Gmail is pinned too (Maud, 2026-11-17). Both Gmail tabs share
@@ -795,7 +847,23 @@ chk_magnet() {
 # for the launch team to check by eye -- it never pretends to have checked.
 GTOKEN=""; GMAIL_AS=""
 OAUTH_CLIENT_URL="https://raw.githubusercontent.com/raffi127-ctrl/Alphalete-Reporting-Hub/main/oauth-client.json"
-_json() { plutil -extract "$2" raw -o - "$1" 2>/dev/null; }   # file  key.path
+_json() { perl -e 'alarm 5; exec @ARGV' plutil -extract "$2" raw -o - "$1" </dev/null 2>/dev/null; }   # file  key.path (5s cap)
+# ONE pass over a Google reply with perl's built-in JSON reader. Kareem's
+# owner run (2026-12-03) sat at step 10 with "plutil" in the title: the old
+# readers called plutil once per item, each re-reading the whole reply -- a
+# Gmail with many filters is thousands of calls. These read it once.
+_fwd_status_of() {   # forwardingAddresses.json  email -> accepted | pending | ""
+  perl -MJSON::PP -e 'local $/; open my $f,"<",$ARGV[0] or exit; my $d=eval{decode_json(<$f>)}||{};
+    for (@{$d->{forwardingAddresses}||[]}) { if (lc($_->{forwardingEmail}//"") eq lc $ARGV[1]) { print $_->{verificationStatus}//""; last } }' "$1" "$2" 2>/dev/null
+}
+_has_filter() {   # filters.json  from  subject  to   -> 0 if a matching forward filter exists
+  perl -MJSON::PP -e 'local $/; open my $f,"<",$ARGV[0] or exit 1; my $d=eval{decode_json(<$f>)}||{};
+    my ($from,$subj,$to)=(lc $ARGV[1], lc $ARGV[2], lc $ARGV[3]);
+    for (@{$d->{filter}||[]}) { my $c=$_->{criteria}||{}; my $a=$_->{action}||{};
+      next unless index(lc($c->{from}//""),$from)>=0 && lc($a->{forward}//"") eq $to;
+      next if $subj ne "" && index(lc($c->{subject}//""),$subj)<0;
+      exit 0 } exit 1' "$1" "$2" "$3" "$4" 2>/dev/null
+}
 _urldecode() { local v="${1//+/ }"; printf '%b' "${v//%/\\x}"; }
 
 # One Google consent, used twice: the OWNER's Gmail (filters) and the
@@ -899,13 +967,8 @@ _gmail_get() {   # settings-path  out-file  -> 0 on HTTP 200/204 (GMAIL_HTTP kee
 # only, so the person still types it in and the launch team approves it.
 _fwd_status() {   # forward-to -> accepted | pending | (empty)
   local t i e st=""; t="$(mktemp -d)"
-  if _gmail_get forwardingAddresses "$t/fa.json"; then
-    i=0
-    while e="$(_json "$t/fa.json" forwardingAddresses.$i.forwardingEmail)"; [ -n "$e" ]; do
-      [ "$(echo "$e" | tr 'A-Z' 'a-z')" = "$1" ] && st="$(_json "$t/fa.json" forwardingAddresses.$i.verificationStatus)"
-      i=$((i+1))
-    done
-  fi
+  echo "  … reading Gmail's forwarding addresses" >&2
+  _gmail_get forwardingAddresses "$t/fa.json" && st="$(_fwd_status_of "$t/fa.json" "$1")"
   rm -rf "$t"; echo "$st"
 }
 chk_fwd_added() {   # forward-to
@@ -918,17 +981,6 @@ chk_fwd_accepted() {   # forward-to
   local st; st="$(_fwd_status "$1")"
   [ "$st" = accepted ] && return
   printf "The forwarding to %s isn't approved yet.\n\nIn the reception Gmail, open “Gmail Forwarding Confirmation”, click the link, then “Confirm”.\nThen click “Check again”." "$1"
-}
-_has_filter() {   # filters.json  from  subject  to
-  local i=0 f_from f_subj fwd
-  while f_from="$(_json "$1" filter.$i.criteria.from)" || _json "$1" filter.$i.id >/dev/null; do
-    fwd="$(_json "$1" filter.$i.action.forward | tr 'A-Z' 'a-z')"
-    f_subj="$(_json "$1" filter.$i.criteria.subject)"
-    if echo "$f_from" | grep -qiF "$2" && [ "$fwd" = "$4" ] \
-       && { [ -z "$3" ] || echo "$f_subj" | grep -qiF "$3"; }; then return 0; fi
-    i=$((i+1)); [ $i -gt 400 ] && break
-  done
-  return 1
 }
 make_filters() {   # forward-to  "from|subject|Name" ...   (only the missing ones)
   [ -n "$GTOKEN" ] || return 1
@@ -960,10 +1012,7 @@ chk_gmail_setup() {   # gmail-we-expect  forward-to  "from|subject|Name" ...
     rm -rf "$t"; printf "Lucy couldn't read your Gmail settings (Google said %s).\n\nAsk the launch team to check your forwarding and filters." "${GMAIL_HTTP:-no answer}"; return
   fi
   i=0
-  while e="$(_json "$t/fa.json" forwardingAddresses.$i.forwardingEmail)"; [ -n "$e" ]; do
-    if [ "$(echo "$e" | tr 'A-Z' 'a-z')" = "$to" ]; then status="$(_json "$t/fa.json" forwardingAddresses.$i.verificationStatus)"; fi
-    i=$((i+1))
-  done
+  status="$(_fwd_status_of "$t/fa.json" "$to")"
   if [ -z "$status" ]; then
     rm -rf "$t"; printf "%s isn't a forwarding address yet.\n\nIn Gmail: Settings → Forwarding → “Add a forwarding address”. Type it. Then click “Check again”." "$to"; return
   elif [ "$status" != accepted ]; then
