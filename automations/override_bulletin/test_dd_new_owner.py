@@ -94,6 +94,11 @@ class PullTest(unittest.TestCase):
         self.assertEqual(p["unplaced"], [{"name": "stranger", "amount": 100.0}])
         self.assertEqual(p["insert"], [])
 
+    def test_raf_captainship_earners_stay_quiet(self):
+        p = self._plan({"tony chavez": 27952.0, "alex turzynski": 19260.0,
+                        "stranger": 100.0})
+        self.assertEqual([a["name"] for a in p["unplaced"]], ["stranger"])
+
     def test_adoption_and_dover_and_negatives_do_nothing(self):
         p = self._plan({"karrington moody": 900.0, "jacob dover": 900.0,
                         "new hire": -5.0})

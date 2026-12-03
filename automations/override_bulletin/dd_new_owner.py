@@ -39,6 +39,13 @@ from automations.override_bulletin import rcs_ncs_data as R
 # 2026-07-23, DD_SOURCES.md).
 NEVER_LISTED = ("Jacob Dover",)
 
+# In the Program Summary downline every week (already there in the July 2026
+# export) but never on the bulletin: Raf's captainship owners, not his org.
+# Without this they came out as "not on the Org Tree" on every run
+# (#revision-emails, 2026-12-03, twice in one day).
+DOWNLINE_NOT_ON_BULLETIN = ("John Richard Young", "Tony Chavez", "Trang Canavan",
+                            "Tre Mitchell", "Marcial Rodriguez", "Alex Turzynski")
+
 # Nearest leader above a NEW row -> the tab's ORG word. Only used on rows this
 # module creates. Anyone with none of these above them is Raf's.
 ORG_WORD = {"eveliz wright": "Eveliz", "jairo ruiz": "Jairo",
@@ -131,6 +138,7 @@ def plan_pull(dd_vals, org_vals, adoptions, aliases, pull, norm):
     the tab on. Returns activate / insert / unplaced lists."""
     people = _tree_people(org_vals, adoptions, norm)
     skip = _excluded(dd_vals, norm)
+    quiet = {norm(n) for n in DOWNLINE_NOT_ON_BULLETIN}
     rows = {norm(r[0].strip()): (i, r) for i, r in _owner_rows(dd_vals)}
     activate, insert, unplaced = [], [], []
     for k, amount in (pull or {}).items():
@@ -143,7 +151,8 @@ def plan_pull(dd_vals, org_vals, adoptions, aliases, pull, norm):
                 activate.append({"row": i, "name": r[0].strip(), "amount": amount})
             continue
         if k not in people:
-            unplaced.append({"name": k, "amount": amount})
+            if k not in quiet:
+                unplaced.append({"name": k, "amount": amount})
             continue
         anc = people[k]["ancestors"]
         org = next((ORG_WORD[a.lower()] for a in anc if a.lower() in ORG_WORD), "Raf")
