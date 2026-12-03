@@ -181,8 +181,9 @@ SPECIAL_PCT = {
 }
 #: Special deals for a set number of paychecks: rep -> (%, last DD Sunday it
 #: applies to). Maud 2026-12-02: Mason Odonnell 70% for his first 2 paychecks
-#: (WE 11.29 + WE 12.6).
-SPECIAL_PCT_UNTIL = {"Mason Odonnell": (0.70, dt.date(2026, 12, 6))}
+#: (WE 11.29 + WE 12.6). Maud 2026-12-03: Pranish 70% for WE 11.29 + WE 12.6.
+SPECIAL_PCT_UNTIL = {"Mason Odonnell": (0.70, dt.date(2026, 12, 6)),
+                     "Pranish Shrestha": (0.70, dt.date(2026, 12, 6))}
 #: Fixed weekly base pay, on top of everything else.
 BASE_PAY = {"Bas El Hassan": 1000.0, "Algemar Kennel": 1000.0}
 #: Weekly bonus from RAF PNL 2026 (NEW), matched on the start of the row label.
@@ -2160,6 +2161,10 @@ def add_rep(sheet_id, name, log=print):
             "endColumnIndex": PC["Lost Leadership Pay"]}}}]})
     # their tab, in name order among the rep tabs
     tabs = sh.worksheets()
+    if any(w.title.lower() == name.lower() for w in tabs):   # e.g. Order-Log tab
+        refresh_rep_tabs(sheet_id, log=log)
+        log(f"added {name} on row {i} ({note or 'no rule'}) — uses the tab already there")
+        return i
     title = safe_title(name, {w.title.lower() for w in tabs})
     after = [w for w in tabs if w.title not in NOT_REP_TABS and w.title.lower() < title.lower()]
     index = (after[-1].index + 1) if after else len(tabs)
