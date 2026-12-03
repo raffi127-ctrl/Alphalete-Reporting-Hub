@@ -181,3 +181,33 @@ class SameSlots(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SubLineTest(unittest.TestCase):
+    """Eve 12/3: '(slots recorded, the rest are missing)' / '(missing slots)'
+    sit on their own line under the group title."""
+
+    def test_sub_on_its_own_line(self):
+        import datetime as _dt
+        from automations.first_round_scorecards import coverage as c
+        t = lambda h, m: _dt.datetime(2026, 12, 2, h, m)   # noqa: E731
+        lines = [
+            {"who": "Ann", "owner": "Bo Lee", "slots": 10, "recorded": 1,
+             "got": [t(9, 15)], "missing": [t(10, 0)] * 9},
+            {"who": "Cy", "owner": "Di Ray", "slots": 4, "recorded": 3,
+             "got": [t(9, 0)] * 3, "missing": [t(2, 45)]},
+        ]
+        rows = c.day_text(_dt.date(2026, 12, 2), lines).split("\n")
+        i = rows.index(c.ORANGE)
+        self.assertEqual(rows[i + 1], "_(slots recorded, the rest are missing)_")
+        j = rows.index(c.YELLOW)
+        self.assertEqual(rows[j + 1], "_(missing slots)_")
+        self.assertTrue(rows[j + 2].startswith("•"))
+
+    def test_drop_lines_takes_the_sub_with_the_title(self):
+        from automations.first_round_scorecards import coverage as c
+        text = "\n".join([":calendar: *Wednesday 12/2*", "", c.YELLOW, "_(missing slots)_",
+                          "• 3:45 → Camilo (Tre) 9 of 10", "", ":white_check_mark: x"])
+        out = c.drop_lines(text, ["Tre Mitchell"])
+        self.assertNotIn("missing slots", out)
+        self.assertNotIn(c.YELLOW, out)

@@ -259,8 +259,8 @@ def _label(l: Dict) -> str:
     return f"{l['who']} ({l['owner'].split()[0] if named else l['owner']})"
 
 
-ORANGE_SUB = "slots recorded (the rest are missing)"
-YELLOW_SUB = "missing slots"
+ORANGE_SUB = "(slots recorded, the rest are missing)"   # own line under the title (Eve 12/3)
+YELLOW_SUB = "(missing slots)"
 
 
 def same_slots(group: List[Dict], key: str) -> List[str]:
@@ -300,7 +300,7 @@ def day_text(day: dt.date, lines: List[Dict], unchecked: Iterable[str] = ()) -> 
                                    (YELLOW, YELLOW_SUB, yellow, "missing")):
         if not group:
             continue
-        out += ["", f"{title}  _{sub}_"]
+        out += ["", title, f"_{sub}_"]
         out += same_slots(group, key)
     out.append("")
     if not lines:
@@ -460,8 +460,13 @@ def drop_lines(text: str, owners: Iterable[str]) -> str:
             if not (r.startswith("•") and any(k in r.lower() for k in keys))]
     out = []
     for i, r in enumerate(rows):
-        if r.startswith((":red_circle:", ":large_yellow_circle:")) and \
-                not (i + 1 < len(rows) and rows[i + 1].startswith("•")):
+        if r.startswith("_(") and not (out and out[-1].startswith(":large_")):
+            continue                     # the sub line of a title just dropped
+        # the line under a title may be its '(missing slots)' sub (Eve 12/3)
+        nxt = rows[i + 2] if i + 2 < len(rows) and rows[i + 1].startswith("_(") else \
+            rows[i + 1] if i + 1 < len(rows) else ""
+        if r.startswith((":red_circle:", ":large_orange_circle:", ":large_yellow_circle:")) and \
+                not nxt.startswith("•"):
             if out and out[-1] == "":
                 out.pop()
             continue
