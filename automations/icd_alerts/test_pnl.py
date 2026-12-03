@@ -144,7 +144,9 @@ class ApexTests(unittest.TestCase):
         noon = dt.datetime(2026, 10, 29, 12)
         self.assertFalse(P.apex_due({}, noon))
         self.assertTrue(P.apex_due({"dd_ok_v4": "x"}, noon))
-        self.assertFalse(P.apex_due({"dd_ok_v4": "x", "apex_ok_v1": "y"}, noon))
+        self.assertFalse(P.apex_due({"dd_ok_v4": "x", "apex_ok_v2": "y"}, noon))
+        # the old flag (set before the DD-week fix) no longer stops it
+        self.assertTrue(P.apex_due({"dd_ok_v4": "x", "apex_ok_v1": "y"}, noon))
         self.assertFalse(P.apex_due({"dd_ok_v4": "x",
                                      "apex_tried_v1": time.time()}, noon))
         self.assertFalse(P.apex_due({"dd_ok_v4": "x"},

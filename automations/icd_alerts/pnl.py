@@ -537,7 +537,10 @@ def apex_due(state: Dict, now: Optional[dt.datetime] = None) -> bool:
     now = now or dt.datetime.now()
     if not (HOURS[0] <= now.hour < HOURS[1]):
         return False
-    if not state.get("dd_ok_v4") or state.get("apex_ok_v1"):
+    # _v2: the v1 flag was set on 2026-12-02 while the DD week never matched
+    # (Sun-Sat period vs DD Sunday), so the fixed match would never run.
+    # A new key = one more check on every PNL Mac.
+    if not state.get("dd_ok_v4") or state.get("apex_ok_v2"):
         return False
     return (time.time() - float(state.get("apex_tried_v1") or 0)
             ) >= APEX_RETRY_MINUTES * 60
@@ -620,7 +623,7 @@ def run_apex_check(log=print) -> int:
             # Done only once the names were matched too: a DD read that lost
             # the browser to knocks tries again within the hour.
             if pay and weeks and not setup_still_wanted(key):
-                state["apex_ok_v1"] = dt.date.today().isoformat()
+                state["apex_ok_v2"] = dt.date.today().isoformat()
         # 'set up with multi-factor' = he already finished: nothing left for
         # him to press, so no window (Jairo 2026-12-01).
         if (key in APEX_FINISH_KEYS and _apex_login_saved()
