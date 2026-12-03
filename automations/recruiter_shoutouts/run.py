@@ -419,7 +419,44 @@ WELLNESS_LINES = [
     "🍎 Friendly nudge: ¿comieron algo? Take a break, hidrátense y vuelvan con todo 🧡",
     "☀️ Mini break time 🙌 Estiren el cuello, los hombros, tomen agua. Small pause, big difference 💚",
     "🧉 Tomate un break: un mate, un snack, un estiramiento. Cuidarse también es parte del trabajo 🤗",
+    "🥤 Take 5 and refill that water bottle! Un par de minutos lejos de la pantalla y volvemos 💙",
+    "🙆 Break time: hombros abajo, espalda derecha, tres respiraciones profundas. Ahhh, mucho mejor 🫂",
+    "🍌 ¿Hace cuánto no comen algo? Take a break, un snack rico y seguimos — ¡a cuidar la máquina! 💪",
+    "👀 Take a break de la pantalla: miren algo lejos 20 segundos, parpadeen, estiren. Your eyes say gracias 💛",
+    "🎶 Mini break time: una canción que les guste, un estiramiento y a seguir 🤗",
+    "🌿 Take 5, team: aire fresco si pueden, un poco de agua y una sonrisa. Cuidarse también es parte del trabajo 🧡",
 ]
+def workday_number(D: dt.date) -> int:
+    """Mon-Fri counter: consecutive workdays get consecutive numbers."""
+    week, wd = divmod(D.toordinal() - 1, 7)       # ordinal 1 is a Monday
+    return week * 5 + min(wd, 4)
+
+
+def wellness_line(D: dt.date, lines: list = None) -> str:
+    """A different line every workday; once all of them went out, a NEW mixed
+    order starts, and the next round never opens with the line that closed the
+    last one (Eve 12/3). Deterministic (no state file): workday number ->
+    round + position, each round shuffled with its own seed. Add lines freely:
+    adding reshuffles the current round, nothing else breaks."""
+    import random
+    lines = lines or WELLNESS_LINES
+    n = len(lines)
+    wd = workday_number(D)
+    rnd, pos = divmod(wd, n)
+
+    def order(k):
+        o = list(range(n))
+        random.Random(f"wellness-{k}").shuffle(o)
+        if k > 0 and n > 2:                       # don't open with the last round's closer
+            prev = list(range(n))
+            random.Random(f"wellness-{k - 1}").shuffle(prev)
+            if o[0] == prev[-1]:
+                o[0], o[1] = o[1], o[0]
+        return o
+
+    return lines[order(rnd)[pos]]
+
+
 # Fridays only (Eve 12/3).
 FRIDAY_MORNING = [
     "🎉 TGIF, team! ¡Rómpanla hoy que el finde se descansa! No se olviden de grabar 🎥",
@@ -709,7 +746,7 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
         print(f"{mode}: already posted today in {channel} — skipping")
         return
     if mode == "wellness":                      # gentle: no @channel (Eve 12/3)
-        cl.chat_postMessage(channel=channel, text=pick(WELLNESS_LINES, D))
+        cl.chat_postMessage(channel=channel, text=wellness_line(D))
         print(f"wellness: posted to {channel}")
         return
     if mode in ("morning", "recording"):

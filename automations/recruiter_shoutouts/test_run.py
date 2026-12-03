@@ -21,6 +21,16 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertEqual(at(17, 0), "evening")
         self.assertIsNone(at(15, 15))
         self.assertEqual(at(15, 30), "wellness")
+        # a different line every workday; every line once per round; no repeat across rounds
+        days = [dt.date(2026, 12, 7) + dt.timedelta(days=i) for i in range(400)]
+        days = [d for d in days if d.weekday() < 5]
+        got = [r.wellness_line(d) for d in days]
+        n = len(r.WELLNESS_LINES)
+        for a_, b_ in zip(got, got[1:]):
+            self.assertNotEqual(a_, b_)
+        start = next(i for i, d in enumerate(days) if r.workday_number(d) % n == 0)
+        for k in range(start, len(got) - n, n):
+            self.assertEqual(sorted(got[k:k + n]), sorted(r.WELLNESS_LINES))
         import re as _re
         for line in r.WELLNESS_LINES:
             self.assertTrue(_re.search(r.MARK["wellness"], line, _re.I), line)
