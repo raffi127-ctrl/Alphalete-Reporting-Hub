@@ -195,3 +195,15 @@ yesterday's list, so anyone the day's walks flagged "no number" waited a day
   them off for one run; a backfill (`--from`) never looks anyone up;
   `--no-report` reads but writes no CSV. The 5am Octo slot still looks up too.
 * Tests: `test_billing_sweep.Lookups`.
+
+## The live-ads picture, on request (`live_ads_post.py`)
+
+Carlos, 2026-12-03: a screenshot of every live ad (city, daily budget, account)
+and of the accounts with nothing live, sent to him and Maddie Buck by Lucy, not
+from his own Slack. This Mac holds no Slack token, so the request is one dated
+line in `live_ads_post_request.txt`; Lucy 2's 30-minute board pass pulls the
+repo and `intake_watch --send` calls `live_ads_post.deliver_if_asked()`. One
+send per line, at most two tries, never for a line over a day old. Preview here:
+`python -m automations.ad_ledger.live_ads_post` (writes the PNG, prints the
+caption, sends nothing). Log lines start `live ads picture:` in
+`output/logs/ad_sales_board_carlos_YYYYMMDD.log` on Lucy 2.

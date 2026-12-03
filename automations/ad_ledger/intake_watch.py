@@ -350,12 +350,27 @@ def _save(st: Dict) -> None:
     os.replace(tmp, p)
 
 
+def _requested_picture() -> None:
+    """A live-ads picture Carlos asked for rides on this pass: it is the one
+    job of his that runs often on a machine holding Lucy's Slack token (see
+    live_ads_post.py). First, and inside its own try: a bad tracker read or a
+    Slack refusal there must never cost the watch its pass, nor the reverse."""
+    stamp = lambda m: print("%s  %s" % (dt.datetime.now().strftime("%m-%d %H:%M:%S"), m), flush=True)   # noqa: E731
+    try:
+        from automations.ad_ledger import live_ads_post
+        live_ads_post.deliver_if_asked(log=stamp)
+    except (Exception, SystemExit) as e:  # noqa: BLE001 -- SystemExit: this machine does not post as Lucy
+        stamp("live ads picture: NOT sent (%s: %s)" % (type(e).__name__, str(e).split("\n")[0][:160]))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--send", action="store_true", help="Lucy sends each message to the group, then remembers it")
     ap.add_argument("--told", nargs="*", default=None, metavar="KEY",
                     help="these keys' messages were sent: do not repeat them today")
     a = ap.parse_args(argv)
+    if a.send:
+        _requested_picture()
     now, state = dt.datetime.now(), _load()
     try:
         result = judge(*read_sheets(), state, now)
