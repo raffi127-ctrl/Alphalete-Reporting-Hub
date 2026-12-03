@@ -149,6 +149,26 @@ class ShoutoutsTest(unittest.TestCase):
             if not url.startswith("http"):
                 self.assertTrue(Path(url).exists(), url)
 
+    def test_record_image_counter_walks_the_list(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp,                 mock.patch.object(r, "STATE", Path(tmp)),                 mock.patch.object(r, "MESSI_NEXT", Path(tmp) / "messi-next"):
+            got = []
+            for _ in range(len(r.MESSI_GIFS) + 1):
+                i = r.next_image_index(); got.append(i); r.bump_image_index(i)
+        self.assertEqual(got, list(range(len(r.MESSI_GIFS))) + [0])
+        self.assertTrue(any("moria" in u for u, _ in r.MESSI_GIFS))
+        for i, (u, _) in enumerate(r.MESSI_GIFS):
+            text = r.messi_message(5, 4, self.D, self.D, idx=i)[0]
+            if "susana-moria" in u:
+                self.assertNotIn("🐐", text)
+                self.assertIn("mi amoooooor", text)
+            elif "moria" in u:
+                self.assertNotIn("🐐", text)
+                self.assertIn("mirá mamita", text)
+            else:
+                self.assertIn("🐐", text)
+
     def test_record_window(self):
         at = lambda h, m: r.record_window(dt.datetime(2026, 12, 2, h, m))
         self.assertTrue(at(9, 0))

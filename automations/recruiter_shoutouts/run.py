@@ -762,17 +762,35 @@ RECORD_WEEKS = 6
 CELEBRATIONS_ON = True
 MESSI_DONE = STATE / "messi-record"          # holds the date it last went out
 # Eve 12/3: images only, no quotes. Alternate. 'Qué mirás bobo' GIF dropped (off-context). Checked frame by frame 12/3 -- all are the footballer.
+_HERE = Path(__file__).parent
+# The record post's image. Eve 12/3: Messi + 2 of Moria (Susana y Moria), mixed in
+# so it doesn't feel like the same post. Each record takes the NEXT one in this
+# order (counter in STATE/messi-next), so two records in a row never repeat.
+# Local files are uploaded with the post.
 MESSI_GIFS = [
     ("https://media.tenor.com/cFvGMZhAE5UAAAAd/clapping-lionel-messi.gif", "Messi clapping"),
+    (str(_HERE / "moria-me-siento-bella.gif"), "Moria Casán: me siento bella"),
     ("https://media.tenor.com/U88X4g1tddQAAAAd/lionel-messi.gif", "Messi with a shy smile"),
+    (str(_HERE / "messi-mira-vos.jpg"), "Messi: mirá vos"),
+    (str(_HERE / "susana-moria-bailando.gif"), "Susana y Moria bailando"),
     ("https://media1.giphy.com/media/ltzvNoivI1TvBXuiZq/giphy.gif", "Messi clapping from the bench"),
-    # Eve 12/3: the "mirá vos" pout (photo she sent). Local file -> uploaded with the post.
-    (str(Path(__file__).with_name("messi-mira-vos.jpg")), "Messi: mirá vos"),
-    # Eve 12/3: 3 more she sent (local, uploaded with the post).
-    (str(Path(__file__).with_name("messi-shy-2010.gif")), "Messi shy, 2010 interview"),
-    (str(Path(__file__).with_name("messi-smile.gif")), "Messi smiling"),
-    (str(Path(__file__).with_name("messi-kiss-cup.gif")), "Messi kissing the World Cup"),
+    (str(_HERE / "messi-shy-2010.gif"), "Messi shy, 2010 interview"),
+    (str(_HERE / "messi-smile.gif"), "Messi smiling"),
+    (str(_HERE / "messi-kiss-cup.gif"), "Messi kissing the World Cup"),
 ]
+MESSI_NEXT = STATE / "messi-next"
+
+
+def next_image_index() -> int:
+    try:
+        return int(MESSI_NEXT.read_text(encoding="utf-8").strip()) % len(MESSI_GIFS)
+    except (FileNotFoundError, ValueError):
+        return 0
+
+
+def bump_image_index(used: int) -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    MESSI_NEXT.write_text(str((used + 1) % len(MESSI_GIFS)), encoding="utf-8")
 
 
 def qualified_by_day(rows) -> collections.Counter:
@@ -796,12 +814,19 @@ def team_record(rows, D: dt.date):
     return q[D], past[best_day], best_day
 
 
-def messi_message(today: int, prev: int, prev_day: dt.date, D: dt.date):
-    """(text, blocks, local file). The image rotates by day. A web GIF goes
-    in the blocks; a local photo comes back as the file to upload instead."""
-    url, alt = MESSI_GIFS[D.toordinal() % len(MESSI_GIFS)]
-    text = (f"{TAG} 🐐 *NEW TEAM RECORD!* {today} qualified today — the best day in {RECORD_WEEKS} weeks "
-            f"(last best: {prev} on {prev_day.month}/{prev_day.day}). ¡Vamos, equipo! 🏆")
+def messi_message(today: int, prev: int, prev_day: dt.date, D: dt.date, idx: int | None = None):
+    """(text, blocks, local file). idx = which image (default: by day). A web GIF
+    goes in the blocks; a local photo/GIF comes back as the file to upload."""
+    url, alt = MESSI_GIFS[(D.toordinal() if idx is None else idx) % len(MESSI_GIFS)]
+    stats = (f"{today} qualified today — the best day in {RECORD_WEEKS} weeks "
+             f"(last best: {prev} on {prev_day.month}/{prev_day.day}).")
+    # Eve 12/3: the goat is Messi's -- each Moria GIF gets its own line instead.
+    if "susana-moria" in url.lower():
+        text = f"{TAG} 💅 *NEW TEAM RECORD, mi amoooooor!* {stats} 💅"
+    elif "moria" in url.lower():
+        text = f"{TAG} 💃 *NEW TEAM RECORD!* {stats} ¡Pero mirá mamita qué equipo que tenemos! 🏆"
+    else:
+        text = f"{TAG} 🐐 *NEW TEAM RECORD!* {stats} ¡Vamos, equipo! 🏆"
     if not url.startswith("http"):              # local photo: posted as a file upload
         return text, None, url
     blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": text}},
@@ -909,7 +934,9 @@ def run_record(channel: str, now: dt.datetime, data) -> None:
     if CELEBRATIONS_ON and not _done_today(MESSI_DONE, D):
         rec = team_record(data["rows"], D)
         if rec:
-            _post_with_image(channel, *messi_message(*rec, D))
+            idx = next_image_index()
+            _post_with_image(channel, *messi_message(*rec, D, idx=idx))
+            bump_image_index(idx)
             STATE.mkdir(parents=True, exist_ok=True)
             MESSI_DONE.write_text(D.isoformat(), encoding="utf-8")
             print(f"[{now:%H:%M} CT] record: {rec[0]} qualified beats {rec[1]} — Messi posted")
