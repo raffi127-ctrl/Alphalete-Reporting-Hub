@@ -416,6 +416,69 @@ class TodaysThread(unittest.TestCase):
                       "--thread-ts", "today", "--force"])
         self.assertEqual(run.call_args[1]["thread_ts"], "today")
         self.assertTrue(run.call_args[1]["force"])
+        self.assertIsNone(run.call_args[1]["thread_owners"])
+
+    def test_thread_owners_flag(self):
+        with mock.patch.object(OW, "run", return_value=0) as run:
+            OW.entry(["--owner-weeks", "Carlos Hidalgo;Atef Choudhury", "--summary-only", "--dm", "U1",
+                      "--thread-ts", "today", "--thread-owners", "Carlos", "Hidalgo;Khalil Mansour"])
+        self.assertEqual(run.call_args[0][0], ["Carlos Hidalgo", "Atef Choudhury"])
+        self.assertEqual(run.call_args[1]["thread_owners"], ["Carlos Hidalgo", "Khalil Mansour"])
+
+    def _two(self):
+        import collections
+
+        def office(name):
+            return OW.Office(name, name, "NDS", [dt.date(2026, 11, 29)],
+                             {AW.TOTAL: {dt.date(2026, 11, 29): collections.Counter(lines=4, activated=3)}})
+        return [office("Carlos Hidalgo"), office("Atef Choudhury")]
+
+    def _run_two(self, thread_owners):
+        """-> (the pictures built, what was DM'd, what went in the thread)."""
+        built = []
+
+        def png(offices, today, out_dir=None, file_name="owner_weeks_summary.png"):
+            built.append(([o.label for o in offices], file_name))
+            return "/tmp/" + file_name
+        with mock.patch.object(OW, "read_offices", return_value=(self._two(), [])), \
+             mock.patch.object(OW, "summary_png", side_effect=png), \
+             mock.patch.object(OW, "dm_shots") as dm, \
+             mock.patch.object(OW, "post_to_todays_thread") as post:
+            rc = OW.run(["Carlos Hidalgo", "Atef Choudhury"], dm="U1", log=lambda m: None,
+                        today=self.DAY, summary_only=True, thread_ts="today",
+                        thread_owners=thread_owners)
+        self.assertEqual(rc, 0)
+        return built, dm.call_args[0][0], (post.call_args[0][0] if post.called else None)
+
+    def test_thread_copy_leaves_out_an_owner_the_dm_keeps(self):
+        """Carlos 2026-12-03 added Atef to the report he is sent; the thread's
+        table keeps the owners it had."""
+        built, dmd, threaded = self._run_two(["Carlos Hidalgo"])
+        self.assertEqual(built, [(["Carlos Hidalgo", "Atef Choudhury"], "owner_weeks_summary.png"),
+                                 (["Carlos Hidalgo"], "owner_weeks_thread.png")])
+        self.assertEqual(dmd, [("summary", "/tmp/owner_weeks_summary.png")])
+        self.assertEqual(threaded, "/tmp/owner_weeks_thread.png")
+
+    def test_no_thread_owners_posts_the_dm_table(self):
+        built, _dmd, threaded = self._run_two(None)
+        self.assertEqual(len(built), 1)
+        self.assertEqual(threaded, "/tmp/owner_weeks_summary.png")
+
+    def test_thread_owners_matching_nobody_posts_nothing(self):
+        _built, dmd, threaded = self._run_two(["Somebody Else"])
+        self.assertEqual(dmd, [("summary", "/tmp/owner_weeks_summary.png")])
+        self.assertIsNone(threaded)
+
+    def test_the_morning_job_sends_atef_to_carlos_only(self):
+        from pathlib import Path
+        sh = (Path(__file__).resolve().parents[2] / "deploy" / "owner_tables_dm.sh").read_text()
+        var = dict(m.groups() for m in __import__("re").finditer(r'(?m)^([A-Z_]+)="([^"]*)"', sh))
+        self.assertIn("Atef Choudhury", var["OWNERS"].split(";"))
+        self.assertNotIn("Atef", var["THREAD_WEEKS"] + var["THREAD_CHURN"])
+        self.assertEqual(var["DM"], "U046G04P5LG")
+        self.assertIn('--owner-weeks "$OWNERS" --summary-only --dm "$DM" \\\n    --thread-ts today '
+                      '--thread-owners "$THREAD_WEEKS"', sh)
+        self.assertIn('--thread-owners "$THREAD_CHURN"', sh)
 
     def test_names_after_and_pick(self):
         args = ["--owner-churn", "X", "--thread-owners", "Carlos", "Hidalgo;Khalil", "Mansour;jairo", "--dm", "U1"]

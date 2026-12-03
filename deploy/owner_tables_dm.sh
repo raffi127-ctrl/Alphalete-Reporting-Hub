@@ -14,6 +14,11 @@
 # just those four (THREAD_CHURN); the DM keeps every owner. Activation runs
 # first so the thread reads activation, then churn. Each table is DM'd before
 # its thread post, and a table already in the thread is not posted again.
+#
+# Carlos 2026-12-03: add Atef Choudhury's numbers ("moving forward, just include
+# him in it") -- to the report he is sent, so the DM. He is on the NDS log
+# (1,166 lines, 22 reps that day). The thread's two tables keep the owners they
+# had (THREAD_WEEKS / THREAD_CHURN): nobody asked for Atef there.
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -30,13 +35,14 @@ export NO_PROXY='*'
 export NO_COLOR=1
 export PYTHONPATH="$(pwd)"
 
-OWNERS="Carlos Hidalgo;Khalil Mansour;Colten Wright;Jairo Ruiz;Rafael Hidalgo"
+OWNERS="Carlos Hidalgo;Khalil Mansour;Colten Wright;Jairo Ruiz;Rafael Hidalgo;Atef Choudhury"
+THREAD_WEEKS="Carlos Hidalgo;Khalil Mansour;Colten Wright;Jairo Ruiz;Rafael Hidalgo"
 THREAD_CHURN="Carlos Hidalgo;Khalil Mansour;Colten Wright;Jairo Ruiz"
 DM="U046G04P5LG"   # Carlos
 
 echo "[$(date)] owner tables DM starting" >> "$LOG_FILE"
 "$VENV_PY" -m automations.nds_metrics.probe --owner-weeks "$OWNERS" --summary-only --dm "$DM" \
-    --thread-ts today >> "$LOG_FILE" 2>&1
+    --thread-ts today --thread-owners "$THREAD_WEEKS" >> "$LOG_FILE" 2>&1
 rc2=$?
 "$VENV_PY" -m automations.nds_metrics.probe --owner-churn "$OWNERS" --dm "$DM" \
     --thread-ts today --thread-owners "$THREAD_CHURN" >> "$LOG_FILE" 2>&1

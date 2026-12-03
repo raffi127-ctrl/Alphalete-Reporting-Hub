@@ -31,6 +31,7 @@ thread ("today" finds today's thread in #alphalete-gp-sales; Carlos
     lucy rerun nds_metrics_probe --owner-weeks "Khalil Mansour;Colten Wright;Jairo Ruiz;Rafael Hidalgo"
     lucy rerun nds_metrics_probe --owner-weeks "..." --dm U046G04P5LG
     lucy rerun nds_metrics_probe --owner-weeks "..." --summary-only --thread-ts today
+    ... [--thread-owners "Carlos Hidalgo;Khalil Mansour;..."]   only these on the thread's copy
 Python 3.9-safe (Lucy runtime).
 """
 from __future__ import annotations
@@ -257,7 +258,8 @@ def summary_weeks(offices: Sequence[Office], weeks: int = SUMMARY_WEEKS) -> List
     return newest_first({we for o in offices for we in o.weeks})[:weeks]
 
 
-def summary_png(offices: Sequence[Office], today: dt.date, out_dir: Path = OUT_DIR) -> Path:
+def summary_png(offices: Sequence[Office], today: dt.date, out_dir: Path = OUT_DIR,
+                file_name: str = "owner_weeks_summary.png") -> Path:
     """One row per owner (office total), one column per week ending."""
     from automations.b2b_metrics.rep_boards import render_table_png
     weeks = summary_weeks(offices)
@@ -278,7 +280,7 @@ def summary_png(offices: Sequence[Office], today: dt.date, out_dir: Path = OUT_D
               ("; %s's off the D2D order log (his own AT&T codes)" % " & ".join(d2d))
               if d2d else "", len(weeks)))
     return render_table_png("ACTIVATION RATE BY WEEK ENDING — OWNERS", sub, columns,
-                            rows, out_dir / "owner_weeks_summary.png")
+                            rows, out_dir / file_name)
 
 
 def log_office(o: Office, today: dt.date, log=print) -> None:
@@ -431,11 +433,15 @@ THREAD_TITLE = "Owners — Activation Rate by Week Ending"
 
 def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         today: Optional[dt.date] = None, summary_only: bool = False,
-        thread_ts: Optional[str] = None, force: bool = False) -> int:
+        thread_ts: Optional[str] = None, force: bool = False,
+        thread_owners: Optional[Sequence[str]] = None) -> int:
     """`summary_only` = build + send just the owners summary (Carlos
     2026-11-23, on the summary: "I like this one. Add me to it").
     `thread_ts` (a ts or "today") = the summary also goes in the NDS
-    Metrics thread, after the DM so a late thread never holds the DM up."""
+    Metrics thread, after the DM so a late thread never holds the DM up.
+    `thread_owners` = only those owners on the thread's copy; the DM keeps
+    everyone (Carlos 2026-12-03 added Atef to the report he is sent, the
+    thread's table was not part of that ask)."""
     today = today or dt.date.today()
     offices, missing = read_offices(queries, today, log=log)
     if not offices:
@@ -456,7 +462,18 @@ def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
     elif not thread_ts:
         log("[owner-weeks] no --dm: built only, nothing sent")
     if thread_ts:
-        post_to_todays_thread(shots[0][1], "\U0001F4C6 *%s*\nSource: Tableau" % THREAD_TITLE,
+        thread_path = shots[0][1]
+        if thread_owners:
+            some = pick(offices, thread_owners)
+            if not some:
+                log("[owner-weeks] --thread-owners %s matched nobody -- nothing for the thread"
+                    % "; ".join(thread_owners))
+                return 0
+            if len(some) < len(offices):
+                thread_path = summary_png(some, today, file_name="owner_weeks_thread.png")
+                log("[owner-weeks] thread copy: %s -> %s"
+                    % (", ".join(o.label for o in some), thread_path))
+        post_to_todays_thread(thread_path, "\U0001F4C6 *%s*\nSource: Tableau" % THREAD_TITLE,
                               thread_ts, today, title=THREAD_TITLE, force=force, log=log)
     return 0
 
@@ -508,4 +525,5 @@ def entry(args: Sequence[str]) -> int:
         dm = args[j + 1] if j + 1 < len(args) else None
     return run(queries, dm=dm, log=lambda m: print(m, flush=True),
                summary_only="--summary-only" in args,
-               thread_ts=_arg(args, "--thread-ts"), force="--force" in args)
+               thread_ts=_arg(args, "--thread-ts"), force="--force" in args,
+               thread_owners=names_after(args, "--thread-owners") or None)
