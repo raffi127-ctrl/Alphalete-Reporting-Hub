@@ -146,6 +146,23 @@ def _cellf(r, i):
     return money(r[i]) if i < len(r) and (r[i] or "").strip() else None
 
 
+# Weeks whose Credico was typed into the tab by hand (the pull had failed).
+# For those, the "Credico not available" note would be wrong: the money is in.
+CREDICO_BY_HAND = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "credico_by_hand.json")
+
+
+def credico_loaded_by_hand(week_label, path=CREDICO_BY_HAND):
+    """The note for a hand-loaded week, or "" when the week is not listed."""
+    import json
+    try:
+        with open(path, encoding="utf-8") as f:
+            weeks = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    return str(weeks.get((week_label or "").strip(), "") or "")
+
+
 def _fold_credico(credico, week_label, by_key, aliases, problems, blocking):
     """Add each owner's Credico DD to their week — or verify it is already there.
 
@@ -177,6 +194,12 @@ def _fold_credico(credico, week_label, by_key, aliases, problems, blocking):
             owners, notes, offices = C.pull(week_label, aliases=aliases,
                                             verbose=False)
         except Exception as e:  # noqa: BLE001
+            by_hand = credico_loaded_by_hand(week_label)
+            if by_hand:
+                # Eve 2026-12-03: the pull failed but the Credico money was
+                # typed into the tab by hand, so no "not available" note.
+                info["lines"].append(f"Credico loaded by hand: {by_hand}")
+                return info
             # Credico posts on its OWN (weird) schedule, so "not available yet" is
             # NOT a send-stopper (Megan 2026-07-30): the bulletin still goes out,
             # carries a small "Credico not available this week" note, and an alert
