@@ -425,9 +425,11 @@ def to_payroll(page) -> None:
     raise RuntimeError("Payroll Entry did not load, not even at /payrolls")
 
 
-def read_apex(log=print):
+def read_apex(log=print, backtest: Optional[Dict] = None):
     """Export the newest finished pay period in Lucy's Apex profile.
-    ('ok', path) / ('signed out', None) / ('busy ...', None) / ('failed ...', None)."""
+    ('ok', path) / ('signed out', None) / ('busy ...', None) / ('failed ...', None).
+    With `backtest` (a dict), the PNL-test weeks are exported in the same
+    session and what came of it is put in that dict (export_backtest)."""
     from patchright.sync_api import sync_playwright
     from automations.carlos_payroll_pull import run as AP
     from automations.icd_alerts import apex_signin as AS
@@ -486,7 +488,10 @@ def read_apex(log=print):
             if not done:
                 return "failed: no finished pay period in the list", None
             idx, _, end = done[0]
-            return "ok", AP.export_period(page, idx, end)
+            path = AP.export_period(page, idx, end)
+            if backtest is not None:
+                backtest.update(export_backtest(page, log=log))
+            return "ok", path
         except Exception as e:  # noqa: BLE001
             # Say what screen it was on (Jairo's Mac 2026-11-24 12:13: signed
             # in alone, then "Payroll Entry did not load" with no clue why).
@@ -500,6 +505,222 @@ def read_apex(log=print):
                 ctx.close()
             except Exception:  # noqa: BLE001
                 pass
+
+
+# --- one test against the PNL made by hand (Eve 2026-12-03) ----------------
+# Before Lucy's PNL goes anywhere near the owner's sheet, it is checked
+# against weeks his office already did BY HAND (tab 'PNL 2025' of his All In
+# One, last filled WE 6/15/2025). That needs what each person got paid in
+# those weeks to reach us ONCE -- so it travels SEALED: RSA-OAEP (SHA-256) to
+# a key that lives only on Eve's computer, never in this repo. The Faults tab
+# (and its version history) only ever holds the sealed text. Only people on
+# that hand-made sheet are sent: their names ride here as salted hashes, and
+# Apex's other offices (391 people paid, 12/03) never leave this Mac.
+# Done once per office (`pnl_test_v1`); the rows are deleted after the test.
+BACKTEST_KEYS = frozenset({"jairo15"})
+# DD weeks (Sundays) the hand PNL has; Apex's period for one ends that day or
+# the day before (dd_week_for).
+BACKTEST_WEEKS = tuple(dt.date(2025, m, d) for m, d in
+                       ((5, 25), (6, 1), (6, 8), (6, 15)))
+BACKTEST_FIELDS = ("Gross Pay", "Net Pay", "Net Pay Addition",
+                   "Net Pay Deduction")
+BACKTEST_STAGE = "probe-pnl-test"
+BACKTEST_SEAL = "PNLT1:"
+SEALED_MAX = 5900
+BACKTEST_SALT = "5a36c5253910f746"
+BACKTEST_NAMES = frozenset((
+    "0348d8c7a3535ed6", "044a63faa74bc9c2", "04e96dc51b641814", "058880d6e969e3af",
+    "0703afcdac135fc3", "0cde88cb48e3388e", "0e06ea7ca181e4d3", "109344c0b5cab671",
+    "1153603d67233a4b", "19e7d708a51077e7", "246e3d653ed3832a", "290331083a2e65f3",
+    "294af8e01fae16ed", "2bebcd72c2651c46", "2f46403ae70121aa", "30201558f9cfd312",
+    "30d2eb139a3a8414", "32b0d7f03b76fd73", "34527fa0ca47a0e9", "37ffc2c1d675b104",
+    "3fa7f8afc0ccbc16", "40bfcc03af1ed4d8", "42131044dbdfd65a", "42ff734de275be81",
+    "431553278f2460b6", "444014d3ee8c3d93", "44dbd245661b542e", "4925fe3f8e6868ee",
+    "4e4c52ca9da36c10", "56962fcdbcdb3f18", "5b6bf6f85032300b", "5bcb36b12c8b1409",
+    "6125f1cd37c047e5", "61621e364227a904", "63ffb09bf9f01cd6", "640399cf208df77d",
+    "66f46143eaea44b6", "6a31707d5d74e68b", "6aed01aeb8c116b6", "6b7ab852f78c36bc",
+    "6d9435e43a880e78", "6dabd1335a51594a", "77b1b24b83bc205a", "78f74a53bf797632",
+    "7ecd5981f4d90309", "7edcfbcad11244e4", "844b3b783ba8f588", "9e4a4892df7f75d0",
+    "a34441dd5620449a", "b25e947cff8c25f9", "b4e583dc1e8cc1e7", "b841fe9090780fa3",
+    "c059c347bc96131f", "c13b8318b85b6c73", "c50005d32e578d7a", "c8c1b86baaa7a9ff",
+    "d2638756467f8cb8", "d40a3eccc510c4a5", "d6d60dbc90124981", "da0acf77da1b1eff",
+    "dc8a8c9009eff373", "def9aecb69d78a52", "df3930a7593c2178", "e2048c861d4d862b",
+    "e30653d4a88a424d", "e5d3cf7014abe555", "ebdc182b9f56f16f", "ed5e6ec825bc9370",
+    "ed744e4598801e42", "f142925faf925648", "f4f02be433592d9d", "f526dae109ab914f",
+    "f921ac70ed309f28", "f9cbcbb11b7b8a37", "fc2781ec88410a52",
+))
+BACKTEST_KEY_N = int(
+    "bfe585cced67698bf2e8d3542c57f2c8e955cf93ffdb8fb5970a4f0454fcf139"
+    "83567774d2ba57a98107ea9e025cfa54374cd98c0f3f392c22d9550bfb4f44e3"
+    "d1239935bc394717dfbe2f9ce0e0749c28e88e9a92a00976095f06ecea859239"
+    "5c4a126dc76806018207e4caf90a84cd871cf3e0521d8fc0c690fab7281868b4"
+    "fae4cc7763befcfddc69ec9a67108134a563712149206f50b8b1a8cc7f8c45fe"
+    "4cebc3f6177a737382369de789c1e2026795023998c98b6549512930d2e37d7d"
+    "9a7a8aa2940e42cc6b0760204461e9ab978ce888c7c254a869605dbe700528b9"
+    "ebf3062e6672ff4b60c77402753ea78c27bda55417f3da5f612de3ac6677af4f"
+    , 16)
+BACKTEST_KEY_E = 65537
+
+
+def _name_keys(name: str) -> set:
+    """Full name, and first name + each later word: 'Paulino Andres Andreu
+    Maza' must still meet 'Paulino Andreu' on the hand-made sheet."""
+    w = _norm(name).split()
+    if not w:
+        return set()
+    return {" ".join(w)} | {"%s %s" % (w[0], x) for x in w[1:]}
+
+
+def on_hand_sheet(name: str) -> bool:
+    import hashlib
+    return any(hashlib.sha256((BACKTEST_SALT + k).encode()).hexdigest()[:16]
+               in BACKTEST_NAMES for k in _name_keys(name))
+
+
+def apex_people(text: str):
+    """((start, end), [[section, name, {field: amount}]]) -- every section."""
+    per, sec, hdr, out = None, None, None, []
+    for line in text.lstrip("\ufeff").splitlines():
+        t = line.strip()
+        if t.startswith("Pay Period,"):
+            try:
+                a, b = t.split(",", 1)[1].split(" - ")
+                per = tuple(dt.datetime.strptime(x.strip().strip('"'),
+                                                 "%m/%d/%Y").date()
+                            for x in (a, b))
+            except ValueError:
+                pass
+        elif t in ("Owner", "Office Admins", "Sales Reps", "Contractors"):
+            sec, hdr = t, None
+        elif t.startswith("Total,") or t.startswith("Company Total"):
+            sec, hdr = None, None
+        elif sec and hdr is None and t.startswith("First Name"):
+            hdr = next(csv.reader([t]))
+        elif sec and hdr and t:
+            d = dict(zip(hdr, next(csv.reader([t]))))
+            name = ("%s %s" % ((d.get("First Name") or "").strip(),
+                               (d.get("Last Name") or "").strip())).strip()
+            if name:
+                out.append([sec, name.title(),
+                            {f: _num(d.get(f)) for f in BACKTEST_FIELDS
+                             if f in d}])
+    return per, out
+
+
+def _mgf1(seed: bytes, n: int) -> bytes:
+    import hashlib
+    out, c = b"", 0
+    while len(out) < n:
+        out += hashlib.sha256(seed + c.to_bytes(4, "big")).digest()
+        c += 1
+    return out[:n]
+
+
+def _oaep(msg: bytes, n: int, e: int) -> bytes:
+    """RSAES-OAEP-ENCRYPT, SHA-256 + MGF1-SHA-256, empty label (RFC 8017
+    7.1.1). Python here has no crypto library; test_pnl opens this with
+    `cryptography`'s own OAEP decrypt."""
+    import hashlib
+    k, h = (n.bit_length() + 7) // 8, 32
+    if len(msg) > k - 2 * h - 2:
+        raise ValueError("chunk too long")
+    db = (hashlib.sha256(b"").digest() + b"\x00" * (k - len(msg) - 2 * h - 2)
+          + b"\x01" + msg)
+    seed = os.urandom(h)
+    mdb = bytes(a ^ b for a, b in zip(db, _mgf1(seed, k - h - 1)))
+    mseed = bytes(a ^ b for a, b in zip(seed, _mgf1(mdb, h)))
+    c = pow(int.from_bytes(b"\x00" + mseed + mdb, "big"), e, n)
+    return c.to_bytes(k, "big")
+
+
+def seal(obj, n: int = 0, e: int = 0) -> str:
+    """JSON -> zlib -> OAEP in chunks -> base64, behind BACKTEST_SEAL."""
+    import base64
+    import zlib
+    n, e = n or BACKTEST_KEY_N, e or BACKTEST_KEY_E
+    raw = zlib.compress(json.dumps(obj, separators=(",", ":")).encode(), 9)
+    step = (n.bit_length() + 7) // 8 - 2 * 32 - 2
+    blob = b"".join(_oaep(raw[i:i + step], n, e)
+                    for i in range(0, len(raw), step))
+    return BACKTEST_SEAL + base64.b64encode(blob).decode()
+
+
+def _digest(text: str) -> str:
+    """Says the sealed text came through the relay whole."""
+    import hashlib
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+def backtest_owed(state: Dict) -> bool:
+    if state.get("pnl_test_v1"):
+        return False
+    return any(str(r.get("office_key") or "").lower() in BACKTEST_KEYS
+               for r in C.active_enrollments())
+
+
+def backtest_targets(periods, weeks=BACKTEST_WEEKS):
+    """[(dropdown index, start, end, DD week)] for each wanted week found."""
+    out = []
+    for we in weeks:
+        for idx, start, end in periods:
+            if end in (we, we - dt.timedelta(days=1)):
+                out.append((idx, start, end, we))
+                break
+    return out
+
+
+def export_backtest(page, log=print) -> Dict:
+    """In the Apex page read_apex already opened: export each wanted week.
+    {'periods': (count, oldest, newest), 'files': {DD week iso: path},
+    'error': str}. Never raises."""
+    from automations.carlos_payroll_pull import run as AP
+    got: Dict = {"files": {}}
+    try:
+        periods = AP.list_periods(page)
+        if periods:
+            got["periods"] = (len(periods),
+                              min(p[1] for p in periods).isoformat(),
+                              max(p[2] for p in periods).isoformat())
+        for idx, _, end, we in backtest_targets(periods):
+            got["files"][we.isoformat()] = AP.export_period(page, idx, end)
+    except Exception as e:  # noqa: BLE001 -- the normal check still files
+        got["error"] = "%s: %s" % (type(e).__name__, str(e)[:160])
+        log("pnl: test export stopped: %s" % got["error"])
+    return got
+
+
+def send_backtest(rec: Dict, got: Dict, log=print) -> Tuple[bool, str]:
+    """One sealed row per week; (finished, one line for the probe row)."""
+    from automations.icd_alerts import relay as R
+    sent = []
+    for we, path in sorted(got.get("files", {}).items()):
+        per, people = apex_people(path.read_text(encoding="utf-8-sig",
+                                                 errors="replace"))
+        mine = [p for p in people if on_hand_sheet(p[1])]
+        body = {"week": we, "period": [d.isoformat() for d in per] if per else None,
+                "people": mine, "all_count": len(people)}
+        sealed = seal(body)
+        if len(sealed) > SEALED_MAX:     # relay._scrub keeps 6000
+            sent.append("%s TOO BIG (%d)" % (we, len(sealed)))
+            continue
+        ok = R.report_fault("%s-%s" % (BACKTEST_STAGE, we[2:]),
+                            "%s: PNL test WE %s: %d of %d people (sealed %s)"
+                            % (_owner_name(rec), we, len(mine), len(people),
+                               _digest(sealed)),
+                            detail=sealed, office_key=rec["office_key"],
+                            log=log)
+        sent.append("%s %d/%d%s" % (we, len(mine), len(people),
+                                    "" if ok else " NOT SENT"))
+    count, oldest, newest = got.get("periods") or (0, "?", "?")
+    line = "PNL test: Apex lists %d periods (%s..%s); sent %s" % (
+        count, oldest, newest, ", ".join(sent) or "none of the wanted weeks")
+    if got.get("error"):
+        line += "; stopped: " + got["error"]
+    # Finished when every send landed, or when Apex has none of the weeks
+    # (asking again will not change that -- the line says what it lists).
+    done = not got.get("error") and all(
+        "NOT SENT" not in s and "TOO BIG" not in s for s in sent)
+    return done, line
 
 
 # --- when -------------------------------------------------------------------
@@ -540,7 +761,9 @@ def apex_due(state: Dict, now: Optional[dt.datetime] = None) -> bool:
     # _v2: the v1 flag was set on 2026-12-02 while the DD week never matched
     # (Sun-Sat period vs DD Sunday), so the fixed match would never run.
     # A new key = one more check on every PNL Mac.
-    if not state.get("dd_ok_v4") or state.get("apex_ok_v2"):
+    if not state.get("dd_ok_v4"):
+        return False
+    if state.get("apex_ok_v2") and not backtest_owed(state):
         return False
     return (time.time() - float(state.get("apex_tried_v1") or 0)
             ) >= APEX_RETRY_MINUTES * 60
@@ -591,7 +814,9 @@ def run_apex_check(log=print) -> int:
         if (key not in APEX_SETUP_KEYS and key not in APEX_HAND_SIGNIN_KEYS
                 and not _apex_login_saved()):
             continue        # DD only for now: no Apex window, no fault
-        status, path = read_apex(log=log)
+        bt = ({} if key in BACKTEST_KEYS and not state.get("pnl_test_v1")
+              else None)
+        status, path = read_apex(log=log, backtest=bt)
         if status.startswith("busy"):
             log("pnl: %s apex %s" % (rec["office_key"], status))
             continue
@@ -624,6 +849,12 @@ def run_apex_check(log=print) -> int:
             # the browser to knocks tries again within the hour.
             if pay and weeks and not setup_still_wanted(key):
                 state["apex_ok_v2"] = dt.date.today().isoformat()
+            if bt is not None:
+                done, bt_line = send_backtest(rec, bt, log=log)
+                R.report_fault(BACKTEST_STAGE, "%s: %s" % (_owner_name(rec), bt_line),
+                               office_key=key, log=log)
+                if done:
+                    state["pnl_test_v1"] = dt.date.today().isoformat()
         # 'set up with multi-factor' = he already finished: nothing left for
         # him to press, so no window (Jairo 2026-12-01).
         if (key in APEX_FINISH_KEYS and _apex_login_saved()

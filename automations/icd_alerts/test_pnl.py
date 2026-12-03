@@ -253,3 +253,84 @@ class ApexCheckNeverHoldsTheTick(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PnlTest(unittest.TestCase):
+    """The one test against the hand-made PNL (Eve 2026-12-03)."""
+
+    def test_sealed_text_opens_with_a_real_oaep(self):
+        try:
+            from cryptography.hazmat.primitives import hashes
+            from cryptography.hazmat.primitives.asymmetric import padding, rsa
+        except ImportError:
+            self.skipTest("cryptography not installed here")
+        import base64
+        import json
+        import zlib
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        n = key.public_key().public_numbers().n
+        body = {"week": "2025-06-15", "people": [["Sales Reps", "Ana Sanz",
+                                                  {"Gross Pay": 1955.0}]] * 40}
+        text = P.seal(body, n, 65537)
+        self.assertTrue(text.startswith(P.BACKTEST_SEAL))
+        blob = base64.b64decode(text[len(P.BACKTEST_SEAL):])
+        pad = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),
+                           algorithm=hashes.SHA256(), label=None)
+        raw = b"".join(key.decrypt(blob[i:i + 256], pad)
+                       for i in range(0, len(blob), 256))
+        self.assertEqual(json.loads(zlib.decompress(raw)), body)
+
+    def test_sixty_people_fit_one_row(self):
+        import random
+        people = [["Sales Reps", "Person%02d Lastname%02d" % (i, i),
+                   {f: round(random.uniform(0, 5000), 2)
+                    for f in P.BACKTEST_FIELDS}] for i in range(60)]
+        text = P.seal({"week": "2025-06-15", "period": ["2025-06-09",
+                                                        "2025-06-15"],
+                       "people": people, "all_count": 391})
+        self.assertLess(len(text), P.SEALED_MAX)
+
+    def test_name_with_middle_words_meets_the_hand_sheet(self):
+        import hashlib
+        from unittest import mock
+        hashes_ = frozenset(hashlib.sha256((P.BACKTEST_SALT + k).encode())
+                            .hexdigest()[:16] for k in ("paulino andreu",))
+        with mock.patch.object(P, "BACKTEST_NAMES", hashes_):
+            self.assertTrue(P.on_hand_sheet("Paulino Andres Andreu Maza"))
+            self.assertTrue(P.on_hand_sheet("PAULINO ANDREU"))
+            self.assertFalse(P.on_hand_sheet("Paulino Gomez"))
+            self.assertFalse(P.on_hand_sheet("Somebody Else"))
+
+    def test_weeks_find_their_apex_period(self):
+        d = dt.date
+        periods = [(0, d(2026, 11, 22), d(2026, 11, 28)),
+                   (5, d(2025, 6, 9), d(2025, 6, 15)),     # Mon-Sun
+                   (6, d(2025, 6, 1), d(2025, 6, 7))]      # Sun-Sat
+        got = P.backtest_targets(periods, (d(2025, 6, 15), d(2025, 6, 8),
+                                           d(2025, 5, 25)))
+        self.assertEqual([(g[0], g[3]) for g in got],
+                         [(5, d(2025, 6, 15)), (6, d(2025, 6, 8))])
+
+    def test_apex_people_keeps_every_section(self):
+        text = ("Pay Period,06/09/2025 - 06/15/2025\n"
+                "Owner\nFirst Name,Last Name,Gross Pay,Net Pay\nJAIRO,RUIZ,1000,800\nTotal,1000\n"
+                "Office Admins\nFirst Name,Last Name,Gross Pay,Net Pay\nANALAY,MARTINEZ,940,700\nTotal,940\n"
+                "Sales Reps\nFirst Name,Last Name,Gross Pay,Net Pay\nANA,SANZ,\"1,955.00\",1500\nTotal,1955\n")
+        per, people = P.apex_people(text)
+        self.assertEqual(per, (dt.date(2025, 6, 9), dt.date(2025, 6, 15)))
+        self.assertEqual([p[:2] for p in people],
+                         [["Owner", "Jairo Ruiz"], ["Office Admins", "Analay Martinez"],
+                          ["Sales Reps", "Ana Sanz"]])
+        self.assertEqual(people[2][2], {"Gross Pay": 1955.0, "Net Pay": 1500.0})
+
+    def test_apex_check_runs_again_once_for_the_test(self):
+        from unittest import mock
+        noon = dt.datetime(2026, 12, 3, 12)
+        done = {"dd_ok_v4": "x", "apex_ok_v2": "y"}
+        jairo = [{"office_key": "jairo15"}]
+        with mock.patch.object(P.C, "active_enrollments", return_value=jairo):
+            self.assertTrue(P.apex_due(dict(done), noon))
+            self.assertFalse(P.apex_due(dict(done, pnl_test_v1="z"), noon))
+        with mock.patch.object(P.C, "active_enrollments",
+                               return_value=[{"office_key": "colten"}]):
+            self.assertFalse(P.apex_due(dict(done), noon))
