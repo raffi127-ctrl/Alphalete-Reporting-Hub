@@ -1825,6 +1825,12 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         widths(wt, [30, 34, 30, 16, 9, 18, 16, 26, 14, 28])
     if order_only:
         print(f"  Order Log only tabs {len(order_only)}: {sorted(order_only)}")
+        # one A-Z run of rep tabs, Order-Log-only ones included (Maud 12/3:
+        # Jordan / Mohammad sat at the end and looked missing)
+        fixed = [w for w in wb._sheets if w.title in NOT_REP_TABS]
+        reps_ = sorted((w for w in wb._sheets if w.title not in NOT_REP_TABS),
+                       key=lambda w: w.title.lower())
+        wb._sheets = fixed + reps_
 
     # --- Raw (Raf's office rows, untouched) -------------------------------
     wraw = wb.create_sheet(TAB_RAW)
