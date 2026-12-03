@@ -8,6 +8,11 @@ What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture
 
 ## 1. Structure
 
+- **Keep it short.** Every section shows its headline; detail opens on click.
+  The Overview is the tiles, the top 3 fixes, heads-ups and a small "Setup
+  problems" box (red items only, links to Setup checks) instead of a second
+  full list of health checks. Ratings by ad and the full ad table start closed.
+
 - Merge the **Recruiting** and **Recruiting Card** tabs into one **Recruiting**
   tab with sub-tabs: Overview · Vitals · Interviewers · Recruiters · What moves
   show-ups · Setup checks · Ads & job boards. Today it's one long scroll.
