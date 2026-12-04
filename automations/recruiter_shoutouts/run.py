@@ -477,7 +477,7 @@ BIG_BONUS_JOKES = [
     "Con ese bono, ¿las medialunas para el mate las traen ustedes? 🧉",
     # Megan's facturas + asado, also fully in Spanish and half-and-half (Eve 12/4)
     "Las facturas para todo el equipo corren por cuenta de ustedes, ¿no? 🥐",
-    "Facturas for the whole team… ¿corren por cuenta de ustedes? 🥐",
+    "Facturas on you? 🥐",                                  # Megan 12/4: shorter
     "¿El asado del finde lo ponen ustedes? 🥩",
     "Asado this weekend… ¿on you? 🥩",
     "Esto se festeja con un mate bien cebado 🧉",
