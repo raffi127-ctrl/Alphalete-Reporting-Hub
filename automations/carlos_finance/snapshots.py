@@ -6,7 +6,7 @@
 
 1. OVERVIEW — every run: the Dashboard tiles + band labels (Dashboard!A8:I19), to a group DM
    of Carlos + Maud + Raf (Carlos 12/4: "send this me maud and Rafael every morning").
-2. OVERRIDE BY ICD — only when the newest week column (or its total) changed since
+2. OVERRIDE BY ICD (same group) — only when the newest week column (or its total) changed since
    the last picture: 'Override by ICD (Tableau)' I1 grid, ICD + Total + 8 newest weeks.
 
 How the picture is made: Google's own PDF export of that range (same look as the
@@ -28,7 +28,8 @@ from automations.carlos_finance.tiller_sync import PNL, TOKEN, _svc, col, log
 
 CARLOS_SLACK = "U046G04P5LG"
 # Morning overview goes to ONE group DM from Lucy: Carlos + Maud Miller + Rafael Hidalgo (Carlos 2026-12-04).
-# The override-by-ICD picture stays Carlos-only. IDs from resources/owner-slack-ids.md.
+# Override-by-ICD picture goes to the same group, weekly (only when the newest week changes) — Carlos 12/4.
+# IDs from resources/owner-slack-ids.md.
 OVERVIEW_GROUP = [CARLOS_SLACK, "U045USN7NCD", "U045Z8N0ZQC"]
 DASH_TAB, DASH_RANGE = "Dashboard", "A8:I19"   # col A = band labels (12/4)
 ICD_TAB = "Override by ICD (Tableau)"
@@ -114,7 +115,7 @@ def _dm(png: Path, comment: str, dry: bool) -> str:
 
 
 def _group_dm(png: Path, comment: str, dry: bool) -> str:
-    """One group DM (Carlos + Maud + Raf) from Lucy — Carlos 12/4: "it needs to be a group message"."""
+    """One group DM (Carlos + Maud + Raf) from Lucy for BOTH pictures — Carlos 12/4: "it needs to be a group message"."""
     from automations.shared.slack_metrics_post import dm_users_with_file
     res = dm_users_with_file(png, users=OVERVIEW_GROUP, comment=comment, file_name=png.name, dry_run=dry)
     if not dry and res.get("mode") != "group_dm":
@@ -135,11 +136,14 @@ def run(*, overview: bool, icd: str, dry: bool, out_dir: Optional[Path] = None) 
         rng, week, total = icd_grid(svc)
         # key on the week date only ("wk 11/29"), so adding the "P12" label (12/4) didn't look like a new week
         key = "%s|%s" % ("wk " + week.split("wk ")[-1] if "wk " in week else week, total)
-        if icd == "force" or key != st.get("icd_key"):
+        # icd_group_sent: the group never got the current picture (Carlos 12/4: "resend it tomorrow with
+        # them in the group text") — so the first group run sends it once even if the week didn't change.
+        if icd == "force" or key != st.get("icd_key") or not st.get("icd_group_sent"):
             png = export_png(gids[ICD_TAB], rng, out_dir / ("override-by-icd-%s.png" % today.isoformat()))
-            log("override by icd (%s, %s): %s -> %s" % (week, total, png, _dm(png, "Override by ICD updated · newest %s = %s" % (week, total), dry)))
+            log("override by icd (%s, %s): %s -> %s" % (week, total, png, _group_dm(png, "Override by ICD updated · newest %s = %s" % (week, total), dry)))
             if not dry:
                 st["icd_key"] = key
+                st["icd_group_sent"] = True
         else:
             log("override by icd: no change (%s = %s) — not sent" % (week, total))
     if not dry:
