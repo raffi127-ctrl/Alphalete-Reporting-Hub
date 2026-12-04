@@ -40,9 +40,9 @@ EVE = "U088E2KJEV8"
 # One group DM: Raf + Eve (Eve is in every Lucy DM to an owner, so she sees it).
 NOTIFY_USERS = [RAF, EVE]
 
-# OFF until Eve OKs the wording (a sample is not a go-live). The refresh itself
+# ON since 2026-12-04 (Eve OK on the sample: "la muestra se ve ok, prendelo"). The refresh itself
 # runs either way; only the two DMs wait on this.
-NOTIFY_ENABLED = False
+NOTIFY_ENABLED = True
 
 
 def _day(d: dt.date) -> str:
