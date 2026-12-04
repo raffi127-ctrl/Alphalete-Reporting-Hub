@@ -4,7 +4,7 @@
      week whenever there's an update to the weekly override by icd I want a
      screenshot sent like this one"  -> Slack DM from Lucy (his pick)
 
-1. OVERVIEW — every run: the Dashboard tiles (Dashboard!A8:H19).
+1. OVERVIEW — every run: the Dashboard tiles + band labels (Dashboard!A8:I19).
 2. OVERRIDE BY ICD — only when the newest week column (or its total) changed since
    the last picture: 'Override by ICD (Tableau)' I1 grid, ICD + Total + 8 newest weeks.
 
@@ -26,7 +26,7 @@ from typing import Optional
 from automations.carlos_finance.tiller_sync import PNL, TOKEN, _svc, col, log
 
 CARLOS_SLACK = "U046G04P5LG"
-DASH_TAB, DASH_RANGE = "Dashboard", "A8:H19"
+DASH_TAB, DASH_RANGE = "Dashboard", "A8:I19"   # col A = band labels (12/4)
 ICD_TAB = "Override by ICD (Tableau)"
 ICD_WEEKS = 8
 STATE = Path.home() / ".config" / "recruiting-report" / "carlos_snapshots.json"

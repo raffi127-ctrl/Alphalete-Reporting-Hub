@@ -271,8 +271,8 @@ def roll_calendar(svc, today: dt.date, dry_run: bool) -> list[str]:
             _roll_column(svc, props[tab], f'="{nxt}"', False)
             props = _sheet_meta(svc)
     if rolled_week and not dry_run:
-        # Dashboard follows the in-progress week ("this week so far"); picking another week in B4 still works
-        svc.values().update(spreadsheetId=PNL, range="Dashboard!B4", valueInputOption="USER_ENTERED", body={"values": [["='Business Weekly'!C4"]]}).execute()
+        # Dashboard follows the in-progress week ("this week so far"); picking another week in C4 still works (col A = band labels since 12/4)
+        svc.values().update(spreadsheetId=PNL, range="Dashboard!C4", valueInputOption="USER_ENTERED", body={"values": [["='Business Weekly'!C4"]]}).execute()
         msgs.append("Dashboard reset to the in-progress week")
     return msgs
 
