@@ -17,8 +17,15 @@ at least MIN_WEB rows for it and its ARS tab has zero. Offices with no ARS tab
 in the five workbooks are listed apart (they come from other sheets), never
 alerted.
 
-Posts ONLY when the web-only set changes, to Eve's DM (in Spanish — it is for
-her, not a channel). `--dry-run` prints and posts nothing.
+SECOND CHECK (Eve 2026-12-04): the weekly boxes of ARS Management 2.0 ->
+'Interviewers Retention (Interviewer)' are typed by hand. The last one was the
+week of 10/25; nobody noticed for five weeks while Call List to 2nd Round and
+Below the Mark posted "no activity". This watch only looked at the per-office
+ARS REPORT tabs, so it never saw it. Now: when that tab's newest box is more
+than STALE_DAYS old, Eve gets a DM (once, and again when it is filled).
+
+Posts ONLY when the web-only set or the stale-tab state changes, to Eve's DM
+(in Spanish — it is for her, not a channel). `--dry-run` prints and posts nothing.
 """
 from __future__ import annotations
 
@@ -34,6 +41,11 @@ WEB_SHEET = "1hdsOTlu-HLVjybwOzDPVg07EgvXTHZfQhgsTTu7q8mY"   # ARS Interview Tra
 WEB_TAB = "Interviews"
 WINDOW_DAYS = 5
 MIN_WEB = 3
+# The weekly box for a week lands the Monday after it closes: a box for the week
+# that started 16 days ago should be there by now (a 2-day grace on top).
+STALE_DAYS = 16
+MGMT_SHEET = "1l4Q0SreuddKZrgXwb9MytF-EdPZH-H1hLsa69epq-n8"   # ARS Management 2.0
+MGMT_TAB = "Interviewers Retention (Interviewer)"
 EVE = "U088E2KJEV8"   # resources/owner-slack-ids.md
 STATE = Path(__file__).resolve().parents[2] / "output" / "ars_web_watch" / "last.json"
 
@@ -91,6 +103,29 @@ def classify(web: dict, ars: dict, min_web: int = MIN_WEB) -> tuple:
     return web_only, no_tab
 
 
+def newest_box(values: list, today: dt.date):
+    """Start (Sunday) of the newest weekly box on MGMT_TAB, or None."""
+    from automations.first_to_second_below_mark import source as src
+    for wk in src.parse_blocks(values):                 # newest first
+        try:
+            m, d = (int(x) for x in wk.label.split("/")[:2])
+        except ValueError:
+            continue
+        y = today.year if (m, d) <= (today.month, today.day) else today.year - 1
+        return dt.date(y, m, d)
+    return None
+
+
+def stale_message(newest, today: dt.date) -> str:
+    if newest is None or (today - newest).days > STALE_DAYS:
+        when = f"la última es la semana del {newest:%m/%d}" if newest else "no tiene ninguna"
+        return (f"⚠️ ARS → web: nadie está cargando las cajas semanales de "
+                f"'{MGMT_TAB}' (ARS Management 2.0): {when}. ¿Se mudó a la web de Camila? "
+                "Ojo: la pestaña '2nd Rd Retention' de los 1st Round Scorecards y los "
+                "goals de Below the Mark todavía salen de ahí.")
+    return ""
+
+
 def read_all(start: dt.date, end: dt.date) -> tuple:
     from automations.recruiting_report.fill import open_by_key
     from automations.icd_sales_board.ars import WORKBOOKS
@@ -134,18 +169,32 @@ def main(argv=None) -> int:
     print("WEB-ONLY:", web_only)
     print("no ARS tab (not alerted):", no_tab)
 
+    from automations.recruiting_report.fill import open_by_key, worksheet_ci
+    today = dt.date.today()
+    newest = newest_box(worksheet_ci(open_by_key(MGMT_SHEET), MGMT_TAB).get_all_values(), today)
+    stale = stale_message(newest, today)
+    print(f"{MGMT_TAB}: newest box {newest} -> {'STALE' if stale else 'ok'}")
+
     last = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {"web_only": []}
-    if sorted(web_only) == sorted(last.get("web_only", [])):
+    web_changed = sorted(web_only) != sorted(last.get("web_only", []))
+    stale_changed = bool(stale) != bool(last.get("stale_tab", False))
+    if not web_changed and not stale_changed:
         print("no change since last run -> no post")
         return 0
-    text = message(web_only, web, start, end)
+    parts = []
+    if web_changed:
+        parts.append(message(web_only, web, start, end))
+    if stale_changed:
+        parts.append(stale or f"✅ ARS → web: '{MGMT_TAB}' volvió a tener la caja de la semana.")
+    text = "\n\n".join(parts)
     if a.dry_run:
         print("[dry-run] would post:\n" + text)
         return 0
     from automations.shared import slack_metrics_post as smp
     smp._client().chat_postMessage(channel=a.post_to, text=text)
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps({"web_only": web_only, "on": str(dt.date.today())}), encoding="utf-8")
+    STATE.write_text(json.dumps({"web_only": web_only, "stale_tab": bool(stale),
+                                 "on": str(dt.date.today())}), encoding="utf-8")
     print("posted to", a.post_to)
     return 0
 

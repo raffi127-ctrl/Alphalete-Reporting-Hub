@@ -1,4 +1,12 @@
 {
+ "adgroups": [
+  "ARS REPORT (1) - A to C",
+  "Ad Groups"
+ ],
+ "algemarkennel": [
+  "ARS REPORT (1) - A to C",
+  "Algemar Kennel"
+ ],
  "andreburton": [
   "ARS REPORT (1) - A to C",
   "Andre Burton"
@@ -23,25 +31,25 @@
   "ARS REPORT (1) - A to C",
   "Carlos Hidalgo"
  ],
- "christopherwilliams": [
-  "ARS REPORT (1) - A to C",
-  "Christopher Williams"
- ],
  "codycannon": [
   "ARS REPORT (1) - A to C",
   "Cody Cannon"
- ],
- "coelreif": [
-  "ARS REPORT (1) - A to C",
-  "Coel Reif"
  ],
  "coltenwright": [
   "SOUTH SHORE | PROFITS - Report (New)",
   "Colten Wright"
  ],
+ "coltenwrightndfunnel": [
+  "SOUTH SHORE | PROFITS - Report (New)",
+  "Colten Wright 2nd Funnel"
+ ],
  "cyruswade": [
   "ARS REPORT (1) - A to C",
   "Cyrus Wade"
+ ],
+ "davidrobinson": [
+  "ARS REPORT (2) - D to I",
+  "David Robinson"
  ],
  "drewtepper": [
   "SOUTH SHORE | PROFITS - Report (New)",
@@ -67,9 +75,17 @@
   "SOUTH SHORE | PROFITS - Report (New)",
   "Frank Matos"
  ],
+ "gc": [
+  "SOUTH SHORE | PROFITS - Report (New)",
+  "GC"
+ ],
  "georgedelgado": [
   "SOUTH SHORE | PROFITS - Report (New)",
   "George Delgado"
+ ],
+ "hasansalame": [
+  "ARS REPORT (2) - D to I",
+  "Hasan Salame"
  ],
  "haythamnagi": [
   "ARS REPORT (2) - D to I",
@@ -91,10 +107,6 @@
   "ARS REPORT (3) - J to L",
   "Jamis Garay new"
  ],
- "jamosley": [
-  "ARS REPORT (3) - J to L",
-  "Ja Mosley"
- ],
  "jcpascual": [
   "ARS REPORT (3) - J to L",
   "JC Pascual"
@@ -102,10 +114,6 @@
  "jenniferfigueroa": [
   "ARS REPORT (3) - J to L",
   "Jennifer Figueroa"
- ],
- "josephdelgado": [
-  "SOUTH SHORE | PROFITS - Report (New)",
-  "JOSEPH DELGADO"
  ],
  "josephlogan": [
   "ARS REPORT (3) - J to L",
@@ -115,17 +123,13 @@
   "SOUTH SHORE | PROFITS - Report (New)",
   "José Velasquez"
  ],
+ "joshuaghorbani": [
+  "ARS REPORT (3) - J to L",
+  "Joshua Ghorbani"
+ ],
  "juanbotero": [
   "ARS REPORT (3) - J to L",
   "Juan Botero"
- ],
- "justinfermin": [
-  "SOUTH SHORE | PROFITS - Report (New)",
-  "Justin Fermin"
- ],
- "karringtonmoody": [
-  "SOUTH SHORE | PROFITS - Report (New)",
-  "KARRINGTON MOODY"
  ],
  "kashrai": [
   "ARS REPORT (3) - J to L",
@@ -139,10 +143,6 @@
   "ARS REPORT (3) - J to L",
   "Khalil Mansour"
  ],
- "marvinwilliams": [
-  "ARS REPORT (4) - M to Q",
-  "Marvin Williams"
- ],
  "maxaden": [
   "ARS REPORT (4) - M to Q",
   "Max Aden"
@@ -151,13 +151,21 @@
   "ARS REPORT (4) - M to Q",
   "Mercy Ohiokhai"
  ],
+ "miguelzaragoza": [
+  "ARS REPORT (4) - M to Q",
+  "Miguel Zaragoza"
+ ],
+ "nicolaslujan": [
+  "ARS REPORT (4) - M to Q",
+  "Nicolás Luján"
+ ],
  "niiteiko": [
   "ARS REPORT (4) - M to Q",
   "Nii Teiko"
  ],
- "orenshezaf": [
+ "omarmohammad": [
   "ARS REPORT (4) - M to Q",
-  "Oren Shezaf"
+  "Omar Mohammad"
  ],
  "rafaelhidalgo": [
   "ARS REPORT (5) - R to Z",
@@ -166,6 +174,10 @@
  "rafhidalgondfunnel": [
   "ARS REPORT (5) - R to Z",
   "Raf Hidalgo 2nd funnel"
+ ],
+ "rafhidalgordfunnel": [
+  "ARS REPORT (5) - R to Z",
+  "Raf Hidalgo 3rd Funnel"
  ],
  "rashadreed": [
   "ARS REPORT (5) - R to Z",
@@ -179,32 +191,16 @@
   "ARS REPORT (5) - R to Z",
   "Ryan McSpadden"
  ],
- "salikmallick": [
-  "ARS REPORT (5) - R to Z",
-  "Salik Mallick"
- ],
  "samuelacay": [
   "SOUTH SHORE | PROFITS - Report (New)",
   "Samuel Acay"
  ],
- "sanskritijain": [
-  "SOUTH SHORE | PROFITS - Report (New)",
-  "SANSKRITI JAIN"
- ],
- "selenapowers": [
-  "SOUTH SHORE | PROFITS - Report (New)",
-  "SELENA POWERS"
- ],
- "stefancameron": [
-  "ARS REPORT (5) - R to Z",
-  "Stefan Cameron"
- ],
- "stevemcelwee": [
-  "ARS REPORT (5) - R to Z",
-  "Steve McElwee"
- ],
  "tremitchell": [
   "ARS REPORT (5) - R to Z",
   "Tre Mitchell"
+ ],
+ "vincentdodson": [
+  "ARS REPORT (5) - R to Z",
+  "Vincent Dodson"
  ]
 }

@@ -1073,17 +1073,14 @@ def run(*, week_label_: Optional[str] = None, tab: str = BOARD_TAB,
         start = this_week_start(today)
     starts = [start, start - dt.timedelta(days=7)]
 
-    all_weeks = src.parse_blocks(fill.worksheet_ci(sh, src.SOURCE_TAB).get_all_values())
-    weeks, missing = [], []
-    for s in starts:
-        try:
-            weeks.append(src.pick_week(all_weeks, week_label(s)))
-            missing.append(None)
-        except SystemExit:
-            # The source tab has no block for this week yet (Monday morning, say):
-            # show the week empty and say why, rather than failing the whole board.
-            weeks.append(src.Week(label=week_label(s), header_row=0, owners=[]))
-            missing.append(f"not on {src.SOURCE_TAB!r} yet")
+    # The office list comes from Camila's ARS web: 'Interviewers Retention
+    # (Interviewer)' stopped being filled after the week of 10/25 and the board
+    # went blank (Eve, 2026-12-04). That tab now only lends each office's goal.
+    from automations.first_to_second_below_mark import web_roster
+    old_tab = fill.worksheet_ci(sh, src.SOURCE_TAB).get_all_values()
+    weeks = web_roster.as_weeks(starts, today, [week_label(s) for s in starts],
+                                old_tab, logfn=logfn)
+    missing = [None for _ in weeks]
     borrow_roster(weeks, missing)
     logfn(f"  this week {weeks[0].label} ({len(weeks[0].owners)} owners), "
           f"last week {weeks[1].label} ({len(weeks[1].owners)} owners)")

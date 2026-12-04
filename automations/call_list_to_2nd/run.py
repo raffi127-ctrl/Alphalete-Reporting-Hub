@@ -17,8 +17,9 @@ REPORT file, is read and never written (Eve, 2026-09-21).
             TUESDAY 9/22 ...                  |   TUESDAY 9/15 ...
 
 WHERE EACH COLUMN COMES FROM (found by header text, never by position)
-    Owner Name            'Interviewers Retention (Interviewer)' roster,
-                          ARS Management 2.0 (the same owners as Below the Mark)
+    Owner Name            Camila's ARS web -> 'Interviews': every office with a
+                          1st round in the two weeks (first_to_second_below_mark/
+                          web_roster.py; same list as Below the Mark)
     Interviewer Name      the owner's ARS REPORT tab, block '2ND RD SHOWED
                           RETENTION': one row per interviewer with 2nd rounds
     Sent to call list     \
@@ -1125,23 +1126,17 @@ def in_zones(owners: List[str], wanted: List[str]) -> List[str]:
     return picked
 
 
-def load_roster(starts: List[dt.date], logfn=print) -> Dict[str, List[str]]:
-    """{owner: [interviewers]} -- the owners on 'Interviewers Retention
-    (Interviewer)' for either week, the same list Below the Mark reports on."""
-    from automations.first_to_second_below_mark import run as rep
-    from automations.first_to_second_below_mark import source as src
-    sh = fill.open_by_key(rep.SHEET_ID)
-    blocks = src.parse_blocks(fill.worksheet_ci(sh, src.SOURCE_TAB).get_all_values())
-    roster: Dict[str, List[str]] = {}
-    for s in starts:
-        try:
-            wk = src.pick_week(blocks, md(s))
-        except (SystemExit, RuntimeError):
-            logfn(f"  week {md(s)} not on {src.SOURCE_TAB!r} yet")
-            continue
-        for o in wk.owners:
-            roster.setdefault(o.name, list(o.interviewers))
-    return roster
+def load_roster(starts: List[dt.date], logfn=print,
+                today: Optional[dt.date] = None) -> Dict[str, List[str]]:
+    """{owner: [interviewers]} -- every office with a 1st round on Camila's ARS
+    web in the two weeks (web_roster). It came from 'Interviewers Retention
+    (Interviewer)' until that tab stopped being filled after the week of 10/25
+    and every post said "no activity" (Eve, 2026-12-04). Raises rather than
+    return nobody: an empty list must never be posted as a quiet day."""
+    from automations.first_to_second_below_mark import web_roster
+    since = min(starts)
+    until = max(today or dt.date.today(), max(starts) + dt.timedelta(days=6))
+    return web_roster.read(since, until, logfn=logfn)
 
 
 def run(*, tab: str = SANDBOX_TAB, dry_run: bool = False, use_appstream: bool = True,
@@ -1152,7 +1147,7 @@ def run(*, tab: str = SANDBOX_TAB, dry_run: bool = False, use_appstream: bool = 
     start = this_week_start(today)
     starts = [start, start - dt.timedelta(days=7)]
 
-    roster = load_roster(starts, logfn)
+    roster = load_roster(starts, logfn, today=today)
     owners = sorted(roster, key=str.lower)
     if only:
         want = {o.lower() for o in only}

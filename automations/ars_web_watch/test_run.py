@@ -27,6 +27,20 @@ class T(unittest.TestCase):
         ars = {"a": 0, "b": 5, "d": 0}
         self.assertEqual(run.classify(web, ars), (["a"], ["c"]))
 
+    def test_stale_weekly_box(self):
+        box = [["10/25", "", " INTERVIEWERS RETENTION (Interviewers breakdown)"],
+               ["", "OFFICE", "WEEKLY TOTAL"],
+               ["INTERVIEWER", "", "QUALIFIED"],
+               ["Andre Burton", "Agustina Gomez", "34"],
+               ["AVERAGES", "", ""]]
+        today = dt.date(2026, 12, 4)
+        newest = run.newest_box(box, today)
+        self.assertEqual(newest, dt.date(2026, 10, 25))
+        self.assertIn("10/25", run.stale_message(newest, today))
+        # last week's box in place -> quiet
+        self.assertEqual(run.stale_message(dt.date(2026, 11, 22), today), "")
+        self.assertTrue(run.stale_message(None, today))
+
 
 if __name__ == "__main__":
     unittest.main()

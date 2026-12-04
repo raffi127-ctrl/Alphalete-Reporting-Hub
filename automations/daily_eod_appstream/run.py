@@ -22,9 +22,10 @@ WHERE EACH NUMBER COMES FROM — ApplicantStream -> Reports -> Retention Details
 Checked against Perli's sheet (Andre Burton, Mon W/E 10/04):
 43, 21, 49% | 3, 14% | 8, 5, 63%  — every % is computed the same way here.
 
-WHICH OFFICES: the owners in the newest weekly block of
-'Interviewers Retention (Interviewer)' (ARS Management 2.0) — the same roster
-the Below the Mark board uses — and the same owner -> office id lookup.
+WHICH OFFICES: every office with a 1st round on Camila's ARS web in the last
+two weeks (first_to_second_below_mark/web_roster.py) — the same roster the
+Below the Mark board uses — and the same owner -> office id lookup. Until
+2026-12-04 it was 'Interviewers Retention (Interviewer)', stale since 10/25.
 
 SAME DAY (Camila, 2026-10-28: "que los martes me llegue lunes y martes ... sino
 va muy atrasado"): the 6 PM CT mail reports THAT day, and the columns
@@ -262,12 +263,14 @@ def gaps_html(gaps: List[str]) -> str:
 
 
 # --------------------------------------------------------------------- pull
-def load_owners() -> List[str]:
-    from automations.recruiting_report import fill
-    from automations.first_to_second_below_mark import source as src
-    sh = fill.open_by_key(ARS_MGMT_SHEET)
-    weeks = src.parse_blocks(fill.worksheet_ci(sh, src.SOURCE_TAB).get_all_values())
-    return [o.name for o in src.pick_week(weeks, None).owners]
+def load_owners(today: Optional[dt.date] = None) -> List[str]:
+    """Every office with a 1st round on Camila's ARS web in the last two weeks.
+    It was the newest box of 'Interviewers Retention (Interviewer)', which
+    stopped being filled after the week of 10/25 -- so new offices never showed
+    and gone ones stayed (Eve, 2026-12-04)."""
+    from automations.first_to_second_below_mark import web_roster
+    today = today or dt.date.today()
+    return list(web_roster.read(today - dt.timedelta(days=14), today))
 
 
 def pull(owners: List[str], week_start: dt.date, *, logfn=print
@@ -319,7 +322,7 @@ def build_and_send(day: dt.date, *, production: bool, dry_run: bool,
         data = json.loads(Path(from_cache).read_text(encoding="utf-8"))
         raw, gaps = data["raw"], data["gaps"]
     else:
-        owners = load_owners()
+        owners = load_owners(day)
         logfn(f"  roster: {len(owners)} owners")
         raw, gaps = pull(owners, week_start, logfn=logfn)
         cache.write_text(json.dumps({"raw": raw, "gaps": gaps}, indent=1),
