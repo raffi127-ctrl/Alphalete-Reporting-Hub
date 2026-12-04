@@ -4,7 +4,8 @@
      week whenever there's an update to the weekly override by icd I want a
      screenshot sent like this one"  -> Slack DM from Lucy (his pick)
 
-1. OVERVIEW — every run: the Dashboard tiles + band labels (Dashboard!A8:I19).
+1. OVERVIEW — every run: the Dashboard tiles + band labels (Dashboard!A8:I19), to a group DM
+   of Carlos + Maud + Raf (Carlos 12/4: "send this me maud and Rafael every morning").
 2. OVERRIDE BY ICD — only when the newest week column (or its total) changed since
    the last picture: 'Override by ICD (Tableau)' I1 grid, ICD + Total + 8 newest weeks.
 
@@ -26,6 +27,9 @@ from typing import Optional
 from automations.carlos_finance.tiller_sync import PNL, TOKEN, _svc, col, log
 
 CARLOS_SLACK = "U046G04P5LG"
+# Morning overview goes to ONE group DM from Lucy: Carlos + Maud Miller + Rafael Hidalgo (Carlos 2026-12-04).
+# The override-by-ICD picture stays Carlos-only. IDs from resources/owner-slack-ids.md.
+OVERVIEW_GROUP = [CARLOS_SLACK, "U045USN7NCD", "U045Z8N0ZQC"]
 DASH_TAB, DASH_RANGE = "Dashboard", "A8:I19"   # col A = band labels (12/4)
 ICD_TAB = "Override by ICD (Tableau)"
 ICD_WEEKS = 8
@@ -109,6 +113,15 @@ def _dm(png: Path, comment: str, dry: bool) -> str:
     return json.dumps(res)[:200]
 
 
+def _group_dm(png: Path, comment: str, dry: bool) -> str:
+    """One group DM (Carlos + Maud + Raf) from Lucy — Carlos 12/4: "it needs to be a group message"."""
+    from automations.shared.slack_metrics_post import dm_users_with_file
+    res = dm_users_with_file(png, users=OVERVIEW_GROUP, comment=comment, file_name=png.name, dry_run=dry)
+    if not dry and res.get("mode") != "group_dm":
+        log("WARNING overview: group DM failed, fell back to %s" % res.get("mode"))
+    return json.dumps(res)[:200]
+
+
 def run(*, overview: bool, icd: str, dry: bool, out_dir: Optional[Path] = None) -> int:
     svc = _svc()
     gids = _gids(svc)
@@ -117,7 +130,7 @@ def run(*, overview: bool, icd: str, dry: bool, out_dir: Optional[Path] = None) 
     st = _state()
     if overview:
         png = export_png(gids[DASH_TAB], DASH_RANGE, out_dir / ("overview-%s.png" % today.isoformat()))
-        log("overview: %s -> %s" % (png, _dm(png, "Your overview · %s" % today.strftime("%a %b %-d"), dry)))
+        log("overview: %s -> %s" % (png, _group_dm(png, "Carlos P&L overview · %s" % today.strftime("%a %b %-d"), dry)))
     if icd != "off":
         rng, week, total = icd_grid(svc)
         # key on the week date only ("wk 11/29"), so adding the "P12" label (12/4) didn't look like a new week
