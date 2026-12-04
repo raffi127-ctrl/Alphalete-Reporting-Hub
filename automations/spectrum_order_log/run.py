@@ -38,6 +38,7 @@ OUT_DIR = REPO_ROOT / "output" / "spectrum_order_log"
 SHEET = "Order Log Raw"
 EVE_SLACK_ID = "U088E2KJEV8"   # resources/owner-slack-ids.md
 RAF_SLACK_ID = "U045Z8N0ZQC"   # resources/owner-slack-ids.md
+MAUD_SLACK_ID = "U045USN7NCD"  # resources/owner-slack-ids.md
 
 # Eve 12/03/2026: "pausa hasta que rafa confirme" -- the install-week layout
 # went to Raf as a sample; --post (incl. the daily Metrics step) posts nothing
@@ -534,6 +535,8 @@ def main(argv=None) -> int:
                    help="DM the same thread to Eve only (preview)")
     g.add_argument("--sample-raf", action="store_true",
                    help="same sample, group DM Raf + Eve (Raf 12/03: 'sent to me first')")
+    g.add_argument("--sample-maud", action="store_true",
+                   help="same sample, group DM Maud + Eve (Eve 12/04: Raf didn't answer)")
     g.add_argument("--post", action="store_true",
                    help="#alphalete-sales: one thread, name index + a file per rep")
     args = ap.parse_args(argv)
@@ -572,23 +575,28 @@ def main(argv=None) -> int:
                                 stamp, title_text="Spectrum Order Log",
                                 emoji="📡", skip=NON_REP_TABS)
 
-    if args.sample or args.sample_raf:
+    if args.sample or args.sample_raf or args.sample_maud:
         from automations.shared.slack_metrics_post import _client
         # Lucy USER token: the bot-app token only exists on Lucy 2 (failed on
         # Lucy 4 11/25). --sample = DM Lucy <-> Eve; --sample-raf = group DM
-        # Raf + Eve (an owner DM always includes Eve). Nobody else.
+        # Raf + Eve; --sample-maud = group DM Maud + Eve (an owner DM always
+        # includes Eve). Nobody else.
         client = _client()
-        users = f"{RAF_SLACK_ID},{EVE_SLACK_ID}" if args.sample_raf else EVE_SLACK_ID
+        owner = (RAF_SLACK_ID if args.sample_raf else
+                 MAUD_SLACK_ID if args.sample_maud else None)
+        users = f"{owner},{EVE_SLACK_ID}" if owner else EVE_SLACK_ID
         ch = client.conversations_open(users=users)["channel"]["id"]
         text = (f"For your review before it goes out — {comment}, now with "
                 f"the install date ({len(recs)} lines). Each rep's tab is "
                 f"grouped by the week the line was INSTALLED 👇"
-                if args.sample_raf else
+                if owner else
                 f"SAMPLE — {comment} ({len(recs)} lines). The post below is "
                 f"what goes in #alphalete-sales once you say go 👇")
         client.chat_postMessage(channel=ch, text=text)
         _thread(client, ch)
-        print(f"  ✓ sample thread DM'd ({'Raf + Eve' if args.sample_raf else 'Eve'}, {ch})")
+        who = ('Raf + Eve' if args.sample_raf else
+               'Maud + Eve' if args.sample_maud else 'Eve')
+        print(f"  ✓ sample thread DM'd ({who}, {ch})")
         return 0
     if args.post and HOLD_POST:
         # Not a failure: the daily Metrics run must not open an incident.
