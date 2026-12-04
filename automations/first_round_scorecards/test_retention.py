@@ -51,7 +51,7 @@ class ParseTest(unittest.TestCase):
                       dt.date(2026, 11, 3): mk(4, 2),
                       dt.date(2026, 12, 1): mk(9, 9)},      # this week: not over
                 "B": {dt.date(2026, 11, 9): mk(8, 4)}}
-        with mock.patch("automations.first_to_second_below_mark.ars_reports._index",
+        with mock.patch("automations.first_to_second_below_mark.ars_reports.build_index",
                         return_value={"a": ("bk", "A"), "b": ("bk", "B"), "g": ("bk", "GC")}),              mock.patch.object(cl, "read_second_rounds", return_value=(logs, [])) as rd:
             got = retention.ars_report_weeks(dt.date(2026, 10, 25), dt.date(2026, 12, 4),
                                              logfn=lambda m: None)

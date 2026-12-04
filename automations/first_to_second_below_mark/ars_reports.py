@@ -153,6 +153,28 @@ def _index(logfn=print, refresh: bool = False) -> Dict[str, Tuple[str, str]]:
     return _INDEX_CACHE
 
 
+def index_for(owners, logfn=print, refresh: bool = False) -> Dict[str, Tuple[str, str]]:
+    """The index, rebuilt (in memory only) when it misses one of `owners`.
+
+    The cached file went stale for weeks (2026-12-04): Hasan, Vincent, Algemar
+    and four more had tabs it did not list, so their 2nd rounds read as "no ARS
+    REPORT tab" and nobody ran --refresh-index. A miss now costs one rebuild per
+    run instead. Not written back: on the Lucys a dirty tracked file would block
+    the next `git pull`."""
+    global _INDEX_CACHE
+    index = _index(logfn=logfn, refresh=refresh)
+    aliases = load_aliases()
+    missing = [o for o in owners if find_tab(o, index, aliases) is None]
+    if missing and not refresh:
+        logfn(f"  ARS tab index misses {len(missing)} owner(s) "
+              f"({', '.join(missing[:5])}{'...' if len(missing) > 5 else ''}): rebuilding it")
+        try:
+            index = _INDEX_CACHE = build_index(logfn=logfn)
+        except Exception as exc:                          # noqa: BLE001
+            logfn(f"  index rebuild failed ({type(exc).__name__}: {exc}); using the cached one")
+    return index
+
+
 def find_tab(owner: str, index: Dict[str, Tuple[str, str]],
              aliases: Optional[Dict[str, str]] = None) -> Optional[Tuple[str, str]]:
     """Locate an owner's tab. Exact spelling first, then the alias file, then a

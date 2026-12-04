@@ -383,7 +383,7 @@ def read_second_rounds(owners: List[str], today: dt.date, *, refresh_index: bool
     to find the banner, then the block itself)."""
     from automations.first_to_second_below_mark import ars_reports as ars
 
-    index = ars._index(logfn=logfn, refresh=refresh_index)
+    index = ars.index_for(owners, logfn=logfn, refresh=refresh_index)
     aliases = ars.load_aliases()
     notes: List[str] = []
     by_book: Dict[str, List[Tuple[str, str]]] = {}

@@ -282,7 +282,7 @@ def fetch_rows(weeks: List[src.Week], starts: List[dt.date], headers: List[str],
         logfn("  --no-appstream: C/D/E left blank")
 
     # ARS REPORT: one read per owner covers both weeks and all five days.
-    index = ars._index(logfn=logfn, refresh=refresh_index)
+    index = ars.index_for(list(owner_weeks), logfn=logfn, refresh=refresh_index)
     aliases = ars.load_aliases()
     to_ars = {lab: ars.ars_week_label(lab, year_hint=s.year) for lab, s in zip(labels, starts)}
     ars_data: Dict[Tuple[str, str], Dict[str, ars.OwnerDay]] = {}

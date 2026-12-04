@@ -116,8 +116,11 @@ def ars_report_weeks(after: Optional[dt.date], today: dt.date, logfn=print) -> L
     has ENDED before `today`, summed over every owner tab's 2nd-round block."""
     from automations.call_list_to_2nd import run as cl
     from automations.first_to_second_below_mark import ars_reports as ars
-    owners = sorted({tab.strip() for _book, tab in ars._index(logfn=logfn).values()}
-                    - {"Ad Groups", "GC", ""})
+    try:                                  # every owner tab TODAY, not the cached list
+        index = ars.build_index(logfn=lambda m: None)
+    except Exception:                     # noqa: BLE001
+        index = ars._index(logfn=logfn)
+    owners = sorted({tab.strip() for _book, tab in index.values()} - {"Ad Groups", "GC", ""})
     logs, _notes = cl.read_second_rounds(owners, today, logfn=logfn)
     weeks: Dict[dt.date, Dict] = {}
     for days in logs.values():
