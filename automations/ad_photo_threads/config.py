@@ -236,6 +236,10 @@ NO_AD_ANSWERS = {
     "2026-11-23|roscoe parrish": "Other (no ad)",
     "2026-11-25|emanuel hernandez": "Entry Level Assistant Manager",
     "2026-11-25|dante melendez": "Aptel Flow - Monster",
+    # Eve 12/4, Jacob 12/1: names typed by ear; the Call List (Jacob Dover)
+    # has them as Kathryn Strube (applied 11/30) and Va'Shanti Pate (11/27).
+    "2026-12-01|katie strubes": "Entry-Level Sales Associate, Cordova, TN",
+    "2026-12-01|vanshanti pate": "AT&T Retail Sales Associate, Bartlett, TN",
 }
 # Eve 11/5: a person said this row is someone already on an ad thread under
 # another name: it only comes off the no-ad list, never posted twice.
