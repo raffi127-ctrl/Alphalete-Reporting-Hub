@@ -91,6 +91,22 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertIn("Val", msg)
         self.assertNotIn("A B", msg)                    # candidate names never posted
 
+    def test_solo_five_star_line_rotates_through_the_day(self):
+        # Megan 12/4: every solo 5-star post said "worth every 'can you hear me?'"
+        lines = [r.live_message({"k": "Ana"}, self.D, start=n) for n in range(len(r.LIVE_LINES))]
+        self.assertEqual(len(set(lines)), len(lines))
+        self.assertEqual(sum("can you hear me" in l for l in lines), 1)
+
+    def test_race_asks_say_first_and_kinds_share_one_count(self):
+        for ask in r.RACE_ASKS:                       # Megan 12/4: "place your bets" alone wasn't clear
+            self.assertTrue("first" in ask.lower() or "primero" in ask.lower(), ask)
+        D = dt.date(2026, 12, 4)
+        g = lambda n: f"{n}"
+        racers = {5: [("a", "Amy"), ("b", "Bea")]}
+        bonus, bkeys, _ = r.races("bwk", racers, {}, set(), D, g, g)
+        qual, _, _ = r.races("q", racers, {}, set(), D, g, g, offset=r._nraces(bkeys))
+        self.assertNotEqual(bonus[0].split(" — ")[-1], qual[0].split(" — ")[-1])
+
     def test_live_five_stars_same_count_share_one_line_and_one_closer(self):
         keys = {"1": "Naiara", "2": "Agustina", "3": "Candela", "4": "Rafaela"}
         msg = r.live_message(keys, self.D, ravioles=r.RAVIOLES).splitlines()
@@ -212,16 +228,16 @@ class ShoutoutsTest(unittest.TestCase):
         rows += [self._r2("Cy", "11/30/2026", "Showed")] * 9 + [self._r2("Cy", "11/30/2026", "No Show")] * 1
         keys = r.bonus_keys(rows, D)
         msg = r.bonus_message(keys, D).splitlines()
-        self.assertIn(" *Bea* y *Cy* just hit the 85% mark to qualify for a bonus this week! Keep it up through the end of the week", msg[0])
-        self.assertIn(" *Ana* just hit the 65% mark to qualify for a bonus this week!", msg[1])
-        self.assertIn(" *Ana* is 1 show away from the 75% bonus mark this week", msg[2])
+        self.assertIn(" *Bea* y *Cy* just hit 85% on 2nd round show-ups this week — bonus range! Keep it up through the end of the week", msg[0])
+        self.assertIn(" *Ana* just hit 65% on 2nd round show-ups this week — bonus range!", msg[1])
+        self.assertIn(" *Ana* is 1 show away from 75% on 2nd round show-ups this week (bonus range)", msg[2])
         self.assertTrue(all(l.split(" ")[0] in r.MONEY for l in msg))      # money emojis on money (Megan 12/3)
         self.assertNotIn("$", "\n".join(msg))                  # never a dollar amount
         self.assertFalse([l for l in msg if "zone" in l or "earned" in l])   # midweek = on track only
         # Ana was on track for 75 earlier, slipped: the nudge still goes out, never "dropped"
         close = {k: v for k, v in keys.items() if k.startswith("close|")}
         nudge = r.bonus_message(close, D)
-        self.assertIn("*Ana* is 1 show away from the 75% bonus mark", nudge)
+        self.assertIn("*Ana* is 1 show away from 75% on 2nd round show-ups", nudge)
         self.assertNotIn("drop", nudge.lower())
 
     def test_top_level_gets_a_joke_others_dont(self):
@@ -259,7 +275,7 @@ class ShoutoutsTest(unittest.TestCase):
             rows += [self._r2("Ana", "11/30/2026", "Showed")] * 2         # 16/21 = 76%
             r.run_live("C", now.replace(minute=15), {"rows": rows})
             text = cl.return_value.chat_postMessage.call_args.kwargs["text"]
-            self.assertIn("*Ana* just hit the 75% mark to qualify for a bonus this week!", text)
+            self.assertIn("*Ana* just hit 75% on 2nd round show-ups this week", text)
             cl.reset_mock()
             r.run_live("C", now.replace(minute=30), {"rows": rows})
             cl.return_value.chat_postMessage.assert_not_called()          # once a week
@@ -333,7 +349,7 @@ class ShoutoutsTest(unittest.TestCase):
         rows = [self._r2("Ana", "12/2/2026", "Showed")] * 9 + [self._r2("Ana", "12/2/2026", "No Show")]
         rows += [self._r2("Ana", "12/5/2026", "No Show")] * 2              # Sat: 9/12 = 75%
         rows += [self._r2("Bea", "12/1/2026", "Showed")] * 7 + [self._r2("Bea", "12/1/2026", "")] * 3   # blanks count once the week is over
-        self.assertEqual(r.last_week_bonus_line(rows, M), "💰 *Last week's bonuses:*\n💵 *75%:* Ana\n💵 *65%:* Bea")
+        self.assertEqual(r.last_week_bonus_line(rows, M), "💰 *Last week's bonuses (2nd round show-ups):*\n💵 *75%:* Ana\n💵 *65%:* Bea")
         self.assertIsNone(r.last_week_bonus_line([], M))
         # the Friday 5 PM post no longer carries a bonus line
         fri = rows + [row("Ana", "12/4/2026", "Qualify")] * 5

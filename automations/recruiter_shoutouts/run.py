@@ -447,6 +447,7 @@ def bonus_keys(rows, D: dt.date, team: list = None) -> dict:
 
 # Megan 12/3: the midweek line must not read like a guaranteed bonus --
 # "x just hit the 65% mark to qualify this week! Keep it up to maintain".
+SHOWUPS = "2nd round show-ups"
 HOLD_TAILS = ["¡a mantenerlo!", "¡a sostenerlo!", "¡que no se escape!",
               "¡a cuidarlo!", "¡así se hace!"]
 # Megan 12/3: money / cash / bag emojis on everything about money, rotating.
@@ -507,8 +508,10 @@ def bonus_message(new: dict, D: dt.date, salt: int = 0):
     for i, t in enumerate(sorted(set(BONUS_TIERS) | set(PROFITS_TIERS), reverse=True)):
         ns = sorted(n for n, x in zone.items() if x == t)
         if ns:
+            # Perla 12/4: "the 65% mark to qualify" read like QUALIFIED
+            # retention -- the bonus is 2nd round show-ups, so every line says so.
             head = (f"{MONEY[(D.toordinal() + salt + i) % len(MONEY)]} {join_names(ns)} just hit "
-                    f"the {t}% mark to qualify for a bonus this week! ")
+                    f"{t}% on {SHOWUPS} this week — bonus range! ")
             if t in TOP_LEVELS:
                 pool = BIG_BONUS_JOKES if len(ns) > 1 and not joked else TOP_CHEERS
                 joked = joked or pool is BIG_BONUS_JOKES
@@ -516,14 +519,15 @@ def bonus_message(new: dict, D: dt.date, salt: int = 0):
                 lines.append(head + f"Keep it up through the end of the week. {joke}")
             else:
                 tail = HOLD_TAILS[(D.toordinal() + salt + i) % len(HOLD_TAILS)]
-                lines.append(head + f"Keep it up through the end of the week — {tail}")
+                lines.append(head + f"Keep it up through the end of the week, {tail}")
     for t in sorted(set(BONUS_TIERS) | set(PROFITS_TIERS), reverse=True):
         ns = sorted(n for n, x in close.items() if x == t)   # always above their zone level
         if ns:
             verb = "is" if len(ns) == 1 else "are"
             tail = CLOSE_TAILS[(D.toordinal() + salt + t) % len(CLOSE_TAILS)]
             money = MONEY[(D.toordinal() + salt + t + 1) % len(MONEY)]
-            lines.append(f"{money} {join_names(ns)} {verb} 1 show away from the {t}% bonus mark this week — {tail}")
+            lines.append(f"{money} {join_names(ns)} {verb} 1 show away from {t}% on {SHOWUPS} "
+                         f"this week (bonus range) — {tail}")
     return "\n".join(lines) or None
 
 
@@ -538,7 +542,7 @@ def last_week_bonus_line(rows, D: dt.date, team: list = None):
         ns = sorted(n for n, S, B, x, *_ in st.values() if x == t)
         if ns:
             bits.append(f"💵 *{t}%:* " + ", ".join(ns))         # cash bullets (Megan 12/3)
-    return "💰 *Last week's bonuses:*\n" + "\n".join(bits) if bits else None
+    return f"💰 *Last week's bonuses ({SHOWUPS}):*\n" + "\n".join(bits) if bits else None
 
 
 # RACES (Megan 12/3: "spark some competition -- if 2 people are close to
@@ -570,21 +574,23 @@ WIN_LINES = [
     "*{who}* came, saw, and got to {goal} first 😌",
 ]
 RACE_ASKS = [
-    "Who's gonna win? 👀",
+    # Megan 12/4: "place your bets" alone wasn't clear -- every ask says
+    # what the race is: who gets there FIRST.
+    "Who will get there first? Place your bets! 🍿",
     "¿Quién llega primero? 👀",
-    "Place your bets 🍿",
     "Who's getting there first? 🔥",
-    "¿Quién se lo lleva? 🏆",
-    "Popcorn ready 🍿 who takes it?",
-    "May the best interviewer win — who's it gonna be? 😎",
-    "Who wants it more? 💪",
-    "Hagan sus apuestas 🎲",
-    "Lucy's on the edge of her seat 😬 who gets there?",
-    "Ready, set… who's first? 🚦",
-    "It's a race! Who crosses first? 🏃",
-    "¿Quién gana? Lucy is watching 👀",
-    "This is getting good 😏 who's first?",
-    "The next Zoom could decide it 🎥 who's first?",
+    "First one there wins — who's it gonna be? 🏆",
+    "Popcorn ready 🍿 who gets there first?",
+    "May the best interviewer win — who gets there first? 😎",
+    "¿Quién llega primero? Hagan sus apuestas 🎲",
+    "Lucy's on the edge of her seat 😬 who gets there first?",
+    "Ready, set… who gets there first? 🚦",
+    "It's a race! Who crosses the line first? 🏃",
+    "Lucy is watching 👀 who gets there first?",
+    "This is getting good 😏 who gets there first?",
+    "The next Zoom could decide it 🎥 who gets there first?",
+    "Who gets there first? Lucy has her popcorn 🍿",
+    "First to get there gets the shout-out — who's it gonna be? 📣",
 ]
 TIE_LINES = [
     "{names} hit {goal} at the same time — ¡empate! Lucy loves {n} winners 💜",
@@ -635,14 +641,20 @@ def _rolled(pool: list, D: dt.date, seed: str, used: int) -> str:
     return wellness_line(D, pool, seed=seed, k=workday_number(D) * 4 + used)
 
 
+def _nraces(keys) -> int:
+    return sum(1 for x in keys if x.startswith(("racegrp|", "racewon|")))
+
+
 def races(kind: str, racers: dict, reached: dict, seen: set, D: dt.date,
           call_goal, win_goal, away: str = "1 away from", call_emoji: str = "🏁",
-          win_emoji: str = "🏆", later: str = "tomorrow"):
+          win_emoji: str = "🏆", later: str = "tomorrow", offset: int = 0):
     """racers {goal: [(key, name)]} = one away NOW; reached {goal: [(key, name)]}
     = got there in THIS pass; seen = keys remembered. Returns (lines, new keys,
-    winners {(goal, key)}). `kind` has no '|' (it goes inside the keys)."""
+    winners {(goal, key)}). `kind` has no '|' (it goes inside the keys).
+    offset = race lines out in the OTHER kinds (Megan 12/4: a bonus race and a
+    qualified race both opened with "Place your bets" -- each counted from 0)."""
     lines, keys, winners = [], set(), set()
-    used = lambda: sum(1 for x in seen | keys if x.startswith(("racegrp|", "racewon|")))
+    used = lambda: offset + _nraces(seen | keys)
     for g in sorted(x for x in seen if x.startswith(f"racegrp|{kind}|")):
         if f"racewon|{g}" in seen:
             continue
@@ -1179,13 +1191,18 @@ def is_xmas(D: dt.date) -> bool:
     return XMAS_FROM <= (D.month, D.day) <= XMAS_TO
 
 
-def pick(pool: list, D: dt.date, salt: int = 0) -> str:
+def season_pool(pool: list, D: dt.date) -> list:
     """Holiday seasons MIX their lines into the usual ones (Eve 12/3: not every
     post has to be Christmas / New Year)."""
     if is_xmas(D):
-        pool = pool + XMAS_POOLS.get(id(pool), [])
-    elif is_newyear(D):
-        pool = pool + NY_POOLS.get(id(pool), [])
+        return pool + XMAS_POOLS.get(id(pool), [])
+    if is_newyear(D):
+        return pool + NY_POOLS.get(id(pool), [])
+    return pool
+
+
+def pick(pool: list, D: dt.date, salt: int = 0) -> str:
+    pool = season_pool(pool, D)
     return pool[(D.toordinal() + salt) % len(pool)]
 
 
@@ -1845,7 +1862,7 @@ def join_names(names) -> str:
     return f"{', '.join(names[:-1])} {y} {names[-1]}"
 
 
-def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()):
+def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset(), start: int = 0):
     """ONE message for everything new in this pass. None when nothing is new.
     Eve 12/3: one recruiter alone -> her own line (LIVE_LINES); 2+ with the
     same count -> ONE line naming them all and ONE closer at the end
@@ -1863,7 +1880,13 @@ def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()
         if len(names) == 1:
             who = names[0]
             el = article(who)
-            line = pick(LIVE_LINES, D, i).format(who=who, el=el, El=el.capitalize())
+            # Megan 12/4: one line per DAY meant every solo post said "worth
+            # every 'can you hear me?'". start = 5-stars already out today,
+            # so each post takes the next line (no repeats until all went out).
+            pool = season_pool(LIVE_LINES, D)      # each day = its own shuffled round
+            line = wellness_line(D, pool, seed="live-star",
+                                 k=workday_number(D) * len(pool) + start + i
+                                 ).format(who=who, el=el, El=el.capitalize())
             if n > 1:
                 line = line.replace("a 5-star candidate", f"{n} five-star candidates")
                 line += f" (×{n})" if f"{n} five-star" not in line else ""
@@ -1967,14 +1990,18 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
         if kind == "zone":
             b_reached[x].append((k, name))
     q_lines, q_keys, q_won = races("q", q_racers, q_reached, seen, D,
-                                   lambda n: f"{n} qualified today", lambda n: f"{n} qualified")
+                                   lambda n: f"{n} qualified today", lambda n: f"{n} qualified",
+                                   offset=_nraces(bseen))
     s_lines, s_keys, _ = races("s", s_racers, s_reached, seen, D,
-                               lambda n: f"{n} five-star candidates today", lambda n: f"{n} five-stars")
+                               lambda n: f"{n} five-star candidates today", lambda n: f"{n} five-stars",
+                               offset=_nraces(bseen) + _nraces(q_keys))
     wk = _week_key(D).replace("|", "")
     b_lines, b_keys, b_won = races(f"b{wk}", b_racers, b_reached, bseen, D,
-                                   lambda t: f"the {t}% bonus mark this week", lambda t: f"the {t}% mark",
+                                   lambda t: f"{t}% on {SHOWUPS} this week (bonus range)",
+                                   lambda t: f"{t}% on {SHOWUPS}",
                                    away="1 show away from", call_emoji="💸", win_emoji="🤑",
-                                   later="next week")
+                                   later="next week",
+                                   offset=_nraces(seen | q_keys | s_keys))
     seen |= q_keys | s_keys
     bseen |= b_keys
     for n, k in q_won:                         # the winner line replaces their milestone line
@@ -1985,7 +2012,7 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     for key in [x for x, v in new_b.items() if v[0] == "close" and v[1] in called]:
         new_b.pop(key)                         # a called race says it already
     race_msg = "\n".join(q_lines + s_lines + b_lines) or None
-    parts = [m for m in (live_message(new, D, ravioles=text, third=third),
+    parts = [m for m in (live_message(new, D, ravioles=text, third=third, start=sum(had.values())),
                          milestone_message(new_m, D, used, avoid=text),
                          bonus_message(new_b, D), race_msg) if m]
     msg = "\n".join(parts)
