@@ -82,6 +82,25 @@ PASS_TIMEOUT_S = 10 * 60
 # has to fit in what is left.
 PASS_TIMEOUT_MARGIN_S = 5 * 60
 
+# WHICH LINES OF A FAILED PASS'S OWN LOG COME BACK WITH IT.
+#
+# A STEP ERROR WITHOUT THE PASS'S LOG is how this board cost four releases of
+# guessing. Every answer carried one line -- "Target page, context or browser
+# has been closed" -- while the lines that say WHICH browser, whether it was
+# started fresh, and which Chrome processes were alive sat in the subprocess's
+# stdout and were thrown away. Same lesson as `eco_steps._trace`: a message is
+# not a diagnosis, and the frames were there the whole time.
+#
+# Attached only when a step failed, and only these lines, so a clean pass
+# still answers in a few hundred bytes instead of pushing a whole log through
+# a Google Sheet row.
+BROWSER_LOG_WORDS = (
+    "board's own Chrome", "SAME CHROME", "CHROME WAS RESTARTED",
+    "chrome pids", "page closed", "context pages", "browser connected",
+    "signed in", "sign-in", "AppStream",
+)
+BROWSER_LOG_LINES = 14
+
 # AN ON-DEMAND PASS NO LONGER WAITS: it refuses at once and names who holds
 # the office's AppStream account. It used to wait up to six minutes, bounded
 # precisely because the wait blocks the agent's job loop and every other
@@ -864,6 +883,9 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                 return _stamp(res, live)
             EJ.take_board_lock()
             out: Dict = {}
+            # Beside `out` and not deeper: the answer reads it on every
+            # path, including the ones that never start a subprocess.
+            browser_log: list = []
             # try/finally, not a line at the end: a pass that raises must not
             # leave the lock held. It goes stale on its own after
             # STALE_LOCK_MINUTES, but that is a floor, not a plan -- it would
@@ -958,10 +980,24 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                                                 % (done.returncode,
                                                    " | ".join(tail[-4:])[:380])}
                                    for n in run}
+                        else:
+                            # The pass answered. If anything in it failed,
+                            # its browser lines come back too -- see
+                            # `BROWSER_LOG_WORDS`.
+                            if any(isinstance(v, dict) and v.get("error")
+                                   for v in out.values()):
+                                browser_log = [
+                                    ln.strip()
+                                    for ln in (done.stdout or "").splitlines()
+                                    if any(w in ln
+                                           for w in BROWSER_LOG_WORDS)
+                                ][-BROWSER_LOG_LINES:]
             finally:
                 EJ.drop_board_lock()    # the scheduled pass may have its turn
             res = {"status": "ok" if out else "error", "steps": out,
                    "week": week.isoformat(), "ran": run}
+            if browser_log:
+                res["browser_log"] = browser_log
             if refused:
                 res["refused"] = refused
             if not_armed:

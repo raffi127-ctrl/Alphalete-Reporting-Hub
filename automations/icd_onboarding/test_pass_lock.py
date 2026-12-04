@@ -400,3 +400,56 @@ class APassStoppedByTheClockStillAnswers(unittest.TestCase):
         self.assertIn("out.setdefault(", after,
                       "a finished step's answer is overwritten by the "
                       "stopped message")
+
+
+class AFailedPassSendsItsBrowserLines(unittest.TestCase):
+    """A step error comes back WITH the lines that say which browser it was.
+
+    THE WHOLE POINT. Four releases were spent guessing at "Target page,
+    context or browser has been closed" because the answer carried that line
+    and nothing else, while the pass's own stdout -- which says whether the
+    board's Chrome was started fresh, and which processes were alive -- was
+    read only when the pass crashed without a report. A pass that reports a
+    failed step is the case that matters and was the one case throwing it away.
+    """
+
+    def test_the_words_it_keeps_name_the_browser(self):
+        from automations.icd_alerts import office_jobs as OJ
+        for w in ("board's own Chrome", "SAME CHROME", "chrome pids"):
+            self.assertIn(w, OJ.BROWSER_LOG_WORDS)
+
+    def test_it_keeps_a_bounded_number_of_lines(self):
+        from automations.icd_alerts import office_jobs as OJ
+        self.assertGreater(OJ.BROWSER_LOG_LINES, 0)
+        # A relay answer is a Google Sheet cell, so this cannot be "the log".
+        self.assertLessEqual(OJ.BROWSER_LOG_LINES, 40)
+
+    def test_a_clean_pass_sends_nothing(self):
+        import inspect
+        from automations.icd_alerts import office_jobs as OJ
+        src = inspect.getsource(OJ)
+        # Guarded on a step actually having an error.
+        self.assertIn('v.get("error")', src)
+        self.assertIn('res["browser_log"] = browser_log', src)
+
+    def test_the_name_exists_on_every_path(self):
+        """Initialised beside `out`, not inside the subprocess branch.
+
+        A pass that refuses, or one armed for nothing, never reaches the
+        branch that fills it -- and the answer reads it unconditionally, so a
+        deeper init is a NameError on exactly the paths that already failed.
+        """
+        import inspect
+        from automations.icd_alerts import office_jobs as OJ
+        src = inspect.getsource(OJ).splitlines()
+        init = next(i for i, ln in enumerate(src)
+                    if ln.strip() == "browser_log: list = []")
+        fill = next(i for i, ln in enumerate(src)
+                    if "browser_log = [" in ln)
+        read = next(i for i, ln in enumerate(src)
+                    if 'res["browser_log"]' in ln)
+        self.assertLess(init, fill)
+        self.assertLess(init, read)
+        # And shallower than the branch that fills it.
+        self.assertLess(len(src[init]) - len(src[init].lstrip()),
+                        len(src[fill]) - len(src[fill].lstrip()))
