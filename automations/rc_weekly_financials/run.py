@@ -185,10 +185,14 @@ def carlos_red_rows(week: dt.date) -> tuple[dict, list]:
         # are the rent payments, so match the Tiller payee, not the label); also backed out of Investment
         maud = carlos_rent(lo, week, MAUD_PAYEE) or []
         mleft, in_maud = list(maud), 0.0
+        raf_loan = 0.0   # money IN from Raf's company ("ALPHALETE MARKET - Raf", credit) = not an expense; kept out of Investment, NOT put on Total Debt to Raf (Maud 2026-12-04)
         for r in v:
             if isinstance(r[2], (int, float)) and r[2] > 40000 and str(r[4]).strip().lower() == "x" \
                     and isinstance(r[3], (int, float)) and lo <= EPOCH + dt.timedelta(days=int(r[2])) <= week:
                 d, amt = EPOCH + dt.timedelta(days=int(r[2])), round(r[3], 2)
+                if r[3] < 0 and "alphalete market" in _n(r[1]) and "raf" in _n(r[1]):
+                    raf_loan += r[3]
+                    continue
                 mh = next((p for p in mleft if p == (d, amt)), None)
                 if mh:
                     in_maud += r[3]
@@ -227,7 +231,10 @@ def carlos_red_rows(week: dt.date) -> tuple[dict, list]:
         out = {"Indeed Charges": round(indeed, 2), "Outside Deals": -round(outside, 2), "ARS - interviewers": -850,
                "Rent/Utilities": -round(rent, 2) if rent else 0, "Food/Team Nights": round(food, 2), "Travel/Entertainment": round(travel, 2),
                "Nico's Management Fee": round(-fee, 2), "Maud's Bonus": -round(sum(a for _, a in maud), 2),
-               "Investment into local office": round(-(co - fee + travel + indeed - 850 - in_tab - in_maud), 2)}
+               "Investment into local office": round(-(co - fee + travel + indeed - 850 - in_tab - in_maud - raf_loan), 2)}
+        if raf_loan:
+            notes.append(f"Carlos: {-raf_loan:,.2f} came in from Raf's company in {want} — kept OUT of Investment; "
+                         f"not shown as debt (Maud 2026-12-04)")
         print(f"  {tab} {want} -> red rows {out}")
         return out, notes
     notes.append(f"Carlos red rows: no month tab has {want} yet — kept last week's placeholders")
@@ -371,11 +378,12 @@ def loans() -> tuple[dict, list]:
                                    valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
     h = v[0]
     d_, ac, inst, bal = h.index("Date"), h.index("Account"), h.index("Institution"), h.index("Balance")
+    cl = h.index("Class")   # loans only: Mobility CU also has a $5 'Main Savings' share account (Asset)
     latest = {}
     for r in v[1:]:
         r = r + [""] * len(h)
         for label, key in LOAN_BANKS.items():
-            if key in str(r[inst]).lower() and isinstance(r[bal], (int, float)) and isinstance(r[d_], (int, float)):
+            if key in str(r[inst]).lower() and str(r[cl]).strip().lower() == "liability" and isinstance(r[bal], (int, float)) and isinstance(r[d_], (int, float)):
                 if label not in latest or r[d_] >= latest[label][0]:
                     latest[label] = (r[d_], r[bal], r[ac])
     out, notes = {}, []
