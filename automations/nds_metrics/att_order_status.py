@@ -1075,9 +1075,19 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                             log("    (FedEx %s: skipped -- 6 blank pages in a row, FedEx has walled this run)" % n)
                             fedex_seen[n] = ""
                         else:
-                            fpage = _fx_page()
+                            # a NEW private window per number (12/4 test: 3 of 6 read
+                            # that way, 1 of 8 when one window asked about all of them,
+                            # 0 in the morning's saved profile), and once more in
+                            # another new window when FedEx says blank / no record
+                            fpage = _fx_page(fresh=True)
                             fpage.wait_for_timeout(20_000)       # FedEx throttles a quick run (8s still did)
                             fedex_seen[n] = fedex_status(fpage, n, log=log)
+                            if not fedex_seen[n] or "no record at fedex" in fedex_seen[n].lower():
+                                fpage = _fx_page(fresh=True)
+                                fpage.wait_for_timeout(10_000)
+                                again = fedex_status(fpage, n, log=log)
+                                if again and ("no record at fedex" not in again.lower() or not fedex_seen[n]):
+                                    fedex_seen[n] = again
                             fedex_blank = 0 if fedex_seen[n] else fedex_blank + 1
                     if fedex_seen[n]:
                         carrier.append(fedex_seen[n])
