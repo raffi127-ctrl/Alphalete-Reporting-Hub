@@ -149,6 +149,10 @@ NO_AD_ANSWERS = {
     # the Monster one joins Kash's Monster thread (Mariam Ade, 11/11).
     "2026-11-12|lalson latheef": "Aptel Flow - Monster",
     "2026-11-13|tranice gordon": "Other (no ad)",
+    # Jairo, Eve 12/4: AppStream 21270 has her (2nd interview 12/4, booked
+    # 12/2 by Daneisy) with Job Board "Indeed / Customer Experience
+    # Representative"; the lookup found her on no call-list/1st-round row.
+    "2026-12-02|tamaya wilson": "Indeed / Customer Experience Representative",
     # Jairo, Camila 11/11: the 11/6 1st rounds with a blank Ad Title (tab
     # `Jairo Ruiz` rows 4572/4574).
     "2026-11-06|aiden moore": "Entry Level Manager ? Miami FL",
