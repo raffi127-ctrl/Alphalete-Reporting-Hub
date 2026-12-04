@@ -599,7 +599,13 @@ def _merge_onboarded() -> None:
                 channel_name=r.get("channel_name", ""), sheet_id=r.get("sheet_id", ""),
                 **_tabs,
                 owner_office=r.get("owner_office", ""),
-                knocks_office=(r.get("knocks_office") or "").strip(),
+                # `knocks_off` (2026-12-04): a switch the Office Onboarding form has
+                # no column for, so the 17:30 enrollment regen can't undo it.
+                # Blanking knocks_office was the 12/3 fix for Sabrina and the
+                # regen put her name straight back (b633eaf2b) -- knocks_office
+                # is required on the form, so the form always has a value.
+                knocks_office=("" if r.get("knocks_off")
+                               else (r.get("knocks_office") or "").strip()),
                 view_overrides=overrides,
                 # An onboarded override is an ALL-TEAM base view, not a saved
                 # slice of one person — so it still needs ?<field>=<owner>

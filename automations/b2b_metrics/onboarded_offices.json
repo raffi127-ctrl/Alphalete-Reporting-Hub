@@ -103,7 +103,8 @@
     },
     "machine": "Lucy 2",
     "campaign": "b2b_att",
-    "notes": "knocks OFF 2026-12-03 (Megan: 'remove sabrina from us trying to get her knocks'). Our OwnerVille login never got her office access (request pending since 11/13), so every run dropped the knocks section and paged. Blank knocks_office = no knocks section. To turn it back on once access lands: knocks_office -> 'Sabrina Alicea'.",
+    "notes": "knocks OFF 2026-12-03 (Megan: 'remove sabrina from us trying to get her knocks'). Our OwnerVille login never got her office access (request pending since 11/13). knocks_off=true is the switch (the 17:30 form regen rewrites knocks_office, so blanking it did not hold). To turn knocks back on once access lands: delete knocks_off.",
+    "knocks_off": true,
     "channel_plans": [
       {
         "channel_id": "C0BSJT46P47",
