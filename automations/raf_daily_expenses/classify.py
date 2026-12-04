@@ -166,7 +166,7 @@ def classify(tiller, hist, lo: dt.date, hi: dt.date):
             alt = secany.get(k)
             if alt: conf = 'other-acct'; s = collections.Counter({x[1]: n for x, n in alt.items()})
         lc = lst.get(k)
-        out.append(dict(date=r['date'].isoformat(), acct=a, desc=delink(c), name=names.get((a, k), c), amt=r['amt'],
+        out.append(dict(tid=r.get('tid', ''), date=r['date'].isoformat(), acct=a, desc=delink(c), name=names.get((a, k), c), amt=r['amt'],
                         cat=s.most_common(1)[0][0] if s else '', conf=conf,
                         lcat=lc.most_common(1)[0][0] if lc else '', full=f[:90]))
     return out
