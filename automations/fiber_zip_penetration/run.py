@@ -8,6 +8,10 @@ owner x zip. Same download the Int WoW Penetration report uses.
   python -m automations.fiber_zip_penetration.run --dry-run
   python -m automations.fiber_zip_penetration.run --csv <file>    # no Tableau pull
   python -m automations.fiber_zip_penetration.run --owner "Rafael Hidalgo"
+  python -m automations.fiber_zip_penetration.run --catch-up      # only if today is waiting
+  python -m automations.fiber_zip_penetration.run --preview-dm U088E2KJEV8
+
+Stale Tableau feed -> Raf is told, and told again once it catches up: feed.py.
 """
 from __future__ import annotations
 
@@ -273,9 +277,21 @@ def main(argv=None) -> int:
     ap.add_argument("--owner", help="Only this owner (Tableau spelling).")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--date", help="Pretend today is YYYY-MM-DD (picks the tab).")
+    ap.add_argument("--catch-up", action="store_true",
+                    help="The watcher's pass: re-fill ONLY if today's fill went out "
+                         "on a stale feed and hasn't caught up (feed.py). Otherwise "
+                         "exits at once, no Tableau.")
+    ap.add_argument("--preview-dm", metavar="USER_ID",
+                    help="Send the two Raf messages, as a sample, to this one person.")
     args = ap.parse_args(argv)
 
+    from automations.fiber_zip_penetration import feed
+    if args.preview_dm:
+        return feed.preview(args.preview_dm)
     today = dt.date.fromisoformat(args.date) if args.date else dt.datetime.now(CENTRAL).date()
+    if args.catch_up and not feed.waiting(today):
+        print("catch-up: today's fill is current (or hasn't run) -- nothing to do")
+        return 0
     print("=== Fiber zip penetration -> Line Up -- %s -- %s ==="
           % (today, "DRY-RUN" if args.dry_run else "LIVE"))
     if not args.dry_run:
@@ -290,6 +306,10 @@ def main(argv=None) -> int:
             p = download_crosstab_patchright(config.VIEW_URL, pull.WORKSHEET,
                                              Path(tmp) / "fiber_by_zip.csv")
             text = core.decode(p)
+            verdict = feed.judge(p, config.VIEW_URL, pull.WORKSHEET, today)
+        print("  feed: newest %s, needs %s -- %s" % (
+            verdict["newest"], verdict["needs"],
+            {True: "BEHIND", False: "current", None: "no date to judge"}[verdict["stale"]]))
     by_owner = core.parse_zips(text)
     print("  crosstab: %d owners" % len(by_owner))
     if len(by_owner) < MIN_OWNERS:
@@ -360,6 +380,12 @@ def main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001
             print("  [%s] tracker FAILED: %s" % (o["owner"], e))
             bad.append(o["owner"] + " (tracker)")
+
+    if not args.csv and not args.owner:
+        # Raf's own fill (Line Up + tracker) is what the DM is about.
+        raf = {o["owner"] for o in list(config.OWNERS) + list(config.TRACKERS)}
+        raf_ok = not any(b.split(" (")[0] in raf for b in bad)
+        feed.after_fill(verdict, raf_ok, today, dry_run=args.dry_run)
 
     if bad:
         print("\nNOT filled: %s" % ", ".join(bad))

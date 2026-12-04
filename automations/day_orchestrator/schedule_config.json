@@ -16826,6 +16826,53 @@
     "type": "not_configured"
    }
   },
+  "fiber_zip_catchup": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false = NOT in the 4am batch. Eve 2026-12-04: the 4am fiber_zip_penetration fill ran off a Tableau feed two days behind and Raf's Line Up + Zip Code Tracker sat on old numbers until someone re-ran it by hand. Now every live full fill judges the feed (same bar as the shared stale-source alert); behind -> it still fills, marks today WAITING in output/fiber_zip_penetration/feed_state.json and DMs Raf + Eve once. The standalone com.alphalete.fiber-zip-catchup LaunchAgent (every 30 min, 06:00-15:59, install via `lucy rerun install_fiber_zip_catchup_agent`) runs `fiber_zip_penetration.run --catch-up`, which exits at once unless today is WAITING; once the feed catches up and Raf's fill lands it DMs the all-clear. MUST run on the box that runs the 4am fill (Lucy 1). DMs are off until Eve OKs the wording (feed.NOTIFY_ENABLED). Present here so `lucy rerun fiber_zip_catchup` / `--preview-dm <id>` work.",
+   "machine": "Lucy 1",
+   "display_name": "Fiber Zip Penetration - refresh + tell Raf when a late Tableau feed catches up",
+   "source_type": "tableau",
+   "data_sources": [],
+   "command": [
+    "automations.fiber_zip_penetration.run"
+   ],
+   "base_args": [
+    "--catch-up"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 45,
+   "verify": {
+    "type": "not_configured"
+   }
+  },
+  "install_fiber_zip_catchup_agent": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false. Installs or refreshes the com.alphalete.fiber-zip-catchup LaunchAgent (StartInterval 1800, wrapper gates 06:00-15:59) on Lucy 1, the box that runs the 4am fiber_zip_penetration fill. See fiber_zip_catchup.",
+   "machine": "Lucy 1",
+   "display_name": "Install Fiber Zip catch-up watcher (30-min)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "fiber-zip-catchup"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   }
+  },
   "install_alphalete_lanes_agent": {
    "on_scheduler": false,
    "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Installs or refreshes the standalone com.alphalete.alphalete-lanes LaunchAgent (StartInterval 600, wrapper gates 06:00-21:59) on Lucy 4 (moved from Lucy 1 2026-10-19, Lucy 1 down; same box as the Salesboard Fixer). That agent runs automations.alphalete_sales_board.lanes --apply: re-points the 10 FILTER formulas on the Sales Board 'Lanes' tab to this week's / last week's 'Sales Board WE' tab and the row above TOTALS (Rafael + Maud 2026-09-24). install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",
