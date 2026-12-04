@@ -15,6 +15,8 @@ day by then), once a day:
      that dm of discrepancies to be sent to both Camila and I"). It leads with
      what doesn't match and the biggest reasons why (12/1: "too hard to
      understand at a glance where the discrepancies are").
+  4. in the thread under it: that day's people by name, grouped by what to
+     fix and where (12/4 Megan: "I want it posted like this in the thread").
 
     python -m automations.interviewer_retention.parallel --office 11280            # print only
     python -m automations.interviewer_retention.parallel --office 11280 --dm       # and DM Megan
@@ -209,21 +211,148 @@ def summary(office: str, owner: str, lo: dt.date, hi: dt.date, totals: Dict, dro
     return "\n".join(lines)
 
 
-def dm_megan(text: str) -> str:
+# Megan 12/4: "I want it posted like this in the thread" -- under the nightly DM,
+# the day's people by name, grouped by what has to be fixed and where.
+DAY_HEADS = [("doneby", 'NOT Marked "Done By" in AppStream'),
+             ("star", "NO star rating in AppStream"),
+             ("fus", "NO Follow Up Status in AppStream"),
+             ("round2", "NO 2nd-round result in AppStream"),
+             ("declined", "Fix on the sheet: said no to the 2nd round = Qualify / Answered / Not Booked (not Declined)"),
+             ("missing", "Missing from the sheet"),
+             ("which", "Which one is right?")]
+WORD = {"Qualify": "Qualified", "Disqualify": "Disqualified", "Disqualify - Declined": "Declined"}
+QUIET = ("Ad Title",)                       # wording only; stays on the Differences tab
+
+
+def _missing_detail(dd: Dict[str, tuple], skip: tuple) -> List[str]:
+    """What AppStream has that the sheet left blank, in a few words."""
+    got = {k: a for k, (a, t) in dd.items() if k not in skip and not _empty(a) and _empty(t)}
+    out = []
+    if "Answer Call" in got:
+        out.append(got["Answer Call"])
+    if "Booked to 2nd" in got:
+        b = got["Booked to 2nd"]
+        out.append(f"booked {got['Date 2nd Rd']}" if b == "Booked" and "Date 2nd Rd" in got else b)
+    elif "Date 2nd Rd" in got:
+        out.append(f"2nd round {got['Date 2nd Rd']}")
+    if "Showed Up 2nd" in got:
+        out.append(f"2nd round: {got['Showed Up 2nd']}")
+    if "Offered" in got:
+        out.append("offered" if got["Offered"].strip().upper() == "YES" else f"offered: {got['Offered']}")
+    if "BOB" in got:
+        out.append(got["BOB"] if got["BOB"].strip().upper() == "BOB" else f"BOB: {got['BOB']}")
+    if "Star Rating" in got:
+        out.append(got["Star Rating"].lower())
+    return out
+
+
+def day_breakdown(drows: List[List], n: Dict[str, int], d: dt.date, names: Dict[str, str]) -> str:
+    """One day's Differences rows -> the thread reply Megan wrote by hand on 12/4."""
+    from collections import Counter, OrderedDict, defaultdict
+    from automations.interviewer_retention import from_calendar as fc
+    total = n["both"] + n["not_typed"] + n["not_in_appstream"]
+    if not total:
+        return ""                                   # never post an empty day
+    known = set(names) | set(names.values())
+    people: "OrderedDict[str, Dict]" = OrderedDict()
+    for r in drows:
+        p = people.setdefault(r[1], {"dd": {}, "a_int": r[5], "t_int": r[6]})
+        p["dd"][r[2]] = (r[3], r[4])
+    sec = defaultdict(list)
+    doneby, which = [], OrderedDict()               # which: question text -> [names]
+    for name, p in people.items():
+        dd, a_int, t_int = p["dd"], p["a_int"], p["t_int"]
+        if "Not typed on the ARS tab" in dd:
+            if a_int == fc.NOT_MARKED:
+                doneby.append(("", name))
+            else:
+                sec["missing"].append(f"{name} ({a_int})")
+            continue
+        if "Not in AppStream as showing up that day" in dd:
+            which.setdefault("on the sheet, but not in AppStream as showing up that day", []).append(name)
+            continue
+        who = t_int if not _empty(t_int) else ("" if a_int == fc.NOT_MARKED else a_int)
+        tag = f" ({who})" if who else ""
+        if "Done By blank in AppStream" in dd:
+            doneby.append((who, name))
+        q = dd.get("Qualify")
+        said_no = q == ("Qualify", "Disqualify - Declined")
+        skip = ("Answer Call", "Booked to 2nd") if said_no else ()
+        if said_no:
+            sec["declined"].append(f"{name}{tag}")
+        asks, r2 = [], []
+        if q and not said_no:
+            asks.append(f"{WORD.get(q[0], q[0])} or {WORD.get(q[1], q[1])}?")
+        for k, (a, t) in dd.items():
+            if k in skip or k in QUIET or k in ("Qualify", "Done By blank in AppStream"):
+                continue
+            if k == "Interviewer":
+                if a in known:                      # a name not on our list is ours to fix
+                    asks.insert(0, f"{a} or {t}?")
+                continue
+            if _empty(t):
+                continue                            # sheet blank: "Missing from the sheet" below
+            if _empty(a):
+                if k == "Star Rating":
+                    sec["star"].append(f"{name}{tag}")
+                elif k in ("Answer Call", "Booked to 2nd"):
+                    if f"{name}{tag}" not in sec["fus"]:
+                        sec["fus"].append(f"{name}{tag}")
+                else:                               # a later step AppStream hasn't got yet
+                    r2.append(_missing_detail({k: (t, "")}, ())[0] if k != "Date 2nd Rd" else f"2nd round {t}")
+                continue
+            if k == "Date 2nd Rd":
+                asks.append(f"2nd round {a} or {t}?")
+            elif k in ("Answer Call", "Booked to 2nd", "Star Rating"):
+                asks.append(f"{a} or {t}?")
+            else:
+                asks.append(f"{k}: {a} or {t}?")
+        if asks:
+            which.setdefault(" ".join(asks), []).append(name)
+        if r2:
+            sec["round2"].append(f"{name}{tag}: sheet says {', '.join(r2)}")
+        missing = _missing_detail(dd, skip + QUIET)
+        if missing:
+            sec["missing"].append(f"{name}{tag}: {', '.join(missing)}")
+    if doneby:                                      # biggest interviewer first, "who did it?" last
+        count = Counter(w for w, _ in doneby if w)
+        doneby.sort(key=lambda x: (not x[0], -count[x[0]], x[0]))
+        sec["doneby"] = [f"{nm} ({w})" if w else f"{nm} (who did it?)" for w, nm in doneby]
+    sec["which"] = [f"{', '.join(nms)}: {q}" for q, nms in which.items()]
+    when = f"{d:%a} {d.month}/{d.day}"
+    if n["same"] == total:
+        return f"*{when}:* all {total} interviews matched :white_check_mark:"
+    lines = [f"*{when}:* {n['same']} of {total} interviews matched. Goal: 100% \U0001F64C",
+             "Lucy only reads AppStream, so it all has to be marked there."]
+    i = 0
+    for key, head in DAY_HEADS:
+        if sec.get(key):
+            i += 1
+            lines += ["", f"*_{i}. {head}_*"] + [f"• {x}" for x in sec[key]]
+    return "\n".join(lines)
+
+
+def dm_megan(text: str, reply: str = "") -> str:
     """One group DM with Megan, Camila and Perla; if Slack won't open the group,
-    each gets her own DM (same text), so nobody silently misses it."""
+    each gets her own DM (same text), so nobody silently misses it. `reply`
+    goes in the thread under it (12/4: the day's names). A failed reply raises,
+    so the run shows as failed instead of looking delivered."""
     from automations.shared import slack_metrics_post as smp
     client = smp._client()
     try:
         channel = client.conversations_open(users=",".join(TO))["channel"]["id"]
-        return client.chat_postMessage(channel=channel, text=text).get("ts", "")
+        ts = client.chat_postMessage(channel=channel, text=text).get("ts", "")
+        posted = [(channel, ts)]
     except Exception as e:  # noqa: BLE001
         print(f"(group DM failed: {e}; sending one DM each)")
-    ts = ""
-    for uid in TO:
-        channel = client.conversations_open(users=uid)["channel"]["id"]
-        ts = client.chat_postMessage(channel=channel, text=text).get("ts", "") or ts
-    return ts
+        posted = []
+        for uid in TO:
+            channel = client.conversations_open(users=uid)["channel"]["id"]
+            posted.append((channel, client.chat_postMessage(channel=channel, text=text).get("ts", "")))
+    for channel, ts in posted:
+        if reply and ts:
+            client.chat_postMessage(channel=channel, text=reply, thread_ts=ts)
+    return posted[-1][1] if posted else ""
 
 
 def main(argv=None) -> int:
@@ -286,11 +415,16 @@ def _run(a, now: dt.datetime, day: dt.date) -> None:
     df.write_tab(wr.TEST_COPY, drows, n,
                  f"{got['tab']}: AppStream vs typed, Mon {lo.month}/{lo.day} to {hi:%a} {hi.month}/{hi.day}")
     totals = {b: (cmp._tot(got["boxes"][b], b), cmp._tot(theirs[b], b)) for b in ck.BLOCKS}
-    text = summary(a.office, got["owner"], lo, hi, totals, drows, n, got["flags"], fc.load_names(a.office))
+    names = fc.load_names(a.office)
+    text = summary(a.office, got["owner"], lo, hi, totals, drows, n, got["flags"], names)
+    # 12/4 Megan: the day's names under the DM, grouped by what to fix
+    day_rows, day_n = df.differences(got["people"], df.typed_rows(grid, hi, hi), hi, hi)
+    reply = day_breakdown(day_rows, day_n, hi, names)
     print(text)
+    print("\n--- thread ---\n" + reply)
     if a.dm:
-        dm_megan(text)
-        print("sent to Megan + Camila")
+        dm_megan(text, reply)
+        print("sent to Megan, Camila and Perla (+ the day's names in the thread)")
     if a.due:
         _mark(now.date())
 
