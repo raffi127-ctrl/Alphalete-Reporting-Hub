@@ -5796,18 +5796,22 @@
    "order": 5.5
   },
   "el_paso_new_starts_box": {
-   "on_scheduler": false,
-   "_note": "BUILD 2026-12-04 (Eve: 'mientras algemar siga teniendo new starts en el funnel de El Paso, esos new starts esten en la seccion New Starts El Paso de la sales board de Rafael'). Reads AppStream 23965 (Algemar's El Paso funnel, under Raf) Retention Details 'New Starts Showed Up' for Monday..yesterday and adds anyone not already in the El Paso box / New Starts/Raf box / roster (name OR email) to the 'New Starts - El Paso' box of the week's Sales Board: Classroom, Email, Location 'El Paso', Team = the box's usual team, Campaign ATT; Trainers blank (AppStream 'Done By' is not the trainer). New rows take the box's first row's format + dropdowns. DRY until Eve OKs a real run: `lucy rerun el_paso_new_starts_box` prints only. To go live: base_args ['--write'], on_scheduler true, cadence weekdays [1, 2] (Tue+Wed 4am), order 5.4 (before new_starts_box). Lucy 1: AppStream login.",
+   "on_scheduler": true,
+   "_note": "BUILD 2026-12-04 (Eve: 'mientras algemar siga teniendo new starts en el funnel de El Paso, esos new starts esten en la seccion New Starts El Paso de la sales board de Rafael'). Reads AppStream 23965 (Algemar's El Paso funnel, under Raf) Retention Details 'New Starts Showed Up' for Monday..yesterday and adds anyone not already in the El Paso box / New Starts/Raf box / roster (name OR email) to the 'New Starts - El Paso' box of the week's Sales Board: Classroom, Email, Location 'El Paso', Team = the box's usual team, Campaign ATT; Trainers blank (AppStream 'Done By' is not the trainer). New rows take the box's first row's format + dropdowns. LIVE 2026-12-04 (Eve OK after the Lucy 2 dry run: read AppStream, skipped Alfredo Solis already in the box). Tue+Wed in the 4am batch, order 5.4 (before new_starts_box): Tuesday adds Monday's starts, Wednesday Tuesday's. Dry by hand: `lucy rerun el_paso_new_starts_box` with base_args removed, or run the module without --write.",
    "display_name": "El Paso new starts → New Starts - El Paso box",
-   "machine": "Lucy 1",
    "source_type": "appstream",
    "data_sources": [],
    "command": [
     "automations.el_paso_new_starts_box.run"
    ],
-   "base_args": [],
+   "base_args": [
+    "--write"
+   ],
    "cadence": {
-    "weekdays": []
+    "weekdays": [
+     1,
+     2
+    ]
    },
    "priority": "P2",
    "freshness_target": null,
