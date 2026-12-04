@@ -74,6 +74,28 @@ class Schedule(unittest.TestCase):
         self.assertFalse(S.is_due(CODY, first, at(*MON, 19, 15)))
         self.assertFalse(S.is_due(CODY, first, at(*MON, 18, 59)))
 
+    def test_eod_keeps_retrying_for_an_hour(self):
+        """12/03: the one EOD tick inside 15 min hit a dead OwnerVille session
+        and five offices never got a board. EOD now stays open an hour, so the
+        next tick retries the offices that didn't post."""
+        eod = S.SLOTS_BY_KEY["eod"]
+        # 21:00 Central on MON = 02:00 UTC the next day.
+        self.assertTrue(S.is_due(CODY, eod, at(2026, 8, 26, 2, 0)))
+        self.assertTrue(S.is_due(CODY, eod, at(2026, 8, 26, 2, 20)))
+        self.assertTrue(S.is_due(CODY, eod, at(2026, 8, 26, 2, 59)))
+        self.assertFalse(S.is_due(CODY, eod, at(2026, 8, 26, 3, 0)))
+
+    def test_eod_retry_never_reposts_an_office_that_landed(self):
+        eod = S.SLOTS_BY_KEY["eod"]
+        done = {S.marker_for("cody", eod, dt.date(*MON))}
+        self.assertFalse(S.is_due(CODY, eod, at(2026, 8, 26, 2, 20), done))
+
+    def test_hourly_boards_keep_the_short_window(self):
+        """An hourly board an hour late would collide with the next hour's."""
+        h15 = S.SLOTS_BY_KEY["h15"]
+        self.assertEqual(S.grace_for(h15), S.GRACE_MIN)
+        self.assertEqual(S.grace_for(S.SLOTS_BY_KEY["money"]), S.GRACE_MIN)
+
     def test_sunday_is_skipped(self):
         """2026-08-30 is a Sunday. Mon-Sat (Megan 2026-08-25)."""
         self.assertEqual(S.due(at(2026, 8, 30, 19, 0), [CODY]), [])

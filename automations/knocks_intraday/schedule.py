@@ -87,6 +87,25 @@ def slots_for(office) -> tuple:
 # — the same trap card_scheduler's GRACE_MIN guards against.
 GRACE_MIN = 15
 
+# END OF DAY GETS AN HOUR (2026-12-04). Three End-of-Day failures in a week
+# (11/28, 12/01, 12/03) were the same shape: the ONE tick inside the 15-minute
+# window hit a dead OwnerVille session, and by the next tick the window had
+# shut — so five offices simply had no 9 PM board, while Raf's board at 21:02
+# Central, off the very same session, posted fine. On 12/03 the holder was
+# restarted by that failing pass itself (20:14 CT); a retry five minutes later
+# would have landed.
+# An office whose board landed has its marker, so the longer window only ever
+# re-tries the offices that DIDN'T post — it never double-posts. A 9:20 PM
+# end-of-day board is still the end of the day; a 2 PM board at 3 PM is not,
+# so First Knocks / Money Lap / the hourly boards keep GRACE_MIN. Same call
+# captainship_night_knocks made for the same reason (its GRACE_MIN = 60).
+EOD_GRACE_MIN = 60
+
+
+def grace_for(slot) -> int:
+    """How many minutes after its fire time `slot` may still post."""
+    return EOD_GRACE_MIN if getattr(slot, "key", "") == "eod" else GRACE_MIN
+
 # Mon-Sat (Megan 2026-08-25). Python weekday(): Mon=0 … Sun=6.
 WORKING_WEEKDAYS = frozenset({0, 1, 2, 3, 4, 5})
 
@@ -138,7 +157,7 @@ def slot_window(office, slot: Slot, now: dt.datetime) -> tuple:
     here = local_now(office, now)
     fire = here.replace(hour=slot.hour, minute=slot.minute,
                         second=0, microsecond=0)
-    return fire, fire + dt.timedelta(minutes=GRACE_MIN)
+    return fire, fire + dt.timedelta(minutes=grace_for(slot))
 
 
 def is_due(office, slot: Slot, now: dt.datetime,
