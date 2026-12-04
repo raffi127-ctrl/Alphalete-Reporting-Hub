@@ -226,13 +226,24 @@ class ShoutoutsTest(unittest.TestCase):
 
     def test_top_level_gets_a_joke_others_dont(self):
         D = dt.date(2026, 12, 2)
-        new = {"a": ("zone", "ana", "Ana", 85), "b": ("zone", "pia", "Pia", 70),
-               "c": ("zone", "bea", "Bea", 65)}
+        new = {"a": ("zone", "ana", "Ana", 85), "z": ("zone", "zoe", "Zoe", 85),
+               "b": ("zone", "pia", "Pia", 70), "c": ("zone", "bea", "Bea", 65)}
         lines = r.bonus_message(new, D).splitlines()
         jokes = [l for l in lines if any(j in l for j in r.BIG_BONUS_JOKES)]
-        self.assertEqual(len(jokes), 2)                     # 85% and Profits' 70%
+        cheers = [l for l in lines if any(c in l for c in r.TOP_CHEERS)]
+        self.assertEqual(len(jokes), 1)                     # Ana + Zoe together at 85%: a joke
+        self.assertIn("*Zoe*", jokes[0])
+        self.assertEqual(len(cheers), 1)                    # Pia alone at Profits' 70%: encouragement, no joke (Eve 12/4)
+        self.assertIn("*Pia*", cheers[0])
         self.assertTrue(all("Keep it up through the end of the week" in l for l in lines))   # never reads as guaranteed
-        self.assertNotEqual(*[next(j for j in r.BIG_BONUS_JOKES if j in l) for l in jokes])   # not the same joke twice
+
+    def test_one_joke_per_post(self):
+        # two groups at the top (85% and Profits' 70%) in the same pass: one joke, the other a cheer
+        new = {"a": ("zone", "ana", "Ana", 85), "z": ("zone", "zoe", "Zoe", 85),
+               "b": ("zone", "pia", "Pia", 70), "c": ("zone", "lu", "Lu", 70)}
+        lines = r.bonus_message(new, dt.date(2026, 12, 2)).splitlines()
+        self.assertEqual(len([l for l in lines if any(j in l for j in r.BIG_BONUS_JOKES)]), 1)
+        self.assertEqual(len([l for l in lines if any(c in l for c in r.TOP_CHEERS)]), 1)
 
     def test_bonus_live_first_pass_of_the_week_posts_nothing(self):
         import tempfile

@@ -447,7 +447,8 @@ def bonus_keys(rows, D: dt.date, team: list = None) -> dict:
 
 # Megan 12/3: the midweek line must not read like a guaranteed bonus --
 # "x just hit the 65% mark to qualify this week! Keep it up to maintain".
-HOLD_TAILS = ["¡a mantenerlo!", "¡a sostenerlo!", "¡que no se escape!"]
+HOLD_TAILS = ["¡a mantenerlo!", "¡a sostenerlo!", "¡que no se escape!",
+              "¡a cuidarlo!", "¡así se hace!"]
 # Megan 12/3: money / cash / bag emojis on everything about money, rotating.
 MONEY = ["💰", "💵", "🤑", "💸"]
 # Megan 12/3: someone at the TOP level of their scale (85%, or 70% on Profits/SSO)
@@ -460,9 +461,32 @@ BIG_BONUS_JOKES = [
     "I accept payment in mate and medialunas 🧉",
     "Asado's on you this weekend? 🥩",
     "Don't forget who cheered you on 😌",
+    # Eve 12/4: some in Spanish, kept low-key -- friendly, never "go treat
+    # yourself" or anything that makes someone uncomfortable about the money.
+    "Con ese bono, ¿las medialunas para el mate las traen ustedes? 🧉",
+    # Megan's facturas + asado, also fully in Spanish and half-and-half (Eve 12/4)
+    "Las facturas para todo el equipo corren por cuenta de ustedes, ¿no? 🥐",
+    "Facturas for the whole team… ¿corren por cuenta de ustedes? 🥐",
+    "¿El asado del finde lo ponen ustedes? 🥩",
+    "Asado this weekend… ¿on you? 🥩",
+    "Esto se festeja con un mate bien cebado 🧉",
+    "Lucy aplaude de pie 👏",
+    "¡Qué semanón! 😎",
+]
+# Eve 12/4: jokes only when SEVERAL people hit the top level together (feels
+# collective); one person alone gets plain encouragement, never singled out.
+# And at most ONE joke per post: when several bonus lines go out together the
+# rest get encouragement too, so it never reads like jokes all the time.
+TOP_CHEERS = [
+    "Great work 👏",
+    "Lucy is proud of you 💜",
+    "¡Muy bien! 🙌",
+    "¡Qué buen trabajo! 🌟",
+    "Well done 💪",
 ]
 # Megan 12/3: "we're using vamos a lot" -- none here, and the close line rotates.
-CLOSE_TAILS = ["¡ya casi!", "¡a un pasito!", "¡dale que se puede!"]
+CLOSE_TAILS = ["¡ya casi!", "¡a un pasito!", "¡dale que se puede!",
+               "¡ahí nomás!", "¡falta poquito!"]
 
 
 def bonus_message(new: dict, D: dt.date, salt: int = 0):
@@ -479,14 +503,16 @@ def bonus_message(new: dict, D: dt.date, salt: int = 0):
             zone[name] = max(zone.get(name, 0), t)
         else:
             close[name] = t
-    lines = []
+    lines, joked = [], False
     for i, t in enumerate(sorted(set(BONUS_TIERS) | set(PROFITS_TIERS), reverse=True)):
         ns = sorted(n for n, x in zone.items() if x == t)
         if ns:
             head = (f"{MONEY[(D.toordinal() + salt + i) % len(MONEY)]} {join_names(ns)} just hit "
                     f"the {t}% mark to qualify for a bonus this week! ")
             if t in TOP_LEVELS:
-                joke = BIG_BONUS_JOKES[(D.toordinal() + salt + i) % len(BIG_BONUS_JOKES)]
+                pool = BIG_BONUS_JOKES if len(ns) > 1 and not joked else TOP_CHEERS
+                joked = joked or pool is BIG_BONUS_JOKES
+                joke = pool[(D.toordinal() + salt + i) % len(pool)]
                 lines.append(head + f"Keep it up through the end of the week. {joke}")
             else:
                 tail = HOLD_TAILS[(D.toordinal() + salt + i) % len(HOLD_TAILS)]
