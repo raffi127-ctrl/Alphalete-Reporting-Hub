@@ -928,6 +928,47 @@ ICE_POLLS = [
      [("🎧", "headphones", "Vincha grande"), ("🎵", "musical_note", "AirPods"),
       ("🔊", "loud_sound", "Sin auriculares")]),
 ]
+# PHOTO OF THE WEEK (Megan 12/3: loved "show us in the thread" -- "not daily,
+# just once a week a post a photo in the thread ask: pets / coffee / plants /
+# etc"). Wednesdays the 12:20 ice breaker is "Foto de la semana"; the other
+# days stay question / poll. During the holidays it's the festive one, in this
+# order (the arbolito first). Never about candidates.
+PHOTO_DAY = 2                           # Wednesday
+ICE_PHOTOS = [
+    "Pets of ARS: show us who's keeping you company today 🐾",
+    "Show us your coffee (o tu mate) de hoy ☕",
+    "Plant people: show us your plants 🪴",
+    "Show us your desk setup! ¿Quién tiene el escritorio más lindo? 🖥️",
+    "Show us the view from your window right now 🪟",
+    "Show us your lunch! Lucy is judging (with love) 😋",
+    "Show us your Zoom gear: headset, mic, ring light 🎧",
+    "Show us your snack stash. No judgment… bueno, un poquito 🍫",
+    "Show us the best sunset (or sunrise) from your week 🌅",
+    "Show us something on your desk that makes you smile 😊",
+    "Show us your favorite photo from last weekend 📸",
+]
+XMAS_PHOTOS = [
+    "Is the arbolito up yet? Show us — Lucy wants to see the best one 🎄",
+    "Festive Zoom outfit check! Show us your most Christmas-y look 🧦",
+    "Show us your desk decorations! Who's the most festive recruiter? 🖥️",
+    "Show us your Christmas mug (o el mate con gorrito navideño) ☕",
+    "Baking anything for the holidays? Show us, Lucy needs to see it 🍪",
+]
+NY_PHOTOS = [
+    "Where are you spending New Year's? Playa, campo o casa — show us 🎆",
+    "Show us your favorite photo from this year 📸",
+]
+
+
+def photo_of_the_week(D: dt.date) -> str:
+    if HOLIDAY_FROM <= D <= HOLIDAY_TO:
+        ny = (D.month, D.day) >= (12, 26) or D.month == 1
+        pool, d0 = (NY_PHOTOS, dt.date(HOLIDAY_FROM.year, 12, 26)) if ny else (XMAS_PHOTOS, HOLIDAY_FROM)
+        return pool[min(((D - d0).days) // 7, len(pool) - 1)]
+    # in list order, pets / coffee / plants first (Megan 12/3), then around again
+    return ICE_PHOTOS[abs((D - HOLIDAY_TO).days) // 7 % len(ICE_PHOTOS)]
+
+
 ICE_XMAS_POLL = ("¿Qué no puede faltar en Navidad?",
                  [("🍖", "meat_on_bone", "Asado"), ("🍗", "poultry_leg", "Vitel toné"),
                   ("🍞", "bread", "Pan dulce")])
@@ -935,6 +976,8 @@ ICE_XMAS_POLL = ("¿Qué no puede faltar en Navidad?",
 
 def icebreaker(D: dt.date):
     """(text, [shortcodes to add as reactions]) for day D."""
+    if D.weekday() == PHOTO_DAY:                # Megan 12/3: once a week
+        return f"{TAG} 📸 *Foto de la semana:* {photo_of_the_week(D)} ¡Fotos en el hilo! 👇", []
     wd = workday_number(D)
     if wd % 2 == 0:
         q = wellness_line(D, ICE_QUESTIONS, seed="ice-q", k=wd // 2)
@@ -1199,13 +1242,85 @@ def new_year_window(now_art: dt.datetime) -> bool:
     return bool(g) and g[0] == "newyear"
 
 
+# HOLIDAY POSTS (Megan 12/3: "for the next month ... random little Lucy posts
+# -- maybe she's singing popular Argentinian Christmas songs or saying funny
+# things about people on Zoom looking for jobs near the holidays"). ONE short
+# post a workday, NO @channel, at a different afternoon time each day.
+# Lucy SINGS (Megan 12/3: 'like "Fa la la la la... let's close these
+# interviews" or something funny'): twists on carols that are centuries old
+# and public domain -- Deck the Halls, Jingle Bells, Silent Night / Noche de
+# paz, Joy to the World, O Come All Ye Faithful, We Wish You a Merry
+# Christmas, Auld Lang Syne, the villancicos Campana sobre campana and Los
+# peces en el río. NEVER a line from a modern, copyrighted song (Feliz
+# Navidad, Rudolph, Mariah...).
+# Candidate jokes stay warm -- never making fun of anyone who's interviewing.
+HOLIDAY_FROM, HOLIDAY_TO = dt.date(2026, 12, 4), dt.date(2027, 1, 2)
+HOLIDAY_SLOTS = [(h, m) for h in (13, 14, 15, 16) for m in (0, 15, 30, 45)
+                 if (13, 30) <= (h, m) <= (16, 30)]
+HOLIDAY_XMAS = [
+    "🎶 Fa la la la la… let's close these interviews 🎄",
+    "🎶 Jingle bells, jingle bells… book that 2nd round all the way 🔔",
+    "🎶 We wish you a merry Christmas… and a 5-star candidate 🎁",
+    "🎶 Deck the halls with qualified candidates, fa la la la la, la la la la 🎄",
+    "🎶 Silent night… except for the candidate who forgot to mute 🔇",
+    "🎶 Joy to the world, the 2nd round showed up! 🙌",
+    "🎶 Campana sobre campana… y sobre campana, ¡un 5 estrellas! ⭐",
+    "🎶 Pero mirá cómo bookean los recruiters en Zoom… 🐟",
+    "🎶 Jingle bells, jingle bells… you're on mute again 🔇",
+    "🎶 Fa la la la la… one more Zoom and then pan dulce 🍞",
+    "🎶 Noche de paz, noche de amor… y planillas cerradas a las 5 📝",
+    "🎶 Dashing through the Zooms, with the ring light on full glow 💡",
+    "🎶 O come all ye candidates, joyful and qualified ⭐",
+    "☀️ Fun fact for the US offices: our Christmas is 35°, pileta y sidra. Theirs is snow and sweaters. ¿Quién gana? 😎",
+    "🎅 New holiday trend: candidates showing up to Zoom in a Santa hat. Respect 🎄",
+    "🎁 Job hunting in December takes guts. Those candidates are real go-getters, treat them like a gift 🎁",
+    "🍞 Quick question from Lucy: ¿cuánto pan dulce llevan esta semana? Lucy is at 3 and not stopping 🤫",
+    "🍞 Candidate: \"Can I start after the holidays?\" Lucy: \"Can I finish this pan dulce first?\" 😂",
+    "🎁 Amigo invisible ideas: a ring light, a better mic, a mute button that actually works 🎤",
+]
+HOLIDAY_NY = [
+    "🎶 Fa la la la la… last Zooms of the year! 🎆",
+    "🎶 Should old candidates be forgot? Never. We follow up 📞",
+    "🥂 Lucy's resolution for {year}: fewer \"you're on mute\", more 5-stars ⭐",
+    "🍾 Sidra in the fridge, Zooms on the calendar. {year}, here we come 🎆",
+    "😌 \"Año nuevo, vida nueva\": every candidate this week is living it. Let's help them get there 💜",
+    "🎇 Candidates interviewing between Christmas and New Year's? That's commitment. Lucy salutes them 🫡",
+    "🗓️ New calendar, same crack team. Lucy is ready for {year} if you are 💪",
+]
+
+
+def holiday_slot(D: dt.date):
+    """This day's posting time (CT): a different afternoon slot each day."""
+    import random
+    return HOLIDAY_SLOTS[random.Random(f"holiday-slot-{D.isoformat()}").randrange(len(HOLIDAY_SLOTS))]
+
+
+def holiday_line(D: dt.date) -> str:
+    """Christmas lines through 12/24, New Year's after; no repeats all season."""
+    ny = (D.month, D.day) >= (12, 26) or D.month == 1
+    pool = HOLIDAY_NY if ny else HOLIDAY_XMAS
+    d = dt.date(HOLIDAY_FROM.year, 12, 26) if ny else HOLIDAY_FROM
+    k = 0                                       # posting days before D in this set
+    while d < D:
+        k += d.weekday() < 5 and (d.month, d.day) not in DAYS_OFF
+        d += dt.timedelta(days=1)
+    return wellness_line(D, pool, seed="holiday-ny" if ny else "holiday-xmas", k=k).format(
+        year=HOLIDAY_TO.year)
+
+
+def _mark_words(line: str) -> str:
+    """First words of a line, emoji-free (Slack hands emoji back as :codes:)."""
+    return r"\W+".join(re.escape(w) for w in re.findall(r"\w+", line)[:4])
+
+
 TAG = "<!channel>"          # Camila 12/2: tag the channel so everyone gets notified
 MARK = {"wellness": "take a break|tomate un break|take 5|break time",
         "newyear": "FELIZ AÑO NUEVO", "xmas": "FELIZ NAVIDAD",
         "morning": "Friendly reminder|Don't forget to record|Record every interview|no se olviden de grabar",
         "recording": "Friendly reminder|Don't forget to record|Record every interview",
         "evening": "qualified retention in the green|showed up retention —",
-        "icebreaker": "Pregunta del día|Encuesta del día"}
+        "icebreaker": "Pregunta del día|Encuesta del día|Foto de la semana",
+        "holiday": "|".join(_mark_words(l.format(year=HOLIDAY_TO.year)) for l in HOLIDAY_XMAS + HOLIDAY_NY)}
 
 
 def already_posted(cl, channel: str, mode: str, D: dt.date) -> bool:
@@ -1243,6 +1358,10 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
             except Exception as exc:  # noqa: BLE001 -- a missing emoji never kills the post
                 print(f"  icebreaker: couldn't add :{e}: ({exc})")
         print(f"icebreaker: posted to {channel}")
+        return
+    if mode == "holiday":                       # Megan 12/3: no @channel, just Lucy being Lucy
+        cl.chat_postMessage(channel=channel, text=holiday_line(D))
+        print(f"holiday: posted to {channel}")
         return
     if mode == "wellness":                      # gentle: no @channel (Eve 12/3)
         cl.chat_postMessage(channel=channel, text=wellness_line(D))
@@ -1307,6 +1426,8 @@ def scheduled_mode(now_ct: dt.datetime):
         return "wellness"
     if (12, 20) <= hm < (13, 0) and now_ct.date() >= ICE_FROM:
         return "icebreaker"
+    if HOLIDAY_FROM <= now_ct.date() <= HOLIDAY_TO and holiday_slot(now_ct.date()) <= hm < (17, 0):
+        return "holiday"
     if (17, 0) <= hm < (20, 0):
         return "evening"
     return None
@@ -2094,7 +2215,7 @@ def run_scheduled(channel: str) -> None:
         if flag.exists():
             print(f"[{now:%H:%M} CT] {mode} already sent today")
         else:
-            if mode in ("wellness", "icebreaker"):
+            if mode in ("wellness", "icebreaker", "holiday"):
                 post(mode, None, D, channel)
             elif mode == "morning":
                 post("recording" if now.hour >= LATE_MORNING_HOUR else "morning", None, D, channel)
@@ -2121,6 +2242,7 @@ def main(argv=None):
     ap.add_argument("--morning", action="store_true", help="8:15 AM CT pep talk + recording reminder")
     ap.add_argument("--icebreaker", action="store_true", help="12:20 PM CT question / poll, now")
     ap.add_argument("--wellness", action="store_true", help="11:20 AM CT take-a-break note, now")
+    ap.add_argument("--holiday", action="store_true", help="today's holiday post (12/4-1/2), now")
     ap.add_argument("--evening", action="store_true", help="5 PM CT shoutouts for TODAY")
     ap.add_argument("--day", help="YYYY-MM-DD (default: today for --morning/--evening, "
                                   "last weekday otherwise)")
@@ -2152,6 +2274,12 @@ def main(argv=None):
         print(icebreaker(today)[0])
         if not a.dry_run and today.weekday() < 5:
             post("icebreaker", None, today, a.channel, a.force)
+        return
+
+    if a.holiday:
+        print(f"{holiday_slot(today)[0]}:{holiday_slot(today)[1]:02d} CT  " + holiday_line(today))
+        if not a.dry_run and today.weekday() < 5:
+            post("holiday", None, today, a.channel, a.force)
         return
 
     if a.wellness:

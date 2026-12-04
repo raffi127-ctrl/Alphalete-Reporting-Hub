@@ -545,9 +545,11 @@ class ShoutoutsTest(unittest.TestCase):
         days = [dt.date(2027, 2, 1) + dt.timedelta(days=i) for i in range(42)]
         days = [d for d in days if d.weekday() < 5]
         posts = [r.icebreaker(d) for d in days]
-        kinds = ["poll" if e else "q" for _, e in posts]
-        self.assertTrue(all(a != b for a, b in zip(kinds, kinds[1:])))   # alternate
-        for pool, seed in ((r.ICE_QUESTIONS, "ice-q"), (r.ICE_POLLS, "ice-p")):
+        kinds = ["poll" if e else "photo" if "Foto de la semana" in t else "q" for t, e in posts]
+        self.assertTrue(all(a != b for a, b in zip(kinds, kinds[1:])))   # never twice in a row
+        self.assertEqual([d.weekday() for d, k in zip(days, kinds) if k == "photo"],
+                         [2] * (len(days) // 5))                            # Megan 12/3: photo once a week, Wednesdays
+        for pool, seed in ((r.ICE_QUESTIONS, "ice-q"), (r.ICE_POLLS, "ice-p"), (r.ICE_PHOTOS, "ice-ph")):
             n = len(pool)
             for rnd in range(3):                                          # each round: every item once
                 got = [r.wellness_line(None, pool, seed=seed, k=rnd * n + i) for i in range(n)]
@@ -608,6 +610,59 @@ class MorningVariantsTest(unittest.TestCase):
             if d.weekday() < 5:
                 self.assertTrue(pat.search(r.morning_message(d)), d)
         self.assertIn(r.morning_message(_dt.date(2026, 12, 4)), r.FRIDAY_MORNING)
+
+
+class PhotoOfTheWeekTest(unittest.TestCase):
+    def test_holiday_wednesdays_get_the_festive_photo_arbolito_first(self):
+        import datetime as _dt
+        from automations.recruiter_shoutouts import run as r
+        weds = [_dt.date(2026, 12, 9), _dt.date(2026, 12, 16), _dt.date(2026, 12, 23), _dt.date(2026, 12, 30)]
+        got = [r.photo_of_the_week(d) for d in weds]
+        self.assertTrue(got[0].startswith("Is the arbolito up yet?"))
+        self.assertEqual(got[:3], r.XMAS_PHOTOS[:3])
+        self.assertEqual(got[3], r.NY_PHOTOS[0])
+        after = [r.photo_of_the_week(_dt.date(2027, 1, 6) + _dt.timedelta(weeks=i)) for i in range(len(r.ICE_PHOTOS))]
+        self.assertEqual(after, r.ICE_PHOTOS)              # pets, coffee, plants first, every one before a repeat
+        self.assertFalse([l for l in r.HOLIDAY_XMAS + r.HOLIDAY_NY if "show us" in l.lower()])   # once a week only
+
+
+class HolidayPostTest(unittest.TestCase):
+    """Megan 12/3: one little Lucy post a workday, 12/4 - 1/2, afternoon, no @channel."""
+
+    def test_schedule_window_and_slot(self):
+        import datetime as _dt
+        from automations.recruiter_shoutouts import run as r
+        d = _dt.date(2026, 12, 9)
+        h, m = r.holiday_slot(d)
+        self.assertTrue((13, 30) <= (h, m) <= (16, 30))
+        at = _dt.datetime(2026, 12, 9, h, m)
+        self.assertEqual(r.scheduled_mode(at), "holiday")
+        self.assertIsNone(r.scheduled_mode(at - _dt.timedelta(minutes=15)) if (h, m) > (13, 30) else None)
+        self.assertEqual(r.scheduled_mode(_dt.datetime(2026, 12, 9, 17, 0)), "evening")
+        self.assertIsNone(r.scheduled_mode(_dt.datetime(2026, 12, 3, 16, 45)))      # before the season
+        self.assertIsNone(r.scheduled_mode(_dt.datetime(2027, 1, 4, 16, 45)))       # after it
+        self.assertGreater(len({r.holiday_slot(d + _dt.timedelta(days=i)) for i in range(10)}), 3)   # varies by day
+
+    def test_no_repeats_all_season_only_old_carols_no_channel_tag(self):
+        import datetime as _dt
+        import re as _re
+        from automations.recruiter_shoutouts import run as r
+        days = [r.HOLIDAY_FROM + _dt.timedelta(days=i) for i in range((r.HOLIDAY_TO - r.HOLIDAY_FROM).days + 1)]
+        days = [d for d in days if d.weekday() < 5 and (d.month, d.day) not in r.DAYS_OFF]
+        xmas = [r.holiday_line(d) for d in days if d <= _dt.date(2026, 12, 24)]
+        ny = [r.holiday_line(d) for d in days if d >= _dt.date(2026, 12, 26)]
+        self.assertEqual(len(xmas), len(set(xmas)))
+        self.assertEqual(len(ny), len(set(ny)))
+        self.assertTrue(all(l in r.HOLIDAY_XMAS for l in xmas))
+        self.assertFalse([l for l in ny if "{" in l])                                      # year filled in
+        self.assertIn("2027", " ".join(l.format(year=r.HOLIDAY_TO.year) for l in r.HOLIDAY_NY))
+        pat = _re.compile(r.MARK["holiday"], _re.I)
+        for line in r.HOLIDAY_XMAS + [l.format(year=2027) for l in r.HOLIDAY_NY]:
+            self.assertNotIn("<!channel>", line)
+            for modern in ("feliz navidad", "rudolph", "all i want", "santa claus is coming", "last christmas"):
+                self.assertNotIn(modern, line.lower())   # only public-domain carols get sung
+            slack = _re.sub(r"[^\w\s¡¿?!.,:;'\"°()…-]", ":emoji:", line)   # Slack gives emoji back as :codes:
+            self.assertTrue(pat.search(slack), line)
 
 
 class ChristmasTest(unittest.TestCase):
