@@ -92,6 +92,16 @@ ALL_ONBOARDINGS = True
 # older than this = they were already selling, recorded with no DM.
 FRESH_DAYS = 7
 EVE_USER_ID = "U088E2KJEV8"           # --preview-shot goes to Eve, never Raf
+# Eve 2026-12-04, after asking "did Raf get Hasan's and Jaden's?": "quiero que
+# ese aviso me llegue a mi tambien, pero aparte, y que si falla me alerte".
+#   * every first-sale DM to Raf -> the same DM to Eve, in her OWN DM with Lucy
+#     (not a group with Raf). DMs to Raf from before this date are not re-sent.
+#   * anything that stops Raf's DM -> a warning DM to Eve: the DM failing, the
+#     pass crashing, an owner selling for the first time who was never watched
+#     (Jaden, 11/2026), and the pass not having run by WATCHDOG_BY (--watchdog,
+#     run from ANOTHER Lucy, because a stuck Lucy 1 can't report itself).
+EVE_COPY_SINCE = "2026-12-04"
+WATCHDOG_BY = "8:30 CT"
 
 # The picture under the DM (Raf 2026-11-24: "can we also have it take a small
 # screenshot with a circle of their name?"). It is cut from the morning's
@@ -634,13 +644,12 @@ def tracker_shot(client, name: str, program: str,
         return None
 
 
-def send(text: str, *, name: str = "", program: str = "",
-         to: str = RAF_USER_ID) -> bool:
-    """DM Raf as Lucy, with the circled tracker cut when it can be made.
-    Refuses from Windows / a non-Lucy token (atef_nds_watch)."""
+def _lucy_client():
+    """Lucy's Slack client, or None from Windows / a non-Lucy token
+    (atef_nds_watch)."""
     if platform.system() == "Windows":
         print("! not sending from Windows (token here is a person, not Lucy).")
-        return False
+        return None
     from automations.shared import slack_metrics_post as smp
     client = smp._client()
     who = ""
@@ -650,18 +659,84 @@ def send(text: str, *, name: str = "", program: str = "",
         pass
     if who and "lucy" not in who.lower():
         print(f"! this machine posts as {who}, not Lucy - not sending.")
-        return False
+        return None
+    return client
+
+
+def _dm(client, to: str, text: str, shot: Optional[Path]) -> None:
     ch = client.conversations_open(users=to)["channel"]["id"]
-    shot = tracker_shot(client, name, program) if name else None
     if shot is not None:
         try:
             client.files_upload_v2(channel=ch, file=str(shot),
                                    filename=shot.name, initial_comment=text)
-            return True
+            return
         except Exception as e:  # noqa: BLE001 - fall back to the text
             print(f"   shot: upload failed ({type(e).__name__}: {e}) - text only")
     client.chat_postMessage(channel=ch, text=text)
-    return True
+
+
+def send(text: str, *, name: str = "", program: str = "",
+         to: str = RAF_USER_ID, eve_copy: bool = False) -> Tuple[bool, bool]:
+    """DM `to` (Raf) as Lucy, with the circled tracker cut when it can be made.
+    eve_copy: the same DM (same picture) to Eve, in her own DM.
+    -> (sent to `to`, copy sent to Eve). Never raises."""
+    try:
+        client = _lucy_client()
+        if client is None:
+            return False, False
+        shot = tracker_shot(client, name, program) if name else None
+        _dm(client, to, text, shot)
+    except Exception as e:  # noqa: BLE001 - the caller warns Eve
+        print(f"! DM failed: {type(e).__name__}: {e}")
+        return False, False
+    if not eve_copy:
+        return True, False
+    try:
+        _dm(client, EVE_USER_ID, eve_copy_text(text), shot)
+        return True, True
+    except Exception as e:  # noqa: BLE001 - retried next pass
+        print(f"! copy to Eve failed: {type(e).__name__}: {e}")
+        return True, False
+
+
+def eve_copy_text(text: str) -> str:
+    return "Copy - Raf just got this first-sale DM:\n" + text
+
+
+def alert_eve(text: str) -> bool:
+    """A warning DM to Eve (text only). Never raises."""
+    try:
+        client = _lucy_client()
+        if client is None:
+            return False
+        _dm(client, EVE_USER_ID, ":warning: " + text, None)
+        print(f"  warned Eve: {text.splitlines()[0]}")
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"! could not warn Eve: {type(e).__name__}: {e}")
+        return False
+
+
+def unwatched_first_sellers(firsts: Dict[str, Dict[str, dt.date]],
+                            known: set, watch: Dict[str, dict],
+                            aliases: Optional[dict] = None) -> List[Tuple[str, str, dt.date]]:
+    """Owners in today's order logs that Lucy has never seen selling AND is not
+    watching -> [(name as in the log, program, first order)]. These are the
+    ones Raf would never hear about (Jaden Prevost, 11/2026). Pure — tested."""
+    covered = set()
+    for w in watch.values():
+        covered.add(norm_name(w["name"]))
+        if aliases:
+            from automations.focus_office_att.aliases import get_search_candidates
+            covered |= {norm_name(n) for n in get_search_candidates(w["name"], aliases)}
+    out: Dict[str, Tuple[str, str, dt.date]] = {}
+    for prog, got in firsts.items():
+        for n, day in got.items():
+            if n in known or n in covered:
+                continue
+            if n not in out or day < out[n][2]:
+                out[n] = (n.title(), prog, day)
+    return sorted(out.values(), key=lambda t: (t[2], t[0]))
 
 
 # --------------------------------------------------------------------------
@@ -769,12 +844,17 @@ def run(*, apply: bool, skip_sales: bool = False) -> int:
     if raf_people:
         upsert_contacts(RAF_ACCOUNT, raf_people, apply=apply)
 
-    # 3) first sales -> DM Raf
+    # 3) first sales -> DM Raf (+ the same DM to Eve)
     rc = 0
-    if open_watch and not skip_sales:
+    # Every owner ever seen in an order log. Seeded from the whole look-back on
+    # the first pass that has none, so only someone NEW to the logs is news.
+    known_list = state.get("sellers")
+    known = set(known_list or [])
+    if not skip_sales:
         # A seeded owner is judged against the whole look-back, so an order
         # from before the watch existed can't later read as a 'first' sale.
-        seeding = any(w.get("seeded") or w.get("late") for w in open_watch.values())
+        seeding = (known_list is None or
+                   any(w.get("seeded") or w.get("late") for w in open_watch.values()))
         # BOTH order logs, always: Nelrose's subject says "AT&T NDS" on owners
         # whose body says RES-ATT and who sell fiber (Kareem Abdul Sultan,
         # Jaden Prevost, 11/2026), so the mail's program can't pick the log.
@@ -798,24 +878,85 @@ def run(*, apply: bool, skip_sales: bool = False) -> int:
                 continue
             text = message(w, day)
             if not apply:
-                print(f"\n--- would DM Raf ---\n{text}\n")
+                print(f"\n--- would DM Raf (+ copy to Eve) ---\n{text}\n")
                 continue
-            if send(text, name=w["name"], program=w["program"]):
+            to_raf, to_eve = send(text, name=w["name"], program=w["program"],
+                                  eve_copy=True)
+            if to_raf:
                 w["dm"] = today.isoformat()
                 print(f"  DM'd Raf: {w['name']} first sale {day}")
+                if to_eve:
+                    w["dm_eve"] = today.isoformat()
+                    print(f"  copied Eve: {w['name']}")
             else:
                 w.pop("first_sale", None)     # retry next pass
                 rc = 1
+                alert_eve(f"Lucy could NOT send Raf the first-sale DM for "
+                          f"*{w['name']}* ({prog}, first sale {day.month}/{day.day}). "
+                          f"She tries again on the next pass (daily 7:15 CT). "
+                          f"Lucy 1 log: new_owner_contacts.")
         for w in open_watch.values():         # judged once: from now on a sale is news
             if not w.get("first_sale"):
                 w["seeded"] = False
                 w["late"] = False
-    elif not open_watch:
+
+        # Owners selling for the first time whom nobody was watching: no
+        # onboarding mail in the look-back and not on the New Owners tab. Raf
+        # gets nothing for them, so Eve is told (Jaden Prevost, 11/2026).
+        if known_list is None:
+            print(f"  sellers seeded: {sum(len(g) for g in firsts.values())} "
+                  f"owner(s) in the order logs - no warnings this pass")
+            for got in firsts.values():
+                known |= set(got)
+        else:
+            unsaid = set()                    # warning didn't go -> retry next pass
+            for name, prog, day in unwatched_first_sellers(firsts, known, watch, aliases):
+                text = (f"*{name}* shows up in the {prog} order log for the first "
+                        f"time ({day.month}/{day.day}), but Lucy wasn't watching "
+                        f"them, so Raf got NO first-sale DM. No onboarding mail "
+                        f"from Nelrose and not on the New Owners tab. If they're "
+                        f"a new owner, add them to the New Owners tab or tell "
+                        f"Claude.")
+                if not apply:
+                    print(f"\n--- would warn Eve ---\n{text}\n")
+                    continue
+                if not alert_eve(text):
+                    unsaid.add(norm_name(name))
+                    rc = 1
+            for got in firsts.values():
+                known |= set(got) - unsaid
+        state["sellers"] = sorted(known)
+    if not open_watch:
         print("nobody waiting on a first sale")
+
+    # A copy to Eve that failed on the pass that DM'd Raf goes out now.
+    if apply:
+        for w in watch.values():
+            d = w.get("dm", "")
+            if (re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) and d >= EVE_COPY_SINCE
+                    and not w.get("dm_eve") and w.get("first_sale")):
+                text = message(w, dt.date.fromisoformat(w["first_sale"]))
+                if alert_eve(f"Late copy - Raf got this first-sale DM on {d}:\n{text}"):
+                    w["dm_eve"] = today.isoformat()
 
     if apply:
         save_state(state)
     return rc
+
+
+def watchdog() -> int:
+    """Run from ANOTHER Lucy at WATCHDOG_BY: if the first-sale pass hasn't
+    finished clean today (Hub Activity, any machine), warn Eve. A stuck Lucy 1
+    (12/1: recruiting-day-texts held it from 7:16) can't say so itself."""
+    from automations.day_orchestrator import hub_publish
+    if hub_publish.ran_ok_today("new_owner_contacts"):
+        print("first-sale pass ran clean today - nothing to say")
+        return 0
+    ok = alert_eve(f"The first-sale check (new owner -> DM to Raf) has NOT run "
+                   f"clean today, and it's past {WATCHDOG_BY}. Until it does, Raf "
+                   f"gets no first-sale DMs. It lives on Lucy 1 "
+                   f"(`lucy rerun new_owner_contacts`).")
+    return 0 if ok else 1
 
 
 def main(argv=None) -> int:
@@ -834,7 +975,12 @@ def main(argv=None) -> int:
                     help="DM Raf again (with the tracker picture) for an owner "
                          "whose first sale was already found, e.g. "
                          '--resend "Hasan Salame". Runs nothing else.')
+    ap.add_argument("--watchdog", action="store_true",
+                    help=f"(another Lucy, {WATCHDOG_BY}) warn Eve if today's "
+                         f"pass hasn't run clean. Runs nothing else.")
     a = ap.parse_args(argv)
+    if a.watchdog:
+        return watchdog()
     if a.resend:
         w = next((w for w in load_state().get("watch", {}).values()
                   if norm_name(w["name"]) == norm_name(a.resend)
@@ -843,13 +989,23 @@ def main(argv=None) -> int:
             print(f"! {a.resend}: no first sale on file - nothing to resend")
             return 1
         text = message(w, dt.date.fromisoformat(w["first_sale"]))
-        return 0 if send(text, name=w["name"], program=w["program"]) else 1
+        ok, _ = send(text, name=w["name"], program=w["program"])
+        return 0 if ok else 1
     if a.preview_shot:
         name, prog = a.preview_shot
-        ok = send(f"PREVIEW (goes to Raf like this): *{name}* first sale ({prog})",
-                  name=name, program=prog, to=EVE_USER_ID)
+        ok, _ = send(f"PREVIEW (goes to Raf like this): *{name}* first sale ({prog})",
+                     name=name, program=prog, to=EVE_USER_ID)
         return 0 if ok else 1
-    return run(apply=a.apply and not a.dry_run, skip_sales=a.skip_sales)
+    apply = a.apply and not a.dry_run
+    try:
+        return run(apply=apply, skip_sales=a.skip_sales)
+    except Exception as e:  # noqa: BLE001 - Eve hears it, then it still fails
+        if apply:
+            alert_eve(f"The first-sale check crashed on Lucy 1, so Raf's "
+                      f"first-sale DMs did NOT go out this pass.\n"
+                      f"`{type(e).__name__}: {str(e)[:200]}`\n"
+                      f"It tries again on the next pass (daily 7:15 CT).")
+        raise
 
 
 if __name__ == "__main__":

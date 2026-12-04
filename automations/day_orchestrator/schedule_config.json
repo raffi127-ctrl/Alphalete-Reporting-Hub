@@ -10736,6 +10736,8 @@
    ],
    "cadence": {
     "not_before": "07:15",
+    "start_on_time": true,
+    "_start_on_time_note": "Eve 2026-12-04 'tiene que salir temprano': with only not_before it waited its turn in the run order and went out 09:12 / 09:20 / 09:03 (12/2-12/4). Now it starts at the first report boundary after 07:15.",
     "weekdays": [
      0,
      1,
@@ -10755,6 +10757,42 @@
    "timeout_minutes": 20,
    "verify": null,
    "report_id": "new-owner-contacts"
+  },
+  "new_owner_contacts_watchdog": {
+   "close_on": "exit_zero",
+   "order": 62.55,
+   "on_scheduler": true,
+   "_schedule_note": "08:30 CT on Lucy 3, NOT Lucy 1: it checks that Lucy 1's 7:15 first-sale pass (new_owner_contacts) finished clean today (Hub Activity, any machine). A stuck Lucy 1 can't report itself (12/1: recruiting-day-texts held it from 7:16).",
+   "machine": "Lucy 3",
+   "display_name": "First-sale DM watchdog (warns Eve)",
+   "_note": "AVISO, NO ES UN REPORTE (Eve 2026-12-04: 'que si falla me alerte, no se nos puede escapar mas'). Solo lee Hub Activity; si new_owner_contacts no tiene un success hoy, Lucy le manda DM a Eve. No corre nada mas.",
+   "command": [
+    "automations.new_owner_contacts.run"
+   ],
+   "base_args": [
+    "--watchdog"
+   ],
+   "cadence": {
+    "not_before": "08:30",
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "after": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "source_type": "sheets",
+   "timeout_minutes": 5,
+   "verify": null,
+   "report_id": "new-owner-contacts-watchdog"
   },
   "linkedin_2nd_round_contacts": {
    "close_on": "exit_zero",

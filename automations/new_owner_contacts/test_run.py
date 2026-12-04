@@ -190,5 +190,124 @@ class FirstSaleForTest(unittest.TestCase):
                          (None, "Fiber"))
 
 
+class UnwatchedSellersTest(unittest.TestCase):
+    D = dt.date
+
+    def test_only_new_and_unwatched(self):
+        firsts = {"Fiber": {"jaden prevost": self.D(2026, 11, 24),
+                            "old timer": self.D(2026, 11, 20),
+                            "hasan salame": self.D(2026, 11, 23)},
+                  "NDS": {"jaden prevost": self.D(2026, 11, 25)}}
+        watch = {"k": {"name": "Hasan Salame"}}
+        got = R.unwatched_first_sellers(firsts, {"old timer"}, watch)
+        self.assertEqual(got, [("Jaden Prevost", "Fiber", self.D(2026, 11, 24))])
+
+
+class PassAlertsTest(unittest.TestCase):
+    """Eve 2026-12-04: a copy of every Raf DM to her, and a warning when
+    anything stops one."""
+    D = dt.date
+
+    def _run(self, state, firsts, send_ok=(True, True)):
+        from unittest import mock
+        saved, sent, warned = {}, [], []
+
+        def fake_send(text, **kw):
+            sent.append((text, kw))
+            return send_ok
+
+        def fake_alert(text):
+            warned.append(text)
+            return True
+        with mock.patch.multiple(
+                R, fetch_onboardings=mock.DEFAULT, roster_owners=mock.DEFAULT,
+                upsert_contacts=mock.DEFAULT, read_new_owners=mock.DEFAULT,
+                pull_first_orders=mock.DEFAULT, load_state=mock.DEFAULT,
+                save_state=mock.DEFAULT, send=fake_send, alert_eve=fake_alert):
+            R.fetch_onboardings.return_value = []
+            R.roster_owners.return_value = ([], "")
+            R.read_new_owners.return_value = []
+            R.pull_first_orders.return_value = firsts
+            R.load_state.return_value = state
+            R.save_state.side_effect = lambda s: saved.update(s)
+            with mock.patch("automations.focus_office_att.aliases.load_aliases",
+                            return_value=None):
+                rc = R.run(apply=True)
+        return rc, saved, sent, warned
+
+    def _state(self, **extra):
+        w = {"name": "New Owner", "email": "", "company": "", "program": "Fiber",
+             "seeded": False, "late": False}
+        return {"watch": {"k": w}, "pending_org": {}, **extra}
+
+    def test_raf_dm_carries_a_copy_to_eve(self):
+        rc, saved, sent, warned = self._run(
+            self._state(sellers=[]), {"Fiber": {"new owner": dt.date.today()}, "NDS": {}})
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(sent), 1)
+        self.assertTrue(sent[0][1]["eve_copy"])
+        w = saved["watch"]["k"]
+        self.assertEqual(w["dm"], w["dm_eve"])
+        self.assertEqual(warned, [])
+
+    def test_failed_raf_dm_warns_eve_and_retries(self):
+        rc, saved, sent, warned = self._run(
+            self._state(sellers=[]), {"Fiber": {"new owner": dt.date.today()}, "NDS": {}},
+            send_ok=(False, False))
+        self.assertEqual(rc, 1)
+        self.assertNotIn("first_sale", saved["watch"]["k"])
+        self.assertEqual(len(warned), 1)
+        self.assertIn("could NOT send Raf", warned[0])
+
+    def test_failed_copy_goes_out_late(self):
+        rc, saved, sent, warned = self._run(
+            self._state(sellers=[]), {"Fiber": {"new owner": dt.date.today()}, "NDS": {}},
+            send_ok=(True, False))
+        self.assertEqual(rc, 0)
+        self.assertTrue(warned and warned[0].startswith("Late copy"))
+        self.assertIn("dm_eve", saved["watch"]["k"])
+
+    def test_first_pass_seeds_sellers_without_warnings(self):
+        rc, saved, sent, warned = self._run(
+            self._state(), {"Fiber": {"old timer": self.D(2026, 11, 1)}, "NDS": {}})
+        self.assertEqual(warned, [])
+        self.assertIn("old timer", saved["sellers"])
+
+    def test_unwatched_new_seller_warns_eve_once(self):
+        firsts = {"Fiber": {"old timer": self.D(2026, 11, 1),
+                            "jaden prevost": self.D(2026, 11, 24)}, "NDS": {}}
+        rc, saved, sent, warned = self._run(self._state(sellers=["old timer"]), firsts)
+        self.assertEqual(len(warned), 1)
+        self.assertIn("Jaden Prevost", warned[0])
+        self.assertIn("NO first-sale DM", warned[0])
+        self.assertEqual(sent, [])                       # Raf is not DM'd for them
+        rc, saved2, sent, warned = self._run(
+            self._state(sellers=saved["sellers"]), firsts)
+        self.assertEqual(warned, [])                     # once, not every day
+
+    def test_crash_warns_eve_and_still_fails(self):
+        from unittest import mock
+        warned = []
+        with mock.patch.object(R, "run", side_effect=ValueError("order log empty")), \
+             mock.patch.object(R, "alert_eve", side_effect=lambda t: warned.append(t)):
+            with self.assertRaises(ValueError):
+                R.main(["--apply"])
+        self.assertEqual(len(warned), 1)
+        self.assertIn("crashed", warned[0])
+
+    def test_watchdog(self):
+        from unittest import mock
+        from automations.day_orchestrator import hub_publish
+        warned = []
+        with mock.patch.object(R, "alert_eve", side_effect=lambda t: warned.append(t) or True):
+            with mock.patch.object(hub_publish, "ran_ok_today", return_value=True):
+                self.assertEqual(R.main(["--watchdog"]), 0)
+            self.assertEqual(warned, [])
+            with mock.patch.object(hub_publish, "ran_ok_today", return_value=False):
+                self.assertEqual(R.main(["--watchdog"]), 0)
+            self.assertEqual(len(warned), 1)
+            self.assertIn("NOT run", warned[0])
+
+
 if __name__ == "__main__":
     unittest.main()
