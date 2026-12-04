@@ -448,6 +448,8 @@ def bonus_keys(rows, D: dt.date, team: list = None) -> dict:
 # Megan 12/3: the midweek line must not read like a guaranteed bonus --
 # "x just hit the 65% mark to qualify this week! Keep it up to maintain".
 HOLD_TAILS = ["¡a mantenerlo!", "¡a sostenerlo!", "¡que no se escape!"]
+# Megan 12/3: money / cash / bag emojis on everything about money, rotating.
+MONEY = ["💰", "💵", "🤑", "💸"]
 # Megan 12/3: someone at the TOP level of their scale (85%, or 70% on Profits/SSO)
 # gets a joke instead -- "you buying me lunch this week?". Each works for one
 # person or several.
@@ -481,7 +483,8 @@ def bonus_message(new: dict, D: dt.date, salt: int = 0):
     for i, t in enumerate(sorted(set(BONUS_TIERS) | set(PROFITS_TIERS), reverse=True)):
         ns = sorted(n for n, x in zone.items() if x == t)
         if ns:
-            head = f"💰 {join_names(ns)} just hit the {t}% mark to qualify for a bonus this week! "
+            head = (f"{MONEY[(D.toordinal() + salt + i) % len(MONEY)]} {join_names(ns)} just hit "
+                    f"the {t}% mark to qualify for a bonus this week! ")
             if t in TOP_LEVELS:
                 joke = BIG_BONUS_JOKES[(D.toordinal() + salt + i) % len(BIG_BONUS_JOKES)]
                 lines.append(head + f"Keep it up through the end of the week. {joke}")
@@ -493,7 +496,8 @@ def bonus_message(new: dict, D: dt.date, salt: int = 0):
         if ns:
             verb = "is" if len(ns) == 1 else "are"
             tail = CLOSE_TAILS[(D.toordinal() + salt + t) % len(CLOSE_TAILS)]
-            lines.append(f"🎯 {join_names(ns)} {verb} 1 show away from the {t}% bonus mark this week — {tail}")
+            money = MONEY[(D.toordinal() + salt + t + 1) % len(MONEY)]
+            lines.append(f"{money} {join_names(ns)} {verb} 1 show away from the {t}% bonus mark this week — {tail}")
     return "\n".join(lines) or None
 
 
@@ -507,7 +511,7 @@ def last_week_bonus_line(rows, D: dt.date, team: list = None):
     for t in sorted(set(BONUS_TIERS) | set(PROFITS_TIERS), reverse=True):
         ns = sorted(n for n, S, B, x, *_ in st.values() if x == t)
         if ns:
-            bits.append(f"• *{t}%:* " + ", ".join(ns))
+            bits.append(f"💵 *{t}%:* " + ", ".join(ns))         # cash bullets (Megan 12/3)
     return "💰 *Last week's bonuses:*\n" + "\n".join(bits) if bits else None
 
 
@@ -522,7 +526,8 @@ RACE_ASKS = ["Who's gonna win? 👀", "¿Quién llega primero? 👀", "Place you
 
 
 def races(kind: str, racers: dict, reached: dict, seen: set, D: dt.date,
-          call_goal, win_goal, away: str = "1 away from"):
+          call_goal, win_goal, away: str = "1 away from", call_emoji: str = "🏁",
+          win_emoji: str = "🏆"):
     """racers {goal: [(key, name)]} = one away NOW; reached {goal: [(key, name)]}
     = got there in THIS pass; seen = keys remembered. Returns (lines, new keys,
     winners {(goal, key)}). `kind` has no '|' (it goes inside the keys)."""
@@ -538,7 +543,7 @@ def races(kind: str, racers: dict, reached: dict, seen: set, D: dt.date,
         keys.add(f"racewon|{g}")
         winners |= {(goal, k) for _, k in won}
         if len(won) == 1:
-            lines.append(f"🏆 *{won[0][0]}* hit {win_goal(goal)} first and wins the race! 👑")
+            lines.append(f"{win_emoji} *{won[0][0]}* hit {win_goal(goal)} first and wins the race! 👑")
         else:
             lines.append(f"🤝 {join_names([n for n, _ in won])} hit {win_goal(goal)} "
                          f"at the same time — ¡empate!")
@@ -550,7 +555,7 @@ def races(kind: str, racers: dict, reached: dict, seen: set, D: dt.date,
         keys.add(f"racegrp|{kind}|{goal}|" + ",".join(sorted(k for k, _ in rs)))
         both = "both" if len(rs) == 2 else "all"
         ask = RACE_ASKS[(D.toordinal() + i + len(seen)) % len(RACE_ASKS)]   # next line, next ask
-        lines.append(f"🏁 {join_names(sorted(n for _, n in rs))} are {both} {away} "
+        lines.append(f"{call_emoji} {join_names(sorted(n for _, n in rs))} are {both} {away} "
                      f"{call_goal(goal)} — {ask}")
     return lines, keys, winners
 
@@ -1719,7 +1724,7 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     wk = _week_key(D).replace("|", "")
     b_lines, b_keys, b_won = races(f"b{wk}", b_racers, b_reached, bseen, D,
                                    lambda t: f"the {t}% bonus mark this week", lambda t: f"the {t}% mark",
-                                   away="1 show away from")
+                                   away="1 show away from", call_emoji="💸", win_emoji="🤑")
     seen |= q_keys | s_keys
     bseen |= b_keys
     for n, k in q_won:                         # the winner line replaces their milestone line

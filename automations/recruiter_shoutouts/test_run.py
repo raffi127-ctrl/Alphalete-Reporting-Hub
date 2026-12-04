@@ -211,9 +211,10 @@ class ShoutoutsTest(unittest.TestCase):
         rows += [self._r2("Cy", "11/30/2026", "Showed")] * 9 + [self._r2("Cy", "11/30/2026", "No Show")] * 1
         keys = r.bonus_keys(rows, D)
         msg = r.bonus_message(keys, D).splitlines()
-        self.assertTrue(msg[0].startswith("💰 *Bea* y *Cy* just hit the 85% mark to qualify for a bonus this week! Keep it up through the end of the week"))
-        self.assertTrue(msg[1].startswith("💰 *Ana* just hit the 65% mark to qualify for a bonus this week!"))
-        self.assertTrue(msg[2].startswith("🎯 *Ana* is 1 show away from the 75% bonus mark this week"))
+        self.assertIn(" *Bea* y *Cy* just hit the 85% mark to qualify for a bonus this week! Keep it up through the end of the week", msg[0])
+        self.assertIn(" *Ana* just hit the 65% mark to qualify for a bonus this week!", msg[1])
+        self.assertIn(" *Ana* is 1 show away from the 75% bonus mark this week", msg[2])
+        self.assertTrue(all(l.split(" ")[0] in r.MONEY for l in msg))      # money emojis on money (Megan 12/3)
         self.assertNotIn("$", "\n".join(msg))                  # never a dollar amount
         self.assertFalse([l for l in msg if "zone" in l or "earned" in l])   # midweek = on track only
         # Ana was on track for 75 earlier, slipped: the nudge still goes out, never "dropped"
@@ -320,7 +321,7 @@ class ShoutoutsTest(unittest.TestCase):
         rows = [self._r2("Ana", "12/2/2026", "Showed")] * 9 + [self._r2("Ana", "12/2/2026", "No Show")]
         rows += [self._r2("Ana", "12/5/2026", "No Show")] * 2              # Sat: 9/12 = 75%
         rows += [self._r2("Bea", "12/1/2026", "Showed")] * 7 + [self._r2("Bea", "12/1/2026", "")] * 3   # blanks count once the week is over
-        self.assertEqual(r.last_week_bonus_line(rows, M), "💰 *Last week's bonuses:*\n• *75%:* Ana\n• *65%:* Bea")
+        self.assertEqual(r.last_week_bonus_line(rows, M), "💰 *Last week's bonuses:*\n💵 *75%:* Ana\n💵 *65%:* Bea")
         self.assertIsNone(r.last_week_bonus_line([], M))
         # the Friday 5 PM post no longer carries a bonus line
         fri = rows + [row("Ana", "12/4/2026", "Qualify")] * 5
@@ -378,6 +379,9 @@ class ShoutoutsTest(unittest.TestCase):
         lines, keys, _ = r.races("bwk", racers, {}, set(), D, lambda t: f"the {t}% bonus mark this week",
                                  lambda t: f"the {t}% mark", away="1 show away from")
         self.assertIn("🏁 *Ana* y *Bea* are both 1 show away from the 65% bonus mark this week", lines[0])
+        money = r.races("bwk", racers, {}, set(), D, lambda t: f"the {t}% bonus mark this week",
+                        lambda t: f"the {t}% mark", away="1 show away from", call_emoji="💸")[0][0]
+        self.assertTrue(money.startswith("💸 *Ana* y *Bea*"))
 
     def test_live_milestones_only_counts_once_each(self):
         rows = [row("Val", "12/1/2026", "Qualify")] * 11 + [row("Mavi", "12/1/2026", "Qualify")] * 5
