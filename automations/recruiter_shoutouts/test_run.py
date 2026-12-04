@@ -425,7 +425,7 @@ class ShoutoutsTest(unittest.TestCase):
     def test_live_milestones_only_counts_once_each(self):
         rows = [row("Val", "12/1/2026", "Qualify")] * 11 + [row("Mavi", "12/1/2026", "Qualify")] * 5
         marks = r.milestone_keys(rows, self.D)
-        self.assertEqual(set(marks), {"q|val|3", "q|val|5", "q|val|10", "q|mavi|3", "q|mavi|5"})
+        self.assertEqual(set(marks), {"q|val|3", "q|val|10", "q|mavi|3"})
         msg = r.milestone_message(marks, self.D)
         self.assertEqual(len(msg.splitlines()), 2)         # Val jumped 0 -> 10: only "10"
         self.assertIn("10 qualified", msg)

@@ -1581,7 +1581,7 @@ def next_quote(D: dt.date):
 # of a mass thing at the end"). Only COUNTS that can't go down are announced
 # live -- a % can drop 10 min later when more interviews load, a "5 qualified
 # today" stays true. Percentages stay in the 5 PM post (Eve 12/2).
-QUAL_STEPS = (3, 5, 10, 15, 20, 25, 30)    # qualified today, per recruiter (3 = Eve 12/3: "mejor que 2 son 3")
+QUAL_STEPS = (3, 10, 15, 20, 25, 30)       # qualified today, per recruiter (3 = Eve 12/3: "mejor que 2 son 3"; 5 out, Camila 12/4: "no es un logro")
 TEAM_STEPS = (250, 500)                    # qualified today, whole team (Eve 12/3: 250 + 500 only)
 QUAL_LINES = [
     "🙌 *{who}* just hit *{n} qualified* candidates today! ¡Grande!",
