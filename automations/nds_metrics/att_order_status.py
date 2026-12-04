@@ -840,6 +840,43 @@ def status_sync(header: Sequence[str], rows: Sequence[Sequence[str]]) -> List[Di
     return out
 
 
+def _private_fedex(p, headless: bool, log=print):
+    """A PRIVATE window for FedEx -- no saved cookies or history (Carlos
+    2026-12-04: "try opening up like a Chrome site in private"). The AT&T
+    pages keep the saved profile; FedEx walled that profile on 12/4, every
+    lookup "can't find" even for packages it had delivered, and reopening the
+    profile brought the same cookies back. Real Chrome when the machine has
+    it, else the bundled browser. Returns (browser, context, page)."""
+    try:
+        b = p.chromium.launch(channel="chrome", headless=headless)
+    except Exception as e:  # noqa: BLE001 -- no Chrome installed
+        log("    (FedEx private window: no Chrome (%s) -- bundled browser)" % type(e).__name__)
+        b = p.chromium.launch(headless=headless)
+    c = b.new_context(viewport={"width": 1400, "height": 1000})
+    return b, c, c.new_page()
+
+
+def fedex_test(numbers: Sequence[str], *, headless: bool = True, log=print) -> int:
+    """READ-ONLY: read FedEx numbers in a fresh private window, 20 s apart,
+    and print what FedEx says -- to tell a wall from a real "no record"."""
+    from patchright.sync_api import sync_playwright
+    got = 0
+    with sync_playwright() as p:
+        b, c, page = _private_fedex(p, headless, log=log)
+        try:
+            for i, n in enumerate(numbers):
+                if i:
+                    page.wait_for_timeout(20_000)
+                r = fedex_status(page, n, log=log)
+                real = bool(r) and "no record at fedex" not in r.lower()
+                got += real
+                log("  %s  %s" % ("✓" if real else "✗", r or "FedEx %s: (blank page)" % n))
+        finally:
+            b.close()
+    log("[fedex] private window: %d of %d number(s) gave a real reading" % (got, len(numbers)))
+    return 0
+
+
 def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[int] = None,
         only: Sequence[str] = (), days: int = STALE_DAYS, headless: bool = True,
         status_only: bool = False, probe: bool = False, shipped_only: bool = False,
@@ -927,6 +964,19 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                 viewport={"width": 1400, "height": 1000})
             return c, (c.pages[0] if c.pages else c.new_page())
         ctx, page = _open()
+        fx = []                          # [browser, context, page] once FedEx is first asked
+
+        def _fx_page(fresh: bool = False):
+            if fx and fresh:
+                try:
+                    fx[1].close()
+                except Exception:  # noqa: BLE001
+                    pass
+                fx[1] = fx[0].new_context(viewport={"width": 1400, "height": 1000})
+                fx[2] = fx[1].new_page()
+            if not fx:
+                fx.extend(_private_fedex(p, headless, log=log))
+            return fx[2]
         reopened = 0
         t0 = time.monotonic()
         try:
@@ -961,6 +1011,7 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                         except Exception:  # noqa: BLE001
                             pass
                         ctx, page = _open()
+                        _fx_page(fresh=True)
                         page.wait_for_timeout(60_000)
                         fresh_for_retries = True
                     for n in o.get("_no_record", ()):
@@ -996,20 +1047,17 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                             # runs read fine while a long pass went blank from
                             # its first number (11/12) -- a fresh browser
                             # session, twice per run at most
-                            log("    (FedEx: 3 blank pages in a row -- opening a fresh browser session)")
-                            try:
-                                ctx.close()
-                            except Exception:  # noqa: BLE001
-                                pass
-                            ctx, page = _open()
+                            log("    (FedEx: 3 blank pages in a row -- opening a new private window)")
+                            _fx_page(fresh=True)
                             reopened += 1
                             fedex_blank = 0
                         if fedex_blank >= 6:
                             log("    (FedEx %s: skipped -- 6 blank pages in a row, FedEx has walled this run)" % n)
                             fedex_seen[n] = ""
                         else:
-                            page.wait_for_timeout(20_000)       # FedEx throttles a quick run (8s still did)
-                            fedex_seen[n] = fedex_status(page, n, log=log)
+                            fpage = _fx_page()
+                            fpage.wait_for_timeout(20_000)       # FedEx throttles a quick run (8s still did)
+                            fedex_seen[n] = fedex_status(fpage, n, log=log)
                             fedex_blank = 0 if fedex_seen[n] else fedex_blank + 1
                     if fedex_seen[n]:
                         carrier.append(fedex_seen[n])
@@ -1080,6 +1128,11 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                             pending.extend(batch)
         finally:
             ctx.close()
+            if fx:
+                try:
+                    fx[0].close()
+                except Exception:  # noqa: BLE001
+                    pass
     log("[att] %d order(s) read, %d failed, %d line note(s) to write (%d already said this)"
         % (read, failed, len(cells), unchanged))
     if not live:
@@ -1130,7 +1183,13 @@ def main(argv=None) -> int:
     ap.add_argument("--minutes", type=float, default=RUN_MINUTES,
                     help="stop starting new orders after this many minutes (0: no limit)")
     ap.add_argument("--today", default=None, help="YYYY-MM-DD (default: today)")
+    ap.add_argument("--fedex", nargs="+", default=None, metavar="NUMBER",
+                    help="READ-ONLY: just read these FedEx numbers in a private window and print what FedEx says")
     a = ap.parse_args(argv)
+    if a.fedex:
+        rc = fedex_test(a.fedex, headless=not a.headed)
+        print("=== done ===", flush=True)
+        return rc
     today = dt.datetime.strptime(a.today, "%Y-%m-%d").date() if a.today else dt.date.today()
     rc = run(today, live=a.live, limit=a.limit, only=a.order, days=a.days, headless=not a.headed, probe=a.probe,
              status_only=a.status_only, shipped_only=a.shipped_only, minutes=a.minutes)
