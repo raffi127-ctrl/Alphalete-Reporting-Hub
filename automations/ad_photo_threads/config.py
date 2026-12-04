@@ -240,6 +240,17 @@ NO_AD_ANSWERS = {
     # has them as Kathryn Strube (applied 11/30) and Va'Shanti Pate (11/27).
     "2026-12-01|katie strubes": "Entry-Level Sales Associate, Cordova, TN",
     "2026-12-01|vanshanti pate": "AT&T Retail Sales Associate, Bartlett, TN",
+    # Eve 12/4, from AppStream's 12/1 calendars. April Moore is April Eason
+    # (aprilmoo73@, Call List: Horn Lake ad). Jean-Pierre is Eric Jean-Pierre
+    # (Job Board "Handshake / Junior Marketing Representative"). Frank's three
+    # say "Indeed / Entry Level Assistant Manager" -> Indeed prefix dropped,
+    # no city -> city-less thread. Alan Silva: not found anywhere -> catch-all.
+    "2026-12-01|april moore": "Account Representative - AT&T (Spanish), Horn Lake, MS",
+    "2026-12-01|jean-pierre": "Handshake / Junior Marketing Representative",
+    "2026-12-01|leo dessin": "Entry Level Assistant Manager",
+    "2026-12-01|michael dellcioppia": "Entry Level Assistant Manager",
+    "2026-12-01|liran birinbaum": "Entry Level Assistant Manager",
+    "2026-12-01|alan silva": "Other (no ad)",
 }
 # Eve 11/5: a person said this row is someone already on an ad thread under
 # another name: it only comes off the no-ad list, never posted twice.
