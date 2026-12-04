@@ -1,0 +1,35 @@
+#!/bin/bash
+# Daily 5:00pm + 9:00pm (machine-local, CT) on Lucy 4: rebuild the "Daily Expenses"
+# tab in Raf's Monthly PNL from Raf's Tiller. launchd: com.alphalete.raf-daily-expenses.
+#
+# WHY 5PM. Tiller's daily sync lands ~12-4pm CT (its sheet clock is GMT, so the Date
+# Added stamps read 18-22h). Maud 2026-12-04: "Can be the same time everyday" -> 5pm,
+# after the sync, with a 9pm catch-up for a late sync. --if-new makes both cheap: the
+# run only rebuilds when Tiller has rows added since the last build.
+#
+# WHY ITS OWN CLOCK. Lucy 4 runs no card scheduler; turning one on would also start
+# every other timed card assigned to Lucy 4.
+#
+# Manual: bash deploy/raf_daily_expenses.sh   (add args, e.g. --dry-run)
+set -u
+cd "$(dirname "$0")/.." || exit 1
+mkdir -p output/logs
+VENV_PY=""
+for _cand in .venv/bin/python .venv/bin/python3.9 .venv/bin/python3; do
+    [ -x "$_cand" ] && { VENV_PY="$_cand"; break; }
+done
+[ -z "$VENV_PY" ] && exit 1
+export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
+export NO_PROXY='*'
+export NO_COLOR=1
+export PYTHONPATH="$(pwd)"
+
+LOG_FILE="output/logs/raf-daily-expenses-$(date +%Y-%m-%d-%H%M%S).log"
+echo "[$(date)] raf daily expenses starting" > "$LOG_FILE"
+"$VENV_PY" -c "from automations.day_orchestrator import hub_publish; hub_publish.publish_running('raf_daily_expenses','Raf Daily Expenses (Tiller -> Daily Expenses tab)')" >> "$LOG_FILE" 2>&1 || true
+"$VENV_PY" -u -m automations.raf_daily_expenses.run --if-new "$@" >> "$LOG_FILE" 2>&1
+ST=$?
+_PUB=success; [ "$ST" -ne 0 ] && _PUB=failed
+"$VENV_PY" -c "from automations.day_orchestrator import hub_publish; hub_publish.publish_done('raf_daily_expenses','Raf Daily Expenses (Tiller -> Daily Expenses tab)','$_PUB')" >> "$LOG_FILE" 2>&1 || true
+echo "[$(date)] raf daily expenses finished exit=$ST" >> "$LOG_FILE"
+exit 0
