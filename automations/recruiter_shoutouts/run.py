@@ -151,6 +151,7 @@ class Day:
         self.missing = 0                         # rows without Qualify, or qualified without stars
         self.five = []                           # candidate names rated 5
         self.B = self.S = 0                      # 2nd rounds booked / showed ON this day (Date 2nd Rd)
+        self.R = 0                               # booked ones with a result typed (Showed / No Show / ...)
 
     @property
     def graded(self):
@@ -194,6 +195,8 @@ def by_person_day(rows):
         if d2 and r.get("booked", "").strip().lower() == "booked":
             day2 = out[k][d2]
             day2.B += 1
+            if r.get("showed", "").strip():
+                day2.R += 1
             if r.get("showed", "").strip().lower() == "showed":
                 day2.S += 1
     return out, names
@@ -220,6 +223,336 @@ def week_qr(days: dict, monday):
 
 def is_green(x) -> bool:
     return x.graded >= MIN_GRADED and GREEN_LO <= x.qr < GREEN_HI
+
+
+# BONUS (Megan 12/3: "announce when people are close to making bonuses or
+# achieved a bonus"). Tiers from Perla + Camila, 12/3 group DM: a recruiter's
+# WEEKLY 2nd round showed retention earns a bonus at 65% / 75% / 85%. That is
+# the sheet's own 2ND RD SHOWED RETENTION box: Showed / Booked by Date 2nd Rd,
+# Mon-Sat, under the 1st-round interviewer (every office summed, like the rest
+# of this file). Lucy names the LEVEL, never a dollar amount.
+# Camila's bonus tracker (claude.ai artifact, read 12/3): levels are INCLUSIVE
+# (65.0% counts); Profits + SSO have their own flat levels, 60 / 65 / 70%;
+# month 0-1 (under one FULL month from the start date) is training, no bonus.
+BONUS_TIERS = (85, 75, 65)
+PROFITS_TIERS = (70, 65, 60)
+PROFITS_AGENCIES = {"profits", "sso"}
+NOT_RECRUITERS = {"owner"}              # rows the office owner interviewed
+TRAINEE_DAYS = 30                       # fallback for someone NOT on the team list
+MIN_BONUS_BOOKED = 10   # 2nd rounds counted this week before Lucy says anything (2 of 2 = 100% is noise)
+
+# TEAM LIST = Camila's tracker, tab "Equipo": full name, agency, start date,
+# status (Megan 12/3). The GitHub repo is PUBLIC, so start dates never go in
+# it: Lucy reads a private Google Sheet filled from the tracker's "Descargar
+# lista de interviewers" Excel. Columns found by header on any row:
+# Nombre completo | Agencia | Start date | Estado ("Activa" / "Offboarded ...").
+# The last good read is kept in STATE/team.json, so a Sheets blip changes nothing.
+TEAM_SHEET_ID = "1_UWvETZ_OmTDq6K9YIxlYsb70drlGY8-Fndif-J-w8o"   # "Recruiter Team List" (owner alphaletereporting@, Megan can edit)
+# ARS name -> name on Camila's list where the short name can't say it alone.
+# Inferred 12/3 from the offices they interview for (Jessica + Sofia only in
+# Profits/SSO offices) and nicknames; "Gabriela M" and "Gabriela MT" are one
+# person typed two ways. Names only -- no dates -- so fine in the public repo.
+TEAM_ALIASES = {"eva": "evangelina roca", "jessica": "jess seinfeld", "sofia": "sofia schilder",
+                "gabriela m": "gabriela munoz toro", "gabriela mt": "gabriela munoz toro"}
+
+
+def _norm(name: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9 ]", " ", _key(name)).split())
+
+
+def read_team_rows(values: list) -> list:
+    """The tracker's table (Sheet or Excel rows) -> [{name, agency, start, active}]."""
+    for i, row in enumerate(values):
+        head = [str(c).strip().lower() for c in row]
+        if "nombre completo" in head:
+            break
+    else:
+        return []
+    col = {h: j for j, h in enumerate(head)}
+    get = lambda r, h: str(r[col[h]]).strip() if h in col and col[h] < len(r) else ""
+    out = []
+    for r in values[i + 1:]:
+        name = get(r, "nombre completo")
+        if not name:
+            continue
+        out.append({"name": name, "agency": get(r, "agencia"),
+                    "start": _parse_date(get(r, "start date")),
+                    "active": not get(r, "estado").lower().startswith("offboarded")})
+    return out
+
+
+def load_team() -> list:
+    cache = STATE / "team.json"
+    if TEAM_SHEET_ID:
+        try:
+            from automations.recruiting_report import fill
+            team = read_team_rows(fill.open_by_key(TEAM_SHEET_ID).sheet1.get_all_values())
+            if team:
+                STATE.mkdir(parents=True, exist_ok=True)
+                cache.write_text(json.dumps([dict(p, start=p["start"] and p["start"].isoformat())
+                                             for p in team], ensure_ascii=False), encoding="utf-8")
+                return team
+        except Exception as exc:  # noqa: BLE001 -- keep the last good list
+            print(f"  team list: couldn't read the sheet ({exc}); using the last copy")
+    try:
+        return [dict(p, start=p["start"] and dt.date.fromisoformat(p["start"]))
+                for p in json.loads(cache.read_text(encoding="utf-8"))]
+    except (FileNotFoundError, ValueError):
+        return []
+
+
+def _ars_aliases() -> dict:
+    """{ARS short name: full name} from the AppStream name list (Mavi, Maru...)."""
+    try:
+        f = ROOT / "automations" / "interviewer_retention" / "interviewer_names.json"
+        data = json.loads(f.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+    out = {_norm(short): _norm(full) for office, m in data.items() if isinstance(m, dict)
+           for full, short in m.items() if short}
+    out.update(TEAM_ALIASES)
+    return out
+
+
+def match_team(names: dict, team: list) -> dict:
+    """{person key: team row} for ARS names that point to exactly ONE person.
+    'Camila P' = first name + a later name starting with P; 'Gabriela MT' =
+    initials; nicknames come from the AppStream name list; a first name off by
+    a typo ('Francesa') still matches. A bare first name that a more specific
+    ARS name also claims ('Daniela' vs 'Daniela C.') is left out -- unmatched
+    names fall back to the first-interview guess."""
+    import difflib
+    aliases = _ars_aliases()
+    full = [(_norm(p["name"]).split(), p) for p in team]
+    firsts = sorted({t[0] for t, _ in full if t})
+    out = {}
+    for k, disp in names.items():
+        toks = _norm(disp).split()
+        if not toks:
+            continue
+        al = aliases.get(" ".join(toks))
+        hit = [p for t, p in full if al and " ".join(t) == al]
+        if not hit:
+            first = toks[0] if toks[0] in firsts else next(iter(
+                difflib.get_close_matches(toks[0], firsts, n=1, cutoff=0.88)), None)
+            hit = [p for t, p in full if t and t[0] == first]
+            if len(toks) > 1:
+                want = "".join(toks[1:])
+                hit = [p for t, p in full if t and t[0] == first and (
+                    any(w.startswith(want) for w in t[1:]) or "".join(w[0] for w in t[1:]).startswith(want))]
+        if len(hit) == 1:
+            out[k] = hit[0]
+    # One person, several ARS names: an alias or a name with an initial is a
+    # spelling of them ("Gabriela M" / "Gabriela MT"); a BARE first name next
+    # to those is someone else, so it goes.
+    claimed = collections.defaultdict(list)
+    for k, p in out.items():
+        claimed[id(p)].append(k)
+    for ks in claimed.values():
+        sure = [k for k in ks if _norm(names[k]) in aliases or len(_norm(names[k]).split()) > 1]
+        if len(ks) > 1:
+            for k in ks:
+                if k not in sure:
+                    out.pop(k)
+    return out
+
+
+def full_months(start: dt.date, D: dt.date) -> int:
+    """Full months from start to D (Camila's tenure: 10/06 -> 12/03 = 1)."""
+    return (D.year - start.year) * 12 + D.month - start.month - (D.day < start.day)
+
+
+def first_seen(rows) -> dict:
+    """{person key: first Date 1st Rd in the ARS sheets}."""
+    out = {}
+    for r in rows:
+        d = _parse_date(r["date"])
+        if d:
+            k = _key(r["who"])
+            if k not in out or d < out[k]:
+                out[k] = d
+    return out
+
+
+def week_showed(days: dict, D: dt.date, final: bool = False):
+    """(showed, booked) for D's week so far, Monday..D (Mon-Sat). Earlier days
+    count every booked 2nd round, like the sheet; D itself only the ones with a
+    result typed -- a 2nd round later today is not a no-show yet. final=True
+    (a finished week) counts every booked one, like the sheet's box."""
+    mon = _week_start(D)
+    S = B = 0
+    for i in range(min((D - mon).days, 5) + 1):
+        day = mon + dt.timedelta(days=i)
+        x = days.get(day)
+        if x:
+            S += x.S
+            B += x.R if (day == D and not final) else x.B
+    return S, B
+
+
+def bonus_tier(S: int, B: int, tiers=BONUS_TIERS):
+    """Highest bonus level S of B reaches (inclusive), else None."""
+    for t in tiers:
+        if B and S * 100 >= t * B:
+            return t
+    return None
+
+
+def bonus_status(rows, D: dt.date, final: bool = False, team: list = None) -> dict:
+    """{person key: (name, showed, booked, level now or None, level ONE more
+    show would reach or None, their levels)} for everyone eligible, D's week
+    so far. Eligible = on Camila's team list, active, one full month in; their
+    agency picks the levels. Not on the list: the first-interview guess."""
+    people, names = by_person_day(rows)
+    start = first_seen(rows)
+    team = load_team() if team is None else team
+    on_list = match_team(names, team)
+    out = {}
+    for k, days in people.items():
+        if k in NOT_RECRUITERS:
+            continue
+        p = on_list.get(k)
+        if team and not p:
+            continue                           # not on Camila's bonus list: no bonus call-outs
+        if p and not p["active"]:
+            continue
+        if p and p["start"]:
+            if full_months(p["start"], D) < 1:
+                continue
+        elif (D - start.get(k, D)).days < TRAINEE_DAYS:
+            continue
+        S, B = week_showed(days, D, final)
+        if B < MIN_BONUS_BOOKED:
+            continue
+        tiers = PROFITS_TIERS if p and _norm(p["agency"]) in PROFITS_AGENCIES else BONUS_TIERS
+        t, t1 = bonus_tier(S, B, tiers), bonus_tier(S + 1, B + 1, tiers)
+        out[k] = (names[k], S, B, t, t1 if t1 and (t is None or t1 > t) else None, tiers)
+    return out
+
+
+def bonus_keys(rows, D: dt.date, team: list = None) -> dict:
+    """{key: (kind, person key, name, level)}: 'zone' for every level reached
+    this week, 'close' for the level one show away. Keys carry the week, so
+    each posts once a week."""
+    wk = _week_key(D)
+    out = {}
+    for k, (name, S, B, t, close, tiers) in bonus_status(rows, D, team=team).items():
+        for x in tiers:
+            if t and x <= t:
+                out[f"bonus|{wk}|{k}|{x}"] = ("zone", k, name, x)
+        if close:
+            out[f"close|{wk}|{k}|{close}"] = ("close", k, name, close)
+    return out
+
+
+# Megan 12/3: the midweek line must not read like a guaranteed bonus --
+# "x just hit the 65% mark to qualify this week! Keep it up to maintain".
+HOLD_TAILS = ["¡a mantenerlo!", "¡a sostenerlo!", "¡que no se escape!"]
+# Megan 12/3: someone at the TOP level of their scale (85%, or 70% on Profits/SSO)
+# gets a joke instead -- "you buying me lunch this week?". Each works for one
+# person or several.
+TOP_LEVELS = {BONUS_TIERS[0], PROFITS_TIERS[0]}
+BIG_BONUS_JOKES = [
+    "You buying me lunch this week? 😏",
+    "Facturas for the whole team are on you, right? 🥐",
+    "I accept payment in mate and medialunas 🧉",
+    "Asado's on you this weekend? 🥩",
+    "Don't forget who cheered you on 😌",
+]
+# Megan 12/3: "we're using vamos a lot" -- none here, and the close line rotates.
+CLOSE_TAILS = ["¡ya casi!", "¡a un pasito!", "¡dale que se puede!"]
+
+
+def bonus_message(new: dict, D: dt.date, salt: int = 0):
+    """ONE block for the bonus news of this pass, or None. Per person only the
+    highest new level; people on the same level share a line.
+    Megan 12/3 ("what if it's Wednesday and they're in the % but go below once
+    Friday wraps up?"): midweek Lucy only ever says ON TRACK -- the bonus is
+    EARNED in Monday's morning post, from the whole week (last_week_bonus_line).
+    Someone who slips back under a level they were on track for can still get
+    the positive '1 show away' nudge; Lucy never says anyone dropped."""
+    zone, close = {}, {}
+    for kind, k, name, t in new.values():
+        if kind == "zone":
+            zone[name] = max(zone.get(name, 0), t)
+        else:
+            close[name] = t
+    lines = []
+    for i, t in enumerate(sorted(set(BONUS_TIERS) | set(PROFITS_TIERS), reverse=True)):
+        ns = sorted(n for n, x in zone.items() if x == t)
+        if ns:
+            head = f"💰 {join_names(ns)} just hit the {t}% mark to qualify for a bonus this week! "
+            if t in TOP_LEVELS:
+                joke = BIG_BONUS_JOKES[(D.toordinal() + salt + i) % len(BIG_BONUS_JOKES)]
+                lines.append(head + f"Keep it up through the end of the week. {joke}")
+            else:
+                tail = HOLD_TAILS[(D.toordinal() + salt + i) % len(HOLD_TAILS)]
+                lines.append(head + f"Keep it up through the end of the week — {tail}")
+    for t in sorted(set(BONUS_TIERS) | set(PROFITS_TIERS), reverse=True):
+        ns = sorted(n for n, x in close.items() if x == t)   # always above their zone level
+        if ns:
+            verb = "is" if len(ns) == 1 else "are"
+            tail = CLOSE_TAILS[(D.toordinal() + salt + t) % len(CLOSE_TAILS)]
+            lines.append(f"🎯 {join_names(ns)} {verb} 1 show away from the {t}% bonus mark this week — {tail}")
+    return "\n".join(lines) or None
+
+
+def last_week_bonus_line(rows, D: dt.date, team: list = None):
+    """Monday morning: the bonuses EARNED last week, from the whole week
+    (Mon-Sat, every booked 2nd round) -- the midweek posts only say 'on track'.
+    None when nobody earned one."""
+    sat = _week_start(D) - dt.timedelta(days=2)
+    st = bonus_status(rows, sat, final=True, team=team)
+    bits = []                                      # Megan 12/3: a bulleted list, one level per line
+    for t in sorted(set(BONUS_TIERS) | set(PROFITS_TIERS), reverse=True):
+        ns = sorted(n for n, S, B, x, *_ in st.values() if x == t)
+        if ns:
+            bits.append(f"• *{t}%:* " + ", ".join(ns))
+    return "💰 *Last week's bonuses:*\n" + "\n".join(bits) if bits else None
+
+
+# RACES (Megan 12/3: "spark some competition -- if 2 people are close to
+# hitting the same metric, call it out and ask who's gonna win"). Same metric
+# = anything Lucy celebrates live: a qualified step (5, 10, 15...), the 3rd
+# five-star of the day, a bonus mark. Close = ONE away. A race is called once
+# (each person once per goal per day -- per week for bonus marks); the first
+# racer to get there wins it, and the winner line replaces their usual line.
+RACE_ASKS = ["Who's gonna win? 👀", "¿Quién llega primero? 👀", "Place your bets 🍿",
+             "Who's getting there first? 🔥"]
+
+
+def races(kind: str, racers: dict, reached: dict, seen: set, D: dt.date,
+          call_goal, win_goal, away: str = "1 away from"):
+    """racers {goal: [(key, name)]} = one away NOW; reached {goal: [(key, name)]}
+    = got there in THIS pass; seen = keys remembered. Returns (lines, new keys,
+    winners {(goal, key)}). `kind` has no '|' (it goes inside the keys)."""
+    lines, keys, winners = [], set(), set()
+    for g in sorted(x for x in seen if x.startswith(f"racegrp|{kind}|")):
+        if f"racewon|{g}" in seen:
+            continue
+        _, _, goal, members = g.split("|", 3)
+        goal, members = int(goal), members.split(",")
+        won = sorted((n, k) for k, n in reached.get(goal, []) if k in members)
+        if not won:
+            continue
+        keys.add(f"racewon|{g}")
+        winners |= {(goal, k) for _, k in won}
+        if len(won) == 1:
+            lines.append(f"🏆 *{won[0][0]}* hit {win_goal(goal)} first and wins the race! 👑")
+        else:
+            lines.append(f"🤝 {join_names([n for n, _ in won])} hit {win_goal(goal)} "
+                         f"at the same time — ¡empate!")
+    for i, (goal, rs) in enumerate(sorted(racers.items(), reverse=True)):
+        fresh = [k for k, _ in rs if f"race|{kind}|{goal}|{k}" not in seen]
+        if len(rs) < 2 or len(fresh) < 2:
+            continue
+        keys |= {f"race|{kind}|{goal}|{k}" for k, _ in rs}
+        keys.add(f"racegrp|{kind}|{goal}|" + ",".join(sorted(k for k, _ in rs)))
+        both = "both" if len(rs) == 2 else "all"
+        ask = RACE_ASKS[(D.toordinal() + i + len(seen)) % len(RACE_ASKS)]   # next line, next ask
+        lines.append(f"🏁 {join_names(sorted(n for _, n in rs))} are {both} {away} "
+                     f"{call_goal(goal)} — {ask}")
+    return lines, keys, winners
 
 
 def group_by_pct(rows, names):
@@ -352,18 +685,18 @@ def names_reply(data: dict, D: dt.date):
 # icd_alerts/gap_callouts.py). Eve 12/2: "mixear espanol e ingles como Lucy".
 # Every pool rotates by date (same day = same line, so a rerun repeats it).
 CLOSERS = [
-    "¡Eso es! 🙌", "¡Qué equipo! 💪", "¡Vamos! 🔥", "Keep it up, ¡cracks! 🚀",
+    "¡Eso es! 🙌", "¡Qué equipo! 💪", "¡Dale! 🔥", "Keep it up, ¡cracks! 🚀",
     "¡Bien ahí! 👏", "That's how it's done, ¡felicidades! 🎉", "¡Grande, equipo! 🙌",
     "Proud of you all — ¡a seguir así! 💜", "Another great day, ¡bravo! 👏",
 ]
 MORNING = [
     "☀️ ¡Buenos días, team! Let's rock today's interviews! 🎤",
-    "☀️ New day, new candidates — ¡vamos con todo! 💪",
+    "☀️ New day, new candidates — ¡con todo! 💪",
     "☀️ ¡Arriba, equipo! Let's find some stars today ⭐",
     "☀️ Coffee ready? ☕ Let's make today's interviews count 🚀",
     "☀️ ¡Buenos días! Every interview is a chance to find the next top rep 💼",
     "☀️ Good morning, ¡cracks! Let's make today a green day 🟢",
-    "☀️ ¡Vamos, team! Bring your best energy to every call today 🔥",
+    "☀️ ¡Dale, team! Bring your best energy to every call today 🔥",
     "☀️ ¡Buen día, team! Respiren hondo, agarren el cafecito y let's have a good one ☕",
     "🌤️ ¡Buen día, equipo! Tranqui, sin apuro — one interview at a time 😊",
     "☀️ ¡Hola, equipo! Ojalá hayan descansado — hoy va a ser un lindo día 💜",
@@ -387,10 +720,14 @@ MORNING_ALL_IN_ONE = [
     "¡Buena jornada, team!",
     "☕ ¡Energícense con un buen café! And don't forget to record 🎥 "
     "¡Buena jornada, team!",
-    "💪 ¡Vamos, equipo! Go get 'em — no se olviden de grabar cada entrevista 🎥",
+    "💪 ¡A full, equipo! Go get 'em — no se olviden de grabar cada entrevista 🎥",
     "🌟 You've got this! ¡Confíen en ustedes! Y no se olviden de grabar cada entrevista 🎥",
     "🚀 ¡Arrancamos! Camera ready, smile ready — no se olviden de grabar 🎥",
     "☀️ ¡Buenos días, cracks! Go crush it today — and don't forget to record 🎥",
+    # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture
+    "💡 Ring light on, mic checked, cafecito in hand — ¡a romperla! No se olviden de grabar 🎥",
+    "💻 Before the first Zoom: check your mic, your background y que no haya ropa colgada atrás 😂 Don't forget to record 🎥",
+    "🎧 Auriculares puestos, wifi rezando, let's do this — no se olviden de grabar 🎥",
 ]
 # 11:20 AM CT, once a day, NO @channel (Eve 12/3): the interviewers' break --
 # no 1st-round slots between the 10:45 and the 12:15 (ARS Doc, Zoom confirmation calls). Every line MUST carry one of MARK["wellness"]'s words
@@ -410,6 +747,9 @@ WELLNESS_LINES = [
     "👀 Take a break de la pantalla: miren algo lejos 20 segundos, parpadeen, estiren. Your eyes say gracias 💛",
     "🎶 Mini break time: una canción que les guste, un estiramiento y a seguir 🤗",
     "🌿 Take 5, team: aire fresco si pueden, un poco de agua y una sonrisa. Cuidarse también es parte del trabajo 🧡",
+    # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture
+    "📵 Zoom fatigue is real: take a break, cámara off 5 minutos, estiren y tomen agua 💧",
+    "😵‍💫 Take 5 lejos del Zoom: your eyes have been staring at little squares all morning. Agua, snack y a estirar 🙆",
 ]
 def workday_number(D: dt.date) -> int:
     """Mon-Fri counter: consecutive workdays get consecutive numbers."""
@@ -461,6 +801,11 @@ ICE_QUESTIONS = [
     "😂 ¿La respuesta más rara que les dio un candidato? (sin nombres)",
     "🧉 ¿Mate dulce o amargo?",
     "🎂 ¿Cuál es su comida favorita de las fiestas?",
+    # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture
+    "🔇 Confiesen: ¿cuántas veces hoy hablaron con el mic en mute?",
+    "🐶 ¿Quién tuvo un cameo en su Zoom hoy: perro, gato, hijo o mamá?",
+    "📶 ¿Su peor momento de 'se te congeló la pantalla'?",
+    "🖼️ ¿El fondo de Zoom más original que vieron?",
 ]
 # (question, [(emoji, slack shortcode, option), x3])
 ICE_POLLS = [
@@ -477,6 +822,13 @@ ICE_POLLS = [
     ("¿Vacaciones soñadas?",
      [("🏖️", "beach_with_umbrella", "Playa"), ("🏔️", "snow_capped_mountain", "Montaña"),
       ("🏙️", "cityscape", "Ciudad")]),
+    # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture
+    ("¿Fondo de Zoom?",
+     [("🖼️", "frame_with_picture", "Fondo virtual"), ("🛋️", "couch_and_lamp", "Mi casa real"),
+      ("🌫️", "fog", "Blur")]),
+    ("¿Con qué entrevistan?",
+     [("🎧", "headphones", "Vincha grande"), ("🎵", "musical_note", "AirPods"),
+      ("🔊", "loud_sound", "Sin auriculares")]),
 ]
 ICE_XMAS_POLL = ("¿Qué no puede faltar en Navidad?",
                  [("🍖", "meat_on_bone", "Asado"), ("🍗", "poultry_leg", "Vitel toné"),
@@ -541,7 +893,7 @@ XMAS_ALL_IN_ONE = [
     "🎄 ¡Buenos días, team! Luces prendidas, cámaras también — no se olviden de grabar 🎥",
     "🧉🎅 Mate y pan dulce en mano, and Don't forget to record 🎥 ¡Buena jornada, team!",
     "☕🎅 Cafecito y pan dulce en mano — no se olviden de grabar 🎥 ¡Buena jornada, team!",
-    "🎁 ¡Vamos, equipo! Let's wrap up some great interviews — no se olviden de grabar 🎥",
+    "🎁 ¡Dale, equipo! Let's wrap up some great interviews — no se olviden de grabar 🎥",
     "✨ ¡Arrancamos! Camera ready, Christmas spirit ready — Don't forget to record 🎥",
 ]
 XMAS_FRIDAY = [
@@ -593,7 +945,7 @@ NY_RECORDING = [
 ]
 NY_ALL_IN_ONE = [
     "🥂 ¡Brindemos por un gran cierre de año! And Don't forget to record 🎥",
-    "🎆 ¡Vamos, equipo! Last interviews of the year — no se olviden de grabar 🎥",
+    "🎆 ¡Con todo, equipo! Last interviews of the year — no se olviden de grabar 🎥",
     "✨ New year, new stars ⭐ ¡Arrancamos! No se olviden de grabar 🎥",
 ]
 NY_FRIDAY = [
@@ -801,6 +1153,14 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
     if mode in ("morning", "recording"):
         text = f"{TAG} " + (morning_message(D) if mode == "morning"
                             else pick(RECORDING_LINES, D, 1))
+        if D.weekday() == 0:                       # Megan 12/3: last week's bonuses
+            try:
+                line = last_week_bonus_line((data or pull_rows())["rows"], D)
+            except Exception as exc:  # noqa: BLE001 -- never let it block the morning post
+                print(f"  bonus line skipped: {exc}")
+                line = None
+            if line:
+                text += "\n" + line
         cl.chat_postMessage(channel=channel, text=text)
         print(f"morning: posted to {channel}")
         return
@@ -883,6 +1243,9 @@ LIVE_LINES = [
     "⭐ *{who}* just interviewed a 5-star candidate — solo te falta cerrar el estadio, los genios hacen eso 🏟️",
     "⭐ *{who}* is THE ONE! Just interviewed a 5-star candidate 🙌",
     "⭐ *{who}* just found a 5-star candidate. {El} que puede, puede; {el} que no, critica 👑",   # Eve 12/3
+    # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture
+    "🎥 *{who}*'s Zoom room just produced a 5-star candidate ⭐",
+    "⭐ *{who}* just found a 5-star candidate — worth every \"can you hear me?\" today 😂",
 ]
 
 
@@ -940,7 +1303,7 @@ def next_quote(D: dt.date):
 QUAL_STEPS = (3, 5, 10, 15, 20, 25, 30)    # qualified today, per recruiter (3 = Eve 12/3: "mejor que 2 son 3")
 TEAM_STEPS = (250, 500)                    # qualified today, whole team (Eve 12/3: 250 + 500 only)
 QUAL_LINES = [
-    "🙌 *{who}* just hit *{n} qualified* candidates today! ¡Vamos!",
+    "🙌 *{who}* just hit *{n} qualified* candidates today! ¡Grande!",
     "🔥 *{who}*: *{n} qualified* today and counting — ¡imparable!",
     "💪 ¡Eso es! *{who}* is at *{n} qualified* today",
     "🚀 *{who}* reached *{n} qualified* candidates today, ¡crack!",
@@ -958,6 +1321,9 @@ QUAL_LINES = [
     "🔝 *{n} qualified* for *{who}* — ¡qué nivel!",
     "🏆 *{who}*: *{n} qualified* today, ¡de otro planeta! 🪐",
     "🧉 *{who}* ya va *{n} qualified*… ¡y sin despeinarse!",
+    # Megan 12/3: Zoom life
+    "🎥 *{who}*: *{n} qualified* today — that's a lot of \"you're on mute\" 😂",
+    "💻 *{who}* is at *{n} qualified* today. Zoom fatigue? Never heard of it 😎",
     # Eve 12/3: {el} = el/la by SLAY_MEN
     "👑 *{who}*: *{n} qualified* today. {El} que puede, puede; {el} que no, critica",
 ]
@@ -1011,8 +1377,8 @@ TEAM_LINES = {
     250: [
         "🎉 *TEAM:* 250 qualified candidates today — ¡qué equipo!",
         "🎉 *TEAM:* 250 qualified candidates today — ¡E-QUI-PA-ZO!",
-        "🎉 ¡Ya llegamos a *250*! En un abrir y cerrar de ojos podemos estar en 500, ¡vamos vamos! 🚀",
-        "🎉 ¡Vamos, team! We just passed *250 qualified* today 🚀",
+        "🎉 ¡Ya llegamos a *250*! En un abrir y cerrar de ojos podemos estar en 500, ¡dale que se puede! 🚀",
+        "🎉 ¡Bravo, team! We just passed *250 qualified* today 🚀",
         "🎉 *250 qualified* today as a team — keep it rolling, ¡cracks!",
         "🎉 *250* qualified y contando… ¡a por los 500! 💪",
     ],
@@ -1020,7 +1386,7 @@ TEAM_LINES = {
     500: [
         "🎉 *TEAM:* 500 qualified candidates today — ¡vamos por más! 🔥",
         "🎉 *500 qualified* today, team — proud but never satisfied 💪",
-        "🎉 ¡*500*! ¡E-QUI-PA-ZO! Y vamos por más 🚀",
+        "🎉 ¡*500*! ¡E-QUI-PA-ZO! ¡Y por más! 🚀",
     ],
 }
 
@@ -1077,6 +1443,8 @@ QUAL_GROUP_TAILS = [
     ("👏", "¡bien ahí!"),
     ("💪", "¡eso es!"),
     ("✨", "sharp!!"),
+    # Megan 12/3: Zoom life
+    ("🎥", "¡reyes y reinas del Zoom!"),
 ]
 
 
@@ -1107,11 +1475,14 @@ BUSY_LINES = 3
 STEP_EMOJI = {30: "🐐", 25: "👑", 20: "🏆", 15: "⚡", 10: "💪", 5: "👏", 3: "🎸"}   # not 🔥: "on fire" closer
 BUSY_CLOSERS = [
     "🇦🇷 ¡Pero la Scaloneta un poroto, mirá!",
-    "🙌 ¡Qué equipazo, vamos!",
+    "🙌 ¡Qué equipazo!",
     "😎 See? That's just the way we roll!",
     "🔥 ¡Están on fire!",
     "🚀 ¡Imparables, sigan así!",
     "⚽ ¡Golazo de mitad de cancha!",
+    # Megan 12/3: Zoom life
+    "🔇 You're on mute… just kidding, you're on fire!",
+    "📶 El wifi aguanta y el equipo también 💪",
 ]
 
 
@@ -1312,8 +1683,56 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
         if k not in keep3:
             new_m.pop(k)
             seen.add(k)
+    # BONUS (Megan 12/3): state per WEEK, since the levels are weekly. A pass
+    # that finds no file for the week only records what is already true --
+    # never dumps the week so far on the channel (e.g. the day it goes live).
+    bf = STATE / f"bonus-{_week_key(D)}.json"
+    team = load_team()                         # Camila's list, read once per pass
+    bmarks = bonus_keys(data["rows"], D, team)
+    bseen = set(json.loads(bf.read_text(encoding="utf-8"))) if bf.exists() else set(bmarks)
+    new_b = {k: v for k, v in bmarks.items() if k not in bseen}
+    # RACES (Megan 12/3). Qualified + 5-star races live in the day's file,
+    # bonus-mark races in the week's.
+    people, pnames = by_person_day(data["rows"])
+    q_racers, q_reached = collections.defaultdict(list), collections.defaultdict(list)
+    for k, d in people.items():
+        q = d[D].Q if D in d else 0
+        nxt = next((n for n in QUAL_STEPS if n > q), None)
+        if nxt and nxt >= 5 and q == nxt - 1:          # 3 is the "mejor que 2 son 3" step
+            q_racers[nxt].append((k, pnames[k]))
+    for key, (_, who, n) in new_m.items():
+        if key.startswith("q|"):
+            q_reached[n].append((key.split("|")[1], who))
+    s_racers = {3: [(w, w) for w, c in now_n.items() if c == 2]}
+    s_reached = {3: [(w, w) for w in now_n if had[w] < 3 <= now_n[w]]}
+    b_racers, b_reached = collections.defaultdict(list), collections.defaultdict(list)
+    for k, (name, S, B, t, close, tiers) in bonus_status(data["rows"], D, team=team).items():
+        if close:
+            b_racers[close].append((k, name))
+    for key, (kind, k, name, x) in new_b.items():
+        if kind == "zone":
+            b_reached[x].append((k, name))
+    q_lines, q_keys, q_won = races("q", q_racers, q_reached, seen, D,
+                                   lambda n: f"{n} qualified today", lambda n: f"{n} qualified")
+    s_lines, s_keys, _ = races("s", s_racers, s_reached, seen, D,
+                               lambda n: f"{n} five-star candidates today", lambda n: f"{n} five-stars")
+    wk = _week_key(D).replace("|", "")
+    b_lines, b_keys, b_won = races(f"b{wk}", b_racers, b_reached, bseen, D,
+                                   lambda t: f"the {t}% bonus mark this week", lambda t: f"the {t}% mark",
+                                   away="1 show away from")
+    seen |= q_keys | s_keys
+    bseen |= b_keys
+    for n, k in q_won:                         # the winner line replaces their milestone line
+        new_m.pop(f"q|{k}|{n}", None)
+    for t, k in b_won:                         # ... and their bonus line
+        new_b.pop(f"bonus|{_week_key(D)}|{k}|{t}", None)
+    called = {k for key in b_keys if key.startswith("race|") for k in [key.split("|")[3]]}
+    for key in [x for x, v in new_b.items() if v[0] == "close" and v[1] in called]:
+        new_b.pop(key)                         # a called race says it already
+    race_msg = "\n".join(q_lines + s_lines + b_lines) or None
     parts = [m for m in (live_message(new, D, ravioles=text, third=third),
-                         milestone_message(new_m, D, used, avoid=text)) if m]
+                         milestone_message(new_m, D, used, avoid=text),
+                         bonus_message(new_b, D), race_msg) if m]
     msg = "\n".join(parts)
     if msg:
         from automations.shared.slack_metrics_post import _client
@@ -1323,7 +1742,8 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
         parts[0] = f"{TAG} {parts[0]}"
         _client().chat_postMessage(channel=channel, text=f"{TAG} {msg}",
                                    blocks=to_blocks(parts) + [{"type": "divider"}])
-        print(f"[{now:%H:%M} CT] live: posted {len(new)} new 5-star, {len(new_m)} milestones")
+        print(f"[{now:%H:%M} CT] live: posted {len(new)} new 5-star, {len(new_m)} milestones, "
+              f"{len(new_b)} bonus, {len(q_lines + s_lines + b_lines)} race lines")
         if new_m:
             STATE.mkdir(parents=True, exist_ok=True)
             uf.write_text(json.dumps(used, ensure_ascii=False), encoding="utf-8")
@@ -1335,6 +1755,8 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     else:
         print(f"[{now:%H:%M} CT] live: nothing new")
     f.write_text(json.dumps(sorted(seen | set(found) | set(marks))), encoding="utf-8")
+    STATE.mkdir(parents=True, exist_ok=True)
+    bf.write_text(json.dumps(sorted(bseen | set(bmarks))), encoding="utf-8")
 
 
 # ------------------------------------------------------------ team record (Messi)
@@ -1415,7 +1837,7 @@ def messi_message(today: int, prev: int, prev_day: dt.date, D: dt.date, idx: int
     elif "moria" in url.lower():
         text = f"{TAG} 💃 *NEW TEAM RECORD!* {stats} ¡Pero mirá mamita qué equipo que tenemos! 🏆"
     else:
-        text = f"{TAG} 🐐 *NEW TEAM RECORD!* {stats} ¡Vamos, equipo! 🏆"
+        text = f"{TAG} 🐐 *NEW TEAM RECORD!* {stats} ¡Histórico, equipo! 🏆"
     if not url.startswith("http"):              # local photo: posted as a file upload
         return text, None, url
     blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": text}},
@@ -1644,6 +2066,8 @@ def main(argv=None):
         # on a day it goes out after interviews already started).
         mode = "recording" if (a.recording_only or _ct_now().hour >= LATE_MORNING_HOUR) else "morning"
         print(f"{TAG} " + (morning_message(D) if mode == "morning" else pick(RECORDING_LINES, D, 1)))
+        if D.weekday() == 0 and a.dry_run:
+            print(last_week_bonus_line(pull_rows()["rows"], D) or "(no bonuses last week)")
         if not a.dry_run:
             post(mode, None, D, a.channel, a.force)
         return

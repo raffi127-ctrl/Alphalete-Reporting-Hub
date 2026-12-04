@@ -12,6 +12,13 @@ def row(who, day, q, st="", name="Ann Lee"):
 class ShoutoutsTest(unittest.TestCase):
     D = dt.date(2026, 12, 1)
 
+    def setUp(self):
+        # never read the real team list (a private Sheet / this Mac's cache) in tests
+        from unittest import mock
+        p = mock.patch.object(r, "load_team", return_value=[])
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_send_windows_are_central_time(self):
         wed = dt.datetime(2026, 12, 2)
         at = lambda h, m: r.scheduled_mode(wed.replace(hour=h, minute=m))
@@ -168,6 +175,209 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertFalse(set(lines) & set(r.CLOSERS))        # no everyday sign-off line
         self.assertNotIn("thread", msgs[0].lower())          # no "Names in the thread" pointer
         self.assertIn("in the green", r.names_reply({"rows": rows}, self.D)[0].lower())  # names still in the reply
+
+    # ---- bonus levels (Megan 12/3) ------------------------------------
+    def _r2(self, who, d2, showed, first="10/1/2026"):
+        x = row(who, first, "Qualify", "3 Star")
+        x.update(booked="Booked", date2=d2, showed=showed)
+        return x
+
+    def test_bonus_week_counts_like_the_sheet_but_not_todays_pending(self):
+        # Wed 12/2: Mon 6 showed of 8, today 2 showed + 1 no show + 3 not yet typed
+        rows = ([self._r2("Ana", "11/30/2026", "Showed")] * 6 + [self._r2("Ana", "11/30/2026", "")] * 2
+                + [self._r2("Ana", "12/2/2026", "Showed")] * 2 + [self._r2("Ana", "12/2/2026", "No Show")]
+                + [self._r2("Ana", "12/2/2026", "")] * 3)
+        people, _ = r.by_person_day(rows)
+        self.assertEqual(r.week_showed(people["ana"], dt.date(2026, 12, 2)), (8, 11))   # Mon blanks count, today's don't
+        self.assertEqual(r.bonus_tier(65, 100), 65)
+        self.assertEqual(r.bonus_tier(64, 100), None)
+        self.assertEqual(r.bonus_tier(85, 100), 85)
+        self.assertEqual(r.bonus_tier(8, 11), 65)            # 73%
+
+    def test_bonus_skips_trainees_and_thin_weeks(self):
+        D = dt.date(2026, 12, 2)
+        rows = ([self._r2("Vet", "11/30/2026", "Showed")] * 10
+                + [self._r2("New", "11/30/2026", "Showed", first="11/20/2026")] * 10   # month 0-1: training
+                + [self._r2("Thin", "11/30/2026", "Showed")] * 4)                       # < 10 counted
+        st = r.bonus_status(rows, D)
+        self.assertEqual(set(st), {"vet"})
+        self.assertEqual(st["vet"][3], 85)
+
+    def test_bonus_message_groups_and_close_is_one_show(self):
+        D = dt.date(2026, 12, 2)
+        # 14 of 19 = 73.7%: in 65, one more show = 15/20 = 75% -> close to 75
+        rows = [self._r2("Ana", "11/30/2026", "Showed")] * 14 + [self._r2("Ana", "11/30/2026", "No Show")] * 5
+        rows += [self._r2("Bea", "11/30/2026", "Showed")] * 9 + [self._r2("Bea", "11/30/2026", "No Show")] * 1
+        rows += [self._r2("Cy", "11/30/2026", "Showed")] * 9 + [self._r2("Cy", "11/30/2026", "No Show")] * 1
+        keys = r.bonus_keys(rows, D)
+        msg = r.bonus_message(keys, D).splitlines()
+        self.assertTrue(msg[0].startswith("💰 *Bea* y *Cy* just hit the 85% mark to qualify for a bonus this week! Keep it up through the end of the week"))
+        self.assertTrue(msg[1].startswith("💰 *Ana* just hit the 65% mark to qualify for a bonus this week!"))
+        self.assertTrue(msg[2].startswith("🎯 *Ana* is 1 show away from the 75% bonus mark this week"))
+        self.assertNotIn("$", "\n".join(msg))                  # never a dollar amount
+        self.assertFalse([l for l in msg if "zone" in l or "earned" in l])   # midweek = on track only
+        # Ana was on track for 75 earlier, slipped: the nudge still goes out, never "dropped"
+        close = {k: v for k, v in keys.items() if k.startswith("close|")}
+        nudge = r.bonus_message(close, D)
+        self.assertIn("*Ana* is 1 show away from the 75% bonus mark", nudge)
+        self.assertNotIn("drop", nudge.lower())
+
+    def test_top_level_gets_a_joke_others_dont(self):
+        D = dt.date(2026, 12, 2)
+        new = {"a": ("zone", "ana", "Ana", 85), "b": ("zone", "pia", "Pia", 70),
+               "c": ("zone", "bea", "Bea", 65)}
+        lines = r.bonus_message(new, D).splitlines()
+        jokes = [l for l in lines if any(j in l for j in r.BIG_BONUS_JOKES)]
+        self.assertEqual(len(jokes), 2)                     # 85% and Profits' 70%
+        self.assertTrue(all("Keep it up through the end of the week" in l for l in lines))   # never reads as guaranteed
+        self.assertNotEqual(*[next(j for j in r.BIG_BONUS_JOKES if j in l) for l in jokes])   # not the same joke twice
+
+    def test_bonus_live_first_pass_of_the_week_posts_nothing(self):
+        import tempfile
+        from pathlib import Path as P
+        from unittest import mock
+        now = dt.datetime(2026, 12, 2, 10, 0)
+        rows = [self._r2("Ana", "11/30/2026", "Showed")] * 14 + [self._r2("Ana", "11/30/2026", "No Show")] * 5
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(r, "STATE", P(tmp)), \
+                mock.patch("automations.shared.slack_metrics_post._client") as cl:
+            (P(tmp) / "five-stars-2026-12-02.json").write_text("[]", encoding="utf-8")
+            r.run_live("C", now, {"rows": rows})
+            cl.return_value.chat_postMessage.assert_not_called()          # seeded, not dumped
+            rows += [self._r2("Ana", "11/30/2026", "Showed")] * 2         # 16/21 = 76%
+            r.run_live("C", now.replace(minute=15), {"rows": rows})
+            text = cl.return_value.chat_postMessage.call_args.kwargs["text"]
+            self.assertIn("*Ana* just hit the 75% mark to qualify for a bonus this week!", text)
+            cl.reset_mock()
+            r.run_live("C", now.replace(minute=30), {"rows": rows})
+            cl.return_value.chat_postMessage.assert_not_called()          # once a week
+
+    def test_bonus_uses_camilas_team_list(self):
+        """Agency picks the levels (Profits/SSO 60/65/70), one FULL month from the
+        start date ends training, offboarded people are out, 'Owner' is never a recruiter."""
+        D = dt.date(2026, 12, 3)
+        team = [{"name": "Pia Lopez", "agency": "SSO", "start": dt.date(2026, 5, 1), "active": True},
+                {"name": "Ana Torres", "agency": "Digital Executive", "start": dt.date(2026, 5, 1), "active": True},
+                {"name": "Bela Vaz", "agency": "Digital Executive", "start": dt.date(2026, 11, 3), "active": True},
+                {"name": "Cora Diaz", "agency": "Digital Executive", "start": dt.date(2026, 11, 4), "active": True},
+                {"name": "Eva Ruiz", "agency": "Profits", "start": dt.date(2026, 1, 1), "active": False}]
+        rows = []
+        for who in ("Pia", "Ana", "Bela", "Cora", "Eva", "Owner"):   # 7 of 10 = 70% each, all first seen 11/30
+            rows += [self._r2(who, "11/30/2026", "Showed", first="11/30/2026")] * 7
+            rows += [self._r2(who, "11/30/2026", "No Show", first="11/30/2026")] * 3
+        st = r.bonus_status(rows, D, team=team)
+        self.assertEqual(set(st), {"pia", "ana", "bela"})          # Cora: 11/4 -> not 1 full month; Eva offboarded
+        rows += [self._r2("Zed", "11/30/2026", "Showed", first="9/1/2026")] * 10
+        self.assertNotIn("zed", r.bonus_status(rows, D, team=team))   # not on Camila's list: no bonus call-outs
+        self.assertEqual((st["pia"][3], st["ana"][3]), (70, 65))    # same 70%: top Profits/SSO level vs 65 on the other scale
+        self.assertEqual(r.bonus_tier(6, 10, r.PROFITS_TIERS), 60)
+        self.assertIsNone(r.bonus_tier(59, 100, r.PROFITS_TIERS))
+        self.assertEqual(r.full_months(dt.date(2026, 10, 6), D), 1)
+        self.assertEqual(r.full_months(dt.date(2026, 11, 3), D), 1)
+        self.assertEqual(r.full_months(dt.date(2026, 11, 4), D), 0)
+
+    def test_match_team_short_names_to_full_names(self):
+        team = [{"name": n, "agency": "Digital Executive", "start": None, "active": True} for n in (
+            "Camila Geraci", "Camila Plos", "Carolina Plos", "Daniela Colorado", "Francesa Oderda Subrini",
+            "Gabriela Muñoz Toro", "Gabriela Sosa", "Luciana García Cayetano", "Ludmila Abril",
+            "Ludmila Alvarellos", "Mavi Ferrero", "Agustina Gómez")]
+        names = {r._key(n): n for n in ("Camila P", "Camila G", "Carolina P", "Daniela C.", "Daniela", ".Daniela",
+                                        "Francesca", "Gabriela MT", "Gabriela So.", "Ludmila Abril", "Ludmila",
+                                        "Mavi", "Agustina", "Zoe")}
+        got = {names[k]: p["name"] for k, p in r.match_team(names, team).items()}
+        self.assertEqual(got["Camila P"], "Camila Plos")
+        self.assertEqual(got["Camila G"], "Camila Geraci")
+        self.assertEqual(got["Carolina P"], "Carolina Plos")
+        self.assertEqual(got["Daniela C."], "Daniela Colorado")
+        self.assertNotIn("Daniela", got)                 # a bare first name a specific one already claims
+        self.assertNotIn(".Daniela", got)
+        self.assertEqual(got["Francesca"], "Francesa Oderda Subrini")   # typo on the list
+        self.assertEqual(got["Gabriela MT"], "Gabriela Muñoz Toro")
+        self.assertEqual(got["Gabriela So."], "Gabriela Sosa")
+        self.assertEqual(got["Ludmila Abril"], "Ludmila Abril")
+        self.assertEqual(got["Ludmila"], "Ludmila Alvarellos")   # two Ludmilas: the AppStream name list settles it
+        self.assertEqual(got["Mavi"], "Mavi Ferrero")
+        self.assertEqual(got["Agustina"], "Agustina Gómez")
+        self.assertNotIn("Zoe", got)
+        team2 = team + [{"name": n, "agency": "Profits", "start": None, "active": True}
+                        for n in ("Jess Seinfeld", "Evangelina Roca")]
+        names2 = {r._key(n): n for n in ("Jessica", "Eva", "Gabriela M", "Gabriela MT")}
+        got2 = {names2[k]: p["name"] for k, p in r.match_team(names2, team2).items()}
+        self.assertEqual(got2, {"Jessica": "Jess Seinfeld", "Eva": "Evangelina Roca",
+                                "Gabriela M": "Gabriela Muñoz Toro", "Gabriela MT": "Gabriela Muñoz Toro"})
+
+    def test_read_team_rows_from_the_trackers_excel(self):
+        vals = [["Interviewers · 2 activas · 1 offboarded · 12/03/2026"], [],
+                ["Nombre completo", "Agencia", "Start date", "Antigüedad", "Estado"],
+                ["Bela Vaz", "Digital Executive", "11/03/2026", "1 mes", "Activa"],
+                ["Eva Ruiz", "Profits", "01/01/2026", "11 meses", "Offboarded 11/20/2026"]]
+        team = r.read_team_rows(vals)
+        self.assertEqual([(p["name"], p["start"], p["active"]) for p in team],
+                         [("Bela Vaz", dt.date(2026, 11, 3), True), ("Eva Ruiz", dt.date(2026, 1, 1), False)])
+
+    def test_monday_morning_has_last_weeks_earned_bonuses_from_the_whole_week(self):
+        M = dt.date(2026, 12, 7)
+        # Wed: Ana 9 of 10 (on track for 85) ... then Saturday's no-shows pull her to 75
+        rows = [self._r2("Ana", "12/2/2026", "Showed")] * 9 + [self._r2("Ana", "12/2/2026", "No Show")]
+        rows += [self._r2("Ana", "12/5/2026", "No Show")] * 2              # Sat: 9/12 = 75%
+        rows += [self._r2("Bea", "12/1/2026", "Showed")] * 7 + [self._r2("Bea", "12/1/2026", "")] * 3   # blanks count once the week is over
+        self.assertEqual(r.last_week_bonus_line(rows, M), "💰 *Last week's bonuses:*\n• *75%:* Ana\n• *65%:* Bea")
+        self.assertIsNone(r.last_week_bonus_line([], M))
+        # the Friday 5 PM post no longer carries a bonus line
+        fri = rows + [row("Ana", "12/4/2026", "Qualify")] * 5
+        self.assertNotIn("bonus", r.build({"rows": fri}, dt.date(2026, 12, 4))[0].lower())
+
+    # ---- races (Megan 12/3: "ask who's gonna win") -------------------------
+    def test_race_called_once_then_the_winner_replaces_the_milestone(self):
+        import tempfile, json as js
+        from pathlib import Path as P
+        from unittest import mock
+        D, now = dt.date(2026, 12, 1), dt.datetime(2026, 12, 1, 10, 0)
+        rows = [row("Amy", "12/1/2026", "Qualify")] * 9 + [row("Leny", "12/1/2026", "Qualify")] * 9
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(r, "STATE", P(tmp)), \
+                mock.patch.object(r, "MESSI_NEXT", P(tmp) / "messi-next"), \
+                mock.patch("automations.shared.slack_metrics_post._client") as cl:
+            seed = sorted(set(r.milestone_keys(rows, D)) | {r.MS_ON, r.MS3_ON})
+            (P(tmp) / "five-stars-2026-12-01.json").write_text(js.dumps(seed), encoding="utf-8")
+            r.run_live("C", now, {"rows": rows})
+            text = cl.return_value.chat_postMessage.call_args.kwargs["text"]
+            self.assertIn("🏁 *Amy* y *Leny* are both 1 away from 10 qualified today — ", text)
+            cl.reset_mock()
+            r.run_live("C", now.replace(minute=15), {"rows": rows})       # same race: not again
+            cl.return_value.chat_postMessage.assert_not_called()
+            rows = rows + [row("Amy", "12/1/2026", "Qualify")]            # Amy gets to 10 first
+            r.run_live("C", now.replace(minute=30), {"rows": rows})
+            text = cl.return_value.chat_postMessage.call_args.kwargs["text"]
+            self.assertIn("🏆 *Amy* hit 10 qualified first and wins the race! 👑", text)
+            self.assertNotIn("*Amy*: 10 qualified", text)                  # winner line replaces it
+            cl.reset_mock()
+            rows = rows + [row("Leny", "12/1/2026", "Qualify")]           # Leny's 10 = a normal milestone
+            r.run_live("C", now.replace(minute=45), {"rows": rows})
+            text = cl.return_value.chat_postMessage.call_args.kwargs["text"]
+            self.assertNotIn("wins the race", text)
+            self.assertIn("Leny", text)
+
+    def test_race_helper_tie_and_single_racer(self):
+        D = dt.date(2026, 12, 1)
+        g = lambda n: f"{n} qualified"
+        lines, keys, _ = r.races("q", {10: [("a", "Amy")]}, {}, set(), D, g, g)
+        self.assertEqual(lines, [])                                        # one person is not a race
+        lines, keys, _ = r.races("q", {10: [("a", "Amy"), ("b", "Bea"), ("c", "Cy")]}, {}, set(), D, g, g)
+        self.assertIn("are all 1 away from 10 qualified", lines[0])
+        lines, more, won = r.races("q", {}, {10: [("a", "Amy"), ("b", "Bea")]}, keys, D, g, g)
+        self.assertIn("¡empate!", lines[0])
+        self.assertEqual(won, {(10, "a"), (10, "b")})
+        self.assertEqual(r.races("q", {}, {10: [("c", "Cy")]}, keys | more, D, g, g)[0], [])   # race already won
+
+    def test_bonus_race_merges_the_close_lines(self):
+        D = dt.date(2026, 12, 2)
+        rows = []
+        for who in ("Ana", "Bea"):          # 12 of 19 = 63%: one show from 65 (13/20)
+            rows += [self._r2(who, "11/30/2026", "Showed")] * 12 + [self._r2(who, "11/30/2026", "No Show")] * 7
+        st = r.bonus_status(rows, D)
+        racers = {65: [(k, v[0]) for k, v in st.items() if v[4] == 65]}
+        lines, keys, _ = r.races("bwk", racers, {}, set(), D, lambda t: f"the {t}% bonus mark this week",
+                                 lambda t: f"the {t}% mark", away="1 show away from")
+        self.assertIn("🏁 *Ana* y *Bea* are both 1 show away from the 65% bonus mark this week", lines[0])
 
     def test_live_milestones_only_counts_once_each(self):
         rows = [row("Val", "12/1/2026", "Qualify")] * 11 + [row("Mavi", "12/1/2026", "Qualify")] * 5
