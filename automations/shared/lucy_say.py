@@ -14,7 +14,9 @@ way to run code on a Lucy by hand is the control queue -- so this is the
 queue-shaped way to post one message. Group DM (several --users) or one
 channel; text inline, or base64 so line breaks and quotes survive the Sheet
 round-trip untouched. --file attaches a file out of the repo (Megan 2026-12-02:
-"I need the full script ... not just partial").
+"I need the full script ... not just partial"). --zip attaches a repo FOLDER
+as a zip, --zip-as naming the folder inside it (Nico 2026-12-04: his Mac had
+no agent pulling the Lucy Optix files, so Lucy hands him the folder).
 
 AS LUCY OR NOT AT ALL: assert_posting_as_lucy runs first, so a laptop with a
 person's token in the Lucy slot posts nothing.
@@ -35,6 +37,21 @@ def _text(a) -> str:
     return a.text or ""
 
 
+def _zip_folder(folder, inner_name: str):
+    """Zip a repo folder into a temp file: every file inside it, under one
+    top-level folder named inner_name, nothing from git or the OS."""
+    import tempfile
+    import zipfile
+    from pathlib import Path
+    out = Path(tempfile.mkdtemp(prefix="lucy-say-")) / (inner_name + ".zip")
+    files = sorted(p for p in folder.rglob("*")
+                   if p.is_file() and ".git" not in p.parts and p.name != ".DS_Store")
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in files:
+            z.write(p, "%s/%s" % (inner_name, p.relative_to(folder).as_posix()))
+    return out
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--users", default="", help="Slack user ids, comma-separated: one group DM")
@@ -42,6 +59,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--text", default="")
     ap.add_argument("--text-b64", default="", help="the text, base64 (line breaks survive the queue)")
     ap.add_argument("--file", default="", help="a file to attach, path relative to the repo (e.g. resources/icd-alerts-relay.gs)")
+    ap.add_argument("--zip", default="", help="a repo folder to attach as a zip (e.g. automations/icd_alerts/optix_extension)")
+    ap.add_argument("--zip-as", default="", help="the folder name inside the zip (default: the folder's own name)")
     ap.add_argument("--dry-run", action="store_true")
     argv = [x for x in (sys.argv[1:] if argv is None else list(argv)) if x != "--"]
     a = ap.parse_args(argv)
@@ -50,13 +69,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not text or not (users or a.channel):
         print("✗ need --text/--text-b64 and --users or --channel")
         return 2
+    from pathlib import Path
+    repo = Path(__file__).resolve().parents[2]
     path = None
     if a.file:
-        from pathlib import Path
-        path = Path(__file__).resolve().parents[2] / a.file
+        path = repo / a.file
         if not path.is_file():
             print("✗ no such file in the repo: %s" % a.file)
             return 2
+    if a.zip:
+        folder = repo / a.zip
+        if not folder.is_dir():
+            print("✗ no such folder in the repo: %s" % a.zip)
+            return 2
+        path = _zip_folder(folder, a.zip_as or folder.name)
     print("to: %s%s\n---\n%s\n---" % (a.channel or ", ".join(users), (" + file %s" % path.name) if path else "", text))
     if a.dry_run:
         print("DRY RUN -- nothing sent")
