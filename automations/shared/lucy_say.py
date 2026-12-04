@@ -31,6 +31,33 @@ import sys
 from typing import List, Optional
 
 
+# Slack can't tell a .gs file from bytes: it shows "Binary", no preview, and
+# Megan can't open it (2026-12-04, the relay script). Sent as a snippet it
+# opens as text with a copy button. Unknown text files go as plain "text".
+_SNIPPET_TYPES = {".gs": "javascript", ".js": "javascript", ".py": "python",
+                  ".json": "json", ".md": "markdown", ".html": "html",
+                  ".css": "css", ".sh": "shell", ".txt": "text", ".csv": "csv"}
+# Never a snippet, even if the first bytes happen to read as text (a --zip of
+# small stored files can).
+_ALWAYS_BINARY = {".zip", ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".xlsx", ".docx"}
+
+
+def snippet_type(path) -> Optional[str]:
+    """Slack snippet type for a text file, or None for a real binary (a PNG,
+    a PDF) that Slack previews on its own."""
+    suffix = path.suffix.lower()
+    if suffix in _ALWAYS_BINARY:
+        return None
+    st = _SNIPPET_TYPES.get(suffix)
+    if st:
+        return st
+    try:
+        path.read_bytes()[:8192].decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return "text"
+
+
 def _text(a) -> str:
     if a.text_b64:
         return base64.b64decode(a.text_b64.encode("ascii")).decode("utf-8")
@@ -93,7 +120,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     client = smp._client()
     channel = a.channel or client.conversations_open(users=",".join(users))["channel"]["id"]
     if path:
-        r = client.files_upload_v2(channel=channel, file=str(path), filename=path.name, initial_comment=text)
+        extra = {}
+        st = snippet_type(path)
+        if st:
+            extra["snippet_type"] = st
+        r = client.files_upload_v2(channel=channel, file=str(path), filename=path.name, initial_comment=text, **extra)
         print("✓ sent %s as Lucy to %s" % (path.name, channel))
         return 0
     r = client.chat_postMessage(channel=channel, text=text, unfurl_links=False, unfurl_media=False)
