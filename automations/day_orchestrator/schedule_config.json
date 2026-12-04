@@ -11781,6 +11781,28 @@
    "timeout_minutes": 30,
    "_note": "NO not_before ON PURPOSE (Maud 2026-12-03 'move it earlier'): with 09:00 the 04:00 pass reached it early, parked it, and it waited for the whole pass (still pending at 13:17). Apex data is ready by Thursday 04:00, so it runs in the early pass. ADDED 2026-12-01 (Maud: 'updated every week on Thursday mornings ... Lucy should be able to access [Raf's Admins + OS] apex without me'). READ-ONLY on Apex: reads every pay period's Office Admin lines from Raf's (Admins) + (OS) accounts under the Apex lock (apex_guard block), Lucy signing in by herself with user name + password only -- NO 2-step is ever added (Maud 2026-12-01) -- from each account's saved login (raf-apex-admins / raf-apex-os, made by raf_admin_pay.setup on Maud's Mac + push_cred_file). Rebuilds 'Raf Admin Pay - Current Admins' and replaces the SAME Drive file (1UDxbPLr..., raffi127 drive-full-token, pushed to Lucy 4). Lucy 4 (Maud 2026-12-01: 'Can this be on Lucy 3 or 4'), NEVER Lucy 2: Carlos's Apex session lives on Lucy 2 and this must never touch it (own profiles under ~/.config/recruiting-report/raf-apex-*-profile, kills no process). All-or-nothing: an unreadable account leaves the Drive file as is and exits 1. `lucy rerun raf_admin_pay --dry-run` = build only."
   },
+  "raf_daily_expenses": {
+   "on_scheduler": false,
+   "machine": "Lucy 4",
+   "display_name": "Raf Daily Expenses (Tiller -> Daily Expenses tab)",
+   "source_type": "api",
+   "data_sources": [],
+   "command": [
+    "automations.raf_daily_expenses.run"
+   ],
+   "base_args": [
+    "--if-new"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 15,
+   "_note": "ADDED 2026-12-04 (Maud Loom + 'Can it run everyday on Lucy 4? ... right after Tiller gets updated'). Rebuilds the 'Daily Expenses' tab in Raf's Monthly PNL (1M2Vy...) from Raf's Tiller: newest day on the left, card ending -> category -> exact merchant lines, no ARS 3966 / Airbnb 3227. Real schedule = Report Library card raf_daily_expenses on Lucy 4 at 5:00 PM CT daily (Maud 2026-12-04: 'can be the same time everyday') + a 9:00 PM catch-up, both --if-new: Tiller's daily sync lands ~12-4 PM CT (its sheet is GMT: 18-22h), and the run only rebuilds when Tiller has rows added since the last build (stamp kept in the hidden 'Daily Expenses (memory)' tab, with Maud's manual moves/renames -- private data lives there, never in this public repo). `lucy rerun raf_daily_expenses` = rebuild only if Tiller has new rows (base_args --if-new); to force a rebuild run the module without --if-new."
+  },
   "raf_apex_payroll": {
    "hand_run_only": true,
    "on_scheduler": false,
