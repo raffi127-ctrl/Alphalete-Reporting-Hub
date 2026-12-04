@@ -840,6 +840,13 @@ def status_sync(header: Sequence[str], rows: Sequence[Sequence[str]]) -> List[Di
     return out
 
 
+def needs_fedex_recheck(o: Dict[str, object]) -> bool:
+    """An order the morning pass left on FedEx's "no record" for any line."""
+    return any("fedex has no record" in (ln.get("notes") or "").lower()
+               or (ln.get("status") or "").strip() == "No record yet"
+               for ln in o.get("lines") or [])
+
+
 def _private_fedex(p, headless: bool, log=print):
     """A PRIVATE window for FedEx -- no saved cookies or history (Carlos
     2026-12-04: "try opening up like a Chrome site in private"). The AT&T
@@ -887,7 +894,7 @@ def fedex_test(numbers: Sequence[str], *, headless: bool = True, fresh_each: boo
 def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[int] = None,
         only: Sequence[str] = (), days: int = STALE_DAYS, headless: bool = True,
         status_only: bool = False, probe: bool = False, shipped_only: bool = False,
-        minutes: Optional[float] = RUN_MINUTES, log=print) -> int:
+        minutes: Optional[float] = RUN_MINUTES, recheck: bool = False, log=print) -> int:
     from patchright.sync_api import sync_playwright
     from automations.nds_metrics import order_log_tab as T
     from automations.recruiting_report.fill import open_by_key, _retry
@@ -932,6 +939,12 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
     if only:
         keep = {_norm(x) for x in only}
         orders = [o for o in orders if o["order"] in keep]
+    if recheck:
+        # Carlos 2026-12-04: "if FedEx is blocking us ... later in the day,
+        # check on it" -- the afternoon pass asks again ONLY about orders the
+        # morning left on FedEx's "no record" (a wall, not a missing package)
+        orders = [o for o in orders if needs_fedex_recheck(o)]
+        log("[att] afternoon re-check: %d order(s) FedEx said it had no record of" % len(orders))
     log("[att] %d order(s) %s%s"
         % (len(orders), "not marked Delivered yet" if until else "with a line in Shipped and no Delivered date",
            (" (shipped %d+ days ago)" % days) if days and not until else ""))
@@ -1192,6 +1205,8 @@ def main(argv=None) -> int:
     ap.add_argument("--today", default=None, help="YYYY-MM-DD (default: today)")
     ap.add_argument("--fedex", nargs="+", default=None, metavar="NUMBER",
                     help="READ-ONLY: just read these FedEx numbers in a private window and print what FedEx says")
+    ap.add_argument("--recheck", action="store_true",
+                    help="only the orders whose FedEx number said 'no record' (the afternoon pass)")
     ap.add_argument("--fresh-each", action="store_true", help="with --fedex: a new private window per number")
     a = ap.parse_args(argv)
     if a.fedex:
@@ -1200,7 +1215,8 @@ def main(argv=None) -> int:
         return rc
     today = dt.datetime.strptime(a.today, "%Y-%m-%d").date() if a.today else dt.date.today()
     rc = run(today, live=a.live, limit=a.limit, only=a.order, days=a.days, headless=not a.headed, probe=a.probe,
-             status_only=a.status_only, shipped_only=a.shipped_only, minutes=a.minutes)
+             status_only=a.status_only, shipped_only=a.shipped_only, minutes=a.minutes,
+             recheck=a.recheck)
     print("=== done ===", flush=True)
     return rc
 

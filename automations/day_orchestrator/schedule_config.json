@@ -20390,6 +20390,43 @@
    "_timeout_note": "75: the first full pass (95 Shipped lines, ~40 orders, an AT&T page + a FedEx page each) ran past 30 minutes on 2026-11-11 and was cut off; cells are written order by order so a cut-off keeps what was read.",
    "_headed_note": "--headed since 2026-11-11 pm: FedEx's tracking page fills its result only in a visible browser (headless got the empty frame on every package); Lucy 2 has a desktop, so the window is fine."
   },
+  "nds_att_fedex_recheck": {
+   "_note": "Carlos 2026-12-04: 'If FedEx is blocking us, just try opening up like a Chrome site in private ... or later in the day, check on it.' Afternoon pass of nds_att_order_status --recheck: only the orders whose FedEx number came back 'no record' in the morning (FedEx walls a long morning pass; on 12/4 every FedEx lookup said 'can't find', even delivered packages). FedEx lookups run in a private window. Same writes as the morning job; a real FedEx reading replaces the 'no record'.",
+   "close_on": "exit_zero",
+   "order": 11.47,
+   "on_scheduler": true,
+   "display_name": "FedEx afternoon re-check (orders FedEx said 'no record' on this morning -> NDS Order Log)",
+   "machine": "Lucy 2",
+   "source_type": "browser",
+   "data_sources": [],
+   "command": [
+    "automations.nds_metrics.att_order_status"
+   ],
+   "base_args": [
+    "--live",
+    "--headed",
+    "--recheck"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "not_before": "14:00"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "after": [
+    "nds_att_order_status"
+   ],
+   "timeout_minutes": 45,
+   "verify": null
+  },
   "nds_churn": {
    "order": 11.38,
    "_order_note": "2026-11-21: first of the NDS morning chain (11.38 -> nds_wireless_pull 11.40 -> nds_metrics 11.42), so the NDS CHURN tab is fresh before the thread; see nds_metrics._order_note.",

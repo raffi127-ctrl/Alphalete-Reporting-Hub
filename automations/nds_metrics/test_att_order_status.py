@@ -369,3 +369,13 @@ class TrackingLinks(unittest.TestCase):
         self.assertEqual(A.status_from_clause("Out for delivery, shipped Nov 27 · FedEx …1234"),
                          "Out for delivery")
         self.assertEqual(A.status_from_clause("Shipped Nov 27 · FedEx …1234"), "Shipped")
+
+
+class FedexRecheck(unittest.TestCase):
+    def test_picks_orders_left_on_no_record(self):
+        from automations.nds_metrics.att_order_status import needs_fedex_recheck
+        self.assertTrue(needs_fedex_recheck({"lines": [
+            {"notes": "12/04: Shipped Nov 19, FedEx has no record yet · FedEx …1891", "status": "Shipped"}]}))
+        self.assertTrue(needs_fedex_recheck({"lines": [{"notes": "", "status": "No record yet"}]}))
+        self.assertFalse(needs_fedex_recheck({"lines": [
+            {"notes": "12/04: Delivered Nov 23 · FedEx …5984", "status": "Delivered Nov 23"}]}))
