@@ -170,7 +170,7 @@ def load(owner: str) -> list:
             continue
         if ws is None:
             continue
-        return _parse(ws.get("A1:M4000"))
+        return _parse(ws.get("A1:M"))   # no row cap: Raf's tab passed 8,000 rows (2026-12-04)
     return []
 
 

@@ -121,8 +121,9 @@ def stale_message(newest, today: dt.date) -> str:
         when = f"la última es la semana del {newest:%m/%d}" if newest else "no tiene ninguna"
         return (f"⚠️ ARS → web: nadie está cargando las cajas semanales de "
                 f"'{MGMT_TAB}' (ARS Management 2.0): {when}. ¿Se mudó a la web de Camila? "
-                "Ojo: la pestaña '2nd Rd Retention' de los 1st Round Scorecards y los "
-                "goals de Below the Mark todavía salen de ahí.")
+                "Los reportes ya no dependen de esa pestaña para la lista de oficinas; "
+                "solo los goals de Below the Mark y las semanas viejas de '2nd Rd Retention' "
+                "salen de ahí.")
     return ""
 
 
@@ -134,7 +135,8 @@ def read_all(start: dt.date, end: dt.date) -> tuple:
     for sid, _label, _letters in WORKBOOKS:
         sh = open_by_key(sid)
         tabs = [w.title for w in sh.worksheets()]
-        got = sh.values_batch_get([f"'{t}'!A1:Z4000" for t in tabs]).get("valueRanges", [])
+        # no row cap: Raf's tab passed 8,000 rows and read as "web-only" (2026-12-04)
+        got = sh.values_batch_get([f"'{t}'!A1:Z" for t in tabs]).get("valueRanges", [])
         for t, vr in zip(tabs, got):
             ars.update(count_recent(vr.get("values", []), t, "Date 1st Rd", start, end))
     grid = open_by_key(WEB_SHEET).worksheet(WEB_TAB).get_all_values()
