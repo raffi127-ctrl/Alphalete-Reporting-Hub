@@ -6,7 +6,7 @@ year). The app saves it in the Google Sheet "PTO" (owner Camila, shared read-onl
 with alphaletereporting) -> tab "Cumpleaños", columns fullName / month / day.
 Found BY HEADER, never by index.
 
-When: the morning pass of recruiter_shoutouts (Lucy 3, 8:15 CT, Mon-Fri) calls
+When: the morning pass of recruiter_shoutouts (Lucy 3, 7:50 CT, Mon-Fri) calls
 post_today(). Saturday and Sunday birthdays are greeted on the MONDAY after, in the
 past tense (Eve 12/3: "El sábado fue el cumple de..."). One post a day, never twice
 (flag file + Lucy's own messages in the channel).

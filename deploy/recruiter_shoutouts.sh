@@ -1,6 +1,6 @@
 #!/bin/bash
 # Lucy recruiter shoutouts -> #ars-team-random, tagging @channel (Eve + Camila,
-# 2026-12-02). Mon-Fri: 8:15 AM CT pep talk + record-your-interviews reminder,
+# 2026-12-02). Mon-Fri: 7:50 AM CT pep talk + record-your-interviews reminder,
 # 5:00 PM CT shoutouts from the ARS REPORT workbooks (sheets due complete by 5).
 #
 # Installed by `lucy rerun install_recruiter_shoutouts_agent` (Lucy 3, the lightest Lucy — Eve 12/2).

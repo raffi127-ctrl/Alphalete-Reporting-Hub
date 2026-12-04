@@ -1410,9 +1410,9 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
 
 
 # THE REAL CLOCK = deploy/com.alphalete.recruiter-shoutouts.plist on ONE Lucy
-# (Lucy 3), firing at :00, :15 and :30 of every hour on the local clock. --scheduled
+# (Lucy 3), firing at :00, :15, :20, :30, :45 and :50 of every hour on the local clock. --scheduled
 # decides from the CENTRAL time, so the Mac's own zone doesn't matter:
-#   8:15-11:19 CT -> morning (after 10 it is the recording reminder only)
+#   7:50-11:19 CT -> morning (after 10 it is the recording reminder only)
 #   11:20-11:59 CT -> wellness (interviewers' break; launchd also fires at :20)
 #   12:20-12:59 CT -> icebreaker (question / poll, from 12/4; launchd fires at :20)
 #   17:00-19:59 CT -> end of day
@@ -1429,7 +1429,7 @@ def scheduled_mode(now_ct: dt.datetime):
     if now_ct.weekday() >= 5:
         return None
     hm = (now_ct.hour, now_ct.minute)
-    if (8, 15) <= hm < (11, 20):
+    if (7, 50) <= hm < (11, 20):    # 7:50 CT (Eve 12/4; was 8:15)
         return "morning"
     if (11, 20) <= hm < (12, 0):
         return "wellness"
@@ -1448,7 +1448,7 @@ def live_window(now_ct: dt.datetime) -> bool:
     # Every 15 min again (Megan 12/3: "I want more real time recognition" --
     # smaller posts closer to the moment, not a pile every half hour). The
     # agent fires at :00 :15 :30 :45 (+ :20 for the break / ice breaker,
-    # which live skips). Starts 8:30 so the 8:15 morning post stands alone.
+    # which live skips). Starts 8:30 so the 7:50 morning post stands alone.
     return (now_ct.weekday() < 5 and (8, 30) <= (now_ct.hour, now_ct.minute) < (17, 0)
             and now_ct.minute % 15 < 5)
 
@@ -2248,7 +2248,7 @@ def run_scheduled(channel: str) -> None:
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--morning", action="store_true", help="8:15 AM CT pep talk + recording reminder")
+    ap.add_argument("--morning", action="store_true", help="7:50 AM CT pep talk + recording reminder")
     ap.add_argument("--icebreaker", action="store_true", help="12:20 PM CT question / poll, now")
     ap.add_argument("--wellness", action="store_true", help="11:20 AM CT take-a-break note, now")
     ap.add_argument("--holiday", action="store_true", help="today's holiday post (12/4-1/2), now")

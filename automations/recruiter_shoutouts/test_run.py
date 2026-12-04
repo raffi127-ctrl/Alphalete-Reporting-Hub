@@ -22,7 +22,8 @@ class ShoutoutsTest(unittest.TestCase):
     def test_send_windows_are_central_time(self):
         wed = dt.datetime(2026, 12, 2)
         at = lambda h, m: r.scheduled_mode(wed.replace(hour=h, minute=m))
-        self.assertIsNone(at(8, 0))
+        self.assertIsNone(at(7, 45))
+        self.assertEqual(at(7, 50), "morning")             # Eve 12/4: was 8:15
         self.assertEqual(at(8, 15), "morning")
         self.assertIsNone(at(12, 0))
         self.assertEqual(at(17, 0), "evening")
