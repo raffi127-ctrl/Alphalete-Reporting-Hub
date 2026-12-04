@@ -435,6 +435,15 @@ class Matching(unittest.TestCase):
         self.assertEqual(find_owner("Kash Rai", self.users), "U1")
         self.assertIsNone(find_owner("Ann Lee", self.users))   # two of them
 
+    def test_owner_from_the_slack_ids_file(self):
+        users = [{"id": "U0BVCKR63CK", "name": "Jairo"},
+                 {"id": "U04Q6T14M34", "name": "JAIRO RUIZ"},
+                 {"id": "U0740MXJFFC", "name": "Haytham", "deleted": True}]
+        # the file's account wins over a same-name look-alike
+        self.assertEqual(find_owner("Jairo Ruiz", users), "U0BVCKR63CK")
+        # a deactivated account on file is no account
+        self.assertIsNone(find_owner("Haytham Nagi", users))
+
     def test_rep_by_email_then_name(self):
         self.assertEqual(find_rep({"name": "Ann Lee", "email": "ANN@x.com"},
                                   self.users)["id"], "U2")
@@ -547,3 +556,40 @@ class ProtectedNeverListed(unittest.TestCase):
         dm_text = out.dm.call_args_list[0][0][1]
         self.assertIn("Real Rep", dm_text)
         self.assertNotIn("Staff Person", dm_text)
+
+
+class RetryNoSlack(unittest.TestCase):
+    """Eve 12/4: owners the month's run couldn't find get their DM late, and
+    nobody else is touched."""
+
+    def test_only_no_slack_owners_are_retried(self):
+        from unittest import mock
+        import automations.ao_cleanup.slack_read as SR
+        from automations.owner_rep_audit import sellers, slack_ops as S
+        st = {"month": "December 2026", "mode": "live", "offices": {
+            "21270": {"office": "21270", "owner": "Jairo Ruiz",
+                      "status": "no_slack", "log": [],
+                      "reps": [{"name": "Real Rep", "email": "rep@x.com"}]},
+            "99999": {"office": "99999", "owner": "Nobody Known",
+                      "status": "no_slack", "log": [], "reps": []},
+            "22177": {"office": "22177", "owner": "Kash Rai",
+                      "status": "sent", "log": [], "reps": []}}}
+        users = [{"id": "U0BVCKR63CK", "name": "Jairo"},
+                 {"id": "U3", "name": "Real Rep", "email": "rep@x.com"}]
+        out = mock.Mock(mode="live")
+        out.dm.return_value = ("D1", "1.0")
+        with mock.patch.object(run, "load_state", return_value=st), \
+                mock.patch.object(run, "save_state"), \
+                mock.patch.object(run, "summary"), \
+                mock.patch.object(SR, "all_users", return_value=users), \
+                mock.patch.object(S, "protected_and_missing",
+                                  return_value=(set(), [])), \
+                mock.patch.object(sellers, "recent_sellers", return_value=None):
+            self.assertEqual(run.retry_no_slack(dt.date(2026, 12, 4), out), 0)
+        offs = st["offices"]
+        self.assertEqual(offs["21270"]["status"], "sent")
+        self.assertEqual(offs["21270"]["slack_id"], "U0BVCKR63CK")
+        self.assertEqual(offs["99999"]["status"], "no_slack")
+        self.assertEqual(offs["22177"]["status"], "sent")
+        self.assertEqual(out.dm.call_count, 1)
+        self.assertEqual(out.dm.call_args[0][0], "U0BVCKR63CK")

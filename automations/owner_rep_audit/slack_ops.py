@@ -42,6 +42,15 @@ def find_owner(owner: str, users: List[Dict]) -> Optional[str]:
     person asking who to fire is the one mistake this can't make)."""
     if owner in C.OWNER_SLACK:
         return C.OWNER_SLACK[owner]
+    # resources/owner-slack-ids.md knows which of two look-alike accounts is
+    # the owner (Jairo, Oren, Haytham...) and the owners whose Slack name
+    # differs; the name match alone left 48 of 81 owners without the DM in
+    # December (Eve 2026-12-04). Only if that account is still active.
+    from automations.icd_alerts.offices import slack_id_on_file
+    on_file = slack_id_on_file(owner)
+    if on_file and any(u["id"] == on_file and not u.get("deleted")
+                       for u in users):
+        return on_file
     hits = [u["id"] for u in _live(users) if fold(u["name"]) == fold(owner)]
     return hits[0] if len(hits) == 1 else None
 

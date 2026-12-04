@@ -166,8 +166,7 @@ def start(day: dt.date, out: Out, rosters_json: str = "", only=None) -> dict:
     except Exception as e:  # noqa: BLE001
         print(f"  ⚠ couldn't list AO Slack members ({type(e).__name__}): "
               "owners can't be matched, so nobody gets a DM")
-    from automations.owner_rep_audit.slack_ops import find_owner, in_slack
-    from automations.owner_rep_audit.sellers import drop_sellers, recent_sellers
+    from automations.owner_rep_audit.sellers import recent_sellers
     from automations.owner_rep_audit.slack_ops import protected_and_missing
     # raises: no list goes out unfiltered
     protected, no_account = protected_and_missing(users=users)
@@ -187,33 +186,73 @@ def start(day: dt.date, out: Out, rosters_json: str = "", only=None) -> dict:
         if o["access"] != "granted":
             o["status"] = "no_access"
             continue
-        o["slack_id"] = find_owner(o["owner"], users) if users else None
-        if not o["slack_id"]:
-            o["status"] = "no_slack"
-            print(f"  ⚠ {o['owner']} ({o['office']}): no unique Slack match "
-                  "— add them to config.OWNER_SLACK")
-            continue
-        ov_count = len(o["reps"])
-        o["reps"] = [r for r in in_slack(o["reps"], users, o["slack_id"])
-                     if r["slack_id"] not in protected]
-        in_sl = len(o["reps"])
-        o["reps"] = drop_sellers(o["reps"], sellers)
-        print(f"  {o['office']} {o['owner']}: {ov_count} active in OwnerVille"
-              f" -> {in_sl} still in Slack -> {len(o['reps'])} with no sale"
-              " in 30 days")
-        if not o["reps"]:
-            o["status"] = "done"           # nobody left in Slack, nothing to ask
-            continue
-        sent = out.dm(o["slack_id"],
-                      M.owner_dm(o["owner"], [x["name"] for x in o["reps"]],
-                                 st["month"]), o["owner"])
-        if sent:
-            o["dm_channel"], o["dm_ts"] = sent
-            o["last_seen_ts"] = o["dm_ts"]
-        o["status"] = "sent"
+        _open_office(o, users, protected, sellers, out, st["month"])
     st["thread_ts"] = out.channel(M.thread_intro(st["month"]))
     st["announced"] = _finished(st)    # they're all in the first summary
     return st
+
+
+def _open_office(o: dict, users: list, protected, sellers, out: "Out",
+                 month: str) -> None:
+    """Find the owner in Slack and DM them their list (or mark why not)."""
+    from automations.owner_rep_audit.slack_ops import find_owner, in_slack
+    from automations.owner_rep_audit.sellers import drop_sellers
+    o["slack_id"] = find_owner(o["owner"], users) if users else None
+    if not o["slack_id"]:
+        o["status"] = "no_slack"
+        print(f"  ! {o['owner']} ({o['office']}): no unique Slack match "
+              "- add their id to resources/owner-slack-ids.md")
+        return
+    ov_count = len(o["reps"])
+    o["reps"] = [r for r in in_slack(o["reps"], users, o["slack_id"])
+                 if r["slack_id"] not in protected]
+    in_sl = len(o["reps"])
+    o["reps"] = drop_sellers(o["reps"], sellers)
+    print(f"  {o['office']} {o['owner']}: {ov_count} active in OwnerVille"
+          f" -> {in_sl} still in Slack -> {len(o['reps'])} with no sale"
+          " in 30 days")
+    if not o["reps"]:
+        o["status"] = "done"           # nobody left in Slack, nothing to ask
+        return
+    sent = out.dm(o["slack_id"],
+                  M.owner_dm(o["owner"], [x["name"] for x in o["reps"]],
+                             month), o["owner"])
+    if sent:
+        o["dm_channel"], o["dm_ts"] = sent
+        o["last_seen_ts"] = o["dm_ts"]
+    o["status"] = "sent"
+
+
+def retry_no_slack(day: dt.date, out: "Out") -> int:
+    """Owners this month's run couldn't find in Slack get their DM now, if the
+    owner-slack-ids file finds them (Eve 2026-12-04: the 13 found by the file
+    fix get it this month, not in January). Everyone else is untouched."""
+    st = load_state(day)
+    if not st:
+        print("no state for this month -- nothing to retry")
+        return 1
+    if out.mode != "dry" and st.get("mode") != out.mode:
+        print(f"state is {st.get('mode')!r}, not {out.mode!r} -- refusing")
+        return 1
+    from automations.ao_cleanup.slack_read import all_users
+    from automations.owner_rep_audit.sellers import recent_sellers
+    from automations.owner_rep_audit.slack_ops import protected_and_missing
+    users = all_users()
+    protected, _ = protected_and_missing(users=users)
+    sellers = recent_sellers(day)
+    waiting = [o for o in st["offices"].values() if o.get("status") == "no_slack"]
+    for o in waiting:
+        _open_office(o, users, protected, sellers, out, st["month"])
+        o.setdefault("log", []).append(f"retried {day.isoformat()}: {o['status']}")
+        if out.mode != "dry":
+            save_state(day, st)
+    now = sum(1 for o in waiting if o["status"] != "no_slack")
+    print(f"retry: {len(waiting)} without Slack -> {now} found "
+          f"({sum(1 for o in waiting if o['status'] == 'sent')} DMs sent)")
+    if out.mode != "dry":
+        summary(st, out)
+        save_state(day, st)
+    return 0
 
 
 def remove(o: dict, names: List[str], out: Out) -> None:
@@ -390,6 +429,9 @@ def main(argv=None) -> int:
                     help="with --live: only rewrite this month's summary post "
                          "in place (e.g. after a format change). No polling, "
                          "no DMs, no removals, no new posts.")
+    ap.add_argument("--retry-no-slack", action="store_true",
+                    help="DM this month's owners that weren't found in Slack, "
+                         "if they can be found now. Nobody else is touched.")
     a = ap.parse_args(argv)
 
     if a.check_protected:
@@ -414,6 +456,8 @@ def main(argv=None) -> int:
     if a.refresh_summary:
         return refresh_summary(today, Out(mode, a.test_to) if mode != "dry" else None)
     out = Out(mode, a.test_to)
+    if a.retry_no_slack:
+        return retry_no_slack(today, out)
     st = load_state(today) if mode != "dry" else None
     if st and st.get("mode") != mode:
         print(f"this month's state was made in {st.get('mode')!r} mode, not "
