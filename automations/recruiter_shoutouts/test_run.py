@@ -521,6 +521,9 @@ class ShoutoutsTest(unittest.TestCase):
             if "ricardo-fort" in u:
                 self.assertNotIn("🐐", text)
                 self.assertIn("El jurado dice... ¡Excelente CHICOS!", text)
+            elif "tricolor" in u:                      # Eve 12/4: no goat, no flag
+                self.assertNotIn("🐐", text)
+                self.assertIn("¡Esto se celebra bailando!", text)
             elif "susana-moria" in u:
                 self.assertNotIn("🐐", text)
                 self.assertIn("mi amoooooor", text)

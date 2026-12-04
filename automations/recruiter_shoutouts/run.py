@@ -2228,6 +2228,8 @@ MESSI_GIFS = [
     ("https://media1.giphy.com/media/ltzvNoivI1TvBXuiZq/giphy.gif", "Messi clapping from the bench"),
     (str(_HERE / "messi-shy-2010.gif"), "Messi shy, 2010 interview"),
     (str(_HERE / "ricardo-fort-jurado.gif"), "Ricardo Fort raising a 10"),
+    # Eve 12/4: la tricolor dancing after a goal (2014), ESPN scoreboard cropped off
+    (str(_HERE / "tricolor-baile-gol.gif"), "Team dancing to celebrate a goal"),
     (str(_HERE / "messi-smile.gif"), "Messi smiling"),
     (str(_HERE / "messi-kiss-cup.gif"), "Messi kissing the World Cup"),
 ]
@@ -2276,6 +2278,8 @@ def messi_message(today: int, prev: int, prev_day: dt.date, D: dt.date, idx: int
     # Eve 12/3: the goat is Messi's -- each Moria GIF gets its own line instead.
     if "ricardo-fort" in url.lower():           # Eve 12/3
         text = f"{TAG} 🔟 *NEW TEAM RECORD!* {stats} El jurado dice... ¡Excelente CHICOS! 🔟"
+    elif "tricolor" in url.lower():             # Eve 12/4: no flag, no nationality
+        text = f"{TAG} 💃 *NEW TEAM RECORD!* {stats} ¡Esto se celebra bailando! ⚽"
     elif "susana-moria" in url.lower():
         text = f"{TAG} 💅 *NEW TEAM RECORD, mi amoooooor!* {stats} 💅"
     elif "moria" in url.lower():
