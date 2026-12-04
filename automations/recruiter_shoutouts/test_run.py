@@ -429,11 +429,11 @@ class ShoutoutsTest(unittest.TestCase):
     def test_live_milestones_only_counts_once_each(self):
         rows = [row("Val", "12/1/2026", "Qualify")] * 11 + [row("Mavi", "12/1/2026", "Qualify")] * 5
         marks = r.milestone_keys(rows, self.D)
-        self.assertEqual(set(marks), {"q|val|3", "q|val|10", "q|mavi|3"})
+        self.assertEqual(set(marks), {"q|val|10"})
         msg = r.milestone_message(marks, self.D)
-        self.assertEqual(len(msg.splitlines()), 2)         # Val jumped 0 -> 10: only "10"
+        self.assertEqual(len(msg.splitlines()), 1)         # Val jumped 0 -> 10: only "10"
         self.assertIn("10 qualified", msg)
-        self.assertIn("Mavi", msg)
+        self.assertNotIn("Mavi", msg)                      # 5: no milestone (Camila 12/4)
         seen = set(marks)                                  # next pass: nothing new
         rows += [row("Val", "12/1/2026", "Qualify")]
         new = {k: v for k, v in r.milestone_keys(rows, self.D).items() if k not in seen}
@@ -588,13 +588,22 @@ class ShoutoutsTest(unittest.TestCase):
                 self.assertEqual(len({str(g) for g in got}), n)
         self.assertTrue(all(len(e) == 3 for _, e in posts if e))
 
+    def test_three_recruiters_in_one_post_close_with_mejor_que_2_son_3(self):
+        msg = r.live_message({"1": "Ana", "2": "Bea", "3": "Cami", "4": "Cami"}, self.D,
+                             ravioles=r.RAVIOLES).splitlines()
+        self.assertEqual(sum("Mejor que 2 son 3" in l for l in msg), 1)
+        self.assertIn("Mejor que 2 son 3", msg[-1])
+        self.assertNotIn("ravioles", " ".join(msg))
+        two = r.live_message({"1": "Ana", "2": "Bea"}, self.D, ravioles=r.RAVIOLES)
+        self.assertNotIn("Mejor que 2 son 3", two)
+
     def test_third_five_star_gets_the_line(self):
         self.assertIn("Mejor que 2 son 3", r.live_message({"k": "Ana"}, self.D, third={"Ana"}))
         self.assertNotIn("Mejor que 2 son 3", r.live_message({"k": "Ana"}, self.D))
 
-    def test_three_qualified_line_and_no_dump_the_day_it_starts(self):
-        msg = r.milestone_message({"q|ana|3": ("q", "Ana", 3)}, self.D)
-        self.assertIn("Mejor que 2 son 3", msg)
+    def test_no_three_qualified_milestone_and_no_dump_the_day_it_starts(self):
+        # Eve 12/4: the 3-qualified step is gone
+        self.assertEqual(r.milestone_keys([row("Ana", "12/1/2026", "Qualify")] * 4, self.D), {})
         import tempfile, json
         from pathlib import Path as P
         from unittest import mock
@@ -604,7 +613,7 @@ class ShoutoutsTest(unittest.TestCase):
             r.run_live("C", dt.datetime(2026, 12, 3, 15, 0), {"rows": rows})
             cl.return_value.chat_postMessage.assert_not_called()      # Val's 3 was already reached
 
-    def test_two_to_three_only_every_few_workdays(self):
+    def test_three_qualified_posts_nothing(self):
         import tempfile, json
         from pathlib import Path as P
         from unittest import mock
@@ -617,12 +626,8 @@ class ShoutoutsTest(unittest.TestCase):
                 cl.reset_mock()
                 r.run_live("C", dt.datetime(D.year, D.month, D.day, 10, 0), {"rows": rows})
                 return [c.kwargs["text"] for c in cl.return_value.chat_postMessage.call_args_list]
-            got = day(dt.date(2026, 12, 7), ["Ana", "Bea"])            # due: ONE line, one person
-            self.assertEqual(sum(t.count("Mejor que 2 son 3") for t in got), 1)
-            self.assertEqual(day(dt.date(2026, 12, 8), ["Ana"]), [])      # 1 workday later: silent
-            self.assertEqual(day(dt.date(2026, 12, 9), ["Ana"]), [])      # 2: silent
-            got = day(dt.date(2026, 12, 10), ["Ana"])                     # 3: again
-            self.assertIn("Mejor que 2 son 3", got[0])
+            # Eve 12/4: 3 qualified is no milestone any more -- nothing posts
+            self.assertEqual(day(dt.date(2026, 12, 7), ["Ana", "Bea"]), [])
 
 
 if __name__ == "__main__":

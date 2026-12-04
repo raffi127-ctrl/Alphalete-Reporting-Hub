@@ -1582,7 +1582,7 @@ def next_quote(D: dt.date):
 # of a mass thing at the end"). Only COUNTS that can't go down are announced
 # live -- a % can drop 10 min later when more interviews load, a "5 qualified
 # today" stays true. Percentages stay in the 5 PM post (Eve 12/2).
-QUAL_STEPS = (3, 10, 15, 20, 25, 30)       # qualified today, per recruiter (3 = Eve 12/3: "mejor que 2 son 3"; 5 out, Camila 12/4: "no es un logro")
+QUAL_STEPS = (10, 15, 20, 25, 30)          # qualified today, per recruiter (5 out, Camila 12/4: "no es un logro"; 3 out, Eve 12/4)
 TEAM_STEPS = (250, 500)                    # qualified today, whole team (Eve 12/3: 250 + 500 only)
 QUAL_LINES = [
     "🙌 *{who}* just hit *{n} qualified* candidates today! ¡Grande!",
@@ -1802,10 +1802,7 @@ def milestone_message(new: dict, D: dt.date, used: dict = None, avoid: str = "")
     lines = []
     for i, n in enumerate(steps):
         names = sorted(groups[n])
-        if n == 3:
-            lines.append(f"{join_names(names)} ya {'tiene' if len(names) == 1 else 'tienen'} "
-                         f"*3 qualified* today. {THIRD_STAR}")
-        elif busy:
+        if busy:
             lines.append(f"{join_names(names)}: {n} qualified today {STEP_EMOJI.get(n, '✨')}")
         elif len(names) == 1:
             lines.append(qual_line(names[0], n, D, i + n // 5, used))
@@ -1821,6 +1818,7 @@ def milestone_message(new: dict, D: dt.date, used: dict = None, avoid: str = "")
 
 
 # Eve 12/3: the pass where someone goes from 2 to 3 five-star candidates today.
+# Eve 12/4: also the closer of a live post that names exactly 3 recruiters.
 THIRD_STAR = "Mejor que 2 son 3 🎸 👏"
 # Eve 12/3: not every time -- once every THIRD_EVERY workdays, to the first one
 # who gets there. Other days a 3rd star posts without it and the 3-qualified
@@ -1909,7 +1907,9 @@ def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()
             verb = "sumaron" if len(names) > 1 else "sumó"
             line = f"⭐ {join_names(names)} {verb} {what}!"
         lines.append(line)
-    if busy and ravioles and not closer_used:         # one closer, on the last line
+    if busy and len(per) == 3:                        # Eve 12/4: 3 people at once
+        closer_at = (len(lines) - 1, tidy(THIRD_STAR))
+    elif busy and ravioles and not closer_used:       # one closer, on the last line
         closer_at = (len(lines) - 1, tidy(ravioles if isinstance(ravioles, str) else RAVIOLES))
         closer_used = True
     for who in sorted(third):
