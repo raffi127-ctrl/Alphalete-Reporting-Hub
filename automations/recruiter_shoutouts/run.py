@@ -1527,6 +1527,7 @@ LIVE_LINES = [
     # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture
     "🎥 *{who}*'s Zoom room just produced a 5-star candidate ⭐",
     "⭐ *{who}* just found a 5-star candidate — worth every \"can you hear me?\" today 😂",
+    "🪩 Madonna said strike a pose! *{who}* just interviewed a 5-star candidate ⭐",   # Eve 12/4
 ]
 
 
@@ -1885,9 +1886,12 @@ def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()
     for who, n in per.items():
         groups[n].append(who)
     lines, closer_used, closer_at = [], False, None
+    # Eve 12/4: 2+ recruiters in the SAME post (any counts) -> plain lines and
+    # ONE closer for the whole post, never a muletilla on each line.
+    busy = len(per) > 1
     for i, n in enumerate(sorted(groups)):
         names = sorted(groups[n])
-        if len(names) == 1:
+        if len(names) == 1 and not busy:
             who = names[0]
             el = article(who)
             # Megan 12/4: one line per DAY meant every solo post said "worth
@@ -1902,18 +1906,23 @@ def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()
                 line += f" (×{n})" if f"{n} five-star" not in line else ""
         else:
             what = "un 5-star candidate" if n == 1 else f"{n} five-star candidates"
-            line = f"⭐ {join_names(names)} sumaron {what}!"
-            if ravioles and not closer_used:
-                closer_at = (len(lines), tidy(ravioles if isinstance(ravioles, str) else RAVIOLES))
-                closer_used = True
+            verb = "sumaron" if len(names) > 1 else "sumó"
+            line = f"⭐ {join_names(names)} {verb} {what}!"
         lines.append(line)
+    if busy and ravioles and not closer_used:         # one closer, on the last line
+        closer_at = (len(lines) - 1, tidy(ravioles if isinstance(ravioles, str) else RAVIOLES))
+        closer_used = True
     for who in sorted(third):
         if who in per:
             lines.append(f"*{who}* ya va 3 five-star hoy. {THIRD_STAR}")
     out = [tidy(l, i % 2 == 0) for i, l in enumerate(lines)]
     if closer_at:
         i, closer = closer_at
-        out[i] = out[i].rstrip("!") + "! " + closer if not out[i].endswith("!") else f"{out[i]} {closer}"
+        w = out[i].split(" ")
+        if len(w) > 1 and _is_emoji_token(w[-1]):      # the closer brings its own emoji
+            w.pop()
+        base = " ".join(w)
+        out[i] = f"{base} {closer}" if base.endswith("!") else f"{base.rstrip('!')}! {closer}"
     return "\n".join(out)
 
 

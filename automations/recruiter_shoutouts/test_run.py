@@ -85,8 +85,12 @@ class ShoutoutsTest(unittest.TestCase):
         msg = r.live_message(keys, self.D)
         self.assertEqual(len(msg.splitlines()), 2)      # one line per recruiter
         self.assertNotIn("ravioles", msg)               # only when asked for
-        # Val (2) and Mavi (1) have different counts: two lines, no shared closer
-        self.assertNotIn("ravioles", r.live_message(keys, self.D, ravioles=True))
+        # Eve 12/4: Val (2) and Mavi (1), different counts -> plain lines, ONE closer
+        busy = r.live_message(keys, self.D, ravioles=True).splitlines()
+        self.assertEqual(sum("ravioles" in l for l in busy), 1)
+        self.assertIn("ravioles", busy[-1])
+        for l in busy:
+            self.assertTrue(any(x in l for x in ("sumó", "sumaron")), l)   # no LIVE_LINES muletilla
         self.assertNotIn("ravioles", r.live_message({"k": "Val"}, self.D, ravioles=True))  # alone: never
         self.assertIn("Val", msg)
         self.assertNotIn("A B", msg)                    # candidate names never posted
