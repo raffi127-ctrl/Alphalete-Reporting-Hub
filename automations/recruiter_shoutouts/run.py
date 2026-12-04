@@ -934,33 +934,39 @@ ICE_POLLS = [
 # days stay question / poll. During the holidays it's the festive one, in this
 # order (the arbolito first). Never about candidates.
 PHOTO_DAY = 2                           # Wednesday
+# Megan 12/3: the Wednesday ENGAGEMENT post is a photo ask OR a question
+# ("any weekend plans", "favorite book", "favorite song right now - lucy needs
+# to add to her playlist"). (kind, text); kind "photo" or "ask".
 ICE_PHOTOS = [
-    "Pets of ARS: show us who's keeping you company today 🐾",
-    "Show us your coffee (o tu mate) de hoy ☕",
-    "Plant people: show us your plants 🪴",
-    "Show us your desk setup! ¿Quién tiene el escritorio más lindo? 🖥️",
-    "Show us the view from your window right now 🪟",
-    "Show us your lunch! Lucy is judging (with love) 😋",
-    "Show us your Zoom gear: headset, mic, ring light 🎧",
-    "Show us your snack stash. No judgment… bueno, un poquito 🍫",
-    "Show us the best sunset (or sunrise) from your week 🌅",
-    "Show us something on your desk that makes you smile 😊",
-    "Show us your favorite photo from last weekend 📸",
+    ("photo", "Pets of ARS: show us who's keeping you company today 🐾"),
+    ("photo", "Show us your coffee (o tu mate) de hoy ☕"),
+    ("photo", "Show us your lunch! Lucy is judging (with love) 😋"),
+    ("photo", "Plant people: show us your plants 🪴"),
+    ("ask", "Any weekend plans? ¿Qué hacen este finde? 🙌"),
+    ("ask", "Favorite book? Lucy is building a reading list 📖"),
+    ("photo", "Show us your desk setup! ¿Quién tiene el escritorio más lindo? 🖥️"),
+    ("ask", "Favorite song right now? Lucy needs to add it to her playlist 🎧"),
+    ("photo", "Show us the view from your window right now 🪟"),
+    ("photo", "Show us your Zoom gear: headset, mic, ring light 🎧"),
+    ("photo", "Show us your snack stash. No judgment… bueno, un poquito 🍫"),
+    ("photo", "Show us the best sunset (or sunrise) from your week 🌅"),
+    ("photo", "Show us something on your desk that makes you smile 😊"),
+    ("photo", "Show us your favorite photo from last weekend 📸"),
 ]
 XMAS_PHOTOS = [
-    "Is the arbolito up yet? Show us — Lucy wants to see the best one 🎄",
-    "Festive Zoom outfit check! Show us your most Christmas-y look 🧦",
-    "Show us your desk decorations! Who's the most festive recruiter? 🖥️",
-    "Show us your Christmas mug (o el mate con gorrito navideño) ☕",
-    "Baking anything for the holidays? Show us, Lucy needs to see it 🍪",
+    ("photo", "Is the arbolito up yet? Show us — Lucy wants to see the best one 🎄"),
+    ("photo", "Festive Zoom outfit check! Show us your most Christmas-y look 🧦"),
+    ("photo", "Show us your desk decorations! Who's the most festive recruiter? 🖥️"),
+    ("photo", "Show us your Christmas mug (o el mate con gorrito navideño) ☕"),
+    ("photo", "Baking anything for the holidays? Show us, Lucy needs to see it 🍪"),
 ]
 NY_PHOTOS = [
-    "Where are you spending New Year's? Playa, campo o casa — show us 🎆",
-    "Show us your favorite photo from this year 📸",
+    ("photo", "Where are you spending New Year's? Playa, campo o casa — show us 🎆"),
+    ("photo", "Show us your favorite photo from this year 📸"),
 ]
 
 
-def photo_of_the_week(D: dt.date) -> str:
+def photo_of_the_week(D: dt.date) -> tuple:
     if HOLIDAY_FROM <= D <= HOLIDAY_TO:
         ny = (D.month, D.day) >= (12, 26) or D.month == 1
         pool, d0 = (NY_PHOTOS, dt.date(HOLIDAY_FROM.year, 12, 26)) if ny else (XMAS_PHOTOS, HOLIDAY_FROM)
@@ -976,8 +982,11 @@ ICE_XMAS_POLL = ("¿Qué no puede faltar en Navidad?",
 
 def icebreaker(D: dt.date):
     """(text, [shortcodes to add as reactions]) for day D."""
-    if D.weekday() == PHOTO_DAY:                # Megan 12/3: once a week
-        return f"{TAG} 📸 *Foto de la semana:* {photo_of_the_week(D)} ¡Fotos en el hilo! 👇", []
+    if D.weekday() == PHOTO_DAY:                # Megan 12/3: the weekly engagement post
+        kind, text = photo_of_the_week(D)
+        if kind == "photo":
+            return f"{TAG} 📸 *Foto de la semana:* {text} ¡Fotos en el hilo! 👇", []
+        return f"{TAG} 💬 *Pregunta de la semana:* {text} ¡Cuenten en el hilo! 👇", []
     wd = workday_number(D)
     if wd % 2 == 0:
         q = wellness_line(D, ICE_QUESTIONS, seed="ice-q", k=wd // 2)
@@ -1319,7 +1328,7 @@ MARK = {"wellness": "take a break|tomate un break|take 5|break time",
         "morning": "Friendly reminder|Don't forget to record|Record every interview|no se olviden de grabar",
         "recording": "Friendly reminder|Don't forget to record|Record every interview",
         "evening": "qualified retention in the green|showed up retention —",
-        "icebreaker": "Pregunta del día|Encuesta del día|Foto de la semana",
+        "icebreaker": "Pregunta del día|Encuesta del día|Foto de la semana|Pregunta de la semana",
         "holiday": "|".join(_mark_words(l.format(year=HOLIDAY_TO.year)) for l in HOLIDAY_XMAS + HOLIDAY_NY)}
 
 

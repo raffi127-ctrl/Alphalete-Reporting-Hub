@@ -545,11 +545,11 @@ class ShoutoutsTest(unittest.TestCase):
         days = [dt.date(2027, 2, 1) + dt.timedelta(days=i) for i in range(42)]
         days = [d for d in days if d.weekday() < 5]
         posts = [r.icebreaker(d) for d in days]
-        kinds = ["poll" if e else "photo" if "Foto de la semana" in t else "q" for t, e in posts]
+        kinds = ["poll" if e else "photo" if "de la semana" in t else "q" for t, e in posts]
         self.assertTrue(all(a != b for a, b in zip(kinds, kinds[1:])))   # never twice in a row
         self.assertEqual([d.weekday() for d, k in zip(days, kinds) if k == "photo"],
                          [2] * (len(days) // 5))                            # Megan 12/3: photo once a week, Wednesdays
-        for pool, seed in ((r.ICE_QUESTIONS, "ice-q"), (r.ICE_POLLS, "ice-p"), (r.ICE_PHOTOS, "ice-ph")):
+        for pool, seed in ((r.ICE_QUESTIONS, "ice-q"), (r.ICE_POLLS, "ice-p")):
             n = len(pool)
             for rnd in range(3):                                          # each round: every item once
                 got = [r.wellness_line(None, pool, seed=seed, k=rnd * n + i) for i in range(n)]
@@ -618,11 +618,15 @@ class PhotoOfTheWeekTest(unittest.TestCase):
         from automations.recruiter_shoutouts import run as r
         weds = [_dt.date(2026, 12, 9), _dt.date(2026, 12, 16), _dt.date(2026, 12, 23), _dt.date(2026, 12, 30)]
         got = [r.photo_of_the_week(d) for d in weds]
-        self.assertTrue(got[0].startswith("Is the arbolito up yet?"))
+        self.assertTrue(got[0][1].startswith("Is the arbolito up yet?"))
         self.assertEqual(got[:3], r.XMAS_PHOTOS[:3])
         self.assertEqual(got[3], r.NY_PHOTOS[0])
         after = [r.photo_of_the_week(_dt.date(2027, 1, 6) + _dt.timedelta(weeks=i)) for i in range(len(r.ICE_PHOTOS))]
-        self.assertEqual(after, r.ICE_PHOTOS)              # pets, coffee, plants first, every one before a repeat
+        self.assertEqual(after, r.ICE_PHOTOS)              # pets, coffee, lunch, plants first, every one before a repeat
+        asks = [r.icebreaker(_dt.date(2027, 1, 6) + _dt.timedelta(weeks=i))[0] for i in range(len(r.ICE_PHOTOS))]
+        self.assertTrue(any("*Pregunta de la semana:* Any weekend plans?" in a for a in asks))
+        self.assertTrue(any("Favorite song right now? Lucy needs to add it to her playlist" in a for a in asks))
+        self.assertTrue(any("Favorite book?" in a for a in asks))
         self.assertFalse([l for l in r.HOLIDAY_XMAS + r.HOLIDAY_NY if "show us" in l.lower()])   # once a week only
 
 
