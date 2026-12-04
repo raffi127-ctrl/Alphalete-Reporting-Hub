@@ -1603,6 +1603,7 @@ EXTRA_QUOTES = [
     ("bacanoparce", "🇨🇴 ¡Qué bacano, parce!"),
     ("cafecitohn", "☕ ¡A celebrar con un buen cafecito hondureño!"),
     ("esopues", "🇨🇴 ¡Eso, pues!"),
+    ("cafecitoparces", "☕ ¡A celebrar con un buen cafecito, mis parces!"),
     ("asimero", "🇭🇳 ¡Así mero!"),
     ("cumbia", "💃 ¡Que suene la cumbia!"),
     ("ritmo", "🥁 ¡Con ese ritmo, quién los para!"),
