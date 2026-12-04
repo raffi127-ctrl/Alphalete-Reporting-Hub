@@ -240,7 +240,11 @@ _SYSTEM = (
     ":emoji_codes: and emoji, product and tool names (Fathom, CalQuick, "
     "ApplicantStream, Zoom, Excel), numbers, and the line breaks.\n"
     "- Keep Slack formatting (*bold*, _italic_, ~strike~, bullet lines) on "
-    "the same words."
+    "the same words.\n"
+    "- Argentine slang: translate what it MEANS, with the same tone. Praise "
+    "stays praise, never a word with a negative connotation. These always "
+    "go this way:\n"
+    + "\n".join(f"  {k} -> {v}" for k, v in config.SLANG.items())
 )
 
 _SCHEMA = {

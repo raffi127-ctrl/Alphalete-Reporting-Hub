@@ -31,6 +31,14 @@ LUCY_USER_ID = "U0BCG8F9B5Z"
 # it and old threads stop being recognised.
 REPLY_HEADER = ":flag-us: *In English:*"
 
+# --- Argentine slang ----------------------------------------------------------
+# Words Claude tends to translate literally with the wrong tone. Each one is
+# sent to Claude as "word -> how to say it in English". To add one: a new line,
+# lowercase. (Eve 12/4: "qué cancher" came out as "cocky", which sounds negative.)
+SLANG: dict[str, str] = {
+    "qué cancheer / qué cancher / cancher / canchero (any number of e's)": "cool! / so cool! (praise, never 'cocky')",
+}
+
 # --- What Lucy leaves alone ---------------------------------------------------
 # A post that is ONE of these words and nothing else (tags, emoji and
 # punctuation don't count) gets no reply — Megan 2026-12-02: "skip one-word
