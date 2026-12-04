@@ -294,7 +294,16 @@ def audit_on(key: str) -> bool:
 # the channel instead of the group DM). Criteria: appearance_rules.md + the
 # pictures in appearance_refs/ (Camila + Perla). On for the offices below
 # (a set of office keys or "all").
-APPEARANCE_OFFICES: object = {"rafael", "rafael_f3"}   # Eve 12/2: Raf first (funnel 2 no longer exists, Camila 12/2)
+# Eve 12/2: Raf first (funnel 2 no longer exists, Camila 12/2). Camila 12/4:
+# every office on her coverage list (lista-oficinas 12/4, 34 offices; Oren
+# Shezaf not wired yet). The last five are appearance-only (_APPEARANCE_ONLY).
+APPEARANCE_OFFICES: object = {
+    "rafael", "rafael_f3", "algemar", "atef", "carlos", "cody", "colten",
+    "cyrus", "drew", "eveliz", "frank", "george", "hasan", "isaiah", "jairo",
+    "jamis", "jose", "joshua", "khalil", "maxamad", "miguel", "nii", "omar",
+    "rashad", "roshan", "ryan", "samuel", "vincent",
+    "blue", "ellen", "jc", "joe_logan", "nicolas",
+}
 APPEARANCE_CHANNEL = "C0CNU2L4H98"   # #interviewers-compliance
 # Tagged ONCE, on the message that opens each office's thread -- never on the
 # warnings inside it (Eve 12/2).
@@ -971,6 +980,36 @@ OFFICES += [
         **_SCORECARD_TABS.get(key, {}),
     }
     for key, owner, book, tab, oid, company, src, live, rx in _MORE
+]
+
+# Offices that get ONLY the interviewer professional-look check (Camila 12/4:
+# "every office in our list"): no Indeed photo threads, no live channel, so
+# `live` stays False and every nightly ad-photo pass skips them. Their 1st
+# rounds thread in their recruiting room is read the same way (title wording
+# seen 12/4). Oren Shezaf is on Camila's list but has no ARS tab and no
+# recruiting room we know of -> not here yet.
+_APPEARANCE_ONLY = [
+    ("blue", "Blue Mendoza", ARS_A_TO_C, "Blue Mendoza", "23773",
+     "C0BF3GWFJ73", r"imperial\s*marketing.*1st\s*rounds?"),
+    ("ellen", "Ellen Dent", ARS_D_TO_I, "Ellen Dent", "21597",
+     "C0BFQSP25T7", r"vanguard\W*management.*1st\s*rounds?"),
+    ("jc", "JC Pascual", ARS_J_TO_L, "JC Pascual", "22976",
+     "C0AUG01KCN6", r"elevare\s*management.*first\s*rounds?"),
+    ("joe_logan", "Joseph Logan", ARS_J_TO_L, "Joseph Logan", "23376",
+     "C0AT40DEA3G", r"logan\s*legacy\s*group.*1st\s*rounds?"),
+    ("nicolas", "Nicolas Lujan", ARS_M_TO_Q, "Nicolás Luján", "",
+     "C0C2W413YJ3", r"summit\s*promotions.*1st\s*rounds?"),
+]
+OFFICES += [
+    {
+        "key": key, "owner": owner, "tz": "America/Chicago", "live": False,
+        "appearance_only": True,
+        "sheet_id": book, "source_channel": src, "live_channel": None,
+        "paused_before": "",
+        "sources": [{"office_id": oid, "stream": owner, "label": owner,
+                     "tab": tab, "thread_re": re.compile(rx, re.I)}],
+    }
+    for key, owner, book, tab, oid, src, rx in _APPEARANCE_ONLY
 ]
 
 def office(key: str) -> dict:

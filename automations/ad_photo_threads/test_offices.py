@@ -40,9 +40,11 @@ class OfficesTest(unittest.TestCase):
         self.assertIs(raf["sources"], config.SOURCES)
 
     def test_every_office_has_its_own_channels(self):
-        live = [o["live_channel"] for o in config.OFFICES]
+        # Appearance-only offices (Camila 12/4) have no photos channel at all.
+        offices = [o for o in config.OFFICES if not o.get("appearance_only")]
+        live = [o["live_channel"] for o in offices]
         self.assertEqual(len(live), len(set(live)))
-        for o in config.OFFICES:
+        for o in offices:
             self.assertNotEqual(o["live_channel"], o["source_channel"], o["key"])
 
     def test_use_points_the_globals_at_the_office(self):

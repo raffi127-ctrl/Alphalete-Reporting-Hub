@@ -741,7 +741,9 @@ def main(argv=None) -> int:
         from automations.ad_photo_threads import appearance
         failed = 0
         for o in config.OFFICES:
-            if not o.get("live") or not config.appearance_on(o["key"]):
+            # APPEARANCE_OFFICES alone decides (Camila 12/4): Miguel has no
+            # Indeed photo threads (`live` False) but gets the look check.
+            if not config.appearance_on(o["key"]):
                 continue
             try:
                 got = appearance.if_due(o, dt.datetime.now(ZoneInfo(config.office_zone(o))))
