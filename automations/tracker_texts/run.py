@@ -25,7 +25,9 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -49,6 +51,48 @@ def _sent_marker(tracker_id: str, day: dt.date) -> Path:
     is a duplicate to ~20 leaders, not a harmless re-run — so a completed send is
     recorded and never repeated the same day."""
     return cfg.OUTPUT_DIR / day.isoformat() / f"{tracker_id}.sent"
+
+
+# Carlos 2026-12-04: "in the morning pdf on the tracker no one is highlighted".
+# This run used to re-capture the board itself, and only the copy Lucy 3 posts
+# in the Country Trackers thread goes through the highlighter (his row yellow,
+# the org blue). Lucy 3 queues `text_tracker nds` the moment that post lands,
+# so the highlighted picture is already there: text THAT one, the same copy the
+# NDS Metrics thread gets (nds_metrics.tracker_copy). A fresh capture is only
+# the fallback, so a Slack hiccup never leaves the PDF without a tracker
+# (11/28: "This morning report is missing the tracker").
+HIGHLIGHTED_FROM_SLACK = ("nds",)
+SLACK_COPY_TRIES = 4
+SLACK_COPY_WAIT_S = 45
+
+
+def _highlighted_copy(tracker_id: str, day: dt.date, out_dir: Path, *,
+                      tries: int = SLACK_COPY_TRIES,
+                      wait_s: float = SLACK_COPY_WAIT_S,
+                      sleep=None) -> Optional[Path]:
+    """Today's highlighted board from the Country Trackers thread, copied into
+    this report's own dir, or None (not this tracker / not there yet)."""
+    if tracker_id not in HIGHLIGHTED_FROM_SLACK:
+        return None
+    sleep = sleep or time.sleep
+    from automations.nds_metrics import tracker_copy as TC
+    for i in range(tries):
+        try:
+            got = TC.fetch(day, log=lambda m: print("  " + m, flush=True))
+            dest = out_dir / ("%s_highlighted.png" % tracker_id)
+            shutil.copyfile(got, dest)
+            print("  using the highlighted copy from the Country Trackers thread",
+                  flush=True)
+            return dest
+        except Exception as e:  # noqa: BLE001 -- not posted yet / Slack hiccup
+            last = i == tries - 1
+            print("  highlighted copy not ready (%s: %s)%s" % (
+                type(e).__name__, str(e)[:160],
+                " -- capturing the board instead (NOT highlighted)" if last
+                else " -- retrying in %ds" % wait_s), flush=True)
+            if not last:
+                sleep(wait_s)
+    return None
 
 
 def send_tracker(tracker_id: str, *, day: Optional[dt.date] = None,
@@ -91,23 +135,28 @@ def send_tracker(tracker_id: str, *, day: Optional[dt.date] = None,
         result["skipped"] = "already texted %s" % marker.read_text().strip()[:40]
         return result
 
-    # A stray human Chrome on Lucy 2 breaks the patchright capture, exactly as it
-    # does for the other browser reports — close it first (best-effort).
-    try:
-        from automations.day_orchestrator import chrome_guard
-        chrome_guard.close_stray_chrome()
-    except Exception:  # noqa: BLE001 — a guard must never sink the run
-        pass
-
-    # Capture the SAME board tableau_screenshots posts (same view, same crop), into
-    # this report's own output dir so it can't collide with the mini's image cache.
     out_dir = cfg.OUTPUT_DIR / day.isoformat()
     out_dir.mkdir(parents=True, exist_ok=True)
-    from automations.tableau_screenshots import capture as cap
-    from automations.shared.tableau_patchright import tableau_session
-    with tableau_session(headless=headless, allow_form_login=False,
-                         verbose=True) as page:
-        png = cap.capture_page(page, spec, out_dir, verbose=True)
+    png = _highlighted_copy(tracker_id, day, out_dir)
+    if png is not None:
+        result["source"] = "highlighted copy from the Country Trackers thread"
+    else:
+        result["source"] = "fresh capture (NOT highlighted)"
+        # A stray human Chrome on Lucy 2 breaks the patchright capture, exactly as it
+        # does for the other browser reports — close it first (best-effort).
+        try:
+            from automations.day_orchestrator import chrome_guard
+            chrome_guard.close_stray_chrome()
+        except Exception:  # noqa: BLE001 — a guard must never sink the run
+            pass
+
+        # Capture the SAME board tableau_screenshots posts (same view, same crop), into
+        # this report's own output dir so it can't collide with the mini's image cache.
+        from automations.tableau_screenshots import capture as cap
+        from automations.shared.tableau_patchright import tableau_session
+        with tableau_session(headless=headless, allow_form_login=False,
+                             verbose=True) as page:
+            png = cap.capture_page(page, spec, out_dir, verbose=True)
     result["image"] = str(png)
 
     text = cfg.caption(spec, day)
@@ -136,6 +185,8 @@ def _describe(res: dict) -> str:
     lines.append("  %s: %s" % (res.get("tracker"), res.get("text")))
     if res.get("image"):
         lines.append("    image : %s" % res["image"])
+    if res.get("source"):
+        lines.append("    source: %s" % res["source"])
     for s in res.get("sent", []):
         lines.append("    %s %s  (chat %s, %s participants, name=%r)" % (
             verb, s.get("group"), s.get("chat_id"), s.get("participants"),
