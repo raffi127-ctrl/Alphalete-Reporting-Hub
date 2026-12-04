@@ -85,7 +85,7 @@ def icd_grid(svc):
     v = svc.values().get(spreadsheetId=PNL, range="'%s'!I1:J400" % ICD_TAB).execute().get("values", [])
     last = max((i for i, r in enumerate(v) if r and str(r[0]).strip()), default=0) + 1
     top = svc.values().get(spreadsheetId=PNL, range="'%s'!K1:K2" % ICD_TAB).execute().get("values", [])
-    week = top[0][0] if top and top[0] else ""
+    week = str(top[0][0]).replace("\n", " · ") if top and top[0] else ""   # "P12 · wk 11/29"
     total = top[1][0] if len(top) > 1 and top[1] else ""
     last_col = col(10 + ICD_WEEKS - 1)          # I=8, J=9, K=10 … (col() is 0-based)
     return "I1:%s%d" % (last_col, last), week, total
@@ -120,7 +120,8 @@ def run(*, overview: bool, icd: str, dry: bool, out_dir: Optional[Path] = None) 
         log("overview: %s -> %s" % (png, _dm(png, "Your overview · %s" % today.strftime("%a %b %-d"), dry)))
     if icd != "off":
         rng, week, total = icd_grid(svc)
-        key = "%s|%s" % (week, total)
+        # key on the week date only ("wk 11/29"), so adding the "P12" label (12/4) didn't look like a new week
+        key = "%s|%s" % ("wk " + week.split("wk ")[-1] if "wk " in week else week, total)
         if icd == "force" or key != st.get("icd_key"):
             png = export_png(gids[ICD_TAB], rng, out_dir / ("override-by-icd-%s.png" % today.isoformat()))
             log("override by icd (%s, %s): %s -> %s" % (week, total, png, _dm(png, "Override by ICD updated · newest %s = %s" % (week, total), dry)))
