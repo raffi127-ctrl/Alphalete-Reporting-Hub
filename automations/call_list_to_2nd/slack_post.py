@@ -237,6 +237,10 @@ def main(argv=None) -> int:
                     help=f"the picture of {rep.PRODUCTION_TAB!r} (default: the SANDBOX's)")
     ap.add_argument("--png-only", action="store_true", help="just build the picture, no Slack")
     ap.add_argument("--post", action="store_true", help="actually post (default: dry-run)")
+    ap.add_argument("--date", default=None,
+                    help="YYYY-MM-DD: post into THAT day's thread, to redo a past day's "
+                         "post (run `call_list_to_2nd.run --production --at "
+                         "'YYYY-MM-DD 15:20'` first). Default: today")
     args = ap.parse_args(argv)
     tab = rep.PRODUCTION_TAB if args.production else rep.SANDBOX_TAB
 
@@ -250,11 +254,23 @@ def main(argv=None) -> int:
     if args.png_only:
         return 0
 
-    today = dt.datetime.now(dt.timezone.utc).astimezone(rep.CT).date()
+    today = (dt.date.fromisoformat(args.date) if args.date
+             else dt.datetime.now(dt.timezone.utc).astimezone(rep.CT).date())
     dry = not args.post
     print(f"{'DRY-RUN (no post)' if dry else 'POSTING'} to {CHANNEL_ID}, today's '{TITLE}' thread")
     from automations.first_to_second_below_mark.slack_post import ensure_thread
-    head = ensure_thread(TITLE, today, THREAD_LINES, dry=dry, channel_id=CHANNEL_ID)
+    if args.date and not dry:
+        # a past day's thread must already exist: never open a new, back-dated one
+        from automations.shared import slack_metrics_post as smp
+        try:
+            head = {"thread_ts": smp.find_named_thread_ts(smp._client(), TITLE, today,
+                                                          channel_id=CHANNEL_ID),
+                    "existed": True}
+        except smp.SlackPostError as exc:
+            print(f"  FAILED - {exc}")
+            return 1
+    else:
+        head = ensure_thread(TITLE, today, THREAD_LINES, dry=dry, channel_id=CHANNEL_ID)
     print(f"  thread: {head}")
     if dry:
         return 0

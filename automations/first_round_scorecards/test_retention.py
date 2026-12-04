@@ -42,5 +42,23 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(grid[3][5], 0.58)
 
 
+    def test_ars_report_weeks_only_complete_weeks_after_the_tab(self):
+        from unittest import mock
+        from automations.call_list_to_2nd import run as cl
+        mk = lambda b, s: cl.SecondRounds(booked=b, showed=s)          # noqa: E731
+        logs = {"A": {dt.date(2026, 10, 27): mk(5, 3),      # week of 10/25: the tab has it
+                      dt.date(2026, 11, 2): mk(10, 6),      # week of 11/1
+                      dt.date(2026, 11, 3): mk(4, 2),
+                      dt.date(2026, 12, 1): mk(9, 9)},      # this week: not over
+                "B": {dt.date(2026, 11, 9): mk(8, 4)}}
+        with mock.patch("automations.first_to_second_below_mark.ars_reports._index",
+                        return_value={"a": ("bk", "A"), "b": ("bk", "B"), "g": ("bk", "GC")}),              mock.patch.object(cl, "read_second_rounds", return_value=(logs, [])) as rd:
+            got = retention.ars_report_weeks(dt.date(2026, 10, 25), dt.date(2026, 12, 4),
+                                             logfn=lambda m: None)
+        self.assertEqual(rd.call_args[0][0], ["A", "B"])
+        self.assertEqual([(w["week"], w["booked"], w["showed"]) for w in got],
+                         [(dt.date(2026, 11, 8), 8, 4), (dt.date(2026, 11, 1), 14, 8)])
+
+
 if __name__ == "__main__":
     unittest.main()

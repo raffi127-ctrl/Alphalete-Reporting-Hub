@@ -22,6 +22,15 @@ Two quirks of that tab, read as they are (it's not ours to fix):
 The block for a week appears the Monday after it closes, so the week being
 graded now has no retention yet.
 
+AFTER THE TAB STOPPED (Eve, 2026-12-04): nobody added a box after the week of
+10/25 (the team moved to Camila's web) and this tab sat on Oct 25 for five
+weeks. Every COMPLETE week after the tab's newest box now comes from the
+'2ND RD SHOWED RETENTION' block of each owner's ARS REPORT tab (the same
+blocks Call List to 2nd Round and the Interviewers Retention mail read), summed
+over every owner tab. Checked on the weeks both have: within ~3% of the tab.
+Weeks the tab has keep the tab's numbers, so the before/after audit numbers
+don't move.
+
     python -m automations.first_round_scorecards.retention                  # print only
     python -m automations.first_round_scorecards.retention --write --sheet <copy id>
 """
@@ -102,6 +111,27 @@ def parse(values: List[List[str]], near: dt.date) -> List[Dict]:
     return [w for w in weeks if w["booked"]]
 
 
+def ars_report_weeks(after: Optional[dt.date], today: dt.date, logfn=print) -> List[Dict]:
+    """[{week, booked, showed}] for every week that starts after `after` and
+    has ENDED before `today`, summed over every owner tab's 2nd-round block."""
+    from automations.call_list_to_2nd import run as cl
+    from automations.first_to_second_below_mark import ars_reports as ars
+    owners = sorted({tab.strip() for _book, tab in ars._index(logfn=logfn).values()}
+                    - {"Ad Groups", "GC", ""})
+    logs, _notes = cl.read_second_rounds(owners, today, logfn=logfn)
+    weeks: Dict[dt.date, Dict] = {}
+    for days in logs.values():
+        for d, sr in days.items():
+            sun = d - dt.timedelta(days=(d.weekday() + 1) % 7)
+            if (after and sun <= after) or sun + dt.timedelta(days=7) > today:
+                continue
+            w = weeks.setdefault(sun, {"week": sun, "booked": 0.0, "showed": 0.0})
+            w["booked"] += sr.booked
+            w["showed"] += sr.showed
+    return sorted((w for w in weeks.values() if w["booked"]),
+                  key=lambda w: w["week"], reverse=True)
+
+
 def rows(ret: List[Dict], scores: Dict[dt.date, Dict[str, Dict]], last: int = WEEKS) -> List[Dict]:
     """Newest first: {week, audits, score, booked, showed, pct, change}.
     The board's weeks are keyed by Monday; a retention week starts the Sunday before."""
@@ -130,7 +160,8 @@ def values(lines: List[Dict]) -> List[List]:
     out = [["2nd Round Retention vs 1st Round Scores — did the audits help?"],
            [f"Retention = 2nd rounds showed ÷ booked, whole team. Before audits: {fmt(before)} · "
             f"Since audits (from the week of Sep 27): {fmt(after)}. A week shows up here the "
-            "Monday after it ends. Source: ARS Management 2.0 → Interviewers Retention (Interviewer)."],
+            "Monday after it ends. Source: ARS Management 2.0 → Interviewers Retention (Interviewer) "
+            "up to the week of Oct 25; after that, each office's ARS REPORT (2nd round block)."],
            ["Week (Sun–Sat)", "Audits?", "Team 1st round score", "2nd rds booked",
             "2nd rds showed", "2nd rd retention", "vs week before"]]
     for x in lines:
@@ -255,7 +286,10 @@ def update(sheet_id: str = board.BOARD_SHEET_ID, write_sheet: bool = True,
     svc = board._sheets()
     got = svc.spreadsheets().values().get(spreadsheetId=ARS_SHEET,
                                           range=f"'{ARS_TAB}'!A1:Z").execute()
-    lines = rows(parse(got.get("values", []), today), board.read_weeks(svc, sheet_id, today))
+    ret = parse(got.get("values", []), today)
+    newest = max((w["week"] for w in ret), default=None)
+    ret = ars_report_weeks(newest, today) + ret
+    lines = rows(ret, board.read_weeks(svc, sheet_id, today))
     grid = values(lines)
     for line in grid:
         print("  ".join(str(v) for v in line))
