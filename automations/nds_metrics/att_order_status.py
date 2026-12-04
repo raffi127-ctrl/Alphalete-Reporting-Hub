@@ -856,7 +856,7 @@ def _private_fedex(p, headless: bool, log=print):
     return b, c, c.new_page()
 
 
-def fedex_test(numbers: Sequence[str], *, headless: bool = True, log=print) -> int:
+def fedex_test(numbers: Sequence[str], *, headless: bool = True, fresh_each: bool = False, log=print) -> int:
     """READ-ONLY: read FedEx numbers in a fresh private window, 20 s apart,
     and print what FedEx says -- to tell a wall from a real "no record"."""
     from patchright.sync_api import sync_playwright
@@ -867,13 +867,20 @@ def fedex_test(numbers: Sequence[str], *, headless: bool = True, log=print) -> i
             for i, n in enumerate(numbers):
                 if i:
                     page.wait_for_timeout(20_000)
+                    if fresh_each:
+                        # the only real reading on 12/4 was the FIRST number of
+                        # a brand-new window -- so: a new window per number
+                        c.close()
+                        c = b.new_context(viewport={"width": 1400, "height": 1000})
+                        page = c.new_page()
                 r = fedex_status(page, n, log=log)
                 real = bool(r) and "no record at fedex" not in r.lower()
                 got += real
                 log("  %s  %s" % ("✓" if real else "✗", r or "FedEx %s: (blank page)" % n))
         finally:
             b.close()
-    log("[fedex] private window: %d of %d number(s) gave a real reading" % (got, len(numbers)))
+    log("[fedex] private window%s: %d of %d number(s) gave a real reading"
+        % (" (new one per number)" if fresh_each else "", got, len(numbers)))
     return 0
 
 
@@ -1185,9 +1192,10 @@ def main(argv=None) -> int:
     ap.add_argument("--today", default=None, help="YYYY-MM-DD (default: today)")
     ap.add_argument("--fedex", nargs="+", default=None, metavar="NUMBER",
                     help="READ-ONLY: just read these FedEx numbers in a private window and print what FedEx says")
+    ap.add_argument("--fresh-each", action="store_true", help="with --fedex: a new private window per number")
     a = ap.parse_args(argv)
     if a.fedex:
-        rc = fedex_test(a.fedex, headless=not a.headed)
+        rc = fedex_test(a.fedex, headless=not a.headed, fresh_each=a.fresh_each)
         print("=== done ===", flush=True)
         return rc
     today = dt.datetime.strptime(a.today, "%Y-%m-%d").date() if a.today else dt.date.today()
