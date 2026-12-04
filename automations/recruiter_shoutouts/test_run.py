@@ -348,14 +348,24 @@ class ShoutoutsTest(unittest.TestCase):
             rows = rows + [row("Amy", "12/1/2026", "Qualify")]            # Amy gets to 10 first
             r.run_live("C", now.replace(minute=30), {"rows": rows})
             text = cl.return_value.chat_postMessage.call_args.kwargs["text"]
-            self.assertIn("🏆 *Amy* hit 10 qualified first and wins the race! 👑", text)
+            wins = [l.format(who="Amy", goal="10 qualified") for l in r.WIN_LINES]
+            self.assertTrue(any(f"🏆 {w}" in text for w in wins))
+            self.assertTrue(any(f"*Leny*, {n}" in text for n in r._keep_going("tomorrow")))   # the one who didn't win
             self.assertNotIn("*Amy*: 10 qualified", text)                  # winner line replaces it
             cl.reset_mock()
             rows = rows + [row("Leny", "12/1/2026", "Qualify")]           # Leny's 10 = a normal milestone
             r.run_live("C", now.replace(minute=45), {"rows": rows})
             text = cl.return_value.chat_postMessage.call_args.kwargs["text"]
-            self.assertNotIn("wins the race", text)
+            self.assertFalse([w for w in r.WIN_LINES if w.format(who="Leny", goal="10 qualified") in text])
             self.assertIn("Leny", text)
+
+    def test_race_pools_have_15_and_roll_without_repeats(self):
+        D = dt.date(2026, 12, 1)
+        for pool in (r.WIN_LINES, r.RACE_ASKS, r.TIE_LINES, r._keep_going("tomorrow"), r._keep_going("next week")):
+            self.assertEqual(len(pool), 15)
+            self.assertEqual(len({r.wellness_line(D, pool, seed="t", k=i) for i in range(15)}), 15)   # a round = all 15, no repeat
+        self.assertFalse([l for l in r.WIN_LINES + r.TIE_LINES if "ganadora" in l.lower()])
+        self.assertIn("the week isn't over yet 👀", r._keep_going("next week"))
 
     def test_race_helper_tie_and_single_racer(self):
         D = dt.date(2026, 12, 1)
@@ -365,7 +375,8 @@ class ShoutoutsTest(unittest.TestCase):
         lines, keys, _ = r.races("q", {10: [("a", "Amy"), ("b", "Bea"), ("c", "Cy")]}, {}, set(), D, g, g)
         self.assertIn("are all 1 away from 10 qualified", lines[0])
         lines, more, won = r.races("q", {}, {10: [("a", "Amy"), ("b", "Bea")]}, keys, D, g, g)
-        self.assertIn("¡empate!", lines[0])
+        self.assertTrue(any(x.format(names="*Amy* y *Bea*", goal="10 qualified", n=2) in lines[0]
+                            for x in r.TIE_LINES))
         self.assertEqual(won, {(10, "a"), (10, "b")})
         self.assertEqual(r.races("q", {}, {10: [("c", "Cy")]}, keys | more, D, g, g)[0], [])   # race already won
 

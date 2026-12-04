@@ -521,17 +521,102 @@ def last_week_bonus_line(rows, D: dt.date, team: list = None):
 # five-star of the day, a bonus mark. Close = ONE away. A race is called once
 # (each person once per goal per day -- per week for bonus marks); the first
 # racer to get there wins it, and the winner line replaces their usual line.
-RACE_ASKS = ["Who's gonna win? 👀", "¿Quién llega primero? 👀", "Place your bets 🍿",
-             "Who's getting there first? 🔥"]
+# Megan 12/3: "we're using 'wins the race' a lot", then "like 15 variations
+# that we roll through so it's not always the same thing over and over".
+# Each pool rolls like the wellness lines: no repeats until all 15 went out,
+# a new mixed order after that, and each workday starts further along.
+# No gendered words (Lucy can't know who's who): "crack", never "ganadora".
+WIN_LINES = [
+    "*{who}* got to {goal} first — ¡ganó! 👑",
+    "*{who}* takes it! First to {goal} 🥇",
+    "And the winner is… *{who}*! First to {goal} 🎉",
+    "*{who}* crossed the line first — {goal} 💨",
+    "¡Primer puesto para *{who}*! First to {goal} 🥇",
+    "Photo finish? Nope — *{who}* got to {goal} first 📸",
+    "*{who}* said \"permiso\" and got to {goal} first 😎",
+    "Gold medal goes to *{who}*: first to {goal} 🏅",
+    "*{who}* didn't even lag on Zoom — first to {goal} ⚡",
+    "¡Qué crack! *{who}* got to {goal} first 🎊",
+    "*{who}* wins this round — first to {goal} 🔔",
+    "Checkered flag for *{who}*: first to {goal} 🏎️",
+    "*{who}* left everyone on mute — first to {goal} 🔇",
+    "Speed run! *{who}* got to {goal} first 🏃",
+    "*{who}* came, saw, and got to {goal} first 😌",
+]
+RACE_ASKS = [
+    "Who's gonna win? 👀",
+    "¿Quién llega primero? 👀",
+    "Place your bets 🍿",
+    "Who's getting there first? 🔥",
+    "¿Quién se lo lleva? 🏆",
+    "Popcorn ready 🍿 who takes it?",
+    "May the best interviewer win — who's it gonna be? 😎",
+    "Who wants it more? 💪",
+    "Hagan sus apuestas 🎲",
+    "Lucy's on the edge of her seat 😬 who gets there?",
+    "Ready, set… who's first? 🚦",
+    "It's a race! Who crosses first? 🏃",
+    "¿Quién gana? Lucy is watching 👀",
+    "This is getting good 😏 who's first?",
+    "The next Zoom could decide it 🎥 who's first?",
+]
+TIE_LINES = [
+    "{names} hit {goal} at the same time — ¡empate! Lucy loves {n} winners 💜",
+    "Tie! {names} got to {goal} together — Lucy loves {n} winners 💜",
+    "¡Empate! {names} got to {goal} at once — {n} winners, {n}x the fun 🎉",
+    "{names} crossed the line together at {goal} — Lucy loves {n} winners 💜",
+    "Photo finish! {names} hit {goal} together 📸 Lucy can't pick, so everybody wins 💜",
+    "{names}: same Zoom, same time, {goal} 🎥 ¡empate!",
+    "Nobody blinked — {names} hit {goal} together 👀 ¡empate!",
+    "{names} share the podium at {goal} 🥇",
+    "It's a tie at {goal}! {names} — Lucy loves {n} winners 💜",
+    "{names} tied at {goal} — ¡qué parejo! ⚖️",
+    "Same finish line, {n} winners: {names} at {goal} 🎉",
+    "{names} hit {goal} at the exact same time — Lucy loves {n} winners 💜",
+    "Split decision! {names} tie at {goal} ⚖️",
+    "{names} got to {goal} together — teamwork makes the dream work 🙌",
+    "Can't choose, won't choose: {names} hit {goal} together — Lucy loves {n} winners 💜",
+]
+
+
+# Megan 12/3: the ones who didn't win get a nudge on the same line --
+# "there's still time or there's tomorrow". later = "tomorrow" / "next week".
+def _keep_going(later: str) -> list:
+    period = "week" if "week" in later else "day"
+    return [
+        "there's still time 💪",
+        f"there's always {later} 😉",
+        "¡todavía hay tiempo! ⏳",
+        "your turn is coming 🔜",
+        f"the {period} isn't over yet 👀",
+        "next one's yours 😉",
+        "¡a la próxima! 💪",
+        "Lucy's still betting on you 🍀",
+        f"rematch {later}? 😏",
+        "keep those Zooms rolling 🎥",
+        "so close — you've got this 🙌",
+        "¡a no aflojar! 💪",
+        "the comeback starts now 🚀",
+        f"{later}'s yours ☀️",
+        "almost! keep going 🔥",
+    ]
+
+
+def _rolled(pool: list, D: dt.date, seed: str, used: int) -> str:
+    """The next line of `pool` -- no repeats until all went out (see
+    wellness_line); each workday starts 4 further along, `used` counts the
+    race lines already out today/this week."""
+    return wellness_line(D, pool, seed=seed, k=workday_number(D) * 4 + used)
 
 
 def races(kind: str, racers: dict, reached: dict, seen: set, D: dt.date,
           call_goal, win_goal, away: str = "1 away from", call_emoji: str = "🏁",
-          win_emoji: str = "🏆"):
+          win_emoji: str = "🏆", later: str = "tomorrow"):
     """racers {goal: [(key, name)]} = one away NOW; reached {goal: [(key, name)]}
     = got there in THIS pass; seen = keys remembered. Returns (lines, new keys,
     winners {(goal, key)}). `kind` has no '|' (it goes inside the keys)."""
     lines, keys, winners = [], set(), set()
+    used = lambda: sum(1 for x in seen | keys if x.startswith(("racegrp|", "racewon|")))
     for g in sorted(x for x in seen if x.startswith(f"racegrp|{kind}|")):
         if f"racewon|{g}" in seen:
             continue
@@ -543,10 +628,18 @@ def races(kind: str, racers: dict, reached: dict, seen: set, D: dt.date,
         keys.add(f"racewon|{g}")
         winners |= {(goal, k) for _, k in won}
         if len(won) == 1:
-            lines.append(f"{win_emoji} *{won[0][0]}* hit {win_goal(goal)} first and wins the race! 👑")
+            line = f"{win_emoji} " + _rolled(WIN_LINES, D, "race-win", used()).format(
+                who=won[0][0], goal=win_goal(goal))
         else:
-            lines.append(f"🤝 {join_names([n for n, _ in won])} hit {win_goal(goal)} "
-                         f"at the same time — ¡empate!")
+            line = "🤝 " + _rolled(TIE_LINES, D, "race-tie", used()).format(
+                names=join_names([n for n, _ in won]), goal=win_goal(goal), n=len(won))
+        # the rest of the race, by the name they had when it was called
+        names_now = {k: n for rs in racers.values() for k, n in rs}
+        rest = sorted(names_now[k] for k in members if k in names_now and (goal, k) not in winners)
+        if rest:
+            nudge = _rolled(_keep_going(later), D, "race-nudge", used())
+            line += f" {join_names(rest)}, {nudge}"
+        lines.append(line)
     for i, (goal, rs) in enumerate(sorted(racers.items(), reverse=True)):
         fresh = [k for k, _ in rs if f"race|{kind}|{goal}|{k}" not in seen]
         if len(rs) < 2 or len(fresh) < 2:
@@ -554,7 +647,7 @@ def races(kind: str, racers: dict, reached: dict, seen: set, D: dt.date,
         keys |= {f"race|{kind}|{goal}|{k}" for k, _ in rs}
         keys.add(f"racegrp|{kind}|{goal}|" + ",".join(sorted(k for k, _ in rs)))
         both = "both" if len(rs) == 2 else "all"
-        ask = RACE_ASKS[(D.toordinal() + i + len(seen)) % len(RACE_ASKS)]   # next line, next ask
+        ask = _rolled(RACE_ASKS, D, "race-ask", used())
         lines.append(f"{call_emoji} {join_names(sorted(n for _, n in rs))} are {both} {away} "
                      f"{call_goal(goal)} — {ask}")
     return lines, keys, winners
@@ -1724,7 +1817,8 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     wk = _week_key(D).replace("|", "")
     b_lines, b_keys, b_won = races(f"b{wk}", b_racers, b_reached, bseen, D,
                                    lambda t: f"the {t}% bonus mark this week", lambda t: f"the {t}% mark",
-                                   away="1 show away from", call_emoji="💸", win_emoji="🤑")
+                                   away="1 show away from", call_emoji="💸", win_emoji="🤑",
+                                   later="next week")
     seen |= q_keys | s_keys
     bseen |= b_keys
     for n, k in q_won:                         # the winner line replaces their milestone line
