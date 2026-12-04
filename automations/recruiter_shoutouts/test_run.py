@@ -228,16 +228,16 @@ class ShoutoutsTest(unittest.TestCase):
         rows += [self._r2("Cy", "11/30/2026", "Showed")] * 9 + [self._r2("Cy", "11/30/2026", "No Show")] * 1
         keys = r.bonus_keys(rows, D)
         msg = r.bonus_message(keys, D).splitlines()
-        self.assertIn(" *Bea* y *Cy* just hit 85% on 2nd round show-ups this week — bonus range! Keep it up through the end of the week", msg[0])
-        self.assertIn(" *Ana* just hit 65% on 2nd round show-ups this week — bonus range!", msg[1])
-        self.assertIn(" *Ana* is 1 show away from 75% on 2nd round show-ups this week (bonus range)", msg[2])
+        self.assertIn(" *Bea* y *Cy*: 85% of your candidates showed up to their 2nd round this week — bonus range! ", msg[0])
+        self.assertIn(" *Ana*: 65% of your candidates showed up to their 2nd round this week — bonus range!", msg[1])
+        self.assertIn(" *Ana*: 1 more candidate showing up to their 2nd round puts you at 75% this week — bonus range", msg[2])
         self.assertTrue(all(l.split(" ")[0] in r.MONEY for l in msg))      # money emojis on money (Megan 12/3)
         self.assertNotIn("$", "\n".join(msg))                  # never a dollar amount
         self.assertFalse([l for l in msg if "zone" in l or "earned" in l])   # midweek = on track only
         # Ana was on track for 75 earlier, slipped: the nudge still goes out, never "dropped"
         close = {k: v for k, v in keys.items() if k.startswith("close|")}
         nudge = r.bonus_message(close, D)
-        self.assertIn("*Ana* is 1 show away from 75% on 2nd round show-ups", nudge)
+        self.assertIn("*Ana*: 1 more candidate showing up to their 2nd round puts you at 75%", nudge)
         self.assertNotIn("drop", nudge.lower())
 
     def test_top_level_gets_a_joke_others_dont(self):
@@ -275,7 +275,7 @@ class ShoutoutsTest(unittest.TestCase):
             rows += [self._r2("Ana", "11/30/2026", "Showed")] * 2         # 16/21 = 76%
             r.run_live("C", now.replace(minute=15), {"rows": rows})
             text = cl.return_value.chat_postMessage.call_args.kwargs["text"]
-            self.assertIn("*Ana* just hit 75% on 2nd round show-ups this week", text)
+            self.assertIn("*Ana*: 75% of your candidates showed up to their 2nd round this week", text)
             cl.reset_mock()
             r.run_live("C", now.replace(minute=30), {"rows": rows})
             cl.return_value.chat_postMessage.assert_not_called()          # once a week

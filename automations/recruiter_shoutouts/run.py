@@ -448,6 +448,16 @@ def bonus_keys(rows, D: dt.date, team: list = None) -> dict:
 # Megan 12/3: the midweek line must not read like a guaranteed bonus --
 # "x just hit the 65% mark to qualify this week! Keep it up to maintain".
 SHOWUPS = "2nd round show-ups"
+# Megan 12/4: this team does the 1st rounds on Zoom; the 2nd round is in person
+# at an office in the States. A candidate only shows up if the 1st round was a
+# great interview, presented the right way -- that is what the bonus grades,
+# so the lines credit their 1st rounds for the show-ups.
+FLOW_CREDIT = [
+    "Those 1st rounds are landing 🎯",
+    "Great 1st rounds = candidates who show up 🎯",
+    "That's what a great 1st round does 🙌",
+    "Your candidates are making it to the office 🏢",
+]
 HOLD_TAILS = ["¡a mantenerlo!", "¡a sostenerlo!", "¡que no se escape!",
               "¡a cuidarlo!", "¡así se hace!"]
 # Megan 12/3: money / cash / bag emojis on everything about money, rotating.
@@ -510,8 +520,9 @@ def bonus_message(new: dict, D: dt.date, salt: int = 0):
         if ns:
             # Perla 12/4: "the 65% mark to qualify" read like QUALIFIED
             # retention -- the bonus is 2nd round show-ups, so every line says so.
-            head = (f"{MONEY[(D.toordinal() + salt + i) % len(MONEY)]} {join_names(ns)} just hit "
-                    f"{t}% on {SHOWUPS} this week — bonus range! ")
+            credit = FLOW_CREDIT[(D.toordinal() + salt + i) % len(FLOW_CREDIT)]
+            head = (f"{MONEY[(D.toordinal() + salt + i) % len(MONEY)]} {join_names(ns)}: {t}% of your "
+                    f"candidates showed up to their 2nd round this week — bonus range! {credit} ")
             if t in TOP_LEVELS:
                 pool = BIG_BONUS_JOKES if len(ns) > 1 and not joked else TOP_CHEERS
                 joked = joked or pool is BIG_BONUS_JOKES
@@ -523,11 +534,10 @@ def bonus_message(new: dict, D: dt.date, salt: int = 0):
     for t in sorted(set(BONUS_TIERS) | set(PROFITS_TIERS), reverse=True):
         ns = sorted(n for n, x in close.items() if x == t)   # always above their zone level
         if ns:
-            verb = "is" if len(ns) == 1 else "are"
             tail = CLOSE_TAILS[(D.toordinal() + salt + t) % len(CLOSE_TAILS)]
             money = MONEY[(D.toordinal() + salt + t + 1) % len(MONEY)]
-            lines.append(f"{money} {join_names(ns)} {verb} 1 show away from {t}% on {SHOWUPS} "
-                         f"this week (bonus range) — {tail}")
+            lines.append(f"{money} {join_names(ns)}: 1 more candidate showing up to their 2nd round "
+                         f"puts you at {t}% this week — bonus range, {tail}")
     return "\n".join(lines) or None
 
 
@@ -1997,9 +2007,9 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
                                offset=_nraces(bseen) + _nraces(q_keys))
     wk = _week_key(D).replace("|", "")
     b_lines, b_keys, b_won = races(f"b{wk}", b_racers, b_reached, bseen, D,
-                                   lambda t: f"{t}% on {SHOWUPS} this week (bonus range)",
+                                   lambda t: f"the {t}% bonus range this week",
                                    lambda t: f"{t}% on {SHOWUPS}",
-                                   away="1 show away from", call_emoji="💸", win_emoji="🤑",
+                                   away="1 more 2nd round show-up away from", call_emoji="💸", win_emoji="🤑",
                                    later="next week",
                                    offset=_nraces(seen | q_keys | s_keys))
     seen |= q_keys | s_keys
