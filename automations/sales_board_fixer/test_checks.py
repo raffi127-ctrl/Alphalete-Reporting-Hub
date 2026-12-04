@@ -756,3 +756,19 @@ class Mirror(unittest.TestCase):
         f, v = self._tab(n=5)
         f[4][1] = "nonsense"
         self.assertEqual(K.check_mirror("Stations", v, f), [])
+    def test_few_links_is_not_a_mirror(self):
+        f, v = self._tab(n=5)
+        f[4][1] = "nonsense"
+        self.assertEqual(K.check_mirror("Stations", v, f), [])
+
+
+class ExtraRowBorders(unittest.TestCase):
+    def test_extra_row_name_cell_gets_the_reps_borders(self):
+        # Eve 2026-12-04: Extra rows look like every other row, name cell too
+        v, _ = board([("Rep %d" % i, GOOD, "1", "Here") for i in range(8)] + [("", GOOD, "", "")])
+        good = (("bottom", "SOLID", ""),)
+        borders = [[None] * 7 for _ in range(3)] + [[good] * 7 for _ in range(9)]
+        borders[3 + 8][2] = (("left", "SOLID", ""),)
+        self.assertEqual(K.check_borders("t", 7, v, borders, fill_blank=True), [])
+        found = K.check_borders("t", 7, v, borders, fill_blank=True, names=True)
+        self.assertEqual([y.where for y in found], ["C12"])

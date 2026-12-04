@@ -351,7 +351,7 @@ def audit(t: dict, tenure=None, owner: bool = False) -> list:
                                             prev)
         if not owner:
             found += K.check_borders(title, t["sheet_id"], v, t.get("borders") or [],
-                                     fill_blank=True)
+                                     fill_blank=True, names=True)
             found += K.check_campaign(title, v)
             found += K.check_baked_cf_paint(title, t["sheet_id"], v, t["rules"],
                                             t.get("bgs") or [])

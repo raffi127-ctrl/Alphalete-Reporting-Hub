@@ -932,10 +932,13 @@ def check_background_shift(tab: str, sheet_id: int, values, bgs) -> List[Finding
     return out
 
 
-def check_borders(tab: str, sheet_id: int, values, borders, fill_blank: bool = False) -> List[Finding]:
+def check_borders(tab: str, sheet_id: int, values, borders, fill_blank: bool = False,
+                  names: bool = False) -> List[Finding]:
     """borders[r-1][c-1] = ((side, style, color json), ...). A free row is what
     the next new rep is made from, so it has to match the reps (Eve 2026-11-01:
-    the Extra rows she duplicates every Friday)."""
+    the Extra rows she duplicates every Friday). names: the name column too --
+    9 of WE 12.6's 10 Extra rows had their own borders there (Eve 2026-12-04:
+    "las rows marcadas como Extra tengan el mismo formato que las demás")."""
     def fmt(f):
         return {"borders": {side: dict({"style": style},
                                        **({"color": json.loads(color)} if color else {}))
@@ -943,7 +946,7 @@ def check_borders(tab: str, sheet_id: int, values, borders, fill_blank: bool = F
     return _column_format(
         tab, sheet_id, values, borders, "borders", lambda f: True,
         lambda f: ", ".join("%s %s" % (side, style.lower()) for side, style, _ in f) or "sin bordes",
-        fmt, "userEnteredFormat.borders", fill_blank=fill_blank)
+        fmt, "userEnteredFormat.borders", fill_blank=fill_blank, names=names)
 
 
 def check_number_formats(tab: str, sheet_id: int, values, numfmts, fill_blank: bool = False,
@@ -978,8 +981,9 @@ def _column_format(tab, sheet_id, values, grid, kind, usable, show, fmt, fields,
                    fill_blank=False, vote_parts=False, names=False):
     """names: the rep-name column votes too (Eve 2026-12-04, WE 12.6: six
     1st Wk names pasted in as Arial 10 / not bold / left, next to 74 in
-    Georgia 12 bold centered). Only font, size, bold and alignment are ever
-    written -- never the background, which is the tenure colour."""
+    Georgia 12 bold centered). Only font, size, bold, alignment and borders
+    are ever written there -- never the background, which is the tenure
+    colour."""
     first, last = block_rows(values)
     n = last - first + 1
     if n < MIN_ROWS:
