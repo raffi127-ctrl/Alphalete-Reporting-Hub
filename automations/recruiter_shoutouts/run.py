@@ -657,7 +657,7 @@ def _nraces(keys) -> int:
 
 def races(kind: str, racers: dict, reached: dict, seen: set, D: dt.date,
           call_goal, win_goal, away: str = "1 away from", call_emoji: str = "🏁",
-          win_emoji: str = "🏆", later: str = "tomorrow", offset: int = 0):
+          win_emoji: str = "🏆", later: str = "tomorrow", offset: int = 0, plain: bool = False):
     """racers {goal: [(key, name)]} = one away NOW; reached {goal: [(key, name)]}
     = got there in THIS pass; seen = keys remembered. Returns (lines, new keys,
     winners {(goal, key)}). `kind` has no '|' (it goes inside the keys).
@@ -675,6 +675,10 @@ def races(kind: str, racers: dict, reached: dict, seen: set, D: dt.date,
             continue
         keys.add(f"racewon|{g}")
         winners |= {(goal, k) for _, k in won}
+        if plain:                              # Eve 12/4: busy post -> just the fact
+            lines.append(f"{win_emoji} *{won[0][0]}* got to {win_goal(goal)} first" if len(won) == 1
+                         else f"🤝 {join_names([n for n, _ in won])} tied at {win_goal(goal)}")
+            continue
         if len(won) == 1:
             line = f"{win_emoji} " + _rolled(WIN_LINES, D, "race-win", used()).format(
                 who=won[0][0], goal=win_goal(goal))
@@ -694,6 +698,9 @@ def races(kind: str, racers: dict, reached: dict, seen: set, D: dt.date,
             continue
         keys |= {f"race|{kind}|{goal}|{k}" for k, _ in rs}
         keys.add(f"racegrp|{kind}|{goal}|" + ",".join(sorted(k for k, _ in rs)))
+        if plain:
+            lines.append(f"{call_emoji} {join_names(sorted(n for _, n in rs))}: {away} {call_goal(goal)}")
+            continue
         both = "both" if len(rs) == 2 else "all"
         ask = _rolled(RACE_ASKS, D, "race-ask", used())
         lines.append(f"{call_emoji} {join_names(sorted(n for _, n in rs))} are {both} {away} "
@@ -1423,8 +1430,8 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
         cl.chat_postMessage(channel=channel, text=holiday_line(D))
         print(f"holiday: posted to {channel}")
         return
-    if mode == "wellness":                      # gentle: no @channel (Eve 12/3)
-        cl.chat_postMessage(channel=channel, text=wellness_line(D))
+    if mode == "wellness":                      # Eve 12/4 (option A): the break IS tagged
+        cl.chat_postMessage(channel=channel, text=f"{TAG} {wellness_line(D)}")
         print(f"wellness: posted to {channel}")
         return
     if mode in ("morning", "recording"):
@@ -1500,8 +1507,9 @@ def live_window(now_ct: dt.datetime) -> bool:
     # smaller posts closer to the moment, not a pile every half hour). The
     # agent fires at :00 :15 :30 :45 (+ :20 for the break / ice breaker,
     # which live skips). Starts 8:30 so the 7:50 morning post stands alone.
-    return (now_ct.weekday() < 5 and (8, 30) <= (now_ct.hour, now_ct.minute) < (17, 0)
-            and now_ct.minute % 15 < 5)
+    # Megan picked option A (Eve 12/4): every 20 min -> the :00 :20 :40 fires.
+    return (now_ct.weekday() < 5 and (8, 40) <= (now_ct.hour, now_ct.minute) < (17, 0)
+            and now_ct.minute % 20 < 5)
 
 
 LIVE_LINES = [
@@ -1924,6 +1932,65 @@ def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()
     return "\n".join(out)
 
 
+MAX_LIVE_LINES = 4      # Eve 12/4 (option A): a live post never runs longer
+TAG_AT_QUALIFIED = 20   # @channel when someone reaches this many qualified in a day
+
+
+def big_news(new_m: dict, new_b: dict) -> bool:
+    """Eve 12/4 (option A): the live post tags @channel only for a team step,
+    someone at TAG_AT_QUALIFIED+ qualified, or someone entering a bonus range."""
+    return (any(k == "team" or (k == "q" and n >= TAG_AT_QUALIFIED) for k, _, n in new_m.values())
+            or any(v[0] == "zone" for v in new_b.values()))
+
+
+def plain_post(new: dict, new_m: dict, new_b: dict, race_lines: list, D: dt.date,
+               closer: str, used: dict = None) -> str:
+    """Eve 12/4: a pass with 2+ news = plain lines (who + what), at most
+    MAX_LIVE_LINES, and ONE muletilla at the very end. Order = what matters
+    most; races and "1 away" nudges are the first to go when it's too long."""
+    top, low = [], []
+    best, team = {}, 0
+    for kind, who, n in new_m.values():
+        if kind == "team":
+            team = max(team, n)
+        else:
+            best[who] = max(best.get(who, 0), n)
+    steps = collections.defaultdict(list)
+    for w, n in best.items():
+        steps[n].append(w)
+    for n in sorted(steps, reverse=True):
+        top.append(f"{STEP_EMOJI.get(n, '✨')} {join_names(sorted(steps[n]))}: {n} qualified today")
+    per = collections.Counter(new.values())
+    if per:
+        top.append("⭐ 5-star: " + ", ".join(
+            f"*{w}*" + (f" (×{c})" if c > 1 else "") for w, c in sorted(per.items())))
+    zone, close = {}, {}
+    for kind, _, name, t in new_b.values():
+        if kind == "zone":
+            zone[name] = max(zone.get(name, 0), t)
+        else:
+            close[name] = t
+    for t in sorted(set(zone.values()), reverse=True):
+        top.append(f"💰 {join_names(sorted(n for n, x in zone.items() if x == t))}: "
+                   f"{t}% on {SHOWUPS} this week — bonus range")
+    low += race_lines
+    for t in sorted(set(close.values()), reverse=True):
+        low.append(f"💸 {join_names(sorted(n for n, x in close.items() if x == t))}: "
+                   f"1 more 2nd round show-up away from {t}%")
+    room = MAX_LIVE_LINES - (1 if team else 0)
+    lines = (top + low)[:max(room, len(top))]       # what matters is never cut
+    people = set(best) | set(per) | set(zone) | set(close)
+    if team:                                         # the team line closes the post
+        lines.append(pick(TEAM_LINES[team], D, 0))
+        return "\n".join(lines)
+    end = THIRD_STAR if len(people) == 3 else (closer or busy_closer(D, used))
+    w = lines[-1].split(" ")
+    if len(w) > 1 and _is_emoji_token(w[-1]):
+        w.pop()
+    lines[-1] = " ".join(w).rstrip("!") + " — " + tidy(end)
+    return "\n".join(lines)
+
+
 def run_live(channel: str, now: dt.datetime, data=None) -> None:
     """Announce the 5-star rows that appeared since the last pass. State per day
     on THIS Lucy. If the day's state does not exist yet and it is already past
@@ -2032,14 +2099,26 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     parts = [m for m in (live_message(new, D, ravioles=text, third=third, start=sum(had.values())),
                          milestone_message(new_m, D, used, avoid=text),
                          bonus_message(new_b, D), race_msg) if m]
+    if sum(len(p.splitlines()) for p in parts) > 1:
+        # Eve 12/4: 2+ news in one pass -> plain lines + ONE muletilla for the
+        # whole post (it had one per topic: 5 in a single post).
+        rq = races("q", q_racers, q_reached, seen - q_keys, D, lambda n: f"{n} qualified today",
+                   lambda n: f"{n} qualified", plain=True)[0]
+        rs_ = races("s", s_racers, s_reached, seen - s_keys, D, lambda n: f"{n} five-stars today",
+                    lambda n: f"{n} five-stars", plain=True)[0]
+        rb = races(f"b{wk}", b_racers, b_reached, bseen - b_keys, D, lambda t: f"{t}% this week",
+                   lambda t: f"{t}% on {SHOWUPS}", away="1 more 2nd round show-up away from",
+                   call_emoji="💸", win_emoji="🤑", plain=True)[0]
+        parts = [plain_post(new, new_m, new_b, rq + rs_ + rb, D, text, used)]
     msg = "\n".join(parts)
     if msg:
         from automations.shared.slack_metrics_post import _client
-        # Eve 12/2: the live 5-star posts tag the channel too.
-        # Eve 12/3: a thin divider line between topics (5 stars | qualified milestones).
-        # + a closing line, so back-to-back Lucy posts read apart.
-        parts[0] = f"{TAG} {parts[0]}"
-        _client().chat_postMessage(channel=channel, text=f"{TAG} {msg}",
+        # Eve 12/4 (option A): @channel only for the big ones -- a team step,
+        # someone at 20+ qualified, someone entering a bonus range.
+        tag = big_news(new_m, new_b)
+        if tag:
+            parts[0] = f"{TAG} {parts[0]}"
+        _client().chat_postMessage(channel=channel, text=(f"{TAG} " if tag else "") + msg,
                                    blocks=to_blocks(parts) + [{"type": "divider"}])
         print(f"[{now:%H:%M} CT] live: posted {len(new)} new 5-star, {len(new_m)} milestones, "
               f"{len(new_b)} bonus, {len(q_lines + s_lines + b_lines)} race lines")
@@ -2050,6 +2129,7 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
             STATE.mkdir(parents=True, exist_ok=True)
             THIRD_DONE.write_text(D.isoformat(), encoding="utf-8")
         if quote and _words(quote[1]) in _words(msg):
+            quote[0].parent.mkdir(parents=True, exist_ok=True)
             quote[0].write_text(_week_key(D), encoding="utf-8")
     else:
         print(f"[{now:%H:%M} CT] live: nothing new")

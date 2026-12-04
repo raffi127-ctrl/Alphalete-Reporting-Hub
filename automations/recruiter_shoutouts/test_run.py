@@ -451,15 +451,36 @@ class ShoutoutsTest(unittest.TestCase):
         msg = r.milestone_message({"team|500": marks["team|500"]}, self.D)
         self.assertTrue("más" in msg or "never satisfied" in msg)
 
+    def test_busy_post_plain_lines_one_muletilla_max_four(self):
+        # Eve 12/4: the 13:01 post had a muletilla per topic (5) and ran 6 lines
+        new = {"1": "Mariana", "2": "Rafaela"}
+        new_m = {"q|camilo|10": ("q", "Camilo", 10), "q|gaby|10": ("q", "Gabriela Sa", 10)}
+        new_b = {"z": ("zone", "mavi", "Mavi", 65), "c": ("close", "sara", "Sara", 65)}
+        races_ = ["🏆 *Rafaela* got to 10 qualified first", "🏁 *Agustina* y *Lucía*: 1 away from 10 qualified today"]
+        msg = r.plain_post(new, new_m, new_b, races_, self.D, "See? That's just the way we roll! 😎")
+        lines = msg.splitlines()
+        self.assertLessEqual(len(lines), r.MAX_LIVE_LINES)
+        self.assertEqual(sum("way we roll" in l for l in lines), 1)
+        self.assertIn("way we roll", lines[-1])
+        self.assertNotIn("1 away", msg)                       # nudges go first when it's long
+        for l in lines[:-1]:
+            self.assertNotIn("¡", l)
+        self.assertFalse(r.big_news(new_m, {"c": ("close", "sara", "Sara", 65)}))
+        self.assertTrue(r.big_news(new_m, new_b))             # entering a bonus range
+        self.assertTrue(r.big_news({"q|a|20": ("q", "Ana", 20)}, {}))
+        self.assertTrue(r.big_news({"team|250": ("team", "", 250)}, {}))
+
     def test_live_window(self):
         wed = dt.datetime(2026, 12, 2)
         self.assertFalse(r.live_window(wed.replace(hour=8, minute=0)))
         self.assertFalse(r.live_window(wed.replace(hour=8, minute=15)))   # morning fire only
-        self.assertTrue(r.live_window(wed.replace(hour=8, minute=30)))
-        self.assertTrue(r.live_window(wed.replace(hour=9, minute=0)))
-        self.assertTrue(r.live_window(wed.replace(hour=9, minute=15)))    # every 15 min (Megan 12/3)
-        self.assertTrue(r.live_window(wed.replace(hour=9, minute=45)))
-        self.assertFalse(r.live_window(wed.replace(hour=11, minute=20)))  # break / ice breaker fire
+        self.assertFalse(r.live_window(wed.replace(hour=8, minute=30)))
+        self.assertTrue(r.live_window(wed.replace(hour=8, minute=40)))
+        self.assertTrue(r.live_window(wed.replace(hour=9, minute=0)))    # every 20 min (option A, 12/4)
+        self.assertTrue(r.live_window(wed.replace(hour=9, minute=20)))
+        self.assertTrue(r.live_window(wed.replace(hour=9, minute=40)))
+        self.assertFalse(r.live_window(wed.replace(hour=9, minute=15)))
+        self.assertFalse(r.live_window(wed.replace(hour=9, minute=45)))
         self.assertFalse(r.live_window(wed.replace(hour=17, minute=0)))
 
     def test_messi_only_when_the_team_beats_every_earlier_day(self):
@@ -535,7 +556,7 @@ class ShoutoutsTest(unittest.TestCase):
         from pathlib import Path as P
         from unittest import mock
         rows = [row("Val", "12/3/2026", "Qualify")] * 12
-        with tempfile.TemporaryDirectory() as tmp,                 mock.patch.object(r, "STATE", P(tmp)),                 mock.patch("automations.shared.slack_metrics_post._client") as cl:
+        with tempfile.TemporaryDirectory() as tmp,                 mock.patch.object(r, "STATE", P(tmp)),                 mock.patch.object(r, "RAVIOLES_DONE", P(tmp) / "rv"),                 mock.patch.object(r, "PUCHERO_DONE", P(tmp) / "pu"),                 mock.patch("automations.shared.slack_metrics_post._client") as cl:
             (P(tmp) / "five-stars-2026-12-03.json").write_text("[]", encoding="utf-8")  # old-style file
             now = dt.datetime(2026, 12, 3, 13, 0)
             r.run_live("C", now, {"rows": rows})
@@ -549,8 +570,12 @@ class ShoutoutsTest(unittest.TestCase):
             five = dict(row("Val", "12/3/2026", "Qualify"), star="5 Star")
             rows += [five] + [row("Val", "12/3/2026", "Qualify")] * 4             # 5-star + Val reaches 20
             r.run_live("C", now.replace(hour=14), {"rows": rows})
-            blocks = cl.return_value.chat_postMessage.call_args.kwargs["blocks"]
-            self.assertEqual([b["type"] for b in blocks], ["section", "divider", "section", "divider"])
+            kw = cl.return_value.chat_postMessage.call_args.kwargs
+            # Eve 12/4: 2 news -> ONE plain block, one muletilla; 20 qualified -> tagged
+            self.assertEqual([b["type"] for b in kw["blocks"]], ["section", "divider"])
+            self.assertTrue(kw["text"].startswith("<!channel>"))
+            self.assertIn("20 qualified today", kw["text"])
+            self.assertIn("5-star: *Val*", kw["text"])
 
     def test_qual_lines_never_repeat_in_a_day_and_spread_over_the_week(self):
         import collections
