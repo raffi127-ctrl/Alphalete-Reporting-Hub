@@ -1533,6 +1533,9 @@ LIVE_LINES = [
     # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture
     "🎥 *{who}*'s Zoom room just produced a 5-star candidate ⭐",
     "⭐ *{who}* just found a 5-star candidate — worth every \"can you hear me?\" today 😂",
+    # Eve 12/4: Colombia + Honduras
+    "🇨🇴 ¡Qué bacano! *{who}* just found a 5-star candidate ⭐",
+    "🇭🇳 ¡Qué macizo! *{who}* just interviewed a 5-star candidate ⭐",
     "🪩 Madonna said strike a pose! *{who}* just interviewed a 5-star candidate ⭐",   # Eve 12/4
 ]
 
@@ -1559,11 +1562,47 @@ PUCHERO = "¡Qué increíble! Yo hago puchero, ella hace puchero 🍲"
 # Eve 12/3: NOT specials -- these rotate freely (no weekly cap). They close a
 # 2+ recruiter message whenever no special is left this week.
 EXTRA_QUOTES = [
+    # Argentina, Colombia, Honduras and both, MIXED (Eve 12/4: so nobody feels
+    # left out). Neutral, office-safe register only: NO berraquera, púchica,
+    # mi llave, chimba, chilero, catrachos (Eve 12/4). Add freely, keep the mix.
     ("roll", "😎 See? That's just the way we roll!"),
+    ("chevere", "🇨🇴 ¡Qué chévere!"),
+    ("calidad", "🇭🇳 ¡Qué calidad!"),
+    ("imparables", "🚀 ¡Imparables!"),
     ("golazo", "⚽ ¡Golazo de mitad de cancha!"),
+    ("lujo", "🇨🇴 ¡Eso está de lujo!"),
+    ("sepasaron", "🙌 ¡Se pasaron!"),
     ("messi", "🐐 Messi estaría orgulloso"),
+    ("nivel", "🇨🇴 ¡A otro nivel!"),
+    ("barbaro", "🇭🇳 ¡Qué bárbaro!"),
+    ("rompiendo", "🔥 ¡La están rompiendo!"),
     ("park", "⚾ Knocked it out of the park!"),
+    ("contoda", "🇨🇴 ¡Con toda, equipo!"),
+    ("dale", "🇭🇳 ¡Dale con todo!"),
+    ("equipazo", "💪 ¡Qué equipazo!"),
     ("scaloneta", "🇦🇷 ¡Pero la Scaloneta un poroto, mirá!"),     # Eve 12/3
+    ("asisehace", "🇨🇴 ¡Así se hace!"),
+    ("talento", "✨ ¡Puro talento!"),
+    ("bacano", "🇨🇴 ¡Qué bacano, equipo!"),
+    ("contodoeq", "🇭🇳 ¡Con todo, equipo!"),
+    ("sumando", "📈 ¡A seguir sumando!"),
+    ("esopues", "🇨🇴 ¡Eso, pues!"),
+    ("asimero", "🇭🇳 ¡Así mero!"),
+    ("ritmo", "🥁 ¡Con ese ritmo, quién los para!"),
+    ("camello", "🇨🇴 ¡Qué buen camello!"),
+    ("macizo", "🇭🇳 ¡Qué macizo, equipo!"),
+    ("liga", "🏆 ¡Eso es jugar en otra liga!"),
+    ("lucieron", "🇨🇴 ¡Se lucieron!"),
+    ("buentrabajo", "🇭🇳 ¡Qué buen trabajo, pues!"),
+    ("tremendo", "👏 ¡Tremendo trabajo!"),
+    ("vamos", "🇨🇴 ¡Vamos con toda!"),
+    ("volando", "🇭🇳 ¡Sigan así, que van volando!"),
+    ("vanvolando", "🚀 ¡Van volando!"),
+    ("notaeq", "🇨🇴 ¡Qué nota de equipo!"),
+    ("chivo", "🇭🇳 ¡Qué chivo! Va pues, sigan así"),
+    ("pilas", "🇨🇴 ¡Eso es estar pilas!"),
+    ("niveleq", "🇭🇳 ¡Qué nivel de equipo!"),
+    ("maquina", "🇨🇴 ¡Una máquina!"),
 ]
 
 
@@ -1604,6 +1643,9 @@ QUAL_LINES = [
     "👀 Watch out for *{who}*, que ya llegó a *{n} qualified*!",
     "🦁 You roar, *{who}*! *{n} qualified* today",
     "SLAY {slay} *{who}*: *{n} qualified* today",
+    # Eve 12/4: Colombia + Honduras
+    "🇨🇴 *{who}* ya va *{n} qualified* today. ¡De una, qué nota!",
+    "🇭🇳 *{who}*: *{n} qualified* today. ¡Qué chivo!",
     "🎯 *{who}* no falla: *{n} qualified* y contando",
     "⚡ *{who}* está en modo turbo — *{n} qualified* today",
     "🔝 *{n} qualified* for *{who}* — ¡qué nivel!",
