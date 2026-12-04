@@ -1564,7 +1564,7 @@ PUCHERO = "¡Qué increíble! Yo hago puchero, ella hace puchero 🍲"
 EXTRA_QUOTES = [
     # Argentina, Colombia, Honduras and both, MIXED (Eve 12/4: so nobody feels
     # left out). Neutral, office-safe register only: NO berraquera, púchica,
-    # mi llave, chimba, chilero, "¡Eso, catrachos!" (Eve 12/4). "parce" IS fine (Eve 12/4). Add freely, keep the mix.
+    # mi llave, chimba, chilero, "¡Eso, catrachos!" (Eve 12/4). "parce" IS fine. Never name a nationality (colombiano, hondureño, catracho...): generic, so everyone feels part of it (Eve 12/4). Add freely, keep the mix.
     ("roll", "😎 See? That's just the way we roll!"),
     ("chevere", "🇨🇴 ¡Qué chévere!"),
     ("vallenato", "🪗 ¡Eso merece un vallenato!"),
@@ -1582,7 +1582,6 @@ EXTRA_QUOTES = [
     ("arepitas", "🫓 ¡Hoy celebramos con arepitas!"),
     ("barbaro", "🇭🇳 ¡Qué bárbaro!"),
     ("rompiendo", "🔥 ¡La están rompiendo!"),
-    ("talentohn", "🇭🇳 ¡Puro talento catracho!"),
     ("park", "⚾ Knocked it out of the park!"),
     ("contoda", "🇨🇴 ¡Con toda, equipo!"),
     ("tinto", "☕ ¡Ese logro merece un buen tinto!"),
@@ -1591,17 +1590,14 @@ EXTRA_QUOTES = [
     ("baleadascasa", "🌮 ¡Hoy las baleadas van por cuenta de la casa!"),
     ("nivelparce", "🇨🇴 ¡Qué nivel, parce!"),
     ("scaloneta", "🇦🇷 ¡Pero la Scaloneta un poroto, mirá!"),     # Eve 12/3
-    ("talentoco", "🇨🇴 ¡Puro talento colombiano!"),
     ("asisehace", "🇨🇴 ¡Así se hace!"),
     ("talento", "✨ ¡Puro talento!"),
     ("latam", "🌎 ¡Puro talento latinoamericano!"),
-    ("energiahn", "🇭🇳 ¡Con toda la energía catracha!"),
     ("bacano", "🇨🇴 ¡Qué bacano, equipo!"),
     ("contodoeq", "🇭🇳 ¡Con todo, equipo!"),
-    ("energiatinto", "☕ ¡Con más energía que un tinto colombiano!"),
+    ("energiatinto", "☕ ¡Con más energía que un buen tinto!"),
     ("sumando", "📈 ¡A seguir sumando!"),
     ("bacanoparce", "🇨🇴 ¡Qué bacano, parce!"),
-    ("cafecitohn", "☕ ¡A celebrar con un buen cafecito hondureño!"),
     ("esopues", "🇨🇴 ¡Eso, pues!"),
     ("cafecitoparces", "☕ ¡A celebrar con un buen cafecito, mis parces!"),
     ("asimero", "🇭🇳 ¡Así mero!"),
@@ -1611,10 +1607,10 @@ EXTRA_QUOTES = [
     ("sopacaracol", "🎶 ¡Que suene Sopa de Caracol!"),
     ("macizo", "🇭🇳 ¡Qué macizo, equipo!"),
     ("liga", "🏆 ¡Eso es jugar en otra liga!"),
-    ("saborco", "🇨🇴 ¡Con todo el sabor colombiano!"),
+    ("saborco", "💃 ¡Con todo el sabor latino!"),
     ("lucieronparceros", "🇨🇴 ¡Se lucieron, parceros!"),
     ("lucieron", "🇨🇴 ¡Se lucieron!"),
-    ("orgullohn", "🇭🇳 ¡Orgullo catracho!"),
+    ("orgullohn", "🌎 ¡Orgullo latino!"),
     ("buentrabajo", "🇭🇳 ¡Qué buen trabajo, pues!"),
     ("tremendo", "👏 ¡Tremendo trabajo!"),
     ("todaparce", "🇨🇴 ¡Con toda, parce!"),
