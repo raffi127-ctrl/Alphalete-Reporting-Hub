@@ -1191,15 +1191,20 @@ def red_x_message(title: str, done: list, left: list) -> str:
     if not fixed and not still:
         return ""
     who = sorted({x.name for x in fixed if x.name})
-    lines = ["Salesboard Fixer, X rojas en '%s':" % title]
+    # Eve 2026-12-04: "dejó en blanco" read as "erased" -- say plainly it is
+    # only the color, and whether she has to do anything.
+    lines = ["Salesboard Fixer, celdas rojas en '%s':" % title]
     if fixed:
-        lines.append("• Lucy dejó en blanco %d celdas de Apps (%s)"
-                     % (len(fixed), ", ".join(who[:12]) + (" ..." if len(who) > 12 else "")))
+        n = len(fixed)
+        lines.append("• %d %s de Apps %s rojas sin motivo (el color se había quedado pegado). "
+                     "Lucy les sacó el rojo. Lo escrito NO se tocó."
+                     % (n, "celda" if n == 1 else "celdas", "estaba" if n == 1 else "estaban"))
+        lines.append("• De: " + ", ".join(who[:12]) + (" ..." if len(who) > 12 else ""))
     if still:
-        lines.append("• ❌ NO FUNCIONÓ: después de escribir quedan %d pintadas: %s"
+        lines.append("• ❌ NO FUNCIONÓ: siguen rojas %d celdas (%s). Hay que mirarlas a mano."
                      % (len(still), ", ".join(x.where for x in still[:15])))
     else:
-        lines.append("• Revisado después de escribir: quedan 0 ✅")
+        lines.append("• Volví a mirar: ya no queda ninguna roja ✅ No tenés que hacer nada.")
     return "\n".join(lines)
 
 

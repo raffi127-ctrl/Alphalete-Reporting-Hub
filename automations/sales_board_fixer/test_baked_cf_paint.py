@@ -58,9 +58,10 @@ class DailyMessage(unittest.TestCase):
     def test_cleared_and_checked(self):
         from automations.sales_board_fixer import run as R
         msg = R.red_x_message("B", [self.finding("AZ16", "Willie Henderson")], [])
-        self.assertIn("1 celdas", msg)
+        self.assertIn("1 celda de Apps estaba", msg)
         self.assertIn("Willie Henderson", msg)
-        self.assertIn("quedan 0", msg)
+        self.assertIn("ninguna roja", msg)
+        self.assertIn("NO se tocó", msg)
 
     def test_a_miss_is_loud(self):
         from automations.sales_board_fixer import run as R
