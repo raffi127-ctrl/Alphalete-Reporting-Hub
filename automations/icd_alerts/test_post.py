@@ -495,6 +495,12 @@ class QuietNudgeThreading(unittest.TestCase):
                                lambda *a, **k: [dict(q) for q in self.quiet]), \
              mock.patch.object(P, "check_ins",
                                lambda *a, **k: (dict(self.seen), set(self.seen))), \
+             mock.patch.object(P, "life_signs",
+                               # self.seen is a REAL relay's 'Received At': the
+                               # all-clear reads real numbers, never a fault
+                               # (test_quiet_stuck_not_asleep, 2026-12-03).
+                               lambda *a, **k: (dict(self.seen), set(self.seen),
+                                                dict(self.seen), {})), \
              mock.patch.object(P.O, "get", lambda k: office), \
              mock.patch.object(P.O, "helpers_for", lambda k: ()), \
              mock.patch.object(P.O, "office_now", lambda o: now):

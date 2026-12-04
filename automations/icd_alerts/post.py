@@ -1196,8 +1196,42 @@ class _Lock:
         return False
 
 
+# A RUN THAT HUNG OR DIED, AS OPPOSED TO A COMPUTER THAT IS OFF. These are the
+# fault stages a machine files when it is ON and its own run did not finish:
+# every "-timeout" (sweep, run, knocks, box ...) and "crash". Sign-in faults
+# are deliberately not here -- those have their own alert, and the fix for
+# them really is the owner's.
+def _stuck_stage(stage: str) -> bool:
+    stage = (stage or "").strip().lower()
+    return stage == "crash" or stage.endswith("-timeout")
+
+
+def _signin_stage(stage: str) -> bool:
+    stage = (stage or "").strip().lower()
+    return stage.startswith("signin")
+
+
 def check_ins(day: Optional[dt.date] = None, book=None) -> tuple:
     """({office: today's 'Received At' cell}, {every office that ever relayed})."""
+    return life_signs(day, book=book)[:2]
+
+
+def life_signs(day: Optional[dt.date] = None, book=None) -> tuple:
+    """(seen, ever, data_seen, trouble) -- one read of the three tabs.
+
+    `seen` / `ever` are what check_ins has always returned: ANY sign of life.
+    The other two exist because a sign of life is not the same as working
+    (Emiliano, 2026-12-03: nine "this whole run was still going after 20
+    minutes" faults between 12:50 and 17:20, not one number relayed all day,
+    and three messages telling him to wake a computer that was awake -- with a
+    "Good to go, back online" in the middle that was only the next fault
+    arriving):
+
+      data_seen  {office: newest 'Received At' of a REAL hand-over today} --
+                 a sales/credit-check relay or a knocks relay, never a fault.
+      trouble    {office: {"stuck": newest hung-run fault's Last At,
+                           "signin": newest sign-in fault's Last At}}
+    """
     day = day or dt.date.today()
     if book is None:
         from automations.recruiting_report.fill import open_by_key
@@ -1221,6 +1255,13 @@ def check_ins(day: Optional[dt.date] = None, book=None) -> tuple:
         ever.add(key)
         if _day_key(row[COL_DAY]) == day.isoformat():
             seen[key] = (row[COL_RECEIVED] or "").strip()
+    data_seen = dict(seen)
+    trouble: Dict[str, Dict[str, str]] = {}
+
+    def _newer(cell, than):
+        new = _parse_received((cell or "").strip())
+        old = _parse_received((than or "").strip())
+        return bool(new) and (old is None or new > old)
 
     # ANY SIGN OF LIFE, not only a sales read. Khalil's computer relayed
     # knocks at 11:08 and reported a SaraPlus code check at 11:07 on
@@ -1250,6 +1291,8 @@ def check_ins(day: Optional[dt.date] = None, book=None) -> tuple:
             if (key and at >= 0 and len(row) > at
                     and _day_key(row[1]) == day.isoformat()):
                 _later(key, row[at])
+                if _newer(row[at], data_seen.get(key)):
+                    data_seen[key] = (row[at] or "").strip()
     except Exception:  # noqa: BLE001 -- the sales clock alone still works
         pass
     try:
@@ -1258,9 +1301,13 @@ def check_ins(day: Optional[dt.date] = None, book=None) -> tuple:
             if (key and len(row) > F_LAST
                     and _day_key(row[F_DAY]) == day.isoformat()):
                 _later(key, row[F_LAST])
+                kind = ("stuck" if _stuck_stage(row[F_STAGE])
+                        else "signin" if _signin_stage(row[F_STAGE]) else "")
+                if kind and _newer(row[F_LAST], trouble.get(key, {}).get(kind)):
+                    trouble.setdefault(key, {})[kind] = (row[F_LAST] or "").strip()
     except Exception:  # noqa: BLE001
         pass
-    return seen, ever
+    return seen, ever, data_seen, trouble
 
 
 def quiet_offices(day: Optional[dt.date] = None, minutes: int = STALE_MINUTES,
@@ -1272,12 +1319,33 @@ def quiet_offices(day: Optional[dt.date] = None, minutes: int = STALE_MINUTES,
     produce exactly the same empty channel. Reported to us, never to the
     office -- they cannot act on it and it is not their job to.
     """
-    seen, ever = check_ins(day, book=book)
+    seen, ever, data_seen, trouble = life_signs(day, book=book)
     out = []
     for office in O.active():
         if office.key not in ever:
             continue                      # never installed; nothing to miss
         raw = seen.get(office.key)
+        # ON, AND GETTING NOWHERE. The computer is filing "my run hung"
+        # faults, and its last real hand-over is older than those faults (or
+        # there has been none today). That is not a quiet computer and must
+        # never be told to wake up -- and it is reported whether or not the
+        # faults are still arriving, because a fault every half hour was
+        # exactly what kept Emiliano off this list while nothing reached us
+        # (2026-12-03). NOT when a sign-in fault is the newer story: that one
+        # has its own alert, and it IS the owner's to fix.
+        data_raw = data_seen.get(office.key)
+        t = trouble.get(office.key) or {}
+        stuck_at = _parse_received(t.get("stuck") or "")
+        data_at = _parse_received(data_raw or "")
+        signin_at = _parse_received(t.get("signin") or "")
+        if (stuck_at and (data_at is None or stuck_at > data_at)
+                and not (signin_at and (data_at is None or signin_at > data_at))
+                and is_stale(data_at, minutes=minutes)):
+            out.append({"office": office.key, "label": office.label,
+                        "last": data_raw, "stuck": True,
+                        "reason": ("stuck since %s" % data_raw) if data_raw
+                        else "stuck: nothing sent today"})
+            continue
         if raw is None:
             out.append({"office": office.key, "label": office.label,
                         "last": None, "reason": "has not checked in today"})
@@ -4519,6 +4587,20 @@ OWNER_NUDGE = (
     "will help troubleshoot.")
 
 
+# ON, AND STUCK. A different fact from a quiet computer, and the office can
+# tell which one is true: Emiliano was told three times in one afternoon to
+# wake a Mac mini that was awake (2026-12-03). Nothing here is theirs to fix,
+# so it says so -- and says who has it.
+STUCK_NUDGE = (
+    "Hi %s — Lucy is getting stuck on your office computer, so your alerts "
+    "have stopped for now.\n\n"
+    "Your computer is on, so there is nothing for you to fix. Megan or Eve is "
+    "looking into it and will message you here when it's working again.")
+STUCK_REPEAT = "Still stuck — %s. Megan or Eve is on it."
+STUCK_BACK = (":white_check_mark: *Good to go!* Lucy is sending your numbers "
+              "again — back at %s%s.")
+
+
 def sales_system_for(office) -> str:
     """What THIS office's numbers come from, in their own words.
 
@@ -4635,17 +4717,30 @@ def warn_quiet(day: Optional[dt.date] = None, *, send: bool = False,
                  and not v.get("back") and k not in quiet_keys]
     changed = False
     if recovered:
-        seen, _ever = check_ins(day)
+        # REAL DATA, NOT ANY SIGN OF LIFE. "Back online" used to fire on the
+        # next thing the machine said at all -- and for a machine whose runs
+        # are hanging, the next thing it says is another "my run hung" fault.
+        # Emiliano got "Good to go! The computer is back online" at 16:58 on
+        # 2026-12-03 off exactly that, with nothing relayed all day. Only a
+        # sales or knocks hand-over NEWER than the outage ends one.
+        _seen, _ever, data_seen, _trouble = life_signs(day)
         for key in recovered:
-            raw = seen.get(key)
+            raw = data_seen.get(key)
             if not raw:
                 continue
             went = _parse_received(sent[key].get("last") or "")
             came = _parse_received(raw)
+            if went and not (came and came > went):
+                continue            # nothing new has actually arrived
             # "GOOD TO GO" (Megan 2026-10-20: "Right now they don't know if
             # they got it corrected or not"). The owner fixed something on
             # the strength of the nudge; this is the answer that it worked.
-            if went and came and came > went:
+            if sent[key].get("stuck"):
+                text = STUCK_BACK % (
+                    _clock(raw),
+                    " (stopped for %s)" % _span(came - went)
+                    if went and came and came > went else "")
+            elif went and came and came > went:
                 text = (":white_check_mark: *Good to go!* The computer is back "
                         "online — checked in at %s (quiet for %s). Thanks for "
                         "fixing it." % (_clock(raw), _span(came - went)))
@@ -4689,8 +4784,12 @@ def warn_quiet(day: Optional[dt.date] = None, *, send: bool = False,
         if not quiet_watch_open(local, last_local):
             continue
         prev = sent.get(q["office"])
+        # ...AND THE SAME KIND OF OUTAGE. An office told "wake your computer"
+        # that turns out to be on and stuck is owed the correction now, not
+        # four hours from now.
         still_open = (isinstance(prev, dict) and (prev.get("dm") or prev.get("ts"))
-                      and not prev.get("back"))
+                      and not prev.get("back")
+                      and bool(prev.get("stuck")) == bool(q.get("stuck")))
         if (still_open and last and (now - last)
                 < dt.timedelta(minutes=NUDGE_STILL_QUIET_MIN)):
             continue
@@ -4726,14 +4825,25 @@ def warn_quiet(day: Optional[dt.date] = None, *, send: bool = False,
         key = q["office"]
         office = O.get(key)
         prev = sent.get(key)
+        stuck = bool(q.get("stuck"))
         repeat = (isinstance(prev, dict) and (prev.get("dm") or prev.get("ts"))
-                  and not prev.get("back"))
+                  and not prev.get("back")
+                  and bool(prev.get("stuck")) == stuck)
+        first = ((office.owner or "").split()[0]
+                 if office and office.owner else "there")
         if repeat:
             # TERSE: the first message already explains what to check.
-            text = "Still quiet — %s." % q["how_long"]
+            text = ((STUCK_REPEAT if stuck else "Still quiet — %s.")
+                    % q["how_long"])
+        elif stuck:
+            # NO "WAKE IT" LIST AND NO RESTART-RISK NOTE: both are about a
+            # computer that is off, and this one is on.
+            parts = [STUCK_NUDGE % first]
+            if not (office and office.slack_user_id):
+                parts.append("_(No Slack id on file for %s — Megan/Eve, "
+                             "please reach them.)_" % q["label"])
+            text = "\n\n".join(parts)
         else:
-            first = ((office.owner or "").split()[0]
-                     if office and office.owner else "there")
             parts = [_nudge_text(first, q, key in laptops)]
             if not (office and office.slack_user_id):
                 parts.append("_(No Slack id on file for %s — Megan/Eve, "
@@ -4750,6 +4860,8 @@ def warn_quiet(day: Optional[dt.date] = None, *, send: bool = False,
         # "last" is the check-in the outage started after, so the all-clear
         # can say how long it lasted. No "back" key: this outage is open.
         sent[key] = {"at": stamp, "dm": True, "last": q.get("last")}
+        if stuck:
+            sent[key]["stuck"] = True
 
     _save_warned(data, day, sent)
     return fresh
@@ -4799,6 +4911,13 @@ def _quiet_phrase(q: Dict, now: dt.datetime) -> str:
     like a timezone bug. The gap is the thing worth saying, so say the gap.
     """
     when = _parse_received(q.get("last") or "")
+    if q.get("stuck"):
+        # The computer IS checking in -- with faults. What stopped is the
+        # numbers, so that is the clock worth saying.
+        if when:
+            return "nothing has come through since %s, %s ago" % (
+                _clock(q["last"]), _span(now - when))
+        return "nothing has come through today"
     if when:
         # Against the machine clock, same as is_stale() -- the Sheet stamps
         # and the poster share a zone, which is how 'stale' was decided.
