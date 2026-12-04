@@ -254,7 +254,19 @@ def main(argv=None):
     a = sys.argv[1:] if argv is None else argv
     since = dt.date.fromisoformat(a[a.index('--since') + 1] if '--since' in a else START)
     dry = '--dry-run' in a
-    gc = _client(); sh = gc.open_by_key(RAF)
+    gc = _client()
+    if '--whoami' in a:
+        # which Google account this box's Sheets token is (the token stores no email): a new protected
+        # range lists its creator as editor. Makes one empty "whoami probe" sheet in this account's Drive.
+        new = gc.http_client.request('post', 'https://sheets.googleapis.com/v4/spreadsheets',
+                                     json={'properties': {'title': 'Sheets token whoami probe (safe to delete)'}}).json()
+        r = gc.http_client.request('post', f"https://sheets.googleapis.com/v4/spreadsheets/{new['spreadsheetId']}:batchUpdate",
+                                   json={'requests': [{'addProtectedRange': {'protectedRange': {'range': {'sheetId': 0}}}}]}).json()
+        g = gc.http_client.request('get', f"https://sheets.googleapis.com/v4/spreadsheets/{new['spreadsheetId']}",
+                                   params={'fields': 'sheets.protectedRanges.editors'}).json()
+        print('SHEETS TOKEN ACCOUNT:', g)
+        return 0
+    sh = gc.open_by_key(RAF)
     tiller, newest = pull_tiller(gc)
     mem = mem_read(sh)
     if '--if-new' in a and newest <= mem['stamp']:
