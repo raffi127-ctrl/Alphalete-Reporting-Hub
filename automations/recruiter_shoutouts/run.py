@@ -968,10 +968,8 @@ ICE_POLLS = [
     ("¿Vacaciones soñadas?",
      [("🏖️", "beach_with_umbrella", "Playa"), ("🏔️", "snow_capped_mountain", "Montaña"),
       ("🏙️", "cityscape", "Ciudad")]),
-    # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture
-    ("¿Fondo de Zoom?",
-     [("🖼️", "frame_with_picture", "Fondo virtual"), ("🛋️", "couch_and_lamp", "Mi casa real"),
-      ("🌫️", "fog", "Blur")]),
+    # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture.
+    # (No Zoom-background poll: the official background is mandatory, Eve 12/4.)
     ("¿Con qué entrevistan?",
      [("🎧", "headphones", "Vincha grande"), ("🎵", "musical_note", "AirPods"),
       ("🔊", "loud_sound", "Sin auriculares")]),
