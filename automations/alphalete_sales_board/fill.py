@@ -478,7 +478,7 @@ def remove_rep(worksheet, grid, row: int, expected_name: str,
 #   Trainer          the trainer's FIRST AND LAST name, though the classroom
 #                    block below the roster lists only a first name
 #   Field Status     "1st Wk" — they are, by definition
-#   Campaign         "Fiber"
+#   Campaign         "ATT" (was "Fiber"; no Fiber anymore, Maud 2026-12-04)
 #   Team             the TRAINER'S team. "New start will always be on the same
 #                    team as their trainer" (Megan). Checked against the live
 #                    board: true for 34 of the 38 reps whose trainer is also on
@@ -492,7 +492,7 @@ def remove_rep(worksheet, grid, row: int, expected_name: str,
 NEW_REP_FIELDS = ("Trainer", "Field Status", "Campaign", "Team",
                   "Leadership Status", "Start Date", "Location")
 FIELD_STATUS_NEW = "1st Wk"
-CAMPAIGN_NEW = "Fiber"
+CAMPAIGN_NEW = "ATT"
 LEADERSHIP_NEW = "In Training"
 
 

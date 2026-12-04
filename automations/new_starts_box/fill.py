@@ -52,7 +52,8 @@ def prior_week_teams(book, day: dt.date) -> List[Tuple[str, str]]:
 def plan(grid, day: dt.date, trainer_pairs: List[Tuple[str, str]],
          location_pairs: List[Tuple[str, str]],
          fallback_teams: Optional[List[Tuple[str, str]]] = None,
-         overwrite: bool = False
+         overwrite: bool = False,
+         campaign_pairs: Optional[List[Tuple[str, str]]] = None,
          ) -> Tuple[List[Dict], List[str], Dict[str, int]]:
     """([{range, values}], notes, counts) for this week's box."""
     hrow, cols = X.find_box(grid)
@@ -62,6 +63,11 @@ def plan(grid, day: dt.date, trainer_pairs: List[Tuple[str, str]],
         notes.append(roster_note)
 
     fallback = fallback_teams or []
+    # CAMPAIGN (Raf 2026-12-04), only on a box that has the column. The
+    # person's own roster row first (a leftover 'Fiber' there reads ATT --
+    # no Fiber anymore, Maud 2026-12-04), then the OBCL intake.
+    has_camp = C.BOX_CAMPAIGN_LABEL in cols
+    roster_camp = X.roster_column(grid, C.ROSTER_CAMPAIGN_LABEL)[0] if has_camp else []
     updates: List[Dict] = []
     counts = {"people": 0, "filled": 0, "kept": 0, "replaced": 0, "blank": 0,
               "orphans": 0}
@@ -100,6 +106,14 @@ def plan(grid, day: dt.date, trainer_pairs: List[Tuple[str, str]],
         wanted = {C.BOX_TRAINER_LABEL: trainer,
                   C.BOX_LOCATION_LABEL: city,
                   C.BOX_TEAM_LABEL: team}
+        if has_camp:
+            camp, _ = match(name, roster_camp)
+            camp = C.board_campaign(camp) or camp     # an old 'Fiber' -> ATT
+            if not camp:
+                camp, cwhy = match(name, campaign_pairs or [])
+                if cwhy:
+                    notes.append("%s: campaign -- %s" % (name, cwhy))
+            wanted[C.BOX_CAMPAIGN_LABEL] = camp
         for label, value in wanted.items():
             col = cols[label]
             current = X.cell(grid, row, col).strip()
@@ -124,6 +138,29 @@ def plan(grid, day: dt.date, trainer_pairs: List[Tuple[str, str]],
             updates.append({"range": X.a1(row, col),
                             "values": [[value.strip()]]})
     return updates, notes, counts
+
+
+def el_paso_plan(grid) -> List[Dict]:
+    """[{range, values}]: EL_PASO_CAMPAIGN on every El Paso box row whose
+    Campaign is blank. A typed value is never replaced."""
+    title = next((r for r in range(1, len(grid) + 1)
+                  if X.cell(grid, r, X.NAME_COL).strip().lower()
+                  == C.EL_PASO_TITLE.lower()), None)
+    if not title:
+        return []
+    hrow = title + 1
+    col = next((c for c in range(1, X.width(grid) + 1)
+                if " ".join(X.cell(grid, hrow, c).split()) == C.BOX_CAMPAIGN_LABEL), None)
+    if not col:
+        return []
+    out = []
+    for r in range(hrow + 1, len(grid) + 1):
+        name = X.cell(grid, r, X.NAME_COL).strip()
+        if not name or name.lower().startswith("new starts") or "roll call" in                 {X.cell(grid, r, c).strip().lower() for c in range(1, X.width(grid) + 1)}:
+            continue
+        if not X.cell(grid, r, col).strip():
+            out.append({"range": X.a1(r, col), "values": [[C.EL_PASO_CAMPAIGN]]})
+    return out
 
 
 def apply(worksheet, updates: List[Dict]) -> int:

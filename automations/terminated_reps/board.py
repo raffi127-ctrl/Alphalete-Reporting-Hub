@@ -377,7 +377,8 @@ class Layout:
         return range(self.header_row + 1, self.box_label_row)
 
 
-def _blocks(day_cols: Iterable[tuple[int, int]]) -> tuple[tuple[int, int, int], ...]:
+def _blocks(day_cols: Iterable[tuple[int, int]], labels: Iterable[int] = ()
+            ) -> tuple[tuple[int, int, int], ...]:
     """(column, weekday) pairs → (weekday, first column, last column) spans.
 
     A block runs from its own day label up to the column before the NEXT day
@@ -385,6 +386,12 @@ def _blocks(day_cols: Iterable[tuple[int, int]]) -> tuple[tuple[int, int, int], 
     other blocks agree on (8 on every tab since WE 6.7) — never 'to the end of
     the row', which would swallow the per-rep columns ('Trainer', 'Field
     Status', '# Days Worked'…) that sit immediately after Sunday.
+
+    labels: the columns of every OTHER header on the row. The last block also
+    stops before the first of those after it -- in the New Starts box, Gender /
+    Reason Lost / Notes sit RIGHT after Saturday since Campaign went in next
+    to Team (2026-12-04), and a 'Terminated' typed under Reason Lost must not
+    read as a Saturday termination.
     """
     seen: dict[int, int] = {}
     for col, off in sorted(day_cols):
@@ -397,6 +404,9 @@ def _blocks(day_cols: Iterable[tuple[int, int]]) -> tuple[tuple[int, int, int], 
     out = []
     for i, (col, off) in enumerate(starts):
         end = starts[i + 1][0] - 1 if i + 1 < len(starts) else col + last - 1
+        nxt = [c for c in labels if c > col]
+        if nxt:
+            end = min(end, min(nxt) - 1)
         out.append((off, col, end))
     return tuple(sorted(out))
 
@@ -537,7 +547,10 @@ def find_layout(grid: list) -> Layout:
                   box_first_row=box_first_row, box_name_col=box_name_col,
                   box_days=tuple(sorted(box_days, key=lambda x: x[1])),
                   day_blocks=day_blocks,
-                  box_blocks=_blocks((c, off) for c, off in box_days))
+                  box_blocks=_blocks(
+                      ((c, off) for c, off in box_days),
+                      labels=[c for c, v in enumerate(grid[box_header_row - 1], 1)
+                              if str(v).strip() and _norm(v) not in WEEKDAYS]))
 
 
 # -------------------------------------------------------------------- scan

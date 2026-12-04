@@ -35,6 +35,16 @@ BOX_NAME_LABEL = "Classroom"       # the header over the new starts' names
 BOX_TRAINER_LABEL = "Trainers"
 BOX_LOCATION_LABEL = "Location"
 BOX_TEAM_LABEL = "Team"
+# Raf 2026-12-04: "add a campaign under the new starts ... we'll need to know
+# what campaign they're on in advance". OPTIONAL: a tab without this header
+# fills the other three as before.
+BOX_CAMPAIGN_LABEL = "Campaign"
+ROSTER_CAMPAIGN_LABEL = "Campaign"
+# THE EL PASO BOX (Eve 2026-12-04). Its people are Algemar Kennel's (AppStream
+# 23965) and never pass through Raf's OBCL -- but Algemar is an ATT Fiber owner
+# and "Att & fiber are the same thing" (Raf), so every one of them is ATT.
+EL_PASO_TITLE = "New Starts - El Paso"
+EL_PASO_CAMPAIGN = "ATT"
 
 ROSTER_TEAM_LABEL = "Team"         # row 1 of the roster block
 
@@ -44,6 +54,26 @@ LINEUP_NEWSTART_LABEL = "New Start Name"
 OBCL_FIRST_LABEL = "Name"
 OBCL_LAST_LABEL = "Last Name"
 OBCL_LOCATION_LABEL = "Location"
+OBCL_CAMPAIGN_LABEL = "Campaign"   # 'AT&T' / 'Spectrum' as typed at intake
+
+
+def board_campaign(obcl_value: str) -> str:
+    """OBCL spelling -> the board's dropdown word. '' = unknown, left blank.
+
+    The intake sheet says AT&T or Spectrum (11.30: 76 / 39), which is all
+    there is: "it should all be ATT or Spectrum, no Fiber anymore" (Maud
+    2026-12-04). So anything AT&T -- fiber included -- is ATT. 'Roadtrip' is
+    not an intake word and stays as the cell has it."""
+    v = " ".join((obcl_value or "").lower().split())
+    if not v:
+        return ""
+    if "fiber" in v:
+        return "ATT"
+    if "spectrum" in v or "charter" in v:
+        return "Spectrum"
+    if v in ("at&t", "att", "at & t", "at&t wireless", "wireless"):
+        return "ATT"
+    return ""
 
 
 def week_ending(day: dt.date) -> dt.date:

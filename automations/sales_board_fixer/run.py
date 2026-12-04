@@ -333,10 +333,12 @@ def audit(t: dict, tenure=None, owner: bool = False) -> list:
                      K.check_day_rows(title, v, f) + K.check_outside_block(title, v, f)
                      + K.check_day_stats(title, v, f) + K.check_status_words(title, v, f))
                  + K.check_roll_call(title, v, learn=owner)
-                 + K.check_fonts(title, t["sheet_id"], v, t["fonts"], fill_blank=not owner)
+                 + K.check_fonts(title, t["sheet_id"], v, t["fonts"], fill_blank=not owner,
+                                 names=not owner)
                  + K.check_number_formats(title, t["sheet_id"], v, t["numfmts"],
                                           fill_blank=not owner, own_format=t.get("own_numfmts"))
-                 + K.check_styles(title, t["sheet_id"], v, t["styles"], fill_blank=not owner)
+                 + K.check_styles(title, t["sheet_id"], v, t["styles"], fill_blank=not owner,
+                                  names=not owner)
                  + K.check_background_shift(title, t["sheet_id"], v, t.get("bgs") or [])
                  + K.check_dropdown_blank_paint(title, t["sheet_id"], v, t.get("dropdowns") or [],
                                                 t.get("bgs") or [])
@@ -589,6 +591,7 @@ def _main(a) -> int:
     titles = [t for t in titles if t in have]
     _spare_rows(sh, [t for t in titles if t.lower().startswith("sales board")], "",
                 a.apply, stamp)
+    _box_dropdowns(sh, [t for t in titles if t.lower().startswith("sales board")], a.apply)
     results = run_tabs(sh, titles, stamp, a.apply, tenure=tenure_history(sh, today),
                        max_fixes=a.max_fixes)
     if not a.tab:
@@ -625,6 +628,18 @@ def _line_up_city(sh, today: dt.date, have, do_apply: bool) -> None:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         CITY_TOLD_FILE.write_text(json.dumps(sorted(told | set(fresh)), ensure_ascii=False),
                                   encoding="utf-8")
+
+
+def _box_dropdowns(sh, titles, do_apply: bool) -> None:
+    """Eve 2026-12-04: the New Starts boxes' dropdowns (Team, Campaign) are
+    always a copy of the roster's, colors included (box_dropdowns.py). Never
+    stops the fixer."""
+    from automations.sales_board_fixer import box_dropdowns
+    for title in titles:
+        try:
+            box_dropdowns.do_tab(sh, title, do_apply)
+        except Exception as e:  # noqa: BLE001
+            print("%s: desplegables del cuadro no se pudo (%s)" % (title, type(e).__name__))
 
 
 def _spare_rows(sh, titles, label: str, do_apply: bool, stamp: str) -> None:

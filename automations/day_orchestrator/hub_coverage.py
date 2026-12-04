@@ -117,6 +117,12 @@ _NOT_A_REPORT = frozenset({
     # Saturday 4am: the week's 1st weeks from the New Starts box onto the
     # board (Eve 2026-11-22) -- same kind of step, DMs Eve
     "alphalete_sales_board_first_weeks", "alphalete-sales-board-first-weeks",
+    # Tuesday 4am: Campaign only in the New Starts boxes (Eve 2026-12-04) --
+    # the Wednesday new_starts_box card covers the box
+    "new_starts_box_campaign", "new-starts-box-campaign",
+    # Tue+Wed 4am: El Paso new starts into their box (Eve 2026-12-04) -- a
+    # step of the board, like first_weeks
+    "el_paso_new_starts_box", "el-paso-new-starts-box",
     # Daily 4am: rep rows wiped by hand on this/last week's tab (Eve
     # 2026-11-30) -- reports only, DMs Eve itself
     "alphalete_sales_board_wiped_rows", "alphalete-sales-board-wiped-rows",

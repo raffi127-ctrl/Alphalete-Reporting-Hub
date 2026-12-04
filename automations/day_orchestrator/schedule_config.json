@@ -5771,6 +5771,51 @@
    "order": 5.5,
    "_order_note": "IN THE 4AM BATCH, immediately before alphalete_production (6) - Eve 2026-09-09: the box has to be filled by the time the bot posts the production screenshots in #alphalete-sales, and that post happens ONCE a morning. Sits after rep_sales_fill (3.95) and energy_slack_fill (5), which write the same tab's day columns, so the whole board is settled before it is rendered. Do NOT move it past 6."
   },
+  "new_starts_box_campaign": {
+   "on_scheduler": true,
+   "_note": "TUESDAY, Campaign ONLY (Eve 2026-12-04, Raf: 'we'll need to know what campaign they're on in advance'). Same module as new_starts_box with --campaign-only: writes the 'Campaign' column of the 'New Starts/Raf' box from the person's roster row, else 'D2D OBCL <m>.<d>' Campaign (AT&T -> ATT, Spectrum), and ATT on every blank row of the 'New Starts - El Paso' box (Algemar = ATT Fiber). Never Trainers: the line up may still be half built on Tuesday and a trainer written then is never fixed (fill-blanks). An empty box exits 0. Wednesday's new_starts_box does everything else.",
+   "display_name": "New Starts box → Campaign (Tuesday)",
+   "source_type": "sheet",
+   "data_sources": [],
+   "command": [
+    "automations.new_starts_box.run"
+   ],
+   "base_args": [
+    "--campaign-only"
+   ],
+   "cadence": {
+    "weekdays": [
+     1
+    ]
+   },
+   "priority": "P2",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 8,
+   "order": 5.5
+  },
+  "el_paso_new_starts_box": {
+   "on_scheduler": false,
+   "_note": "BUILD 2026-12-04 (Eve: 'mientras algemar siga teniendo new starts en el funnel de El Paso, esos new starts esten en la seccion New Starts El Paso de la sales board de Rafael'). Reads AppStream 23965 (Algemar's El Paso funnel, under Raf) Retention Details 'New Starts Showed Up' for Monday..yesterday and adds anyone not already in the El Paso box / New Starts/Raf box / roster (name OR email) to the 'New Starts - El Paso' box of the week's Sales Board: Classroom, Email, Location 'El Paso', Team = the box's usual team, Campaign ATT; Trainers blank (AppStream 'Done By' is not the trainer). New rows take the box's first row's format + dropdowns. DRY until Eve OKs a real run: `lucy rerun el_paso_new_starts_box` prints only. To go live: base_args ['--write'], on_scheduler true, cadence weekdays [1, 2] (Tue+Wed 4am), order 5.4 (before new_starts_box). Lucy 1: AppStream login.",
+   "display_name": "El Paso new starts → New Starts - El Paso box",
+   "machine": "Lucy 1",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.el_paso_new_starts_box.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P2",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 20,
+   "order": 5.4
+  },
   "morning_diag": {
    "stay_home": true,
    "_stay_home_note": "Acts on THIS box (its wake timer / poller / its own 4am log), so a rerun must never move to a lighter Lucy (routing.py, 2026-11-11).",

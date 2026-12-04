@@ -74,6 +74,10 @@ def main(argv=None) -> int:
                     help="print every cell it would write and write nothing.")
     ap.add_argument("--overwrite", action="store_true",
                     help="replace cells that already hold a different value.")
+    ap.add_argument("--campaign-only", action="store_true",
+                    help="write ONLY the Campaign column (the Tuesday pass, "
+                         "Eve 2026-12-04: the line up may still be half "
+                         "built, and a trainer written then is never fixed).")
     args = ap.parse_args(argv)
 
     day = (dt.date.fromisoformat(args.day) if args.day else dt.date.today())
@@ -86,13 +90,31 @@ def main(argv=None) -> int:
     ws = S.open_tab(book, title, "this week's sales board")
     grid = ws.get_all_values()
 
-    trainer_pairs, tnotes = S.trainers(book, day)
-    location_pairs, lnotes = S.locations(gc, day)
+    try:
+        trainer_pairs, tnotes = S.trainers(book, day)
+    except RuntimeError as e:
+        if not args.campaign_only:
+            raise
+        trainer_pairs, tnotes = [], ["line up not read (%s) -- not needed "
+                                     "for Campaign" % e]
+    location_pairs, campaign_pairs, lnotes = S.intake(gc, day)
     fallback = F.prior_week_teams(book, day)
 
     updates, notes, counts = F.plan(
         grid, day, trainer_pairs, location_pairs,
-        fallback_teams=fallback, overwrite=args.overwrite)
+        fallback_teams=fallback, overwrite=args.overwrite,
+        campaign_pairs=campaign_pairs)
+    if args.campaign_only:
+        _h, bcols = X.find_box(grid)
+        ccols = ({X.a1(1, bcols[C.BOX_CAMPAIGN_LABEL])[:-1]}
+                 if C.BOX_CAMPAIGN_LABEL in bcols else set())
+        updates = [u for u in updates
+                   if u["range"].rstrip("0123456789") in ccols]
+    el_paso = F.el_paso_plan(grid)
+    if el_paso:
+        notes.append("El Paso box: %d Campaign cells -> %s"
+                     % (len(el_paso), C.EL_PASO_CAMPAIGN))
+        updates += el_paso
 
     print("New Starts box on %r (%s)" % (ws.title, day.isoformat()))
     for n in tnotes + lnotes:
@@ -104,7 +126,7 @@ def main(argv=None) -> int:
     print("  box header row %d: %s" % (hrow, ", ".join(
         "%s=%s" % (lab, X.a1(hrow, cols[lab])[:-len(str(hrow))])
         for lab in (C.BOX_TRAINER_LABEL, C.BOX_LOCATION_LABEL,
-                    C.BOX_TEAM_LABEL))))
+                    C.BOX_TEAM_LABEL, C.BOX_CAMPAIGN_LABEL) if lab in cols)))
     for n in notes:
         print("  - %s" % n)
     print("  %d people | %d cells to fill, %d to replace, %d already right, "
@@ -157,6 +179,10 @@ def main(argv=None) -> int:
     if not counts["people"] and obcl_missing:
         print("  no new starts this week (no OBCL tab, nobody in the box) -- "
               "nothing to fill")
+        return 0
+    if args.campaign_only:
+        # Tuesday: an empty box just means nobody typed the names yet, and the
+        # OBCL / line up are Wednesday's business -- never a failure.
         return 0
     if not counts["people"]:
         missing.append("MISSING: the New Starts box on %r has no classroom "

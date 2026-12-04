@@ -152,6 +152,15 @@ def trainers(book, day: dt.date) -> Tuple[List[Tuple[str, str]], List[str]]:
 
 def locations(client, day: dt.date) -> Tuple[List[Tuple[str, str]], List[str]]:
     """([(full name, city)], notes) from the week's D2D OBCL tab."""
+    pairs, _camps, notes = intake(client, day)
+    return pairs, notes
+
+
+def intake(client, day: dt.date
+           ) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]], List[str]]:
+    """([(full name, city)], [(full name, campaign)], notes) -- ONE read of
+    the week's D2D OBCL tab. Campaign is in the board's spelling
+    (config.board_campaign); a tab with no Campaign column gives none."""
     title = C.obcl_tab(day)
     book = client.open_by_key(C.OBCL_BOOK_ID)
     # A MISSING TAB IS NOT A CRASH (2026-10-14). 'D2D OBCL 10.12' was never
@@ -162,8 +171,8 @@ def locations(client, day: dt.date) -> Tuple[List[Tuple[str, str]], List[str]]:
     try:
         ws = open_tab(book, title, "the week's classroom intake")
     except RuntimeError:
-        return [], ["MISSING: no %r tab in %r -- Location left blank"
-                    % (title, book.title)]
+        return [], [], ["MISSING: no %r tab in %r -- Location left blank"
+                        % (title, book.title)]
     grid = ws.get_all_values()
     # ROWS ABOVE THE HEADER (2026-11-11). 'D2D OBCL 11.9' had 20 rows pasted
     # ABOVE its title row, which slid from row 2 to row 22 -- past the 12-row
@@ -173,7 +182,10 @@ def locations(client, day: dt.date) -> Tuple[List[Tuple[str, str]], List[str]]:
     hrow, cols = _header(grid, (C.OBCL_FIRST_LABEL, C.OBCL_LAST_LABEL,
                                 C.OBCL_LOCATION_LABEL),
                          scan_rows=len(grid))
+    ccol = next((c for c in range(1, width(grid) + 1)
+                 if norm(cell(grid, hrow, c)) == norm(C.OBCL_CAMPAIGN_LABEL)), None)
     out: List[Tuple[str, str]] = []
+    camps: List[Tuple[str, str]] = []
     for r in range(2, len(grid) + 1):
         if r == hrow:
             continue
@@ -182,4 +194,8 @@ def locations(client, day: dt.date) -> Tuple[List[Tuple[str, str]], List[str]]:
         city = cell(grid, r, cols[C.OBCL_LOCATION_LABEL]).strip()
         if full and _looks_like_city(city):
             out.append((full, city))
-    return out, ["%r: %d people with a location" % (ws.title, len(out))]
+        camp = C.board_campaign(cell(grid, r, ccol)) if ccol else ""
+        if full and camp:
+            camps.append((full, camp))
+    return out, camps, ["%r: %d people with a location, %d with a campaign"
+                        % (ws.title, len(out), len(camps))]

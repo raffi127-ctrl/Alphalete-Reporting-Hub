@@ -38,23 +38,31 @@ class Campaign(unittest.TestCase):
         return K.check_campaign("t", self.tab(reps))
 
     def test_what_was_sold_picks_the_word(self):
-        cases = [("1", "", "", "2", "Fiber + Wireless"), ("3", "", "", "", "Fiber"),
-                 ("", "", "", "4", "Fiber + Wireless"), ("", "", "1", "", "Fiber"),
-                 ("", "2", "", "", "Fiber"), ("", "", "1", "1", "Fiber + Wireless"),
-                 ("", "1", "", "1", "Fiber + Wireless"), ("X", "", "", "2", "Fiber + Wireless")]
+        # no more Fiber (Maud 2026-12-04): any AT&T sale reads ATT
+        cases = [("1", "", "", "2", "ATT"), ("3", "", "", "", "ATT"),
+                 ("", "", "", "4", "ATT"), ("", "", "1", "", "ATT"),
+                 ("", "2", "", "", "ATT"), ("", "", "1", "1", "ATT"),
+                 ("", "1", "", "1", "ATT"), ("X", "", "", "2", "ATT")]
         for i, u, d, n, want in cases:
             found = self.run_it([("Rep", i, u, d, n, "")])
             self.assertEqual([x.after for x in found], [want], (i, u, d, n))
 
     def test_a_filled_cell_stays_whatever_was_sold(self):
-        self.assertEqual(self.run_it([("Rep", "", "", "", "4", "Fiber")]), [])
+        self.assertEqual(self.run_it([("Rep", "", "", "", "4", "Spectrum")]), [])
+
+    def test_a_leftover_fiber_becomes_att(self):
+        found = self.run_it([("Rep", "", "", "", "", "Fiber"),
+                             ("Rep2", "", "", "", "", "Fiber + Wireless")])
+        self.assertEqual([(x.kind, x.before, x.value) for x in found],
+                         [("campaign_fiber", "Fiber", "ATT"),
+                          ("campaign_fiber", "Fiber + Wireless", "ATT")])
 
     def test_nothing_sold_stays_blank(self):
         self.assertEqual(self.run_it([("Rep", "0", "", "", "", ""), ("Spare", "X", "", "", "", "")]), [])
 
     def test_only_the_value_is_written_never_the_dropdown(self):
         x = self.run_it([("Rep", "1", "", "", "", "")])[0]
-        self.assertEqual(x.value, "Fiber")
+        self.assertEqual(x.value, "ATT")
         self.assertIsNone(x.request)
 
     def test_last_weeks_sales_count_on_a_new_week(self):
@@ -66,7 +74,7 @@ class Campaign(unittest.TestCase):
              rep("Int", "4", "0"), rep("None", "0", "0"), ["", "", "TOTALS"] + [""] * 11]
         found = K.check_campaign("t", v)
         self.assertEqual([(x.name, x.after) for x in found],
-                         [("Both", "Fiber + Wireless"), ("Lines", "Fiber + Wireless"), ("Int", "Fiber")])
+                         [("Both", "ATT"), ("Lines", "ATT"), ("Int", "ATT")])
 
     def test_no_campaign_column_nothing_happens(self):
         v = self.tab([("A", "", "", "", "4", "")])
@@ -195,6 +203,23 @@ class Fonts(unittest.TestCase):
         fmt = found[0].request["updateCells"]["rows"][0]["values"][0]["userEnteredFormat"]
         self.assertEqual(fmt["horizontalAlignment"], "CENTER")
         self.assertTrue(fmt["textFormat"]["bold"])
+
+    def test_pasted_name_gets_the_name_column_look_only_when_asked(self):
+        # WE 12.6: six 1st Wk names pasted in Arial 10, not bold, left
+        v, _ = board([("Rep %d" % i, GOOD, "1", "Here") for i in range(8)])
+        styles = [[None] * 7 for _ in range(3)]
+        fonts = [[None] * 7 for _ in range(3)]
+        for i in range(8):
+            styles.append([(False, None), (False, None)] + [(True, "CENTER")] * 5)
+            fonts.append([("Arial", 14), ("Arial", 14)] + [("Georgia", 12)] * 5)
+        styles[3 + 6][2] = (False, "LEFT")
+        fonts[3 + 6][2] = ("Arial", 10)
+        self.assertEqual(K.check_styles("t", 7, v, styles), [])     # owners: as before
+        self.assertEqual([y.where for y in K.check_styles("t", 7, v, styles, names=True)],
+                         ["C10"])
+        found = K.check_fonts("t", 7, v, fonts, names=True)
+        self.assertEqual([y.where for y in found], ["C10"])
+        self.assertNotIn("backgroundColor", str(found[0].request))
 
 
 class Notes(unittest.TestCase):

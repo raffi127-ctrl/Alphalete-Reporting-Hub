@@ -153,7 +153,9 @@ def wanted_values(grid, cand, cols: Dict[str, int]) -> Tuple[Dict[str, str], Lis
     vals = {
         "Trainer": trainer,
         "Field Status": FIELD_STATUS,
-        "Campaign": t_camp or CAMPAIGN_DEFAULT,
+        # the box's own Campaign first (Raf 2026-12-04), then the trainer's
+        "Campaign": (getattr(cand, "campaign", "") or "").strip() or t_camp
+                    or CAMPAIGN_DEFAULT,
         "Team": (cand.team or "").strip() or t_team,
         "Leadership Status": LEADERSHIP,
         "Start Date": ("%d/%d/%d" % (start.month, start.day, start.year)) if start else "",

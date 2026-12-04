@@ -310,3 +310,69 @@ class ClassroomHeaderMovedDown(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Campaign(unittest.TestCase):
+    """Raf 2026-12-04: a Campaign column in the box, known in advance."""
+
+    def _board(self, entries, roster_camp=()):
+        g = board(entries, roster=[("Willie Henderson", "Ceaseless")])
+        g[0][27] = C.ROSTER_CAMPAIGN_LABEL           # roster's own Campaign
+        for name, camp in roster_camp:
+            g.insert(3, [""] * len(g[0]))
+            g[3][2], g[3][27] = name, camp
+        head = next(i for i, r in enumerate(g) if r[2] == C.BOX_NAME_LABEL)
+        g[head][28] = C.BOX_CAMPAIGN_LABEL
+        return g
+
+    def test_obcl_spellings_map_to_the_board_dropdown(self):
+        self.assertEqual(C.board_campaign("AT&T"), "ATT")
+        self.assertEqual(C.board_campaign("Spectrum"), "Spectrum")
+        self.assertEqual(C.board_campaign("AT&T Fiber"), "ATT")   # no Fiber (Maud 12/4)
+        self.assertEqual(C.board_campaign(""), "")
+        self.assertEqual(C.board_campaign("Solar"), "")      # unknown: blank
+
+    def test_roster_row_beats_the_intake(self):
+        g = self._board([("Addison Ragosino", "", "", ""),
+                         ("Zyon Wells", "", "", "")],
+                        roster_camp=[("Addison Ragosino", "Roadtrip"),
+                                     ("Zyon Wells", "Fiber")])
+        ups, _n, _c = F.plan(g, WED, [], [],
+                             campaign_pairs=[("Addison Ragosino", "ATT"),
+                                             ("Zyon Wells", "Spectrum")])
+        got = sorted(u["values"][0][0] for u in ups)
+        self.assertEqual(got, ["ATT", "Roadtrip"])    # old 'Fiber' reads ATT
+
+    def test_a_box_without_the_column_is_untouched(self):
+        g = board([("Zyon Wells", "", "", "")])
+        ups, _n, _c = F.plan(g, WED, [], [],
+                             campaign_pairs=[("Zyon Wells", "ATT")])
+        self.assertEqual(ups, [])
+
+
+class NextBox(unittest.TestCase):
+    def test_entries_stop_at_the_el_paso_box(self):
+        g = board([("Zyon Wells", "", "", ""), ("", "", "", ""),
+                   ("New Starts - El Paso", "", "", ""), ("Classroom", "", "", ""),
+                   ("Hilario Pena", "", "", "")])
+        hrow, _ = X.find_box(g)
+        self.assertEqual([n for _r, n in X.entries(g, hrow)], ["Zyon Wells"])
+
+
+class ElPaso(unittest.TestCase):
+    def test_blank_el_paso_campaign_gets_att_typed_one_stays(self):
+        g = board([("Zyon Wells", "", "", "")])
+        w = len(g[0])
+        def row(*cells):
+            r = [""] * w
+            for i, v in cells:
+                r[i] = v
+            return r
+        g += [row((2, C.EL_PASO_TITLE)),
+              row((2, "Classroom"), (25, "Team"), (28, "Campaign")),
+              row((29, "Roll Call")),
+              row((2, "Hilario Pena")),
+              row((2, "Clara Martinez"), (28, "Spectrum"))]
+        ups = F.el_paso_plan(g)
+        self.assertEqual([u["values"][0][0] for u in ups], ["ATT"])
+        self.assertEqual(ups[0]["range"], X.a1(len(g) - 1, 29))

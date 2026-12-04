@@ -848,7 +848,8 @@ def check_mirror(tab: str, values, formulas, source_values=None) -> List[Finding
 
 # --- fonts -----------------------------------------------------------------
 
-def check_fonts(tab: str, sheet_id: int, values, fonts, fill_blank: bool = False) -> List[Finding]:
+def check_fonts(tab: str, sheet_id: int, values, fonts, fill_blank: bool = False,
+                names: bool = False) -> List[Finding]:
     """fonts[r-1][c-1] = (family, size) as the cell shows it. Per column of
     the rep block: the cells off the column's majority font get it back.
 
@@ -860,10 +861,12 @@ def check_fonts(tab: str, sheet_id: int, values, fonts, fill_blank: bool = False
         tab, sheet_id, values, fonts, "font", lambda f: bool(f[0]),
         lambda f: "%s %s" % f,
         lambda f: {"textFormat": {"fontFamily": f[0], "fontSize": f[1]}},
-        "userEnteredFormat.textFormat.fontFamily,userEnteredFormat.textFormat.fontSize", fill_blank=fill_blank)
+        "userEnteredFormat.textFormat.fontFamily,userEnteredFormat.textFormat.fontSize", fill_blank=fill_blank,
+        names=names)
 
 
-def check_styles(tab: str, sheet_id: int, values, styles, fill_blank: bool = False) -> List[Finding]:
+def check_styles(tab: str, sheet_id: int, values, styles, fill_blank: bool = False,
+                 names: bool = False) -> List[Finding]:
     """styles[r-1][c-1] = (bold, horizontal). A row pasted values-only or
     re-added by hand keeps Georgia 12 but loses bold and centering -- the
     numbers sit thin in the cell's corner (Eve 2026-10-27: Basil, Baylen).
@@ -874,7 +877,7 @@ def check_styles(tab: str, sheet_id: int, values, styles, fill_blank: bool = Fal
         lambda f: "%s%s" % ("negrita " if f[0] else "", (f[1] or "-").lower()),
         lambda f: {"textFormat": {"bold": f[0]}, "horizontalAlignment": f[1]},
         "userEnteredFormat.textFormat.bold,userEnteredFormat.horizontalAlignment", fill_blank=fill_blank,
-        vote_parts=True)
+        vote_parts=True, names=names)
 
 
 BG_SHIFT_MIN = 3   # this many cells off in one run: not a cell someone painted
@@ -972,7 +975,11 @@ def check_number_formats(tab: str, sheet_id: int, values, numfmts, fill_blank: b
 
 
 def _column_format(tab, sheet_id, values, grid, kind, usable, show, fmt, fields,
-                   fill_blank=False, vote_parts=False):
+                   fill_blank=False, vote_parts=False, names=False):
+    """names: the rep-name column votes too (Eve 2026-12-04, WE 12.6: six
+    1st Wk names pasted in as Arial 10 / not bold / left, next to 74 in
+    Georgia 12 bold centered). Only font, size, bold and alignment are ever
+    written -- never the background, which is the tenure colour."""
     first, last = block_rows(values)
     n = last - first + 1
     if n < MIN_ROWS:
@@ -987,7 +994,9 @@ def _column_format(tab, sheet_id, values, grid, kind, usable, show, fmt, fields,
     def titled(c):
         return bool(_g(values, lay.sub_row, c).strip() or _g(values, lay.day_row, c).strip())
     for c in range(1, width + 1):
-        if c <= lay.name_col or not (titled(c) or (c > 1 and titled(c - 1) and titled(c + 1))):
+        if c == lay.name_col and names:
+            pass              # the name column has no header; it votes on its own
+        elif c <= lay.name_col or not (titled(c) or (c > 1 and titled(c - 1) and titled(c + 1))):
             continue          # A/B carry group labels and ranks, styled by hand
         col = {}
         for r in rows:
@@ -1406,7 +1415,13 @@ def check_checkbox_leftovers(tab: str, values, rules) -> List[Finding]:
 # The row-1 header, and what a rep's sales for the week say about it (Eve
 # 2026-11-02). A value already in the cell stays, whatever was sold.
 CAMPAIGN_HEADER = "campaign"
-CAMPAIGN_FIBER, CAMPAIGN_BOTH = "Fiber", "Fiber + Wireless"
+# NO MORE FIBER (Maud 2026-12-04): "it should all be ATT or Spectrum, no Fiber
+# anymore". What used to read Fiber / Fiber + Wireless is ATT now, and a cell
+# still saying either is changed to ATT. The dropdown is ATT/Spectrum/Roadtrip.
+CAMPAIGN_ATT = "ATT"
+CAMPAIGN_FIBER = CAMPAIGN_BOTH = CAMPAIGN_ATT
+_OLD_FIBER = ("fiber", "fiber + wireless")
+KIND_LABEL.setdefault("campaign_fiber", "Campaign 'Fiber' (ya no existe): pasada a ATT")
 
 
 def campaign_for(sold: Dict[str, float]) -> str:
@@ -1469,7 +1484,15 @@ def check_campaign(tab: str, values) -> List[Finding]:
     out: List[Finding] = []
     for r in range(first, last + 1):
         name = name_at(values, r)
-        if not name or _SPARE_NAME.match(name) or _g(values, r, col).strip():
+        if not name or _SPARE_NAME.match(name):
+            continue
+        now = " ".join(_g(values, r, col).split())
+        if now.lower() in _OLD_FIBER:
+            out.append(Finding("campaign_fiber", tab, a1(r, col), KIND_LABEL["campaign_fiber"],
+                               row=r, name=name, before=now, after=CAMPAIGN_ATT,
+                               value=CAMPAIGN_ATT))
+            continue
+        if now:
             continue
         word = campaign_for(_sold(values, r, blocks, last_week))
         if word:

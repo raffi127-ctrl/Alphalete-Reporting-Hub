@@ -40,7 +40,7 @@ def test_fills_everything_the_way_a_person_would():
     got = {u["range"]: u["values"][0][0] for u in ups}
     assert "Pranish Shrestha" in got.values(), got     # full name, not "Pranish"
     assert "1st Wk" in got.values(), got
-    assert "Fiber" in got.values(), got
+    assert "ATT" in got.values(), got
     assert "Hashiras" in got.values(), got             # the TRAINER's team
     assert "In Training" in got.values(), got
     assert "8/24/2026" in got.values(), got            # the week's MONDAY, not today
@@ -92,7 +92,7 @@ def test_no_classroom_entry_still_fills_what_it_knows():
     grid = _grid([_rep("Aaron Corona")], [])
     ups, notes = fill.new_rep_details(grid, "Aaron Corona", WEDNESDAY)
     got = [u["values"][0][0] for u in ups]
-    assert "1st Wk" in got and "Fiber" in got and "In Training" in got, got
+    assert "1st Wk" in got and "ATT" in got and "In Training" in got, got
     assert not any(v == "Hashiras" for v in got)
     assert any("Trainer and Team left blank" in n for n in notes), notes
 

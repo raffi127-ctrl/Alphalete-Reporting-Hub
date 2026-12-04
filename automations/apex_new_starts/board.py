@@ -43,6 +43,9 @@ COL_ORIENTATION = "ran orientation"
 COL_LOCATION = "location"
 COL_TEAM = "team"
 COL_REASON = "reason lost"
+# Raf 2026-12-04: "add a campaign under the new starts" -- col DR of the box,
+# under the roster's own Campaign. Optional: older tabs have no such header.
+COL_CAMPAIGN = "campaign"
 # Megan added this to the box on 2026-09-03, to the right of 'Notes', because
 # Apex's employee profile requires a gender and no form this report reads asks
 # for one. It is a dropdown on the sheet, so it arrives already spelled the way
@@ -101,6 +104,7 @@ class Candidate:
     tab: str
     row: int                      # 1-indexed, for citing the exact cell
     gender: str = ""              # from the board's own Gender column
+    campaign: str = ""            # the box's Campaign column (ATT / Fiber / Spectrum)
     ona_days: tuple = ()          # weekday offsets reading O-NA
     week_start: Optional[dt.date] = None   # the Monday this tab covers
 
@@ -220,7 +224,8 @@ def read_box(grid: list, tab: str, today: Optional[dt.date] = None
     cols = {k: _find_col(grid, hdr, lbl) for k, lbl in (
         ("trainer", COL_TRAINER), ("email", COL_EMAIL),
         ("location", COL_LOCATION), ("team", COL_TEAM),
-        ("reason", COL_REASON), ("gender", COL_GENDER))}
+        ("reason", COL_REASON), ("gender", COL_GENDER),
+        ("campaign", COL_CAMPAIGN))}
     if not lay.box_days:
         raise BoxLayoutError(
             "The New Starts box has no weekday columns -- without them there "
@@ -253,6 +258,8 @@ def read_box(grid: list, tab: str, today: Optional[dt.date] = None
             if cols["reason"] else "",
             gender=str(BD._cell(grid, r, cols["gender"]) or "").strip()
             if cols["gender"] else "",
+            campaign=str(BD._cell(grid, r, cols["campaign"]) or "").strip()
+            if cols["campaign"] else "",
             roll=roll, tab=tab, row=r, ona_days=ona, week_start=monday))
     return out
 

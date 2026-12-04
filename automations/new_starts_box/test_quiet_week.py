@@ -37,7 +37,7 @@ class QuietWeek(unittest.TestCase):
                         return_value=_GC()), \
                 mock.patch.object(R.S, "open_tab", return_value=_WS()), \
                 mock.patch.object(R.S, "trainers", return_value=([], [])), \
-                mock.patch.object(R.S, "locations", return_value=([], lnotes)), \
+                mock.patch.object(R.S, "intake", return_value=([], [], lnotes)), \
                 mock.patch.object(R.F, "prior_week_teams", return_value={}), \
                 mock.patch.object(R.F, "plan", return_value=([], [], counts)), \
                 mock.patch.object(R.X, "find_box", return_value=(5, {"Trainers": 1, "Location": 2, "Team": 3})), \

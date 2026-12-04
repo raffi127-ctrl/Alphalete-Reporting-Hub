@@ -76,6 +76,10 @@ def entries(grid, header_row: int) -> List[Tuple[int, str]]:
     out = []
     for r in range(header_row + 1, len(grid) + 1):
         name = cell(grid, r, NAME_COL).strip()
+        # ...but it stops at the NEXT box's title: 'New Starts - El Paso'
+        # sits under this one (WE 12.6, r275) and its people are not Raf's.
+        if norm(name).startswith("new starts"):
+            break
         if name:
             out.append((r, name))
     return out
@@ -92,12 +96,17 @@ def last_roster_row(grid) -> int:
 def roster_teams(grid) -> Tuple[List[Tuple[str, str]], Optional[str]]:
     """([(rep name, team)], note). Team comes from the ROSTER's row-1 'Team'
     column (col CI this week), not from the box's own 'Team' header."""
+    return roster_column(grid, C.ROSTER_TEAM_LABEL)
+
+
+def roster_column(grid, label: str) -> Tuple[List[Tuple[str, str]], Optional[str]]:
+    """([(rep name, value)], note) off the roster's row-1 `label` column."""
     row1 = {" ".join(cell(grid, 1, c).split()): c
             for c in range(1, width(grid) + 1) if cell(grid, 1, c).strip()}
-    col = row1.get(C.ROSTER_TEAM_LABEL)
+    col = row1.get(label)
     if not col:
-        return [], ("no %r column in row 1 -- every Team cell is left blank"
-                    % C.ROSTER_TEAM_LABEL)
+        return [], ("no %r column in row 1 -- every %s cell is left blank"
+                    % (label, label))
     out = []
     for r in range(4, last_roster_row(grid) + 1):
         name = cell(grid, r, NAME_COL).strip()
