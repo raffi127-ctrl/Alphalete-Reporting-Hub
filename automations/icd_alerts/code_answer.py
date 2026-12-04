@@ -92,7 +92,11 @@ RESULTS_APP_PW = Path.home() / ".config" / "recruiting-report" / "gmail-app-pass
 RESULTS_FORWARD_STATE = "results-forward-confirmed"
 SERVICES = {
     SARAPLUS: {"prefix": SUMMARY_PREFIX, "tab": MAIL_TAB, "name": "SaraPlus",
-               "query": "from:security.info@saraplus.com to:%s newer_than:1d"},
+               # EITHER HOP (Khalil 2026-12-04): SaraPlus mails the owner's own
+               # Gmail, which passed it to the box he set up the forward on, which
+               # passed it to us. "to:" is only the first box, so a two-step chain
+               # never matched and three codes in a row expired unanswered.
+               "query": "from:security.info@saraplus.com {to:%s deliveredto:%s} newer_than:1d"},
     STERLING: {"prefix": "Sterling code request ", "tab": "Sterling Code Mail",
                "name": "Sterling",
                "query": "from:noreply@us.fadv.co subject:authentication to:%s newer_than:1d"},
@@ -166,7 +170,7 @@ def address_of(summary: str) -> str:
 
 def query_for(address: str, service: str = SARAPLUS) -> str:
     """Gmail search for one service's codes mailed to ONE office's address."""
-    return SERVICES[service]["query"] % address.strip()
+    return SERVICES[service]["query"].replace("%s", address.strip())
 
 
 def _tab(book, title: str, header: List[str]):

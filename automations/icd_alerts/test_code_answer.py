@@ -82,6 +82,13 @@ class RequestWording(unittest.TestCase):
         self.assertIn("to:luke@example.com", q)
         self.assertIn("from:security.info@saraplus.com", q)
 
+    def test_a_forward_chain_still_matches(self):
+        # Khalil 2026-12-04: the code was addressed to another Gmail of his,
+        # which forwarded it through the box on file.
+        q = CA.query_for("box@example.com")
+        self.assertIn("deliveredto:box@example.com", q)
+        self.assertNotIn("%s", q)
+
 
 class Answering(unittest.TestCase):
     def setUp(self):
