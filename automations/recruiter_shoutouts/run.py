@@ -1463,7 +1463,8 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
                             blocks=to_blocks(who))
     reminder = sheet_reminder(data, D)
     if reminder:
-        cl.chat_postMessage(channel=channel, text=reminder)
+        # Eve 12/4: the open-rows reminder tags the channel too
+        cl.chat_postMessage(channel=channel, text=f"{TAG} {reminder}")
     print(f"evening: posted to {channel}" + (" + sheet reminder" if reminder else ""))
 
 
