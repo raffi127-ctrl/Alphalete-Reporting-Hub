@@ -122,7 +122,17 @@ HEADERS = {
     "spm": "spm",
     "notes": "notes",
     "qty": "quantity for each",
+    "kind": "is this sales transfer",
 }
+
+
+def is_split(t: Dict) -> bool:
+    """'Splitting 50% of commission with New start / Trainer': the sale stays
+    where it is. Half an internet can't go on two rows, and the new start
+    has no sales row of their own -- the split is pay only. On 12/3 all 7
+    split rows already sat on the seller's/trainer's row (Danneh, Aric, Leo,
+    Mohammad); moving them paged Eve for nothing (form rows 345-351)."""
+    return "split" in _clean(t.get("kind", "")).lower()
 
 # Product wording on the form -> board column. Checked in order, first hit wins.
 PRODUCTS = (
@@ -346,7 +356,7 @@ def read_form(values: List[List[str]]) -> List[Dict]:
                     "date_raw": get("date"), "date": parse_date(get("date")),
                     "product": get("product"), "customer": get("customer"),
                     "spm": get("spm"), "notes": get("notes"),
-                    "qty": get("qty")})
+                    "qty": get("qty"), "kind": get("kind")})
     return out
 
 
@@ -366,7 +376,7 @@ def select(responses: List[Dict], day: dt.date, done: Dict[str, str]
     its metrics filled in, ready for plan() on its own day."""
     todo, notes, late, seen = [], [], [], set()
     for t in responses:
-        if is_bonus(t["to"]):
+        if is_bonus(t["to"]) or is_split(t):
             continue
         if t["date"] is None:
             notes.append("form row %d: Date of Sale %r unreadable -- skipped"

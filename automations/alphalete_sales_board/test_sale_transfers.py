@@ -62,6 +62,19 @@ def test_bonus_and_test_rows_ignored():
     assert todo == [] and notes == [] and late == [], (todo, notes)
 
 
+def test_split_with_a_new_start_moves_nothing():
+    head = FORM_HEAD + ["Is this sales transfer of splitting of commission "
+                        "with new Start or leader training? "]
+    row = ["12/3/2026 20:46:41", "Jordan sullivan", "Leo Buholtz", "9/16/2026",
+           "Spectrum - INT", "Lizzbeth", "", "1000792712084011", "", "",
+           "New Int - 1", ""]
+    split = row + ["Splitting 50% of commission with New start / Trainer"]
+    transfer = row[:5] + ["Other cx"] + row[6:] + [
+        "Sales Transfer - 100% of commission transferred over"]
+    todo, notes, late = _todo([head, split, transfer])
+    assert [t["row"] for t in todo] == [3] and notes == [] and late == [], (todo, notes)
+
+
 def test_only_the_closed_day_late_rows_listed():
     form = _form(("Ana Griffin", "Pranish Shrestha", "9/15/2026", "New Internet", "a", "1", ""),
                  ("Ana Griffin", "Pranish Shrestha", "9/17/2026", "New Internet", "b", "2", ""))
