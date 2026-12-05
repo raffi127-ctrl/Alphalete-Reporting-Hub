@@ -3519,6 +3519,34 @@ def recovered_stages(faults: List[Dict], proof_at: Dict[str, Optional[dt.datetim
     return out
 
 
+def _in_a_thread(stage) -> bool:
+    """Is this fault row one a channel thread is about?
+
+    PROBES AND APEX-SETUP LINES NEVER REACH THE CHANNEL, but notify_faults
+    stamps their 'Last Posted At' too ("filed, not posted"). Counted here,
+    they had no proof that could ever answer them, so one push-health or
+    sara-trust probe kept the office's line open for good: on 12/4, 12
+    offices' hiccup lines sat with no ✅ while the 5 with no probe that day
+    got one -- and every one of the 12 had read fine again (Megan 2026-12-05).
+    """
+    s = str(stage or "").strip()
+    return not s.startswith("probe-") and s != "apex-setup"
+
+
+# The day's lines are also checked the next morning: an evening hiccup is
+# often answered only by the 1-4 AM re-read, which lands after midnight, when
+# the loop has moved on to the new day (12/4's OwnerVille wave, 19:30-20:41).
+YESTERDAY_UNTIL_HOUR = 12
+YESTERDAY_EVERY_MIN = 10
+
+
+def recheck_yesterday(now: dt.datetime) -> bool:
+    """Is this tick one that also looks at yesterday's lines? Mornings only,
+    and every few minutes, not every tick: a line that never recovers costs a
+    Sheets read each time it is looked at."""
+    return now.hour < YESTERDAY_UNTIL_HOUR and now.minute % YESTERDAY_EVERY_MIN == 0
+
+
 def close_recovered_faults(day: Optional[dt.date] = None, *, send: bool = False,
                            book=None, log=print, now: Optional[dt.datetime] = None) -> List[str]:
     """✅ every fault thread whose office has read clean since. Once per thread."""
@@ -3568,7 +3596,8 @@ def close_recovered_faults(day: Optional[dt.date] = None, *, send: bool = False,
         faults = [{"stage": (r[F_STAGE] or "").strip(), "last": r[F_LAST] if len(r) > F_LAST else ""}
                   for r in frows[1:]
                   if len(r) > F_POSTED and (r[F_OFFICE] or "").strip().lower() == office_key
-                  and _day_key(r[F_DAY]) == day.isoformat() and (r[F_POSTED] or "").strip()]
+                  and _day_key(r[F_DAY]) == day.isoformat() and (r[F_POSTED] or "").strip()
+                  and _in_a_thread(r[F_STAGE])]
         if not faults:
             continue
         # An office whose ECO keys differ from its relay key (khalil / khalil-nds)
@@ -5149,6 +5178,12 @@ def main(argv=None) -> int:
                           % (type(e).__name__, str(e)[:100]))
                 notify_faults(day, send=args.send)
                 close_recovered_faults(day, send=args.send)
+                if recheck_yesterday(dt.datetime.now()):
+                    try:
+                        close_recovered_faults(day - dt.timedelta(days=1), send=args.send)
+                    except Exception as e:  # noqa: BLE001 — yesterday's ✅ never costs today
+                        print("could not check yesterday's lines: %s: %s"
+                              % (type(e).__name__, str(e)[:100]))
                 try:
                     confirm_signins_fixed(day, send=args.send)
                 except Exception as e:  # noqa: BLE001 — a "good to go" must never cost the alerts

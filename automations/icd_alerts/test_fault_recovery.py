@@ -116,6 +116,58 @@ class CloseRecoveredFaultsTest(unittest.TestCase):
         self.assertNotIn("PARENT", [r["timestamp"] for r in reacts])
         self.assertNotIn("2026-09-24|_calm|parent|done", threads)
 
+    def _with_probe(self, stage="probe-push-health"):
+        book = self._book()
+        faults = book.worksheet(P.FAULTS_TAB).get_all_values()
+        faults.append(["colten", "2026-09-24", stage, "push health", "", "9",
+                       "9/24/2026 5:00:00", "9/24/2026 9:35:00", "", "icd_alerts/5", "Darwin", "x"])
+        tabs = {n: book.worksheet(n).get_all_values() for n in (P.FAULTS_TAB, P.RELAY_TAB, P.KNOCKS_TAB)}
+        tabs[P.FAULTS_TAB] = faults
+        def ws(name):
+            t = mock.MagicMock(); t.get_all_values.return_value = tabs[name]; return t
+        book.worksheet.side_effect = ws
+        return book
+
+    def test_a_probe_filed_that_day_does_not_hold_the_tick(self):
+        # 12/4: every office with a probe row that day kept its hiccup line
+        # unticked for good -- probes are stamped 'posted' but have no proof.
+        for stage in ("probe-push-health", "probe-sara-trust", "apex-setup"):
+            closed, _p, reacts, _t = self._run(self._with_probe(stage), {
+                "2026-09-24|_calm|parent": "PARENT", "2026-09-24|colten|calm": "LINE"})
+            self.assertEqual(closed, ["colten"], stage)
+            self.assertEqual(reacts[0]["timestamp"], "LINE", stage)
+
+    def test_a_real_fault_with_no_proof_still_holds_it(self):
+        closed, _p, _r, _t = self._run(self._with_probe("resume_push"), {"2026-09-24|colten": "ts"})
+        self.assertEqual(closed, [])
+
+    def test_yesterday_is_looked_at_mornings_every_few_minutes(self):
+        self.assertTrue(P.recheck_yesterday(dt.datetime(2026, 12, 5, 2, 10)))
+        self.assertTrue(P.recheck_yesterday(dt.datetime(2026, 12, 5, 11, 50)))
+        self.assertFalse(P.recheck_yesterday(dt.datetime(2026, 12, 5, 2, 11)))
+        self.assertFalse(P.recheck_yesterday(dt.datetime(2026, 12, 5, 12, 0)))
+
+    def test_an_evening_line_closes_off_the_overnight_reread(self):
+        # 12/4 19:35 OwnerVille hiccup; the office's knocks for 12/4 were
+        # re-read at 02:02 on 12/5. Checked the next morning, it closes, and
+        # the reply goes into YESTERDAY's thread.
+        book = self._book(fault_last="9/24/2026 19:35:00", relay_at="9/25/2026 2:02:00")
+        tmp = pathlib.Path(tempfile.mkdtemp()) / "threads.json"
+        tmp.write_text(json.dumps({"2026-09-24|_calm|parent": "PARENT",
+                                   "2026-09-24|colten|calm": "LINE"}))
+        posts = []
+        client = mock.MagicMock()
+        office = O.AlertOffice(key="colten", owner="Colten Wright", label="Colten's Local Office",
+                               channels=(), timezone="America/New_York")
+        with mock.patch.object(P, "FAULT_THREADS_PATH", tmp), \
+             mock.patch.object(P, "_slack", lambda ch, text, thread_ts=None: posts.append(thread_ts) or "t2"), \
+             mock.patch("automations.shared.slack_metrics_post._client", return_value=client), \
+             mock.patch.object(P.O, "get", lambda k: office):
+            closed = P.close_recovered_faults(DAY, send=True, book=book, log=lambda *a, **k: None,
+                                              now=dt.datetime(2026, 9, 25, 2, 10))
+        self.assertEqual(closed, ["colten"])
+        self.assertEqual(posts[0], "PARENT")
+
     def test_dry_run_sends_nothing(self):
         closed, posts, reacts, threads = self._run(self._book(), {"2026-09-24|colten": "ts"}, send=False)
         self.assertEqual(posts, [])
