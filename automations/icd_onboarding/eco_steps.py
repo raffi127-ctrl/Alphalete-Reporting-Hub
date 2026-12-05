@@ -72,7 +72,13 @@ def _page_answers(page, where, log=print) -> bool:
         return False
     try:
         n = page.locator("#searchMC").count()
-        log("  the board's page answers at %s (switcher x%d)" % (where, n))
+        # THE OBJECT'S IDENTITY, because the two remaining explanations are
+        # told apart by nothing else. On .15 the identical call -- this exact
+        # locator count -- answered "x1" at the hand-over and raised
+        # TargetClosedError on the step's very next statement. Either the step
+        # is holding a DIFFERENT page, or the `with` itself is the boundary.
+        log("  the board's page answers at %s (switcher x%d, page #%x)"
+            % (where, n, id(page)))
         return True
     except AttributeError:
         return True             # not a page we can ask about, see above
@@ -802,6 +808,11 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
     # the whole point of the seed running there (Megan, 2026-11-23: "I want to
     # move it to the ECO machines once it's all built out").
     with SES.appstream_anywhere(office_key, log=log) as app:
+        # FROM INSIDE THE STEP, which is the one place that has never asked.
+        # Everything up to and including the hand-over answers; this is the
+        # first statement on the other side of the `with`.
+        _page_answers(getattr(app, "page", None),
+                      "the seed, first statement inside the with", log)
         for account in accounts:
             app.select_office(account)
             # WHO IS DUE IN. The Retention Report answers this in TWO page
