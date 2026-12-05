@@ -2242,8 +2242,83 @@ def _reverify_terminal(ds, todays, target, dry_run):
                                          getattr(r, "display_name", rs.report_id))
             except Exception:  # noqa: BLE001 — never crash the loop
                 pass
+    # Non-manifest reports have no manifest to re-read, so a hand re-run that
+    # fixed one was invisible — and its dependents waited on it until noon.
+    if _adopt_rerun_fixed_deps(ds, todays):
+        flipped = True
     if flipped:
         state.save(ds)
+
+
+# A FAILED report that a `lucy rerun` / Hub button then FIXED (mobrium_list
+# 2026-12-04). terminated_reps failed in the 08:12 flow run; it was re-run by
+# hand at 08:47 and went green, but `lucy rerun` never writes day_state and
+# terminated_reps has no manifest, so _reverify_terminal skipped it. FAILED is
+# terminal, so _adopt_out_of_band skipped it too. mobrium_list (depends_on
+# terminated_reps, not_before 10:00) sat "waiting on terminated_reps" all day
+# and the noon backstop retired it "data never ready by noon".
+#
+# Evidence: a SUCCESS row on the report's own Hub card that STARTED AFTER the
+# orchestrator's failed attempt — a later run of the same report, not an
+# earlier green one (_adopt_out_of_band's test keeps "a Hub row alone must not
+# overturn a failure"; this is a row from AFTER the failure). Manifest reports
+# stay with the manifest branch above. Scoped to FAILED reports something
+# still waiting today depends_on, and each is looked up at most once every
+# _RERUN_FIX_RECHECK_S: the Hub read spends the shared Sheets quota.
+_RERUN_FIX_RECHECK_S = 600
+_rerun_fix_checked: dict = {}
+
+
+def _failed_blocking_deps(ds, todays) -> List[str]:
+    """FAILED reports that a still-waiting report today depends_on."""
+    out = set()
+    for r in todays:
+        rs = ds.reports.get(r.report_id)
+        if rs is None or rs.is_terminal():
+            continue
+        for d in (getattr(r, "depends_on", None) or []):
+            drs = ds.reports.get(d)
+            if drs is not None and drs.status == state.FAILED:
+                out.add(d)
+    return sorted(out)
+
+
+def _rerun_succeeded_after(report_id: str, report_name: str, after: str) -> bool:
+    """Best-effort: any problem answers False (today's behaviour)."""
+    try:
+        from automations.day_orchestrator import hub_publish
+        return bool(hub_publish.ran_ok_today(report_id, report_name=report_name,
+                                             after=after))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _adopt_rerun_fixed_deps(ds, todays) -> bool:
+    by_id = {r.report_id: r for r in todays}
+    moved = False
+    mono = time.monotonic()
+    for d in _failed_blocking_deps(ds, todays):
+        r = by_id.get(d)
+        if r is not None and (getattr(r, "verify", None) or {}).get("type") == "manifest":
+            continue
+        rs = ds.reports[d]
+        if not rs.last_attempt_ts:
+            continue  # no attempt time = no way to tell "after the failure"
+        key = (ds.date, d, rs.last_attempt_ts)
+        last = _rerun_fix_checked.get(key)
+        if last is not None and mono - last < _RERUN_FIX_RECHECK_S:
+            continue
+        _rerun_fix_checked[key] = mono
+        if not _rerun_succeeded_after(d, rs.display_name, rs.last_attempt_ts):
+            continue
+        ds.set(d, state.DONE,
+               reason="re-run by hand after the flow's failed attempt "
+                      f"({rs.last_attempt_ts}) and it published a success — "
+                      f"was: {rs.last_reason or 'n/a'}")
+        _log(f"  {d}: FAILED->DONE — a later re-run succeeded, so what "
+             "depends on it can go")
+        moved = True
+    return moved
 
 
 def _finalize(cfg, ds, channel, dry_run, target, stale_after):

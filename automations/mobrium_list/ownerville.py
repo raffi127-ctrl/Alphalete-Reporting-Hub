@@ -359,9 +359,10 @@ def load(*, include_inactive: bool = False, headless: bool = True,
             m = _RQST.search(href or "")
         if not m:
             raise OwnervilleError(
-                "no rqst token on v2.ownerville.com — the saved session isn't "
-                "live on this machine. Re-export it (see the session runbook); "
-                "an unattended re-login can't clear Cloudflare.")
+                "no rqst token on v2.ownerville.com — the OwnerVille login "
+                "didn't land on this machine (the session opens and logs in on "
+                "its own; see resources/lucy-login-standard.md). Re-run it; if "
+                "it fails twice, check this machine's OwnerVille login.")
         rqst = m.group(1)
 
         for roster, rep_type in ROSTERS.items():

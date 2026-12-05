@@ -652,7 +652,8 @@ def _card_is_shared(report_id: str, card: str) -> bool:
     return any(rid != report_id and c == card for rid, c in _HUB_CARD.items())
 
 
-def ran_ok_today(report_id: str, day: str = "", report_name: str = "") -> bool:
+def ran_ok_today(report_id: str, day: str = "", report_name: str = "",
+                 after: str = "") -> bool:
     """Did THIS REPORT's card already record a successful run today, from any
     machine? Read-only; False on any error.
 
@@ -666,6 +667,11 @@ def ran_ok_today(report_id: str, day: str = "", report_name: str = "") -> bool:
     The orchestrator only ever knew about its OWN copy. The Hub Activity log is
     the one place that sees both, because the standalone wrapper publishes there
     too, so this answers "did the REPORT run" rather than "did MY run of it run".
+
+    `after` (an ISO timestamp, the orchestrator's own last attempt): only a
+    run that STARTED after it counts — "was it fixed since it failed", not
+    "did it ever go green today" (mobrium_list 2026-12-04, see run.py
+    _adopt_rerun_fixed_deps).
     """
     try:
         import datetime as _dt
@@ -688,6 +694,8 @@ def ran_ok_today(report_id: str, day: str = "", report_name: str = "") -> bool:
             if str(r.get("Report ID") or "").strip() != card:
                 continue
             if not str(r.get("Started At") or "").startswith(day):
+                continue
+            if after and str(r.get("Started At") or "")[:19] <= after[:19]:
                 continue
             if shared and str(r.get("Report Name") or "").strip().casefold() != want:
                 continue
