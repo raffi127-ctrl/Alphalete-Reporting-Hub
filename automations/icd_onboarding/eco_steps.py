@@ -56,14 +56,29 @@ def _page_answers(page, where, log=print) -> bool:
 
     Cheap on purpose: one round trip, and it never raises.
     """
+    # BOTH KINDS OF CALL, because the first measurement (.14) asked the wrong
+    # question. `evaluate` answered at all three hand-overs and the step then
+    # died on `locator("#searchMC").count()` -- so "the page is alive" was
+    # never the thing in doubt. `evaluate` goes to the page; a locator count
+    # goes through the FRAME. Asking both says which of the two is gone, which
+    # is the difference between a detached frame and a closed target.
     try:
         page.evaluate("1")
-        log("  the board's page answers at %s" % where)
+    except AttributeError:
+        return True             # not a page we can ask about, see above
+    except Exception as e:      # noqa: BLE001
+        log("  the board's page was ALREADY GONE at %s (%s, on evaluate)"
+            % (where, type(e).__name__))
+        return False
+    try:
+        n = page.locator("#searchMC").count()
+        log("  the board's page answers at %s (switcher x%d)" % (where, n))
         return True
     except AttributeError:
         return True             # not a page we can ask about, see above
     except Exception as e:      # noqa: BLE001
-        log("  the board's page was ALREADY GONE at %s (%s)"
+        log("  the board's page's FRAME was already gone at %s (%s, on a "
+            "locator count -- evaluate had just answered)"
             % (where, type(e).__name__))
         return False
 

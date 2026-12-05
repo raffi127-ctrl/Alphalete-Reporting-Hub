@@ -311,6 +311,18 @@ class _FakePage:
             raise RuntimeError("Target page, context or browser has been closed")
         return 1
 
+    def locator(self, _sel):
+        # The probe asks a locator count too -- `evaluate` answering proved
+        # nothing on Raf's box (.14).
+        answers = self._answers
+        class _Loc:
+            def count(self_inner):
+                if not answers:
+                    raise RuntimeError("Target page, context or browser "
+                                       "has been closed")
+                return 1
+        return _Loc()
+
 
 class _FakeApp:
     def __init__(self, page):

@@ -98,7 +98,7 @@ BROWSER_LOG_WORDS = (
     "board's own Chrome", "SAME CHROME", "CHROME WAS RESTARTED",
     "chrome pids", "page closed", "context pages", "browser connected",
     "signed in", "sign-in", "AppStream", "ApplicantStream session",
-    "no longer usable", "attach", "dropped", "board's page",
+    "no longer usable", "attach", "dropped", "board's page", "switcher x",
 )
 BROWSER_LOG_LINES = 14
 
