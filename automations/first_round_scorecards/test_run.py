@@ -662,6 +662,26 @@ class ZoomsTest(unittest.TestCase):
             fathom._file_keys = real
         self.assertTrue(fathom.SHEET_KEYS_LIVE)       # every Zoom in the channel (Eve 10/1)
 
+    def test_tls13_refused_falls_back_to_curl(self):
+        # Lucy 1's py3.9/LibreSSL can't do TLS 1.3, which Fathom requires (12/4)
+        import ssl
+        import urllib.error
+        from unittest import mock
+        from automations.first_round_scorecards import fathom
+        refused = urllib.error.URLError(ssl.SSLError(1, "[SSL: TLSV1_ALERT_PROTOCOL_VERSION] x"))
+        done = mock.Mock(returncode=0, stdout=b'{"items": [{"recording_id": 1}]}\n200', stderr=b"")
+        with mock.patch.object(fathom, "_USE_CURL", False), \
+                mock.patch.object(fathom.urllib.request, "urlopen", side_effect=refused), \
+                mock.patch.object(fathom.subprocess, "run", return_value=done) as run_:
+            self.assertEqual(fathom._get("SECRETKEY", {"a": "1"}), {"items": [{"recording_id": 1}]})
+            argv, stdin = run_.call_args[0][0], run_.call_args[1]["input"].decode()
+            self.assertNotIn("SECRETKEY", " ".join(argv))          # key never on the command line
+            self.assertIn('header = "X-Api-Key: SECRETKEY"', stdin)
+            run_.return_value = mock.Mock(returncode=0, stdout=b'{"x": 1}\n401', stderr=b"")
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                fathom._get("BAD", {})
+            self.assertEqual(err.exception.code, 401)               # meetings_on skips that key
+
 
 if __name__ == "__main__":
     unittest.main()

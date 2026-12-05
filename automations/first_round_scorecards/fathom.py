@@ -22,6 +22,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import shutil
+import ssl
+import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -63,17 +66,66 @@ def _file_keys() -> List[str]:
     return []
 
 
+# api.fathom.ai only speaks TLS 1.3 since ~2026-12-04. Lucy 1's Python 3.9 is
+# built on LibreSSL 2.8.3, which can't, so every call died with
+# TLSV1_ALERT_PROTOCOL_VERSION and no scorecards went out. When Python's own
+# TLS is refused, the call goes through the machine's curl instead (the Mac's
+# /usr/bin/curl has TLS 1.3) for the rest of the run.
+_USE_CURL = False
+
+
+def _tls_refused(exc: BaseException) -> bool:
+    reason = getattr(exc, "reason", exc)
+    return isinstance(reason, ssl.SSLError) and (
+        "PROTOCOL_VERSION" in str(reason) or "UNSUPPORTED_PROTOCOL" in str(reason)
+        or "WRONG_VERSION" in str(reason))
+
+
+def _curl_quote(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _curl_get(url: str, key: str) -> dict:
+    """GET through curl. The key goes in on stdin (--config -), never on the
+    command line where `ps` would show it. Errors come back as the same
+    urllib exceptions _get already handles."""
+    curl = shutil.which("curl") or "/usr/bin/curl"
+    # write-out puts the status on its own last line; curl turns the \n
+    # inside a quoted config value into a newline
+    config = (f"url = {_curl_quote(url)}\n"
+              f"header = {_curl_quote('X-Api-Key: ' + key)}\n"
+              "silent\nshow-error\nmax-time = 60\n"
+              'write-out = "\\n%{http_code}"\n')
+    proc = subprocess.run([curl, "--config", "-"], input=config.encode("utf-8"),
+                          capture_output=True, timeout=90)
+    if proc.returncode != 0:
+        raise urllib.error.URLError(f"curl rc={proc.returncode}: "
+                                    f"{proc.stderr.decode('utf-8', 'replace').strip()[:300]}")
+    body, _, code = proc.stdout.decode("utf-8", "replace").rpartition("\n")
+    status = int(code.strip() or 0)
+    if not 200 <= status < 300:
+        raise urllib.error.HTTPError(url, status, f"HTTP {status} (curl)", None, None)
+    return json.loads(body) if body.strip() else {}
+
+
 def _get(key: str, params: dict) -> dict:
+    global _USE_CURL
     url = API + "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"X-Api-Key": key})
     for attempt in range(3):
         try:
+            if _USE_CURL:
+                return _curl_get(url, key)
             with urllib.request.urlopen(req, timeout=60) as resp:
                 return json.load(resp)
         except urllib.error.HTTPError as exc:
             if exc.code not in (429, 500, 502, 503, 504) or attempt == 2:
                 raise
-        except urllib.error.URLError:
+        except (urllib.error.URLError, ssl.SSLError) as exc:
+            if not _USE_CURL and _tls_refused(exc):
+                print("Fathom: this Python can't do TLS 1.3 -- using curl")
+                _USE_CURL = True
+                return _get(key, params)
             if attempt == 2:
                 raise
         time.sleep(5 * (attempt + 1))
