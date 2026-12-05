@@ -40,6 +40,10 @@ class LateLinesTests(unittest.TestCase):
         self.assertEqual(out["MARIA"], {"Air": 0, "NL": 8, "cc": 2})
         self.assertEqual(out["ANA"], {"cc": 1})
 
+    def test_nothing_sent_for_days_before_go_live(self):
+        # Returns before any Sheets read, so no relay is touched here.
+        self.assertEqual(L.post_late_lines(FRI, send=True), 0)
+
     def test_one_list_for_both_halves(self):
         # The laptop's night reads and Lucy 1's texts read the same set, so
         # an office can't get one half without the other.

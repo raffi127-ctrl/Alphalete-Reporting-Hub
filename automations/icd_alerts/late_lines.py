@@ -38,6 +38,11 @@ import json
 from pathlib import Path
 from typing import Dict, Optional
 
+# THE FIRST DAY THIS COVERS. Went live Sat 12/5 ("go live tonight", Megan):
+# without this, Lucy 1's first daytime pass would have texted a FINAL for Fri
+# 12/4 into the group that morning -- a text nobody asked for at that hour.
+FIRST_DAY = dt.date(2026, 12, 5)
+
 # How often Lucy 1 looks, in minutes. The laptop reads every 10 after
 # midnight, so 5 means a late line waits at most ~5 minutes for its text.
 EVERY_MIN = 5
@@ -135,6 +140,8 @@ def post_late_lines(day: Optional[dt.date] = None, *, send: bool = False,
     from automations.shared.sale_hype import shape as H_SHAPE
 
     day = day or (dt.date.today() - dt.timedelta(days=1))
+    if send and day < FIRST_DAY:
+        return 0
     offices = {k for k in _offices() if not only or k == only.strip().lower()}
     done = _read_state().get(day.isoformat()) or {}
     # CHEAP ONCE THE DAY IS CLOSED: after each office's FINAL, no Sheets read.
