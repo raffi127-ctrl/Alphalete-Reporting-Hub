@@ -1058,11 +1058,11 @@ FRIDAY_MORNING = [
     "😎 TGIF! ¡Un último esfuerzo y a disfrutar el finde! No se olviden de grabar 🎥",
 ]
 SHEET_REMINDERS = [
-    "⏰ Quick reminder: close your ARS sheet every day by 5 PM CT — result on every interview "
+    "⏰ Quick reminder: please close your ARS sheet before you log off today — result on every interview "
     "and stars on every qualified one. ¡Gracias! 🙏",
     "⏰ ¡Ojo, team! Some ARS rows are still open. Please finish yours: Qualify on every "
-    "interview + stars on every qualified candidate, by 5 PM CT 📝",
-    "⏰ Don't leave rows open, ¡porfa! ARS 100% complete by 5 PM CT = you're in tomorrow's "
+    "interview + stars on every qualified candidate. Please close them before you log off today 📝",
+    "⏰ Don't leave rows open, ¡porfa! ARS 100% complete before you log off today = you're in tomorrow's "
     "shoutout 📝",
 ]
 TITLES = {
@@ -1109,11 +1109,11 @@ XMAS_WEEKEND_FRIDAY = [
 ]
 XMAS_SHEET = [
     "🎅 You don't want to be on Santa's naughty list… ¡porfa, cierren todas sus planillas! "
-    "Qualify on every interview + stars on every qualified candidate, by 5 PM CT 📝",
+    "Qualify on every interview + stars on every qualified candidate. Please close them before you log off today 📝",
     "🎄 Santa is checking his list twice ✅✅ ¡Cierren sus planillas, porfa! ARS 100% complete "
-    "by 5 PM CT 📝",
+    "before you log off today 📝",
     "🎁 Best gift for the team? A closed ARS sheet 😉 ¡Cierren todas sus planillas! "
-    "Qualify + stars on every qualified candidate, by 5 PM CT 📝",
+    "Qualify + stars on every qualified candidate. Please close them before you log off today 📝",
 ]
 XMAS_CLOSERS = [
     "¡Felices fiestas, equipo! 🎄", "Santa approves, ¡cracks! 🎅", "¡Qué regalazo de día! 🎁",
@@ -1193,8 +1193,8 @@ NY_QUAL = [
 ]
 NY_SHEET = [
     "🥂 Don't take open rows into the new year 😉 ¡Cierren todas sus planillas! Qualify on every "
-    "interview + stars on every qualified candidate, by 5 PM CT 📝",
-    "🎆 New year's resolution: ARS 100% complete by 5 PM CT 📝 ¡Cierren sus planillas, porfa!",
+    "interview + stars on every qualified candidate. Please close them before you log off today 📝",
+    "🎆 New year's resolution: ARS 100% complete before you log off today 📝 ¡Cierren sus planillas, porfa!",
 ]
 
 
