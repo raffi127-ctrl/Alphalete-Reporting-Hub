@@ -75,7 +75,17 @@ _STATE = C.APP_DIR / "office-jobs.json"
 # So it is kept a clear margin under the ceiling: the pass is stopped by its
 # OWN timeout, which answers the job and releases the lock, rather than by the
 # ceiling, which does neither.
-PASS_TIMEOUT_S = 10 * 60
+# THIRTEEN, measured, not chosen. The seed on an office with TWO funnels
+# reads each funnel's Retention Report and, since it survives the first
+# funnel's page being closed under it, relaunches the board's Chrome in the
+# middle -- a cold start on an empty profile. On Raf's box, 2026-12-05, the
+# first clean run took ELEVEN minutes end to end and the next one was stopped
+# at ten with the work still going. Ten was never a measurement; it was the
+# budget before the step could finish at all.
+#
+# Thirteen still leaves PASS_TIMEOUT_MARGIN_S under the tick's hard ceiling,
+# which a test asserts rather than trusts.
+PASS_TIMEOUT_S = 13 * 60
 
 # THE MARGIN that keeps the above true, asserted by a test rather than trusted.
 # The rest of a tick (the update check, both close-outs, the other job kinds)
