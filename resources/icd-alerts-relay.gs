@@ -1574,6 +1574,8 @@ function _officeAdminCall(a) {
   if (what === 'drug_send') return _admDrugSend(sess, office, a);
   if (what === 'board_week') return _boardWeek(office, a);
   if (what === 'board_mark') return _boardMark(office, a);
+  if (what === 'board_columns') return _boardColumns(office, a);
+  if (what === 'board_campaign') return _boardCampaign(office, a);
   if (what === 'board_classroom') return _boardClassroom(office, a);
   if (what === 'board_gender') return _boardGender(office, a);
   if (what === 'board_location') return _boardLocation(office, a);
@@ -2232,6 +2234,71 @@ function _boardDigiDocs(office, a) {
 }
 
 // The one column the ICD owns: who goes on which printed sheet.
+function _boardColumns(office, a) {
+  // APPEND ANY COLUMN THE CODE KNOWS ABOUT AND THIS TAB HAS NOT GOT.
+  //
+  // `sheet.ensure_columns` has done this on the gspread side since Gender was
+  // added (2026-11-10), but the relay path had no equivalent at all -- so a
+  // board on an office's OWN machine could never gain a column, because the
+  // office branch never touches gspread. `Campaign` (2026-12-05) is the one
+  // that showed this up: the panel drew its dropdown, the save asked the
+  // relay, and the relay answered "The board has no 'Campaign' column"
+  // forever, with nothing to do about it from that machine.
+  //
+  // APPEND ONLY, to the right of whatever is there. Nothing is moved, renamed
+  // or removed -- somebody may have added a column of their own, and every
+  // reader here finds columns by LABEL, so position never mattered.
+  var sh = _boardTab(office, a.weekTab || '', a.week || '');
+  if (!sh) return {ok: false, error: 'No onboarding board for this office.'};
+  var got = _boardRows(sh);
+  if (!got.head.length) return {ok: false, error: 'That board has no header row.'};
+  var want = (a.columns || []).map(function (c) { return String(c || '').trim(); })
+      .filter(function (c) { return c; });
+  var missing = want.filter(function (c) { return got.head.indexOf(c) < 0; });
+  if (!missing.length) return {ok: true, added: []};
+  // WIDEN FIRST. A sheet has a fixed column count and getRange past it
+  // THROWS -- which is how the same append failed silently on the gspread
+  // side for Funnel (2026-11-20).
+  var at = got.head.length + 1;
+  _ensureCols(sh, at + missing.length - 1);
+  sh.getRange(BOARD_HEADER_ROW, at, 1, missing.length).setValues([missing]);
+  missing.forEach(function (c, i) { _boardPickList(sh, at + i, c); });
+  return {ok: true, added: missing};
+}
+
+// THE COLUMNS THAT ARE PICKED RATHER THAN TYPED, and the words they offer.
+// Only Campaign so far: Classroom and Location are an office's own words and
+// nobody else reads them, but this one decides which OwnerVille campaign a
+// person's Owner Submit is pressed on, so two spellings would be two
+// campaigns (Megan, 2026-12-05). The panel draws the same list.
+var BOARD_PICK_LISTS = {'Campaign': ['AT&T', 'Spectrum']};
+
+function _boardPickList(sh, col, name) {
+  // A dropdown in the SHEET as well as in the panel, so the answer is pickable
+  // wherever somebody is looking (Megan reads this tab directly). NOT strict:
+  // a rejected paste is how a whole seed write fails on one cell, and
+  // `shared.campaign.says_spectrum` reads the first word anyway, so a typed
+  // "spectrum - internet" still means Charter.
+  var words = BOARD_PICK_LISTS[name];
+  if (!words) return;
+  try {
+    var rule = SpreadsheetApp.newDataValidation()
+        .requireValueInList(words, true).setAllowInvalid(true).build();
+    sh.getRange(BOARD_FIRST_ROW, col, sh.getMaxRows() - BOARD_FIRST_ROW + 1, 1)
+      .setDataValidation(rule);
+  } catch (e) {
+    // A header that is right is worth more than a dropdown that is missing.
+  }
+}
+
+function _boardCampaign(office, a) {
+  // Which campaign this person is being onboarded for (Megan, 2026-12-05).
+  // Picked from a dropdown in the panel rather than typed, because this one
+  // decides which OwnerVille campaign their Owner Submit is pressed on and
+  // which steps apply at all -- two spellings would be two campaigns.
+  return _boardColumn(office, a, 'Campaign');
+}
+
 function _boardClassroom(office, a) {
   return _boardColumn(office, a, 'Classroom');
 }

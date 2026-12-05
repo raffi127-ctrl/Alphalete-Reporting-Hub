@@ -54,6 +54,28 @@
                    {value: 'Female', label: 'Female'},
                    {value: 'Male', label: 'Male'}];
 
+  // WHICH CAMPAIGN THIS PERSON IS BEING ONBOARDED FOR (Megan, 2026-12-05:
+  // "there should be like a campaign column on the OBCL extension that they
+  // then can have a drop down to select which campaign a person is being
+  // onboarded for").
+  //
+  // A DROPDOWN AND NOT A TEXT BOX, unlike Classroom and Location. Those are
+  // an office's own words and nobody else reads them. This one DECIDES THINGS:
+  // which OwnerVille campaign the person's Owner Submit is pressed on, and
+  // which steps apply to them at all. Two spellings of one campaign would
+  // quietly be two campaigns, so the words are picked, not typed.
+  //
+  // THE SPELLING IS OWNERVILLE'S. `shared/campaign.py` reads the first word,
+  // so "Spectrum" and "Charter" both mean Charter -- but what gets stored is
+  // the one word everybody in the office says.
+  //
+  // BLANK IS A REAL CHOICE AND THE DEFAULT. Nothing guesses a campaign: an
+  // unpicked row is onboarded the way every row was before this column, and
+  // the gap is visible rather than assumed.
+  const CAMPAIGNS = [{value: '', label: '— campaign —'},
+                     {value: 'AT&T', label: 'AT&T'},
+                     {value: 'Spectrum', label: 'Spectrum'}];
+
   // WHAT A FILLED CELL SHOWS. A date or a TRUE is just "done", so it becomes a
   // tick; anything else is a word that matters (BG Status says Passed / Sent /
   // Taken - Pending) and is shown as written. The chart and the printed sheet
@@ -152,10 +174,12 @@
   // and drops the person off the outstanding list, which is the one thing a
   // request must not do. Same rule as board.answered in Python; the prefixes
   // are held in step by test_panel.
-  // The columns beside the steps: pick, #, Name, Classroom, Location, Gender,
-  // Remove from onboarding. Named because two rows span the whole grid and a
-  // miscount there silently shears the table.
-  const SIDE_COLS = 7;
+  // The columns beside the steps: pick, #, Name, Campaign, Classroom,
+  // Location, Gender, Remove from onboarding. Named because two rows span the
+  // whole grid and a miscount there silently shears the table -- which is
+  // what `test_the_grid_rows_span_every_column` caught the moment Campaign
+  // was added here and this was left at 7 (2026-12-05).
+  const SIDE_COLS = 8;
   const ASK_PREFIXES = ['NEEDS: ', 'QUEUED: '];
   const isAsk = v => ASK_PREFIXES.some(
     p => String(v == null ? '' : v).trim().indexOf(p) === 0);
@@ -286,6 +310,7 @@
         '<th class="h-pick" data-tip="Pick who to send digi docs to"></th>' +
         '<th class="h-no">#</th>' +
         '<th class="h-nm">Name</th>' +
+        '<th class="h-camp">Campaign</th>' +
         '<th class="h-cls">Classroom</th>' +
         '<th class="h-loc">Location</th>' +
         '<th class="h-gen">Gender</th>' +
@@ -374,11 +399,15 @@
               // Classroom, Location and Gender are things you fill in for
               // somebody who is coming. For somebody who is not, that space
               // is where the answer belongs: when they came off, and why.
-              ? '<td class="gonewhy" colspan="3">Removed ' +
+              ? '<td class="gonewhy" colspan="4">Removed ' +
                 esc(String(p['Terminated'] || '').trim()) + ' \u00b7 <b>' +
                 esc(String(p[WHY] || '').trim() || 'no reason recorded') +
                 '</b></td>'
-              : '<td class="cls"><input class="bd-cls" data-who="' + esc(name) +
+              : '<td class="camp"><select class="bd-camp" data-who="' + esc(name) + '">' +
+            CAMPAIGNS.map(x => '<option value="' + esc(x.value) + '"' +
+              (String(p['Campaign'] || '').trim() === x.value ? ' selected' : '') +
+              '>' + esc(x.label) + '</option>').join('') + '</select></td>' +
+            '<td class="cls"><input class="bd-cls" data-who="' + esc(name) +
             '" placeholder="—" value="' + esc(p['Classroom'] || '') + '"></td>' +
             // Where they are working from. Typed, like the classroom:
             // nothing we read holds an office's locations (Megan, 2026-11-11).
@@ -694,6 +723,15 @@
       // Putting somebody back asks nothing: it undoes a removal, and the
       // reason is cleared with it.
       b.onclick = async () => { b.disabled = true; await mark(b.dataset.who, 'restore'); };
+    });
+    root.querySelectorAll('.bd-camp').forEach(i => {
+      i.onchange = async () => {
+        const a = {}; a[i.dataset.who] = i.value;
+        await ask('board_campaign', {office: state.office, week: state.week,
+                                     assignments: a});
+        await load(state.office, state.week);
+        render(root);
+      };
     });
     root.querySelectorAll('.bd-cls').forEach(i => {
       i.onchange = async () => {

@@ -293,3 +293,49 @@ def mark(office_key: str, week_start: dt.date, names: Iterable[str],
         % ("restored" if restore else "marked removed",
            int(out.get("changed") or 0)))
     return out
+
+
+def ensure_columns(office_key: str, week_start: dt.date, *,
+                   dry_run: bool = True, log=print) -> List[str]:
+    """Append any column this code knows about that the week's tab has not got.
+
+    THE RELAY PATH HAD NO EQUIVALENT OF THIS and needed one. `sheet.ensure_
+    columns` has added missing headers on the gspread side since Gender
+    (2026-11-10), but an office running the board on its OWN computer never
+    touches gspread -- so a board there could never gain a column at all.
+    `Campaign` (2026-12-05) is what showed it up: the panel drew its dropdown,
+    the save asked the relay, and the relay answered "The board has no
+    'Campaign' column" with nothing anybody could do about it from that
+    machine.
+
+    APPEND ONLY, and the relay enforces that too: nothing is moved, renamed or
+    removed. Everything here finds columns by label, so position never
+    mattered ([[feedback_no_hardcoded_columns]]).
+
+    Returns what was added, which is [] on the ordinary pass where nothing is
+    missing. Never raises: a header is not worth failing a tick over, which is
+    the same call `apply` makes on the other path.
+    """
+    # BUILT FROM `board`, NOT FROM `sheet`. `sheet.PAST_THE_CHART` is the same
+    # two names, but `sheet` is not in AGENT_FILES -- importing it here would
+    # raise ModuleNotFoundError on the one kind of machine this function
+    # exists for, which is exactly how owner submit died on Raf's box on
+    # 2026-12-01 ("No module named 'automations.recruiting_report.fill'").
+    want = list(B.COLUMNS) + [B.TERMINATED_AT, B.REMOVED_WHY]
+    if dry_run:
+        # A header is a write, and a dry run writes nothing (the same fix
+        # `apply` needed on 2026-11-15, when this sat above the dry-run check
+        # and quietly added columns to a live board during a verification).
+        log("  (dry run — would add any missing board column)")
+        return []
+    try:
+        out = _call(office_key, "board_columns",
+                    {"week": B.week_label(week_start),
+                     "weekTab": K.tab_name(week_start), "columns": want})
+    except Exception as e:          # noqa: BLE001 — never fail a tick over a header
+        log("  (could not add missing columns: %s)" % type(e).__name__)
+        return []
+    added = [str(c) for c in (out.get("added") or [])]
+    if added:
+        log("  board: added the %s column(s)" % ", ".join(added))
+    return added

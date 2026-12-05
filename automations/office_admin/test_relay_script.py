@@ -86,6 +86,8 @@ def test_the_board_calls_are_wired_end_to_end():
     for call, fn in (("board_week", "_boardWeek"),
                      ("board_mark", "_boardMark"),
                      ("board_classroom", "_boardClassroom"),
+                     ("board_location", "_boardLocation"),
+                     ("board_campaign", "_boardCampaign"),
                      ("board_gender", "_boardGender")):
         assert "what === '%s'" % call in src, "nothing dispatches %s" % call
         assert "function %s(" % fn in src, "%s has no handler" % fn
@@ -400,3 +402,98 @@ def test_a_stale_snapshot_is_not_a_nudge():
     body = _fn(src, "_bobNudge")
     assert "BOB_STALE_MINUTES" in body
     assert "_bobMinutesOld" in body
+
+
+def test_the_campaign_dropdown_is_wired_from_the_panel_to_the_column():
+    """Megan, 2026-12-05: "there should be like a campaign column on the OBCL
+    extension that they then can have a drop down to select which campaign a
+    person is being onboarded for".
+
+    FOUR pieces, and three of them in a different language from this test, so
+    nothing type-checks the join: the panel's <select>, the panel's save, the
+    relay's dispatch and the relay's handler. A dropdown that saves to a call
+    nobody dispatches looks exactly like a dropdown that works.
+    """
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2]
+    panel = (root / "extension/apex-new-starts/board.js").read_text()
+    relay = _source()
+
+    # the picker, and the words in it
+    assert "const CAMPAIGNS" in panel, "the panel has no campaign list"
+    assert "class=\"bd-camp\"" in panel, "the panel draws no campaign select"
+    for word in ("AT&T", "Spectrum"):
+        assert "'%s'" % word in panel, "%s is not a choice" % word
+    # blank first, so nothing guesses a campaign
+    first = panel[panel.index("const CAMPAIGNS"):]
+    assert first[:120].index("value: ''") < first[:120].index("AT&T")
+
+    # the save, the dispatch, the handler, and the column it writes
+    assert "'board_campaign'" in panel, "the panel saves nowhere"
+    assert "what === 'board_campaign'" in relay, "the relay dispatches nothing"
+    assert "function _boardCampaign(" in relay, "the relay has no handler"
+    assert "_boardColumn(office, a, 'Campaign')" in relay, \
+        "the handler does not write the Campaign column"
+
+    # and the column is one the board actually has
+    from automations.icd_onboarding import board as B
+    assert B.CAMPAIGN == "Campaign"
+    assert B.CAMPAIGN in B.COLUMNS
+
+
+def test_the_panel_reads_the_same_campaign_words_the_board_judges_on():
+    """The dropdown's words have to survive `shared.campaign.says_spectrum`,
+    which is what decides the OwnerVille campaign a press goes to. A choice
+    that reads as "no answer" would be a picked row that behaves unpicked.
+    """
+    from automations.shared import campaign as CAMP
+    assert CAMP.says_spectrum("Spectrum") is True
+    assert CAMP.says_spectrum("AT&T") is False
+    assert CAMP.says_spectrum("") is None
+
+
+def test_the_relay_can_add_a_board_column_at_all():
+    """The gap `Campaign` found (2026-12-05): `sheet.ensure_columns` healed a
+    missing header on the gspread side only, so a board running on an office's
+    OWN computer could never gain a column -- the panel's dropdown saved to a
+    relay that answered "The board has no 'Campaign' column" forever.
+    """
+    src = _source()
+    assert "what === 'board_columns'" in src, "nothing dispatches board_columns"
+    body = _fn(src, "_boardColumns")
+    # append only -- never move, rename or remove
+    for banned in ("deleteColumn", "moveColumns", "setValue('",
+                   "clearContent"):
+        assert banned not in body, "_boardColumns does %s" % banned
+    assert "got.head.indexOf(c) < 0" in body, "it does not check what is there"
+    # and it widens the grid first, which is what the gspread side forgot for
+    # Funnel on 2026-11-20
+    assert "_ensureCols(" in body, "_boardColumns writes past the grid"
+    assert body.index("_ensureCols(") < body.index("setValues("), \
+        "it writes the header before widening the grid"
+
+
+def test_the_campaign_column_gets_a_dropdown_in_the_sheet_too():
+    """Pickable wherever somebody is looking: Megan reads the tab directly,
+    the ICD reads the panel. Not strict, because a refused paste fails a whole
+    write over one cell and the reader only needs the first word.
+    """
+    src = _source()
+    body = _fn(src, "_boardPickList")
+    assert "requireValueInList" in body
+    assert "setAllowInvalid(true)" in body, "a strict rule can fail a write"
+    picks = src[src.index("var BOARD_PICK_LISTS"):][:200]
+    for word in ("AT&T", "Spectrum"):
+        assert word in picks, "%s is not offered in the sheet" % word
+
+    # the SAME words the panel offers -- two lists that drift are two
+    # campaigns for one person
+    import pathlib
+    panel = (pathlib.Path(__file__).resolve().parents[2]
+             / "extension/apex-new-starts/board.js").read_text()
+    camps = panel[panel.index("const CAMPAIGNS"):]
+    camps = camps[:camps.index("];")]
+    for word in ("AT&T", "Spectrum"):
+        assert "'%s'" % word in camps
+    assert "Charter" not in camps, \
+        "the panel offers a word the sheet's list does not"

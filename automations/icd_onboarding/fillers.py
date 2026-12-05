@@ -347,13 +347,26 @@ def apply_anywhere(office_key: str, week_start, source: str,
         return apply(workbook_for(office_key), week_start, source, verdicts,
                      dry_run=dry_run, log=log, office_key=office_key)
 
-    rows = B.for_week(RB.week(office_key, week_start), week_start)
+    all_rows = RB.week(office_key, week_start)
+    rows = B.for_week(all_rows, week_start)
     got = plan(rows, source, verdicts)
     log("%s, week of %s (through the relay):" % (source, B.week_label(week_start)))
     log(describe(got))
     if dry_run:
         log("  (dry run — nothing written)")
         return 0
+    # A COLUMN THE BOARD HAS NOT GOT, healed the way `apply` heals it above --
+    # the relay path had no `ensure_columns` at all until 2026-12-05, so a
+    # board on an office's own computer could never gain one.
+    #
+    # FOR FREE, out of the rows already read. `_boardRows` keys every row on
+    # the header, so the keys ARE the header and no second call is needed; a
+    # board with no rows yet cannot say, and is asked. Costing a round trip
+    # per step would have been five a pass for a header that is right every
+    # day but one.
+    header = set(all_rows[0].keys()) if all_rows else None
+    if header is None or any(c not in header for c in got):
+        RB.ensure_columns(office_key, week_start, dry_run=False, log=log)
     n = 0
     for column, people in got.items():
         if column in B.STATUS_STEPS:

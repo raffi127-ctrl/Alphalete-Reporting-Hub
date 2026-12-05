@@ -79,14 +79,16 @@
   .bd-grid thead th { position: sticky; top: 0; z-index: 3; background: #0f5c4d;
                       color: #fff; font-weight: 600; vertical-align: bottom;
                       border-right-color: #2b7366; }
-  .bd-grid th.h-pick, .bd-grid th.h-no, .bd-grid th.h-nm, .bd-grid th.h-cls,
-  .bd-grid th.h-loc, .bd-grid th.h-gen {
+  .bd-grid th.h-pick, .bd-grid th.h-no, .bd-grid th.h-nm, .bd-grid th.h-camp,
+  .bd-grid th.h-cls, .bd-grid th.h-loc, .bd-grid th.h-gen {
       padding: 8px 8px; text-align: left; font-size: 11px;
       text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
   /* Nine step headings on end, so every one fits beside the names at the width
      a popup can be -- and stays the whole word rather than an abbreviation
      nobody can decode (Megan, 2026-11-09). */
   .bd-grid th.h-no { width: 26px; }
+  /* Wide enough for the longest word in the dropdown without wrapping. */
+  .bd-grid th.h-camp { width: 96px; }
   .bd-grid th.h-cls { width: 92px; }
   .bd-grid th.h-loc { width: 88px; }
   .bd-grid th.h-gen { width: 78px; }
@@ -143,10 +145,12 @@
   .bd-grid td.nm .nyet { font-weight: 700; font-size: 9.5px; color: #8a6a00;
                          background: #fff6db; border-radius: 3px;
                          padding: 1px 5px; margin-left: 6px; }
-  .bd-grid td.cls, .bd-grid td.loc, .bd-grid td.gen { padding: 3px 4px; }
+  .bd-grid td.camp, .bd-grid td.cls, .bd-grid td.loc,
+  .bd-grid td.gen { padding: 3px 4px; }
   .bd-grid td.cls input, .bd-grid td.loc input {
                           width: 100%; padding: 3px 5px; font-size: 11.5px;
                           border-radius: 4px; }
+  .bd-grid td.camp select,
   .bd-grid td.gen select { width: 100%; padding: 3px 4px; font-size: 11.5px;
                            border-radius: 4px; }
   .bd-grid td.on, .bd-grid td.val { text-align: center; }

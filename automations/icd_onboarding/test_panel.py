@@ -411,3 +411,49 @@ def test_a_cancelled_send_asks_nothing_at_all(page):
     page.click("#bd-senddd")
     page.wait_for_timeout(200)
     assert page.evaluate("() => window.__calls.length") == 0
+
+
+def test_the_campaign_dropdown_offers_the_two_campaigns_and_saves(page):
+    """Megan, 2026-12-05: a dropdown "to select which campaign a person is
+    being onboarded for". A select with the right words in it, and blank
+    first so nothing is guessed.
+    """
+    _show(page, [_dd("Ada Fournier")])
+    got = page.evaluate("""() => {
+        const s = document.querySelector('.bd-grid tbody select.bd-camp');
+        if (!s) return null;
+        return {who: s.dataset.who,
+                opts: [...s.options].map(o => o.value),
+                picked: s.value};
+    }""")
+    assert got, "no campaign dropdown on the row"
+    assert got["who"] == "Ada Fournier"
+    assert got["opts"] == ["", "AT&T", "Spectrum"]
+    assert got["picked"] == "", "a campaign was guessed"
+
+
+def test_a_row_whose_campaign_is_already_set_comes_back_selected(page):
+    """A saved answer has to show as the picked one, or somebody re-picks it
+    every time they open the panel.
+    """
+    row = _dd("Bas Teller")
+    row["Campaign"] = "Spectrum"
+    _show(page, [row])
+    assert page.evaluate(
+        "() => document.querySelector('.bd-grid tbody select.bd-camp').value"
+    ) == "Spectrum"
+
+
+def test_the_campaign_heading_sits_with_the_other_side_columns(page):
+    """Beside Classroom, not out among the vertical step headings -- it is a
+    thing about the person, read across, not a step read down.
+    """
+    _show(page, [_dd("Ada Fournier")])
+    heads = page.evaluate(
+        "() => [...document.querySelectorAll('.bd-grid thead th')]"
+        ".map(t => t.className + '|' + t.textContent.trim())")
+    camp = [i for i, h in enumerate(heads) if h.startswith("h-camp")]
+    cls = [i for i, h in enumerate(heads) if h.startswith("h-cls")]
+    assert camp and cls, (camp, cls, heads)
+    assert camp[0] == cls[0] - 1, heads
+    assert heads[camp[0]].endswith("|Campaign")
