@@ -43,6 +43,7 @@ import time
 from typing import Dict, List, Optional, Sequence
 
 from automations.icd_onboarding import board as B
+from automations.shared import campaign as CAMP
 from automations.icd_onboarding import fillers as F
 
 # Who to tag when a live press is refused, and where. Same channel and the
@@ -149,6 +150,22 @@ def candidates(office_key: str, week_start: dt.date, column: str,
             continue
         said = str(r.get(column) or "").strip()
         if said and not F.is_alert(said):
+            continue
+        # A SPECTRUM REP IS NOT A CANDIDATE FOR EITHER OF AT&T'S PRESSES, and
+        # Owner Submit is the one that cannot be taken back.
+        #
+        # The "not found in OwnerVille" refusal protects everybody else from
+        # being pressed on a campaign they are not on -- but Digi Docs adds
+        # Charter reps to RES-AT&T as well (all of Bas and Tiffani on 11/30),
+        # so they ARE on the roster this press reads, and that guard never
+        # fires for them. The confirm box attests to the AT&T campaign and
+        # there is no unsubmit (`shared.campaign.NO_SUBMIT`).
+        #
+        # UID Request goes the same way: it is AT&T's step and a Spectrum rep
+        # will never have one (`NA_STEPS`), so asking costs ~23s for an
+        # answer that cannot be acted on.
+        if (B.is_spectrum(r) is True
+                and column in (tuple(CAMP.NO_SUBMIT) + tuple(CAMP.NA_STEPS))):
             continue
         name = ("%s %s" % (r.get("Name", ""), r.get("Last Name", ""))).strip()
         scored.append((-readiness(r, column), seen, name))

@@ -234,6 +234,10 @@ AGENT_FILES = [
     # has been running on Lucy 1 against Alphalete's account, which is the right
     # answer for exactly one office.
     "automations/shared/onboarding_week.py",
+    # Which campaign a new start is on, and what that changes -- `board` and
+    # `presses` both ask it, and both run on an office's own computer
+    # (2026-12-05, Spectrum onboarding).
+    "automations/shared/campaign.py",
     "automations/icd_onboarding/__init__.py",
     "automations/icd_onboarding/board.py",
     "automations/icd_onboarding/relay_board.py",

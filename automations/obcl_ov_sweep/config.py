@@ -13,6 +13,7 @@ one — every step per rep shows a green check + date once OwnerVille has it.
 from __future__ import annotations
 
 from automations.shared.new_start_steps import SHEET_ID  # noqa: F401
+from automations.shared import campaign as _CAMP
 
 # The OBCL columns this sweep owns. How each is judged done lives in
 # ov_table.TABLE_COLUMNS (which View Progress headers must all be green).
@@ -122,14 +123,14 @@ UID_RQ_GREEN = {"red": 0xD9 / 255, "green": 0xEA / 255, "blue": 0xD3 / 255}
 CHARTER_CLASSROOMS = {
     "2026-11-30": ("Tiffani", "MJ", "Bas"),
 }
-CHARTER_NA = ("Onboarding Quizzes", "UID Request")
-CHARTER_NO_SUBMIT = ("Owner Submit",)
+CHARTER_NA = _CAMP.NA_STEPS
+CHARTER_NO_SUBMIT = _CAMP.NO_SUBMIT
 # DIGI DOCS ON A CHARTER ROW COMES FROM CHARTER'S 4B, NEVER THE AT&T READ
 # (2026-11-30: the OBCL merged "Digi Docs" and "4B Compliance" into one
 # "Digi Doc / 4 B" column -- Megan: "Digi docs and 4B are the same thing").
 # The RES-AT&T read must neither tick nor untick it for a Spectrum rep; the
 # Charter pass (run._charter_submit) ticks it off Charter's own 4B cell.
-CHARTER_OWN_READ = ("Digi Docs",)
+CHARTER_OWN_READ = _CAMP.OWN_READ
 # CHARTER'S OWN BOXES ARE OURS TOO (Megan 2026-12-02: "we should still update
 # the tick boxes if they go green in OV"). OBCL label -> where Charter's View
 # Progress shows it done: ("pill", Upload Documents pill) or ("col", header
@@ -188,10 +189,10 @@ def campaign_says_spectrum(value: str):
     other campaign), None = blank: no answer, so CHARTER_CLASSROOMS below
     still decides -- which is what keeps a tab without the column, or a row
     nobody has picked yet, behaving exactly as before."""
-    v = " ".join((value or "").split()).lower()
-    if not v:
-        return None
-    return v.startswith("spectrum") or v.startswith("charter")
+    # ONE DEFINITION, shared with the ICD Onboarding Board, which is a
+    # different workbook on a different machine and was reading every
+    # Spectrum rep as an AT&T rep who was behind (2026-12-05).
+    return _CAMP.says_spectrum(value)
 
 
 def is_charter(chart_date, classroom: str) -> bool:

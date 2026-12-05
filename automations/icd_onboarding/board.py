@@ -30,6 +30,8 @@ import re
 import unicodedata
 from typing import Dict, Iterable, List, Optional, Sequence
 
+from automations.shared import campaign as _CAMP
+
 # The board every ICD gets. Taken from the real OBCL rather than invented, and
 # cut to what travels: Alphalete's own workflow columns (#, 2ND Round
 # Interviewer, Start Time, Badge, Telemapper / Skool / Slack / Upline Slack /
@@ -98,6 +100,24 @@ GENDER = "Gender"
 # has. Hand-typed like the other two -- an office's locations are its own and
 # no system we read holds them.
 LOCATION = "Location"
+
+# WHAT THEY WERE HIRED TO SELL (Megan, 2026-12-05: "we also added onboarding
+# for spectrum so that needs added in here now").
+#
+# Spectrum onboarding landed on the D2D OBCL between 11/30 and 12/02 and this
+# board knew none of it, so a Spectrum rep read as an AT&T rep who was behind:
+# Onboarding Quizzes and UID Request sat light red forever, because they are
+# AT&T's steps and he will never do them.
+#
+# HAND-PICKED, like Classroom and Location, and for the same reason: nothing
+# we read holds it. A funnel is who RECRUITED them (Raf's own account, or
+# Algemar Kennel El Paso) and both campaigns recruit on the same funnels, so
+# `FUNNEL` cannot answer it.
+#
+# BLANK IS NOT AT&T. A row nobody has picked is left alone rather than
+# onboarded the AT&T way: `shared.campaign.says_spectrum` answers None, and
+# every caller here treats None as "no answer yet".
+CAMPAIGN = _CAMP.COLUMN
 
 # DID THEY TURN UP. The board is seeded from who is SCHEDULED to start that
 # week (Megan, 2026-11-15: *"those are the ones that are actually starting in
@@ -182,7 +202,8 @@ _FROM = tuple(STEPS[STEPS.index("Owner Submit"):])
 # already has a filled-in Gender column keeps it and its answers; it simply
 # stops being written and stops being read
 # ([[feedback_dont_touch_user_data]]).
-COLUMNS: Sequence[str] = (tuple(IDENTITY) + (FUNNEL, CLASSROOM, LOCATION)
+COLUMNS: Sequence[str] = (tuple(IDENTITY)
+                          + (FUNNEL, CAMPAIGN, CLASSROOM, LOCATION)
                           + (SHOWED_UP,) + _BEFORE + tuple(OV_GATES) + _FROM)
 
 # The columns a PERSON owns. No system we read holds any of them, so whatever
@@ -193,7 +214,7 @@ COLUMNS: Sequence[str] = (tuple(IDENTITY) + (FUNNEL, CLASSROOM, LOCATION)
 # board entirely, so Classroom and Location are back to being the only two,
 # both hand-only with no source to read. Anything that writes one of these
 # still goes through `by_hand.write`, which is where the guards live.
-BY_HAND: Sequence[str] = (CLASSROOM, LOCATION)
+BY_HAND: Sequence[str] = (CAMPAIGN, CLASSROOM, LOCATION)
 
 # Which columns a machine may write. Classroom and Gender are the ICD's;
 # identity is the seed's.
@@ -643,6 +664,32 @@ def tick_plan(rows: List[Dict], column: str, names: Iterable[str]) -> List[int]:
 UNASSIGNED = "No classroom yet"
 
 
+def is_spectrum(row: Dict):
+    """Is this row a Spectrum rep? True / False / None if nobody has picked.
+
+    None is the answer that matters: a blank Campaign cell is no answer, and
+    nothing here is allowed to read it as AT&T. Every caller treats None the
+    way it treated the world before the column existed.
+    """
+    return _CAMP.says_spectrum(row.get(CAMPAIGN))
+
+
+def steps_for(row: Dict) -> List[str]:
+    """The steps THIS person actually has, which is not always all of them.
+
+    A Spectrum rep never does Onboarding Quizzes or UID Request -- they are
+    AT&T's, and on the D2D OBCL they read "doesn't apply" rather than sitting
+    light red as though he were behind (`shared.campaign.NA_STEPS`). Counting
+    them against him is the same mistake in arithmetic: "6 of 10 done" for
+    somebody who has finished everything there is.
+
+    Only when the campaign cell SAYS Spectrum. Blank keeps all ten.
+    """
+    if is_spectrum(row) is True:
+        return [c for c in STEPS if c not in _CAMP.NA_STEPS]
+    return list(STEPS)
+
+
 def remaining(row: Dict) -> List[str]:
     """The steps this person still has outstanding, in the order they come.
 
@@ -650,7 +697,8 @@ def remaining(row: Dict) -> List[str]:
     gap, never a quiet zero -- the whole point of the board is that things stop
     getting missed, and a step nobody can see is a step nobody chases.
     """
-    return [c for c in STEPS if not str(row.get(c) or "").strip()]
+    return [c for c in steps_for(row)
+            if not str(row.get(c) or "").strip()]
 
 
 def classroom_of(row: Dict) -> str:
@@ -694,8 +742,8 @@ def sheets(rows: List[Dict], *, show_terminated: bool = False) -> List[Dict]:
         out.setdefault(key, []).append({
             "name": ("%s %s" % (r.get("Name", ""), r.get("Last Name", ""))).strip(),
             "remaining": left,
-            "done": len(STEPS) - len(left),
-            "total": len(STEPS),
+            "done": len(steps_for(r)) - len(left),
+            "total": len(steps_for(r)),
             "terminated": bool(str(r.get(TERMINATED_AT) or "").strip()),
             # Every step, not only the outstanding ones. The printed sheet is a
             # GRID like the OBCL it came from, so it needs the full row -- a

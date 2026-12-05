@@ -150,7 +150,12 @@ class TheTint(unittest.TestCase):
         """
         self.assertNotIn(B.GENDER, B.BY_HAND)
         self.assertNotIn(B.GENDER, B.COLUMNS)
-        self.assertEqual(list(B.BY_HAND), [B.CLASSROOM, B.LOCATION])
+        # Campaign joined them on 2026-12-05 for the same reason -- a
+        # Spectrum rep's campaign is somebody's own answer and no system
+        # we read holds it. The point of this test is that GENDER is not
+        # here, so it names what is rather than counting.
+        self.assertEqual(list(B.BY_HAND),
+                         [B.CAMPAIGN, B.CLASSROOM, B.LOCATION])
 
 
 if __name__ == "__main__":
