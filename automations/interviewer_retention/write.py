@@ -8,8 +8,10 @@ numbers boxes.py worked out, and the COUNTIFS that were there are gone.
 Found by label, never by a fixed cell (check.layout / check.read_box): the
 week by the date in the box's label cell, a day group by its day name, a
 number by its sub-header. A box's slots are the rows under its header that
-carry anything (formulas included); more interviewers than slots is refused
-rather than spilling into the next box.
+carry anything (formulas included). More interviewers than slots: the box
+grows into the empty rows right under it (plan_grow_box, 12/4: 16 people, 15
+rows); with no empty room there it is refused rather than spilling into the
+next box.
 
 Never touched: the typed interview rows on the left (A..P) and anything
 outside the three boxes of the weeks asked for.
@@ -213,6 +215,40 @@ def plan_add_box(grid, formulas, sheet_id: int, anchor: dt.date) -> Tuple[List[D
             "rows": [{"values": [{"userEnteredValue": {"numberValue": (anchor - ck.EPOCH).days}}]}],
             "fields": "userEnteredValue"}})
     return reqs, new
+
+
+def plan_grow_box(grid, formulas, sheet_id: int, anchor: dt.date,
+                  computed: Dict[str, List[Dict]]) -> List[Dict]:
+    """batch_update requests that give a short box one more row per extra
+    interviewer: its last row copied (cells, colors) into the rows right under
+    it, block by block. 12/4: the 12/06 box had 15 rows and the week reached 16
+    interviewers, and the run died. Only when those rows plus one more (the gap
+    before whatever is below) are empty inside that block; otherwise nothing
+    is added there and plan_week refuses as before. plan_week overwrites the
+    copied numbers right after."""
+    cols, labels, nxt = ck.layout(grid)
+    k = next((r for r in labels if ck._date(grid[r][cols[0]]) == anchor), None)
+    if k is None:
+        return []
+    reqs = []
+    for b, block in enumerate(ck.BLOCKS):
+        c0, c_end = cols[b], nxt[cols[b]] or len(grid[k])
+        slots = _slots(formulas, k, c0, c_end)
+        extra = len(computed[block]) - len(slots)
+        if extra <= 0 or not slots:
+            continue
+        last = slots[-1]
+        room = all(not any(ck._txt(row[j]).strip() for j in range(c0, min(c_end, len(row))))
+                   for row in (formulas[r] if r < len(formulas) else [] for r in range(last + 1, last + extra + 2)))
+        if not room:
+            continue
+        reqs.append({"copyPaste": {
+            "source": {"sheetId": sheet_id, "startRowIndex": last, "endRowIndex": last + 1,
+                       "startColumnIndex": c0, "endColumnIndex": c_end},
+            "destination": {"sheetId": sheet_id, "startRowIndex": last + 1, "endRowIndex": last + 1 + extra,
+                            "startColumnIndex": c0, "endColumnIndex": c_end},
+            "pasteType": "PASTE_NORMAL"}})
+    return reqs
 
 
 def plan_total_move(grid, formulas, sheet_id: int, anchor: dt.date, temp_col: int) -> List[Dict]:

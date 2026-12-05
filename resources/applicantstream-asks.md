@@ -78,6 +78,14 @@ Aptel requests live separately (`resources/aptel/`).
    (clickable), `how-it-pops-up.gif` (the pop-ups, animated),
    `mockup.png` (proposed page), `today.png` (the page now).
 
+6. **Star rating on duplicate-override applicants** (2026-12-04)
+   Edit Applicant won't save a star rating when the applicant has duplicate
+   overrides ("To Save this Applicant, the applicants shown above will have
+   to be removed as duplicates"). With 3-4 overrides they can't rate at all.
+   Ask: let the rating save without removing the duplicates. Why it
+   matters: Lucy fills the ARS star rating from AppStream, so these stay
+   blank. Camila emailed AppStream about it 12/4 (Megan asked in the thread).
+
 ## For Blue Ink (not ApplicantStream)
 
 **The I-9's date-of-birth field keeps the current year.** Measured

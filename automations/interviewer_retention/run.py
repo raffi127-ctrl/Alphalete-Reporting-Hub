@@ -140,6 +140,12 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
         show(f"added the {anchor:%m/%d} box at row {new_row + 1}")
         grid = ws.get_all_values(value_render_option="UNFORMATTED_VALUE")
         formulas = ws.get_all_values(value_render_option="FORMULA")
+    grow = wr.plan_grow_box(grid, formulas, ws.id, anchor, boxes)   # 12/4: 16 people, 15 rows
+    if grow:
+        ws.spreadsheet.batch_update({"requests": grow})
+        show(f"added rows to the {anchor:%m/%d} box for more interviewers")
+        grid = ws.get_all_values(value_render_option="UNFORMATTED_VALUE")
+        formulas = ws.get_all_values(value_render_option="FORMULA")
     ws.batch_update(wr.plan_week(grid, formulas, anchor, boxes), value_input_option="RAW")
     width = max(len(r) for r in grid)
     if ws.col_count < width + 12:
