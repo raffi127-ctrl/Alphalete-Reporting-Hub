@@ -298,8 +298,15 @@ def apply(worksheet, updates: List[Dict]) -> int:
 # pinned to rows 4:79, so a name at row 80 looks perfectly fine and is silently
 # left out of every total on the board. If the blank rows ever run out, the
 # correct move is to INSERT inside 4:79 (Sheets then widens those ranges) and
-# copy a neighbour's formulas -- which is a structural edit, so this refuses and
-# says so rather than guessing.
+# copy a neighbour's formulas.
+#
+# THE BLANKS RAN OUT FOR GOOD (12/5). week_roll DELETES terminated rows rather
+# than blanking them, so nothing ever puts a blank row back: WE 12.6 reached 110
+# reps with none left, and first_weeks stopped on Erron Ferrand -- who was
+# already selling, so his sales had no row either. So add_rep now makes the row
+# itself (plan_grow_row): a row inserted ABOVE the last rep (strictly inside the
+# totals range, so every SUMIF widens), the rep above copied into it, and every
+# typed cell of the copy blanked -- the same thing a pre-built blank row is.
 
 def free_roster_row(grid) -> Optional[int]:
     """The first pre-built blank roster row, or None if they are used up."""
@@ -351,14 +358,84 @@ def _norm_name_raw(s: str) -> str:
     return B._norm_name(s)
 
 
+_NUMBER_CHAIN = re.compile(r"^=B(\d+)\+1$")
+
+
+def plan_grow_row(formulas, sheet_id: int) -> Tuple[Optional[int], List[Dict], str]:
+    """(new row, batch_update requests, note) for one more blank roster row.
+
+    formulas = the tab read with value_render_option FORMULA. The row goes in
+    ABOVE the last rep: inserting there is strictly inside every 4:<last> range,
+    so Sheets widens them (a row under the last rep would sit outside them).
+    The rep above is copied in (formulas, formats, dropdowns), then each cell
+    that holds a typed value rather than a formula is blanked -- name, trainer,
+    status, the day counts, last week's totals. A 0 and an unticked box stay
+    (B.cell reads both as empty; they are what a new row reads as anyway). What
+    is left is a pre-built blank row (tried on a copy of WE 12.6, 12/5). The '#' chain (=B<n>+1) of the row pushed down is pointed at the
+    new row so the numbering does not repeat. Pure: nothing here talks to a Sheet.
+    """
+    last = B.last_rep_row(formulas)
+    first = B.SUB_ROW + 1
+    if last - first < 1:
+        return None, [], "the roster has fewer than 2 rows -- nothing to copy a row from"
+    src = last - 1                            # 1-based: the rep above the last one
+    ncols = max(len(r) for r in formulas[first - 1:last])
+    if not any(str(B.cell(formulas, src, c)).startswith("=") for c in range(1, ncols + 1)):
+        return None, [], "row %d holds no formulas -- not a rep row to copy" % src
+
+    def rng(r0, r1, c0=0, c1=ncols):          # 0-based, end-exclusive
+        return {"sheetId": sheet_id, "startRowIndex": r0, "endRowIndex": r1,
+                "startColumnIndex": c0, "endColumnIndex": c1}
+
+    new = last                                # 1-based: the old last row moves to last+1
+    reqs: List[Dict] = [
+        {"insertDimension": {"range": {"sheetId": sheet_id, "dimension": "ROWS",
+                                       "startIndex": new - 1, "endIndex": new},
+                             "inheritFromBefore": True}},
+        {"copyPaste": {"source": rng(src - 1, src), "destination": rng(new - 1, new),
+                       "pasteType": "PASTE_NORMAL"}},
+        {"copyPaste": {"source": rng(src - 1, src), "destination": rng(new - 1, new),
+                       "pasteType": "PASTE_DATA_VALIDATION"}},
+    ]
+    typed = [c for c in range(1, ncols + 1)
+             if str(B.cell(formulas, src, c)).strip()
+             and not str(B.cell(formulas, src, c)).startswith("=")]
+    for c in typed:
+        reqs.append({"updateCells": {"range": rng(new - 1, new, c - 1, c),
+                                     "fields": "userEnteredValue"}})
+    m = _NUMBER_CHAIN.match(str(B.cell(formulas, last, 2)).strip())
+    if m and int(m.group(1)) == src:
+        reqs.append({"updateCells": {
+            "range": rng(new, new + 1, 1, 2),
+            "rows": [{"values": [{"userEnteredValue": {"formulaValue": "=B%d+1" % new}}]}],
+            "fields": "userEnteredValue"}})
+    return new, reqs, ""
+
+
+def grow_roster_row(worksheet, grid) -> Tuple[Optional[int], str]:
+    """Insert one blank roster row inside the totals range. (row, note)."""
+    try:
+        formulas = worksheet.get_all_values(value_render_option="FORMULA")
+        row, reqs, why = plan_grow_row(formulas, worksheet.id)
+        if row is None:
+            return None, why
+        worksheet.spreadsheet.batch_update({"requests": reqs})
+        return row, ""
+    except Exception as e:  # noqa: BLE001 -- a refused insert is a note, not a crash
+        return None, "couldn't add a roster row: %s" % e
+
+
 def add_rep(worksheet, grid, name: str) -> Tuple[Optional[int], str]:
-    """Put `name` in the first blank roster row. (row, note)."""
+    """Put `name` in the first blank roster row -- or, with none left, in a
+    row inserted inside the totals range for them (plan_grow_row). (row, note)."""
     row = free_roster_row(grid)
     if row is None:
-        return None, ("no blank roster row left on %r -- a new rep now needs a "
-                      "row INSERTED inside the totals range by hand; appending "
-                      "below it would leave them out of every total"
-                      % worksheet.title)
+        row, why = grow_roster_row(worksheet, grid)
+        if row is None:
+            return None, ("no blank roster row left on %r and adding one failed "
+                          "(%s) -- a new rep needs a row INSERTED inside the totals "
+                          "range by hand; appending below it would leave them out "
+                          "of every total" % (worksheet.title, why))
     worksheet.update_acell("%s%d" % ("C", row), name)
     return row, ""
 

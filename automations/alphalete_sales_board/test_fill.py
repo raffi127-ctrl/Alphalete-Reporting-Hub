@@ -130,17 +130,58 @@ def test_free_roster_row_finds_the_prebuilt_blank():
     assert fill.free_roster_row(grid) == 5, fill.free_roster_row(grid)
 
 
-def test_no_blank_row_refuses_rather_than_appending_below_totals():
+def test_no_blank_row_and_no_room_to_grow_refuses_rather_than_appending():
     # The TOTALS row is =SUMIF($CG$4:$CG$79,...) — a name below 79 is silently
     # left out of every total, which is why this must never "just append".
     class FakeWS:
         title = "Sales Board WE 8.30"
+        id = 7
+        def get_all_values(self, **kw):
+            return _grid([_row("Jane Doe")])  # one rep: nothing to insert above
         def update_acell(self, *a):
             raise AssertionError("must not write when the roster is full")
     grid = _grid([_row("Jane Doe")])          # no blank rows
     row, note = fill.add_rep(FakeWS(), grid, "New Person")
     assert row is None, row
     assert "INSERTED" in note and "every total" in note, note
+
+
+def _frow(name, n, typed="1"):
+    """A FORMULA-render rep row: # chain in B, name in C, a typed count in D,
+    a formula in E."""
+    return ["", "=B%d+1" % (n - 1), name, typed, "=SUM(D%d:D%d)" % (n, n)]
+
+
+def test_full_roster_grows_a_row_inside_the_totals_range():
+    # 12/5: WE 12.6 had 110 reps and no blank row; Erron Ferrand sold all day
+    # with no row. The new row goes ABOVE the last rep so every 4:<last> range
+    # widens, carries the rep above's formulas, and none of his typed values.
+    f = [HEAD_DAY, [""] * 20, HEAD_SUB,
+         ["", "1", "Ann", "2", "=SUM(D4:D4)"],
+         _frow("Bob", 5, "3"), _frow("Cy", 6, "4"),
+         ["", "", "TOTALS", "=SUMIF(D4:D6)"]]
+    row, reqs, why = fill.plan_grow_row(f, 9)
+    assert row == 6 and not why, (row, why)
+    ins = reqs[0]["insertDimension"]
+    assert (ins["range"]["startIndex"], ins["range"]["endIndex"]) == (5, 6), ins
+    assert ins["inheritFromBefore"] is True
+    cp = reqs[1]["copyPaste"]
+    assert (cp["source"]["startRowIndex"], cp["destination"]["startRowIndex"]) == (4, 5), cp
+    cleared = sorted(r["updateCells"]["range"]["startColumnIndex"]
+                     for r in reqs if "updateCells" in r
+                     and r["updateCells"]["range"]["startRowIndex"] == 5)
+    assert cleared == [2, 3], cleared         # name (C) and the typed count (D); not B/E
+    chain = [r["updateCells"] for r in reqs if "updateCells" in r
+             and r["updateCells"]["range"]["startRowIndex"] == 6]
+    assert chain and chain[0]["rows"][0]["values"][0]["userEnteredValue"]["formulaValue"] \
+        == "=B6+1", chain
+
+
+def test_a_row_without_formulas_is_not_copied():
+    f = [HEAD_DAY, [""] * 20, HEAD_SUB, ["", "1", "Ann", "2"], ["", "2", "Bob", "3"],
+         ["", "", "TOTALS"]]
+    row, reqs, why = fill.plan_grow_row(f, 9)
+    assert row is None and reqs == [] and "no formulas" in why, (row, why)
 
 
 def test_a_new_person_is_added_not_second_guessed():
