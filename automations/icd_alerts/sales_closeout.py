@@ -69,6 +69,57 @@ def _record(day: dt.date, *, done: bool) -> None:
     _write({k: v for k, v in state.items() if k >= cutoff})
 
 
+def night_due(now: Optional[dt.datetime] = None) -> Optional[dt.date]:
+    """Yesterday, between midnight and the 2am final, once every
+    config.NIGHT_READ_EVERY_MIN -- for an office in config.LATE_NIGHT_OFFICES
+    only. Everyone else: None, always."""
+    from automations.icd_alerts import config as C
+    now = now or dt.datetime.now()
+    if not C.reads_late_night():
+        return None
+    final = now.replace(hour=C.SALES_CATCHUP_AFTER_HHMM[0],
+                        minute=C.SALES_CATCHUP_AFTER_HHMM[1],
+                        second=0, microsecond=0)
+    if now >= final:
+        return None             # the 2am final (maybe_run) takes it from here
+    day = now.date() - dt.timedelta(days=1)
+    last = (_read().get("night") or {}).get(day.isoformat())
+    if last:
+        try:
+            gap = now - dt.datetime.fromisoformat(last)
+            if gap < dt.timedelta(minutes=C.NIGHT_READ_EVERY_MIN):
+                return None
+        except ValueError:
+            pass                # unreadable stamp: read now
+    return day
+
+
+def maybe_run_night(read_day: Callable[[dt.date], int], *,
+                    now: Optional[dt.datetime] = None,
+                    log=print) -> Optional[dt.date]:
+    """Re-read yesterday's sales if a night read is due. Unlike the 2am final
+    this marks nothing finished -- that read still runs. NEVER RAISES."""
+    day = night_due(now)
+    if day is None:
+        return None
+    # STAMP FIRST: a read that hangs or fails waits its turn like any other,
+    # rather than every 2-minute tick of the night retrying it.
+    state = _read()
+    night = {d: t for d, t in (state.get("night") or {}).items()
+             if d >= (day - dt.timedelta(days=3)).isoformat()}
+    night[day.isoformat()] = (now or dt.datetime.now()).isoformat(timespec="seconds")
+    state["night"] = night
+    _write(state)
+    log("after-midnight sales read for %s" % day.isoformat())
+    try:
+        rc = read_day(day)
+    except Exception as e:  # noqa: BLE001
+        log("after-midnight read for %s did not finish (%s); the 2am read "
+            "still runs." % (day.isoformat(), type(e).__name__))
+        return None
+    return day if rc in (0, DEFERRED) else None
+
+
 def maybe_run(read_day: Callable[[dt.date], int], *,
               now: Optional[dt.datetime] = None, log=print) -> Optional[dt.date]:
     """Re-read yesterday's sales if owed. Returns the day closed out.

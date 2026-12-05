@@ -681,6 +681,26 @@ SALES_START_HHMM = (12, 0)
 SALES_END_HHMM = (23, 59)
 SALES_CATCHUP_AFTER_HHMM = (2, 0)
 
+# AFTER MIDNIGHT, KEEP READING THE DAY THAT JUST ENDED (Samuel Acay
+# 2026-12-05: "Lucy stopped recording the last lines that the guys made after
+# 12 o'clock"). His reps' lines keep landing on the finished day after
+# midnight -- Fri 12/4 read 49 at 11:47 PM and 53 at the 2am re-read -- and
+# nothing read between the two. For these offices the day just ended is read
+# again every NIGHT_READ_EVERY_MIN from midnight until the 2am final, so the
+# text group gets the late lines that night (Megan: "he wants it at night").
+# Resume-only like the 2am read: no sign-in with nobody at the computer.
+# Read off this machine's enrollments, so only an office listed here changes.
+LATE_NIGHT_OFFICES = frozenset({"samuel"})
+NIGHT_READ_EVERY_MIN = 10
+
+
+def reads_late_night() -> bool:
+    try:
+        return any(str(r.get("office_key") or "").strip().lower()
+                   in LATE_NIGHT_OFFICES for r in active_enrollments())
+    except Exception:  # noqa: BLE001 -- an unreadable install.json reads nothing extra
+        return False
+
 
 # PER-OFFICE EARLIER STARTS, by Python weekday (Mon=0 .. Sun=6). Carlos
 # 2026-10-24: "sales alerts can start at 10:30 for NDS" on Saturdays -- his

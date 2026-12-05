@@ -44,11 +44,28 @@ HOUR=${HOUR#0}
 # Nothing posts numbers today regardless: in_field_hours is False on Sunday
 # for every office, and warn_quiet skips Sunday itself. The gate was belt on
 # top of braces, and the belt was catching the wrong things.
-[ "$HOUR" -lt 8 ] && exit 0
 [ "$HOUR" -gt 23 ] && exit 0
 
 VENV_PY=".venv/bin/python"
 [ -x "$VENV_PY" ] || VENV_PY="python3"
+
+# MIDNIGHT TO 2:59 AM: ONLY THE LATE LINES (Samuel Acay 2026-12-05, Megan: "he
+# wants it at night"). An office in config.LATE_NIGHT_OFFICES keeps reading the
+# finished day until its 2am re-read; this texts its group what moved, every
+# 5 minutes, and nothing else runs at night. 2:59 CT covers an Eastern
+# office's 2am FINAL (1:02 CT) with room, and stays clear of the 3-5am batch.
+if [ "$HOUR" -lt 8 ]; then
+  [ "$HOUR" -gt 2 ] && exit 0
+  MIN=$(date +%M)
+  [ $(( 10#$MIN % 5 )) -ne 0 ] && exit 0
+  LATE_ARGS=""
+  case " $* " in *" --send "*) LATE_ARGS="--send" ;; esac
+  mkdir -p output/logs
+  export NO_PROXY='*' NO_COLOR=1 PYTHONPATH="$(pwd)"
+  "$VENV_PY" -m automations.icd_alerts.late_lines $LATE_ARGS \
+    >> "output/logs/icd-late-lines-$(date +%Y-%m-%d).log" 2>&1
+  exit 0
+fi
 
 LOG_DIR="output/logs"
 mkdir -p "$LOG_DIR"

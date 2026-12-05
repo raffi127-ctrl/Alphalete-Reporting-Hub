@@ -5160,6 +5160,18 @@ def main(argv=None) -> int:
                 # the post Carlos's office lost the day its push left Lucy
                 # 2 (2026-10-20, found 11/15). Reads nothing outside those
                 # two hours; never costs the alerts.
+                # YESTERDAY'S LATE LINES to the text group of an office that
+                # reads past midnight (config.LATE_NIGHT_OFFICES, Samuel Acay
+                # 2026-12-05) -- run() only reads today's rows. Every 5 min;
+                # the night hours run it from icd_alerts_poster.sh. No Sheets
+                # read once the day's FINAL is out.
+                try:
+                    from automations.icd_alerts import late_lines
+                    if late_lines.due():
+                        late_lines.post_late_lines(send=args.send)
+                except Exception as e:  # noqa: BLE001 — late lines must never cost the alerts
+                    print("could not send the late lines: %s: %s"
+                          % (type(e).__name__, str(e)[:100]))
                 try:
                     from automations.icd_alerts import push_todo
                     push_todo.post_push_todo(day, send=args.send)

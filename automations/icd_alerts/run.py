@@ -1032,11 +1032,15 @@ def _main(argv=None) -> int:
         # day's row overwritten with the final numbers (Megan 2026-09-22).
         try:
             from automations.icd_alerts import sales_closeout
-            sales_closeout.maybe_run(
+            _read_yesterday = (
                 lambda d: (cmd_once(headless, args.dry_run, d, sales_only=True,
                                     resume_only=True)
-                           or cmd_box(headless, args.dry_run, d)),
-                log=_log)
+                           or cmd_box(headless, args.dry_run, d)))
+            # MIDNIGHT TO 2AM, an office that asked (config.LATE_NIGHT_OFFICES,
+            # Samuel 2026-12-05): the day just ended, read every 10 min so its
+            # late lines reach the text group that night. A no-op elsewhere.
+            sales_closeout.maybe_run_night(_read_yesterday, log=_log)
+            sales_closeout.maybe_run(_read_yesterday, log=_log)
         except Exception as e:  # noqa: BLE001 — never lose a sweep to this
             _log("sales catch-up skipped: %s" % type(e).__name__)
 
