@@ -5744,6 +5744,12 @@ _CRED_FILES = {
     # --write), then pushed to Lucy 1, the machine whose Messages sends.
     "new-start-leader-phones":
         lambda: Path.home() / ".config" / "recruiting-report" / "new-start-leader-phones.json",
+    # The six numbers in every Upline Chat (Raf, Bas, JD, Al, Alisson,
+    # Tiffani -- upline_chat.config.PHONES_PATH). Personal numbers, so never
+    # in git; written on the laptop from Megan's screenshots (2026-12-05) and
+    # pushed to Lucy 1, the only machine that sends them.
+    "upline-chat-phones":
+        lambda: Path.home() / ".config" / "recruiting-report" / "upline-chat-phones.json",
     # Drive token (alphaletereporting, drive.file scope) that BOTH review gates
     # upload their approval PDF with. It was born on Lucy 1 for
     # fiber_activations and stayed there; when captainship_drafts +
@@ -5875,6 +5881,7 @@ _CRED_FILES_MERGE = {
     "saraplus-creds",
     "slack-skool-creds",
     "new-start-leader-phones",
+    "upline-chat-phones",
     "brand-audit-anthropic",
 }
 

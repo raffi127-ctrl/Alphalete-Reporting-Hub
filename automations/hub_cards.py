@@ -7547,6 +7547,70 @@ AUTOMATED_REPORTS = [
             },
         ],
     },
+    # Raf's Loom 2026-12-05 ("new upline chat automation"): the Tuesday
+    # week-one-combo group chats, made by Lucy instead of by hand.
+    {
+        "id": "upline-chat",
+        "name": "Upline Chat",
+        "creator": "Raf",
+        "emoji": "\U0001F4AC",
+        "color": "#2563EB",
+        # Same weekly new-start cohort as the other new-start cards.
+        "category": "\U0001F3AF Recruiting",
+        "description": (
+            "Every Tuesday at noon, Lucy makes an iMessage group for each new "
+            "start marked Here on Tuesday's roll call: Raf, Bas, JD, Al, "
+            "Alisson, Tiffani, the new start and their trainer, named "
+            "“<First name> Upline Chat”. Then Lucy leaves the chat."),
+        "breakdown": (
+            "WHAT IT DOES\n"
+            "**•** Reads the **'New Starts/Raf'** box on this week's "
+            "**`Sales Board WE <m.d>`** tab. Everyone whose **Tuesday Roll "
+            "Call** says **Here**, **Hwk1C** or **Late** gets a chat.\n"
+            "**•** The new start's number comes off the week's **OBCL** "
+            "Phone column. The trainer comes off the box's **Trainers** "
+            "column.\n"
+            "**•** Opens the group with one line — *Welcome to the "
+            "team, Macie! \U0001F389 This is your upline chat.* — names "
+            "it **Macie Upline Chat**, and Lucy leaves.\n\n"
+            "THE TRAINER\n"
+            "Added only when Lucy is **sure** of the number (one match, in "
+            "the leader list or reception's Contacts). If not, or the "
+            "Trainers cell is blank, the chat says so and somebody adds "
+            "them.\n\n"
+            "WHAT IT WILL NOT DO\n"
+            "**•** No number for the new start → **no chat**, and "
+            "the run names them.\n"
+            "**•** Off, O-NA, blank or Terminated on Tuesday → no "
+            "chat.\n"
+            "**•** Never makes the same person's chat twice.\n"
+            "**•** Sends **only from Lucy 1's** iMessage, never from "
+            "anyone's own Mac."),
+        "assignees": ["Lucy 1"],
+        "run_machine": "Lucy 1",
+        "run_rerun_id": "upline_chat",
+        "schedule": {
+            "frequency": "weekly",
+            "weekdays": [1],
+            "time": "12:00 PM",
+            "estimated_minutes": 60,
+        },
+        "checklist": [],
+        "post_run": {
+            "message_success": "✅ Upline chats made — anything to finish by hand is listed in the run.",
+            "message_failed": "❌ Some chats weren't made. The run names who and why.",
+        },
+        "actions": [
+            {
+                "label": "Who Gets One?",
+                "icon": "\U0001F440",
+                "primary": True,
+                "help": "Lists this week's chats, members and trainers. Sends nothing.",
+                "module": "automations.upline_chat.run",
+                "args_fn": lambda: ["--dry-run"],
+            },
+        ],
+    },
     {
         "id": "new-start-followup",
         "name": "New-Start Follow-Up",

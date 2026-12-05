@@ -1,0 +1,263 @@
+"""Upline Chat -- Tuesday noon, one iMessage group per new start.
+
+    python -m automations.upline_chat.run              # rehearsal: reads, sends nothing
+    python -m automations.upline_chat.run --live       # Lucy 1 only: make the chats
+    python -m automations.upline_chat.run --live --only "Zyon Wells"
+    python -m automations.upline_chat.run --probe-ui   # Lucy 1: dump Messages' details panel
+
+On the runner:  lucy rerun upline_chat --dry-run   (rehearsal; --dry-run beats
+the entry's --live)  ·  lucy rerun upline_chat --probe-ui
+
+WHAT ONE CHAT IS (Raf's Loom + Megan, 2026-12-05):
+  Raf, Bas, JD, Al, Alisson, Tiffani + the new start + their trainer,
+  named "<First> Upline Chat", opened with one welcome line. A trainer whose
+  number isn't a sure match is left out and named in the chat so somebody adds
+  them. Then Lucy leaves.
+
+SENDS ONLY FROM LUCY 1 (Megan, 2026-12-05: "don't send any messages from this
+machine - it's my personal number"). `--live` refuses on any Mac without the
+'Lucy 1' .machine-profile marker, and a rehearsal anywhere but Lucy 1 does not
+even open Messages.
+
+NEVER TWICE. Every chat made is recorded in STATE_PATH (week + board name ->
+chat id), and an existing group with exactly the same members counts as made.
+A re-run the same afternoon picks up only the people the first run missed (a
+Tuesday cell filled in late, a number added to the OBCL).
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import sys
+import time
+from typing import Dict, List
+
+from automations.upline_chat import config as C
+from automations.upline_chat import people as P
+
+PACE_S = 15
+
+
+def on_lucy_1() -> bool:
+    from automations.shared import hub_identity
+    return hub_identity._profile().strip().lower() == C.MACHINE.lower()
+
+
+def _load_state() -> Dict:
+    try:
+        return json.loads(C.STATE_PATH.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _save_state(state: Dict) -> None:
+    C.STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    C.STATE_PATH.write_text(json.dumps(state, indent=1, sort_keys=True),
+                            encoding="utf-8")
+
+
+def this_monday(today: dt.date) -> dt.date:
+    return today - dt.timedelta(days=today.weekday())
+
+
+def build(today: dt.date, log=print):
+    """(tab, monday, uplines, [Chat]) -- every read, no writes."""
+    from automations.apex_new_starts import board
+    monday = this_monday(today)
+    tab, people = board.load(today)
+    tab_mon = board.tab_monday(tab, today)
+    if tab_mon != monday:
+        # pick_tab falls back to the newest tab; for this report that would
+        # re-make LAST week's chats. Refuse instead.
+        raise SystemExit(
+            "This week's sales board tab isn't there yet (newest is %r, for "
+            "the week of %s). Nothing made." % (tab, tab_mon))
+    uplines = P.load_upline_phones()
+    log("Reading the OBCL for new-start numbers ...")
+    obcl = P.obcl_phones(monday, log=log)
+    here = [p for p in people
+            if P._fold(p.roll.get(C.TUESDAY)) in C.HERE_MARKS]
+    log("Looking up %d trainer(s) ..." % len({p.trainer for p in here if p.trainer}))
+    trainers = P.trainer_book([p.trainer for p in here if p.trainer], log=log)
+    return tab, monday, uplines, P.plan(people, uplines, obcl, trainers)
+
+
+def welcome(c: P.Chat) -> str:
+    lines = [C.WELCOME.format(first=c.first)] + c.notes()
+    return "\n".join(lines)
+
+
+def _pretty(num) -> str:
+    from automations.swag_welcome.roster import pretty_phone
+    return pretty_phone(num) or (num or "")
+
+
+def describe(c: P.Chat) -> str:
+    t = {"upline": "trainer is an upline",
+         "added": "trainer %s %s" % (P.strip_parens(c.trainer),
+                                     _pretty(c.trainer_phone)),
+         "unsure": "trainer %s NOT SURE -> asked in chat"
+                   % P.strip_parens(c.trainer),
+         "blank": "no trainer on the board -> asked in chat"}.get(
+             c.trainer_status, "")
+    return "%-28s %-24s %s · %s" % (c.name[:28], c.chat_name, _pretty(c.phone), t)
+
+
+def main(argv: List[str] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--live", action="store_true",
+                    help="make the chats (Lucy 1 only)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="rehearsal; wins over --live")
+    ap.add_argument("--only", default="",
+                    help="one new start, by the name on the board")
+    ap.add_argument("--date", default="",
+                    help="pretend today is YYYY-MM-DD (rehearsal only)")
+    ap.add_argument("--no-leave", action="store_true",
+                    help="Lucy stays in the chat after naming it")
+    ap.add_argument("--probe-ui", action="store_true",
+                    help="Lucy 1: write Messages' details-panel layout to output/")
+    a = ap.parse_args(argv)
+    live = a.live and not a.dry_run
+
+    if a.probe_ui or live:
+        if not on_lucy_1():
+            print("REFUSING: this isn't %s. Upline chats send only from Lucy's "
+                  "iMessage on %s, never from a person's own Mac."
+                  % (C.MACHINE, C.MACHINE))
+            return 2
+    if a.probe_ui:
+        from automations.upline_chat import chat as CH
+        print("Details-panel layout written to", CH.probe())
+        return 0
+    if live and a.date:
+        print("REFUSING: --date is for rehearsals only.")
+        return 2
+
+    today = (dt.date.fromisoformat(a.date) if a.date else dt.date.today())
+    try:
+        tab, monday, uplines, chats = build(today)
+    except P.MissingUplines as exc:
+        print("STOPPED:", exc)
+        return 1
+    if a.only:
+        want = P._fold(a.only)
+        chats = [c for c in chats if P._fold(c.name) == want]
+        if not chats:
+            print("Nobody called %r in the New Starts box." % a.only)
+            return 1
+
+    make = [c for c in chats if not c.skip]
+    skipped = [c for c in chats if c.skip]
+    print("\n%s · week of %d/%d · %s" % (
+        "LIVE" if live else "REHEARSAL (sends nothing)", monday.month,
+        monday.day, tab))
+    print("Uplines: " + ", ".join("%s %s" % (k, _pretty(v))
+                                  for k, v in uplines.items()))
+    if not any(c.tuesday for c in chats):
+        print("Tuesday's roll call is EMPTY on the board -- nothing to make "
+              "yet. Re-run once it's filled in.")
+        return 1
+
+    state = _load_state()
+    week_key = monday.isoformat()
+    done = state.get(week_key, {})
+    can_message = on_lucy_1()
+    chat_list = None
+    if can_message:
+        from automations.upline_chat import chat as CH
+        try:
+            chat_list = CH.pair_chat.list_chats()
+        except Exception as exc:  # noqa: BLE001
+            print("  (couldn't read Messages' chat list: %s)" % str(exc)[:120])
+
+    results = {"made": [], "already": [], "failed": [], "hand": []}
+    print("\n%d chat(s) to make:" % len(make))
+    for c in make:
+        print("  " + describe(c))
+        prior = done.get(c.name)
+        existing = None
+        if chat_list is not None:
+            from automations.upline_chat import chat as CH
+            existing = CH.find_chat(c.recipients, chats=chat_list)
+        if prior and prior.get("named") and prior.get("left", True):
+            results["already"].append(c)
+            print("      already made %s" % prior.get("at", ""))
+            continue
+        if prior and prior.get("chat_id") and not existing:
+            # Made on an earlier run but not finished (not named / not left):
+            # finish THAT chat. Never open a second one.
+            existing = {"id": prior["chat_id"]}
+        if not live:
+            if existing:
+                print("      (a group with exactly these people already exists "
+                      "on Lucy 1 -- would only name it)")
+            continue
+        if results["made"] or results["failed"]:
+            # ~54 new groups from one Apple ID in a row: pace them, so the
+            # account doesn't read as a spam burst.
+            time.sleep(PACE_S)
+        out = _make_one(c, existing, leave=not a.no_leave)
+        done[c.name] = out
+        state[week_key] = done
+        _save_state(state)
+        if out.get("error"):
+            results["failed"].append((c, out["error"]))
+        else:
+            results["made"].append(c)
+            if not out.get("named") or (not a.no_leave and not out.get("left")):
+                results["hand"].append((c, out.get("note", "")))
+
+    if skipped:
+        print("\nNo chat for %d:" % len(skipped))
+        for c in skipped:
+            print("  %-28s %s" % (c.name[:28], c.skip))
+
+    if live:
+        print("\nMade %d · already done %d · failed %d" % (
+            len(results["made"]), len(results["already"]),
+            len(results["failed"])))
+        for c, why in results["failed"]:
+            print("  FAILED  %s: %s" % (c.name, why))
+        for c, why in results["hand"]:
+            print("  BY HAND %s (%s): %s" % (c.name, c.chat_name, why))
+        if results["failed"]:
+            return 1
+    return 0
+
+
+def _make_one(c: P.Chat, existing, leave: bool) -> Dict:
+    """Open (unless it exists), name, leave. Returns what happened, for state."""
+    from automations.upline_chat import chat as CH
+    out = {"at": dt.datetime.now().isoformat(timespec="minutes"),
+           "chat_name": c.chat_name, "named": False, "left": False}
+    text = welcome(c)
+    try:
+        chat = existing
+        if not chat:
+            CH.open_group(c.recipients, text)
+            chat = CH.wait_for_chat(c.recipients)
+            if not chat:
+                out["error"] = ("sent the welcome but no group with these %d "
+                                "people showed up on Lucy 1 -- check Messages "
+                                "(an Android number can't join an iMessage "
+                                "group)" % len(c.recipients))
+                return out
+        out["chat_id"] = chat["id"]
+        try:
+            res = CH.name_and_leave(chat["id"], text.split("\n")[0],
+                                    c.phone, c.chat_name, leave=leave)
+        except CH.NoAccessibility as exc:
+            res = {"renamed": False, "left": False, "note": str(exc)}
+        out["named"], out["left"] = res["renamed"], res["left"]
+        out["note"] = res.get("note", "")
+        if res.get("dump"):
+            out["note"] += " (layout saved: %s)" % res["dump"]
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = str(exc)[:300]
+    return out
+
+
+if __name__ == "__main__":
+    sys.exit(main())

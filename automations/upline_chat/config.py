@@ -1,0 +1,67 @@
+"""Who goes in every upline chat, and what Lucy says there.
+
+RAF'S ASK (Loom, 2026-12-05): every Tuesday the office does week-one combos and
+opens an iMessage group per new start -- "the upline chat" -- with the people
+who are upline to every rep in the office. Doing it by hand (search the name,
+add, rename) is slow. Lucy does it at NOON TUESDAY (Megan, 2026-12-05), for
+every new start the sales board marks Here on Tuesday, adds their TRAINER
+(Megan: "you'd just need to add the actual trainer"), names it
+"<First name> Upline Chat" (the name Raf already uses: "Macie Upline Chat"),
+and then leaves (Raf: "Lucy can remove herself right afterwards").
+
+NUMBERS NEVER LIVE HERE -- the repo is PUBLIC. The six upline numbers sit in a
+machine-local file, PHONES_PATH, shipped to Lucy 1 with
+    mc.enqueue("set_cred_file", "upline-chat-phones <json>", machine="Lucy 1")
+Only the NAMES are in this file.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+# Lucy 1 is the fleet's iMessage box (alphaletereporting@): the "Alphalete
+# Group Text" Shortcut that opens new groups is built there, and Lucy 3's
+# iMessages reach some phones and not others
+# [[reference_lucy3_imessage_partial_delivery]].
+MACHINE = "Lucy 1"
+
+_CONFIG_DIR = Path.home() / ".config" / "recruiting-report"
+PHONES_PATH = _CONFIG_DIR / "upline-chat-phones.json"
+STATE_PATH = _CONFIG_DIR / "upline-chats-made.json"
+
+# THE UPLINES, in the order Raf named them. Label -> every way the sales
+# board's Trainers column may spell them, so a trainer who IS an upline (the
+# board says "Bas", "AL") is not added twice. "Beth" in the Loom's transcript
+# is Bas (Megan, 2026-12-05); "Allison, who does the attendance" is Alisson
+# Rodriguez; "Tiffany, who does lineup territory" is Tiffani Brown.
+UPLINES = (
+    ("Raf", ("raf", "rafael", "rafael hidalgo", "raf hidalgo")),
+    ("Bas", ("bas", "bass", "bas elhassan")),
+    ("JD", ("jd", "jd mascorro", "josh mascorro")),
+    ("Al", ("al", "al kennel", "algemar kennel", "aglemar kennel", "algemar",
+            "aglemar")),
+    ("Alisson", ("alisson", "allison", "alisson rodriguez",
+                 "allison rodriguez")),
+    ("Tiffani", ("tiffani", "tiff", "tiffany", "tiffani brown",
+                 "tiffany brown")),
+)
+
+# TUESDAY'S ROLL CALL. Raf: "if it says here for Tuesday". The box writes Here,
+# Hwk1C (here + week-one combo) and Late on a day somebody showed up; Off,
+# O-NA, NoShow, CR (classroom -- a Tuesday start) and T/Terminated are the
+# days they did not, or not yet. Exact folded values, so nothing new slips in
+# unnoticed: an unknown word is listed in the run as skipped, by name.
+HERE_MARKS = {"here", "hwk1c", "late"}
+TUESDAY = 1   # weekday offset in the box, Mon = 0
+
+CHAT_NAME = "{first} Upline Chat"
+
+# The first message is what OPENS the group (Shortcuts' Send Message is the
+# only scriptable multi-recipient send on macOS -- pair_chat.py explains why).
+# One plain sentence [[feedback_appstream_terms_plain_words]].
+WELCOME = "Welcome to the team, {first}! 🎉 This is your upline chat."
+
+# Megan: "if we're not 100% on the trainer's number then that should be sent
+# in the group so they can add the correct person".
+TRAINER_UNSURE = "{trainer} (trainer) isn't in here yet. Please add them."
+TRAINER_BLANK = ("No trainer on the sales board yet. Please add them here "
+                 "when you know.")

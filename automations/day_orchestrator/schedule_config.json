@@ -5407,6 +5407,33 @@
     "type": "not_configured"
    }
   },
+  "upline_chat": {
+   "on_scheduler": true,
+   "machine": "Lucy 1",
+   "display_name": "Upline Chat — Tuesday iMessage group per new start",
+   "source_type": "api",
+   "data_sources": [],
+   "command": [
+    "automations.upline_chat.run"
+   ],
+   "base_args": [
+    "--live"
+   ],
+   "cadence": {
+    "weekdays": [
+     1
+    ],
+    "not_before": "12:00"
+   },
+   "_note": "Raf's Loom 2026-12-05, Megan: 'make it at noon on Tuesday'. One iMessage group per new start marked Here/Hwk1C/Late on Tuesday's roll call ('New Starts/Raf' box, Sales Board WE tab): Raf, Bas, JD, Al, Alisson, Tiffani + the new start (OBCL Phone) + their trainer when the number is a sure match, named '<First> Upline Chat', then Lucy leaves. Lucy 1 ONLY: the 'Alphalete Group Text' Shortcut that opens groups lives there and --live refuses on any Mac without the 'Lucy 1' marker (Megan: never from her personal number). Through the orchestrator, not a plist, for the same reason as new_start_sat_texts: macOS grants control-Messages per executable identity and only the poller/orchestrator python holds it. Rename + leave are System Events clicks, so that python also needs Accessibility on Lucy 1. Idempotent per (week, new start) via ~/.config/recruiting-report/upline-chats-made.json, so a retry only makes what it missed. Rehearsal: lucy rerun upline_chat --dry-run. Layout probe: lucy rerun upline_chat --probe-ui.",
+   "timeout_minutes": 120,
+   "priority": "P2",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   }
+  },
   "new_start_number_replies": {
    "on_scheduler": true,
    "own_agent": "com.alphalete.new-start-number-replies",

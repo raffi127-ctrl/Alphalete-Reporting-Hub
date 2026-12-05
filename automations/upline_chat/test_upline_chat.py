@@ -1,0 +1,191 @@
+"""python -m unittest automations.upline_chat.test_upline_chat
+
+Pure rules only -- nothing here reads a Sheet, opens Messages or sends.
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from automations.upline_chat import config as C
+from automations.upline_chat import people as P
+from automations.upline_chat import run as R
+
+UPLINES = {"Raf": "+19370000001", "Bas": "+18170000002", "JD": "+12100000003",
+           "Al": "+18170000004", "Alisson": "+14320000005",
+           "Tiffani": "+14690000006"}
+
+
+def _p(name, tue="Here", trainer="", row=1, mon="CR"):
+    return SimpleNamespace(name=name, row=row, tab="Sales Board WE 12.6",
+                           trainer=trainer, roll={0: mon, 1: tue})
+
+
+def _plan(people, obcl=None, leaders=None, contacts=None):
+    from automations.apex_new_starts import obcl as AO
+    book = {}
+    for name, num in (obcl or {}).items():
+        f, l = AO.split_name(name)
+        book.setdefault(AO._key(f, l), set()).add(num)
+    tb = P.TrainerBook(leaders=leaders or {}, contacts=contacts or {})
+    return P.plan(people, UPLINES, book, tb)
+
+
+class Names(unittest.TestCase):
+    def test_nickname_wins(self):
+        self.assertEqual(P.chat_first("Katelin  (Katie) Harvey"), "Katie")
+        self.assertEqual(P.chat_first("Donnell (Donney) Allen"), "Donney")
+
+    def test_tags_are_not_nicknames(self):
+        self.assertEqual(P.nickname("Khalil Lofton (NC) (Wk 2)"), "")
+        self.assertEqual(P.strip_parens("Khalil Lofton (NC) (Wk 2)"),
+                         "Khalil Lofton")
+
+    def test_raf_format(self):
+        self.assertEqual(P.chat_names(["Macie Smith"]),
+                         {"Macie Smith": "Macie Upline Chat"})
+
+    def test_same_first_name_gets_last_initial(self):
+        out = P.chat_names(["Daniel Frie", "Daniel Tubman", "Sean Portman"])
+        self.assertEqual(out["Daniel Frie"], "Daniel F Upline Chat")
+        self.assertEqual(out["Daniel Tubman"], "Daniel T Upline Chat")
+        self.assertEqual(out["Sean Portman"], "Sean Upline Chat")
+
+    def test_trainer_who_is_an_upline(self):
+        self.assertEqual(P.upline_for("Bas"), "Bas")
+        self.assertEqual(P.upline_for("AL"), "Al")
+        self.assertIsNone(P.upline_for("Jay Turnage (Wk 2)"))
+
+
+class WhoGetsAChat(unittest.TestCase):
+    def test_tuesday_marks(self):
+        people = [_p("A One", "Here"), _p("B Two", "Hwk1C"), _p("C Three", "Late"),
+                  _p("D Four", "Off"), _p("E Five", "O-NA"), _p("F Six", ""),
+                  _p("G Seven", "CR")]
+        obcl = {n.name: "+1469555000%d" % i for i, n in enumerate(people)}
+        out = {c.name: c.skip for c in _plan(people, obcl)}
+        self.assertEqual(out["A One"], "")
+        self.assertEqual(out["B Two"], "")
+        self.assertEqual(out["C Three"], "")
+        self.assertIn("Off", out["D Four"])
+        self.assertIn("O-NA", out["E Five"])
+        self.assertEqual(out["F Six"], "Tuesday is blank")
+        self.assertIn("CR", out["G Seven"])
+
+    def test_terminated_monday_gets_nothing(self):
+        out = _plan([_p("A One", "Here", mon="T")], {"A One": "+14695550000"})
+        self.assertEqual(out[0].skip, "terminated")
+
+    def test_no_number_no_chat(self):
+        out = _plan([_p("Zyon Wells")], {})
+        self.assertIn("not on this week's OBCL", out[0].skip)
+
+    def test_two_numbers_no_chat(self):
+        from automations.apex_new_starts import obcl as AO
+        book = {AO._key("A", "One"): {"+14695550000", "+14695550001"}}
+        out = P.plan([_p("A One")], UPLINES, book, P.TrainerBook())
+        self.assertIn("two different numbers", out[0].skip)
+
+
+class Trainers(unittest.TestCase):
+    def test_sure_trainer_is_added(self):
+        c = _plan([_p("A One", trainer="Jay Turnage (Wk 2)")],
+                  {"A One": "+14695550000"},
+                  contacts={"Jay Turnage": "+12670000000"})[0]
+        self.assertEqual(c.trainer_status, "added")
+        self.assertIn("+12670000000", c.recipients)
+        self.assertEqual(len(c.recipients), 8)    # 6 uplines + new start + trainer
+        self.assertEqual(c.notes(), [])
+
+    def test_disagreeing_sources_means_unsure(self):
+        from automations.new_start_followup import roster as roster_mod
+        c = _plan([_p("A One", trainer="Jay Turnage")],
+                  {"A One": "+14695550000"},
+                  leaders={roster_mod._norm("Jay Turnage"): {"+12670000001"}},
+                  contacts={"Jay Turnage": "+12670000000"})[0]
+        self.assertEqual(c.trainer_status, "unsure")
+        self.assertEqual(len(c.recipients), 7)
+        self.assertIn("Jay Turnage (trainer) isn't in here yet", c.notes()[0])
+
+    def test_unknown_trainer_is_named_in_chat(self):
+        c = _plan([_p("A One", trainer="Milagors Colon")],
+                  {"A One": "+14695550000"})[0]
+        self.assertEqual(c.trainer_status, "unsure")
+        self.assertIn("Milagors Colon", R.welcome(c))
+
+    def test_blank_trainer(self):
+        c = _plan([_p("A One")], {"A One": "+14695550000"})[0]
+        self.assertEqual(c.trainer_status, "blank")
+        self.assertEqual(c.notes(), [C.TRAINER_BLANK])
+
+    def test_upline_trainer_not_added_twice(self):
+        c = _plan([_p("A One", trainer="Bas")], {"A One": "+14695550000"})[0]
+        self.assertEqual(c.trainer_status, "upline")
+        self.assertEqual(len(c.recipients), 7)
+
+    def test_one_word_name_never_from_contacts(self):
+        # 'Pranish' alone is too thin to call a Contacts match sure.
+        with mock.patch("automations.new_start_followup.contacts_google."
+                        "numbers_for", return_value={}) as nf, \
+             mock.patch("automations.new_start_followup.roster.load",
+                        side_effect=RuntimeError("no roster in test")):
+            P.trainer_book(["Pranish", "Jay Turnage (Wk 2)"], log=lambda *_: None)
+        asked = nf.call_args[0][0]
+        self.assertNotIn("Pranish", asked)
+        self.assertIn("Jay Turnage", asked)
+
+
+class Welcome(unittest.TestCase):
+    def test_one_line_when_trainer_added(self):
+        c = _plan([_p("Macie Smith", trainer="Jay Turnage")],
+                  {"Macie Smith": "+14695550000"},
+                  contacts={"Jay Turnage": "+12670000000"})[0]
+        self.assertEqual(R.welcome(c),
+                         "Welcome to the team, Macie! 🎉 This is your upline chat.")
+        self.assertEqual(c.chat_name, "Macie Upline Chat")
+
+
+class Uplines(unittest.TestCase):
+    def test_missing_upline_stops_the_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "u.json"
+            path.write_text(json.dumps({k: v for k, v in UPLINES.items()
+                                        if k != "Alisson"}))
+            with self.assertRaises(P.MissingUplines) as cm:
+                P.load_upline_phones(path)
+            self.assertIn("Alisson", str(cm.exception))
+
+    def test_all_six(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "u.json"
+            path.write_text(json.dumps(UPLINES))
+            self.assertEqual(len(P.load_upline_phones(path)), 6)
+
+
+class NeverFromAPersonsMac(unittest.TestCase):
+    """Megan 2026-12-05: 'don't send any messages from this machine - it's my
+    personal number'."""
+
+    def test_live_refuses_off_lucy_1(self):
+        with mock.patch.object(R, "on_lucy_1", return_value=False), \
+             mock.patch.object(R, "build") as b:
+            self.assertEqual(R.main(["--live"]), 2)
+            b.assert_not_called()
+
+    def test_probe_refuses_off_lucy_1(self):
+        with mock.patch.object(R, "on_lucy_1", return_value=False):
+            self.assertEqual(R.main(["--probe-ui"]), 2)
+
+    def test_dry_run_beats_live(self):
+        with mock.patch.object(R, "on_lucy_1", return_value=False), \
+             mock.patch.object(R, "build", side_effect=SystemExit("stop")):
+            with self.assertRaises(SystemExit):
+                R.main(["--live", "--dry-run"])   # got past the guard = rehearsal
+
+
+if __name__ == "__main__":
+    unittest.main()
