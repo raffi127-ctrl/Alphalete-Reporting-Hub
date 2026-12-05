@@ -2255,6 +2255,17 @@ function _boardColumns(office, a) {
   var want = (a.columns || []).map(function (c) { return String(c || '').trim(); })
       .filter(function (c) { return c; });
   var missing = want.filter(function (c) { return got.head.indexOf(c) < 0; });
+  // A PICK LIST ON THE COLUMNS THAT ARE ALREADY THERE, before the early
+  // return. The dropdown used to be set only on a column this call CREATED,
+  // so a column added by the gspread side instead (which is what happened to
+  // Campaign on Raf's four tabs, 2026-12-05) ended up with no dropdown and no
+  // way to ever get one. Idempotent: `_boardPickList` sets nothing where a
+  // rule is already in place, so this costs a read and no write on the
+  // ordinary pass.
+  want.forEach(function (c) {
+    var at = got.head.indexOf(c);
+    if (at >= 0) _boardPickList(sh, at + 1, c);
+  });
   if (!missing.length) return {ok: true, added: []};
   // WIDEN FIRST. A sheet has a fixed column count and getRange past it
   // THROWS -- which is how the same append failed silently on the gspread
@@ -2282,6 +2293,9 @@ function _boardPickList(sh, col, name) {
   var words = BOARD_PICK_LISTS[name];
   if (!words) return;
   try {
+    // ALREADY PICKABLE? Leave it. Somebody may have widened the list by hand,
+    // and re-setting it every pass would quietly undo that.
+    if (sh.getRange(BOARD_FIRST_ROW, col).getDataValidation()) return;
     var rule = SpreadsheetApp.newDataValidation()
         .requireValueInList(words, true).setAllowInvalid(true).build();
     sh.getRange(BOARD_FIRST_ROW, col, sh.getMaxRows() - BOARD_FIRST_ROW + 1, 1)

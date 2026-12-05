@@ -497,3 +497,25 @@ def test_the_campaign_column_gets_a_dropdown_in_the_sheet_too():
         assert "'%s'" % word in camps
     assert "Charter" not in camps, \
         "the panel offers a word the sheet's list does not"
+
+
+def test_a_pick_list_reaches_a_column_that_already_existed():
+    """What Campaign hit on Raf's four tabs (2026-12-05): the gspread side
+    added the column first, so the relay's create branch never ran and the
+    dropdown had no way to ever get there. The pick list is ensured for every
+    wanted column, before the early return.
+    """
+    src = _source()
+    body = _fn(src, "_boardColumns")
+    pick = body.index("_boardPickList")
+    early = body.index("if (!missing.length) return")
+    assert pick < early, \
+        "the pick list is only set on a column this call creates"
+
+
+def test_the_pick_list_leaves_a_rule_somebody_already_set():
+    """Re-setting it every pass would quietly undo a list widened by hand."""
+    body = _fn(_source(), "_boardPickList")
+    assert "getDataValidation()" in body, "it overwrites an existing rule"
+    assert body.index("getDataValidation()") < body.index("setDataValidation("), \
+        "it writes before it checks"

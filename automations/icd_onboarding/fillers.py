@@ -364,8 +364,14 @@ def apply_anywhere(office_key: str, week_start, source: str,
     # board with no rows yet cannot say, and is asked. Costing a round trip
     # per step would have been five a pass for a header that is right every
     # day but one.
+    # EVERY column this code knows about, not just the ones this step writes
+    # -- which is what `sheet.ensure_columns` compares on the other path. A
+    # hand-owned column like `Campaign` is never in `got`, so checking `got`
+    # alone would never notice it missing and the relay would never add it
+    # (2026-12-05).
+    known = list(B.COLUMNS) + [B.TERMINATED_AT, B.REMOVED_WHY]
     header = set(all_rows[0].keys()) if all_rows else None
-    if header is None or any(c not in header for c in got):
+    if header is None or any(c not in header for c in known):
         RB.ensure_columns(office_key, week_start, dry_run=False, log=log)
     n = 0
     for column, people in got.items():
