@@ -1,15 +1,19 @@
-"""Field Status label colors on our Sales Board, copied from ONE model cell.
+"""Dropdown label colors on our Sales Board, copied from ONE model row.
 
 The purple of '1st Wk' is the color of the dropdown's label. The API can't
 read it: a purple cell and a plain-white one come back identical, so no other
 check ever sees the difference (Eve 2026-12-05: "1st Wk in some purple, in
 others white, every day"). copyPaste PASTE_DATA_VALIDATION carries the colors,
-so every run the model cell's dropdown is pasted over every visible row of the
-column -- the same thing a person does by hand.
+so every run the model row's dropdown is pasted over every visible row of the
+column -- the same thing a person does by hand. Every dropdown column, not only
+Field Status (Eve 2026-12-05: "todos los campos que tengan color en el
+desplegable"): Roll Call of each day, Drug Test, Direct Deposit, Campaign, Team,
+Leadership, A-Play, Ad. Checkboxes have no label colors: left alone.
 
-The model is a rep Eve picked (Nathan Haskins, 2026-12-05), found by NAME, never
-by row. If he is not on the board, or his dropdown is not the column's list,
-nothing is pasted and the report says to pick another model.
+The model is a rep Eve picked (Hayden Wilson, 2026-12-05; Nathan Haskins before), found by NAME, never
+by row. If he is not on the board (or the filter hides him), nothing is pasted
+and the report says to pick another model. A cell whose list differs from
+his is left to check_dropdowns.
 
 Rows the filter hides are skipped: a paste onto a hidden row lands on the next
 visible row (TOTALS, 2026-11-01). They get fixed on a run with them visible.
@@ -19,16 +23,8 @@ from typing import List
 
 from automations.sales_board_fixer import checks as K
 
-MODEL_NAME = "Nathan Haskins"
-COLUMNS = ("field status",)
-
-
-def _col(values, header: str) -> int:
-    for row in values[:3]:
-        for c, x in enumerate(row, 1):
-            if " ".join(str(x).split()).lower() == header:
-                return c
-    return 0
+MODEL_NAME = "Hayden Wilson"
+LISTS = ("ONE_OF_LIST", "ONE_OF_RANGE")   # the dropdowns whose labels carry colors
 
 
 def _rule(rules, r: int, c: int):
@@ -43,19 +39,17 @@ def check(tab: str, sheet_id: int, values, rules, hidden=frozenset(),
                   if " ".join(K.name_at(values, r).split()).lower()
                   == " ".join(model_name.split()).lower()), None)
     out = []
-    for header in COLUMNS:
-        c = _col(values, header)
-        if not c:
+    if model is None or model in hidden:
+        why = "no está en el board" if model is None else "su fila está oculta por el filtro"
+        return [K.Finding("chip_model_missing", tab, "fila modelo",
+                          "%s: %s %s" % (K.KIND_LABEL["chip_model_missing"], model_name, why))]
+    width = len(rules[model - 1]) if model - 1 < len(rules) else 0
+    for c in range(K.layout(values).name_col + 1, width + 1):
+        rule = _rule(rules, model, c)
+        if not rule or (rule.get("condition") or {}).get("type") not in LISTS:
             continue
-        label = K.header(values, c)
-        if model is None or model in hidden or not _rule(rules, model, c):
-            why = ("no está en el board" if model is None else
-                   "su fila está oculta por el filtro" if model in hidden else
-                   "su celda no tiene desplegable")
-            out.append(K.Finding("chip_model_missing", tab, K.col_letter(c),
-                                 "%s, columna %s: %s %s" % (K.KIND_LABEL["chip_model_missing"],
-                                                           label, model_name, why)))
-            continue
+        top_label = " ".join(K._g(values, 1, c).split())
+        label = top_label or K.header(values, c)   # 'Field Status' over 'DQ'
         top = json.dumps(_rule(rules, model, c), sort_keys=True)
         for r in range(first, last + 1):
             if r == model or r in hidden:

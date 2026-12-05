@@ -21,7 +21,7 @@ def board(names, statuses):
 
 class ChipModelTest(unittest.TestCase):
     def setUp(self):
-        self.v = board(["Zyon Wells", "Nathan Haskins", "Amar Ali", "Heather Calisto"],
+        self.v = board(["Zyon Wells", "Hayden Wilson", "Amar Ali", "Heather Calisto"],
                        ["1st Wk"] * 4)
         self.rules = [[None] * 5 for _ in range(3)] + [[None] * 4 + [LIST] for _ in range(4)]
 
@@ -47,6 +47,19 @@ class ChipModelTest(unittest.TestCase):
     def test_model_hidden_by_filter_is_reported(self):
         found = CM.check("t", 7, self.v, self.rules, hidden={5})
         self.assertEqual([x.kind for x in found], ["chip_model_missing"])
+
+    def test_every_dropdown_column_but_not_checkboxes(self):
+        box = {"condition": {"type": "BOOLEAN"}}
+        for row in self.rules[3:]:
+            row[1], row[3] = OTHER, box
+        found = CM.check("t", 7, self.v, self.rules)
+        cols = sorted({x.where[0] for x in found})
+        self.assertEqual(cols, ["E"])        # D (checkbox) skipped; B is left of the names
+        self.rules[3][4] = None
+        for row in self.rules[3:]:
+            row[3] = OTHER
+        found = CM.check("t", 7, self.v, self.rules)
+        self.assertEqual(sorted(x.where for x in found), ["D4", "D6", "D7", "E6", "E7"])
 
 
 if __name__ == "__main__":
