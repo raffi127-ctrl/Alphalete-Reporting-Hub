@@ -813,7 +813,18 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
         # first statement on the other side of the `with`.
         _page_answers(getattr(app, "page", None),
                       "the seed, first statement inside the with", log)
-        for account in accounts:
+        for n_acct, account in enumerate(accounts, start=1):
+            # PER ACCOUNT, because .16 ruled out everything before the loop.
+            # The same page object answered this exact locator count from
+            # inside the step, as the first statement -- so the page is fine
+            # when the loop STARTS. Raf's office onboards through TWO funnels,
+            # the probe ran once, and the failure is on `select_office`: the
+            # first account's own work is the only thing left that can be
+            # taking the page out from under the second.
+            _page_answers(getattr(app, "page", None),
+                          "the seed, before select_office on funnel %s "
+                          "(%d of %d)" % (account, n_acct, len(accounts)),
+                          log)
             app.select_office(account)
             # WHO IS DUE IN. The Retention Report answers this in TWO page
             # loads where the calendar walk takes seven (Megan, 2026-11-09:
