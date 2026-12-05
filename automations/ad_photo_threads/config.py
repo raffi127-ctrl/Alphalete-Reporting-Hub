@@ -255,6 +255,10 @@ NO_AD_ANSWERS = {
     "2026-12-01|michael dellcioppia": "Entry Level Assistant Manager",
     "2026-12-01|liran birinbaum": "Entry Level Assistant Manager",
     "2026-12-01|alan silva": "Other (no ad)",
+    # Eve 12/5, Hasan 11/27: AppStream 11/27 calendar (office 24337) has
+    # Jordon Lacour with Job Board "NLR Indeed" -- no ad subject, so the
+    # lookup came back empty. Same catch-all as Jamis' NLR Indeed rows.
+    "2026-11-27|jordon lacour": "Other(NLR Indeed)",
 }
 # Eve 11/5: a person said this row is someone already on an ad thread under
 # another name: it only comes off the no-ad list, never posted twice.
