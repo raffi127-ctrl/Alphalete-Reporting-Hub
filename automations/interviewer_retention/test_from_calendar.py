@@ -20,6 +20,10 @@ class Names(unittest.TestCase):
         self.assertEqual(fc.interviewer("None", self.names), fc.NOT_MARKED)
         self.assertEqual(fc.interviewer("", self.names), fc.NOT_MARKED)
 
+    def test_raf_in_done_by_is_owner(self):
+        # Camila 12/4: hopped off during the welcoming, no interviewer yet -> Owner
+        self.assertEqual(fc.interviewer("Raf Hidalgo", self.names), "Owner")
+
     def test_unknown_name_is_flagged_never_guessed(self):
         with self.assertRaises(fc.UnknownInterviewer):
             fc.interviewer("Victoria Gomez", self.names)
@@ -39,6 +43,12 @@ class FirstRound(unittest.TestCase):
                          (bx.QUALIFY, bx.ANSWERED, "Not Booked"))
         self.assertEqual(fc.first_round("radio1", "Schedule 2nd", "Invite to next – SMS sent"),
                          (bx.QUALIFY, bx.NO_ANSWER, ""))
+
+    def test_reschedule_requested_is_not_an_interview(self):
+        # Camila 12/4: a reschedule is interviewed for real another day; a row now duplicates it
+        self.assertIsNone(fc.first_round("radio1", "Schedule 2nd | Disqualify", "Rescheduled Requested"))
+        self.assertEqual(fc.first_round("radio1", "Declined (12-03)", "Rescheduled Requested"),
+                         (bx.DECLINED, "", ""))     # a Decline click still wins
 
     def test_show_up_not_marked_yet_is_not_counted(self):
         self.assertIsNone(fc.first_round("", "Schedule 2nd | Disqualify", "Invite to next – Booked"))

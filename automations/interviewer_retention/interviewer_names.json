@@ -1,5 +1,5 @@
 {
- "_note": "AppStream 'Done By' name -> the ARS tab's own interviewer dropdown name, per AppStream office id. A name is added only once real rows prove it (applicant matched by name to the typed ARS row). 11280: 2026-11-27, 8 weeks 9/28-11/21. A BLANK Done By is never mapped (not even to Owner): it goes on a 'Not marked in AppStream' row and is flagged. One-off names (1-2 rows that disagree, dropdown misclicks) are left out on purpose.",
+ "_note": "AppStream 'Done By' name -> the ARS tab's own interviewer dropdown name, per AppStream office id. A name is added only once real rows prove it (applicant matched by name to the typed ARS row). 11280: 2026-11-27, 8 weeks 9/28-11/21. A BLANK Done By is never mapped (not even to Owner): it goes on a 'Not marked in AppStream' row and is flagged. One-off names (1-2 rows that disagree, dropdown misclicks) are left out on purpose. 'Raf Hidalgo' -> Owner: Camila 12/4, people who hop off during the welcoming before an interviewer is assigned are the owner's (Done By = Raf Hidalgo + Decline).",
  "11280": {
   "Victoria Bustillo": "Victoria",
   "Valentina Rusconi": "Valentina R",
@@ -18,6 +18,7 @@
   "Rafaela Ali": "Rafaela",
   "Francesca Oderda Subrini": "Francesca",
   "Agustina Gomez": "Agustina",
-  "Nicole Renee": "Nicole"
+  "Nicole Renee": "Nicole",
+  "Raf Hidalgo": "Owner"
  }
 }

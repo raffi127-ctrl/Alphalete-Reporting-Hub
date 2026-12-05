@@ -86,8 +86,10 @@ LUMP = {"Done By blank in AppStream": "have no interviewer in AppStream (Done By
 QUALIFY_WORDS = {
     # Camila 12/1: passed the 1st round, then said no to the 2nd = Qualify -> Answered ->
     # Not Booked; "everyone should use that one, if they are not, I'll talk with the team"
-    ("Qualify", "Disqualify - Declined"): "said no to the 2nd round, but the sheet says *Declined*. "
-                                          "Should be *Qualify \u2192 Answered \u2192 Not Booked* (Camila 12/1)",
+    # Camila 12/4: said no IN the 1st interview = Declined is right; then AppStream
+    # needs the *Decline* click, not "Declined Next Round" (= a no when called back)
+    ("Qualify", "Disqualify - Declined"): "are *Declined Next Round* in AppStream but *Declined* on the sheet. "
+                                          "Said no in the interview = click *Decline* in AppStream",
     ("Disqualify", "Disqualify - Declined"): "AppStream says *Disqualified*, the sheet says *Declined*",
     ("Disqualify - Declined", "Disqualify"): "AppStream says *Declined*, the sheet says *Disqualified*",
     ("Qualify", "Disqualify"): "AppStream says *Qualified*, the sheet says *Disqualified*",
@@ -214,10 +216,11 @@ def summary(office: str, owner: str, lo: dt.date, hi: dt.date, totals: Dict, dro
 # Megan 12/4: "I want it posted like this in the thread" -- under the nightly DM,
 # the day's people by name, grouped by what has to be fixed and where.
 DAY_HEADS = [("doneby", 'NOT Marked "Done By" in AppStream'),
-             ("star", "NO star rating in AppStream"),
+             ("star", "NO star rating in AppStream (skip a duplicate AppStream won't let you save)"),
              ("fus", "NO Follow Up Status in AppStream"),
              ("round2", "NO 2nd-round result in AppStream"),
-             ("declined", "Fix on the sheet: said no to the 2nd round = Qualify / Answered / Not Booked (not Declined)"),
+             ("declined", 'Said no IN the interview? Click "Decline" in AppStream '
+                          '("Declined Next Round" = said no when we called back)'),
              ("missing", "Missing from the sheet"),
              ("which", "Which one is right?")]
 WORD = {"Qualify": "Qualified", "Disqualify": "Disqualified", "Disqualify - Declined": "Declined"}

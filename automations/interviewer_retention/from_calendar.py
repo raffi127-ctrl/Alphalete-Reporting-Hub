@@ -16,11 +16,17 @@ the interviewers typed in his ARS tab the same day:
     Action cell starts "Disqualified"  -> Disqualify
     Action cell starts "Declined"      -> Disqualify - Declined
     Show Up radio = 2 (no)             -> a no-show: no ARS row at all
+    Show Up = yes + Follow Up "Rescheduled Requested" -> no ARS row either
+      (Camila 12/4: hopped off in the waiting room / asked to reschedule; they
+       are interviewed for real on another day, so a row now is a duplicate.
+       10/12-11/26: 42 of 42 of these were never typed on the sheet)
     otherwise (radio 1, or "2nd On ...", "First Day of Sales") -> Qualify
 
   1st ROUND, Answer Call + Booked, from Follow Up Status (qualified only):
     Invite to next - Booked     -> Answered, Booked        (34 of 34)
     Declined Next Round         -> Answered, Not Booked    (6 of 6)
+      = said no when called back. Said no IN the interview = the Decline
+      action -> Declined (Camila 12/4; 258 of 290 typed that way)
     Invite to next - SMS sent   -> No Answer               (5 of 6)
     Invite to next - NA         -> No Answer               (none that day)
     anything else / nothing     -> left blank, as the interviewers do
@@ -89,6 +95,8 @@ def first_round(show_up: str, action: str, follow_up: str) -> Optional[Tuple[str
     if not (su == "radio1" or su.startswith("2nd on") or "first day" in su):
         return None                       # nobody marked Show Up yet: not counted
     fus = _key(follow_up)
+    if su == "radio1" and fus.startswith("reschedule"):
+        return None                       # rescheduled: their real interview is another day
     if fus == "invite to next booked":
         return bx.QUALIFY, bx.ANSWERED, bx.BOOKED
     if fus == "declined next round":

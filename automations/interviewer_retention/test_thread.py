@@ -42,9 +42,10 @@ class DayBreakdown(unittest.TestCase):
 
     def test_sections_in_order_and_numbered(self):
         heads = [ln for ln in self.text.splitlines() if ln.startswith("*_")]
-        self.assertEqual(heads, ['*_1. NOT Marked "Done By" in AppStream_*', "*_2. NO star rating in AppStream_*",
-                                 "*_3. Fix on the sheet: said no to the 2nd round = Qualify / Answered / "
-                                 "Not Booked (not Declined)_*", "*_4. Missing from the sheet_*",
+        self.assertEqual(heads, ['*_1. NOT Marked "Done By" in AppStream_*',
+                                 "*_2. NO star rating in AppStream (skip a duplicate AppStream won't let you save)_*",
+                                 '*_3. Said no IN the interview? Click "Decline" in AppStream '
+                                 '("Declined Next Round" = said no when we called back)_*', "*_4. Missing from the sheet_*",
                                  "*_5. Which one is right?_*"])
 
     def test_names_land_where_they_belong(self):
