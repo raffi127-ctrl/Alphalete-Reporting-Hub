@@ -43,8 +43,17 @@ def says_spectrum(value):
 #: unticked off an AT&T read. A hand tick is left exactly as it is.
 NA_STEPS = ("Onboarding Quizzes", "UID Request")
 
-#: NEVER PRESSED FOR A SPECTRUM REP. The confirm box attests to the AT&T
-#: campaign and there is no unsubmit, and Digi Docs adds Charter reps to
+#: NEVER PRESSED **UNDER RES-AT&T** FOR A SPECTRUM REP -- which is not the
+#: same as never submitted, and the difference matters (Megan, 2026-12-05:
+#: "we still are supposed to be owner submitting these").
+#:
+#: They ARE submitted: on Charter's campaign, judged on Charter's own required
+#: sections, as its own walk of its own roster
+#: (`obcl_ov_sweep.run._charter_submit` on Lucy 3,
+#: `icd_onboarding.presses.press_owner_submit` on an office's own machine).
+#:
+#: What this list forbids is the AT&T press. The confirm box attests to the
+#: AT&T campaign and there is no unsubmit, and Digi Docs adds Charter reps to
 #: RES-AT&T as well -- so they ARE found on that roster, and the "not found in
 #: OwnerVille" refusal that protects everyone else does not protect them.
 NO_SUBMIT = ("Owner Submit",)

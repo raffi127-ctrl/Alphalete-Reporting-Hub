@@ -65,7 +65,10 @@ class AttOnlyStepsDoNotApply(unittest.TestCase):
         self.assertNotIn("UID Request", B.remaining(row))
 
 
-class NeitherAttPressReachesASpectrumRow(unittest.TestCase):
+class EachRowBelongsToExactlyOneOwnerSubmitWalk(unittest.TestCase):
+    """A Spectrum rep IS owner submitted (Megan, 2026-12-05: "we still are
+    supposed to be owner submitting these") -- on Charter's campaign, as a
+    second walk. Not skipped, moved."""
 
     ROWS = [
         {"Name": "Att", "Last Name": "Rep", B.CAMPAIGN: ATT},
@@ -73,21 +76,69 @@ class NeitherAttPressReachesASpectrumRow(unittest.TestCase):
         {"Name": "Nobody", "Last Name": "Picked"},          # blank campaign
     ]
 
-    def _names(self, column):
+    def _names(self, column, **kw):
         with mock.patch.object(P.F, "rows_anywhere", return_value=self.ROWS):
-            return P.candidates("raf", None, column)
+            return P.candidates("raf", None, column, **kw)
 
-    def test_owner_submit_skips_only_the_spectrum_row(self):
+    def test_no_filter_is_exactly_what_it_was_before(self):
         got = self._names("Owner Submit")
+        self.assertEqual(got, ["Att Rep", "Spectrum Rep", "Nobody Picked"])
+
+    def test_the_att_walk_leaves_the_spectrum_rep_out(self):
+        got = self._names("Owner Submit", spectrum=False)
         self.assertIn("Att Rep", got)
-        self.assertIn("Nobody Picked", got)
+        self.assertIn("Nobody Picked", got)      # blank goes with AT&T
         self.assertNotIn("Spectrum Rep", got)
 
-    def test_uid_request_skips_it_too(self):
-        self.assertNotIn("Spectrum Rep", self._names("UID Request"))
+    def test_the_charter_walk_takes_only_them(self):
+        self.assertEqual(self._names("Owner Submit", spectrum=True),
+                         ["Spectrum Rep"])
 
-    def test_a_step_that_is_not_att_s_still_reaches_them(self):
-        self.assertIn("Spectrum Rep", self._names("Blue Ink"))
+    def test_nobody_is_in_both_walks_and_nobody_is_in_neither(self):
+        att = set(self._names("Owner Submit", spectrum=False))
+        chart = set(self._names("Owner Submit", spectrum=True))
+        everyone = {"Att Rep", "Spectrum Rep", "Nobody Picked"}
+        self.assertEqual(att & chart, set())
+        self.assertEqual(att | chart, everyone)
+
+    def test_uid_request_has_no_charter_walk_so_they_are_dropped(self):
+        self.assertNotIn("Spectrum Rep", self._names("UID Request"))
+        self.assertIn("Att Rep", self._names("UID Request"))
+
+    def test_both_walks_run_and_the_charter_one_carries_its_own_list(self):
+        from automations.obcl_ov_sweep import owner_submit, config as OVC
+        seen = []
+
+        def fake(office_key, week_start, **kw):
+            seen.append(kw)
+            return 1
+
+        with mock.patch.object(P, "_press", side_effect=fake):
+            got = P.press_owner_submit("raf", None, dry_run=True, log=lambda m: None)
+
+        self.assertEqual(got, 2)                   # both walks counted
+        self.assertEqual([k["spectrum"] for k in seen], [False, True])
+        self.assertEqual(seen[0].get("programme", ""), "")   # office's own
+        self.assertEqual(seen[1]["programme"], OVC.CHARTER_CAMPAIGN)
+        self.assertEqual(seen[1]["press_kw"],
+                         {"required": owner_submit.CHARTER_REQUIRED})
+        self.assertNotEqual(owner_submit.CHARTER_REQUIRED,
+                            owner_submit.REQUIRED)
+
+    def test_the_charter_walk_is_off_when_either_gate_is_off(self):
+        from automations.obcl_ov_sweep import config as OVC
+        seen = []
+
+        def fake(office_key, week_start, **kw):
+            seen.append(kw)
+            return 0
+
+        with mock.patch.object(OVC, "CHARTER_OWNER_SUBMIT_LIVE", False), \
+                mock.patch.object(OVC, "owner_submit_live", return_value=True), \
+                mock.patch.object(P, "_press", side_effect=fake):
+            P.press_owner_submit("raf", None, dry_run=True, log=lambda m: None)
+        self.assertTrue(seen[0]["live_gate"])
+        self.assertFalse(seen[1]["live_gate"])     # walked, pressed nothing
 
 
 class OneDefinitionForBothBoards(unittest.TestCase):

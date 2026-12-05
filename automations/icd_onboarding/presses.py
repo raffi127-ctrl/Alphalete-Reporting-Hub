@@ -110,7 +110,7 @@ def readiness(row: Dict, column: str) -> int:
 
 
 def candidates(office_key: str, week_start: dt.date, column: str,
-               *, log=print) -> List[str]:
+               *, spectrum: Optional[bool] = None, log=print) -> List[str]:
     """Who on this week's board has `column` still blank and is not marked off,
     READIEST FIRST.
 
@@ -151,21 +151,22 @@ def candidates(office_key: str, week_start: dt.date, column: str,
         said = str(r.get(column) or "").strip()
         if said and not F.is_alert(said):
             continue
-        # A SPECTRUM REP IS NOT A CANDIDATE FOR EITHER OF AT&T'S PRESSES, and
-        # Owner Submit is the one that cannot be taken back.
+        # WHICH CAMPAIGN'S WALK IS THIS. A Spectrum rep IS owner submitted
+        # (Megan, 2026-12-05: "we still are supposed to be owner submitting
+        # these") -- on Charter's campaign, judged on Charter's own checklist,
+        # which is a second walk of its own. So a row belongs to one walk or
+        # the other and never both: pressing one on the wrong campaign is
+        # either an attestation to a campaign they are not on, or a lookup
+        # that answers "not found" after ~23s.
         #
-        # The "not found in OwnerVille" refusal protects everybody else from
-        # being pressed on a campaign they are not on -- but Digi Docs adds
-        # Charter reps to RES-AT&T as well (all of Bas and Tiffani on 11/30),
-        # so they ARE on the roster this press reads, and that guard never
-        # fires for them. The confirm box attests to the AT&T campaign and
-        # there is no unsubmit (`shared.campaign.NO_SUBMIT`).
-        #
-        # UID Request goes the same way: it is AT&T's step and a Spectrum rep
-        # will never have one (`NA_STEPS`), so asking costs ~23s for an
-        # answer that cannot be acted on.
-        if (B.is_spectrum(r) is True
-                and column in (tuple(CAMP.NO_SUBMIT) + tuple(CAMP.NA_STEPS))):
+        # None means no filter: every caller that does not ask gets exactly
+        # the list it got before this existed. A BLANK Campaign cell goes
+        # with the AT&T walk, which is where it went before the column.
+        if spectrum is not None and (B.is_spectrum(r) is True) != spectrum:
+            continue
+        # UID Request is AT&T's step and a Spectrum rep will never have one
+        # (`NA_STEPS`), so there is no Charter walk to move them to.
+        if B.is_spectrum(r) is True and column in CAMP.NA_STEPS:
             continue
         name = ("%s %s" % (r.get("Name", ""), r.get("Last Name", ""))).strip()
         scored.append((-readiness(r, column), seen, name))
@@ -205,7 +206,9 @@ def _alert(office_key: str, what: str, failures: Sequence, log=print) -> None:
 
 def _press(office_key: str, week_start: dt.date, *, column: str, what: str,
            press, live_gate: bool, dry_run: bool, log,
-           budget_s: Optional[float]) -> int:
+           budget_s: Optional[float], programme: str = "",
+           spectrum: Optional[bool] = None, press_kw: Optional[Dict] = None
+           ) -> int:
     """The shared half of both presses: open the office's own OwnerVille once,
     walk its candidates, tick what OwnerVille confirms, alert what it refused.
 
@@ -222,7 +225,9 @@ def _press(office_key: str, week_start: dt.date, *, column: str, what: str,
     # machine has no use for and no credentials for.
     from automations.obcl_ov_sweep.config import PROFILE_DIR
 
-    programme = _ov_program(office_key)
+    # `programme` is given for a campaign that is NOT the office's own --
+    # Charter, whose roster is where a Spectrum rep's Owner Submit lives.
+    programme = programme or _ov_program(office_key)
     if not programme:
         # The campaign IS the roster. Falling back to Alphalete's would look
         # up an ICD's new start on somebody else's campaign, find nobody, and
@@ -232,7 +237,8 @@ def _press(office_key: str, week_start: dt.date, *, column: str, what: str,
             "at Alphalete's" % (what, office_key))
         return 0
 
-    wanted = candidates(office_key, week_start, column)
+    wanted = candidates(office_key, week_start, column,
+                        spectrum=spectrum)
     if not wanted:
         log("  %s: nobody on this week's board with %s still open"
             % (what, column))
@@ -281,7 +287,8 @@ def _press(office_key: str, week_start: dt.date, *, column: str, what: str,
             done += 1
             try:
                 outcome, detail = press(page, name, dry_run=not real,
-                                        campaign=programme)
+                                        campaign=programme,
+                                        **(press_kw or {}))
             except Exception as e:      # noqa: BLE001 — one name, not the run
                 outcome, detail = "refused", "%s: %s" % (type(e).__name__, e)
             log("  %s %s: %s" % (what.upper(), outcome.upper(), detail))
@@ -345,16 +352,46 @@ def press_owner_submit(office_key: str, week_start: dt.date, *,
     from automations.obcl_ov_sweep import config as OVC
     from automations.obcl_ov_sweep import owner_submit
 
-    return _press(office_key, week_start, column="Owner Submit",
-                  what="owner submit", press=owner_submit.submit_one,
-                  # PER OFFICE (2026-11-24). Alphalete keeps September's
-                  # gate; any other office has to be named in
-                  # `config.OWNER_SUBMIT_LIVE_OFFICES`, because the confirm
-                  # box attests that a background check PASSED and there is
-                  # no unsubmit.
-                  live_gate=OVC.owner_submit_live(office_key),
-                  dry_run=dry_run, log=log,
-                  budget_s=budget_s)
+    # PER OFFICE (2026-11-24). Alphalete keeps September's gate; any other
+    # office has to be named in `config.OWNER_SUBMIT_LIVE_OFFICES`, because
+    # the confirm box attests that a background check PASSED and there is
+    # no unsubmit.
+    gate = OVC.owner_submit_live(office_key)
+    wrote = _press(office_key, week_start, column="Owner Submit",
+                   what="owner submit", press=owner_submit.submit_one,
+                   live_gate=gate, spectrum=False,
+                   dry_run=dry_run, log=log, budget_s=budget_s)
+
+    # ------------------------------------------- and then Charter's own walk
+    #
+    # A SPECTRUM REP IS STILL OWNER SUBMITTED (Megan, 2026-12-05: "we still
+    # are supposed to be owner submitting these"). What changes is where and
+    # against what: Charter's campaign, not RES-AT&T, and Charter's own
+    # required sections, which are a different list -- 4B Compliance and
+    # Upload Documents in place of AT&T's.
+    #
+    # ITS OWN WALK, not a filter on the first one, because it is a different
+    # OwnerVille roster: one session can only be on one campaign, and looking
+    # a Spectrum rep up on RES-AT&T either answers "not found" or -- since
+    # Digi Docs adds Charter reps to RES-AT&T as well -- finds them and
+    # attests to a campaign they do not sell, with no unsubmit.
+    #
+    # Lucy 3 does exactly this for Alphalete's own OBCL
+    # (`obcl_ov_sweep.run._charter_submit`); this is the same press on an
+    # office's own board, from the office's own machine.
+    #
+    # BOTH GATES, because this one is Charter's and Megan switched it
+    # separately: the office's gate AND `CHARTER_OWNER_SUBMIT_LIVE`.
+    charter = getattr(OVC, "CHARTER_CAMPAIGN", "")
+    if charter:
+        wrote += _press(
+            office_key, week_start, column="Owner Submit",
+            what="charter owner submit", press=owner_submit.submit_one,
+            live_gate=bool(gate and OVC.CHARTER_OWNER_SUBMIT_LIVE),
+            programme=charter, spectrum=True,
+            press_kw={"required": owner_submit.CHARTER_REQUIRED},
+            dry_run=dry_run, log=log, budget_s=budget_s)
+    return wrote
 
 
 def uid_reasons(office_key: str, week_start: dt.date, *, dry_run: bool = True,

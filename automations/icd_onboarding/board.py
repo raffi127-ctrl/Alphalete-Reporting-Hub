@@ -109,6 +109,10 @@ LOCATION = "Location"
 # Onboarding Quizzes and UID Request sat light red forever, because they are
 # AT&T's steps and he will never do them.
 #
+# He IS still owner submitted -- on Charter's campaign, which is
+# `presses.press_owner_submit`'s second walk. Owner Submit therefore stays
+# one of his steps; only the two AT&T-only ones come off.
+#
 # HAND-PICKED, like Classroom and Location, and for the same reason: nothing
 # we read holds it. A funnel is who RECRUITED them (Raf's own account, or
 # Algemar Kennel El Paso) and both campaigns recruit on the same funnels, so
