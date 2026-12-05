@@ -13,13 +13,33 @@
 const RELAY = "https://script.google.com/macros/s/AKfycbwl4YR_SsJyWWRFV3cEQrNGq3vzqFDMUBGm4v692ZBJnfHVFMvnTfFm9vxG_r5cE4Wn/exec";
 const LEAD_DETAILS = "optixtogo.verizon.com/SimplexMS/Web/LeadListWeb/";
 const EVERY_MIN = 10;
-const AGENT = "lucy-optix-ext/1.0.3";   // 1.0.3 = sold houses to the Order Log
+const AGENT = "lucy-optix-ext/1.0.4";   // 1.0.4 = the 10-minute timer re-arms itself
 
-chrome.runtime.onInstalled.addListener(() => chrome.alarms.create("read", {periodInMinutes: EVERY_MIN}));
-chrome.runtime.onStartup.addListener(() => chrome.alarms.create("read", {periodInMinutes: EVERY_MIN}));
-chrome.alarms.onAlarm.addListener(a => { if (a.name === "read") readNow("timer"); });
+// THE TIMER IS CHECKED EVERY TIME THIS FILE WAKES UP, not only when the
+// add-on is installed or Chrome starts. Chrome does not promise to keep an
+// alarm: it can be gone after a restart or an update, and neither of those
+// two events is guaranteed to run again. On Saturday 2026-12-05 Nico's reps
+// knocked from 10:49 AM and nothing reached Lucy until he pressed "Send my
+// knocks now" himself at 2:25 PM -- the button worked, the timer was simply
+// not there, and nothing said so. So: if the alarm is missing, make it, with
+// the first read one minute out so a missed morning is caught up at once.
+function ensureAlarm() {
+  chrome.alarms.get("read", a => {
+    if (!a) chrome.alarms.create("read", {delayInMinutes: 1, periodInMinutes: EVERY_MIN});
+  });
+}
+ensureAlarm();
+chrome.runtime.onInstalled.addListener(ensureAlarm);
+chrome.runtime.onStartup.addListener(ensureAlarm);
+chrome.alarms.onAlarm.addListener(a => {
+  if (a.name !== "read") return;
+  // Stamped BEFORE the read, so the popup can show that the timer is alive
+  // even on a read that fails.
+  chrome.storage.local.set({auto: new Date().toLocaleTimeString()});
+  readNow("timer");
+});
 chrome.runtime.onMessage.addListener((m, _s, reply) => {
-  if (m && m.readNow) { readNow("button").then(reply); return true; }
+  if (m && m.readNow) { ensureAlarm(); readNow("button").then(reply); return true; }
 });
 
 function todayLocal(tz) {
@@ -189,6 +209,20 @@ async function reportSignedOut(cfg, day, why) {
                       detail: why, agent: AGENT, platform: "chrome-extension"}});
 }
 
+// A TIMER READ THAT FAILED, AND NOT BECAUSE OPTIX IS SIGNED OUT. The reason
+// used to live only in this add-on's popup, which nobody opens while it is
+// failing -- so the office's board went quiet and we could not see why. A
+// "probe" note: it shows on our side and never messages the office.
+async function reportReadFailed(cfg, day, why) {
+  if (cfg.dry || !cfg.key) return;
+  try {
+    await post({office_key: cfg.office, key: cfg.key, local_time: new Date().toISOString(),
+                fault: {day: day.iso, stage: "probe-optix-read",
+                        summary: "Lucy Optix could not read the Lead Details tab: " + String(why).slice(0, 120),
+                        detail: String(why), agent: AGENT, platform: "chrome-extension"}});
+  } catch (e) {}
+}
+
 async function signedOut() {
   // An Optix tab sitting on Verizon's sign-in page, or no Optix tab at all.
   const login = await chrome.tabs.query({url: "https://ilogin.verizon.com/*"});
@@ -230,7 +264,9 @@ async function readNow(why) {
   const [res] = await chrome.scripting.executeScript({target: {tabId: tabs[0].id}, world: "MAIN", func: pageRead, args: [day.mdy]});
   const out = res && res.result;
   if (!out || out.error) {
-    if (why === "timer" && await signedOut()) await reportSignedOut(cfg, day, (out && out.error) || "could not read the tab");
+    const why2 = (out && out.error) || "could not read the tab";
+    if (why === "timer" && await signedOut()) await reportSignedOut(cfg, day, why2);
+    else if (why === "timer") await reportReadFailed(cfg, day, why2);
     return status((out && out.error) || "Could not read the tab.", false);
   }
   if (out.none) return status(`Optix: no knocks logged yet today (${day.mdy}) — Lucy will check again in ${EVERY_MIN} min.`, true);

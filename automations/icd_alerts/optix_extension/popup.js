@@ -1,5 +1,13 @@
 const $ = id => document.getElementById(id);
-chrome.storage.local.get(["cfg", "last"], async ({cfg, last}) => {
+chrome.storage.local.get(["cfg", "last", "auto"], async ({cfg, last, auto}) => {
+  // IS THE 10-MINUTE TIMER ALIVE? Said in plain words, so "Lucy isn't
+  // refreshing" can be answered by opening this (Nico, 2026-12-05).
+  chrome.alarms.get("read", a => {
+    const el = $("auto"); if (!el) return;
+    el.textContent = a ? ("Automatic reads: ON" + (auto ? " · last one " + auto : " · first one within a minute"))
+                       : "Automatic reads: OFF — press Send my knocks now to switch them back on";
+    el.classList.toggle("bad", !a);
+  });
   if (!cfg || !cfg.office) {      // the installer's pre-filled office + key
     try { const pre = await (await fetch(chrome.runtime.getURL("config.json"))).json();
           cfg = {office: pre.office || "", key: pre.key || "", dry: !!pre.dry}; } catch (e) { cfg = {}; }

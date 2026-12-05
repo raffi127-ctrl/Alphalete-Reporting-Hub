@@ -17,6 +17,12 @@ Log (`automations/verizon_office/order_log_tab.py`) joins them by Order #. A kno
 was NOT sold still leaves the computer as a count only. Needs the relay script from 2026-12
 (`resources/icd-alerts-relay.gs`); an older relay answers "bad day" and takes nothing.
 
+**The timer looks after itself (1.0.4, 2026-12-05):** Chrome does not promise to keep an alarm
+across a restart or an update, and on 12/5 Nico's had gone -- nothing was read until he pressed
+*Send my knocks now* at 2:25 PM. The add-on now checks for its alarm every time it wakes and
+re-creates it (first read a minute later). The popup says **Automatic reads: ON / OFF** with the
+time of the last one, and a timer read that fails files a `probe-optix-read` note to the relay.
+
 **Updating an installed copy:** the folder updates itself with the Lucy agent; then
 `chrome://extensions` → the ↻ reload arrow on the Lucy Optix card. Settings are kept.
 
