@@ -283,3 +283,82 @@ def test_nothing_that_runs_on_an_office_machine_opens_the_warm_console():
     assert not offenders, (
         "these open the Hub's warm ApplicantStream console directly instead "
         "of sessions.appstream_anywhere: " + ", ".join(offenders))
+
+
+# --- a held session is PROVED, not assumed ----------------------------------
+# `page.is_closed()` is a local value Playwright sets when a close event
+# arrives. A target already gone -- its browser quit, its CDP connection
+# dropped, its renderer vanished without the event landing -- answers False,
+# so the borrow check called it usable, handed it to the step, and the step
+# died on its first real call with "Target page, context or browser has been
+# closed". Measured on Raf's box on release .12, where the pass provably owned
+# its own browser and this still happened, which is what ruled out every
+# session-sharing explanation before it.
+
+
+class _FakePage:
+    def __init__(self, *, flag_closed=False, answers=True):
+        self._flag = flag_closed
+        self._answers = answers
+        self.asked = 0
+
+    def is_closed(self):
+        return self._flag
+
+    def evaluate(self, _expr):
+        self.asked += 1
+        if not self._answers:
+            raise RuntimeError("Target page, context or browser has been closed")
+        return 1
+
+
+class _FakeApp:
+    def __init__(self, page):
+        self.page = page
+
+
+def _hold(page):
+    app = _FakeApp(page)
+    OVA._HELD.clear()
+    OVA._HELD["raf"] = {"app": app}
+    return app
+
+
+def test_a_live_held_page_is_still_borrowed():
+    page = _FakePage()
+    app = _hold(page)
+    with OVA.appstream_anywhere("raf", log=lambda *a: None) as got:
+        assert got is app
+    assert page.asked == 1, "it has to actually ask the browser"
+
+
+def test_a_page_whose_flag_lies_is_not_borrowed():
+    """The flag says open; the browser cannot answer. Not usable."""
+    page = _FakePage(flag_closed=False, answers=False)
+    _hold(page)
+    said = []
+    # It falls through to open a fresh session, which needs a real machine --
+    # so the proof is that it REFUSED the dead one and said so.
+    with contextlib.suppress(Exception):
+        with OVA.appstream_anywhere("raf", log=said.append):
+            pass
+    assert page.asked == 1
+    assert any("no longer usable" in s for s in said), said
+
+
+def test_a_session_with_no_page_is_still_borrowed():
+    """Not a page we can ask about is not evidence of death."""
+    class _NoPage:
+        pass
+    app = _NoPage()
+    OVA._HELD.clear()
+    OVA._HELD["raf"] = {"app": app}
+    with OVA.appstream_anywhere("raf", log=lambda *a: None) as got:
+        assert got is app
+
+
+def test_the_borrow_check_is_a_round_trip():
+    import inspect
+    src = inspect.getsource(OVA)
+    assert 'app.page.evaluate("1")' in src
+    assert "is_closed() is not True" not in src, "the flag check came back"

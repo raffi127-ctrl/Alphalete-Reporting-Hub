@@ -368,8 +368,21 @@ def appstream_here(log=print):
                 raise RuntimeError(
                     "the board's own Chrome would not open, so "
                     "ApplicantStream was never read. Nothing was seeded.")
+            # THE SAME FLAG PROBLEM AS `sessions.appstream_anywhere`.
+            # `is_connected()` and `is_closed()` are local values, set when an
+            # event arrives; a target that is already gone answers "connected,
+            # not closed" until one does. So the attach is proved by asking
+            # the page a trivial question, which is the only answer that comes
+            # back FROM the browser.
             try:
                 alive = bool(browser.is_connected()) and not page.is_closed()
+                if alive:
+                    try:
+                        page.evaluate("1")
+                    except AttributeError:
+                        # NOT A PAGE WE CAN ASK ABOUT is not evidence of
+                        # death -- same rule as `sessions.appstream_anywhere`.
+                        pass
             except Exception:           # noqa: BLE001 -- unreadable is dead
                 alive = False
             if alive:

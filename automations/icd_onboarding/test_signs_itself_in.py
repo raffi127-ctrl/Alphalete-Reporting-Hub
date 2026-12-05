@@ -36,6 +36,12 @@ class _Page:
     def is_closed(self):
         return False
 
+    def evaluate(self, _expr):
+        # The attach is proved by a round trip, not by `is_closed()` -- a
+        # target already gone still answers "not closed" until its event
+        # lands (Raf's box, release .12).
+        return 1
+
     def set_default_timeout(self, *a):
         pass
 

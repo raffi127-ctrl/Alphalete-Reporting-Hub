@@ -199,8 +199,36 @@ def appstream_anywhere(office_key: str = "", *, log=print):
         # two tests that pin the sharing caught it at once: a shared browser
         # was being reopened for every step, which is the cost `hold_appstream`
         # exists to avoid. Borrowing is the default and dead has to be proven.
+        # ASK THE BROWSER, DO NOT ASK THE FLAG.
+        #
+        # `is_closed()` is a LOCAL value. Playwright sets it when a close
+        # event arrives, so a page whose target is already gone -- the CDP
+        # connection dropped, the tab went with a browser we quit, the
+        # renderer went away without the event being delivered -- still
+        # answers False. This check then called it usable, handed it over,
+        # and the step died on its very first real call with
+        #
+        #     TargetClosedError: Locator.count: Target page, context or
+        #     browser has been closed
+        #
+        # which is precisely the shape of it: an attach that every probe
+        # showed healthy, failing instantly on the first thing that actually
+        # needed the browser (Raf's box, three days; measured on release .12,
+        # where the pass provably owned its browser alone and this still
+        # happened, which ruled out every sharing explanation).
+        #
+        # One round trip is the whole fix: a page that cannot answer a
+        # trivial question is not a page, whatever its flag says. It costs
+        # milliseconds against a step that reopens the session anyway.
+        # BOTH, not one instead of the other: an explicitly closed page is
+        # still dead (the guards in `test_held_session_dies` pin that), and a
+        # page whose flag says open has to prove it.
         try:
-            usable = app.page.is_closed() is not True
+            if app.page.is_closed() is True:
+                usable = False
+            else:
+                app.page.evaluate("1")
+                usable = True
         except AttributeError:
             # NOT A PAGE WE CAN ASK ABOUT, which is not evidence of death --
             # a session object that does not expose one is a different kind

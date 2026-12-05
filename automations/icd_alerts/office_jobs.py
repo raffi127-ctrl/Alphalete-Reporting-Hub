@@ -97,7 +97,8 @@ PASS_TIMEOUT_MARGIN_S = 5 * 60
 BROWSER_LOG_WORDS = (
     "board's own Chrome", "SAME CHROME", "CHROME WAS RESTARTED",
     "chrome pids", "page closed", "context pages", "browser connected",
-    "signed in", "sign-in", "AppStream",
+    "signed in", "sign-in", "AppStream", "ApplicantStream session",
+    "no longer usable", "attach", "dropped",
 )
 BROWSER_LOG_LINES = 14
 
