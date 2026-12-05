@@ -202,11 +202,23 @@ end run
 '''
 
 
-def _run(script: str, args: List[str], timeout: int = 120) -> str:
+def _run(script: str, args: List[str], timeout: int = 45) -> str:
     if platform.system() != "Darwin":
         raise UIError("Messages only exists on macOS.")
-    proc = subprocess.run(["osascript", "-e", script] + list(args),
-                          capture_output=True, text=True, timeout=timeout)
+    try:
+        proc = subprocess.run(["osascript", "-e", script] + list(args),
+                              capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # Seen on Lucy 1 2026-12-05: the FIRST System Events call hung until
+        # the timeout. That is macOS holding a one-time "allow ... to control
+        # System Events / Accessibility" box on the screen for a person to
+        # click -- it never answers no, it just waits. Treat it exactly like a
+        # refusal, so a live run stops trying to click and keeps making chats.
+        raise NoAccessibility(
+            "Lucy 1 didn't answer a click within %ds -- macOS is most likely "
+            "showing a one-time permission box on Lucy 1's screen (allow "
+            "Python to control System Events / Accessibility). Someone has to "
+            "click Allow there once." % timeout)
     if proc.returncode != 0:
         err = (proc.stderr or "osascript failed").strip()
         if ("assistive access" in err or "-1719" in err or "-25211" in err
@@ -222,7 +234,7 @@ def _run(script: str, args: List[str], timeout: int = 120) -> str:
 def dump() -> List[Dict]:
     """Every element of Messages' front window: [{i, role, name, desc, value}]."""
     out = []
-    for line in _run(_DUMP, [], timeout=180).splitlines():
+    for line in _run(_DUMP, [], timeout=90).splitlines():
         parts = (line.split("\t") + [""] * 5)[:5]
         if not parts[0].strip().isdigit():
             continue

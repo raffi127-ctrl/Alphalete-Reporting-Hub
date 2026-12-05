@@ -129,7 +129,11 @@ def main(argv: List[str] = None) -> int:
             return 2
     if a.probe_ui:
         from automations.upline_chat import chat as CH
-        print("Details-panel layout written to", CH.probe())
+        try:
+            print("Details-panel layout written to", CH.probe())
+        except CH.NoAccessibility as exc:
+            print("BLOCKED:", exc)
+            return 1
         return 0
     if live and a.date:
         print("REFUSING: --date is for rehearsals only.")
@@ -173,6 +177,17 @@ def main(argv: List[str] = None) -> int:
             print("  (couldn't read Messages' chat list: %s)" % str(exc)[:120])
 
     results = {"made": [], "already": [], "failed": [], "hand": []}
+    # Set by the first chat whose clicks are refused (no Accessibility, or a
+    # permission box waiting on Lucy 1's screen): every later chat is still
+    # MADE, just not clicked -- so one missing grant costs one wait, not 54.
+    ui_blocked = ""
+    if can_message:
+        from automations.upline_chat import chat as CH
+        from automations.new_start_followup import pair_chat
+        print("Group Shortcut: %s" % ("installed" if pair_chat.find_shortcut()
+                                      else "NOT INSTALLED -- no chat can be opened"))
+        if chat_list is not None:
+            print("Messages chats readable: %d" % len(chat_list))
     print("\n%d chat(s) to make:" % len(make))
     for c in make:
         print("  " + describe(c))
@@ -198,7 +213,10 @@ def main(argv: List[str] = None) -> int:
             # ~54 new groups from one Apple ID in a row: pace them, so the
             # account doesn't read as a spam burst.
             time.sleep(PACE_S)
-        out = _make_one(c, existing, leave=not a.no_leave)
+        out = _make_one(c, existing, leave=not a.no_leave,
+                        ui_ok=not ui_blocked)
+        if out.get("ui_blocked"):
+            ui_blocked = out["ui_blocked"]
         done[c.name] = out
         state[week_key] = done
         _save_state(state)
@@ -220,15 +238,21 @@ def main(argv: List[str] = None) -> int:
             len(results["failed"])))
         for c, why in results["failed"]:
             print("  FAILED  %s: %s" % (c.name, why))
+        if ui_blocked:
+            print("\nLucy couldn't click in Messages, so these chats are made "
+                  "but NOT named, and Lucy is still in them:\n  " + ui_blocked)
         for c, why in results["hand"]:
-            print("  BY HAND %s (%s): %s" % (c.name, c.chat_name, why))
+            print("  BY HAND %s -> name it %r%s" % (
+                c.name, c.chat_name, "" if ui_blocked else " (%s)" % why))
         if results["failed"]:
             return 1
     return 0
 
 
-def _make_one(c: P.Chat, existing, leave: bool) -> Dict:
-    """Open (unless it exists), name, leave. Returns what happened, for state."""
+def _make_one(c: P.Chat, existing, leave: bool, ui_ok: bool = True) -> Dict:
+    """Open (unless it exists), name, leave. Returns what happened, for state.
+    ui_ok False = an earlier chat found the clicks blocked: make it, skip the
+    clicks."""
     from automations.upline_chat import chat as CH
     out = {"at": dt.datetime.now().isoformat(timespec="minutes"),
            "chat_name": c.chat_name, "named": False, "left": False}
@@ -245,11 +269,15 @@ def _make_one(c: P.Chat, existing, leave: bool) -> Dict:
                                 "group)" % len(c.recipients))
                 return out
         out["chat_id"] = chat["id"]
+        if not ui_ok:
+            out["note"] = "clicks blocked on Lucy 1 -- not named"
+            return out
         try:
             res = CH.name_and_leave(chat["id"], text.split("\n")[0],
                                     c.phone, c.chat_name, leave=leave)
         except CH.NoAccessibility as exc:
             res = {"renamed": False, "left": False, "note": str(exc)}
+            out["ui_blocked"] = str(exc)
         out["named"], out["left"] = res["renamed"], res["left"]
         out["note"] = res.get("note", "")
         if res.get("dump"):

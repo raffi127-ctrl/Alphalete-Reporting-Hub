@@ -167,6 +167,46 @@ class Uplines(unittest.TestCase):
             self.assertEqual(len(P.load_upline_phones(path)), 6)
 
 
+class BlockedClicks(unittest.TestCase):
+    """Lucy 1, 2026-12-05: the first System Events call hung on a permission
+    box. One block must not cost a wait per chat, and must not stop chats."""
+
+    def _chat(self):
+        return _plan([_p("Macie Smith", trainer="Jay Turnage")],
+                     {"Macie Smith": "+14695550000"},
+                     contacts={"Jay Turnage": "+12670000000"})[0]
+
+    def test_block_is_reported_and_chat_still_made(self):
+        from automations.upline_chat import chat as CH
+        with mock.patch.object(CH, "open_group"), \
+             mock.patch.object(CH, "wait_for_chat", return_value={"id": "x"}), \
+             mock.patch.object(CH, "name_and_leave",
+                               side_effect=CH.NoAccessibility("box on screen")):
+            out = R._make_one(self._chat(), None, leave=True)
+        self.assertEqual(out["chat_id"], "x")
+        self.assertNotIn("error", out)
+        self.assertIn("box on screen", out["ui_blocked"])
+
+    def test_after_a_block_no_more_clicks(self):
+        from automations.upline_chat import chat as CH
+        with mock.patch.object(CH, "open_group") as og, \
+             mock.patch.object(CH, "wait_for_chat", return_value={"id": "y"}), \
+             mock.patch.object(CH, "name_and_leave") as nl:
+            out = R._make_one(self._chat(), None, leave=True, ui_ok=False)
+        og.assert_called_once()
+        nl.assert_not_called()
+        self.assertFalse(out["named"])
+
+    def test_hang_counts_as_blocked(self):
+        import subprocess
+        from automations.upline_chat import chat as CH
+        with mock.patch.object(CH.platform, "system", return_value="Darwin"), \
+             mock.patch.object(CH.subprocess, "run",
+                               side_effect=subprocess.TimeoutExpired("osascript", 45)):
+            with self.assertRaises(CH.NoAccessibility):
+                CH._run("x", [])
+
+
 class NeverFromAPersonsMac(unittest.TestCase):
     """Megan 2026-12-05: 'don't send any messages from this machine - it's my
     personal number'."""
