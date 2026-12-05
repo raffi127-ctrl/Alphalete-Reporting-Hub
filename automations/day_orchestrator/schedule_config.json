@@ -11821,7 +11821,7 @@
    "priority": "P3",
    "freshness_target": null,
    "depends_on": [],
-   "verify": null,
+   "verify": {"type": "manifest", "report_id": "raf_daily_expenses"},
    "timeout_minutes": 15,
    "_note": "ADDED 2026-12-04 (Maud Loom + 'Can it run everyday on Lucy 4? ... right after Tiller gets updated'). Rebuilds the 'Daily Expenses' tab in Raf's Monthly PNL (1M2Vy...) from Raf's Tiller: newest day on the left, card ending -> category -> exact merchant lines, no ARS 3966 / Airbnb 3227. Real schedule = standalone LaunchAgent com.alphalete.raf-daily-expenses on Lucy 4 (install_raf_daily_expenses_agent) at 5:00 PM CT daily (Maud 2026-12-04: 'can be the same time everyday') + a 9:00 PM catch-up, both --if-new: Tiller's daily sync lands ~12-4 PM CT (its sheet is GMT: 18-22h), and the run only rebuilds when Tiller has rows added since the last build (stamp kept in the hidden 'Daily Expenses (memory)' tab, with Maud's manual moves/renames -- private data lives there, never in this public repo). `lucy rerun raf_daily_expenses` = rebuild only if Tiller has new rows (base_args --if-new); to force a rebuild run the module without --if-new."
   },

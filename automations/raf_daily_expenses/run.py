@@ -219,6 +219,8 @@ def main(argv=None):
     rows = None if '--reset' in a else read_list(ws)
     if '--if-new' in a and rows is not None and newest <= mem['stamp']:
         print(f'no new Tiller rows since last build (last added {mem["stamp"]}) — nothing to do')
+        if not dry:
+            _delivered()                     # the tab already holds everything Tiller has
         return 0
     have = {str(r[8]) for r in (rows or []) if str(r[8]).strip()} | (set() if rows is None else mem['tids'])
     teach = learned(rows or [])
@@ -297,7 +299,16 @@ def main(argv=None):
     if uns:
         print(f'UNSORTED: {len(uns)} row(s) with Category "{UNS}" — ask Maud where they go')
         for u in uns: print('  ', *u)
+    _delivered()
     return 0
+
+
+def _delivered():
+    """The manifest schedule_config's verify reads (12/5: a clean 9 PM run sat
+    open in #claudecorrections because nothing could confirm it delivered).
+    Written only after the tab is current -- never on --dry-run."""
+    from automations.shared import run_manifest
+    run_manifest.mark_clean('raf_daily_expenses', kind='report')
 
 
 if __name__ == '__main__':
