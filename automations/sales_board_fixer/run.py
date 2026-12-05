@@ -48,6 +48,7 @@ except Exception:  # noqa: BLE001 -- Windows console, best effort
 
 from automations.alphalete_sales_board import tab_names as TN
 from automations.sales_board_fixer import checks as K
+from automations.sales_board_fixer import chip_model as CM
 from automations.sales_board_fixer import lanes_check as LC
 from automations.sales_board_fixer import spaced_tabs as ST
 from automations.sales_board_fixer import week_dates as WD
@@ -358,6 +359,11 @@ def audit(t: dict, tenure=None, owner: bool = False) -> list:
             # Trainer / Team / Field Status / Leadership never blank (Eve 2026-11-22)
             prev = (t.get("older") or [None])[0]
             found += DT.check(title, v, prev[2] if prev else None)
+            # Field Status label colors from Eve's model cell (2026-12-05). LAST,
+            # so it pastes after check_dropdowns' own copies.
+            if t["ws"].spreadsheet.id == SHEET_ID and LW.TAB.match(title):
+                found += CM.check(title, t["sheet_id"], v, t.get("dropdowns") or [],
+                                  hidden=t.get("hidden_rows") or ())
         first, last = K.block_rows(v)
         fixed_cells = {x.where for x in found if x.value is not None}
         found += [e for e in K.check_errors(title, v, f) if e.where not in fixed_cells]
@@ -732,6 +738,8 @@ def run_tabs(sh, titles, stamp: str, do_apply: bool, label: str = "",
             print("  escritos: %d" % len(done))
             t2 = load(sh, title, titles)
             left = _drop_past(audit(t2, tenure, owner), t2["values"], format_stop)
+            # the color paste runs every day by design: never "left to fix"
+            left = [x for x in left if x.kind != "chip_model"]
             if owner:
                 # same rules as the first pass, or the '#' column an owner
                 # writes their own way reads as work left (Eve 2026-11-03)

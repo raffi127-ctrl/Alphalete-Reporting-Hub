@@ -66,6 +66,8 @@ KIND_LABEL = {
     "cf_stray_cell": "regla de color pegada en una celda suelta (no la tiene el resto de la columna)",
     "background_shift": "colores de fondo corridos una columna en esta fila",
     "dropdown_blank_paint": "celda vacía de un desplegable con color viejo: vuelve a blanco",
+    "chip_model": "colores del desplegable re-pegados de la celda modelo (la API no ve los colores)",
+    "chip_model_missing": "no se pudo usar la celda modelo de colores: elegir otra",
     "baked_cf_paint": "color del formato condicional pintado fijo en la celda (X / número quedan rojos): vuelve a blanco",
     "checkbox_leftover": "quedó TRUE del checkbox viejo: pasa a la palabra del desplegable",
     "cf_short": "formato condicional que no llega a las últimas filas",
