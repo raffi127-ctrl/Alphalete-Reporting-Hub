@@ -288,6 +288,7 @@ def test_other_alone_is_still_left_for_a_person():
 def test_campaign_prefix_is_not_a_product():
     assert T.products("Spectrum - INT", "") == ({"Int": 1}, [])
     assert T.products("AT&T - Internet", "") == ({"Int": 1}, [])
+    assert T.products("Spectrum - INT, Spectrum - TV", "") == ({"Int": 1, "DTV": 1}, [])
 
 
 def test_quantity_without_number_is_one_for_internet_not_lines():

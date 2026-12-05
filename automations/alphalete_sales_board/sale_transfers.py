@@ -144,6 +144,9 @@ PRODUCTS = (
     ("line", "NL"),
     ("wireless", "NL"),
     ("byod", "NL"),
+    # 'Spectrum - TV' is the Spectrum campaign's video sale -- the board's
+    # DTV column (Zyon Wells <- Jay Turnage 12/4, form row 354).
+    ("tv", "DTV"),
 )
 
 # Ticked on the form but says nothing by itself -- the quantity answer names
