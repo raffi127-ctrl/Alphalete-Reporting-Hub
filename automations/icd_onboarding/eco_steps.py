@@ -40,6 +40,7 @@ from typing import Dict, List, Sequence, Tuple, Optional
 from automations.icd_onboarding import board as B
 from automations.icd_onboarding import board as BB          # the moved seed's name for it
 from automations.icd_onboarding import fillers as F
+from automations.shared import campaign as _CAMP
 
 
 def _page_answers(app, where, log=print) -> bool:
@@ -1313,100 +1314,192 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
             "guessing at Alphalete's" % office_key)
         return 0
 
-    wanted = _board_names(office_key, week_start,
-                          columns=F.columns_for("ownerville"))
-    budget = OVC.SEARCH_BUDGET_S if budget_s is None else budget_s
+    def _pass(prog: str, wanted: List[str], charter: bool) -> Dict[str, Dict]:
+        """One programme's roster, read once: {name: {board column: verdict}}.
 
-    # WHICHEVER SESSION THIS MACHINE HAS (`sessions`). On a Lucy that is the
-    # Hub's one-per-box OwnerVille, which every office's read queues behind --
-    # the 8am sweep waited its whole 30 minutes behind three other jobs on
-    # 2026-11-24 and refused rather than guess whose rows it had. On the
-    # office's own computer it is THEIR OwnerVille, with their login, and
-    # nothing queues at all (Megan, same day: "the OV sweep would happen on
-    # the ECO machine").
-    with OVA.session_anywhere(office_key, campaign=programme,
-                              profile_dir=PROFILE_DIR, log=log) as page:
-        heads, reps, complete = ov_table.read_table(page, verbose=False,
-                                                    campaign=programme)
-        found = {B._fold(n) for n in reps}
-        missing = [n for n in wanted if B._fold(n) not in found]
-        if missing and complete:
-            # STILL SAID OUT LOUD, just not searched for. These people have
-            # been looked for in the whole roster and are not in it, which is
-            # a real answer and the one somebody acts on -- they have not been
-            # added to this programme yet. Their columns stay untouched.
-            # HOW BIG THE ROSTER WAS, and who is in it. "90 of this week's
-            # 90 are not in the RES-AT&T roster" is the right answer for a
-            # week of brand-new starts nobody has enrolled yet, AND the right
-            # answer for a read that returned four people off the wrong
-            # campaign -- and the line could not tell them apart, so neither
-            # could I ([[feedback_dont_explain_away_a_zero]]).
-            log("  ownerville: %d of this week's %d are not in the %s roster "
-                "(read was complete, so the search cannot find them): %s"
-                % (len(missing), len(wanted), programme,
-                   ", ".join(missing[:8])
-                   + (" ..." if len(missing) > 8 else "")))
-            log("    the roster it looked in holds %d rep(s)%s"
-                % (len(reps),
-                   ": " + ", ".join(list(reps)[:6]) + (
-                       " ..." if len(reps) > 6 else "") if reps else
-                   " -- EMPTY, which is a read that found nothing rather "
-                   "than a roster nobody is on"))
-        if missing and not complete:
-            # DON'T ASK AGAIN ABOUT SOMEBODY OWNERVILLE ALREADY SAID IT HAS
-            # NOT GOT. Measured 2026-11-19: 21 of 29 were not there, each
-            # search costs ~27s, and the budget then ran out with 10 names
-            # never asked about -- so the wasted time was also crowding out
-            # the searches that would have found somebody. A miss goes stale
-            # after ov_misses.COOLDOWN_MIN, so anyone added during the day is
-            # still picked up; until then the budget goes to new names.
-            ask = OVM.fresh(office_key, week_start, missing)
-            skipped = len(missing) - len(ask)
-            log("  ownerville: the read fell short — %d of this week's %d "
-                "unanswered, asking the search for them"
-                % (len(missing), len(wanted)))
-            if skipped:
-                log("    skipping %d OwnerVille said it has not got in the "
-                    "last %d min — they are re-asked after that, not ticked"
-                    % (skipped, OVM.COOLDOWN_MIN))
-            t0 = time.monotonic()
-            got = 0
-            for name in ask:
-                if time.monotonic() - t0 >= budget:
-                    log("    time budget reached; %d not searched this run"
-                        % (len(ask) - got))
-                    break
-                try:
-                    ov_table.lookup_person(page, name, heads, reps)
-                except Exception as e:      # noqa: BLE001 — one name, not the run
-                    log("    %s: search failed (%s)" % (name, type(e).__name__))
-                got += 1
-            seen = {B._fold(x) for x in reps}
-            still = [n for n in wanted if B._fold(n) not in seen]
-            # Remember only the ones we ACTUALLY asked about and did not find;
-            # a name the budget never reached has not been answered, and
-            # recording it would stop it being asked next time either.
-            asked = ask[:got]
-            OVM.remember(office_key, week_start,
-                         [n for n in asked if B._fold(n) not in seen])
-            # And a name that DID turn up stops being treated as absent the
-            # moment it appears, however it appeared.
-            OVM.forget(office_key, week_start,
-                       [n for n in wanted if B._fold(n) in seen])
-            log("    searched %d in %.0fs — %d still not found in OwnerVille"
-                % (got, time.monotonic() - t0, len(still)))
+        CALLED TWICE SINCE 2026-12-05, once per campaign, because a Spectrum
+        rep's answers are on CHARTER's View Progress and nowhere on AT&T's.
+        Reading them off RES-AT&T was not a near miss: Digi Docs adds Charter
+        reps to that programme too, so they are FOUND there, with AT&T's
+        quizzes and UID request that they will never do -- which read as a rep
+        who is behind rather than one on another campaign.
 
-    verdicts = {}
-    for name, cells in reps.items():
-        v = ov_table.done_columns(heads, cells)
-        # WHAT OWNERVILLE SAYS ABOUT THE BACKGROUND CHECK, beside what
-        # Sterling says (Megan, 2026-11-11: "the BGstatus is the BG check
-        # column and what it says"). A STATE, not a tick: it advances, and a
-        # blank means the cell could not be read -- never "nothing happened".
-        said = ov_table.bg_status_text(heads, cells)
-        if said:
-            v["OV BG Status"] = said
-        verdicts[name] = v
+        `charter` picks the judge, not the roster: the columns Charter answers
+        for are its own (`ov_table.CHARTER_TABLE_COLUMNS`), and a column it
+        has not got comes back None and is left alone.
+        """
+        verdicts: Dict[str, Dict] = {}
+        budget = OVC.SEARCH_BUDGET_S if budget_s is None else budget_s
+
+
+        # WHICHEVER SESSION THIS MACHINE HAS (`sessions`). On a Lucy that is the
+        # Hub's one-per-box OwnerVille, which every office's read queues behind --
+        # the 8am sweep waited its whole 30 minutes behind three other jobs on
+        # 2026-11-24 and refused rather than guess whose rows it had. On the
+        # office's own computer it is THEIR OwnerVille, with their login, and
+        # nothing queues at all (Megan, same day: "the OV sweep would happen on
+        # the ECO machine").
+        with OVA.session_anywhere(office_key, campaign=prog,
+                                  profile_dir=PROFILE_DIR, log=log) as page:
+            heads, reps, complete = ov_table.read_table(page, verbose=False,
+                                                        campaign=prog)
+            found = {B._fold(n) for n in reps}
+            missing = [n for n in wanted if B._fold(n) not in found]
+            if missing and complete:
+                # STILL SAID OUT LOUD, just not searched for. These people have
+                # been looked for in the whole roster and are not in it, which is
+                # a real answer and the one somebody acts on -- they have not been
+                # added to this programme yet. Their columns stay untouched.
+                # HOW BIG THE ROSTER WAS, and who is in it. "90 of this week's
+                # 90 are not in the RES-AT&T roster" is the right answer for a
+                # week of brand-new starts nobody has enrolled yet, AND the right
+                # answer for a read that returned four people off the wrong
+                # campaign -- and the line could not tell them apart, so neither
+                # could I ([[feedback_dont_explain_away_a_zero]]).
+                log("  ownerville: %d of this week's %d are not in the %s roster "
+                    "(read was complete, so the search cannot find them): %s"
+                    % (len(missing), len(wanted), prog,
+                       ", ".join(missing[:8])
+                       + (" ..." if len(missing) > 8 else "")))
+                log("    the roster it looked in holds %d rep(s)%s"
+                    % (len(reps),
+                       ": " + ", ".join(list(reps)[:6]) + (
+                           " ..." if len(reps) > 6 else "") if reps else
+                       " -- EMPTY, which is a read that found nothing rather "
+                       "than a roster nobody is on"))
+            if missing and not complete:
+                # DON'T ASK AGAIN ABOUT SOMEBODY OWNERVILLE ALREADY SAID IT HAS
+                # NOT GOT. Measured 2026-11-19: 21 of 29 were not there, each
+                # search costs ~27s, and the budget then ran out with 10 names
+                # never asked about -- so the wasted time was also crowding out
+                # the searches that would have found somebody. A miss goes stale
+                # after ov_misses.COOLDOWN_MIN, so anyone added during the day is
+                # still picked up; until then the budget goes to new names.
+                ask = OVM.fresh(office_key, week_start, missing)
+                skipped = len(missing) - len(ask)
+                log("  ownerville: the read fell short — %d of this week's %d "
+                    "unanswered, asking the search for them"
+                    % (len(missing), len(wanted)))
+                if skipped:
+                    log("    skipping %d OwnerVille said it has not got in the "
+                        "last %d min — they are re-asked after that, not ticked"
+                        % (skipped, OVM.COOLDOWN_MIN))
+                t0 = time.monotonic()
+                got = 0
+                for name in ask:
+                    if time.monotonic() - t0 >= budget:
+                        log("    time budget reached; %d not searched this run"
+                            % (len(ask) - got))
+                        break
+                    try:
+                        ov_table.lookup_person(page, name, heads, reps)
+                    except Exception as e:      # noqa: BLE001 — one name, not the run
+                        log("    %s: search failed (%s)" % (name, type(e).__name__))
+                    got += 1
+                seen = {B._fold(x) for x in reps}
+                still = [n for n in wanted if B._fold(n) not in seen]
+                # Remember only the ones we ACTUALLY asked about and did not find;
+                # a name the budget never reached has not been answered, and
+                # recording it would stop it being asked next time either.
+                asked = ask[:got]
+                OVM.remember(office_key, week_start,
+                             [n for n in asked if B._fold(n) not in seen])
+                # And a name that DID turn up stops being treated as absent the
+                # moment it appears, however it appeared.
+                OVM.forget(office_key, week_start,
+                           [n for n in wanted if B._fold(n) in seen])
+                log("    searched %d in %.0fs — %d still not found in OwnerVille"
+                    % (got, time.monotonic() - t0, len(still)))
+
+        for name, cells in reps.items():
+            v = (ov_table.charter_done_columns(heads, cells) if charter
+                 else ov_table.done_columns(heads, cells))
+            # WHAT OWNERVILLE SAYS ABOUT THE BACKGROUND CHECK, beside what
+            # Sterling says (Megan, 2026-11-11: "the BGstatus is the BG check
+            # column and what it says"). A STATE, not a tick: it advances, and a
+            # blank means the cell could not be read -- never "nothing happened".
+            #
+            # ON CHARTER ITS GREEN CHECK ONLY MEANS STARTED, so Passed waits on
+            # the uploaded Sterling report (Megan, 2026-12-01: "Ownerville will
+            # not pass if there's no Sterling report").
+            said = ov_table.bg_status_text(heads, cells, charter=charter)
+            if said:
+                v[OVC.OV_BG_COL] = said
+            if charter:
+                # CHARTER SENT IT BACK, IN THEIR WORDS (Megan, 2026-12-02:
+                # "put what they say in the 'final Status' column and not do
+                # anything more for them"). The one cell that says STOP: a row
+                # carrying a send-back is not behind, it is waiting on a
+                # person, and without it the office keeps chasing a dead row.
+                note = ov_table.sent_back_note(heads, cells)
+                if note:
+                    # IN OWNER SUBMIT'S OWN CELL, as an ask -- the board has
+                    # no Final Status column and is not getting one (Megan,
+                    # 2026-11-08). An ask is the right shape anyway: it is a
+                    # person's job, it blocks exactly this step, a later note
+                    # replaces it, and the real date writes over it when the
+                    # rep is finally submitted.
+                    v["Owner Submit"] = (B.ASK_PREFIX
+                                         + _CAMP.SENT_BACK_PREFIX + note)
+            verdicts[name] = v
+        return verdicts
+
+    # WHO IS ON WHICH ROSTER. A row nobody has picked a campaign for goes with
+    # AT&T, which is exactly where it went before the column existed -- the
+    # read is harmless either way, and leaving it out would stop a board that
+    # has no Campaign column at all from being filled.
+    att, spectrum = [], []
+    for r in F.rows_anywhere(office_key, week_start):
+        if not (r.get("Name") or r.get("Last Name")):
+            continue
+        if str(r.get(B.TERMINATED_AT) or "").strip():
+            continue
+        name = ("%s %s" % (r.get("Name", ""), r.get("Last Name", ""))).strip()
+        (spectrum if B.is_spectrum(r) is True else att).append((name, r))
+
+    def _worth_asking(pairs, columns):
+        """Anybody who could still gain a column off this read.
+
+        The same rule `_board_names` has always applied -- somebody with every
+        column already filled is not asked about, because each search costs
+        ~23s and a run that asks about them leaves somebody else out -- only
+        now the column list is the one THIS campaign answers for.
+        """
+        return [n for n, r in pairs
+                if not (columns and all(str(r.get(c) or "").strip()
+                                        for c in columns))]
+
+    verdicts: Dict[str, Dict] = {}
+    # EACH PASS JUDGES "already finished" BY ITS OWN COLUMNS. Handing the AT&T
+    # pass the whole ownerville list would include Charter's seven, which an
+    # AT&T row can never fill -- so every AT&T row would look unfinished for
+    # ever and the "don't ask about people with nothing left to learn" saving
+    # (~23s a search) would quietly stop working.
+    att_cols = [c for c in F.columns_for("ownerville")
+                if c not in B.CHARTER_STEPS and c != B.FINAL_STATUS]
+    ask_att = _worth_asking(att, att_cols)
+    if ask_att:
+        verdicts.update(_pass(programme, ask_att, False))
+    elif att:
+        log("  ownerville: all %d AT&T row(s) already have every column this "
+            "read fills" % len(att))
+
+    # CHARTER'S OWN PASS. Its own campaign, its own columns, its own session --
+    # and skipped entirely when no row says Spectrum, so an office that has
+    # never onboarded for Charter pays nothing for this.
+    charter = getattr(OVC, "CHARTER_CAMPAIGN", "")
+    if spectrum and charter:
+        charter_cols = [c for c in ov_table.CHARTER_TABLE_COLUMNS
+                        if c in B.COLUMNS] + [OVC.OV_BG_COL]
+        ask = _worth_asking(spectrum, charter_cols)
+        if ask:
+            log("  ownerville: %d Spectrum row(s) -> a second read on %s"
+                % (len(ask), charter))
+            verdicts.update(_pass(charter, ask, True))
+    elif spectrum:
+        log("  ownerville: %d Spectrum row(s) and no CHARTER_CAMPAIGN set — "
+            "left alone rather than read off %s" % (len(spectrum), programme))
+
     # THE OLDER TAB GETS THE SAME ANSWER. Megan, 2026-11-25: "if we had
     # someone start this last monday and not be owner submitted until this
     # coming tuesday, I could go to the OBCL ext for this week and they would

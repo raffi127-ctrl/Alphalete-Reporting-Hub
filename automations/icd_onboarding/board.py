@@ -146,6 +146,20 @@ STEPS: Sequence[str] = (
     "Blue Ink",
     "Headshot Photo",
     "UID Request",
+    # CHARTER'S OWN TICK BOXES (Megan, 2026-12-02: "we should still update the
+    # tick boxes if they go green in OV"). SPECTRUM ROWS ONLY -- an AT&T rep
+    # reads "doesn't apply" on every one of them, exactly as a Spectrum rep
+    # does on the two above (`shared.campaign.CHARTER_STEPS`).
+    #
+    # STEPS, where OV_GATES deliberately is not, and the difference is that
+    # these are CAMPAIGN-SCOPED: no AT&T rep's "4 of 10 done" changes, and no
+    # AT&T classroom's printed sheet gains a column. A Spectrum rep counts out
+    # of their own list, which `steps_for` has returned per row since the
+    # Campaign column arrived.
+    #
+    # Each name is the column the D2D OBCL chart already carries, read off it
+    # rather than invented -- the same rule the rest of COLUMNS followed.
+    *_CAMP.CHARTER_STEPS,
     # WHAT OWNERVILLE SAYS ABOUT THE BACKGROUND CHECK, kept apart from what
     # Sterling says (Megan, 2026-11-11: "let's add a column that is 'OV BG
     # status' that sits to the left of ownersubmit and that's where we can put
@@ -189,6 +203,22 @@ OV_GATES: Sequence[str] = ("Login Created", "Drug Test", "Service")
 _BEFORE = tuple(STEPS[:STEPS.index("Owner Submit")])
 _FROM = tuple(STEPS[STEPS.index("Owner Submit"):])
 
+# THERE IS STILL NO FINAL STATUS COLUMN, and Charter's send-back did not
+# change that. Megan, 2026-11-08: "I don't think that we need a final status on
+# this" -- row state belongs to the panel, not to a box on the chart, and
+# `test_there_is_no_final_status_column` has pinned it since.
+#
+# SO WHERE DOES A SEND-BACK GO? Into OWNER SUBMIT'S OWN CELL, as an ask
+# (`ASK_PREFIX`), which is what that mechanism was built for: "a step that
+# cannot be done until a person decides something writes what it is waiting
+# for into its own column, because that column is where the leader is already
+# looking". Charter asking for a correction is precisely that, it blocks
+# exactly that step, and the real date lands on top of it the moment the rep
+# is finally submitted -- so nothing has to clear it and no cell can go stale.
+#
+# What the chart needs a column for, the board already had a place for.
+CHARTER_STEPS: Sequence[str] = _CAMP.CHARTER_STEPS
+
 # GENDER IS NOT ON THE BOARD (Megan, 2026-11-24: "gender now is just assumed
 # based on name and does not belong on the OBCL. It'll only come into play on
 # the Apex fill"). It is the one column here nobody in the office needs to
@@ -208,7 +238,8 @@ _FROM = tuple(STEPS[STEPS.index("Owner Submit"):])
 # ([[feedback_dont_touch_user_data]]).
 COLUMNS: Sequence[str] = (tuple(IDENTITY)
                           + (FUNNEL, CAMPAIGN, CLASSROOM, LOCATION)
-                          + (SHOWED_UP,) + _BEFORE + tuple(OV_GATES) + _FROM)
+                          + (SHOWED_UP,) + _BEFORE + tuple(OV_GATES)
+                          + _FROM)
 
 # The columns a PERSON owns. No system we read holds any of them, so whatever
 # ends up here is somebody's own answer rather than a fact we fetched.
@@ -687,11 +718,14 @@ def steps_for(row: Dict) -> List[str]:
     them against him is the same mistake in arithmetic: "6 of 10 done" for
     somebody who has finished everything there is.
 
-    Only when the campaign cell SAYS Spectrum. Blank keeps all ten.
+    IT CUTS BOTH WAYS since 2026-12-05: an AT&T rep does none of Charter's
+    tick boxes, so those do not count against him either. Each row's
+    denominator is its own campaign's list.
+
+    Only when the campaign cell SAYS Spectrum. Blank keeps the AT&T ten,
+    which is what every row was before the column existed.
     """
-    if is_spectrum(row) is True:
-        return [c for c in STEPS if c not in _CAMP.NA_STEPS]
-    return list(STEPS)
+    return _CAMP.steps_for(STEPS, row.get(CAMPAIGN))
 
 
 def remaining(row: Dict) -> List[str]:
@@ -725,6 +759,16 @@ def room_key(name: str) -> str:
     return " ".join(str(name or "").split()).strip().lower()
 
 
+def _printed_steps(row: Dict) -> Dict[str, str]:
+    """{step: the cell, or "NA" where this campaign does not have it}."""
+    mine = set(steps_for(row))
+    out = {}
+    for c in STEPS:
+        said = str(row.get(c) or "").strip()
+        out[c] = said or ("" if c in mine else _CAMP.NA)
+    return out
+
+
 def sheets(rows: List[Dict], *, show_terminated: bool = False) -> List[Dict]:
     """One printed sheet per classroom. Megan, 2026-11-08: "one printed sheet
     per classroom ... breaks it down super simple of what's remaining for who."
@@ -753,7 +797,19 @@ def sheets(rows: List[Dict], *, show_terminated: bool = False) -> List[Dict]:
             # GRID like the OBCL it came from, so it needs the full row -- a
             # leader reading down a column wants to see the ticks as well as
             # the gaps.
-            "steps": {c: str(r.get(c) or "").strip() for c in STEPS},
+            #
+            # A STEP THIS PERSON DOES NOT HAVE READS "NA", never blank. Keyed
+            # by the full STEPS so the grid stays rectangular across a mixed
+            # classroom, but a blank cell on this sheet means "one to tick off
+            # here" -- so leaving AT&T's quizzes blank on a Spectrum rep, or
+            # Charter's seven boxes blank on an AT&T rep, prints seventeen
+            # columns of work that nobody owes. Grey "NA" is what the chart
+            # itself shows (`obcl_ov_sweep.config.NOT_APPLICABLE_GREY`).
+            #
+            # A cell somebody TICKED BY HAND is shown as it is, even on a step
+            # that does not apply: their answer is not overwritten by ours
+            # ([[feedback_dont_touch_user_data]]).
+            "steps": _printed_steps(r),
             # OwnerVille's own gates, apart from the steps so that nothing
             # counting `steps` starts counting these: they are the answer to
             # "why is Owner Submit still grey", not work anybody does.

@@ -67,15 +67,19 @@ def _show(pg, people, show_off=False):
 
 
 def test_the_panel_and_python_agree_on_the_steps(page):
-    """Two lists of the same nine steps. If they drift the board shows the
-    wrong thing rather than erroring, so this is the thing that catches it."""
+    """Two lists of the same steps. If they drift the board shows the
+    wrong thing rather than erroring, so this is the thing that catches it.
+
+    An EMPTY person has no campaign, so both sides must answer with the AT&T
+    list -- which is what every row was before the Campaign column existed."""
     js = page.evaluate("() => LucyBoard.remaining({})")
-    assert js == list(B.STEPS)
+    assert js == list(B.steps_for({}))
 
 
 def test_the_bands_match_the_printout(page):
     for left, want in ((0, "done"), (1, "close"), (2, "close"), (3, "behind")):
-        done = {s: "x" for s in list(B.STEPS)[:len(B.STEPS) - left]}
+        steps = list(B.steps_for({}))
+        done = {s: "x" for s in steps[:len(steps) - left]}
         got = page.evaluate("p => LucyBoard.band(p)", done)
         assert got == want, "%d left should be %s" % (left, want)
         assert got == B.band_of({"remaining": ["x"] * left})
@@ -121,7 +125,8 @@ def test_the_summary_counts_only_people_still_on_the_board(page):
     _show(page, people)
     got = page.evaluate("() => LucyBoard.counts()")
     assert got["live"] == 1 and got["off"] == 1
-    assert got["outstanding"] == len(B.STEPS), "the one marked off is not chased"
+    assert got["outstanding"] == len(B.steps_for({})), \
+        "the one marked off is not chased"
 
 
 def test_the_week_picker_offers_every_week(page):
@@ -457,3 +462,35 @@ def test_the_campaign_heading_sits_with_the_other_side_columns(page):
     assert camp and cls, (camp, cls, heads)
     assert camp[0] == cls[0] - 1, heads
     assert heads[camp[0]].endswith("|Campaign")
+
+
+def test_the_panel_knows_charters_steps_are_spectrums_alone(page):
+    """The panel carries its own copy of the step list, so a drift here shows
+    the office a different row from the one the printed sheet shows."""
+    from automations.shared import campaign as CAMP
+
+    att = page.evaluate("() => LucyBoard.stepsFor({'Campaign': 'AT&T'})")
+    spec = page.evaluate("() => LucyBoard.stepsFor({'Campaign': 'Spectrum'})")
+    assert att == list(B.steps_for({"Campaign": "AT&T"}))
+    assert spec == list(B.steps_for({"Campaign": "Spectrum"}))
+    for box in CAMP.CHARTER_STEPS:
+        assert box not in att and box in spec, box
+    for step in CAMP.NA_STEPS:
+        assert step in att and step not in spec, step
+
+
+def test_the_panel_leaves_a_blank_campaign_exactly_as_it_was(page):
+    blank = page.evaluate("() => LucyBoard.stepsFor({})")
+    assert blank == page.evaluate("() => LucyBoard.stepsFor({'Campaign': 'AT&T'})")
+    assert blank == list(B.steps_for({}))
+
+
+def test_the_panel_counts_a_spectrum_rep_out_of_their_own_list(page):
+    """"6 of 10 done" for somebody who has finished everything there is was
+    the arithmetic this closes."""
+    person = _person("Ana Ruiz")
+    person["Campaign"] = "Spectrum"
+    left = page.evaluate("p => LucyBoard.remaining(p)", person)
+    assert "Onboarding Quizzes" not in left
+    assert "Charter D2D Course" in left
+    assert len(left) == len(B.remaining(dict(person, **{"Campaign": "Spectrum"})))

@@ -42,7 +42,7 @@ class AttOnlyStepsDoNotApply(unittest.TestCase):
 
     def test_an_att_rep_and_a_blank_row_keep_all_ten(self):
         for row in ({B.CAMPAIGN: ATT}, {}):
-            self.assertEqual(list(B.steps_for(row)), list(B.STEPS))
+            self.assertEqual(list(B.steps_for(row)), list(B.steps_for({})))
 
     def test_they_are_not_outstanding_work(self):
         row = {B.CAMPAIGN: "Spectrum"}

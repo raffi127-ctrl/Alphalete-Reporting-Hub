@@ -37,6 +37,7 @@ from __future__ import annotations
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence
 
 from automations.icd_onboarding import board as B
+from automations.shared import campaign as _CAMP
 
 # What each source is allowed to write. Read off the automations that already
 # fill these, not invented: obcl_ov_sweep.config.COLUMNS is exactly its five.
@@ -45,7 +46,12 @@ SOURCES: Dict[str, Sequence[str]] = {
                    "UID Request", "OV BG Status", "Owner Submit",
                    # OwnerVille's own gates on Owner Submit, which it has
                    # always read and never had a column for (2026-11-24).
-                   *B.OV_GATES),
+                   *B.OV_GATES,
+                   # CHARTER'S OWN BOXES, off its own View Progress on the
+                   # second pass (2026-12-05). Same source -- OwnerVille --
+                   # and the same step, so they belong to this list rather
+                   # than a seventh source that opens the same page.
+                   *B.CHARTER_STEPS),
     "blueink": ("Blue Ink",),
     "sterling": ("BG Status",),
     "contacts": ("Contact Added",),
@@ -74,6 +80,21 @@ def columns_for(source: str) -> Sequence[str]:
         raise ValueError(
             "%r is not a source. Known: %s" % (source, ", ".join(sorted(SOURCES))))
     return SOURCES[source]
+
+
+def _is_send_back(text) -> str:
+    """Is this cell a campaign's own send-back note rather than any other ask?
+
+    Scoped deliberately: `test_an_ask_never_overwrites_an_answer_or_another_ask`
+    pins that an ask does not replace an ask, and that rule still holds for
+    every other kind. Only this one is the campaign's CURRENT words, which are
+    worth nothing if they are a fortnight old.
+    """
+    said = str(text or "").strip()
+    for p in (ALERT_PREFIX, ""):
+        if said.startswith(p) and said[len(p):].startswith(_CAMP.SENT_BACK_PREFIX):
+            return True
+    return False
 
 
 def plan(rows: List[Dict], source: str,
@@ -132,8 +153,22 @@ def plan(rows: List[Dict], source: str,
                 if (B.status_rank(text, column)
                         <= B.status_rank(answered, column)):
                     continue
-            if is_alert(text) and answered:
-                continue                  # an ask does not replace an ask
+            # AN ASK DOES NOT REPLACE AN ASK. Rewriting it every pass is churn
+            # on a cell nobody would see change, and a freshly computed wording
+            # must not discard the note a person is already acting on.
+            #
+            # ONE EXCEPTION, and it is about content rather than timing: a
+            # SEND-BACK note replaces an older send-back note (2026-12-05).
+            # Charter sends a rep back more than once, asking for something
+            # different each time, and this cell is the only surface the office
+            # reads -- so keeping the FIRST note has them re-fixing what is
+            # already fixed while the live request sits unseen. Identical text
+            # is still skipped, so there is no churn either way, and the real
+            # date writes over any of it the moment the step runs.
+            if is_alert(text) and answered and not (
+                    _is_send_back(text) and _is_send_back(answered)
+                    and text != answered):
+                continue
             name = ("%s %s" % (row.get("Name", ""), row.get("Last Name", ""))).strip()
             out.setdefault(column, {})[name] = text
     return out

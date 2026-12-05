@@ -154,7 +154,7 @@ def test_remaining_lists_only_the_steps_still_outstanding():
 
 def test_a_blank_step_is_a_gap_not_a_quiet_zero():
     """A step nobody can see is a step nobody chases."""
-    assert len(B.remaining(_row("Ada Fournier"))) == len(B.STEPS)
+    assert len(B.remaining(_row("Ada Fournier"))) == len(B.steps_for({}))
 
 
 def test_one_sheet_per_classroom():
@@ -175,7 +175,11 @@ def test_people_with_no_classroom_land_on_a_sheet_of_their_own_LAST():
 
 
 def test_the_sheet_leads_with_whoever_has_most_outstanding():
-    rows = [_row("Ada Fournier", "A", **{c: "✓" for c in B.STEPS[:8]}),
+    # THIS ROW'S OWN steps, not the first eight names in STEPS: since
+    # 2026-12-05 the eighth is one of Charter's, which an AT&T row never owes,
+    # so ticking it would prove nothing about a count.
+    rows = [_row("Ada Fournier", "A",
+                 **{c: "✓" for c in B.steps_for({})[:8]}),
             _row("Bruno Castell", "A")]
     people = B.sheets(rows)[0]["people"]
     assert people[0]["name"] == "Bruno Castell", "most left first"
@@ -203,11 +207,14 @@ def test_terminated_people_are_off_the_printout_unless_asked_for():
 
 def test_each_person_gets_a_checklist_not_a_run_on_line():
     """Megan, 2026-11-08: "what's needed in like a bulleted form that they can
-    check off". Nine steps on one comma-separated line is not checkable."""
+    check off". Ten steps on one comma-separated line is not checkable.
+
+    Counted off THIS ROW'S steps, not the full list: Charter's seven boxes are
+    not an AT&T rep's work and never print as a box for them."""
     rows = [_row("Ada Fournier", "Tuesday AM", **{"Blue Ink": "✓"})]
     text = B.print_text(B.sheets(rows))
     boxes = [l for l in text.splitlines() if "[ ]" in l]
-    assert len(boxes) == len(B.STEPS) - 1
+    assert len(boxes) == len(B.steps_for(rows[0])) - 1
     assert all(l.count("[ ]") == 1 for l in boxes), "one step per line"
     assert "Blue Ink" not in text, "a done step is not on the list to tick"
 
@@ -216,7 +223,7 @@ def test_the_sheet_is_a_grid_with_a_column_for_every_step():
     """Megan, 2026-11-09: the printed page mimics Raf's OBCL. That is a grid --
     a row per person, a column per step -- so every step gets a head whether or
     not anybody on the page still owes it."""
-    rows = [_row("Ada Fournier", "A", **{c: "✓" for c in B.STEPS[:7]})]
+    rows = [_row("Ada Fournier", "A", **{c: "✓" for c in B.steps_for({})[:7]})]
     html = B.print_html(B.sheets(rows), week="Week of 11.02")
     for step in B.STEPS:
         assert ">%s<" % B.SHORT.get(step, step) in html
@@ -226,12 +233,12 @@ def test_the_sheet_is_a_grid_with_a_column_for_every_step():
 def test_an_outstanding_step_leaves_an_empty_cell_to_tick():
     """The leader is holding a pen. A step nobody has done has to print as an
     enterable box, not as a cell with something already in it."""
-    rows = [_row("Ada Fournier", "A", **{c: "✓" for c in B.STEPS[:7]})]
+    rows = [_row("Ada Fournier", "A", **{c: "✓" for c in B.steps_for({})[:7]})]
     html = B.print_html(B.sheets(rows))
     body = html.split("<tbody>")[1]
     # Derived, never a hard 2: the step list grows (OV BG Status landed
     # 2026-11-11) and a count typed in here just starts failing.
-    assert body.count("<td class=''></td>") == len(B.STEPS) - 7
+    assert body.count("<td class=''></td>") == len(B.steps_for(rows[0])) - 7
     assert body.count("class='on'>✓<") == 7
 
 
@@ -269,11 +276,15 @@ def test_the_bands_are_by_how_much_is_left():
 def test_the_colour_is_never_the_only_thing_saying_it():
     """These get printed. A sheet that says it only in colour says nothing on a
     mono printer, or to anyone who cannot pick the shades apart."""
-    rows = [_row("Ada Fournier", "A", **{c: "✓" for c in B.STEPS[:8]}),
+    # THIS ROW'S OWN steps, not the first eight names in STEPS: since
+    # 2026-12-05 the eighth is one of Charter's, which an AT&T row never owes,
+    # so ticking it would prove nothing about a count.
+    rows = [_row("Ada Fournier", "A",
+                 **{c: "✓" for c in B.steps_for({})[:8]}),
             _row("Bruno Castell", "A")]
     html = B.print_html(B.sheets(rows))
-    assert "class='t-close'>8/%d<" % len(B.STEPS) in html
-    assert "class='t-behind'>0/%d<" % len(B.STEPS) in html
+    assert "class='t-close'>8/%d<" % len(B.steps_for({})) in html
+    assert "class='t-behind'>0/%d<" % len(B.steps_for({})) in html
     text = B.print_text(B.sheets(rows))
     assert "[CLOSE]" in text and "[BEHIND]" in text
 

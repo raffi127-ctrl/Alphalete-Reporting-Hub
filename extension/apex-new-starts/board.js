@@ -18,12 +18,34 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
     ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
-  // The nine steps, in the order somebody works through them. Kept in step
+  // The steps, in the order somebody works through them. Kept in step
   // with automations/icd_onboarding/board.py — if they drift, the board shows
   // the wrong thing rather than erroring, so they are listed once here.
   const STEPS = ['Contact Added', 'BG Status', 'Digi Docs', 'Onboarding Quizzes',
-                 'Blue Ink', 'Headshot Photo', 'UID Request', 'OV BG Status',
-                 'Owner Submit', 'Added to APEX'];
+                 'Blue Ink', 'Headshot Photo', 'UID Request',
+                 'ID Uploaded', 'BG Report Uploaded', 'Privacy Notice Signed',
+                 'Phone Verify', 'Email Verify', 'Charter D2D Course',
+                 'Data Security Course',
+                 'OV BG Status', 'Owner Submit', 'Added to APEX'];
+  // WHICH OF THEM THIS PERSON ACTUALLY HAS. AT&T's two and Charter's seven are
+  // campaign-scoped: a Spectrum rep never does the quizzes or the UID request,
+  // and an AT&T rep never does any of Charter's boxes, so counting either
+  // against them reads as somebody behind instead of somebody on the other
+  // campaign. Kept in step with shared/campaign.py — NA_STEPS and
+  // CHARTER_STEPS, and the same rule that a BLANK campaign changes nothing.
+  const ATT_ONLY = ['Onboarding Quizzes', 'UID Request'];
+  const CHARTER_ONLY = ['ID Uploaded', 'BG Report Uploaded',
+                        'Privacy Notice Signed', 'Phone Verify', 'Email Verify',
+                        'Charter D2D Course', 'Data Security Course'];
+  const isSpectrum = p => {
+    const v = String((p && p['Campaign']) || '').trim().toLowerCase();
+    if (!v) return null;               // nobody has picked — not AT&T
+    return v.indexOf('spectrum') === 0 || v.indexOf('charter') === 0;
+  };
+  const stepsFor = p => {
+    const drop = isSpectrum(p) === true ? ATT_ONLY : CHARTER_ONLY;
+    return STEPS.filter(s => drop.indexOf(s) < 0);
+  };
   // What each step is CALLED on screen. The key is the sheet's column, which
   // every tick is looked up by; the label is what a person reads. Spelled out,
   // never abbreviated (Megan, 2026-11-09). Same wording as the printed sheet,
@@ -187,7 +209,7 @@
     const s = String(v == null ? '' : v).trim();
     return !!s && !isAsk(s);
   };
-  const remaining = p => STEPS.filter(s => !answered(p[s]));
+  const remaining = p => stepsFor(p).filter(s => !answered(p[s]));
 
   // done / close / behind — the same bands the printout uses, and the word is
   // always there as well as the colour.
@@ -822,7 +844,7 @@
     w.print();
   }
 
-  window.LucyBoard = {load, render, state, remaining, band, grouped, counts,
+  window.LucyBoard = {load, render, state, remaining, stepsFor, band, grouped, counts,
                       BG, REASONS,
                       // Exported so a test can hold these in step with
                       // board.NOT_ANSWERS: two lists of the same prefixes,

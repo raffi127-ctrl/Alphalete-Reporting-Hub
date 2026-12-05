@@ -226,7 +226,8 @@ def owner_submit_state(headers: List[str], cells: List[dict]):
     return "bg_pending" if "pending" in bg else ""
 
 
-def bg_status_text(headers: List[str], cells: List[dict]):
+def bg_status_text(headers: List[str], cells: List[dict], *,
+                   charter: bool = False):
     """WHAT OWNERVILLE'S OWN "Background Check" COLUMN SAYS, for the board's
     OV BG Status column (Megan, 2026-11-11: "the BGstatus is the BG check
     column and what it says").
@@ -260,6 +261,15 @@ def bg_status_text(headers: List[str], cells: List[dict]):
     if any(m in html for m in RED_MARKERS):
         return "Failed"
     if DATE_RE.search(text):
+        # CHARTER'S GREEN CHECK IS ONLY "STARTED" -- the same correction
+        # `ov_bg_word` carries, in Sterling's words. It goes green the moment
+        # the Background Check Started box is ticked and has no pending state
+        # of its own, so on Charter OwnerVille's own pass is the UPLOADED
+        # REPORT (Megan, 2026-12-01: "Ownerville will not pass if there's no
+        # Sterling report"). Reading it as Passed had three people on Raf's
+        # 11/30 reading passed with no report in.
+        if charter and not bg_report_uploaded(headers, cells):
+            return "Taken - Pending"
         return "Passed"
     # Something else entirely. Say what it says.
     return text
@@ -482,6 +492,68 @@ def done_columns(headers: List[str], cells: List[dict]) -> Dict[str, object]:
                 ok = False
         out[col] = ok
     return out
+
+
+#: WHAT CHARTER'S VIEW PROGRESS ANSWERS FOR, board column -> how to read it.
+#: TABLE_COLUMNS' mirror image: a Spectrum rep is on Charter's roster, whose
+#: table has none of AT&T's quizzes or UID request and seven boxes of its own.
+#:
+#: Built FROM `config.CHARTER_BOXES` rather than repeating it -- that dict is
+#: what the chart's sweep already ticks off this same page, and two lists of
+#: the same eight boxes would drift the first time Charter renamed one.
+#:
+#: Digi Docs is 4B here, never AT&T's Onboarding Documents (2026-11-30: "Digi
+#: docs and 4B are the same thing"). Login Created / Drug Test / Service are
+#: deliberately absent: they are not on Charter's table, and `charter_box_done`
+#: answers None for a column it cannot find, so they are left alone rather
+#: than read as not-done.
+CHARTER_TABLE_COLUMNS: Dict[str, tuple] = dict(
+    {"Digi Docs": ("col", "4b compliance"),
+     "Owner Submit": ("col", "owner submit")},
+    **config.CHARTER_BOXES)
+
+
+def charter_done_columns(headers: List[str],
+                         cells: List[dict]) -> Dict[str, object]:
+    """{board column: True/False, or None when Charter's table has no such
+    column or pill}.
+
+    None IS NOT FALSE, and that is the whole safety of this: a header Charter
+    renames, or a pill a row simply has not got, reads as "no answer" and the
+    cell is left exactly as it is -- never ticked and never cleared off a
+    guess ([[feedback_empty_means_proven_zero]])."""
+    out: Dict[str, object] = {}
+    for col, (how, what) in CHARTER_TABLE_COLUMNS.items():
+        if col == "Owner Submit":
+            i = header_index(headers, what)
+            if i is None or i >= len(cells):
+                out[col] = None
+                continue
+            cell = cells[i] or {}
+            # Rejected is NOT submitted: `sent_back_note` picks that up and
+            # Final Status says so. Never a tick.
+            out[col] = (False if owner_submit_rejected(cell)
+                        else owner_submitted_cell(cell.get("text", ""),
+                                                  cell.get("html", "")))
+            continue
+        out[col] = charter_box_done(headers, cells, how, what)
+    return out
+
+
+def sent_back_note(headers: List[str], cells: List[dict]) -> str:
+    """What Charter said when they sent it back, or "" when they have not.
+
+    The Owner Submit cell's own words. "" for a row that was never submitted
+    and for one that is still in review -- only a REJECTED cell has a note,
+    and a row whose note cannot be read says nothing rather than something
+    vague, because this one column is what stops the office chasing them."""
+    i = header_index(headers, "owner submit")
+    if i is None or i >= len(cells):
+        return ""
+    cell = cells[i] or {}
+    if not owner_submit_rejected(cell):
+        return ""
+    return re.sub(r"\s+", " ", (cell.get("text") or "")).strip()
 
 
 # One evaluate for the whole table: 100+ rows x 20 cells as locator calls is

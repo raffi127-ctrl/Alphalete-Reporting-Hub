@@ -77,7 +77,10 @@ def test_the_ownerville_columns_are_all_ones_the_sweep_actually_fills():
         background check, which is what the Owner Submit button waits on
         (Megan, 2026-11-11);
       * the OV_GATES -- login created, drug test, service: gates that held
-        Owner Submit with no column anywhere to say so (Megan, 2026-11-24).
+        Owner Submit with no column anywhere to say so (Megan, 2026-11-24);
+      * CHARTER'S OWN BOXES -- off Charter's View Progress on the second pass
+        (2026-12-05), which is the same source and the same step, so they
+        belong to this list rather than a source of their own.
     """
     from automations.obcl_ov_sweep import config as OV
     from automations.obcl_ov_sweep import ov_table
@@ -85,12 +88,16 @@ def test_the_ownerville_columns_are_all_ones_the_sweep_actually_fills():
     claimed = set(F.SOURCES["ownerville"])
     assert set(OV.COLUMNS) <= claimed
     outside = claimed - set(OV.COLUMNS)
-    assert outside == {"OV BG Status", *B.OV_GATES}
+    assert outside == {"OV BG Status", *B.OV_GATES, *B.CHARTER_STEPS}
     assert "OV BG Status" in B.STATUS_STEPS, "it advances, it is not ticked"
     # The gates are read by the sweep, not just named here.
     for gate in B.OV_GATES:
         assert gate in ov_table.TABLE_COLUMNS, \
             "%s is claimed but the sweep reads no OwnerVille header for it" % gate
+    # ...and so is every Charter box, off ITS table.
+    for box in B.CHARTER_STEPS:
+        assert box in ov_table.CHARTER_TABLE_COLUMNS, \
+            "%s is claimed but Charter's read has no header for it" % box
 
 
 def test_the_gates_are_writable_without_being_steps():
@@ -99,8 +106,13 @@ def test_the_gates_are_writable_without_being_steps():
     In STEPS they would change every office's "4 of 10 done" to a denominator
     of 13 and put three columns on the PRINTED chase sheet, whose key reads "a
     blank cell is one to tick off here" -- and nobody ticks a drug test on
-    paper."""
-    assert len(B.STEPS) == 10
+    paper.
+
+    Measured on a row with NO campaign, which is every row the gates were
+    asked about: Charter's seven boxes joined STEPS on 2026-12-05 and are
+    campaign-scoped, so that denominator is still ten -- which is the thing
+    this test is really protecting."""
+    assert len(B.steps_for({})) == 10
     for gate in B.OV_GATES:
         assert gate not in B.STEPS, "%s must not be counted as a step" % gate
         assert gate in B.TICKS, "%s is written by the sweep" % gate

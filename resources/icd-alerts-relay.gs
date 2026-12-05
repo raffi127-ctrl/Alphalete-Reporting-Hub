@@ -2402,6 +2402,12 @@ function _boardKey(name) {
 // taking somebody off the board is a person's call.
 var BOARD_MACHINE_COLUMNS = ['Contact Added', 'BG Status', 'Digi Docs',
   'Onboarding Quizzes', 'Blue Ink', 'Headshot Photo', 'UID Request',
+  // CHARTER'S OWN TICK BOXES (2026-12-05), read off Charter's View Progress
+  // on the second OwnerVille pass. Without them an office's OWN computer --
+  // which writes every tick through this relay -- would silently stop filling
+  // seven of a Spectrum rep's steps while the Lucys carried on filling them.
+  'ID Uploaded', 'BG Report Uploaded', 'Privacy Notice Signed',
+  'Phone Verify', 'Email Verify', 'Charter D2D Course', 'Data Security Course',
   'OV BG Status', 'Login Created', 'Drug Test', 'Service',
   'Owner Submit', 'Added to APEX', 'Showed Up'];
 
