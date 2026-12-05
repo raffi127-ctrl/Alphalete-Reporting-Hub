@@ -362,3 +362,47 @@ def test_the_borrow_check_is_a_round_trip():
     src = inspect.getsource(OVA)
     assert 'app.page.evaluate("1")' in src
     assert "is_closed() is not True" not in src, "the flag check came back"
+
+
+# --- the hand-over boundaries are MEASURED ----------------------------------
+# The seed's page answers `evaluate` inside the opener and is dead when the
+# step reads it, with only two context managers in between. These probes name
+# which hand-over it does not survive, so the next release is a fix and not a
+# fourteenth guess.
+
+
+def test_a_live_page_is_reported_as_answering():
+    from automations.icd_onboarding.eco_steps import _page_answers
+    said = []
+    assert _page_answers(_FakePage(), "somewhere", said.append) is True
+    assert any("answers at somewhere" in s for s in said), said
+
+
+def test_a_dead_page_is_named_with_where_it_was_asked():
+    from automations.icd_onboarding.eco_steps import _page_answers
+    said = []
+    assert _page_answers(_FakePage(answers=False), "the hand-over",
+                         said.append) is False
+    assert any("ALREADY GONE at the hand-over" in s for s in said), said
+
+
+def test_no_page_is_not_reported_as_dead():
+    from automations.icd_onboarding.eco_steps import _page_answers
+    said = []
+    assert _page_answers(None, "anywhere", said.append) is True
+    assert said == [], "a thing with no page is not evidence of death"
+
+
+def test_the_probe_never_raises():
+    """It is instrumentation. It must not be able to fail a step."""
+    from automations.icd_onboarding.eco_steps import _page_answers
+
+    class _Explodes:
+        @property
+        def page(self):
+            raise RuntimeError("boom")
+
+        def evaluate(self, _e):
+            raise RuntimeError("boom")
+
+    _page_answers(_Explodes(), "x", lambda *a: None)

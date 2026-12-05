@@ -42,6 +42,32 @@ from automations.icd_onboarding import board as BB          # the moved seed's n
 from automations.icd_onboarding import fillers as F
 
 
+def _page_answers(page, where, log=print) -> bool:
+    """Ask the page a trivial question and SAY so, naming where we asked.
+
+    The seed's page answers `evaluate` inside the session opener and is dead
+    by the time the step reads it, with nothing in between but two context
+    managers handing it over (`eco_steps.appstream_here` ->
+    `sessions.appstream_anywhere` -> the step). A `sync_playwright` session
+    suspended across a generator yield is the one hazard this module has
+    already been bitten by -- "in the agent's own process a second Playwright
+    context tears the first one down" (2026-12-01) -- so the boundaries get
+    measured rather than reasoned about.
+
+    Cheap on purpose: one round trip, and it never raises.
+    """
+    try:
+        page.evaluate("1")
+        log("  the board's page answers at %s" % where)
+        return True
+    except AttributeError:
+        return True             # not a page we can ask about, see above
+    except Exception as e:      # noqa: BLE001
+        log("  the board's page was ALREADY GONE at %s (%s)"
+            % (where, type(e).__name__))
+        return False
+
+
 def _trace(limit: int = 1800) -> str:
     """The failing step's traceback, for a caller that is not on this machine.
 
@@ -564,6 +590,7 @@ def appstream_here(log=print):
                     "`lucy-login-standard.md` ties to a misspelled user "
                     "name.")
         app._capture_token()
+        _page_answers(page, "the end of appstream_here, before hand-over", log)
         yield app
 
 # --- THE SEED, AND THE WALK THAT SAYS WHO DID NOT COME -----------------------
