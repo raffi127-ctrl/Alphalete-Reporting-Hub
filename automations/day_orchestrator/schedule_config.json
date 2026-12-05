@@ -19714,7 +19714,7 @@
    "depends_on": [],
    "freshness_target": null,
    "priority": "P3",
-   "timeout_minutes": 30,
+   "timeout_minutes": 180,
    "verify": null
   },
   "first_round_scorecards_preview": {
