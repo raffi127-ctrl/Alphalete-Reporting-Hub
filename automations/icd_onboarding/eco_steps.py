@@ -841,9 +841,20 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
             # the probe ran once, and the failure is on `select_office`: the
             # first account's own work is the only thing left that can be
             # taking the page out from under the second.
-            _page_answers(app, "the seed, before select_office on funnel "
-                          "%s (%d of %d)"
-                          % (account, n_acct, len(accounts)), log)
+            # AND IF IT HAS GONE, OPEN ANOTHER ONE. The first funnel's work
+            # ends with this page explicitly closed -- page CLOSED, context
+            # CLOSED, Chrome still alive, this pass the browser's only client
+            # (measured on Raf's box, releases .17-.19). Who closes it is
+            # still open; the second funnel does not have to wait for that
+            # answer. Reopening is a thing `sessions` already does well, and
+            # it costs one cold start on a profile nobody looks at against a
+            # funnel that has never been seeded on this box.
+            if not _page_answers(app, "the seed, before select_office on "
+                                 "funnel %s (%d of %d)"
+                                 % (account, n_acct, len(accounts)), log):
+                log("  opening a fresh ApplicantStream for funnel %s -- the "
+                    "last one was closed under us" % account)
+                app = SES.revive_appstream(office_key, log=log)
             app.select_office(account)
             # WHO IS DUE IN. The Retention Report answers this in TWO page
             # loads where the calendar walk takes seven (Megan, 2026-11-09:

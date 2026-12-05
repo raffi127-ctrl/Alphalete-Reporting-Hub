@@ -5,6 +5,7 @@ Megan, 2026-11-24: "the OV sweep would happen on the ECO machine."
     python -m pytest automations/icd_onboarding/test_sessions.py -q
 """
 import contextlib
+from unittest import mock
 
 import pytest
 
@@ -441,3 +442,76 @@ def test_the_probe_never_raises():
             raise RuntimeError("boom")
 
     _page_answers(_Explodes(), "x", lambda *a: None)
+
+
+# --- one funnel never costs the next ----------------------------------------
+# Raf's office onboards through TWO funnels. Measured on his box over .17-.19,
+# the first funnel's own work ends with the page explicitly CLOSED and its
+# context CLOSED, Chrome still alive, the pass the browser's only client. Who
+# closes it is still open; the second funnel does not wait for that answer.
+
+
+def test_reviving_forgets_the_dead_session():
+    page = _FakePage(answers=False)
+    app = _hold(page)
+    opened = []
+
+    @contextlib.contextmanager
+    def fresh(log=print):
+        fresh_app = _FakeApp(_FakePage())
+        opened.append(fresh_app)
+        yield fresh_app
+
+    import automations.icd_onboarding.eco_steps as ES
+    with mock.patch.object(F, "on_office_machine", return_value=True), \
+         mock.patch.object(ES, "appstream_here", fresh):
+        got = OVA.revive_appstream("raf", log=lambda *a: None)
+    assert got is opened[0], "it must hand back the FRESH driver"
+    assert got is not app
+    assert OVA._HELD["raf"]["app"] is got, "and hold the fresh one"
+
+
+def test_reviving_closes_the_one_it_drops():
+    closed = []
+    OVA._HELD.clear()
+    OVA._HELD["raf"] = {"app": _FakeApp(_FakePage(answers=False)),
+                        "close": lambda: closed.append(True)}
+
+    @contextlib.contextmanager
+    def fresh(log=print):
+        yield _FakeApp(_FakePage())
+
+    import automations.icd_onboarding.eco_steps as ES
+    with mock.patch.object(F, "on_office_machine", return_value=True), \
+         mock.patch.object(ES, "appstream_here", fresh):
+        OVA.revive_appstream("raf", log=lambda *a: None)
+    assert closed == [True], "the dead session must be let go of"
+
+
+def test_a_close_that_fails_does_not_stop_the_revive():
+    OVA._HELD.clear()
+
+    def _boom():
+        raise RuntimeError("already gone")
+
+    OVA._HELD["raf"] = {"app": _FakeApp(_FakePage(answers=False)),
+                        "close": _boom}
+
+    @contextlib.contextmanager
+    def fresh(log=print):
+        yield _FakeApp(_FakePage())
+
+    import automations.icd_onboarding.eco_steps as ES
+    with mock.patch.object(F, "on_office_machine", return_value=True), \
+         mock.patch.object(ES, "appstream_here", fresh):
+        got = OVA.revive_appstream("raf", log=lambda *a: None)
+    assert got is not None
+
+
+def test_the_seed_revives_rather_than_failing_the_second_funnel():
+    import inspect
+    from automations.icd_onboarding import eco_steps as ES
+    src = inspect.getsource(ES.seed)
+    assert "revive_appstream" in src
+    # guarded on the probe, so a healthy funnel never pays a cold start
+    assert "if not _page_answers(app" in src

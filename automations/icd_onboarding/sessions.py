@@ -273,3 +273,45 @@ def appstream_anywhere(office_key: str = "", *, log=print):
     held["close"] = lambda: opened.__exit__(None, None, None)
     _page_answers(app, "appstream_anywhere, handing over to the step", log)
     yield app
+
+
+def revive_appstream(office_key: str = "", *, log=print):
+    """Forget the held ApplicantStream session and open a fresh one, held.
+
+    ONE FUNNEL NEVER COSTS THE NEXT, which is the same rule `run_once` keeps
+    for exceptions and `appstream_anywhere` keeps for a dead borrowed session.
+    Raf's office onboards through TWO funnels, and measured on his box over
+    releases .17 to .19 the first funnel's own work ends with
+
+        the board's page was ALREADY GONE at the seed, before select_office on
+        funnel 23965 (2 of 2) (TargetClosedError, on evaluate);
+        it said: the page was CLOSED, the browser context was CLOSED
+
+    -- an explicit close, not a renderer crash, with Chrome itself still alive
+    and the pass provably owning that browser alone (release .11 onwards). Who
+    closes it is still open; the second funnel does not have to wait for that
+    answer, because reopening a session is a thing this module already does
+    well and costs one cold start on a profile nobody looks at.
+
+    Returns the fresh driver. The held record carries its close, so the
+    `hold_appstream` block that owns the pass still closes exactly one
+    session at the end.
+    """
+    key = (office_key or "").strip().lower()
+    held = _HELD.get(key)
+    if held is not None:
+        close = held.pop("close", None)
+        held.pop("app", None)
+        if close:
+            try:
+                close()
+            except Exception as e:      # noqa: BLE001 -- it is already gone
+                log("  (the closed session would not close: %s)"
+                    % type(e).__name__)
+    cm = appstream_anywhere(office_key, log=log)
+    app = cm.__enter__()
+    if held is not None:
+        # KEPT REFERENCED so it is not collected while the step is using it;
+        # `held["close"]` (set by the call above) is what actually closes it.
+        held.setdefault("reopened", []).append(cm)
+    return app
