@@ -330,3 +330,49 @@ def test_read_weeks_checks_every_page_it_reads(monkeypatch):
     with pytest.raises(R.DetailNotReady):
         R.read_weeks(app, "11280", ["A"], [dt.date(2026, 11, 15), shown],
                      log=lambda *a: None)
+
+
+# --- "no such row" and "a row holding a zero" want opposite answers ---------
+# One is a report we could not read; the other is a PROVEN ZERO. The seed
+# deliberately does not fall back to the calendar walk (that answers a
+# different question), so this error is the end of the line for a funnel --
+# and "11280 has no 'Total New Starts Scheduled' row" cannot be acted on. The
+# label was probed against both of Raf's funnels on 2026-11-22 and was there,
+# so "absent" is the surprising half.
+
+
+class _SayingPage:
+    def __init__(self, says):
+        self._says = says
+
+    def evaluate(self, _script, *a):
+        if isinstance(self._says, Exception):
+            raise self._says
+        return self._says
+
+
+def test_it_reports_a_row_that_is_present():
+    page = _SayingPage("the row IS there: [Total New Starts Scheduled | 0]; "
+                       "links on it: none")
+    got = R._what_the_report_shows(page, "Total New Starts Scheduled")
+    assert "the row IS there" in got
+
+
+def test_it_lists_what_the_report_does_have():
+    page = _SayingPage("no such row. the rows it does have start: A / B")
+    got = R._what_the_report_shows(page, "Total New Starts Scheduled")
+    assert "no such row" in got
+
+
+def test_it_never_raises():
+    """It only ever decorates an error already on its way out."""
+    got = R._what_the_report_shows(_SayingPage(RuntimeError("target closed")),
+                                   "x")
+    assert "would not say" in got
+
+
+def test_the_raise_carries_the_week_and_the_rows():
+    import inspect
+    src = inspect.getsource(R.read_week)
+    assert "_what_the_report_shows" in src
+    assert "report showing" in src

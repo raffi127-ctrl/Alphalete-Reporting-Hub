@@ -110,6 +110,54 @@ def _week_href(page, label: str = ROW_LABEL) -> Optional[str]:
     )
 
 
+def _what_the_report_shows(page, label: str) -> str:
+    """What the report actually carries for `label`, for an error message.
+
+    A MESSAGE IS NOT A DIAGNOSIS (same lesson as `eco_steps._trace`). "11280
+    has no 'Total New Starts Scheduled' row" cannot be acted on: the row may
+    be genuinely absent, or present with a zero and therefore no `dt2=` drill
+    link, and those two want opposite answers -- one is a report we could not
+    read, the other is a PROVEN ZERO. The label was probed against both of
+    Raf's funnels on 2026-11-22 and was there, so "absent" is the surprising
+    half and the error has to say which it is.
+
+    Never raises: it only ever decorates an error that is already being
+    raised.
+    """
+    try:
+        return page.evaluate(
+            """(label) => {
+                const norm = s => (s||'').replace(/\\s+/g,' ').trim();
+                const low = s => norm(s).toLowerCase();
+                const rows = [...document.querySelectorAll('tr')];
+                const hit = rows.find(tr => {
+                    const f = tr.querySelector('td,th');
+                    return f && low(f.innerText).startsWith(low(label));
+                });
+                if (hit) {
+                    const cells = [...hit.querySelectorAll('td,th')]
+                        .map(c => norm(c.innerText)).slice(0, 8);
+                    const links = [...hit.querySelectorAll('a')]
+                        .map(a => a.getAttribute('href') || '');
+                    return 'the row IS there: [' + cells.join(' | ') + ']'
+                        + '; links on it: ' + (links.length
+                            ? links.map(h => h.indexOf('dt2=') !== -1
+                                ? 'one with dt2' : 'one without dt2').join(', ')
+                            : 'none');
+                }
+                const starts = rows.map(tr => {
+                    const f = tr.querySelector('td,th');
+                    return f ? norm(f.innerText) : '';
+                }).filter(t => t && t.length < 60).slice(0, 25);
+                return 'no such row. the rows it does have start: '
+                    + starts.join(' / ');
+            }""",
+            label,
+        )
+    except Exception as e:      # noqa: BLE001 -- decoration, never a failure
+        return "and the page would not say what it has (%s)" % type(e).__name__
+
+
 def _rendered_week(page) -> Optional[dt.date]:
     """The Sunday the report is actually showing, read off the page."""
     got = page.evaluate(
@@ -358,8 +406,13 @@ def read_week(app, office_id: str, week_start: dt.date, log=print, *,
     app.open_retention_details()
     href = _week_href(app.page, row_label)
     if not href:
+        # SAY WHICH IT IS: a row that is absent is a report we could not read,
+        # a row present with a zero is a proven zero, and they want opposite
+        # answers. See `_what_the_report_shows`.
         raise NotOnTheReport(
-            "%s has no %r row on the Retention Report" % (office_id, row_label))
+            "%s has no %r row on the Retention Report (report showing %s). %s"
+            % (office_id, row_label, _rendered_week(app.page) or "?",
+               _what_the_report_shows(app.page, row_label)))
 
     shown = _rendered_week(app.page)
     if shown != want:
