@@ -22,6 +22,7 @@ import argparse
 import collections
 import datetime as dt
 import sys
+import time
 from typing import Dict, List, Optional, Tuple
 
 try:
@@ -468,8 +469,27 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
     # 3. decide + apply
     for account, facts in facts_all.items():
         o = by_account[account]
-        svc = K.service(o.account) if write else None
-        group = K.ensure_group(svc, C.GROUP) if write else None
+        # One owner's Google answering slowly is that owner's miss, not the
+        # pass's: 12/4 7 PM a socket.timeout here ended the whole evening
+        # cleanup for every office. One retry, then skip them -- their cards
+        # are untouched and the next pass reads them again.
+        svc = group = None
+        if write:
+            for attempt in (1, 2):
+                try:
+                    svc = K.service(o.account)
+                    group = K.ensure_group(svc, C.GROUP)
+                    break
+                except Exception as e:                      # noqa: BLE001
+                    svc = group = None
+                    if attempt == 2:
+                        _log("  %s: Google Contacts didn't answer (%s) -- nothing of "
+                             "theirs changed this pass" % (o.owner, type(e).__name__))
+                    else:
+                        time.sleep(10)
+            if group is None:
+                failed += 1
+                continue
         # THE KEEPER HAS TO HAVE BEEN READ. The evening rule removes everybody
         # who is not marked BOB, so a read that returned no BOB rows at all
         # does not mean "nobody was brought on board" -- it means we could not
