@@ -47,11 +47,11 @@ UPLINES = (
 
 # TUESDAY'S ROLL CALL. Raf: "if it says here for Tuesday". "Here" on the
 # sales board is the two GREEN statuses, Here and Hwk1C (here + week-one
-# combo) -- Megan 2026-12-05. Late (yellow), Off, O-NA, NoShow, CR (classroom,
-# a Tuesday start) and T/Terminated get no chat. Exact folded values, so
-# nothing new slips in unnoticed: any other word is listed in the run as
-# skipped, by name.
-HERE_MARKS = {"here", "hwk1c"}
+# combo), AND Late (yellow) -- Megan 2026-12-05: "Late (yellow) will also
+# count as here". Off, O-NA, NoShow, CR (classroom, a Tuesday start) and
+# T/Terminated get no chat. Exact folded values, so nothing new slips in
+# unnoticed: any other word is listed in the run as skipped, by name.
+HERE_MARKS = {"here", "hwk1c", "late"}
 TUESDAY = 1   # weekday offset in the box, Mon = 0
 
 CHAT_NAME = "{first} Upline Chat"

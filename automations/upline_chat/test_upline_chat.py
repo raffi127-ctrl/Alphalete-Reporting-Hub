@@ -63,7 +63,7 @@ class Names(unittest.TestCase):
 
 class WhoGetsAChat(unittest.TestCase):
     def test_tuesday_marks(self):
-        # "Here" = the two GREEN statuses only (Megan 2026-12-05); Late is yellow.
+        # "Here" = Here / Hwk1C (green) and Late (yellow) -- Megan 2026-12-05.
         people = [_p("A One", "Here"), _p("B Two", "Hwk1C"), _p("C Three", "Late"),
                   _p("D Four", "Off"), _p("E Five", "O-NA"), _p("F Six", ""),
                   _p("G Seven", "CR")]
@@ -71,7 +71,7 @@ class WhoGetsAChat(unittest.TestCase):
         out = {c.name: c.skip for c in _plan(people, obcl)}
         self.assertEqual(out["A One"], "")
         self.assertEqual(out["B Two"], "")
-        self.assertIn("Late", out["C Three"])
+        self.assertEqual(out["C Three"], "")
         self.assertIn("Off", out["D Four"])
         self.assertIn("O-NA", out["E Five"])
         self.assertEqual(out["F Six"], "Tuesday is blank")

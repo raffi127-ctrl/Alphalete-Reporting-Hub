@@ -4,7 +4,7 @@ READ-ONLY. Three sources, all already read by other reports:
 
   * WHO      -- the 'New Starts/Raf' box on this week's 'Sales Board WE <m.d>'
                tab (apex_new_starts.board -- one parser for that box), Tuesday
-               Roll Call = Here / Hwk1C (the two green statuses).
+               Roll Call = Here / Hwk1C (green) or Late (yellow).
   * NEW START'S NUMBER -- the OBCL Phone column ("All in One Local Office -
                Raf": the week's dated 'D2D OBCL <m.d>' tab, the rolling
                'D2D OBCL', 'OBCL - Funnel 2 (Tiff)', 'OBCL - Funnel 3
