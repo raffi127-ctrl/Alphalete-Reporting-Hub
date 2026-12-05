@@ -515,3 +515,54 @@ def test_the_seed_revives_rather_than_failing_the_second_funnel():
     assert "revive_appstream" in src
     # guarded on the probe, so a healthy funnel never pays a cold start
     assert "if not _page_answers(app" in src
+
+
+# --- reattaching is not a recovery when the CONTEXT has gone ----------------
+# Measured on Raf's box, release 2026.12.05.1, after funnel 1's work:
+#   SAME CHROME; context pages=0; browser connected=False contexts=0;
+#   chrome pids at the start [63161 ... 63206], now [the same nine]
+# Chrome alive, processes untouched, NO contexts -- something closed the
+# persistent context, which takes the profile's only window with it. A fresh
+# connect to that Chrome gets the same nothing.
+
+
+def test_forgetting_the_board_chrome_lets_the_next_pass_relaunch_it():
+    from automations.icd_onboarding import eco_steps as ES
+    ES._BOARD_CHROME_FRESH = True
+    ES.forget_board_chrome()
+    assert ES._BOARD_CHROME_FRESH is False
+
+
+def test_reviving_on_an_office_machine_asks_for_a_fresh_chrome():
+    from automations.icd_onboarding import eco_steps as ES
+    ES._BOARD_CHROME_FRESH = True
+    OVA._HELD.clear()
+    OVA._HELD["raf"] = {"app": _FakeApp(_FakePage(answers=False))}
+
+    @contextlib.contextmanager
+    def fresh(log=print):
+        yield _FakeApp(_FakePage())
+
+    with mock.patch.object(F, "on_office_machine", return_value=True), \
+         mock.patch.object(ES, "appstream_here", fresh):
+        OVA.revive_appstream("raf", log=lambda *a: None)
+    assert ES._BOARD_CHROME_FRESH is False, \
+        "the revive must ask for a relaunch, not a reattach"
+
+
+def test_reviving_elsewhere_leaves_the_board_chrome_alone():
+    """On a Lucy the session is the warm shared console -- not ours to quit."""
+    from automations.icd_onboarding import eco_steps as ES
+    ES._BOARD_CHROME_FRESH = True
+    OVA._HELD.clear()
+    OVA._HELD["raf"] = {"app": _FakeApp(_FakePage(answers=False))}
+
+    @contextlib.contextmanager
+    def warm():
+        yield _FakeApp(_FakePage())
+
+    with mock.patch.object(F, "on_office_machine", return_value=False), \
+         mock.patch("automations.applicant_tracker.applicantstream.session",
+                    warm):
+        OVA.revive_appstream("raf", log=lambda *a: None)
+    assert ES._BOARD_CHROME_FRESH is True

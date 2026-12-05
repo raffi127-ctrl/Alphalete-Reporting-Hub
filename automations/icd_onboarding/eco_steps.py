@@ -295,6 +295,28 @@ def contacts(office_key: str, week_start: dt.date, *,
 _BOARD_CHROME_FRESH = False
 
 
+def forget_board_chrome() -> None:
+    """Let the next `appstream_here` quit and relaunch the board's Chrome.
+
+    REATTACHING IS NOT A RECOVERY when the profile's context has gone.
+    Measured on Raf's box, release 2026.12.05.1, after the first funnel's work:
+
+        SAME CHROME; context pages=0; browser connected=False contexts=0;
+        chrome pids at the start [63161 ... 63206], now [the same nine]
+
+    Chrome is alive and its processes are untouched, and it has NO contexts
+    left -- something closed the persistent context, which takes the profile's
+    only window with it. A fresh `connect_over_cdp` to that Chrome gets the
+    same nothing, which is exactly what the first revive did.
+
+    `_BOARD_CHROME_FRESH` exists so a pass quits the old Chrome ONCE rather
+    than once per step; clearing it says "the browser you were given is gone,
+    start another one" without weakening that.
+    """
+    global _BOARD_CHROME_FRESH
+    _BOARD_CHROME_FRESH = False
+
+
 @contextlib.contextmanager
 def appstream_here(log=print):
     """An `ApplicantStream` driver bound to THIS office's own Chrome.

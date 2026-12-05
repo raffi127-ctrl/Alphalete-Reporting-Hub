@@ -297,6 +297,8 @@ def revive_appstream(office_key: str = "", *, log=print):
     `hold_appstream` block that owns the pass still closes exactly one
     session at the end.
     """
+    from automations.icd_onboarding import fillers as F
+
     key = (office_key or "").strip().lower()
     held = _HELD.get(key)
     if held is not None:
@@ -308,6 +310,18 @@ def revive_appstream(office_key: str = "", *, log=print):
             except Exception as e:      # noqa: BLE001 -- it is already gone
                 log("  (the closed session would not close: %s)"
                     % type(e).__name__)
+    # QUIT AND RELAUNCH, do not reattach. The page did not merely close --
+    # the profile's whole context went with it, so that Chrome has no window
+    # to attach to and a fresh connect gets `contexts=0` (measured on Raf's
+    # box, 2026.12.05.1). See `eco_steps.forget_board_chrome`.
+    if F.on_office_machine(office_key):
+        try:
+            from automations.icd_onboarding.eco_steps import (
+                forget_board_chrome)
+            forget_board_chrome()
+        except Exception as e:      # noqa: BLE001 -- connect launches one anyway
+            log("  (could not ask for a fresh board Chrome: %s)"
+                % type(e).__name__)
     cm = appstream_anywhere(office_key, log=log)
     app = cm.__enter__()
     if held is not None:
