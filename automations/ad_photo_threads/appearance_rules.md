@@ -32,9 +32,9 @@ neat and polished, centred in the frame.
    like it ends at the neck: that is NOT off-shoulder. A round or scoop
    neckline that covers the chest is fine, even if a higher neck would be
    a little better.
-3. Clothes: colours and a discreet pattern are fine. NOT OK: loud, flashy
-   patterns (e.g. big pink Hawaiian flowers on electric blue), sleepwear or
-   gym clothes.
+3. Clothes: colours and patterns are fine, animal print included (a
+   leopard-print top is OK, Camila 12/4). NOT OK: only something truly loud
+   like big pink Hawaiian flowers on electric blue, sleepwear or gym clothes.
 4. Clean, fresh face: looks groomed and put together. Women: some light,
    delicate makeup. NOT OK: looks just out of bed, or heavy/flashy makeup.
 5. Hair: neat and well presented, no loose or frizzy strands, nothing sloppy.
@@ -56,9 +56,9 @@ neat and polished, centred in the frame.
    different background: a generic living room / loft / office that matches
    none of the official ones, or a real room.
 7. Name on Zoom: the tile shows the interviewer's own first name, alone or
-   with "HR" / "| Alphalete Marketing" (e.g. "Isabella HR" is fine). NOT OK
-   (red flag): no name of their own, such as "Hiring Manager", "HR",
-   "ARS ZOOM 5", a phone or computer name.
+   with "HR" / "| Alphalete Marketing" (e.g. "Isabella HR" is fine).
+   "Hiring Manager" is ALSO fine (Camila 12/4). NOT OK (red flag): no name
+   at all, such as "HR" alone, "ARS ZOOM 5", a phone or computer name.
    Never flag the name just because it differs from the interviewer name
    you were given: any real first name of their own on the tile is fine.
 8. Framing: the interviewer is centred in their tile, sitting up facing the

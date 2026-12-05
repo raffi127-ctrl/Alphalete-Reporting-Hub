@@ -116,13 +116,23 @@ class GlobeTests(unittest.TestCase):
 class NameTests(unittest.TestCase):
     def test_real_name_is_never_a_name_problem(self):
         for label in ("Ludmila | Alphalete Marketing | HR", "Isabella HR", "EVA HR",
-                      "Valentina | Alphalete Marketing"):
+                      "Valentina | Alphalete Marketing", "Hiring manager",
+                      "Hiring Manager"):
             self.assertTrue(appearance._name_is_fine("Name on Zoom", label), label)
 
     def test_generic_tiles_stay_flagged(self):
-        for label in ("Hiring Manager", "ARS ZOOM 5", "Christian's iPhone", "HR",
+        for label in ("ARS ZOOM 5", "Christian's iPhone", "HR",
                       "+1 (214) 555-0101", ""):
             self.assertFalse(appearance._name_is_fine("Name on Zoom", label), label)
+
+    def test_someone_elses_tile_is_a_candidate(self):
+        for label, who in (("Juan Gutierrez", "Angela"), ("Madison K", "Angela")):
+            self.assertFalse(appearance._tile_is_theirs(label, who), label)
+        for label, who in (("Angela HR", "Angela"),
+                           ("Ludmila | Alphalete Marketing | HR", "Ludmilla"),
+                           ("Hiring manager", "Alejandra"), ("ARS ZOOM 5", "Eugenia"),
+                           ("", "Ana"), ("Sofía", "Sofia")):
+            self.assertTrue(appearance._tile_is_theirs(label, who), label)
 
     def test_owner_is_not_a_person_to_check(self):
         r = rep(cand("A", "Owner", "F1"), cand("B", "Ana", "F2"))

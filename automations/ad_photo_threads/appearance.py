@@ -116,13 +116,16 @@ def _system() -> str:
         "or a typo is fine; a host badge or the presenter position may help; "
         "if no tile carries their name but one has a generic label such as "
         "'Hiring Manager', 'HR', 'Recruiter', 'ARS ZOOM 5' or a room/computer "
-        "name, that tile IS the interviewer and the generic label is itself "
-        "a problem under the name rule) "
+        "name, that tile IS the interviewer; 'Hiring Manager' is an OK name, "
+        "the other generic labels are a problem under the name rule) "
         "and return its rectangle in pixels of the screenshot as given "
         "(x0,y0 top-left, x1,y1 bottom-right). Then check ONLY that tile "
         "against the rules below: one entry in `checks` per numbered rule, "
         "`item` = the rule's short name, `ok` = true unless you can clearly see "
         "a problem, `reason` = what you see, in a few plain English words. "
+        "`label_seen` = the name exactly as written on the tile you picked. "
+        "NEVER pick a tile just by its position: a tile with someone else's "
+        "name is a CANDIDATE. "
         "If you can't tell which tile is the interviewer, set found=false and "
         "return no checks.\n\nRULES:\n" + rules())
 
@@ -199,14 +202,15 @@ def _globe_as_hat(item: str, reason: str) -> bool:
 
 
 _GENERIC_TILE = re.compile(
-    r"^(hr|hiring\s*manager|recruit(er|ing)?|interviewer|host|ars\s*zoom\s*\d*|"
+    r"^(hr|recruit(er|ing)?|interviewer|host|ars\s*zoom\s*\d*|"
     r"zoom(\s*user)?|meeting|room\s*\d*|.*\b(iphone|ipad|android|galaxy|pixel|"
     r"desktop|laptop|macbook|pc)\b.*|[\d\s()+-]+)$", re.I)
 
 
 def _name_is_fine(item: str, label: str) -> bool:
     """A Zoom-name call is kept ONLY when the tile carries no name of its own
-    (Hiring Manager, ARS ZOOM 5, a phone/computer, a number). A real name on
+    (ARS ZOOM 5, a phone/computer, a number). "Hiring Manager" is fine
+    (Camila 12/4). A real name on
     the tile is fine even if the sheet spells the interviewer differently
     (Eve 12/2: "Ludmila | Alphalete Marketing | HR" flagged against "Owner")."""
     if "name" not in item.lower():
@@ -214,6 +218,23 @@ def _name_is_fine(item: str, label: str) -> bool:
     core = re.split(r"[|\-]", label or "")[0].strip()
     core = re.sub(r"\bhr\b", "", core, flags=re.I).strip()
     return bool(core) and not _GENERIC_TILE.match(core) and not _GENERIC_TILE.match(label.strip())
+
+
+def _tile_is_theirs(label: str, interviewer: str) -> bool:
+    """The tile the model picked must carry the interviewer's name (lenient:
+    any word close enough, so typos/accents pass) or a generic label (Hiring
+    Manager, HR, ARS ZOOM 5...). A tile with another person's name is a
+    candidate: Camila 12/4, Vincent's Angela -- Lucy flagged a candidate's
+    tile as the interviewer."""
+    import difflib
+    lab = _norm(re.sub(r"\bhr\b", " ", label or "", flags=re.I))
+    if not lab or _GENERIC_TILE.match(lab) or "hiring manager" in lab:
+        return True
+    words = [w for w in _norm(interviewer).split() if len(w) > 1]
+    if not words:
+        return True
+    return any(difflib.SequenceMatcher(None, w, t).ratio() >= 0.75
+               for w in words for t in lab.split())
 
 
 # Sheet "interviewer" values that are not a person: nothing to look for.
@@ -246,6 +267,9 @@ def check_shot(data: bytes, interviewer: str, file_id: str = "", client=None,
                         for c in raw.get("checks") or [] if not c.get("ok", True)
                         and not _globe_as_hat(c.get("item", ""), c.get("reason", ""))
                         and not _name_is_fine(c.get("item", ""), raw.get("label_seen", ""))]}
+    if got["found"] and not _tile_is_theirs(got["label_seen"], interviewer):
+        print(f"  appearance: tile {got['label_seen']!r} is not {interviewer!r}: skipped")
+        got["found"] = False
     tile = b""
     box = crop._box(raw, small.width, small.height) if got["found"] else None
     if box:
