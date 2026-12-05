@@ -42,7 +42,7 @@ from automations.icd_onboarding import board as BB          # the moved seed's n
 from automations.icd_onboarding import fillers as F
 
 
-def _page_answers(page, where, log=print) -> bool:
+def _page_answers(app, where, log=print) -> bool:
     """Ask the page a trivial question and SAY so, naming where we asked.
 
     The seed's page answers `evaluate` inside the session opener and is dead
@@ -62,13 +62,34 @@ def _page_answers(page, where, log=print) -> bool:
     # never the thing in doubt. `evaluate` goes to the page; a locator count
     # goes through the FRAME. Asking both says which of the two is gone, which
     # is the difference between a detached frame and a closed target.
+    # `app` may be the driver or a bare page -- callers have both. Guarded,
+    # because this is INSTRUMENTATION and must not be able to fail a step:
+    # reaching for `.page` can itself raise on a half-built driver.
+    try:
+        page = getattr(app, "page", app)
+    except Exception:           # noqa: BLE001 -- nothing to ask, nothing to say
+        return True
+
+    def _why() -> str:
+        """What the page itself said on its way out.
+
+        `appstream_here` already attaches crash/close/context-close listeners
+        and parks them on `app._went_away`, and NOTHING has ever read them
+        out. A renderer CRASH and a CLOSE are the same TargetClosedError to a
+        caller and want completely different fixes -- a crash is a page that
+        died under a heavy read, a close is somebody shutting it.
+        """
+        got = getattr(app, "_went_away", None) or []
+        return ("; it said: " + ", ".join(str(g) for g in got)) if got else \
+               "; it said nothing (no crash or close event arrived)"
+
     try:
         page.evaluate("1")
     except AttributeError:
         return True             # not a page we can ask about, see above
     except Exception as e:      # noqa: BLE001
-        log("  the board's page was ALREADY GONE at %s (%s, on evaluate)"
-            % (where, type(e).__name__))
+        log("  the board's page was ALREADY GONE at %s (%s, on evaluate)%s"
+            % (where, type(e).__name__, _why()))
         return False
     try:
         n = page.locator("#searchMC").count()
@@ -84,8 +105,8 @@ def _page_answers(page, where, log=print) -> bool:
         return True             # not a page we can ask about, see above
     except Exception as e:      # noqa: BLE001
         log("  the board's page's FRAME was already gone at %s (%s, on a "
-            "locator count -- evaluate had just answered)"
-            % (where, type(e).__name__))
+            "locator count -- evaluate had just answered)%s"
+            % (where, type(e).__name__, _why()))
         return False
 
 
@@ -611,7 +632,7 @@ def appstream_here(log=print):
                     "`lucy-login-standard.md` ties to a misspelled user "
                     "name.")
         app._capture_token()
-        _page_answers(page, "the end of appstream_here, before hand-over", log)
+        _page_answers(app, "the end of appstream_here, before hand-over", log)
         yield app
 
 # --- THE SEED, AND THE WALK THAT SAYS WHO DID NOT COME -----------------------
@@ -811,8 +832,7 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
         # FROM INSIDE THE STEP, which is the one place that has never asked.
         # Everything up to and including the hand-over answers; this is the
         # first statement on the other side of the `with`.
-        _page_answers(getattr(app, "page", None),
-                      "the seed, first statement inside the with", log)
+        _page_answers(app, "the seed, first statement inside the with", log)
         for n_acct, account in enumerate(accounts, start=1):
             # PER ACCOUNT, because .16 ruled out everything before the loop.
             # The same page object answered this exact locator count from
@@ -821,10 +841,9 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
             # the probe ran once, and the failure is on `select_office`: the
             # first account's own work is the only thing left that can be
             # taking the page out from under the second.
-            _page_answers(getattr(app, "page", None),
-                          "the seed, before select_office on funnel %s "
-                          "(%d of %d)" % (account, n_acct, len(accounts)),
-                          log)
+            _page_answers(app, "the seed, before select_office on funnel "
+                          "%s (%d of %d)"
+                          % (account, n_acct, len(accounts)), log)
             app.select_office(account)
             # WHO IS DUE IN. The Retention Report answers this in TWO page
             # loads where the calendar walk takes seven (Megan, 2026-11-09:

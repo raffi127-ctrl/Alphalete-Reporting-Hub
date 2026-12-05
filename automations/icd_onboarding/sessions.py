@@ -268,10 +268,8 @@ def appstream_anywhere(office_key: str = "", *, log=print):
     # reconnecting to one the last step's teardown has just shut.
     app = opened.__enter__()
     from automations.icd_onboarding.eco_steps import _page_answers
-    _page_answers(getattr(app, "page", None),
-                  "appstream_anywhere, just after __enter__", log)
+    _page_answers(app, "appstream_anywhere, just after __enter__", log)
     held["app"] = app
     held["close"] = lambda: opened.__exit__(None, None, None)
-    _page_answers(getattr(app, "page", None),
-                  "appstream_anywhere, handing over to the step", log)
+    _page_answers(app, "appstream_anywhere, handing over to the step", log)
     yield app

@@ -398,6 +398,29 @@ def test_a_dead_page_is_named_with_where_it_was_asked():
     assert any("ALREADY GONE at the hand-over" in s for s in said), said
 
 
+def test_it_reports_what_the_page_said_on_its_way_out():
+    """`appstream_here` parks crash/close events on `_went_away` and nothing
+    has ever read them out. A renderer CRASH and a CLOSE are the same
+    TargetClosedError to a caller and want different fixes."""
+    from automations.icd_onboarding.eco_steps import _page_answers
+
+    class _App:
+        def __init__(self):
+            self.page = _FakePage(answers=False)
+            self._went_away = ["the page's renderer CRASHED"]
+
+    said = []
+    assert _page_answers(_App(), "funnel 2", said.append) is False
+    assert any("renderer CRASHED" in s for s in said), said
+
+
+def test_it_says_when_nothing_was_reported():
+    from automations.icd_onboarding.eco_steps import _page_answers
+    said = []
+    _page_answers(_FakePage(answers=False), "funnel 2", said.append)
+    assert any("said nothing" in s for s in said), said
+
+
 def test_no_page_is_not_reported_as_dead():
     from automations.icd_onboarding.eco_steps import _page_answers
     said = []
