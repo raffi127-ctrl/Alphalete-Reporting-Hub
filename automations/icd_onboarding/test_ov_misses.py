@@ -109,5 +109,47 @@ class WhatTheRunDoesWithIt(unittest.TestCase):
         self.assertIn("not ticked", src)
 
 
+class ACompleteReadIsNotACompleteRoster(unittest.TestCase):
+    """The search must run on a COMPLETE read too.
+
+    `complete` means every ROW the table claims was read. It says nothing
+    about whether a name we hold folds to one of those rows -- and the bulk
+    read matches by exact folded name while `lookup_person` probes the
+    surname, a four-letter prefix and the first name through OwnerVille's
+    own search. Gating the search on `not complete` reported 14 of Raf's 31
+    Spectrum reps as "not in the Charter roster" without ever looking one of
+    them up (2026-12-06).
+    """
+
+    def _src(self):
+        import inspect
+        return inspect.getsource(_ES().from_ownerville)
+
+    def test_the_search_is_not_gated_on_an_incomplete_read(self):
+        src = self._src()
+        self.assertNotIn("if missing and complete:", src)
+        self.assertNotIn("if missing and not complete:", src)
+        # ...and it still searches.
+        self.assertIn("ov_table.lookup_person(page, name, heads, reps)", src)
+
+    def test_it_no_longer_claims_a_complete_read_cannot_be_searched(self):
+        # The old line asserted the inference outright, which is how it
+        # survived review: "read was complete, so the search cannot find them".
+        self.assertNotIn("the search cannot find them", self._src())
+
+    def test_a_miss_is_reported_as_a_non_match_not_an_absence(self):
+        # Until the search has run, "not in the roster" is a conclusion we
+        # have not earned -- it is a name that did not match.
+        src = self._src()
+        self.assertIn("did not match", src)
+
+    def test_the_budget_and_the_cooldown_still_guard_the_search(self):
+        # Searching every unmatched name is ~27s each, so widening WHEN it
+        # runs must not widen how much it may spend.
+        src = self._src()
+        self.assertIn("OVM.fresh(office_key, week_start, missing)", src)
+        self.assertIn("if time.monotonic() - t0 >= budget:", src)
+
+
 if __name__ == "__main__":
     unittest.main()

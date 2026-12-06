@@ -1286,13 +1286,33 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
     person, one at a time.
 
     Since 2026-11-21 read_table reads the request that fills the table, so one
-    call returns the WHOLE roster and `complete` says so. The per-person
-    search is kept only for the case where that read falls short, because
-    against a complete roster it cannot find anybody the read missed: the
-    search box fires the same request and filters the answer in the browser.
-    Measured here on the week of 11/15 — 22 of 39 missing, 7 searched over
-    203s, 22 still missing afterwards. Those 22 are not unread; they are not
-    enrolled in this programme yet, and no amount of searching changes that.
+    call returns the WHOLE roster and `complete` says so.
+
+    WHETHER A SEARCH CAN FIND SOMEBODY A COMPLETE READ MISSED IS UNSETTLED,
+    and this module used to answer it with a flat no -- the search ran only
+    when the read fell short. Two measurements disagree:
+
+      * the week of 11/15 here: 22 of 39 missing, 7 searched over 203s, 22
+        still missing afterwards -- searching found nobody
+      * `ov_table.lookup_person`: 15 of 15 found by probing the surname, a
+        four-letter prefix and the first name, where a bulk search found none
+        (2026-09-21), and its docstring is explicit that it is for "a name
+        spelled differently in OwnerVille"
+
+    They are not actually in conflict about the PAGE, only about the NAME. A
+    complete read holds every row the table has; what it does not hold is a
+    guarantee that a name we carry folds to one of those rows -- the bulk read
+    pairs on an exact folded name, the search probes substrings. So a miss on
+    a complete read means "did not match", which is either "not enrolled" or
+    "enrolled under a different spelling", and the two look identical here.
+
+    Since 2026-12-06 the search therefore runs either way, under the same
+    budget and cooldown, so the distinction is MEASURED rather than assumed.
+    The case that forced it: 14 of Raf's 31 Spectrum reps for the week of
+    11/29 were reported "not in the Charter roster" without one of them being
+    looked up, while the OBCL chart -- whose Charter boxes are written from
+    that same table -- had all seven of their boxes TRUE. If they really are
+    not enrolled the search finds nothing and the answer is unchanged.
     """
     import time
 
@@ -1345,20 +1365,17 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
                                                         campaign=prog)
             found = {B._fold(n) for n in reps}
             missing = [n for n in wanted if B._fold(n) not in found]
-            if missing and complete:
-                # STILL SAID OUT LOUD, just not searched for. These people have
-                # been looked for in the whole roster and are not in it, which is
-                # a real answer and the one somebody acts on -- they have not been
-                # added to this programme yet. Their columns stay untouched.
+            if missing:
                 # HOW BIG THE ROSTER WAS, and who is in it. "90 of this week's
                 # 90 are not in the RES-AT&T roster" is the right answer for a
                 # week of brand-new starts nobody has enrolled yet, AND the right
                 # answer for a read that returned four people off the wrong
                 # campaign -- and the line could not tell them apart, so neither
                 # could I ([[feedback_dont_explain_away_a_zero]]).
-                log("  ownerville: %d of this week's %d are not in the %s roster "
-                    "(read was complete, so the search cannot find them): %s"
+                log("  ownerville: %d of this week's %d did not match the %s "
+                    "roster%s: %s"
                     % (len(missing), len(wanted), prog,
+                       "" if complete else " (and the read FELL SHORT)",
                        ", ".join(missing[:8])
                        + (" ..." if len(missing) > 8 else "")))
                 log("    the roster it looked in holds %d rep(s)%s"
@@ -1367,7 +1384,29 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
                            " ..." if len(reps) > 6 else "") if reps else
                        " -- EMPTY, which is a read that found nothing rather "
                        "than a roster nobody is on"))
-            if missing and not complete:
+
+                # A COMPLETE READ IS NOT A COMPLETE ROSTER, and this branch used
+                # to run only when the read fell short. `complete` means we read
+                # every ROW the table claims -- it says nothing about whether a
+                # name we hold FOLDS to one of those rows. The old branch stated
+                # the opposite as settled fact in its own log line, which is how
+                # it survived: `lookup_person` probes the surname, a four-letter
+                # prefix and the first name, and is written for exactly the case
+                # of a name spelled differently in OwnerVille.
+                #
+                # WHAT IT COST: 14 of Raf's 31 Spectrum reps for the week of
+                # 11/29 were reported "not in the Charter roster" and never
+                # looked up, while the OBCL chart -- whose Charter boxes are
+                # written FROM that same table, by the sweep, which looks each
+                # person up by search -- had all seven of their boxes TRUE
+                # (2026-12-06). Nothing was wrong with the read; the two paths
+                # just matched names differently and only one of them searched.
+                #
+                # Searching costs ~27s a name, so it keeps the budget and the
+                # cooldown exactly as the short-read path had them. If somebody
+                # really has not been enrolled the search finds nothing and the
+                # answer is unchanged -- but it is now a MEASURED absence rather
+                # than an assumed one, and the log says which.
                 # DON'T ASK AGAIN ABOUT SOMEBODY OWNERVILLE ALREADY SAID IT HAS
                 # NOT GOT. Measured 2026-11-19: 21 of 29 were not there, each
                 # search costs ~27s, and the budget then ran out with 10 names
@@ -1377,9 +1416,10 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
                 # still picked up; until then the budget goes to new names.
                 ask = OVM.fresh(office_key, week_start, missing)
                 skipped = len(missing) - len(ask)
-                log("  ownerville: the read fell short — %d of this week's %d "
-                    "unanswered, asking the search for them"
-                    % (len(missing), len(wanted)))
+                log("    asking OwnerVille's own search for the %d that did "
+                    "not match%s"
+                    % (len(missing),
+                       "" if complete else " (the read also fell short)"))
                 if skipped:
                     log("    skipping %d OwnerVille said it has not got in the "
                         "last %d min — they are re-asked after that, not ticked"
