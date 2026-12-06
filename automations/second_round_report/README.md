@@ -1,0 +1,28 @@
+# Second round report, and the ApplicantStream calendar tools beside it
+
+`run.py` is the 2nd rounds + new starts report, AT&T vs Verizon, off the Vantura Daily Update (its docstring has the rules). The rest of this folder drives ApplicantStream through Lucy 2's session. Each tool is a flag on the report, queued with `lucy rerun second_round_report ...`, and writes what it found to a tab of the control sheet because a queue result cell holds about 470 characters.
+
+| Flag | Module | What it does | Tab it writes |
+|---|---|---|---|
+| `--appstream-pull --from D --through D` | `appstream_people.py` | READ-ONLY. Per-person lists behind office 11580's Retention Details (2nd rounds, offers, brought on board, new starts) | 2R AppStream Pull |
+| `--calendar-probe --probe-office N --probe-goto "p=102;p=345"` | `calendar_probe.py` | READ-ONLY. Maps an office's pages: links, fields, buttons, page functions. Never clicks or submits | AS Calendar Probe |
+| `--calendar-walk "step ;; step"` | `calendar_walk.py` | Scripted steps in office 23536 only, every request logged. Built for the dummy applicant; also used to read pages that load in pieces | AS Calendar Walk |
+| `--calendar-add [--add-limit N]` | `calendar_add.py` | Puts the people on the 'AS Calendar Adds' tab on office 23536's calendar: second round today, then brought on board with their start date | AS Calendar Adds (status), AS Calendar Add Log |
+
+## Why the calendar tools exist (Carlos, 2026-12-06)
+
+Nicolas Murrugarra has his own ApplicantStream office (23536, High Value Acquisitions). Carlos wants the Verizon team's second rounds, and the people who start for Verizon, to show on that office's calendar, "without the applicant getting all the emails and text messages". The Verizon team is decided by the Daily Update's "2nd round" column against the Verizon Sales Board, never by ApplicantStream's Done By (some are marked under Carlos there on purpose).
+
+## What the site allows
+
+- No way to enter someone straight into the second round. The path is: Enter Apps Manually with "Send To Calendar?" (a first interview), Show Up = Yes, "Schedule 2nd", Show Up = Yes, "Bring on Board" with BOTH "3rd Interview?" and "On Board?" ticked.
+- "Schedule 2nd" and the bring-on-board start date take today or later only. A second round cannot be backdated; Carlos: "Just put the second round as today, and just make sure the start date is correct."
+- Never tick a Road Map campaign in the Bring on Board box: it enrolls the person and sends a welcome email.
+- Once brought on board a person cannot be removed, only retired (Active list, the row's checkbox, "Retire") and edited from the Retired list.
+- Office setting "Enable Fast Track Application" (off) would add a one-step button to the entry page. Not tried: it is a settings change.
+
+## The rule that matters
+
+Nothing may reach an applicant. `--calendar-add` reads the office's SMS and email template pages first and touches nobody unless every type is empty, enters a person once only, and ends the run at the first person who does not go through exactly like the dummy did. To resume a stopped row, set its Status to `retry` on the tab.
+
+Names, phones and emails live only in the control sheet tabs. This repo is public: none go in here.
