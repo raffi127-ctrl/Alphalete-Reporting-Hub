@@ -106,6 +106,19 @@ def held_names(monday: dt.date, path: Path = HOLD_FILE) -> Dict[str, str]:
             if str(h.get("roll_monday", "")) == monday.isoformat()}
 
 
+def added_names(monday: dt.date, path: Path = HOLD_FILE) -> List[str]:
+    """Names the roll of THIS monday writes into the New Starts/Raf box: people
+    not on last week's tab at all (Raf 2026-12-06, LinkedIn funnel: orientation
+    Wednesday, first day Monday -- "add them to the new start sales board when
+    we remake the sales board this Monday"). Only on its own roll_monday."""
+    try:
+        adds = json.loads(path.read_text(encoding="utf-8")).get("adds", [])
+    except FileNotFoundError:
+        return []
+    return [a["name"].strip() for a in adds
+            if str(a.get("roll_monday", "")) == monday.isoformat()]
+
+
 WEEK1_AGAIN = "WEEK 1 AGAIN"         # box header 'Week 1 again?' (checkbox column)
 
 
@@ -262,7 +275,8 @@ def new_starts_box(values, start: int) -> Tuple[int, int, int]:
 
 
 def plan(values, formulas, raw, monday: dt.date,
-         held: Optional[Dict[str, str]] = None) -> Dict[str, object]:
+         held: Optional[Dict[str, str]] = None,
+         adds: Optional[List[str]] = None) -> Dict[str, object]:
     """Everything the copy needs, read off LAST week's tab (values/formulas/raw
     = formatted / FORMULA / UNFORMATTED_VALUE). Row numbers are the old tab's.
     held = held_names(): those stay New Starts one more week (box row kept,
@@ -383,6 +397,31 @@ def plan(values, formulas, raw, monday: dt.date,
         for c, v in enumerate(values[r - 1], 1):
             if str(v).strip() and _typed(formulas, r, c):
                 cells[K.col_letter(c) + str(r)] = ""
+
+    # adds (new_starts_hold.json): into the Raf box's free rows, top down -- a
+    # row that just got emptied or was blank, never a held one, never past the
+    # next box's title (El Paso). Nobody already in the box twice.
+    adds = list(added_names(monday) if adds is None else adds)
+    added, not_added = [], []
+    if adds and ns_title:
+        in_box = {_norm(base_name(n)) for n in ns_names}
+        todo = [a for a in adds if _norm(base_name(a)) not in in_box]
+        not_added += [a for a in adds if a not in todo]
+        for r in range(ns_first, ns_last + 1):
+            if not todo:
+                break
+            if _box_header(values[r - 1]):
+                break
+            name = str(_cell(values, r, nc)).strip()
+            if name and _norm(base_name(name)) in held:
+                continue
+            if name and not _typed(formulas, r, nc):
+                continue
+            cells[K.col_letter(nc) + str(r)] = todo[0]
+            added.append(todo.pop(0))
+        not_added += todo
+    elif adds:
+        not_added += adds
     off_keys = {_norm(base_name(n)) for n in off_board}
     missing = [n for n in ns_names if _norm(base_name(n)) not in on_board
                and _norm(base_name(n)) not in ns_term
@@ -403,6 +442,7 @@ def plan(values, formulas, raw, monday: dt.date,
     return {"cells": cells, "delete": delete, "terminated": terminated,
             "off_board": off_board, "renames": renames, "missing": missing, "history_row": hist,
             "kept_new_starts": sorted(set(kept)),
+            "added_new_starts": added, "not_added": not_added,
             "history_line": line, "first": first, "last": last, "name_col": nc}
 
 
@@ -807,6 +847,9 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
             "%s -> %s" % kv for kv in p["renames"].items()) or "-"))
         print("    New Starts not on the board: %s" % (", ".join(p["missing"]) or "-"))
         print("    kept as New Starts one more week: %s" % (", ".join(p["kept_new_starts"]) or "-"))
+        print("    added to the New Starts box: %s" % (", ".join(p["added_new_starts"]) or "-"))
+        if p["not_added"]:
+            print("    ! NOT added (already there / no free row): " + ", ".join(p["not_added"]))
         print("  PREVIEW -- nothing written (--apply writes)")
         return 0, []
     p = roll_board(sh, old_board, new_board, monday, tabs[old_board])
@@ -820,6 +863,12 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
     if p.get("kept_new_starts"):
         notes.append("Kept as New Starts one more week (new_starts_hold.json): "
                      + ", ".join(p["kept_new_starts"]))
+    if p.get("added_new_starts"):
+        notes.append("Added to the New Starts box (new_starts_hold.json): "
+                     + ", ".join(p["added_new_starts"]))
+    if p.get("not_added"):
+        notes.append("NOT added to the New Starts box (already there / no free row): "
+                     + ", ".join(p["not_added"]))
     if p["missing"]:
         notes.append("New Starts not on the board (not added): " + ", ".join(p["missing"]))
         print("    ! " + notes[-1])

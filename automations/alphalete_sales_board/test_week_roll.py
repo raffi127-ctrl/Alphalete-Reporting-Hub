@@ -384,7 +384,7 @@ class HeldNewStart(unittest.TestCase):
 
     def test_checkbox_keeps_row_and_wipes_only_roll_call(self):
         g = self._grid_checkbox()
-        p = W.plan(g, g, g, dt.date(2026, 12, 7), held={})
+        p = W.plan(g, g, g, dt.date(2026, 12, 7), held={}, adds=[])
         c = p["cells"]
         self.assertEqual(sorted(p["kept_new_starts"]), ["Hilario Pena", "Zyon Wells"])
         self.assertEqual((c.get("E8"), c.get("G8")), ("", ""))   # roll call wiped
@@ -403,7 +403,7 @@ class HeldNewStart(unittest.TestCase):
     def test_checkbox_rep_already_on_board_stays_first_week(self):
         g = self._grid_checkbox()
         g[2][2] = "Zyon Wells"
-        p = W.plan(g, g, g, dt.date(2026, 12, 7), held={})
+        p = W.plan(g, g, g, dt.date(2026, 12, 7), held={}, adds=[])
         self.assertNotIn("J3", p["cells"])
         self.assertNotIn("Zyon Wells", p["renames"])
 
@@ -416,6 +416,33 @@ class HeldNewStart(unittest.TestCase):
                                                 "roll_monday": "2026-11-30"}]}))
             self.assertEqual(W.held_names(dt.date(2026, 11, 30), f), {"ZYON WELLS": "Zyon Wells"})
             self.assertEqual(W.held_names(dt.date(2026, 12, 7), f), {})
+
+    def test_adds_fill_free_raf_box_rows_not_held_not_el_paso(self):
+        g = self._grid_checkbox()
+        g[8][2] = ""                      # a blank row in the Raf box
+        p = W.plan(g, g, g, dt.date(2026, 12, 7), held={},
+                   adds=["Troy Cogdell", "Gage Schemet", "Zyon Wells"])
+        c = p["cells"]
+        self.assertNotIn("C8", c)                       # ticked Zyon keeps his row
+        self.assertEqual(c.get("C9"), "Troy Cogdell")   # first free row
+        self.assertEqual(p["added_new_starts"], ["Troy Cogdell"])
+        # no more free rows before the El Paso title; Zyon is already in the box
+        self.assertEqual(sorted(p["not_added"]), ["Gage Schemet", "Zyon Wells"])
+        for a1 in ("C10", "C11", "C12", "C13"):
+            self.assertNotIn(a1, c)
+
+    def test_adds_count_only_on_their_monday(self):
+        import json, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "h.json"
+            f.write_text(json.dumps({"adds": [{"name": " Troy Cogdell ",
+                                               "roll_monday": "2026-12-07"}]}))
+            self.assertEqual(W.added_names(dt.date(2026, 12, 7), f), ["Troy Cogdell"])
+            self.assertEqual(W.added_names(dt.date(2026, 12, 14), f), [])
+
+    def test_real_hold_file_has_the_linkedin_adds(self):
+        self.assertEqual(len(W.added_names(dt.date(2026, 12, 7))), 5)
 
     def test_real_hold_file_reads(self):
         self.assertIn("ZYON WELLS", W.held_names(dt.date(2026, 11, 30)))
