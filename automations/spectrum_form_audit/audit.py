@@ -180,7 +180,15 @@ def read_form(grid: List[List[str]]) -> List[FormRow]:
         return next((j for j, h in enumerate(head)
                      if any(h.startswith(w) for w in want)), None)
 
-    c_date, c_rep = col("sale date"), col("rep first")
+    c_date = col("sale date")
+    # The rep column was 'Rep First and Last Name' until 12/2026, when the
+    # form question became "Who's name should this sale go to for the sales
+    # board? ..." (a separate "Who's CODE was this sale written under?"
+    # column came in too — that one is NOT who the board credits).
+    c_rep = col("rep first")
+    if c_rep is None:
+        c_rep = next((j for j, h in enumerate(head)
+                      if "sale go to" in h and "sales board" in h), None)
     c_cust, c_acct = col("customer"), col("account")
     if c_date is None or c_rep is None:
         raise RuntimeError("form tab: no 'Sale Date' / 'Rep First and Last "

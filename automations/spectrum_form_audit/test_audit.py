@@ -93,5 +93,26 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(R.window(dt.date(2026, 12, 8)), [dt.date(2026, 12, 7)])
 
 
+class FormHeaderRenamed(unittest.TestCase):
+    """12/2026: the rep question was reworded and a 'CODE' column added."""
+
+    def test_new_question_text(self):
+        head = ["Timestamp", "Sale Date",
+                "Who's name should this sale go to for the sales board? "
+                "Please provide first and last name",
+                "Customer First and Last Name",
+                "Account Number Or Order Number. ", "Install Date",
+                "Who's CODE was this sales written under? Please provide "
+                "First and last name"]
+        rows = A.read_form([head, ["x", "12/2/2026", "Kaniyah Moore", "B",
+                                   "8260130233563884", "", "Raf Hidalgo"]])
+        self.assertEqual(rows[0].rep, "Kaniyah Moore")
+        self.assertEqual(rows[0].account, "8260130233563884")
+
+    def test_unknown_header_still_fails_loud(self):
+        with self.assertRaises(RuntimeError):
+            A.read_form([["Timestamp", "Sale Date", "Seller"]])
+
+
 if __name__ == "__main__":
     unittest.main()
