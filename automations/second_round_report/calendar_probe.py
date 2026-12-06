@@ -289,14 +289,14 @@ def run(find: List[str], office: Optional[str], gotos: List[str], follow: str, f
     return sink.rows
 
 
-def write_tab(rows: List[List[str]], log=print) -> None:
+def write_tab(rows: List[List[str]], log=print, tab: str = TAB) -> None:
     from automations.recruiting_report.fill import open_by_key, _retry
     from automations.second_round_report.appstream_people import CONTROL_SHEET
     sh = open_by_key(CONTROL_SHEET)
     try:
-        ws = sh.worksheet(TAB)
+        ws = sh.worksheet(tab)
     except Exception:  # noqa: BLE001 -- first probe: make the tab
-        ws = sh.add_worksheet(title=TAB, rows=max(200, len(rows) + 10), cols=len(HEADER))
+        ws = sh.add_worksheet(title=tab, rows=max(200, len(rows) + 10), cols=len(HEADER))
     _retry(lambda: ws.clear())
     if ws.row_count < len(rows) + 5:
         ws.add_rows(len(rows) + 5 - ws.row_count)
@@ -306,4 +306,4 @@ def write_tab(rows: List[List[str]], log=print) -> None:
         block = ([HEADER] + rows)[i:i + 400]
         if block:
             _retry(lambda b=block, at=i: ws.update("A%d" % (at + 1), b, value_input_option="RAW"))
-    log("[probe] wrote %d row(s) to '%s'" % (len(rows), TAB))
+    log("[probe] wrote %d row(s) to '%s'" % (len(rows), tab))

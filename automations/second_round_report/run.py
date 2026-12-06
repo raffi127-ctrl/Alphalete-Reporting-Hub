@@ -802,6 +802,10 @@ def main(argv=None) -> int:
                     help="--calendar-probe: pages to open, ';' between them, as parameters (default p=102, the calendar)")
     ap.add_argument("--probe-follow", help="--calendar-probe: regex of menu-link text to open too ('' = none)")
     ap.add_argument("--probe-funcs", help="--calendar-probe: regex of page-function names whose source to keep")
+    ap.add_argument("--calendar-walk", metavar="STEPS",
+                    help="the DUMMY applicant's scripted walk in one AppStream office, every request logged to the "
+                         "'AS Calendar Walk' tab, then stop (steps and guards: calendar_walk.py)")
+    ap.add_argument("--walk-office", default="23536", help="--calendar-walk: the office (only those calendar_walk allows)")
     a = ap.parse_args(argv)
     if a.only_on and dt.date.today().isoformat() != a.only_on:
         _log("--only-on %s: today is %s -- nothing to do" % (a.only_on, dt.date.today()))
@@ -826,6 +830,10 @@ def main(argv=None) -> int:
     if a.text and chains and not a.force and not a.dm and all(sent.get("%s|%s" % (text_key, c)) for c in chains):
         # the retry timer after a good send: don't walk AppStream again for nothing
         _log("text %s already sent to %s -- nothing to do" % (text_key, ", ".join(chains)))
+        return 0
+    if a.calendar_walk:
+        from automations.second_round_report import calendar_walk as CW
+        CW.write_tab(CW.run(a.calendar_walk, a.walk_office, log=_log), log=_log)
         return 0
     if a.calendar_probe:
         from automations.second_round_report import calendar_probe as CP
