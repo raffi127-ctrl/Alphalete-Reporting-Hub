@@ -123,15 +123,54 @@ def _group_dm(png: Path, comment: str, dry: bool) -> str:
     return json.dumps(res)[:200]
 
 
-def run(*, overview: bool, icd: str, dry: bool, out_dir: Optional[Path] = None) -> int:
+TWO_WEEK_DAYS = (6, 0)   # Sun + Mon (Carlos 12/6): last week's final picture AND the new week's
+
+
+def _wk_label(sat: dt.date) -> str:
+    sun = sat - dt.timedelta(days=6)
+    return "%s – %s" % (sun.strftime("%b %-d"), sat.strftime("%b %-d"))
+
+
+def _two_week_overview(svc, gids, out_dir: Path, today: dt.date, dry: bool) -> None:
+    """Carlos 12/6: "Sunday, when you send the overview, that's looking at the new week. Always send two
+    screenshots: one for the prior week and one for the new week." Late card charges for Saturday post
+    Sun/Mon, so both days send: LAST week (Sun–Sat just ended) then THIS week so far. Points the Dashboard
+    week picker (C4) at each week in turn, then puts back whatever was there."""
+    import time
+    this_sat = today + dt.timedelta(days=(5 - today.weekday()) % 7)
+    last_sat = this_sat - dt.timedelta(days=7)
+    ser = lambda d: (d - dt.date(1899, 12, 30)).days
+    hdr = svc.values().get(spreadsheetId=PNL, range="'Business Weekly'!4:4", valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [[]])[0]
+    orig = svc.values().get(spreadsheetId=PNL, range="Dashboard!C4", valueRenderOption="FORMULA").execute().get("values", [[""]])[0][0]
+    shots = [(last_sat, "Last week · %s (final)" % _wk_label(last_sat)),
+             (this_sat, "This week so far · %s" % _wk_label(this_sat))]
+    try:
+        for sat, title in shots:
+            if ser(sat) not in hdr:
+                log("overview: no Business Weekly column for week ending %s yet — skipped '%s'" % (sat, title))
+                continue
+            svc.values().update(spreadsheetId=PNL, range="Dashboard!C4", valueInputOption="USER_ENTERED",
+                                body={"values": [["=DATE(%d,%d,%d)" % (sat.year, sat.month, sat.day)]]}).execute()
+            time.sleep(4)
+            png = export_png(gids[DASH_TAB], DASH_RANGE, out_dir / ("overview-%s-we-%s.png" % (today.isoformat(), sat.isoformat())))
+            log("overview %s: %s -> %s" % (title, png, _group_dm(png, "Carlos P&L overview · %s" % title, dry)))
+    finally:
+        svc.values().update(spreadsheetId=PNL, range="Dashboard!C4", valueInputOption="USER_ENTERED",
+                            body={"values": [[orig or "='Business Weekly'!C4"]]}).execute()
+
+
+def run(*, overview: bool, icd: str, dry: bool, out_dir: Optional[Path] = None, as_of: Optional[dt.date] = None) -> int:
     svc = _svc()
     gids = _gids(svc)
     out_dir = out_dir or Path(tempfile.mkdtemp())
-    today = dt.date.today()
+    today = as_of or dt.date.today()
     st = _state()
     if overview:
-        png = export_png(gids[DASH_TAB], DASH_RANGE, out_dir / ("overview-%s.png" % today.isoformat()))
-        log("overview: %s -> %s" % (png, _group_dm(png, "Carlos P&L overview · %s" % today.strftime("%a %b %-d"), dry)))
+        if today.weekday() in TWO_WEEK_DAYS:
+            _two_week_overview(svc, gids, out_dir, today, dry)
+        else:
+            png = export_png(gids[DASH_TAB], DASH_RANGE, out_dir / ("overview-%s.png" % today.isoformat()))
+            log("overview: %s -> %s" % (png, _group_dm(png, "Carlos P&L overview · %s" % today.strftime("%a %b %-d"), dry)))
     if icd != "off":
         rng, week, total = icd_grid(svc)
         # key on the week date only ("wk 11/29"), so adding the "P12" label (12/4) didn't look like a new week
@@ -158,11 +197,13 @@ def main(argv=None) -> int:
     ap.add_argument("--no-overview", action="store_true")
     ap.add_argument("--icd", choices=["auto", "force", "off"], default="auto", help="auto = only when the newest week changed")
     ap.add_argument("--out", help="folder to keep the PNGs (default: temp)")
+    ap.add_argument("--as-of", help="pretend today is YYYY-MM-DD (test the Sun/Mon two-week pictures)")
     a = ap.parse_args(argv)
     out = Path(a.out) if a.out else None
     if out:
         out.mkdir(parents=True, exist_ok=True)
-    return run(overview=not a.no_overview, icd=a.icd, dry=a.dry_run, out_dir=out)
+    as_of = dt.date.fromisoformat(a.as_of) if a.as_of else None
+    return run(overview=not a.no_overview, icd=a.icd, dry=a.dry_run, out_dir=out, as_of=as_of)
 
 
 if __name__ == "__main__":
