@@ -1,7 +1,8 @@
-"""owner_churn: wireless churn ICD totals per owner in Tableau's buckets, Airs
-and BYODs in (Carlos 2026-11-23: "do the same table for wireless churn.
-Include airs and BYODs. Just the table that shows ICD totals 0-30 day 31 day
-60 day 90 day Churn What tableau churn reports look at")."""
+"""owner_churn: wireless churn ICD totals per owner in Tableau's buckets
+(Carlos 2026-11-23: "do the same table for wireless churn ... What tableau
+churn reports look at"). Since 2026-12-06 two tables, no Air: "lets make a
+table for non byod and make one with non byod and byod together. if tableau
+doesnt count air lets just not look at its churn"."""
 import datetime as dt
 import unittest
 from unittest import mock
@@ -61,22 +62,61 @@ class Counting(unittest.TestCase):
         self.assertEqual(self.per_cls["wireless"]["0-30 Day"]["act"], 2)
 
 
+def buckets(acts, discs):
+    return {b: {"act": a, "disc": d}
+            for b, a, d in zip(("0-30 Day", "30 Day", "60 Day", "90 Day"), acts, discs)}
+
+
+def render_spy(got):
+    return lambda title, sub, columns, rows, out: got.update(
+        title=title, sub=sub, columns=columns, rows=rows, out=out) or out
+
+
 class Picture(unittest.TestCase):
     def test_one_row_per_owner_tableau_bucket_columns(self):
-        o1 = OC.OfficeChurn("Carlos Hidalgo", "NDS",
-                            {"0-30 Day": {"act": 50, "disc": 2}, "30 Day": {"act": 0, "disc": 0}}, {}, 9)
-        o2 = OC.OfficeChurn("Rafael Hidalgo", "D2D", {"0-30 Day": {"act": 40, "disc": 4}}, {}, 9)
+        o1 = OC.OfficeChurn("Carlos Hidalgo", "NDS", {}, {}, 9)
+        o1.views["phones"] = {"0-30 Day": {"act": 50, "disc": 2}, "30 Day": {"act": 0, "disc": 0}}
+        o2 = OC.OfficeChurn("Rafael Hidalgo", "D2D", {}, {}, 9)
+        o2.views["phones"] = {"0-30 Day": {"act": 40, "disc": 4}}
         got = {}
-        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png",
-                        lambda title, sub, columns, rows, out: got.update(
-                            title=title, sub=sub, columns=columns, rows=rows) or out):
-            OC.summary_png([o1, o2], TODAY, out_dir=mock.MagicMock())
+        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png", render_spy(got)):
+            OC.summary_png([o1, o2], TODAY, "phones", out_dir=mock.MagicMock())
+        self.assertEqual(got["title"], "WIRELESS CHURN — OWNERS (NON-BYOD + BYOD)")
         self.assertEqual(got["columns"], ["0-30 Day", "30 Day", "60 Day", "90 Day"])
         self.assertEqual([r[0] for r in got["rows"]], ["Carlos Hidalgo", "Rafael Hidalgo"])
         c = got["rows"][0][3]["0-30 Day"]
         self.assertEqual((c["disc"], c["act"], c["rate"], c["color"]), ("2", "50", "4.0%", "Yellow"))
         self.assertEqual(got["rows"][0][3]["30 Day"], {})      # nothing activated: blank
         self.assertIn("Rafael: his office's D2D wireless churn view", got["sub"])
+        self.assertIn("Airs not counted", got["sub"])
+
+    def test_non_byod_table_and_its_n_a(self):
+        o1 = OC.OfficeChurn("Carlos Hidalgo", "NDS", {}, {}, 9)
+        o1.views["nonbyod"] = buckets((239, 6, 0, 0), (33, 0, 0, 0))
+        o2 = OC.OfficeChurn("Atef Choudhury", "D2D", {}, {"wireless": buckets((9, 9, 9, 9), (1, 1, 1, 1))}, 9)
+        got, out_dir = {}, mock.MagicMock()
+        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png", render_spy(got)):
+            OC.summary_png([o1, o2], TODAY, "nonbyod", out_dir=out_dir)
+        self.assertEqual(got["title"], "WIRELESS CHURN — OWNERS (NON-BYOD)")
+        self.assertEqual(got["rows"][0][3]["0-30 Day"]["rate"], "13.8%")
+        # never our own BYOD split: no Tableau Non-BYOD number = n/a
+        self.assertEqual(got["rows"][1][3]["0-30 Day"], {"rate": "n/a", "color": ""})
+        self.assertIn("n/a = Atef: no Non-BYOD number on Tableau", got["sub"])
+        self.assertIn("filtered to Non-BYOD", got["sub"])
+        self.assertEqual(out_dir.__truediv__.call_args[0][0], "owner_churn_nonbyod.png")
+
+    def test_order_log_fallback_has_no_air(self):
+        o = OC.OfficeChurn("Someone Else", "D2D", {}, {
+            "wireless": buckets((10, 0, 0, 0), (1, 0, 0, 0)),
+            "byod": buckets((5, 0, 0, 0), (1, 0, 0, 0)),
+            "air": buckets((100, 0, 0, 0), (50, 0, 0, 0))}, 9)
+        counts, basis = o.counts("phones")
+        self.assertEqual((counts["0-30 Day"], basis), ({"act": 15, "disc": 2}, "order log"))
+        self.assertEqual(o.counts("nonbyod"), (None, None))
+        got = {}
+        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png", render_spy(got)):
+            OC.summary_png([o], TODAY, "phones", out_dir=mock.MagicMock())
+        self.assertIn("Someone: counted off the order log", got["sub"])
 
 
 class Coverage(unittest.TestCase):
@@ -115,52 +155,115 @@ class Coverage(unittest.TestCase):
                                 ["Rafael Hidalgo", "B", "Disconnected"]])
 
 
-class TableauPhones(unittest.TestCase):
-    """Carlos: "What tableau churn reports look at" -- phones are the view's
-    ICD totals, Air comes on top from the order log."""
+class TableauViews(unittest.TestCase):
+    """Both tables come off Tableau's own churn view: unfiltered for Non-BYOD +
+    BYOD, the "Non-BYOD or BYOD" filter set in the link for Non-BYOD."""
 
-    def test_view_phones_plus_order_log_air(self):
-        o = OC.OfficeChurn("Jairo Ruiz", "NDS",
-                           {b: {"act": 999, "disc": 999} for b, _lo, _hi in OC.BUCKETS},
-                           {"air": {"0-30 Day": {"act": 48, "disc": 5},
-                                    "90 Day": {"act": 31, "disc": 9}}}, 9)
-        phones = {"Jairo Ruiz": OC._from_view({"0-30": {"num": 69.0, "denom": 1382.0},
-                                               "30": {"num": 83.0, "denom": 1503.0},
-                                               "60": {"num": 151.0, "denom": 1483.0},
-                                               "90": {"num": 199.0, "denom": 1265.0}})}
-        OC.apply_tableau([o], phones, log=lambda m: None)
-        self.assertEqual(o.basis, "tableau")
-        self.assertEqual(o.total["0-30 Day"], {"act": 1430, "disc": 74})
-        self.assertEqual(o.total["30 Day"], {"act": 1503, "disc": 83})
-        self.assertEqual(o.total["90 Day"], {"act": 1296, "disc": 208})
+    def test_filtered_link(self):
+        from automations.office_metrics import nds_churn as NC
+        url = OC.filtered_url(NC.CHURN_VIEW_URL)
+        self.assertTrue(url.startswith(NC.CHURN_VIEW_URL.split("?")[0] + "?"))
+        self.assertTrue(url.endswith("?Non-BYOD%20or%20BYOD=Non-BYOD&:iid=1"))
+        self.assertEqual(url.count("?"), 1)
 
-    def test_no_view_keeps_the_order_log_count_and_says_so(self):
-        o = OC.OfficeChurn("Someone Else", "D2D", {"0-30 Day": {"act": 10, "disc": 1}}, {}, 9)
-        OC.apply_tableau([o], {}, log=lambda m: None)
-        self.assertEqual(o.basis, "order log")
-        self.assertEqual(o.total["0-30 Day"], {"act": 10, "disc": 1})
-        got = {}
-        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png",
-                        lambda title, sub, columns, rows, out: got.update(sub=sub) or out):
-            OC.summary_png([o], TODAY, out_dir=mock.MagicMock())
-        self.assertIn("Someone: counted off the order log", got["sub"])
+    def test_each_table_gets_its_own_view(self):
+        from automations.office_metrics import nds_churn as NC
+        o = OC.OfficeChurn("Jairo Ruiz", "NDS", {}, {}, 9)
+        pulled = []
+        view = {"0-30": {"num": 69.0, "denom": 1382.0}, "30": {"num": 83.0, "denom": 1503.0},
+                "60": {"num": 151.0, "denom": 1483.0}, "90": {"num": 199.0, "denom": 1265.0}}
+        non = {"0-30": {"num": 60.0, "denom": 1200.0}, "30": {"num": 70.0, "denom": 1300.0},
+               "60": {"num": 140.0, "denom": 1300.0}, "90": {"num": 180.0, "denom": 1100.0}}
+        with mock.patch.object(OC, "_fresh", return_value=False), \
+             mock.patch.object(OC, "_download", side_effect=lambda url, sheet, out: pulled.append((url, out.name))), \
+             mock.patch.object(NC, "_parse", side_effect=lambda path: {
+                 "office_total": non if "nonbyod" in path.name else view}):
+            views = OC.tableau_views([o], TODAY, log=lambda m: None)
+        self.assertEqual(pulled[0], (NC.CHURN_VIEW_URL, "nds_churn_view_all_2026-11-23.csv"))
+        self.assertEqual(pulled[1], (OC.filtered_url(NC.CHURN_VIEW_URL),
+                                     "nds_churn_view_all_nonbyod_2026-11-23.csv"))
+        self.assertEqual(views["phones"]["Jairo Ruiz"]["0-30 Day"], {"act": 1382, "disc": 69})
+        self.assertEqual(views["nonbyod"]["Jairo Ruiz"]["90 Day"], {"act": 1100, "disc": 180})
+
+    def test_a_failed_non_byod_pull_leaves_the_other_table(self):
+        from automations.office_metrics import nds_churn as NC
+        o = OC.OfficeChurn("Jairo Ruiz", "NDS", {}, {}, 9)
+
+        def dl(url, sheet, out):
+            if "nonbyod" in out.name:
+                raise RuntimeError("No sheets to select")
+        with mock.patch.object(OC, "_fresh", return_value=False), \
+             mock.patch.object(OC, "_download", side_effect=dl), \
+             mock.patch.object(NC, "_parse", return_value={"office_total": {"0-30": {"num": 1.0, "denom": 10.0}}}):
+            views = OC.tableau_views([o], TODAY, log=lambda m: None)
+        self.assertIn("Jairo Ruiz", views["phones"])
+        self.assertEqual(views["nonbyod"], {})
+
+    def test_view_numbers_no_air(self):
+        o = OC.OfficeChurn("Jairo Ruiz", "NDS", {}, {"air": buckets((48, 0, 0, 31), (5, 0, 0, 9))}, 9)
+        phones = buckets((1382, 1503, 1483, 1265), (69, 83, 151, 199))
+        non = buckets((1200, 1300, 1300, 1100), (60, 70, 140, 180))
+        OC.apply_views([o], {"phones": {"Jairo Ruiz": phones}, "nonbyod": {"Jairo Ruiz": non}},
+                       log=lambda m: None)
+        self.assertEqual(o.counts("phones"), (phones, "tableau"))      # no Air on top any more
+        self.assertEqual(o.counts("nonbyod"), (non, "tableau"))
+
+    def test_a_filter_that_did_not_take_is_not_shown_as_non_byod(self):
+        phones = buckets((1382, 1503, 1483, 1265), (69, 83, 151, 199))
+        o = OC.OfficeChurn("Jairo Ruiz", "NDS", {}, {}, 9)
+        logs = []
+        OC.apply_views([o], {"phones": {"Jairo Ruiz": phones},
+                             "nonbyod": {"Jairo Ruiz": {b: dict(v) for b, v in phones.items()}}},
+                       log=logs.append)
+        self.assertEqual(o.counts("nonbyod"), (None, None))
+        self.assertTrue(any("filter did not take" in m for m in logs))
+        self.assertFalse(OC._filter_took(phones, buckets((1400, 1503, 1483, 1265), (69, 83, 151, 199))))
+        self.assertTrue(OC._filter_took(phones, buckets((1200, 1503, 1483, 1265), (60, 83, 151, 199))))
 
 
 class Thread(unittest.TestCase):
-    def test_churn_summary_goes_in_the_thread(self):
-        o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {"0-30 Day": {"act": 5, "disc": 1}}, {}, 9)
+    def test_both_tables_go_in_the_thread_non_byod_first(self):
+        o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {}, {}, 9)
         client = mock.Mock()
         client.conversations_replies.return_value = {"messages": []}   # not in the thread yet
         with mock.patch.object(OC, "read_offices", return_value=([o], [])), \
-             mock.patch.object(OC, "tableau_phones", return_value={}), \
-             mock.patch.object(OC, "summary_png", return_value="/tmp/c.png"), \
+             mock.patch.object(OC, "tableau_views", return_value={}), \
+             mock.patch.object(OC, "summary_png", side_effect=lambda offs, today, kind, **k: "/tmp/%s.png" % kind), \
              mock.patch("automations.shared.slack_metrics_post._client", return_value=client), \
              mock.patch("automations.shared.slack_metrics_post.dm_user_with_file") as dm:
             OC.run(["Carlos Hidalgo"], log=lambda m: None, today=TODAY, thread_ts="9.9")
         dm.assert_not_called()
-        kw = client.files_upload_v2.call_args[1]
-        self.assertEqual(kw["thread_ts"], "9.9")
-        self.assertIn("Wireless Churn", kw["initial_comment"])
+        calls = [c[1] for c in client.files_upload_v2.call_args_list]
+        self.assertEqual([c["thread_ts"] for c in calls], ["9.9", "9.9"])
+        self.assertEqual([c["file_uploads"][0]["file"] for c in calls], ["/tmp/nonbyod.png", "/tmp/phones.png"])
+        self.assertIn("*Owners — Wireless Churn (Non-BYOD)*", calls[0]["initial_comment"])
+        self.assertIn("*Owners — Wireless Churn (Non-BYOD + BYOD)*", calls[1]["initial_comment"])
+
+    def test_a_rerun_does_not_post_either_again(self):
+        o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {}, {}, 9)
+        client = mock.Mock()
+        client.conversations_replies.return_value = {"messages": [
+            {"ts": "1", "text": "\U0001F43A *Owners — Wireless Churn (Non-BYOD + BYOD)*"},
+            {"ts": "2", "text": "\U0001F43A *Owners — Wireless Churn (Non-BYOD)*"}]}
+        with mock.patch.object(OC, "read_offices", return_value=([o], [])), \
+             mock.patch.object(OC, "tableau_views", return_value={}), \
+             mock.patch.object(OC, "summary_png", side_effect=lambda offs, today, kind, **k: "/tmp/%s.png" % kind), \
+             mock.patch("automations.shared.slack_metrics_post._client", return_value=client):
+            OC.run(["Carlos Hidalgo"], log=lambda m: None, today=TODAY, thread_ts="9.9")
+        client.files_upload_v2.assert_not_called()
+
+    def test_only_the_new_table_counts_as_posted(self):
+        # the old single table's title must not block the Non-BYOD + BYOD one
+        o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {}, {}, 9)
+        client = mock.Mock()
+        client.conversations_replies.return_value = {"messages": [
+            {"ts": "1", "text": "\U0001F43A *Owners — Wireless Churn (Airs + BYODs)*"}]}
+        with mock.patch.object(OC, "read_offices", return_value=([o], [])), \
+             mock.patch.object(OC, "tableau_views", return_value={}), \
+             mock.patch.object(OC, "summary_png", side_effect=lambda offs, today, kind, **k: "/tmp/%s.png" % kind), \
+             mock.patch("automations.shared.slack_metrics_post._client", return_value=client):
+            OC.run(["Carlos Hidalgo"], log=lambda m: None, today=TODAY, thread_ts="9.9")
+        self.assertEqual(client.files_upload_v2.call_count, 2)
 
 
 class ThreadOwners(unittest.TestCase):
@@ -178,14 +281,15 @@ class ThreadOwners(unittest.TestCase):
         offices = self._offices()
         built, events = [], []
 
-        def png(offs, today, out_dir=None, file_name="owner_churn_summary.png"):
-            built.append(([o.label for o in offs], file_name))
-            return "/tmp/" + file_name
+        def png(offs, today, kind, out_dir=None, file_name=None):
+            name = file_name or "owner_churn_%s.png" % kind
+            built.append(([o.label for o in offs], name))
+            return "/tmp/" + name
         with mock.patch.object(OC, "read_offices", return_value=(offices, [])), \
-             mock.patch.object(OC, "tableau_phones", return_value={}), \
+             mock.patch.object(OC, "tableau_views", return_value={}), \
              mock.patch.object(OC, "summary_png", side_effect=png), \
              mock.patch.object(OC, "dm_table",
-                               side_effect=lambda path, *a, **k: events.append(("dm", path))), \
+                               side_effect=lambda paths, *a, **k: events.append(("dm", paths))), \
              mock.patch.object(OC.OW, "post_to_todays_thread",
                                side_effect=lambda path, cap, ts, today, **k: events.append(
                                    ("thread", path, ts, k["title"]))):
@@ -195,16 +299,20 @@ class ThreadOwners(unittest.TestCase):
 
     def test_four_in_the_thread_everyone_in_the_dm(self):
         built, events = self._run(["Carlos Hidalgo", "Khalil Mansour", "Colten Wright", "Jairo Ruiz"])
-        self.assertEqual(built[0][0][-1], "Rafael Hidalgo")                 # the DM's table
-        self.assertEqual(built[1], (["Carlos Hidalgo", "Khalil Mansour", "Colten Wright", "Jairo Ruiz"],
-                                    "owner_churn_thread.png"))
-        self.assertEqual(events, [("dm", "/tmp/owner_churn_summary.png"),
-                                  ("thread", "/tmp/owner_churn_thread.png", "today", OC.THREAD_TITLE)])
+        four = ["Carlos Hidalgo", "Khalil Mansour", "Colten Wright", "Jairo Ruiz"]
+        self.assertEqual(built[0][0][-1], "Rafael Hidalgo")                 # the DM's tables
+        self.assertEqual(built[2:], [(four, "owner_churn_nonbyod_thread.png"),
+                                     (four, "owner_churn_phones_thread.png")])
+        self.assertEqual(events, [
+            ("dm", {"nonbyod": "/tmp/owner_churn_nonbyod.png", "phones": "/tmp/owner_churn_phones.png"}),
+            ("thread", "/tmp/owner_churn_nonbyod_thread.png", "today", OC.THREAD_TITLES["nonbyod"]),
+            ("thread", "/tmp/owner_churn_phones_thread.png", "today", OC.THREAD_TITLES["phones"])])
 
-    def test_no_thread_owners_posts_the_dm_table(self):
+    def test_no_thread_owners_posts_the_dm_tables(self):
         built, events = self._run(None)
-        self.assertEqual(len(built), 1)
-        self.assertEqual(events[1][1], "/tmp/owner_churn_summary.png")
+        self.assertEqual(len(built), 2)
+        self.assertEqual([e[1] for e in events[1:]], ["/tmp/owner_churn_nonbyod.png",
+                                                      "/tmp/owner_churn_phones.png"])
 
     def test_flags(self):
         with mock.patch.object(OC, "run", return_value=0) as run:
@@ -224,21 +332,24 @@ class Entry(unittest.TestCase):
         self.assertEqual(run.call_args[1]["dm"], "U1")
 
     def test_dm_only_to_the_id_given_and_from_the_metrics_token_without_a_bot(self):
-        o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {"0-30 Day": {"act": 5, "disc": 1}}, {}, 9)
+        o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {}, {}, 9)
         sent = []
         with mock.patch.object(OC, "read_offices", return_value=([o], [])), \
-             mock.patch.object(OC, "tableau_phones", return_value={}), \
-             mock.patch.object(OC, "summary_png", return_value=mock.MagicMock(name="p")), \
+             mock.patch.object(OC, "tableau_views", return_value={}), \
+             mock.patch.object(OC, "summary_png", side_effect=lambda offs, today, kind, **k: "/tmp/%s.png" % kind), \
              mock.patch("automations.shared.slack_metrics_post.BOT_TOKEN_PATH") as tok, \
              mock.patch.dict("os.environ", {}, clear=False), \
              mock.patch("automations.shared.slack_metrics_post.dm_user_with_file",
-                        side_effect=lambda *a, **k: sent.append(k)):
+                        side_effect=lambda *a, **k: sent.append((a, k))):
             import os
             os.environ.pop("SLACK_BOT_TOKEN", None)
             tok.exists.return_value = False
             OC.run(["Carlos Hidalgo"], dm="U046G04P5LG", log=lambda m: None, today=TODAY)
-        self.assertEqual([k["user"] for k in sent], ["U046G04P5LG"])
-        self.assertFalse(sent[0]["as_bot"])
+        self.assertEqual([k["user"] for _a, k in sent], ["U046G04P5LG", "U046G04P5LG"])
+        self.assertEqual([a[0] for a, _k in sent], ["/tmp/nonbyod.png", "/tmp/phones.png"])
+        self.assertIn("Wireless Churn (Non-BYOD) — Carlos", sent[0][1]["comment"])
+        self.assertIn("Wireless Churn (Non-BYOD + BYOD) — Carlos", sent[1][1]["comment"])
+        self.assertFalse(sent[0][1]["as_bot"])
 
 
 if __name__ == "__main__":

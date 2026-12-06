@@ -502,7 +502,8 @@ def _entry(argv=None):
     args = list(argv if argv is not None else _sys.argv[1:])
     if "--owner-churn" in args:
         # Carlos 2026-11-23: wireless churn ICD totals per owner, Tableau's
-        # 0-30 / 30 / 60 / 90 day buckets, Airs + BYODs in (owner_churn.py)
+        # 0-30 / 30 / 60 / 90 day buckets; since 2026-12-06 two tables, Non-BYOD and
+        # Non-BYOD + BYOD, no Air (owner_churn.py)
         from automations.nds_metrics import owner_churn
         return owner_churn.entry(args)
     if "--owner-weeks" in args:

@@ -5,10 +5,24 @@ one. Add me to it"): "And then do the same table for wireless churn. Include
 airs and BYODs. Just the table that shows ICD totals 0-30 day 31 day 60 day
 90 day Churn What tableau churn reports look at".
 
-ONE picture: a row per owner (the whole office, every rep), a column per
-Tableau churn bucket -- 0-30 Day = activated 0-30 days ago, 30 Day = 31-60,
-60 Day = 61-90, 90 Day = 91-120 (the 'Churn Buckets' the order log and the
-CHURNRATES views use) -- each cell disconnected/activated + churn %.
+TWO pictures since 2026-12-06 (Carlos: "lets make a table for non byod and
+make one with non byod and byod together. if tableau doesnt count air lets
+just not look at its churn"): NON-BYOD, then NON-BYOD + BYOD. No Air in
+either -- none of the Tableau churn views count it. Each: a row per owner (the
+whole office, every rep), a column per Tableau churn bucket -- 0-30 Day =
+activated 0-30 days ago, 30 Day = 31-60, 60 Day = 61-90, 90 Day = 91-120 (the
+'Churn Buckets' the order log and the CHURNRATES views use) -- each cell
+disconnected/activated + churn %.
+
+  * NON-BYOD = the same CHURNRATES view with its "Non-BYOD or BYOD" filter set
+    to Non-BYOD in the link (BYOD_FIELD) -- the page Carlos reads (his 11/29
+    screenshot). NEVER our own BYOD classifier: on 11/29 it split Khalil about
+    25 lines away from Tableau's filter. No filtered number = "n/a". A link
+    filter Tableau ignores comes back identical to the unfiltered view; that
+    is caught (_filter_took) and shown as n/a too, never as Non-BYOD.
+  * NON-BYOD + BYOD = the view unfiltered, as below.
+
+Before 12/06 it was ONE picture, phones + Air:
 
 Counting -- PHONES (BYODs in) are Tableau's own numbers, AIR is added on:
   * phones = the ICD total on Smart Circle's NDS CHURNRATES view (ChurnALlExp,
@@ -65,6 +79,14 @@ D2D_CHUNKS = ((105, 61), (150, 106))
 # oldest activation (installs and shipments lag the sale) -- a shorter pull
 # leaves it blank ("n/a"), never undercounted.
 ACTIVATION_LAG_DAYS = 15
+# Carlos 2026-12-06: two tables, no Air. The filter on his CHURN RATES page
+# (11/29 screenshot: "Non-BYOD or BYOD" = Non-BYOD), set in the view's link.
+BYOD_FIELD = "Non-BYOD or BYOD"
+NONBYOD = "Non-BYOD"
+KINDS = ("nonbyod", "phones")      # posting order: Non-BYOD first
+KIND_LABEL = {"nonbyod": "NON-BYOD", "phones": "NON-BYOD + BYOD"}
+THREAD_TITLES = {"nonbyod": "Owners — Wireless Churn (Non-BYOD)",
+                 "phones": "Owners — Wireless Churn (Non-BYOD + BYOD)"}
 
 
 def office_churn(header: Sequence[str], rows: list, today: dt.date
@@ -96,6 +118,25 @@ class OfficeChurn:
         self.lines = lines
         self.covered = covered        # days of order dates the export reached
         self.basis = "order log"      # 'tableau' once the view's phones are in
+        self.views: Dict[str, Dict[str, Dict[str, int]]] = {}   # KINDS -> Tableau's buckets
+
+    def phones_from_log(self) -> Dict[str, Dict[str, int]]:
+        """The order log's phones, BYODs in, no Air -- only when Tableau has no
+        unfiltered number for this owner."""
+        out = {}
+        for b, _lo, _hi in BUCKETS:
+            out[b] = {k: sum(((self.per_cls.get(c) or {}).get(b) or {}).get(k, 0)
+                             for c in ("wireless", "byod")) for k in ("act", "disc")}
+        return out
+
+    def counts(self, kind: str) -> Tuple[Optional[Dict[str, Dict[str, int]]], Optional[str]]:
+        """-> ({bucket: {'act', 'disc'}} or None, 'tableau' | 'order log' | None).
+        Non-BYOD comes off Tableau's filter or not at all."""
+        if kind in self.views:
+            return self.views[kind], "tableau"
+        if kind == "phones":
+            return self.phones_from_log(), "order log"
+        return None, None
 
 
 def pull_d2d_long(today: dt.date, log=print) -> Tuple[List[Path], int]:
@@ -217,21 +258,37 @@ def cells(total: dict, covered: int = LOOKBACK_DAYS) -> dict:
     return out
 
 
-def summary_png(offices: Sequence[OfficeChurn], today: dt.date, out_dir: Path = OUT_DIR,
-                file_name: str = "owner_churn_summary.png") -> Path:
+def summary_png(offices: Sequence[OfficeChurn], today: dt.date, kind: str = "phones",
+                out_dir: Path = OUT_DIR, file_name: Optional[str] = None) -> Path:
+    """One table: `kind` 'nonbyod' (Tableau's Non-BYOD filter) or 'phones'
+    (Non-BYOD + BYOD, the view unfiltered). No Air in either (Carlos
+    2026-12-06)."""
     from automations.b2b_metrics.rep_boards import render_table_png
     columns = [b for b, _lo, _hi in BUCKETS]
-    rows = [(o.label, "", False, cells(o.total, o.covered)) for o in offices]
-    d2d = [o.label.split()[0] for o in offices if o.source != "NDS"]
-    own = [o.label.split()[0] for o in offices if o.basis != "tableau"]
+    rows, d2d, own, none = [], [], [], []
+    for o in offices:
+        first = o.label.split()[0]
+        counts, basis = o.counts(kind)
+        if counts is None:
+            none.append(first)
+            rows.append((o.label, "", False, {b: {"rate": "n/a", "color": ""} for b in columns}))
+            continue
+        if basis != "tableau":
+            own.append(first)
+        elif o.source != "NDS":
+            d2d.append(first)
+        rows.append((o.label, "", False, cells(counts, o.covered)))
+    what = ("Tableau's CHURN RATES view filtered to Non-BYOD (new AT&T phones)" if kind == "nonbyod"
+            else "Tableau's CHURN RATES view, Non-BYOD + BYOD (filter on All)")
     sub = ("ICD totals — %s (disconnected/activated lines by activation date: 0-30 Day = "
-           "activated 0-30 days ago, 30 Day = 31-60, 60 Day = 61-90, 90 Day = 91-120. Phones incl. "
-           "BYODs = Tableau's churn view%s + Internet Air off the order log%s)"
-           % (today.strftime("%B %d, %Y"),
+           "activated 0-30 days ago, 30 Day = 31-60, 60 Day = 61-90, 90 Day = 91-120. %s%s; "
+           "Airs not counted, Tableau doesn't count them%s%s)"
+           % (today.strftime("%B %d, %Y"), what,
               (" (%s: his office's D2D wireless churn view)" % " & ".join(d2d)) if d2d else "",
-              ("; %s: counted off the order log, not on the view" % " & ".join(own)) if own else ""))
-    return render_table_png("WIRELESS CHURN — OWNERS (AIRS + BYODS INCLUDED)", sub,
-                            columns, rows, out_dir / file_name)
+              ("; %s: counted off the order log, not on the view" % " & ".join(own)) if own else "",
+              ("; n/a = %s: no Non-BYOD number on Tableau" % " & ".join(none)) if none else ""))
+    return render_table_png("WIRELESS CHURN — OWNERS (%s)" % KIND_LABEL[kind], sub, columns, rows,
+                            out_dir / (file_name or "owner_churn_%s.png" % kind))
 
 
 def log_office(o: OfficeChurn, log=print) -> None:
@@ -254,67 +311,113 @@ def _from_view(tot: dict) -> Dict[str, Dict[str, int]]:
             for b, pk in PERIOD_OF.items()}
 
 
-def tableau_phones(offices: Sequence[OfficeChurn], today: dt.date, log=print
-                   ) -> Dict[str, Dict[str, Dict[str, int]]]:
-    """label -> {bucket: {'act', 'disc'}}: the ICD total phones (BYODs in, no
-    Air) off Tableau's own churn views. NDS owners: Smart Circle's CHURNRATES
+def filtered_url(base: str, field: str = BYOD_FIELD, value: str = NONBYOD) -> str:
+    """The view's link with one filter set: <view>?<field>=<value>&:iid=1 (the
+    nds_activation_rate.pull form)."""
+    from urllib.parse import quote
+    return "%s?%s=%s&:iid=1" % (base.split("?", 1)[0], quote(field), quote(value))
+
+
+def _download(url: str, sheet: str, out: Path) -> Path:
+    from automations.shared.tableau_patchright import download_crosstab_patchright
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return download_crosstab_patchright(url, sheet, out, verbose=False)
+
+
+def _fresh(path: Path) -> bool:
+    return path.exists() and path.stat().st_size > 200
+
+
+def tableau_views(offices: Sequence[OfficeChurn], today: dt.date, log=print
+                  ) -> Dict[str, Dict[str, Dict[str, Dict[str, int]]]]:
+    """{'phones' | 'nonbyod': {label: {bucket: {'act', 'disc'}}}}: the ICD
+    total phones off Tableau's own churn views, unfiltered (BYODs in, no Air)
+    and with the Non-BYOD filter. NDS owners: Smart Circle's CHURNRATES
     ChurnALlExp sliced to the owner. Rafael (D2D): his office's
     WirelessLocalOffice view (locked to RAFAEL HIDALGO). Missing = no view."""
-    out: Dict[str, Dict[str, Dict[str, int]]] = {}
+    out: Dict[str, Dict[str, Dict[str, Dict[str, int]]]] = {k: {} for k in KINDS}
     nds = [o for o in offices if o.source == "NDS"]
     if nds:
         from automations.office_metrics import nds_churn as NC
-        path = OUT_DIR / ("nds_churn_view_all_%s.csv" % today.isoformat())
-        try:
-            if not (path.exists() and path.stat().st_size > 200):
-                path.parent.mkdir(parents=True, exist_ok=True)
-                NC._fetch(path, verbose=False)
-            for o in nds:
-                NC._SLICE_OWNER = o.label
-                tot = NC._parse(path)["office_total"]
-                if tot:
-                    out[o.label] = _from_view(tot)
-                else:
-                    log("[owner-churn] %s: no rows on the NDS churn view" % o.label)
-        except Exception as e:  # noqa: BLE001 -- falls back to the order log
-            log("[owner-churn] NDS churn view unavailable (%s: %s)" % (type(e).__name__, str(e)[:120]))
+        for kind, url, slug in (("phones", NC.CHURN_VIEW_URL, "all"),
+                                ("nonbyod", filtered_url(NC.CHURN_VIEW_URL), "all_nonbyod")):
+            path = OUT_DIR / ("nds_churn_view_%s_%s.csv" % (slug, today.isoformat()))
+            try:
+                if not _fresh(path):
+                    _download(url, NC.WORKSHEET, path)
+                for o in nds:
+                    NC._SLICE_OWNER = o.label
+                    tot = NC._parse(path)["office_total"]
+                    if tot:
+                        out[kind][o.label] = _from_view(tot)
+                    else:
+                        log("[owner-churn] %s: no rows on the NDS churn view (%s)" % (o.label, kind))
+            except Exception as e:  # noqa: BLE001 -- that table says n/a / falls back
+                log("[owner-churn] NDS churn view (%s) unavailable (%s: %s)"
+                    % (kind, type(e).__name__, str(e)[:120]))
     for o in offices:
         if o.source != "D2D":
             continue
         if "RAFAEL" not in o.label.upper():
             log("[owner-churn] %s: no D2D churn view of his own -- order log" % o.label)
             continue
-        try:
-            from automations.wireless_churn import pull as WL
-            path = OUT_DIR / ("wireless_churn_rafael_%s.csv" % today.isoformat())
-            if not (path.exists() and path.stat().st_size > 200):
-                path.parent.mkdir(parents=True, exist_ok=True)
-                WL.fetch_crosstab(path)
-            tot = WL.parse(path)["office_total"]
-            if tot:
-                out[o.label] = _from_view(tot)
-            else:
-                log("[owner-churn] %s: the D2D wireless churn view came back empty" % o.label)
-        except Exception as e:  # noqa: BLE001
-            log("[owner-churn] D2D wireless churn view unavailable (%s: %s)"
-                % (type(e).__name__, str(e)[:120]))
+        from automations.wireless_churn import pull as WL
+        for kind, slug in (("phones", "rafael"), ("nonbyod", "rafael_nonbyod")):
+            try:
+                path = OUT_DIR / ("wireless_churn_%s_%s.csv" % (slug, today.isoformat()))
+                if not _fresh(path):
+                    if kind == "phones":
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        WL.fetch_crosstab(path)
+                    else:
+                        _download(filtered_url(WL.VIEW_URL), WL.WORKSHEET, path)
+                tot = WL.parse(path)["office_total"]
+                if tot:
+                    out[kind][o.label] = _from_view(tot)
+                else:
+                    log("[owner-churn] %s: the D2D wireless churn view (%s) came back empty"
+                        % (o.label, kind))
+            except Exception as e:  # noqa: BLE001
+                log("[owner-churn] D2D wireless churn view (%s) unavailable (%s: %s)"
+                    % (kind, type(e).__name__, str(e)[:120]))
     return out
 
 
-def apply_tableau(offices: Sequence[OfficeChurn], phones: dict, log=print) -> None:
-    """Phones from the view + the order log's Air, per bucket."""
+def _filter_took(all_b: Dict[str, Dict[str, int]], non_b: Dict[str, Dict[str, int]]) -> bool:
+    """Did the Non-BYOD filter really apply? An office with BYODs shows fewer
+    activations through it. Identical numbers in every bucket = Tableau ignored
+    the link's filter (an unknown field is dropped silently); more Non-BYOD than
+    all phones cannot be either."""
+    same = True
+    for b, _lo, _hi in BUCKETS:
+        a, n = all_b.get(b) or {}, non_b.get(b) or {}
+        if n.get("act", 0) > a.get("act", 0) or n.get("disc", 0) > a.get("disc", 0):
+            return False
+        if (n.get("act", 0), n.get("disc", 0)) != (a.get("act", 0), a.get("disc", 0)):
+            same = False
+    return not same
+
+
+def apply_views(offices: Sequence[OfficeChurn], views: dict, log=print) -> None:
+    """Tableau's numbers onto each office, per table. A Non-BYOD number that
+    shows the filter did not take is dropped (the table says n/a)."""
     for o in offices:
-        tp = phones.get(o.label)
-        if not tp:
-            continue
-        air = o.per_cls.get("air") or {}
-        o.total = {b: {"act": tp[b]["act"] + ((air.get(b) or {}).get("act", 0)),
-                       "disc": tp[b]["disc"] + ((air.get(b) or {}).get("disc", 0))}
-                   for b, _lo, _hi in BUCKETS}
-        o.basis = "tableau"
-        log("[owner-churn] %s = Tableau phones + order-log Air: %s"
-            % (o.label, "  ".join("%s %d/%d" % (b, o.total[b]["disc"], o.total[b]["act"])
-                                  for b, _lo, _hi in BUCKETS)))
+        phones = (views.get("phones") or {}).get(o.label)
+        non = (views.get("nonbyod") or {}).get(o.label)
+        if phones:
+            o.views["phones"] = phones
+            o.basis = "tableau"
+        if non and phones and not _filter_took(phones, non):
+            log("[owner-churn] %s: the Non-BYOD view came back the same as the unfiltered one "
+                "-- the filter did not take, Non-BYOD left n/a" % o.label)
+            non = None
+        if non:
+            o.views["nonbyod"] = non
+        for kind in KINDS:
+            got = o.views.get(kind)
+            log("[owner-churn] %s %s: %s" % (o.label, KIND_LABEL[kind], "  ".join(
+                "%s %d/%d" % (b, got[b]["disc"], got[b]["act"]) for b, _lo, _hi in BUCKETS)
+                if got else "not on Tableau"))
 
 
 def tableau_check(offices: Sequence[OfficeChurn], today: dt.date, log=print) -> None:
@@ -352,17 +455,13 @@ def tableau_check(offices: Sequence[OfficeChurn], today: dt.date, log=print) -> 
             % (o.label, theirs or "no rows on the view", ours))
 
 
-THREAD_TITLE = "Owners — Wireless Churn (Airs + BYODs)"
-
-
 def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         today: Optional[dt.date] = None, check: bool = False,
         thread_ts: Optional[str] = None, thread_owners: Optional[Sequence[str]] = None,
         force: bool = False) -> int:
-    """`thread_ts` (a ts or "today") = the table also goes in the NDS Metrics
-    thread, after the DM; `thread_owners` = only those owners on the thread's
-    copy (the DM keeps everyone)."""
-    import os
+    """`thread_ts` (a ts or "today") = the two tables also go in the NDS
+    Metrics thread, after the DM, Non-BYOD first; `thread_owners` = only
+    those owners on the thread's copies (the DM keeps everyone)."""
     today = today or dt.date.today()
     offices, missing = read_offices(queries, today, log=log)
     if not offices:
@@ -372,46 +471,52 @@ def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         log_office(o, log=log)
     if check:
         tableau_check(offices, today, log=log)
-    apply_tableau(offices, tableau_phones(offices, today, log=log), log=log)
-    path = summary_png(offices, today)
-    log("[owner-churn] built %s" % path)
+    apply_views(offices, tableau_views(offices, today, log=log), log=log)
+    paths = {kind: summary_png(offices, today, kind) for kind in KINDS}
+    log("[owner-churn] built %s" % ", ".join(str(paths[k]) for k in KINDS))
     if dm:
-        dm_table(path, offices, missing, dm, today, log=log)
+        dm_table(paths, offices, missing, dm, today, log=log)
     elif not thread_ts:
         log("[owner-churn] no --dm: built only, nothing sent")
     if thread_ts:
-        thread_path = path
+        some = offices
         if thread_owners:
             some = OW.pick(offices, thread_owners)
             if not some:
                 log("[owner-churn] --thread-owners %s matched nobody -- nothing for the thread"
                     % "; ".join(thread_owners))
                 return 0
+        for kind in KINDS:
+            path = paths[kind]
             if len(some) < len(offices):
-                thread_path = summary_png(some, today, file_name="owner_churn_thread.png")
-                log("[owner-churn] thread copy: %s -> %s"
-                    % (", ".join(o.label for o in some), thread_path))
-        OW.post_to_todays_thread(thread_path, "\U0001F43A *%s*\nSource: Tableau" % THREAD_TITLE,
-                                 thread_ts, today, title=THREAD_TITLE, force=force, log=log)
+                path = summary_png(some, today, kind, file_name="owner_churn_%s_thread.png" % kind)
+                log("[owner-churn] thread copy (%s): %s -> %s"
+                    % (kind, ", ".join(o.label for o in some), path))
+            OW.post_to_todays_thread(path, "\U0001F43A *%s*\nSource: Tableau" % THREAD_TITLES[kind],
+                                     thread_ts, today, title=THREAD_TITLES[kind], force=force, log=log)
     return 0
 
 
-def dm_table(path: Path, offices: Sequence[OfficeChurn], missing: Sequence[str], dm: str,
-             today: dt.date, log=print) -> None:
-    """The table to the Slack ids in `dm` (Carlos)."""
+def dm_table(paths: Dict[str, Path], offices: Sequence[OfficeChurn], missing: Sequence[str],
+             dm: str, today: dt.date, log=print) -> None:
+    """Both tables to the Slack ids in `dm` (Carlos), Non-BYOD first."""
     import os
     from automations.shared import slack_metrics_post as smp
     as_bot = bool(os.environ.get("SLACK_BOT_TOKEN")) or smp.BOT_TOKEN_PATH.exists()
     if not as_bot:
         log("[owner-churn] no Lucy bot token on this machine -- DM from the metrics token")
-    comment = ("\U0001F43A *Wireless Churn — %s* — %s\nSource: Tableau"
-               % (", ".join(o.label.split()[0] for o in offices), today.strftime("%B %d, %Y")))
-    if missing:
-        comment += "\n(not found on Tableau: %s)" % ", ".join(missing)
+    who = ", ".join(o.label.split()[0] for o in offices)
     for user in [u.strip() for u in str(dm).split(",") if u.strip()]:
-        smp.dm_user_with_file(path, user=user, file_name=path.name, comment=comment,
-                              as_bot=as_bot)
-        log("[owner-churn] DM'd the churn summary to %s" % user)
+        for kind in KINDS:
+            comment = ("\U0001F43A *Wireless Churn (%s) — %s* — %s\nSource: Tableau"
+                       % (KIND_LABEL[kind].title().replace("Byod", "BYOD"), who,
+                          today.strftime("%B %d, %Y")))
+            if missing:
+                comment += "\n(not found on Tableau: %s)" % ", ".join(missing)
+            path = paths[kind]
+            smp.dm_user_with_file(path, user=user, file_name=Path(path).name, comment=comment,
+                                  as_bot=as_bot)
+        log("[owner-churn] DM'd both churn tables to %s" % user)
 
 
 def entry(args: Sequence[str]) -> int:
