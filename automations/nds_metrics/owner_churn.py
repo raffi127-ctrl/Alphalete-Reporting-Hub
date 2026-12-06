@@ -418,6 +418,21 @@ def _fresh(path: Path) -> bool:
     return path.exists() and path.stat().st_size > 200
 
 
+# The three NDS pulls are only comparable when taken together. 2026-12-06: a 9am
+# unfiltered file reused next to 5pm Non-BYOD / BYOD pulls (Tableau refreshed in
+# between) made Non-BYOD + BYOD miss the combined number by +6/16 in one bucket
+# and -6/16 in the next, and made Atef's BYOD look bigger than his total.
+PULL_SPREAD_S = 30 * 60
+
+
+def _pulled_together(paths: Sequence[Path]) -> bool:
+    """Every file is there and they were pulled within PULL_SPREAD_S."""
+    if not all(_fresh(p) for p in paths):
+        return False
+    times = [p.stat().st_mtime for p in paths]
+    return max(times) - min(times) <= PULL_SPREAD_S
+
+
 def tableau_views(offices: Sequence[OfficeChurn], today: dt.date, log=print
                   ) -> Dict[str, Dict[str, Dict[str, Dict[str, int]]]]:
     """{'phones' | 'nonbyod' | 'byod': {label: {bucket: {'act', 'disc'}}}}: the
@@ -430,12 +445,17 @@ def tableau_views(offices: Sequence[OfficeChurn], today: dt.date, log=print
     nds = [o for o in offices if o.source == "NDS"]
     if nds:
         from automations.office_metrics import nds_churn as NC
-        for kind, url, slug in (("phones", NC.CHURN_VIEW_URL, "all"),
-                                ("nonbyod", filtered_url(NC.CHURN_VIEW_URL, value=NONBYOD), "all_nonbyod"),
-                                ("byod", filtered_url(NC.CHURN_VIEW_URL, value=BYOD), "all_byod")):
-            path = OUT_DIR / ("nds_churn_view_%s_%s.csv" % (slug, today.isoformat()))
+        pulls = [(kind, url, OUT_DIR / ("nds_churn_view_%s_%s.csv" % (slug, today.isoformat())))
+                 for kind, url, slug in (
+                     ("phones", NC.CHURN_VIEW_URL, "all"),
+                     ("nonbyod", filtered_url(NC.CHURN_VIEW_URL, value=NONBYOD), "all_nonbyod"),
+                     ("byod", filtered_url(NC.CHURN_VIEW_URL, value=BYOD), "all_byod"))]
+        again = not _pulled_together([path for _k, _u, path in pulls])
+        if again:
+            log("[owner-churn] pulling the three NDS churn views together")
+        for kind, url, path in pulls:
             try:
-                if not _fresh(path):
+                if again:
                     _download(url, NC.WORKSHEET, path)
                 for o in nds:
                     NC._SLICE_OWNER = o.label

@@ -198,6 +198,7 @@ class TableauViews(unittest.TestCase):
                "60": {"num": 140.0, "denom": 1300.0}, "90": {"num": 180.0, "denom": 1100.0}}
         byod = {"0-30": {"num": 9.0, "denom": 182.0}}
         with mock.patch.object(OC, "_fresh", return_value=False), \
+             mock.patch.object(OC, "_pulled_together", return_value=False), \
              mock.patch.object(OC, "_download", side_effect=lambda url, sheet, out: pulled.append((url, out.name))), \
              mock.patch.object(NC, "_parse", side_effect=lambda path: {
                  "office_total": non if "nonbyod" in path.name else byod if "byod" in path.name else view}):
@@ -210,6 +211,35 @@ class TableauViews(unittest.TestCase):
         self.assertEqual(views["phones"]["Jairo Ruiz"]["0-30 Day"], {"act": 1382, "disc": 69})
         self.assertEqual(views["nonbyod"]["Jairo Ruiz"]["90 Day"], {"act": 1100, "disc": 180})
         self.assertEqual(views["byod"]["Jairo Ruiz"]["0-30 Day"], {"act": 182, "disc": 9})
+
+    def test_three_files_from_different_hours_are_pulled_again_together(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from automations.office_metrics import nds_churn as NC
+        o = OC.OfficeChurn("Jairo Ruiz", "NDS", {}, {}, 9)
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            names = ["nds_churn_view_%s_2026-11-23.csv" % s for s in ("all", "all_nonbyod", "all_byod")]
+            for n in names:
+                (td / n).write_text("x" * 300)
+            os.utime(td / names[0], (1000, 1000))                  # the 9am one
+            for n in names[1:]:
+                os.utime(td / n, (1000 + 8 * 3600, 1000 + 8 * 3600))
+            pulled = []
+            with mock.patch.object(OC, "OUT_DIR", td), \
+                 mock.patch.object(OC, "_download", side_effect=lambda url, sheet, out: pulled.append(out.name)), \
+                 mock.patch.object(NC, "_parse", return_value={"office_total": {}}):
+                OC.tableau_views([o], TODAY, log=lambda m: None)
+            self.assertEqual(pulled, names)
+            for n in names:                                        # now all from one moment
+                os.utime(td / n, (5000, 5000))
+            pulled.clear()
+            with mock.patch.object(OC, "OUT_DIR", td), \
+                 mock.patch.object(OC, "_download", side_effect=lambda url, sheet, out: pulled.append(out.name)), \
+                 mock.patch.object(NC, "_parse", return_value={"office_total": {}}):
+                OC.tableau_views([o], TODAY, log=lambda m: None)
+            self.assertEqual(pulled, [])
 
     def test_rafael_d2d_view_is_pulled_unfiltered_only(self):
         o = OC.OfficeChurn("Rafael Hidalgo", "D2D", {}, {}, 9)
@@ -232,6 +262,7 @@ class TableauViews(unittest.TestCase):
             if "nonbyod" in out.name:
                 raise RuntimeError("No sheets to select")
         with mock.patch.object(OC, "_fresh", return_value=False), \
+             mock.patch.object(OC, "_pulled_together", return_value=False), \
              mock.patch.object(OC, "_download", side_effect=dl), \
              mock.patch.object(NC, "_parse", return_value={"office_total": {"0-30": {"num": 1.0, "denom": 10.0}}}):
             views = OC.tableau_views([o], TODAY, log=lambda m: None)
