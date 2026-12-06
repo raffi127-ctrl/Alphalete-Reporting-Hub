@@ -276,13 +276,28 @@ class TheReadIsTwoPassesOneCampaignEach(unittest.TestCase):
         self.assertIn("no CHARTER_CAMPAIGN set", src)
 
     def test_a_pass_answers_only_for_the_people_it_asked_about(self):
-        # `read_table` returns the WHOLE roster, and a verdict lands on any
-        # board row whose name matches. Charter's roster holds people whose
+        # `read_table` returns the WHOLE roster, and a verdict used to land on
+        # any board row whose name matched. Charter's roster holds people whose
         # own Campaign cell says AT&T, and on 2026-12-05 two of them got
         # Charter's seven boxes written onto an AT&T row.
+        #
+        # Since 2026-12-06 this is the SHAPE of the loop, not a filter inside
+        # it: the verdict loop walks `paired`, which is built from `wanted`,
+        # so a row nobody asked about cannot reach a verdict. Pinned that way
+        # round because a filter can be removed and still look right.
         src = self.src()
-        self.assertIn("mine = {B._fold(n) for n in wanted}", src)
-        self.assertIn("if B._fold(name) not in mine:", src)
+        self.assertIn("for name, ov_name in paired.items():", src)
+        self.assertIn("_pair_ov(wanted, reps", src)
+        self.assertNotIn("for name, cells in reps.items():", src)
+
+    def test_the_verdict_is_filed_under_the_boards_own_spelling(self):
+        # `fillers.plan` pairs a verdict to a row by the folded BOARD name, so
+        # a verdict keyed by OwnerVille's spelling is dropped at the write even
+        # when the read found the person.
+        src = self.src()
+        self.assertIn("for name, ov_name in paired.items():", src)
+        self.assertIn("cells = reps[ov_name]", src)
+        self.assertIn("verdicts[name] = v", src)
 
     def test_the_campaign_it_reads_is_charters_own(self):
         self.assertEqual(OVC.CHARTER_CAMPAIGN,

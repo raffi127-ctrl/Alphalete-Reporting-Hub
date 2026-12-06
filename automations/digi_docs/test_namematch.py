@@ -82,5 +82,42 @@ class TheRatioIsWhereItIs(unittest.TestCase):
             nm.FIRST_NAME_RATIO)
 
 
+class AGenerationalSuffixIsNotASurname(unittest.TestCase):
+    """"Donnell Allen Jr" used to give the surname as "jr", so every surname
+    rule looked for a rep called Jr. Found on Raf's board 2026-12-06: his
+    Charter boxes were all ticked in OwnerVille and the board never learned
+    it, because nothing could pair him to "Donnell Allen"."""
+
+    def test_the_suffix_is_dropped_from_the_surname(self):
+        self.assertEqual(nm.parts("Donnell Allen Jr"), ("donnell", "allen"))
+        self.assertEqual(nm.parts("Donnell Allen Sr"), ("donnell", "allen"))
+        self.assertEqual(nm.parts("Donnell Allen III"), ("donnell", "allen"))
+        self.assertEqual(nm.parts("Donnell Allen, Jr."), ("donnell", "allen"))
+
+    def test_it_pairs_both_ways_round(self):
+        self.assertEqual(nm.resolve("Donnell Allen Jr", ["Donnell Allen"]),
+                         ("Donnell Allen", "strict"))
+        self.assertEqual(nm.resolve("Donnell Allen", ["Donnell Allen Jr"]),
+                         ("Donnell Allen Jr", "strict"))
+
+    def test_a_father_and_son_both_present_still_refuse(self):
+        # The guard that makes this safe in a module whose failure is mailing
+        # somebody else's contract: they now share a surname, so it refuses.
+        self.assertEqual(
+            nm.resolve("Donnell Allen Jr",
+                       ["Donnell Allen", "Donnell Allen Jr"])[0],
+            None)
+
+    def test_a_two_word_name_is_not_reinterpreted(self):
+        # "Allen Jr" could be a surname Jr with no first name given; collapsing
+        # it to one name would be a guess, so it is left alone.
+        self.assertEqual(nm.parts("Allen Jr"), ("allen", "jr"))
+
+    def test_a_real_name_that_looks_like_a_suffix_is_not_eaten(self):
+        # Only a TRAILING suffix goes, and only past two words.
+        self.assertEqual(nm.parts("Vinh V Nguyen"), ("vinh", "nguyen"))
+        self.assertEqual(nm.parts("Ivy Carter"), ("ivy", "carter"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -151,5 +151,103 @@ class ACompleteReadIsNotACompleteRoster(unittest.TestCase):
         self.assertIn("if time.monotonic() - t0 >= budget:", src)
 
 
+class PairingTheBoardToOwnerville(unittest.TestCase):
+    """`_pair_ov`: the matcher that decides a board row IS an OwnerVille row.
+
+    It used to be an exact fold on both sides -- the reason a search could
+    find somebody and the answer be discarded one line later, and the reason
+    14 of Raf's 31 Spectrum reps were called "not in the Charter roster" on
+    2026-12-06 while the sweep, reading the same table through namematch, had
+    all seven of their Charter boxes TRUE.
+    """
+
+    def pair(self, wanted, ov_names, log=None):
+        from automations.icd_onboarding import eco_steps as E
+        return E._pair_ov(wanted, {n: [] for n in ov_names}, log=log)
+
+    def test_an_exact_name_pairs(self):
+        self.assertEqual(self.pair(["Justin Garcia"], ["Justin Garcia"]),
+                         {"Justin Garcia": "Justin Garcia"})
+
+    def test_a_middle_initial_on_the_board_still_pairs(self):
+        # The exact fold made justinagarcia and justingarcia two people.
+        self.assertEqual(self.pair(["Justin A Garcia"], ["Justin Garcia"]),
+                         {"Justin A Garcia": "Justin Garcia"})
+
+    def test_an_accent_or_an_apostrophe_is_not_a_different_person(self):
+        self.assertEqual(self.pair(["Jose Quinones"], ["Jose Quiñones"]),
+                         {"Jose Quinones": "Jose Quiñones"})
+        self.assertEqual(self.pair(["Lederius Arnold"], ["Le'derius Arnold"]),
+                         {"Lederius Arnold": "Le'derius Arnold"})
+
+    def test_a_near_miss_first_name_pairs_when_the_surname_is_unique(self):
+        self.assertEqual(self.pair(["Courtney Smith"], ["Cortney Smith"]),
+                         {"Courtney Smith": "Cortney Smith"})
+
+    def test_two_people_sharing_a_surname_refuse(self):
+        # The Julian/Juliet case: whichever is right, ticking both is wrong.
+        self.assertEqual(
+            self.pair(["Julian Rodriguez"],
+                      ["Juliet Rodriguez", "Julio Rodriguez"]),
+            {})
+
+    def test_a_nickname_is_not_paired(self):
+        # Deliberate: Billy/William belongs in the ICD Aliases sheet, which is
+        # a fact somebody asserted, not a resemblance a ratio measured.
+        self.assertEqual(self.pair(["Billy Osei"], ["William Osei"]), {})
+
+    def test_somebody_genuinely_absent_is_still_absent(self):
+        self.assertEqual(self.pair(["Dana Whitfield"], ["Justin Garcia"]), {})
+
+    def test_two_board_rows_claiming_one_ov_row_refuse_and_say_so(self):
+        said = []
+        got = self.pair(["Justin Garcia", "Justin A Garcia"],
+                        ["Justin Garcia"], log=said.append)
+        self.assertEqual(got, {})
+        self.assertTrue(any("both match this one OwnerVille row" in s
+                            for s in said), said)
+
+    def test_the_key_is_the_boards_spelling(self):
+        # `fillers.plan` looks a verdict up by the folded BOARD name, so the
+        # key has to be the board's -- not OwnerVille's.
+        got = self.pair(["Justin A Garcia"], ["Justin Garcia"])
+        self.assertEqual(list(got), ["Justin A Garcia"])
+
+    def test_a_suffix_does_not_make_a_second_person(self):
+        self.assertEqual(self.pair(["Donnell Allen Jr"], ["Donnell Allen"]),
+                         {"Donnell Allen Jr": "Donnell Allen"})
+
+    def test_a_compound_surname_pairs(self):
+        # Measured on Raf's board 2026-12-06: the board carries the short form
+        # and OwnerVille the full one.
+        self.assertEqual(
+            self.pair(["Rayner Ramirez"], ["Rayner Ramirez Delgado"]),
+            {"Rayner Ramirez": "Rayner Ramirez Delgado"})
+
+    def test_a_near_but_refused_name_is_named_not_counted_as_absent(self):
+        # Katie Harvey / Katelin Harvey, 2026-12-06. namematch is right to
+        # refuse a nickname; reporting her as simply "not in the roster" is
+        # what made her indistinguishable from somebody nobody enrolled.
+        said = []
+        got = self.pair(["Katie Harvey"], ["Katelin Harvey"], log=said.append)
+        self.assertEqual(got, {})
+        self.assertTrue(any("Katelin Harvey is the only Harvey" in s
+                            for s in said), said)
+
+    def test_somebody_with_no_surname_mate_is_not_flagged(self):
+        # Otherwise the line fires for every genuinely unenrolled person and
+        # stops meaning anything.
+        said = []
+        self.pair(["Dana Whitfield"], ["Justin Garcia"], log=said.append)
+        self.assertEqual(said, [])
+
+    def test_it_is_the_same_judge_the_sweep_uses(self):
+        from automations.icd_onboarding import eco_steps as E
+        import inspect
+        src = inspect.getsource(E._pair_ov)
+        self.assertIn("namematch", src)
+        self.assertIn("namematch.resolve(n, options)", src)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -56,9 +56,29 @@ def norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+# A GENERATIONAL SUFFIX IS NOT A SURNAME. "Donnell Allen Jr" used to give
+# (donnell, jr), so the surname rules looked for a rep called Jr and refused
+# him against OwnerVille's "Donnell Allen" -- his Charter boxes were all
+# ticked and the board never learned it (found 2026-12-06, Raf's office).
+# Noise in the same sense as case and accents: nobody's family name is "III".
+#
+# THE AMBIGUITY GUARD STILL HOLDS, which is why this is safe in a module whose
+# failure is mailing somebody else's contract. Where a father and son are both
+# in the directory, "Donnell Allen" and "Donnell Allen Jr" now share a
+# surname, so `strict_hits` returns two and `resolve` refuses -- the same
+# answer as the Julian/Juliet case, and the right one.
+SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
+
+
 def parts(name: str):
-    """(first, last) off a normalised name. Single-word names have no first."""
+    """(first, last) off a normalised name. Single-word names have no first.
+
+    A trailing generational suffix is dropped first (see SUFFIXES), so the
+    surname is the surname.
+    """
     bits = norm(name).split()
+    while len(bits) > 2 and bits[-1] in SUFFIXES:
+        bits = bits[:-1]
     if not bits:
         return "", ""
     if len(bits) == 1:

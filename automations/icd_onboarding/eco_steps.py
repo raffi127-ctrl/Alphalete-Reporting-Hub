@@ -1272,6 +1272,87 @@ def _board_names(office_key: str, week_start: dt.date,
     return out
 
 
+def _pair_ov(wanted, reps, *, log=None):
+    """{board name: OwnerVille's name} for everyone pinned to exactly one row.
+
+    THE BOARD'S SPELLING IS THE KEY, because that is what the write pairs on:
+    `fillers.plan` looks a verdict up by the folded board name, so a verdict
+    filed under OwnerVille's spelling is dropped at the write even when the
+    read found the person. Keying this by `wanted` makes the two ends agree.
+
+    IT USED TO BE AN EXACT FOLD both here and after the search -- a name was
+    "not in the roster" unless it folded character for character onto an
+    OwnerVille row. That is the matcher `lookup_person` was written to get
+    away from; its own docstring says every row it sees is kept "so a name
+    spelled differently in OwnerVille can still be matched by namematch", and
+    nothing on this path ever called namematch. So the search could find
+    somebody and the answer still be thrown away one line later. A middle
+    initial was enough: "Justin A Garcia" folds to justinagarcia and
+    OwnerVille's row to justingarcia.
+
+    `namematch` is the same judge `obcl_ov_sweep.run.match` uses against this
+    same table -- the path whose Charter boxes were all TRUE for the 14 this
+    one reported missing (2026-12-06). Exact normalised name first, then its
+    strict rule (surname plus the first four letters of the first name), then
+    a unique near-miss. It REFUSES on ambiguity rather than guessing, which is
+    the right default when the cost of being wrong is one person's tick
+    landing on another person's row.
+
+    TWO BOARD ROWS CLAIMING ONE OWNERVILLE ROW IS A REFUSAL TOO, and both go.
+    Whichever of them is the real match, the other one is wrong, and a wrong
+    tick here attests somebody else's background check.
+    """
+    from automations.digi_docs import namematch
+
+    options = list(reps)
+    by_norm = {}
+    for o in options:
+        by_norm.setdefault(namematch.norm(o), o)
+    out = {}
+    for n in wanted:
+        hit = by_norm.get(namematch.norm(n)) or namematch.resolve(n, options)[0]
+        if hit:
+            out[n] = hit
+    taken = {}
+    for board_name, ov_name in out.items():
+        taken.setdefault(ov_name, []).append(board_name)
+    for ov_name, claimants in sorted(taken.items()):
+        if len(claimants) > 1:
+            for c in claimants:
+                out.pop(c, None)
+            if log:
+                log("    %s: %s both match this one OwnerVille row -- "
+                    "neither ticked; settle the spelling on the board"
+                    % (ov_name, " and ".join(sorted(claimants))))
+
+    # A REFUSAL THAT IS NEARLY A MATCH IS NOT EVIDENCE OF ABSENCE, and it is
+    # the one kind a person can settle in a few seconds. Somebody who shares a
+    # surname with exactly one person on the roster, and whose first name is
+    # merely too far from theirs to pair, is almost certainly that person under
+    # a name namematch is RIGHT to refuse: nicknames are unguessable from the
+    # letters ("Katie Harvey" on Raf's board, "Katelin Harvey" in OwnerVille,
+    # 2026-12-06), and a ratio loose enough to catch them also pairs people who
+    # are not each other.
+    #
+    # So it is not guessed -- it is NAMED. Without this line she is one of a
+    # dozen "did not match" names and reads as somebody nobody enrolled. The
+    # ICD Aliases sheet is not the route: that list is ICDs, never applicants
+    # ([[feedback_alias_list]]), so the fix is the spelling on the board.
+    if log:
+        for n in wanted:
+            if n in out:
+                continue
+            first, last = namematch.parts(n)
+            if not last:
+                continue
+            mates = [o for o in options if namematch.parts(o)[1] == last]
+            if len(mates) == 1:
+                log("    %s: not paired, but %s is the only %s on the roster "
+                    "-- check the first name, it is probably the same person"
+                    % (n, mates[0], last.title()))
+    return out
+
+
 def from_ownerville(office_key: str, week_start: dt.date, *,
                     dry_run: bool = True, log=print,
                     budget_s: Optional[float] = None) -> int:
@@ -1313,6 +1394,16 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
     looked up, while the OBCL chart -- whose Charter boxes are written from
     that same table -- had all seven of their boxes TRUE. If they really are
     not enrolled the search finds nothing and the answer is unchanged.
+
+    AND RUNNING THE SEARCH WAS ONLY HALF OF IT. The pairing either side of it
+    was an exact fold, so a search could FIND somebody and the answer still be
+    thrown away one line later -- and a verdict that survived was filed under
+    OwnerVille's spelling, which `fillers.plan` then failed to pair to a board
+    row for the same reason. `_pair_ov` now does both ends through `namematch`,
+    the judge `obcl_ov_sweep.run.match` already uses against this same table,
+    and keys every verdict by the BOARD's spelling. A middle initial was
+    enough to lose somebody: "Justin A Garcia" folds to justinagarcia and
+    OwnerVille's row to justingarcia.
     """
     import time
 
@@ -1363,8 +1454,8 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
                                   profile_dir=PROFILE_DIR, log=log) as page:
             heads, reps, complete = ov_table.read_table(page, verbose=False,
                                                         campaign=prog)
-            found = {B._fold(n) for n in reps}
-            missing = [n for n in wanted if B._fold(n) not in found]
+            paired = _pair_ov(wanted, reps, log=log)
+            missing = [n for n in wanted if n not in paired]
             if missing:
                 # HOW BIG THE ROSTER WAS, and who is in it. "90 of this week's
                 # 90 are not in the RES-AT&T roster" is the right answer for a
@@ -1436,33 +1527,39 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
                     except Exception as e:      # noqa: BLE001 — one name, not the run
                         log("    %s: search failed (%s)" % (name, type(e).__name__))
                     got += 1
-                seen = {B._fold(x) for x in reps}
-                still = [n for n in wanted if B._fold(n) not in seen]
+                paired = _pair_ov(wanted, reps, log=log)
+                still = [n for n in wanted if n not in paired]
                 # Remember only the ones we ACTUALLY asked about and did not find;
                 # a name the budget never reached has not been answered, and
                 # recording it would stop it being asked next time either.
                 asked = ask[:got]
                 OVM.remember(office_key, week_start,
-                             [n for n in asked if B._fold(n) not in seen])
+                             [n for n in asked if n not in paired])
                 # And a name that DID turn up stops being treated as absent the
                 # moment it appears, however it appeared.
                 OVM.forget(office_key, week_start,
-                           [n for n in wanted if B._fold(n) in seen])
+                           [n for n in wanted if n in paired])
                 log("    searched %d in %.0fs — %d still not found in OwnerVille"
                     % (got, time.monotonic() - t0, len(still)))
 
-        # ONLY THE PEOPLE THIS PASS WAS ASKED ABOUT. `read_table` returns the
-        # WHOLE roster -- 178 on RES-AT&T, 77 on Charter -- and a verdict is
-        # applied to any board row whose name matches it. So the Charter pass
-        # wrote Charter's seven boxes onto two rows whose Campaign cell says
-        # AT&T, purely because those people are also on Charter's roster
-        # (Can Gecdogan, Justin Garcia, 2026-12-05). The row's own cell
-        # decides which campaign's columns it has, so a pass must answer for
-        # its own people and nobody else's.
-        mine = {B._fold(n) for n in wanted}
-        for name, cells in reps.items():
-            if B._fold(name) not in mine:
-                continue
+        # ONLY THE PEOPLE THIS PASS WAS ASKED ABOUT, and that is now the
+        # SHAPE of the loop rather than a filter inside it. `read_table`
+        # returns the WHOLE roster -- 178 on RES-AT&T, 77 on Charter -- and
+        # this used to walk all of it and skip the rows it did not recognise.
+        # That is how the Charter pass wrote Charter's seven boxes onto two
+        # rows whose Campaign cell says AT&T, purely because those people are
+        # also on Charter's roster (Can Gecdogan, Justin Garcia, 2026-12-05).
+        # `paired` is built FROM `wanted`, so a row nobody asked about cannot
+        # reach a verdict at all -- the row's own cell decides which
+        # campaign's columns it has.
+        #
+        # AND THE KEY IS THE BOARD'S SPELLING, not OwnerVille's, because
+        # `fillers.plan` pairs a verdict to a row by the folded board name. A
+        # verdict filed under OwnerVille's spelling was dropped at the write
+        # even on a read that found the person -- the second half of the same
+        # exact-fold bug as the missing check above.
+        for name, ov_name in paired.items():
+            cells = reps[ov_name]
             v = (ov_table.charter_done_columns(heads, cells) if charter
                  else ov_table.done_columns(heads, cells))
             # WHAT OWNERVILLE SAYS ABOUT THE BACKGROUND CHECK, beside what
