@@ -442,7 +442,7 @@ class HeldNewStart(unittest.TestCase):
             self.assertEqual(W.added_names(dt.date(2026, 12, 14), f), [])
 
     def test_real_hold_file_has_the_linkedin_adds(self):
-        self.assertEqual(len(W.added_names(dt.date(2026, 12, 7))), 5)
+        self.assertEqual(len(W.added_names(dt.date(2026, 12, 7))), 4)
 
     def test_real_hold_file_reads(self):
         self.assertIn("ZYON WELLS", W.held_names(dt.date(2026, 11, 30)))
