@@ -2,17 +2,15 @@
 
 Posted to the **#l10-alphalete** channel (Raf asked to move it here off the old
 group DM, 2026-08-04). The channel gets **one top-level message per MONTH**; every
-week's note is a **reply** in that month's thread, and Rafael & Maud are @-tagged
-ONLY on the first message of a new thread (Eve, 2026-08-07):
+week's note is a **reply** in that month's thread (Eve, 2026-08-07). Nobody is
+@-tagged: Raf asked for no pings (2026-12-06), so it fills, posts, stays quiet.
 
     SCI Campaigns - August 2026            <- top-level, one per MONTH
       └ WE 8/1 Complete
-        @Rafael @Maud                      <- pings them once, at creation
-      └ WE 8/8 Complete                    <- later weeks: no mention
+      └ WE 8/8 Complete
       └ WE 8/15 Complete
 
-The mentions stay inside the thread so the channel itself never fills with
-@-mentions (Megan, 2026-08-04). The month comes from the week-ending date, so
+The month comes from the week-ending date, so
 WE 8/1 lands in the August thread.
 
 Text only, by design — Megan asked for a notice, not the numbers.
@@ -42,9 +40,6 @@ except Exception:
     pass
 
 CHANNEL_ID = "C075PCEL92M"          # #l10-alphalete (private)
-# Slack user IDs (not names) so the mention never depends on users:read scope.
-RAF = "U045Z8N0ZQC"                 # Rafael Hidalgo (raffi127@gmail.com)
-MAUD = "U045USN7NCD"                # Maud Miller (maudmiller4@gmail.com)
 TITLE = "SCI Campaigns"
 # '%B' is locale-dependent; spell the months out so the title reads the same on
 # the mini, on Windows and on a server with a non-English locale.
@@ -123,22 +118,19 @@ def find_month_ts(client, week_ending: dt.date) -> str | None:
 
 def notify(week_ending: dt.date, *, dry_run: bool = True) -> dict:
     """Reply 'WE <M/D> Complete' under this month's thread, opening that thread
-    (and tagging Rafael & Maud on the first note in it) when it's a new month."""
+    when it's a new month. No @-mentions (Raf, 2026-12-06)."""
     parent = month_title(week_ending)
     text = f"WE {_we_short(week_ending)} Complete"
-    tags = f"<@{RAF}> <@{MAUD}>"
     # Channel post ⇒ the xoxp USER token (Lucy on the mini), never the bot token.
     client = None if dry_run else smp._client()
     ts = None if dry_run else find_month_ts(client, week_ending)
     creating = ts is None
     if dry_run:
         return {"dry_run": True, "channel": CHANNEL_ID, "thread": parent,
-                "text": text, "tags_if_new_month": tags}
+                "text": text}
     if creating:
         ts = client.chat_postMessage(channel=CHANNEL_ID, text=parent).get("ts")
         _cache_write(CHANNEL_ID, month_key(week_ending), ts)
-        # Only the message that opens a thread carries the mentions.
-        text = f"{text}\n{tags}"
     resp = client.chat_postMessage(channel=CHANNEL_ID, thread_ts=ts, text=text)
     return {"ok": resp.get("ok"), "channel": CHANNEL_ID, "thread": parent,
             "month": month_key(week_ending), "thread_ts": ts,
