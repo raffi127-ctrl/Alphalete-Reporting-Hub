@@ -385,6 +385,21 @@ def write(s, tab, title, note, hdr, rows, kinds, fixed, dry):
         f = {"backgroundColor": rgb(COLORS["head"] if k.startswith("sec_") else bg), "textFormat": {"bold": bold, "foregroundColor": rgb((1, 1, 1) if white else (0.1, 0.1, 0.1))},
              "borders": {"bottom": border}}
         fmt(r0, r0 + 1, 0, ncol, f, "backgroundColor,textFormat,borders")
+    # Carlos 12/6: "some centering and line bordering is needed" — every cell centered, full grid lines
+    fmt(3, 4 + len(rows), 0, ncol, {"horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE"}, "horizontalAlignment,verticalAlignment")
+    grid = {"style": "SOLID", "color": rgb((0.55, 0.55, 0.55))}
+    outer = {"style": "SOLID_MEDIUM", "color": rgb((0.1, 0.1, 0.1))}
+
+    def box(r0, r1, c0, c1):
+        reqs.append({"updateBorders": {"range": {"sheetId": gid, "startRowIndex": r0, "endRowIndex": r1, "startColumnIndex": c0, "endColumnIndex": c1},
+                                       "top": outer, "bottom": outer, "left": outer, "right": outer, "innerHorizontal": grid, "innerVertical": grid}})
+    box(3, 4 + len(rows), 0, ncol)
+    for i, k in enumerate(kinds):                       # heavier line above each section + under each total
+        if k.startswith(("sec_", "tot_")) or k == "net":
+            reqs.append({"updateBorders": {"range": {"sheetId": gid, "startRowIndex": 4 + i, "endRowIndex": 5 + i, "startColumnIndex": 0, "endColumnIndex": ncol},
+                                           "top": outer, "bottom": outer}})
+    if fixed is not None:
+        box(3, 4 + len(fixed), 11, 13)
     # net row: green when positive, red when negative
     rng = {"sheetId": gid, "startRowIndex": 4, "endRowIndex": 4 + len(rows), "startColumnIndex": 1, "endColumnIndex": ncol}
     reqs += [{"deleteConditionalFormatRule": {"sheetId": gid, "index": 0}} for _ in range(_n_cf(s, gid))]
