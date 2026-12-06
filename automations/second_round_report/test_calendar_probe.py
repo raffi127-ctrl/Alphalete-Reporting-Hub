@@ -21,6 +21,15 @@ def test_token_email_and_phone_never_reach_the_sheet():
     assert "555" not in s and s.count("<phone>") == 2
 
 
+def test_the_bare_token_in_a_hidden_field_is_masked_too():
+    # 2026-12-06: <input id=appstream_rqst value=TOKEN> carried it into the tab
+    s = C.mask("0491ABCD-9F92-F42C-C529631F8BAF522F | ", phones=True)
+    assert "0491ABCD" not in s and s.startswith("T")
+    k = C.Sink(log=lambda *_: None)
+    k.add("x", "CTRL", "input hidden id=appstream_rqst", "0491ABCD-9F92-F42C-C529631F8BAF522F | ", phones="b")
+    assert "0491ABCD" not in "".join(k.rows[0])
+
+
 def test_an_id_in_a_link_is_not_masked_as_a_phone():
     s = C.mask("index.cfm?p=715&rqst=0A1B2C3D-4E5F&accId=1234567890", phones=False)
     assert "accId=1234567890" in s and "0A1B2C3D" not in s

@@ -125,6 +125,9 @@ def mask(s, phones: bool = True) -> str:
     script a ten-digit run is an id, and masking it would hide what the link does."""
     s = str(s or "")
     s = re.sub(r"rqst=[A-Fa-f0-9-]{8,}", "rqst=T", s)
+    # the token also sits bare in hidden fields (appstream_rqst, name=rqst): the
+    # first probe wrote it to the tab 30 times through those. Any id of its shape goes.
+    s = re.sub(r"\b[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{16}\b", "T", s)
     s = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<email>", s)
     if phones:
         s = re.sub(r"\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b", "<phone>", s)
