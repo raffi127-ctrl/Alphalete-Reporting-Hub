@@ -121,7 +121,15 @@ UID_RQ_GREEN = {"red": 0xD9 / 255, "green": 0xEA / 255, "blue": 0xD3 / 255}
 # decides (campaign_says_spectrum). The list still answers for a row whose
 # Campaign is blank and for a tab with no Campaign column.
 CHARTER_CLASSROOMS = {
-    "2026-11-30": ("Tiffani", "MJ", "Bas"),
+    # JD ADDED 2026-12-05. Megan on 11/30 said "jd is at&t"; asked again today
+    # with six JD rows carrying Campaign "Spectrum" on the chart, she said
+    # *"jd for last week was spectrum"* -- so the week of 11/29 had FOUR
+    # Charter classrooms, not three. Behaviour on that week was already right
+    # (every row there has its own Campaign cell, and the cell wins), but this
+    # list is what answers for a BLANK cell and for a tab with no Campaign
+    # column at all -- so left as it was it would have onboarded a JD rep the
+    # AT&T way the moment somebody left the cell empty.
+    "2026-11-30": ("Tiffani", "MJ", "Bas", "JD"),
 }
 CHARTER_NA = _CAMP.NA_STEPS
 CHARTER_NO_SUBMIT = _CAMP.NO_SUBMIT

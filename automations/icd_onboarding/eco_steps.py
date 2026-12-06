@@ -1476,7 +1476,7 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
     # ever and the "don't ask about people with nothing left to learn" saving
     # (~23s a search) would quietly stop working.
     att_cols = [c for c in F.columns_for("ownerville")
-                if c not in B.CHARTER_STEPS and c != B.FINAL_STATUS]
+                if c not in B.CHARTER_STEPS]
     ask_att = _worth_asking(att, att_cols)
     if ask_att:
         verdicts.update(_pass(programme, ask_att, False))
