@@ -221,7 +221,8 @@ def _band(d, x: int, y: int, w: int, title: str, total: int,
     return y + rh + 24 * S
 
 
-def draw(day: dt.date, owner: str, funnels: Sequence[Dict], out: Path) -> Path:
+def draw(day: dt.date, owner: str, funnels: Sequence[Dict], out: Path,
+         note: str = "") -> Path:
     """One picture: times down the left, one column per funnel.
 
     `funnels` = [{"label", "office", "first": [(time, n)], "second": [...]}]
@@ -275,7 +276,12 @@ def draw(day: dt.date, owner: str, funnels: Sequence[Dict], out: Path) -> Path:
     d = ImageDraw.Draw(img)
     d.text((width / 2, pad + 10 * S), "Interviews Booked  \u2014  %s"
            % fmt_day(day), font=_font("bold", 22), fill=INK, anchor="mm")
-    d.text((width / 2, pad + 40 * S), "%s \u00b7 From AppStream" % owner,
+    # `note` = "as of Fri 7:14 PM" (booked_check): the picture is a photo of
+    # one moment, and it has to say which.
+    sub = "%s \u00b7 From AppStream" % owner
+    if note:
+        sub += " \u00b7 %s" % note
+    d.text((width / 2, pad + 40 * S), sub,
            font=_font("bold", 13), fill=MUTED, anchor="mm")
 
     y = pad + 60 * S

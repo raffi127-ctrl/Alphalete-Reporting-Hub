@@ -80,6 +80,37 @@ class FocusOffice:
     # One AppStream office whose Weekly Calendar for the next day is posted as
     # a PICTURE, right after the booked replies. Empty = none.
     linkedin_office: str = ""
+    # The weekend re-check + "as of" + off-schedule warnings
+    # (booked_check.py). "off" = none of it; "dry" = the 7 PM post is
+    # unchanged and the Sat/Sun noon re-check only LOGS what it would post;
+    # "live" = all of it posts. New offices start "off"; Raf went "live"
+    # 2026-12-06 (Eve: "si, prendelo").
+    booked_recheck: str = "off"
+    # The office's 2nd-round grid: {weekday (Mon=0): {"8:30 AM": cap, ...}},
+    # cap None = unlimited. Empty = no off-schedule warnings. Counted across
+    # `second_round_funnels` together (one set of interviewers).
+    second_round_grid: tuple = ()
+    second_round_funnels: tuple = ()
+    second_round_grid_from: str = ""     # ISO date the grid starts
+
+
+def _grid() -> tuple:
+    """Raf's 2nd-round grid (picture of 2026-12-04), as
+    ((weekday, ((time, cap), ...)), ...) -- tuples so the frozen dataclass
+    stays hashable. cap None = "Unlimited"."""
+    am = (("8:30 AM", 8), ("8:45 AM", 3), ("9:00 AM", 3), ("9:30 AM", 3),
+          ("10:00 AM", 3), ("10:30 AM", 3))
+    pm = ("12:30 PM", "1:00 PM", "1:30 PM", "2:00 PM", "2:30 PM", "3:00 PM",
+          "3:30 PM")
+    mon = tuple((t, None if t == "9:00 AM" else c) for t, c in am)
+    tue = am + (("11:00 AM", 2), ("11:30 AM", 2), ("12:00 PM", 2)) \
+        + tuple((t, 2) for t in pm)
+    wed_fri = am + tuple((t, 6) for t in pm)
+    sat = (("10:30 AM", 2), ("11:00 AM", 1), ("11:30 AM", 2), ("12:00 PM", 1),
+           ("12:30 PM", 2), ("1:00 PM", 1), ("1:30 PM", 2), ("2:00 PM", 1),
+           ("2:30 PM", 2), ("3:00 PM", 1), ("3:30 PM", 2))
+    return ((0, mon), (1, tue), (2, wed_fri), (3, wed_fri), (4, wed_fri),
+            (5, sat))
 
 
 # Raf's office. The channel is PRIVATE and was renamed from
@@ -134,6 +165,14 @@ RAF = FocusOffice(
     # removed from all my iMessage chats, please?" Slack thread only. Don't
     # add a chat back unless Raf asks again.
     text_groups=(),
+    booked_recheck="live",   # Eve 2026-12-06: "si, prendelo"
+    # Raf, "2nd rd time slots next week" thread, 2026-12-04 17:42: "this is
+    # the new second-round schedule for next week and forward" (his picture,
+    # read off by hand 2026-12-06). Main + AI + LinkedIn share it; El Paso is
+    # Al's own office and is not on it.
+    second_round_grid=_grid(),
+    second_round_funnels=("11280", "24065", "24226"),
+    second_round_grid_from="2026-12-07",
 )
 
 # ENROLLED — start with Raf alone (his explicit ask: "I would like it for my

@@ -218,30 +218,88 @@ def _slots(data: dict, key: str):
     return [("no time" if t == "?" else t, n) for t, n in slots.items()]
 
 
-def _booked_caption(day, drawn) -> str:
+def _booked_caption(day, drawn, as_of: str = "", issues: str = "") -> str:
     """The line above the picture.
 
     A PICTURE IS NOT SEARCHABLE and does not open on a watch, so the counts
     are said in text too -- the thread still scans without tapping anything.
+
+    `as_of` ("Fri 7:14 PM") says it is a photo of one moment (Raf 12/5 read
+    Friday's numbers on Saturday, after the 2nd rounds were re-booked);
+    `issues` is booked_check.format_issues -- 2nd rounds off the grid.
     """
     bits = ", ".join(
         "%s %d/%d" % (d["label"], sum(n for _t, n in d["first"]),
                       sum(n for _t, n in d["second"]))
         for d in drawn)
-    return ("*Interviews booked for %s %d/%d* \u2014 1st/2nd: %s"
-            % (day.strftime("%a"), day.month, day.day, bits))
+    when = " (as of %s)" % as_of if as_of else ""
+    out = ("*Interviews booked for %s %d/%d*%s \u2014 1st/2nd: %s"
+           % (day.strftime("%a"), day.month, day.day, when, bits))
+    return out + ("\n\n" + issues if issues else "")
+
+
+def _recheck_mode(office) -> str:
+    return (getattr(office, "booked_recheck", "off") or "off").lower()
+
+
+def _grid(office) -> dict:
+    """roster's tuple grid -> {weekday: {time: cap}}."""
+    return {wd: dict(slots)
+            for wd, slots in (getattr(office, "second_round_grid", ()) or ())}
+
+
+def _grid_from(office):
+    iso = getattr(office, "second_round_grid_from", "") or ""
+    return dt.date.fromisoformat(iso) if iso else None
+
+
+def _issues_text(office, day, data: dict) -> str:
+    """booked_check over the grid's funnels, from schedule.read's data."""
+    from automations.daily_focus_post import booked_check as BC
+    grid = _grid(office)
+    if not grid:
+        return ""
+    labels = dict(getattr(office, "booked_funnels", ()) or ())
+    funnels = [{"office": oid, "label": labels.get(oid, oid),
+                "second": (data.get(oid) or {}).get("second") or {}}
+               for oid in (getattr(office, "second_round_funnels", ()) or ())
+               if not (data.get(oid) or {}).get("error")]
+    return BC.format_issues(day, BC.schedule_issues(
+        day, funnels, grid, _grid_from(office)))
+
+
+def _snap_key(office, day) -> str:
+    return f"{office.key}|booked_snap|{day.isoformat()}"
+
+
+def _save_snapshot(office, day, posted_at: str, oid: str, label: str,
+                   d: dict, *, thread_ts, channel: str) -> None:
+    """What a funnel's 7 PM post said, so the morning can tell what moved."""
+    st = _load_state()
+    snap = st.get(_snap_key(office, day))
+    if not isinstance(snap, dict):
+        snap = {"posted_at": posted_at, "funnels": {}}
+    snap["funnels"][oid] = {"label": label, "first": d.get("first") or {},
+                            "second": d.get("second") or {},
+                            "channel": channel, "thread_ts": thread_ts or ""}
+    st[_snap_key(office, day)] = snap
+    # one day's snapshots are all the morning ever needs
+    for k in [k for k in st if k.startswith(f"{office.key}|booked_snap|")
+              and k < _snap_key(office, day - dt.timedelta(days=7))]:
+        del st[k]
+    _save_state(st)
 
 
 def _booked_file(day, what: str) -> str:
     return "Interviews booked %s %d.%d.png" % (what, day.month, day.day)
 
 
-def _booked_png(office, today, day, drawn, stem: str):
+def _booked_png(office, today, day, drawn, stem: str, note: str = ""):
     """Draw the picture and return its path."""
     from automations.daily_focus_post import booked_png as BP
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     out = OUTPUT_DIR / ("booked-%s-%s.png" % (stem, today.isoformat()))
-    return BP.draw(day, office.label, drawn, out)
+    return BP.draw(day, office.label, drawn, out, note=note)
 
 
 def _booked_thread(office: "roster.FocusOffice", today: dt.date,
@@ -310,6 +368,13 @@ def booked_office(office: "roster.FocusOffice", today: dt.date,
     ts, where = _booked_thread(office, today, focus_ts, dry_run=dry_run)
     errors, posted = [], []
 
+    from automations.daily_focus_post import booked_check as BC
+    mode = _recheck_mode(office)
+    posted_at = BC.as_of(local_now(office))
+    live_extra = mode == "live"
+    as_of = posted_at if live_extra else ""
+    note = ("as of " + posted_at) if live_extra else ""
+
     if todo:
         try:
             data = schedule.read(day, [oid for oid, _ in todo])
@@ -335,17 +400,34 @@ def booked_office(office: "roster.FocusOffice", today: dt.date,
                      "first": _slots(d, "first"),
                      "second": _slots(d, "second")}
             (mine if oid in own_channels else shared).append((oid, drawn))
+        issues = _issues_text(office, day, data) if mode != "off" else ""
+        if issues and not live_extra:
+            print(f"[{office.key}] (booked_recheck={mode}) would add to the "
+                  f"7 PM caption:\n{issues}")
+        if not live_extra:
+            issues = ""
+
+        def _snap(oid, label, *, thread_ts, channel):
+            if dry_run or mode == "off":
+                return
+            try:
+                _save_snapshot(office, day, posted_at, oid, label,
+                               data.get(oid) or {}, thread_ts=thread_ts,
+                               channel=channel)
+            except Exception as e:  # noqa: BLE001 -- never sinks the post
+                print(f"[{office.key}] !! snapshot {oid}: {type(e).__name__}: {e}")
 
         for oid, drawn in mine:
             ch, name = own_channels[oid]
             try:
                 png = _booked_png(office, today, day, [drawn],
-                                  "%s-%s" % (office.key, oid))
+                                  "%s-%s" % (office.key, oid), note=note)
                 # TOP LEVEL in their own channel -- that channel has no
                 # Daily Update thread to hang off, which is why the text
                 # version posted top level too.
                 smp.post_reply_with_image(
-                    png, comment=_booked_caption(day, [drawn]), today=today,
+                    png, comment=_booked_caption(day, [drawn], as_of),
+                    today=today,
                     dry_run=dry_run, channel_id=ch, top_level=True,
                     file_name=_booked_file(day, drawn["label"]))
             except Exception as e:  # noqa: BLE001
@@ -360,13 +442,16 @@ def booked_office(office: "roster.FocusOffice", today: dt.date,
                 st = _load_state()
                 st[f"{office.key}|booked|{oid}"] = iso
                 _save_state(st)
+            _snap(oid, drawn["label"], thread_ts="", channel=ch)
 
         if shared:
             drawn = [d for _oid, d in shared]
             try:
-                png = _booked_png(office, today, day, drawn, office.key)
+                png = _booked_png(office, today, day, drawn, office.key,
+                                  note=note)
                 smp.post_reply_with_image(
-                    png, comment=_booked_caption(day, drawn), today=today,
+                    png, comment=_booked_caption(day, drawn, as_of, issues),
+                    today=today,
                     dry_run=dry_run, channel_id=office.channel_id,
                     thread_ts=None if dry_run else ts,
                     file_name=_booked_file(day, "all funnels"))
@@ -382,6 +467,9 @@ def booked_office(office: "roster.FocusOffice", today: dt.date,
                         st[f"{office.key}|booked|{oid}"] = iso
                         posted.append(oid)
                     _save_state(st)
+                    for oid, d in shared:
+                        _snap(oid, d["label"], thread_ts=ts,
+                              channel=office.channel_id)
                 else:
                     posted.extend(oid for oid, _d in shared)
 
@@ -411,6 +499,141 @@ def booked_office(office: "roster.FocusOffice", today: dt.date,
     if errors:
         out["error"] = "; ".join(errors)
     return out
+
+
+# The WEEKEND re-check (Eve 2026-12-06). 2nd rounds are booked every day for
+# the NEXT day, before 5 PM -- so Mon-Thu the 7 PM post already has them. The
+# gap is Friday's post, which has to hold until Monday while people re-book
+# over the weekend (12/5: AI 2nd rounds moved to Monday afternoons on
+# Saturday). A morning-of check was dropped: "a las 7am del mismo dia ya es
+# tarde para arreglar algo". So: Sat + Sun at noon, office-local, for the
+# next interview day. Grace = the agent ticks every 10 min; a machine asleep
+# at noon still delivers by 2 PM.
+RECHECK_WEEKDAYS = (5, 6)
+RECHECK_HOUR = 12
+RECHECK_GRACE_MINUTES = 120
+
+
+def recheck_due(office, now: Optional[dt.datetime] = None) -> bool:
+    if _recheck_mode(office) == "off":
+        return False
+    here = local_now(office, now)
+    if here.weekday() not in RECHECK_WEEKDAYS:
+        return False
+    fire = here.replace(hour=RECHECK_HOUR, minute=0, second=0, microsecond=0)
+    return fire <= here <= fire + dt.timedelta(minutes=RECHECK_GRACE_MINUTES)
+
+
+def recheck_office(office: "roster.FocusOffice", *, dry_run: bool = True,
+                   force: bool = False,
+                   now: Optional[dt.datetime] = None) -> dict:
+    """Weekend noon: re-read the next interview day (Monday) and, ONLY if
+    something moved since the last thing Lucy said about it, reply under
+    Friday's 7 PM post with what moved (and the 2nd rounds that sit off the
+    grid) plus a fresh picture.
+
+    Raf 2026-12-05 read Friday 7 PM's numbers on Saturday after the 2nd
+    rounds had been re-booked; nothing told him the post was stale. A day
+    that didn't change stays quiet -- the point is a signal, not a second
+    copy of Friday. After a real reply the snapshot BECOMES that reply, so
+    Sunday compares against Saturday and never repeats it.
+
+    booked_recheck="dry" forces a dry run whatever --live says: it logs the
+    reply it WOULD post, once a day, so the first mornings can be read in
+    the log before anything reaches Raf's channel."""
+    from automations.daily_focus_post import booked_check as BC
+    mode = _recheck_mode(office)
+    if mode == "off":
+        return {"skipped": "off"}
+    if mode != "live":
+        dry_run = True
+    here = local_now(office, now)
+    today = here.date()
+    day = schedule.next_day(today)
+    done_key = f"{office.key}|recheck"
+    state = _load_state()
+    if state.get(done_key) == today.isoformat() and not force:
+        return {"skipped": "already_checked"}
+
+    def _done():
+        st = _load_state()
+        st[done_key] = today.isoformat()
+        _save_state(st)
+
+    snap = state.get(_snap_key(office, day))
+    if not isinstance(snap, dict) or not snap.get("funnels"):
+        print(f"[{office.key}] recheck: no 7 PM snapshot for {day} -- nothing "
+              f"to compare")
+        _done()
+        return {"skipped": "no_snapshot"}
+
+    before = snap["funnels"]
+    try:
+        after = schedule.read(day, list(before))
+    except Exception as e:  # noqa: BLE001
+        print(f"[{office.key}] !! recheck read failed: {type(e).__name__}: {e}")
+        return {"error": f"{type(e).__name__}: {e}"}   # next tick retries
+    bad = [oid for oid in before if (after.get(oid) or {}).get("error")]
+    for oid in bad:
+        print(f"[{office.key}] !! recheck {oid}: {after[oid]['error']}")
+    good = {oid: dict(after[oid], label=before[oid].get("label", oid))
+            for oid in before if oid not in bad and oid in after}
+
+    # Group by where the 7 PM post went: the shared thread, or a funnel's own
+    # channel (El Paso, top level).
+    dests: Dict[tuple, List[str]] = {}
+    for oid, b in before.items():
+        dests.setdefault((b.get("channel") or office.channel_id,
+                          b.get("thread_ts") or ""), []).append(oid)
+
+    posted, quiet = [], []
+    for (channel, thread_ts), oids in dests.items():
+        b = {o: before[o] for o in oids if o in good}
+        a = {o: good[o] for o in oids if o in good}
+        chg = BC.changes(b, a)
+        if not chg:
+            quiet.append(channel)
+            continue
+        issues = _issues_text(office, day, a)
+        text = BC.format_update(day, here, snap.get("posted_at", "7 PM"),
+                                chg, issues)
+        drawn = [{"label": a[o]["label"], "office": o,
+                  "first": _slots(a[o], "first"),
+                  "second": _slots(a[o], "second")} for o in oids if o in a]
+        print(f"[{office.key}] recheck ({mode}) "
+              f"{'WOULD POST' if dry_run else 'POSTING'} -> {channel} "
+              f"thread={thread_ts or 'top level'}:\n{text}")
+        try:
+            png = _booked_png(office, today, day, drawn,
+                              "%s-recheck-%s" % (office.key, channel),
+                              note="updated " + BC.as_of(here))
+            smp.post_reply_with_image(
+                png, comment=text, today=today, dry_run=dry_run,
+                channel_id=channel, thread_ts=thread_ts or None,
+                top_level=not thread_ts,
+                file_name=_booked_file(day, "updated"))
+        except Exception as e:  # noqa: BLE001
+            print(f"[{office.key}] !! recheck post failed: "
+                  f"{type(e).__name__}: {e}")
+            return {"error": f"{type(e).__name__}: {e}"}
+        posted.append(channel)
+        if not dry_run:
+            # what Lucy just said is the new baseline
+            st = _load_state()
+            sn = st.get(_snap_key(office, day)) or snap
+            for o in a:
+                sn["funnels"][o]["first"] = a[o].get("first") or {}
+                sn["funnels"][o]["second"] = a[o].get("second") or {}
+            sn["posted_at"] = BC.as_of(here)
+            st[_snap_key(office, day)] = sn
+            _save_state(st)
+    if not bad:
+        _done()
+    if not posted:
+        print(f"[{office.key}] recheck: nothing moved since the "
+              f"{snap.get('posted_at', '7 PM')} post -- quiet")
+    return {"posted": posted, "quiet": quiet, "dry_run": dry_run,
+            "unread": bad}
 
 
 def post_office(office: "roster.FocusOffice", spreadsheet, *,
@@ -532,6 +755,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="post only offices whose local 7 PM has just passed")
     ap.add_argument("--force", action="store_true",
                     help="post even if this office already posted today")
+    ap.add_argument("--recheck", action="store_true",
+                    help="run only the weekend re-check of the next "
+                         "interview day against Friday's 7 PM post")
     ap.add_argument("--keep-png", action="store_true",
                     help="print where the rendered PNG was left")
     args = ap.parse_args(argv)
@@ -548,6 +774,19 @@ def main(argv: Optional[List[str]] = None) -> int:
                else list(roster.ROSTER))
 
     now = dt.datetime.now(dt.timezone.utc)
+    if args.recheck or args.check_time:
+        # The weekend re-check rides the same 10-minute tick as the 7 PM post,
+        # so it needs no agent of its own. --recheck alone = run it now.
+        for o in offices:
+            if args.recheck or recheck_due(o, now):
+                try:
+                    recheck_office(o, dry_run=dry_run, force=args.force,
+                                   now=now)
+                except Exception as e:  # noqa: BLE001 -- never blocks the post
+                    print(f"[{o.key}] !! recheck FAILED: "
+                          f"{type(e).__name__}: {e}")
+        if args.recheck:
+            return 0
     if args.check_time:
         due = [o for o in offices if is_due(o, now)]
         for o in offices:
