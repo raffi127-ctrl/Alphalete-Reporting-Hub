@@ -105,6 +105,18 @@ class Picture(unittest.TestCase):
         self.assertIn("filtered to Non-BYOD", got["sub"])
         self.assertEqual(out_dir.__truediv__.call_args[0][0], "owner_churn_nonbyod.png")
 
+    def test_a_short_pull_only_blanks_order_log_numbers(self):
+        o1 = OC.OfficeChurn("Rafael Hidalgo", "D2D", {}, {"wireless": buckets((9, 9, 9, 9), (1, 1, 1, 1))}, 9,
+                            covered=60)
+        o1.views["phones"] = buckets((40, 30, 20, 10), (4, 3, 2, 1))     # his D2D view: complete
+        o2 = OC.OfficeChurn("Atef Choudhury", "D2D", {}, {"wireless": buckets((9, 9, 9, 9), (1, 1, 1, 1))}, 9,
+                            covered=60)
+        got = {}
+        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png", render_spy(got)):
+            OC.summary_png([o1, o2], TODAY, "phones", out_dir=mock.MagicMock())
+        self.assertEqual(got["rows"][0][3]["90 Day"]["rate"], "10.0%")
+        self.assertEqual(got["rows"][1][3]["90 Day"], {"rate": "n/a", "color": ""})
+
     def test_order_log_fallback_has_no_air(self):
         o = OC.OfficeChurn("Someone Else", "D2D", {}, {
             "wireless": buckets((10, 0, 0, 0), (1, 0, 0, 0)),

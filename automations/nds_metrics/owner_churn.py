@@ -277,7 +277,10 @@ def summary_png(offices: Sequence[OfficeChurn], today: dt.date, kind: str = "pho
             own.append(first)
         elif o.source != "NDS":
             d2d.append(first)
-        rows.append((o.label, "", False, cells(counts, o.covered)))
+        # Tableau buckets its own numbers; only an order-log count depends on
+        # how far back our pull reached (no Air on top any more)
+        rows.append((o.label, "", False,
+                     cells(counts, LOOKBACK_DAYS if basis == "tableau" else o.covered)))
     what = ("Tableau's CHURN RATES view filtered to Non-BYOD (new AT&T phones)" if kind == "nonbyod"
             else "Tableau's CHURN RATES view, Non-BYOD + BYOD (filter on All)")
     sub = ("ICD totals — %s (disconnected/activated lines by activation date: 0-30 Day = "
