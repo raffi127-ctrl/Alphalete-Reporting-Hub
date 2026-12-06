@@ -64,7 +64,7 @@ CHANGING = {"fill", "select", "check", "uncheck", "click", "rowclick", "rowselec
 VERBS = CHANGING | {"goto", "rows", "dialog", "wait", "dump", "html", "grep", "expect"}
 STEP_TIMEOUT_MS = 9000
 _STATIC = re.compile(r"\.(?:js|css|png|jpe?g|gif|svg|ico|woff2?|ttf|map)(?:\?|$)|socket\.io|google|gstatic|"
-                     r"cloudflare|fontawesome|hotjar|intercom", re.I)
+                     r"cloudflare|cdn-cgi/|fontawesome|hotjar|intercom|getTodayPopStats", re.I)
 
 _ROWS_JS = r"""(needle) => {
   const trim = (s, n) => (s || '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -117,7 +117,7 @@ _PAGE_JS = r"""() => {
     if (tag === 'select') s += ' {' + [...el.options].slice(0, 40).map(o => trim(o.text, 26) + (o.selected ? '*' : '')).join(' / ') + '}';
     else if (el.type === 'checkbox' || el.type === 'radio') s += ' value=' + trim(el.value, 20) + (el.checked ? ' [checked]' : ' [ ]') + (el.disabled ? ' DISABLED' : '');
     else if (el.type !== 'hidden' && el.value) s += ' value=' + trim(el.value, 50);
-    else if (el.type === 'hidden') s += ' value=' + trim(el.value, 30);
+    else if (el.type === 'hidden') s += ' value=' + (/rqst/i.test((el.id || '') + (el.getAttribute('name') || '')) ? 'T' : trim(el.value, 60));
     const t = trim(el.innerText || el.title || el.placeholder || '', 60);
     if (t && tag !== 'select') s += ' "' + t + '"';
     const oc = trim(el.getAttribute('onclick') || el.getAttribute('onchange') || '', 200);

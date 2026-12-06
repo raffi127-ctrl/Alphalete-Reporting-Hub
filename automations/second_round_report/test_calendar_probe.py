@@ -28,6 +28,8 @@ def test_the_bare_token_in_a_hidden_field_is_masked_too():
     k = C.Sink(log=lambda *_: None)
     k.add("x", "CTRL", "input hidden id=appstream_rqst", "0491ABCD-9F92-F42C-C529631F8BAF522F | ", phones="b")
     assert "0491ABCD" not in "".join(k.rows[0])
+    # a value cut to 30 characters is still most of the token (the walk's first dump did this)
+    assert "050283DF" not in C.mask("input[hidden]#appstream_rqst value=050283DF-EE72-A3D5-CA2EAE77A7D (hidden)")
 
 
 def test_an_id_in_a_link_is_not_masked_as_a_phone():
