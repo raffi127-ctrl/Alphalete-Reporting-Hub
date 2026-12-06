@@ -503,8 +503,10 @@ def apply_views(offices: Sequence[OfficeChurn], views: dict, log=print) -> None:
         for kind in ("nonbyod", "byod"):
             got = (views.get(kind) or {}).get(o.label)
             if got and phones and not _filter_took(phones, got):
-                log("[owner-churn] %s: the %s view came back the same as the unfiltered one "
-                    "-- the filter did not take, left n/a" % (o.label, KIND_LABEL[kind]))
+                log("[owner-churn] %s: the %s view came back the same as the unfiltered one (or "
+                    "bigger) -- the filter did not take, left n/a: %s" % (o.label, KIND_LABEL[kind], "  ".join(
+                        "%s %d/%d" % (b, (got.get(b) or {}).get("disc", 0), (got.get(b) or {}).get("act", 0))
+                        for b, _lo, _hi in BUCKETS)))
                 got = None
             if got:
                 o.views[kind] = got
@@ -520,7 +522,10 @@ def apply_views(offices: Sequence[OfficeChurn], views: dict, log=print) -> None:
                           != phones.get(b, {}).get(k, 0) for k in ("act", "disc"))]
             if off:
                 log("[owner-churn] %s: Non-BYOD + BYOD != all phones in %s (Tableau has lines in "
-                    "neither filter value)" % (o.label, ", ".join(off)))
+                    "neither filter value: %s)" % (o.label, ", ".join(off), "  ".join(
+                        "%s %d/%d" % (b, phones[b]["disc"] - o.views["nonbyod"][b]["disc"] - o.views["byod"][b]["disc"],
+                                      phones[b]["act"] - o.views["nonbyod"][b]["act"] - o.views["byod"][b]["act"])
+                        for b in off)))
         for kind in KINDS:
             got = o.views.get(kind)
             log("[owner-churn] %s %s: %s" % (o.label, KIND_LABEL[kind], "  ".join(
