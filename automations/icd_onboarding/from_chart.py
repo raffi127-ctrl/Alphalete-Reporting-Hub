@@ -66,7 +66,8 @@ def _fold(text) -> str:
     return "".join(c for c in flat if c.isalnum() and not unicodedata.combining(c))
 
 
-def from_chart(values: List[List[str]]) -> Dict[str, Dict[str, str]]:
+def from_chart(values: List[List[str]], *, log=print
+               ) -> Dict[str, Dict[str, str]]:
     """{match key: {board column: value}} for everyone on the tab's charts.
 
     Two keys per person -- "e:<email>" and "n:<foldedname>" -- so a caller can
@@ -76,6 +77,17 @@ def from_chart(values: List[List[str]]) -> Dict[str, Dict[str, str]]:
     A LATER CHART WINS. The tab carries last week's chart as well as this
     week's (`find_charts` returns every one, in order), and a person on both
     has the newer answer further down.
+
+    BUT ONE CHART THAT CONTRADICTS ITSELF CARRIES NOTHING. That rule is about
+    two CHARTS; applied to two rows of the SAME chart it was quietly picking
+    the lower one, which is not a newer answer -- it is a duplicate entry, and
+    which of the two sits lower is an accident of typing order. Justin Garcia
+    was on the chart of 11.30 twice on one chart, row 57 `Spectrum` with his
+    classroom and row 70 `AT&T` with nothing else filled in, and the stub won:
+    his campaign read AT&T, so Charter's own pass judged him on AT&T's list
+    and his seven Charter boxes landed on a row that denied being Spectrum
+    (2026-12-05). Carrying neither puts it in the log for a person to settle,
+    which is what the board does everywhere else it cannot prove an answer.
     """
     from automations.shared import obcl_charts as oc
 
@@ -84,6 +96,10 @@ def from_chart(values: List[List[str]]) -> Dict[str, Dict[str, str]]:
     # would blend two people into one answer (below).
     seen: Dict[str, set] = {}
     for ch in oc.find_charts(values):
+        # THIS CHART'S OWN ANSWERS, kept apart so that a later chart can still
+        # win while a chart arguing with itself does not. {key: {column: the
+        # distinct values this one chart gives}}.
+        here: Dict[str, Dict[str, set]] = {}
         cols = ch["cols"]
         fi, la, em = cols.get("Name"), cols.get("Last Name"), cols.get("Email")
         if not fi:
@@ -105,14 +121,31 @@ def from_chart(values: List[List[str]]) -> Dict[str, Dict[str, str]]:
             if not got:
                 continue
             email = cell(em).lower()
+            keys = []
             if email:
-                out.setdefault("e:" + email, {}).update(got)
+                keys.append("e:" + email)
             name = _fold("%s%s" % (first, cell(la)))
             if name:
-                out.setdefault("n:" + name, {}).update(got)
+                keys.append("n:" + name)
                 seen.setdefault(name, set())
                 if email:
                     seen[name].add(email)
+            for k in keys:
+                mine = here.setdefault(k, {})
+                for column, v in got.items():
+                    mine.setdefault(column, set()).add(v)
+
+        # Only what this chart says with one voice reaches `out`, where a
+        # later chart may still replace it.
+        for k, columns in here.items():
+            agreed = {c: next(iter(vs)) for c, vs in columns.items()
+                      if len(vs) == 1}
+            torn = {c: sorted(vs) for c, vs in columns.items() if len(vs) > 1}
+            for c, vs in sorted(torn.items()):
+                log("  %s: the chart gives %s twice over -- %s. Carrying "
+                    "neither; settle it on the chart." % (k, c, " vs ".join(vs)))
+            if agreed:
+                out.setdefault(k, {}).update(agreed)
 
     # A NAME TWO PEOPLE ANSWER TO CARRIES NOTHING. Without this the two of
     # them merge -- `update` blends one person's classroom with the other's
@@ -179,7 +212,7 @@ def run(office_key: str = "raf", week_start: Optional[dt.date] = None, *,
             % B.week_label(week))
         return 0
     log("  reading %r" % title)
-    carried = from_chart(book.worksheet(title).get_all_values())
+    carried = from_chart(book.worksheet(title).get_all_values(), log=log)
     log("  chart: %d people with at least one of %s"
         % (len({k for k in carried if k.startswith("e:")}),
            ", ".join(CARRY.values())))

@@ -87,7 +87,7 @@ class MatchesOnEmailFirst(unittest.TestCase):
         carried = FC.from_chart(chart([
             ["1", "Chris", "Lee", "Willie", "AT&T", "The Colony", "c1@x.com"],
             ["2", "Chris", "Lee", "Bas", "Spectrum", "El Paso", "c2@x.com"],
-        ]))
+        ]), log=lambda *a: None)
         self.assertNotIn("n:chrislee", carried)
         # Each of them still matches on their own email.
         self.assertEqual(carried["e:c1@x.com"][B.CLASSROOM], "Willie")
@@ -96,11 +96,43 @@ class MatchesOnEmailFirst(unittest.TestCase):
                     carried), {})
 
     def test_the_same_person_on_two_charts_is_not_two_people(self):
+        # TWO charts, as the name says. This fixture used to build ONE chart
+        # with the person on it twice and assert the lower row won, which is
+        # the thing `a_chart_that_contradicts_itself` now refuses -- and the
+        # across-charts rule it meant to cover is `a_later_chart_wins`.
         carried = FC.from_chart(chart([
             ["1", "Chris", "Lee", "Willie", "AT&T", "The Colony", "c@x.com"],
-            ["2", "Chris", "Lee", "Bas", "AT&T", "El Paso", "c@x.com"],
-        ]))
+        ]) + [[""] * 7] + chart([
+            ["1", "Chris", "Lee", "Bas", "AT&T", "El Paso", "c@x.com"],
+        ], date="12/07/2026"))
         self.assertEqual(carried["n:chrislee"][B.CLASSROOM], "Bas")
+        self.assertEqual(len([k for k in carried if k.startswith("e:")]), 1)
+
+    def test_a_chart_that_contradicts_itself_carries_neither(self):
+        # Justin Garcia, chart of 11.30: on one chart twice, row 57 Spectrum
+        # with his classroom and row 70 AT&T with nothing else. Lower-row-wins
+        # handed Charter's pass an AT&T verdict for a Spectrum rep.
+        said = []
+        carried = FC.from_chart(chart([
+            ["1", "Justin", "Garcia", "JD", "Spectrum", "", "j@x.com"],
+            ["2", "Justin", "Garcia", "", "AT&T", "", "j@x.com"],
+        ]), log=said.append)
+        self.assertNotIn(B.CAMPAIGN, carried["e:j@x.com"])
+        self.assertNotIn(B.CAMPAIGN, carried["n:justingarcia"])
+        # The column they AGREE on still carries -- only the torn one is held.
+        self.assertEqual(carried["e:j@x.com"][B.CLASSROOM], "JD")
+        # And it is said out loud, so a person can settle it on the chart.
+        self.assertTrue(any("AT&T vs Spectrum" in s for s in said), said)
+
+    def test_a_contradiction_leaves_the_board_cell_as_it_was(self):
+        carried = FC.from_chart(chart([
+            ["1", "Justin", "Garcia", "JD", "Spectrum", "", "j@x.com"],
+            ["2", "Justin", "Garcia", "", "AT&T", "", "j@x.com"],
+        ]), log=lambda *a: None)
+        want = FC.plan([{"Name": "Justin", "Last Name": "Garcia",
+                         "Email": "j@x.com", B.CAMPAIGN: ""}], carried)
+        self.assertNotIn(B.CAMPAIGN, want)
+        self.assertEqual(want[B.CLASSROOM], {"Justin Garcia": "JD"})
 
     def test_the_name_match_survives_spelling_noise(self):
         carried = FC.from_chart(chart([
