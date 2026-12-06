@@ -191,10 +191,13 @@ def _stage(page, p) -> Dict:
 
 def _open_calendar(page, token: str) -> None:
     page.goto("%s?rqst=%s&p=102" % (BASE, token), wait_until="domcontentloaded")
+    # LOADED = each calendar holds its table or its "No ... found" box. Text alone is not enough:
+    # 12/6, person 12 of 14 was read while the first calendar still showed its placeholder, looked
+    # absent, and only the never-enter-twice guard kept them from being entered again.
     _wait(page, lambda: page.evaluate("() => ['#calendar_1', '#calendar_2'].every(s => { const e = document.querySelector(s); "
-                                      "return e && (e.innerText || '').trim().length > 5; })"),
-          "today's calendar", 25000)
-    page.wait_for_timeout(1200)
+                                      "return e && !!e.querySelector('table, .errorBox'); })"),
+          "today's calendar", 30000)
+    page.wait_for_timeout(1500)
 
 
 def _dialogs(page) -> List[str]:
