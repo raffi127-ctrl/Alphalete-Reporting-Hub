@@ -87,6 +87,13 @@ KINDS = ("nonbyod", "phones")      # posting order: Non-BYOD first
 KIND_LABEL = {"nonbyod": "NON-BYOD", "phones": "NON-BYOD + BYOD"}
 THREAD_TITLES = {"nonbyod": "Owners — Wireless Churn (Non-BYOD)",
                  "phones": "Owners — Wireless Churn (Non-BYOD + BYOD)"}
+# Carlos 2026-12-06: "to right of this board can you include a break down of how
+# the churn tiers work. on the non byod show the non byod churn targets and on the
+# combined one show the BYOD churn targets (essentially what we have on the churn
+# table that gets sent out daily)" -- the NDS CHURN tab's tier charts
+# (nds_churn.sheet, comp.py: Tier | 0-30 Day band | OOF / INFP $ at the Churn
+# Notice's 90-day tier), same colours.
+TIER_CHART_BYOD = {"nonbyod": False, "phones": True}
 
 
 def office_churn(header: Sequence[str], rows: list, today: dt.date
@@ -258,6 +265,27 @@ def cells(total: dict, covered: int = LOOKBACK_DAYS) -> dict:
     return out
 
 
+def tier_chart_html(byod: bool) -> str:
+    """The daily NDS CHURN tab's churn-tier chart as an HTML table: Tier 4..1,
+    the 0-30 Day band, and $ per port line (OOF / INFP) at the current Churn
+    Notice's 90-day tier."""
+    from automations.nds_churn import comp
+    from automations.vantura_churn import fill as VF
+    band = {4: VF.GREEN, 3: VF.GREEN_PALE, 2: VF.AMBER, 1: VF.ROSE}
+    labels = comp.BYOD_0_30_LABEL if byod else comp.NONBYOD_0_30_LABEL
+    t90 = comp.notice_90(byod)
+    rows = []
+    for t in (4, 3, 2, 1):
+        oof, infp = comp.payout("%d-%d" % (t, t90), byod)
+        rows.append('<tr><td>Tier %d</td><td style="background:%s">%s</td>'
+                    '<td>$%d / $%d</td></tr>' % (t, band[t], labels[t], oof, infp))
+    return ('<table><tr><th colspan="3" style="background:%s;color:#fff;font-size:14px">'
+            'Churn Tiers — Port %s<br>(paid at 90-day Tier %d)</th></tr>'
+            '<tr><th class="wh">Tier</th><th class="wh">0-30 Day</th>'
+            '<th class="wh">OOF / INFP $</th></tr>%s</table>'
+            % (VF.NAVY_MID, "BYOD" if byod else "Non-BYOD", t90, "".join(rows)))
+
+
 def summary_png(offices: Sequence[OfficeChurn], today: dt.date, kind: str = "phones",
                 out_dir: Path = OUT_DIR, file_name: Optional[str] = None) -> Path:
     """One table: `kind` 'nonbyod' (Tableau's Non-BYOD filter) or 'phones'
@@ -291,7 +319,8 @@ def summary_png(offices: Sequence[OfficeChurn], today: dt.date, kind: str = "pho
               ("; %s: counted off the order log, not on the view" % " & ".join(own)) if own else "",
               ("; n/a = %s: no Non-BYOD number on Tableau" % " & ".join(none)) if none else ""))
     return render_table_png("WIRELESS CHURN — OWNERS (%s)" % KIND_LABEL[kind], sub, columns, rows,
-                            out_dir / (file_name or "owner_churn_%s.png" % kind))
+                            out_dir / (file_name or "owner_churn_%s.png" % kind),
+                            side_html=tier_chart_html(TIER_CHART_BYOD[kind]))
 
 
 def log_office(o: OfficeChurn, log=print) -> None:

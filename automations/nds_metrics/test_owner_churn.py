@@ -68,8 +68,8 @@ def buckets(acts, discs):
 
 
 def render_spy(got):
-    return lambda title, sub, columns, rows, out: got.update(
-        title=title, sub=sub, columns=columns, rows=rows, out=out) or out
+    return lambda title, sub, columns, rows, out, side_html="": got.update(
+        title=title, sub=sub, columns=columns, rows=rows, out=out, side=side_html) or out
 
 
 class Picture(unittest.TestCase):
@@ -362,6 +362,66 @@ class Entry(unittest.TestCase):
         self.assertIn("Wireless Churn (Non-BYOD) — Carlos", sent[0][1]["comment"])
         self.assertIn("Wireless Churn (Non-BYOD + BYOD) — Carlos", sent[1][1]["comment"])
         self.assertFalse(sent[0][1]["as_bot"])
+
+
+
+class TierChart(unittest.TestCase):
+    """Carlos 2026-12-06: the tier breakdown to the right of each table, the
+    Non-BYOD targets beside Non-BYOD, the BYOD targets beside the combined one."""
+
+    def _side(self, kind):
+        o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {}, {}, 9)
+        got = {}
+        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png", render_spy(got)):
+            OC.summary_png([o], TODAY, kind, out_dir=mock.MagicMock())
+        return got["side"]
+
+    def test_non_byod_table_gets_the_non_byod_targets(self):
+        from automations.nds_churn import comp
+        side = self._side("nonbyod")
+        self.assertIn("Churn Tiers — Port Non-BYOD", side)
+        self.assertIn("paid at 90-day Tier %d" % comp.notice_90(False), side)
+        for t in (4, 3, 2, 1):
+            self.assertIn(comp.NONBYOD_0_30_LABEL[t], side)
+        oof, infp = comp.payout("4-%d" % comp.notice_90(False), False)
+        self.assertIn("$%d / $%d" % (oof, infp), side)
+        self.assertNotIn(comp.BYOD_0_30_LABEL[4], side)
+
+    def test_combined_table_gets_the_byod_targets(self):
+        from automations.nds_churn import comp
+        side = self._side("phones")
+        self.assertIn("Churn Tiers — Port BYOD", side)
+        for t in (4, 3, 2, 1):
+            self.assertIn(comp.BYOD_0_30_LABEL[t], side)
+        oof, infp = comp.payout("1-%d" % comp.notice_90(True), True)
+        self.assertIn("$%d / $%d" % (oof, infp), side)
+
+    def test_tiers_best_first_in_the_tab_colours(self):
+        from automations.vantura_churn import fill as VF
+        side = OC.tier_chart_html(False)
+        self.assertLess(side.index("Tier 4"), side.index("Tier 1"))
+        for colour in (VF.GREEN, VF.GREEN_PALE, VF.AMBER, VF.ROSE):
+            self.assertIn(colour, side)
+
+
+class RendererSidePanel(unittest.TestCase):
+    def test_no_side_panel_is_the_old_page(self):
+        from automations.b2b_metrics import rep_boards as RB
+        pages = []
+        with mock.patch.object(RB, "_capture_board", side_effect=lambda html, out: pages.append(html) or out):
+            RB.render_table_png("T", "S", ["A"], [("x", "", False, {"A": {"rate": "1%"}})], mock.MagicMock())
+        self.assertNotIn("display:flex", pages[0])
+        self.assertIn("<div class=\"sub\">S</div><table>", pages[0])
+
+    def test_side_panel_sits_right_of_the_table(self):
+        from automations.b2b_metrics import rep_boards as RB
+        pages = []
+        with mock.patch.object(RB, "_capture_board", side_effect=lambda html, out: pages.append(html) or out):
+            RB.render_table_png("T", "S", ["A"], [("x", "", False, {"A": {"rate": "1%"}})], mock.MagicMock(),
+                                side_html="<table id='side'></table>")
+        html = pages[0]
+        self.assertIn("display:flex", html)
+        self.assertLess(html.index("<tr><th"), html.index("id='side'"))
 
 
 if __name__ == "__main__":

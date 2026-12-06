@@ -258,11 +258,14 @@ def _cell(cell: dict) -> str:
 
 
 def render_table_png(title: str, subtitle: str, columns: list, rows: list,
-                     out_path: Path) -> Path:
+                     out_path: Path, side_html: str = "") -> Path:
     """rows = [(label, sublabel, is_total, {col: cell-dict})]; cell-dict keys
     act/disc/rate/color (rate pre-formatted, e.g. '11.1%'). A non-empty
     sublabel anywhere adds a second label column (the per-product breakout —
-    the rep's name prints once, on their first product row, like Tableau)."""
+    the rep's name prints once, on their first product row, like Tableau).
+    `side_html` (a <table>) goes to the RIGHT of the table, tops aligned
+    (owner_churn's churn-tier chart, Carlos 2026-12-06); empty = the page
+    is exactly what it always was."""
     two_col = any(r[1] for r in rows)
     ths = "".join(f'<th class="wh">{c}</th>' for c in columns)
     lbl_ths = ('<th class="wh"></th><th class="wh">Product</th>'
@@ -275,11 +278,17 @@ def render_table_png(title: str, subtitle: str, columns: list, rows: list,
         if two_col:
             lbl += f'<td class="lbl{g}" style="min-width:120px">{sublabel}</td>'
         trs.append(f"<tr>{lbl}{tds}</tr>")
+    table = f"<table><tr>{lbl_ths}{ths}</tr>" + "".join(trs) + "</table>"
+    if side_html:
+        # margin:0 on both tables: the page CSS centres a table with auto
+        # margins, which inside the flex row would push the two apart
+        table = ('<div class="siderow" style="display:flex;gap:36px;align-items:flex-start;'
+                 'justify-content:center"><style>.siderow>table{margin:0}</style>'
+                 f"{table}{side_html}</div>")
     html = (f"<html><head><meta charset='utf-8'>{_CSS}</head><body>"
             f'<div class="board"><div class="title">{title}</div>'
             f'<div class="sub">{subtitle}</div>'
-            f"<table><tr>{lbl_ths}{ths}</tr>"
-            + "".join(trs) + "</table></div></body></html>")
+            f"{table}</div></body></html>")
     return _capture_board(html, out_path)
 
 
