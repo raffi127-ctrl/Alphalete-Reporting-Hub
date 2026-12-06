@@ -329,3 +329,71 @@ class WiredUpTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LongRunningProcessTest(unittest.TestCase):
+    """2026-12-06: the day orchestrator is one process from 4:00 to ~8:00. A
+    shared read cached at 4am hid Lucy 3's 5:27-5:59 NDS samples from Lucy 2's
+    6:09 gate check ("first sample of the day")."""
+
+    def setUp(self):
+        from automations.tableau_screenshots import stability_store as ss
+        self.ss = ss
+        self.rows = [list(ss.HEADERS)]
+        self.reads = 0
+        test = self
+
+        class WS:
+            def get_all_values(self):
+                test.reads += 1
+                return [list(r) for r in test.rows]
+
+            def append_row(self, row, value_input_option=None):
+                test.rows.append(list(row))
+        real_ws, real_cache = ss._ws, dict(ss._CACHE)
+        ss._ws = lambda: WS()
+        ss._CACHE.clear()
+        self.addCleanup(setattr, ss, "_ws", real_ws)
+        self.addCleanup(lambda: (ss._CACHE.clear(), ss._CACHE.update(real_cache)))
+        self.clock = [1000.0]
+        real_mono = ss.time.monotonic
+        ss.time.monotonic = lambda: self.clock[0]
+        self.addCleanup(setattr, ss.time, "monotonic", real_mono)
+        self.day = dt.date.today()
+
+    def _row(self, at, total, machine="Lucy 3"):
+        self.rows.append([self.day.isoformat(), "tableau:tracker_nds",
+                          "%sT%s" % (self.day.isoformat(), at), repr(float(total)), machine])
+
+    def test_a_later_sample_from_another_machine_is_seen(self):
+        self.assertEqual(self.ss.read_today(self.day), {})              # 4am: nothing yet
+        self._row("05:27:01", 984)
+        self._row("05:59:22", 984)
+        self.clock[0] += 2 * 3600                                       # 6:09
+        got = self.ss.read_today(self.day)["tableau:tracker_nds"]
+        self.assertEqual([v for _at, v in got], [984.0, 984.0])
+
+    def test_one_read_serves_a_run(self):
+        self.ss.read_today(self.day)
+        self._row("05:27:01", 984)
+        self.clock[0] += self.ss.CACHE_TTL_S - 1
+        self.assertEqual(self.ss.read_today(self.day), {})              # same run: cached
+        self.assertEqual(self.reads, 1)
+
+    def test_our_own_sample_shows_without_a_reread(self):
+        self.ss.read_today(self.day)
+        self.ss.record(self.day, "tableau:tracker_nds", "%sT06:09:36" % self.day.isoformat(), 984)
+        got = self.ss.read_today(self.day)["tableau:tracker_nds"]
+        self.assertEqual(len(got), 1)
+        self.assertEqual(self.reads, 1)
+
+    def test_a_failed_reread_keeps_the_older_samples(self):
+        self._row("05:27:01", 984)
+        self.ss.read_today(self.day)
+
+        def boom():
+            raise RuntimeError("429")
+        self.ss._ws = boom
+        self.clock[0] += 3600
+        got = self.ss.read_today(self.day)
+        self.assertEqual(len(got["tableau:tracker_nds"]), 1)

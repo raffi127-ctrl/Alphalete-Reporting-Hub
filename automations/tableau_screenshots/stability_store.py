@@ -48,7 +48,8 @@ from __future__ import annotations
 
 import datetime as dt
 import os
-from typing import Dict, List, Optional
+import time
+from typing import Dict, List, Optional, Tuple
 
 TAB = "Tracker Stability"
 HEADERS = ["Date", "Extract", "Observed At", "Total", "Machine"]
@@ -90,10 +91,19 @@ def _ws():
         return ws
 
 
-# Read once per process: the gate probes several extracts in one run and they all
-# want the same day's history. A stale read within a run is harmless — the run's
-# OWN samples are merged in locally by the caller.
-_CACHE: Dict[str, Dict[str, list]] = {}
+# Read once per RUN, not once per PROCESS (2026-12-06). The gate probes several
+# extracts in one run and they all want the same day's history, so a read is
+# kept for CACHE_TTL_S. It used to be kept for the life of the process, which is
+# right for a tracker run (minutes) and wrong for the day orchestrator: Lucy 2's
+# is ONE process from 4:00 to ~8:00 and probes the NDS gate from 6:00. Its first
+# read (~4-5am, for another gate) was kept all morning, so it never saw Lucy 3's
+# NDS samples from ~5:30 and re-proved the day from scratch: "first sample of
+# the day" at 06:09 on 12/6 with four Lucy 3 samples of 984 (05:27-05:59)
+# already on the tab. Most mornings that week the NDS chain then waited for the
+# 06:30 fail-open, so the Morning Reports PDF went at 6:45 or later. The run's
+# OWN samples are still merged in locally by the caller.
+CACHE_TTL_S = 120
+_CACHE: Dict[str, Tuple[float, Dict[str, list]]] = {}
 
 
 def read_today(today: dt.date) -> Optional[Dict[str, list]]:
@@ -104,12 +114,13 @@ def read_today(today: dt.date) -> Optional[Dict[str, list]]:
     if disabled():
         return None
     key = today.isoformat()
-    if key in _CACHE:
-        return _CACHE[key]
+    hit = _CACHE.get(key)
+    if hit and time.monotonic() - hit[0] < CACHE_TTL_S:
+        return hit[1]
     try:
         rows = _ws().get_all_values()[-MAX_ROWS_READ:]
     except Exception:                       # noqa: BLE001 — no shared history
-        return None
+        return hit[1] if hit else None      # an older read is fewer samples: the strict side
     out: Dict[str, list] = {}
     stale = False
     for row in rows:
@@ -128,7 +139,7 @@ def read_today(today: dt.date) -> Optional[Dict[str, list]]:
             continue
     for series in out.values():
         series.sort(key=lambda s: s[0])
-    _CACHE[key] = out
+    _CACHE[key] = (time.monotonic(), out)
     if stale and key >= dt.date.today().isoformat():
         _prune(key)
     return out
@@ -145,9 +156,12 @@ def record(today: dt.date, extract_id: str, at_iso: str, total: float) -> None:
     except Exception:                       # noqa: BLE001
         return
     # Keep the in-process view consistent with what we just wrote, so a second
-    # extract probed later in the same run doesn't re-read to see it.
-    day = _CACHE.setdefault(today.isoformat(), {})
-    day.setdefault(extract_id, []).append([at_iso, float(total)])
+    # extract probed later in the same run doesn't re-read to see it. No read
+    # cached yet = nothing to keep: the next read_today fetches the tab, our row
+    # included.
+    hit = _CACHE.get(today.isoformat())
+    if hit:
+        hit[1].setdefault(extract_id, []).append([at_iso, float(total)])
 
 
 def _prune(keep_date: str) -> None:
