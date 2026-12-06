@@ -40,10 +40,10 @@ EVE_SLACK_ID = "U088E2KJEV8"   # resources/owner-slack-ids.md
 RAF_SLACK_ID = "U045Z8N0ZQC"   # resources/owner-slack-ids.md
 MAUD_SLACK_ID = "U045USN7NCD"  # resources/owner-slack-ids.md
 
-# Eve 12/03/2026: "pausa hasta que rafa confirme" -- the install-week layout
-# went to Raf as a sample; --post (incl. the daily Metrics step) posts nothing
-# until he OKs it. Samples still work.
-HOLD_POST = True
+# Eve 12/03/2026 paused posting until Raf OK'd the install-week layout.
+# Raf OK'd the re-sent sample 12/06 ("This looks good") -> posting is back on.
+# Set True again to pause --post (incl. the daily Metrics step); samples still work.
+HOLD_POST = False
 METRICS_CHANNEL = "C068PH3RFSM"   # #alphalete-sales (same as the AT&T log)
 NON_REP_TABS = {"Order Log", "By Rep"}
 
