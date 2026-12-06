@@ -192,17 +192,40 @@ class ThePreviewCountsWhatItWouldDo(unittest.TestCase):
             # Stand in for the sheet: the point is the RETURN VALUE, so the
             # board read is replaced rather than mocked in depth.
             GS.B.for_week = staticmethod(lambda _rows, _wk: rows)
+            import automations.icd_onboarding.book as K
             import automations.icd_onboarding.sheet as S
             import automations.icd_onboarding.fillers as F
-            old = (S.open_board, S.layout, S.rows_of, F.workbook_for)
+
+            # `board_for`, NOT `open_board`. This stubbed `open_board` and so
+            # stubbed nothing: `fill` reaches the board through
+            # `sheet.board_for`, whose own docstring calls itself "THE one way
+            # to reach an office's board", and which -- given a week -- goes to
+            # `book.open_book` and never touches `open_board` at all. Raf has a
+            # book, so the real read ran, against whatever week is current,
+            # found no rows and returned 0. It failed as a wrong COUNT, which
+            # is the mild version; the live reads it was doing every run are
+            # the actual defect ([[feedback_no_blind_test_sweeps]]).
+            def _live(*_a, **_k):
+                raise AssertionError(
+                    "this test reached the live Google Sheet -- stub the seam "
+                    "`fill` actually uses, do not add a credential")
+
+            old = (S.board_for, S.open_board, S.layout, S.rows_of,
+                   F.workbook_for, K.open_book)
             try:
-                S.open_board = staticmethod(lambda *_a, **_k: _WS())
+                S.board_for = staticmethod(lambda *_a, **_k: _WS())
                 S.layout = staticmethod(lambda _g: {B.GENDER: 3})
                 S.rows_of = staticmethod(lambda _g: rows)
-                F.workbook_for = staticmethod(lambda _k: object())
+                # TRIPWIRES, not stubs. Nothing in a dry run should reach
+                # these; if the path drifts back to one, it says so instead of
+                # quietly reading the sheet again.
+                S.open_board = staticmethod(_live)
+                F.workbook_for = staticmethod(_live)
+                K.open_book = staticmethod(_live)
                 n = GS.fill("raf", monday, dry_run=True, log=lambda *_a: None)
             finally:
-                (S.open_board, S.layout, S.rows_of, F.workbook_for) = old
+                (S.board_for, S.open_board, S.layout, S.rows_of,
+                 F.workbook_for, K.open_book) = old
         finally:
             GS.B.for_week = saved[0]
         self.assertEqual(n, 3)      # Michael, Stacy AND Toni (unsure)
