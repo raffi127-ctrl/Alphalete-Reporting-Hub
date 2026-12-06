@@ -299,6 +299,10 @@ def shipments(text: str) -> List[Dict[str, str]]:
 
 def _status_word(s: str) -> str:
     low = (s or "").lower()
+    if "attempt" in low or "unable to deliver" in low:
+        # UPS 12/6: "Final Delivery Attempt Made" -- signature needed, the
+        # package goes back to AT&T unless someone acts
+        return "delivery attempt failed"
     if "return" in low:
         return "returning to shipper"
     if "arrived" in low or "was delivered" in low or low.startswith("delivered"):
@@ -363,7 +367,7 @@ def package_lines(text: str, today: dt.date, carrier: Sequence[str] = ()) -> Lis
     date of the status for sorting newest first."""
     fx = {}
     for c in carrier or ():
-        m = re.match(r"FedEx (\d+): (.*)", c or "")
+        m = re.match(r"(?:FedEx|UPS) (\w+): (.*)", c or "")    # UPS too since 12/6
         if m:
             fx[m.group(1)] = m.group(2)
     out = []
@@ -382,6 +386,8 @@ def package_lines(text: str, today: dt.date, carrier: Sequence[str] = ()) -> Lis
                 head, key = "Returning to shipper, could not be delivered", when or ship
             elif word == "delayed":
                 head, key = "Delayed, shipped %s" % ship, ship
+            elif word == "delivery attempt failed":
+                head, key = "Delivery attempt failed, shipped %s" % ship, ship
             elif word == "held for pickup":
                 head, key = "Held for pickup, shipped %s" % ship, ship
             elif word == "on the way":
@@ -391,7 +397,7 @@ def package_lines(text: str, today: dt.date, carrier: Sequence[str] = ()) -> Lis
                     else ("Ordered %s, label not scanned yet" % ship), ship
             else:
                 head, key = "%s, shipped %s" % (word[:1].upper() + word[1:], ship), ship
-            src = "FedEx"
+            src = "carrier"
         else:
             kind = sh["kind"]
             if kind == "delivered":
@@ -410,6 +416,7 @@ def package_lines(text: str, today: dt.date, carrier: Sequence[str] = ()) -> Lis
         if fx_text:
             status = {"delivered": "Delivered %s" % (when or ""), "returning to shipper": "Returning to shipper",
                       "delayed": "Delayed", "held for pickup": "Held for pickup", "on the way": "In transit",
+                      "delivery attempt failed": "Delivery attempt failed",
                       "no record at fedex yet": "No record yet"}.get(word, word[:1].upper() + word[1:])
         else:
             status = "Not checked"
@@ -439,6 +446,8 @@ def status_from_clause(clause: str) -> str:
         return "Returning to shipper" + tail
     if low.startswith("delayed"):
         return "Delayed" + tail
+    if low.startswith("delivery attempt failed"):
+        return "Delivery attempt failed" + tail
     if low.startswith("held"):
         return "Held for pickup" + tail
     if low.startswith("in transit"):
@@ -714,6 +723,83 @@ def fedex_status(page, number: str, log=print) -> str:
     return "FedEx %s: %s" % (number, " / ".join(kept))
 
 
+UPS_URL = "https://www.ups.com/track?loc=en_US&tracknum={n}&requester=ST/trackdetails"
+UPS_DAY_RE = re.compile(r"^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),\s+"
+                        r"(January|February|March|April|May|June|July|August|September|October|"
+                        r"November|December)\s+(\d{1,2})$", re.I)
+
+
+def parse_ups(text: str, number: str, today: Optional[dt.date] = None) -> str:
+    """UPS's tracking page, boiled down the way fedex_status does FedEx:
+    'UPS 1Z…: Delivered 12/5/2026 / Left at the Residential' or 'UPS 1Z…:
+    Final Delivery Attempt Made / We were unable to deliver … / Last location
+    ARLINGTON, TX …'. UPS puts the state as the line right above the number
+    ('Delivered check_circle'); '' when the page shows none. Until 12/6 UPS
+    numbers were never looked up and the tab kept AT&T's "not shipped yet"
+    for a package UPS had out for delivery (Carlos)."""
+    today = today or dt.date.today()
+    lines = [_norm(l) for l in (text or "").splitlines()]
+    lines = [l for l in lines if l]
+    try:
+        i = next(k for k, l in enumerate(lines) if l.upper() == number.upper())
+    except StopIteration:
+        return ""
+    if i == 0:
+        return ""
+    head = re.sub(r"(\s+[a-z]+(?:_[a-z]+)+|\s+check_circle)$", "", lines[i - 1]).strip()
+    if not head or head.lower().startswith("tracking no"):
+        return ""
+    kept = []
+    if head.lower().startswith("delivered"):
+        when, how = "", ""
+        for k in range(i + 1, min(i + 12, len(lines))):
+            m = UPS_DAY_RE.match(lines[k])
+            if m:
+                d = dt.date(today.year, MONTHS[m.group(1)[:3].title()], int(m.group(2)))
+                if d > today + dt.timedelta(days=7):
+                    d = dt.date(today.year - 1, d.month, d.day)
+                when = "%d/%d/%d" % (d.month, d.day, d.year)
+                nxt = lines[k + 1] if k + 1 < len(lines) else ""
+                how = nxt if nxt.lower() not in ("at", "delivered to") else ""
+                break
+        kept.append(("Delivered " + when).strip())
+        if how:
+            kept.append(how[:120])
+    else:
+        kept.append(head)
+        for label in ("latest update", "estimated delivery", "last location:"):
+            k = next((k for k, l in enumerate(lines) if l.lower().startswith(label)), None)
+            if k is None:
+                continue
+            rest = lines[k][len(label):].strip(" :")
+            val = rest or (lines[k + 1] if k + 1 < len(lines) else "")
+            if val:
+                kept.append(("Last location " + val if label.startswith("last") else val)[:120])
+    return "UPS %s: %s" % (number, " / ".join(kept))
+
+
+def ups_status(page, number: str, log=print) -> str:
+    """What UPS's tracking page says about one package ('' when unread)."""
+    try:
+        page.goto(UPS_URL.format(n=number), wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+        try:
+            page.wait_for_function(
+                "n => (document.body ? document.body.innerText : '').indexOf(n) >= 0",
+                arg=number, timeout=30_000)
+        except Exception:  # noqa: BLE001
+            pass
+        page.wait_for_timeout(2500)
+        text = page.evaluate("() => ((document.querySelector('main') || document.body).innerText || '')")
+    except Exception as e:  # noqa: BLE001
+        log("    (UPS %s: page failed: %s)" % (number, type(e).__name__))
+        return ""
+    got = parse_ups(text, number)
+    if not got:
+        shown = " / ".join(_norm(l) for l in (text or "").splitlines() if _norm(l))[:300]
+        log("    (UPS %s: no status read -- %d chars: %s)" % (number, len(text or ""), shown))
+    return got
+
+
 def lookup(page, order: str, zip_code: str, email: str, log=print) -> Dict[str, object]:
     """One guest lookup on AT&T's page; returns summarize()'s dict plus
     'text' (the page) and 'error' (why it could not be read). The details
@@ -880,7 +966,8 @@ def fedex_test(numbers: Sequence[str], *, headless: bool = True, fresh_each: boo
                         c.close()
                         c = b.new_context(viewport={"width": 1400, "height": 1000})
                         page = c.new_page()
-                r = fedex_status(page, n, log=log)
+                # a UPS number (1Z…) is read on UPS's page (12/6)
+                r = ups_status(page, n, log=log) if n.upper().startswith("1Z") else fedex_status(page, n, log=log)
                 real = bool(r) and "no record at fedex" not in r.lower()
                 got += real
                 log("  %s  %s" % ("✓" if real else "✗", r or "FedEx %s: (blank page)" % n))
@@ -974,6 +1061,7 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
     cells = []
     pending = []
     fedex_seen: Dict[str, str] = {}
+    ups_seen: Dict[str, str] = {}
     fedex_blank = 0
     written = 0
     read = failed = unchanged = 0
@@ -1059,7 +1147,13 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                 carrier = []
                 for n in (s.get("trackings") or [])[:3]:
                     if n.startswith("1Z"):
-                        log("    (UPS %s: not looked up)" % n)
+                        # 12/6: UPS is read too (it did not wall a run of
+                        # lookups the way FedEx does), in the private window
+                        if n not in ups_seen:
+                            ups_seen[n] = ups_status(_fx_page(), n, log=log)
+                            log("    %s" % (ups_seen[n] or "(UPS %s: unread)" % n))
+                        if ups_seen[n]:
+                            carrier.append(ups_seen[n])
                         continue
                     if n not in fedex_seen:
                         if fedex_blank >= 3 and reopened < 2:
@@ -1214,7 +1308,7 @@ def main(argv=None) -> int:
                     help="stop starting new orders after this many minutes (0: no limit)")
     ap.add_argument("--today", default=None, help="YYYY-MM-DD (default: today)")
     ap.add_argument("--fedex", nargs="+", default=None, metavar="NUMBER",
-                    help="READ-ONLY: just read these FedEx numbers in a private window and print what FedEx says")
+                    help="READ-ONLY: just read these FedEx (or UPS 1Z…) numbers in a private window and print what the carrier says")
     ap.add_argument("--recheck", action="store_true",
                     help="only the orders whose FedEx number said 'no record' (the afternoon pass)")
     ap.add_argument("--fresh-each", action="store_true", help="with --fedex: a new private window per number")

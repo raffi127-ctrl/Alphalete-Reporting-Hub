@@ -379,3 +379,66 @@ class FedexRecheck(unittest.TestCase):
         self.assertTrue(needs_fedex_recheck({"lines": [{"notes": "", "status": "No record yet"}]}))
         self.assertFalse(needs_fedex_recheck({"lines": [
             {"notes": "12/04: Delivered Nov 23 · FedEx …5984", "status": "Delivered Nov 23"}]}))
+
+
+UPS_DELIVERED = """Tracking Details
+Tracking No. or Delivery Notice
+Delivered check_circle
+1Z1WE1000000000001
+content_copy
+Copy Tracking Number
+
+Saturday, December 05
+Left at the Residential
+at
+3:34 P.M.
+Delivered To
+IRVING, TX US
+"""
+UPS_ATTEMPT = """Tracking No. or Delivery Notice
+Final Delivery Attempt Made
+1Z1WE1000000000002
+content_copy
+Latest Update
+
+We were unable to deliver your package on our final delivery attempt.
+
+Last Location:
+
+ARLINGTON, TX, United States, 12/05/2026, 1:46 P.M.
+Label Created
+completed
+"""
+
+
+class UpsReading(unittest.TestCase):
+    """12/6: UPS numbers are read on UPS's page (they were skipped, and a
+    package UPS had out for delivery kept AT&T's "not shipped yet")."""
+    DAY = dt.date(2026, 12, 6)
+
+    def test_delivered_with_date(self):
+        got = A.parse_ups(UPS_DELIVERED, "1Z1WE1000000000001", self.DAY)
+        self.assertEqual(got, "UPS 1Z1WE1000000000001: Delivered 12/5/2026 / Left at the Residential")
+
+    def test_failed_attempt(self):
+        got = A.parse_ups(UPS_ATTEMPT, "1Z1WE1000000000002", self.DAY)
+        self.assertTrue(got.startswith("UPS 1Z1WE1000000000002: Final Delivery Attempt Made / We were unable"))
+        self.assertIn("Last location ARLINGTON, TX", got)
+
+    def test_blank_page_reads_nothing(self):
+        self.assertEqual(A.parse_ups("Tracking Details\n", "1Z1WE1000000000001", self.DAY), "")
+
+    def test_ups_reading_beats_att_not_shipped(self):
+        page = "Ordered on:\nWed, Dec 2, 2026\nOrder:\n99-2\nUPS tracking:1Z1WE1000000000001\n"
+        ups = A.parse_ups(UPS_DELIVERED, "1Z1WE1000000000001", self.DAY)
+        cell = A.short_text(page, self.DAY, [ups])
+        self.assertEqual(cell, "12/06: Delivered Dec 5 · UPS …0001")
+        self.assertEqual(A.status_for_line(cell, A.package_lines(page, self.DAY, [ups]), "214-555-0101"),
+                         "Delivered Dec 5")
+
+    def test_failed_attempt_status(self):
+        page = "Shipped on:\nMon, Nov 30, 2026\nUPS tracking:1Z1WE1000000000002\n"
+        ups = A.parse_ups(UPS_ATTEMPT, "1Z1WE1000000000002", self.DAY)
+        cell = A.short_text(page, self.DAY, [ups])
+        self.assertEqual(cell, "12/06: Delivery attempt failed, shipped Nov 30 · UPS …0002")
+        self.assertEqual(A.status_from_clause(cell.split(": ", 1)[1]), "Delivery attempt failed")
