@@ -164,6 +164,55 @@ class Recheck(unittest.TestCase):
         self.assertIn("15 → 5", com)
         self.assertIn("Sat 12:10 PM", com)
 
+    def _el_paso(self):
+        """Friday's El Paso post went TOP LEVEL in Al's channel: no thread ts."""
+        self.state[R._snap_key(roster.RAF, MON)]["funnels"] = {
+            "23965": {"label": "El Paso", "first": {}, "second": {"9:00 AM": 2},
+                      "channel": "C0CFLK9MK4H", "thread_ts": ""}}
+        return {"23965": {"first": {}, "second": {"9:00 AM": 4}}}
+
+    def test_a_top_level_post_is_answered_in_its_own_thread(self):
+        after = self._el_paso()
+        with mock.patch.object(R, "_find_booked_post", return_value="EP.9") as f:
+            _o, img, _ = self._run(after)
+        f.assert_called_once_with("C0CFLK9MK4H", MON)
+        kw = img.call_args.kwargs
+        self.assertEqual(kw["thread_ts"], "EP.9")
+        self.assertFalse(kw["top_level"])
+
+    def test_never_loose_in_the_channel_dm_raf_and_eve_instead(self):
+        after = self._el_paso()
+        with mock.patch.object(R, "_find_booked_post", return_value=""), \
+                mock.patch.object(R, "_dm_lost_update") as dm:
+            _o, img, _ = self._run(after)
+        img.assert_not_called()
+        dm.assert_called_once()
+        self.assertEqual(dm.call_args.args[1:3], ("C0CFLK9MK4H", MON))
+        self.assertIn("2 → 4", dm.call_args.args[3])
+
+    def test_the_dm_is_one_group_dm_to_raf_and_eve(self):
+        cl = mock.Mock()
+        cl.conversations_open.return_value = {"channel": {"id": "G1"}}
+        with mock.patch.object(R.smp, "_client", return_value=cl), \
+                mock.patch("automations.icd_alerts.post.assert_posting_as_lucy"):
+            self.assertTrue(R._dm_lost_update(roster.RAF, "C9", MON, "body"))
+        cl.conversations_open.assert_called_once_with(
+            users="U045Z8N0ZQC,U088E2KJEV8")
+        self.assertIn("body", cl.chat_postMessage.call_args.kwargs["text"])
+
+    def test_find_booked_post_matches_lucys_top_level_post(self):
+        msgs = {"messages": [
+            {"ts": "3", "thread_ts": "1",
+             "text": "*Interviews booked for Mon 12/7* — reply"},
+            {"ts": "2", "text": "*Interviews booked for Tue 12/8* — x"},
+            {"ts": "1", "text": "*Interviews booked for Mon 12/7* (as of Fri "
+                                "7:14 PM) — 1st/2nd: El Paso 3/2"}]}
+        cl = mock.Mock()
+        cl.conversations_history.return_value = msgs
+        with mock.patch.object(R.smp, "_client", return_value=cl):
+            self.assertEqual(R._find_booked_post("C1", MON), "1")
+            self.assertEqual(R._find_booked_post("C1", dt.date(2026, 12, 9)), "")
+
     def test_unchanged_weekend_is_quiet(self):
         out, img, _ = self._run({"24065": {"first": {"9:45 AM": 1}, "second": FRI_7PM}})
         img.assert_not_called()

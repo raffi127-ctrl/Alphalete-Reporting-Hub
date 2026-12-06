@@ -92,6 +92,9 @@ class FocusOffice:
     second_round_grid: tuple = ()
     second_round_funnels: tuple = ()
     second_round_grid_from: str = ""     # ISO date the grid starts
+    # Who gets a DM when a weekend update has no thread to go in (the
+    # Friday post isn't found). It never goes loose in the channel.
+    recheck_dm_user_ids: tuple = ()
 
 
 def _grid() -> tuple:
@@ -173,6 +176,10 @@ RAF = FocusOffice(
     second_round_grid=_grid(),
     second_round_funnels=("11280", "24065", "24226"),
     second_round_grid_from="2026-12-07",
+    # Eve 2026-12-06: "que mande dm a rafael y eve".
+    recheck_dm_user_ids=("U045Z8N0ZQC",    # Rafael Hidalgo
+                         "U088E2KJEV8"),   # Eve
+
 )
 
 # ENROLLED — start with Raf alone (his explicit ask: "I would like it for my

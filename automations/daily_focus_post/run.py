@@ -524,6 +524,52 @@ def recheck_due(office, now: Optional[dt.datetime] = None) -> bool:
     return fire <= here <= fire + dt.timedelta(minutes=RECHECK_GRACE_MINUTES)
 
 
+def _find_booked_post(channel: str, day: dt.date) -> str:
+    """ts of Lucy's own top-level "Interviews booked for <Mon 12/7>" post in
+    `channel`, newest first, from the last ~200 messages. "" if not there.
+    No `oldest=` -- it has returned nothing from some machines; the window
+    is cut by count instead."""
+    head = "*Interviews booked for %s %d/%d*" % (day.strftime("%a"),
+                                                 day.month, day.day)
+    try:
+        resp = smp._client().conversations_history(channel=channel, limit=200)
+    except Exception as e:  # noqa: BLE001
+        print(f"!! couldn't read {channel} to find the booked post: "
+              f"{type(e).__name__}: {e}")
+        return ""
+    for msg in resp.get("messages") or []:
+        # top-level only (a reply has thread_ts != ts); no bot_id test -- a
+        # file a bot uploads does not always carry one
+        if (msg.get("text") or "").startswith(head) and \
+                msg.get("thread_ts", msg.get("ts")) == msg.get("ts"):
+            return msg.get("ts") or ""
+    return ""
+
+
+def _dm_lost_update(office, channel: str, day: dt.date, text: str) -> bool:
+    """One group DM (as Lucy) to the office's recheck_dm_user_ids with the
+    update that had no thread to go in. Never raises."""
+    users = tuple(getattr(office, "recheck_dm_user_ids", ()) or ())
+    if not users:
+        return False
+    msg = ("Couldn't post the weekend update for *%s %d/%d* interviews in "
+           "<#%s>: Friday's \"Interviews booked\" post isn't there, and the "
+           "update doesn't go loose in the channel. Here it is:\n\n%s"
+           % (day.strftime("%a"), day.month, day.day, channel, text))
+    try:
+        from automations.icd_alerts.post import assert_posting_as_lucy
+        assert_posting_as_lucy(log=print)
+        client = smp._client()
+        ch = client.conversations_open(users=",".join(users))["channel"]["id"]
+        client.chat_postMessage(channel=ch, text=msg, unfurl_links=False,
+                                unfurl_media=False)
+        print(f"[{office.key}] DM'd {', '.join(users)} the update instead")
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"[{office.key}] !! DM failed: {type(e).__name__}: {e}")
+        return False
+
+
 def recheck_office(office: "roster.FocusOffice", *, dry_run: bool = True,
                    force: bool = False,
                    now: Optional[dt.datetime] = None) -> dict:
@@ -600,9 +646,24 @@ def recheck_office(office: "roster.FocusOffice", *, dry_run: bool = True,
         drawn = [{"label": a[o]["label"], "office": o,
                   "first": _slots(a[o], "first"),
                   "second": _slots(a[o], "second")} for o in oids if o in a]
+        # ALWAYS IN THE THREAD OF THE POST IT UPDATES (Eve 2026-12-06: "en el
+        # hilo que corresponde, no suelto en el canal"). A funnel whose
+        # Friday post went top level (El Paso, in Al's channel) has no thread
+        # ts in the snapshot, so its own post is looked up by its title. No
+        # post found = no update, never a loose one.
+        if not thread_ts and not dry_run:
+            thread_ts = _find_booked_post(channel, day)
+        if not thread_ts and not dry_run:
+            print(f"[{office.key}] !! recheck: couldn't find the "
+                  f"{day.strftime('%a')} {day.month}/{day.day} post in "
+                  f"{channel} -- NOT posting loose in the channel; DM instead")
+            # ...and the update goes to Raf + Eve by DM rather than nowhere
+            # (Eve 2026-12-06: "que mande dm a rafael y eve").
+            _dm_lost_update(office, channel, day, text)
+            continue
         print(f"[{office.key}] recheck ({mode}) "
               f"{'WOULD POST' if dry_run else 'POSTING'} -> {channel} "
-              f"thread={thread_ts or 'top level'}:\n{text}")
+              f"thread={thread_ts or '(looked up at post time)'}:\n{text}")
         try:
             png = _booked_png(office, today, day, drawn,
                               "%s-recheck-%s" % (office.key, channel),
@@ -610,7 +671,7 @@ def recheck_office(office: "roster.FocusOffice", *, dry_run: bool = True,
             smp.post_reply_with_image(
                 png, comment=text, today=today, dry_run=dry_run,
                 channel_id=channel, thread_ts=thread_ts or None,
-                top_level=not thread_ts,
+                top_level=False,
                 file_name=_booked_file(day, "updated"))
         except Exception as e:  # noqa: BLE001
             print(f"[{office.key}] !! recheck post failed: "
