@@ -45,7 +45,8 @@ FIXED_DEFAULT = [("Taylor (Compliance)", 1120), ("Val (Admin / Recruiter) base",
                  ("Erika (Admin)", 0), ("Sandy's (Admin) base", 1120)]   # Maud's sheet as of WE 12.6
 
 COLORS = {"head": (0.07, 0.13, 0.24), "in": (0.90, 0.96, 0.89), "out": (0.99, 0.92, 0.90),
-          "net": (0.13, 0.13, 0.13), "bal": (0.93, 0.93, 0.93), "debt": (0.99, 0.91, 0.80), "cmp": (0.95, 0.95, 1.0)}
+          "net": (0.13, 0.13, 0.13), "bal": (0.93, 0.93, 0.93), "debt": (0.99, 0.91, 0.80), "cmp": (0.95, 0.95, 1.0),
+          "draw": (0.96, 0.92, 0.99), "memo": (0.97, 0.97, 0.90)}
 
 
 # ------------------------------------------------------------------ helpers
@@ -98,6 +99,15 @@ class Data:
         ap = g("'Apex Net Pay Detail'!A1:J2000")
         ah = ap[0]
         self.apex = [dict(zip(ah, r + [""] * len(ah))) for r in ap[1:] if r]
+        pv = g("'Payroll (Apex)'!A1:N400")
+        ph = [str(x).strip() for x in pv[0]] if pv else []
+        self.payroll = {}   # paid-in week (Sat) -> {column: amount}
+        skip_cols = ("Period start", "Period end (Sun)", "Paid in week ending (Sat)", "Source file", "Rep share")
+        for r in pv[1:]:
+            r = r + [""] * len(ph)
+            wk = pdate(r[ph.index("Paid in week ending (Sat)")]) if "Paid in week ending (Sat)" in ph else None
+            if wk:
+                self.payroll[wk] = {k: money(r[i]) for i, k in enumerate(ph) if k not in skip_cols}
         bw = g("'Business Weekly'!A1:AAJ300", "UNFORMATTED_VALUE")
         self.bw_cols = {EPOCH + dt.timedelta(days=int(x)): j for j, x in enumerate(bw[3]) if isinstance(x, (int, float)) and x > 40000}
         self.bw_rows = {}
@@ -148,22 +158,27 @@ def mine(d: Data):
         return [fn(w, w - dt.timedelta(days=6)) for w in weeks]
 
     nico = per(lambda w, lo: d.nico_fee(lo, w))
-    ovr = per(lambda w, lo: sum(a for _, pw, a in d.icd if pw == w))
+    # Carlos 12/6: only overrides actually RECEIVED count as money in (= credited to his Security account);
+    # earned-but-not-paid overrides sit below as a memo
+    ovr_paid = per(lambda w, lo: d.bwv("Standard override (incl. special & Credico)", w))
+    ovr_earned = per(lambda w, lo: sum(a for _, pw, a in d.icd if pw == w))
     other_in = per(lambda w, lo: d.led(lo, w, lambda t: t["side"] == "Business" and t["amt"] > 0 and t["cat"] in (
         "Profit Sharing & JV Income", "Rent Reimbursement", "Cash & Check Deposits", "Other Business Income") and not NICO_ACH.search(t["desc"])))
     gp = per(lambda w, lo: d.bwv("GROSS PROFIT", w))
     cap = per(lambda w, lo: d.bwv("Captainship Bonus", w))
     add("MONEY IN", [""] * len(weeks), "sec_in")
     add("Local office gross profit (SCI deposits − rep pay)", gp, "in")
-    add("Overrides earned (Tableau, by week earned)", ovr, "in")
+    add("Overrides received (paid into Security)", ovr_paid, "in")
     add("Nico's management fee", nico, "in")
     add("Captainship bonus", cap, "in")
     add("Other business income", other_in, "in")
-    tin = [sum(x) for x in zip(gp, ovr, nico, cap, other_in)]
+    tin = [sum(x) for x in zip(gp, ovr_paid, nico, cap, other_in)]
     add("TOTAL MONEY IN", tin, "tot_in")
 
-    out_lines = [("Owner & admin pay (Apex)", lambda w: d.bwv("Admin & owner payroll", w)),
-                 ("Owner draws & rep bonuses (NPAs)", lambda w: d.bwv("NPAs", w)),
+    pr = lambda w, k: d.payroll.get(w, {}).get(k, 0.0)  # noqa: E731  Payroll (Apex), by the week it was paid
+    out_lines = [("Owner pay (salary, Apex)", lambda w: -pr(w, "Owner gross")),
+                 ("Admin pay (Apex)", lambda w: -pr(w, "Office Admins gross")),
+                 ("Admin & rep bonuses (NPAs)", lambda w: -(pr(w, "Admin net-pay additions") + pr(w, "Rep net-pay additions")) + pr(w, "Net pay deductions")),
                  ("Payroll taxes & fees", lambda w: d.bwv("Payroll taxes / fees", w)),
                  ("Zelle & checks to people", lambda w: d.bwv("Zelle & checks to people", w)),
                  ("Indeed", lambda w: d.bwv("Recruiting - Indeed", w)),
@@ -182,7 +197,17 @@ def mine(d: Data):
         tout = [a + b for a, b in zip(tout, vals)]
         add(label, vals, "out")
     add("TOTAL MONEY OUT", tout, "tot_out")
-    add("NET (money in − money out)", [a + b for a, b in zip(tin, tout)], "net")
+    net = [a + b for a, b in zip(tin, tout)]
+    add("NET (money in − money out)", net, "net")
+    # Carlos 12/6: owner draws are their own thing — after the business net, not an expense
+    draw_pay = [-(pr(w, "Owner net-pay additions: DRAWS") + pr(w, "Owner net-pay additions: other")) for w in weeks]
+    draw_bank = [d.bwv("Owner Draw / Withdrawal", w) for w in weeks]
+    add("OWNER DRAWS", [""] * len(weeks), "sec_draw")
+    add("Owner draws through payroll (NPAs to you)", draw_pay, "draw")
+    add("Owner draws straight from the bank", draw_bank, "draw")
+    add("LEFT AFTER OWNER DRAWS", [a + b + c for a, b, c in zip(net, draw_pay, draw_bank)], "net")
+    add("NOT RECEIVED YET (not counted above)", [""] * len(weeks), "sec_memo")
+    add("Overrides earned this week (Tableau) — paid later", ovr_earned, "memo")
     add("BALANCES (end of week)", [""] * len(weeks), "sec_bal")
     bank = [d.bwv("TOTAL CASH", w) - d.bwv("Business Security (SCI)", w) for w in weeks]
     sec = [d.bwv("Business Security (SCI)", w) for w in weeks]
@@ -193,7 +218,7 @@ def mine(d: Data):
     add("Credit card debt", cards, "debt")
     add("AFTER CARD DEBT", [a + b + c for a, b, c in zip(bank, sec, cards)], "tot_debt")
     note = ("My version · Sun–Sat weeks like Business Weekly · every bank + card charge, by the day it hit · "
-            "overrides by the week they were earned · rebuilt daily on Lucy 2")
+            "overrides count when SCI pays them into Security (earned-but-unpaid shown as a memo) · rebuilt daily on Lucy 2")
     return "Carlos — Weekly Summary", note, hdr, rows, kinds, None
 
 
@@ -405,7 +430,7 @@ def write(s, tab, title, note, hdr, rows, kinds, fixed, dry):
     reqs += [{"deleteConditionalFormatRule": {"sheetId": gid, "index": 0}} for _ in range(_n_cf(s, gid))]
     for cond, col_ in (("<0", (0.85, 0.15, 0.15)), (">0", (0.10, 0.55, 0.20))):
         reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [rng], "booleanRule": {
-            "condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": '=AND(REGEXMATCH($A5,"^(NET|Est Net Profit)"),ISNUMBER(B5),B5%s)' % cond}]},
+            "condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": '=AND(REGEXMATCH($A5,"^(NET|Est Net Profit|LEFT AFTER)"),ISNUMBER(B5),B5%s)' % cond}]},
             "format": {"backgroundColor": rgb(col_), "textFormat": {"bold": True, "foregroundColor": rgb((1, 1, 1))}}}}}})
     if fixed is not None:
         fmt(3, 4, 11, 13, {"backgroundColor": rgb(COLORS["head"]), "textFormat": {"bold": True, "foregroundColor": rgb((1, 1, 1))}}, "backgroundColor,textFormat")
