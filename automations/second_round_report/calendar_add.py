@@ -79,7 +79,8 @@ _STAGE_JS = r"""(p) => {
     const yes = tr.querySelector("input.saveShowUp[value='1']");
     return {n: 1, ivId: radio ? (radio.getAttribute('name') || '').replace(/\D/g, '') : '',
             showed: !!(yes && yes.checked), hasRadio: !!radio,
-            links: [...tr.querySelectorAll('a')].map(a => (a.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 300),
+            links: [...tr.querySelectorAll('a')].filter(a => a.offsetWidth || a.offsetHeight)   // a row carries hidden links for every stage
+                     .map(a => (a.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 300),
             action: (tr.lastElementChild ? tr.lastElementChild.innerText : '').replace(/\s+/g, ' ').trim().slice(0, 200)};
   };
   return {first: find('#calendar_1', '1'), second: find('#calendar_2', '2')};
@@ -429,6 +430,9 @@ def run(limit: Optional[int] = None, log=print) -> None:
                 slot1 = SLOTS[(p["rownum"] - 2) % (len(SLOTS) - 1)]
                 slot2 = SLOTS[(p["rownum"] - 2) % (len(SLOTS) - 1) + 1]
                 notes = []
+                # ONE entry a person, ever: if they were entered (this run, or an earlier one that got
+                # as far as writing a step) and the calendar does not show them, stop -- never enter twice
+                entered = bool(p.get("step"))
                 try:
                     for _ in range(len(STEPS) + 1):
                         _open_calendar(page, app.token)
@@ -443,7 +447,10 @@ def run(limit: Optional[int] = None, log=print) -> None:
                             break
                         cur["step"] = "row %s %s: %s" % (p["rownum"], p["key"], step)
                         if step == "enter":
+                            if entered:
+                                raise AddStop("was entered already but today's calendar does not show them; not entering twice")
                             notes.append(do_enter(page, app.token, p, slot1, today_mdY))
+                            entered = True
                         elif step == "show1":
                             notes.append(do_show(page, p, "1"))
                         elif step == "sched2":
