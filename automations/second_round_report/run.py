@@ -806,6 +806,10 @@ def main(argv=None) -> int:
                     help="the DUMMY applicant's scripted walk in one AppStream office, every request logged to the "
                          "'AS Calendar Walk' tab, then stop (steps and guards: calendar_walk.py)")
     ap.add_argument("--walk-office", default="23536", help="--calendar-walk: the office (only those calendar_walk allows)")
+    ap.add_argument("--calendar-add", action="store_true",
+                    help="put the people on the control sheet's 'AS Calendar Adds' tab on office 23536's calendar: "
+                         "second round today, then brought on board with their start date (guards: calendar_add.py)")
+    ap.add_argument("--add-limit", type=int, help="--calendar-add: stop after this many people")
     a = ap.parse_args(argv)
     if a.only_on and dt.date.today().isoformat() != a.only_on:
         _log("--only-on %s: today is %s -- nothing to do" % (a.only_on, dt.date.today()))
@@ -830,6 +834,10 @@ def main(argv=None) -> int:
     if a.text and chains and not a.force and not a.dm and all(sent.get("%s|%s" % (text_key, c)) for c in chains):
         # the retry timer after a good send: don't walk AppStream again for nothing
         _log("text %s already sent to %s -- nothing to do" % (text_key, ", ".join(chains)))
+        return 0
+    if a.calendar_add:
+        from automations.second_round_report import calendar_add as CA
+        CA.run(a.add_limit, log=_log)
         return 0
     if a.calendar_walk:
         from automations.second_round_report import calendar_walk as CW

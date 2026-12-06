@@ -1,0 +1,80 @@
+"""calendar_add: the checks that decide whether a person may be entered (no browser)."""
+import datetime as dt
+
+from automations.second_round_report import calendar_add as A
+
+TODAY = dt.date(2026, 12, 6)
+
+
+def _p(**kw):
+    p = {"key": "r1", "first": "Ann", "last": "Lee", "phone": "2145550101", "email": "a@example.com", "job_board": "Indeed",
+         "start_date": "2026-12-07", "start_time": "8:00 AM", "status": "", "rownum": 2}
+    p.update(kw)
+    return p
+
+
+def test_tab_rows_become_people_with_their_row_number():
+    rows = [["r3213", "Ann", "Lee", "(214) 555-0101", "a@example.com", "Indeed", "2026-12-07", "8:00 AM"],
+            [],
+            ["r3218", "Bo", "Kim", "1 214 555 0102", "", "Indeed", "2026-12-07", "8:00 AM", "done", "bob"]]
+    ps = A.clean_people(rows)
+    assert [(p["rownum"], p["key"], p["phone"], p["status"]) for p in ps] == [(2, "r3213", "2145550101", ""), (4, "r3218", "2145550102", "done")]
+
+
+def test_a_row_the_form_cannot_take_is_named_not_guessed():
+    assert A.problem(_p(), TODAY) is None
+    assert "name" in A.problem(_p(last=""), TODAY)
+    assert "ten digits" in A.problem(_p(phone="555010"), TODAY)
+    assert "before today" in A.problem(_p(start_date="2026-12-04"), TODAY)          # the site takes today or later
+    assert "YYYY-MM-DD" in A.problem(_p(start_date="12/7/2026"), TODAY)
+    assert "three weeks" in A.problem(_p(start_date="2027-02-01"), TODAY)
+    assert "8:00 AM" in A.problem(_p(start_time="8am"), TODAY)
+    assert "job board" in A.problem(_p(job_board=""), TODAY)
+    assert A.problem(_p(start_date="2026-12-06"), TODAY) is None                     # today itself is allowed
+
+
+SMS_EMPTY = "".join("Type %d:\nSMS for it\nNone Created\tCreate New\nSENDS BY DEFAULT\nNothing is sent for this type: no template is activated.\n" % i
+                    for i in range(37))
+EMAIL_EMPTY = "".join("Type %d\nEmail for it\nFound : 0\nMultiples?: Yes\nCreate New\n" % i for i in range(36))
+
+
+def test_nobody_is_entered_unless_every_template_type_is_empty():
+    ok, why = A.templates_empty(SMS_EMPTY, EMAIL_EMPTY)
+    assert ok and "37 sms" in why and "36 email" in why
+    one_sms = SMS_EMPTY.replace("None Created\tCreate New\nSENDS BY DEFAULT\nNothing is sent for this type: no template is activated.",
+                                "Welcome text\tEdit\nSENDS BY DEFAULT", 1)
+    assert A.templates_empty(one_sms, EMAIL_EMPTY)[0] is False
+    assert A.templates_empty(SMS_EMPTY, EMAIL_EMPTY.replace("Found : 0", "Found : 2", 1))[0] is False
+    # a page that did not load (login wall, error) is not "empty"
+    assert A.templates_empty("", "")[0] is False
+    assert A.templates_empty("Sign in", EMAIL_EMPTY)[0] is False
+
+
+def test_the_next_step_is_read_off_the_calendar():
+    none = {"n": 0}
+    assert A.next_step({"first": none, "second": none}) == "enter"
+    assert A.next_step({"first": {"n": 1, "showed": False}, "second": none}) == "show1"
+    assert A.next_step({"first": {"n": 1, "showed": True}, "second": none}) == "sched2"
+    first = {"n": 1, "showed": True, "action": "Assigned 2nd (Dec 06, 10:30 AM) | Pause"}
+    assert A.next_step({"first": first, "second": {"n": 1, "showed": False, "links": "Reschedule 2nd | Pause"}}) == "show2"
+    assert A.next_step({"first": first, "second": {"n": 1, "showed": True, "links": "Ann | Bring on Board | Disqualify",
+                                                    "action": "Bring on Board | Disqualify | Decline | Pause"}}) == "bob"
+    assert A.next_step({"first": first, "second": {"n": 1, "showed": True, "links": "Ann",
+                                                    "action": "Brought on Board (Dec 07) | Pause"}}) == "done"
+
+
+def test_slots_are_the_forms_half_hours():
+    assert A.SLOTS[0] == "7:00 AM" and A.SLOTS[1] == "7:30 AM" and A.SLOTS[10] == "12:00 PM" and A.SLOTS[-1] == "7:30 PM"
+    assert len(A.SLOTS) == 26 and len(set(A.SLOTS)) == 26
+
+
+def test_it_only_ever_acts_in_nicos_office():
+    from automations.second_round_report import calendar_walk as W
+    assert A.OFFICE == "23536" and A.OFFICE in W.ALLOWED_OFFICES
+
+
+if __name__ == "__main__":
+    for n, f in sorted(globals().items()):
+        if n.startswith("test_"):
+            f()
+            print("ok", n)

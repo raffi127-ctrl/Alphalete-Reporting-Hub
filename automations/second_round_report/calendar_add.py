@@ -1,0 +1,484 @@
+"""Put a list of people on Nicolas's ApplicantStream calendar: second round
+showed, then brought on board with their start date (Carlos 2026-12-06).
+
+Carlos, after the dummy walk (calendar_walk.py) went the whole way with
+nothing sent: "using the daily update and cross-referencing with Applicant
+Stream, go ahead and manually put in all of the people that are scheduled to
+start for Verizon tomorrow, put them into the calendar. If you can't backdate
+the second round, that's fine. Just put the second round as today, and just
+make sure the start date is correct."
+
+The people come from the control sheet's "AS Calendar Adds" tab, which the
+mini fills from the Daily Update (never from the repo: it is public). One row
+a person: Key, First, Last, Phone, Email, Job Board, Start Date (YYYY-MM-DD),
+Start Time ("8:00 AM"), then Status / Step / Detail / Updated, written here.
+
+    lucy rerun second_round_report --calendar-add --add-limit 1     # one person, then look
+    lucy rerun second_round_report --calendar-add                   # everyone still open
+
+For each open row, in office 23536 only (the walk's ALLOWED_OFFICES):
+  1 enter   Enter Apps Manually, "Send To Calendar?" = a FIRST interview today
+  2 show1   first-interview row: Show Up = Yes
+  3 sched2  "Schedule 2nd" for today (the site takes today or later only)
+  4 show2   second-interview row: Show Up = Yes
+  5 bob     "Bring on Board": 3rd Interview + On Board ticked, the start date
+            and time, "No Campaigns"
+A row that already shows a later stage is picked up from there, so a run that
+died half way can simply be run again.
+
+NOTHING MAY REACH THE APPLICANT. Before anyone is touched the run reads the
+office's SMS and email template pages and stops unless every type is empty
+(12/6: 37 SMS types "None Created", 36 email types "Found : 0", no SMS line at
+all). During a person it stops, leaving that person where they are, if:
+  * the entry form's Send Email / Send SMS box is ticked,
+  * a box asks whether to send a message,
+  * a schedule or bring-on-board box offers an email to send,
+  * any Road Map campaign is ticked (ticking one "sends a welcome email"),
+  * a save does not come back the way the dummy's did.
+The first person that stops ends the run: the rest stay open, untouched.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+from typing import Dict, List, Optional, Tuple
+
+from automations.second_round_report import calendar_walk as W
+from automations.second_round_report.calendar_probe import Sink
+
+TAB = "AS Calendar Adds"
+LOG_TAB = "AS Calendar Add Log"
+HEADER = ["Key", "First", "Last", "Phone", "Email", "Job Board", "Start Date", "Start Time",
+          "Status", "Step", "Detail", "Updated"]
+OFFICE = "23536"
+STEPS = ["enter", "show1", "sched2", "show2", "bob"]
+#: half-hour slots the entry form offers for a first interview; person n takes slot n,
+#: and the second interview the slot after it
+SLOTS = ["%d:%02d %s" % ((h - 1) % 12 + 1, m, "AM" if h < 12 else "PM")
+         for h in range(7, 20) for m in (0, 30)]
+BASE = "https://applicantstream.com/index.cfm"
+
+#: the stage a person is at, read off today's calendar. Rows are matched on first name,
+#: last name AND the last ten digits of the phone, inside one calendar only.
+_STAGE_JS = r"""(p) => {
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const digits = s => (s || '').replace(/\D/g, '').slice(-10);
+  document.querySelectorAll('[data-add-row]').forEach(e => e.removeAttribute('data-add-row'));
+  const find = (rootSel, mark) => {
+    const root = document.querySelector(rootSel);
+    if (!root) return {n: 0};
+    const rows = [...root.querySelectorAll('tr')].filter(tr => {
+      const c = [...tr.children].map(td => td.innerText || '');
+      return c.length > 4 && norm(c[1]) === norm(p.first) && norm(c[2]) === norm(p.last) &&
+             digits(c[3]) === p.phone && !tr.querySelector('tr');
+    });
+    if (rows.length !== 1) return {n: rows.length};
+    const tr = rows[0];
+    tr.setAttribute('data-add-row', mark);
+    const radio = tr.querySelector('input.saveShowUp');
+    const yes = tr.querySelector("input.saveShowUp[value='1']");
+    return {n: 1, ivId: radio ? (radio.getAttribute('name') || '').replace(/\D/g, '') : '',
+            showed: !!(yes && yes.checked), hasRadio: !!radio,
+            links: [...tr.querySelectorAll('a')].map(a => (a.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 300),
+            action: (tr.lastElementChild ? tr.lastElementChild.innerText : '').replace(/\s+/g, ' ').trim().slice(0, 200)};
+  };
+  return {first: find('#calendar_1', '1'), second: find('#calendar_2', '2')};
+}"""
+
+#: campaign boxes ticked in the open box: every Road Map checkbox but "No Campaigns" (value 0)
+_CAMPAIGNS_JS = r"""() => [...document.querySelectorAll(
+    ".ui-dialog input[type=checkbox][id^='cbrm']:checked, .ui-dialog .roadmap_items:checked, .ui-dialog .roadmap_programs:checked")]
+  .filter(e => (e.offsetWidth || e.offsetHeight) && String(e.value) !== '0').length"""
+
+_DIALOG_JS = r"""() => [...document.querySelectorAll('.ui-dialog')].filter(d => d.offsetWidth || d.offsetHeight)
+  .map(d => (d.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 1500))"""
+
+
+class AddStop(Exception):
+    """This person cannot go further as asked; the run ends here."""
+
+
+def clean_people(rows: List[List[str]]) -> List[Dict[str, str]]:
+    """Tab rows -> people, each with the row number it sits on. A row missing
+    what the form needs is marked rather than guessed at."""
+    out = []
+    for n, r in enumerate(rows, start=2):
+        r = [str(x).strip() for x in (list(r) + [""] * len(HEADER))[:len(HEADER)]]
+        p = dict(zip([h.lower().replace(" ", "_") for h in HEADER], r))
+        p["rownum"] = n
+        p["phone"] = re.sub(r"\D", "", p["phone"])[-10:]
+        if not any(r[:8]):
+            continue
+        out.append(p)
+    return out
+
+
+def problem(p: Dict[str, str], today: dt.date) -> Optional[str]:
+    """Why this row cannot be entered, or None."""
+    if not p["first"] or not p["last"]:
+        return "no first or last name"
+    if len(p["phone"]) != 10:
+        return "phone is not ten digits"
+    try:
+        d = dt.date.fromisoformat(p["start_date"])
+    except ValueError:
+        return "start date is not YYYY-MM-DD"
+    if d < today:
+        return "start date %s is before today (the site takes today or later)" % d
+    if (d - today).days > 21:
+        return "start date %s is more than three weeks out" % d
+    if not re.match(r"^\d{1,2}:\d{2} [AP]M$", p["start_time"]):
+        return "start time is not like 8:00 AM"
+    if not p["job_board"]:
+        return "no job board"
+    return None
+
+
+def templates_empty(sms_text: str, email_text: str) -> Tuple[bool, str]:
+    """The office must have NO text or email template of any type.
+    SMS page: every type reads "None Created" + "Nothing is sent for this type".
+    Email page: every type reads "Found : 0"."""
+    types = sms_text.count("SENDS BY DEFAULT")
+    none = sms_text.count("None Created")
+    quiet = sms_text.count("Nothing is sent for this type")
+    found = re.findall(r"Found\s*:\s*(\d+)", email_text)
+    if types < 20 or len(found) < 20:
+        return False, "could not read the template pages (sms types %d, email types %d)" % (types, len(found))
+    if none != types or quiet != types:
+        return False, "an SMS template exists (%d types, %d empty, %d silent)" % (types, none, quiet)
+    if any(f != "0" for f in found):
+        return False, "an email template exists (%s)" % ", ".join(f for f in found if f != "0")
+    return True, "%d sms types and %d email types, all empty" % (types, len(found))
+
+
+def next_step(stage: Dict) -> str:
+    """Where a person stands on today's calendar -> the step to do next
+    ('done' when brought on board)."""
+    f, s = stage.get("first") or {}, stage.get("second") or {}
+    if s.get("n") == 1:
+        act = s.get("action") or ""
+        if "Brought on Board (" in act:
+            return "done"
+        return "bob" if s.get("showed") and "Bring on Board" in (s.get("links") or "") else "show2"
+    if f.get("n") == 1:
+        return "sched2" if f.get("showed") else "show1"
+    return "enter"
+
+
+def _office(page) -> str:
+    return W._office_on_page(page)
+
+
+def _wait(page, fn, what: str, timeout_ms: int = 15000):
+    """Poll `fn` until it returns something true; AddStop when it never does."""
+    end = dt.datetime.now() + dt.timedelta(milliseconds=timeout_ms)
+    last = None
+    while dt.datetime.now() < end:
+        try:
+            last = fn()
+        except Exception:  # noqa: BLE001 -- the page is mid-reload
+            last = None
+        if last:
+            return last
+        page.wait_for_timeout(500)
+    raise AddStop("timed out waiting for %s" % what)
+
+
+def _stage(page, p) -> Dict:
+    return page.evaluate(_STAGE_JS, {"first": p["first"], "last": p["last"], "phone": p["phone"]})
+
+
+def _open_calendar(page, token: str) -> None:
+    page.goto("%s?rqst=%s&p=102" % (BASE, token), wait_until="domcontentloaded")
+    _wait(page, lambda: page.evaluate("() => ['#calendar_1', '#calendar_2'].every(s => { const e = document.querySelector(s); "
+                                      "return e && (e.innerText || '').trim().length > 5; })"),
+          "today's calendar", 25000)
+    page.wait_for_timeout(1200)
+
+
+def _dialogs(page) -> List[str]:
+    return page.evaluate(_DIALOG_JS) or []
+
+
+def _no_send_prompt(page) -> None:
+    for d in _dialogs(page):
+        if re.search(r"Messaging Confirmation|Do you want to send", d, re.I):
+            raise AddStop("the site asked whether to send a message: %s" % d[:200])
+
+
+def _one_visible(page, css: str, what: str):
+    return W._one(page, css, what)
+
+
+def do_enter(page, token: str, p: Dict, slot: str, today_mdY: str) -> str:
+    page.goto("%s?rqst=%s&p=601" % (BASE, token), wait_until="domcontentloaded")
+    page.wait_for_timeout(1500)
+    if _office(page) != OFFICE:
+        raise AddStop("the entry page is not office %s" % OFFICE)
+    box = page.locator("#directCalendar")
+    if not box.is_checked():
+        box.check()                       # reloads the form with the date and time fields
+        W._settle(page, 1500)
+    _wait(page, lambda: page.locator("select[name=interveiewTime]").is_visible(), "the interview time list")
+    page.locator("#jb").select_option(label=p["job_board"])
+    page.wait_for_timeout(400)
+    page.locator("[name=fname]").fill(p["first"])
+    page.locator("[name=lname]").fill(p["last"])
+    page.locator("#txtPhone").fill(p["phone"])
+    if p["email"]:
+        page.locator("#email").fill(p["email"])
+    else:
+        page.locator("#noEmail").check()
+    for css in ("#cbSendEmail", "#cbSendSMS"):
+        loc = page.locator(css)
+        if loc.count() and loc.is_checked():
+            raise AddStop("%s is ticked on the entry form" % css)
+    day = page.locator("#dateInterview").input_value()
+    if day != today_mdY:
+        raise AddStop("the interview date on the form is %s, not today %s" % (day, today_mdY))
+    page.locator("select[name=interveiewTime]").select_option(label=slot)
+    page.locator("#submit_ToCalendar").click(no_wait_after=True)
+    W._settle(page, 2500)
+    body = page.evaluate("() => document.body ? document.body.innerText : ''") or ""
+    if "{SUCCESS}" not in body:
+        at = body.find("Office ID:")
+        raise AddStop("the entry did not come back with SUCCESS: %s" % re.sub(r"\s+", " ", body[at:at + 600] if at >= 0 else body[:600])[:420])
+    return "entered, first interview today %s" % slot
+
+
+def do_show(page, p: Dict, which: str) -> str:
+    """Show Up = Yes on the person's row in the first ('1') or second ('2') calendar."""
+    st = _stage(page, p)
+    row = st["first"] if which == "1" else st["second"]
+    if row.get("n") != 1:
+        raise AddStop("%s row(s) for this person in calendar %s" % (row.get("n"), which))
+    radio = _one_visible(page, "[data-add-row='%s'] input.saveShowUp[value='1']" % which, "show up")
+    radio.click(no_wait_after=True)
+    page.wait_for_timeout(1500)
+    _no_send_prompt(page)
+    want = "Schedule 2nd" if which == "1" else "Bring on Board"
+
+    def ready():
+        _no_send_prompt(page)
+        s = _stage(page, p)
+        r = s["first"] if which == "1" else s["second"]
+        return r.get("n") == 1 and r.get("showed") and want in (r.get("links") or "")
+    _wait(page, ready, "the row to offer '%s'" % want)
+    return "showed up (calendar %s)" % which
+
+
+def do_sched2(page, p: Dict, slot: str) -> str:
+    st = _stage(page, p)
+    if st["first"].get("n") != 1:
+        raise AddStop("%s first-interview row(s) for this person" % st["first"].get("n"))
+    _one_visible(page, "[data-add-row='1'] a.showReschedWin", "Schedule 2nd link").click(no_wait_after=True)
+    dlg = _wait(page, lambda: [d for d in _dialogs(page) if d.startswith("Schedule Second Interview") and "7:00 AM" in d],
+                "the Schedule Second Interview box")[0]
+    name = "%s %s" % (p["first"], p["last"])
+    if name.lower() not in dlg.lower():
+        raise AddStop("the Schedule 2nd box is not for %s" % name)
+    if "No Emails Found" not in dlg:
+        raise AddStop("the Schedule 2nd box offers an email to send: %s" % dlg[-260:])
+    if page.locator(".ui-dialog:visible #schSmsToSend").count():
+        raise AddStop("the Schedule 2nd box offers a text to send")
+    _one_visible(page, ".ui-dialog:visible .timeslot-button[data-ts='%s']" % slot, "second interview time").click()
+    page.wait_for_timeout(600)
+    _one_visible(page, ".ui-dialog:visible button:has-text('Schedule 2nd')", "Schedule 2nd button").click(no_wait_after=True)
+    _wait(page, lambda: _stage(page, p)["second"].get("n") == 1, "the person on the second-interview calendar")
+    return "second interview today %s" % slot
+
+
+def do_bob(page, p: Dict, today: dt.date) -> str:
+    st = _stage(page, p)
+    if st["second"].get("n") != 1:
+        raise AddStop("%s second-interview row(s) for this person" % st["second"].get("n"))
+    _one_visible(page, "[data-add-row='2'] a:has-text('Bring on Board')", "Bring on Board link").click(no_wait_after=True)
+    dlg = _wait(page, lambda: [d for d in _dialogs(page) if d.startswith("Bring on Board") and "On Board?" in d],
+                "the Bring on Board box")[0]
+    name = "%s %s" % (p["first"], p["last"])
+    if name.lower() not in dlg.lower():
+        raise AddStop("the Bring on Board box is not for %s" % name)
+    if "No Email to Send" not in dlg:
+        raise AddStop("the Bring on Board box offers an email to send: %s" % dlg[-260:])
+    page.locator("#interview3rdCompleted").check()
+    page.locator("#broughtOnBoard").check()
+    _wait(page, lambda: page.locator(".ui-dialog:visible #s4_timeslot .timeslot-button").count() > 5, "the start date and time picker")
+    # no campaign, ever: ticking one enrolls the person and "sends a welcome email"
+    if page.evaluate(_CAMPAIGNS_JS):
+        raise AddStop("a Road Map campaign is ticked in the Bring on Board box")
+    start = dt.date.fromisoformat(p["start_date"])
+    for _ in range((start - today).days):
+        _one_visible(page, ".ui-dialog:visible #s4_timeslot .nav-button[data-nav-id='1']", "next day arrow").click()
+        page.wait_for_timeout(1300)
+    shown = page.locator(".ui-dialog:visible #s4_timeslot input.timeslot-datepicker").input_value()
+    m = re.match(r"^\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*$", shown or "")
+    if not m or dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2))) != start:
+        raise AddStop("the start date in the box reads %r, wanted %s" % (shown, start))
+    _one_visible(page, ".ui-dialog:visible #s4_timeslot .timeslot-button[data-ts='%s']" % p["start_time"], "start time").click()
+    page.wait_for_timeout(600)
+    if page.evaluate(_CAMPAIGNS_JS):
+        raise AddStop("a Road Map campaign got ticked")
+    _one_visible(page, ".ui-dialog:visible button:has-text('Bring on Board')", "Bring on Board button").click(no_wait_after=True)
+    page.wait_for_timeout(1500)
+    for d in _dialogs(page):
+        if "Error:" in d:
+            raise AddStop("the Bring on Board box refused: %s" % d[d.find("Error:"):][:200])
+    _wait(page, lambda: "Brought on Board (" in (_stage(page, p)["second"].get("action") or ""), "the row to read Brought on Board")
+    return "brought on board, start %s %s: %s" % (start, p["start_time"], _stage(page, p)["second"].get("action"))
+
+
+def run(limit: Optional[int] = None, log=print) -> None:
+    from automations.recruiting_report.fill import open_by_key, _retry
+    from automations.second_round_report.appstream_people import CONTROL_SHEET, _session
+    if OFFICE not in W.ALLOWED_OFFICES:
+        raise RuntimeError("office %s is not one the walk may act in" % OFFICE)
+    ws = open_by_key(CONTROL_SHEET).worksheet(TAB)
+    vals = _retry(lambda: ws.get("A1:L400"))
+    if not vals or [h.strip() for h in vals[0][:8]] != HEADER[:8]:
+        raise RuntimeError("the '%s' tab does not start with %s" % (TAB, HEADER[:8]))
+    people = clean_people(vals[1:])
+    todo = [p for p in people if p["status"].lower() in ("", "retry")]
+    log("[add] %d row(s) on the tab, %d open" % (len(people), len(todo)))
+    sink = Sink(log)
+    cur = {"step": "start"}
+
+    def mark(p, status, step, detail):
+        stamp = dt.datetime.now().isoformat(timespec="seconds")
+        p["status"] = status
+        _retry(lambda: ws.update("I%d:L%d" % (p["rownum"], p["rownum"]), [[status, step, detail[:480], stamp]],
+                                 value_input_option="RAW"))
+        log("[add] row %s (%s): %s | %s | %s" % (p["rownum"], p["key"], status, step, detail[:160]))
+
+    def on_request(req):
+        try:
+            if req.method != "POST" and not re.search(r"messaging\.cfc|emails\.cfc|smsService", req.url):
+                return
+            if W._STATIC.search(req.url):
+                return
+            try:
+                post = req.post_data or ""
+            except Exception:  # noqa: BLE001
+                post = "(binary)"
+            sink.add(cur["step"], "REQ", req.method, req.url[:300], post[:900], phones="c")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def on_response(resp):
+        try:
+            rq = resp.request
+            if rq.resource_type not in ("xhr", "fetch") or not re.search(r"ccProc\.cfc|messaging\.cfc", resp.url):
+                return
+            try:
+                body = (resp.text() or "")[:300]
+            except Exception:  # noqa: BLE001
+                body = "(no body)"
+            sink.add(cur["step"], "ANSWER", str(resp.status), resp.url[:200], body, phones="c")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def on_dialog(d):
+        try:
+            sink.add(cur["step"], "DIALOG", d.type, (d.message or "")[:900], "dismissed")
+            d.dismiss()
+        except Exception:  # noqa: BLE001
+            pass
+
+    done = 0
+    try:
+        with _session(log) as app:
+            page = app.page
+            try:
+                page.set_default_timeout(W.STEP_TIMEOUT_MS)
+            except Exception:  # noqa: BLE001
+                pass
+            app.open_retention_details()
+            owner = app.select_office(OFFICE)
+            if _office(page) != OFFICE:
+                raise AddStop("the page shows office %r, not %s" % (_office(page), OFFICE))
+            log("[add] office %s = %s" % (OFFICE, owner))
+            texts = []
+            for pg in ("332", "325"):
+                page.goto("%s?rqst=%s&p=%s" % (BASE, app.token, pg), wait_until="domcontentloaded")
+                page.wait_for_timeout(1800)
+                if _office(page) != OFFICE:
+                    raise AddStop("the template page is not office %s" % OFFICE)
+                texts.append(page.evaluate("() => document.body ? document.body.innerText : ''") or "")
+            ok, why = templates_empty(texts[0], texts[1])
+            sink.add("start", "TEMPLATES", "empty" if ok else "NOT EMPTY", why)
+            log("[add] templates: %s" % why)
+            if not ok:
+                raise AddStop("templates are not all empty: %s" % why)
+            page.on("request", on_request)
+            page.on("response", on_response)
+            page.on("dialog", on_dialog)
+            today = dt.date.today()
+            _open_calendar(page, app.token)
+            today_mdY = page.locator("#calDate").input_value()          # the office's own "today", mm-dd-yyyy
+            m = re.match(r"^(\d{2})-(\d{2})-(\d{4})$", today_mdY or "")
+            if not m:
+                raise AddStop("could not read today's date off the calendar (%r)" % today_mdY)
+            today = dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2)))
+            for n, p in enumerate(todo):
+                if limit is not None and done >= limit:
+                    break
+                cur["step"] = "row %s %s" % (p["rownum"], p["key"])
+                bad = problem(p, today)
+                if bad:
+                    mark(p, "skipped", "", bad)
+                    continue
+                slot1 = SLOTS[(p["rownum"] - 2) % (len(SLOTS) - 1)]
+                slot2 = SLOTS[(p["rownum"] - 2) % (len(SLOTS) - 1) + 1]
+                notes = []
+                try:
+                    for _ in range(len(STEPS) + 1):
+                        _open_calendar(page, app.token)
+                        if _office(page) != OFFICE:
+                            raise AddStop("the calendar is not office %s" % OFFICE)
+                        st = _stage(page, p)
+                        if (st["first"].get("n") or 0) > 1 or (st["second"].get("n") or 0) > 1:
+                            raise AddStop("more than one calendar row matches this person (%s first, %s second)"
+                                          % (st["first"].get("n"), st["second"].get("n")))
+                        step = next_step(st)
+                        if step == "done":
+                            break
+                        cur["step"] = "row %s %s: %s" % (p["rownum"], p["key"], step)
+                        if step == "enter":
+                            notes.append(do_enter(page, app.token, p, slot1, today_mdY))
+                        elif step == "show1":
+                            notes.append(do_show(page, p, "1"))
+                        elif step == "sched2":
+                            notes.append(do_sched2(page, p, slot2))
+                        elif step == "show2":
+                            notes.append(do_show(page, p, "2"))
+                        elif step == "bob":
+                            notes.append(do_bob(page, p, today))
+                        mark(p, "in progress", step, "; ".join(notes))
+                    else:
+                        raise AddStop("still not brought on board after every step")
+                    _open_calendar(page, app.token)
+                    act = _stage(page, p)["second"].get("action") or ""
+                    if "Brought on Board (" not in act:
+                        raise AddStop("the calendar does not read Brought on Board for this person (%r)" % act)
+                    mark(p, "done", "bob", "; ".join(notes) or ("already there: %s" % act))
+                    done += 1
+                except Exception as e:  # noqa: BLE001 -- the first person that stops ends the run
+                    mark(p, "stopped", cur["step"].split(": ")[-1], "%s: %s || so far: %s"
+                         % (type(e).__name__, str(e)[:300], "; ".join(notes)))
+                    sink.add(cur["step"], "STOP", "%s: %s" % (type(e).__name__, str(e)[:600]))
+                    try:
+                        for d in _dialogs(page):
+                            sink.add(cur["step"], "OPEN DIALOG", d)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    break
+            page.wait_for_timeout(1500)
+    except AddStop as e:
+        sink.add("start", "STOP", str(e)[:800])
+        log("[add] STOPPED before anyone was touched: %s" % str(e)[:300])
+    finally:
+        from automations.second_round_report import calendar_probe as CP
+        try:
+            CP.write_tab(sink.rows, log=log, tab=LOG_TAB)
+        except Exception as e:  # noqa: BLE001 -- the status column already tells the story
+            log("[add] could not write the log tab: %s" % str(e)[:200])
+    log("[add] done: %d person(s) brought on board this run" % done)
