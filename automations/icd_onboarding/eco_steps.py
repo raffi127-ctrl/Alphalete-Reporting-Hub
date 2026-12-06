@@ -1411,7 +1411,18 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
                 log("    searched %d in %.0fs — %d still not found in OwnerVille"
                     % (got, time.monotonic() - t0, len(still)))
 
+        # ONLY THE PEOPLE THIS PASS WAS ASKED ABOUT. `read_table` returns the
+        # WHOLE roster -- 178 on RES-AT&T, 77 on Charter -- and a verdict is
+        # applied to any board row whose name matches it. So the Charter pass
+        # wrote Charter's seven boxes onto two rows whose Campaign cell says
+        # AT&T, purely because those people are also on Charter's roster
+        # (Can Gecdogan, Justin Garcia, 2026-12-05). The row's own cell
+        # decides which campaign's columns it has, so a pass must answer for
+        # its own people and nobody else's.
+        mine = {B._fold(n) for n in wanted}
         for name, cells in reps.items():
+            if B._fold(name) not in mine:
+                continue
             v = (ov_table.charter_done_columns(heads, cells) if charter
                  else ov_table.done_columns(heads, cells))
             # WHAT OWNERVILLE SAYS ABOUT THE BACKGROUND CHECK, beside what

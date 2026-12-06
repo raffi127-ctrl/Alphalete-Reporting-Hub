@@ -275,6 +275,15 @@ class TheReadIsTwoPassesOneCampaignEach(unittest.TestCase):
         src = self.src()
         self.assertIn("no CHARTER_CAMPAIGN set", src)
 
+    def test_a_pass_answers_only_for_the_people_it_asked_about(self):
+        # `read_table` returns the WHOLE roster, and a verdict lands on any
+        # board row whose name matches. Charter's roster holds people whose
+        # own Campaign cell says AT&T, and on 2026-12-05 two of them got
+        # Charter's seven boxes written onto an AT&T row.
+        src = self.src()
+        self.assertIn("mine = {B._fold(n) for n in wanted}", src)
+        self.assertIn("if B._fold(name) not in mine:", src)
+
     def test_the_campaign_it_reads_is_charters_own(self):
         self.assertEqual(OVC.CHARTER_CAMPAIGN,
                          "Charter Communications D2D - SCI")
