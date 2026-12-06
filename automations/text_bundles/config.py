@@ -40,7 +40,9 @@ def token(bundle: str, part: str) -> str:
 
 
 # parts: (part id, label, weekdays it is EXPECTED -- a missing expected part
-# holds the early ticks; it is still included on any day it shows up).
+# holds the early ticks, unless its report marked it empty for today
+# (store.mark_none: Carlos's schedule on a day with nothing booked); it is
+# still included on any day it shows up).
 # Order here = page order in the PDF.
 BUNDLES = {
     "morning": {

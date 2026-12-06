@@ -161,6 +161,38 @@ class Send(_Tmp):
         self.assertFalse(ST.is_sent("morning", self.day))
         self.assertFalse((self.tmp / "tt" / self.day.isoformat() / "nds.sent").exists())
 
+    def test_a_part_with_nothing_today_is_not_waited_for(self):
+        # 2026-12-05: no interviews, so no schedule page -- the PDF held to
+        # its last tick (7:30) for it.
+        self._fill_morning(skip=("schedule",))
+        ST.mark_none("morning", "schedule", self.day, "empty calendar")
+        got = ST.parts("morning", self.day)
+        self.assertEqual(R.missing("morning", got, self.day), [])
+        self.assertEqual(R.nothing_today("morning", got, self.day), ["schedule"])
+        with mock.patch("automations.day_orchestrator.text_outbox.drop") as drop, \
+             mock.patch("automations.b2b_dispositions.run.OUTPUT_DIR", self.tmp / "out"):
+            R.send_bundle("morning", self.day, final=False, send=True)
+        drop.assert_called_once()
+        self.assertTrue(ST.is_sent("morning", self.day))
+
+    def test_nothing_today_only_excuses_that_part(self):
+        self._fill_morning(skip=("schedule", "second_rounds"))
+        ST.mark_none("morning", "schedule", self.day)
+        self.assertEqual(R.missing("morning", ST.parts("morning", self.day), self.day),
+                         ["2nd rounds & new starts by leader"])
+        with mock.patch("automations.day_orchestrator.text_outbox.drop") as drop:
+            R.send_bundle("morning", self.day, final=False, send=True)
+        drop.assert_not_called()
+        self.assertFalse(ST.is_none("morning", "schedule", self.day + dt.timedelta(days=7)))
+
+    def test_a_part_that_comes_anyway_is_still_a_page(self):
+        ST.mark_none("morning", "schedule", self.day)
+        self._fill_morning()
+        pages, got = R.assemble("morning", self.day)
+        self.assertIn("schedule", got)
+        self.assertEqual(len(pages), len(C.BUNDLES["morning"]["parts"]))
+        self.assertEqual(R.nothing_today("morning", got, self.day), [])
+
     def test_page_order_follows_config(self):
         self._fill_morning()
         pages, _ = R.assemble("morning", self.day)

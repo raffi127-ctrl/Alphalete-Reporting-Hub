@@ -342,5 +342,64 @@ class OfficeList(unittest.TestCase):
         self.assertEqual(sum(o.mode == "live" for o in C.OFFICES.values()), 37)
 
 
+class BundledEmptyMorning(unittest.TestCase):
+    """Carlos's morning schedule is a page of the Morning Reports PDF. On a
+    day with nothing on the calendar the PDF must not wait for it (2026-12-05
+    it held to its 7:30 last tick)."""
+
+    def setUp(self):
+        from automations.recruiting_day_texts import run as RUN
+        self.RUN = RUN
+        self.empty = RD.Day(day=DAY, owner="Carlos Hidalgo")
+        self.busy = RD.Day(day=DAY, owner="Carlos Hidalgo", first=[(dt.time(9), "Pat Doe")])
+
+    def test_the_reader_hands_carlos_empty_day_over(self):
+        from unittest import mock
+        with mock.patch.object(RD, "read_day", return_value=self.empty), \
+             mock.patch.object(self.RUN, "hand_off") as ho:
+            self.RUN.one(None, C.office("carlos"), "morning", DAY, send=True)
+            ho.assert_called_once()
+            self.assertEqual(ho.call_args[0][0]["office"], "carlos")
+            ho.reset_mock()
+            self.RUN.one(None, C.office("raf"), "morning", DAY, send=True)    # own text
+            self.RUN.one(None, C.office("carlos"), "morning", DAY, send=False)
+            self.RUN.one(None, C.office("carlos"), "showed", DAY, send=True)
+            ho.assert_not_called()
+
+    def test_deliver_marks_the_page_empty_and_records_nothing(self):
+        from unittest import mock
+        p = self.RUN.decode(self.RUN.encode(RD.to_payload(C.office("carlos"), "morning", self.empty)))
+        with mock.patch.object(self.RUN, "_state", return_value={}), \
+             mock.patch.object(RD, "morning_record") as rec, \
+             mock.patch("automations.text_bundles.store.mark_none") as none, \
+             mock.patch("automations.b2b_dispositions.text_post.send_to_group") as send:
+            self.RUN.deliver(p)
+        none.assert_called_once_with("morning", "schedule", DAY, "empty calendar")
+        rec.assert_not_called()
+        send.assert_not_called()
+
+    def test_deliver_with_a_schedule_is_unchanged(self):
+        from unittest import mock
+        p = RD.to_payload(C.office("carlos"), "morning", self.busy)
+        with mock.patch.object(self.RUN, "_state", return_value={}), \
+             mock.patch.object(self.RUN, "_remember"), \
+             mock.patch.object(RD, "morning_usual", return_value={}), \
+             mock.patch.object(RD, "morning_record") as rec, \
+             mock.patch.object(self.RUN, "build", return_value=("Good Morning", [])), \
+             mock.patch("automations.text_bundles.store.mark_none") as none, \
+             mock.patch("automations.b2b_dispositions.text_post.send_to_group") as send:
+            self.RUN.deliver(p)
+        none.assert_not_called()
+        rec.assert_called_once()
+        self.assertEqual(send.call_args[0][0], "BUNDLE:morning:schedule")
+
+    def test_a_broken_bundle_never_fails_the_delivery(self):
+        from unittest import mock
+        p = RD.to_payload(C.office("carlos"), "morning", self.empty)
+        with mock.patch.object(self.RUN, "_state", return_value={}), \
+             mock.patch("automations.text_bundles.store.mark_none", side_effect=OSError("disk")):
+            self.RUN.deliver(p)       # logs, no raise
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -152,6 +152,21 @@ def build(o: C.Office, mode: str, d, avg: dict):
     return text, [R.showed_png(d, OUT / ("%s-%s-showed.png" % (d.day, o.key)))]
 
 
+def _no_page_today(o: C.Office, token: str, day: dt.date) -> None:
+    """A bundled morning with nothing on the calendar: tell the bundle there
+    is no page today, so its early ticks stop waiting for one (2026-12-05
+    the Morning Reports PDF held to 7:30 for a schedule that never came)."""
+    try:
+        from automations.text_bundles import store as ST
+        bundle, part = ST.parse_token(token)
+        ST.mark_none(bundle, part, day, "empty calendar")
+        _log("%s: empty calendar -- the %s PDF won't wait for the %s page"
+             % (o.owner, bundle, part))
+    except Exception as e:  # noqa: BLE001 -- the PDF then waits to its last tick, as before
+        _log("%s: could not mark %s empty (%s) -- the PDF waits to its last tick"
+             % (o.owner, token, e))
+
+
 def deliver(payload: dict, force: bool = False) -> None:
     """On Lucy 1: draw the picture and text it to the office group."""
     from automations.recruiting_day_texts.read import from_payload
@@ -163,6 +178,12 @@ def deliver(payload: dict, force: bool = False) -> None:
     if k in _state() and not force:
         _log("%s: already texted %s today -- skipping" % (o.owner, mode))
         return
+    bundled = BUNDLED_MORNING.get(o.key) if mode == "morning" else None
+    if bundled and not T.morning(o, d):
+        # Before morning_record: an empty day was never recorded (no
+        # hand-off came) and still isn't, so the red * history is unchanged.
+        _no_page_today(o, bundled[0], d.day)
+        return
     if mode == "morning":
         from automations.recruiting_day_texts import read as RD
         avg = RD.morning_usual(o, d.day)       # 7am vs earlier 7ams, never a full day
@@ -172,7 +193,6 @@ def deliver(payload: dict, force: bool = False) -> None:
         _log("%s: nothing to send" % o.owner)
         return
     from automations.b2b_dispositions import text_post as tp
-    bundled = BUNDLED_MORNING.get(o.key) if mode == "morning" else None
     if bundled:
         tp.send_to_group(bundled[0], text, images, dry_run=False)
         _remember(k)
@@ -231,6 +251,15 @@ def one(app, o: C.Office, mode: str, day: dt.date, send: bool) -> None:
     if not text:
         _log("%s: nothing to send (%s)" % (o.owner, "empty calendar" if
              mode == "morning" else "no new starts scheduled today"))
+        if (mode == "morning" and send and o.mode == "live"
+                and BUNDLED_MORNING.get(o.key)):
+            # The bundle (Lucy 2) holds its ticks for this page: hand the
+            # empty day over so deliver() there tells it not to wait.
+            _log("%s: telling the Morning Reports PDF there is no schedule today" % o.owner)
+            try:
+                hand_off(RD.to_payload(o, mode, d, avg))
+            except Exception as e:  # noqa: BLE001 -- the PDF then waits to its last tick, as before
+                _log("%s: could not hand the empty day over (%s)" % (o.owner, e))
         return
     print("    " + text.replace("\n", "\n    "))
     for p in images:

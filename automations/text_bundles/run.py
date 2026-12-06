@@ -44,8 +44,17 @@ def due(now: dt.datetime, slack_min: int = 7) -> List[Tuple[str, bool]]:
 
 
 def missing(bundle: str, got: Dict, day: dt.date) -> List[str]:
+    """Labels of today's expected parts that have not arrived. A part marked
+    none today (store.mark_none) is not waited for."""
     return [label for pid, label, days in C.BUNDLES[bundle]["parts"]
-            if day.weekday() in days and pid not in got]
+            if day.weekday() in days and pid not in got
+            and not ST.is_none(bundle, pid, day)]
+
+
+def nothing_today(bundle: str, got: Dict, day: dt.date) -> List[str]:
+    """Parts that told the bundle they have nothing to show today."""
+    return [pid for pid, _label, _days in C.BUNDLES[bundle]["parts"]
+            if pid not in got and ST.is_none(bundle, pid, day)]
 
 
 def _teams_part(day: dt.date) -> Optional[Dict]:
@@ -120,7 +129,9 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
             and now.time() >= dt.time(*C.FETCH_FROM) and fetch_tracker(day, now)):
         pages, got = assemble(bundle, day)
         gap = missing(bundle, got, day)
-    _log("%s: have %s; missing %s" % (bundle, sorted(got) or "nothing", gap or "nothing"))
+    none_today = nothing_today(bundle, got, day)
+    _log("%s: have %s; missing %s%s" % (bundle, sorted(got) or "nothing", gap or "nothing",
+                                        "; nothing today: %s" % none_today if none_today else ""))
     if gap and not final and not force:
         _log("%s: waiting for the missing part(s) -- next tick" % bundle)
         return 0
