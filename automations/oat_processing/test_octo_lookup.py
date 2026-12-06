@@ -355,6 +355,49 @@ class EveryAccountsBilling(unittest.TestCase):
         self.assertEqual([c[0][0] for c in rf.call_args_list], ["probe-octo-lookup"])
         self.assertIn('"Peak Sales Strategies":"ok"', rf.call_args_list[0][0][2])
 
+    def _billing_on(self, url, text):
+        class Page:
+            def __init__(self):
+                self.url = url
+            def set_viewport_size(self, _):
+                pass
+            def goto(self, *_a, **_k):
+                pass
+            def reload(self, *_a, **_k):
+                pass
+            def title(self):
+                return "Indeed"
+            def evaluate(self, _js):
+                return text
+            def close(self):
+                pass
+
+        class Ctx:
+            def new_page(self):
+                return Page()
+
+        with mock.patch.object(OL.time, "sleep", lambda s: None), \
+             mock.patch.object(OL, "read_billing_mail", return_value={"signed_in": False}):
+            return OL.billing_on(Ctx(), "Peak Sales Strategies", None, log=lambda m: None)
+
+    def test_the_sign_in_page_is_not_a_clean_account(self):
+        """2026-12-06: Indeed's sign-in page has no payment alert on it, so 16
+        signed-out accounts were each filed 'ok'."""
+        sign_in = ("Ready to take the next step?\nCreate an account or sign in.\n" + "By clicking any of the Continue "
+                   "options below, you understand and agree to Indeed's Terms.\n" * 6 + "Email address\nContinue\n")
+        self.assertGreater(len(sign_in), 300)
+        b = self._billing_on("https://secure.indeed.com/auth?hl=en_US&continue=https%3A%2F%2Femployers.indeed.com%2Fjobs", sign_in)
+        self.assertEqual((b["status"], b["hits"]), ("signed out", []))
+
+    def test_a_signed_in_all_jobs_page_still_reads_ok_or_problem(self):
+        clean = self.CLEAN * 4
+        self.assertGreater(len(clean), 300)
+        self.assertEqual(self._billing_on("https://employers.indeed.com/jobs?status=open,paused", clean)["status"], "ok")
+        bad = clean + "Your jobs are paused\nYour payment was declined. Update your payment method.\nFix now\n"
+        b = self._billing_on("https://employers.indeed.com/jobs?status=open,paused", bad)
+        self.assertEqual(b["status"], "problem")
+        self.assertIn("payment was declined", b["hits"][0])
+
     def test_the_cli_can_run_either_half_alone(self):
         with mock.patch.object(OL, "run", return_value={"result": "x"}) as run:
             OL.main(["--office", "11580", "--billing-only"])

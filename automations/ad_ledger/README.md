@@ -154,6 +154,14 @@ move the 12pm to 230pm and the 7pm to 8pm".
   (`run.whole_sweep`, 2026-12-03): the agent's slot would skip it too, so
   reopening every other account an hour later buys nothing. Only accounts this
   computer could have opened and did not read count toward the 3.
+* An account signed out of Indeed is filed `signed out`, never `ok`
+  (`octo_lookup.billing_on`, 2026-12-06). Its All Jobs tab lands on Indeed's
+  sign-in page, which has no payment alert on it, so 16 signed-out accounts
+  were each filed `ok` for two sweeps -- and an `ok` closes an open hold on
+  Lucy 1. `signed out` neither opens nor closes a hold, is not counted as
+  read, and (like an account open elsewhere) does not make the sweep partial:
+  the agent's slot would meet the same sign-in page. Signing back in is the
+  owner's to do; nothing here types a password.
 * **Move a sweep and you move its slot.** Each slot has to open AFTER its
   sweep ends (the sweep is capped at 50 minutes) and within `BILLING_FRESH_H`
   of it. The afternoon slot was 1pm while the sweep was at noon; left there

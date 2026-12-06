@@ -107,10 +107,13 @@ def whole_sweep(summary: Dict, n_profiles: int) -> bool:
     left out of the count. (2026-12-03: four accounts were open elsewhere at
     4am, the sweep read the other 13, called itself partial, and the 5am slot
     opened those same 13 again for nothing. Carlos wants each account opened
-    at the three sweeps and no more.) Of the accounts this computer COULD
-    open, all but BILLING_MISSES_OK have to have been read."""
-    elsewhere = sum(1 for v in (summary.get("billing") or {}).values() if v == "in use on another computer")
-    return summary.get("checked", 0) >= max(1, n_profiles - elsewhere - BILLING_MISSES_OK)
+    at the three sweeps and no more.) An account signed out of Indeed is the
+    same kind of miss: the slot would open it and meet the same sign-in page
+    (2026-12-06: 16 of 17 signed out). Of the accounts this computer COULD
+    read, all but BILLING_MISSES_OK have to have been read."""
+    cannot = sum(1 for v in (summary.get("billing") or {}).values()
+                 if v in ("in use on another computer", "signed out"))
+    return summary.get("checked", 0) >= max(1, n_profiles - cannot - BILLING_MISSES_OK)
 
 
 def billing_summary(office_id: str, bill: Dict[str, Dict], minutes: float, now: dt.datetime,

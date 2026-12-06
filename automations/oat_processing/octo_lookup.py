@@ -787,6 +787,16 @@ def walled(page) -> bool:
     return ("Just a moment" in title) or any(w in t for w in WALL)
 
 
+def signed_out(page) -> bool:
+    """Is this tab on Indeed's sign-in page? An employer page opened without
+    a session lands there (the same test the ad ledger's read uses)."""
+    try:
+        u = page.url or ""
+    except Exception:  # noqa: BLE001
+        u = ""
+    return "secure.indeed.com" in u or "/auth" in u or "account/login" in u
+
+
 def dialog_text(page) -> str:
     try:
         return page.evaluate(
@@ -1160,7 +1170,13 @@ def billing_on(ctx, title: str, shot_dir: Optional[Path], log=_log) -> Dict:
                 rec["shot"] = str(shot)
             except Exception as e:  # noqa: BLE001 -- the picture is a bonus
                 log("    %-28s no screenshot (%s)" % (title, type(e).__name__))
-        if is_walled or len(t) <= 300:
+        if signed_out(page):
+            # 2026-12-06: 16 of Carlos's accounts sat on Indeed's sign-in page and
+            # every one was filed "ok" -- a sign-in page has no payment alert on
+            # it. That is not a clean account, it is one nobody could look at
+            # (and an "ok" closes an open hold on Lucy 1). Say so instead.
+            rec["status"] = "signed out"
+        elif is_walled or len(t) <= 300:
             rec["status"] = "walled" if is_walled else "blank"
         else:
             rec["hits"] = billing_hits(t)

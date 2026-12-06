@@ -45,6 +45,19 @@ class Summary(unittest.TestCase):
         self.assertEqual((s["at"], s["date"], s["office"]), ("14:51", "2026-12-03", "11580"))
         self.assertEqual((s["ran"]["by"], s["ran"]["billing"], s["ran"]["lookups"]), ("ad_ledger", True, False))
 
+    def test_a_signed_out_account_is_not_a_clean_one(self):
+        """2026-12-06: 16 accounts on Indeed's sign-in page were all filed 'ok'."""
+        s = self._s({
+            "Magma Inc Marketing": {"status": "ok", "hits": [], "mail": {"signed_in": False}},
+            "Peak Sales Strategies": {"status": "signed out", "hits": [], "error": "",
+                                      "mail": {"signed_in": True, "paid": "2026-12-05 14:22"}},
+        })
+        self.assertEqual(s["billing"]["Peak Sales Strategies"], "signed out")
+        self.assertEqual(s["billing_problems"], [])
+        self.assertEqual(s["checked"], 1)
+        self.assertEqual(s["result"], "0 found, 0 not; billing: 1 account(s) read, 0 alert(s)")
+        self.assertEqual(s["billing_mail"]["Peak Sales Strategies"]["paid"], "2026-12-05 14:22")   # the mail still counts
+
     def test_what_lucy_reads_survives_the_trip(self):
         """billing_holds.octo_rows keeps a row only when its JSON has 'billing'."""
         s = self._s({"Peak Sales Strategies": {"status": "ok", "hits": [], "mail": {}}})
@@ -54,9 +67,10 @@ class Summary(unittest.TestCase):
 
 
 class Whole(unittest.TestCase):
-    def _s(self, ok, elsewhere=0, failed=0):
+    def _s(self, ok, elsewhere=0, failed=0, signed_out=0):
         bill = {"ok %d" % i: "ok" for i in range(ok)}
         bill.update({"away %d" % i: "in use on another computer" for i in range(elsewhere)})
+        bill.update({"out %d" % i: "signed out" for i in range(signed_out)})
         bill.update({"bad %d" % i: "could not start (Failed to get proxy data)" for i in range(failed)})
         return {"billing": bill, "checked": ok}
 
@@ -64,6 +78,13 @@ class Whole(unittest.TestCase):
         """2026-12-03 4am: 13 read, 4 open elsewhere -- the 5am slot must stay shut."""
         self.assertTrue(R.whole_sweep(self._s(13, elsewhere=4), 17))
         self.assertTrue(R.whole_sweep(self._s(10, elsewhere=4, failed=3), 17))
+
+    def test_signed_out_accounts_are_not_misses_the_slot_could_make_good(self):
+        """2026-12-06 4am: 1 read, 16 signed out -- opening them again at 5am reads nothing new."""
+        self.assertTrue(R.whole_sweep(self._s(1, signed_out=16), 17))
+        self.assertTrue(R.whole_sweep(self._s(14, signed_out=3), 17))
+        self.assertFalse(R.whole_sweep(self._s(9, signed_out=4, failed=4), 17))
+        self.assertFalse(R.whole_sweep(self._s(0, signed_out=17), 17))     # nothing read is never a check
 
     def test_real_failures_still_leave_the_slot_on(self):
         self.assertTrue(R.whole_sweep(self._s(14, failed=3), 17))
