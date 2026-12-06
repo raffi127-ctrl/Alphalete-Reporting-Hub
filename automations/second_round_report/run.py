@@ -793,6 +793,15 @@ def main(argv=None) -> int:
     ap.add_argument("--from", dest="from_", help="--appstream-pull: first day (default 4 weeks back)")
     ap.add_argument("--pull", action="store_true",
                     help="--view leaders: refresh the AppStream pull first (best effort; the report still goes out)")
+    ap.add_argument("--calendar-probe", action="store_true",
+                    help="READ-ONLY: map an AppStream office's calendar, menus and button scripts into the "
+                         "'AS Calendar Probe' tab, then stop (see calendar_probe.py)")
+    ap.add_argument("--probe-find", default="", help="--calendar-probe: comma list of words to type in the office picker")
+    ap.add_argument("--probe-office", help="--calendar-probe: office id to open (default: the picker's one match)")
+    ap.add_argument("--probe-goto", default="p=102",
+                    help="--calendar-probe: pages to open, ';' between them, as parameters (default p=102, the calendar)")
+    ap.add_argument("--probe-follow", help="--calendar-probe: regex of menu-link text to open too ('' = none)")
+    ap.add_argument("--probe-funcs", help="--calendar-probe: regex of page-function names whose source to keep")
     a = ap.parse_args(argv)
     if a.only_on and dt.date.today().isoformat() != a.only_on:
         _log("--only-on %s: today is %s -- nothing to do" % (a.only_on, dt.date.today()))
@@ -817,6 +826,14 @@ def main(argv=None) -> int:
     if a.text and chains and not a.force and not a.dm and all(sent.get("%s|%s" % (text_key, c)) for c in chains):
         # the retry timer after a good send: don't walk AppStream again for nothing
         _log("text %s already sent to %s -- nothing to do" % (text_key, ", ".join(chains)))
+        return 0
+    if a.calendar_probe:
+        from automations.second_round_report import calendar_probe as CP
+        rows = CP.run([w.strip() for w in a.probe_find.split(",") if w.strip()], a.probe_office,
+                      [g for g in a.probe_goto.split(";") if g.strip()],
+                      CP.FOLLOW_DEFAULT if a.probe_follow is None else a.probe_follow,
+                      a.probe_funcs or CP.FUNCS_DEFAULT, log=_log)
+        CP.write_tab(rows, log=_log)
         return 0
     if a.appstream_pull:
         from automations.second_round_report import appstream_people as AP

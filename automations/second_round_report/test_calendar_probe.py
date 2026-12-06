@@ -1,0 +1,50 @@
+"""calendar_probe: what it may open, what it masks, which office it picks."""
+from automations.second_round_report import calendar_probe as C
+
+
+def test_only_pure_menu_links_are_opened():
+    assert C.safe_menu_link("index.cfm?rqst=AB12-CD34&p=102")
+    assert C.safe_menu_link("https://applicantstream.com/index.cfm?p=501&rqst=AB12-CD34")
+    # anything more on the link can be an action on this site
+    assert not C.safe_menu_link("index.cfm?rqst=AB12&p=102&action=delete&id=7")
+    assert not C.safe_menu_link("index.cfm?p=715&rqst=AB12&id=Total_Second_Interviews&dt=46000")
+    assert not C.safe_menu_link("javascript:sendSMS(12)")
+    assert not C.safe_menu_link("https://example.com/index.cfm?p=102&rqst=AB12")
+    assert not C.safe_menu_link("index.cfm?rqst=AB12")
+    assert not C.safe_menu_link("")
+
+
+def test_token_email_and_phone_never_reach_the_sheet():
+    s = C.mask("index.cfm?rqst=0A1B2C3D-4E5F-6789&p=102 ann.lee@example.com (214) 555-0101 and 2145550101")
+    assert "0A1B2C3D" not in s and "rqst=T" in s
+    assert "example.com" not in s and "<email>" in s
+    assert "555" not in s and s.count("<phone>") == 2
+
+
+def test_an_id_in_a_link_is_not_masked_as_a_phone():
+    s = C.mask("index.cfm?p=715&rqst=0A1B2C3D-4E5F&accId=1234567890", phones=False)
+    assert "accId=1234567890" in s and "0A1B2C3D" not in s
+    k = C.Sink(log=lambda *_: None)
+    k.add("x", "LINK", "call 214-555-0101", "index.cfm?id=1234567890", phones="a")
+    assert k.rows[0][3] == "call <phone>" and k.rows[0][4] == "index.cfm?id=1234567890"
+
+
+def test_the_office_opened_is_the_one_match_never_a_guess():
+    two = ["23001 / Nicholas Smith / ACME INC", "24990 / Nicholas Murugara / VERTEX LLC"]
+    assert C.pick_office(two, r"mur+[ua]g") == "24990"
+    assert C.pick_office(two, r"zzz") is None                      # two candidates, none preferred
+    assert C.pick_office(["24990 / Nicholas Murugara / VERTEX LLC"], r"zzz") == "24990"   # the only one listed
+    assert C.pick_office(["(nothing listed)"], r"mur") is None
+    assert C.pick_office([], r"mur") is None
+
+
+def test_page_number():
+    assert C.page_no("index.cfm?rqst=T&p=102") == "102"
+    assert C.page_no("index.cfm?rqst=T") == ""
+
+
+if __name__ == "__main__":
+    for n, f in sorted(globals().items()):
+        if n.startswith("test_"):
+            f()
+            print("ok", n)
