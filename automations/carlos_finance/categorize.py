@@ -104,6 +104,9 @@ rule(r"WF SCILL|SMARTCIRCLE INTL|SMART CIRCLE", "Sales Deposits (SCI)")         
 # ---- other business income / below the line ----
 rule(r"DANDELION MARKET|PALACE ACQUISITI", "Profit Sharing & JV Income", None, POS)
 rule(r"DOMIN8 ACQUISITI", "Rent Reimbursement", None, POS)
+# Nico's office (High Value Acquisitions) pays Carlos a weekly management fee: ACH into 0573 (and once by Zelle, 11/3).
+# Was falling into Uncategorized (Carlos 12/6, while building the Weekly Summary tabs).
+rule(r"HIGH VALUE ACQU", "Other Business Income", None, POS)
 # Raf's office (Alphalete Market) sends two kinds of ACH into 0573: sender id 9200502235 = income
 # (pay for Carlos's reps' sales under Raf's code, Oct 2026+; Carlos confirmed 11/27); 9024218048 =
 # loans Laura sends on request. Big amounts stay loans either way (2025 had an $18k loan on 9200502235).
