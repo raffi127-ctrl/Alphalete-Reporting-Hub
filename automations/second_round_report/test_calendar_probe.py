@@ -32,6 +32,11 @@ def test_the_bare_token_in_a_hidden_field_is_masked_too():
     assert "050283DF" not in C.mask("input[hidden]#appstream_rqst value=050283DF-EE72-A3D5-CA2EAE77A7D (hidden)")
 
 
+def test_an_email_in_a_posted_form_is_masked():
+    s = C.mask("fname=Test&email=ann.lee%40example.com&notes=", phones=False)
+    assert "example.com" not in s and "email=<email>&notes=" in s
+
+
 def test_an_id_in_a_link_is_not_masked_as_a_phone():
     s = C.mask("index.cfm?p=715&rqst=0A1B2C3D-4E5F&accId=1234567890", phones=False)
     assert "accId=1234567890" in s and "0A1B2C3D" not in s

@@ -129,6 +129,8 @@ def mask(s, phones: bool = True) -> str:
     # first probe wrote it to the tab 30 times through those. Any id of its shape goes.
     s = re.sub(r"\b[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4,16}", "T", s)   # even cut short: 30 characters of it is most of it
     s = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<email>", s)
+    # a posted form carries it url-encoded (email=name%40host): the dummy's went into the tab that way
+    s = re.sub(r"[A-Za-z0-9._+-]+%40[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<email>", s)
     if phones:
         s = re.sub(r"\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b", "<phone>", s)
     return s
