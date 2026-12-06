@@ -124,3 +124,63 @@ class NotSaveable(unittest.TestCase):
         self.assertEqual(AW.marked_lines_of("", marks), 0)
         self.assertTrue(AW.is_marked(line("DSI5", 1, "Delivered", tn=""), marks))
         self.assertFalse(AW.is_marked(line("DSI5", 3, "Delivered", tn="9990000000"), marks))
+
+
+class NewestLeft(unittest.TestCase):
+    """Carlos 2026-12-06 ("yes"): the crew's two boards in the NDS Metrics
+    thread show the last 6 weeks with the newest on the far left, like the
+    owners' table (owner_weeks)."""
+
+    HDR = ["Rep", "sp.Order Date (copy)", "DTR Status", "Product Type (Broken Out)",
+           "sp.SPM Number", "spe.Name"]
+    TODAY = dt.date(2026, 12, 6)       # a Sunday: WE 12/6 is the week in progress
+
+    def _crew(self):
+        # one posted line a week, WE 10/18 .. WE 12/6 = 8 weeks of data
+        rows, d = [], dt.date(2026, 10, 13)
+        for i in range(8):
+            od = d + dt.timedelta(days=7 * i)
+            rows.append(["Ana", "%d/%d/2026" % (od.month, od.day), "Posted", "WIRELESS",
+                         "DSI%d" % i, "SPE-%d" % i])
+        return rows
+
+    def test_six_weeks(self):
+        from automations.nds_metrics.run import Cols
+        weeks, _ = AW.aggregate_tableau(Cols(self.HDR), self._crew(), self.TODAY)
+        self.assertEqual(len(weeks), 6)
+        self.assertEqual(weeks[-1], dt.date(2026, 12, 6))          # aggregate: still oldest first
+        self.assertEqual(AW.newest_first(weeks)[0], dt.date(2026, 12, 6))
+
+    def test_tableau_board_renders_newest_left(self):
+        from unittest import mock
+        from automations.nds_metrics.run import Cols
+        with mock.patch.object(AW, "render", return_value="png") as render:
+            AW.build_tableau(Cols(self.HDR), self._crew(), self.TODAY, mock.MagicMock(),
+                             log=lambda *_a, **_k: None)
+        shown = render.call_args[0][0]
+        self.assertEqual(shown, sorted(shown, reverse=True))
+        self.assertEqual((len(shown), shown[0], shown[-1]), (6, dt.date(2026, 12, 6), dt.date(2026, 11, 1)))
+        self.assertIn("last 6 weeks, newest on the left", render.call_args[1]["sub"])
+
+    def test_sara_board_renders_newest_left(self):
+        from unittest import mock
+        from automations.nds_metrics import line_revenue as LR
+        weeks = [dt.date(2026, 11, 1) + dt.timedelta(days=7 * i) for i in range(6)]
+        data = {AW.TOTAL: {we: __import__("collections").Counter(lines=1) for we in weeks}}
+        with mock.patch.object(LR, "soh_dates", return_value=({}, None)), \
+             mock.patch.object(LR, "cached_feeds", return_value=[]), \
+             mock.patch.object(LR, "replay", return_value=({}, self.TODAY, [])), \
+             mock.patch.object(AW, "aggregate", return_value=(weeks, data)), \
+             mock.patch.object(AW, "rows_from", return_value=[]), \
+             mock.patch.object(AW, "render", return_value="png") as render:
+            AW.build((IX, [], None), self.TODAY, mock.MagicMock(), log=lambda *_a, **_k: None, marks={"n": 0})
+        self.assertEqual(render.call_args[0][0], list(reversed(weeks)))
+
+    def test_default_sub_says_so(self):
+        from unittest import mock
+        from automations.b2b_metrics import rep_boards
+        we = dt.date(2026, 12, 6)
+        data = {AW.TOTAL: {we: __import__("collections").Counter(lines=1, orders=1)}}
+        with mock.patch.object(rep_boards, "render_table_png", return_value="png") as rt:
+            AW.render([we], data, mock.MagicMock(), today=self.TODAY)
+        self.assertIn("last 6 weeks, newest on the left", rt.call_args[0][1])

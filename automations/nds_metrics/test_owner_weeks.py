@@ -313,8 +313,12 @@ class SixWeeksNewestLeft(unittest.TestCase):
             OW.owner_png(o, dt.date(2026, 12, 1), out_dir=mock.MagicMock())
         self.assertEqual(render.call_args[0][0][0], dt.date(2026, 11, 29))
 
-    def test_crews_own_boards_keep_five(self):
-        self.assertEqual(AW.WEEKS, 5)
+    def test_crews_own_boards_match_the_owners(self):
+        # Carlos 2026-12-06: the crew's two boards went to the owners' shape
+        self.assertEqual(AW.WEEKS, OW.SUMMARY_WEEKS)
+        self.assertEqual(AW.WEEKS, 6)
+        weeks = [dt.date(2026, 11, 22), dt.date(2026, 12, 6), dt.date(2026, 11, 29)]
+        self.assertEqual(AW.newest_first(weeks), OW.newest_first(weeks))
 
 
 class TodaysThread(unittest.TestCase):

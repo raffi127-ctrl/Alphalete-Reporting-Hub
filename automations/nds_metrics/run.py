@@ -2006,8 +2006,9 @@ def build_nds_tracker(cols, crew, today, log=print) -> Path:
 
 
 def build_activation_by_week(cols, crew, today, log=print) -> Path:
-    """Activation rate by Mon-Sun week ending, the last 5 weeks since NDS
-    started (Carlos 2026-11-06) -- activation_by_week.py."""
+    """Activation rate by Mon-Sun week ending, the last 6 weeks since NDS
+    started, newest on the left (Carlos 2026-11-06; 6 + newest-left since
+    2026-12-06) -- activation_by_week.py."""
     from automations.nds_metrics import activation_by_week as AW
     from automations.nds_metrics import order_log_tab
     soh = load_soh(log=log)

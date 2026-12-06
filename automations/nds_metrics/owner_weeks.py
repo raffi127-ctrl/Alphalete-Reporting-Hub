@@ -50,9 +50,9 @@ from automations.nds_metrics.run import OUT_DIR, Cols, _c
 LOOKBACK_DAYS = 60          # both pulls' windows (run.pull / fiber_metrics.pull)
 # Carlos 2026-12-01: "the activation report by WE can you make it the last 6
 # weeks of activations instead. make the most recent week on the far left"
-# ("moving forward"). The owners' boards only: the crew's own two boards in
-# the NDS Metrics thread keep activation_by_week.WEEKS. 6 weeks + the one in
-# progress = at most 49 days, inside the 60-day pulls.
+# ("moving forward"). The crew's own two boards in the NDS Metrics thread
+# followed on 2026-12-06 (activation_by_week.WEEKS = 6, newest first). 6 weeks
+# + the one in progress = at most 49 days, inside the 60-day pulls.
 SUMMARY_WEEKS = 6
 # --thread-ts today: today's NDS Metrics thread opens ~7am on Lucy 2; the
 # owners' tables are built on Lucy 1 from 9:00. A late thread is waited for

@@ -26,7 +26,8 @@ here on SaraPlus so it is current):
     (DSI #, Line) and by phone number; an order the feed has forgotten still
     gets its marked lines counted by DSI #. Only this SaraPlus board has the
     row, not the Tableau twin.
-The last WEEKS weeks since NDS_SINCE, oldest first, a column per week, Crew
+The last WEEKS weeks since NDS_SINCE, NEWEST on the far left (Carlos
+2026-12-06, like the owners' boards), a column per week, Crew
 Total then a row per rep -- the same picture as "NDS Activation Rate by Rep"
 (Carlos 2026-11-06: "looks like the other activation reports ... every morning
 we get a screenshot"); cells colour on that board's bands.
@@ -44,9 +45,19 @@ from typing import Dict, List, Optional, Sequence
 
 from automations.nds_metrics.run import NDS_SINCE, OUT_DIR, _parse_date, _soh_cell
 
-WEEKS = 5
+# Carlos 2026-12-06 ("yes" to the crew's two boards matching the owners'
+# table): the last 6 weeks, the newest on the far left (newest_first). Was 5,
+# oldest first. aggregate()/aggregate_tableau() still return oldest first;
+# only the pictures flip.
+WEEKS = 6
 DEAD_WORDS = ("disconnect", "cancel")
 DNQ_RATE = 0.60
+
+
+def newest_first(weeks) -> List[dt.date]:
+    """Week endings newest first: the column order of the crew's boards and
+    the owners' (owner_weeks.newest_first; Carlos 2026-12-01 / 12-06)."""
+    return sorted(weeks, reverse=True)
 
 
 def week_ending(d: dt.date) -> dt.date:
@@ -313,7 +324,7 @@ def render(all_weeks: Sequence[dt.date], data: dict, out: Path, *,
         sub = ("Carlos's crew on his own NDS code \u2014 %s (of the sales made each Mon\u2013Sun week: "
                "activated/sold lines + rate off SaraPlus per-line statuses; activated = went Active, "
                "churned-after included; cancel rate = cancelled-before-activating/sold; cancels count as sold; "
-               "* = week in progress; last %d weeks; "
+               "* = week in progress; last %d weeks, newest on the left; "
                "wireless report %s, SaraPlus %s)"
                % (today.strftime("%B %d, %Y"), WEEKS,
                   (feed_date.strftime("%m/%d")
@@ -345,7 +356,7 @@ def build(soh, today: dt.date, out: Path, log=print, marks: Optional[dict] = Non
     else:
         log("[nds] act-week: %d line(s) marked Not saveable on the tab -> %d counted off pending"
             % (marks.get("n", 0), sum(c["not_saveable"] for c in data.get(TOTAL, {}).values())))
-    render(all_weeks, data, out, today=today, pulled_at=pulled_at, feed_date=feed_date,
+    render(newest_first(all_weeks), data, out, today=today, pulled_at=pulled_at, feed_date=feed_date,
            not_saveable_row=True, marks_missing=marks is None)
     log("[nds] activation rate by week ending (SARAPLUS per line, %d rep row(s))"
         % (len(data) - 1))
@@ -437,11 +448,12 @@ def build_tableau(cols, crew: Sequence, today: dt.date, out: Path, *,
     sub = ("Carlos's crew on his own NDS code \u2014 %s (of the sales made each Mon\u2013Sun week: "
            "activated/sold wireless lines + rate off the Tableau NDS-SN order log; activated = Posted or "
            "Disconnected (churned-after included); cancel rate = Canceled-before-posting/sold; cancels count "
-           "as sold; every wireless line counts, like the SaraPlus board; * = week in progress; last %d weeks; "
+           "as sold; every wireless line counts, like the SaraPlus board; * = week in progress; last %d weeks, "
+           "newest on the left; "
            "export pulled %s)"
            % (today.strftime("%B %d, %Y"), WEEKS,
               pulled_at.strftime("%m/%d %H:%M") if pulled_at else "n/a"))
-    render(all_weeks, data, out, today=today, pulled_at=pulled_at,
+    render(newest_first(all_weeks), data, out, today=today, pulled_at=pulled_at,
            title="NDS \u2014 ACTIVATION RATE BY WEEK ENDING (TABLEAU)", sub=sub)
     log("[nds] activation rate by week ending (TABLEAU per line, %d rep row(s))" % (len(data) - 1))
     return out
