@@ -1571,3 +1571,64 @@ class SubjectRendering(unittest.TestCase):
     def test_over_the_cap_summarises_the_tail(self):
         out = inc._names([str(i) for i in range(11)])
         self.assertTrue(out.endswith("and 3 more"), out)
+
+
+class ARollOverJoinsTodaysPostFromAnotherMachine(unittest.TestCase):
+    """2026-12-07: drop-tableau-stale-b2bboxenergytracker-workbook got TWO
+    12/7 posts. One Lucy opened today's at 05:19; at 08:48 another Lucy, whose
+    own index still held the 12/6 thread as open, rolled 12/6 over and opened
+    a second 12/7 post without asking the channel whether one was already up."""
+
+    KEY = "drop-tableau-stale-b2bboxenergytracker-workbook"
+    DAY1, DAY2 = dt.date(2026, 12, 6), dt.date(2026, 12, 7)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self._real = inc.STATE_PATH
+        inc.STATE_PATH = Path(self.tmp.name) / "incident_threads.json"
+        self.addCleanup(lambda: setattr(inc, "STATE_PATH", self._real))
+        inc._HISTORY_CACHE.clear()
+        self.addCleanup(inc._HISTORY_CACHE.clear)
+        self.c = FakeClient()
+
+    def _open(self, day):
+        return inc.open_or_followup(key=self.KEY, title="⚠️ *b2bbox* — stale",
+                                    body=["*Error:* newest 12/3"],
+                                    channel="C1", day=day, client=self.c)
+
+    def _other_machine_posts_today(self):
+        """Another Lucy's post: in the channel, not in THIS machine's index."""
+        text = "*b2bbox* — stale\n\n" + inc.marker(self.KEY, inc.OPEN, self.DAY2)
+        return self.c.chat_postMessage(channel="C1", text=text)["ts"]
+
+    def test_todays_post_is_used_not_a_second_one(self):
+        self._open(self.DAY1)                    # this machine's index: 12/6 open
+        today = self._other_machine_posts_today()
+        # This machine fetched the channel BEFORE the other post went up.
+        inc._HISTORY_CACHE.clear()
+        inc._history(self.c, "C1")
+        res = self._open(self.DAY2)
+        self.assertFalse(res["new"])
+        self.assertEqual(res["ts"], today)
+        tops = [t for t in self.c.top_level if "open 2026-12-07" in t]
+        self.assertEqual(len(tops), 1, "one 12/7 post for the key, not two")
+        self.assertIn("this thread ends here", "\n".join(self.c.replies).lower(),
+                      "yesterday's thread is still rolled over")
+
+    def test_also_when_yesterdays_parent_cannot_be_edited(self):
+        """Yesterday's post may belong to another identity: its marker keeps
+        reading `open`, and the rescan must not hand it back."""
+        first = self._open(self.DAY1)
+        today = self._other_machine_posts_today()
+        self.c.refuse_updates()
+        res = self._open(self.DAY2)
+        self.assertEqual(res["ts"], today)
+        self.assertNotEqual(res["ts"], first["ts"])
+
+    def test_with_no_post_today_a_fresh_one_still_opens(self):
+        first = self._open(self.DAY1)
+        res = self._open(self.DAY2)
+        self.assertTrue(res["new"])
+        self.assertNotEqual(res["ts"], first["ts"])
+        self.assertEqual(len(self.c.top_level), 2)

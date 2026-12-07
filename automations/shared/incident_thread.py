@@ -1192,6 +1192,34 @@ def _put_status(client, channel: str, key: str, inc: dict, st: dict,
     return True
 
 
+def _opened_today_elsewhere(key: str, *, channel: str, client, day: dt.date,
+                            max_age_days: int,
+                            max_followups: int) -> Optional[dict]:
+    """After rolling over THIS machine's old thread: is today's post already up?
+
+    The local index is per machine. On 2026-12-07 one Lucy opened today's
+    drop-tableau-stale-b2bboxenergytracker-workbook post at 05:19; at 08:48
+    another Lucy, whose index still held the 12/6 thread as open, took that
+    stale entry from the index fast path, rolled 12/6 over and opened a SECOND
+    12/7 post for the same key -- the channel never got asked. So before a
+    roll-over opens a fresh post, ask the CHANNEL as it is now (the history
+    cache may predate the other machine's post). One fetch, at most once per
+    key per day. The thread just rolled over is already marked resolved in
+    this machine's index, so the scan cannot hand it back."""
+    _forget_history(channel)
+    other = find(key, channel=channel, client=client, day=day,
+                 trust_index=False, skip_checked=True)
+    if not other:
+        return None
+    age = _days_open(other.get("opened") or day.isoformat(), day)
+    if age > max_age_days or int(other.get("count") or 0) >= max_followups:
+        return None
+    print("[incident] {}: today's post {} was already opened on another "
+          "machine — following up there, not opening a second one".format(
+              key, other.get("ts")))
+    return other
+
+
 def open_or_followup(*, key: str, title: str, body: Sequence[str],
                      channel_line: Optional[str] = None,
                      reaction: Optional[str] = None,
@@ -1318,6 +1346,11 @@ def open_or_followup(*, key: str, title: str, body: Sequence[str],
         if age > max_age_days or n >= max_followups:
             _roll_over(client, channel, inc, key, age, day)
             inc = None
+            if age > max_age_days:
+                inc = _opened_today_elsewhere(
+                    key, channel=channel, client=client, day=day,
+                    max_age_days=max_age_days, max_followups=max_followups)
+                n = int(inc.get("count") or 0) if inc else 0
 
     if inc:
         # SAME DAY, SAME PROBLEM → no new message. The thread keeps exactly ONE
