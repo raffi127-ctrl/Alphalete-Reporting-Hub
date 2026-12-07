@@ -1,5 +1,6 @@
 import datetime as dt
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from automations.recruiter_shoutouts import run as r
@@ -616,7 +617,14 @@ class ShoutoutsTest(unittest.TestCase):
                 self.assertEqual(len({str(g) for g in got}), n)
         self.assertTrue(all(len(e) == 3 for _, e in posts if e))
 
-    def test_three_recruiters_in_one_post_close_with_mejor_que_2_son_3(self):
+    def test_three_recruiters_not_mejor_que_2_son_3_when_not_due(self):
+        with mock.patch.object(r, "third_due", return_value=False):   # Eve 12/7: not every time
+            msg = r.live_message({"1": "Ana", "2": "Bea", "3": "Cami"}, self.D, ravioles=r.RAVIOLES)
+        self.assertNotIn("Mejor que 2 son 3", msg)
+        self.assertNotIn("¡Qué increíble!", r.PUCHERO)                 # one phrase, not two glued
+
+    @mock.patch.object(r, "third_due", return_value=True)
+    def test_three_recruiters_in_one_post_close_with_mejor_que_2_son_3(self, _):
         msg = r.live_message({"1": "Ana", "2": "Bea", "3": "Cami", "4": "Cami"}, self.D,
                              ravioles=r.RAVIOLES).splitlines()
         self.assertEqual(sum("Mejor que 2 son 3" in l for l in msg), 1)

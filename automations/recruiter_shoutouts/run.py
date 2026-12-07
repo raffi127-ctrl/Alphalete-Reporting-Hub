@@ -1559,7 +1559,7 @@ RAVIOLES = "🍝 Yo hago ravioles, ella hace ravioles 😂"
 # Eve 12/3: a second one, same rule (once, the NEXT time 2+ land together
 # after the ravioles one was used). Its own mark file.
 PUCHERO_DONE = STATE / "puchero-posted"
-PUCHERO = "¡Qué increíble! Yo hago puchero, ella hace puchero 🍲"
+PUCHERO = "Yo hago puchero, ella hace puchero 🍲"   # Eve 12/7: one phrase, never two glued
 # Eve 12/3: NOT specials -- these rotate freely (no weekly cap). They close a
 # 2+ recruiter message whenever no special is left this week.
 EXTRA_QUOTES = [
@@ -1979,7 +1979,7 @@ def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()
             verb = "sumaron" if len(names) > 1 else "sumó"
             line = f"⭐ {join_names(names)} {verb} {what}!"
         lines.append(line)
-    if busy and len(per) == 3:                        # Eve 12/4: 3 people at once
+    if busy and len(per) == 3 and third_due(D):       # Eve 12/4: 3 people at once; 12/7: same once-per-3-days cap
         closer_at = (len(lines) - 1, tidy(THIRD_STAR))
     elif busy and ravioles and not closer_used:       # one closer, on the last line
         closer_at = (len(lines) - 1, tidy(ravioles if isinstance(ravioles, str) else RAVIOLES))
@@ -2049,7 +2049,7 @@ def plain_post(new: dict, new_m: dict, new_b: dict, race_lines: list, D: dt.date
     if team:                                         # the team line closes the post
         lines.append(pick(TEAM_LINES[team], D, 0))
         return "\n".join(lines)
-    end = THIRD_STAR if len(people) == 3 else (closer or busy_closer(D, used))
+    end = THIRD_STAR if len(people) == 3 and third_due(D) else (closer or busy_closer(D, used))   # Eve 12/7: not every time
     w = lines[-1].split(" ")
     if len(w) > 1 and _is_emoji_token(w[-1]):
         w.pop()
