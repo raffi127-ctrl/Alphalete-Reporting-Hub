@@ -259,6 +259,15 @@ NO_AD_ANSWERS = {
     # Jordon Lacour with Job Board "NLR Indeed" -- no ad subject, so the
     # lookup came back empty. Same catch-all as Jamis' NLR Indeed rows.
     "2026-11-27|jordon lacour": "Other(NLR Indeed)",
+    # Salik, Camila 12/7: Peyton Kirsh (12/2, ":x: ...//8th grade teacher
+    # Schedule no", no ad in the thread or AppStream).
+    "2026-12-02|peyton kirsh": "Event Sales & Marketing Assistant",
+    # Frank, Camila 12/7: Jaden Mata (12/2, AppStream "(Role not listed)").
+    # "Indeed / Entry Level Assistant Manager" -> same as Frank's 12/1 three.
+    "2026-12-02|jaden mata": "Entry Level Assistant Manager",
+    # Colten, Camila 12/7: Braulio Chuchuca (12/2, in neither of Colten's
+    # funnels; blank title).
+    "2026-12-02|braulio chuchuca": "Handshake / Entry Level Business Management",
 }
 # Eve 11/5: a person said this row is someone already on an ad thread under
 # another name: it only comes off the no-ad list, never posted twice.
