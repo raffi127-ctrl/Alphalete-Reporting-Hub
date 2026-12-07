@@ -613,20 +613,21 @@ def check_appstream() -> bool:
     return False
 
 
-def try_standard_appstream_login() -> bool:
-    """The office's standard 'Lucy ECO' login, made for them before enrollment
-    (Megan 2026-11-06): username LucyECO<First>, password <First>123!, derived
-    from the owner's name on this install. Saved only if it really signs in."""
-    if (CONFIG_DIR / "appstream-creds.json").exists():
-        return True
+def _standard_appstream_pair():
+    """(username, password) of the office's standard 'Lucy ECO' login, made
+    for them before enrollment (Megan 2026-11-06): LucyECO<First> /
+    <First>123!, derived from the owner's name on this install. None when
+    there is no usable owner name."""
     rec = _load_current()
     owner = str(rec.get("owner") or "").strip()
     first = "".join(ch for ch in owner.split()[0] if ch.isalpha()) if owner else ""
     if not first:
-        return False
+        return None
     first = first[:1].upper() + first[1:]
-    user, password = "LucyECO" + first, first + "123!"
-    say("      trying the office's standard AppStream login (%s)..." % user)
+    return "LucyECO" + first, first + "123!"
+
+
+def _write_appstream_creds(user, password):
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     path = CONFIG_DIR / "appstream-creds.json"
     path.write_text(json.dumps({"username": user, "password": password}))
@@ -634,8 +635,44 @@ def try_standard_appstream_login() -> bool:
         path.chmod(0o600)
     except OSError:
         pass
+    return path
+
+
+def try_standard_appstream_login() -> bool:
+    """The office's standard 'Lucy ECO' login. Saved only if it really signs in.
+
+    A SAVED LOGIN THAT FAILS DOES NOT GET TO STAY (Ryan McSpadden,
+    2026-12-07). His standard login did not exist yet on his first run, so
+    setup asked, and what went in was his own username, which AppStream
+    rejected. After that the saved file made this function say True without
+    ever trying LucyECORyan, so every re-run signed in as the bad login
+    again, and he had no way out short of a Terminal. Now: a saved login that
+    is not the standard one is checked; if it fails, the standard one is
+    tried, and kept if it works. If both fail, the saved one goes back as it
+    was, so the "type it again?" question below still has it to replace."""
+    path = CONFIG_DIR / "appstream-creds.json"
+    std = _standard_appstream_pair()
+    saved = None
+    if path.exists():
+        try:
+            saved = json.loads(path.read_text())
+        except (OSError, ValueError):
+            saved = None
+        if not std or (saved or {}).get("username") == std[0]:
+            return True
+        if check_appstream():
+            return True
+        say("      the saved AppStream login did not work -- trying the "
+            "office's standard one instead.")
+    if not std:
+        return False
+    say("      trying the office's standard AppStream login (%s)..." % std[0])
+    _write_appstream_creds(*std)
     if check_appstream():
         return True
+    if saved and saved.get("username") and saved.get("password"):
+        _write_appstream_creds(saved["username"], saved["password"])
+        return False
     try:
         path.unlink()
     except OSError:

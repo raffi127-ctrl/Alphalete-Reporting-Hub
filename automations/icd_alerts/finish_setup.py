@@ -262,6 +262,22 @@ def _resume_push(log) -> str:
             C.add_enrollment(r)
         if not yes:
             return "not wanted"
+    saved = C.appstream_creds()
+    if saved:
+        # A SAVED LOGIN THAT FAILS DOES NOT GET TO STAY (Ryan McSpadden,
+        # 2026-12-07): his own username went in on a first run, before his
+        # standard login existed, and from then on every run signed in as it
+        # and failed. A saved login that is not the standard one is checked,
+        # and on failure the standard one gets its turn.
+        swap = _replace_failing_login(rows, saved, log)
+        if swap == "done":
+            return "done"
+        if swap == "both failed":
+            RP.report_setup_failure("neither the saved AppStream login (%s) "
+                                    "nor the office's standard Lucy ECO login "
+                                    "signed in" % saved["username"],
+                                    getattr(RP, "LAST_SIGNIN_PAGE", ""), log=log)
+            return "still needs signing in"
     if not C.appstream_creds():
         # THE STANDARD LOGIN FIRST (Megan 2026-11-06): every office's AppStream
         # admin is made BEFORE enrollment as 'Lucy ECO <Owner>' / LucyECO<First>
@@ -305,12 +321,29 @@ def _resume_push(log) -> str:
     return "done"
 
 
+def _eco_login(owner: str):
+    """{'username','password'} of the office's standard 'Lucy ECO' login, or
+    None. The same rule as appstream_provision.eco_login, kept HERE because
+    that module is Hub-only and never reaches an office: importing it is what
+    made the standard login quietly 'not available' on every office machine
+    until 2026-12-07 (Ryan McSpadden)."""
+    import re
+    import unicodedata
+    name = unicodedata.normalize("NFKD", owner or "")
+    name = " ".join("".join(c for c in name
+                            if not unicodedata.combining(c)).split())
+    first = re.sub(r"[^A-Za-z]", "", name.split()[0]) if name else ""
+    if not first:
+        return None
+    first = first[:1].upper() + first[1:]
+    return {"username": "LucyECO" + first, "password": first + "123!"}
+
+
 def _standard_appstream_login(rows, log) -> str:
     """Try the office's standard 'Lucy ECO' login (derived from the owner's
     name). 'done' = saved and signed in; anything else = not usable, and the
     creds file is left EMPTY so the caller asks instead."""
     try:
-        from automations.shared.appstream_provision import eco_login
         from automations.icd_alerts import resume_push as RP
     except Exception:  # noqa: BLE001 — older copy
         return "not available"
@@ -318,9 +351,8 @@ def _standard_appstream_login(rows, log) -> str:
                   if r.get("owner")), "")
     if not owner:
         return "no owner on record"
-    try:
-        login = eco_login(owner)
-    except ValueError:
+    login = _eco_login(owner)
+    if not login:
         return "owner name unusable"
     log("")
     log("  Trying the office's standard AppStream login (%s) — about a minute."
@@ -343,6 +375,42 @@ def _standard_appstream_login(rows, log) -> str:
     log("  the standard login did not sign in (it may not be created yet) — "
         "asking instead.")
     return "failed"
+
+
+def _replace_failing_login(rows, saved, log) -> str:
+    """A saved AppStream login that is NOT the office's standard one: check
+    it, and if it fails, try the standard one.
+    'keep'        = it is the standard one (or there is none): the normal
+                    check below handles it
+    'done'        = one of them signed in, and that one is saved
+    'both failed' = neither did; the saved one is put back as it was."""
+    try:
+        from automations.icd_alerts import resume_push as RP
+    except Exception:  # noqa: BLE001 — older copy
+        return "keep"
+    owner = next((str(r.get("owner") or "").strip() for r in rows
+                  if r.get("owner")), "")
+    std = _eco_login(owner)
+    if not std or saved.get("username") == std["username"]:
+        return "keep"
+    log("")
+    log("  Checking the saved AppStream login (%s) — about a minute."
+        % saved["username"])
+    try:
+        rc = RP.check_login(log=log)
+    except Exception as e:  # noqa: BLE001
+        rc = -1
+        log("  could not check it: %s" % _short_reason(e))
+    if rc == 0:
+        log("  AppStream login works.")
+        return "done"
+    if rc == RP.NO_CHROME:
+        return "keep"   # nothing was tried; the check below says so
+    log("  the saved login did not sign in — trying the office's standard one.")
+    if _standard_appstream_login(rows, log) == "done":
+        return "done"
+    C.save_appstream_creds(saved["username"], saved["password"])
+    return "both failed"
 
 
 def _resume_push_crashed(RP, step: str, e: BaseException, log) -> str:

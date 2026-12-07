@@ -721,10 +721,6 @@ HUB_ONLY_IMPORTS = {
      "automations.recruiting_report.fill", "publish_working"),
     ("automations/icd_alerts/code_answer.py",
      "automations.recruiting_report.fill", "check_forward_scope"),
-    # Setup offers the standard AppStream login when the Hub's provisioner is
-    # there; on an office machine it is not, and setup says so and goes on.
-    ("automations/icd_alerts/finish_setup.py",
-     "automations.shared.appstream_provision", "_standard_appstream_login"),
     # NEW STARTS -> APEX IS NOT ON OFFICE MACHINES YET (APEX_WEEK_FILES, up by
     # AGENT_FILES, says why). office_jobs.work is one big try: an `apex_week` job
     # that reaches an office today answers status "error" naming the module
