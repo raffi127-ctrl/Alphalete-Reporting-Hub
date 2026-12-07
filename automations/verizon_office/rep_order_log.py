@@ -81,7 +81,11 @@ OUT_DIR = ROOT / "output" / "verizon_office" / "rep_order_log"
 # "Actually Paid" is read (it still drives the payout columns once a line is
 # paid) but no longer drawn: Carlos 2026-12-06, "lets get rid of the actual
 # pay line. its rarely wrong in a negative way to the rep".
-COLUMNS = ("Order Date", "Activation Date", "Approval Date", "Customer Name", "Status", DEVICE_COL, "Plan", "Tier",
+# Order / Activation / Approval dates stacked in ONE column (Carlos
+# 2026-12-06: "can order date, activation date, approval date be in one
+# column so it takes up less space?")
+DATES_COL = "Ordered \u00b7 Activated \u00b7 Approved"
+COLUMNS = (DATES_COL, "Customer Name", "Status", DEVICE_COL, "Plan", "Tier",
            "Est. Revenue") + PAYOUT_COLS
 MONEY_COLS = ("Est. Revenue",) + PAYOUT_COLS
 ACT_DISC = "Activated (Disconnected)"
@@ -388,6 +392,12 @@ def html_for(rep: str, lines: List[dict], today: dt.date, tier: int, why: str,
             bg, fg = STATUS_COLORS.get("Disconnected", "F4CCCC"), STATUS_TEXT_COLORS.get("Disconnected", "000000")
 
         def cell(c):
+            if c == DATES_COL:
+                def md(d):
+                    return ("%d/%d" % (d.month, d.day)) if d else "\u2014"
+                # one line, in the header's order: stacking them made every
+                # row three lines tall and the page longer, not shorter
+                return " \u00b7 ".join(md(ln.get(k)) for k in ("Order Date", "Activation Date", "Approval Date"))
             if c == DEVICE_COL:
                 under = " · ".join(v for v in (fmt_phone(ln.get("Phone Number")), str(ln.get("Zip Code") or "")) if v)
                 return (_html.escape(str(ln.get("Device") or ""))
