@@ -198,9 +198,11 @@ def fill_in(text: str, who: Dict[str, str]) -> str:
     def sub(m):
         v = (who.get(m.group(1)) or "").strip()
         if not v:
-            raise WalkStop("the '%s' tab has no %s for the dummy" % (IDENTITY_TAB, m.group(1)))
+            raise WalkStop("the '%s' tab has no %s" % (IDENTITY_TAB, m.group(1)))
         return v
-    return re.sub(r"\{(first|last|phone|email)\}", sub, text)
+    # {first} {last} {phone} {email} are the dummy's; any other {key} on the tab works the same way
+    # (12/6: {phone_nico} etc., the leaders' own numbers, which their edit form requires)
+    return re.sub(r"\{([a-z][a-z0-9_]*)\}", sub, text)
 
 
 def read_identity() -> Dict[str, str]:
@@ -210,7 +212,7 @@ def read_identity() -> Dict[str, str]:
         ws = open_by_key(CONTROL_SHEET).worksheet(IDENTITY_TAB)
     except Exception:  # noqa: BLE001 -- no tab: steps without placeholders still run
         return {}
-    vals = _retry(lambda: ws.get("A1:B10"))
+    vals = _retry(lambda: ws.get("A1:B40"))
     return {str(r[0]).strip().lower(): str(r[1]).strip() for r in vals if len(r) >= 2}
 
 

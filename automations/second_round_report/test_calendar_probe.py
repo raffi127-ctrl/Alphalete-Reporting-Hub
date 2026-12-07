@@ -37,6 +37,11 @@ def test_an_email_in_a_posted_form_is_masked():
     assert "example.com" not in s and "email=<email>&notes=" in s
 
 
+def test_a_phone_posted_as_a_parameter_is_masked_even_in_a_url():
+    s = C.mask("bob.cfc?method=saveEditBoB&bobId=2422515&phone=2145550102&cellPhone=&_phone=12145550102&role=Leader", phones=False)
+    assert "5550102" not in s and "bobId=2422515" in s and "phone=<phone>" in s
+
+
 def test_an_id_in_a_link_is_not_masked_as_a_phone():
     s = C.mask("index.cfm?p=715&rqst=0A1B2C3D-4E5F&accId=1234567890", phones=False)
     assert "accId=1234567890" in s and "0A1B2C3D" not in s

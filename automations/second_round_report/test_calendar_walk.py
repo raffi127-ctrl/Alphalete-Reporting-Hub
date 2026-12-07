@@ -27,6 +27,14 @@ def test_placeholders_come_from_the_dummy_and_never_go_in_blank():
     else:
         raise AssertionError("typed a blank placeholder")
     assert W.fill_in("click #btnSearch", {}) == "click #btnSearch"       # no placeholder, no identity needed
+    # any other key on the tab works the same way, and a missing one stops the walk too
+    assert W.fill_in("#ePhone => {phone_nico}", {"phone_nico": "2145550102"}) == "#ePhone => 2145550102"
+    try:
+        W.fill_in("#ePhone => {phone_nobody}", who)
+    except W.WalkStop as e:
+        assert "phone_nobody" in str(e)
+    else:
+        raise AssertionError("typed a placeholder that is not on the tab")
 
 
 def test_split_needs_every_part():
