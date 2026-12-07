@@ -241,6 +241,8 @@ def carlos_red_rows(week: dt.date) -> tuple[dict, list]:
     return {}, notes
 
 
+ADMIN_ROWS = ["Taylor (Compliance)", "Val (Admin / Recruiter)", "Erika (Admin)", "Sandy's (Admin)",
+              "Elena (Admin)", "Andrea (Admin)", "Maria"]   # Carlos' Finances admin rows (first word = Apex first name)
 CARLOS_PNL = "1ngQtKRNeuGV_FDBp-d9boZmxp6cO3T4IKa7k2NdiLq0"   # Carlos Business & Personal P&L (carlos_payroll_pull writes Apex here Thursdays)
 APEX_BONUS = {"Nico's Bonus": "nicolas murrugarra", "Sebastian's Bonus": "sebastian avellaneda", "Cinthya's Bonus": "cinthya reyes"}
 
@@ -266,8 +268,35 @@ def carlos_apex(we: dt.date) -> tuple[dict, list]:
         out["NPA - Owner's Draw"] = -round(sum(_num(r[iadd]) or 0 for r in owner), 2)
     for label, name in APEX_BONUS.items():
         out[label] = -round(sum(_num(r[iadd]) or 0 for r in rows if _n(r[iname]) == name), 2)
+    # Office admins = -(gross x 1.12 + net pay additions) (pay + 12% for taxes; the extras count as their pay too —
+    # Maud 2026-12-05); an admin row nobody was paid on = 0.
+    # The detail tab only lists people who had an extra, so the period's admin gross total ('Payroll (Apex)') is the
+    # check: whatever it holds beyond the people found here gets flagged instead of guessed.
+    notes = []
+    admins, extra = {}, {}
+    for r in rows:
+        if _n(r[isec]) == "office admins":
+            k = _n(r[iname]).split(" ")[0]
+            admins[k] = admins.get(k, 0) + (_num(r[igross]) or 0)
+            extra[k] = extra.get(k, 0) + (_num(r[iadd]) or 0)
+    summ = s.values().get(spreadsheetId=CARLOS_PNL, range="'Payroll (Apex)'!A1:G80", valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
+    hs = [_n(h) for h in summ[0]] if summ else []
+    tot = next((_num(r[hs.index("office admins gross")]) for r in summ[1:]
+                if len(r) > hs.index("office admins gross") and str(r[hs.index("period end (sun)")]).strip()
+                and as_date(r[hs.index("period end (sun)")]) == end), None) if "office admins gross" in hs else None
+    found = 0.0
+    for label in ADMIN_ROWS:
+        first = _n(label).split(" ")[0].rstrip("'s")
+        hit = next((k for k in admins if k.startswith(first) or first.startswith(k)), None)
+        if hit:
+            out[label] = -round(admins[hit] * 1.12 + extra[hit], 2)
+            found += admins[hit]
+    if tot is not None and round(tot - found, 2):
+        notes.append(f"carlos Apex admins: period ending {end:%m/%d} admin pay totals {tot:,.0f}, but only {found:,.0f} is named "
+                     f"in 'Apex Net Pay Detail' ({', '.join(admins) or 'nobody'}) — set the other admin rows by hand "
+                     f"(-(pay x 1.12 + extras); 0 for anyone not paid)")
     print(f"  Apex period ending {end}: {out}")
-    return out, []
+    return out, notes
 
 
 def raf_indeed(we: dt.date) -> tuple[dict, dict, list]:
