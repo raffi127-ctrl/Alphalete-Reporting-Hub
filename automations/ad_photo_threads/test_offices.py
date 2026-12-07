@@ -184,5 +184,18 @@ class JacobThreadTitle(unittest.TestCase):
         self.assertFalse(rx.search("*1st Round Interviews*"))
 
 
+class RashadThreadTitle(unittest.TestCase):
+    """Maddie 12/7: from 10/27 Rashad's 1st rounds come in "FIRST ROUND
+    THREAD: 10/27"; the EOD recap and Lucy's scorecards must still not match."""
+
+    def test_new_and_old_titles_match_recaps_dont(self):
+        rx = next(o for o in config.OFFICES if o["key"] == "rashad")["sources"][0]["thread_re"]
+        self.assertTrue(rx.search("FIRST ROUND THREAD: 12/04"))
+        self.assertTrue(rx.search("ELEVATE SPECIALIZED ACQUISITIONS- 1st ROUNDS -OCTOBER 20"))
+        self.assertFalse(rx.search("EOD-ELEVATE SPECIALIZED ACQUISITIONS 1st ROUNDS"))
+        self.assertFalse(rx.search("EOD - 12/04 - INTERVIEWERS DAILY REPORT"))
+        self.assertFalse(rx.search(":clipboard: *1st Round Scorecards - Rashad Reed's office*"))
+
+
 if __name__ == "__main__":
     unittest.main()
