@@ -201,6 +201,16 @@ def _globe_as_hat(item: str, reason: str) -> bool:
     return covering and globe
 
 
+def _official_room_as_other(item: str, reason: str) -> bool:
+    """The official AT&T room IS a white wall with plants. The model called
+    it "plain white wall with a plant, no AT&T logo" while the globe showed
+    right above her head (Lucia, Nii 23275, 12/7). A background call that
+    describes that room is dropped (Eve 12/7)."""
+    t = f"{item} {reason}".lower()
+    return ("background" in t and "white" in t and "wall" in t
+            and any(w in t for w in ("plant", "window", "sofa", "couch")))
+
+
 _GENERIC_TILE = re.compile(
     r"^(hr|recruit(er|ing)?|interviewer|host|ars\s*zoom\s*\d*|"
     r"zoom(\s*user)?|meeting|room\s*\d*|.*\b(iphone|ipad|android|galaxy|pixel|"
@@ -266,6 +276,7 @@ def check_shot(data: bytes, interviewer: str, file_id: str = "", client=None,
            "problems": [(c.get("item", ""), c.get("reason", ""))
                         for c in raw.get("checks") or [] if not c.get("ok", True)
                         and not _globe_as_hat(c.get("item", ""), c.get("reason", ""))
+                        and not _official_room_as_other(c.get("item", ""), c.get("reason", ""))
                         and not _name_is_fine(c.get("item", ""), raw.get("label_seen", ""))]}
     if got["found"] and not _tile_is_theirs(got["label_seen"], interviewer):
         print(f"  appearance: tile {got['label_seen']!r} is not {interviewer!r}: skipped")

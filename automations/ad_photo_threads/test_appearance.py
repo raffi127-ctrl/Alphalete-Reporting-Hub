@@ -282,5 +282,15 @@ class DueTests(Base):
             self.assertEqual(run.call_args[1]["to"], "live")
 
 
+class OfficialRoomTest(unittest.TestCase):
+    def test_white_wall_with_plant_is_the_att_room(self):
+        from automations.ad_photo_threads import appearance as a
+        self.assertTrue(a._official_room_as_other(
+            "Background", "Plain white wall with a plant, no AT&T logo or other "
+                          "official background elements visible"))
+        self.assertFalse(a._official_room_as_other(
+            "Background", "Real bedroom with a bed and closet"))
+
+
 if __name__ == "__main__":
     unittest.main()
