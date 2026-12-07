@@ -255,7 +255,8 @@ def main(argv=None) -> int:
     ap.add_argument("--only-on", default="", metavar="YYYY-MM-DD",
                     help="do nothing unless today is this date (one-off schedule)")
     a = ap.parse_args(argv)
-    if a.only_on and dt.date.today().isoformat() != a.only_on:
+    # a --dry-run is a preview: it runs any day (the queue appends base_args)
+    if a.only_on and not a.dry_run and dt.date.today().isoformat() != a.only_on:
         print("only runs on %s -- today is %s, nothing to do" % (a.only_on, dt.date.today()))
         return 0
     return run(live=a.live and not a.dry_run, kinds=a.kind or tuple(KINDS),
