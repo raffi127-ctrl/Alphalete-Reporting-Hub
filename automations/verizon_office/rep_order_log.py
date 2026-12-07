@@ -487,9 +487,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--rep", help="only reps whose name contains this")
     ap.add_argument("--today", help="YYYY-MM-DD (default: today)")
     ap.add_argument("--dm", help="Slack user id: DM the PDF as Lucy")
+    ap.add_argument("--group", help="comma-separated Slack user ids: open a group DM with them (as Lucy) and "
+                                    "post every rep's picture on its own, one message per rep (Carlos "
+                                    "2026-12-06: 'send nico the reps order logs but send them individually "
+                                    "by rep ... a group slack. you him and i')")
     a = ap.parse_args(argv)
     today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
     shots, pdf = build(today, only=a.rep)
+    if a.group:
+        from automations.icd_alerts.post import assert_posting_as_lucy
+        from automations.shared.slack_metrics_post import _client
+        client = _client()
+        assert_posting_as_lucy(log=print)
+        users = ",".join(u.strip() for u in a.group.split(",") if u.strip())
+        channel = client.conversations_open(users=users)["channel"]["id"]
+        client.chat_postMessage(channel=channel, text=":clipboard: *Verizon rep order logs* — %s, one picture per rep (%d reps). "
+                                "Sale weeks Sun–Sat, paid the second Friday after once Credico approves the line; "
+                                "Credico Paid is what the fee report actually paid." % (today.strftime("%B %d"), len(shots)))
+        for rep, png in sorted(shots.items()):
+            client.files_upload_v2(channel=channel, file=str(png), filename=png.name,
+                                   initial_comment="*%s*" % rep)
+        print("posted %d rep picture(s) to group %s" % (len(shots), channel))
     if a.dm:
         from automations.icd_alerts.post import assert_posting_as_lucy
         from automations.shared.slack_metrics_post import _client
