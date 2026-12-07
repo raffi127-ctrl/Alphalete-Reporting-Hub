@@ -26,6 +26,10 @@ tab (same email, phone or name) is left alone. With a start date
 (ApplicantStream's New Starts Scheduled, else the Daily Update's orientation
 date) the person is also brought on board; without one they stop at "second
 round showed", and are brought on board on the night a start date appears.
+The start TIME is the one Carlos's calendar books that start for (its first
+day of training list for the start day): Carlos 12/7, after the first 14 all
+went in at 8:00 AM, "you should have scheduled them for the time they're
+scheduled for". No time on his calendar yet = no start is entered yet.
 
 This module only READS: office 11580's report, the Daily Update, the boards.
 Entering people is calendar_add's job, with all of its stops; without
@@ -48,7 +52,6 @@ LEADERS_TAB = "AS Leaders"                    # A: the name in Carlos's office /
 FIRST_NIGHT = dt.date(2026, 12, 7)
 LOOK_BACK = 7                                 # days the Daily Update may run behind
 LOOK_AHEAD = 21                               # how far out a start date is read (calendar_add's own limit)
-START_TIME = "8:00 AM"
 JOB_BOARD = "Indeed"
 LEGACY_DAY = "2026-12-06"                     # the 14 rows entered before the tab had a Calendar Day column
 
@@ -216,6 +219,29 @@ def build(night: dt.date, pull: List[Dict], du: List[Dict], rosters, on_tab: Lis
     return out
 
 
+def set_times(plan: List[Dict], first_day: Dict[str, List[Dict]]) -> None:
+    """Each planned start gets the time Carlos's calendar books it for.
+    `first_day`: ISO day -> that day's first-day rows in office 11580
+    (calendar_starts.read_first_day). A start with no time there is not
+    entered tonight: the person stops at "second round showed" and a later
+    night brings them on board -- never a guessed time."""
+    from automations.second_round_report import calendar_starts as CS
+    for p in plan:
+        if p["plan"] not in ("add", "bring on board") or not p.get("start"):
+            continue
+        u = CS.find(p, first_day.get(p["start"]) or [])
+        t = CS.time_of(u) if u else ""
+        if t:
+            p["start_time"] = t
+            p["why"] += "; start time %s, off Carlos's calendar" % t
+        elif p["plan"] == "add":
+            rest = [w for w in p["why"].split("; ") if not w.startswith("second round, then brought on board")]
+            p["why"] = "; ".join(["second round only: Carlos's calendar shows no time for the %s start yet" % p["start"]] + rest)
+            p["start"] = ""
+        else:
+            p["plan"], p["why"] = "wait", "a start date is set (%s) but Carlos's calendar shows no time for it yet" % p["start"]
+
+
 def plan_rows(plan: List[Dict], night: dt.date, stamp: str) -> List[List[str]]:
     return [[night.isoformat(), p["plan"], p["why"], p["first"], p["last"], p["phone"], p["email"], p["day2"].isoformat(),
              p.get("done_by", ""), p.get("start", ""), p.get("source", ""), str(p.get("tab_row", "")), stamp] for p in plan]
@@ -227,7 +253,8 @@ def add_rows(plan: List[Dict], night: dt.date) -> List[List[str]]:
     for n, p in enumerate([p for p in plan if p["plan"] == "add"], start=1):
         key = "N %s #%d" % (night.strftime("%m/%d"), n)
         out.append([key, p["first"], p["last"], p["phone"], p["email"], JOB_BOARD, p.get("start", ""),
-                    START_TIME if p.get("start") else "", "", "", "", "", p.get("done_by", ""), "", night.isoformat()])
+                    p.get("start_time", "") if p.get("start") else "", "", "", "", "", p.get("done_by", ""), "",
+                    night.isoformat()])
     return out
 
 
@@ -261,6 +288,15 @@ def run(night: dt.date, live: bool = False, log=print) -> int:
     except Exception:  # noqa: BLE001 -- no alias tab: names are used as given
         aliases = []
     plan = build(night, pull, du, rosters, on_tab, aliases)
+    days = sorted({p["start"] for p in plan if p["plan"] in ("add", "bring on board") and p.get("start")})
+    first_day: Dict[str, List[Dict]] = {}
+    if days:                                      # the time each of those starts is really booked for
+        try:
+            from automations.second_round_report import calendar_starts as CS
+            first_day = CS.read_first_day([dt.date.fromisoformat(d) for d in days], log=log)
+        except Exception as e:  # noqa: BLE001 -- no times = no start entered tonight, the second rounds still go in
+            log("[nightly] could not read start times off Carlos's calendar (%s: %s)" % (type(e).__name__, str(e)[:200]))
+    set_times(plan, first_day)
     log("[nightly] %s: %d second round(s) showed in office %s; plan: %s"
         % (night, len(showed_on(pull, night)), R.OFFICE, counts(plan)))
     try:
@@ -278,7 +314,7 @@ def run(night: dt.date, live: bool = False, log=print) -> int:
     for p in plan:                                # a start date for someone already on the calendar
         if p["plan"] == "bring on board" and p.get("tab_row"):
             n = int(p["tab_row"])
-            _retry(lambda: ws.update("G%d:I%d" % (n, n), [[p["start"], START_TIME, "retry"]], value_input_option="RAW"))
+            _retry(lambda: ws.update("G%d:I%d" % (n, n), [[p["start"], p["start_time"], "retry"]], value_input_option="RAW"))
     new = add_rows(plan, night)
     if new:
         first = len(vals) + 1

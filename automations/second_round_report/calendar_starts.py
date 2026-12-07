@@ -67,8 +67,9 @@ _UNITS_JS = r"""(sel) => {
   }
   const hrow = [...root.querySelectorAll('tr')].find(r => r.querySelector('th'));
   const isShow = r => /show/i.test((r.className || '') + ' ' + (r.getAttribute('name') || ''));
-  let units = [...root.querySelectorAll('tr')].filter(tr => !tr.querySelector('tr') &&
-      [...tr.querySelectorAll('input[type=radio]')].some(isShow));
+  // a person's row: it holds the show-up radio, or (a day still ahead may have none yet) it is a full row of cells
+  let units = [...root.querySelectorAll('tr')].filter(tr => !tr.querySelector('tr') && !tr.querySelector('th') &&
+      ([...tr.querySelectorAll('input[type=radio]')].some(isShow) || tr.querySelectorAll(':scope > td').length >= 8));
   let kind = 'tr';
   if (!units.length) { units = [...root.querySelectorAll('.infoBox')]; kind = 'infoBox'; }
   const label = r => {
@@ -268,6 +269,23 @@ def _open_day(page, token: str, day: dt.date, office: str) -> Dict:
     if not got.get("found"):
         raise CA.AddStop("no %s on the calendar (it holds: %s)" % (SECTION, ", ".join(got.get("conts") or []) or "nothing"))
     return got
+
+
+def read_first_day(days: List[dt.date], office: str = SOURCE_OFFICE, log=print) -> Dict[str, List[Dict]]:
+    """The first-day rows of each of `days` in `office`, by ISO day. READ ONLY:
+    it opens the calendar and reads it, nothing is clicked."""
+    from automations.second_round_report.appstream_people import _session
+    out: Dict[str, List[Dict]] = {}
+    with _session(log) as app:
+        page = app.page
+        page.on("dialog", lambda d: d.dismiss())
+        app.open_retention_details()
+        app.select_office(office)
+        for d in days:
+            out[d.isoformat()] = _open_day(page, app.token, d, office).get("units") or []
+            log("[starts] office %s, %s: %d first-day row(s), times %s"
+                % (office, d, len(out[d.isoformat()]), _shape(out[d.isoformat()])["times"] or "-"))
+    return out
 
 
 def run(day: dt.date, live: bool = False, limit: Optional[int] = None, log=print) -> int:

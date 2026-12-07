@@ -29,6 +29,12 @@ PULL = (_pair("2026-12-08", "Ann", "Lee", "ann@example.com", "(214) 555-0101", "
            _row("2026-12-10", N.STARTS, "Ann", "Lee", "ANN@example.com", "", "")])
 
 
+def _first_day(first, last, phone, time):
+    """A row of Carlos's first-day list, as calendar_starts reads it."""
+    return {"n": 1, "cells": [time, first, last, phone, "", ""], "fname": "", "lname": "", "mail": "", "radios": [],
+            "links": [], "selects": []}
+
+
 def _plan(pull=PULL, du=(), tab=(), aliases=()):
     return {p["first"]: p for p in N.build(NIGHT, list(pull), list(du), ROSTERS, list(tab), list(aliases))}
 
@@ -94,13 +100,33 @@ def test_done_by_uses_the_alias_tabs_spelling():
 
 def test_the_rows_written_for_calendar_add():
     plan = N.build(NIGHT, list(PULL), [], ROSTERS, [])
+    N.set_times(plan, {"2026-12-10": [_first_day("Ann", "Lee", "(214) 555-0101", "10:00 AM")]})
     rows = N.add_rows(plan, NIGHT)
     assert [r[1] for r in rows] == ["Ann", "Di"] and all(len(r) == 15 for r in rows)
     ann, di = rows
-    assert ann[0] == "N 12/08 #1" and ann[5:8] == ["Indeed", "2026-12-10", "8:00 AM"] and ann[12] == "Nicholas Murr" and ann[14] == "2026-12-08"
+    assert ann[0] == "N 12/08 #1" and ann[5:8] == ["Indeed", "2026-12-10", "10:00 AM"] and ann[12] == "Nicholas Murr" and ann[14] == "2026-12-08"
     assert di[6:8] == ["", ""] and di[8:12] == ["", "", "", ""]
     assert N.counts(plan) == "2 add, 1 wait, 1 skip"
     assert len(N.plan_rows(plan, NIGHT, "t")[0]) == len(N.PLAN_HEADER)
+
+
+def test_a_start_with_no_time_on_carloss_calendar_is_not_entered_yet():
+    build = lambda tab=(): N.build(NIGHT, list(PULL), [], ROSTERS, list(tab))
+    ann_of = lambda plan: next(p for p in plan if p["first"] == "Ann")
+    plan = build()
+    N.set_times(plan, {"2026-12-10": [_first_day("Someone", "Else", "(214) 555-0199", "12:00 PM")]})
+    ann = ann_of(plan)
+    assert ann["plan"] == "add" and ann["start"] == "" and "no time" in ann["why"]           # second round only, never a guessed time
+    assert N.add_rows(plan, NIGHT)[0][6:8] == ["", ""]
+    tab = [{"first": "Ann", "last": "Lee", "email": "ann@example.com", "phone": "2145550101", "status": "2nd only",
+            "start_date": "", "rownum": 7}]
+    later = build(tab)
+    assert ann_of(later)["plan"] == "bring on board"
+    N.set_times(later, {})
+    assert ann_of(later)["plan"] == "wait" and "no time" in ann_of(later)["why"]
+    again = build(tab)
+    N.set_times(again, {"2026-12-10": [_first_day("Ann", "Lee", "(214) 555-0101", "2:00 PM")]})
+    assert ann_of(again)["plan"] == "bring on board" and ann_of(again)["start_time"] == "2:00 PM"
 
 
 def test_which_report_rows_are_opened_for_a_day():

@@ -34,10 +34,15 @@ Nicolas Murrugarra has his own ApplicantStream office (23536, High Value Acquisi
 - **Late:** a second round of the last 7 days that the Daily Update gives to Verizon and that is not on the 'AS Calendar Adds' tab. This is how the ones marked under Carlos in ApplicantStream arrive, a day behind and dated the night they are entered.
 - A second round under Carlos, or under nobody, waits for the Daily Update. One under an AT&T name is skipped.
 - A start date (ApplicantStream's "Total New Starts Scheduled", else the Daily Update's orientation date) means the person is also brought on board. Without one the tab row ends as `2nd only`; on the night a start date appears the pass writes it on the row, sets Status to `retry`, and `--calendar-add` opens the calendar day in column O and brings them on board there.
+- The start TIME is the one office 11580's calendar books that start for (its First Day of Training list on the start day; Carlos 12/7, after the first 14 all went in at 8:00 AM: "you should have scheduled them for the time they're scheduled for"). No time there yet means no start is entered that night: the row ends as `2nd only` and a later night brings the person on board. Never a guessed time.
 - Nothing before `FIRST_NIGHT` is ever back-filled. Nobody already on the tab is entered again.
 - Done By names differ between the two offices. The control sheet's 'AS Leaders' tab maps them (A: the name in office 11580 or the Daily Update, B: the name in 23536's Done By list); a name with no row is used as given, and a name the list does not offer is noted on the row and skipped, not guessed.
 
 The tab gained column O "Calendar Day" for this; a blank one means 2026-12-06, the first batch.
+
+## First day of training: who showed (Carlos, 2026-12-07: "check carlos' calendar and mark the ones as yes for the ones that are here. dont mark no for any yet")
+
+`--starts-showed D` takes the 'AS Calendar Adds' rows whose Start Date is D and whose Status is `done`, and reads the First Day of Training list of that day in both offices. A starter office 11580 marks Yes, and office 23536 does not yet, is ticked Yes in 23536 (with `--starts-live`; `--add-limit 1` to do one and look). It never ticks No, never un-ticks, and never clicks anything in office 11580. A tick removes the row's "Reschedule First Day of Training" link, so a wrong start time has to be fixed before the Yes, not after.
 
 ## The rule that matters
 
