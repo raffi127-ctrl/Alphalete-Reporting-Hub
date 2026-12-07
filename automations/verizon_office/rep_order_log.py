@@ -65,7 +65,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from automations.nds_metrics.rep_order_log import (_CSS, DEVICE_COL, PAYOUT_COLS, PAYOUT_PCTS,
-                                                   _fmt_cell, fmt_phone, payout_box)
+                                                   _fmt_cell, fmt_phone)
 from automations.verizon_office import comp as C
 from automations.verizon_office import order_log_tab as OL
 
@@ -81,6 +81,19 @@ PAID_STATUSES = ("Active", ACT_DISC)
 CAL_WEEKS = 5
 SALES_WEEKS = 5
 PAY_LAG_DAYS = 7          # Credico pays one Friday later than the house Friday-after
+# Verizon's leadership steps sit higher than NDS's 10 / 14 (Carlos 2026-12-06:
+# "for verizons 45% payout they need 12 sales and 16 sales for 50%").
+PAYOUT_LEVELS = (("Entry-level pay", "30%"),
+                 ("Leadership pay", "40%"),
+                 ("Leadership pay at 12 sales", "45%"),
+                 ("Leadership pay at 16 sales", "50%"))
+
+
+def payout_box() -> str:
+    rows = "".join('<tr><td class="l">%s</td><td class="b">%s</td></tr>' % (_html.escape(lbl), pct)
+                   for lbl, pct in PAYOUT_LEVELS)
+    return ('<div><table class="cal"><tr><td class="t" colspan="2">Payout Levels</td></tr>'
+            '<tr><th>Level</th><th>Payout</th></tr>' + rows + '</table></div>')
 
 
 # ------------------------------------------------------------- the tab ----
@@ -393,7 +406,7 @@ def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None
     for rep, png in shots.items():
         im = Image.open(png).convert("RGB")
         sp = png.with_name(png.stem + " pdf.jpg")
-        im.resize((im.width // 2, im.height // 2), Image.LANCZOS).save(sp, quality=85)
+        im.resize((im.width * 2 // 5, im.height * 2 // 5), Image.LANCZOS).save(sp, quality=78)
         small[rep] = sp
     pages = [("Verizon Order Log — %s" % rep, "", [small[rep]]) for rep in sorted(shots)]
     pdf = PDF.build(pages, OUT_DIR / ("Verizon Rep Order Logs %s.pdf" % today.strftime("%m-%d-%Y")))

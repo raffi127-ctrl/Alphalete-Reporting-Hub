@@ -26,25 +26,33 @@ OUT_DIR = ROOT / "output" / "tableau_find"
 SITE = "https://us-east-1.online.tableau.com/#/site/sci"
 
 
-def search(page, q: str, settle_ms: int = 12_000) -> List[str]:
-    """Open the site's Explore page filtered by `q` and return every line of
-    text on it that names the word (workbooks, views, projects)."""
-    page.goto("%s/explore?type=all&search=%s" % (SITE, quote(q)), wait_until="domcontentloaded")
-    page.wait_for_timeout(settle_ms)
-    text = page.inner_text("body")
-    # evidence of WHERE the page landed, so a zero means "nothing on the site"
-    # and not "the sign-in page" (the first run, 2026-12-06, printed only the
-    # count): the url, the title, the first lines of text
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    print("landed: %s | title: %s | %d text line(s)" % (page.url[:120], page.title()[:80], len(lines)))
-    for ln in lines[:12]:
-        print("  page: " + ln[:120])
-    hits = [ln.strip() for ln in text.splitlines() if q.lower() in ln.lower()]
+TYPES = ("workbook", "view", "project")
+
+
+def search(page, q: str, settle_ms: int = 12_000, shot: Optional[Path] = None) -> List[str]:
+    """The site's FLAT lists -- every workbook, every view, every project
+    across all folders -- each filtered by `q`, and every line of text that
+    names the word. (type=all is the project TREE: on the sci site that is
+    one top-level folder, so a filter there matched nothing even though the
+    first run, 2026-12-06 18:20, was signed in -- 'You've filtered out all
+    the content' over 'US-Sales Network'.)"""
     seen, out = set(), []
-    for h in hits:
-        if h not in seen:
-            seen.add(h)
-            out.append(h)
+    for t in TYPES:
+        page.goto("%s/explore?type=%s&search=%s" % (SITE, t, quote(q)), wait_until="domcontentloaded")
+        page.wait_for_timeout(settle_ms)
+        text = page.inner_text("body")
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        # evidence of WHERE the page landed, so a zero means "nothing on the
+        # site" and not "the sign-in page": the url, the title, the first lines
+        print("landed [%s]: %s | title: %s | %d text line(s)" % (t, page.url[:120], page.title()[:80], len(lines)))
+        for ln in lines[:8]:
+            print("  page: " + ln[:120])
+        if shot is not None and t == "workbook":
+            page.screenshot(path=str(shot), full_page=True)
+        for ln in lines:
+            if q.lower() in ln.lower() and ln not in seen:
+                seen.add(ln)
+                out.append("[%s] %s" % (t, ln))
     return out
 
 
@@ -57,8 +65,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     png = OUT_DIR / ("tableau_find_%s_%s.png" % (a.q, dt.date.today().isoformat()))
     with tableau_session(headless=True, allow_form_login=False, verbose=False) as page:
-        hits = search(page, a.q)
-        page.screenshot(path=str(png), full_page=True)
+        hits = search(page, a.q, shot=png)
     for h in hits[:40]:
         print("  " + h[:160])
     # the Mini Control Result cell shows the TAIL (~470 chars): the TL;DR last
