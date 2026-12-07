@@ -61,7 +61,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         from automations.icd_alerts.post import assert_posting_as_lucy
         from automations.shared.slack_metrics_post import _client
         assert_posting_as_lucy(log=print)
-        _client().files_upload_v2(channel=a.dm, file=str(png), filename=png.name,
+        client = _client()
+        channel = client.conversations_open(users=a.dm)["channel"]["id"] if a.dm.startswith("U") else a.dm
+        client.files_upload_v2(channel=channel, file=str(png), filename=png.name,
                                   initial_comment="Tableau (sci) search for *%s*: %d hit line(s)" % (a.q, len(hits)))
         print("sent %s to %s" % (png.name, a.dm))
     return 0
