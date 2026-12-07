@@ -500,6 +500,10 @@ def main(argv=None) -> int:
 def _entry(argv=None):
     import sys as _sys
     args = list(argv if argv is not None else _sys.argv[1:])
+    if "--owner-churn-deliver" in args:
+        # Lucy 2: the Morning Reports PDF page, numbers handed over by Lucy 1
+        from automations.nds_metrics import owner_churn
+        return owner_churn.deliver_entry(args)
     if "--owner-churn" in args:
         # Carlos 2026-11-23: wireless churn ICD totals per owner, Tableau's
         # 0-30 / 30 / 60 / 90 day buckets; since 2026-12-06 two tables, Non-BYOD and

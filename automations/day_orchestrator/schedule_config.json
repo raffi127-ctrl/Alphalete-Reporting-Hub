@@ -10609,6 +10609,49 @@
    "verify": null,
    "report_id": "atef-nds-watch"
   },
+  "owner_churn_pdf": {
+   "close_on": "exit_zero",
+   "order": 19.6,
+   "machine": "Lucy 1",
+   "on_scheduler": true,
+   "display_name": "Owners' Wireless Churn - Morning Reports PDF page",
+   "command": [
+    "automations.nds_metrics.probe"
+   ],
+   "base_args": [
+    "--owner-churn",
+    "Carlos Hidalgo;Khalil Mansour;Colten Wright;Jairo Ruiz",
+    "--views-only",
+    "--bundle",
+    "morning"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "not_before": "06:00",
+    "start_on_time": true,
+    "_start_on_time_note": "Carlos 2026-12-06 ('lets add to the morning report you send via text'): the owners' Wireless Churn picture as a Morning Reports PDF page (first tick 6:30), so it starts at the first report boundary after 06:00 once the NDS extract is fresh (tableau:tracker_nds), not when Lucy 1's pass ends."
+   },
+   "data_sources": [
+    "tableau:tracker_nds"
+   ],
+   "depends_on": [],
+   "after": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "source_type": "tableau",
+   "timeout_minutes": 20,
+   "verify": null,
+   "_note": "LUCY 1 because only its Tableau login sees every NDS owner on the CHURNRATES ChurnALlExp view (Lucy 2's has no rows for Colten or Jairo, checked 2026-12-06). Builds off the three NDS churn views only (--views-only: no 150-day order-log exports), the same 4 owners as the NDS Metrics thread copy, then hands the NUMBERS to Lucy 2 (rerun nds_metrics_probe --owner-churn-deliver <payload>), which draws the page and drops it into the morning bundle (text_bundles part owner_churn). A failure on either side marks the page none so the PDF never waits on it. The 9:00 owner-tables-dm launchd job (DM + thread) is separate and unchanged.",
+   "report_id": "owner-churn-pdf"
+  },
   "nds_activation_rate": {
    "close_on": "exit_zero",
    "order": 19.5,

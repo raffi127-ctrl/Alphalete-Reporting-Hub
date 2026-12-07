@@ -65,6 +65,12 @@ BUNDLES = {
             ("tracker", "NDS Tracker", ALL_DAYS),
             ("schedule", "Today's 1st/2nd-round schedule", MON_SAT),
             ("customer_churn", "NDS Customer Churn", ALL_DAYS),
+            # Carlos 2026-12-06 ("lets add to the morning report you send via
+            # text"): the owners' Wireless Churn picture (Non-BYOD | BYOD |
+            # combined + tier charts), built on Lucy 2 off Tableau's views by
+            # the owner_churn_morning report right after the NDS chain;
+            # nds_metrics.owner_churn marks it none on a failed build.
+            ("owner_churn", "Owners — Wireless Churn", ALL_DAYS),
             ("revenue_board", "NDS Revenue Board", ALL_DAYS),
             ("second_rounds", "2nd rounds & new starts by leader", MON_SAT),
         ],

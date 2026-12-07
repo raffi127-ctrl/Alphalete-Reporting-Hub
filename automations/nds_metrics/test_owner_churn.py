@@ -489,6 +489,7 @@ class MorningPdfPage(unittest.TestCase):
     def test_the_page_goes_into_the_morning_bundle(self):
         o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {}, {}, 0)
         with mock.patch.object(OC, "offices_from_views", return_value=([o], [])), \
+             mock.patch.object(OC, "_this_machine", return_value="Lucy 2"), \
              mock.patch.object(OC, "read_offices") as slow, \
              mock.patch.object(OC, "picture_png", return_value="/tmp/owner_churn.png"), \
              mock.patch("automations.text_bundles.store.drop", return_value={"late": False}) as drop:
@@ -502,6 +503,7 @@ class MorningPdfPage(unittest.TestCase):
     def test_a_failed_build_never_holds_the_pdf(self):
         o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {}, {}, 0)
         with mock.patch.object(OC, "offices_from_views", return_value=([o], [])), \
+             mock.patch.object(OC, "_this_machine", return_value="Lucy 2"), \
              mock.patch.object(OC, "picture_png", side_effect=RuntimeError("no Chrome")), \
              mock.patch("automations.text_bundles.store.mark_none") as none:
             with self.assertRaises(RuntimeError):
@@ -512,6 +514,7 @@ class MorningPdfPage(unittest.TestCase):
 
     def test_nobody_on_the_views_marks_the_page_empty(self):
         with mock.patch.object(OC, "offices_from_views", return_value=([], ["Carlos Hidalgo"])), \
+             mock.patch.object(OC, "_this_machine", return_value="Lucy 2"), \
              mock.patch("automations.text_bundles.store.mark_none") as none:
             rc = OC.run(["Carlos Hidalgo"], log=lambda m: None, today=TODAY, views_only=True,
                         bundle="morning")
@@ -526,13 +529,114 @@ class MorningPdfPage(unittest.TestCase):
         self.assertTrue(run.call_args[1]["views_only"])
         self.assertEqual(run.call_args[1]["bundle"], "morning")
 
-    @unittest.skipUnless(
-        "owner_churn" in [p[0] for p in __import__("automations.text_bundles.config", fromlist=["x"]).BUNDLES["morning"]["parts"]],
-        "the morning bundle part goes in with its producer")
     def test_the_morning_bundle_has_the_page_after_customer_churn(self):
         from automations.text_bundles import config as BC
         parts = [p[0] for p in BC.BUNDLES["morning"]["parts"]]
         self.assertEqual(parts[parts.index("customer_churn") + 1], OC.BUNDLE_PART)
+
+
+
+class HandOff(unittest.TestCase):
+    """Only Lucy 1's Tableau login sees all four owners; the bundle lives on
+    Lucy 2. Lucy 1 hands over the NUMBERS, Lucy 2 draws and drops the page."""
+
+    def _carlos(self):
+        o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {}, {}, 0)
+        o.views = {"nonbyod": buckets((212, 62, 0, 0), (20, 13, 0, 0)),
+                   "byod": buckets((127, 52, 0, 0), (5, 9, 0, 0)),
+                   "phones": buckets((339, 114, 0, 0), (25, 22, 0, 0))}
+        return o
+
+    def test_payload_round_trip(self):
+        p = OC.to_payload([self._carlos()], dt.date(2026, 12, 7))
+        s = OC.encode(dict(p, bundle="morning"))
+        self.assertTrue(s.startswith("b64:"))
+        self.assertNotIn(" ", s)
+        offices, day = OC.from_payload(OC.decode(s))
+        self.assertEqual(day, dt.date(2026, 12, 7))
+        self.assertEqual(offices[0].counts("byod")[0]["0-30 Day"], {"act": 127, "disc": 5})
+        self.assertEqual(offices[0].counts("phones")[1], "tableau")
+
+    def test_lucy_1_hands_the_numbers_to_lucy_2(self):
+        queued = []
+        with mock.patch.object(OC, "offices_from_views", return_value=([self._carlos()], [])), \
+             mock.patch.object(OC, "_this_machine", return_value="Lucy 1"), \
+             mock.patch.object(OC, "picture_png") as png, \
+             mock.patch("automations.day_orchestrator.mini_control.enqueue",
+                        side_effect=lambda action, args, **k: queued.append((action, args, k))):
+            rc = OC.run(["Carlos Hidalgo"], log=lambda m: None, today=TODAY, views_only=True,
+                        bundle="morning")
+        self.assertEqual(rc, 0)
+        png.assert_not_called()                                    # Lucy 2 draws it
+        action, args, kw = queued[0]
+        self.assertEqual((action, kw["machine"], kw["auto"]), ("rerun", "Lucy 2", True))
+        report, flag, payload = args.split(" ")
+        self.assertEqual((report, flag), ("nds_metrics_probe", "--owner-churn-deliver"))
+        self.assertEqual(OC.decode(payload)["bundle"], "morning")
+
+    def test_lucy_2_draws_and_drops_it(self):
+        payload = dict(OC.to_payload([self._carlos()], TODAY), bundle="morning")
+        with mock.patch.object(OC, "picture_png", return_value="/tmp/owner_churn.png") as png, \
+             mock.patch("automations.text_bundles.store.drop", return_value={}) as drop:
+            rc = OC.deliver_entry(["--owner-churn-deliver", OC.encode(payload)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(png.call_args[0][1], TODAY)
+        drop.assert_called_once_with("BUNDLE:morning:owner_churn", OC.THREAD_TITLE, ["/tmp/owner_churn.png"])
+
+    def test_a_failure_on_lucy_1_tells_lucy_2_there_is_no_page(self):
+        queued = []
+        with mock.patch.object(OC, "offices_from_views", side_effect=RuntimeError("tableau down")), \
+             mock.patch.object(OC, "_this_machine", return_value="Lucy 1"), \
+             mock.patch("automations.day_orchestrator.mini_control.enqueue",
+                        side_effect=lambda action, args, **k: queued.append(args)):
+            with self.assertRaises(RuntimeError):
+                OC.run(["Carlos Hidalgo"], log=lambda m: None, today=TODAY, views_only=True,
+                       bundle="morning")
+        payload = OC.decode(queued[0].split(" ")[2])
+        self.assertIn("tableau down", payload["none"])
+        with mock.patch("automations.text_bundles.store.mark_none") as none:
+            OC.deliver(payload, log=lambda m: None)
+        self.assertEqual(none.call_args[0][:3], ("morning", "owner_churn", TODAY))
+
+    def test_a_dry_hand_off_draws_but_never_drops(self):
+        queued = []
+        with mock.patch.object(OC, "offices_from_views", return_value=([self._carlos()], [])), \
+             mock.patch.object(OC, "_this_machine", return_value="Lucy 1"), \
+             mock.patch("automations.day_orchestrator.mini_control.enqueue",
+                        side_effect=lambda action, args, **k: queued.append(args)):
+            OC.entry(["--owner-churn", "Carlos", "Hidalgo", "--views-only", "--bundle", "morning",
+                      "--bundle-dry"])
+        payload = OC.decode(queued[0].split(" ")[2])
+        self.assertTrue(payload["dry"])
+        with mock.patch.object(OC, "picture_png", return_value="/tmp/x.png") as png, \
+             mock.patch("automations.text_bundles.store.drop") as drop, \
+             mock.patch("automations.text_bundles.store.mark_none") as none:
+            self.assertEqual(OC.deliver(payload, log=lambda m: None), 0)
+        png.assert_called_once()
+        drop.assert_not_called()
+        none.assert_not_called()
+
+    def test_probe_routes_the_delivery(self):
+        from automations.nds_metrics import probe
+        with mock.patch.object(OC, "deliver_entry", return_value=0) as de, \
+             mock.patch.object(probe, "main", side_effect=AssertionError("phase-0 probe must not run")):
+            self.assertEqual(probe._entry(["--owner-churn-deliver", "b64:x"]), 0)
+        de.assert_called_once_with(["--owner-churn-deliver", "b64:x"])
+
+    def test_scheduled_on_lucy_1_after_6_with_the_nds_gate(self):
+        import json
+        from pathlib import Path
+        cfg = json.loads((Path(OC.__file__).resolve().parents[1] / "day_orchestrator"
+                          / "schedule_config.json").read_text())
+        r = cfg["reports"]["owner_churn_pdf"]
+        self.assertEqual(r["machine"], "Lucy 1")
+        self.assertEqual(r["data_sources"], ["tableau:tracker_nds"])
+        self.assertEqual((r["cadence"]["not_before"], r["cadence"]["start_on_time"]), ("06:00", True))
+        args = r["base_args"]
+        self.assertIn("--views-only", args)
+        self.assertEqual(args[args.index("--bundle") + 1], "morning")
+        owners = args[args.index("--owner-churn") + 1].split(";")
+        self.assertEqual(owners, ["Carlos Hidalgo", "Khalil Mansour", "Colten Wright", "Jairo Ruiz"])
 
 
 if __name__ == "__main__":

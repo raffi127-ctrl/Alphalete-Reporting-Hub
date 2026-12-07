@@ -605,7 +605,8 @@ def tableau_check(offices: Sequence[OfficeChurn], today: dt.date, log=print) -> 
 def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         today: Optional[dt.date] = None, check: bool = False,
         thread_ts: Optional[str] = None, thread_owners: Optional[Sequence[str]] = None,
-        force: bool = False, views_only: bool = False, bundle: Optional[str] = None) -> int:
+        force: bool = False, views_only: bool = False, bundle: Optional[str] = None,
+        bundle_dry: bool = False) -> int:
     """`thread_ts` (a ts or "today") = the picture also goes in the NDS
     Metrics thread, after the DM; `thread_owners` = only those owners on the
     thread's copy (the DM keeps everyone). `views_only` = Tableau's churn
@@ -628,19 +629,25 @@ def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         if not offices:
             log("[owner-churn] nobody found -- nothing built")
             if bundle:
-                _no_page(bundle, today, "nobody on Tableau's churn views", log)
+                no_page_anywhere(bundle, today, "nobody on Tableau's churn views", log)
             return 1
+        if bundle and _this_machine() != BUNDLE_HOME:
+            # the bundle's folders are on Lucy 2: hand it the NUMBERS, it draws
+            # the page (recruiting_day_texts' --deliver pattern)
+            hand_off(bundle, offices, today, log, dry=bundle_dry)
+            if not (dm or thread_ts):
+                return 0
+            bundle = None
         path = picture_png(offices, today)
     except Exception as e:  # noqa: BLE001 -- the PDF must not wait on a page that never comes
         if bundle:
-            _no_page(bundle, today, "%s: %s" % (type(e).__name__, str(e)[:120]), log)
+            no_page_anywhere(bundle, today, "%s: %s" % (type(e).__name__, str(e)[:120]), log)
         raise
     log("[owner-churn] built %s" % path)
-    if bundle:
-        from automations.text_bundles import config as BC
-        from automations.text_bundles import store as BS
-        res = BS.drop(BC.token(bundle, BUNDLE_PART), THREAD_TITLE, [path])
-        log("[owner-churn] dropped into the %s bundle: %s" % (bundle, res))
+    if bundle and bundle_dry:
+        log("[owner-churn] DRY: the %s page was drawn, not dropped" % bundle)
+    elif bundle:
+        drop_page(bundle, path, log)
     if dm:
         dm_table(path, offices, missing, dm, today, log=log)
     elif not thread_ts:
@@ -663,6 +670,118 @@ def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
 
 
 BUNDLE_PART = "owner_churn"        # text_bundles.config morning part
+BUNDLE_HOME = "Lucy 2"             # text_bundles keeps today's bundle folders there
+DELIVER_FLAG = "--owner-churn-deliver"
+
+
+def _this_machine() -> str:
+    try:
+        from automations.gap_alerts import config as gc
+        return gc.this_machine()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def encode(p: dict) -> str:
+    """Queue-safe text (no spaces / quotes): the recruiting_day_texts form."""
+    import base64
+    import json
+    import zlib
+    raw = zlib.compress(json.dumps(p, ensure_ascii=True).encode("utf-8"), 9)
+    return "b64:" + base64.urlsafe_b64encode(raw).decode("ascii")
+
+
+def decode(s: str) -> dict:
+    import base64
+    import json
+    import zlib
+    if not s.startswith("b64:"):
+        raise ValueError("not an owner churn payload")
+    return json.loads(zlib.decompress(base64.urlsafe_b64decode(s[4:].encode("ascii"))))
+
+
+def to_payload(offices: Sequence[OfficeChurn], today: dt.date) -> dict:
+    """Just what the picture needs: labels, sources and Tableau's numbers."""
+    return {"day": today.isoformat(),
+            "offices": [{"label": o.label, "source": o.source,
+                         "views": {k: {b: [c.get("disc", 0), c.get("act", 0)] for b, c in v.items()}
+                                   for k, v in o.views.items()}} for o in offices]}
+
+
+def from_payload(p: dict) -> Tuple[List[OfficeChurn], dt.date]:
+    offices = []
+    for d in p.get("offices") or []:
+        o = OfficeChurn(d["label"], d.get("source", "NDS"), {}, {}, 0)
+        o.views = {k: {b: {"disc": int(x[0]), "act": int(x[1])} for b, x in v.items()}
+                   for k, v in (d.get("views") or {}).items()}
+        if o.views.get("phones"):
+            o.basis = "tableau"
+        offices.append(o)
+    return offices, dt.date.fromisoformat(p["day"])
+
+
+def _enqueue_deliver(payload: dict, log=print) -> None:
+    from automations.day_orchestrator import mini_control as mc
+    mc.enqueue("rerun", "nds_metrics_probe %s %s" % (DELIVER_FLAG, encode(payload)),
+               by="owner_churn", machine=BUNDLE_HOME, auto=True)
+    log("[owner-churn] handed the %s page to %s" % (payload.get("bundle"), BUNDLE_HOME))
+
+
+def hand_off(bundle: str, offices: Sequence[OfficeChurn], today: dt.date, log=print,
+             dry: bool = False) -> None:
+    payload = dict(to_payload(offices, today), bundle=bundle)
+    if dry:
+        payload["dry"] = True
+    _enqueue_deliver(payload, log)
+
+
+def no_page_anywhere(bundle: str, today: dt.date, why: str, log=print) -> None:
+    """Tell the bundle there is no page today, on whichever machine keeps it."""
+    if _this_machine() == BUNDLE_HOME:
+        _no_page(bundle, today, why, log)
+        return
+    try:
+        _enqueue_deliver({"bundle": bundle, "day": today.isoformat(), "none": why}, log)
+    except Exception as e:  # noqa: BLE001
+        log("[owner-churn] could not tell %s there is no page (%s)" % (BUNDLE_HOME, e))
+
+
+def drop_page(bundle: str, path: Path, log=print) -> None:
+    from automations.text_bundles import config as BC
+    from automations.text_bundles import store as BS
+    res = BS.drop(BC.token(bundle, BUNDLE_PART), THREAD_TITLE, [path])
+    log("[owner-churn] dropped into the %s bundle: %s" % (bundle, res))
+
+
+def deliver(payload: dict, log=print) -> int:
+    """On Lucy 2: draw the page from the handed-over numbers and drop it into
+    the bundle; a 'none' payload (or a failed draw) marks the page empty."""
+    bundle = payload.get("bundle") or "morning"
+    day = dt.date.fromisoformat(payload["day"])
+    if payload.get("none"):
+        _no_page(bundle, day, payload["none"], log)
+        return 0
+    offices, day = from_payload(payload)
+    if not offices:
+        _no_page(bundle, day, "no offices in the payload", log)
+        return 1
+    try:
+        path = picture_png(offices, day)
+    except Exception as e:  # noqa: BLE001
+        if not payload.get("dry"):
+            _no_page(bundle, day, "%s: %s" % (type(e).__name__, str(e)[:120]), log)
+        raise
+    if payload.get("dry"):
+        log("[owner-churn] DRY: drew %s for the %s bundle, not dropped" % (path, bundle))
+        return 0
+    drop_page(bundle, path, log)
+    return 0
+
+
+def deliver_entry(args: Sequence[str]) -> int:
+    """probe.py's --owner-churn-deliver <payload>."""
+    args = list(args)
+    return deliver(decode(args[args.index(DELIVER_FLAG) + 1]), log=lambda m: print(m, flush=True))
 
 
 def _no_page(bundle: str, today: dt.date, why: str, log=print) -> None:
@@ -714,4 +833,4 @@ def entry(args: Sequence[str]) -> int:
                thread_ts=OW._arg(args, "--thread-ts"),
                thread_owners=OW.names_after(args, "--thread-owners") or None,
                force="--force" in args, views_only="--views-only" in args,
-               bundle=OW._arg(args, "--bundle"))
+               bundle=OW._arg(args, "--bundle"), bundle_dry="--bundle-dry" in args)
