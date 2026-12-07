@@ -223,6 +223,30 @@ def read_list(ws):
     return [(list(r) + [''] * NCOL)[:NCOL] for r in v[1:] if any(str(x).strip() for x in r[:NCOL])]
 
 
+def amazon_names(hist, rows):
+    """Maud 2026-12-07: show what each Amazon order was for. The Thursday PNL run writes
+    'AMAZON - <items>' into the month tabs (from the Amazon Business order pages); copy that onto
+    plain 'AMAZON' rows here with the same card ending + amount, closest date (Tiller can post
+    0-3 days apart). Each month-tab line is used once. Changes rows in place; returns [(index, name)]."""
+    src = []
+    for t, acct, _cat, desc, d, cr, db in hist['sec']:
+        m4 = re.search(r'\d{4}', acct)
+        if not m4 or not desc.upper().startswith('AMAZON -'): continue
+        try: amt = round(float(db) if db else -float(cr), 2); day = float(d)
+        except ValueError: continue
+        src.append([m4.group(), amt, day, desc.strip()])
+    out = []
+    for i, r in enumerate(rows):
+        if str(r[2]).strip().upper() != 'AMAZON' or not isinstance(r[5], (int, float)): continue
+        try: amt = round(float(r[3]), 2)
+        except (TypeError, ValueError): continue
+        hits = [s for s in src if s[0] == str(r[1]) and s[1] == amt and abs(s[2] - r[5]) <= 4]
+        if not hits: continue
+        best = min(hits, key=lambda s: abs(s[2] - r[5]))
+        src.remove(best); r[2] = best[3]; out.append((i, best[3]))
+    return out
+
+
 def learned(rows):
     """card|merchant -> category a PERSON set (Category differs from the script's), newest row wins."""
     out = {}
@@ -308,7 +332,8 @@ def main(argv=None):
     old = {k: OLD_NAMES.get(v, v) for k, v in mem['cat'].items()}          # keys cut at 30 chars (1st layout)          # 1st-layout moves, e.g. 0339|ZELLE PAYMENT TO SOSA
     cards4 = set(CARDS)
     last = max(r['date'] for r in tiller if r['acct4'] in cards4)
-    o = C.classify(tiller, C.history(sh), since, last)
+    hist = C.history(sh)
+    o = C.classify(tiller, hist, since, last)
     acct2card = {v[0]: k for k, v in CARDS.items()}
     new, uns = [], []
     for x in o:
@@ -333,6 +358,9 @@ def main(argv=None):
         new.append([SEC_TITLE, SEC_CARD, ledger_name(L['expl'])[:120], round(-L['amt'], 2), cat, to_serial(L['date']), '', '', L['tid'], auto, mk])
         if cat == UNS: uns.append((L['date'].isoformat(), SEC_CARD, ledger_name(L['expl']), -L['amt']))
     allrows = (rows or []) + new
+    named = amazon_names(hist, allrows)
+    fix_old = [(i, n) for i, n in named if i < len(rows or [])]
+    if named: print(f'amazon: {len(named)} row(s) got the item names from the month tabs')
     dates = [serial_date(r[5]) for r in allrows if isinstance(r[5], (int, float))]
     first = min(dates + [since]); lastd = max(dates + [last])
     we_last = lastd + dt.timedelta(days=(6 - lastd.weekday()))
@@ -351,6 +379,8 @@ def main(argv=None):
     n_list = len(allrows)
     if new:
         ws.update(range_name=f'A{len(rows or []) + 2}', values=new, value_input_option='RAW')
+    if fix_old:                                                 # before the sort, rows are still where we read them
+        ws.batch_update([{'range': f'C{i + 2}', 'values': [[n]]} for i, n in fix_old], value_input_option='RAW')
     gid = ws.id
     req = [{'sortRange': {'range': {'sheetId': gid, 'startRowIndex': 1, 'endRowIndex': n_list + 1, 'startColumnIndex': 0, 'endColumnIndex': NCOL},
                           'sortSpecs': [{'dimensionIndex': 5, 'sortOrder': 'DESCENDING'}, {'dimensionIndex': 1, 'sortOrder': 'ASCENDING'},
