@@ -74,6 +74,20 @@ holds at least one number; otherwise it shows the `(sync)` copy. Why the import
 arrives half-empty is not known. The formula as it was before the change:
 same LET, ending `HSTACK(...)` with no `IF` around it.
 
+And a third (2026-12-07): the import can go stale with no error and no blank
+column. The hub answered slowly all day (500s, timed-out reads), the import
+stopped refreshing, and Carlos's board sat on that morning's pull, 5, until
+3:55 PM while the hub and the `(sync)` copy both held 83. No formula can see
+that, so the mirror does. Each pass it compares the live tab with the rows it
+just copied (ad title, city, Pull, To Call List, week). Three passes in a row
+that differ, about six minutes, and it re-fetches the import by moving the
+three hub ranges to the next set in `FEED_RANGES`: the same rows 1 to 20000, a
+new range string, which is what makes Sheets fetch again. One pass that
+differs is normal (the hub was written a moment ago). Log lines start `feed:`
+in `output/logs/ad_mirror.log`; the count lives in
+`output/ad_ledger/feed_watch.json`. A formula that is not in one of the known
+shapes is left alone and the log says so.
+
 ## Run it
 
 ```bash
