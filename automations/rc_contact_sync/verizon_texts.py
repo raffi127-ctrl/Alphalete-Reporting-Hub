@@ -217,6 +217,10 @@ def run(*, live: bool = False, kinds: Sequence[str] = tuple(KINDS),
                 log("  – SKIPPED %s: no phone for the rep" % who)
                 skipped += 1
                 continue
+            if RC.norm_phone(t["phone"]) in {RC.norm_phone(rep_phone), RC.norm_phone(nico)}:
+                log("  – SKIPPED %s: the customer number is the rep's / Nico's own" % who)
+                skipped += 1
+                continue
             if limit is not None and sent >= limit:
                 break
             text = KINDS[kind].format(first=t["first"] or "there")
