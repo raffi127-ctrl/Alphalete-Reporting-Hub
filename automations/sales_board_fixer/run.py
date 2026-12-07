@@ -106,6 +106,7 @@ def load(sh, title: str, titles=()) -> dict:
     fonts, numfmts, styles, notes, dropdowns, borders, bgs = [], [], [], [], [], [], []
     hidden_rows = set()
     own_numfmts = []
+    strikes = []
     if K.is_board(values):
         _, last = K.block_rows(values)
         rng = "'%s'!A1:%s%d" % (title, K.col_letter(ncols), last)
@@ -114,7 +115,7 @@ def load(sh, title: str, titles=()) -> dict:
             "fields": "sheets(data(rowData(values(effectiveFormat("
                       "textFormat(fontFamily,fontSize,bold),numberFormat,"
                       "horizontalAlignment,borders),"
-                      "userEnteredFormat(backgroundColor,numberFormat,textFormat(bold)),"
+                      "userEnteredFormat(backgroundColor,numberFormat,textFormat(bold,strikethrough)),"
                       "note,dataValidation)),rowMetadata(hiddenByFilter)))"})
         rows = grid["sheets"][0]["data"][0].get("rowData", [])
         hidden_rows = {i for i, m in enumerate(grid["sheets"][0]["data"][0].get("rowMetadata", []), 1)
@@ -130,13 +131,16 @@ def load(sh, title: str, titles=()) -> dict:
             dropdowns.append([(v or {}).get("dataValidation") for v in vs])
             borders.append([_borders(v) for v in vs])
             bgs.append([_given_bg(v) for v in vs])
+            strikes.append([bool((((v or {}).get("userEnteredFormat") or {})
+                                  .get("textFormat") or {}).get("strikethrough"))
+                            for v in vs])
     t = {"ws": ws, "title": title, "sheet_id": ws.id, "values": values,
          "formulas": formulas, "rules": sheet.get("conditionalFormats", []),
          "basic_filter": sheet.get("basicFilter"),
          "ncols": ncols, "fonts": fonts, "numfmts": numfmts, "styles": styles,
          "notes": notes, "dropdowns": dropdowns, "hidden_rows": hidden_rows,
          "own_numfmts": own_numfmts,
-         "borders": borders, "bgs": bgs}
+         "borders": borders, "bgs": bgs, "strikes": strikes}
     if ws.spreadsheet.id == SHEET_ID and LW.TAB.match(title) and K.is_board(values):
         t.update(load_older(sh, title, ws))
     if LANE_NAME.search(title):
@@ -359,6 +363,8 @@ def audit(t: dict, tenure=None, owner: bool = False) -> list:
             # Trainer / Team / Field Status / Leadership never blank (Eve 2026-11-22)
             prev = (t.get("older") or [None])[0]
             found += DT.check(title, v, prev[2] if prev else None)
+            # Location / Team crossed out on a rep who is NOT terminated (Raf 12/7)
+            found += DT.check_strikes(title, t["sheet_id"], v, t.get("strikes") or [])
             # Field Status label colors from Eve's model cell (2026-12-05). LAST,
             # so it pastes after check_dropdowns' own copies.
             if t["ws"].spreadsheet.id == SHEET_ID and LW.TAB.match(title):

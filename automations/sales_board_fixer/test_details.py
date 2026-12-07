@@ -80,5 +80,24 @@ class TestEmailDD(unittest.TestCase):
         self.assertEqual(CC.plan_extra(g, rows, info), [])
 
 
+class TestStrikes(unittest.TestCase):
+    """Raf 2026-12-07: Location / Team crossed out only if the rep is terminated."""
+
+    def test_strike_off_unless_terminated(self):
+        a = _row("Milandi Koch", team="Alphaletes")
+        a[13] = "Lewisville"
+        b = _row("Gone Rep", team="Ceaseless")
+        b[13] = "Dallas"
+        b[4] = "T"                               # Int says T this week
+        rows = [a, b]
+        g = _grid(rows)
+        strikes = [[False] * 14 for _ in g]
+        for r in (3, 4):                         # both rows: Team (J) + Location (N)
+            strikes[r][9] = strikes[r][13] = True
+        found = DT.check_strikes("WE", 0, g, strikes)
+        self.assertEqual(sorted(x.where for x in found), ["J4", "N4"])
+        self.assertTrue(all(x.fixable for x in found))
+
+
 if __name__ == "__main__":
     unittest.main()

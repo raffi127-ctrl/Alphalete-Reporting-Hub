@@ -137,3 +137,58 @@ def check(tab: str, values, last_week: Optional[list]) -> List[K.Finding]:
                                      "%s vacío (semana pasada: %s)" % (label, prev(label) or "-"),
                                      row=r, name=name, before="vacía"))
     return out
+
+
+# --- crossed-out Location / Team ------------------------------------------
+
+STRIKE_KIND = "detail_strike"
+K.KIND_LABEL.setdefault(STRIKE_KIND, "Location / Team tachado en un rep que NO está terminado")
+K.NOTE_LABEL.setdefault(STRIKE_KIND, "this was crossed out")
+STRIKE_COLS = ("Location", "Team")
+_TERM = re.compile(r"^\s*(t|term|terminated)\s*$", re.I)
+
+
+def _terminated(values, r: int) -> bool:
+    """Raf 2026-12-07: "the only reason these people would be crossed out is if
+    they were terminated". Terminated = a Termination Date, or a T this week in
+    any day's Int / Roll Call."""
+    for c, x in enumerate(values[0] if values else [], 1):
+        if " ".join(str(x).split()) == "Termination Date" and K._g(values, r, c).strip():
+            return True
+    for ic, rc in K.roll_call_cols(values).values():
+        if _TERM.match(K._g(values, r, ic)) or _TERM.match(K._g(values, r, rc)):
+            return True
+    return False
+
+
+def check_strikes(tab: str, sheet_id: int, values, strikes) -> List[K.Finding]:
+    """strikes[r-1][c-1] = the cell was GIVEN strikethrough. A Location / Team
+    crossed out on a rep still working is a pasted-format mistake (Eve 12/3,
+    Raf 12/7): the strike comes off. A terminated rep's row is left alone."""
+    if not values or not K.is_board(values):
+        return []
+    cols = {}
+    for c, x in enumerate(values[0], 1):
+        label = " ".join(str(x).split())
+        if label in STRIKE_COLS and label not in cols:
+            cols[label] = c
+    first, last = K.block_rows(values)
+    out: List[K.Finding] = []
+    for r in range(first, last + 1):
+        name = K.name_at(values, r)
+        if not name.strip():
+            continue
+        row = strikes[r - 1] if r - 1 < len(strikes) else []
+        hit = [(label, c) for label, c in cols.items() if c - 1 < len(row) and row[c - 1]]
+        if not hit or _terminated(values, r):
+            continue
+        for label, c in hit:
+            out.append(K.Finding(
+                STRIKE_KIND, tab, K.a1(r, c),
+                "%s tachado (%s) y el rep no está terminado" % (label, K._g(values, r, c)),
+                row=r, name=name, before="tachado", after="sin tachar",
+                request={"updateCells": {
+                    "range": K._cell_range(sheet_id, r, c),
+                    "rows": [{"values": [{"userEnteredFormat": {"textFormat": {"strikethrough": False}}}]}],
+                    "fields": "userEnteredFormat.textFormat.strikethrough"}}))
+    return out
