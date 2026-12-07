@@ -88,13 +88,13 @@ class Data:
         g = lambda rng, opt="FORMATTED_VALUE": s.values().get(spreadsheetId=PNL, range=rng, valueRenderOption=opt).execute().get("values", [])  # noqa: E731
         lv = g("Ledger!A1:L20000")
         h = lv[0]
-        ix = {k: h.index(k) for k in ("Date", "Week Ending", "Account", "Side", "Amount", "Category", "Full Description")}
+        ix = {k: h.index(k) for k in ("Date", "Week Ending", "Account", "Side", "Description", "Amount", "Category", "Full Description")}
         self.ledger = []
         for r in lv[1:]:
             r = r + [""] * len(h)
             d = pdate(r[ix["Date"]])
             if d:
-                self.ledger.append({"date": d, "we": pdate(r[ix["Week Ending"]]), "acct": r[ix["Account"]], "side": r[ix["Side"]],
+                self.ledger.append({"date": d, "we": pdate(r[ix["Week Ending"]]), "acct": r[ix["Account"]], "side": r[ix["Side"]], "short": r[ix["Description"]],
                                     "amt": money(r[ix["Amount"]]), "cat": r[ix["Category"]], "desc": str(r[ix["Full Description"]]).upper()})
         self.sec = [{"date": pdate(r[0]), "expl": r[1], "kind": r[2], "amt": money(r[4])}
                     for r in g("'Security Ledger'!A2:E5000") if len(r) >= 5 and pdate(r[0])]
@@ -487,6 +487,86 @@ def _n_cf(s, gid) -> int:
     return 0
 
 
+# ------------------------------------------------------------------ side boxes on my tab (Carlos 12/6)
+def mine_boxes(s, d: Data, dry: bool) -> None:
+    """Right of the Weekly Summary table:
+    1. the same fixed weekly pay box as Maud's-way tab (mirrored by formula — edit it there, one place);
+    2. Food & team nights, line by line, for the newest week that has any (this week once charges
+       show up, else last week)."""
+    weeks = [w for w in sorted(d.bw_cols, reverse=True) if d.current_week and w <= d.current_week][:2]
+    food = []
+    wk = None
+    for w in weeks:
+        lo = w - dt.timedelta(days=6)
+        food = sorted((t for t in d.ledger if lo <= t["date"] <= w and t["side"] == "Business" and t["cat"] == "Meals & Team Events"),
+                      key=lambda t: (t["date"], t["amt"]))
+        if food:
+            wk = w
+            break
+    label = "%s – %s" % ((wk - dt.timedelta(days=6)).strftime("%b %-d"), wk.strftime("%b %-d")) if wk else "no charges yet"
+    food_rows = [[t["date"].strftime("%a %b %-d"), str(t["short"]).strip()[:34], str(t["acct"]).strip(), t["amt"]] for t in food]
+    total = round(sum(t["amt"] for t in food), 2)
+    if dry:
+        print("\n== food box (%s): %d charges, total %.2f" % (label, len(food), total))
+        for r in food_rows:
+            print("  ", r)
+        return
+    meta = {x["properties"]["title"]: x["properties"]["sheetId"] for x in s.get(spreadsheetId=PNL, fields="sheets.properties").execute()["sheets"]}
+    gid = meta[TAB_MINE]
+    C0 = 10   # column K
+    s.values().clear(spreadsheetId=PNL, range="'%s'!K1:P80" % TAB_MINE).execute()
+    # unmerge + wipe formats BEFORE writing (a value written into a merged cell from the last run gets dropped)
+    s.batchUpdate(spreadsheetId=PNL, body={"requests": [
+        {"unmergeCells": {"range": {"sheetId": gid, "startRowIndex": 0, "endRowIndex": 80, "startColumnIndex": C0, "endColumnIndex": C0 + 6}}},
+        {"repeatCell": {"range": {"sheetId": gid, "startRowIndex": 0, "endRowIndex": 80, "startColumnIndex": C0, "endColumnIndex": C0 + 6},
+                        "cell": {"userEnteredFormat": {}}, "fields": "userEnteredFormat"}}]}).execute()
+    maud_ref = "'%s'" % TAB_MAUD.replace("'", "''")
+    n_people = max(1, len([v for v in fixed_box(s).values() if v]))   # box size = people on Maud's-way box
+    pay = [["Fixed weekly pay", "=%s!M4" % maud_ref, "", ""]] + \
+          [["=IF(%s!L%d=\"\",\"\",%s!L%d)" % (maud_ref, r, maud_ref, r), "=IF(%s!M%d=\"\",\"\",%s!M%d)" % (maud_ref, r, maud_ref, r), "", ""] for r in range(5, 5 + n_people)] + \
+          [["edit on the Maud's-way tab", "", "", ""]]
+    f0 = 4 + len(pay) + 1          # food box starts after a blank row
+    foodv = [["Food & team nights · " + label, "", "", ""], ["Date", "Where", "Card", "Amount"]] + food_rows + [["TOTAL", "", "", total]]
+    s.values().update(spreadsheetId=PNL, range="'%s'!K4" % TAB_MINE, valueInputOption="USER_ENTERED", body={"values": pay}).execute()
+    s.values().update(spreadsheetId=PNL, range="'%s'!K%d" % (TAB_MINE, f0 + 1), valueInputOption="RAW", body={"values": foodv}).execute()
+    head = {"backgroundColor": rgb(COLORS["head"]), "textFormat": {"bold": True, "foregroundColor": rgb((1, 1, 1))}, "horizontalAlignment": "CENTER"}
+    grid = {"style": "SOLID", "color": rgb((0.55, 0.55, 0.55))}
+    outer = {"style": "SOLID_MEDIUM", "color": rgb((0.1, 0.1, 0.1))}
+
+    def rng(r0, r1, c0, c1):
+        return {"sheetId": gid, "startRowIndex": r0, "endRowIndex": r1, "startColumnIndex": c0, "endColumnIndex": c1}
+
+    def cell(r0, r1, c0, c1, f, fields):
+        return {"repeatCell": {"range": rng(r0, r1, c0, c1), "cell": {"userEnteredFormat": f}, "fields": "userEnteredFormat(%s)" % fields}}
+
+    def box(r0, r1, c0, c1):
+        return {"updateBorders": {"range": rng(r0, r1, c0, c1), "top": outer, "bottom": outer, "left": outer, "right": outer,
+                                  "innerHorizontal": grid, "innerVertical": grid}}
+    n_pay = 1 + n_people
+    fr0, fr1 = f0, f0 + len(foodv)
+    reqs = [
+        cell(3, 4, C0, C0 + 2, head, "backgroundColor,textFormat,horizontalAlignment"),
+        cell(4, 3 + n_pay, C0, C0 + 2, {"backgroundColor": rgb((1.0, 0.98, 0.85)), "horizontalAlignment": "CENTER"}, "backgroundColor,horizontalAlignment"),
+        cell(4, 3 + n_pay, C0 + 1, C0 + 2, {"numberFormat": {"type": "CURRENCY", "pattern": "$#,##0"}}, "numberFormat"),
+        cell(3 + n_pay, 4 + n_pay, C0, C0 + 2, {"textFormat": {"italic": True, "fontSize": 9, "foregroundColor": rgb((0.4, 0.4, 0.4))}}, "textFormat"),
+        box(3, 3 + n_pay, C0, C0 + 2),
+        {"mergeCells": {"range": rng(fr0, fr0 + 1, C0, C0 + 4), "mergeType": "MERGE_ALL"}},
+        cell(fr0, fr0 + 2, C0, C0 + 4, head, "backgroundColor,textFormat,horizontalAlignment"),
+        cell(fr0 + 2, fr1, C0, C0 + 4, {"backgroundColor": rgb(COLORS["out"]), "horizontalAlignment": "CENTER"}, "backgroundColor,horizontalAlignment"),
+        cell(fr0 + 2, fr1, C0 + 3, C0 + 4, {"numberFormat": {"type": "CURRENCY", "pattern": "$#,##0.00;-$#,##0.00"}}, "numberFormat"),
+        cell(fr1 - 1, fr1, C0, C0 + 4, {"textFormat": {"bold": True}}, "textFormat"),
+        box(fr0, fr1, C0, C0 + 4),
+        {"updateBorders": {"range": rng(fr1 - 1, fr1, C0, C0 + 4), "top": outer}},
+        {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": C0 - 1, "endIndex": C0}, "properties": {"pixelSize": 30}, "fields": "pixelSize"}},
+        {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": C0, "endIndex": C0 + 1}, "properties": {"pixelSize": 210}, "fields": "pixelSize"}},
+        {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": C0 + 1, "endIndex": C0 + 2}, "properties": {"pixelSize": 230}, "fields": "pixelSize"}},
+        {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": C0 + 2, "endIndex": C0 + 3}, "properties": {"pixelSize": 200}, "fields": "pixelSize"}},
+        {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": C0 + 3, "endIndex": C0 + 4}, "properties": {"pixelSize": 100}, "fields": "pixelSize"}},
+    ]
+    s.batchUpdate(spreadsheetId=PNL, body={"requests": reqs}).execute()
+    log("%s side boxes: fixed pay (mirrored) + food & team nights %s (%d charges, %.2f)" % (TAB_MINE, label, len(food), total))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true", help="print both tables, write nothing")
@@ -495,6 +575,7 @@ def main(argv=None) -> int:
     d = Data(s)
     for build, tab in ((mine, TAB_MINE), (maud, TAB_MAUD)):
         write(s, tab, *build(d), dry=a.dry_run)
+    mine_boxes(s, d, dry=a.dry_run)
     return 0
 
 
