@@ -43,7 +43,7 @@ from automations.icd_onboarding import fillers as F
 from automations.shared import campaign as _CAMP
 
 
-def _page_answers(app, where, log=print) -> bool:
+def _page_answers(app, where, log=print, *, unknown: bool = True) -> bool:
     """Ask the page a trivial question and SAY so, naming where we asked.
 
     The seed's page answers `evaluate` inside the session opener and is dead
@@ -56,6 +56,23 @@ def _page_answers(app, where, log=print) -> bool:
     measured rather than reasoned about.
 
     Cheap on purpose: one round trip, and it never raises.
+
+    `unknown` IS WHAT TO ANSWER WHEN THE PAGE CANNOT BE ASKED AT ALL -- a
+    `None` page, a half-built driver, an object with no `evaluate`. The
+    default is True, which is right for the three call sites that only log:
+    instrumentation must never fail a step.
+
+    IT IS WRONG FOR A CALLER DECIDING WHETHER TO OPEN A FRESH SESSION, and
+    that cost funnel 11280's whole calendar on Raf's box on 2026-12-07. The
+    Retention row read fine, the walk died with TargetClosedError, and the
+    retry asked this -- which could not reach the page, answered "fine" and
+    SAID NOTHING, so the one recovery that would have fixed it never ran and
+    68 people kept the week's Sunday as their Start. A page we cannot even
+    ask is a page worth replacing: a fresh session costs one sign-in, and the
+    alternative is losing the funnel. Those callers pass `unknown=False`.
+
+    Either way it now logs. A branch that returns silently is a branch nobody
+    can find from the far side of a relay.
     """
     # BOTH KINDS OF CALL, because the first measurement (.14) asked the wrong
     # question. `evaluate` answered at all three hand-overs and the step then
@@ -68,8 +85,10 @@ def _page_answers(app, where, log=print) -> bool:
     # reaching for `.page` can itself raise on a half-built driver.
     try:
         page = getattr(app, "page", app)
-    except Exception:           # noqa: BLE001 -- nothing to ask, nothing to say
-        return True
+    except Exception as e:      # noqa: BLE001
+        log("  could not even reach the board's page at %s (%s getting .page)"
+            % (where, type(e).__name__))
+        return unknown
 
     def _why() -> str:
         """What the page itself said on its way out.
@@ -87,7 +106,12 @@ def _page_answers(app, where, log=print) -> bool:
     try:
         page.evaluate("1")
     except AttributeError:
-        return True             # not a page we can ask about, see above
+        # NOT A PAGE WE CAN ASK ABOUT -- `None`, or a driver whose page was
+        # never built. Said out loud, because this is the branch that went
+        # quiet on funnel 11280.
+        log("  there is no board page to ask at %s (%s has no evaluate)"
+            % (where, type(page).__name__))
+        return unknown
     except Exception as e:      # noqa: BLE001
         log("  the board's page was ALREADY GONE at %s (%s, on evaluate)%s"
             % (where, type(e).__name__, _why()))
@@ -103,7 +127,9 @@ def _page_answers(app, where, log=print) -> bool:
             % (where, n, id(page)))
         return True
     except AttributeError:
-        return True             # not a page we can ask about, see above
+        log("  the board page at %s answers evaluate but has no locator (%s)"
+            % (where, type(page).__name__))
+        return unknown
     except Exception as e:      # noqa: BLE001
         log("  the board's page's FRAME was already gone at %s (%s, on a "
             "locator count -- evaluate had just answered)%s"
@@ -1012,7 +1038,8 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
             # funnel that has never been seeded on this box.
             if not _page_answers(app, "the seed, before select_office on "
                                  "funnel %s (%d of %d)"
-                                 % (account, n_acct, len(accounts)), log):
+                                 % (account, n_acct, len(accounts)), log,
+                                 unknown=False):
                 log("  opening a fresh ApplicantStream for funnel %s -- the "
                     "last one was closed under us" % account)
                 app = SES.revive_appstream(office_key, log=log)
@@ -1143,7 +1170,8 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
             # fresh session is on no funnel, so the office is selected again
             # before the walk.
             if not _page_answers(app, "the seed, before the training calendar "
-                                 "on funnel %s" % account, log):
+                                 "on funnel %s" % account, log,
+                                 unknown=False):
                 log("  opening a fresh ApplicantStream for funnel %s -- the "
                     "last one was closed before the training calendar"
                     % account)
@@ -1161,7 +1189,7 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
                     # answer. A closed page is the one cause a new session
                     # fixes, and `_page_answers` is how that is told apart.
                     if _page_answers(app, "the training calendar on funnel %s"
-                                     % account, log):
+                                     % account, log, unknown=False):
                         raise
                     log("  the page went during the training calendar on "
                         "funnel %s -- opening a fresh one and reading it "

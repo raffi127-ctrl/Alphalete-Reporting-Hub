@@ -89,8 +89,6 @@ automations/icd_alerts/sterling_setup.py
 automations/icd_alerts/blueink_setup.py
 automations/icd_alerts/leader_in_calendar.py
 automations/icd_alerts/pnl.py
-automations/icd_alerts/pnl_week.py
-automations/icd_alerts/pnl_sheet.py
 automations/icd_alerts/apex_signin.py
 automations/icd_alerts/apex_login.py
 automations/icd_alerts/apex_guard.py

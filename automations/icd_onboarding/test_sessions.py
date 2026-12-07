@@ -423,10 +423,19 @@ def test_it_says_when_nothing_was_reported():
 
 
 def test_no_page_is_not_reported_as_dead():
+    """Still True by default -- a thing with no page is not evidence of death,
+    and the three call sites that only log must never fail a step.
+
+    IT NO LONGER DOES IT SILENTLY. `said == []` was the old contract, and the
+    quiet was the bug: on funnel 11280 this branch answered "fine" about a
+    page it could not reach and left no line behind, so there was nothing to
+    find from the far side of the relay. A caller deciding whether to revive
+    passes `unknown=False` -- see the tests at the end of this file.
+    """
     from automations.icd_onboarding.eco_steps import _page_answers
     said = []
     assert _page_answers(None, "anywhere", said.append) is True
-    assert said == [], "a thing with no page is not evidence of death"
+    assert said, "the branch is no longer silent"
 
 
 def test_the_probe_never_raises():
@@ -588,3 +597,44 @@ def test_reviving_elsewhere_leaves_the_board_chrome_alone():
                     warm):
         OVA.revive_appstream("raf", log=lambda *a: None)
     assert ES._BOARD_CHROME_FRESH is True
+
+
+def test_a_page_it_cannot_ask_is_a_page_worth_replacing():
+    """`unknown=False` is for a caller deciding whether to open a fresh
+    session, and it is the hole that cost funnel 11280 its whole calendar on
+    Raf's box (2026-12-07).
+
+    The Retention row read fine, the walk died with TargetClosedError, and the
+    retry asked `_page_answers` -- which could not reach the page, answered
+    "fine" and SAID NOTHING, so the recovery never ran and 68 people kept the
+    week's Sunday as their Start.
+    """
+    from automations.icd_onboarding.eco_steps import _page_answers
+    said = []
+    assert _page_answers(None, "the training calendar", said.append,
+                         unknown=False) is False
+    assert said, "the branch that went quiet now says something"
+    assert any("no board page to ask" in s for s in said), said
+
+
+def test_instrumentation_still_assumes_fine_when_it_cannot_ask():
+    """The three call sites that only LOG must never be able to fail a step,
+    so the default is unchanged."""
+    from automations.icd_onboarding.eco_steps import _page_answers
+    said = []
+    assert _page_answers(None, "a hand-over", said.append) is True
+    assert said, "but it is no longer silent about it"
+
+
+def test_every_deciding_call_site_passes_unknown_false():
+    """Pinned on the source: a new revive point that forgets `unknown=False`
+    is a new silent "the page is fine" on a page nobody can ask."""
+    import inspect
+    import re
+    from automations.icd_onboarding import eco_steps as ES
+    src = inspect.getsource(ES)
+    # every `if [not] _page_answers(...)` -- the ones whose answer is a branch
+    for m in re.finditer(r"if (?:not )?_page_answers\((.*?)\):", src, re.S):
+        assert "unknown=False" in m.group(1), \
+            "a deciding call site without unknown=False: %s" % \
+            " ".join(m.group(1).split())[:120]
