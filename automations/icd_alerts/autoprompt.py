@@ -97,6 +97,14 @@ SYSTEMS = {
         "stamp": "apex-2fa-finish-autoprompt.txt",
         "name": "Apex 2FA option",
     },
+    # The weekly PNL goes to a sheet in the owner's own Google: he clicks
+    # Allow once (pnl_sheet, 2026-12-07). Offered only to pnl.PNL_SHEET_KEYS.
+    "pnl_google": {
+        "module": "automations.icd_alerts.pnl_sheet",
+        "args": ["--allow"],
+        "stamp": "pnl-google-autoprompt.txt",
+        "name": "PNL Google Sheet",
+    },
     "ownerville_password": {
         "module": "automations.icd_alerts.run",
         "args": ["--set-ownerville-login"],

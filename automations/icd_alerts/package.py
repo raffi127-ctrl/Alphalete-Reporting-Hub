@@ -194,6 +194,8 @@ AGENT_FILES = [
     "automations/icd_alerts/leader_in_calendar.py",
     # The owner's PNL, done on their own computer (Eve + Megan 2026-10-29).
     "automations/icd_alerts/pnl.py",
+    "automations/icd_alerts/pnl_week.py",
+    "automations/icd_alerts/pnl_sheet.py",
     # The PNL's Apex half: the owner's one sign-in window, and Carlos's
     # export shipped whole (stdlib at the top; its Google writes are never
     # called on an office Mac).

@@ -31,6 +31,11 @@ it cannot change anything in Apex.
 
     python -m automations.icd_alerts.pnl --check      # run the DD check now
     python -m automations.icd_alerts.pnl --apex       # run the Apex check now
+    python -m automations.icd_alerts.pnl --week       # write this week's PNL now
+
+STEP THREE IS THE SHEET (2026-12-07): every week, Thursday afternoon on,
+pnl_week does the arithmetic and pnl_sheet writes it to a Google Sheet in the
+OWNER's Google (one Allow, once). Offices in PNL_SHEET_KEYS.
 """
 from __future__ import annotations
 
@@ -66,6 +71,16 @@ APEX_HAND_SIGNIN_KEYS = frozenset({"jairo15"})
 # the owner (Jairo: planned 2026-11-25).
 APEX_FINISH_KEYS = frozenset({"jairo15"})
 FINISH_SIGN = "TwoFactorAuthentication"
+# Offices whose WEEKLY PNL is written to a Google Sheet in the owner's own
+# Google (pnl_week + pnl_sheet). Jairo first: the check against his
+# hand-made weeks matched (2026-12-04), and Raf said the owner's pay goes on
+# it (via Maud, 2026-12-07).
+PNL_SHEET_KEYS = frozenset({"jairo15"})
+# Payroll goes out on Thursday (Carlos's Loom): from Thursday afternoon to
+# Sunday, the newest finished Apex period is final.
+WEEK_DAYS = (3, 4, 5, 6)          # Mon=0: Thu, Fri, Sat, Sun
+WEEK_FIRST_HOUR_THU = 15
+WEEK_RETRY_MINUTES = 60
 MFA_ON_SIGN = "set up with mult"       # = apex_login.MFA_ON_SIGN
 
 TABLEAU = "https://us-east-1.online.tableau.com"
@@ -769,6 +784,28 @@ def apex_due(state: Dict, now: Optional[dt.datetime] = None) -> bool:
             ) >= APEX_RETRY_MINUTES * 60
 
 
+def _week_thursday(now: dt.datetime) -> str:
+    """This PNL week's Thursday (Thu-Sun belong to the same one)."""
+    return (now.date() - dt.timedelta(days=(now.weekday() - 3) % 7)).isoformat()
+
+
+def week_due(state: Dict, now: Optional[dt.datetime] = None) -> bool:
+    """The weekly sheet: once Apex works, Thu 15:00 to Sun, hourly until done."""
+    now = now or dt.datetime.now()
+    if not (HOURS[0] <= now.hour < HOURS[1]):
+        return False
+    if now.weekday() not in WEEK_DAYS:
+        return False
+    if now.weekday() == 3 and now.hour < WEEK_FIRST_HOUR_THU:
+        return False
+    if not state.get("apex_ok_v2"):
+        return False
+    if state.get("sheet_done_thu") == _week_thursday(now):
+        return False
+    return (time.time() - float(state.get("sheet_tried") or 0)
+            ) >= WEEK_RETRY_MINUTES * 60
+
+
 def _apex_login_saved() -> bool:
     from automations.icd_alerts import apex_login as L
     return bool(L.creds())
@@ -879,6 +916,62 @@ def run_apex_check(log=print) -> int:
     return filed
 
 
+def run_week(log=print, now: Optional[dt.datetime] = None) -> int:
+    """This week's PNL onto the owner's Google Sheet (pnl_week, pnl_sheet).
+    What reaches us: counts and the sheet's link -- never money."""
+    from automations.icd_alerts import relay as R
+    from automations.icd_alerts import pnl_week as W
+    from automations.icd_alerts import pnl_sheet as S
+
+    now = now or dt.datetime.now()
+    state = _load()
+    filed = 0
+    for rec in C.active_enrollments():
+        key = str(rec.get("office_key") or "").strip().lower()
+        if not (wanted(rec) and key in PNL_SHEET_KEYS):
+            continue
+        state["sheet_tried"] = time.time()
+        _save(state)
+        if not S.allowed():
+            from automations.icd_alerts import autoprompt as AU
+            shown = AU.offer("pnl_google", log=log)
+            line = ("PNL not written: no Google Allow yet (Allow window %s)"
+                    % ("opened" if shown else "not opened: nobody at the Mac"))
+        else:
+            line = _one_week(rec, W, S, state, now, log)
+        log("pnl: %s %s" % (key, line))
+        R.report_fault("pnl-week", "%s: %s" % (_owner_name(rec), line),
+                       office_key=key, log=log)
+        filed += 1
+    _save(state)
+    return filed
+
+
+def _one_week(rec, W, S, state, now, log) -> str:
+    status, path = read_apex(log=log)
+    if status != "ok":
+        return "PNL not written: Apex %s" % status
+    per, apex = W.apex_sections(path.read_text(encoding="utf-8-sig",
+                                               errors="replace"))
+    _, dd_line, _, weeks = read_dd(rec, log=log)
+    we = dd_week_for(per, weeks)
+    if we is None:
+        return "PNL not written: no DD week for Apex period %s (%s)" % (
+            "-".join(d.isoformat() for d in per) if per else "?", dd_line[:120])
+    w = W.build(we, per, weeks[we], apex, _owner_name(rec))
+    if not w.rows:
+        return "PNL not written: WE %s has nobody on it" % we.isoformat()
+    try:
+        url = S.write_week(_owner_name(rec), we, W.grid(w))
+    except S.NoAccess as e:
+        return "PNL not written: Google Allow lost (%s) -- will ask again" % e
+    except Exception as e:  # noqa: BLE001
+        return "PNL not written: %s: %s" % (type(e).__name__, str(e)[:160])
+    state["sheet_done_thu"] = _week_thursday(now)
+    state["sheet_we"] = we.isoformat()
+    return "%s; written %s" % (W.summary_line(w), url)
+
+
 def run_check(log=print) -> int:
     from automations.icd_alerts import relay as R
 
@@ -919,6 +1012,12 @@ def maybe_run(log=print) -> bool:
         _save(state)
         start_apex_check(log=log)
         return True
+    if any(wanted(r) and str(r.get("office_key") or "").strip().lower()
+           in PNL_SHEET_KEYS for r in C.active_enrollments()) and week_due(state):
+        state["sheet_tried"] = time.time()
+        _save(state)
+        start_apex_check(log=log, what="--week")
+        return True
     return False
 
 
@@ -932,8 +1031,9 @@ def maybe_run(log=print) -> bool:
 APEX_MAX_S = 600
 
 
-def start_apex_check(log=print) -> bool:
-    """Start `pnl --apex` detached, nothing on screen. The tick goes on."""
+def start_apex_check(log=print, what: str = "--apex") -> bool:
+    """Start `pnl --apex` (or `--week`) detached, nothing on screen. The tick
+    goes on."""
     import subprocess
     import sys
     from pathlib import Path
@@ -949,11 +1049,11 @@ def start_apex_check(log=print) -> bool:
     try:
         C.APP_DIR.mkdir(parents=True, exist_ok=True)
         out = open(C.APP_DIR / "pnl-apex.log", "a", encoding="utf-8")
-        out.write("\n[%s] apex check\n"
-                  % dt.datetime.now().isoformat(timespec="seconds"))
+        out.write("\n[%s] %s\n"
+                  % (dt.datetime.now().isoformat(timespec="seconds"), what))
         out.flush()
         subprocess.Popen([sys.executable, "-u", "-m",
-                          "automations.icd_alerts.pnl", "--apex"],
+                          "automations.icd_alerts.pnl", what],
                          stdout=out, stderr=subprocess.STDOUT, **kw)
     except Exception as e:  # noqa: BLE001 -- never lose a tick to this
         log("pnl: apex check could not start: %s" % type(e).__name__)
@@ -997,14 +1097,15 @@ def _stuck(log=print, exit=os._exit) -> None:
 
 
 def run_apex_check_limited(log=print, max_s: float = APEX_MAX_S,
-                           stuck=None) -> int:
-    """run_apex_check with a watchdog: past max_s, `stuck` ends the process."""
+                           stuck=None, job=None) -> int:
+    """run_apex_check (or `job`) with a watchdog: past max_s, `stuck` ends
+    the process."""
     import threading
     t = threading.Timer(max_s, stuck or (lambda: _stuck(log=log)))
     t.daemon = True
     t.start()
     try:
-        return run_apex_check(log=log)
+        return (job or run_apex_check)(log=log)
     finally:
         t.cancel()
 
@@ -1015,7 +1116,12 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true", help="run the DD check now")
     ap.add_argument("--apex", action="store_true",
                     help="run the Apex check now")
+    ap.add_argument("--week", action="store_true",
+                    help="write this week's PNL to the owner's Google Sheet now")
     a = ap.parse_args(argv)
+    if a.week:
+        print("filed %d week(s)" % run_apex_check_limited(job=run_week))
+        return 0
     if a.check:
         print("filed %d check(s)" % run_check())
         return 0
