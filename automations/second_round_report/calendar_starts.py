@@ -117,6 +117,14 @@ _HANDLER_JS = r"""() => {
     scan(document.querySelector('#calendar_4'), '#calendar_4');
     scan(document.querySelector("input[class*='howUpBob']"), 'radio');
   } catch (e) { out.push('error ' + e); }
+  try {
+    const c = typeof cal !== 'undefined' ? cal : null;
+    if (c) for (const k of Object.keys(c)) {
+      if (typeof c[k] !== 'function') continue;
+      const src = String(c[k]);
+      if (/ShowUpBob/i.test(k) || /saveShowUpBob/.test(src)) out.unshift('cal.' + k + ' = ' + src.slice(0, 3400));
+    }
+  } catch (e) { out.push('error ' + e); }
   for (const s of document.scripts) {
     const t = s.textContent || '';
     const i = t.search(/showUpBob/i);
@@ -262,7 +270,7 @@ def _open_day(page, token: str, day: dt.date, office: str) -> Dict:
     return got
 
 
-def run(day: dt.date, live: bool = False, log=print) -> int:
+def run(day: dt.date, live: bool = False, limit: Optional[int] = None, log=print) -> int:
     from automations.recruiting_report.fill import open_by_key, _retry
     from automations.second_round_report.appstream_people import CONTROL_SHEET, _session
     from automations.second_round_report import calendar_probe as CP
@@ -279,11 +287,15 @@ def run(day: dt.date, live: bool = False, log=print) -> int:
     stamp = dt.datetime.now().isoformat(timespec="seconds")
     plans: List[Dict[str, str]] = []
     marked = 0
+    sent = {"flag": ""}
 
     def on_request(req):
         try:
             if req.method == "POST" and not W._STATIC.search(req.url):
-                sink.add(cur["step"], "REQ", req.method, req.url[:300], (req.post_data or "")[:900], phones="c")
+                post = req.post_data or ""
+                if re.search(r"send(?:sms|email)=(?:true|1|yes)\b", post, re.I):
+                    sent["flag"] = "a save posted a send flag"
+                sink.add(cur["step"], "REQ", req.method, req.url[:300], post[:900], phones="c")
         except Exception:  # noqa: BLE001
             pass
 
@@ -355,6 +367,8 @@ def run(day: dt.date, live: bool = False, log=print) -> int:
                 page.on("request", on_request)
                 page.on("response", on_response)
                 for pl in todo:
+                    if limit is not None and marked >= limit:
+                        break
                     p = pl["person"]
                     cur["step"] = "row %s %s" % (p["rownum"], p["key"])
                     try:
@@ -375,6 +389,8 @@ def run(day: dt.date, live: bool = False, log=print) -> int:
                         page.locator("%s [data-start-row='%d'] input[type=radio]" % (SECTION, u["n"])).nth(r["k"]).click(no_wait_after=True)
                         page.wait_for_timeout(2000)
                         CA._no_send_prompt(page)
+                        if sent["flag"]:
+                            raise CA.AddStop(sent["flag"])
                         for d in CA._dialogs(page):
                             sink.add(cur["step"], "OPEN DIALOG", d)
                         if CA._dialogs(page):
