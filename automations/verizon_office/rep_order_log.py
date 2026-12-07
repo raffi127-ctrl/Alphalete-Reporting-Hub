@@ -73,14 +73,14 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "output" / "verizon_office" / "rep_order_log"
 # Approval Date beside Activation Date (Carlos 2026-12-06: "lets add an
 # approval date") -- it is what triggers Credico's pay.
-# Credico Paid: what Credico's own fee report paid on the line (base + kicker)
+# Actually Paid (Carlos 2026-12-06, was "Credico Paid"): what Credico's own fee report paid on the line (base + kicker)
 # and in which pay week -- the 'VZ Credico Lines' tab, Lucy 1's pull of the
 # ARC Commissions workbooks (Carlos 2026-12-06: "backtrack all of the prior
 # paid sales and see if they line up with the direct deposit that Nico got
 # through Arc"). Blank until Credico pays; the Total row sums it.
 COLUMNS = ("Order Date", "Activation Date", "Approval Date", "Customer Name", "Status", DEVICE_COL, "Plan", "Tier",
-           "Est. Revenue", "Credico Paid") + PAYOUT_COLS
-MONEY_COLS = ("Est. Revenue", "Credico Paid") + PAYOUT_COLS
+           "Est. Revenue", "Actually Paid") + PAYOUT_COLS
+MONEY_COLS = ("Est. Revenue", "Actually Paid") + PAYOUT_COLS
 ACT_DISC = "Activated (Disconnected)"
 PAID_STATUSES = ("Active", ACT_DISC)
 CAL_WEEKS = 5
@@ -252,7 +252,7 @@ def mark_paid(lines: List[dict], paid: Dict[Tuple[str, str], Tuple[float, str, b
     n = 0
     for l in lines:
         hit = paid.get((l["order"], re.sub(r"\D", "", l["line"])[-4:]))
-        l["Credico Paid"] = hit[0] if hit else ""
+        l["Actually Paid"] = hit[0] if hit else ""
         l["Paid Week"] = hit[1] if hit else ""
         if hit and hit[2]:
             l["autopay"] = True
@@ -403,7 +403,7 @@ def html_for(rep: str, lines: List[dict], today: dt.date, tier: int, why: str,
                 return _html.escape(_plan_cell(ln))
             if c == "Approval Date":
                 return _fmt_cell("Activation Date", ln.get(c))     # same m/d shape
-            if c == "Credico Paid":
+            if c == "Actually Paid":
                 return _fmt_cell("Est. Revenue", ln.get(c)) if ln.get(c) != "" else ""
             return _fmt_cell(c, ln.get(c))
         return "<tr>" + "".join('<td style="background:#%s;color:#%s">%s</td>' % (bg, fg, cell(c)) for c in COLUMNS) + "</tr>"
@@ -454,7 +454,7 @@ def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None
     for l in lines:                        # the rep's share of what came in
         if l.get("_paid_payout"):
             for pct, col in zip(PAYOUT_PCTS, PAYOUT_COLS):
-                l[col] = float(l["Credico Paid"]) * pct / 100.0
+                l[col] = float(l["Actually Paid"]) * pct / 100.0
     orders = weekly_orders(lines)
     log("[verizon] rep order log: %d line(s), office %s; Credico has paid %d of them" % (len(lines), why, n_paid))
     per: Dict[str, List[dict]] = collections.defaultdict(list)
@@ -503,7 +503,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         channel = client.conversations_open(users=users)["channel"]["id"]
         client.chat_postMessage(channel=channel, text=":clipboard: *Verizon rep order logs* — %s, one picture per rep (%d reps). "
                                 "Sale weeks Sun–Sat, paid the second Friday after once Credico approves the line; "
-                                "Credico Paid is what the fee report actually paid." % (today.strftime("%B %d"), len(shots)))
+                                "Actually Paid is what Credico's fee report paid on the line." % (today.strftime("%B %d"), len(shots)))
         for rep, png in sorted(shots.items()):
             client.files_upload_v2(channel=channel, file=str(png), filename=png.name,
                                    initial_comment="*%s*" % rep)
