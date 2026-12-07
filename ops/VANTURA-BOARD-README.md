@@ -2213,3 +2213,28 @@ Carlos: "why is nath coming accross red on the car rides" and "A7 and A8 are gre
 - **Root fix MADE 12/4 (Carlos: "1 yes"):** `resetOffList` now also clears `L13:L18` and `L38:L43`. Spilled cells have no content of their own, so this only removes typed leftovers and never touches the L12/L37 formulas. It runs from the 4am time trigger (HEAD code); it is in webapp version 21 too.
 - **History (Carlos asked "did this change?"):** yes. Until 11/4 the reset cleared the whole MARK OFF column. The 11/4 fix that put the Roll Call auto-off formula at L12/L37 cut the reset back to L6:L11 / L31:L36 so it would not wipe the formula, and that left the rows under the formula never clearing.
 - **Check it:** read Stations L5:L18 / L30:L43 with `userEnteredValue`. Only L12 and L37 should hold formulas, and typed names should only be in L6:L11 / L31:L36.
+
+## 2026-12-06 — Monday flip: Term? / No HC? flags on new rows + week counts right after the promotion (webapp version 22)
+
+**Carlos: "yes"** (to "NDS Sales Board on Mondays: new reps get the hidden terminated? check, and week counts go up by themselves").
+
+**What broke on Mon 11/30 (both fixed by hand that day):**
+- Head count 21 instead of 20: rows `_promoteWeekSurvivors` adds at the top copy the template only to AE, so AQ "Term?" and AR "No HC?" stayed BLANK, and a blank counts as 0 in the Teams box's `($AQ=0)` test. Brysen was T'd later in the week and stayed counted.
+- Field Status (col N) never moved up, so nobody went In Training -> Entry Level. ROOT CAUSE (found 12/6): the flip ran past Apps Script's 6-minute limit. `week_roll`'s poke logged `roll-call flip poke failed (ReadTimeout ... read timeout=300)` at 06:27 (Lucy 2 `vantura-week-roll-mon-2026-11-30-062715.log`), and `dailyFieldStatus()` was the LAST line of `rollCallNewWeek`, so it was cut off. The 9am/11am triggers only said "already on 12.6".
+
+**What changed (Code.gs + RollWeek.gs, pushed via the Apps Script API; webapp bumped to VERSION 22, 12/6 4:44pm, Carlos's Chrome, Execute as Carlos / Anyone, URL unchanged):**
+- `fillMissingThisWeekFormulas()` also runs the new `_fillFlagColsOn(board)` on every board. It fills BLANK cells only: Term? gets `=IF(COUNTIF($E<r>:$K<r>,"T")>0,1,0)`, and No HC? gets a donor row's R1C1 formula (so the "Not in Head Count" list range stays as it is, e.g. `$AT$13:$AT$19` today). Columns are found by their row-4 headers; a board without one is skipped (Verizon has Term? only). `fillMissingFlags()` = all boards.
+- `rollCallNewWeek`: `dailyFieldStatus()` now runs RIGHT AFTER `_promoteWeekSurvivors` (it was last). The "already on <week>" branch, which is what the 9am/11am Monday triggers hit after the poke, now also runs `fillMissingThisWeekFormulas()` + `dailyFieldStatus()` as a catch-up. Both only fill what is missing or stale.
+- `rollDailyNormalize` (6:45am daily) calls `fillMissingFlags()` right after `teamsBoxSync()`, so a rep added any other way (`vzMoveRow_`, a hand insert) gets the flags the next morning.
+- Payroll.gs and the manifest are unchanged from v21 (checked), so the Wednesday payroll refresh/sync path did not change.
+- Found while checking: the Verizon board had the same gap. On 12/6 rows 5-13 had a blank Term?, and row 9 (Terminated, T this week) was still counted. The Monday flip fills these.
+- There is no BOX Sales Board tab any more. `boardSheets()` skips it.
+
+**Tests:** JXA harness with mock sheets, 20 checks, all pass on the new code; it cannot run on the old code (no `_fillFlagColsOn`). Files `~/.config/recruiting-report/backups/vantura_flags_test_{head,tail}_2026-12-06.js`, run with the 4 `.gs` files in between (`cat head Code.gs Payroll.gs Verizon.gs RollWeek.gs tail > t.js; osascript -l JavaScript t.js`). Backups: `vantura_script_{before,after}_2026-12-06.json` in the same folder.
+
+**Verify on Monday 12/7 after the flip (~6:30):**
+- Lucy 2 `logtail vantura-week-roll-mon-2026-12-07 flip`. A ReadTimeout there is expected if the flip still runs past 5 minutes; the week counts no longer depend on the tail.
+- NDS board: N moved up one week for everyone. Promoted rows have AQ and AR formulas. Verizon rows 5-13 have AQ.
+- The Teams box head count leaves out anyone T'd.
+
+**Still open (not changed):** the flip as a whole still runs about 5-6 minutes. The steps after `rollDailyNormalize` get cut if it passes 6 minutes. `recolorCarNewStarts` / `recolorRepList` / `rollDailyNormalize` all have their own daily runs.
