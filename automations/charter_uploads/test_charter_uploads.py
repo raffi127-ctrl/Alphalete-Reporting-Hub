@@ -193,5 +193,32 @@ class EveryCopy(unittest.TestCase):
             [(3, 6), (8, 6)])
 
 
+class GreenRule(unittest.TestCase):
+    HDR = ["#", "Name", "Last Name", "Campaign", "Contact Added",
+           "BG Status", "ID Uploaded", "BG Report Uploaded", "UID Request"]
+
+    def values(self):
+        rows = [["12/7/2026"], self.HDR]
+        for i in range(4):
+            rows.append([str(i), f"A{i}", f"B{i}", "Spectrum", "FALSE",
+                         "Passed", "TRUE" if i % 2 else "FALSE", "FALSE",
+                         "RQ" if i == 1 else "FALSE"])
+        return rows
+
+    def test_checkbox_columns_by_content(self):
+        from automations.shared import obcl_green as G
+        # Contact Added, ID Uploaded, BG Report Uploaded; UID Request holds
+        # "RQ" text, so it is not a checkbox column.
+        self.assertEqual(G.checkbox_columns(self.values()), [5, 7, 8])
+        self.assertEqual(G.runs([5, 7, 8]), [(5, 5), (7, 8)])
+
+    def test_rule_is_relative_to_its_own_first_column(self):
+        from automations.shared import obcl_green as G
+        r = G.rule_for(9, 20, 33, 400)
+        self.assertEqual(r["booleanRule"]["condition"]["values"][0]
+                         ["userEnteredValue"], "=T1=TRUE")
+        self.assertEqual(G._is_ours(r), (20, 33))
+
+
 if __name__ == "__main__":
     unittest.main()

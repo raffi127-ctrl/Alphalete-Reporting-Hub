@@ -249,6 +249,23 @@ def _cohort_today(day: dt.date) -> bool:
                                                 last_label="Last Name"))
 
 
+def _green_rule(day: dt.date, *, live: bool, log=print) -> str:
+    """Once a day: this week's OBCL tab gets the ticked-box-is-green rule
+    (shared/obcl_green; Megan 12/7). The team builds each week's tab by hand,
+    so the rule is put back here rather than trusted to be copied over."""
+    st = load_state(day)
+    if st.get("green_rule_tab"):
+        return "checked today"
+    from automations.charter_uploads import obcl
+    from automations.shared import obcl_green
+    ws, values = obcl.open_week()
+    res = obcl_green.ensure(ws, values, dry_run=not live, log=log)
+    if live:
+        st["green_rule_tab"] = ws.title
+        save_state(day, st)
+    return res["status"]
+
+
 def watch(now: dt.datetime | None = None, *, live: bool, log=print) -> Dict:
     """The 15-minute tick (Lucy 1). Returns what it did, for the Hub.
 
@@ -264,6 +281,10 @@ def watch(now: dt.datetime | None = None, *, live: bool, log=print) -> Dict:
     if not (C.BG_FROM <= now.time() <= C.ID_CHECK_UNTIL):
         log("outside working hours -- nothing to do")
         return did
+    try:
+        did["obcl_green"] = _green_rule(day, live=live, log=log)
+    except Exception as e:                                  # noqa: BLE001
+        log(f"OBCL green rule: {type(e).__name__}: {str(e)[:160]}")
     try:
         got = bg_collect(day, log=log)
         did["bg_answers"] = len(got)
