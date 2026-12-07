@@ -122,5 +122,159 @@ class ThePageInSpanish(unittest.TestCase):
         self.assertIsNone(page.clicked)
 
 
+class _Clock:
+    """time.time / time.sleep for the module under test: sleeping moves it."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, s):
+        self.now += s
+
+
+class _Popup:
+    """Google's phone window: asks until `closes_at`, then is gone."""
+
+    def __init__(self, clock, closes_at, text="Check your phone\nGoogle sent a notification"):
+        self.clock, self.closes_at, self.text = clock, closes_at, text
+
+    def is_closed(self):
+        return self.clock.now >= self.closes_at
+
+    def inner_text(self, sel, timeout=0):
+        return self.text
+
+    def evaluate(self, *a):
+        return False
+
+
+class _Gmail:
+    """The Gmail page behind it: no notice box, nothing else to press."""
+
+    def evaluate(self, js, *a):
+        return ""
+
+    def click(self, *a, **k):
+        pass
+
+
+class _Ctx:
+    def __init__(self):
+        self.cb = None
+
+    def on(self, event, cb):
+        self.cb = cb
+
+
+class _Ask:
+    def message(self, body):
+        pass
+
+
+class DoneWaitsForTheTap(unittest.TestCase):
+    """Khalil 2026-12-04: Gmail closed the filter panel the moment Google's
+    phone window opened, Lucy took that for done, found no filter, and called
+    it ours -- three times, while the forward was being made."""
+
+    def _run(self, popup_closes_at, done=lambda: True, with_popup=True):
+        from unittest import mock
+        clock = _Clock()
+        ctx = _Ctx()
+        heard = []
+        start = clock.now
+        popup = _Popup(clock, start + popup_closes_at)
+
+        def press():
+            if with_popup:
+                ctx.cb(popup)
+        with mock.patch.object(GB, "time", clock), mock.patch.object(GB, "_banner", lambda *a: None), \
+                mock.patch.object(GB, "_show", lambda *a: None):
+            got = GB._through_google(ctx, _Gmail(), _Ask(), heard.append, press, done)
+        return got, clock.now - start, heard
+
+    def test_panel_gone_is_not_done_while_google_waits_on_the_phone(self):
+        got, took, heard = self._run(popup_closes_at=60)
+        self.assertIs(got, True)
+        self.assertGreaterEqual(took, 60)
+        self.assertTrue(any("waiting for the phone tap" in h for h in heard))
+
+    def test_never_tapped_is_the_owners_part_not_ours(self):
+        got, _, _ = self._run(popup_closes_at=GB.PHONE_MAX_S * 10)
+        self.assertEqual(got, GB.NO_TAP)
+
+    def test_no_google_window_done_at_once(self):
+        got, took, _ = self._run(popup_closes_at=0, with_popup=False)
+        self.assertIs(got, True)
+        self.assertLess(took, 5)
+
+    def test_a_window_past_the_phone_does_not_hold_it(self):
+        # "forward to alphaletereporting@...?" asks nothing of the phone.
+        from unittest import mock
+        clock = _Clock()
+        ctx = _Ctx()
+        popup = _Popup(clock, clock.now + 10 ** 6, text="Forward to alphaletereporting@gmail.com?")
+        with mock.patch.object(GB, "time", clock), mock.patch.object(GB, "_banner", lambda *a: None), \
+                mock.patch.object(GB, "_show", lambda *a: None):
+            got = GB._through_google(ctx, _Gmail(), _Ask(), lambda m: None,
+                                     lambda: ctx.cb(popup), lambda: True)
+        self.assertIs(got, True)
+
+
+class _FilterPage:
+    """Enough of Gmail's filter panel for _make_filter to reach Create."""
+
+    def __init__(self):
+        self.keyboard = self
+
+    def evaluate(self, js, *a):
+        if js == GB._OUR_OPTION:
+            return True
+        if js == GB._ITS_BOX:
+            return True
+        if js == GB._PANEL:
+            return "step2:1"
+        return None
+
+    def click(self, *a, **k):
+        pass
+
+    def press(self, *a):
+        pass
+
+    def goto(self, *a, **k):
+        pass
+
+
+class TheFilterIsLookedForTwice(unittest.TestCase):
+    """A filter saved just after the tap is missing from the open page's list."""
+
+    def _make(self, listed):
+        from unittest import mock
+        looks = iter(listed)
+        heard = []
+        with mock.patch.object(GB, "_filter_listed", lambda pg, a: next(looks)), \
+                mock.patch.object(GB, "_go", lambda *a: None), \
+                mock.patch.object(GB, "_reload", lambda *a: None), \
+                mock.patch.object(GB, "_banner", lambda *a: None), \
+                mock.patch.object(GB, "_through_google", lambda *a, **k: True), \
+                mock.patch.object(GB, "_wait_for",
+                                  lambda pg, js, arg=None, want=bool, **k: "step1" if want("step1") else "step2:1"), \
+                mock.patch.object(GB.time, "sleep", lambda s: None):
+            got = GB._make_filter(None, _FilterPage(), "owner@gmail.com", _Ask(), heard.append)
+        return got, heard
+
+    def test_found_from_a_fresh_gmail_is_made(self):
+        got, _ = self._make([False, False, True])
+        self.assertEqual(got, GB.MADE)
+
+    def test_never_listed_says_so_by_name(self):
+        got, heard = self._make([False, False, False])
+        self.assertEqual(got, GB.STUCK)
+        self.assertTrue(any("not in Gmail's filter list" in h for h in heard))
+
+
 if __name__ == "__main__":
     unittest.main()

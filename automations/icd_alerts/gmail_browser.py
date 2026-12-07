@@ -375,12 +375,23 @@ def _through_google(ctx, pg, ask, say, press, done):
     Proceed. Lucy presses every button; the owner only taps the phone (or
     types a password, if Google asks). True once done(); else NO_TAP when
     the owner was shown a number and nothing came of it (theirs, not ours),
-    STUCK otherwise (ours)."""
+    STUCK otherwise (ours).
+
+    DONE() IS NOT DONE WHILE GOOGLE IS STILL WAITING ON THE PHONE (Khalil,
+    2026-12-04). After "Create filter" Gmail shut its filter panel the moment
+    Google's phone window opened -- BEFORE the tap. done() (the panel gone)
+    said yes, Lucy read the filter list, found nothing, called it "gmail
+    looked different" and closed the window on the owner mid-tap. Three
+    tries, three "ours to fix" lines -- and the forward was working by 18:07
+    that day. So a Google window still asking for the phone holds done()
+    until Google closes it; never tapped, it is NO_TAP (the owner's part)."""
     popups = []
     ctx.on("page", lambda page: popups.append(page))
     press()
     told = set()
     first_phone = {}
+    asking = []          # Google windows whose last look asked for the phone
+    held = False
     end = time.time() + PHONE_MAX_S
     while time.time() < end:
         for pop in [w for w in popups if not w.is_closed()]:
@@ -395,6 +406,11 @@ def _through_google(ctx, pg, ask, say, press, done):
             # number: "tap Yes" only when no number has come for a while, or
             # the owner gets two boxes, "Yes" then "90" (Eve's test, 11/17).
             asks_phone = "phone" in low or "teléfono" in low
+            if asks_phone or number:
+                if pop not in asking:
+                    asking.append(pop)
+            elif pop in asking:
+                asking.remove(pop)
             if asks_phone:
                 first_phone.setdefault("at", time.time())
             no_number_yet = (not number and asks_phone and not told
@@ -422,7 +438,11 @@ def _through_google(ctx, pg, ask, say, press, done):
                 say("      gmail: pressed on in %r" % note[:60])
                 continue
             if done():
-                return True
+                if not [w for w in asking if not w.is_closed()]:
+                    return True
+                if not held:
+                    say("      gmail: waiting for the phone tap before checking")
+                    held = True
         except Exception:  # noqa: BLE001 -- Gmail redrawing
             pass
         time.sleep(2)
@@ -481,7 +501,15 @@ def _make_filter(ctx, pg, address: str, ask, say=print) -> str:
     time.sleep(3)
     if _filter_listed(pg, address):
         return MADE
-    return went if went is not True else STUCK
+    if went is not True:
+        return went
+    # A filter saved a moment after the tap is not in the open page's list
+    # yet: one more look, from a fresh Gmail, before calling it ours.
+    _reload(pg, address)
+    if _filter_listed(pg, address):
+        return MADE
+    say("      gmail: Create was pressed, but the filter is not in Gmail's filter list")
+    return STUCK
 
 
 def _session(address: str, ask, say, work, introduce: bool) -> str:
