@@ -331,6 +331,131 @@ def do_bob(page, p: Dict, today: dt.date) -> str:
     return "brought on board, start %s %s: %s" % (start, p["start_time"], _stage(page, p)["second"].get("action"))
 
 
+_DONEBY_JS = r"""(which) => {
+  const tr = document.querySelector("[data-add-row='" + which + "']");
+  if (!tr) return null;
+  const sel = tr.querySelector('select.done-by');
+  if (!sel) return {has: false};
+  return {has: true, id: sel.id, value: sel.value,
+          current: (sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '').replace(/\s+/g, ' ').trim(),
+          options: [...sel.options].map(o => ({v: o.value, t: (o.text || '').replace(/\s+/g, ' ').trim()}))};
+}"""
+
+
+def pick_leader(options: List[Dict[str, str]], want: str) -> Optional[str]:
+    """The option value for `want` in a Done By list: the ONE option whose text
+    is that name (case and spacing aside). None or two = no pick, never a guess."""
+    norm = lambda x: " ".join(str(x or "").lower().split())
+    hits = [o["v"] for o in options if norm(o.get("t")) == norm(want) and str(o.get("v")) not in ("", "0")]
+    return hits[0] if len(hits) == 1 else None
+
+
+def do_doneby(page, p: Dict, leader: str, which: str = "2") -> str:
+    """Set Done By on the person's row in the second ('2') or first ('1') calendar."""
+    st = _stage(page, p)
+    row = st["second"] if which == "2" else st["first"]
+    if row.get("n") != 1:
+        raise AddStop("%s row(s) for this person in calendar %s" % (row.get("n"), which))
+    d = page.evaluate(_DONEBY_JS, which)
+    if not d or not d.get("has"):
+        raise AddStop("the row has no Done By list (is Leader In Calendar on?)")
+    val = pick_leader(d.get("options") or [], leader)
+    if val is None:
+        raise AddStop("the Done By list does not offer exactly one %r (it offers %d name(s))"
+                      % (leader, max(0, len(d.get("options") or []) - 1)))
+    if str(d.get("value")) == str(val):
+        return "Done By already %s" % d.get("current")
+    page.locator("[data-add-row='%s'] select.done-by" % which).select_option(value=str(val))
+    page.wait_for_timeout(1500)
+    _no_send_prompt(page)
+
+    def saved():
+        _stage(page, p)                       # re-mark the row: the calendar may have redrawn it
+        now = page.evaluate(_DONEBY_JS, which)
+        return bool(now and now.get("has") and str(now.get("value")) == str(val))
+    _wait(page, saved, "Done By to read %s" % leader)
+    return "Done By set to %s" % leader
+
+
+def run_doneby(day: str, limit: Optional[int] = None, log=print) -> None:
+    """Fill Done By on the second-interview rows of `day` (YYYY-MM-DD) from the
+    tab's "Done By" column (M); the outcome goes in "Done By Status" (N)."""
+    from automations.recruiting_report.fill import open_by_key, _retry
+    from automations.second_round_report.appstream_people import CONTROL_SHEET, _session
+    from automations.second_round_report import calendar_probe as CP
+    d = dt.date.fromisoformat(day)
+    ws = open_by_key(CONTROL_SHEET).worksheet(TAB)
+    vals = _retry(lambda: ws.get("A1:N400"))
+    if not vals or [h.strip() for h in vals[0][:8]] != HEADER[:8]:
+        raise RuntimeError("the '%s' tab does not start with %s" % (TAB, HEADER[:8]))
+    people = clean_people(vals[1:])
+    for p, r in zip(people, [x for x in vals[1:] if any(str(c).strip() for c in (list(x) + [""] * 8)[:8])]):
+        r = list(r) + [""] * 14
+        p["leader"], p["leader_status"] = str(r[12]).strip(), str(r[13]).strip()
+    todo = [p for p in people if p["leader"] and p["leader_status"].lower() in ("", "retry")]
+    log("[doneby] %d row(s) on the tab, %d to fill for %s" % (len(people), len(todo), d))
+    sink = Sink(log)
+    cur = {"step": "start"}
+
+    def mark(p, text):
+        _retry(lambda: ws.update("N%d" % p["rownum"], [[text[:300]]], value_input_option="RAW"))
+        log("[doneby] row %s (%s): %s" % (p["rownum"], p["key"], text[:160]))
+
+    def on_request(req):
+        try:
+            if req.method == "POST" and not W._STATIC.search(req.url):
+                sink.add(cur["step"], "REQ", req.method, req.url[:300], (req.post_data or "")[:900], phones="c")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def on_response(resp):
+        try:
+            if resp.request.resource_type in ("xhr", "fetch") and resp.request.method == "POST" and not W._STATIC.search(resp.url):
+                sink.add(cur["step"], "ANSWER", str(resp.status), resp.url[:200], (resp.text() or "")[:300], phones="c")
+        except Exception:  # noqa: BLE001
+            pass
+
+    done = 0
+    try:
+        with _session(log) as app:
+            page = app.page
+            try:
+                page.set_default_timeout(W.STEP_TIMEOUT_MS)
+            except Exception:  # noqa: BLE001
+                pass
+            app.open_retention_details()
+            app.select_office(OFFICE)
+            if _office(page) != OFFICE:
+                raise AddStop("the page shows office %r, not %s" % (_office(page), OFFICE))
+            page.on("request", on_request)
+            page.on("response", on_response)
+            page.on("dialog", lambda dlg: dlg.dismiss())
+            for p in todo:
+                if limit is not None and done >= limit:
+                    break
+                cur["step"] = "row %s %s" % (p["rownum"], p["key"])
+                try:
+                    page.goto("%s?rqst=%s&p=102&cd=%s" % (BASE, app.token, d.strftime("%m-%d-%Y")), wait_until="domcontentloaded")
+                    _wait(page, lambda: page.evaluate("() => ['#calendar_1', '#calendar_2'].every(s => { const e = document.querySelector(s); "
+                                                      "return e && !!e.querySelector('table, .errorBox'); })"), "the calendar for %s" % d, 30000)
+                    page.wait_for_timeout(1500)
+                    if _office(page) != OFFICE:
+                        raise AddStop("the calendar is not office %s" % OFFICE)
+                    mark(p, do_doneby(page, p, p["leader"], "2"))
+                    done += 1
+                except Exception as e:  # noqa: BLE001 -- the first row that stops ends the run
+                    mark(p, "stopped: %s: %s" % (type(e).__name__, str(e)[:220]))
+                    sink.add(cur["step"], "STOP", "%s: %s" % (type(e).__name__, str(e)[:600]))
+                    break
+            page.wait_for_timeout(1200)
+    finally:
+        try:
+            CP.write_tab(sink.rows, log=log, tab=LOG_TAB)
+        except Exception as e:  # noqa: BLE001
+            log("[doneby] could not write the log tab: %s" % str(e)[:200])
+    log("[doneby] done: %d row(s) filled this run" % done)
+
+
 def run(limit: Optional[int] = None, log=print) -> None:
     from automations.recruiting_report.fill import open_by_key, _retry
     from automations.second_round_report.appstream_people import CONTROL_SHEET, _session

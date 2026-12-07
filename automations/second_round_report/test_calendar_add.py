@@ -63,6 +63,15 @@ def test_the_next_step_is_read_off_the_calendar():
                                                     "action": "Brought on Board (Dec 07) | Pause"}}) == "done"
 
 
+def test_done_by_is_the_one_matching_name_never_a_guess():
+    opts = [{"v": "0", "t": "None"}, {"v": "811", "t": "Nicolas  Murrugarra"}, {"v": "812", "t": "William Baltista"}]
+    assert A.pick_leader(opts, "nicolas murrugarra") == "811"
+    assert A.pick_leader(opts, "William Bautista") is None            # the list spells him Baltista: no near-miss pick
+    assert A.pick_leader(opts, "None") is None                        # "None" is never a leader
+    assert A.pick_leader(opts + [{"v": "900", "t": "Nicolas Murrugarra"}], "Nicolas Murrugarra") is None   # two of them
+    assert A.pick_leader([], "Nicolas Murrugarra") is None
+
+
 def test_slots_are_the_forms_half_hours():
     assert A.SLOTS[0] == "7:00 AM" and A.SLOTS[1] == "7:30 AM" and A.SLOTS[10] == "12:00 PM" and A.SLOTS[-1] == "7:30 PM"
     assert len(A.SLOTS) == 26 and len(set(A.SLOTS)) == 26

@@ -810,6 +810,9 @@ def main(argv=None) -> int:
                     help="put the people on the control sheet's 'AS Calendar Adds' tab on office 23536's calendar: "
                          "second round today, then brought on board with their start date (guards: calendar_add.py)")
     ap.add_argument("--add-limit", type=int, help="--calendar-add: stop after this many people")
+    ap.add_argument("--calendar-doneby", metavar="YYYY-MM-DD",
+                    help="fill Done By on that day's second-interview rows in office 23536 from the "
+                         "'AS Calendar Adds' tab's Done By column (--add-limit applies)")
     a = ap.parse_args(argv)
     if a.only_on and dt.date.today().isoformat() != a.only_on:
         _log("--only-on %s: today is %s -- nothing to do" % (a.only_on, dt.date.today()))
@@ -834,6 +837,10 @@ def main(argv=None) -> int:
     if a.text and chains and not a.force and not a.dm and all(sent.get("%s|%s" % (text_key, c)) for c in chains):
         # the retry timer after a good send: don't walk AppStream again for nothing
         _log("text %s already sent to %s -- nothing to do" % (text_key, ", ".join(chains)))
+        return 0
+    if a.calendar_doneby:
+        from automations.second_round_report import calendar_add as CA
+        CA.run_doneby(a.calendar_doneby, a.add_limit, log=_log)
         return 0
     if a.calendar_add:
         from automations.second_round_report import calendar_add as CA
