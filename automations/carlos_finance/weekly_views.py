@@ -187,6 +187,9 @@ def mine(d: Data):
 
     pr = lambda w, k: d.payroll.get(w, {}).get(k, 0.0)  # noqa: E731  Payroll (Apex), by the week it was paid
     out_lines = [("Owner pay (salary, Apex)", lambda w: -pr(w, "Owner gross")),
+                 # Carlos 12/6: owner draws go in Money Out, right under owner pay (not their own section)
+                 ("Owner draws through payroll (NPAs to you)", lambda w: -(pr(w, "Owner net-pay additions: DRAWS") + pr(w, "Owner net-pay additions: other"))),
+                 ("Owner draws straight from the bank", lambda w: d.bwv("Owner Draw / Withdrawal", w)),
                  ("Admin pay (Apex)", lambda w: -pr(w, "Office Admins gross")),
                  ("Admin & rep bonuses (NPAs)", lambda w: -(pr(w, "Admin net-pay additions") + pr(w, "Rep net-pay additions")) + pr(w, "Net pay deductions")),
                  ("Payroll taxes & fees", lambda w: d.bwv("Payroll taxes / fees", w)),
@@ -211,13 +214,6 @@ def mine(d: Data):
     add("TOTAL MONEY OUT", tout, "tot_out")
     net = [a + b for a, b in zip(tin, tout)]
     add("NET (money in − money out)", net, "net")
-    # Carlos 12/6: owner draws are their own thing — after the business net, not an expense
-    draw_pay = [-(pr(w, "Owner net-pay additions: DRAWS") + pr(w, "Owner net-pay additions: other")) for w in weeks]
-    draw_bank = [d.bwv("Owner Draw / Withdrawal", w) for w in weeks]
-    add("OWNER DRAWS", [""] * len(weeks), "sec_draw")
-    add("Owner draws through payroll (NPAs to you)", draw_pay, "draw")
-    add("Owner draws straight from the bank", draw_bank, "draw")
-    add("LEFT AFTER OWNER DRAWS", [a + b + c for a, b, c in zip(net, draw_pay, draw_bank)], "net")
     add("BALANCES (end of week)", [""] * len(weeks), "sec_bal")
     bank = [d.bwv("TOTAL CASH", w) - d.bwv("Business Security (SCI)", w) for w in weeks]
     sec = [d.bwv("Business Security (SCI)", w) for w in weeks]
