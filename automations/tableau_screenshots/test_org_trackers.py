@@ -223,6 +223,15 @@ class GateFollowsTheSubscriptionTest(unittest.TestCase):
         gate — domin8 really does receive Order Tiered Bonus."""
         self.assertIn("order_tiered_bonus", self._gated(["domin8"]))
 
+    def test_order_tiered_bonus_is_gated_on_the_workbook_it_lives_in(self):
+        """Its view moved to the NDS workbook on 2026-11-02 (pages.py), but the
+        gate kept asking the B2B one until 2026-12-07."""
+        from automations.tableau_screenshots import freshness as fr
+        self.assertIn("NDS-SNRES-ATT-OOFWorkbook",
+                      self._pg.by_id("order_tiered_bonus")["url"])
+        self.assertEqual(fr.extract_for_board("order_tiered_bonus"),
+                         "tableau:tracker_nds")
+
     def test_alisei_is_still_a_three_board_office(self):
         """If this changes, the run above should be re-read before its numbers
         are quoted at anyone."""

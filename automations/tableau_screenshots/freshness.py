@@ -163,7 +163,12 @@ EXTRACTS = {
             "same_day_avg_frac": 0.85,
         },
         "fallback_hhmm": DEFAULT_FALLBACK_HHMM,
-        "boards": ["nds"],
+        # order_tiered_bonus rides here since 2026-11-02, when its view moved
+        # from the B2B workbook (AtefExp) to this one (AtefTieredBonus, see
+        # pages.py). It stayed listed under tracker_b2b until 2026-12-07, so a
+        # late NDS load could never hold it -- the gate was asking the wrong
+        # workbook.
+        "boards": ["nds", "order_tiered_bonus"],
     },
     # Same treatment, against the B2B pager we photograph.
     "tableau:tracker_b2b": {
@@ -178,7 +183,7 @@ EXTRACTS = {
         },
         "fallback_hhmm": DEFAULT_FALLBACK_HHMM,
         "boards": ["b2b_att_country", "b2b_att_country_cru",
-                   "b2b_d2d_consolidated", "order_tiered_bonus"],
+                   "b2b_d2d_consolidated"],
     },
     # The one board that DOESN'T need a sale-date proxy: this workbook publishes
     # its own refresh status on a "Last Update" sheet, e.g.
