@@ -81,12 +81,34 @@ def open_workbook(page, q: str, settle_ms: int = 12_000) -> List[str]:
     if not wb:
         return ["(no workbook link on the search page)"]
     page.goto(wb if "/views" in wb else wb.rstrip("/") + "/views", wait_until="domcontentloaded")
+    try:                                   # the view cards render after the shell
+        page.wait_for_selector("a[href*='/views/']", timeout=45_000)
+    except Exception:  # noqa: BLE001
+        pass
     page.wait_for_timeout(settle_ms)
     print("workbook: %s | title: %s" % (page.url[:140], page.title()[:80]))
     out = ["workbook -> " + wb]
     for t, h in _links(page):
         if "/views/" in h and h not in out:
             out.append("%s -> %s" % (t[:60], h))
+    if len(out) == 1:
+        # plan B: Tableau's own listing behind the page (vizportal getViews),
+        # with the page's XSRF cookie -- the cards did not render as links
+        wb_id = wb.rstrip("/").split("/workbooks/")[-1].split("/")[0]
+        try:
+            data = page.evaluate("""async (wbId) => {
+                const xsrf = (document.cookie.match(/XSRF-TOKEN=([^;]+)/) || [])[1] || '';
+                const r = await fetch('/vizportal/api/web/v1/getViews', {method: 'POST',
+                    headers: {'content-type': 'application/json', 'X-XSRF-TOKEN': xsrf},
+                    body: JSON.stringify({method: 'getViews', params: {
+                        filter: {operator: 'and', clauses: [{operator: 'eq', field: 'workbookId', value: wbId}]},
+                        order: [{field: 'name', ascending: true}], page: {startIndex: 0, maxItems: 200}}})});
+                return await r.json();
+            }""", wb_id)
+            for v in (data.get("result") or {}).get("views") or []:
+                out.append("%s -> %s/views/%s" % (v.get("name", "")[:60], SITE, v.get("path", "")))
+        except Exception as e:  # noqa: BLE001
+            out.append("getViews failed: %s" % str(e)[:120])
     return out
 
 
