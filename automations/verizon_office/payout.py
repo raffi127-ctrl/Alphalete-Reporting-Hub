@@ -183,15 +183,15 @@ td.money{{color:{RED_DARK};font-weight:800;font-size:14.5px}} tr.bonus td{{backg
 .status{{margin:22px auto 0;width:1040px;text-align:left;border:2px solid {RED};border-radius:8px;padding:12px 18px;background:#fff7f7;font-size:12.5px}}
 .status b{{color:{RED_DARK}}} .status ul{{margin:6px 0 0;padding-left:18px}} .status li{{margin:4px 0}}
 .status li.now{{font-weight:800}} .foot{{font-size:11px;color:#777;margin:14px auto 0;max-width:1000px}}
-/* the churn box sits just under the red band, on the right (Carlos 2026-12-06: "bring it down right below the red") */
-.churnrow{{display:flex;justify-content:flex-end;padding:10px 14px 0}}
-.churnbox{{background:#fff;color:{INK};border:2px solid {RED};border-radius:8px;padding:6px 10px 6px;text-align:center}}
+/* the churn box hangs just under the red band on the right, floating -- it never moves the tables in the
+   middle (Carlos 2026-12-06: "bring it down right below the red" / "but dont change the main box in the middle") */
+.top{{position:relative}}
+.churnbox{{position:absolute;right:14px;top:100%;margin-top:10px;background:#fff;color:{INK};border:2px solid {RED};border-radius:8px;padding:6px 10px 6px;text-align:center}}
 .churnbox .cb-t{{font-size:11px;font-weight:800;color:{RED_DARK};letter-spacing:.04em;text-transform:uppercase;margin-bottom:3px}}
 .churnbox table{{margin:0}} .churnbox th{{font-size:10.5px;padding:3px 8px}} .churnbox td{{font-size:12px;padding:3px 8px;font-weight:600}}
 .churnbox td.l{{text-align:left}} .churnbox td.m{{color:{RED_DARK};font-weight:800}} .churnbox .cb-n{{font-size:10px;color:#666;margin-top:3px}}
 </style></head><body><div id="card">
-<div class="top"><h1>{html.escape(TITLE)}</h1><div class="lead">{html.escape(LEAD)}</div></div>
-<div class="churnrow">{churn_box_html(today)}</div>
+<div class="top"><h1>{html.escape(TITLE)}</h1><div class="lead">{html.escape(LEAD)}</div>{churn_box_html(today)}</div>
 {''.join(parts)}
 </div></body></html>"""
 
