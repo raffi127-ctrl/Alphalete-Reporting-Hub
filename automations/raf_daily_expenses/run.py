@@ -8,6 +8,13 @@ Maud 2026-12-04 (2nd Loom, replaces the first per-day matrix; mock = 'Sheet12'):
         that doesn't match its category only means someone used the wrong card.
   RIGHT (M:U) one box per week (WE = Sunday), newest on top: each category's Total + Monday..
         Sunday, all SUMIFS formulas over the list, so a category changed by hand moves the money.
+  SECURITY LEDGER (Maud 2026-12-07): Raf's Business Security ledger from Tableau (NETSUITE SECURITY
+  LEDGER SFDC) is listed too, card ending 'SEC': security transfers / burns to owners =
+  'Money sent to owners from Security'; owners paid from Raf's own accounts (Tiller) = 'Money Sent
+  to owners Not Security'. Overrides, bonuses, profit sharing and security payments to the bank are
+  not expenses and are left off. Needs Raf's Tableau login (Lucy 1/3/4); if the pull fails the run
+  goes on without it and picks the lines up next time.
+  UNSORTED rows are colored (conditional format) until someone picks a category.
   Left out: ARS account 3966, Airbnb account 3227 (money sent INTO 3966 from other accounts
   stays), card payments, transfers between Raf's own accounts, money coming in.
 
@@ -19,7 +26,7 @@ category. Private data stays in the Sheet, never in this public repo.
 
 Lucy 4: LaunchAgent com.alphalete.raf-daily-expenses, 5:00 PM + 9:00 PM CT, `--if-new`.
 
-    python -m automations.raf_daily_expenses.run [--if-new] [--since YYYY-MM-DD] [--dry-run] [--reset]
+    python -m automations.raf_daily_expenses.run [--if-new] [--since YYYY-MM-DD] [--dry-run] [--reset] [--no-ledger]
 """
 from __future__ import annotations
 
@@ -130,6 +137,66 @@ def pull_tiller(gc):
     return rows, newest
 
 
+LEDGER_VIEW = 'https://us-east-1.online.tableau.com/#/site/sci/views/OverridesICDView/NETSUITESECURITYLEDGERSFDC'
+LEDGER_OWNER = 'rafael hidalgo'
+SEC_CARD, SEC_TITLE = 'SEC', 'Business Security (ledger)'
+
+
+def pull_ledger(since):
+    """Raf's Business Security ledger (Tableau, NETSUITE SECURITY LEDGER SFDC -> Transaction Details).
+    Maud 2026-12-07: money sent to owners FROM SECURITY = 'Money sent to owners from Security'; money
+    from Raf's own accounts (Tiller) = 'Money Sent to owners Not Security'. Needs a box whose Tableau
+    login is Raf's (Lucy 1/3/4 = rhidalgo). Returns list of dicts, or None if the pull failed."""
+    import os, tempfile
+    from pathlib import Path
+    try:
+        from automations.shared.tableau_patchright import download_crosstab_patchright
+        from automations.override_bulletin.pulls import read_crosstab
+        from automations.carlos_security_ledger.run import money
+        det = Path(tempfile.mkdtemp()) / 'Transaction_Details.csv'
+        os.environ['ALPHALETE_SKIP_FRESHNESS'] = '1'   # one ICD's slice: its newest date is his last line, not the feed's
+        try:
+            download_crosstab_patchright(LEDGER_VIEW, 'Transaction Details', det, verbose=False)
+        finally:
+            os.environ.pop('ALPHALETE_SKIP_FRESHNESS', None)
+        rows = read_crosstab(det)
+    except Exception as e:  # noqa: BLE001
+        print(f'LEDGER: Tableau pull failed, ledger lines skipped this run: {str(e)[:200]}')
+        return None
+    ix = {h: i for i, h in enumerate(rows[0])}
+    out = []
+    for r in rows[1:]:
+        if LEDGER_OWNER not in str(r[ix['ICD Owner Name and OFFICE NAME']]).lower() or r[ix['Date']] == 'Total': continue
+        d = dt.datetime.strptime(r[ix['Date']], '%m/%d/%Y').date()
+        if d < since: continue
+        expl = re.sub(r'\s+', ' ', str(r[ix['NS_Explanation__c']])).strip()
+        amt = money(r[ix['Transaction Amount']])
+        out.append(dict(date=d, expl=expl, amt=amt,
+                        tid=f"ledger|{r[ix['NS_Document_Number__c']]}|{d.isoformat()}|{amt:.2f}|{pkey(expl)[:40]}"))
+    return out
+
+
+def ledger_name(expl):
+    """'Security Transfer From Rafael Hidalgo (...) to X (Co)' -> 'Security Transfer to X (Co)'."""
+    m = re.match(r'Security Transfer From (.+?) to (.+)$', expl, re.I)
+    if m:
+        if LEDGER_OWNER in m.group(1).lower(): return f'Security Transfer to {m.group(2).strip()}'
+        if LEDGER_OWNER in m.group(2).lower(): return f'Security Transfer from {m.group(1).strip()} (money back)'
+    return expl
+
+
+def ledger_category(expl, amt):
+    """Which ledger lines are spending, and where they go. None = not an expense (overrides, bonuses,
+    profit sharing, security payments to the bank, other credits)."""
+    e = expl.lower()
+    if 'wire fee' in e or 'ach fee' in e or e.endswith(' fee'): return PAY_CAT
+    if 'override' in e or 'profit sharing' in e or 'security payment' in e or 'sec draw' in e or 'credico' in e: return None
+    if 'r&r' in e or 'cancun' in e: return PROMO
+    if 'security transfer' in e or 'burn' in e or 'balance transfe' in e: return OWN_SEC   # out = spend, back in = minus
+    if amt < 0: return UNS
+    return None
+
+
 def category(x):
     sec = x['cat'].upper()
     if x['desc'] == 'SCI DD' or sec in DROP: return None
@@ -196,15 +263,27 @@ def week_boxes(weeks):
             r = first + i
             dcells = [f'=SUMIFS({D},{E},$M{r},{F},DATE({d.year},{d.month},{d.day}))' for d in days]
             out.append([cat, f'=SUM(O{r}:U{r})'] + dcells)
-        r = first + len(CATS)                                 # anything typed into Category that isn't listed
-        out.append(['Other (category typed by hand)', f'=SUM(O{r}:U{r})'] +
-                   [f'=ROUND(SUMIFS({D},{F},DATE({d.year},{d.month},{d.day}))-SUM({col(BOX + 2 + i)}{first}:{col(BOX + 2 + i)}{r - 1}),2)'
-                    for i, d in enumerate(days)])
-        r += 1
+        r = first + len(CATS)
         out.append(['Total for the Day / Weekly', f'=SUM(O{r}:U{r})'] +
                    [f'=SUMIFS({D},{F},DATE({d.year},{d.month},{d.day}))' for d in days]); sty.append(('total', r))
         out.append([''] * 9)
     return out, sty
+
+
+def shade_days(sh, ws):
+    """Maud 2026-12-07: one day light gray, the next white, so each day stands apart (list is newest
+    first, sorted by Date). Unsorted rows keep their own color (conditional format wins)."""
+    f = ws.get('F2:F5000', value_render_option='UNFORMATTED_VALUE')
+    req, start, band, prev = [], 1, 0, None
+    vals = [r[0] if r else None for r in f] + ['__end__']
+    for i, v in enumerate(vals, start=1):
+        if v != prev and prev is not None:
+            bg = {'red': .93, 'green': .93, 'blue': .93} if band else {'red': 1, 'green': 1, 'blue': 1}
+            req.append({'repeatCell': {'range': {'sheetId': ws.id, 'startRowIndex': start, 'endRowIndex': i, 'startColumnIndex': 0, 'endColumnIndex': 8},
+                                       'cell': {'userEnteredFormat': {'backgroundColor': bg}}, 'fields': 'userEnteredFormat.backgroundColor'}})
+            band ^= 1; start = i
+        if v != prev: prev = v
+    if req: sh.batch_update({'requests': req})
 
 
 def main(argv=None):
@@ -240,6 +319,17 @@ def main(argv=None):
         d = dt.date.fromisoformat(x['date'])
         new.append([CARDS[card][1], card, m, round(-x['amt'], 2), cat, to_serial(d), '', '', x['tid'], auto, mk])
         if cat == UNS: uns.append((x['date'], card, m, -x['amt']))
+    ledger = None if '--no-ledger' in a else pull_ledger(since)
+    print('ledger: skipped' if '--no-ledger' in a else 'ledger: PULL FAILED' if ledger is None else f'ledger: {len(ledger)} line(s) since {since}')
+    for L in ledger or []:
+        if L['tid'] in have: continue
+        cat = ledger_category(L['expl'], L['amt'])
+        if not cat: continue
+        mk = f'{SEC_CARD}|{pkey(ledger_name(L["expl"]))}'
+        auto = cat
+        cat = teach.get(mk) or cat
+        new.append([SEC_TITLE, SEC_CARD, ledger_name(L['expl'])[:120], round(-L['amt'], 2), cat, to_serial(L['date']), '', '', L['tid'], auto, mk])
+        if cat == UNS: uns.append((L['date'].isoformat(), SEC_CARD, ledger_name(L['expl']), -L['amt']))
     allrows = (rows or []) + new
     dates = [serial_date(r[5]) for r in allrows if isinstance(r[5], (int, float))]
     first = min(dates + [since]); lastd = max(dates + [last])
@@ -275,6 +365,9 @@ def main(argv=None):
            fmt(rc(1, 5000, 3, 4), {'numberFormat': {'type': 'CURRENCY', 'pattern': '$#,##0.00;[Red]-$#,##0.00'}}, 'numberFormat'),
            fmt(rc(1, 5000, 5, 6), {'numberFormat': {'type': 'DATE', 'pattern': 'mm/dd/yy'}, 'horizontalAlignment': 'CENTER'}, 'numberFormat,horizontalAlignment'),
            fmt(rc(1, 5000, 1, 2), {'horizontalAlignment': 'CENTER'}, 'horizontalAlignment'),
+           {'addConditionalFormatRule': {'index': 0, 'rule': {'ranges': [rc(1, 5000, 0, 8)], 'booleanRule': {
+               'condition': {'type': 'CUSTOM_FORMULA', 'values': [{'userEnteredValue': f'=$E2="{UNS}"'}]},
+               'format': {'backgroundColor': rgb(1, .8, .6), 'textFormat': {'bold': True}}}}}},
            {'setDataValidation': {'range': rc(1, 5000, 4, 5), 'rule': {
                'condition': {'type': 'ONE_OF_LIST', 'values': [{'userEnteredValue': c} for c in CATS]},
                'showCustomUi': True, 'strict': False}}},
@@ -294,7 +387,11 @@ def main(argv=None):
                            'backgroundColor,textFormat,horizontalAlignment'))
         else:
             req.append(fmt(rc(r - 1, r, BOX, BOX + 9), {'backgroundColor': rgb(1, .85, .4), 'textFormat': {'bold': True}}, 'backgroundColor,textFormat'))
+    meta = sh.fetch_sheet_metadata({'fields': 'sheets(properties.sheetId,conditionalFormats)'})
+    n_cf = len(next(x for x in meta['sheets'] if x['properties']['sheetId'] == gid).get('conditionalFormats', []))
+    req = [{'deleteConditionalFormatRule': {'sheetId': gid, 'index': 0}} for _ in range(n_cf)] + req   # one rule, not one per run
     sh.batch_update({'requests': req})
+    shade_days(sh, ws)
     mem['stamp'] = newest; mem['tids'] |= {r[8] for r in allrows if r[8]}; mem_write(sh, mem)
     if uns:
         print(f'UNSORTED: {len(uns)} row(s) with Category "{UNS}" — ask Maud where they go')
