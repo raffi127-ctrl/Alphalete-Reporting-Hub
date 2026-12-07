@@ -37,6 +37,7 @@ When you confirm a new ID, add it here in the same commit.
 | Elena Camargo | | U0B1G4T0MUN | |
 | Eveliz Wright | Eveliz's Local Office | U048WU3EUFJ | |
 | Nico (Nicolas) Murrugarra | Verizon office (ECO key `nicolas`, #alphalete-gp-sales) | U047D64M0RW | nicolasmurrugarra0413@gmail.com. Only "Nico Murrugarra" in the workspace; confirmed by Carlos 2026-12-02. Jennifer Murrugarra U046G07LM0Q is a different person |
+| Taylor Miller | Verizon office (Nico's), gets the daily rep order log PDF + comp grid with Carlos and Nico | U09PTHQJ481 | taylormkmiller7@gmail.com. Carlos 2026-12-06: "Lets actually said to taylor nico and i" |
 | Hasan Salame | Ascend Elite Marketing (AppStream 24337 + Raf funnel 24279), Waco TX | U09DS6TJETF | hsalame1124@gmail.com. ⚠ look-alike U07FLTR1FR9 is Hasani Lynch (different owner). Added 2026-11-19 |
 | Jairo Ruiz | Profits (ECO `jairo15`) | U0BVCKR63CK | ⚠ Eve 10/29: the right one (jairoruizpmg@gmail.com). Look-alike U04Q6T14M34 "JAIRO RUIZ" (ruizjairo389@gmail.com) is NOT him for tags |
 | Kash (Akashdeep) Rai | Kash's Local Office (ECO `kash`) | U046XBPN0G2 | |
