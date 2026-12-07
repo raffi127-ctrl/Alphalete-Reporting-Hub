@@ -196,7 +196,8 @@ def kind_of(body: str) -> str:
     return bucket_of(b)
 
 
-def run_all(since: dt.date, *, mark_unread: bool = False, log=print) -> int:
+def run_all(since: dt.date, *, mark_unread: bool = False, only: List[str] = (),
+            log=print) -> int:
     """Every text on Taylor's line since `since`.
 
     Who said what is decided by the SENDER (from.phoneNumber), not by
@@ -333,10 +334,19 @@ def run_all(since: dt.date, *, mark_unread: bool = False, log=print) -> int:
                                        (m.get("subject") or "").replace("\n", " ⏎ ")[:200]))
 
     flipped = failed = 0
+    targets = real
+    if only:
+        # Carlos 2026-12-06: flip just the named customers' unanswered texts
+        # (thanks-only tails included -- he picked these people by hand).
+        targets = [u for u in unanswered if name_matches(_base(names.get(u[1], "")), only)]
+        found = {w for w in only for u in targets if name_matches(_base(names.get(u[1], "")), [w])}
+        for w in only:
+            if w not in found:
+                lines.append("  (no unanswered thread for %s)" % w.replace("_", " "))
     if mark_unread:
         lines.append("")
         lines.append("=== MARK UNREAD ===")
-        for _, n, tail, _soft in real:
+        for _, n, tail, _soft in targets:
             for m in tail:
                 if m.get("readStatus") == "Unread":
                     continue
@@ -375,6 +385,13 @@ def _when(m: dict) -> str:
             return raw
     return (t.replace(tzinfo=dt.timezone.utc).astimezone()
             .strftime("%Y-%m-%d %H:%M"))
+
+
+def name_matches(name: str, wanted: List[str]) -> bool:
+    """'Pat_Example' style words (underscores = spaces, so a queue row can
+    carry them): every word must appear in the contact name."""
+    low = name.lower()
+    return any(all(p in low for p in w.lower().replace("_", " ").split()) for w in wanted if w.strip())
 
 
 def _base(name: str) -> str:
@@ -746,6 +763,9 @@ def main(argv=None) -> int:
     ap.add_argument("--mark-unread", action="store_true",
                     help="with --all: flip every unanswered customer text back "
                          "to Unread in RingCentral (Carlos 2026-11-09)")
+    ap.add_argument("--only", default="", metavar="First_Last,First_Last",
+                    help="with --all --mark-unread: flip only these customers "
+                         "(comma-separated, underscores for spaces)")
     ap.add_argument("--replies-after", default=None, metavar="YYYY-MM-DD HH:MM",
                     help="every customer who texted after this local time, and whether "
                          "we texted or called them back")
@@ -763,7 +783,8 @@ def main(argv=None) -> int:
     since = (dt.date.fromisoformat(args.since) if args.since
              else dt.date.today() - dt.timedelta(days=30))
     if args.all:
-        return run_all(since, mark_unread=args.mark_unread)
+        return run_all(since, mark_unread=args.mark_unread,
+                       only=[w for w in args.only.split(",") if w.strip()])
     if not args.customer:
         print("✗ give --customer WORD... or --all")
         return 2
