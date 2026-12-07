@@ -813,6 +813,10 @@ def main(argv=None) -> int:
     ap.add_argument("--calendar-doneby", metavar="YYYY-MM-DD",
                     help="fill Done By on that day's second-interview rows in office 23536 from the "
                          "'AS Calendar Adds' tab's Done By column (--add-limit applies)")
+    ap.add_argument("--starts-showed", metavar="YYYY-MM-DD",
+                    help="first day of training: copy Show Up = Yes from office 11580's calendar to the same "
+                         "starters on office 23536's (calendar_starts.py). Plan only unless --starts-live; never ticks No")
+    ap.add_argument("--starts-live", action="store_true", help="--starts-showed: tick the Yes ones in office 23536")
     ap.add_argument("--verizon-nightly", action="store_true",
                     help="the evening pass: the Verizon team's second rounds of the day in office 11580, planned "
                          "for Nicolas's calendar -> the control sheet's 'AS Nightly Plan' tab. Plan only "
@@ -851,6 +855,9 @@ def main(argv=None) -> int:
         if a.nightly_live and night != dt.date.today():
             ap.error("--nightly-live enters people today only; drop --nightly-day")
         return VN.run(night, live=a.nightly_live, log=_log)
+    if a.starts_showed:
+        from automations.second_round_report import calendar_starts as CS
+        return CS.run(dt.date.fromisoformat(a.starts_showed), live=a.starts_live, log=_log)
     if a.calendar_doneby:
         from automations.second_round_report import calendar_add as CA
         CA.run_doneby(a.calendar_doneby, a.add_limit, log=_log)

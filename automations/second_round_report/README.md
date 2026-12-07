@@ -9,6 +9,7 @@
 | `--calendar-walk "step ;; step"` | `calendar_walk.py` | Scripted steps in office 23536 only, every request logged. Built for the dummy applicant; also used to read pages that load in pieces | AS Calendar Walk |
 | `--calendar-add [--add-limit N]` | `calendar_add.py` | Puts the people on the 'AS Calendar Adds' tab on office 23536's calendar: second round today, then brought on board with their start date | AS Calendar Adds (status), AS Calendar Add Log |
 | `--verizon-nightly [--nightly-day D] [--nightly-live]` | `verizon_nightly.py` | The evening pass. Reads the day's second rounds in office 11580 and plans the Verizon team's for office 23536. PLAN ONLY unless `--nightly-live`, which hands the plan to `--calendar-add` and `--calendar-doneby` | AS Nightly Plan (and AS Calendar Adds when live) |
+| `--starts-showed D [--starts-live]` | `calendar_starts.py` | First day of training. Reads who office 11580's calendar marks as showed (read only there) and ticks Yes for the same starters in office 23536. PLAN ONLY unless `--starts-live`. Never ticks No | AS Starts Showed, AS Starts Log |
 | `--calendar-doneby YYYY-MM-DD` | `calendar_add.py` | Fills Done By on that day's second-interview rows in office 23536 from the tab's "Done By" column: the one option whose text is that name, never a near miss | AS Calendar Adds (column N), AS Calendar Add Log |
 
 ## Why the calendar tools exist (Carlos, 2026-12-06)
