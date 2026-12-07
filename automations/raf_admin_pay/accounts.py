@@ -34,7 +34,16 @@ CONF = Path.home() / ".config" / "recruiting-report"
 ACCOUNTS = {
     "admins": {"corp": 111359, "name": "Alphalete Marketing Inc. (Admins)"},
     "os": {"corp": 111631, "name": "Alphalete Marketing Inc. (OS)"},
+    # Maud 2026-12-07: "add Rafael Hidalgo (owner) from the rafael@alphaleteadmins account"
+    # -> the Admins account's Owner section too (owners=True above, set below).
+    # one person from "the MaudMiller account": Maud's own Apex login --
+    # the SAME saved login raf_apex_payroll uses (login="payroll", so no second
+    # setup), its own browser profile. Every company it sees (corp None), only
+    # the people the Drive settings file names ("apex_only"), any section. Not
+    # counted for the sheet's newest week (extra=True).
+    "maud": {"corp": None, "name": "Maud Miller (Apex)", "extra": True, "login": "payroll"},
 }
+ACCOUNTS["admins"]["owners"] = True
 
 # Not read by the admin-pay run (run.py loops over ACCOUNTS only): the login
 # raf_apex_payroll uses to ENTER the Thursday sales-rep payroll (Maud's own
@@ -45,8 +54,12 @@ PAYROLL_ACCOUNTS = {
 ALL_ACCOUNTS = {**ACCOUNTS, **PAYROLL_ACCOUNTS}
 
 
+def _login_key(key: str) -> str:
+    return ALL_ACCOUNTS.get(key, {}).get("login", key)
+
+
 def creds_path(key: str) -> Path:
-    return CONF / f"raf-apex-{key}.json"
+    return CONF / f"raf-apex-{_login_key(key)}.json"
 
 
 def save_login(key: str, username: str, password: str) -> None:
@@ -75,7 +88,7 @@ def load_login(key: str) -> dict:
 def _paths(key: str) -> dict:
     return {
         "creds": creds_path(key),
-        "state": CONF / f"raf-apex-{key}-state.json",
+        "state": CONF / f"raf-apex-{_login_key(key)}-state.json",   # fail count goes with the login
         "profile": CONF / f"raf-apex-{key}-profile",
         "lock": CONF / f"raf-apex-{key}.lock",
     }

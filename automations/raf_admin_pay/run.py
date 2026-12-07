@@ -32,6 +32,7 @@ import tempfile
 from pathlib import Path
 
 from automations.raf_admin_pay import build as B
+from automations.raf_admin_pay import extras as X
 from automations.raf_admin_pay import pull as P
 from automations.raf_admin_pay.accounts import ACCOUNTS
 
@@ -51,8 +52,8 @@ def _drive():
     return drive_auth.service()
 
 
-def _find_inc(svc):
-    q = (f"appProperties has {{ key='{INC_TAG[0]}' and value='{INC_TAG[1]}' }} "
+def _find_inc(svc, tag=INC_TAG):
+    q = (f"appProperties has {{ key='{tag[0]}' and value='{tag[1]}' }} "
          "and trashed = false")
     files = svc.files().list(q=q, fields="files(id,name,modifiedTime)",
                              supportsAllDrives=True, includeItemsFromAllDrives=True
@@ -60,24 +61,39 @@ def _find_inc(svc):
     return files[0] if files else None
 
 
-def seed_inc(path: Path) -> int:
+def seed_inc(path: Path, tag=INC_TAG, name=INC_NAME, mime="text/tab-separated-values") -> int:
     from googleapiclient.http import MediaFileUpload
     svc = _drive()
     parent = svc.files().get(fileId=XLSX_ID, fields="parents",
                              supportsAllDrives=True).execute().get("parents", [])
-    media = MediaFileUpload(str(path), mimetype="text/tab-separated-values")
-    have = _find_inc(svc)
+    media = MediaFileUpload(str(path), mimetype=mime)
+    have = _find_inc(svc, tag)
     if have:
         svc.files().update(fileId=have["id"], media_body=media,
                            supportsAllDrives=True).execute()
-        log(f"replaced the Inc. history file on Drive ({have['id']})")
+        log(f"replaced {name} on Drive ({have['id']})")
     else:
-        f = svc.files().create(body={"name": INC_NAME, "parents": parent,
-                                     "appProperties": {INC_TAG[0]: INC_TAG[1]}},
+        f = svc.files().create(body={"name": name, "parents": parent,
+                                     "appProperties": {tag[0]: tag[1]}},
                                media_body=media, fields="id",
                                supportsAllDrives=True).execute()
-        log(f"put the Inc. history file on Drive next to the workbook ({f['id']})")
+        log(f"put {name} on Drive next to the workbook ({f['id']})")
     return 0
+
+
+def load_settings(svc) -> dict:
+    """Maud's fixes / loans / extra people (extras.py) -- a private file on Drive."""
+    import json
+    from googleapiclient.http import MediaIoBaseDownload
+    f = _find_inc(svc, X.SETTINGS_TAG)
+    if not f:
+        raise RuntimeError("the settings file is not on Drive -- run --seed-settings once")
+    buf = io.BytesIO()
+    dl = MediaIoBaseDownload(buf, svc.files().get_media(fileId=f["id"]))
+    done = False
+    while not done:
+        _, done = dl.next_chunk()
+    return json.loads(buf.getvalue().decode("utf-8-sig"))
 
 
 def _download_inc(svc, to: Path) -> Path:
@@ -99,24 +115,38 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="build locally, do not touch Drive's workbook")
     ap.add_argument("--seed-inc", type=Path, help="upload the frozen Inc. history TSV, then stop")
+    ap.add_argument("--seed-settings", type=Path, help="upload Maud's settings JSON (extras.py), then stop")
     ap.add_argument("--show", action="store_true", help="show the browser (debug)")
     a = ap.parse_args(argv)
     if a.seed_inc:
         return seed_inc(a.seed_inc)
+    if a.seed_settings:
+        return seed_inc(a.seed_settings, X.SETTINGS_TAG, X.SETTINGS_NAME, "application/json")
 
     today = dt.date.today()
     svc = _drive()
     with tempfile.TemporaryDirectory(prefix="raf_admin_pay_") as tmp:
         tmp = Path(tmp)
         files, ends = [_download_inc(svc, tmp)], []
+        try:
+            settings = load_settings(svc)
+            more, adjust, notes = X.gather(svc, settings, tmp, today, log=log)
+        except Exception as e:  # noqa: BLE001 -- all-or-nothing, like an Apex miss
+            log(f"STOPPED -- Drive workbook left as it was. Settings / extra sheets: {type(e).__name__}: {e}")
+            return 1
         for key in ACCOUNTS:
+            extra = ACCOUNTS[key].get("extra")
+            only = settings.get("apex_only", {}).get(key) if extra else None
+            if extra and not only:
+                continue
             try:
-                d = P.pull(key, log=log, headless=not a.show)
+                d = P.pull(key, log=log, headless=not a.show, only=only)
             except P.PullError as e:
                 log(f"STOPPED -- Drive workbook left as it was. {e}")
                 return 1
-            ends.append(P.latest_paid(d, today.isoformat()))
-            f = tmp / f"acct_{ACCOUNTS[key]['corp']}.tsv"
+            if not extra:                     # the newest week comes from Raf's two accounts
+                ends.append(P.latest_paid(d, today.isoformat()))
+            f = tmp / f"acct_{key}.tsv"
             f.write_text(P.to_tsv(d), encoding="utf-8")
             files.append(f)
         if not all(ends):
@@ -124,7 +154,8 @@ def main(argv=None) -> int:
             return 1
         last_we = dt.date.fromisoformat(min(ends))
         out = tmp / "Raf Admin Pay - Current Admins.xlsx"
-        n = B.build(sorted(files), out, last_we, today, log=log)
+        n = B.build(sorted(files) + more, out, last_we, today, log=log,
+                    adjust=adjust, notes_extra=notes)
         log(f"built through WE {last_we:%m/%d/%Y}: {n['admins']} current admins, "
             f"{n['weeks']} weeks, {n['rows']} lines")
         if a.dry_run:

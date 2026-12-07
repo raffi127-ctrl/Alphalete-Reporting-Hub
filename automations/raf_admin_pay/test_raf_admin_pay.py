@@ -86,3 +86,44 @@ def test_newest_finished_week_with_pay_not_complete_flag():
     assert P.latest_complete(d) == "2026-11-23"
     assert P.latest_paid(d, "2026-12-03") == "2026-11-30"
     assert P.latest_paid(d) == "2026-12-07"
+
+
+def test_loan_paybacks_are_added_back_not_counted_as_pay_cuts():
+    """Maud 2026-12-07: loan repayments are not pay cuts. Taken from Apex's NPD
+    first, else Salary goes back -- never above the nearest normal weeks."""
+    import datetime as dt
+    from automations.raf_admin_pay import extras as X
+    vals = [["Pat ($200 per week)", "", "$900", "$400", "$500"],
+            ["Loan", "11/1/26", "$900"],
+            ["NPD", "11/13/26", "", "$200.00"],     # -> WE 11/8, Apex NPD
+            ["NPD", "11/20/26", "", "$200.00"],     # -> WE 11/15, salary cut
+            ["Zelle", "11/20/26", "", "$50.00"],    # not out of a paycheck
+            [],
+            ["Sam ($100 per week)", "", "$1", "$1", "$0"],
+            ["NPD", "11/20/26", "", "$100.00"]]
+    pb = X.loan_paybacks(vals, {"Pat": "Pat Lee"})
+    assert pb == [("Pat Lee", dt.date(2026, 11, 8), 200.0), ("Pat Lee", dt.date(2026, 11, 15), 200.0)]
+    W = lambda m, d: dt.date(2026, m, d)  # noqa: E731
+    line = lambda we, sal, ded=0: {"we": we, "acct": "A", "name": "Pat Lee", "salary": sal,  # noqa: E731
+                                   "bonus": 0, "gross": sal, "add": 0, "ded": ded}
+    data = [line(W(11, 1), 1200), line(W(11, 8), 1200, 200), line(W(11, 15), 1000), line(W(11, 22), 1200)]
+    out = {d["we"]: d["net"] for d in X.make_adjust({}, pb, log=lambda m: None)(data)}
+    assert out == {W(11, 1): 1200, W(11, 8): 1200, W(11, 15): 1200, W(11, 22): 1200}
+    data = [line(W(11, 1), 1000), line(W(11, 15), 1000), line(W(11, 22), 1000)]   # pay was NOT cut
+    assert X.make_adjust({}, pb, log=lambda m: None)(data)[1]["net"] == 1000
+
+
+def test_fix_sheet_people_and_fixed_pay():
+    import datetime as dt
+    from automations.raf_admin_pay import extras as X
+    d = [{"we": dt.date(2026, 7, 12), "acct": "A", "name": "Pat Lee", "salary": 1500, "bonus": 0,
+          "gross": 1500, "add": 9171.21, "ded": 0}]
+    fx = {"fixes": [{"name": "Pat Lee", "we": "2026-07-12", "set": {"add": 1071.21}}]}
+    assert round(X.make_adjust(fx, [], log=lambda m: None)(d)[0]["net"], 2) == 2571.21
+    vals = [["", "", "", "", "", "", "WE 12/28", "", "", "WE 1/4", ""], ["hdr"],
+            ["", "Y", "Robin", "", "", "OM", "", "$450.00", "", "", "$500.00"]]
+    rows = X.sheet_people_rows(vals, {"first_year": 2025, "tab": "T", "people": {"Robin": "Robin"}})
+    assert [r[:2] + r[4:5] for r in rows] == [["2025-12-28", "Robin", 450.0], ["2026-01-04", "Robin", 500.0]]
+    fp = X.fixed_pay_rows({"name": "Pat Lee", "from": "2026-11-15", "amount": 800}, dt.date(2026, 11, 30))
+    assert [r[0] for r in fp] == ["2026-11-15", "2026-11-22", "2026-11-29"]
+    assert X.week_of_payday(dt.date(2026, 12, 4)) == dt.date(2026, 11, 29)

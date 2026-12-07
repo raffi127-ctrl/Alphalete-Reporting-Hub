@@ -57,7 +57,10 @@ def watch_token(ctx) -> dict:
 
 
 # Every period, 4 at a time. Returns plain data; Python writes the TSV.
-PULL_JS = """async ([api, corp, F, auth]) => {
+# opts.owners: also the Owner section (Raf's own pay, Admins account -- Maud
+# 2026-12-07). opts.only: just these people, from any section (one person on Maud's
+# own login). corp null = every company the login sees (Maud's login).
+PULL_JS = """async ([api, corp, F, auth, opts]) => {
   const get = async p => {
     for (let t = 0; t < 3; t++) {
       const r = await fetch(api + p, {headers: {Authorization: auth}});
@@ -70,9 +73,18 @@ PULL_JS = """async ([api, corp, F, auth]) => {
   const corps = await get('corporations/module/Payroll');
   if (corps.__status) return {error: 'corporations ' + corps.__status};
   const ids = (corps || []).map(c => c.Id);
-  if (!ids.includes(corp)) return {error: 'wrong account', seen: ids};
-  const list = await get('payrolls/icd-corporation/' + corp);
-  if (list.__status || !Array.isArray(list)) return {error: 'period list ' + list.__status};
+  if (corp !== null && !ids.includes(corp)) return {error: 'wrong account', seen: ids};
+  const only = (opts.only || []).map(n => n.toLowerCase());
+  const secs = only.length ? ['OfficeAdminPayrollEntries', 'OwnerPayrollEntries', 'SalesPayrollEntries',
+                              'ContractorPayrollEntries']
+                           : ['OfficeAdminPayrollEntries'].concat(opts.owners ? ['OwnerPayrollEntries'] : []);
+  let list = [], acct = '';
+  for (const c of (corp === null ? ids : [corp])) {
+    const l = await get('payrolls/icd-corporation/' + c);
+    if (l.__status || !Array.isArray(l)) return {error: 'period list ' + l.__status};
+    if (!acct && l.length) acct = l[0].ClientName;
+    list = list.concat(l);
+  }
   const per = [], rows = [], errs = [];
   let i = 0;
   const work = async () => {
@@ -81,17 +93,19 @@ PULL_JS = """async ([api, corp, F, auth]) => {
       const d = await get('payrolls/' + p.PayrollID);
       if (d.__status) { errs.push(p.PayrollID); continue; }
       const end = p.EndDate.slice(0, 10);
-      const ents = d.OfficeAdminPayrollEntries || [];
+      const ents = [].concat(...secs.map(k => d[k] || []));
       per.push([p.StartDate.slice(0, 10), end, !!p.Complete, d.OfficeAdminPayrollTotal,
                 d.OwnerPayrollTotal, d.CompanyPayrollTotal, ents.length]);
       for (const e of ents) {
         if (!(e.GrossPay || e.NetPayAddition || e.NetPayDeduction)) continue;
+        const nm = ((e.EmployeeFirstName || '') + ' ' + (e.EmployeeLastName || '')).trim().toLowerCase();
+        if (only.length && !only.includes(nm)) continue;
         rows.push([end, e.EmployeeFirstName, e.EmployeeLastName, ...F.map(k => e[k])]);
       }
     }
   };
   await Promise.all([work(), work(), work(), work()]);
-  return {acct: (list[0] || {}).ClientName, per, rows, errs, n: list.length};
+  return {acct, per, rows, errs, n: list.length};
 }"""
 
 
@@ -165,7 +179,7 @@ def sees_corp(page, corp: int, auth: str) -> bool:
     d = page.evaluate(CORPS_JS, [API, auth])
     if d.get("error"):
         raise PullError(f"company list would not load ({d['error']})")
-    return corp in d["ids"]
+    return bool(d["ids"]) if corp is None else corp in d["ids"]
 
 
 _CODE_OR_2STEP = re.compile(r"verification code|authenticator|two-factor|2fa option|"
@@ -237,8 +251,9 @@ def _auth(page, box: dict) -> str:
     raise PullError(f"the Apex page never sent its API token [{L.where(page)}]")
 
 
-def pull(key: str, log=print, headless: bool = True) -> dict:
-    """{acct, per, rows, errs, n} for this account. Raises PullError."""
+def pull(key: str, log=print, headless: bool = True, only=None) -> dict:
+    """{acct, per, rows, errs, n} for this account. Raises PullError.
+    only = just these people (names come from the Drive settings file)."""
     from patchright.sync_api import sync_playwright
     from automations.icd_alerts import apex_guard as G
     from automations.icd_alerts import apex_login as L
@@ -270,7 +285,8 @@ def pull(key: str, log=print, headless: bool = True) -> dict:
                         raise PullError(f"{name}: sign-in {step}")
                     log(f"{name}: signed in by herself")
                     auth = _open_app(page, box)
-                d = page.evaluate(PULL_JS, [API, corp, FIELDS, auth])
+                opts = {"owners": bool(ACCOUNTS[key].get("owners")), "only": list(only or [])}
+                d = page.evaluate(PULL_JS, [API, corp, FIELDS, auth, opts])
             finally:
                 guard.save()
                 ctx.close()
@@ -278,7 +294,7 @@ def pull(key: str, log=print, headless: bool = True) -> dict:
         raise PullError(f"{name}: {d['error']}" + (f" (sees {d.get('seen')})" if d.get("seen") else ""))
     if d["errs"]:
         raise PullError(f"{name}: {len(d['errs'])} of {d['n']} pay periods would not load")
-    log(f"{name}: {d['n']} pay periods, {len(d['rows'])} admin lines, "
+    log(f"{name}: {d['n']} pay periods, {len(d['rows'])} pay lines, "
         f"newest finished week with pay WE {latest_paid(d, dt.date.today().isoformat()) or '-'} "
         f"(newest marked Complete: {latest_complete(d) or '-'})")
     return d

@@ -81,8 +81,11 @@ def safe_title(name, used):
     return t
 
 
-def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print) -> dict:
-    """Write the workbook to `out`. Returns counts (no names, no pay)."""
+def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
+          adjust=None, notes_extra=()) -> dict:
+    """Write the workbook to `out`. Returns counts (no names, no pay).
+    adjust(data) -> data: Maud's fixes + loan add-backs (extras.py), run on the
+    parsed lines before anything is added up. notes_extra: lines for Notes."""
     LAST_WE = last_we
     data, status = [], defaultdict(set)
     for f in files:
@@ -91,17 +94,23 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print) -> 
             we = dt.date.fromisoformat(r["End"])
             if we > LAST_WE:
                 continue
-            raw = f"{r['First'].strip()} {r['Last'].strip()}"
+            raw = f"{r['First'].strip()} {r['Last'].strip()}".strip()
             name = RENAME.get(raw, raw)
+            if "owner" in (r.get("Department") or "").lower():
+                name += " (Owner)"       # Raf's own pay, apart from his admin line (Maud 12/07)
             status[name].add(r.get("EmployeeStatusID", ""))
             g, a, d = num(r.get("GrossPay")), num(r.get("NetPayAddition")), num(r.get("NetPayDeduction"))
             data.append({"we": we, "acct": acct, "name": name, "salary": num(r.get("Salary")),
                          "bonus": num(r.get("CommissionBonus")), "gross": g, "add": a, "ded": d,
                          "net": g + a - d})
+    if adjust:
+        data = adjust(data)
+    order = ACCT_ORDER + sorted({d["acct"] for d in data} - set(ACCT_ORDER))
+    acct_ix = order.index
     active = {n for n, s in status.items() if "Active" in s}
     gone = sorted(set(status) - active)
     rows = [d for d in data if d["name"] in active]
-    rows.sort(key=lambda d: (d["we"], ACCT_ORDER.index(d["acct"]), d["name"]), reverse=True)
+    rows.sort(key=lambda d: (d["we"], acct_ix(d["acct"]), d["name"]), reverse=True)
     log(f"current admins: {len(active)}  left out (Terminated everywhere): {len(gone)}")
 
     # per admin, one line per week ending (an admin paid from 2 accounts in one week = 1 line)
@@ -148,7 +157,7 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print) -> 
         tabs[n] = t
         a = wb.create_sheet(t)
         weeks = sorted(weekly[n], reverse=True)
-        accts = sorted({x for w in weekly[n].values() for x in w["accts"]}, key=ACCT_ORDER.index)
+        accts = sorted({x for w in weekly[n].values() for x in w["accts"]}, key=acct_ix)
         a.cell(1, 1, n).font = Font(bold=True, size=14, color=NAVY)
         a.cell(2, 1, f"Started WE {min(weeks):%m/%d/%Y}  ·  Last paid WE {max(weeks):%m/%d/%Y}  ·  "
                      f"Apex: {', '.join(accts)}  ·  Status: Active").font = Font(italic=True, color="595959")
@@ -228,7 +237,7 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print) -> 
         t, f1, fN = tabs[n]
         T = f"'{t}'!"
         rg = lambda col: f"{T}${col}${f1}:${col}${fN}"  # noqa: E731
-        accts = sorted({x for w in weekly[n].values() for x in w["accts"]}, key=ACCT_ORDER.index)
+        accts = sorted({x for w in weekly[n].values() for x in w["accts"]}, key=acct_ix)
         c = s.cell(r, 1, n)
         c.hyperlink = f"#'{t}'!A1"
         c.font = Font(color="0563C1", underline="single")
@@ -266,7 +275,7 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print) -> 
 
     # ---------------- Tab 3: Weekly Totals
     w3 = wb.create_sheet("Weekly Totals", 2)
-    accts = [a for a in ACCT_ORDER if any(d["acct"] == a for d in rows)]
+    accts = [a for a in order if any(d["acct"] == a for d in rows)]
     head(w3, 1, ["Week Ending"] + accts + ["TOTALS"])
     for j in range(1, len(accts) + 3):
         w3.column_dimensions[get_column_letter(j)].width = 15 if j == 1 else 22
@@ -379,7 +388,8 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print) -> 
         "Avg Weekly Paycheck = that year's Total Paid ÷ number of weeks the admin was paid that year.",
         "On each admin's tab, a week paid from two Apex accounts shows as one line (amounts added together).",
         "'Ian Rodriguez' in Apex is shown as 'Alisson Rodriguez'.",
-    ]
+        "'(Owner)' after a name = that person's own pay from the Owner section of the Apex account, kept apart from their admin pay.",
+    ] + list(notes_extra)
     for i, t in enumerate(notes, 1):
         nt.cell(i, 1, t)
     nt.column_dimensions["A"].width = 130
