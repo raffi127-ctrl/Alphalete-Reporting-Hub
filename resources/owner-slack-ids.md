@@ -116,5 +116,14 @@ detail in the thread. [[feedback_short_header_posts]]
 - `automations/icd_alerts/offices.py`: `slack_user_id` per ECO office.
 - The "ICD Signup" rows in the Lucy Access App: owner IDs for relay offices.
 - `automations/override_bulletin/review_gate.py` `APPROVERS`: Eve.
+- `automations/first_round_scorecards/uploads.py` `SLACK_IDS`: the 41 ARS
+  interviewers on Camila's "Entrevistadores" list (2026-12-07, from
+  #ars-team-announcements' members; first-name-only profiles confirmed by
+  email: Agustina, Emilia, Mafer = "Maria Doblado", Sofia = Schilder,
+  Mavi = "María Victoria Ferrero"). Not in Slack: Jessica Funes, Maru Soler,
+  Natalia Tolosa. Andrea Rivera Ponce = `U0BA9132Z7Z` ("Andrea Ponce") but
+  NOT in #ars-team-announcements. Added 12/7: Rafaela Ali `U0CCNG8MR60`,
+  Jess Seinfeld `U0BF94X32PR`, Gonzalo Serrano `U0C11ASUY3V` ("Gonzalo Neri
+  Serrano").
 
 - **Al (Algemar) Kennel** — `U09MXMU76MB` (confirmed 2026-10-21 via users.list; 1-year anniversary + birthday post in #alphalete-sales)

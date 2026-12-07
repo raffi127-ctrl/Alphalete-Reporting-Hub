@@ -575,6 +575,15 @@ def main(argv=None) -> int:
         ap.error("--owner is for --docs-only / --refresh: a live post must never leave "
                  "interviews out")
     now = dt.datetime.now(dt.timezone.utc).astimezone(fathom.CT)
+    if args.due and args.post:
+        # 4:45 PM CT: who interviewed and didn't upload -> tagged in
+        # #ars-team-announcements (Camila 12/7); never holds the 6 PM post
+        from automations.first_round_scorecards import uploads
+        if uploads.LIVE and uploads.due(now):
+            try:
+                uploads.run(now.date(), post=True)
+            except Exception as exc:  # noqa: BLE001
+                print(f"UPLOADS CHECK FAILED {type(exc).__name__}: {exc}")
     if args.due and not due(now):
         return 0
     day = dt.date.fromisoformat(args.date) if args.date else now.date()
