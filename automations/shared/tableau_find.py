@@ -32,6 +32,13 @@ def search(page, q: str, settle_ms: int = 12_000) -> List[str]:
     page.goto("%s/explore?type=all&search=%s" % (SITE, quote(q)), wait_until="domcontentloaded")
     page.wait_for_timeout(settle_ms)
     text = page.inner_text("body")
+    # evidence of WHERE the page landed, so a zero means "nothing on the site"
+    # and not "the sign-in page" (the first run, 2026-12-06, printed only the
+    # count): the url, the title, the first lines of text
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    print("landed: %s | title: %s | %d text line(s)" % (page.url[:120], page.title()[:80], len(lines)))
+    for ln in lines[:12]:
+        print("  page: " + ln[:120])
     hits = [ln.strip() for ln in text.splitlines() if q.lower() in ln.lower()]
     seen, out = set(), []
     for h in hits:
