@@ -928,7 +928,24 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # THE LOCK ITSELF STAYS. What the two still share is the office's
             # ONE AppStream login, and nothing here can see the far side of
             # two sessions on it at once.
-            if EJ.board_lock_held():
+            # EXCEPT WHERE THE PASS OPENS NO BROWSER. The lock guards the
+            # office's one AppStream login, and `contacts` is a Google People
+            # read and a Sheets write -- it shares nothing with the push. On
+            # Raf's box the push holds the lock 05:30-22:00, so without this
+            # an on-demand pass of ANY step was unanswerable all day.
+            # `NO_BROWSER_STEPS` is the list and it is deliberately short; an
+            # older copy of eco_steps has no such list, and then nothing is
+            # exempt, which is the behaviour we had.
+            asked_steps = {str(x) for x in (payload.get("steps") or [])}
+            try:
+                from automations.icd_onboarding import eco_steps as _ES
+                free = set(getattr(_ES, "NO_BROWSER_STEPS", ()) or ())
+            except Exception:       # noqa: BLE001 -- treat as nothing exempt
+                free = set()
+            # ONLY when every step asked for is on the list, and never for a
+            # pass that named no steps (that means "everything armed").
+            needs_the_login = not (asked_steps and asked_steps <= free)
+            if needs_the_login and EJ.board_lock_held():
                 # SAY WHICH JOB, not which job it probably is. The resume
                 # push takes this same lock for its whole Indeed walk since
                 # 2026-12-02, so the old wording named the board pass for
@@ -947,7 +964,12 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                 # later" was also the one that could not say which code it
                 # came from, which is exactly backwards.
                 return _stamp(res, live)
-            EJ.take_board_lock()
+            # A pass that needs no browser does not take the lock either:
+            # it would block the scheduled pass for nothing, and two of it at
+            # once only re-tick ticks that never come off.
+            took_lock = needs_the_login
+            if took_lock:
+                EJ.take_board_lock()
             out: Dict = {}
             # Beside `out` and not deeper: the answer reads it on every
             # path, including the ones that never start a subprocess.
@@ -1059,7 +1081,8 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                                            for w in BROWSER_LOG_WORDS)
                                 ][-BROWSER_LOG_LINES:]
             finally:
-                EJ.drop_board_lock()    # the scheduled pass may have its turn
+                if took_lock:
+                    EJ.drop_board_lock()  # the scheduled pass may have its turn
             res = {"status": "ok" if out else "error", "steps": out,
                    "week": week.isoformat(), "ran": run}
             if browser_log:

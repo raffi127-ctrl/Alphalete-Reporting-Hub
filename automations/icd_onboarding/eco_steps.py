@@ -992,9 +992,46 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
             # It costs seven page loads per account against the Retention
             # row's two. Worth it for the one column somebody reads to decide
             # whether a person is actually here.
+            # A PAGE THAT DIES MID-FUNNEL COSTS THE WHOLE CALENDAR READ,
+            # and the recovery was only at the funnel boundary. Raf's box,
+            # 2026-12-07: the Retention row for funnel 11280 read fine, the
+            # page went between it and the calendar, and the walk came back
+            # "unreadable (TargetClosedError)" -- so all 68 of that funnel's
+            # people kept the week's Sunday as their Start. The next funnel
+            # noticed and revived; the funnel it happened to never retried.
+            #
+            # SAME RECOVERY, ONE STATEMENT EARLIER. `_page_answers` plus
+            # `revive_appstream` is what the boundary already does, and a
+            # fresh session is on no funnel, so the office is selected again
+            # before the walk.
+            if not _page_answers(app, "the seed, before the training calendar "
+                                 "on funnel %s" % account, log):
+                log("  opening a fresh ApplicantStream for funnel %s -- the "
+                    "last one was closed before the training calendar"
+                    % account)
+                app = SES.revive_appstream(office_key, log=log)
+                app.select_office(account)
             try:
-                turned_up, first_day = fdot.week_rows(app, account,
-                                                      week_start, log=log)
+                try:
+                    turned_up, first_day = fdot.week_rows(app, account,
+                                                          week_start, log=log)
+                except Exception:       # noqa: BLE001 -- see just below
+                    # ONE RETRY, AND ONLY WHERE THE PAGE IS WHAT BROKE. A
+                    # walk that failed on its own terms (a missing day, a
+                    # changed table) fails again on a fresh page, so retrying
+                    # it would cost seven more page loads for the same
+                    # answer. A closed page is the one cause a new session
+                    # fixes, and `_page_answers` is how that is told apart.
+                    if _page_answers(app, "the training calendar on funnel %s"
+                                     % account, log):
+                        raise
+                    log("  the page went during the training calendar on "
+                        "funnel %s -- opening a fresh one and reading it "
+                        "again" % account)
+                    app = SES.revive_appstream(office_key, log=log)
+                    app.select_office(account)
+                    turned_up, first_day = fdot.week_rows(app, account,
+                                                          week_start, log=log)
                 showed = list(showed or []) + list(turned_up)
                 # The calendar's day beats the week's Sunday, and ONLY the
                 # Sunday: a day the scheduled row did read is a real answer
@@ -1890,6 +1927,24 @@ STEPS: Sequence[Tuple[str, object]] = (
 # walk still share one browser -- and the collision is structurally gone
 # rather than ordered around.
 APPSTREAM_STEPS = ("seed", "no_shows")
+
+# AND WHICH STEPS OPEN NO BROWSER AT ALL. `contacts` is a Google People read
+# and a Sheets write: no Chrome, no profile, no ApplicantStream login.
+#
+# WHY ANYTHING OUTSIDE THIS FILE CARES. The on-demand pass refuses the moment
+# this box's board lock is held, because what a pass and the resume push share
+# is the office's ONE AppStream login and nothing can see the far side of two
+# sessions on it. On Raf's box the push holds that lock from 05:30 to 22:00,
+# so an on-demand pass of ANY step was unanswerable all day -- which is how
+# "prove the Contacts step works on that box" became "wait until ten at
+# night" (2026-12-07). A step that opens no browser shares nothing with the
+# push, so the lock has nothing to say about it.
+#
+# DELIBERATELY NOT "everything that is not an AppStream step". `ownerville`,
+# `owner_submit` and `blueink` each drive their own browser on their own
+# profile, and a second session on one of those profiles is exactly the
+# collision the lock was built for -- the scheduled pass runs them under it.
+NO_BROWSER_STEPS = ("contacts",)
 
 
 def _in_session_groups(steps):

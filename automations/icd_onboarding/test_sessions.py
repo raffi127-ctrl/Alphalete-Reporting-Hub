@@ -517,6 +517,28 @@ def test_the_seed_revives_rather_than_failing_the_second_funnel():
     assert "if not _page_answers(app" in src
 
 
+def test_the_training_calendar_revives_too_rather_than_losing_the_funnel():
+    """Raf's box, 2026-12-07: funnel 11280's Retention row read fine, the page
+    went between it and the training calendar, and the walk answered
+    "unreadable (TargetClosedError)" -- so all 68 of that funnel's people kept
+    the week's Sunday as their Start instead of their real day. The recovery
+    was only at the funnel boundary, so the funnel it happened TO never
+    retried. One probe before the walk and one retry after it."""
+    import inspect
+    from automations.icd_onboarding import eco_steps as ES
+    src = inspect.getsource(ES.seed)
+    probe = src.find("before the training calendar")
+    walk = src.find("fdot.week_rows")
+    assert probe != -1, "the walk must be probed before it is attempted"
+    assert probe < walk, "the probe has to come before the first walk"
+    after = src[walk:]
+    assert "revive_appstream" in after and "select_office(account)" in after, \
+        "a fresh session is on no funnel -- select it again before re-reading"
+    # AND ONLY FOR A DEAD PAGE. A walk that failed on its own terms fails
+    # again on a fresh page, for seven more page loads and the same answer.
+    assert "if _page_answers(app" in after and "raise" in after
+
+
 # --- reattaching is not a recovery when the CONTEXT has gone ----------------
 # Measured on Raf's box, release 2026.12.05.1, after funnel 1's work:
 #   SAME CHROME; context pages=0; browser connected=False contexts=0;

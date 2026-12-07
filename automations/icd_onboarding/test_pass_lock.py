@@ -96,6 +96,72 @@ class TheOnDemandPassWaitsItsTurn(unittest.TestCase):
                 OJ.work(_job(), "raf", log=lambda *a: None)
         self.assertFalse(EJ.board_lock_held())
 
+    def test_a_contacts_only_pass_runs_while_the_push_holds_the_lock(self):
+        """The lock guards the office's ONE AppStream login. `contacts` is a
+        Google People read and a Sheets write -- no browser, nothing shared.
+        On Raf's box the resume push holds that lock 05:30-22:00, so without
+        this, proving the Contacts step on that box meant waiting for ten at
+        night (2026-12-07)."""
+        import json
+        EJ.take_board_lock(owner="the resume push, walking Indeed")
+        ran = []
+
+        def run(cmd, **kw):
+            ran.append(cmd)
+            path = cmd[cmd.index("--report") + 1]
+            pathlib.Path(path).write_text(
+                json.dumps({"contacts": {"wrote": 3}}), encoding="utf-8")
+            return mock.MagicMock(returncode=0, stdout="", stderr="")
+        with mock.patch("subprocess.run", side_effect=run):
+            res = OJ.work(_job(steps=["contacts"]), "raf", log=lambda *a: None)
+        self.assertEqual("ok", res["status"], res)
+        self.assertFalse(res.get("busy"))
+        self.assertEqual(1, len(ran), "it should actually have run")
+
+    def test_a_contacts_only_pass_leaves_the_pushs_lock_alone(self):
+        """It must not take the lock, and must not give back one it never
+        took -- dropping the push's lock would put two sessions on the
+        office's AppStream account, which is the whole thing this guards."""
+        import json
+        EJ.take_board_lock(owner="the resume push, walking Indeed")
+
+        def run(cmd, **kw):
+            path = cmd[cmd.index("--report") + 1]
+            pathlib.Path(path).write_text(
+                json.dumps({"contacts": {"wrote": 0}}), encoding="utf-8")
+            return mock.MagicMock(returncode=0, stdout="", stderr="")
+        with mock.patch("subprocess.run", side_effect=run):
+            OJ.work(_job(steps=["contacts"]), "raf", log=lambda *a: None)
+        self.assertTrue(EJ.board_lock_held(),
+                        "the push still has its walk to finish")
+
+    def test_a_pass_naming_no_steps_still_waits(self):
+        """No steps means every step the box is armed for, which includes the
+        AppStream ones."""
+        EJ.take_board_lock()
+        with mock.patch("subprocess.run", side_effect=self.fake_run):
+            res = OJ.work(_job(), "raf", log=lambda *a: None)
+        self.assertTrue(res.get("busy"))
+
+    def test_contacts_beside_an_appstream_step_still_waits(self):
+        EJ.take_board_lock()
+        with mock.patch("subprocess.run", side_effect=self.fake_run):
+            res = OJ.work(_job(steps=["contacts", "seed"]), "raf",
+                          log=lambda *a: None)
+        self.assertTrue(res.get("busy"))
+
+    def test_the_exempt_list_holds_only_steps_that_open_no_browser(self):
+        """A step added here by mistake would run beside the scheduled pass on
+        the same profile -- the collision the lock exists for. `ownerville`,
+        `owner_submit` and `blueink` each drive their own browser."""
+        from automations.icd_onboarding import eco_steps as ES
+        self.assertEqual(("contacts",), ES.NO_BROWSER_STEPS)
+        for name in ES.APPSTREAM_STEPS:
+            self.assertNotIn(name, ES.NO_BROWSER_STEPS)
+        for name in ("ownerville", "owner_submit", "blueink"):
+            self.assertNotIn(name, ES.NO_BROWSER_STEPS,
+                             "%s drives a browser on its own profile" % name)
+
     def test_a_stale_lock_does_not_block_forever(self):
         import time
         EJ.take_board_lock()
