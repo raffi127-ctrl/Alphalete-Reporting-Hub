@@ -489,9 +489,10 @@ class OpeningTheSetupOnThatMac(unittest.TestCase):
         # setup on MY machine -- a window, on the Hub, from a unit test
         # ([[feedback_no_blind_test_sweeps]]). Nothing here may start a
         # process that a person is meant to stand in front of.
-        with mock.patch("subprocess.Popen") as pop:
-            pop.return_value = mock.MagicMock(pid=42)
-            res = OJ.open_setup({"reception_email": "not-an-address"},
+        # The address now lives in `save_reception`, lifted out so a box can
+        # be prepared with nothing on anybody's screen -- so this no longer
+        # needs Popen patched at all, which is the point.
+        res = OJ.save_reception({"reception_email": "not-an-address"},
                                 log=lambda *a: None)
         self.assertIn("not an address", str(res.get("reception_email")))
 
@@ -653,6 +654,57 @@ class SendingTheFileWithoutRaisingASecondSetOfPrompts(unittest.TestCase):
                           "raf", log=lambda *a: None)
         self.assertEqual(["file"], did, "it must not open anything")
         self.assertEqual("ok", res["status"])
+
+    def test_a_no_prompts_job_still_saves_the_reception_address(self):
+        """It carried the address and threw it away. The save lived inside
+        `open_setup`, which a --no-prompts job never calls, so the one route
+        that prepares a box with nothing on the owner's screen silently
+        dropped the thing it was sent to set -- and said nothing about it."""
+        saved = []
+        with mock.patch.object(OJ, "save_reception",
+                               side_effect=lambda pay, **k: saved.append(
+                                   pay.get("reception_email")) or {}), \
+             mock.patch.object(OJ, "install_oauth_client",
+                               side_effect=lambda *a, **k: {}), \
+             mock.patch.object(OJ, "open_setup",
+                               side_effect=lambda *a, **k: self.fail(
+                                   "a --no-prompts job must open nothing")):
+            res = OJ.work({"kind": "onboarding_switch", "mode": "live",
+                           "payload": {"oauth_client_b64": "x",
+                                       "reception_email": "r@x.com"}},
+                          "raf", log=lambda *a: None)
+        self.assertEqual(["r@x.com"], saved)
+        self.assertEqual("ok", res["status"])
+
+    def test_the_address_is_saved_before_the_prompts_go_up(self):
+        """So the Contacts step finds it already answered instead of asking
+        whoever is standing there for an address the Hub already knows."""
+        order = []
+        with mock.patch.object(OJ, "save_reception",
+                               side_effect=lambda *a, **k: order.append("save") or {}), \
+             mock.patch.object(OJ, "open_setup",
+                               side_effect=lambda *a, **k: order.append("prompts") or {}):
+            OJ.work({"kind": "onboarding_switch", "mode": "live",
+                     "payload": {"open_setup": True,
+                                 "reception_email": "r@x.com"}},
+                    "raf", log=lambda *a: None)
+        self.assertEqual(["save", "prompts"], order)
+
+    def test_the_dry_answer_names_the_address_it_would_save(self):
+        """A dry run that says only "open the setup" hides the half of the
+        job that needs no window at all."""
+        res = OJ.work({"kind": "onboarding_switch", "mode": "dry",
+                       "payload": {"reception_email": "r@x.com"}},
+                      "raf", log=lambda *a: None)
+        self.assertIn("reception address", res.get("would") or "")
+
+    def test_an_address_with_no_at_sign_is_refused_and_says_so(self):
+        res = OJ.save_reception({"reception_email": "not-an-address"},
+                                log=lambda *a: None)
+        self.assertIn("not an address", res["reception_email"])
+
+    def test_no_address_in_the_payload_says_nothing_about_one(self):
+        self.assertEqual({}, OJ.save_reception({}, log=lambda *a: None))
 
 
 class OpenedMeansSOMETHINGISWAITING(unittest.TestCase):

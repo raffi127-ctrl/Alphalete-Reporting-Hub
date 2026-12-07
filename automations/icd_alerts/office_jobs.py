@@ -458,6 +458,45 @@ def install_oauth_client(payload: Dict, log=print) -> Dict:
     return out
 
 
+def save_reception(payload: Dict, log=print) -> Dict:
+    """Record this office's reception Gmail. Not a secret, and not a window.
+
+    LIFTED OUT OF `open_setup` ON PURPOSE. It used to live inside it, so
+    `arm --open-setup --no-prompts --reception <addr>` -- the way a box is
+    PREPARED without anything appearing on the owner's screen -- carried the
+    address, never saved it, and said nothing about having ignored it. The
+    address and the prompts are two different jobs: one is a line in a file,
+    the other is a person standing at the Mac.
+
+    It is what `onboarding_setup._contacts` and `eco_steps.reception_account`
+    read, and with it set, the Contacts sign-in has one prompt fewer and no
+    longer depends on the roster -- which is a Google Sheet and so is not
+    readable from an office Mac at all.
+    """
+    out: Dict = {}
+    said = str(payload.get("reception_email") or "").strip()
+    if not said:
+        return out
+    if "@" not in said:
+        out["reception_email"] = "not an address, ignored"
+        return out
+    try:
+        from automations.icd_alerts import config as _C
+        rows = _C.enrollments()
+        rec = dict(rows[0]) if rows else {}
+        if rec.get("office_key"):
+            rec["reception_email"] = said
+            _C.add_enrollment(rec)
+            out["reception_email"] = "saved"
+            log("office jobs: saved this office's reception address")
+        else:
+            out["reception_email"] = ("this computer has no enrolment to save "
+                                      "it on")
+    except Exception as e:      # noqa: BLE001
+        out["reception_email"] = "could not save (%s)" % type(e).__name__
+    return out
+
+
 def open_setup(payload: Dict, log=print) -> Dict:
     """Open the onboarding setup ON THIS MACHINE for a person to finish.
 
@@ -485,23 +524,6 @@ def open_setup(payload: Dict, log=print) -> Dict:
     there. A password or a token is never carried here.
     """
     out: Dict = {}
-    said = str(payload.get("reception_email") or "").strip()
-    if said:
-        if "@" not in said:
-            out["reception_email"] = "not an address, ignored"
-        else:
-            try:
-                from automations.icd_alerts import config as _C
-                rows = _C.enrollments()
-                rec = dict(rows[0]) if rows else {}
-                if rec.get("office_key"):
-                    rec["reception_email"] = said
-                    _C.add_enrollment(rec)
-                    out["reception_email"] = "saved"
-                else:
-                    out["reception_email"] = "this computer has no enrolment to save it on"
-            except Exception as e:      # noqa: BLE001
-                out["reception_email"] = "could not save (%s)" % type(e).__name__
     import subprocess as _sp
     import sys as _sys
     import tempfile as _tf
@@ -747,17 +769,28 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             here = set(EJ.steps_here())
             # OPEN IT FOR A PERSON (`open_setup`). Handled before the switch
             # so one job can both set the address and raise the prompts.
-            if payload.get("open_setup") or payload.get("oauth_client_b64"):
+            if (payload.get("open_setup") or payload.get("oauth_client_b64")
+                    or payload.get("reception_email")):
                 if not live:
+                    would = []
+                    if payload.get("reception_email"):
+                        would.append("save the reception address")
+                    if payload.get("oauth_client_b64"):
+                        would.append("write Google's OAuth client file")
+                    if payload.get("open_setup"):
+                        would.append("open the onboarding setup on this "
+                                     "computer for somebody to finish")
                     res = {"status": "dry_run",
-                           "would": "open the onboarding setup on this "
-                                    "computer for somebody to finish",
+                           "would": "; ".join(would) or "nothing",
                            "steps": sorted(EJ.armed_steps())}
                     return _stamp(res, live)
                 res = {"status": "ok"}
                 # THE FILE FIRST. The Contacts sign-in cannot open Google's
                 # consent screen without it, so sending it after the prompts
                 # were raised would mean raising them twice.
+                # THE ADDRESS FIRST, prompts or no prompts: a box can be
+                # prepared from here with nothing on the owner's screen.
+                res.update(save_reception(payload, log=log))
                 if payload.get("oauth_client_b64"):
                     res.update(install_oauth_client(payload, log=log))
                 if payload.get("open_setup"):
