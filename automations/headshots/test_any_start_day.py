@@ -117,3 +117,78 @@ def test_the_agent_fires_every_day():
             / "com.alphalete.headshots-monday.plist").read_text()
     assert "<key>Weekday</key>" not in text, \
         "a Weekday key is the Monday-only gate this change removed"
+
+
+def test_no_tab_for_the_week_still_posts(monkeypatch):
+    """2026-12-07: Raf's book had no `OBCL 12.7` tab while 52 people were on
+    D2D OBCL 12.7. A missing tab is "I could not look", not "nobody". Drives the
+    REAL rows_anywhere so its "no board" note and our check stay in step."""
+    from automations.icd_onboarding import fillers as F
+    from automations.icd_onboarding import sheet as S
+    monkeypatch.setattr(F, "on_office_machine", lambda *a, **k: False)
+    monkeypatch.setattr(S, "board_for", lambda *a, **k: None)
+    assert W.starts_this_week(monday=dt.date(2026, 12, 7),
+                              office_key="raf") is True
+
+
+def test_a_tab_with_nobody_on_it_is_a_quiet_week(monkeypatch):
+    from automations.icd_onboarding import board as B
+    from automations.icd_onboarding import fillers as F
+    from automations.icd_onboarding import sheet as S
+    import types
+    monkeypatch.setattr(F, "on_office_machine", lambda *a, **k: False)
+    monkeypatch.setattr(S, "rows_of", lambda *a, **k: [])
+    monkeypatch.setattr(B, "for_week", lambda rows, wk: [])
+    monkeypatch.setattr(S, "board_for",
+                        lambda *a, **k: types.SimpleNamespace(
+                            get_all_values=lambda: []))
+    assert W.starts_this_week(monday=dt.date(2026, 12, 7),
+                              office_key="raf") is False
+
+
+class _Flaky(_Client):
+    """Slack refuses the first N posts (rate limit), then takes one."""
+    def __init__(self, fails, lands_anyway=False):
+        super().__init__()
+        self.fails, self.lands_anyway, self.calls = fails, lands_anyway, 0
+
+    def chat_postMessage(self, channel, text):
+        self.calls += 1
+        if self.calls <= self.fails:
+            if self.lands_anyway:       # it went up, the answer got lost
+                self.existing = True
+            raise RuntimeError("ratelimited")
+        return super().chat_postMessage(channel, text)
+
+
+def test_a_refused_post_is_tried_again():
+    client = _Flaky(fails=2)
+    resp = W._post_with_retry(client, "C1", "x", sleep=lambda s: None)
+    assert resp["ts"] and len(client.posted) == 1 and client.calls == 3
+
+
+def test_retry_never_makes_a_second_thread():
+    """A post that landed but raised on the way back: the retry finds it."""
+    client = _Flaky(fails=1, lands_anyway=True)
+    resp = W._post_with_retry(client, "C1", "x", sleep=lambda s: None)
+    assert W.MARKER in resp["text"] and client.posted == []
+
+
+def test_still_failing_after_retries_fails_the_run(monkeypatch):
+    """Exit 1 is what makes the wrapper publish 'failed', which is what posts
+    the alert in #claudecorrections-and-requests."""
+    client = _Flaky(fails=99)
+    monkeypatch.setattr(W, "_client", lambda: client)
+    monkeypatch.setattr(W, "starts_this_week", lambda **k: True)
+    monkeypatch.setattr(W, "POST_RETRY_WAITS", (0, 0))
+    monkeypatch.setattr(W, "_log_hub_run", lambda *a: None)
+    import time
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    assert W.main(["--channel", "C1", "--office", "raf"]) == 1
+
+
+def test_the_agent_retries_later_in_the_morning():
+    import pathlib
+    text = (pathlib.Path(__file__).resolve().parents[2] / "deploy"
+            / "com.alphalete.headshots-monday.plist").read_text()
+    assert text.count("<key>Hour</key>") >= 2, "8:30 plus a retry"

@@ -22,19 +22,23 @@
         <string>/Users/megan/1st Claude Folder</string>
     </dict>
 
-    <!-- Monday 8:30am machine local time (mini is Central). ONE calendar entry
-         on purpose — the nightly schedule_guard only self-heals jobs with <=2
-         StartCalendarInterval entries. The module itself no-ops off-Monday and
-         never double-posts, so a guard re-kick is always safe. -->
+    <!-- 8:30am machine local time (Lucy 3 is Central). The module never
+         double-posts, so a guard re-kick is always safe. -->
     <!-- ANY DAY, not Mondays only (Megan, 2026-11-24: "it should be any day
          that there's new starts scheduled"). A start can be any day since
          2026-11-16, and a week whose Monday run did not happen used to have no
          thread at all with nothing to retry it. The module posts ONE thread
          per week per office and only when somebody is actually starting, so a
          daily fire is a no-op on the other four days and on a quiet week. -->
+    <!-- 11:00 IS THE RETRY (Megan, 2026-12-07: "we should have automatically
+         tried again"). If 8:30 failed it already alerted in
+         #claudecorrections-and-requests (a non-zero exit publishes 'failed');
+         11:00 tries again, and a clean run closes that alert with a ✅. When
+         8:30 worked, 11:00 finds the thread and posts nothing. -->
     <key>StartCalendarInterval</key>
     <array>
         <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Hour</key><integer>11</integer><key>Minute</key><integer>0</integer></dict>
     </array>
 
     <key>StandardOutPath</key>

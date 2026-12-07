@@ -94,17 +94,67 @@ def starts_this_week(monday: Optional[dt.date] = None,
     have it taken ([[feedback_empty_means_proven_zero]] cuts the other way
     here, and deliberately -- "I could not look" must not read as "nobody is
     starting", so it falls back to the old always-post behaviour).
+
+    NO TAB FOR THE WEEK IS "I COULD NOT LOOK" TOO (2026-12-07). Raf's book had
+    no `OBCL 12.7` tab while D2D OBCL 12.7 had 52 people on it, and
+    `rows_anywhere` answers a missing tab with an empty list -- so the 8:30 run
+    read "nobody is starting", posted nothing, exited clean and told no one.
+    Only a week tab that EXISTS and has nobody live on it proves a quiet week.
     """
+    notes = []
     try:
         from automations.icd_onboarding import board as _B
         from automations.icd_onboarding import fillers as _F
         week = _B.week_start_of(monday or week_monday())
-        rows = _F.rows_anywhere(office_key or "raf", week, log=lambda *a: None)
+        rows = _F.rows_anywhere(office_key or "raf", week,
+                                log=lambda *a: notes.append(" ".join(map(str, a))))
     except Exception:           # noqa: BLE001 -- see the docstring
+        return True
+    if any(NO_BOARD_NOTE in n for n in notes):
         return True
     live = [r for r in rows
             if not str(r.get(_B.TERMINATED_AT) or "").strip()]
     return bool(live)
+
+
+# What `fillers.rows_anywhere` logs when the office has no tab for the week.
+# test_any_start_day drives the real function to keep the two in step.
+NO_BOARD_NOTE = "no board for"
+
+# A post that fails is tried again in the same run before it counts as failed
+# (Slack refuses posts outright when it is rate-limiting: 2026-12-07 Digi Docs
+# put 66 replies in one minute in this channel). Seconds to wait before each
+# retry; a `Retry-After` from Slack wins when it is longer.
+POST_RETRY_WAITS = (30, 90)
+
+
+def _post_with_retry(client, channel: str, text: str, *, sleep=None) -> dict:
+    """chat_postMessage, retried -- but never into a second thread.
+
+    A post can land and still raise (a timeout on the way back), so before
+    every retry this looks for the week's marker again and returns that post
+    if it is already up.
+    """
+    import time as _time
+    sleep = sleep or _time.sleep
+    for attempt in range(len(POST_RETRY_WAITS) + 1):
+        try:
+            return client.chat_postMessage(channel=channel, text=text)
+        except Exception as e:  # noqa: BLE001
+            if attempt >= len(POST_RETRY_WAITS):
+                raise
+            wait = POST_RETRY_WAITS[attempt]
+            try:
+                wait = max(wait, int(e.response.headers.get("Retry-After", 0)))
+            except Exception:   # noqa: BLE001 -- not a Slack error, keep ours
+                pass
+            print("post failed ({}: {}) -- trying again in {}s".format(
+                type(e).__name__, e, wait))
+            sleep(wait)
+            already = find_week_anchor(client, channel)
+            if already:
+                return already
+    raise RuntimeError("unreachable")
 
 
 def post_prompt(*, dry_run: bool = True, channel: str = CHANNEL_ID,
@@ -150,7 +200,7 @@ def post_prompt(*, dry_run: bool = True, channel: str = CHANNEL_ID,
         print("channel: {}".format(channel))
         print(text)
         return None
-    resp = client.chat_postMessage(channel=channel, text=text)
+    resp = _post_with_retry(client, channel, text)
     print("Posted this week's headshot thread (ts={}).".format(resp.get("ts")))
     # No 📸 Add headshot button under it any more (Megan 2026-11-17):
     # people reply with the photo + the name, and run.py reads the reply.
