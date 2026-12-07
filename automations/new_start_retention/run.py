@@ -189,10 +189,19 @@ def main(argv=None) -> int:
             s += dt.timedelta(days=7)
     else:
         weeks = [dt.date.fromisoformat(a.we) if a.we else week_of(dt.date.today())]
-    need = sorted({t for s in weeks for t in (find_board(titles, s),
-                                              find_board(titles, s - dt.timedelta(days=7))) if t})
+    # Weeks 3-4 follow people from the box 2-3 weeks back: read every board
+    # tab from 3 weeks before the first week asked, chained oldest first.
+    start = weeks[0] - dt.timedelta(days=21)
+    chain, s0 = {}, start
+    while s0 <= weeks[-1]:
+        t = find_board(titles, s0)
+        if t:
+            chain[s0] = t
+        s0 += dt.timedelta(days=7)
+    need = sorted(set(chain.values()))
     res = board.values_batch_get(["'%s'" % t for t in need])     # one read for all tabs
     tabs = {t: vr.get("values", []) for t, vr in zip(need, res["valueRanges"])}
+    results = N.count_weeks({d: tabs[t] for d, t in chain.items()})
 
     book = fill.open_by_key(ALL_IN_ONE_RAF)
     ws = open_target(book, a.sandbox, a.dry_run)
@@ -206,7 +215,7 @@ def main(argv=None) -> int:
         if not cur:
             print("  WE %s: no board tab, skipped" % s)
             continue
-        result = N.count_tab(tabs[cur], tabs.get(prev) if prev else None, s)
+        result = results[s]
         cells, skipped, notes = plan_week(focus, rows, cols, s, result, a.overwrite)
         w1 = result["week1"]
         print("\n  WE %s (%s%s)" % (s, cur, "" if prev else ", no tab a week before: transfers not checked"))
@@ -223,7 +232,8 @@ def main(argv=None) -> int:
             print("    note %s: %s" % (a1(r, c), t.replace("\n", " | ")))
         print("    %d cell(s) to write" % len(cells))
         all_cells += cells
-        all_notes.update(notes)
+        if cells:                       # weeks Raf typed by hand: no Lucy notes on them
+            all_notes.update(notes)
 
     if a.dry_run:
         print("\n  (dry run) %d cell(s), %d note(s) NOT written" % (len(all_cells), len(all_notes)))

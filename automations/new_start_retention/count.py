@@ -60,8 +60,9 @@ TAGS = {"nc", "bo", "wk"}                  # '(NC)' / '(BO)' tags, never a name
 
 
 def _plain(name: str) -> List[str]:
-    """Words outside the ( ): 'Nick Whitehead (NC)' -> nick, whitehead."""
-    return _words(re.sub(r"\([^)]*\)", " ", str(name or "")))
+    """Words outside the ( ), no 'WK1' tag: 'Keitydrick (KB) Branch WK1' ->
+    keitydrick, branch."""
+    return [w for w in _words(re.sub(r"\([^)]*\)", " ", str(name or ""))) if w != "wk"]
 
 
 def same_person(a: str, b: str) -> bool:
@@ -72,6 +73,8 @@ def same_person(a: str, b: str) -> bool:
     if base_name(a) == base_name(b):
         return True
     pa, pb = _plain(a), _plain(b)          # last name = outside ( )
+    if pa and "".join(pa) == "".join(pb):  # 'Lezly Delarosa' = 'Lezly De La Rosa'
+        return True
     if len(pa) < 2 or len(pb) < 2 or pa[-1] != pb[-1]:
         return False
     if (set(_words(a)) - {pa[-1]}) & (set(_words(b)) - {pb[-1]}) - TAGS:
@@ -197,6 +200,7 @@ class Rep:
     came: bool = True         # at least one day with a real mark (not blank / X / Off)
     in_training: bool = True  # Leadership Status 'In Training' (blank = unknown = yes)
     start: Optional[dt.date] = None
+    marks: List[str] = field(default_factory=list)  # per day: T / A / P
 
 
 @dataclass
@@ -273,7 +277,7 @@ def read_reps(values) -> List[Rep]:
         term_monday = first_t is not None and all(x == "A" for x in marks[:first_t])
         lv = norm(_g(values, r, lead)) if lead else ""
         out.append(Rep(name, int(m.group(1)), term_monday, first_t is None, came,
-                       lv in ("", "IN TRAINING"), _date(_g(values, r, sd)) if sd else None))
+                       lv in ("", "IN TRAINING"), _date(_g(values, r, sd)) if sd else None, marks))
     return out
 
 
@@ -285,9 +289,27 @@ def count_week_n(week: int, reps: List[Rep], due: Optional[List[str]]) -> WeekN:
         counted, transfers, missing = mine, [], []
         scheduled = len(mine)
     else:
-        counted = [r for r in mine if any(same_person(r.name, n) for n in due)]
-        transfers = [r.name for r in mine if r not in counted]
-        missing = [n for n in due if not any(same_person(r.name, n) for r in counted)]
+        counted = []
+        for n0 in due:
+            hit = (next((r for r in mine if same_person(r.name, n0)), None)
+                   or next((r for r in reps if same_person(r.name, n0)), None))
+            if hit and hit not in counted:      # Field Status off by a week: same person
+                counted.append(hit)
+        # Nicknames: the box says 'Nikki Valentine', the board 'Shuminique
+        # Valentine' (WE 8/30). Same last name and nobody else with it on
+        # either side = same person.
+        def last(n):
+            w = _plain(n)
+            return w[-1] if len(w) >= 2 else ""
+        for n0 in due:
+            if any(same_person(r.name, n0) for r in counted) or not last(n0):
+                continue
+            pool = [r for r in mine if r not in counted and last(r.name) == last(n0)]
+            if len(pool) == 1 and sum(1 for x in due if last(x) == last(n0)) == 1:
+                counted.append(pool[0])
+        transfers = [r.name for r in mine if r not in counted and not is_owner(r.name)]
+        missing = [n0 for n0 in due if not any(same_person(r.name, n0) for r in counted)
+                   and not any(last(r.name) == last(n0) and last(n0) for r in counted)]
         scheduled = len(due)
     showed = sum(1 for r in counted if not r.term_monday)
     around = [r.name for r in counted if r.around_eow]
@@ -297,52 +319,71 @@ def count_week_n(week: int, reps: List[Rep], due: Optional[List[str]]) -> WeekN:
 
 # ------------------------------------------------------- one whole week --
 
-def real_first_week(r: Rep, prev_monday: Optional[dt.date]) -> bool:
-    """A '1st Wk' board row that never was in the box is a new start only if
-    'In Training' and started that week. WE 11/22: a Spectrum crew (Entry
-    Level, 15 days worked, all start 11/16) and Mason Odonnell (start 10/12,
-    50 days) sat on the board as 1st Wk -- not new starts (Eve 2026-12-01)."""
-    if not r.in_training:
-        return False
-    if r.start and prev_monday and not (prev_monday - dt.timedelta(days=1)
-                                        <= r.start <= prev_monday + dt.timedelta(days=6)):
-        return False
-    return True
+# New starts that were never in the box but count as one (Eve 2026-12-07):
+# WE Sunday -> board names. They join week 1 of that WE from their board row
+# and are then followed like everyone else.
+#   Cole Bollman: LinkedIn hire, started 10/26, never in the box.
+EXTRA_WEEK1: Dict[dt.date, List[str]] = {
+    dt.date(2026, 11, 1): ["Cole Bollman"],
+}
 
 
-def count_tab(values, last_week_values=None, sunday: Optional[dt.date] = None) -> Dict[str, object]:
-    """Every number of one WE column. last_week_values = the tab a week
-    earlier (who was due Monday); None = count by Field Status alone."""
-    w1 = count_week1(values)
+def add_extras(w1: Optional[Week1], reps: List[Rep], names: List[str]) -> Optional[Week1]:
+    """Add board rows to the week-1 numbers as if they sat in the box."""
+    if not names:
+        return w1
+    if w1 is None:
+        w1 = Week1([], {d: 0 for d in DAYS}, {d: 0 for d in DAYS}, [])
+    days = [d for d in DAYS if d in w1.showed]
+    for n0 in names:
+        r = next((x for x in reps if same_person(x.name, n0)), None)
+        if not r or any(same_person(r.name, x) for x in w1.names):
+            continue
+        prev = False
+        for d, m in zip(days, r.marks):
+            t = m == "T"
+            if t and not prev:
+                w1.terminated[d] += 1
+            if not t:
+                w1.showed[d] += 1
+            prev = prev or t
+        w1.names.append(r.name)
+        if not prev:
+            w1.around.append(r.name)
+    return w1
+
+
+def count_tab(values, last: Optional[Dict[str, object]] = None,
+              extras: Optional[List[str]] = None) -> Dict[str, object]:
+    """Every number of one WE column. last = count_tab() of the week before
+    (None = no tab a week before: count by Field Status alone).
+
+    Raf 12/07: every new start goes through the New Starts box ("I want all
+    new people on the New Start Sales Board"). So the cohort is the box,
+    followed person by person: week 2 = last week's box survivors, week 3 =
+    last week's week-2 survivors, week 4 = last week's week-3 survivors.
+    Someone on the board as 2nd/3rd/4th Wk who never came through the box is
+    not counted: listed (transfers) so Raf can see the examples. El Paso's
+    box (Algemar) is never followed: not Raf's numbers."""
     reps = read_reps(values)
-    prev_w1 = count_week1(last_week_values) if last_week_values else None
-    prev_reps = read_reps(last_week_values) if last_week_values else None
+    w1 = add_extras(count_week1(values), reps, extras or [])
     out: Dict[str, object] = {"week1": w1}
     for n in (2, 3, 4):
-        if prev_reps is None:
+        if last is None:
             due = None
         elif n == 2:
-            # the box's survivors + the '1st Wk' board rows still around:
-            # plenty of new starts go straight onto the board, never the box
-            # A '1st Wk' row with no real mark all week (added late, never
-            # came) counts only if it is on this week's board as 2nd Wk.
+            prev_w1 = last["week1"]
             due = list(prev_w1.around) if prev_w1 else []
-            wk2_now = [r.name for r in reps if r.week == 2]
-            # El Paso's box is Algemar's office (Eve 2026-12-01): its people
-            # stay out of Raf's numbers even once they are on the board.
-            el_paso = box_names(last_week_values, "EL PASO") + box_names(values, "EL PASO")
-            for r in prev_reps:
-                if r.week != 1 or not r.around_eow or is_owner(r.name):
-                    continue
-                if any(same_person(r.name, n0) for n0 in el_paso):
-                    continue
-                if any(same_person(r.name, n0) for n0 in due):
-                    continue
-                if not real_first_week(r, sunday - dt.timedelta(days=13) if sunday else None):
-                    continue
-                if r.came or any(same_person(r.name, n0) for n0 in wk2_now):
-                    due.append(r.name)
         else:
-            due = [r.name for r in prev_reps if r.week == n - 1 and r.around_eow]
+            due = list(last["wk%d" % (n - 1)].around_names)
         out["wk%d" % n] = count_week_n(n, reps, due)
+    return out
+
+
+def count_weeks(tabs: Dict[dt.date, list]) -> Dict[dt.date, Dict[str, object]]:
+    """count_tab() for every WE Sunday, oldest first, each one chained to the
+    week before so the same people are followed from the box to week 4."""
+    out: Dict[dt.date, Dict[str, object]] = {}
+    for s in sorted(tabs):
+        out[s] = count_tab(tabs[s], out.get(s - dt.timedelta(days=7)), EXTRA_WEEK1.get(s))
     return out

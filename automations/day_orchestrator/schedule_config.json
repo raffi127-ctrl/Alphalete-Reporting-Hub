@@ -5895,6 +5895,29 @@
    "timeout_minutes": 20,
    "order": 5.4
   },
+  "new_start_retention": {
+   "on_scheduler": true,
+   "_note": "THURSDAY (Raf Loom 2026-11-29, rules confirmed by Raf 2026-12-07 in Slack). Fills the 'Week 1 Data' block (new start retention, weeks 1-4) of 'NEW Focus Report' on 'All in One Local Office - Raf', column = the WE Sunday that just ended, from the 'Alphalete SALES BOARD 2025' tabs: week 1 = the 'New Starts/Raf' box, weeks 2-4 = the same people followed week to week on the board (Field Status 2nd/3rd/4th Wk). Only people from the box count (Raf: every new start goes through it); El Paso's box (Algemar) never counts; rehires, Masterminds coming back and Jay Turnage's Spectrum group are left out, named in a cell note; LinkedIn hires count (Cole Bollman added by hand in count.EXTRA_WEEK1). Thursday because Alisson cleans the board on Wednesday. Writes COUNT rows only, as values (Megan: no formulas); the % rows are Raf/Maud formulas and are never touched. Fill-blanks: never replaces a number somebody typed. Backfilled 2026-12-07 (492 cells, WE 6/14 - 12/6). Sheets only, no browser. Dry by hand: `python -m automations.new_start_retention.run --dry-run`.",
+   "display_name": "New start retention → Raf's NEW Focus Report (Week 1 Data)",
+   "machine": "Lucy 3",
+   "source_type": "sheet",
+   "data_sources": [],
+   "command": [
+    "automations.new_start_retention.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": [
+     3
+    ]
+   },
+   "priority": "P2",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 10,
+   "order": 50
+  },
   "morning_diag": {
    "stay_home": true,
    "_stay_home_note": "Acts on THIS box (its wake timer / poller / its own 4am log), so a rerun must never move to a lighter Lucy (routing.py, 2026-11-11).",

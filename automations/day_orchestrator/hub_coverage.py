@@ -123,6 +123,9 @@ _NOT_A_REPORT = frozenset({
     # Tue+Wed 4am: El Paso new starts into their box (Eve 2026-12-04) -- a
     # step of the board, like first_weeks
     "el_paso_new_starts_box", "el-paso-new-starts-box",
+    # Thursday 4am: new start retention numbers into Raf's NEW Focus Report
+    # (Eve 2026-12-07) -- a step of that report, not a card of its own
+    "new_start_retention", "new-start-retention",
     # Daily 4am: rep rows wiped by hand on this/last week's tab (Eve
     # 2026-11-30) -- reports only, DMs Eve itself
     "alphalete_sales_board_wiped_rows", "alphalete-sales-board-wiped-rows",
