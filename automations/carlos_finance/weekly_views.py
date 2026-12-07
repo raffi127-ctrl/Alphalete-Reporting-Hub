@@ -499,12 +499,12 @@ def mine_boxes(s, d: Data, dry: bool) -> None:
     for w in weeks:
         lo = w - dt.timedelta(days=6)
         food = sorted((t for t in d.ledger if lo <= t["date"] <= w and t["side"] == "Business" and t["cat"] == "Meals & Team Events"),
-                      key=lambda t: (t["date"], t["amt"]))
+                      key=lambda t: t["amt"])   # biggest first
         if food:
             wk = w
             break
     label = "%s – %s" % ((wk - dt.timedelta(days=6)).strftime("%b %-d"), wk.strftime("%b %-d")) if wk else "no charges yet"
-    food_rows = [[t["date"].strftime("%a %b %-d"), str(t["short"]).strip()[:34], str(t["acct"]).strip(), t["amt"]] for t in food]
+    food_rows = [[str(t["short"]).strip()[:34], t["amt"]] for t in food]   # Carlos 12/6: just where + amount
     total = round(sum(t["amt"] for t in food), 2)
     if dry:
         print("\n== food box (%s): %d charges, total %.2f" % (label, len(food), total))
@@ -526,7 +526,7 @@ def mine_boxes(s, d: Data, dry: bool) -> None:
           [["=IF(%s!L%d=\"\",\"\",%s!L%d)" % (maud_ref, r, maud_ref, r), "=IF(%s!M%d=\"\",\"\",%s!M%d)" % (maud_ref, r, maud_ref, r), "", ""] for r in range(5, 5 + n_people)] + \
           [["edit on the Maud's-way tab", "", "", ""]]
     f0 = 4 + len(pay) + 1          # food box starts after a blank row
-    foodv = [["Food & team nights · " + label, "", "", ""], ["Date", "Where", "Card", "Amount"]] + food_rows + [["TOTAL", "", "", total]]
+    foodv = [["Food & team nights · " + label, ""], ["Where", "Amount"]] + food_rows + [["TOTAL", total]]
     s.values().update(spreadsheetId=PNL, range="'%s'!K4" % TAB_MINE, valueInputOption="USER_ENTERED", body={"values": pay}).execute()
     s.values().update(spreadsheetId=PNL, range="'%s'!K%d" % (TAB_MINE, f0 + 1), valueInputOption="RAW", body={"values": foodv}).execute()
     head = {"backgroundColor": rgb(COLORS["head"]), "textFormat": {"bold": True, "foregroundColor": rgb((1, 1, 1))}, "horizontalAlignment": "CENTER"}
@@ -550,18 +550,16 @@ def mine_boxes(s, d: Data, dry: bool) -> None:
         cell(4, 3 + n_pay, C0 + 1, C0 + 2, {"numberFormat": {"type": "CURRENCY", "pattern": "$#,##0"}}, "numberFormat"),
         cell(3 + n_pay, 4 + n_pay, C0, C0 + 2, {"textFormat": {"italic": True, "fontSize": 9, "foregroundColor": rgb((0.4, 0.4, 0.4))}}, "textFormat"),
         box(3, 3 + n_pay, C0, C0 + 2),
-        {"mergeCells": {"range": rng(fr0, fr0 + 1, C0, C0 + 4), "mergeType": "MERGE_ALL"}},
-        cell(fr0, fr0 + 2, C0, C0 + 4, head, "backgroundColor,textFormat,horizontalAlignment"),
-        cell(fr0 + 2, fr1, C0, C0 + 4, {"backgroundColor": rgb(COLORS["out"]), "horizontalAlignment": "CENTER"}, "backgroundColor,horizontalAlignment"),
-        cell(fr0 + 2, fr1, C0 + 3, C0 + 4, {"numberFormat": {"type": "CURRENCY", "pattern": "$#,##0.00;-$#,##0.00"}}, "numberFormat"),
-        cell(fr1 - 1, fr1, C0, C0 + 4, {"textFormat": {"bold": True}}, "textFormat"),
-        box(fr0, fr1, C0, C0 + 4),
-        {"updateBorders": {"range": rng(fr1 - 1, fr1, C0, C0 + 4), "top": outer}},
+        {"mergeCells": {"range": rng(fr0, fr0 + 1, C0, C0 + 2), "mergeType": "MERGE_ALL"}},
+        cell(fr0, fr0 + 2, C0, C0 + 2, head, "backgroundColor,textFormat,horizontalAlignment"),
+        cell(fr0 + 2, fr1, C0, C0 + 2, {"backgroundColor": rgb(COLORS["out"]), "horizontalAlignment": "CENTER"}, "backgroundColor,horizontalAlignment"),
+        cell(fr0 + 2, fr1, C0 + 1, C0 + 2, {"numberFormat": {"type": "CURRENCY", "pattern": "$#,##0.00;-$#,##0.00"}}, "numberFormat"),
+        cell(fr1 - 1, fr1, C0, C0 + 2, {"textFormat": {"bold": True}}, "textFormat"),
+        box(fr0, fr1, C0, C0 + 2),
+        {"updateBorders": {"range": rng(fr1 - 1, fr1, C0, C0 + 2), "top": outer}},
         {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": C0 - 1, "endIndex": C0}, "properties": {"pixelSize": 30}, "fields": "pixelSize"}},
-        {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": C0, "endIndex": C0 + 1}, "properties": {"pixelSize": 210}, "fields": "pixelSize"}},
-        {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": C0 + 1, "endIndex": C0 + 2}, "properties": {"pixelSize": 230}, "fields": "pixelSize"}},
-        {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": C0 + 2, "endIndex": C0 + 3}, "properties": {"pixelSize": 200}, "fields": "pixelSize"}},
-        {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": C0 + 3, "endIndex": C0 + 4}, "properties": {"pixelSize": 100}, "fields": "pixelSize"}},
+        {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": C0, "endIndex": C0 + 1}, "properties": {"pixelSize": 260}, "fields": "pixelSize"}},
+        {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": C0 + 1, "endIndex": C0 + 2}, "properties": {"pixelSize": 150}, "fields": "pixelSize"}},
     ]
     s.batchUpdate(spreadsheetId=PNL, body={"requests": reqs}).execute()
     log("%s side boxes: fixed pay (mirrored) + food & team nights %s (%d charges, %.2f)" % (TAB_MINE, label, len(food), total))
