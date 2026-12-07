@@ -103,3 +103,31 @@ class OwnerTransfers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClosedWeekSync(unittest.TestCase):
+    """12/7: Tyler Holt's 12/5 transfer landed after Monday's roll. The new
+    tab's 'last week' is re-read instead of a channel alert (Eve)."""
+
+    def test_sync_ok_means_no_alert(self):
+        from automations.alphalete_sales_board import week_roll as W
+        calls, real = [], W.sync_closed_week
+        W.sync_closed_week = lambda book, today, apply: calls.append(apply) or (0, [])
+        try:
+            self.assertTrue(R.sync_closed_week(object(), True))
+        finally:
+            W.sync_closed_week = real
+        self.assertEqual(calls, [True])
+
+    def test_sync_failure_asks_a_person(self):
+        from automations.alphalete_sales_board import week_roll as W
+        real = W.sync_closed_week
+
+        def boom(book, today, apply):
+            raise RuntimeError("quota")
+        W.sync_closed_week = boom
+        try:
+            self.assertFalse(R.sync_closed_week(object(), True))
+        finally:
+            W.sync_closed_week = real
+

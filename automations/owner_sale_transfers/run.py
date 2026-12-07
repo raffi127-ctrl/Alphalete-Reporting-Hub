@@ -175,6 +175,21 @@ def alert(owner: str, problems: List[str], apply: bool) -> None:
     seen_path.write_text(json.dumps(seen, indent=1, sort_keys=True), encoding="utf-8")
 
 
+def sync_closed_week(book, apply: bool) -> bool:
+    """This week's tab takes last week's numbers again. True = done (or, in a
+    preview, shown); False = it failed and a person has to look."""
+    print("\nlast week's tab changed -- re-reading it into this week's tab:")
+    try:
+        from automations.alphalete_sales_board import week_roll as W
+        from zoneinfo import ZoneInfo
+        today = dt.datetime.now(ZoneInfo("America/Chicago")).date()
+        W.sync_closed_week(book, today, apply)
+        return True
+    except Exception as e:  # noqa: BLE001 -- the move itself already happened
+        print("closed-week sync failed: %s: %s" % (type(e).__name__, str(e)[:200]))
+        return False
+
+
 def run_board(gc, cfg: Dict, day: dt.date, apply: bool, force: bool) -> int:
     owner = cfg["owner"]
     apply = apply and bool(cfg.get("apply"))
@@ -218,12 +233,14 @@ def run_board(gc, cfg: Dict, day: dt.date, apply: bool, force: bool) -> int:
                  % (t["row"], t["to"], t["from"], t["date_raw"], t["problem"])
                  for t in late if ST.missed_by_close(t) and t.get("problem")]
     if ST.moved_into_closed_week(moved):
-        # Monday's roll already copied last week's tab. The re-read Raf's board
-        # does (week_roll --sync-closed-week) is not tried on owner boards yet,
-        # so a person is told instead of a guess being written.
-        problems.append("a sale was moved on LAST week's tab after the new week's "
-                        "tab was made -- check the rep's 'last week' number on "
-                        "this week's tab")
+        # Monday's roll already copied last week's tab, so this week's 'last
+        # week' cells and history line are behind. Re-read them the way Raf's
+        # board does (week_roll --sync-closed-week); a person is told only if
+        # that fails (Eve 2026-12-07, after Tyler Holt's 12/5 transfer).
+        if not sync_closed_week(book, apply):
+            problems.append("a sale was moved on LAST week's tab after the new week's "
+                            "tab was made -- check the rep's 'last week' number on "
+                            "this week's tab")
     if problems:
         alert(owner, problems, apply)
     return len(moved)

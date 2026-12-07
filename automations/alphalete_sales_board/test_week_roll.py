@@ -447,5 +447,33 @@ class HeldNewStart(unittest.TestCase):
     def test_real_hold_file_reads(self):
         self.assertIn("ZYON WELLS", W.held_names(dt.date(2026, 11, 30)))
 
+class Renumber(unittest.TestCase):
+    """'#' sits just left of the names: B on Raf's board, A on the Fiber
+    template. 12/7 Cy's WE 12.13 kept =#REF!+1 in A (only B was fixed)."""
+
+    class WS:
+        def __init__(self, col):
+            self.col, self.writes, self.asked = col, [], None
+
+        def get(self, range_name, value_render_option=None):
+            self.asked = range_name
+            return [["1"], ["=A4+1"], ["=#REF!+1"], ["=A6+1"]]
+
+        def batch_update(self, data, value_input_option=None):
+            self.writes += data
+
+    def test_column_a(self):
+        ws = self.WS("A")
+        W._renumber(ws, 4, 7, 1)
+        self.assertEqual(ws.asked, "A4:A7")
+        self.assertEqual(ws.writes, [{"range": "A6", "values": [["=A5+1"]]}])
+
+    def test_default_is_b(self):
+        ws = self.WS("B")
+        W._renumber(ws, 4, 7)
+        self.assertEqual(ws.asked, "B4:B7")
+        self.assertEqual(ws.writes, [{"range": "B6", "values": [["=B5+1"]]}])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -612,7 +612,7 @@ def _fill_board(sh, new, name: str, p: dict) -> dict:
         f["range"] = dict(flt["range"], endRowIndex=flt["range"]["endRowIndex"] - gone)
         reqs.append({"setBasicFilter": {"filter": f}})
     sh.batch_update({"requests": reqs})
-    _renumber(new, p["first"], p["last"] - gone)
+    _renumber(new, p["first"], p["last"] - gone, p["name_col"] - 1)
 
     # the history group: everything under the newest row, collapsed
     if h:
@@ -635,12 +635,15 @@ def _fill_board(sh, new, name: str, p: dict) -> dict:
     return p
 
 
-def _renumber(ws, first: int, last: int) -> None:
-    """The '#' column counts down the rows (=B4+1); a deleted row leaves its
-    neighbour with =#REF!+1. Put the chain back on those."""
-    col = ws.get(range_name="B%d:B%d" % (first, last), value_render_option="FORMULA")
-    fix = [{"range": "B%d" % r, "values": [["=B%d+1" % (r - 1)]]}
-           for r, row in zip(range(first, last + 1), col + [[]] * (last - first + 1))
+def _renumber(ws, first: int, last: int, col: int = 2) -> None:
+    """The '#' column, just left of the names, counts down the rows (=B4+1); a
+    deleted row leaves its neighbour with =#REF!+1. Put the chain back on those.
+    Raf's board has '#' in B, the Fiber template (Cy's) in A -- 12/7 Cy's WE
+    12.13 kept four =#REF!+1 because only B was looked at."""
+    L = K.col_letter(col)
+    got = ws.get(range_name="%s%d:%s%d" % (L, first, L, last), value_render_option="FORMULA")
+    fix = [{"range": "%s%d" % (L, r), "values": [["=%s%d+1" % (L, r - 1)]]}
+           for r, row in zip(range(first, last + 1), got + [[]] * (last - first + 1))
            if r > first and "#REF!" in str(row[0] if row else "")]
     if fix:
         ws.batch_update(fix, value_input_option="USER_ENTERED")
