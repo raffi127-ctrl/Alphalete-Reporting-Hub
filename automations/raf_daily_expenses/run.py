@@ -249,7 +249,7 @@ def init_tab(sh, ws):
     ws.update(range_name='A1', values=[HEAD], value_input_option='RAW')
 
 
-def week_boxes(weeks):
+def week_boxes(weeks, uns_weeks=()):
     """Rows for col M.. : one box per week (newest first). Returns (values, style rows)."""
     out, sty = [], []
     D, E, F = '$D$2:$D$5000', '$E$2:$E$5000', '$F$2:$F$5000'
@@ -259,11 +259,13 @@ def week_boxes(weeks):
         out.append([f'WE {we.month}.{we.day}'] + [''] * 8); sty.append(('title', r0))
         out.append(['', 'Total'] + [f'{d:%A} {d.month}.{d.day}' for d in days]); sty.append(('hdr', r0 + 1))
         first = r0 + 2
-        for i, cat in enumerate(CATS):
+        # Maud 2026-12-07: the Unsorted row only shows in a week that has unsorted items
+        cats = CATS if we in uns_weeks else [c for c in CATS if c != UNS]
+        for i, cat in enumerate(cats):
             r = first + i
             dcells = [f'=SUMIFS({D},{E},$M{r},{F},DATE({d.year},{d.month},{d.day}))' for d in days]
             out.append([cat, f'=SUM(O{r}:U{r})'] + dcells)
-        r = first + len(CATS)
+        r = first + len(cats)
         out.append(['Total for the Day / Weekly', f'=SUM(O{r}:U{r})'] +
                    [f'=SUMIFS({D},{F},DATE({d.year},{d.month},{d.day}))' for d in days]); sty.append(('total', r))
         out.append([''] * 9)
@@ -337,7 +339,9 @@ def main(argv=None):
     weeks, we = [], we_last
     while we >= min(first, since):
         weeks.append(we); we -= dt.timedelta(days=7)
-    box, sty = week_boxes(weeks)
+    uns_weeks = {d + dt.timedelta(days=6 - d.weekday()) for d in
+                 (serial_date(r[5]) for r in allrows if r[4] == UNS and isinstance(r[5], (int, float)))}
+    box, sty = week_boxes(weeks, uns_weeks)
     print(f'{len(new)} new row(s), {len(rows or [])} already on the tab; weeks {", ".join(f"{w.month}/{w.day}" for w in weeks)}')
     if dry:
         for r in new[:15]: print('  ', r[:6])
@@ -387,6 +391,16 @@ def main(argv=None):
                            'backgroundColor,textFormat,horizontalAlignment'))
         else:
             req.append(fmt(rc(r - 1, r, BOX, BOX + 9), {'backgroundColor': rgb(1, .85, .4), 'textFormat': {'bold': True}}, 'backgroundColor,textFormat'))
+    # Maud 2026-12-07: borders on the list and on every weekly box
+    ln = {'style': 'SOLID', 'color': rgb(.6, .6, .6)}
+    no = {'style': 'NONE'}
+    box_border = lambda rng, b: {'updateBorders': {'range': rng, 'top': b, 'bottom': b, 'left': b, 'right': b,
+                                                    'innerHorizontal': b, 'innerVertical': b}}
+    req.append(box_border(rc(0, n_list + 1, 0, 8), ln))
+    req.append(box_border(rc(n_list + 1, 5000, 0, 8), no))          # rows deleted by hand leave no stray lines
+    titles = [r for k, r in sty if k == 'title']; totals = [r for k, r in sty if k == 'total']
+    for t0, t1 in zip(titles, totals):
+        req.append(box_border(rc(t0 - 1, t1, BOX, BOX + 9), ln))
     meta = sh.fetch_sheet_metadata({'fields': 'sheets(properties.sheetId,conditionalFormats)'})
     n_cf = len(next(x for x in meta['sheets'] if x['properties']['sheetId'] == gid).get('conditionalFormats', []))
     req = [{'deleteConditionalFormatRule': {'sheetId': gid, 'index': 0}} for _ in range(n_cf)] + req   # one rule, not one per run
