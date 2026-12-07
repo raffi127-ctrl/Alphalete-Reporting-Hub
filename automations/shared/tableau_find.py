@@ -140,6 +140,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     # the Mini Control Result cell shows the TAIL (~470 chars): the TL;DR last
     tldr = "; ".join(h[:90] for h in hits[:8]) or "nothing on the site names it (no workbook, view or project)"
     print("TL;DR tableau (sci) search '%s': %d hit line(s): %s" % (a.q, len(hits), tldr[:380]))
+    if a.open:
+        # the view slugs alone, last, so they fit the Result cell: the part of
+        # each href after /views/<workbook>/
+        slugs = sorted({h.split("/views/", 1)[1].split("?")[0] for h in hits if "/views/" in h})
+        print("VIEWS (%d): %s" % (len(slugs), "; ".join(slugs)[:440]))
     if a.dm:
         from automations.icd_alerts.post import assert_posting_as_lucy
         from automations.shared.slack_metrics_post import _client
