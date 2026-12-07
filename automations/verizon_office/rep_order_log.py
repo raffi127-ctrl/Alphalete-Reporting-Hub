@@ -105,6 +105,48 @@ PAYOUT_LEVELS = (("Entry-level pay", "30%"),
                  ("Leadership pay at 16 sales", "50%"))
 
 
+def rep_levels(log=print) -> Dict[str, str]:
+    """{name key: 'entry' | 'leader'} off the Vantura Master's 'Verizon Sales
+    Board' tab, its 'Leadership Status' column (Entry Level / Level 1 /
+    Level 2 / Mastermind / In Training / Terminated). Level 1, Level 2 and
+    Mastermind are leaders; everything else is entry. Carlos 2026-12-06: "if
+    the rep is a leader lets just get rid of the 30% payout. if they're an
+    entry level it'll still show the 30% and forward" / "can't you see it on
+    the sales board". Names there are shorter (Will Bautista, Eric Dylan
+    Reese, Nico Murrugarra), so the key is first-3-letters + last name.
+    {} if unreachable -- everyone entry."""
+    try:
+        from automations.recruiting_report.fill import open_by_key
+        v = open_by_key(OL.PROD_SHEET_ID).worksheet("Verizon Sales Board").get_all_values()
+    except Exception as e:  # noqa: BLE001
+        log("[verizon] rep order log: no Sales Board levels (%s) -- everyone entry" % str(e)[:80])
+        return {}
+    hdr_i = next((i for i, r in enumerate(v) if "REP" in r and "Leadership Status" in r), None)
+    if hdr_i is None:
+        log("[verizon] rep order log: Sales Board has no 'Leadership Status' column -- everyone entry")
+        return {}
+    hdr = v[hdr_i]
+    i_rep, i_lvl = hdr.index("REP"), hdr.index("Leadership Status")
+    out = {}
+    for r in v[hdr_i + 1:]:
+        name = r[i_rep].strip() if len(r) > i_rep else ""
+        if not name or not name[0].isalpha():
+            continue
+        lvl = (r[i_lvl] if len(r) > i_lvl else "").strip().lower()
+        out[name_key(name)] = "leader" if (lvl.startswith("level") or lvl == "mastermind") else "entry"
+    return out
+
+
+def name_key(name: str) -> str:
+    parts = " ".join(name.split()).lower().split()
+    return (parts[0][:3] + " " + parts[-1]) if parts else ""
+
+
+def payout_cols_for(level: str) -> Tuple[str, ...]:
+    """A leader's picture starts at 40%; entry level keeps 30% and up."""
+    return PAYOUT_COLS[1:] if level == "leader" else PAYOUT_COLS
+
+
 def payout_box() -> str:
     rows = "".join('<tr><td class="l">%s</td><td class="b">%s</td></tr>' % (_html.escape(lbl), pct)
                    for lbl, pct in PAYOUT_LEVELS)
@@ -298,12 +340,12 @@ def group_weeks(lines: List[dict]):
 
 # ------------------------------------------------------------ the boxes ----
 
-def total_row(lines: Sequence[dict]) -> str:
+def total_row(lines: Sequence[dict], columns: Sequence[str] = COLUMNS) -> str:
+    money = [c for c in columns if c in MONEY_COLS]
     t = totals(lines)
-    first = COLUMNS.index(MONEY_COLS[0])
+    first = list(columns).index(money[0])
     cells = '<td class="tot lbl" colspan="%d">Total</td>' % first
-    cells += "".join('<td class="tot">%s</td>' % _fmt_cell("Est. Revenue" if c == "Actually Paid" else c, t[c])
-                     for c in MONEY_COLS)                 # Actually Paid totals as $ too
+    cells += "".join('<td class="tot">%s</td>' % _fmt_cell(c, t[c]) for c in money)
     return "<tr>%s</tr>" % cells
 
 
@@ -374,15 +416,17 @@ def _plan_cell(ln: dict) -> str:
 
 
 def html_for(rep: str, lines: List[dict], today: dt.date, tier: int, why: str,
-             orders: Dict[Tuple[str, dt.date], int], boxes: bool = False, table: bool = True) -> str:
+             orders: Dict[Tuple[str, dt.date], int], boxes: bool = False, table: bool = True,
+             level: str = "entry") -> str:
     """`table` = the pay-week bands; `boxes` = the calendar / payout / bonus /
     office tier / sales-by-week boxes. Carlos 2026-12-06: "lets take this out
     and we'll send as a separate screenshot" -- the rep picture is the table
     alone, the boxes are their own picture."""
     from automations.uploaded.order_log import STATUS_COLORS, STATUS_TEXT_COLORS, _md
     weeks, pdc = group_weeks(lines)
-    ncol = len(COLUMNS)
-    head = "<tr>" + "".join("<th>%s</th>" % c for c in COLUMNS) + "</tr>"
+    columns = tuple(c for c in COLUMNS if c not in PAYOUT_COLS or c in payout_cols_for(level))
+    ncol = len(columns)
+    head = "<tr>" + "".join("<th>%s</th>" % c for c in columns) + "</tr>"
 
     def row(ln):
         st = ln["Status"]
@@ -409,7 +453,7 @@ def html_for(rep: str, lines: List[dict], today: dt.date, tier: int, why: str,
             if c == "Actually Paid":
                 return _fmt_cell("Est. Revenue", ln.get(c)) if ln.get(c) != "" else ""
             return _fmt_cell(c, ln.get(c))
-        return "<tr>" + "".join('<td style="background:#%s;color:#%s">%s</td>' % (bg, fg, cell(c)) for c in COLUMNS) + "</tr>"
+        return "<tr>" + "".join('<td style="background:#%s;color:#%s">%s</td>' % (bg, fg, cell(c)) for c in columns) + "</tr>"
 
     body = ('<div class="rep">%s</div><div class="sub">Verizon Order Log &nbsp;•&nbsp; last %d days of orders &nbsp;•&nbsp; as of %s &nbsp;•&nbsp; '
             'sale weeks Sun–Sat, paid the second Friday after once approved &nbsp;•&nbsp; office at Tier %d ($%d per new port line)</div>'
@@ -418,7 +462,7 @@ def html_for(rep: str, lines: List[dict], today: dt.date, tier: int, why: str,
     for (ws_, we_, paid) in sorted(weeks):
         blocks.append('<tr><td class="band" colspan="%d">Sold Week %s to %s&nbsp;&nbsp;•&nbsp;&nbsp;Paid Friday %s</td></tr>%s'
                       % (ncol, _md(ws_), _md(we_), _md(paid), head)
-                      + "".join(row(ln) for ln in weeks[(ws_, we_, paid)]) + total_row(weeks[(ws_, we_, paid)]))
+                      + "".join(row(ln) for ln in weeks[(ws_, we_, paid)]) + total_row(weeks[(ws_, we_, paid)], columns))
     if pdc:
         blocks.append('<tr><td class="pdc" colspan="%d">Pending / Disconnect / Cancel</td></tr>%s' % (ncol, head)
                       + "".join(row(ln) for ln in pdc))
@@ -444,9 +488,9 @@ def html_for(rep: str, lines: List[dict], today: dt.date, tier: int, why: str,
 
 
 def render(rep: str, lines: List[dict], today: dt.date, tier: int, why: str, orders, out: Path,
-           boxes: bool = False, table: bool = True) -> Path:
+           boxes: bool = False, table: bool = True, level: str = "entry") -> Path:
     from automations.b2b_metrics.rep_boards import _capture_board
-    return _capture_board(html_for(rep, lines, today, tier, why, orders, boxes=boxes, table=table), out,
+    return _capture_board(html_for(rep, lines, today, tier, why, orders, boxes=boxes, table=table, level=level), out,
                           width=2300 if table else 1700)
 
 
@@ -469,6 +513,7 @@ def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None
     for l in lines:
         per[l["rep"]].append(l)
     shots: Dict[str, Path] = {}
+    levels = rep_levels(log=log)
     cutoff = today - dt.timedelta(days=DAYS_SHOWN)
     for rep in sorted(per):
         if only and only.lower() not in rep.lower():
@@ -477,7 +522,9 @@ def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None
         if not shown:
             continue                       # nothing sold in the window: no page
         png = OUT_DIR / ("%s %s.png" % (rep.replace("/", "-"), today.isoformat()))
-        shots[rep] = render(rep, shown, today, tier, why, orders, png)
+        level = levels.get(name_key(rep), "entry")
+        shots[rep] = render(rep, shown, today, tier, why, orders, png, level=level)
+        log("[verizon] rep order log: %s is %s" % (rep, level))
         # the boxes as their own picture, beside it (sent separately)
         render(rep, per[rep], today, tier, why, orders, png.with_name(png.stem + " boxes.png"), boxes=True, table=False)
         log("[verizon] rep order log: %s -- %d line(s) -> %s" % (rep, len(per[rep]), png.name))
