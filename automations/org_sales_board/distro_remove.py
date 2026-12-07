@@ -71,6 +71,11 @@ REMOVALS: dict = {
         # y WE 09.27 en Retail JE. Eve confirmo sacarlo aunque deja de recibir
         # el Override Bulletin. Sale tambien de distro_fallback.json.
         ("Brandon Stallkamp", "bstallkamp10@gmail.com"),
+        # 2026-12-07 (Eve, pedido de Maud), regla de dos semanas: Alex Nicholas,
+        # 0 en WE 11.22 y WE 11.29 en Retail JE. Sale tambien de
+        # distro_fallback.json. Mark Anthony Ergino salio el mismo dia pero no
+        # estaba en ningun grupo.
+        ("Alex Nicholas", "agnbusinessnetwork@gmail.com"),
     ],
     # Owners Call Reminder's distro — no code fallback, the live group is it.
     "Org. Call Invite": [
