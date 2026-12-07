@@ -58,6 +58,22 @@ class Undated(unittest.TestCase):
         self.assertEqual(W.findings(v, "Sales Board", MON), [])
         self.assertTrue(W.findings(v, "Sales Board", TUE))
 
+    def test_monday_board_with_last_weeks_sales_says_last_weeks_dates(self):
+        # Eve 2026-12-07: Vincent's 'Sales Board' on Monday 12/7 still had
+        # 11/30-12/6 sales under 'WE 11/23 - 11/29'
+        v = board("WE 11/23 - 11/29", [23, 24, 25, 26, 27, 28, 29])
+        v[3] += ["3"]  # Ana: 3 apps on Tuesday
+        mon = dt.date(2026, 12, 7)
+        found = W.findings(v, "Sales Board", mon)
+        self.assertEqual([(x.before, x.after) for x in found],
+                         [("23", "30"), ("WE 11/23 - 11/29", "WE 11/30-12/6")])
+        self.assertEqual(W.findings(v, "Copy of 11/28/26", mon)[-1].after, "WE 11/30-12/6")
+
+    def test_monday_board_with_only_monday_sales_says_this_week(self):
+        v = board("WE 11/23 - 11/29", [23, 24, 25, 26, 27, 28, 29])
+        found = W.findings(v, "Sales Board", dt.date(2026, 12, 7))
+        self.assertEqual(found[-1].after, "WE 12/7-12/13")
+
 
 class Days(unittest.TestCase):
     def test_number_under_the_long_name(self):

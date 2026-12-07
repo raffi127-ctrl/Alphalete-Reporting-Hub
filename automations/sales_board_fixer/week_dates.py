@@ -160,7 +160,14 @@ def findings(values, title: str, today: dt.date, formulas=None) -> List[Finding]
         first = first or out
     if named and formulas is not None:
         return _make_fixable(first, numbers, label_cell, title, named, formulas)
-    if not named and not any(_day_sales(values).values()):
+    sold = _day_sales(values)
+    if not named and today.weekday() == 0 and any(sold.get(d) for d in range(1, 7)):
+        # Eve 2026-12-07: Monday, Dover's 'Copy of 11/28/26' and Vincent's
+        # 'Sales Board' still held last week's sales (Tue..Sat filled): the
+        # warning said 'should be WE 12/7-12/13' when for that board it's
+        # last week's dates. Say last week's.
+        return _compare(numbers, label, label_cell, title, this_week - dt.timedelta(days=7))
+    if not named and not any(sold.values()):
         # Eve 2026-11-12: Isaiah's 'NEW Sales Board' -- every rep 0 all week,
         # dates from WE 12/28/25. A board nobody sells on is retired, not
         # misdated; once sales land, the warning (or rolled_this_week) comes.
