@@ -138,3 +138,35 @@ class LabeledRowsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SlotRepliesTest(unittest.TestCase):
+    """Kash 12/7: one reply per time slot, first names, a "Job ad:" line."""
+    D = dt.date(2026, 12, 8)
+
+    def rows(self, text):
+        from automations.ad_photo_threads import collect, config
+        return [(r[config.COL_NAME], r[config.COL_TITLE], r[config.COL_QUALIFY], r["_ts"])
+                for r in collect.slot_slack_rows(text, self.D, "1.2")]
+
+    def test_trailer_line_covers_the_reply(self):
+        got = self.rows("9am\nLindsey:x: Left Zoom early\n"
+                        "Kaylee:white_check_mark:Child care, open schedule\n"
+                        "Job ad: Entry Level AT&amp;T Associate")
+        self.assertEqual(got, [("Lindsey", "Entry Level AT&T Associate", "Disqualify", "1.2"),
+                               ("Kaylee", "Entry Level AT&T Associate", "Qualify", "1.2")])
+
+    def test_header_lines_split_the_reply(self):
+        got = self.rows("10am\n*Job ad:* Sales Rep\nAna:white_check_mark: x\n"
+                        "Job ad: Retail Associate\nCamden(Acie) :x: part time only")
+        self.assertEqual([(n, t) for n, t, _, _ in got],
+                         [("Ana", "Sales Rep"), ("Camden", "Retail Associate")])
+
+    def test_no_ad_line_blank_title_and_no_show_skipped(self):
+        self.assertEqual(self.rows("8am\nNo Show"), [])
+        self.assertEqual([t for _, t, _, _ in self.rows("8am\nErik:white_check_mark: ok")], [""])
+
+    def test_day_counts_only_with_a_job_ad_line(self):
+        from automations.ad_photo_threads import collect
+        self.assertFalse(collect.has_slot_ad("9am\nKaylee:white_check_mark: job in retail"))
+        self.assertTrue(collect.has_slot_ad("9am\nKaylee:white_check_mark: x\nJob ad: Sales Rep"))

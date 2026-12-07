@@ -60,6 +60,9 @@ class Candidate:
     images: List[dict] = field(default_factory=list)
     shared: bool = False              # images are the slot's group call
     reply_ts: Optional[str] = None
+    # config.SLOT_REPLIES: the reply this person was read from. First names
+    # only (two "Victoria"s a day), so they pair with that reply alone.
+    slot_ts: Optional[str] = None
     # How Slack spelled them when it differs from the sheet (first-name match)
     # — the Zoom tile may carry that spelling, so the cropper looks for both.
     alt_names: List[str] = field(default_factory=list)
@@ -461,6 +464,56 @@ def labeled_slack_rows(text: str, day: dt.date) -> List[Dict[str, str]]:
     return out
 
 
+# Kash (Lucia, in-house since 11/6), one reply per time slot, first names:
+#   "9am\nLindsey:x: Left Zoom early\nKaylee:white_check_mark:Child care, ..."
+#   "11am\n...\nCamden(Acie) :x: wanting part time only"
+# Maddie 12/7: plus a "Job ad: <title>" line. Above its people (header) or
+# under them (trailer); one line for the whole reply covers everyone.
+_SLOT_NAME = re.compile(r"^([A-Z][A-Za-z.'’-]*(?:\s+[A-Z][A-Za-z.'’-]*)?)\s*(?:\([^)]*\))?\s*"
+                        r"(:(?:white_check_mark|heavy_check_mark|x):|✅|❌)")
+_SLOT_AD = re.compile(r"\bjob\s*a+d\b|\bjob\s*title\b", re.I)
+
+
+def _slot_title(text: str) -> str:
+    m = _SLOT_AD.search(text)
+    t = text[m.end():] if m else ""
+    t = re.split(r":[a-z_]+:", t, maxsplit=1)[0]
+    t = t.strip(" \t:.-–—,_")
+    return "" if re.fullmatch(r"(no\s*ad|none|n/?a)?", t, re.I) else t
+
+
+def has_slot_ad(text: str) -> bool:
+    return any(_SLOT_AD.search(ln) for ln in (text or "").splitlines())
+
+
+def slot_slack_rows(text: str, day: dt.date, ts: str = "") -> List[Dict[str, str]]:
+    """One row per "Name:emoji: notes" line of a time-slot reply, the ad from
+    its "Job ad:" line (blank if the reply has none)."""
+    out, open_rows, pending = [], [], ""
+    for raw in (text or "").replace("&amp;", "&").splitlines():
+        ln = raw.replace("*", "").strip(" •·_\t")
+        m = _SLOT_NAME.match(ln)
+        if not m:
+            if _SLOT_AD.search(ln):
+                title = _slot_title(ln)
+                if open_rows:                  # trailer: the people just above
+                    for r in open_rows:
+                        r[config.COL_TITLE] = title
+                    open_rows = []
+                pending = title                # header: the people below
+            continue
+        low = ln.lower()
+        row = {config.COL_DATE: day.strftime("%m/%d/%Y"), config.COL_NAME: m.group(1).strip(),
+               config.COL_TITLE: _slot_title(ln) if _SLOT_AD.search(ln) else pending,
+               config.COL_INTERVIEWER: "",
+               config.COL_QUALIFY: "Disqualify" if (":x:" in low or "❌" in ln) else "Qualify",
+               config.COL_STARS: _row_stars(ln), "_ts": ts}
+        if not row[config.COL_TITLE]:
+            open_rows.append(row)
+        out.append(row)
+    return out
+
+
 def slack_rows(cl=None, multi_only: bool = False) -> List[Dict[str, str]]:
     """Every candidate in the office's daily threads since THREADS_SINCE, as
     sheet rows. Read once per process per office. `multi_only`: just the
@@ -482,6 +535,12 @@ def slack_rows(cl=None, multi_only: bool = False) -> List[Dict[str, str]]:
                 if not any(s["thread_re"].search(m.get("text", "") or "") for s in config.SOURCES):
                     continue
                 day = dt.datetime.fromtimestamp(float(m["ts"]), CENTRAL).date()
+                if getattr(config, "SLOT_REPLIES", False):
+                    replies = _replies(cl, m["ts"], ch)
+                    if any(has_slot_ad(r.get("text") or "") for r in replies):
+                        for r in replies:
+                            rows += slot_slack_rows(r.get("text") or "", day, r.get("ts", ""))
+                    continue
                 for reply in _replies(cl, m["ts"], ch):
                     many = multi_slack_rows(reply.get("text") or "", day)
                     if not multi_only:
@@ -493,10 +552,13 @@ def slack_rows(cl=None, multi_only: bool = False) -> List[Dict[str, str]]:
                 break
     # Gianni Isom 11/6: "late join" at 10:15, interviewed at 2:45 -- one
     # person a day; the later line (the real interview) wins.
+    # (Slot rows are first names: two "Victoria"s a day are two people.)
+    def _who(r):
+        return (r[config.COL_DATE], _fold(r[config.COL_NAME]), r.get("_ts", ""))
     last = {}
     for r in rows:
-        last[(r[config.COL_DATE], _fold(r[config.COL_NAME]))] = r
-    rows = [r for r in rows if last[(r[config.COL_DATE], _fold(r[config.COL_NAME]))] is r]
+        last[_who(r)] = r
+    rows = [r for r in rows if last[_who(r)] is r]
     _SLACK_ROWS[memo] = rows
     return rows
 
@@ -650,7 +712,8 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
                             interviewer=r.get(config.COL_INTERVIEWER, ""),
                             qualify=r.get(config.COL_QUALIFY, ""),
                             stars=r.get(config.COL_STARS, ""),
-                            source=src["label"])
+                            source=src["label"],
+                            slot_ts=r.get("_ts") or None)
                   for r in tabs[src["tab"]]
                   if _parse_date(r[config.COL_DATE]) == day and r[config.COL_NAME]]
         rep.candidates += todays
@@ -665,11 +728,12 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
             continue
 
         msgs = _replies(cl, parent["ts"], parent.get("_channel"))
-        loose = first_name_matches(msgs, todays, book)
+        by_name = [c for c in todays if not c.slot_ts]
+        loose = first_name_matches(msgs, by_name, book)
         for i, msg in enumerate(msgs):
-            named = sorted(_full_named(msg, todays) + loose.get(i, []),
+            named = sorted(_full_named(msg, by_name) + loose.get(i, []),
                            key=lambda p: p[0])
-            named = [c for _, c in named]
+            named = [c for _, c in named] + [c for c in todays if c.slot_ts == msg["ts"]]
             imgs = _images(msg)
             for c in named:
                 _add_note(c, msg.get("text", ""), book)
@@ -704,10 +768,10 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
         elif c.ad is None:
             c.ad = answered_ad(c, day, book)
     for c in rep.candidates:
-        if c.ad is None and not c.already:
+        if c.ad is None and not c.already and not c.slot_ts:   # first names: too thin
             c.already = same_person_row(c, day, tabs, book)
     blank = [c for c in rep.candidates
-             if c.ad is None and not c.already and lookup_ok(c)]
+             if c.ad is None and not c.already and lookup_ok(c) and not c.slot_ts]
     if blank:
         oids = {s["office_id"] for s in sources if s.get("office_id")}
         try:
