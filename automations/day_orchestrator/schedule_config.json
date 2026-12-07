@@ -21704,7 +21704,8 @@
    "timeout_minutes": 10
   },
   "rc_contact_sync_verizon": {
-   "on_scheduler": false,
+   "on_scheduler": true,
+   "_on_scheduler_note": "DAILY since 2026-12-06 (Carlos: \"have verizon customers been getting added to the contact list?\" -- they had not: this entry was hand-run only, so new Verizon lines never reached Taylor's book). Mon-Sat after the Credico files land.",
    "_off_scheduler_note": "Verizon customers -> Taylor's RingCentral address book with '(VZ)' on the last name, one contact per live line, off the 'VZ Credico Lines' tab (verizon_credico_lines on Lucy 1). dedup by phone + state file; cancelled lines skipped. Carlos 2026-11-15. Lucy 2: the RingCentral creds live there (rc_contact_sync).",
    "_base_args_note": "LIVE since 2026-11-16 (Megan, declared). `base_args` carries --live, so this HANDLE creates contacts for real -- `lucy rerun rc_contact_sync_verizon` is no longer a preview. Before this it was [], and the module is dry-run unless --live, so the handle previewed and created nothing: Carlos asked for the sync on 11-15 ('Go ahead and add in the customers you see on there') and it had never actually added anybody. It also meant the report could not close its own ticket -- a dry run creates no contacts, so it writes no manifest, so delivery_check correctly answered 'nothing can confirm it DELIVERED' every single run. What makes live-by-default safe here is the dedup: the address book is indexed by phone AND a state file records every line done, so a re-run adds nothing twice. For a preview now, run the module directly WITHOUT --live (python -m automations.rc_contact_sync.verizon).",
    "machine": "Lucy 2",
@@ -21720,7 +21721,15 @@
     "--live"
    ],
    "cadence": {
-    "weekdays": []
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "not_before": "11:30"
    },
    "priority": "P3",
    "freshness_target": null,
@@ -21729,6 +21738,40 @@
     "type": "not_configured"
    },
    "timeout_minutes": 150
+  },
+  "rc_verizon_texts": {
+   "on_scheduler": true,
+   "_on_scheduler_note": "ONE-OFF for Mon 2026-12-07 10:00 (Carlos 2026-12-06): group texts from Taylor's line, customer + rep + Nico -- 'checkin' to Verizon customers approved on/after 11/17, 'activate' to orders with an Activation Date in the last 35 days, no approval, not cancelled. --only-on makes every other 7th of the month a no-op; state files mean nobody is texted twice. Drop this entry after it runs.",
+   "machine": "Lucy 2",
+   "display_name": "RC texts: Verizon check-in + activation help (group with rep + Nico)",
+   "source_type": "api",
+   "data_sources": [
+    "Vantura Master - Verizon Order Log tab"
+   ],
+   "command": [
+    "automations.rc_contact_sync.verizon_texts"
+   ],
+   "base_args": [
+    "--live",
+    "--only-on",
+    "2026-12-07"
+   ],
+   "cadence": {
+    "weekdays": [],
+    "days_of_month": [
+     7
+    ],
+    "not_before": "10:00",
+    "start_on_time": true
+   },
+   "priority": "P2",
+   "freshness_target": null,
+   "depends_on": [],
+   "close_on": "exit_zero",
+   "verify": {
+    "type": "not_configured"
+   },
+   "timeout_minutes": 60
   },
   "lucy_say": {
     "on_scheduler": false,
