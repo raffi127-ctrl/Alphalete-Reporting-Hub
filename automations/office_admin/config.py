@@ -178,9 +178,23 @@ OFFICES: Dict[str, Office] = {
                   # line does not arm forty owners' billing at once.
                   drug_mode="live",
                   alert_at="16:30", apex_mode="dry", ov_program="RES-AT&T",
-                  # 23965 = Algemar Kennel El Paso, a new launch onboarding
-                  # under Raf (Megan 2026-11-20).
-                  extra_appstream_ids=(("23965", "Algemar Kennel El Paso"),)),
+                  # WHICH FUNNELS THE ONBOARDING BOARD IS BUILT FROM, and
+                  # only those. Raf has six ApplicantStream accounts to his
+                  # name -- 11280, 23965, 24065, 24226, 24279, 24290 -- and
+                  # the board wants two of them (Megan, 2026-12-07, pointing
+                  # at the office picker: "it should just be these 2").
+                  #
+                  # 23965 (Algemar Kennel El Paso) came off. It went in on
+                  # 2026-11-20 as a new launch onboarding under Raf, and its
+                  # people were landing on his board while his own LinkedIn
+                  # funnel was not read at all: his hand-kept D2D OBCL 12.7
+                  # and our 12/06 board shared only 61 names, with fourteen
+                  # on each side the other had never heard of.
+                  #
+                  # THIS LIST IS THE BOARD'S, NOT THE OFFICE'S. 23965 is
+                  # still Raf's account everywhere else -- the SMS audit, the
+                  # push channel, the AI preferences all keep reading it.
+                  extra_appstream_ids=(("24226", "LinkedIn funnel"),)),
 }
 
 
