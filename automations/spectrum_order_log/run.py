@@ -557,6 +557,14 @@ def main(argv=None) -> int:
     for r in recs[:50]:
         print("  " + " | ".join(str(r[h]) for _, h in COLUMNS))
 
+    # Our copy of the Sales Board shows Spectrum from these same lines (Eve 12/07): keep them in the
+    # bridge sheet for the Lucy that pulls OwnerVille. Never fails the order log.
+    try:
+        from automations.ov_sales_board import spectrum as SB
+        print(f"  sales board copy: {SB.save_order_lines(recs)} line(s) -> bridge '{SB.SALES_TAB}'")
+    except Exception as e:  # noqa: BLE001
+        print(f"  ⚠ sales board copy skipped: {type(e).__name__}: {str(e)[:200]}")
+
     name = f"Spectrum Order Log {today:%m-%d-%Y}.xlsx"
     path = to_xlsx(recs, OUT_DIR / name, today)
     print(f"  saved {path}")

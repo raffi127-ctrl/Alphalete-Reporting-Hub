@@ -134,9 +134,45 @@ def pull(headless=True):
         open_ceo_dashboard(page, rqst)
         frame = find_board_frame(page)
         data = _main_world(frame, call)
+        roster = _roster(page, rqst)
     if not data or not data.get("knocks") or not data.get("sales"):
         raise SystemExit("OwnerVille returned no knocks or no sales -- not replacing the board's data")
+    _add_spectrum(data, roster)
     return data
+
+
+def _roster(page, rqst):
+    """OwnerVille's Sales Reps list (live reps) with their OwnerVille ids, for matching the Spectrum
+    names. Never fails the pull: [] and a note when OwnerVille does not answer."""
+    from automations.terminated_reps.ov_retire import open_p20, roster
+    try:
+        return roster(page, rqst, inactive=False)
+    except Exception as e:  # noqa: BLE001
+        print("-> rep list from the dashboard failed (%s); retrying from the Sales Reps page"
+              % type(e).__name__, flush=True)
+    try:
+        return roster(page, open_p20(page), inactive=False)
+    except Exception as e:  # noqa: BLE001
+        print("! OwnerVille rep list failed (%s: %s) -- Spectrum reps go by name only"
+              % (type(e).__name__, str(e)[:200]), flush=True)
+        return []
+
+
+def _add_spectrum(data, roster):
+    """data['spectrum'] = Spectrum knocks (OpenDoor) + sales (Charter order log), matched to OwnerVille
+    ids (spectrum.py, Eve 12/07). The live board page ignores the block; only the Spectrum test page
+    reads it. A failure here is written into the block and never stops the pull."""
+    try:
+        from automations.ov_sales_board import spectrum
+        data["spectrum"] = spectrum.block_for(data, roster)
+        b = data["spectrum"]
+        print("Spectrum: %d knock days, %d sale days, %d reps; not in OwnerVille: %s; sales saved %s"
+              % (len(b["knocks"]), len(b["sales"]), len(b["people"]),
+                 ", ".join(sorted(set(b["unmatched"]["knocks"]) | set(b["unmatched"]["sales"]))) or "none",
+                 b.get("salesSaved") or "never"), flush=True)
+    except Exception as e:  # noqa: BLE001
+        data["spectrum"] = {"error": "%s: %s" % (type(e).__name__, str(e)[:300])}
+        print("! Spectrum block failed: %s" % data["spectrum"]["error"], flush=True)
 
 
 def write_bridge(text, generated_at):

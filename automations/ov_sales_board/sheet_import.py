@@ -31,7 +31,8 @@ from automations.alphalete_sales_board import config as C, fill as F, week_roll 
 from automations.rep_sales_fill import board as B
 
 FIELDS = {"trainer": "trainer", "drug": "drug test", "dd": "direct deposit", "aplay": "a-play",
-          "location": "location", "gas": "gas bonus", "addto": "add applied"}
+          "location": "location", "gas": "gas bonus", "addto": "add applied",
+          "campaign": "campaign"}     # ATT / Spectrum: which campaign the board counts a rep under (Eve 12/07)
 NS_FIELDS = {"trainer": "trainers", "email": "email", "orientation": "ran orientation", "location": "location",
              "team": "team", "reason": "reason lost", "notes": "notes", "gender": "gender"}
 
