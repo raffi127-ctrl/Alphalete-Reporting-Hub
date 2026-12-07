@@ -184,6 +184,24 @@ def reception_account(office_key: str) -> str:
     return ""
 
 
+def token_account(svc) -> str:
+    """Which Google account the credential in hand actually belongs to.
+
+    Lower-cased, or "" when the account will not say. Used to catch a token
+    minted under the wrong sign-in -- see `contacts`.
+    """
+    try:
+        me = svc.people().get(resourceName="people/me",
+                              personFields="emailAddresses").execute()
+    except Exception:           # noqa: BLE001 -- the read below says it louder
+        return ""
+    for a in (me.get("emailAddresses") or []):
+        got = str(a.get("value") or "").strip().lower()
+        if got:
+            return got
+    return ""
+
+
 def contacts(office_key: str, week_start: dt.date, *,
              dry_run: bool = True, log=print) -> int:
     """Contact Added, read off the office's reception Google Contacts.
@@ -271,6 +289,30 @@ def contacts(office_key: str, week_start: dt.date, *,
 
     try:
         svc = K.service(account)
+        signed_in = token_account(svc)
+        # WHOSE ACCOUNT IS THIS, REALLY? `has_token` only says a file with
+        # that name is on the disk, and the name is made from the address we
+        # MEANT -- `contacts-rw-token-alphaletereception.json` -- while what
+        # is inside it is whichever Google account somebody actually picked in
+        # the chooser when they ran the one-time flow at that Mac.
+        #
+        # Get that wrong and nothing fails. The read succeeds, against the
+        # wrong account, and comes back with a few hundred of somebody's own
+        # contacts instead of the office's reception book -- so every person
+        # on the week matches nobody and the step answers a clean zero. On
+        # Raf's box on 2026-12-07 that zero would have taken Contact Added
+        # from 97% of the office to none of it, and there was nothing in the
+        # answer to say why ([[feedback_dont_explain_away_a_zero]]).
+        #
+        # One call, before the 17-page read, and it is the cheapest call in
+        # the step.
+        if signed_in and signed_in != account.strip().lower():
+            raise RuntimeError(
+                "the Google Contacts token on this machine is signed in as "
+                "%s, not %s. The lookup would have read the wrong account's "
+                "contacts and matched nobody, so nothing was ticked. "
+                "Re-authorise on that Mac and pick %s in the account chooser."
+                % (signed_in, account, account))
         by_phone, by_email = K.existing_index(svc)
     except Exception as e:      # noqa: BLE001 -- re-raised with the reason
         # AN ACCOUNT THAT COULD NOT BE READ IS NOT AN ACCOUNT WITH NOBODY IN

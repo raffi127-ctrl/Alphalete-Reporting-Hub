@@ -293,3 +293,68 @@ def test_nothing_on_an_office_machine_imports_the_sweeps_runner():
                     node.module == "automations.obcl_ov_sweep.run":
                 raise AssertionError("%s:%d imports the sweep's runner"
                                      % (name, node.lineno))
+
+
+class _FakeMe:
+    """Just enough People API to answer `people/me`."""
+    def __init__(self, email):
+        self._email = email
+
+    def people(self):
+        return self
+
+    def get(self, **kw):
+        return self
+
+    def execute(self):
+        return {"emailAddresses": [{"value": self._email}]}
+
+
+def test_a_token_minted_under_the_wrong_sign_in_is_a_fault_not_a_zero(monkeypatch):
+    """`has_token` only says a file with that NAME is on the disk, and the
+    name is made from the address we meant. What is inside it is whichever
+    Google account somebody picked in the chooser at that Mac.
+
+    Get that wrong and nothing fails: the read succeeds against the wrong
+    account and every person on the week matches nobody, so the step answers
+    a clean zero -- which on Raf's office would have taken Contact Added from
+    97% of the week to none of it.
+    """
+    from automations.second_round_contacts import contacts as K
+    _account(monkeypatch, phones=("5550100100",))
+    monkeypatch.setattr(K, "service", lambda a: _FakeMe("rafseco@gmail.com"))
+    got = _board(monkeypatch, [{"Name": "Ada", "Last Name": "Lovelace",
+                                "Phone": "(555) 010-0100",
+                                "Contact Added": ""}])
+    with pytest.raises(RuntimeError) as e:
+        ES.contacts("raf", MON, dry_run=True, log=lambda *a: None)
+    said = str(e.value)
+    assert "rafseco@gmail.com" in said and "recep@example.com" in said, \
+        "it names BOTH accounts -- the one in hand and the one wanted"
+    assert got == {}, "nothing is ticked off the wrong account"
+
+
+def test_the_right_sign_in_goes_straight_through(monkeypatch):
+    from automations.second_round_contacts import contacts as K
+    _account(monkeypatch, phones=("5550100100",))
+    monkeypatch.setattr(K, "service", lambda a: _FakeMe("RECEP@Example.com"))
+    got = _board(monkeypatch, [{"Name": "Ada", "Last Name": "Lovelace",
+                                "Phone": "(555) 010-0100",
+                                "Contact Added": ""}])
+    ES.contacts("raf", MON, dry_run=True, log=lambda *a: None)
+    assert got == {"Ada Lovelace": {"Contact Added": True}}, \
+        "the comparison is case-blind -- Google hands the address back as typed"
+
+
+def test_an_account_that_will_not_say_who_it_is_is_not_blocked(monkeypatch):
+    """A People API that answers nothing for `people/me` is not evidence of
+    the wrong account, and refusing the step on it would turn one more silent
+    zero into a step that never runs."""
+    from automations.second_round_contacts import contacts as K
+    _account(monkeypatch, phones=("5550100100",))
+    monkeypatch.setattr(K, "service", lambda a: object())
+    got = _board(monkeypatch, [{"Name": "Ada", "Last Name": "Lovelace",
+                                "Phone": "(555) 010-0100",
+                                "Contact Added": ""}])
+    ES.contacts("raf", MON, dry_run=True, log=lambda *a: None)
+    assert got == {"Ada Lovelace": {"Contact Added": True}}
