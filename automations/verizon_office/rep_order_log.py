@@ -414,10 +414,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from automations.shared.slack_metrics_post import _client
         client = _client()
         assert_posting_as_lucy(log=print)
-        # a file upload wants the DM's channel id (D...), not the person's U...
-        # id (Slack: "input must match regex pattern ^[CGDZ", 2026-12-06)
-        channel = client.conversations_open(users=a.dm)["channel"]["id"] if a.dm.startswith("U") else a.dm
-        client.files_upload_v2(channel=channel, file=str(pdf), filename=pdf.name,
+        client.files_upload_v2(channel=a.dm, file=str(pdf), filename=pdf.name,
                                initial_comment=":clipboard: *Verizon Rep Order Logs* — %d reps, %s"
                                % (len(shots), today.strftime("%B %d")))
         print("sent %s to %s" % (pdf.name, a.dm))
