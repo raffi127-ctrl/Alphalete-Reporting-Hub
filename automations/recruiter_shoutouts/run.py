@@ -1627,7 +1627,65 @@ EXTRA_QUOTES = [
     ("niveleq", "🏆 ¡Qué nivel de equipo!"),
     ("vamosparceros", "🚀 ¡Vamos, parceros!"),
     ("maquina", "⚙️ ¡Una máquina!"),
+    ("perronegro", "¡Vamo' a celebrarlo en perro negro! 💃"),   # Eve 12/7
 ]
+
+
+# Eve 12/7: the Honduran / Salvadoran ones (no nationality named). On a day in
+# HN_SV_DAYS one of them is sure to go out in a live post (appended if the
+# post had no closer), so the team sees they're in it too. Once that day.
+HN_SV_KEYS = ("chivo", "macizo", "baleadas", "baleadascasa", "punta", "sopacaracol", "asimero")
+HN_SV_DAYS = {dt.date(2026, 12, 7)}
+HN_SV_DONE = "hn-sv-day"                 # file in STATE: the date it went out
+
+# Eve 12/7: "¡Eso, catracha!" -- ONLY on a live post that names one of the two
+# Hondurans on the team (first name as the ARS sheets write it), and NOT every
+# time: at most once a week, and even then a coin flip per post.
+CATRACHAS = {"carmen", "estefanny"}
+CATRACHA_DONE = "catracha-week"          # file in STATE: the ISO week it last went out
+CATRACHA_ODDS = 0.5
+
+
+def hn_sv_quote(D: dt.date, salt: int = 0):
+    """The day's forced Honduran/Salvadoran line, or None (not a forced day,
+    or it already went out today)."""
+    if D not in HN_SV_DAYS:
+        return None
+    if (STATE / HN_SV_DONE).exists() and (STATE / HN_SV_DONE).read_text(encoding="utf-8").strip() == D.isoformat():
+        return None
+    pool = [q for k, q in EXTRA_QUOTES if k in HN_SV_KEYS]
+    return pool[(D.toordinal() + salt) % len(pool)]
+
+
+def catracha_line(line: str, D: dt.date, roll: float):
+    """`line` with "¡Eso, catracha!" added when it names Carmen or Estefanny,
+    the week's one hasn't gone out and the coin flip says yes. None otherwise."""
+    used = (STATE / CATRACHA_DONE).read_text(encoding="utf-8").strip() if (STATE / CATRACHA_DONE).exists() else ""
+    if used == _week_key(D) or roll >= CATRACHA_ODDS:
+        return None
+    names = {w.strip("*,:!.()").lower() for w in line.split()}
+    hits = names & CATRACHAS
+    if not hits:
+        return None
+    return add_closer(line, "¡Eso, catrachas!" if len(hits) > 1 else "¡Eso, catracha!")
+
+
+def add_closer(line: str, closer: str) -> str:
+    """`closer` at the end of `line`, same shape as the live closers: the
+    line's own end emoji goes after the closer (one emoji, not two), and the
+    line ends in "!" before it."""
+    w = line.rstrip().split(" ")
+    tail = w.pop() if len(w) > 1 and _is_emoji_token(w[-1]) else ""
+    c = closer.split(" ")
+    if tail and len(c) > 1 and _is_emoji_token(c[0]):
+        c.pop(0)                                   # the closer's own emoji goes
+    if tail and len(c) > 1 and _is_emoji_token(c[-1]):
+        c.pop()
+    if not tail and len(c) > 1 and _is_emoji_token(c[0]):
+        c.append(c.pop(0))                         # its emoji at the END, never mid-line
+    base = " ".join(w)
+    base = base if base.endswith("!") else base.rstrip(".") + "!"
+    return " ".join(x for x in (base, " ".join(c), tail) if x)
 
 
 def _week_key(D: dt.date) -> str:
@@ -2087,8 +2145,11 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     new = {k: v for k, v in found.items() if k not in seen}
     new_m = {k: v for k, v in marks.items() if k not in seen}
     quote = next_quote(D)
-    text = quote[1] if quote else EXTRA_QUOTES[
-        int(now.timestamp() // 900) % len(EXTRA_QUOTES)][1]
+    hn_sv = hn_sv_quote(D, int(now.timestamp() // 900))
+    text = hn_sv or (quote[1] if quote else EXTRA_QUOTES[
+        int(now.timestamp() // 900) % len(EXTRA_QUOTES)][1])
+    if hn_sv:
+        quote = None
     uf = _qual_used_file(D)
     try:
         used = json.loads(uf.read_text(encoding="utf-8"))
@@ -2176,6 +2237,23 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
                    lambda t: f"{t}% on {SHOWUPS}", away="1 more 2nd round show-up away from",
                    call_emoji="💸", win_emoji="🤑", plain=True)[0]
         parts = [plain_post(new, new_m, new_b, rq + rs_ + rb, D, text, used)]
+    if parts and hn_sv and _words(hn_sv) not in _words("\n".join(parts)):
+        # Eve 12/7: today it goes out for sure -- a solo post has no closer
+        last = parts[-1].split("\n")
+        last[-1] = add_closer(last[-1], hn_sv)
+        parts[-1] = "\n".join(last)
+    import random
+    catracha, roll = False, random.random()
+    for i, p in enumerate(parts):
+        lines = p.split("\n")
+        for j, l in enumerate(lines):
+            new_l = catracha_line(l, D, roll)
+            if new_l:
+                lines[j], catracha = new_l, True
+                break
+        if catracha:
+            parts[i] = "\n".join(lines)
+            break
     msg = "\n".join(parts)
     if msg:
         from automations.shared.slack_metrics_post import _client
@@ -2194,6 +2272,12 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
         if _words(THIRD_STAR) in _words(msg):
             STATE.mkdir(parents=True, exist_ok=True)
             THIRD_DONE.write_text(D.isoformat(), encoding="utf-8")
+        if hn_sv and _words(hn_sv) in _words(msg):
+            STATE.mkdir(parents=True, exist_ok=True)
+            (STATE / HN_SV_DONE).write_text(D.isoformat(), encoding="utf-8")
+        if catracha:
+            STATE.mkdir(parents=True, exist_ok=True)
+            (STATE / CATRACHA_DONE).write_text(_week_key(D), encoding="utf-8")
         if quote and _words(quote[1]) in _words(msg):
             quote[0].parent.mkdir(parents=True, exist_ok=True)
             quote[0].write_text(_week_key(D), encoding="utf-8")

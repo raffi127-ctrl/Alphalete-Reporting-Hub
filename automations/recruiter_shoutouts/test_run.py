@@ -819,3 +819,38 @@ class QuoteWeeklyTest(unittest.TestCase):
                 puc.write_text(r._week_key(D), encoding="utf-8")
                 self.assertIsNone(r.next_quote(D))
                 self.assertEqual(r.next_quote(D + _dt.timedelta(days=7))[1], r.RAVIOLES)
+
+
+class HondurasTest(unittest.TestCase):
+    """Eve 12/7: one HN/SV line for sure on a forced day; "¡Eso, catracha!"
+    only for Carmen / Estefanny, max once a week, a coin flip per post."""
+
+    def test_forced_day_once(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(r, "STATE", Path(t)):
+            D = dt.date(2026, 12, 7)
+            q = r.hn_sv_quote(D)
+            self.assertIn(q, [x for k, x in r.EXTRA_QUOTES if k in r.HN_SV_KEYS])
+            self.assertIsNone(r.hn_sv_quote(D + dt.timedelta(days=1)))
+            (Path(t) / r.HN_SV_DONE).write_text(D.isoformat(), encoding="utf-8")
+            self.assertIsNone(r.hn_sv_quote(D))
+
+    def test_catracha_only_them_weekly_and_not_always(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(r, "STATE", Path(t)):
+            D = dt.date(2026, 12, 7)
+            line = "⭐ *Carmen* just found a 5-star candidate 🙌"
+            self.assertEqual(r.catracha_line(line, D, 0.1),
+                             "⭐ *Carmen* just found a 5-star candidate! ¡Eso, catracha! 🙌")
+            self.assertIsNone(r.catracha_line(line, D, 0.9))                 # coin flip
+            self.assertIsNone(r.catracha_line("⭐ *Perla* x 🙌", D, 0.1))   # not them
+            self.assertIn("catrachas", r.catracha_line("⭐ *Carmen* y *Estefanny* sumaron!", D, 0.1))
+            (Path(t) / r.CATRACHA_DONE).write_text(r._week_key(D), encoding="utf-8")
+            self.assertIsNone(r.catracha_line(line, D, 0.1))                 # once a week
+            self.assertIsNotNone(r.catracha_line(line, D + dt.timedelta(days=7), 0.1))
+
+    def test_closer_one_emoji_at_the_end(self):
+        self.assertEqual(r.add_closer("*Perla* is at 10 qualified today", "😎 ¡Qué chivo! Va pues, sigan así"),
+                         "*Perla* is at 10 qualified today! ¡Qué chivo! Va pues, sigan así 😎")
+        self.assertEqual(r.add_closer("⭐ *Perla* found one 🙌", "💃 ¡Que suene la punta!"),
+                         "⭐ *Perla* found one! ¡Que suene la punta! 🙌")
