@@ -603,7 +603,7 @@ def _mark(today: dt.date, key: str) -> None:
 
 
 def send_daily(shots: Dict[str, Path], cards: Dict[str, Path], pdf: Path, today: Optional[dt.date] = None,
-               dry: bool = False, log=print) -> int:
+               dry: bool = False, log=print, group_extras: Sequence[Tuple[Path, str]] = ()) -> int:
     """The daily send, as Lucy (Carlos 2026-12-06: "starting tomorrow once you
     have update send the reps their order log. send nico and i all of them
     in a file. Every monday send an individual screenshot of the comp plan +
@@ -614,7 +614,11 @@ def send_daily(shots: Dict[str, Path], cards: Dict[str, Path], pdf: Path, today:
       * each rep on the 'VZ Rep Slack IDs' tab: their order log, then their
         Pay Card; on Monday and Friday the comp grid and the churn tiers
         card too, each its own message;
-      * the ALL rows (Carlos, Nico) together in one group DM: the PDF.
+      * the ALL rows (Carlos, Nico, Taylor) together in one group DM: the
+        PDF, Mon / Fri the comp grid, and `group_extras` -- the thread's
+        Approval Rate by Week-Ending and Churn Rates by Rep pictures (Carlos
+        2026-12-06: "also send us the approved rate by WE report and the
+        churn table").
 
     Once a day per person per picture (state file), so a retry only sends
     what is missing. -> number of failures."""
@@ -672,7 +676,7 @@ def send_daily(shots: Dict[str, Path], cards: Dict[str, Path], pdf: Path, today:
         # logs all in one file. Lets actually said to taylor nico and i")
         grp = ",".join(everyone)
         gkey = ",".join(sorted(everyone))
-        for k, (path, comment) in enumerate(extras):
+        for k, (path, comment) in enumerate(list(extras) + list(group_extras)):
             one(grp, "group|%s|extra%d" % (gkey, k), path, comment)
         one(grp, "group|%s|pdf" % gkey, pdf,
             ":clipboard: *Verizon Rep Order Logs* — every rep, a page each, %s" % day)

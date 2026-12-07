@@ -207,7 +207,12 @@ def main(argv=None) -> int:
             # ... and the DMs: each rep their order log + Pay Card (Mon / Fri
             # the comp grid and churn tiers too), Carlos + Nico the PDF
             # (Carlos 2026-12-06). Once a day per person per picture.
-            RL.send_daily(shots, cards, pdf, today)
+            # ... plus, for the group, the thread's Approval Rate by Week-Ending
+            # and Churn Rates by Rep pictures (Carlos 2026-12-06)
+            wanted = ("Approval Rate by Week-Ending", "Churn Rates by Rep")
+            group_extras = [(Path(payload[0]), payload[1]) for kind, payload in steps
+                            if kind == "image" and any(w in payload[1] for w in wanted)]
+            RL.send_daily(shots, cards, pdf, today, group_extras=group_extras)
         except Exception as e:  # noqa: BLE001
             print("⚠ rep order log PDF / DMs skipped (the thread posted fine): %s" % e)
         # (the VERIZON CHURN tab is refreshed + pictured BEFORE the post, above)
