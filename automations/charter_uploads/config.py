@@ -32,7 +32,7 @@ OUT_DIR = REPO / "output" / "charter_ids"          # gitignored (personal IDs)
 # --- the live switches. Off = read, decide and say; nothing is uploaded,
 # ticked or texted. ---------------------------------------------------------
 IDS_UPLOAD_LIVE = True     # Megan 2026-12-07: "look for the ID email at 2pm"
-BG_UPLOAD_LIVE = False     # on once Raf's box's first dry charter_bg job checks out
+BG_UPLOAD_LIVE = True      # Megan 12/7 after all 14 went up from Raf's box: "turn it on"
 TEXT_LIVE = True           # ...and "post in this text group that it hasn't been sent"
 
 # --- when the ID email is looked for (Megan 2026-12-07) ---------------------
