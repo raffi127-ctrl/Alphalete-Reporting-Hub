@@ -168,6 +168,108 @@ td.money{{color:{RED_DARK};font-weight:800;font-size:14.5px}} tr.bonus td{{backg
 </div></body></html>"""
 
 
+# ------------------------------------------------------------ churn card ----
+
+CHURN_TITLE = "Verizon Wireless Churn Tiers"
+CHURN_LEAD = ("One 30-day churn rate for the office sets what every NEW PORT-IN smartphone pays for a 4-week block of sales weeks. "
+              "Credico scores it on lines that show an APPROVAL date inside a fixed window about two months back, "
+              "and counts a line as churn when it disconnects within 30 days of activating.")
+
+
+def office_windows(today: Optional[dt.date] = None) -> List[dict]:
+    """The three Credico blocks that matter now, as dicts: label, sales weeks,
+    approval window, approved lines, dropped within 30 days, rate, tier,
+    still-inside-30-days count. Off the live Verizon Order Log tab."""
+    from automations.recruiting_report.fill import _retry, open_by_key
+    from automations.verizon_office import order_log_tab as OL
+    today = today or dt.date.today()
+    rows = _retry(lambda: open_by_key(OL.PROD_SHEET_ID).worksheet(OL.TAB).get_all_values())
+    if not rows:
+        return []
+    col = {h: i for i, h in enumerate(rows[0])}
+
+    def d(s):
+        try:
+            return dt.datetime.strptime(s, "%m/%d/%Y").date()
+        except Exception:  # noqa: BLE001
+            return None
+    week_start = C.sales_week(today)[0]
+    blocks = [b for b in C.CHURN_CALENDAR if b[0] <= week_start]
+    if not blocks:
+        return []
+    cur = blocks[-1]
+    all_blocks = list(C.CHURN_CALENDAR)
+    idx = all_blocks.index(cur)
+    out = []
+    for label, (start, w0, w1) in (("Paying now", cur),) + tuple(
+            (lab, all_blocks[idx + k]) for k, lab in ((1, "Next block"), (2, "After that")) if idx + k < len(all_blocks)):
+        end = start + dt.timedelta(days=27)
+        base = [r for r in rows[1:] if d(r[col["Activation Date"]]) and d(r[col["Approval Date"]]) and w0 <= d(r[col["Approval Date"]]) <= w1]
+        gone = [r for r in base if r[col["Line Status"]] == "Disconnected" and d(r[col["Cancel Date"]])
+                and (d(r[col["Cancel Date"]]) - d(r[col["Activation Date"]])).days <= 30]
+        inside = [r for r in base if r[col["Line Status"]] != "Disconnected" and (today - d(r[col["Activation Date"]])).days < 30]
+        if len(base) < C.NEUTRAL_UNTIL_ACTIVATIONS:
+            tier, rate = C.NEUTRAL_TIER, None
+        else:
+            rate = len(gone) / len(base)
+            tier = next(t for ceil, t in C.CHURN_TIERS if rate < ceil)
+        out.append(dict(label=label, sales="%d/%d – %d/%d" % (start.month, start.day, end.month, end.day),
+                        window="%d/%d – %d/%d" % (w0.month, w0.day, w1.month, w1.day), approved=len(base),
+                        dropped=len(gone), rate=rate, tier=tier, inside=len(inside), final=(label == "Paying now")))
+    return out
+
+
+def churn_html(windows: List[dict], today: Optional[dt.date] = None) -> str:
+    """The churn tiers in the comp grid's own card (Carlos 2026-12-06: "do we
+    have something for the churn tiers that looks nice like the comp grid?")."""
+    today = today or dt.date.today()
+    now_tier = next((w["tier"] for w in windows if w["final"]), None)
+    trs = ["<tr><th>Tier</th><th>Office 0–30 day churn</th><th>New port-in smartphone</th><th></th></tr>"]
+    for t in range(1, 9):
+        mark = "◀ paying now" if t == now_tier else ""
+        trs.append(f'<tr style="background:{_TIER_TINT[t]}"><td>Tier {t}{" (neutral)" if t == C.NEUTRAL_TIER else ""}</td>'
+                   f'<td>{TIER_BANDS[t]}</td><td class="money">${C.PORT_TIER_PAY[t]}</td><td class="mark">{mark}</td></tr>')
+    grid = "<table>" + "".join(trs) + "</table>"
+    wrs = ["<tr><th>Block</th><th>Sales weeks</th><th>Scored on approvals</th><th>Approved lines</th>"
+           "<th>Dropped within 30 days</th><th>Churn</th><th>Tier</th><th>$ / port line</th><th>Still inside 30 days</th></tr>"]
+    for w in windows:
+        rate = ("%.1f%%" % (100 * w["rate"])) if w["rate"] is not None else "under %d lines — neutral" % C.NEUTRAL_UNTIL_ACTIVATIONS
+        note = "" if w["final"] else " — can still move"
+        wrs.append(f'<tr style="background:{_TIER_TINT[w["tier"]]}"{" class=now" if w["final"] else ""}>'
+                   f'<td>{html.escape(w["label"])}</td><td>{w["sales"]}</td><td>{w["window"]}</td><td>{w["approved"]}</td>'
+                   f'<td>{w["dropped"]}</td><td><b>{rate}</b></td><td>Tier {w["tier"]}</td><td class="money">${C.PORT_TIER_PAY[w["tier"]]}</td>'
+                   f'<td>{w["inside"]}{note}</td></tr>')
+    wins = "<table>" + "".join(wrs) + "</table>"
+    day = today.strftime("%-m/%-d/%Y") if sys.platform != "win32" else today.strftime("%#m/%#d/%Y")
+    return f"""<html><head><style>
+body{{margin:0;background:#fff;font-family:-apple-system,Helvetica,Arial,sans-serif;color:{INK}}}
+#card{{padding:0 0 22px;display:inline-block;width:1180px;text-align:center}}
+.top{{background:{RED};color:#fff;padding:22px 30px 18px}} h1{{font:800 26px/1.2 Georgia,serif;margin:0;letter-spacing:.01em}}
+.lead{{font-size:13px;color:#ffe3e3;margin:8px auto 0;max-width:1000px}}
+h2{{font-size:14px;margin:22px 0 8px;color:{RED_DARK};letter-spacing:.04em;text-transform:uppercase}}
+table{{border-collapse:collapse;margin:0 auto}} th{{background:{RED};color:#fff;font-size:12.5px;padding:8px 18px;border:1px solid {RED_DARK}}}
+td{{border:1px solid #d6d9de;padding:7px 18px;text-align:center;font-size:13.5px;font-weight:600}}
+td.money{{color:{RED_DARK};font-weight:800;font-size:14.5px}} td.mark{{color:{RED_DARK};font-weight:800;min-width:110px}}
+tr.now td{{font-weight:800}}
+.note{{font-size:11.5px;color:#555;margin:6px auto 0;max-width:1000px}}
+.foot{{font-size:11px;color:#777;margin:14px auto 0;max-width:1000px}}
+</style></head><body><div id="card">
+<div class="top"><h1>{html.escape(CHURN_TITLE)}</h1><div class="lead">{html.escape(CHURN_LEAD)}</div></div>
+<h2>Churn tier → pay per new port-in smartphone</h2>{grid}
+<div class="note">Every other line (new no-port, CPO, BYOD) pays a flat ${C.FLAT_LINE} whatever the tier. A new office sits at Tier 4 until it has {C.NEUTRAL_UNTIL_ACTIVATIONS} approved activations in the window.</div>
+<h2>Where the office sits — as of {day}</h2>{wins}
+<div class="note">Approved lines = lines with a Credico approval date inside the window. Dropped = disconnected within 30 days of activating. "Still inside 30 days" = approved lines that could still drop and move the rate.</div>
+<div class="foot">Source: Verizon Wireless SOW Schedule A (6.16.26) Table 1 and Churn Schedule Wireless 2026 (v1.13.26), via the Verizon Order Log tab (Credico's Daily Sales Verification).</div>
+</div></body></html>"""
+
+
+def churn_png(out: Path, today: Optional[dt.date] = None) -> Path:
+    from automations.tableau_screenshots.email_tracker import _screenshot_html
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return _screenshot_html(churn_html(office_windows(today), today), out)
+
+
 def render_png(out: Path, status: Optional[List[str]] = None, today: Optional[dt.date] = None) -> Path:
     from automations.tableau_screenshots.email_tracker import _screenshot_html
     out = Path(out)
@@ -433,6 +535,7 @@ def style_doc(tab_id: str = DOC_TAB_ID, doc_id: str = DOC_ID, log=print) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--png", action="store_true")
+    ap.add_argument("--churn-png", action="store_true", help="the churn tiers card -> output/verizon_office/verizon_churn_tiers.png")
     ap.add_argument("--write-tab", action="store_true")
     ap.add_argument("--sheet-id", default=SHEET_ID)
     ap.add_argument("--doc", action="store_true")
@@ -451,7 +554,9 @@ def main(argv=None) -> int:
         write_doc(status, tab_id=a.doc_tab)
     if a.style_doc:
         style_doc(a.doc_tab)
-    if not (a.png or a.write_tab or a.doc or a.style_doc):
+    if a.churn_png:
+        print("✓ %s" % churn_png(ROOT / "output" / "verizon_office" / "verizon_churn_tiers.png"))
+    if not (a.png or a.write_tab or a.doc or a.style_doc or a.churn_png):
         for heading, rows, note in tables():
             print("\n" + heading)
             for r in rows:
