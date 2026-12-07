@@ -24,6 +24,7 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "output" / "tableau_find"
 SITE = "https://us-east-1.online.tableau.com/#/site/sci"
+LAST_XTAB: List[Path] = []       # crosstab files this run downloaded (read_view)
 
 
 def _links(page) -> List[tuple]:
@@ -130,6 +131,7 @@ def read_view(page, url: str, grep: str, shot: Optional[Path], sheet: str = "", 
         try:
             got = download_crosstab_patchright(url, sheet, xt, verbose=False, page=page)
             data = Path(got).read_bytes()
+            LAST_XTAB.append(Path(got))      # for --dm: the whole file rides along
             # Tableau's crosstab is UTF-16 (BOM, NULs between the letters): a
             # utf-8 read matched nothing on the first run (2026-12-06 19:03)
             enc = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") or b"\x00" in data[:200] else "utf-8"
@@ -182,6 +184,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         client.files_upload_v2(channel=channel, file=str(png), filename=png.name,
                                   initial_comment="Tableau (sci) search for *%s*: %d hit line(s)" % (a.q, len(hits)))
         print("sent %s to %s" % (png.name, a.dm))
+        for xt in LAST_XTAB:
+            # the crosstab itself, re-saved as UTF-8 text so Slack shows it inline
+            # (the Result cell holds ~470 chars; 800-row crosstabs never fit)
+            data = xt.read_bytes()
+            enc = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") or b"\x00" in data[:200] else "utf-8"
+            txt = xt.with_suffix(".txt")
+            txt.write_text(data.decode(enc, errors="replace"), encoding="utf-8")
+            client.files_upload_v2(channel=channel, file=str(txt), filename=txt.name,
+                                   initial_comment="crosstab *%s* (%s)" % (a.sheet, a.view.split("/views/")[-1][:60]))
+            print("sent %s to %s" % (txt.name, a.dm))
     return 0
 
 
