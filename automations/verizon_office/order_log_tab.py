@@ -361,7 +361,7 @@ def _key(row: Sequence[str]) -> tuple:
 
 def merge(existing: Sequence[Sequence[str]], fresh_lines: Sequence[Dict[str, str]], *,
           today: dt.date, existing_header: Optional[Sequence[str]] = None,
-          enrich: Optional[Dict[str, Dict[str, str]]] = None) -> Dict[str, object]:
+          enrich: Optional[Dict[str, Dict[str, str]]] = None, line_phones: Optional[Dict[Tuple[str, str], str]] = None) -> Dict[str, object]:
     """Kept-if-absent, replaced-if-present, aged-out past DAYS_KEPT by Order
     Date. Last Updated restamps only when the line's state changed. Notes and
     Being worked on carry by key. A fresh blank in Address / Zip / Email /
@@ -418,6 +418,13 @@ def merge(existing: Sequence[Sequence[str]], fresh_lines: Sequence[Dict[str, str
             v = str(extra.get(c) or "").strip()
             if v and not str(row[_COL[c]]).strip():
                 row[_COL[c]] = v
+                enriched += 1
+        # per LINE: the number Credico's fee file carries for this exact line
+        if line_phones and not str(row[_COL["Phone #"]]).strip():
+            import re as _re
+            ph = line_phones.get((_norm(row[_COL["Order #"]]), _re.sub(r"\D", "", row[_COL["Line"]])[-4:]))
+            if ph:
+                row[_COL["Phone #"]] = ph
                 enriched += 1
         act = _d(row[_COL["Activation Date"]])
         row[_COL["Pay Period"]] = pay_period_for(row[_COL["Line Status"]], od,
@@ -563,6 +570,32 @@ def credico_fee_lines(*, log=print) -> Dict[Tuple[str, str], Dict[str, object]]:
     return out
 
 
+def credico_phones(*, log=print) -> Dict[Tuple[str, str], str]:
+    """{(order #, last 4 of the line): full 10-digit number} off the 'VZ
+    Credico Lines' tab -- Credico's weekly fee file carries the whole line
+    number (ExternalLineID) where the daily file masks it (*1309-LINE), so
+    the tab's Phone # fills from there, per LINE (Carlos 2026-12-06: "is the
+    verizon order log getting updated ... including customer name number
+    etc"). {} on any failure -- never costs the tab."""
+    import re
+    try:
+        from automations.rc_contact_sync.status_probe import CONTROL_SHEET
+        from automations.recruiting_report.fill import open_by_key
+        v = open_by_key(CONTROL_SHEET).worksheet("VZ Credico Lines").get_all_values()
+    except Exception as e:  # noqa: BLE001
+        log("[verizon] Credico phone fill skipped: %s: %s" % (type(e).__name__, str(e)[:120]))
+        return {}
+    h = v[0]
+    out: Dict[Tuple[str, str], str] = {}
+    for r in v[1:]:
+        d = dict(zip(h, r))
+        digits = re.sub(r"\D", "", d.get("Phone", ""))
+        if len(digits) == 10:
+            out[(_norm(d["Order #"]), digits[-4:])] = "%s-%s-%s" % (digits[:3], digits[3:6], digits[6:])
+    log("[verizon] phone numbers off Credico's fee report: %d line(s)" % len(out))
+    return out
+
+
 def credico_autopay(*, log=print) -> Dict[str, Dict[str, str]]:
     """{Order #: {'AutoPay': 'Yes'}} for every order whose paid lines ALL
     carry Credico's decoded $60 AutoPay (credico_fee_lines). The daily file's
@@ -581,7 +614,7 @@ def credico_autopay(*, log=print) -> Dict[str, Dict[str, str]]:
 
 def push(fresh_lines: Sequence[Dict[str, str]], *, today: Optional[dt.date] = None,
          sheet_id: str = SANDBOX_SHEET_ID, log=print,
-         enrich: Optional[Dict[str, Dict[str, str]]] = None) -> Dict[str, object]:
+         enrich: Optional[Dict[str, Dict[str, str]]] = None, line_phones=None) -> Dict[str, object]:
     """Merge today's Credico lines (and the Optix sold houses, `enrich`) into
     the tab and rewrite it."""
     from automations.recruiting_report.fill import _retry, open_by_key
@@ -592,7 +625,7 @@ def push(fresh_lines: Sequence[Dict[str, str]], *, today: Optional[dt.date] = No
     ws = _ensure_tab(sh, TAB, cols=len(HEADERS))
     prior = _retry(lambda: ws.get_all_values())
     result = merge(prior[1:] if prior else [], fresh_lines, today=today,
-                   existing_header=prior[0] if prior else None, enrich=enrich)
+                   existing_header=prior[0] if prior else None, enrich=enrich, line_phones=line_phones)
     rows = result["rows"]
     if not rows:
         raise RuntimeError("Verizon Order Log merge produced no rows -- refusing to blank the tab")
@@ -643,7 +676,8 @@ def refresh(sv_path: Path, *, today: Optional[dt.date] = None, prod: bool = Fals
     """One call for daily.py: parse + merge + write. Raises on a changed file."""
     return push(lines(Path(sv_path)), today=today,
                 sheet_id=PROD_SHEET_ID if prod else SANDBOX_SHEET_ID, log=log,
-                enrich=_merge_enrich(sold_houses(log=log), credico_autopay(log=log)))
+                enrich=_merge_enrich(sold_houses(log=log), credico_autopay(log=log)),
+                line_phones=credico_phones(log=log))
 
 
 def _merge_enrich(*parts: Dict[str, Dict[str, str]]) -> Dict[str, Dict[str, str]]:
