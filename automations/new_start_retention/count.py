@@ -323,8 +323,17 @@ def count_week_n(week: int, reps: List[Rep], due: Optional[List[str]]) -> WeekN:
 # WE Sunday -> board names. They join week 1 of that WE from their board row
 # and are then followed like everyone else.
 #   Cole Bollman: LinkedIn hire, started 10/26, never in the box.
+#   Raf 2026-12-07 ("jay and any rehires can count as wk1"):
+#     Jay Turnage's Spectrum group (came over from Tony's side, WE 11/22);
+#     rehires Thomas Childress (OBCL class 9/2025) and Mustafa Al Zaidy
+#     (class 4/2026). Masterminds / leaders stay out (Zoria Johnson, Travis
+#     Smith, Basil Elhassan): not new starts.
 EXTRA_WEEK1: Dict[dt.date, List[str]] = {
+    dt.date(2026, 6, 14): ["Thomas Childress"],
     dt.date(2026, 11, 1): ["Cole Bollman"],
+    dt.date(2026, 11, 8): ["Mustafa Al Zaidy"],
+    dt.date(2026, 11, 22): ["Jay Turnage", "Amarea Johnson", "Aric Dale",
+                            "Kaniyah Moore", "Khalil Lofton", "Nick Whitehead"],
 }
 
 
