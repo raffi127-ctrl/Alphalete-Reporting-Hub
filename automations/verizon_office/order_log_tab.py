@@ -19,11 +19,12 @@ columns (Notes, Being worked on) ride along by line key = (Order #, Line).
 
 WHAT THE FILE CARRIES (probed on Lucy 4, 2026-11-14, 57 columns / 1,472
 rows): CustomerName, Ship Date, Delivery Date, Approval Date, StatusReason,
-Device ID#, Item Desc, Port Carrier, AutoPay flags -- and NO customer phone,
-zip, e-mail or account number (the look-alikes are flags: "MTN Change",
-"Reused Email Address", "Bill/Ship Addr Match"). So Zip / Email / Phone # stay
+Device ID#, Item Desc, Port Carrier, AutoPay flags, POS_Cust_ID (the 9-digit
+Verizon account number -> Account #) -- and NO customer phone, zip or e-mail
+(the look-alikes are flags: "MTN Change", "Reused Email Address", "Bill/Ship
+Addr Match"; LineID is masked to the last 4). So Zip / Email / Phone # stay
 blank, ready to type in, and are read only by EXACT header names (_OPTIONAL)
-in case Credico adds them. `--probe` prints the Order Detail header + a
+in case Credico adds them. Phone # fills from the weekly fee file (credico_phones). `--probe` prints the Order Detail header + a
 per-column fill count (no values) and, with --push, lands that on the control
 sheet so the answer can be read from any machine.
 
@@ -78,16 +79,16 @@ PROBE_TAB = "VZ Order Detail Header"     # control-sheet tab the --probe --push 
 # Carrier", "Add-ons" and "AutoPay" are Credico extras the NDS feed does not
 # carry; Ship Date / Delivered are Credico's own Ship Date / Delivery Date.
 HEADERS = ("Week Ending", "Pay Period", "Rep", "Customer", "Address", "Zip", "Email", "Order Date",
-           "Order #", "Line", "Type", "Port Carrier", "Phone #", "Device", "Plan", "Add-ons",
+           "Order #", "Line", "Type", "Port Carrier", "Phone #", "Account #", "Device", "Plan", "Add-ons",
            "AutoPay", "Line Status", "Status Reason", "Ship Date", "Delivered", "Approval Date",
            "Activation Date", "Cancel Date", "Churn Bucket", "Last Updated", "Notes",
            "Being worked on")
 CARRIED = ("Notes", "Being worked on")      # typed by hand, carried by line key
 # Who the customer is / how to reach them: a fresh blank never erases these,
 # and the Optix sold-house feed (sale_leads) fills only what is blank.
-CUSTOMER_COLS = ("Customer", "Address", "Zip", "Email", "Phone #")
+CUSTOMER_COLS = ("Customer", "Address", "Zip", "Email", "Phone #", "Account #")
 _COL = {h: i for i, h in enumerate(HEADERS)}
-_TEXT_COLS = ("Order #", "Line", "Zip", "Email", "Phone #")
+_TEXT_COLS = ("Order #", "Line", "Zip", "Email", "Phone #", "Account #")
 _DATE_COLS = ("Week Ending", "Order Date", "Ship Date", "Delivered", "Approval Date",
               "Activation Date", "Cancel Date", "Last Updated")
 _STATE_COLS = ("Line Status", "Status Reason", "Ship Date", "Delivered", "Approval Date",
@@ -110,6 +111,10 @@ _OPTIONAL = {
                 "Customer Phone", "MDN"),
     "Zip": ("Zip", "Zip Code", "Postal Code", "Customer Zip"),
     "Email": ("Email", "E-mail", "Email Address", "Customer Email"),
+    # Verizon account number: 9 digits, the same shape as "Account" on Credico's
+    # weekly fee file. POS_Cust_ID is column R of Order Detail (Lucy 4 probe
+    # 2026-12-06, Carlos: "add it now"). Not a phone -- a phone has 10.
+    "Account #": ("POS_Cust_ID", "Account Number", "Account #", "BAN", "Customer Account"),
 }
 # Order Detail columns that exist (11/14) and are read when present, by exact name.
 _EXTRA = {
@@ -247,16 +252,52 @@ def probe(sv_path: Path) -> List[List[str]]:
             continue
         vals = [r[i] for r in body if i < len(r) and r[i] not in (None, "")]
         typ = type(vals[0]).__name__ if vals else ""
-        # SHAPE, not value: digits -> 9, letters -> a (Carlos 2026-12-06 "check
-        # column O ... or R": is any column a 10-digit number?). Still nothing
-        # anyone could dial or look up.
-        shape = _re.sub(r"[A-Za-z]", "a", _re.sub(r"\d", "9", str(vals[0])))[:24] if vals else ""
+        # SHAPES, not values: digits -> 9, letters -> a (Carlos 2026-12-06 "check
+        # column O ... or R": is any column a 10-digit number?). The top three
+        # shapes with counts, so a mixed column shows. Still nothing anyone
+        # could dial or look up.
+        shape = " | ".join("%s x%d" % kv for kv in collections.Counter(
+            _re.sub(r"[A-Za-z]", "a", _re.sub(r"\d", "9", str(v)))[:24] for v in vals).most_common(3))
         mapped = "REQUIRED" if h in REQUIRED else ""
         for group, label in ((_OPTIONAL, "optional -> "), (_EXTRA, "extra -> ")):
             for k, cands in group.items():
                 if _find([h], *cands) is not None:
                     mapped = label + k
         out.append([h, str(len(vals)), typ, mapped, get_column_letter(i + 1), shape])
+    out.extend(phone_scan(sv_path))
+    return out
+
+
+def phone_scan(sv_path: Path) -> List[List[str]]:
+    """Every sheet, every column: how many cells hold a 10-digit number (or 11
+    starting with 1) once separators are stripped -- the shape of a US phone.
+    Counts and shapes only. Carlos 2026-12-06: "check the rest of the file to
+    see if you can find the number"."""
+    import re as _re
+    from openpyxl.utils import get_column_letter
+    wb = openpyxl.load_workbook(sv_path, data_only=True, read_only=True)
+    out = [["10-DIGIT SCAN (sheet / column)", "cells that look like a phone", "", "", "Letter", "Shape"]]
+    for ws in wb.worksheets:
+        rows = [r for r in ws.iter_rows(values_only=True) if any(c is not None for c in r)]
+        if not rows:
+            continue
+        hi = next((i for i, r in enumerate(rows) if r and sum(1 for c in r if isinstance(c, str)) >= 3), 0)
+        header = rows[hi]
+        for i in range(max(len(r) for r in rows)):
+            hits = []
+            for r in rows[hi + 1:]:
+                v = r[i] if i < len(r) else None
+                if v is None or isinstance(v, (dt.date, dt.datetime, float)):
+                    continue
+                d = _re.sub(r"\D", "", str(v))
+                if len(d) == 10 or (len(d) == 11 and d.startswith("1")):
+                    hits.append(_re.sub(r"[A-Za-z]", "a", _re.sub(r"\d", "9", str(v)))[:24])
+            if hits:
+                name = str(header[i]) if i < len(header) and header[i] is not None else "(no header)"
+                out.append(["%s / %s" % (ws.title, name), str(len(hits)), "", "",
+                            get_column_letter(i + 1), collections.Counter(hits).most_common(1)[0][0]])
+    if len(out) == 1:
+        out.append(["10-DIGIT SCAN", "0", "", "", "", "no column in any sheet holds a 10-digit number"])
     return out
 
 
@@ -322,6 +363,7 @@ def lines(sv_path: Path) -> List[Dict[str, str]]:
             "Type": "Port" if port else "New",
             "Port Carrier": s(g(r, "Port Carrier")) if port else "",
             "Phone #": s(g(r, "Phone #")),
+            "Account #": s(g(r, "Account #")),
             "Device": s(g(r, "Item Desc")) or s(g(r, "SKU Type")),
             "Plan": plan_of.get(order, ""),
             "Add-ons": ", ".join(addons.get((order, line_id.split("-")[0]), [])),
