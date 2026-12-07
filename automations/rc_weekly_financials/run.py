@@ -54,7 +54,7 @@ MANUAL = {
     "raf": {
         "Support Staff Bonus (Maud, Twaddle)": "Slack DM Dylan ↔ Raf, 'captainship' bonus for the WE two weeks back",
         "Indeed": "Double Entry email 'Alphalete Marketing Inc (Rafael Hidalgo) Texas' (Tue) — highlighted Indeed; also update last week's column",
-        "Recruiting Bonuses (Aisha)": "Apex",
+        "Recruiting Bonuses (Aisha)": "Apex — filled from the Raf Admin Pay workbook's Bonuses tab when it reaches the week",
         "Zach's Pay (overrides)": "you fill it",
         "Zach's Pay (true up + taxes)": "Slack DM Raf ↔ Zach, last one sent",   # label's "- 22/24" part changes
     },
@@ -564,6 +564,16 @@ def pull(we: dt.date) -> Path:
         r["Aptel - Call Center"] = raf_aptel_paid(we)[0]
     except Exception as e:  # noqa: BLE001
         notes.append(f"raf Aptel: couldn't read Tiller ({str(e)[:80]}) — kept last week's")
+    try:   # Aisha's Apex bonus for the week prior (Maud's Loom 2026-12-07), via Thursday's Raf Admin Pay workbook
+        from automations.raf_admin_pay import bonus_push
+        got = bonus_push.from_workbook(prior)
+        if got and got[1] is not None:
+            r[got[0]] = got[1]
+        elif got:
+            notes.append(f"raf {got[0]}: Raf Admin Pay workbook doesn't reach Apex WE {prior} yet — "
+                         "left for you (Thursday's run fills it next week)")
+    except Exception as e:  # noqa: BLE001
+        notes.append(f"raf Aisha bonus: couldn't read the Raf Admin Pay workbook ({str(e)[:80]})")
     r["NC over rides"] = 0
     r["ATT Program over ride"] = 0
     # a Bas override lands every 4 weeks (8.2, 8.30, 9.27, 10.25 …): leave that week blank for Maud, else 0

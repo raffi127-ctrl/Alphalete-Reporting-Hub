@@ -14,7 +14,9 @@ What it does (Maud 2026-12-01: "updated every week on Thursday mornings"):
      pay entered in BOTH accounts (not "marked Complete": on Thursday the week is
      in but not yet Complete -- Maud 2026-12-03 wanted WE 11/29 that day);
   4. replaces the content of the SAME Drive file (an .xlsx, so the link stays;
-     Drive keeps the old version in its history).
+     Drive keeps the old version in its history). The Bonuses tab's hand-typed
+     row is read from the current file first and written back;
+  5. copies one admin's Apex bonus into Raf's ARS + Hidalgo sheets (bonus_push.py).
 All-or-nothing: if either account cannot be read, the Drive file is left as is
 and the run exits 1 with the reason.
 
@@ -31,6 +33,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from automations.raf_admin_pay import bonus_push as BP
 from automations.raf_admin_pay import build as B
 from automations.raf_admin_pay import extras as X
 from automations.raf_admin_pay import pull as P
@@ -81,6 +84,16 @@ def seed_inc(path: Path, tag=INC_TAG, name=INC_NAME, mime="text/tab-separated-va
     return 0
 
 
+def _download(svc, file_id: str) -> bytes:
+    from googleapiclient.http import MediaIoBaseDownload
+    buf = io.BytesIO()
+    dl = MediaIoBaseDownload(buf, svc.files().get_media(fileId=file_id))
+    done = False
+    while not done:
+        _, done = dl.next_chunk()
+    return buf.getvalue()
+
+
 def load_settings(svc) -> dict:
     """Maud's fixes / loans / extra people (extras.py) -- a private file on Drive."""
     import json
@@ -117,6 +130,7 @@ def main(argv=None) -> int:
     ap.add_argument("--seed-inc", type=Path, help="upload the frozen Inc. history TSV, then stop")
     ap.add_argument("--seed-settings", type=Path, help="upload Maud's settings JSON (extras.py), then stop")
     ap.add_argument("--show", action="store_true", help="show the browser (debug)")
+    ap.add_argument("--no-push", action="store_true", help="don't touch Raf's ARS / Hidalgo sheets")
     a = ap.parse_args(argv)
     if a.seed_inc:
         return seed_inc(a.seed_inc)
@@ -153,19 +167,43 @@ def main(argv=None) -> int:
             log("STOPPED -- an account has no admin pay at all. Drive workbook left as it was.")
             return 1
         last_we = dt.date.fromisoformat(min(ends))
+        bon, manual = settings.get("bonuses"), {}
+        if bon:
+            try:
+                manual = B.read_manual(_download(svc, XLSX_ID), bon)
+            except Exception as e:  # noqa: BLE001 -- never rebuild without Maud's typed bonuses
+                log(f"STOPPED -- could not read the typed Bonuses from the Drive workbook: {type(e).__name__}: {e}")
+                return 1
+            log(f"Bonuses tab: kept {sum(len(v) for v in manual.values())} typed amount(s)")
+            try:
+                monthly = X.monthly_people(svc, bon)
+            except Exception as e:  # noqa: BLE001 -- all-or-nothing
+                log(f"STOPPED -- could not read the monthly bonus sheet: {type(e).__name__}: {e}")
+                return 1
+            manual.update(monthly)
+            if monthly:
+                log(f"Bonuses tab: {sum(len(v) for v in monthly.values())} month(s) from the monthly bonus sheet")
         out = tmp / "Raf Admin Pay - Current Admins.xlsx"
         n = B.build(sorted(files) + more, out, last_we, today, log=log,
-                    adjust=adjust, notes_extra=notes)
+                    adjust=adjust, notes_extra=notes, bonuses=bon, manual=manual)
         log(f"built through WE {last_we:%m/%d/%Y}: {n['admins']} current admins, "
             f"{n['weeks']} weeks, {n['rows']} lines")
         if a.dry_run:
             LOCAL_OUT.write_bytes(out.read_bytes())
             log(f"dry run -- saved {LOCAL_OUT}, Drive untouched")
-            return 0
-        from googleapiclient.http import MediaFileUpload
-        svc.files().update(fileId=XLSX_ID, media_body=MediaFileUpload(str(out), mimetype=XLSX_MIME),
-                           supportsAllDrives=True).execute()
-        log(f"Drive workbook updated (same link): https://docs.google.com/spreadsheets/d/{XLSX_ID}/edit")
+        else:
+            from googleapiclient.http import MediaFileUpload
+            svc.files().update(fileId=XLSX_ID, media_body=MediaFileUpload(str(out), mimetype=XLSX_MIME),
+                               supportsAllDrives=True).execute()
+            log(f"Drive workbook updated (same link): https://docs.google.com/spreadsheets/d/{XLSX_ID}/edit")
+        bp = settings.get("bonus_push")
+        if bp and not a.no_push:
+            try:
+                BP.push(svc, bp, n["bonus"].get(bp["name"], {}), last_we, log=log, write=not a.dry_run)
+            except Exception as e:  # noqa: BLE001 -- the workbook is already done; say what's left
+                log(f"bonus push FAILED (workbook is updated; ARS / Hidalgo bonus cells not written): "
+                    f"{type(e).__name__}: {e}")
+                return 1
     return 0
 
 

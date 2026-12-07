@@ -82,10 +82,13 @@ def safe_title(name, used):
 
 
 def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
-          adjust=None, notes_extra=()) -> dict:
+          adjust=None, notes_extra=(), bonuses=None, manual=None) -> dict:
     """Write the workbook to `out`. Returns counts (no names, no pay).
     adjust(data) -> data: Maud's fixes + loan add-backs (extras.py), run on the
-    parsed lines before anything is added up. notes_extra: lines for Notes."""
+    parsed lines before anything is added up. notes_extra: lines for Notes.
+    bonuses: the private settings' "bonuses" block (who is on the Bonuses tab and where
+    each one's bonus comes from); manual: {name: {week_ending: amount}} typed on the
+    Bonuses tab last time (read back from Drive by run.py so a rebuild keeps them)."""
     LAST_WE = last_we
     data, status = [], defaultdict(set)
     for f in files:
@@ -150,7 +153,7 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
     R = lambda col: f"{D}${col}$2:${col}${last}"  # noqa: E731
 
     # ---------------- per-admin tabs (built first so Totals can point at them)
-    used = {"Admin Pay by Week", "Totals by Admin", "Weekly Totals", "Notes"}
+    used = {"Admin Pay by Week", "Totals by Admin", "Weekly Totals", "Notes", "Bonuses", "Week over Week"}
     tabs = {}
     for n in people:
         t = safe_title(n, used)
@@ -371,8 +374,12 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
     wk.row_dimensions[HR].height = 32
     wk.freeze_panes = wk.cell(HR + 1, 2).coordinate
 
+    bonus_amt = {}
+    if bonuses:
+        bonus_amt = bonus_tab(wb, data, bonuses, manual or {}, LAST_WE)
+
     # ---------------- Notes
-    nt = wb.create_sheet("Notes", 4)
+    nt = wb.create_sheet("Notes", 5 if bonuses else 4)
     notes = [
         "Source: Apex (apex.herbjoyent.com) → Payroll → Payroll Entry, Office Admins section only (no owner, no sales reps).",
         f"Updated {pulled_on:%m/%d/%Y} by Lucy (every Thursday) from Raf's Apex accounts Alphalete Marketing Inc. (Admins) and (OS). "
@@ -394,6 +401,161 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
         nt.cell(i, 1, t)
     nt.column_dimensions["A"].width = 130
 
+    if bonuses:
+        nt.cell(len(notes) + 1, 1, "Bonuses tab: " + "; ".join(
+            f"{p['name']} = {SRC_LABEL[p['from']]}" + (f" ('{p['tab']}' tab, each month's amount on the "
+                                                       "first week ending in that month)" if p['from'] == 'monthly' else "")
+            for p in bonuses["people"])
+            + ". Typed amounts are kept when Lucy rebuilds the workbook each Thursday.")
     wb.save(out)
     return {"admins": len(active), "left_out": len(gone), "rows": len(rows),
-            "weeks": len({d["we"] for d in rows})}
+            "weeks": len({d["we"] for d in rows}), "bonus": bonus_amt}
+
+
+# ---------------- Bonuses (Maud's Loom 2026-12-07): one row per person, week endings across
+# (newest first) under a shaded month-total column, like Week over Week. Values, not formulas,
+# except the month totals / All row. A "typed" person's row is whatever was typed there.
+SRC_LABEL = {"bonus": "Apex Bonus", "add": "Apex Net Pay Addition", "manual": "typed by hand",
+             "monthly": "Monthly bonus sheet"}
+
+
+def bonus_weeks(data, cfg, manual, last_we):
+    since = dt.date.fromisoformat(cfg.get("since", "2025-01-05"))
+    weeks, we = [], last_we
+    while we >= since:
+        weeks.append(we)
+        we -= dt.timedelta(days=7)
+    extra = {w for m in manual.values() for w in m if w > last_we}   # typed ahead of Apex: keep
+    return sorted(set(weeks) | extra, reverse=True)
+
+
+def bonus_amounts(data, cfg, manual):
+    """{name: {week_ending: amount}} for everyone on the tab."""
+    out = {}
+    for p in cfg["people"]:
+        n, src = p["name"], p["from"]
+        if src in ("manual", "monthly"):     # monthly: run.py puts the sheet's numbers in `manual`
+            out[n] = dict(manual.get(n, {}))
+            continue
+        got = defaultdict(float)
+        for d in data:
+            if d["name"] == n:
+                got[d["we"]] += d[src]
+        out[n] = {w: v for w, v in got.items() if abs(v) > 0.004}
+    return out
+
+
+def bonus_tab(wb, data, cfg, manual, last_we):
+    bt = wb.create_sheet("Bonuses", 2)
+    amt = bonus_amounts(data, cfg, manual)
+    weeks = bonus_weeks(data, cfg, manual, last_we)
+    names = [p["name"] for p in cfg["people"]]
+    HR = 4
+    bt.cell(1, 1, "Bonuses — per week").font = Font(bold=True, size=12, color=NAVY)
+    bt.cell(2, 1, "First columns = each year's total (YTD for this year). "
+                  "Shaded columns = that month's total; click − above a month to fold its weeks away. "
+                  "Rows marked 'typed by hand' are yours to fill — Lucy keeps them each Thursday."
+            ).font = Font(italic=True, color="595959")
+    head(bt, HR, ["Person", "Comes from"])
+    bt.column_dimensions["A"].width = 22
+    bt.column_dimensions["B"].width = 20
+    for i, p in enumerate(cfg["people"], HR + 1):
+        bt.cell(i, 1, p["name"]).font = Font(bold=True)
+        c = bt.cell(i, 2, SRC_LABEL[p["from"]])
+        c.font = Font(italic=True, color="595959")
+    allr = HR + 1 + len(names)
+    bt.cell(allr, 1, "All").font = Font(bold=True)
+    months = []
+    for we in weeks:
+        if not months or months[-1][0] != (we.year, we.month):
+            months.append(((we.year, we.month), []))
+        months[-1][1].append(we)
+    MON_FILL = PatternFill("solid", fgColor="DDEBF7")
+    MON_HEAD = PatternFill("solid", fgColor="2E75B6")
+    TYPED = PatternFill("solid", fgColor="FFF2CC")
+    YEAR_FILL = PatternFill("solid", fgColor="BDD7EE")
+    years = sorted({y for (y, _), _ in months}, reverse=True)
+    col = 3 + len(years)                  # one total column per year, right after "Comes from"
+    year_cols = {y: [] for y in years}
+    for (y, m), wks in months:
+        mc, c1, cN = col, col + 1, col + len(wks)
+        year_cols[y].append(get_column_letter(mc))
+        hc = bt.cell(HR, mc, f"{dt.date(y, m, 1):%b %Y}\ntotal")
+        hc.fill, hc.font = MON_HEAD, HEAD_FONT
+        hc.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        bt.column_dimensions[get_column_letter(mc)].width = 12
+        for j, we in enumerate(wks, c1):
+            h = bt.cell(HR, j, we)
+            h.fill, h.font, h.number_format = HEAD_FILL, HEAD_FONT, DATE
+            h.alignment = Alignment(horizontal="center", vertical="center")
+            bt.column_dimensions[get_column_letter(j)].width = 11
+            L = get_column_letter(j)
+            for i, p in enumerate(cfg["people"], HR + 1):
+                v = amt[p["name"]].get(we)
+                c = bt.cell(i, j, round(v, 2) if v else None)
+                c.number_format = MONEY
+                if p["from"] == "manual":
+                    c.fill = TYPED
+            c = bt.cell(allr, j, f"=SUM({L}{HR + 1}:{L}{allr - 1})")
+            c.number_format, c.font = MONEY, Font(bold=True)
+        A1, AN = get_column_letter(c1), get_column_letter(cN)
+        for i in range(HR + 1, allr + 1):
+            c = bt.cell(i, mc, f"=SUM({A1}{i}:{AN}{i})")
+            c.fill, c.number_format, c.font = MON_FILL, MONEY, Font(bold=True, color=NAVY)
+        bt.column_dimensions.group(A1, AN, hidden=False, outline_level=1)
+        col = cN + 1
+    for k, y in enumerate(years):
+        yc = 3 + k
+        hc = bt.cell(HR, yc, f"{y} YTD" if y == dt.date.today().year else f"{y}\nTotal")
+        hc.fill, hc.font = HEAD_FILL, HEAD_FONT
+        hc.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        bt.column_dimensions[get_column_letter(yc)].width = 13
+        for i in range(HR + 1, allr + 1):
+            c = bt.cell(i, yc, "=SUM(" + ",".join(f"{L}{i}" for L in year_cols[y]) + ")")
+            c.fill, c.number_format, c.font = YEAR_FILL, MONEY, Font(bold=True, color=NAVY)
+    for j in range(1, col):
+        bt.cell(allr, j).fill = TOTAL_FILL
+        bt.cell(allr, j).border = Border(top=THIN)
+    bt.row_dimensions[HR].height = 32
+    bt.freeze_panes = bt.cell(HR + 1, 3 + len(years)).coordinate
+    return amt
+
+
+def read_manual(xlsx_bytes: bytes, cfg) -> dict:
+    """The typed rows of the Bonuses tab in the workbook now on Drive -> {name: {we: amount}}."""
+    got = read_bonus_rows(xlsx_bytes, {p["name"] for p in cfg["people"] if p["from"] == "manual"})
+    got.pop("_weeks", None)
+    return got
+
+
+def read_bonus_rows(xlsx_bytes: bytes, typed) -> dict:
+    """Rows `typed` of the Bonuses tab -> {name: {week_ending: amount}} (blank/0 weeks left out),
+    plus "_weeks": every week ending the tab has a column for."""
+    import io
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(xlsx_bytes), data_only=True)
+    if "Bonuses" not in wb.sheetnames:
+        return {}
+    ws = wb["Bonuses"]
+    hr = next((r for r in range(1, 12) if str(ws.cell(r, 1).value or "").strip() == "Person"), None)
+    if hr is None:
+        return {}
+    cols = {}
+    for j in range(2, ws.max_column + 1):
+        v = ws.cell(hr, j).value
+        if isinstance(v, dt.datetime):
+            v = v.date()
+        if isinstance(v, dt.date):
+            cols[j] = v
+    out = {"_weeks": set(cols.values())}
+    for r in range(hr + 1, ws.max_row + 1):
+        n = str(ws.cell(r, 1).value or "").strip()
+        if n not in typed:
+            continue
+        got = {}
+        for j, we in cols.items():
+            v = ws.cell(r, j).value
+            if isinstance(v, (int, float)) and v:
+                got[we] = float(v)
+        out[n] = got
+    return out if typed else {}

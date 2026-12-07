@@ -127,3 +127,50 @@ def test_fix_sheet_people_and_fixed_pay():
     fp = X.fixed_pay_rows({"name": "Pat Lee", "from": "2026-11-15", "amount": 800}, dt.date(2026, 11, 30))
     assert [r[0] for r in fp] == ["2026-11-15", "2026-11-22", "2026-11-29"]
     assert X.week_of_payday(dt.date(2026, 12, 4)) == dt.date(2026, 11, 29)
+
+
+def test_bonuses_tab_keeps_typed_row_and_pulls_apex_fields(tmp_path):
+    import datetime as dt
+    from openpyxl import Workbook
+    from automations.raf_admin_pay import build as B
+    W = lambda m, d: dt.date(2026, m, d)  # noqa: E731
+    cfg = {"since": "2026-11-01", "people": [{"name": "Pat Lee", "from": "manual"},
+                                             {"name": "Sam Roe", "from": "bonus"},
+                                             {"name": "Kim Fox", "from": "add"}]}
+    data = [{"we": W(11, 8), "name": "Sam Roe", "bonus": 300, "add": 99},
+            {"we": W(11, 8), "name": "Kim Fox", "bonus": 0, "add": 150},
+            {"we": W(11, 15), "name": "Kim Fox", "bonus": 0, "add": 50}]
+    wb = Workbook()
+    wb.create_sheet("x"); wb.create_sheet("y")
+    manual = {"Pat Lee": {W(11, 8): 250.0, W(11, 29): 75.0}}       # 11/29 typed ahead of Apex
+    amt = B.bonus_tab(wb, data, cfg, manual, W(11, 15))
+    assert amt["Sam Roe"] == {W(11, 8): 300} and amt["Kim Fox"] == {W(11, 8): 150, W(11, 15): 50}
+    p = tmp_path / "b.xlsx"
+    wb.save(p)
+    assert B.read_manual(p.read_bytes(), cfg) == manual              # round trip keeps typed amounts
+
+
+def test_bonus_push_shifts_a_week_and_only_writes_differences():
+    import datetime as dt
+    from automations.raf_admin_pay import bonus_push as BP
+    cfg = {"name": "Pat Lee", "base": 1000, "weeks_back": 3,
+           "ars": {"sheet": "A", "tab": "ARS", "row": "Pat", "first_year": 2026},
+           "hidalgo": {"sheet": "H", "tab": "Hid", "header": "Fixed Expenses", "row": "Bonus (Pat)"}}
+    ars = [["", "", "", "WE 11/22", "", "", "WE 11/29", "", "", "WE 12/6", "", ""],
+           ["", "", "", "Brought In", "Got Paid", "P/L", "Brought In", "Got Paid", "P/L", "Brought In", "Got Paid", "P/L"],
+           ["", "", "Pat", "", "$1,500.00", "", "", "$1,000.00", "", "", "$1,000.00", ""]]
+    hid = [["Fixed Expenses", " WE 12.6 ", " WE 11.29 ", " WE 11.22 "],
+           ["Bonus (Pat)", " $ -   ", " $ -   ", " $ (500.00)"]]
+    bonus = {dt.date(2026, 11, 15): 500, dt.date(2026, 11, 22): 200}   # Apex weeks
+    todo = BP.plan(cfg, bonus, dt.date(2026, 11, 29), ars, hid)
+    got = {(t[0], t[2]): t[4] for t in todo}
+    # Apex 11/22 -> sheets' WE 11/29; Apex 11/29 (no bonus) -> WE 12/6 stays 1000 / 0
+    assert got == {("A", "H3"): 1200.0, ("H", "C2"): -200.0}
+
+
+def test_monthly_bonus_goes_on_first_week_of_month():
+    import datetime as dt
+    from automations.raf_admin_pay import extras as X
+    vals = [["Years", "Months", "Amounts"], ["2026", "December", ""], ["", "November"],
+            ["", "July", "$1,060.49"], ["", "June", "$0.00"], ["2025", "March", "$1,462.76"]]
+    assert X.monthly_bonus(vals) == {dt.date(2026, 7, 5): 1060.49, dt.date(2025, 3, 2): 1462.76}

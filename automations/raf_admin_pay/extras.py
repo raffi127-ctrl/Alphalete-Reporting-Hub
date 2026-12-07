@@ -224,3 +224,33 @@ def gather(svc, settings: dict, tmp, today: dt.date, log=print):
     for key, names in settings.get("apex_only", {}).items():
         notes.append(f"{', '.join(names)}: from Maud's own Apex login (all sections, not just Office Admins).")
     return files, make_adjust(settings, paybacks, log), notes
+
+
+# ---------------------------------------------------------------- monthly bonus sheet
+def first_sunday(y: int, m: int) -> dt.date:
+    d = dt.date(y, m, 1)
+    return d + dt.timedelta(days=(6 - d.weekday()) % 7)
+
+
+def monthly_bonus(values: list) -> dict:
+    """Rows [Year (only on a year's first row), Month name, Amount] -> {first WE of month: amount}."""
+    names = {dt.date(2000, k, 1).strftime("%B").lower(): k for k in range(1, 13)}
+    out, year = {}, None
+    for r in values[1:]:
+        r = list(r) + ["", "", ""]
+        if re.fullmatch(r"\s*\d{4}\s*", str(r[0])):
+            year = int(r[0])
+        mo = names.get(str(r[1]).strip().lower())
+        amt = money(r[2])
+        if year and mo and amt:
+            out[first_sunday(year, mo)] = amt
+    return out
+
+
+def monthly_people(svc, cfg: dict) -> dict:
+    """{name: {week_ending: amount}} for every "monthly" person on the Bonuses tab."""
+    sh, out = _sheets(svc), {}
+    for p in (cfg or {}).get("people", []):
+        if p["from"] == "monthly":
+            out[p["name"]] = monthly_bonus(_values(sh, p["sheet"], p["tab"]))
+    return out
