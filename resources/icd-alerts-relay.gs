@@ -2008,16 +2008,39 @@ function _boardTab(office, week, label) {
   return best;
 }
 
+// A board cell as the text the board SHOWS. Sheets turns '12/06/2026' into a
+// Date on the way in, and String(Date) is 'Sun Dec 06 2026 00:00:00 GMT-0600',
+// which never equals the '12/06/2026' every caller matches on -- the _dayKey
+// trap again, on the board this time. 2026-12-07: Raf's box seeded the week of
+// 12/06 hourly, the "already on this week?" check never matched, and OBCL
+// 11.30 grew 80 people x 26 copies; every tick and every week read through
+// the relay matched nobody for the same reason.
+//
+// IN THE SPREADSHEET'S TIME ZONE, not the script's (2026-12-07, same day). A
+// date cell is midnight in the SHEET's zone -- Raf's book is Etc/GMT -- and
+// formatted in the script's US zone it read back a day early: every tick the
+// box wrote on 12/07 came back as 12/06, and a Week of the relay seed wrote as
+// a Date would read '12/05/2026', miss the duplicate check and be re-added
+// every pass. The sheet's own zone is what the sheet shows.
+function _boardCell(v, tz) {
+  if (v instanceof Date) {
+    return Utilities.formatDate(v, tz || Session.getScriptTimeZone(),
+                                'MM/dd/yyyy');
+  }
+  return String(v == null ? '' : v).trim();
+}
+
 function _boardRows(sh) {
   var grid = sh.getDataRange().getValues();
   if (grid.length < BOARD_FIRST_ROW) return {head: [], rows: []};
   var head = grid[BOARD_HEADER_ROW - 1].map(function (h) { return String(h).trim(); });
+  var tz = sh.getParent().getSpreadsheetTimeZone();
   var rows = [];
   for (var i = BOARD_FIRST_ROW - 1; i < grid.length; i++) {
     var r = {}, any = false;
     for (var c = 0; c < head.length; c++) {
       if (!head[c]) continue;
-      r[head[c]] = String(grid[i][c] == null ? '' : grid[i][c]).trim();
+      r[head[c]] = _boardCell(grid[i][c], tz);
       if (r[head[c]]) any = true;
     }
     if (any && (r['Name'] || r['Last Name'])) { r.__row = i + 1; rows.push(r); }
@@ -2471,8 +2494,45 @@ function _boardRank(text, column) {
 // Only the identity columns are written. Every other column belongs to the
 // step that earns it, and writing a blank would be this call claiming to know
 // something it does not.
+// THE WEEK'S OWN TAB, made if it is not there yet. A seed is the one call that
+// knows a new week has started, and an office whose box took the seed over has
+// nothing else making the tab: Lucy 3's seed used to (open_week create=True)
+// and stands down for an armed office. Without this, _boardTab fell back to
+// the NEWEST tab and the week of 12/06 landed on OBCL 11.30 (2026-12-07).
+// Same shape as book.open_week: a copy of the newest week, header kept,
+// everything under it cleared (cleared, not deleted, so formatting stays).
+// Adding an empty tab loses nobody's work, so it fits what this relay may do.
+function _boardWeekSheet(office, weekTab) {
+  var book = _boardBook(office);
+  if (!book || !weekTab) return null;
+  var want = String(weekTab).trim();
+  var ws = book.getSheetByName(want);
+  if (ws) return ws;
+  if (!BOARD_WEEK_RE.test(want)) return null;
+  var best = null, bestKey = '';
+  book.getSheets().forEach(function (s) {
+    var m = BOARD_WEEK_RE.exec(s.getName());
+    if (!m) return;
+    var key = ('0' + m[1]).slice(-2) + ('0' + m[2]).slice(-2);
+    if (!best || key > bestKey) { best = s; bestKey = key; }
+  });
+  // A book still on the old single stacked tab: that tab holds every week.
+  if (!best) return book.getSheetByName(BOARD_TAB);
+  ws = best.copyTo(book).setName(want);
+  var last = ws.getMaxRows();
+  if (last >= BOARD_FIRST_ROW) {
+    ws.getRange(BOARD_FIRST_ROW, 1, last - BOARD_FIRST_ROW + 1,
+                ws.getMaxColumns()).clearContent();
+  }
+  book.setActiveSheet(ws);
+  book.moveActiveSheet(1);                 // newest week first, like the rest
+  return ws;
+}
+
 function _boardSeed(office, a) {
-  var sh = _boardTab(office, a.weekTab || '', a.week || '');
+  // NEVER ANOTHER WEEK'S TAB. With a weekTab the seed writes there or nowhere.
+  var sh = a.weekTab ? _boardWeekSheet(office, a.weekTab)
+                     : _boardTab(office, a.weekTab || '', a.week || '');
   if (!sh) return {ok: false, error: 'No onboarding board for this office.'};
   var week = String(a.week || '').trim();
   if (!week) return {ok: false, error: 'board_seed needs a week.'};

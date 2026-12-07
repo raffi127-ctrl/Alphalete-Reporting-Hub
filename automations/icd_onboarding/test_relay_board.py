@@ -351,3 +351,17 @@ class TheRelayKnowsWeekTabs(unittest.TestCase):
         for c in calls:
             self.assertEqual(c, "_boardTab(office, a.weekTab || '', a.week || '')",
                              "this call cannot say which week it means")
+
+
+class BoardDatesReadInTheSheetsZone(unittest.TestCase):
+    """2026-12-07: Raf's book is Etc/GMT and the relay's script zone is US, so a
+    date cell (midnight GMT) formatted in the script's zone read back a day
+    early -- every tick the box wrote on 12/07 came back as 12/06, and a Week of
+    stored as a Date would miss the duplicate check and be re-added hourly."""
+
+    def test_board_rows_format_dates_in_the_spreadsheet_zone(self):
+        src = RELAY.read_text(encoding="utf-8")
+        body = src[src.index("function _boardRows("):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("getSpreadsheetTimeZone()", body)
+        self.assertIn("_boardCell(grid[i][c], tz)", body)
