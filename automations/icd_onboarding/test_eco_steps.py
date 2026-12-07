@@ -418,8 +418,10 @@ def test_digi_docs_sent_carries_phone_and_email_verify():
     adding. Everyone else kept two blank cells on a board whose whole job is
     to show what is outstanding.
     """
-    rows = [{"Name": "Ada", "Last Name": "Lovelace", "Digi Docs": "12/05/2026"},
-            {"Name": "Grace", "Last Name": "Hopper", "Digi Docs": ""}]
+    rows = [{"Name": "Ada", "Last Name": "Lovelace", "Digi Docs": "12/05/2026",
+             ES.B.CAMPAIGN: "Spectrum"},
+            {"Name": "Grace", "Last Name": "Hopper", "Digi Docs": "",
+             ES.B.CAMPAIGN: "Spectrum"}]
     verdicts = {}
     assert ES.verify_from_digi_docs(rows, verdicts) == 1
     assert verdicts == {"Ada Lovelace": {"Phone Verify": True,
@@ -429,7 +431,8 @@ def test_digi_docs_sent_carries_phone_and_email_verify():
 def test_a_bundle_recorded_this_pass_counts_too():
     """The two sources disagree by one pass: the bundle this run just
     recorded is in the verdicts and not yet on the board."""
-    rows = [{"Name": "Grace", "Last Name": "Hopper", "Digi Docs": ""}]
+    rows = [{"Name": "Grace", "Last Name": "Hopper", "Digi Docs": "",
+             ES.B.CAMPAIGN: "Spectrum"}]
     verdicts = {"Grace Hopper": {"Digi Docs": True}}
     assert ES.verify_from_digi_docs(rows, verdicts) == 1
     assert verdicts["Grace Hopper"]["Phone Verify"] is True
@@ -438,7 +441,8 @@ def test_a_bundle_recorded_this_pass_counts_too():
 
 def test_an_ask_is_not_a_send():
     """A NEEDS:/QUEUED: cell is the step saying it is still waiting."""
-    rows = [{"Name": "Ada", "Last Name": "L", "Digi Docs": "QUEUED: today"}]
+    rows = [{"Name": "Ada", "Last Name": "L", "Digi Docs": "QUEUED: today",
+             ES.B.CAMPAIGN: "Spectrum"}]
     verdicts = {}
     assert ES.verify_from_digi_docs(rows, verdicts) == 0
     assert verdicts == {}
@@ -446,6 +450,7 @@ def test_an_ask_is_not_a_send():
 
 def test_somebody_marked_off_is_left_alone():
     rows = [{"Name": "Gone", "Last Name": "Away", "Digi Docs": "12/05/2026",
+             ES.B.CAMPAIGN: "Spectrum",
              ES.B.TERMINATED_AT: "12/06/2026"}]
     verdicts = {}
     assert ES.verify_from_digi_docs(rows, verdicts) == 0
@@ -454,11 +459,58 @@ def test_somebody_marked_off_is_left_alone():
 
 def test_a_real_reading_is_never_overwritten():
     """It only ever fills a blank -- OwnerVille's own answer wins."""
-    rows = [{"Name": "Ada", "Last Name": "L", "Digi Docs": "12/05/2026"}]
+    rows = [{"Name": "Ada", "Last Name": "L", "Digi Docs": "12/05/2026",
+             ES.B.CAMPAIGN: "Spectrum"}]
     verdicts = {"Ada L": {"Phone Verify": "12/01/2026"}}
     ES.verify_from_digi_docs(rows, verdicts)
     assert verdicts["Ada L"]["Phone Verify"] == "12/01/2026"
     assert verdicts["Ada L"]["Email Verify"] is True
+
+
+def test_an_att_row_never_gets_charters_verify_boxes():
+    """Phone Verify and Email Verify are Charter's own boxes
+    (`shared.campaign.CHARTER_STEPS`): an AT&T rep never does them, and on
+    the D2D OBCL the two cells read "doesn't apply".
+
+    NOTHING WRITES THAT NA INTO THE SHEET -- `board._printed_steps` supplies
+    it for the printout -- so an unscoped derivation finds a blank cell and
+    stamps a date in it. Raf's board is campaign att with a few Charter
+    classrooms, so most of his week would have been given two ticks for work
+    that is not theirs.
+    """
+    rows = [{"Name": "Ada", "Last Name": "L", "Digi Docs": "12/05/2026",
+             ES.B.CAMPAIGN: "AT&T"}]
+    verdicts = {}
+    assert ES.verify_from_digi_docs(rows, verdicts) == 0
+    assert verdicts == {}
+
+
+def test_a_blank_campaign_is_left_alone_too():
+    """A blank Campaign keeps the AT&T ten (`says_spectrum` answers None), so
+    it has no Charter boxes either. Every row on the board before the column
+    existed is blank, and none of them should start collecting ticks."""
+    rows = [{"Name": "Ada", "Last Name": "L", "Digi Docs": "12/05/2026"}]
+    verdicts = {}
+    assert ES.verify_from_digi_docs(rows, verdicts) == 0
+    assert verdicts == {}
+
+
+def test_a_name_with_no_row_is_not_guessed_at():
+    """Somebody in the verdicts and on no row is on another week. Guessing
+    their campaign is exactly how an AT&T rep gets a Charter tick."""
+    rows = [{"Name": "Ada", "Last Name": "L", "Digi Docs": "",
+             ES.B.CAMPAIGN: "Spectrum"}]
+    verdicts = {"Nobody Here": {"Digi Docs": True}}
+    assert ES.verify_from_digi_docs(rows, verdicts) == 0
+    assert "Phone Verify" not in verdicts["Nobody Here"]
+
+
+def test_the_two_columns_are_charters_own():
+    """Pinned against `shared.campaign`, so a step moving campaigns cannot
+    leave this derivation scoping on a stale list."""
+    from automations.shared import campaign as C
+    for col in ES.VERIFIED_BY_DIGI_DOCS:
+        assert col in C.CHARTER_STEPS, col
 
 
 def test_both_columns_belong_to_the_ownerville_step():

@@ -272,6 +272,15 @@ def token_account(svc) -> str:
 # the Charter page always wins and this only ever fills a blank. It runs in
 # the ownerville step because that step already owns all three columns
 # (`fillers.SOURCES`), so no new source and no new permission.
+#
+# CHARTER ROWS ONLY. Phone Verify and Email Verify are Charter's own boxes
+# (`shared.campaign.CHARTER_STEPS`): an AT&T rep never does them, and on the
+# D2D OBCL the cells read "doesn't apply" rather than sitting blank. Nothing
+# writes that NA into the sheet -- `board._printed_steps` supplies it for the
+# printout -- so an unscoped derivation finds a blank cell and ticks it, which
+# on Raf's board (campaign att, a few Charter classrooms) would have stamped
+# a date into two columns most of his week does not have. `plan` has no
+# campaign filter of its own; the scoping has to happen here.
 VERIFIED_BY_DIGI_DOCS: Sequence[str] = ("Phone Verify", "Email Verify")
 
 
@@ -285,6 +294,17 @@ def verify_from_digi_docs(rows: List[Dict], verdicts: Dict) -> int:
     run just recorded is in `verdicts` and not yet on the board, and the one
     sent last Tuesday is on the board and not in `verdicts`.
     """
+    # WHOSE ROW HAS THESE BOXES AT ALL, by the row's own Campaign cell. A
+    # name nobody can find a row for is left out: it is somebody on another
+    # week, and guessing their campaign is how an AT&T rep gets a Charter tick.
+    charter = set()
+    for r in rows or []:
+        name = ("%s %s" % (r.get("Name", ""), r.get("Last Name", ""))).strip()
+        if not name:
+            continue
+        if set(VERIFIED_BY_DIGI_DOCS) <= set(B.steps_for(r)):
+            charter.add(B._fold(name))
+
     sent = set()
     for r in rows or []:
         if str(r.get(B.TERMINATED_AT) or "").strip():
@@ -299,11 +319,15 @@ def verify_from_digi_docs(rows: List[Dict], verdicts: Dict) -> int:
         # is the step saying it is still waiting.
         if got is True or (isinstance(got, str) and B.answered(got)):
             sent.add(str(who))
+    touched = 0
     for who in sorted(sent):
+        if B._fold(who) not in charter:
+            continue                    # AT&T row: these boxes are not theirs
         answers = verdicts.setdefault(who, {})
         for col in VERIFIED_BY_DIGI_DOCS:
             answers.setdefault(col, True)
-    return len(sent)
+        touched += 1
+    return touched
 
 
 def contacts(office_key: str, week_start: dt.date, *,
@@ -1933,8 +1957,9 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
             F.rows_anywhere(office_key, week_start, log=lambda *a: None),
             verdicts)
         if _sent_to:
-            log("  ownerville: %d person/people have had their digi docs, so "
-                "Phone Verify and Email Verify go in with them" % _sent_to)
+            log("  ownerville: %d Charter person/people have had their digi "
+                "docs, so Phone Verify and Email Verify go in with them"
+                % _sent_to)
     except Exception as e:      # noqa: BLE001 -- never fail the step over it
         log("  ownerville: could not read the board to carry Phone/Email "
             "Verify across from Digi Docs (%s) -- the rest still writes"
