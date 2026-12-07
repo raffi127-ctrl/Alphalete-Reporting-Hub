@@ -73,6 +73,32 @@ echo "[$(date)] intake watch START" >> "$LOG"
 echo "[$(date)] intake watch END rc=$?" >> "$LOG"
 # -----------------------------------------------------------------------------
 
+# ---- VERIZON SECOND ROUNDS -> NICOLAS'S CALENDAR, the evening pass (Carlos 2026-12-06) ----
+# "every single day at 8 pm, I want you to go through Carlos's applicant stream
+# and then look at the interviews that were conducted for Verizon and add them
+# in for the day." Once a day, on the first tick from 8:00 PM (20:05; a pass
+# that failed is tried again at 20:35, 21:05, 21:35). Before the since-live
+# funnel, which can hold a tick for 20 minutes.
+# PLAN ONLY for now: it reads office 11580 and writes the control sheet's
+# 'AS Nightly Plan' tab. Nobody is entered in office 23536 until NIGHTLY_ARGS
+# is "--nightly-live" -- that waits on Carlos's pick of the login and on one
+# more dummy walk (automations/second_round_report/README.md). A --dry-run of
+# this script skips it.
+NIGHTLY_ARGS=""
+NIGHTLY_STAMP="output/second_round_report/verizon_nightly_$(date +%Y%m%d).done"
+case " $* " in *" --dry-run "*) : ;; *)
+  if [ "$(date +%H)" -ge 20 ] && [ ! -f "$NIGHTLY_STAMP" ]; then
+    mkdir -p output/second_round_report
+    echo "[$(date)] verizon nightly START ${NIGHTLY_ARGS:-(plan only)}" >> "$LOG"
+    OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES NO_COLOR=1 \
+      "$VENV_PY" -m automations.second_round_report.run --verizon-nightly $NIGHTLY_ARGS >> "$LOG" 2>&1
+    nrc=$?
+    [ "$nrc" -eq 0 ] && touch "$NIGHTLY_STAMP"
+    echo "[$(date)] verizon nightly END rc=$nrc" >> "$LOG"
+  fi ;;
+esac
+# -----------------------------------------------------------------------------
+
 # ---- SINCE-LIVE FUNNEL (Carlos 2026-10-30; gate reworked 2026-11-02) --------
 # One Source Report window per ad family [first posting -> today+28], so
 # cross-week funnel events (bookings, trainings, brought-on-board) stop
