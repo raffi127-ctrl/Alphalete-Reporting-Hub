@@ -111,8 +111,62 @@ OWNERS = {
 }
 
 
+def _org(folder, to, cc=(), **kw):
+    """Org owner (Maud 12/7 Yes/No sheet): Downline DD, comm sheet + email
+    (org Loom, no PNL line), no PNL fill."""
+    return _o(folder, to, cc, scope="Downline", pnl=False, org=True, **kw)
+
+
+#: org owners' addresses: captainship_night_knocks/owners.py where listed, else
+#: who their own Drive folder is shared with (Maud 12/7 CC list)
+ABEL, ROSHAN, BEN = "abeldraper1@gmail.com", "roshanaminahmad10@gmail.com", "benjaminburden02@gmail.com"
+CARLOS, COLTEN_E, JAIRO = "carloshidalgo349@gmail.com", "coltenwrightsc@gmail.com", "jairoruizpmg@gmail.com"
+JOSEPH_D, KHALIL, EVELIZ = "josephdelgadosc@gmail.com", "Khalilmmansour@gmail.com", "evelizroca.ssm@gmail.com"
+COLTEN = "1NWfDyl54Srg1jXOpqDVxH1rY6RNfoo3X"
+OWNERS.update({
+    "Abel Draper": _org("1FOOkEuZFButQGxnkd_MNUjmyRquufIev", [ABEL], [ROSHAN, BEN]),
+    "Atef Choudhury": _org("1WAN3gQmB0CMWx4nwDY5QbjnDJ0mGw-ZL", ["atefchy98@gmail.com"], [CARLOS]),
+    # Colten, Eveliz + Jairo share Colten's folder: Commission Sheets/<name>/ (Maud)
+    "Colten Wright": _org(COLTEN, [COLTEN_E], comm_sub="Colten Wright"),
+    "Eveliz Wright": _org(COLTEN, [EVELIZ], [COLTEN_E], comm_sub="Eveliz Wright"),
+    "Jairo Ruiz": _org(COLTEN, [JAIRO], [COLTEN_E], comm_sub="Jairo Ruiz"),
+    "Drew Tepper": _org("1WZ417HIP4ANdPdftWwyNXhoyFf9vGK3H", ["drewtepp2735@gmail.com"],
+                        [COLTEN_E, JAIRO]),
+    "Frank Matos": _org("1Un6X9JIwWZR7mXEXJekwn54QF4pVrc_t",            # "Frank Matos Office"
+                        ["fm.peakmanagementinc@gmail.com"], [COLTEN_E, JAIRO]),
+    "George Delgado": _org("1nSzKYAZ-qtvLtmN0d-TpKwR4WjCP-67q", ["georgedelgadod2d@gmail.com"],
+                           [COLTEN_E]),
+    "Isaiah Revelle": _org("1NiV8HycH_km16EvVAEYekHFWbCock7Qv",         # link from Maud
+                           ["isaiah.revelle@gmail.com"]),
+    "Jose Velasquez": _org("1V010r5wSFaQHnluGPGaDah4AHbNd6fO_", ["josevelasquezlsm@gmail.com"],
+                           [COLTEN_E, JOSEPH_D]),
+    "Joseph Delgado": _org("1hM2c4psZTY2Z_mzbnjxhilC1yzjJ5Pcm", [JOSEPH_D], [COLTEN_E]),  # "Joe Delgado"
+    "Justin Fermin": _org("1_UB2UObawK_ZbE9qxIA8-s_En8MsXk1S", ["ferminjustin71@gmail.com"],
+                          [COLTEN_E, JAIRO]),
+    "Karrington Moody": _org("19rn5PeBpRD_hEYuqqHV05O-_NneT8pDa",
+                             ["coastalcreativeconcepts@yahoo.com"], [COLTEN_E]),
+    "Khalil Mansour": _org("10DhO5iqIe-7vT_8HhXc6EB1W5Yi3Z_ta", [KHALIL], [CARLOS]),
+    "Maxamad Aden": _org("1Zmynpp_jTb967N1zGZeamuXmnTbl9YIO",           # "Max Aden"
+                         ["maxamed.hersi6292@gmail.com"], [KHALIL, CARLOS]),
+    "Roshan Ahmad": _org("1DJWyFP1VrcSIlf4XULahG-t1nmH1ENZl", [ROSHAN], [BEN, CARLOS]),
+    # Ryan + Samuel: addresses from Maud 12/7
+    "Ryan McSpadden": _org("1sDkvqa5REdKTKGYvYxoZ3VliCwrLfX9e", ["ryanhighline19@gmail.com"],
+                           [KHALIL, CARLOS]),
+    "Samuel Acay": _org("1zsyczlXLXShMAYFRTwkoQhLG2GsDmm49", ["samuelacay0628@gmail.com"],
+                        [COLTEN_E]),
+    "Valeria Tristan": _org("108f6lvnXIkY3LUDKy5LqmQo4q256RWuB", ["valeriatristan.amg@gmail.com"],
+                            [EVELIZ, COLTEN_E]),
+})
+
+
 def tableau_name(owner):
     return OWNERS.get(owner, {}).get("tableau", owner)
+
+
+def scope(owner):
+    """DD view filter "Downline or Captain": Raf's captainship owners =
+    Captain, org owners = Downline (Maud 12/7)."""
+    return OWNERS.get(owner, {}).get("scope", "Captain")
 
 #: TWO VERSIONS (Maud 2026-12-07):
 #:   Option 1  % from the owner's sales board Leadership Status (as above).
@@ -184,18 +238,21 @@ def pct_formula(tab):
     return f'=IF({_ref(tab)}!$B$2="","",{_ref(tab)}!$B$2)'
 
 
-def pull(owner, work):
-    """(dd csv, order-log csv) for this owner from Tableau (newest DD week)."""
+def pull(owner, work, dd=None):
+    """(dd csv, order-log csv) for this owner from Tableau (newest DD week).
+    dd = an already-downloaded DD for the owner's scope (owner_weekly pulls
+    each scope once and shares it); else this owner's DD is downloaded."""
     from automations.pay_structure.dd_pull import DD_SHEET, DD_VIEW
     from automations.shared.tableau_patchright import (download_crosstab_patchright,
                                                        tableau_session)
     from automations.uploaded import order_log as OL
     work = Path(work)
-    dd = work / "dd.csv"
-    url = (f"{DD_VIEW}?{quote('Downline or Captain')}=Captain"
-           f"&{quote('cl.ICD Owner Name')}={quote(tableau_name(owner))}")
-    with tableau_session(headless=True) as page:
-        download_crosstab_patchright(url, DD_SHEET, dd, page=page, verbose=False)
+    if dd is None:
+        dd = work / "dd.csv"
+        url = (f"{DD_VIEW}?{quote('Downline or Captain')}={quote(scope(owner))}"
+               f"&{quote('cl.ICD Owner Name')}={quote(tableau_name(owner))}")
+        with tableau_session(headless=True) as page:
+            download_crosstab_patchright(url, DD_SHEET, dd, page=page, verbose=False)
     try:        # no Order Log for an owner -> no Pending block on rep tabs (Maud 12/7)
         ol = OL._allreps_filtered_download(tableau_name(owner), work, verbose=False)
     except Exception as e:                      # noqa: BLE001
@@ -1108,6 +1165,8 @@ def sync(owner, sheet_id, write=False, log=print):
     whatever the owner changed on the sheet (Option 2: their %s) lands on
     their All in One PNL."""
     refresh(sheet_id, log=log)
+    if OWNERS.get(owner, {}).get("org"):          # org owners: no PNL (Maud 12/7)
+        return
     try:
         fill_pnl(owner, sheet_id, write=write, log=log)
     except NeedsMaud as e:

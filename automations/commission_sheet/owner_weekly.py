@@ -81,13 +81,37 @@ def _no_dd(owner, sunday, remember=False):
     return key in st
 
 
+_SCOPE_DD = {}
+
+
+def scope_dd(scope):
+    """One DD download per scope (Captain / Downline) per run, shared by every
+    owner — 30+ owners one download each would run past Wednesday 1 AM."""
+    if scope not in _SCOPE_DD:
+        from urllib.parse import quote
+        from automations.pay_structure.dd_pull import DD_SHEET, DD_VIEW
+        from automations.shared.tableau_patchright import (download_crosstab_patchright,
+                                                           tableau_session)
+        dd = Path(tempfile.mkdtemp(prefix="owner_weekly_dd_")) / f"dd_{scope}.csv"
+        url = f"{DD_VIEW}?{quote('Downline or Captain')}={quote(scope)}"
+        try:                                 # (download_crosstab_patchright retries 3x)
+            with tableau_session(headless=True) as page:
+                download_crosstab_patchright(url, DD_SHEET, dd, page=page, verbose=False)
+        except Exception as e:               # noqa: BLE001
+            _log(f"   whole {scope} DD wouldn't download ({str(e)[:100]}) — "
+                 "pulling each owner's DD on its own instead")
+            _SCOPE_DD[scope] = None
+            return None
+        _SCOPE_DD[scope] = dd
+        _log(f"   (pulled the {scope} DD once for everyone)")
+    return _SCOPE_DD[scope]
+
+
 def _pull(owner):
-    try:
-        dd, ol = O.pull(owner, tempfile.mkdtemp(prefix="owner_weekly_"))
-    except RuntimeError as e:      # Tableau's crosstab is empty for an owner with no lines
-        if "Crosstab dialog" in str(e) or "0 thumb" in str(e):
-            raise NoDD(str(e)) from e
-        raise
+    # "no DD" only when the DD came down fine and has no lines for this owner;
+    # a failed download is a real failure (shows on the Hub card)
+    shared = scope_dd(O.scope(owner))
+    dd, ol = O.pull(owner, tempfile.mkdtemp(prefix="owner_weekly_"), dd=shared)
     rows = read_crosstab(Path(dd))
     ix = {n.strip(): i for i, n in enumerate(rows[0])}
     mine = [r for r in rows[2:]
@@ -141,7 +165,7 @@ def sync(owner, email=False):
     except O.NeedsMaud as e:                 # e.g. no All in One: still email the sheet
         _log(f"   PNL STOPPED — ask Maud: {e}")
         ok = False
-    if email:                                # Wednesday: once per owner per week
+    if email and O.OWNERS.get(owner, {}).get("email", True):   # Wednesday, once a week
         from automations.commission_sheet import owner_email
         owner_email.send_week(owner, sid, sunday, log=_log)
     return ok

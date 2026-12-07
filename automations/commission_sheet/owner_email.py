@@ -35,6 +35,8 @@ from pathlib import Path
 from automations.commission_sheet import owner_pct as O
 
 LOOM = "https://www.loom.com/share/015e422aca7e4c49ab79af2f781eb629"
+#: org owners (Downline) get their own Loom and no PNL line (Maud 12/7)
+LOOM_ORG = "https://www.loom.com/share/66d9c2c78156439ea058b6550b755d11"
 SENT_STATE = Path.home() / ".config" / "recruiting-report" / "owner_comm_emails.json"
 SAMPLE_TO = O.ALWAYS_CC                     # Raf + Maud: the approval copy
 
@@ -56,6 +58,10 @@ def build(owner, sheet_id, sheet_title, sunday, sample=False, totals=None):
         subject = "[APPROVAL] " + subject
     link = sheet_url(sheet_id)
     e = html.escape
+    org = bool(c.get("org"))
+    loom = LOOM_ORG if org else LOOM
+    pct_line = ("Everyone starts at 35% — update each rep's % and add any Training or Regular "
+                "Bonus on the sheet." + ("" if org else " Your PNL updates from it."))
     rev, pay = totals or ("", "")
     money = lambda v: f"${v:,.2f}" if isinstance(v, (int, float)) else (str(v) or "—")
     body = f"""
@@ -69,18 +75,16 @@ def build(owner, sheet_id, sheet_title, sunday, sample=False, totals=None):
       <td style="padding:4px 0;text-align:right"><b>{money(pay)}</b></td></tr>
 </table>
 <ul>
-  <li><b>How it works (Loom):</b> <a href="{LOOM}">{LOOM}</a></li>
-  <li>Everyone starts at 35% — update each rep's % and add any Training or Regular Bonus
-      on the sheet. Your PNL updates from it.</li>
+  <li><b>How it works (Loom):</b> <a href="{loom}">{loom}</a></li>
+  <li>{e(pct_line)}</li>
   <li><b>Please submit Payroll by Wednesday at 12 PM (noon).</b></li>
   <li>If you have an issue or need something changed, reach out to <b>Maudy</b>.</li>
 </ul>
 <p>Thank you!<br>Alphalete Reporting</p>"""
     text = (f"Hi {first_names(owner)},\n\nYour commission sheet for the week ending {we} "
             f"is ready: {link}\n\nTotal Revenue Brought In: {money(rev)}\n"
-            f"Total Estimated Payroll: {money(pay)}\n\n- How it works (Loom): {LOOM}\n"
-            "- Everyone starts at 35% — update each rep's % and add any Training or Regular "
-            "Bonus on the sheet. Your PNL updates from it.\n"
+            f"Total Estimated Payroll: {money(pay)}\n\n- How it works (Loom): {loom}\n"
+            f"- {pct_line}\n"
             "- Please submit Payroll by Wednesday at 12 PM (noon).\n"
             "- If you have an issue or need something changed, reach out to Maudy.\n\n"
             "Thank you!\nAlphalete Reporting\n")
