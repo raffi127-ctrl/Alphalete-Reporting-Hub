@@ -268,6 +268,9 @@ NO_AD_ANSWERS = {
     # Colten, Camila 12/7: Braulio Chuchuca (12/2, in neither of Colten's
     # funnels; blank title).
     "2026-12-02|braulio chuchuca": "Handshake / Entry Level Business Management",
+    # Colten, Camila 12/7: Robert Mathis (12/3, no Ad Title in the sheet, not
+    # found on AppStream).
+    "2026-12-03|robert mathis": "Indeed / Wireless Sales Representative | Training Provided",
 }
 # Eve 11/5: a person said this row is someone already on an ad thread under
 # another name: it only comes off the no-ad list, never posted twice.
