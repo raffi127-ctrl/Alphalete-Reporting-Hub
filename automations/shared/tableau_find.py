@@ -129,8 +129,14 @@ def read_view(page, url: str, grep: str, shot: Optional[Path], sheet: str = "", 
         xt = OUT_DIR / ("crosstab_%s.csv" % dt.date.today().isoformat())
         try:
             got = download_crosstab_patchright(url, sheet, xt, verbose=False, page=page)
-            raw = Path(got).read_text(encoding="utf-16", errors="replace") if Path(got).suffix != ".csv" else Path(got).read_text(errors="replace")
-            for ln in raw.splitlines():
+            data = Path(got).read_bytes()
+            # Tableau's crosstab is UTF-16 (BOM, NULs between the letters): a
+            # utf-8 read matched nothing on the first run (2026-12-06 19:03)
+            enc = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") or b"\x00" in data[:200] else "utf-8"
+            raw = data.decode(enc, errors="replace")
+            rows_ = raw.splitlines()
+            out.append("[xtab] %d row(s), %s: %s" % (len(rows_), enc, " | ".join(c.strip() for c in rows_[0].split("\t"))[:160] if rows_ else ""))
+            for ln in rows_:
                 if any(w in ln.lower() for w in words):
                     out.append("[xtab] " + " | ".join(c.strip() for c in ln.split("\t"))[:200])
         except Exception as e:  # noqa: BLE001 -- the picture still ships
