@@ -3561,6 +3561,29 @@
    },
    "timeout_minutes": 20
   },
+  "tableau_find": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "Hand-run only: search Smart Circle's Tableau site for a word and print the workbooks / views / projects that name it (shared/tableau_find.py). Carlos 2026-12-06: 'I believe on tableau there should be a verizon workbook where you can see churn' -- his Chrome stops at the sign-in, the Lucys hold the OwnerVille SSO session. `lucy rerun tableau_find -- --q verizon` (add `--dm U046G04P5LG` for a screenshot as Lucy). One Tableau login per run. The Result cell shows the TL;DR line (printed last).",
+   "display_name": "Tableau site search (hand-run)",
+   "source_type": "tableau",
+   "data_sources": [
+    "Tableau (sci) explore page"
+   ],
+   "command": [
+    "automations.shared.tableau_find"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   },
+   "timeout_minutes": 10
+  },
   "tableau_ledger_summary": {
    "on_scheduler": false,
    "_off_scheduler_note": "READ-ONLY census of the Tableau access ledger (Megan 2026-08-17) - the login count we owe eStream. on_scheduler:false = never in the 4am batch. Run by hand: `lucy rerun tableau_ledger_summary` (last 7 days) or `lucy rerun tableau_ledger_summary --days 1`. Reads output/logs/tableau-access/<date>.jsonl, which `lucy logtail` CANNOT reach on its own (logtail globs output/logs non-recursively, so it never sees the subdirectory) - that is the whole reason this target exists. Touches NO browser, NO Tableau, NO Sheet, NO Slack: it only reads local files, so source_type local (never spend a login to count logins). The Sheet result cell holds ~470 chars and shows the TAIL, so summarize() ends with a TL;DR line carrying logins/day + the worst reports; page the rest with `lucy logtail tableau_ledger_summary <grep>` (e.g. 'LOGINS BY REPORT').",
@@ -21587,6 +21610,30 @@
     "type": "not_configured"
    },
    "timeout_minutes": 10
+  },
+  "verizon_rep_order_log": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "Per-rep Verizon Order Log pictures + ONE PDF (a page per rep), the NDS rep order log's shape on Credico's pay calendar and comp (verizon_office/rep_order_log.py). Carlos 2026-12-06: 'recreate the nds rep order log that gets sent to the reps and send it to me ... their pay schedule is different' and 'put it into one file so I can just click it'. Hand-run only for now: `lucy rerun verizon_rep_order_log -- --dm U046G04P5LG` DMs the PDF as Lucy. Reads the 'Verizon Order Log' tab on the Vantura Master (no Credico file). Lucy 4: the Verizon box.",
+   "machine": "Lucy 4",
+   "display_name": "Verizon rep order logs (PDF, hand-run)",
+   "source_type": "sheet",
+   "data_sources": [
+    "Verizon Order Log tab (Vantura Master)"
+   ],
+   "command": [
+    "automations.verizon_office.rep_order_log"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   },
+   "timeout_minutes": 20
   },
   "verizon_credico_lines": {
    "on_scheduler": false,

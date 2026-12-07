@@ -59,7 +59,11 @@ def tables() -> List[Tuple[str, List[List[str]], Optional[str]]]:
                  ["New line — no port", "$%d" % C.FLAT_LINE, "AutoPay enrolled (shows usage)", "+$%d" % C.AUTOPAY],
                  ["CPO — port or no port", "$%d" % C.FLAT_LINE, "Unlimited Plus / Unlimited Ultimate", "+$%d" % C.PREMIUM_PLAN],
                  ["BYOD — port or no port", "$%d" % C.FLAT_LINE, "Mobile Protect / Mobile Secure (any size)", "+$%d" % C.PROTECT],
-                 ["Unlimited Welcome / Simplicity plan", "$0", "Tablet, watch, hotspot lines", "not on the grid"]]
+                 ["Unlimited Welcome / Simplicity plan", "$0", "Tablet, watch, hotspot lines", "not on the grid"],
+                 # Carlos 2026-12-06, after Credico's fee records showed $190 / $225 on 19
+                 # lines carrying Wireless Phone Protection and never the +$35: only
+                 # Mobile Protect / Mobile Secure pay (comp.lines reads it that way too).
+                 ["", "", "Wireless Phone Protection", "$0 — not Mobile Protect"]]
     return [
         # Carlos 2026-11-15: no grey wording under the tier grid or Everything
         # Else, no "where the office sits" box, no source line; the bonus
