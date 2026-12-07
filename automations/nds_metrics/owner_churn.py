@@ -255,6 +255,20 @@ def read_offices(queries: Sequence[str], today: dt.date, log=print,
     return [found[q] for q in queries if q in found], missing
 
 
+def offices_from_views(queries: Sequence[str], today: dt.date, log=print
+                       ) -> Tuple[List[OfficeChurn], List[str]]:
+    """The picture's offices straight off Tableau's churn views, without the
+    150-day order-log exports (several minutes each): an owner is NDS unless
+    the name is Rafael's (his D2D view). For the Morning Reports PDF page
+    (Carlos 2026-12-06: "lets add to the morning report you send via text"),
+    which has to be ready by ~6:30. -> (offices on a view, names on none)."""
+    offices = [OfficeChurn(q, "D2D" if "RAFAEL" in q.upper() else "NDS", {}, {}, 0)
+               for q in queries]
+    apply_views(offices, tableau_views(offices, today, log=log), log=log)
+    found = [o for o in offices if o.views.get("phones")]
+    return found, [o.label for o in offices if not o.views.get("phones")]
+
+
 def _band(rate: float) -> str:
     from automations.nds_metrics.run import _churn_band
     return _churn_band(rate)
@@ -591,22 +605,42 @@ def tableau_check(offices: Sequence[OfficeChurn], today: dt.date, log=print) -> 
 def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         today: Optional[dt.date] = None, check: bool = False,
         thread_ts: Optional[str] = None, thread_owners: Optional[Sequence[str]] = None,
-        force: bool = False) -> int:
+        force: bool = False, views_only: bool = False, bundle: Optional[str] = None) -> int:
     """`thread_ts` (a ts or "today") = the picture also goes in the NDS
     Metrics thread, after the DM; `thread_owners` = only those owners on the
-    thread's copy (the DM keeps everyone)."""
+    thread's copy (the DM keeps everyone). `views_only` = Tableau's churn
+    views only, no order-log exports (offices_from_views). `bundle` = drop the
+    picture into that text bundle as its BUNDLE_PART page (the Morning
+    Reports PDF); a failure tells the bundle there is no page today rather
+    than holding the PDF to its last tick."""
     today = today or dt.date.today()
-    offices, missing = read_offices(queries, today, log=log)
-    if not offices:
-        log("[owner-churn] nobody found -- nothing built")
-        return 1
-    for o in offices:
-        log_office(o, log=log)
-    if check:
-        tableau_check(offices, today, log=log)
-    apply_views(offices, tableau_views(offices, today, log=log), log=log)
-    path = picture_png(offices, today)
+    try:
+        if views_only:
+            offices, missing = offices_from_views(queries, today, log=log)
+        else:
+            offices, missing = read_offices(queries, today, log=log)
+            for o in offices:
+                log_office(o, log=log)
+            if check:
+                tableau_check(offices, today, log=log)
+            if offices:
+                apply_views(offices, tableau_views(offices, today, log=log), log=log)
+        if not offices:
+            log("[owner-churn] nobody found -- nothing built")
+            if bundle:
+                _no_page(bundle, today, "nobody on Tableau's churn views", log)
+            return 1
+        path = picture_png(offices, today)
+    except Exception as e:  # noqa: BLE001 -- the PDF must not wait on a page that never comes
+        if bundle:
+            _no_page(bundle, today, "%s: %s" % (type(e).__name__, str(e)[:120]), log)
+        raise
     log("[owner-churn] built %s" % path)
+    if bundle:
+        from automations.text_bundles import config as BC
+        from automations.text_bundles import store as BS
+        res = BS.drop(BC.token(bundle, BUNDLE_PART), THREAD_TITLE, [path])
+        log("[owner-churn] dropped into the %s bundle: %s" % (bundle, res))
     if dm:
         dm_table(path, offices, missing, dm, today, log=log)
     elif not thread_ts:
@@ -626,6 +660,18 @@ def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         OW.post_to_todays_thread(thread_path, "\U0001F43A *%s*\nSource: Tableau" % THREAD_TITLE,
                                  thread_ts, today, title=THREAD_TITLE, force=force, log=log)
     return 0
+
+
+BUNDLE_PART = "owner_churn"        # text_bundles.config morning part
+
+
+def _no_page(bundle: str, today: dt.date, why: str, log=print) -> None:
+    try:
+        from automations.text_bundles import store as BS
+        BS.mark_none(bundle, BUNDLE_PART, today, why)
+        log("[owner-churn] told the %s bundle there is no page today (%s)" % (bundle, why))
+    except Exception as e:  # noqa: BLE001
+        log("[owner-churn] could not mark the %s page empty (%s)" % (bundle, e))
 
 
 def dm_table(path: Path, offices: Sequence[OfficeChurn], missing: Sequence[str], dm: str,
@@ -667,4 +713,5 @@ def entry(args: Sequence[str]) -> int:
                check="--tableau-check" in args,
                thread_ts=OW._arg(args, "--thread-ts"),
                thread_owners=OW.names_after(args, "--thread-owners") or None,
-               force="--force" in args)
+               force="--force" in args, views_only="--views-only" in args,
+               bundle=OW._arg(args, "--bundle"))

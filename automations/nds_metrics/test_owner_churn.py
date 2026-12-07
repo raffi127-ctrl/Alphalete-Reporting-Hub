@@ -465,5 +465,75 @@ class TierChart(unittest.TestCase):
         self.assertEqual(side.count("now"), 1)
 
 
+
+class MorningPdfPage(unittest.TestCase):
+    """Carlos 2026-12-06: "lets add to the morning report you send via text" --
+    Lucy 2 builds the picture off the views alone (~6:20) and drops it into
+    the Morning Reports bundle."""
+
+    def test_offices_straight_off_the_views(self):
+        views = {"phones": {"Carlos Hidalgo": buckets((355, 98, 0, 0), (31, 16, 0, 0)),
+                            "Rafael Hidalgo": buckets((585, 624, 460, 254), (21, 22, 21, 26))},
+                 "nonbyod": {"Carlos Hidalgo": buckets((212, 62, 0, 0), (20, 13, 0, 0))},
+                 "byod": {"Carlos Hidalgo": buckets((143, 36, 0, 0), (11, 3, 0, 0))}}
+        seen = []
+        with mock.patch.object(OC, "tableau_views",
+                               side_effect=lambda offs, today, log=None: seen.extend(offs) or views):
+            found, missing = OC.offices_from_views(["Carlos Hidalgo", "Rafael Hidalgo", "Nobody Here"],
+                                                   TODAY, log=lambda m: None)
+        self.assertEqual([o.label for o in found], ["Carlos Hidalgo", "Rafael Hidalgo"])
+        self.assertEqual(missing, ["Nobody Here"])
+        self.assertEqual([o.source for o in seen], ["NDS", "D2D", "NDS"])
+        self.assertEqual(found[0].counts("byod")[0]["0-30 Day"], {"act": 143, "disc": 11})
+
+    def test_the_page_goes_into_the_morning_bundle(self):
+        o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {}, {}, 0)
+        with mock.patch.object(OC, "offices_from_views", return_value=([o], [])), \
+             mock.patch.object(OC, "read_offices") as slow, \
+             mock.patch.object(OC, "picture_png", return_value="/tmp/owner_churn.png"), \
+             mock.patch("automations.text_bundles.store.drop", return_value={"late": False}) as drop:
+            rc = OC.run(["Carlos Hidalgo"], log=lambda m: None, today=TODAY, views_only=True,
+                        bundle="morning")
+        self.assertEqual(rc, 0)
+        slow.assert_not_called()                                   # no order-log exports
+        drop.assert_called_once_with("BUNDLE:morning:owner_churn", OC.THREAD_TITLE,
+                                     ["/tmp/owner_churn.png"])
+
+    def test_a_failed_build_never_holds_the_pdf(self):
+        o = OC.OfficeChurn("Carlos Hidalgo", "NDS", {}, {}, 0)
+        with mock.patch.object(OC, "offices_from_views", return_value=([o], [])), \
+             mock.patch.object(OC, "picture_png", side_effect=RuntimeError("no Chrome")), \
+             mock.patch("automations.text_bundles.store.mark_none") as none:
+            with self.assertRaises(RuntimeError):
+                OC.run(["Carlos Hidalgo"], log=lambda m: None, today=TODAY, views_only=True,
+                       bundle="morning")
+        none.assert_called_once()
+        self.assertEqual(none.call_args[0][:3], ("morning", "owner_churn", TODAY))
+
+    def test_nobody_on_the_views_marks_the_page_empty(self):
+        with mock.patch.object(OC, "offices_from_views", return_value=([], ["Carlos Hidalgo"])), \
+             mock.patch("automations.text_bundles.store.mark_none") as none:
+            rc = OC.run(["Carlos Hidalgo"], log=lambda m: None, today=TODAY, views_only=True,
+                        bundle="morning")
+        self.assertEqual(rc, 1)
+        none.assert_called_once()
+
+    def test_flags(self):
+        with mock.patch.object(OC, "run", return_value=0) as run:
+            OC.entry(["--owner-churn", "Carlos Hidalgo;Khalil", "Mansour", "--views-only",
+                      "--bundle", "morning"])
+        self.assertEqual(run.call_args[0][0], ["Carlos Hidalgo", "Khalil Mansour"])
+        self.assertTrue(run.call_args[1]["views_only"])
+        self.assertEqual(run.call_args[1]["bundle"], "morning")
+
+    @unittest.skipUnless(
+        "owner_churn" in [p[0] for p in __import__("automations.text_bundles.config", fromlist=["x"]).BUNDLES["morning"]["parts"]],
+        "the morning bundle part goes in with its producer")
+    def test_the_morning_bundle_has_the_page_after_customer_churn(self):
+        from automations.text_bundles import config as BC
+        parts = [p[0] for p in BC.BUNDLES["morning"]["parts"]]
+        self.assertEqual(parts[parts.index("customer_churn") + 1], OC.BUNDLE_PART)
+
+
 if __name__ == "__main__":
     unittest.main()
