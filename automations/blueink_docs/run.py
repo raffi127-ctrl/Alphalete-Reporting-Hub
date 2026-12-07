@@ -861,8 +861,24 @@ def _main(argv=None) -> int:
         # is worth someone's attention days early, and is not a reason to fail
         # a sweep that just did its job. The alert dedupes to one post per
         # outage, so this cannot nag every two hours.
+        #
+        # A DEAD SESSION SIGNS ITSELF BACK IN FIRST (Megan, 2026-12-06) with
+        # this machine's own saved login, and only what that can't fix is
+        # posted. See session_alert.heal for why a refused password is typed
+        # once and never again.
+        why = ""
         try:
-            completed.verify_ui_session(headless=not args.headed)
+            try:
+                completed.verify_ui_session(headless=not args.headed)
+            except Exception as exc:
+                if not session_alert.looks_dead(exc):
+                    raise
+                healed, why = session_alert.heal()
+                if not healed:
+                    raise
+                why = ("it signed in, but Blue Ink still showed it signed "
+                       "out")
+                completed.verify_ui_session(headless=not args.headed)
             session_alert.clear(dry_run=not args.slack)
         except Exception as exc:
             if session_alert.looks_dead(exc):
@@ -871,7 +887,8 @@ def _main(argv=None) -> int:
                       "rather than on Monday morning.")
                 session_alert.alert_dead(
                     exc, what_failed="Monday's 7:30am send",
-                    send_at_risk=True, dry_run=not args.slack)
+                    send_at_risk=True, why_not_healed=why,
+                    dry_run=not args.slack)
             else:
                 print(f"\n(couldn't check send-readiness: {exc})")
         return 0
@@ -959,10 +976,27 @@ def _main(argv=None) -> int:
         print(f"\nChecking Blue Ink's own list for packets already sent "
               f"to these {len(to_send)} (last {recent_ui.LOOKBACK_DAYS} days, "
               f"about 10s each)...")
+        why = ""
         try:
-            blocked = recent_ui.screen(
-                to_send, headless=not args.headed,
-                known_sent=_a_logged_send(ledger_rows))
+            try:
+                blocked = recent_ui.screen(
+                    to_send, headless=not args.headed,
+                    known_sent=_a_logged_send(ledger_rows))
+            except Exception as exc:
+                # Same self-heal as the sweep: on a Monday morning a session
+                # that lapsed overnight is signed back in here, not posted.
+                if not session_alert.looks_dead(exc):
+                    raise
+                healed, why = session_alert.heal()
+                if not healed:
+                    raise
+                why = ("it signed in, but Blue Ink still showed it signed "
+                       "out")
+                print("Signed back in to Blue Ink with this machine's own "
+                      "saved login -- reading the list again.")
+                blocked = recent_ui.screen(
+                    to_send, headless=not args.headed,
+                    known_sent=_a_logged_send(ledger_rows))
         except Exception as exc:
             # Only a REAL send has anything to lose here. A dry run mails
             # nobody, so there is no duplicate to prevent and no reason to
@@ -975,7 +1009,8 @@ def _main(argv=None) -> int:
                 # check, so a dead session on a Monday means nobody gets docs.
                 session_alert.alert_dead(
                     exc, what_failed="the Monday 7:30am send",
-                    send_at_risk=True, dry_run=not args.slack)
+                    send_at_risk=True, why_not_healed=why,
+                    dry_run=not args.slack)
             if args.send:
                 print("REFUSING to send -- without that check this could "
                       "duplicate packets your team already sent by hand. "

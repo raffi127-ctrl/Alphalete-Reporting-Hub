@@ -13,6 +13,12 @@ cookies to a gitignored storage_state file. Every later run replays that file.
 When it expires, a human re-seeds -- there is deliberately no automated
 password path, because the repo is public and this session can SEND documents.
 
+SUPERSEDED IN PART (2026-11-23 / 2026-12-06): this module still types nothing,
+but auto_login.py does, from a gitignored file outside the repo's tracked
+contents, and session_alert.heal() uses it so an expired session on Lucy 2
+signs itself back in before anyone is paged. A person is only needed when no
+password is saved on the machine or Blue Ink turns the saved one down.
+
     # once per machine, at the keyboard (or on ANY machine that then runs the
     # read-only sweep itself -- Blue Ink is one shared account, so unlike
     # ownerville/AppStream this session does not encode WHICH machine you are):

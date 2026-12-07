@@ -74,6 +74,16 @@ class NotSignedIn(RuntimeError):
     """The typed sign-in did not take. Carries WHY, for the owner's window."""
 
 
+class PasswordRefused(NotSignedIn):
+    """The password WAS typed and Blue Ink turned it down.
+
+    Its own class because it is the one failure that must not be repeated: the
+    other NotSignedIn cases typed no password (or none Blue Ink judged), but
+    this one is a strike toward locking the account. A caller that runs on a
+    timer (session_alert.heal) remembers it and stops typing until the saved
+    password changes."""
+
+
 def can_try() -> bool:
     """Is there a saved Blue Ink password on this machine at all?"""
     return bool(config.login_creds())
@@ -164,7 +174,7 @@ def login(log=print) -> int:
             # ONE ATTEMPT. Not a retry loop: a wrong password typed again and
             # again is how an account gets locked, and a locked Blue Ink
             # account stops the paperwork for everybody in that office.
-            raise NotSignedIn(
+            raise PasswordRefused(
                 "Blue Ink did not accept the saved sign-in. It was tried "
                 "once and will not be tried again -- the password may have "
                 "changed, or the account may need a person.")

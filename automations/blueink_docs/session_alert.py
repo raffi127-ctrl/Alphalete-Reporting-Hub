@@ -18,12 +18,23 @@ bare message, because:
     the tick is put on by the code when the thing next runs clean and only a
     post the machinery opened can be found again. [[project_corrections_slack_channel]]
 
-The session cannot be renewed from here: the account is Google SSO and nothing
-in this repo types a password. A human has to re-seed at the machine, which is
-exactly why the alert has to reach one.
+LUCY 2 SIGNS ITSELF BACK IN FIRST (Megan, 2026-12-06). Blue Ink's sign-in is
+an email and a password with no code (auto_login.py), so a dead session is no
+longer a reason to page anyone: `heal()` types this machine's OWN saved login
+(the gitignored blueink-creds.json beside its API key) and the caller checks
+again. The post below goes out only when that cannot work -- no password saved
+here, or Blue Ink turned the saved one down. Even then nobody walks to Lucy 2:
+Megan does Blue Ink, not whoever sits at that laptop, and she signs in on hers
+and the session is copied over (memory: project_blueink_new_start_docs).
+
+A TURNED-DOWN PASSWORD IS TYPED ONCE, EVER. The sweep fires every two hours;
+retyping a wrong password on that clock is how the account gets locked, which
+stops paperwork for everyone. The refusal is remembered against a fingerprint
+of the saved login, so a NEW password is tried, the same one never again.
 """
 from __future__ import annotations
 
+import hashlib
 import socket
 
 KEY = "blueink_session"
@@ -75,11 +86,73 @@ _STAKES_SEND = ("The checkboxes are still being marked (that goes through the "
                 "no packet.")
 
 
+def _refused_path():
+    """Where a turned-down password is remembered: beside the session file,
+    under a name the `.blueink_storage_state.json*` ignore rule already covers
+    (the repo is public)."""
+    from automations.blueink_docs import session
+    return session.STORAGE_STATE.with_name(session.STORAGE_STATE.name
+                                           + ".refused")
+
+
+def _fingerprint(creds: dict) -> str:
+    """Which saved login was refused, without keeping the login itself."""
+    raw = "%s\0%s" % (creds.get("email", ""), creds.get("password", ""))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def heal(log=print) -> tuple:
+    """Sign this machine back in with its OWN saved Blue Ink login.
+
+    Returns (signed_in, why_not). `why_not` is a plain sentence for the post
+    when it could not. Never raises: a failed heal must fall through to the
+    alert, not take the run down before the alert is sent.
+    """
+    try:
+        from automations.blueink_docs import auto_login, config
+        creds = config.login_creds()
+        if not creds:
+            return False, "no Blue Ink password is saved on %s" % _machine()
+        mark = _refused_path()
+        fp = _fingerprint(creds)
+        try:
+            if mark.read_text().strip() == fp:
+                return False, ("Blue Ink turned down the saved password "
+                               "before, so it is not being typed again until "
+                               "it is changed")
+        except OSError:
+            pass
+        try:
+            code = auto_login.login(log=log)
+        except auto_login.PasswordRefused:
+            try:
+                mark.write_text(fp)
+            except OSError:
+                pass
+            return False, "Blue Ink turned down the saved password"
+        except auto_login.NotSignedIn as exc:
+            return False, str(exc)
+        if code != 0:
+            return False, "the automatic sign-in did not finish"
+        try:
+            mark.unlink()
+        except OSError:
+            pass
+        log("  Blue Ink signed back in on %s with its own saved login -- "
+            "nobody was asked." % _machine())
+        return True, ""
+    except Exception as exc:               # noqa: BLE001
+        return False, "the automatic sign-in could not run (%s)" % (
+            type(exc).__name__)
+
+
 def alert_dead(exc: BaseException, *, what_failed: str,
                send_at_risk: bool = False,
+               why_not_healed: str = "",
                dry_run: bool = False) -> None:
     """Open (or follow up) the one post that tells somebody to re-seed.
 
+    Only after heal() has had its go: `why_not_healed` is what it said.
     Never raises -- an alert must not be able to break the run that earned it.
     """
     machine = _machine()
@@ -105,19 +178,17 @@ def alert_dead(exc: BaseException, *, what_failed: str,
                 _STAKES_SEND if send_at_risk else _STAKES_SWEEP,
             ],
             details=[
-                # From ANY machine, not "go to Lucy 2 and type this": the
-                # blueink_login queue action pops the sign-in on that box's
-                # screen (Megan, 2026-10-23). The sign-in itself still needs a
-                # person at the screen -- Google SSO, nothing types a password.
-                "Run this from any computer — it opens the Blue Ink sign-in "
-                "on %s's screen:" % machine,
-                "```",
-                'lucy blueink_login --machine "%s"' % machine,
-                "```",
-                "Then, at %s, sign in with Google as "
-                "alphaletemarketing@gmail.com within 10 minutes (after that "
-                "the window closes — just run it again). The next sweep "
-                "catches everyone up on its own." % machine,
+                # NOBODY GOES TO THE MACHINE (Megan, 2026-12-06: "carlos never
+                # does the blueink I do"). The old line sent whoever was
+                # nearest Lucy 2 -- Carlos's laptop -- to a Google sign-in.
+                # Lucy has already tried her own saved login by the time this
+                # posts; what is left is Megan's laptop, then a copy across.
+                "Lucy tried to sign %s back in by itself and couldn't: %s."
+                % (machine, why_not_healed or "no reason was given"),
+                "*Fix — nobody has to go to %s:* paste this thread to Claude. "
+                "It signs in to Blue Ink on Megan's laptop and copies that "
+                "sign-in over to %s. The next sweep catches everyone up on "
+                "its own." % (machine, machine),
             ],
             label="Blue Ink New Start Docs",
             dry_run=dry_run)
