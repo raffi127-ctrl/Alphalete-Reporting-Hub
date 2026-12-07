@@ -77,7 +77,11 @@ EXCLUDE: Dict[str, tuple] = {
                # two-week zero rule, 2026-08-19
                "Ryan Kabbes", "Kevin Driggs",
                "Gary Whitaker II"),             # 2026-09-08
-    "Raf":    ("Edgar Muniz II",),           # 2026-08-19
+    # 2026-12-07 (Eve, pedido de Maud), two-week zero rule: Salik Mallick
+    # cerro WE 11.15/11.22/11.29 en 0 en las dos cajas fiber de Raf y en ATT
+    # Fiber Team (ultima venta WE 11.08); no vende en ningun otro cuadro.
+    "Raf":    ("Edgar Muniz II",             # 2026-08-19
+               "Salik Mallick"),             # 2026-12-07
     "Wayne":  ("Mason Davis",),              # 2026-08-19
     "Starr":  ("Jason Strid",                # 2026-08-19
                "William Sassenberg",         # 2026-08-25
@@ -125,7 +129,8 @@ EXCLUDE: Dict[str, tuple] = {
     # vende en ningun otro cuadro del board.
     "Pat":    ("Jesus Hawthorne",                        # 2026-09-07
                "Roberto Luconi",                         # 2026-09-08
-               "Alex Touati"),                           # 2026-11-30 -> Tony
+               "Alex Touati",                            # 2026-11-30 -> Tony
+               "Mark Anthony Ergino"),                   # 2026-12-07 zero rule
     "Jess":   ("Angel Arias", "Mary Maya"),              # 2026-09-07
     # 2026-09-15 (Eve), two-week zero rule: Max Powell cerro WE 09.13 y WE 09.06
     # en 0 en B2B - All Units de Luis (ultima venta WE 08.30) y no tiene filas

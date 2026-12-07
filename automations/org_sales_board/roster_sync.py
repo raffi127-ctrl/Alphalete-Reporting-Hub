@@ -99,5 +99,9 @@ EXCLUDE = (
     # --- two-week zero rule, 2026-11-10 (Eve). Country Sales Board; cero en
     # WE 11.08, 11.01 y 10.25, ult. venta WE 10.18.
     "Ece Buyukozer",        # Country board — ALPHALETE ORG / Fiber - All Units
+    # --- two-week zero rule, 2026-12-07 (Maud pidió, Eve OK) ---
+    "Salik Mallick",        # ATT Fiber Team + Raf's captainship (both boxes)
+    "Alex Nicholas",        # Retail JE
+    "Mark Anthony Ergino",  # Pat's captainship (both boxes)
 )
 
