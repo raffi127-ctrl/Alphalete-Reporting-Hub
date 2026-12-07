@@ -8,6 +8,7 @@
 | `--calendar-probe --probe-office N --probe-goto "p=102;p=345"` | `calendar_probe.py` | READ-ONLY. Maps an office's pages: links, fields, buttons, page functions. Never clicks or submits | AS Calendar Probe |
 | `--calendar-walk "step ;; step"` | `calendar_walk.py` | Scripted steps in office 23536 only, every request logged. Built for the dummy applicant; also used to read pages that load in pieces | AS Calendar Walk |
 | `--calendar-add [--add-limit N]` | `calendar_add.py` | Puts the people on the 'AS Calendar Adds' tab on office 23536's calendar: second round today, then brought on board with their start date | AS Calendar Adds (status), AS Calendar Add Log |
+| `--calendar-doneby YYYY-MM-DD` | `calendar_add.py` | Fills Done By on that day's second-interview rows in office 23536 from the tab's "Done By" column: the one option whose text is that name, never a near miss | AS Calendar Adds (column N), AS Calendar Add Log |
 
 ## Why the calendar tools exist (Carlos, 2026-12-06)
 
@@ -19,6 +20,8 @@ Nicolas Murrugarra has his own ApplicantStream office (23536, High Value Acquisi
 - "Schedule 2nd" and the bring-on-board start date take today or later only. A second round cannot be backdated; Carlos: "Just put the second round as today, and just make sure the start date is correct."
 - Never tick a Road Map campaign in the Bring on Board box: it enrolls the person and sends a welcome email.
 - Once brought on board a person cannot be removed, only retired (Active list, the row's checkbox, "Retire") and edited from the Retired list.
+- Done By only offers people whose Role is Leader on the office's brought-on-board list (Active list, "Edit Bring on Board Applicant"; the form will not save without a phone). The "+ Add leader" option eStream announced on 2026-12-04 is not on this classic calendar.
+- Since 2026-12-06 office 23536 has First Day of Sales, Leader In Calendar and Show Offer Position on and Central time, matching office 11580: the calendar has five sections and the day-one people sit under First Day of Training.
 - Office setting "Enable Fast Track Application" (off) would add a one-step button to the entry page. Not tried: it is a settings change.
 
 ## The rule that matters
