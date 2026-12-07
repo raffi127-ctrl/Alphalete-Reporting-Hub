@@ -415,6 +415,7 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
 # ---------------- Bonuses (Maud's Loom 2026-12-07): one row per person, week endings across
 # (newest first) under a shaded month-total column, like Week over Week. Values, not formulas,
 # except the month totals / All row. A "typed" person's row is whatever was typed there.
+MONEY0 = '\\$#,##0.00;[Red]\\-\\$#,##0.00;\\$0.00'      # like MONEY, but 0 shows as $0.00
 SRC_LABEL = {"bonus": "Apex Bonus", "add": "Apex Net Pay Addition", "manual": "typed by hand",
              "monthly": "Monthly bonus sheet"}
 
@@ -452,7 +453,8 @@ def bonus_tab(wb, data, cfg, manual, last_we):
     names = [p["name"] for p in cfg["people"]]
     HR = 4
     bt.cell(1, 1, "Bonuses — per week").font = Font(bold=True, size=12, color=NAVY)
-    bt.cell(2, 1, "First columns = each year's total (YTD for this year). "
+    bt.cell(2, 1, "First columns = each year's total (YTD for this year) and this year's weekly average "
+                  "(YTD ÷ weeks so far, $0 weeks included). "
                   "Shaded columns = that month's total; click − above a month to fold its weeks away. "
                   "Rows marked 'typed by hand' are yours to fill — Lucy keeps them each Thursday."
             ).font = Font(italic=True, color="595959")
@@ -475,7 +477,9 @@ def bonus_tab(wb, data, cfg, manual, last_we):
     TYPED = PatternFill("solid", fgColor="FFF2CC")
     YEAR_FILL = PatternFill("solid", fgColor="BDD7EE")
     years = sorted({y for (y, _), _ in months}, reverse=True)
-    col = 3 + len(years)                  # one total column per year, right after "Comes from"
+    this_year = dt.date.today().year
+    avg_col = this_year in years          # Maud 12/07: "Weekly Avg 2026" right after the YTD column
+    col = 3 + len(years) + (1 if avg_col else 0)   # year totals (+ the avg) right after "Comes from"
     year_cols = {y: [] for y in years}
     for (y, m), wks in months:
         mc, c1, cN = col, col + 1, col + len(wks)
@@ -492,32 +496,44 @@ def bonus_tab(wb, data, cfg, manual, last_we):
             L = get_column_letter(j)
             for i, p in enumerate(cfg["people"], HR + 1):
                 v = amt[p["name"]].get(we)
-                c = bt.cell(i, j, round(v, 2) if v else None)
-                c.number_format = MONEY
+                c = bt.cell(i, j, round(v, 2) if v else 0)      # Maud 12/07: $0, not blank, when no bonus
+                c.number_format = MONEY0
                 if p["from"] == "manual":
                     c.fill = TYPED
             c = bt.cell(allr, j, f"=SUM({L}{HR + 1}:{L}{allr - 1})")
-            c.number_format, c.font = MONEY, Font(bold=True)
+            c.number_format, c.font = MONEY0, Font(bold=True)
         A1, AN = get_column_letter(c1), get_column_letter(cN)
         for i in range(HR + 1, allr + 1):
             c = bt.cell(i, mc, f"=SUM({A1}{i}:{AN}{i})")
-            c.fill, c.number_format, c.font = MON_FILL, MONEY, Font(bold=True, color=NAVY)
+            c.fill, c.number_format, c.font = MON_FILL, MONEY0, Font(bold=True, color=NAVY)
         bt.column_dimensions.group(A1, AN, hidden=False, outline_level=1)
         col = cN + 1
-    for k, y in enumerate(years):
-        yc = 3 + k
-        hc = bt.cell(HR, yc, f"{y} YTD" if y == dt.date.today().year else f"{y}\nTotal")
+    yc = 3
+    for y in years:
+        hc = bt.cell(HR, yc, f"{y} YTD" if y == this_year else f"{y}\nTotal")
         hc.fill, hc.font = HEAD_FILL, HEAD_FONT
         hc.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         bt.column_dimensions[get_column_letter(yc)].width = 13
         for i in range(HR + 1, allr + 1):
             c = bt.cell(i, yc, "=SUM(" + ",".join(f"{L}{i}" for L in year_cols[y]) + ")")
-            c.fill, c.number_format, c.font = YEAR_FILL, MONEY, Font(bold=True, color=NAVY)
+            c.fill, c.number_format, c.font = YEAR_FILL, MONEY0, Font(bold=True, color=NAVY)
+        yc += 1
+        if y == this_year and avg_col:   # average over every week of the year so far ($0 weeks count)
+            n = sum(1 for w in weeks if w.year == y and w <= last_we)
+            hc = bt.cell(HR, yc, f"Weekly Avg\n{y}")
+            hc.fill, hc.font = HEAD_FILL, HEAD_FONT
+            hc.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            bt.column_dimensions[get_column_letter(yc)].width = 13
+            Y = get_column_letter(yc - 1)
+            for i in range(HR + 1, allr + 1):
+                c = bt.cell(i, yc, f"=IFERROR({Y}{i}/{n},0)")
+                c.fill, c.number_format, c.font = YEAR_FILL, MONEY0, Font(bold=True, color=NAVY)
+            yc += 1
     for j in range(1, col):
         bt.cell(allr, j).fill = TOTAL_FILL
         bt.cell(allr, j).border = Border(top=THIN)
     bt.row_dimensions[HR].height = 32
-    bt.freeze_panes = bt.cell(HR + 1, 3 + len(years)).coordinate
+    bt.freeze_panes = bt.cell(HR + 1, yc).coordinate
     return amt
 
 
