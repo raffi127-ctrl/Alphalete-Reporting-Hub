@@ -665,7 +665,16 @@ def send_daily(shots: Dict[str, Path], cards: Dict[str, Path], pdf: Path, today:
         for k, (path, comment) in enumerate(extras):
             one(uid, "%s|%s|extra%d" % (uid, rep, k), path, comment)
     if everyone:
-        one(",".join(everyone), "group|%s|pdf" % ",".join(sorted(everyone)), pdf,
+        # the ALL people (Carlos, Nico, Taylor) in one group DM: the PDF every
+        # day and, Mon / Fri, the comp grid on its own -- no Pay Cards (Carlos
+        # 2026-12-06: "nico and i will receive this as well in group text but
+        # without the paycards. the comp grid separetly and the reps order
+        # logs all in one file. Lets actually said to taylor nico and i")
+        grp = ",".join(everyone)
+        gkey = ",".join(sorted(everyone))
+        for k, (path, comment) in enumerate(extras):
+            one(grp, "group|%s|extra%d" % (gkey, k), path, comment)
+        one(grp, "group|%s|pdf" % gkey, pdf,
             ":clipboard: *Verizon Rep Order Logs* — every rep, a page each, %s" % day)
     log("[verizon] rep DMs: done, %d failure(s)" % fails)
     return fails
@@ -699,10 +708,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ch = client.conversations_open(users=a.sample)["channel"]["id"]
         rep = sorted(shots)[0]
         day = today.strftime("%b %d")
-        client.chat_postMessage(channel=ch, text=":eyes: *Sample of the daily send* — what %s gets on a Monday, then the PDF you and Nico get." % rep)
+        client.chat_postMessage(channel=ch, text=":eyes: *Sample of the daily send* — what %s gets on a Monday (order log, Pay Card, comp grid); "
+                                "then what the group gets (comp grid, the PDF)." % rep)
+        grid = PO.render_png(OUT_DIR / ("verizon_payout_%s.png" % today.isoformat()), today=today)
         sends = [(shots[rep], ":clipboard: *%s* — your Verizon order log, %s" % (rep, day)),
                  (cards[rep], ":bar_chart: *%s* — your %s, %s" % (rep, CARD_NAME, day)),
-                 (PO.render_png(OUT_DIR / ("verizon_payout_%s.png" % today.isoformat()), today=today), ":clipboard: *Verizon Comp Grid*"),
+                 (grid, ":clipboard: *Verizon Comp Grid*"),
+                 (grid, ":clipboard: *Verizon Comp Grid* (the group's copy)"),
                  (pdf, ":clipboard: *Verizon Rep Order Logs* — every rep, a page each, %s" % day)]
         for path, comment in sends:
             client.files_upload_v2(channel=ch, file=str(path), filename=Path(path).name, initial_comment=comment)
