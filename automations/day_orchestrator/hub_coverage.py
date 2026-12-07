@@ -149,6 +149,9 @@ _NOT_A_REPORT = frozenset({
     # nobody runs (Megan 2026-08-26: "we don't need a hub card if this isn't
     # ongoing - it should alert in the alert channel").
     "alphalete_sales_board_watchdog",
+    # Roll Call -> Line Up every minute (2026-12-07): a step of the sales
+    # board split out of its sweep, not a report -- the board has the card
+    "alphalete_lineup_pool", "alphalete-lineup-pool",
     # auto-registered sub-step / dupe stubs of a real card (never published)
     "applicant_morning", "applicant_evening", "appstream_morning", "leaders_call_mon",
     "leaders_call_reminders",

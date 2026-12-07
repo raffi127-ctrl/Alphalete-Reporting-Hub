@@ -17020,6 +17020,52 @@
     "type": "not_configured"
    }
   },
+  "alphalete_lineup_pool": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false = NOT in the 4am batch. Runs itself EVERY MINUTE from the standalone com.alphalete.alphalete-lineup-pool LaunchAgent on Lucy 1 (noon-midnight, Saturday from 10:30): Roll Call Off / Terminated / STF -> the Line Up. Split out of the 5-minute SaraPlus sweep on 2026-12-07 (Raf wanted it every minute; the sweep takes most of 5 minutes). Present here so `lucy rerun alphalete_lineup_pool` can run it by hand; base_args keep that a preview.",
+   "machine": "Lucy 1",
+   "display_name": "Line Up from Roll Call (every minute)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.alphalete_sales_board.lineup_pool"
+   ],
+   "base_args": [
+    "--dry-run"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   }
+  },
+  "install_alphalete_lineup_pool": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Installs or refreshes the standalone com.alphalete.alphalete-lineup-pool LaunchAgent (StartInterval 60) on Lucy 1. Lucy 1 because the state file that stops Lucy writing a name twice lives there. install_agent only rewrites and reloads the plist; it touches no Sheet.",
+   "machine": "Lucy 1",
+   "display_name": "Install Line Up from Roll Call (1-min)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "alphalete-lineup-pool"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   }
+  },
   "install_alphalete_sales_board_watchdog": {
    "on_scheduler": false,
    "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Installs or refreshes the standalone com.alphalete.alphalete-sales-board-watchdog LaunchAgent (StartInterval 1200) on Lucy 1. install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",

@@ -403,23 +403,11 @@ def sweep(day: dt.date, *, apply_writes: bool, send: bool,
     _mirror_to_sandbox(day, agents, alias_map, ws, apply_writes=apply_writes,
                        live_grid=grid, live_updates=updates)
 
-    # Roll Call Off / T -> the Line Up's OFF / Terminated lists (Raf 2026-11-30).
-    # Free on most ticks: the board is already in hand, and the Line Up is only
-    # read when today's Off/T changed (lineup_pool.needs_look). Wrapped: an
-    # ADDITION to the sweep, never a reason for the board write to fail.
-    try:
-        from automations.alphalete_sales_board import lineup_pool, week_roll
-        if apply_writes and day == dt.date.today() and not lineup_pool.can_skip(grid, day):
-            sh = ws.spreadsheet
-            lineup = week_roll.find_tab([w.title for w in sh.worksheets()],
-                                        week_roll.LINEUP_PREFIX, C.week_ending(day))
-        else:
-            lineup = None
-        if lineup:
-            lineup_pool.sync(sh, ws.title, lineup, day, apply=apply_writes,
-                             board_values=grid, log=_log)
-    except Exception as e:  # noqa: BLE001
-        _log("Line Up pool skipped: %s: %s" % (type(e).__name__, str(e)[:200]))
+    # Roll Call Off / T -> the Line Up: NOT here any more (2026-12-07). It runs
+    # every minute on its own timer (lineup_pool --tick, deploy/
+    # alphalete_lineup_pool_1min.sh); this sweep takes most of 5 minutes, so it
+    # could never go faster from inside it. Don't add it back: two writers
+    # would each think the other's names were typed by a person.
 
     # Who is on the board today that our pull can't explain? (See fill.
     # board_only_reps.) Logged every sweep so a pattern is visible in one grep.

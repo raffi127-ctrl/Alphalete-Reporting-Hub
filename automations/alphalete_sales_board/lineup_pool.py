@@ -1,5 +1,12 @@
 """Roll Call -> the Line Up's OFF / Terminated lists.
 
+EVERY MINUTE, ON ITS OWN (Raf + Eve 2026-12-07): this used to ride inside the
+5-minute SaraPlus sweep, which takes most of its 5 minutes, so it could never
+go faster. Now deploy/alphalete_lineup_pool_1min.sh runs `--tick` every 60s
+(com.alphalete.alphalete-lineup-pool, Lucy 1, same hours as the sweep) and
+the sweep no longer calls it. ONE writer only: the state file below is what
+keeps Lucy from writing a name twice, so never run it from both places.
+
 Raf 2026-11-30 (Loom): "when we mark off ... it automatically gets filled into
 the lineup or terminated". O-NA and STF are empty columns on the Line Up and
 fill by FORMULA there (today's Roll Call). OFF and Terminated are different:
@@ -251,7 +258,12 @@ def main(argv=None) -> int:
     p.add_argument("--sheet", default=C.SPREADSHEET_ID, help="workbook id (sandbox while building)")
     p.add_argument("--date", help="YYYY-MM-DD, default today")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--tick", action="store_true",
+                   help="the 1-minute timer's run: selling hours only, and the "
+                        "Line Up is read only when today's Roll Call changed")
     a = p.parse_args(argv)
+    if a.tick and not C.in_selling_window():
+        return 0
     day = dt.date.fromisoformat(a.date) if a.date else dt.date.today()
     sh = open_by_key(a.sheet)
     titles = [w.title for w in sh.worksheets()]
@@ -263,8 +275,12 @@ def main(argv=None) -> int:
         return 0
     state = STATE_FILE if a.sheet == C.SPREADSHEET_ID else STATE_FILE.with_name(
         "lineup_pool_state.sandbox.json")
-    n = sync(sh, board, lineup, day, apply=not a.dry_run, state_path=state, force=True)
-    print("%s %d cell(s) (line up + board Int X)" % ("would write" if a.dry_run else "wrote", n))
+    # --tick: no force, so a minute with the same Off/T as last time costs one
+    # board read and nothing else (needs_look; the hourly full look still runs)
+    n = sync(sh, board, lineup, day, apply=not a.dry_run, state_path=state,
+             force=not a.tick)
+    if n or not a.tick:
+        print("%s %d cell(s) (line up + board Int X)" % ("would write" if a.dry_run else "wrote", n))
     return 0
 
 

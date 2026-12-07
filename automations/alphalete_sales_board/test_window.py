@@ -76,6 +76,16 @@ def test_wrapper_numbers_match_config():
     assert sat == "%02d%02d" % C.day_start(5)
 
 
+LINEUP_WRAPPER = WRAPPER.with_name("alphalete_lineup_pool_1min.sh")
+
+
+def test_lineup_wrapper_numbers_match_config():
+    # the 1-minute Line Up job keeps the sweep's hours (2026-12-07)
+    text = LINEUP_WRAPPER.read_text()
+    assert re.search(r"^START=(\d{4})$", text, re.M).group(1) == "%02d%02d" % C.DAY_START_HHMM
+    assert re.search(r"^SAT_START=(\d{4})$", text, re.M).group(1) == "%02d%02d" % C.day_start(5)
+
+
 def test_wrapper_gate_agrees_with_config():
     sat, tue, sun = (dt.datetime(2026, 10, 17), dt.datetime(2026, 10, 13),
                      dt.datetime(2026, 10, 18))
