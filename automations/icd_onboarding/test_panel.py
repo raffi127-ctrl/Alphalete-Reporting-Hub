@@ -515,3 +515,40 @@ def test_the_extension_has_no_gender_column():
     assert "'<th class=\"h-loc\">Location</th>'" in js, \
         "the column before it must still be there -- this test is not just " \
         "passing because the header block moved"
+
+
+def test_no_body_cell_claims_the_whole_table_width():
+    """`width: 100%` on a `<td>` is how Campaign swallowed half the screen.
+
+    Under `table-layout: fixed` the heading row settles the widths -- and in
+    the popup it did -- but Full screen sets `width: auto` on the table, and
+    there the body cells won. Measured in a browser at a 1800px window:
+    Campaign 1114px and the step columns 16px each with the rule, 133px and
+    27px without it (Megan, 2026-12-07: "campaign has way too much deadspace
+    / stretched too much").
+
+    The width belongs to what is INSIDE the cell -- the select, the input --
+    not to the cell.
+    """
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parents[2] / "extension" / "apex-new-starts"
+    css = (root / "popup.html").read_text(encoding="utf-8")
+    for block in re.findall(r"\.bd-grid td\.(?:camp|cls|loc)[^{}]*\{[^}]*\}", css):
+        head = block.split("{")[0]
+        # a rule that only names cells must not set a width; one that also
+        # names what is inside them (`td.cls input`) may.
+        if re.search(r"(select|input)", head):
+            continue
+        assert "width" not in block.split("{")[1], \
+            "a body cell claims a width again: %s" % " ".join(block.split())[:110]
+
+
+def test_full_screen_gives_every_side_column_a_width():
+    """With the table at `width: auto`, whichever column has no number takes
+    the rest of a 2000px screen. Name is the one that is allowed to."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2] / "extension" / "apex-new-starts"
+    css = (root / "popup.html").read_text(encoding="utf-8")
+    for col in ("h-nm", "h-camp", "h-cls", "h-loc"):
+        assert "body.full .bd-grid th.%s { width:" % col in css, col

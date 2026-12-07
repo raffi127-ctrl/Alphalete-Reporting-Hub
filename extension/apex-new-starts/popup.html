@@ -40,6 +40,12 @@
      width and lets the table be its own size instead of stretching. */
   body.full table.bd-grid { width: auto; }
   body.full .bd-grid th.h-nm { width: 300px; }
+  /* And NOTHING else absorbs the slack. With the table at `width: auto` every
+     column has to carry its own number, or whichever one does not takes the
+     rest of a 2000px screen. */
+  body.full .bd-grid th.h-camp { width: 116px; }
+  body.full .bd-grid th.h-cls { width: 92px; }
+  body.full .bd-grid th.h-loc { width: 88px; }
   /* A removed group starts shut; its heading opens it. */
   .bd-grid tr.og-hid { display: none; }
   .bd-grid tr.off-head td { cursor: pointer; user-select: none; }
@@ -88,7 +94,7 @@
      nobody can decode (Megan, 2026-11-09). */
   .bd-grid th.h-no { width: 26px; }
   /* Wide enough for the longest word in the dropdown without wrapping. */
-  .bd-grid th.h-camp { width: 96px; }
+  .bd-grid th.h-camp { width: 116px; }
   .bd-grid th.h-cls { width: 92px; }
   .bd-grid th.h-loc { width: 88px; }
   .bd-grid th.h-st { width: 26px; height: 136px; padding: 6px 0 8px; }
@@ -144,7 +150,16 @@
   .bd-grid td.nm .nyet { font-weight: 700; font-size: 9.5px; color: #8a6a00;
                          background: #fff6db; border-radius: 3px;
                          padding: 1px 5px; margin-left: 6px; }
-  .bd-grid td.camp, .bd-grid td.cls, .bd-grid td.loc,
+  /* THE WIDTH BELONGS TO WHAT IS INSIDE THE CELL, NOT TO THE CELL. `td.camp`,
+     `td.cls` and `td.loc` were in this list too, so three cells in every body
+     row asked for 100% of the table. Under `table-layout: fixed` the heading
+     row is supposed to settle that -- and in the popup it did -- but Full
+     screen sets `width: auto` on the table, and there the cells won: Campaign
+     swallowed about half the window and squeezed all seventeen step columns
+     into a smear at the right edge (Megan, 2026-12-07: "campaign has way too
+     much deadspace / stretched too much"). The headings carry the widths. */
+  .bd-grid td.camp, .bd-grid td.cls, .bd-grid td.loc {
+                          padding: 3px 5px; font-size: 11.5px; }
   .bd-grid td.cls input, .bd-grid td.loc input {
                           width: 100%; padding: 3px 5px; font-size: 11.5px;
                           border-radius: 4px; }
