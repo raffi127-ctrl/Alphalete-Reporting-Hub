@@ -1199,6 +1199,10 @@ class OneLinkThatDoesWhateverIsMissing(unittest.TestCase):
              mock.patch.object(self.F, "_saraplus", lambda log: "already working"), \
              mock.patch.object(self.F, "_resume_push", lambda log: "not wanted"), \
              mock.patch.object(self.F, "_ownerville", lambda log: "not needed"), \
+             mock.patch.object(self.F, "_leader_in_calendar",
+                               lambda log: "already done"), \
+             mock.patch.object(self.F, "_onboarding_board",
+                               lambda log: "not needed for this office"), \
              mock.patch.object(self.F, "_service_cloud",
                                lambda log: "not needed for this office"):
             rc = self.F.run(log=said.append)
@@ -1219,6 +1223,10 @@ class OneLinkThatDoesWhateverIsMissing(unittest.TestCase):
              mock.patch.object(self.F, "_saraplus", lambda log: "already working"), \
              mock.patch.object(self.F, "_resume_push", lambda log: "not wanted"), \
              mock.patch.object(self.F, "_ownerville", lambda log: "not needed"), \
+             mock.patch.object(self.F, "_leader_in_calendar",
+                               lambda log: "already done"), \
+             mock.patch.object(self.F, "_onboarding_board",
+                               lambda log: "not needed for this office"), \
              mock.patch.object(self.F, "_service_cloud",
                                lambda log: reached.append(1) or "done"):
             rc = self.F.run(log=lambda *_a: None)
@@ -1233,6 +1241,10 @@ class OneLinkThatDoesWhateverIsMissing(unittest.TestCase):
              mock.patch.object(self.F, "_saraplus", lambda log: "already working"), \
              mock.patch.object(self.F, "_resume_push", lambda log: "not wanted"), \
              mock.patch.object(self.F, "_ownerville", lambda log: "not needed"), \
+             mock.patch.object(self.F, "_leader_in_calendar",
+                               lambda log: "already done"), \
+             mock.patch.object(self.F, "_onboarding_board",
+                               lambda log: "not needed for this office"), \
              mock.patch.object(self.F, "_service_cloud", lambda log: "done"):
             rc = self.F.run(log=said.append)
         self.assertEqual(rc, 1)
@@ -1904,7 +1916,12 @@ class TheOneLinkAlsoFixesASaraPlusPassword(unittest.TestCase):
         one that was fine -- our notes record two unnecessary changes from
         exactly that."""
         from automations.icd_alerts import config as C, sara_read
+        # `_code_forward` unpatched here too. Without `force` it returns early
+        # ONLY while sara_code's stamp is absent -- so this test was a dialog
+        # waiting for the first machine that had ever cleared a code.
         with mock.patch.object(C, "uses_saraplus", lambda: True), \
+             mock.patch.object(self.F, "_code_forward",
+                               lambda log, force=False: None), \
              mock.patch.object(sara_read, "check_account",
                                lambda **k: {"ok": True}):
             self.assertEqual(self.F._saraplus(lambda *_a: None),
@@ -2552,17 +2569,29 @@ class ThePasscodeWallOpensTheWindowNotThePasswordBox(unittest.TestCase):
         wall = self.SR.AccountProblem(
             "SaraPlus wants to confirm this computer with a code it emails you. "
             "Your password is fine — do NOT change it.")
-        opened, asked = [], []
+        opened, asked, forwarded = [], [], []
         def boom(**kw):
             raise wall
+        # `_code_forward` IS PART OF THIS BRANCH and was left unpatched, so
+        # this test called the real one: it goes to code_forward.walk_through,
+        # which reads the relay and raises a `dialogs.choose` box. That is the
+        # Rashad failure's own shape -- a test putting a real window on the
+        # screen of whoever ran it -- and it is why this one test took minutes
+        # while its sibling below took milliseconds (found 2026-12-06).
+        # Patched AND asserted: the offer is behaviour worth pinning, and the
+        # sibling test proves the other branch does not make it.
         with mock.patch.object(self.F.C, "uses_saraplus", lambda: True), \
              mock.patch.object(self.SR, "check_account", boom), \
              mock.patch.object(sara_signin, "run", lambda log=print: opened.append(1) or 0), \
+             mock.patch.object(self.F, "_code_forward",
+                               lambda log, force=False: forwarded.append(force)), \
              mock.patch.object(self.R, "cmd_set_login", lambda **kw: asked.append(1) or 1):
             said = self.F._saraplus(lambda *a: None)
         self.assertEqual(said, "done")
         self.assertEqual(opened, [1])
         self.assertEqual(asked, [])
+        self.assertEqual(forwarded, [True],
+                         "the wall branch offers code forwarding, forced")
 
     def test_a_refused_password_still_asks_for_the_password(self):
         from automations.icd_alerts import sara_signin
