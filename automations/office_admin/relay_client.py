@@ -41,6 +41,12 @@ def configured(office_key: str) -> bool:
 def _rec(office_key: str) -> Dict:
     p = _path(office_key)
     if not p.exists():
+        # One of OUR machines can read 'Relay Keys' and connect itself (Lucy 1,
+        # 12/7: its Charter watch failed every hand-over to Raf's box because
+        # only the laptop had ever run --setup). An office computer can't read
+        # that workbook, so for it nothing changes.
+        _self_setup(office_key)
+    if not p.exists():
         raise RelayError("This computer isn't connected to your office's Lucy yet. "
                          "Ask Lucy's team to finish setting it up.")
     rec = json.loads(p.read_text(encoding="utf-8"))
@@ -93,11 +99,30 @@ def _key_from_workbook(office_key: str) -> Optional[str]:
     return None
 
 
+def _save(office: str, key: str) -> Path:
+    from automations.icd_alerts import offices as O
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    p = _path(office)
+    p.write_text(json.dumps({"relay_url": O.RELAY_URL, "office_key": office,
+                             "relay_key": key}), encoding="utf-8")
+    try:
+        p.chmod(0o600)
+    except OSError:  # Windows
+        pass
+    return p
+
+
+def _self_setup(office_key: str) -> None:
+    office = office_key.strip().lower()
+    key = _key_from_workbook(office)
+    if key:
+        _save(office, key)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Connect this computer to an office's relay.")
     ap.add_argument("--setup", metavar="OFFICE", required=True)
     args = ap.parse_args(argv)
-    from automations.icd_alerts import offices as O
     office = args.setup.strip().lower()
     key = _key_from_workbook(office)
     if key:
@@ -107,14 +132,7 @@ def main(argv=None) -> int:
     if not key:
         print("no key", file=sys.stderr)
         return 2
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    p = _path(office)
-    p.write_text(json.dumps({"relay_url": O.RELAY_URL, "office_key": office,
-                             "relay_key": key}), encoding="utf-8")
-    try:
-        p.chmod(0o600)
-    except OSError:  # Windows
-        pass
+    p = _save(office, key)
     print("saved %s" % p)
     return 0
 
