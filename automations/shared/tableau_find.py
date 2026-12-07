@@ -90,23 +90,55 @@ def open_workbook(page, q: str, settle_ms: int = 12_000) -> List[str]:
     return out
 
 
+def read_view(page, url: str, grep: str, shot: Optional[Path], sheet: str = "", settle_ms: int = 25_000) -> List[str]:
+    """Open one view, screenshot it, and return every line of its text that
+    names any of the `grep` words (| separated); with `sheet`, download that
+    crosstab too and return its matching rows (the numbers behind the picture)."""
+    page.goto(url, wait_until="domcontentloaded")
+    page.wait_for_timeout(settle_ms)
+    if shot is not None:
+        page.screenshot(path=str(shot), full_page=True)
+    words = [w.strip().lower() for w in grep.split("|") if w.strip()]
+    text = page.inner_text("body")
+    out = ["[view] " + ln.strip()[:160] for ln in text.splitlines()
+           if ln.strip() and any(w in ln.lower() for w in words)]
+    if sheet:
+        from automations.shared.tableau_patchright import download_crosstab_patchright
+        xt = OUT_DIR / ("crosstab_%s.csv" % dt.date.today().isoformat())
+        try:
+            got = download_crosstab_patchright(url, sheet, xt, verbose=False, page=page)
+            raw = Path(got).read_text(encoding="utf-16", errors="replace") if Path(got).suffix != ".csv" else Path(got).read_text(errors="replace")
+            for ln in raw.splitlines():
+                if any(w in ln.lower() for w in words):
+                    out.append("[xtab] " + " | ".join(c.strip() for c in ln.split("\t"))[:200])
+        except Exception as e:  # noqa: BLE001 -- the picture still ships
+            out.append("[xtab] failed: %s" % str(e)[:160])
+    return out
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="search Tableau (sci) for a word, on a Lucy")
-    ap.add_argument("--q", required=True)
+    ap.add_argument("--q", default="", help="the word to search the site for")
     ap.add_argument("--dm", help="Slack user id: send the results screenshot as Lucy")
     ap.add_argument("--open", action="store_true", help="open the first workbook found and list its views")
+    ap.add_argument("--view", help="a view url to open instead of searching")
+    ap.add_argument("--grep", default="", help="with --view: | separated words to pull lines for")
+    ap.add_argument("--sheet", default="", help="with --view: the crosstab sheet to download too")
     a = ap.parse_args(argv)
     from automations.shared.tableau_patchright import tableau_session
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    png = OUT_DIR / ("tableau_find_%s_%s.png" % (a.q, dt.date.today().isoformat()))
+    png = OUT_DIR / ("tableau_find_%s_%s.png" % ((a.q or "view").replace("/", "-"), dt.date.today().isoformat()))
     with tableau_session(headless=True, allow_form_login=False, verbose=False) as page:
-        hits = search(page, a.q, shot=png)
-        if a.open:
-            hits += open_workbook(page, a.q)
+        if a.view:
+            hits = read_view(page, a.view, a.grep or a.q, png, sheet=a.sheet)
+        else:
+            hits = search(page, a.q, shot=png)
+            if a.open:
+                hits += open_workbook(page, a.q)
     for h in hits[:40]:
         print("  " + h[:160])
     # the Mini Control Result cell shows the TAIL (~470 chars): the TL;DR last
-    tldr = "; ".join(h[:60] for h in hits[:6]) or "nothing on the site names it (no workbook, view or project)"
+    tldr = "; ".join(h[:90] for h in hits[:8]) or "nothing on the site names it (no workbook, view or project)"
     print("TL;DR tableau (sci) search '%s': %d hit line(s): %s" % (a.q, len(hits), tldr[:380]))
     if a.dm:
         from automations.icd_alerts.post import assert_posting_as_lucy
