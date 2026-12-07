@@ -78,9 +78,12 @@ OUT_DIR = ROOT / "output" / "verizon_office" / "rep_order_log"
 # ARC Commissions workbooks (Carlos 2026-12-06: "backtrack all of the prior
 # paid sales and see if they line up with the direct deposit that Nico got
 # through Arc"). Blank until Credico pays; the Total row sums it.
+# "Actually Paid" is read (it still drives the payout columns once a line is
+# paid) but no longer drawn: Carlos 2026-12-06, "lets get rid of the actual
+# pay line. its rarely wrong in a negative way to the rep".
 COLUMNS = ("Order Date", "Activation Date", "Approval Date", "Customer Name", "Status", DEVICE_COL, "Plan", "Tier",
-           "Est. Revenue", "Actually Paid") + PAYOUT_COLS
-MONEY_COLS = ("Est. Revenue", "Actually Paid") + PAYOUT_COLS
+           "Est. Revenue") + PAYOUT_COLS
+MONEY_COLS = ("Est. Revenue",) + PAYOUT_COLS
 ACT_DISC = "Activated (Disconnected)"
 PAID_STATUSES = ("Active", ACT_DISC)
 CAL_WEEKS = 5
@@ -504,7 +507,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         channel = client.conversations_open(users=users)["channel"]["id"]
         client.chat_postMessage(channel=channel, text=":clipboard: *Verizon rep order logs* — %s, one picture per rep (%d reps). "
                                 "Sale weeks Sun–Sat, paid the second Friday after once Credico approves the line; "
-                                "Actually Paid is what Credico's fee report paid on the line." % (today.strftime("%B %d"), len(shots)))
+                                "Payout columns ride on what Credico paid once a line is paid." % (today.strftime("%B %d"), len(shots)))
         for rep, png in sorted(shots.items()):
             client.files_upload_v2(channel=channel, file=str(png), filename=png.name,
                                    initial_comment="*%s*" % rep)
