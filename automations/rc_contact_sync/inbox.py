@@ -425,10 +425,10 @@ def replies_report(msgs: List[dict], calls, names: Dict[str, str], start: str,
                            for m in rs)
         group = any(len([n for n in _recipients(m) if n]) > 1 for m in rs)
         status = ("ANSWERED: " + "; ".join(answers) if answers
-                  else "WAITING ON US since %s%s" % (last[11:], "" if calls is not None
+                  else "WAITING ON US since %s%s" % (last[5:], "" if calls is not None
                                                       else " (call log unreadable)"))
         out.append("%s %s  %s%s  texts: %s\n    %s" % (
-            "NEW " if (not new_after or last > new_after) else "OLD ", last[11:], who,
+            "NEW " if (not new_after or last > new_after) else "OLD ", last[5:], who,
             "  [group]" if group else "", texts, status))
     return out
 
