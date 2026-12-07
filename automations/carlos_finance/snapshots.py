@@ -6,6 +6,8 @@
 
 1. OVERVIEW — every run: the Dashboard tiles + band labels (Dashboard!A8:I19), to a group DM
    of Carlos + Maud + Raf (Carlos 12/4: "send this me maud and Rafael every morning").
+3. WEEKLY SUMMARY — every run: Carlos's own 'Weekly Summary' tab (A1:L<last row>), DM to Carlos ONLY
+   (Carlos 12/6: "send this to me directly every morning updated").
 2. OVERRIDE BY ICD (same group) — only when the newest week column (or its total) changed since
    the last picture: 'Override by ICD (Tableau)' I1 grid, ICD + Total + 8 newest weeks.
 
@@ -33,6 +35,9 @@ CARLOS_SLACK = "U046G04P5LG"
 OVERVIEW_GROUP = [CARLOS_SLACK, "U045USN7NCD", "U045Z8N0ZQC"]
 DASH_TAB, DASH_RANGE = "Dashboard", "A8:I19"   # col A = band labels (12/4)
 ICD_TAB = "Override by ICD (Tableau)"
+# Carlos 12/6: "send this to me directly every morning updated" — his own Weekly Summary tab (built by
+# weekly_views.py at 06:45), DM'd to Carlos ONLY (not the group), every morning.
+SUMMARY_TAB = "Weekly Summary"
 ICD_WEEKS = 8
 STATE = Path.home() / ".config" / "recruiting-report" / "carlos_snapshots.json"
 
@@ -159,7 +164,14 @@ def _two_week_overview(svc, gids, out_dir: Path, today: dt.date, dry: bool) -> N
                             body={"values": [[orig or "='Business Weekly'!C4"]]}).execute()
 
 
-def run(*, overview: bool, icd: str, dry: bool, out_dir: Optional[Path] = None, as_of: Optional[dt.date] = None) -> int:
+def summary_range(svc) -> str:
+    """A1:L<last used row> — the table (A:I) plus the pay + food boxes (K:L), whichever runs longer."""
+    v = svc.values().get(spreadsheetId=PNL, range="'%s'!A1:L120" % SUMMARY_TAB).execute().get("values", [])
+    last = max((i for i, r in enumerate(v) if any(str(c).strip() for c in r)), default=0) + 1
+    return "A1:L%d" % last
+
+
+def run(*, overview: bool, icd: str, dry: bool, summary: bool = True, out_dir: Optional[Path] = None, as_of: Optional[dt.date] = None) -> int:
     svc = _svc()
     gids = _gids(svc)
     out_dir = out_dir or Path(tempfile.mkdtemp())
@@ -171,6 +183,9 @@ def run(*, overview: bool, icd: str, dry: bool, out_dir: Optional[Path] = None, 
         else:
             png = export_png(gids[DASH_TAB], DASH_RANGE, out_dir / ("overview-%s.png" % today.isoformat()))
             log("overview: %s -> %s" % (png, _group_dm(png, "Carlos P&L overview · %s" % today.strftime("%a %b %-d"), dry)))
+    if summary and SUMMARY_TAB in gids:
+        png = export_png(gids[SUMMARY_TAB], summary_range(svc), out_dir / ("weekly-summary-%s.png" % today.isoformat()))
+        log("weekly summary: %s -> %s" % (png, _dm(png, "Your weekly summary · %s" % today.strftime("%a %b %-d"), dry)))
     if icd != "off":
         rng, week, total = icd_grid(svc)
         # key on the week date only ("wk 11/29"), so adding the "P12" label (12/4) didn't look like a new week
@@ -195,6 +210,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true", help="make the pictures, don't DM, don't update state")
     ap.add_argument("--no-overview", action="store_true")
+    ap.add_argument("--no-summary", action="store_true", help="skip the Weekly Summary picture (Carlos-only DM)")
     ap.add_argument("--icd", choices=["auto", "force", "off"], default="auto", help="auto = only when the newest week changed")
     ap.add_argument("--out", help="folder to keep the PNGs (default: temp)")
     ap.add_argument("--as-of", help="pretend today is YYYY-MM-DD (test the Sun/Mon two-week pictures)")
@@ -203,7 +219,7 @@ def main(argv=None) -> int:
     if out:
         out.mkdir(parents=True, exist_ok=True)
     as_of = dt.date.fromisoformat(a.as_of) if a.as_of else None
-    return run(overview=not a.no_overview, icd=a.icd, dry=a.dry_run, out_dir=out, as_of=as_of)
+    return run(overview=not a.no_overview, icd=a.icd, dry=a.dry_run, summary=not a.no_summary, out_dir=out, as_of=as_of)
 
 
 if __name__ == "__main__":

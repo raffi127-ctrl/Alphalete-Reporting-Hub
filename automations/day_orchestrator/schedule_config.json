@@ -645,7 +645,8 @@
    "depends_on": [],
    "after": [
     "carlos_tiller_sync",
-    "carlos_security_ledger"
+    "carlos_security_ledger",
+    "carlos_weekly_views"
    ],
    "verify": null,
    "_note": "Carlos 2026-11-29: every morning a picture of his P&L Dashboard tiles (Dashboard!A8:H19), and whenever the newest week of 'Override by ICD (Tableau)' changes, a picture of that grid (ICD + Total + 8 weeks). Both DM'd to him in Slack from Lucy (his pick). Google's PDF export of the range -> PNG. State (last ICD week sent) in ~/.config/recruiting-report/carlos_snapshots.json."
