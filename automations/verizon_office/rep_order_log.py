@@ -314,7 +314,8 @@ def total_row(lines: Sequence[dict]) -> str:
     t = totals(lines)
     first = COLUMNS.index(MONEY_COLS[0])
     cells = '<td class="tot lbl" colspan="%d">Total</td>' % first
-    cells += "".join('<td class="tot">%s</td>' % _fmt_cell(c, t[c]) for c in MONEY_COLS)
+    cells += "".join('<td class="tot">%s</td>' % _fmt_cell("Est. Revenue" if c == "Actually Paid" else c, t[c])
+                     for c in MONEY_COLS)                 # Actually Paid totals as $ too
     return "<tr>%s</tr>" % cells
 
 
