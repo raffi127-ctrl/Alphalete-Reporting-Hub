@@ -373,6 +373,7 @@ def ov_targets_for(roster, matched, state, out: list, now=None) -> None:
 
 
 def process_week(sh, monday, events, *, dry_run, do_post, repost, now,
+                 status_events=None,
                  do_slack=True, rolling_vals=None, claimed_ids=None,
                  ov_targets=None, pending_asks=None, names_from=None,
                  refresh_asks=False, far_unbacked=None, sanity_problems=None,
@@ -408,6 +409,11 @@ def process_week(sh, monday, events, *, dry_run, do_post, repost, now,
 
     fuzzy_log: list = []
     matched = match.match_events_to_people(roster, events, fuzzy_log=fuzzy_log)
+    # The BG Status cell reads the longer window (see _run); names stay on
+    # `matched`, the shorter one.
+    status_matched = (matched if status_events is None else
+                      match.match_events_to_people(roster, status_events,
+                                                   squash=True))
 
     # NAME WORK STARTS FROM A CUTOFF WEEK (Megan 2026-08-26: "we're not doing any
     # of this week's, they've already been hand done"). The cohort in flight was
@@ -434,7 +440,7 @@ def process_week(sh, monday, events, *, dry_run, do_post, repost, now,
 
     decisions, slack_people, needs_confirm, flags = [], [], [], []
     for p in sorted(roster, key=lambda x: (x.last.lower(), x.first.lower())):
-        d = match.decide(p, matched[p.key])
+        d = match.decide(p, status_matched[p.key])
         decisions.append(d)
         slack_people.append((f"{p.first} {p.last}".strip(), d.new_status or p.current))
         if d.needs_adjudication:
@@ -493,6 +499,11 @@ def process_week(sh, monday, events, *, dry_run, do_post, repost, now,
                             person.last = e["legal_last"]
                             person.key = match._norm_key(person.first, person.last)
                     matched = match.match_events_to_people(roster, events)
+                    if status_events is not None:
+                        status_matched = match.match_events_to_people(
+                            roster, status_events, squash=True)
+                    else:
+                        status_matched = matched
     except Exception as e:  # noqa: BLE001
         print(f"[name-gate] spelling fixes skipped: {e}")
 
@@ -508,7 +519,7 @@ def process_week(sh, monday, events, *, dry_run, do_post, repost, now,
     try:
         state = name_gate.load_state()
         if name_gate.tint_confirmed(
-                sh, name_gate.confirmed_locations(roster, matched), state,
+                sh, name_gate.confirmed_locations(roster, status_matched), state,
                 dry_run=dry_run) and not dry_run:
             name_gate.save_state(state)
     except Exception as e:  # noqa: BLE001
@@ -646,7 +657,9 @@ def _run(args) -> None:
                                            e.get("body", ""), e.get("date", "")))]
         print(f"[events] {len(events)} parsed from {args.events}")
     else:
-        events = email_source.fetch_events(since_days=args.since_days)
+        # ONE read covers both windows; the name window is cut from it below.
+        events = email_source.fetch_events(
+            since_days=max(args.since_days, args.status_days))
 
     # WHICH ORDER DID EACH RESULT COME BACK FROM? The email does not say
     # (Raf, Loom 2026-11-25: "it doesn't actually say drug tests on it"), so
@@ -679,6 +692,21 @@ def _run(args) -> None:
             for name, why in unsure:
                 print("  %s: %s" % (name, why))
         events = kept
+
+    # TWO WINDOWS (2026-12-07). The STATUS of a row reads --status-days (90):
+    # a check is taken the day somebody is hired and a start can be weeks out,
+    # so one 12/7 rep's Score PASS (taken ~6 weeks out) had fallen out of the
+    # 30-day scan by start day and the row sat at Taken - Pending. The NAME work
+    # (questions in Slack, renames on the sheet and in OwnerVille) keeps its
+    # 30 days on purpose: widening it would put a burst of new questions and
+    # OwnerVille edits about older emails in front of people at once, and the
+    # status fix does not need that.
+    status_events = events
+    if not args.events:
+        cutoff = (now.date() - dt.timedelta(days=args.since_days)).isoformat()
+        events = [e for e in events
+                  if not re.match(r"\d{4}-\d{2}-\d{2}", e.date or "")
+                  or e.date[:10] >= cutoff]
 
     # Who on the WHOLE checklist owns which result — the week-blind pairing the
     # name gate would otherwise make is the one bug this prevents.
@@ -723,7 +751,8 @@ def _run(args) -> None:
         # Friday-afternoon repost applies only to the UPCOMING week's thread.
         repost = (args.repost or
                   (monday == upcoming and now.weekday() == 4 and now.hour >= 12))
-        process_week(sh, monday, events, dry_run=args.dry_run, do_post=args.post,
+        process_week(sh, monday, events, status_events=status_events,
+                     dry_run=args.dry_run, do_post=args.post,
                      repost=repost, now=now, do_slack=do_slack,
                      rolling_vals=rolling_vals, claimed_ids=claimed_ids,
                      ov_targets=ov_targets, pending_asks=pending_asks,
@@ -855,7 +884,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--week", help="start-week date header (default: top block)")
     ap.add_argument("--events", help="JSON list of {sender,subject,body,date} (skip IMAP)")
-    ap.add_argument("--since-days", type=int, default=30)
+    ap.add_argument("--since-days", type=int, default=30,
+                    help="email window for NAME work (questions, renames)")
+    ap.add_argument("--status-days", type=int, default=90,
+                    help="email window for the BG Status cell itself")
     ap.add_argument("--dry-run", action="store_true", help="no sheet writes")
     ap.add_argument("--post", action="store_true", help="actually post/edit Slack")
     ap.add_argument("--refresh-asks", action="store_true",

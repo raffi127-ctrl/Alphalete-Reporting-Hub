@@ -367,9 +367,43 @@ class Decision:
     flag: Optional[str] = None     # a warning to surface (not a write)
 
 
+def sterling_event(events: list[BGEvent]) -> Optional[BGEvent]:
+    """The email that says where this person's check stands NOW.
+
+    A Score PASS beats everything: it is Sterling's final word, and an SSN-trace
+    "Unperformable" alert is something that happens on the way to it (12/7
+    start week: one rep got the alert, then a Score PASS two days later;
+    another got both on the same day). By
+    rank alone the two tie, so the earlier alert could win on a same-day clock
+    and the later pass would never land. With no pass, the most advanced
+    (rank, date) email stands, as before."""
+    passes = [e for e in events if e.status == parse.PASSED]
+    if passes:
+        return max(passes, key=lambda e: e.date)
+    return best_event(events)
+
+
 def decide(person: Person, events: list[BGEvent]) -> Decision:
-    """Apply forward-only + compliance rules to one person."""
-    ev = best_event(events)
+    """Make the BG Status cell say what Sterling's emails say.
+
+    Mostly forward-only (a later "still pending" ping never undoes a result),
+    with two CORRECTIONS, both added 2026-12-07 after the 12/7 start week had
+    six rows Sterling disagreed with on the morning they started (Megan: "this
+    shouldnt be wrong. we need this working and correct"):
+
+    1. "Passed" with no Score PASS email is taken back to what Sterling DID say.
+       Three reps on the 12/7 start week were typed in as Passed while
+       Sterling still had them at Review / pending, and the old
+       never-go-backwards rule kept that wrong forever. Raf's compliance rule
+       is that nobody shows Passed without an explicit Score PASS (parse.py),
+       so a hand-typed Passed is the thing to undo, not to protect. Only when
+       this person HAS matching emails: no email at all may just be a name
+       Sterling spells differently, and that stays a flag for a human.
+    2. A Score PASS clears an earlier Unperformable/Failed. They share the top
+       rank, so "never overwrite an equal rank" left a 12/7 rep at
+       Unperformable two days after Sterling passed them.
+    """
+    ev = sterling_event(events)
     cur = person.current
     cur_rank = RANK.get(cur, 0)
 
@@ -385,6 +419,18 @@ def decide(person: Person, events: list[BGEvent]) -> Decision:
     target = ev.status
     if target not in WRITABLE:
         return Decision(person, None, f"email status {target!r} not writable", ev)
+
+    # Correction 1: Passed on the sheet, no Score PASS from Sterling.
+    if cur == parse.PASSED and target != parse.PASSED:
+        return Decision(person, target,
+                        f"correct Passed -> {target}: Sterling has sent no "
+                        f"Score PASS (latest: {ev.subject})", ev,
+                        needs_adjudication=ev.needs_adjudication)
+
+    # Correction 2: a Score PASS after an Unperformable / Failed.
+    if target == parse.PASSED and cur in TERMINAL_SHEET and cur != parse.PASSED:
+        return Decision(person, target, f"{cur} -> Passed: Score PASS came after",
+                        ev)
 
     # Forward-only: never downgrade, never overwrite an equal-or-higher rank.
     if RANK.get(target, 0) <= cur_rank and cur:
@@ -424,20 +470,42 @@ def _fuzzy_person(event: BGEvent, people: list) -> Optional["Person"]:
     return hits[0] if len(uniq) == 1 else None
 
 
+def _squash_key(first: str, last: str) -> str:
+    """_norm_key with the spaces taken out too: "O'Brien" and "Obrien" both
+    become 'obrien', "De La Cruz" and "Delacruz" both 'delacruz'."""
+    return f"{norm(last).replace(' ', '')}|{norm(first).replace(' ', '')}"
+
+
 def match_events_to_people(people: list[Person], events: list[BGEvent],
-                           fuzzy_log: Optional[list] = None) -> dict[str, list[BGEvent]]:
+                           fuzzy_log: Optional[list] = None,
+                           squash: bool = False) -> dict[str, list[BGEvent]]:
     """Group events by person. Exact (last|first) match first; if none, a
     conservative fuzzy match handles name-variant mismatches — compound surnames
     (sheet 'Gomez, Baruc' vs email 'Gomez-Valadez, Baruc') AND middle/second
     first names (sheet 'Delgado, Alexander' vs email 'Delgado, Alexander Manuel').
     Any fuzzy match is appended to fuzzy_log (if given) so it can be surfaced for
-    a human to eyeball. Events matching nobody are dropped (other weeks/offices)."""
+    a human to eyeball. Events matching nobody are dropped (other weeks/offices).
+
+    squash=True (the BG Status read only, 2026-12-07) also matches names that
+    differ only by an apostrophe or a space -- two 12/7 reps whose sheet
+    names had an apostrophe / a space Sterling's didn't sat on the thread as
+    "no Sterling email" though both had passed. Only when exactly one roster person squashes
+    to that name. Left off for the name work, which renames rows and OwnerVille
+    profiles to whatever it matched."""
     keys = {p.key for p in people}
     out: dict[str, list[BGEvent]] = {p.key: [] for p in people}
+    squashed: dict[str, set] = {}
+    if squash:
+        for p in people:
+            squashed.setdefault(_squash_key(p.first, p.last), set()).add(p.key)
     for e in events:
         k = _norm_key(e.first, e.last)
         if k in keys:
             out[k].append(e)
+            continue
+        hit = squashed.get(_squash_key(e.first, e.last)) if squash else None
+        if hit and len(hit) == 1:
+            out[next(iter(hit))].append(e)
             continue
         p = _fuzzy_person(e, people)
         if p is not None:
