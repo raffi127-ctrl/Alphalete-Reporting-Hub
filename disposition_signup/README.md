@@ -117,8 +117,8 @@ which is what lets it sit next to the 5-minute ticks.
 python -m automations.disposition_signup.pending_check --dry-run
 ```
 
-**One OwnerVille session per account.** Reading the access table navigates to
-the site root to mint an `rqst`, which re-establishes the account's single
+**One OwnerVille session per machine.** Reading the access table navigates to
+the site root to mint an `rqst`, which re-establishes this machine's shared
 session in MASTER mode — under a live capture that silently drops the pull onto
 the master office. So the preflight takes `gap_alerts`' own pid lock and *waits*
 for it (a tick is minutes; corrupting one is worse), and uses that job's browser

@@ -9,8 +9,7 @@
          to that machine's repo path (python -m automations.day_orchestrator.install_agent
          att-order-log). RUNS ON LUCY 2 — the pull rides Carlos's real-Chrome
          Tableau identity; under Raf's login (Lucy 1) the export is a different
-         slice, and pulling from the laptop evicts the mini's ownerville
-         session holder. -->
+         slice. -->
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>

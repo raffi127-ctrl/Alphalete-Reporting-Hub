@@ -6,9 +6,8 @@ PRODUCT SALES crosstab — run ON A LUCY.
 
 WHY THIS IS A MODULE AND NOT output/att_backfill_sales_2026-08-17.py. That
 script reads crosstabs somebody already downloaded. Downloading one means a
-Tableau session, and Tableau's SSO goes through ownerville — which allows ONE
-session per account, so a download from Eve's Windows box evicts the Lucy
-session holders (2026-09-02). Nuri Burgos's WE 9/6 was the first week nobody
+Tableau session, and Tableau's SSO goes through ownerville, so the download
+runs on a Lucy that already holds that sign-in. Nuri Burgos's WE 9/6 was the first week nobody
 had on disk (Eve 2026-09-14), so the download has to happen where the session
 lives. Same arithmetic, same rules:
 

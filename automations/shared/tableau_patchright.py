@@ -1032,8 +1032,9 @@ def _sso_to_tableau(page: Page, verbose: bool = True) -> None:
         f"Tableau SSO hop (ownerville p=81) never reached Tableau in "
         f"{_SSO_ATTEMPTS} tries (last page: {last_url[:80]}"
         + (f"; timed out at {SSO_NAV_TIMEOUT_MS // 1000}s" if timed_out else "")
-        + "). Ownerville allows ONE session per account, so the usual "
-        "cause is another run or machine having taken this one over mid-hop."
+        + "). Every job on this machine shares its one OwnerVille session, "
+        "so the usual cause is another run on this machine having taken "
+        "it over mid-hop."
     ) from timed_out
 
 

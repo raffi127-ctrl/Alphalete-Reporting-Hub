@@ -187,7 +187,8 @@ class SsoRetryTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as caught:
             tp._sso_to_tableau(page, verbose=False)
         self.assertEqual(len(page.hops), tp._SSO_ATTEMPTS)
-        self.assertIn("ONE session per account", str(caught.exception))
+        self.assertIn("another run on this machine", str(caught.exception))
+        self.assertNotIn("per account", str(caught.exception))
         # The patchright timeout stays reachable as __cause__ — the log tail in
         # the incident post is how these get diagnosed.
         self.assertIsInstance(caught.exception.__cause__, tp.PWTimeout)

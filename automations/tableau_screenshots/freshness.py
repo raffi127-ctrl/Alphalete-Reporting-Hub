@@ -1229,8 +1229,7 @@ def read_caught_up(today: dt.date) -> Dict[str, str]:
 def discover(board_id: str, *, verbose: bool = True) -> List[str]:
     """List the crosstab worksheet names a board's view actually offers, so an
     ungated board can be wired without guessing. Needs a warm Tableau session —
-    run it on the machine that owns the session, not from a laptop (a laptop
-    scrape evicts the mini's session holder)."""
+    run it on the machine that owns the session."""
     from automations.tableau_screenshots import pages as pages_mod
     from automations.recruiting_report.opt_phase import list_crosstab_sheets
     spec = pages_mod.by_id(board_id)

@@ -782,7 +782,7 @@ def _machine_label(row_machine: str, lucy2_hosts: str) -> str:
     """'Lucy 2' when the row's machine matches the Lucy-2 hostname substrings,
     'the mini' for the scheduler Mac mini, else the hostname the row actually
     carries — so an alert names the box it really ran on. The scheduler mini runs
-    the single-session ownerville reports (STF Field Check, etc.); defaulting
+    the ownerville reports (STF Field Check, etc.); defaulting
     those to 'Lucy 1' sent people to the wrong machine to diagnose them. Lucy-2
     check stays first so Carlos's own Mac mini (a lucy2_host) is still 'Lucy 2'.
 

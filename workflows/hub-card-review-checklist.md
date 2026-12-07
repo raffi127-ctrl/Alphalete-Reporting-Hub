@@ -12,8 +12,8 @@ names are called out so you know exactly what to look at.
 
 - [ ] **Assigned to the correct profile.** `assignees` = `["Lucy 1"]` (Raf / the
       always-on mini), `["Lucy 2"]` (Carlos), or a human queue like
-      `["Office Operations"]`. Lucy 1 owns the ownerville/AppStream single-session
-      logins; Lucy 2 owns Carlos's sessions + CDP Chrome. A report that needs a
+      `["Office Operations"]`. Lucy 1 owns the ownerville/AppStream
+      logins it signs in with; Lucy 2 owns Carlos's sessions + CDP Chrome. A report that needs a
       session must live on the machine that holds it.
 - [ ] **`run_machine` matches the profile** when set. This is the routing key that
       forces a Hub "play" onto a specific mini (needed where a machine-bound Slack

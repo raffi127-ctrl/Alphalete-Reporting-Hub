@@ -42,8 +42,8 @@ WHAT IT DOES — nothing but look:
 
 Writes NO Sheet, NO Slack, NO manifest — output/captain_slice_probe/ only.
 
-MUST RUN ON LUCY 1 (Raf's Tableau session; the SSO rides ownerville, one session
-per account, so a laptop run evicts the holder and pauses the box).
+MUST RUN ON LUCY 1 (Raf's Tableau session; the SSO rides that machine's
+ownerville sign-in, and custom views are per user).
 
     lucy rerun captain_slice_probe --machine "Lucy 1"
 """

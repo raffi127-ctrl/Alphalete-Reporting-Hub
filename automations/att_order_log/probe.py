@@ -26,8 +26,7 @@ WHAT IT REPORTS
 LUCY 2 ONLY. The view is Carlos's custom view (CarlosLocalOfficeEXPANDEDCHURN)
 and Lucy 2 is the machine signed in as Carlos; on Lucy 1 / the laptop the export
 comes back as somebody else's slice (same trap documented in
-vantura_churn/cdp_pull.probe_activation_rates). Do NOT run this on the laptop —
-a laptop scrape also evicts the mini's ownerville session holder.
+vantura_churn/cdp_pull.probe_activation_rates).
 
     lucy --machine "Lucy 2" rerun att_order_log_probe
 

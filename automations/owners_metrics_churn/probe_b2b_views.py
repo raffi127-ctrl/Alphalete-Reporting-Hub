@@ -25,8 +25,7 @@ it writes NOTHING — no Sheet, no Slack, no manifest:
      dependency instead of being re-created and re-broken next time.
 
 Run it on Lucy (it needs that machine's ownerville session — the Tableau SSO
-rides ownerville, which allows ONE session per account, so running it from
-Windows would evict Lucy's holder and pause every report on the box):
+rides ownerville, and the views it checks are Raf's):
 
     lucy rerun b2b_views_probe
 

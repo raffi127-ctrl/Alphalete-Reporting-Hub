@@ -480,5 +480,56 @@ class AFleetBoxWithAppStreamOffByDesign(unittest.TestCase):
                 self.assertIsNone(fn())
 
 
+class TwoMachinesMayShareOneOwnervilleLogin(unittest.TestCase):
+    """resources/lucy-login-standard.md, 1b (Megan 2026-12-07: "THIS IS FALSE -
+    NO WHERE SHOULD THIS SAY THIS").
+
+    Two machines signed in to the same OwnerVille login do NOT evict each
+    other. The limit is PER MACHINE: every job on one box restores that box's
+    one saved session, which is what OWNERVILLE_SESSION_LOCK is for. The false
+    version sat in 40-odd comments and one error message; that error message is
+    what Claude repeated to Megan on 2026-12-07, mid-incident. Comments do not
+    fail a build, so this does."""
+
+    # The phrases that say it, in any file the repo tracks.
+    BANNED = (
+        re.compile(r"(one|a single|only one) (ownerville )?session per account", re.I),
+        re.compile(r"ownerville[^\n]{0,40}\bis single.session", re.I),
+        re.compile(r"\bevicts?\b[^\n]{0,40}\b(session holder|the holder|lucy \d's)", re.I),
+    )
+    # The doc quotes them as what NOT to write; knocks_request says the opposite
+    # ("not one session per ownerville account"); applicant_push is AppStream.
+    ALLOWED = {
+        "resources/lucy-login-standard.md",
+        "automations/knocks_request/service.py",
+        "automations/applicant_push/offices.py",
+        "automations/shared/test_login_policy.py",
+    }
+
+    def test_nothing_says_ownerville_is_one_session_per_account(self):
+        import subprocess
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[2]
+        files = subprocess.run(
+            ["git", "ls-files", "--", "*.py", "*.md", "*.sh", "*.plist",
+             "*.json", "*.txt"],
+            cwd=root, capture_output=True, text=True).stdout.split()
+        hits = []
+        for rel in files:
+            if rel in self.ALLOWED or rel.startswith("output/"):
+                continue
+            try:
+                text = (root / rel).read_text(errors="ignore")
+            except OSError:
+                continue
+            for pat in self.BANNED:
+                for m in pat.finditer(text):
+                    line = text.count("\n", 0, m.start()) + 1
+                    hits.append("%s:%d  %s" % (rel, line, m.group(0)))
+        self.assertEqual(hits, [], "OwnerVille is ONE session per MACHINE, not "
+                         "per account -- see lucy-login-standard.md 1b:\n"
+                         + "\n".join(hits))
+
+
 if __name__ == "__main__":
     unittest.main()

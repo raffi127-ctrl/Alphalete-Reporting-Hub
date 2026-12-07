@@ -13,8 +13,7 @@ DRY-RUN BY DEFAULT — pulls and reports, writes nothing. Add --sheet to write.
     python -m automations.att_order_log.run --from-file X   # offline, no Tableau
 
 RUNS ON LUCY 2. The pull rides Carlos's real-Chrome Tableau identity; on Lucy 1
-the export is a different slice, and pulling from the laptop evicts the mini's
-ownerville session holder.
+the export is a different slice.
 
 WHY THE PULL IS THE DIRECT .csv AND NOT cdp_pull.probe(): that helper ignores
 its url/out arguments entirely (it hardcodes the bare ORDERLOG view and writes

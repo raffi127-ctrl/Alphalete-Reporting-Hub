@@ -30,9 +30,8 @@ Downloads nothing, opens no viz, writes no Sheet. Every line is prefixed
 can page the list past the ~470-char result cell — the same trick
 carlos_captainship_bonus's probe_sheets uses.
 
-Runs on Lucy 2, never from Windows: Tableau's SSO goes through ownerville,
-which allows ONE session per account, so a Windows run evicts the session
-holder and pauses every report on that machine (2026-09-02).
+Runs on Lucy 2: Tableau's SSO goes through ownerville, and this probe needs
+that machine's sign-in.
 
     lucy rerun probe_b2b_views --machine "Lucy 2"
     lucy logtail <its log> VIEW: 40

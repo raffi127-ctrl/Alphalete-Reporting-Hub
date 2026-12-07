@@ -227,8 +227,8 @@ class NeverOverwritesAHuman(unittest.TestCase):
 
 
 class SandboxTwin(unittest.TestCase):
-    """One ownerville pull, two tabs. Ownerville allows a single session per
-    account, so the sandbox has to ride the SAME pass -- and it must never be
+    """One ownerville pull, two tabs. Every job on this box shares its ONE
+    ownerville session, so the sandbox has to ride the SAME pass -- and it must never be
     able to hurt the live one."""
 
     class _WS:

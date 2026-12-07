@@ -15,8 +15,8 @@ it RETURNS a structure instead of printing, so run.py can diff two days and say
 what changed.
 
 ONE WARNING, and it is the reason run.py waits before calling any of this:
-ownerville allows ONE session per account, and navigating to the site root to
-mint a fresh `rqst` RE-ESTABLISHES that session in master mode. Do that while
+every job on this machine shares its ONE ownerville session, and navigating to
+the site root to mint a fresh `rqst` RE-ESTABLISHES that session in master mode. Do that while
 the knocks capture is impersonating an office and you pull the floor out from
 under it — the capture's next scrape silently reads the master office instead.
 Never call read_office_access() from a scheduled job without going through

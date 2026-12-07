@@ -18,8 +18,7 @@ field and the day's knocks are final, but before the 4am sales-board post.
 The harvested Daily Rep Breakdown can't be used (it fills the next morning,
 so it has no same-day knocks) — this scrapes Time Tracker live.
 
-WHERE: the mini only (Ownerville is single-session; a second login evicts the
-session holder). Safe by default: DRY-RUN unless --write is passed.
+WHERE: the mini only (it uses that machine's ownerville sign-in and session lock). Safe by default: DRY-RUN unless --write is passed.
 
 Run:
   # dry-run (no writes), today:

@@ -93,8 +93,8 @@ def week_of_tab(tab: str):
 def pull_week_talk_to(tab: str) -> dict:
     """{normalised rep name: the week's Talk-To's} straight from ownerville.
 
-    Seven pulls in ONE session, because ownerville allows a single session per
-    account and seven separate jobs would spend the day stepping aside for each
+    Seven pulls in ONE session, because every job on this box shares its one
+    ownerville session and seven separate jobs would spend the day stepping aside for each
     other. A day that fails is reported and skipped, never guessed: a short week
     is visible, an invented number is not.
     """

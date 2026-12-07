@@ -256,7 +256,7 @@ def post(text: str, *, dry_run: bool) -> bool:
 
 def _wait_for_session(logfn=print) -> bool:
     """True when the ownerville session is ours to take. See the module
-    docstring: reaching p=901 re-establishes the account's single session in
+    docstring: reaching p=901 re-establishes this machine's shared session in
     master mode, so a capture that is mid-impersonation would start scraping
     the wrong office. Waiting is the whole safety story here."""
     from automations.knocks_request.service import wait_for_ownerville

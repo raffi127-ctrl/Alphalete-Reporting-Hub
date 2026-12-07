@@ -41,9 +41,8 @@ WHAT IT DOES — nothing but look:
 Writes NO Sheet, posts NO Slack, writes NO manifest. Output is a verdict block
 in the log plus raw CSVs under output/allteam_guid_probe/.
 
-MUST RUN ON LUCY 1. The Tableau SSO rides ownerville, which allows ONE session
-per account, so running it from a laptop evicts Lucy 1's session holder and
-pauses every report on the box.
+MUST RUN ON LUCY 1. The Tableau SSO rides that machine's ownerville sign-in
+(Raf), and the custom views it checks are per user.
 
     lucy rerun allteam_guid_probe --machine "Lucy 1"
 """

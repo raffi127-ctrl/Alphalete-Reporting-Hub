@@ -12,8 +12,7 @@ into one thread with no guaranteed order. This runs the whole ordered set in one
 pass, so Carlos's "these in order" holds and there's one schedule + one failure
 surface — the same win office_metrics.runner gave the D2D side.
 
-MUST RUN ON LUCY 2: the Tableau captures ride Carlos's login (his custom views),
-and a laptop pull would evict the mini's ownerville session holder.
+MUST RUN ON LUCY 2: the Tableau captures ride Carlos's login (his custom views).
 
 TRANSITION (do NOT skip): b2b_quality + vantura_churn STILL post today. This
 runner is --dry-run until it's verified to post every item into the SAME thread,

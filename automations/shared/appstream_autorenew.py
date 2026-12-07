@@ -204,10 +204,12 @@ def renew_from_state(verbose: bool = True, tokens=None) -> bool:
                 pass
 
 
-# OWNERVILLE IS ONE SESSION PER ACCOUNT — PAUSE THE HOLDER FIRST (2026-09-01).
+# ONE OWNERVILLE SESSION PER MACHINE — PAUSE THE HOLDER FIRST (2026-09-01).
 #
-# A fresh ownerville login BUMPS whatever session that account already has, and
-# the holder's session is the one every impersonating report rides on. This
+# A fresh ownerville login on THIS box replaces the session every job here
+# rides on (the box's one saved storage state), and the holder's session is the
+# one every impersonating report on this box uses. Other machines on the same
+# login are not affected (resources/lucy-login-standard.md, 1b). This
 # module logged in without pausing it and took Rep Gap Alerts down: clean ticks
 # through 14:15, the login at 14:22, then "Couldn't impersonate 'Calvin Ribera'
 # in ownerville: name not found" on every tick until the holder was restarted at

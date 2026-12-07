@@ -2623,8 +2623,8 @@ AUTOMATED_REPORTS = [
         "sheet_url": ("https://docs.google.com/spreadsheets/d/"
                       "1MC9pfKryQrRtcMthUBL2hOciDCaa83U059pz0N2CmHc/edit"),
         "assignees": ["Lucy 1"],
-        # Ownerville is single-session and lives on the mini — a Time Tracker
-        # scrape from any other machine evicts the session holder. So a Hub
+        # The Time Tracker scrape uses the mini's ownerville sign-in and its
+        # session lock. So a Hub
         # "play" from ANY machine routes the run to Lucy 1 via the mini-control
         # queue (run_rerun_id = the schedule_config id `rerun` resolves there),
         # instead of spawning a laptop-local scrape.

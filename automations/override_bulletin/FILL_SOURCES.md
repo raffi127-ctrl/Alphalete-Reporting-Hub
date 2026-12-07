@@ -9,8 +9,7 @@ Reverse-engineered from the VA's Loom (2026-07-22) + Megan's walkthrough, and
 These are Raf's **ORG** views — he sits above the other captains in the downline,
 so only Raf's login sees the whole org. Lucy 1 = Raf. The render (`build.py`)
 only reads Google Sheets, but the number PULLS need Raf's Tableau/ownerville
-session → Lucy 1 (shares the session with the other Lucy 1 reports; don't scrape
-from the laptop, it evicts the holder).
+session → Lucy 1 (shares the session with the other Lucy 1 reports).
 
 Custom views are per-account, so a saved view made on another login may not
 resolve under Raf's — apply the filters fresh each run instead of relying on it.

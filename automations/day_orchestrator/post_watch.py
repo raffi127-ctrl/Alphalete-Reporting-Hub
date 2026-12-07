@@ -212,7 +212,7 @@ WATCH_TARGETS: List[WatchTarget] = [
     WatchTarget(
         report_id="stf_field_check",
         display_name="STF Field Check (post watch)",
-        machine="Lucy 1",   # ownerville is single-session → runs on the scheduler mini, not a Lucy box
+        machine="Lucy 1",   # needs the mini's ownerville sign-in → runs on the scheduler mini, not a Lucy box
         deadline="07:00",   # last night's 23:00 run should have left its marker
         marker_glob="output/logs/.stf-field-check-done-{date}",
         prior_day=True,     # runs 23:00 → check YESTERDAY's marker this morning

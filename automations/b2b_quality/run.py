@@ -44,8 +44,7 @@ Two independent guards now stop a wrong image reaching Slack:
 A blocked view is SKIPPED + FLAGGED; the later retry passes post it into the
 same thread once it comes back right.
 
-Also don't capture from the laptop: ownerville is single-session there and a
-laptop scrape evicts the session holder out from under Lucy 1's other reports.
+Capture on Lucy 1, which holds the ownerville sign-in this report uses.
 
 DRY-RUN by default — posting needs --post.
 

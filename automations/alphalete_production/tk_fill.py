@@ -51,10 +51,11 @@ exit code and it cannot fail the run; delete that tab and this goes quiet.
 `--no-sandbox` turns it off for one run.
 
 WHERE IT RUNS. Lucy 3, from com.alphalete.production-tk (StartInterval 900).
-Ownerville allows ONE session per account, so a pass that finds a knocks pull
-or a captainship build already holding it SKIPS rather than fighting for it --
-the next tick is 15 minutes away. On a machine with no session holder (a
-laptop) the pull fails by design; run it through `lucy` instead.
+Every job on one machine shares that machine's ONE OwnerVille session (its
+saved storage state -- OWNERVILLE_SESSION_LOCK), so a pass that finds a knocks
+pull or a captainship build already holding it on this box SKIPS rather than
+fighting for it -- the next tick is 15 minutes away. Other machines signed in
+to the same login are not affected (resources/lucy-login-standard.md, 1b).
 
   python -m automations.alphalete_production.tk_fill              # preview today
   python -m automations.alphalete_production.tk_fill --apply      # write
@@ -116,8 +117,8 @@ METRIC = "TK"          # the per-day sub-column Total Knocks lands in
 METRIC_TT = "Total Talk-To's"
 
 # Quiet hours, Central. Every pass costs an ownerville browser session, and the
-# fleet's heavy overnight jobs (the 4am wave, the 07:15 captainship build) share
-# that one session per account. Between these hours nobody is knocking, so the
+# heavy overnight jobs on this box (the 4am wave, the 07:15 captainship build)
+# share the box's one OwnerVille session. Between these hours nobody is knocking, so the
 # tick would rewrite the same number at the price of a session. --force ignores
 # the window; TK_FILL_HOURS="5-23" moves it.
 ACTIVE_HOURS = os.environ.get("TK_FILL_HOURS", "6-23")
@@ -482,7 +483,7 @@ def main(argv=None) -> int:
     if records is not None:
         pulled_day = day
     else:
-        # ONE ownerville session per account. A pass that would fight the
+        # ONE ownerville session per MACHINE. A pass that would fight the
         # morning knocks pull or the captainship build steps aside; the next
         # tick is 15 minutes out and knocks only ever accumulate, so nothing
         # is lost.
@@ -546,8 +547,8 @@ def main(argv=None) -> int:
     # the Talk-To columns on the sandbox before they ship, and a sandbox that
     # only fills when somebody queues it by hand is not something you can judge.
     #
-    # Same pass, not a second LaunchAgent: ownerville allows ONE session per
-    # account, so a second job on the same 15-minute tick would spend its life
+    # Same pass, not a second LaunchAgent: every job on this box shares its ONE
+    # ownerville session, so a second job on the same 15-minute tick would spend its life
     # stepping aside for the first. One scrape, two destinations, and the two
     # tabs cannot disagree.
     #

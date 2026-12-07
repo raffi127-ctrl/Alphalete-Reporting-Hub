@@ -24,8 +24,8 @@
 
     <!-- 2:30am every day, LOCAL time (mini is CST). NOT 3:00: that slot already
          has due-diligence-harvest (Jiraiya's cache) AND appstream-morning, and
-         ownerville allows ONE session per account — three jobs at 3:00 would
-         fight over the same login. 2:30 clears them and still finishes before
+         every job on this box shares its ONE ownerville session — three jobs
+         at 3:00 would fight over it. 2:30 clears them and still finishes before
          the 4:00 orchestrator.
          NOTE: launchd caches the schedule from BOOT time and ignores a rewritten
          plist on a plain reload; after changing this Hour, bootout + bootstrap

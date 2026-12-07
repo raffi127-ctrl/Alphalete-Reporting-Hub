@@ -3,9 +3,10 @@
 Run:  PYTHONPATH=. .venv/bin/python -m unittest \
           automations.shared.test_holder_paused
 
-WHY (2026-09-01). Ownerville is one session per account: a fresh login BUMPS
-whatever session that account already has, and the holder's session is the one
-every impersonating report rides on. The autorenew logged in without pausing it
+WHY (2026-09-01). Every job on one machine rides that machine's ONE ownerville
+session: a fresh login on the box replaces it, and the holder's session is the
+one every impersonating report there rides on. (Other machines on the same
+login are not affected -- resources/lucy-login-standard.md, 1b.) The autorenew logged in without pausing it
 and took Rep Gap Alerts down — clean ticks through 14:15, the login at 14:22,
 then "Couldn't impersonate 'Calvin Ribera' in ownerville: name not found" on
 every tick until the holder was restarted at 16:07. The names were never wrong;

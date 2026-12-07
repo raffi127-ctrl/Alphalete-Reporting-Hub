@@ -153,7 +153,7 @@ def check(key: str, *, headless: bool = True,
                 "checks": [{"name": "sign-up row", "ok": False,
                             "note": "still %r — confirm it on the form first"
                                     % (rec.status or "unset")}]}
-    # ONE OWNERVILLE SESSION PER ACCOUNT. Both browser checks below run inside
+    # ONE OWNERVILLE SESSION PER MACHINE. Both browser checks below run inside
     # gap_alerts' own pid lock so a preflight and a live tick can never hold the
     # session at once — the access-table read mints an rqst at the site root,
     # which puts a running capture back on the MASTER office without erroring.

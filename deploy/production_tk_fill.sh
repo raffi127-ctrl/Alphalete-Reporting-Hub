@@ -10,7 +10,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-# Ownerville allows ONE session per account and a pass takes ~1 min, so two
+# Every job on this box shares its ONE ownerville session and a pass takes ~1 min, so two
 # copies would fight each other. tk_fill also defers to the OTHER ownerville
 # jobs (knocks pulls, the captainship build) via knocks_request.ownerville_busy;
 # this guard is only about a previous copy of THIS job still running.
