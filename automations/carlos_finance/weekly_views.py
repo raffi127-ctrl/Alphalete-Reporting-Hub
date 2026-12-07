@@ -37,12 +37,15 @@ MAUD_TAB = "Carlos' Finances"
 
 NICO_ACH = re.compile(r"HIGH VALUE ACQU", re.I)              # Nico's office paying Carlos (management fee)
 NICO_SEC = re.compile(r"Nicolas Murrugarra", re.I)          # 'Security Transfer From Nicolas Murrugarra …'
+RAF_OFFICE = re.compile(r"ALPHALETE MARKET", re.I)          # Raf's office paying Carlos for his reps' sales (income)
 RENT_PAYEE = re.compile(r"CCINORTHHWY360LP", re.I)          # office landlord (Maud: always rent)
 MAUD_PAYEE = re.compile(r"ALPHALETEMARKETINGGROUP", re.I)   # Maud's bonus (Maud 2026-11-27: go by payee)
 TIA = re.compile(r"ZELLE PAYMENT TO ELVIA", re.I)           # Tia (aunt), $200/week by Zelle
 ADP_PAYROLL = {"Commissions & Wages (ADP)", "Payroll Taxes (ADP)"}   # rep + staff pay: in gross profit / staff rows
 FIXED_DEFAULT = [("Taylor (Compliance)", 1120), ("Val (Admin / Recruiter) base", 1120),
-                 ("Erika (Admin)", 0), ("Sandy's (Admin) base", 1120)]   # Maud's sheet as of WE 12.6
+                 ("Sandy's (Admin) base", 1120)]   # Maud's sheet as of WE 12.6 (Erika was $0 — not shown, Carlos 12/6)
+FIXED_APEX = {"val": "valeria rodea", "sandy": "sandy samaniego"}   # "base" people also get their Apex net-pay additions
+SKIP_IF_ZERO = ("in", "out", "draw", "memo")   # Carlos 12/6: "someone getting zero doesn't need to be shown"
 
 COLORS = {"head": (0.07, 0.13, 0.24), "in": (0.90, 0.96, 0.89), "out": (0.99, 0.92, 0.90),
           "net": (0.13, 0.13, 0.13), "bal": (0.93, 0.93, 0.93), "debt": (0.99, 0.91, 0.80), "cmp": (0.95, 0.95, 1.0),
@@ -151,6 +154,8 @@ def mine(d: Data):
     rows, kinds = [], []
 
     def add(label, vals, kind):
+        if kind in SKIP_IF_ZERO and all(isinstance(v, (int, float)) and abs(v) < 0.005 for v in vals):
+            return
         rows.append([label] + [round(v, 2) + 0.0 if isinstance(v, (int, float)) else v for v in vals])
         kinds.append(kind)
 
@@ -158,21 +163,26 @@ def mine(d: Data):
         return [fn(w, w - dt.timedelta(days=6)) for w in weeks]
 
     nico = per(lambda w, lo: d.nico_fee(lo, w))
-    # Carlos 12/6: only overrides actually RECEIVED count as money in (= credited to his Security account);
-    # earned-but-not-paid overrides sit below as a memo
-    ovr_paid = per(lambda w, lo: d.bwv("Standard override (incl. special & Credico)", w))
-    ovr_earned = per(lambda w, lo: sum(a for _, pw, a in d.icd if pw == w))
+    ovr = per(lambda w, lo: sum(a for _, pw, a in d.icd if pw == w))   # by the week earned (Carlos 12/6: keep it this way)
+    raf = per(lambda w, lo: d.led(lo, w, lambda t: t["amt"] > 0 and t["cat"] == "Other Business Income" and RAF_OFFICE.search(t["desc"])))
+    raf_loan = per(lambda w, lo: d.led(lo, w, lambda t: t["cat"] == "Loan from Raf (received)"))
+    icd_in = per(lambda w, lo: round(sum(x["amt"] for x in d.sec if lo <= x["date"] <= w and x["amt"] > 0
+                                         and x["kind"].startswith("Transfer") and not NICO_SEC.search(x["expl"])), 2))
     other_in = per(lambda w, lo: d.led(lo, w, lambda t: t["side"] == "Business" and t["amt"] > 0 and t["cat"] in (
-        "Profit Sharing & JV Income", "Rent Reimbursement", "Cash & Check Deposits", "Other Business Income") and not NICO_ACH.search(t["desc"])))
+        "Profit Sharing & JV Income", "Rent Reimbursement", "Cash & Check Deposits", "Other Business Income")
+        and not NICO_ACH.search(t["desc"]) and not RAF_OFFICE.search(t["desc"])))
     gp = per(lambda w, lo: d.bwv("GROSS PROFIT", w))
     cap = per(lambda w, lo: d.bwv("Captainship Bonus", w))
     add("MONEY IN", [""] * len(weeks), "sec_in")
     add("Local office gross profit (SCI deposits − rep pay)", gp, "in")
-    add("Overrides received (paid into Security)", ovr_paid, "in")
+    add("Overrides earned (Tableau, by week earned)", ovr, "in")
     add("Nico's management fee", nico, "in")
+    add("Raf's office (pay for your reps' sales)", raf, "in")
+    add("Transfers in from other ICDs (Lamine…)", icd_in, "in")
+    add("Loans from Raf (to pay back)", raf_loan, "in")
     add("Captainship bonus", cap, "in")
     add("Other business income", other_in, "in")
-    tin = [sum(x) for x in zip(gp, ovr_paid, nico, cap, other_in)]
+    tin = [sum(x) for x in zip(gp, ovr, nico, raf, icd_in, raf_loan, cap, other_in)]
     add("TOTAL MONEY IN", tin, "tot_in")
 
     pr = lambda w, k: d.payroll.get(w, {}).get(k, 0.0)  # noqa: E731  Payroll (Apex), by the week it was paid
@@ -180,6 +190,8 @@ def mine(d: Data):
                  ("Admin pay (Apex)", lambda w: -pr(w, "Office Admins gross")),
                  ("Admin & rep bonuses (NPAs)", lambda w: -(pr(w, "Admin net-pay additions") + pr(w, "Rep net-pay additions")) + pr(w, "Net pay deductions")),
                  ("Payroll taxes & fees", lambda w: d.bwv("Payroll taxes / fees", w)),
+                 ("Burns & transfers to other ICDs", lambda w: round(sum(x["amt"] for x in d.sec if w - dt.timedelta(days=6) <= x["date"] <= w and x["amt"] < 0
+                                                                         and (x["kind"] == "Deduction" or x["kind"].startswith("Transfer"))), 2)),
                  ("Zelle & checks to people", lambda w: d.bwv("Zelle & checks to people", w)),
                  ("Indeed", lambda w: d.bwv("Recruiting - Indeed", w)),
                  ("ARS interviewers", lambda w: d.bwv("Recruiting - ARS", w)),
@@ -206,8 +218,6 @@ def mine(d: Data):
     add("Owner draws through payroll (NPAs to you)", draw_pay, "draw")
     add("Owner draws straight from the bank", draw_bank, "draw")
     add("LEFT AFTER OWNER DRAWS", [a + b + c for a, b, c in zip(net, draw_pay, draw_bank)], "net")
-    add("NOT RECEIVED YET (not counted above)", [""] * len(weeks), "sec_memo")
-    add("Overrides earned this week (Tableau) — paid later", ovr_earned, "memo")
     add("BALANCES (end of week)", [""] * len(weeks), "sec_bal")
     bank = [d.bwv("TOTAL CASH", w) - d.bwv("Business Security (SCI)", w) for w in weeks]
     sec = [d.bwv("Business Security (SCI)", w) for w in weeks]
@@ -218,19 +228,32 @@ def mine(d: Data):
     add("Credit card debt", cards, "debt")
     add("AFTER CARD DEBT", [a + b + c for a, b, c in zip(bank, sec, cards)], "tot_debt")
     note = ("My version · Sun–Sat weeks like Business Weekly · every bank + card charge, by the day it hit · "
-            "overrides count when SCI pays them into Security (earned-but-unpaid shown as a memo) · rebuilt daily on Lucy 2")
+            "overrides by the week they were earned · rebuilt daily on Lucy 2")
     return "Carlos — Weekly Summary", note, hdr, rows, kinds, None
 
 
 # ------------------------------------------------------------------ tab 2: Maud's way
 def fixed_box(s) -> dict:
-    """Fixed weekly pay Carlos can edit (L4:M8 on Maud's-way tab). Seeded once with Maud's numbers."""
+    """Fixed weekly pay Carlos can edit (box at L4 on Maud's-way tab): any name + $ per week becomes a row.
+    Seeded with Maud's numbers. Applies to the NEWEST WE only — older WE columns keep what they showed."""
     try:
-        v = s.values().get(spreadsheetId=PNL, range="'%s'!L5:M8" % TAB_MAUD, valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
+        v = s.values().get(spreadsheetId=PNL, range="'%s'!L5:M30" % TAB_MAUD, valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
     except Exception:  # noqa: BLE001
         v = []
     got = {str(r[0]).strip(): money(r[1]) for r in v if len(r) >= 2 and str(r[0]).strip()}
-    return {k: got.get(k, dflt) for k, dflt in FIXED_DEFAULT}
+    return got or dict(FIXED_DEFAULT)
+
+
+def shown_before(s) -> dict:
+    """What the Maud's-way tab shows now: {row label: {"WE 12.6": value}} — older WEs keep their fixed pay."""
+    try:
+        v = s.values().get(spreadsheetId=PNL, range="'%s'!A4:J80" % TAB_MAUD, valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
+    except Exception:  # noqa: BLE001
+        return {}
+    if not v:
+        return {}
+    hd = [str(x).strip() for x in v[0]]
+    return {str(r[0]).strip(): {hd[j]: r[j] for j in range(1, min(len(r), len(hd))) if isinstance(r[j], (int, float))} for r in v[1:] if r}
 
 
 def vantura(s) -> dict:
@@ -287,6 +310,8 @@ def maud(d: Data):
     rows, kinds = [], []
 
     def add(label, vals, kind):
+        if kind in SKIP_IF_ZERO and all(isinstance(v, (int, float)) and abs(v) < 0.005 for v in vals):
+            return
         rows.append([label] + [round(v, 2) + 0.0 if isinstance(v, (int, float)) else v for v in vals])
         kinds.append(kind)
 
@@ -302,11 +327,20 @@ def maud(d: Data):
     lines = []
     lines.append(("Personal Pay", [-round(apex(w, "Owner", field="Gross pay") * 1.12, 2) for w in wes]))
     lines.append(("NPA - Owner's Draw", [-apex(w, "Owner") for w in wes]))
-    lines.append(("Taylor (Compliance)", [-fixed["Taylor (Compliance)"]] * len(wes)))
-    lines.append(("Tia (aunt)", [d.led(*win(w), lambda t: TIA.search(t["desc"]) is not None) for w in wes]))
-    lines.append(("Val (Admin / Recruiter)", [-(fixed["Val (Admin / Recruiter) base"] + apex(w, name="valeria rodea")) for w in wes]))
-    lines.append(("Erika (Admin)", [-fixed["Erika (Admin)"]] * len(wes)))
-    lines.append(("Sandy's (Admin)", [-(fixed["Sandy's (Admin) base"] + apex(w, name="sandy samaniego")) for w in wes]))
+    before = shown_before(d.s)
+    for name, amt in fixed.items():          # fixed pay: the box sets the newest WE; older WEs keep what they showed
+        label = re.sub(r"\s+base$", "", name).strip()
+        key = next((k for k in FIXED_APEX if label.lower().startswith(k)), None)
+        vals = []
+        for i, w in enumerate(wes):
+            h = "WE %d.%d" % (w.month, w.day)
+            if i > 0 and h in before.get(label, {}):
+                vals.append(money(before[label][h]))
+            else:
+                vals.append(-(amt + (apex(w, name=FIXED_APEX[key]) if key else 0.0)) if amt else 0.0)
+        lines.append((label, vals))
+    # Maud's order: Taylor, then Tia (aunt), then the rest of the fixed pay
+    lines.insert(min(3, len(lines)), ("Tia (aunt)", [d.led(*win(w), lambda t: TIA.search(t["desc"]) is not None) for w in wes]))
     lines.append(("Sebastian's Bonus", [-apex(w, name="sebastian avellaneda") for w in wes]))
     lines.append(("Cinthya's Bonus", [-apex(w, name="cinthya reyes") for w in wes]))
     maud_b = [d.led(*win(w), lambda t: t["amt"] < 0 and MAUD_PAYEE.search(t["desc"]) is not None) for w in wes]
@@ -387,8 +421,12 @@ def write(s, tab, title, note, hdr, rows, kinds, fixed, dry):
     body = [[title], [note], [stamp], hdr] + rows
     s.values().update(spreadsheetId=PNL, range="'%s'!A1" % tab, valueInputOption="RAW", body={"values": body}).execute()
     if fixed is not None:
-        s.values().update(spreadsheetId=PNL, range="'%s'!L4:M8" % tab, valueInputOption="RAW",
-                          body={"values": [["Fixed weekly pay (edit me)", "$ / week"]] + [[k, v] for k, v in fixed.items()]}).execute()
+        fixed = {k: v for k, v in fixed.items() if v}
+        s.values().clear(spreadsheetId=PNL, range="'%s'!L4:M30" % tab).execute()
+        s.values().update(spreadsheetId=PNL, range="'%s'!L4" % tab, valueInputOption="RAW",
+                          body={"values": [["Fixed weekly pay (edit me)", hdr[1] + " (newest)"]] + [[k, v] for k, v in fixed.items()]}).execute()
+        s.batchUpdate(spreadsheetId=PNL, body={"requests": [{"repeatCell": {"range": {"sheetId": gid, "startRowIndex": 3, "endRowIndex": 30, "startColumnIndex": 11, "endColumnIndex": 13},
+                                                                             "cell": {"userEnteredFormat": {}}, "fields": "userEnteredFormat"}}]}).execute()
     reqs = [{"unmergeCells": {"range": {"sheetId": gid, "startRowIndex": 0, "endRowIndex": 80, "startColumnIndex": 0, "endColumnIndex": 10}}},
             {"repeatCell": {"range": {"sheetId": gid, "startRowIndex": 0, "endRowIndex": 80, "startColumnIndex": 0, "endColumnIndex": 10},
                             "cell": {"userEnteredFormat": {}}, "fields": "userEnteredFormat"}},
@@ -437,6 +475,7 @@ def write(s, tab, title, note, hdr, rows, kinds, fixed, dry):
         fmt(4, 4 + len(fixed), 11, 13, {"backgroundColor": rgb((1.0, 0.98, 0.85))}, "backgroundColor")
         fmt(4, 4 + len(fixed), 12, 13, {"numberFormat": {"type": "CURRENCY", "pattern": "$#,##0"}}, "numberFormat")
         reqs.append({"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": 11, "endIndex": 12}, "properties": {"pixelSize": 220}, "fields": "pixelSize"}})
+        reqs.append({"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": 12, "endIndex": 13}, "properties": {"pixelSize": 150}, "fields": "pixelSize"}})
     s.batchUpdate(spreadsheetId=PNL, body={"requests": reqs}).execute()
     log("%s: %d rows × %d weeks written" % (tab, len(rows), ncol - 1))
 
