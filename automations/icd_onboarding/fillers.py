@@ -97,6 +97,23 @@ def _is_send_back(text) -> str:
     return False
 
 
+def would_write(got: Mapping[str, Mapping[str, str]]) -> int:
+    """How many cells a plan would change.
+
+    `plan` returns only what would CHANGE -- somebody already ticked is not in
+    it -- so this is the count, and it is the same number the live path lands.
+
+    WHY IT EXISTS. Both halves of `apply` used to `return 0` on a dry run, so
+    EVERY tick step answered "0 cell(s) it would write" however much it had
+    found. `arm --run <step>` is how a step is proved before an office is
+    armed for it, and for the five tick steps it could only ever print a zero
+    -- which on 2026-12-07 read as "contacts is broken on Raf's box" and cost
+    an afternoon. A dry run's whole job is to say what the live run would do
+    ([[feedback_dont_explain_away_a_zero]]).
+    """
+    return sum(len(people or {}) for people in (got or {}).values())
+
+
 def plan(rows: List[Dict], source: str,
          verdicts: Mapping[str, Mapping[str, object]]) -> Dict[str, Dict[str, str]]:
     """{column: {name: what to write}} for one source's answers.
@@ -232,7 +249,7 @@ def apply(workbook, week_start, source: str,
     log(describe(got))
     if dry_run:
         log("  (dry run — nothing written)")
-        return 0
+        return would_write(got)
     n = 0
     for column, people in got.items():
         # The tab this already opened, handed down: five columns were five
@@ -389,7 +406,7 @@ def apply_anywhere(office_key: str, week_start, source: str,
     log(describe(got))
     if dry_run:
         log("  (dry run — nothing written)")
-        return 0
+        return would_write(got)
     # A COLUMN THE BOARD HAS NOT GOT, healed the way `apply` heals it above --
     # the relay path had no `ensure_columns` at all until 2026-12-05, so a
     # board on an office's own computer could never gain one.

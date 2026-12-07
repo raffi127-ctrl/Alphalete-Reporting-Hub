@@ -502,3 +502,32 @@ def test_no_module_still_reaches_for_the_old_stacked_tab():
     assert not offenders, (
         "these reach the old stacked tab instead of sheet.board_for, so an "
         "office with a per-week book reads as empty: " + ", ".join(offenders))
+
+
+def test_a_dry_run_counts_what_the_plan_would_change():
+    """Both halves of `apply` used to `return 0` on a dry run, so EVERY tick
+    step answered "0 cell(s) it would write" however much it had found.
+
+    `arm --run <step>` is how a step is proved before an office is armed for
+    it, and for the five tick steps it could only ever print a zero. On
+    2026-12-07 that read as "contacts is broken on Raf's box": the step had in
+    fact matched its people and the dry run threw the number away.
+    """
+    got = {"Contact Added": {"Ada L": "12/07/2026", "Grace H": "12/07/2026"},
+           "Blue Ink": {"Ada L": "12/07/2026"}}
+    assert F.would_write(got) == 3
+
+
+def test_nothing_to_change_is_still_a_zero():
+    assert F.would_write({}) == 0
+    assert F.would_write({"Contact Added": {}}) == 0
+
+
+def test_neither_dry_run_branch_throws_the_number_away():
+    """Pinned on the source: the gspread half and the relay half are two
+    separate `if dry_run:` blocks, and a fix to one is not a fix to both."""
+    import inspect
+    for fn in (F.apply, F.apply_anywhere):
+        src = inspect.getsource(fn)
+        assert "return would_write(got)" in src, \
+            "%s still answers 0 for a dry run" % fn.__name__
