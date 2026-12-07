@@ -5,7 +5,8 @@
          last week's (else stop: Tableau hasn't published yet), build the
          sheet (their "option"; Option 2 = everyone 35%, owner updates) and
          upload it to <owner>/Commission Sheets as "<INI> M.D.YY".
-  sync   WEDNESDAY every 30 min: on this week's sheet, move any % typed on
+  sync   WEDNESDAY 1 AM + every 30 min 8 AM-8 PM (--email: the owner's
+         weekly email, once — owner_email.py): on this week's sheet, move any % typed on
          the payout tab to the rep tab, re-lay the rep-tab tops, then push
          the sheet to the owner's All in One PNL so manual changes land
          there (fill_pnl only rewrites cells it wrote; owners with
@@ -50,12 +51,50 @@ def this_weeks_sheet(owner, sunday):
     from automations.commission_sheet.drive_auth import service
     svc = service()
     folder, _ = O.owner_folder(svc, owner, need_board=False)
-    cf = O.comm_folder(svc, folder, write=False)
+    cf = O.comm_folder(svc, folder, write=False, sub=O.OWNERS.get(owner, {}).get("comm_sub"))
     if not cf:
         return None
     name = O.sheet_name(owner, sunday)
     hit = [f for f in O._children(svc, cf) if f["name"].strip() == name]
     return hit[0]["id"] if hit else None
+
+
+#: Owners with no DD lines this week (new, no sales yet — e.g. Vincent Dodson,
+#: Maud 12/7): skipped quietly, no sheet, no email, not a failure. Remembered
+#: per week once Wednesday's first sync confirms it, so later syncs don't
+#: re-pull Tableau for them every 30 minutes.
+NO_DD_STATE = Path.home() / ".config" / "recruiting-report" / "owner_comm_no_dd.json"
+
+
+class NoDD(Exception):
+    pass
+
+
+def _no_dd(owner, sunday, remember=False):
+    import json
+    st = json.loads(NO_DD_STATE.read_text()) if NO_DD_STATE.exists() else {}
+    key = f"{owner}|{sunday.isoformat()}"
+    if remember:
+        st[key] = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+        NO_DD_STATE.parent.mkdir(parents=True, exist_ok=True)
+        NO_DD_STATE.write_text(json.dumps(st, indent=1))
+    return key in st
+
+
+def _pull(owner):
+    try:
+        dd, ol = O.pull(owner, tempfile.mkdtemp(prefix="owner_weekly_"))
+    except RuntimeError as e:      # Tableau's crosstab is empty for an owner with no lines
+        if "Crosstab dialog" in str(e) or "0 thumb" in str(e):
+            raise NoDD(str(e)) from e
+        raise
+    rows = read_crosstab(Path(dd))
+    ix = {n.strip(): i for i, n in enumerate(rows[0])}
+    mine = [r for r in rows[2:]
+            if P._name_key(r[ix["cl.ICD Owner Name"]]) == P._name_key(O.tableau_name(owner))]
+    if not mine:
+        raise NoDD("no DD lines")
+    return dd, ol, mine, ix
 
 
 def build(owner):
@@ -64,11 +103,15 @@ def build(owner):
     if this_weeks_sheet(owner, sunday):
         _log(f"   {O.sheet_name(owner, sunday)!r} already there — nothing to build")
         return True
-    dd, ol = O.pull(owner, tempfile.mkdtemp(prefix="owner_weekly_"))
-    rows = read_crosstab(Path(dd))
-    ix = {n.strip(): i for i, n in enumerate(rows[0])}
-    got = P.dd_sunday([r for r in rows[2:]
-                       if P._name_key(r[ix["cl.ICD Owner Name"]]) == P._name_key(owner)], ix)
+    if _no_dd(owner, sunday):
+        _log("   no DD lines this week (already checked) — skipped, no sheet / email")
+        return True
+    try:
+        dd, ol, mine, ix = _pull(owner)
+    except NoDD:
+        _log(f"   no DD lines in Tableau for {owner} — no sales yet? skipped, no sheet / email")
+        return "no_dd"
+    got = P.dd_sunday(mine, ix)
     if got != sunday:
         _log(f"   STOPPED: Tableau's newest DD for {owner} is WE {got}, not WE {sunday} "
              "— not published yet; Wednesday's sync will try again")
@@ -77,25 +120,39 @@ def build(owner):
     return True
 
 
-def sync(owner):
+def sync(owner, email=False):
     sunday = last_sunday()
     _log(f"== {owner}: sync WE {sunday:%m/%d}")
     sid = this_weeks_sheet(owner, sunday)
     if not sid:
         _log("   no sheet for this week yet — building it first")
-        if not build(owner):
+        b = build(owner)
+        if b == "no_dd":
+            _no_dd(owner, sunday, remember=True)     # Wednesday: stop re-checking today
+            return True
+        if not b:
             return False
         sid = this_weeks_sheet(owner, sunday)
         if not sid:
             return False
-    O.sync(owner, sid, write=True, log=_log)
-    return True
+    ok = True
+    try:
+        O.sync(owner, sid, write=True, log=_log)
+    except O.NeedsMaud as e:                 # e.g. no All in One: still email the sheet
+        _log(f"   PNL STOPPED — ask Maud: {e}")
+        ok = False
+    if email:                                # Wednesday: once per owner per week
+        from automations.commission_sheet import owner_email
+        owner_email.send_week(owner, sid, sunday, log=_log)
+    return ok
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("mode", choices=("build", "sync"))
     ap.add_argument("--owner")
+    ap.add_argument("--email", action="store_true",
+                    help="sync: also send this week's email (once per owner)")
     a = ap.parse_args(argv)
     todo = owners(a.owner)
     if not todo:
@@ -104,7 +161,8 @@ def main(argv=None):
     bad = []
     for o in todo:
         try:
-            ok = (build if a.mode == "build" else sync)(o)
+            ok = build(o) if a.mode == "build" else sync(o, email=a.email)
+            ok = bool(ok)                            # "no_dd" = skipped, not a failure
         except O.NeedsMaud as e:
             _log(f"   STOPPED — ask Maud: {e}")
             ok = False

@@ -59,13 +59,60 @@ from automations.commission_sheet.sources import read_crosstab
 
 #: Per owner: "default_pct" for every rep, "pct" {rep: %} and "level"
 #: {rep: "Level 1"} overrides. Fill in as Maud gives them.
+#: Emails (Maud 2026-12-07): To = "to", CC = "cc" + ALWAYS_CC. Addresses from
+#: captainship_night_knocks/owners.py + the org owners distro (Vincent).
+RAF, MAUD, SALIK = "raffi127@gmail.com", "maudmiller4@gmail.com", "salikmallick6@gmail.com"
+ALWAYS_CC = (RAF, MAUD)
+HAMMAD = "m.hammad.malikk@gmail.com"
+HAYTHAM, RASHAD = "haythamnagi1@gmail.com", "rashadreed715@gmail.com"
+
+
+def _o(folder, to, cc=(), **kw):
+    """Option 2 owner on the weekly clock. folder = their Drive folder id
+    (several owners have look-alike folders); tableau = ICD Owner Name when it
+    differs from the key; aio = All in One id when the folder has 2 / odd name;
+    comm_sub = a sub-folder of Commission Sheets (two owners, one folder);
+    pnl_tab = the All in One tab ("PNL {year}" by default)."""
+    c = {"office": "", "default_pct": None, "pct": {}, "level": {},
+         "option": 2, "scheduled": True, "pnl": True,
+         "folder": folder, "to": list(to), "cc": list(cc)}
+    c.update(kw)
+    return c
+
+
+#: Maud 2026-12-07: these 11 owners, Option 2, every week from WE 12/6.
 OWNERS = {
-    "Cyrus Wade": {"office": "Ambient Marketing", "default_pct": None,
-                   "pct": {}, "level": {},
-                   # Option 2 on the Lucy 4 clock (Maud 12/7); still a TEST
-                   # owner, so his PNL is never written (dry run)
-                   "option": 2, "scheduled": True, "pnl": False},
+    "Kash Rai": _o("1GGP6mKFgedj5yPl46QHqnpgv0VBjvqDa", ["Palace.kash@gmail.com"]),
+    # Hammad + Salik (Maud 12/7, change of plans): one "Salik/Hammad" folder ->
+    # Commission Sheets/<their name>/ each, own PNL tab in the shared All in One,
+    # own email with the other one CC'd.
+    "Hammad Haque": _o("1g-x6I5_Np14x2aMl_FBAjzMQIfd7VQoD", [HAMMAD], [SALIK],
+                       comm_sub="Hammad Haque", pnl_tab="PNL {year} - Hammad"),
+    "Salik Mallick": _o("1g-x6I5_Np14x2aMl_FBAjzMQIfd7VQoD", [SALIK], [HAMMAD],
+                        comm_sub="Salik Mallick", pnl_tab="PNL {year} - Salik"),
+    "Cyrus Wade": _o("1qedl4uIL_bT-vmUQMG0Sca-iSUALVwj4", ["cywadeambient@gmail.com"],
+                     office="Ambient Marketing"),
+    "Jacob Dover": _o("1-kOUDZ8V9Q3wt7oO-2jLOk7vKd-BZmg4", ["doverjacob94@gmail.com"], [SALIK]),
+    "Haytham Nagi": _o("1IpdfKk39Ki5iu-SfI2-sU-Az5D0j1rnG", [HAYTHAM], [SALIK]),
+    # Maud added "All In One - Aya Al-Khafaji" 12/7
+    "Aya Al-Khafaji": _o("1MkMOGxkmIkh7kEMP-iLyb3iwI45yokQB", ["Ayakhafaji02@gmail.com"]),
+    "Cody Cannon": _o("1XTbiJiktpcWpbFkRVf25Do1bl-L3Zc8f", ["codycannon1993@gmail.com"],
+                      aio="1Emdb7DfQ40Xd262gVDZwAB1LAIi1rPicsr7nYmCnNRk"),   # "All-in-One"
+    "Hasan Salame": _o("1JhA2Dr0OV5F6Z2df-4gMWUDbAfevWLZv", ["hsalame1124@gmail.com"],
+                       [HAYTHAM, SALIK]),
+    "Omar Mohamad": _o("1S8o5mc-dy7vW8n6A3Vjh5ZJchNULFJQk", ["oomohamad98@gmail.com"], [SALIK]),
+    # Vincent's folder sits in Rashad's; Maud shared it with him 12/7. The email
+    # step still shares the sheet with the "to" address if it can't open it.
+    "Vincent Dodson": _o("11FfG8Jn1uf2ise09xhtvc0XRE_l7kCGq", ["vincentrdodsonjr@gmail.com"],
+                         [RASHAD]),
+    # "All In One - Rashad Reed" (Maud deleted the extra "All In One" 12/7)
+    "Rashad Reed": _o("1NC2_zo6suw36afarIr4PfXZI6HC28QiD", [RASHAD],
+                      aio="1uaR15Qf_Q1SzA6hStnczkMba2NQmkbvR4VvR-g_3zpw"),
 }
+
+
+def tableau_name(owner):
+    return OWNERS.get(owner, {}).get("tableau", owner)
 
 #: TWO VERSIONS (Maud 2026-12-07):
 #:   Option 1  % from the owner's sales board Leadership Status (as above).
@@ -100,6 +147,8 @@ TOP = ["Commission %", "Revenue Brought In", "Total Payout"]
 #: Rep-tab top rows that only show once they have a value (Maud 12/1). Final
 #: Pay shows when Training or Regular Bonus does. refresh() adds / removes them
 #: on the live sheet after they're typed on the payout tab.
+#: Payout-tab Final Pay column, rep rows (Maud 12/7, like she did on CW 11.29.26).
+FINAL_GREEN = PatternFill("solid", fgColor="00FF00")
 TOP_IF_SET = ["Training or Regular Bonus"]
 #: Orange while a REP row has no % (not TOTAL, not empty / note rows).
 ORANGE_RULE = 'AND($A2<>"",$A2<>"TOTAL",$B2="",ISFORMULA($D2))'
@@ -144,10 +193,15 @@ def pull(owner, work):
     work = Path(work)
     dd = work / "dd.csv"
     url = (f"{DD_VIEW}?{quote('Downline or Captain')}=Captain"
-           f"&{quote('cl.ICD Owner Name')}={quote(owner)}")
+           f"&{quote('cl.ICD Owner Name')}={quote(tableau_name(owner))}")
     with tableau_session(headless=True) as page:
         download_crosstab_patchright(url, DD_SHEET, dd, page=page, verbose=False)
-    ol = OL._allreps_filtered_download(owner, work, verbose=False)
+    try:        # no Order Log for an owner -> no Pending block on rep tabs (Maud 12/7)
+        ol = OL._allreps_filtered_download(tableau_name(owner), work, verbose=False)
+    except Exception as e:                      # noqa: BLE001
+        print(f"   no Order Log for {owner} ({type(e).__name__}: {str(e)[:120]}) — "
+              "rep tabs without the Pending block")
+        ol = None
     return dd, ol
 
 
@@ -176,7 +230,15 @@ def owner_folder(svc, owner, need_board=True):
     """(owner folder id, sales board sheet id). The folder is named exactly as
     the owner; if several are, the one holding a sales board wins.
     need_board=False (Option 2): no board is fine -> (folder, None); with
-    several folders, the one holding an All in One wins."""
+    several folders, the one holding an All in One wins.
+    OWNERS[owner]["folder"] = the folder id, when set (look-alike folders)."""
+    fid = OWNERS.get(owner, {}).get("folder")
+    if fid:
+        boards = [x["id"] for x in _children(svc, fid, f"mimeType='{SHEET_MIME}'")
+                  if "sales board" in x["name"].lower()]
+        if need_board and len(boards) != 1:
+            raise NeedsMaud(f"{owner!r} folder has {len(boards)} sales boards — which one?")
+        return fid, (boards[0] if need_board else (boards or None))
     q = (f"name='{_q(owner)}' and mimeType='{FOLDER_MIME}' and trashed=false")
     folders = svc.files().list(q=q, fields="files(id,name)", supportsAllDrives=True,
                                includeItemsFromAllDrives=True).execute().get("files", [])
@@ -208,16 +270,22 @@ def owner_folder(svc, owner, need_board=True):
     return hits[0][0], hits[0][1][0]["id"]
 
 
-def comm_folder(svc, parent, write=True):
+def _subfolder(svc, parent, name, write):
     have = [f for f in _children(svc, parent, f"mimeType='{FOLDER_MIME}'")
-            if f["name"].strip().lower() == COMM_FOLDER.lower()]
+            if f["name"].strip().lower() == name.lower()]
     if have:
         return have[0]["id"]
     if not write:
         return None
-    return svc.files().create(body={"name": COMM_FOLDER, "mimeType": FOLDER_MIME,
+    return svc.files().create(body={"name": name, "mimeType": FOLDER_MIME,
                                     "parents": [parent]},
                               fields="id", supportsAllDrives=True).execute()["id"]
+
+
+def comm_folder(svc, parent, write=True, sub=None):
+    """<owner folder>/Commission Sheets[/<sub>] — made if missing (write)."""
+    cf = _subfolder(svc, parent, COMM_FOLDER, write)
+    return _subfolder(svc, cf, sub, write) if (cf and sub) else cf
 
 
 # --- the sales board ----------------------------------------------------------
@@ -309,7 +377,7 @@ def build(owner, dd_file, out, order_log=None, board=None, transfers=None, optio
     rows = read_crosstab(Path(dd_file))
     h = rows[0]
     ix = {n.strip(): i for i, n in enumerate(h)}
-    want = P._name_key(owner)
+    want = P._name_key(tableau_name(owner))
     raw = [r for r in rows[2:] if P._name_key(r[ix["cl.ICD Owner Name"]]) == want]
     if not raw:
         raise RuntimeError(f"no DD rows for {owner!r} in {dd_file}")
@@ -485,7 +553,7 @@ def style(wb, total_row, heads=HEADERS, extras=()):
             if heads[c - 1] == "Final Pay":
                 cell.font = Font(bold=True)
                 if not fill:
-                    cell.fill = P.FINAL_FILL
+                    cell.fill = FINAL_GREEN
             if name.upper() == "TOTAL":
                 cell.font = Font(bold=True)
     wr.conditional_formatting = type(wr.conditional_formatting)()   # Raf's pink rule n/a
@@ -532,7 +600,7 @@ def run(owner, dd=None, ol=None, out=None, upload=False, option=None, suffix="")
         if t_ups:
             print(f"   (not uploading — form Status not written for {len(t_ups)} row(s))")
         return out, None
-    cf = comm_folder(svc, folder)
+    cf = comm_folder(svc, folder, sub=OWNERS.get(owner, {}).get("comm_sub"))
     have = [f for f in _children(svc, cf) if f["name"].strip() == name]
     if have:
         print(f"   {name!r} already in {owner}/{COMM_FOLDER} — not making another")
@@ -836,6 +904,10 @@ PNL_STATE = Path.home() / ".config" / "recruiting-report" / "owner_pnl_state.jso
 
 
 def all_in_one(svc, folder, owner):
+    aio = OWNERS.get(owner, {}).get("aio")
+    if aio:
+        return {"id": aio, "name": svc.files().get(fileId=aio, fields="name",
+                                                   supportsAllDrives=True).execute()["name"]}
     hits = [x for x in _children(svc, folder, f"mimeType='{SHEET_MIME}'")
             if "all in one" in _norm(x["name"])]
     if len(hits) != 1:
@@ -917,7 +989,7 @@ def fill_pnl(owner, sheet_id, write=False, log=print, aio_id=None, state_file=No
                     "" if paid == "" else round(float(paid), 2), str(r.get("Level / Rule", ""))))
 
     sh = open_by_key(aio["id"])
-    tab = f"PNL {sunday.year}"
+    tab = OWNERS.get(owner, {}).get("pnl_tab", "PNL {year}").format(year=sunday.year)
     ws = sh.worksheet(tab)
     V = ws.get_values()
     F = ws.get_values(value_render_option="FORMULA")
@@ -966,6 +1038,34 @@ def fill_pnl(owner, sheet_id, write=False, log=print, aio_id=None, state_file=No
         return {"plan": plan, "kept": kept, "new": new}
 
     if new:
+        # 1) empty template rows right under the rep block (A-D blank, this
+        #    week's P/L formula there — e.g. the new Hammad / Salik tabs, Maud
+        #    12/7): fill the names in. 2) none left: insert rows (below).
+        start = (rows[-1][0] + 1) if rows else 3
+        blanks = []
+        for rn in range(start, len(V) + 1):
+            vals = (V[rn - 1] + [""] * 4)[:4]
+            pl = str((F[rn - 1] + [""] * (cb + 3))[cb + 2])
+            if any(str(x).strip() for x in vals) or not pl.startswith("=SUM("):
+                break
+            blanks.append(rn)
+        while new and blanks:
+            name, rev, paid, rule = new.pop(0)
+            rn = blanks.pop(0)
+            first, *rest = name.split()
+            leader = "Y" if re.match(r"(level|mastermind)", rule.lower()) else "N"
+            ws.update(values=[["Y", leader, first, " ".join(rest)]], range_name=f"A{rn}:D{rn}",
+                      value_input_option="USER_ENTERED")
+            log(f"   PNL: {name} put on empty row {rn}")
+        if not new:
+            state[key] = mine
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(json.dumps(state, indent=1))
+            return fill_pnl(owner, sheet_id, write=True, log=log, aio_id=aio_id,
+                            state_file=state_file)
+        if not rows:
+            raise NeedsMaud(f"{aio['name']} / {tab}: no rep rows and no empty rows left "
+                            f"for {len(new)} rep(s) — add rows to the PNL")
         # insert above the last rep row (totals' ranges grow), formulas from
         # the nearest rep row above that has them; then re-plan from scratch
         last = rows[-1][0]

@@ -35,8 +35,15 @@ function attachNew() {
   const have = new Set(triggers.map(t => t.getTriggerSourceId()));
   const keep = new Set();
   const folders = DriveApp.getFoldersByName('Commission Sheets');
-  while (folders.hasNext()) {
-    const files = folders.next().getFilesByType(MimeType.GOOGLE_SHEETS);
+  const scan = [];                     // Commission Sheets + one level of sub-folders
+  while (folders.hasNext()) {          // (Hammad / Salik share one folder — Maud 12/7)
+    const cf = folders.next();
+    scan.push(cf);
+    const subs = cf.getFolders();
+    while (subs.hasNext()) scan.push(subs.next());
+  }
+  for (const fo of scan) {
+    const files = fo.getFilesByType(MimeType.GOOGLE_SHEETS);
     while (files.hasNext()) {
       const f = files.next();
       const name = f.getName().trim();
