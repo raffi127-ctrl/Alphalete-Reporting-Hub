@@ -677,6 +677,81 @@ class DailySendCli(unittest.TestCase):
         rc, extra, _d = self._main_on("2026-12-06", "--comp-grid")
         self.assertEqual((rc, extra[0]), (0, "/tmp/grid.png"))
 
+    def _thread_on(self, *args):
+        from automations.nds_metrics import run as R
+        from automations.nds_churn import comp_grid as CG
+        with mock.patch.object(ROL, "daily_complete", return_value=False), \
+                mock.patch.object(R, "pull", return_value="x.csv"), \
+                mock.patch.object(R, "load_crew", return_value=(None, [])), \
+                mock.patch.object(ROL, "build", return_value={"Juan Perez": "/tmp/juan.png"}), \
+                mock.patch.object(ROL, "sheet_slack_map", return_value=(["UBOSS0001"], "juan_perez=UREP00002")), \
+                mock.patch.object(CG, "render_png", return_value="/tmp/grid.png"), \
+                mock.patch.object(ROL, "send_shots", return_value=0) as send, \
+                mock.patch.object(ROL, "thread_pdf", return_value="/tmp/x.pdf") as tp:
+            rc = R.main(["--rep-shot", "active", "--today", "2026-12-07"] + list(args))
+        dm_extra = send.call_args[1]["extra"] if send.called else "no DMs"
+        return rc, dm_extra, tp.call_args[1]["extra"]
+
+    def test_thread_pdf_with_the_flag_posts_the_grid_in_the_thread_and_dms_nobody(self):
+        """Carlos 12/7: "send a picture of the comp to alphaletegp and the order log" /
+        "send the reps order logs as one file"."""
+        rc, dm_extra, th_extra = self._thread_on("--thread-pdf", "--comp-grid")
+        self.assertEqual((rc, dm_extra, th_extra[0]), (0, "no DMs", "/tmp/grid.png"))
+
+    def test_the_monday_dm_add_on_never_reaches_the_thread_by_itself(self):
+        rc, dm_extra, th_extra = self._thread_on("--dm", "sheet", "--dm-reps", "sheet", "--daily", "--thread-pdf")
+        self.assertEqual((rc, dm_extra[0], th_extra), (0, "/tmp/grid.png", None))
+        rc, dm_extra, th_extra = self._thread_on("--thread-pdf")
+        self.assertEqual((rc, dm_extra, th_extra), (0, "no DMs", None))
+
+
+class ThreadPdf(unittest.TestCase):
+    def _post(self, extra=None, dry=False, grid_fails=False):
+        import json, tempfile
+        from pathlib import Path
+        from automations.nds_metrics import run as R
+        from automations.text_bundles import pdf as PDF
+        calls = []
+
+        class Client:
+            def files_upload_v2(self, **kw):
+                if grid_fails and kw["file_uploads"][0]["filename"].endswith(".png"):
+                    raise RuntimeError("slack 500")
+                calls.append(kw)
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "state.json").write_text(json.dumps({"ts": "1796.0001"}))
+            (d / "logs.pdf").write_bytes(b"%PDF-1.4")
+            with mock.patch.object(R, "_state_path", return_value=d / "state.json"), \
+                    mock.patch.object(PDF, "build", return_value=d / "logs.pdf"):
+                out = ROL.thread_pdf({"Juan Perez": d / "j.png"}, dt.date(2026, 12, 7), log=lambda *_: None,
+                                     client=Client(), dry=dry, extra=extra)
+        return out, calls
+
+    def test_the_grid_goes_first_then_the_pdf_in_the_same_thread(self):
+        out, calls = self._post(extra=("/tmp/grid.png", "\U0001F4B5 *AT&T Comp Grid*"))
+        self.assertIsNotNone(out)
+        self.assertEqual([c["thread_ts"] for c in calls], ["1796.0001", "1796.0001"])
+        self.assertEqual(calls[0]["initial_comment"], "\U0001F4B5 *AT&T Comp Grid*")
+        self.assertEqual(calls[0]["file_uploads"][0]["filename"], "AT&T Comp Grid 12-07-2026.png")
+        self.assertIn("Rep Order Logs", calls[1]["initial_comment"])
+
+    def test_no_grid_is_just_the_pdf(self):
+        _out, calls = self._post()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("Rep Order Logs", calls[0]["initial_comment"])
+
+    def test_a_failed_grid_still_posts_the_pdf(self):
+        out, calls = self._post(extra=("/tmp/grid.png", "grid"), grid_fails=True)
+        self.assertIsNotNone(out)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("Rep Order Logs", calls[0]["initial_comment"])
+
+    def test_dry_posts_nothing(self):
+        out, calls = self._post(extra=("/tmp/grid.png", "grid"), dry=True)
+        self.assertIsNotNone(out)
+        self.assertEqual(calls, [])
+
 
 class SoldUnder(unittest.TestCase):
     """Carlos 11/20: this week's sales under Esmeralda's login, last week's under Sebastian's and the

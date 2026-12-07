@@ -2553,7 +2553,8 @@ def main(argv=None) -> int:
                          "sheet's 'NDS Rep Slack IDs' tab")
     ap.add_argument("--comp-grid", action="store_true",
                     help="with --rep-shot: also send the AT&T comp grid picture (nds_churn.comp_grid) to "
-                         "everyone who gets an order log. --daily does it by itself on COMP_GRID_DAYS (Mon, Fri)")
+                         "everyone who gets an order log, and with --thread-pdf post it in the thread too. "
+                         "--daily does the DMs by itself on COMP_GRID_DAYS (Mon, Fri)")
     ap.add_argument("--tab", action="store_true",
                     help="refresh the 'NDS Order Log' tab on the Vantura board from "
                          "today's wireless feed; alone = ONLY that, no pull, no post")
@@ -2646,10 +2647,15 @@ def main(argv=None) -> int:
                 spec = sheet_spec
         rc = 0
         extra = None
-        if (everyone or spec) and (a.comp_grid or (a.daily and today.weekday() in COMP_GRID_DAYS)):
-            # Carlos 2026-12-06: "Every monday and friday include this comp grid
-            # with the rep order log to the rep." Drawn fresh (today's office
-            # churn); a failed drawing never holds the order logs back.
+        # Carlos 2026-12-06: "Every monday and friday include this comp grid
+        # with the rep order log to the rep." Carlos 12/7: "send a picture of
+        # the comp to alphaletegp" -- --thread-pdf --comp-grid also posts it in
+        # the NDS Metrics thread (only when asked; Mon/Fri by itself = DMs only).
+        dm_grid = bool(everyone or spec) and (a.comp_grid or (a.daily and today.weekday() in COMP_GRID_DAYS))
+        thread_grid = bool(a.thread_pdf and a.comp_grid)
+        if dm_grid or thread_grid:
+            # Drawn fresh (today's office churn); a failed drawing never holds
+            # the order logs back.
             try:
                 from automations.nds_churn import comp_grid as CG
                 extra = (CG.render_png(OUT_DIR / f"att_comp_grid_{today.isoformat()}.png", today=today),
@@ -2660,11 +2666,12 @@ def main(argv=None) -> int:
             rc = ROL.send_shots(shots, today, everyone=everyone, spec=spec,
                                 daily=a.daily, dry=a.dm_reps_dry,
                                 lenient=str(a.dm_reps or "").strip().lower() == "sheet",
-                                extra=extra)
+                                extra=extra if dm_grid else None)
         if a.thread_pdf:
             # Carlos 11/28: every picture as ONE PDF in today's NDS Metrics thread.
             try:
-                if ROL.thread_pdf(shots, today, dry=a.dm_reps_dry) is None:
+                if ROL.thread_pdf(shots, today, dry=a.dm_reps_dry,
+                                  extra=extra if thread_grid else None) is None:
                     rc = 1
             except Exception as e:  # noqa: BLE001
                 print(f"[nds] rep order log PDF FAILED: {type(e).__name__}: {e}")

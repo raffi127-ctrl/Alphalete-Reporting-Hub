@@ -591,13 +591,17 @@ def sold_under_rules(log=print) -> List[dict]:
 
 
 def thread_pdf(shots: Dict[str, Path], today: dt.date, log=print, client=None,
-               dry: bool = False) -> Optional[Path]:
+               dry: bool = False, extra: Optional[Tuple[Path, str]] = None) -> Optional[Path]:
     """Every rep's picture, one page each (by name), as ONE PDF in today's
     NDS Metrics thread (#alphalete-gp-sales) -- Carlos 11/28: "Send all the
     reps order log screenshot to alphaletegp on slack as well. Post them all
     as a pdf in the nDS metrics thread". Posts only into a thread the
     morning run opened (its state file); never opens one. `dry` = build the
-    PDF, post nothing. -> the PDF, or None when there is no thread."""
+    PDF, post nothing. -> the PDF, or None when there is no thread.
+    `extra` = (png, caption), the AT&T comp grid (Carlos 12/7: "send a
+    picture of the comp to alphaletegp and the order log ... send the reps
+    order logs as one file"): its own picture, posted just before the PDF;
+    a failed picture never holds the PDF back."""
     import json
     from automations.nds_metrics import run as R
     from automations.text_bundles import pdf as PDF
@@ -611,10 +615,21 @@ def thread_pdf(shots: Dict[str, Path], today: dt.date, log=print, client=None,
     size = out.stat().st_size // 1024
     if dry:
         log(f"[nds] rep order log PDF: {len(pages)} page(s), {size} KB built -- dry, not posted")
+        if extra:
+            log(f"[nds] comp grid picture: {Path(extra[0]).name} built -- dry, not posted")
         return out
     if client is None:
         from automations.shared.slack_metrics_post import _client
         client = _client()
+    if extra:
+        try:
+            client.files_upload_v2(
+                channel=R.CHANNEL[1], thread_ts=ts, initial_comment=extra[1],
+                file_uploads=[{"file": str(extra[0]),
+                               "filename": "%s %s.png" % (COMP_GRID_KEY, today.strftime("%m-%d-%Y"))}])
+            log(f"[nds] comp grid picture -> NDS Metrics thread {ts}")
+        except Exception as e:  # noqa: BLE001
+            log(f"[nds] comp grid picture FAILED: {type(e).__name__}: {e} -- the PDF still goes")
     client.files_upload_v2(
         channel=R.CHANNEL[1], thread_ts=ts,
         initial_comment=":clipboard: *Rep Order Logs* — all %d reps, %s" % (len(pages), today.strftime("%B %d")),
