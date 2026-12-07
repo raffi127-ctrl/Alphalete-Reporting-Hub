@@ -386,7 +386,11 @@ def _plan_cell(ln: dict) -> str:
 
 
 def html_for(rep: str, lines: List[dict], today: dt.date, tier: int, why: str,
-             orders: Dict[Tuple[str, dt.date], int]) -> str:
+             orders: Dict[Tuple[str, dt.date], int], boxes: bool = False, table: bool = True) -> str:
+    """`table` = the pay-week bands; `boxes` = the calendar / payout / bonus /
+    office tier / sales-by-week boxes. Carlos 2026-12-06: "lets take this out
+    and we'll send as a separate screenshot" -- the rep picture is the table
+    alone, the boxes are their own picture."""
     from automations.uploaded.order_log import STATUS_COLORS, STATUS_TEXT_COLORS, _md
     weeks, pdc = group_weeks(lines)
     ncol = len(COLUMNS)
@@ -426,7 +430,10 @@ def html_for(rep: str, lines: List[dict], today: dt.date, tier: int, why: str,
                       + "".join(row(ln) for ln in pdc))
     if not blocks:
         blocks.append('<tr><td colspan="%d">No lines on the log for this rep.</td></tr>' % ncol)
-    body += "<table>" + ('<tr class="gap"><td colspan="%d"></td></tr>' % ncol).join(blocks) + "</table>"
+    if table:
+        body += "<table>" + ('<tr class="gap"><td colspan="%d"></td></tr>' % ncol).join(blocks) + "</table>"
+    if not boxes:
+        return "<html><head><meta charset='utf-8'>%s</head><body><div class=\"board\">%s</div></body></html>" % (_CSS, body)
     this_week = pay_week(today)
     cal = ('<div><table class="cal"><tr><td class="t" colspan="3">Sale/Pay Week</td></tr>'
            '<tr><th>Week Start</th><th>Week End</th><th>Pay Date</th></tr>'
@@ -442,9 +449,11 @@ def html_for(rep: str, lines: List[dict], today: dt.date, tier: int, why: str,
     return "<html><head><meta charset='utf-8'>%s</head><body><div class=\"board\">%s</div></body></html>" % (_CSS, body)
 
 
-def render(rep: str, lines: List[dict], today: dt.date, tier: int, why: str, orders, out: Path) -> Path:
+def render(rep: str, lines: List[dict], today: dt.date, tier: int, why: str, orders, out: Path,
+           boxes: bool = False, table: bool = True) -> Path:
     from automations.b2b_metrics.rep_boards import _capture_board
-    return _capture_board(html_for(rep, lines, today, tier, why, orders), out, width=2300)
+    return _capture_board(html_for(rep, lines, today, tier, why, orders, boxes=boxes, table=table), out,
+                          width=2300 if table else 1700)
 
 
 def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None, log=print) -> Tuple[Dict[str, Path], Path]:
@@ -475,6 +484,8 @@ def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None
             continue                       # nothing sold in the window: no page
         png = OUT_DIR / ("%s %s.png" % (rep.replace("/", "-"), today.isoformat()))
         shots[rep] = render(rep, shown, today, tier, why, orders, png)
+        # the boxes as their own picture, beside it (sent separately)
+        render(rep, per[rep], today, tier, why, orders, png.with_name(png.stem + " boxes.png"), boxes=True, table=False)
         log("[verizon] rep order log: %s -- %d line(s) -> %s" % (rep, len(per[rep]), png.name))
     # the PDF pages off half-size copies: the PNGs are 2x retina, 24 of them
     # made a 32 MB file (the first run, 2026-12-06)
