@@ -70,5 +70,15 @@ class NoUploadTest(unittest.TestCase):
         self.assertEqual(res["missing"], ["Carmen Molina"])
         self.assertEqual(res["not_listed"], [])
 
+
+class OpeningTest(unittest.TestCase):
+    def test_thread_opens_tagging_camila_and_perla_only(self):
+        txt = u.opening_text(DAY)
+        self.assertIn("<@U07FWSYP3NV> <@U07R68ZGHT6>", txt)    # Camila + Perla
+        self.assertEqual(txt.count("<@"), 2)                     # no interviewers here
+        self.assertTrue(txt.startswith(u.week_title(DAY)))
+        self.assertNotIn("<@", u.opening_text(DAY, tag=False))     # preview to Eve
+
+
 if __name__ == "__main__":
     unittest.main()

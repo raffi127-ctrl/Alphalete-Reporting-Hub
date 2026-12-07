@@ -193,8 +193,15 @@ def week_title(day: dt.date) -> str:
     return f":movie_camera: *1st Round Recordings – Uploads – WE {sunday.month}.{sunday.day}*"
 
 
-def opening_text(day: dt.date) -> str:
-    return (week_title(day) + "\nEvery weekday at 4:45 PM CT Lucy checks the recordings web. "
+# Camila + Perla, tagged once on the post that opens the week's thread (Eve 12/7);
+# the interviewers are tagged inside, on each day's reply.
+TAG_ON_OPEN = ("U07FWSYP3NV", "U07R68ZGHT6")
+
+
+def opening_text(day: dt.date, *, tag: bool = True) -> str:
+    tags = "\n" + " ".join(f"<@{u}>" for u in TAG_ON_OPEN) if tag else ""
+    return (week_title(day) + tags
+            + "\nEvery weekday at 4:45 PM CT Lucy checks the recordings web. "
             "Whoever interviewed that day and hasn't uploaded gets tagged here.")
 
 
@@ -274,7 +281,7 @@ def run(day: dt.date, *, post: bool, preview: bool = False, to: str = "") -> int
     if preview:
         from automations.first_round_scorecards import run as r
         ch = to or r._dm_channel(cl)
-        parent = cl.chat_postMessage(channel=ch, text=opening_text(day))["ts"]
+        parent = cl.chat_postMessage(channel=ch, text=opening_text(day, tag=False))["ts"]
         cl.chat_postMessage(channel=ch, thread_ts=parent, text=day_text(day, res, tag=False))
         print("posted to Eve (preview: names, no tags, no state)")
         return 0
