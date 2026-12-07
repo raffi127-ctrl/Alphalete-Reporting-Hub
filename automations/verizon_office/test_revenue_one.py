@@ -17,11 +17,16 @@ class OneImageTest(unittest.TestCase):
         sv = _file()
         target = dt.date(2026, 11, 15)
         tabs, sub = RV.activation_tables(sv, target)
-        self.assertEqual([t["label"] for t in tabs], ["11.8 - 11.14", "11.1 - 11.7", "10.25 - 10.31", "10.18 - 10.24"])
-        # Diego's port line activated 11/11 -> this week's Activated $ (tier 4 port + premium plan + protect)
+        # by SALE week since 2026-12-06, each labelled with its pay Friday (two after the Saturday)
+        self.assertEqual([t["label"] for t in tabs],
+                         ["11.8 - 11.14  ·  pays 11.27", "11.1 - 11.7  ·  pays 11.20",
+                          "10.25 - 10.31  ·  pays 11.13", "10.18 - 10.24  ·  pays 11.6"])
+        # Diego's port line sold 11/9, activated 11/11 but NO approval date yet -> this
+        # week's Pending $ (tier 4 port + autopay + premium plan + protect); Will's sold 11/8, pending too
         this = {r["rep"]: r for r in tabs[0]["rows"]}
-        self.assertEqual(this["Diego Chacon"]["posted"], 190 + 60 + 35 + 35)
-        self.assertEqual(this["Will Bautista"]["pending"], 25)          # sold 11/8, not activated
+        self.assertEqual(this["Diego Chacon"]["pending"], 190 + 60 + 35 + 35)
+        self.assertEqual(this["Diego Chacon"]["posted"], 0)
+        self.assertEqual(this["Will Bautista"]["pending"], 25)
         self.assertIn("Credico's statement is the pay", sub)
         out = RV.activation_revenue_one("Nicolas Murrugarra", sv, target, Path(tempfile.mkdtemp()))
         self.assertTrue(out.exists() and out.stat().st_size > 1000)

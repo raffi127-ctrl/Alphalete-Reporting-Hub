@@ -218,16 +218,25 @@ def _churn_card(sv_path: Path, target: dt.date) -> str:
             f'{s["disc"]} of {s["base"]} approved lines activated in the last 30 days</span>')
 
 
-_ACT_COLS = [("Rep Name", "rep", "left"), ("Activated $", "posted", "center"),
-             ("Cancelled $", "canceled", "center"), ("Still Open $", "pending", "center")]
+_ACT_COLS = [("Rep Name", "rep", "left"), ("Approved $", "posted", "center"),
+             ("Cancelled $", "canceled", "center"), ("Pending $", "pending", "center")]
 _ACT_TITLES = ("THIS WEEK", "LAST WEEK", "2 WEEKS AGO", "3 WEEKS AGO")     # newest first
 
 
 def activation_tables(sv_path: Path, target: dt.date, weeks: int = 4):
-    """The Activation Revenue Overview's numbers: one table per Sun-Sat week,
-    NEWEST FIRST -- activated $ by ACTIVATION week, canceled $ (what those
-    lines would have paid) and still-open $ (sold that week, not activated
-    yet), per rep, priced on the comp grid. Returns (tables, subtitle)."""
+    """The Activation Revenue Overview's numbers: one table per Sun-Sat SALE
+    week, NEWEST FIRST -- approved $ (lines sold that week that show an
+    approval date and still stand: what Credico pays two Fridays after the
+    week), cancelled $ (sold that week, since cancelled or disconnected: what
+    they would have paid) and pending $ (sold that week, standing, no
+    approval date yet), per rep, priced on the comp grid at THAT week's
+    churn tier. Returns (tables, subtitle).
+
+    BY SALE WEEK AND APPROVAL since 2026-12-06 (Carlos: "yes" to recutting
+    it): Credico's Churn Schedule pairs each Signed week with a pay week two
+    weeks later and its fee records paid 244 of 268 lines exactly there, once
+    the line showed an approval date. Until then the buckets were by
+    ACTIVATION week, which is not a pay week."""
     L = C.lines(sv_path)
     upto = target - dt.timedelta(days=1)
     tier, why = C.office_tier(L, upto)
@@ -235,28 +244,30 @@ def activation_tables(sv_path: Path, target: dt.date, weeks: int = 4):
     spans = [(this_start - dt.timedelta(weeks=k), this_start - dt.timedelta(weeks=k) + dt.timedelta(days=6))
              for k in range(weeks)]                              # newest first
 
-    def worth(l):
-        return C.line_pay(dict(l, status="Posted"), tier)        # what it pays if it sticks
-
     def table(ws, we):
+        wk_tier = C.office_tier(L, ws)[0]                        # the block that week pays at
+
+        def worth(l):
+            return C.line_pay(dict(l, status="Posted"), wk_tier)  # what it pays if it sticks
         reps: Dict[str, Dict[str, float]] = defaultdict(lambda: {"posted": 0.0, "canceled": 0.0, "pending": 0.0})
         for l in L:
-            ended = l["status"] in ("Canceled", "Disconnected")
-            bucket = l["activated"] or l["sold"]
-            if ended and bucket and ws <= bucket <= we:
+            if not (l["sold"] and ws <= l["sold"] <= we):
+                continue
+            if l["status"] in ("Canceled", "Disconnected"):
                 reps[l["rep"]]["canceled"] += worth(l)
-            elif not ended and l["activated"] and ws <= l["activated"] <= we:
+            elif l.get("approved"):
                 reps[l["rep"]]["posted"] += worth(l)
-            elif not ended and not l["activated"] and l["sold"] and ws <= l["sold"] <= we:
-                # by the week it was SOLD, so four weeks don't repeat one number
+            else:
                 reps[l["rep"]]["pending"] += worth(l)
         rows = [{"rep": r, **{k: round(v) for k, v in a.items()}} for r, a in reps.items()]
         rows.sort(key=lambda x: (-x["posted"], x["rep"].lower()))
         totals = {k: sum(x[k] for x in rows) for k in ("posted", "pending", "canceled")}
-        return {"label": f"{ws.month}.{ws.day} - {we.month}.{we.day}", "rows": rows, "totals": totals}
+        from automations.shared.pay_period import week_bounds
+        paid = week_bounds(ws)[2] + dt.timedelta(days=7)
+        return {"label": f"{ws.month}.{ws.day} - {we.month}.{we.day}  ·  pays {paid.month}.{paid.day}", "rows": rows, "totals": totals}
 
-    sub = (f"Verizon — activated $ by activation week, Credico comp grid. Office Tier {tier} "
-           f"({why.split(' — ')[0]}).\nAdd-ons included, weekly bonus not. "
+    sub = (f"Verizon — approved $ by SALE week (paid two Fridays after once approved), Credico comp grid. "
+           f"Office Tier {tier} now ({why.split(' — ')[0]}).\nAdd-ons included, weekly bonus not. "
            "Estimates — Credico's statement is the pay.")
     return [table(*s) for s in spans], sub
 

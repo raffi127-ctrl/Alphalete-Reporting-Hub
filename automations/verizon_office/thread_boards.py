@@ -583,7 +583,10 @@ BOARDS = [
     ("revenue_board", "💰 Revenue Board"),
     ("activation_revenue", "💵 Activation Revenue Overview"),
     ("rep_tiers", "🏅 Rep Tiered Ranking"),
-    ("order_log", "📋 Order Log"),
+    # ("order_log", "📋 Order Log") -- the per-rep xlsx (pay weeks keyed on the
+    # activation date) is replaced by the rep order log PDF, a page per rep on
+    # Credico's pay calendar with Credico Paid, posted by daily.py right after
+    # the Order Log tab refresh (Carlos 2026-12-06: "yes lets do that").
     ("cancels", "🚫 Canceled Orders"),
     ("disconnects", "❎ Disconnected Orders"),
 ]

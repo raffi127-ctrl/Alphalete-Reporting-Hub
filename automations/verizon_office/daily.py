@@ -189,6 +189,23 @@ def main(argv=None) -> int:
             OL.refresh(Path(sv), today=today, prod=ORDER_LOG_PROD)
         except Exception as e:  # noqa: BLE001
             print("⚠ Verizon Order Log tab failed (the thread posted fine): %s" % e)
+        # THE REP ORDER LOG PDF, a page per rep off the tab just refreshed --
+        # Credico's pay weeks (sale week, paid two Fridays after once approved)
+        # and the Credico Paid column -- into the same thread, in place of the
+        # Order Log xlsx that keyed pay weeks on the activation date (Carlos
+        # 2026-12-06: "yes lets do that"). Its failure never undoes the post.
+        try:
+            from automations.verizon_office import rep_order_log as RL
+            from automations.sales_boards import run as SB
+            from automations.shared import slack_metrics_post as S
+            shots, pdf = RL.build(today)
+            client = S._client()
+            ts = SB.open_verizon_metrics_thread(client, office.sales_channel, today)
+            client.files_upload_v2(channel=office.sales_channel, thread_ts=ts, file=str(pdf), filename=pdf.name,
+                                   initial_comment=":clipboard: *Rep Order Logs* — %d reps, a page each — %s" % (len(shots), f"{today:%b} {today.day}"))
+            print("✓ rep order log PDF (%d reps) posted into the thread" % len(shots))
+        except Exception as e:  # noqa: BLE001
+            print("⚠ rep order log PDF skipped (the thread posted fine): %s" % e)
         # (the VERIZON CHURN tab is refreshed + pictured BEFORE the post, above)
     return 0
 
