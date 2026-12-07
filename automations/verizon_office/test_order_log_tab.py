@@ -104,13 +104,16 @@ class MergeTest(unittest.TestCase):
     def setUp(self):
         self.today = dt.date(2026, 11, 13)
         self.lines = T.lines(_file(["CustomerName"], ["JANE DOE"]))
+        # pay follows the APPROVAL date (2026-12-06): 1001 approved, 1002 not yet
+        for l in self.lines:
+            l["Approval Date"] = "11/12/2026" if l["Order #"] == "1001" else ""
 
     def test_first_fill_computes_week_pay_churn(self):
         r = T.merge([], self.lines, today=self.today)
         rows = {(x[C["Order #"]], x[C["Line"]]): x for x in r["rows"]}
         a = rows[("1001", "1")]
         self.assertEqual(a[C["Week Ending"]], "11/14/2026")          # Sun-Sat week of 11/9
-        # activated Wed 11/11 -> week 11/8-11/14, paid Fri 11/20 + 1 week = 11/27
+        # SOLD Mon 11/9 and approved -> sale week 11/8-11/14, paid Fri 11/20 + 1 week = 11/27
         self.assertEqual(a[C["Pay Period"]], "11/8-11/14 • Paid 11/27")
         self.assertEqual(a[C["Churn Bucket"]], "0-30 Day")
         self.assertEqual(rows[("1002", "1")][C["Pay Period"]], "Pending")
@@ -130,6 +133,7 @@ class MergeTest(unittest.TestCase):
         later = dt.date(2026, 12, 5)
         nxt = [dict(l) for l in self.lines if l["Order #"] == "1002"]
         nxt[0]["Line Status"], nxt[0]["Activation Date"] = "Active", "11/13/2026"
+        nxt[0]["Approval Date"] = "11/14/2026"                     # approved -> sold 11/8, paid 11/27
         r = T.merge(first, nxt, today=later, existing_header=list(H))
         rows = {(x[C["Order #"]], x[C["Line"]]): x for x in r["rows"]}
         self.assertIn(("1001", "1"), rows)                         # kept though the feed forgot it

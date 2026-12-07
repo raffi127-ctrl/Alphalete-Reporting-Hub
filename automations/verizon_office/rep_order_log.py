@@ -73,9 +73,14 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "output" / "verizon_office" / "rep_order_log"
 # Approval Date beside Activation Date (Carlos 2026-12-06: "lets add an
 # approval date") -- it is what triggers Credico's pay.
+# Credico Paid: what Credico's own fee report paid on the line (base + kicker)
+# and in which pay week -- the 'VZ Credico Lines' tab, Lucy 1's pull of the
+# ARC Commissions workbooks (Carlos 2026-12-06: "backtrack all of the prior
+# paid sales and see if they line up with the direct deposit that Nico got
+# through Arc"). Blank until Credico pays; the Total row sums it.
 COLUMNS = ("Order Date", "Activation Date", "Approval Date", "Customer Name", "Status", DEVICE_COL, "Plan", "Tier",
-           "Est. Revenue") + PAYOUT_COLS
-MONEY_COLS = ("Est. Revenue",) + PAYOUT_COLS
+           "Est. Revenue", "Credico Paid") + PAYOUT_COLS
+MONEY_COLS = ("Est. Revenue", "Credico Paid") + PAYOUT_COLS
 ACT_DISC = "Activated (Disconnected)"
 PAID_STATUSES = ("Active", ACT_DISC)
 CAL_WEEKS = 5
@@ -172,11 +177,15 @@ def bonus_week(d: dt.date) -> dt.date:
 
 
 def weekly_orders(lines: Sequence[dict]) -> Dict[Tuple[str, dt.date], int]:
-    """{(rep, bonus-week monday): unique orders} -- cancels excluded, the
-    Activation Bonus counts orders that stand."""
+    """{(rep, bonus-week monday): unique orders} -- cancelled orders COUNTED:
+    the Incentive Notice ties the tier to "sales ... Secured/Placed per Agent
+    Code during a given Week", and against Credico's own kicker on 529 paid
+    lines (2026-12-06) Mon-Sun unique orders including cancels matched the
+    paid tier on 73%, excluding them 62%, counting lines 22%. The 40% cancel
+    rate disqualifier is a separate rule."""
     seen: Dict[Tuple[str, dt.date], set] = collections.defaultdict(set)
     for l in lines:
-        if l["sold"] and l["status"] != "Canceled":
+        if l["sold"]:
             seen[(l["rep"], bonus_week(l["sold"]))].add(l["order"])
     return {k: len(v) for k, v in seen.items()}
 
@@ -205,6 +214,58 @@ def price(lines: List[dict], today: dt.date) -> Tuple[int, str]:
 
 def totals(lines: Sequence[dict]) -> Dict[str, float]:
     return {c: sum(float(l.get(c) or 0) for l in lines) for c in MONEY_COLS}
+
+
+def credico_paid() -> Dict[Tuple[str, str], Tuple[float, str, bool]]:
+    """{(order #, last 4 of the line): (paid $ incl. kicker, pay week)} off the
+    'VZ Credico Lines' tab. Empty (and the column blank) if the tab is
+    unreachable -- the picture still ships."""
+    try:
+        from automations.rc_contact_sync.status_probe import CONTROL_SHEET
+        from automations.recruiting_report.fill import open_by_key
+        v = open_by_key(CONTROL_SHEET).worksheet("VZ Credico Lines").get_all_values()
+    except Exception as e:  # noqa: BLE001
+        print("[verizon] rep order log: no Credico Paid column (%s)" % str(e)[:80])
+        return {}
+    h = v[0]
+    out: Dict[Tuple[str, str], Tuple[float, str]] = {}
+    for r in v[1:]:
+        d = dict(zip(h, r))
+        if not d.get("Paid $"):
+            continue
+        amt = float(d["Paid $"] or 0) + float(d.get("Kicker $") or 0)
+        wk = d.get("Paid Week", "")
+        kick = float(d.get("Kicker $") or 0)
+        # the $60 AutoPay kicker rides with the weekly bonus (60 alone, or 60
+        # + 30 / 50 / 75 / 110); the daily file's AP flag missed it on 118 of
+        # 324 such lines (2026-12-06), so the fee report is the AutoPay truth
+        autopay = kick >= 60 and (kick - 60) in (0, 30, 50, 75, 110)
+        out[(d["Order #"], d["Line"][-4:])] = (amt, wk, autopay)
+    return out
+
+
+def mark_paid(lines: List[dict], paid: Dict[Tuple[str, str], Tuple[float, str, bool]]) -> int:
+    """Fill Credico Paid (and Paid Week) on every line Credico has paid, and
+    turn AutoPay on where Credico paid its kicker. -> count. Runs BEFORE
+    price(), so the AutoPay $60 lands in Est. Revenue too."""
+    import re
+    n = 0
+    for l in lines:
+        hit = paid.get((l["order"], re.sub(r"\D", "", l["line"])[-4:]))
+        l["Credico Paid"] = hit[0] if hit else ""
+        l["Paid Week"] = hit[1] if hit else ""
+        if hit and hit[2]:
+            l["autopay"] = True
+        n += bool(hit)
+        # the rep's share rides on the money that actually came in once it
+        # has -- a line Credico paid and that disconnected since included
+        # (Carlos 2026-12-06: the money reached Nico, so the rep's share did;
+        # a chargeback shows up as a negative fee row later and nets Credico
+        # Paid down then). A disconnect Credico never paid stays $0: nothing
+        # came in and nothing is charged back.
+        if hit:
+            l["_paid_payout"] = True
+    return n
 
 
 # ------------------------------------------------------------ pay weeks ----
@@ -342,6 +403,8 @@ def html_for(rep: str, lines: List[dict], today: dt.date, tier: int, why: str,
                 return _html.escape(_plan_cell(ln))
             if c == "Approval Date":
                 return _fmt_cell("Activation Date", ln.get(c))     # same m/d shape
+            if c == "Credico Paid":
+                return _fmt_cell("Est. Revenue", ln.get(c)) if ln.get(c) != "" else ""
             return _fmt_cell(c, ln.get(c))
         return "<tr>" + "".join('<td style="background:#%s;color:#%s">%s</td>' % (bg, fg, cell(c)) for c in COLUMNS) + "</tr>"
 
@@ -386,9 +449,14 @@ def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None
     lines = lines_of(rows if rows is not None else tab_rows())
     if not lines:
         raise RuntimeError("the '%s' tab has no lines" % OL.TAB)
+    n_paid = mark_paid(lines, credico_paid())
     tier, why = price(lines, today)
+    for l in lines:                        # the rep's share of what came in
+        if l.get("_paid_payout"):
+            for pct, col in zip(PAYOUT_PCTS, PAYOUT_COLS):
+                l[col] = float(l["Credico Paid"]) * pct / 100.0
     orders = weekly_orders(lines)
-    log("[verizon] rep order log: %d line(s), office %s" % (len(lines), why))
+    log("[verizon] rep order log: %d line(s), office %s; Credico has paid %d of them" % (len(lines), why, n_paid))
     per: Dict[str, List[dict]] = collections.defaultdict(list)
     for l in lines:
         per[l["rep"]].append(l)
@@ -406,7 +474,7 @@ def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None
     for rep, png in shots.items():
         im = Image.open(png).convert("RGB")
         sp = png.with_name(png.stem + " pdf.jpg")
-        im.resize((im.width * 2 // 5, im.height * 2 // 5), Image.LANCZOS).save(sp, quality=78)
+        im.resize((im.width // 3, im.height // 3), Image.LANCZOS).save(sp, quality=74)
         small[rep] = sp
     pages = [("Verizon Order Log — %s" % rep, "", [small[rep]]) for rep in sorted(shots)]
     pdf = PDF.build(pages, OUT_DIR / ("Verizon Rep Order Logs %s.pdf" % today.strftime("%m-%d-%Y")))

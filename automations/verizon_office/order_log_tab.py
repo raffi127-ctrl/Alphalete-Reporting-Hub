@@ -183,19 +183,30 @@ def line_status(code: str, current: str, activated: Optional[dt.date]) -> str:
 PENDING = "Pending"
 
 
-def pay_period_for(status, activation: Optional[dt.date], prior: str = "") -> str:
-    """Cancelled / Disconnected by status, else the Sun-Sat activation week and
-    its pay Friday -- Verizon pays two weeks behind, one week later than the
-    house Friday-after (thread_boards.order_log, Carlos 2026-11-07) -- else the
-    week the tab already showed, else Pending."""
+def pay_period_for(status, order: Optional[dt.date], prior: str = "",
+                   approved: Optional[dt.date] = None) -> str:
+    """Cancelled / Disconnected by status, else -- once the line shows an
+    APPROVAL date -- the Sun-Sat week the line was SOLD and its pay Friday two
+    weeks after that Saturday, else the week the tab already showed, else
+    Pending.
+
+    BY THE SALE WEEK, NOT THE ACTIVATION WEEK (Carlos 2026-12-06: "switch it
+    to what it's supposed to be"): Credico's Churn Schedule pairs each Signed
+    week with a pay week two weeks later, and its fee records agreed -- 244
+    of 268 paid lines on the 'VZ Credico Lines' tab were paid exactly two
+    sale weeks later, the rest 3-5 weeks later because they approved late;
+    only 28 were paid the week they were approved. Compensation "is triggered
+    upon ... order showing approval date in the Daily Sales Verification"
+    (Berna Henci, Credico, 2026-09-30), so a line activated but not yet
+    approved stays Pending. Keyed on the activation week until 2026-12-06."""
     from automations.shared.pay_period import week_bounds
     s = _norm(status)
     if s == "disconnected":
         return "Disconnected"
     if s in ("cancelled", "canceled"):
         return "Cancelled"
-    if activation:
-        a, b, paid = week_bounds(activation)
+    if order and approved:
+        a, b, paid = week_bounds(order)
         paid = paid + dt.timedelta(days=7)
         return "%d/%d-%d/%d • Paid %d/%d" % (a.month, a.day, b.month, b.day, paid.month, paid.day)
     if "Paid " in str(prior or ""):
@@ -403,14 +414,15 @@ def merge(existing: Sequence[Sequence[str]], fresh_lines: Sequence[Dict[str, str
             aged += 1
             continue
         extra = (enrich or {}).get(_norm(row[_COL["Order #"]])) or {}
-        for c in ("Address", "Zip", "Phone #"):
+        for c in ("Address", "Zip", "Phone #", "AutoPay"):
             v = str(extra.get(c) or "").strip()
             if v and not str(row[_COL[c]]).strip():
                 row[_COL[c]] = v
                 enriched += 1
         act = _d(row[_COL["Activation Date"]])
-        row[_COL["Pay Period"]] = pay_period_for(row[_COL["Line Status"]], act,
-                                                 prior=row[_COL["Pay Period"]])
+        row[_COL["Pay Period"]] = pay_period_for(row[_COL["Line Status"]], od,
+                                                 prior=row[_COL["Pay Period"]],
+                                                 approved=_d(row[_COL["Approval Date"]]))
         row[_COL["Churn Bucket"]] = _bucket(act, today)
         kept.append(row)
     kept.sort(key=lambda r: (-(_d(r[_COL["Order Date"]]) or dt.date.min).toordinal(),
@@ -508,6 +520,34 @@ def sold_houses(office_key: str = "nicolas", *, log=print) -> Dict[str, Dict[str
         return {}
 
 
+def credico_autopay(*, log=print) -> Dict[str, Dict[str, str]]:
+    """{Order #: {'AutoPay': 'Yes'}} for every order whose paid lines ALL
+    carry Credico's $60 AutoPay kicker on the 'VZ Credico Lines' tab (Lucy
+    1's pull of the ARC fee reports). The daily file's AP_Comp_Ind missed
+    AutoPay on 118 of 324 lines Credico paid it on (2026-12-06; Carlos: "why
+    would we show that there's no autopay, but there was autopay?") and never
+    caught up on later days, so the fee report fills the blank. {} on any
+    failure -- never costs the tab."""
+    try:
+        from automations.rc_contact_sync.status_probe import CONTROL_SHEET
+        from automations.recruiting_report.fill import open_by_key
+        v = open_by_key(CONTROL_SHEET).worksheet("VZ Credico Lines").get_all_values()
+    except Exception as e:  # noqa: BLE001
+        log("[verizon] Credico AutoPay fill skipped: %s: %s" % (type(e).__name__, str(e)[:120]))
+        return {}
+    h = v[0]
+    flags: Dict[str, list] = {}
+    for r in v[1:]:
+        d = dict(zip(h, r))
+        if not d.get("Paid $"):
+            continue
+        kick = float(d.get("Kicker $") or 0)
+        flags.setdefault(_norm(d["Order #"]), []).append(kick >= 60 and (kick - 60) in (0, 30, 50, 75, 110))
+    out = {o: {"AutoPay": "Yes"} for o, fl in flags.items() if fl and all(fl)}
+    log("[verizon] AutoPay off Credico's fee report: %d order(s) paid the $60 kicker on every line" % len(out))
+    return out
+
+
 def push(fresh_lines: Sequence[Dict[str, str]], *, today: Optional[dt.date] = None,
          sheet_id: str = SANDBOX_SHEET_ID, log=print,
          enrich: Optional[Dict[str, Dict[str, str]]] = None) -> Dict[str, object]:
@@ -572,7 +612,15 @@ def refresh(sv_path: Path, *, today: Optional[dt.date] = None, prod: bool = Fals
     """One call for daily.py: parse + merge + write. Raises on a changed file."""
     return push(lines(Path(sv_path)), today=today,
                 sheet_id=PROD_SHEET_ID if prod else SANDBOX_SHEET_ID, log=log,
-                enrich=sold_houses(log=log))
+                enrich=_merge_enrich(sold_houses(log=log), credico_autopay(log=log)))
+
+
+def _merge_enrich(*parts: Dict[str, Dict[str, str]]) -> Dict[str, Dict[str, str]]:
+    out: Dict[str, Dict[str, str]] = {}
+    for part in parts:
+        for k, cols in part.items():
+            out.setdefault(_norm(k), {}).update(cols)
+    return out
 
 
 # ------------------------------------------------------------------ cli ----
