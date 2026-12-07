@@ -29,6 +29,8 @@ class Names(unittest.TestCase):
         self.assertEqual(r.find("Turnage, Jay")["pk"], "103")       # only an inactive one: still him
         self.assertIsNone(r.find("Jordan Garcia"))                  # two live people: don't guess
         self.assertIsNone(r.find("Nobody Here"))
+        two_lists = S.Roster([dict(ROSTER[0]), dict(ROSTER[0], roster="lead")])
+        self.assertEqual(two_lists.find("Dale, Aric")["pk"], "101")   # same person on two lists
         self.assertEqual(r.find("Dale, Aric")["pk"], r.find("Aric, Dale")["pk"])   # OpenDoor's swapped names
 
 

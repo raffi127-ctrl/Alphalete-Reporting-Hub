@@ -94,7 +94,7 @@ class Roster:
         if not cands:
             return None
         live = [r for r in cands if r.get("roster") != "inactive"]
-        pool = live or cands
+        pool = list({r["pk"]: r for r in (live or cands)}.values())   # one person on two lists = one
         return pool[0] if len(pool) == 1 else None      # two live people with one name: don't guess
 
     def find(self, name: str) -> Optional[dict]:
@@ -269,7 +269,13 @@ def block_for(data: dict, roster_rows: List[dict], client=None) -> Dict:
         client = _client()
     knock_rows = load_knock_rows(client)
     lines, saved = load_order_lines(client)
-    return build(Roster(roster_rows), knock_rows, lines,
+    # Reps OwnerVille already retired are not on its live list, but this data.json still has them
+    # (with their id) when they knocked or sold for AT&T: Wilcher, Brogdon, Lemsy Vazquez (12/07).
+    seen = {str(r.get("pk")) for r in roster_rows}
+    extra = [{"pk": str(pk), "name": p.get("name", ""), "email": p.get("email", ""), "start": p.get("start", ""),
+              "retired": p.get("term", ""), "roster": "inactive" if p.get("term") else "active"}
+             for pk, p in (data.get("people") or {}).items() if str(pk) not in seen and isinstance(p, dict)]
+    return build(Roster(list(roster_rows) + extra), knock_rows, lines,
                  knock_from=data.get("knockFrom") or "0000", sales_from=data.get("salesFrom") or "0000",
                  sales_saved=saved)
 
