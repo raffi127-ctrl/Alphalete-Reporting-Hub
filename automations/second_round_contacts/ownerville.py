@@ -60,6 +60,87 @@ def _probes(name: str) -> list:
     return out
 
 
+def _visible_selects(page) -> list:
+    """[(locator, selected text, [option texts])] for every visible select."""
+    out = []
+    sels = page.locator("select:visible")
+    for i in range(sels.count()):
+        s = sels.nth(i)
+        try:
+            opts = [o.strip() for o in s.locator("option").all_inner_texts()]
+            cur = s.evaluate("e => e.selectedIndex >= 0 ? e.options[e.selectedIndex].text : ''")
+        except Exception:  # noqa: BLE001
+            continue
+        out.append((s, (cur or "").strip(), opts))
+    return out
+
+
+def _owner_switch(page):
+    from automations.headshots.ov_upload import _OWNER_OPTION
+    for s, cur, opts in _visible_selects(page):
+        if opts and sum(1 for o in opts if _OWNER_OPTION.search(o)) * 2 > len(opts):
+            return s, cur, opts
+    return None, "", []
+
+
+def probe(names_by_owner: Dict[str, list], log=print) -> None:
+    """READ-ONLY (Eve 2026-12-07): which OwnerVille owner + campaign holds the
+    people an office DID start. The 2nd-round audit looks everyone up on
+    RES-AT&T in whatever owner the session lands on, and for Omar, Vincent and
+    Hasan it found none of their own starters there. For each owner: switch
+    the owner switcher to them, then search their starters on every campaign.
+    The switcher is put back where it was at the end."""
+    from automations.digi_docs import ownerville as ov
+    from automations.headshots.ov_upload import _campaign_select, _show_all, _wait_loaded
+    with ov.session(headless=True, verbose=False) as page:
+        _open_progress(page, "RES-AT&T")
+        for s, cur, opts in _visible_selects(page):
+            log("select: now %r, %d options" % (cur, len(opts)))
+        sw, start, owners = _owner_switch(page)
+        log("owner switcher: %s" % ("now %r" % start if sw else "NOT on this page"))
+        campaigns = [o for o in _campaign_select(page).locator("option").all_inner_texts() if o.strip()]
+        log("campaigns: %s" % " | ".join(c.strip() for c in campaigns))
+        try:
+            for owner, names in names_by_owner.items():
+                last = owner.split()[-1].lower()
+                hits = [o for o in owners if last in o.lower()]
+                log("== %s: switcher options %s" % (owner, hits or "NONE"))
+                targets = [None] + hits[:2]          # as-is first, then their own
+                for tgt in targets:
+                    if tgt:
+                        sw2, _, _ = _owner_switch(page)
+                        sw2.select_option(label=tgt)
+                        _wait_loaded(page)
+                    for camp in campaigns:
+                        camp = camp.strip()
+                        try:
+                            _campaign_select(page).select_option(label=camp)
+                            _wait_loaded(page)
+                            _show_all(page)
+                        except Exception as e:  # noqa: BLE001
+                            log("   [%s / %s] campaign switch failed (%s)" % (tgt or "as-is", camp, type(e).__name__))
+                            continue
+                        found = []
+                        for n in names:
+                            try:
+                                p = progress_for(page, n)
+                            except Exception as e:  # noqa: BLE001
+                                p = "ERR %s" % type(e).__name__
+                            if p is not None:
+                                found.append("%s=%s" % (n, p))
+                        log("   [%s / %s] %d of %d found %s"
+                            % (tgt or "as-is", camp, len(found), len(names), found))
+        finally:
+            if sw and start:
+                try:
+                    sw3, _, _ = _owner_switch(page)
+                    sw3.select_option(label=start)
+                    _wait_loaded(page)
+                    log("owner switcher put back to %r" % start)
+                except Exception as e:  # noqa: BLE001
+                    log("COULD NOT put the owner switcher back to %r (%s)" % (start, type(e).__name__))
+
+
 def progress_for(page, name: str) -> Optional[int]:
     """The Progress % on the (single) row carrying this whole name, or None
     when the row is missing, ambiguous, or has no percentage."""

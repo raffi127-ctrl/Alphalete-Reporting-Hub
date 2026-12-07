@@ -1190,7 +1190,18 @@ def main(argv=None) -> int:
                          "on the account. Dry by default; --write puts them "
                          "back to tracked so the next audit decides them "
                          "again. It never deletes a contact itself.")
+    ap.add_argument("--probe-ov", action="append", default=[], metavar="OWNER:NAME,NAME",
+                    help="READ-ONLY: which OwnerVille owner/campaign holds these starters; "
+                         "changes nothing, exits after")
     args = ap.parse_args(argv)
+    if args.probe_ov:
+        from automations.second_round_contacts import ownerville as OVP
+        want = {}
+        for spec in args.probe_ov:
+            owner, _, names = spec.partition(":")
+            want[owner.strip()] = [n.strip() for n in names.split(",") if n.strip()]
+        OVP.probe(want, log=_log)
+        return 0
     # The evening rule is a REMOVAL rule, and removals only happen on the audit
     # side. Passing --evening on an adds run used to be silently ignored, which
     # reads as "the 7pm cleanup ran and found nothing" -- so it implies --audit
