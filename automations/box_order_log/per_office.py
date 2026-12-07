@@ -176,16 +176,61 @@ def _shared_team_file() -> Path:
         dt.date.today().isoformat())
 
 
-def _ensure_team_export(from_file: str, verbose: bool) -> Path:
+def _stale_offices(path: Path, owner_offices, today=None) -> List[str]:
+    """The enrolled offices whose rows in `path` the send gate would block today.
+
+    An empty list means the file is fresh enough to reuse."""
+    from automations.box_order_log import clean, window as window_mod
+    try:
+        rows = clean.read_rows(path)
+    except Exception as exc:                         # noqa: BLE001
+        return ["(file unreadable: {})".format(exc)]
+    stale = []
+    for oo in owner_offices:
+        if not oo:
+            continue
+        try:
+            mine = clean.filter_to_owner(rows, oo)
+        except KeyError:
+            return ["(no Owner & Office column)"]
+        dates = [d for d in (clean._parse_date(r.get("Sale Date", ""))
+                             for r in mine) if d]
+        if window_mod.should_block_send(max(dates) if dates else None, today):
+            stale.append(oo)
+    return stale
+
+
+def _ensure_team_export(from_file: str, verbose: bool,
+                        owner_offices=()) -> Path:
     """Return a team export path, reusing today's shared file if it's already been
-    pulled (by run_owner or an earlier per-office pass) — one pull serves all."""
+    pulled (by run_owner or an earlier per-office pass) — one pull serves all.
+
+    A STALE shared file is pulled again, not reused (2026-12-07). The 7:00
+    --require-fresh pass pulls before the Box extract has landed, defers, and
+    leaves that early file behind. The 8:30 pass then reused it, and so did
+    every re-run that day: Ryan's thread held all day on a 12/03 pull while
+    Tableau already had 12/05. If any enrolled office would be blocked by the
+    send gate, pull once more. If that pull fails, keep the old file."""
     if from_file:
         return Path(from_file)
     shared = _shared_team_file()
     if shared.exists():
-        if verbose:
-            print("[box] reusing today's shared team export {} (no pull)".format(
-                shared.name))
+        stale = _stale_offices(shared, owner_offices) if owner_offices else []
+        if not stale:
+            if verbose:
+                print("[box] reusing today's shared team export {} (no pull)".format(
+                    shared.name))
+            return shared
+        print("[box] today's shared team export is stale for {} — pulling "
+              "again".format(", ".join(stale)), flush=True)
+        fresh = shared.with_name(shared.stem + ".repull.csv")
+        try:
+            boxrun._pull(fresh, verbose=verbose, view_url=TEAM_VIEW_URL,
+                         crosstab_sheet=TEAM_CROSSTAB_SHEET, all_owners=True)
+            os.replace(str(fresh), str(shared))
+        except Exception as exc:                     # noqa: BLE001
+            print("[box] re-pull failed ({}); keeping the earlier file".format(exc),
+                  file=sys.stderr, flush=True)
         return shared
     boxrun._pull(shared, verbose=verbose, view_url=TEAM_VIEW_URL,
                  crosstab_sheet=TEAM_CROSSTAB_SHEET, all_owners=True)
@@ -202,7 +247,8 @@ def run_all(*, post: bool = False, weeks: int = 6, from_file: str = "",
 
     # ONE pull serves every office (reuses the shared box_order_log_all_<date>.csv).
     try:
-        src = _ensure_team_export(from_file, verbose)
+        src = _ensure_team_export(from_file, verbose,
+                                  owner_offices=[o["owner_office"] for o in offs])
     except Exception as exc:                         # noqa: BLE001
         print("[box per-office] team pull failed: {}".format(exc), file=sys.stderr)
         return 1
