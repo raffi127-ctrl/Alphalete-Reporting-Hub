@@ -33,6 +33,20 @@ def test_a_row_the_form_cannot_take_is_named_not_guessed():
     assert A.problem(_p(start_date="2026-12-06"), TODAY) is None                     # today itself is allowed
 
 
+def test_a_row_with_no_start_date_is_a_second_round_only():
+    assert A.problem(_p(start_date="", start_time=""), TODAY) is None
+    assert "YYYY-MM-DD" in A.problem(_p(start_date="", start_time="8:00 AM"), TODAY)   # half a start is a mistake
+    assert "job board" in A.problem(_p(start_date="", start_time="", job_board=""), TODAY)
+
+
+def test_the_tab_carries_done_by_and_the_calendar_day():
+    row = ["N 12/07 #1", "Ann", "Lee", "2145550101", "a@example.com", "Indeed", "", "", "2nd only", "show2", "", "",
+           "Nicolas Murrugarra", "", "2026-12-07"]
+    p = A.clean_people([row, row[:8]])
+    assert (p[0]["leader"], p[0]["leader_status"], p[0]["calendar_day"], p[0]["status"]) == ("Nicolas Murrugarra", "", "2026-12-07", "2nd only")
+    assert (p[1]["leader"], p[1]["calendar_day"]) == ("", "")              # the first batch's rows have neither
+
+
 SMS_EMPTY = "".join("Type %d:\nSMS for it\nNone Created\tCreate New\nSENDS BY DEFAULT\nNothing is sent for this type: no template is activated.\n" % i
                     for i in range(37))
 EMAIL_EMPTY = "".join("Type %d\nEmail for it\nFound : 0\nMultiples?: Yes\nCreate New\n" % i for i in range(36))

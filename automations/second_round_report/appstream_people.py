@@ -95,7 +95,9 @@ def _session(log=print):
         yield app
 
 
-def pull(lo: dt.date, hi: dt.date, office: str = "11580", log=print) -> List[List[str]]:
+def pull(lo: dt.date, hi: dt.date, office: str = "11580", log=print, labels_for=None) -> List[List[str]]:
+    """Every listed person behind the report's cells for lo..hi. `labels_for(day)`
+    narrows which rows are opened for a day (default: all of LABELS)."""
     from automations.linkedin_2nd_round_contacts.run import _READ_TABLE, _count
     days = [lo + dt.timedelta(days=i) for i in range((hi - lo).days + 1)]
     stamp = dt.datetime.now().isoformat(timespec="seconds")
@@ -119,7 +121,8 @@ def pull(lo: dt.date, hi: dt.date, office: str = "11580", log=print) -> List[Lis
             if not here:
                 raise RuntimeError("the report week opened for %s doesn't show it (on screen: %s)"
                                    % (d0, sorted(on_screen)[:8]))
-            hrefs = [(d, lbl, app.detail_href(lbl, _hdr(d))) for d in here for lbl in LABELS]
+            hrefs = [(d, lbl, app.detail_href(lbl, _hdr(d))) for d in here
+                     for lbl in (labels_for(d) if labels_for else LABELS)]
             for d, lbl, h in hrefs:
                 n = _count(h) if h else 0
                 if not n:

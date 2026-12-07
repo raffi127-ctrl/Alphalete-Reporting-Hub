@@ -50,6 +50,11 @@ TAB = "AS Calendar Adds"
 LOG_TAB = "AS Calendar Add Log"
 HEADER = ["Key", "First", "Last", "Phone", "Email", "Job Board", "Start Date", "Start Time",
           "Status", "Step", "Detail", "Updated"]
+#: the tab's columns past the status block: M / N are the Done By pair, O the day the
+#: person's rows sit on Nicolas's calendar (blank = 2026-12-06, the first batch)
+EXTRA = ["Done By", "Done By Status", "Calendar Day"]
+DAY_HEADER = "Calendar Day"
+LEGACY_DAY = "2026-12-06"
 OFFICE = "23536"
 STEPS = ["enter", "show1", "sched2", "show2", "bob"]
 #: half-hour slots the entry form offers for a first interview; person n takes slot n,
@@ -99,13 +104,19 @@ class AddStop(Exception):
     """This person cannot go further as asked; the run ends here."""
 
 
+class NoLeader(AddStop):
+    """The Done By list has no such name: nothing was touched, the next row may go on."""
+
+
 def clean_people(rows: List[List[str]]) -> List[Dict[str, str]]:
     """Tab rows -> people, each with the row number it sits on. A row missing
     what the form needs is marked rather than guessed at."""
     out = []
     for n, r in enumerate(rows, start=2):
-        r = [str(x).strip() for x in (list(r) + [""] * len(HEADER))[:len(HEADER)]]
+        full = [str(x).strip() for x in (list(r) + [""] * (len(HEADER) + len(EXTRA)))[:len(HEADER) + len(EXTRA)]]
+        r = full[:len(HEADER)]
         p = dict(zip([h.lower().replace(" ", "_") for h in HEADER], r))
+        p["leader"], p["leader_status"], p["calendar_day"] = full[len(HEADER):]
         p["rownum"] = n
         p["phone"] = re.sub(r"\D", "", p["phone"])[-10:]
         if not any(r[:8]):
@@ -120,6 +131,8 @@ def problem(p: Dict[str, str], today: dt.date) -> Optional[str]:
         return "no first or last name"
     if len(p["phone"]) != 10:
         return "phone is not ten digits"
+    if not p["start_date"] and not p["start_time"]:
+        return None if p["job_board"] else "no job board"      # second round only: no start date yet
     try:
         d = dt.date.fromisoformat(p["start_date"])
     except ValueError:
@@ -189,8 +202,10 @@ def _stage(page, p) -> Dict:
     return page.evaluate(_STAGE_JS, {"first": p["first"], "last": p["last"], "phone": p["phone"]})
 
 
-def _open_calendar(page, token: str) -> None:
-    page.goto("%s?rqst=%s&p=102" % (BASE, token), wait_until="domcontentloaded")
+def _open_calendar(page, token: str, day: Optional[dt.date] = None) -> None:
+    """Today's calendar, or `day`'s (the calendar's own cd=MM-DD-YYYY)."""
+    page.goto("%s?rqst=%s&p=102%s" % (BASE, token, "&cd=%s" % day.strftime("%m-%d-%Y") if day else ""),
+              wait_until="domcontentloaded")
     # LOADED = each calendar holds its table or its "No ... found" box. Text alone is not enough:
     # 12/6, person 12 of 14 was read while the first calendar still showed its placeholder, looked
     # absent, and only the never-enter-twice guard kept them from being entered again.
@@ -361,7 +376,7 @@ def do_doneby(page, p: Dict, leader: str, which: str = "2") -> str:
         raise AddStop("the row has no Done By list (is Leader In Calendar on?)")
     val = pick_leader(d.get("options") or [], leader)
     if val is None:
-        raise AddStop("the Done By list does not offer exactly one %r (it offers %d name(s))"
+        raise NoLeader("the Done By list does not offer exactly one %r (it offers %d name(s))"
                       % (leader, max(0, len(d.get("options") or []) - 1)))
     if str(d.get("value")) == str(val):
         return "Done By already %s" % d.get("current")
@@ -385,14 +400,12 @@ def run_doneby(day: str, limit: Optional[int] = None, log=print) -> None:
     from automations.second_round_report import calendar_probe as CP
     d = dt.date.fromisoformat(day)
     ws = open_by_key(CONTROL_SHEET).worksheet(TAB)
-    vals = _retry(lambda: ws.get("A1:N400"))
+    vals = _retry(lambda: ws.get("A1:O400"))
     if not vals or [h.strip() for h in vals[0][:8]] != HEADER[:8]:
         raise RuntimeError("the '%s' tab does not start with %s" % (TAB, HEADER[:8]))
     people = clean_people(vals[1:])
-    for p, r in zip(people, [x for x in vals[1:] if any(str(c).strip() for c in (list(x) + [""] * 8)[:8])]):
-        r = list(r) + [""] * 14
-        p["leader"], p["leader_status"] = str(r[12]).strip(), str(r[13]).strip()
-    todo = [p for p in people if p["leader"] and p["leader_status"].lower() in ("", "retry")]
+    todo = [p for p in people if p["leader"] and p["leader_status"].lower() in ("", "retry")
+            and (p["calendar_day"] or LEGACY_DAY) == d.isoformat() and p["status"].lower() in ("done", "2nd only")]
     log("[doneby] %d row(s) on the tab, %d to fill for %s" % (len(people), len(todo), d))
     sink = Sink(log)
     cur = {"step": "start"}
@@ -443,6 +456,8 @@ def run_doneby(day: str, limit: Optional[int] = None, log=print) -> None:
                         raise AddStop("the calendar is not office %s" % OFFICE)
                     mark(p, do_doneby(page, p, p["leader"], "2"))
                     done += 1
+                except NoLeader as e:   # nothing was touched: say so on the row and go on
+                    mark(p, "no pick: %s" % str(e)[:220])
                 except Exception as e:  # noqa: BLE001 -- the first row that stops ends the run
                     mark(p, "stopped: %s: %s" % (type(e).__name__, str(e)[:220]))
                     sink.add(cur["step"], "STOP", "%s: %s" % (type(e).__name__, str(e)[:600]))
@@ -462,7 +477,7 @@ def run(limit: Optional[int] = None, log=print) -> None:
     if OFFICE not in W.ALLOWED_OFFICES:
         raise RuntimeError("office %s is not one the walk may act in" % OFFICE)
     ws = open_by_key(CONTROL_SHEET).worksheet(TAB)
-    vals = _retry(lambda: ws.get("A1:L400"))
+    vals = _retry(lambda: ws.get("A1:O400"))
     if not vals or [h.strip() for h in vals[0][:8]] != HEADER[:8]:
         raise RuntimeError("the '%s' tab does not start with %s" % (TAB, HEADER[:8]))
     people = clean_people(vals[1:])
@@ -552,18 +567,30 @@ def run(limit: Optional[int] = None, log=print) -> None:
                     break
                 cur["step"] = "row %s %s" % (p["rownum"], p["key"])
                 bad = problem(p, today)
+                # the day this person's rows sit on: today for someone new, the day they were entered
+                # for someone a later run comes back to (a start date set after the second round)
+                entered = bool(p.get("step"))
+                try:
+                    cal_day = dt.date.fromisoformat(p["calendar_day"]) if p["calendar_day"] else (
+                        dt.date.fromisoformat(LEGACY_DAY) if entered else today)
+                except ValueError:
+                    bad = bad or "calendar day is not YYYY-MM-DD"
+                    cal_day = today
+                if not bad and not entered and cal_day != today:
+                    bad = "meant for %s and never entered; the site enters people today only" % cal_day
                 if bad:
                     mark(p, "skipped", "", bad)
                     continue
+                on_day = None if cal_day == today else cal_day
                 slot1 = SLOTS[(p["rownum"] - 2) % (len(SLOTS) - 1)]
                 slot2 = SLOTS[(p["rownum"] - 2) % (len(SLOTS) - 1) + 1]
                 notes = []
                 # ONE entry a person, ever: if they were entered (this run, or an earlier one that got
                 # as far as writing a step) and the calendar does not show them, stop -- never enter twice
-                entered = bool(p.get("step"))
+                second_only = False
                 try:
                     for _ in range(len(STEPS) + 1):
-                        _open_calendar(page, app.token)
+                        _open_calendar(page, app.token, on_day)
                         if _office(page) != OFFICE:
                             raise AddStop("the calendar is not office %s" % OFFICE)
                         st = _stage(page, p)
@@ -572,6 +599,9 @@ def run(limit: Optional[int] = None, log=print) -> None:
                                           % (st["first"].get("n"), st["second"].get("n")))
                         step = next_step(st)
                         if step == "done":
+                            break
+                        if step == "bob" and not p["start_date"]:
+                            second_only = True         # no start date yet: the second round showed, and that is all
                             break
                         cur["step"] = "row %s %s: %s" % (p["rownum"], p["key"], step)
                         if step == "enter":
@@ -590,7 +620,11 @@ def run(limit: Optional[int] = None, log=print) -> None:
                         mark(p, "in progress", step, "; ".join(notes))
                     else:
                         raise AddStop("still not brought on board after every step")
-                    _open_calendar(page, app.token)
+                    if second_only:
+                        mark(p, "2nd only", "show2", "; ".join(notes) or "second round showed already")
+                        done += 1
+                        continue
+                    _open_calendar(page, app.token, on_day)
                     act = _stage(page, p)["second"].get("action") or ""
                     if "Brought on Board (" not in act:
                         raise AddStop("the calendar does not read Brought on Board for this person (%r)" % act)
@@ -616,4 +650,4 @@ def run(limit: Optional[int] = None, log=print) -> None:
             CP.write_tab(sink.rows, log=log, tab=LOG_TAB)
         except Exception as e:  # noqa: BLE001 -- the status column already tells the story
             log("[add] could not write the log tab: %s" % str(e)[:200])
-    log("[add] done: %d person(s) brought on board this run" % done)
+    log("[add] done: %d person(s) finished this run" % done)

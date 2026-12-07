@@ -813,6 +813,13 @@ def main(argv=None) -> int:
     ap.add_argument("--calendar-doneby", metavar="YYYY-MM-DD",
                     help="fill Done By on that day's second-interview rows in office 23536 from the "
                          "'AS Calendar Adds' tab's Done By column (--add-limit applies)")
+    ap.add_argument("--verizon-nightly", action="store_true",
+                    help="the evening pass: the Verizon team's second rounds of the day in office 11580, planned "
+                         "for Nicolas's calendar -> the control sheet's 'AS Nightly Plan' tab. Plan only "
+                         "unless --nightly-live")
+    ap.add_argument("--nightly-day", help="--verizon-nightly: the day (YYYY-MM-DD, default today)")
+    ap.add_argument("--nightly-live", action="store_true",
+                    help="--verizon-nightly: also ENTER the planned people in office 23536 (calendar_add)")
     a = ap.parse_args(argv)
     if a.only_on and dt.date.today().isoformat() != a.only_on:
         _log("--only-on %s: today is %s -- nothing to do" % (a.only_on, dt.date.today()))
@@ -838,6 +845,12 @@ def main(argv=None) -> int:
         # the retry timer after a good send: don't walk AppStream again for nothing
         _log("text %s already sent to %s -- nothing to do" % (text_key, ", ".join(chains)))
         return 0
+    if a.verizon_nightly:
+        from automations.second_round_report import verizon_nightly as VN
+        night = dt.date.fromisoformat(a.nightly_day) if a.nightly_day else dt.date.today()
+        if a.nightly_live and night != dt.date.today():
+            ap.error("--nightly-live enters people today only; drop --nightly-day")
+        return VN.run(night, live=a.nightly_live, log=_log)
     if a.calendar_doneby:
         from automations.second_round_report import calendar_add as CA
         CA.run_doneby(a.calendar_doneby, a.add_limit, log=_log)

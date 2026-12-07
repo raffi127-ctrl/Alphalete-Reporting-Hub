@@ -8,6 +8,7 @@
 | `--calendar-probe --probe-office N --probe-goto "p=102;p=345"` | `calendar_probe.py` | READ-ONLY. Maps an office's pages: links, fields, buttons, page functions. Never clicks or submits | AS Calendar Probe |
 | `--calendar-walk "step ;; step"` | `calendar_walk.py` | Scripted steps in office 23536 only, every request logged. Built for the dummy applicant; also used to read pages that load in pieces | AS Calendar Walk |
 | `--calendar-add [--add-limit N]` | `calendar_add.py` | Puts the people on the 'AS Calendar Adds' tab on office 23536's calendar: second round today, then brought on board with their start date | AS Calendar Adds (status), AS Calendar Add Log |
+| `--verizon-nightly [--nightly-day D] [--nightly-live]` | `verizon_nightly.py` | The evening pass. Reads the day's second rounds in office 11580 and plans the Verizon team's for office 23536. PLAN ONLY unless `--nightly-live`, which hands the plan to `--calendar-add` and `--calendar-doneby` | AS Nightly Plan (and AS Calendar Adds when live) |
 | `--calendar-doneby YYYY-MM-DD` | `calendar_add.py` | Fills Done By on that day's second-interview rows in office 23536 from the tab's "Done By" column: the one option whose text is that name, never a near miss | AS Calendar Adds (column N), AS Calendar Add Log |
 
 ## Why the calendar tools exist (Carlos, 2026-12-06)
@@ -23,6 +24,19 @@ Nicolas Murrugarra has his own ApplicantStream office (23536, High Value Acquisi
 - Done By only offers people whose Role is Leader on the office's brought-on-board list (Active list, "Edit Bring on Board Applicant"; the form will not save without a phone). The "+ Add leader" option eStream announced on 2026-12-04 is not on this classic calendar.
 - Since 2026-12-06 office 23536 has First Day of Sales, Leader In Calendar and Show Offer Position on and Central time, matching office 11580: the calendar has five sections and the day-one people sit under First Day of Training.
 - Office setting "Enable Fast Track Application" (off) would add a one-step button to the entry page. Not tried: it is a settings change.
+
+## The evening pass (Carlos, 2026-12-06: "every single day at 8 pm ... look at the interviews that were conducted for Verizon and add them in for the day")
+
+`--verizon-nightly` decides who goes on Nicolas's calendar each night:
+
+- **Tonight:** a second round that showed today in office 11580 whose Done By is on the Verizon Sales Board. The "Second Interviews Showed Up" list has no Done By, so it is joined to "Total Second Interviews" on email, then phone, then name.
+- **Late:** a second round of the last 7 days that the Daily Update gives to Verizon and that is not on the 'AS Calendar Adds' tab. This is how the ones marked under Carlos in ApplicantStream arrive, a day behind and dated the night they are entered.
+- A second round under Carlos, or under nobody, waits for the Daily Update. One under an AT&T name is skipped.
+- A start date (ApplicantStream's "Total New Starts Scheduled", else the Daily Update's orientation date) means the person is also brought on board. Without one the tab row ends as `2nd only`; on the night a start date appears the pass writes it on the row, sets Status to `retry`, and `--calendar-add` opens the calendar day in column O and brings them on board there.
+- Nothing before `FIRST_NIGHT` is ever back-filled. Nobody already on the tab is entered again.
+- Done By names differ between the two offices. The control sheet's 'AS Leaders' tab maps them (A: the name in office 11580 or the Daily Update, B: the name in 23536's Done By list); a name with no row is used as given, and a name the list does not offer is noted on the row and skipped, not guessed.
+
+The tab gained column O "Calendar Day" for this; a blank one means 2026-12-06, the first batch.
 
 ## The rule that matters
 
