@@ -24,11 +24,15 @@ neat and polished, centred in the frame.
    than the background behind it, or camera off / profile picture only.
    Check this on EVERY interviewer, even when something else is also wrong:
    bad light is the most common problem and is easy to miss.
-2. Not too much skin: shoulders and chest covered. A tank top is OK only if
-   it covers the chest and has wide straps. NOT OK: spaghetti / thin straps,
-   strapless, bare shoulders, a low neckline or cleavage.
-   Only flag bare shoulders when you can CLEARLY see bare skin on the
-   shoulder. A dark top against a dark or shadowy background often looks
+2. Not too much skin: the chest is covered. A SLEEVELESS top is fine when
+   it looks professional, like a dressy blouse or shell top you would wear
+   to an office: bare arms and the edge of the shoulder showing are OK
+   (Camila 12/7). A tank top is OK if it covers the chest and has wide
+   straps. NOT OK: spaghetti / very thin straps (camisole or lingerie
+   look), strapless, off-the-shoulder, a low neckline or cleavage, or a
+   sleeveless top that looks like gym, beach or sleep wear.
+   Never flag a top just for being sleeveless. Only flag off-the-shoulder
+   when you can CLEARLY see the whole shoulder bare. A dark top against a dark or shadowy background often looks
    like it ends at the neck: that is NOT off-shoulder. A round or scoop
    neckline that covers the chest is fine, even if a higher neck would be
    a little better.
