@@ -80,7 +80,9 @@ def test_the_brake_feeds_the_existing_hold_not_a_new_path():
     import inspect
     src = inspect.getsource(RUN.run_audit)
     assert "rules.removal_brake(" in src
-    brake_at = src.index("rules.removal_brake(")
+    # The LAST call is the decision; --release-brake (2026-12-07) asks the
+    # same question earlier only to know whom to look up in OwnerVille.
+    brake_at = src.rindex("rules.removal_brake(")
     assert "held_why = brake" in src[brake_at:brake_at + 600]
     # ...and it is decided BEFORE the loop that deletes anybody.
     assert brake_at < src.index("K.delete(svc")

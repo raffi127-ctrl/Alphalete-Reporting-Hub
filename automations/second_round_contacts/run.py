@@ -385,8 +385,65 @@ def standing_removals(entries: Dict[str, dict], facts: Dict[str, dict],
     return removing, tracked
 
 
+# --release-brake's two extra locks (Eve 2026-12-07). A second round newer
+# than this is left to the normal nightly cleanup: a hire that recent may not
+# be in OwnerVille yet. And anyone on a recent OBCL is a new start whatever
+# ApplicantStream or OwnerVille say -- on 12/7 digi_docs had 72 OBCL people
+# NOT added to OwnerVille (no Campaign picked), invisible to the first check.
+RELEASE_MIN_DAYS = 14
+RELEASE_OBCL_PAST_DAYS = 60
+RELEASE_OBCL_AHEAD_DAYS = 14
+
+
+def _obcl_keys(today: dt.date) -> set:
+    """Phones, emails and 'first last' names off every D2D OBCL tab dated
+    from RELEASE_OBCL_PAST_DAYS ago to RELEASE_OBCL_AHEAD_DAYS ahead.
+    Raises when the OBCL can't be read -- the caller must not release then."""
+    from automations.recruiting_report.fill import open_by_key
+    from automations.shared import obcl_tabs
+    from automations.shared.workbooks import ALL_IN_ONE_RAF
+    from automations.reception_contacts_backfill import run as BF
+    ss = open_by_key(ALL_IN_ONE_RAF)
+    lo = today - dt.timedelta(days=RELEASE_OBCL_PAST_DAYS)
+    hi = today + dt.timedelta(days=RELEASE_OBCL_AHEAD_DAYS)
+    tabs = [t for d, t in obcl_tabs.dated([w.title for w in ss.worksheets()], today)
+            if lo <= d <= hi]
+    if not tabs:
+        raise RuntimeError("no D2D OBCL tab in range")
+    res = ss.values_batch_get(["'%s'" % t.replace("'", "''") for t in tabs])
+    keys: set = set()
+    for t, vr in zip(tabs, res.get("valueRanges", [])):
+        for p in BF.obcl_rows(vr.get("values", []), t):
+            if p["phone"]:
+                keys.add("p:" + p["phone"])
+            if p["email"]:
+                keys.add("e:" + p["email"])
+            nm = " ".join((p["first"] + " " + p["last"]).lower().split())
+            if nm:
+                keys.add("n:" + nm)
+    _log("  OBCL check: %d tab(s) read (%s .. %s)" % (len(tabs), tabs[-1], tabs[0]))
+    return keys
+
+
+def _on_obcl(e: dict, keys: set) -> bool:
+    ph = "".join(c for c in str(e.get("phone") or "") if c.isdigit())[-10:]
+    em = str(e.get("email") or "").strip().lower()
+    nm = " ".join(("%s %s" % (e.get("first_name") or "", e.get("last_name") or "")).lower().split())
+    return bool((ph and "p:" + ph in keys) or (em and "e:" + em in keys)
+                or (nm and "n:" + nm in keys))
+
+
+def _too_recent(e: dict, today: dt.date) -> bool:
+    try:
+        sr = dt.date.fromisoformat(str(e.get("second_round") or ""))
+    except ValueError:
+        return True
+    return (today - sr).days < RELEASE_MIN_DAYS
+
+
 def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
               evening: bool = False, restore_only: bool = False,
+              release_brake: bool = False,
               ws=None, today: Optional[dt.date] = None) -> int:
     from automations.applicant_tracker.applicantstream import session
     today = today or dt.date.today()
@@ -453,17 +510,59 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
                 failed += 1
     # 2. OwnerVille progress, only for the people who showed up to a start
     progress: Dict[str, Optional[int]] = {}
+    ov_errors: set = set()
     want: Dict[str, list] = collections.defaultdict(list)
+    controls: Dict[str, set] = collections.defaultdict(set)
     for account, facts in facts_all.items():
         o = by_account[account]
         for k, f in facts.items():
             if f.get("ns_showed"):
                 e = st[account][k]
-                want[o.ov_campaign].append(" ".join(x for x in (e.get("first_name"), e.get("last_name")) if x))
+                nm = " ".join(x for x in (e.get("first_name"), e.get("last_name")) if x)
+                want[o.ov_campaign].append(nm)
+                controls[account].add(nm)
+    # RELEASING THE BRAKE, ONCE, BY HAND (Eve 2026-12-07). The 11/30 put-back
+    # returned people the 7-day rule rightly wanted off, and from 12/1 the
+    # brake counted that backlog as "a bad read" every night: Omar, Vincent,
+    # Algemar and then Hasan held for good, the evening pass failing each time.
+    # --release-brake lets a held owner's removals through -- but only for
+    # people OwnerVille has been ASKED about and does not know. Anyone it does
+    # know (any Progress %) was hired whatever ApplicantStream says, and stays.
+    released: Dict[str, str] = {}
+    obcl_keys: set = set()
+    if release_brake:
+        try:
+            obcl_keys = _obcl_keys(today)
+        except Exception as e:  # noqa: BLE001
+            _log("  OBCL unreadable (%s: %s) -- brake NOT released for anyone"
+                 % (type(e).__name__, str(e)[:120]))
+            release_brake = False
+    if release_brake:
+        for account, facts in facts_all.items():
+            o = by_account[account]
+            if rules.removals_held(o.owner) or not seen_all.get(account):
+                continue
+            ev = evening and C.EVENING_KEEPER in seen_all.get(account, set())
+            brake = rules.removal_brake(*standing_removals(
+                st[account], facts, {}, today, evening=ev))
+            if not brake:
+                continue
+            released[account] = brake
+            for k, f in facts.items():
+                e = st[account][k]
+                if e.get("status") != S.TRACKED:
+                    continue
+                if _too_recent(e, today) or _on_obcl(e, obcl_keys):
+                    continue
+                if rules.decide(e, dict(f, progress=None), today, evening=ev)[0] == rules.DELETE:
+                    want[o.ov_campaign].append(
+                        " ".join(x for x in (e.get("first_name"), e.get("last_name")) if x))
+        for c in list(want):
+            want[c] = list(dict.fromkeys(want[c]))
     if want and ownerville:
         from automations.second_round_contacts import ownerville as OV
         try:
-            progress = OV.progress_many(dict(want), log=_log)
+            progress = OV.progress_many(dict(want), log=_log, errors=ov_errors)
         except Exception as e:  # noqa: BLE001
             _log("  OwnerVille unavailable (%s) -- badging rule waits" % type(e).__name__)
     # 3. decide + apply
@@ -534,7 +633,24 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
         # decide() is pure, so this is the same verdict the loop below would
         # reach -- counted first, so a bad read can't take half a phone with
         # it before anything notices.
-        if not held_why:
+        ov_checked = False
+        if not held_why and account in released:
+            # THE CONTROL: OwnerVille has to be able to SEE this office. People
+            # ApplicantStream says showed up to a start must turn up there; if
+            # not one of them does, every "not found" below means nothing.
+            seen = [n for n in controls.get(account, ()) if progress.get(n) is not None]
+            if not seen:
+                _log("  %s: removals HELD -- brake NOT released: OwnerVille found "
+                     "none of the %d people this office started, so a name it "
+                     "can't find proves nothing" % (o.owner, len(controls.get(account, ()))))
+                held_why = released[account]
+                failed += 1
+            else:
+                _log("  %s: brake RELEASED by hand (%s). OwnerVille control: %d of "
+                     "%d started people found. Anyone OwnerVille knows is kept."
+                     % (o.owner, released[account], len(seen), len(controls[account])))
+                ov_checked = True
+        if not held_why and not ov_checked:
             brake = rules.removal_brake(*standing_removals(
                 st[account], facts, progress, today,
                 evening=evening and keeper_read))
@@ -634,6 +750,28 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
                          % (e.get("display", name), why, held_why))
                     held += 1
                     continue
+                if ov_checked:
+                    if _too_recent(e, today):
+                        _log("    KEEP %s: %s -- second round under %d days ago, "
+                             "left to the normal nightly cleanup"
+                             % (e.get("display", name), why, RELEASE_MIN_DAYS))
+                        held += 1
+                        continue
+                    if _on_obcl(e, obcl_keys):
+                        _log("    KEEP %s: %s -- but they are on the OBCL: new start, stays"
+                             % (e.get("display", name), why))
+                        held += 1
+                        continue
+                    if name not in progress or name in ov_errors:
+                        _log("    KEEP %s: %s -- not checked in OwnerVille, so not removed"
+                             % (e.get("display", name), why))
+                        held += 1
+                        continue
+                    if progress[name] is not None:
+                        _log("    KEEP %s: %s -- but OwnerVille has them (%d%%): hired, stays"
+                             % (e.get("display", name), why, progress[name]))
+                        held += 1
+                        continue
                 _log("    %s %s: %s" % ("remove" if write else "would remove", e.get("display", name), why))
                 if write:
                     try:
@@ -1021,6 +1159,11 @@ def main(argv=None) -> int:
                          "schedule handle carries --write in base_args, and "
                          "`lucy rerun` appends, so a rerun can add flags but "
                          "never take one away.")
+    ap.add_argument("--release-brake", action="store_true",
+                    help="audit: let an owner held by the mass-removal brake "
+                         "through, ONCE, by hand -- removing only people "
+                         "OwnerVille was asked about and does not know. "
+                         "Dry unless --write. Pair with --owner.")
     ap.add_argument("--evening", action="store_true",
                     help="the end-of-day pass: also drop today's second rounds "
                          "that were marked neither showed up nor offered. "
@@ -1059,6 +1202,12 @@ def main(argv=None) -> int:
     if args.dry_run and args.write:
         args.write = False
         _log("--dry-run: --write ignored, nothing will be changed")
+    if args.release_brake and not args.audit:
+        args.audit = True
+        _log("--release-brake implies --audit")
+    if args.release_brake and args.no_ownerville:
+        print("--release-brake needs OwnerVille: it is the check", file=sys.stderr)
+        return 2
     if args.evening and not args.audit:
         args.audit = True
         _log("--evening implies --audit (removals only happen on the audit pass)")
@@ -1112,7 +1261,8 @@ def main(argv=None) -> int:
         failed = run_audit(active, write=args.write,
                          restore_only=args.restore_only,
                            ownerville=not args.no_ownerville,
-                           evening=args.evening, ws=ws)
+                           evening=args.evening, ws=ws,
+                           release_brake=args.release_brake)
     else:
         try:
             days = [dt.date.fromisoformat(args.date)] if args.date else days_to_read(dt.date.today())

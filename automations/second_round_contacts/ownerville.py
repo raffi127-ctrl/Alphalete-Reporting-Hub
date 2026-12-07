@@ -97,11 +97,15 @@ def progress_for(page, name: str) -> Optional[int]:
 
 
 def progress_many(names_by_campaign: Dict[str, list], log=print,
-                  give_up_after: int = GIVE_UP_AFTER) -> Dict[str, Optional[int]]:
+                  give_up_after: int = GIVE_UP_AFTER,
+                  errors: Optional[set] = None) -> Dict[str, Optional[int]]:
     """{name: progress%} for every (campaign -> [names]) in ONE OwnerVille session.
 
     Stops after `give_up_after` lookups in a row raise: the names it never
-    got to are left out of the result, which every caller reads as None."""
+    got to are left out of the result, which every caller reads as None.
+    `errors`, when given, collects the names whose lookup RAISED -- the one
+    caller that has to tell "not in OwnerVille" from "could not ask"
+    (run_audit --release-brake) reads it."""
     from automations.digi_docs import ownerville as ov
     out: Dict[str, Optional[int]] = {}
     total = sum(len(v) for v in names_by_campaign.values())
@@ -118,6 +122,8 @@ def progress_many(names_by_campaign: Dict[str, list], log=print,
                 except Exception as e:  # noqa: BLE001
                     log("  %s: OwnerVille read failed (%s)" % (n, type(e).__name__))
                     out[n] = None
+                    if errors is not None:
+                        errors.add(n)
                     in_a_row += 1
                 log("  View Progress %s: %s -> %s" % (campaign, n, "%s%%" % out[n] if out[n] is not None else "not found"))
                 if in_a_row >= give_up_after:
