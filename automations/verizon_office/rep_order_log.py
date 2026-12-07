@@ -624,8 +624,9 @@ def send_daily(shots: Dict[str, Path], cards: Dict[str, Path], pdf: Path, today:
     if today.weekday() in MON_FRI_EXTRAS:
         from automations.verizon_office import payout as PO
         try:
+            # the comp grid carries the office churn box top-right (Carlos
+            # 2026-12-06: the two cards "actually arent that different")
             extras.append((PO.render_png(OUT_DIR / ("verizon_payout_%s.png" % today.isoformat()), today=today), ":clipboard: *Verizon Comp Grid*"))
-            extras.append((PO.churn_png(OUT_DIR / ("verizon_churn_tiers_%s.png" % today.isoformat()), today=today), ":wolf: *Verizon Churn Tiers*"))
         except Exception as e:  # noqa: BLE001
             log("[verizon] rep DMs: comp grid / churn tiers pictures skipped: %s" % str(e)[:120])
     sent = set((_state().get(today.isoformat()) or {}).get("sent") or [])
@@ -702,7 +703,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         sends = [(shots[rep], ":clipboard: *%s* — your Verizon order log, %s" % (rep, day)),
                  (cards[rep], ":bar_chart: *%s* — your %s, %s" % (rep, CARD_NAME, day)),
                  (PO.render_png(OUT_DIR / ("verizon_payout_%s.png" % today.isoformat()), today=today), ":clipboard: *Verizon Comp Grid*"),
-                 (PO.churn_png(OUT_DIR / ("verizon_churn_tiers_%s.png" % today.isoformat()), today=today), ":wolf: *Verizon Churn Tiers*"),
                  (pdf, ":clipboard: *Verizon Rep Order Logs* — every rep, a page each, %s" % day)]
         for path, comment in sends:
             client.files_upload_v2(channel=ch, file=str(path), filename=Path(path).name, initial_comment=comment)

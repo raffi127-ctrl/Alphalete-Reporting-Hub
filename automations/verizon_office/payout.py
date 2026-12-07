@@ -125,6 +125,27 @@ RED, RED_DARK, INK = "#cd040b", "#8f0208", "#1b1b1b"
 _TIER_TINT = {1: "#d9f2dc", 2: "#e4f5e6", 3: "#f1f8e2", 4: "#fff3c4", 5: "#ffe6c2", 6: "#ffd9d2", 7: "#ffc9c2", 8: "#ffb3ab"}
 
 
+def churn_box_html(today: Optional[dt.date] = None) -> str:
+    """A small 'current office churn' box for the comp grid's top-right corner
+    (Carlos 2026-12-06: the churn tiers card and the comp grid "actually
+    arent that different. on the comp grid on the top right lets just a
+    current office churn little box/table"). Paying-now block, next block."""
+    try:
+        wins = office_windows(today)
+    except Exception:  # noqa: BLE001 -- the grid still ships without it
+        return ""
+    if not wins:
+        return ""
+    rows = ""
+    for w in wins[:2]:
+        rate = ("%.1f%%" % (100 * w["rate"])) if w["rate"] is not None else "neutral"
+        rows += ('<tr><td class="l">%s</td><td><b>%s</b></td><td>Tier %d</td><td class="m">$%d</td></tr>'
+                 % (html.escape("Paying now" if w["final"] else "Next block"), rate, w["tier"], C.PORT_TIER_PAY[w["tier"]]))
+    return ('<div class="churnbox"><div class="cb-t">Office churn</div><table>'
+            '<tr><th></th><th>30-day</th><th>Tier</th><th>Port line</th></tr>%s</table>'
+            '<div class="cb-n">scored on approvals %s</div></div>' % (rows, html.escape(wins[0]["window"])))
+
+
 def render_html(status: List[str], today: Optional[dt.date] = None) -> str:
     """Verizon red, everything centered, the tier rows tinted green -> red
     (Carlos 2026-11-15: "add some more coloring (red, since that's Verizon's
@@ -162,8 +183,13 @@ td.money{{color:{RED_DARK};font-weight:800;font-size:14.5px}} tr.bonus td{{backg
 .status{{margin:22px auto 0;width:1040px;text-align:left;border:2px solid {RED};border-radius:8px;padding:12px 18px;background:#fff7f7;font-size:12.5px}}
 .status b{{color:{RED_DARK}}} .status ul{{margin:6px 0 0;padding-left:18px}} .status li{{margin:4px 0}}
 .status li.now{{font-weight:800}} .foot{{font-size:11px;color:#777;margin:14px auto 0;max-width:1000px}}
+.top{{position:relative;padding-left:270px;padding-right:270px}}   /* room for the churn box top-right, the title still centred */
+.churnbox{{position:absolute;top:12px;right:14px;background:#fff;color:{INK};border-radius:8px;padding:6px 10px 6px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.25)}}
+.churnbox .cb-t{{font-size:11px;font-weight:800;color:{RED_DARK};letter-spacing:.04em;text-transform:uppercase;margin-bottom:3px}}
+.churnbox table{{margin:0}} .churnbox th{{font-size:10.5px;padding:3px 8px}} .churnbox td{{font-size:12px;padding:3px 8px;font-weight:600}}
+.churnbox td.l{{text-align:left}} .churnbox td.m{{color:{RED_DARK};font-weight:800}} .churnbox .cb-n{{font-size:10px;color:#666;margin-top:3px}}
 </style></head><body><div id="card">
-<div class="top"><h1>{html.escape(TITLE)}</h1><div class="lead">{html.escape(LEAD)}</div></div>
+<div class="top">{churn_box_html(today)}<h1>{html.escape(TITLE)}</h1><div class="lead">{html.escape(LEAD)}</div></div>
 {''.join(parts)}
 </div></body></html>"""
 
