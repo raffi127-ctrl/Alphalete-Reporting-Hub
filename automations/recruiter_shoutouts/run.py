@@ -1538,6 +1538,7 @@ LIVE_LINES = [
     "😎 ¡Qué bacano! *{who}* just found a 5-star candidate ⭐",
     "🔥 ¡Qué macizo! *{who}* just interviewed a 5-star candidate ⭐",
     "🪩 Madonna said strike a pose! *{who}* just interviewed a 5-star candidate ⭐",   # Eve 12/4
+    "🤝 ¡Eso, {alero}! *{who}* just found a 5-star candidate ⭐",   # Eve 12/7: alero/alera by SLAY_MEN
 ]
 
 
@@ -1628,13 +1629,17 @@ EXTRA_QUOTES = [
     ("vamosparceros", "🚀 ¡Vamos, parceros!"),
     ("maquina", "⚙️ ¡Una máquina!"),
     ("perronegro", "¡Vamo' a celebrarlo en perro negro! 💃"),   # Eve 12/7
+    # Eve 12/7: alero/a + cuate, for more variety
+    ("aleros", "🤝 ¡Así se hace, aleros!"),
+    ("cuates", "🙌 ¡Bien ahí, cuates!"),
+    ("cuatesnivel", "🔥 ¡Qué nivel, mis cuates!"),
 ]
 
 
 # Eve 12/7: the Honduran / Salvadoran ones (no nationality named). On a day in
 # HN_SV_DAYS one of them is sure to go out in a live post (appended if the
 # post had no closer), so the team sees they're in it too. Once that day.
-HN_SV_KEYS = ("chivo", "macizo", "baleadas", "baleadascasa", "punta", "sopacaracol", "asimero")
+HN_SV_KEYS = ("aleros", "chivo", "macizo", "baleadas", "baleadascasa", "punta", "sopacaracol", "asimero")
 HN_SV_DAYS = {dt.date(2026, 12, 7)}
 HN_SV_DONE = "hn-sv-day"                 # file in STATE: the date it went out
 
@@ -1738,6 +1743,7 @@ QUAL_LINES = [
     "💻 *{who}* is at *{n} qualified* today. Zoom fatigue? Never heard of it 😎",
     # Eve 12/3: {el} = el/la by SLAY_MEN
     "👑 *{who}*: *{n} qualified* today. {El} que puede, puede; {el} que no, critica",
+    "🤝 *{who}*: *{n} qualified* today. ¡Bien ahí, {alero}!",   # Eve 12/7
 ]
 # The SLAY line's emoji (Eve 12/3): 💅 for everyone, 🤠 for the two men on
 # the team (Eve: "solo dos, Camilo Ovalle y Gonzalo"). Matched on the first name
@@ -1778,7 +1784,8 @@ def qual_line(who: str, n: int, D: dt.date, salt: int, used: dict = None) -> str
     else:
         line = order[0]
     el = article(who)
-    return line.format(who=who, n=n, slay=slay_emoji(who), el=el, El=el.capitalize())
+    return line.format(who=who, n=n, slay=slay_emoji(who), el=el, El=el.capitalize(),
+                       alero="alero" if el == "el" else "alera")
 
 
 def _qual_used_file(D: dt.date):
@@ -2028,7 +2035,8 @@ def live_message(new: dict, D: dt.date, ravioles=False, third: set = frozenset()
             pool = season_pool(LIVE_LINES, D)      # each day = its own shuffled round
             line = wellness_line(D, pool, seed="live-star",
                                  k=workday_number(D) * len(pool) + start + i
-                                 ).format(who=who, el=el, El=el.capitalize())
+                                 ).format(who=who, el=el, El=el.capitalize(),
+                                          alero="alero" if el == "el" else "alera")
             if n > 1:
                 line = line.replace("a 5-star candidate", f"{n} five-star candidates")
                 line += f" (×{n})" if f"{n} five-star" not in line else ""
