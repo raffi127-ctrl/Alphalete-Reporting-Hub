@@ -209,6 +209,50 @@
   }
  },
  "reports": {
+  "install_owner_comm_sheets_agent": {
+   "on_scheduler": false,
+   "machine": "Lucy 4",
+   "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Present only so `lucy rerun install_owner_comm_sheets_agent --machine \"Lucy 4\"` can install/refresh the STANDALONE com.alphalete.owner-comm-sheets LaunchAgent (Tue 23:30 build + Wed 08:00-20:00 every 30 min sync, deploy/owner_comm_sheets.sh -> automations.commission_sheet.owner_weekly). Maud 2026-12-07. Only loads the plist.",
+   "display_name": "Install Owner Commission Sheets agent (Tue 11:30pm + Wed every 30 min)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "owner-comm-sheets"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 5,
+   "verify": null
+  },
+  "owner_comm_sheets": {
+   "on_scheduler": false,
+   "machine": "Lucy 4",
+   "display_name": "Owner Commission Sheets (Option 2: Tue build, Wed PNL sync)",
+   "source_type": "tableau",
+   "data_sources": [],
+   "command": [
+    "automations.commission_sheet.owner_weekly"
+   ],
+   "base_args": [
+    "sync"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 40,
+   "_note": "ADDED 2026-12-07 (Maud: Option 2 'run Tuesdays night at 11:30pm on Lucy 4' + 'can the PNL keep refreshing to check any manually changes on Wednesdays'). Real schedule = LaunchAgent com.alphalete.owner-comm-sheets on Lucy 4. For every owner_pct.OWNERS entry with scheduled:true: Tuesday builds the sheet (everyone 35%, owner edits) into <owner>/Commission Sheets; Wednesday syncs rep tabs + the owner's All in One PNL (pnl:false owners = dry run, e.g. Cy the test owner). `lucy rerun owner_comm_sheets` = a sync pass (builds first if the week's sheet is missing)."
+  },
   "fiber_zip_penetration": {
    "on_scheduler": true,
    "order": 0.5,

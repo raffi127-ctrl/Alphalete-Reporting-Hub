@@ -7,7 +7,8 @@ file). One owner at a time, from the ORG DD Detail filtered to that owner.
   Reps Name & Commission Payout
             A Rep Name | B Commission % (yellow, typed) | C Revenue Brought In |
             D Total Payout (= C x B, commission only) | E Level / Rule |
-            F Training Bonus (yellow) | G Final Pay (= D + F).
+            F Training or Regular Bonus (yellow) | G Final Pay (= D + F).
+            OPTION 2 has no Level / Rule (Maud 12/7): E Bonus | F Final Pay.
             (Extra Bonus column taken off — Maud 12/1.)
             No team, lost leadership, Sunday internet, guarantee, base, gas,
             customer bonus, NPA or clawback (Maud 12/1: "keep it super simple").
@@ -38,8 +39,9 @@ are left out (same as Raf's), but stay in Raw.
     python -m automations.commission_sheet.owner_pct --owner "Cyrus Wade" --out x.xlsx
         (pulls DD + Order Log itself)
     ... --upload      also put it in <owner>/Commission Sheets on Drive
-    python -m automations.commission_sheet.owner_pct --owner X --refresh <sheet id>
-        rep-tab tops: Training Bonus / Final Pay rows only once filled
+    python -m automations.commission_sheet.owner_pct --owner X --refresh <sheet id> [--write]
+        rep-tab tops + % sync, then the owner's PNL (written only with --write)
+    ... --option 2      everyone 35%, no sales board (owner types the real %)
 """
 import argparse
 import collections
@@ -59,24 +61,51 @@ from automations.commission_sheet.sources import read_crosstab
 #: {rep: "Level 1"} overrides. Fill in as Maud gives them.
 OWNERS = {
     "Cyrus Wade": {"office": "Ambient Marketing", "default_pct": None,
-                   "pct": {}, "level": {}},
+                   "pct": {}, "level": {},
+                   # Option 2 on the Lucy 4 clock (Maud 12/7); still a TEST
+                   # owner, so his PNL is never written (dry run)
+                   "option": 2, "scheduled": True, "pnl": False},
 }
 
+#: TWO VERSIONS (Maud 2026-12-07):
+#:   Option 1  % from the owner's sales board Leadership Status (as above).
+#:   Option 2  same sheet, but NO sales board: everyone starts at FLAT_PCT and
+#:             the owner types the real % on the sheet. Their edits flow to the
+#:             PNL on every refresh (fill_pnl re-writes the cells it owns).
+#: Per owner: OWNERS[owner]["option"]; CLI --option overrides.
+#: "scheduled": True -> owner_weekly builds it Tue 11:30 PM + syncs Wed (Lucy 4).
+#: "pnl": False -> PNL is only ever a dry run (test owners).
+FLAT_PCT = 0.35
+FLAT_NOTE = "35% to start — owner to update"
+
 HEADERS = ["Rep Name", "Commission %", "Revenue Brought In", "Total Payout",
-           "Level / Rule", "Training Bonus", "Final Pay"]
-C = {h: i + 1 for i, h in enumerate(HEADERS)}
-L = {h: chr(64 + i) for h, i in C.items()}
-INPUTS = ("Commission %", "Training Bonus")
+           "Level / Rule", "Training or Regular Bonus", "Final Pay"]
+#: Option 2 has no Level / Rule column (Maud 12/7): bonus E, Final Pay F.
+HEADERS_2 = [h for h in HEADERS if h != "Level / Rule"]
+
+
+def layout(heads):
+    """(C, L) = header -> column number / letter for this payout-tab layout."""
+    c = {h: i + 1 for i, h in enumerate(heads)}
+    return c, {h: get_column_letter(i) for h, i in c.items()}
+
+
+def heads_for(option):
+    return HEADERS_2 if option == 2 else HEADERS
+
+
+C, L = layout(HEADERS)
+INPUTS = ("Commission %", "Training or Regular Bonus")
 TOP = ["Commission %", "Revenue Brought In", "Total Payout"]
 #: Rep-tab top rows that only show once they have a value (Maud 12/1). Final
-#: Pay shows when Training Bonus does. refresh() adds / removes them
+#: Pay shows when Training or Regular Bonus does. refresh() adds / removes them
 #: on the live sheet after they're typed on the payout tab.
-TOP_IF_SET = ["Training Bonus"]
+TOP_IF_SET = ["Training or Regular Bonus"]
 #: Orange while a REP row has no % (not TOTAL, not empty / note rows).
-ORANGE_RULE = f'AND($A2<>"",$A2<>"TOTAL",$B2="",$E2<>"{P.NOTE_EXTRA}")'
+ORANGE_RULE = 'AND($A2<>"",$A2<>"TOTAL",$B2="",ISFORMULA($D2))'
 
 
-def top_rows(rep, vals=None, pct=None):
+def top_rows(rep, vals=None, pct=None, heads=HEADERS):
     """[(label, value)] for a rep tab's top block. vals = {header: value}
     from the payout tab (None at build time = nothing typed yet). The
     Commission % (B2) is a TYPED value here — the rep tab owns it and the
@@ -91,7 +120,7 @@ def top_rows(rep, vals=None, pct=None):
         if lab == "Commission %":
             rows.append((lab, pct))
             continue
-        col = L[lab]
+        col = layout(heads)[1][lab]
         rows.append((lab, f'=IFERROR(INDEX({look}${col}:${col},'
                           f'MATCH($B$1,{look}$A:$A,0)),"")'))
     return rows
@@ -143,9 +172,11 @@ def _children(svc, parent, extra=""):
                             pageSize=200).execute().get("files", [])
 
 
-def owner_folder(svc, owner):
+def owner_folder(svc, owner, need_board=True):
     """(owner folder id, sales board sheet id). The folder is named exactly as
-    the owner; if several are, the one holding a sales board wins."""
+    the owner; if several are, the one holding a sales board wins.
+    need_board=False (Option 2): no board is fine -> (folder, None); with
+    several folders, the one holding an All in One wins."""
     q = (f"name='{_q(owner)}' and mimeType='{FOLDER_MIME}' and trashed=false")
     folders = svc.files().list(q=q, fields="files(id,name)", supportsAllDrives=True,
                                includeItemsFromAllDrives=True).execute().get("files", [])
@@ -157,6 +188,17 @@ def owner_folder(svc, owner):
                   if "sales board" in x["name"].lower()]
         if boards:
             hits.append((f["id"], boards))
+    if hits and not need_board:          # Option 2: any number of boards is fine
+        if len(hits) == 1:
+            return hits[0][0], [b["id"] for b in hits[0][1]]
+        raise NeedsMaud(f"{len(hits)} Drive folders named {owner!r} have a sales board — which one?")
+    if not hits and not need_board:
+        aio = [f["id"] for f in folders
+               if any("all in one" in _norm(x["name"])
+                      for x in _children(svc, f["id"], f"mimeType='{SHEET_MIME}'"))]
+        if len(folders) == 1 or len(aio) == 1:
+            return (aio or [folders[0]["id"]])[0], None
+        raise NeedsMaud(f"{len(folders)} Drive folders named {owner!r} — which one?")
     if not hits:
         raise NeedsMaud(f"{owner!r} folder has no sales board in it — which sheet is "
                         f"{owner}'s sales board? (put it in the folder or send the link)")
@@ -231,11 +273,13 @@ def board_match(rep, board):
     return hits[0] if len(hits) == 1 else None
 
 
-def _rule(owner, rep, board):
+def _rule(owner, rep, board, option=1):
     """(pct, Level / Rule text)."""
     cfg = OWNERS.get(owner, {})
     k = P._name_key(rep)
     pct = next((v for n, v in cfg.get("pct", {}).items() if P._name_key(n) == k), None)
+    if option == 2:
+        return (FLAT_PCT, FLAT_NOTE) if pct is None else (pct, "Set by owner")
     lvl = next((v for n, v in cfg.get("level", {}).items() if P._name_key(n) == k), "")
     hit = board_match(rep, board)
     note = []
@@ -258,7 +302,7 @@ def _rule(owner, rep, board):
     return pct, " · ".join(note)
 
 
-def build(owner, dd_file, out, order_log=None, board=None, transfers=None):
+def build(owner, dd_file, out, order_log=None, board=None, transfers=None, option=1):
     """transfers = the transfer form's values (find_transfer_form) or None.
     Returns (out, status updates for the form)."""
     board = board or {}
@@ -320,8 +364,10 @@ def build(owner, dd_file, out, order_log=None, board=None, transfers=None):
 
     used = {x.lower() for x in P.NOT_REP_TABS}
     tab_of = {rep: P.safe_title(rep, used) for rep in reps}
+    H = heads_for(option)
+    C, L = layout(H)
     wr = wb.create_sheet(P.TAB_PAYOUT)
-    P.header(wr, HEADERS)
+    P.header(wr, H)
     summary, pcts = [], {}
     for i, name in enumerate(reps + extras, 2):
         x = {k: f"{v}{i}" for k, v in L.items()}
@@ -329,7 +375,7 @@ def build(owner, dd_file, out, order_log=None, board=None, transfers=None):
         if name in extras:
             pct, note = None, P.NOTE_EXTRA
         else:
-            pct, note = _rule(owner, name, board)
+            pct, note = _rule(owner, name, board, option)
             pcts[name] = pct
         wr.cell(i, C["Commission %"],
                 pct_formula(tab_of[name]) if name in tab_of else pct).number_format = "0%"
@@ -340,35 +386,39 @@ def build(owner, dd_file, out, order_log=None, board=None, transfers=None):
                     f'ROUND({x["Revenue Brought In"]}*{x["Commission %"]},2))'
                     ).number_format = P.MONEY
             wr.cell(i, C["Final Pay"],
-                    f'=IF(COUNT({x["Total Payout"]},{x["Training Bonus"]})=0,"",'
-                    f'N({x["Total Payout"]})+N({x["Training Bonus"]}))'
+                    f'=IF(COUNT({x["Total Payout"]},{x["Training or Regular Bonus"]})=0,"",'
+                    f'N({x["Total Payout"]})+N({x["Training or Regular Bonus"]}))'
                     ).number_format = P.MONEY
-        wr.cell(i, C["Level / Rule"], note)
-        for hd in ("Training Bonus",):
+        if "Level / Rule" in C:
+            wr.cell(i, C["Level / Rule"], note)
+        for hd in ("Training or Regular Bonus",):
             wr.cell(i, C[hd]).number_format = P.MONEY
         rev = sum(d["Total $ to ICD"] for d in edited if d["Rep Full Name"] == name)
         summary.append((name, pct, rev))
     n = len(reps) + len(extras) + 1
     t = n + 1
     wr.cell(t, 1, "TOTAL")
-    for hd in ("Revenue Brought In", "Total Payout", "Training Bonus",
+    for hd in ("Revenue Brought In", "Total Payout", "Training or Regular Bonus",
                "Final Pay"):
         c = wr.cell(t, C[hd], f"=SUM({L[hd]}2:{L[hd]}{n})")
         c.number_format = P.MONEY
     wr.auto_filter.ref = f"A1:{L['Final Pay']}{n}"
     wr.freeze_panes = "B2"
-    P.widths(wr, [28, 15, 20, 16, 40, 16, 14, 14])
-    wr["J1"] = ("Yellow = type in. Total Payout = Revenue Brought In x Commission %. "
-                "Final Pay = Total Payout + Training Bonus. "
-                "% comes from the sales board's Leadership Status (In Training / Entry Level 35%, "
-                "Level 1-3 40%, Mastermind 70%). Change a % on the REP'S TAB (yellow box) and "
-                "this tab follows; a % typed here is copied to the rep's tab on the next refresh. "
+    P.widths(wr, [28, 15, 20, 16, 40, 16, 14, 14] if option != 2 else [28, 15, 20, 16, 16, 14, 14])
+    note_cell = "J1" if option != 2 else "I1"
+    wr[note_cell] = ("Yellow = type in. Total Payout = Revenue Brought In x Commission %. "
+                "Final Pay = Total Payout + Training or Regular Bonus. "
+                + ("% comes from the sales board's Leadership Status (In Training / Entry Level 35%, "
+                   "Level 1-3 40%, Mastermind 70%). " if option != 2 else
+                   "Everyone starts at 35% — update each rep's real %. ")
+                + "Change a % on the REP'S TAB (yellow box) or here and the other follows. "
+                "A bonus typed in Training or Regular Bonus shows on the rep's tab too. "
                 "Orange = no % yet. Grey = DD line with no rep (not paid).")
-    wr["J1"].font = Font(italic=True)
+    wr[note_cell].font = Font(italic=True)
 
     for rep in reps:
         wt = wb.create_sheet(tab_of[rep])
-        for a, b in top_rows(rep, pct=pcts.get(rep)):
+        for a, b in top_rows(rep, pct=pcts.get(rep), heads=H):
             wt.append([a, b])
         wt.append([])
         mine = [d for d in edited if d["Rep Full Name"] == rep]
@@ -383,6 +433,9 @@ def build(owner, dd_file, out, order_log=None, board=None, transfers=None):
         if plabel and lines:
             wt.append([])
             wt.append([f"{P.PENDING_BANNER} — Order Log {plabel}"])
+            # merged so the column auto-fit ignores the long banner (Maud 12/7)
+            wt.merge_cells(start_row=wt.max_row, start_column=1,
+                           end_row=wt.max_row, end_column=len(P.PENDING_COLS))
             wt.append(P.PENDING_COLS)
             for ln in lines:
                 wt.append([P._md_date(ln[c]) if "Date" in c else ln[c]
@@ -397,12 +450,12 @@ def build(owner, dd_file, out, order_log=None, board=None, transfers=None):
             wc.append(row)
         P.widths(wc, [14, 20, 26, 22, 22, 60])
 
-    wraw = wb.create_sheet(P.TAB_RAW)
+    wraw = wb.create_sheet(P.OLD_TAB_RAW)  # owner sheets keep plain "Raw"
     P.header(wraw, [x.strip() for x in h])
     for r in raw:
         wraw.append(r)
 
-    style(wb, len(reps) + len(extras) + 2)
+    style(wb, len(reps) + len(extras) + 2, H, set(extras))
     for rep in reps:                      # the rep tab's % is the input now
         wb[tab_of[rep]]["B2"].fill = P.INPUT_FILL
     P.require_raw(wb, expected_rows=len(raw))
@@ -415,22 +468,21 @@ def build(owner, dd_file, out, order_log=None, board=None, transfers=None):
     return out, t_ups
 
 
-def style(wb, total_row):
+def style(wb, total_row, heads=HEADERS, extras=()):
     """Raf's look (navy headers, borders, centered, blue per product) via
     pct_payout.style_workbook, then this sheet's own payout-row colors."""
     wr = wb[P.TAB_PAYOUT]
     P.style_workbook(wb)                 # rep tabs, Edited, Raw, pending
     for r in range(2, total_row + 1):
         name = str(wr.cell(r, 1).value or "")
-        e = str(wr.cell(r, C["Level / Rule"]).value or "")
         fill = (P.LABEL_FILL if name.upper() == "TOTAL" else
-                P.EXTRA_FILL if e == P.NOTE_EXTRA else None)
-        for c in range(1, len(HEADERS) + 1):
+                P.EXTRA_FILL if name in extras else None)
+        for c in range(1, len(heads) + 1):
             cell = wr.cell(r, c)
             cell.fill = fill or PatternFill(fill_type=None)
-            if not fill and HEADERS[c - 1] in INPUTS:
+            if not fill and heads[c - 1] in INPUTS:
                 cell.fill = P.INPUT_FILL
-            if HEADERS[c - 1] == "Final Pay":
+            if heads[c - 1] == "Final Pay":
                 cell.font = Font(bold=True)
                 if not fill:
                     cell.fill = P.FINAL_FILL
@@ -439,7 +491,7 @@ def style(wb, total_row):
     wr.conditional_formatting = type(wr.conditional_formatting)()   # Raf's pink rule n/a
     # orange while a rep has no % (clears by itself once one is typed)
     from openpyxl.formatting.rule import FormulaRule
-    last = get_column_letter(len(HEADERS))
+    last = get_column_letter(len(heads))
     wr.conditional_formatting.add(
         f"A2:{last}{total_row - 1}",
         FormulaRule(formula=[ORANGE_RULE],
@@ -451,23 +503,31 @@ def sheet_name(owner, sunday):
     return f"{ini} {sunday.month}.{sunday.day}.{sunday:%y}"
 
 
-def run(owner, dd=None, ol=None, out=None, upload=False):
+def run(owner, dd=None, ol=None, out=None, upload=False, option=None, suffix=""):
     """Pull (unless files given) -> find the owner's folder + sales board ->
-    build -> optionally upload to <owner>/Commission Sheets."""
+    build -> optionally upload to <owner>/Commission Sheets.
+    option 1 = % from the sales board, 2 = everyone FLAT_PCT (owner edits)."""
     from automations.commission_sheet.drive_auth import service
+    option = option or OWNERS.get(owner, {}).get("option", 1)
     svc = service()
-    folder, board_id = owner_folder(svc, owner)      # NeedsMaud if no board
+    # Option 1 needs the board (NeedsMaud if none); Option 2 doesn't, but still
+    # reads its transfer-form tab when there is one.
+    folder, board_id = owner_folder(svc, owner, need_board=(option == 1))
+    print(f"   Option {option}: "
+          + ("% from the sales board" if option == 1 else f"everyone {FLAT_PCT:.0%}, owner updates"))
     if not dd:
         dd, ol = pull(owner, tempfile.mkdtemp(prefix="owner_pct_"))
     rows = read_crosstab(Path(dd))
     ix = {n.strip(): i for i, n in enumerate(rows[0])}
     sunday = P.dd_sunday(rows[2:], ix)
-    board, used = read_board(board_id, sunday)
-    print(f"   sales board tabs read: {used or 'NONE — every % blank'}")
+    board = {}
+    if option == 1:
+        board, used = read_board(board_id, sunday)
+        print(f"   sales board tabs read: {used or 'NONE — every % blank'}")
     form = find_transfer_form(svc, folder, owner, board_id)
-    name = sheet_name(owner, sunday)
+    name = sheet_name(owner, sunday) + suffix
     out = Path(out or Path(tempfile.mkdtemp(prefix="owner_pct_")) / f"{name}.xlsx")
-    _, t_ups = build(owner, dd, out, ol, board, form[2] if form else None)
+    _, t_ups = build(owner, dd, out, ol, board, form[2] if form else None, option)
     if not upload:
         if t_ups:
             print(f"   (not uploading — form Status not written for {len(t_ups)} row(s))")
@@ -483,10 +543,81 @@ def run(owner, dd=None, ol=None, out=None, upload=False):
         media_body=MediaFileUpload(str(out), mimetype=XLSX_MIME, resumable=True),
         fields="id,webViewLink", supportsAllDrives=True).execute()
     print(f"   uploaded {owner}/{COMM_FOLDER}/{name}  {made['webViewLink']}")
+    from automations.recruiting_report.fill import open_by_key
+    fit_columns(open_by_key(made["id"]))
     if form and t_ups:
         n = write_transfer_status(form[1], form[2], t_ups)
         print(f"   transfer form: Status written on {n} row(s)")
     return out, made["id"]
+
+
+#: Column widths (Maud 12/7): every column fitted to its text. Google's auto-
+#: resize ignores the filter button, so a little padding is added; very wide
+#: text (the payout tab's how-to note) is capped and wrapped instead.
+FIT_PAD, FIT_MAX = 18, 420
+
+
+def fit_columns(sh, titles=None):
+    """Auto-fit every column of every tab (or just `titles`) on the live sheet."""
+    meta = sh.fetch_sheet_metadata()["sheets"]
+    tabs = [m["properties"] for m in meta
+            if titles is None or m["properties"]["title"] in titles]
+    if not tabs:
+        return
+    sh.batch_update({"requests": [{"updateDimensionProperties": {     # reset first so
+        "range": {"sheetId": t["sheetId"], "dimension": "COLUMNS",      # padding never
+                  "startIndex": 0, "endIndex": t["gridProperties"]["columnCount"]},  # stacks up
+        "properties": {"pixelSize": 100}, "fields": "pixelSize"}} for t in tabs]
+        + [{"autoResizeDimensions": {"dimensions": {
+        "sheetId": t["sheetId"], "dimension": "COLUMNS", "startIndex": 0,
+        "endIndex": t["gridProperties"]["columnCount"]}}} for t in tabs]})
+    ids = {t["sheetId"] for t in tabs}
+    got = sh.client.request("get", f"https://sheets.googleapis.com/v4/spreadsheets/{sh.id}",
+                            params={"fields": "sheets(properties(sheetId,title),data(columnMetadata(pixelSize)))"}).json()
+    note_col = -1                                  # payout tab how-to note (J1 / I1)
+    if any(t["title"] == P.TAB_PAYOUT for t in tabs):
+        row1 = sh.worksheet(P.TAB_PAYOUT).row_values(1)
+        note_col = next((i for i, v in enumerate(row1) if str(v).startswith("Yellow =")), -1)
+    reqs = []
+    for s_ in got["sheets"]:
+        sid = s_["properties"]["sheetId"]
+        if sid not in ids:
+            continue
+        for i, cm in enumerate((s_.get("data") or [{}])[0].get("columnMetadata", [])):
+            px = cm.get("pixelSize", 100)
+            new = min(px + FIT_PAD, FIT_MAX)
+            if s_["properties"].get("title") == P.TAB_PAYOUT and i == note_col:
+                new = FIT_MAX                   # the wrapped how-to note in J1
+            reqs.append({"updateDimensionProperties": {
+                "range": {"sheetId": sid, "dimension": "COLUMNS",
+                          "startIndex": i, "endIndex": i + 1},
+                "properties": {"pixelSize": new}, "fields": "pixelSize"}})
+            if px + FIT_PAD > FIT_MAX and not (i == 0 and s_["properties"].get("title")
+                                               not in (P.TAB_PAYOUT,) + tuple(P.NOT_REP_TABS)):
+                reqs.append({"repeatCell": {
+                    "range": {"sheetId": sid, "startColumnIndex": i, "endColumnIndex": i + 1},
+                    "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP"}},
+                    "fields": "userEnteredFormat.wrapStrategy"}})
+    # rep tabs: Google counts the long Pending banner in col A, so size A
+    # from the other text (bold labels ~8 px a character).
+    reps = [t for t in tabs if t["title"] not in P.NOT_REP_TABS
+            and t["title"] != P.TAB_PAYOUT and t["title"] != TAB_CHECK]
+    if reps:
+        got = sh.values_batch_get([f"{_ref(t['title'])}!A1:A500" for t in reps])["valueRanges"]
+        for t, vr in zip(reps, got):
+            col = [str(r[0]) for r in vr.get("values", []) if r and r[0]
+                   and not str(r[0]).startswith(P.PENDING_BANNER)]
+            px = max([len(x) for x in col] + [8]) * 8 + 24
+            reqs = [r for r in reqs if not (
+                "updateDimensionProperties" in r
+                and r["updateDimensionProperties"]["range"]["sheetId"] == t["sheetId"]
+                and r["updateDimensionProperties"]["range"]["startIndex"] == 0)]
+            reqs.append({"updateDimensionProperties": {
+                "range": {"sheetId": t["sheetId"], "dimension": "COLUMNS",
+                          "startIndex": 0, "endIndex": 1},
+                "properties": {"pixelSize": px}, "fields": "pixelSize"}})
+    if reqs:
+        sh.batch_update({"requests": reqs})
 
 
 def _num(v):
@@ -505,7 +636,7 @@ def refresh(sheet_id, log=print):
       * a % typed straight on the payout tab (over its formula) is moved to
         B2 of the rep's tab and the payout formula is put back — so the rep
         tab always holds the %, whichever place Maud typed it (Maud 12/1);
-      * each rep tab's top block gets Training Bonus / Final Pay
+      * each rep tab's top block gets Training or Regular Bonus / Final Pay
         rows only when they have a value on the payout tab.
     Tabs already right are left alone. Returns the tabs changed."""
     from automations.recruiting_report.fill import open_by_key
@@ -513,10 +644,12 @@ def refresh(sheet_id, log=print):
     pw = sh.worksheet(P.TAB_PAYOUT)
     pv = pw.get_values(value_render_option="UNFORMATTED_VALUE")
     pf = pw.get_values(f"B1:B{len(pv)}", value_render_option="FORMULA")
+    H = [str(x).strip() for x in pv[0]][:len(HEADERS)]     # live layout (option 1 or 2)
+    H = H[:H.index("Final Pay") + 1] if "Final Pay" in H else HEADERS
     pay, prow = {}, {}
     for i, r in enumerate(pv[1:], 2):
         if r and str(r[0]).strip():
-            pay[str(r[0]).strip()] = dict(zip(HEADERS, list(r) + [""] * len(HEADERS)))
+            pay[str(r[0]).strip()] = dict(zip(H, list(r) + [""] * len(H)))
             prow[str(r[0]).strip()] = i
     tabs = [w for w in sh.worksheets() if w.title not in P.NOT_REP_TABS]
     got = sh.values_batch_get([f"{_ref(w.title)}!A1:B15" for w in tabs],
@@ -545,7 +678,7 @@ def refresh(sheet_id, log=print):
                 "rows": [{"values": [{"userEnteredValue": {"formulaValue": pct_formula(w.title)}}]}],
                 "fields": "userEnteredValue"}})
             moved.append(f"{rep} {'' if pct == '' else f'{pct:.0%}'}")
-        want = top_rows(rep, pay[rep], pct)
+        want = top_rows(rep, pay[rep], pct, H)
         same = [a for a, _ in want] == [c[0] for c in cur[:top]]
         if same and str(fcell).startswith("="):
             continue
@@ -566,6 +699,8 @@ def refresh(sheet_id, log=print):
         changed.append(w.title)
     if reqs:
         sh.batch_update({"requests": reqs})
+    if changed:                                    # new label rows -> refit those tabs
+        fit_columns(sh, set(changed))
     if moved:
         log(f"   refresh: % typed on the payout tab moved to the rep tab: {', '.join(moved)}")
     log(f"   refresh: {len(changed)} rep tab(s) changed"
@@ -586,7 +721,8 @@ def find_transfer_form(svc, folder, owner, board_id, log=print):
     None. A responses tab = 'transfer' or 'form responses' in its name and a
     Timestamp column in row 1 (hand-typed tabs without one are not forms)."""
     from automations.recruiting_report.fill import open_by_key
-    srcs = [("sales board", board_id)]
+    ids = board_id if isinstance(board_id, list) else [board_id] if board_id else []
+    srcs = [("sales board", b) for b in ids]
     try:
         srcs.append(("All in One", all_in_one(svc, folder, owner)["id"]))
     except NeedsMaud:
@@ -647,11 +783,16 @@ def apply_transfers(values, edited, roster, sunday):
         if c_need is not None and _norm(r[c_need]).startswith("n"):
             continue
         cust, to_raw = str(r[c_cust]).strip(), str(r[c_to]).strip()
+        c_kind = _hc(head, "splitting of commission")
+        kind = _norm(r[c_kind]) if c_kind is not None else ""
         frm = str(r[c_from]).strip() if c_from is not None else ""
         idx = sorted({i for k in customer_keys(cust) for i in by_cust.get(k, [])})
         if not idx:
             continue                                   # not activated this week
         row = [rn, r[c_time], cust, frm, to_raw]
+        if kind and "100%" not in kind and ("50%" in kind or "split" in kind):
+            checks.append(row + [f"split, not a full transfer ({r[c_kind]}) — set it by hand"])
+            continue
         to, cands = match_person(to_raw, roster)
         if not to:
             checks.append(row + [f"'{to_raw}' doesn't match one rep"
@@ -679,10 +820,13 @@ def apply_transfers(values, edited, roster, sunday):
 
 def write_transfer_status(ws, values, ups):
     """Status column on the form's responses tab (only blank / not-done rows)."""
-    c = _hc(values[0], "status")
-    if c is None or not ups:
+    if not ups:
         return 0
     from gspread.utils import rowcol_to_a1
+    c = _hc(values[0], "status")
+    if c is None:                    # form has none yet: add it after the last column
+        c = len(values[0])
+        ws.update(values=[["Status"]], range_name=rowcol_to_a1(1, c + 1))
     ws.batch_update([{"range": rowcol_to_a1(r, c + 1), "values": [[t]]} for r, t in ups.items()])
     return len(ups)
 
@@ -734,35 +878,43 @@ def fill_pnl(owner, sheet_id, write=False, log=print, aio_id=None, state_file=No
     B = Y for Level 1-3 / Mastermind) inserted above the last rep row so the
     totals' ranges grow. A cell is only written if it is empty or still holds
     what this job wrote last time (PNL_STATE) — anything typed by someone
-    else is left and reported. write=False only prints the plan."""
+    else is left and reported. write=False only prints the plan. Owners with
+    OWNERS[owner]["pnl"] False (test owners, e.g. Cy) are always a dry run."""
     import json
     import re
     from automations.commission_sheet.drive_auth import service
+    if write and not OWNERS.get(owner, {}).get("pnl", True) and not aio_id:
+        log(f"   PNL: {owner} is set to pnl=False (test owner) — dry run only")
+        write = False
     from automations.recruiting_report.fill import open_by_key
     svc = service()
-    folder, _board = owner_folder(svc, owner)
+    folder, _board = owner_folder(svc, owner, need_board=False)
     aio = ({"id": aio_id, "name": "(given)"} if aio_id
            else all_in_one(svc, folder, owner))          # aio_id: tests only
     state_path = Path(state_file) if state_file else PNL_STATE
     cs = open_by_key(sheet_id)
     pv = cs.worksheet(P.TAB_PAYOUT).get_values(value_render_option="UNFORMATTED_VALUE")
     title = cs.title                                  # "CW 11.22.26"
-    m = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{2})$", title)
+    m = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{2})\b", title)
     if not m:
         raise RuntimeError(f"can't read the week from the sheet name {title!r}")
     sunday = dt.date(2000 + int(m.group(3)), int(m.group(1)), int(m.group(2)))
+    H = [str(x).strip() for x in pv[0]]
+    H = H[:H.index("Final Pay") + 1] if "Final Pay" in H else HEADERS
+    tabs = {w.title for w in cs.worksheets()}         # no-rep DD lines have no tab
     pay = []
     for r in pv[1:]:
-        r = dict(zip(HEADERS, list(r) + [""] * len(HEADERS)))
+        r = dict(zip(H, list(r) + [""] * len(H)))
         name = str(r["Rep Name"]).strip()
         if name.upper() == "TOTAL":
             break                                  # notes typed below TOTAL aren't reps
-        if not name or r["Level / Rule"] == P.NOTE_EXTRA:
+        if not name or r.get("Level / Rule") == P.NOTE_EXTRA \
+                or P.safe_title(name, set()) not in tabs:
             continue
         rev = r["Revenue Brought In"] if r["Revenue Brought In"] != "" else 0
         paid = r["Final Pay"] if r["Final Pay"] != "" else ""
         pay.append((name, round(float(rev), 2),
-                    "" if paid == "" else round(float(paid), 2), str(r["Level / Rule"])))
+                    "" if paid == "" else round(float(paid), 2), str(r.get("Level / Rule", ""))))
 
     sh = open_by_key(aio["id"])
     tab = f"PNL {sunday.year}"
@@ -851,6 +1003,17 @@ def fill_pnl(owner, sheet_id, write=False, log=print, aio_id=None, state_file=No
     return {"plan": plan, "kept": kept, "new": new}
 
 
+def sync(owner, sheet_id, write=False, log=print):
+    """The repeating pass (Wed-Fri): rep tabs + % first, then the PNL, so
+    whatever the owner changed on the sheet (Option 2: their %s) lands on
+    their All in One PNL."""
+    refresh(sheet_id, log=log)
+    try:
+        fill_pnl(owner, sheet_id, write=write, log=log)
+    except NeedsMaud as e:
+        log(f"   PNL skipped — ask Maud: {e}")
+
+
 def cli(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--owner", required=True)
@@ -864,9 +1027,12 @@ def cli(argv=None):
                     help="commission sheet -> the owner's All in One PNL (dry run "
                          "unless --write)")
     ap.add_argument("--write", action="store_true")
+    ap.add_argument("--option", type=int, choices=(1, 2),
+                    help="1 = %% from the sales board, 2 = everyone 35%% (owner edits)")
+    ap.add_argument("--suffix", default="", help='added to the sheet name, e.g. " - Option 2"')
     a = ap.parse_args(argv)
-    if a.refresh:
-        refresh(a.refresh)
+    if a.refresh:                      # rep tabs, then the PNL (dry run unless --write)
+        sync(a.owner, a.refresh, write=a.write)
         return 0
     if a.pnl:
         try:
@@ -876,7 +1042,8 @@ def cli(argv=None):
             return 2
         return 0
     try:
-        out, _ = run(a.owner, a.dd_file, a.order_log_file, a.out, a.upload)
+        out, _ = run(a.owner, a.dd_file, a.order_log_file, a.out, a.upload,
+                     option=a.option, suffix=a.suffix)
     except NeedsMaud as e:
         print(f"STOPPED — ask Maud: {e}")
         return 2
