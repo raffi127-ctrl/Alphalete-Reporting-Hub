@@ -1106,7 +1106,15 @@ def _run_pass(cfg, ds, todays, cache, target, *, dry_run, simulate, stale_after,
     flaked = []   # (r, rs) that flaked this pass — retried fast at end-of-pass
     visited = []  # (r, rs) the loop has walked past — the service tick's scope
     probed_at = {}  # report_id -> last mid-pass re-probe (throttles Tableau hits)
-    for r in registry.run_order(todays, target):
+    ordered = list(registry.run_order(todays, target))
+    # Flagged (cadence.start_on_time) reports the loop has NOT reached yet also
+    # get the on-time turn. WHY (2026-12-07): new_owner_contacts is order 62.5
+    # on Lucy 1 and the 04:00 pass only reaches it ~09:40, so "first boundary
+    # after 07:15" never happened -- 09:03 / 09:20 / 09:42 instead of 07:15
+    # and the 08:30 watchdog fired. Lucy 2's NDS chain is visited at ~04:05, so
+    # this changes nothing there. Same gates (_process_one) either way.
+    ahead = [r for r in ordered if getattr(r, "start_on_time", False)]
+    for r in ordered:
         rs = ds.reports[r.report_id]
         if rs.is_terminal():
             continue
@@ -1123,8 +1131,12 @@ def _run_pass(cfg, ds, todays, cache, target, *, dry_run, simulate, stale_after,
         _service_owed(ds, visited, target, cache, probed_at,
                       dry_run=dry_run, simulate=simulate)
         # ...and start any OPT-IN report whose not_before has passed since the
-        # loop walked by it (cadence.start_on_time -- the NDS morning chain).
-        _start_on_time(cfg, ds, visited, cache, target, dry_run=dry_run,
+        # loop walked by it (cadence.start_on_time -- the NDS morning chain),
+        # or that the loop hasn't reached yet (see `ahead`).
+        seen = {v.report_id for v, _ in visited}
+        later = [(a, ds.reports[a.report_id]) for a in ahead
+                 if a.report_id not in seen and a.report_id in ds.reports]
+        _start_on_time(cfg, ds, visited + later, cache, target, dry_run=dry_run,
                        simulate=simulate, channel=channel, email_dry=email_dry)
 
         # Email a terminally-failed report the moment it's determined — before the

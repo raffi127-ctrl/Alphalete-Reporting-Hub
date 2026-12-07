@@ -342,5 +342,75 @@ class StartOnTimeOutsideTheLoopTest(unittest.TestCase):
         self.assertEqual(self.launched, ["vantura_churn", *CHAIN])
 
 
+class StartOnTimeAheadOfTheLoopTest(unittest.TestCase):
+    """A flagged report the main loop has NOT reached yet (2026-12-07).
+
+    new_owner_contacts is order 62.5 on Lucy 1 (not_before 07:15). The 04:00
+    pass only got to it at 09:42, so the on-time turn -- scoped to `visited` --
+    never saw it: 09:03 / 09:20 / 09:42 and the 08:30 watchdog fired. Replays
+    Lucy 1's main loop on the REAL config, each fake run = 10 min."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cfg = registry.load_config()
+
+    def setUp(self):
+        self.clock = [at(4, 0)]
+        self.launched = []    # (report_id, start clock)
+
+        def fake_attempt(ds, r, rs, target, *, dry_run, simulate):
+            self.launched.append((r.report_id, self.clock[0]))
+            self.clock[0] += dt.timedelta(minutes=10)
+            ds.set(r.report_id, state.DONE, reason="test run")
+            return "done"
+
+        class _Ready:
+            def report_ready(self, rpt):
+                rd = type("RD", (), {})()
+                rd.ready, rd.reason, rd.nothing_to_do = True, "ok", False
+                return rd
+
+        self.cache = _Ready()
+        patches = [
+            mock.patch.object(R, "_attempt_report", side_effect=fake_attempt),
+            mock.patch.object(R, "_guard_chrome", lambda r, **kw: None),
+            mock.patch.object(R, "_log", lambda m: None),
+            mock.patch.object(R, "_alert_new_failures", lambda *a, **k: None),
+            mock.patch.object(R, "_recheck_gated", lambda *a, **k: None),
+            mock.patch.object(R.state, "save", lambda ds: None),
+            mock.patch.object(R, "_now", lambda: self.clock[0]),
+            mock.patch.object(R.state, "_now", lambda: self.clock[0].isoformat()),
+            mock.patch.object(registry, "this_machine", lambda: "Lucy 1"),
+            mock.patch("automations.day_orchestrator.control.poll_email_controls",
+                       lambda *a, **k: []),
+            mock.patch("automations.day_orchestrator.control.apply_control",
+                       lambda *a, **k: []),
+            mock.patch("automations.day_orchestrator.notify.post_alert",
+                       side_effect=AssertionError("a test must never post")),
+        ]
+        for p in patches:
+            p.start()
+        self.addCleanup(lambda: [p.stop() for p in patches])
+        self.todays = registry.scheduled_today(self.cfg, MON, machine="Lucy 1")
+        self.ds = state.DayState(date=MON.isoformat())
+        for r in self.todays:
+            self.ds.reports[r.report_id] = state.ReportState(
+                report_id=r.report_id, display_name=r.report_id)
+
+    def test_new_owner_contacts_starts_at_the_first_boundary_after_7_15(self):
+        ids = [r.report_id for r in self.todays]
+        self.assertIn("new_owner_contacts", ids)
+        R._run_pass(self.cfg, self.ds, self.todays, self.cache, MON,
+                    dry_run=True, simulate=False, stale_after=None,
+                    channel="email", email_dry=True)
+        started = dict(self.launched)
+        self.assertIn("new_owner_contacts", started)
+        self.assertGreaterEqual(started["new_owner_contacts"], at(7, 15))
+        self.assertLess(started["new_owner_contacts"], at(7, 26),
+                        "must go at the first boundary after 07:15")
+        # Ran once: the loop skips it when it gets there (already DONE).
+        self.assertEqual([i for i, _ in self.launched].count("new_owner_contacts"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
