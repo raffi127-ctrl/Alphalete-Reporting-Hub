@@ -406,3 +406,65 @@ def test_nobody_with_a_phone_or_an_email_is_still_a_clean_zero(monkeypatch):
                                 "Contact Added": ""}])
     assert ES.contacts("raf", MON, dry_run=True, log=lambda *a: None) == 0
     assert got == {}
+
+
+def test_digi_docs_sent_carries_phone_and_email_verify():
+    """A bundle cannot go out to a number and an address nobody has
+    confirmed, so the send IS the evidence (Megan, 2026-12-07: "phone and
+    email verify should also be being checked if digi docs were sent").
+
+    `digi_docs.run` already ticks the two when it adds a Spectrum rep to
+    OwnerVille -- but only for Spectrum, and only on the pass that did the
+    adding. Everyone else kept two blank cells on a board whose whole job is
+    to show what is outstanding.
+    """
+    rows = [{"Name": "Ada", "Last Name": "Lovelace", "Digi Docs": "12/05/2026"},
+            {"Name": "Grace", "Last Name": "Hopper", "Digi Docs": ""}]
+    verdicts = {}
+    assert ES.verify_from_digi_docs(rows, verdicts) == 1
+    assert verdicts == {"Ada Lovelace": {"Phone Verify": True,
+                                         "Email Verify": True}}
+
+
+def test_a_bundle_recorded_this_pass_counts_too():
+    """The two sources disagree by one pass: the bundle this run just
+    recorded is in the verdicts and not yet on the board."""
+    rows = [{"Name": "Grace", "Last Name": "Hopper", "Digi Docs": ""}]
+    verdicts = {"Grace Hopper": {"Digi Docs": True}}
+    assert ES.verify_from_digi_docs(rows, verdicts) == 1
+    assert verdicts["Grace Hopper"]["Phone Verify"] is True
+    assert verdicts["Grace Hopper"]["Email Verify"] is True
+
+
+def test_an_ask_is_not_a_send():
+    """A NEEDS:/QUEUED: cell is the step saying it is still waiting."""
+    rows = [{"Name": "Ada", "Last Name": "L", "Digi Docs": "QUEUED: today"}]
+    verdicts = {}
+    assert ES.verify_from_digi_docs(rows, verdicts) == 0
+    assert verdicts == {}
+
+
+def test_somebody_marked_off_is_left_alone():
+    rows = [{"Name": "Gone", "Last Name": "Away", "Digi Docs": "12/05/2026",
+             ES.B.TERMINATED_AT: "12/06/2026"}]
+    verdicts = {}
+    assert ES.verify_from_digi_docs(rows, verdicts) == 0
+    assert verdicts == {}
+
+
+def test_a_real_reading_is_never_overwritten():
+    """It only ever fills a blank -- OwnerVille's own answer wins."""
+    rows = [{"Name": "Ada", "Last Name": "L", "Digi Docs": "12/05/2026"}]
+    verdicts = {"Ada L": {"Phone Verify": "12/01/2026"}}
+    ES.verify_from_digi_docs(rows, verdicts)
+    assert verdicts["Ada L"]["Phone Verify"] == "12/01/2026"
+    assert verdicts["Ada L"]["Email Verify"] is True
+
+
+def test_both_columns_belong_to_the_ownerville_step():
+    """No new source and no new permission: `plan` raises if a source writes
+    a column it does not own."""
+    from automations.icd_onboarding import fillers as F
+    owned = set(F.columns_for("ownerville"))
+    for col in ES.VERIFIED_BY_DIGI_DOCS:
+        assert col in owned, col

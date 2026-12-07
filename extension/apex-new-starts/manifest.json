@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Lucy Onboarding",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Your office's onboarding board \u2014 who started, what's left for each of them, and the weekly new starts into Apex.",
   "permissions": [
     "storage",

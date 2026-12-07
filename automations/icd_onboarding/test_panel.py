@@ -494,3 +494,24 @@ def test_the_panel_counts_a_spectrum_rep_out_of_their_own_list(page):
     assert "Onboarding Quizzes" not in left
     assert "Charter D2D Course" in left
     assert len(left) == len(B.remaining(dict(person, **{"Campaign": "Spectrum"})))
+
+
+def test_the_extension_has_no_gender_column():
+    """Megan, 2026-11-24: "gender now is just assumed based on name and does
+    not belong on the OBCL. It'll only come into play on the Apex fill" --
+    and again 2026-12-07, because the Python board dropped it that day and
+    the extension did not.
+
+    The picker sat blank on every row, which on a board of ticks reads as a
+    step nobody has done.
+    """
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2] / "extension" / "apex-new-starts"
+    js = (root / "board.js").read_text(encoding="utf-8")
+    html = (root / "popup.html").read_text(encoding="utf-8")
+    for bad in ("h-gen", "bd-gen", "GENDERS", "board_gender", "td.gen"):
+        assert bad not in js, "board.js still carries %r" % bad
+        assert bad not in html, "popup.html still carries %r" % bad
+    assert "'<th class=\"h-loc\">Location</th>'" in js, \
+        "the column before it must still be there -- this test is not just " \
+        "passing because the header block moved"

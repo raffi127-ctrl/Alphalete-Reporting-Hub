@@ -254,6 +254,58 @@ def token_account(svc) -> str:
     return ""
 
 
+# DIGI DOCS SENT MEANS PHONE AND EMAIL WERE VERIFIED (Megan, 2026-12-07:
+# "phone and email verify should also be being checked if digi docs were
+# sent"; and on the same day, "our OBCL should be marked that those 2 columns
+# were done if they've been sent their digital documents").
+#
+# A bundle cannot go out to a number and an address nobody has confirmed, so
+# the send IS the evidence. `digi_docs.run` already ticks the two the moment
+# it adds a Spectrum rep to OwnerVille -- but only for Spectrum, and only on
+# the pass that did the adding. Somebody sent on an earlier run, or onboarded
+# for anything else, kept two blank cells on a board whose whole job is to
+# show what is outstanding. On Raf's week of 12/06 that was eleven people with
+# a Digi Docs tick and two empty boxes each.
+#
+# A DERIVATION, NOT A SECOND SOURCE. It writes nothing OwnerVille disagrees
+# with: `plan` already leaves an answered cell alone, so a real reading from
+# the Charter page always wins and this only ever fills a blank. It runs in
+# the ownerville step because that step already owns all three columns
+# (`fillers.SOURCES`), so no new source and no new permission.
+VERIFIED_BY_DIGI_DOCS: Sequence[str] = ("Phone Verify", "Email Verify")
+
+
+def verify_from_digi_docs(rows: List[Dict], verdicts: Dict) -> int:
+    """Mark Phone/Email Verify for anybody whose Digi Docs is answered.
+
+    `rows` is the week's board; `verdicts` is this pass's answers, which is
+    edited in place. Counts the people touched, not the cells.
+
+    BOTH SOURCES OF "SENT", because they disagree by one pass: the bundle this
+    run just recorded is in `verdicts` and not yet on the board, and the one
+    sent last Tuesday is on the board and not in `verdicts`.
+    """
+    sent = set()
+    for r in rows or []:
+        if str(r.get(B.TERMINATED_AT) or "").strip():
+            continue                    # marked off -- not ours to tick
+        if B.answered(r.get("Digi Docs")):
+            name = ("%s %s" % (r.get("Name", ""), r.get("Last Name", ""))).strip()
+            if name:
+                sent.add(name)
+    for who, answers in (verdicts or {}).items():
+        got = (answers or {}).get("Digi Docs")
+        # True, or a date/word a reading put there -- but never an ASK, which
+        # is the step saying it is still waiting.
+        if got is True or (isinstance(got, str) and B.answered(got)):
+            sent.add(str(who))
+    for who in sorted(sent):
+        answers = verdicts.setdefault(who, {})
+        for col in VERIFIED_BY_DIGI_DOCS:
+            answers.setdefault(col, True)
+    return len(sent)
+
+
 def contacts(office_key: str, week_start: dt.date, *,
              dry_run: bool = True, log=print) -> int:
     """Contact Added, read off the office's reception Google Contacts.
@@ -1873,6 +1925,21 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
     older = _W.start_week_for(week_start)
     if older != week_start:
         weeks.append(older)
+    # Their phone and their email were confirmed before anything was sent to
+    # them, so the send says both -- see `verify_from_digi_docs`. Done once,
+    # against THIS week's board, and the same verdicts go to both weeks below.
+    try:
+        _sent_to = verify_from_digi_docs(
+            F.rows_anywhere(office_key, week_start, log=lambda *a: None),
+            verdicts)
+        if _sent_to:
+            log("  ownerville: %d person/people have had their digi docs, so "
+                "Phone Verify and Email Verify go in with them" % _sent_to)
+    except Exception as e:      # noqa: BLE001 -- never fail the step over it
+        log("  ownerville: could not read the board to carry Phone/Email "
+            "Verify across from Digi Docs (%s) -- the rest still writes"
+            % type(e).__name__)
+
     wrote = 0
     for wk in weeks:
         n = F.apply_anywhere(office_key, wk, "ownerville",

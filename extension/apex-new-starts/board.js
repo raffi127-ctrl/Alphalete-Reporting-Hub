@@ -69,12 +69,12 @@
                    'Did not show to day 1 Classroom', 'Left Classroom'];
   const WHY = 'Removed Because';
 
-  // Exactly how Apex's own dropdown spells them, so what the panel saves is
-  // what gets typed. Blank is a real choice and the default: nothing guesses a
-  // gender, because the value lands on somebody's payroll record.
-  const GENDERS = [{value: '', label: '— gender —'},
-                   {value: 'Female', label: 'Female'},
-                   {value: 'Male', label: 'Male'}];
+  // NO GENDER COLUMN ON THIS BOARD (Megan, 2026-11-24: "gender now is just
+  // assumed based on name and does not belong on the OBCL. It'll only come
+  // into play on the Apex fill"; again 2026-12-07). The Apex fill guesses it
+  // from the name at the moment it is needed, so an ICD was being asked to
+  // pick a value nothing on this board reads -- and the picker sat blank on
+  // every row, which read as a step nobody had done.
 
   // WHICH CAMPAIGN THIS PERSON IS BEING ONBOARDED FOR (Megan, 2026-12-05:
   // "there should be like a campaign column on the OBCL extension that they
@@ -197,11 +197,12 @@
   // request must not do. Same rule as board.answered in Python; the prefixes
   // are held in step by test_panel.
   // The columns beside the steps: pick, #, Name, Campaign, Classroom,
-  // Location, Gender, Remove from onboarding. Named because two rows span the
-  // whole grid and a miscount there silently shears the table -- which is
-  // what `test_the_grid_rows_span_every_column` caught the moment Campaign
-  // was added here and this was left at 7 (2026-12-05).
-  const SIDE_COLS = 8;
+  // Location, Remove from onboarding. Named because two rows span the whole
+  // grid and a miscount there silently shears the table -- which is what
+  // `test_the_grid_rows_span_every_column` caught the moment Campaign was
+  // added here and this was left at 7 (2026-12-05). Back to 7 when Gender
+  // came off (2026-12-07).
+  const SIDE_COLS = 7;
   const ASK_PREFIXES = ['NEEDS: ', 'QUEUED: '];
   const isAsk = v => ASK_PREFIXES.some(
     p => String(v == null ? '' : v).trim().indexOf(p) === 0);
@@ -276,8 +277,8 @@
   // column per step, the whole week on one screen -- not a stack of cards you
   // scroll through, and not something you have to print to see as a grid.
   //
-  // Classroom and Gender are columns like any other, except a person fills
-  // them: typed and picked straight in the chart, saved on change. Rows are
+  // Classroom and Location are columns like any other, except a person fills
+  // them: typed straight in the chart, saved on change. Rows are
   // ordered by classroom (same grouping as the printout) so a room reads as a
   // block even though every name is on the one chart.
   function render(root) {
@@ -335,7 +336,6 @@
         '<th class="h-camp">Campaign</th>' +
         '<th class="h-cls">Classroom</th>' +
         '<th class="h-loc">Location</th>' +
-        '<th class="h-gen">Gender</th>' +
         STEPS.map(s => '<th class="h-st"' +
           (BG_STEPS.indexOf(s) >= 0 ? ' data-tip="' + esc(bgKey(s)) + '"' : '') +
           '><span>' + esc(label(s)) + '</span></th>').join('') +
@@ -418,10 +418,10 @@
               : (STEPS.length - left.length) + '/' + STEPS.length) + '</span>') +
             '</td>' +
             (isOff(p)
-              // Classroom, Location and Gender are things you fill in for
-              // somebody who is coming. For somebody who is not, that space
-              // is where the answer belongs: when they came off, and why.
-              ? '<td class="gonewhy" colspan="4">Removed ' +
+              // Classroom and Location are things you fill in for somebody
+              // who is coming. For somebody who is not, that space is where
+              // the answer belongs: when they came off, and why.
+              ? '<td class="gonewhy" colspan="3">Removed ' +
                 esc(String(p['Terminated'] || '').trim()) + ' \u00b7 <b>' +
                 esc(String(p[WHY] || '').trim() || 'no reason recorded') +
                 '</b></td>'
@@ -434,11 +434,7 @@
             // Where they are working from. Typed, like the classroom:
             // nothing we read holds an office's locations (Megan, 2026-11-11).
             '<td class="loc"><input class="bd-loc" data-who="' + esc(name) +
-            '" placeholder="—" value="' + esc(p['Location'] || '') + '"></td>' +
-            '<td class="gen"><select class="bd-gen" data-who="' + esc(name) + '">' +
-            GENDERS.map(x => '<option value="' + esc(x.value) + '"' +
-              (String(p['Gender'] || '').trim() === x.value ? ' selected' : '') +
-              '>' + esc(x.label) + '</option>').join('') + '</select></td>') +
+            '" placeholder="—" value="' + esc(p['Location'] || '') + '"></td>') +
             STEPS.map(st => {
               const raw = String(p[st] == null ? '' : p[st]).trim();
               let txt = cell(raw);
@@ -769,15 +765,6 @@
         const a = {}; a[i.dataset.who] = i.value.trim();
         await ask('board_location', {office: state.office, week: state.week,
                                      assignments: a});
-        await load(state.office, state.week);
-        render(root);
-      };
-    });
-    root.querySelectorAll('.bd-gen').forEach(i => {
-      i.onchange = async () => {
-        const a = {}; a[i.dataset.who] = i.value;
-        await ask('board_gender', {office: state.office, week: state.week,
-                                   assignments: a});
         await load(state.office, state.week);
         render(root);
       };
