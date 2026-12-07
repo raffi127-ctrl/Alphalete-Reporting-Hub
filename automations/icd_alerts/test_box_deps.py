@@ -45,6 +45,10 @@ OPTIONAL = {
     # The fallback FOR patchright, which is installed. A box uses patchright;
     # this import only runs where that one is missing.
     "playwright": "the except-ImportError fallback for patchright",
+    # Read only when present: sterling_reports.check_pdf reads page 1 of the
+    # downloaded report with it, and without it falls back to the panel's own
+    # "Order Result: Passed" gate plus a real-PDF check (charter_bg job).
+    "pypdf": "sterling_reports.check_pdf falls back to the panel gate",
     # --- NOT REACHED ON A BOX. These ship because their file does, and the
     # function that imports them is a Hub path. Listed rather than installed:
     # putting Pillow, PyMuPDF, pdfminer and the Anthropic SDK on forty office

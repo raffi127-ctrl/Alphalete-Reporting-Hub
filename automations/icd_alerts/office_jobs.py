@@ -13,6 +13,8 @@ office's own logins, which live here and nowhere else.
 KINDS
   bgc_send -- sign in to the office's Sterling account and send each person
               a background-check e-invite (sterling_send.py).
+  charter_bg -- each Spectrum rep's PASSED Sterling report onto their Charter
+              "Background Check" row in OwnerVille (charter_uploads.bg_job).
   apex_week -- new starts into Apex for one week (apex_new_starts.eco_run).
               The job says WHICH WEEK; who is in it is read here.
   zoho_signin / social_check / social_post -- online presence: this office's
@@ -696,6 +698,15 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                                              office_key=office_key, log=log,
                                              location=payload.get("location") or {},
                                              package=package)
+        elif kind == "charter_bg":
+            # CHARTER'S BACKGROUND CHECK ROW (Megan 2026-12-07). This box holds
+            # the office's Sterling login and its own OwnerVille, so the
+            # report goes from one to the other here: each PASSED report is
+            # downloaded, checked, and put on the rep's Charter "Background
+            # Check" row. Dry finds and checks everything, uploads nothing.
+            from automations.charter_uploads import bg_job
+            res = bg_job.run(job.get("payload") or {}, live=live,
+                             office_key=office_key, log=log)
         elif kind == "apex_week":
             # OFF unless this office has been switched on by hand. The job
             # creates payroll records, so a machine that was never meant to run

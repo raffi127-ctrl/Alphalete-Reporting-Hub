@@ -1021,7 +1021,10 @@ var OJ_KINDS = {bgc_send: true, drug_send: true, apex_week: true,
                 // run that board NOW and answer with what each step did
                 onboarding_pass: true,
                 // is that box's Chrome answering? (read-only, launches nothing)
-                chrome_state: true};
+                chrome_state: true,
+                // Spectrum reps' PASSED Sterling reports onto their Charter
+                // Background Check row (charter_uploads/bg_job.py, 2026-12-07)
+                charter_bg: true};
 // ADMIN KEY ONLY. An office's own key queues its own sends -- that is the
 // admin page's job -- but onboarding_switch decides WHO RUNS THE BOARD, so a
 // key sitting on an office computer must not be able to turn its own board on

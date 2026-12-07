@@ -1,6 +1,6 @@
 # The files that make up the Lucy Reports agent, one per line.
 # Generated from package.AGENT_FILES -- see test_knocks.UpdateScriptTests.
-# release: 2026.12.07.9
+# release: 2026.12.07.10
 automations/icd_alerts/__init__.py
 automations/icd_alerts/config.py
 automations/icd_alerts/relay.py
@@ -75,6 +75,12 @@ automations/icd_alerts/headshot_jobs.py
 automations/headshots/__init__.py
 automations/headshots/ov_upload.py
 automations/icd_alerts/office_jobs.py
+automations/charter_uploads/__init__.py
+automations/charter_uploads/config.py
+automations/charter_uploads/names.py
+automations/charter_uploads/ov_docs.py
+automations/charter_uploads/sterling_reports.py
+automations/charter_uploads/bg_job.py
 automations/icd_alerts/social_post.py
 automations/icd_alerts/office_reviews.py
 automations/icd_alerts/office_facebook.py
@@ -89,6 +95,8 @@ automations/icd_alerts/sterling_setup.py
 automations/icd_alerts/blueink_setup.py
 automations/icd_alerts/leader_in_calendar.py
 automations/icd_alerts/pnl.py
+automations/icd_alerts/pnl_sheet.py
+automations/icd_alerts/pnl_week.py
 automations/icd_alerts/apex_signin.py
 automations/icd_alerts/apex_login.py
 automations/icd_alerts/apex_guard.py

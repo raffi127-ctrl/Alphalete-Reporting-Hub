@@ -173,6 +173,17 @@ AGENT_FILES = [
     # Office admin page jobs (Raf 2026-11-01): the admin's buttons, done on
     # this computer with this office's own logins.
     "automations/icd_alerts/office_jobs.py",
+    # Charter's Background Check row (Megan 2026-12-07): office_jobs'
+    # charter_bg job downloads each PASSED Sterling report with this office's
+    # own Sterling login and uploads it to the rep's Charter row in its own
+    # OwnerVille. Only the box-side half ships -- the ID reader (id_vision,
+    # camscanner, id_mail) and the Hub's run.py stay on the Hub.
+    "automations/charter_uploads/__init__.py",
+    "automations/charter_uploads/config.py",
+    "automations/charter_uploads/names.py",
+    "automations/charter_uploads/ov_docs.py",
+    "automations/charter_uploads/sterling_reports.py",
+    "automations/charter_uploads/bg_job.py",
     # Online presence (2026-11-08): the office's OWN Zoho, signed in on this
     # computer; office_jobs hands it the admin's approved posts. These four
     # were added to agent_files.txt -- so every office has had them since --

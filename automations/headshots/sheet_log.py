@@ -144,7 +144,8 @@ def _name_key_of(s: str) -> str:
     return _name_key(s or "")
 
 
-def find_person(values: list[list[str]], name: str, *, verbose: bool = True):
+def find_person(values: list[list[str]], name: str, *, verbose: bool = True,
+                col_label: str = COL_HEADSHOT):
     """(row, headshot_col, matched_name) for `name`, or (None, None, reason).
 
     Typo-tolerant, and refuses to choose between near-equal candidates."""
@@ -154,7 +155,7 @@ def find_person(values: list[list[str]], name: str, *, verbose: bool = True):
     for sec in sections(values):
         cols = sec["cols"]
         c_first, c_last = cols.get(COL_FIRST), cols.get(COL_LAST)
-        c_head = cols.get(COL_HEADSHOT)
+        c_head = cols.get(col_label)
         if not (c_first and c_last):
             continue
         for r in range(sec["header_row"], sec["end_row"]):
@@ -185,7 +186,7 @@ def find_person(values: list[list[str]], name: str, *, verbose: bool = True):
         return None, None, (f"ambiguous — {got!r} ({best:.2f}) vs "
                             f"{runner_name!r} ({runner:.2f})")
     if not c_head:
-        return None, None, f"no {COL_HEADSHOT!r} column in {got!r}'s section"
+        return None, None, f"no {col_label!r} column in {got!r}'s section"
     if verbose and best < 1.0:
         print(f"    sheet: matched {name!r} -> {got!r} ({best:.2f})")
     return row, c_head, got
@@ -218,8 +219,11 @@ def mark(ws, row: int, col: int, *, dry_run: bool = False) -> None:
 
 
 def log_upload(name: str, *, dry_run: bool = False,
-               verbose: bool = True) -> dict:
+               verbose: bool = True, col_label: str = COL_HEADSHOT) -> dict:
     """Mark `name`'s Headshot Photo cell on whichever OBCL tab holds them.
+
+    `col_label` picks another box the same way (charter_uploads ticks
+    "ID Uploaded" and "BG Report Uploaded" with it).
 
     Searches the newest dated tab first, then older dated tabs, then the
     rolling stack — the first tab carrying the person wins."""
@@ -228,7 +232,8 @@ def log_upload(name: str, *, dry_run: bool = False,
     for ws in candidate_tabs(sh):
         tried.append(ws.title)
         values = ws.get_values("A1:CM3000")
-        row, col, got = find_person(values, name, verbose=verbose)
+        row, col, got = find_person(values, name, verbose=verbose,
+                                    col_label=col_label)
         if row is None:
             continue
         cur = ""
