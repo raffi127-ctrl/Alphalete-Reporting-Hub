@@ -86,6 +86,10 @@ PAID_STATUSES = ("Active", ACT_DISC)
 CAL_WEEKS = 5
 SALES_WEEKS = 5
 PAY_LAG_DAYS = 7          # Credico pays one Friday later than the house Friday-after
+# The picture carries the last DAYS_SHOWN days of orders (Carlos 2026-12-06:
+# "lets just do the last 30 days of orders" -- the tab's 60 days ran nine pay
+# weeks tall). Pricing, tiers and the office churn still read the whole tab.
+DAYS_SHOWN = 30
 # Verizon's leadership steps sit higher than NDS's 10 / 14 (Carlos 2026-12-06:
 # "for verizons 45% payout they need 12 sales and 16 sales for 50%").
 PAYOUT_LEVELS = (("Entry-level pay", "30%"),
@@ -408,9 +412,9 @@ def html_for(rep: str, lines: List[dict], today: dt.date, tier: int, why: str,
             return _fmt_cell(c, ln.get(c))
         return "<tr>" + "".join('<td style="background:#%s;color:#%s">%s</td>' % (bg, fg, cell(c)) for c in COLUMNS) + "</tr>"
 
-    body = ('<div class="rep">%s</div><div class="sub">Verizon Order Log &nbsp;•&nbsp; as of %s &nbsp;•&nbsp; '
+    body = ('<div class="rep">%s</div><div class="sub">Verizon Order Log &nbsp;•&nbsp; last %d days of orders &nbsp;•&nbsp; as of %s &nbsp;•&nbsp; '
             'sale weeks Sun–Sat, paid the second Friday after once approved &nbsp;•&nbsp; office at Tier %d ($%d per new port line)</div>'
-            % (_html.escape(rep.upper()), today.strftime("%a %m/%d/%Y"), tier, C.PORT_TIER_PAY[tier]))
+            % (_html.escape(rep.upper()), DAYS_SHOWN, today.strftime("%a %m/%d/%Y"), tier, C.PORT_TIER_PAY[tier]))
     blocks = []
     for (ws_, we_, paid) in sorted(weeks):
         blocks.append('<tr><td class="band" colspan="%d">Sold Week %s to %s&nbsp;&nbsp;•&nbsp;&nbsp;Paid Friday %s</td></tr>%s'
@@ -461,11 +465,15 @@ def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None
     for l in lines:
         per[l["rep"]].append(l)
     shots: Dict[str, Path] = {}
+    cutoff = today - dt.timedelta(days=DAYS_SHOWN)
     for rep in sorted(per):
         if only and only.lower() not in rep.lower():
             continue
+        shown = [l for l in per[rep] if l["sold"] and l["sold"] >= cutoff]
+        if not shown:
+            continue                       # nothing sold in the window: no page
         png = OUT_DIR / ("%s %s.png" % (rep.replace("/", "-"), today.isoformat()))
-        shots[rep] = render(rep, per[rep], today, tier, why, orders, png)
+        shots[rep] = render(rep, shown, today, tier, why, orders, png)
         log("[verizon] rep order log: %s -- %d line(s) -> %s" % (rep, len(per[rep]), png.name))
     # the PDF pages off half-size copies: the PNGs are 2x retina, 24 of them
     # made a 32 MB file (the first run, 2026-12-06)
