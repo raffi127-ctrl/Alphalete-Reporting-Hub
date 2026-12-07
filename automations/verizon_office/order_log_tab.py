@@ -238,19 +238,25 @@ def _order_detail(sv_path: Path) -> Tuple[List, List]:
 def probe(sv_path: Path) -> List[List[str]]:
     """[[column, filled-rows, sample-type]] for every Order Detail column --
     header names and counts only, never a value, so it can be posted anywhere."""
+    import re as _re
+    from openpyxl.utils import get_column_letter
     header, body = _order_detail(sv_path)
-    out = [["Column", "Filled rows (of %d)" % len(body), "Type", "Mapped to"]]
+    out = [["Column", "Filled rows (of %d)" % len(body), "Type", "Mapped to", "Letter", "Shape"]]
     for i, h in enumerate(header):
         if not h:
             continue
         vals = [r[i] for r in body if i < len(r) and r[i] not in (None, "")]
         typ = type(vals[0]).__name__ if vals else ""
+        # SHAPE, not value: digits -> 9, letters -> a (Carlos 2026-12-06 "check
+        # column O ... or R": is any column a 10-digit number?). Still nothing
+        # anyone could dial or look up.
+        shape = _re.sub(r"[A-Za-z]", "a", _re.sub(r"\d", "9", str(vals[0])))[:24] if vals else ""
         mapped = "REQUIRED" if h in REQUIRED else ""
         for group, label in ((_OPTIONAL, "optional -> "), (_EXTRA, "extra -> ")):
             for k, cands in group.items():
                 if _find([h], *cands) is not None:
                     mapped = label + k
-        out.append([h, str(len(vals)), typ, mapped])
+        out.append([h, str(len(vals)), typ, mapped, get_column_letter(i + 1), shape])
     return out
 
 
@@ -661,9 +667,9 @@ def push_probe(table: List[List[str]], *, log=print) -> bool:
         from automations.recruiting_report.fill import _retry, open_by_key
         from automations.rc_contact_sync.status_probe import CONTROL_SHEET
         sh = open_by_key(CONTROL_SHEET)
-        ws = _ensure_tab(sh, PROBE_TAB, cols=4)
+        ws = _ensure_tab(sh, PROBE_TAB, cols=6)
         _retry(lambda: ws.clear())
-        stamp = [["probed", dt.datetime.now().isoformat(timespec="seconds"), "", ""]]
+        stamp = [["probed", dt.datetime.now().isoformat(timespec="seconds"), "", "", "", ""]]
         _retry(lambda: ws.update(stamp + table, "A1", value_input_option="RAW"))
         log("[verizon] probe -> control sheet tab %r (%d column(s))" % (PROBE_TAB, len(table) - 1))
         return True
@@ -713,7 +719,7 @@ def main(argv=None) -> int:
     if a.probe:
         table = probe(sv)
         for r in table:
-            print("  %-28s %-20s %-10s %s" % tuple(r))
+            print("  %-28s %-20s %-10s %-22s %-3s %s" % tuple(r))
         if a.push:
             push_probe(table)
         return 0
