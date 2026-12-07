@@ -704,6 +704,41 @@ def lineup_doubts(values, dropdowns, board_names) -> List[str]:
     return out
 
 
+# the lists under the car rides whose names follow the board, by label. NOT
+# Terminated (Raf's call) nor the dropdown's formula list, nor the side
+# tables to the right (their row has names, not labels).
+POOL_LISTS = ("FFP", "NEW STARTS", "ROADTRIPS", "ROADTRIP", "OFF", "O-NA")
+
+
+def plan_pool_names(values, formulas, board_names) -> Dict[str, str]:
+    """{a1: the board's spelling} for the lists under the car rides (FFP, New
+    Starts, Roadtrips, OFF, O-NA -- found by their label on the 'Rep names
+    from' row). Eve 2026-12-07: after the roll they still read last week's
+    names ('Maddock Truelsen' for 'Maddock Truelsen (Wk 2)'). Only the text
+    changes: nobody moves column, nobody is added or taken out. 'Terminated'
+    and the formula list are never touched; a formula cell neither."""
+    header, pool, _cols = lineup_layout(values)
+    if not pool:
+        return {}
+    options: Dict[str, List[str]] = {}
+    for name in board_names:
+        k = _norm(base_name(name))
+        if k and name not in options.setdefault(k, []):
+            options[k].append(name)
+    cols = [c for c, x in enumerate(values[pool - 1], 1)
+            if _norm(x) in POOL_LISTS]
+    cells: Dict[str, str] = {}
+    for r in range(pool + 1, len(values) + 1):
+        for c in cols:
+            x = str(_cell(values, r, c))
+            if not x.strip() or str(_cell(formulas, r, c)).startswith("="):
+                continue
+            found = options.get(_norm(base_name(x)))
+            if found and len(found) == 1 and x != found[0]:
+                cells[K.col_letter(c) + str(r)] = found[0]
+    return cells
+
+
 def plan_pool_repoint(formulas, pool: int, old_board: str, new_board: str) -> Dict[str, str]:
     """The dropdown's list still reading last week's board reads this week's."""
     out: Dict[str, str] = {}
@@ -739,8 +774,8 @@ def lineup_step(sh, lineup: Optional[str], old_board: Optional[str], board: Opti
         header, pool, cols = lineup_layout(values)
         if not cols:
             return ["'%s': no car-ride table found, names not checked" % lineup]
-        repoint = plan_pool_repoint(ws.get_all_values(value_render_option="FORMULA"), pool,
-                                    old_board, board) if old_board else {}
+        formulas = ws.get_all_values(value_render_option="FORMULA")
+        repoint = plan_pool_repoint(formulas, pool, old_board, board) if old_board else {}
         if repoint and apply:
             ws.batch_update([{"range": a, "values": [[f]]} for a, f in repoint.items()],
                             value_input_option="USER_ENTERED")
@@ -750,6 +785,7 @@ def lineup_step(sh, lineup: Optional[str], old_board: Optional[str], board: Opti
         names = [str(_cell(bv, r, nc)) for r in range(first, last + 1)]
         dropdowns = _dropdown_cells(sh, lineup, header + 1, pool - 1)
         cells = plan_lineup_names(values, dropdowns, names)
+        cells.update(plan_pool_names(values, formulas, names))
         notes = ["'%s' needs a person: %s" % (lineup, d) for d in lineup_doubts(values, dropdowns, names)]
         print("  '%s': %d names follow '%s', %d list formulas re-pointed" % (
             lineup, len(cells), board, len(repoint)))
@@ -759,7 +795,9 @@ def lineup_step(sh, lineup: Optional[str], old_board: Optional[str], board: Opti
             ws.batch_update([{"range": a, "values": [[v]]} for a, v in cells.items()],
                             value_input_option="RAW")
             # read it back: a write that did not take is a failure too
-            left = plan_lineup_names(ws.get_all_values(), dropdowns, names)
+            after = ws.get_all_values()
+            left = {**plan_lineup_names(after, dropdowns, names),
+                    **plan_pool_names(after, formulas, names)}
             if left:
                 notes.append("'%s': %d names still differ from the board after the update: %s"
                              % (lineup, len(left), ", ".join(sorted(left)[:10])))
@@ -829,7 +867,9 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
     old_board, old_lineup = find_tab(tabs, BOARD_PREFIX, prev), find_tab(tabs, LINEUP_PREFIX, prev)
     if board:
         print("  '%s' is already there" % board)
-        return 0, stations_step(sh, old_lineup, lineup) if apply else []
+        # a rerun after the Line Up was refreshed by hand: its names too
+        return 0, (stations_step(sh, old_lineup, lineup)
+                   + lineup_step(sh, lineup, old_board, board, True)) if apply else []
     if not old_board:
         print("  no '%s' to copy from: a week is missing, not guessing" % tab_title(BOARD_PREFIX, prev))
         return 2, ["no '%s' tab to copy" % tab_title(BOARD_PREFIX, prev)]

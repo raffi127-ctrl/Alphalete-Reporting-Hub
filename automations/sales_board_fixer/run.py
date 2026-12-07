@@ -608,6 +608,7 @@ def _main(a) -> int:
                        max_fixes=a.max_fixes)
     if not a.tab:
         _line_up_city(sh, today, have, a.apply)
+        _line_up_names(sh, today, have, a.apply)
     spaced = _spaced_tabs(sh, today)
     if spaced:
         results["nombres de tabs"] = spaced
@@ -616,6 +617,18 @@ def _main(a) -> int:
     _warn_list_changed(results, a.apply)
     print("reporte:", report(results, stamp, a.apply))
     return 0
+
+
+def _line_up_names(sh, today: dt.date, have, do_apply: bool) -> None:
+    """Eve 2026-12-07: this week's Line Up names spelled like this week's board
+    -- the car rides and the lists under them (week_roll.lineup_step). The roll
+    does it on Monday 4am, but the Line Up is often refreshed by hand after
+    that: every morning catches it. Never stops the fixer; the roll DMs."""
+    from automations.alphalete_sales_board import week_roll as WR
+    board_t, lineup_t = week_tabs(today)
+    board, lineup = TN.find(have, board_t), TN.find(have, lineup_t)
+    if board and lineup:
+        WR.lineup_step(sh, lineup, None, board, do_apply)
 
 
 def _line_up_city(sh, today: dt.date, have, do_apply: bool) -> None:

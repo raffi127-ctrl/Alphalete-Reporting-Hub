@@ -244,6 +244,52 @@ class LineUpNamesFollowTheBoard(unittest.TestCase):
         self.assertIn("not updated", notes[0])
 
 
+class LineUpPoolNamesFollowTheBoard(unittest.TestCase):
+    """Eve 2026-12-07: the lists under the car rides (New Starts, OFF, ...)
+    take the board's spelling too -- only the text, never Terminated."""
+    BOARD = ["Maddock Truelsen (Wk 2)", "Oscar Luna (Wk 3)", "Cristian Cisneros",
+             "Cesar Hurtado (Wk 2)", "Sam Twin", "Sam Twin (Wk 2)"]
+
+    def _grid(self):
+        return [["#", "Car Ride Leader #1", "Car Ride #2", "", "", "", ""],
+                ["1", "Ana Griffin", "", "", "", "", ""],
+                ["", "Rep names from Sales Board", "FFP", "New Starts", "OFF", "Terminated", "Anna Yetter"],
+                ["", "Maddock Truelsen", "", "Maddock Truelsen", "Oscar Luna (Wk 2)", "Cesar Hurtado", "Maddock Truelsen"],
+                ["", "Oscar Luna", "", "Sam Twin", "Cristian Cisneros (Wk 3)", "", ""],
+                ["", "", "", "Oscar Luna (Wk 3)", "Maddock Truelsen", "", ""]]
+
+    def _plan(self, formulas=None):
+        g = self._grid()
+        return W.plan_pool_names(g, formulas or g, self.BOARD)
+
+    def test_lists_take_the_boards_spelling(self):
+        cells = self._plan()
+        self.assertEqual(cells["D4"], "Maddock Truelsen (Wk 2)")
+        self.assertEqual(cells["E4"], "Oscar Luna (Wk 3)")
+        self.assertEqual(cells["E5"], "Cristian Cisneros")
+        self.assertEqual(cells["E6"], "Maddock Truelsen (Wk 2)")
+
+    def test_terminated_and_the_formula_list_stay(self):
+        cells = self._plan()
+        self.assertNotIn("F4", cells)
+        self.assertNotIn("B4", cells)
+        self.assertNotIn("B5", cells)
+        self.assertNotIn("G4", cells)          # side table: a name, not a list label
+
+    def test_right_names_and_two_people_on_one_name_stay(self):
+        cells = self._plan()
+        self.assertNotIn("D6", cells)
+        self.assertNotIn("D5", cells)
+
+    def test_a_formula_cell_is_not_overwritten(self):
+        f = [list(r) for r in self._grid()]
+        f[3][3] = "='Sales Board WE 12.13'!C9"
+        self.assertNotIn("D4", self._plan(f))
+
+    def test_no_pool_row_no_cells(self):
+        self.assertEqual(W.plan_pool_names([["a"], ["b"]], [["a"], ["b"]], self.BOARD), {})
+
+
 class CityGoesWithTheRefresh(unittest.TestCase):
     """Maud 2026-11-09: names + City lock in the same run."""
 
