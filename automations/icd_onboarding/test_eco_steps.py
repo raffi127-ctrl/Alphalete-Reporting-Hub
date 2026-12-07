@@ -84,6 +84,14 @@ def test_no_reception_account_ticks_nothing(monkeypatch):
 
 
 def test_a_read_that_throws_is_unread_not_an_empty_account(monkeypatch):
+    """AND IT RAISES, rather than logging the reason and answering 0.
+
+    On a Lucy that log sits on the machine somebody is reading; on an office's
+    own Mac it does not, and the Hub only ever sees the step's answer. A
+    swallowed read error came back as "contacts ok -- 0 cell(s)", exactly like
+    a week with nothing left to tick, which is how this sat unexplained on
+    Raf's box on 2026-12-07.
+    """
     from automations.second_round_contacts import contacts as K
     _account(monkeypatch)
     monkeypatch.setattr(K, "existing_index",
@@ -91,10 +99,37 @@ def test_a_read_that_throws_is_unread_not_an_empty_account(monkeypatch):
     got = _board(monkeypatch, [{"Name": "Ada", "Last Name": "L",
                                 "Phone": "(555) 010-0100", "Contact Added": ""}])
     said = []
-    assert ES.contacts("raf", MON, dry_run=True,
-                       log=lambda *a: said.append(" ".join(map(str, a)))) == 0
+    with pytest.raises(RuntimeError) as e:
+        ES.contacts("raf", MON, dry_run=True,
+                    log=lambda *a: said.append(" ".join(map(str, a))))
+    assert "could not read" in str(e.value)
+    assert "502" in str(e.value), "the reason travels with it, not just a type"
+    assert not isinstance(e.value, ES.StepNotHere), \
+        "this box IS the one that does this job -- it is a fault, not a skip"
     assert got == {}
     assert any("could not read" in s for s in said), said
+
+
+def test_a_board_with_nobody_on_it_is_a_failed_read_not_a_finished_week(monkeypatch):
+    """The week's people are what the seed writes, so an empty read is the
+    board read failing.
+
+    The two used to come out the same way: with no rows `want` is empty, so
+    the "everybody is already ticked" branch fired and the step answered 0 --
+    identical to a finished week. On an office Mac the board is read through
+    the Apps Script relay, which can answer nothing for reasons that have
+    nothing to do with the week, and every one of those reached the Hub as a
+    clean zero.
+    """
+    _account(monkeypatch, phones=("5550100100",))
+    got = _board(monkeypatch, [])
+    with pytest.raises(RuntimeError) as e:
+        ES.contacts("raf", MON, dry_run=True, log=lambda *a: None)
+    said = str(e.value)
+    assert "nobody on the week" in said
+    assert "11/22/2026" in said, "it names the week it asked for"
+    assert not isinstance(e.value, ES.StepNotHere)
+    assert got == {}
 
 
 def test_it_matches_on_the_phone(monkeypatch):

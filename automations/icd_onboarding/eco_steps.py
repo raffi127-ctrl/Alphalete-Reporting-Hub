@@ -241,6 +241,27 @@ def contacts(office_key: str, week_start: dt.date, *,
     # tick never comes off, so once everybody on the week is ticked the answer
     # cannot change and the whole read is wasted work.
     rows = F.rows_anywhere(office_key, week_start, log=log)
+    # A BOARD WITH NOBODY ON IT IS A FAILED READ, NOT A FINISHED WEEK.
+    #
+    # The two used to come out the same way. With no rows, `want` is empty, so
+    # the "everybody is already ticked" line below fired -- and the step
+    # answered "0 cells" exactly as it does on a genuinely finished week. On an
+    # office's own Mac the board is read through the Apps Script relay, which
+    # can answer nothing for reasons that have nothing to do with the week (an
+    # undeployed script, the wrong tab, a Date where a label was expected --
+    # that last one cost Raf's box 2026-12-07), and every one of those came
+    # back to the Hub as a clean zero.
+    #
+    # So an empty read says so and the pass fails on it. There is always at
+    # least one person on a week this step is asked about: the seed put them
+    # there ([[feedback_empty_means_proven_zero]]).
+    if not rows:
+        raise RuntimeError(
+            "%s's board came back with nobody on the week of %s, so there was "
+            "nothing to look up and nothing was ticked. The week's people are "
+            "what the seed writes, so an empty read is the board read failing, "
+            "not a week with no starts."
+            % (office_key, B.week_label(week_start)))
     live = [r for r in rows if not str(r.get(B.TERMINATED_AT) or "").strip()]
     want = [r for r in live if not str(r.get("Contact Added") or "").strip()]
     if not want:
@@ -251,12 +272,25 @@ def contacts(office_key: str, week_start: dt.date, *,
     try:
         svc = K.service(account)
         by_phone, by_email = K.existing_index(svc)
-    except Exception as e:      # noqa: BLE001
-        # An account that could not be READ is not an account with nobody in
-        # it. Say so and tick nothing.
+    except Exception as e:      # noqa: BLE001 -- re-raised with the reason
+        # AN ACCOUNT THAT COULD NOT BE READ IS NOT AN ACCOUNT WITH NOBODY IN
+        # IT -- and until 2026-12-07 this said so to the LOG and then answered
+        # "0 cells" to whoever asked. On a Lucy that log is on the same
+        # machine as the person reading it; on an office's own Mac it is not,
+        # and the Hub only ever gets the step's answer. So the one branch that
+        # meant "this is broken" was indistinguishable from the one that meant
+        # "there was nothing to do" -- which is how `contacts` sat at a clean
+        # zero on Raf's box with no way to see why.
+        #
+        # It raises now. The pass reports the reason per step, the box's log
+        # still has the line, and a step that could not read its source can
+        # never again be mistaken for a step with nothing to tick
+        # ([[feedback_dont_explain_away_a_zero]]).
         log("  contacts: could not read %s: %s: %s -- nothing ticked"
             % (account, type(e).__name__, str(e)[:160]))
-        return 0
+        raise RuntimeError(
+            "could not read %s's Google Contacts on this machine, so nothing "
+            "was ticked: %s: %s" % (account, type(e).__name__, str(e)[:400]))
     log("  contacts: %s holds %d contact(s) with a phone, %d with an email "
         "(looking for %d of %d)"
         % (account, len(by_phone), len(by_email), len(want), len(live)))
