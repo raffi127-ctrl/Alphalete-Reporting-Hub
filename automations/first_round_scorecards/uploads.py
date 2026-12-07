@@ -13,7 +13,8 @@ that day. #ars-recruiting-numbers only has Camila + Perla, so this goes to
 
 Deadline 4:45 PM CT (Camila 12/7): the 1st Round Scorecards tick (every 30
 min) runs this on its first tick after 4:45 on a weekday, once a day. A day
-nobody interviewed posts nothing. One thread per week, a reply per day.
+nobody interviewed posts nothing. One thread per DAY (Eve 12/7): the post
+that opens it tags Camila + Perla, the reply inside tags the interviewers.
 
     python -m automations.first_round_scorecards.uploads                 # dry-run, today
     python -m automations.first_round_scorecards.uploads --date 2026-12-04
@@ -188,19 +189,18 @@ def day_text(day: dt.date, res: Dict[str, List[str]], *, tag: bool = True) -> st
     return "\n".join(out)
 
 
-def week_title(day: dt.date) -> str:
-    sunday = day + dt.timedelta(days=6 - day.weekday())
-    return f":movie_camera: *1st Round Recordings – Uploads – WE {sunday.month}.{sunday.day}*"
+def day_title(day: dt.date) -> str:
+    return f":movie_camera: *1st Round Recordings – Uploads – {day:%A} {day.month}/{day.day}*"
 
 
-# Camila + Perla, tagged once on the post that opens the week's thread (Eve 12/7);
-# the interviewers are tagged inside, on each day's reply.
+# Camila + Perla, tagged on the post that opens each day's thread (Eve 12/7);
+# the interviewers are tagged inside, on the reply.
 TAG_ON_OPEN = ("U07FWSYP3NV", "U07R68ZGHT6")
 
 
 def opening_text(day: dt.date, *, tag: bool = True) -> str:
     tags = "\n" + " ".join(f"<@{u}>" for u in TAG_ON_OPEN) if tag else ""
-    return (week_title(day) + tags
+    return (day_title(day) + tags
             + "\nEvery weekday at 4:45 PM CT Lucy checks the recordings web. "
             "Whoever interviewed that day and hasn't uploaded gets tagged here.")
 
@@ -239,17 +239,18 @@ def due(now: dt.datetime) -> bool:
             and now.date().isoformat() not in _state().get("days", []))
 
 
-def _week_thread(cl, day: dt.date) -> str:
-    monday = (day - dt.timedelta(days=day.weekday())).isoformat()
+def _day_thread(cl, day: dt.date) -> str:
+    """The day's own thread, opened once (a retry after a failed reply reuses it)."""
+    key = day.isoformat()
     st = _state()
     threads = st.setdefault("threads", {})
-    if monday not in threads:
-        threads[monday] = cl.chat_postMessage(channel=CHANNEL_ID, text=opening_text(day),
-                                              unfurl_links=False)["ts"]
+    if key not in threads:
+        threads[key] = cl.chat_postMessage(channel=CHANNEL_ID, text=opening_text(day),
+                                           unfurl_links=False)["ts"]
         for k in sorted(threads)[:-60]:
             del threads[k]
         _save(st)
-    return threads[monday]
+    return threads[key]
 
 
 def _mark(day: dt.date) -> None:
@@ -272,7 +273,7 @@ def run(day: dt.date, *, post: bool, preview: bool = False, to: str = "") -> int
         if post and not preview:
             _mark(day)
         return 0
-    print(week_title(day) + "\n\n" + day_text(day, res, tag=not preview))
+    print(opening_text(day, tag=not preview) + "\n\n" + day_text(day, res, tag=not preview))
     if not post:
         print("\nDRY-RUN: nothing posted")
         return 0
@@ -288,10 +289,42 @@ def run(day: dt.date, *, post: bool, preview: bool = False, to: str = "") -> int
     if day.isoformat() in _state().get("days", []):
         print(f"{day} already posted - nothing to do")
         return 0
-    thread = _week_thread(cl, day)
+    thread = _day_thread(cl, day)
     cl.chat_postMessage(channel=CHANNEL_ID, thread_ts=thread, text=day_text(day, res))
     _mark(day)
     print("posted to #ars-team-announcements")
+    return 0
+
+
+TITLE_START = ":movie_camera: *1st Round Recordings – Uploads – "
+
+
+def retitle(day: dt.date, *, post: bool, ts: str = "") -> int:
+    """Re-write the post that opened a day's thread with today's title (one
+    thread per day, Eve 12/7; the 12/7 one went out titled 'WE 12.13'). Finds
+    it among the day's posts in the channel unless --ts is given."""
+    from automations.first_round_scorecards import fathom
+    from automations.shared import slack_metrics_post as smp
+    cl = smp._client()
+    if not ts:
+        start = dt.datetime.combine(day, dt.time(0), tzinfo=fathom.CT).timestamp()
+        msgs = cl.conversations_history(channel=CHANNEL_ID, oldest=str(start),
+                                        latest=str(start + 86400), limit=200)["messages"]
+        hits = [m["ts"] for m in msgs if (m.get("text") or "").startswith(TITLE_START)]
+        if len(hits) != 1:
+            print(f"{day}: {len(hits)} opening posts found - pass --ts")
+            return 1
+        ts = hits[0]
+    text = opening_text(day)
+    print(f"{day} ts {ts} ->\n{text}")
+    if not post:
+        print("\nDRY-RUN: nothing edited")
+        return 0
+    cl.chat_update(channel=CHANNEL_ID, ts=ts, text=text)
+    st = _state()
+    st.setdefault("threads", {})[day.isoformat()] = ts
+    _save(st)
+    print("edited")
     return 0
 
 
@@ -302,10 +335,15 @@ def main(argv=None) -> int:
     ap.add_argument("--preview-to-eve", action="store_true",
                     help="post in Eve's DM, names instead of tags")
     ap.add_argument("--to", default="", help="with --preview-to-eve: this channel id instead")
+    ap.add_argument("--retitle", action="store_true",
+                    help="re-write the day's opening post with the day's title")
+    ap.add_argument("--ts", default="", help="with --retitle: that post's ts")
     args = ap.parse_args(argv)
     from automations.first_round_scorecards import fathom
     now = dt.datetime.now(dt.timezone.utc).astimezone(fathom.CT)
     day = dt.date.fromisoformat(args.date) if args.date else now.date()
+    if args.retitle:
+        return retitle(day, post=args.post, ts=args.ts)
     return run(day, post=args.post, preview=args.preview_to_eve, to=args.to)
 
 

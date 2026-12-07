@@ -20070,6 +20070,29 @@
    "timeout_minutes": 10,
    "verify": null
   },
+  "first_round_uploads_retitle": {
+   "hand_run_only": true,
+   "on_scheduler": false,
+   "_note": "Hand-run handle (Eve 2026-12-07): the 1st Round Recordings - Uploads notice in #ars-team-announcements is ONE THREAD PER DAY; this re-writes a day's opening post with that day's title + the Camila/Perla tags (the 12/7 one went out titled 'WE 12.13'). `lucy rerun first_round_uploads_retitle --date YYYY-MM-DD` (optional --ts); drop --post to preview.",
+   "display_name": "1st Round Recordings Uploads - retitle a posted day",
+   "source_type": "api",
+   "command": [
+    "automations.first_round_scorecards.uploads"
+   ],
+   "base_args": [
+    "--retitle",
+    "--post"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "timeout_minutes": 10,
+   "verify": null
+  },
   "first_round_audit_checker": {
    "hand_run_only": true,
    "on_scheduler": false,

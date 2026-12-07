@@ -76,8 +76,10 @@ class OpeningTest(unittest.TestCase):
         txt = u.opening_text(DAY)
         self.assertIn("<@U07FWSYP3NV> <@U07R68ZGHT6>", txt)    # Camila + Perla
         self.assertEqual(txt.count("<@"), 2)                     # no interviewers here
-        self.assertTrue(txt.startswith(u.week_title(DAY)))
+        self.assertTrue(txt.startswith(u.day_title(DAY)))
         self.assertNotIn("<@", u.opening_text(DAY, tag=False))     # preview to Eve
+        self.assertIn("Monday 12/7", txt)                        # one thread per day
+        self.assertNotIn("WE ", txt)
 
 
 if __name__ == "__main__":
