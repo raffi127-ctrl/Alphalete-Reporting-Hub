@@ -639,5 +639,16 @@ class HandOff(unittest.TestCase):
         self.assertEqual(owners, ["Carlos Hidalgo", "Khalil Mansour", "Colten Wright", "Jairo Ruiz"])
 
 
+
+class ChurnDiag(unittest.TestCase):
+    def test_diag_is_routed_and_never_runs_the_report(self):
+        with mock.patch.object(OC, "churn_diag", return_value=0) as diag, \
+             mock.patch.object(OC, "run") as run:
+            OC.entry(["--owner-churn", "Carlos Hidalgo", "--churn-diag"])
+        diag.assert_called_once()
+        self.assertEqual(diag.call_args[0][0], ["Carlos Hidalgo"])
+        run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

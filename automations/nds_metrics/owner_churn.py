@@ -811,6 +811,79 @@ def dm_table(path: Path, offices: Sequence[OfficeChurn], missing: Sequence[str],
         log("[owner-churn] DM'd the churn picture to %s" % user)
 
 
+def churn_diag(queries: Sequence[str], today: dt.date, log=print) -> int:
+    """READ-ONLY (2026-12-06, Carlos: "dig into it now"): why two Lucys read
+    different churn buckets off the same view minutes apart. Prints, for this
+    machine: the NDS extract's own refresh stamp ('zzz Last Refresh (5)'), the
+    unfiltered ChurnALlExp buckets pulled fresh WITH and WITHOUT :refresh=yes
+    (Tableau's cache), and -- off today's cached order-log export, when this
+    machine has one -- each owner's activated phone lines by posted-date age
+    around the 30-day line. Sends nothing."""
+    from automations.office_metrics import nds_churn as NC
+    from automations.nds_metrics.run import OUT_DIR as NOUT
+    from automations.tableau_screenshots import freshness as FR
+    me = _this_machine() or "?"
+    stamp = dt.datetime.now().strftime("%H%M%S")
+    log("[churn-diag] %s at %s" % (me, dt.datetime.now().isoformat(timespec="seconds")))
+    try:
+        conf = FR.EXTRACTS["tableau:tracker_nds"]["stable_total"]
+        rp = OUT_DIR / ("churn_diag_refresh_%s.csv" % stamp)
+        _download(conf["view_url"], "zzz Last Refresh (5)", rp)
+        for r in NC._decode(rp)[:6]:
+            line = " | ".join(c for c in r if c.strip())
+            if line:
+                log("[churn-diag] %s refresh sheet: %s" % (me, line[:200]))
+    except Exception as e:  # noqa: BLE001
+        log("[churn-diag] %s refresh sheet unreadable (%s: %s)" % (me, type(e).__name__, str(e)[:120]))
+    base = NC.CHURN_VIEW_URL.split("?", 1)[0]
+    for tag, url in (("cache", base + "?:iid=1"), ("refresh=yes", base + "?:iid=1&:refresh=yes")):
+        path = OUT_DIR / ("churn_diag_%s_%s.csv" % (tag.replace("=", "_"), stamp))
+        try:
+            _download(url, NC.WORKSHEET, path)
+        except Exception as e:  # noqa: BLE001
+            log("[churn-diag] %s %s pull failed (%s: %s)" % (me, tag, type(e).__name__, str(e)[:120]))
+            continue
+        for q in queries:
+            NC._SLICE_OWNER = q
+            tot = NC._parse(path)["office_total"]
+            got = _from_view(tot) if tot else None
+            log("[churn-diag] %s %-10s %s: %s" % (me, tag, q, "  ".join(
+                "%s %d/%d" % (b, got[b]["disc"], got[b]["act"]) for b, _lo, _hi in BUCKETS)
+                if got else "no rows"))
+    ol = NOUT / ("nds_orderlog_150d_%s.csv" % today.isoformat())
+    if not ol.exists():
+        log("[churn-diag] %s has no order-log export for today -- no line ages" % me)
+        return 0
+    from automations.nds_churn import compute as NCC
+    from automations.office_metrics import nds_orderlog as NO
+    cols, data, i_owner = OW.load_export(NO._read_csv(ol), log=lambda m: None)
+    for q in queries:
+        rows, hit = OW.office_rows(cols, data, i_owner, q)
+        if len(hit) != 1:
+            continue
+        ages: Dict[int, List[int]] = {}
+        seen = set()
+        for ln in NCC.records_from_rows(list(cols.header), rows):
+            cls = NCC.box_class(ln)
+            st = (ln.get("status") or "").lower()
+            if cls not in ("wireless", "byod") or st not in NCC.ACTIVATED or not ln.get("posted"):
+                continue
+            key = (cls, NCC._line_key(ln))
+            if key in seen:
+                continue
+            seen.add(key)
+            age = (today - ln["posted"]).days
+            if 26 <= age <= 35:
+                a = ages.setdefault(age, [0, 0])
+                a[0] += 1
+                a[1] += 1 if st in NCC.DISCONNECTED else 0
+        log("[churn-diag] %s order log %s: activated phones by days since posted (as of %s): %s"
+            % (me, q, today.isoformat(), "  ".join(
+                "%dd(%s) %d/%d" % (age, (today - dt.timedelta(days=age)).strftime("%m/%d"),
+                                   ages[age][1], ages[age][0]) for age in sorted(ages))))
+    return 0
+
+
 def entry(args: Sequence[str]) -> int:
     """probe.py's --owner-churn "A;B;C" [--dm U...]."""
     args = list(args)
@@ -824,6 +897,8 @@ def entry(args: Sequence[str]) -> int:
     if not queries:
         print("[owner-churn] usage: --owner-churn \"Carlos Hidalgo;Khalil Mansour\" [--dm U...]")
         return 2
+    if "--churn-diag" in args:
+        return churn_diag(queries, dt.date.today(), log=lambda m: print(m, flush=True))
     dm = None
     if "--dm" in args:
         j = args.index("--dm")
