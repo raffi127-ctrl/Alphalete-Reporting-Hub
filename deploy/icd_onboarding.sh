@@ -51,10 +51,20 @@ if pgrep -f "automations.icd_onboarding.run" > /dev/null 2>&1; then
 fi
 
 ARGS=(--if-due)
+# A BOX MAY BE HELD DRY ON ITS OWN. Raf's ECO machine runs the whole board as
+# a shakedown before any of it writes (Megan 2026-12-06); this script also runs
+# on Lucy 1, 2 and 3, whose boards are LIVE, so the knob cannot be MODE above.
+# `icd_onboarding.eco_job.writes()` reads a marker in this machine's own config
+# dir and answers True when there is none, so the Lucys are untouched.
+MODE_WHY=""
+if [ "$MODE" = "write" ] && ! "$VENV_PY" -c         'import sys; from automations.icd_onboarding import eco_job as E; sys.exit(0 if E.writes() else 1)'         >/dev/null 2>&1; then
+    MODE="dry"
+    MODE_WHY=" (held dry by onboarding-board.dry on this machine)"
+fi
 [ "$MODE" = "write" ] && ARGS+=(--write)
 
 LOG_FILE="output/logs/icd-onboarding-$(date +%Y-%m-%d-%H%M%S).log"
-echo "[$(date)] onboarding board starting (mode=$MODE)" > "$LOG_FILE"
+echo "[$(date)] onboarding board starting (mode=$MODE$MODE_WHY)" > "$LOG_FILE"
 # Hard cap (perl alarm = portable timeout; macOS ships no `timeout`). launchd
 # never starts a job whose last run is still alive, so ONE hung pass silences
 # this box for good: 2026-11-24 13:30 Lucy 1 hung in "sterling" and nothing ran

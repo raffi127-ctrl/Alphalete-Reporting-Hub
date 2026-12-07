@@ -763,6 +763,28 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                 if payload.get("open_setup"):
                     res.update(open_setup(payload, log=log))
                 return _stamp(res, live)
+            # HELD DRY, OR LET WRITE. A box can run the whole board and
+            # write nothing -- which is how an office is shaken down before
+            # any of it touches a cell (Megan 2026-12-06, Raf's machine).
+            # Separate from `on`/`add`/`drop` on purpose: arming decides WHICH
+            # steps run here, this decides whether any of them writes, and
+            # conflating them would mean disarming a step to stop it writing.
+            wants_write = payload.get("writes")
+            if wants_write is not None and not (payload.get("on") is not None
+                                                or payload.get("add")
+                                                or payload.get("drop")):
+                if not live:
+                    res = {"status": "dry_run", "writes": EJ.writes(),
+                           "would_be": bool(wants_write),
+                           "steps": was, "here": sorted(here)}
+                else:
+                    if wants_write:
+                        EJ.let_write()
+                    else:
+                        EJ.hold_dry(str(payload.get("why") or ""))
+                    res = {"status": "ok", "writes": EJ.writes(),
+                           "steps": was}
+                return _stamp(res, live)
             want = payload.get("on")
             add = {str(x) for x in (payload.get("add") or [])}
             drop = {str(x) for x in (payload.get("drop") or [])}

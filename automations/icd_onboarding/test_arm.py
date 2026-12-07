@@ -910,3 +910,101 @@ class ABlipOnTheWayOutIsNotAFailedArming(unittest.TestCase):
         with mock.patch.object(arm, "_call", side_effect=call):
             arm.run_pass("raf", live=True)
         self.assertEqual(1, n[0])
+
+
+class ABoxCanRunEverythingAndWriteNothing(unittest.TestCase):
+    """Megan, 2026-12-06: "run this fully for Raf starting tomorrow on his ECO
+    machine ... more of a dry run ... I want to be sure we've worked out any
+    glitches".
+
+    Arming steps one at a time was right while each was going LIVE
+    (2026-12-01). A dry pass writes no cell, so that risk is absent and the
+    whole board's glitches in one log is the point -- but it needed a knob
+    that is NOT "which steps are armed", or stopping a step writing would
+    mean disarming the step you wanted to test.
+    """
+
+    def test_the_marker_is_separate_from_the_arming_marker(self):
+        from automations.icd_onboarding import eco_job as EJ
+        self.assertNotEqual(EJ.dry_path(), EJ.on_path())
+
+    def test_no_marker_means_it_writes(self):
+        import tempfile
+        from pathlib import Path
+        from automations.icd_onboarding import eco_job as EJ
+        with mock.patch.object(EJ, "_app_dir",
+                               lambda: Path(tempfile.mkdtemp())):
+            self.assertTrue(EJ.writes())
+
+    def test_holding_it_dry_and_letting_it_write_again(self):
+        import tempfile
+        from pathlib import Path
+        from automations.icd_onboarding import eco_job as EJ
+        d = Path(tempfile.mkdtemp())
+        with mock.patch.object(EJ, "_app_dir", lambda: d):
+            EJ.hold_dry("a shakedown")
+            self.assertFalse(EJ.writes())
+            self.assertIn("a shakedown", EJ.dry_path().read_text())
+            EJ.let_write()
+            self.assertTrue(EJ.writes())
+            EJ.let_write()          # twice is not an error
+
+    def test_an_unreadable_marker_leaves_it_writing(self):
+        # It must fail TOWARDS what the box did yesterday. A box that goes
+        # quietly read-only is the failure nobody notices for a week.
+        from automations.icd_onboarding import eco_job as EJ
+
+        def boom():
+            raise OSError("no")
+        with mock.patch.object(EJ, "dry_path", boom):
+            self.assertTrue(EJ.writes())
+
+    def test_the_scheduled_pass_asks_before_passing_write(self):
+        import inspect
+        from automations.icd_onboarding import eco_job as EJ
+        src = inspect.getsource(EJ)
+        self.assertIn('wr = ["--write"] if writes() else []', src)
+        # Neither branch may hardcode it any more.
+        self.assertNotIn('["--only", "no_shows", "--write"]', src)
+        self.assertNotIn('only + ["--write"]', src)
+
+    def test_status_says_when_it_is_held_dry(self):
+        import tempfile
+        from pathlib import Path
+        from automations.icd_onboarding import eco_job as EJ
+        d = Path(tempfile.mkdtemp())
+        with mock.patch.object(EJ, "_app_dir", lambda: d):
+            EJ.hold_dry("x")
+            self.assertIn("held dry", EJ.status())
+
+    def test_the_hub_sends_writes_without_touching_the_arming(self):
+        sent = {}
+
+        def fake(payload, **k):
+            sent.update(payload["office_job_enqueue"])
+            return {"ok": True, "job_id": "j1"}
+        with mock.patch.object(arm, "_call", fake):
+            arm.queue("raf", on=None, live=True, writes=False)
+        self.assertEqual(sent["payload"]["writes"], False)
+        self.assertNotIn("on", sent["payload"])
+        self.assertNotIn("add", sent["payload"])
+        self.assertNotIn("drop", sent["payload"])
+
+    def test_it_is_not_sent_at_all_unless_asked(self):
+        sent = {}
+
+        def fake(payload, **k):
+            sent.update(payload["office_job_enqueue"])
+            return {"ok": True, "job_id": "j1"}
+        with mock.patch.object(arm, "_call", fake):
+            arm.queue("raf", on=None, live=True, add=["seed"])
+        self.assertNotIn("writes", sent["payload"])
+
+    def test_an_old_box_ignoring_it_is_not_reported_as_held(self):
+        # A release before 2026.12.06.3 takes the job, finds no on/add/drop
+        # and answers with the step list alone. Believing that is how a box
+        # still writing every cell gets called a dry run.
+        import inspect
+        src = inspect.getsource(arm.main)
+        self.assertIn('if "writes" not in res:', src)
+        self.assertIn("NOTHING CHANGED", src)

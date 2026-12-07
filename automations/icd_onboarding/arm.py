@@ -87,7 +87,7 @@ def _call(extra: Dict, *, tries: int = 1, log=None) -> Dict:
 
 
 def queue(office: str, *, on: Optional[bool], live: bool, why: str = "",
-          add=None, drop=None) -> str:
+          add=None, drop=None, writes: Optional[bool] = None) -> str:
     """Queue the switch job for `office`. `on=None` with no steps only asks.
 
     `add`/`drop` name STEPS, and are what moves one thing at a time. They are
@@ -102,6 +102,13 @@ def queue(office: str, *, on: Optional[bool], live: bool, why: str = "",
         payload["drop"] = sorted(set(drop))
     if on is not None:
         payload["on"] = bool(on)
+    # WHETHER IT WRITES, which is not the same question as which steps it
+    # runs. A box can be armed for the whole board and held to reads, which is
+    # how an office is shaken down before any of it touches a cell -- the
+    # alternative, disarming steps to stop them writing, loses the thing you
+    # wanted to test.
+    if writes is not None:
+        payload["writes"] = bool(writes)
     out = _call({"office_job_enqueue": {
         "office": (office or "").strip().lower(), "kind": KIND,
         "mode": "live" if live else "dry", "payload": payload}},
@@ -262,6 +269,11 @@ def main(argv=None) -> int:
                    help="the box takes over EVERY step it can (rarely what you want)")
     g.add_argument("--off", action="store_true", help="the Hub side runs all of it again")
     g.add_argument("--status", action="store_true", help="ask the box, change nothing")
+    g.add_argument("--hold-dry", action="store_true", dest="hold_dry",
+                   help="the box keeps running every armed step and writes "
+                        "NOTHING (a shakedown). Needs --live to take effect.")
+    g.add_argument("--let-write", action="store_true", dest="let_write",
+                   help="undo --hold-dry: the box's board writes again")
     g.add_argument("--chrome", action="store_true",
                    help="ask the box whether its Chrome is answering")
     g.add_argument("--open-setup", action="store_true", dest="open_setup",
@@ -291,6 +303,35 @@ def main(argv=None) -> int:
     ap.add_argument("--why", default="")
     ap.add_argument("--wait", type=float, default=35.0, metavar="MIN")
     args = ap.parse_args(argv)
+
+    if args.hold_dry or args.let_write:
+        want = bool(args.let_write)
+        jid = queue(args.office, on=None, live=args.live, why=args.why,
+                    writes=want)
+        print("queued %s for %s (%s) -- job %s"
+              % (KIND, args.office, "live" if args.live else "dry", jid))
+        got = wait(jid, minutes=args.wait)
+        if not got:
+            return 1
+        res = got.get("result") or {}
+        print("  answered by release %s" % (res.get("release") or "?"))
+        for k in ("writes", "would_be", "steps", "error"):
+            if k in res:
+                print("  %-10s %s" % (k, res[k]))
+        # AN OLD BOX IGNORES THIS SILENTLY, which is the one answer that must
+        # not read as success. A release before 2026.12.06.3 has no `writes`
+        # branch: it takes the job, finds no on/add/drop, and answers with the
+        # step list alone -- so "held dry" would be believed of a box still
+        # writing every cell. The absent key is the proof, not the release
+        # string, because that is what the handler actually did.
+        if "writes" not in res:
+            print("  !! this box's release does not understand --hold-dry, so")
+            print("     NOTHING CHANGED. It is still writing. Let it take the")
+            print("     update first (2026.12.06.3 or later), then ask again.")
+            return 1
+        if not args.live:
+            print("  (nothing changed -- no --live)")
+        return 0 if res.get("status") in ("ok", "dry_run") else 1
 
     if args.open_setup:
         jid = open_setup(args.office, live=args.live,

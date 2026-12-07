@@ -82,6 +82,53 @@ def on_path() -> Path:
     return _app_dir() / "onboarding-board.on"
 
 
+def dry_path() -> Path:
+    """THIS BOX RUNS THE BOARD BUT WRITES NOTHING. Absent = it writes.
+
+    A SHAKEDOWN NEEDS THE WHOLE BOARD, NOT ONE STEP (Megan, 2026-12-06: "run
+    this fully for Raf starting tomorrow on his ECO machine ... more of a dry
+    run ... I want to be sure we've worked out any glitches"). Arming the
+    steps one at a time was the right shape while each one was going LIVE
+    (2026-12-01, `armed_steps`), because six new writers on a bad morning is
+    six things to tell apart. A dry pass writes no cell, so that risk is not
+    there and seeing every step's glitches in one log is the point.
+
+    PER BOX, AND NOT A KNOB IN THE SHARED SCRIPT. `deploy/icd_onboarding.sh`
+    runs on Lucy 1, 2 and 3 as well, whose boards are live -- editing its
+    MODE to "dry" would quietly stop those three writing. A marker on the one
+    machine cannot reach them.
+
+    IT FAILS TOWARDS WRITING, deliberately: an unreadable marker leaves the
+    box doing what it did yesterday rather than silently going read-only,
+    which is the failure nobody notices for a week.
+    """
+    return _app_dir() / "onboarding-board.dry"
+
+
+def writes() -> bool:
+    """Whether a pass on this machine may write. Both callers ask this."""
+    try:
+        return not dry_path().exists()
+    except Exception:       # noqa: BLE001 -- unreadable marker = write, as before
+        return True
+
+
+def hold_dry(why: str = "") -> None:
+    """Hold this machine's board to reads. Reversible with `let_write`."""
+    p = dry_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("%s %s\n" % (dt.datetime.now().isoformat(timespec="seconds"),
+                              why or "asked from the Hub"), encoding="utf-8")
+
+
+def let_write() -> None:
+    """Let this machine's board write again. Absent marker = writes."""
+    try:
+        dry_path().unlink()
+    except FileNotFoundError:
+        pass
+
+
 def log_path() -> Path:
     return _app_dir() / "onboarding-board.log"
 
@@ -428,8 +475,12 @@ def maybe_run(log=print, now: Optional[dt.datetime] = None) -> bool:
     # WHAT THIS MACHINE IS ARMED FOR, not everything it could do. Steps move
     # one at a time; the rest stay on the Hub side until they are named here.
     can = sorted(armed_steps())
+    # DRY IS A PROPERTY OF THE BOX, asked once per tick so both branches below
+    # agree. `--write` used to be hardcoded in both ([[dry_path]] says why a
+    # box is held dry).
+    wr = ["--write"] if writes() else []
     if "no_shows" in can and no_shows_due(now, state):
-        if not _start(["--only", "no_shows", "--write"], log):
+        if not _start(["--only", "no_shows"] + wr, log):
             return False
         state["no_shows_day"] = now.date().isoformat()
         _save(state)
@@ -445,7 +496,7 @@ def maybe_run(log=print, now: Optional[dt.datetime] = None) -> bool:
     only = []
     for n in board:
         only += ["--only", n]
-    if not _start(only + ["--write"], log):
+    if not _start(only + wr, log):
         return False
     state["board"] = time.time()
     _save(state)
@@ -459,6 +510,8 @@ def status() -> str:
     last = float(state.get("board", 0) or 0)
     return "\n".join([
         "switched on : %s" % ("yes" if switched_on() else "NO (nothing runs)"),
+        "writes      : %s" % ("yes" if writes()
+                              else "NO -- held dry (onboarding-board.dry)"),
         "steps armed : %s" % (", ".join(sorted(armed_steps())) or "none"),
         "steps here  : %s" % (", ".join(steps_here()) or "none"),
         "offices     : %s" % (", ".join(offices()) or "none on this machine"),
