@@ -198,14 +198,18 @@ def main(argv=None) -> int:
             from automations.verizon_office import rep_order_log as RL
             from automations.sales_boards import run as SB
             from automations.shared import slack_metrics_post as S
-            shots, pdf = RL.build(today)
+            shots, pdf, cards = RL.build(today)
             client = S._client()
             ts = SB.open_verizon_metrics_thread(client, office.sales_channel, today)
             client.files_upload_v2(channel=office.sales_channel, thread_ts=ts, file=str(pdf), filename=pdf.name,
                                    initial_comment=":clipboard: *Rep Order Logs* — %d reps, a page each — %s" % (len(shots), f"{today:%b} {today.day}"))
             print("✓ rep order log PDF (%d reps) posted into the thread" % len(shots))
+            # ... and the DMs: each rep their order log + Pay Card (Mon / Fri
+            # the comp grid and churn tiers too), Carlos + Nico the PDF
+            # (Carlos 2026-12-06). Once a day per person per picture.
+            RL.send_daily(shots, cards, pdf, today)
         except Exception as e:  # noqa: BLE001
-            print("⚠ rep order log PDF skipped (the thread posted fine): %s" % e)
+            print("⚠ rep order log PDF / DMs skipped (the thread posted fine): %s" % e)
         # (the VERIZON CHURN tab is refreshed + pictured BEFORE the post, above)
     return 0
 

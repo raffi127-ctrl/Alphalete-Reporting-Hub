@@ -391,16 +391,19 @@ def sales_box(lines: Sequence[dict], today: dt.date, orders: Dict[Tuple[str, dt.
         act = sum(1 for l in wk if l["activated"])
         canc = sum(1 for l in wk if l["Status"] in ("Cancelled", "Disconnected", ACT_DISC))
         pend = sum(1 for l in wk if l["Status"] == "Pending")
-        rev = sum(float(l["Est. Revenue"]) for l in wk if l["Status"] not in ("Cancelled", "Disconnected", ACT_DISC))
+        appr = sum(1 for l in wk if l["approved"] and l["Status"] not in ("Cancelled", "Disconnected", ACT_DISC))
         n_ord = orders.get((rep, bonus_week(sun + dt.timedelta(days=1))), 0)
         cls = "now" if sun == this_sun else ("alt" if n % 2 else "")
+        # Carlos 2026-12-06: "we need a lines approved column ... Get rid of
+        # activation rate and change it to approved rate. Get rid of the est
+        # revenue on that bottom table"
         cells = ["%d/%d" % (sat.month, sat.day), str(n_ord), C.weekly_tier(n_ord)[0].replace("T", "Tier ") if n_ord >= 4 else "-",
-                 str(sold), str(act), str(pend), str(canc),
-                 ("%.0f%%" % (100.0 * act / sold)) if sold else "-", "$" + format(rev, ",.0f")]
+                 str(sold), str(act), str(appr), str(pend), str(canc),
+                 ("%.0f%%" % (100.0 * appr / sold)) if sold else "-"]
         rows += "<tr>" + "".join('<td class="%s">%s</td>' % (cls, v) for v in cells) + "</tr>"
     return ('<div><table class="cal"><tr><td class="t" colspan="9">Sales by Week Ending (last %d weeks, Sun–Sat)</td></tr>'
-            '<tr><th>Week Ending</th><th>Orders</th><th>Tier</th><th>Lines Sold</th><th>Activated</th><th>Pending</th>'
-            '<th>Cancelled / Disc.</th><th>Activation %%</th><th>Est. Revenue</th></tr>' % SALES_WEEKS
+            '<tr><th>Week Ending</th><th>Orders</th><th>Tier</th><th>Lines Sold</th><th>Activated</th><th>Approved</th><th>Pending</th>'
+            '<th>Cancelled / Disc.</th><th>Approved %%</th></tr>' % SALES_WEEKS
             + rows + '</table></div>')
 
 
@@ -455,9 +458,10 @@ def html_for(rep: str, lines: List[dict], today: dt.date, tier: int, why: str,
             return _fmt_cell(c, ln.get(c))
         return "<tr>" + "".join('<td style="background:#%s;color:#%s">%s</td>' % (bg, fg, cell(c)) for c in columns) + "</tr>"
 
-    body = ('<div class="rep">%s</div><div class="sub">Verizon Order Log &nbsp;•&nbsp; last %d days of orders &nbsp;•&nbsp; as of %s &nbsp;•&nbsp; '
+    what = "Verizon Order Log &nbsp;•&nbsp; last %d days of orders" % DAYS_SHOWN if table else "Verizon %s" % CARD_NAME
+    body = ('<div class="rep">%s</div><div class="sub">%s &nbsp;•&nbsp; as of %s &nbsp;•&nbsp; '
             'sale weeks Sun–Sat, paid the second Friday after once approved &nbsp;•&nbsp; office at Tier %d ($%d per new port line)</div>'
-            % (_html.escape(rep.upper()), DAYS_SHOWN, today.strftime("%a %m/%d/%Y"), tier, C.PORT_TIER_PAY[tier]))
+            % (_html.escape(rep.upper()), what, today.strftime("%a %m/%d/%Y"), tier, C.PORT_TIER_PAY[tier]))
     blocks = []
     for (ws_, we_, paid) in sorted(weeks):
         blocks.append('<tr><td class="band" colspan="%d">Sold Week %s to %s&nbsp;&nbsp;•&nbsp;&nbsp;Paid Friday %s</td></tr>%s'
@@ -494,8 +498,12 @@ def render(rep: str, lines: List[dict], today: dt.date, tier: int, why: str, ord
                           width=2300 if table else 1700)
 
 
-def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None, log=print) -> Tuple[Dict[str, Path], Path]:
-    """Every rep's PNG + ONE PDF (a page per rep, by name). -> ({rep: png}, pdf)."""
+CARD_NAME = "Pay Card"       # the calendar / payout / bonus / office-tier / weekly-stats picture
+
+
+def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None, log=print):
+    """Every rep's order-log PNG, their Pay Card PNG, and ONE PDF of the order
+    logs (a page per rep, by name). -> ({rep: png}, pdf, {rep: card png})."""
     from automations.text_bundles import pdf as PDF
     today = today or dt.date.today()
     lines = lines_of(rows if rows is not None else tab_rows())
@@ -513,6 +521,7 @@ def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None
     for l in lines:
         per[l["rep"]].append(l)
     shots: Dict[str, Path] = {}
+    cards: Dict[str, Path] = {}
     levels = rep_levels(log=log)
     cutoff = today - dt.timedelta(days=DAYS_SHOWN)
     for rep in sorted(per):
@@ -525,8 +534,9 @@ def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None
         level = levels.get(name_key(rep), "entry")
         shots[rep] = render(rep, shown, today, tier, why, orders, png, level=level)
         log("[verizon] rep order log: %s is %s" % (rep, level))
-        # the boxes as their own picture, beside it (sent separately)
-        render(rep, per[rep], today, tier, why, orders, png.with_name(png.stem + " boxes.png"), boxes=True, table=False)
+        # the Pay Card, its own picture beside it (sent with the order log every day)
+        cards[rep] = render(rep, per[rep], today, tier, why, orders, png.with_name(png.stem + " pay card.png"),
+                            boxes=True, table=False, level=level)
         log("[verizon] rep order log: %s -- %d line(s) -> %s" % (rep, len(per[rep]), png.name))
     # the PDF pages off half-size copies: the PNGs are 2x retina, 24 of them
     # made a 32 MB file (the first run, 2026-12-06)
@@ -540,7 +550,124 @@ def build(today: Optional[dt.date] = None, only: Optional[str] = None, rows=None
     pages = [("Verizon Order Log — %s" % rep, "", [small[rep]]) for rep in sorted(shots)]
     pdf = PDF.build(pages, OUT_DIR / ("Verizon Rep Order Logs %s.pdf" % today.strftime("%m-%d-%Y")))
     log("[verizon] rep order log: %d page(s) -> %s (%d KB)" % (len(pages), pdf, pdf.stat().st_size // 1024))
-    return shots, pdf
+    return shots, pdf, cards
+
+
+# ------------------------------------------------------------ the sends ----
+
+SLACK_MAP_TAB = "VZ Rep Slack IDs"           # control sheet: Key | Slack ID | Name | Note
+DAILY_STATE_PATH = Path.home() / ".config" / "recruiting-report" / "verizon_rep_dm_state.json"
+MON_FRI_EXTRAS = (0, 4)                      # weekday numbers: comp grid + churn tiers ride along
+
+
+def slack_map(log=print) -> Tuple[List[str], Dict[str, str]]:
+    """(everyone, {name key: user id}) off the control sheet's 'VZ Rep Slack
+    IDs' tab. Key column = the rep's name as the Order Log spells it (ALL =
+    gets the whole-office PDF); a # in front pauses a row; a blank Slack ID
+    is skipped (logged) -- the reps not on Slack yet sit there with no id."""
+    from automations.rc_contact_sync.status_probe import CONTROL_SHEET
+    from automations.recruiting_report.fill import open_by_key
+    rows = open_by_key(CONTROL_SHEET).worksheet(SLACK_MAP_TAB).get_all_values()
+    everyone: List[str] = []
+    reps: Dict[str, str] = {}
+    for r in rows[1:]:
+        key = (r[0] if r else "").strip()
+        uid = (r[1] if len(r) > 1 else "").strip()
+        if not key or key.startswith("#") or not uid.startswith("U"):
+            continue
+        if key.upper() == "ALL":
+            everyone.append(uid)
+        else:
+            reps[name_key(key)] = uid
+    log("[verizon] who gets what: '%s' tab -> %d get the office PDF, %d rep(s) get their own" % (SLACK_MAP_TAB, len(everyone), len(reps)))
+    return everyone, reps
+
+
+def _state() -> dict:
+    import json
+    try:
+        st = json.loads(DAILY_STATE_PATH.read_text())
+        return st if isinstance(st, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _mark(today: dt.date, key: str) -> None:
+    import json
+    st = _state()
+    day = st.setdefault(today.isoformat(), {"sent": []})
+    if key not in day["sent"]:
+        day["sent"].append(key)
+    DAILY_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    DAILY_STATE_PATH.write_text(json.dumps(st, indent=1))
+
+
+def send_daily(shots: Dict[str, Path], cards: Dict[str, Path], pdf: Path, today: Optional[dt.date] = None,
+               dry: bool = False, log=print) -> int:
+    """The daily send, as Lucy (Carlos 2026-12-06: "starting tomorrow once you
+    have update send the reps their order log. send nico and i all of them
+    in a file. Every monday send an individual screenshot of the comp plan +
+    the churn tiers grid to the reps with the order log. Friday send it as
+    well" / "lets send this [the Pay Card] every day as a separate
+    screenshot with the reps order log"):
+
+      * each rep on the 'VZ Rep Slack IDs' tab: their order log, then their
+        Pay Card; on Monday and Friday the comp grid and the churn tiers
+        card too, each its own message;
+      * the ALL rows (Carlos, Nico) together in one group DM: the PDF.
+
+    Once a day per person per picture (state file), so a retry only sends
+    what is missing. -> number of failures."""
+    today = today or dt.date.today()
+    everyone, reps = slack_map(log=log)
+    extras: List[Tuple[Path, str]] = []
+    if today.weekday() in MON_FRI_EXTRAS:
+        from automations.verizon_office import payout as PO
+        try:
+            extras.append((PO.render_png(OUT_DIR / ("verizon_payout_%s.png" % today.isoformat()), today=today), ":clipboard: *Verizon Comp Grid*"))
+            extras.append((PO.churn_png(OUT_DIR / ("verizon_churn_tiers_%s.png" % today.isoformat()), today=today), ":wolf: *Verizon Churn Tiers*"))
+        except Exception as e:  # noqa: BLE001
+            log("[verizon] rep DMs: comp grid / churn tiers pictures skipped: %s" % str(e)[:120])
+    sent = set((_state().get(today.isoformat()) or {}).get("sent") or [])
+    client = None
+    if not dry:
+        from automations.icd_alerts.post import assert_posting_as_lucy
+        from automations.shared.slack_metrics_post import _client
+        client = _client()
+        assert_posting_as_lucy(log=log)
+    fails = 0
+
+    def one(channel_for: str, key: str, path: Path, comment: str) -> None:
+        nonlocal fails
+        if key in sent:
+            return
+        if dry:
+            log("[verizon] rep DMs (dry): %s <- %s" % (key, path.name))
+            return
+        try:
+            ch = client.conversations_open(users=channel_for)["channel"]["id"]
+            client.files_upload_v2(channel=ch, file=str(path), filename=path.name, initial_comment=comment)
+            _mark(today, key)
+            sent.add(key)
+        except Exception as e:  # noqa: BLE001
+            fails += 1
+            log("[verizon] rep DMs: %s FAILED: %s" % (key, str(e)[:120]))
+    day = today.strftime("%b %d")
+    for rep in sorted(shots):
+        uid = reps.get(name_key(rep))
+        if not uid:
+            log("[verizon] rep DMs: no Slack id for %s on '%s' -- skipped" % (rep, SLACK_MAP_TAB))
+            continue
+        one(uid, "%s|%s|log" % (uid, rep), shots[rep], ":clipboard: *%s* — your Verizon order log, %s" % (rep, day))
+        if rep in cards:
+            one(uid, "%s|%s|card" % (uid, rep), cards[rep], ":bar_chart: *%s* — your %s, %s" % (rep, CARD_NAME, day))
+        for k, (path, comment) in enumerate(extras):
+            one(uid, "%s|%s|extra%d" % (uid, rep, k), path, comment)
+    if everyone:
+        one(",".join(everyone), "group|%s|pdf" % ",".join(sorted(everyone)), pdf,
+            ":clipboard: *Verizon Rep Order Logs* — every rep, a page each, %s" % day)
+    log("[verizon] rep DMs: done, %d failure(s)" % fails)
+    return fails
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -552,9 +679,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                     "post every rep's picture on its own, one message per rep (Carlos "
                                     "2026-12-06: 'send nico the reps order logs but send them individually "
                                     "by rep ... a group slack. you him and i')")
+    ap.add_argument("--send-daily", action="store_true", help="the daily send (reps their pictures, Carlos + Nico the PDF)")
+    ap.add_argument("--send-daily-dry", action="store_true", help="say who would get what, send nothing")
     a = ap.parse_args(argv)
     today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
-    shots, pdf = build(today, only=a.rep)
+    shots, pdf, cards = build(today, only=a.rep)
+    if a.send_daily or a.send_daily_dry:
+        return 1 if send_daily(shots, cards, pdf, today, dry=a.send_daily_dry) else 0
     if a.group:
         from automations.icd_alerts.post import assert_posting_as_lucy
         from automations.shared.slack_metrics_post import _client
