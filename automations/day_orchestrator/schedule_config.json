@@ -651,6 +651,34 @@
    "verify": null,
    "_note": "Carlos 2026-11-29: every morning a picture of his P&L Dashboard tiles (Dashboard!A8:H19), and whenever the newest week of 'Override by ICD (Tableau)' changes, a picture of that grid (ICD + Total + 8 weeks). Both DM'd to him in Slack from Lucy (his pick). Google's PDF export of the range -> PNG. State (last ICD week sent) in ~/.config/recruiting-report/carlos_snapshots.json."
   },
+  "raf_override_by_icd": {
+   "on_scheduler": true,
+   "machine": "Lucy 3",
+   "display_name": "Raf P&L - Override by ICD (Tableau) + picture to Raf & Maud (Slack DM)",
+   "source_type": "tableau",
+   "data_sources": [],
+   "command": [
+    "automations.raf_override_by_icd.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "not_before": "07:00"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "_note": "Maud 2026-12-07: same as Carlos's 'Override by ICD updated' (carlos_security_ledger + carlos_pnl_snapshots) for Raf. Tableau MY OVERRIDE SUMMARY -> tab 'Override by ICD (Tableau)' on Monthly PNL - Raf's Accounts (1M2Vy2...); when the newest week changes, a picture of the I1 grid goes to a group DM of Raf + Maud from Lucy. MUST run on a rhidalgo box (Lucy 1/3/4) - the module refuses elsewhere. State: ~/.config/recruiting-report/raf_override_by_icd/state.json."
+ },
   "sheet_format_audit": {
    "on_scheduler": true,
    "machine": "Lucy 1",

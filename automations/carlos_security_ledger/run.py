@@ -613,21 +613,22 @@ def icd_weeks(rows: list[list]) -> list[list]:
     return out
 
 
-def write_override_by_icd(svc, periods: list[int]) -> str:
-    """Upsert Carlos's weekly override per downline ICD (Tableau 'MY OVERRIDE SUMMARY') keyed by (week, period, owner, office)."""
+def write_override_by_icd(svc, periods: list[int], sheet_id: str = PNL_SHEET_ID, out_dir: Path = OUT_DIR) -> str:
+    """Upsert the signed-in owner's weekly override per downline ICD (Tableau 'MY OVERRIDE SUMMARY') keyed by (week, period, owner, office).
+    sheet_id/out_dir default to Carlos (Lucy 2 = his login); raf_override_by_icd passes Raf's sheet on a Raf-login box."""
     from automations.shared.tableau_patchright import download_crosstab_patchright, tableau_session
     from automations.override_bulletin.pulls import read_crosstab, _with_filter
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    tabs = {x["properties"]["title"] for x in svc.get(spreadsheetId=PNL_SHEET_ID, fields="sheets.properties").execute()["sheets"]}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tabs = {x["properties"]["title"] for x in svc.get(spreadsheetId=sheet_id, fields="sheets.properties").execute()["sheets"]}
     if ICD_TAB not in tabs:
-        svc.batchUpdate(spreadsheetId=PNL_SHEET_ID, body={"requests": [{"addSheet": {"properties": {"title": ICD_TAB, "gridProperties": {"rowCount": 3000, "columnCount": 30, "frozenRowCount": 1}}}}]}).execute()
-    have = svc.values().get(spreadsheetId=PNL_SHEET_ID, range=f"'{ICD_TAB}'!A2:G", valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
+        svc.batchUpdate(spreadsheetId=sheet_id, body={"requests": [{"addSheet": {"properties": {"title": ICD_TAB, "gridProperties": {"rowCount": 3000, "columnCount": 30, "frozenRowCount": 1}}}}]}).execute()
+    have = svc.values().get(spreadsheetId=sheet_id, range=f"'{ICD_TAB}'!A2:G", valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
     keep = {(r[0], r[2], r[3], r[4]): r for r in have if len(r) >= 6 and isinstance(r[0], (int, float))}
     today, got = dt.date.today().isoformat(), 0
     with tableau_session(headless=True, verbose=False) as pg:
         for n in periods:
             label = f"Period {dt.date.today().year}-{n}"
-            path = OUT_DIR / f"Override_by_ICD_P{n}.csv"
+            path = out_dir / f"Override_by_ICD_P{n}.csv"
             try:
                 download_crosstab_patchright(_with_filter(ICD_VIEW, "Period", label), "My Override Summary", path, verbose=False, page=pg)
                 rows = icd_weeks(read_crosstab(path))
@@ -641,8 +642,8 @@ def write_override_by_icd(svc, periods: list[int]) -> str:
             got += len(rows)
             log(f"override by icd {label}: {len(rows)} rows, total {sum(r[3] for r in rows):,.2f}")
             out = sorted(keep.values(), key=lambda r: (-r[0], -r[5]))
-            svc.values().clear(spreadsheetId=PNL_SHEET_ID, range=f"'{ICD_TAB}'!A2:G5000").execute()
-            svc.values().update(spreadsheetId=PNL_SHEET_ID, range=f"'{ICD_TAB}'!A1:G{len(out) + 1}", valueInputOption="RAW", body={"values": [ICD_HEADER] + out}).execute()
+            svc.values().clear(spreadsheetId=sheet_id, range=f"'{ICD_TAB}'!A2:G5000").execute()
+            svc.values().update(spreadsheetId=sheet_id, range=f"'{ICD_TAB}'!A1:G{len(out) + 1}", valueInputOption="RAW", body={"values": [ICD_HEADER] + out}).execute()
     return f"override by icd: {got} rows refreshed from periods {periods}; {len(keep)} on the tab"
 
 

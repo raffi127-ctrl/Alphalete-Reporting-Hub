@@ -50,11 +50,11 @@ def _token() -> str:
     return c.token
 
 
-def export_png(gid: int, rng: str, out: Path, *, landscape: bool = True) -> Path:
+def export_png(gid: int, rng: str, out: Path, *, landscape: bool = True, sheet_id: str = PNL) -> Path:
     import requests
     url = ("https://docs.google.com/spreadsheets/d/%s/export?format=pdf&gid=%s&range=%s&portrait=%s&fitw=true"
            "&gridlines=false&fzr=false&printtitle=false&sheetnames=false&pagenum=UNDEFINED&horizontal_alignment=CENTER"
-           "&top_margin=0.05&bottom_margin=0.05&left_margin=0.05&right_margin=0.05") % (PNL, gid, rng, str(not landscape).lower())
+           "&top_margin=0.05&bottom_margin=0.05&left_margin=0.05&right_margin=0.05") % (sheet_id, gid, rng, str(not landscape).lower())
     r = requests.get(url, headers={"Authorization": "Bearer " + _token()}, timeout=120)
     r.raise_for_status()
     if "pdf" not in r.headers.get("content-type", ""):
@@ -86,15 +86,15 @@ def _trim(png: Path) -> None:
         im.crop((max(0, box[0] - pad), max(0, box[1] - pad), min(im.width, box[2] + pad), min(im.height, box[3] + pad))).save(png)
 
 
-def _gids(svc) -> dict:
-    return {s["properties"]["title"]: s["properties"]["sheetId"] for s in svc.get(spreadsheetId=PNL, fields="sheets.properties").execute()["sheets"]}
+def _gids(svc, sheet_id: str = PNL) -> dict:
+    return {s["properties"]["title"]: s["properties"]["sheetId"] for s in svc.get(spreadsheetId=sheet_id, fields="sheets.properties").execute()["sheets"]}
 
 
-def icd_grid(svc):
+def icd_grid(svc, sheet_id: str = PNL):
     """(range A1 string for I1 grid trimmed to ICD + Total + 8 weeks, newest week label, newest week total)."""
-    v = svc.values().get(spreadsheetId=PNL, range="'%s'!I1:J400" % ICD_TAB).execute().get("values", [])
+    v = svc.values().get(spreadsheetId=sheet_id, range="'%s'!I1:J400" % ICD_TAB).execute().get("values", [])
     last = max((i for i, r in enumerate(v) if r and str(r[0]).strip()), default=0) + 1
-    top = svc.values().get(spreadsheetId=PNL, range="'%s'!K1:K2" % ICD_TAB).execute().get("values", [])
+    top = svc.values().get(spreadsheetId=sheet_id, range="'%s'!K1:K2" % ICD_TAB).execute().get("values", [])
     week = str(top[0][0]).replace("\n", " · ") if top and top[0] else ""   # "P12 · wk 11/29"
     total = top[1][0] if len(top) > 1 and top[1] else ""
     last_col = col(10 + ICD_WEEKS - 1)          # I=8, J=9, K=10 … (col() is 0-based)
