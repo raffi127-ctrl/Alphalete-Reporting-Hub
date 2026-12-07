@@ -26,33 +26,56 @@ OUT_DIR = ROOT / "output" / "tableau_find"
 SITE = "https://us-east-1.online.tableau.com/#/site/sci"
 
 
-TYPES = ("workbook", "view", "project")
+def _links(page) -> List[tuple]:
+    """Every (text, href) on the page."""
+    return [tuple(x) for x in page.eval_on_selector_all(
+        "a[href]", "els => els.map(e => [e.innerText.trim(), e.href])")]
 
 
 def search(page, q: str, settle_ms: int = 12_000, shot: Optional[Path] = None) -> List[str]:
-    """The site's FLAT lists -- every workbook, every view, every project
-    across all folders -- each filtered by `q`, and every line of text that
-    names the word. (type=all is the project TREE: on the sci site that is
-    one top-level folder, so a filter there matched nothing even though the
-    first run, 2026-12-06 18:20, was signed in -- 'You've filtered out all
-    the content' over 'US-Sales Network'.)"""
-    seen, out = set(), []
-    for t in TYPES:
-        page.goto("%s/explore?type=%s&search=%s" % (SITE, t, quote(q)), wait_until="domcontentloaded")
-        page.wait_for_timeout(settle_ms)
-        text = page.inner_text("body")
-        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-        # evidence of WHERE the page landed, so a zero means "nothing on the
-        # site" and not "the sign-in page": the url, the title, the first lines
-        print("landed [%s]: %s | title: %s | %d text line(s)" % (t, page.url[:120], page.title()[:80], len(lines)))
-        for ln in lines[:8]:
-            print("  page: " + ln[:120])
-        if shot is not None and t == "workbook":
-            page.screenshot(path=str(shot), full_page=True)
-        for ln in lines:
-            if q.lower() in ln.lower() and ln not in seen:
-                seen.add(ln)
-                out.append("[%s] %s" % (t, ln))
+    """The site's own search (the top bar's "Press Enter to see all":
+    #/site/sci/search?q=...) -- what found 'Verizon Wireless Sales Metrics'
+    (Credico project, Diana Phan) for Carlos on 2026-12-06 after the Explore
+    list filters (type=all / workbook / view) came back empty twice. Returns
+    every line of text naming the word plus every workbook / view link."""
+    page.goto("%s/search?q=%s" % (SITE, quote(q)), wait_until="domcontentloaded")
+    page.wait_for_timeout(settle_ms)
+    text = page.inner_text("body")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    print("landed: %s | title: %s | %d text line(s)" % (page.url[:120], page.title()[:80], len(lines)))
+    for ln in lines[:8]:
+        print("  page: " + ln[:120])
+    if shot is not None:
+        page.screenshot(path=str(shot), full_page=True)
+    out, seen = [], set()
+    for ln in lines:
+        if q.lower() in ln.lower() and ln not in seen:
+            seen.add(ln)
+            out.append(ln)
+    for text_, href in _links(page):
+        if ("/workbooks/" in href or "/views/" in href) and href not in seen:
+            seen.add(href)
+            out.append("%s -> %s" % (text_[:60], href))
+    return out
+
+
+def open_workbook(page, q: str, settle_ms: int = 12_000) -> List[str]:
+    """Open the first workbook the search names and list its views (name ->
+    url), the handles the screenshot / crosstab jobs need."""
+    page.goto("%s/search?q=%s" % (SITE, quote(q)), wait_until="domcontentloaded")
+    page.wait_for_timeout(settle_ms)
+    wb = next((h for t, h in _links(page) if "/workbooks/" in h and q.lower() in (t + h).lower()), None)
+    if not wb:
+        wb = next((h for t, h in _links(page) if "/workbooks/" in h), None)
+    if not wb:
+        return ["(no workbook link on the search page)"]
+    page.goto(wb if "/views" in wb else wb.rstrip("/") + "/views", wait_until="domcontentloaded")
+    page.wait_for_timeout(settle_ms)
+    print("workbook: %s | title: %s" % (page.url[:140], page.title()[:80]))
+    out = ["workbook -> " + wb]
+    for t, h in _links(page):
+        if "/views/" in h and h not in out:
+            out.append("%s -> %s" % (t[:60], h))
     return out
 
 
@@ -60,12 +83,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="search Tableau (sci) for a word, on a Lucy")
     ap.add_argument("--q", required=True)
     ap.add_argument("--dm", help="Slack user id: send the results screenshot as Lucy")
+    ap.add_argument("--open", action="store_true", help="open the first workbook found and list its views")
     a = ap.parse_args(argv)
     from automations.shared.tableau_patchright import tableau_session
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     png = OUT_DIR / ("tableau_find_%s_%s.png" % (a.q, dt.date.today().isoformat()))
     with tableau_session(headless=True, allow_form_login=False, verbose=False) as page:
         hits = search(page, a.q, shot=png)
+        if a.open:
+            hits += open_workbook(page, a.q)
     for h in hits[:40]:
         print("  " + h[:160])
     # the Mini Control Result cell shows the TAIL (~470 chars): the TL;DR last
