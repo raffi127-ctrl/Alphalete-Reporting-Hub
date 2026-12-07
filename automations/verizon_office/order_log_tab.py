@@ -520,31 +520,62 @@ def sold_houses(office_key: str = "nicolas", *, log=print) -> Dict[str, Dict[str
         return {}
 
 
-def credico_autopay(*, log=print) -> Dict[str, Dict[str, str]]:
-    """{Order #: {'AutoPay': 'Yes'}} for every order whose paid lines ALL
-    carry Credico's $60 AutoPay kicker on the 'VZ Credico Lines' tab (Lucy
-    1's pull of the ARC fee reports). The daily file's AP_Comp_Ind missed
-    AutoPay on 118 of 324 lines Credico paid it on (2026-12-06; Carlos: "why
-    would we show that there's no autopay, but there was autopay?") and never
-    caught up on later days, so the fee report fills the blank. {} on any
-    failure -- never costs the tab."""
+def credico_fee_lines(*, log=print) -> Dict[Tuple[str, str], Dict[str, object]]:
+    """Every line Credico has paid, off the 'VZ Credico Lines' tab (Lucy 1's
+    pull of the ARC fee reports): {(order #, last 4 of the line): {paid,
+    week, tier, autopay}} with the kicker DECODED.
+
+    THE KICKER IS AMBIGUOUS ON ITS OWN. Credico's "Bonuses" rows add the $60
+    AutoPay and the weekly tier ($30 / $50 / $75 / $110) into one number, so
+    110 is either Tier 4 alone or AutoPay + Tier 2, and 60 is AutoPay alone
+    or nothing + ... Reading 110 as AutoPay put "+ AutoPay" on Danny R's
+    lines for William (Carlos 2026-12-06: "why is the actual pay lower than
+    the expected?" -- it was not, the estimate was $60 too high). The tier is
+    ONE rate per rep per Mon-Sun sales week, so each rep-week takes the rate
+    that fits the most of its lines (kicker == rate, or rate + 60 with
+    AutoPay); on 517 paid lines every one fits. {} on any failure."""
     try:
         from automations.rc_contact_sync.status_probe import CONTROL_SHEET
         from automations.recruiting_report.fill import open_by_key
         v = open_by_key(CONTROL_SHEET).worksheet("VZ Credico Lines").get_all_values()
     except Exception as e:  # noqa: BLE001
-        log("[verizon] Credico AutoPay fill skipped: %s: %s" % (type(e).__name__, str(e)[:120]))
+        log("[verizon] Credico fee lines skipped: %s: %s" % (type(e).__name__, str(e)[:120]))
         return {}
     h = v[0]
-    flags: Dict[str, list] = {}
+    rates = (0, 30, 50, 75, 110)
+    groups: Dict[tuple, list] = {}
     for r in v[1:]:
         d = dict(zip(h, r))
         if not d.get("Paid $"):
             continue
-        kick = float(d.get("Kicker $") or 0)
-        flags.setdefault(_norm(d["Order #"]), []).append(kick >= 60 and (kick - 60) in (0, 30, 50, 75, 110))
+        sold = _d(d.get("Signed Date", ""))
+        wk = (sold - dt.timedelta(days=sold.weekday())) if sold else None      # Monday of the bonus week
+        groups.setdefault((_norm(d.get("Rep", "")), wk), []).append(d)
+    out: Dict[Tuple[str, str], Dict[str, object]] = {}
+    for items in groups.values():
+        kicks = [float(d.get("Kicker $") or 0) for d in items]
+        best = max(rates, key=lambda t: sum(1 for k in kicks if k in (t, t + 60)))
+        for d, k in zip(items, kicks):
+            fits = k in (best, best + 60)
+            out[(d["Order #"], d["Line"][-4:])] = {
+                "paid": float(d["Paid $"] or 0) + k, "week": d.get("Paid Week", ""),
+                "tier": best if fits else None, "autopay": (k == best + 60) if fits else (k >= 60)}
+    return out
+
+
+def credico_autopay(*, log=print) -> Dict[str, Dict[str, str]]:
+    """{Order #: {'AutoPay': 'Yes'}} for every order whose paid lines ALL
+    carry Credico's decoded $60 AutoPay (credico_fee_lines). The daily file's
+    AP_Comp_Ind missed AutoPay on 83 of 287 lines Credico paid it on
+    (2026-12-06, decoded) and never caught up on later days, so the fee
+    report fills the blank. {} on any failure -- never costs the tab."""
+    fee = credico_fee_lines(log=log)
+    flags: Dict[str, list] = {}
+    for (order, _last4), f in fee.items():
+        flags.setdefault(_norm(order), []).append(bool(f["autopay"]))
     out = {o: {"AutoPay": "Yes"} for o, fl in flags.items() if fl and all(fl)}
-    log("[verizon] AutoPay off Credico's fee report: %d order(s) paid the $60 kicker on every line" % len(out))
+    if fee:
+        log("[verizon] AutoPay off Credico's fee report: %d order(s) paid the $60 kicker on every line" % len(out))
     return out
 
 

@@ -221,31 +221,12 @@ def totals(lines: Sequence[dict]) -> Dict[str, float]:
 
 
 def credico_paid() -> Dict[Tuple[str, str], Tuple[float, str, bool]]:
-    """{(order #, last 4 of the line): (paid $ incl. kicker, pay week)} off the
-    'VZ Credico Lines' tab. Empty (and the column blank) if the tab is
-    unreachable -- the picture still ships."""
-    try:
-        from automations.rc_contact_sync.status_probe import CONTROL_SHEET
-        from automations.recruiting_report.fill import open_by_key
-        v = open_by_key(CONTROL_SHEET).worksheet("VZ Credico Lines").get_all_values()
-    except Exception as e:  # noqa: BLE001
-        print("[verizon] rep order log: no Credico Paid column (%s)" % str(e)[:80])
-        return {}
-    h = v[0]
-    out: Dict[Tuple[str, str], Tuple[float, str]] = {}
-    for r in v[1:]:
-        d = dict(zip(h, r))
-        if not d.get("Paid $"):
-            continue
-        amt = float(d["Paid $"] or 0) + float(d.get("Kicker $") or 0)
-        wk = d.get("Paid Week", "")
-        kick = float(d.get("Kicker $") or 0)
-        # the $60 AutoPay kicker rides with the weekly bonus (60 alone, or 60
-        # + 30 / 50 / 75 / 110); the daily file's AP flag missed it on 118 of
-        # 324 such lines (2026-12-06), so the fee report is the AutoPay truth
-        autopay = kick >= 60 and (kick - 60) in (0, 30, 50, 75, 110)
-        out[(d["Order #"], d["Line"][-4:])] = (amt, wk, autopay)
-    return out
+    """{(order #, last 4 of the line): (paid $ incl. kicker, pay week,
+    AutoPay paid)} off Credico's fee file, the kicker decoded per rep-week by
+    order_log_tab.credico_fee_lines (110 is Tier 4 alone OR AutoPay + Tier 2;
+    the rep's other lines that week say which). Empty if unreachable."""
+    fee = OL.credico_fee_lines(log=print)
+    return {k: (f["paid"], f["week"], bool(f["autopay"])) for k, f in fee.items()}
 
 
 def mark_paid(lines: List[dict], paid: Dict[Tuple[str, str], Tuple[float, str, bool]]) -> int:
