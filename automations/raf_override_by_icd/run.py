@@ -15,8 +15,9 @@ WHY IT MUST RUN ON A RAF BOX: "MY Override Summary" is whoever Tableau is signed
 Carlos (chidalgo); Lucy 1/3/4 are Raf (rhidalgo). The run refuses to pull anywhere else so Carlos's
 overrides can never land on Raf's sheet.
 
-FIRST RUN: the tab doesn't exist yet → it is copied from Carlos's tab (keeps the grid formula + the
-pay-period colors), its data rows A2:G are cleared, then filled with Raf's numbers.
+FIRST RUN: if the tab is missing it is copied from Carlos's tab (keeps the grid formula + the
+pay-period colors), its data rows A2:G are cleared, then filled with Raf's numbers. While the tab has no
+data rows the pull backfills every period of the year (newest first), not just the current ± 1.
 
   python -m automations.raf_override_by_icd.run                     # daily: refresh + picture if new week
   python -m automations.raf_override_by_icd.run --periods 1,2,...,12 # backfill
@@ -108,7 +109,11 @@ def main(argv=None) -> int:
     if not a.no_pull:
         _check_login()
         m = dt.date.today().month
-        periods = [int(x) for x in a.periods.split(",") if x.strip()] or [x for x in (m + 1, m, m - 1) if 1 <= x <= 13]
+        periods = [int(x) for x in a.periods.split(",") if x.strip()]
+        if not periods:
+            have = svc.values().get(spreadsheetId=RAF_PNL, range="'%s'!A2:A3" % ICD_TAB).execute().get("values", [])
+            # empty tab = first run on the Lucy box → backfill the whole year so the grid has history
+            periods = [x for x in (m + 1, m, m - 1) if 1 <= x <= 13] if have else list(range(min(m + 1, 13), 0, -1))
         log(ledger.write_override_by_icd(svc, periods, sheet_id=RAF_PNL, out_dir=WORK))
     if a.picture != "off":
         out = Path(a.out) if a.out else Path(tempfile.mkdtemp())
