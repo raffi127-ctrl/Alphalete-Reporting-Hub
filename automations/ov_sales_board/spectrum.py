@@ -262,6 +262,38 @@ def build(roster: Roster, knock_rows: List[dict], order_lines: List[dict], *,
     }
 
 
+def sheet_starts(client) -> Dict[str, str]:
+    """{norm(name): iso start} from our Alphalete SALES BOARD sheet's Start Date column (this week's tab,
+    else last week's). Fills the start date of a Spectrum rep OwnerVille's list did not give us, so the
+    board still shows their week (Amarea Johnson, Khalil Lofton, Eve 12/07). Never fails: {}."""
+    import datetime as dt
+    try:
+        from automations.alphalete_sales_board import config as C, fill as F
+        from automations.rep_sales_fill import board as B
+        book = client.open_by_key(C.SPREADSHEET_ID)
+        titles = [w.title for w in book.worksheets()]
+        today = dt.date.today()
+        sun = today + dt.timedelta(days=6 - today.weekday())
+        for s in (sun, sun - dt.timedelta(days=7)):
+            t = F.TN.find(titles, F.tab_title(s))
+            if not t:
+                continue
+            g = book.worksheet(t).get_all_values()
+            col = next((c for c in range(1, len(g[0]) + 1)
+                        if " ".join(B.cell(g, 1, c).split()).lower().startswith("start date")), None)
+            if not col:
+                return {}
+            out = {}
+            for r in range(4, B.last_rep_row(g) + 1):
+                n, v = re.sub(r"\s*\(.*?\)", "", B.cell(g, r, 3)).strip(), to_iso(B.cell(g, r, col).strip())
+                if n and v:
+                    out[norm(n)] = v
+            return out
+    except Exception as e:  # noqa: BLE001
+        print("sheet start dates skipped (%s)" % type(e).__name__)
+    return {}
+
+
 def block_for(data: dict, roster_rows: List[dict], client=None) -> Dict:
     """Everything ov_pull needs: read both sources and build the block for this data.json."""
     if client is None:
@@ -275,9 +307,15 @@ def block_for(data: dict, roster_rows: List[dict], client=None) -> Dict:
     extra = [{"pk": str(pk), "name": p.get("name", ""), "email": p.get("email", ""), "start": p.get("start", ""),
               "retired": p.get("term", ""), "roster": "inactive" if p.get("term") else "active"}
              for pk, p in (data.get("people") or {}).items() if str(pk) not in seen and isinstance(p, dict)]
-    return build(Roster(list(roster_rows) + extra), knock_rows, lines,
-                 knock_from=data.get("knockFrom") or "0000", sales_from=data.get("salesFrom") or "0000",
-                 sales_saved=saved)
+    block = build(Roster(list(roster_rows) + extra), knock_rows, lines,
+                  knock_from=data.get("knockFrom") or "0000", sales_from=data.get("salesFrom") or "0000",
+                  sales_saved=saved)
+    if any(not p["start"] for p in block["people"].values()):
+        starts = sheet_starts(client)
+        for p in block["people"].values():
+            if not p["start"]:
+                p["start"] = starts.get(norm(p["name"]), "")
+    return block
 
 
 if __name__ == "__main__":   # look-only: what the block would hold today, without OwnerVille ids
