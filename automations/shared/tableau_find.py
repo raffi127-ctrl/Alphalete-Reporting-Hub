@@ -32,14 +32,26 @@ def _links(page) -> List[tuple]:
         "a[href]", "els => els.map(e => [e.innerText.trim(), e.href])")]
 
 
+def _type_search(page, q: str, settle_ms: int) -> None:
+    """The search page ignores ?q= (it opened on '655 results' with an empty
+    box, 2026-12-06 18:29): type the word into the top bar and press Enter,
+    the way Carlos found the workbook."""
+    page.goto("%s/search" % SITE, wait_until="domcontentloaded")
+    page.wait_for_timeout(settle_ms // 2)
+    box = page.locator("input[placeholder*='Search']").first
+    box.click()
+    box.fill(q)
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(settle_ms)
+
+
 def search(page, q: str, settle_ms: int = 12_000, shot: Optional[Path] = None) -> List[str]:
     """The site's own search (the top bar's "Press Enter to see all":
     #/site/sci/search?q=...) -- what found 'Verizon Wireless Sales Metrics'
     (Credico project, Diana Phan) for Carlos on 2026-12-06 after the Explore
     list filters (type=all / workbook / view) came back empty twice. Returns
     every line of text naming the word plus every workbook / view link."""
-    page.goto("%s/search?q=%s" % (SITE, quote(q)), wait_until="domcontentloaded")
-    page.wait_for_timeout(settle_ms)
+    _type_search(page, q, settle_ms)
     text = page.inner_text("body")
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     print("landed: %s | title: %s | %d text line(s)" % (page.url[:120], page.title()[:80], len(lines)))
@@ -62,8 +74,7 @@ def search(page, q: str, settle_ms: int = 12_000, shot: Optional[Path] = None) -
 def open_workbook(page, q: str, settle_ms: int = 12_000) -> List[str]:
     """Open the first workbook the search names and list its views (name ->
     url), the handles the screenshot / crosstab jobs need."""
-    page.goto("%s/search?q=%s" % (SITE, quote(q)), wait_until="domcontentloaded")
-    page.wait_for_timeout(settle_ms)
+    _type_search(page, q, settle_ms)
     wb = next((h for t, h in _links(page) if "/workbooks/" in h and q.lower() in (t + h).lower()), None)
     if not wb:
         wb = next((h for t, h in _links(page) if "/workbooks/" in h), None)
