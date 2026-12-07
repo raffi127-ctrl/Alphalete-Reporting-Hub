@@ -56,23 +56,30 @@ def test_the_hub_runner_delegates_rather_than_keeping_a_second_copy():
 def test_no_token_is_a_skip_that_ticks_nothing(monkeypatch):
     """A box without the token is not broken; it is not the one that does this
     job. Nothing is ticked on the way past, so a skipped pass can never read
-    as 'nobody has been contacted'."""
+    as 'nobody has been contacted'.
+
+    IT RAISES RATHER THAN RETURNING 0 -- the whole point of `StepNotHere`:
+    from the Hub a zero is indistinguishable from a week where nobody has
+    signed anything, and the prover printed exactly that as "ok 0 cell(s)".
+    This asserted the old `return 0` contract and stayed green because
+    `unittest discover` cannot collect this module.
+    """
     _account(monkeypatch, token=False)
     got = _board(monkeypatch, [{"Name": "Ada", "Last Name": "Lovelace",
                                 "Phone": "(555) 010-0100", "Contact Added": ""}])
-    said = []
-    assert ES.contacts("raf", MON, dry_run=True,
-                       log=lambda *a: said.append(" ".join(map(str, a)))) == 0
+    with pytest.raises(ES.StepNotHere) as e:
+        ES.contacts("raf", MON, dry_run=True, log=lambda *a: None)
+    assert "no Google Contacts token" in str(e.value)
     assert got == {}
-    assert any("no Contacts token" in s for s in said), said
 
 
 def test_no_reception_account_ticks_nothing(monkeypatch):
+    # Also a StepNotHere and not a zero -- see the test above.
     monkeypatch.setattr(ES, "reception_account", lambda key: "")
     got = _board(monkeypatch, [{"Name": "Ada", "Last Name": "L"}])
-    said = []
-    assert ES.contacts("raf", MON, dry_run=True,
-                       log=lambda *a: said.append(" ".join(map(str, a)))) == 0
+    with pytest.raises(ES.StepNotHere) as e:
+        ES.contacts("raf", MON, dry_run=True, log=lambda *a: None)
+    assert "no reception account" in str(e.value)
     assert got == {}
 
 

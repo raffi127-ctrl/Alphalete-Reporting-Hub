@@ -16,6 +16,7 @@ def _ES():
 
 
 import datetime as dt
+import pytest
 
 from automations.icd_onboarding import board as B
 from automations.icd_onboarding import run as R
@@ -443,10 +444,14 @@ def test_an_office_with_no_reception_account_is_said_not_ticked(monkeypatch):
     has not been given one yet is UNREAD, not a week where nobody was rung."""
     from automations.icd_onboarding import eco_steps as ES
     monkeypatch.setattr(ES, "reception_account", lambda key: "")
-    said = []
-    assert R.from_contacts("raf", MONDAY, dry_run=True,
-                           log=lambda *a: said.append(" ".join(map(str, a)))) == 0
-    assert any("no reception account" in s for s in said), said
+    # IT RAISES `StepNotHere` RATHER THAN RETURNING 0, which is the point of
+    # that class: a zero reads from the Hub as "nobody was rung this week".
+    # The pass catches it and records a skip (eco_steps, the run loop). These
+    # two asserted the old `return 0` and stayed green because
+    # `unittest discover` cannot collect this module at all.
+    with pytest.raises(ES.StepNotHere) as e:
+        R.from_contacts("raf", MONDAY, dry_run=True, log=lambda *a: None)
+    assert "no reception account" in str(e.value)
 
 
 def test_an_account_this_machine_has_no_token_for_is_skipped(monkeypatch):
@@ -455,10 +460,9 @@ def test_an_account_this_machine_has_no_token_for_is_skipped(monkeypatch):
     monkeypatch.setattr(ES, "reception_account", lambda key: "recep@example.com")
     monkeypatch.setattr(K, "has_token", lambda a: False)
     monkeypatch.setattr(K, "token_file", lambda a: "tok.json")
-    said = []
-    assert R.from_contacts("raf", MONDAY, dry_run=True,
-                           log=lambda *a: said.append(" ".join(map(str, a)))) == 0
-    assert any("no Contacts token" in s for s in said), said
+    with pytest.raises(ES.StepNotHere) as e:
+        R.from_contacts("raf", MONDAY, dry_run=True, log=lambda *a: None)
+    assert "no Google Contacts token" in str(e.value)
 
 
 def test_a_fully_ticked_week_never_touches_the_contacts_account(monkeypatch):

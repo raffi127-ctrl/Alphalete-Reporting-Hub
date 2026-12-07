@@ -36,7 +36,18 @@ def test_switched_on_and_due_starts_the_board(monkeypatch):
     J.switch_on("test")
     noon = dt.datetime(2026, 11, 24, 12, 0)
     assert J.maybe_run(log=lambda *a: None, now=noon) is True
-    assert started == [["--write"]]
+    # NAMED, never "everything" (2026-12-01): a pass asks for exactly the
+    # armed steps, so arming one more is the only thing that makes this
+    # machine do one more. This asserted `[["--write"]]` -- the shape from
+    # before that change -- and went unnoticed because `unittest discover`
+    # cannot collect this module.
+    assert len(started) == 1
+    asked = started[0]
+    assert "--write" in asked, "a box that is not held dry writes"
+    named = [asked[i + 1] for i, x in enumerate(asked) if x == "--only"]
+    assert named, "the steps must be named, not left to the default"
+    assert "no_shows" not in named, "the walk keeps its own slot"
+    assert set(named) <= set(J.steps_here())
 
 
 def test_a_machine_with_no_office_never_starts_anything(monkeypatch):
@@ -112,19 +123,50 @@ def test_it_runs_overnight_now_rather_than_stopping_at_half_eight():
     assert J.board_due(night, {"board": night.timestamp() - 61 * 60}) is True
 
 
+def _slot(day=(2026, 11, 24), *, plus_minutes=0):
+    """The walk's own slot, off the constants. Hardcoding 21:15 here is what
+    let the slot move to 22:45 on 2026-12-06 with these tests still green
+    under `unittest discover`, which cannot collect this module at all."""
+    at = dt.datetime(*day, J.NO_SHOWS_HOUR, J.NO_SHOWS_MINUTE)
+    return at + dt.timedelta(minutes=plus_minutes)
+
+
 def test_the_no_shows_walk_fires_at_or_after_its_slot_not_inside_one_minute():
     """IT SHIPPED AT 19:30 AND NEVER RAN. A walk that only fires in one
     minute meets whatever else is running that minute and is lost; a machine
-    can also be asleep at 21:15."""
-    assert J.no_shows_due(dt.datetime(2026, 11, 24, 21, 14), {}) is False
-    assert J.no_shows_due(dt.datetime(2026, 11, 24, 21, 15), {}) is True
+    can also be asleep at its slot."""
+    assert J.no_shows_due(_slot(plus_minutes=-1), {}) is False
+    assert J.no_shows_due(_slot(), {}) is True
     assert J.no_shows_due(dt.datetime(2026, 11, 24, 23, 59), {}) is True
+
+
+def test_the_slot_is_clear_of_the_resume_push(monkeypatch):
+    """THE WALK AND THE PUSH SHARE THIS OFFICE'S APPSTREAM ACCOUNT, and until
+    2026-12-06 the slot sat inside the push's hours, so the walk could never
+    get the account: three asks in a row were refused with the push 17, 23 and
+    3 minutes into a walk.
+
+    The push runs DAY_START-DAY_END, ticks every EVERY_MINUTES and each walk
+    lasts WALK_MINUTES_MULTI on a multi-office box, so the last tick that can
+    START is DAY_END minus a minute and it holds the account that much longer.
+    """
+    from automations.icd_alerts import resume_push as RP
+    slot = (J.NO_SHOWS_HOUR, J.NO_SHOWS_MINUTE)
+    assert slot >= RP.DAY_END, (
+        "the no-shows slot must not sit inside the resume push's hours")
+    last_start = dt.datetime(2026, 11, 24, *RP.DAY_END) - dt.timedelta(minutes=1)
+    frees_at = last_start + dt.timedelta(minutes=RP.WALK_MINUTES_MULTI)
+    assert dt.datetime(2026, 11, 24, *slot) >= frees_at, (
+        "the last push walk of the day is still holding AppStream at %s"
+        % frees_at.strftime("%H:%M"))
+    assert J.NO_SHOWS_MINUTE != 30, (
+        "the board pass's own minute, on the same profile")
 
 
 def test_the_no_shows_walk_runs_once_a_day():
     done = {"no_shows_day": dt.date(2026, 11, 24).isoformat()}
-    assert J.no_shows_due(dt.datetime(2026, 11, 24, 22, 0), done) is False
-    assert J.no_shows_due(dt.datetime(2026, 11, 25, 22, 0), done) is True
+    assert J.no_shows_due(_slot(), done) is False
+    assert J.no_shows_due(_slot((2026, 11, 25)), done) is True
 
 
 def test_the_no_shows_walk_goes_first_when_both_are_due(monkeypatch):
@@ -136,9 +178,10 @@ def test_the_no_shows_walk_goes_first_when_both_are_due(monkeypatch):
     monkeypatch.setattr(J, "offices", lambda: ["raf"])
     monkeypatch.setattr(J, "steps_here", lambda: ["contacts", "no_shows"])
     J.switch_on("test")
-    at_night = dt.datetime(2026, 11, 24, 21, 30)
+    at_night = _slot(plus_minutes=15)
     assert J.maybe_run(log=lambda *a: None, now=at_night) is True
-    assert started == [["--only", "no_shows", "--write"]]
+    assert started == [["--only", "no_shows", "--write"]], (
+        "a box that is not held dry still writes")
 
 
 def test_a_step_this_copy_does_not_have_is_never_asked_for(monkeypatch):
@@ -151,7 +194,7 @@ def test_a_step_this_copy_does_not_have_is_never_asked_for(monkeypatch):
     monkeypatch.setattr(J, "offices", lambda: ["raf"])
     monkeypatch.setattr(J, "steps_here", lambda: ["contacts"])
     J.switch_on("test")
-    at_night = dt.datetime(2026, 11, 24, 21, 30)
+    at_night = _slot(plus_minutes=15)
     J.maybe_run(log=lambda *a: None, now=at_night)
     assert ["--only", "no_shows", "--write"] not in started, \
         "a step this copy does not have must never be asked for"
@@ -188,3 +231,32 @@ def test_the_write_flag_is_on_the_scheduled_pass():
 def test_an_unreadable_switch_is_off(monkeypatch):
     monkeypatch.setattr(J, "on_path", lambda: (_ for _ in ()).throw(OSError("no")))
     assert J.switched_on() is False
+
+
+def test_a_box_held_dry_still_runs_every_step_and_writes_nothing(monkeypatch):
+    """The shakedown shape (Megan 2026-12-06). Held dry must NOT mean fewer
+    steps: the point is to exercise all of them, so the only difference is
+    the absent `--write`."""
+    started = []
+    monkeypatch.setattr(J, "_start", lambda a, log: started.append(a) or True)
+    monkeypatch.setattr(J, "offices", lambda: ["raf"])
+    monkeypatch.setattr(J, "no_shows_due", lambda *a, **k: False)
+    monkeypatch.setattr(J, "writes", lambda: False)
+    J.switch_on("test")
+    noon = dt.datetime(2026, 11, 24, 12, 0)
+    assert J.maybe_run(log=lambda *a: None, now=noon) is True
+    asked = started[0]
+    assert "--write" not in asked
+    named = [asked[i + 1] for i, x in enumerate(asked) if x == "--only"]
+    assert named, "held dry is not a reason to run fewer steps"
+
+
+def test_the_walk_is_dry_too_when_the_box_is(monkeypatch):
+    started = []
+    monkeypatch.setattr(J, "_start", lambda a, log: started.append(a) or True)
+    monkeypatch.setattr(J, "offices", lambda: ["raf"])
+    monkeypatch.setattr(J, "steps_here", lambda: ["contacts", "no_shows"])
+    monkeypatch.setattr(J, "writes", lambda: False)
+    J.switch_on("test")
+    assert J.maybe_run(log=lambda *a: None, now=_slot(plus_minutes=15)) is True
+    assert started == [["--only", "no_shows"]]

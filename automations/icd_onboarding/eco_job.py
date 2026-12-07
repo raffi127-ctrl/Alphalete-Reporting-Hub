@@ -59,8 +59,25 @@ from typing import Dict, Optional, Set
 # recruiter marks a radio, and 21:15 is after the office closes and before the
 # next morning's Blue Ink send at 7:30. :15 and not :30, because :30 is the
 # board run's own minute and the two drive the same ApplicantStream profile.
-NO_SHOWS_HOUR = 21
-NO_SHOWS_MINUTE = 15
+# AFTER THE RESUME PUSH HAS LET GO OF APPSTREAM, which 21:15 was not.
+# Measured on Raf's box 2026-12-06: `resume_push` runs 05:30-22:00
+# (DAY_START/DAY_END), ticks every 15 min (EVERY_MINUTES) and each walk lasts
+# 25 (WALK_MINUTES_MULTI -- his machine works three office queues). A 25-minute
+# job on a 15-minute clock never lets go, so it holds this office's
+# ApplicantStream account for that whole window and the walk below could never
+# get in: three asks in a row came back "17 min in", "23 min in", then a fresh
+# one "3 min in".
+#
+# 22:45 and not 22:15: the last tick that can START is 21:59, and 25 minutes
+# later is 22:24. It keeps every reason the old slot was picked -- after the
+# office closes, before the next morning's Blue Ink send at 7:30, and not :30,
+# which is the board pass's own minute on the same profile.
+#
+# THE BOARD PASS ITSELF NEEDED NOTHING: its bands already run hourly
+# 22:00-05:30 (icd_onboarding.cadence), so `seed` gets about seven clear
+# attempts a night. This slot was the one thing pinned inside the window.
+NO_SHOWS_HOUR = 22
+NO_SHOWS_MINUTE = 45
 
 # A pass that has been going this long is a crash's leftover, not a run. The
 # Lucys' wrapper bounds the same thing with `pgrep`; a lock with a time in it
