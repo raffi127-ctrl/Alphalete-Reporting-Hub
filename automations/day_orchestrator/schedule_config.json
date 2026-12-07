@@ -4553,6 +4553,54 @@
    },
    "machine": "Lucy 3"
   },
+  "charter_uploads": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false = NOT in the 4am batch. Charter Uploads (Megan 2026-12-07) runs ITSELF every 15 minutes via the STANDALONE com.alphalete.charter-uploads LaunchAgent on Lucy 1 (deploy/charter_uploads_15min.sh, which gates 08:00-20:59). 08:00-20:00: reads back Raf's ECO box's answers to the charter_bg office job and hands it whoever is newly owed a Sterling report (Spectrum, showed, BG Status Passed, 'BG Report Uploaded' unticked); each person at most every config.BG_RETRY_MIN. 14:00-20:00 on a cohort day: the ID email in reception -- not in -> ONE text to 'ORIENTATION CREW - Real'; in -> each showed Spectrum rep's photo ID (cropped, checked twice by Claude) onto Charter's Government ID row and 'ID Uploaded' ticked. Lucy 1 because it holds reception's Gmail token, Raf's OwnerVille and the group text (bg_check_sync's fail alerts go from it), and because Lucy 3's OwnerVille session belongs to Digi Docs. Needs the Claude key there: `lucy push_cred_file brand-audit-anthropic 'Lucy 1'`. Present here so `lucy rerun charter_uploads` works; base_args --watch WITHOUT --live is a dry tick.",
+   "display_name": "Charter Uploads (IDs + BG reports)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.charter_uploads.run"
+   ],
+   "base_args": [
+    "--watch"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "logs_on_event_only": true,
+   "_event_log_note": "publishes to the Hub only when a tick uploaded, handed over, read back or texted something (green at most hourly, red at once) -- same rule as lucy_translate.",
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   },
+   "machine": "Lucy 1"
+  },
+  "install_charter_uploads_agent": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Present only so `lucy rerun install_charter_uploads_agent --machine \"Lucy 1\"` installs/refreshes the STANDALONE com.alphalete.charter-uploads LaunchAgent (deploy/charter_uploads_15min.sh, StartInterval 900). install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",
+   "machine": "Lucy 1",
+   "display_name": "Install Charter Uploads agent (15-min)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "charter-uploads"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   }
+  },
   "install_lucy_translate_agent": {
    "on_scheduler": false,
    "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Present only so `lucy rerun install_lucy_translate_agent --machine \"Lucy 3\"` installs/refreshes the STANDALONE com.alphalete.lucy-translate LaunchAgent (deploy/lucy_translate_1min.sh, StartInterval 60). FIRST live run BASELINES each channel's existing posts (posts nothing). install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",

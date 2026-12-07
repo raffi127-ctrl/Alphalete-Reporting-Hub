@@ -218,12 +218,57 @@ def mark(ws, row: int, col: int, *, dry_run: bool = False) -> None:
     }]})
 
 
+def mark_many(ws, cells: list[tuple[int, int]], *, dry_run: bool = False) -> None:
+    """mark() for several cells, still ONE request (same updateCells reason)."""
+    if dry_run or not cells:
+        return
+    ws.spreadsheet.batch_update({"requests": [{
+        "updateCells": {
+            "start": {"sheetId": ws.id, "rowIndex": row - 1,
+                      "columnIndex": col - 1},
+            "rows": [{"values": [{
+                "userEnteredValue": {"boolValue": True},
+                "userEnteredFormat": {"backgroundColor": LIGHT_GREEN}}]}],
+            "fields": ("userEnteredValue,"
+                       "userEnteredFormat.backgroundColor"),
+        }
+    } for row, col in cells]})
+
+
+def same_person_cells(values: list[list[str]], got: str, *,
+                      col_label: str = COL_HEADSHOT) -> list[tuple[int, int]]:
+    """(row, col) of `col_label` on EVERY row carrying exactly `got`'s name --
+    a person can sit in two charts of one tab (Kassidy Sebestyen-Eaves 12/7:
+    the 12:30 chart and the 1:00 showed chart)."""
+    key = _name_key_of(got)
+    out = []
+    for sec in sections(values):
+        cols = sec["cols"]
+        c_first, c_last = cols.get(COL_FIRST), cols.get(COL_LAST)
+        c_box = cols.get(col_label)
+        if not (c_first and c_last and c_box):
+            continue
+        for r in range(sec["header_row"], sec["end_row"]):
+            row = values[r] if r < len(values) else []
+            first = _norm(row[c_first - 1]) if len(row) >= c_first else ""
+            last = _norm(row[c_last - 1]) if len(row) >= c_last else ""
+            if first and first != COL_FIRST and _name_key_of(f"{first} {last}") == key:
+                out.append((r + 1, c_box))
+    return out
+
+
 def log_upload(name: str, *, dry_run: bool = False,
-               verbose: bool = True, col_label: str = COL_HEADSHOT) -> dict:
+               verbose: bool = True, col_label: str = COL_HEADSHOT,
+               every_copy: bool = False) -> dict:
     """Mark `name`'s Headshot Photo cell on whichever OBCL tab holds them.
 
     `col_label` picks another box the same way (charter_uploads ticks
     "ID Uploaded" and "BG Report Uploaded" with it).
+
+    `every_copy` ticks AND greens the box on every row of that tab carrying
+    the same name, not just the topmost (charter_uploads, Megan 12/7: "why is
+    Kassidy not green" -- the 1:00 copy she reads was left white). Copies
+    already ticked are greened again; a white tick looks undone.
 
     Searches the newest dated tab first, then older dated tabs, then the
     rolling stack — the first tab carrying the person wins."""
@@ -236,6 +281,16 @@ def log_upload(name: str, *, dry_run: bool = False,
                                     col_label=col_label)
         if row is None:
             continue
+        if every_copy:
+            cells = same_person_cells(values, got, col_label=col_label) or [(row, col)]
+            was = [_norm(values[r - 1][c - 1]).upper()
+                   if r - 1 < len(values) and c - 1 < len(values[r - 1]) else ""
+                   for r, c in cells]
+            mark_many(ws, cells, dry_run=dry_run)
+            status = ("already_marked" if all(w == "TRUE" for w in was)
+                      else "would_mark" if dry_run else "marked")
+            return {"status": status, "name": name, "tab": ws.title,
+                    "row": row, "rows": [r for r, _ in cells], "matched_as": got}
         cur = ""
         if row - 1 < len(values) and col - 1 < len(values[row - 1]):
             cur = _norm(values[row - 1][col - 1]).upper()

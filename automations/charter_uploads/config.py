@@ -31,11 +31,12 @@ OUT_DIR = REPO / "output" / "charter_ids"          # gitignored (personal IDs)
 
 # --- the live switches. Off = read, decide and say; nothing is uploaded,
 # ticked or texted. ---------------------------------------------------------
-IDS_UPLOAD_LIVE = False
-BG_UPLOAD_LIVE = False
-TEXT_LIVE = False
+IDS_UPLOAD_LIVE = True     # Megan 2026-12-07: "look for the ID email at 2pm"
+BG_UPLOAD_LIVE = False     # on once Raf's box's first dry charter_bg job checks out
+TEXT_LIVE = True           # ...and "post in this text group that it hasn't been sent"
 
 # --- when the ID email is looked for (Megan 2026-12-07) ---------------------
+BG_FROM = dt.time(8, 0)              # Sterling reports: all working day
 ID_CHECK_FROM = dt.time(14, 0)       # first look
 ID_CHECK_EVERY_MIN = 15              # then every 15 minutes...
 ID_CHECK_UNTIL = dt.time(20, 0)      # ...until it is in (or the day is over)
@@ -63,8 +64,10 @@ ROW_BG = "Background Check"
 # Raf's ECO box holds Alphalete's Sterling login (it sends the BG invites) and
 # its own OwnerVille: the 'charter_bg' office job (bg_job.py) is done there.
 BG_OFFICE = "raf"
-# A job not answered in this long is asked for again on the next tick.
-BG_JOB_STALE_MIN = 45
+# A person handed over is not handed over again for this long, answered or
+# not: each hand-over is a Sterling sign-in on Raf's box (and an emailed
+# code), and a report that is not Passed yet will not be in 15 minutes either.
+BG_RETRY_MIN = 180
 
 
 def day_dir(day: dt.date) -> Path:

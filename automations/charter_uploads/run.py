@@ -108,7 +108,8 @@ def upload_ids(found: Dict[str, dict], *, live: bool, log=print) -> List[dict]:
             if on_file:
                 tick = sheet_log.log_upload(name, dry_run=not live,
                                             verbose=False,
-                                            col_label="ID Uploaded")
+                                            col_label="ID Uploaded",
+                                            every_copy=True)
                 res["obcl"] = tick.get("status")
             log(f"  {name}: {res['status']}"
                 + (f" · OBCL {res['obcl']}" if res.get("obcl") else "")
@@ -148,36 +149,42 @@ def bg_owed(values) -> list:
             if p.bg_status.strip().lower().startswith("pass") and not p.bg_done]
 
 
-def bg_queue(day: dt.date, *, live: bool, log=print) -> Dict:
-    """Hand the people owed a report to the office's computer, once each.
-    A person already in an unanswered job (younger than BG_JOB_STALE_MIN) is
-    not sent again."""
+def bg_queue(day: dt.date, *, live: bool, dry_job: bool = False,
+             log=print) -> Dict:
+    """Hand the people owed a report to the office's computer.
+
+    live -> a live job. Not live -> only SAYS who it would hand over, unless
+    dry_job asks for a dry job on purpose (`--bg` by hand): a dry job is still
+    a Sterling sign-in on Raf's box. Anyone handed over in the last
+    BG_RETRY_MIN minutes is left alone."""
     from automations.charter_uploads import obcl
-    from automations.office_admin import relay_client as RC
     _ws, values = obcl.open_week()
     owed = bg_owed(values)
     st = load_state(day)
     jobs = st.setdefault("bg_jobs", [])
     now = dt.datetime.now()
-    busy = set()
+    recent = set()
     for j in jobs:
         age = (now - dt.datetime.fromisoformat(j["queued"])).total_seconds() / 60
-        if not j.get("collected") and age < C.BG_JOB_STALE_MIN:
-            busy |= set(j["people"])
-    todo = [p for p in owed if p.name not in busy]
-    log(f"BG report owed: {len(owed)} · already with {C.BG_OFFICE}'s computer: "
-        f"{len(owed) - len(todo)} · to hand over: {len(todo)}")
+        if age < C.BG_RETRY_MIN:
+            recent |= set(j["people"])
+    todo = [p for p in owed if p.name not in recent]
+    log(f"BG report owed: {len(owed)} · handed over in the last "
+        f"{C.BG_RETRY_MIN} min: {len(owed) - len(todo)} · to hand over: "
+        f"{len(todo)}")
     if not todo:
         return {"queued": 0}
+    if not (live or dry_job):
+        log("  (dry) would hand over: " + ", ".join(p.name for p in todo))
+        return {"queued": 0, "would": [p.name for p in todo]}
+    from automations.office_admin import relay_client as RC
     payload = {"people": [{"first": p.first, "last": p.last} for p in todo]}
-    jid = RC.request_job(C.BG_OFFICE, "charter_bg", payload,
-                         mode="live" if live else "dry")
+    mode = "live" if live else "dry"
+    jid = RC.request_job(C.BG_OFFICE, "charter_bg", payload, mode=mode)
     jobs.append({"job_id": jid, "queued": now.isoformat(timespec="seconds"),
-                 "people": [p.name for p in todo], "mode":
-                 "live" if live else "dry"})
+                 "people": [p.name for p in todo], "mode": mode})
     save_state(day, st)
-    log(f"  queued {jid} ({'live' if live else 'dry'}) for "
-        + ", ".join(p.name for p in todo))
+    log(f"  queued {jid} ({mode}) for " + ", ".join(p.name for p in todo))
     return {"queued": len(todo), "job_id": jid}
 
 
@@ -204,7 +211,8 @@ def bg_collect(day: dt.date, *, log=print) -> List[Dict]:
                        or (r.get("status") == "uploaded" and r.get("verified")))
             if on_file and live:
                 t = sheet_log.log_upload(name, verbose=False,
-                                         col_label="BG Report Uploaded")
+                                         col_label="BG Report Uploaded",
+                                         every_copy=True)
                 r["obcl"] = t.get("status")
             log(f"  {name}: {r.get('status')}"
                 + (f" · OBCL {r['obcl']}" if r.get("obcl") else "")
@@ -226,16 +234,47 @@ def not_sent_text(*, live: bool, log=print) -> dict:
     return res
 
 
-def watch(now: dt.datetime | None = None, *, live: bool, log=print) -> int:
-    """The tick. Before 2pm: nothing. At/after 2pm with no batch email: text
-    the group ONCE that it hasn't come in. Batch in: upload (every tick, for
-    whoever is still owed -- cheap, the page reads are kept)."""
+def _cohort_today(day: dt.date) -> bool:
+    """Is there a chart on this week's OBCL tab dated today? The ID email only
+    comes on a cohort day; any other day the 2pm text would be a false alarm."""
+    from automations.charter_uploads import obcl
+    from automations.shared import obcl_charts
+    ws, values = obcl.open_week()
+    return any(obcl_charts.chart_date(c, ws.title) == day
+               for c in obcl_charts.find_charts(values, first_label="Name",
+                                                last_label="Last Name"))
+
+
+def watch(now: dt.datetime | None = None, *, live: bool, log=print) -> Dict:
+    """The 15-minute tick (Lucy 1). Returns what it did, for the Hub.
+
+    BG REPORTS, all day (08:00-20:00): read back Raf's box's answers, then
+    hand it whoever is newly owed a report.
+    IDS, from 2pm on a cohort day: no batch email yet -> text the group ONCE
+    that it hasn't come in; batch in -> upload whoever is still owed (every
+    tick -- cheap, the page reads are kept)."""
     from automations.charter_uploads import id_mail
     now = now or dt.datetime.now()
     day = now.date()
-    if not (C.ID_CHECK_FROM <= now.time() <= C.ID_CHECK_UNTIL):
-        log("outside the ID window -- nothing to do")
-        return 0
+    did: Dict = {}
+    if not (C.BG_FROM <= now.time() <= C.ID_CHECK_UNTIL):
+        log("outside working hours -- nothing to do")
+        return did
+    try:
+        got = bg_collect(day, log=log)
+        did["bg_answers"] = len(got)
+        did["bg_problems"] = [g["name"] for g in got
+                              if g.get("status") == "error"]
+        q = bg_queue(day, live=live and C.BG_UPLOAD_LIVE, log=log)
+        did["bg_queued"] = q.get("queued", 0)
+    except Exception as e:                                  # noqa: BLE001
+        log(f"BG: {type(e).__name__}: {str(e)[:200]}")
+        did["bg_error"] = f"{type(e).__name__}: {str(e)[:120]}"
+    if now.time() < C.ID_CHECK_FROM:
+        return did
+    if not _cohort_today(day):
+        log("no chart dated today on the OBCL -- no ID email expected")
+        return did
     st = load_state(day)
     mails = id_mail.todays(day)
     if not any(m.batch for m in mails):
@@ -244,14 +283,62 @@ def watch(now: dt.datetime | None = None, *, live: bool, log=print) -> int:
             if res.get("ok") and live and C.TEXT_LIVE:
                 st["not_sent_texted"] = now.isoformat(timespec="minutes")
                 save_state(day, st)
+                did["texted"] = True
         else:
             log("batch not in yet; group already told at "
                 f"{st['not_sent_texted']}")
-        return 0
-    st.setdefault("batch_in", now.isoformat(timespec="minutes"))
-    save_state(day, st)
-    ids(day, live=live and C.IDS_UPLOAD_LIVE, log=log)
-    return 0
+        return did
+    if "batch_in" not in st:
+        st["batch_in"] = now.isoformat(timespec="minutes")
+        save_state(day, st)
+    res = ids(day, live=live and C.IDS_UPLOAD_LIVE, log=log)
+    did["ids_uploaded"] = sum(1 for r in res["results"]
+                              if r["status"] == "uploaded")
+    did["id_problems"] = [r["name"] for r in res["results"]
+                          if r["status"] in ("error", "not_found", "ambiguous")
+                          or (r["status"] == "uploaded" and not r.get("verified"))]
+    return did
+
+
+# --- the Hub card --------------------------------------------------------------
+HUB_EVERY_SECONDS = 3600
+REPORT_ID, REPORT_NAME = "charter_uploads", "Charter Uploads (IDs + BG reports)"
+
+
+def _hub(did: Dict, live: bool) -> None:
+    """A row on the Hub card only when a tick DID something (a 15-minute
+    poller would bury the log), green at most once an hour, red at once.
+    Published from a detached child so a slow Sheet never holds a tick."""
+    try:
+        from automations.shared import hub_autopublish
+        hub_autopublish.nothing_to_report()
+    except Exception:                                       # noqa: BLE001
+        pass
+    if not live:
+        return
+    acted = did.get("ids_uploaded") or did.get("bg_queued") or \
+        did.get("bg_answers") or did.get("texted")
+    bad = did.get("id_problems") or did.get("bg_problems") or did.get("bg_error")
+    if not (acted or bad):
+        return
+    status = "failed" if bad else "success"
+    try:
+        import subprocess
+        import time
+        st_p = C.OUT_DIR / "hub.json"
+        st = json.loads(st_p.read_text()) if st_p.exists() else {}
+        if status == "success" and time.time() - st.get("at", 0) < HUB_EVERY_SECONDS:
+            return
+        st_p.parent.mkdir(parents=True, exist_ok=True)
+        st_p.write_text(json.dumps({"at": time.time()}))
+        subprocess.Popen(
+            [sys.executable, "-m", "automations.charter_uploads.run",
+             "--hub-publish", status],
+            cwd=str(C.REPO), stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True)
+    except Exception:                                       # noqa: BLE001
+        pass
 
 
 def main(argv=None) -> int:
@@ -269,12 +356,21 @@ def main(argv=None) -> int:
                     help="actually upload / tick / text. Without it, "
                          "nothing is touched.")
     ap.add_argument("--day", default="", help="YYYY-MM-DD (default today)")
+    ap.add_argument("--hub-publish", default=None, choices=("success", "failed"),
+                    help=argparse.SUPPRESS)       # the detached Hub child
     args = ap.parse_args(argv)
+    if args.hub_publish:
+        from automations.day_orchestrator.hub_publish import publish_done
+        publish_done(REPORT_ID, REPORT_NAME, args.hub_publish)
+        return 0
     day = dt.date.fromisoformat(args.day) if args.day else dt.date.today()
     if args.watch:
-        return watch(live=args.live)
+        did = watch(live=args.live)
+        _hub(did, args.live)
+        print(f"tick: {did}")
+        return 0
     if args.bg:
-        bg_queue(day, live=args.live)
+        bg_queue(day, live=args.live, dry_job=not args.live)
         return 0
     if args.bg_collect:
         bg_collect(day)

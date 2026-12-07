@@ -132,5 +132,25 @@ class ObclMerge(unittest.TestCase):
         self.assertTrue(got[0].id_done)
 
 
+class EveryCopy(unittest.TestCase):
+    def test_both_charts_get_the_box(self):
+        # Kassidy 12/7: in the 12:30 chart AND the 1:00 showed chart; only the
+        # top copy was greened and Megan reads the bottom one.
+        from automations.headshots import sheet_log
+        hdr = ["#", "Start Time", "Name", "Last Name", "Campaign",
+               "ID Uploaded"]
+        values = [
+            ["12/7/2026"], hdr,
+            ["1", "12:30", "Kassidy", "Sebestyen-Eaves", "Spectrum", "TRUE"],
+            ["2", "12:30", "Jo", "Att", "AT&T", "FALSE"],
+            [], ["12/7/2026"], hdr,
+            ["3", "1:00", "Kassidy ", "Sebestyen-Eaves", "Spectrum", "FALSE"],
+        ]
+        self.assertEqual(
+            sheet_log.same_person_cells(values, "Kassidy Sebestyen-Eaves",
+                                        col_label="ID Uploaded"),
+            [(3, 6), (8, 6)])
+
+
 if __name__ == "__main__":
     unittest.main()

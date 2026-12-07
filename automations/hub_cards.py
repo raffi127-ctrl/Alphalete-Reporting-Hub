@@ -1882,6 +1882,65 @@ AUTOMATED_REPORTS = [
         ],
     },
     {
+        "id": "charter-uploads",
+        "name": "Charter Uploads (IDs + BG reports)",
+        "creator": "Megan & Claude",
+        "emoji": "🪪",
+        # Amber = ongoing self-running job, like lucy-translate.
+        "color": "#F59E0B",
+        "category": "🎯 Recruiting",
+        "assignees": ["Lucy 1"],
+        "description": "Puts each showed Spectrum rep's photo ID and Sterling report on their Charter profile in OwnerVille, and ticks the OBCL.",
+        "breakdown": (
+            "WHAT IT DOES\n"
+            "**•** **IDs, from 2pm:** looks for the day's ID email (the "
+            "CamScanner link) in reception's inbox **every 15 minutes**.\n"
+            "**•** **Not in at 2pm?** Lucy texts **ORIENTATION CREW - Real** "
+            "once that it hasn't been sent yet.\n"
+            "**•** **Once it's in:** each showed Spectrum rep's photo ID is "
+            "cut out, checked, and put on Charter's **Government ID** row. "
+            "**ID Uploaded** gets ticked on the OBCL.\n"
+            "**•** **BG reports:** Raf's computer downloads each rep's passed "
+            "Sterling report and puts it on Charter's **Background Check** "
+            "row. **BG Report Uploaded** gets ticked.\n"
+            "**•** A row that already says **Uploaded** is never replaced.\n\n"
+            "WHO IT SKIPS\n"
+            "AT&T reps, no-shows, anyone whose ID isn't in the batch, and "
+            "anyone whose BG isn't **Passed** yet.\n\n"
+            "WHEN IT RUNS\n"
+            "**Every 15 minutes, 8am–8pm.** A quiet card means nothing new "
+            "to upload."
+        ),
+        "assignee_note": "Runs unattended on Lucy 1 as a LaunchAgent; the BG half runs on Raf's computer.",
+        "self_scheduled": True,
+        "hide_schedule": True,
+        "schedule": {
+            "frequency": "daily",
+            "time": "2:00 PM",
+            "time_label": "Every 15 min",
+            "estimated_minutes": 5,
+        },
+        # Reception's Gmail token, Raf's OwnerVille, the group text and the
+        # Claude key all live on Lucy 1.
+        "run_machine": "Lucy 1",
+        "run_rerun_id": "charter_uploads",
+        "checklist": [],
+        "post_run": {
+            "message_success": "✅ Checked. Anyone owed an ID or BG report upload got it.",
+            "message_failed": "❌ Check failed. See the log above — the 15-minute job keeps running regardless.",
+        },
+        "actions": [
+            {
+                "label": "Check Now",
+                "icon": "▶",
+                "primary": True,
+                "help": "Runs the 15-minute check right now.",
+                "module": "automations.charter_uploads.run",
+                "args_fn": (lambda: ["--watch", "--live"]),
+            },
+        ],
+    },
+    {
         "id": "lucy-translate",
         "name": "Lucy Translate (ARS channels)",
         "creator": "Megan & Claude",
