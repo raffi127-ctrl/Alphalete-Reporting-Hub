@@ -679,6 +679,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                     "post every rep's picture on its own, one message per rep (Carlos "
                                     "2026-12-06: 'send nico the reps order logs but send them individually "
                                     "by rep ... a group slack. you him and i')")
+    ap.add_argument("--sample", help="Slack user id: DM that person what ONE rep (--rep) would get on a Monday -- order log, "
+                                     "Pay Card, comp grid, churn tiers -- and the PDF, as a preview (Carlos 2026-12-06: "
+                                     "'send me only a sample of what youre going to send tomorrow using williams stuff')")
     ap.add_argument("--send-daily", action="store_true", help="the daily send (reps their pictures, Carlos + Nico the PDF)")
     ap.add_argument("--send-daily-dry", action="store_true", help="say who would get what, send nothing")
     a = ap.parse_args(argv)
@@ -686,6 +689,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     shots, pdf, cards = build(today, only=a.rep)
     if a.send_daily or a.send_daily_dry:
         return 1 if send_daily(shots, cards, pdf, today, dry=a.send_daily_dry) else 0
+    if a.sample:
+        from automations.icd_alerts.post import assert_posting_as_lucy
+        from automations.shared.slack_metrics_post import _client
+        from automations.verizon_office import payout as PO
+        client = _client()
+        assert_posting_as_lucy(log=print)
+        ch = client.conversations_open(users=a.sample)["channel"]["id"]
+        rep = sorted(shots)[0]
+        day = today.strftime("%b %d")
+        client.chat_postMessage(channel=ch, text=":eyes: *Sample of the daily send* — what %s gets on a Monday, then the PDF you and Nico get." % rep)
+        sends = [(shots[rep], ":clipboard: *%s* — your Verizon order log, %s" % (rep, day)),
+                 (cards[rep], ":bar_chart: *%s* — your %s, %s" % (rep, CARD_NAME, day)),
+                 (PO.render_png(OUT_DIR / ("verizon_payout_%s.png" % today.isoformat()), today=today), ":clipboard: *Verizon Comp Grid*"),
+                 (PO.churn_png(OUT_DIR / ("verizon_churn_tiers_%s.png" % today.isoformat()), today=today), ":wolf: *Verizon Churn Tiers*"),
+                 (pdf, ":clipboard: *Verizon Rep Order Logs* — every rep, a page each, %s" % day)]
+        for path, comment in sends:
+            client.files_upload_v2(channel=ch, file=str(path), filename=Path(path).name, initial_comment=comment)
+        print("sample of %d message(s) sent to %s" % (len(sends), a.sample))
+        return 0
     if a.group:
         from automations.icd_alerts.post import assert_posting_as_lucy
         from automations.shared.slack_metrics_post import _client
