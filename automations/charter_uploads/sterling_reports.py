@@ -85,7 +85,8 @@ _ROWS_JS = """() => [...document.querySelectorAll('[role=row]')].map(r => {
 }).filter(o => o.candidateName)"""
 
 
-def search(page, name: str, *, timeout_ms: int = 30000) -> List[Dict]:
+def search(page, name: str, *, first: str = "", last: str = "",
+           timeout_ms: int = 30000) -> List[Dict]:
     """Order Search for `name`; the grid's rows."""
     box = page.locator(SEARCH).first
     box.wait_for(state="visible", timeout=timeout_ms)
@@ -94,19 +95,43 @@ def search(page, name: str, *, timeout_ms: int = 30000) -> List[Dict]:
     box.press("Enter")
     page.get_by_text(re.compile(r"Order Search for", re.I)).first.wait_for(
         timeout=timeout_ms)
+    # The grid fills a beat after the title, and its HEADER row reads like a
+    # row (Raf's box 12/7: stopping at the first non-empty read answered "no
+    # Sterling order" with only the header loaded). So: wait for a DATA row
+    # carrying this person's name; give up after ~15 s, which is what a
+    # name Sterling truly doesn't have costs.
+    if not (first and last):
+        first, _, last = name.partition(" ")
     rows: List[Dict] = []
-    for _ in range(20):                # the grid fills a beat after the title
+    for _ in range(20):
         page.wait_for_timeout(750)
-        raw = page.evaluate(_ROWS_JS)
-        if raw:
+        rows = _data_rows(page.evaluate(_ROWS_JS))
+        if any(name_fits(first, last, *_split_candidate(r["candidate"]))
+               for r in rows):
             break
-    for o in raw:
+    return rows
+
+
+def _data_rows(raw: List[Dict]) -> List[Dict]:
+    out = []
+    for o in raw or []:
         if o.get("id", "").strip().upper() == "ID":      # the header row
             continue
-        rows.append({"id": o.get("id", ""), "candidate": o.get("candidateName", ""),
-                     "status": o.get("status", ""), "result": o.get("result", ""),
-                     "package": o.get("package", ""), "created": o.get("createdDate", "")})
-    return rows
+        out.append({"id": o.get("id", ""), "candidate": o.get("candidateName", ""),
+                    "status": o.get("status", ""), "result": o.get("result", ""),
+                    "package": o.get("package", ""), "created": o.get("createdDate", "")})
+    return out
+
+
+def reset(page, *, timeout_ms: int = 60000) -> None:
+    """Back to a clean dashboard between people: go there AND reload.
+
+    Raf's box 12/7: after the first order's side panel opened, every later
+    row click timed out -- going to the dashboard by its #-route keeps the
+    page's own state (the open panel) alive. A reload drops it."""
+    page.goto(DASHBOARD, timeout=timeout_ms)
+    page.reload(timeout=timeout_ms)
+    page.locator(SEARCH).first.wait_for(state="visible", timeout=timeout_ms)
 
 
 _RESULT_JS = """() => { for (const e of document.querySelectorAll('div, span')) {
@@ -200,7 +225,7 @@ def fetch(page, first: str, last: str, out_dir: Path) -> Dict:
     {'status': 'ready', 'path'} or {'status': 'not_ready'|'error', 'why'}."""
     name = f"{first} {last}"
     try:
-        rows = search(page, name)
+        rows = search(page, name, first=first, last=last)
     except Exception as e:                                  # noqa: BLE001
         return {"status": "error", "why": f"search failed ({type(e).__name__})"}
     order, why = pick_order(rows, first, last)

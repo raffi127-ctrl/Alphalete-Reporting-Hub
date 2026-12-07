@@ -165,6 +165,10 @@ def bg_queue(day: dt.date, *, live: bool, dry_job: bool = False,
     now = dt.datetime.now()
     recent = set()
     for j in jobs:
+        # A DRY job never holds back a live one (12/7: the first dry run would
+        # have made the live run skip all 14 as "handed over").
+        if live and j.get("mode") != "live":
+            continue
         age = (now - dt.datetime.fromisoformat(j["queued"])).total_seconds() / 60
         if age < C.BG_RETRY_MIN:
             recent |= set(j["people"])

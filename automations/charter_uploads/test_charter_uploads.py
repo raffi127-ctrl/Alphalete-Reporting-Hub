@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import unittest
+import unittest.mock
 from types import SimpleNamespace as P
 
 from automations.charter_uploads import id_mail, id_vision, names, obcl
@@ -109,6 +110,46 @@ class PickOrder(unittest.TestCase):
                                  "Airyana", "Zabka")
         self.assertIsNone(got)
         self.assertIn("no Sterling order", why)
+
+
+class SearchWaits(unittest.TestCase):
+    class Page:
+        """Header only on the first two reads, then the data row."""
+        def __init__(self, reads):
+            self.reads, self.n = reads, 0
+
+        def locator(self, _sel):
+            box = unittest.mock.MagicMock()
+            return unittest.mock.MagicMock(first=box)
+
+        def get_by_text(self, _pat):
+            return unittest.mock.MagicMock()
+
+        def wait_for_timeout(self, _ms):
+            pass
+
+        def evaluate(self, _js):
+            self.n += 1
+            return self.reads[min(self.n, len(self.reads)) - 1]
+
+    HEADER = {"id": "ID", "candidateName": "Candidate Name"}
+    ROW = {"id": "1884706580", "candidateName": "Lee, Caitlyn Marie",
+           "status": "Archived Order", "result": "Pass",
+           "package": "Sterling - Elite", "createdDate": "2026-11-20"}
+
+    def test_header_only_is_not_the_answer(self):
+        # Raf's box 12/7: the header loaded first and read as "no order".
+        pg = self.Page([[self.HEADER], [self.HEADER], [self.HEADER, self.ROW]])
+        rows = SR.search(pg, "Caitlyn Lee", first="Caitlyn", last="Lee")
+        self.assertEqual([r["id"] for r in rows], ["1884706580"])
+
+    def test_someone_else_keeps_it_waiting_then_gives_up(self):
+        other = dict(self.ROW, candidateName="Wood, Carlos")
+        pg = self.Page([[self.HEADER, other]])
+        rows = SR.search(pg, "Caitlyn Lee", first="Caitlyn", last="Lee")
+        self.assertEqual(pg.n, 20)
+        got, why = SR.pick_order(rows, "Caitlyn", "Lee")
+        self.assertIsNone(got)
 
 
 class ObclMerge(unittest.TestCase):

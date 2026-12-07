@@ -28,6 +28,16 @@ from pathlib import Path
 from typing import Dict, List
 
 
+def _why(e: Exception) -> str:
+    """The error's first line AND its last: a Playwright timeout's last
+    call-log line is the one that says what was in the way."""
+    lines = [ln.strip() for ln in str(e).splitlines() if ln.strip()]
+    head = f"{type(e).__name__}: {lines[0][:100] if lines else ''}"
+    if len(lines) > 1:
+        head += f" ... {lines[-1][:160]}"
+    return head
+
+
 def _sterling_reports(people: List[Dict], out: Path, *, office_key: str,
                       log=print) -> Dict[str, Dict]:
     """{name: fetch result} -- one Sterling sign-in for everyone."""
@@ -52,21 +62,18 @@ def _sterling_reports(people: List[Dict], out: Path, *, office_key: str,
             page = SS._live_page(ctx, page)
             page.goto(SR.DASHBOARD, timeout=SS.STEP_TIMEOUT_MS)
             page.locator(SR.SEARCH).first.wait_for(timeout=SS.STEP_TIMEOUT_MS)
-            for person in people:
+            for i, person in enumerate(people):
                 first, last = person["first"], person["last"]
                 name = f"{first} {last}"
                 try:
+                    if i:
+                        page = SS._live_page(ctx, page)
+                        SR.reset(page, timeout_ms=SS.STEP_TIMEOUT_MS)
                     got[name] = SR.fetch(page, first, last, out)
                 except Exception as e:                      # noqa: BLE001
-                    got[name] = {"status": "error",
-                                 "why": f"{type(e).__name__}: {str(e)[:120]}"}
+                    got[name] = {"status": "error", "why": _why(e)}
                 log(f"charter_bg: Sterling {name} -> {got[name]['status']}"
                     + (f" ({got[name].get('why')})" if got[name].get("why") else ""))
-                page = SS._live_page(ctx, page)
-                try:
-                    page.goto(SR.DASHBOARD, timeout=SS.STEP_TIMEOUT_MS)
-                except Exception:                           # noqa: BLE001
-                    pass
         finally:
             try:
                 ctx.close()
