@@ -177,9 +177,33 @@ def progress_for(page, name: str) -> Optional[int]:
     return None
 
 
+def _enter_office(page, owner: str, log=print) -> bool:
+    """Office Access -> "View" on `owner`'s office (impersonation), checked.
+    False (and logged) when it can't be done -- the caller then has no answer
+    for that owner's names, which is never a removal."""
+    from automations.focus_office_att.aliases import alias_to_canonical, load_aliases
+    from automations.focus_office_att.run_all_owners import (
+        _navigate_to_office_access, _find_owner_and_impersonate, _exit_impersonation)
+    from automations.rashad_metrics.knocks_pull import assert_impersonating
+    aliases = load_aliases()
+    canonical = alias_to_canonical(owner, aliases)
+    _exit_impersonation(page)
+    if not _navigate_to_office_access(page):
+        log("  %s: Office Access did not load -- not looked up" % owner)
+        return False
+    rqst, why = _find_owner_and_impersonate(page, canonical, aliases)
+    if not rqst:
+        log("  %s: couldn't open their office in OwnerVille (%s) -- not looked up" % (owner, why))
+        return False
+    assert_impersonating(page, rqst, canonical, aliases, verbose=False)
+    log("  %s: inside their own office in OwnerVille" % owner)
+    return True
+
+
 def progress_many(names_by_campaign: Dict[str, list], log=print,
                   give_up_after: int = GIVE_UP_AFTER,
-                  errors: Optional[set] = None) -> Dict[str, Optional[int]]:
+                  errors: Optional[set] = None,
+                  inside: Optional[Dict[str, tuple]] = None) -> Dict[str, Optional[int]]:
     """{name: progress%} for every (campaign -> [names]) in ONE OwnerVille session.
 
     Stops after `give_up_after` lookups in a row raise: the names it never
@@ -212,4 +236,50 @@ def progress_many(names_by_campaign: Dict[str, list], log=print,
                         "wait for tomorrow's check; nobody is removed for it"
                         % (in_a_row, total - len(out)))
                     return out
+        # `inside`: {owner: (campaign, names)} looked up INSIDE that owner's own
+        # office (2026-12-07, --release-brake). A name never reached is left
+        # out of `out` AND put in `errors`, so it is kept, not removed.
+        for owner, (campaign, names) in (inside or {}).items():
+            if not names:
+                continue
+            try:
+                ok = _enter_office(page, owner, log=log)
+            except Exception as e:  # noqa: BLE001
+                log("  %s: opening their office failed (%s: %s)" % (owner, type(e).__name__, str(e)[:120]))
+                ok = False
+            if ok:
+                try:
+                    _open_progress(page, campaign)
+                except Exception as e:  # noqa: BLE001
+                    log("  %s: View Progress didn't open (%s)" % (owner, type(e).__name__))
+                    ok = False
+            if not ok:
+                if errors is not None:
+                    errors.update(names)
+                continue
+            misses = 0
+            for n in names:
+                try:
+                    out[n] = progress_for(page, n)
+                    misses = 0
+                except Exception as e:  # noqa: BLE001
+                    log("  %s: OwnerVille read failed (%s)" % (n, type(e).__name__))
+                    out[n] = None
+                    if errors is not None:
+                        errors.add(n)
+                    misses += 1
+                log("  View Progress [%s] %s: %s -> %s" % (owner, campaign, n,
+                    "%s%%" % out[n] if out[n] is not None else "not found"))
+                if misses >= give_up_after:
+                    rest = [x for x in names if x not in out]
+                    if errors is not None:
+                        errors.update(rest)
+                    log("  %s: OwnerVille stopped answering -- %d not looked up, all kept" % (owner, len(rest)))
+                    break
+        if inside:
+            try:
+                from automations.focus_office_att.run_all_owners import _exit_impersonation
+                _exit_impersonation(page)
+            except Exception:  # noqa: BLE001
+                pass
     return out

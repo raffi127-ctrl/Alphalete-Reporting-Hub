@@ -529,6 +529,7 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
     # people OwnerVille has been ASKED about and does not know. Anyone it does
     # know (any Progress %) was hired whatever ApplicantStream says, and stays.
     released: Dict[str, str] = {}
+    inside: Dict[str, tuple] = {}         # owner -> (campaign, names), impersonated
     obcl_keys: set = set()
     if release_brake:
         try:
@@ -548,6 +549,13 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
             if not brake:
                 continue
             released[account] = brake
+            # LOOKED UP INSIDE THEIR OWN OFFICE (Eve 2026-12-07). The session's
+            # home office holds almost none of Omar's, Vincent's or Hasan's
+            # people -- the 12/7 probe found 0 of 9 of their starters on any of
+            # its campaigns -- so a released owner is searched after "View" on
+            # Office Access (impersonation), controls included.
+            mine = inside.setdefault(o.owner, (o.ov_campaign, []))[1]
+            mine.extend(sorted(controls[account]))
             for k, f in facts.items():
                 e = st[account][k]
                 if e.get("status") != S.TRACKED:
@@ -555,14 +563,20 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
                 if _too_recent(e, today) or _on_obcl(e, obcl_keys):
                     continue
                 if rules.decide(e, dict(f, progress=None), today, evening=ev)[0] == rules.DELETE:
-                    want[o.ov_campaign].append(
+                    mine.append(
                         " ".join(x for x in (e.get("first_name"), e.get("last_name")) if x))
+        moved = set()
+        for account in released:
+            moved |= controls[account]
         for c in list(want):
-            want[c] = list(dict.fromkeys(want[c]))
-    if want and ownerville:
+            want[c] = [n for n in dict.fromkeys(want[c]) if n not in moved]
+        for owner, (camp, names) in list(inside.items()):
+            inside[owner] = (camp, list(dict.fromkeys(names)))
+    if (any(want.values()) or inside) and ownerville:
         from automations.second_round_contacts import ownerville as OV
         try:
-            progress = OV.progress_many(dict(want), log=_log, errors=ov_errors)
+            progress = OV.progress_many(dict(want), log=_log, errors=ov_errors,
+                                        inside=inside or None)
         except Exception as e:  # noqa: BLE001
             _log("  OwnerVille unavailable (%s) -- badging rule waits" % type(e).__name__)
     # 3. decide + apply

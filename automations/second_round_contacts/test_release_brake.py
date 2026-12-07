@@ -18,6 +18,9 @@ TODAY = dt.date(2026, 12, 7)
 OLD = (TODAY - dt.timedelta(days=14)).isoformat()
 
 
+entered = []
+
+
 class _FakeSession:
     def __enter__(self):
         return object()
@@ -70,10 +73,15 @@ def _setup(monkeypatch, ov_answers, ov_errors=(), obcl=frozenset(), recent=0):
     else:
         monkeypatch.setattr(RUN, "_obcl_keys", lambda today: set(obcl))
     asked = []
+    entered.clear()
 
-    def fake_many(by_campaign, log=print, errors=None, **kw):
+    def fake_many(by_campaign, log=print, errors=None, inside=None, **kw):
         out = {}
-        for names in by_campaign.values():
+        groups = list(by_campaign.values())
+        for owner, (camp, names) in (inside or {}).items():
+            entered.append(owner)
+            groups.append(names)
+        for names in groups:
             for n in names:
                 asked.append(n)
                 out[n] = ov_answers.get(n)
@@ -139,3 +147,11 @@ def test_unreadable_obcl_releases_nobody(monkeypatch):
     failed = RUN.run_audit([_owner()], write=True, today=TODAY, release_brake=True)
     assert gone == []
     assert failed
+
+
+def test_released_owner_is_looked_up_inside_their_own_office(monkeypatch):
+    gone, asked = _setup(monkeypatch, {"Start0 Y": 50})
+    RUN.run_audit([_owner()], write=True, today=TODAY, release_brake=True)
+    assert entered == ["Omar"]                    # Office Access -> View
+    assert asked.count("Start0 Y") == 1           # control asked once, inside
+    assert len(gone) == 20
