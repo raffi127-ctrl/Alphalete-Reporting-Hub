@@ -437,6 +437,14 @@ def main(argv=None) -> int:
                 print("  %-13s ok      %s cell(s)%s"
                       % (name, info.get("wrote"),
                          "" if args.live else " it would write"))
+                # WHICH ZERO IT IS. A step hands back one number, and `0`
+                # carries no reason with it -- "nothing left to do" and "read
+                # the source and recognised none of it" print the same line.
+                # A step that can tell them apart leaves a note
+                # (`eco_steps.note`), and this is where it gets read: on an
+                # office's own Mac the step's log is on somebody else's desk.
+                if info.get("note"):
+                    print("                %s" % info["note"])
         if res.get("ran_but_not_armed"):
             print("  (ran dry, still run by the Lucys: %s)"
                   % ", ".join(res["ran_but_not_armed"]))

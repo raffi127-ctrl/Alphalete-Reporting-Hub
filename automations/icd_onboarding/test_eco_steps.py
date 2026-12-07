@@ -358,3 +358,51 @@ def test_an_account_that_will_not_say_who_it_is_is_not_blocked(monkeypatch):
                                 "Contact Added": ""}])
     ES.contacts("raf", MON, dry_run=True, log=lambda *a: None)
     assert got == {"Ada Lovelace": {"Contact Added": True}}
+
+
+def test_an_account_with_nothing_in_it_is_a_failed_read(monkeypatch):
+    """The reception book is where the second-round sync puts every applicant
+    it rings; Alphalete's holds 16,000-odd. A People call that answers "no
+    connections" and does not raise looked somewhere else."""
+    _account(monkeypatch)                       # no phones, no emails
+    got = _board(monkeypatch, [{"Name": "Ada", "Last Name": "L",
+                                "Phone": "(555) 010-0100",
+                                "Email": "ada@example.com",
+                                "Contact Added": ""}])
+    with pytest.raises(RuntimeError) as e:
+        ES.contacts("raf", MON, dry_run=True, log=lambda *a: None)
+    assert "no contacts at all" in str(e.value)
+    assert got == {}
+
+
+def test_a_whole_week_matching_nobody_is_reported_with_its_numbers(monkeypatch):
+    """A person who really is not in the book is a true zero and must stay
+    one -- unread and not-done are the same blank cell here. But the numbers
+    that tell a real zero from a broken read were only ever printed on the
+    office's own Mac, so they travel with the answer instead of replacing it.
+    """
+    _account(monkeypatch, phones=("5559999999",), emails=("nobody@example.com",))
+    got = _board(monkeypatch, [{"Name": "Ada", "Last Name": "L",
+                                "Phone": "(555) 010-0100",
+                                "Email": "ada@example.com",
+                                "Contact Added": ""}])
+    ES.NOTES.clear()
+    assert ES.contacts("raf", MON, dry_run=True, log=lambda *a: None) == 0, \
+        "still a zero -- it is the one thing this step is right about"
+    said = ES.take_note("contacts")
+    assert "none of the 1" in said
+    assert "1 contact(s) with a phone" in said, "the account's size travels"
+    assert "11/22/2026" in said
+    assert ES.take_note("contacts") == "", "a note is read once"
+    assert got == {}
+
+
+def test_nobody_with_a_phone_or_an_email_is_still_a_clean_zero(monkeypatch):
+    """With nothing to match on, matching nothing is arithmetic. Raising here
+    would fail a week for the one thing the step is right about."""
+    _account(monkeypatch, phones=("5559999999",))
+    got = _board(monkeypatch, [{"Name": "Ada", "Last Name": "L",
+                                "Phone": "", "Email": "",
+                                "Contact Added": ""}])
+    assert ES.contacts("raf", MON, dry_run=True, log=lambda *a: None) == 0
+    assert got == {}

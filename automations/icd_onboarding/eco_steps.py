@@ -184,6 +184,32 @@ def reception_account(office_key: str) -> str:
     return ""
 
 
+# WHAT A STEP WANTS TO SAY ABOUT AN ANSWER THAT IS NOT AN ERROR.
+#
+# A step hands back one number, and `0` carries no reason with it. On a Lucy
+# that is survivable -- the log is on the machine somebody is reading. On an
+# office's own Mac it is not: the Hub sees the answer and nothing else, so
+# "nothing left to do" and "read something and recognised none of it" arrive
+# identically, which is how `contacts` sat at a clean zero on Raf's box for an
+# afternoon (2026-12-07).
+#
+# Raising was the wrong cure. A person who really is not in the reception book
+# is a true zero and must stay one. So a step may leave a line HERE, the runner
+# copies it onto that step's row in the report, and `arm --run` prints it. It
+# never changes what the step answered.
+NOTES: Dict[str, str] = {}
+
+
+def note(step: str, said: str) -> None:
+    """Leave one line for the report about the answer this step is giving."""
+    NOTES[str(step)] = str(said).strip()[:900]
+
+
+def take_note(step: str) -> str:
+    """The line that step left, if any, and forget it."""
+    return NOTES.pop(str(step), "")
+
+
 def token_account(svc) -> str:
     """Which Google account the credential in hand actually belongs to.
 
@@ -336,6 +362,22 @@ def contacts(office_key: str, week_start: dt.date, *,
     log("  contacts: %s holds %d contact(s) with a phone, %d with an email "
         "(looking for %d of %d)"
         % (account, len(by_phone), len(by_email), len(want), len(live)))
+    # AN ACCOUNT WITH NOTHING IN IT IS A READ THAT CAME BACK EMPTY.
+    #
+    # The reception book is where the second-round sync puts every applicant
+    # it rings; Alphalete's holds 16,000-odd. A call that answers "no
+    # connections" and does not raise is the People API saying it looked
+    # somewhere else -- the wrong project's credential, a scope that carries
+    # no data, an account somebody has never actually used. Whatever the
+    # cause, matching 80 people against nothing is not a lookup, and every
+    # one of those 80 would come back unticked.
+    if not by_phone and not by_email:
+        raise RuntimeError(
+            "%s answered with no contacts at all -- not one phone and not one "
+            "email -- so the %d people on the week of %s were matched against "
+            "nothing and none of them was ticked. That is the read failing, "
+            "not an empty reception book."
+            % (account, len(want), B.week_label(week_start)))
 
     verdicts = {}
     how = {"phone": 0, "email": 0}
@@ -362,6 +404,26 @@ def contacts(office_key: str, week_start: dt.date, *,
                       or str(r.get("Email") or "").strip())
         log("    matched 0 of the %d still missing a tick (%d of them had a "
             "phone or an email to match on)" % (len(want), askable))
+        # AND IT SAYS SO TO WHOEVER ASKED, not only to the log on that desk.
+        #
+        # A person who is genuinely not in the book is a real zero and must
+        # stay one -- unread and not-done are the same blank cell here, so a
+        # step that failed rather than returning 0 would be refusing to
+        # answer the one thing it is right about. But the numbers that tell a
+        # real zero from a broken read (how many the account holds, how many
+        # had something to match on) were only ever printed on the office's
+        # own Mac, and the Hub got "ok, 0 cell(s)" -- which is also what a
+        # finished week looks like.
+        #
+        # So the numbers travel with the answer instead of replacing it, and
+        # whoever reads a zero from the Hub can see which zero it is
+        # ([[feedback_dont_explain_away_a_zero]]).
+        note("contacts",
+             "none of the %d on the week of %s matched anything in %s, which "
+             "holds %d contact(s) with a phone and %d with an email; %d of "
+             "the %d had a phone or an email to match on"
+             % (len(want), B.week_label(week_start), account, len(by_phone),
+                len(by_email), askable, len(want)))
     return F.apply_anywhere(office_key, week_start, "contacts",
                             verdicts, dry_run=dry_run, log=log)
 
@@ -2057,6 +2119,9 @@ def run_once(office_key: str, week_start: dt.date, *, dry_run: bool = True,
             total += wrote
             if results is not None:
                 results[name] = {"wrote": wrote}
+                said = take_note(name)
+                if said:
+                    results[name]["note"] = said
         except StepNotHere as e:
             # NOT an error row and NOT a zero: the source was never read.
             log("  %s: %s" % (name, str(e).strip()))
@@ -2144,6 +2209,9 @@ def main(argv=None) -> int:
         try:
             wrote = int(fn(key, week, dry_run=not a.write, log=print) or 0)
             report[name] = {"wrote": wrote}
+            said = take_note(name)
+            if said:
+                report[name]["note"] = said
             return wrote
         except StepNotHere as e:
             # The source is not on this machine, so the zero means nothing.
