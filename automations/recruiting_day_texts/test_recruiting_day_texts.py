@@ -401,5 +401,67 @@ class BundledEmptyMorning(unittest.TestCase):
             self.RUN.deliver(p)       # logs, no raise
 
 
+class _FillingPage:
+    """A detail page whose rows arrive a few at a time after it opens."""
+
+    def __init__(self, steps):
+        self.steps, self.i = steps, 0
+
+    def evaluate(self, js):
+        rows = self.steps[min(self.i, len(self.steps) - 1)]
+        self.i += 1
+        return {"header": ["first name"], "rows": [["x"]] * rows}
+
+
+class _App:
+    def __init__(self, *pages):
+        self.pages, self.loads = list(pages), 0
+        self.page = None
+
+    def _goto_detail(self, href):
+        self.page = self.pages[min(self.loads, len(self.pages) - 1)]
+        self.loads += 1
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+class DetailPageFillsIn(unittest.TestCase):
+    """Monday 12/7 7:35: 9 offices failed on 'cell says 34, detail page listed 0'
+    -- the page was read before its rows had drawn."""
+
+    def _read(self, app, n):
+        clock = _Clock()
+        heard = []
+        t = RD._detail_rows(app, "h", n, "js", log=heard.append, label="L",
+                            sleep=clock.sleep, clock=clock)
+        return t, heard, app.loads
+
+    def test_waits_for_every_row_the_cell_promised(self):
+        t, heard, loads = self._read(_App(_FillingPage([0, 0, 12, 30, 34])), 34)
+        self.assertEqual(len(t["rows"]), 34)
+        self.assertEqual(loads, 1)
+        self.assertEqual(heard, [])
+
+    def test_a_page_that_never_fills_is_loaded_once_more(self):
+        t, heard, loads = self._read(_App(_FillingPage([2]), _FillingPage([2, 6])), 6)
+        self.assertEqual(len(t["rows"]), 6)
+        self.assertEqual(loads, 2)
+
+    def test_still_short_after_two_loads_comes_back_short(self):
+        t, heard, loads = self._read(_App(_FillingPage([21])), 23)
+        self.assertEqual(len(t["rows"]), 21)       # read_day then refuses, as before
+        self.assertEqual(loads, 2)
+        self.assertIn("giving up", heard[-1])
+
+
 if __name__ == "__main__":
     unittest.main()

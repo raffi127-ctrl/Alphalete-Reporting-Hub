@@ -276,6 +276,35 @@ def timed(header: List[str], rows: List[List[str]], day: dt.date,
     return sorted(out)
 
 
+# A detail page fills in AFTER its first row shows (Monday 2026-12-07, 7:35:
+# 9 of the offices failed on "cell says 34, detail page listed 0" / "23 ... 21"
+# / "6 ... 2"). _goto_detail waits for the table's first row, which is the
+# header, so a busy morning read it half-drawn. Wait for the cell's own count,
+# then one fresh load; still short after that is real and still refuses.
+DETAIL_ROWS_WAIT_S = 30
+
+
+def _detail_rows(app, href: str, n: int, read_js: str, log=print, label: str = "",
+                 wait_s: float = DETAIL_ROWS_WAIT_S, sleep=None, clock=None) -> dict:
+    """The detail table once it lists the `n` rows its cell promised."""
+    import time
+    sleep = sleep or time.sleep
+    clock = clock or time.monotonic
+    t = {"header": [], "rows": []}
+    for attempt in range(2):
+        app._goto_detail(href)
+        end = clock() + wait_s
+        t = app.page.evaluate(read_js)
+        while len(t["rows"]) < n and clock() < end:
+            sleep(1)
+            t = app.page.evaluate(read_js)
+        if len(t["rows"]) >= n:
+            return t
+        log("  %s: detail page still shows %d of %d -- %s"
+            % (label, len(t["rows"]), n, "loading it again" if not attempt else "giving up"))
+    return t
+
+
 def read_day(app, office: C.Office, day: dt.date, labels=C.LABELS,
              log=print) -> Day:
     """`app` = applicant_tracker ApplicantStream session. Needs `day` in the
@@ -298,8 +327,7 @@ def read_day(app, office: C.Office, day: dt.date, labels=C.LABELS,
         if not n:
             log("  %s: 0" % lbl)
             continue
-        app._goto_detail(h)
-        t = app.page.evaluate(_READ_TABLE)
+        t = _detail_rows(app, h, n, _READ_TABLE, log=log, label=lbl)
         if len(t["rows"]) < n:
             raise RuntimeError("%s: cell says %d, detail page listed %d"
                                % (lbl, n, len(t["rows"])))
