@@ -37,6 +37,7 @@ from typing import Dict, List, Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = REPO_ROOT / "output" / "nds_metrics"
+COMP_GRID_DAYS = (0, 4)        # Mon, Fri: the AT&T comp grid rides along with the 9am order-log DMs
 CHANNEL = ("#alphalete-gp-sales", "C07J46MQNUX")
 CARLOS = "U046G04P5LG"
 LOOKBACK_DAYS = 60
@@ -2550,6 +2551,9 @@ def main(argv=None) -> int:
                          "sends only what failed), a bad map row is skipped, not fatal. "
                          "'--dm sheet' / '--dm-reps sheet' read who gets what off the control "
                          "sheet's 'NDS Rep Slack IDs' tab")
+    ap.add_argument("--comp-grid", action="store_true",
+                    help="with --rep-shot: also send the AT&T comp grid picture (nds_churn.comp_grid) to "
+                         "everyone who gets an order log. --daily does it by itself on COMP_GRID_DAYS (Mon, Fri)")
     ap.add_argument("--tab", action="store_true",
                     help="refresh the 'NDS Order Log' tab on the Vantura board from "
                          "today's wireless feed; alone = ONLY that, no pull, no post")
@@ -2641,10 +2645,22 @@ def main(argv=None) -> int:
             if str(a.dm_reps or "").strip().lower() == "sheet":
                 spec = sheet_spec
         rc = 0
+        extra = None
+        if (everyone or spec) and (a.comp_grid or (a.daily and today.weekday() in COMP_GRID_DAYS)):
+            # Carlos 2026-12-06: "Every monday and friday include this comp grid
+            # with the rep order log to the rep." Drawn fresh (today's office
+            # churn); a failed drawing never holds the order logs back.
+            try:
+                from automations.nds_churn import comp_grid as CG
+                extra = (CG.render_png(OUT_DIR / f"att_comp_grid_{today.isoformat()}.png", today=today),
+                         "\U0001F4B5 *AT&T Comp Grid*")
+            except Exception as e:  # noqa: BLE001
+                print(f"[nds] comp grid NOT attached: {type(e).__name__}: {e}")
         if everyone or spec or not a.thread_pdf:
             rc = ROL.send_shots(shots, today, everyone=everyone, spec=spec,
                                 daily=a.daily, dry=a.dm_reps_dry,
-                                lenient=str(a.dm_reps or "").strip().lower() == "sheet")
+                                lenient=str(a.dm_reps or "").strip().lower() == "sheet",
+                                extra=extra)
         if a.thread_pdf:
             # Carlos 11/28: every picture as ONE PDF in today's NDS Metrics thread.
             try:

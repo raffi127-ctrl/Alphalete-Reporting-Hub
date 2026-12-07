@@ -596,6 +596,24 @@ class DailySend(unittest.TestCase):
         self.assertFalse(self.state.exists())
 
 
+    def test_the_comp_grid_rides_along_once_per_person(self):
+        # Carlos 2026-12-06: "Every monday and friday include this comp grid with the rep order log to the rep."
+        grid = ("/tmp/grid.png", "AT&T Comp Grid")
+        self.assertEqual(self.run_send(extra=grid), 0)
+        self.assertEqual(sorted(u for u, f, _c in self.sent if f == "grid.png"),
+                         sorted(self.BOSSES + ["UREP00001", "UREP00002"]))
+        self.assertEqual([f for u, f, _c in self.sent if u == "UREP00001"], ["maria.png", "grid.png"])
+        boss = [f for u, f, _c in self.sent if u == "UBOSS0001"]
+        self.assertEqual((boss[-1], boss.count("grid.png")), ("grid.png", 1))      # after all the order logs
+        n = len(self.sent)
+        self.assertEqual(self.run_send(extra=grid), 0)                               # the 9:20 tick: nothing twice
+        self.assertEqual(len(self.sent), n)
+
+    def test_a_boss_who_is_also_a_rep_gets_one_comp_grid(self):
+        self.assertEqual(self.run_send(spec=self.SPEC + ",ana_ruiz=UBOSS0001", extra=("/tmp/grid.png", "g")), 0)
+        self.assertEqual([u for u, f, _c in self.sent if f == "grid.png"].count("UBOSS0001"), 1)
+
+
 class DailySendCli(unittest.TestCase):
     def test_done_today_stops_before_any_pull(self):
         from automations.nds_metrics import run as R
@@ -632,6 +650,33 @@ class DailySendCli(unittest.TestCase):
                 mock.patch.object(ROL, "send_shots") as send:
             self.assertEqual(R.main(["--rep-shot", "active", "--dm", "sheet", "--dm-reps", "sheet", "--daily"]), 1)
         send.assert_not_called()
+
+    def _main_on(self, day, *extra_args, draw=None):
+        from automations.nds_metrics import run as R
+        from automations.nds_churn import comp_grid as CG
+        with mock.patch.object(ROL, "daily_complete", return_value=False), \
+                mock.patch.object(R, "pull", return_value="x.csv"), \
+                mock.patch.object(R, "load_crew", return_value=(None, [])), \
+                mock.patch.object(ROL, "build", return_value={"Juan Perez": "/tmp/juan.png"}), \
+                mock.patch.object(ROL, "sheet_slack_map", return_value=(["UBOSS0001"], "juan_perez=UREP00002")), \
+                mock.patch.object(CG, "render_png", **(draw or {"return_value": "/tmp/grid.png"})) as drawn, \
+                mock.patch.object(ROL, "send_shots", return_value=0) as send:
+            rc = R.main(["--rep-shot", "active", "--dm", "sheet", "--dm-reps", "sheet", "--today", day] + list(extra_args))
+        return rc, send.call_args[1]["extra"], drawn.called
+
+    def test_mondays_and_fridays_add_the_comp_grid(self):
+        for day, want in (("2026-12-07", True), ("2026-12-11", True), ("2026-12-06", False), ("2026-12-08", False)):
+            rc, extra, drawn = self._main_on(day, "--daily")
+            self.assertEqual((rc, extra is not None, drawn), (0, want, want), day)
+
+    def test_a_failed_drawing_still_sends_the_order_logs(self):
+        rc, extra, _d = self._main_on("2026-12-07", "--daily", draw={"side_effect": RuntimeError("chromium")})
+        self.assertEqual((rc, extra), (0, None))
+
+    def test_the_flag_sends_it_any_day(self):
+        rc, extra, _d = self._main_on("2026-12-06", "--comp-grid")
+        self.assertEqual((rc, extra[0]), (0, "/tmp/grid.png"))
+
 
 class SoldUnder(unittest.TestCase):
     """Carlos 11/20: this week's sales under Esmeralda's login, last week's under Sebastian's and the

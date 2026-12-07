@@ -29,11 +29,15 @@ from typing import Optional, Tuple
 # three lines when the next notice lands (they arrive at the start of a month
 # from nsharma-gp@thesmartcircle.com).
 NOTICE = {
-    "effective": "2026-11-02",
+    "effective": "2026-12-07",
     "non_byod": "3-3",
-    "byod": "3-3",
-    "source": "Churn Notice 10/30/2026 (eff 11/02/2026)",
+    "byod": "4-3",
+    "source": "Churn Notice 12/04/2026 (eff 12/07/2026)",
 }
+# History: eff 11/02/2026 (notice 10/30) = Non-BYOD 3-3, BYOD 3-3.
+# eff 12/07/2026 (notice 12/04, Carlos 12/06 "yes" to switching) = Non-BYOD
+# 3-3, BYOD 4-3. That notice also spells out the windows: 0-30 Day = the
+# preceding 0-30 days, 90 Day = the preceding 90-120 days.
 AUTO_TIER = "3-3"
 AUTO_TIER_MAX_ACTIVATIONS = 19     # <= this many port activations/month -> 3-3
 

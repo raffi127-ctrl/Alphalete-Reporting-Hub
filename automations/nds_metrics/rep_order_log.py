@@ -134,7 +134,7 @@ import contextlib
 import datetime as dt
 import html as _html
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 PAYOUT_PCTS = (30, 40, 45, 50)
 PAYOUT_COLS = tuple("%d%% Payout" % p for p in PAYOUT_PCTS)
@@ -1332,9 +1332,13 @@ def daily_lock(path=None):
         fh.close()                         # closing the file drops the lock
 
 
+COMP_GRID_KEY = "AT&T Comp Grid"       # the extra picture's name in the daily state ('user|AT&T Comp Grid')
+
+
 def send_shots(shots: Dict[str, Path], today: dt.date, everyone: Sequence[str] = (),
                spec: Optional[str] = None, daily: bool = False, dry: bool = False,
-               log=print, dm=None, state_path=None, lenient: bool = False) -> int:
+               log=print, dm=None, state_path=None, lenient: bool = False,
+               extra: Optional[Tuple[Path, str]] = None) -> int:
     """DM the pictures: EVERY one to each Slack id in `everyone` (Carlos +
     Sebastian), and each rep only THEIR OWN off `spec` (rep_dm_plan).
     `daily` (the 9am launchd job): one person gets one picture at most once a
@@ -1343,6 +1347,10 @@ def send_shots(shots: Dict[str, Path], today: dt.date, everyone: Sequence[str] =
     send going stops. `lenient` (a map read off the sheet, which lists reps
     with no picture today) skips bad rows the same way without --daily.
     `dry` = log who would get what, send nothing.
+    `extra` = (png, comment) sent once to every person who gets a picture this
+    run, right after their order log(s): the AT&T comp grid on Mondays and
+    Fridays (Carlos 2026-12-06: "Every monday and friday include this comp grid
+    with the rep order log to the rep"). Same once-a-day state and retry.
     -> 0, or 1 when a DM failed or the rep plan was refused."""
     if dm is None:
         from automations.shared import slack_metrics_post as smp
@@ -1397,11 +1405,16 @@ def send_shots(shots: Dict[str, Path], today: dt.date, everyone: Sequence[str] =
             note = " _(not sent to the rep: no Slack id on file)_" if rep in no_id else ""
             for user in everyone:
                 one(png, user, f"\U0001F4CB *Order Log — {rep}*{note}", rep, "order log DM")
+        if extra:
+            for user in everyone:
+                one(extra[0], user, extra[1], COMP_GRID_KEY, "comp grid DM")
         if refused:
             log(f"[nds] rep DM REFUSED, nothing sent to the reps: {refused}")
         else:
             for rep, uid in plan.items():
                 one(shots[rep], uid, f"\U0001F4CB *Order Log — {rep}*", rep, "rep DM")
+                if extra:
+                    one(extra[0], uid, extra[1], COMP_GRID_KEY, "comp grid DM")
         if everyone:
             log(f"[nds] every picture to {len(everyone)} person(s): {len(shots)} picture(s) each")
         if spec and not refused:
