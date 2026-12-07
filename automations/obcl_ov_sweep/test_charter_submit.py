@@ -212,6 +212,44 @@ class StartBgCheckClicks(unittest.TestCase):
         self.assertEqual("refused", o)
         self.assertIn("CHECK BY HAND", d)
 
+class CharterVerifyAll(unittest.TestCase):
+    """Megan 2026-12-07: every Spectrum rep on Charter gets Phone + Email
+    Verify ticked, not only the ones Sterling passed; the OBCL boxes only
+    for a rep OwnerVille shows done."""
+
+    def _go(self, phone_done, email_done, outcome=("verified", "A: ok")):
+        import types
+        from unittest import mock
+        from automations.obcl_ov_sweep import run as R, owner_submit
+        heads = ["Name", "Phone Verify", "Email Verify"]
+        def cell(done):
+            return {"text": "✓ 12/7" if done else "Required Action",
+                    "html": '<i class="fa-check"></i>' if done else ""}
+        reps = {"Ann A": [{"text": "Ann A"}, cell(phone_done), cell(email_done)]}
+        p = types.SimpleNamespace(row=5, name="Ann A")
+        with mock.patch.object(R, "match", return_value=({5: "Ann A"}, [])), \
+             mock.patch.object(R.ov_table, "cell_done",
+                               side_effect=lambda t, h="": t.startswith("✓")), \
+             mock.patch.object(owner_submit, "verify_contact",
+                               return_value=outcome) as vc:
+            out = R._charter_verify_all(object(), [p], heads, reps, live=True)
+        return vc, out
+
+    def test_open_verify_is_ticked_and_obcl_marked(self):
+        vc, out = self._go(False, True)
+        vc.assert_called_once()
+        self.assertEqual(["Phone Verify", "Email Verify"], [c for _p, c in out])
+
+    def test_both_done_opens_nothing(self):
+        vc, out = self._go(True, True)
+        self.assertFalse(vc.called)
+        self.assertEqual([], out)
+
+    def test_refused_marks_nothing_on_the_obcl(self):
+        _vc, out = self._go(False, False, outcome=("refused", "A: no box"))
+        self.assertEqual([], out)
+
+
 if __name__ == "__main__":
     unittest.main()
 

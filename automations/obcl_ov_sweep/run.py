@@ -664,6 +664,51 @@ def _charter_docs_signed(people, heads, reps) -> list:
     return out
 
 
+def _charter_verify_all(page, people, heads, reps, *, live: bool) -> list:
+    """Tick Charter's Phone Verify + Email Verify for EVERY Spectrum rep on
+    Charter whose View Progress cells for them are not done -- not only the
+    ones Sterling has passed (Megan 2026-12-07: "When Spectrum reps are added
+    to Ownerville, we should be checking already the phone verify as well as
+    the email verify"). digi_docs does it with the add and the send; this is
+    the backstop for anyone it missed. Returns [(person, label)] for the OBCL
+    boxes to tick -- only for a rep OwnerVille now shows COMPLETED on both.
+    Never raises."""
+    if not people:
+        return []
+    from automations.obcl_ov_sweep import owner_submit
+    cols = [next((i for i, h in enumerate(heads)
+                  if ov_table._h(h).startswith(want)), None)
+            for want in ("phone verify", "email verify")]
+    if None in cols:
+        print("  CHARTER VERIFY: no Phone/Email Verify column on "
+              f"{config.CHARTER_CAMPAIGN} — skipped", flush=True)
+        return []
+    real = bool(live and config.CHARTER_VERIFY_LIVE)
+    matched, _missing = match(people, reps)
+    out = []
+    for p in people:
+        ov_name = matched.get(p.row)
+        if not ov_name:
+            continue                    # not on Charter yet: nothing to tick
+        cells = reps[ov_name]
+        if all(ov_table.cell_done((cells[i] if i < len(cells) else {})
+                                  .get("text", ""),
+                                  (cells[i] if i < len(cells) else {})
+                                  .get("html", ""))
+               for i in cols):
+            continue                    # already done; the read ticks the OBCL
+        try:
+            vo, vd = owner_submit.verify_contact(
+                page, p.name, campaign=config.CHARTER_CAMPAIGN,
+                dry_run=not real)
+        except Exception as e:                              # noqa: BLE001
+            vo, vd = "refused", f"{p.name}: {type(e).__name__}: {e}"
+        print(f"  CHARTER VERIFY {vo.upper()}: {vd}", flush=True)
+        if vo in ("verified", "already"):
+            out += [(p, "Phone Verify"), (p, "Email Verify")]
+    return out
+
+
 def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
     """Owner-submit READY Spectrum reps on the Charter campaign (Megan
     2026-11-30). Returns [(person, "Owner Submit")] for every one OwnerVille
@@ -707,6 +752,8 @@ def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
         _ov_bg_read(bg_cands, heads, reps, charter=True, complete=_complete)
         _charter_bg_start(page, bg_cands, heads, reps, live=live)
         out_docs = _charter_docs_signed(bg_cands, heads, reps)
+        out_docs += _charter_verify_all(page, bg_cands, heads, reps,
+                                        live=live)
         matched, missing = match(cands, reps)
         for p in missing:
             print(f"  {p.name}: not on {config.CHARTER_CAMPAIGN} — left alone")

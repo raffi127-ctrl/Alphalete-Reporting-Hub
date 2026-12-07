@@ -1023,23 +1023,109 @@ def _start_charter_bg(page, c, refused, dry) -> None:
                          f"Check box was not ticked ({bd.split(': ', 1)[-1]}). "
                          f"The hourly OBCL sweep will try again.",
                 dry, alert=False)
+    vo, vd = _charter_verify(page, c, dry)
+    if vo == "refused":
+        _refuse(refused, f"{c.name}: added to Charter, but Phone/Email Verify "
+                         f"were not ticked ({vd.split(': ', 1)[-1]}). The send "
+                         f"and the hourly OBCL sweep will try again.",
+                dry, alert=False)
+
+
+# CHARTER PHONE + EMAIL VERIFY GO IN WITH THE ADD (Megan 2026-12-07: "When
+# Spectrum reps are added to Ownerville, we should be checking already the
+# phone verify as well as the email verify, and then saving those changes. And
+# that means that our OBCL should be marked that those 2 columns were done if
+# they've been sent their digital documents"). Until then they were ticked only
+# by the hourly sweep, and only once Sterling said Passed -- so Airyana Zabka
+# had her bundle and two red Required Action rows. Ticked right after the add
+# and again after the bundle (a rep added on an earlier pass), and the OBCL's
+# Phone Verify / Email Verify boxes are ticked the moment OwnerVille has them.
+VERIFY_TICKED = ("Phone Verify", "Email Verify")
+
+
+def _charter_verify(page, c, dry) -> tuple:
+    """owner_submit.verify_contact for one Spectrum rep on Charter. Never
+    raises: ('refused', why) instead."""
+    try:
+        from automations.obcl_ov_sweep import config as swc
+        from automations.obcl_ov_sweep import owner_submit
+        vo, vd = owner_submit.verify_contact(
+            page, c.name, campaign=config.SPECTRUM_CAMPAIGN,
+            dry_run=dry or not swc.CHARTER_VERIFY_LIVE)
+    except Exception as e:                                  # noqa: BLE001
+        vo, vd = "refused", f"{c.name}: {type(e).__name__}: {e}"
+    print(f"  CHARTER VERIFY {vo.upper()}: {vd}", flush=True)
+    return vo, vd
+
+
+def _tick_obcl_verify(ws, c, dry) -> None:
+    """Tick the OBCL's Phone Verify + Email Verify boxes for ONE Spectrum rep
+    whose OwnerVille sections now read COMPLETED. Found by NAME on the tab as
+    it is now (rows move all day) and by header LABEL; only an unticked box is
+    written. Best-effort: the hourly sweep ticks them from OwnerVille too."""
+    if ws is None or dry:
+        return
+    try:
+        from automations.digi_docs import mark
+        from automations.digi_docs.roster import _header_above
+        fresh = mark._rows_as_they_are_now(ws, [c])
+        if not fresh:
+            return
+        row = fresh[0].row
+        values = ws.get_all_values()
+        heads = [h.strip().lower() for h in (_header_above(values, row) or [])]
+        cur = values[row - 1] if row - 1 < len(values) else []
+        cells = []
+        for label in VERIFY_TICKED:
+            if label.lower() not in heads:
+                print(f"     (no {label!r} column above row {row} — not "
+                      f"ticking it for {c.name})")
+                continue
+            i = heads.index(label.lower())
+            now = (cur[i] if i < len(cur) else "").strip().upper()
+            if now != "TRUE":
+                cells.append({"range": gspread_a1(row, i + 1),
+                              "values": [[True]]})
+        if cells:
+            ws.batch_update(cells, value_input_option="USER_ENTERED")
+            print(f"     OBCL: ticked {len(cells)} verify box(es) for "
+                  f"{c.name} (row {row})")
+    except Exception as e:                                  # noqa: BLE001
+        print(f"     (OBCL verify boxes not ticked for {c.name}: "
+              f"{type(e).__name__} — the hourly sweep will catch it)")
+
+
+def gspread_a1(row: int, col: int) -> str:
+    from gspread.utils import rowcol_to_a1
+    return rowcol_to_a1(row, col)
 
 
 def _charter_attest(page, c, dry) -> list:
-    """After a Charter bundle: make sure the Background Check box is ticked.
-    Returns what is ticked, like tick_attestations; raises with .missed so the
-    caller names the box for a person to tick by hand."""
+    """After a Charter bundle: make sure the Background Check box is ticked,
+    and Phone Verify + Email Verify (see VERIFY_TICKED). Returns what is
+    ticked, like tick_attestations; raises with .ticked/.missed so the caller
+    names the box for a person to tick by hand."""
     from automations.obcl_ov_sweep import config as swc
     from automations.obcl_ov_sweep import owner_submit
+    ticked, missed = [], []
     bo, bd = owner_submit.start_bg_check(
         page, c.name, campaign=config.SPECTRUM_CAMPAIGN,
         dry_run=dry or not swc.CHARTER_BG_START_LIVE)
     print(f"  CHARTER BG START {bo.upper()}: {bd}", flush=True)
     if bo == "refused":
-        err = RuntimeError(bd)
-        err.ticked, err.missed = [], ["Background Check (Charter)"]
+        missed.append("Background Check (Charter)")
+    else:
+        ticked.append("Background Check (Charter)")
+    vo, vd = _charter_verify(page, c, dry)
+    if vo in ("verified", "already"):
+        ticked.extend(VERIFY_TICKED)
+    elif vo != "would verify":
+        missed.extend(VERIFY_TICKED)
+    if missed:
+        err = RuntimeError(bd if bo == "refused" else vd)
+        err.ticked, err.missed = ticked, missed
         raise err
-    return ["Background Check (Charter)"]
+    return ticked
 
 
 def _add_pass_should_yield(add_list, *, office_key: str = "",
@@ -1507,6 +1593,8 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                     done.append((c.name, matched, ticked))
                     # The send already happened; say so on the board NOW.
                     _tint_now(ws, c, dry)
+                    if _is_spectrum(c) and set(VERIFY_TICKED) <= set(ticked):
+                        _tick_obcl_verify(ws, c, dry)
                 except ov.Refused as e:
                     _refuse(refused, str(e), dry)
                 except Exception as e:              # noqa: BLE001

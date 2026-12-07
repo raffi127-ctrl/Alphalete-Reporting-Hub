@@ -105,18 +105,40 @@ class CharterBgAfterAdd(unittest.TestCase):
         import types
         return types.SimpleNamespace(name="Ann A", campaign_kind=kind)
 
-    def _go(self, kind, *, dry=False, outcome=("started", "Ann A: ok")):
+    def _go(self, kind, *, dry=False, outcome=("started", "Ann A: ok"),
+            verify=("verified", "Ann A: Phone, Email now COMPLETED")):
         from unittest import mock
         from automations.digi_docs import run as R
         from automations.obcl_ov_sweep import owner_submit
         refused = []
         with mock.patch.object(owner_submit, "start_bg_check",
                                return_value=outcome) as sb, \
+             mock.patch.object(owner_submit, "verify_contact",
+                               return_value=verify) as vc, \
              mock.patch.object(R, "_refuse",
                                side_effect=lambda r, line, dry, **k:
                                r.append(line)):
             R._start_charter_bg(object(), self._c(kind), refused, dry)
+        self.vc = vc
         return sb, refused
+
+    def test_spectrum_add_verifies_phone_and_email_too(self):
+        """Megan 2026-12-07: phone + email verify go in with the add."""
+        from automations.digi_docs import config as C
+        _sb, refused = self._go("spectrum")
+        self.vc.assert_called_once()
+        self.assertEqual(C.SPECTRUM_CAMPAIGN, self.vc.call_args.kwargs["campaign"])
+        self.assertEqual([], refused)
+
+    def test_a_verify_that_wont_tick_is_named_not_fatal(self):
+        _sb, refused = self._go("spectrum",
+                                verify=("refused", "Ann A: no Verified box"))
+        self.assertEqual(1, len(refused))
+        self.assertIn("Phone/Email Verify", refused[0])
+
+    def test_att_never_verifies(self):
+        self._go("att")
+        self.assertFalse(self.vc.called)
 
     def test_spectrum_add_ticks_it_on_charter(self):
         from automations.digi_docs import config as C
@@ -134,6 +156,45 @@ class CharterBgAfterAdd(unittest.TestCase):
                                 outcome=("refused", "Ann A: would not tick"))
         self.assertEqual(1, len(refused))
         self.assertIn("Background Check", refused[0])
+
+
+class CharterAttestAfterBundle(unittest.TestCase):
+    """After a Charter bundle: BG box + Phone/Email Verify, and what's owed is named."""
+
+    def _go(self, bg=("started", "Ann A: ok"),
+            verify=("verified", "Ann A: now COMPLETED")):
+        import types
+        from unittest import mock
+        from automations.digi_docs import run as R
+        from automations.obcl_ov_sweep import owner_submit
+        c = types.SimpleNamespace(name="Ann A", campaign_kind="spectrum")
+        with mock.patch.object(owner_submit, "start_bg_check", return_value=bg), \
+             mock.patch.object(owner_submit, "verify_contact", return_value=verify):
+            return R._charter_attest(object(), c, False)
+
+    def test_all_three_ticked(self):
+        from automations.digi_docs import run as R
+        got = self._go()
+        self.assertIn("Background Check (Charter)", got)
+        for v in R.VERIFY_TICKED:
+            self.assertIn(v, got)
+
+    def test_already_verified_counts_as_ticked(self):
+        from automations.digi_docs import run as R
+        got = self._go(verify=("already", "Ann A: already verified"))
+        self.assertTrue(set(R.VERIFY_TICKED) <= set(got))
+
+    def test_verify_refused_raises_naming_only_what_is_owed(self):
+        with self.assertRaises(RuntimeError) as cm:
+            self._go(verify=("refused", "Ann A: no Verified box"))
+        self.assertEqual(["Phone Verify", "Email Verify"], cm.exception.missed)
+        self.assertEqual(["Background Check (Charter)"], cm.exception.ticked)
+
+    def test_bg_refused_still_reports_verify_ticked(self):
+        with self.assertRaises(RuntimeError) as cm:
+            self._go(bg=("refused", "Ann A: would not tick"))
+        self.assertEqual(["Background Check (Charter)"], cm.exception.missed)
+        self.assertIn("Phone Verify", cm.exception.ticked)
 
 
 if __name__ == "__main__":
