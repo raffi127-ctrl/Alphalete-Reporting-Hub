@@ -154,17 +154,19 @@ class RunTests(Base):
         got, cl, _ = self.go(r, {"Candela": BAD, "Perla": bad2, "Ana": OK})
         self.assertEqual(got["warned"], 2)
         self.assertEqual(cl.opened, [])                       # no DM
-        self.assertEqual(len(cl.posts), 1)                    # only the week thread
-        self.assertEqual(len(cl.uploads), 1)                  # header + 2 in one message
-        u = cl.uploads[0]
-        self.assertEqual((u["channel"], u["thread_ts"]), (config.APPEARANCE_CHANNEL, "TS1"))
-        self.assertEqual([f["filename"] for f in u["file_uploads"]], ["Candela.png", "Perla.png"])
-        text = u["initial_comment"]
+        self.assertEqual(len(cl.posts), 2)                    # week thread + day header
+        head = cl.posts[1]
+        self.assertEqual((head["channel"], head["thread_ts"]), (config.APPEARANCE_CHANNEL, "TS1"))
+        self.assertIn("MONDAY 11/30", head["text"])
+        self.assertIn("2 interviewers to talk to about their professional look", head["text"])
+        self.assertEqual(len(cl.uploads), 2)                  # one interviewer per message
+        self.assertEqual([[f["filename"] for f in u["file_uploads"]] for u in cl.uploads],
+                         [["Candela.png"], ["Perla.png"]])
+        self.assertTrue(all(u["thread_ts"] == "TS1" for u in cl.uploads))
+        self.assertIn("*1. Candela*", cl.uploads[0]["initial_comment"])
+        self.assertIn("*2. Perla*", cl.uploads[1]["initial_comment"])
+        text = "\n".join([head["text"]] + [u["initial_comment"] for u in cl.uploads])
         self.assertNotIn("<@", text)
-        self.assertIn("MONDAY 11/30", text)
-        self.assertIn("2 interviewers to talk to about their professional look", text)
-        self.assertIn("*1. Candela*", text)
-        self.assertIn("*2. Perla*", text)
         self.assertIn("unmade bed", text)
         self.assertIn("Zoom name: :white_check_mark:", text)   # Background only: name ok
         self.assertNotIn("iPhone", text)
@@ -182,23 +184,25 @@ class RunTests(Base):
             got, cl, _ = self.go(rep(cand("A", "Ludmila", "F1")), {"Ludmila": BAD})
         self.assertEqual((got["warned"], cl.uploads), (0, []))
 
-    def test_three_interviewers_two_then_one(self):
+    def test_three_interviewers_one_message_each(self):
         r = rep(cand("A", "Ana", "F1"), cand("B", "Bea", "F2"), cand("C", "Cata", "F3"))
         got, cl, _ = self.go(r, {"Ana": BAD, "Bea": BAD, "Cata": BAD})
-        self.assertEqual([len(u["file_uploads"]) for u in cl.uploads], [2, 1])
-        self.assertIn("*3. Cata*", cl.uploads[1]["initial_comment"])
-        self.assertNotIn("MONDAY", cl.uploads[1]["initial_comment"])
+        self.assertEqual([len(u["file_uploads"]) for u in cl.uploads], [1, 1, 1])
+        self.assertIn("*3. Cata*", cl.uploads[2]["initial_comment"])
+        self.assertNotIn("MONDAY", cl.uploads[0]["initial_comment"])
 
     def test_same_week_thread_second_check_new_week_new_thread(self):
         r = rep(cand("A", "Candela", "F1"))
         self.go(r, {"Candela": BAD}, to="test")
         got, cl, _ = self.go(r, {"Candela": BAD}, to="test", day=D + dt.timedelta(days=1))
-        self.assertEqual(cl.posts, [])                                # same week thread
-        self.assertIn("TUESDAY 12/1", cl.uploads[0]["initial_comment"])
-        self.assertNotIn("update", cl.uploads[0]["initial_comment"])
+        self.assertEqual(len(cl.posts), 1)                            # same week thread:
+        self.assertNotIn("WE ", cl.posts[0]["text"])                  # only the day header
+        self.assertIn("TUESDAY 12/1", cl.posts[0]["text"])
+        self.assertNotIn("update", cl.posts[0]["text"])
         r.candidates.append(cand("B", "Ana", "F2"))
         got, cl, _ = self.go(r, {"Candela": BAD, "Ana": BAD}, to="test", day=D + dt.timedelta(days=1))
         txt = cl.uploads[0]["initial_comment"]                        # 2nd check that day:
+        self.assertEqual(cl.posts, [])
         self.assertNotIn("TUESDAY", txt)                              # no header again,
         self.assertNotIn("update", txt)                               # no "update 2",
         self.assertTrue(txt.startswith("*2. Ana*"))                   # numbering goes on
@@ -271,6 +275,70 @@ class RunTests(Base):
     def test_dry_run_posts_nothing(self):
         got, cl, _ = self.go(rep(cand("A", "Candela", "F1")), {"Candela": BAD}, to=None)
         self.assertEqual(cl.opened + cl.uploads, [])
+
+
+CAMILA, NOBODY = "U07FWSYP3NV", "U_INTERVIEWER"
+
+
+class SweepTests(Base):
+    """Eve 12/8: a ✅ from Perla/Camila/Eve/Megan/Raf takes the warning out."""
+
+    def thread(self, msgs):
+        state = post._load_state()
+        state["_appearance_threads"] = {"t|2026-11-30": "TS1"}
+        post._save_state(state)
+        cl = FakeSlack()
+        cl.auth_test = lambda: {"user_id": "LUCY"}
+        cl.conversations_replies = lambda **kw: {"messages": msgs}
+        cl.deleted, cl.updated = [], []
+        cl.chat_delete = lambda channel, ts: cl.deleted.append(ts)
+        cl.chat_update = lambda channel, ts, text: cl.updated.append((ts, text))
+        return cl
+
+    def msgs(self, rx_b=None, rx_c=None):
+        ok = lambda u: [{"name": "white_check_mark", "users": [u]}]
+        return [{"ts": "TS1", "user": "LUCY", "text": "opener", "reactions": ok(CAMILA)},
+                {"ts": "h", "user": "LUCY", "text": appearance.block(D, [1, 2], [])},
+                {"ts": "b", "user": "LUCY", "reactions": ok(rx_b) if rx_b else None,
+                 "text": "*1. Valentina R*  ·  _11/30_  ·  Zoom name: :white_check_mark:"},
+                {"ts": "c", "user": "LUCY", "reactions": ok(rx_c) if rx_c else None,
+                 "text": "*2. Violeta*  ·  _11/30_  ·  Zoom name: :white_check_mark:"},
+                {"ts": "d", "user": CAMILA, "text": "*1. Valentina R*  ·  _11/30_ fine",
+                 "reactions": ok(CAMILA)}]
+
+    def test_check_from_an_approver_deletes_it_and_fixes_the_count(self):
+        cl = self.thread(self.msgs(rx_b=CAMILA))
+        got = appearance.sweep_ok(cl=cl, today=D)
+        self.assertEqual(got, ["t|2026-11-30|valentina r"])
+        self.assertEqual(cl.deleted, ["b"])                       # not Camila's own msg
+        self.assertEqual(len(cl.updated), 1)
+        self.assertEqual(cl.updated[0][0], "h")
+        self.assertIn(":warning: 1 interviewer to talk to", cl.updated[0][1])
+        self.assertIn("MONDAY 11/30", cl.updated[0][1])
+
+    def test_last_one_cleared_takes_the_header_too(self):
+        cl = self.thread(self.msgs(rx_b=CAMILA, rx_c="U088E2KJEV8"))
+        appearance.sweep_ok(cl=cl, today=D)
+        self.assertEqual(sorted(cl.deleted), ["b", "c", "h"])
+        self.assertEqual(cl.updated, [])
+
+    def test_check_from_someone_else_does_nothing(self):
+        cl = self.thread(self.msgs(rx_b=NOBODY))
+        self.assertEqual(appearance.sweep_ok(cl=cl, today=D), [])
+        self.assertEqual((cl.deleted, cl.updated), ([], []))
+
+    def test_cleared_one_is_never_posted_again_that_day(self):
+        cl = self.thread(self.msgs(rx_b=CAMILA))
+        appearance.sweep_ok(cl=cl, today=D)
+        r = rep(cand("A", "Valentina R", "F1"))
+        got, cl2, _ = self.go(r, {"Valentina R": BAD}, to="test")
+        self.assertEqual((got["warned"], cl2.uploads), (0, []))
+        got, _, _ = self.go(r, {"Valentina R": BAD}, to="test", day=D + dt.timedelta(days=1))
+        self.assertEqual(got["warned"], 1)                        # another day: posted
+
+    def test_old_threads_are_left_alone(self):
+        cl = self.thread(self.msgs(rx_b=CAMILA))
+        self.assertEqual(appearance.sweep_ok(cl=cl, today=D + dt.timedelta(days=21)), [])
 
 
 class DueTests(Base):

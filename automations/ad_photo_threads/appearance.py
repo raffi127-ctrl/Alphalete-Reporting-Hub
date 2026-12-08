@@ -518,6 +518,90 @@ def redo_day(o: dict, day: dt.date, cl=None) -> int:
     return gone
 
 
+_ITEM = re.compile(r"\*(\d+)\. (.+?)\*\s+·\s+_(\d{1,2})/(\d{1,2})_")
+
+
+def _approved(m: dict) -> bool:
+    for rx in m.get("reactions") or []:
+        if rx.get("name") in config.APPEARANCE_OK_EMOJI and any(
+                u in config.APPEARANCE_APPROVERS for u in rx.get("users") or []):
+            return True
+    return False
+
+
+def _header_text(day: dt.date, n: int) -> str:
+    return block(day, [None] * n, [])
+
+
+def sweep_ok(cl=None, today: Optional[dt.date] = None) -> List[str]:
+    """Eve 12/8: a ✅ (by APPEARANCE_APPROVERS) on one of Lucy's warnings in
+    #interviewers-compliance = that interviewer is fine. Lucy deletes the
+    message from the thread, remembers "office|day|name" in state
+    (`_appearance_ok`) so it's never posted again for that day (a --redo-day
+    included), and fixes the day header's count; no warnings left that day =
+    the header goes too. Looks at the last two weeks' threads. Returns the
+    keys it cleared."""
+    cl = cl or collect._client()
+    today = today or dt.date.today()
+    oldest = (today - dt.timedelta(days=today.weekday() + 7)).isoformat()
+    threads = {k: ts for k, ts in post._load_state().get("_appearance_threads", {}).items()
+               if k.split("|")[-1] >= oldest}
+    if not threads:
+        return []
+    me = cl.auth_test()["user_id"]
+    cleared: List[str] = []
+    for key, thread in threads.items():
+        office, monday = key.split("|")[0], dt.date.fromisoformat(key.split("|")[-1])
+        week = {(d.month, d.day): d for d in (monday + dt.timedelta(days=i) for i in range(7))}
+        msgs, cursor = [], None
+        while True:
+            page = cl.conversations_replies(channel=config.APPEARANCE_CHANNEL, ts=thread,
+                                            cursor=cursor, limit=200)
+            msgs += page.get("messages", [])
+            cursor = (page.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                break
+        mine = [m for m in msgs if m.get("ts") != thread and m.get("user") == me]
+        touched = set()
+        for m in mine:
+            items = _ITEM.findall(m.get("text") or "")
+            if not items or not _approved(m):
+                continue
+            cl.chat_delete(channel=config.APPEARANCE_CHANNEL, ts=m["ts"])
+            m["_gone"] = True
+            for _, who, mo, da in items:
+                day = week.get((int(mo), int(da)))
+                if not day:
+                    continue
+                k = f"{office}|{day.isoformat()}|{_norm(who)}"
+                cleared.append(k)
+                touched.add(day)
+            print(f"  appearance: ok-reaction cleared {[w for _, w, _, _ in items]} ({office})")
+        for day in touched:
+            left = sum(1 for m in mine if not m.get("_gone")
+                       for _, _, mo, da in _ITEM.findall(m.get("text") or "")
+                       if (int(mo), int(da)) == (day.month, day.day))
+            mark = f"{day.strftime('%A').upper()} {day.month}/{day.day}*"
+            for m in mine:
+                t = m.get("text") or ""
+                # Only a header-only message (from 12/8 on); an older one that
+                # also carries warnings was either deleted above or is left be.
+                if m.get("_gone") or mark not in t or _ITEM.search(t):
+                    continue
+                if left:
+                    cl.chat_update(channel=config.APPEARANCE_CHANNEL, ts=m["ts"],
+                                   text=_header_text(day, left))
+                else:
+                    cl.chat_delete(channel=config.APPEARANCE_CHANNEL, ts=m["ts"])
+    if cleared:
+        state = post._load_state()
+        ok = state.setdefault("_appearance_ok", [])
+        ok += [k for k in cleared if k not in ok]
+        del ok[:-500]
+        post._save_state(state)
+    return cleared
+
+
 def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         rep: Optional[collect.DayReport] = None, check=None,
         download=None, preview_to: Optional[List[str]] = None) -> Dict[str, object]:
@@ -567,7 +651,8 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
             print(f"  appearance: {who!r} not found on {f.get('id', '')} "
                   f"(label seen: {got.get('label_seen') or '-'})")
             continue
-        if f"{o['key']}|{day.isoformat()}|{_norm(who)}" in config.APPEARANCE_CLEARED:
+        if (_posted_key(o, who, day) in config.APPEARANCE_CLEARED
+                or _posted_key(o, who, day) in post._load_state().get("_appearance_ok", [])):
             got = dict(got, problems=[])
         if not got["problems"]:
             counts["ok"] += 1
@@ -587,19 +672,18 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         where, thread = config.APPEARANCE_CHANNEL, _thread(cl, o, day)
         before = _already_listed(thread, day, len(flagged))
     extra = {"thread_ts": thread} if thread else {}
-    # At most 2 interviewers (2 photos) per message, the first one under the
-    # day header (Eve 12/2: more photos side by side are hard to follow).
-    numbered = list(enumerate(flagged, before + 1))
-    for c in range(0, len(numbered), 2):
-        chunk = numbered[c:c + 2]
-        parts = [block(day, flagged, ok_names)] if c == 0 and not before else []
-        parts += [item(i, w, g, day) for i, (w, g) in chunk]
-        text = "\n\n".join(parts)
-        tiles = [{"content": g["tile"], "filename": f"{w}.png"}
-                 for _, (w, g) in chunk if g.get("tile")]
-        if tiles:
+    # The day header is its own message, then ONE interviewer (one photo) per
+    # message (Eve 12/8): a ✅ on a message then clears exactly one person
+    # (sweep_ok), and the header's count can follow.
+    if not before:
+        cl.chat_postMessage(channel=where, text=block(day, flagged, ok_names),
+                            unfurl_links=False, **extra)
+    for i, (w, g) in enumerate(flagged, before + 1):
+        text = item(i, w, g, day)
+        if g.get("tile"):
             post.upload_with_retry(cl, channel=where, initial_comment=text,
-                                   file_uploads=tiles, **extra)
+                                   file_uploads=[{"content": g["tile"],
+                                                  "filename": f"{w}.png"}], **extra)
         else:
             cl.chat_postMessage(channel=where, text=text, unfurl_links=False, **extra)
     for who, _ in flagged:

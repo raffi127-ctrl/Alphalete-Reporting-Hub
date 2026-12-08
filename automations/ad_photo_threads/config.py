@@ -338,6 +338,18 @@ APPEARANCE_CLEARED = {
     "nii|2026-12-07|lucia",        # Eve 12/7: AT&T globe shows above her head, official room
     "joshua|2026-12-07|nicole",    # Camila 12/8: official background, her Zoom is mirrored
 }
+# Eve 12/8: instead of tuning the criteria forever, a ✅ on a warning in
+# #interviewers-compliance = "she's fine": Lucy deletes that message from the
+# thread on her next tick (every 15 min) and never posts her for that day
+# again. Only these people's ✅ count (an interviewer can't clear herself).
+APPEARANCE_OK_EMOJI = ("white_check_mark", "heavy_check_mark", "+1")
+APPEARANCE_APPROVERS = (
+    "U07R68ZGHT6",   # Perla
+    "U07FWSYP3NV",   # Camila
+    "U088E2KJEV8",   # Eve
+    "U04G5HJBGFN",   # Megan
+    "U045Z8N0ZQC",   # Raf
+)
 # Eve 12/8: a DM to her every weekday at 10:30 CT, sent by the same Lucy 3
 # tick (first tick at/after the time, once a day; skipped if the tick only
 # catches up after APPEARANCE_REMINDER_UNTIL_CT, so it never lands late).

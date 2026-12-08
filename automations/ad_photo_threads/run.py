@@ -807,6 +807,11 @@ def main(argv=None) -> int:
                 failed += 1
                 errors.append((o["key"], f"{type(e).__name__}: {str(e)[:150]}"))
                 print(f"[{o['key']}] appearance FAILED: {type(e).__name__}: {str(e)[:300]}")
+        # Eve 12/8: every tick, a ✅ on a warning takes it out of the thread.
+        try:
+            print("appearance ok-reaction cleared:", appearance.sweep_ok())
+        except Exception as e:                # noqa: BLE001
+            print(f"appearance ok-reaction sweep FAILED: {type(e).__name__}: {str(e)[:200]}")
         if appearance.reminder_due(dt.datetime.now(ZoneInfo("America/Chicago"))):
             try:
                 cl = collect._client()
