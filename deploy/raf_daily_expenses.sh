@@ -1,5 +1,5 @@
 #!/bin/bash
-# Daily 5:00pm + 9:00pm (machine-local, CT) on Lucy 4: rebuild the "Daily Expenses"
+# Daily 5:00pm + 9:00pm, plus Saturday 10:30am Slack send (machine-local, CT) on Lucy 4: rebuild the "Daily Expenses"
 # tab in Raf's Monthly PNL from Raf's Tiller. launchd: com.alphalete.raf-daily-expenses.
 #
 # WHY 5PM. Tiller's daily sync lands ~12-4pm CT (its sheet clock is GMT, so the Date
@@ -27,8 +27,16 @@ export PYTHONPATH="$(pwd)"
 LOG_FILE="output/logs/raf-daily-expenses-$(date +%Y-%m-%d-%H%M%S).log"
 echo "[$(date)] raf daily expenses starting" > "$LOG_FILE"
 "$VENV_PY" -c "from automations.day_orchestrator import hub_publish; hub_publish.publish_running('raf_daily_expenses','Raf Daily Expenses (Tiller -> Daily Expenses tab)')" >> "$LOG_FILE" 2>&1 || true
-"$VENV_PY" -u -m automations.raf_daily_expenses.run --if-new "$@" >> "$LOG_FILE" 2>&1
-ST=$?
+# SATURDAY SLACK (Maud 2026-12-08): from 10:30 on a Saturday, refresh + send the week's table to
+# Raf + Maud as one group DM. slack_send keeps a once-per-Saturday marker, so the 5pm/9pm runs
+# only send if the 10:30 one was missed (machine asleep) -- never twice.
+if [ "$(date +%u)" = "6" ] && [ "$(date +%H%M)" -ge 1030 ] && [ $# -eq 0 ]; then
+    "$VENV_PY" -u -m automations.raf_daily_expenses.slack_send --post >> "$LOG_FILE" 2>&1
+    ST=$?
+else
+    "$VENV_PY" -u -m automations.raf_daily_expenses.run --if-new "$@" >> "$LOG_FILE" 2>&1
+    ST=$?
+fi
 _PUB=success; [ "$ST" -ne 0 ] && _PUB=failed
 "$VENV_PY" -c "from automations.day_orchestrator import hub_publish; hub_publish.publish_done('raf_daily_expenses','Raf Daily Expenses (Tiller -> Daily Expenses tab)','$_PUB')" >> "$LOG_FILE" 2>&1 || true
 echo "[$(date)] raf daily expenses finished exit=$ST" >> "$LOG_FILE"

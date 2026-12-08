@@ -28,6 +28,15 @@
          (2026-12-04), 9pm catches a late sync. Both only rebuild when Tiller has new rows. -->
     <key>StartCalendarInterval</key>
     <array>
+        <!-- Saturday 10:30am: Slack the week's table to Raf + Maud (Maud 2026-12-08) -->
+        <dict>
+            <key>Weekday</key>
+            <integer>6</integer>
+            <key>Hour</key>
+            <integer>10</integer>
+            <key>Minute</key>
+            <integer>30</integer>
+        </dict>
         <dict>
             <key>Hour</key>
             <integer>17</integer>

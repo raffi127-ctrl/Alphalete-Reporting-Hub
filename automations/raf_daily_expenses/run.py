@@ -6,8 +6,11 @@ Maud 2026-12-04 (2nd Loom, replaces the first per-day matrix; mock = 'Sheet12'):
         Who Purchased? / Notes stay empty (people fill them). CATEGORY IS THE ULTIMATE TELL:
         the weekly totals go by the Category column, not by which card was used -- a card
         that doesn't match its category only means someone used the wrong card.
-  RIGHT (M:U) one box per week (WE = Sunday), newest on top: each category's Total + Monday..
-        Sunday, all SUMIFS formulas over the list, so a category changed by hand moves the money.
+  RIGHT (M..) the weeks side by side (Maud 2026-12-08), newest first: Category | WE 12.6 | Mon..Sun |
+        WE 11.29 | Mon..Sun ... The 'WE' column is the week total; its 7 days are a column group (new
+        weeks: newest open, older folded; a fold someone sets is kept). All SUMIFS over the list, so
+        a category changed by hand moves the money. Saturday 10:30 the newest week goes to Raf + Maud
+        on Slack (slack_send.py).
   SECURITY LEDGER (Maud 2026-12-07): Raf's Business Security ledger from Tableau (NETSUITE SECURITY
   LEDGER SFDC) is listed too, card ending 'SEC': security transfers / burns to owners =
   'Money sent to owners from Security'; owners paid from Raf's own accounts (Tiller) = 'Money Sent
@@ -47,11 +50,12 @@ HEAD = ['Card used', 'Card Ending', 'What was spent', 'Amount', 'Category', 'Dat
 NCOL = len(HEAD)                     # A:K ; I:K hidden
 BOX = 12                             # col M (0-based) = weekly boxes
 # card ending -> (classify account code, "Card used" title). ARS 3966 + Airbnb 3227 left out on purpose.
-CARDS = {'1909': ('CC 1909', 'Perso Office CC'), '1009': ('AMEX', 'Amex - Perso Office'),
+CARDS = {'1909': ('CC 1909', 'Local Office CC'), '1009': ('AMEX', 'Amex - Perso Office'),
          '5719': ('CC 5719', 'ORG CC'), '5289': ('CC 5289', 'Split Office CC'),
          '0586': ('CC 0586', 'Hidalgo Lifestyle CC'), '6468': ('CC 6468', 'Personal CC'),
          '0049': ('BOFA', 'BofA - LTD'), '1096': ('B1096', 'Local Office bank'),
          '0339': ('P0339', 'Personal bank'), '5180': ('P5180', 'LTD bank')}
+RENAMED = {'Perso Office CC': 'Local Office CC'}   # Maud 2026-12-08: old 'Card used' titles fixed on the tab
 BANKS = {'B1096', 'P0339', 'P5180'}
 LO, REC, PROMO, OWN, OWN_SEC = ('Local Office', 'Recruiting', 'Promotion', 'Money Sent to owners Not Security',
                                 'Money sent to owners from Security')
@@ -273,27 +277,27 @@ def init_tab(sh, ws):
     ws.update(range_name='A1', values=[HEAD], value_input_option='RAW')
 
 
-def week_boxes(weeks, uns_weeks=()):
-    """Rows for col M.. : one box per week (newest first). Returns (values, style rows)."""
-    out, sty = [], []
+def week_table(weeks, show_uns):
+    """Maud 2026-12-08: the weeks sit SIDE BY SIDE from col M: Category | WE 12.6 | Mon..Sun | WE 11.29 |
+    Mon..Sun ... (newest week first). The 'WE m.d' column is the week total; its 7 days right after it
+    are a column group, so a week folds to just its total. All SUMIFS over the list.
+    Returns (values, number of columns, number of rows)."""
+    cats = CATS if show_uns else [c for c in CATS if c != UNS]
     D, E, F = '$D$2:$D$5000', '$E$2:$E$5000', '$F$2:$F$5000'
-    for we in weeks:
+    hdr = ['Category']
+    body = [[c] for c in cats] + [['Total']]
+    for k, we in enumerate(weeks):
+        tc = BOX + 1 + 8 * k
         days = [we - dt.timedelta(days=6 - i) for i in range(7)]
-        r0 = len(out) + 1                                     # 1-based sheet row of this box's title
-        out.append([f'WE {we.month}.{we.day}'] + [''] * 8); sty.append(('title', r0))
-        out.append(['', 'Total'] + [f'{d:%A} {d.month}.{d.day}' for d in days]); sty.append(('hdr', r0 + 1))
-        first = r0 + 2
-        # Maud 2026-12-07: the Unsorted row only shows in a week that has unsorted items
-        cats = CATS if we in uns_weeks else [c for c in CATS if c != UNS]
-        for i, cat in enumerate(cats):
-            r = first + i
-            dcells = [f'=SUMIFS({D},{E},$M{r},{F},DATE({d.year},{d.month},{d.day}))' for d in days]
-            out.append([cat, f'=SUM(O{r}:U{r})'] + dcells)
-        r = first + len(cats)
-        out.append(['Total for the Day / Weekly', f'=SUM(O{r}:U{r})'] +
-                   [f'=SUMIFS({D},{F},DATE({d.year},{d.month},{d.day}))' for d in days]); sty.append(('total', r))
-        out.append([''] * 9)
-    return out, sty
+        hdr += [f'WE {we.month}.{we.day}'] + [f'{d:%A} {d.month}.{d.day}' for d in days]
+        for r, row in enumerate(body, start=2):
+            row.append(f'=SUM({col(tc + 1)}{r}:{col(tc + 7)}{r})')
+            if r < len(body) + 1:
+                row += [f'=SUMIFS({D},{E},$M{r},{F},DATE({d.year},{d.month},{d.day}))' for d in days]
+            else:
+                row += [f'=SUMIFS({D},{F},DATE({d.year},{d.month},{d.day}))' for d in days]
+    vals = [hdr] + body
+    return vals, len(hdr), len(vals)
 
 
 def shade_days(sh, ws):
@@ -369,7 +373,7 @@ def main(argv=None):
         weeks.append(we); we -= dt.timedelta(days=7)
     uns_weeks = {d + dt.timedelta(days=6 - d.weekday()) for d in
                  (serial_date(r[5]) for r in allrows if r[4] == UNS and isinstance(r[5], (int, float)))}
-    box, sty = week_boxes(weeks, uns_weeks)
+    box, ncols, nrows = week_table(weeks, bool(uns_weeks))
     print(f'{len(new)} new row(s), {len(rows or [])} already on the tab; weeks {", ".join(f"{w.month}/{w.day}" for w in weeks)}')
     if dry:
         for r in new[:15]: print('  ', r[:6])
@@ -379,14 +383,33 @@ def main(argv=None):
     n_list = len(allrows)
     if new:
         ws.update(range_name=f'A{len(rows or []) + 2}', values=new, value_input_option='RAW')
-    if fix_old:                                                 # before the sort, rows are still where we read them
-        ws.batch_update([{'range': f'C{i + 2}', 'values': [[n]]} for i, n in fix_old], value_input_option='RAW')
+    fixes = [{'range': f'C{i + 2}', 'values': [[n]]} for i, n in fix_old]
+    fixes += [{'range': f'A{i + 2}', 'values': [[RENAMED[r[0]]]]} for i, r in enumerate(rows or []) if r[0] in RENAMED]
+    if fixes:                                                   # before the sort, rows are still where we read them
+        ws.batch_update(fixes, value_input_option='RAW')
     gid = ws.id
+    # weekly table: remember which weeks were folded (by their 'WE m.d' label), then rebuild it
+    meta = sh.fetch_sheet_metadata({'fields': 'sheets(properties(sheetId,gridProperties),columnGroups)'})
+    me = next(x for x in meta['sheets'] if x['properties']['sheetId'] == gid)
+    ncol_grid = me['properties']['gridProperties']['columnCount']
+    groups = me.get('columnGroups', [])
+    top = (ws.get('1:1') or [[]])[0]
+    folded = {}
+    for g in groups:
+        c = g['range'].get('startIndex', 0) - 1
+        if BOX <= c < len(top) and str(top[c]).startswith('WE '): folded[str(top[c])] = bool(g.get('collapsed'))
+    pre = [{'deleteDimensionGroup': {'range': g['range']}} for g in sorted(groups, key=lambda g: -g.get('depth', 1))]
+    if ncol_grid < BOX + ncols:
+        pre.append({'appendDimension': {'sheetId': gid, 'dimension': 'COLUMNS', 'length': BOX + ncols - ncol_grid}})
+        ncol_grid = BOX + ncols
+    pre.append({'updateDimensionProperties': {'range': {'sheetId': gid, 'dimension': 'COLUMNS', 'startIndex': BOX, 'endIndex': ncol_grid},
+                                              'properties': {'hiddenByUser': False}, 'fields': 'hiddenByUser'}})
+    sh.batch_update({'requests': pre})
     req = [{'sortRange': {'range': {'sheetId': gid, 'startRowIndex': 1, 'endRowIndex': n_list + 1, 'startColumnIndex': 0, 'endColumnIndex': NCOL},
                           'sortSpecs': [{'dimensionIndex': 5, 'sortOrder': 'DESCENDING'}, {'dimensionIndex': 1, 'sortOrder': 'ASCENDING'},
                                         {'dimensionIndex': 3, 'sortOrder': 'DESCENDING'}]}},
-           # weekly boxes: clear M:U and rewrite
-           {'updateCells': {'range': {'sheetId': gid, 'startColumnIndex': BOX, 'endColumnIndex': BOX + 9},
+           # weekly table: clear M.. and rewrite
+           {'updateCells': {'range': {'sheetId': gid, 'startColumnIndex': BOX, 'endColumnIndex': ncol_grid},
                             'fields': 'userEnteredValue,userEnteredFormat'}}]
     sh.batch_update({'requests': req})
     ws.update(range_name=f'{col(BOX)}1', values=box, value_input_option='USER_ENTERED')
@@ -405,22 +428,21 @@ def main(argv=None):
            {'setDataValidation': {'range': rc(1, 5000, 4, 5), 'rule': {
                'condition': {'type': 'ONE_OF_LIST', 'values': [{'userEnteredValue': c} for c in CATS]},
                'showCustomUi': True, 'strict': False}}},
-           fmt(rc(0, len(box) + 1, BOX + 1, BOX + 9), {'numberFormat': {'type': 'CURRENCY', 'pattern': '$#,##0.00;[Red]-$#,##0.00'}}, 'numberFormat'),
+           fmt(rc(1, nrows, BOX + 1, BOX + ncols), {'numberFormat': {'type': 'CURRENCY', 'pattern': '$#,##0.00;[Red]-$#,##0.00'}}, 'numberFormat'),
            {'updateDimensionProperties': {'range': {'sheetId': gid, 'dimension': 'COLUMNS', 'startIndex': 8, 'endIndex': 11},
                                           'properties': {'hiddenByUser': True}, 'fields': 'hiddenByUser'}}]
     for c0, c1, px in ((0, 1, 150), (1, 2, 90), (2, 3, 300), (3, 4, 100), (4, 5, 230), (5, 6, 85), (6, 7, 120), (7, 8, 220),
-                       (11, 12, 30), (BOX, BOX + 1, 260), (BOX + 1, BOX + 9, 120)):
+                       (11, 12, 30), (BOX, BOX + 1, 260), (BOX + 1, BOX + ncols, 110)):
         req.append({'updateDimensionProperties': {'range': {'sheetId': gid, 'dimension': 'COLUMNS', 'startIndex': c0, 'endIndex': c1},
                                                   'properties': {'pixelSize': px}, 'fields': 'pixelSize'}})
-    for kind, r in sty:
-        if kind == 'title':
-            req.append(fmt(rc(r - 1, r, BOX, BOX + 9), {'backgroundColor': rgb(.13, .23, .38), 'textFormat': {'bold': True, 'fontSize': 11, 'foregroundColor': rgb(1, 1, 1)}},
-                           'backgroundColor,textFormat'))
-        elif kind == 'hdr':
-            req.append(fmt(rc(r - 1, r, BOX, BOX + 9), {'backgroundColor': rgb(.85, .89, .95), 'textFormat': {'bold': True}, 'horizontalAlignment': 'CENTER'},
-                           'backgroundColor,textFormat,horizontalAlignment'))
-        else:
-            req.append(fmt(rc(r - 1, r, BOX, BOX + 9), {'backgroundColor': rgb(1, .85, .4), 'textFormat': {'bold': True}}, 'backgroundColor,textFormat'))
+    navy, light, wk, yel = rgb(.13, .23, .38), rgb(.85, .89, .95), rgb(1, .95, .8), rgb(1, .85, .4)
+    req.append(fmt(rc(0, 1, BOX, BOX + ncols), {'backgroundColor': light, 'textFormat': {'bold': True}, 'horizontalAlignment': 'CENTER',
+                                                'wrapStrategy': 'WRAP'}, 'backgroundColor,textFormat,horizontalAlignment,wrapStrategy'))
+    req.append(fmt(rc(0, nrows, BOX, BOX + 1), {'textFormat': {'bold': True}}, 'textFormat'))
+    req.append(fmt(rc(0, 1, BOX, BOX + 1), {'backgroundColor': navy, 'textFormat': {'bold': True, 'foregroundColor': rgb(1, 1, 1)}}, 'backgroundColor,textFormat'))
+    req.append(fmt(rc(nrows - 1, nrows, BOX, BOX + ncols), {'backgroundColor': yel, 'textFormat': {'bold': True}}, 'backgroundColor,textFormat'))
+    req.append({'updateSheetProperties': {'properties': {'sheetId': gid, 'gridProperties': {'columnGroupControlAfter': False}},
+                                          'fields': 'gridProperties.columnGroupControlAfter'}})
     # Maud 2026-12-07: borders on the list and on every weekly box
     ln = {'style': 'SOLID', 'color': rgb(.6, .6, .6)}
     no = {'style': 'NONE'}
@@ -428,9 +450,19 @@ def main(argv=None):
                                                     'innerHorizontal': b, 'innerVertical': b}}
     req.append(box_border(rc(0, n_list + 1, 0, 8), ln))
     req.append(box_border(rc(n_list + 1, 5000, 0, 8), no))          # rows deleted by hand leave no stray lines
-    titles = [r for k, r in sty if k == 'title']; totals = [r for k, r in sty if k == 'total']
-    for t0, t1 in zip(titles, totals):
-        req.append(box_border(rc(t0 - 1, t1, BOX, BOX + 9), ln))
+    req.append(box_border(rc(0, nrows, BOX, BOX + ncols), ln))
+    for k, we in enumerate(weeks):
+        tc = BOX + 1 + 8 * k
+        req.append(fmt(rc(0, 1, tc, tc + 1), {'backgroundColor': navy, 'textFormat': {'bold': True, 'fontSize': 11, 'foregroundColor': rgb(1, 1, 1)}},
+                       'backgroundColor,textFormat'))
+        req.append(fmt(rc(1, nrows - 1, tc, tc + 1), {'backgroundColor': wk, 'textFormat': {'bold': True}}, 'backgroundColor,textFormat'))
+        req.append({'updateBorders': {'range': rc(0, nrows, tc, tc + 1), 'left': {'style': 'SOLID_MEDIUM', 'color': navy}}})
+        rng = {'sheetId': gid, 'dimension': 'COLUMNS', 'startIndex': tc + 1, 'endIndex': tc + 8}
+        req.append({'addDimensionGroup': {'range': rng}})
+        label = f'WE {we.month}.{we.day}'
+        shut = False if (k == 0 and '--expand-newest' in a) else folded.get(label, k > 0)   # new weeks: newest open, older folded
+        if shut:
+            req.append({'updateDimensionGroup': {'dimensionGroup': {'range': rng, 'depth': 1, 'collapsed': True}, 'fields': 'collapsed'}})
     meta = sh.fetch_sheet_metadata({'fields': 'sheets(properties.sheetId,conditionalFormats)'})
     n_cf = len(next(x for x in meta['sheets'] if x['properties']['sheetId'] == gid).get('conditionalFormats', []))
     req = [{'deleteConditionalFormatRule': {'sheetId': gid, 'index': 0}} for _ in range(n_cf)] + req   # one rule, not one per run
