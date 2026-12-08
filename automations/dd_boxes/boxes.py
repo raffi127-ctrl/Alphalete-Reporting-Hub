@@ -136,11 +136,17 @@ def _read_header(grid, tab, hrow, hcol) -> Optional[Box]:
     # week row: the next row down that carries parsable dates
     week_row, weeks = None, {}
     for r in (hrow + 1, hrow + 2):
+        # read the whole run of dates, not a fixed 60 columns: a box extended
+        # through 2027 ran past it (Eve 2026-12-08). Stops at the first non-date
+        # after the run starts, so a block further right never joins it.
         found = {}
-        for j in range(first_week_col, first_week_col + 60):
+        width = max((len(x) for x in grid), default=0)
+        for j in range(first_week_col, width + 1):
             d = parse_week(_cell(grid, r, j))
             if d:
                 found[d] = j
+            elif found:
+                break
         if len(found) >= 2:
             week_row, weeks = r, found
             break

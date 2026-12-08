@@ -1,7 +1,7 @@
 {
-  "confirmed_count": 21,
+  "confirmed_count": 20,
   "needs_review_count": 0,
-  "skip_count": 24,
+  "skip_count": 25,
   "confirmed": [
     {
       "sheet_tab": "Isaiah Revelle - NDS",
@@ -135,14 +135,6 @@
       "campaign": "JE"
     },
     {
-      "sheet_tab": "Abel Draper (Ben) - Frontier",
-      "office_id": "20646",
-      "as_owner": "Abel Draper",
-      "as_company": "Abyl Acquisition Group, Inc",
-      "confidence": 1.0,
-      "campaign": "Frontier"
-    },
-    {
       "sheet_tab": "Boaktear Chowdhury (Akib/MJ) - Retail",
       "office_id": "14229",
       "as_owner": "Boaktear Chowdhury",
@@ -177,6 +169,11 @@
   ],
   "needs_review": [],
   "skip": [
+    {
+      "sheet_tab": "Abel Draper (Ben) - Frontier",
+      "office_id": "20646",
+      "reason": "2026-12-08 (Eve): oficina cerrada -- ultima venta WE 8/9/26, sin reclutamiento ni payroll desde 11/29. Pestaña OCULTA, no borrada (la data queda)."
+    },
     {
       "sheet_tab": "Lizette Ruiz - B2B",
       "reason": "2026-08-31: Eveliz confirmo que Lizette Ruiz ya no es parte de la org. OCULTAR, NO BORRAR (Eve): la pestaña se ocultó ese mismo dia y la data queda. Tiene que estar en skip ADEMAS de oculta — fill.auto_onboard_tabs re-agrega cualquier pestaña que no este en confirmed/needs_review/skip/sales_only, asi que sacarla de confirmed sin esto la devuelve sola. Salio tambien de opt_b2b (ese modulo NO mira el flag hidden y le seguiria escribiendo 19 celdas), de las dos listas de Contacts, del fallback, de los dos sales boards y de leaders_call.COLTEN_ORG. Spelling split: pestaña 'Lizette Ruiz', AppStream/Tableau 'Lizette Ruiz-Conejo'."
