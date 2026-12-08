@@ -302,6 +302,7 @@ TYPE_HINTS = {
     # 141 in NDS) and the hint program wins when both have him, so his own row
     # read the B2B tail. Sabrina is still B2B-only: per_for falls back for her.
     "ATEF": "nds",
+    "DANA": "nds",   # Dana Iverson, 2026-12-08
 }
 # Program tried first for a captainship with no hint. Fiber is the most common
 # and, regardless, per_for() still falls back across every program — so an

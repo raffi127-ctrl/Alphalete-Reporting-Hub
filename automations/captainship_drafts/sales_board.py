@@ -67,6 +67,9 @@ CAPTAIN_TOKEN = {
     # email came out carrying Atef's tables. Same failure the Khalil/Sahil note
     # below describes.
     "atef": "atef",
+    # Dana Iverson, NDS, 2026-12-08 — in BEFORE her box goes on the board, so
+    # the box above hers never swallows it (see the Atef note).
+    "dana": "dana",
     # Pat y Jess, 2026-09-03. Sin su token aca su bloque del board es invisible
     # para este modulo: el draft sale sin la seccion 1 y `owner_names` no puede
     # leer su roster, asi que tampoco hay boards de knocks.

@@ -37,7 +37,7 @@ SECTIONS = ["Retail NL", "Retail Internet", "ATT Fiber Team",
 # discovery hiccup degrades to "compare the twelve we knew about" instead of
 # silently comparing no captainship at all.
 CAPS = ["RAF", "WAYNE", "STARR", "CHAN", "TONY", "SAHIL", "CARLOS",
-        "EVELIZ", "LUIS", "KHALIL", "COLTEN", "JAIRO"]
+        "EVELIZ", "LUIS", "KHALIL", "COLTEN", "JAIRO", "DANA"]
 _ZERO = {"", "0", "0.0", "0%", "0.00%"}
 
 

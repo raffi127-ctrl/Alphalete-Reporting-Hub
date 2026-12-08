@@ -831,6 +831,17 @@ NDS_ALLTEAM_URL = (
     "https://us-east-1.online.tableau.com/#/site/sci/views/"
     "NDS-SNRES-ATT-OOFWorkbook/CHURNRATES?:iid=1"
 )
+# Dana Iverson, 2026-12-08 (Rafael by mail, Eve): NDS captain, no saved custom
+# view. "Dana's Team" exists in NDS Captain Teams (CaptainsTeam view, 12/8: Dana
+# Iverson, David Robinson, Jayden Lewis, Kyle Campas, Mckinley Harris, Orlando
+# Cantu, Steve McElwee), so the base CHURNRATES view takes it as a URL filter
+# the same way nds_activation_rate does. make_nds_team_parser refuses a file
+# with more owners than one team can have (the filter ignored = whole NDS site).
+NDS_DANA_URL = (
+    "https://us-east-1.online.tableau.com/#/site/sci/views/"
+    "NDS-SNRES-ATT-OOFWorkbook/CHURNRATES"
+    "?NDS%20Captain%20Teams=Dana%27s%20Team&:iid=1"
+)
 NDS_WORKSHEET = "Churn Rates (ICD)"
 NDS_PERIODS = ("0-30", "30", "60", "90")
 # The view also publishes a '120 Day Churn' column since 2026-08; the three NDS
@@ -869,6 +880,66 @@ def fetch_nds_jairo(out_path: Optional[Path] = None,
     _dl(NDS_JAIRO_URL, NDS_WORKSHEET, out_path,
                                   verbose=verbose, page=page)
     return out_path
+
+
+def fetch_nds_dana(out_path: Optional[Path] = None,
+                   verbose: bool = False, page=None) -> Path:
+    out_path = out_path or Path(tempfile.gettempdir()) / "owners_nds_dana.csv"
+    _dl(NDS_DANA_URL, NDS_WORKSHEET, out_path,
+                                  verbose=verbose, page=page)
+    return out_path
+
+
+def _nds_office_from_reps(reps: dict) -> dict:
+    """Captainship average = the kept owners' own disconnects over their own
+    activations, per period (never an average of percentages)."""
+    office: dict = {}
+    for period in NDS_PERIODS:
+        num = denom = 0
+        seen = False
+        for d in reps.values():
+            slot = d.get(period) or {}
+            if slot.get("num") is None and slot.get("denom") is None:
+                continue
+            seen = True
+            num += slot.get("num") or 0
+            denom += slot.get("denom") or 0
+        if not seen:
+            continue
+        office[period] = {
+            "num": num, "denom": denom,
+            "pct": ("%.2f%%" % (100.0 * num / denom)) if denom else "0.00%",
+        }
+    return office
+
+
+# One NDS captainship had 7-11 owners on 2026-12-08; the unfiltered view ~60.
+NDS_TEAM_MAX_OWNERS = 25
+
+
+def make_nds_team_parser(captain: str, max_owners: int = NDS_TEAM_MAX_OWNERS):
+    """parse_nds for a download filtered by URL on NDS Captain Teams.
+
+    If Tableau ignored the filter the file is the whole NDS site: more owners
+    than max_owners -> raise, never fill a captain's tab with everyone. The
+    office row is recomputed from the kept owners so it is the captainship's
+    own average whatever the view's 'Office/Organization Average' covers."""
+    def _parse(csv_path: Path) -> dict:
+        parsed = parse_nds(csv_path)
+        reps = parsed["reps"]
+        if not reps:
+            raise RuntimeError(f"{captain}'s NDS churn file has no owners — "
+                               f"dead view or the team filter matched nobody")
+        if len(reps) > max_owners:
+            raise RuntimeError(
+                f"{captain}'s NDS churn file has {len(reps)} owners (max "
+                f"{max_owners}) — the 'NDS Captain Teams' URL filter was "
+                f"ignored; NOT filling his/her tab with the whole site")
+        return {"office_total": _nds_office_from_reps(reps), "reps": reps}
+
+    _parse.__name__ = f"parse_nds_team_{captain.lower()}"
+    _parse.program = "nds"
+    return _parse
 
 
 def fetch_nds_atef(out_path: Optional[Path] = None,

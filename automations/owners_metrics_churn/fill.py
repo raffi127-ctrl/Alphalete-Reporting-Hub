@@ -154,6 +154,9 @@ TAB_NDS_JAIRO  = "Churn - Jairo Ruiz (NDS)"
 # run as Tableau moves them (pull.make_nds_board_roster_parser). His B2B tab
 # stays as it was.
 TAB_NDS_ATEF   = "Churn - Atef Choudhury (NDS)"
+# Dana Iverson, 2026-12-08 (Rafael/Eve): new NDS captainship. Tab made from
+# Atef's NDS one (same four sections), owners land via insert_missing_reps.
+TAB_NDS_DANA   = "Churn - Dana Iverson (NDS)"
 
 
 def open_ws_nds_khalil():
@@ -166,6 +169,10 @@ def open_ws_nds_colten():
 
 def open_ws_nds_jairo():
     return _shared.open_by_key(SHEET_ID).worksheet(TAB_NDS_JAIRO)
+
+
+def open_ws_nds_dana():
+    return _shared.open_by_key(SHEET_ID).worksheet(TAB_NDS_DANA)
 
 
 def open_ws_nds_atef():

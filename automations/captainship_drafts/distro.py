@@ -64,6 +64,9 @@ GROUPS: dict = {
     "khalil": "Khalil's Captainship",
     "colten": "Colten's Captainship",
     "jairo":  "Jairo's Captainship",
+    # Dana Iverson, 2026-12-08: group to be created with the list Eve is
+    # waiting on. Until it exists recipients_for falls back to the code list.
+    "dana":   "Dana's Captainship",
     # 2026-09-07 (Eve): Pat y Jess estrenan grupo. Hasta hoy no tenian uno a
     # proposito y `recipients_for` caia a config.RECIPIENTS, o sea que sus dos
     # reportes salian solo a Rafael + Eve. Los grupos se sembraron con el

@@ -212,6 +212,7 @@ TEAMS: Dict[str, tuple] = {
     "Khalil": ("nds", "Khalil's Team"),
     "Colten": ("nds", "Colten's Team"),
     "Jairo":  ("nds", "Jairo's Team"),
+    "Dana":   ("nds", "Dana's Team"),     # 2026-12-08
 }
 
 DEFAULT_PROGRAMS = tuple(PROGRAM_PULLS)

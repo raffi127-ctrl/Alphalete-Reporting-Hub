@@ -186,6 +186,7 @@ CAPTAINS = (
     ("khalil", "Khalil", "Khalil Mansour", "Khalil's Team"),
     ("colten", "Colten", "Colten Wright", "Colten's Team"),
     ("jairo", "Jairo", "Jairo Ruiz", "Jairo's Team"),
+    ("dana", "Dana", "Dana Iverson", "Dana's Team"),     # 2026-12-08
 )
 
 # NDS owners with NO captainship (so no 'NDS Captain Teams' value): pulled one

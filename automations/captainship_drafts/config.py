@@ -984,6 +984,16 @@ RECIPIENTS["blake"] = [
     "maudmiller4@gmail.com",
     "raffi127@gmail.com",
 ]
+# Dana Iverson, 2026-12-08 (Rafael by mail: "She's an NDS captain, can we get
+# one made and emailed to her"). PREVIEW: the real list comes from Eve (she is
+# waiting on the captainship's emails). Until then only Rafael, so nothing can
+# reach Dana's people by accident. Roll out = real list here AND the live
+# Contacts group "Dana's Captainship" (distro.GROUPS), then move her Captain
+# from PREVIEW_CAPTAINS into CAPTAINS and "dana" onto the NDS line of _GROUPS.
+RECIPIENTS["dana"] = [
+    "raffi127@gmail.com",
+]
+
 RECIPIENTS["luke"] = [
     # Copia del grupo vivo el 2026-10-01 (lo armo Eve).
     "takeoffenterprisesinc@gmail.com",  # Luke Baldwin
@@ -1147,6 +1157,13 @@ CAPTAINS: List[Captain] = [
 # Only an explicit `--only <key>` reaches them, to mail a sample. Roll out = move
 # the entry up into CAPTAINS and add the key to its line in _GROUPS.
 PREVIEW_CAPTAINS: List[Captain] = [
+    # Dana Iverson, NDS, 2026-12-08 (Rafael/Eve). Same sections as Khalil/
+    # Colten/Jairo. title_bg is a placeholder until her Org Sales Board box
+    # exists — then match its band like the others.
+    Captain("dana", "Dana", "nds", title_bg="#34A853", to=_to("dana"), churn=[
+        ChurnSource(_own.open_ws_nds_dana, _ni_render, "Churn",
+                    title_prefix="CHURN"),
+    ]),
 ]
 
 BY_KEY = {c.key: c for c in CAPTAINS + PREVIEW_CAPTAINS}

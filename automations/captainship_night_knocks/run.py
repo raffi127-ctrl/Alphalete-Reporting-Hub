@@ -98,7 +98,8 @@ def default_captains() -> List[str]:
 # Captains whose flavor would pull them in but who were never asked for the 9 PM
 # mail. Atef (2026-10-19) went from b2b to nds only so his MORNING report reads
 # NDS numbers; his offices' zones and owner addresses are not loaded either.
-HELD_OUT = {"atef"}
+# Dana (2026-12-08): asked for the morning captainship mail only.
+HELD_OUT = {"atef", "dana"}
 
 # Offices that get THEIR OWN 9 PM board with no captainship around them — not
 # on any captainship block of the Org Sales Board, so no roster brings them in.

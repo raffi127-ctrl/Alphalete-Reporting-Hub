@@ -100,6 +100,8 @@ _TEAMSTATS: dict[str, Tuple[str, Optional[str], Optional[str]]] = {
     "khalil": (_NDS_VIEW, _NDS_FIELD, "Khalil's Team"),
     "colten": (_NDS_VIEW, _NDS_FIELD, "Colten's Team"),
     "jairo":  (_NDS_VIEW, _NDS_FIELD, "Jairo's Team"),
+    # Dana Iverson, 2026-12-08: "Dana's Team" is in NDS Captain Teams (7 owners).
+    "dana":   (_NDS_VIEW, _NDS_FIELD, "Dana's Team"),
 }
 
 _CANCEL: dict[str, Tuple[str, Optional[str], Optional[str]]] = {

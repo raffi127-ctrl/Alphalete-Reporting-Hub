@@ -226,6 +226,12 @@ REPORTS = [
     ("jairo", "Jairo Ruiz (NDS)",
      pull.fetch_nds_jairo, fill.open_ws_nds_jairo,
      "owners_nds_jairo.csv", pull.parse_nds, pull.NDS_PERIODS),
+    # Dana Iverson, 2026-12-08 (Rafael/Eve): base CHURNRATES view filtered by
+    # URL to "Dana's Team" (no saved custom view); the parser refuses a file
+    # that ignored the filter.
+    ("dana", "Dana Iverson (NDS)",
+     pull.fetch_nds_dana, fill.open_ws_nds_dana,
+     "owners_nds_dana.csv", pull.make_nds_team_parser("Dana"), pull.NDS_PERIODS),
     # Atef's NDS tab RETIRED 2026-10-28 with his B2B one (see above). To bring
     # it back: ("atef-nds", "Atef Choudhury (NDS)", pull.fetch_nds_atef,
     #  fill.open_ws_nds_atef, "owners_nds_atef.csv",
@@ -535,7 +541,7 @@ ONLY_GROUPS = {
     "wireless": ["wayne-wl", "starr-wl", "chan-wl", "tony-wl", "sahil-wl"],
     "fiber":    ["wayne", "starr", "chan", "tony", "sahil"],
     "b2b":      ["eveliz", "luke", "blake"],
-    "nds":      ["khalil", "colten", "jairo"],
+    "nds":      ["khalil", "colten", "jairo", "dana"],
 }
 
 

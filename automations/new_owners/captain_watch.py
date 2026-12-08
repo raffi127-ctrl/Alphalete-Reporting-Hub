@@ -36,7 +36,7 @@ from automations.new_owners import bank, notify
 # a captain missing here still gets announced — the list just reads generic.
 FIBER_CAPTAINS = {"wayne", "starr", "chan", "tony", "sahil", "raf", "rafael"}
 B2B_CAPTAINS = {"carlos", "eveliz", "luis", "blake"}
-NDS_CAPTAINS = {"khalil", "colten", "jairo"}
+NDS_CAPTAINS = {"khalil", "colten", "jairo", "dana"}
 
 FAMILY_REPORTS = {
     "fiber": ["Captainship Cancel Rate", "Captainship Activation Rate",
