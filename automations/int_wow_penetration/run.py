@@ -56,12 +56,13 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     # --- weekending label ---
+    run_date = (dt.date.fromisoformat(args.date) if args.date
+                else dt.datetime.now(CENTRAL).date())
+    week_end = fill.last_sunday(run_date)   # also picks the Slack thread
     if args.week_label:
         label = args.week_label.strip()
     else:
-        run_date = (dt.date.fromisoformat(args.date) if args.date
-                    else dt.datetime.now(CENTRAL).date())
-        label = fill.week_label(fill.last_sunday(run_date))
+        label = fill.week_label(week_end)
 
     mode = "DRY-RUN" if args.dry_run else "LIVE"
     src = f"CSV {args.csv}" if args.csv else "Tableau (Fiber Lead Performance)"
@@ -126,12 +127,14 @@ def main(argv=None) -> int:
     if args.no_slack:
         print("  (Slack post skipped — --no-slack.)")
     else:
-        res = slack_post.post_update(label, dry_run=args.dry_run)
+        res = slack_post.post_update(label, week_end=week_end,
+                                     dry_run=args.dry_run)
         if args.dry_run:
             pass  # post_update already printed the dry-run line
         elif res.get("ok"):
+            opened = " (opened it)" if res.get("thread_created") else ""
             print(f"  ✓ Slack: posted to #level10-alphalete thread "
-                  f"({res.get('ts')})")
+                  f"{res.get('thread')!r}{opened} ({res.get('ts')})")
         else:
             print(f"  ⚠ Slack post FAILED (sheet fill is done — run still OK): "
                   f"{res.get('error')}")
