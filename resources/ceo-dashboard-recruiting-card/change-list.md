@@ -65,11 +65,33 @@ What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture
 
 ## 3. Vitals
 
-- Keep the 6-week table, sparkline and change pill. It works.
+- **Raf (2026-12-07): make it look like the Focus Report.** Owners already
+  read that sheet every week, so the table should match it row for row.
+  Built and live on Jenny's audit page (Vitals tab):
+  https://claude.ai/artifact/JpoEXt1aTygdnz7Rtfbw7A
+  - **Columns:** a yellow **Goal** column first, then a black **WE SUNDAY**
+    header, then one column per week. The date is the Sunday after the week
+    ends, like the sheet (12/6/26 = Sun 11/29 – Sat 12/5). Drop the sparkline
+    and the change pill.
+  - **Rows, in the sheet's order and words:** APPS / PULL · Duplicate/Already
+    Interviewed · Total Applies (= apps + duplicates) · Duplicate % ·
+    Retention to Call list · 1ST BOOKED · 1ST SHOWED · 1st Retention ·
+    Retention 1st showed Booked for 2nd · 2ND BOOKED · 2ND SHOWED · 2ND
+    Retention · Job Offered · BOB · Job Offered Retention (BOB ÷ offered) ·
+    BOB Conversion (BOB ÷ 2nd showed) · New Starts Scheduled · New Starts
+    Showed · New Start Retention (showed ÷ scheduled).
+  - **Colored label blocks** (Goal cell + name cell): apps = pink #F4B6C2,
+    1st round = green #93E58F, 2nd round = blue #8FDDEE, offer/BOB = purple
+    #8C87EC, new starts = orange #FF6D01. Rate rows stay white.
+  - **Thick black line** above each block, so 19 rows read as 5 blocks.
+  - **Rate cells colored against the goal:** at or above goal = green
+    #B7E1CD · within 5 points under = grey #D9D9D9 · more than 5 under = red
+    #E06666. Count rows stay uncolored.
+  - **Goals** come from each office's column A on its Focus Report tab (Jenny:
+    500 apps, 250 1st booked, 125 showed, 62.5 / 31.25 2nd, 22 offered, 14
+    BOB, 14 / 9 new starts; rates 50 / 50 / 50 / 50 / 70 / 65 / 65%).
 - Add **Invited to 2nd interviews**: the three "Invite to next –" rows (Booked +
   SMS sent + NA) on the Retention Details report, p=783 (Carlos asked for it).
-- Shade the rows in funnel groups (call list → 1st round → 2nd round → offer /
-  BOB / new starts), so 14 rows read as 4 blocks.
 - Make the "same day as the call list" label match everywhere ("Booked same day
   as the call list").
 
