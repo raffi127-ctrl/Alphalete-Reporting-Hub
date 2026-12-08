@@ -845,6 +845,10 @@ class HondurasTest(unittest.TestCase):
             self.assertIsNone(r.catracha_line(line, D, 0.9))                 # coin flip
             self.assertIsNone(r.catracha_line("⭐ *Perla* x 🙌", D, 0.1))   # not them
             self.assertIn("catrachas", r.catracha_line("⭐ *Carmen* y *Estefanny* sumaron!", D, 0.1))
+            # Eve 12/8: one phrase per message -- catracha REPLACES the line's own
+            self.assertEqual(r.catracha_line("🤝 ¡Eso, alera! *Carmen* just found a 5-star candidate ⭐", D, 0.1),
+                             "🤝 ¡Eso, catracha! *Carmen* just found a 5-star candidate ⭐")
+            self.assertIsNone(r.catracha_line(line, D, 0.1, post=line + "\n🙌 ¡Se pasaron!"))
             (Path(t) / r.CATRACHA_DONE).write_text(r._week_key(D), encoding="utf-8")
             self.assertIsNone(r.catracha_line(line, D, 0.1))                 # once a week
             self.assertIsNotNone(r.catracha_line(line, D + dt.timedelta(days=7), 0.1))

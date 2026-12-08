@@ -1662,7 +1662,7 @@ def hn_sv_quote(D: dt.date, salt: int = 0):
     return pool[(D.toordinal() + salt) % len(pool)]
 
 
-def catracha_line(line: str, D: dt.date, roll: float):
+def catracha_line(line: str, D: dt.date, roll: float, post: str = ""):
     """`line` with "¡Eso, catracha!" added when it names Carmen or Estefanny,
     the week's one hasn't gone out and the coin flip says yes. None otherwise."""
     used = (STATE / CATRACHA_DONE).read_text(encoding="utf-8").strip() if (STATE / CATRACHA_DONE).exists() else ""
@@ -1672,7 +1672,18 @@ def catracha_line(line: str, D: dt.date, roll: float):
     hits = names & CATRACHAS
     if not hits:
         return None
-    return add_closer(line, "¡Eso, catrachas!" if len(hits) > 1 else "¡Eso, catracha!")
+    phrase = "¡Eso, catrachas!" if len(hits) > 1 else "¡Eso, catracha!"
+    # Eve 12/8: ONE phrase per message -- "¡Eso, alera! ... ¡Eso, catracha!" was
+    # two. If the line already has its own "¡...!", catracha takes its place;
+    # if another line of the post has one, this post gets no catracha.
+    if _PHRASE.search(line):
+        return _PHRASE.sub(phrase, line, count=1)
+    if post and _PHRASE.search(post):
+        return None
+    return add_closer(line, phrase)
+
+
+_PHRASE = re.compile(r"¡[^!¡]*!")
 
 
 def add_closer(line: str, closer: str) -> str:
@@ -2255,7 +2266,7 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     for i, p in enumerate(parts):
         lines = p.split("\n")
         for j, l in enumerate(lines):
-            new_l = catracha_line(l, D, roll)
+            new_l = catracha_line(l, D, roll, "\n".join(parts))
             if new_l:
                 lines[j], catracha = new_l, True
                 break
