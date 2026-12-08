@@ -242,7 +242,13 @@ def render_box(
     `col_step` = sheet columns per day (2 for a %+units pair); `avg_label` names
     the roll-up row — 'Captainship Avg' everywhere except the local-office ABP
     tab, whose own label is 'Office Avg'."""
-    data = _read_box(ws, section, n_days, col_step)
+    # A box built in Python rather than read off a tab (the NDS activation
+    # boxes, drawn from 'NDS Activation Log') hands over its rows ready-made
+    # in section["data"] — same shape _read_box returns — plus its own
+    # colouring in section["color"] (value -> rgb), since there is no tab
+    # whose conditional formats could be read.
+    pre = section.get("data")
+    data = pre if pre is not None else _read_box(ws, section, n_days, col_step)
     shown = max(visible_days(data["dates"]), 1)
     dates, avg, reps = data["dates"], data["avg"], data["reps"]
     # A rep who is blank TODAY still draws — a blank under today's date says
@@ -251,7 +257,13 @@ def render_box(
     # (96 names, most of them dormant) those rows made the image three times
     # taller than the part anyone reads.
     reps = [r for r in reps if any(v for v in r[2][:shown])]
-    rules = _cf_rules(ws)
+    rules = [] if pre is not None else _cf_rules(ws)
+    color_of = section.get("color")
+
+    def _color(row, col0, v):
+        if color_of is not None:
+            return color_of(v)
+        return _cf_color(rules, row, col0, v)
 
     # Drop reps carrying NO percentage at all — every report, not just ABP
     # (Eve, 2026-07-30: "solo queremos ver los que tienen %"). A roster row with
@@ -319,7 +331,7 @@ def render_box(
     cx = x + NAME_COL_W
     for i in range(shown):
         v = avg[i] if i < len(avg) else ""
-        color = _cf_color(rules, data["avg_row"], 1 + i * col_step, v)
+        color = _color(data["avg_row"], 1 + i * col_step, v)
         if color:
             d.rectangle([cx, y, cx + day_w, y + ROW_H], fill=color)
         tw = d.textlength(v, font=f11b)
@@ -329,7 +341,8 @@ def render_box(
 
     # 4. Column header
     d.rectangle([x, y, x + inner_w, y + HEADER_BAR_H], fill=COL_HEADER_BG)
-    d.text((x + 8, y + 6), "Rep", fill=COL_HEADER_FG, font=f14b)
+    d.text((x + 8, y + 6), section.get("name_header", "Rep"),
+           fill=COL_HEADER_FG, font=f14b)
     cx = x + NAME_COL_W
     for i in range(shown):
         tw = d.textlength(value_header, font=f11b)
@@ -357,7 +370,7 @@ def render_box(
         cx = x + NAME_COL_W
         for i in range(shown):
             v = values[i] if i < len(values) else ""
-            color = _cf_color(rules, sheet_row, 1 + i * col_step, v)
+            color = _color(sheet_row, 1 + i * col_step, v)
             if color:
                 d.rectangle([cx, y, cx + day_w, y + ROW_H], fill=color)
             tw = d.textlength(v, font=f11b)

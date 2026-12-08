@@ -164,6 +164,12 @@ _INTRO = {
         # wireless NEW/PORT de CHURNRATES); el de dos churns es Fiber. Con ese
         # titulo el revisor vio que coincidia con Wireless y freno los 3 mails.
         "💰Ongoing Churn Metrics 💰",
+        # Raf 2026-12-08 (Slack, "NDS captainship report"): activation rate en
+        # el mail. La fuente NDS (log de nds_activation_rate) trae 10-19 /
+        # 20-29 / 30-60, no 0-30. Un box por ventana, una fila por dueño.
+        "10-19 Day Activation Rate ▶️",
+        "20-29 Day Activation Rate ▶️",
+        "30-60 Day Activation Rate 🚀",
         # Los dos bloques de knocks entran a NDS el 2026-09-15 (Eve: "megan
         # dice que creo el knocks report (daily y weekly) para las capitanias
         # de NDS ... podemos agregarlas a sus daily captainship emails?"). Mismo
@@ -246,6 +252,7 @@ SECTION_KINDS = {
     # (NDS sales are not in the PSS crosstab). B2B joined 2026-09-28, weekly
     # only (see "b2b" above).
     "nds":    ["product_summary", "teamstats_tableau", "churn_ni",
+               "box:nds-act-10-19", "box:nds-act-20-29", "box:nds-act-30-60",
                "daily_knocks", "knock_dispo"],
 }
 
@@ -307,6 +314,8 @@ PREVIEW_KINDS: Dict[str, set] = {
     # para todas las capitanias de fiber"), once SmartCircle connected the
     # Account Captain Email filter to Market Expectations (11/27).
     "b2b": {"daily_knocks", "knock_dispo"},     # 2026-09-28
+    # NDS activation boxes (Raf 2026-12-08) ROLLED OUT the same day (Eve:
+    # "commit + push y prendelo") after the Khalil sample.
 }
 PREVIEW_ENV = "CAPTAINSHIP_PREVIEW_KINDS"
 
@@ -402,6 +411,19 @@ def _fiber_boxes(slug: str) -> List[BoxSource]:
         BoxSource(partial(_px.open_ws, slug), _px.find_boxes, "penetration",
                   "ONGOING PENETRATION RATE", "penetration", "penetration"),
     ]
+
+
+def _nds_boxes(captain: str) -> List[BoxSource]:
+    """The three NDS activation boxes (10-19 / 20-29 / 30-60), one row per
+    owner, built from 'NDS Activation Log' (nds_activation_rate.email_box).
+    `captain` = the short name the log uses ('Khalil')."""
+    from automations.nds_activation_rate import email_box as _nx
+
+    find = _nx.finder(captain)
+    return [BoxSource(_nx.open_log_ws, find, win,
+                      f"{win} DAY ACTIVATION RATE (NEW/PORT)",
+                      f"nds-act-{win}", "nds-activation")
+            for win in ("10-19", "20-29", "30-60")]
 
 
 # Rafael's reports do NOT share the fiber captains' workbooks — his whole report
@@ -1134,15 +1156,15 @@ CAPTAINS: List[Captain] = [
                     title_prefix="WIRELESS CHURN"),
     ]),
     # ----- NDS -----
-    Captain("khalil", "Khalil", "nds", title_bg="#EA4335", to=_to("khalil"), churn=[
+    Captain("khalil", "Khalil", "nds", boxes=_nds_boxes("Khalil"), title_bg="#EA4335", to=_to("khalil"), churn=[
         ChurnSource(_own.open_ws_nds_khalil, _ni_render, "Churn",
                     title_prefix="CHURN"),
     ]),
-    Captain("colten", "Colten", "nds", title_bg="#46BDC6", to=_to("colten"), churn=[
+    Captain("colten", "Colten", "nds", boxes=_nds_boxes("Colten"), title_bg="#46BDC6", to=_to("colten"), churn=[
         ChurnSource(_own.open_ws_nds_colten, _ni_render, "Churn",
                     title_prefix="CHURN"),
     ]),
-    Captain("jairo", "Jairo", "nds", title_bg="#FBBC04", to=_to("jairo"), churn=[
+    Captain("jairo", "Jairo", "nds", boxes=_nds_boxes("Jairo"), title_bg="#FBBC04", to=_to("jairo"), churn=[
         ChurnSource(_own.open_ws_nds_jairo, _ni_render, "Churn",
                     title_prefix="CHURN"),
     ]),
