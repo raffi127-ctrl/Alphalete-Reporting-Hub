@@ -24,6 +24,8 @@ does (capture_rqst), and clears the sign-in hold so the next sweep tries.
 from __future__ import annotations
 
 import datetime as dt
+import os
+import signal
 import sys
 import time
 
@@ -32,6 +34,65 @@ from automations.shared import ownerville_knocks as K
 
 WAIT_SECONDS = 300
 POLL_SECONDS = 5
+# How long the window waits for Lucy's own hidden browser to finish before it
+# closes that browser for the person. A knocks read is done well inside this.
+PROFILE_BUSY_WAIT_SECONDS = 45
+PROFILE_BUSY_POLL_SECONDS = 5
+
+
+def _free_profile(sleep=time.sleep) -> None:
+    """Close whatever browser holds Lucy's OwnerVille profile, or clear the
+    note a dead one left behind. Only ever this profile: it is Lucy's own, and
+    nobody's everyday browser lives in it."""
+    from automations.icd_alerts import sara_signin as S
+    pids = S._browsers_on_profile(C.OV_PROFILE_DIR)
+    for sig in (signal.SIGTERM, getattr(signal, "SIGKILL", signal.SIGTERM)):
+        if not pids:
+            break
+        for pid in pids:
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+        sleep(3)
+        pids = S._browsers_on_profile(C.OV_PROFILE_DIR)
+    if not pids:
+        for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+            try:
+                (C.OV_PROFILE_DIR / name).unlink()
+            except OSError:
+                pass
+
+
+def _open_browser(chromium, log=print, sleep=time.sleep, clock=time.monotonic):
+    """Open the window even when a browser is already in Lucy's profile.
+
+    WHY (Starr, 2026-12-07): her knocks had been off all day, she ran the
+    setup page to sign in, and the OwnerVille step ended on "Opening in
+    existing browser session ... the profile is already in use" -- a browser
+    of Lucy's was still sitting in the profile, so the window she needed never
+    opened and the page told her "something above still needs doing". The
+    SaraPlus window has waited-then-closed for this since 2026-11-02
+    (sara_signin._open_browser); this is the OwnerVille copy. The person
+    always wins: wait a moment, then close Lucy's browser for them."""
+    from automations.icd_alerts import sara_signin as S
+    started, said, freed = clock(), False, False
+    while True:
+        try:
+            return chromium.launch_persistent_context(
+                str(C.OV_PROFILE_DIR), headless=False, args=["--disable-sync"])
+        except Exception as e:  # noqa: BLE001 -- anything else is re-raised
+            if not S._profile_busy(e) or freed:
+                raise
+            if not said:
+                said = True
+                log("  Lucy is using her browser for a moment. The OwnerVille")
+                log("  window opens as soon as she is done. Please wait here.")
+            if clock() - started < PROFILE_BUSY_WAIT_SECONDS:
+                sleep(PROFILE_BUSY_POLL_SECONDS)
+                continue
+            freed = True
+            _free_profile(sleep=sleep)
 
 
 def _rqst_now(page) -> bool:
@@ -71,8 +132,7 @@ def run(log=print) -> int:
         pass
     try:
         with sync_playwright() as p:
-            ctx = p.chromium.launch_persistent_context(
-                str(C.OV_PROFILE_DIR), headless=False, args=["--disable-sync"])
+            ctx = _open_browser(p.chromium, log=log)
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
                 page.goto(K.LOGIN_URL, wait_until="domcontentloaded", timeout=60_000)
