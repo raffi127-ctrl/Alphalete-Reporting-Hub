@@ -49,6 +49,29 @@ def _band_count(page, band: str, ds: str) -> int:
     return int(m.group(1)) if m else 0
 
 
+def _page_office(page) -> str:
+    """The office the calendar page is really showing ('Office ID: 11280'
+    banner), or '' if the banner isn't there."""
+    txt = page.evaluate("() => document.body.innerText") or ""
+    m = re.search(r"Office ID:\s*(\d+)", txt)
+    return m.group(1) if m else ""
+
+
+def _switch_office(page, tok: str, office: str) -> None:
+    page.goto("https://www.applicantstream.com/index.cfm?p=104"
+              f"&rqst={tok}&newOfficeId={office}")
+    page.wait_for_load_state("networkidle")
+    time.sleep(1.0)
+
+
+# How many times a band is re-read when the calendar turns out to be showing
+# another office. The AppStream office is ONE per login, shared by every run
+# on the Lucy: on 2026-12-07 7:09 PM second_round_contacts and the 6:30
+# refill were in AppStream at the same time, one of them most likely switched the office
+# under the Main read, and Main went out as 0/0 for Tue 12/8 (real: 71/43).
+OFFICE_TRIES = 3
+
+
 def _band_rows(page, band: str, ds: str):
     """Expand one band and read its table. The day's rows all carry the same
     date in cell 0 whichever band they sit under, so only ONE band is ever open
@@ -93,16 +116,29 @@ def read(day: dt.date, offices: Iterable[str]) -> Dict[str, Dict]:
             totals = {k: 0 for k, _ in BANDS}
             problems = []
             try:
-                page.goto("https://www.applicantstream.com/index.cfm?p=104"
-                          f"&rqst={tok}&newOfficeId={office}")
-                page.wait_for_load_state("networkidle")
-                time.sleep(1.0)
+                _switch_office(page, tok, office)
                 for key, band in BANDS:
-                    dump._goto_week_containing(page, tok, day)
-                    n = _band_count(page, band, ds)
+                    # A 0 is only a 0 if the page was THIS office's calendar
+                    # before and after the read -- otherwise another run on
+                    # the same login moved the office, and the numbers
+                    # belong to somebody else (or to nobody).
+                    for attempt in range(OFFICE_TRIES):
+                        dump._goto_week_containing(page, tok, day)
+                        seen = _page_office(page)
+                        if seen == office:
+                            n = _band_count(page, band, ds)
+                            rows = _band_rows(page, band, ds) if n else []
+                            seen = _page_office(page)
+                            if seen == office:
+                                break
+                        _switch_office(page, tok, office)
+                    else:
+                        raise RuntimeError(
+                            f"calendar kept showing office {seen or '?'}, "
+                            f"not {office} (another AppStream run switching "
+                            f"offices?)")
                     if not n:
                         continue
-                    rows = _band_rows(page, band, ds)
                     totals[key] += n
                     for r in rows:
                         slots[key][r["time"] or "?"] += 1

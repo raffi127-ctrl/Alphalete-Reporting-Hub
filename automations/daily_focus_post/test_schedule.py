@@ -317,3 +317,58 @@ class BookedPictureTests(unittest.TestCase):
         head = body.split("drawn = {", 1)[0]
         self.assertIn('if d.get("error"):', head)
         self.assertIn("continue", head)
+
+
+class OfficeSwitchedUnderTheRead(unittest.TestCase):
+    """2026-12-07 7:09 PM: another run on the same AppStream login moved the
+    office while Main was read, and Main went out as 0/0 (real 71/43)."""
+
+    def _run(self, offices_shown):
+        shown = iter(offices_shown)
+        state = {"office": None}
+
+        class Page:
+            def evaluate(self, js, *a):
+                if "querySelectorAll('tr')" in js:
+                    return [{"time": "9:00 AM", "name": "x"}] * 2
+                return ("Office ID: %s  Owner: Raf\n"
+                        "Second Interview Date: 12-08-2026. Applicants: 2\n"
+                        "First Interview Date: 12-08-2026. Applicants: 2"
+                        % state["office"])
+
+            def goto(self, url):
+                pass
+
+            def wait_for_load_state(self, *_):
+                pass
+
+            def get_by_text(self, *a, **k):
+                return mock.MagicMock()
+
+        def week(page, tok, day):
+            state["office"] = next(shown)
+
+        class Session:
+            def __enter__(self):
+                return Page()
+
+            def __exit__(self, *a):
+                return False
+
+        with mock.patch("automations.shared.tableau_patchright."
+                        "appstream_direct_session", lambda **k: Session()), \
+             mock.patch("automations.sms_thread_dump.run._rqst",
+                        lambda p: "TOK"), \
+             mock.patch("automations.sms_thread_dump.run."
+                        "_goto_week_containing", week), \
+             mock.patch.object(S.time, "sleep", lambda *_: None):
+            return S.read(dt.date(2026, 12, 8), ["11280"])["11280"]
+
+    def test_another_office_on_the_page_is_reread_not_counted_as_zero(self):
+        out = self._run(["24065", "11280", "11280"])
+        self.assertEqual(out["totals"], {"first": 2, "second": 2})
+
+    def test_never_the_right_office_is_an_error_not_a_zero(self):
+        out = self._run(["24065"] * 10)
+        self.assertIn("error", out)
+        self.assertIn("11280", out["error"])
