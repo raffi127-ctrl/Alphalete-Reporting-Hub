@@ -44,7 +44,22 @@ from automations.shared import campaign as _CAMP
 # sheet?").
 WEEK = "Week of"
 
-IDENTITY: Sequence[str] = (WEEK, "Name", "Last Name", "Email", "Phone", "Start")
+#: WHICH SITTING THEY ARE SCHEDULED FOR, off the ApplicantStream calendar
+#: (Megan, 2026-12-07: "their start time is on applicant stream, whatever
+#: time they're scheduled"). IDENTITY, not a step: it is a fact about the
+#: person read straight off the page, and nobody does it.
+#:
+#: It is also the join the office's orientation table needs -- Campaign,
+#: Classroom and Location all hang off this one value
+#: (`icd_onboarding.orientation`). Without it every row keeps a blank
+#: Campaign, `shared.campaign.steps_for` gives it the AT&T ten, and the
+#: seven Charter boxes are never asked of a Spectrum rep: 22 people x 7
+#: columns on Raf's board on 2026-12-07, never ticked rather than ticked
+#: late.
+START_TIME = "Start Time"
+
+IDENTITY: Sequence[str] = (WEEK, "Name", "Last Name", "Email", "Phone",
+                           "Start", START_TIME)
 
 
 # The ICD's own column, and the only one on the chart that needs a person.
@@ -521,6 +536,9 @@ def seed_rows(people: Iterable[Dict], started: Optional[dt.date] = None) -> List
             "Phone": str(p.get("phone") or "").strip(),
             "Start": (p.get("started") or started).strftime("%m/%d/%Y")
                      if (p.get("started") or started) else "",
+            # BLANK WHEN THE CALENDAR DID NOT SAY. A guessed sitting picks a
+            # campaign, and a wrong campaign hides seven boxes.
+            START_TIME: str(p.get("start_time") or "").strip(),
             # WHOSE DAY THIS IS. True only when the person's OWN start day was
             # read -- off the training calendar -- and False when it is the
             # week's Sunday standing in for a day nobody could read. Not a

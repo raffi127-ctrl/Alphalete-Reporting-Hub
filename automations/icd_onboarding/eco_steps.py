@@ -1323,6 +1323,28 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
                 if fixed:
                     log("    %d start day(s) off the training calendar"
                         % fixed)
+                # AND WHICH SITTING, off the same walk. Campaign, Classroom
+                # and Location all hang off this one value through the
+                # office's own orientation table, and a blank Campaign gives
+                # a Spectrum rep the AT&T ten -- so his seven Charter boxes
+                # are never asked, not merely asked late.
+                timed = 0
+                try:
+                    sched = fdot.times_for_week()
+                except Exception:       # noqa: BLE001 -- older copy
+                    sched = {}
+                for person in people:
+                    if str(person.get("start_time") or "").strip():
+                        continue
+                    name = ("%s %s" % (person.get("first_name", ""),
+                                       person.get("last_name", ""))).strip()
+                    t = sched.get(" ".join(name.lower().split()))
+                    if t:
+                        person["start_time"] = t
+                        timed += 1
+                if timed:
+                    log("    %d scheduled time(s) off the training calendar"
+                        % timed)
             except Exception as e:                          # noqa: BLE001
                 # THE MESSAGE, NOT JUST THE CLASS. This printed
                 # "unreadable (Error)" on both of Raf's funnels -- `Error` is

@@ -47,7 +47,8 @@ from typing import Dict, List, Optional
 
 SECTION = "FIRST DAY OF TRAINING"
 
-# -> {ok, error, rows: [{first, last, phone, email, show, section, had_control}]}
+# -> {ok, error, headersSeen, timeBanners,
+#     rows: [{first, last, phone, email, show, section, time, had_control}]}
 #
 # The banner regex and the header-by-text rule are deliberately the same shape
 # as offered.READ_JS: one page, two readers, and a layout change should break
@@ -57,6 +58,16 @@ READ_JS = r"""(want) => {
   const banner = /^([A-Z0-9 &]*?(INTERVIEWS?|ORIENTATIONS?|TRAINING|SALES))\b/;
   const out = [];
   let section = '', header = null, sawSection = false;
+  // INSTRUMENTED ON PURPOSE. Nobody here can see this page, so a reader that
+  // simply found nothing would say only that -- and "no time on the row" and
+  // "the time is somewhere this does not look" are different problems with
+  // different fixes. These two come back with every read and cost nothing.
+  const headersSeen = [];
+  const timeBanners = [];
+  // A heading that is JUST a clock time ("12:30", "1:00 PM") groups the rows
+  // under it on the pages that lay the day out that way.
+  const timeRe = /^(\d{1,2}:\d{2}\s*(?:[AaPp][Mm])?)$/;
+  let timeSection = '';
 
   // Yes / No off the CHECKED radio. Its own label where there is one, then the
   // text immediately beside it, then its value -- in that order, because
@@ -83,6 +94,11 @@ READ_JS = r"""(want) => {
   for (const n of document.querySelectorAll('tr, td, th, div, span, h1, h2, h3, h4, b, strong')) {
     if (n.tagName !== 'TR') {
       if (n.querySelector('tr')) continue;
+      const tm = norm(n.innerText).match(timeRe);
+      if (tm && tm[1] !== timeSection) {
+        timeSection = tm[1];
+        timeBanners.push(timeSection);
+      }
       const m = norm(n.innerText).match(banner);
       if (m && m[1] !== section) {
         section = m[1];
@@ -102,6 +118,17 @@ READ_JS = r"""(want) => {
         const i = low.indexOf(k);
         if (i >= 0) header[k] = i;
       }
+      // WHAT TIME THEY ARE SCHEDULED (Megan, 2026-12-07: "their start time
+      // is on applicant stream, whatever time they're scheduled"). The
+      // OBCL's Campaign, Classroom and Location all come off this one value
+      // through the office's own orientation table, so without it every row
+      // reads as AT&T and a Spectrum rep's seven boxes are never ticked.
+      // Matched LOOSELY and by header text, because the column is called
+      // "Time", "Start Time" or "Appointment Time" on different pages and a
+      // fixed index would move the day somebody adds a column.
+      const ti = low.findIndex(t => t === 'time' || t.endsWith(' time'));
+      if (ti >= 0) header['time'] = ti;
+      headersSeen.push(low.filter(t => t).join(' | '));
       continue;
     }
     if (!header) continue;
@@ -118,8 +145,12 @@ READ_JS = r"""(want) => {
     const at = k => (k in header && header[k] < texts.length) ? texts[header[k]] : '';
     const first = at('first name');
     if (!first) continue;
+    // The row's own cell first; the heading the row sits under only as a
+    // fallback, because a column is per-person and a banner is per-group.
+    const rowTime = at('time') || timeSection;
     out.push({first: first, last: at('last name'), phone: at('phone'),
-              email: at('email'), show: show, section: section, had_control: had});
+              email: at('email'), show: show, section: section,
+              time: rowTime, had_control: had});
   }
   if (!sawSection) {
     /* A day with no training at all is ORDINARY -- Sundays especially -- and
@@ -131,9 +162,11 @@ READ_JS = r"""(want) => {
     const empty = new RegExp('no\\s+' + want.replace(/\s+/g, '\\s+') +
                              '\\s+found', 'i').test(said);
     if (empty) return {ok: true, rows: [], emptyDay: true};
-    return {ok: false, error: 'no "' + want + '" banner on the calendar', rows: out};
+    return {ok: false, error: 'no "' + want + '" banner on the calendar',
+            rows: out, headersSeen: headersSeen, timeBanners: timeBanners};
   }
-  return {ok: true, rows: out};
+  return {ok: true, rows: out, headersSeen: headersSeen,
+          timeBanners: timeBanners};
 }"""
 
 
@@ -144,6 +177,26 @@ READ_JS = r"""(want) => {
 # read: this is a hand-off between `read` and `no_shows_for`, never a cache
 # anything is allowed to read later.
 _LAST_RAW: Dict = {}
+
+#: {folded "first last": the time they are scheduled, as the calendar writes
+#: it}. Filled by `week_rows` off the same walk. The OBCL's Campaign,
+#: Classroom and Location all come off this one value through the office's
+#: own orientation table (Megan, 2026-12-07: "their start time is on
+#: applicant stream, whatever time they're scheduled"), and without it every
+#: row reads as AT&T -- so a Spectrum rep's seven boxes are never ticked.
+_LAST_TIMES: Dict = {}
+
+
+def times_for_week() -> Dict:
+    """What the last `week_rows` walk read as each person's scheduled time.
+
+    EMPTY IS NOT "everybody is unscheduled": it is equally "this page does
+    not show a time where the reader looks", which is why `read` logs the
+    column headers it saw when it finds none. A caller filling Campaign off
+    this must leave the cell alone rather than guess a campaign
+    ([[feedback_empty_means_proven_zero]]).
+    """
+    return dict(_LAST_TIMES)
 
 
 def no_shows_for(day) -> List[Dict]:
@@ -321,9 +374,31 @@ def week_rows(app, office_id: str, week_start: dt.date, log=print,
     pooled = showed_up([{"first": p["first_name"], "last": p["last_name"],
                          "phone": p["phone"], "email": p["email"],
                          "show": "Yes", "section": SECTION} for p in pooled_raw])
+    # THE SCHEDULED TIME, off the same walk, parked where `no_shows_for` and
+    # `on_the_day` already read from. NOT a third return value: `week_rows`
+    # is unpacked as a pair by the seed and by its tests, and widening it to
+    # carry something only one caller wants is how a signature starts
+    # collecting passengers.
+    times = {}
+    for d in sorted(_LAST_RAW):
+        if not (sunday <= d < sunday + dt.timedelta(days=days)):
+            continue
+        for r in (_LAST_RAW.get(d) or []):
+            t = str(r.get("time") or "").strip()
+            if not t:
+                continue
+            key = " ".join(("%s %s" % (r.get("first", ""),
+                                       r.get("last", ""))).lower().split())
+            # EARLIEST DAY WINS, to match `first_day`: the two are read off
+            # one person's one row and must never disagree about which
+            # sitting is theirs.
+            if key and key not in times:
+                times[key] = t
+    _LAST_TIMES.clear()
+    _LAST_TIMES.update(times)
     log("  week of %s: %d showed up (%d rows before de-duplicating), "
-        "%d with a first day on the calendar"
-        % (sunday, len(pooled), len(pooled_raw), len(first_day)))
+        "%d with a first day on the calendar, %d with a scheduled time"
+        % (sunday, len(pooled), len(pooled_raw), len(first_day), len(times)))
     return pooled, first_day
 
 
@@ -363,6 +438,19 @@ def read(app, office_id: str, day: dt.date, log=print) -> List[Dict]:
     nos = marked_no_show(rows)
     log("  %s: %d training rows, %d showed up, %d marked no show" % (
         day, sum(1 for r in rows if _in_section(r)), len(people), len(nos)))
+    # WHAT THE TIME READER SAW, every day, for as long as it is new. The
+    # OBCL's Campaign/Classroom/Location all hang off the scheduled time and
+    # nobody working on this can open the page, so a reader that found
+    # nothing has to say WHY -- "no time column on the row" and "the time is
+    # laid out somewhere this does not look" need different fixes.
+    with_time = sum(1 for r in rows if str(r.get("time") or "").strip())
+    if with_time:
+        log("    scheduled time on %d of %d row(s)" % (with_time, len(rows)))
+    else:
+        log("    NO scheduled time found. Column headers seen: %s. "
+            "Time-only headings seen: %s"
+            % (" // ".join(got.get("headersSeen") or []) or "(none)",
+               ", ".join(got.get("timeBanners") or []) or "(none)"))
     _LAST_RAW[day] = rows
     return people
 
