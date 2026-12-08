@@ -407,6 +407,7 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
                                                        "first week ending in that month)" if p['from'] == 'monthly' else "")
             for p in bonuses["people"])
             + ". Typed amounts are kept when Lucy rebuilds the workbook each Thursday.")
+    grid(wb)
     wb.save(out)
     return {"admins": len(active), "left_out": len(gone), "rows": len(rows),
             "weeks": len({d["we"] for d in rows}), "bonus": bonus_amt}
@@ -448,6 +449,9 @@ def bonus_amounts(data, cfg, manual):
 
 def bonus_tab(wb, data, cfg, manual, last_we):
     bt = wb.create_sheet("Bonuses", 2)
+    from openpyxl.worksheet.properties import Outline
+    # each month's +/- sits on its own total column (left), like Week over Week (Maud 12/07)
+    bt.sheet_properties.outlinePr = Outline(summaryBelow=False, summaryRight=False)
     amt = bonus_amounts(data, cfg, manual)
     weeks = bonus_weeks(data, cfg, manual, last_we)
     names = [p["name"] for p in cfg["people"]]
@@ -461,6 +465,7 @@ def bonus_tab(wb, data, cfg, manual, last_we):
     head(bt, HR, ["Person", "Comes from"])
     bt.column_dimensions["A"].width = 22
     bt.column_dimensions["B"].width = 20
+    bt.column_dimensions["B"].hidden = True   # "Comes from" -- Maud 12/07: hide it (still there to unhide)
     for i, p in enumerate(cfg["people"], HR + 1):
         bt.cell(i, 1, p["name"]).font = Font(bold=True)
         c = bt.cell(i, 2, SRC_LABEL[p["from"]])
@@ -476,6 +481,7 @@ def bonus_tab(wb, data, cfg, manual, last_we):
     MON_HEAD = PatternFill("solid", fgColor="2E75B6")
     TYPED = PatternFill("solid", fgColor="FFF2CC")
     YEAR_FILL = PatternFill("solid", fgColor="BDD7EE")
+    AVG_FILL = PatternFill("solid", fgColor="E7E6E6")
     years = sorted({y for (y, _), _ in months}, reverse=True)
     this_year = dt.date.today().year
     avg_col = this_year in years          # Maud 12/07: "Weekly Avg 2026" right after the YTD column
@@ -521,13 +527,13 @@ def bonus_tab(wb, data, cfg, manual, last_we):
         if y == this_year and avg_col:   # average over every week of the year so far ($0 weeks count)
             n = sum(1 for w in weeks if w.year == y and w <= last_we)
             hc = bt.cell(HR, yc, f"Weekly Avg\n{y}")
-            hc.fill, hc.font = HEAD_FILL, HEAD_FONT
+            hc.fill, hc.font = PatternFill("solid", fgColor="595959"), HEAD_FONT   # gray (Maud 12/07)
             hc.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             bt.column_dimensions[get_column_letter(yc)].width = 13
             Y = get_column_letter(yc - 1)
             for i in range(HR + 1, allr + 1):
                 c = bt.cell(i, yc, f"=IFERROR({Y}{i}/{n},0)")
-                c.fill, c.number_format, c.font = YEAR_FILL, MONEY0, Font(bold=True, color=NAVY)
+                c.fill, c.number_format, c.font = AVG_FILL, MONEY0, Font(bold=True, color="404040")
             yc += 1
     for j in range(1, col):
         bt.cell(allr, j).fill = TOTAL_FILL
@@ -575,3 +581,26 @@ def read_bonus_rows(xlsx_bytes: bytes, typed) -> dict:
                 got[we] = float(v)
         out[n] = got
     return out if typed else {}
+
+
+def grid(wb):
+    """Thin gray borders on every table cell of every tab (Maud 12/07). A table starts at its
+    first header row (navy / blue fill); rows with nothing in them (spacers) are skipped, and
+    Notes (plain text) is left alone."""
+    box = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+    heads = {"FF" + NAVY, "00" + NAVY, "FF2E75B6", "002E75B6"}
+    for ws in wb:
+        if ws.title == "Notes":
+            continue
+        start = next((r for r in range(1, min(ws.max_row, 30) + 1)
+                      if any((ws.cell(r, c).fill.fgColor.rgb or "") in heads
+                             for c in range(1, min(ws.max_column, 6) + 1))), None)
+        if start is None:
+            continue
+        for row in ws.iter_rows(min_row=start, max_row=ws.max_row, max_col=ws.max_column):
+            if not any(c.value is not None for c in row):
+                continue
+            last = max(c.column for c in row if c.value is not None or c.fill.fgColor.rgb not in (None, "00000000"))
+            for c in row:
+                if c.column <= max(last, 1):
+                    c.border = box
