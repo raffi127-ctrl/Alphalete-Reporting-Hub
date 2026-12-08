@@ -68,6 +68,16 @@ LOOKAHEAD_DAYS = 28    # window END runs into the future: funnel events carry
                        # "2 tomorrow, 10 Monday") vanish past the horizon.
                        # 14 was too tight — a first day of training set three
                        # weeks out is routine; 28 covers it for pennies.
+MAX_WINDOW_DAYS = 60   # AppStream's Source Report answers a period longer than
+                       # 62 days with NO TABLE (the page just falls back to the
+                       # login's home office). An ad exactly MAX_AGE_DAYS old
+                       # asked for 35 + 28 = 63 days, so the whole feed died on
+                       # every such day: no 'SL History' snapshot on 11/24-27,
+                       # 12/1-2, 12/7-8 2026, each the 35th day of a posting,
+                       # and a snapshot on all 30 days whose longest window was
+                       # 62 or less. Found 2026-12-08 when Carlos's board had
+                       # shown Sunday's interviews for two days. The oldest
+                       # ads give up 1-3 days of lookahead; nothing else moves.
 
 
 def _sl_range(a1):
@@ -268,6 +278,14 @@ def sum_by_family(groups, ads, split):
     return by_fam, shown
 
 
+def window_end(start, today):
+    """Last day of the Source Report window for an ad posted on `start`:
+    LOOKAHEAD_DAYS past today, but never more than MAX_WINDOW_DAYS after the
+    posting (see MAX_WINDOW_DAYS -- a longer period comes back with no table)."""
+    return min(today + dt.timedelta(days=LOOKAHEAD_DAYS),
+               start + dt.timedelta(days=MAX_WINDOW_DAYS))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
@@ -316,9 +334,9 @@ def main(argv=None):
                                   allow_form_login=False) as page:
         tok = fetch.token(page)
         fetch.select_office(page, tok, OFFICE_ID)
-        horizon = today + dt.timedelta(days=LOOKAHEAD_DAYS)
         for d in dates:
-            html, owner, _n = fetch.source_report(page, tok, fmt(d), fmt(horizon))
+            html, owner, _n = fetch.source_report(
+                page, tok, fmt(d), fmt(window_end(d, today)))
             got = {w for w in str(owner).lower().split() if w.isalpha()}
             want = {w for w in OWNER.lower().split()}
             if not (got & want):
