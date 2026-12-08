@@ -262,6 +262,19 @@ def _tile_is_theirs(label: str, interviewer: str) -> bool:
 _NOT_A_PERSON = {"owner", "n/a", "na", "-", "tbd", "none", "unknown"}
 
 
+def _skip(name: str, owner: str = "") -> bool:
+    """Not someone to check: a placeholder, or the office's OWNER by name
+    (Eve 12/8: Drew Tepper interviewed in his own office and got flagged --
+    the owner is never audited, same as a row that says "Owner"). Every word
+    on the sheet has to be a word of the owner's name, so "Drew" and
+    "Drew Tepper" skip but "Andrea" doesn't."""
+    k = _norm(name)
+    if not k or k in _NOT_A_PERSON:
+        return True
+    own = set(_norm(owner).split())
+    return bool(own) and set(k.split()) <= own
+
+
 def check_shot(data: bytes, interviewer: str, file_id: str = "", client=None,
                use_cache: bool = True) -> dict:
     """{"found", "label_seen", "problems": [(item, reason)], "tile": PNG bytes}.
@@ -315,7 +328,7 @@ def _norm(s: str) -> str:
     return " ".join(re.sub(r"[^a-z ]", " ", s.lower()).split())
 
 
-def first_shots(rep: collect.DayReport) -> Dict[str, dict]:
+def first_shots(rep: collect.DayReport, owner: str = "") -> Dict[str, dict]:
     """{interviewer as the sheet spells it: first Slack file of their day}.
     Interviewers spelled differently on the sheet ("Candela" / "candela ")
     count as one person."""
@@ -323,21 +336,21 @@ def first_shots(rep: collect.DayReport) -> Dict[str, dict]:
     seen = set()
     for c in rep.candidates:
         k = _norm(c.interviewer)
-        if not k or k in _NOT_A_PERSON or k in seen or not c.images:
+        if _skip(c.interviewer, owner) or k in seen or not c.images:
             continue
         seen.add(k)
         out[c.interviewer.strip()] = c.images[0]
     return out
 
 
-def new_shots(rep: collect.DayReport, seen_ids) -> Dict[str, dict]:
+def new_shots(rep: collect.DayReport, seen_ids, owner: str = "") -> Dict[str, dict]:
     """{interviewer: their first Slack file of the day NOT checked yet}. The
     live run checks one new screenshot per interviewer per tick, so a fresh
     upload to the 1st Rounds thread gets looked at on the next tick."""
     out: Dict[str, dict] = {}
     for c in rep.candidates:
         k = c.interviewer.strip()
-        if not _norm(k) or _norm(k) in _NOT_A_PERSON or any(_norm(k) == _norm(w) for w in out):
+        if _skip(k, owner) or any(_norm(k) == _norm(w) for w in out):
             continue
         f = next((i for i in c.images if i.get("id") not in seen_ids), None)
         if f:
@@ -532,7 +545,8 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
     ok_names: List[str] = []
     seen_key = f"{o['key']}|{day.isoformat()}"
     seen = set(state.get("_appearance_seen", {}).get(seen_key, []))
-    shots = new_shots(rep, seen) if to == "live" else first_shots(rep)
+    shots = (new_shots(rep, seen, o.get("owner", "")) if to == "live"
+             else first_shots(rep, o.get("owner", "")))
     for who, f in shots.items():
         counts["interviewers"] += 1
         if (to == "live" and _quiet(state, o["key"], who, day)) or                 (to in ("live", "test") and _posted(state, o, who, day)):

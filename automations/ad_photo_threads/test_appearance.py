@@ -139,6 +139,13 @@ class NameTests(unittest.TestCase):
         self.assertEqual(list(appearance.first_shots(r)), ["Ana"])
         self.assertEqual(list(appearance.new_shots(r, set())), ["Ana"])
 
+    def test_office_owner_by_name_is_not_checked(self):
+        # Eve 12/8: Drew Tepper interviewed in his own office and got flagged.
+        r = rep(cand("A", "Drew Tepper", "F1"), cand("B", "drew", "F2"),
+                cand("C", "Andrea", "F3"))
+        self.assertEqual(list(appearance.first_shots(r, "Drew Tepper")), ["Andrea"])
+        self.assertEqual(list(appearance.new_shots(r, set(), "Drew Tepper")), ["Andrea"])
+
 
 class RunTests(Base):
     def test_one_day_block_in_the_office_thread_with_all_tiles(self):
