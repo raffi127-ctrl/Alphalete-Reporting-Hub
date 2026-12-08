@@ -575,3 +575,57 @@ def test_a_partial_read_is_said_out_loud_in_the_report():
     carry it, or a board short a whole funnel's people reads as finished."""
     src = _seed_src()
     assert 'note("seed"' in src
+
+
+def _full_att_row(name, last):
+    """A row with every column the AT&T read fills already answered."""
+    row = {"Name": name, "Last Name": last}
+    for c in ES.F.columns_for("ownerville"):
+        if c not in ES.B.CHARTER_STEPS:
+            row[c] = "11/22/2026"
+    return row
+
+
+def test_a_zero_from_ownerville_says_which_pass_did_what(monkeypatch):
+    """`wrote: 0` is the only number that reaches the Hub, and it reads the
+    same for "everything was already filled" as for "nobody matched the
+    roster". Raf's box answered a flat 0 while Digi Docs was 41 short on the
+    hand sheet, and the log that tells those apart was on his Mac
+    (2026-12-07).
+    """
+    monkeypatch.setattr(ES, "_ov_program", lambda key: "RES-AT&T")
+    _board(monkeypatch, [_full_att_row("Ada", "L"), _full_att_row("Bo", "M")])
+    ES.NOTES.clear()
+    assert ES.from_ownerville("raf", MON, dry_run=True,
+                              log=lambda *a: None) == 0
+    said = ES.take_note("ownerville")
+    assert "2 AT&T row(s) already full" in said, said
+    assert "nothing asked" in said, said
+
+
+def test_a_board_with_no_spectrum_row_says_charter_was_never_opened(monkeypatch):
+    """THE line that explains a whole campaign's worth of blanks. With the
+    Campaign column empty every row goes to AT&T, so Charter's View Progress
+    is never opened and its seven boxes are never answered for anybody -- and
+    the answer used to be an unexplained 0.
+    """
+    monkeypatch.setattr(ES, "_ov_program", lambda key: "RES-AT&T")
+    _board(monkeypatch, [_full_att_row("Ada", "L")])
+    ES.NOTES.clear()
+    ES.from_ownerville("raf", MON, dry_run=True, log=lambda *a: None)
+    said = ES.take_note("ownerville")
+    assert "no row says Spectrum" in said, said
+    assert "was not read at all" in said, said
+
+
+def test_the_census_never_changes_what_the_step_answered():
+    """A note is a note. `contacts` learned this the hard way -- raising on a
+    zero turned a true zero into a failure -- and the rule is the same here.
+    """
+    src = inspect.getsource(ES.from_ownerville)
+    body = src.split("census: List[str] = []", 1)[1]
+    for line in body.splitlines():
+        if "census.append" in line or 'note("ownerville"' in line:
+            assert "wrote" not in line, \
+                "the census must not touch the number: %s" % line.strip()
+    assert "return wrote" in src

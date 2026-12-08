@@ -112,7 +112,43 @@ BROWSER_LOG_WORDS = (
     "signed in", "sign-in", "AppStream", "ApplicantStream session",
     "no longer usable", "attach", "dropped", "board's page", "switcher x",
 )
-BROWSER_LOG_LINES = 14
+BROWSER_LOG_LINES = 26
+
+
+def browser_lines(stdout: str) -> List[str]:
+    """The lines of a failed pass's own log that explain a browser failure.
+
+    TWO RULES, NOT ONE, and the second is the one that was missing. A line
+    that NAMES something (`BROWSER_LOG_WORDS`) is kept. And a line INDENTED
+    UNDER a kept line that ends in a colon is kept too, because that is the
+    shape this code hands a dump over in: a header saying what follows, then
+    the measurements.
+
+    `resume_push.describe_page` is exactly that shape -- "What her Chrome
+    showed:" and then the url, the `#searchMC` count, whether there was a
+    Cloudflare frame, how many session cookies there were, the opening text.
+    Not one of those lines carries a keyword. So the keyword filter alone
+    brought back the header that PROMISES the diagnosis and threw the
+    diagnosis itself away, and a sign-in that would not take on Raf's box
+    answered "signing in again did not take" with nothing after it
+    (2026-12-07). Same lesson as the comment above this one, one layer in.
+    """
+    out: List[str] = []
+    under: Optional[int] = None     # indent of the header we are inside
+    for raw in (stdout or "").splitlines():
+        if not raw.strip():
+            under = None
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if under is not None and indent > under:
+            out.append(raw.strip())
+            continue
+        under = None
+        if any(w in raw for w in BROWSER_LOG_WORDS):
+            out.append(raw.strip())
+            if raw.rstrip().endswith(":"):
+                under = indent
+    return out[-BROWSER_LOG_LINES:]
 
 # AN ON-DEMAND PASS NO LONGER WAITS: it refuses at once and names who holds
 # the office's AppStream account. It used to wait up to six minutes, bounded
@@ -1085,12 +1121,7 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                             # `BROWSER_LOG_WORDS`.
                             if any(isinstance(v, dict) and v.get("error")
                                    for v in out.values()):
-                                browser_log = [
-                                    ln.strip()
-                                    for ln in (done.stdout or "").splitlines()
-                                    if any(w in ln
-                                           for w in BROWSER_LOG_WORDS)
-                                ][-BROWSER_LOG_LINES:]
+                                browser_log = browser_lines(done.stdout)
             finally:
                 if took_lock:
                     EJ.drop_board_lock()  # the scheduled pass may have its turn

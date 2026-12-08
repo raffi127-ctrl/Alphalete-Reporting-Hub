@@ -1986,6 +1986,14 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
                                         for c in columns))]
 
     verdicts: Dict[str, Dict] = {}
+    # WHAT THIS STEP SAYS WHEN IT WRITES NOTHING. `wrote` is the only number
+    # that reaches the Hub, and 0 reads the same whether every column was
+    # already filled, nobody matched the roster, or the Charter pass never ran
+    # because no row says Spectrum -- which is precisely the question Digi
+    # Docs being 41 short raised, and the log that answers it is on the
+    # office's own Mac (2026-12-07). So each pass leaves its census here and
+    # `note` carries it back. It never changes what the step answered.
+    census: List[str] = []
     # EACH PASS JUDGES "already finished" BY ITS OWN COLUMNS. Handing the AT&T
     # pass the whole ownerville list would include Charter's seven, which an
     # AT&T row can never fill -- so every AT&T row would look unfinished for
@@ -1995,10 +2003,16 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
                 if c not in B.CHARTER_STEPS]
     ask_att = _worth_asking(att, att_cols)
     if ask_att:
+        before = len(verdicts)
         verdicts.update(_pass(programme, ask_att, False))
+        census.append("%s: asked about %d of %d AT&T row(s), matched %d"
+                      % (programme, len(ask_att), len(att),
+                         len(verdicts) - before))
     elif att:
         log("  ownerville: all %d AT&T row(s) already have every column this "
             "read fills" % len(att))
+        census.append("%s: all %d AT&T row(s) already full, nothing asked"
+                      % (programme, len(att)))
 
     # CHARTER'S OWN PASS. Its own campaign, its own columns, its own session --
     # and skipped entirely when no row says Spectrum, so an office that has
@@ -2011,7 +2025,14 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
         if ask:
             log("  ownerville: %d Spectrum row(s) -> a second read on %s"
                 % (len(ask), charter))
+            before = len(verdicts)
             verdicts.update(_pass(charter, ask, True))
+            census.append("%s: asked about %d of %d Spectrum row(s), "
+                          "matched %d" % (charter, len(ask), len(spectrum),
+                                          len(verdicts) - before))
+        else:
+            census.append("%s: all %d Spectrum row(s) already full, nothing "
+                          "asked" % (charter, len(spectrum)))
     elif spectrum:
         log("  ownerville: %d Spectrum row(s) and no CHARTER_CAMPAIGN set — "
             "left alone rather than read off %s" % (len(spectrum), programme))
@@ -2063,6 +2084,15 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
                 "(%s), so a late Owner Submit reaches the tab that carries "
                 "that person" % (n, wk))
         wrote += n
+    if not spectrum:
+        # THE ONE THAT EXPLAINS A WHOLE CAMPAIGN'S WORTH OF BLANKS. No row
+        # says Spectrum, so Charter's View Progress is never opened and its
+        # seven boxes are never answered for anybody -- and on a board whose
+        # Campaign column is empty that is every Spectrum rep in the office.
+        census.append("no row says Spectrum, so %s was not read at all"
+                      % (getattr(OVC, "CHARTER_CAMPAIGN", "") or "Charter"))
+    if census:
+        note("ownerville", "; ".join(census))
     return wrote
 
 

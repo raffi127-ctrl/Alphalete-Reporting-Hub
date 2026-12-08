@@ -511,7 +511,7 @@ class AFailedPassSendsItsBrowserLines(unittest.TestCase):
         init = next(i for i, ln in enumerate(src)
                     if ln.strip() == "browser_log: list = []")
         fill = next(i for i, ln in enumerate(src)
-                    if "browser_log = [" in ln)
+                    if ln.strip().startswith("browser_log = "))
         read = next(i for i, ln in enumerate(src)
                     if 'res["browser_log"]' in ln)
         self.assertLess(init, fill)
@@ -519,3 +519,82 @@ class AFailedPassSendsItsBrowserLines(unittest.TestCase):
         # And shallower than the branch that fills it.
         self.assertLess(len(src[init]) - len(src[init].lstrip()),
                         len(src[fill]) - len(src[fill].lstrip()))
+
+
+class TheDumpUnderAHeaderComesBackToo(unittest.TestCase):
+    """`describe_page`'s measurements, not just the header promising them.
+
+    Raf's box, 2026-12-07: the seed answered "signing in again did not take"
+    and the browser lines ended at "What her Chrome showed:" -- the keyword
+    filter kept the header and dropped every line under it, which is where
+    the url, the `#searchMC` count, the Cloudflare frame and the cookie count
+    live. The failure that needed diagnosing arrived with its diagnosis
+    removed.
+    """
+
+    def _dump(self):
+        from automations.icd_alerts import resume_push as RP
+        return ("signing in to AppStream as LucyECORaf\n"
+                "Lucy could not confirm the AppStream office page. What her "
+                "Chrome showed:\n"
+                "  url: https://app.applicantstream.com/console\n"
+                "  title: Sign in\n"
+                "  office switcher #searchMC: 0\n"
+                "  password box: 1\n"
+                "  security check frame: 1\n"
+                "  session cookies (rqst_): 0\n"
+                "  text: Verify you are human\n")
+
+    def test_every_measurement_under_the_header_is_kept(self):
+        from automations.icd_alerts import office_jobs as OJ
+        got = OJ.browser_lines(self._dump())
+        for want in ("office switcher #searchMC: 0", "security check frame: 1",
+                     "session cookies (rqst_): 0",
+                     "text: Verify you are human"):
+            self.assertIn(want, got, "%r was dropped" % want)
+
+    def test_the_header_still_comes_with_them(self):
+        from automations.icd_alerts import office_jobs as OJ
+        got = OJ.browser_lines(self._dump())
+        self.assertTrue(any("What her Chrome showed:" in ln for ln in got))
+
+    def test_an_unindented_line_with_no_keyword_is_still_dropped(self):
+        """The filter did not become "keep everything"."""
+        from automations.icd_alerts import office_jobs as OJ
+        got = OJ.browser_lines(
+            "AppStream is signed in\n"
+            "read 81 rows off the board\n"
+            "wrote 4 cells\n")
+        self.assertIn("AppStream is signed in", got)
+        self.assertNotIn("read 81 rows off the board", got)
+        self.assertNotIn("wrote 4 cells", got)
+
+    def test_a_blank_line_ends_the_dump(self):
+        from automations.icd_alerts import office_jobs as OJ
+        got = OJ.browser_lines(
+            "could not confirm the AppStream office page. What her Chrome "
+            "showed:\n"
+            "  url: x\n"
+            "\n"
+            "  some later indented line nobody asked for\n")
+        self.assertIn("url: x", got)
+        self.assertNotIn("some later indented line nobody asked for", got)
+
+    def test_it_is_capped(self):
+        from automations.icd_alerts import office_jobs as OJ
+        many = "\n".join(["AppStream line %d" % i for i in range(200)])
+        self.assertLessEqual(len(OJ.browser_lines(many)),
+                             OJ.BROWSER_LOG_LINES)
+
+    def test_the_cap_leaves_room_for_a_whole_describe_page(self):
+        """A dump that does not fit is a dump that still cannot be read.
+
+        `describe_page` emits nine lines; the sign-in path emits several of
+        its own before it. The cap takes the LAST N, so one set too small
+        pushes the other out.
+        """
+        from automations.icd_alerts import office_jobs as OJ
+        from automations.icd_alerts import resume_push as RP
+        import inspect
+        emitted = inspect.getsource(RP.describe_page).count('add("')
+        self.assertGreaterEqual(OJ.BROWSER_LOG_LINES, emitted + 8)
