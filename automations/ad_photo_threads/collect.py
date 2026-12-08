@@ -562,6 +562,47 @@ def slot_slack_rows(text: str, day: dt.date, ts: str = "") -> List[Dict[str, str
     return out
 
 
+# Kash 12/8 (Violeta, new interviewer): full names in bold, the ad as a bare
+# line right under each person, the verdict on either line:
+#   "*8:00*\n*Bryan Mills:* customer service / Full time / 2 weeks notice.\n"
+#   "AT&amp;T Entry Level Associate ? Newark TX:white_check_mark:2:star:"
+# No "Job ad:" label, so the bold "*Name:*" is what turns the day on.
+_BOLD_NAME = re.compile(r"^\s*[•·]?\s*\*([A-Z][A-Za-z.'’ -]{1,40}?)\s*(?:\([^)]*\))?\s*:\s*\*")
+_SLOT_TIME = re.compile(r"^\W*\d{1,2}(:\d\d)?\s*(am|pm)?\W*$", re.I)
+
+
+def _bare_ad(ln: str) -> str:
+    t = re.split(r":[a-z_0-9]+:|✅|❌", ln.replace("*", ""), maxsplit=1)[0]
+    t = re.sub(r"\s*\d\s*$", "", t).strip(" \t:.-–—,_")
+    return t if _AD_WORD.search(t) and not _BOLD_NAME.match(ln) else ""
+
+
+def has_bold_slot(text: str) -> bool:
+    return any(_BOLD_NAME.match(ln) for ln in (text or "").splitlines())
+
+
+def bold_slot_rows(text: str, day: dt.date, ts: str = "") -> List[Dict[str, str]]:
+    """One row per "*Name:* notes" line; the ad is the bare line under it."""
+    lines = [ln for ln in (text or "").replace("&amp;", "&").splitlines() if ln.strip()]
+    out = []
+    for i, ln in enumerate(lines):
+        m = _BOLD_NAME.match(ln)
+        if not m:
+            continue
+        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+        title = "" if (_BOLD_NAME.match(nxt) or _SLOT_TIME.match(nxt.replace("*", ""))) else _bare_ad(nxt)
+        both = (ln + " " + nxt) if title else ln
+        low = both.lower()
+        out.append({config.COL_DATE: day.strftime("%m/%d/%Y"),
+                    config.COL_NAME: " ".join(m.group(1).split()),
+                    config.COL_TITLE: title, config.COL_INTERVIEWER: "",
+                    config.COL_QUALIFY: ("Disqualify" if (":x:" in low or "❌" in both)
+                                         else "Qualify" if (":white_check_mark:" in low or "✅" in both)
+                                         else ""),
+                    config.COL_STARS: _row_stars(both), "_ts": ts})
+    return out
+
+
 def slack_rows(cl=None, multi_only: bool = False) -> List[Dict[str, str]]:
     """Every candidate in the office's daily threads since THREADS_SINCE, as
     sheet rows. Read once per process per office. `multi_only`: just the
@@ -585,9 +626,12 @@ def slack_rows(cl=None, multi_only: bool = False) -> List[Dict[str, str]]:
                 day = dt.datetime.fromtimestamp(float(m["ts"]), CENTRAL).date()
                 if getattr(config, "SLOT_REPLIES", False):
                     replies = _replies(cl, m["ts"], ch)
-                    if any(has_slot_ad(r.get("text") or "") for r in replies):
+                    if any(has_slot_ad(r.get("text") or "") or has_bold_slot(r.get("text") or "")
+                           for r in replies):
                         for r in replies:
-                            rows += slot_slack_rows(r.get("text") or "", day, r.get("ts", ""))
+                            t, rts = r.get("text") or "", r.get("ts", "")
+                            rows += (slot_slack_rows(t, day, rts)
+                                     or bold_slot_rows(t, day, rts))
                     continue
                 for reply in _replies(cl, m["ts"], ch):
                     many = multi_slack_rows(reply.get("text") or "", day)

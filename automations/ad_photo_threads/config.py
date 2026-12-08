@@ -1142,6 +1142,7 @@ SCORECARD_TAB = "Ad Scorecard"
 SCHEDULED_REDOS = {
     "george": "2026-10-26",      # his 1st rounds moved to C0CBZ93BHE0 10/27
     "rafael_f3": "2026-10-26",   # Aldana's 3rd funnel room C0CBEDBFXM2 from 10/26
+    "kash": "2026-12-07",        # 12/8 Violeta's "*Name:*" + bare-ad thread read 0 people
 }
 REDO_NIGHT = ((22, 0), (2, 0))   # 10 PM - 2 AM CT: a redo only STARTS in here
 

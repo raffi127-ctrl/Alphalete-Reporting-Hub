@@ -205,3 +205,37 @@ class SlotRepliesTest(unittest.TestCase):
         from automations.ad_photo_threads import collect
         self.assertFalse(collect.has_slot_ad("9am\nKaylee:white_check_mark: job in retail"))
         self.assertTrue(collect.has_slot_ad("9am\nKaylee:white_check_mark: x\nJob ad: Sales Rep"))
+
+
+class BoldSlotRowsTest(unittest.TestCase):
+    """Kash 12/8 (Violeta): "*Name:* notes", the ad as the bare line under it."""
+    D = dt.date(2026, 12, 8)
+    REPLY = ("*8:00*\n*Bryan Mills:* customer service, bar / Full time / 2 weeks notice.\n"
+             "AT&amp;T Entry Level Associate ? Newark TX:white_check_mark:2:star:\n"
+             "*Melody Wallace:* postal service management exp / Full time.:x:not a good fit\n"
+             "AT&amp;T Enrollment Associate ? Fort Worth TX\n"
+             "*Kaydran Brown (alex):* front desk / Full time / ASAP.:white_check_mark:3:star:\n"
+             "Entry Level Customer Associate - AT&amp;T Sales")
+
+    def rows(self, text):
+        from automations.ad_photo_threads import collect, config
+        return [(r[config.COL_NAME], r[config.COL_TITLE], r[config.COL_QUALIFY],
+                 r[config.COL_STARS], r["_ts"])
+                for r in collect.bold_slot_rows(text, self.D, "1.2")]
+
+    def test_name_line_then_ad_line(self):
+        self.assertEqual(self.rows(self.REPLY), [
+            ("Bryan Mills", "AT&T Entry Level Associate ? Newark TX", "Qualify", "2", "1.2"),
+            ("Melody Wallace", "AT&T Enrollment Associate ? Fort Worth TX", "Disqualify", "", "1.2"),
+            ("Kaydran Brown", "Entry Level Customer Associate - AT&T Sales", "Qualify", "3", "1.2")])
+
+    def test_no_show_and_eod_have_nobody(self):
+        self.assertEqual(self.rows("*9:00* No show"), [])
+        self.assertEqual(self.rows("*EOD*"), [])
+
+    def test_turns_the_day_on_without_a_job_ad_line(self):
+        from automations.ad_photo_threads import collect
+        self.assertTrue(collect.has_bold_slot(self.REPLY))
+        self.assertFalse(collect.has_bold_slot("9am\nKaylee:white_check_mark: x"))
+        # Lucia's first-name lines still read the old way, not as bold rows.
+        self.assertEqual(collect.slot_slack_rows(self.REPLY, self.D), [])
