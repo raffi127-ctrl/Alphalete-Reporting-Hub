@@ -79,6 +79,8 @@ class _FakePage(object):
     def reply(self, term):
         if self.mode == "healthy":
             return _HAS if term == "known@x.com" else _NONE
+        if self.mode == "one_packet_gone":     # gone@x.com's packet left the list
+            return _HAS if term == "known@x.com" else _NONE
         if self.mode == "not_filtering":       # every search returns everything
             return _WHOLE_LIST
         return _NONE                           # every search returns nothing
@@ -105,6 +107,15 @@ CANARY_CASES = [
     # nothing still has to stop the run, whatever day it is.
     ("finds nothing, weeks later", "finds_nothing", "known@x.com",
      dt.date(2026, 9, 14), True),
+    # THE 2026-12-08 FAILURE. The newest logged packet (Jesus Ortiz, to a
+    # mistyped address since corrected) is no longer in Blue Ink's list. The
+    # next one back is, so the search is fine and the run must go on.
+    ("newest packet gone, next one found", "one_packet_gone",
+     ["gone@x.com", "known@x.com"], TODAY, False),
+    # ...but several canaries must never buy a pass for a search that finds
+    # nothing at all.
+    ("finds none of several", "finds_nothing",
+     ["gone@x.com", "known@x.com", "third@x.com"], TODAY, True),
 ]
 
 

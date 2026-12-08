@@ -178,6 +178,18 @@ class OurOwnChromeIsNeverStray(unittest.TestCase):
             f"{CHROME} --user-data-dir=/tmp/some_new_puller "
             f"--remote-debugging-port=9299"))
 
+    def test_a_launched_browser_is_ours(self):
+        """patchright's launch(channel="chrome") talks over a pipe from a temp
+        profile -- the FedEx private window in nds_att_order_status, killed
+        mid-run by a text_tracker job's guard on 2026-12-08."""
+        line = (f"  605  4711 {CHROME} --remote-debugging-pipe "
+                f"--user-data-dir=/var/folders/xy/T/playwright_chromiumdev_profile-AbC123 "
+                f"--no-first-run")
+        self.assertTrue(chrome_guard._is_ours(line))
+        with mock.patch.object(chrome_guard.subprocess, "run",
+                               _fake_ps(self.CDP_LINES + [line])):
+            self.assertEqual(chrome_guard._stray_human_chrome_pids(), [604])
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

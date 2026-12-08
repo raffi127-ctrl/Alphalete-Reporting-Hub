@@ -653,9 +653,11 @@ def main(argv=None) -> int:
         return 2
 
 
-def _a_logged_send(rows: list) -> str:
-    """One address this report has already sent and logged -- the positive
-    canary for the duplicate check (see recent_ui._canaries).
+def _a_logged_send(rows: list) -> list:
+    """A few addresses this report has already sent and logged, best first --
+    the positive canary for the duplicate check (see recent_ui._canaries). More
+    than one since 2026-12-08: a single packet that has left Blue Ink's list
+    (a mistyped address, corrected) stopped every send; see ledger.recent_sends.
 
     Reads the ledger ROWS, newest first, so the canary is a packet Blue Ink is
     certainly still listing. It used to take the first key containing "@" out
@@ -666,7 +668,7 @@ def _a_logged_send(rows: list) -> str:
     Empty is fine: on the very first run nothing has been logged yet, and the
     check says so.
     """
-    return ledger.a_recent_send(rows, recent_ui.LOOKBACK_DAYS)
+    return ledger.recent_sends(rows, recent_ui.LOOKBACK_DAYS, n=3)
 
 
 def _main(argv=None) -> int:

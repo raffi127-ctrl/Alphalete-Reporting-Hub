@@ -258,30 +258,42 @@ def _canaries(page, known_sent: str, today: dt.date) -> None:
 
     So: an address that cannot exist must come back clear, and a packet WE sent
     and logged ourselves must come back blocked. Costs ~20s once per run.
+
+    `known_sent` may be one address or several (best first). The positive
+    check passes as soon as ONE of them is found: a single packet can vanish
+    from Blue Ink's list for a reason that has nothing to do with the search
+    (2026-12-08: the newest one went to a mistyped address that was then
+    corrected, and every run after refused to send to anyone). A search that
+    has really stopped finding things misses every one of them, so this is no
+    weaker. The next address is only asked when the one before was missed.
     """
     if verdict(_search(page, ABSENT), today):
         raise RuntimeError(
             "Blue Ink's search isn't filtering -- an address that cannot exist "
             "came back with a packet. Everyone would look already-sent. "
             "Rerun `--probe-sent` and remap before trusting this.")
-    if known_sent:
+    known = [known_sent] if isinstance(known_sent, str) else list(known_sent or [])
+    known = [k for k in known if k]
+    if known:
         # found_rows, NOT verdict: "the search returned this address's packet"
         # is the claim being tested, and verdict() would answer no for a packet
         # that is merely OLD. See found_rows for the Monday that cost.
-        if not found_rows(_search(page, known_sent)):
-            raise RuntimeError(
-                "Blue Ink's search can't find a packet this report sent itself "
-                f"({known_sent}, in the Blue Ink Log) -- so a clear result "
-                "means nothing right now, and sending would duplicate. Rerun "
-                "`--probe-sent` and remap.")
+        for k in known:
+            if found_rows(_search(page, k)):
+                return
+        raise RuntimeError(
+            "Blue Ink's search can't find a packet this report sent itself "
+            f"({', '.join(known)}, in the Blue Ink Log) -- so a clear result "
+            "means nothing right now, and sending would duplicate. Rerun "
+            "`--probe-sent` and remap.")
 
 
 def screen(people: List[NewStart], headless: bool = True,
-           known_sent: str = "") -> Dict[str, str]:
+           known_sent=()) -> Dict[str, str]:
     """{lowercased email: what is blocking} for everyone who already has one.
 
-    `known_sent` is an address this report has already sent and logged -- the
-    positive canary. Pass one whenever the ledger has any; without it the only
+    `known_sent` is an address (or a few, best first) this report has already
+    sent and logged -- the positive canary. Pass one whenever the ledger has any; without it the only
     check on the search is the negative one, and a search that finds NOTHING
     would sail through.
 

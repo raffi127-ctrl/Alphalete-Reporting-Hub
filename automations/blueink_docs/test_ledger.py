@@ -74,6 +74,23 @@ def main() -> int:
         print(("  ok  " if ok else "FAIL  ") + name.ljust(46)
               + (got or "(none)") + ("" if ok else "   want " + (want or "(none)")))
 
+    # recent_sends: a few canaries, best first, first one == a_recent_send.
+    for name, rows, want in [
+        ("several canaries, newest recent first",
+         [OLDEST, LAST_WEEK, YESTERDAY],
+         ["dana@example.com", "cale@example.com", "angiep8k@gmail.com"]),
+        ("a repeated address counts once",
+         [LAST_WEEK, _row("2026-09-13 09:10", "Cale again", "cale@example.com")],
+         ["cale@example.com"]),
+        ("nothing logged, nothing to ask", [], []),
+    ]:
+        got = ledger.recent_sends(rows, WITHIN, n=3, today=TODAY)
+        first = ledger.a_recent_send(rows, WITHIN, TODAY)
+        ok = got == want and first == (want[0] if want else "")
+        bad += not ok
+        print(("  ok  " if ok else "FAIL  ") + name.ljust(46) + ", ".join(got)
+              + ("" if ok else "   want " + ", ".join(want)))
+
     # already_sent must answer the same either way -- run.py now hands it the
     # rows it already read, so that one Sheets read covers both questions.
     from_rows = ledger.already_sent(None, rows=[OLDEST, LAST_WEEK])

@@ -122,19 +122,43 @@ def a_recent_send(rows: List[List[str]], within_days: int,
 
     Empty only when the ledger holds no send at all (the first-ever run).
     """
+    got = recent_sends(rows, within_days, n=1, today=today)
+    return got[0] if got else ""
+
+
+def recent_sends(rows: List[List[str]], within_days: int, n: int = 3,
+                 today: dt.date = None) -> List[str]:
+    """Up to `n` DIFFERENT logged addresses for the positive canary, best
+    first: sends inside `within_days` newest first, then older ones newest
+    first. The first one is exactly what a_recent_send() returns.
+
+    WHY MORE THAN ONE (2026-12-08). The canary asked about ONE packet -- the
+    newest in the log. On 12/7 at 1:27pm that was Jesus Ortiz, sent to a
+    mistyped address (ortise1@ for ortisej1@). The address was corrected on the
+    OBCL and that packet is no longer in Blue Ink's list, so from then on every
+    7:30 run asked about a packet that is gone, read "the search can't find
+    our own sends", and refused to send to ANYONE. One missing packet must not
+    read as a broken search. A search that really finds nothing misses all of
+    them, so asking about three keeps that check exactly as strict.
+    """
     today = today or dt.date.today()
-    newest, fallback = "", ""
+    recent: List[str] = []
+    older: List[str] = []
     for row in reversed(rows or []):
         row = (row + [""] * len(HEADER))[:len(HEADER)]
         email = row[COL_EMAIL].strip().lower()
         if not email or "@" not in email or not row[COL_BUNDLE].strip():
             continue
-        fallback = fallback or email
+        if email in recent or email in older:
+            continue
         when = _sent_on(row[COL_SENT_AT])
         if when and 0 <= (today - when).days <= within_days:
-            newest = email
-            break
-    return newest or fallback
+            recent.append(email)
+            if len(recent) >= n:
+                break
+        elif len(older) < n:
+            older.append(email)
+    return (recent + older)[:n]
 
 
 def _sent_on(stamp: str):

@@ -60,9 +60,18 @@ def _is_ours(cmdline: str) -> bool:
 
     A person's Chrome never carries `--remote-debugging-port=`; every browser we
     drive over CDP does. That second test is the backstop for a profile path
-    neither marker anticipates."""
+    neither marker anticipates.
+
+    Nor does it ever carry `--remote-debugging-pipe`, which is how patchright /
+    Playwright talk to a browser they LAUNCH (`chromium.launch(channel="chrome")`)
+    instead of attach to. Those run out of a throwaway temp profile, so neither
+    marker above sees them. On 2026-12-08 the FedEx private window inside
+    nds_att_order_status was exactly that: a `text_tracker b2b_box` job on Lucy 2
+    ran this guard at 06:57, took the window for a person's Chrome, and the run
+    died with `TargetClosedError` halfway through the order list."""
     return (any(m in cmdline for m in _AUTOMATION_MARKERS)
-            or "--remote-debugging-port=" in cmdline)
+            or "--remote-debugging-port=" in cmdline
+            or "--remote-debugging-pipe" in cmdline)
 
 
 def _stray_human_chrome_pids() -> List[int]:
