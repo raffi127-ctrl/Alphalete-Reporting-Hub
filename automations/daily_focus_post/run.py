@@ -181,6 +181,53 @@ def _calendar_shots(office: "roster.FocusOffice"):
     return out
 
 
+def _section_key(office, label: str) -> str:
+    return f"{office.key}|section|{label}"
+
+
+def sections_office(office: "roster.FocusOffice", spreadsheet, tab_title: str,
+                    today: dt.date, thread_ts: Optional[str], *,
+                    dry_run: bool = True, force: bool = False) -> dict:
+    """The office's extra sections (roster.extra_sections), one picture each,
+    in the same thread as its own section. Each has its own state entry, so
+    one that fails (section not on the tab yet, render error) is retried
+    alone on the next tick and never re-posts the others."""
+    posted, errors = [], []
+    iso = today.isoformat()
+    for owner, short in (getattr(office, "extra_sections", ()) or ()):
+        key = _section_key(office, owner)
+        if not force and _load_state().get(key) == iso:
+            continue
+        png = OUTPUT_DIR / (f"daily-focus-{office.key}-"
+                            f"{short.lower().replace(' ', '-')}-{iso}.png")
+        try:
+            focus_shot.render_section(spreadsheet, tab_title, owner, png)
+            smp.post_reply_with_image(
+                png,
+                comment=(f"*{today.month}/{today.day}/{today:%y} Daily "
+                         f"Recruiting Focus Report — {short}*"),
+                today=today, dry_run=dry_run,
+                channel_id=office.channel_id,
+                thread_ts=None if dry_run else thread_ts,
+                file_name=f"Daily Focus — {short} {today.month}.{today.day}.png")
+        except Exception as e:  # noqa: BLE001 -- never sinks the rest
+            errors.append(f"section {owner!r}: {type(e).__name__}: {e}")
+            print(f"[{office.key}] !! SECTION {owner!r} FAILED: "
+                  f"{type(e).__name__}: {e}")
+            continue
+        print(f"[{office.key}] {'WOULD POST' if dry_run else 'POSTED'} "
+              f"section {owner!r} -> thread {thread_ts}")
+        posted.append(owner)
+        if not dry_run:
+            st = _load_state()
+            st[key] = iso
+            _save_state(st)
+    out = {"posted": posted}
+    if errors:
+        out["error"] = "; ".join(errors)
+    return out
+
+
 def _daily_update_thread(office, today, *, dry_run: bool):
     """(thread_ts, where) for the Daily Focus Report itself.
 
@@ -727,6 +774,22 @@ def post_office(office: "roster.FocusOffice", spreadsheet, *,
         groups = tuple(getattr(office, "text_groups", ()) or ())
         owed = [g for g in groups
                 if state.get(f"{office.key}|text|{g}") != today.isoformat()]
+        sections_owed = [o for o, _s in
+                         (getattr(office, "extra_sections", ()) or ())
+                         if state.get(_section_key(office, o))
+                         != today.isoformat()]
+        if sections_owed:
+            ws = daily_focus.find_captainship_worksheet(spreadsheet, office.tab)
+            ts, _where = _daily_update_thread(office, today, dry_run=dry_run)
+            secs = sections_office(office, spreadsheet,
+                                   ws.title if ws is not None else office.tab,
+                                   today, ts, dry_run=dry_run)
+            if not owed and not [k for k in _booked_keys(office)
+                                 if state.get(k) != today.isoformat()]:
+                if secs.get("error"):
+                    return {"office": office.key,
+                            "skipped": "section_retry_failed"}
+                return {"office": office.key, "sections": secs}
         booked_owed = [k for k in _booked_keys(office)
                        if state.get(k) != today.isoformat()]
         if booked_owed:
@@ -788,6 +851,10 @@ def post_office(office: "roster.FocusOffice", spreadsheet, *,
         state = _load_state()
         state[office.key] = today.isoformat()
         _save_state(state)
+    # Extra sections of the same tab (Raf's FULL AI funnel), right under
+    # the office's own picture.
+    sections = sections_office(office, spreadsheet, tab_title, today,
+                               thread_ts, dry_run=dry_run, force=force)
     # The booked replies go through their OWN finder, which looks for the
     # Daily Update first and falls back to whatever thread this report used
     # -- so the two never split up.
@@ -809,6 +876,8 @@ def post_office(office: "roster.FocusOffice", spreadsheet, *,
     print(f"[{office.key}] POSTED to {office.channel_name} "
           f"thread={thread_ts} ({where})")
     errs = list(texts["errors"])
+    if sections.get("error"):
+        errs.append(sections["error"])
     if booked.get("error"):
         errs.append(booked["error"])
     if errs:

@@ -204,7 +204,8 @@ class BookedReplies(unittest.TestCase):
         today = R.local_now(roster.RAF).date().isoformat()
         self.state.update({"raf": today,
                            "raf|text|Admin Staff": today,
-                           "raf|text|Alphalete A-Team Chat": today})
+                           "raf|text|Alphalete A-Team Chat": today,
+                           "raf|section|Rafael Hidalgo FULL AI": today})
         with mock.patch.object(R, "booked_office",
                                return_value={"posted": ["11280"]}) as bk, \
                 mock.patch.object(R, "text_office") as texts:
@@ -268,6 +269,59 @@ class CalendarPictures(unittest.TestCase):
             R.booked_office(self.office, FRI, "DF.1", dry_run=False)
         self.assertEqual([c.args[1] for c in sh.call_args_list], ["24065"])
         self.assertEqual(len(self._cal(img)), 1)
+
+
+class ExtraSections(unittest.TestCase):
+    """Raf 2026-12-08: the Focus Report for the FULL AI funnel as well --
+    its own picture, right under his, same thread, retried alone."""
+    def setUp(self):
+        self.state = {}
+        p = [mock.patch.object(R, "_load_state", lambda: dict(self.state)),
+             mock.patch.object(R, "_save_state", self.state.update)]
+        for x in p:
+            x.start()
+            self.addCleanup(x.stop)
+
+    def test_raf_gets_the_full_ai_section(self):
+        self.assertIn(("Rafael Hidalgo FULL AI", "FULL AI"),
+                      roster.RAF.extra_sections)
+
+    def test_posts_in_the_thread_and_marks_it(self):
+        with mock.patch.object(R.focus_shot, "render_section") as rs,                 mock.patch.object(R.smp, "post_reply_with_image") as img:
+            out = R.sections_office(roster.RAF, "SH", "Rafael Hidalgo",
+                                    FRI, "DU.1", dry_run=False)
+        self.assertEqual(rs.call_args.args[2], "Rafael Hidalgo FULL AI")
+        self.assertEqual(img.call_args.kwargs["thread_ts"], "DU.1")
+        self.assertIn("FULL AI", img.call_args.kwargs["comment"])
+        self.assertEqual(out, {"posted": ["Rafael Hidalgo FULL AI"]})
+        self.assertEqual(self.state["raf|section|Rafael Hidalgo FULL AI"],
+                         FRI.isoformat())
+        with mock.patch.object(R.smp, "post_reply_with_image") as img2:
+            R.sections_office(roster.RAF, "SH", "Rafael Hidalgo", FRI,
+                              "DU.1", dry_run=False)
+        img2.assert_not_called()
+
+    def test_missing_section_is_an_error_and_not_marked(self):
+        with mock.patch.object(R.focus_shot, "render_section",
+                               side_effect=RuntimeError("no section")),                 mock.patch.object(R.smp, "post_reply_with_image") as img:
+            out = R.sections_office(roster.RAF, "SH", "Rafael Hidalgo",
+                                    FRI, "DU.1", dry_run=False)
+        img.assert_not_called()
+        self.assertIn("FULL AI", out["error"])
+        self.assertEqual(self.state, {})
+
+    def test_retry_tick_posts_only_the_owed_section(self):
+        today = R.local_now(roster.RAF).date().isoformat()
+        self.state.update({k: today for k in
+                           ["raf"] + R._booked_keys(roster.RAF)})
+        with mock.patch.object(R.daily_focus, "find_captainship_worksheet",
+                               return_value=None),                 mock.patch.object(R, "_daily_update_thread",
+                                  return_value=("DU.1", "x")),                 mock.patch.object(R, "sections_office",
+                                  return_value={"posted": ["x"]}) as so,                 mock.patch.object(R, "booked_office") as bk:
+            out = R.post_office(roster.RAF, "SH", dry_run=False)
+        so.assert_called_once()
+        bk.assert_not_called()
+        self.assertEqual(out["sections"], {"posted": ["x"]})
 
 
 class BookedThread(unittest.TestCase):

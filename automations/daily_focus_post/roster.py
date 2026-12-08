@@ -80,6 +80,10 @@ class FocusOffice:
     # One AppStream office whose Weekly Calendar for the next day is posted as
     # a PICTURE, right after the booked replies. Empty = none.
     linkedin_office: str = ""
+    # More SECTIONS of the same tab, each posted as its own picture right
+    # under the office's own section, in the same thread:
+    # ((col-C section label, short name for the caption/file), ...).
+    extra_sections: tuple = ()
     # More calendar PICTURES, posted right after the LinkedIn one, same
     # format: ((AppStream office id, label), ...). Empty = none.
     calendar_shots: tuple = ()
@@ -171,6 +175,12 @@ RAF = FocusOffice(
     # pulled the same morning: his screenshot was the Daily Recruiting Focus
     # Report, so he wants THAT for AI, not the calendar (Eve: "frenala").
     calendar_shots=(),
+    # Raf, Daily Update thread, 2026-12-08 9:43, on a screenshot of this
+    # report: "can I get this posted for the FULL AI funnel as well
+    # please?" -- section "Rafael Hidalgo FULL AI" on his tab (col V, office
+    # 24065 in recruiting_report/icd_office_mappings.json). Eve OK'd the
+    # sandbox sample 2026-12-08.
+    extra_sections=(("Rafael Hidalgo FULL AI", "FULL AI"),),
     # NO iMessage chats. Added 2026-11-06 at Raf's ask ('Admin Staff' +
     # 'Alphalete A-Team Chat'), then pulled 2026-11-20 — Raf: "Can we have it
     # removed from all my iMessage chats, please?" Slack thread only. Don't
