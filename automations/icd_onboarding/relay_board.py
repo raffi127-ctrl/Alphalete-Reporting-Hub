@@ -182,6 +182,37 @@ def tick(office_key: str, week_start: dt.date, column: str,
     return out
 
 
+def clear(office_key: str, week_start: dt.date, column: str,
+          names: Sequence[str], *, dry_run: bool = True, log=print) -> Dict:
+    """Put `column` back to blank for `names`. THE ONLY REMOVING WRITE.
+
+    `tick` is on-only and stays that way; this is a separate op so that the
+    relay can refuse it on its own terms rather than having the one write
+    everything goes through learn how to erase. Megan, 2026-12-08: "OV is
+    truth - we should match it".
+
+    The relay checks the column against its own list, so a caller cannot blank
+    a column OwnerVille does not answer for even if this side is wrong.
+
+    An empty `names` sends nothing at all -- an unread step must leave the
+    column alone ([[feedback_empty_means_proven_zero]]).
+    """
+    week = B.week_label(week_start)
+    want = [str(n).strip() for n in (names or []) if str(n).strip()]
+    if not want:
+        log("  %s: nobody to clear" % column)
+        return {"ok": True, "cleared": 0}
+    if dry_run:
+        log("  (dry run -- would clear %s for %d on week %s)"
+            % (column, len(want), week))
+        return {"ok": True, "cleared": 0, "dry_run": True}
+    out = _call(office_key, "board_clear",
+                {"week": week, "weekTab": K.tab_name(week_start),
+                 "column": column, "names": want})
+    log("  %s: %d cleared" % (column, int(out.get("cleared") or 0)))
+    return out
+
+
 def advance(office_key: str, week_start: dt.date, column: str,
             values: Dict[str, str], *, dry_run: bool = True, log=print) -> Dict:
     """Move one of the two background-check answers forward.

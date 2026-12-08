@@ -732,6 +732,68 @@ def mark_removed(ws, week_start: dt.date, names: Sequence[str], *,
     return len(hit)
 
 
+def clear_cells(ws, week_start: dt.date, column: str, names,
+                *, dry_run: bool = True, log=print) -> int:
+    """Put `column` back to blank for each name. The gspread half of
+    `relay_board.clear`.
+
+    THE ONLY WRITER ON THIS BOARD THAT REMOVES SOMETHING, so it is deliberately
+    narrow: one named column, a list of named people, this week's rows only,
+    and never a row marked off. It exists because OwnerVille is the truth for
+    the columns it answers for (Megan, 2026-12-08: "OV is truth - we should
+    match it"), and a cell that says done when OwnerVille says otherwise stops
+    the chase for somebody who still needs chasing.
+
+    `fillers.clears` is what decides WHO -- only a measured False, never an
+    unread None, never a status column, never an ask. This function does not
+    second-guess that; it writes the blanks it is handed.
+
+    Addressed exactly the way `write_step` addresses a cell: by column LABEL
+    out of `layout`, and by `row_number(row)` rather than by counting down the
+    list -- `rows_of` drops nameless rows, so an index into it is short by one
+    for every row skipped above (2026-11-22).
+    """
+    want = {B._fold(str(n)) for n in (names or []) if str(n).strip()}
+    if not want:
+        log("  %s: nobody to clear" % column)
+        return 0
+    grid = _values(ws)
+    cols = layout(grid)
+    if column not in cols:
+        log("  %s: the board has no such column -- nothing cleared" % column)
+        return 0
+    # The same guard `write_step` keeps, for the same reason: a column a
+    # machine may not write is a column a machine may not erase.
+    if column not in B.TICKS:
+        raise ValueError("%r is not a column a machine may write." % column)
+    if column in B.STATUS_STEPS:
+        raise ValueError(
+            "%r advances and never blanks -- clearing one would throw away "
+            "which answer came back. See fillers.clears." % column)
+    a1 = _a1(cols[column] + 1)
+    cells = []
+    for r in B.for_week(rows_of(grid), week_start):
+        if str(r.get(B.TERMINATED_AT) or "").strip():
+            continue
+        key = B._fold("%s%s" % (r.get("Name", ""), r.get("Last Name", "")))
+        if key not in want:
+            continue
+        if not str(r.get(column) or "").strip():
+            continue
+        cells.append("%s%d" % (a1, row_number(r)))
+    if not cells:
+        log("  %s: nothing to clear" % column)
+        return 0
+    log("  %s: %d to clear" % (column, len(cells)))
+    if dry_run:
+        return 0
+    ws.batch_update([{"range": c, "values": [[""]]} for c in cells],
+                    value_input_option="RAW")
+    # The green goes with the value; see board.NO_FILL.
+    ws.format(cells, {"backgroundColor": B.NO_FILL})
+    return len(cells)
+
+
 def fill_blanks(ws, week_start: dt.date, column: str, values: Dict[str, str],
                 *, dry_run: bool = True, log=print) -> int:
     """Write an explicit value into `column` for each name. WRITE-ONCE.

@@ -409,3 +409,93 @@ def test_either_form_of_the_week_still_counts_as_already_here():
     body = _board_seed_body()
     assert "shown !== week && String(r['Week of'] || '').trim() !== week" \
         in body, "both the shown week and the raw week have to be accepted"
+
+
+# ------------------------------------------------------- taking a tick back off
+#
+# Megan, 2026-12-08: "OV is truth - we should match it". The clear is the only
+# removing write on this board, so the relay keeps its own copy of what may be
+# cleared and these pin the two copies together.
+
+def _board_clear_body() -> str:
+    """`_boardClear`'s code."""
+    code = _code()
+    i = code.index("function _boardClear")
+    j = code.index("\nfunction ", i + 1)
+    return code[i:j]
+
+
+def test_the_clearable_columns_are_ownervilles_own_minus_the_statuses():
+    """Mirrors fillers.SOURCES['ownerville'] less board.STATUS_STEPS. One extra
+    name here and an office's machine could blank a column nobody reads
+    OwnerVille for; one missing and a wrong tick stops coming off on every ECO
+    machine while still coming off on the Lucys."""
+    from automations.icd_onboarding import fillers as F
+
+    want = [c for c in F.columns_for("ownerville") if c not in B.STATUS_STEPS]
+    assert sorted(_array("BOARD_CLEARABLE_COLUMNS")) == sorted(want)
+
+
+def test_nothing_clearable_is_a_status_column():
+    """Those advance -- blanking one throws away which answer came back."""
+    allowed = set(_array("BOARD_CLEARABLE_COLUMNS"))
+    for col in B.STATUS_STEPS:
+        assert col not in allowed, col
+
+
+def test_nothing_clearable_is_a_column_a_person_owns():
+    allowed = set(_array("BOARD_CLEARABLE_COLUMNS"))
+    for col in list(B.BY_HAND) + list(B.IDENTITY) + [B.TERMINATED_AT,
+                                                     B.REMOVED_WHY]:
+        assert col not in allowed, col
+
+
+def test_everything_clearable_is_also_something_a_machine_may_write():
+    """A machine must not be able to erase what it could never write."""
+    may_write = set(_array("BOARD_MACHINE_COLUMNS"))
+    for col in _array("BOARD_CLEARABLE_COLUMNS"):
+        assert col in may_write, col
+
+
+def test_the_clear_checks_the_column_against_its_own_list():
+    body = _board_clear_body()
+    assert "BOARD_CLEARABLE_COLUMNS.indexOf(colName) < 0" in body
+
+
+def test_the_clear_skips_a_row_marked_off():
+    assert "r['Terminated']" in _board_clear_body()
+
+
+def test_the_clear_skips_an_ask():
+    """A NEEDS: / QUEUED: cell is a person's instruction."""
+    assert "DD_ASK_PREFIXES" in _board_clear_body()
+
+
+def test_the_clear_takes_the_green_with_the_value():
+    """Or the row keeps the one thing an admin reads at a glance -- a green
+    block -- while the cell behind it is empty."""
+    body = _board_clear_body()
+    assert "clearContent()" in body
+    assert "setBackground(null)" in body
+
+
+def test_the_clear_is_filtered_to_the_week_it_was_asked_for():
+    assert "!== week) return" in _board_clear_body()
+
+
+def test_the_clear_never_writes_a_value():
+    """It is a clear, not a tick. setValue anywhere in here would make this the
+    second write path onto the board, with none of board_tick's rules."""
+    assert "setValue" not in _board_clear_body()
+
+
+def test_the_clear_is_wired_into_the_dispatch():
+    assert "if (body.board_clear) return _reply(_boardClear(office," in _code()
+
+
+def test_no_names_clears_nothing():
+    """An unread step sends nothing, and the relay answers 0 rather than
+    reading the board ([[feedback_empty_means_proven_zero]])."""
+    body = _board_clear_body()
+    i = body.index("if (!Object.keys(want).length)")
+    assert i < body.index("_boardRows(sh)")

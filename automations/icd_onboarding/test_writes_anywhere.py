@@ -179,5 +179,92 @@ class TheWritePathsRunWithNoGspreadOnTheMachine(_OnABox):
                 __import__("automations.recruiting_report.fill")
 
 
+class TheClearGoesTheSameWay(_OnABox):
+    """Megan, 2026-12-08: "OV is truth - we should match it". The one removing
+    write has to take the same branch every tick takes, or it works on the
+    Lucys and silently does nothing on the office boxes it was built for."""
+
+    def setUp(self):
+        super().setUp()
+        from automations.icd_onboarding import relay_board as RB
+        self.cleared = []
+        p = mock.patch.object(
+            RB, "clear",
+            side_effect=lambda office, week, column, names, **k: (
+                self.cleared.append((column, list(names))) or {"cleared": 1}))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _row_with(self, column, said):
+        self.rows[0][column] = said
+
+    def test_a_measured_no_reaches_the_relay(self):
+        self._row_with("Digi Docs", "11/30/2026")
+        with _Blocked():
+            F.apply_anywhere("raf", WEEK, "ownerville",
+                             {"Test Person": {"Digi Docs": False}},
+                             dry_run=False, log=lambda *a: None)
+        self.assertEqual(self.cleared, [("Digi Docs", ["Test Person"])])
+
+    def test_a_dry_run_clears_nothing(self):
+        self._row_with("Digi Docs", "11/30/2026")
+        with _Blocked():
+            F.apply_anywhere("raf", WEEK, "ownerville",
+                             {"Test Person": {"Digi Docs": False}},
+                             dry_run=True, log=lambda *a: None)
+        self.assertEqual(self.cleared, [])
+
+    def test_an_unread_step_clears_nothing(self):
+        self._row_with("Digi Docs", "11/30/2026")
+        with _Blocked():
+            F.apply_anywhere("raf", WEEK, "ownerville",
+                             {"Test Person": {"Digi Docs": None}},
+                             dry_run=False, log=lambda *a: None)
+        self.assertEqual(self.cleared, [])
+
+    def test_another_source_clears_nothing(self):
+        self._row_with("Blue Ink", "11/30/2026")
+        with _Blocked():
+            F.apply_anywhere("raf", WEEK, "blueink",
+                             {"Test Person": {"Blue Ink": False}},
+                             dry_run=False, log=lambda *a: None)
+        self.assertEqual(self.cleared, [])
+
+    def test_a_refused_clear_does_not_throw_away_the_ticks(self):
+        """`board_clear` is new and an ECO box picks up a new script on its own
+        clock. An office still on the older one must not lose a whole pass."""
+        from automations.icd_onboarding import relay_board as RB
+        self._row_with("Digi Docs", "11/30/2026")
+        with mock.patch.object(RB, "clear",
+                               side_effect=RB.RelayBoardError("bad day")):
+            with _Blocked():
+                n = F.apply_anywhere(
+                    "raf", WEEK, "ownerville",
+                    {"Test Person": {"Digi Docs": False,
+                                     "Owner Submit": True}},
+                    dry_run=False, log=lambda *a: None)
+        self.assertTrue(self.wrote, "the tick should still have been written")
+        self.assertEqual(n, 1)
+
+    def test_the_ticks_are_written_before_the_clears(self):
+        """A clear that fails leaves the cell as it was; a tick that never ran
+        because a clear blew up is work lost."""
+        order = []
+        from automations.icd_onboarding import relay_board as RB
+        self._row_with("Digi Docs", "11/30/2026")
+        with mock.patch.object(RB, "tick",
+                               side_effect=lambda *a, **k: (
+                                   order.append("tick") or {"changed": 1})), \
+             mock.patch.object(RB, "clear",
+                               side_effect=lambda *a, **k: (
+                                   order.append("clear") or {"cleared": 1})):
+            with _Blocked():
+                F.apply_anywhere("raf", WEEK, "ownerville",
+                                 {"Test Person": {"Digi Docs": False,
+                                                  "Owner Submit": True}},
+                                 dry_run=False, log=lambda *a: None)
+        self.assertEqual(order, ["tick", "clear"])
+
+
 if __name__ == "__main__":
     unittest.main()

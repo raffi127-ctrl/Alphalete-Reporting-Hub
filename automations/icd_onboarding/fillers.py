@@ -34,7 +34,8 @@ THE RULES, AND WHY EACH ONE IS HERE
 """
 from __future__ import annotations
 
-from typing import Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import (Dict, FrozenSet, Iterable, List, Mapping, Optional,
+                    Sequence)
 
 from automations.icd_onboarding import board as B
 from automations.shared import campaign as _CAMP
@@ -208,6 +209,16 @@ def describe(got: Dict[str, Dict[str, str]]) -> str:
     return "\n".join(lines)
 
 
+def describe_clears(gone: Mapping[str, Sequence[str]]) -> str:
+    """What a dry run says about the clears. Silent when there are none, so
+    the ordinary pass -- which clears nothing -- reads exactly as it did."""
+    if not gone:
+        return ""
+    return "\n".join(
+        "  CLEAR %-14s %d  %s" % (col, len(names), ", ".join(sorted(names)))
+        for col, names in sorted(gone.items()))
+
+
 def apply(workbook, week_start, source: str,
           verdicts: Mapping[str, Mapping[str, object]],
           *, dry_run: bool = True, log=print, office_key: str = "") -> int:
@@ -245,8 +256,11 @@ def apply(workbook, week_start, source: str,
             log("  (could not add missing columns: %s)" % type(e).__name__)
     rows = B.for_week(S.rows_of(ws.get_all_values()), week_start)
     got = plan(rows, source, verdicts)
+    gone = clears(rows, source, verdicts)
     log("%s, week of %s:" % (source, B.week_label(week_start)))
     log(describe(got))
+    if gone:
+        log(describe_clears(gone))
     if dry_run:
         log("  (dry run — nothing written)")
         return would_write(got)
@@ -257,6 +271,12 @@ def apply(workbook, week_start, source: str,
         n += S.write_step(workbook, week_start, column, people, ws=ws,
                           log=lambda *a: None)
     log("  ticked %d" % n)
+    # AFTER the ticks, never instead of them. A clear is the small half of
+    # this and the one that can take something away, so it runs last and its
+    # count is kept separate -- a run that cleared four and ticked nothing
+    # should not read as "ticked 4".
+    for column, people in gone.items():
+        S.clear_cells(ws, week_start, column, people, dry_run=False, log=log)
     return n
 
 
@@ -372,6 +392,70 @@ def rows_anywhere(office_key: str, week_start, *, log=print) -> List[Dict]:
     return B.for_week(S.rows_of(ws.get_all_values()), week_start)
 
 
+# WHICH SOURCES MAY TAKE A TICK BACK OFF, and it is one.
+#
+# Megan, 2026-12-08: "OV is truth - we should match it." Said about sixteen
+# Phone Verify / Email Verify cells our own code had ticked on AT&T rows,
+# which OwnerVille had never said were verified. A cell that claims done when
+# OwnerVille says otherwise is worse than a blank: it stops the chase for
+# somebody who still needs chasing.
+#
+# THIS DOES NOT REPEAL THE ON-ONLY RULE. `relay_board.tick` refuses a rewrite
+# whatever a caller sends, and every other source -- Sterling, Blue Ink,
+# contacts, Apex -- still only ever writes. That rule protects a real answer
+# from a step that did not read anything; it was never meant to preserve a
+# wrong one. The difference is that OwnerVille's reader distinguishes the two
+# already: False means "read the row, not done", None means "no answer" and
+# is left alone ([[feedback_empty_means_proven_zero]]).
+CLEARS: FrozenSet[str] = frozenset({"ownerville"})
+
+
+def clears(rows: List[Dict], source: str,
+           verdicts: Mapping[str, Mapping[str, object]]) -> Dict[str, List[str]]:
+    """{column: [names]} whose cell should go back to blank.
+
+    DELIBERATELY NOT PART OF `plan`. A tick and a clear are different enough
+    that mixing them puts "write a blank" one typo away from every tick the
+    board makes, and the blast radius of the two is not the same.
+
+    Only a verdict of exactly False counts. None is "unread" and never
+    clears -- which is the whole safety of this, because a header OwnerVille
+    renames reads as None, not as "nobody has done it".
+
+    LEFT ALONE even on a False:
+      * a column this source does not own, and any source not in `CLEARS`;
+      * a STATUS column -- those advance and never blank, so clearing one
+        would throw away which answer came back;
+      * a cell holding an ASK -- that is a person's instruction, and OwnerVille
+        saying "not done" is what put it there;
+      * a row marked off, and a cell that is already blank.
+    """
+    if source not in CLEARS:
+        return {}
+    allowed = set(columns_for(source))
+    by_key = {}
+    for r in rows:
+        if str(r.get(B.TERMINATED_AT) or "").strip():
+            continue
+        by_key[B._fold("%s%s" % (r.get("Name", ""), r.get("Last Name", "")))] = r
+
+    out: Dict[str, List[str]] = {}
+    for who, answers in (verdicts or {}).items():
+        row = by_key.get(B._fold(who))
+        if row is None:
+            continue
+        for column, verdict in (answers or {}).items():
+            if verdict is not False:
+                continue            # None = unread. Only a measured no clears.
+            if column not in allowed or column in B.STATUS_STEPS:
+                continue
+            said = str(row.get(column) or "").strip()
+            if not said or is_alert(said):
+                continue
+            out.setdefault(column, []).append(who)
+    return out
+
+
 def apply_anywhere(office_key: str, week_start, source: str,
                    verdicts, *, dry_run: bool = True, log=print) -> int:
     """`apply`, aimed at whichever way THIS machine can reach the board.
@@ -402,8 +486,11 @@ def apply_anywhere(office_key: str, week_start, source: str,
     all_rows = RB.week(office_key, week_start)
     rows = B.for_week(all_rows, week_start)
     got = plan(rows, source, verdicts)
+    gone = clears(rows, source, verdicts)
     log("%s, week of %s (through the relay):" % (source, B.week_label(week_start)))
     log(describe(got))
+    if gone:
+        log(describe_clears(gone))
     if dry_run:
         log("  (dry run — nothing written)")
         return would_write(got)
@@ -435,6 +522,25 @@ def apply_anywhere(office_key: str, week_start, source: str,
                           dry_run=False, log=log)
         n += int(out.get("changed") or 0)
     log("  ticked %d" % n)
+    # See the same block in `apply`: last, and counted separately.
+    #
+    # A REFUSED CLEAR NEVER FAILS THE PASS, which is the one place this differs
+    # from a tick. `board_clear` is new, and an ECO box picks up a new script
+    # on its own clock (3-30 min) -- an office still on the older one answers
+    # "bad day", because an unknown board call falls through doPost to the day
+    # check, NOT "unknown call" as `is_not_deployed` looks for. Rather than
+    # teach that function to read a second string that a real day-carrying
+    # call also uses, every refusal is logged and dropped: a clear that did
+    # not happen leaves the cell exactly as this code left it yesterday, so
+    # the worst case is the behaviour we already had. The ticks above are
+    # already written and must not be thrown away over it.
+    for column, people in gone.items():
+        try:
+            RB.clear(office_key, week_start, column, people,
+                     dry_run=False, log=log)
+        except RB.RelayBoardError as e:
+            log("  %s: this office's relay would not clear (%s)" % (column, e))
+            break
     return n
 
 

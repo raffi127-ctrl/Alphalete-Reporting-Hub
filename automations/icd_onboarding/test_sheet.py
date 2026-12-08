@@ -659,3 +659,137 @@ class TestAMovedStartDayLandsOnTheRowThatIsThere:
         S.seed(FakeBook(ws), MONDAY, _cal("Ada Fournier"),
                dry_run=False, log=lambda *a: None, ws=ws)
         assert not any(B.OWN_DAY in str(v) for _, v in ws.updates), ws.updates
+
+
+# --------------------------------------------- putting a cell back to blank
+#
+# Megan, 2026-12-08: "OV is truth - we should match it". `clear_cells` is the
+# only writer on this board that removes something, so what it REFUSES matters
+# more than what it writes. `fillers.clears` decides who; these pin the write.
+
+def test_a_clear_blanks_the_named_cell_and_takes_the_green_with_it():
+    ws = FakeWS([_person("Ada Fournier", **{"Digi Docs": "11/09/2026"})])
+    n = S.clear_cells(ws, MONDAY, "Digi Docs", ["Ada Fournier"],
+                      dry_run=False, log=lambda *a: None)
+    assert n == 1
+    assert ws.updates == [("%s2" % S._a1(HEAD.index("Digi Docs") + 1), [[""]])]
+    assert ws.formats == [([("%s2" % S._a1(HEAD.index("Digi Docs") + 1))],
+                           {"backgroundColor": B.NO_FILL})]
+
+
+def test_a_clear_is_dry_by_default():
+    ws = FakeWS([_person("Ada Fournier", **{"Digi Docs": "11/09/2026"})])
+    assert S.clear_cells(ws, MONDAY, "Digi Docs", ["Ada Fournier"],
+                         log=lambda *a: None) == 0
+    assert ws.updates == [] and ws.formats == []
+
+
+def test_a_clear_leaves_everybody_not_named_alone():
+    ws = FakeWS([_person("Ada Fournier", **{"Digi Docs": "11/09/2026"}),
+                 _person("Bea Okonkwo", **{"Digi Docs": "11/09/2026"})])
+    S.clear_cells(ws, MONDAY, "Digi Docs", ["Ada Fournier"],
+                  dry_run=False, log=lambda *a: None)
+    assert [r for r, _ in ws.updates] == [
+        "%s2" % S._a1(HEAD.index("Digi Docs") + 1)]
+
+
+def test_a_clear_leaves_another_week_alone():
+    other = B.week_label(MONDAY - dt.timedelta(days=7))
+    ws = FakeWS([_person("Ada Fournier", week=other,
+                         **{"Digi Docs": "11/02/2026"})])
+    assert S.clear_cells(ws, MONDAY, "Digi Docs", ["Ada Fournier"],
+                         dry_run=False, log=lambda *a: None) == 0
+    assert ws.updates == []
+
+
+def test_a_clear_leaves_a_row_marked_off_alone():
+    ws = FakeWS([_person("Ada Fournier", **{"Digi Docs": "11/09/2026",
+                                            B.TERMINATED_AT: "11/20/2026"})])
+    assert S.clear_cells(ws, MONDAY, "Digi Docs", ["Ada Fournier"],
+                         dry_run=False, log=lambda *a: None) == 0
+    assert ws.updates == []
+
+
+def test_a_clear_of_an_already_blank_cell_writes_nothing():
+    """Or an hourly pass would rewrite every unticked step there is."""
+    ws = FakeWS([_person("Ada Fournier")])
+    assert S.clear_cells(ws, MONDAY, "Digi Docs", ["Ada Fournier"],
+                         dry_run=False, log=lambda *a: None) == 0
+    assert ws.updates == []
+
+
+def test_nobody_named_reads_nothing_and_writes_nothing():
+    ws = FakeWS([_person("Ada Fournier", **{"Digi Docs": "11/09/2026"})])
+    assert S.clear_cells(ws, MONDAY, "Digi Docs", [],
+                         dry_run=False, log=lambda *a: None) == 0
+    assert ws.updates == []
+
+
+def test_a_clear_refuses_a_column_a_machine_may_not_write():
+    """A machine must not be able to erase what it could never write."""
+    ws = FakeWS([_person("Ada Fournier", **{"Classroom": "Tiffani"})])
+    with pytest.raises(ValueError):
+        S.clear_cells(ws, MONDAY, "Classroom", ["Ada Fournier"],
+                      dry_run=False, log=lambda *a: None)
+    assert ws.updates == []
+
+
+def test_a_clear_refuses_a_status_column():
+    """Those advance -- blanking one throws away which answer came back."""
+    ws = FakeWS([_person("Ada Fournier", **{"OV BG Status": "Passed"})])
+    with pytest.raises(ValueError):
+        S.clear_cells(ws, MONDAY, "OV BG Status", ["Ada Fournier"],
+                      dry_run=False, log=lambda *a: None)
+    assert ws.updates == []
+
+
+def test_a_clear_of_a_column_the_board_has_not_got_writes_nothing():
+    ws = FakeWS([_person("Ada Fournier")])
+    ws.grid[0] = [h for h in HEAD if h != "Digi Docs"]
+    ws.grid[1] = ws.grid[1][:len(ws.grid[0])]
+    assert S.clear_cells(ws, MONDAY, "Digi Docs", ["Ada Fournier"],
+                         dry_run=False, log=lambda *a: None) == 0
+    assert ws.updates == []
+
+
+def test_a_clear_addresses_the_row_the_name_is_actually_on():
+    """`rows_of` drops nameless rows, so an index into it is short by one for
+    every row skipped above (2026-11-22, which wrote two people's columns two
+    rows up onto two others)."""
+    ws = FakeWS([[""] * len(HEAD),
+                 _person("Ada Fournier", **{"Digi Docs": "11/09/2026"})])
+    S.clear_cells(ws, MONDAY, "Digi Docs", ["Ada Fournier"],
+                  dry_run=False, log=lambda *a: None)
+    assert ws.updates == [("%s3" % S._a1(HEAD.index("Digi Docs") + 1), [[""]])]
+
+
+def test_the_gspread_apply_path_clears_as_well_as_ticks(monkeypatch):
+    """The relay half is pinned in test_writes_anywhere; this is the other one.
+    A rule that only lands on one of the two paths is the failure shape
+    `apply_anywhere` exists to avoid."""
+    from automations.icd_onboarding import fillers as F
+
+    ws = FakeWS([_person("Ada Fournier", **{"Digi Docs": "11/09/2026"})])
+    monkeypatch.setattr(S, "stacked_tab", lambda book: ws)
+    monkeypatch.setattr(S, "ensure_columns", lambda *a, **k: None)
+    seen = []
+    monkeypatch.setattr(S, "clear_cells",
+                        lambda *a, **k: seen.append(a[2:4]) or 1)
+    monkeypatch.setattr(S, "write_step", lambda *a, **k: 0)
+    F.apply(FakeBook(ws), MONDAY, "ownerville",
+            {"Ada Fournier": {"Digi Docs": False, "Owner Submit": True}},
+            dry_run=False, log=lambda *a: None)
+    assert seen == [("Digi Docs", ["Ada Fournier"])]
+
+
+def test_the_gspread_apply_path_clears_nothing_on_a_dry_run(monkeypatch):
+    from automations.icd_onboarding import fillers as F
+
+    ws = FakeWS([_person("Ada Fournier", **{"Digi Docs": "11/09/2026"})])
+    monkeypatch.setattr(S, "stacked_tab", lambda book: ws)
+    seen = []
+    monkeypatch.setattr(S, "clear_cells", lambda *a, **k: seen.append(a) or 1)
+    F.apply(FakeBook(ws), MONDAY, "ownerville",
+            {"Ada Fournier": {"Digi Docs": False}},
+            dry_run=True, log=lambda *a: None)
+    assert seen == []

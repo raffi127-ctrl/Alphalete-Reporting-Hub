@@ -531,3 +531,104 @@ def test_neither_dry_run_branch_throws_the_number_away():
         src = inspect.getsource(fn)
         assert "return would_write(got)" in src, \
             "%s still answers 0 for a dry run" % fn.__name__
+
+
+# ------------------------------------------------------- taking a tick back off
+#
+# Megan, 2026-12-08: "OV is truth - we should match it". OwnerVille is the only
+# source allowed to clear, and only off a verdict it actually measured. These
+# are the rails; `test_a_no_never_clears_an_existing_tick` above is the other
+# half of the same contract -- `plan` still never clears, `clears` does.
+
+class TestOwnervilleTakesATickBackOff:
+
+    def test_a_measured_no_clears_a_tick_ov_disagrees_with(self):
+        rows = [_row("Ada Fournier", Digi_Docs="11/03/2026")]
+        got = F.clears(rows, "ownerville",
+                       {"Ada Fournier": {"Digi Docs": False}})
+        assert got == {"Digi Docs": ["Ada Fournier"]}
+
+    def test_unread_never_clears(self):
+        """None is "the page did not load", and the one thing that makes this
+        safe. A renamed OwnerVille header reads as None, not as "nobody has
+        done it" -- which would otherwise blank the whole column."""
+        rows = [_row("Ada Fournier", Digi_Docs="11/03/2026")]
+        assert F.clears(rows, "ownerville",
+                        {"Ada Fournier": {"Digi Docs": None}}) == {}
+
+    def test_a_yes_never_clears(self):
+        rows = [_row("Ada Fournier", Digi_Docs="11/03/2026")]
+        assert F.clears(rows, "ownerville",
+                        {"Ada Fournier": {"Digi Docs": True}}) == {}
+
+    def test_an_already_blank_cell_is_not_a_clear(self):
+        """Or an hourly pass would report work on every unticked step there is."""
+        rows = [_row("Ada Fournier")]
+        assert F.clears(rows, "ownerville",
+                        {"Ada Fournier": {"Digi Docs": False}}) == {}
+
+    def test_no_other_source_may_clear(self):
+        rows = [_row("Ada Fournier", Blue_Ink="11/03/2026")]
+        for source in F.SOURCES:
+            if source == "ownerville":
+                continue
+            assert F.clears(rows, source,
+                            {"Ada Fournier": {"Blue Ink": False}}) == {}, source
+
+    def test_a_column_ownerville_does_not_own_is_left_alone(self):
+        """Even on a False. Blue Ink is Blue Ink's answer, not OwnerVille's."""
+        rows = [_row("Ada Fournier", Blue_Ink="11/03/2026")]
+        assert F.clears(rows, "ownerville",
+                        {"Ada Fournier": {"Blue Ink": False}}) == {}
+
+    def test_a_status_column_never_clears(self):
+        """Those advance. Blanking one throws away which answer came back."""
+        rows = [_row("Ada Fournier", OV_BG_Status="Passed")]
+        assert F.clears(rows, "ownerville",
+                        {"Ada Fournier": {"OV BG Status": False}}) == {}
+        for column in B.STATUS_STEPS:
+            assert column not in F.clears(
+                rows, "ownerville", {"Ada Fournier": {column: False}})
+
+    def test_an_ask_is_never_cleared(self):
+        """A NEEDS: cell is a person's instruction, and OwnerVille saying
+        "not done" is exactly what put it there."""
+        for said in ("NEEDS: a date", "QUEUED: digi_docs"):
+            rows = [_row("Ada Fournier", Digi_Docs=said)]
+            assert F.clears(rows, "ownerville",
+                            {"Ada Fournier": {"Digi Docs": False}}) == {}, said
+
+    def test_a_row_marked_off_is_left_alone(self):
+        rows = [_row("Ada Fournier", off="12/01/2026", Digi_Docs="11/03/2026")]
+        assert F.clears(rows, "ownerville",
+                        {"Ada Fournier": {"Digi Docs": False}}) == {}
+
+    def test_somebody_not_on_the_week_is_not_a_clear(self):
+        rows = [_row("Ada Fournier", Digi_Docs="11/03/2026")]
+        assert F.clears(rows, "ownerville",
+                        {"Bea Okonkwo": {"Digi Docs": False}}) == {}
+
+    def test_no_verdicts_clears_nothing(self):
+        rows = [_row("Ada Fournier", Digi_Docs="11/03/2026")]
+        assert F.clears(rows, "ownerville", {}) == {}
+        assert F.clears(rows, "ownerville", None) == {}
+
+    def test_every_clearable_column_is_a_column_a_machine_may_write(self):
+        """Or `sheet.clear_cells` raises rather than clearing it."""
+        for column in F.columns_for("ownerville"):
+            if column in B.STATUS_STEPS:
+                continue
+            # Set straight on the row: B.OV_GATES are not in B.STEPS, so
+            # `_row` does not carry them and the cell would read as blank.
+            row = _row("Ada Fournier")
+            row[column] = "11/03/2026"
+            rows = [row]
+            got = F.clears(rows, "ownerville",
+                           {"Ada Fournier": {column: False}})
+            assert got == {column: ["Ada Fournier"]}, column
+            assert column in B.TICKS, column
+
+    def test_describe_says_nothing_when_nothing_clears(self):
+        """The ordinary pass clears nothing and must read exactly as it did."""
+        assert F.describe_clears({}) == ""
+        assert "Ada" in F.describe_clears({"Digi Docs": ["Ada Fournier"]})

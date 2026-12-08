@@ -439,6 +439,12 @@ NOT_COMPLETED_REASON = "Onboarding Not Completed"
 
 GREEN = {"red": 0.71, "green": 0.87, "blue": 0.66}
 
+# WHAT A CLEARED CELL LOOKS LIKE. Clearing a value has to take the green with
+# it, or the row keeps the one thing an admin reads at a glance -- a green
+# block -- while the cell behind it is empty. Sheets has no "unset" through
+# this API, so the fill is written back as plain white.
+NO_FILL = {"red": 1.0, "green": 1.0, "blue": 1.0}
+
 # A SUGGESTION, NOT AN ANSWER. Gender is pre-filled from the first name where
 # that is clear (Megan, 2026-11-18: "Lucy fills in a suggestion; the admin
 # accepts it or changes it"), and the tint is how an admin tells the two apart

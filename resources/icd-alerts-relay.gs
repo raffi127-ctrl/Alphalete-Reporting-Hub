@@ -155,6 +155,7 @@ function doPost(e) {
     if (body.board_read) return _reply(_boardWeek(office, body.board_read));
     if (body.board_seed) return _reply(_boardSeed(office, body.board_seed));
     if (body.board_tick) return _reply(_boardTick(office, body.board_tick));
+    if (body.board_clear) return _reply(_boardClear(office, body.board_clear));
     // THE SARAPLUS CODE, handed back to the Mac that asked for it
     // (icd_alerts.code_answer, 2026-10-29). Keyed like every other call, so
     // an office only ever sees an answer to its own request.
@@ -2455,6 +2456,24 @@ var BOARD_UID_RQ = 'rq';
 var BOARD_STATUS_COLUMNS = ['BG Status', 'OV BG Status', 'Showed Up',
                             'UID Request'];
 
+// THE ONLY COLUMNS A CLEAR MAY TOUCH -- the fourteen OwnerVille answers for,
+// minus the two that carry a status. Megan, 2026-12-08: "OV is truth - we
+// should match it", so a tick OwnerVille contradicts comes back off; every
+// other source on this board (Sterling, Blue Ink, contacts, Apex) is still
+// write-only, and a cell they filled can only be changed by a person.
+//
+// A SECOND COPY OF THE CALLER'S LIST, ON PURPOSE. fillers.clears already
+// refuses everything outside it, and this refuses it again: the one write on
+// this board that can take something away should not be one wrong constant on
+// a Mac away from blanking a column nobody reads OwnerVille for. Mirrors
+// fillers.SOURCES['ownerville'] less board.STATUS_STEPS;
+// test_relay_board.py fails if they drift.
+var BOARD_CLEARABLE_COLUMNS = ['Digi Docs', 'Onboarding Quizzes',
+  'Headshot Photo', 'Owner Submit', 'Login Created', 'Drug Test', 'Service',
+  'ID Uploaded', 'BG Report Uploaded', 'Privacy Notice Signed',
+  'Phone Verify', 'Email Verify', 'Charter D2D Course',
+  'Data Security Course'];
+
 // `Showed Up` carries an ANSWER, not a tick, and is ranked on its own scale:
 // blank = nobody has said yet (they may walk in on the Tuesday, so this must
 // never read as "did not come"), 'No Show' = ApplicantStream was marked No by
@@ -2693,6 +2712,65 @@ function _boardTick(office, a) {
     wrote.push((r['Name'] || '') + ' ' + (r['Last Name'] || ''));
   });
   return {ok: true, column: colName, changed: wrote.length, names: wrote,
+          left_alone: held};
+}
+
+
+// PUT A CELL BACK TO BLANK. The only removing write on this board.
+//
+// Kept a separate call rather than letting _boardTick learn to write an empty
+// value: that one is the write EVERY step on this board goes through, and
+// teaching it to erase would put "blank it" one bad value away from all of
+// them. This one takes names and a single column, nothing else, and it checks
+// the column against BOARD_CLEARABLE_COLUMNS above whatever the caller sent.
+//
+// An ask (a 'NEEDS: ...' cell) is left alone: that is a person's instruction
+// to somebody, and OwnerVille saying "not done" is what put it there.
+function _boardClear(office, a) {
+  var sh = _boardTab(office, a.weekTab || '', a.week || '');
+  if (!sh) return {ok: false, error: 'No onboarding board for this office.'};
+  var week = String(a.week || '').trim();
+  if (!week) return {ok: false, error: 'board_clear needs a week.'};
+  var colName = String(a.column || '').trim();
+  if (BOARD_CLEARABLE_COLUMNS.indexOf(colName) < 0) {
+    return {ok: false, error: "'" + colName + "' is not a column a machine " +
+            'may clear. OwnerVille answers for: ' +
+            BOARD_CLEARABLE_COLUMNS.join(', ')};
+  }
+  var want = {};
+  (a.names || []).forEach(function (n) { want[_boardKey(n)] = true; });
+  if (!Object.keys(want).length) {
+    return {ok: true, column: colName, cleared: 0, names: []};
+  }
+  var got = _boardRows(sh);
+  var col = got.head.indexOf(colName);
+  if (col < 0) {
+    return {ok: false, error: "The board has no '" + colName + "' column. If " +
+            'it was renamed, rename it here too: this never guesses at a position.'};
+  }
+
+  var done = [], held = 0;
+  got.rows.forEach(function (r) {
+    if (String(r['Week of'] || '').trim() !== week) return;
+    // Marked off the board -- same test _boardDigiDocs uses.
+    if (String(r['Terminated'] || '').trim()) return;
+    var k = _boardKey((r['Name'] || '') + ' ' + (r['Last Name'] || ''));
+    if (!(k in want)) return;
+    var have = String(r[colName] || '').trim();
+    if (!have) return;                                 // already blank
+    var ask = false;
+    DD_ASK_PREFIXES.forEach(function (pre) {
+      if (have.indexOf(pre) === 0) ask = true;
+    });
+    if (ask) { held++; return; }
+    var cell = sh.getRange(r.__row, col + 1);
+    cell.clearContent();
+    // The green goes with the value, or the row keeps the one thing an admin
+    // reads at a glance while the cell behind it is empty.
+    cell.setBackground(null);
+    done.push((r['Name'] || '') + ' ' + (r['Last Name'] || ''));
+  });
+  return {ok: true, column: colName, cleared: done.length, names: done,
           left_alone: held};
 }
 
