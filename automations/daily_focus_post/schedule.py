@@ -26,6 +26,9 @@ from collections import Counter
 from typing import Dict, Iterable, Optional
 
 BANDS = (("first", "First Interview"), ("second", "Second Interview"))
+# The third band the calendar picture reads (its New Starts column). The
+# booked funnels never read it: only read(..., starts=True) does.
+STARTS_BAND = "First Day of Training"
 
 
 def next_day(today: dt.date) -> dt.date:
@@ -92,7 +95,32 @@ def _band_rows(page, band: str, ds: str):
            }""", ds)
 
 
-def read(day: dt.date, offices: Iterable[str]) -> Dict[str, Dict]:
+def _read_band(page, tok: str, day: dt.date, ds: str, office: str, band: str):
+    """(n, rows) of one band, read only while the page shows `office`.
+
+    A 0 is only a 0 if the page was THIS office's calendar before and after
+    the read -- otherwise another run on the same login moved the office,
+    and the numbers belong to somebody else (or to nobody)."""
+    from automations.sms_thread_dump import run as dump
+    seen = ""
+    for _attempt in range(OFFICE_TRIES):
+        dump._goto_week_containing(page, tok, day)
+        seen = _page_office(page)
+        if seen == office:
+            n = _band_count(page, band, ds)
+            rows = _band_rows(page, band, ds) if n else []
+            seen = _page_office(page)
+            if seen == office:
+                return n, rows
+        _switch_office(page, tok, office)
+    raise RuntimeError(
+        f"calendar kept showing office {seen or '?'}, "
+        f"not {office} (another AppStream run switching "
+        f"offices?)")
+
+
+def read(day: dt.date, offices: Iterable[str], *,
+         starts: bool = False) -> Dict[str, Dict]:
     """{office: {'first': {time: n}, 'second': {...}, 'totals': {...},
     'problems': [str]}} -- or {office: {'error': str}} for a calendar that
     couldn't be read. One AppStream session for all of them; each funnel is
@@ -101,7 +129,10 @@ def read(day: dt.date, offices: Iterable[str]) -> Dict[str, Dict]:
     Totals come off the band header ("Applicants: N"), which AppStream counts
     itself; the per-slot split comes off the table. If the table showed fewer
     rows than the header, the gap lands as a 'no time' line rather than
-    silently shrinking the total."""
+    silently shrinking the total.
+
+    starts=True also reads the day's First Day of Training band into
+    'starts': [(time, name)], or None when it could not be read cleanly."""
     from automations.shared.tableau_patchright import appstream_direct_session
     from automations.sms_thread_dump import run as dump
 
@@ -118,25 +149,7 @@ def read(day: dt.date, offices: Iterable[str]) -> Dict[str, Dict]:
             try:
                 _switch_office(page, tok, office)
                 for key, band in BANDS:
-                    # A 0 is only a 0 if the page was THIS office's calendar
-                    # before and after the read -- otherwise another run on
-                    # the same login moved the office, and the numbers
-                    # belong to somebody else (or to nobody).
-                    for attempt in range(OFFICE_TRIES):
-                        dump._goto_week_containing(page, tok, day)
-                        seen = _page_office(page)
-                        if seen == office:
-                            n = _band_count(page, band, ds)
-                            rows = _band_rows(page, band, ds) if n else []
-                            seen = _page_office(page)
-                            if seen == office:
-                                break
-                        _switch_office(page, tok, office)
-                    else:
-                        raise RuntimeError(
-                            f"calendar kept showing office {seen or '?'}, "
-                            f"not {office} (another AppStream run switching "
-                            f"offices?)")
+                    n, rows = _read_band(page, tok, day, ds, office, band)
                     if not n:
                         continue
                     totals[key] += n
@@ -153,7 +166,45 @@ def read(day: dt.date, offices: Iterable[str]) -> Dict[str, Dict]:
             out[office] = {"first": dict(slots["first"]),
                            "second": dict(slots["second"]),
                            "totals": totals, "problems": problems}
+            if starts:
+                try:
+                    got = _starts(page, tok, day, ds, office)
+                    why = "table did not match its header"
+                except Exception as exc:  # noqa: BLE001 -- the column drops, the rounds still go
+                    got, why = None, type(exc).__name__
+                out[office]["starts"] = got
+                if got is None:
+                    problems.append(f"{office} {STARTS_BAND}: {why}")
     return out
+
+
+def _looks_like_name(s: str) -> bool:
+    return bool(re.search(r"[A-Za-z]", s or "")) and not re.search(r"\d", s or "")
+
+
+def _starts(page, tok: str, day: dt.date, ds: str, office: str):
+    """The day's new starts, [(time, name)], off the First Day of Training
+    band -- the same band-and-table mechanics as the interview rounds.
+
+    None, never [], when the table did not match its own header: the picture
+    then DROPS the New Starts column instead of printing "None" over people
+    who are on the calendar (an empty list is a proven zero, nothing less)."""
+    n, rows = _read_band(page, tok, day, ds, office, STARTS_BAND)
+    if not n:
+        return []
+    got = [(r["time"] if _clock(r["time"]) else "", r["name"])
+           for r in rows if _looks_like_name(r["name"])]
+    return got if len(got) == n else None
+
+
+def read_calendar(day: dt.date, office: str) -> Dict:
+    """One funnel's whole day for its calendar picture: both rounds by time
+    slot plus the new starts. Raises when the calendar could not be read --
+    the caller reports it and retries on its next tick."""
+    got = read(day, [office], starts=True).get(office) or {"error": "not read"}
+    if got.get("error"):
+        raise RuntimeError(got["error"])
+    return got
 
 
 def _sort_key(t: str):
@@ -209,57 +260,11 @@ def format_funnel(day: dt.date, label: str, office: str, data: Dict) -> str:
     return "\n".join(parts)
 
 
-def screenshot(day: dt.date, office: str, out_png) -> Dict:
-    """Picture of one office's Weekly Calendar for `day`, with that day's 1st
-    and 2nd round bands BOTH open (Raf 2026-11-13: "a 2nd post that grabs the
-    LinkedIn screenshot of what's booked for the next day" -- office 24226,
-    'Linkedin Test', per Megan). READ-ONLY on AppStream.
-
-    Returns {'first': n, 'second': n} off the band headers so the caption can
-    say the counts even when the picture is long. A day with nothing booked
-    still gets a picture: an empty calendar IS the answer."""
-    from pathlib import Path
-    from automations.shared.tableau_patchright import appstream_direct_session
-    from automations.sms_thread_dump import run as dump
-
-    ds = day.strftime("%m-%d-%Y")
-    out_png = Path(out_png)
-    out_png.parent.mkdir(parents=True, exist_ok=True)
-    counts = {}
-    with appstream_direct_session(verbose=False) as page:
-        tok = dump._rqst(page)
-        if not tok:
-            raise RuntimeError("no rqst token on the AppStream console page")
-        page.goto("https://www.applicantstream.com/index.cfm?p=104"
-                  f"&rqst={tok}&newOfficeId={office}")
-        page.wait_for_load_state("networkidle")
-        time.sleep(1.0)
-        dump._goto_week_containing(page, tok, day)
-        for key, band in BANDS:
-            counts[key] = _band_count(page, band, ds)
-            if counts[key]:
-                page.get_by_text(f"{band} Date: {ds}.", exact=False).first.click()
-                time.sleep(1.0)
-        # Hide every OTHER day's rows: one day's open band would otherwise sit
-        # in a picture of the whole week. Rows are matched by the date in
-        # cell 0, the same way _band_rows reads them.
-        page.evaluate(
-            r"""(dstr) => {
-                 document.querySelectorAll('tr').forEach(tr => {
-                   const tds = [...tr.querySelectorAll('td')];
-                   if (tds.length < 7) return;
-                   const c0 = (tds[0].innerText || '').trim();
-                   if (/^\d\d-\d\d-\d{4}$/.test(c0) && c0 !== dstr)
-                     tr.style.display = 'none';
-                 });
-               }""", ds)
-        time.sleep(0.5)
-        page.screenshot(path=str(out_png), full_page=True)
-    return counts
-
-
-def screenshot_caption(day: dt.date, counts: Dict, office: str = "24226",
-                       label: str = "LinkedIn") -> str:
+def calendar_caption(day: dt.date, counts: Dict, office: str = "24226",
+                     label: str = "LinkedIn") -> str:
+    """Text under a calendar picture: a picture is not searchable and does
+    not open on a watch, so the two totals stay in words (2nd rounds first,
+    Raf 2026-11-18)."""
     return (f"*{label} ({office}) calendar for {day:%a} "
             f"{day.month}/{day.day}*\n2nd rounds: *{counts.get('second', 0)}*"
             f"   \u00b7   1st rounds: *{counts.get('first', 0)}*")

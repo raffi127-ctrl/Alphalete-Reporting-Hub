@@ -540,8 +540,14 @@ def booked_office(office: "roster.FocusOffice", today: dt.date,
         slug = "linkedin" if key.endswith("|linkedin") else f"calendar-{oid}"
         png = OUTPUT_DIR / f"daily-focus-{office.key}-{slug}-{iso}.png"
         try:
-            counts = schedule.screenshot(day, oid, png)
-            caption = schedule.screenshot_caption(day, counts, oid, label)
+            # DRAWN, not a screenshot of AppStream's Weekly Calendar (Megan,
+            # 2026-12-08: "really hard to read ... I like the schedule that
+            # we send out via text more"). See calendar_png.
+            from automations.daily_focus_post import calendar_png as CP
+            got = schedule.read_calendar(day, oid)
+            CP.draw(day, label, got, png, as_of=posted_at)
+            caption = schedule.calendar_caption(day, got.get("totals") or {},
+                                                oid, label)
             smp.post_reply_with_image(
                 png, comment=caption, today=today, dry_run=dry_run,
                 channel_id=office.channel_id, thread_ts=ts,

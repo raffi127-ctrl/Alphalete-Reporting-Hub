@@ -107,8 +107,9 @@ class BookedReplies(unittest.TestCase):
              mock.patch.object(R, "_save_state", self.state.update),
              mock.patch.object(R, "_booked_thread",
                                return_value=("DU.1", "Daily Update thread DU.1")),
-             mock.patch.object(S, "screenshot",
-                               return_value={"first": 1, "second": 0})]
+             mock.patch.object(S, "read_calendar",
+                               return_value={"first": {}, "second": {}, "starts": [], "totals": {"first": 1, "second": 0}}),
+             mock.patch("automations.daily_focus_post.calendar_png.draw")]
         for x in p:
             x.start()
             self.addCleanup(x.stop)
@@ -226,7 +227,8 @@ class CalendarPictures(unittest.TestCase):
                                return_value=("DU.1", "Daily Update thread DU.1")),
              mock.patch.object(R, "_booked_png", return_value="x.png"),
              mock.patch.object(S, "read", return_value=_ok(
-                 *[o for o, _ in roster.RAF.booked_funnels]))]
+                 *[o for o, _ in roster.RAF.booked_funnels])),
+             mock.patch("automations.daily_focus_post.calendar_png.draw")]
         for x in p:
             x.start()
             self.addCleanup(x.stop)
@@ -244,8 +246,8 @@ class CalendarPictures(unittest.TestCase):
                          ["raf|linkedin"])
 
     def test_linkedin_then_ai_in_the_thread(self):
-        with mock.patch.object(S, "screenshot",
-                               return_value={"first": 27, "second": 23}),                 mock.patch.object(R.smp, "post_reply_with_image") as img:
+        with mock.patch.object(S, "read_calendar",
+                               return_value={"first": {}, "second": {}, "starts": [], "totals": {"first": 27, "second": 23}}),                 mock.patch.object(R.smp, "post_reply_with_image") as img:
             out = R.booked_office(self.office, FRI, "DF.1", dry_run=False)
         cal = self._cal(img)
         self.assertEqual(len(cal), 2)
@@ -256,16 +258,16 @@ class CalendarPictures(unittest.TestCase):
         self.assertIn("raf|calendar|24065", self.state)
 
     def test_ai_picture_failing_retries_alone(self):
-        def shot(day, oid, png):
+        def shot(day, oid):
             if oid == "24065":
                 raise RuntimeError("calendar")
-            return {"first": 1, "second": 1}
-        with mock.patch.object(S, "screenshot", side_effect=shot),                 mock.patch.object(R.smp, "post_reply_with_image"):
+            return {"first": {}, "second": {}, "starts": [], "totals": {"first": 1, "second": 1}}
+        with mock.patch.object(S, "read_calendar", side_effect=shot),                 mock.patch.object(R.smp, "post_reply_with_image"):
             out = R.booked_office(self.office, FRI, "DF.1", dry_run=False)
         self.assertIn("AI picture (24065)", out["error"])
         self.assertNotIn("raf|calendar|24065", self.state)
-        with mock.patch.object(S, "screenshot",
-                               return_value={"first": 1, "second": 1}) as sh,                 mock.patch.object(R.smp, "post_reply_with_image") as img:
+        with mock.patch.object(S, "read_calendar",
+                               return_value={"first": {}, "second": {}, "starts": [], "totals": {"first": 1, "second": 1}}) as sh,                 mock.patch.object(R.smp, "post_reply_with_image") as img:
             R.booked_office(self.office, FRI, "DF.1", dry_run=False)
         self.assertEqual([c.args[1] for c in sh.call_args_list], ["24065"])
         self.assertEqual(len(self._cal(img)), 1)
@@ -355,7 +357,7 @@ class BookedThread(unittest.TestCase):
 
 class LinkedInCaption(unittest.TestCase):
     def test_caption(self):
-        c = S.screenshot_caption(dt.date(2026, 11, 16), {"first": 3, "second": 2})
+        c = S.calendar_caption(dt.date(2026, 11, 16), {"first": 3, "second": 2})
         self.assertIn("Mon 11/16", c)
         self.assertIn("24226", c)
         self.assertLess(c.index("2nd rounds: *2*"), c.index("1st rounds: *3*"))
@@ -389,7 +391,7 @@ class BookedPictureTests(unittest.TestCase):
         import inspect
         from automations.daily_focus_post import run as R
         body = inspect.getsource(R.booked_office)
-        # just the shared-picture block: the LinkedIn calendar screenshot
+        # just the shared-picture block: the LinkedIn calendar picture
         # below it posts its own image and is not what this counts.
         block = body.split("if shared:", 1)[1].split("for oid, label, key in shots_owed:", 1)[0]
         self.assertEqual(block.count("post_reply_with_image"), 1)
