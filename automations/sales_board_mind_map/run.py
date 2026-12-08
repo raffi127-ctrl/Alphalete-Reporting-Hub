@@ -1,4 +1,4 @@
-"""Alphalete sales board mind map — daily 6:00am PNG to #alphalete-lvl1-chat.
+"""Alphalete sales board mind map — daily 6:00am thread in #alphalete-lvl1-chat.
 
 Raf's Loom (2026-09-20, l10-alphalete "MIND MAP"): *"Can we do a mind map just
 based off of the sales board and have it posted every day? Especially with new
@@ -45,8 +45,11 @@ Everything is found by LABEL — row-1 titles for the per-rep columns, the
 roster block through `board.find_layout` — because this board gains and loses
 columns every week. [[feedback_no_hardcoded_columns]]
 
+THE POST (Raf 2026-12-08): the channel message is the title alone; the thread
+holds the tag line, one picture per team, then the Whole office card.
+
   python -m automations.sales_board_mind_map.run --dry-run   # build + render
-  python -m automations.sales_board_mind_map.run --dm Megan  # DM the PNG
+  python -m automations.sales_board_mind_map.run --dm "Raf;Maud"  # preview
   python -m automations.sales_board_mind_map.run             # post for real
 """
 from __future__ import annotations
@@ -78,6 +81,22 @@ OUT_DIR = Path("output/sales_board_mind_map")
 # Row-1 titles of the per-rep columns. Folded the way BD folds titles.
 COL_TRAINER, COL_WEEK = "trainer", "field status"
 COL_TEAM, COL_LEVEL = "team", "leadership status"
+# Optional: the map still draws without it, the box just loses its split.
+COL_CAMPAIGN = "campaign"
+
+# The board's Campaign cell, folded to the two names the office uses. Order is
+# the order the box lists them in. Charter IS Spectrum.
+CAMPAIGNS = ("AT&T", "Spectrum")
+
+
+def campaign_of(rep: "Rep") -> str:
+    """'ATT' / 'AT&T' -> 'AT&T', 'Spectrum' / 'Charter' -> 'Spectrum', else ''."""
+    c = re.sub(r"[^a-z]", "", str(getattr(rep, "campaign", "") or "").lower())
+    if c.startswith("att"):
+        return "AT&T"
+    if c.startswith("spectrum") or c.startswith("charter"):
+        return "Spectrum"
+    return ""
 
 # The office itself, as the Trainer cell spells it. A rep trained by one of
 # these is a branch root, not somebody's child.
@@ -96,10 +115,18 @@ ALIASES: Dict[str, str] = {
     # Trainer cell and "AL" in the New Starts block; Megan calls him Al Kennel.
     "al": "Algemar Kennel",
     "al kennel": "Algemar Kennel",
-    # Hashiras' leader. He has no row on the board — the Trainer cells only
-    # ever say "Bas"/"BAS" — so this is also what the map DISPLAYS for him
-    # (Megan 2026-09-20, who supplied the spelling).
+    # Hashiras' leader. He has a row of his own now ("Basil Elhassan",
+    # Mastermind) and the Trainer cells write him three ways — "Bas",
+    # "Bas Elhassan", "Bas El Hassan". All of them are HIM: on WE 12.13 the
+    # last two shared no token with his row, so the map drew Bas three times
+    # (a roof head, a "Team leader" card and his own Mastermind card) — Raf,
+    # 12/8: "its got bas as 2 different reps on here"; Megan: "bas is just the
+    # leader of all of the team so he shouldn't also be on a card as a 1st gen
+    # under it". One name means he goes on the roof and nowhere else.
     "bas": "Basil Elhassan",
+    "bas elhassan": "Basil Elhassan",
+    "bas el hassan": "Basil Elhassan",
+    "basil el hassan": "Basil Elhassan",
     # Brenden Mendez's Trainer cell says "Justin Avilla"; his row is "Justin
     # Carlos Avila". Both on Se7en Sins (WE 10.25) — without this he came back
     # as a phantom team head of one.
@@ -180,8 +207,10 @@ class Rep:
     """One node of the map."""
 
     def __init__(self, name, week, team, level, trainer, *, new_start=False,
-                 offboard=False, apps=0.0, internet=0.0, terminated=False):
+                 offboard=False, apps=0.0, internet=0.0, terminated=False,
+                 campaign=""):
         self.name, self.week, self.team = name, week, team
+        self.campaign = campaign            # the board's Campaign cell, as typed
         self.level, self.trainer = level, trainer
         # This week's RUNNING WEEK TOTALS for them, for the per-team averages
         # Raf asked for (2026-09-21 Loom).
@@ -333,6 +362,7 @@ def read_board(today: dt.date, *, tab: Optional[str] = None, logfn=print):
     titles = _titles(grid)
     c_train, c_week = _need(titles, COL_TRAINER), _need(titles, COL_WEEK)
     c_team, c_level = _need(titles, COL_TEAM), _need(titles, COL_LEVEL)
+    c_camp = titles.get(COL_CAMPAIGN, 0)
 
     prod = running_week_cols(grid)
     classroom = classroom_trainers(grid)
@@ -378,7 +408,9 @@ def read_board(today: dt.date, *, tab: Optional[str] = None, logfn=print):
                         trainer=trainer or classroom.get(_base(raw), ""),
                         apps=_num(BD._cell(grid, r, prod.get("APPS", 0))),
                         internet=_num(BD._cell(grid, r, prod.get("INT", 0))),
-                        terminated=terminated))
+                        terminated=terminated,
+                        campaign=str(BD._cell(grid, r, c_camp) or "").strip()
+                        if c_camp else ""))
         rows.append(r)
 
     # THIS WEEK'S NEW STARTS, off the board's own New Starts/Classroom block:
@@ -602,9 +634,32 @@ def match_name(raw: str, keys, originals=None) -> Optional[str]:
     return hits[0] if len(hits) == 1 else None
 
 
+def _typo_match(raw: str, keys) -> Optional[str]:
+    """The one key a Trainer cell means when its SURNAME has a slip in it.
+
+    WE 12.13: "Willie Henderons" and "Ian Rodirguez" in a few Trainer cells
+    matched nobody, so each became an off-board head that took the team's roof
+    — and the real Willie Henderson / Ian Rodriguez were drawn as a card UNDER
+    their own team, the very thing Megan ruled out for Bas on 12/8 ("he
+    shouldn't also be on a card as a 1st gen under it"). Narrow on purpose:
+    the FIRST name must be identical, the rest at least 80% alike, and only
+    one person on the board may qualify — anything looser could hand
+    somebody's team to the wrong person."""
+    import difflib
+    words = _base(raw).split()
+    if len(words) < 2:
+        return None
+    first, rest = words[0], " ".join(words[1:])
+    hits = [k for k in keys
+            if len(k.split()) >= 2 and k.split()[0] == first
+            and difflib.SequenceMatcher(
+                None, rest, " ".join(k.split()[1:])).ratio() >= 0.8]
+    return hits[0] if len(hits) == 1 else None
+
+
 def _resolve(raw: str, by_name: Dict[str, Rep]) -> Optional[Rep]:
-    key = match_name(raw, by_name,
-                     {k: r.name for k, r in by_name.items()})
+    key = (match_name(raw, by_name, {k: r.name for k, r in by_name.items()})
+           or _typo_match(raw, by_name))
     return by_name[key] if key else None
 
 
@@ -808,7 +863,8 @@ def group_by_team(roots: List[Rep]):
 
 
 def plan_teams(roots: List[Rep], reps: List[Rep]):
-    """[(team, branches, lead Rep or None, lead name, 1st gens, members)].
+    """[(team, branches, lead Rep or None, lead name, 1st gens, members,
+    1st-gen Reps)] — the last is who the box's "1st gen leaders" counts.
 
     THE TEAM LEADER IS DRAWN ONCE — on the roof. Their head node comes out of
     the map and their first gens become the branches on the team's rail, so
@@ -837,13 +893,15 @@ def plan_teams(roots: List[Rep], reps: List[Rep]):
         else:
             # No main leader (Alphaletes): count the separate lines it runs on.
             lead, lead_name = None, ""
+            first_gens = list(branches)
             first = sum(1 for b in branches if not b.terminated)
         # Highest rank on the left, entry levels and week ones toward the end
         # (Raf 2026-09-23).
         branches.sort(key=_place)
         # members keeps the struck-through: the team box counts them as
         # "Terminated this week", and every other number skips them.
-        out.append((team, branches, lead, lead_name, first, members))
+        out.append((team, branches, lead, lead_name, first, members,
+                    first_gens))
     return out
 
 
@@ -914,8 +972,8 @@ def _branch(rep: Rep, palette) -> str:
             % (_node(rep, palette), cols, _kids(rep, palette)))
 
 
-def team_stats(members: List[Rep], terminated: Optional[int] = None
-               ) -> Dict[str, object]:
+def team_stats(members: List[Rep], terminated: Optional[int] = None,
+               first_gens: Optional[List[Rep]] = None) -> Dict[str, object]:
     """The numbers Raf reads off a team (2026-09-21 Loom, his own words).
 
     His vocabulary, not the board's: he never says "in training", so a week one
@@ -938,7 +996,7 @@ def team_stats(members: List[Rep], terminated: Optional[int] = None
     active = leaders + entry               # week 2 and up
     apps = sum(r.apps for r in people)
     internet = sum(r.internet for r in people)
-    return {
+    out = {
         "total": len(people), "active": len(active), "leaders": len(leaders),
         "entry": len(entry), "week1": len(week1), "terminated": terminated,
         "apps": apps, "internet": internet,
@@ -947,6 +1005,23 @@ def team_stats(members: List[Rep], terminated: Optional[int] = None
         "apps_per_leader": _avg(apps, len(leaders)),
         "apps_per_active": _avg(apps, len(active)),
     }
+    # 1ST GEN LEADERS (Raf 2026-12-08: "on the box of where people are at
+    # leadership wise, how many 1st gen leaders"): the people the team leader
+    # trained THEMSELVES who are Lvl 1 or up. A team box only — the office box
+    # has no one leader to count from.
+    if first_gens is not None:
+        firsts = [r for r in first_gens if not (r.offboard or r.terminated)
+                  and r.level in LEADER_LEVELS]
+        out["first_leaders"] = len(firsts)
+        # Split by campaign wherever the team works more than one — Raf asked
+        # for it on Bas's (Hashiras, AT&T + Spectrum). Derived from the board,
+        # never a name: a team that is all AT&T would just repeat the total.
+        on = {campaign_of(r) for r in people} & set(CAMPAIGNS)
+        if len(on) > 1:
+            out["first_leaders_by_campaign"] = [
+                (c, sum(1 for r in firsts if campaign_of(r) == c))
+                for c in CAMPAIGNS if c in on]
+    return out
 
 
 def _avg(total: float, n: int) -> str:
@@ -958,8 +1033,8 @@ def _avg(total: float, n: int) -> str:
 # averages. Order here IS the order on the card.
 STAT_BANDS = (
     ("count", (("Total", "total"), ("Total active", "active"),
-               ("Leaders", "leaders"), ("Entry Lvl", "entry"),
-               ("WK1 New Starts", "week1"))),
+               ("Leaders", "leaders"), ("1st gen leaders", "first_leaders"),
+               ("Entry Lvl", "entry"), ("WK1 New Starts", "week1"))),
     ("term", (("Terminated this week", "terminated"),)),
     ("int", (("New internet / leader", "int_per_leader"),
              ("New internet / entry+leaders", "int_per_active"))),
@@ -968,30 +1043,46 @@ STAT_BANDS = (
 )
 
 
-def _stat_dl(members: List[Rep], terminated: Optional[int] = None) -> str:
-    st = team_stats(members, terminated)
+def _stat_dl(members: List[Rep], terminated: Optional[int] = None,
+             first_gens: Optional[List[Rep]] = None) -> str:
+    st = team_stats(members, terminated, first_gens)
     out = []
     for band, rows in STAT_BANDS:
         for label, key in rows:
+            if key not in st:
+                continue                   # the office box: no 1st gen row
             out.append('<dt class="b-%s">%s</dt><dd class="b-%s">%s</dd>'
                        % (band, label, band, st[key]))
+            if key == "first_leaders":
+                for camp, n in st.get("first_leaders_by_campaign", ()):
+                    out.append('<dt class="b-%s sub">on %s</dt>'
+                               '<dd class="b-%s sub">%s</dd>'
+                               % (band, html.escape(camp), band, n))
     return "<dl>%s</dl>" % "".join(out)
 
 
 def render_html(week: str, reps: List[Rep], groups, palette,
-                *, only_team: Optional[str] = None,
+                *, only_team: Optional[str] = None, office: bool = False,
                 corrected: bool = False) -> str:
     """`groups` comes from plan_teams — one section per MAIN TEAM, biggest
     first, with the team's leader already lifted onto the roof.
 
     `only_team` renders ONE team on its own page, for the per-team shots that
     go in the thread (Raf 2026-09-21: "inside the thread, it's just per team").
+    `office` renders the closing card of the thread: the header, the colour
+    key and the Whole office box, no teams. Since 2026-12-08 the channel post
+    is the title alone and every picture is in the thread (Raf: "make this
+    post a thread, so same title it currently has but the picture in the
+    thread" / "its too much to look at with all the teams in one"), so this
+    card is where the key and the office numbers live now.
     """
     css = (Path(__file__).parent / "style.css").read_text()
-    shown = [g for g in groups if only_team is None or g[0] == only_team]
+    shown = ([] if office else
+             [g for g in groups if only_team is None or g[0] == only_team])
 
     sections = []
-    for team, branches_in, lead, lead_name, first_gens, members in shown:
+    for (team, branches_in, lead, lead_name, first_gens, members,
+         first_reps) in shown:
         headline = ('<span class="root-node">%s<span class="count">%d/%d</span>'
                     '%s</span>'
                     % (html.escape(team), first_gens,
@@ -1006,7 +1097,7 @@ def render_html(week: str, reps: List[Rep], groups, palette,
         side = ('<aside class="team-side"><div class="office-box">'
                 '<div class="title">%s</div>%s</div></aside>'
                 % (html.escape(team),
-                   _stat_dl(members)))
+                   _stat_dl(members, first_gens=first_reps)))
 
         sections.append(
             '<section><div class="team">%s<div class="root-stem"></div></div>'
@@ -1045,7 +1136,8 @@ def render_html(week: str, reps: List[Rep], groups, palette,
 
     # A THREAD SHOT IS JUST THE TEAM (Raf, via Megan 2026-09-21): the same row
     # as on the big map — roof, branches, that team's box — with no title,
-    # eyebrow or legend, because the parent post above it already carries them.
+    # eyebrow or legend. A CORRECTED run still says so on every shot, so a
+    # forwarded screenshot carries it (Megan 2026-09-24).
     header = ""
     if only_team is None:
         header = ("""<header>
@@ -1054,6 +1146,8 @@ def render_html(week: str, reps: List[Rep], groups, palette,
   <p class="key">teams by trainer · bubble numbers are 1st gens / whole team</p>
   <div class="legend">%s</div>
 </header>""" % (html.escape(week), "".join(chips)))
+    elif corrected:
+        header = '<p class="corrected">CORRECTED</p>'
 
     return """<meta charset="utf-8">
 <title>Alphalete Sales Board Mind Map</title>
@@ -1063,56 +1157,12 @@ def render_html(week: str, reps: List[Rep], groups, palette,
 <main class="%s">
 %s
 %s
-</main>""" % (css, header, "solo" if only_team else "", "".join(sections),
-              totals)
+</main>""" % (css, header,
+              "solo" if only_team else ("office" if office else ""),
+              "".join(sections), totals)
 
 
 # -------------------------------------------------------------------- post
-def _parent_ts(client, resp, channel: str, *, wait_s: float = 30.0,
-               logfn=print) -> Optional[str]:
-    """The ts of the channel message an upload created, so the thread can hang
-    off it.
-
-    The 2026-09-21 7am run posted the map and then NO thread, because this used
-    to read `resp["file"]["shares"]` straight off the upload response — wrong
-    twice over: files_upload_v2 answers with `files` (a list), and it answers
-    when the UPLOAD finishes, before Slack has shared the file into the
-    channel, so there is no share (and no ts) in it yet. It now asks Slack for
-    the file until the share appears, then falls back to the channel history.
-    """
-    from automations.shared import slack_metrics_post as smp
-    file_id = smp._uploaded_file_id(resp)
-
-    def from_shares(file_obj) -> Optional[str]:
-        shares = (file_obj or {}).get("shares") or {}
-        for scope in ("public", "private"):
-            entries = (shares.get(scope) or {}).get(channel) or []
-            if entries and entries[0].get("ts"):
-                return entries[0]["ts"]
-        return None
-
-    files = resp.get("files") or [resp.get("file") or {}]
-    ts = from_shares(files[0] if files else {})
-    deadline = time.monotonic() + wait_s
-    while not ts and file_id and time.monotonic() < deadline:
-        time.sleep(1.5)
-        try:
-            ts = from_shares(client.files_info(file=file_id).get("file"))
-        except Exception as exc:  # noqa: BLE001 — try the history instead
-            logfn("  files.info failed (%s) — checking the channel instead" % exc)
-            break
-    if not ts and file_id:
-        try:
-            hist = client.conversations_history(channel=channel, limit=15)
-            for msg in hist.get("messages") or []:
-                if any(f.get("id") == file_id for f in msg.get("files") or []):
-                    ts = msg.get("ts")
-                    break
-        except Exception as exc:  # noqa: BLE001
-            logfn("  channel history read failed: %s" % exc)
-    return ts
-
-
 def leader_tags(*, client=None, team_leads=(), tab: Optional[str] = None,
                 logfn=print) -> str:
     """Every non-terminated leader on the board, as a mention line.
@@ -1147,72 +1197,98 @@ def leader_tags(*, client=None, team_leads=(), tab: Optional[str] = None,
         return ""
 
 
-def post(png: Path, week: str, *, team_pngs=(), team_leads=(),
-         tab: Optional[str] = None, dm: Optional[str] = None,
-         corrected: bool = False, dry_run: bool = False, logfn=print) -> dict:
-    """The whole-office map in the channel, then the thread: the leader tags,
-    then one shot per team (Raf 2026-09-21 — "inside the thread, it's just per
-    team", the way the sales board posts).
-
-    Goes to the level 1 chat plus any channel the central mirror table carries
-    for it (none today). ONE render, N posts."""
-    from automations.shared import slack_metrics_post as smp
+def post_title(today: Optional[dt.date] = None, *, corrected: bool = False) -> str:
+    """'Alphalete Mind Map : 12/8/26' — the whole channel post now."""
     # No %-m / %-d: Windows strftime has neither. [[feedback_cross_platform_reports]]
-    today = dt.date.today()
-    comment = "Alphalete Mind Map : %d/%d/%s" % (today.month, today.day,
-                                                 today.strftime("%y"))
+    today = today or dt.date.today()
+    title = "Alphalete Mind Map : %d/%d/%s" % (today.month, today.day,
+                                               today.strftime("%y"))
     if corrected:
         # Its OWN post and thread, not an edit of the morning's — the room has
         # already read that one, and a silent edit would not tell them the
         # numbers moved (Megan 2026-09-24, after the board had Anthony and
         # Coca terminated by mistake).
-        comment += "  —  *CORRECTED*"
-    if dm:
-        return smp.dm_user_with_file(png, user=dm, comment=comment,
-                                     dry_run=dry_run)
-    targets = [CHANNEL[1]] + list(smp.mirror_channels(CHANNEL[1]))
+        title += "  —  *CORRECTED*"
+    return title
+
+
+def post_thread(client, channel: str, *, title: str, shots, week: str,
+                tags: str = "", logfn=print) -> dict:
+    """The title as the channel message, then INSIDE ITS THREAD: the tag line,
+    one picture per team, and the Whole office card.
+
+    Raf 2026-12-08: *"Can we make this post a thread, so same title it
+    currently has but the picture in the thread"* and *"just do a screenshot
+    per team? Its too much to look at with all the teams in one"*. The big
+    all-teams picture is gone from the channel; the parent is the title alone
+    ([[feedback_clean_parent_posts]]). A text parent also hands back its own
+    ts, so the thread no longer waits on an upload to find what to hang off."""
+    from automations.shared import slack_metrics_post as smp
+    channel = smp._postable_channel(client, channel)
+    parent = client.chat_postMessage(channel=channel, text=title).get("ts")
+    if not parent:
+        logfn("  %s: the title did not post — nothing else sent" % channel)
+        return {"ok": False, "channel": channel, "thread": 0}
+    if tags:
+        try:
+            client.chat_postMessage(channel=channel, thread_ts=parent, text=tags)
+        except Exception as exc:  # noqa: BLE001
+            logfn("  %s: tag line failed (%s)" % (channel, exc))
+    n = post_team_shots(client, channel, parent, shots, week, logfn=logfn)
+    return {"ok": True, "channel": channel, "parent_ts": parent, "thread": n}
+
+
+def _preview_channel(client, who: str) -> str:
+    """Where a --dm preview goes. A channel/DM id (C…/G…/D…) as is; otherwise
+    ';'-separated people, opened as ONE conversation — two or more names give
+    the group DM those people already share with whoever's token this is."""
+    from automations.shared import slack_metrics_post as smp
+    who = who.strip()
+    if who[:1] in ("C", "G", "D") and who.isalnum() and who.upper() == who:
+        return who
+    ids = [smp._resolve_user_id(client, w.strip())
+           for w in who.split(";") if w.strip()]
+    return client.conversations_open(users=",".join(ids))["channel"]["id"]
+
+
+def post(week: str, *, shots=(), team_leads=(), tab: Optional[str] = None,
+         dm: Optional[str] = None, corrected: bool = False,
+         dry_run: bool = False, logfn=print) -> dict:
+    """Title in the level 1 chat (plus any mirror the central table carries
+    for it — none today), everything else in its thread. ONE render, N posts.
+
+    `dm` is a PREVIEW (Raf 2026-12-08: "Can we send the updates here between
+    us before posting on the lvl 1 chat"): the same title and thread, minus the
+    tag line — a preview must never ping thirty leaders."""
+    from automations.shared import slack_metrics_post as smp
+    title = post_title(corrected=corrected)
     if dry_run:
-        return {"dry_run": True, "channels": targets, "comment": comment,
-                "thread": [t for t, _ in team_pngs]}
+        return {"dry_run": True, "dm": dm, "title": title,
+                "thread": [t for t, _ in shots]}
     client = smp._client()
+    if dm:
+        res = post_thread(client, _preview_channel(client, dm), title=title,
+                          shots=shots, week=week, logfn=logfn)
+        return {"preview": res}
     tags = leader_tags(client=client, team_leads=team_leads, tab=tab,
                        logfn=logfn)
     out = {}
-    for ch in targets:
+    for ch in [CHANNEL[1]] + list(smp.mirror_channels(CHANNEL[1])):
         try:
-            resp = client.files_upload_v2(
-                channel=ch, file=str(png),
-                filename="alphalete-mind-map-%s.png" % (week or "week"),
-                initial_comment=comment)
-            out[ch] = bool(resp.get("ok"))
+            res = post_thread(client, ch, title=title, shots=shots, week=week,
+                              tags=tags, logfn=logfn)
         except Exception as exc:  # noqa: BLE001
             # A mirror that fails must never take the primary post down with
             # it. [[project_lvl1_chat_mirror]]
-            out[ch] = False
             logfn("  post to %s FAILED: %s" % (ch, exc))
             if ch == CHANNEL[1]:
                 raise
+            out[ch] = False
             continue
-
-        parent = _parent_ts(client, resp, ch, logfn=logfn)
-        if not parent:
-            # The map is up but the thread is not — that is a FAILED run, not
-            # a green one: half the post Raf asked for is missing.
-            # [[feedback_green_means_delivered]]
-            logfn("  %s: could not find the map's message — the tag line and "
-                  "per-team shots were NOT posted" % ch)
-            out["%s_thread" % ch] = 0
-            continue
-        out["%s_parent_ts" % ch] = parent
-        if tags:
-            try:
-                client.chat_postMessage(channel=ch, thread_ts=parent, text=tags)
-            except Exception as exc:  # noqa: BLE001
-                logfn("  %s: tag line failed (%s)" % (ch, exc))
-        out["%s_thread" % ch] = post_team_shots(
-            client, ch, parent, team_pngs, week, logfn=logfn)
+        out[ch] = res["ok"]
+        out["%s_parent_ts" % ch] = res.get("parent_ts")
+        out["%s_thread" % ch] = res["thread"]
     return out
-
 
 def post_team_shots(client, channel: str, parent: str, team_pngs, week: str,
                     *, logfn=print) -> int:
@@ -1247,14 +1323,15 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true",
                     help="build + render only, post nothing")
     ap.add_argument("--dm", metavar="WHO",
-                    help="DM the PNG to one person instead of the channels")
+                    help="PREVIEW: post the title + thread (no tag line) to "
+                         "this DM instead of the channel. ';'-separated names "
+                         "make one group DM; a C/G/D id is used as is. Posts "
+                         "as whoever's token runs it")
     ap.add_argument("--tab", help="read a specific 'Sales Board WE m.d' tab")
     ap.add_argument("--corrected", action="store_true",
                     help="post a fresh map headed CORRECTED, with its own "
                          "thread — for a day the sales board was wrong when "
                          "the morning's map ran")
-    ap.add_argument("--no-thread", action="store_true",
-                    help="skip the per-team shots and post only the map")
     ap.add_argument("--tag-onto", metavar="TS",
                     help="tag ONLY the --names people under an existing post "
                          "in the level 1 chat — for leaders a day's tag line "
@@ -1332,52 +1409,50 @@ def main(argv=None) -> int:
     # 'Sales Board WE 9.20' -> '9.20'. The tab's own "WE" is the week label
     # everywhere else, but the header already says "Week ending".
     week = title.replace("Sales Board ", "").replace("WE ", "").strip()
+    print("  %d people, %d teams (%s)"
+          % (sum(1 for r in reps if not r.offboard), len(groups),
+             ", ".join("%s %d%s" % (g[0], len(g[5]),
+                                    " led by %s" % g[3] if g[3] else "")
+                       for g in groups)))
 
     from automations.team_tree.run import render_png   # one screenshotter
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    html_path, png_path = OUT_DIR / "mind_map.html", OUT_DIR / "mind_map.png"
-    html_path.write_text(
-        render_html(week, reps, groups, palette, corrected=args.corrected),
-        encoding="utf-8")
-    # Taller window than the B2B map: five team sections stack vertically and
-    # anything below the viewport is cut off, not scrolled. The trim inside
-    # render_png takes the unused apron back off.
-    render_png(html_path, png_path, window=(2400, 4200))
-    print("  %d people, %d teams (%s) — rendered %s (%d bytes)"
-          % (sum(1 for r in reps if not r.offboard), len(groups),
-             ", ".join("%s %d%s" % (t, len(members),
-                                    " led by %s" % name if name else "")
-                       for t, _b, _l, name, _f, members in groups),
-             png_path, png_path.stat().st_size))
-
-    # One page per team for the thread. Its own window: a single team is a
-    # fraction of the office and the office-sized apron would swallow it.
-    team_pngs = []
-    # Clear last run's shots first: a team that has since been renamed or
+    # Clear last run's pictures first: a team that has since been renamed or
     # emptied would otherwise leave its old PNG on disk, one directory listing
-    # away from being posted as if it were today's.
-    for stale in OUT_DIR.glob("team-*.*"):
+    # away from being posted as if it were today's. (mind_map.* is the old
+    # all-teams picture, no longer made — Raf 2026-12-08.)
+    for stale in [*OUT_DIR.glob("team-*.*"), *OUT_DIR.glob("mind_map.*"),
+                  *OUT_DIR.glob("whole-office.*")]:
         stale.unlink()
-    if not args.no_thread:
-        for team, _b, _l, _n, _f, _m in groups:
-            t_html = OUT_DIR / ("team-%s.html" % _slug(team))
-            t_png = OUT_DIR / ("team-%s.png" % _slug(team))
-            t_html.write_text(
-                render_html(week, reps, groups, palette,
-                            only_team=team), encoding="utf-8")
-            began = time.time()
-            render_png(t_html, t_png, window=(2400, 2000))
-            print("  %s shot rendered in %.1fs" % (team, time.time() - began))
-            team_pngs.append((team, t_png))
-        print("  %d per-team shot(s) for the thread" % len(team_pngs))
+
+    # THE THREAD: one picture per team (Raf 2026-12-08: "just do a screenshot
+    # per team? Its too much to look at with all the teams in one"), then the
+    # Whole office card, which carries the colour key and the office box the
+    # big picture used to. Each its own window: a single team is a fraction of
+    # the office, and an office-sized apron would swallow it.
+    shots = []
+    pages = [(team, "team-%s" % _slug(team),
+              dict(only_team=team), (2400, 2000)) for team, *_ in groups]
+    pages.append(("Whole office", "whole-office", dict(office=True),
+                  (1400, 1400)))
+    for label, stem, mode, window in pages:
+        page_html, page_png = OUT_DIR / (stem + ".html"), OUT_DIR / (stem + ".png")
+        page_html.write_text(
+            render_html(week, reps, groups, palette, corrected=args.corrected,
+                        **mode), encoding="utf-8")
+        began = time.time()
+        render_png(page_html, page_png, window=window)
+        print("  %s rendered in %.1fs" % (label, time.time() - began))
+        shots.append((label, page_png))
+    print("  %d picture(s) for the thread" % len(shots))
 
     if args.dry_run and not args.dm:
         print("  dry-run: not posting")
         return 0
 
     if args.thread_onto:
-        # Backfill: the map is already up (9/21 7:01, whose thread never
-        # posted). Tag line + team shots under IT, nothing new in the channel.
+        # Backfill: the title is already up but its thread is not. Tag line +
+        # pictures under IT, nothing new in the channel.
         from automations.shared import slack_metrics_post as smp
         client = smp._client()
         tags = leader_tags(client=client, tab=title,
@@ -1385,26 +1460,28 @@ def main(argv=None) -> int:
         if tags:
             client.chat_postMessage(channel=CHANNEL[1],
                                     thread_ts=args.thread_onto, text=tags)
-        n = post_team_shots(client, CHANNEL[1], args.thread_onto, team_pngs,
-                            week)
-        print("  thread backfilled under %s: tags=%s, %d/%d team shots"
-              % (args.thread_onto, bool(tags), n, len(team_pngs)))
-        return 0 if n == len(team_pngs) else 1
+        n = post_team_shots(client, CHANNEL[1], args.thread_onto, shots, week)
+        print("  thread backfilled under %s: tags=%s, %d/%d pictures"
+              % (args.thread_onto, bool(tags), n, len(shots)))
+        return 0 if n == len(shots) else 1
 
-    out = post(png_path, week, team_pngs=team_pngs,
-               team_leads=[g[3] for g in groups if g[3]], tab=title,
-               dm=args.dm, corrected=args.corrected, dry_run=args.dry_run)
+    out = post(week, shots=shots, team_leads=[g[3] for g in groups if g[3]],
+               tab=title, dm=args.dm, corrected=args.corrected,
+               dry_run=args.dry_run)
     print("  posted: %s" % out)
-    if args.dm or args.dry_run:
+    if args.dry_run:
         return 0
-    # GREEN ONLY WHEN IT ALL LANDED: the map, and every team shot in its
+    if args.dm:
+        res = out.get("preview") or {}
+        return 0 if res.get("ok") and res.get("thread") == len(shots) else 1
+    # GREEN ONLY WHEN IT ALL LANDED: the title, and every picture in its
     # thread. The 9/21 7am run exited 0 with an empty thread, and the Hub pill
     # said it had delivered. [[feedback_green_means_delivered]]
-    want = len(team_pngs)
+    want = len(shots)
     short = [ch for ch in [CHANNEL[1]]
              if not out.get(ch) or out.get("%s_thread" % ch, 0) < want]
     if short:
-        print("  INCOMPLETE: %s got the map but %s of %d team shots"
+        print("  INCOMPLETE: %s got the title but %s of %d pictures"
               % (", ".join(short),
                  ", ".join(str(out.get("%s_thread" % c, 0)) for c in short),
                  want))

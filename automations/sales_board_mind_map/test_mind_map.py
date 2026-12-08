@@ -226,7 +226,7 @@ class PlanTests(unittest.TestCase):
 
     def test_the_leader_moves_to_the_roof_and_their_1st_gens_become_branches(self):
         reps, roots = self._office()
-        (team, branches, lead, name, first, members), = R.plan_teams(roots, reps)
+        (team, branches, lead, name, first, members, _firsts), = R.plan_teams(roots, reps)
         self.assertEqual((team, name, first), ("Ceaseless", "Willie Henderson", 2))
         self.assertEqual(sorted(b.display for b in branches),
                          ["Chloe Johnson", "Jordan Ruiz"])
@@ -239,13 +239,9 @@ class PlanTests(unittest.TestCase):
         first = R.plan_teams(roots, reps)
         second = R.plan_teams(roots, reps)
         self.assertEqual([(t, len(b), n, f, len(m))
-                          for t, b, _l, n, f, m in first],
+                          for t, b, _l, n, f, m, _x in first],
                          [(t, len(b), n, f, len(m))
-                          for t, b, _l, n, f, m in second])
-
-
-if __name__ == "__main__":
-    unittest.main()
+                          for t, b, _l, n, f, m, _x in second])
 
 
 class WeekTabTests(unittest.TestCase):
@@ -316,3 +312,88 @@ class TerminatedTests(unittest.TestCase):
         st = R.team_stats(list(boss.subtree()))
         self.assertEqual((st["total"], st["terminated"]), (3, 1))
         self.assertEqual(R.structure(boss), (2, 2))   # Chloe + Paris, not Gregory
+
+
+class BasTests(unittest.TestCase):
+    """WE 12.13: Bas has his own row and the Trainer cells write him three
+    ways. He is ONE person, the Hashiras roof, and never a card under it (Raf
+    + Megan 2026-12-08)."""
+
+    def _hashiras(self):
+        def h(name, trainer, level="level 1", campaign="ATT"):
+            r = rep(name, trainer, team="Hashiras", level=level)
+            r.campaign = campaign
+            return r
+        reps = [
+            h("Basil Elhassan", "", level="mastermind", campaign="Spectrum"),
+            h("Pranish Shrestha", "Bas"),
+            h("Elijah Rodriguez", "Bas"),
+            h("Mohammad Samandary", "Bas", campaign="Spectrum"),
+            h("Jordan Sullivan (Wk 2)", "Bas Elhassan", level="entry level",
+              campaign="Spectrum"),
+            h("Alexis (Lexi) Justice", "Bas El Hassan", level="entry level"),
+            h("Savannah Moreno", "Pranish Shrestha"),
+        ]
+        return reps, R.build_tree(reps, logfn=quiet)
+
+    def test_every_spelling_is_the_one_row(self):
+        reps, roots = self._hashiras()
+        self.assertEqual([r.display for r in roots], ["Basil Elhassan"])
+        self.assertFalse(any(r.offboard for r in reps))
+
+    def test_bas_is_the_roof_and_not_a_card(self):
+        reps, roots = self._hashiras()
+        (team, branches, lead, name, first, members, firsts), = \
+            R.plan_teams(roots, reps)
+        self.assertEqual((team, name, first), ("Hashiras", "Basil Elhassan", 5))
+        drawn = {r.display for b in branches for r in b.subtree()}
+        self.assertNotIn("Basil Elhassan", drawn)
+
+    def test_box_counts_first_gen_leaders_split_by_campaign(self):
+        reps, roots = self._hashiras()
+        (*_, members, firsts), = R.plan_teams(roots, reps)
+        st = R.team_stats(members, first_gens=firsts)
+        # Pranish + Elijah (AT&T), Mohammad (Spectrum). Savannah is Pranish's
+        # 1st gen, not Bas's; Jordan and Lexi are entry level.
+        self.assertEqual(st["first_leaders"], 3)
+        self.assertEqual(st["first_leaders_by_campaign"],
+                         [("AT&T", 2), ("Spectrum", 1)])
+
+    def test_a_one_campaign_team_gets_no_split(self):
+        board = [rep("Willie Henderson", "Raf & JD", team="Ceaseless"),
+                 rep("Chloe Johnson", "Willie Henderson", team="Ceaseless")]
+        for r in board:
+            r.campaign = "ATT"
+        (*_, members, firsts), = R.plan_teams(R.build_tree(board, logfn=quiet),
+                                              board)
+        st = R.team_stats(members, first_gens=firsts)
+        self.assertEqual(st["first_leaders"], 1)
+        self.assertNotIn("first_leaders_by_campaign", st)
+
+    def test_a_surname_slip_finds_the_real_leader(self):
+        # WE 12.13: "Willie Henderons" made a fake roof over the real Willie.
+        board = [rep("Willie Henderson", "", team="Ceaseless", level="mastermind"),
+                 rep("Chloe Johnson", "Willie Henderson", team="Ceaseless"),
+                 rep("Danneh (DJ) Alpha", "Willie Henderons", team="Ceaseless")]
+        roots = R.build_tree(board, logfn=quiet)
+        self.assertEqual([r.display for r in roots], ["Willie Henderson"])
+        (team, _b, _l, name, first, *_), = R.plan_teams(roots, board)
+        self.assertEqual((name, first), ("Willie Henderson", 2))
+
+    def test_a_different_first_name_is_never_a_typo(self):
+        board = [rep("Jordan Ruiz", "", team="Ceaseless"),
+                 rep("Kid", "Jordan Ruizz", team="Ceaseless"),
+                 rep("Other", "Jorden Ruiz", team="Ceaseless")]
+        R.build_tree(board, logfn=quiet)
+        kid = next(r for r in board if r.name == "Kid")
+        other = next(r for r in board if r.name == "Other")
+        self.assertEqual(kid._parent.display, "Jordan Ruiz")
+        self.assertNotEqual(getattr(other._parent, "display", ""), "Jordan Ruiz")
+
+
+    def test_the_office_box_has_no_first_gen_row(self):
+        self.assertNotIn("1st gen", R._stat_dl([rep("x")]))
+
+
+if __name__ == "__main__":
+    unittest.main()

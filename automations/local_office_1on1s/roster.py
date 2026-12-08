@@ -124,7 +124,7 @@ def build(today: Optional[dt.date] = None, *, tab: Optional[str] = None,
     logfn(f"  roster off {title!r}")
 
     out: Dict[str, TeamRoster] = {}
-    for team, _branches, lead, lead_name, first, members in groups:
+    for team, _branches, lead, lead_name, first, members, *_ in groups:
         if team not in TEAMS:
             continue                      # 'New starts · no trainer yet' etc.
         head = lead_name or HEAD_OVERRIDE.get(team, "")

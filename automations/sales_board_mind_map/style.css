@@ -197,3 +197,20 @@
      them as gone at a glance and not as a rep with a typo. */
   .node.gone{ opacity:.55; }
   .node.gone .nm{ text-decoration:line-through; text-decoration-thickness:2px; }
+
+  /* The Whole office card that closes the thread (Raf 2026-12-08: the channel
+     post is the title alone now, so the key and the office box live here). */
+  main.office .totals{ justify-content:center; margin-bottom:0; }
+  main.office .totals .office-box.whole{ width:20rem; }
+  header .legend{ margin-bottom:1.6rem; }
+
+  /* 1st gen leaders split by campaign, under the 1st gen row (Raf
+     2026-12-08). Indented and lighter, so it reads as part of the row above. */
+  .office-box dt.sub{ padding-left:1.4rem; font-weight:600; }
+  .office-box dd.sub{ font-weight:700; }
+
+  /* A CORRECTED run says so on every picture, so a forwarded one still does. */
+  p.corrected{
+    text-align:center; margin:0 0 .6rem; font-weight:800; font-size:.9rem;
+    letter-spacing:.14em; color:#8a2f25;
+  }
