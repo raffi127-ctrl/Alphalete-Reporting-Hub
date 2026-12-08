@@ -127,3 +127,4 @@ detail in the thread. [[feedback_short_header_posts]]
   Serrano").
 
 - **Al (Algemar) Kennel** — `U09MXMU76MB` (confirmed 2026-10-21 via users.list; 1-year anniversary + birthday post in #alphalete-sales)
+- **Olivia Mataele** (rep de Cy Wade) — `U08JF2DCBFG` (confirmed by Eve 2026-12-08; Slack search shows the display name "Olivia")
