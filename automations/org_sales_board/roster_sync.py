@@ -103,5 +103,8 @@ EXCLUDE = (
     "Salik Mallick",        # ATT Fiber Team + Raf's captainship (both boxes)
     "Alex Nicholas",        # Retail JE
     "Mark Anthony Ergino",  # Pat's captainship (both boxes)
+    # --- two-week zero rule, 2026-12-08 (Eve OK). Cero WE 11.29 + 12.06, ult. venta WE 11.22.
+    "Steven Rogers",        # Pat's captainship (both boxes)
+    "Steven Sykes",         # Wayne's captainship (both boxes)
 )
 

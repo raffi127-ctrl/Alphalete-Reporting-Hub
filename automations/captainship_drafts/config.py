@@ -629,7 +629,8 @@ RECIPIENTS: dict = {
         "resoundinc@gmail.com", "dylanjtwaddle@gmail.com",
         "maudmiller4@gmail.com",
         "alistacquisition@gmail.com", "raffi127@gmail.com",
-        "sykes.meridian@gmail.com", "elitestrategicsolutions@gmail.com",
+        # OUT 2026-12-08: Steven Sykes, two-week zero rule (distro_remove).
+        "elitestrategicsolutions@gmail.com",
         # IN 2026-09-01 (Eve): Chan Park recibe tambien las capitanias de
         # Raf y de Wayne, no solo la suya. Agregado primero al grupo VIVO
         # (apply_adds, aditivo) y despues aca, para que seed_groups no lo

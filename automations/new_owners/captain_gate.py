@@ -82,7 +82,8 @@ EXCLUDE: Dict[str, tuple] = {
     # Fiber Team (ultima venta WE 11.08); no vende en ningun otro cuadro.
     "Raf":    ("Edgar Muniz II",             # 2026-08-19
                "Salik Mallick"),             # 2026-12-07
-    "Wayne":  ("Mason Davis",),              # 2026-08-19
+    "Wayne":  ("Mason Davis",                # 2026-08-19
+               "Steven Sykes"),              # 2026-12-08 zero rule
     "Starr":  ("Jason Strid",                # 2026-08-19
                "William Sassenberg",         # 2026-08-25
                # 2026-11-05 (Starr): not a rule-of-two removal — Starr asked
@@ -130,7 +131,8 @@ EXCLUDE: Dict[str, tuple] = {
     "Pat":    ("Jesus Hawthorne",                        # 2026-09-07
                "Roberto Luconi",                         # 2026-09-08
                "Alex Touati",                            # 2026-11-30 -> Tony
-               "Mark Anthony Ergino"),                   # 2026-12-07 zero rule
+               "Mark Anthony Ergino",                    # 2026-12-07 zero rule
+               "Steven Rogers"),                         # 2026-12-08 zero rule
     "Jess":   ("Angel Arias", "Mary Maya"),              # 2026-09-07
     # 2026-09-15 (Eve), two-week zero rule: Max Powell cerro WE 09.13 y WE 09.06
     # en 0 en B2B - All Units de Luis (ultima venta WE 08.30) y no tiene filas

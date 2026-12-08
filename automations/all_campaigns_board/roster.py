@@ -119,6 +119,9 @@ EXCLUDE: set = {
     "salik mallick",
     "alex nicholas",
     "mark anthony ergino",
+    # --- two-week zero rule, 2026-12-08 (Eve OK) ---
+    "steven rogers",
+    "steven sykes",
 }
 
 

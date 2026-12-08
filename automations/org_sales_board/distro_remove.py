@@ -103,6 +103,11 @@ REMOVALS: dict = {
     ],
     "Wayne's Captain Team": [
         ("Mason Davis", "mason.d.management@gmail.com"),
+        # 2026-12-08 (Eve), regla de dos semanas: 0 en WE 11.29 y 12.06 en las
+        # dos cajas fiber de Wayne. Sale tambien de captainship_drafts RECIPIENTS.
+        # Steven Rogers (Pat, misma fecha) no estaba en el grupo de Pat; queda
+        # en "ATT Fiber Owners" (sigue siendo ICD fiber).
+        ("Steven Sykes", "sykes.meridian@gmail.com"),
     ],
     "Starr's Captainship": [
         ("Jason Strid", "jason.vyzahinc@gmail.com"),
