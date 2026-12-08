@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import html as _html
 import io
 import smtplib
 import ssl
@@ -783,7 +784,7 @@ def _inline_bytes(path: Path) -> bytes:
 
 
 def build_email(images: List[Tuple], to_addrs: List[str],
-                day: dt.date) -> EmailMessage:
+                day: dt.date, note: Optional[str] = None) -> EmailMessage:
     """`day` is the day the numbers are FOR — yesterday, not the run date (Eve
     2026-07-29). The board only ever carries completed days, so a 7/29 run shows
     7/28's sales; titling it 7/29 dated the email a day ahead of the sales it
@@ -809,6 +810,11 @@ def build_email(images: List[Tuple], to_addrs: List[str],
     widest = _beh.scale_of(images)
     rows, cids = [], []
     rows.append(_beh.banner_row("ALPHALETE ORG"))
+    # An update/re-send says so ON TOP, never in the subject: owners filter
+    # their Gmail by the subject (Eve 2026-11-05).
+    if note:
+        rows.append(_beh.text_row(f"<b>{_html.escape(note)}</b><br><br>",
+                                  size=14))
     # `day` is the day the numbers are for; the board ran the day after.
     from automations.org_sales_board import nds_fallback
     nds_note = nds_fallback.note_for(day + dt.timedelta(days=1))
@@ -1021,6 +1027,9 @@ def main(argv=None) -> int:
     ap.add_argument("--date", default=None,
                     help="run date (default today). With --send-reviewed, which "
                          "day's captured images to mail.")
+    ap.add_argument("--note", default=None,
+                    help="with --send-reviewed: a line on top of the email "
+                         "(an update / re-send). The subject never changes.")
     a = ap.parse_args(argv)
     today = dt.date.fromisoformat(a.date) if a.date else dt.date.today()
 
@@ -1032,7 +1041,8 @@ def main(argv=None) -> int:
         to = _recipients(a)
         if to is None:
             return 2
-        msg = build_email(images, to, today - dt.timedelta(days=1))
+        msg = build_email(images, to, today - dt.timedelta(days=1),
+                          note=a.note)
         if a.draft:
             # --draft ON TOP OF --send-reviewed: rebuild the mail from the images
             # already on disk and re-upload, capturing nothing. The 18-block

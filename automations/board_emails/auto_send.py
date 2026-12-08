@@ -147,6 +147,23 @@ ORG_TABLEAU_DEADLINE = dt.time(8, 0)    # Central
 UPSTREAM_PENDING_PHRASE = "no llego a DONE"
 TABLEAU_DEADLINE_REBUILD = ("Tableau still behind at the cutoff — rebuilt with "
                             "the latest numbers it had")
+# STILL LATE AT THE CUTOFF = ASK, DON'T SEND (Eve 2026-12-08, Org only). The
+# 12/7 email went out at the cutoff on a half-loaded Monday and Rafael answered
+# the whole distro "This is off, we'll resend when tableau updates again". Eve:
+# "cuando tableau no esté actualizado me tenés que avisar para que consulte con
+# rafael si quiere que espere o envíe y luego envíe una actualización". So a
+# Target with ask_when_late, still late at its cutoff, tags her with the link
+# instead of sending: nothing = it waits and goes out on its own once the
+# numbers are in; ✅ = it goes now, and an UPDATE follows by itself once they are
+# in (same subject, a note on top — feedback: subjects never change).
+LATE_ASK_MARK = "Tableau not complete at the cutoff"
+UPDATE_SENT_MARK = "Updated email sent"
+UPDATE_HELD_MARK = "Updated email not sent"
+# A section looks SHORT when yesterday is under this share of the same weekday
+# last week. 12/7: Retail NL 8 vs 69. The day-behind sections (JE, BOX,
+# Verizon) are left out: a blank day there is normal.
+SHORT_RATIO = 0.5
+SHORT_MIN_LAST_WEEK = 20     # below this a weekday is too small to judge
 
 
 def _ct_now() -> dt.datetime:
@@ -195,6 +212,12 @@ class Target:
     # (view marker, board section) of sources that never delay this email. They
     # still reach the visual check as late, so their blank/zero days can't hold it.
     no_wait_sources: Tuple[Tuple[str, str], ...] = ()
+    # Still late at the cutoff: ask Eve (link + tag) instead of sending, and
+    # send an update once caught up if she sent it anyway (Eve 2026-12-08).
+    ask_when_late: bool = False
+    # Sections whose yesterday looks half-loaded — counted as late, like a
+    # stale Tableau source. [] = nothing to say / can't tell.
+    short_sections: Optional[Callable[[dt.date], List[str]]] = None
     # grid -> owner names. None = owner_names (ranked rows of a sales board).
     owners: Optional[Callable[[Sequence[Sequence[str]]], Set[str]]] = None
     # Extra lines for the visual check about THIS board ("" = none).
@@ -234,6 +257,64 @@ def _org_totals(run_day: dt.date) -> List[str]:
     return [f"All Units total ({t['all_units']}) doesn't match the Org board "
             f"total ({t['org']}) — the All Units tab was captured before it "
             f"caught up"]
+
+
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday",
+             "saturday", "sunday")
+
+
+def short_sections(g: Sequence[Sequence[str]], numbers_day: dt.date,
+                   skip: Sequence[str] = ()) -> List[str]:
+    """Daily sections whose `numbers_day` total is under SHORT_RATIO of the
+    same weekday last week ('Totals' vs 'Last Week' row, the day's column found
+    by its header — never by index). `skip`: section-name prefixes to leave out
+    (the day-behind ones)."""
+    from automations.org_sales_board import screenshot_email as se
+    want = _WEEKDAYS[numbers_day.weekday()]
+    skip = tuple(s.lower() for s in skip)
+    out: List[str] = []
+    for _key, rng in se._daily_section_ranges(g):
+        m = re.match(r"A(\d+):[A-Z]+(\d+)$", rng)
+        if not m:
+            continue
+        hr, end = int(m.group(1)), int(m.group(2))
+        hdr = g[hr - 1]
+        name = str(hdr[0]).strip()
+        if not name or name.lower().startswith(skip):
+            continue
+        col = next((i for i, v in enumerate(hdr)
+                    if str(v).strip().lower() == want), None)
+        if col is None:
+            continue
+        tot = last = None
+        for r in range(hr + 1, min(end, len(g)) + 1):
+            lab = str(g[r - 1][0]).strip().lower()
+            cell = g[r - 1][col] if col < len(g[r - 1]) else ""
+            if lab in ("totals", "total"):
+                tot = _num(cell)
+            elif lab == "last week":
+                last = _num(cell)
+        if tot is None or last is None or last < SHORT_MIN_LAST_WEEK:
+            continue
+        if tot < last * SHORT_RATIO:
+            out.append(f"{name} looks half-loaded: {tot} on "
+                       f"{want.title()} vs {last} the {want.title()} before")
+    return out
+
+
+def _org_short_sections(run_day: dt.date) -> List[str]:
+    """Never raises: a board it can't read says nothing here (the other
+    checks still look at it)."""
+    try:
+        from automations.org_sales_board.data_gate import LAGGING_SECTIONS
+        skip = tuple(LAGGING_SECTIONS) + tuple(
+            sec.lower() for _m, sec in ORG.no_wait_sources)
+        return short_sections(_org_grid(), run_day - dt.timedelta(days=1),
+                              skip)
+    except Exception as e:  # noqa: BLE001
+        print(f"  (short-section check skipped: {type(e).__name__}: {e})",
+              flush=True)
+        return []
 
 
 def _country_images(run_day: dt.date) -> List[Tuple[str, Path]]:
@@ -326,7 +407,9 @@ ORG = Target("org", "Org Sales Board", "org_sales_board_email",
              # Eve 2026-11-09: JE always publishes behind the other campaigns,
              # so the email never waits for it. A frozen JE feed keeps its own
              # ticket in #claudecorrections.
-             no_wait_sources=(("justenergyrtl", "Retail JE"),))
+             no_wait_sources=(("justenergyrtl", "Retail JE"),),
+             ask_when_late=True,
+             short_sections=lambda day: _org_short_sections(day))
 COUNTRY = Target("country", "Country Sales Board", "country-sales-board-email",
                  _country_images, _country_grid, _country_totals,
                  sections=())
@@ -720,17 +803,19 @@ class Verdict:
     minor: List[str] = field(default_factory=list)
     new: List[str] = field(default_factory=list)
     waiting: bool = False            # not built yet / Tableau still loading
+    ask: List[str] = field(default_factory=list)   # late at the cutoff: ask Eve
 
     @property
     def send(self) -> bool:
-        return not self.fixable and not self.blocked and not self.waiting
+        return (not self.fixable and not self.blocked and not self.waiting
+                and not self.ask)
 
     def reasons(self) -> List[str]:
         return self.blocked + self.fixable
 
 
 def judge(t: Target, day: dt.date, state: dict, *,
-          clean=None, tableau=None, names=None, visual=None,
+          clean=None, tableau=None, names=None, visual=None, short=None,
           verbose: bool = True) -> Verdict:
     # The email's OWN job is judged by what it built, not by its status: the
     # --post run builds the images and the 15-min --check can tick before the
@@ -742,6 +827,8 @@ def judge(t: Target, day: dt.date, state: dict, *,
         [t.report_id], day,
         verify=lambda: (True, "its images are checked below")))
     tableau = tableau or (lambda: stale_sources(t, day))
+    short = short or (lambda: (t.short_sections(day) if t.short_sections
+                               else []))
     names = names or (lambda: (t.owners or owner_names)(t.grid()))
     late: List[str] = []    # filled below; the default visual reads it then
     visual = visual or (lambda new, prior: visual_review(t, day, new,
@@ -782,6 +869,10 @@ def judge(t: Target, day: dt.date, state: dict, *,
         elif _SECTION_TAG not in line:
             line += f" {_SECTION_TAG}{section}]"
         late.append(line)
+    if not v.blocked:
+        # Only a board that finished can look short; mid-fill it is just early.
+        for s in short():
+            must_wait.append(f"Tableau may not be complete: {s}")
 
     try:
         v.new = new_owners(t, day, names())
@@ -815,7 +906,22 @@ def judge(t: Target, day: dt.date, state: dict, *,
         if not state.get("upstream_rebuilt"):
             v.fixable.append(TABLEAU_DEADLINE_REBUILD)
             return _log(t, v, verbose)
+        if t.ask_when_late:
+            # Eve 2026-12-08: ask her (she checks with Rafael) instead of
+            # sending a half-loaded board. Kept in state so a ✅ send knows to
+            # follow up with an update once the numbers are in.
+            v.ask = list(must_wait)
+            state["asked_late"] = list(must_wait)
+            return _log(t, v, verbose)
         # rebuilt at the cutoff with the latest: judged as it is from here
+    elif state.get("asked_late"):
+        # Asked at the cutoff, and now it has caught up: the images are the
+        # cutoff's. Rebuild once from today's board; the next pass judges it
+        # like any other and it goes out on its own.
+        state.pop("asked_late", None)
+        state["caught_up_after_ask"] = True
+        v.fixable.append(UPSTREAM_CLEARED)
+        return _log(t, v, verbose)
     elif state.get("held_upstream") and not state.get("upstream_rebuilt"):
         # Held earlier for the chain or Tableau, clear now: the email was built
         # from the board as it was THEN. Rebuild it once from today's board.
@@ -864,10 +970,12 @@ def judge(t: Target, day: dt.date, state: dict, *,
 def _log(t: Target, v: Verdict, verbose: bool) -> Verdict:
     if verbose:
         tag = ("OK" if v.send else
+               "ASK" if v.ask else
                "REBUILD" if v.fixable and not v.blocked else "HELD")
         extra = f" — new: {', '.join(v.new)}" if v.new else ""
         print(f"  auto-check {t.key}: {tag}"
-              + (f" — {'; '.join(v.reasons())}" if v.reasons() else "")
+              + (f" — {'; '.join(v.reasons() or v.ask)}"
+                 if v.reasons() or v.ask else "")
               + extra, flush=True)
     return v
 
@@ -886,6 +994,8 @@ class Hooks:
     confirm: Callable[[str], None]        # "Sent — approved by <who>"
     record: Callable[[Tuple[str, str]], None]   # Hub approval pill
     mentions: str
+    # the update after a late send: refresh + mail again with a note on top
+    resend: Optional[Callable[[], int]] = None
 
 
 def _bullets(reasons: Sequence[str]) -> str:
@@ -917,6 +1027,19 @@ def run(t: Target, day: dt.date, hooks: Hooks, *, send: bool = True,
               f"{'; '.join(v.fixable)}", flush=True)
         hooks.rebuild()
         return 1          # the next pass judges the rebuilt email
+
+    if v.ask:
+        if send:
+            if not hooks.has_post():
+                hooks.post_link(False)
+            hooks.reply(
+                f"{hooks.mentions} ⏳ *{LATE_ASK_MARK}* "
+                f"({t.tableau_deadline:%H:%M} CT) — not sent:\n"
+                f"{_bullets(v.ask)}\n_Check with Rafael. *Wait:* do nothing — "
+                f"it goes out on its own once the numbers are in. *Send now:* "
+                f"✅ the link — an updated email follows on its own once they "
+                f"are in (same subject, a note on top)._", LATE_ASK_MARK)
+        return 1
 
     auto_day = wr.is_auto_send_day(day)
     if not v.send:
@@ -968,6 +1091,91 @@ def run(t: Target, day: dt.date, hooks: Hooks, *, send: bool = True,
         if hooks.has_post():
             hooks.confirm(who[1])
         _close(t, day)
+    return rc
+
+
+def record_manual_send(t: Target, day: dt.date) -> None:
+    """A ✅ sent today's email. If it was sent while the auto-check was asking
+    about late numbers, remember it: send_update_when_caught_up follows up."""
+    state = load_state(t, day)
+    state["sent"] = dt.datetime.now().isoformat(timespec="minutes")
+    if state.get("asked_late"):
+        state["sent_while_late"] = state["asked_late"]
+    save_state(t, day, state)
+
+
+def expect_update(t: Target, day: dt.date, why: str) -> None:
+    """By hand: today's email went out on incomplete numbers (12/8: the
+    auto-check could not see it). Send the update once they are in."""
+    state = load_state(t, day)
+    state.setdefault("sent", dt.datetime.now().isoformat(timespec="minutes"))
+    state["sent_while_late"] = [why]
+    for k in ("update_sent", "update_held", "update_rebuilt"):
+        state.pop(k, None)
+    save_state(t, day, state)
+
+
+def send_update_when_caught_up(t: Target, day: dt.date, hooks: Hooks, *,
+                               send: bool = True, verbose: bool = True,
+                               clean=None, tableau=None, short=None,
+                               visual=None) -> int:
+    """The email went out while Tableau was behind. Once nothing is late any
+    more: rebuild from the board, check it (images, totals, visual), and mail
+    the update ONCE. 0 = nothing (left) to do, 1 = still waiting/held."""
+    state = load_state(t, day)
+    if (not state.get("sent_while_late") or state.get("update_sent")
+            or state.get("update_held") or not hooks.resend):
+        return 0
+    clean = clean or (lambda: wr.day_is_clean(
+        [t.report_id], day,
+        verify=lambda: (True, "its images are checked below")))
+    tableau = tableau or (lambda: stale_sources(t, day))
+    short = short or (lambda: (t.short_sections(day) if t.short_sections
+                               else []))
+    ok, why = clean()
+    late = [s for s in tableau()
+            if not any(m in s.lower() for m, _sec in t.no_wait_sources)]
+    if not ok or late or short():
+        if verbose:
+            print(f"  update {t.key}: still waiting for the numbers — "
+                  f"{why if not ok else '; '.join(late) or 'short sections'}",
+                  flush=True)
+        return 1
+    if not send:
+        return 1
+    if not state.get("update_rebuilt"):
+        state["update_rebuilt"] = True
+        save_state(t, day, state)
+        print(f"  update {t.key}: numbers are in — rebuilding", flush=True)
+        hooks.rebuild()
+        return 1
+    problems = structural_issues(t, day)
+    if not problems:
+        try:
+            problems = t.totals(day)
+        except Exception as e:  # noqa: BLE001
+            problems = [f"could not compare the board totals ({e})"]
+    if not problems:
+        try:
+            res = (visual or (lambda: visual_review(t, day)))()
+            problems = [_issue_line(i) for i in res.get("issues") or []
+                        if i.get("severity") == "blocker"]
+        except Exception as e:  # noqa: BLE001 — fail closed
+            problems = [f"could not run the visual check "
+                        f"({type(e).__name__}: {str(e)[:120]})"]
+    if problems:
+        state["update_held"] = problems
+        save_state(t, day, state)
+        hooks.reply(f"{hooks.mentions} ⚠️ *{UPDATE_HELD_MARK}* — the numbers "
+                    f"came in, but:\n{_bullets(problems)}\n_Fix the board, "
+                    f"then `--resend`._", UPDATE_HELD_MARK)
+        return 1
+    rc = hooks.resend()
+    if rc == 0:
+        state["update_sent"] = dt.datetime.now().isoformat(timespec="minutes")
+        save_state(t, day, state)
+        hooks.reply(f"🔁 *{UPDATE_SENT_MARK}* — Tableau caught up; same "
+                    f"subject, with a note on top.", UPDATE_SENT_MARK)
     return rc
 
 

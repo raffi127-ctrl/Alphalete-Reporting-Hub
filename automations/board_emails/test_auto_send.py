@@ -111,8 +111,8 @@ class AutoSendTest(unittest.TestCase):
         self.addCleanup(c.stop)
 
     def run_once(self, fake, day, *, names=None, visual=ok_visual,
-                 clean=(True, "clean"), tableau=()):
-        return A.run(fake.target, day, fake.hooks(),
+                 clean=(True, "clean"), tableau=(), **kw):
+        return A.run(fake.target, day, fake.hooks(), **kw,
                      clean=lambda: clean, tableau=lambda: list(tableau),
                      names=names or (lambda: {"Chan Park", "Wayne Rude"}),
                      visual=visual, verbose=False)
@@ -764,3 +764,161 @@ class UpstreamStillRunningTest(unittest.TestCase):
     def test_failed_upstream_still_holds(self):
         v = self.judge_at("FAILED", 9)
         self.assertTrue(any("not clean" in r for r in v.blocked))
+
+
+class LateAskTest(unittest.TestCase):
+    """Eve 2026-12-08: the 12/7 Org email went out at the cutoff on a
+    half-loaded Monday ("This is off" — Rafael, to the whole distro). Still
+    late at the cutoff = ask her (link + tag); wait = it goes by itself once
+    the numbers are in; ✅ = it goes now and an update follows once they are."""
+
+    LATE = ["D2D1-PAGERV4 (data only through 2026-10-06)"]
+    setUp = AutoSendTest.setUp
+    run_once = AutoSendTest.run_once
+    seed_roster = AutoSendTest.seed_roster
+    _at = AutoSendTest._at
+
+    def _org(self, f):
+        f.target.tableau_deadline = A.ORG.tableau_deadline
+        f.target.no_wait_sources = A.ORG.no_wait_sources
+        f.target.ask_when_late = True
+
+    def _to_ask(self, f, **kw):
+        with self._at(THU, 7):
+            self.assertEqual(self.run_once(f, THU, **kw), 1)
+            self.assertEqual(f.calls, [])          # before the cutoff: quiet
+        with self._at(THU, 8):
+            self.assertEqual(self.run_once(f, THU, **kw), 1)
+            self.assertEqual(f.kinds(), ["rebuild"])   # latest numbers first
+            f.calls.clear()
+            self.assertEqual(self.run_once(f, THU, **kw), 1)
+
+    def test_org_is_the_one_that_asks(self):
+        self.assertTrue(A.ORG.ask_when_late)
+        self.assertFalse(A.COUNTRY.ask_when_late)
+
+    def test_still_late_at_the_cutoff_asks_and_does_not_send(self):
+        f = Fake(self.tmp, THU)
+        self._org(f)
+        self.seed_roster(f)
+        self._to_ask(f, tableau=self.LATE)
+        self.assertEqual(f.kinds(), ["post", "reply"])
+        self.assertIn(A.LATE_ASK_MARK, f.calls[1][1])
+        self.assertIn("<@EVE>", f.calls[1][1])
+        self.assertNotIn("send", f.kinds())
+        self.assertFalse(self.alert.called)       # no corrections ticket
+
+    def test_wait_numbers_come_in_rebuilds_and_sends_on_its_own(self):
+        f = Fake(self.tmp, THU)
+        self._org(f)
+        self.seed_roster(f)
+        self._to_ask(f, tableau=self.LATE)
+        f.calls.clear()
+        with self._at(THU, 10):
+            self.assertEqual(self.run_once(f, THU), 1)
+            self.assertEqual(f.kinds(), ["rebuild"])
+            f.calls.clear()
+            self.assertEqual(self.run_once(f, THU), 0)
+        self.assertIn("send", f.kinds())
+
+    def test_a_short_section_counts_as_late(self):
+        f = Fake(self.tmp, THU)
+        self._org(f)
+        self.seed_roster(f)
+        short = ["Retail NL looks half-loaded: 8 on Monday vs 69"]
+        self._to_ask(f, short=lambda: list(short))
+        self.assertIn("Retail NL", f.calls[-1][1])
+        self.assertNotIn("send", f.kinds())
+
+    def test_without_ask_the_old_rule_still_sends_at_the_cutoff(self):
+        f = Fake(self.tmp, THU)
+        self._org(f)
+        f.target.ask_when_late = False
+        self.seed_roster(f)
+        with self._at(THU, 8):
+            self.run_once(f, THU, tableau=self.LATE)
+            f.calls.clear()
+            self.assertEqual(self.run_once(f, THU, tableau=self.LATE), 0)
+        self.assertIn("send", f.kinds())
+
+    # ---- ✅ while late -> one update once the numbers are in ----------------
+    def _update(self, f, late=(), short=(), visual=None):
+        return A.send_update_when_caught_up(
+            f.target, THU, self.hooks_with_resend(f),
+            clean=lambda: (True, "clean"), tableau=lambda: list(late),
+            short=lambda: list(short),
+            visual=visual or (lambda: {"ok": True, "issues": []}),
+            verbose=False)
+
+    def hooks_with_resend(self, f):
+        h = f.hooks()
+        h.resend = lambda: f.calls.append(("resend",)) or 0
+        return h
+
+    def test_checkmark_while_late_sends_one_update_when_caught_up(self):
+        f = Fake(self.tmp, THU)
+        self._org(f)
+        self.seed_roster(f)
+        self._to_ask(f, tableau=self.LATE)
+        A.record_manual_send(f.target, THU)          # Eve's ✅ path
+        self.assertTrue(A.load_state(f.target, THU).get("sent_while_late"))
+        f.calls.clear()
+        self.assertEqual(self._update(f, late=self.LATE), 1)
+        self.assertEqual(f.calls, [])                # still late: quiet
+        self.assertEqual(self._update(f), 1)
+        self.assertEqual(f.kinds(), ["rebuild"])
+        f.calls.clear()
+        self.assertEqual(self._update(f), 0)
+        self.assertEqual(f.kinds(), ["resend", "reply"])
+        self.assertIn(A.UPDATE_SENT_MARK, f.calls[1][1])
+        f.calls.clear()
+        self.assertEqual(self._update(f), 0)         # once
+        self.assertEqual(f.calls, [])
+
+    def test_a_clean_send_never_sends_an_update(self):
+        f = Fake(self.tmp, THU)
+        self.seed_roster(f)
+        self.assertEqual(self.run_once(f, THU), 0)
+        f.calls.clear()
+        self.assertEqual(self._update(f), 0)
+        self.assertEqual(f.calls, [])
+
+    def test_update_with_a_real_problem_is_held_and_says_so(self):
+        f = Fake(self.tmp, THU)
+        A.expect_update(f.target, THU, "by hand")
+        self._update(f)                              # rebuild
+        f.calls.clear()
+        bad = lambda: {"issues": [{"image": 1, "section": "BOX",
+                                   "problem": "#REF!", "severity": "blocker"}]}
+        self.assertEqual(self._update(f, visual=bad), 1)
+        self.assertEqual(f.kinds(), ["reply"])
+        self.assertIn(A.UPDATE_HELD_MARK, f.calls[0][1])
+        f.calls.clear()
+        self.assertEqual(self._update(f), 0)         # said once, not resent
+        self.assertEqual(f.calls, [])
+
+    # ---- the short-section reader ------------------------------------------
+    def test_short_sections_compares_the_same_weekday(self):
+        g = [["Retail NL", "", "Monday", "Tuesday", "RUNNING WEEK TOTALS"],
+             ["1", "Ann", "8", "0", "8"],
+             ["Totals", "", "8", "0", "8"],
+             ["Last Week", "", "69", "8", "77"],
+             ["ATT Fiber Team", "", "Monday", "Tuesday", "RUNNING WEEK TOTALS"],
+             ["Totals", "", "191", "0", "191"],
+             ["Last Week", "", "220", "225", "445"],
+             ["Verizon", "", "Monday", "Tuesday", "RUNNING WEEK TOTALS"],
+             ["Totals", "", "0", "0", "0"],
+             ["Last Week", "", "23", "24", "47"],
+             ["B2B", "", "Monday", "Tuesday", "RUNNING WEEK TOTALS"],
+             ["Totals", "", "2", "0", "2"],
+             ["Last Week", "", "9", "4", "13"]]
+        ranges = [("s1", "A1:E4"), ("s2", "A5:E7"), ("s3", "A8:E10"),
+                  ("s4", "A11:E13")]
+        from automations.org_sales_board import screenshot_email as se
+        with mock.patch.object(se, "_daily_section_ranges", lambda g: ranges):
+            out = A.short_sections(g, dt.date(2026, 12, 7), skip=("verizon",))
+        self.assertEqual(len(out), 1)                # Fiber fine, Verizon
+        self.assertIn("Retail NL", out[0])           # skipped, B2B too small
+        self.assertIn("8", out[0])
+        self.assertIn("69", out[0])
+

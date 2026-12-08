@@ -640,8 +640,15 @@ def find_approval(today: dt.date, channel: Optional[str] = None,
 # --------------------------------------------------------------------------
 # 4. the send
 # --------------------------------------------------------------------------
+def update_note(today: dt.date) -> str:
+    """The line on top of an update / re-send. The subject stays the same."""
+    d = today - dt.timedelta(days=1)
+    return (f"Updated report: Tableau finished loading after this morning's "
+            f"email — these are the complete numbers for {d.month}/{d.day}.")
+
+
 def send_reviewed(today: dt.date, distro: bool = False,
-                  verbose: bool = True) -> int:
+                  verbose: bool = True, note: Optional[str] = None) -> int:
     """Shell out to screenshot_email --send-reviewed. A separate process on
     purpose: the sender stays the one command that has ever mailed this, and
     this module never grows its own path to a recipient list."""
@@ -650,6 +657,8 @@ def send_reviewed(today: dt.date, distro: bool = False,
            "--send-reviewed", "--date", today.isoformat()]
     if distro:
         cmd.append("--distro")
+    if note:
+        cmd += ["--note", note]
     if verbose:
         print(f"→ {' '.join(cmd)}", flush=True)
     return subprocess.call(cmd)
@@ -694,7 +703,9 @@ def _auto_hooks(today: dt.date, args) -> "A.Hooks":
                                          channel=args.channel),
         record=lambda who: RA.ensure_recorded(HUB_CARD_ID, HUB_CARD_NAME, who,
                                               day=today),
-        mentions=_mentions())
+        mentions=_mentions(),
+        resend=lambda: send_reviewed(today, args.distro,
+                                     note=update_note(today)))
 
 
 def main(argv=None) -> int:
@@ -713,6 +724,11 @@ def main(argv=None) -> int:
                          "the corrected images to the real distro again and "
                          "say so in the thread. A person asked for it, so it "
                          "skips the once-a-day lock. Wins over --post.")
+    ap.add_argument("--expect-update", action="store_true",
+                    help="today's email already went out on numbers Tableau "
+                         "had not finished loading: the 15-minute check mails "
+                         "an update by itself once they are in (once). Wins "
+                         "over --post.")
     ap.add_argument("--check", action="store_true",
                     help="look for an authorised checkmark; with --send, mail "
                          "the reviewed images when it is there.")
@@ -773,7 +789,7 @@ def main(argv=None) -> int:
         # mails from, and the PDF behind the link matches what goes out.
         link = upload_pdf(build_pdf(today, build_preview(today)))
         print(f"✓ refreshed in place: {link}", flush=True)
-        rc = send_reviewed(today, distro=True)
+        rc = send_reviewed(today, distro=True, note=update_note(today))
         if rc == 0:
             confirm_sent(today, "Eve — corrected re-send",
                          to_note="Alphalete Org Owners distro",
@@ -781,6 +797,13 @@ def main(argv=None) -> int:
         else:
             report_failure(today, rc, args.channel)
         return rc
+    if args.expect_update:
+        # Eve 2026-12-08: the 12/7 email went out on a half-loaded Monday the
+        # auto-check could not see. Hand the update to the 15-minute check.
+        A.expect_update(A.ORG, today, "sent before Tableau finished (by hand)")
+        print("✓ the 15-minute check will mail an update once the numbers "
+              "are in", flush=True)
+        return 0
     if args.post:
         if A.is_on(today, enabled=not args.no_auto):
             # Auto-send (Eve 2026-10-07): build only. The link goes up when the
@@ -799,7 +822,16 @@ def main(argv=None) -> int:
         return 0
     if args.check:
         if A.local_sent(A.ORG, today) or already_sent(today, args.channel):
-            print("— already sent today, nothing to do", flush=True)
+            print("— already sent today", flush=True)
+            # Sent while Tableau was behind (a ✅ on the late-numbers ask, or
+            # --expect-update): mail the update once the numbers are in.
+            try:
+                A.send_update_when_caught_up(A.ORG, today,
+                                             _auto_hooks(today, args),
+                                             send=args.send)
+            except Exception as e:  # noqa: BLE001 — never breaks the check
+                print(f"  (update check failed: {type(e).__name__}: {e})",
+                      flush=True)
             # Repair a missing approval row (the Hub pill) without costing a
             # Slack call on the other ~40 passes of the day: the lookup only
             # runs when today has nothing recorded yet.
@@ -844,6 +876,9 @@ def main(argv=None) -> int:
                                   else "proving list (Rafael + Megan)"),
                          channel=args.channel)
             A._close(A.ORG, today)
+            # Remembers a send made while the auto-check was asking about
+            # late numbers, so the update follows (Eve 2026-12-08).
+            A.record_manual_send(A.ORG, today)
         else:
             report_failure(today, rc, args.channel)
         return rc
