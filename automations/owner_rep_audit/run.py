@@ -13,9 +13,9 @@ Each run, in order (state in output/owner_rep_audit/<YYYY-MM>.json):
              REMOVE -> deactivate in Slack, none -> done, else -> ask again).
   3. REMIND  once, on/after REMIND_DAY, to owners who haven't finished, plus
              one DM to Evelyn listing those owners (she writes them herself).
-  4. SUMMARY the thread's results reply, edited in place, plus a NEW reply
-             naming the owners who finished since the last run (an edit
-             doesn't notify anyone).
+  4. SUMMARY the thread's results reply, edited in place, a red ❗ only on
+             what changed since the last run, then a one-line reply tagging
+             Evelyn: "updates on 12/8 ✅/❌" (Eve 12/8).
   5. CLOSE   once, on/after CLOSE_DAY: post the unfinished owners' lists in
              the thread tagging Evelyn.
 
@@ -337,15 +337,28 @@ def _finished(st: dict) -> List[str]:
     return [k for k, o in st["offices"].items() if o.get("status") == "done"]
 
 
-def summary(st: dict, out: Out) -> None:
-    text = M.summary(_summary_rows(st))
+def summary(st: dict, out: Out, today: Optional[dt.date] = None) -> None:
+    """Edit the thread's one results post, with a red ❗ only on what changed
+    since the last edit, then tag Evelyn with a bare yes/no (Eve 12/8: the
+    "Update: N more owners answered" replies made the thread unreadable).
+    The first post of the month is not an update: no ❗, no tag. Without
+    `today` (a manual retry) the post is edited but nobody is tagged."""
+    rows = _summary_rows(st)
+    announced = st.get("announced", [])
+    fresh = [k for k in _finished(st) if k not in announced]
+    first = not st.get("summary_ts")
+    text = M.summary(rows, flagged=set() if first else set(fresh),
+                     before=None if first else st.get("counts"))
     if text != st.get("summary_text"):
-        if st.get("summary_ts"):
-            out.edit(st["summary_ts"], text)
-        else:
+        if first:
             st["summary_ts"] = out.channel(text, thread_ts=st.get("thread_ts"))
+        else:
+            out.edit(st["summary_ts"], text)
         st["summary_text"] = text
-    post_update(st, out)
+    st["counts"] = M.counts(rows)
+    st["announced"] = announced + fresh
+    if not first and today is not None:
+        out.channel(M.eve_ping(today, bool(fresh)), thread_ts=st.get("thread_ts"))
 
 
 def refresh_summary(today: dt.date, out) -> int:
@@ -367,19 +380,6 @@ def refresh_summary(today: dt.date, out) -> int:
     return 0
 
 
-def post_update(st: dict, out: Out) -> None:
-    """A new reply in the thread for the owners who finished since the last
-    one. At most one per run, nothing when nobody new finished."""
-    announced = st.get("announced", [])
-    fresh = [k for k in _finished(st) if k not in announced]
-    if not fresh:
-        return
-    waiting = sum(1 for o in _summary_rows(st) if o["status"] != "done")
-    out.channel(M.update([st["offices"][k] for k in fresh], waiting),
-                thread_ts=st.get("thread_ts"))
-    st["announced"] = announced + fresh
-
-
 def close(st: dict, out: Out) -> None:
     left = [dict(o, reps=[r["name"] for r in o["reps"]])
             for o in st["offices"].values()
@@ -388,6 +388,38 @@ def close(st: dict, out: Out) -> None:
         st["pending_ts"] = out.channel(M.pending_for_evelyn(left),
                                        thread_ts=st.get("thread_ts"))
     st["closed"] = True
+
+
+OLD_UPDATE = "Update: "   # how the retired "N more owners answered" replies began
+
+
+def old_update_replies(msgs: List[dict], me: str, keep: set) -> List[str]:
+    """The ts of Lucy's own retired "Update: ..." replies in a thread. Pure."""
+    return [m["ts"] for m in msgs
+            if m.get("user") == me and m["ts"] not in keep
+            and (m.get("text") or "").startswith(OLD_UPDATE)]
+
+
+def delete_old_updates(today: dt.date) -> int:
+    """One-off (Eve 12/8): take this month's old "Update: N more owners
+    answered" replies out of the thread -- the summary above has all of it.
+    Only Lucy's own replies that start with "Update: "; the intro, the
+    summary and the day-8 list are never touched."""
+    st = load_state(today)
+    if not st or not st.get("thread_ts"):
+        print("no thread this month, nothing to delete")
+        return 0
+    from automations.owner_rep_audit import slack_ops as S
+    cli = S.lucy()
+    me = cli.auth_test()["user_id"]
+    msgs = cli.conversations_replies(channel=C.CHANNEL, ts=st["thread_ts"],
+                                     limit=200).get("messages", [])
+    keep = {st.get("thread_ts"), st.get("summary_ts"), st.get("pending_ts")}
+    gone = old_update_replies(msgs, me, keep)
+    for ts in gone:
+        cli.chat_delete(channel=C.CHANNEL, ts=ts)
+    print(f"deleted {len(gone)} old Update replies from thread {st['thread_ts']}")
+    return 0
 
 
 def check_protected() -> int:
@@ -432,6 +464,9 @@ def main(argv=None) -> int:
     ap.add_argument("--retry-no-slack", action="store_true",
                     help="DM this month's owners that weren't found in Slack, "
                          "if they can be found now. Nobody else is touched.")
+    ap.add_argument("--delete-old-updates", action="store_true",
+                    help="with --live: delete this month's old 'Update: ...' "
+                         "replies from the thread (one-off, Eve 12/8)")
     a = ap.parse_args(argv)
 
     if a.check_protected:
@@ -453,6 +488,11 @@ def main(argv=None) -> int:
         print(f"owner rep audit · {today} · live starts {C.FIRST_LIVE_MONTH} "
               "— nothing to do yet")
         return 0
+    if a.delete_old_updates:
+        if mode != "live":
+            print("--delete-old-updates needs --live (and no --test-to)")
+            return 2
+        return delete_old_updates(today)
     if a.refresh_summary:
         return refresh_summary(today, Out(mode, a.test_to) if mode != "dry" else None)
     out = Out(mode, a.test_to)
@@ -474,7 +514,7 @@ def main(argv=None) -> int:
         elif step == "remind":
             remind(st, out)
         elif step == "summary":
-            summary(st, out)
+            summary(st, out, today)
         elif step == "close":
             close(st, out)
         if st is not None and mode != "dry":

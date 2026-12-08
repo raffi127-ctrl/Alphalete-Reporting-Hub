@@ -108,63 +108,71 @@ def _who(o: Dict) -> str:
     return f"{name} ({o['office']})"
 
 
-def _list(title: str, offices: List[Dict]) -> List[str]:
+NEW = "❗"   # red ❗: what changed since the last edit (Eve 12/8)
+
+
+def _list(title: str, offices: List[Dict], flagged=frozenset()) -> List[str]:
     """A section header and one owner per line (Eve 12/1: the comma run of 88
     names was unreadable)."""
-    return ["", f"*{title} ({len(offices)})*"] + [f"> {_who(o)}" for o in offices]
+    return ["", f"*{title} ({len(offices)})*"] + [
+        f"> {NEW + ' ' if o['office'] in flagged else ''}{_who(o)}"
+        for o in offices]
 
 
-def summary(offices: List[Dict]) -> str:
-    """The month's results, edited in place as owners answer: the counts as
-    bullets on top, then each list one name per line.
+def counts(offices: List[Dict]) -> Dict[str, int]:
+    done_ = [o for o in offices if o["status"] == "done" and o["removed"]]
+    return {"removed": sum(len(o["removed"]) for o in done_),
+            "offices": len(done_),
+            "clean": sum(1 for o in offices
+                         if o["status"] == "done" and not o["removed"]),
+            "waiting": sum(1 for o in offices if o["status"] != "done")}
+
+
+def summary(offices: List[Dict], flagged=frozenset(), before=None) -> str:
+    """The month's results: the ONE post of the thread, edited in place each
+    run (Eve 12/8: no more "Update" replies). The counts as bullets on top,
+    then each list one name per line.
+
+    flagged: office ids that finished since the last edit -> a red ❗ on their
+    line. before: the counts at the last edit -> a ❗ on each count that moved.
+    Last run's ❗ are gone because the text is rebuilt from scratch.
 
     offices: [{owner, office, status, removed:[names], confirmed_on}]"""
     done_ = [o for o in offices if o["status"] == "done" and o["removed"]]
-    n = sum(len(o["removed"]) for o in done_)
     clean = [o for o in offices if o["status"] == "done" and not o["removed"]]
     waiting = [o for o in offices if o["status"] != "done"]
+    c = counts(offices)
+
+    def mark(*keys):
+        moved = before is not None and any(before.get(k) != c[k] for k in keys)
+        return f" {NEW}" if moved else ""
+    n = c["removed"]
     out = [f"*{C.SUMMARY_HEAD}*",
            f"• Removed from AO: *{n}* {'person' if n == 1 else 'people'} "
-           f"({len(done_)} office{'' if len(done_) == 1 else 's'})",
-           f"• Answered, nobody left: *{len(clean)}*",
-           f"• No reply yet: *{len(waiting)}*"]
+           f"({len(done_)} office{'' if len(done_) == 1 else 's'})"
+           + mark("removed", "offices"),
+           f"• Answered, nobody left: *{len(clean)}*" + mark("clean"),
+           f"• No reply yet: *{len(waiting)}*" + mark("waiting")]
     for o in done_:
-        out += ["", f"🏢 *{_who(o)}* · Owner confirmed termination "
+        flag = f"{NEW} " if o["office"] in flagged else ""
+        out += ["", f"{flag}🏢 *{_who(o)}* · Owner confirmed termination "
                     f"{o.get('confirmed_on', '')}".rstrip()]
         out += [f"> {name}" for name in o["removed"]]
     kept = _kept_line(offices)
     if kept:
         out += [""] + kept
     if clean:
-        out += _list("✅ Nobody left", clean)
+        out += _list("✅ Nobody left", clean, flagged)
     if waiting:
         out += _list("⚠️ No reply yet", waiting)
     return "\n".join(out)
 
 
-def update(new: List[Dict], waiting: int) -> str:
-    """A NEW reply in the month's thread when more owners finish (Eve 11/2): the
-    summary is edited in place, and an edit doesn't notify anyone. Only the
-    owners who just finished; the summary above keeps the whole list.
-
-    new: [{owner, office, removed:[names], confirmed_on}]"""
-    out = [f"{C.UPDATE_HEAD}: {len(new)} more owner"
-           f"{'' if len(new) == 1 else 's'} answered"]
-    for o in new:
-        if o["removed"]:
-            out.append(f"🏢 *{o['owner']}* ({o['office']}) · Owner confirmed "
-                       f"termination {o.get('confirmed_on', '')}".rstrip())
-            out += [f"> {name}" for name in o["removed"]]
-    out += _kept_line(new)
-    clean = [o for o in new if not o["removed"]]
-    if clean:
-        out += _list("✅ Nobody left", clean) + [""]
-    if waiting:
-        out.append(f"⚠️ Still no reply: {waiting} owner"
-                   f"{'' if waiting == 1 else 's'}")
-    else:
-        out.append("✅ Every owner has answered.")
-    return "\n".join(out)
+def eve_ping(day, changed: bool) -> str:
+    """The only reply each run leaves in the thread (Eve 12/8): a tag and
+    yes/no. The ❗ in the post above say where."""
+    return (f"<@{C.EVELYN}> - updates on {day.month}/{day.day} "
+            f"{'✅' if changed else '❌'}")
 
 
 def pending_for_evelyn(offices: List[Dict]) -> str:
