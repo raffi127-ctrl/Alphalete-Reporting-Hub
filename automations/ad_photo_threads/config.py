@@ -484,10 +484,13 @@ OFFICES = [
         "tz": "America/Chicago",
         "live": True,          # 9/28: backfilled + pinned, 0 loose
         "sheet_id": SHEET_ID,
-        "source_channel": SOURCE_CHANNEL_ID,
         "live_channel": "C0C4UJHR2CB",     # #indeed-photos-rafael-hidalgos-funnel-3-24065
         "paused_before": "",
         "sources": RAF_FUNNEL_3,
+        # Eve 12/8: from 10/26 Aldana posts ":sparkles:3rd funnel - December
+        # 8th - 1st rounds" in #full-ai-test-rafael-hidalgo-25065-maria-q
+        # (C0CBEDBFXM2), not Raf's room -- nothing was read since.
+        "source_channel": ["C0CBEDBFXM2", SOURCE_CHANNEL_ID],
     },
     {
         # First office after Rafael (Eve 9/23). Daily thread in
@@ -619,8 +622,11 @@ _MORE = [
     # since 10/2, George's since 10/6). Photos channels created by Eve 10/8.
     ("jairo", "Jairo Ruiz", SOUTH_SHORE, "Jairo Ruiz", "21270", "Profits Management, Inc.",
      "C0C69Q2QWF4", "C0C7T8SMSSJ", r"first\s*round\s*thread"),
+    # Eve 12/8: from 10/27 Mafer posts the FIRST ROUND THREAD in
+    # #22477-skyline-elite-inc-george-delgado (C0CBZ93BHE0); the old room's
+    # last one is 10/26. Both read (like Rashad) so old weeks stay whole.
     ("george", "George Delgado", SOUTH_SHORE, "George Delgado", "22477", "Skyline Elite, Inc.",
-     "C0C81LUN0KS", "C0C7X614BPB", r"first\s*round\s*thread"),
+     ["C0CBZ93BHE0", "C0C81LUN0KS"], "C0C7X614BPB", r"first\s*round\s*thread"),
     # Omar Mohammad (Camila 10/19), office in Dearborn MI. Interviewers post
     # "*KALKAN MARKETING - 10/08 - 1st Rounds*" every day since 10/7; the
     # "KALKAN MARKETING - EOD - INTERVIEWERS REPORT" after doesn't match.

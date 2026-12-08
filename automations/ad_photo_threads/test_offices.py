@@ -66,8 +66,10 @@ class OfficesTest(unittest.TestCase):
         self.assertEqual([s["office_id"] for s in f3["sources"]], ["24065"])
         self.assertEqual(f2["live_channel"], "C0C4VMBEU7P")
         self.assertEqual(f3["live_channel"], "C0C4UJHR2CB")
-        for o in (f2, f3):
-            self.assertEqual(o["source_channel"], f1["source_channel"])
+        self.assertEqual(f2["source_channel"], f1["source_channel"])
+        # Eve 12/8: the 3rd funnel's 1st rounds moved to their own room 10/26;
+        # Raf's room is still read for the days before.
+        self.assertEqual(f3["source_channel"], ["C0CBEDBFXM2", f1["source_channel"]])
 
     def test_raf_funnel_thread_wordings_dont_cross(self):
         irving = "🦏 Alphalete (Irving) - September 18th- 1st Rounds 🦏"
