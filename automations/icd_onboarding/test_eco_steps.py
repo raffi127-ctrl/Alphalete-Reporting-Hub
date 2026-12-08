@@ -520,3 +520,58 @@ def test_both_columns_belong_to_the_ownerville_step():
     owned = set(F.columns_for("ownerville"))
     for col in ES.VERIFIED_BY_DIGI_DOCS:
         assert col in owned, col
+
+
+# --- a funnel this login cannot open ----------------------------------------
+
+def _seed_src():
+    import inspect
+    from automations.icd_onboarding import eco_steps as _ES
+    return inspect.getsource(_ES.seed)
+
+
+def test_an_unopenable_funnel_does_not_cost_the_other_funnels():
+    """Raf's board was pointed at 11280 + 24226 on 2026-12-07 and 24226 is
+    not in the picker of the login on his box. `select_office` raised, the
+    exception left the funnel loop, and `people` -- which accumulates across
+    funnels and is written only AFTER the loop -- went out of scope with
+    11280's whole roster still in it. Every pass failed and the board gained
+    nobody, over a funnel that was never readable.
+
+    `sessions` already says "ONE FUNNEL NEVER COSTS THE NEXT"; the seed was
+    the one place that did not honour it.
+    """
+    src = _seed_src()
+    assert "OfficeNotAvailable" in src, "the seed must name the access failure"
+    assert "unreadable[account]" in src, "it must record the funnel it skipped"
+    # The skip has to CONTINUE the loop, not return out of it.
+    where = src.index("unreadable[account]")
+    assert "continue" in src[where:where + 700], \
+        "an unopenable funnel must continue to the next, not end the step"
+
+
+def test_only_an_access_failure_is_skipped():
+    """A picker that never responded at all is transient and the caller's
+    retry is the cure, so everything other than OfficeNotAvailable still
+    raises -- otherwise a broken page reads as 'that funnel is empty'."""
+    src = _seed_src()
+    assert 'type(e).__name__ != "OfficeNotAvailable"' in src
+    where = src.index('type(e).__name__ != "OfficeNotAvailable"')
+    assert "raise" in src[where:where + 120]
+
+
+def test_every_funnel_unreadable_is_a_failed_read():
+    """Skipping one is safe because the others answer. When none did there is
+    no answer at all, and seeding from that would say "nobody is due in"
+    about a week nobody could look at."""
+    src = _seed_src()
+    assert "len(unreadable) == len(accounts)" in src
+    where = src.index("len(unreadable) == len(accounts)")
+    assert "raise RuntimeError" in src[where:where + 200]
+
+
+def test_a_partial_read_is_said_out_loud_in_the_report():
+    """An unreadable funnel is not an empty one: the step's own report has to
+    carry it, or a board short a whole funnel's people reads as finished."""
+    src = _seed_src()
+    assert 'note("seed"' in src

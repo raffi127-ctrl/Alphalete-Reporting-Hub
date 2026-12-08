@@ -134,6 +134,20 @@ Blue Ink key:
    ApplicantStream records the disqualify/decline action but not why, so
    the dashboard can't show those two boxes without it.
 
+5. **Give Lucy's login on Raf's ECO Mac access to funnel 24226** (his own
+   LinkedIn funnel), 2026-12-07. His onboarding board is built from 11280 +
+   24226, and 24226 is not in the office picker of the account that signs in
+   on that machine:
+
+       OfficeNotAvailable: office 24226 is not in this account's office
+       picker -- check the login has access, or drop it from OFFICE_IDS
+
+   Megan sees both in HER picker, so the funnel exists and is his -- it is
+   the Lucy account that is short. Until it is granted, the board carries
+   11280's people only and says so on every pass; nobody from the LinkedIn
+   funnel appears. The seed skips it rather than failing now
+   (`eco_steps.seed`), so this costs coverage, not the whole step.
+
 ## Done
 
 (nothing yet)

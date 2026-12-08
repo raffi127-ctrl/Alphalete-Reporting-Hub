@@ -1086,6 +1086,22 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
     seen = set()
     by_name: Dict[str, str] = {}
     labels = _funnel_labels(office_key)
+    # FUNNELS THIS LOGIN CANNOT OPEN. Kept rather than raised, because one
+    # funnel must never cost the next -- `sessions` says so in those words
+    # and the seed was the one place that did not honour it. On 2026-12-07
+    # Raf's board was pointed at 11280 + 24226 and 24226 is not in the
+    # picker of the login on his box: `select_office` raised, the exception
+    # left the loop, and `people` -- which accumulates across funnels and is
+    # written only after it -- went out of scope with 11280's whole roster
+    # still in it. Every pass failed and the board gained nobody, from a
+    # funnel that was never readable in the first place.
+    #
+    # SAFE TO SKIP, and only because of what the seed does NOT do: it adds
+    # rows and never takes one away, so a funnel left unread means people
+    # not added yet, never people wrongly removed. It is still said out loud
+    # on every pass and carried into the step's own report -- an unreadable
+    # funnel is not an empty one ([[feedback_empty_means_proven_zero]]).
+    unreadable: Dict[str, str] = {}
     # WHICHEVER APPLICANTSTREAM THIS MACHINE HAS (`sessions`). On a Lucy that
     # is the warm console everybody shares; on the office's own computer it is
     # the Chrome `resume_push` already signs in, with THEIR login -- which is
@@ -1119,7 +1135,23 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
                 log("  opening a fresh ApplicantStream for funnel %s -- the "
                     "last one was closed under us" % account)
                 app = SES.revive_appstream(office_key, log=log)
-            app.select_office(account)
+            # ACCESS, NOT A HICCUP. `OfficeNotAvailable` means the picker
+            # ANSWERED and holds no row for this id, so it will never come
+            # right by waiting or retrying -- the login has to be given the
+            # funnel. Anything else still raises: a picker that never
+            # responded is transient and the caller's retry is the cure.
+            try:
+                app.select_office(account)
+            except Exception as e:      # noqa: BLE001 -- re-raised below
+                if type(e).__name__ != "OfficeNotAvailable":
+                    raise
+                unreadable[account] = str(e)
+                log("  seed: funnel %s is NOT in this login's office picker "
+                    "-- skipped, and nobody from it is on the board. The "
+                    "login on this machine has to be given access to %s; "
+                    "waiting will not fix it. The other funnel(s) still "
+                    "seed." % (account, account))
+                continue
             # WHO IS DUE IN. The Retention Report answers this in TWO page
             # loads where the calendar walk takes seven (Megan, 2026-11-09:
             # "you should just look at the retention details report and not
@@ -1304,6 +1336,26 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
                     % (account, type(e).__name__,
                        " ".join(_why_it_went(app, e).split())[:260]
                        or "no message"))
+    # EVERY FUNNEL UNREADABLE IS A FAILED READ, not a week with nobody on
+    # it. Skipping one funnel is safe because the others still answer; when
+    # none of them did, there is no answer at all, and seeding from that
+    # would say "nobody is due in" about a week nobody could look at
+    # ([[feedback_empty_means_proven_zero]]).
+    if unreadable and len(unreadable) == len(accounts):
+        raise RuntimeError(
+            "none of %s's funnels could be opened -- %s. The login on this "
+            "machine has no access to any of them, so nothing was read and "
+            "nothing was seeded. This is an access gap, not a hiccup: "
+            "waiting will not fix it."
+            % (office_key, "; ".join("%s (%s)" % (a, w.split(" -- ")[0])
+                                     for a, w in sorted(unreadable.items()))))
+    if unreadable:
+        note("seed", "funnel(s) %s are not in this login's office picker, so "
+                     "nobody from them is on the board -- the other %d "
+                     "seeded normally. The login needs access; waiting will "
+                     "not fix it."
+                     % (", ".join(sorted(unreadable)),
+                        len(accounts) - len(unreadable)))
     got = F.seed_anywhere(office_key, week_start, people,
                           dry_run=dry_run, log=log)
     if not names_only:
