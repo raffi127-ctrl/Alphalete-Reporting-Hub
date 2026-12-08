@@ -169,6 +169,16 @@ def _report(people: List[NewStart], sent_map: dict, tab_title: str):
     for p in people:
         if not p.eligible:
             skipped.append(p)
+        elif mark.is_ticked(p):
+            # A ticked Blue Ink box means Blue Ink shows them SIGNED (the
+            # untick check clears any tick Blue Ink contradicts). Signed is
+            # done: never mail a second packet, whatever the log says. Until
+            # 2026-12-08 the send list never looked at the tick, so a person
+            # whose email was corrected on the sheet after their send, or who
+            # the team hand-sent under another address, looked unsent and was
+            # queued again (two signed new starts on the 12.7 tab).
+            p.skip_reason = "already signed (Blue Ink box ticked)"
+            skipped.append(p)
         elif ledger.seen(sent_map, p):
             dupes.append(p)
         else:
