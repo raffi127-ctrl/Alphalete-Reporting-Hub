@@ -86,6 +86,61 @@ def test_an_already_ticked_row_is_not_rewritten():
     assert B.tick_plan(rows, "Digi Docs", ["Ada Fournier"]) == []
 
 
+# ------------------------------------------- the removal section is inert
+#
+# A row somebody marked off still exists -- it is how the board answers what
+# happened to somebody months later, and it is what stops the seed adding them
+# back. Nothing a machine does may change it again.
+
+def test_marked_off_is_asked_in_one_place():
+    live = B.seed_rows(_cal("Ada Fournier"), MONDAY)[0]
+    off = dict(B.seed_rows(_cal("Bruno Castell"), MONDAY)[0],
+               **{B.TERMINATED_AT: "11/12/2026"})
+    assert B.marked_off(off) is True
+    assert B.marked_off(live) is False
+    assert [r["Name"] for r in B.live([live, off])] == ["Ada"]
+
+
+def test_a_blank_terminated_cell_is_not_marked_off():
+    """Including whitespace somebody left behind -- that is not a removal."""
+    for said in ("", "   ", None):
+        row = dict(B.seed_rows(_cal("Ada Fournier"), MONDAY)[0],
+                   **{B.TERMINATED_AT: said})
+        assert B.marked_off(row) is False, repr(said)
+
+
+def test_a_tick_never_lands_on_a_row_somebody_marked_off():
+    """`names` is a list of PEOPLE and two rows can carry one name, so "who did
+    we decide about" and "which cells get written" are different questions.
+
+    Raf's board, 2026-12-08: one new start had eight duplicate rows, all marked
+    off the day before, and the live row's Showed Up and Contact Added were
+    written onto all nine."""
+    rows = [B.seed_rows(_cal("Ada Fournier"), MONDAY)[0],
+            dict(B.seed_rows(_cal("Ada Fournier"), MONDAY)[0],
+                 **{B.TERMINATED_AT: "11/12/2026",
+                    B.REMOVED_WHY: "Duplicate row"})]
+    assert B.tick_plan(rows, "Blue Ink", ["Ada Fournier"]) == [0]
+
+
+def test_a_marked_off_row_alone_is_ticked_not_at_all():
+    rows = [dict(B.seed_rows(_cal("Ada Fournier"), MONDAY)[0],
+                 **{B.TERMINATED_AT: "11/12/2026"})]
+    assert B.tick_plan(rows, "Blue Ink", ["Ada Fournier"]) == []
+
+
+def test_for_week_still_carries_the_marked_off_rows():
+    """`live` is deliberately NOT folded into `for_week`: the panel, the chase
+    sheet and `merge` all need them -- `merge` because a row somebody took off
+    the board is exactly what stops the seed adding them back."""
+    rows = [B.seed_rows(_cal("Ada Fournier"), MONDAY)[0],
+            dict(B.seed_rows(_cal("Bruno Castell"), MONDAY)[0],
+                 **{B.TERMINATED_AT: "11/12/2026"})]
+    assert len(B.for_week(rows, MONDAY)) == 2
+    got = B.merge(rows, B.seed_rows(_cal("Ada Fournier", "Bruno Castell"), MONDAY))
+    assert got["add"] == [], "a marked-off row must not be re-added"
+
+
 def test_the_classroom_is_not_a_machine_column():
     """It is the ICD's: they say who goes on which printed sheet."""
     rows = B.seed_rows(_cal("Ada Fournier"), MONDAY)

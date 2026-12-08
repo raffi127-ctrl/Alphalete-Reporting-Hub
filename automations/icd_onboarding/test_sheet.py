@@ -793,3 +793,68 @@ def test_the_gspread_apply_path_clears_nothing_on_a_dry_run(monkeypatch):
             {"Ada Fournier": {"Digi Docs": False}},
             dry_run=True, log=lambda *a: None)
     assert seen == []
+
+
+# ----------------------------------------- the removal section is inert
+#
+# The reproduction of Raf's board, 2026-12-08: one new start with eight
+# duplicate rows, all marked off the day before, and the live row's ticks
+# written onto all nine. `fillers.plan` decided correctly; the WRITE matched
+# by name across every row in the week and asked nothing about Terminated.
+
+def _dup_pair(name="Jesus Carbajal", **steps):
+    """One live row and one marked-off duplicate of the same person."""
+    return [_person(name, **steps),
+            _person(name, **dict(steps, **{B.TERMINATED_AT: "11/12/2026",
+                                           B.REMOVED_WHY: "Duplicate row"}))]
+
+
+def test_write_step_leaves_a_marked_off_duplicate_alone():
+    ws = FakeWS(_dup_pair())
+    from automations.icd_onboarding import fillers as F
+    got = F.plan(B.for_week(S.rows_of(ws.get_all_values()), MONDAY),
+                 "contacts", {"Jesus Carbajal": {"Contact Added": True}})
+    assert got["Contact Added"], "the planner should still decide for them"
+    n = S.write_step(FakeBook(ws), MONDAY, "Contact Added", got["Contact Added"],
+                     ws=ws, log=lambda *a: None)
+    assert n == 1
+    assert [r for r, _ in ws.updates] == [
+        "%s2" % S._a1(HEAD.index("Contact Added") + 1)]
+
+
+def test_write_step_writes_nothing_when_the_only_row_is_marked_off():
+    ws = FakeWS([_person("Ada Fournier", **{B.TERMINATED_AT: "11/12/2026"})])
+    n = S.write_step(FakeBook(ws), MONDAY, "Contact Added",
+                     {"Ada Fournier": "11/09/2026"}, ws=ws, log=lambda *a: None)
+    assert n == 0 and ws.updates == []
+
+
+def test_write_step_still_advances_a_status_on_the_live_row_only():
+    """The status columns take the same path and the same rule."""
+    ws = FakeWS(_dup_pair(**{"BG Status": "Sent"}))
+    n = S.write_step(FakeBook(ws), MONDAY, "BG Status",
+                     {"Jesus Carbajal": "Passed"}, ws=ws, log=lambda *a: None)
+    assert n == 1
+    assert [r for r, _ in ws.updates] == [
+        "%s2" % S._a1(HEAD.index("BG Status") + 1)]
+
+
+def test_tick_leaves_a_marked_off_duplicate_alone():
+    """`sheet.tick` goes through board.tick_plan, which now asks too."""
+    ws = FakeWS(_dup_pair())
+    n = S.tick(FakeBook(ws), MONDAY, "Contact Added", ["Jesus Carbajal"],
+               log=lambda *a: None)
+    assert n == 1
+    assert [r for r, _ in ws.updates] == [
+        "%s2" % S._a1(HEAD.index("Contact Added") + 1)]
+
+
+def test_fill_blanks_leaves_a_marked_off_duplicate_alone():
+    """It had this rule already; pinned so it cannot be lost in a refactor."""
+    ws = FakeWS(_dup_pair())
+    n = S.fill_blanks(ws, MONDAY, "Headshot Photo",
+                      {"Jesus Carbajal": "n/a"}, dry_run=False,
+                      log=lambda *a: None)
+    assert n == 1
+    assert [r for r, _ in ws.updates] == [
+        "%s2" % S._a1(HEAD.index("Headshot Photo") + 1)]

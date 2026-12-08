@@ -568,6 +568,35 @@ def for_week(rows: List[Dict], week_start: dt.date) -> List[Dict]:
     return [r for r in rows if str(r.get(WEEK) or "").strip() == want]
 
 
+def marked_off(row: Dict) -> bool:
+    """Has somebody taken this row off the board?
+
+    THE ONE PLACE THIS IS ASKED. Every writer has to skip these rows, and
+    before 2026-12-08 each one spelled the test itself -- which is how three
+    of them ended up not spelling it at all. `fillers.plan` had it, so a tick
+    was planned for the right person and then written by name onto EVERY row
+    carrying that name, marked off or not: Raf's board, 2026-12-08, where one
+    new start's duplicate rows had been marked off the day before and all nine
+    took `Showed Up` and `Contact Added` anyway.
+
+    The removal section is part of the board and is meant to be INERT -- the
+    row is still there to answer what happened to somebody months later, and
+    nothing a machine does should change it again (see `mark_removed`).
+    """
+    return bool(str(row.get(TERMINATED_AT) or "").strip())
+
+
+def live(rows: Iterable[Dict]) -> List[Dict]:
+    """The rows a machine may still write to: everything not marked off.
+
+    NOT folded into `for_week`, on purpose. The panel, the chase sheet and
+    `merge` all need the marked-off rows -- `merge` specifically, because a
+    row somebody took off the board is what stops the seed adding them back.
+    Only the WRITERS narrow to this.
+    """
+    return [r for r in rows if not marked_off(r)]
+
+
 def weeks_on(rows: List[Dict]) -> List[str]:
     """Every week the tab holds, newest first -- what the picker offers."""
     seen = {str(r.get(WEEK) or "").strip() for r in rows}
@@ -706,6 +735,10 @@ def tick_plan(rows: List[Dict], column: str, names: Iterable[str]) -> List[int]:
     row NOT in `names` is never cleared -- a tick is evidence that something
     happened, and nothing here is entitled to say it did not. A cell holding
     only an ASK is still outstanding -- see `answered`.
+
+    AND NEVER A ROW SOMEBODY MARKED OFF -- `marked_off`. `names` is a list of
+    PEOPLE, and two rows can carry one name, so "who did we decide about" and
+    "which cells get written" are not the same question.
     """
     if column not in TICKS:
         raise ValueError(
@@ -714,6 +747,8 @@ def tick_plan(rows: List[Dict], column: str, names: Iterable[str]) -> List[int]:
     want = {_fold(n) for n in names}
     out = []
     for i, r in enumerate(rows):
+        if marked_off(r):
+            continue                  # the removal section is inert
         who = _fold("%s%s" % (r.get("Name", ""), r.get("Last Name", "")))
         if who in want and not answered(r.get(column)):
             out.append(i)

@@ -135,9 +135,7 @@ def plan(rows: List[Dict], source: str,
     """
     allowed = set(columns_for(source))
     by_key = {}
-    for r in rows:
-        if str(r.get(B.TERMINATED_AT) or "").strip():
-            continue                      # marked off — not ours to tick
+    for r in B.live(rows):                # marked off — not ours to tick
         by_key[B._fold("%s%s" % (r.get("Name", ""), r.get("Last Name", "")))] = r
 
     import datetime as _dt
@@ -434,9 +432,7 @@ def clears(rows: List[Dict], source: str,
         return {}
     allowed = set(columns_for(source))
     by_key = {}
-    for r in rows:
-        if str(r.get(B.TERMINATED_AT) or "").strip():
-            continue
+    for r in B.live(rows):
         by_key[B._fold("%s%s" % (r.get("Name", ""), r.get("Last Name", "")))] = r
 
     out: Dict[str, List[str]] = {}

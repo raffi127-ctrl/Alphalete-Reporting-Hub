@@ -2695,6 +2695,14 @@ function _boardTick(office, a) {
   var wrote = [], held = 0;
   got.rows.forEach(function (r) {
     if (String(r['Week of'] || '').trim() !== week) return;
+    // MARKED OFF IS NOT A CELL THIS MAY TOUCH. `names`/`values` are keyed by
+    // PERSON and two rows can carry one name, so a tick decided for somebody's
+    // live row was being written onto their marked-off rows as well -- Raf's
+    // board, 2026-12-08, where one new start's eight duplicate rows had been
+    // marked off the day before and all of them took Showed Up and Contact
+    // Added anyway. The removal section is meant to be inert; _boardClear and
+    // _boardDigiDocs have asked this all along. Mirrors board.marked_off.
+    if (String(r['Terminated'] || '').trim()) return;
     var k = _boardKey((r['Name'] || '') + ' ' + (r['Last Name'] || ''));
     if (!(k in want)) return;
     var val = want[k];

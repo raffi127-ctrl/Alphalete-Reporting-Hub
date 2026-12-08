@@ -104,8 +104,16 @@ class TheRelayAcceptsAnExplicitValue(unittest.TestCase):
         block = src.split("var isStatus =")[1].split("var wrote =")[0]
         # the else branch (a non-status column) reads a.values as well as names
         self.assertIn("a.values", block.split("} else {")[1])
-        # and the write-once rule is still the one that follows
-        after = src.split("var wrote =")[1][:900]
+        # and the write-once rule is still inside the row loop that follows.
+        #
+        # Scoped to _boardTick's own body rather than the first 900 characters
+        # after `var wrote =`: a comment added inside the loop pushed the line
+        # out of that window on 2026-12-08 and failed a rule that was still
+        # there. The question is "is it in this function", not "is it within
+        # 900 characters".
+        i = src.index("function _boardTick")
+        body = src[i:src.index("\nfunction ", i + 1)]
+        after = body[body.index("var wrote ="):]
         self.assertIn("if (!isStatus) { held++; return; }", after)
 
 

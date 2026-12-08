@@ -624,8 +624,9 @@ def write_step(workbook, week_start: dt.date, column: str,
     `tick` writes today's date, which proves something happened. Some steps
     want to say WHICH answer came back instead — BG Status carries Passed /
     Failed / Unperformable (Megan, 2026-11-09). Same rules either way: only
-    this week's rows, only cells that are still empty, never a column a machine
-    does not own, and nothing is ever cleared.
+    this week's rows, only cells that are still empty, never a row somebody
+    marked off, never a column a machine does not own, and nothing is ever
+    cleared.
     """
     # `ws` lets a caller that has already opened the tab hand it over.
     # Applying a source's five columns used to re-open and re-read the board
@@ -650,6 +651,13 @@ def write_step(workbook, week_start: dt.date, column: str,
     writes, greens = [], []
     status_col = column in B.STATUS_STEPS
     for r in mine:
+        # MARKED OFF IS NOT A CELL THIS MAY TOUCH. `people` is keyed by PERSON,
+        # and `fillers.plan` already dropped their marked-off rows when it
+        # decided -- but two rows can carry one name, so the write has to ask
+        # again per row or the decision about the live row lands on the dead
+        # ones too (Raf's board, 2026-12-08). See board.marked_off.
+        if B.marked_off(r):
+            continue
         key = B._fold("%s%s" % (r.get("Name", ""), r.get("Last Name", "")))
         if key not in want:
             continue
@@ -772,9 +780,7 @@ def clear_cells(ws, week_start: dt.date, column: str, names,
             "which answer came back. See fillers.clears." % column)
     a1 = _a1(cols[column] + 1)
     cells = []
-    for r in B.for_week(rows_of(grid), week_start):
-        if str(r.get(B.TERMINATED_AT) or "").strip():
-            continue
+    for r in B.live(B.for_week(rows_of(grid), week_start)):
         key = B._fold("%s%s" % (r.get("Name", ""), r.get("Last Name", "")))
         if key not in want:
             continue

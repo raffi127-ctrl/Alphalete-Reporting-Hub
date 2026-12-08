@@ -499,3 +499,55 @@ def test_no_names_clears_nothing():
     body = _board_clear_body()
     i = body.index("if (!Object.keys(want).length)")
     assert i < body.index("_boardRows(sh)")
+
+
+# ----------------------------------------- the removal section is inert
+#
+# Raf's board, 2026-12-08: one new start's eight duplicate rows had been marked
+# off the day before and all nine rows took the live row's Showed Up and
+# Contact Added. The relay matches by name across the week exactly as the
+# gspread side does, so it needs the same rule.
+
+def _fn_body(name: str) -> str:
+    code = _code()
+    i = code.index("function %s" % name)
+    return code[i:code.index("\nfunction ", i + 1)]
+
+
+def _row_loop(name: str) -> str:
+    """The `got.rows.forEach(...)` body -- the part that decides per ROW, as
+    opposed to the `want` map built per PERSON above it."""
+    body = _fn_body(name)
+    return body[body.index("got.rows.forEach"):]
+
+
+def test_the_tick_skips_a_row_somebody_marked_off():
+    loop = _row_loop("_boardTick")
+    assert "r['Terminated']" in loop
+    # Asked inside the per-row loop and BEFORE the write, which is the part
+    # that matters: the `want` map above it is keyed by person, not by row.
+    assert loop.index("r['Terminated']") < loop.index("setValue(")
+
+
+def test_every_relay_writer_that_matches_by_name_asks_about_terminated():
+    """board_tick carries the ticks, the statuses AND write_values
+    (relay_board.write_values posts to board_tick), so this one check covers
+    three of the four write paths; board_clear is the fourth.
+
+    _boardColumn is the deliberate exception: it is the panel saving the ICD's
+    OWN columns (Campaign, Classroom, Gender, Location), and board.py's own
+    note on NOT_COMPLETED_REASON says the admin still overrules the board --
+    a person typing in their own column is not what this rule guards against.
+    """
+    for name in ("_boardTick", "_boardClear", "_boardDigiDocs"):
+        assert "Terminated" in _fn_body(name), name
+
+
+def test_write_values_and_advance_both_post_to_board_tick():
+    """Which is why fixing _boardTick is enough for them. If either grows its
+    own op, it needs the Terminated check too and this test should fail."""
+    src = Path(RB.__file__).read_text(encoding="utf-8")
+    for fn in ("def write_values", "def advance"):
+        i = src.index(fn)
+        body = src[i:src.index("\ndef ", i + 1)]
+        assert '"board_tick"' in body, fn
