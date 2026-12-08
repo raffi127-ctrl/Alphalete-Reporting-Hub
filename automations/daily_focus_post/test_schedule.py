@@ -229,15 +229,23 @@ class CalendarPictures(unittest.TestCase):
         for x in p:
             x.start()
             self.addCleanup(x.stop)
+        import dataclasses
+        self.office = dataclasses.replace(roster.RAF,
+                                          calendar_shots=(("24065", "AI"),))
 
     def _cal(self, img):
         return [c.kwargs["comment"] for c in img.call_args_list
                 if "calendar for" in (c.kwargs.get("comment") or "")]
 
+    def test_raf_gets_no_extra_calendar_today(self):
+        # pulled 2026-12-08: Raf wanted the Focus Report for AI, not this
+        self.assertEqual([k for _o, _l, k in R._calendar_shots(roster.RAF)],
+                         ["raf|linkedin"])
+
     def test_linkedin_then_ai_in_the_thread(self):
         with mock.patch.object(S, "screenshot",
                                return_value={"first": 27, "second": 23}),                 mock.patch.object(R.smp, "post_reply_with_image") as img:
-            out = R.booked_office(roster.RAF, FRI, "DF.1", dry_run=False)
+            out = R.booked_office(self.office, FRI, "DF.1", dry_run=False)
         cal = self._cal(img)
         self.assertEqual(len(cal), 2)
         self.assertIn("LinkedIn (24226)", cal[0])
@@ -252,12 +260,12 @@ class CalendarPictures(unittest.TestCase):
                 raise RuntimeError("calendar")
             return {"first": 1, "second": 1}
         with mock.patch.object(S, "screenshot", side_effect=shot),                 mock.patch.object(R.smp, "post_reply_with_image"):
-            out = R.booked_office(roster.RAF, FRI, "DF.1", dry_run=False)
+            out = R.booked_office(self.office, FRI, "DF.1", dry_run=False)
         self.assertIn("AI picture (24065)", out["error"])
         self.assertNotIn("raf|calendar|24065", self.state)
         with mock.patch.object(S, "screenshot",
                                return_value={"first": 1, "second": 1}) as sh,                 mock.patch.object(R.smp, "post_reply_with_image") as img:
-            R.booked_office(roster.RAF, FRI, "DF.1", dry_run=False)
+            R.booked_office(self.office, FRI, "DF.1", dry_run=False)
         self.assertEqual([c.args[1] for c in sh.call_args_list], ["24065"])
         self.assertEqual(len(self._cal(img)), 1)
 
