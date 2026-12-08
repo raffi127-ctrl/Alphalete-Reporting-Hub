@@ -10,7 +10,7 @@ DD Detail crosstab this builds an .xlsx with:
             A Rep | B % (yellow, editable) | C Revenue | D Total Payout |
             E Level / Note (+ lost-leadership reason) | F Lost Leadership
             Pay checkbox, Level 1-3 only (ticked = 35%) |
-            G Sunday Internet Revenue | H Commission | I Guarantee |
+            G Sunday Owner's Pay | H Commission | I Guarantee |
             J Base Pay | K Bonus | L Gas Bonus.   D = MAX(H, I) + J + K + L.
   <rep>     one tab per paid rep: the payout details that apply to them
             (nothing 0 / blank / "No"; no Level / Note), their sales, then
@@ -53,8 +53,8 @@ THE % RULES (Maud 2026-11-24, "How You Get Paid" grid). First match wins:
   Partner Pay". Bonuses come from "RAF PNL 2026 (NEW)" (All in One - Raf),
   the column for the week before the DD week (DD WE 11/22 -> WE 11/15),
   found by row label so inserted rows don't break it.
-  SUNDAY INTERNET: new-internet lines (Internet 25/300/500/1000/5000, not
-  upgrades) with a Sunday sale date pay 85% (or the rep's % if higher).
+  SUNDAY OWNER'S PAY: new-internet lines (Internet 25/300/500/1000/5000, not
+  upgrades) with a Sunday sale date pay Owner Pay 70% (or the rep's % if higher).
   NO REP: DD lines with no rep get their own row named by what they are
   (e.g. 'Port Line'), % blank, grey. Captain Bonus lines are left out.
 
@@ -196,14 +196,17 @@ BONUS_ROWS = {
 NO_COMMISSION: set = set()
 BONUS_TAB = "RAF PNL 2026 (NEW)"
 LINKEDIN_PCT = 0.70
-SUNDAY_INTERNET_PCT = 0.85
-SUNDAY_NOTE = "Sunday internet 85%"
+#: Sunday new internet = Owner Pay, 70% (Maud 2026-12-08; was 85%).
+#: "Owner Pay" is always 70% and only on internet lines.
+OWNER_PAY_PCT = 0.70
+SUNDAY_INTERNET_PCT = OWNER_PAY_PCT
+SUNDAY_NOTE = "Sunday Owner's Pay 70%"
 #: Sales on these dates pay this % (or the rep's own % if higher), any product
 #: (Maud 2026-12-02: Thanksgiving sales are 70%). Paid by SALE date, so they
 #: keep paying right whatever week they activate in.
 DATE_RATES = {dt.date(2026, 11, 26): (0.70, "Thanksgiving 70%")}
 #: (rep, sale date) whose Sunday new internet is paid as regular pay, no
-#: Sunday 85% (Maud 2026-12-02: Ian Rodriguez's 11/29 sale).
+#: Sunday Owner's Pay (Maud 2026-12-02: Ian Rodriguez's 11/29 sale).
 NO_SUNDAY_BONUS = {("Ian Rodriguez", dt.date(2026, 11, 29))}
 #: Like DATE_RATES, for one source's lines only, over a sale-date range:
 #: (source, first day, last day, %, note). Maud 2026-12-02: every Spectrum /
@@ -273,10 +276,12 @@ EXTRA_TYPES = ("NPA", "Clawback")     # "Other" dropped (Maud 2026-11-24)
 EXTRA_ROWS = 150
 SOURCE_HEADER = "AT&T / Spectrum"
 APPS_HEADER = "App Last Week"         # Maud 2026-12-03
-#: "Level / Note" was "Level / Rule" before 12/3 — old sheets are read by either
-OLD_HEADERS = {"Level / Note": "Level / Rule"}
+SUNDAY_HEADER = "Sunday Owner's Pay"   # Maud 2026-12-08 (was "Sunday Internet Revenue")
+#: payout headers renamed since — old sheets are read by either name
+#: ("Level / Note" was "Level / Rule" before 12/3)
+PAYOUT_OLD_HEADERS = {"Level / Note": "Level / Rule", SUNDAY_HEADER: "Sunday Internet Revenue"}
 PAYOUT_HEADERS = ["Rep Name", SOURCE_HEADER, "Team", "Commission %", "Revenue Brought In", "Total Payout",
-                  APPS_HEADER, "Level / Note", "Lost Leadership Pay", "Sunday Internet Revenue",
+                  APPS_HEADER, "Level / Note", "Lost Leadership Pay", SUNDAY_HEADER,
                   "Commission", "Guarantee", "Base Pay", "Gas Bonus",
                   "Customer Bonus", "Training Bonus", "Extra Bonus",
                   "Final Pay", "Bonus", "NPA", "Clawback"]
@@ -304,7 +309,7 @@ REP_DETAILS = [
     ("App Last Week", PL[APPS_HEADER], None),
     ("Commission %", PL["Commission %"], "0%"),
     ("Revenue Brought In", PL["Revenue Brought In"], MONEY),
-    ("Sunday Internet Revenue (85%)", PL["Sunday Internet Revenue"], MONEY),
+    (SUNDAY_HEADER + " (70%)", PL[SUNDAY_HEADER], MONEY),
     ("Lost Leadership Pay", PL["Lost Leadership Pay"], None),
     ("Commission", PL["Commission"], MONEY),
     ("Guarantee", PL["Guarantee"], MONEY),
@@ -1009,7 +1014,7 @@ def _hcol(head, h):
     """0-based column of header h on a payout tab — sheets made before the
     Team column (11/24) have everything one column to the left."""
     hs = [str(x).strip() for x in head]
-    for name in (h, OLD_HEADERS.get(h)):
+    for name in (h, PAYOUT_OLD_HEADERS.get(h)):
         if name and name in hs:
             return hs.index(name)
     return PAYOUT_HEADERS.index(h) - sum(1 for x in (SOURCE_HEADER, "Team", APPS_HEADER)
@@ -1418,8 +1423,16 @@ def is_sunday_internet(rec):
                                              or NEW_INTERNET.match(str(rec["Product"]).strip())))
 
 
+def is_internet(rec):
+    """A new-internet line (same test as the Sunday rule)."""
+    return bool(rec.get("_new_internet") or NEW_INTERNET.match(str(rec["Product"]).strip()))
+
+
 def date_rate(rec):
-    """(%, note) when the sale date has its own rate (DATE_RATES), else None."""
+    """(%, note) when the sale date has its own rate (DATE_RATES), else None.
+    Owner Pay (70%) days / ranges pay on internet lines only (Maud 2026-12-08)."""
+    if not is_internet(rec):
+        return None
     d = _date(rec["Sale Date"])
     if d in DATE_RATES:
         return DATE_RATES[d]
@@ -1747,9 +1760,9 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         sun = (f'SUMIFS({J},{A},A{i},{K},"*{SUNDAY_NOTE}*")'
                f'-SUMIFS({J},{A},A{i},{K},"*{SUNDAY_NOTE}*{SPLIT}*")'
                f'-SUMIFS({J},{A},A{i},{K},"*{SUNDAY_NOTE}*",{K},"*{NS_TAG}*")')
-        wr.cell(i, PC["Sunday Internet Revenue"], f'=IF({sun}=0,"",{sun})').number_format = MONEY
+        wr.cell(i, PC[SUNDAY_HEADER], f'=IF({sun}=0,"",{sun})').number_format = MONEY
         if key not in no_comm:
-            pb, rv, sg = L_["Commission %"], L_["Revenue Brought In"], L_["Sunday Internet Revenue"]
+            pb, rv, sg = L_["Commission %"], L_["Revenue Brought In"], L_[SUNDAY_HEADER]
             # a new start's half of a 50% split is paid at the leader's % as a
             # customer-bonus line, not here (Maud 2026-11-30)
             ns_rev = f'SUMIFS({J},{A},A{i},{K},"*{NS_TAG}*")'
@@ -1790,7 +1803,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     n = len(reps) + len(extras) + 1
     t = n + 1
     wr.cell(t, 1, "TOTAL").font = Font(bold=True)
-    for hd in ("Revenue Brought In", "Total Payout", "Sunday Internet Revenue",
+    for hd in ("Revenue Brought In", "Total Payout", SUNDAY_HEADER,
                "Commission", "Guarantee", "Base Pay", "Bonus", "Gas Bonus",
                "Customer Bonus", "Training Bonus", "Extra Bonus",
                "Final Pay", "NPA", "Clawback"):
@@ -1877,7 +1890,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                   and SUNDAY_NOTE in str(d[NOTE_COL] or ""))
         # no commission -> no Commission % row either (Maud 2026-11-24)
         show = {PL["Commission %"]: bool(rev) and _p is not None,
-                PL["Revenue Brought In"]: bool(rev), PL["Sunday Internet Revenue"]: bool(sun),
+                PL["Revenue Brought In"]: bool(rev), PL[SUNDAY_HEADER]: bool(sun),
                 PL["Lost Leadership Pay"]: bool(lost),
                 "Lost Guarantee Pay": bool(guarantee_for(_name_key(rep), board)[1]),
                 "Level / Note": True,
@@ -2023,7 +2036,7 @@ def copy_manual_entries(old_id, new_id):
         f_typed = has_box and f is not None and (not was or f != lost_norm(was.get("f")))
         if f_typed:                               # changed by hand
             data.append({"range": f"{PL['Lost Leadership Pay']}{i}", "values": [[f]]})
-        e_old = cells.get("Level / Note", cells.get(OLD_HEADERS["Level / Note"], ""))
+        e_old = cells.get("Level / Note", cells.get(PAYOUT_OLD_HEADERS["Level / Note"], ""))
         t_kind, t_text = typed_note(e_old, was.get("e") if was else None)
         if t_kind:                                # a note typed in: keep it
             data.append({"range": f"{PL['Level / Note']}{i}",
@@ -2272,7 +2285,7 @@ def fit_rows(sheet_id):
 #: Collapsible column groups on the payout tab (Maud 2026-11-24): the pay
 #: breakdown (Sunday Internet .. Training Bonus) and Bonus / NPA / Clawback.
 #: 0-based, end exclusive.
-PAYOUT_GROUPS = ((PC["Sunday Internet Revenue"] - 1, PC["Training Bonus"]),
+PAYOUT_GROUPS = ((PC[SUNDAY_HEADER] - 1, PC["Training Bonus"]),
                  (PC["Bonus"] - 1, PC["Clawback"]))
 
 
@@ -2553,7 +2566,7 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
                 "App Last Week": str(v[APPS_HEADER]).strip() != "",
                 PL["Total Payout"]: True,
                 **{PL[h]: _nz(v[h]) for h in (
-                    "Revenue Brought In", "Sunday Internet Revenue", "Commission",
+                    "Revenue Brought In", SUNDAY_HEADER, "Commission",
                     "Guarantee", "Base Pay", "Bonus", "Gas Bonus", "Training Bonus",
                     "Extra Bonus")},
                 # Final Pay shown when something sits around it (Maud 11/24)
