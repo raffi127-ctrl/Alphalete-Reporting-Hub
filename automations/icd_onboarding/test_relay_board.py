@@ -365,3 +365,47 @@ class BoardDatesReadInTheSheetsZone(unittest.TestCase):
         body = body[:body.index("\n}\n")]
         self.assertIn("getSpreadsheetTimeZone()", body)
         self.assertIn("_boardCell(grid[i][c], tz)", body)
+
+
+def _board_seed_body() -> str:
+    """`_boardSeed`'s code, comments stripped."""
+    code = _code()
+    i = code.index("function _boardSeed")
+    j = code.index("\nfunction ", i + 1)
+    return code[i:j]
+
+
+def test_the_seed_judges_already_here_by_what_the_cell_shows():
+    """A date week and a text week must not disagree about the same Monday.
+
+    `put('Week of', week)` writes the string '12/06/2026' and Sheets STORES A
+    DATE. Every row the Hub seeded stayed text, so this check was handed a
+    Date for the relay's own rows and a String for everyone else's, they did
+    not compare equal, and the one person the relay had ever added came back
+    on EVERY pass -- 21 rows for one new start on Raf's board before anybody
+    counted (2026-12-07). It could not heal on its own, because each new row
+    was a Date too.
+    """
+    body = _board_seed_body()
+    assert "getDisplayValues()" in body, \
+        "the dedup must read what the cell SHOWS, not only getValues()"
+    assert "indexOf('Week of')" in body
+
+
+def test_the_seed_writes_the_week_as_text():
+    """So a row the relay adds looks like every row the Hub seeded."""
+    body = _board_seed_body()
+    assert "setNumberFormat('@')" in body, \
+        "without this Sheets turns the week string back into a date"
+    fmt = body.index("setNumberFormat('@')")
+    put = body.index("setValues(add)")
+    assert fmt < put, "the format has to be set BEFORE the values are written"
+
+
+def test_either_form_of_the_week_still_counts_as_already_here():
+    """This check may only ever mark MORE rows as present, never fewer -- the
+    worst a false match can do is decline to add a duplicate, while a false
+    miss is the bug above."""
+    body = _board_seed_body()
+    assert "shown !== week && String(r['Week of'] || '').trim() !== week" \
+        in body, "both the shown week and the raw week have to be accepted"

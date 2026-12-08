@@ -2552,9 +2552,33 @@ function _boardSeed(office, a) {
   var got = _boardRows(sh);
   if (!got.head.length) return {ok: false, error: 'The board has no header row.'};
 
+  // WHO IS ALREADY ON THIS WEEK -- JUDGED BY WHAT THE CELL SHOWS, not only by
+  // what getValues() made of it.
+  //
+  // THE BUG THIS FIXES, and it ran for a whole evening. `put('Week of', week)`
+  // below writes the string '12/06/2026'; Sheets parses it and STORES A DATE.
+  // Every other row on Raf's board was seeded from the Hub, where it stayed
+  // text. So getValues() handed this check a Date for the relay's own rows and
+  // a String for everyone else's, the two did not compare equal, and the one
+  // person the relay had ever added was re-added on EVERY pass -- 21 rows for
+  // Jesus Diego Carbajal by the time anybody counted (2026-12-07). It could
+  // never heal, because each new row was a Date too.
+  //
+  // Display values are what a person reads in the cell, so a text week and a
+  // date week normalise to the same thing with no timezone in the way --
+  // `_boardCell` formats in the SPREADSHEET's zone while getValues() builds
+  // the Date in the script's, and Raf's book is Etc/GMT.
+  //
+  // EITHER FORM COUNTS, deliberately. This check can only ever mark MORE rows
+  // as already-here, never fewer, so the worst it can do is decline to add a
+  // duplicate.
+  var disp = sh.getDataRange().getDisplayValues();
+  var wi = got.head.indexOf('Week of');
   var here = {};
   got.rows.forEach(function (r) {
-    if (String(r['Week of'] || '').trim() !== week) return;
+    var shown = (wi >= 0 && disp[r.__row - 1])
+      ? String(disp[r.__row - 1][wi]).trim() : '';
+    if (shown !== week && String(r['Week of'] || '').trim() !== week) return;
     here[_boardKey((r['Name'] || '') + ' ' + (r['Last Name'] || ''))] = true;
   });
 
@@ -2586,6 +2610,14 @@ function _boardSeed(office, a) {
   // stacked, so the new block goes at the bottom and no existing row moves.
   var at = sh.getLastRow() + 1;
   if (at < BOARD_FIRST_ROW) at = BOARD_FIRST_ROW;
+  // AND THE WEEK GOES IN AS TEXT, like every row the Hub ever seeded. Without
+  // this Sheets turns '12/06/2026' into a date on the way in and the new row
+  // stops looking like its neighbours -- the other half of the duplicate bug
+  // above. Set before the write, or the values are parsed first.
+  var wcol = got.head.indexOf('Week of');
+  if (wcol >= 0) {
+    sh.getRange(at, wcol + 1, add.length, 1).setNumberFormat('@');
+  }
   sh.getRange(at, 1, add.length, got.head.length).setValues(add);
   return {ok: true, added: add.length, names: names,
           already: Object.keys(here).length};
