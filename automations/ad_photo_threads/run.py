@@ -818,6 +818,17 @@ def main(argv=None) -> int:
         return 1 if failed else 0
     if a.appearance:
         from automations.ad_photo_threads import appearance
+        if a.office == "all" and a.test_dm:
+            # Re-run a missed day for every office that's on (12/8: both slots
+            # read 0 rows). Into each office's thread, no lock.
+            for o in config.OFFICES:
+                if not config.appearance_on(o["key"]):
+                    continue
+                try:
+                    print(f"[{o['key']}]", appearance.run(o, day, to="test"))
+                except Exception as e:        # noqa: BLE001
+                    print(f"[{o['key']}] FAILED: {type(e).__name__}: {str(e)[:300]}")
+            return 0
         o = config.office(a.office or "rafael")
         if a.redo_day:
             print(f"deleted {appearance.redo_day(o, day)} message(s) of {day}")
