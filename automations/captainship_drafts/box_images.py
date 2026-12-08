@@ -61,7 +61,7 @@ def render_captain(captain: Captain, today: dt.date, out_dir: Path,
                 ws, section, src.title, path, today=today,
                 title_bg=captain.title_bg, title_fg=fg,
                 col_step=section.get("col_step", src.col_step),
-                avg_label=src.avg_label)
+                avg_label=src.avg_label, **captain.band_kwargs())
             out[src.slot] = path
         except Exception as e:  # noqa: BLE001 — one box must not kill the draft
             logfn(f"  ⚠ {captain.key}/{src.slot}: not rendered "

@@ -300,13 +300,21 @@ TYPE_HINTS = {
     # Atef moved to NDS (Rafael, 2026-10-12: "his numbers are not being
     # pulled"). B2B still carries a tail of his old sales (5 in WE 10/11 vs
     # 141 in NDS) and the hint program wins when both have him, so his own row
-    # read the B2B tail. Sabrina is still B2B-only: per_for falls back for her.
+    # read the B2B tail. (Sabrina is B2B-only: since 2026-12-08 her B2B sales
+    # no longer count in this NDS box — own program only.)
     "ATEF": "nds",
     "DANA": "nds",   # Dana Iverson, 2026-12-08
+    # Read off each box's daily header (2026-12-08): Luke = 'B2B - All Units',
+    # Pat/Jess = 'Fiber - …'. Without a hint they fell to DEFAULT_TYPE.
+    "LUKE": "b2b", "PAT": "fiber", "JESS": "fiber",
 }
-# Program tried first for a captainship with no hint. Fiber is the most common
-# and, regardless, per_for() still falls back across every program — so an
-# unknown captainship's numbers are correct either way.
+# Each campaign brings ONLY its own campaign (Eve 2026-12-08). A captainship
+# with a TYPE_HINTS entry reads its own program and nothing else — no fallback
+# to the other programs. (Before: Steve McElwee's 3 non-NDS sales on Mon 12/7
+# landed in Dana's NDS box, 103 vs Tableau's 100.) Only a brand-new box with no
+# hint yet still searches every program, so it isn't left at 0.
+# Program tried first for a captainship with no hint. Fiber is the most common;
+# an unhinted captainship still falls back across every program (see above).
 DEFAULT_TYPE = "fiber"
 
 
@@ -620,16 +628,17 @@ def run_captainships(ws, page, *, today=None, dry_run=False,
             continue
 
         # Roster-driven: each ICD on this captainship's sheet rows is matched
-        # by name (+ aliases). Match the captainship's OWN program first; if
-        # the ICD isn't there, fall back to ANY other program and pull its
-        # numbers anyway — some reps sit on a captainship whose Tableau team
-        # doesn't include them (e.g. Preppie Olison is on ARON/fiber but his
-        # sales are in NDS — pull them regardless, Megan 2026-06-08). Absent
-        # from EVERY program = 0 sales this week → NS. `metric` overrides the
+        # by name (+ aliases) in the captainship's OWN program only — each
+        # campaign brings only its campaign (Eve 2026-12-08; this replaced the
+        # 2026-06-08 cross-program fallback). Only an unhinted, brand-new box
+        # still falls back to the other programs. Absent = 0 sales this week
+        # → NS. `metric` overrides the
         # program default so a fiber captain's 📶 box reads NewInternet.
-        def per_for(name, metric=None, prog=prog, tkey=tkey):
+        def per_for(name, metric=None, prog=prog, tkey=tkey,
+                    own_only=_cap_key(title) in TYPE_HINTS):
             cands = _candidates_for_name(name, aliases)
-            for tk in [tkey] + [k for k in prog if k != tkey]:
+            others = [] if own_only else [k for k in prog if k != tkey]
+            for tk in [tkey] + others:
                 pdata = prog.get(tk, {})
                 k = next((x for x in pdata if x in cands), None)
                 if k:

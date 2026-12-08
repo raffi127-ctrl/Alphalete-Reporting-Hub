@@ -234,6 +234,8 @@ def render_box(
     value_header: str = "%",
     col_step: int = 1,
     avg_label: str = AVG_LABEL,
+    section_hdr_bg=SECTION_HDR_BG,
+    office_avg_bg=OFFICE_AVG_BG,
 ) -> Path:
     """Draw one metrics box as a PNG. `section` is a dict shaped like the ones
     find_boxes()/find_sections() return (header_row, office_avg_row,
@@ -314,7 +316,7 @@ def render_box(
     y += TITLE_H
 
     # 2. Date band
-    d.rectangle([x, y, x + inner_w, y + ROW_H], fill=SECTION_HDR_BG)
+    d.rectangle([x, y, x + inner_w, y + ROW_H], fill=section_hdr_bg)
     d.text((x + 8, y + 4), "Date", fill=TEXT, font=f11b)
     cx = x + NAME_COL_W
     for i in range(shown):
@@ -326,7 +328,7 @@ def render_box(
     y += ROW_H
 
     # 3. Captainship Avg row — banded per cell like the sheet's own avg row
-    d.rectangle([x, y, x + inner_w, y + ROW_H], fill=OFFICE_AVG_BG)
+    d.rectangle([x, y, x + inner_w, y + ROW_H], fill=office_avg_bg)
     d.text((x + 8, y + 4), avg_label, fill=TEXT, font=f11b)
     cx = x + NAME_COL_W
     for i in range(shown):

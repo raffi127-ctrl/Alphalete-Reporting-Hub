@@ -52,6 +52,7 @@ def render_captain(captain: Captain, today: dt.date, out_dir: Path,
         if src.brand_title:
             kw["title_bg"] = captain.title_bg
             kw["title_fg"] = _ni.contrast_fg(captain.title_bg)
+            kw.update(captain.band_kwargs())
         # Draw only the columns that actually carry a date. The renderer's
         # default is a fixed 7-wide grid, which on a YOUNG tab (the fiber
         # Wireless tabs opened with 2 days of history) painted five empty

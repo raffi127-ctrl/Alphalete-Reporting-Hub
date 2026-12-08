@@ -508,6 +508,11 @@ class Captain:
     title_bg: str = "#EA903C"  # per-captain brand color (title-bar bg).
                                # Confirmed by Megan 2026-06-03 (verbal map;
                                # Sales Board banners were inconsistent).
+    date_bg: str = ""          # optional: the 'Date' band + 'Captainship Avg'
+    avg_bg: str = ""           # row of the churn/metric images. Blank = the
+                               # standard orange/peach. Set for a captain whose
+                               # whole mail follows her Org Sales Board palette
+                               # (Dana, Eve 2026-12-08).
     to: str = ""               # FALLBACK recipient(s), comma-separated. The
                                # live list is the 'Captainship - <Name>'
                                # contact group (see .recipients() / distro.py);
@@ -532,6 +537,16 @@ class Captain:
     # asked for it — Eve 2026-10-19). Dropped in `sections`, so the capture,
     # the body, the intro bullets and the PDF attachments all skip them.
     skip_kinds: frozenset = frozenset()
+
+    def band_kwargs(self) -> dict:
+        """Render kwargs for the optional per-captain 'Date' band / avg row
+        colors; {} keeps every renderer's standard palette."""
+        kw = {}
+        if self.date_bg:
+            kw["section_hdr_bg"] = self.date_bg
+        if self.avg_bg:
+            kw["office_avg_bg"] = self.avg_bg
+        return kw
 
     def recipients(self, *, logfn=print) -> str:
         """The LIVE To header: this captain's Gmail contact group, expanded at
@@ -1180,9 +1195,10 @@ CAPTAINS: List[Captain] = [
 # the entry up into CAPTAINS and add the key to its line in _GROUPS.
 PREVIEW_CAPTAINS: List[Captain] = [
     # Dana Iverson, NDS, 2026-12-08 (Rafael/Eve). Same sections as Khalil/
-    # Colten/Jairo. title_bg is a placeholder until her Org Sales Board box
-    # exists — then match its band like the others.
-    Captain("dana", "Dana", "nds", boxes=_nds_boxes("Dana"), title_bg="#34A853", to=_to("dana"), churn=[
+    # Colten/Jairo. title_bg = the band of her Org Sales Board box (#596315,
+    # olive; Eve recolored it 2026-12-08) — every rendered section follows it.
+    Captain("dana", "Dana", "nds", boxes=_nds_boxes("Dana"), title_bg="#596315",
+            date_bg="#98A72F", avg_bg="#EDF7A9", to=_to("dana"), churn=[
         ChurnSource(_own.open_ws_nds_dana, _ni_render, "Churn",
                     title_prefix="CHURN"),
     ]),

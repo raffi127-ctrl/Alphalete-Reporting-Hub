@@ -432,6 +432,7 @@ def render_multi_week(
     show_subtitle: bool = True,
     title_fg=None,
     tier_column=None,
+    section_hdr_bg=SECTION_HDR_BG,
 ) -> Path:
     """Render one section as a multi-week PNG. `section` is one of the
     dicts find_sections() returns. `period` is '0-30' / '30' / etc.
@@ -491,7 +492,7 @@ def render_multi_week(
     y += title_h
 
     # 2. Section-header row (date labels per week-pair)
-    d.rectangle([x, y, x + total_w - PAD * 2, y + ROW_H], fill=SECTION_HDR_BG)
+    d.rectangle([x, y, x + total_w - PAD * 2, y + ROW_H], fill=section_hdr_bg)
     d.text((x + 8, y + 4), "Date", fill=TEXT, font=f11b)
     cx = x + NAME_COL_W
     for i in range(n_weeks):
