@@ -78,6 +78,11 @@ GO=next; FORCE=0; STEP_I=0
 # and the loop at the bottom re-opens the previous step.
 BACK_FLAG="${TMPDIR:-/tmp}/laptop-setup-back.$$"; rm -f "$BACK_FLAG"
 _backing() { [ "$GO" = back ] || [ -f "$BACK_FLAG" ]; }
+# WHO CHROME IS SIGNED IN AS (Maud, 2026-12-08): on the OWNER's laptop it's
+# their own Gmail, so pins, saved passwords, Drive and the All in One live in
+# their personal Google account. Admin and reception laptops stay on the
+# reception email. Every Chrome check/open goes by CHROME_EMAIL.
+CHROME_EMAIL=""
 ok()    { _backing && return 0; printf "  \033[32m✅ %s\033[0m\n" "$1"; DONE+=("$1"); }
 fail()  { _backing && return 0; printf "  \033[31m❌ %s\033[0m\n" "$1"; FAILED+=("$1"); }
 todo()  { _backing && return 0; printf "  ☐ %s\n" "$1"; YOURS+=("$1"); }
@@ -244,12 +249,12 @@ CHROME_DIR="$HOME/Library/Application Support/Google/Chrome/$CHROME_PROFILE"
 # Whichever profile is signed in as the reception email wins; checks, pins,
 # the All in One and newly opened pages all follow it.
 use_reception_profile() {
-  [ -n "$RECEPTION_EMAIL" ] || return 0
+  [ -n "$CHROME_EMAIL" ] || return 0
   local base="$HOME/Library/Application Support/Google/Chrome" d
   for d in "$base"/*/; do
     d="${d%/}"
     [ -f "$d/Preferences" ] || continue
-    if grep -o '"account_info":\[[^]]*\]' "$d/Preferences" 2>/dev/null | grep -qi "\"email\":\"$RECEPTION_EMAIL\""; then
+    if grep -o '"account_info":\[[^]]*\]' "$d/Preferences" 2>/dev/null | grep -qi "\"email\":\"$CHROME_EMAIL\""; then
       if [ "$CHROME_DIR" != "$d" ]; then
         CHROME_DIR="$d"; CHROME_PROFILE="${d##*/}"
         echo "  (Chrome profile signed in as reception: $CHROME_PROFILE)"
@@ -294,7 +299,7 @@ $problem" "Skip,Check again" "Check again")"
 # time, then Lucy checks it landed.
 save_password() {   # step-key  "App name"  website  [username]  [All-in-One labels]
   local key="$1" name="$2" site="$3" user="${4:-}" labels="${5:-$2}"
-  open_chrome "https://passwords.google.com/?authuser=$RECEPTION_EMAIL"
+  open_chrome "https://passwords.google.com/?authuser=$CHROME_EMAIL"
   human "$key" "Save your ${name} password.
 Google Passwords is open in Chrome.
 
@@ -459,7 +464,7 @@ STOKEN=""; SREFRESH=""; SHEET_ID=""; PW_TAB="Passwords"
 sheets_auth() {
   [ $DRY_RUN = 1 ] && { echo "  (dry run) Lucy would ask Google for Sheets access (reception)"; return 1; }
   [ -n "$STOKEN" ] && return 0
-  _consent_retry "$RECEPTION_EMAIL" "https://www.googleapis.com/auth/spreadsheets" "spreadsheets" \
+  _consent_retry "$CHROME_EMAIL" "https://www.googleapis.com/auth/spreadsheets" "spreadsheets" \
     "Lucy will fill in your All in One for you." "Google Sheets" || return 1
   STOKEN="$C_TOKEN"; SREFRESH="$C_REFRESH"; S_CID="$C_CID"; S_SEC="$C_SEC"; return 0
 }
@@ -804,8 +809,8 @@ chk_apple_any() {
 }
 chk_chrome() {   # signed in to Chrome as reception (newer Chrome has no separate sync switch)
   local f="$CHROME_DIR/Preferences"
-  grep -o '"account_info":\[[^]]*\]' "$f" 2>/dev/null | grep -qi "\"email\":\"$RECEPTION_EMAIL\"" && return
-  printf "Chrome isn't signed in as:\n%s\n\nClick your picture at the top right of Chrome.\nSign in with that email." "$RECEPTION_EMAIL"
+  grep -o '"account_info":\[[^]]*\]' "$f" 2>/dev/null | grep -qi "\"email\":\"$CHROME_EMAIL\"" && return
+  printf "Chrome isn't signed in as:\n%s\n\nClick your picture at the top right of Chrome.\nSign in with that email." "$CHROME_EMAIL"
 }
 chk_slack() {
   local f
@@ -1325,7 +1330,14 @@ ${RECEPTION_EMAIL}" "No, it's different,Yes, that's it" "Yes, that's it")" != "Y
       ok "Reception email (already made): $RECEPTION_EMAIL"
     fi
   fi
-  [ -z "$ALREADY" ] && open_chrome "https://accounts.google.com/signup"
+  if [ -z "$ALREADY" ]; then
+    if [ "$ROLE" = owner ]; then
+      # private window: making reception must not sign THIS Chrome in to it
+      run open -na "Google Chrome" --args --incognito "https://accounts.google.com/signup"
+    else
+      open_chrome "https://accounts.google.com/signup"
+    fi
+  fi
   if [ -z "$ALREADY" ] && human reception_email "Google is open.
 
 Make this Gmail:
@@ -1345,17 +1357,31 @@ ${RECEPTION_EMAIL}
   RECEPTION_EMAIL="$(one_email "$RECEPTION_EMAIL")"
   remember RECEPTION_EMAIL "$RECEPTION_EMAIL"
 fi
+# ROLE: which Google account Chrome uses (see CHROME_EMAIL at the top)
+if [ "$ROLE" = owner ]; then
+  OWN_EMAIL="$(one_email "$(recall OWN_EMAIL)")"
+  if [ -z "$OWN_EMAIL" ]; then
+    OWN_EMAIL="$(ask_email "What's YOUR own Gmail?
+(Your personal Google account. Chrome signs in with it, so your pins, passwords and Drive are yours.)" "")"
+    _backing && return 0
+    remember OWN_EMAIL "$OWN_EMAIL"
+  fi
+  CHROME_EMAIL="$OWN_EMAIL"
+else
+  CHROME_EMAIL="$RECEPTION_EMAIL"
+fi
 # Sync goes on NOW, not at "Sign in to Google": every password from here on
 # is saved as they go, and Lucy's password check reads Chrome's synced list.
 # Newer Chrome has no "Turn on sync" (Megan's test 2026-11-12): being signed
 # in to Chrome already saves passwords to the Google account. Older Chrome
 # still shows the button, so both are covered.
-human chrome_sync "Make sure Chrome is signed in as reception.
+human chrome_sync "Make sure Chrome is signed in as $( [ "$ROLE" = owner ] && echo "YOU" || echo "reception" ).
 
 1. Click your picture at the top right of Chrome.
-2. It should show: ${RECEPTION_EMAIL}
-(See “Turn on sync”? Click it. Then “Yes, I'm in”.)" "Chrome signed in as reception"
-verify chrome_sync "Chrome signed in as reception" chk_chrome
+2. It should show: ${CHROME_EMAIL}
+(Not signed in? Click “Sign in” and use that email.)
+(See “Turn on sync”? Click it. Then “Yes, I'm in”.)" "Chrome signed in as ${CHROME_EMAIL}"
+verify chrome_sync "Chrome signed in as ${CHROME_EMAIL}" chk_chrome
 # No Zoom password to save: they make Zoom with "Sign up -> Google", so it
 # logs in through their personal Gmail and has no password of its own.
 # (Every other login is saved -- Megan 2026-11-11: "It can all be saved".)
@@ -1370,7 +1396,7 @@ section "Your All in One sheet"
 # before the first password is saved.
 ALLIN_NAME="All in One - ${ICD_NAME}"
 human drive_shared "Wait for the launch team to share your All in One with:
-${RECEPTION_EMAIL}
+${CHROME_EMAIL}
 
 It's named: ${ALLIN_NAME}" "All in One shared with reception (launch team)" "They confirmed it done"
 open_chrome "https://drive.google.com/drive/search?q=%22$(echo "$ALLIN_NAME" | sed 's/ /%20/g')%22"
@@ -1519,7 +1545,7 @@ open_chrome "https://mail.google.com/" "https://calendar.google.com/" "https://d
 # PIN, NOT BOOKMARK (Maud, 2026-11-12) -- Lucy pins them herself.
 sleep 3
 pin_tabs chrome_google "Gmail|mail.google.com" "Calendar|calendar.google.com" "Drive|drive.google.com"
-verify chrome_google "Chrome signed in as reception, sync on" chk_chrome
+verify chrome_google "Chrome signed in as ${CHROME_EMAIL}" chk_chrome
 
 # ------------------------------------------------------------------------
 }
@@ -1627,7 +1653,11 @@ Don't change anything else." "Owner's Gmail: reception added as a forwarding add
   [ "$ROLE" = owner ] && pin_owner_gmail
   # The person is already signed in to the RECEPTION Gmail, so they approve
   # this forward themselves (Megan, 2026-11-12) -- no launch team needed.
-  open_chrome "https://mail.google.com/mail/?authuser=$RECEPTION_EMAIL#search/forwarding+confirmation"
+  if [ "$CHROME_EMAIL" = "$RECEPTION_EMAIL" ]; then
+    open_chrome "https://mail.google.com/mail/?authuser=$RECEPTION_EMAIL#search/forwarding+confirmation"
+  else
+    open_chrome "$(OWNER_EMAIL="$RECEPTION_EMAIL" owner_gmail search/forwarding+confirmation)"
+  fi
   human fwd_reception_confirmed "The reception Gmail is open (${RECEPTION_EMAIL}).
 
 Approve the forwarding:
@@ -1727,7 +1757,9 @@ human contacts_phone "Grab the phone.
 3. Tap Add Account. Tap Google.
 4. Sign in with:
 ${RECEPTION_EMAIL}
-5. Turn on Contacts." "Contacts on the phone"
+5. Turn on Contacts.
+6. Go back to Contacts. Tap “Default Account”. Tap “iCloud”.
+(So new contacts save to your own Apple contacts, not reception.)" "Contacts on the phone (default = iCloud)"
 
 # ------------------------------------------------------------------------
 }
