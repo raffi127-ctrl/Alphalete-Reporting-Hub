@@ -163,9 +163,22 @@ def _booked_keys(office: "roster.FocusOffice") -> List[str]:
     funnel ("<key>|booked|<office id>") plus the LinkedIn picture."""
     keys = [f"{office.key}|booked|{oid}"
             for oid, _ in (getattr(office, "booked_funnels", ()) or ())]
-    if getattr(office, "linkedin_office", ""):
-        keys.append(f"{office.key}|linkedin")
+    keys += [k for _oid, _label, k in _calendar_shots(office)]
     return keys
+
+
+def _calendar_shots(office: "roster.FocusOffice"):
+    """[(office id, label, state key)] of every calendar PICTURE this office
+    gets after the booked post: the LinkedIn one first (its old state key,
+    so a day already posted is never posted twice), then calendar_shots."""
+    out = []
+    li = getattr(office, "linkedin_office", "") or ""
+    if li:
+        out.append((li, "LinkedIn", f"{office.key}|linkedin"))
+    for oid, label in (getattr(office, "calendar_shots", ()) or ()):
+        if oid != li:
+            out.append((oid, label, f"{office.key}|calendar|{oid}"))
+    return out
 
 
 def _daily_update_thread(office, today, *, dry_run: bool):
@@ -351,15 +364,15 @@ def booked_office(office: "roster.FocusOffice", today: dt.date,
     calendar didn't load at 7:00 is retried at 7:10 alone, and never re-posts
     the funnels (or the Daily Focus picture) that already went out."""
     funnels = tuple(getattr(office, "booked_funnels", ()) or ())
-    li = getattr(office, "linkedin_office", "") or ""
-    if not funnels and not li:
+    shots = _calendar_shots(office)
+    if not funnels and not shots:
         return {}
     iso = today.isoformat()
     state = _load_state()
     todo = [(oid, label) for oid, label in funnels
             if force or state.get(f"{office.key}|booked|{oid}") != iso]
-    li_owed = bool(li) and (force or state.get(f"{office.key}|linkedin") != iso)
-    if not todo and not li_owed:
+    shots_owed = [s for s in shots if force or state.get(s[2]) != iso]
+    if not todo and not shots_owed:
         return {"skipped": True}
 
     day = schedule.next_day(today)
@@ -473,26 +486,30 @@ def booked_office(office: "roster.FocusOffice", today: dt.date,
                 else:
                     posted.extend(oid for oid, _d in shared)
 
-    if li_owed:
-        png = OUTPUT_DIR / f"daily-focus-{office.key}-linkedin-{iso}.png"
+    # One calendar picture per shot, each with its own state entry: a
+    # picture that fails is retried alone on the next tick. LinkedIn keeps
+    # its old file name and "linkedin" in `posted`.
+    for oid, label, key in shots_owed:
+        slug = "linkedin" if key.endswith("|linkedin") else f"calendar-{oid}"
+        png = OUTPUT_DIR / f"daily-focus-{office.key}-{slug}-{iso}.png"
         try:
-            counts = schedule.screenshot(day, li, png)
-            caption = schedule.screenshot_caption(day, counts, li)
+            counts = schedule.screenshot(day, oid, png)
+            caption = schedule.screenshot_caption(day, counts, oid, label)
             smp.post_reply_with_image(
                 png, comment=caption, today=today, dry_run=dry_run,
                 channel_id=office.channel_id, thread_ts=ts,
-                file_name=f"LinkedIn booked {day.month}.{day.day}.png")
+                file_name=f"{label} booked {day.month}.{day.day}.png")
         except Exception as e:  # noqa: BLE001
-            errors.append(f"linkedin picture: {type(e).__name__}: {e}")
-            print(f"[{office.key}] !! LINKEDIN picture FAILED: "
+            errors.append(f"{label} picture ({oid}): {type(e).__name__}: {e}")
+            print(f"[{office.key}] !! {label.upper()} picture ({oid}) FAILED: "
                   f"{type(e).__name__}: {e}")
         else:
             print(f"[{office.key}] {'WOULD POST' if dry_run else 'POSTED'} "
-                  f"LinkedIn calendar {li} for {day} ({png}) -> {where}")
-            posted.append("linkedin")
+                  f"{label} calendar {oid} for {day} ({png}) -> {where}")
+            posted.append(slug)
             if not dry_run:
                 st = _load_state()
-                st[f"{office.key}|linkedin"] = iso
+                st[key] = iso
                 _save_state(st)
 
     out = {"thread": where, "posted": posted}

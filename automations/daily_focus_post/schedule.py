@@ -258,7 +258,8 @@ def screenshot(day: dt.date, office: str, out_png) -> Dict:
     return counts
 
 
-def screenshot_caption(day: dt.date, counts: Dict, office: str = "24226") -> str:
-    return (f"*LinkedIn ({office}) calendar for {day:%a} "
+def screenshot_caption(day: dt.date, counts: Dict, office: str = "24226",
+                       label: str = "LinkedIn") -> str:
+    return (f"*{label} ({office}) calendar for {day:%a} "
             f"{day.month}/{day.day}*\n2nd rounds: *{counts.get('second', 0)}*"
             f"   \u00b7   1st rounds: *{counts.get('first', 0)}*")

@@ -214,6 +214,54 @@ class BookedReplies(unittest.TestCase):
         self.assertEqual(out["booked"], {"posted": ["11280"]})
 
 
+class CalendarPictures(unittest.TestCase):
+    """Raf 2026-12-08: "can I get this posted for the FULL AI funnel as
+    well" -- the LinkedIn calendar picture, now also for AI (24065)."""
+    def setUp(self):
+        self.state = {}
+        p = [mock.patch.object(R, "_load_state", lambda: dict(self.state)),
+             mock.patch.object(R, "_save_state", self.state.update),
+             mock.patch.object(R, "_booked_thread",
+                               return_value=("DU.1", "Daily Update thread DU.1")),
+             mock.patch.object(R, "_booked_png", return_value="x.png"),
+             mock.patch.object(S, "read", return_value=_ok(
+                 *[o for o, _ in roster.RAF.booked_funnels]))]
+        for x in p:
+            x.start()
+            self.addCleanup(x.stop)
+
+    def _cal(self, img):
+        return [c.kwargs["comment"] for c in img.call_args_list
+                if "calendar for" in (c.kwargs.get("comment") or "")]
+
+    def test_linkedin_then_ai_in_the_thread(self):
+        with mock.patch.object(S, "screenshot",
+                               return_value={"first": 27, "second": 23}),                 mock.patch.object(R.smp, "post_reply_with_image") as img:
+            out = R.booked_office(roster.RAF, FRI, "DF.1", dry_run=False)
+        cal = self._cal(img)
+        self.assertEqual(len(cal), 2)
+        self.assertIn("LinkedIn (24226)", cal[0])
+        self.assertIn("AI (24065)", cal[1])
+        self.assertNotIn("error", out)
+        self.assertIn("raf|linkedin", self.state)
+        self.assertIn("raf|calendar|24065", self.state)
+
+    def test_ai_picture_failing_retries_alone(self):
+        def shot(day, oid, png):
+            if oid == "24065":
+                raise RuntimeError("calendar")
+            return {"first": 1, "second": 1}
+        with mock.patch.object(S, "screenshot", side_effect=shot),                 mock.patch.object(R.smp, "post_reply_with_image"):
+            out = R.booked_office(roster.RAF, FRI, "DF.1", dry_run=False)
+        self.assertIn("AI picture (24065)", out["error"])
+        self.assertNotIn("raf|calendar|24065", self.state)
+        with mock.patch.object(S, "screenshot",
+                               return_value={"first": 1, "second": 1}) as sh,                 mock.patch.object(R.smp, "post_reply_with_image") as img:
+            R.booked_office(roster.RAF, FRI, "DF.1", dry_run=False)
+        self.assertEqual([c.args[1] for c in sh.call_args_list], ["24065"])
+        self.assertEqual(len(self._cal(img)), 1)
+
+
 class BookedThread(unittest.TestCase):
     def test_daily_update_thread_wins(self):
         import automations.raf_daily_update.run as DU
@@ -281,7 +329,7 @@ class BookedPictureTests(unittest.TestCase):
         body = inspect.getsource(R.booked_office)
         # just the shared-picture block: the LinkedIn calendar screenshot
         # below it posts its own image and is not what this counts.
-        block = body.split("if shared:", 1)[1].split("if li_owed:", 1)[0]
+        block = body.split("if shared:", 1)[1].split("for oid, label, key in shots_owed:", 1)[0]
         self.assertEqual(block.count("post_reply_with_image"), 1)
 
     def test_an_own_channel_funnel_posts_top_level(self):

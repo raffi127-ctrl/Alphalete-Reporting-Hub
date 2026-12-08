@@ -80,6 +80,9 @@ class FocusOffice:
     # One AppStream office whose Weekly Calendar for the next day is posted as
     # a PICTURE, right after the booked replies. Empty = none.
     linkedin_office: str = ""
+    # More calendar PICTURES, posted right after the LinkedIn one, same
+    # format: ((AppStream office id, label), ...). Empty = none.
+    calendar_shots: tuple = ()
     # The weekend re-check + "as of" + off-schedule warnings
     # (booked_check.py). "off" = none of it; "dry" = the 7 PM post is
     # unchanged and the Sat/Sun noon re-check only LOGS what it would post;
@@ -163,6 +166,10 @@ RAF = FocusOffice(
     # thread, can we do a 2nd post that grabs the LinkedIn Screenshot of whats
     # booked for the next day" -- Megan: "That would be account #24226".
     linkedin_office="24226",
+    # Raf, Daily Update thread, 2026-12-08 9:43: "can I get this posted for
+    # the FULL AI funnel as well please?" -- the same calendar picture as
+    # LinkedIn's, for the AI funnel (24065).
+    calendar_shots=(("24065", "AI"),),
     # NO iMessage chats. Added 2026-11-06 at Raf's ask ('Admin Staff' +
     # 'Alphalete A-Team Chat'), then pulled 2026-11-20 — Raf: "Can we have it
     # removed from all my iMessage chats, please?" Slack thread only. Don't
