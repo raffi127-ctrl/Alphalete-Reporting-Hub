@@ -42,5 +42,21 @@ class T(unittest.TestCase):
         self.assertTrue(run.stale_message(None, today))
 
 
+class Quiet(unittest.TestCase):
+    def test_office_that_stopped_logging(self):
+        import datetime as dt
+        from automations.ars_web_watch import run as R
+        g = [["office", "Date 1st Rd"]]
+        g += [["a", "2026-11-25"]] * 5 + [["a", "2026-12-07"]]       # still logging
+        g += [["b", "2026-11-25"]] * 5                                # went quiet
+        g += [["c", "2026-11-25"]]                                    # too few before
+        self.assertEqual(R.quiet_offices(g, dt.date(2026, 12, 7)), ["b"])
+
+    def test_workdays_back_skips_weekend(self):
+        import datetime as dt
+        from automations.ars_web_watch import run as R
+        self.assertEqual(R.workdays_back(dt.date(2026, 12, 7), 3), dt.date(2026, 12, 3))
+
+
 if __name__ == "__main__":
     unittest.main()

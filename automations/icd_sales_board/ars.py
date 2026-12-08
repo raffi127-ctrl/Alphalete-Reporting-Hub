@@ -170,8 +170,17 @@ def load(owner: str) -> list:
             continue
         if ws is None:
             continue
-        return _parse(ws.get("A1:M"))   # no row cap: Raf's tab passed 8,000 rows (2026-12-04)
-    return []
+        # no row cap: Raf's tab passed 8,000 rows (2026-12-04). From 11/30 the
+        # rows come from Camila's ARS web (12/8 the team stopped typing here).
+        # A1:Z, not A1:M: Raf's tab has Owner + Month first, which pushes Ad
+        # Title / Star Rating past M -- his stars were never read (found 12/8).
+        return _parse(_web(ws.get("A1:Z"), names))
+    return _parse(_web([], names))                 # no ARS tab: the web alone
+
+
+def _web(grid: list, names) -> list:
+    from automations.shared import ars_web_rows as W
+    return W.patch_owner_grid(grid, names)
 
 
 def _parse(grid: list) -> list:

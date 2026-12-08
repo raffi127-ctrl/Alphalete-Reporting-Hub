@@ -89,7 +89,11 @@ class DayReport:
 
 
 # ---- sheet -------------------------------------------------------------------
-def _read_tab(sh, tab: str) -> List[Dict[str, str]]:
+def _read_tab(sh, tab: str, used: Optional[set] = None) -> List[Dict[str, str]]:
+    """The office's ARS tab, one dict per row -- from 11/30 on the rows come
+    from Camila's ARS web instead (12/8 the team stopped typing the tabs),
+    laid under this tab's header. `used` keeps a web office from landing in
+    two funnel tabs of the same office."""
     from automations.recruiting_report.fill import _retry
     rows = _retry(lambda: sh.worksheet(tab).get_all_values())
     head = [h.strip() for h in rows[0]]
@@ -107,6 +111,8 @@ def _read_tab(sh, tab: str) -> List[Dict[str, str]]:
         i = head.index(config.COL_INTERVIEWER) + 1
         if i < len(head) and not head[i]:
             head[i] = config.COL_NAME
+    from automations.shared import ars_web_rows as W
+    rows = W.patch_owner_grid([head] + rows[1:], [tab], used=used)
     need = [config.COL_DATE, config.COL_NAME, config.COL_TITLE]
     for h in need:
         if h not in head:
@@ -620,7 +626,8 @@ def read_tabs(sh, cache: Optional[dict] = None) -> Dict[str, List[Dict[str, str]
             cache["_tabs"] = tabs
         return tabs
     have = {w.title for w in sh.worksheets()}
-    tabs = {s["tab"]: _read_tab(sh, s["tab"]) for s in config.SOURCES if s["tab"] in have}
+    used: set = set()
+    tabs = {s["tab"]: _read_tab(sh, s["tab"], used) for s in config.SOURCES if s["tab"] in have}
     if getattr(config, "SLACK_ROWS_TOO", False):
         for tab, rows in tabs.items():
             seen = {(_parse_date(r[config.COL_DATE]), _fold(r[config.COL_NAME])) for r in rows}

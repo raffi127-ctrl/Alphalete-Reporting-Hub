@@ -377,10 +377,77 @@ def _col_letter(n: int) -> str:            # 0-indexed
     return s
 
 
+def merge_web(daily: Dict[str, Dict[dt.date, SecondRounds]], owners: Optional[List[str]] = None,
+              *, logfn=print, web=None, offices=None, names=None
+              ) -> Dict[str, Dict[dt.date, SecondRounds]]:
+    """12/8 the ARS team stopped typing the ARS REPORT Excels (Camila: "switch
+    100% to the web"). 2nd-round days from ars_web_rows.CUTOFF on come from the
+    web for EVERY office (same rule as the 2ND RD block: by Date 2nd Rd,
+    Booked / Showed, per 1st-round interviewer in the ARS spelling); earlier
+    days stay from the blocks. With `owners`, a web office joins the owner it
+    names (same spelling, or the owner's ARS-tab alias) and offices nobody
+    asked for are left out (listed in the log); without, every web office is
+    kept under its Hub name. If the web can't be read, the ARS numbers stay."""
+    from automations.first_to_second_below_mark import ars_reports as ars
+    from automations.shared import ars_web_rows as W
+    try:
+        if web is None:
+            web = W.read_web()
+        if offices is None:
+            offices = W.office_names()
+        if names is None:
+            names = W.learn_names(W.read_ars_rows(logfn=logfn), web)
+    except Exception as e:                           # noqa: BLE001
+        logfn(f"  WARNING: could not read the ARS web ({e}); 2nd rounds after "
+              f"{W.CUTOFF:%m/%d} are the ARS REPORT ones")
+        return daily
+    sec = W.second_rounds(web, offices, names)
+    pool = list(owners) if owners is not None else list(daily)
+    aliases = ars.load_aliases()
+    by_key: Dict[str, str] = {}
+    for o in pool:
+        by_key.setdefault(ars._key(o), o)
+        a = aliases.get(o) or aliases.get(ars.norm_name(o))
+        if a:
+            by_key.setdefault(ars._key(a), o)
+    raw = {}                                         # web's own spelling too
+    for slug, hub in offices.items():
+        raw.setdefault(hub, set()).update({ars._key(hub), ars._key(slug.replace("-", " "))})
+    out = {o: {d: sr for d, sr in days.items() if d < W.CUTOFF} for o, days in daily.items()}
+    left = []
+    for office, days in sec.items():
+        keys = raw.get(office, set()) | {ars._key(office)}
+        owner = next((by_key[k] for k in keys if k in by_key), None)
+        if owner is None:
+            if owners is not None:
+                left.append(office)
+                continue
+            owner = office
+        mine = out.setdefault(owner, {})
+        for d, by in days.items():
+            sr = mine.get(d) if d >= W.CUTOFF else None
+            if sr is None:
+                sr = mine[d] = SecondRounds()
+            for who, (b, s) in by.items():
+                cell = sr.by.setdefault(who, [0, 0])
+                cell[0] += b
+                cell[1] += s
+                sr.booked += b
+                sr.showed += s
+                if who not in sr.interviewers:
+                    sr.interviewers.append(who)
+    logfn(f"  ARS web: 2nd rounds from {W.CUTOFF:%m/%d} for {len(sec) - len(left)} offices"
+          + (f"; not asked for: {', '.join(sorted(left))}" if left else ""))
+    return out
+
+
 def read_second_rounds(owners: List[str], today: dt.date, *, refresh_index: bool = False,
-                       logfn=print) -> Tuple[Dict[str, Dict[dt.date, SecondRounds]], List[str]]:
+                       logfn=print, web: bool = True, web_all: bool = False
+                       ) -> Tuple[Dict[str, Dict[dt.date, SecondRounds]], List[str]]:
     """Every owner's 2ND RD block: two batch reads per ARS REPORT workbook (row 1
-    to find the banner, then the block itself)."""
+    to find the banner, then the block itself) -- then, unless web=False, the
+    days from 11/30 on replaced by Camila's ARS web (merge_web; web_all keeps
+    web offices that match no owner, for reports that only want totals)."""
     from automations.first_to_second_below_mark import ars_reports as ars
 
     index = ars.index_for(owners, logfn=logfn, refresh=refresh_index)
@@ -415,6 +482,8 @@ def read_second_rounds(owners: List[str], today: dt.date, *, refresh_index: bool
         for owner, vr in zip(wanted, blocks):
             out[owner] = parse_second_block(vr.get("values", []), today)
     logfn(f"  ARS REPORT 2nd-round blocks: {len(out)} of {len(owners)} owners read")
+    if web:
+        out = merge_web(out, None if web_all else owners, logfn=logfn)
     return out, notes
 
 

@@ -731,6 +731,14 @@ def main(argv=None) -> int:
     box_col = ars_ws.col_values(q_idx)
     ars_rows = ars_ws.get(f"A1:{a1col(len(row1))}{len(box_col) + 2}")
     totals = ars_weekly.weekly_totals(ars_rows, today)
+    # 12/8 the ARS team moved 100% to Camila's web: weeks from 11/30 on are
+    # counted there (same totals: week of 11/30 = 265 vs 268 qualified).
+    try:
+        web = ars_weekly.web_weekly_totals(ARS_TAB, today)
+        totals.update(web)
+        log(f"  interviewers: {len(web)} week(s) from the ARS web (from 11/30)")
+    except Exception as e:                           # noqa: BLE001
+        log(f"  WARNING: ARS web not readable ({e!r}); weeks from 11/30 stay from the ARS tab")
     n_ars = 0
     for wk, t in sorted(totals.items()):
         if wk > closed or wk not in weeks:

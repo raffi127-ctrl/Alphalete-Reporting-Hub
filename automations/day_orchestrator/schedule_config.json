@@ -288,7 +288,7 @@
   },
   "ars_web_watch": {
    "on_scheduler": true,
-   "_note": "Eve 2026-11-20: ARS REPORT workbooks are being replaced by Camila's ARS Interview Tracker web. READ-ONLY daily check: an office with >=3 web rows and 0 ARS rows in the last 5 days = it stopped filling ARS, so Hub reports reading ARS lose it. DMs Eve only when that list changes. No machine pin: any Lucy with Sheets + Slack.",
+   "_note": "Eve 2026-11-20 / 12-08: since 12/8 the ARS team logs 100% in Camila's ARS web and the Hub reads it from 11/30 on. READ-ONLY daily check: an office covered by the ARS team that logged >=3 1st rounds in the 2 weeks before and NONE in its last 3 workdays on the web = it went quiet, and the Hub shows it at zero. DMs Eve only when that list changes. No machine pin: any Lucy with Sheets + Slack.",
    "display_name": "ARS -> web watch",
    "source_type": "api",
    "data_sources": [],

@@ -121,7 +121,9 @@ def ars_report_weeks(after: Optional[dt.date], today: dt.date, logfn=print) -> L
     except Exception:                     # noqa: BLE001
         index = ars._index(logfn=logfn)
     owners = sorted({tab.strip() for _book, tab in index.values()} - {"Ad Groups", "GC", ""})
-    logs, _notes = cl.read_second_rounds(owners, today, logfn=logfn)
+    # web_all: a total of every office -- a web office whose tab name differs
+    # still counts (12/8 the team moved to Camila's web).
+    logs, _notes = cl.read_second_rounds(owners, today, logfn=logfn, web_all=True)
     weeks: Dict[dt.date, Dict] = {}
     for days in logs.values():
         for d, sr in days.items():

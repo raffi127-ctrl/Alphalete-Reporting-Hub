@@ -310,14 +310,16 @@ def build_rows(week: src.Week, day: str, headers: List[str], *,
         for field, value in (as_rows.get(owner.name) or {}).items():
             put(field, value)
 
-        hit = ars.find_tab(owner.name, index, aliases)
+        hit = ars.find_tab(owner.name, index, aliases) or ars.web_hit(owner.name)
         if hit is None:
             notes.append(f"{owner.name}: no ARS REPORT tab")
             rows.append(row)
             continue
         workbook, tab = hit
         try:
-            if workbook not in books:
+            if workbook == ars.WEB_BOOK:
+                books.setdefault(workbook, None)
+            elif workbook not in books:
                 books[workbook] = fill.open_by_key(ars.ARS_WORKBOOKS[workbook])
             day_data = ars.read_owner_day(books[workbook], tab, owner.name,
                                           workbook, ars_week, day)

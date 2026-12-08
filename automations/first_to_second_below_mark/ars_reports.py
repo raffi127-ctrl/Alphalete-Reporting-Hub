@@ -517,10 +517,104 @@ def _owner_day_from_boxes(boxes, q_col, q_end, q_box, a_col, a_end, a_box, *,
     return out
 
 
+# ----------------------------------------------- the ARS web, from 11/30 on
+# 12/8 the ARS team stopped typing these workbooks (Camila: "switch 100% to the
+# web"). A week whose Monday is on/after ars_web_rows.CUTOFF is counted from
+# the web's rows instead of read from the tab's boxes -- same numbers, checked
+# against the boxes of the week of 11/30. Weeks before stay from the boxes.
+WEB_BOOK = "ARS web"
+
+
+def label_monday(label: str, today: Optional[dt.date] = None) -> Optional[dt.date]:
+    """ARS box label ('12/6' = the Sunday that ENDS the week) -> its Monday."""
+    m = re.match(r"^\s*(\d{1,2})/(\d{1,2})", label or "")
+    if not m:
+        return None
+    today = today or dt.date.today()
+    best = None
+    for y in (today.year - 1, today.year, today.year + 1):
+        try:
+            d = dt.date(y, int(m.group(1)), int(m.group(2)))
+        except ValueError:
+            continue
+        if best is None or abs((d - today).days) < abs((best - today).days):
+            best = d
+    return best - dt.timedelta(days=6) if best else None
+
+
+def is_web_week(label: str, today: Optional[dt.date] = None) -> bool:
+    from automations.shared import ars_web_rows as W
+    mon = label_monday(label, today)
+    return mon is not None and mon >= W.CUTOFF
+
+
+def web_hit(owner: str) -> Optional[Tuple[str, str]]:
+    """(WEB_BOOK, owner) when the owner has an office on the ARS web -- for an
+    owner with no ARS REPORT tab at all (Jairo's has no blocks, Hasan...)."""
+    from automations.shared import ars_web_rows as W
+    try:
+        return (WEB_BOOK, owner) if W.slugs_for(owner, W.office_names()) else None
+    except Exception:                                # noqa: BLE001
+        return None
+
+
+def web_owner_day(owner: str, week_label: str, day: str, slugs: List[str],
+                  web=None, today: Optional[dt.date] = None) -> OwnerDay:
+    from automations.shared import ars_web_rows as W
+    web = W.read_web() if web is None else web
+    date = label_monday(week_label, today) + dt.timedelta(days=DAYS.index(day))
+    c = W.day_counts(web, slugs, date)
+    out = OwnerDay(owner=owner, workbook=WEB_BOOK, tab=", ".join(slugs),
+                   week_label=week_label, day=day, interviewers=c["interviewers"])
+    if not c["rows"]:
+        return out                                   # nothing typed that day: blank, like an empty box
+    q, di, de = c["q"], c["di"], c["de"]
+    out.qualified, out.disqualified, out.declined = float(q), float(di), float(de)
+    shown = q + di + de
+    if shown:
+        out.qualified_ret, out.disqualified_ret, out.declined_ret = q / shown, di / shown, de / shown
+    out.ab_qualified = float(q)
+    out.answered, out.booked, out.not_contacted = float(c["a"]), float(c["b"]), float(c["nc"])
+    if q:
+        out.answer_ret, out.booked_ret, out.not_contacted_ret = c["a"] / q, c["b"] / q, c["nc"] / q
+    return out
+
+
 def read_owner_weeks(sh, tab: str, owner: str, workbook: str,
                      week_labels_wanted: List[str],
                      days: Optional[List[str]] = None,
                      ws=None) -> Dict[str, Dict[str, OwnerDay]]:
+    """{ars week label: {day: OwnerDay}}: weeks from 11/30 on counted from the
+    ARS web, older weeks read from the owner's tab (`sh` may be None when the
+    owner has no tab -- WEB_BOOK -- and only web weeks are wanted)."""
+    from automations.shared import ars_web_rows as W
+    days = days or list(DAYS)
+    web_wks = [w for w in week_labels_wanted if is_web_week(w)]
+    tab_wks = [w for w in week_labels_wanted if w not in web_wks]
+    out: Dict[str, Dict[str, OwnerDay]] = {}
+    miss: Optional[LookupError] = None
+    if tab_wks and sh is not None and workbook != WEB_BOOK:
+        try:
+            out.update(_read_owner_weeks_tab(sh, tab, owner, workbook, tab_wks, days, ws=ws))
+        except LookupError as exc:
+            miss = exc
+    if web_wks:
+        slugs = W.slugs_for(owner, W.office_names())
+        if slugs:
+            for w in web_wks:
+                out[w] = {d: web_owner_day(owner, w, d, slugs) for d in days}
+        elif miss is None:
+            miss = LookupError(f"{owner}: no office on the ARS web (weeks "
+                               f"{', '.join(web_wks)})")
+    if not out:
+        raise miss or LookupError(f"{owner}: nothing to read")
+    return out
+
+
+def _read_owner_weeks_tab(sh, tab: str, owner: str, workbook: str,
+                          week_labels_wanted: List[str],
+                          days: Optional[List[str]] = None,
+                          ws=None) -> Dict[str, Dict[str, OwnerDay]]:
     """{ars week label: {day: OwnerDay}} for several weeks of one owner's tab.
 
     Three bounded reads no matter how many weeks: row 1 to find where the blocks

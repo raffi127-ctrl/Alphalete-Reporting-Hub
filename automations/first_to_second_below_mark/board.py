@@ -289,13 +289,16 @@ def fetch_rows(weeks: List[src.Week], starts: List[dt.date], headers: List[str],
     books: Dict[str, object] = {}
     tabs: Dict[str, Dict[str, object]] = {}      # workbook -> {tab title: worksheet}
     for owner, wks in owner_weeks.items():
-        hit = ars.find_tab(owner, index, aliases)
+        hit = ars.find_tab(owner, index, aliases) or ars.web_hit(owner)
         if hit is None:
             notes.append(f"{owner}: no ARS REPORT tab")
             continue
         workbook, tab = hit
 
         def read():
+            if workbook == ars.WEB_BOOK:            # no tab: the ARS web only (11/30 on)
+                return ars.read_owner_weeks(None, tab, owner, workbook,
+                                            [to_ars[w] for w in wks])
             if workbook not in books:
                 books[workbook] = fill.open_by_key(ars.ARS_WORKBOOKS[workbook])
                 tabs[workbook] = {w.title.strip().lower(): w

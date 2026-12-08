@@ -24,8 +24,16 @@ Below the Mark posted "no activity". This watch only looked at the per-office
 ARS REPORT tabs, so it never saw it. Now: when that tab's newest box is more
 than STALE_DAYS old, Eve gets a DM (once, and again when it is filled).
 
-Posts ONLY when the web-only set or the stale-tab state changes, to Eve's DM
-(in Spanish — it is for her, not a channel). `--dry-run` prints and posts nothing.
+FROM 12/8 (Camila: "switch 100% to the web"): every office is web-only on
+purpose and the Hub reads the web from 11/30 on (automations/shared/
+ars_web_rows.py), so both checks above are retired. What can break now is the
+WEB going quiet: the watch tells Eve when an office that logged at least
+MIN_WEB 1st rounds in the 2 weeks before has logged NONE in its last
+QUIET_DAYS workdays (closed? moved? stopped logging?). Same DM, same rule:
+only when that list changes.
+
+Posts ONLY when the list changes, to Eve's DM (in Spanish — it is for her, not
+a channel). `--dry-run` prints and posts nothing.
 """
 from __future__ import annotations
 
@@ -155,50 +163,82 @@ def message(web_only: list, web: dict, start: dt.date, end: dt.date) -> str:
     return "\n".join(lines)
 
 
+# Offices the ARS team does NOT cover (Camila's "Cobertura de Oficinas" list,
+# 12/8): quiet on the web on purpose, never alerted.
+NOT_COVERED = {"david-robinson", "mercy-ohiokhai", "jacob-dover", "justin-fermin",
+               "andre-burton", "tre-mitchell"}
+QUIET_DAYS = 3          # workdays (Mon-Fri) with no 1st round on the web
+BEFORE_DAYS = 14        # ...after logging >= MIN_WEB in the 14 days before
+
+
+def workdays_back(end: dt.date, n: int) -> dt.date:
+    """The first of the last `n` Mon-Fri days ending at `end`."""
+    d, left = end, n
+    while True:
+        if d.weekday() < 5:
+            left -= 1
+            if left == 0:
+                return d
+        d -= dt.timedelta(days=1)
+
+
+def quiet_offices(grid: list, end: dt.date, quiet: int = QUIET_DAYS,
+                  before: int = BEFORE_DAYS, min_web: int = MIN_WEB) -> list:
+    """Offices that went quiet on the web: >= min_web rows in the `before`
+    days before the quiet window, 0 in the last `quiet` workdays up to `end`."""
+    q0 = workdays_back(end, quiet)
+    recent = count_recent(grid, "office", "Date 1st Rd", q0, end)
+    prior = count_recent(grid, "office", "Date 1st Rd",
+                         q0 - dt.timedelta(days=before), q0 - dt.timedelta(days=1))
+    return sorted(o for o, n in prior.items()
+                  if n >= min_web and not recent.get(o) and o not in NOT_COVERED)
+
+
+def quiet_message(quiet: list, end: dt.date) -> str:
+    if not quiet:
+        return "✅ Web ARS: todas las oficinas volvieron a cargar entrevistas."
+    lines = [f"⚠️ Web ARS: estas oficinas no cargaron ninguna 1ra ronda en la web de Camila "
+             f"en los últimos {QUIET_DAYS} días hábiles (hasta {end:%m/%d}). Los reportes del "
+             "Hub las van a mostrar en cero. ¿Cerró, se pausó o se olvidaron de cargar?"]
+    lines += [f"• {o}" for o in quiet]
+    return "\n".join(lines)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dry-run", action="store_true", help="print only, post nothing")
     ap.add_argument("--post-to", default=EVE, help="Slack channel/DM id (default: Eve)")
     a = ap.parse_args(argv)
 
+    from automations.recruiting_report.fill import open_by_key
     end = dt.date.today() - dt.timedelta(days=1)
-    start = end - dt.timedelta(days=WINDOW_DAYS - 1)
-    web, ars = read_all(start, end)
-    web_only, no_tab = classify(web, ars)
+    grid = open_by_key(WEB_SHEET).worksheet(WEB_TAB).get_all_values()
+    quiet = quiet_offices(grid, end)
+    print(f"quiet on the web (last {QUIET_DAYS} workdays to {end}): {quiet or 'none'}")
 
-    print(f"window {start}..{end}  web offices {len(web)}  ars tabs {len(ars)}")
-    print("both:", sorted(o for o in web if web[o] >= MIN_WEB and ars.get(o, 0) > 0))
-    print("WEB-ONLY:", web_only)
-    print("no ARS tab (not alerted):", no_tab)
-
-    from automations.recruiting_report.fill import open_by_key, worksheet_ci
-    today = dt.date.today()
-    newest = newest_box(worksheet_ci(open_by_key(MGMT_SHEET), MGMT_TAB).get_all_values(), today)
-    stale = stale_message(newest, today)
-    print(f"{MGMT_TAB}: newest box {newest} -> {'STALE' if stale else 'ok'}")
-
-    last = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {"web_only": []}
-    web_changed = sorted(web_only) != sorted(last.get("web_only", []))
-    stale_changed = bool(stale) != bool(last.get("stale_tab", False))
-    if not web_changed and not stale_changed:
+    last = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
+    if sorted(quiet) == sorted(last.get("quiet", [])):
         print("no change since last run -> no post")
         return 0
-    parts = []
-    if web_changed:
-        parts.append(message(web_only, web, start, end))
-    if stale_changed:
-        parts.append(stale or f"✅ ARS → web: '{MGMT_TAB}' volvió a tener la caja de la semana.")
-    text = "\n\n".join(parts)
+    if not quiet and "quiet" not in last:
+        print("first run of the web check, nothing quiet -> no post")
+        if not a.dry_run:
+            _save(quiet)
+        return 0
+    text = quiet_message(quiet, end)
     if a.dry_run:
         print("[dry-run] would post:\n" + text)
         return 0
     from automations.shared import slack_metrics_post as smp
     smp._client().chat_postMessage(channel=a.post_to, text=text)
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps({"web_only": web_only, "stale_tab": bool(stale),
-                                 "on": str(dt.date.today())}), encoding="utf-8")
+    _save(quiet)
     print("posted to", a.post_to)
     return 0
+
+
+def _save(quiet: list) -> None:
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps({"quiet": quiet, "on": str(dt.date.today())}), encoding="utf-8")
 
 
 if __name__ == "__main__":

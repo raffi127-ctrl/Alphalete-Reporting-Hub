@@ -133,7 +133,9 @@ def _rows(office) -> list:
     are read together."""
     from automations.ad_photo_threads import config as C
     from automations.recruiting_report.fill import open_by_key, _retry
+    from automations.shared import ars_web_rows as W
     out = []
+    used: set = set()                       # a web office goes to ONE funnel tab
     for src in office.get("sources") or []:
         tab = src.get("tab")
         if not tab:
@@ -143,6 +145,9 @@ def _rows(office) -> list:
             grid = _retry(sh.worksheet(tab).get_all_values)
         except Exception:   # noqa: BLE001 — one funnel missing is not the page
             continue
+        # From 11/30 the rows come from Camila's ARS web (12/8: the team
+        # stopped typing the ARS tabs), under this tab's own header.
+        grid = W.patch_owner_grid(grid, [tab], used=used)
         if not grid:
             continue
         head = [h.strip() for h in grid[0]]

@@ -72,10 +72,16 @@ def rows_from_values(values: List[List[str]]) -> List[Dict[str, str]]:
     return out
 
 
-def read_web() -> List[Dict[str, str]]:
-    from automations.recruiting_report import fill
-    ws = fill.open_by_key(WEB_SHEET_ID).worksheet(INTERVIEWS_TAB)
-    return rows_from_values(ws.get_all_values())
+_CACHE: Dict[str, object] = {}
+
+
+def read_web(fresh: bool = False) -> List[Dict[str, str]]:
+    """The 'Interviews' tab, read once per run (Below the Mark asks per owner)."""
+    if fresh or "web" not in _CACHE:
+        from automations.recruiting_report import fill
+        ws = fill.open_by_key(WEB_SHEET_ID).worksheet(INTERVIEWS_TAB)
+        _CACHE["web"] = rows_from_values(ws.get_all_values())
+    return _CACHE["web"]
 
 
 def learn_names(ars: Iterable[dict], web: Iterable[dict], who="who", name="name",
@@ -209,3 +215,107 @@ def second_rounds(web: Iterable[dict], offices: Dict[str, str],
         if r.get(SHOWED, "").strip().lower() == "showed":
             cell[1] += 1
     return out
+
+
+# ------------------------------------------- one owner's day (Below the Mark)
+QUALIFY, ANSWER = "Qualify", "Answer Call"
+
+
+def slugs_for(owner: str, offices: Dict[str, str], aliases: Optional[Dict[str, str]] = None
+              ) -> List[str]:
+    """The web offices (slugs) that are this owner: the Hub name, the web's own
+    spelling, or the owner's ARS-tab alias (owner-tab-aliases.json) match.
+    Colten's 2nd funnel shares Colten's tab, so it comes back with Colten."""
+    from automations.first_to_second_below_mark import ars_reports as ars
+    aliases = ars.load_aliases() if aliases is None else aliases
+    want = {ars._key(owner)}
+    a = aliases.get(owner) or aliases.get(ars.norm_name(owner))
+    if a:
+        want.add(ars._key(a))
+    return [slug for slug, hub in offices.items()
+            if {ars._key(hub), ars._key(slug.replace("-", " "))} & want]
+
+
+def day_counts(web: Iterable[dict], slugs: Iterable[str], day: dt.date) -> Dict[str, object]:
+    """The two ARS boxes of one owner-day, counted from the web's rows by Date
+    1st Rd (checked against the ARS tabs 12/8: Carlos, Khalil, Ryan, Mon-Fri):
+      QUALIFIED RETENTION      Q / Di / De = Qualify column
+      ANSWERED / BOOKED        A = 'Answered', B = 'Booked', NC = 'Not Contacted'
+                               (Answer Call / Booked to 2nd Rd), qualified only
+    plus the interviewers who took that day's 1st rounds, most first."""
+    slugs = set(slugs)
+    c = collections.Counter()
+    who = collections.Counter()
+    for r in web:
+        if r.get("office", "").strip() not in slugs or parse_date(r.get(DATE)) != day:
+            continue
+        q = r.get(QUALIFY, "").strip().lower()
+        if q == "qualify":
+            c["q"] += 1
+            if r.get(ANSWER, "").strip().lower() == "answered":
+                c["a"] += 1
+            if r.get(ANSWER, "").strip().lower() == "not contacted":
+                c["nc"] += 1
+            if r.get(BOOKED, "").strip().lower() == "booked":
+                c["b"] += 1
+        elif q.startswith("disqualify - declined") or q == "declined":
+            c["de"] += 1
+        elif q.startswith("disqualify"):
+            c["di"] += 1
+        w = " ".join(r.get(WHO, "").split())
+        if w:
+            who[w] += 1
+    return {"q": c["q"], "di": c["di"], "de": c["de"], "a": c["a"], "b": c["b"],
+            "nc": c["nc"], "rows": sum(who.values()),
+            "interviewers": [n for n, _ in who.most_common()]}
+
+
+# ------------------------------------------ a whole ARS tab, patched from 11/30
+def patch_grid(grid: List[List[str]], slugs: Iterable[str], web=None,
+               cutoff: dt.date = CUTOFF) -> List[List[str]]:
+    """An ARS REPORT tab read as a grid (header row first), with every row
+    dated from `cutoff` on swapped for the web's rows of those offices, laid
+    out under the SAME header -- so a reader that finds its columns by header
+    text keeps working untouched. Rows without a readable Date 1st Rd stay.
+    An empty grid (the owner has no ARS tab) gets the web's own header."""
+    slugs = set(slugs)
+    web = read_web() if web is None else web
+    mine = [r for r in web if r.get("office", "").strip() in slugs
+            and (parse_date(r.get(DATE)) or dt.date.min) >= cutoff]
+    if not grid:
+        if not mine:
+            return []
+        grid = [[k for k in mine[0] if k not in ("id", "office", "updated", "updated_by")]]
+    head = [str(h).strip() for h in grid[0]]
+    if DATE not in head:
+        return grid
+    c = head.index(DATE)
+    out = [grid[0]]
+    for r in grid[1:]:
+        d = parse_date(r[c]) if len(r) > c else None
+        if d is None or d < cutoff:
+            out.append(r)
+    for r in sorted(mine, key=lambda r: parse_date(r.get(DATE))):
+        out.append([r.get(h, "") for h in head])
+    return out
+
+
+def patch_owner_grid(grid: List[List[str]], owner_names: Iterable[str], logfn=None,
+                     used: Optional[set] = None) -> List[List[str]]:
+    """patch_grid for an owner known by name (any of `owner_names`). `used`
+    collects slugs already given to another tab of the same office, so a
+    funnel is never counted twice. If the web can't be read, the grid is
+    returned as it was."""
+    try:
+        offices = office_names()
+        slugs = []
+        for n in owner_names:
+            slugs += [s for s in slugs_for(n, offices) if s not in slugs]
+        if used is not None:
+            slugs = [s for s in slugs if s not in used]
+            used.update(slugs)
+        return patch_grid(grid, slugs) if slugs else grid
+    except Exception as e:                           # noqa: BLE001
+        if logfn:
+            logfn(f"  WARNING: ARS web not readable ({e!r}); rows from 11/30 are the ARS tab's")
+        return grid

@@ -127,3 +127,33 @@ def weekly_totals(rows: List[List[str]], today: dt.date) -> Dict[dt.date, Dict[s
         if totals:
             out[wk] = totals
     return out
+
+
+def web_weekly_totals(owner: str, today: dt.date, web=None, offices=None
+                      ) -> Dict[dt.date, Dict[str, float]]:
+    """Same totals for the weeks from 11/30 on, counted from Camila's ARS web
+    (12/8 the team stopped typing the ARS tabs): {week-ending Sunday: {...}},
+    Monday..Sunday of that week, only weeks that have started by `today`."""
+    from automations.shared import ars_web_rows as W
+    web = W.read_web() if web is None else web
+    offices = W.office_names() if offices is None else offices
+    slugs = W.slugs_for(owner, offices)
+    if not slugs:
+        return {}
+    out: Dict[dt.date, Dict[str, float]] = {}
+    mon = W.CUTOFF
+    while mon <= today:
+        t = {"qualified": 0.0, "disqualified": 0.0, "declined": 0.0, "ab_qualified": 0.0,
+             "answered": 0.0, "booked": 0.0, "not_contacted": 0.0}
+        rows = 0
+        for i in range(7):
+            c = W.day_counts(web, slugs, mon + dt.timedelta(days=i))
+            rows += c["rows"]
+            for k, ck in (("qualified", "q"), ("disqualified", "di"), ("declined", "de"),
+                          ("ab_qualified", "q"), ("answered", "a"), ("booked", "b"),
+                          ("not_contacted", "nc")):
+                t[k] += c[ck]
+        if rows:
+            out[mon + dt.timedelta(days=6)] = t
+        mon += dt.timedelta(days=7)
+    return out

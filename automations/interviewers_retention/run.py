@@ -176,42 +176,12 @@ def read_daily(owners: List[str], today: dt.date, logfn=print):
 def merge_web_daily(daily: Dict[str, Dict[dt.date, object]], logfn=print, web=None,
                     offices=None, names=None) -> Dict[str, Dict[dt.date, object]]:
     """Camila 12/8: "the interviewer numbers that go to Raf every night should
-    now come from the web -- we won't use the Excels any more". 2nd-round
-    days from ars_web_rows.CUTOFF on come from the web (same rule as the ARS
-    block: by Date 2nd Rd, Booked / Showed); earlier days stay from the ARS
-    blocks, so the 4-week history doesn't jump. If the web can't be read the
-    ARS numbers stay and the run says so."""
-    from automations.call_list_to_2nd.run import SecondRounds
-    from automations.shared import ars_web_rows as W
-    try:
-        if web is None:
-            web = W.read_web()
-        if offices is None:
-            offices = W.office_names()
-        if names is None:
-            names = W.learn_names(W.read_ars_rows(logfn=logfn), web)
-    except Exception as e:                           # noqa: BLE001
-        logfn(f"  WARNING: could not read the ARS web ({e}); interviewer numbers "
-              f"after {W.CUTOFF:%m/%d} are the ARS REPORT ones")
-        return daily
-    sec = W.second_rounds(web, offices, names)
-    by_key = {build.name_key(o): o for o in daily}
-    out: Dict[str, Dict[dt.date, object]] = {}
-    for owner, days in daily.items():
-        out[owner] = {d: sr for d, sr in days.items() if d < W.CUTOFF}
-    for office, days in sec.items():
-        owner = by_key.get(build.name_key(office), office)
-        mine = out.setdefault(owner, {})
-        for d, by in days.items():
-            sr = SecondRounds(interviewers=sorted(by))
-            for who, (b, s) in by.items():
-                sr.by[who] = [b, s]
-                sr.booked += b
-                sr.showed += s
-            mine[d] = sr
-    logfn(f"  ARS web: 2nd rounds from {W.CUTOFF:%m/%d} for {len(sec)} offices "
-          f"({len(names)} interviewer names matched to their ARS spelling)")
-    return out
+    now come from the web -- we won't use the Excels any more". Same rule as
+    every 2nd-round reader (call_list_to_2nd.merge_web): days from 11/30 on
+    from the web, every web office kept; earlier days from the ARS blocks so
+    the 4-week history doesn't jump."""
+    from automations.call_list_to_2nd.run import merge_web
+    return merge_web(daily, None, logfn=logfn, web=web, offices=offices, names=names)
 
 
 def load_fixture(path: Path):
