@@ -1,0 +1,297 @@
+"""Indeed photos channel audit (Eve 2026-12-08): "revisá todos los ad indeed
+channels y que se estén actualizando todos los días con imágenes ... creemos
+una auditoría que me informe a mí".
+
+Why: the nightly post only complains when it CRASHES. Two silent failures in
+one week went unseen until an owner asked:
+  - Rashad (10/27 -> 12/7): his interviewer renamed the 1st-rounds thread, so
+    every person went out as "No screenshot" -- the post ran fine, empty.
+  - Tre (12/1 -> 12/8): his 1st rounds moved in-house to a Slack thread and his
+    ARS tab stopped, so Lucy read 0 candidates -- and a day with 0 candidates
+    just isn't posted, with no message at all.
+
+So every morning (Tue-Sat, AUDIT_AT on Central) this looks at the last posting
+day of every live office from three sides and DMs Eve one summary:
+
+  recruiting room   the day's 1st-rounds thread: found? how many replies/photos
+  what Lucy read    candidates for the day, how many matched to a photo
+  photos channel    did the indeed-photos channel get anything since that day
+
+and flags, per office:
+  RED     1st rounds in Slack but Lucy read nobody (Tre)
+          people on the sheet but no 1st-rounds thread found (renamed / moved)
+          people read but none with a photo (Rashad)
+          people read but the photos channel didn't move since
+          the ARS tab is gone / the read crashed
+  YELLOW  under half the people with a photo
+          no 1st rounds at all two posting days in a row (paused? renamed?)
+  OK / no 1st rounds that day
+
+Manual (prints; add --dm to send it to Eve; Windows' token is Evelyn's, so
+from Windows it only prints):
+    python -m automations.ad_photo_threads.channel_audit --date 2026-12-07
+    python -m automations.ad_photo_threads.channel_audit --office tre --date 2026-12-04
+
+Python 3.9-safe (runs on the mini): no runtime `X | Y`, no 3.10+ syntax.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import re
+import sys
+from typing import Dict, List, Optional
+
+from automations.ad_photo_threads import collect, config
+
+EVE = "U088E2KJEV8"
+AUDIT_AT = (8, 0)                 # Central, the morning after
+AUDIT_WEEKDAYS = {1, 2, 3, 4, 5}  # Tue-Sat: each checks the posting day before
+STATE_KEY = "_channel_audit_done"
+
+RED, YELLOW, OK, QUIET = "red", "yellow", "ok", "quiet"
+ICON = {RED: ":red_circle:", YELLOW: ":large_yellow_circle:", OK: ":white_check_mark:",
+        QUIET: ":white_circle:"}
+MIN_FOR_ZERO = 3                  # "nobody has a photo" only counts from 3 people
+MIN_FOR_RATIO = 4                 # "under half" only from 4 people
+MIN_THREAD_REPLIES = 3            # a thread with this many replies = 1st rounds happened
+
+
+def prev_post_day(today: dt.date) -> dt.date:
+    d = today - dt.timedelta(days=1)
+    while d.weekday() not in config.POST_WEEKDAYS:
+        d -= dt.timedelta(days=1)
+    return d
+
+
+# Any post that looks like a day's 1st-rounds thread, whatever the office's
+# own wording -- minus Lucy's own posts about 1st rounds.
+_ANY_FIRST_ROUNDS = re.compile(r"\b(1st|first)\s*rounds?\b", re.I)
+_NOT_THE_THREAD = re.compile(r"scorecard|recording|not being recorded|calendar|booked", re.I)
+
+
+def _known_patterns() -> list:
+    return [src["thread_re"] for o in config.OFFICES for src in o["sources"]]
+
+
+def unrecognised_thread(cl, day: dt.date) -> str:
+    """Jacob 12/4, Rashad 10/27: the interviewer renames the daily thread and
+    the office's pattern stops matching. The title of a post that day that
+    reads like a 1st-rounds thread (MIN_THREAD_REPLIES+ replies), or ""."""
+    lo, hi = collect._day_bounds(day)
+    best = None
+    for ch in collect.source_channels():
+        resp = cl.conversations_history(channel=ch, oldest=str(lo), latest=str(hi), limit=200)
+        for m in resp.get("messages", []):
+            text = m.get("text") or ""
+            first = text.strip().splitlines()[0] if text.strip() else ""
+            if any(rx.search(text) for rx in _known_patterns()):
+                continue          # another office's thread (Raf's funnels share a room)
+            if (_ANY_FIRST_ROUNDS.search(first) and not _NOT_THE_THREAD.search(first)
+                    and (m.get("reply_count") or 0) >= MIN_THREAD_REPLIES
+                    and (best is None or m["reply_count"] > best["reply_count"])):
+                best = m
+    if not best:
+        return ""
+    title = collect._slack_plain(best["text"].strip().splitlines()[0]).strip(" *_:")
+    return f"{title[:70]} ({best['reply_count']} replies)"
+
+
+def _thread_counts(cl, day: dt.date) -> Dict[str, object]:
+    """The recruiting room's 1st-rounds thread for `day`, read on its own (not
+    through the sheet): found?, replies, photos; when not found, a thread
+    under another name (`other`)."""
+    out = {"found": False, "replies": 0, "images": 0, "other": ""}
+    for src in config.SOURCES:
+        parent = collect.find_thread(cl, src["thread_re"], day)
+        if not parent:
+            continue
+        msgs = collect._replies(cl, parent["ts"], parent.get("_channel"))
+        msgs = [m for m in msgs if m.get("ts") != parent["ts"]]
+        out["found"] = True
+        out["replies"] += len(msgs)
+        out["images"] += sum(len(collect._images(m)) for m in msgs)
+    if not out["found"]:
+        out["other"] = unrecognised_thread(cl, day)
+    return out
+
+
+def read_day(day: dt.date, cl, cache: dict) -> Dict[str, object]:
+    """One office (config.use already done), one day."""
+    rep = collect.build(day, cl=cl, cache=cache)
+    return {
+        "day": day,
+        "people": len(rep.candidates),
+        "with_photo": sum(1 for c in rep.candidates if c.images),
+        "missing_tabs": list(rep.missing_tabs),
+        "missing_threads": list(rep.missing_threads),
+        "thread": _thread_counts(cl, day),
+    }
+
+
+def channel_last_update(cl, channel: str) -> Optional[float]:
+    """Newest activity in the photos channel: a post, or a reply in a thread
+    (the weekly layout re-posts the week's block inside the ad's thread)."""
+    resp = cl.conversations_history(channel=channel, limit=200)
+    best = None
+    for m in resp.get("messages", []):
+        for k in ("ts", "latest_reply"):
+            try:
+                v = float(m.get(k) or 0)
+            except ValueError:
+                continue
+            if v and (best is None or v > best):
+                best = v
+    return best
+
+
+def _day(d: dt.date) -> str:
+    return f"{d:%a} {d.month}/{d.day}"
+
+
+def judge(today: Dict[str, object], before: Optional[Dict[str, object]],
+          last_update: Optional[float]) -> tuple:
+    """(level, reason) for one office. Pure: everything already read."""
+    day = today["day"]
+    n, shots = today["people"], today["with_photo"]
+    th = today["thread"]
+    if today["missing_tabs"]:
+        return RED, f"ARS tab not found ({', '.join(today['missing_tabs'])})"
+    if not th["found"] and th.get("other"):
+        return RED, (f"1st rounds thread has a new name Lucy doesn't recognise: "
+                     f"\"{th['other']}\" -- add it to the office's pattern")
+    if n == 0 and th["found"] and th["replies"] >= MIN_THREAD_REPLIES:
+        return RED, (f"1st rounds thread had {th['replies']} replies ({th['images']} photos) "
+                     f"but Lucy read 0 candidates -- source changed?")
+    if n and today["missing_threads"]:
+        return RED, (f"{n} people on the sheet but no 1st rounds thread found in Slack "
+                     f"-- thread renamed or moved?")
+    if n >= MIN_FOR_ZERO and shots == 0:
+        extra = (f" (the thread has {th['images']} photos -- names not matching?)"
+                 if th["images"] else " (no photos in the thread)")
+        return RED, f"0 of {n} people with a photo{extra}"
+    if n:
+        start = dt.datetime.combine(day, dt.time(12, 0), collect.CENTRAL).timestamp()
+        if last_update is None or last_update < start:
+            when = ("never" if last_update is None else
+                    _day(dt.datetime.fromtimestamp(last_update, collect.CENTRAL).date()))
+            return RED, f"{n} people read but the photos channel wasn't updated (last: {when})"
+    if n >= MIN_FOR_RATIO and shots * 2 < n:
+        return YELLOW, f"only {shots} of {n} people with a photo"
+    if n == 0:
+        if before is not None and before["people"] == 0 and not before["thread"]["found"] \
+                and not th["found"]:
+            return YELLOW, (f"no 1st rounds {_day(before['day'])} or {_day(day)} "
+                            f"-- office paused, or thread renamed?")
+        return QUIET, "no 1st rounds that day"
+    return OK, f"{shots}/{n} with photo"
+
+
+def audit_office(o: dict, day: dt.date, cl) -> Dict[str, object]:
+    config.use(o)
+    cache: dict = {}
+    try:
+        today = read_day(day, cl, cache)
+        before = None
+        if today["people"] == 0 and not today["thread"]["found"]:
+            before = read_day(prev_post_day(day), cl, cache)
+        last = channel_last_update(cl, o["live_channel"])
+        level, why = judge(today, before, last)
+    except Exception as e:                    # noqa: BLE001 -- next office still runs
+        today = {}
+        err = getattr(e, "response", None)
+        err = (err.get("error") if hasattr(err, "get") else None) or str(e).splitlines()[0]
+        level, why = RED, f"audit couldn't read it: {type(e).__name__}: {str(err)[:120]}"
+    return {"key": o["key"], "owner": o["owner"], "channel": o["live_channel"],
+            "level": level, "why": why, **({k: today[k] for k in ("people", "with_photo")}
+                                            if today else {})}
+
+
+def message(day: dt.date, rows: List[Dict[str, object]]) -> str:
+    by = {lvl: [r for r in rows if r["level"] == lvl] for lvl in (RED, YELLOW, OK, QUIET)}
+    head = f"*Indeed photos audit – {_day(day)}* ({len(rows)} channels)"
+    lines = [head]
+    if not by[RED] and not by[YELLOW]:
+        lines.append(":white_check_mark: All channels updated with photos.")
+    for lvl, label in ((RED, "need a look"), (YELLOW, "to watch")):
+        if by[lvl]:
+            lines.append(f"\n{ICON[lvl]} *{len(by[lvl])} {label}*")
+            for r in by[lvl]:
+                lines.append(f"• *{r['owner']}* <#{r['channel']}> – {r['why']}")
+    if by[OK]:
+        lines.append(f"\n{ICON[OK]} {len(by[OK])} OK: "
+                     + ", ".join(f"{r['owner'].split()[0]} {r['why'].split()[0]}" for r in by[OK]))
+    if by[QUIET]:
+        lines.append(f"{ICON[QUIET]} No 1st rounds that day: "
+                     + ", ".join(r["owner"] for r in by[QUIET]))
+    return "\n".join(lines)
+
+
+def run(day: dt.date, *, only: Optional[str] = None, cl=None) -> Dict[str, object]:
+    cl = cl or collect._client()
+    offices = [config.office(only)] if only else [o for o in config.OFFICES if o.get("live")]
+    rows = []
+    for o in offices:
+        if day.isoformat() < (o.get("paused_before") or ""):
+            continue
+        r = audit_office(o, day, cl)
+        print(f"[{r['key']}] {r['level'].upper():6} {r['why']}")
+        rows.append(r)
+    return {"rows": rows, "text": message(day, rows)}
+
+
+def _done(day: dt.date) -> bool:
+    from automations.ad_photo_threads import post
+    return day.isoformat() in (post._load_state().get(STATE_KEY) or [])
+
+
+def _mark_done(day: dt.date) -> None:
+    from automations.ad_photo_threads import post
+    state = post._load_state()
+    done = state.setdefault(STATE_KEY, [])
+    done.append(day.isoformat())
+    done[:] = sorted(set(done))[-30:]
+    post._save_state(state)
+
+
+def send(text: str, cl=None) -> None:
+    cl = cl or collect._client()
+    where = cl.conversations_open(users=EVE)["channel"]["id"]
+    cl.chat_postMessage(channel=where, text=text, unfurl_links=False)
+
+
+def if_due(now: dt.datetime) -> bool:
+    """The 30-minute tick's entry (run.nightly), `now` on Central. Once a day,
+    Tue-Sat from AUDIT_AT, about the posting day before. Only from Lucy (the
+    DM has to come from her, and the state file lives there)."""
+    if now.weekday() not in AUDIT_WEEKDAYS or (now.hour, now.minute) < AUDIT_AT:
+        return False
+    day = prev_post_day(now.date())
+    if _done(day):
+        return False
+    from automations.shared import incident_thread
+    if not incident_thread.is_lucy():
+        return False
+    got = run(day)
+    send(got["text"])
+    _mark_done(day)
+    print(got["text"])
+    return True
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Indeed photos channel audit")
+    ap.add_argument("--date", help="Posting day to check, YYYY-MM-DD (default: the last one)")
+    ap.add_argument("--office", help="One office key (config.OFFICES)")
+    ap.add_argument("--dm", action="store_true", help="Also DM it to Eve (Lucy's token only).")
+    a = ap.parse_args(argv)
+    day = dt.date.fromisoformat(a.date) if a.date else prev_post_day(collect.central_today())
+    got = run(day, only=a.office)
+    print("\n" + got["text"])
+    if a.dm:
+        send(got["text"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -554,7 +554,10 @@ _MORE = [
      # Maddie 11/24: from 11/23 a new interviewer runs Jacob's 1st rounds as
      # "*1st Round Thread 11/23*" (no company name). Anchored at the start so
      # Lucy's "1st Round Scorecards" posts never match.
-     "C0B9N1WDBB8", "C0C3VMKLZGE", r"rockstarworld.*1st\s*round|^\W*1st\s*round\s*thread"),
+     # 12/4 it became "*FIRST ROUND THREAD 12/4*" (spelled out) -- nothing read
+     # since 12/1 until the channel audit caught it 12/8.
+     "C0B9N1WDBB8", "C0C3VMKLZGE",
+     r"rockstarworld.*1st\s*round|^\W*(1st|first)\s*round\s*thread"),
     ("khalil", "Khalil Mansour", ARS_J_TO_L, "Khalil Mansour", "11901", "Ever Forward Marketing",
      "C0AUKHN120L", "C0C4S17G62U", r"ever\s*forward.*1st\s*round"),
     ("isaiah", "Isaiah Revelle", ARS_D_TO_I, "Isaiah Revelle", "19717", "Legacy Acquisitions Inc",

@@ -171,6 +171,14 @@ def nightly(day: Optional[dt.date] = None, explicit_date: bool = False,
             except Exception as e:            # noqa: BLE001 — retried next tick
                 failed.append(f"{o['key']}-audit")
                 print(f"[{o['key']}] audit FAILED: {type(e).__name__}: {str(e)[:300]}")
+    # Eve 12/8: every channel, the morning after -- DM to Eve (channel_audit).
+    if not only and not explicit_date:
+        try:
+            from automations.ad_photo_threads import channel_audit
+            channel_audit.if_due(dt.datetime.now(collect.CENTRAL))
+        except Exception as e:                # noqa: BLE001 -- retried next tick
+            failed.append("channel-audit")
+            print(f"[channel audit] FAILED: {type(e).__name__}: {str(e)[:300]}")
     return 1 if failed else 0
 
 

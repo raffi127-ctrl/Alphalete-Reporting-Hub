@@ -1,0 +1,94 @@
+"""python -m unittest automations.ad_photo_threads.test_channel_audit"""
+import datetime as dt
+import unittest
+
+from automations.ad_photo_threads import channel_audit as ca
+from automations.ad_photo_threads import collect
+
+MON = dt.date(2026, 12, 7)
+
+
+def day(people=0, photos=0, found=False, replies=0, images=0, d=MON, tabs=(), threads=()):
+    return {"day": d, "people": people, "with_photo": photos,
+            "missing_tabs": list(tabs), "missing_threads": list(threads),
+            "thread": {"found": found, "replies": replies, "images": images}}
+
+
+def ts(d: dt.date, hour: int) -> float:
+    return dt.datetime.combine(d, dt.time(hour), collect.CENTRAL).timestamp()
+
+
+EVENING = ts(MON, 17)
+
+
+class Judge(unittest.TestCase):
+    def test_tre_thread_full_but_nobody_read(self):
+        lvl, why = ca.judge(day(found=True, replies=23, images=23), None, ts(MON - dt.timedelta(days=7), 17))
+        self.assertEqual(lvl, ca.RED)
+        self.assertIn("0 candidates", why)
+
+    def test_rashad_people_no_photos(self):
+        lvl, why = ca.judge(day(people=28, photos=0, found=False, threads=["Elevate"]), None, EVENING)
+        self.assertEqual(lvl, ca.RED)
+        self.assertIn("no 1st rounds thread", why)
+        lvl, why = ca.judge(day(people=28, photos=0, found=True, replies=28, images=28), None, EVENING)
+        self.assertEqual(lvl, ca.RED)
+        self.assertIn("0 of 28", why)
+        self.assertIn("names not matching", why)
+
+    def test_not_posted(self):
+        lvl, why = ca.judge(day(people=10, photos=10, found=True, replies=10, images=10),
+                            None, ts(MON, 9))
+        self.assertEqual(lvl, ca.RED)
+        self.assertIn("wasn't updated", why)
+
+    def test_low_ratio_is_yellow(self):
+        lvl, _ = ca.judge(day(people=10, photos=3, found=True, replies=10, images=3), None, EVENING)
+        self.assertEqual(lvl, ca.YELLOW)
+
+    def test_ok(self):
+        lvl, why = ca.judge(day(people=10, photos=9, found=True, replies=10, images=9), None, EVENING)
+        self.assertEqual((lvl, why), (ca.OK, "9/10 with photo"))
+
+    def test_quiet_one_day_then_two(self):
+        self.assertEqual(ca.judge(day(), day(people=5, d=dt.date(2026, 12, 4)), EVENING)[0], ca.QUIET)
+        lvl, why = ca.judge(day(), day(d=dt.date(2026, 12, 4)), EVENING)
+        self.assertEqual(lvl, ca.YELLOW)
+        self.assertIn("Fri 12/4", why)
+
+    def test_renamed_thread_is_red(self):
+        d = day(people=0)
+        d["thread"]["other"] = "FIRST ROUND THREAD 12/7 (14 replies)"
+        lvl, why = ca.judge(d, None, EVENING)
+        self.assertEqual(lvl, ca.RED)
+        self.assertIn("FIRST ROUND THREAD 12/7", why)
+
+    def test_missing_tab(self):
+        self.assertEqual(ca.judge(day(tabs=["Tre Mitchell"]), None, EVENING)[0], ca.RED)
+
+
+class Days(unittest.TestCase):
+    def test_prev_post_day(self):
+        self.assertEqual(ca.prev_post_day(dt.date(2026, 12, 8)), MON)          # Tue -> Mon
+        self.assertEqual(ca.prev_post_day(dt.date(2026, 12, 12)), dt.date(2026, 12, 11))  # Sat -> Fri
+        self.assertEqual(ca.prev_post_day(MON), dt.date(2026, 12, 4))          # Mon -> Fri
+
+
+class Message(unittest.TestCase):
+    def test_lists_problems_first(self):
+        rows = [{"owner": "Tre Mitchell", "channel": "C1", "level": ca.RED, "why": "x"},
+                {"owner": "Kash Rai", "channel": "C2", "level": ca.QUIET, "why": "no 1st rounds that day"},
+                {"owner": "Rafael Hidalgo", "channel": "C3", "level": ca.OK, "why": "9/10 with photo"}]
+        text = ca.message(MON, rows)
+        self.assertIn("Mon 12/7", text)
+        self.assertLess(text.index("Tre Mitchell"), text.index("Rafael 9/10"))
+        self.assertIn("No 1st rounds that day: Kash Rai", text)
+        self.assertNotIn("All channels", text)
+
+    def test_all_clear(self):
+        rows = [{"owner": "Rafael Hidalgo", "channel": "C3", "level": ca.OK, "why": "9/10 with photo"}]
+        self.assertIn("All channels updated", ca.message(MON, rows))
+
+
+if __name__ == "__main__":
+    unittest.main()
