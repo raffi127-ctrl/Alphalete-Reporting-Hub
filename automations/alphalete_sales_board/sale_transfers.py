@@ -639,7 +639,7 @@ def alert(problems: List[str], dry_run: bool = False) -> None:
     body = ["- " + p for p in new] + [
         "", "Fix the form row (or the board), then: "
         "`python -m automations.alphalete_sales_board.sale_transfers "
-        "--date <day after the sale> --apply`"]
+        "--date <day of the sale> --apply`"]
     try:
         from automations.shared import incident_thread as inc
         if not dry_run and not inc.is_lucy():
