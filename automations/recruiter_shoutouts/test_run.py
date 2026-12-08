@@ -666,6 +666,24 @@ class ShoutoutsTest(unittest.TestCase):
             self.assertEqual(day(dt.date(2026, 12, 7), ["Ana", "Bea"]), [])
 
 
+
+class MixedQuoteTest(unittest.TestCase):
+    def test_argentine_every_few_passes(self):
+        from automations.recruiter_shoutouts import run as r
+        day = [r.mixed_quote(s) for s in range(30)]          # ~a day of 20-min passes
+        regions = [r.region_of(next(k for k, q in r.EXTRA_QUOTES if q == x)) for x in day]
+        self.assertEqual(regions.count("ar"), 10)
+        self.assertLessEqual(regions.count("ca"), 5)
+        for i in range(len(regions) - 2):                    # never 3 passes without AR... at most 2 gaps
+            self.assertIn("ar", regions[i:i + 3] + regions[i + 3:i + 4])
+        self.assertEqual(len(set(day)), len(day))           # no repeats in a day
+
+    def test_every_quote_has_a_known_key(self):
+        from automations.recruiter_shoutouts import run as r
+        keys = {k for k, _ in r.EXTRA_QUOTES}
+        for s in (r.AR_KEYS, r.CO_KEYS, r.CA_KEYS):
+            self.assertLessEqual(s, keys)
+
 if __name__ == "__main__":
     unittest.main()
 

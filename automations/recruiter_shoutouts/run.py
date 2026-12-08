@@ -1659,7 +1659,48 @@ EXTRA_QUOTES = [
     ("aleros", "🤝 ¡Así se hace, aleros!"),
     ("cuates", "🙌 ¡Bien ahí, cuates!"),
     ("cuatesnivel", "🔥 ¡Qué nivel, mis cuates!"),
+    # Eve 12/8: more Argentine ones -- the mix had ~6 AR vs ~30 CO/CA
+    ("capos", "👏 ¡Son unos capos!"),
+    ("cracks", "⭐ ¡Qué cracks!"),
+    ("joya", "🙌 ¡Joya, equipo!"),
+    ("dediez", "🔟 ¡De diez!"),
+    ("unamasa", "💪 ¡Son una masa!"),
+    ("vamosquevamos", "🚀 ¡Vamos que vamos!"),
+    ("afull", "⚡ ¡A full, equipo!"),
+    ("bienahi", "👏 ¡Bien ahí, equipo!"),
+    ("mate", "🧉 ¡Esto se festeja con unos mates!"),
+    ("genios", "🧠 ¡Qué genios!"),
 ]
+
+# Eve 12/8: "puros mensajes con muletillas hondureñas, ninguna argentina" --
+# the closer was EXTRA_QUOTES[slot % 71] and most of the list is CO/CA. Now
+# each pass takes the next REGION in REGION_CYCLE, then the next quote of that
+# region: Argentina 2 of every 6, Colombia 1, Central America 1, neutral 2.
+AR_KEYS = {"scaloneta", "messi", "barbaro", "rompiendo", "dale", "golazo", "capos",
+           "cracks", "joya", "dediez", "unamasa", "vamosquevamos", "afull",
+           "bienahi", "mate", "genios"}
+CO_KEYS = {"chevere", "vallenato", "esoparce", "acordeon", "arepitas", "tinto",
+           "nivelparce", "bacano", "energiatinto", "bacanoparce", "esopues",
+           "cafecitoparces", "cumbia", "camello", "lucieronparceros", "todaparce",
+           "vamosparceros", "pilas", "notaeq", "buentrabajo"}
+CA_KEYS = {"aleros", "chivo", "macizo", "baleadas", "baleadascasa", "punta",
+           "sopacaracol", "asimero", "cuates", "cuatesnivel", "perronegro"}
+REGION_CYCLE = ("ar", "neutral", "co", "ar", "ca", "neutral")
+
+
+def region_of(key: str) -> str:
+    return ("ar" if key in AR_KEYS else "co" if key in CO_KEYS
+            else "ca" if key in CA_KEYS else "neutral")
+
+
+def mixed_quote(slot: int) -> str:
+    """The closer for pass number `slot` (20-min passes): region by
+    REGION_CYCLE, then that region's quotes in turn."""
+    region = REGION_CYCLE[slot % len(REGION_CYCLE)]
+    pool = [q for k, q in EXTRA_QUOTES if region_of(k) == region]
+    pos = slot % len(REGION_CYCLE)
+    turn = (slot // len(REGION_CYCLE)) * REGION_CYCLE.count(region) + REGION_CYCLE[:pos].count(region)
+    return pool[turn % len(pool)]
 
 
 # Eve 12/7: the Honduran / Salvadoran ones (no nationality named). On a day in
@@ -2191,8 +2232,7 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     new_m = {k: v for k, v in marks.items() if k not in seen}
     quote = next_quote(D)
     hn_sv = hn_sv_quote(D, int(now.timestamp() // 900))
-    text = hn_sv or (quote[1] if quote else EXTRA_QUOTES[
-        int(now.timestamp() // 900) % len(EXTRA_QUOTES)][1])
+    text = hn_sv or (quote[1] if quote else mixed_quote(int(now.timestamp() // 1200)))
     if hn_sv:
         quote = None
     uf = _qual_used_file(D)
