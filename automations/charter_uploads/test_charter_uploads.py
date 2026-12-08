@@ -220,5 +220,22 @@ class GreenRule(unittest.TestCase):
         self.assertEqual(G._is_ours(r), (20, 33))
 
 
+class PrivacyRow(unittest.TestCase):
+    # Row text read off OwnerVille 12/7.
+    def test_signed_reads_uploaded(self):
+        from automations.charter_uploads import privacy as PV
+        self.assertEqual(PV.classify(
+            "8 Privacy Notice PDF, Doc or Image Yes Uploaded Remove"), "signed")
+
+    def test_waiting_is_not_signed(self):
+        # "signature" must not read as "signed".
+        from automations.charter_uploads import privacy as PV
+        self.assertEqual(PV.classify(
+            "8 Privacy Notice PDF, Doc or Image Yes Waiting for signature"),
+            "waiting")
+        self.assertEqual(PV.classify("8 Privacy Notice PDF, Doc or Image Yes"),
+                         "unknown")
+
+
 if __name__ == "__main__":
     unittest.main()

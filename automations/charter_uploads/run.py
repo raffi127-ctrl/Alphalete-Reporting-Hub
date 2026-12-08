@@ -249,6 +249,24 @@ def _cohort_today(day: dt.date) -> bool:
                                                 last_label="Last Name"))
 
 
+def _privacy(day: dt.date, now: dt.datetime, *, live: bool, log=print) -> int:
+    """Once an hour: tick "Privacy Notice Signed" for each showed Spectrum rep
+    whose Charter row now reads Uploaded (charter_uploads/privacy). Returns how
+    many boxes it ticked."""
+    st = load_state(day)
+    last = st.get("privacy_at")
+    if last and (now - dt.datetime.fromisoformat(last)).total_seconds() \
+            < C.PRIVACY_EVERY_MIN * 60:
+        return 0
+    from automations.charter_uploads import privacy
+    got = privacy.run(live=live, log=log)
+    if live:
+        st = load_state(day)
+        st["privacy_at"] = now.isoformat(timespec="minutes")
+        save_state(day, st)
+    return sum(1 for r in got.values() if r.get("obcl") == "marked")
+
+
 def _green_rule(day: dt.date, *, live: bool, log=print) -> str:
     """Once a day: this week's OBCL tab gets the ticked-box-is-green rule
     (shared/obcl_green; Megan 12/7). The team builds each week's tab by hand,
@@ -295,6 +313,10 @@ def watch(now: dt.datetime | None = None, *, live: bool, log=print) -> Dict:
     except Exception as e:                                  # noqa: BLE001
         log(f"BG: {type(e).__name__}: {str(e)[:200]}")
         did["bg_error"] = f"{type(e).__name__}: {str(e)[:120]}"
+    try:
+        did["privacy_ticked"] = _privacy(day, now, live=live, log=log)
+    except Exception as e:                                  # noqa: BLE001
+        log(f"Privacy: {type(e).__name__}: {str(e)[:200]}")
     if now.time() < C.ID_CHECK_FROM:
         return did
     if not _cohort_today(day):
@@ -342,7 +364,7 @@ def _hub(did: Dict, live: bool) -> None:
     if not live:
         return
     acted = did.get("ids_uploaded") or did.get("bg_queued") or \
-        did.get("bg_answers") or did.get("texted")
+        did.get("bg_answers") or did.get("texted") or did.get("privacy_ticked")
     bad = did.get("id_problems") or did.get("bg_problems") or did.get("bg_error")
     if not (acted or bad):
         return

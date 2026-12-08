@@ -69,6 +69,10 @@ BG_OFFICE = "raf"
 # code), and a report that is not Passed yet will not be in 15 minutes either.
 BG_RETRY_MIN = 180
 
+# Privacy Notice: the rep signs it on Charter; Lucy ticks the OBCL box once
+# its row reads "Uploaded" (Megan 12/7: "Yes, hourly"). Read only on OwnerVille.
+PRIVACY_EVERY_MIN = 60
+
 
 def day_dir(day: dt.date) -> Path:
     return OUT_DIR / day.isoformat()
