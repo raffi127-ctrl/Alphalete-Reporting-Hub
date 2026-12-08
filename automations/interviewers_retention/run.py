@@ -40,6 +40,9 @@ Sources (see build.py for the details):
         -> columns '2nd R BOOKED' / '2nd R SHOWED' (found by header text)
     ARS REPORT workbooks (Camila's Drive) -> each owner's tab
         -> block '2ND RD SHOWED RETENTION' -> that day's B / S per interviewer
+        -- only for days BEFORE 11/30. From 11/30 on the same numbers come from
+        Camila's ARS web, tab 'Interviews' (12/8 the team stopped typing the
+        Excels): see merge_web_daily and automations/shared/ars_web_rows.py.
 """
 from __future__ import annotations
 
@@ -167,6 +170,47 @@ def read_daily(owners: List[str], today: dt.date, logfn=print):
         for owner, vr in zip(wanted, blocks):
             out[owner] = parse_second_block(vr.get("values", []), today)
     logfn(f"  ARS REPORT 2nd-round blocks: {len(out)} of {len(owners)} offices read")
+    return out
+
+
+def merge_web_daily(daily: Dict[str, Dict[dt.date, object]], logfn=print, web=None,
+                    offices=None, names=None) -> Dict[str, Dict[dt.date, object]]:
+    """Camila 12/8: "the interviewer numbers that go to Raf every night should
+    now come from the web -- we won't use the Excels any more". 2nd-round
+    days from ars_web_rows.CUTOFF on come from the web (same rule as the ARS
+    block: by Date 2nd Rd, Booked / Showed); earlier days stay from the ARS
+    blocks, so the 4-week history doesn't jump. If the web can't be read the
+    ARS numbers stay and the run says so."""
+    from automations.call_list_to_2nd.run import SecondRounds
+    from automations.shared import ars_web_rows as W
+    try:
+        if web is None:
+            web = W.read_web()
+        if offices is None:
+            offices = W.office_names()
+        if names is None:
+            names = W.learn_names(W.read_ars_rows(logfn=logfn), web)
+    except Exception as e:                           # noqa: BLE001
+        logfn(f"  WARNING: could not read the ARS web ({e}); interviewer numbers "
+              f"after {W.CUTOFF:%m/%d} are the ARS REPORT ones")
+        return daily
+    sec = W.second_rounds(web, offices, names)
+    by_key = {build.name_key(o): o for o in daily}
+    out: Dict[str, Dict[dt.date, object]] = {}
+    for owner, days in daily.items():
+        out[owner] = {d: sr for d, sr in days.items() if d < W.CUTOFF}
+    for office, days in sec.items():
+        owner = by_key.get(build.name_key(office), office)
+        mine = out.setdefault(owner, {})
+        for d, by in days.items():
+            sr = SecondRounds(interviewers=sorted(by))
+            for who, (b, s) in by.items():
+                sr.by[who] = [b, s]
+                sr.booked += b
+                sr.showed += s
+            mine[d] = sr
+    logfn(f"  ARS web: 2nd rounds from {W.CUTOFF:%m/%d} for {len(sec)} offices "
+          f"({len(names)} interviewer names matched to their ARS spelling)")
     return out
 
 
@@ -368,6 +412,7 @@ def run(*, week: Optional[str] = None, date: Optional[dt.date] = None,
     if daily is None:
         owners = sorted({r.owner for w in weeks[:2] for r in w.rows})
         daily = read_daily(owners, today, logfn=logfn)
+        daily = merge_web_daily(daily, logfn=logfn)
 
     # ---- interviewers from the ARS REPORT (Camila 11/12): the podium and the
     # last 4 weeks, up to the last COMPLETE week, nothing loaded by hand. The
@@ -463,7 +508,7 @@ def run(*, week: Optional[str] = None, date: Optional[dt.date] = None,
 
     images: List[Tuple[str, Path]] = []
     images.append((wk_int.title, named[id(wk_int)]) if wk_int.lines
-                  else no_data("By day, interviewers", "the ARS REPORT tabs"))
+                  else no_data("By day, interviewers", "the ARS web"))
     images.append((wk_off.title, named[id(wk_off)]) if wk_off.lines
                   else no_data("By day, offices", off_src))
     images += [(pod_int.title, named[id(pod_int)]), (pod_off.title, named[id(pod_off)])]

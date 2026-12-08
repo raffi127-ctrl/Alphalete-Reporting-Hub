@@ -235,5 +235,24 @@ class Names(unittest.TestCase):
         self.assertEqual(a["*"]["maru"], "Maria Eugenia Soler")
 
 
+
+class MergeWebDaily(unittest.TestCase):
+    def test_web_replaces_ars_from_the_cutoff_only(self):
+        import datetime as _dt
+        from automations.call_list_to_2nd.run import SecondRounds
+        from automations.interviewers_retention import run as R
+        old = SecondRounds(booked=5, showed=2, by={"Maru": [5, 2]})
+        new_ars = SecondRounds(booked=9, showed=9, by={"Maru": [9, 9]})
+        daily = {"Nii Tagoe": {_dt.date(2026, 11, 27): old, _dt.date(2026, 12, 1): new_ars}}
+        web = [{"1st Round Interviewer": "Maru Soler", "office": "nii-teiko",
+                "Date 1st Rd": "2026-11-30", "Date 2nd Rd": "2026-12-01",
+                "Booked to 2nd Rd": "Booked", "Showed Up to 2nd Round": "Showed"}]
+        out = R.merge_web_daily(daily, logfn=lambda *a: None, web=web,
+                                offices={"nii-teiko": "Nii Tagoe"},
+                                names={"maru soler": "Maru"})
+        self.assertIs(out["Nii Tagoe"][_dt.date(2026, 11, 27)], old)
+        self.assertEqual(out["Nii Tagoe"][_dt.date(2026, 12, 1)].by, {"Maru": [1, 1]})
+
+
 if __name__ == "__main__":
     unittest.main()

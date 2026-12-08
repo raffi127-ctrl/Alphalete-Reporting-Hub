@@ -1,8 +1,9 @@
 """Lucy shoutouts for the 1st-round recruiters (Camila + Eve, 2026-12-02).
 
 ONLY things the recruiter controls (Camila 12/2: call-center numbers are out).
-Every number comes from the ARS REPORT workbooks (the Excels, not the web,
-"until further notice" — Camila 12/2). One row per candidate; we read four
+Every number comes from the ARS REPORT workbooks before 11/30 and from
+Camila's ARS web from 11/30 on (12/8 the team went 100% web, see
+automations/shared/ars_web_rows.py). One row per candidate; we read four
 columns by HEADER label: Date 1st Rd, 1st Round Interviewer, Full Name, Qualify,
 Star Rating.
 
@@ -120,11 +121,36 @@ def pull_rows(logfn=print) -> dict:
                              "star": g("star"), "booked": g("booked"),
                              "date2": g("date2"), "showed": g("showed")})
         logfn(f"  {title}: {len(rows) - n0} rows")
+    rows = merge_web(rows, logfn)
     data = {"pulled": dt.datetime.now().isoformat(timespec="seconds"),
             "goal": goal or GOAL_DEFAULT, "rows": rows}
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     CACHE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     return data
+
+
+def merge_web(ars_rows: list, logfn=print, web: list = None) -> list:
+    """12/8 the team stopped typing the ARS books ("switch 100% to the web",
+    Camila). History before ars_web_rows.CUTOFF stays from ARS; from CUTOFF on
+    every row comes from the web, the interviewer renamed to the ARS spelling
+    so streaks and records carry over. See automations/shared/ars_web_rows.py."""
+    from automations.shared import ars_web_rows as W
+    web = W.read_web() if web is None else web
+    names = W.learn_names(ars_rows, web)
+    out = W.split(ars_rows, "date", before=True)
+    n_web = 0
+    for r in W.split(web, W.DATE, before=False):
+        who = r.get(W.WHO, "")
+        if not who:
+            continue
+        who = names.get(W.norm(who), who)
+        out.append({"office": r.get("office", ""), "date": r[W.DATE], "who": who,
+                    "name": r.get(COLS["name"], ""), "qualify": r.get(COLS["qualify"], ""),
+                    "star": r.get(COLS["star"], ""), "booked": r.get(COLS["booked"], ""),
+                    "date2": r.get(COLS["date2"], ""), "showed": r.get(COLS["showed"], "")})
+        n_web += 1
+    logfn(f"  web (from {W.CUTOFF:%m/%d}): {n_web} rows, {len(names)} names matched to ARS")
+    return out
 
 
 # ------------------------------------------------------------------ numbers

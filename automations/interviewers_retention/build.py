@@ -759,7 +759,7 @@ def interviewer_podium_ars(per_week: Dict[dt.date, Dict[str, Line]], week: dt.da
         k = ln.key
         ln.history = [per_week[w][k].pct if k in per_week.get(w, {}) else None for w in weeks]
     sub = (f"week of {md(week)} (Sun {md(week)} - Sat {md(week + dt.timedelta(days=6))}) "
-           f"· source: ARS REPORT")
+           f"· source: ARS web")
     return Board("PODIUM BY INTERVIEWER", sub, "Interviewer", lines,
                  history_labels=[md(w) for w in weeks], owner_col=True)
 
