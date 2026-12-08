@@ -54,5 +54,24 @@ class OrdinaryNames(unittest.TestCase):
         self.assertEqual(f("Ana  Griffin"), "Ana Griffin")
 
 
+
+class MiddleInitials(unittest.TestCase):
+    """2026-12-07: "Erik A Pena Garcia" got "who is it?" -- the "A" was read
+    as the word "a". OwnerVille and the OBCL carry him without it."""
+
+    def test_initial_is_dropped(self):
+        self.assertEqual(f("Erik A Pena Garcia"), "Erik Pena Garcia")
+
+    def test_initial_with_a_dot(self):
+        self.assertEqual(f("Mary J. Blige"), "Mary Blige")
+
+    def test_lowercase_a_is_still_chatter(self):
+        self.assertIsNone(f("headshot for a John"))
+        self.assertIsNone(f("here is a pic"))
+
+    def test_a_lone_letter_is_not_a_name(self):
+        self.assertIsNone(f("A Smith"))
+
+
 if __name__ == "__main__":
     unittest.main()

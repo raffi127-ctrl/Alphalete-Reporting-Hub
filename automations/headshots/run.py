@@ -174,6 +174,15 @@ def name_from_caption(text: str) -> str | None:
     cleaned = re.sub(r"(?<=[A-Za-z])\s*[-\u2010-\u2015]\s*(?=[A-Za-z])",
                      "-", cleaned)
     words = cleaned.split()
+    # A MIDDLE INITIAL is not the word "a": "Erik A Pena Garcia" (2026-12-07)
+    # got "who is it?" because "A" hit the chatter list. A lone capital
+    # letter between two other words is dropped -- OwnerVille and the OBCL
+    # carry the name without it ("Erik Pena Garcia"). Lower-case "a" stays
+    # chatter, so "headshot for a John" is still a question.
+    if len(words) >= 3:
+        words = [words[0]] + [w for w in words[1:-1]
+                              if not re.fullmatch(r"[A-Z]\.?", w)] + [words[-1]]
+        cleaned = " ".join(words)
     if not 2 <= len(words) <= 4:
         return None
     if any(not re.fullmatch(r"[A-Za-z][A-Za-z.'-]*", w) for w in words):

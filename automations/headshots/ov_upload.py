@@ -393,6 +393,17 @@ def _name_score(want: str, got: str) -> float:
             any(SequenceMatcher(None, x, y).ratio() >= 0.88 for y in bt)
             for x in at):
         return 0.95
+    # The other way round: a nickname or middle name in the CAPTION that the
+    # table doesn't carry -- "Jesus Jay Ortiz" for OwnerVille's "Jesus Ortiz"
+    # (2026-12-07, scored 0.85 and came back "not found"). Every table token
+    # is in the caption AND first and last agree, so "Jay Ortiz" is not
+    # forgiven as "Jesus Jay Ortiz". The margin rule still refuses twins.
+    if len(bt) >= 2 and len(at) > len(bt) and \
+            SequenceMatcher(None, at[0], bt[0]).ratio() >= 0.88 and \
+            SequenceMatcher(None, at[-1], bt[-1]).ratio() >= 0.88 and \
+            all(any(SequenceMatcher(None, y, x).ratio() >= 0.88 for x in at)
+                for y in bt):
+        return 0.94
     # Same tokens in a different order ("Crenshaw Thomas").
     if sorted(at) == sorted(bt):
         return 0.97
