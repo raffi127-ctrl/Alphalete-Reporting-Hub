@@ -121,9 +121,22 @@ def _client():
     return smp._client()
 
 
+# iPhone camera files Slack labels application/octet-stream, not image/*.
+# Zakire Williams' photo (2026-12-07) was an Apple ProRAW "IMG_2337.raw"
+# (63 MB, really a DNG) and the tick skipped it as "no image" -- silently,
+# because the caption WAS a name. process.decode already reads these: Pillow
+# opens the full-size picture a ProRAW file carries.
+_CAMERA_EXTS = ("dng", "raw", "heic", "heif")
+
+
 def _image_files(msg: dict) -> list[dict]:
-    return [f for f in (msg.get("files") or [])
-            if str(f.get("mimetype", "")).startswith("image/")]
+    def is_photo(f: dict) -> bool:
+        if str(f.get("mimetype", "")).startswith("image/"):
+            return True
+        ext = str(f.get("name") or "").rsplit(".", 1)[-1].lower()
+        return (str(f.get("filetype") or "").lower() in _CAMERA_EXTS
+                or ext in _CAMERA_EXTS)
+    return [f for f in (msg.get("files") or []) if is_photo(f)]
 
 
 def _download_image(f: dict) -> bytes:
