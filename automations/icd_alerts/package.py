@@ -390,6 +390,13 @@ AGENT_FILES = [
     # with no Google access. `run.py` delegates to it, so a step has one
     # implementation and not a Hub copy beside an office copy.
     "automations/icd_onboarding/fillers.py",
+    # WHICH SITTING SOMEBODY IS IN, and what it teaches. `eco_steps.seed`
+    # calls it to put the scheduled time on the rows already on the board,
+    # so it ships or the seed raises ImportError on every office box. On an
+    # office machine it only ever reaches the relay half: reading the
+    # office's own Office Schedule tab needs gspread, so `backfill` writes
+    # Start Time here and leaves the Campaign fill to the Hub side.
+    "automations/icd_onboarding/orientation.py",
     "automations/icd_onboarding/eco_steps.py",
     # THE BOARD'S OWN BROWSER on an office box. Its own profile folder and its
     # own debugging port, so nothing the resume push does reaches its tabs and

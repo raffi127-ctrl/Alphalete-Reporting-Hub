@@ -1345,6 +1345,21 @@ def seed(office_key: str, week_start: dt.date, *, dry_run: bool = True,
                 if timed:
                     log("    %d scheduled time(s) off the training calendar"
                         % timed)
+                # AND ONTO THE PEOPLE ALREADY ON THE BOARD. `people` is only
+                # what this seed is ADDING, so without this the sitting lands
+                # for next week's intake and never for the 81 rows already
+                # there -- a board that can only ever be right going
+                # forwards. Write-once, so a value somebody typed wins.
+                if sched:
+                    try:
+                        from automations.icd_onboarding import orientation as _O
+                        _O.backfill(office_key, week_start, sched,
+                                    dry_run=dry_run, log=log)
+                    except Exception as e:      # noqa: BLE001 -- never fail
+                        log("  could not backfill the sitting onto the rows "
+                            "already on the board (%s: %s) -- the seed's own "
+                            "rows still carry it"
+                            % (type(e).__name__, str(e)[:160]))
             except Exception as e:                          # noqa: BLE001
                 # THE MESSAGE, NOT JUST THE CLASS. This printed
                 # "unreadable (Error)" on both of Raf's funnels -- `Error` is

@@ -558,3 +558,38 @@ def mark_removed_anywhere(office_key: str, week_start, names, *,
         return 0
     return S.mark_removed(ws, week_start, want, reason=reason,
                           restore=restore, dry_run=dry_run, log=log)
+
+
+def write_values_anywhere(office_key: str, week_start, column: str,
+                          values, *, dry_run: bool = True, log=print) -> int:
+    """Fill `column` with an explicit value per person, whichever way this
+    machine can reach the board. WRITE-ONCE: a cell that already says
+    something is left alone, which is what makes it safe for the
+    `board.BY_HAND` columns -- somebody's own pick always beats a derived
+    answer.
+
+    Not `apply_anywhere`: that one is for a SOURCE's tick columns and checks
+    the column against what that source owns. Campaign, Classroom, Location
+    and Start Time have no source and are nobody's step; they are facts read
+    off a page or off the office's own table.
+    """
+    from automations.icd_onboarding import relay_board as RB
+
+    want = {str(k).strip(): str(v or "").strip()
+            for k, v in (values or {}).items()
+            if str(k).strip() and str(v or "").strip()}
+    if not want:
+        return 0
+    if on_office_machine(office_key):
+        out = RB.write_values(office_key, week_start, column, want,
+                              dry_run=dry_run, log=log)
+        return int((out or {}).get("changed") or 0)
+    # Below the branch; see rows_anywhere.
+    from automations.icd_onboarding import sheet as S
+    ws = S.board_for(office_key, week_start, create=False)
+    if ws is None:
+        log("  no board for %s on the week of %s"
+            % (office_key, B.week_label(week_start)))
+        return 0
+    return S.fill_blanks(ws, week_start, column, want,
+                         dry_run=dry_run, log=log)

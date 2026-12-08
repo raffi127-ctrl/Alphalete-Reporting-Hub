@@ -730,3 +730,52 @@ def mark_removed(ws, week_start: dt.date, names: Sequence[str], *,
     log("  %s %d row(s)" % ("restored" if restore else "marked removed",
                             len(hit)))
     return len(hit)
+
+
+def fill_blanks(ws, week_start: dt.date, column: str, values: Dict[str, str],
+                *, dry_run: bool = True, log=print) -> int:
+    """Write an explicit value into `column` for each name. WRITE-ONCE.
+
+    The gspread half of `relay_board.write_values`, with the same contract:
+    a cell that already says something is left exactly as it is, so this can
+    only ever fill a blank. That is what makes it safe for `board.BY_HAND`
+    columns, where somebody's own pick must always beat a derived answer.
+
+    Found by column LABEL and by name on the rows as they are now -- never a
+    fixed index. Rows move all day ([[feedback_no_hardcoded_columns]]).
+    """
+    want = {B._fold(k): str(v or "").strip()
+            for k, v in (values or {}).items()
+            if str(k).strip() and str(v or "").strip()}
+    if not want:
+        return 0
+    grid = _values(ws)
+    cols = layout(grid)
+    if not cols or column not in cols:
+        log("  %s: no such column on this board" % column)
+        return 0
+    hi = max(cols.values())
+    data, filled = [], []
+    for n, raw in enumerate(grid[HEADER_ROW:], HEADER_ROW + 1):
+        raw = list(raw) + [""] * (hi + 1)
+        if str(raw[cols[B.WEEK]]).strip() != B.week_label(week_start):
+            continue
+        if str(raw[cols[column]]).strip():
+            continue                       # already said; never overwritten
+        if str(raw[cols[B.TERMINATED_AT]] if B.TERMINATED_AT in cols else "").strip():
+            continue                       # marked off -- not ours to fill
+        key = B._fold("%s%s" % (raw[cols["Name"]], raw[cols["Last Name"]]))
+        got = want.get(key)
+        if got:
+            data.append({"range": "%s%d" % (_a1(cols[column] + 1), n),
+                         "values": [[got]]})
+            filled.append(key)
+    if not data:
+        log("  %s: nothing blank to fill" % column)
+        return 0
+    if dry_run:
+        log("  (dry run — would fill %s on %d row(s))" % (column, len(data)))
+        return len(data)
+    ws.batch_update(data, value_input_option="USER_ENTERED")
+    log("  %s: filled %d blank row(s)" % (column, len(data)))
+    return len(data)

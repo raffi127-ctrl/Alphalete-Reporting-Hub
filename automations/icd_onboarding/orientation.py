@@ -231,3 +231,75 @@ def plan_for(rows, table) -> Dict[str, Dict[str, str]]:
             if val and not str(r.get(col) or "").strip():
                 out[col][name] = val
     return {c: v for c, v in out.items() if v}
+
+
+def backfill(office_key: str, week_start, times: Optional[Dict] = None, *,
+             dry_run: bool = True, log=print) -> Dict[str, int]:
+    """Fill Start Time, then Campaign / Classroom / Location, on the rows
+    ALREADY on the week's board. Returns {column: rows filled}.
+
+    WHY A BACKFILL AND NOT JUST THE SEED. The seed carries the sitting onto
+    the people it ADDS; everybody already on the board keeps a blank, and on
+    2026-12-07 that was all 81 of Raf's. A board that only ever gets this
+    right for next week's intake is a board that never catches up.
+
+    `times` is {folded "first last": the time}, as `fdot.times_for_week()`
+    answers. Omitted, the Start Time already on the board is used -- which is
+    the Hub-side case: only the office's own machine can read the calendar,
+    and only the Hub can read the office's orientation tab, so the two halves
+    run where they can and meet on the board.
+
+    EVERY WRITE IS WRITE-ONCE. These are `board.BY_HAND` columns: a value
+    somebody picked always wins.
+    """
+    from automations.icd_onboarding import board as B
+    from automations.icd_onboarding import fillers as F
+
+    out: Dict[str, int] = {}
+    if times:
+        rows = F.rows_anywhere(office_key, week_start, log=lambda *a: None)
+        on_board = {}
+        for r in rows or []:
+            nm = ("%s %s" % (r.get("Name", ""), r.get("Last Name", ""))).strip()
+            if nm:
+                on_board[" ".join(nm.lower().split())] = nm
+        want = {on_board[k]: v for k, v in times.items() if k in on_board}
+        if want:
+            n = F.write_values_anywhere(office_key, week_start, B.START_TIME,
+                                        want, dry_run=dry_run, log=log)
+            out[B.START_TIME] = n
+
+    # RE-READ THE BOARD after Start Time lands: the plan joins on it, and on
+    # a live run the rows in hand are a moment out of date.
+    rows = F.rows_anywhere(office_key, week_start, log=lambda *a: None)
+    if times and not dry_run:
+        for r in rows or []:
+            nm = " ".join(("%s %s" % (r.get("Name", ""),
+                                      r.get("Last Name", ""))).lower().split())
+            if nm in times and not str(r.get(B.START_TIME) or "").strip():
+                try:
+                    r[B.START_TIME] = times[nm]
+                except TypeError:
+                    pass
+
+    # THE SCHEDULE TAB IS GSPREAD, so this half only ever runs Hub-side.
+    # Behind the office branch and not behind a try/except: `workbook_for` is
+    # the gspread half and a shipped module must never reach it on an office
+    # box (`test_writes_anywhere`). The box has already done its half -- the
+    # Start Time above -- and the Hub does this one off the same board.
+    if F.on_office_machine(office_key):
+        log("  orientation: the schedule tab needs gspread, so the campaign "
+            "fill runs Hub-side -- Start Time is on the board for it")
+        return out
+    book = F.workbook_for(office_key)
+    table = read_table(book, log=log)
+    if not table:
+        return out
+    plan = plan_for(rows, table)
+    if not plan:
+        log("  orientation: nothing blank to fill from the schedule")
+        return out
+    for col, want in plan.items():
+        out[col] = F.write_values_anywhere(office_key, week_start, col, want,
+                                           dry_run=dry_run, log=log)
+    return out
