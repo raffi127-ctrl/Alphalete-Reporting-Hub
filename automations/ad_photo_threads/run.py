@@ -791,6 +791,7 @@ def main(argv=None) -> int:
     if a.appearance_tick:
         from automations.ad_photo_threads import appearance
         failed = 0
+        ran, errors = {}, []
         for o in config.OFFICES:
             # APPEARANCE_OFFICES alone decides (Camila 12/4): Miguel has no
             # Indeed photo threads (`live` False) but gets the look check.
@@ -799,9 +800,21 @@ def main(argv=None) -> int:
             try:
                 got = appearance.if_due(o, dt.datetime.now(ZoneInfo(config.office_zone(o))))
                 print(f"[{o['key']}] appearance: {got}")
+                if got is not None:
+                    ran[o["key"]] = got
             except Exception as e:            # noqa: BLE001 -- next office still runs
                 failed += 1
+                errors.append((o["key"], f"{type(e).__name__}: {str(e)[:150]}"))
                 print(f"[{o['key']}] appearance FAILED: {type(e).__name__}: {str(e)[:300]}")
+        msg = appearance.tick_alert(ran, errors)
+        if msg:
+            try:
+                cl = collect._client()
+                dm = cl.conversations_open(users=appearance.ALERT_TO)["channel"]["id"]
+                cl.chat_postMessage(channel=dm, text=msg)
+                print("alert DM sent to Eve")
+            except Exception as e:            # noqa: BLE001
+                print(f"alert DM FAILED: {type(e).__name__}: {str(e)[:200]}")
         return 1 if failed else 0
     if a.appearance:
         from automations.ad_photo_threads import appearance

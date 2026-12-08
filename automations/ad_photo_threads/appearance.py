@@ -521,7 +521,12 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
     rep = rep or collect.build(day, cl=cl)
     state = post._load_state()
     counts = {"interviewers": 0, "checked": 0, "not_found": 0, "warned": 0,
-              "quiet": 0, "ok": 0}
+              "quiet": 0, "ok": 0,
+              # For the tick's "something's off" DM to Eve (12/8): screenshots
+              # in Slack but no sheet rows for the day = the reader is blind.
+              "rows": len(rep.candidates),
+              "shots": (sum(len(c.images) for c in rep.candidates)
+                        + sum(len(u.get("images") or []) for u in rep.unpaired))}
     where = thread = None
     flagged: List[Tuple[str, dict]] = []
     ok_names: List[str] = []
@@ -592,6 +597,28 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
                 _norm(who)] = day.isoformat()
             post._save_state(state)
     return counts
+
+
+ALERT_TO = "U088E2KJEV8"   # Eve (resources/owner-slack-ids.md)
+
+
+def tick_alert(ran: Dict[str, Dict[str, object]], errors: List[Tuple[str, str]]) -> str:
+    """Eve 12/8 ("la próxima mandame un aviso"): the slot's DM to Eve when the
+    check broke -- an office errored, or Slack had the day's screenshots but
+    NO office read a single sheet row (12/8: the ARS web's ISO dates left all
+    33 offices at 0 and nothing said so). '' = all fine, no DM."""
+    lines = []
+    shots = sum(int(c.get("shots") or 0) for c in ran.values())
+    rows = sum(int(c.get("rows") or 0) for c in ran.values())
+    if ran and shots and not rows:
+        lines.append(f"• Read 0 interviewers in all {len(ran)} offices, but Slack has "
+                     f"{shots} 1st-round screenshots today. The sheet rows aren't being read.")
+    for key, err in errors:
+        lines.append(f"• {key}: {err}")
+    if not lines:
+        return ""
+    return (":warning: *Interviewer look check (#interviewers-compliance) didn't run "
+            "right*\n" + "\n".join(lines))
 
 
 def if_due(o: dict, now: dt.datetime) -> Optional[Dict[str, object]]:

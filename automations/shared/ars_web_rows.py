@@ -296,7 +296,13 @@ def patch_grid(grid: List[List[str]], slugs: Iterable[str], web=None,
         if d is None or d < cutoff:
             out.append(r)
     for r in sorted(mine, key=lambda r: parse_date(r.get(DATE))):
-        out.append([r.get(h, "") for h in head])
+        row = [r.get(h, "") for h in head]
+        # The tab's own M/D/YYYY, not the web's 2026-12-08: readers that parse
+        # the tab's date by hand saw ISO as "no date" (12/8: the interviewer
+        # appearance check found 0 interviewers in all 33 offices).
+        d = parse_date(row[c])
+        row[c] = f"{d.month}/{d.day}/{d.year}"
+        out.append(row)
     return out
 
 

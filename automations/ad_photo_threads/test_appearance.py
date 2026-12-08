@@ -301,6 +301,23 @@ class MirroredLogoTest(unittest.TestCase):
         self.assertFalse(a._mirrored_logo(
             "Background", "Real bedroom with a bed and closet"))
 
+class TickAlert(unittest.TestCase):
+    def test_screenshots_but_no_rows_anywhere_alerts(self):
+        ran = {"rafael": {"rows": 0, "shots": 53}, "nii": {"rows": 0, "shots": 9}}
+        msg = appearance.tick_alert(ran, [])
+        self.assertIn("0 interviewers in all 2 offices", msg)
+        self.assertIn("62", msg)
+
+    def test_normal_day_and_quiet_day_say_nothing(self):
+        self.assertEqual(appearance.tick_alert({"rafael": {"rows": 20, "shots": 25}}, []), "")
+        self.assertEqual(appearance.tick_alert({"rafael": {"rows": 0, "shots": 0}}, []), "")
+        self.assertEqual(appearance.tick_alert({}, []), "")
+
+    def test_office_error_alerts(self):
+        msg = appearance.tick_alert({"rafael": {"rows": 5, "shots": 5}},
+                                    [("george", "SlackApiError: channel_not_found")])
+        self.assertIn("george: SlackApiError", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

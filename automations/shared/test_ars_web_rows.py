@@ -59,5 +59,16 @@ class SecondRounds(unittest.TestCase):
         self.assertEqual(got, {"Nii Tagoe": {dt.date(2026, 12, 2): {"Maru": [2, 1]}}})
 
 
+class PatchGrid(unittest.TestCase):
+    def test_web_rows_keep_the_tabs_date_format(self):
+        grid = [[W.DATE, W.WHO, W.NAME],
+                ["11/27/2026", "Ana", "Old"],
+                ["12/1/2026", "Ana", "Typed"]]
+        w = [web("Maru Soler", "Cand", "2026-12-08", office="x")]
+        got = W.patch_grid(grid, ["x"], web=w)
+        self.assertEqual(got, [grid[0], ["11/27/2026", "Ana", "Old"],
+                               ["12/8/2026", "Maru Soler", "Cand"]])
+
+
 if __name__ == "__main__":
     unittest.main()
