@@ -292,5 +292,15 @@ class OfficialRoomTest(unittest.TestCase):
             "Background", "Real bedroom with a bed and closet"))
 
 
+class MirroredLogoTest(unittest.TestCase):
+    def test_mirrored_official_logo_is_not_flagged(self):
+        from automations.ad_photo_threads import appearance as a
+        self.assertTrue(a._mirrored_logo(
+            "Background", "wall shows an unfamiliar logo (not AT&T/Verizon/Box/"
+                          "Highline), a generic branded room"))
+        self.assertFalse(a._mirrored_logo(
+            "Background", "Real bedroom with a bed and closet"))
+
+
 if __name__ == "__main__":
     unittest.main()

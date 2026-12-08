@@ -59,7 +59,10 @@ neat and polished, centred in the frame.
    piece of the logo shows, it IS official. Even a small part of the blue-
    and-white globe peeking out above or beside the head means it is the
    official AT&T background. A white wall with plants is the official
-   AT&T room: never call it "a plain white wall, no logo" (Lucia 12/7). NOT OK only when it is clearly a
+   AT&T room: never call it "a plain white wall, no logo" (Lucia 12/7). Many
+   interviewers have their Zoom video MIRRORED, so the logo and any text
+   on the wall read BACKWARDS: a reversed/flipped logo is still the official
+   one, never "an unfamiliar logo" (Nicole Paz 12/7). NOT OK only when it is clearly a
    different background: a generic living room / loft / office that matches
    none of the official ones, or a real room.
 7. Name on Zoom: the tile shows the interviewer's own first name, alone or

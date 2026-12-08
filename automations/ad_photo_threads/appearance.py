@@ -211,6 +211,17 @@ def _official_room_as_other(item: str, reason: str) -> bool:
             and any(w in t for w in ("plant", "window", "sofa", "couch")))
 
 
+def _mirrored_logo(item: str, reason: str) -> bool:
+    """A mirrored Zoom shows the official logo backwards, and the model reads
+    it as "an unfamiliar logo / a generic branded room" (Nicole Paz, Joshua
+    24119, 12/7; Camila 12/8: her Zoom is mirrored). A background call that
+    only says the logo is unfamiliar, reversed or mirrored is dropped."""
+    t = f"{item} {reason}".lower()
+    return "background" in t and any(w in t for w in (
+        "unfamiliar logo", "unrecognized logo", "unrecognised logo",
+        "mirror", "reversed", "backwards", "flipped"))
+
+
 _GENERIC_TILE = re.compile(
     r"^(hr|recruit(er|ing)?|interviewer|host|ars\s*zoom\s*\d*|"
     r"zoom(\s*user)?|meeting|room\s*\d*|.*\b(iphone|ipad|android|galaxy|pixel|"
@@ -277,6 +288,7 @@ def check_shot(data: bytes, interviewer: str, file_id: str = "", client=None,
                         for c in raw.get("checks") or [] if not c.get("ok", True)
                         and not _globe_as_hat(c.get("item", ""), c.get("reason", ""))
                         and not _official_room_as_other(c.get("item", ""), c.get("reason", ""))
+                        and not _mirrored_logo(c.get("item", ""), c.get("reason", ""))
                         and not _name_is_fine(c.get("item", ""), raw.get("label_seen", ""))]}
     if got["found"] and not _tile_is_theirs(got["label_seen"], interviewer):
         print(f"  appearance: tile {got['label_seen']!r} is not {interviewer!r}: skipped")

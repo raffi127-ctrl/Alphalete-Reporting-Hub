@@ -336,6 +336,7 @@ APPEARANCE_CLEARED = {
     "rafael|2026-12-02|ludmila",   # Eve 12/2: hair + background were fine (AT&T globe behind her)
     "rafael|2026-12-02|violeta",   # Eve 12/3: shoulders are covered (dark top), not off-shoulder
     "nii|2026-12-07|lucia",        # Eve 12/7: AT&T globe shows above her head, official room
+    "joshua|2026-12-07|nicole",    # Camila 12/8: official background, her Zoom is mirrored
 }
 # One warning per interviewer per day at most (Eve 12/2: daily cadence).
 APPEARANCE_QUIET_DAYS = 1
