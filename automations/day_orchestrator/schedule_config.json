@@ -12112,6 +12112,25 @@
    "timeout_minutes": 15,
    "_note": "ADDED 2026-12-04 (Maud Loom + 'Can it run everyday on Lucy 4? ... right after Tiller gets updated'). Rebuilds the 'Daily Expenses' tab in Raf's Monthly PNL (1M2Vy...) from Raf's Tiller: newest day on the left, card ending -> category -> exact merchant lines, no ARS 3966 / Airbnb 3227. Real schedule = standalone LaunchAgent com.alphalete.raf-daily-expenses on Lucy 4 (install_raf_daily_expenses_agent) at 5:00 PM CT daily (Maud 2026-12-04: 'can be the same time everyday') + a 9:00 PM catch-up, both --if-new: Tiller's daily sync lands ~12-4 PM CT (its sheet is GMT: 18-22h), and the run only rebuilds when Tiller has rows added since the last build (stamp kept in the hidden 'Daily Expenses (memory)' tab, with Maud's manual moves/renames -- private data lives there, never in this public repo). `lucy rerun raf_daily_expenses` = rebuild only if Tiller has new rows (base_args --if-new); to force a rebuild run the module without --if-new."
   },
+  "raf_daily_expenses_slack": {
+   "on_scheduler": false,
+   "machine": "Lucy 4",
+   "display_name": "Raf Daily Expenses: Saturday Slack",
+   "source_type": "api",
+   "data_sources": [],
+   "command": [
+    "automations.raf_daily_expenses.slack_send"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 20,
+   "_note": "ADDED 2026-12-08 (Maud: 'send on slack to Raf and I every Saturday at 10:30am'). Refreshes the Daily Expenses tab, renders the newest week (Category | WE total | Mon..Sun) to a PNG and sends ONE group DM from Lucy to Raf + Maud with the week total, Unsorted count and a tab link. Real schedule = the raf-daily-expenses LaunchAgent's Saturday 10:30 interval (the sh sends instead of the plain run on Saturdays from 10:30; once-per-day marker). base_args empty = DRY-RUN; `lucy rerun raf_daily_expenses_slack --post` sends; add `--only <slack id>` to test to one person."
+  },
   "raf_apex_payroll": {
    "hand_run_only": true,
    "on_scheduler": false,
