@@ -1182,7 +1182,7 @@ PREVIEW_CAPTAINS: List[Captain] = [
     # Dana Iverson, NDS, 2026-12-08 (Rafael/Eve). Same sections as Khalil/
     # Colten/Jairo. title_bg is a placeholder until her Org Sales Board box
     # exists — then match its band like the others.
-    Captain("dana", "Dana", "nds", title_bg="#34A853", to=_to("dana"), churn=[
+    Captain("dana", "Dana", "nds", boxes=_nds_boxes("Dana"), title_bg="#34A853", to=_to("dana"), churn=[
         ChurnSource(_own.open_ws_nds_dana, _ni_render, "Churn",
                     title_prefix="CHURN"),
     ]),
