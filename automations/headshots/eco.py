@@ -115,18 +115,24 @@ def _call(extra: Dict) -> Dict:
 
 def enqueue(eco_key: str, name: str, photo: Path, *, mode: str,
             channel: str = "", thread_ts: str = "",
-            replace: bool = False) -> str:
+            replace: bool = False, campaign: str = "") -> str:
     """Queue one headshot for one office's computer. Returns the job id.
 
     `replace` is for run.py --redo only: the office computer uploads OVER a
-    photo already on the profile instead of leaving it alone."""
+    photo already on the profile instead of leaving it alone.
+
+    `campaign` (the OBCL's, run._eco_campaign) pins the office computer's
+    search to that campaign only. Without it the computer walks RES-AT&T
+    first, so a Spectrum rep who ALSO has an AT&T profile got the photo on
+    the wrong one (Aimar Welsh, 2026-12-07). An older relay drops the field
+    and the job runs as before."""
     if not eco_key:
         raise EcoError("this office has no LucyEco key yet (config.OFFICES)")
     out = _call({"headshot_enqueue": {
         "office": eco_key, "name": name, "mode": mode,
         "png_b64": base64.b64encode(Path(photo).read_bytes()).decode("ascii"),
         "channel": channel, "thread_ts": thread_ts,
-        "replace": bool(replace)}})
+        "replace": bool(replace), "campaign": campaign or ""}})
     return str(out.get("job_id") or "")
 
 

@@ -777,7 +777,12 @@ function _reply(obj) {
 //
 //   'Headshot Jobs'  Job ID | Office | Name | File ID | Mode | Queued At |
 //                    Status | Offered At | Result JSON | Result At |
-//                    Channel | Thread TS | Posted At | Replace
+//                    Channel | Thread TS | Posted At | Replace | Campaign
+//
+// CAMPAIGN = the rep's campaign off the OBCL (Lucy 3 reads it), e.g.
+// 'Charter Communications D2D - SCI'. The office computer looks for the rep
+// under that campaign ONLY: walking RES-AT&T first put a Spectrum rep's photo
+// on his AT&T twin profile (Aimar Welsh, 2026-12-07). Blank = the old walk.
 //
 // REPLACE = TRUE only for a redo a person asked for by name (run.py --redo):
 // the one job allowed to upload over a photo already on a profile.
@@ -795,10 +800,10 @@ function _reply(obj) {
 // every admin call is refused.
 var HS = {ID: 0, OFFICE: 1, NAME: 2, FILE: 3, MODE: 4, QUEUED: 5, STATUS: 6,
           OFFERED: 7, RESULT: 8, RESULT_AT: 9, CHANNEL: 10, THREAD: 11,
-          POSTED: 12, REPLACE: 13};
+          POSTED: 12, REPLACE: 13, CAMPAIGN: 14};
 var HS_HEAD = ['Job ID', 'Office', 'Name', 'File ID', 'Mode', 'Queued At',
                'Status', 'Offered At', 'Result JSON', 'Result At', 'Channel',
-               'Thread TS', 'Posted At', 'Replace'];
+               'Thread TS', 'Posted At', 'Replace', 'Campaign'];
 // A job handed out and never answered (laptop shut mid-upload) is offered
 // again after this long. Uploading twice is safe: the uploader skips a
 // profile that already has a photo.
@@ -810,6 +815,10 @@ function _hsSheet() {
   if (!sh) {
     sh = _book().insertSheet(HEADSHOT_TAB);
     sh.appendRow(HS_HEAD);
+  } else if (sh.getLastColumn() < HS_HEAD.length) {
+    // A tab made before a column was added: name the new header cells.
+    sh.getRange(1, sh.getLastColumn() + 1, 1, HS_HEAD.length - sh.getLastColumn())
+      .setValues([HS_HEAD.slice(sh.getLastColumn())]);
   }
   return sh;
 }
@@ -858,12 +867,12 @@ function _headshotEnqueue(j) {
     var sh = _hsSheet();
     sh.appendRow([id, office, name, file.getId(), mode, new Date(), 'queued',
                   '', '', '', String(j.channel || ''), '', '',
-                  j.replace === true ? 'TRUE' : '']);
+                  j.replace === true ? 'TRUE' : '', String(j.campaign || '').trim()]);
     // Text, or Sheets turns a Slack ts like 1729951234.123456 into a number
     // and loses the digits that make it a ts.
     sh.getRange(sh.getLastRow(), HS.THREAD + 1).setNumberFormat('@')
       .setValue(String(j.thread_ts || ''));
-    return {ok: true, job_id: id};
+    return {ok: true, job_id: id, campaign: String(j.campaign || '').trim()};
   } finally {
     lock.releaseLock();
   }
@@ -908,6 +917,7 @@ function _headshotJobsFor(office) {
       out.push({job_id: String(r[HS.ID]), name: String(r[HS.NAME]),
                 mode: String(r[HS.MODE]),
                 replace: String(r[HS.REPLACE]).toUpperCase() === 'TRUE',
+                campaign: String(r[HS.CAMPAIGN] || '').trim(),
                 png_b64: b64});
     }
     return {ok: true, jobs: out};

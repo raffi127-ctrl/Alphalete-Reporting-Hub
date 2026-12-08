@@ -158,9 +158,14 @@ def _work(jobs: List[Dict], campaign_id: str = "", log=print) -> List[Dict]:
                     photo.write_bytes(base64.b64decode(j.get("png_b64") or ""))
                     # REPLACE only when Lucy 3 says so (a person asked for
                     # a redo by name) -- otherwise a photo on file is kept.
+                    # The OBCL's campaign, when Lucy 3 sent one: search
+                    # there ONLY. Walking RES-AT&T first put a Spectrum rep's
+                    # photo on his AT&T twin (Aimar Welsh, 2026-12-07).
+                    camp = str(j.get("campaign") or "").strip()
                     res = ov_upload.upload_on_page(
                         page, name, photo, dry_run=not live, verbose=True,
-                        rqst=rqst, replace=bool(j.get("replace")) and live)
+                        rqst=rqst, replace=bool(j.get("replace")) and live,
+                        campaigns=[camp] if camp else None)
                     log("headshots: %s -> %s" % (name, res.get("status")))
                 except Exception as e:  # noqa: BLE001 -- one person, not all
                     res = {"status": "error",

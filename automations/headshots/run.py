@@ -526,7 +526,7 @@ def redo(name: str, *, dry_run: bool = True,
         try:
             job = eco.enqueue(off.eco_key, got, out_p, mode=off.mode,
                               channel=channel, thread_ts=anchor["ts"],
-                              replace=True)
+                              replace=True, campaign=_eco_campaign(off, got))
             act["eco"] = {"status": "queued", "job": job, "replace": True}
             ov = eco.queued_line(off.mode, replace=True)
         except Exception as e:  # noqa: BLE001 -- the new photo still posts
@@ -881,6 +881,21 @@ def _redo_on_lucy(off) -> bool:
     return bool(off.lucy_redo) and not config.ECO_REDO_READY
 
 
+def _eco_campaign(off, name: str) -> str:
+    """The campaign the office computer must upload under, off the OBCL --
+    the same read Lucy 3's own uploads make (ov_upload._obcl_campaign). Only
+    for an office whose reps are on Alphalete's OBCL (sheet_log); "" = not
+    known, and the computer looks the old way."""
+    if not getattr(off, "sheet_log", False):
+        return ""
+    try:
+        from automations.headshots.ov_upload import _obcl_campaign
+        got = _obcl_campaign(name)
+    except Exception:  # noqa: BLE001 -- never blocks the hand-over
+        return ""
+    return got[0] if got else ""
+
+
 def _eco_handoff_note(off, name: str, photo, thread_ts: str, state: dict,
                       sk: str, act: dict, replace: bool = False) -> str:
     """Hand the headshot to the office's own computer (LucyEco) and return the
@@ -902,7 +917,8 @@ def _eco_handoff_note(off, name: str, photo, thread_ts: str, state: dict,
         try:
             job = eco.enqueue(off.eco_key, name, photo, mode=off.mode,
                               channel=off.channel, thread_ts=thread_ts,
-                              replace=replace)
+                              replace=replace,
+                              campaign=_eco_campaign(off, name))
         except Exception as e:  # noqa: BLE001
             act["eco"] = {"status": "error", "error": str(e)[:200]}
             print(f"  ⚠ could not queue {name} for {off.key}'s computer: {e}")
