@@ -48,6 +48,7 @@ _RECONCILE_CONFIG = {
         # this dict adds extra office_ids whose counts get summed in.
         "hardcoded_siblings": {
             "Chan Park": ["22057"],  # Nola Management Group, Inc. 2nd
+            "Raf Hidalgo": ["24065"],  # FULL AI funnel (Raf 2026-12-08)
         },
         # Admin / template / aggregate tabs that aren't ICD offices.
         # Raf Hidalgo is INTENTIONALLY excluded — her tab is both the

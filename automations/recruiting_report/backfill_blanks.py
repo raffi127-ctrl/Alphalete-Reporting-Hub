@@ -60,11 +60,20 @@ def main() -> int:
     ap.add_argument("--weeks", type=int, default=10, help="How many recent weeks to check.")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--only", help="Restrict to one office (sheet_tab name).")
+    ap.add_argument("--section-id",
+                    help="Only fill the section of this AppStream office id (a "
+                         "sibling box, e.g. 24065 = Raf's FULL AI funnel). The "
+                         "tab's other sections are not read or written.")
+    ap.add_argument("--tab",
+                    help="Write into this tab instead of the office's own tab "
+                         "(a SANDBOX copy for a preview). Needs --only.")
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     log = logging.getLogger("backfill")
 
+    if args.tab and not args.only:
+        ap.error("--tab needs --only")
     sheet_sundays = _last_n_sundays(args.weeks)
     log.info("Checking last %d Sundays: %s … %s", args.weeks,
              sheet_sundays[-1].isoformat(), sheet_sundays[0].isoformat())
@@ -91,6 +100,10 @@ def main() -> int:
             owner = office["as_owner"]
             siblings = office.get("siblings", [])
             all_section_ids = [primary_id] + list(siblings)
+            if args.section_id:
+                all_section_ids = [args.section_id]
+            if args.tab:
+                tab_name = args.tab
 
             try:
                 ws = sh.worksheet(tab_name)
@@ -104,7 +117,7 @@ def main() -> int:
 
             # Process each section (primary first, then siblings)
             for section_id in all_section_ids:
-                if section_id == primary_id:
+                if section_id == primary_id and not args.section_id:
                     section_label = f"{tab_name}"
                     anchor = 1
                 else:

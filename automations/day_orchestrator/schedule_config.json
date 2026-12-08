@@ -4730,6 +4730,32 @@
    "depends_on": [],
    "verify": null
   },
+  "recruiting_backfill_raf_full_ai": {
+   "hand_run_only": true,
+   "on_scheduler": true,
+   "_note": "MANUAL-ONLY (weekdays [] -> never auto-runs). Added 2026-12-08 (Raf: 'add the 2nd funnel to the att focus report and back track the last 8 weeks'). Fills ONLY the FULL AI box (AppStream 24065, header '24065 - Rafael Hidalgo - FULL AI' in column A of the Raf Hidalgo tab) for the last 8 finished weeks, blank weeks only; Raf's main box is not touched. From then on the Monday att_focus_raf run fills it (24065 is a sibling of Raf Hidalgo in office-mapping.json). Preview: add --tab \"<sandbox tab>\". No machine: build/fix runs go to the least-loaded Lucy with the AppStream login.",
+   "display_name": "Recruiting backfill — Raf FULL AI funnel (24065)",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.recruiting_report.backfill_blanks"
+   ],
+   "base_args": [
+    "--only",
+    "Raf Hidalgo",
+    "--section-id",
+    "24065",
+    "--weeks",
+    "8"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null
+  },
   "recruiting_backfill_new_icds": {
    "hand_run_only": true,
    "on_scheduler": true,

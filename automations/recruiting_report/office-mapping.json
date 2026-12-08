@@ -8,7 +8,9 @@
       "office_id": "11280",
       "as_owner": "Rafael Hidalgo",
       "as_company": "ALPHALETE MARKETING, INC.",
-      "confidence": 0.88
+      "confidence": 0.88,
+      "siblings": ["24065"],
+      "note": "2026-12-08 (Raf): sibling 24065 = Raf's FULL AI funnel, its own box under the main one (header '24065 - Rafael Hidalgo - FULL AI' in column A)."
     },
     {
       "sheet_tab": "Marcellus Butler",
