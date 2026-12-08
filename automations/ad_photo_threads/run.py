@@ -776,7 +776,8 @@ def main(argv=None) -> int:
         day = dt.date.fromisoformat(a.date) if a.date else collect.central_today()
         return mark_all(day, a.apply)
     from automations.ad_photo_threads import config
-    config.use(config.office(a.office or "rafael"))
+    # "all" = every office, only for --appearance --test-dm (each one is used below).
+    config.use(config.office("rafael" if a.office in (None, "all") else a.office))
     day = dt.date.fromisoformat(a.date) if a.date else collect.central_today()
 
     if a.audit:
