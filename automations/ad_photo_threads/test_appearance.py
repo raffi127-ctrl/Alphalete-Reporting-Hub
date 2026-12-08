@@ -282,6 +282,16 @@ class DueTests(Base):
             self.assertEqual(run.call_args[1]["to"], "live")
 
 
+class ReminderTests(Base):
+    def test_once_each_weekday_from_1030_to_1pm_central(self):
+        got = [appearance.reminder_due(dt.datetime(2026, 11, 30, h, m))
+               for h, m in ((10, 15), (10, 30), (10, 45), (14, 0))]
+        self.assertEqual(got, [False, True, False, False])
+        self.assertTrue(appearance.reminder_due(dt.datetime(2026, 12, 1, 10, 45)))
+        self.assertFalse(appearance.reminder_due(dt.datetime(2026, 12, 2, 13, 0)))
+        self.assertFalse(appearance.reminder_due(dt.datetime(2026, 11, 29, 10, 30)))  # Sunday
+
+
 class OfficialRoomTest(unittest.TestCase):
     def test_white_wall_with_plant_is_the_att_room(self):
         from automations.ad_photo_threads import appearance as a

@@ -338,6 +338,12 @@ APPEARANCE_CLEARED = {
     "nii|2026-12-07|lucia",        # Eve 12/7: AT&T globe shows above her head, official room
     "joshua|2026-12-07|nicole",    # Camila 12/8: official background, her Zoom is mirrored
 }
+# Eve 12/8: a DM to her every weekday at 10:30 CT, sent by the same Lucy 3
+# tick (first tick at/after the time, once a day; skipped if the tick only
+# catches up after APPEARANCE_REMINDER_UNTIL_CT, so it never lands late).
+APPEARANCE_REMINDER_CT = (10, 30)
+APPEARANCE_REMINDER_UNTIL_CT = (13, 0)
+APPEARANCE_REMINDER_TEXT = "Revisá interviewers-compliance"
 # One warning per interviewer per day at most (Eve 12/2: daily cadence).
 APPEARANCE_QUIET_DAYS = 1
 

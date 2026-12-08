@@ -602,6 +602,27 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
 ALERT_TO = "U088E2KJEV8"   # Eve (resources/owner-slack-ids.md)
 
 
+def reminder_due(now: dt.datetime) -> bool:
+    """Eve's daily nudge (Eve 12/8): True once per weekday, on the first tick
+    between APPEARANCE_REMINDER_CT and APPEARANCE_REMINDER_UNTIL_CT (Central).
+    Marks the day as sent in state, so a second tick that day says False."""
+    from zoneinfo import ZoneInfo
+    ct = ZoneInfo("America/Chicago")
+    now_ct = now.astimezone(ct) if now.tzinfo else now.replace(tzinfo=ct)
+    if now_ct.weekday() not in config.POST_WEEKDAYS:
+        return False
+    hm = (now_ct.hour, now_ct.minute)
+    if not (config.APPEARANCE_REMINDER_CT <= hm < config.APPEARANCE_REMINDER_UNTIL_CT):
+        return False
+    state = post._load_state()
+    day = now_ct.date().isoformat()
+    if state.get("_appearance_reminder") == day:
+        return False
+    state["_appearance_reminder"] = day
+    post._save_state(state)
+    return True
+
+
 def tick_alert(ran: Dict[str, Dict[str, object]], errors: List[Tuple[str, str]]) -> str:
     """Eve 12/8 ("la próxima mandame un aviso"): the slot's DM to Eve when the
     check broke -- an office errored, or Slack had the day's screenshots but

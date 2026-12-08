@@ -806,6 +806,14 @@ def main(argv=None) -> int:
                 failed += 1
                 errors.append((o["key"], f"{type(e).__name__}: {str(e)[:150]}"))
                 print(f"[{o['key']}] appearance FAILED: {type(e).__name__}: {str(e)[:300]}")
+        if appearance.reminder_due(dt.datetime.now(ZoneInfo("America/Chicago"))):
+            try:
+                cl = collect._client()
+                dm = cl.conversations_open(users=appearance.ALERT_TO)["channel"]["id"]
+                cl.chat_postMessage(channel=dm, text=config.APPEARANCE_REMINDER_TEXT)
+                print("reminder DM sent to Eve")
+            except Exception as e:            # noqa: BLE001
+                print(f"reminder DM FAILED: {type(e).__name__}: {str(e)[:200]}")
         msg = appearance.tick_alert(ran, errors)
         if msg:
             try:
