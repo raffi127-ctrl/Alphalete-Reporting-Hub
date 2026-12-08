@@ -340,8 +340,8 @@ APPEARANCE_CLEARED = {
 }
 # Eve 12/8: instead of tuning the criteria forever, a ✅ on a warning in
 # #interviewers-compliance = "she's fine": Lucy deletes that message from the
-# thread on her next tick (every 15 min) and never posts her for that day
-# again. Only these people's ✅ count (an interviewer can't clear herself).
+# thread on her next tick (every 15 min) and never posts her again that day
+# for the same problem; a NEW one (other background at her 2nd interview) is. Only these people's ✅ count (an interviewer can't clear herself).
 APPEARANCE_OK_EMOJI = ("white_check_mark", "heavy_check_mark", "+1")
 APPEARANCE_APPROVERS = (
     "U07R68ZGHT6",   # Perla

@@ -471,12 +471,60 @@ def _posted(state: dict, o: dict, who: str, day: dt.date) -> bool:
     return _posted_key(o, who, day) in state.get("_appearance_posted", [])
 
 
-def _mark_posted(o: dict, who: str, day: dt.date) -> None:
+def _mark_posted(o: dict, who: str, day: dt.date, rules=()) -> None:
     state = post._load_state()
     done = state.setdefault("_appearance_posted", [])
     done.append(_posted_key(o, who, day))
     del done[:-500]
+    said = state.setdefault("_appearance_said", {})
+    k = _posted_key(o, who, day)
+    said[k] = sorted(set(said.get(k, [])) | set(rules))
+    for old in list(said)[:-500]:
+        del said[old]
     post._save_state(state)
+
+
+# The model names the same rule differently from shot to shot ("Skin
+# coverage", "Not too much skin"), so each problem is folded into one of the
+# 8 rules of appearance_rules.md before comparing (Eve 12/8).
+_RULE_WORDS = (
+    ("name", ("name",)),
+    ("background", ("background", "backdrop", "virtual")),
+    ("lighting", ("light", "lit ", "bright", "exposure")),
+    ("skin", ("skin", "shoulder", "strap", "cleavage", "chest", "neckline", "cover")),
+    ("hair", ("hair", "hat", "cap", "ponytail")),
+    ("face", ("face", "makeup", "make-up", "groom")),
+    ("clothes", ("cloth", "outfit", "attire", "pattern", "print", "dress", "shirt")),
+    ("framing", ("fram", "center", "centre", "posture", "position", "camera")),
+)
+
+
+def _rule(item: str) -> str:
+    t = f" {_norm(item)} "
+    for rule, words in _RULE_WORDS:
+        if any(w in t for w in words):
+            return rule
+    return _norm(item)
+
+
+def _said(state: dict, o: dict, who: str, day: dt.date) -> set:
+    """The rules this interviewer was already warned about that day, or that a
+    ✅ said were fine (Eve 12/8): a later shot that day is posted only for a
+    NEW problem (she changed background at her 2nd interview), never again for
+    the same one. "*" = the whole day is cleared."""
+    k = _posted_key(o, who, day)
+    said = state.get("_appearance_said", {})
+    out = set(said.get(k, []))
+    if k not in said and k in state.get("_appearance_posted", []):
+        out.add("*")                      # posted before rules were kept
+    ok = state.get("_appearance_ok", {})
+    if isinstance(ok, list):              # first 12/8 version: whole day
+        out |= {"*"} if k in ok else set()
+    else:
+        out |= set(ok.get(k, []))
+    if k in config.APPEARANCE_CLEARED:
+        out.add("*")
+    return out
 
 
 def redo_day(o: dict, day: dt.date, cl=None) -> int:
@@ -512,6 +560,8 @@ def redo_day(o: dict, day: dt.date, cl=None) -> int:
     pre = f"{o['key']}|{day.isoformat()}|"
     state["_appearance_posted"] = [k for k in state.get("_appearance_posted", [])
                                    if not k.startswith(pre)]
+    for k in [k for k in state.get("_appearance_said", {}) if k.startswith(pre)]:
+        del state["_appearance_said"][k]    # a ✅ (_appearance_ok) stays
     state.get("_appearance_blocks", {}).pop(f"{thread}|{day.isoformat()}", None)
     state.get("_appearance_listed", {}).pop(f"{thread}|{day.isoformat()}", None)
     post._save_state(state)
@@ -519,6 +569,21 @@ def redo_day(o: dict, day: dt.date, cl=None) -> int:
 
 
 _ITEM = re.compile(r"\*(\d+)\. (.+?)\*\s+·\s+_(\d{1,2})/(\d{1,2})_")
+_PROBLEM = re.compile(r"^>\s*\*(.+?):\*", re.M)
+
+
+def _items_with_rules(text: str) -> List[Tuple[str, int, int, set]]:
+    """[(name, month, day, rules flagged)] of each warning in a message (an old
+    message can hold two)."""
+    hits = list(_ITEM.finditer(text))
+    out = []
+    for n, h in enumerate(hits):
+        part = text[h.start():hits[n + 1].start() if n + 1 < len(hits) else len(text)]
+        rules = {_rule(p) for p in _PROBLEM.findall(part)}
+        if "Zoom name: :x:" in part:
+            rules.add("name")
+        out.append((h.group(2), int(h.group(3)), int(h.group(4)), rules or {"*"}))
+    return out
 
 
 def _approved(m: dict) -> bool:
@@ -536,9 +601,9 @@ def _header_text(day: dt.date, n: int) -> str:
 def sweep_ok(cl=None, today: Optional[dt.date] = None) -> List[str]:
     """Eve 12/8: a ✅ (by APPEARANCE_APPROVERS) on one of Lucy's warnings in
     #interviewers-compliance = that interviewer is fine. Lucy deletes the
-    message from the thread, remembers "office|day|name" in state
-    (`_appearance_ok`) so it's never posted again for that day (a --redo-day
-    included), and fixes the day header's count; no warnings left that day =
+    message from the thread, remembers "office|day|name" + the rules that
+    message flagged in state (`_appearance_ok`), so the SAME problem is never
+    posted again that day (a --redo-day included) but a new one is, and fixes the day header's count; no warnings left that day =
     the header goes too. Looks at the last two weeks' threads. Returns the
     keys it cleared."""
     cl = cl or collect._client()
@@ -550,6 +615,7 @@ def sweep_ok(cl=None, today: Optional[dt.date] = None) -> List[str]:
         return []
     me = cl.auth_test()["user_id"]
     cleared: List[str] = []
+    ok_rules: Dict[str, set] = {}
     for key, thread in threads.items():
         office, monday = key.split("|")[0], dt.date.fromisoformat(key.split("|")[-1])
         week = {(d.month, d.day): d for d in (monday + dt.timedelta(days=i) for i in range(7))}
@@ -569,12 +635,13 @@ def sweep_ok(cl=None, today: Optional[dt.date] = None) -> List[str]:
                 continue
             cl.chat_delete(channel=config.APPEARANCE_CHANNEL, ts=m["ts"])
             m["_gone"] = True
-            for _, who, mo, da in items:
-                day = week.get((int(mo), int(da)))
+            for who, mo, da, rules in _items_with_rules(m.get("text") or ""):
+                day = week.get((mo, da))
                 if not day:
                     continue
                 k = f"{office}|{day.isoformat()}|{_norm(who)}"
                 cleared.append(k)
+                ok_rules.setdefault(k, set()).update(rules)
                 touched.add(day)
             print(f"  appearance: ok-reaction cleared {[w for _, w, _, _ in items]} ({office})")
         for day in touched:
@@ -595,9 +662,14 @@ def sweep_ok(cl=None, today: Optional[dt.date] = None) -> List[str]:
                     cl.chat_delete(channel=config.APPEARANCE_CHANNEL, ts=m["ts"])
     if cleared:
         state = post._load_state()
-        ok = state.setdefault("_appearance_ok", [])
-        ok += [k for k in cleared if k not in ok]
-        del ok[:-500]
+        ok = state.get("_appearance_ok")
+        if not isinstance(ok, dict):          # first 12/8 version kept a list
+            ok = {k: ["*"] for k in (ok or [])}
+        for k, rules in ok_rules.items():
+            ok[k] = sorted(set(ok.get(k, [])) | rules)
+        for old in list(ok)[:-500]:
+            del ok[old]
+        state["_appearance_ok"] = ok
         post._save_state(state)
     return cleared
 
@@ -633,7 +705,10 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
              else first_shots(rep, o.get("owner", "")))
     for who, f in shots.items():
         counts["interviewers"] += 1
-        if (to == "live" and _quiet(state, o["key"], who, day)) or                 (to in ("live", "test") and _posted(state, o, who, day)):
+        # Eve 12/8: the same interviewer the same day is checked again on a
+        # later shot, but only a NEW problem gets posted (below, by rule).
+        said = _said(state, o, who, day) if to in ("live", "test") else set()
+        if "*" in said:
             counts["quiet"] += 1
             continue
         data, _ = download(f)
@@ -651,9 +726,15 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
             print(f"  appearance: {who!r} not found on {f.get('id', '')} "
                   f"(label seen: {got.get('label_seen') or '-'})")
             continue
-        if (_posted_key(o, who, day) in config.APPEARANCE_CLEARED
-                or _posted_key(o, who, day) in post._load_state().get("_appearance_ok", [])):
+        if _posted_key(o, who, day) in config.APPEARANCE_CLEARED:
             got = dict(got, problems=[])
+        said = _said(post._load_state(), o, who, day) if to in ("live", "test") else set()
+        new = [(k, r) for k, r in got["problems"] if _rule(k) not in said]
+        if got["problems"] and not new:
+            counts["quiet"] += 1
+            print(f"  appearance: {who}: same as already posted/cleared today")
+            continue
+        got = dict(got, problems=new)
         if not got["problems"]:
             counts["ok"] += 1
             ok_names.append(who)
@@ -686,9 +767,9 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
                                                   "filename": f"{w}.png"}], **extra)
         else:
             cl.chat_postMessage(channel=where, text=text, unfurl_links=False, **extra)
-    for who, _ in flagged:
+    for who, g in flagged:
         if thread:
-            _mark_posted(o, who, day)
+            _mark_posted(o, who, day, {_rule(k) for k, _ in g["problems"]})
         if to == "live":
             state = post._load_state()
             state.setdefault("_appearance", {}).setdefault(o["key"], {})[

@@ -217,13 +217,27 @@ class RunTests(Base):
         self.assertEqual((got["ok"], got["not_found"], got["warned"]), (1, 1, 0))
         self.assertEqual(cl.opened + cl.posts + cl.uploads, [])
 
-    def test_once_a_day_per_interviewer(self):
+    def test_same_day_only_a_new_problem_is_posted_again(self):
         r = rep(cand("A", "Candela", "F1"), cand("B", "Candela", "F2"))
-        self.go(r, {"Candela": BAD})
-        got, cl, calls = self.go(r, {"Candela": BAD})          # same day, new shot
-        self.assertEqual((got["quiet"], got["warned"], calls), (1, 0, []))
-        got, _, _ = self.go(r, {"Candela": BAD}, day=D + dt.timedelta(days=1))
+        self.go(r, {"Candela": BAD})                           # background
+        got, cl, calls = self.go(r, {"Candela": BAD})          # same day, same problem
+        self.assertEqual((got["quiet"], got["warned"], cl.uploads), (1, 0, []))
+        skin = dict(BAD, problems=[("Skin coverage", "thin straps"),
+                                   ("Virtual background", "kitchen")])
+        r.candidates.append(cand("C", "Candela", "F3"))
+        got, cl, _ = self.go(r, {"Candela": skin})             # new problem that day
         self.assertEqual(got["warned"], 1)
+        txt = cl.uploads[0]["initial_comment"]
+        self.assertIn("thin straps", txt)
+        self.assertNotIn("kitchen", txt)                       # background already said
+        got, _, _ = self.go(r, {"Candela": BAD}, day=D + dt.timedelta(days=1))
+        self.assertEqual(got["warned"], 1)                     # next day: posted again
+
+    def test_same_rule_with_another_name_is_the_same_problem(self):
+        self.assertEqual(appearance._rule("Not too much skin"), appearance._rule("Skin coverage"))
+        self.assertEqual(appearance._rule("Background"), appearance._rule("Virtual background"))
+        self.assertEqual(appearance._rule("Name on Zoom"), "name")
+        self.assertNotEqual(appearance._rule("Hair"), appearance._rule("Lighting"))
 
     def test_new_uploads_get_checked_on_the_next_tick(self):
         r = rep(cand("A", "Candela", "F1"))
@@ -335,6 +349,26 @@ class SweepTests(Base):
         self.assertEqual((got["warned"], cl2.uploads), (0, []))
         got, _, _ = self.go(r, {"Valentina R": BAD}, to="test", day=D + dt.timedelta(days=1))
         self.assertEqual(got["warned"], 1)                        # another day: posted
+
+    def test_check_clears_only_that_problem_a_new_one_later_is_posted(self):
+        msgs = self.msgs(rx_b=CAMILA)
+        msgs[2]["text"] += "\n> *Not too much skin:* thin straps"
+        cl = self.thread(msgs)
+        appearance.sweep_ok(cl=cl, today=D)
+        r = rep(cand("A", "Valentina R", "F1"))
+        skin = dict(BAD, problems=[("Skin coverage", "straps")])
+        got, cl2, _ = self.go(r, {"Valentina R": skin}, to="live")
+        self.assertEqual((got["warned"], cl2.uploads), (0, []))   # same thing: no
+        got, cl2, _ = self.go(r, {"Valentina R": BAD}, to="test")
+        self.assertEqual(got["warned"], 1)                        # background: yes
+        self.assertIn("unmade bed", cl2.uploads[0]["initial_comment"])
+
+    def test_old_two_person_message_keeps_each_ones_problems(self):
+        t = ("*1. Ana*  ·  _11/30_  ·  Zoom name: :x: _\"ARS ZOOM 5\"_\n> *Lighting:* dark\n\n"
+             "*2. Bea*  ·  _11/30_  ·  Zoom name: :white_check_mark:\n> *Hair:* messy")
+        got = appearance._items_with_rules(t)
+        self.assertEqual(got, [("Ana", 11, 30, {"lighting", "name"}),
+                               ("Bea", 11, 30, {"hair"})])
 
     def test_old_threads_are_left_alone(self):
         cl = self.thread(self.msgs(rx_b=CAMILA))
