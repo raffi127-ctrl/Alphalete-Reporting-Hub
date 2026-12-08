@@ -809,6 +809,33 @@ def retire_week(channel: str, monday: dt.date, *, cl=None,
     return counts
 
 
+def drop_thread(channel: str, ts: str, *, cl=None,
+                dry_run: bool = False) -> Dict[str, int]:
+    """Eve 12/8 (Tre): a typo opened a thread of its own; once an alias sends
+    its people to the real ad, the extra thread comes out -- Lucy's messages
+    and photos, then the header -- and its ad is forgotten in state, so the
+    pins and the nightly never touch it again. A thread a person wrote in is
+    kept whole (kept_touched): nothing of theirs is ever deleted."""
+    cl = cl or collect._client()
+    me = cl.auth_test()["user_id"]
+    counts = {"threads": 0, "messages": 0, "files": 0, "kept_others": 0,
+              "kept_touched": 0, "forgotten": 0}
+    r = cl.conversations_replies(channel=channel, ts=ts, limit=200)
+    if any(m.get("user") != me for m in r.get("messages", [])):
+        counts["kept_touched"] += 1
+        return counts
+    _delete_thread(cl, channel, ts, me, counts, dry_run)
+    if dry_run:
+        return counts
+    state = _load_state()
+    for wk in ((state.get(channel) or {}).get("weeks") or {}).values():
+        for key in [k for k, ad in wk.items() if (ad or {}).get("thread_ts") == ts]:
+            del wk[key]
+            counts["forgotten"] += 1
+    _save_state(state)
+    return counts
+
+
 def _delete_thread(cl, channel: str, ts: str, me: str, counts: Dict[str, int],
                    dry_run: bool = False) -> None:
     """One thread out: Lucy's replies and their photos, then the header. A

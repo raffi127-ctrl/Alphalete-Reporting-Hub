@@ -805,6 +805,13 @@ _LIVE = {
 # Manager" runs in Doral AND Princeton (Valeria 9/24): the city-less copy can't
 # be told apart, so Eve 9/24 folded all three into ONE thread.
 _ALIASES = {
+    # Eve 12/8: Elexa's typo "Customer Accoutn rep, Houston tx" (Jacob Baba,
+    # 12/7) opened a 1-person thread; it's the "Customer Account
+    # Representative" ad (Houston), so it goes in that thread.
+    "tre": {
+        "Customer Accoutn Representative, Houston tx": "Customer Account Representative",
+        "Customer Accoutn rep, Houston tx": "Customer Account Representative",
+    },
     # Eve 11/4: Jamea Robinson's AppStream ad has a city; Valeria's channel only
     # has the city-less thread for it. It goes there, no thread of its own.
     "valeria": {
