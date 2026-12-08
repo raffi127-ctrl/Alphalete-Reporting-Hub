@@ -194,6 +194,23 @@ def removals_held(owner: str) -> str:
 BRAKE_SHARE = 0.25
 BRAKE_MIN = 10
 
+# ONE NIGHT, ONE OWNER, BY EVE (2026-12-08). Hasan Salame started 12/2, so his
+# first full week landed at once: 19 of 72 (11/30 not hired after 7 days +
+# 12/7 not BOB), just over BRAKE_SHARE, and the brake held him every night.
+# Eve OK'd letting them off: anyone marked BOB or booked later comes back on
+# its own for RESTORE_DAYS (restore). Only on that date, and only if the count
+# is still at most `max` -- a bad read tonight would be far bigger, and still
+# holds. Delete the entry once it has run.
+BRAKE_RELEASED_ONCE = {
+    "Hasan Salame": {"date": "2026-12-08", "max": 25},
+}
+
+
+def brake_released_once(owner: str, today: dt.date, standing: int) -> bool:
+    """Has Eve let this owner's brake through for this one date?"""
+    r = BRAKE_RELEASED_ONCE.get((owner or "").strip())
+    return bool(r) and r["date"] == today.isoformat() and standing <= r["max"]
+
 
 def removal_brake(standing_removals: int, tracked: int) -> str:
     """Why this pass must hold its removals for an owner, or ""."""

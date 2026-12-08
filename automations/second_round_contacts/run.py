@@ -665,9 +665,13 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
                      % (o.owner, released[account], len(seen), len(controls[account])))
                 ov_checked = True
         if not held_why and not ov_checked:
-            brake = rules.removal_brake(*standing_removals(
+            standing, tracked = standing_removals(
                 st[account], facts, progress, today,
-                evening=evening and keeper_read))
+                evening=evening and keeper_read)
+            brake = rules.removal_brake(standing, tracked)
+            if brake and rules.brake_released_once(o.owner, today, standing):
+                _log("  %s: brake RELEASED for today by Eve (%s)" % (o.owner, brake))
+                brake = ""
             if brake:
                 _log("  %s: removals HELD this pass -- %s" % (o.owner, brake))
                 held_why = brake

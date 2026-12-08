@@ -94,3 +94,11 @@ def test_the_keeper_guard_says_what_it_does():
     import inspect
     src = inspect.getsource(RUN.run_audit)
     assert "NOT REMOVING ANYONE" not in src
+
+
+def test_one_night_release_only_that_owner_date_and_size():
+    d = dt.date(2026, 12, 8)
+    assert rules.brake_released_once("Hasan Salame", d, 19)
+    assert not rules.brake_released_once("Hasan Salame", d, 60)          # bad read still holds
+    assert not rules.brake_released_once("Hasan Salame", d + dt.timedelta(days=1), 19)
+    assert not rules.brake_released_once("Omar Mohamad", d, 19)
