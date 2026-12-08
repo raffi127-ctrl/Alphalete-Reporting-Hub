@@ -49,9 +49,20 @@ AUDIT_AT = (8, 0)                 # Central, the morning after
 AUDIT_WEEKDAYS = {1, 2, 3, 4, 5}  # Tue-Sat: each checks the posting day before
 STATE_KEY = "_channel_audit_done"
 
-RED, YELLOW, OK, QUIET = "red", "yellow", "ok", "quiet"
+RED, YELLOW, OK, QUIET, PAUSED = "red", "yellow", "ok", "quiet", "paused"
 ICON = {RED: ":red_circle:", YELLOW: ":large_yellow_circle:", OK: ":white_check_mark:",
-        QUIET: ":white_circle:"}
+        QUIET: ":white_circle:", PAUSED: ":double_vertical_bar:"}
+
+# Offices that stopped posting a 1st-rounds thread (Eve 12/8; none on ARS's
+# coverage list 12/8), {office key: last thread day}. One line at the bottom
+# instead of a daily yellow -- but the day one posts a 1st-rounds thread again
+# (any name) it goes RED, so it gets reconnected (Tre interviewed in-house for
+# a week before anyone knew). Take the key out once it's back.
+PAUSED_OFFICES = {
+    "valeria": "2026-11-25",   # #valeria-recruiting, last "FIRST ROUND THREAD: 11/25"
+    "mercy": "2026-12-01",     # last "MERCEL MANAGEMENT - 1ST ROUNDS - DECEMBER 1st"
+    "luke": "2026-11-06",      # last Takeoff thread 11/6; ARS tab gone
+}
 MIN_FOR_ZERO = 3                  # "nobody has a photo" only counts from 3 people
 MIN_FOR_RATIO = 4                 # "under half" only from 4 people
 MIN_THREAD_REPLIES = 3            # a thread with this many replies = 1st rounds happened
@@ -187,10 +198,24 @@ def judge(today: Dict[str, object], before: Optional[Dict[str, object]],
     return OK, f"{shots}/{n} with photo"
 
 
+def paused_check(day: dt.date, cl, since: str) -> tuple:
+    """A paused office: only "did a 1st-rounds thread show up again?"."""
+    th = _thread_counts(cl, day)
+    if th["found"] or th["other"]:
+        what = f"{th['replies']} replies" if th["found"] else f"\"{th['other']}\""
+        return RED, (f"paused since {since[5:].replace('-', '/')}, but posted a 1st rounds "
+                     f"thread again ({what}) -- reconnect it (take it out of PAUSED_OFFICES)")
+    return PAUSED, f"since {int(since[5:7])}/{int(since[8:])}"
+
+
 def audit_office(o: dict, day: dt.date, cl) -> Dict[str, object]:
     config.use(o)
     cache: dict = {}
     try:
+        if o["key"] in PAUSED_OFFICES:
+            level, why = paused_check(day, cl, PAUSED_OFFICES[o["key"]])
+            return {"key": o["key"], "owner": o["owner"], "channel": o["live_channel"],
+                    "level": level, "why": why}
         today = read_day(day, cl, cache)
         before = None
         if today["people"] == 0 and not today["thread"]["found"]:
@@ -208,7 +233,7 @@ def audit_office(o: dict, day: dt.date, cl) -> Dict[str, object]:
 
 
 def message(day: dt.date, rows: List[Dict[str, object]]) -> str:
-    by = {lvl: [r for r in rows if r["level"] == lvl] for lvl in (RED, YELLOW, OK, QUIET)}
+    by = {lvl: [r for r in rows if r["level"] == lvl] for lvl in (RED, YELLOW, OK, QUIET, PAUSED)}
     head = f"*Indeed photos audit – {_day(day)}* ({len(rows)} channels)"
     lines = [head]
     if not by[RED] and not by[YELLOW]:
@@ -224,6 +249,9 @@ def message(day: dt.date, rows: List[Dict[str, object]]) -> str:
     if by[QUIET]:
         lines.append(f"{ICON[QUIET]} No 1st rounds that day: "
                      + ", ".join(r["owner"] for r in by[QUIET]))
+    if by[PAUSED]:
+        lines.append(f"{ICON[PAUSED]} Paused (no 1st rounds thread): "
+                     + ", ".join(f"{r['owner'].split()[0]} {r['why']}" for r in by[PAUSED]))
     return "\n".join(lines)
 
 

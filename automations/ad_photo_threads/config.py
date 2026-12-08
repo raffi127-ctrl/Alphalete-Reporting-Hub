@@ -468,7 +468,10 @@ OFFICES = [
         "key": "rafael_f2",
         "owner": "Rafael Hidalgo",
         "tz": "America/Chicago",
-        "live": True,          # 9/28: backfilled + pinned, 0 loose
+        # OFF 12/8 (Eve): 23965 became Algemar's El Paso office; nothing in
+        # this tab since 11/4, not on ARS's coverage list, and the
+        # #23965-2nd-funnel-algemar-kennel room was closed to Eve 12/8.
+        "live": False,         # 9/28: backfilled + pinned, 0 loose
         "sheet_id": SHEET_ID,
         "source_channel": SOURCE_CHANNEL_ID,
         "live_channel": "C0C4VMBEU7P",     # #indeed-photos-rafael-hidalgos-funnel-2-23965

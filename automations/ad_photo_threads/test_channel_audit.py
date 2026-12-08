@@ -85,6 +85,24 @@ class Message(unittest.TestCase):
         self.assertIn("No 1st rounds that day: Kash Rai", text)
         self.assertNotIn("All channels", text)
 
+    def test_paused_is_one_line(self):
+        rows = [{"owner": "Valeria Tristan", "channel": "C1", "level": ca.PAUSED, "why": "since 11/25"},
+                {"owner": "Rafael Hidalgo", "channel": "C3", "level": ca.OK, "why": "9/10 with photo"}]
+        text = ca.message(MON, rows)
+        self.assertIn("Paused (no 1st rounds thread): Valeria since 11/25", text)
+        self.assertIn("All channels updated", text)
+
+    def test_paused_office_comes_back_red(self):
+        from unittest import mock
+        with mock.patch.object(ca, "_thread_counts", return_value={
+                "found": True, "replies": 9, "images": 9, "other": ""}):
+            lvl, why = ca.paused_check(MON, None, "2026-11-25")
+        self.assertEqual(lvl, ca.RED)
+        self.assertIn("reconnect", why)
+        with mock.patch.object(ca, "_thread_counts", return_value={
+                "found": False, "replies": 0, "images": 0, "other": ""}):
+            self.assertEqual(ca.paused_check(MON, None, "2026-11-25"), (ca.PAUSED, "since 11/25"))
+
     def test_all_clear(self):
         rows = [{"owner": "Rafael Hidalgo", "channel": "C3", "level": ca.OK, "why": "9/10 with photo"}]
         self.assertIn("All channels updated", ca.message(MON, rows))
