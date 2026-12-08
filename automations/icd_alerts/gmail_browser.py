@@ -45,7 +45,7 @@ import platform
 import re
 import time
 from typing import Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from automations.icd_alerts import config as C
 
@@ -169,6 +169,14 @@ _PANEL = """(sender) => {
   const lists = [...p.querySelectorAll('[role=listbox]')].filter(vis);
   lists.forEach((l, i) => l.setAttribute('data-lucy-list', String(i)));
   return 'step2:' + lists.length;
+}""" % _VIS
+
+# Every filter panel on the page, and how many of them show (for the fault
+# below: "no box at all" and "a box Gmail hid" are different breaks).
+_PANELS_SEEN = """() => {
+  const vis = %s;
+  const all = [...document.querySelectorAll('.ZZ')];
+  return [all.length, all.filter(vis).length];
 }""" % _VIS
 
 # After a list was clicked: tags OUR address among the open options.
@@ -454,6 +462,35 @@ def _filter_listed(pg, address: str) -> bool:
     return bool(_wait_for(pg, _FILTER_LISTED, [SARAPLUS_SENDER, REPORTING_INBOX], max_s=25))
 
 
+def _what_showed(pg, last, presses: int) -> str:
+    """What Gmail had up when the filter box stalled, for the fault. On 12/8
+    this step failed 3 times for one office and worked 6 minutes later, and
+    the fault could not say why. Never the address: the page's query names it."""
+    if last == "step1":
+        what = "the first step still, after %d Create press%s" % (
+            presses, "" if presses == 1 else "es")
+    elif last == "none":
+        what = "no filter box"
+    elif not last:
+        what = "a page that never answered"
+    else:
+        what = str(last)
+    try:
+        total, shown = pg.evaluate(_PANELS_SEEN)
+        what += " (%d filter boxes on the page, %d showing)" % (total, shown)
+    except Exception:  # noqa: BLE001 -- the page is gone; say what we have
+        pass
+    try:
+        u = urlsplit(pg.url)
+        if u.netloc:
+            what += " on %s" % u.netloc
+            if u.fragment:
+                what += "#" + u.fragment.split("/")[0]
+    except Exception:  # noqa: BLE001
+        pass
+    return what
+
+
 def _make_filter(ctx, pg, address: str, ask, say=print) -> str:
     """SaraPlus's mail -> forwarded to us. MADE only once Gmail lists it."""
     if _filter_listed(pg, address):
@@ -464,15 +501,20 @@ def _make_filter(ctx, pg, address: str, ask, say=print) -> str:
         pg.goto(gmail_url(address, screen), wait_until="domcontentloaded", timeout=60000)
         _banner(pg)
     step = ""
+    last, presses = None, 0
     for _ in range(3):                 # the first press does not always take
-        if _wait_for(pg, _PANEL, SARAPLUS_SENDER, want=lambda v: v == "step1", max_s=30) != "step1":
+        last = _wait_for(pg, _PANEL, SARAPLUS_SENDER, want=lambda v: v == "step1", max_s=30)
+        if last != "step1":
             break
         pg.click('[data-lucy="create"]', timeout=10000)
-        step = _wait_for(pg, _PANEL, SARAPLUS_SENDER, want=lambda v: str(v).startswith("step2"), max_s=8) or ""
+        presses += 1
+        last = _wait_for(pg, _PANEL, SARAPLUS_SENDER, want=lambda v: str(v).startswith("step2"), max_s=8)
+        step = last or ""
         if str(step).startswith("step2"):
             break
     if not str(step).startswith("step2"):
-        say("      gmail: the filter box never reached its second step")
+        say("      gmail: the filter box never reached its second step -- gmail showed %s"
+            % _what_showed(pg, last, presses))
         return STUCK
     lists = int(str(step).split(":")[1])
     for n in range(lists):

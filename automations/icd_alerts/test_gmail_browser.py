@@ -276,5 +276,70 @@ class TheFilterIsLookedForTwice(unittest.TestCase):
         self.assertTrue(any("not in Gmail's filter list" in h for h in heard))
 
 
+
+class _StalledPage(_FilterPage):
+    """Gmail's filter panel as it was when the second step never came."""
+
+    url = ("https://mail.google.com/mail/?authuser=owner%40gmail.com&lucy=1"
+           "#create-filter/from=noreply%40example.com")
+
+    def __init__(self, boxes=(2, 1)):
+        super().__init__()
+        self.boxes = list(boxes)
+
+    def evaluate(self, js, *a):
+        if js == GB._PANELS_SEEN:
+            return self.boxes
+        return super().evaluate(js, *a)
+
+
+class TheStuckFilterSaysWhatGmailShowed(unittest.TestCase):
+    """12/8: the filter step failed 3 times, then worked 6 minutes later, and
+    the fault could not say what Gmail had up. Now it does."""
+
+    def _stall(self, answers, page=None):
+        from unittest import mock
+        looks = iter(answers)
+        heard = []
+        with mock.patch.object(GB, "_filter_listed", lambda pg, a: False), \
+                mock.patch.object(GB, "_go", lambda *a: None), \
+                mock.patch.object(GB, "_banner", lambda *a: None), \
+                mock.patch.object(GB, "_wait_for", lambda *a, **k: next(looks)), \
+                mock.patch.object(GB.time, "sleep", lambda s: None):
+            got = GB._make_filter(None, page or _StalledPage(), "owner@gmail.com",
+                                  _Ask(), heard.append)
+        self.assertEqual(got, GB.STUCK)
+        line = [h for h in heard if "never reached its second step" in h]
+        self.assertEqual(len(line), 1)
+        return line[0]
+
+    def test_create_pressed_three_times_and_nothing_moved(self):
+        line = self._stall(["step1", "step1", "step1", "step1", "step1", "step1", "step1"])
+        self.assertIn("the first step still, after 3 Create presses", line)
+        self.assertIn("(2 filter boxes on the page, 1 showing)", line)
+        self.assertIn("on mail.google.com#create-filter", line)
+
+    def test_the_box_went_away(self):
+        line = self._stall(["step1", "none", "none"])
+        self.assertIn("no filter box", line)
+
+    def test_no_box_from_the_start(self):
+        line = self._stall(["none", "none"], _StalledPage(boxes=(0, 0)))
+        self.assertIn("no filter box (0 filter boxes on the page, 0 showing)", line)
+
+    def test_a_page_that_never_answered(self):
+        line = self._stall([None, None])
+        self.assertIn("a page that never answered", line)
+
+    def test_never_the_owners_address(self):
+        line = self._stall(["step1", "step1", "step1", "step1", "step1", "step1", "step1"])
+        self.assertNotIn("owner", line)
+        self.assertNotIn("@", line)
+        self.assertNotIn("%40", line)
+
+    def test_a_page_with_no_address_still_says_the_step(self):
+        line = self._stall(["none", "none"], _FilterPage())
+        self.assertIn("gmail showed no filter box", line)
+
 if __name__ == "__main__":
     unittest.main()
