@@ -51,6 +51,12 @@ ASK_EVERY_MINUTES = 10
 # browser on someone's computer is the kind of thing that gets Lucy uninstalled.
 HOURS = (8, 21)
 
+# A full batch means more are probably waiting (the relay hands out 3 at a
+# time). Ask again right away instead of in 10 minutes -- up to this many
+# rounds a tick (Megan 12/7: "the headshots seem to be uploading super slow";
+# 14 queued took ~50 min at 3 per 10-13 min, each batch itself ~3 min).
+MAX_ROUNDS = 5
+
 _STATE = C.APP_DIR / "headshot-jobs.json"
 
 
@@ -179,19 +185,24 @@ def run_once(log=print) -> int:
     for rec in C.active_enrollments():
         if not rec.get("relay_url") or not rec.get("relay_key"):
             continue
-        try:
-            jobs = fetch_jobs(rec)
-        except Exception as e:  # noqa: BLE001 -- offline; ask next time
-            log("headshots: could not ask the relay (%s)" % type(e).__name__)
-            continue
-        if not jobs:
-            continue
-        log("headshots: %d to do for %s" % (len(jobs), rec["office_key"]))
         cid = C.CAMPAIGN_IDS.get(
             str(rec.get("campaign") or "att").strip().lower(), "")
-        for d in _work(jobs, campaign_id=cid, log=log):
-            if send_result(rec, d["job_id"], d["result"]):
-                answered += 1
+        for _round in range(MAX_ROUNDS):
+            try:
+                jobs = fetch_jobs(rec)
+            except Exception as e:  # noqa: BLE001 -- offline; ask next time
+                log("headshots: could not ask the relay (%s)" % type(e).__name__)
+                break
+            if not jobs:
+                break
+            log("headshots: %d to do for %s" % (len(jobs), rec["office_key"]))
+            done = _work(jobs, campaign_id=cid, log=log)
+            for d in done:
+                if send_result(rec, d["job_id"], d["result"]):
+                    answered += 1
+            # OwnerVille busy or signed out: asking again now changes nothing.
+            if any(d["result"].get("status") == "deferred" for d in done):
+                break
     return answered
 
 
