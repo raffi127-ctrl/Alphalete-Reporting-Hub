@@ -69,10 +69,12 @@ What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture
   read that sheet every week, so the table should match it row for row.
   Built and live on Jenny's audit page (Vitals tab):
   https://claude.ai/artifact/JpoEXt1aTygdnz7Rtfbw7A
-  - **Columns:** a yellow **Goal** column first, then a black **WE SUNDAY**
-    header, then one column per week. The date is the Sunday after the week
-    ends, like the sheet (12/6/26 = Sun 11/29 – Sat 12/5). Drop the sparkline
-    and the change pill.
+  - **Columns:** a gold **Goal** column first (#F2C94C), then a navy **WE
+    SUNDAY** header (#16233A), then one column per week. The date is the
+    Sunday after the week ends, like the sheet (12/6/26 = Sun 11/29 – Sat
+    12/5). Drop the sparkline and the change pill.
+  - **Last week stands out:** its header is tinted (#FBF1D9) with "last week"
+    under the date, and its cells are tinted (#FDF8EC) with bold numbers.
   - **Rows, in the sheet's order and words:** APPS / PULL · Duplicate/Already
     Interviewed · Total Applies (= apps + duplicates) · Duplicate % ·
     Retention to Call list · 1ST BOOKED · 1ST SHOWED · 1st Retention ·
@@ -80,13 +82,25 @@ What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture
     Retention · Job Offered · BOB · Job Offered Retention (BOB ÷ offered) ·
     BOB Conversion (BOB ÷ 2nd showed) · New Starts Scheduled · New Starts
     Showed · New Start Retention (showed ÷ scheduled).
-  - **Colored label blocks** (Goal cell + name cell): apps = pink #F4B6C2,
-    1st round = green #93E58F, 2nd round = blue #8FDDEE, offer/BOB = purple
-    #8C87EC, new starts = orange #FF6D01. Rate rows stay white.
-  - **Thick black line** above each block, so 19 rows read as 5 blocks.
-  - **Rate cells colored against the goal:** at or above goal = green
-    #B7E1CD · within 5 points under = grey #D9D9D9 · more than 5 under = red
-    #E06666. Count rows stay uncolored.
+  - **Colored label blocks** (Goal cell + name cell): the sheet's colors,
+    softened, with darker text in the same color. Count rows are bold; rate
+    rows have white labels in a lighter weight.
+
+    | Block | Fill | Text |
+    |---|---|---|
+    | Apps (pink) | #F8D2DA | #6E1A30 |
+    | 1st round (green) | #CDEFC9 | #1D5B22 |
+    | 2nd round (blue) | #C9EBF4 | #0F4C5C |
+    | Offer / BOB (purple) | #D9D6F8 | #332C8A |
+    | New starts (orange) | #FFD8BA | #8A3A00 |
+
+  - **Navy line (2px, #16233A)** above each block, so 19 rows read as 5
+    blocks. Inside a block, thin cream row lines only, and one line between
+    the names and the weeks. Rounded table corners; the row lights up on hover.
+  - **Rate cells colored against the goal**, light fill + colored number:
+    at or above goal = #D3EEDD / #17603B · within 5 points under = #ECEBE7 /
+    #4A5160 · more than 5 under = #F6C9C4 / #8E1F17. Count rows stay
+    uncolored.
   - **Goals** come from each office's column A on its Focus Report tab (Jenny:
     500 apps, 250 1st booked, 125 showed, 62.5 / 31.25 2nd, 22 offered, 14
     BOB, 14 / 9 new starts; rates 50 / 50 / 50 / 50 / 70 / 65 / 65%).
