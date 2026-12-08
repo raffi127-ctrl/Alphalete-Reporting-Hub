@@ -1115,6 +1115,15 @@ def expect_update(t: Target, day: dt.date, why: str) -> None:
     save_state(t, day, state)
 
 
+def hold_update(t: Target, day: dt.date, why: str) -> None:
+    """Pause today's update: nothing goes out until a person releases it with
+    expect_update (Eve 2026-12-08: "tiene que quedar en pausa hasta que
+    confirmemos que todo tableau se actualizó")."""
+    state = load_state(t, day)
+    state["update_held"] = [why]
+    save_state(t, day, state)
+
+
 def send_update_when_caught_up(t: Target, day: dt.date, hooks: Hooks, *,
                                send: bool = True, verbose: bool = True,
                                clean=None, tableau=None, short=None,

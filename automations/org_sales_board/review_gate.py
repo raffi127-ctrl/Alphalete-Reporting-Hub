@@ -729,6 +729,9 @@ def main(argv=None) -> int:
                          "had not finished loading: the 15-minute check mails "
                          "an update by itself once they are in (once). Wins "
                          "over --post.")
+    ap.add_argument("--hold-update", action="store_true",
+                    help="pause today's update: it does not go out until "
+                         "--expect-update releases it. Wins over --post.")
     ap.add_argument("--check", action="store_true",
                     help="look for an authorised checkmark; with --send, mail "
                          "the reviewed images when it is there.")
@@ -797,6 +800,11 @@ def main(argv=None) -> int:
         else:
             report_failure(today, rc, args.channel)
         return rc
+    if args.hold_update:
+        A.hold_update(A.ORG, today, "paused by Eve until all of Tableau is "
+                                    "confirmed updated")
+        print("✓ update PAUSED — `--expect-update` releases it", flush=True)
+        return 0
     if args.expect_update:
         # Eve 2026-12-08: the 12/7 email went out on a half-loaded Monday the
         # auto-check could not see. Hand the update to the 15-minute check.

@@ -922,3 +922,22 @@ class LateAskTest(unittest.TestCase):
         self.assertIn("8", out[0])
         self.assertIn("69", out[0])
 
+
+
+class HoldUpdateTest(unittest.TestCase):
+    setUp = AutoSendTest.setUp
+
+    def test_hold_pauses_the_update_until_released(self):
+        f = Fake(self.tmp, THU)
+        A.expect_update(f.target, THU, "by hand")
+        A.hold_update(f.target, THU, "paused")
+        h = f.hooks()
+        h.resend = lambda: f.calls.append(("resend",)) or 0
+        kw = dict(clean=lambda: (True, ""), tableau=lambda: [],
+                  short=lambda: [], visual=lambda: {"issues": []},
+                  verbose=False)
+        self.assertEqual(A.send_update_when_caught_up(f.target, THU, h, **kw), 0)
+        self.assertEqual(f.calls, [])
+        A.expect_update(f.target, THU, "released")
+        A.send_update_when_caught_up(f.target, THU, h, **kw)
+        self.assertEqual(f.kinds(), ["rebuild"])
