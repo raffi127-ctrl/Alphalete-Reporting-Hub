@@ -212,6 +212,27 @@ class SurnameFallback(unittest.TestCase):
                         names=["Cinthya Reyes", "Brianna Belen Contreras"])
         self.assertEqual([r["Rep"] for r in got], ["Brianna Belen GP"])
 
+    def test_surname_with_another_first_name_is_not_her(self):
+        """12/7: 'Diego Robbins-Reyes' rode the board as Cinthya Reyes."""
+        LOG.clear()
+        got = self._run([{"Rep": "Diego Robbins-Reyes", "Total Knocks": "16"}])
+        self.assertEqual([r["Rep"] for r in got], [])
+
+    def test_wanted_rep_on_our_own_rows_is_not_looked_for(self):
+        LOG.clear()
+        own = OWN + [{"Rep": "Cinthya reyes", "Total Knocks": "8"}]
+        with mock.patch.object(R, "_borrow_sources",
+                               lambda today: {"rafael": ([{"Rep": "Diego Robbins-Reyes", "Total Knocks": "16"},
+                                                          {"Rep": "Cinthya Reyes GP", "Total Knocks": "2"}],
+                                                         None, "ICD Knocks office raf")}), \
+             mock.patch.object(R.C, "BORROWED_ROWS", {"rafael": ["Cinthya Reyes"]}), \
+             mock.patch.object(R.C, "BORROWED_RIDE_LEADERS", {}), \
+             mock.patch.object(R.C, "BORROWED_TAGGED", {}), \
+             mock.patch.object(R, "_log", lambda m: LOG.append(m)):
+            got = R.borrowed_rows(D, own)
+        self.assertEqual(got, [])
+        self.assertTrue(any("on our own rows today" in m for m in LOG), LOG)
+
     def test_two_rows_with_the_surname_claim_nobody(self):
         LOG.clear()
         got = self._run([{"Rep": "Annett Climaco", "Total Knocks": "9"},

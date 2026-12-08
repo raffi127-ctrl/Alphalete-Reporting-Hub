@@ -639,7 +639,17 @@ def borrowed_rows(today: dt.date, own: List[Dict]) -> List[Dict]:
     for key, (src, at, where) in sources.items():
         seen.add(key)
         at_text = at.isoformat(timespec="seconds") if at else "?"
-        claimed, missing = G.match_rows(src, want.get(key, []))
+        names = want.get(key, [])
+        # A wanted rep who is knocking on OUR Ownerville today is ours already:
+        # don't go looking for her on the other owner's rows at all (12/7:
+        # Cinthya knocked on ours, the surname fallback below then claimed
+        # 'Diego Robbins-Reyes' off Raf's rows as her).
+        if own and names:
+            on_own, _ = G.match_rows(own, names)
+            for name in on_own.values():
+                _log("borrowed: %s is on our own rows today -- not looked for on %s's" % (name, key))
+            names = [n for n in names if n not in set(on_own.values())]
+        claimed, missing = G.match_rows(src, names)
         for i, name in sorted(claimed.items()):
             row = src[i]
             if G._norm(G._rep(row)) in have:
@@ -664,9 +674,16 @@ def borrowed_rows(today: dt.date, own: List[Dict]) -> List[Dict]:
             # her -- claim it and say so. Two rows sharing it tell us nothing.
             # ... or sharing TWO name tokens (Brianna 2026-11-14: Raf's row
             # reads 'Brianna Belen GP', no Contreras at all).
+            # The surname alone must come with the same FIRST INITIAL
+            # ('Anette' / 'Annett'), or a stranger who shares the last name is
+            # claimed ('Cinthya Reyes' -> 'Diego Robbins-Reyes', 12/7).
             surname = (G._plain(name).split() or [""])[-1]
+            initial = (G._plain(name).split() or [""])[0][:1]
+            same_surname = [i for i in close
+                            if surname and surname in set(G._plain(G._rep(src[i])).split())]
             by_surname = [i for i in close
-                          if (surname and surname in set(G._plain(G._rep(src[i])).split()))
+                          if (len(same_surname) == 1 and i in same_surname
+                              and G._plain(G._rep(src[i]))[:1] == initial)
                           or len(toks & set(G._plain(G._rep(src[i])).split())) >= 2]
             if len(by_surname) == 1:
                 i = by_surname[0]
