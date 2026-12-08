@@ -67,6 +67,26 @@ class Judge(unittest.TestCase):
         self.assertEqual(ca.judge(day(tabs=["Tre Mitchell"]), None, EVENING)[0], ca.RED)
 
 
+class RedoNight(unittest.TestCase):
+    def test_window(self):
+        from automations.ad_photo_threads import run
+        at = lambda h, m=0: dt.datetime(2026, 12, 8, h, m, tzinfo=collect.CENTRAL)
+        self.assertFalse(run.in_redo_night(at(16, 30)))   # the evening posts
+        self.assertFalse(run.in_redo_night(at(21, 59)))
+        self.assertTrue(run.in_redo_night(at(22, 0)))
+        self.assertTrue(run.in_redo_night(at(1, 30)))
+        self.assertFalse(run.in_redo_night(at(2, 0)))     # before the 4 AM run
+        self.assertFalse(run.in_redo_night(at(8, 45)))
+
+    def test_daytime_tick_runs_nothing(self):
+        from unittest import mock
+        from automations.ad_photo_threads import run, weekly
+        with mock.patch.object(weekly, "redo_channel") as redo:
+            got = run._scheduled_redo(dt.datetime(2026, 12, 8, 8, 45, tzinfo=collect.CENTRAL))
+        self.assertIsNone(got)
+        redo.assert_not_called()
+
+
 class Days(unittest.TestCase):
     def test_prev_post_day(self):
         self.assertEqual(ca.prev_post_day(dt.date(2026, 12, 8)), MON)          # Tue -> Mon

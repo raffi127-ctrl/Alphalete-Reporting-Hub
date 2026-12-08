@@ -1107,6 +1107,18 @@ SCORECARD_FROM = "2026-10-12"
 # The scorecard tab in the office's `scorecard_book` (ours: rewritten whole).
 SCORECARD_TAB = "Ad Scorecard"
 
+# One-shot --redo-weekly reloads the 30-minute agent runs AT NIGHT (Eve 12/8):
+# a redo is 1-2 h, and while any ad_photo_threads run is alive the wrapper's
+# pgrep skips the tick -- a daytime redo would cost EVERY office its 4:30 PM
+# post. So they wait for REDO_NIGHT (Central, between the evening posts and
+# the 4 AM run), one per tick, each once (state remembers it).
+# {office key: first day to reload, "YYYY-MM-DD"}.
+SCHEDULED_REDOS = {
+    "george": "2026-10-26",      # his 1st rounds moved to C0CBZ93BHE0 10/27
+    "rafael_f3": "2026-10-26",   # Aldana's 3rd funnel room C0CBEDBFXM2 from 10/26
+}
+REDO_NIGHT = ((22, 0), (2, 0))   # 10 PM - 2 AM CT: a redo only STARTS in here
+
 # One-shot duplicate-thread merges the 30-minute agent runs on the first tick
 # on/after the date (Central) -- off the Mini Control queue and its daily limit.
 # {office key: "YYYY-MM-DD"}; each runs once (state remembers it).

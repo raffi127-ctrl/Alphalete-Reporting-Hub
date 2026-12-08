@@ -171,6 +171,13 @@ def nightly(day: Optional[dt.date] = None, explicit_date: bool = False,
             except Exception as e:            # noqa: BLE001 — retried next tick
                 failed.append(f"{o['key']}-audit")
                 print(f"[{o['key']}] audit FAILED: {type(e).__name__}: {str(e)[:300]}")
+    # Eve 12/8: long reloads wait for the night (config.SCHEDULED_REDOS).
+    if not only and not explicit_date:
+        try:
+            _scheduled_redo(dt.datetime.now(collect.CENTRAL))
+        except Exception as e:                # noqa: BLE001 -- retried next tick
+            failed.append("scheduled-redo")
+            print(f"[scheduled redo] FAILED: {type(e).__name__}: {str(e)[:300]}")
     # Eve 12/8: every channel, the morning after -- DM to Eve (channel_audit).
     if not only and not explicit_date:
         try:
@@ -305,6 +312,42 @@ def mark_all(day: dt.date, apply: bool, channel: Optional[str] = None) -> int:
     if not apply:
         print("Nothing changed -- add --apply.")
     return 1 if failed else 0
+
+
+def in_redo_night(now: dt.datetime) -> bool:
+    from automations.ad_photo_threads import config
+    start, end = config.REDO_NIGHT
+    hm = (now.hour, now.minute)
+    return hm >= start or hm < end
+
+
+def _scheduled_redo(now: dt.datetime) -> Optional[str]:
+    """config.SCHEDULED_REDOS: at night (REDO_NIGHT, Central), the first one
+    not done yet -- ONE per tick (the next tick finds the next). Through the
+    last posting day, so tonight's post is already in it. Returns the key."""
+    from automations.ad_photo_threads import config, post, weekly
+    if not in_redo_night(now):
+        return None
+    done = post._load_state().get("_scheduled_redos_done") or {}
+    for key, since in (getattr(config, "SCHEDULED_REDOS", {}) or {}).items():
+        tag = f"{key}:{since}"
+        if done.get(tag):
+            continue
+        o = config.office(key)
+        config.use(o)
+        through = now.date() if now.hour >= 12 else now.date() - dt.timedelta(days=1)
+        print(f"[scheduled redo] {key}: {o['owner']} {since} -> {through}")
+        got = weekly.redo_channel(o["live_channel"], through,
+                                  since=dt.date.fromisoformat(since), crop=True)
+        print(f"[scheduled redo] {key}:", {k: v for k, v in got.items() if k != "untouched"})
+        if config.marks_on(key):
+            mark_all(through, True, o["live_channel"])
+        state = post._load_state()
+        state.setdefault("_scheduled_redos_done", {})[tag] = dt.datetime.now(
+            collect.CENTRAL).isoformat(timespec="minutes")
+        post._save_state(state)
+        return key
+    return None
 
 
 def _scheduled_merges() -> None:
