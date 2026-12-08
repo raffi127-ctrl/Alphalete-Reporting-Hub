@@ -418,6 +418,48 @@ def multi_slack_rows(text: str, day: dt.date) -> List[Dict[str, str]]:
     return out
 
 
+# Tre (Elexa, in-house since 12/1; his ARS tab stops 11/30), one line per
+# candidate, the name before a colon, the ad (when typed) last or on the next
+# line:
+#   "Teg Anjan Hothi: exp trampoline park/full time/asap. :white_check_mark:2:star:. Entry Level Rep, Houston Tx"
+#   "Jacob Baba::x:commute too far.  Customer Accoutn rep, Houston tx"
+#   "Kaelob Rooney(late join): exp Truck Driver ..."   /   "Customer Service Agent ? Cypress TX"
+_COLON_NAME = re.compile(r"^([A-Z][A-Za-z.'’-]*(?:\s+[A-Za-z][A-Za-z.'’-]*){1,3})\s*(?:\([^)]*\))?\s*:")
+_COLON_AD = re.compile(r"^[A-Za-z&(][^:]*?\s*(?:,|\?)\s*[A-Za-z][A-Za-z .]*?\s(?:[A-Z]{2}|Tx|tx|Texas)\.?$")
+
+
+def _colon_ad(rest: str) -> str:
+    """The "Ad, City Tx" chunk at the end of a line (or the whole line), ""."""
+    flat = re.sub(r":[a-z_]+:", "  ", rest)
+    for chunk in reversed(re.split(r"[.:]\s+|\s{2,}", flat)):
+        chunk = chunk.strip(" .,-–")
+        if _COLON_AD.match(chunk):
+            # "AT&T Sales Rep, Houston Tx" is the "AT&T Sales Representative ?
+            # Houston TX" ad -- spelled out, so it joins that thread.
+            return re.sub(r"\brep\b\.?", "Representative", chunk, flags=re.I)
+    return ""
+
+
+def colon_slack_rows(text: str, day: dt.date) -> List[Dict[str, str]]:
+    """One row per "Name: notes :emoji: N:star:. Ad, City Tx" line."""
+    out = []
+    for raw in (text or "").replace("&amp;", "&").splitlines():
+        ln = raw.replace("*", "").strip(" •·_\t")
+        m = _COLON_NAME.match(ln)
+        if not m:
+            ad = _colon_ad(ln) if _COLON_AD.match(ln.strip(" .")) else ""
+            if ad and out and not out[-1][config.COL_TITLE]:
+                out[-1][config.COL_TITLE] = ad          # the ad on the next line
+            continue
+        rest, low = ln[m.end():], ln.lower()
+        out.append({config.COL_DATE: day.strftime("%m/%d/%Y"), config.COL_NAME: m.group(1).strip(),
+                    config.COL_TITLE: _colon_ad(rest), config.COL_INTERVIEWER: "",
+                    config.COL_QUALIFY: ("Disqualify" if ":x:" in low or "❌" in ln else
+                                         "Qualify" if ":white_check_mark:" in low or "✅" in ln else ""),
+                    config.COL_STARS: _row_stars(ln)})
+    return out
+
+
 # Aya + Haytham (in-house interviews since November; Camila 11/24): one line
 # per candidate with the ad behind a label.
 #   Aya:     "Gus Green:white_check_mark:/retail/new/asap/2 star/job ad New application for AT&amp;T Representative, Carmel, IN,"
@@ -543,6 +585,8 @@ def slack_rows(cl=None, multi_only: bool = False) -> List[Dict[str, str]]:
                     continue
                 for reply in _replies(cl, m["ts"], ch):
                     many = multi_slack_rows(reply.get("text") or "", day)
+                    if not many and getattr(config, "COLON_ROWS", False):
+                        many = colon_slack_rows(reply.get("text") or "", day)
                     if not multi_only:
                         many = many or labeled_slack_rows(reply.get("text") or "", day)
                     row = None if many or multi_only else slack_row(reply.get("text") or "", day)

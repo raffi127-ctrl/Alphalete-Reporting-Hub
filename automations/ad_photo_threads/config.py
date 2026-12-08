@@ -946,6 +946,14 @@ _SLACK_ROWS_TOO = {"jacob"}
 _SLOT_REPLIES = {"kash"}
 _ROWS_FROM_SLACK |= _SLOT_REPLIES
 _SLACK_ROWS_SINCE["kash"] = "2026-12-07"
+# Tre 12/8 (Tre + Raf, Indeed photos thread): in-house since 12/1 (Elexa), his
+# ARS tab stops 11/30. Sheet rows stay the source up to then (they made his ad
+# threads); from 12/1 the "Name: notes :white_check_mark:2:star:. Ad, City Tx"
+# lines of the daily thread (collect.colon_slack_rows). No ad typed -> the
+# Call List / AppStream fill it, as for Jacob.
+_COLON_ROWS = {"tre"}
+_SLACK_ROWS_TOO |= _COLON_ROWS
+_SLACK_ROWS_SINCE["tre"] = "2026-12-01"
 
 # Colten 10/10 asked for the Ad Scorecard for his funnel and Eveliz's; Raf
 # 10/11: "put it in his all in one". One tab each in Maud's "All In One -
@@ -1007,6 +1015,7 @@ OFFICES += [
         "slack_rows_since": _SLACK_ROWS_SINCE.get(key, ""),
         "slack_rows_too": key in _SLACK_ROWS_TOO,
         "slot_replies": key in _SLOT_REPLIES,
+        "colon_rows": key in _COLON_ROWS,
         "sources": [{"office_id": oid, "stream": company, "label": company,
                      "tab": tab, "thread_re": re.compile(rx, re.I)}],
         **_SCORECARD_TABS.get(key, {}),
@@ -1067,6 +1076,7 @@ ROWS_FROM_SLACK = False     # set by use(); 1st rounds from the Slack thread, no
 SLACK_ROWS_SINCE = ""         # set by use(); "" = THREADS_SINCE
 SLACK_ROWS_TOO = False        # set by use(); sheet rows + the "//" lines of the Slack thread
 SLOT_REPLIES = False          # set by use(); one reply per time slot, first names (Kash)
+COLON_ROWS = False            # set by use(); "Name: notes ... Ad, City Tx" lines (Tre)
 SECOND_ROUNDS_OWNER = ""      # set by use(); "" = no 2nd-round lines
 SCORECARD_SECONDS_FROM_SHEET = False   # set by use()
 SCORECARD_TAG = ""            # set by use(); Slack user tagged on the post
@@ -1109,7 +1119,7 @@ def use(o: dict) -> None:
         next((s["office_id"] for s in o.get("sources") or [] if s.get("office_id")), "")
         if o.get("scorecard") else "")
     SCORECARD_FUNNEL_OFFERS = o.get("scorecard_funnel_offers", True)
-    global SLACK_ROWS_SINCE, SLACK_ROWS_TOO, SLOT_REPLIES
+    global SLACK_ROWS_SINCE, SLACK_ROWS_TOO, SLOT_REPLIES, COLON_ROWS
     SECOND_ROUNDS_OWNER = o.get("second_rounds_owner") or ""
     SCORECARD_SECONDS_FROM_SHEET = bool(o.get("scorecard_seconds_from_sheet"))
     SCORECARD_TAG = o.get("scorecard_tag") or ""
@@ -1121,6 +1131,7 @@ def use(o: dict) -> None:
     SLACK_ROWS_SINCE = o.get("slack_rows_since") or ""
     SLACK_ROWS_TOO = bool(o.get("slack_rows_too"))
     SLOT_REPLIES = bool(o.get("slot_replies"))
+    COLON_ROWS = bool(o.get("colon_rows"))
     SHEET_ID = o["sheet_id"]
     SOURCE_CHANNEL_ID = o["source_channel"]
     LIVE_CHANNEL_ID = o["live_channel"]

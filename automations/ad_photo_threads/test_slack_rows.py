@@ -140,6 +140,41 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ColonRowsTest(unittest.TestCase):
+    """Tre (Elexa, 12/1 on): "Name: notes :emoji: N:star:. Ad, City Tx"."""
+
+    def rows(self, text):
+        return [(r[config.COL_NAME], r[config.COL_TITLE], r[config.COL_QUALIFY],
+                 r[config.COL_STARS]) for r in collect.colon_slack_rows(text, DAY)]
+
+    def test_two_per_reply_ad_last(self):
+        text = ("*2:00pm\n*Marquis Kniesh:* exp security at airport/full time/asap. "
+                ":white_check_mark:2:star:. AT&amp;T Team Member, Spring Tx  \n"
+                "*Tasha Johnson:* exp Account Treasurer/full time/asap. :x:not a good fit, "
+                "overqualified. Customer Service Agent, Cypress Tx  \n")
+        self.assertEqual(self.rows(text), [
+            ("Marquis Kniesh", "AT&T Team Member, Spring Tx", "Qualify", "2"),
+            ("Tasha Johnson", "Customer Service Agent, Cypress Tx", "Disqualify", "")])
+
+    def test_no_ad_and_emoji_right_after_name(self):
+        text = ("1:40pm\nJacob Baba::x:commute too far.  Customer Accoutn rep, Houston tx \n"
+                "*Evelyn Bonilla: exp receptionist/full time/asap*. :white_check_mark:2:star:. (Forgot ss)")
+        self.assertEqual(self.rows(text), [
+            ("Jacob Baba", "Customer Accoutn Representative, Houston tx", "Disqualify", ""),
+            ("Evelyn Bonilla", "", "Qualify", "2")])
+
+    def test_ad_on_next_line_and_late_join(self):
+        text = ("*9:45*\n*Korsheunta Green:* customer service exp / Full time / ASAP. "
+                ":white_check_mark:2:star:\nCustomer Service Agent ? Cypress TX\n"
+                "*Kaelob Rooney(late join): exp Truck Driver 4 years/full time/ January*. :x:")
+        self.assertEqual(self.rows(text), [
+            ("Korsheunta Green", "Customer Service Agent ? Cypress TX", "Qualify", "2"),
+            ("Kaelob Rooney", "", "Disqualify", "")])
+
+    def test_not_a_person(self):
+        self.assertEqual(self.rows("2:20pm\nno shows\nNO SHOW FOR 3PM\n<@U045Z8N0ZQC>"), [])
+
+
 class SlotRepliesTest(unittest.TestCase):
     """Kash 12/7: one reply per time slot, first names, a "Job ad:" line."""
     D = dt.date(2026, 12, 8)
