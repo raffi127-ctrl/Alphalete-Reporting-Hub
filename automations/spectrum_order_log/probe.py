@@ -139,7 +139,7 @@ def _viewdata_peek(page) -> None:
 ORDERLOG_URL = BASE + "/#/site/sci/views/CharterD2DSalesMetrics/OrderLog"
 
 
-def _crosstab_peek(page) -> None:
+def _crosstab_peek(page, url: str = ORDERLOG_URL) -> None:
     """The OrderLog .csv only returns the dashboard's first sheet ('Last
     Update', 2026-11-24). The order table is another worksheet inside the
     dashboard: list the Crosstab dialog's sheets ('XSHEET:') and pull each
@@ -150,7 +150,7 @@ def _crosstab_peek(page) -> None:
         drive_crosstab_dialog, list_crosstab_sheets)
     print("=" * 64, flush=True)
     try:
-        sheets = list_crosstab_sheets(ORDERLOG_URL, page=page, verbose=True)
+        sheets = list_crosstab_sheets(url, page=page, verbose=True)
     except Exception as e:  # noqa: BLE001
         print(f"XERR: list sheets: {type(e).__name__}: {str(e)[:200]}", flush=True)
         return
@@ -162,7 +162,7 @@ def _crosstab_peek(page) -> None:
             continue
         out = tmp / f"sheet{i}.csv"
         try:
-            drive_crosstab_dialog(page, ORDERLOG_URL, s, out, verbose=True)
+            drive_crosstab_dialog(page, url, s, out, verbose=True)
             raw = out.read_bytes()
         except Exception as e:  # noqa: BLE001
             print(f"XERR: {s}: {type(e).__name__}: {str(e)[:200]}", flush=True)
@@ -182,6 +182,17 @@ def _crosstab_peek(page) -> None:
         for r in rows[1:4]:
             print(f"XROW: {s} | " + " | ".join(r)[:500], flush=True)
         print(f"XROWS: {s} {len(rows) - 1}", flush=True)
+        # Per Sale Week / per rep counts, to hold against the published log.
+        head = rows[0]
+        for col in ("Sale Week", "Rep Name"):
+            if col in head:
+                i = head.index(col)
+                n: dict = {}
+                for r in rows[1:]:
+                    if i < len(r):
+                        n[r[i]] = n.get(r[i], 0) + 1
+                for k, v in sorted(n.items()):
+                    print(f"XBY: {s} | {col} | {k} | {v}", flush=True)
 
 
 EXPORT_JS = """() => {
@@ -495,6 +506,20 @@ def weeks_main() -> int:
     return 0
 
 
+def crosstab_main() -> int:
+    """Eve 12/09/2026: the Crosstab dialog now offers 'Order Log Raw' (on
+    11/24 it offered only 'Last Update'). Download it for EVERY Sale Week of
+    the published log's window and count lines per week / rep. Read only."""
+    import datetime as dt
+    from automations.shared.tableau_patchright import tableau_session
+    from automations.spectrum_order_log import run
+    url = run.orderlog_url(dt.date.today())
+    print(f"crosstab over {url}", flush=True)
+    with tableau_session(verbose=True) as page:
+        _crosstab_peek(page, url)
+    return 0
+
+
 if __name__ == "__main__":
     # Default = read the order table out of the page's bootstrap reply.
     # --export = 11/25 EXPORT OPTIONS check; --all = 11/24 sweep;
@@ -503,4 +528,6 @@ if __name__ == "__main__":
         sys.exit(weeks_main())
     if "--all" in sys.argv:
         sys.exit(main())
+    if "--crosstab" in sys.argv:
+        sys.exit(crosstab_main())
     sys.exit(export_main() if "--export" in sys.argv else bootstrap_main())

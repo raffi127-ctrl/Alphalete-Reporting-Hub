@@ -53,6 +53,43 @@ class EmptyWeek(unittest.TestCase):
              mock.patch.object(probe, "_tables_from_bootstrap", side_effect=KeyError("dataDictionary")):
             self.assertIsNone(run._table_from(["body"]))
 
+    def test_no_data_dictionary_is_flagged_as_no_sales(self):
+        from unittest import mock
+        from automations.spectrum_order_log import probe
+        flag = []
+        with mock.patch.object(probe, "_split_bootstrap", return_value=[{"secondaryInfo": {"x": 1}}]), \
+             mock.patch.object(probe, "_tables_from_bootstrap", side_effect=KeyError("dataDictionary")):
+            run._table_from(["body"], flag)
+        self.assertTrue(flag)
+
+    def test_rows_kept_on_server_is_not_flagged(self):
+        # 12/09: week 12/05 came back with a table-less bootstrap, no KeyError.
+        from unittest import mock
+        from automations.spectrum_order_log import probe
+        flag = []
+        with mock.patch.object(probe, "_split_bootstrap", return_value=[{"secondaryInfo": {"x": 1}}]), \
+             mock.patch.object(probe, "_tables_from_bootstrap", return_value={}):
+            self.assertIsNone(run._table_from(["body"], flag))
+        self.assertFalse(flag)
+
+
+class ByDay(unittest.TestCase):
+    def test_day_url_both_formats(self):
+        w, d = dt.date(2026, 12, 5), dt.date(2026, 11, 29)
+        self.assertTrue(run.day_url(w, d).endswith(
+            "Sale%20Week=2026-12-05&Sale%20Date=2026-11-29"))
+        self.assertTrue(run.day_url(w, d, iso=False).endswith(
+            "&Sale%20Date=11%2F29%2F2026"))
+
+    def test_week_days_sun_to_sat_inside_window(self):
+        days = run.week_days(dt.date(2026, 12, 5), dt.date(2026, 12, 9))
+        self.assertEqual(days[0], dt.date(2026, 11, 29))
+        self.assertEqual(days[-1], dt.date(2026, 12, 5))
+        self.assertEqual(len(days), 7)
+        # the current week stops at yesterday
+        self.assertEqual(run.week_days(dt.date(2026, 12, 12), dt.date(2026, 12, 9))[-1],
+                         dt.date(2026, 12, 8))
+
 
 
 class GigRenameTest(unittest.TestCase):
@@ -119,3 +156,17 @@ class InstallWeeks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Crosstab(unittest.TestCase):
+    def test_utf16_tab_file_parses(self):
+        text = "Index 1\tSale Week\tRep Name\tApp ID\t\n1\t12/5/2026\tIan Rodriguez\t30532212\t\n\n"
+        f, rows = run.parse_crosstab(b"\xff\xfe" + text.encode("utf-16-le"))
+        self.assertEqual(f[:3], ["Index 1", "Sale Week", "Rep Name"])
+        self.assertEqual(rows, [["1", "12/5/2026", "Ian Rodriguez", "30532212", ""]])
+
+    def test_failed_download_falls_back(self):
+        from unittest import mock
+        with mock.patch("automations.recruiting_report.opt_phase.drive_crosstab_dialog",
+                        side_effect=RuntimeError("no dialog")):
+            self.assertIsNone(run.crosstab(object(), "u"))

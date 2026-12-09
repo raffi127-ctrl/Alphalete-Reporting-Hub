@@ -145,8 +145,25 @@ def week_url(weeks: "list[dt.date]") -> str:
     return f"{probe.ORDERLOG_URL}?Sale%20Week=" + ",".join(f"{d:%Y-%m-%d}" for d in weeks)
 
 
-def _table_from(bodies: list):
-    """The 'Order Log Raw' (fields, rows) from captured bootstrap replies, or None."""
+def day_url(week: dt.date, day: dt.date, iso: bool = True) -> str:
+    """One Sale Week narrowed to one Sale Date. yyyy-mm-dd is what Sale Week
+    takes; m/d/yyyy (how the table prints Sale Date) is the second try."""
+    val = f"{day:%Y-%m-%d}" if iso else f"{day.month}%2F{day.day}%2F{day.year}"
+    return week_url([week]) + "&Sale%20Date=" + val
+
+
+def week_days(week: dt.date, today: dt.date) -> "list[dt.date]":
+    """The Sun-Sat days of a Sale Week that sit inside window(today)."""
+    first, end = window(today)
+    days = [week - dt.timedelta(days=i) for i in range(6, -1, -1)]
+    return [d for d in days if first <= d <= end]
+
+
+def _table_from(bodies: list, no_data: "list | None" = None):
+    """The 'Order Log Raw' (fields, rows) from captured bootstrap replies, or None.
+    A load that came back with NO data dictionary (a week with no sales) is
+    noted in `no_data`, so the caller can tell "no sales" from "Tableau kept
+    the rows on its server" (both give None)."""
     from automations.spectrum_order_log import probe
     for b in bodies:
         for part in probe._split_bootstrap(b):
@@ -161,6 +178,8 @@ def _table_from(bodies: list):
                 # starts) comes back with no dataDictionary at all (12/1).
                 print(f"  no table data in this load ({type(e).__name__}: {e})",
                       flush=True)
+                if no_data is not None:
+                    no_data.append(True)
                 continue
             if SHEET in tables:
                 return tables[SHEET]
@@ -189,6 +208,58 @@ def merge_weeks(parts: "list[tuple[list[str], list[list]]]") -> "tuple[list[str]
     return fields, rows
 
 
+def parse_crosstab(raw: bytes) -> "tuple[list[str], list[list]] | None":
+    """Tableau crosstab file -> (fields, rows). UTF-16 + tabs (or utf-8 + commas)."""
+    import csv
+    import io
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = raw.decode("utf-16")
+    else:
+        text = raw.decode("utf-8-sig", errors="replace")
+    lines = text.splitlines()
+    if not lines:
+        return None
+    delim = "\t" if "\t" in lines[0] else ","
+    rows = [r for r in csv.reader(io.StringIO(text), delimiter=delim)]
+    if not rows:
+        return None
+    fields = [f.strip() for f in rows[0]]
+    body = [r for r in rows[1:] if any(str(c).strip() for c in r)]
+    return fields, body
+
+
+# 12/09/2026: the Crosstab dialog now offers 'Order Log Raw' (on 11/24 it
+# offered only 'Last Update', which is why the log read the page instead).
+# Reading the page lost the whole 12/05 week that morning (112 of 274 lines --
+# Tableau kept that big week's rows on its server); the crosstab has them all.
+def crosstab(page, url: str) -> "tuple[list[str], list[list]] | None":
+    """The 'Order Log Raw' crosstab for the Sale Weeks in `url`, or None if
+    the download fails / comes back without the order columns."""
+    import tempfile
+    from automations.recruiting_report.opt_phase import drive_crosstab_dialog
+    out = Path(tempfile.mkdtemp(prefix="spectrum_xtab_")) / "order_log_raw.csv"
+    try:
+        drive_crosstab_dialog(page, url, SHEET, out, verbose=True)
+        got = parse_crosstab(out.read_bytes())
+    except Exception as e:  # noqa: BLE001
+        print(f"  ⚠ crosstab '{SHEET}' failed ({type(e).__name__}: "
+              f"{str(e)[:200]}) — reading the page instead", flush=True)
+        return None
+    if not got or "Rep Name" not in got[0] or not got[1]:
+        print(f"  ⚠ crosstab '{SHEET}' came back without order lines — "
+              f"reading the page instead", flush=True)
+        return None
+    by_week: dict = {}
+    if "Sale Week" in got[0]:
+        i = got[0].index("Sale Week")
+        for r in got[1]:
+            if i < len(r):
+                by_week[r[i]] = by_week.get(r[i], 0) + 1
+    print(f"  crosstab '{SHEET}': {len(got[1])} line(s), by Sale Week {by_week}",
+          flush=True)
+    return got
+
+
 # 2026-12-01: the whole-month load came back with NO table data (worked 11/30;
 # the same page opened on one week still had it). Once a view holds too many
 # marks Tableau stops sending the rows to the browser and draws the table on
@@ -206,7 +277,7 @@ def pull(today: "dt.date | None" = None) -> "tuple[list[str], list[list]]":
             except Exception as e:  # noqa: BLE001
                 print(f"  bootstrap body unreadable: {type(e).__name__}: {e}")
 
-    def _load(page, url):
+    def _load(page, url, no_data=None):
         bodies.clear()
         print(f"  opening {url}", flush=True)
         page.goto(url, wait_until="domcontentloaded")
@@ -214,10 +285,28 @@ def pull(today: "dt.date | None" = None) -> "tuple[list[str], list[list]]":
         viz.locator('[data-tb-test-id="viz-viewer-toolbar-button-download"]'
                     ).wait_for(state="visible", timeout=120_000)
         page.wait_for_timeout(15_000)
-        return _table_from(bodies)
+        return _table_from(bodies, no_data)
 
-    weeks = sale_weeks(today or dt.date.today())
+    def _by_day(page, w):
+        """One load per Sale Date of week w. None when no day gave any rows."""
+        got = []
+        for d in week_days(w, today):
+            for iso in (True, False):
+                t = _load(page, day_url(w, d, iso))
+                if t is not None and t[1]:
+                    print(f"      day {d:%m/%d/%Y}: {len(t[1])} line(s)", flush=True)
+                    got.append(t)
+                    break
+        return merge_weeks(got) if got else None
+
+    today = today or dt.date.today()
+    weeks = sale_weeks(today)
     with tableau_session(verbose=True) as page:
+        # FIRST: Download -> Crosstab -> 'Order Log Raw' with every Sale Week
+        # ticked -- what Eve does by hand (12/09/2026: 274 lines, all 4 weeks).
+        got = crosstab(page, week_url(weeks))
+        if got is not None:
+            return got
         page.context.on("response", _grab)
         whole = _load(page, week_url(weeks))
         if whole is not None:
@@ -225,22 +314,37 @@ def pull(today: "dt.date | None" = None) -> "tuple[list[str], list[list]]":
         print(f"  no '{SHEET}' rows with {len(weeks)} weeks at once "
               f"({len(bodies)} bootstrap repl(ies)) — loading one week at a time",
               flush=True)
-        parts, empty = [], []
+        parts, short = [], []
         for w in weeks:
-            t = _load(page, week_url([w]))
-            if t is None:
-                empty.append(w)
+            no_data: list = []
+            t = _load(page, week_url([w]), no_data)
+            if t is None and no_data:
+                # No data dictionary at all = a week with no Spectrum sales (11/14).
+                print(f"    week {w:%m/%d/%Y}: no sales", flush=True)
                 continue
+            if t is None:
+                # 12/09/2026: week 12/05 (the program's biggest yet) came back
+                # with NO rows and no "no sales" sign either -- Tableau drew it
+                # on its server, like the whole month on 12/01. The log went out
+                # without it and JD caught Ian's sales missing. Split the week
+                # by day instead.
+                print(f"    week {w:%m/%d/%Y}: rows kept on Tableau's server "
+                      f"— loading it one day at a time", flush=True)
+                t = _by_day(page, w)
+                if t is None:
+                    short.append(w)
+                    continue
             print(f"    week {w:%m/%d/%Y}: {len(t[1])} line(s)", flush=True)
             parts.append(t)
     if not parts:
         raise RuntimeError(f"no '{SHEET}' worksheet in the Order Log page, not even "
                            f"one week at a time — dashboard changed?")
-    if empty:
-        # A week with no sales can come back without the table; a week that HAS
-        # sales and still comes back empty would make the log short — say so.
-        print(f"  ⚠ no '{SHEET}' rows for week(s) "
-              f"{', '.join(f'{w:%m/%d/%Y}' for w in empty)}", flush=True)
+    if short:
+        # Never post a log missing a whole week of sales: reps and payroll read
+        # a missing line as a missing sale. Fail -> incident instead.
+        raise RuntimeError(f"week(s) {', '.join(f'{w:%m/%d/%Y}' for w in short)} "
+                           f"came back with no '{SHEET}' rows, not even one day "
+                           f"at a time — the log would be short, nothing posted")
     return merge_weeks(parts)
 
 
