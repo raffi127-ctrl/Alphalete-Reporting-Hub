@@ -274,7 +274,7 @@ def _labelled(els: List[Dict]) -> List[Dict]:
             or d["role"] not in ("AXGroup", "AXImage", "")]
 
 
-def probe2_lines(search_for: str = "") -> List[str]:
+def probe2_lines(search_for: str = "", typer=None, terms=()) -> List[str]:
     """READ-ONLY (opens and closes things, types only into the sidebar
     search box, then clears it):
       G  press the details panel's "Edit" button and read what it opens
@@ -319,22 +319,27 @@ def probe2_lines(search_for: str = "") -> List[str]:
             if cancel:
                 lines.append("G\tpress cancel\t%d" % press(cancel[0]["el"]))
                 time.sleep(1)
-    if search_for:
+    # H = the sidebar search, TYPED (setting the box's value shows no results:
+    # Lucy 1 2026-12-09). Each term: focus the box, type, read the list, clear.
+    for term in ([search_for] if search_for else []) + list(terms):
         els = walk(front_window(a))
         box = find(els, role="AXTextField", label="search")
-        lines.append("H\tsearch boxes\t%d" % len(box))
-        if box:
-            lines.append("H\tset\t%d" % set_text(box[0]["el"], search_for))
-            for wait in (3, 6):
-                time.sleep(wait)
-                res = walk(front_window(a))
-                lst = find(res, ident="CKConversationListCollectionView")
-                lines.append("H\tafter %ds: %d elements" % (wait, len(res)))
-                if lst:
-                    for d in _labelled(walk(lst[0]["el"], cap=600)):
-                        lines.append(_row("H%d" % wait, d))
-            set_text(box[0]["el"], "")
-            clear = find(walk(front_window(a)), label="clear text", exact=True)
-            if clear:
-                press(clear[0]["el"])
+        if not box:
+            lines.append("H\tERR\tno search box")
+            break
+        set_text(box[0]["el"], "")
+        _AS.AXUIElementSetAttributeValue(box[0]["el"], _cfstr("AXFocused"), _TRUE)
+        time.sleep(0.5)
+        if typer:
+            typer(term)
+        tag = "Hnum" if term == search_for else "Htxt"
+        time.sleep(4)
+        lst = find(walk(front_window(a)), ident="CKConversationListCollectionView")
+        if lst:
+            for d in _labelled(walk(lst[0]["el"], cap=600))[:150]:
+                lines.append(_row(tag, d))
+        clear = find(walk(front_window(a)), label="clear text", exact=True)
+        if clear:
+            press(clear[0]["el"])
+        time.sleep(1)
     return lines

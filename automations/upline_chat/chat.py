@@ -262,6 +262,18 @@ on run argv
 end run
 '''
 
+_TYPE = r'''
+on run argv
+  tell application "Messages" to activate
+  delay 0.3
+  tell application "System Events" to tell process "Messages"
+    set frontmost to true
+    keystroke (item 1 of argv)
+  end tell
+  return "ok"
+end run
+'''
+
 _MENU_ITEMS = r'''
 on run argv
   tell application "Messages" to activate
@@ -534,7 +546,9 @@ def probe(tag: str = "probe") -> Path:
         _menu("Conversation", "Show Details")
         time.sleep(2)
     try:
-        lines += ax.probe2_lines(_probe_search_number())
+        lines += ax.probe2_lines(_probe_search_number(),
+                                 typer=lambda t: _run(_TYPE, [t]),
+                                 terms=("your upline chat",))
     except Exception as exc:  # noqa: BLE001 -- a probe reports, never dies here
         lines.append("G\tERR\t%s: %s" % (type(exc).__name__, str(exc)[:200]))
     _escape()
