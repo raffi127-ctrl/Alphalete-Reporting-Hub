@@ -2565,6 +2565,10 @@ def main(argv=None) -> int:
                     help="READ-ONLY: this morning's Tableau order log vs a FRESH pull (its own file) -- "
                          "how each reads the lines the pictures call 'Active (not posted)'; NAME = one "
                          "rep's lines too. Logs only")
+    ap.add_argument("--orderlog-scrub", action="store_true",
+                    help="READ-ONLY: what changed in SCI's NDS Order Log (columns vs the 11/15 copy, each "
+                         "status column's values, spe.Status vs this morning's SaraPlus feed, our picture "
+                         "status vs SCI's Tracker Status). Logs only")
     ap.add_argument("--dm-reps-dry", action="store_true",
                     help="with --rep-shot: log who would get which picture, send nothing "
                          "(covers --dm too)")
@@ -2599,6 +2603,14 @@ def main(argv=None) -> int:
             print(f"[nds] order log DMs: everything already sent today ({today}), nothing to do")
             print("=== done ===", flush=True)
             return 0
+
+    if a.orderlog_scrub:
+        # Carlos 2026-12-09: "scrub the order log, and cross-reference with
+        # Sara Plus and what you've been posting" -- read-only.
+        from automations.nds_metrics import orderlog_scrub
+        orderlog_scrub.run(today)
+        print("=== done ===", flush=True)
+        return 0
 
     if a.posted_check is not None:
         # Carlos 2026-12-09: "are you sure tableau isn't updating?" -- read-only.

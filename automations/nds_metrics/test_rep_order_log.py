@@ -812,6 +812,39 @@ class PostedCheck(unittest.TestCase):
         self.assertNotIn("FELIPE", " ".join(logs))           # no customer names in the log
 
 
+class OrderlogScrub(unittest.TestCase):
+    """--orderlog-scrub: read-only, never logs customer columns."""
+
+    def test_a_rep_attribute_is_named_and_private_columns_never_logged(self):
+        from automations.nds_metrics import orderlog_scrub as S
+        cols = Cols(["Rep", "rep.Status", "Customer Name", "spe.Status", "Tracker Status"])
+        rows = [["Ana Diaz", "Active", "JOHN DOE", "Active", "Counted"],
+                ["Ana Diaz", "Active", "JANE ROE", "Pending", "Not Counted - Duplicate"],
+                ["Bo Li", "Terminated", "MARY SUE", "Active", "Counted"]]
+        logs = []
+        S.values_report(cols, rows, log=logs.append)
+        text = "\n".join(logs)
+        self.assertIn("'rep.Status'", text)
+        self.assertIn("a REP attribute", text)
+        self.assertIn("Terminated (1 reps): Bo Li", text)
+        self.assertIn("Not Counted - Duplicate=1", text)
+        for name in ("JOHN DOE", "JANE ROE", "MARY SUE"):
+            self.assertNotIn(name, text)
+
+    def test_header_row_found_and_diffed(self):
+        import tempfile
+        from pathlib import Path
+        from automations.nds_metrics import orderlog_scrub as S
+        d = Path(tempfile.mkdtemp())
+        (d / "nds_orderlog_2026-12-01.csv").write_text("Rep,spe.Status\nA,Active\n")
+        today = d / "nds_orderlog_2026-12-09.csv"
+        today.write_text("Rep,spe.Status,Tracker Status\nA,Active,Counted\n")
+        logs = []
+        hdr = S.headers_report(d, today, log=logs.append)
+        self.assertEqual(hdr, ["Rep", "spe.Status", "Tracker Status"])
+        self.assertTrue(any("2026-12-09: + Tracker Status" in x for x in logs))
+        self.assertTrue(any(x.startswith("[scrub] NEW since the 11/15 copy: Tracker Status") for x in logs))
+
 class SoldUnder(unittest.TestCase):
     """Carlos 11/20: this week's sales under Esmeralda's login, last week's under Sebastian's and the
     customer Sundararaghandran Viswanathan all belong to Jacob."""
