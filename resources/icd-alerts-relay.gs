@@ -1035,7 +1035,10 @@ var OJ_KINDS = {bgc_send: true, drug_send: true, apex_week: true,
                 chrome_state: true,
                 // Spectrum reps' PASSED Sterling reports onto their Charter
                 // Background Check row (charter_uploads/bg_job.py, 2026-12-07)
-                charter_bg: true};
+                charter_bg: true,
+                // which searches inside a still-pending Sterling order are
+                // flagged (bg_check_sync/portal.py, read-only, 2026-12-09)
+                bg_services: true};
 // ADMIN KEY ONLY. An office's own key queues its own sends -- that is the
 // admin page's job -- but onboarding_switch decides WHO RUNS THE BOARD, so a
 // key sitting on an office computer must not be able to turn its own board on
