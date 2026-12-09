@@ -2542,6 +2542,11 @@ def main(argv=None) -> int:
     ap.add_argument("--thread-pdf", action="store_true",
                     help="with --rep-shot: post every picture as ONE PDF into today's NDS Metrics "
                          "thread (#alphalete-gp-sales; never opens a thread). With or without --dm")
+    ap.add_argument("--pdf-to", default=None, metavar="U...,U...",
+                    help="with --rep-shot: send every picture as ONE PDF, as Lucy, to these Slack ids "
+                         "(one = a DM, several = one group DM). Nothing in the thread, no rep DMs "
+                         "unless --dm / --dm-reps are given too (Carlos 2026-12-09: 'send a file of "
+                         "the reps order log ... to alphaletegp and carlos')")
     ap.add_argument("--dm-reps-dry", action="store_true",
                     help="with --rep-shot: log who would get which picture, send nothing "
                          "(covers --dm too)")
@@ -2662,7 +2667,7 @@ def main(argv=None) -> int:
                          "\U0001F4B5 *AT&T Comp Grid*")
             except Exception as e:  # noqa: BLE001
                 print(f"[nds] comp grid NOT attached: {type(e).__name__}: {e}")
-        if everyone or spec or not a.thread_pdf:
+        if everyone or spec or not (a.thread_pdf or a.pdf_to):
             rc = ROL.send_shots(shots, today, everyone=everyone, spec=spec,
                                 daily=a.daily, dry=a.dm_reps_dry,
                                 lenient=str(a.dm_reps or "").strip().lower() == "sheet",
@@ -2675,6 +2680,14 @@ def main(argv=None) -> int:
                     rc = 1
             except Exception as e:  # noqa: BLE001
                 print(f"[nds] rep order log PDF FAILED: {type(e).__name__}: {e}")
+                rc = 1
+        if a.pdf_to:
+            # Carlos 12/9: the same one file, to alphaletegp and him directly.
+            try:
+                if ROL.dm_pdf(shots, today, a.pdf_to.split(","), dry=a.dm_reps_dry) is None:
+                    rc = 1
+            except Exception as e:  # noqa: BLE001
+                print(f"[nds] rep order log PDF (--pdf-to) FAILED: {type(e).__name__}: {e}")
                 rc = 1
         print("=== done ===", flush=True)
         return rc

@@ -590,6 +590,46 @@ def sold_under_rules(log=print) -> List[dict]:
     return rules + stretches
 
 
+def _rep_pdf(shots: Dict[str, Path], today: dt.date):
+    """(pages, path): every rep's picture, one page each (by name), as ONE
+    PDF in OUT_DIR -- the file thread_pdf and dm_pdf both send."""
+    from automations.nds_metrics import run as R
+    from automations.text_bundles import pdf as PDF
+    pages = [("Order Log — %s" % rep, "", [png]) for rep, png in sorted(shots.items())]
+    return pages, PDF.build(pages, R.OUT_DIR / ("NDS Rep Order Logs %s.pdf" % today.strftime("%m-%d-%Y")))
+
+
+def dm_pdf(shots: Dict[str, Path], today: dt.date, users: Sequence[str], log=print,
+           client=None, dry: bool = False) -> Optional[Path]:
+    """The same ONE PDF as thread_pdf, sent as Lucy straight to `users`
+    (Slack ids; one id = a DM, several = one group DM) instead of the
+    thread -- Carlos 2026-12-09: "send a file of the reps order log (the
+    screenshots that get sent to them individually) to alphaletegp and
+    carlos". Nothing goes to the channel and no rep gets anything. `dry` =
+    build the PDF, send nothing. -> the PDF, or None with nobody to send to."""
+    users = [str(u).strip() for u in (users or ()) if str(u or "").strip()]
+    if not users:
+        log("[nds] rep order log PDF: no Slack ids for --pdf-to -- nothing sent")
+        return None
+    pages, out = _rep_pdf(shots, today)
+    size = out.stat().st_size // 1024
+    if dry:
+        log(f"[nds] rep order log PDF: {len(pages)} page(s), {size} KB built -- dry, not sent to {','.join(users)}")
+        return out
+    if client is None:
+        from automations.icd_alerts.post import assert_posting_as_lucy
+        from automations.shared.slack_metrics_post import _client
+        assert_posting_as_lucy(log=log)
+        client = _client()
+    ch = client.conversations_open(users=",".join(users))["channel"]["id"]
+    client.files_upload_v2(
+        channel=ch,
+        initial_comment=":clipboard: *Rep Order Logs* — all %d reps, %s" % (len(pages), today.strftime("%B %d")),
+        file_uploads=[{"file": str(out), "filename": out.name}])
+    log(f"[nds] rep order log PDF: {len(pages)} page(s), {size} KB -> DM {ch} ({len(users)} id(s))")
+    return out
+
+
 def thread_pdf(shots: Dict[str, Path], today: dt.date, log=print, client=None,
                dry: bool = False, extra: Optional[Tuple[Path, str]] = None) -> Optional[Path]:
     """Every rep's picture, one page each (by name), as ONE PDF in today's
@@ -604,14 +644,12 @@ def thread_pdf(shots: Dict[str, Path], today: dt.date, log=print, client=None,
     a failed picture never holds the PDF back."""
     import json
     from automations.nds_metrics import run as R
-    from automations.text_bundles import pdf as PDF
     sp = R._state_path(today)
     ts = (json.loads(sp.read_text()) or {}).get("ts") if sp.exists() else None
     if not ts:
         log(f"[nds] rep order log PDF: no NDS Metrics thread for {today} -- nothing posted")
         return None
-    pages = [("Order Log — %s" % rep, "", [png]) for rep, png in sorted(shots.items())]
-    out = PDF.build(pages, R.OUT_DIR / ("NDS Rep Order Logs %s.pdf" % today.strftime("%m-%d-%Y")))
+    pages, out = _rep_pdf(shots, today)
     size = out.stat().st_size // 1024
     if dry:
         log(f"[nds] rep order log PDF: {len(pages)} page(s), {size} KB built -- dry, not posted")

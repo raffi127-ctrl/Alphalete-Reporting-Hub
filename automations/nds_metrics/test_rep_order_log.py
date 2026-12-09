@@ -978,5 +978,68 @@ class ThreadPdf(unittest.TestCase):
         client.files_upload_v2.assert_not_called()
 
 
+class DmPdf(unittest.TestCase):
+    """Carlos 2026-12-09: "send a file of the reps order log ... to alphaletegp and carlos"."""
+
+    def _shots(self, d):
+        from PIL import Image
+        shots = {}
+        for name, color in (("Yahir Uriel Lopez", "white"), ("Annett Climaco", "lightgrey")):
+            p = d / ("%s.png" % name.split()[0].lower())
+            Image.new("RGB", (900, 500), color).save(p)
+            shots[name] = p
+        return shots
+
+    def test_one_pdf_to_a_group_dm_never_the_thread(self):
+        import tempfile
+        from pathlib import Path as _P
+        from automations.nds_metrics import run as R
+        d = _P(tempfile.mkdtemp())
+        client, logs = mock.Mock(), []
+        client.conversations_open.return_value = {"channel": {"id": "G0GROUP01"}}
+        with mock.patch.object(R, "OUT_DIR", d):
+            out = ROL.dm_pdf(self._shots(d), dt.date(2026, 12, 9), ["UGP000001", " UCARLOS01 "],
+                             log=logs.append, client=client)
+        self.assertEqual(out.name, "NDS Rep Order Logs 12-09-2026.pdf")
+        self.assertTrue(out.read_bytes().startswith(b"%PDF"))
+        client.conversations_open.assert_called_once_with(users="UGP000001,UCARLOS01")
+        kw = client.files_upload_v2.call_args.kwargs
+        self.assertEqual(kw["channel"], "G0GROUP01")
+        self.assertNotIn("thread_ts", kw)
+        self.assertIn("all 2 reps", kw["initial_comment"])
+        self.assertEqual(kw["file_uploads"][0]["filename"], out.name)
+
+    def test_nobody_or_dry_sends_nothing(self):
+        import tempfile
+        from pathlib import Path as _P
+        from automations.nds_metrics import run as R
+        d = _P(tempfile.mkdtemp())
+        client = mock.Mock()
+        with mock.patch.object(R, "OUT_DIR", d):
+            self.assertIsNone(ROL.dm_pdf(self._shots(d), dt.date(2026, 12, 9), ["", " "],
+                                         log=lambda *_a: None, client=client))
+            out = ROL.dm_pdf(self._shots(d), dt.date(2026, 12, 9), ["UGP000001"],
+                             log=lambda *_a: None, client=client, dry=True)
+        self.assertTrue(out.exists())
+        client.conversations_open.assert_not_called()
+        client.files_upload_v2.assert_not_called()
+
+    def test_the_flag_sends_the_pdf_and_dms_no_rep(self):
+        from automations.nds_metrics import run as R
+        with mock.patch.object(R, "pull", return_value="x.csv"), \
+                mock.patch.object(R, "load_crew", return_value=(None, [])), \
+                mock.patch.object(ROL, "build", return_value={"Juan Perez": "/tmp/juan.png"}), \
+                mock.patch.object(ROL, "send_shots", return_value=0) as send, \
+                mock.patch.object(ROL, "thread_pdf", return_value="/tmp/x.pdf") as tp, \
+                mock.patch.object(ROL, "dm_pdf", return_value="/tmp/x.pdf") as dp:
+            rc = R.main(["--post", "--rep-shot", "active", "--today", "2026-12-09",
+                         "--pdf-to", "UGP000001,UCARLOS01"])
+        self.assertEqual(rc, 0)
+        send.assert_not_called()
+        tp.assert_not_called()
+        self.assertEqual(dp.call_args[0][2], ["UGP000001", "UCARLOS01"])
+        self.assertFalse(dp.call_args[1]["dry"])
+
+
 if __name__ == "__main__":
     unittest.main()
