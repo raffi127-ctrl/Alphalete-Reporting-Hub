@@ -15,9 +15,12 @@ automations/icd_alerts/sterling_status.py.
 
 HOW IT FITS THE RUN. Asking is a relay job, answered within minutes by the
 office's box, so a run COLLECTS what the last run asked and ASKS again at its
-end -- the answer lands on the sheet one run later (the sync runs 8:00, 11:30
-and 16:00). A person is re-asked at most every ASK_EVERY_H hours, and an
-answer older than FRESH_H hours is not used.
+end -- the answer lands on the sheet one run later. The sync runs every hour
+on the hour, 8am-9pm (deploy/com.alphalete.bg-check-sync.plist), and Megan
+wants the BG status current every hour (2026-12-09), so EVERY run re-asks:
+ASK_EVERY_H is 0.75, not 1, because runs land a few seconds under an hour
+apart and a 1-hour cutoff would skip every other one. An answer older than
+FRESH_H hours is not used.
 
 WHAT IT MAY WRITE. Only forward, only from "Taken - Pending" (or anything
 ranked below the flag): Review, or Unperformable. An email that says more --
@@ -43,7 +46,7 @@ STATE = ROOT / "output" / "bg_check_sync" / "portal_jobs.json"
 # The office whose box holds the Sterling login these orders live under.
 OFFICE = "raf"
 LIVE = True
-ASK_EVERY_H = 4
+ASK_EVERY_H = 0.75   # every hourly run (see the docstring)
 FRESH_H = 30
 JOB_KIND = "bg_services"
 

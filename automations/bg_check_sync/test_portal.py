@@ -154,5 +154,24 @@ class AskingAndCollecting(unittest.TestCase):
                                         job_status=lambda o, j: answer), {})
 
 
+class HourlyAskTest(unittest.TestCase):
+    """Megan 2026-12-09: the BG status updates every hour, so the next hourly
+    run (which lands a few seconds UNDER an hour later) must ask again."""
+
+    def test_the_next_hourly_run_asks_again(self):
+        import datetime as dt
+        p = _person("Ada", "Fournier")
+        now = portal._now()
+        last = (now - dt.timedelta(minutes=59, seconds=40)).isoformat(timespec="seconds")
+        self.assertEqual(portal.due([p], {"asked": {p.key: last}}, now), [p])
+
+    def test_not_twice_in_the_same_run(self):
+        import datetime as dt
+        p = _person("Ada", "Fournier")
+        now = portal._now()
+        last = (now - dt.timedelta(minutes=5)).isoformat(timespec="seconds")
+        self.assertEqual(portal.due([p], {"asked": {p.key: last}}, now), [])
+
+
 if __name__ == "__main__":
     unittest.main()
