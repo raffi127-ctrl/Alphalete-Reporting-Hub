@@ -76,6 +76,10 @@ REMOVALS: dict = {
         # distro_fallback.json. Mark Anthony Ergino salio el mismo dia pero no
         # estaba en ningun grupo.
         ("Alex Nicholas", "agnbusinessnetwork@gmail.com"),
+        # 2026-12-09 (Raf + Maud, mail "Alphalete Org Sales Board 12/8"): Hayden
+        # Wilson "used to be an owner, just need to remove him from the distro".
+        # Termino 12/6 como rep de Raf. Sale tambien de distro_fallback.json.
+        ("Hayden Wilson", "haywilson403838@gmail.com"),
     ],
     # Owners Call Reminder's distro — no code fallback, the live group is it.
     "Org. Call Invite": [
