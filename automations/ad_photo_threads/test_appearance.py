@@ -411,6 +411,33 @@ class SweepTests(Base):
         self.assertEqual(appearance.sweep_ok(cl=cl, today=D + dt.timedelta(days=21)), [])
 
 
+class UnpinTests(Base):
+    """Eve 12/9: WE 12.6 stayed pinned for offices with no warning this week."""
+
+    def test_past_weeks_unpinned_once_this_week_kept(self):
+        state = post._load_state()
+        state["_appearance_threads"] = {"frank|2026-11-30": "F1", "rafael|2026-11-30": "R1",
+                                        "rafael|2026-12-07": "R2"}
+        post._save_state(state)
+        cl = FakeSlack()
+        got = appearance.unpin_old_weeks(cl=cl, today=dt.date(2026, 12, 9))
+        self.assertEqual(sorted(got), ["frank|2026-11-30", "rafael|2026-11-30"])
+        self.assertEqual(sorted(cl.pins), [("-", "F1"), ("-", "R1")])
+        cl2 = FakeSlack()
+        self.assertEqual(appearance.unpin_old_weeks(cl=cl2, today=dt.date(2026, 12, 9)), [])
+        self.assertEqual(cl2.pins, [])                            # once only
+
+    def test_failed_unpin_is_tried_again(self):
+        state = post._load_state()
+        state["_appearance_threads"] = {"frank|2026-11-30": "F1"}
+        post._save_state(state)
+        cl = FakeSlack()
+        cl.pins_remove = mock.Mock(side_effect=RuntimeError("ratelimited"))
+        self.assertEqual(appearance.unpin_old_weeks(cl=cl, today=dt.date(2026, 12, 9)), [])
+        self.assertEqual(appearance.unpin_old_weeks(cl=FakeSlack(), today=dt.date(2026, 12, 9)),
+                         ["frank|2026-11-30"])
+
+
 class DueTests(Base):
     def test_off_for_other_offices_costs_nothing(self):
         with mock.patch.object(appearance, "run") as run:

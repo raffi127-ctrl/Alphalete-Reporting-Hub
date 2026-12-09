@@ -598,6 +598,34 @@ def _header_text(day: dt.date, n: int) -> str:
     return block(day, [None] * n, [])
 
 
+def unpin_old_weeks(cl=None, today: Optional[dt.date] = None) -> List[str]:
+    """Eve 12/9: every office's thread from a past week gets unpinned, even if
+    the office has no warning this week. _thread() only unpinned when it
+    opened the new week's thread, so Frank/Omar/Vincent's WE 12.6 stayed
+    pinned. Each old thread is tried once (state `_appearance_unpinned`)."""
+    today = today or dt.date.today()
+    monday = (today - dt.timedelta(days=today.weekday())).isoformat()
+    state = post._load_state()
+    done = set(state.get("_appearance_unpinned", []))
+    old = {k: ts for k, ts in state.get("_appearance_threads", {}).items()
+           if k.split("|")[-1] < monday and ts not in done}
+    if not old:
+        return []
+    cl = cl or collect._client()
+    out = []
+    for k, ts in old.items():
+        err = post._pin(cl, config.APPEARANCE_CHANNEL, ts, add=False)
+        if err:
+            print(f"  appearance: unpin {k} failed: {err}")
+            continue
+        out.append(k)
+        done.add(ts)
+    state = post._load_state()
+    state["_appearance_unpinned"] = sorted(done)[-200:]
+    post._save_state(state)
+    return out
+
+
 def sweep_ok(cl=None, today: Optional[dt.date] = None) -> List[str]:
     """Eve 12/8: a ✅ (by APPEARANCE_APPROVERS) on one of Lucy's warnings in
     #interviewers-compliance = that interviewer is fine. Lucy deletes the

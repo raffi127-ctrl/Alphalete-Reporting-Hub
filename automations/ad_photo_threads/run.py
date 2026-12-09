@@ -817,6 +817,11 @@ def main(argv=None) -> int:
             print("appearance ok-reaction cleared:", appearance.sweep_ok())
         except Exception as e:                # noqa: BLE001
             print(f"appearance ok-reaction sweep FAILED: {type(e).__name__}: {str(e)[:200]}")
+        # Eve 12/9: last week's threads come off the pins for EVERY office.
+        try:
+            print("appearance unpinned old weeks:", appearance.unpin_old_weeks())
+        except Exception as e:                # noqa: BLE001
+            print(f"appearance unpin FAILED: {type(e).__name__}: {str(e)[:200]}")
         if appearance.reminder_due(dt.datetime.now(ZoneInfo("America/Chicago"))):
             try:
                 cl = collect._client()
