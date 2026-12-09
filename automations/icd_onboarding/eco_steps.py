@@ -1873,42 +1873,77 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
                 # the searches that would have found somebody. A miss goes stale
                 # after ov_misses.COOLDOWN_MIN, so anyone added during the day is
                 # still picked up; until then the budget goes to new names.
-                ask = OVM.fresh(office_key, week_start, missing)
-                skipped = len(missing) - len(ask)
-                log("    asking OwnerVille's own search for the %d that did "
-                    "not match%s"
-                    % (len(missing),
-                       "" if complete else " (the read also fell short)"))
-                if skipped:
-                    log("    skipping %d OwnerVille said it has not got in the "
-                        "last %d min — they are re-asked after that, not ticked"
-                        % (skipped, OVM.COOLDOWN_MIN))
-                t0 = time.monotonic()
-                got = 0
-                for name in ask:
-                    if time.monotonic() - t0 >= budget:
-                        log("    time budget reached; %d not searched this run"
-                            % (len(ask) - got))
-                        break
-                    try:
-                        ov_table.lookup_person(page, name, heads, reps)
-                    except Exception as e:      # noqa: BLE001 — one name, not the run
-                        log("    %s: search failed (%s)" % (name, type(e).__name__))
-                    got += 1
-                paired = _pair_ov(wanted, reps, log=log)
-                still = [n for n in wanted if n not in paired]
+                # AND NOW IT HAS BEEN MEASURED, so a COMPLETE read stops
+                # paying for it. The 12/06 change above ran the search either
+                # way on purpose, to settle whether a search can find somebody
+                # a complete read missed. Three runs since say no:
+                #
+                #   * 11/15 here: 7 searched, none found
+                #   * 12/09 raf AT&T: 15 searched in 492s, none found
+                #   * 12/09 raf Charter: 10 searched in 336s, none found
+                #
+                # 0 of 32. The one measurement that said otherwise
+                # (`ov_table.lookup_person`, 15 of 15) is from 2026-09-21 --
+                # BEFORE read_table started reading the request that fills the
+                # table (2026-11-21). Back then a bulk read served page one
+                # only, so the rows it missed were really there to be found;
+                # now `complete` means we hold every row the table claims, and
+                # the search fires that same server-side request, so it can
+                # only re-confirm an absence. That reconciles the two numbers
+                # instead of picking one.
+                #
+                # WHAT IT COST TO RE-PROVE EVERY PASS: raf's 12/09 run was
+                # 14m36s, 828s of it searching, and the AT&T budget still ran
+                # out with 18 names never asked -- on a step whose clock is 15
+                # minutes. A fell-short read still searches, because there the
+                # missing rows genuinely were not read.
+                if complete:
+                    log("    not searching: the read was COMPLETE, so every row "
+                        "the table claims is already in hand and OwnerVille's "
+                        "search fires the same request -- it can only "
+                        "re-confirm these %d are absent (measured 0 found in 32 "
+                        "searches over three runs). They are reported, not "
+                        "ticked." % len(missing))
+                    OVM.remember(office_key, week_start, missing)
+                else:
+                    ask = OVM.fresh(office_key, week_start, missing)
+                    skipped = len(missing) - len(ask)
+                    log("    asking OwnerVille's own search for the %d that "
+                        "did not match (the read fell short)" % len(missing))
+                    if skipped:
+                        log("    skipping %d OwnerVille said it has not got in "
+                            "the last %d min — they are re-asked after that, "
+                            "not ticked" % (skipped, OVM.COOLDOWN_MIN))
+                    t0 = time.monotonic()
+                    got = 0
+                    for name in ask:
+                        if time.monotonic() - t0 >= budget:
+                            log("    time budget reached; %d not searched this "
+                                "run" % (len(ask) - got))
+                            break
+                        try:
+                            ov_table.lookup_person(page, name, heads, reps)
+                        except Exception as e:  # noqa: BLE001 — one name, not the run
+                            log("    %s: search failed (%s)"
+                                % (name, type(e).__name__))
+                        got += 1
+                    paired = _pair_ov(wanted, reps, log=log)
+                    still = [n for n in wanted if n not in paired]
                 # Remember only the ones we ACTUALLY asked about and did not find;
                 # a name the budget never reached has not been answered, and
                 # recording it would stop it being asked next time either.
-                asked = ask[:got]
-                OVM.remember(office_key, week_start,
-                             [n for n in asked if n not in paired])
-                # And a name that DID turn up stops being treated as absent the
-                # moment it appears, however it appeared.
+                    asked = ask[:got]
+                    OVM.remember(office_key, week_start,
+                                 [n for n in asked if n not in paired])
+                    log("    searched %d in %.0fs — %d still not found in "
+                        "OwnerVille"
+                        % (got, time.monotonic() - t0, len(still)))
+                # A name that DID turn up stops being treated as absent the
+                # moment it appears, however it appeared -- and on the complete
+                # path `paired` is the bulk read's own answer, so this still
+                # clears anybody who came back since the last pass.
                 OVM.forget(office_key, week_start,
                            [n for n in wanted if n in paired])
-                log("    searched %d in %.0fs — %d still not found in OwnerVille"
-                    % (got, time.monotonic() - t0, len(still)))
 
         # ONLY THE PEOPLE THIS PASS WAS ASKED ABOUT, and that is now the
         # SHAPE of the loop rather than a filter inside it. `read_table`

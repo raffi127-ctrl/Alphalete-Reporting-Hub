@@ -629,3 +629,89 @@ def test_the_census_never_changes_what_the_step_answered():
             assert "wrote" not in line, \
                 "the census must not touch the number: %s" % line.strip()
     assert "return wrote" in src
+
+
+# --- the per-name OwnerVille search, now that it has been measured ----------
+
+def _from_ov_src():
+    import inspect
+    from automations.icd_onboarding import eco_steps as _ES
+    return inspect.getsource(_ES.from_ownerville)
+
+
+def _missing_branch(code_only=False):
+    """The body of `if missing:` -- where the search decision is made.
+
+    `code_only` drops comment-only lines first. Both the 12/06 comment and
+    the measurement note under it name `ov_table.lookup_person` in prose, so
+    an ordering assertion that scans the raw source finds the COMMENT and not
+    the call (it failed that way when this was written).
+    """
+    src = _from_ov_src()
+    body = src[src.index("if missing:"):]
+    if code_only:
+        body = "\n".join(ln for ln in body.splitlines()
+                          if not ln.lstrip().startswith("#"))
+    return body
+
+
+def test_a_complete_read_does_not_pay_for_the_per_name_search():
+    """MEASURED, not assumed. The 12/06 change ran the search even on a
+    complete read, on purpose, to settle whether it could find somebody the
+    bulk read missed. Three runs say no -- 11/15: 7 searched none found;
+    12/09 Raf AT&T: 15 in 492s none found; 12/09 Raf Charter: 10 in 336s none
+    found -- 0 of 32. `complete` means we hold every row the table claims and
+    the search fires the same server-side request, so it can only re-confirm
+    an absence.
+
+    What it cost to re-prove hourly: Raf's 12/09 pass was 14m36s with 828s of
+    it searching, and the AT&T budget still ran out with 18 names never
+    asked, on a step whose clock is 15 minutes.
+    """
+    body = _missing_branch(code_only=True)
+    assert "if complete:" in body, \
+        "a complete read must take its own branch rather than search"
+    head = body.index("if complete:")
+    tail = body.index("else:", head)
+    on_complete = body[head:tail]
+    assert "lookup_person" not in on_complete, \
+        "the complete-read branch must not run the per-name search"
+    assert "OVM.remember" in on_complete, \
+        "an absence OwnerVille confirmed still goes in the miss list"
+
+
+def test_a_read_that_fell_short_still_searches():
+    """There the missing rows genuinely were not read, so the search is the
+    only way to see them -- this is the case the 12/06 change was really
+    about, and it keeps its budget and its cooldown."""
+    body = _missing_branch(code_only=True)
+    after = body[body.index("else:", body.index("if complete:")):]
+    for want in ("OVM.fresh", "lookup_person", "budget", "OVM.COOLDOWN_MIN"):
+        assert want in after, "the fell-short path lost %s" % want
+
+
+def test_somebody_who_turned_up_is_forgotten_on_either_path():
+    """`OVM.forget` has to run whether or not we searched: on the complete
+    path `paired` is the bulk read's own answer, so a name that came back
+    since the last pass must stop being treated as absent.
+
+    A FORWARD GUARD, not a regression test -- it passes against the source
+    before the complete/short split too (there was no `else:` to nest it in).
+    It is here to catch the plausible next edit: tucking `forget` inside the
+    fell-short branch, which would strand a returning name in the miss list
+    on every complete read.
+    """
+    body = _missing_branch(code_only=True)
+    forget = body.index("OVM.forget")
+    # it sits outside the else:, at the `if missing:` body's own indent
+    line = body[:forget].rsplit("\n", 1)[-1] + "OVM.forget"
+    assert line.startswith("                OVM.forget"), \
+        "forget must not be nested inside the fell-short branch (indent was %r)" % line
+
+
+def test_the_budget_is_still_only_spent_on_a_short_read():
+    """A guard against the obvious regression: re-adding an unconditional
+    search would put `lookup_person` before the `if complete:` split."""
+    body = _missing_branch(code_only=True)
+    assert body.index("if complete:") < body.index("lookup_person("), \
+        "the search must come after the complete/short decision, never before"
