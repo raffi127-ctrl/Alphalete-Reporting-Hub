@@ -148,5 +148,6 @@ def records(head, rows, names=None) -> List[dict]:
             "_ctype": "Base" if base else "Bonus",
             "_src": SOURCE,
             "_new_internet": base and cat.lower() == "internet",
+            "_acct": _account(g(r, "ExternalID")),
         })
     return out

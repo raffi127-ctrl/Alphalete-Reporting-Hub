@@ -174,11 +174,22 @@ SPECIAL_PCT = {
     "Willie Henderson": 0.70,
     "Chloe Johnson": 0.70,
     "Bas El Hassan": 0.70,          # Maud: "Basil"
-    "Thomas Crenshaw": 0.70,
     "Amjad Malhas": 0.85,
     "Algemar Kennel": 0.70,         # Maud 11/24: commission too, if he has sales
     "Jay Turnage": 0.70,            # Maud 12/3: always 70% (Credico: "James")
 }
+#: A fixed % that beats every other rule (LinkedIn, special deals, levels) —
+#: Maud 2026-12-09: Lance and Thomas C 35%, no 70% special deal any more.
+SET_PCT = {"Lance Brogdon": 0.35, "Thomas Crenshaw": 0.35}
+#: Final Pay never below this — Extra Bonus tops it up every week
+#: (Maud 2026-12-09: MJ bonus to $1,000 whenever he's under it).
+MIN_PAY = {"Amjad Malhas": 1000.0}
+#: Spectrum lines sold under Raf's own code belong to the rep named on the
+#: sales board's "Spectrum Sales" form (matched by account number, else
+#: customer name) — Maud 2026-12-09, every week; unmatched ones are flagged.
+RAF_CODE_NAMES = ("Rafael Hidalgo",)
+SPECTRUM_FORM_TAB = "Spectrum Sales"
+RAF_MOVED_NOTE = "Raf's code — Spectrum Sales form: "
 #: Special deals for a set number of paychecks: rep -> (%, last DD Sunday it
 #: applies to). Maud 2026-12-02: Mason Odonnell 70% for his first 2 paychecks
 #: (WE 11.29 + WE 12.6). Maud 2026-12-03: Pranish 70% for WE 11.29 + WE 12.6.
@@ -283,6 +294,9 @@ SOURCE_HEADER = "AT&T / Spectrum"
 APPS_HEADER = "App Last Week"         # Maud 2026-12-03
 #: blank rows between TOTAL and the level % table
 REF_GAP = 2
+#: "% Bonus" (Maud 2026-12-09): type a % for one week; Extra Bonus pays the
+#: difference between that % and the rep's own % (which stays as is).
+PCT_BONUS = "% Bonus"
 SUNDAY_HEADER = "Sunday Owner's Pay"   # Maud 2026-12-08 (was "Sunday Internet Revenue")
 #: payout headers renamed since — old sheets are read by either name
 #: ("Level / Note" was "Level / Rule" before 12/3)
@@ -290,7 +304,7 @@ PAYOUT_OLD_HEADERS = {"Level / Note": "Level / Rule", SUNDAY_HEADER: "Sunday Int
 PAYOUT_HEADERS = ["Rep Name", SOURCE_HEADER, "Team", "Commission %", "Revenue Brought In", "Total Payout",
                   APPS_HEADER, "Level / Note", "Lost Leadership Pay", SUNDAY_HEADER,
                   "Commission", "Guarantee", "Base Pay", "Gas Bonus",
-                  "Customer Bonus", "Training Bonus", "Extra Bonus",
+                  "Customer Bonus", "Training Bonus", PCT_BONUS, "Extra Bonus",
                   "Final Pay", "Bonus", "NPA", "Clawback"]
 #: AT&T / Spectrum (B): where the rep's DD lines came from — Tableau = AT&T,
 #: Credico = Spectrum, both = "AT&T + Spectrum" (Maud 2026-12-03).
@@ -306,7 +320,7 @@ PAYOUT_HEADERS = ["Rep Name", SOURCE_HEADER, "Team", "Commission %", "Revenue Br
 PC = {h: i + 1 for i, h in enumerate(PAYOUT_HEADERS)}          # header -> 1-based
 PL = {h: get_column_letter(i) for h, i in PC.items()}          # header -> letter
 AUTO_COL, AUTO_HEADER = len(PAYOUT_HEADERS) + 1, "auto (don't edit)"
-INPUT_COLS = (PC["Commission %"], PC["Training Bonus"], PC["Extra Bonus"])
+INPUT_COLS = (PC["Commission %"], PC["Training Bonus"], PC[PCT_BONUS], PC["Extra Bonus"])
 FINAL_COL = PC["Final Pay"]
 FINAL_FILL = PatternFill("solid", fgColor="E7E6E6")
 #: Rep tab: label, payout-tab column, number format. Rows 1..len, sales below.
@@ -392,6 +406,8 @@ def top_spec(rep, show, cb, extras):
     rows = [("Rep", rep, "")]
     for label, col, _fmt in REP_DETAILS:
         idx = f"INDEX({look}${col}:${col},MATCH($B$1,{look}$A:$A,0))"
+        if label == "Extra Bonus" and show.get("xb_label"):
+            label = show["xb_label"]            # "Extra Bonus (40% this week)"
         if col == PL["Training Bonus"]:
             rows += [(cl, ca, "") for cl, ca in cb]
         # rows that share a payout column are switched on by label
@@ -414,6 +430,17 @@ def top_spec(rep, show, cb, extras):
     for typ in ("NPA", "Clawback"):
         rows += [_extra_row(e) for e in extras if e[0] == typ]
     return rows
+
+
+def _xb_label(v):
+    """'Extra Bonus (40% this week)' when a % Bonus is typed, else ''."""
+    try:
+        f = float(str(v).strip().rstrip("%")) / (100 if "%" in str(v) else 1)
+    except (TypeError, ValueError):
+        return ""
+    if f > 1:
+        f /= 100
+    return f"Extra Bonus ({f:.0%} this week)" if f > 0 else ""
 
 
 def _extra_type(label):
@@ -943,6 +970,9 @@ def _rule_for(rep, board):
         return 0.0, "set", "Base pay + bonus (no commission)", "", None
     if key in board.held and key not in board.guarantee:
         return None, KIND_HELD, NOTE_HELD, "", None
+    fixed = {_name_key(n): p for n, p in SET_PCT.items()}
+    if key in fixed:
+        return fixed[key], "set", f"Set {fixed[key]:.0%}", "", None
     until = {_name_key(n): v for n, v in SPECIAL_PCT_UNTIL.items()}
     dds = getattr(board, "dd_sunday", None)
     if key in until and dds and dds <= until[key][1]:
@@ -1430,6 +1460,39 @@ def is_sunday_internet(rec):
                                              or NEW_INTERNET.match(str(rec["Product"]).strip())))
 
 
+def read_spectrum_form():
+    """[(account, customer, rep)] from the sales board's "Spectrum Sales" form tab."""
+    from automations.terminated_reps import board as BD
+    v = BD.open_by_key(BD.SHEET_ID).worksheet(SPECTRUM_FORM_TAB).get_values()
+    h = [str(x).lower() for x in v[0]]
+    c_rep = next(i for i, x in enumerate(h) if "should this sale go to" in x)
+    c_cust = next(i for i, x in enumerate(h) if x.startswith("customer"))
+    c_acct = next(i for i, x in enumerate(h) if x.startswith("account"))
+    out = []
+    for r in v[1:]:
+        r = r + [""] * len(h)
+        if r[c_rep].strip():
+            out.append((re.sub(r"\D", "", r[c_acct]), r[c_cust].strip(), " ".join(r[c_rep].split())))
+    return out
+
+
+def raf_owner(rec, form):
+    """The rep the Spectrum Sales form gives a line sold under Raf's code:
+    same account number first, else same last name + first initial."""
+    acct = re.sub(r"\D", "", str(rec.get("_acct") or ""))
+    if acct:
+        hits = {rep.lower(): rep for a, _c, rep in form if a == acct}
+        if len(hits) == 1:
+            return hits.popitem()[1]
+    cust = str(rec.get("Customer Name") or "").lower().split()
+    if len(cust) >= 2:
+        hits = {rep.lower(): rep for _a, c, rep in form
+                if c.lower().split()[-1:] == cust[-1:] and c.lower()[:1] == cust[0][:1]}
+        if len(hits) == 1:
+            return hits.popitem()[1]
+    return None
+
+
 def is_internet(rec):
     """A new-internet line (same test as the Sunday rule)."""
     return bool(rec.get("_new_internet") or NEW_INTERNET.match(str(rec["Product"]).strip()))
@@ -1598,6 +1661,25 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                       f"{T.C.TAB_TRANSFERS!r}")
         except Exception as e:                          # noqa: BLE001
             print(f"!! could not read ATT Sales Transfers ({type(e).__name__}: {e})")
+    raf = {_name_key(n) for n in RAF_CODE_NAMES}
+    raf_lines = [d for d in edited if _name_key(d["Rep Full Name"]) in raf]
+    if raf_lines:
+        from automations.commission_sheet.names import match_person
+        known = sorted({re.sub(r"\s*\([^)]*\)", "", n).strip() for n in board.names.values()}
+                       | {d["Rep Full Name"] for d in edited if d["Rep Full Name"] not in extra_labels}
+                       - set(RAF_CODE_NAMES))
+        form = read_spectrum_form() if use_board else []
+        for d in raf_lines:
+            who = raf_owner(d, form)
+            to = match_person(who, known)[0] if who else None
+            if to:
+                d[NOTE_COL] = _add_note(d[NOTE_COL], RAF_MOVED_NOTE + who)
+                d["Rep Full Name"] = to
+                print(f"   Raf's code: {d['Customer Name']} {d['Product']} -> {to}")
+            else:
+                print(f"!! Raf's code: {d['Customer Name']} {d['Product']} "
+                      f"${d['Total $ to ICD']:,.2f} — not on the Spectrum Sales form"
+                      + (f" ({who!r} not a rep)" if who else "") + " — ASK MAUD")
     # AFTER the transfers: a sale on ATT Sales Transfers goes where the form
     # says; only the rest follow SALES_BELONG_TO (Maud 2026-12-09)
     belong = {_name_key(a): b for a, b in SALES_BELONG_TO.items()}
@@ -1796,6 +1878,11 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                 for r, t in tags)
             wr.cell(i, PC["Commission"], f'=IF({pb}="","",({rv}-N({sg})-{ns_rev})*{pb}'
                     f'+N({sg})*MAX({pb},{SUNDAY_INTERNET_PCT}){top})').number_format = MONEY
+            # % Bonus typed -> Extra Bonus = the difference (Maud 2026-12-09)
+            bp = L_[PCT_BONUS]
+            wr.cell(i, PC["Extra Bonus"],
+                    f'=IF(OR(N({bp})=0,{pb}=""),"",ROUND(MAX(0,({rv}-N({sg})-{ns_rev})*(N({bp})-{pb}))'
+                    f'+N({sg})*MAX(0,N({bp})-MAX({pb},{SUNDAY_INTERNET_PCT})),2))')
         cb = cust_bonus.get(key, []) if bonus_ok else []
         if cust_bonus.get(key) and not bonus_ok and pay:
             print(f"   {name}: orange — customer bonus not paid "
@@ -1813,7 +1900,12 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             wr.cell(i, PC[typ], f"=-ABS({sf})" if typ == "Clawback" else f"={sf}"
                     ).number_format = MONEY
         wr.cell(i, PC["Training Bonus"]).number_format = MONEY   # typed in, $
-        wr.cell(i, PC["Extra Bonus"]).number_format = MONEY      # typed in
+        wr.cell(i, PC[PCT_BONUS]).number_format = "0%"          # typed in
+        wr.cell(i, PC["Extra Bonus"]).number_format = MONEY      # typed in / % Bonus
+        mp = {_name_key(k): v for k, v in MIN_PAY.items()}.get(key)
+        if mp:                                   # bonus to $X, every week
+            wr.cell(i, PC["Extra Bonus"],
+                    f'=IF(N({L_["Total Payout"]})>={mp:g},"",{mp:g}-N({L_["Total Payout"]}))')
         # Final Pay leaves NPA / Clawback out (Maud 2026-11-24)
         tpc, xb = L_["Total Payout"], L_["Extra Bonus"]
         wr.cell(i, PC["Final Pay"], f'=IF(AND({tpc}="",N({xb})=0),"",'
@@ -1863,7 +1955,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             c.border, c.alignment = BORDER, CENTER
     wr.auto_filter.ref = f"A1:{get_column_letter(AUTO_COL)}{n}"   # auto too: a sort must move it
     wr.freeze_panes = "B2"            # rep names (and the header) stay in view
-    widths(wr, [28, 16, 18, 14, 20, 14, 10, 40, 22, 22, 14, 14, 14, 14, 16, 16, 14, 14, 14, 12, 12])
+    widths(wr, [28, 16, 18, 14, 20, 14, 10, 40, 22, 22, 14, 14, 14, 14, 16, 16, 10, 14, 14, 14, 12, 12])
 
     # --- Extra: NPA / Clawback / Extra Bonus, typed in by hand ---------------
     from openpyxl.worksheet.datavalidation import DataValidation
@@ -2080,7 +2172,7 @@ def copy_manual_entries(old_id, new_id):
         if b_typed and not blocked:
             data.append({"range": f"{PL['Commission %']}{i}", "values": [[b]]})
             report.append(f"{r[0]}: typed % {b}")
-        for label in ("Training Bonus", "Extra Bonus"):
+        for label in ("Training Bonus", PCT_BONUS, "Extra Bonus"):
             col = PL[label]
             v = cells.get(label)
             if v not in (None, "") and not str(v).startswith("="):   # typed, not formula
@@ -2593,9 +2685,11 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
                 # Final Pay shown when something sits around it (Maud 11/24)
                 # Final Pay = Total Payout + Extra Bonus: only shown when
                 # it's different (Maud 2026-12-03)
-                PL["Final Pay"]: _nz(v["Extra Bonus"])}
+                PL["Final Pay"]: _nz(v["Extra Bonus"]),
+                "xb_label": _xb_label(v.get(PCT_BONUS))}
         cb = [(a, b) for a, b, _c in cur[1:top]
               if str(a).strip() and str(a) not in STD_LABELS
+              and not str(a).startswith("Extra Bonus (")
               and not _extra_type(a) and not str(a).startswith("=")]
         want = top_spec(rep, show, cb, extras.get(rep, []))
         if not force and len(want) == top and all(
