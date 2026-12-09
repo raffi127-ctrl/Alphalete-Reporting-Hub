@@ -96,9 +96,16 @@ def test_the_keeper_guard_says_what_it_does():
     assert "NOT REMOVING ANYONE" not in src
 
 
-def test_one_night_release_only_that_owner_date_and_size():
+def test_one_night_release_only_that_owner_date_and_size(monkeypatch):
+    monkeypatch.setattr(rules, "BRAKE_RELEASED_ONCE",
+                        {"Hasan Salame": {"date": "2026-12-08", "max": 25}})
     d = dt.date(2026, 12, 8)
     assert rules.brake_released_once("Hasan Salame", d, 19)
     assert not rules.brake_released_once("Hasan Salame", d, 60)          # bad read still holds
     assert not rules.brake_released_once("Hasan Salame", d + dt.timedelta(days=1), 19)
     assert not rules.brake_released_once("Omar Mohamad", d, 19)
+
+
+def test_no_release_left_behind():
+    # Each entry is for one night. Once it has run, take it out.
+    assert rules.BRAKE_RELEASED_ONCE == {}

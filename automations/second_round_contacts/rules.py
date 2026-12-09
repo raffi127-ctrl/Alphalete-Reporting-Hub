@@ -202,7 +202,7 @@ BRAKE_MIN = 10
 # is still at most `max` -- a bad read tonight would be far bigger, and still
 # holds. Delete the entry once it has run.
 BRAKE_RELEASED_ONCE = {
-    "Hasan Salame": {"date": "2026-12-08", "max": 25},
+    # "Hasan Salame": {"date": "2026-12-08", "max": 25},  -- ran 12/8, removed 12/9
 }
 
 
