@@ -39,11 +39,15 @@ ALIASES = {"mj": "Amjad Malhas", "amjad malhas": "Amjad Malhas",
            "basil": "Basil Elhassan", "algemar": "Algemar Kennel",
            "justin carlos avila": "Justin Avila", "david mcavoy": "David McCavoy"}
 NOT_LEADER = ("entry", "in training")
-#: rep -> tab when the board has no trainer for them (Maud 2026-11-24)
-PLACE = {"ximena lazcano lopez": "Algemar-Alphaletes PNL 2026"}
+#: rep -> tab, or (tab, team), when the board has no trainer for them
+#: (Maud 2026-11-24; 2026-12-09: Kevin Mendoza on the Mindset team -> Bas)
+PLACE = {"ximena lazcano lopez": "Algemar-Alphaletes PNL 2026",
+         "kevin mendoza": ("Bas-Alphaletes PNL 2026", "Mindset Engine")}
 #: trainer -> tab, for trainers who aren't on a PNL tab themselves (Maud 2026-11-25:
 #: Jay Turnage and the reps he trains go on OG)
-TRAINER_TAB = {"jay turnage": "OG-Alphaletes PNL 2026"}
+#: Maud 2026-12-09: Andrew Sanborn's team goes on Bas
+TRAINER_TAB = {"jay turnage": "OG-Alphaletes PNL 2026",
+               "andrew sanborn": "Bas-Alphaletes PNL 2026"}
 SUMMARY_TAB, EXTRA_ON_DD = "RAF PNL 2026 (NEW)", "extra on dd"
 OFF = "all week — not paid"
 MIN_EXTRA = 3                       # keep at least this many EXTRA rows per tab
@@ -179,8 +183,9 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
             forced = PLACE.get(P._name_key(name)) or (
                 TRAINER_TAB.get(P._name_key(info[0])) if info and not home else None)
             if forced:
+                forced, f_team = forced if isinstance(forced, tuple) else (forced, "")
                 ft = next(t for t in tabs if t.title == forced)
-                team = (info[1] if info else "") or _main_team(ft)
+                team = f_team or (info[1] if info else "") or _main_team(ft)
                 info = (info[0] if info else "(set by hand)", team, info[2] if info else "")
                 home = (ft, None)
             if not home:
