@@ -1,7 +1,7 @@
 {
   "confirmed_count": 58,
   "needs_review_count": 0,
-  "skip_count": 39,
+  "skip_count": 40,
   "confirmed": [
     {
       "sheet_tab": "Raf Hidalgo",
@@ -334,14 +334,6 @@
       "auto_onboarded": true
     },
     {
-      "sheet_tab": "Andrew Burton",
-      "office_id": "22041",
-      "as_owner": "Andre Burton Jr",
-      "as_company": "Kaizen Solutions, Inc.",
-      "confidence": 1.0,
-      "auto_onboarded": true
-    },
-    {
       "sheet_tab": "Mercy Ohiokhai",
       "office_id": "23888",
       "as_owner": "Mercy Ohiokhai",
@@ -627,6 +619,13 @@
       "office_id": "23882",
       "reason": "oficina cerrada \u2014 0 ventas WE 10/11, 10/18 y la semana en curso (\u00faltima WE 10/4: 12 NI / 32 All Units), y el Office Access de ownerville a la 23882 desapareci\u00f3 el 2026-10-23. Tab borrada (backup output/focus_report_deleted_tabs_2026-10-23) (Eve, 2026-10-23)",
       "retired": "2026-10-23"
+    },
+    {
+      "sheet_tab": "Andrew Burton",
+      "office_id": "22041",
+      "as_owner": "Andre Burton Jr",
+      "reason": "oficina cerrada (Eve, 2026-12-09: 'andre burton cerro, apagalo for good'); ownerville ya no la encuentra desde 12/02. Tab borrada (backup output/focus_report_deleted_tabs_2026-12-09)",
+      "retired": "2026-12-09"
     }
   ],
   "sales_only": [
