@@ -22313,6 +22313,45 @@
    "_onboarded": true,
    "_note": "Office metrics for hasan. wired by hand 2026-11-27 (Megan: 'Hasan Salame is enrolling in Eco- let's do the dry run'). Ascend Elite Marketing, Inc., OwnerVille/AppStream 24337 (office-mapping.json; he also recruits under Raf's funnel office 24279), AT&T Fiber, promoted out of Haytham Nagi's office. Waco TX, Central (captainship_night_knocks/zones.py). Eleven fiber boards like natalia on Lucy 4. No Slack channel yet: held on Megan's DM until his ECO sign-up names it. Sheet 'Hasan Salame - Lucy Metrics' 1x-hQ3-ksKIpECJzGOQqlWZzDZFXnwNeb18YxMknLsU0 (Master Metrics Templates copy, writer alphaletereporting@). Scheduler OFF until the dry run is read. NOT Hasani Lynch (key `hasani`, Covenant)."
   },
+  "dana_metrics": {
+   "order": 36.998,
+   "machine": "Lucy 4",
+   "on_scheduler": false,
+   "display_name": "Dana's Daily Metrics (channel from ECO sign-up)",
+   "source_type": "tableau",
+   "data_sources": [
+    "tableau:order_log"
+   ],
+   "command": [
+    "automations.office_metrics.runner"
+   ],
+   "base_args": [
+    "--office",
+    "dana",
+    "--live"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "priority": "P1",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 60,
+   "verify": {
+    "type": "manifest",
+    "report_id": "dana_metrics"
+   },
+   "_onboarded": true,
+   "_note": "Office metrics for dana. wired by hand 2026-12-09 (Megan: 'dana iverson is enrolling in eco today - let's do her dry run and get the DM sent'). NDS captain since 12/8; Tableau NDS owner 'DANA IVERSON[third coast events inc (tx)]'; her recruiting office is the one AppStream lists as 19085 Thrive Management, Inc. under 'David Robinson' (Eve 2026-12-02). Five NDS boards like george-delgado / aiden. NOT in our OwnerVille Office Access list under either name on 12/9 (harvest_zones on Lucy 1), so ov_account is blank and the city is unknown: timezone is a Texas/Central PLACEHOLDER until her ECO sign-up names it; weather not wired. Sheet 'Dana Iverson - Lucy Metrics' 1sit_YWU_Z1Zk8vGY-rKLjPozPjm7kTp05YuX8ROS7s8 copied from the Master Metrics Templates (editor alphaletereporting@). Channel held on Megan's DM until her ECO sign-up names the channel. Scheduler OFF until the dry run is read."
+  },
   "juan_metrics": {
    "order": 30.16,
    "machine": "Lucy 4",

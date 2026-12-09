@@ -95,6 +95,7 @@ When you confirm a new ID, add it here in the same commit.
 | Ellen Dent | 1st Round office thread (Fathom tag) | U0AV7DPC5B8 | Slack name "ellen" (elldeemusic@gmail.com). Confirmed by Eve 2026-12-02 |
 | Mercy Ohiokhai | 1st Round office thread (Fathom tag) | U0BTU765Q30 | not found by name search. Confirmed by Eve 2026-12-02 |
 | Dana Iverson | 1st Round office thread (Fathom tag) | U0C04K0KQ91 | owner of the office ZOOMS INFO calls "David Robinson". Confirmed by Eve 2026-12-02 |
+| Dana Iverson (Third Coast Events account) | Lucy ECO enrollment DM + alerts | U0B6LPRS5CZ | danaiverson@thirdcoastevents.com, display name "Danaiverson Third Coast Events", Central. THE ONE TO DM for Lucy ECO (Megan showed this profile 2026-12-09). U0C04K0KQ91 (danamiverson@gmail.com) is her other account |
 
 ## Recruiting audit channels — one per AppStream account number
 

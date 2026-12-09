@@ -746,5 +746,23 @@
       "vzftr"
     ],
     "notes": "wired by hand 2026-11-27 (his Lucy ECO enrollment); all 9 trackers like natalia; channel_ids filled once his ECO sign-up names the channel."
+  },
+  {
+    "key": "dana",
+    "label": "Dana's Local Office",
+    "owner": "Dana Iverson",
+    "channel_ids": [],
+    "trackers": [
+      "att_country",
+      "att_country_internet_only",
+      "nds",
+      "b2b_att_country",
+      "b2b_att_country_cru",
+      "b2b_d2d_consolidated",
+      "b2b_box",
+      "quantum_fiber",
+      "vzftr"
+    ],
+    "notes": "wired by hand 2026-12-09 (her Lucy ECO enrollment); all 9 trackers like george-delgado; channel_ids filled once her ECO sign-up names the channel."
   }
 ]

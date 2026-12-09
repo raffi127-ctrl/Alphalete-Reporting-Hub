@@ -458,6 +458,7 @@ OFFICE_TIMEZONES: dict = {
     "emiliano": "America/Los_Angeles",         # Vincere Marketing (ATT Fiber, 22001), Gold River / Sacramento CA (captainship zones.py) -- PACIFIC
     "natalia": "America/Los_Angeles",          # Zora Industries (ATT Fiber, 23431), San Leandro CA (captainship zones.py) -- PACIFIC (OwnerVille address, harvested)
     "hasan":   "America/Chicago",              # Ascend Elite Marketing (ATT Fiber, 24337), Waco TX (captainship zones.py) -- CENTRAL. Not hasani (Covenant).
+    "dana":    "America/Chicago",              # Third Coast Events (NDS), Texas per Tableau "(tx)" -- CENTRAL (her Slack profile: America/Chicago, 2026-12-09; city unknown -- not in our OwnerVille access list)
     "zaid":   "America/New_York",              # Zaid Arabiyat / Aces Acquisitions (NDS, Khalil's captainship): Boston MA + southern NH by order-log zips (02124, 03103, 03060, 01841) and his Slack clock -- EASTERN
     "juan":   "America/Chicago",               # Juan Lucio / Lucio Marketing (NDS), Corpus Christi TX (order-log zips 784xx; OV address McAllen) -- CENTRAL
     "sahil":   "America/New_York",             # M Coast, Raleigh NC -- Eastern
