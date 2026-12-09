@@ -86,6 +86,17 @@ Aptel requests live separately (`resources/aptel/`).
    matters: Lucy fills the ARS star rating from AppStream, so these stay
    blank. Camila emailed AppStream about it 12/4 (Megan asked in the thread).
 
+7. **Rescheduling clears the old "No" on Show Up** (2026-12-09)
+   Raf's ask (his Loom). When an applicant is rescheduled, their row on
+   the new day still shows the old **No** in Show Up, and sometimes an old
+   Follow Up Status like "Reschedule Requested". At a glance you can't
+   tell if the person is rescheduled, cancelled, or still needs a new
+   time. The ask: rescheduling someone clears the No, so the new
+   appointment starts blank.
+   Mock-up: click "Reschedule 2nd" in
+   `output/appstream-2nd-round-columns/mockup.html` (also the last step
+   of `how-it-pops-up.gif`).
+
 ## For Blue Ink (not ApplicantStream)
 
 **The I-9's date-of-birth field keeps the current year.** Measured
