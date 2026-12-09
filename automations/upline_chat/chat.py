@@ -933,7 +933,13 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
     from automations.upline_chat import ax
     pend = pending_chats()
     if only:
-        pend = [c for c in pend if c["name"].strip().lower() == only.strip().lower()]
+        # One word is enough (the queue splits arguments on spaces): every
+        # word of `only` has to be in the board name.
+        words = only.lower().split()
+        pend = [c for c in pend if all(w in c["name"].lower() for w in words)]
+        if len(pend) > 1:
+            log("--only %r matches %d people -- doing none" % (only, len(pend)))
+            return {}
     left_to_do = {c["name"]: c for c in pend}
     done: Dict[str, Dict] = {}
     log("Unfinished upline chats this week: %d" % len(pend))
