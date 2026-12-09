@@ -55,6 +55,27 @@ class Stall(unittest.TestCase):
         m = SA.check(NOW, OFF[:1], {}, H(due=False, lock_min=45), {})
         self.assertEqual(len(m), 1)
 
+    def test_a_run_in_progress_is_not_pushing_again(self):
+        # Raf 12/9 10:00: alerted at 9:3x, then a run started (not due, lock
+        # 4 min) and the all-clear went to his group with 29/0/2 sent -- the
+        # same numbers as 7:34. No walk had finished; nothing had recovered.
+        st = {}
+        stats = {("raf", "24065"): {"last": NOW - dt.timedelta(minutes=70),
+                                    "sent": 2, "end": 0, "walled": False}}
+        m = SA.check(NOW, OFF[:1], stats, H(last_result="login"), st)
+        self.assertEqual(len(m), 1)
+        later = NOW + dt.timedelta(minutes=20)
+        self.assertEqual(SA.check(later, OFF[:1], stats,
+                                  H(due=False, lock_min=4, last_result="login"),
+                                  st), [])
+        self.assertTrue(st["24065"]["alerted"])
+        # a walk that finishes is the recovery
+        stats[("raf", "24065")] = {"last": later, "sent": 5, "end": 0,
+                                   "walled": False}
+        m = SA.check(later + dt.timedelta(minutes=2), OFF[:1], stats, H(), st)
+        self.assertEqual(len(m), 1)
+        self.assertIn("pushing again", m[0][1])
+
 
 class GoesToTheOfficeGroup(unittest.TestCase):
     def test_raf_stall_goes_to_rafs_group_dm(self):

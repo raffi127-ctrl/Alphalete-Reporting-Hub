@@ -130,8 +130,8 @@ def check(now: dt.datetime, offices: List[Tuple[str, str, str]],
             continue
         last = s and s.get("last")
         lock = h.get("lock_min") or 0
-        if (not last or (now - last) > dt.timedelta(minutes=STALE_MIN)) and (
-                h.get("due") or lock >= STUCK_LOCK_MIN):
+        stale = not last or (now - last) > dt.timedelta(minutes=STALE_MIN)
+        if stale and (h.get("due") or lock >= STUCK_LOCK_MIN):
             why = ("no push run has finished today" if not last else
                    "no push run has finished in %d min"
                    % ((now - last).total_seconds() // 60))
@@ -148,6 +148,12 @@ def check(now: dt.datetime, offices: List[Tuple[str, str, str]],
             out.append((key, ":rotating_light: *%s* -- apps aren't going out: %s."
                         % (label, why)))
             st["alerted"] = True
+        elif not why and st.get("alerted") and stale:
+            # A RUN IN PROGRESS IS NOT A RECOVERY (Raf 12/9 10:00): mid-run the
+            # push is not "due" and its lock is young, so nothing above calls
+            # it stuck -- but no walk has finished either. The all-clear waits
+            # for a walk that actually finished inside the hour.
+            pass
         elif not why and st.get("alerted"):
             out.append((key, ":white_check_mark: *%s* -- pushing again (%d sent today)."
                         % (label, s["sent"] if s else 0)))
