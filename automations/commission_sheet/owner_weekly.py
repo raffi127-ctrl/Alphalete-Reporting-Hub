@@ -70,6 +70,39 @@ class NoDD(Exception):
     pass
 
 
+#: owner -> why their run came back short this pass, when it returned False
+#: without raising (Tableau not published, PNL stopped). Read by main().
+_WHY = {}
+
+TABLEAU_LATE = "Tableau hasn't published last week's DD yet"
+
+#: Lucy 4's Sheets identity — what a folder needs to be shared with.
+SHEETS_ACCOUNT = "alphaletereporting" + "@gmail.com"
+
+
+def explain(err) -> str:
+    """One plain-English reason (with the fix) for an owner that failed.
+
+    2026-12-09: 15 of 31 owners failed and #claudecorrections only said
+    "Owner Commission Sheets failed"; the why (an empty PermissionError, a
+    Drive 403/404) was in a log on Lucy 4. Megan: put the detail in the alert."""
+    if isinstance(err, str):
+        return err
+    msg = str(err)
+    if isinstance(err, PermissionError) or "PermissionError" in type(err).__name__:
+        return ("Lucy 4 can't open the owner's Drive folder — share the folder with "
+                f"{SHEETS_ACCOUNT} (Editor)")
+    if "insufficientParentPermissions" in msg:
+        return "Raf's Drive account can't save into the owner's folder — give it Editor on the folder"
+    if "notFound" in msg or "File not found" in msg:
+        return "the Drive folder saved for this owner doesn't exist anymore — which folder is theirs?"
+    if "Notify people" in msg or "no Google account" in msg:
+        return "couldn't share the sheet: one of the owner's emails isn't a Google account"
+    if isinstance(err, O.NeedsMaud):
+        return f"needs Maud: {msg[:160]}"
+    return f"{type(err).__name__}: {msg[:160]}"
+
+
 def _no_dd(owner, sunday, remember=False):
     import json
     st = json.loads(NO_DD_STATE.read_text()) if NO_DD_STATE.exists() else {}
@@ -139,6 +172,7 @@ def build(owner):
     if got != sunday:
         _log(f"   STOPPED: Tableau's newest DD for {owner} is WE {got}, not WE {sunday} "
              "— not published yet; Wednesday's sync will try again")
+        _WHY[owner] = TABLEAU_LATE + " — the next run tries again"
         return False
     O.run(owner, dd, ol, upload=True)
     return True
@@ -158,12 +192,14 @@ def sync(owner, email=False):
             return False
         sid = this_weeks_sheet(owner, sunday)
         if not sid:
+            _WHY[owner] = "the sheet was built but isn't in the owner's Commission Sheets folder"
             return False
     ok = True
     try:
         O.sync(owner, sid, write=True, log=_log)
     except O.NeedsMaud as e:                 # e.g. no All in One: still email the sheet
         _log(f"   PNL STOPPED — ask Maud: {e}")
+        _WHY[owner] = f"sheet emailed, but the PNL didn't update — needs Maud: {str(e)[:160]}"
         ok = False
     if email and O.OWNERS.get(owner, {}).get("email", True):   # Wednesday, once a week
         from automations.commission_sheet import owner_email
@@ -182,21 +218,68 @@ def main(argv=None):
     if not todo:
         _log("no scheduled owners (owner_pct.OWNERS[...]['scheduled'])")
         return 0
-    bad = []
+    bad, why = [], {}
     for o in todo:
         try:
             ok = build(o) if a.mode == "build" else sync(o, email=a.email)
             ok = bool(ok)                            # "no_dd" = skipped, not a failure
+            if not ok:
+                why[o] = explain(_WHY.get(o, "stopped without saying why — see the log"))
         except O.NeedsMaud as e:
             _log(f"   STOPPED — ask Maud: {e}")
-            ok = False
+            ok, why[o] = False, explain(e)
         except Exception as e:                       # noqa: BLE001 — next owner still runs
             _log(f"   !! {o}: {type(e).__name__}: {e}")
-            ok = False
+            ok, why[o] = False, explain(e)
         if not ok:
             bad.append(o)
     _log(f"done — {len(todo) - len(bad)}/{len(todo)} ok" + (f"; check: {bad}" if bad else ""))
+    _report(a.mode, len(todo), why)
     return 1 if bad else 0
+
+
+def alert_lines(mode, total, why):
+    """(title, body) for #claudecorrections: owners grouped by reason."""
+    groups = {}
+    for owner, reason in why.items():
+        groups.setdefault(reason, []).append(owner)
+    title = (f":x: *Owner Commission Sheets ({mode})* — {len(why)} of {total} "
+             "owner(s) didn't get their sheet/email")
+    body = [f"• *{reason}*\n    {', '.join(owners)}"
+            for reason, owners in sorted(groups.items(), key=lambda g: -len(g[1]))]
+    if all(r.startswith(TABLEAU_LATE) for r in why.values()):
+        body.append("_Nothing to do — the next run tries again on its own._")
+    else:
+        body.append("_*Needs a person:* the next run retries, but it fails again "
+                    "until the fix above is done._")
+    return title, body
+
+
+def _report(mode, total, why):
+    """Say WHAT failed, owner by owner, in the channel and on the Hub card.
+    Best-effort: an alert never sinks the run."""
+    try:
+        from automations.day_orchestrator import hub_publish
+        hub_publish.write_failure_reason(
+            "owner_comm_sheets",
+            (f"{len(why)} of {total} owners failed: " + "; ".join(
+                sorted({r for r in why.values()}))) if why else "")
+    except Exception:                                # noqa: BLE001
+        pass
+    if not why:
+        return
+    try:
+        from automations.day_orchestrator import notify
+        title, body = alert_lines(mode, total, why)
+        # Red circle ("Needs one of you") unless every owner is only waiting on
+        # Tableau: a missing share or a wrong folder is never fixed by the next
+        # run, and the 12/9 thread said "Lucy has this, she re-runs it" (Eve).
+        human = any(not r.startswith(TABLEAU_LATE) for r in why.values())
+        notify.post_alert(title, body, tag="owner_comm_sheets",
+                          incident="failure-owner_comm_sheets",
+                          label="Owner Commission Sheets", needs_human=human)
+    except Exception as e:                           # noqa: BLE001
+        _log(f"   (corrections alert skipped: {e})")
 
 
 if __name__ == "__main__":
