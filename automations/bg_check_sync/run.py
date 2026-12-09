@@ -85,12 +85,9 @@ def _dated_tabs_in_window(sh, start: dt.date, end: dt.date):
         if not title.startswith(f"{ROLLING_TAB} "):
             continue
         all_dated.append(title)
-        stamp = title[len(ROLLING_TAB):].strip().replace(".", "/")
-        for year in (start.year, end.year):
-            d = match.parse_header_date(f"{stamp}/{year}")
-            if d and start <= d <= end:
-                matched.append(title)
-                break
+        d = _tab_date(title[len(ROLLING_TAB):], start)
+        if d and start <= d <= end:
+            matched.append(title)
     return matched, all_dated
 
 
@@ -108,13 +105,24 @@ def _future_week_mondays(sh, this_monday: dt.date, rolling_vals) -> list:
         title = ws.title.strip()
         if not title.startswith(f"{ROLLING_TAB} "):
             continue
-        stamp = title[len(ROLLING_TAB):].strip().replace(".", "/")
-        for year in (this_monday.year, this_monday.year + 1):
-            d = match.parse_header_date(f"{stamp}/{year}")
-            if d and _monday_of(d) >= this_monday:
-                mondays.add(_monday_of(d))
-                break
+        d = _tab_date(title[len(ROLLING_TAB):], this_monday)
+        if d and _monday_of(d) >= this_monday:
+            mondays.add(_monday_of(d))
     return sorted(mondays)
+
+
+def _tab_date(stamp: str, near: dt.date):
+    """'11.30' -> the date with whichever year lands CLOSEST to `near`.
+
+    Tab names carry no year. This used to try this year, then next year, and
+    take the first that wasn't in the past -- so last week's 'D2D OBCL 11.30'
+    became 11/30/2027 and the sync ran a whole phantom week a year out
+    (2026-12-09). Nearest year keeps a past tab in the past and still rolls
+    '1.4' into next year when it is December."""
+    stamp = stamp.strip().replace(".", "/")
+    found = [d for y in (near.year - 1, near.year, near.year + 1)
+             if (d := match.parse_header_date(f"{stamp}/{y}"))]
+    return min(found, key=lambda d: abs((d - near).days), default=None)
 
 
 def build_roster(sh, monday: dt.date, rolling_vals=None):
