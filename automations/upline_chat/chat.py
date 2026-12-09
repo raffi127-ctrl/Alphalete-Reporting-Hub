@@ -335,7 +335,9 @@ def _run(script: str, args: List[str], timeout: int = 45) -> str:
             "click Allow there once." % timeout)
     if proc.returncode != 0:
         err = (proc.stderr or "osascript failed").strip()
-        if ("assistive access" in err or "-1719" in err or "-25211" in err
+        # NOT a bare -1719: that is also "Invalid index" (window 1 missing),
+        # which stopped the 12/9 catch-up as a fake permission block.
+        if ("assistive access" in err or "-25211" in err
                 or "not allowed to send keystrokes" in err):
             raise NoAccessibility(
                 "this Mac won't let Lucy click in Messages -- the python that "
@@ -593,6 +595,33 @@ end run
 '''
 
 
+_REOPEN = r'''
+on run argv
+  tell application "Messages"
+    reopen
+    activate
+  end tell
+  return "ok"
+end run
+'''
+
+
+def _ensure_window():
+    """Messages' main window, reopened if it was closed (seen 12/9: window 1
+    gone mid-run). Returns (app element, window element)."""
+    from automations.upline_chat import ax
+    a = ax.app(ax.messages_pid())
+    win = ax.front_window(a)
+    if win is None:
+        _run(_REOPEN, [])
+        time.sleep(2)
+        a = ax.app(ax.messages_pid())
+        win = ax.front_window(a)
+    if win is None:
+        raise UIError("Messages has no window, even after reopening it")
+    return a, win
+
+
 def _details_open() -> None:
     items = _run(_MENU_ITEMS, ["Conversation"]).splitlines()
     if "Show Details" in items:
@@ -762,7 +791,9 @@ on run argv
   delay 0.3
   tell application "System Events" to tell process "Messages"
     set frontmost to true
-    perform action "AXRaise" of window 1
+    try
+      perform action "AXRaise" of window 1
+    end try
     click at {(item 1 of argv) as integer, (item 2 of argv) as integer}
   end tell
   return "ok"
@@ -986,8 +1017,8 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
     log("Unfinished upline chats this week: %d" % len(pend))
     if not pend:
         return done
+    a, _ = _ensure_window()
     _details_open()
-    a = ax.app(ax.messages_pid())
     log("  start: %s" % _select_first_row())
     time.sleep(1.5)
     steps = 0
@@ -998,7 +1029,8 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
         idx, last, same = 0, None, 0
         while left_to_do and steps < max_steps:
             steps += 1
-            els = ax.walk(ax.front_window(a))
+            a, win = _ensure_window()
+            els = ax.walk(win)
             sig = _signature(els)
             same = same + 1 if sig == last else 0
             last = sig
@@ -1026,20 +1058,29 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
             if not click:
                 res["note"] = "found at chat %d (rehearsal -- nothing clicked)" % idx
             else:
-                if not res["renamed"]:
-                    why = rename_open_chat(c["chat_id"], c["chat_name"])
-                    res["renamed"] = not why
-                    res["note"] = why
-                if res["renamed"] and leave:
-                    why = leave_open_chat()
-                    res["left"] = not why
-                    res["note"] = why
+                try:
+                    if not res["renamed"]:
+                        why = rename_open_chat(c["chat_id"], c["chat_name"])
+                        res["renamed"] = not why
+                        res["note"] = why
+                    if res["renamed"] and leave:
+                        why = leave_open_chat()
+                        res["left"] = not why
+                        res["note"] = why
+                except NoAccessibility:
+                    raise
+                except Exception as exc:  # noqa: BLE001 -- next chat still runs
+                    res["note"] = "stopped on this chat: %s" % str(exc)[:160]
+                    _escape()
+                    _ensure_window()
             log("  %-28s %s%s%s" % (name[:28], "named" if res["renamed"] else "NOT named",
                                     ", left" if res["left"] else "",
                                     (" -- " + res["note"]) if res["note"] else ""))
             done[name] = res
             del left_to_do[name]
             if click:
+                a, _ = _ensure_window()
+                _details_open()
                 _to_top(a, ax)
                 _steps(idx + 1)
             else:
