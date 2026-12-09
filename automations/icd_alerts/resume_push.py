@@ -481,6 +481,7 @@ def _heartbeat(log=print, now: Optional[dt.datetime] = None) -> bool:
         "due": None, "last_start": st.get("last_start"),
         "last_end": st.get("last_end"), "last_result": st.get("last_result"),
         "last_live": st.get("last_live"), "wall_streak": st.get("wall_streak"),
+        "wall_streaks": st.get("wall_streaks"),
         "sent_today": (st.get("sent_by_day") or {}).get(now.date().isoformat()),
         # Offices done for today (30 min before their last slot), so the stall
         # alert does not call a finished day stuck (Raf 23965, 11/30 ~4pm).
@@ -1604,9 +1605,9 @@ def _walk(page, live: bool, record: dict) -> dict:
     # nothing for anyone to tick. From the run that sends the DM on, a walled
     # read keeps its tab and puts it in front IN LUCY'S CHROME when the walk
     # ends; it never pulls Chrome over what the person is doing.
+    # THIS OFFICE'S COUNT, not the computer's (Raf 12/9): see office_walls.
     try:
-        OAT.KEEP_WALL_TAB = (int(_state().get("wall_streak") or 0)
-                             >= WALL_RUNS - 1)
+        OAT.KEEP_WALL_TAB = (office_wall_streak(seen) >= WALL_RUNS - 1)
     except Exception:  # noqa: BLE001
         OAT.KEEP_WALL_TAB = False
     # A REQUESTED TEST RUN SKIPS THE WALK (Megan 2026-11-27: "why can't it be
@@ -1719,11 +1720,35 @@ def restart_due(streak: int, chrome_up_min: Optional[int] = None) -> bool:
     return streak > 0 and streak % RESTART_AFTER_WALLS == 0
 
 
-def _note_wall(walled: bool) -> None:
+# COUNTED PER OFFICE (Raf's MacBook, 12/9; Megan: "yes, fix it"). One
+# computer, three offices, one count: 24065 hit Indeed's check at 12:14, 12:41
+# and 1:21 with 8 people stuck, but 11280 read clean in between, and every
+# clean 11280 run put the count back to 0 -- so 24065 never reached two in a
+# row, its box was never left up and nobody was asked to tick it. Megan was AT
+# the laptop and found nothing to tick. Each office now keeps its own count for
+# the kept tab, the DM and the "good to go"; `wall_streak` stays the computer's
+# runs-in-a-row, which is what the stale-Chrome restart is about.
+def office_walls(st: dict) -> dict:
+    w = st.get("wall_streaks")
+    return dict(w) if isinstance(w, dict) else {}
+
+
+def office_wall_streak(office) -> int:
+    try:
+        return int(office_walls(_state()).get(str(office or "").strip()) or 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _note_wall(walled: bool, office=None) -> None:
     st = _state()
-    before = int(st.get("wall_streak") or 0)
+    st["wall_streak"] = (int(st.get("wall_streak") or 0) + 1) if walled else 0
+    walls = office_walls(st)
+    key = str(office or "").strip()
+    before = int(walls.get(key) or 0)
     streak = before + 1 if walled else 0
-    st["wall_streak"] = streak
+    walls[key] = streak
+    st["wall_streaks"] = walls
     _save_state(st)
     if not walled and before >= WALL_RUNS:
         # CLEARED AFTER AN ALERT WENT OUT: the proof the poster needs for its
@@ -2204,7 +2229,7 @@ def push(live: bool, scheduled: bool = False,
                              "computer is showing another office: fix the "
                              "login, or the number in PUSH_OFFICES.")
                 return 1
-            _note_wall(bool(out.get("walled")))
+            _note_wall(bool(out.get("walled")), out.get("office"))
             if out.get("walled"):
                 result = "walled"
                 if restart_due(int(_state().get("wall_streak") or 0),

@@ -789,5 +789,58 @@ class TheWalkDiagKnowsWhereItIs(unittest.TestCase):
         self.assertTrue(OAT._hub_sheets_here())    # this repo has it
 
 
+class EachOfficeKeepsItsOwnIndeedCount(IndeedsCheckReachesThePeopleWhoCanTickIt):
+    """Raf's MacBook, 12/9: 24065 was blocked three runs running, but a clean
+    11280 run in between reset the one shared count, so 24065's box was never
+    left up and nobody was asked to tick it."""
+
+    def test_another_offices_clean_run_does_not_reset_this_one(self):
+        RP._note_wall(True, "24065")
+        RP._note_wall(False, "11280")
+        RP._note_wall(True, "24065")
+        self.assertEqual(self.filed, [("signin-indeed", "carlos")])
+        self.assertEqual(RP.office_wall_streak("24065"), 2)
+        self.assertEqual(RP.office_wall_streak("11280"), 0)
+
+    def test_the_box_is_left_up_for_the_office_that_is_blocked(self):
+        RP._note_wall(True, "24065")
+        RP._note_wall(False, "11280")
+        self.assertGreaterEqual(RP.office_wall_streak("24065"), RP.WALL_RUNS - 1)
+        self.assertLess(RP.office_wall_streak("11280"), RP.WALL_RUNS - 1)
+
+    def test_the_walk_reads_its_own_offices_count(self):
+        import inspect
+        src = inspect.getsource(RP._walk)
+        self.assertIn("office_wall_streak(seen)", src)
+        self.assertNotIn('get("wall_streak")', src)
+
+    def test_good_to_go_only_when_the_blocked_office_clears(self):
+        for _ in range(RP.WALL_RUNS):
+            RP._note_wall(True, "24065")
+        RP._note_wall(False, "11280")
+        self.assertNotIn(("probe-indeed-clear", "carlos"), self.filed)
+        RP._note_wall(False, "24065")
+        self.assertIn(("probe-indeed-clear", "carlos"), self.filed)
+
+    def test_the_computers_count_is_still_runs_in_a_row(self):
+        # What the stale-Chrome restart counts: unchanged.
+        RP._note_wall(True, "24065")
+        RP._note_wall(False, "11280")
+        self.assertEqual(self.state["wall_streak"], 0)
+        RP._note_wall(True, "24065")
+        RP._note_wall(True, "11280")
+        self.assertEqual(self.state["wall_streak"], 2)
+
+    def test_a_count_saved_before_this_change_still_reads(self):
+        self.state["wall_streak"] = 3          # old state, no per-office counts
+        self.assertEqual(RP.office_wall_streak("24065"), 0)
+        RP._note_wall(True, "24065")
+        self.assertEqual(RP.office_wall_streak("24065"), 1)
+
+    def test_the_health_row_carries_each_offices_count(self):
+        self.assertIn('"wall_streaks": st.get("wall_streaks")',
+                      pathlib.Path(RP.__file__).read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
