@@ -166,6 +166,8 @@ EXCLUDE: Dict[str, tuple] = {
     # 2026-11-25 (Jairo, por mail): "can we remove Isaac Amish". Oficina
     # AppStream 21190 ya en `skip` (Raf 11/23: "assume shutting down").
     "Jairo":  ("Isaac Amissah",),                        # 2026-11-25
+    # 2026-12-09 (Eve): Kyle Campas cerro su oficina (23230).
+    "Dana":   ("Kyle Campas",),                          # 2026-12-09
 }
 
 

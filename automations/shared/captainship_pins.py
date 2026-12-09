@@ -155,6 +155,9 @@ NOT_ON_TEAM: Dict[str, tuple] = {
     "Blake": ("Alex Roberts",),
     # 2026-11-25 (Jairo, por mail): Isaac Amissah sale de su capitania.
     "Jairo": ("Isaac Amissah",),
+    # 2026-12-09 (Eve): Kyle Campas cerro su oficina (23230) — sale de la
+    # capitania de Dana. Tableau lo sigue filando en "Dana's Team".
+    "Dana": ("Kyle Campas",),
 }
 
 

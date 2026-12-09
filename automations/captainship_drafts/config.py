@@ -1043,13 +1043,15 @@ RECIPIENTS["dana"] = [
     # the NDS leaders every NDS list carries. Kyle Campas = Dana (Eve
     # 2026-12-09: "deja a kyle en dana"). Same list as the live Contacts group
     # "Dana's Captainship".
+    # OUT 2026-12-09 (Eve): Kyle Campas (campas.kyle@gmail.com) cerro su
+    # oficina — sale de la capitania de Dana. Fuera tambien del grupo vivo
+    # (distro_remove) y pinneado en shared/captainship_pins bajo "Dana".
     "danamiverson@gmail.com",                 # Dana Iverson
     "davidrobinson.businessmgmt@gmail.com",   # David Robinson
     "mckinleyharris333@gmail.com",            # Mckinley Harris
     "orlando24work@gmail.com",                # Orlando Cantu
     "lewisjayden289@gmail.com",               # Jayden Lewis
     "mcelwee.steve95@gmail.com",              # Steve McElwee
-    "campas.kyle@gmail.com",                  # Kyle Campas
     "dylanjtwaddle@gmail.com",
     "maudmiller4@gmail.com",
     "eve@alphaletemarketing.com",

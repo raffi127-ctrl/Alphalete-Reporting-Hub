@@ -155,10 +155,15 @@ def history(grid, captain: str):
     vals: Dict = {}
     days = set()
     owner_order: List[str] = []
+    from automations.shared import captainship_pins as _pins
     for r in grid[1:]:
         if len(r) < 4 or r[1] != captain:
             continue
         day, owner, rep = r[0], r[2], r[3]
+        # Pinned out of this captainship (captainship_pins.NOT_ON_TEAM): his
+        # old log rows must not keep a block for him on the tab / in the mail.
+        if owner != CAPTAINSHIP and _pins.is_pinned(captain, owner):
+            continue
         days.add(day)
         if owner != CAPTAINSHIP and owner not in owner_order:
             owner_order.append(owner)

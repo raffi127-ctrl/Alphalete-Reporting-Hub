@@ -213,6 +213,11 @@ def fill(args) -> int:
         for slug, short, _full, team in caps:
             data = pull.download_team(page, team,
                                       OUT_DIR / f"{slug}_{day.isoformat()}.csv")
+            # Owners pinned out of this captainship (captainship_pins) — Tableau
+            # still files them under the team (Kyle Campas / Dana, 2026-12-09).
+            from automations.shared import captainship_pins as _pins
+            data["owners"] = _pins.drop_reps(data["owners"], short,
+                                             logfn=print, where=short)
             n_reps = sum(1 for o in data["owners"].values()
                          for v in o["reps"].values() if any(v.values()))
             print(f"  {short}: {len(data['owners'])} owner(s), {n_reps} rep(s) "

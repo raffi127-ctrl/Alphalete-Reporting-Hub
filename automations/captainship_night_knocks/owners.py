@@ -120,7 +120,7 @@ OWNER_EMAILS: Dict[str, str] = {
     "George Delgado":      "georgedelgadod2d@gmail.com",
     "Karrington Moody":    "coastalcreativeconcepts@yahoo.com",
     "Lj Brown":            "lajaviusbrown@yahoo.com",     # Contacts: "Lajavius Brown"
-    "Kyle Campas":         "campas.kyle@gmail.com",
+    # Kyle Campas OUT 2026-12-09: cerro su oficina.
     "Noah Dubale":         "dubalenoah@gmail.com",
     # IN 2026-11-25 (Nicholas Weldon, mail "EOD summary for OOF"): Justin runs
     # OOF in Louisville, KY. Address = his Slack profile (Alphalete workspace).

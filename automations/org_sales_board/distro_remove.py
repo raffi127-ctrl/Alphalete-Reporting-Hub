@@ -273,6 +273,12 @@ REMOVALS: dict = {
     # Luis (B2B - All Units, cero en WE 09.13 y WE 09.06). Su direccion sale
     # tambien de config.RECIPIENTS["luis"] — seed_groups reconstruye el grupo
     # desde ahi. Este grupo NO es compartido con el mail del Org Sales Board.
+    # 2026-12-09 (Eve): Kyle Campas cerro su oficina — sale de la capitania de
+    # Dana. Fuera tambien de config.RECIPIENTS["dana"] y pinneado en
+    # shared/captainship_pins bajo "Dana".
+    "Dana's Captainship": [
+        ("Kyle Campas", "campas.kyle@gmail.com"),
+    ],
     "Luis' Captainship": [
         ("Max Powell", "maxpowell145@gmail.com"),
         # 2026-11-03 (Eve), regla de dos semanas: Roberto Rodriguez (B2B - All
