@@ -104,7 +104,7 @@ ICD_TIMEZONES: Dict[str, str] = {
     "Kobe Cireus":      "America/Chicago",               # Austin, TX
     "Tony Chavez":      "America/Los_Angeles",           # San Diego, CA
     # sahil
-    "Andre Burton":     "America/New_York",              # Charlotte, NC
+    # Andre Burton (Charlotte, NC) OUT 2026-12-09: office 22041 closed (Eve).
     # Brian Tran (Cleveland, OH) OUT 2026-10-29: office 23082 closed (Raf).
     "Marcellus Butler": "America/New_York",              # Raleigh, NC
     "Sahil Multani":    "America/New_York",              # Raleigh, NC

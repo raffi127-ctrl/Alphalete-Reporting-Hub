@@ -280,6 +280,13 @@ class RetriesOutliveTheGrace(unittest.TestCase):
             now, rosters, grace=S.RETRY_GRACE_MIN)], ["Eastern"])
 
 
+class ClosedOffices(unittest.TestCase):
+    def test_a_closed_office_leaves_the_roster_even_if_the_board_lists_it(self):
+        from automations.captainship_night_knocks import run as R
+        self.assertEqual(R._drop_closed({"sahil": ["Andre  Burton", "Sahil Multani"]}),
+                         {"sahil": ["Sahil Multani"]})
+
+
 class ImmediateAlert(unittest.TestCase):
     """Eve 2026-09-14: a wave's problem is mailed when the wave finishes, not
     at 00:45 — and the 00:45 notice does not repeat it."""

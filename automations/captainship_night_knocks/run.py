@@ -176,6 +176,18 @@ def _roster_cache(night: dt.date) -> Path:
     return OUT_DIR / ("roster_%s.json" % night.isoformat())
 
 
+# Offices that CLOSED but may still sit on a captainship block of the Org Sales
+# Board. Without this they would show up every night under "No timezone, so
+# left out" — true, but noise. Eve 2026-12-09: "andre burton cerro, apagalo
+# for good".
+CLOSED_OFFICES = frozenset({"andre burton"})
+
+
+def _drop_closed(rosters: Dict[str, List[str]]) -> Dict[str, List[str]]:
+    return {k: [i for i in v if " ".join(i.lower().split()) not in CLOSED_OFFICES]
+            for k, v in rosters.items()}
+
+
 def rosters_for(captain_keys: Sequence[str], *, night: Optional[dt.date] = None,
                 logfn=print) -> Dict[str, List[str]]:
     """{captain_key: [ICD, …]} off the Org Sales Board — the Sheet is truth.
@@ -199,7 +211,7 @@ def rosters_for(captain_keys: Sequence[str], *, night: Optional[dt.date] = None,
         import json
         cached = json.loads(cache.read_text(encoding="utf-8"))
         if all(k in cached for k in captain_keys):
-            return _with_solo(cached)
+            return _drop_closed(_with_solo(cached))
     except Exception:  # noqa: BLE001 — first tick of the night
         cached = {}
 
@@ -223,7 +235,7 @@ def rosters_for(captain_keys: Sequence[str], *, night: Optional[dt.date] = None,
                              encoding="utf-8")
         except Exception:  # noqa: BLE001 — a cache that won't write is not a failure
             pass
-    return _with_solo(out)
+    return _drop_closed(_with_solo(out))
 
 
 def any_zone_in_window(now_utc: dt.datetime,
