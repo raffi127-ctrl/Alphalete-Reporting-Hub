@@ -231,6 +231,26 @@
    "timeout_minutes": 5,
    "verify": null
   },
+  "share_owner_comm_folders": {
+   "on_scheduler": false,
+   "machine": "Lucy 4",
+   "display_name": "Owner Commission Sheets: share owner folders with Lucy 4's Sheets account",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.commission_sheet.share_owner_folders"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 10,
+   "_off_scheduler_note": "ADDED 2026-12-09 (Eve OK). One-off fix: 12 owner folders weren't shared with Lucy 4's Sheets account, so owner_comm_sheets uploaded their sheet but couldn't open it. Must run on Lucy 4 (the Drive token lives there). Dry by default: `lucy rerun share_owner_comm_folders --owners \"A,B\"`; add --apply to share."
+  },
   "owner_comm_sheets": {
    "on_scheduler": false,
    "machine": "Lucy 4",
