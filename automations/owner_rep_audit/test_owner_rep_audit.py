@@ -79,6 +79,20 @@ class Posts(unittest.TestCase):
         self.assertIn("> 2. Bo Diaz", text)
         self.assertIn("no Slack account found", text)
 
+    def test_close_goes_to_evelyn_by_dm_not_the_thread(self):
+        class O:
+            def __init__(s): s.dms, s.posts = [], []
+            def dm(s, uid, text, label): s.dms.append(uid); return ("D1", "9")
+            def channel(s, text, thread_ts=None): s.posts.append(text)
+        st = {"thread_ts": "T1", "offices": {"1": {
+            "owner": "Kash Rai", "office": "1", "status": "sent",
+            "reps": [{"name": "Ann Lee"}]}}}
+        o = O()
+        run.close(st, o)
+        self.assertEqual((o.dms, o.posts), ([C.EVELYN], []))
+        self.assertEqual(st["pending_dm"], ["D1", "9"])
+        self.assertTrue(st["closed"])
+
     def test_day4_heads_up_for_evelyn(self):
         text = M.heads_up_for_evelyn([
             {"owner": "Kash Rai", "office": "22177", "slack_id": "U1",
@@ -279,8 +293,8 @@ class OldUpdates(unittest.TestCase):
                 {"ts": "4", "user": "L", "text": "Update: 2 more owners answered"},
                 {"ts": "5", "user": "L", "text": f"<@{C.EVELYN}> - updates on 12/9 ❌"},
                 {"ts": "6", "user": "X", "text": f"<@{C.EVELYN}> - updates on 12/9 ✅"}]
-        self.assertEqual(run.old_update_replies(msgs, "L", {"T", "S"}),
-                         ["1", "4", "5"])
+        self.assertEqual(run.extra_replies(msgs, "L", {"T", "S"}),
+                         ["1", "3", "4", "5"])
 
 
 class ProtectedStaff(unittest.TestCase):

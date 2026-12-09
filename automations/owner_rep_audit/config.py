@@ -21,7 +21,7 @@ THE FLOW (Rafael 2026-09-19, design Eve 2026-10-01, cadence + escalation Eve
              (Eve 2026-10-12: "me mandes un aviso a mí para poder escribirle
              personalmente").
   day 8      CLOSE: the month's summary in #l10-alphalete, and the lists still
-             pending are posted in the same thread TAGGING EVELYN, so she can
+             pending go to EVELYN BY DM (not the thread, Eve 12/9), so she can
              chase those owners in person (Eve 10/2: "que vuelva a mí cuando
              ellos no respondan"). Monthly, not every Sunday (Eve 10/2).
 
