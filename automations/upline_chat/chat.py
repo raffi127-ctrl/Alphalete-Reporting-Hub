@@ -131,7 +131,10 @@ on run argv
     -- in (entire contents ...)` came back with 399 rows and every label
     -- blank on Lucy 1). The first rows keep the error text, so a blank dump
     -- says WHY instead of just being blank.
-    set els to entire contents of window 1
+    -- EVERY window, not just window 1: on Lucy 1 (2026-12-09) Show Details
+    -- left window 1 unchanged, so the details panel lives in its own window.
+    repeat with w from 1 to (count of windows)
+    set els to entire contents of window w
     repeat with i from 1 to (count of els)
       set e to item i of els
       set r to ""
@@ -152,7 +155,8 @@ on run argv
       try
         set v to (value of e) as text
       end try
-      set out to out & i & tab & r & tab & n & tab & d & tab & v & linefeed
+      set out to out & w & tab & i & tab & r & tab & n & tab & d & tab & v & linefeed
+    end repeat
     end repeat
     return out
   end tell
@@ -161,13 +165,14 @@ end run
 
 _ACT = r'''
 on run argv
-  set i to (item 1 of argv) as integer
-  set how to item 2 of argv
+  set w to (item 1 of argv) as integer
+  set i to (item 2 of argv) as integer
+  set how to item 3 of argv
   set txt to ""
-  if (count of argv) > 2 then set txt to item 3 of argv
+  if (count of argv) > 3 then set txt to item 4 of argv
   tell application "System Events" to tell process "Messages"
     set frontmost to true
-    set e to item i of (entire contents of window 1)
+    set e to item i of (entire contents of window w)
     if how is "press" then
       perform action "AXPress" of e
     else if how is "click" then
@@ -238,15 +243,16 @@ def _run(script: str, args: List[str], timeout: int = 45) -> str:
 
 
 def dump() -> List[Dict]:
-    """Every element of Messages' front window: [{i, role, name, desc, value}]."""
+    """Every element of every Messages window:
+    [{w, i, role, name, desc, value}] -- (w, i) is what _act clicks."""
     out = []
-    for line in _run(_DUMP, [], timeout=90).splitlines():
-        parts = (line.split("\t") + [""] * 5)[:5]
-        if not parts[0].strip().isdigit():
+    for line in _run(_DUMP, [], timeout=120).splitlines():
+        parts = (line.split("\t") + [""] * 6)[:6]
+        if not (parts[0].strip().isdigit() and parts[1].strip().isdigit()):
             continue
-        vals = ["" if p == "missing value" else p for p in parts[1:]]
-        out.append({"i": int(parts[0]), "role": vals[0], "name": vals[1],
-                    "desc": vals[2], "value": vals[3]})
+        vals = ["" if p == "missing value" else p for p in parts[2:]]
+        out.append({"w": int(parts[0]), "i": int(parts[1]), "role": vals[0],
+                    "name": vals[1], "desc": vals[2], "value": vals[3]})
     return out
 
 
@@ -266,7 +272,7 @@ def _find(els: List[Dict], labels, roles=("AXButton", "AXMenuItem", "AXCell",
 
 
 def _act(e: Dict, how: str, text: str = "") -> None:
-    _run(_ACT, [str(e["i"]), how] + ([text] if text else []))
+    _run(_ACT, [str(e.get("w", 1)), str(e["i"]), how] + ([text] if text else []))
     time.sleep(UI_PAUSE)
 
 
@@ -295,7 +301,8 @@ def write_dump(els: List[Dict], tag: str) -> Path:
     DUMP_DIR.mkdir(parents=True, exist_ok=True)
     path = DUMP_DIR / "ui_{}_{}.tsv".format(
         tag, dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
-    path.write_text("\n".join("{i}\t{role}\t{name}\t{desc}\t{value}".format(**e)
+    path.write_text("\n".join("{w}\t{i}\t{role}\t{name}\t{desc}\t{value}".format(
+                                  **dict({"w": 1}, **e))
                               for e in els), encoding="utf-8")
     return path
 
