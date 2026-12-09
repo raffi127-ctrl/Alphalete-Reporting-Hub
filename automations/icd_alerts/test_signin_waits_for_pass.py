@@ -207,5 +207,45 @@ class ThePushSignIn(unittest.TestCase):
         self.assertIn('"last_skip": st.get("last_skip")', src)
 
 
+class AChromeThatCannotPassIsRestarted(unittest.TestCase):
+    """Raf 12/9: the push's Chrome never passed the check, two tries a run,
+    while the board's Chrome on the same computer read ApplicantStream."""
+
+    def setUp(self):
+        from automations.icd_alerts import resume_push as RP
+        self.RP = RP
+        self.stuck = {"how": "failed",
+                      "tries": ["check never passed", "check never passed"]}
+
+    def test_every_try_unpassed_on_an_old_chrome_restarts(self):
+        self.assertTrue(self.RP.check_restart_due(self.stuck, 1300))
+
+    def test_a_fresh_chrome_is_left_alone(self):
+        self.assertFalse(self.RP.check_restart_due(self.stuck, 20))
+        self.assertFalse(self.RP.check_restart_due(self.stuck, None))
+
+    def test_any_other_failure_is_not_this(self):
+        RP = self.RP
+        self.assertFalse(RP.check_restart_due(
+            {"how": "failed", "tries": ["check never passed", "TimeoutError"]}, 1300))
+        self.assertFalse(RP.check_restart_due({"how": "failed", "tries": ["sent"]}, 1300))
+        self.assertFalse(RP.check_restart_due({"how": "failed", "tries": []}, 1300))
+        self.assertFalse(RP.check_restart_due({"how": "in", "tries": ["sent"]}, 1300))
+        self.assertFalse(RP.check_restart_due(None, 1300))
+
+    def test_the_floor_is_an_hour_not_the_indeed_day(self):
+        self.assertEqual(self.RP.CHECK_RESTART_MIN_AGE_MIN, 60)
+        self.assertGreater(self.RP.RESTART_MIN_AGE_MIN,
+                           self.RP.CHECK_RESTART_MIN_AGE_MIN)
+
+    def test_the_push_quits_it_after_the_run_waiting_for_the_board(self):
+        src = pathlib.Path(self.RP.__file__).read_text()
+        body = src[src.index("        if restart_for_check:"):]
+        body = body[:body.index("        if guard:")]
+        self.assertIn("_quit_lucy_chrome()", body)        # not force=True
+        self.assertNotIn("force=True", body)
+        self.assertIn('["restarted"]', body)
+
+
 if __name__ == "__main__":
     unittest.main()

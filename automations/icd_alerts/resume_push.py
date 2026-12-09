@@ -1688,6 +1688,30 @@ RESTART_AFTER_WALLS = 4
 # this was for, so only one up this long is restarted.
 RESTART_MIN_AGE_MIN = 24 * 60
 
+# APPSTREAM'S CHECK NEVER PASSING IS A DIFFERENT STALL (Raf 12/9, Megan: "yes
+# build it"). From ~7:40 every sign-in in Raf's push Chrome sat on the
+# security box -- two tries a run, 2.5 min each, never a pass -- while the
+# board's Chrome on the SAME computer read ApplicantStream fine. So it is that
+# browser, not the machine: quit it after such a run and the next run starts
+# a fresh one. Nothing is lost by it -- a push that cannot sign in reads no
+# Indeed page, so there is no person's Indeed tick to throw away. An hour's
+# floor so a fresh Chrome that also cannot pass is not restarted every run.
+CHECK_RESTART_MIN_AGE_MIN = 60
+
+
+def check_restart_due(signin: Optional[dict],
+                      chrome_up_min: Optional[int]) -> bool:
+    """Quit this Chrome after the run? Only when EVERY try of the sign-in
+    just recorded ended with the security check unpassed, and the Chrome has
+    been up at least CHECK_RESTART_MIN_AGE_MIN."""
+    if not signin or signin.get("how") != "failed":
+        return False
+    tries = signin.get("tries") or []
+    if not tries or any(t != "check never passed" for t in tries):
+        return False
+    return chrome_up_min is not None and \
+        chrome_up_min >= CHECK_RESTART_MIN_AGE_MIN
+
 
 def restart_due(streak: int, chrome_up_min: Optional[int] = None) -> bool:
     if chrome_up_min is None or chrome_up_min < RESTART_MIN_AGE_MIN:
@@ -2120,6 +2144,7 @@ def push(live: bool, scheduled: bool = False,
     _save_state(st)
     result, out, guard = "ok", {}, None
     restart_chrome = False
+    restart_for_check = False
     # HELD FOR THE WHOLE WALK, and given back in the `finally` below -- so the
     # board pass defers instead of having its tab closed mid-read.
     _took_chrome = _take_chrome_lock()
@@ -2138,6 +2163,11 @@ def push(live: bool, scheduled: bool = False,
                 _report_once(result, "AppStream sign-in failed on the office "
                                      "machine; resumes are not being pushed",
                              LAST_SIGNIN_PAGE)
+                try:
+                    restart_for_check = check_restart_due(
+                        _state().get("last_signin"), _chrome_up_min())
+                except Exception:  # noqa: BLE001
+                    restart_for_check = False
                 return 1
             # IN THE BACKGROUND FOR THE WHOLE WALK (Megan 2026-10-21: "we
             # want it running in the background"), not only the moments
@@ -2221,6 +2251,17 @@ def push(live: bool, scheduled: bool = False,
             _log("Indeed blocked %d runs in a row -- quit Lucy's Chrome (%d "
                  "process(es)) so the next run starts fresh"
                  % (int(_state().get("wall_streak") or 0), n))
+        if restart_for_check:
+            n = _quit_lucy_chrome()
+            _log("AppStream's security check never passed in this Chrome -- "
+                 "quit it (%d process(es)) so the next run starts fresh" % n)
+            try:
+                st = _state()
+                if isinstance(st.get("last_signin"), dict):
+                    st["last_signin"]["restarted"] = n
+                    _save_state(st)
+            except Exception:  # noqa: BLE001
+                pass
         if guard:
             guard.stop()
             if guard.hidden:
