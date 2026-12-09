@@ -231,3 +231,92 @@ def probe_lines() -> List[str]:
     time.sleep(1.5)
     report("F")
     return lines
+
+
+# --------------------------------------------------------------------------
+# Finding things in a walk
+# --------------------------------------------------------------------------
+
+def find(els: List[Dict], role: str = "", ident: str = "", label: str = "",
+         exact: bool = False) -> List[Dict]:
+    """Elements matching every given filter. `label` is matched against
+    title + description (case-insensitive; contains, or equal if exact)."""
+    out = []
+    lab = label.lower()
+    for d in els:
+        if role and d["role"] != role:
+            continue
+        if ident and ident not in d["id"]:
+            continue
+        if lab:
+            texts = [d["title"].strip().lower(), d["desc"].strip().lower()]
+            if exact and lab not in texts:
+                continue
+            if not exact and not any(lab in t for t in texts):
+                continue
+        out.append(d)
+    return out
+
+
+def front_window(a):
+    wins = children(a, "AXWindows")
+    return wins[0] if wins else None
+
+
+def _row(tag: str, d: Dict) -> str:
+    return "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s" % (
+        tag, d.get("depth", 0), d["role"], d["sub"], d["title"], d["desc"],
+        d["value"].replace("\n", " "), d["id"])
+
+
+def _labelled(els: List[Dict]) -> List[Dict]:
+    return [d for d in els if (d["title"] or d["desc"] or d["value"] or d["id"])
+            or d["role"] not in ("AXGroup", "AXImage", "")]
+
+
+def probe2_lines(search_for: str = "") -> List[str]:
+    """READ-ONLY (opens and closes things, types only into the sidebar
+    search box, then clears it):
+      G  press the details panel's "Edit" button and read what it opens
+      H  type `search_for` (a new start's number) into the sidebar search and
+         read the result rows
+    """
+    import time
+    lines = ["G\ttrusted\t%s" % trusted()]
+    pid = messages_pid()
+    if not pid:
+        return lines + ["G\tERR\tMessages isn't running"]
+    a = app(pid)
+    win = front_window(a)
+    before = walk(win)
+    edit = find(before, label="edit", exact=True)
+    lines.append("G\tedit buttons\t%d" % len(edit))
+    if edit:
+        lines.append("G\tpress\t%d" % press(edit[0]["el"]))
+        time.sleep(1.5)
+        after = walk(front_window(a))
+        old = {(d["role"], d["title"], d["desc"], d["id"]) for d in before}
+        for d in _labelled(after):
+            if (d["role"], d["title"], d["desc"], d["id"]) not in old:
+                lines.append(_row("G+", d))
+        for m in children(a):
+            if text_attr(m, "AXRole") in ("AXMenu", "AXWindow", "AXSheet"):
+                for d in _labelled(walk(m, cap=300)):
+                    lines.append(_row("Gapp", d))
+        lines.append("G\tTEXT FIELDS AFTER EDIT")
+        for d in find(after, role="AXTextField"):
+            lines.append(_row("Gtf", d))
+    if search_for:
+        els = walk(front_window(a))
+        box = find(els, role="AXTextField", label="search")
+        lines.append("H\tsearch boxes\t%d" % len(box))
+        if box:
+            lines.append("H\tset\t%d" % set_text(box[0]["el"], search_for))
+            time.sleep(3)
+            res = walk(front_window(a))
+            for d in _labelled(res):
+                if d["role"] in ("AXStaticText", "AXButton", "AXCell", "AXRow",
+                                 "AXGenericElement") and d["depth"] <= 9:
+                    lines.append(_row("H", d))
+            set_text(box[0]["el"], "")
+    return lines

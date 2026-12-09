@@ -496,113 +496,48 @@ def name_and_leave(chat_id: str, preview: str, new_start_phone: str,
     return res
 
 
-def probe(tag: str = "probe") -> Path:
-    """READ-ONLY: open the selected conversation's details two ways and write
-    what Messages shows to output/upline_chat/. Opens panels, closes them,
-    types nothing, changes nothing in any chat.
+def _probe_search_number() -> str:
+    """A new start's number from this week's made chats, read on this Mac
+    (state file + Messages), so no phone number travels through the queue."""
+    import json
+    from automations.upline_chat import config as C
+    from automations.upline_chat import people as P
+    try:
+        state = json.loads(C.STATE_PATH.read_text(encoding="utf-8"))
+        week = sorted(state)[-1]
+        ids = [v.get("chat_id") for v in state[week].values() if v.get("chat_id")]
+        ups = {pair_chat.last10(v) for v in P.load_upline_phones(C.PHONES_PATH).values()}
+        for c in pair_chat.list_chats():
+            if c.get("id") in ids:
+                for h in c.get("handles", []):
+                    if pair_chat.last10(h) not in ups:
+                        return pair_chat.last10(h)
+    except Exception:  # noqa: BLE001 -- the probe just skips the search
+        return ""
+    return ""
 
-    One file, three sections, because each round trip to Lucy 1 costs ~5 min:
-      MENU    the Conversation menu's item names (is it "Show Details"?)
-      A       every window after Conversation > Show Details
-      B       every window after clicking the conversation's name at the top
-    """
+
+def probe(tag: str = "probe") -> Path:
+    """READ-ONLY: open the details panel and read it through the direct
+    accessibility API (ax.py) -- System Events can't see that panel on
+    macOS 26 (Lucy 1, 2026-12-09). Presses the panel's Edit button to see
+    where Rename lives, and types one new start's number into the sidebar
+    SEARCH box to see how a chat can be found; types nothing anywhere else,
+    sends nothing, clears the search after."""
+    from automations.upline_chat import ax
     lines = []
     # 4 minutes, not 45s: the probe is what a PERSON stands at Lucy 1 for, to
-    # click the one-time permission box -- 45s closed on Megan 2026-12-09
-    # before she could reach it.
-    try:
-        items = _run(_MENU_ITEMS, ["Conversation"], timeout=240)
-        lines += ["MENU\t" + x for x in items.splitlines() if x.strip()]
-    except NoAccessibility:
-        raise
-    except UIError as exc:
-        lines.append("MENU\tERR\t%s" % str(exc)[:200])
-    try:
+    # click the one-time permission box -- 45s closed on Megan 2026-12-09.
+    items = _run(_MENU_ITEMS, ["Conversation"], timeout=240)
+    lines += ["MENU\t" + x for x in items.splitlines() if x.strip()]
+    if "Show Details" in items.splitlines():
         _menu("Conversation", "Show Details")
         time.sleep(2)
-        lines += ["A\t{w}\t{i}\t{role}\t{name}\t{desc}\t{value}".format(**e)
-                  for e in dump()]
-    except NoAccessibility:
-        raise
-    except UIError as exc:
-        lines.append("A\tERR\t%s" % str(exc)[:200])
-    _escape()
-    time.sleep(1)
     try:
-        els = dump()
-        photo = next((k for k, e in enumerate(els)
-                      if e["role"] == "AXButton" and e["desc"] == "Contact photo"), None)
-        head = None
-        if photo is not None:
-            head = next((e for e in els[photo + 1:photo + 4]
-                         if e["role"] == "AXButton"), None)
-        if head:
-            # B = accessibility "press", C = a real mouse click on the same
-            # name. On Lucy 1 (2026-12-09) the menu and the press both left
-            # the window unchanged, so try the click too.
-            for step, how in (("B", "press"), ("C", "click")):
-                lines.append("%s\tclicked\t%s (%s)" % (step, head["desc"][:60], how))
-                try:
-                    _act(head, how)
-                    time.sleep(2.5)
-                    lines += [step + "\t{w}\t{i}\t{role}\t{name}\t{desc}\t{value}".format(**e)
-                              for e in dump()]
-                except NoAccessibility:
-                    raise
-                except UIError as exc:
-                    lines.append("%s\tERR\t%s" % (step, str(exc)[:200]))
-                _escape()
-                time.sleep(1)
-        else:
-            lines.append("B\tERR\tno conversation-name button next to Contact photo")
-    except NoAccessibility:
-        raise
-    except UIError as exc:
-        lines.append("B\tERR\t%s" % str(exc)[:200])
-    _escape()
-    # D = which PROCESS draws the panel. On Lucy 1 (2026-12-09) Megan watched
-    # the panel open while A/B/C read nothing new inside Messages: so it is
-    # drawn by another (background) process. List every process with a window
-    # while the panel is open, and read the windows of any that isn't Messages.
-    try:
-        try:
-            _menu("Conversation", "Show Details")
-        except NoAccessibility:
-            raise
-        except UIError:
-            # The menu says "Hide Details" when the panel is already open
-            # (seen on Lucy 1 2026-12-09 after B/C) -- that is what we want.
-            lines.append("D\tnote\tShow Details not in the menu (panel already open?)")
-        time.sleep(2)
-        procs = _run(_PROCS, [], timeout=120)
-        lines += ["D\tproc\t" + x for x in procs.splitlines() if x.strip()]
-        skip = {"Messages", "Finder", "Dock", "SystemUIServer", "Control Center",
-                "Window Server", "WindowManager", "Notification Center", "Spotlight",
-                "Google Chrome", "Google Chrome for Testing", "Chromium", "Python",
-                "python3", "Terminal", "Claude"}
-        for x in procs.splitlines():
-            name = x.split("\t")[0].strip()
-            if not name or name in skip:
-                continue
-            try:
-                for row in _run(_DUMP_PROC, [name], timeout=60).splitlines():
-                    lines.append("D\t%s\t%s" % (name, row))
-            except NoAccessibility:
-                raise
-            except UIError as exc:
-                lines.append("D\t%s\tERR\t%s" % (name, str(exc)[:160]))
-    except NoAccessibility:
-        raise
-    except UIError as exc:
-        lines.append("D\tERR\t%s" % str(exc)[:200])
-    # E/F = the direct AX read (automations/upline_chat/ax.py) with the
-    # details panel still open: deeper tree walk + screen hit-test, before (E)
-    # and after (F) switching on Messages' fuller accessibility mode.
-    try:
-        from automations.upline_chat import ax
-        lines += ax.probe_lines()
+        lines += ax.probe2_lines(_probe_search_number())
     except Exception as exc:  # noqa: BLE001 -- a probe reports, never dies here
-        lines.append("E\tERR\t%s: %s" % (type(exc).__name__, str(exc)[:200]))
+        lines.append("G\tERR\t%s: %s" % (type(exc).__name__, str(exc)[:200]))
+    _escape()
     _escape()
     DUMP_DIR.mkdir(parents=True, exist_ok=True)
     path = DUMP_DIR / "ui_{}_{}.tsv".format(
