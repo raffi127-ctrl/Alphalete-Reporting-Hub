@@ -162,7 +162,7 @@ def build(owner):
         return True
     if _no_dd(owner, sunday):
         _log("   no DD lines this week (already checked) — skipped, no sheet / email")
-        return True
+        return "no_dd"
     try:
         dd, ol, mine, ix = _pull(owner)
     except NoDD:
