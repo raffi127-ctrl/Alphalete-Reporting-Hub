@@ -68,14 +68,16 @@ class On(unittest.TestCase):
             return b2b.track_for(AUDIO, _runtime(Path(t), owner, aliases))
 
     def test_b2b_owners(self):
-        for name in ("Eveliz Wright", "eveliz", "Roshan Amin Ahmad", "Max Johnson"):
+        for name in ("Eveliz Wright", "eveliz", "Roshan Amin Ahmad", "Max Johnson",
+                     "Valeria Tristan"):
             self.assertEqual(self.track(name), "b2b", name)
 
     def test_alias_counts(self):
         self.assertEqual(self.track("Evelyn W.", aliases=["Eveliz"]), "b2b")
 
     def test_d2d_owners_untouched(self):
-        for name in ("Ryan McSpadden", "Maxwell Smith", "Colten Wright", "Samuel Acay"):
+        for name in ("Ryan McSpadden", "Maxwell Smith", "Colten Wright", "Samuel Acay",
+                     "Valeria Rodea", "Valeria Zavala", "Valeria"):
             self.assertEqual(self.track(name), "d2d", name)
 
     def test_new_rep_is_decided_from_the_recording(self):

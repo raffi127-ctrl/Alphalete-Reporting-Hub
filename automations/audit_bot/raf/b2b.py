@@ -28,8 +28,10 @@ from pathlib import Path
 # alias) on the bot's own owner list, by first name or full name, any case.
 # Raf 12/9: "We really only have Evelise, Roshan, and McSpadden's about to
 # promote Max." Max isn't an owner on the bot yet — until he is, his reps
-# answer "McSpadden" and stay D2D.
-B2B_OWNERS: tuple[str, ...] = ("Eveliz", "Roshan", "Max")
+# answer "McSpadden" and stay D2D (McSpadden himself is D2D — Megan 12/9).
+# Valeria TRISTAN (Altura Marketing, B2B) added at Eveliz's ask 12/9 — full
+# name on purpose: Valeria Rodea and Valeria Zavala are not B2B.
+B2B_OWNERS: tuple[str, ...] = ("Eveliz", "Roshan", "Max", "Valeria Tristan")
 
 # The B2B version of "30 customers a day, 10 good conversations, 1-2 signups".
 # Raf 12/9: "Same law of averages." Same numbers, said about businesses.
