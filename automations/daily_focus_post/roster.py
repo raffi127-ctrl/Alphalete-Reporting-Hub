@@ -164,7 +164,7 @@ RAF = FocusOffice(
     # recruiting numbers for the next day in the El Paso Slack channel."
     # Lucy is already a member (push report + ad photos post there).
     booked_own_channel=(
-        ("23965", "C0CFLK9MK4H", "#aglemar-kennel-recruiting"),
+        ("23965", "C0CPJ333UQ7", "#24362-algemar-kennel-24362"),
     ),
     # Raf, Daily Recruiting Message Post thread, 2026-11-13: "in the same
     # thread, can we do a 2nd post that grabs the LinkedIn Screenshot of whats

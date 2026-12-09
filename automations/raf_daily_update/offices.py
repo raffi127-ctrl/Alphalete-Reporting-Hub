@@ -90,7 +90,7 @@ OFFICES: Dict[str, Office] = {
         # Megan, 2026-12-02 (looking at the 12/1 post in her DM): "this post
         # should be going to Al's channel C0CFLK9MK4H". His go -- the first
         # of the three out of her DM.
-        channel="C0CFLK9MK4H",   # #aglemar-kennel-recruiting (Se7en Summit, El Paso)
+        channel="C0CPJ333UQ7",   # #24362-algemar-kennel-24362 since 12/7 (was C0CFLK9MK4H) (Se7en Summit, El Paso)
         posts_in_own_channel=True,
         tag_helpers={"Algemar Kennel": "U09MXMU76MB"}),
     "cyrus": Office(

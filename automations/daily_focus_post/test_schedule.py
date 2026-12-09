@@ -133,7 +133,7 @@ class BookedReplies(unittest.TestCase):
         # Al's picture goes TOP LEVEL in his own channel; the shared one is
         # a reply in the Daily Update thread. Plus the LinkedIn calendar.
         als = [c for c in img.call_args_list
-               if c.kwargs.get("channel_id") == "C0CFLK9MK4H"]
+               if c.kwargs.get("channel_id") == "C0CPJ333UQ7"]
         self.assertEqual(len(als), 1)
         self.assertTrue(als[0].kwargs["top_level"])
         self.assertIn("El Paso", als[0].kwargs["comment"])
@@ -178,7 +178,7 @@ class BookedReplies(unittest.TestCase):
             R.booked_office(roster.RAF, FRI, "DF.1", dry_run=False)
         rd.assert_called_once_with(dt.date(2026, 11, 16), ["23965"])
         als = [c for c in img.call_args_list
-               if c.kwargs.get("channel_id") == "C0CFLK9MK4H"]
+               if c.kwargs.get("channel_id") == "C0CPJ333UQ7"]
         self.assertEqual(len(als), 1, "El Paso retried into Al's channel")
         # and nothing goes back into the thread: the other three were
         # already posted and marked, so the retry touches only Al's channel.

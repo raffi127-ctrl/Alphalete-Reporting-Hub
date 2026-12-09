@@ -721,7 +721,8 @@ _MORE = [
     # old funnel, renamed "Algemar Kennel El Paso"). Photos channel
     # #indeed-photos-algemar-kennels-office created by Eve 11/6.
     ("algemar", "Algemar Kennel", ARS_A_TO_C, "Algemar Kennel", "23965", "Se7en Summit Acquisitions",
-     "C0CFLK9MK4H", "C0CGFV9U6DN", r"se7en\s*summit.*1st\s*round"),
+     "C0CPJ333UQ7", "C0CGFV9U6DN",   # room moved 12/7 to #24362-algemar-kennel-24362 (Eve 12/9); was C0CFLK9MK4H
+     r"se7en\s*summit.*1st\s*round"),
     # Vincent Dodson (Maddie 11/16), Relevant Specialized Connections, Lubbock
     # TX. Daily thread ":zap:*RELEVANT SPECIALIZED CONNECTIONS- 1st ROUNDS -
     # NOVEMBER 16TH*:zap:" in #24290-vincent-s-funnel-rafael-hidalgo since
@@ -1146,6 +1147,7 @@ SCHEDULED_REDOS = {
     "rafael_f3": "2026-10-26",   # Aldana's 3rd funnel room C0CBEDBFXM2 from 10/26
     "kash": "2026-12-07",        # 12/8 Violeta's "*Name:*" + bare-ad thread read 0 people
     "jacob": "2026-12-01",       # "FIRST ROUND THREAD" read 0 people 12/1-12/7; the 12/8 rerun never landed
+    "algemar": "2026-12-07",     # room moved 12/7 to C0CPJ333UQ7; Lucy read the old one -> 0 people
 }
 REDO_NIGHT = ((22, 0), (2, 0))   # 10 PM - 2 AM CT: a redo only STARTS in here
 
