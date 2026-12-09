@@ -370,6 +370,42 @@ class SweepTests(Base):
         self.assertEqual(got, [("Ana", 11, 30, {"lighting", "name"}),
                                ("Bea", 11, 30, {"hair"})])
 
+    def test_one_unreadable_thread_does_not_stop_the_others(self):
+        # 12/9: one bad thread in state made every tick's sweep die, so
+        # Eve+Camila's ✅ on Valentina/Rafaela (rafael) never cleared.
+        cl = self.thread(self.msgs(rx_b=CAMILA))
+        state = post._load_state()
+        state["_appearance_threads"] = {"a|2026-11-30": "GONE", "t|2026-11-30": "TS1"}
+        post._save_state(state)
+        good = cl.conversations_replies
+
+        def replies(**kw):
+            if kw["ts"] == "GONE":
+                raise RuntimeError("thread_not_found")
+            return good(**kw)
+        cl.conversations_replies = replies
+        self.assertEqual(appearance.sweep_ok(cl=cl, today=D), ["t|2026-11-30|valentina r"])
+        self.assertEqual(cl.deleted, ["b"])
+        self.assertIn("a|2026-11-30", post._load_state()["_appearance_threads"])  # not "gone"
+
+    def test_deleted_thread_is_forgotten(self):
+        cl = self.thread(self.msgs())
+        state = post._load_state()
+        state["_appearance_threads"]["a|2026-11-30"] = "GONE"
+        post._save_state(state)
+        good = cl.conversations_replies
+
+        class Gone(Exception):
+            response = type("R", (), {"data": {"ok": False, "error": "thread_not_found"}})()
+
+        def replies(**kw):
+            if kw["ts"] == "GONE":
+                raise Gone()
+            return good(**kw)
+        cl.conversations_replies = replies
+        appearance.sweep_ok(cl=cl, today=D)
+        self.assertEqual(post._load_state()["_appearance_threads"], {"t|2026-11-30": "TS1"})
+
     def test_old_threads_are_left_alone(self):
         cl = self.thread(self.msgs(rx_b=CAMILA))
         self.assertEqual(appearance.sweep_ok(cl=cl, today=D + dt.timedelta(days=21)), [])

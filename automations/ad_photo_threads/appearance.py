@@ -620,13 +620,25 @@ def sweep_ok(cl=None, today: Optional[dt.date] = None) -> List[str]:
         office, monday = key.split("|")[0], dt.date.fromisoformat(key.split("|")[-1])
         week = {(d.month, d.day): d for d in (monday + dt.timedelta(days=i) for i in range(7))}
         msgs, cursor = [], None
-        while True:
-            page = cl.conversations_replies(channel=config.APPEARANCE_CHANNEL, ts=thread,
-                                            cursor=cursor, limit=200)
-            msgs += page.get("messages", [])
-            cursor = (page.get("response_metadata") or {}).get("next_cursor")
-            if not cursor:
-                break
+        try:
+            while True:
+                page = cl.conversations_replies(channel=config.APPEARANCE_CHANNEL, ts=thread,
+                                                cursor=cursor, limit=200)
+                msgs += page.get("messages", [])
+                cursor = (page.get("response_metadata") or {}).get("next_cursor")
+                if not cursor:
+                    break
+        except Exception as e:                # noqa: BLE001 -- 12/9: one bad thread
+            # (deleted/unreadable) stopped every other office's ✅ from clearing.
+            err = getattr(getattr(e, "response", None), "data", None) or {}
+            code = err.get("error") if isinstance(err, dict) else None
+            print(f"  appearance: ok-sweep skipped {key} ({thread}): {code} {type(e).__name__}")
+            if code == "thread_not_found":     # deleted by hand (Drew 12/7): forget
+                state = post._load_state()     # it, so the next warning opens a new one
+                if state.get("_appearance_threads", {}).get(key) == thread:
+                    del state["_appearance_threads"][key]
+                    post._save_state(state)
+            continue
         mine = [m for m in msgs if m.get("ts") != thread and m.get("user") == me]
         touched = set()
         for m in mine:
