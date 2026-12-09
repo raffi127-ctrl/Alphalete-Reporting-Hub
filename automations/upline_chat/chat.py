@@ -264,8 +264,8 @@ def _act(e: Dict, how: str, text: str = "") -> None:
     time.sleep(UI_PAUSE)
 
 
-def _menu(menu: str, item: str) -> None:
-    _run(_MENU, [menu, item])
+def _menu(menu: str, item: str, timeout: int = 45) -> None:
+    _run(_MENU, [menu, item], timeout=timeout)
     time.sleep(UI_PAUSE)
 
 
@@ -395,7 +395,10 @@ def name_and_leave(chat_id: str, preview: str, new_start_phone: str,
 def probe(tag: str = "probe") -> Path:
     """READ-ONLY: open Show Details on the selected conversation and write the
     element list to output/upline_chat/. Changes nothing in any chat."""
-    _menu("Conversation", "Show Details")
+    # 4 minutes, not 45s: the probe is what a PERSON stands at Lucy 1 for, to
+    # click the one-time permission box -- 45s closed on Megan 2026-12-09
+    # before she could reach it.
+    _menu("Conversation", "Show Details", timeout=240)
     path = write_dump(dump(), tag)
     _escape()
     return path
