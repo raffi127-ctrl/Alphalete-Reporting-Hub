@@ -546,9 +546,7 @@ def probe(tag: str = "probe") -> Path:
         _menu("Conversation", "Show Details")
         time.sleep(2)
     try:
-        lines += ax.probe2_lines(_probe_search_number(),
-                                 typer=lambda t: _run(_TYPE, [t]),
-                                 terms=("your upline chat",))
+        lines += walk_probe_lines()
     except Exception as exc:  # noqa: BLE001 -- a probe reports, never dies here
         lines.append("G\tERR\t%s: %s" % (type(exc).__name__, str(exc)[:200]))
     _escape()
@@ -558,3 +556,199 @@ def probe(tag: str = "probe") -> Path:
         tag, dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
+
+
+# --------------------------------------------------------------------------
+# Name + leave through the direct accessibility API (macOS 26 Messages)
+# --------------------------------------------------------------------------
+# Mapped on Lucy 1 2026-12-09 (probe files output/upline_chat/ui_probe_*):
+#   details panel   Conversation > Show Details (menu says "Hide Details" once
+#                   open; the panel stays open across chats)
+#   members         AXButton, id "AvatarView-GroupParticipant-…", desc = number
+#                   (or the contact's name)
+#   rename          toolbar AXMenuButton "Edit" -> AXMenuItem id
+#                   "edit_name_&_photo" -> AXSheet with one AXTextField (the
+#                   current name) + "Cancel" / "Done"
+#   leave           AXButton "Leave this Conversation" (+ a confirm "Leave")
+# System Events can't see ANY of the panel; ax.py can.
+
+_SELECT_ALL = r'''
+on run argv
+  tell application "System Events" to tell process "Messages"
+    set frontmost to true
+    keystroke "a" using command down
+  end tell
+  return "ok"
+end run
+'''
+
+
+def _details_open() -> None:
+    items = _run(_MENU_ITEMS, ["Conversation"]).splitlines()
+    if "Show Details" in items:
+        _menu("Conversation", "Show Details")
+        time.sleep(1.5)
+
+
+def _members(els: List[Dict]) -> List[Dict]:
+    return [d for d in els if "AvatarView-GroupParticipant" in d["id"]]
+
+
+def wrong_chat_reason(els: List[Dict], handles: List[str], new_start: str) -> str:
+    """'' when the open details panel is THIS chat: the new start's number is
+    in it, it has as many people as the chat, and no number that isn't in the
+    chat. Anything else names the mismatch -- and nothing gets clicked."""
+    members = _members(els)
+    want = {pair_chat.last10(h) for h in handles}
+    nums = [re.sub(r"\D", "", d["desc"])[-10:] for d in members]
+    nums = [n for n in nums if len(n) == 10]
+    if pair_chat.last10(new_start) not in nums:
+        return "the open chat doesn't have the new start's number in it"
+    if len(members) != len(want):
+        return "the open chat has %d people, this chat has %d" % (len(members), len(want))
+    stray = [n for n in nums if n not in want]
+    if stray:
+        return "the open chat has %d number(s) this chat doesn't" % len(stray)
+    return ""
+
+
+def rename_open_chat(chat_id: str, wanted: str) -> str:
+    """Edit > Edit Name & Photo > type the name > Done. '' when Messages then
+    calls the chat `wanted`, else why not."""
+    from automations.upline_chat import ax
+    a = ax.app(ax.messages_pid())
+    els = ax.walk(ax.front_window(a))
+    edit = ax.find(els, role="AXMenuButton", label="edit", exact=True)
+    if not edit:
+        return "no Edit button on the details panel"
+    ax.press(edit[0]["el"])
+    time.sleep(1.2)
+    item = ax.find(ax.walk(ax.front_window(a)), role="AXMenuItem", ident="edit_name")
+    if not item:
+        _escape()
+        return "no 'Edit Name & Photo' in the Edit menu"
+    ax.press(item[0]["el"])
+    time.sleep(2)
+    win = ax.walk(ax.front_window(a))
+    sheet = ax.find(win, role="AXSheet")
+    if not sheet:
+        return "the name box didn't open"
+    in_sheet = ax.walk(sheet[0]["el"], cap=400)
+    field = ax.find(in_sheet, role="AXTextField")
+    done = ax.find(in_sheet, role="AXButton", label="done", exact=True)
+    cancel = ax.find(in_sheet, role="AXButton", label="cancel", exact=True)
+    if not field or not done:
+        if cancel:
+            ax.press(cancel[0]["el"])
+        return "the name box has no name field / Done button"
+    # Typed like a person (select all, type), not a value set: a set value
+    # never reached Messages' search box, so don't trust it for the name.
+    ax.set_true(field[0]["el"], "AXFocused")
+    time.sleep(0.3)
+    _run(_SELECT_ALL, [])
+    _run(_TYPE, [wanted])
+    time.sleep(0.5)
+    ax.press(done[0]["el"])
+    for _ in range(10):
+        time.sleep(1)
+        if chat_name(chat_id) == wanted:
+            return ""
+    return "pressed Done but Messages calls it %r" % (chat_name(chat_id) or "(no name)")
+
+
+def leave_open_chat() -> str:
+    """Leave this Conversation (+ confirm). '' when the Leave button is gone
+    afterwards, else why not."""
+    from automations.upline_chat import ax
+    a = ax.app(ax.messages_pid())
+    els = ax.walk(ax.front_window(a))
+    btn = ax.find(els, role="AXButton", label="leave this conversation", exact=True)
+    if not btn:
+        return "no 'Leave this Conversation' on the details panel"
+    ax.press(btn[0]["el"])
+    time.sleep(1.5)
+    pools = [ax.walk(ax.front_window(a))]
+    for m in ax.children(a):
+        if ax.text_attr(m, "AXRole") in ("AXWindow", "AXSheet"):
+            pools.append(ax.walk(m, cap=300))
+    for pool in pools:
+        ok = ax.find(pool, role="AXButton", label="leave", exact=True)
+        if ok:
+            ax.press(ok[0]["el"])
+            break
+    time.sleep(2)
+    still = ax.find(ax.walk(ax.front_window(a)), role="AXButton",
+                    label="leave this conversation", exact=True)
+    return "pressed Leave but the button is still there" if still else ""
+
+
+_DOWN = r"""
+on run argv
+  tell application "System Events" to tell process "Messages"
+    set frontmost to true
+    key code 125
+  end tell
+  return "ok"
+end run
+"""
+
+
+def pending_chats() -> List[Dict]:
+    """This week's made-but-unfinished chats: [{name, chat_id, chat_name,
+    handles, new_start}] -- handles from Messages itself (the truth), the new
+    start = the one handle that is neither an upline nor the trainer slot."""
+    import json
+    from automations.upline_chat import config as C
+    from automations.upline_chat import people as P
+    state = json.loads(C.STATE_PATH.read_text(encoding="utf-8"))
+    week = sorted(state)[-1]
+    ups = {pair_chat.last10(v) for v in P.load_upline_phones(C.PHONES_PATH).values()}
+    by_id = {c["id"]: c["handles"] for c in pair_chat.list_chats()}
+    out = []
+    for name, v in state[week].items():
+        cid = v.get("chat_id")
+        if not cid or (v.get("named") and v.get("left")) or cid not in by_id:
+            continue
+        others = [h for h in by_id[cid] if pair_chat.last10(h) not in ups]
+        out.append({"name": name, "chat_id": cid, "chat_name": v.get("chat_name", ""),
+                    "handles": by_id[cid], "others": others})
+    return out
+
+
+def walk_probe_lines(steps: int = 40) -> List[str]:
+    """READ-ONLY: step down the conversation list with the arrow key and, at
+    each chat, read the details panel's title + members and say whether it
+    matches one of this week's unfinished upline chats. Clicks nothing else."""
+    from automations.upline_chat import ax
+    lines = []
+    try:
+        pend = pending_chats()
+    except Exception as exc:  # noqa: BLE001
+        return ["N\tERR\tpending: %s" % str(exc)[:160]]
+    lines.append("N\tpending\t%d" % len(pend))
+    a = ax.app(ax.messages_pid())
+    els = ax.walk(ax.front_window(a))
+    rows = [d for d in els if d["role"] == "AXStaticText"
+            and d.get("depth", 0) == 7 and ", " in d["desc"]]
+    lines.append("N\trows visible\t%d" % len(rows))
+    if rows:
+        r = press_rc = ax.press(rows[0]["el"])
+        lines.append("N\tpress first row\t%d" % r)
+        if press_rc != 0:
+            ax.set_true(rows[0]["el"], "AXFocused")
+    time.sleep(1.5)
+    for k in range(steps):
+        els = ax.walk(ax.front_window(a))
+        title = ax.find(els, ident="DetailsHeaderTitle")
+        members = _members(els)
+        nums = {re.sub(r"\D", "", d["desc"])[-10:] for d in members}
+        hit = ""
+        for c in pend:
+            if not wrong_chat_reason(els, c["handles"], c["others"][0] if c["others"] else ""):
+                hit = c["name"]
+        lines.append("N\t%d\t%s\tmembers=%d\t%s" % (
+            k, title[0]["desc"][:40] if title else "(no title)", len(members),
+            ("MATCH " + hit) if hit else ""))
+        _run(_DOWN, [])
+        time.sleep(0.8)
+    return lines
