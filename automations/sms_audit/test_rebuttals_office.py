@@ -37,6 +37,27 @@ class Zoom(unittest.TestCase):
     def test_a_message_with_no_zoom_at_all_is_fine(self):
         self.assertIsNone(RB.wrong_zoom("11280", "See you at 9:15 tomorrow."))
 
+    def test_a_link_alone_on_file_does_not_flag_itself(self):
+        """Office 23132 had only its link on file, and the 06 in "us06web"
+        was read as part of the meeting number: every correct link it sent
+        came back as the wrong room (Megan 2026-12-07)."""
+        RB.set_zoom("23132", ["https://us06web.zoom.us/j/2359226159"])
+        self.assertIsNone(RB.wrong_zoom(
+            "23132", "https://us06web.zoom.us/j/2359226159"))
+        self.assertIsNone(RB.wrong_zoom(
+            "23132", "Meeting ID: 235 922 6159"))
+        self.assertTrue(RB.wrong_zoom(
+            "23132", "Zoom: https://us05web.zoom.us/j/3106023771"))
+
+    def test_numbers_after_the_link_are_not_part_of_it(self):
+        self.assertIsNone(RB.wrong_zoom(
+            "11280", "Join https://us02web.zoom.us/j/2935077152 10 minutes "
+                     "early please"))
+
+    def test_a_link_with_a_passcode_is_still_the_office_room(self):
+        self.assertIsNone(RB.wrong_zoom(
+            "11280", "https://us02web.zoom.us/j/2935077152?pwd=abc123"))
+
     def test_clearing_the_links_turns_the_check_off(self):
         RB.set_zoom("11280", [])
         self.assertIsNone(RB.wrong_zoom(
@@ -222,3 +243,42 @@ class RetailTest(unittest.TestCase):
         self.assertIsNone(RB.says_retail("TESTRETAIL", "AT&T Retail Associate"))
         RB.set_campaign("TESTRETAIL", "D2D")
         self.assertTrue(RB.says_retail("TESTRETAIL", "AT&T Retail Associate"))
+
+
+class HashSuite(unittest.TestCase):
+    """A suite written "#100" is a suite.
+
+    22992 (Aya Al-Khafaji) has "6535 E 82nd St #100" on file and its
+    recruiters send "6535 E 82nd St, #100, Indianapolis, IN 46250" — every
+    one of those read as "left the suite off" (Megan 2026-12-08)."""
+
+    def setUp(self):
+        RB.set_address_history("TESTHASH",
+                               "6535 E 82nd St #100, Indianapolis, IN 46250")
+
+    def tearDown(self):
+        RB.ADDRESS_HISTORY.pop("TESTHASH", None)
+
+    def test_the_hash_suite_is_not_left_off(self):
+        from automations.sms_audit import analyze as A
+        txt = "Our office address: 6535 E 82nd St, #100, Indianapolis, IN 46250"
+        self.assertIsNone(RB.wrong_address("TESTHASH", txt))
+        self.assertIsNone(A.address_no_suite("TESTHASH", txt))
+
+    def test_suite_100_matches_hash_100(self):
+        self.assertIsNone(RB.wrong_address(
+            "TESTHASH", "We are at 6535 E 82nd St Suite 100, Indianapolis"))
+
+    def test_no_suite_at_all_still_fires(self):
+        from automations.sms_audit import analyze as A
+        self.assertTrue(A.address_no_suite(
+            "TESTHASH", "We are at 6535 E 82nd St, Indianapolis, IN 46250"))
+
+    def test_a_wrong_hash_suite_fires(self):
+        self.assertTrue(RB.wrong_address(
+            "TESTHASH", "We are at 6535 E 82nd St #210, Indianapolis"))
+
+    def test_a_hash_outside_the_address_is_not_a_suite(self):
+        from automations.sms_audit import analyze as A
+        self.assertTrue(A.address_no_suite(
+            "TESTHASH", "You're #1 on our list! We are at 6535 E 82nd St. See you"))

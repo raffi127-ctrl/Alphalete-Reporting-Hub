@@ -386,6 +386,23 @@ _STREET = re.compile(r"(\d{3,5})\s+([A-Za-z0-9.' ]{1,28}?)\s*"
 # WRONG address in a week when it was the right one (Megan 2026-10-06:
 # "this address was correct on this week").
 _UNIT = re.compile(r"\b(Unit|Suite|Ste\.?)\s*(\w+)", re.I)
+# A suite written "#100" (Aya Al-Khafaji's 22992 has "6535 E 82nd St #100"
+# on file). Only looked for in the address itself, never the whole text:
+# "#1 on our list" is not a suite. Without it every correct address there
+# read as "left the suite off" — 196 of one recruiter's texts in 5 weeks
+# (Megan 2026-12-08).
+_HASH_UNIT = re.compile(r"#\s*(\d\w*)")
+
+
+def _unit(text, street=None):
+    """The suite in `text` ("Suite 100", "Ste 200", "Unit 4"), or a "#100"
+    inside `street` (the address part of the text; the whole of `text` when
+    it is an address on file). None when there is none."""
+    u = _UNIT.search(text or "")
+    if u:
+        return u.group(2)
+    h = _HASH_UNIT.search(text if street is None else street)
+    return h.group(1) if h else None
 
 
 # An office that MOVES makes every past message wrong overnight unless the
@@ -439,7 +456,7 @@ def wrong_address(office, text, when=None):
     m = _STREET.search(body)
     if not m:
         return None
-    unit = _UNIT.search(body)
+    unit = _unit(body, m.group(0))
     import datetime as _d
     day = when.date() if isinstance(when, _d.datetime) else when
     temps = [a for a, last in TEMP_ADDRESSES.get(office, [])
@@ -450,8 +467,8 @@ def wrong_address(office, text, when=None):
         # every email naming "Suite 106" there was called the wrong
         # address (Megan 2026-11-16: "this is confusing").
         if m.group(1) in ok and not (
-                unit and _UNIT.search(ok)
-                and unit.group(2).lower() not in ok.lower()):
+                unit and _unit(ok)
+                and unit.lower() not in ok.lower()):
             return None
     return m.group(0).strip()
 
@@ -466,7 +483,9 @@ OFFICE_ZOOM = {}
 
 # A Zoom meeting is 9-11 digits. Match the id wherever it appears — in the
 # link, after "Meeting ID:", with or without the spaces Zoom prints.
-_ZOOM_LINK = re.compile(r"https?://[\w.-]*zoom\.us/\S*?(\d[\d\s]{8,14}\d)",
+# A link never has spaces in it, so its id is one unbroken run of digits:
+# "…/j/2359226159 10 minutes early" is meeting 2359226159, not 235922615910.
+_ZOOM_LINK = re.compile(r"https?://[\w.-]*zoom\.us/\S*?(\d{9,11})(?!\d)",
                         re.I)
 _ZOOM_ID = re.compile(r"meeting\s*id[:\s]*(\d[\d\s]{8,14}\d)", re.I)
 
@@ -475,9 +494,24 @@ def _digits(s):
     return re.sub(r"\D", "", s or "")
 
 
+def _meeting_id(s):
+    """The meeting number in a link, a printed Meeting ID, or a bare id.
+
+    Not every digit in a link: "us06web" put a stray 06 in front of
+    Figspire's 2359226159 (office 23132), so every correct link it sent
+    read as the wrong room — 186 of Jamilyk Zavala's 187 "house rules" for
+    the week ending 2026-12-05 (Megan 2026-12-07)."""
+    s = s or ""
+    m = _ZOOM_LINK.search(s) or _ZOOM_ID.search(s)
+    if m:
+        return _digits(m.group(1))
+    return "" if "zoom.us" in s.lower() else _digits(s)
+
+
 def set_zoom(office, ids):
-    """Record the meeting ids this office is allowed to send."""
-    good = {_digits(i) for i in (ids or []) if _digits(i)}
+    """Record the meeting ids this office is allowed to send. Takes links,
+    printed ids or bare digits, in any mix."""
+    good = {_meeting_id(i) for i in (ids or []) if _meeting_id(i)}
     if good:
         OFFICE_ZOOM[office] = good
     else:

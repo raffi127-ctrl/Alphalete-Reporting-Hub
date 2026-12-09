@@ -2280,7 +2280,7 @@ def address_no_suite(office, text, when=None):
     m = _R._STREET.search(body)
     if not m or _R.wrong_address(office, body, when):
         return None            # no address, or already flagged as wrong
-    return None if _R._UNIT.search(body) else m.group(0).strip()
+    return None if _R._unit(body, m.group(0)) else m.group(0).strip()
 
 
 # What to raise with each person, and how often they did it. Megan

@@ -62,6 +62,24 @@ What's live today (captured 12/2): `output/ceo-dashboard-recruiting-card-capture
   and morning/afternoon findings dropped (no real difference).
 - "Already done" (closed): only changes the owner can see in ApplicantStream,
   e.g. AI timing set to 60 / 60 / 60. Nothing from Aptel's internal screens.
+- **Megan (2026-12-09): red and green on every office's topics.** Live on
+  Aya's audit page (Raise booking & show-up tab):
+  https://claude.ai/artifact/RCRDKyRWQB4w6eHztrTwrx
+  - Time from call list to booked: number circle green when over 60% are
+    booked the same day their resume is sent to the call list; 60% or less red.
+  - Interview time slots: circle red when 90%+ of seats get booked (calendar
+    full); anything less green.
+  - Texts reaching applicants: circle green when over 90% arrive; 90% or
+    less red.
+  - Days from call list to the interview: circle stays navy; the same-day
+    show-up number is highlighted green, the 2+ days out number red.
+  - Who booked them (AI vs bookers): circle stays navy; if the two show-up
+    rates are more than 15 points apart, highlight the higher green and the
+    lower red, otherwise no color.
+  - Time of the interview / Day of the interview: neutral, no color.
+  - Circles: red #C0392B, green #58A55C (same as the Setup problems dots).
+    Highlighted numbers, fill / text: green #DFF3E7 / #1F6B45, red
+    #FBE3E4 / #8E1F17.
 
 ## 3. Vitals
 
