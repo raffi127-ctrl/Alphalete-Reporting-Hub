@@ -286,6 +286,11 @@ class ClosedOffices(unittest.TestCase):
         self.assertEqual(R._drop_closed({"sahil": ["Andre  Burton", "Sahil Multani"]}),
                          {"sahil": ["Sahil Multani"]})
 
+    def test_a_paused_office_is_left_out_too(self):
+        from automations.captainship_night_knocks import run as R
+        self.assertEqual(R._drop_closed({"pat": ["Francisco Castillo", "Eric Zech"]}),
+                         {"pat": ["Eric Zech"]})
+
 
 class ImmediateAlert(unittest.TestCase):
     """Eve 2026-09-14: a wave's problem is mailed when the wave finishes, not

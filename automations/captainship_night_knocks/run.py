@@ -182,9 +182,17 @@ def _roster_cache(night: dt.date) -> Path:
 # for good".
 CLOSED_OFFICES = frozenset({"andre burton"})
 
+# Offices NOT closed but off the nightly mail for now: their owner email and
+# zone stay in owners.py / zones.py, so taking them off this list is the whole
+# way back. Francisco Castillo (Pat, 22532): failing every night since 12/02
+# ("name not found" in ownerville); Raf 2026-12-09: "Frank is on Verizon, I
+# think on a retrain". Eve: pause him here only, nothing else.
+PAUSED_OFFICES = frozenset({"francisco castillo"})
+
 
 def _drop_closed(rosters: Dict[str, List[str]]) -> Dict[str, List[str]]:
-    return {k: [i for i in v if " ".join(i.lower().split()) not in CLOSED_OFFICES]
+    off = CLOSED_OFFICES | PAUSED_OFFICES
+    return {k: [i for i in v if " ".join(i.lower().split()) not in off]
             for k, v in rosters.items()}
 
 
