@@ -1,10 +1,11 @@
-"""Grade one 1st round transcript against the 12-item scorecard.
+"""Grade one 1st round transcript against the 13-item scorecard.
 
 The scorecard is the one Rafael signed off on in the manual pilot (Sep 22-24):
-5 red flags that should NOT happen + 6 must-dos that should, plus a 6th red
-flag, calling it an office job (Megan, 2026-12-09). Every answer is
+5 red flags that should NOT happen + 6 must-dos that should, plus 2 more red
+flags: calling it an office job, and saying it's fine to cancel or reschedule
+(Megan, 2026-12-09). Every answer is
 strictly YES / NO -- partly done counts as NOT done (Rafael, 2026-09-22).
-Score = % of the 12 items passed, minus half an item for every script
+Score = % of the 13 items passed, minus half an item for every script
 portion said in the wrong words ("incorrect verbiage", Rafael 2026-09-30).
 An office whose script leaves something for the 2nd round (pay, schedule,
 commute) isn't counted on it: % of the items that apply (FORMATS).
@@ -29,6 +30,7 @@ ITEMS = [
     ("nine_to_five", "Did she say the schedule is 9-5?", "red"),
     ("mon_fri", "Did she say Monday-Friday only?", "red"),
     ("off_script_pay", "Did she quote pay different from the script?", "red"),
+    ("cancel_ok", "Did she say it is fine to cancel or reschedule?", "red"),
     ("management", "Did she talk about the management training program?", "must"),
     ("commute", "Did she check the EVERYDAY commute?", "must"),
     ("schedule", "Did she cover the schedule (full time, in person, day shifts, 40 hrs, Saturdays)?", "must"),
@@ -43,6 +45,7 @@ SHORT = {                      # how a missed item reads in the Slack post
     "nine_to_five": "said 9-5",
     "mon_fri": "said Monday-Friday only",
     "off_script_pay": "pay different from the script",
+    "cancel_ok": "said it's fine to cancel or reschedule",
     "management": "management training program",
     "commute": "everyday commute",
     "schedule": "schedule section",
@@ -54,7 +57,9 @@ SHORT = {                      # how a missed item reads in the Slack post
 # existed has no answer for it: it isn't counted, so an old score stays put.
 #   office_job -- Megan 2026-12-09: saying it's an office job got more people
 #   to the 2nd round but no more hires (output/1st-round-grade-vs-show-2026-12-05).
-ADDED = {"office_job"}
+#   cancel_ok -- Megan 2026-12-09: the interviewers with fewer hires leave the
+#   next step loose ("it's fine to cancel or reschedule").
+ADDED = {"office_job", "cancel_ok"}
 
 # Each office has its own script (Camila, 2026-10-06: Slack folder "1st ROUNDS
 # SCRIPT" in every office channel; PDFs + text in output/1st-round-scripts/).
@@ -564,6 +569,10 @@ WRAP UP
                           f"{_money(o['entry'])} average weekly paycheck, Assistant Manager "
                           f"{_money(o['assistant'])} a year, Executive Manager "
                           f"{o['executive_short']}+). NO if she quoted no numbers at all.",
+        "cancel_ok": "YES if she told applicants it's fine, okay or no problem to cancel or "
+                     "reschedule the 2nd interview (e.g. \"if anything comes up it's fine to "
+                     "cancel or reschedule\"). NO if she only offered another day or time to an "
+                     "applicant who said the one offered doesn't work for them.",
         "management": "YES if she said the goal is a management role within about 6-8 "
                       "months (\"six months\" is close enough).",
         "commute": "YES only if she asked whether the commute works for an EVERYDAY job. "
