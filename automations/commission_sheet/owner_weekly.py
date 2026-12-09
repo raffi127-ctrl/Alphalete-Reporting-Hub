@@ -182,6 +182,12 @@ def sync(owner, email=False):
     sunday = last_sunday()
     _log(f"== {owner}: sync WE {sunday:%m/%d}")
     sid = this_weeks_sheet(owner, sunday)
+    if not sid and _no_dd(owner, sunday):
+        # 12/9: Salik (no DD lines) was skipped fine at 1 AM, then every later
+        # sync counted him as a failure — build() says "already checked, skip"
+        # (True), there's no sheet to find, and sync returned False.
+        _log("   no DD lines this week (already checked) — skipped, no sheet / email")
+        return True
     if not sid:
         _log("   no sheet for this week yet — building it first")
         b = build(owner)

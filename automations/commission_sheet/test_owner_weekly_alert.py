@@ -69,5 +69,13 @@ class Alert(unittest.TestCase):
         self.assertEqual(why.call_args[0][1], "")
 
 
+class NoDDLaterSync(unittest.TestCase):
+    def test_owner_with_no_dd_is_not_a_failure_on_later_syncs(self):
+        with mock.patch.object(W, "this_weeks_sheet", lambda o, s: None), \
+             mock.patch.object(W, "_no_dd", lambda o, s, remember=False: True), \
+             mock.patch.object(W, "build", side_effect=AssertionError("no build")):
+            self.assertTrue(W.sync("Salik Mallick"))
+
+
 if __name__ == "__main__":
     unittest.main()
