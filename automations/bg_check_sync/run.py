@@ -379,7 +379,8 @@ def process_week(sh, monday, events, *, dry_run, do_post, repost, now,
                  ov_targets=None, pending_asks=None, names_from=None,
                  refresh_asks=False, far_unbacked=None, sanity_problems=None,
                  fail_decisions=None, unsure=None,
-                 portal_verdicts=None, portal_pending=None):
+                 portal_verdicts=None, portal_pending=None,
+                 terminated_names=None):
     """Update col K on both tabs for ONE week, and (if do_slack) post/edit its
     Slack thread. Returns a short summary dict. Empty weeks are skipped."""
     week = _fmt_week(monday)
@@ -532,12 +533,20 @@ def process_week(sh, monday, events, *, dry_run, do_post, repost, now,
     except Exception as e:  # noqa: BLE001
         print(f"[name-gate] tint skipped: {e}")
 
-    try:
-        from automations.shared import terminated_icds as ti
-        ti.alert_terminated([f"{p.first} {p.last}".strip() for p in roster],
-                            report_label="BG Check Sync")
-    except Exception as e:  # noqa: BLE001
-        print(f"[terminated-check] skipped: {e}")
+    names = [f"{p.first} {p.last}".strip() for p in roster]
+    if terminated_names is not None:
+        # _run checks every week's names in ONE pass after the loop. Checking
+        # here re-read two workbooks per week -- 7 weeks = ~28 slow Sheets
+        # calls, about 4 of a 6-minute dry run -- and was the biggest reason a
+        # run could reach an hour and make launchd skip the next one
+        # (2026-12-09).
+        terminated_names.extend(names)
+    else:
+        try:
+            from automations.shared import terminated_icds as ti
+            ti.alert_terminated(names, report_label="BG Check Sync")
+        except Exception as e:  # noqa: BLE001
+            print(f"[terminated-check] skipped: {e}")
 
     if do_slack:
         hour12 = now.hour % 12 or 12
@@ -762,6 +771,7 @@ def _run(args) -> None:
         print(f"[portal] could not collect ({type(e).__name__}: {str(e)[:120]})")
         portal_verdicts = {}
     portal_pending: list = []
+    terminated_names: list = []
     for monday in weeks:
         do_slack = monday in slack_weeks
         # Friday-afternoon repost applies only to the UPCOMING week's thread.
@@ -776,7 +786,16 @@ def _run(args) -> None:
                      far_unbacked=far_unbacked, sanity_problems=sanity_problems,
                      fail_decisions=fail_decisions, unsure=unsure,
                      portal_verdicts=portal_verdicts,
-                     portal_pending=portal_pending)
+                     portal_pending=portal_pending,
+                     terminated_names=terminated_names)
+
+    # The terminated-ICD check, once for every week's names (see process_week).
+    try:
+        from automations.shared import terminated_icds as ti
+        ti.alert_terminated(list(dict.fromkeys(terminated_names)),
+                            report_label="BG Check Sync")
+    except Exception as e:  # noqa: BLE001
+        print(f"[terminated-check] skipped: {e}")
 
     try:
         portal.ask(portal_pending, dry_run=args.dry_run)
