@@ -204,6 +204,64 @@ on run argv
 end run
 '''
 
+_PROCS = r'''
+on run argv
+  -- Every process that has a window right now, with its window names. Read-only.
+  tell application "System Events"
+    set out to ""
+    repeat with p in (every process)
+      try
+        set c to count of windows of p
+        if c > 0 then
+          set nm to name of p
+          set wn to ""
+          repeat with k from 1 to c
+            try
+              set wn to wn & (name of window k of p) & " | "
+            end try
+          end repeat
+          set out to out & nm & tab & c & tab & wn & linefeed
+        end if
+      end try
+    end repeat
+    return out
+  end tell
+end run
+'''
+
+_DUMP_PROC = r'''
+on run argv
+  -- Every element of every window of ONE process (by name). Read-only.
+  tell application "System Events" to tell process (item 1 of argv)
+    set out to ""
+    repeat with w from 1 to (count of windows)
+      set els to {window w}
+      try
+        set els to {window w} & (entire contents of window w)
+      end try
+      repeat with i from 1 to (count of els)
+        if i > 400 then exit repeat
+        set e to item i of els
+        set r to ""
+        set n to ""
+        set d to ""
+        try
+          set r to (role of e) as text
+        end try
+        try
+          set n to (name of e) as text
+        end try
+        try
+          set d to (description of e) as text
+        end try
+        set out to out & w & tab & i & tab & r & tab & n & tab & d & linefeed
+      end repeat
+    end repeat
+    return out
+  end tell
+end run
+'''
+
 _MENU_ITEMS = r'''
 on run argv
   tell application "Messages" to activate
@@ -501,6 +559,35 @@ def probe(tag: str = "probe") -> Path:
         raise
     except UIError as exc:
         lines.append("B\tERR\t%s" % str(exc)[:200])
+    _escape()
+    # D = which PROCESS draws the panel. On Lucy 1 (2026-12-09) Megan watched
+    # the panel open while A/B/C read nothing new inside Messages: so it is
+    # drawn by another (background) process. List every process with a window
+    # while the panel is open, and read the windows of any that isn't Messages.
+    try:
+        _menu("Conversation", "Show Details")
+        time.sleep(2)
+        procs = _run(_PROCS, [], timeout=120)
+        lines += ["D\tproc\t" + x for x in procs.splitlines() if x.strip()]
+        skip = {"Messages", "Finder", "Dock", "SystemUIServer", "Control Center",
+                "Window Server", "WindowManager", "Notification Center", "Spotlight",
+                "Google Chrome", "Google Chrome for Testing", "Chromium", "Python",
+                "python3", "Terminal", "Claude"}
+        for x in procs.splitlines():
+            name = x.split("\t")[0].strip()
+            if not name or name in skip:
+                continue
+            try:
+                for row in _run(_DUMP_PROC, [name], timeout=60).splitlines():
+                    lines.append("D\t%s\t%s" % (name, row))
+            except NoAccessibility:
+                raise
+            except UIError as exc:
+                lines.append("D\t%s\tERR\t%s" % (name, str(exc)[:160]))
+    except NoAccessibility:
+        raise
+    except UIError as exc:
+        lines.append("D\tERR\t%s" % str(exc)[:200])
     _escape()
     DUMP_DIR.mkdir(parents=True, exist_ok=True)
     path = DUMP_DIR / "ui_{}_{}.tsv".format(
