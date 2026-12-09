@@ -82,7 +82,8 @@ def _o(folder, to, cc=(), **kw):
 
 #: Maud 2026-12-07: these 11 owners, Option 2, every week from WE 12/6.
 OWNERS = {
-    "Kash Rai": _o("1GGP6mKFgedj5yPl46QHqnpgv0VBjvqDa", ["Palace.kash@gmail.com"]),
+    "Kash Rai": _o("1GGP6mKFgedj5yPl46QHqnpgv0VBjvqDa", ["Palace.kash@gmail.com"],
+                   scheduled=False),               # Maud 12/9: stopped for Kash
     # Hammad + Salik (Maud 12/7, change of plans): one "Salik/Hammad" folder ->
     # Commission Sheets/<their name>/ each, own PNL tab in the shared All in One,
     # own email with the other one CC'd.
@@ -1019,7 +1020,10 @@ def fill_pnl(owner, sheet_id, write=False, log=print, aio_id=None, state_file=No
     B = Y for Level 1-3 / Mastermind) inserted above the last rep row so the
     totals' ranges grow. A cell is only written if it is empty or still holds
     what this job wrote last time (PNL_STATE) — anything typed by someone
-    else is left and reported. write=False only prints the plan. Owners with
+    else is left and reported. MANUAL CHANGES STAY (Maud 12/9, Kash): a cell
+    this job filled that someone CLEARED stays blank, and a rep row this job
+    filled that someone DELETED is not added back. PNL_STATE remembers by rep
+    name (not row number), so sorting / moving rows doesn't confuse it. write=False only prints the plan. Owners with
     OWNERS[owner]["pnl"] False (test owners, e.g. Cy) are always a dry run."""
     import json
     import re
@@ -1073,7 +1077,15 @@ def fill_pnl(owner, sheet_id, write=False, log=print, aio_id=None, state_file=No
     rows = _pnl_rows(V)
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
     key = f"{aio['id']}|{tab}|{want}"
-    mine = state.get(key, {})                          # "row:col" -> value written
+    mine = state.get(key, {})
+    if mine and mine.get("v") != 2:
+        # old row-number state (WE 12/6 and before): the PNL was already filled
+        # once, so treat this week's commission-sheet values as ours
+        mine = {"v": 2, "reps": sorted({P._name_key(n) for n, *_ in pay}),
+                "cells": {f"{P._name_key(n)}|{i}": x for n, rv, pd, _r in pay
+                          for i, x in enumerate((rv, pd))}}
+    mine = mine or {"v": 2, "reps": [], "cells": {}}
+    cells, reps = mine["cells"], set(mine["reps"])
     plan, new, kept = [], [], []
 
     def same(x, y):
@@ -1081,26 +1093,37 @@ def fill_pnl(owner, sheet_id, write=False, log=print, aio_id=None, state_file=No
             return round(float(x), 2) == round(float(y), 2)
         except (TypeError, ValueError):
             return str(x if x is not None else "").strip() == str(y if y is not None else "").strip()
+    gone = []
     for name, rev, paid, rule in pay:
+        nk = P._name_key(name)
         hit = _pnl_match(name, rows)
         if hit is None:
-            new.append((name, rev, paid, rule))
+            if nk in reps:                  # we filled it before, someone deleted the row
+                gone.append(name)
+            else:
+                new.append((name, rev, paid, rule))
             continue
-        for c, v in ((cb, rev), (cb + 1, paid)):
+        for i, (c, v) in enumerate(((cb, rev), (cb + 1, paid))):
             have = F[hit[0] - 1][c] if c < len(F[hit[0] - 1]) else ""
-            cell = f"{hit[0]}:{c}"
-            if have in ("", None) or (cell in mine and same(mine[cell], have)):
+            ck = f"{nk}|{i}"
+            blank = have in ("", None)
+            if ck in cells and blank and cells[ck] not in ("", None):
+                if v not in ("", None):     # we filled it, someone cleared it
+                    kept.append((name, f"{hit[2]} {hit[3]}", V[1][c], "(cleared)", v))
+            elif blank or (ck in cells and same(cells[ck], have)):
                 if not same(have, v):
-                    plan.append((hit[0], c, v, name, f"{hit[2]} {hit[3]}"))
+                    plan.append((hit[0], c, v, name, f"{hit[2]} {hit[3]}", ck))
             elif not same(have, v):
                 kept.append((name, f"{hit[2]} {hit[3]}", V[1][c], V[hit[0] - 1][c], v))
     log(f"   PNL {aio['name']} / {tab} / WE {sunday.month}/{sunday.day}:")
-    for r, c, v, name, pn in plan:
+    for r, c, v, name, pn, _k in plan:
         log(f"     write  {pn:<24} {V[1][c]:<10} {v}")
     for name, pn, hd, have, v in kept:
         log(f"     KEPT   {pn:<24} {hd:<10} PNL has {have:>10}  commission sheet {v if v != '' else '(no %)':>8}")
     for name, rev, paid, _r in new:
         log(f"     NEW ROW {name:<23} Brought In {rev}  Got Paid {paid}")
+    for name in gone:
+        log(f"     LEFT OFF {name:<22} (row was removed by hand — not adding it back)")
     if not write:
         log("   (dry run — nothing written to the PNL)")
         return {"plan": plan, "kept": kept, "new": new}
@@ -1126,6 +1149,7 @@ def fill_pnl(owner, sheet_id, write=False, log=print, aio_id=None, state_file=No
                       value_input_option="USER_ENTERED")
             log(f"   PNL: {name} put on empty row {rn}")
         if not new:
+            mine["reps"] = sorted(reps)
             state[key] = mine
             state_path.parent.mkdir(parents=True, exist_ok=True)
             state_path.write_text(json.dumps(state, indent=1))
@@ -1148,9 +1172,6 @@ def fill_pnl(owner, sheet_id, write=False, log=print, aio_id=None, state_file=No
             leader = "Y" if re.match(r"(level|mastermind)", rule.lower()) else "N"
             row[:4] = ["Y", leader, first, " ".join(rest)]
             ws.update(values=[row], range_name=f"A{last}", value_input_option="USER_ENTERED")
-            # cells of ours below the new row moved down one
-            mine = {(f"{int(k.split(':')[0]) + 1}:{k.split(':')[1]}"
-                     if int(k.split(":")[0]) >= last else k): v for k, v in mine.items()}
             log(f"   PNL: new row {last} for {name}")
             last += 1
         state[key] = mine
@@ -1161,9 +1182,11 @@ def fill_pnl(owner, sheet_id, write=False, log=print, aio_id=None, state_file=No
     from gspread.utils import rowcol_to_a1
     if plan:
         ws.batch_update([{"range": rowcol_to_a1(r, c + 1), "values": [[v]]}
-                         for r, c, v, _n, _p in plan], value_input_option="USER_ENTERED")
-        for r, c, v, _n, _p in plan:
-            mine[f"{r}:{c}"] = v
+                         for r, c, v, _n, _p, _k in plan], value_input_option="USER_ENTERED")
+        for r, c, v, _n, _p, ck in plan:
+            cells[ck] = v
+            reps.add(ck.split("|")[0])
+    mine["reps"] = sorted(reps)
     state[key] = mine
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text(json.dumps(state, indent=1))
