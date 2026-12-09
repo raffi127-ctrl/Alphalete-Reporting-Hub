@@ -281,6 +281,8 @@ EXTRA_TYPES = ("NPA", "Clawback")     # "Other" dropped (Maud 2026-11-24)
 EXTRA_ROWS = 150
 SOURCE_HEADER = "AT&T / Spectrum"
 APPS_HEADER = "App Last Week"         # Maud 2026-12-03
+#: blank rows between TOTAL and the level % table
+REF_GAP = 2
 SUNDAY_HEADER = "Sunday Owner's Pay"   # Maud 2026-12-08 (was "Sunday Internet Revenue")
 #: payout headers renamed since — old sheets are read by either name
 #: ("Level / Note" was "Level / Rule" before 12/3)
@@ -1852,14 +1854,13 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     ref = [("Entry Lvl", LEVEL_PCT["entry level"]), ("LVL 1", LEVEL_PCT["level 1"])]
     ref += [(f"{n} apps", pct_) for n, pct_ in sorted(LEADER_APP_TIERS)]
     ref += [("Mastermind", LEVEL_PCT["mastermind"])]
-    rc0 = AUTO_COL + 1
-    for k, (lab, pct_) in enumerate(ref, 3):
+    # under TOTAL (2 blank rows), in Team / Commission % — Maud 2026-12-09
+    rc0 = PC["Team"]
+    for k, (lab, pct_) in enumerate(ref, t + REF_GAP + 1):
         a_, b_ = wr.cell(k, rc0, lab), wr.cell(k, rc0 + 1, pct_)
         b_.number_format = "0%"
         for c in (a_, b_):
             c.border, c.alignment = BORDER, CENTER
-    wr.column_dimensions[get_column_letter(rc0)].width = 16
-    wr.column_dimensions[get_column_letter(rc0 + 1)].width = 10
     wr.auto_filter.ref = f"A1:{get_column_letter(AUTO_COL)}{n}"   # auto too: a sort must move it
     wr.freeze_panes = "B2"            # rep names (and the header) stay in view
     widths(wr, [28, 16, 18, 14, 20, 14, 10, 40, 22, 22, 14, 14, 14, 14, 16, 16, 14, 14, 14, 12, 12])
