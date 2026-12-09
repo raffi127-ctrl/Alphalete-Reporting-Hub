@@ -58,11 +58,13 @@ CHAT_NAME = "{first} Upline Chat"
 
 # The first message is what OPENS the group (Shortcuts' Send Message is the
 # only scriptable multi-recipient send on macOS -- pair_chat.py explains why).
-# One plain sentence [[feedback_appstream_terms_plain_words]].
-WELCOME = "Welcome to the team, {first}! 🎉 This is your upline chat."
+# Wording: Megan 2026-12-09 ("fix grammar flow and show me" -> "yes, switch it").
+WELCOME = ("Welcome to the team, {first}! 🎉 This is your upline chat. Everyone "
+           "in here is here to personally help you, so reach out anytime!")
 
 # Megan: "if we're not 100% on the trainer's number then that should be sent
-# in the group so they can add the correct person".
-TRAINER_UNSURE = "{trainer} (trainer) isn't in here yet. Please add them."
-TRAINER_BLANK = ("No trainer on the sales board yet. Please add them here "
-                 "when you know.")
+# in the group so they can add the correct person". Wording 2026-12-09.
+TRAINER_UNSURE = ("Your leader, {trainer}, isn't in this chat yet. Support team, "
+                  "can you please add them? 🙂")
+TRAINER_BLANK = ("Your leader isn't in this chat yet. Support team, can you "
+                 "please add them? 🙂")

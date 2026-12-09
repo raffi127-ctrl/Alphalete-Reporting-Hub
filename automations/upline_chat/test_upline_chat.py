@@ -4,6 +4,7 @@ Pure rules only -- nothing here reads a Sheet, opens Messages or sends.
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import tempfile
 import unittest
@@ -110,7 +111,7 @@ class Trainers(unittest.TestCase):
                   contacts={"Jay Turnage": "+12670000000"})[0]
         self.assertEqual(c.trainer_status, "unsure")
         self.assertEqual(len(c.recipients), 7)
-        self.assertIn("Jay Turnage (trainer) isn't in here yet", c.notes()[0])
+        self.assertIn("Your leader, Jay Turnage, isn't in this chat yet", c.notes()[0])
 
     def test_unknown_trainer_is_named_in_chat(self):
         c = _plan([_p("A One", trainer="Milagors Colon")],
@@ -146,8 +147,79 @@ class Welcome(unittest.TestCase):
                   {"Macie Smith": "+14695550000"},
                   contacts={"Jay Turnage": "+12670000000"})[0]
         self.assertEqual(R.welcome(c),
-                         "Welcome to the team, Macie! 🎉 This is your upline chat.")
+                         "Welcome to the team, Macie! 🎉 This is your upline chat. "
+                         "Everyone in here is here to personally help you, so "
+                         "reach out anytime!")
         self.assertEqual(c.chat_name, "Macie Upline Chat")
+
+    def test_blank_trainer_asks_support_team(self):
+        c = _plan([_p("Macie Smith")], {"Macie Smith": "+14695550000"})[0]
+        self.assertTrue(R.welcome(c).endswith(
+            "\nYour leader isn't in this chat yet. Support team, can you "
+            "please add them? 🙂"))
+
+
+class RightChatGuard(unittest.TestCase):
+    """Nothing is renamed or left unless the open chat's members are exactly
+    this chat's (Lucy 1 steps through ~160 chats, most of them other groups)."""
+
+    HANDLES = ["+14695550000", "+12145550001", "+12145550002"]
+
+    def _els(self, descs):
+        return [{"id": "AvatarView-GroupParticipant-AddToContactsButton",
+                 "desc": d, "role": "AXButton"} for d in descs]
+
+    def test_exact_members_match(self):
+        from automations.upline_chat import chat as CH
+        els = self._els(["+1 (469) 555-0000", "(214) 555-0001", "+1 (214) 555-0002"])
+        self.assertEqual(CH.wrong_chat_reason(els, self.HANDLES, "+14695550000"), "")
+
+    def test_missing_new_start(self):
+        from automations.upline_chat import chat as CH
+        els = self._els(["(214) 555-0001", "(214) 555-0002", "(214) 555-0003"])
+        self.assertIn("new start", CH.wrong_chat_reason(els, self.HANDLES, "+14695550000"))
+
+    def test_extra_person(self):
+        from automations.upline_chat import chat as CH
+        els = self._els(["(469) 555-0000", "(214) 555-0001", "(214) 555-0002",
+                         "(214) 555-0009"])
+        self.assertTrue(CH.wrong_chat_reason(els, self.HANDLES, "+14695550000"))
+
+    def test_stray_number_same_count(self):
+        from automations.upline_chat import chat as CH
+        els = self._els(["(469) 555-0000", "(214) 555-0001", "(214) 555-0009"])
+        self.assertIn("doesn't", CH.wrong_chat_reason(els, self.HANDLES, "+14695550000"))
+
+
+class TuesdayRunNamesAfterMaking(unittest.TestCase):
+    """2026-12-09: the old per-chat System Events rename can't see Messages'
+    details panel on macOS 26. A live run makes every chat, THEN runs the one
+    finish_pending pass -- and never the old name_and_leave."""
+
+    def test_make_then_one_finish_pass(self):
+        from automations.upline_chat import chat as CH
+        from automations.new_start_followup import pair_chat
+        c = _plan([_p("Macie Smith")], {"Macie Smith": "+14695550000"})[0]
+        c.tuesday = "Here"
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(C, "STATE_PATH", Path(d) / "s.json"), \
+             mock.patch.object(R, "on_lucy_1", return_value=True), \
+             mock.patch.object(R, "build", return_value=(
+                 "WE", dt.date(2026, 12, 7), UPLINES, [c])), \
+             mock.patch.object(R.time, "sleep"), \
+             mock.patch.object(pair_chat, "list_chats", return_value=[]), \
+             mock.patch.object(pair_chat, "find_shortcut", return_value="x"), \
+             mock.patch.object(CH, "open_group") as og, \
+             mock.patch.object(CH, "wait_for_chat", return_value={"id": "x"}), \
+             mock.patch.object(CH, "name_and_leave") as old_way, \
+             mock.patch.object(CH, "finish_pending", return_value={
+                 "Macie Smith": {"renamed": True, "left": True, "note": ""}}) as fin:
+            self.assertEqual(R.main(["--live"]), 0)
+            state = json.loads((Path(d) / "s.json").read_text())
+        og.assert_called_once()
+        fin.assert_called_once()
+        old_way.assert_not_called()
+        self.assertTrue(state["2026-12-07"]["Macie Smith"]["named"])
 
 
 class Uplines(unittest.TestCase):

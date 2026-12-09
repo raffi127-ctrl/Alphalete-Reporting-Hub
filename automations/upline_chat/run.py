@@ -246,10 +246,11 @@ def main(argv: List[str] = None) -> int:
             # ~54 new groups from one Apple ID in a row: pace them, so the
             # account doesn't read as a spam burst.
             time.sleep(PACE_S)
-        out = _make_one(c, existing, leave=not a.no_leave,
-                        ui_ok=not ui_blocked)
-        if out.get("ui_blocked"):
-            ui_blocked = out["ui_blocked"]
+        # MAKE only. Naming + leaving is one pass over Messages afterwards
+        # (finish_pending): on macOS 26 the details panel is only reachable
+        # through the accessibility API, and Lucy finds each chat by its
+        # members -- Lucy 1, 2026-12-09.
+        out = _make_one(c, existing, leave=not a.no_leave, ui_ok=False)
         done[c.name] = out
         state[week_key] = done
         _save_state(state)
@@ -257,8 +258,30 @@ def main(argv: List[str] = None) -> int:
             results["failed"].append((c, out["error"]))
         else:
             results["made"].append(c)
-            if not out.get("named") or (not a.no_leave and not out.get("left")):
-                results["hand"].append((c, out.get("note", "")))
+
+    if live and results["made"]:
+        from automations.upline_chat import chat as CH
+        print("\nNaming + leaving the chats:")
+        time.sleep(PACE_S)   # let the last group land in the list
+        try:
+            fin = CH.finish_pending(leave=not a.no_leave, click=True)
+        except CH.NoAccessibility as exc:
+            ui_blocked, fin = str(exc), {}
+        except Exception as exc:  # noqa: BLE001 -- chats are made; say so
+            print("  naming pass stopped: %s" % str(exc)[:200])
+            fin = {}
+        state = _load_state()
+        for name, r in fin.items():
+            if name in state.get(week_key, {}):
+                state[week_key][name].update(named=r["renamed"], left=r["left"],
+                                             note=r["note"])
+        _save_state(state)
+        for c in results["made"]:
+            r = fin.get(c.name)
+            if not r:
+                results["hand"].append((c, "not found in Lucy's chat list"))
+            elif not r["renamed"] or (not a.no_leave and not r["left"]):
+                results["hand"].append((c, r["note"]))
 
     if skipped:
         print("\nNo chat for %d:" % len(skipped))
@@ -303,8 +326,7 @@ def _make_one(c: P.Chat, existing, leave: bool, ui_ok: bool = True) -> Dict:
                 return out
         out["chat_id"] = chat["id"]
         if not ui_ok:
-            out["note"] = "clicks blocked on Lucy 1 -- not named"
-            return out
+            return out    # named + left by the finish_pending pass
         try:
             res = CH.name_and_leave(chat["id"], text.split("\n")[0],
                                     c.phone, c.chat_name, leave=leave)
