@@ -930,6 +930,20 @@ class SaraFill(unittest.TestCase):
             R.pull(day, log=lambda *_: None)
         filled.assert_called_once()
 
+    def test_churn_reads_the_export_as_sci_sent_it(self):
+        import tempfile
+        from pathlib import Path
+        from automations.nds_churn import run as CRun
+        from automations.nds_metrics import run as R
+        d = Path(tempfile.mkdtemp())
+        filled, raw = d / "nds_orderlog_2026-12-09.csv", d / "nds_raw_orderlog_2026-12-09.csv"
+        filled.write_text("x"); raw.write_text("y")
+        with mock.patch.object(R, "pull", return_value=filled):
+            self.assertEqual(CRun.pull(dt.date(2026, 12, 9), log=lambda *_: None), raw)
+        raw.unlink()
+        with mock.patch.object(R, "pull", return_value=filled):
+            self.assertEqual(CRun.pull(dt.date(2026, 12, 9), log=lambda *_: None), filled)
+
 class SoldUnder(unittest.TestCase):
     """Carlos 11/20: this week's sales under Esmeralda's login, last week's under Sebastian's and the
     customer Sundararaghandran Viswanathan all belong to Jacob."""

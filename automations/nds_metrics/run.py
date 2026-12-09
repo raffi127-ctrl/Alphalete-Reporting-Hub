@@ -149,7 +149,7 @@ def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS,
     if not fresh and out.exists() and out.stat().st_size > 500 \
             and _looks_like_csv(out.read_bytes()):
         log(f"[nds] reusing today's pull ({out.stat().st_size:,} bytes)")
-        return _sara_filled(out, today, log)
+        return _sara_filled(out, today, log) if days == LOOKBACK_DAYS else out
     if out.exists():
         out.unlink()                      # a cached bad download must die
     url = NO._orderlog_url(start, today)
@@ -166,7 +166,7 @@ def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS,
                 # SCI's 12/1/26 Order Log layout -> old names too (no-op otherwise).
                 from automations.shared import order_log_columns as _olc
                 out.write_bytes(_olc.translate_bytes(body)[0])
-                return out if fresh else _sara_filled(out, today, log)
+                return _sara_filled(out, today, log) if (days == LOOKBACK_DAYS and not fresh) else out
             last = (f"status={r.status} bytes={len(body)} "
                     f"csv-like={_looks_like_csv(body)}")
             log("[nds] body head: "
@@ -1318,6 +1318,12 @@ def build_churn_by_rep_png(cols, crew, today, log=print) -> Path:
     # tablets too) by SALE date; the NDS CHURN tab counts phones by POSTED
     # date. Same rules now (NCC.rep_churn = product_box per rep): each
     # table's 0-30 Crew Total IS that tab's All Wireless / BYODs / Air row.
+    # The NDS CHURN tab mirrors Smart Circle's CHURNRATES view, which still
+    # counts AT&T's posting (frozen since 12/5) -- read the export as SCI sent
+    # it, not the SaraPlus-filled one, so this picture stays that tab's.
+    raw = OUT_DIR / f"nds_raw_orderlog_{today.isoformat()}.csv"
+    if raw.exists():
+        cols, crew = load_crew(raw, log=lambda *_a, **_k: None)
     lines = NCC.records_from_rows(cols.header, crew)
     by_cls = NCC.rep_churn(lines, today)
     section_of = {"wireless": "nonbyod", "byod": "byod", "air": "air"}

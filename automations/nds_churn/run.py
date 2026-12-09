@@ -65,8 +65,16 @@ def write_diag(lines, log=print, tab: str = DIAG_TAB) -> None:
 
 
 def pull(today: dt.date, log=print) -> Path:
+    """The day's NDS ORDERLOG export AS SCI SENT IT. Since 12/9 the cached
+    export is filled from SaraPlus (AT&T's posting froze after 12/4,
+    nds_metrics.sara_fill), but Smart Circle's CHURNRATES view -- the tier
+    this report predicts and reconciles against -- still counts AT&T's
+    posting, so churn reads the untouched copy."""
+    from automations.nds_metrics import sara_fill
     from automations.nds_metrics.run import pull as _pull
-    return _pull(today, log=log)
+    p = _pull(today, log=log)
+    raw = sara_fill.raw_path(p)
+    return raw if raw.exists() else p
 
 
 def view_counts(today: dt.date, log=print, fresh: bool = False) -> Optional[dict]:
