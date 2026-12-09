@@ -860,14 +860,14 @@ _STEPS = r"""
 on run argv
   set n to (item 1 of argv) as integer
   set itemName to item 2 of argv
-  set back to (item 3 of argv) is "prev"
+  set goUp to (item 3 of argv) is "prev"
   tell application "System Events" to tell process "Messages"
     set frontmost to true
     repeat n times
       try
         click menu item itemName of menu "Window" of menu bar 1
       on error
-        if back then
+        if goUp then
           key code 48 using {control down, shift down}
         else
           key code 48 using control down
