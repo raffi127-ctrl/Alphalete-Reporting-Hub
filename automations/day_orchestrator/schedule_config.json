@@ -22471,7 +22471,7 @@
    "priority": "P3",
    "freshness_target": null,
    "depends_on": [],
-   "verify": null,
+   "verify": {"type": "manifest", "report_id": "applicant_stream_card_weekly"},
    "timeout_minutes": 240,
    "machine": "Lucy 2"
   },

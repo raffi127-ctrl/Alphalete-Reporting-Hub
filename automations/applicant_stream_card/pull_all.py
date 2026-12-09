@@ -41,6 +41,50 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "output"
 KEEP_WEEKS = 6
+# The orchestrator's verify reads this manifest (schedule_config
+# `applicant_stream_card_weekly` -> verify: manifest). Megan 2026-12-09: the
+# 12/8 alert stayed open after a clean re-run because nothing could prove
+# the card was written ("verify not wired and it wrote no manifest").
+REPORT_ID = "applicant_stream_card_weekly"
+
+
+def _card_path(oid):
+    return OUTPUT / "applicant-stream-card-{}.html".format(oid)
+
+
+def _card_written(oid, since):
+    """True only when this run's card file is on disk: exit 0 alone is not
+    proof (green means delivered)."""
+    p = _card_path(oid)
+    try:
+        return p.stat().st_mtime >= since.timestamp() - 1
+    except OSError:
+        return False
+
+
+def _manifest(oid, ok, *, seed=False):
+    """Record this run for the orchestrator's verify. A START seed (nothing
+    done yet) is ok=false and silent, so a run that hangs or is killed can
+    never be read as clean off an older file. The end-of-run write is the
+    real answer. A failure stays silent here too: pull_all exits 1, and the
+    orchestrator's own failure alert already covers it — one alert, not two.
+    Never breaks the run."""
+    try:
+        from automations.shared.run_manifest import write_manifest
+        if seed:
+            write_manifest(REPORT_ID, failed=["{} (run did not finish)".format(oid)],
+                           kind="part", note="run started, not finished",
+                           alert=False)
+            return
+        bad = ["{} {}".format(oid, k) for k, v in ok.items() if not v]
+        good = ["{} {}".format(oid, k) for k, v in ok.items() if v]
+        write_manifest(REPORT_ID, failed=bad, succeeded=good, kind="part",
+                       note=("card written: " + _card_path(oid).name) if not bad
+                       else "{} of {} parts failed".format(len(bad), len(ok)),
+                       alert=not bad)
+    except Exception as e:  # noqa: BLE001
+        print("[pull_all] manifest not written: {}: {}".format(
+            type(e).__name__, e), flush=True)
 
 
 def mon_sat_weeks(n, today=None):
@@ -126,6 +170,8 @@ def main(argv=None):
                     help="leave AI Settings + templates as they are")
     a = ap.parse_args(argv)
     oid = a.office.strip()
+    started = dt.datetime.now()
+    _manifest(oid, {}, seed=True)
     dump_p = OUTPUT / "sms_thread_dump_{}.json".format(oid)
     log_p = OUTPUT / "sms_log_{}.json".format(oid)
     # A machine that has never pulled this office (a Lucy on its first
@@ -180,9 +226,11 @@ def main(argv=None):
     env = None
     if any(not v for v in ok.values()):
         env = dict(os.environ, HUB_AUTOPUBLISH="0")
-    ok["card"] = _run("card-" + oid, "automations.applicant_stream_card.run",
-                      "--office", oid, env=env)
+    ok["card"] = (_run("card-" + oid, "automations.applicant_stream_card.run",
+                       "--office", oid, env=env)
+                  and _card_written(oid, started))
     bad = [k for k, v in ok.items() if not v]
+    _manifest(oid, ok)
     print("[pull_all] {} done: {} of {} parts ok{}".format(
         oid, len(ok) - len(bad), len(ok),
         "" if not bad else " — FAILED: " + ", ".join(bad)), flush=True)
