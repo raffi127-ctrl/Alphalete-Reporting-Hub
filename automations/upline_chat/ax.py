@@ -292,31 +292,49 @@ def probe2_lines(search_for: str = "") -> List[str]:
     edit = find(before, label="edit", exact=True)
     lines.append("G\tedit buttons\t%d" % len(edit))
     if edit:
-        lines.append("G\tpress\t%d" % press(edit[0]["el"]))
-        time.sleep(1.5)
-        after = walk(front_window(a))
-        old = {(d["role"], d["title"], d["desc"], d["id"]) for d in before}
-        for d in _labelled(after):
-            if (d["role"], d["title"], d["desc"], d["id"]) not in old:
-                lines.append(_row("G+", d))
-        for m in children(a):
-            if text_attr(m, "AXRole") in ("AXMenu", "AXWindow", "AXSheet"):
-                for d in _labelled(walk(m, cap=300)):
-                    lines.append(_row("Gapp", d))
-        lines.append("G\tTEXT FIELDS AFTER EDIT")
-        for d in find(after, role="AXTextField"):
-            lines.append(_row("Gtf", d))
+        lines.append("G\tpress edit\t%d" % press(edit[0]["el"]))
+        time.sleep(1.2)
+        item = find(walk(front_window(a)), role="AXMenuItem", ident="edit_name")
+        lines.append("G\tname items\t%d" % len(item))
+        if item:
+            old = {(d["role"], d["title"], d["desc"], d["id"])
+                   for d in walk(front_window(a))}
+            lines.append("G\tpress name item\t%d" % press(item[0]["el"]))
+            time.sleep(2)
+            # Opened, NOT typed in: list what the name editor shows, in the
+            # window and anywhere else in the app, then cancel out.
+            for d in _labelled(walk(front_window(a))):
+                if (d["role"], d["title"], d["desc"], d["id"]) not in old:
+                    lines.append(_row("G+", d))
+            for m in children(a):
+                r = text_attr(m, "AXRole")
+                if r in ("AXWindow", "AXSheet", "AXMenu") and not _CF.CFEqual(
+                        m, front_window(a)):
+                    for d in _labelled(walk(m, cap=300)):
+                        lines.append(_row("Gapp", d))
+            for d in find(walk(front_window(a)), role="AXTextField"):
+                lines.append(_row("Gtf", d))
+            cancel = find(walk(front_window(a)), label="cancel", exact=True)
+            lines.append("G\tcancel buttons\t%d" % len(cancel))
+            if cancel:
+                lines.append("G\tpress cancel\t%d" % press(cancel[0]["el"]))
+                time.sleep(1)
     if search_for:
         els = walk(front_window(a))
         box = find(els, role="AXTextField", label="search")
         lines.append("H\tsearch boxes\t%d" % len(box))
         if box:
             lines.append("H\tset\t%d" % set_text(box[0]["el"], search_for))
-            time.sleep(3)
-            res = walk(front_window(a))
-            for d in _labelled(res):
-                if d["role"] in ("AXStaticText", "AXButton", "AXCell", "AXRow",
-                                 "AXGenericElement") and d["depth"] <= 9:
-                    lines.append(_row("H", d))
+            for wait in (3, 6):
+                time.sleep(wait)
+                res = walk(front_window(a))
+                lst = find(res, ident="CKConversationListCollectionView")
+                lines.append("H\tafter %ds: %d elements" % (wait, len(res)))
+                if lst:
+                    for d in _labelled(walk(lst[0]["el"], cap=600)):
+                        lines.append(_row("H%d" % wait, d))
             set_text(box[0]["el"], "")
+            clear = find(walk(front_window(a)), label="clear text", exact=True)
+            if clear:
+                press(clear[0]["el"])
     return lines
