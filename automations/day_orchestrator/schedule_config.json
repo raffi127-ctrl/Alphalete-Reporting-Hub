@@ -5217,6 +5217,31 @@
    "depends_on": [],
    "verify": null
   },
+  "probe_onboarding_seed_names": {
+   "_note": "READ-ONLY probe (2026-12-09): WHICH NAMES the seed would put on the board, not just how many. Runs icd_onboarding.run --only seed_names with NO --write. The seed's own log counts ('11 to add') without naming anybody, and the question after adding Raf's third funnel 24065 'Alphalete FULL AI' was WHO those eleven are -- Megan, 2026-12-09: \"i want it accurate\", having found Raven Smith on Raf's own OBCL and not on ours. seed_names is the same seed with the Showed Up half left off (eco_steps.seed_names, step 7), so it is one de-duplicator and one funnel-label decision, never a second reader that could drift. Comparing the two boards by name instead is NOT the same answer: it said 19 missing where the seed said 11. Read it with `lucy logdump rerun-<stamp>-probe_onboarding_seed_names.log`, which writes the whole log to a tab -- logtail truncates and its grep argument is not applied. No machine: any Lucy with an AppStream session can select the office. weekdays [] = manual only.",
+   "on_scheduler": true,
+   "hand_run_only": true,
+   "display_name": "Probe the onboarding seed names (read-only)",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.icd_onboarding.run"
+   ],
+   "base_args": [
+    "--office",
+    "raf",
+    "--only",
+    "seed_names"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "timeout_minutes": 25,
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null
+  },
   "probe_onboarding_ownerville": {
    "_note": "READ-ONLY probe (2026-12-09): what the OwnerVille pass MATCHES, and who it does not. Runs icd_onboarding.run --only ownerville with NO --write, so it reads View Progress for both campaigns and writes no cell. THE QUESTION IT ANSWERS: a blank cell on the board cannot tell 'OwnerVille has not got this person' from 'found them, nothing done' -- fillers.plan skips False and None alike -- and the pass's own log, which says both, is on the office's Mac because eco_job.maybe_run starts it detached. This runs the same read where its log can be read: the census line says 'asked about N of M Spectrum row(s), matched K', plus the roster size and every name that did not match. Read it with `lucy logtail rerun probe_onboarding_ownerville 200`. No machine: any Lucy with an OwnerVille session can select the office, and that is the same session the 8am OBCL sweep uses -- so a name matched here that the ECO Mac misses points at the office's own OwnerVille, not at the matcher. weekdays [] = manual only.",
    "on_scheduler": true,
