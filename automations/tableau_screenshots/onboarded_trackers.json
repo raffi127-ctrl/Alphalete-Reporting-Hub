@@ -749,9 +749,11 @@
   },
   {
     "key": "dana",
-    "label": "Dana's Local Office",
+    "label": "#thirdcoast-sales",
     "owner": "Dana Iverson",
-    "channel_ids": [],
+    "channel_ids": [
+      "C0CR1EUMJSW"
+    ],
     "trackers": [
       "att_country",
       "att_country_internet_only",
@@ -763,6 +765,6 @@
       "quantum_fiber",
       "vzftr"
     ],
-    "notes": "wired by hand 2026-12-09 (her Lucy ECO enrollment); all 9 trackers like george-delgado; channel_ids filled once her ECO sign-up names the channel."
+    "notes": "wired by hand 2026-12-09 (her Lucy ECO enrollment); all 9 trackers like george-delgado; channel #thirdcoast-sales named by Megan 2026-12-09."
   }
 ]
