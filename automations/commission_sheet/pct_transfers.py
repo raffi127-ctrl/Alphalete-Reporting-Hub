@@ -227,8 +227,8 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
         spm = re.sub(r"\D", "", cells[_col(header, C.TR_SPM)])[-9:]
         dkey = (tuple(sorted(customer_keys(cust))), nrm(frm), is_bonus, bool(split),
                 spm or nrm(cells[c_qty]))
-        if dkey in seen:
-            check("duplicate submission — already counted above")
+        if dkey in seen:          # Maud 2026-12-09: duplicates can be disregarded —
+            P.applied.append(f"r{n} {cust}: duplicate submission, skipped")   # not to check
             continue
         seen.add(dkey)
 

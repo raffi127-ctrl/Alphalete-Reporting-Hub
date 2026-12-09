@@ -209,7 +209,8 @@ DATE_RATES = {dt.date(2026, 11, 26): (0.70, "Thanksgiving 70%")}
 #: Sunday Owner's Pay (Maud 2026-12-02: Ian Rodriguez's 11/29 sale).
 NO_SUNDAY_BONUS = {("Ian Rodriguez", dt.date(2026, 11, 29))}
 #: Every DD / Spectrum line sold under one rep belongs to another, every week
-#: (Maud 2026-12-09: "Joshua Mascorro sales are Amjad").
+#: (Maud 2026-12-09: "Joshua Mascorro sales are Amjad") — but only the sales NOT
+#: on ATT Sales Transfers: a transfer always wins.
 SALES_BELONG_TO = {"Joshua Mascorro": "Amjad Malhas"}
 SOLD_UNDER_NOTE = "Sold under "
 #: Like DATE_RATES, for one source's lines only, over a sale-date range:
@@ -1515,15 +1516,6 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
               f"${sum(r['Total $ to ICD'] for r in edited if r.get('_src') == CR.SOURCE):,.2f} "
               f"({CR.week_saturday(sp_raw, sp_head):%m/%d/%Y} report)")
 
-    belong = {_name_key(a): b for a, b in SALES_BELONG_TO.items()}
-    for rec in edited:
-        to = belong.get(_name_key(rec["Rep Full Name"]))
-        if to:
-            rec[NOTE_COL] = _add_note(rec[NOTE_COL], SOLD_UNDER_NOTE + rec["Rep Full Name"])
-            rec["Rep Full Name"] = to
-            print(f"   {SOLD_UNDER_NOTE}{rec[NOTE_COL].split(SOLD_UNDER_NOTE)[-1]}: "
-                  f"{rec['Customer Name']} -> {to}")
-
     carried, carried_from, carried_bonus = [], None, {}
     if carry_from:
         carried, carried_from = carried_lines(carry_from)
@@ -1604,6 +1596,17 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                       f"{T.C.TAB_TRANSFERS!r}")
         except Exception as e:                          # noqa: BLE001
             print(f"!! could not read ATT Sales Transfers ({type(e).__name__}: {e})")
+    # AFTER the transfers: a sale on ATT Sales Transfers goes where the form
+    # says; only the rest follow SALES_BELONG_TO (Maud 2026-12-09)
+    belong = {_name_key(a): b for a, b in SALES_BELONG_TO.items()}
+    for rec in edited:
+        to = belong.get(_name_key(rec["Rep Full Name"]))
+        if to:
+            rec[NOTE_COL] = _add_note(rec[NOTE_COL], SOLD_UNDER_NOTE + rec["Rep Full Name"])
+            rec["Rep Full Name"] = to
+            print(f"   {SOLD_UNDER_NOTE}{rec[NOTE_COL].split(SOLD_UNDER_NOTE)[-1]}: "
+                  f"{rec['Customer Name']} -> {to}")
+
     for mv in moves or []:                       # moved by hand (after transfers)
         hit = 0
         for d in edited:
