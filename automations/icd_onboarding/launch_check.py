@@ -48,12 +48,18 @@ def _office(key: str):
 
 
 def check_ov_program(key: str) -> Check:
-    o = _office(key)
-    said = (getattr(o, "ov_program", "") or "").strip() if o else ""
+    # THE SAME READER THE PASS USES, per this module's own rule: a check that
+    # agrees with itself and disagrees with the thing it is checking is worse
+    # than no check. It used to read the config dict alone, so an office that
+    # answered the enrolment form would still have failed here.
+    from automations.icd_onboarding.eco_steps import _ov_program
+    said = (_ov_program(key) or "").strip()
     return Check(
         "OwnerVille programme", bool(said), said or "not set",
-        "Open OwnerVille's campaign dropdown on this office's login and add "
-        "the exact option text to OFFICES[%r].ov_program in "
+        "The office answers it on the LucyECO onboarding enrolment form "
+        "(a dropdown), which writes the OwnerVille Programme column on the "
+        "relay's Office Settings tab. To pin it in code instead, add the "
+        "exact option text to OFFICES[%r].ov_program in "
         "automations/office_admin/config.py." % key,
         "the five OwnerVille columns and the Owner Submit press. A wrong or "
         "missing one reads an EMPTY table, which looks exactly like nobody "

@@ -109,6 +109,27 @@ CLOCK: List[Question] = [
              TIME_ZONE_CHOICES, "Central", True),
 ]
 
+# WHICH OWNERVILLE CAMPAIGN THE OFFICE IS ON (Megan, 2026-12-09: "program
+# should be a dropdown just like the eco enrollment form"). It was only ever
+# in `office_admin.config.OFFICES[key].ov_program` -- a hand-written dict
+# holding two offices -- so every other office's OwnerVille pass skipped for
+# want of an answer nobody could give it.
+#
+# A DROPDOWN AND NOT A BOX, because the value has to be OwnerVille's own
+# option text character for character. A near miss does not fail: it reads an
+# empty roster, which looks exactly like an office where nobody has done
+# anything (`launch_check.check_ov_program`).
+#
+# THE CHOICES COME FROM THE CAMPAIGN CONSTANTS, not from a list typed here, so
+# a renamed campaign cannot leave this offering an option OwnerVille has not
+# got. `_ov_choices` is pinned to those constants by a test.
+def _ov_choices() -> tuple:
+    from automations.digi_docs import config as DDC
+    return (DDC.ADD_CAMPAIGN, DDC.SPECTRUM_CAMPAIGN)
+
+
+OV_PROGRAM_CHOICES = _ov_choices()
+
 # WHAT THE ONBOARDING BOARD NEEDS. Both columns are read today and neither
 # existed on the tab until this form created it.
 BOARD: List[Question] = [
@@ -117,6 +138,13 @@ BOARD: List[Question] = [
              "Apex are skipped for your office rather than sitting unticked "
              "for ever.",
              ("Yes", "No"), "Yes", True),
+    Question("ov_program", OS.COL_OV_PROGRAM,
+             "Which campaign is your office on in OwnerVille?",
+             "Pick the one your reps' roster sits under. We read your "
+             "onboarding progress off that campaign's View Progress page, and "
+             "the wrong one shows an empty page rather than an error -- so "
+             "your whole team would look untouched.",
+             OV_PROGRAM_CHOICES, "", True),
     Question("rate", OS.COL_RATE, "What do you pay per hour?",
              "Apex will not save a record without it. Yours, not ours -- "
              "$10.00 is Alphalete's.",

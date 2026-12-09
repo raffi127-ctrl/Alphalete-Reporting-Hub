@@ -34,6 +34,7 @@ TAB = "Office Settings"
 COL_OFFICE = "Office"
 COL_BLUEINK = "Blue Ink"
 COL_RATE = "Rate of Pay"
+COL_OV_PROGRAM = "OwnerVille Programme"
 
 # THE REST OF WHAT APEX ASKS (Megan, 2026-11-19: "this should be on the
 # enrollment form so we can have them enter in what is correct for them").
@@ -114,6 +115,37 @@ def uses_blueink(office_key: str, book=None) -> Optional[bool]:
         if said in NO:
             return False
         return None
+    return None
+
+
+def ov_program(office_key: str, book=None) -> Optional[str]:
+    """Which OwnerVille campaign this office's own roster is under, or None.
+
+    Megan, 2026-12-09: *"program should be a dropdown just like the eco
+    enrollment form"*. It used to live ONLY in
+    `office_admin.config.OFFICES[key].ov_program`, a hand-written dict with
+    two entries in it -- so every other office's OwnerVille pass skipped,
+    which is correct behaviour and an unanswerable question at the same time.
+
+    NONE IS NOT A DEFAULT, for the same reason as `rate_of_pay`. Reading the
+    wrong campaign does not fail: it returns an EMPTY table, which looks
+    exactly like an office where nobody has done anything, so a guess here
+    would show up as a whole roster quietly behind rather than as an error
+    (`launch_check.check_ov_program` says this in its own words). An office
+    nobody has asked returns None and its pass skips, out loud.
+
+    The choices the form offers come from the campaign constants themselves
+    (`eco_onboarding.settings.OV_PROGRAM_CHOICES`), so a renamed campaign
+    cannot leave a dropdown offering an option OwnerVille no longer has.
+    """
+    key = str(office_key or "").strip().lower()
+    if not key:
+        return None
+    for r in _rows(book):
+        if r.get(COL_OFFICE, "").strip().lower() != key:
+            continue
+        said = r.get(COL_OV_PROGRAM, "").strip()
+        return said or None
     return None
 
 

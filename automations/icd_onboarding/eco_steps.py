@@ -1608,9 +1608,29 @@ def _walked_in_after_a_no_show(office_key: str, week_start: dt.date,
 # `run.from_ownerville` is a delegate now. One body, as with the seed.
 
 def _ov_program(office_key: str) -> str:
+    """This office's OwnerVille campaign: the config dict, else its own answer.
+
+    `office_admin.config.OFFICES` is hand-written and held two offices, so
+    until 2026-12-09 this returned "" for everybody else and their OwnerVille
+    pass skipped -- right, but unanswerable. The enrolment form now asks it as
+    a dropdown (Megan: "program should be a dropdown just like the eco
+    enrollment form") and the answer lands on the Office Settings tab.
+
+    THE DICT STILL WINS where it has an entry: Alphalete's own campaign is
+    there, and an office somebody has deliberately pinned in code should not
+    be overridden by a form. "" still means nobody has said, and the pass
+    still skips rather than guessing.
+    """
     from automations.office_admin import config as OC
     o = OC.office(office_key)
-    return (getattr(o, "ov_program", "") if o else "") or ""
+    said = (getattr(o, "ov_program", "") if o else "") or ""
+    if said.strip():
+        return said
+    try:
+        from automations.icd_onboarding import office_steps as OS
+        return (OS.ov_program(office_key) or "").strip()
+    except Exception:          # noqa: BLE001 -- a sheet we cannot read is not
+        return ""              # an answer; the caller skips and says so
 
 
 def _board_names(office_key: str, week_start: dt.date,

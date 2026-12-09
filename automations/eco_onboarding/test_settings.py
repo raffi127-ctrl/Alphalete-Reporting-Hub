@@ -55,9 +55,14 @@ class WhatCountsAsAnswered(unittest.TestCase):
     # REQUIRED (2026-11-24): a blank one is the Central fallback, which looks
     # like an answer and is not. An office in Tampa getting Central would have
     # every bundle go an hour early.
+    # `ov_program` joined on 2026-12-09 and is REQUIRED: the OwnerVille pass
+    # reads this office's progress off that campaign's View Progress page, and
+    # the wrong campaign returns an EMPTY page rather than an error -- so the
+    # whole office would read as untouched instead of as unconfigured.
     GOOD = {"state": "Florida", "city": "Tampa", "blue_ink": "Yes",
             "bundle": "TAMPA ONBOARDING PACKET",
             "calendar_view": "Yes", "time_zone": "Eastern",
+            "ov_program": "RES-AT&T",
             "rate": "12.50", "pay_state": "Florida", "tax_state": "Florida"}
 
     def test_a_complete_answer_has_no_problems(self):
@@ -141,3 +146,60 @@ class TheBundleIsOnlyAskedOfOfficesThatHaveBlueInk(unittest.TestCase):
         said = [p for p in S.problems(a) if "bundle" in p]
         self.assertEqual(len(said), 1)
         self.assertIn("Templates", said[0], "say where to go and look")
+
+
+# --- the OwnerVille programme dropdown (Megan, 2026-12-09) ------------------
+
+def test_the_programme_is_a_dropdown_not_a_box():
+    """Megan, 2026-12-09: "program should be a dropdown just like the eco
+    enrollment form". The value has to be OwnerVille's own option text
+    character for character -- a near miss reads an EMPTY roster, which looks
+    exactly like an office where nobody has done anything, so a free-text box
+    would turn a typo into a whole team silently reading as behind.
+    """
+    from automations.eco_onboarding import settings as S
+    q = next(q for q in S.BOARD if q.field == "ov_program")
+    assert q.choices, "it must offer choices rather than free text"
+    assert q.required, "the pass skips without it, so it cannot be optional"
+    assert q.default == "", \
+        "no default: one office must never inherit another's campaign"
+
+
+def test_the_choices_come_from_the_campaign_constants():
+    """Not a list retyped in the form. `digi_docs.config` is what actually
+    adds a person under a campaign, so if a campaign is ever renamed there
+    the dropdown must move with it rather than offering an option OwnerVille
+    has not got."""
+    from automations.digi_docs import config as DDC
+    from automations.eco_onboarding import settings as S
+    assert S.OV_PROGRAM_CHOICES == (DDC.ADD_CAMPAIGN, DDC.SPECTRUM_CAMPAIGN)
+    q = next(q for q in S.BOARD if q.field == "ov_program")
+    assert tuple(q.choices) == S.OV_PROGRAM_CHOICES
+
+
+def test_the_answer_lands_where_the_reader_looks():
+    """The form's column and `office_steps.ov_program`'s column are the same
+    cell -- the two were written apart and a mismatch would read as "nobody
+    has answered" for ever."""
+    from automations.eco_onboarding import settings as S
+    from automations.icd_onboarding import office_steps as OS
+    q = next(q for q in S.BOARD if q.field == "ov_program")
+    assert q.column == OS.COL_OV_PROGRAM == "OwnerVille Programme"
+
+
+class TheProgrammeIsRequired(unittest.TestCase):
+    """It is not enough for the dropdown to exist: `problems` has to hold the
+    office back when it is unanswered, the same way a missing rate does.
+    Otherwise an office enrols "successfully" and its OwnerVille pass skips
+    every hour with nobody told why."""
+
+    def test_an_unanswered_programme_is_a_problem(self):
+        a = dict(WhatCountsAsAnswered.GOOD)
+        a.pop("ov_program")
+        said = S.problems(a)
+        self.assertTrue(said, "an office with no campaign must not pass")
+
+    def test_a_blank_programme_is_a_problem_too(self):
+        a = dict(WhatCountsAsAnswered.GOOD)
+        a["ov_program"] = "   "
+        self.assertTrue(S.problems(a))

@@ -715,3 +715,36 @@ def test_the_budget_is_still_only_spent_on_a_short_read():
     body = _missing_branch(code_only=True)
     assert body.index("if complete:") < body.index("lookup_person("), \
         "the search must come after the complete/short decision, never before"
+
+
+# --- where the OwnerVille programme comes from ------------------------------
+
+def test_the_config_dict_still_wins_over_the_form():
+    """An office somebody pinned in code is not overridden by a form answer.
+    Alphalete's own campaign lives in that dict."""
+    from automations.icd_onboarding import eco_steps as _ES
+    src = inspect.getsource(_ES._ov_program)
+    assert src.index("OC.office") < src.index("office_steps"), \
+        "the config dict must be consulted before the sheet"
+    assert "if said.strip():" in src, "a config answer must short-circuit"
+
+
+def test_an_unreadable_sheet_is_not_an_answer():
+    """A Sheets failure must not come back as a campaign, and must not raise
+    either: the caller's job is to skip and SAY it skipped. Returning
+    something plausible here would read an empty roster instead."""
+    from automations.icd_onboarding import eco_steps as _ES
+    src = inspect.getsource(_ES._ov_program)
+    assert 'return ""' in src.split("except")[-1], \
+        "an unreadable sheet has to fall back to no answer"
+
+
+def test_the_launch_check_asks_the_same_way_the_pass_does():
+    """launch_check's own rule: "a check that agrees with itself and
+    disagrees with the thing it is checking is worse than no check". It read
+    the config dict alone, so an office that had answered the form would
+    still have failed its launch check."""
+    from automations.icd_onboarding import launch_check as LC
+    src = inspect.getsource(LC.check_ov_program)
+    assert "_ov_program" in src, \
+        "the check must call the resolver, not re-read the config dict"
