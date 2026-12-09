@@ -180,7 +180,7 @@ class Updates(unittest.TestCase):
         def edit(self, ts, text):
             self.edits.append((ts, text))
 
-    def test_new_answers_edit_the_post_flag_them_and_tag_eve(self):
+    def test_new_answers_edit_the_post_flag_them_no_reply(self):
         st, out = self.state(), self.EditOut()
         st["announced"] = run._finished(st)
         st["counts"] = M.counts(run._summary_rows(st))
@@ -194,21 +194,40 @@ class Updates(unittest.TestCase):
         self.assertIn(f"> {M.NEW} Bo Owner (3)", text)
         self.assertIn("> Clean Start (1)", text)          # old news: no ❗
         self.assertIn(f"• No reply yet: *0* {M.NEW}", text)
-        self.assertEqual(out.posts, [(f"<@{C.EVELYN}> - updates on 12/8 ✅", "T1")])
-        out.posts.clear()
-        run.summary(st, out, dt.date(2026, 12, 9))         # nobody new
-        self.assertNotIn(M.NEW, out.edits[-1][1])           # last run's ❗ gone
-        self.assertEqual(out.posts, [(f"<@{C.EVELYN}> - updates on 12/9 ❌", "T1")])
+        self.assertTrue(text.endswith(f"_Last change: 12/8 ({M.NEW} = new)_"))
+        self.assertEqual(out.posts, [])                    # no reply, no tag
 
-    def test_no_change_no_edit_still_tags(self):
+    def test_quiet_day_keeps_last_changes_flags(self):
         st, out = self.state(), self.EditOut()
         st["announced"] = run._finished(st)
-        run.summary(st, out, dt.date(2026, 12, 8))
         st["counts"] = M.counts(run._summary_rows(st))
-        out.edits.clear(); out.posts.clear()
+        st["offices"]["2"].update(status="done", removed=[])
+        run.summary(st, out, dt.date(2026, 12, 8))
+        out.edits.clear()
+        run.summary(st, out, dt.date(2026, 12, 9))         # nobody new
+        self.assertEqual(out.edits, [])                    # 12/8's ❗ stay
+        self.assertEqual(out.posts, [])
+
+    def test_next_change_moves_the_flags(self):
+        st, out = self.state(), self.EditOut()
+        st["announced"] = run._finished(st)
+        st["counts"] = M.counts(run._summary_rows(st))
+        st["offices"]["2"].update(status="done", removed=[])
+        run.summary(st, out, dt.date(2026, 12, 8))
+        st["offices"]["3"].update(status="done", removed=[])
+        run.summary(st, out, dt.date(2026, 12, 10))
+        text = out.edits[-1][1]
+        self.assertIn("> Ann Owner (2)", text)             # old ❗ gone
+        self.assertIn(f"> {M.NEW} Bo Owner (3)", text)     # new ❗ in
+        self.assertIn("_Last change: 12/10", text)
+        self.assertEqual(out.posts, [])
+
+    def test_open_month_without_counts_and_no_news_is_left_alone(self):
+        st, out = self.state(), self.EditOut()             # 12/8 state: no counts
+        st["announced"] = run._finished(st)
         run.summary(st, out, dt.date(2026, 12, 9))
-        self.assertEqual(out.edits, [])
-        self.assertEqual(out.posts, [(f"<@{C.EVELYN}> - updates on 12/9 ❌", "T1")])
+        self.assertEqual((out.edits, out.posts), ([], []))
+        self.assertIn("counts", st)
 
     def test_refresh_summary_only_edits(self):
         from unittest import mock
@@ -224,19 +243,19 @@ class Updates(unittest.TestCase):
         self.assertTrue(saved[0]["summary_text"].startswith(f"*{C.SUMMARY_HEAD}*"))
 
     def test_owners_who_only_picked_names_are_not_news(self):
-        st, out = self.state(), self.FakeOut()
+        st, out = self.state(), self.EditOut()
         st["announced"] = run._finished(st)
+        st["counts"] = M.counts(run._summary_rows(st))
         st["offices"]["2"]["status"] = "selected"
         run.summary(st, out, dt.date(2026, 12, 8))
-        self.assertEqual(out.posts, [(f"<@{C.EVELYN}> - updates on 12/8 ❌", "T1")])
+        self.assertEqual((out.edits, out.posts), ([], []))
 
     def test_month_already_open_when_this_shipped(self):
-        st, out = self.state(), self.FakeOut()      # no "announced" in the file
+        st, out = self.state(), self.EditOut()      # no "announced" in the file
         run.poll(st, type("Dry", (), {"mode": "dry"})(), dt.date(2026, 11, 3))
         self.assertEqual(st["announced"], ["1"])
         run.summary(st, out, dt.date(2026, 11, 3))
-        self.assertEqual(len(out.posts), 1)
-        self.assertIn("❌", out.posts[0][0])
+        self.assertEqual((out.edits, out.posts), ([], []))
 
 
 class OldUpdates(unittest.TestCase):
@@ -246,8 +265,11 @@ class OldUpdates(unittest.TestCase):
                 {"ts": "1", "user": "L", "text": "Update: 1 more owner answered"},
                 {"ts": "2", "user": "X", "text": "Update: from a person"},
                 {"ts": "3", "user": "L", "text": "Still waiting on these owners"},
-                {"ts": "4", "user": "L", "text": "Update: 2 more owners answered"}]
-        self.assertEqual(run.old_update_replies(msgs, "L", {"T", "S"}), ["1", "4"])
+                {"ts": "4", "user": "L", "text": "Update: 2 more owners answered"},
+                {"ts": "5", "user": "L", "text": f"<@{C.EVELYN}> - updates on 12/9 ❌"},
+                {"ts": "6", "user": "X", "text": f"<@{C.EVELYN}> - updates on 12/9 ✅"}]
+        self.assertEqual(run.old_update_replies(msgs, "L", {"T", "S"}),
+                         ["1", "4", "5"])
 
 
 class ProtectedStaff(unittest.TestCase):

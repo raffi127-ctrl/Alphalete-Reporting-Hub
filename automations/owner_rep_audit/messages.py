@@ -128,7 +128,8 @@ def counts(offices: List[Dict]) -> Dict[str, int]:
             "waiting": sum(1 for o in offices if o["status"] != "done")}
 
 
-def summary(offices: List[Dict], flagged=frozenset(), before=None) -> str:
+def summary(offices: List[Dict], flagged=frozenset(), before=None,
+            changed_on=None) -> str:
     """The month's results: the ONE post of the thread, edited in place each
     run (Eve 12/8: no more "Update" replies). The counts as bullets on top,
     then each list one name per line.
@@ -136,6 +137,7 @@ def summary(offices: List[Dict], flagged=frozenset(), before=None) -> str:
     flagged: office ids that finished since the last edit -> a red ❗ on their
     line. before: the counts at the last edit -> a ❗ on each count that moved.
     Last run's ❗ are gone because the text is rebuilt from scratch.
+    changed_on: the day of this change -> a last line saying so.
 
     offices: [{owner, office, status, removed:[names], confirmed_on}]"""
     done_ = [o for o in offices if o["status"] == "done" and o["removed"]]
@@ -165,14 +167,10 @@ def summary(offices: List[Dict], flagged=frozenset(), before=None) -> str:
         out += _list("✅ Nobody left", clean, flagged)
     if waiting:
         out += _list("⚠️ No reply yet", waiting)
+    if changed_on is not None:
+        out += ["", f"_Last change: {changed_on.month}/{changed_on.day} "
+                    f"({NEW} = new)_"]
     return "\n".join(out)
-
-
-def eve_ping(day, changed: bool) -> str:
-    """The only reply each run leaves in the thread (Eve 12/8): a tag and
-    yes/no. The ❗ in the post above say where."""
-    return (f"<@{C.EVELYN}> - updates on {day.month}/{day.day} "
-            f"{'✅' if changed else '❌'}")
 
 
 def pending_for_evelyn(offices: List[Dict]) -> str:

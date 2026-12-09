@@ -26,10 +26,9 @@ THE FLOW (Rafael 2026-09-19, design Eve 2026-10-01, cadence + escalation Eve
              ellos no respondan"). Monthly, not every Sunday (Eve 10/2).
 
 Replies that land after the close are still processed. The thread keeps ONE
-results post, edited in place each run with a red ❗ only on what changed since
-the last run; each run then leaves one line tagging Evelyn, "updates on 12/8
-✅/❌", because an edit doesn't notify anyone (Eve 2026-12-08: the old
-"Update: N more owners answered" replies made the thread unreadable).
+results post, edited in place with a red ❗ only on what changed since the last
+edit, and nothing else: no "Update: ..." replies (Eve 12/8), no daily
+"updates on 12/9" tag either (Eve 2026-12-09: one message, edited).
 """
 from __future__ import annotations
 

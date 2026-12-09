@@ -13,9 +13,8 @@ Each run, in order (state in output/owner_rep_audit/<YYYY-MM>.json):
              REMOVE -> deactivate in Slack, none -> done, else -> ask again).
   3. REMIND  once, on/after REMIND_DAY, to owners who haven't finished, plus
              one DM to Evelyn listing those owners (she writes them herself).
-  4. SUMMARY the thread's results reply, edited in place, a red ❗ only on
-             what changed since the last run, then a one-line reply tagging
-             Evelyn: "updates on 12/8 ✅/❌" (Eve 12/8).
+  4. SUMMARY the thread's ONE results reply, edited in place, a red ❗ only
+             on what changed since the last edit. No other reply (Eve 12/9).
   5. CLOSE   once, on/after CLOSE_DAY: post the unfinished owners' lists in
              the thread tagging Evelyn.
 
@@ -338,27 +337,30 @@ def _finished(st: dict) -> List[str]:
 
 
 def summary(st: dict, out: Out, today: Optional[dt.date] = None) -> None:
-    """Edit the thread's one results post, with a red ❗ only on what changed
-    since the last edit, then tag Evelyn with a bare yes/no (Eve 12/8: the
-    "Update: N more owners answered" replies made the thread unreadable).
-    The first post of the month is not an update: no ❗, no tag. Without
-    `today` (a manual retry) the post is edited but nobody is tagged."""
+    """The thread's ONE results post, edited in place (Eve 12/9: no reply per
+    day in the thread, not even a tag). A red ❗ marks what changed since the
+    last edit. A day with nothing new leaves the post alone, so the ❗ stay on
+    the last change; the next day with news rebuilds the text: old ❗ out, new
+    ❗ in. The first post of the month carries no ❗."""
     rows = _summary_rows(st)
     announced = st.get("announced", [])
     fresh = [k for k in _finished(st) if k not in announced]
     first = not st.get("summary_ts")
-    text = M.summary(rows, flagged=set() if first else set(fresh),
-                     before=None if first else st.get("counts"))
-    if text != st.get("summary_text"):
-        if first:
-            st["summary_ts"] = out.channel(text, thread_ts=st.get("thread_ts"))
-        else:
-            out.edit(st["summary_ts"], text)
-        st["summary_text"] = text
-    st["counts"] = M.counts(rows)
+    now, before = M.counts(rows), st.get("counts")
+    changed = bool(fresh) or (before is not None and before != now)
+    if first or changed:
+        day = today or dt.date.today()
+        text = M.summary(rows, flagged=set() if first else set(fresh),
+                         before=None if first else before,
+                         changed_on=None if first else day)
+        if text != st.get("summary_text"):
+            if first:
+                st["summary_ts"] = out.channel(text, thread_ts=st.get("thread_ts"))
+            else:
+                out.edit(st["summary_ts"], text)
+            st["summary_text"] = text
+    st["counts"] = now
     st["announced"] = announced + fresh
-    if not first and today is not None:
-        out.channel(M.eve_ping(today, bool(fresh)), thread_ts=st.get("thread_ts"))
 
 
 def refresh_summary(today: dt.date, out) -> int:
@@ -391,13 +393,15 @@ def close(st: dict, out: Out) -> None:
 
 
 OLD_UPDATE = "Update: "   # how the retired "N more owners answered" replies began
+OLD_PING = f"<@{C.EVELYN}> - updates on "   # the retired daily tag (12/8-12/9)
 
 
 def old_update_replies(msgs: List[dict], me: str, keep: set) -> List[str]:
-    """The ts of Lucy's own retired "Update: ..." replies in a thread. Pure."""
+    """The ts of Lucy's own retired replies in a thread: "Update: ..." and the
+    daily "@Eve - updates on 12/9 ✅/❌". Pure."""
     return [m["ts"] for m in msgs
             if m.get("user") == me and m["ts"] not in keep
-            and (m.get("text") or "").startswith(OLD_UPDATE)]
+            and (m.get("text") or "").startswith((OLD_UPDATE, OLD_PING))]
 
 
 def delete_old_updates(today: dt.date) -> int:
@@ -419,7 +423,8 @@ def delete_old_updates(today: dt.date) -> int:
     for ts in gone:
         cli.chat_delete(channel=C.CHANNEL, ts=ts)
     print(f"deleted {len(gone)} old Update replies from thread {st['thread_ts']}")
-    return 0
+    # Same pass rewrites the one results post in today's layout (Eve 12/9).
+    return refresh_summary(today, Out("live", ""))
 
 
 def check_protected() -> int:
@@ -465,8 +470,8 @@ def main(argv=None) -> int:
                     help="DM this month's owners that weren't found in Slack, "
                          "if they can be found now. Nobody else is touched.")
     ap.add_argument("--delete-old-updates", action="store_true",
-                    help="with --live: delete this month's old 'Update: ...' "
-                         "replies from the thread (one-off, Eve 12/8)")
+                    help="with --live: delete this month's old 'Update: ...' and "
+                         "'@Eve - updates on' replies, then rewrite the summary")
     a = ap.parse_args(argv)
 
     if a.check_protected:
