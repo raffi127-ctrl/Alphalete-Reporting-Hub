@@ -46,12 +46,50 @@ class ScoreTest(unittest.TestCase):
 
     def test_red_flag_yes_loses_points(self):
         s = grade.score(result(retail=True))
-        self.assertEqual((s["score"], s["red_hit"], s["missed"]), (91, 1, ["retail"]))
+        self.assertEqual((s["score"], s["red_hit"], s["missed"]), (92, 1, ["retail"]))
 
     def test_must_do_no_loses_points(self):
-        # the pilot's usual shape: schedule, wrap-up, check-ins and commute missed = 64
+        # the pilot's usual shape: schedule, wrap-up, check-ins and commute missed = 67
         s = grade.score(result(schedule=False, wrap_up=False, check_ins=False, commute=False))
-        self.assertEqual((s["score"], s["musts_done"]), (64, 2))
+        self.assertEqual((s["score"], s["musts_done"]), (67, 2))
+
+
+class OfficeJobTest(unittest.TestCase):
+    """Megan 2026-12-09: calling it an office job is a red flag."""
+    def test_office_job_is_a_red_flag(self):
+        s = grade.score(result(office_job=True))
+        self.assertEqual((s["score"], s["red_hit"], s["missed"]), (92, 1, ["office_job"]))
+        self.assertIn("called it an office job", run.reply_text(MEETING, result(office_job=True)))
+
+    def test_graded_before_it_existed_keeps_its_old_score(self):
+        r = result(retail=True)
+        del r["items"]["office_job"]
+        self.assertEqual(grade.score(r)["score"], 91)          # 10 of 11, as posted
+        self.assertNotIn("office job", doc.build_html(MEETING, "Valentina", r))
+
+    def test_rule_keeps_the_office_as_a_place(self):
+        rules = grade.build()["rules"]
+        self.assertIn("office_job: YES if she described the JOB itself as office work", rules)
+        self.assertIn("2nd interview, training or the morning meeting is at the office", rules)
+
+
+class NewWrapUpTest(unittest.TestCase):
+    """Megan 2026-12-09: the ending books tomorrow and says what happens there."""
+    def test_standard_offices_get_the_new_ending(self):
+        for office in ("", "Rafael Hidalgo", "Joe Logan", "Colten Wright", "Eveliz Wright"):
+            b = grade.build(office)
+            wrap = dict(b["portions"])["wrap_up"]
+            self.assertIn("we'll aim for tomorrow. Is morning or afternoon better?", wrap, office)
+            self.assertIn("meet the manager", wrap, office)
+            self.assertIn("notebook and pen", wrap, office)
+            self.assertIn("different direction", wrap, office)
+            self.assertIn("The old ending", b["rules"], office)
+        self.assertIn(grade.WRAP_UP, grade.SYSTEM)
+
+    def test_offices_with_their_own_ending_keep_it(self):
+        for office in ("Jairo Ruiz", "Tre Mitchell", "Carlos Hidalgo", "Roshan Ahmad"):
+            self.assertNotIn("aim for tomorrow", dict(grade.build(office)["portions"])["wrap_up"],
+                             office)
 
 
 class ReplyTest(unittest.TestCase):
@@ -60,7 +98,7 @@ class ReplyTest(unittest.TestCase):
         self.assertIn("10:47 AM CT", text)
         self.assertIn("16 min", text)
         self.assertIn("Nakechia", text)
-        self.assertIn("Score: 82/100", text)
+        self.assertIn("Score: 83/100", text)
         self.assertIn("🚩 pay different from the script", text)
         self.assertIn("❌ Missed: schedule section", text)
         self.assertIn("<https://fathom.video/share/x|Watch the recording>", text)
@@ -186,7 +224,7 @@ class ScriptFormatTest(unittest.TestCase):
         # Jairo's script has no pay in the 1st round: not explaining it is fine
         s = grade.score(self.r("Jairo Ruiz", pay=False))
         self.assertEqual((s["score"], s["n_must"], s["na"]), (100, 5, ["pay"]))
-        self.assertEqual(grade.score(self.r("Jairo Ruiz", commute=False))["score"], 90)
+        self.assertEqual(grade.score(self.r("Jairo Ruiz", commute=False))["score"], 91)
         b = grade.build("Jairo Ruiz")
         self.assertNotIn("pay_entry", dict(b["portions"]))
         self.assertIn("send the address via zoom chat", b["system"])
@@ -195,7 +233,7 @@ class ScriptFormatTest(unittest.TestCase):
     def test_eveliz_wrap_up_no_longer_books_the_2nd_round(self):
         b = grade.build("Eveliz Wright")
         wrap = dict(b["portions"])["wrap_up"]
-        self.assertIn("phone call before 5pm today", wrap)
+        self.assertIn("call before 5pm to book your final interview", wrap)
         self.assertNotIn("Which time works best", b["system"])
         self.assertIn("business professional attire", wrap)
         self.assertNotIn("booked a day and time", b["rules"])
@@ -208,7 +246,7 @@ class ScriptFormatTest(unittest.TestCase):
 
     def test_highline_leaves_pay_schedule_commute(self):
         s = grade.score(self.r("Ryan McSpadden", pay=False, schedule=False, commute=False))
-        self.assertEqual((s["score"], s["n_red"] + s["n_must"]), (100, 8))
+        self.assertEqual((s["score"], s["n_red"] + s["n_must"]), (100, 9))
         self.assertEqual(grade.office_for("Roshan Ahmad"), "Roshan Ahmad")
 
     def test_carlos_own_pay_no_schedule(self):
@@ -245,22 +283,22 @@ class ScriptFormatTest(unittest.TestCase):
 class VerbiageTest(unittest.TestCase):
     def test_nakechia_as_rafael_counted_it(self):
         # 5 skipped + 2 in the wrong words: the 2 are NOT skips, and they cost
-        # half an item each -> 7 of 11 items passed, minus 1 = 55
+        # half an item each -> 8 of 12 items passed, minus 1 = 58
         r = result(said=NAKECHIA, verbiage=["management", "pay_executive"],
                    schedule=False, wrap_up=False, check_ins=False, commute=False)
         self.assertEqual(len(grade.skipped(r)), 5)
-        self.assertEqual(grade.score(r)["score"], 55)
+        self.assertEqual(grade.score(r)["score"], 58)
         text = run.reply_text(MEETING, r)
         self.assertIn("⏭️ *Skipped portions: 5*", text)
         self.assertIn("✏️ *Incorrect verbiage: 2* (-0.5 item each)", text)
         self.assertIn('• She said: "six months" @09:08', text)
-        self.assertIn("Score: 55/100", text)
+        self.assertIn("Score: 58/100", text)
         page = doc.build_html(MEETING, "Valentina", r)
         self.assertIn("Incorrect verbiage: 2", page)
         self.assertIn('?timestamp=548">@09:08</a>', page)
 
     def test_no_verbiage_same_score_as_before(self):
-        self.assertEqual(grade.score(result(schedule=False))["score"], 91)
+        self.assertEqual(grade.score(result(schedule=False))["score"], 92)
 
     def test_old_skip_without_kind_is_a_skip(self):
         r = result()

@@ -230,7 +230,7 @@ def prompt(office: str) -> str:
     portions = "\n".join(f"- {k}: \"{t}\"" for k, t in grade.PORTIONS)
     return f"""You keep the grading of 1st round job interviews (Zoom group interviews for a door-to-door sales company) in line with each office's interview script. The office "{office}" just put up a new version of its 1st round script (attached). Read it and write how interviews for this office must be graded from now on.
 
-THE SCORECARD (11 items, the same for every office -- never add or rename one)
+THE SCORECARD ({len(grade.ITEMS)} items, the same for every office -- never add or rename one)
 {items}
 
 THE SCRIPT PORTIONS an interviewer can skip (the standard script's wording)
@@ -245,7 +245,7 @@ WHAT TO WRITE
 - lines: each script portion THIS script has, with its line copied word for word from the new script (shorten long ones with "..." but never reword). Leave out a portion the script doesn't have (e.g. no pay in the 1st round = no pay_entry / pay_assistant / pay_executive).
 - keys: for each portion in lines, the KEY pieces that make it "said" (missing one = skipped), in a few words.
 - not_in_first_round: scorecard items this script leaves for the 2nd round (pay, schedule, commute...), so an interviewer is not marked down for them.
-- rules: one rule for EVERY one of the 11 items, how to answer it strictly YES or NO for this script. Spell out this script's own numbers, days and hours (e.g. off_script_pay: which pay numbers are right; mon_fri: if the script itself says Monday to Friday, saying it is NOT a flag). Keep the rules that don't change as they are today.
+- rules: one rule for EVERY one of the {len(grade.ITEMS)} items, how to answer it strictly YES or NO for this script. Spell out this script's own numbers, days and hours (e.g. off_script_pay: which pay numbers are right; mon_fri: if the script itself says Monday to Friday, saying it is NOT a flag). Keep the rules that don't change as they are today.
 - mon_fri_ok: true only if the script itself says Monday to Friday with no Saturdays.
 - changes: plain, short English bullets for the hiring managers -- what is graded differently from today (new pay numbers, new hours, a new wrap-up, a part moved to the 2nd round...). Empty list if this file grades exactly like today (same script, maybe re-uploaded).
 - If the file is not a 1st round interview script (a 2nd round script, a flyer, an empty page), set is_first_round_script to false and say what it is in not_script_reason; fill the rest with empty lists."""

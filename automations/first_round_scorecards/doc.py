@@ -100,6 +100,8 @@ def build_html(m: Dict, name: str, result: Dict) -> str:
         for key, question, k in grade.ITEMS:
             if k != kind:
                 continue
+            if key in grade.ADDED and key not in (result.get("items") or {}):
+                continue                # graded before this item existed
             n += 1
             if key in s["na"]:
                 out.append(f"<h3>{n}. {html.escape(question)} — N/A</h3>"

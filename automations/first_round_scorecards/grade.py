@@ -1,9 +1,10 @@
-"""Grade one 1st round transcript against the 11-item scorecard.
+"""Grade one 1st round transcript against the 12-item scorecard.
 
 The scorecard is the one Rafael signed off on in the manual pilot (Sep 22-24):
-5 red flags that should NOT happen + 6 must-dos that should. Every answer is
+5 red flags that should NOT happen + 6 must-dos that should, plus a 6th red
+flag, calling it an office job (Megan, 2026-12-09). Every answer is
 strictly YES / NO -- partly done counts as NOT done (Rafael, 2026-09-22).
-Score = % of the 11 items passed, minus half an item for every script
+Score = % of the 12 items passed, minus half an item for every script
 portion said in the wrong words ("incorrect verbiage", Rafael 2026-09-30).
 An office whose script leaves something for the 2nd round (pay, schedule,
 commute) isn't counted on it: % of the items that apply (FORMATS).
@@ -23,6 +24,7 @@ MODEL = "claude-opus-5-5"
 # (key, question, kind). kind "red" = YES is bad; "must" = YES is good.
 ITEMS = [
     ("retail", "Did she say the job is inside a retail store?", "red"),
+    ("office_job", "Did she call it an office job?", "red"),
     ("base_pay", "Did she offer base pay / salary for the ENTRY-LEVEL role?", "red"),
     ("nine_to_five", "Did she say the schedule is 9-5?", "red"),
     ("mon_fri", "Did she say Monday-Friday only?", "red"),
@@ -36,6 +38,7 @@ ITEMS = [
 ]
 SHORT = {                      # how a missed item reads in the Slack post
     "retail": "said it's in a retail store",
+    "office_job": "called it an office job",
     "base_pay": "offered base pay for entry level",
     "nine_to_five": "said 9-5",
     "mon_fri": "said Monday-Friday only",
@@ -47,6 +50,11 @@ SHORT = {                      # how a missed item reads in the Slack post
     "check_ins": "check-in questions",
     "pay": "explaining the pay",
 }
+# Items added after grades already went out. A result graded before one
+# existed has no answer for it: it isn't counted, so an old score stays put.
+#   office_job -- Megan 2026-12-09: saying it's an office job got more people
+#   to the 2nd round but no more hires (output/1st-round-grade-vs-show-2026-12-05).
+ADDED = {"office_job"}
 
 # Each office has its own script (Camila, 2026-10-06: Slack folder "1st ROUNDS
 # SCRIPT" in every office channel; PDFs + text in output/1st-round-scripts/).
@@ -154,7 +162,7 @@ OWNER_ALIASES = {"raf hidalgo": "Rafael Hidalgo", "nii tagoe": "Nii Teiko",
 #   profits  -- Profits Management (Jairo, Drew, George, Samuel):
 #               no pay in the 1st round, the 2nd round is booked on the call.
 #   profits_no_booking -- Eveliz's (2026-11-04): profits, but with the standard
-#               wrap-up (call before 5pm, attire + notebook, different direction).
+#               wrap-up (the one in build()).
 #   highline -- Highline Management (Roshan): pay, hours and commute all
 #               wait for the 2nd round.
 #   highline_ryan -- Priscilla's revised Highline script (Ryan, 2026-10-19):
@@ -457,6 +465,13 @@ def _money(x: str) -> str:
 
 VERBIAGE_COST = 0.5                 # items lost per portion in the wrong words
 
+# The standard ending (Megan, 2026-12-09)
+WRAP_UP = ("If you're selected, you'll get a call before 5pm to book your final interview, "
+           "and we'll aim for tomorrow. Is morning or afternoon better? It's in person: "
+           "you'll meet the manager and see what the day looks like. I would recommend "
+           "dressing business professional attire for that and bringing a notebook and pen. "
+           "If you don't get a phone call it just means we went a different direction.")
+
 
 def build(office: str = "") -> Dict:
     """The script portions, prompt pieces and system prompt for one office
@@ -489,11 +504,11 @@ def build(office: str = "") -> Dict:
                     "for you for an everyday job?"),
         ("check_ins", "Does this sound aligned with what you are looking for? / Overall, is "
                       f"this a comfortable compensation rate for you? / {o['schedule_check']}"),
-        ("wrap_up", "If you are selected you'll get a phone call before 5pm today from our "
-                    "recruitment team in order to schedule a 2nd interview. I would recommend "
-                    "dressing business professional attire for that and bringing a notebook "
-                    "and pen. If you don't get a phone call it just means we went a "
-                    "different direction."),
+        # Megan 2026-12-09: the new ending books a time (tomorrow, morning or
+        # afternoon) and says what happens there; attire, notebook and
+        # "different direction" stay. Offices with a wrap-up of their own
+        # (FORMATS lines, a script read by script_watch) keep theirs.
+        ("wrap_up", WRAP_UP),
     ]
     fmt = FORMATS.get(o.get("format", ""), {})
     if fmt:
@@ -517,8 +532,7 @@ SCHEDULE
 - "{line['commute']}"
 
 WRAP UP
-- "If you are selected you'll get a phone call before 5pm today from our recruitment team in order to schedule a 2nd interview. I would recommend dressing business professional attire for that and bringing a notebook and pen."
-- "If you don't get a phone call it just means we went a different direction."
+- "{line['wrap_up']}"
 """
     else:
         # a differently shaped script: its key lines in order, and what it
@@ -536,6 +550,11 @@ WRAP UP
                   "and the hours)")
     rule = {
         "retail": "YES only if she said the job is inside a retail store.",
+        "office_job": "YES if she described the JOB itself as office work: an office job, "
+                      "a regular office environment, or working inside an office or at a "
+                      "desk all day. NO if she only said the 2nd interview, training or the "
+                      "morning meeting is at the office, or gave the office address. Saying "
+                      "the work is face to face or out in the field = NO.",
         "base_pay": "YES if she offered a base pay, hourly pay or salary for the "
                     "ENTRY-LEVEL role. \"Salary\" for the Assistant Manager role is the "
                     "script wording -- that is NOT a flag.",
@@ -550,9 +569,14 @@ WRAP UP
         "commute": "YES only if she asked whether the commute works for an EVERYDAY job. "
                    "Asking only about getting to the 2nd interview = NO.",
         "schedule": f"{sched_rule}. Skipped or partial = NO.",
-        "wrap_up": "YES only if she said the call comes before 5pm today, business "
-                   "professional attire, notebook and pen, and \"if you don't get a call we "
-                   "went a different direction\". Missing any = NO.",
+        "wrap_up": "YES only if she said ALL of these: a call before 5pm to book the final "
+                   "(2nd) interview; that they aim for tomorrow; asked whether morning or "
+                   "afternoon is better; that it's in person and they'll meet the manager and "
+                   "see what the day looks like; business professional attire; notebook and "
+                   "pen; and \"if you don't get a call we went a different direction\". "
+                   "Missing any = NO. The old ending (a call before 5pm to schedule a 2nd "
+                   "interview, with no tomorrow, no morning-or-afternoon question and no "
+                   "meeting the manager) = NO.",
         "check_ins": "YES only if she asked the 3 check-in questions (aligned with what "
                      "you're looking for? / comfortable compensation? / schedule alright?). "
                      "Missing any = NO.",
@@ -581,8 +605,10 @@ WRAP UP
         "schedule": sched_bits,
         "commute": "asking if the commute works for an EVERYDAY job",
         "check_ins": "each of the three questions",
-        "wrap_up": "the call before 5pm today, business professional attire, notebook and "
-                   "pen, and 'if you don't get a call we went a different direction'",
+        "wrap_up": "the call before 5pm to book the final interview, aiming for tomorrow, "
+                   "asking morning or afternoon, in person to meet the manager and see the "
+                   "day, business professional attire, notebook and pen, and 'if you don't "
+                   "get a call we went a different direction'",
     }
     key_pieces.update(fmt.get("keys", {}))
     key_pieces = {k: key_pieces[k] for k, _ in portions}
@@ -663,7 +689,8 @@ def score(result: Dict) -> Dict:
     musts_done, verbiage, missed: [keys that lost points]}."""
     items = result.get("items") or {}
     na = build(result.get("script_office") or "")["na"]
-    counted = [(k, q, kind) for k, q, kind in ITEMS if k not in na]
+    counted = [(k, q, kind) for k, q, kind in ITEMS
+               if k not in na and not (k in ADDED and k not in items)]
     passed, red_hit, musts_done, missed = 0, 0, 0, []
     for key, _, kind in counted:
         happened = bool((items.get(key) or {}).get("happened"))
