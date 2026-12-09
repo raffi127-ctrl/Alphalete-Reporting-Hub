@@ -208,6 +208,10 @@ DATE_RATES = {dt.date(2026, 11, 26): (0.70, "Thanksgiving 70%")}
 #: (rep, sale date) whose Sunday new internet is paid as regular pay, no
 #: Sunday Owner's Pay (Maud 2026-12-02: Ian Rodriguez's 11/29 sale).
 NO_SUNDAY_BONUS = {("Ian Rodriguez", dt.date(2026, 11, 29))}
+#: Every DD / Spectrum line sold under one rep belongs to another, every week
+#: (Maud 2026-12-09: "Joshua Mascorro sales are Amjad").
+SALES_BELONG_TO = {"Joshua Mascorro": "Amjad Malhas"}
+SOLD_UNDER_NOTE = "Sold under "
 #: Like DATE_RATES, for one source's lines only, over a sale-date range:
 #: (source, first day, last day, %, note). Maud 2026-12-02: every Spectrum /
 #: Charter sale 11/16-11/21 pays 70% (or the rep's own % if higher).
@@ -1511,6 +1515,15 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
               f"${sum(r['Total $ to ICD'] for r in edited if r.get('_src') == CR.SOURCE):,.2f} "
               f"({CR.week_saturday(sp_raw, sp_head):%m/%d/%Y} report)")
 
+    belong = {_name_key(a): b for a, b in SALES_BELONG_TO.items()}
+    for rec in edited:
+        to = belong.get(_name_key(rec["Rep Full Name"]))
+        if to:
+            rec[NOTE_COL] = _add_note(rec[NOTE_COL], SOLD_UNDER_NOTE + rec["Rep Full Name"])
+            rec["Rep Full Name"] = to
+            print(f"   {SOLD_UNDER_NOTE}{rec[NOTE_COL].split(SOLD_UNDER_NOTE)[-1]}: "
+                  f"{rec['Customer Name']} -> {to}")
+
     carried, carried_from, carried_bonus = [], None, {}
     if carry_from:
         carried, carried_from = carried_lines(carry_from)
@@ -1635,11 +1648,15 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         except Exception as e:                          # noqa: BLE001
             print(f"!! could not read the Order Log ({type(e).__name__}: {e}) "
                   "— no Pending section on the rep tabs")
+    # order-log lines follow SALES_BELONG_TO too (Joshua Mascorro -> Amjad)
+    belong_k = {_name_key(a): _name_key(b) for a, b in SALES_BELONG_TO.items()}
+    for k in [k for k in pending if k in belong_k]:
+        pending.setdefault(belong_k[k], []).extend(pending.pop(k))
     if use_board or spectrum_pending is not None:
         try:
             sp_pend, sp_label = read_spectrum_pending(board, recs=spectrum_pending)
             for k, lines in sp_pend.items():
-                pending.setdefault(k, []).extend(lines)
+                pending.setdefault(belong_k.get(k, k), []).extend(lines)
             if sp_label:
                 pending_label = " · ".join(x for x in (
                     pending_label, f"Spectrum Order Log {sp_label}") if x)
