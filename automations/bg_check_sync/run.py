@@ -26,7 +26,7 @@ from automations.recruiting_report import fill
 from automations.bg_check_sync import (parse, match, email_source,
                                       fail_alert, which_order,
                                        name_gate, ov_name_sync, slack_post,
-                                       portal)
+                                       portal, red_fails)
 from automations.shared import name_case
 from automations.shared.workbooks import ALL_IN_ONE_RAF
 
@@ -523,6 +523,10 @@ def process_week(sh, monday, events, *, dry_run, do_post, repost, now,
     except Exception as e:  # noqa: BLE001
         print(f"[name-gate] spelling fixes skipped: {e}")
 
+    # Every tab this week touches turns a fail red (Megan 2026-12-09).
+    red_fails.ensure(sh, {t: (match.TAB_COLUMNS.get(t) or {}).get("status")
+                          for p in roster for t, _row in p.locations},
+                     dry_run=dry_run)
     apply_writes(sh, decisions, dry_run=dry_run)
 
     if ov_targets is not None and do_names:
