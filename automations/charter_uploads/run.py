@@ -299,6 +299,7 @@ def watch(now: dt.datetime | None = None, *, live: bool, log=print) -> Dict:
     if not (C.BG_FROM <= now.time() <= C.ID_CHECK_UNTIL):
         log("outside working hours -- nothing to do")
         return did
+    did["in_hours"] = True
     try:
         did["obcl_green"] = _green_rule(day, live=live, log=log)
     except Exception as e:                                  # noqa: BLE001
@@ -347,6 +348,68 @@ def watch(now: dt.datetime | None = None, *, live: bool, log=print) -> Dict:
     return did
 
 
+# --- proof of delivery -----------------------------------------------------------
+def still_owed(values) -> List[str]:
+    """What is not on Charter yet, off the week's OBCL: every showed Spectrum
+    rep without "ID Uploaded", every one whose BG passed without "BG Report
+    Uploaded". A box is only ever ticked once OwnerVille shows the file, so an
+    empty list means it is all really there."""
+    from automations.charter_uploads import obcl
+    out = [f"{p.name}: ID" for p in obcl.showed(values) if not p.id_done]
+    out += [f"{p.name}: BG report" for p in bg_owed(values)]
+    return out
+
+
+def record_delivery(did: Dict, *, values=None, log=print) -> bool:
+    """Today's run manifest -- the proof shared/delivery_check reads -- written
+    only when this tick hit no problem AND nothing is still owed. That is what
+    lets a red alert close itself on the next clean tick. Until 2026-12-08 there
+    was no proof at all: the 12/7 alert sat open a day after every ID and
+    report was on Charter, waiting for someone to check by hand.
+
+    Anything still owed takes back an earlier proof from today, so a later
+    failure is never closed by a morning that was caught up. Never raises."""
+    from automations.shared import run_manifest
+    bad = did.get("id_problems") or did.get("bg_problems") or did.get("bg_error")
+    try:
+        if values is None:
+            from automations.charter_uploads import obcl
+            _ws, values = obcl.open_week()
+        owed = still_owed(values)
+    except Exception as e:                                  # noqa: BLE001
+        log(f"delivery check: {type(e).__name__}: {str(e)[:160]}")
+        return False
+    if bad or owed:
+        try:
+            run_manifest._path(REPORT_ID).unlink()
+        except FileNotFoundError:
+            pass
+        except Exception:                                   # noqa: BLE001
+            pass
+        if owed:
+            log(f"not all on Charter yet ({len(owed)}): " + ", ".join(owed[:6]))
+        return False
+    try:
+        run_manifest.write_manifest(
+            REPORT_ID, succeeded=["IDs", "BG reports"],
+            note="every showed Spectrum rep's ID and passed BG report is on Charter")
+    except Exception as e:                                  # noqa: BLE001
+        log(f"delivery check: couldn't write the manifest ({type(e).__name__})")
+        return False
+    log("all on Charter -- delivery recorded")
+    return True
+
+
+def _alert_open() -> bool:
+    """Has this job a red alert still open? (hub_publish keeps a marker until
+    a clean publish closes it.)"""
+    try:
+        from automations.day_orchestrator.hub_publish import _fail_marker
+        return _fail_marker(REPORT_ID).exists()
+    except Exception:                                       # noqa: BLE001
+        return False
+
+
 # --- the Hub card --------------------------------------------------------------
 HUB_EVERY_SECONDS = 3600
 REPORT_ID, REPORT_NAME = "charter_uploads", "Charter Uploads (IDs + BG reports)"
@@ -366,7 +429,10 @@ def _hub(did: Dict, live: bool) -> None:
     acted = did.get("ids_uploaded") or did.get("bg_queued") or \
         did.get("bg_answers") or did.get("texted") or did.get("privacy_ticked")
     bad = did.get("id_problems") or did.get("bg_problems") or did.get("bg_error")
-    if not (acted or bad):
+    # All on Charter while a red alert is open: a green row is what closes it
+    # (hub_publish asks delivery_check, which reads record_delivery's proof).
+    closes = did.get("delivered") and _alert_open()
+    if not (acted or bad or closes):
         return
     status = "failed" if bad else "success"
     try:
@@ -413,6 +479,8 @@ def main(argv=None) -> int:
     day = dt.date.fromisoformat(args.day) if args.day else dt.date.today()
     if args.watch:
         did = watch(live=args.live)
+        if args.live and did.get("in_hours"):
+            did["delivered"] = record_delivery(did)
         _hub(did, args.live)
         print(f"tick: {did}")
         return 0
