@@ -192,4 +192,71 @@ def run(today: dt.date, log=print, weeks: int = 6) -> dict:
                                   for r in rows)
     crosstab("order week x Tracker Status", ((w, s) for (w, s), n in by_week.items() for _ in range(n)), log=log,
              top=40)
+    history(R.OUT_DIR, log=log)
     return {"lines": len(rows)}
+
+
+def history(out_dir: Path, log=print) -> int:
+    """Every cached daily export, oldest first: for the two most recent CLOSED Mon-Sun order weeks as of that
+    export, Carlos's owner's wireless lines -> lines / SaraPlus Active / DTR posted / paid (cl.DD Date) / paid but
+    not posted. Shows WHEN the deposit started paying lines before AT&T posts them. Owner filter only (no crew
+    roster read per file)."""
+    from automations.nds_metrics.run import Cols, _parse_date
+    from automations.office_metrics import nds_orderlog as NO
+    files = []
+    for p in out_dir.glob("nds_orderlog_*.csv"):
+        m = FILE_RE.search(p.name)
+        if m and not m.group(1):
+            files.append((dt.date.fromisoformat(m.group(2)), p))
+    files.sort()
+    log("[hist] export | order week: lines / SaraPlus Active / DTR posted / paid (cl.DD) / paid NOT posted "
+        "| the week before: same")
+    n = 0
+    for day, p in files:
+        try:
+            rows = NO._read_csv(p)
+        except Exception as e:  # noqa: BLE001
+            log(f"[hist] {day}: unreadable ({type(e).__name__})")
+            continue
+        hi = next((i for i, r in enumerate(rows) if any(str(c).strip().lower() == "rep" for c in r)), None)
+        if hi is None:
+            continue
+        cols = Cols(rows[hi])
+        data = rows[hi + 1:]
+        i_mn = cols.find("measure names")
+        if i_mn is not None:
+            ms = sorted({str(r[i_mn]).strip() for r in data if len(r) > i_mn})
+            keep = next((m for m in ms if "unit count" in m.lower()), ms[0] if ms else "")
+            data = [r for r in data if len(r) > i_mn and str(r[i_mn]).strip() == keep]
+        g = lambda r, i: (str(r[i]).strip() if i is not None and len(r) > i else "")   # noqa: E731
+        i_own, i_od = cols.find("owner & office", "owner"), cols.find("sp.order date (copy)", "order date")
+        i_prod, i_spe = cols.find("product type (broken out)", "product type"), cols.find("spe.status")
+        i_act, i_post, i_dd = cols.find("dtr active date"), cols.find("spe.dtr posted date"), cols.find("cl.dd date")
+        mon = day - dt.timedelta(days=day.weekday())
+        weeks = [mon - dt.timedelta(days=7), mon - dt.timedelta(days=14)]
+        c = {w: collections.Counter() for w in weeks}
+        for r in data:
+            own = g(r, i_own).upper()
+            if "CARLOS" not in own or "HIDALGO" not in own:
+                continue
+            prod = g(r, i_prod).upper()
+            if prod and "WIRELESS" not in prod:
+                continue
+            od = _parse_date(g(r, i_od))
+            if od is None:
+                continue
+            w = od - dt.timedelta(days=od.weekday())
+            if w not in c:
+                continue
+            posted = bool(g(r, i_act) or g(r, i_post))
+            paid = bool(g(r, i_dd))
+            c[w]["lines"] += 1
+            c[w]["active"] += g(r, i_spe).lower() == "active"
+            c[w]["posted"] += posted
+            c[w]["paid"] += paid
+            c[w]["paid_np"] += paid and not posted
+        cell = lambda w: "%s: %3d / %3d / %3d / %3d / %3d" % (   # noqa: E731
+            w.strftime("%m/%d"), c[w]["lines"], c[w]["active"], c[w]["posted"], c[w]["paid"], c[w]["paid_np"])
+        log(f"[hist] {day:%m/%d %a} | {cell(weeks[0])} | {cell(weeks[1])}")
+        n += 1
+    return n

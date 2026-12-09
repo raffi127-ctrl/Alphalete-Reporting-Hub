@@ -845,6 +845,20 @@ class OrderlogScrub(unittest.TestCase):
         self.assertTrue(any("2026-12-09: + Tracker Status" in x for x in logs))
         self.assertTrue(any(x.startswith("[scrub] NEW since the 11/15 copy: Tracker Status") for x in logs))
 
+    def test_history_counts_paid_lines_before_posting(self):
+        import tempfile
+        from pathlib import Path
+        from automations.nds_metrics import orderlog_scrub as S
+        d = Path(tempfile.mkdtemp())
+        hdr = "Rep,Owner & Office,sp.Order Date (copy),Product Type (Broken Out),spe.Status,DTR Active Date,spe.dtr Posted Date,cl.DD Date"
+        rows = ["A,CARLOS HIDALGO - 11580,12/2/2026,WIRELESS,Active,,,12/6/2026",
+                "A,CARLOS HIDALGO - 11580,12/3/2026,WIRELESS,Active,12/4/2026,12/4/2026,12/6/2026",
+                "B,SOMEONE ELSE,12/3/2026,WIRELESS,Active,,,12/6/2026"]
+        (d / "nds_orderlog_2026-12-09.csv").write_text(hdr + "\n" + "\n".join(rows) + "\n")
+        logs = []
+        self.assertEqual(S.history(d, log=logs.append), 1)
+        self.assertIn("11/30:   2 /   2 /   1 /   2 /   1", logs[-1])
+
 class SoldUnder(unittest.TestCase):
     """Carlos 11/20: this week's sales under Esmeralda's login, last week's under Sebastian's and the
     customer Sundararaghandran Viswanathan all belong to Jacob."""
