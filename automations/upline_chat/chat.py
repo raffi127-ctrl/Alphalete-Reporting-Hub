@@ -565,7 +565,14 @@ def probe(tag: str = "probe") -> Path:
     # drawn by another (background) process. List every process with a window
     # while the panel is open, and read the windows of any that isn't Messages.
     try:
-        _menu("Conversation", "Show Details")
+        try:
+            _menu("Conversation", "Show Details")
+        except NoAccessibility:
+            raise
+        except UIError:
+            # The menu says "Hide Details" when the panel is already open
+            # (seen on Lucy 1 2026-12-09 after B/C) -- that is what we want.
+            lines.append("D\tnote\tShow Details not in the menu (panel already open?)")
         time.sleep(2)
         procs = _run(_PROCS, [], timeout=120)
         lines += ["D\tproc\t" + x for x in procs.splitlines() if x.strip()]
