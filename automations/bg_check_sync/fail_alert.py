@@ -13,10 +13,10 @@ rolls to the next Monday late in the week, which is how the first version
 missed Quincy on the Friday). Weeks further out, and weeks already gone, are
 not texted.
 
-What this does NOT change: the OBCL still records "Review" for a Score FAIL,
-because Sterling's FAIL is an adverse-action review a rep can be cleared
-through, and writing "Failed" off that email is the false-fail Raf ruled out on
-2026-07-20. The sheet stays cautious; the text goes out immediately.
+What this does NOT change: the OBCL records "Score FAIL" (since 2026-12-09;
+"Review" before), never "Failed", because Sterling's FAIL is an adverse-action
+review a rep can be cleared through, and writing "Failed" off that email is the
+false-fail Raf ruled out on 2026-07-20. The text goes out immediately.
 
 Sent from the BG sync's own process on Lucy 1, the way gap_alerts texts from
 that box. Idempotent: a name is texted once per week per outcome, so the 11:30

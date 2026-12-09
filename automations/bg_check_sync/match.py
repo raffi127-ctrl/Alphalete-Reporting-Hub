@@ -127,7 +127,7 @@ _DATE_RE = re.compile(r"^\s*\d{1,2}/\d{1,2}/\d{2,4}\s*$")
 # counts as plausible if it STARTS with a status word, and the check only fires
 # when most of a populated column is unrecognisable.
 _BG_WORDS = ("passed", "failed", "review", "pending", "taken", "unperformable",
-             "sent", "complete", "not taken")
+             "sent", "complete", "not taken", "score fail")
 SANITY_MIN_VALUES = 5      # too few to judge below this
 SANITY_BAD_SHARE = 0.4     # this much unrecognisable = wrong column
 
@@ -165,7 +165,7 @@ def column_sanity(people: list, where: str) -> Optional[str]:
 
 # Statuses we are allowed to WRITE (advance to). Everything else is left as-is.
 WRITABLE = {parse.TAKEN_PENDING, parse.PASSED, parse.FAILED,
-            parse.REVIEW, parse.UNPERFORMABLE}
+            parse.REVIEW, parse.UNPERFORMABLE, parse.SCORE_FAIL}
 # Terminal-ish sheet values that, if present without a matching email, we flag.
 TERMINAL_SHEET = {parse.PASSED, parse.FAILED, parse.UNPERFORMABLE}
 

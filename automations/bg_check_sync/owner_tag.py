@@ -57,11 +57,12 @@ _LABELS = {
     parse.PASSED: "✅ Passed",
     parse.TAKEN_PENDING: "⏳ Taken / Pending",
     parse.REVIEW: "🔎 Review (Sterling deciding)",
+    parse.SCORE_FAIL: "🚫 Score FAIL (adverse action)",
     parse.FAILED: "❌ Failed",
     parse.UNPERFORMABLE: "⚠️ Unperformable",
     "awaiting": "🔲 Invited — not taken yet",
 }
-_ORDER = [parse.PASSED, parse.FAILED, parse.UNPERFORMABLE, parse.REVIEW,
+_ORDER = [parse.PASSED, parse.FAILED, parse.SCORE_FAIL, parse.UNPERFORMABLE, parse.REVIEW,
           parse.TAKEN_PENDING, "awaiting"]
 
 

@@ -117,5 +117,36 @@ class ApostropheAndSpaceNames(unittest.TestCase):
         self.assertEqual(sum(len(v) for v in got.values()), 1)
 
 
+class ScoreFailIsItsOwnStatus(unittest.TestCase):
+    """Megan 2026-12-09: "there should also be a FAIL status". A Score FAIL
+    email reads "Score FAIL" on the OBCL (red), not "Review" -- and still never
+    "Failed", the false-fail Raf ruled out on 2026-07-20."""
+
+    def test_the_email_classifies_as_score_fail_for_a_human_to_confirm(self):
+        e = parse.classify("noreply@fadv.co",
+                           "Background Check Complete - Score FAIL",
+                           "Applicant: Rivera, Sam Score: Review/Adverse Action",
+                           date="2026-12-08T10:00:00+00:00")
+        self.assertEqual(e.status, parse.SCORE_FAIL)
+        self.assertTrue(e.needs_adjudication)
+
+    def test_review_on_the_sheet_moves_up_to_score_fail(self):
+        d = match.decide(person(parse.REVIEW), [
+            ev(parse.SCORE_FAIL, "2026-12-08T10:00:00+00:00", adj=True)])
+        self.assertEqual(d.new_status, parse.SCORE_FAIL)
+
+    def test_a_plain_complete_after_it_does_not_hide_the_fail(self):
+        d = match.decide(person(parse.SCORE_FAIL), [
+            ev(parse.SCORE_FAIL, "2026-12-08T10:00:00+00:00", adj=True),
+            ev(parse.COMPLETE, "2026-12-09T10:00:00+00:00")])
+        self.assertIsNone(d.new_status)
+
+    def test_a_score_pass_after_adjudication_still_wins(self):
+        d = match.decide(person(parse.SCORE_FAIL), [
+            ev(parse.SCORE_FAIL, "2026-12-08T10:00:00+00:00", adj=True),
+            ev(parse.PASSED, "2026-12-12T10:00:00+00:00")])
+        self.assertEqual(d.new_status, parse.PASSED)
+
+
 if __name__ == "__main__":
     unittest.main()

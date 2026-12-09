@@ -29,6 +29,10 @@ PASSED = "Passed"
 FAILED = "Failed"
 UNPERFORMABLE = "Unperformable"
 COMPLETE = "Complete"  # plain "is complete" with no score email; see PLAIN_COMPLETE_STATUS
+# Sterling's "Background Check Complete - Score FAIL" email (Megan 2026-12-09:
+# "there should also be a FAIL status"). NOT terminal -- see classify() -- so it
+# is its own word, not "Failed": a later Score PASS still turns it Passed.
+SCORE_FAIL = "Score FAIL"
 
 # COMPLIANCE RULE (Raf, hard): we NEVER mark someone "Passed" unless an explicit
 # "Score PASS" email says so -- calling an unadjudicated report a pass could get
@@ -47,9 +51,14 @@ RANK = {
     TAKEN_PENDING: 2,
     REVIEW: 3,
     COMPLETE: 4,
-    PASSED: 5,
-    FAILED: 5,
-    UNPERFORMABLE: 5,
+    # Above Complete (a plain "is complete" after the FAIL must not hide it),
+    # below the terminal three (a Score PASS after adjudication still wins).
+    # resources/icd-alerts-relay.gs keeps a hand-pasted copy of these numbers
+    # (BOARD_STATUS_RANK) -- change both together.
+    SCORE_FAIL: 5,
+    PASSED: 6,
+    FAILED: 6,
+    UNPERFORMABLE: 6,
 }
 
 FADV_SENDER = "fadv.co"
@@ -144,10 +153,12 @@ def classify(sender: str, subject: str, body: str, date: str = "",
         # (178/179 verified) carries body "Score: Review/Adverse Action" and
         # "report status: REVIEW" -- Sterling has flagged the check for
         # adverse-action REVIEW, which a rep can still be cleared through. So we
-        # record REVIEW (pending), never terminal FAILED, and mark it for human
-        # adjudication. Marking a rep "Failed" off this email is the exact
-        # false-fail Raf ruled out (2026-07-20).
-        status = REVIEW
+        # never record terminal FAILED off it -- that is the exact false-fail
+        # Raf ruled out (2026-07-20) -- and mark it for human adjudication. It
+        # used to read "Review", which looked the same as "Sterling is still
+        # deciding"; since 2026-12-09 it reads SCORE_FAIL (Megan: "there should
+        # also be a FAIL status"), which a later Score PASS still overrides.
+        status = SCORE_FAIL
         needs_adjudication = True
         m = _APPLICANT_RE.search(body_c)
         raw_name = m.group(1) if m else None

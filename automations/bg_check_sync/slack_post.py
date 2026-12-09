@@ -45,6 +45,7 @@ BUCKETS = [
     (parse.PASSED, "✅ Passed"),
     (parse.TAKEN_PENDING, "⏳ Taken / Pending"),
     (parse.REVIEW, "🔎 Review (Sterling deciding)"),
+    (parse.SCORE_FAIL, "🚫 Score FAIL (adverse action)"),
     (parse.FAILED, "❌ Failed"),
     (parse.UNPERFORMABLE, "⚠️ Unperformable"),
 ]
