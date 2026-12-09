@@ -363,15 +363,33 @@ def summary(st: dict, out: Out, today: Optional[dt.date] = None) -> None:
     st["announced"] = announced + fresh
 
 
+def last_change(rows: List[dict], year: int):
+    """(day, office ids) of the most recent answers, from each finished owner's
+    confirmed_on "M/D". (None, set()) when nobody finished. Pure."""
+    days = {}
+    for o in rows:
+        if o.get("status") == "done" and o.get("confirmed_on"):
+            m, d = (int(x) for x in o["confirmed_on"].split("/"))
+            days.setdefault(dt.date(year, m, d), set()).add(o["office"])
+    if not days:
+        return None, set()
+    day = max(days)
+    return day, days[day]
+
+
 def refresh_summary(today: dt.date, out) -> int:
     """Re-render the month's summary and edit the existing post (Eve 12/1:
     the new one-name-per-line layout on the post already in the thread).
+    The ❗ go on the owners who answered on the latest answer day, with its
+    "Last change" line (Eve 12/9: a plain rewrite looked like nothing moved).
     Only the edit: no poll, no update reply, so nothing else moves."""
     st = load_state(today)
     if not st or not st.get("summary_ts"):
         print("no summary post this month yet, nothing to refresh")
         return 0
-    text = M.summary(_summary_rows(st))
+    rows = _summary_rows(st)
+    day, flagged = last_change(rows, today.year)
+    text = M.summary(rows, flagged=flagged, changed_on=day)
     if out is None:
         print(text)
         return 0

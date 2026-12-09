@@ -242,6 +242,17 @@ class Updates(unittest.TestCase):
         self.assertNotIn("announced", st)
         self.assertTrue(saved[0]["summary_text"].startswith(f"*{C.SUMMARY_HEAD}*"))
 
+    def test_refresh_flags_the_latest_answer_day(self):
+        st = self.state()
+        st["offices"]["2"].update(status="done", removed=["Ann Rep"],
+                                  confirmed_on="12/8")
+        day, flagged = run.last_change(run._summary_rows(st), 2026)
+        self.assertEqual((day, flagged), (dt.date(2026, 12, 8), {"2"}))
+        text = M.summary(run._summary_rows(st), flagged=flagged, changed_on=day)
+        self.assertIn(f"{M.NEW} 🏢 *Ann Owner (2)*", text)
+        self.assertIn("> Clean Start (1)", text)           # 11/3: no ❗
+        self.assertIn("_Last change: 12/8", text)
+
     def test_owners_who_only_picked_names_are_not_news(self):
         st, out = self.state(), self.EditOut()
         st["announced"] = run._finished(st)
