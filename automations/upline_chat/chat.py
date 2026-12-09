@@ -127,36 +127,48 @@ on run argv
   tell application "System Events" to tell process "Messages"
     set frontmost to true
     set out to ""
-    -- Fetch the list ONCE and walk it by index (2026-12-09: `repeat with e
-    -- in (entire contents ...)` came back with 399 rows and every label
-    -- blank on Lucy 1). The first rows keep the error text, so a blank dump
-    -- says WHY instead of just being blank.
-    -- EVERY window, not just window 1: on Lucy 1 (2026-12-09) Show Details
-    -- left window 1 unchanged, so the details panel lives in its own window.
-    repeat with w from 1 to (count of windows)
-    set els to entire contents of window w
-    repeat with i from 1 to (count of els)
-      set e to item i of els
-      set r to ""
-      set n to ""
-      set d to ""
-      set v to ""
+    -- EVERY top-level element (windows, sheets, popovers), not just window 1:
+    -- on Lucy 1 (2026-12-09) Show Details left window 1 unchanged. The menu
+    -- bar is skipped (thousands of menu items). Item 1 of each top is the top
+    -- itself, so _ACT can address it the same way.
+    set tops to UI elements
+    repeat with w from 1 to (count of tops)
+      set t to item w of tops
+      set tr to ""
       try
-        set r to (role of e) as text
-      on error m
-        if i < 4 then set r to "ERR " & m
+        set tr to (role of t) as text
       end try
-      try
-        set n to (name of e) as text
-      end try
-      try
-        set d to (description of e) as text
-      end try
-      try
-        set v to (value of e) as text
-      end try
-      set out to out & w & tab & i & tab & r & tab & n & tab & d & tab & v & linefeed
-    end repeat
+      if tr is not "AXMenuBar" then
+        set els to {t}
+        try
+          set els to {t} & (entire contents of t)
+        end try
+        -- Walk by index (2026-12-09: `repeat with e in (entire contents
+        -- ...)` gave 399 rows with every label blank). The first rows keep
+        -- the error text, so a blank dump says WHY.
+        repeat with i from 1 to (count of els)
+          set e to item i of els
+          set r to ""
+          set n to ""
+          set d to ""
+          set v to ""
+          try
+            set r to (role of e) as text
+          on error m
+            if i < 4 then set r to "ERR " & m
+          end try
+          try
+            set n to (name of e) as text
+          end try
+          try
+            set d to (description of e) as text
+          end try
+          try
+            set v to (value of e) as text
+          end try
+          set out to out & w & tab & i & tab & r & tab & n & tab & d & tab & v & linefeed
+        end repeat
+      end if
     end repeat
     return out
   end tell
@@ -172,7 +184,9 @@ on run argv
   if (count of argv) > 3 then set txt to item 4 of argv
   tell application "System Events" to tell process "Messages"
     set frontmost to true
-    set e to item i of (entire contents of window w)
+    set t to UI element w
+    set els to {t} & (entire contents of t)
+    set e to item i of els
     if how is "press" then
       perform action "AXPress" of e
     else if how is "click" then
@@ -187,6 +201,20 @@ on run argv
     end if
   end tell
   return "ok"
+end run
+'''
+
+_MENU_ITEMS = r'''
+on run argv
+  tell application "Messages" to activate
+  delay 0.4
+  tell application "System Events" to tell process "Messages"
+    set out to ""
+    repeat with m in (name of menu items of menu (item 1 of argv) of menu bar 1)
+      set out to out & (m as text) & linefeed
+    end repeat
+    return out
+  end tell
 end run
 '''
 
@@ -406,12 +434,51 @@ def name_and_leave(chat_id: str, preview: str, new_start_phone: str,
 
 
 def probe(tag: str = "probe") -> Path:
-    """READ-ONLY: open Show Details on the selected conversation and write the
-    element list to output/upline_chat/. Changes nothing in any chat."""
+    """READ-ONLY: open the selected conversation's details two ways and write
+    what Messages shows to output/upline_chat/. Opens panels, closes them,
+    types nothing, changes nothing in any chat.
+
+    One file, three sections, because each round trip to Lucy 1 costs ~5 min:
+      MENU    the Conversation menu's item names (is it "Show Details"?)
+      A       every window after Conversation > Show Details
+      B       every window after clicking the conversation's name at the top
+    """
+    lines = []
     # 4 minutes, not 45s: the probe is what a PERSON stands at Lucy 1 for, to
     # click the one-time permission box -- 45s closed on Megan 2026-12-09
     # before she could reach it.
-    _menu("Conversation", "Show Details", timeout=240)
-    path = write_dump(dump(), tag)
+    items = _run(_MENU_ITEMS, ["Conversation"], timeout=240)
+    lines += ["MENU\t" + x for x in items.splitlines() if x.strip()]
+    try:
+        _menu("Conversation", "Show Details")
+        time.sleep(2)
+        lines += ["A\t{w}\t{i}\t{role}\t{name}\t{desc}\t{value}".format(**e)
+                  for e in dump()]
+    except UIError as exc:
+        lines.append("A\tERR\t%s" % str(exc)[:200])
     _escape()
+    time.sleep(1)
+    try:
+        els = dump()
+        photo = next((k for k, e in enumerate(els)
+                      if e["role"] == "AXButton" and e["desc"] == "Contact photo"), None)
+        head = None
+        if photo is not None:
+            head = next((e for e in els[photo + 1:photo + 4]
+                         if e["role"] == "AXButton"), None)
+        if head:
+            lines.append("B\tclicked\t%s" % head["desc"][:60])
+            _act(head, "press")
+            time.sleep(2)
+            lines += ["B\t{w}\t{i}\t{role}\t{name}\t{desc}\t{value}".format(**e)
+                      for e in dump()]
+        else:
+            lines.append("B\tERR\tno conversation-name button next to Contact photo")
+    except UIError as exc:
+        lines.append("B\tERR\t%s" % str(exc)[:200])
+    _escape()
+    DUMP_DIR.mkdir(parents=True, exist_ok=True)
+    path = DUMP_DIR / "ui_{}_{}.tsv".format(
+        tag, dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    path.write_text("\n".join(lines), encoding="utf-8")
     return path
