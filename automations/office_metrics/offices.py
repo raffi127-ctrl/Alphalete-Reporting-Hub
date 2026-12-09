@@ -165,6 +165,13 @@ class Office:
     # and neither may have both. One delivery per office, so there is never a
     # question of which one carried the day.
     email_to: tuple = ()
+    # Owner who sells AT&T only some weeks (Salik — Eve 2026-12-09). True = a
+    # week with no AT&T sales PAUSES the two metrics that need them (New
+    # Internet ABP % + the Tableau Metrics shot): nothing posted, no alarm,
+    # counted as OK. They come back on their own the first day a sale shows
+    # in Tableau. False (every other office) = an owner missing from the view
+    # still fails loudly, since that is also what a broken name looks like.
+    pause_when_no_sales: bool = False
 
     @property
     def emails_only(self) -> bool:
@@ -249,6 +256,7 @@ OFFICES: dict[str, Office] = {
         channel_id="C06A6A8ED34", channel_name="#elite-prime-sales",
         sheet_id="1iJ4R99A6ul7jNYEEVEGlXT32pNf-He-oE0-N-EI_-78",
         header_label="Salik Mallick",      # shares #elite-prime-sales with Hammad
+        pause_when_no_sales=True,          # sells AT&T some weeks (Eve 12/9)
     ),
     "cody": Office(
         key="cody", report_id="cody_metrics", label="Cody's Local Office",

@@ -368,7 +368,8 @@ def metrics_for(o: Office) -> list[dict]:
                   "ABP_OWNER": o.owner.upper(), "ABP_SUBTITLE": o.label,
                   # office's own ABP tab label ("Lucy ..." template); empty →
                   # the fill's default "Local Office - New Internet ABP%".
-                  "ABP_TAB": o.abp_tab},
+                  "ABP_TAB": o.abp_tab,
+                  "PAUSE_WHEN_NO_SALES": "1" if o.pause_when_no_sales else ""},
              dry_flag="--dry-run", post_flag=None),
         dict(slug="tableau_shot", label="📸 Tableau Metrics",
              module="automations.office_metrics.metrics_shot",
@@ -376,7 +377,8 @@ def metrics_for(o: Office) -> list[dict]:
              # office's owner (Raf 2026-07-16; filter proven on Rashad). Posts
              # into the office thread via the same METRICS_CHANNEL_ID/HEADER_LABEL
              # env every metric inherits, so no per-office wiring.
-             owner_args=["--owner", o.owner], env={},
+             owner_args=["--owner", o.owner],
+             env={"PAUSE_WHEN_NO_SALES": "1" if o.pause_when_no_sales else ""},
              dry_flag="--dry-run", post_flag="--live"),
     ]
     # 📈 Activation Rate by Rep — 2 images (0-30 / 30-60), reps x last 7 days,

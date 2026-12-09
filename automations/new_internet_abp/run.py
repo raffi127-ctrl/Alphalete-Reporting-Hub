@@ -15,6 +15,7 @@ renders a multi-week PNG and posts it into today's 7am Metrics thread in
 from __future__ import annotations
 
 import argparse
+import os
 import datetime as dt
 import sys
 import tempfile
@@ -140,6 +141,13 @@ def main(argv=None) -> int:
             print("  ↪ %s is in the view with %d reps but no new internet "
                   "sales yet this week — nothing to fill today (tab left as "
                   "is, nothing posted)" % (pull.OWNER, len(reps)))
+            print("=== done ===")
+            return 0
+        if os.environ.get("PAUSE_WHEN_NO_SALES") == "1":
+            # offices.Office.pause_when_no_sales: this owner sells AT&T only
+            # some weeks. No sales this week = paused, not broken.
+            print("  ⏸ PAUSED: %s has no AT&T sales this week — nothing filled, "
+                  "nothing posted; comes back with the first sale" % pull.OWNER)
             print("=== done ===")
             return 0
         print("  ⚠ No ABP data parsed — aborting so we don't blank the tab.")

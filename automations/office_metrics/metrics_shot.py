@@ -331,6 +331,12 @@ def main(argv=None) -> int:
         # The owner isn't in the Metrics view's "ICD Owner Name (rep)" list, so
         # the filter lands on "None" and the board renders headers only. That
         # image went to Lala's inbox on 2026-10-10 [[feedback_never_post_blank]].
+        if os.environ.get("PAUSE_WHEN_NO_SALES") == "1":
+            # offices.Office.pause_when_no_sales: sells AT&T only some weeks.
+            print(f"⏸ PAUSED: the Metrics board is empty for {args.owner!r} — "
+                  f"no AT&T sales this week; nothing posted, comes back with "
+                  f"the first sale")
+            return 0
         print(f"✗ the Metrics board is EMPTY for {args.owner!r} — the owner "
               f"isn't in the view's ICD Owner Name (rep) list; NOT posting")
         return 1
