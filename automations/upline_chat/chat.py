@@ -715,6 +715,59 @@ def pending_chats() -> List[Dict]:
     return out
 
 
+_CLICK_AT = r"""
+on run argv
+  tell application "Messages" to activate
+  delay 0.3
+  tell application "System Events" to tell process "Messages"
+    set frontmost to true
+    perform action "AXRaise" of window 1
+    click at {(item 1 of argv) as integer, (item 2 of argv) as integer}
+  end tell
+  return "ok"
+end run
+"""
+
+_NEXT_ITEM: List[str] = []
+
+
+def _next_item() -> str:
+    """The Window-menu item that moves to the next conversation, if any."""
+    if not _NEXT_ITEM:
+        try:
+            items = _run(_MENU_ITEMS, ["Window"]).splitlines()
+        except UIError:
+            items = []
+        hit = [x for x in items if "next conversation" in x.lower()]
+        _NEXT_ITEM.append(hit[0] if hit else "")
+    return _NEXT_ITEM[0]
+
+
+def _step_next() -> None:
+    item = _next_item()
+    if item:
+        _menu("Window", item)
+    else:
+        _run(_DOWN, [])
+
+
+def _select_first_row() -> str:
+    """Click (a real click) the top chat in the list. Returns how."""
+    from automations.upline_chat import ax
+    a = ax.app(ax.messages_pid())
+    els = ax.walk(ax.front_window(a))
+    rows = [d for d in els if d["role"] == "AXStaticText"
+            and d.get("depth", 0) == 7 and ", " in d["desc"]]
+    if not rows:
+        return "no rows"
+    pos, size = ax.point(rows[0]["el"], "AXPosition"), ax.point(rows[0]["el"], "AXSize")
+    if not pos or not size:
+        return "row has no position"
+    x, y = int(pos[0] + size[0] / 2), int(pos[1] + size[1] / 2)
+    _run(_CLICK_AT, [str(x), str(y)])
+    return "clicked %d,%d" % (x, y)
+
+
 def walk_probe_lines(steps: int = 40) -> List[str]:
     """READ-ONLY: step down the conversation list with the arrow key and, at
     each chat, read the details panel's title + members and say whether it
@@ -731,11 +784,8 @@ def walk_probe_lines(steps: int = 40) -> List[str]:
     rows = [d for d in els if d["role"] == "AXStaticText"
             and d.get("depth", 0) == 7 and ", " in d["desc"]]
     lines.append("N\trows visible\t%d" % len(rows))
-    if rows:
-        r = press_rc = ax.press(rows[0]["el"])
-        lines.append("N\tpress first row\t%d" % r)
-        if press_rc != 0:
-            ax.set_true(rows[0]["el"], "AXFocused")
+    lines.append("N\tnext item\t%s" % (_next_item() or "(none: arrow key)"))
+    lines.append("N\tfirst row\t%s" % _select_first_row())
     time.sleep(1.5)
     for k in range(steps):
         els = ax.walk(ax.front_window(a))
@@ -749,6 +799,75 @@ def walk_probe_lines(steps: int = 40) -> List[str]:
         lines.append("N\t%d\t%s\tmembers=%d\t%s" % (
             k, title[0]["desc"][:40] if title else "(no title)", len(members),
             ("MATCH " + hit) if hit else ""))
-        _run(_DOWN, [])
+        _step_next()
         time.sleep(0.8)
     return lines
+
+
+def _signature(els: List[Dict]) -> tuple:
+    title = [d["desc"] for d in els if "DetailsHeaderTitle" in d["id"]]
+    return (tuple(title), tuple(sorted(d["desc"] for d in _members(els))))
+
+
+def finish_pending(only: str = "", leave: bool = True, click: bool = True,
+                   max_steps: int = 400, log=print) -> Dict[str, Dict]:
+    """Walk Messages' chat list top to bottom (arrow key), and at every chat
+    whose members are EXACTLY one of this week's unfinished upline chats,
+    name it and leave it. click=False = rehearsal: find them, touch nothing.
+    Returns {board name: {renamed, left, note}} for every chat it matched."""
+    from automations.upline_chat import ax
+    pend = pending_chats()
+    if only:
+        pend = [c for c in pend if c["name"].strip().lower() == only.strip().lower()]
+    left_to_do = {c["name"]: c for c in pend}
+    done: Dict[str, Dict] = {}
+    log("Unfinished upline chats this week: %d" % len(pend))
+    if not pend:
+        return done
+    _details_open()
+    a = ax.app(ax.messages_pid())
+    els = ax.walk(ax.front_window(a))
+    rows = [d for d in els if d["role"] == "AXStaticText"
+            and d.get("depth", 0) == 7 and ", " in d["desc"]]
+    log("  start: %s · step: %s" % (_select_first_row(),
+                                       _next_item() or "arrow key"))
+    time.sleep(1.5)
+    last, same = None, 0
+    for step in range(max_steps):
+        if not left_to_do:
+            break
+        els = ax.walk(ax.front_window(a))
+        sig = _signature(els)
+        same = same + 1 if sig == last else 0
+        last = sig
+        if same >= 3:
+            log("  end of the chat list after %d steps" % step)
+            break
+        for name, c in list(left_to_do.items()):
+            new_start = c["others"][0] if c["others"] else ""
+            if not new_start or wrong_chat_reason(els, c["handles"], new_start):
+                continue
+            res = {"renamed": chat_name(c["chat_id"]) == c["chat_name"],
+                   "left": False, "note": ""}
+            if not click:
+                res["note"] = "found (rehearsal -- nothing clicked)"
+            else:
+                if not res["renamed"]:
+                    why = rename_open_chat(c["chat_id"], c["chat_name"])
+                    res["renamed"] = not why
+                    res["note"] = why
+                if res["renamed"] and leave:
+                    why = leave_open_chat()
+                    res["left"] = not why
+                    res["note"] = why
+            log("  %-28s %s%s%s" % (name[:28], "named" if res["renamed"] else "NOT named",
+                                    ", left" if res["left"] else "",
+                                    (" -- " + res["note"]) if res["note"] else ""))
+            done[name] = res
+            del left_to_do[name]
+            break
+        _step_next()
+        time.sleep(0.7)
+    for name in left_to_do:
+        log("  %-28s not found in the chat list" % name[:28])
+    return done

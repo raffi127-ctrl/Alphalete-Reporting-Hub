@@ -116,6 +116,9 @@ def main(argv: List[str] = None) -> int:
                     help="pretend today is YYYY-MM-DD (rehearsal only)")
     ap.add_argument("--no-leave", action="store_true",
                     help="Lucy stays in the chat after naming it")
+    ap.add_argument("--finish", action="store_true",
+                    help="only name + leave chats ALREADY made this week; "
+                         "never opens a new one")
     ap.add_argument("--probe-ui", action="store_true",
                     help="Lucy 1: write Messages' details-panel layout to output/")
     a = ap.parse_args(argv)
@@ -135,6 +138,31 @@ def main(argv: List[str] = None) -> int:
             print("BLOCKED:", exc)
             return 1
         return 0
+    if a.finish:
+        # Catch-up on chats ALREADY made: no board read, never a new chat.
+        # --dry-run walks Messages and says which it can find, clicks nothing.
+        if not on_lucy_1():
+            print("REFUSING: --finish reads Lucy's own Messages -- Lucy 1 only.")
+            return 2
+        from automations.upline_chat import chat as CH
+        try:
+            res = CH.finish_pending(only=a.only, leave=not a.no_leave, click=live)
+        except CH.NoAccessibility as exc:
+            print("BLOCKED:", exc)
+            return 1
+        if live and res:
+            state = _load_state()
+            week = sorted(state)[-1]
+            for name, r in res.items():
+                state[week][name].update(named=r["renamed"], left=r["left"],
+                                         note=r["note"])
+            _save_state(state)
+        bad = [n for n, r in res.items() if not r["renamed"]
+               or (not a.no_leave and not r["left"])]
+        print("\nNamed %d · left %d · not finished %d" % (
+            sum(r["renamed"] for r in res.values()),
+            sum(r["left"] for r in res.values()), len(bad)))
+        return 1 if (live and bad) else 0
     if live and a.date:
         print("REFUSING: --date is for rehearsals only.")
         return 2
@@ -199,6 +227,11 @@ def main(argv: List[str] = None) -> int:
         if prior and prior.get("named") and prior.get("left", True):
             results["already"].append(c)
             print("      already made %s" % prior.get("at", ""))
+            continue
+        if a.finish and not (prior and prior.get("chat_id")):
+            # --finish is a catch-up run on a later day: someone marked Here
+            # since Tuesday must not get a chat on a Wednesday by accident.
+            print("      --finish: no chat made for them this week -> skipped")
             continue
         if prior and prior.get("chat_id") and not existing:
             # Made on an earlier run but not finished (not named / not left):
