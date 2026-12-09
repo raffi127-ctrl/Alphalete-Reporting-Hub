@@ -23,7 +23,7 @@ Onboard → View Progress. Campaign dropdown: **Charter Communications D2D - SCI
 | Badge | yes | yes (IDs look like `CRERH0001`) |
 | SARA Plus | yes | **no** |
 
-Progress % on Charter = finished steps out of 9 (Basil: 6 of 9 = 66%).
+Progress % on Charter = finished steps out of 9 (one rep: 6 of 9 = 66%).
 
 ## Upload Documents on Charter
 
@@ -68,16 +68,16 @@ the usual sign-in at `auth.sterlingcheck.app`.
    - Status "Archived Order" or "Completed", with Result **Pass**.
    - Skip the "Archived/Expired Invite" rows. Those are the invites.
    - Skip "Drug Screen – 4 Panel" orders. That's a different order.
-     (Yashica Brown's only Completed order in the default list was her drug screen.)
+     (One rep's only Completed order in the default list was their drug screen.)
 3. A side panel opens. The **Services** tab lists what's in the Consumer Report:
    Locator Select, Extended Global Sanctions, County Court Search, DOJ Sex Offender, SSN Trace, Client Matrix Application, Enhanced Nationwide Criminal Search.
    **Gate (Megan 11/30): the header at the top of the panel has to say
    "Order Result: Passed"** before the report goes up.
-   - Nicholas Garcia: "Order Status: Complete (Archived)", "Order Result: Passed".
+   - A passed order reads "Order Status: Complete (Archived)", "Order Result: Passed".
    - Anything else is not uploaded, and Owner Submit stays shut: Failed, Consider, Review, Pending, a drug screen's "Clear", or no result yet. Megan: "nothing pending or failed as that wouldn't be correct".
-4. Click **Download**: the right-hand rail, 2nd icon. **Confirmed 11/30** on Nicholas Garcia:
+4. Click **Download**: the right-hand rail, 2nd icon. **Confirmed 11/30** on a real order:
    - The file lands in Downloads **30-60 seconds later**. Nothing shows on the page while you wait, so wait for the file.
-   - Name: `<Last>_<First>_Report.pdf` (`Garcia_Nicholas_Report.pdf`). About 250 KB, 10 pages.
+   - Name: `<Last>_<First>_Report.pdf` (`Doe_Jane_Report.pdf`). About 250 KB, 10 pages.
    - It's the "Confidential Background Screening Report", the full report with every search.
    - Page 1 itself says `Order Result:PASSED` and `Screening Package` **Sterling - Elite**.
      Code should read both off the PDF before uploading: Passed + Elite.
@@ -88,17 +88,17 @@ the usual sign-in at `auth.sterlingcheck.app`.
 
 There were 16 Charter reps on `D2D OBCL 11.30` (classrooms Tiffani, MJ, Bas). All 16 were already on the Charter campaign in OwnerVille.
 - **Bas's 5 already had Background Check uploaded.** The team did those by hand.
-- **9 uploaded by Claude:** Rayner Ramirez Delgado, Andre Lougmani, Trenton Siterlet, Daniel Frie, Charlie Cabrera, Keiri Diaz, Stephanie Romero, Hailey Benton, Katelin Harvey.
+- **9 uploaded by Claude.**
   - Every report was checked first: PASSED + Sterling - Elite + right name.
   - Re-read afterwards: all 9 pills green.
-- **Not uploaded (2):** Maliak Garcia and Madysen Drew. The OBCL BG Status says "Sent".
+- **Not uploaded (2):** the OBCL BG Status said "Sent".
 
 Learned along the way:
 - **Sterling: keep the order panel open until the file lands.**
-  - Closing it 2s after clicking Download killed Rayner's first download, and Sterling showed "Sorry, an error occurred".
+  - Closing it 2s after clicking Download killed the first download, and Sterling showed "Sorry, an error occurred".
   - Use the rail's Download button. One click on the wrong spot did nothing.
-- **Sterling: a rep can have 2 passed orders.** Katelin Harvey has 11/11 and 11/27. Take the newest Sterling - Elite one.
-- **OwnerVille table search:** search by **last name**. "Stephanie Romero" found nothing; "Romero" found her.
+- **Sterling: a rep can have 2 passed orders.** One rep had 11/11 and 11/27. Take the newest Sterling - Elite one.
+- **OwnerVille table search:** search by **last name**. the full name found nothing; the last name alone found the rep.
 - **OwnerVille upload:** each row's hidden `input.uploadDocBtn` takes the file directly, with no file picker.
   - The row then shows "Uploaded" + "Remove".
   - Then click Save Changes. The window closes and the pill turns green.
@@ -107,8 +107,8 @@ Learned along the way:
 ## Government ID from reception: what's actually there (checked 2026-11-30, ~7pm)
 
 - Searched reception's whole mailbox, including spam and trash, back to 11/15. Searched each rep's own email address and their name.
-  - **Only Stephanie Romero had sent anything.** Her one attachment is a **Social Security card, not a photo ID**, so it doesn't go on the Government ID row.
-  - The other 9 (Rayner, Andre, Trenton, Daniel, Charlie, Maliak, Madysen, Hailey, Katelin) had sent nothing. Their only mail in that box is Sterling's notices and our welcome email.
+  - **Only one rep had sent anything**, and it was **not a photo ID**, so it doesn't go on the Government ID row.
+  - The other 9 had sent nothing. Their only mail in that box is Sterling's notices and our welcome email.
 - **What a batch looks like**, from 11/23 at about 6pm:
   - `ralyssa635@gmail.com` sent one email per person, subject "<Name> IDs".
   - Each has one CamScanner **PDF** that can hold more than one document (ID plus SS card).
@@ -117,7 +117,7 @@ Learned along the way:
 
 **Update, same night: the batches are CamScanner LINKS, not attachments.**
 - Two emails reached reception with no attachment, just a `link.camscanner.com/...` link:
-  - Alisson's "IDS 11-30-26.pdf" at 5:37pm (26 pages)
+  - Reception's "IDS 11-30-26.pdf" at 5:37pm (26 pages)
   - Megan's "CamScanner 11-30-26 11.58.pdf" at 6:14pm (34 pages)
   - Search reception for `camscanner`, never just `has:attachment`.
 - Open the link, then **Download → PDF**. That gives a multi-page PDF, one or more people per page.
@@ -125,8 +125,8 @@ Learned along the way:
   - Crop to just the photo ID (driver's license, state ID, or passport). Turn sideways scans upright.
   - Upload it to the **Government ID** row (row 3, "JPEG or Image").
 - 11/30 result:
-  - A teammate did Rayner, Andre, Trenton and Daniel by hand while this was running. Re-check the row right before each upload.
-  - Claude did Charlie, Stephanie, Hailey, Katelin, Maliak and Madysen.
+  - A teammate did 4 by hand while this was running. Re-check the row right before each upload.
+  - Claude did the other 6.
   - All 16 Spectrum reps' Government ID went green.
 - Then ticked `D2D OBCL 11.30`'s Spectrum columns from OwnerVille: 115 boxes, ticks only, before-values in `output/obcl-spectrum-ticks-*.json`.
 
@@ -139,8 +139,8 @@ Learned along the way:
   1. Open the rep's RES-AT&T Set Status; the Photo row's "Uploaded" link returns the PNG itself.
   2. Fetch it in the page.
   3. Put it on the Charter Photo row's `input.uploadDocBtn`, then Save Changes.
-  - Done 11/30 for Hailey and Katelin. A teammate did Madysen. Stephanie has no headshot anywhere yet.
-- **Switching a rep to Spectrum** (Maibeth Labanino, 11/30):
+  - Done 11/30 for 2 reps; a teammate did 1; 1 had no headshot anywhere yet.
+- **Switching a rep to Spectrum** (11/30):
   1. On Charter: Add Sales Rep → pick the name → Add. She came over with her 4B doc and photo already green.
   2. Upload ID (cropped from the batch) and her Sterling report.
   - Her OBCL Owner Submit tick and "Owner submitted" are from her AT&T submit. Charter still needs its own.
@@ -158,17 +158,17 @@ Learned along the way:
   3. Presses only when every step but Badge is green AND the OBCL BG Status says Passed.
   - "Rejected" is refused with the campaign's note and left for a person.
   - Gate: `config.CHARTER_OWNER_SUBMIT_LIVE`. It started False (dry walk).
-  - 11/30 by hand: Jeny, Donnell, Alexis, Cesar, Anna and Maddock submitted. All read "Review In Progress".
+  - 11/30 by hand: 6 reps submitted. All read "Review In Progress".
 - **JD's class switched to Spectrum on 11/30.**
   - All 15 got photo + ID.
   - The 12 with Passed got their Sterling report.
-  - Proc Sanders (Taken - Pending), Jonathan Gomez and Anthony Johnson (Sent) are still waiting on Sterling.
+  - 3 (1 Taken - Pending, 2 Sent) were still waiting on Sterling.
 
 ## Things AT&T never showed us
 
-- **Charter can REJECT a submit.** Yashica Brown (11/25 class) has Owner Submit
+- **Charter can REJECT a submit.** One rep (11/25 class) had Owner Submit
   "Rejected" with *"Resubmit Note: Telecom D2D – Commission Grid compliance
-  document required"*. Her row reads 77%. A rejected person must go to a person
+  document required"*. Their row read 77%. A rejected person must go to a person
   with the note. Code must never resubmit on its own.
 - Phone Verify and Email Verify are steps we don't drive. The rep does them
   (verify SMS and email).
