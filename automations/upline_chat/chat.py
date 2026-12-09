@@ -479,11 +479,22 @@ def probe(tag: str = "probe") -> Path:
             head = next((e for e in els[photo + 1:photo + 4]
                          if e["role"] == "AXButton"), None)
         if head:
-            lines.append("B\tclicked\t%s" % head["desc"][:60])
-            _act(head, "press")
-            time.sleep(2)
-            lines += ["B\t{w}\t{i}\t{role}\t{name}\t{desc}\t{value}".format(**e)
-                      for e in dump()]
+            # B = accessibility "press", C = a real mouse click on the same
+            # name. On Lucy 1 (2026-12-09) the menu and the press both left
+            # the window unchanged, so try the click too.
+            for tag, how in (("B", "press"), ("C", "click")):
+                lines.append("%s\tclicked\t%s (%s)" % (tag, head["desc"][:60], how))
+                try:
+                    _act(head, how)
+                    time.sleep(2.5)
+                    lines += [tag + "\t{w}\t{i}\t{role}\t{name}\t{desc}\t{value}".format(**e)
+                              for e in dump()]
+                except NoAccessibility:
+                    raise
+                except UIError as exc:
+                    lines.append("%s\tERR\t%s" % (tag, str(exc)[:200]))
+                _escape()
+                time.sleep(1)
         else:
             lines.append("B\tERR\tno conversation-name button next to Contact photo")
     except NoAccessibility:
