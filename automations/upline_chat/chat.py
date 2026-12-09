@@ -583,6 +583,16 @@ end run
 '''
 
 
+_KEYS = r'''
+on run argv
+  tell application "System Events" to tell process "Messages"
+    keystroke (item 1 of argv)
+  end tell
+  return "ok"
+end run
+'''
+
+
 def _details_open() -> None:
     items = _run(_MENU_ITEMS, ["Conversation"]).splitlines()
     if "Show Details" in items:
@@ -641,19 +651,50 @@ def rename_open_chat(chat_id: str, wanted: str) -> str:
         if cancel:
             ax.press(cancel[0]["el"])
         return "the name box has no name field / Done button"
-    # Typed like a person (select all, type), not a value set: a set value
-    # never reached Messages' search box, so don't trust it for the name.
-    ax.set_true(field[0]["el"], "AXFocused")
-    time.sleep(0.3)
+    # Lucy 1 2026-12-09: focus + typing lost the first letters ("Zakire U")
+    # and the group got named "Pline Chat". Now: a REAL click in the box,
+    # select all, type -- and the box must read EXACTLY the name before Done
+    # is pressed; else set it directly; else Cancel (no rename at all).
+    fel = field[0]["el"]
+    pos, size = ax.point(fel, "AXPosition"), ax.point(fel, "AXSize")
+    if pos and size:
+        _run(_CLICK_AT, [str(int(pos[0] + size[0] / 2)), str(int(pos[1] + size[1] / 2))])
+    else:
+        ax.set_true(fel, "AXFocused")
+    time.sleep(0.6)
     _run(_SELECT_ALL, [])
-    _run(_TYPE, [wanted])
-    time.sleep(0.5)
+    time.sleep(0.3)
+    _run(_KEYS, [wanted])
+    time.sleep(0.6)
+    if ax.text_attr(fel, "AXValue").strip() != wanted:
+        ax.set_text(fel, wanted)
+        time.sleep(0.6)
+    typed = ax.text_attr(fel, "AXValue").strip()
+    if typed != wanted:
+        if cancel:
+            ax.press(cancel[0]["el"])
+        return "the name box read %r, not the name -- cancelled, nothing renamed" % typed
     ax.press(done[0]["el"])
+    _clear_stray_draft(wanted)
     for _ in range(10):
         time.sleep(1)
         if chat_name(chat_id) == wanted:
             return ""
     return "pressed Done but Messages calls it %r" % (chat_name(chat_id) or "(no name)")
+
+
+def _clear_stray_draft(wanted: str) -> None:
+    """Typing that missed the name box lands in the chat's message box (seen
+    2026-12-09: 'Zakire U'). Clear it -- only when it is a piece of the name,
+    never anything else someone could have typed."""
+    from automations.upline_chat import ax
+    a = ax.app(ax.messages_pid())
+    box = ax.find(ax.walk(ax.front_window(a)), ident="messageBodyField")
+    if not box:
+        return
+    v = ax.text_attr(box[0]["el"], "AXValue").strip()
+    if v and v.lower() in wanted.lower():
+        ax.set_text(box[0]["el"], "")
 
 
 def leave_open_chat() -> str:
