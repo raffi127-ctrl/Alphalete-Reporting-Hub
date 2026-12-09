@@ -32,3 +32,28 @@ class PauseWhenNoSales(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AbpPausedRunsClean(unittest.TestCase):
+    """Walk new_internet_abp.main() down the owner-not-in-view path with an
+    empty Order Log (Salik 12/9). The first ship crashed right here on a
+    shadowed `import os` -- only running the path catches that."""
+
+    def _run(self, pause: str) -> int:
+        import os
+        from unittest import mock
+        from automations.new_internet_abp import run as abp, pull
+        empty = {"office_total": {}, "reps": {}}
+        with mock.patch.object(pull, "fetch_crosstab", return_value="x.csv"), \
+             mock.patch.object(pull, "parse", return_value=empty), \
+             mock.patch.object(pull, "owner_in_view", return_value=False), \
+             mock.patch.object(pull, "fetch_order_log", return_value="ol.csv"), \
+             mock.patch.object(pull, "parse_order_log", return_value=empty), \
+             mock.patch.dict(os.environ, {"PAUSE_WHEN_NO_SALES": pause}):
+            return abp.main(["--date", "2026-12-09"])
+
+    def test_paused_office_exits_ok(self):
+        self.assertEqual(self._run("1"), 0)
+
+    def test_unpaused_office_still_fails(self):
+        self.assertEqual(self._run(""), 1)
