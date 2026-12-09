@@ -552,6 +552,76 @@ def octo_stop(uuid: str) -> None:
         pass
 
 
+CLOSE_SETTLE_S = 3      # the last page's cookies land before the browser is asked to quit
+CLOSE_WAIT_S = 30       # Octo sees the window go, saves the profile, drops it from its active list
+
+
+def _octo_listed(uuid: str) -> Optional[bool]:
+    """Is the profile still in this computer's active list? None when Octo
+    does not answer (then nobody can tell, and the caller falls back)."""
+    try:
+        got = _api("active", timeout=10)
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(got, list):
+        return None
+    return any(isinstance(a, dict) and a.get("uuid") == uuid for a in got)
+
+
+def octo_close(uuid: str, browser=None, log=_log) -> str:
+    """Close a profile THE WAY A PERSON DOES, and only fall back to the API stop.
+
+    WHY (Carlos 2026-12-08: "Something continued to cause the accounts to sign
+    out ... whenever I open and close, it always brings me back logged on").
+    Eight accounts the 3:30pm billing check read as signed in were on Indeed's
+    sign-in page at the 8pm sweep, with nothing opening them in between and no
+    other computer saving them (Octo's profile versions ran on unbroken). The
+    one thing our close did differently from his: he closes the window -- the
+    browser quits by itself, writes its cookies to disk, and Octo saves the
+    profile after it ('closed' in Octo's log) -- while we asked Octo's API to
+    stop the profile, which takes the browser down from outside about a second
+    later. Indeed refreshes its sign-in as pages load; a refresh the browser
+    never wrote down is lost, and the next start hands Indeed the replaced one.
+
+    So: CDP Browser.close (Chrome's own clean quit, same as Cmd-Q), wait for
+    Octo to drop the profile from its active list, and only if that does not
+    happen in CLOSE_WAIT_S, the old API stop. `browser` is a Playwright
+    browser already connected to the profile; without one this is the API
+    stop. Returns 'closed' (the browser quit by itself) or 'stopped'. Never
+    raises."""
+    if browser is not None:
+        try:
+            time.sleep(CLOSE_SETTLE_S)
+            cdp = browser.new_browser_cdp_session()
+            try:
+                cdp.send("Browser.close")
+            except Exception:  # noqa: BLE001 -- the link drops as the browser quits
+                pass
+            deadline = time.time() + CLOSE_WAIT_S
+            while time.time() < deadline:
+                time.sleep(2)
+                if _octo_listed(uuid) is False:
+                    return "closed"
+            log("    octo close: still open %ds after the browser was asked to quit -- API stop" % CLOSE_WAIT_S)
+        except Exception as e:  # noqa: BLE001
+            log("    octo close: %s -- API stop" % (str(e).split("\n")[0][:120] or type(e).__name__))
+    octo_stop(uuid)
+    return "stopped"
+
+
+def octo_close_ws(uuid: str, ws: Optional[str], log=_log) -> str:
+    """octo_close for a caller that holds only the debug endpoint: attaches
+    once more just to ask the browser to quit. Never raises."""
+    if ws:
+        try:
+            with _sync_playwright()() as p:
+                return octo_close(uuid, p.chromium.connect_over_cdp(ws, timeout=30000), log)
+        except Exception:  # noqa: BLE001 -- could not attach: the API stop below, as before
+            pass
+    octo_stop(uuid)
+    return "stopped"
+
+
 def octo_app_path() -> Optional[str]:
     if IS_MAC:
         for app in ("/Applications/Octo Browser.app",
@@ -1476,7 +1546,7 @@ def run(office_id, *, names: Optional[List[str]] = None, account: str = "",
                 if not its:
                     summary["accounts"][title] = "billing only"
             if started_here:
-                octo_stop(pr["uuid"])
+                octo_close_ws(pr["uuid"], ws, log)     # the browser quits by itself (2026-12-08 sign-outs)
                 time.sleep(4)
 
         if dry:

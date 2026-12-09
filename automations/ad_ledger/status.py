@@ -182,8 +182,10 @@ def run(keys: List[str], live: bool, office_id: str = "11580") -> int:
                     out += [{"account": account, "title": x.get("title"), "result": "skipped: " + O.last_start_error()} for x in posts]
                     continue
                 page = None
+                browser = None
                 try:
-                    page = p.chromium.connect_over_cdp(ws, timeout=60000).contexts[0].new_page()
+                    browser = p.chromium.connect_over_cdp(ws, timeout=60000)
+                    page = browser.contexts[0].new_page()
                     page.set_viewport_size({"width": 1600, "height": 1200})
                     for post in posts:
                         page.goto(indeed.JOBS_URL, wait_until="domcontentloaded", timeout=90000)
@@ -207,7 +209,7 @@ def run(keys: List[str], live: bool, office_id: str = "11580") -> int:
                             page.close()
                     except Exception:  # noqa: BLE001
                         pass
-                    O.octo_stop(prof["uuid"])
+                    O.octo_close(prof["uuid"], browser, _log)   # quits by itself, as a person's close does
                 time.sleep(2)
     finally:
         O._clear_lock()

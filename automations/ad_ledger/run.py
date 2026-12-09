@@ -229,6 +229,25 @@ def save_lookups(look: Dict[str, List[Dict]], today: dt.date, write: bool,
     return len(rows)
 
 
+def _cookie_note(browser, title: str) -> None:
+    """One log line per account: how long Indeed's cookies have left (names
+    and hours only -- never a value). Carlos 2026-12-08: accounts keep coming
+    up signed out; this shows whether Indeed's sign-in runs out between
+    sweeps or is cut short. Never raises."""
+    if browser is None:
+        return
+    try:
+        got = browser.new_browser_cdp_session().send("Storage.getCookies") or {}
+        now = time.time()
+        ind = [c for c in got.get("cookies") or [] if "indeed.com" in str(c.get("domain") or "")]
+        soon = sorted((c["expires"] - now, c.get("name") or "?") for c in ind
+                      if (c.get("expires") or -1) > 0 and c["expires"] - now < 7 * 86400)
+        _log("    %-28s indeed cookies: %d; ending within 7 days: %s" % (
+            title, len(ind), ", ".join("%s +%.0fh" % (n, s / 3600) for s, n in soon[:6]) or "none"))
+    except Exception as e:  # noqa: BLE001
+        _log("    %-28s indeed cookies: not read (%s)" % (title, type(e).__name__))
+
+
 def one_account(p, prof: Dict, st: Dict, today: dt.date, backfill_from: Optional[dt.date],
                 redo: bool, bill: Optional[Dict] = None, shot_dir=None,
                 names: Optional[List[Dict]] = None, look: Optional[Dict] = None) -> str:
@@ -244,6 +263,7 @@ def one_account(p, prof: Dict, st: Dict, today: dt.date, backfill_from: Optional
                                                           else "could not start")) for it in names]
         return "skipped: " + why
     page = None
+    browser = None
     try:
         browser = p.chromium.connect_over_cdp(ws, timeout=60000)
         if bill is not None:
@@ -309,7 +329,9 @@ def one_account(p, prof: Dict, st: Dict, today: dt.date, backfill_from: Optional
                 page.close()
         except Exception:  # noqa: BLE001
             pass
-        O.octo_stop(prof["uuid"])
+        _cookie_note(browser, title)
+        # the browser quits by itself, as when Carlos closes the window (2026-12-08 sign-outs)
+        O.octo_close(prof["uuid"], browser, _log)
 
 
 def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[dt.date],
