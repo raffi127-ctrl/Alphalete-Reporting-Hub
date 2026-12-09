@@ -297,7 +297,7 @@ REF_GAP = 2
 #: "% Bonus" (Maud 2026-12-09): type a % for one week; Extra Bonus pays the
 #: difference between that % and the rep's own % (which stays as is).
 PCT_BONUS = "% Bonus"
-#: "Profit/Loss" like the rep PNL tabs (Maud 2026-12-09): Revenue Brought In
+#: "Profit/Loss" (right after Total Payout) like the rep PNL tabs (Maud 2026-12-09): Revenue Brought In
 #: - Final Pay x 1.12, green when > 0, red when < 0 (the PNL's own fills).
 PROFIT = "Profit/Loss"
 PROFIT_MULT = 1.12
@@ -307,8 +307,8 @@ SUNDAY_HEADER = "Sunday Owner's Pay"   # Maud 2026-12-08 (was "Sunday Internet R
 #: payout headers renamed since — old sheets are read by either name
 #: ("Level / Note" was "Level / Rule" before 12/3)
 PAYOUT_OLD_HEADERS = {"Level / Note": "Level / Rule", SUNDAY_HEADER: "Sunday Internet Revenue"}
-PAYOUT_HEADERS = ["Rep Name", SOURCE_HEADER, "Team", "Commission %", "Revenue Brought In", PROFIT,
-                  "Total Payout",
+PAYOUT_HEADERS = ["Rep Name", SOURCE_HEADER, "Team", "Commission %", "Revenue Brought In",
+                  "Total Payout", PROFIT,
                   APPS_HEADER, "Level / Note", "Lost Leadership Pay", SUNDAY_HEADER,
                   "Commission", "Guarantee", "Base Pay", "Gas Bonus",
                   "Customer Bonus", "Training Bonus", PCT_BONUS, "Extra Bonus",
