@@ -51,23 +51,8 @@ ALERT_SLACK_TARGETS = ["U04G5HJBGFN", "U088E2KJEV8"]
 # ICDs whose financials we are waiting on. `tab` is the Sheet tab title,
 # verbatim; `who` is what a human needs in order to chase the source.
 WATCHLIST: List[dict] = [
-    {
-        "tab": "Andrew Burton",
-        "who": ("Andre Burton Jr — Kaizen Solutions, Inc. (AppStream office "
-                "22041), Sahil Multani's captainship"),
-        "since": "2026-08-26",
-        "asked_by": "Eve",
-        # What to look for in the raw mailbox — see `inbox_mentions`. Surname +
-        # company, because a first mail about him may well spell the first name
-        # any of the four ways this office is spelled elsewhere.
-        "mail_terms": ["Burton", "Kaizen"],
-        "note": ("Never had a financial source. Verified 2026-08-26: absent "
-                 "from Double Entry (75 offices on raffi127's account) and "
-                 "from every book in the inbox (30-day window). His tab's rows "
-                 "67-73 are blank in every column ever; the Wireless Metrics "
-                 "rows just below them fill from a different pull and are NOT "
-                 "evidence that the financials arrived."),
-    },
+    # Andre Burton (tab "Andrew Burton", office 22041) taken off 2026-12-09:
+    # office closed (Eve). His financials never arrived.
 ]
 
 

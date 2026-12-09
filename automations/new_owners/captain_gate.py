@@ -98,8 +98,10 @@ EXCLUDE: Dict[str, tuple] = {
     # only Andre Burton Jr., Brian Tran, Marcellus Butler, Sahil Multani).
     # 2026-10-29 (Raf): Brian Tran, oficina 23082 (Sky Nova) cerrada —
     # "He shut down! Marcellus moved to Cleveland and is taking over."
+    # 2026-12-09 (Eve): Andre Burton, oficina 22041 (Kaizen Solutions) cerrada — Eve 2026-12-09: "andre burton cerro, apagalo for good".
     "Sahil":  ("Jeremiah Minor",             # 2026-08-21
-               "Brian Tran"),                # 2026-10-29
+               "Brian Tran",                 # 2026-10-29
+               "Andre Burton"),              # 2026-12-09
     # Alex Touati, 2026-09-03: he showed up in BOTH Tony's blocks and Pat's,
     # so the live week counted him twice. Eve settled it by seniority — the
     # pre-roll snapshot of 2026-09-01 has no row for him under Tony, Pat's

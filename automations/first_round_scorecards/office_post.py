@@ -108,7 +108,7 @@ CHANNELS: Dict[str, str] = {
     "Atef Choudhury": "C0B85KRS5FU",          # #atef-choudhury-office-recruiting-23467
     "José Velazquez": "C0AU9JBCJGK",          # #jose-velasquez-office-recruiting-22434
     # Camila added Eve 10/28, Lucy invited the same day
-    "Andre Burton": "C0BHQJ9GB29",            # #22041-kaizen-solutions-inc-andre-burton-jr
+    # Andre Burton (C0BHQJ9GB29) out 2026-12-09: office 22041 closed (Eve).
     "Frank Matos": "C0C6BT2CZT3",             # #frank-matos-recruiting
     "Nicolas Lujan": "C0C2W413YJ3",           # #nicolas-lujan-interviews
     "Hasan Salame": "C0CMLPE743G",            # #24337-ascend-elite-marketing-inc-hasan-salame (was C0CAZ17H5NF, gone 12/01; Lucy added 12/01)

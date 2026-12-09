@@ -69,7 +69,7 @@ OWNER_OFFICES: Dict[str, List[str]] = {
     "Max Amed": ["23066"],               # Maxamad Aden
     "José Velazquez": ["22434"],         # Jose Velasquez
     "Roshan Ahmad": ["19833"],           # Roshan Amin Ahmad
-    "Andre Burton": ["22041"],           # Andre Burton Jr
+    # Andre Burton (22041) out 2026-12-09: office closed (Eve).
 }
 # Two spellings of one owner in ZOOMS INFO -> one line
 ALIASES = {"Geoge Delgado": "George Delgado"}

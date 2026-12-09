@@ -137,6 +137,8 @@ INACTIVE_ICDS: dict[str, str] = {
     # down! Marcellus moved to Cleveland and is taking over." Off the board
     # (captain_gate.EXCLUDE["Sahil"]). Rows stay for the history.
     "brian tran": "office 23082 closed 2026-10-29, off Sahil's captainship (Raf)",
+    # Sahil's Team. Office 22041 (Kaizen Solutions) CLOSED — Eve 2026-12-09.
+    "andre burton": "office 22041 closed 2026-12-09, off Sahil's captainship (Eve)",
     # Tony's Team. Sells wireless only, so his New Internet rates ran out on
     # their own: 0-30 "No Data" 2026-09-11, then out of the Metrics view from
     # 9/12. He was kept OFF this list on purpose while he was still Tony's

@@ -112,7 +112,7 @@ OFFICES = {
     "Omar Mohammad": {},
     # 2026-10-29 (Camila): Andre's own script is in his channel's folder; until
     # script_watch reads it there, he's on Rafael's (so it reads it on first look)
-    "Andre Burton": {},
+    # Andre Burton out 2026-12-09: office closed (Eve).
     # 2026-10-29 (Eve): same for the offices added to office_post 10/28
     "Frank Matos": {},
     "Nicolas Lujan": {},

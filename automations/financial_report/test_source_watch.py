@@ -30,12 +30,19 @@ class WatchTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self._orig = sw.WATCH_STATE
         sw.WATCH_STATE = Path(self._tmp.name) / "watch.json"
+        # The live WATCHLIST went empty 2026-12-09 (Andre's office closed);
+        # the tests keep his entry as their fixture.
+        self._orig_list = sw.WATCHLIST
+        sw.WATCHLIST = [{"tab": TAB, "who": "Andre Burton Jr", "since": "2026-08-26",
+                         "asked_by": "Eve", "mail_terms": ["Burton", "Kaizen"],
+                         "note": "fixture"}]
         # The real bridge reads three mapping files; the watch only needs the
         # one entry, and pinning it keeps the test off the filesystem.
         self.bridge = {"andrew burton": ["Andre Burton Jr"]}
 
     def tearDown(self):
         sw.WATCH_STATE = self._orig
+        sw.WATCHLIST = self._orig_list
         self._tmp.cleanup()
 
     # --- check ------------------------------------------------------------

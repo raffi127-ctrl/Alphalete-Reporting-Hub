@@ -111,6 +111,7 @@ EXCLUDE: set = {
     "brandon stallkamp",    # 2026-10-06 (ALPHALETE ORG Retail JE)
     "ja mosley",            # 2026-10-23 (Chan) — oficina cerrada, two-week zero rule
     "brian tran",           # 2026-10-29 (Sahil) — oficina cerrada (Raf)
+    "andre burton",         # 2026-12-09 (Sahil) — oficina cerrada (Eve)
     "eric martinez",        # 2026-11-03 (Chan) — two-week zero rule
     "roberto rodriguez",    # 2026-11-03 (Luis) — two-week zero rule
     "ece buyukozer",        # 2026-11-10 (Country board, ALPHALETE ORG Fiber) — two-week zero rule

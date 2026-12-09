@@ -771,7 +771,9 @@ RECIPIENTS: dict = {
         # 23082 (Sky Nova) cerro — Raf: "He shut down! Marcellus moved to
         # Cleveland and is taking over." Sale tambien del grupo de Contactos;
         # aca para que seed_groups no lo reponga.
-        "andre082702@gmail.com",
+        #
+        # Andre Burton (andre082702@gmail.com) sacado el 2026-12-09: oficina 22041 (Kaizen Solutions) cerrada — Eve 2026-12-09: "andre burton cerro, apagalo for good".
+        # Sale tambien del grupo de Contactos; aca para que seed_groups no lo reponga.
         "dylanjtwaddle@gmail.com",
         "marcellusbutlerjr@gmail.com",
         "maudmiller4@gmail.com", "raffi127@gmail.com",
