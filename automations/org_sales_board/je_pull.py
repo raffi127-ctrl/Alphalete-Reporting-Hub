@@ -478,8 +478,12 @@ class WeekNotPosted(RuntimeError):
     'not posted' apart from 'filter never driven'."""
 
 
-# The only sheet JE's view still renders when the pinned week has no rows.
-_EMPTY_VIEW_THUMBS = ("latest update",)
+# The sheets JE's view still renders when the week has no rows. 'Total Raw
+# Sales by RTL' joined 'Latest Update' by Wed 2026-12-09: the week WAS in the
+# dropdown (set to 12/13/2026) but 'Daily Sales by ICD' had no rows, so it was
+# left out of the dialog; Retail JE dropped at 05:34 and 07:59 and held the
+# Org email over a board that already read JE 0/0.
+_EMPTY_VIEW_THUMBS = ("latest update", "total raw sales by rtl")
 
 
 def empty_week_dialog(err: BaseException, today: Optional[dt.date] = None) -> bool:
@@ -492,13 +496,15 @@ def empty_week_dialog(err: BaseException, today: Optional[dt.date] = None) -> bo
     (left_view_week) never ran: the view rendered with nothing but its
     'Latest Update' sheet, and Retail JE dropped at 07:53 and again at 14:30.
 
-    Narrow on purpose: only while the reporting week has at most ONE completed
-    day, and only when the dialog listed nothing or just 'Latest Update' — a
-    dialog naming any other sheet is a renamed/changed view and still raises.
-    No noon cut-off (unlike BOX): JE is a day behind all Tuesday, which is why
-    the not-current-week skip has none either."""
+    Narrow on purpose: only while the reporting week has at most TWO completed
+    days (Tue and Wed — the same window WeekNotPosted waits through: JE is a
+    day behind, so Wednesday morning it has posted Monday only, and a Monday
+    with no JE sales is an empty table), and only when the dialog listed
+    nothing or just _EMPTY_VIEW_THUMBS — a dialog naming any other sheet is a
+    renamed/changed view and still raises. From Thursday an empty view fails
+    loud: three days with no JE rows is a frozen feed, not a slow week."""
     from automations.org_sales_board import section_pull, week as _wk
-    if len(_wk.completed_days(today or dt.date.today())) > 1:
+    if len(_wk.completed_days(today or dt.date.today())) > 2:
         return False
     thumbs = section_pull._thumbs_listed(str(err))
     if thumbs is None:

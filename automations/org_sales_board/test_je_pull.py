@@ -487,6 +487,7 @@ class EmptyWeekDialogTest(unittest.TestCase):
 
     TUE = __import__("datetime").date(2026, 9, 29)
     WED = __import__("datetime").date(2026, 9, 30)
+    THU = __import__("datetime").date(2026, 10, 1)
     EMPTY = RuntimeError("Couldn't find the 'Daily Sales by ICD' sheet in the "
                          "Crosstab dialog — saw 1 thumb(s): ['Latest Update']. "
                          "The view may have changed.")
@@ -498,8 +499,22 @@ class EmptyWeekDialogTest(unittest.TestCase):
         e = RuntimeError("Couldn't find the 'Daily Sales by ICD' sheet — saw 0 thumb(s): []")
         self.assertTrue(je_pull.empty_week_dialog(e, self.TUE))
 
-    def test_wednesday_empty_view_still_fails(self):
-        self.assertFalse(je_pull.empty_week_dialog(self.EMPTY, self.WED))
+    def test_wednesday_empty_view_is_a_wait(self):
+        # JE is a day behind: Wednesday morning only Monday is posted.
+        self.assertTrue(je_pull.empty_week_dialog(self.EMPTY, self.WED))
+
+    def test_thursday_empty_view_still_fails(self):
+        self.assertFalse(je_pull.empty_week_dialog(self.EMPTY, self.THU))
+
+    def test_total_raw_sales_sibling_is_still_an_empty_week(self):
+        # Wed 2026-12-09: week 12/13 selected, 'Daily Sales by ICD' had no rows.
+        e = RuntimeError("Couldn't find the 'Daily Sales by ICD' sheet in the "
+                         "Crosstab dialog — saw 2 thumb(s): ['Latest Update', "
+                         "'Total Raw Sales by RTL']. The view may have changed.")
+        self.assertTrue(je_pull.empty_week_dialog(
+            e, __import__("datetime").date(2026, 12, 9)))
+        self.assertFalse(je_pull.empty_week_dialog(
+            e, __import__("datetime").date(2026, 12, 10)))
 
     def test_another_sheet_listed_is_a_rename_and_fails(self):
         e = RuntimeError("Couldn't find the 'Daily Sales by ICD' sheet — saw 2 "
