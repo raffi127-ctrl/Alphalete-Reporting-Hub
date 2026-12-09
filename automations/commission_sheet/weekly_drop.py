@@ -253,7 +253,28 @@ def add_spectrum(ours, week: dt.date, f: dict) -> Optional[str]:
                              carry_from=prev[0]["id"] if prev else None,
                              spectrum=xlsx, write_transfers=True, log=_log)
     _log(f"   Spectrum added — new sheet {new}")
+    dm_spectrum_ready(f["name"].strip(), new, env, log=_log)
     return new
+
+
+#: Maud Miller's Slack id — DM'd when the Spectrum DD lands (Maud 2026-12-09)
+SPECTRUM_DM_USER = "U045USN7NCD"
+
+
+def dm_spectrum_ready(sheet_name: str, sheet_id: str, env: dict, log=_log) -> None:
+    """Slack DM (as Lucy) that Credico's Spectrum file is on the RH sheet.
+    Never stops the refresh if Slack fails."""
+    text = (f":white_check_mark: Spectrum DD is in — {env.get('filename')} "
+            f"({env.get('lines')} lines). *{sheet_name}* was re-made with it "
+            f"(your typed entries kept): https://docs.google.com/spreadsheets/d/{sheet_id}/edit")
+    try:
+        from automations.shared.slack_metrics_post import _bot_client
+        cl = _bot_client()
+        ch = cl.conversations_open(users=SPECTRUM_DM_USER)["channel"]["id"]
+        cl.chat_postMessage(channel=ch, text=text)
+        log("   Spectrum: DM'd Maud")
+    except Exception as e:                          # noqa: BLE001
+        log(f"   !! Spectrum DM not sent ({type(e).__name__}: {e})")
 
 
 def main(argv=None) -> int:
