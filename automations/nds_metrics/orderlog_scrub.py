@@ -148,7 +148,8 @@ def run(today: dt.date, log=print, weeks: int = 6) -> dict:
     path = R.OUT_DIR / f"nds_orderlog_{today.isoformat()}.csv"
     if not path.exists():
         path = R.pull(today, log=log)
-    headers_report(R.OUT_DIR, path, log=log)
+    raw = path.with_name(path.name.replace("nds_orderlog_", "nds_raw_orderlog_", 1))
+    headers_report(R.OUT_DIR, raw if raw.exists() else path, log=log)
     cols, crew = R.load_crew(path, log=quiet)
     I = ROL._cols_index(cols)
     since = today - dt.timedelta(days=7 * weeks)
@@ -213,6 +214,8 @@ def history(out_dir: Path, log=print) -> int:
         "| the week before: same")
     n = 0
     for day, p in files:
+        raw = p.with_name(p.name.replace("nds_orderlog_", "nds_raw_orderlog_", 1))
+        p = raw if raw.exists() else p          # the export as SCI sent it, before the SaraPlus fill
         try:
             rows = NO._read_csv(p)
         except Exception as e:  # noqa: BLE001

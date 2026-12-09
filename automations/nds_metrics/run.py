@@ -149,7 +149,7 @@ def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS,
     if not fresh and out.exists() and out.stat().st_size > 500 \
             and _looks_like_csv(out.read_bytes()):
         log(f"[nds] reusing today's pull ({out.stat().st_size:,} bytes)")
-        return out
+        return _sara_filled(out, today, log)
     if out.exists():
         out.unlink()                      # a cached bad download must die
     url = NO._orderlog_url(start, today)
@@ -166,13 +166,25 @@ def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS,
                 # SCI's 12/1/26 Order Log layout -> old names too (no-op otherwise).
                 from automations.shared import order_log_columns as _olc
                 out.write_bytes(_olc.translate_bytes(body)[0])
-                return out
+                return out if fresh else _sara_filled(out, today, log)
             last = (f"status={r.status} bytes={len(body)} "
                     f"csv-like={_looks_like_csv(body)}")
             log("[nds] body head: "
                 + body[:150].decode("utf-8-sig", "replace")
                       .replace("\n", " ")[:150])
     raise RuntimeError(f"NDS ORDERLOG export failed after 3 tries: {last}")
+
+
+def _sara_filled(out: Path, today: dt.date, log=print) -> Path:
+    """AT&T's posting froze after 12/4/2026: fill the day's export from
+    SaraPlus once, for every reader (sara_fill). A fill problem never costs
+    the day's export."""
+    try:
+        from automations.nds_metrics import sara_fill
+        sara_fill.fill_file(out, today, log=log)
+    except Exception as e:  # noqa: BLE001
+        log(f"[nds] SaraPlus fill skipped ({type(e).__name__}: {str(e)[:160]}) -- Tableau's lines as they are")
+    return out
 
 
 class Cols:

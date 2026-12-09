@@ -859,6 +859,77 @@ class OrderlogScrub(unittest.TestCase):
         self.assertEqual(S.history(d, log=logs.append), 1)
         self.assertIn("11/30:   2 /   2 /   1 /   2 /   1", logs[-1])
 
+class SaraFill(unittest.TestCase):
+    """AT&T's posting froze after 12/4: the day's export is filled from SaraPlus."""
+    H = ["Rep", "Owner & Office", "sp.SPM Number", "spe.TN", "DTR Status", "spe.Status", "DTR Active Date",
+         "spe.dtr Posted Date"]
+
+    def _rows(self):
+        own = "CARLOS HIDALGO - 11580"
+        return [["A", own, "DSI1", "2145550001", "", "Active", "", ""],            # filled
+                ["A", own, "DSI2", "2145550002", "Confirmed", "Active", "", ""],   # filled
+                ["A", own, "DSI3", "2145550003", "", "Active", "", ""],            # activated before 12/3: left
+                ["A", own, "DSI4", "2145550004", "", "Active", "", ""],            # no SaraPlus date: left
+                ["A", own, "DSI5", "2145550005", "Posted", "Disconnected", "11/20/2026", "11/20/2026"],
+                ["A", own, "DSI6", "2145550006", "Posted", "Active", "11/20/2026", "11/20/2026"],  # posted: left
+                ["B", "SOMEONE ELSE", "DSI7", "2145550007", "", "Active", "", ""]]  # not Carlos: left
+
+    def _sara(self):
+        D = dt.date
+        return {ROL.line_key("DSI1", "2145550001"): D(2026, 12, 5), ROL.line_key("", "2145550002"): D(2026, 12, 7),
+                ROL.line_key("DSI3", "2145550003"): D(2026, 11, 28), ROL.line_key("DSI7", "2145550007"): D(2026, 12, 6)}
+
+    def test_fill_rows(self):
+        from automations.nds_metrics import sara_fill as F
+        rows = self._rows()
+        hdr, c = F.fill_rows(self.H, rows, self._sara())
+        self.assertEqual(hdr[-1], "Active Source")
+        self.assertEqual(rows[0][4:8] + [rows[0][-1]], ["Posted", "Active", "12/5/2026", "12/5/2026", "SaraPlus"])
+        self.assertEqual(rows[1][4], "Posted")
+        self.assertEqual(rows[1][6], "12/7/2026")
+        self.assertEqual(rows[2][4:8] + [rows[2][-1]], ["", "Active", "", "", ""])
+        self.assertEqual(rows[3][-1], "")
+        self.assertEqual((rows[4][4], rows[4][-1]), ("Disconnected", "SaraPlus disconnect"))
+        self.assertEqual((rows[5][4], rows[5][-1]), ("Posted", ""))
+        self.assertEqual((rows[6][4], rows[6][-1]), ("", ""))
+        self.assertEqual(c["SaraPlus"], 2)
+        self.assertEqual(c["SaraPlus disconnect"], 1)
+        self.assertEqual(c["active, no SaraPlus date (left)"], 1)
+        self.assertEqual(c["active before 12/03, not posted (left)"], 1)
+        f = ROL.line_facts(Cols(hdr + ["sp.Order Date (copy)"]), rows[0] + ["12/2/2026"],
+                           ROL._cols_index(Cols(hdr + ["sp.Order Date (copy)"])), RATES)
+        self.assertEqual((f["status"], f["act"]), ("Posted", dt.date(2026, 12, 5)))
+
+    def test_fill_file_once_keeps_the_raw_and_the_bom(self):
+        import csv, io, tempfile
+        from pathlib import Path
+        from automations.nds_metrics import sara_fill as F
+        d = Path(tempfile.mkdtemp())
+        p = d / "nds_orderlog_2026-12-09.csv"
+        buf = io.StringIO()
+        csv.writer(buf).writerows([self.H] + self._rows())
+        p.write_bytes(buf.getvalue().encode("utf-8-sig"))
+        logs = []
+        self.assertEqual(F.fill_file(p, dt.date(2026, 12, 9), log=logs.append, sara=self._sara()), 3)
+        self.assertTrue((d / "nds_raw_orderlog_2026-12-09.csv").exists())
+        self.assertTrue(p.read_bytes().startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(F.fill_file(p, dt.date(2026, 12, 9), log=logs.append, sara=self._sara()), 0)
+        from automations.office_metrics import nds_orderlog as NO
+        rows = NO._read_csv(p)
+        self.assertEqual(rows[0][-1], "Active Source")
+        self.assertEqual(rows[1][4], "Posted")
+
+    def test_pull_fills_the_reused_cache_but_never_an_explicit_file(self):
+        import tempfile
+        from pathlib import Path
+        from automations.nds_metrics import run as R
+        d = Path(tempfile.mkdtemp())
+        day = dt.date(2026, 12, 9)
+        (d / "nds_orderlog_2026-12-09.csv").write_text(",".join(self.H) + "\n" + "x," * 7 + "x\n" * 1 + ("y," * 7 + "y\n") * 60)
+        with mock.patch.object(R, "OUT_DIR", d), mock.patch.object(R, "_sara_filled", side_effect=lambda o, t, l: o) as filled:
+            R.pull(day, log=lambda *_: None)
+        filled.assert_called_once()
+
 class SoldUnder(unittest.TestCase):
     """Carlos 11/20: this week's sales under Esmeralda's login, last week's under Sebastian's and the
     customer Sundararaghandran Viswanathan all belong to Jacob."""
