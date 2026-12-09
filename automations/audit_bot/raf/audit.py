@@ -404,9 +404,15 @@ def _reject_unreadable(audio_path: Path, why: str) -> None:
 
 def system_instruction(track: str = "d2d") -> str:
     """Grading instructions. D2D = framework + Raf's DM'd notes, as always;
-    B2B adds b2b.rules() LAST so it wins over the door-to-door wording."""
+    B2B adds b2b.rules() LAST so it wins over the door-to-door wording;
+    'unknown' (new rep, owner not on file) adds the rules behind a "decide
+    from the recording" step."""
     base = FRAMEWORK + grading_notes.as_prompt_addendum()
-    return base + b2b.rules() if track == "b2b" else base
+    if track == "b2b":
+        return base + b2b.rules()
+    if track == "unknown":
+        return base + b2b.rules(decide_from_audio=True)
+    return base
 
 
 def audit_file(audio_path: Path) -> Path | None:
@@ -532,6 +538,13 @@ def audit_file(audio_path: Path) -> Path | None:
             " This rep works at a B2B office (they sell to businesses, not "
             "homes): apply the B2B section at the end of your instructions."
         )
+    elif track == "unknown":
+        log("  owner not on file yet — B2B vs D2D decided from the recording")
+        user_prompt += (
+            " This rep's office isn't on file yet: first decide from the "
+            "recording whether this is a B2B or a D2D interview, as the last "
+            "section of your instructions says, then grade it that way."
+        )
     sender = _sender_name(audio_path)
     if sender:
         log(f"  interviewer from Slack sender: {sender}")
@@ -563,6 +576,8 @@ def audit_file(audio_path: Path) -> Path | None:
         return None
 
     report_md = response.text or ""
+    if track == "unknown" and report_md.strip():
+        log(f"  recording read as {'B2B' if b2b.graded_b2b(report_md) else 'D2D'}")
     if not report_md.strip():
         log("Gemini returned empty response")
         mac_notify("Audit FAILED", f"{audio_path.name} — empty response")

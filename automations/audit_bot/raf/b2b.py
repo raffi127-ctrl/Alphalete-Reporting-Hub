@@ -9,7 +9,8 @@ with the door-to-door pieces swapped for B2B ones:
 
 Nobody clicks anything: the bot already knows each rep's owner (reps.json, set
 when the rep answers "who's your owner?"). A rep under an owner in B2B_OWNERS
-is graded B2B; everyone else D2D, exactly as before.
+is graded B2B; everyone else D2D, exactly as before. A NEW rep (owner not
+answered yet) is graded on whichever one the recording shows.
 
 ON since 2026-12-09 (all three blanks filled in by Raf). Set any to None to turn it off. While any is None every rep is
 graded D2D and the prompt is byte-for-byte what it was. Law of averages +
@@ -100,20 +101,49 @@ def owner_for(audio_path: Path, runtime_dir: Path) -> dict | None:
 
 
 def track_for(audio_path: Path, runtime_dir: Path) -> str:
-    """'b2b' or 'd2d'. D2D whenever B2B isn't ready or the owner is unknown."""
+    """'b2b', 'd2d', or 'unknown' (owner not on file yet → Lucy decides from
+    the recording, so a new rep's FIRST audit is already the right campaign —
+    Megan 12/9). Always 'd2d' while B2B isn't ready.
+
+    Why not wait for the owner: the bot asks "who's your owner?" only AFTER
+    the audit is graded (slack_watcher.post_completion_to_slack), so the owner
+    can't decide a new rep's first audit. A B2B pitch says "business owner"
+    all through it (Eveliz 12/9), so the recording tells."""
     if not ready():
         return "d2d"
-    return "b2b" if is_b2b_owner(owner_for(audio_path, runtime_dir)) else "d2d"
+    owner = owner_for(audio_path, runtime_dir)
+    if owner is None:
+        return "unknown"
+    return "b2b" if is_b2b_owner(owner) else "d2d"
 
 
-_RULES = """
+_HEAD_KNOWN = """
 
 # 🏢 THIS IS A B2B INTERVIEW — THESE RULES REPLACE THE DOOR-TO-DOOR ONES
 This rep's office sells to BUSINESSES (B2B), not to people at home. Grade
 everything exactly as the framework above says, EXCEPT the parts below. Where
 this section disagrees with anything above (including any grading notes),
 THIS SECTION WINS.
+"""
 
+_HEAD_DECIDE = """
+
+# 🏢 B2B OR D2D? DECIDE FROM THE RECORDING FIRST
+This rep's office isn't on file yet, so decide from the recording which kind
+of interview this is BEFORE you grade:
+- B2B: the rep describes the job as going to BUSINESSES — going directly to
+  the business, talking to the business owner.
+- D2D: the rep describes meeting customers at their HOMES, or never describes
+  the customers as businesses.
+If it is B2B: grade with the B2B rules below. Where they disagree with
+anything above (including any grading notes), the B2B rules WIN.
+If it is D2D: IGNORE everything from here down and grade exactly as the
+framework above says (the score header stays "D2D Framing").
+
+# B2B RULES (only for a B2B interview)
+"""
+
+_RULES = """
 ## Posture Score (X/5) — unchanged. Grade it exactly as above.
 
 ## B2B Framing Score (X/5) — replaces the "D2D Framing Score"
@@ -168,10 +198,18 @@ becomes: -1 for saying "door-to-door" or "d2d" without positive B2B framing.
 """
 
 
-def rules() -> str:
-    """The B2B block appended to the grading instructions. '' until ready()."""
+def rules(decide_from_audio: bool = False) -> str:
+    """The B2B block appended to the grading instructions. '' until ready().
+    decide_from_audio: owner unknown → Gemini picks B2B vs D2D from the
+    recording, then uses these rules only if it's B2B."""
     if not ready():
         return ""
     framing = "\n".join(f'    - "{p}"' for p in B2B_FRAMING or ())
-    return _RULES.format(framing=framing, law=B2B_LAW_OF_AVERAGES,
+    body = _RULES.format(framing=framing, law=B2B_LAW_OF_AVERAGES,
                          schedule=B2B_SCHEDULE)
+    return (_HEAD_DECIDE if decide_from_audio else _HEAD_KNOWN) + body
+
+
+def graded_b2b(report_md: str) -> bool:
+    """Did this report come out on the B2B track? (its score header says so)"""
+    return "b2b framing" in (report_md or "").lower()

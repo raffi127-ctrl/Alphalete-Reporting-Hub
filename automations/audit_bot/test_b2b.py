@@ -78,14 +78,30 @@ class On(unittest.TestCase):
         for name in ("Ryan McSpadden", "Maxwell Smith", "Colten Wright", "Samuel Acay"):
             self.assertEqual(self.track(name), "d2d", name)
 
-    def test_unknown_owner_or_not_slack_is_d2d(self):
+    def test_new_rep_is_decided_from_the_recording(self):
+        """Megan 12/9: a new rep's FIRST audit must already be the right
+        campaign, so no owner on file = 'unknown' (Gemini decides), not D2D."""
         with tempfile.TemporaryDirectory() as t:
             rt = _runtime(Path(t), "Eveliz Wright")
-            self.assertEqual(b2b.track_for(Path("manual_upload.m4a"), rt), "d2d")
+            self.assertEqual(b2b.track_for(Path("manual_upload.m4a"), rt), "unknown")
             (rt / "reps.json").write_text(json.dumps({"reps": {"U1": {"owner_id": None}}}))
-            self.assertEqual(b2b.track_for(AUDIO, rt), "d2d")
+            self.assertEqual(b2b.track_for(AUDIO, rt), "unknown")
             (rt / "reps.json").write_text("not json")
-            self.assertEqual(b2b.track_for(AUDIO, rt), "d2d")
+            self.assertEqual(b2b.track_for(AUDIO, rt), "unknown")
+
+    def test_decide_rules(self):
+        known, decide = b2b.rules(), b2b.rules(decide_from_audio=True)
+        self.assertIn("THIS IS A B2B INTERVIEW", known)
+        self.assertNotIn("DECIDE FROM THE RECORDING", known)
+        self.assertIn("DECIDE FROM THE RECORDING FIRST", decide)
+        self.assertIn('IGNORE everything from here down', decide)
+        # same B2B rules either way, only the opening differs
+        self.assertEqual(known.split("## Posture Score", 1)[1],
+                         decide.split("## Posture Score", 1)[1])
+
+    def test_graded_b2b(self):
+        self.assertTrue(b2b.graded_b2b("| Posture | B2B Framing | Pay Explanation | Overall |"))
+        self.assertFalse(b2b.graded_b2b("| Posture | D2D Framing | Pay Explanation | Overall |"))
 
     def test_rules_carry_the_answers(self):
         r = b2b.rules()
