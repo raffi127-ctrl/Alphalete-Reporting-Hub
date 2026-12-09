@@ -41,8 +41,10 @@ B2B_SCHEDULE: str | None = "Monday-Friday 8am-6pm + Saturday 9am-5pm"
 
 # Words that earn credit for B2B framing — what replaces "at the customer's
 # home". Raf 12/9 said yes to: "we meet the business owner face-to-face at
-# their business" + "warm leads".
+# their business" + "warm leads". Eveliz 12/9: "we go directly to the business
+# to speak with the business owner".
 B2B_FRAMING: tuple[str, ...] | None = (
+    "we go directly to the business to speak with the business owner",
     "we meet the business owner face-to-face at their business",
     "face-to-face with the business owner",
     "at their business / at their place of business",
@@ -125,6 +127,11 @@ The rep should hit BOTH:
 {framing}
 (b) In Frame 9 (Compensation, customer example): gives the law of averages
     — {law} — said about businesses / business owners.
+
+Saying "business", "business owner", "their business", "at the business" or
+"small businesses" is CORRECT for this rep. NEVER flag it, mark it ⚠️/❌, or
+dock points for it anywhere in the report (Eveliz 2026-12-09: before this
+section existed, every "business owner" got flagged).
 
 NEVER dock a B2B rep for not saying "at the customer's home", "at their place
 of residence", or any other home/comfort wording — B2B customers are

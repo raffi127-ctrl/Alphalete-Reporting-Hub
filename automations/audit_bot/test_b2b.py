@@ -40,6 +40,10 @@ class Live(unittest.TestCase):
     def test_on(self):
         self.assertTrue(b2b.ready())
         self.assertIn("Monday-Friday 8am-6pm + Saturday 9am-5pm", b2b.rules())
+        # Eveliz 12/9: "business owner" was getting flagged under D2D grading.
+        self.assertIn('"business owner"', b2b.rules())
+        self.assertIn("NEVER flag it", b2b.rules())
+        self.assertIn("we go directly to the business to speak with the business owner", b2b.rules())
 
 
 @mock.patch.object(b2b, "B2B_FRAMING", None)
