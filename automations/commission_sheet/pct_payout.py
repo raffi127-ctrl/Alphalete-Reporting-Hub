@@ -585,6 +585,7 @@ class Board:
         self.worked = {}       # key -> days with a roll call on the DD week's board
         self.names = {}        # key -> name as the board spells it
         self.teams = {}        # key -> board "Team"   newest of the last 2 boards
+        self.campaigns = {}    # key -> board "Campaign" (AT&T / Spectrum), newest
         self.apps = {}         # key -> apps that week (DD week's board "Apps")
         self.off = {}          # key -> why: T / X every day of the DD week
         self.dd_apps = {}      # key -> distinct DD customers (set by the build)
@@ -722,11 +723,15 @@ def read_board(dd_sunday, run_date=None):
         g_col = titles.get("guarantee")
         gas_col = titles.get("gas bonus")
         team_col = titles.get("team")
+        camp_col = titles.get("campaign")
 
         def _team(key, r):
             tm = str(BD._cell(grid, r, team_col) or "").strip() if team_col else ""
             if tm and key not in b.teams:
                 b.teams[key] = tm
+            cp = str(BD._cell(grid, r, camp_col) or "").strip() if camp_col else ""
+            if cp and key not in b.campaigns:
+                b.campaigns[key] = cp
 
         def _guarantee(key, r):
             amt = money(BD._cell(grid, r, g_col)) if g_col else 0.0
@@ -1035,6 +1040,20 @@ def split_apps(note, key, board):
 #: board spellings of owners' names (the board says "Bas", "MJ"…)
 BOARD_NICKNAMES = {"bas el hassan": "bas", "basil elhassan": "bas", "amjad malhas": "mj",
                    "algemar kennel": "algemar"}
+
+
+def campaign_for(board, name):
+    """AT&T / Spectrum from the board's "Campaign" column, for a rep with no
+    DD lines (Maud 2026-12-09: Jayden Reeves is Spectrum). '' if not found."""
+    key = _name_key(name)
+    v = getattr(board, "campaigns", {}).get(key) or getattr(board, "campaigns", {}).get(
+        BOARD_NICKNAMES.get(key, ""), "")
+    low = v.lower()
+    if "spectrum" in low or "charter" in low:
+        return "Spectrum"
+    if "at" in low.replace("&", "") or "fiber" in low:
+        return "AT&T"
+    return v
 
 
 def team_for(board, name):
@@ -1844,7 +1863,8 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         L_ = {hd: f"{c}{i}" for hd, c in PL.items()}   # this row's cells by header
         wr.cell(i, 1, name)
         wr.cell(i, PC["Team"], team_for(board, name) or None)
-        wr.cell(i, PC[SOURCE_HEADER], " + ".join(sorted(srcs.get(key, ()))) or None)
+        wr.cell(i, PC[SOURCE_HEADER], " + ".join(sorted(srcs.get(key, ())))
+                or campaign_for(board, name) or None)
         paid = pct is not None and key not in no_comm
         leader = paid and kind == "leader"
         if leader:
@@ -2285,6 +2305,7 @@ def add_rep(sheet_id, name, log=print):
     b = _b_value(kind, pct, lvl, i, pct is not None)
     vals = [{"range": f"A{i}", "values": [[name]]},
             {"range": f"{PL['Team']}{i}", "values": [[team_for(board, name)]]},
+            {"range": f"{PL[SOURCE_HEADER]}{i}", "values": [[campaign_for(board, name)]]},
             {"range": f"{PL['Commission %']}{i}", "values": [[b]]},
             {"range": f"{PL['Level / Note']}{i}", "values": [[note]]},
             {"range": f"{PL['Lost Leadership Pay']}{i}", "values": [[lost_val(lost) if leader else ""]]},
