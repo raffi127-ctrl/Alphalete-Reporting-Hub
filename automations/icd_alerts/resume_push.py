@@ -292,6 +292,14 @@ def _save_state(st: dict) -> None:
         pass
 
 
+def _note_skip(why: str) -> None:
+    """A due push that stepped aside: when and why, for the health row."""
+    st = _state()
+    st["last_skip"] = {"at": dt.datetime.now().isoformat(timespec="seconds"),
+                       "why": why}
+    _save_state(st)
+
+
 def _lock_held(now: Optional[float] = None) -> bool:
     """By AGE, not by pid: checking a pid on Windows with os.kill ENDS it."""
     try:
@@ -444,6 +452,9 @@ def _heartbeat(log=print, now: Optional[dt.datetime] = None) -> bool:
         # Offices done for today (30 min before their last slot), so the stall
         # alert does not call a finished day stuck (Raf 23965, 11/30 ~4pm).
         "past_stop": [o for o in office_ids(rec) if _past_stop(now, o)],
+        # A due push that stepped aside says so (Raf 12/9: due all morning,
+        # one try an hour, and nothing here said why).
+        "last_skip": st.get("last_skip"),
         "log_tail": _log_tail(),
     }
     try:
@@ -877,10 +888,21 @@ def sign_in(page, ctx, log=_log, profile=None) -> bool:
             return True
 
     log("signing in to AppStream as %s" % cr["username"])
-    try:
-        K.login(page, cr["username"], cr["password"], log=log, url=AS_HOME)
-    except Exception as e:  # noqa: BLE001
-        log("the AppStream sign-in page did not behave (%s)" % type(e).__name__)
+    # NEVER AN EMPTY FORM (12/9, Raf + Trang from ~7:40): the form went in
+    # while the security box was still thinking, and AppStream sent back a
+    # fresh login page. Wait for the box's own pass; if it never comes, a
+    # fresh page gets a fresh box -- ONE more go, then the next tick.
+    for attempt in (1, 2):
+        try:
+            K.login(page, cr["username"], cr["password"], log=log,
+                    url=AS_HOME, wait_for_pass=True)
+            break
+        except K.SecurityCheckPending as e:
+            log("%s (try %d of 2)" % (e, attempt))
+        except Exception as e:  # noqa: BLE001
+            log("the AppStream sign-in page did not behave (%s)"
+                % type(e).__name__)
+            break
     deadline = time.time() + LOGIN_POLL_SECONDS
     while time.time() < deadline:
         if _on_console(page, ctx):
@@ -933,6 +955,7 @@ def describe_page(page, ctx) -> str:
     add("password box", lambda: page.locator(K._PASSWORD_SELECTOR).count())
     add("security check frame", lambda: page.locator(
         'iframe[src*="challenges.cloudflare"]').count())
+    add("security check pass", lambda: K.security_check_state(page))
     add("session cookies (rqst_)", lambda: len(_rqst_tokens(ctx)))
     add("tabs", lambda: len(ctx.pages))
     add("text", lambda: " ".join(page.inner_text("body").split())[:300])
@@ -2040,6 +2063,7 @@ def push(live: bool, scheduled: bool = False,
         _log("the onboarding board is reading ApplicantStream right now -- "
              "not signing in beside it on the same account; the next tick "
              "will push")
+        _note_skip("the onboarding board was reading ApplicantStream")
         return 0
     C.APP_DIR.mkdir(parents=True, exist_ok=True)
     LOCK_PATH.write_text(str(time.time()))

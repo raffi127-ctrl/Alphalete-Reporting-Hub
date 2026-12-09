@@ -53,6 +53,51 @@ _FINAL_SUBMIT_NAME = re.compile(
 CLOUDFLARE_WAIT_MS = 30_000
 PRE_SUBMIT_PAUSE_MS = 30_000
 
+# THE BOX SAYS WHEN IT IS DONE. Cloudflare writes its pass into this hidden
+# field the moment the check clears (18s on Megan's Mac, Chrome hidden, 12/9).
+# The 30s + 30s above is a guess at that moment; on a slow morning it is too
+# short, and the form goes in still empty -- which AppStream answers with
+# "Please complete the security check" on a fresh login page (Raf's and
+# Trang's computers, 12/9 from ~7:40, every try). So a caller that asks
+# (`wait_for_check=True`) also waits for the pass itself, up to this long
+# past the 60s, and never sends an empty form.
+CHECK_TOKEN_SELECTOR = 'input[name="cf-turnstile-response"]'
+CHECK_EXTRA_WAIT_MS = 90_000
+
+
+class SecurityCheckPending(RuntimeError):
+    """The security box was still on the page, unpassed, when the form was
+    ready to go -- so it was NOT sent. Reload for a fresh box; never click it."""
+
+
+def security_check_state(page) -> str:
+    """'passed' (the box wrote its pass), 'waiting' (box there, no pass yet),
+    or 'none' (no box on this page). Never raises: unreadable is 'none', which
+    keeps a caller on today's path."""
+    try:
+        got = page.evaluate(
+            "(sel) => { const t = document.querySelector(sel);"
+            " return t ? (t.value || '').length : -1; }",
+            CHECK_TOKEN_SELECTOR)
+    except Exception:  # noqa: BLE001
+        return "none"
+    if got is None or got < 0:
+        return "none"
+    return "passed" if got > 0 else "waiting"
+
+
+def wait_for_check(page, budget_ms: int = CHECK_EXTRA_WAIT_MS,
+                   step_ms: int = 3_000) -> str:
+    """Wait (never click) until the box has passed or is gone. Returns the
+    last state seen; 'waiting' means the budget ran out."""
+    waited = 0
+    state = security_check_state(page)
+    while state == "waiting" and waited < budget_ms:
+        page.wait_for_timeout(step_ms)
+        waited += step_ms
+        state = security_check_state(page)
+    return state
+
 
 class OwnervilleError(RuntimeError):
     """Phrased for whoever is reading it on an owner's laptop."""
@@ -88,11 +133,16 @@ def _norm(s) -> str:
 
 # --- signing in -------------------------------------------------------------
 def login(page, username: str, password: str, *, log=print,
-          url: str = LOGIN_URL) -> None:
+          url: str = LOGIN_URL, wait_for_pass: bool = False) -> None:
     """Drive the two-step username -> NEXT -> password form with THEIR login.
 
     `url` lets AppStream reuse it: applicantstream.com serves the SAME form,
-    security box and all (resources/lucy-login-standard.md, rule 1)."""
+    security box and all (resources/lucy-login-standard.md, rule 1).
+
+    `wait_for_pass=True`: after the usual waits, also wait for the box's own
+    pass (`wait_for_check`); if it never comes, raise SecurityCheckPending
+    instead of sending the form empty. Off by default, so every caller that
+    did not ask behaves exactly as before."""
     page.goto(url, wait_until="domcontentloaded")
     page.wait_for_timeout(3_000)
 
@@ -117,6 +167,15 @@ def login(page, username: str, password: str, *, log=print,
     page.wait_for_timeout(CLOUDFLARE_WAIT_MS)
     page.fill(_PASSWORD_SELECTOR, password)
     page.wait_for_timeout(PRE_SUBMIT_PAUSE_MS)
+    if wait_for_pass:
+        state = wait_for_check(page)
+        if state == "waiting":
+            raise SecurityCheckPending(
+                "the security check had not passed %ds after the password "
+                "box opened -- the form was not sent"
+                % ((CLOUDFLARE_WAIT_MS + PRE_SUBMIT_PAUSE_MS
+                    + CHECK_EXTRA_WAIT_MS) // 1000))
+        log("security check: %s" % state)
 
     # The submit fires a Cloudflare->SSO redirect chain that can outlast
     # patchright's 30s post-click navigation auto-wait, so .click() raises even
