@@ -99,7 +99,44 @@ TABLEAU_WAIT = "waiting for Tableau to update"
 TABLEAU_DEADLINE_REBUILD = ("Tableau still behind at 12:00 — rebuilt with the "
                             "latest numbers it had")
 # Los motivos que son "re-armar por Tableau": no gastan el re-armado del dia.
-TABLEAU_REBUILDS = (TABLEAU_CAUGHT_UP, TABLEAU_DEADLINE_REBUILD)
+# NÚMEROS A MEDIAS = NO SALE (Eve 2026-12-08: "si tableau sigue mal y los
+# numeros siguen incompletos, no lo mandes"). El 12/8 el lunes llegó a medias y
+# el control de arriba no lo vio (solo mira la FECHA del extract): Colten,
+# Jairo, Khalil y Pat salieron con el lunes incompleto. Ahora se mira la sección
+# del capitán en el ORG Sales Board: si ayer está por debajo de la mitad del
+# mismo día de la semana pasada (board_emails.auto_send.short_sections), ESPERA
+# callado antes de las 12:00 CT y desde ahí queda FRENADO (con @ y ✅) — nunca
+# sale solo. Cuando la sección se completa, se re-arma una vez y sigue normal.
+FLAVOR_SECTION = {
+    "rafael": "ATT Fiber Team",
+    "fiber": "ATT Fiber Team",
+    "nds": "ATT NDS Team",
+    "b2b": "B2B",
+}
+BOARD_CAUGHT_UP = ("the board's numbers came in complete after the draft was "
+                   "built — rebuilding it with them")
+TABLEAU_REBUILDS = (TABLEAU_CAUGHT_UP, TABLEAU_DEADLINE_REBUILD,
+                    BOARD_CAUGHT_UP)
+
+
+def board_shortfalls(today: dt.date) -> List[str]:
+    """Secciones del ORG Sales Board cuyo AYER se ve a medias. Si no se puede
+    leer el board, no dice nada (la revisión visual igual mira el draft)."""
+    try:
+        from automations.board_emails import auto_send as BA
+        return BA.short_sections(BA._org_grid(), today - dt.timedelta(days=1))
+    except Exception as e:  # noqa: BLE001
+        print(f"  (chequeo de números completos salteado: "
+              f"{type(e).__name__}: {e})", flush=True)
+        return []
+
+
+def _short_for(flavor: str, shortfalls: Sequence[str]) -> List[str]:
+    sec = FLAVOR_SECTION.get(flavor or "")
+    if not sec:
+        return []
+    return [s for s in shortfalls
+            if s.lower().startswith(sec.lower() + " looks half-loaded")]
 
 
 def _ct_now() -> dt.datetime:
@@ -645,6 +682,7 @@ class Verdict:
 def judge(today: dt.date, keys: Sequence[str], *, state: dict,
           upstream_held: Optional[Dict[str, str]] = None,
           visual=visual_review, tableau=tableau_status,
+          short=None,
           verbose: bool = True) -> Dict[str, Verdict]:
     """Revisa a cada capitán de `keys` y devuelve su veredicto.
 
@@ -653,6 +691,8 @@ def judge(today: dt.date, keys: Sequence[str], *, state: dict,
     Un draft re-armado cambia de huella y se revisa de nuevo."""
     stale, recovered, sources = tableau(today)
     deadline = past_tableau_deadline(today)
+    shortfalls = (short or board_shortfalls)(today)
+    short_held = set(state.setdefault("short_held", []))
     vis_cache = state.setdefault("visual", {})
     rebuilt = state.setdefault("rebuilds", {})
     tableau_rebuilt = set(state.setdefault("tableau_rebuilt", []))
@@ -681,8 +721,19 @@ def judge(today: dt.date, keys: Sequence[str], *, state: dict,
             # El tracker se puso al día DESPUÉS de la mañana: el draft se armó
             # con el dato viejo. Se re-arma una vez con el nuevo.
             v.fixable.append(TABLEAU_CAUGHT_UP)
+        # --- números completos (Eve 2026-12-08) ----------------------------
+        half = _short_for(cap.flavor if cap else "", shortfalls)
+        if half:
+            msg = f"Numbers incomplete on the board: {half[0]}"
+            (v.blocked if deadline else v.waiting).append(msg)
+            short_held.add(key)
+        elif key in short_held:
+            # Se completó DESPUÉS de armar: el draft tiene el dato a medias.
+            v.fixable.append(BOARD_CAUGHT_UP)
+            short_held.discard(key)
         if upstream_held and key in upstream_held:
             v.blocked.append(upstream_held[key])
+        state["short_held"] = sorted(short_held)
         if v.blocked or v.waiting or TABLEAU_DEADLINE_REBUILD in v.fixable:
             continue          # no tiene sentido mirarlo: no puede salir igual
 

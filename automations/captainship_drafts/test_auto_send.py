@@ -74,6 +74,10 @@ class Base(unittest.TestCase):
         self.addCleanup(p.stop)
         self.fiber = next(c.key for c in config.CAPTAINS if c.flavor == "fiber")
         self.b2b = next(c.key for c in config.CAPTAINS if c.flavor == "b2b")
+        # Never read the real board from a test.
+        q = mock.patch.object(A, "board_shortfalls", lambda _t: [])
+        q.start()
+        self.addCleanup(q.stop)
 
 
 class TestStructural(Base):
@@ -753,3 +757,47 @@ class CloseOlderDays(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestIncompleteNumbers(Base):
+    """Eve 2026-12-08: numbers still half-loaded = it never goes out by itself."""
+    HALF = ["ATT Fiber Team looks half-loaded: 40 on Monday vs 220 the "
+            "Monday before"]
+
+    def _judge(self, state, short, hour):
+        with _at(hour):
+            return A.judge(DAY, [self.fiber, self.b2b], state=state,
+                           visual=_clean_visual, tableau=_no_tableau,
+                           short=lambda _t: short, verbose=False)
+
+    def test_waits_quietly_before_noon_only_that_flavor(self):
+        _write_eml(self.tmp, self.fiber)
+        _write_eml(self.tmp, self.b2b)
+        out = self._judge({}, self.HALF, 9)
+        v = out[self.fiber]
+        self.assertFalse(v.send)
+        self.assertEqual((v.blocked, v.fixable), ([], []))
+        self.assertIn("Numbers incomplete", v.waiting[0])
+        self.assertTrue(out[self.b2b].send)
+
+    def test_held_not_sent_after_noon(self):
+        _write_eml(self.tmp, self.fiber)
+        v = self._judge({}, self.HALF, 13)[self.fiber]
+        self.assertFalse(v.send)
+        self.assertIn("Numbers incomplete", v.blocked[0])
+
+    def test_complete_later_rebuilds_once_then_sends(self):
+        _write_eml(self.tmp, self.fiber)
+        state = {}
+        self._judge(state, self.HALF, 13)
+        v = self._judge(state, [], 14)[self.fiber]
+        self.assertEqual(v.fixable, [A.BOARD_CAUGHT_UP])
+        self.assertIn(A.BOARD_CAUGHT_UP, A.TABLEAU_REBUILDS)
+        v = self._judge(state, [], 14)[self.fiber]
+        self.assertTrue(v.send)
+
+    def test_other_sections_short_do_not_hold(self):
+        _write_eml(self.tmp, self.fiber)
+        v = self._judge({}, ["Retail NL looks half-loaded: 8 on Monday vs 69 "
+                             "the Monday before"], 13)[self.fiber]
+        self.assertTrue(v.send)
