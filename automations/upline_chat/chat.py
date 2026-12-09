@@ -743,12 +743,55 @@ def _next_item() -> str:
     return _NEXT_ITEM[0]
 
 
+_CTRL_TAB = r"""
+on run argv
+  tell application "System Events" to tell process "Messages"
+    set frontmost to true
+    key code 48 using control down
+  end tell
+  return "ok"
+end run
+"""
+
+# How to move to the next chat, best first. Lucy 1 2026-12-09: the Window
+# menu LISTED "Go to Next Conversation" but clicking it failed (-1728) once a
+# chat was open -- so each way falls through to the next when it errors or
+# stops moving (finish_pending calls rotate_step()).
+_STEP_MODES = ["menu", "ctrl-tab", "arrow"]
+_step_mode = [0]
+
+
+def step_mode() -> str:
+    return _STEP_MODES[_step_mode[0]]
+
+
+def rotate_step() -> bool:
+    """Next way to step; False when none is left."""
+    if _step_mode[0] + 1 >= len(_STEP_MODES):
+        return False
+    _step_mode[0] += 1
+    return True
+
+
 def _step_next() -> None:
-    item = _next_item()
-    if item:
-        _menu("Window", item)
-    else:
-        _run(_DOWN, [])
+    while True:
+        mode = step_mode()
+        try:
+            if mode == "menu":
+                item = _next_item()
+                if not item:
+                    raise UIError("no next-conversation menu item")
+                _menu("Window", item)
+            elif mode == "ctrl-tab":
+                _run(_CTRL_TAB, [])
+            else:
+                _run(_DOWN, [])
+            return
+        except NoAccessibility:
+            raise
+        except UIError:
+            if not rotate_step():
+                raise
 
 
 def _select_first_row() -> str:
@@ -840,9 +883,15 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
         sig = _signature(els)
         same = same + 1 if sig == last else 0
         last = sig
-        if same >= 3:
-            log("  end of the chat list after %d steps" % step)
-            break
+        if same >= 2:
+            # Didn't move: try the next way of stepping before calling it the
+            # end of the list.
+            if rotate_step():
+                log("  stepping now by: %s" % step_mode())
+                same = 0
+            else:
+                log("  end of the chat list after %d steps" % step)
+                break
         for name, c in list(left_to_do.items()):
             new_start = c["others"][0] if c["others"] else ""
             if not new_start or wrong_chat_reason(els, c["handles"], new_start):
