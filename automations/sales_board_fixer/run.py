@@ -51,6 +51,7 @@ from automations.sales_board_fixer import checks as K
 from automations.sales_board_fixer import chip_model as CM
 from automations.sales_board_fixer import lanes_check as LC
 from automations.sales_board_fixer import spaced_tabs as ST
+from automations.sales_board_fixer import cf_merge as CFM
 from automations.sales_board_fixer import week_dates as WD
 from automations.sales_board_fixer import last_week as LW
 from automations.sales_board_fixer import tenure as T
@@ -375,6 +376,8 @@ def audit(t: dict, tenure=None, owner: bool = False) -> list:
         found += [e for e in K.check_errors(title, v, f) if e.where not in fixed_cells]
         found += K.check_conditional(title, t["sheet_id"], t["rules"], t["ncols"],
                                      block=(first, last))
+        if not owner:   # rule copies -> one rule, when no color can change (Eve 12/9)
+            found = CFM.fix(title, t["sheet_id"], t["rules"], found)
         if not owner and t.get("older"):
             found += LW.check(title, v, f, t["raw"], t["older"])
         if tenure and T.has_tenure(v):
@@ -462,7 +465,8 @@ def apply(sh, t: dict, found: list, notes: bool = True) -> list:
     # rule edits by index before any delete moves the indices; deletes last,
     # highest index first (checks.py already sorted them)
     ups = [x.request for x in todo if x.request and "updateConditionalFormatRule" in x.request]
-    dels = [x.request for x in todo if x.request and "deleteConditionalFormatRule" in x.request]
+    dels = sorted((x.request for x in todo if x.request and "deleteConditionalFormatRule" in x.request),
+                  key=lambda q: -q["deleteConditionalFormatRule"]["index"])
     reqs = fmt + ups + dels
     if reqs and t.get("basic_filter") and any(
             x.kind == "dropdown_wrong_list" and x.request for x in todo):
@@ -604,6 +608,7 @@ def _main(a) -> int:
     _spare_rows(sh, [t for t in titles if t.lower().startswith("sales board")], "",
                 a.apply, stamp)
     _box_dropdowns(sh, [t for t in titles if t.lower().startswith("sales board")], a.apply)
+    eve = _box_fixes(sh, [t for t in titles if t.lower().startswith("sales board")], a.apply)
     results = run_tabs(sh, titles, stamp, a.apply, tenure=tenure_history(sh, today),
                        max_fixes=a.max_fixes)
     if not a.tab:
@@ -615,6 +620,7 @@ def _main(a) -> int:
     _warn_spaced([("Alphalete", sh.id, x.tab) for x in spaced], a.apply)
     _warn_dates(_dated_rows("Alphalete", sh.id, results), a.apply)
     _warn_list_changed(results, a.apply)
+    _warn_unsure(results, eve, a.apply)
     print("reporte:", report(results, stamp, a.apply))
     return 0
 
@@ -665,6 +671,66 @@ def _box_dropdowns(sh, titles, do_apply: bool) -> None:
             box_dropdowns.do_tab(sh, title, do_apply)
         except Exception as e:  # noqa: BLE001
             print("%s: desplegables del cuadro no se pudo (%s)" % (title, type(e).__name__))
+
+
+def _box_fixes(sh, titles, do_apply: bool) -> list:
+    """Eve 2026-12-09: New Starts box rows struck through from last week's
+    terminated rep, and Locations missing from the box's dropdown
+    (box_fixes.py). Returns what Eve has to decide. Never stops the fixer."""
+    from automations.sales_board_fixer import box_fixes
+    out = []
+    for title in titles:
+        try:
+            out += box_fixes.do_tab(sh, title, do_apply)
+        except Exception as e:  # noqa: BLE001
+            print("%s: cuadro New Starts (tachado / Location) no se pudo (%s)"
+                  % (title, type(e).__name__))
+    return out
+
+
+# Eve 2026-12-09: "no tenés que dejar nada sin hacer, solo si no estás seguro de
+# algo tenés que avisármelo por DM para que yo decida". Whatever the fixer could
+# not write on OUR board goes to her, once per thing (UNSURE_FILE remembers).
+UNSURE_FILE = OUT_DIR / "unsure_told.json"
+UNSURE_SKIP = {"chip_model",            # pasted every day by design
+               "date_wrong",            # _warn_dates DMs these
+               "tab_name_space",        # _warn_spaced DMs these
+               "dropdown_list_changed"}  # _warn_list_changed DMs these
+UNSURE_MAX = 25
+
+
+def unsure_lines(results: dict) -> dict:
+    """{told key: DM line} for every report-only finding on our board."""
+    out = {}
+    for tab, found in results.items():
+        for x in found:
+            if x.fixable or x.kind in UNSURE_SKIP:
+                continue
+            who = (" (%s)" % x.name) if x.name else ""
+            key = "%s|%s|%s|%s" % (tab, x.kind, x.where, x.before)
+            out[key] = "%s %s%s: %s" % (tab, x.where, who, x.detail)
+    return out
+
+
+def _warn_unsure(results: dict, extra: list, do_apply: bool) -> None:
+    if not do_apply:
+        return
+    lines = unsure_lines(results)
+    lines.update({"box|" + x: x for x in extra})
+    fresh = ST.new_ones(UNSURE_FILE, list(lines))
+    if not fresh:
+        return
+    body = [lines[k] for k in fresh]
+    more = len(body) - UNSURE_MAX
+    text = ("Salesboard Fixer: esto no lo arreglé porque no estoy segura -- decidí vos "
+            "(te lo digo una sola vez):\n") + "\n".join("• " + l for l in body[:UNSURE_MAX])
+    if more > 0:
+        text += "\n• ... y %d más (reporte de hoy en output/sales_board_fixer)" % more
+    try:
+        if _dm_eve(text):
+            print("  DM a Eve: %d cosas para decidir" % len(body))
+    except Exception as e:  # noqa: BLE001 -- a warning never stops the fixer
+        print("  DM a Eve (para decidir) no salió (%s)" % type(e).__name__)
 
 
 def _spare_rows(sh, titles, label: str, do_apply: bool, stamp: str) -> None:

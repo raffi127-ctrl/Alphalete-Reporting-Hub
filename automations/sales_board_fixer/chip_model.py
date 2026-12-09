@@ -10,7 +10,8 @@ Field Status (Eve 2026-12-05: "todos los campos que tengan color en el
 desplegable"): Roll Call of each day, Drug Test, Direct Deposit, Campaign, Team,
 Leadership, A-Play, Ad. Checkboxes have no label colors: left alone.
 
-The model is a rep Eve picked (Hayden Wilson, 2026-12-05; Nathan Haskins before), found by NAME, never
+The model is a rep Eve picked (Alyssa Moreno, 2026-12-09 -- Hayden Wilson left
+the board; Hayden 12/05, Nathan Haskins before), found by NAME, never
 by row. If he is not on the board (or the filter hides him), nothing is pasted
 and the report says to pick another model. A cell whose list differs from
 his is left to check_dropdowns.
@@ -23,7 +24,7 @@ from typing import List
 
 from automations.sales_board_fixer import checks as K
 
-MODEL_NAME = "Hayden Wilson"
+MODEL_NAME = "Alyssa Moreno"
 LISTS = ("ONE_OF_LIST", "ONE_OF_RANGE")   # the dropdowns whose labels carry colors
 
 

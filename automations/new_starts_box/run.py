@@ -62,6 +62,29 @@ from automations.new_starts_box import fill as F
 from automations.new_starts_box import sources as S
 
 
+def _box_fixes(book, title: str) -> None:
+    """Eve 2026-12-09: a new start written on a row where last week's
+    terminated person was crossed out shows up crossed out too. Take that
+    strike off (and add a typed Location missing from the dropdown) right
+    after the fill -- sales_board_fixer/box_fixes.py. What needs Eve goes to
+    her by DM. Never fails the fill."""
+    from automations.shared import live_effects
+    if live_effects.driven_by_a_test():
+        return
+    try:
+        from automations.sales_board_fixer import box_fixes
+        eve = box_fixes.do_tab(book, title, True)
+    except Exception as e:  # noqa: BLE001
+        print("  box strikethrough / Location check skipped: %s" % type(e).__name__)
+        return
+    if eve:
+        try:
+            from automations.sales_board_fixer import run as SBF
+            SBF._warn_unsure({}, eve, True)
+        except Exception as e:  # noqa: BLE001
+            print("  DM to Eve failed: %s" % type(e).__name__)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="Fill Trainers / Location / Team on the Sales Board's "
@@ -166,6 +189,7 @@ def main(argv=None) -> int:
 
     wrote = F.apply(ws, updates)
     print("  wrote %d cells to %r" % (wrote, ws.title))
+    _box_fixes(book, ws.title)
     # Wrote what it could, but a source wasn't there or the box had nobody in
     # it -- say which in ONE line (it lands in the alert's log tail) and exit 1
     # so the week reads as not done. `lucy rerun new_starts_box` once fixed.

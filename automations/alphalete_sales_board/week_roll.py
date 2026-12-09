@@ -918,7 +918,23 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
     notes += stations_step(sh, old_lineup, lineup) if lineup else []
     notes += lineup_step(sh, lineup, old_board, new_board, apply)
     notes += city_step(sh, lineup, apply)
+    notes += box_step(sh, new_board, apply)
     return 0, notes
+
+
+def box_step(sh, board: str, apply: bool) -> List[str]:
+    """Eve 2026-12-09: the copied tab brings last week's strikethrough on the
+    New Starts box rows of people terminated there -- whoever is in that row
+    now shows crossed out. Off right away, not at tomorrow's 4am fixer
+    (sales_board_fixer/box_fixes.py). Never stops the roll."""
+    from automations.shared import live_effects
+    if live_effects.driven_by_a_test():
+        return []
+    try:
+        from automations.sales_board_fixer import box_fixes
+        return box_fixes.do_tab(sh, board, apply)
+    except Exception as e:  # noqa: BLE001
+        return ["New Starts box strikethrough not checked: %s" % type(e).__name__]
 
 
 def city_step(sh, lineup: Optional[str], apply: bool) -> List[str]:

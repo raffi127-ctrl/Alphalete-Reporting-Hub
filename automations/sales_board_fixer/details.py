@@ -9,7 +9,8 @@ Campaign (checks.check_campaign). This adds, on Raf's own board:
                      Only flagged for a rep who HAD one (last week or box) or
                      is in their 1st-4th week ("5th wk+" = veteran): leaders have no trainer
                      (Basil Elhassan), and a blank there is not an error.
-  Team               blank -> last week's Team; else their trainer's team.
+  Team               blank -> last week's Team; else the New Starts box's Team
+                     (Eve 2026-12-09); else their trainer's team.
   Field Status       blank -> listed for a person (week_roll advances it on
   Leadership Status         Mondays; a blank one is a hand mistake, and which
                             week they are in is not something to guess).
@@ -59,20 +60,40 @@ def _by_name(values) -> Dict[str, int]:
     return out
 
 
-def _box_trainer(values, tab: str, name: str) -> str:
-    """Full trainer name for `name` from this tab's New Starts box, or ''."""
+def _box_person(values, tab: str, name: str):
+    """`name`'s row of this tab's New Starts box (a Candidate), or None."""
     try:
         from automations.apex_new_starts import board as AB
         from automations.alphalete_sales_board import first_weeks as FW
         want = B._norm_name(name)
         for p in AB.read_box(values, tab):
             if want in FW._variants(p.name):
-                full, _team, _camp, _note = FW.trainer_details(
-                    values, p.trainer, FW._label_cols(values))
-                return full
+                return p
     except Exception:  # noqa: BLE001 -- no box / odd layout = no box answer
+        return None
+    return None
+
+
+def _box_trainer(values, tab: str, name: str) -> str:
+    """Full trainer name for `name` from this tab's New Starts box, or ''."""
+    p = _box_person(values, tab, name)
+    if not p:
         return ""
-    return ""
+    try:
+        from automations.alphalete_sales_board import first_weeks as FW
+        full, _team, _camp, _note = FW.trainer_details(
+            values, p.trainer, FW._label_cols(values))
+        return full
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _box_team(values, tab: str, name: str) -> str:
+    """The Team the New Starts box gives `name` (Eve 2026-12-09: "la
+    información de team y leader ya debería estar cargada en el cuadro new
+    starts"), or ''."""
+    p = _box_person(values, tab, name)
+    return " ".join((p.team or "").split()) if p else ""
 
 
 def check(tab: str, values, last_week: Optional[list]) -> List[K.Finding]:
@@ -112,7 +133,7 @@ def check(tab: str, values, last_week: Optional[list]) -> List[K.Finding]:
                                      "ni en el cuadro New Starts", row=r, name=name,
                                      before="vacía"))
         if "Team" in cols and not K._g(values, r, cols["Team"]).strip():
-            want = prev("Team")
+            want = prev("Team") or _box_team(values, tab, name)
             trainer = got.get("Trainer") or (
                 K._g(values, r, cols["Trainer"]).strip() if "Trainer" in cols else "")
             if not want and trainer:
@@ -123,7 +144,8 @@ def check(tab: str, values, last_week: Optional[list]) -> List[K.Finding]:
                 got["Team"] = want
             else:
                 out.append(K.Finding(KIND, tab, K.a1(r, cols["Team"]),
-                                     "Team vacío: ni la semana pasada ni el trainer lo dicen",
+                                     "Team vacío: ni la semana pasada, ni el cuadro New Starts, "
+                                     "ni el trainer lo dicen",
                                      row=r, name=name, before="vacía"))
         for label, v in got.items():
             out.append(K.Finding(KIND, tab, K.a1(r, cols[label]),

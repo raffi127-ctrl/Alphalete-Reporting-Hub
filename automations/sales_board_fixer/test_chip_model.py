@@ -21,7 +21,7 @@ def board(names, statuses):
 
 class ChipModelTest(unittest.TestCase):
     def setUp(self):
-        self.v = board(["Zyon Wells", "Hayden Wilson", "Amar Ali", "Heather Calisto"],
+        self.v = board(["Zyon Wells", "Alyssa Moreno", "Amar Ali", "Heather Calisto"],
                        ["1st Wk"] * 4)
         self.rules = [[None] * 5 for _ in range(3)] + [[None] * 4 + [LIST] for _ in range(4)]
 
