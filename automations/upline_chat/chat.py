@@ -127,15 +127,21 @@ on run argv
   tell application "System Events" to tell process "Messages"
     set frontmost to true
     set out to ""
-    set i to 0
-    repeat with e in (entire contents of window 1)
-      set i to i + 1
+    -- Fetch the list ONCE and walk it by index (2026-12-09: `repeat with e
+    -- in (entire contents ...)` came back with 399 rows and every label
+    -- blank on Lucy 1). The first rows keep the error text, so a blank dump
+    -- says WHY instead of just being blank.
+    set els to entire contents of window 1
+    repeat with i from 1 to (count of els)
+      set e to item i of els
       set r to ""
       set n to ""
       set d to ""
       set v to ""
       try
         set r to (role of e) as text
+      on error m
+        if i < 4 then set r to "ERR " & m
       end try
       try
         set n to (name of e) as text
