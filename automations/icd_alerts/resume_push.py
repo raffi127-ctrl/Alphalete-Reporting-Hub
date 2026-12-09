@@ -292,6 +292,39 @@ def _save_state(st: dict) -> None:
         pass
 
 
+def _note_signin(profile, how: str, tries=(), page=None) -> None:
+    """EVERY sign-in, on the health row (Megan 12/9: the fault is filed once
+    a day, so after Raf's first failure nobody could see what the next eight
+    runs met). `how`: kept (the session was still good), in (signed in), or
+    failed. Only the push's own browser -- the board signs in through this
+    same function with its own profile, and its tries are not the push's.
+    Never raises."""
+    try:
+        if Path(profile) != Path(PROFILE_DIR):
+            return
+        now = dt.datetime.now()
+        st = _state()
+        rec = {"at": now.isoformat(timespec="seconds"), "how": how,
+               "tries": list(tries)}
+        if page is not None:
+            try:
+                from automations.shared import ownerville_knocks as K
+                rec["check"] = K.security_check_state(page)
+                rec["title"] = (page.title() or "")[:40]
+            except Exception:  # noqa: BLE001
+                pass
+        st["last_signin"] = rec
+        day = now.date().isoformat()
+        tally = st.get("signin_today") or {}
+        if tally.get("day") != day:
+            tally = {"day": day}
+        tally[how] = int(tally.get(how) or 0) + 1
+        st["signin_today"] = tally
+        _save_state(st)
+    except Exception:  # noqa: BLE001 -- the telling, never the work
+        pass
+
+
 def _note_skip(why: str) -> None:
     """A due push that stepped aside: when and why, for the health row."""
     st = _state()
@@ -455,6 +488,10 @@ def _heartbeat(log=print, now: Optional[dt.datetime] = None) -> bool:
         # A due push that stepped aside says so (Raf 12/9: due all morning,
         # one try an hour, and nothing here said why).
         "last_skip": st.get("last_skip"),
+        "last_signin": st.get("last_signin"),
+        "signin_today": ((st.get("signin_today") or {})
+                         if (st.get("signin_today") or {}).get("day")
+                         == now.date().isoformat() else None),
         "log_tail": _log_tail(),
     }
     try:
@@ -885,6 +922,7 @@ def sign_in(page, ctx, log=_log, profile=None) -> bool:
         except Exception:  # noqa: BLE001
             pass
         if _on_console(page, ctx):
+            _note_signin(profile, "kept")
             return True
 
     log("signing in to AppStream as %s" % cr["username"])
@@ -892,14 +930,18 @@ def sign_in(page, ctx, log=_log, profile=None) -> bool:
     # while the security box was still thinking, and AppStream sent back a
     # fresh login page. Wait for the box's own pass; if it never comes, a
     # fresh page gets a fresh box -- ONE more go, then the next tick.
+    tries = []
     for attempt in (1, 2):
         try:
             K.login(page, cr["username"], cr["password"], log=log,
                     url=AS_HOME, wait_for_pass=True)
+            tries.append("sent")
             break
         except K.SecurityCheckPending as e:
+            tries.append("check never passed")
             log("%s (try %d of 2)" % (e, attempt))
         except Exception as e:  # noqa: BLE001
+            tries.append(type(e).__name__)
             log("the AppStream sign-in page did not behave (%s)"
                 % type(e).__name__)
             break
@@ -911,10 +953,12 @@ def sign_in(page, ctx, log=_log, profile=None) -> bool:
             except OSError:
                 pass
             log("AppStream is signed in")
+            _note_signin(profile, "in", tries)
             return True
         page.wait_for_timeout(5000)
     global LAST_SIGNIN_PAGE
     LAST_SIGNIN_PAGE = describe_page(page, ctx)
+    _note_signin(profile, "failed", tries, page=page)
     log("Lucy could not confirm the AppStream office page. What her Chrome "
         "showed:")
     for line in LAST_SIGNIN_PAGE.splitlines():

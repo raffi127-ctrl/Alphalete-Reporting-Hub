@@ -149,6 +149,56 @@ class ThePushSignIn(unittest.TestCase):
                             log=lambda *_: None, profile=self.tmp)
         self.assertEqual(login.call_count, 1)
 
+    def test_every_failed_sign_in_is_recorded(self):
+        page = mock.MagicMock()
+        page.evaluate.return_value = 0          # box there, never passed
+        page.title.return_value = "Login"
+        with mock.patch.object(self.RP, "PROFILE_DIR", self.tmp), \
+                mock.patch.object(K, "login",
+                                  side_effect=K.SecurityCheckPending("no")):
+            self.RP.sign_in(page, mock.MagicMock(), log=lambda *_: None,
+                            profile=self.tmp)
+            self.RP.sign_in(page, mock.MagicMock(), log=lambda *_: None,
+                            profile=self.tmp)
+        st = json.loads((self.tmp / "state.json").read_text())
+        last = st["last_signin"]
+        self.assertEqual(last["how"], "failed")
+        self.assertEqual(last["tries"], ["check never passed"] * 2)
+        self.assertEqual(last["check"], "waiting")
+        self.assertEqual(last["title"], "Login")
+        self.assertEqual(st["signin_today"]["failed"], 2)
+
+    def test_a_good_session_is_recorded_as_kept(self):
+        (self.tmp / ".appstream_account").write_text("u")
+        with mock.patch.object(self.RP, "PROFILE_DIR", self.tmp), \
+                mock.patch.object(self.RP, "_on_console", return_value=True):
+            self.assertTrue(self.RP.sign_in(mock.MagicMock(), mock.MagicMock(),
+                                            log=lambda *_: None,
+                                            profile=self.tmp))
+        st = json.loads((self.tmp / "state.json").read_text())
+        self.assertEqual(st["last_signin"]["how"], "kept")
+        self.assertEqual(st["signin_today"]["kept"], 1)
+
+    def test_the_boards_sign_in_is_not_the_pushs(self):
+        board = self.tmp / "board-profile"
+        board.mkdir()
+        with mock.patch.object(K, "login",
+                               side_effect=K.SecurityCheckPending("no")):
+            self.RP.sign_in(mock.MagicMock(), mock.MagicMock(),
+                            log=lambda *_: None, profile=board)
+        self.assertFalse((self.tmp / "state.json").exists())
+
+    def test_the_health_row_carries_it_and_never_a_scrubbed_word(self):
+        src = pathlib.Path(self.RP.__file__).read_text()
+        self.assertIn('"last_signin": st.get("last_signin")', src)
+        self.assertIn('"signin_today":', src)
+        # the relay blanks anything after key/token/password + ':' -- none of
+        # the new field names or values may be one of those words
+        from automations.icd_alerts import relay as R
+        for word in ("last_signin", "signin_today", "how", "tries", "check",
+                     "title", "kept", "in", "failed", "check never passed"):
+            self.assertNotIn(word, R._SECRET_KEYS)
+
     def test_a_skip_lands_on_the_health_row(self):
         self.RP._note_skip("the onboarding board was reading ApplicantStream")
         st = json.loads((self.tmp / "state.json").read_text())
