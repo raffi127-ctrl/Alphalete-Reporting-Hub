@@ -79,7 +79,7 @@ from pathlib import Path
 
 from automations.commission_sheet.sources import read_crosstab
 from openpyxl import Workbook, load_workbook
-from openpyxl.formatting.rule import FormulaRule
+from openpyxl.formatting.rule import CellIsRule, FormulaRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -297,11 +297,18 @@ REF_GAP = 2
 #: "% Bonus" (Maud 2026-12-09): type a % for one week; Extra Bonus pays the
 #: difference between that % and the rep's own % (which stays as is).
 PCT_BONUS = "% Bonus"
+#: "Profit/Loss" like the rep PNL tabs (Maud 2026-12-09): Revenue Brought In
+#: - Final Pay x 1.12, green when > 0, red when < 0 (the PNL's own fills).
+PROFIT = "Profit/Loss"
+PROFIT_MULT = 1.12
+PROFIT_UP = PatternFill("solid", fgColor="B7E1CD")
+PROFIT_DOWN = PatternFill("solid", fgColor="F4C7C3")
 SUNDAY_HEADER = "Sunday Owner's Pay"   # Maud 2026-12-08 (was "Sunday Internet Revenue")
 #: payout headers renamed since — old sheets are read by either name
 #: ("Level / Note" was "Level / Rule" before 12/3)
 PAYOUT_OLD_HEADERS = {"Level / Note": "Level / Rule", SUNDAY_HEADER: "Sunday Internet Revenue"}
-PAYOUT_HEADERS = ["Rep Name", SOURCE_HEADER, "Team", "Commission %", "Revenue Brought In", "Total Payout",
+PAYOUT_HEADERS = ["Rep Name", SOURCE_HEADER, "Team", "Commission %", "Revenue Brought In", PROFIT,
+                  "Total Payout",
                   APPS_HEADER, "Level / Note", "Lost Leadership Pay", SUNDAY_HEADER,
                   "Commission", "Guarantee", "Base Pay", "Gas Bonus",
                   "Customer Bonus", "Training Bonus", PCT_BONUS, "Extra Bonus",
@@ -1207,6 +1214,12 @@ def style_workbook(wb):
             if not row_fill:
                 fc.fill = FINAL_FILL
     _box(wr, 1, last, 1, pcols)
+    if pcols >= PC[PROFIT] and wr.cell(1, PC[PROFIT]).value == PROFIT:
+        rng = f"{PL[PROFIT]}2:{PL[PROFIT]}{last}"         # before the pink row rule
+        wr.conditional_formatting.add(rng, CellIsRule(operator="greaterThan", formula=["0"],
+                                                      fill=PROFIT_UP, stopIfTrue=True))
+        wr.conditional_formatting.add(rng, CellIsRule(operator="lessThan", formula=["0"],
+                                                      fill=PROFIT_DOWN, stopIfTrue=True))
     if pcols >= PC["Lost Leadership Pay"]:
         # Lost leadership pay — auto-filled or typed in — turns the row pink.
         wr.conditional_formatting.add(
@@ -1844,6 +1857,9 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         wr.cell(i, PC["Revenue Brought In"],
                 f'=SUMIF({A},A{i},{J})-SUMIFS({J},{A},A{i},{K},"*{SPLIT}*")'
                 ).number_format = MONEY
+        rvc, fpc = L_["Revenue Brought In"], L_["Final Pay"]
+        wr.cell(i, PC[PROFIT], f'=IF(AND(N({rvc})=0,N({fpc})=0),"",'
+                f'N({rvc})-N({fpc})*{PROFIT_MULT})').number_format = MONEY
         if kind != KIND_HELD:
             # Bonus (RAF PNL) is NOT in Total Payout (Maud 2026-11-24)
             hi, ji, ki, li, mi, oi = (L_[h] for h in (
@@ -1917,7 +1933,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     n = len(reps) + len(extras) + 1
     t = n + 1
     wr.cell(t, 1, "TOTAL").font = Font(bold=True)
-    for hd in ("Revenue Brought In", "Total Payout", SUNDAY_HEADER,
+    for hd in ("Revenue Brought In", PROFIT, "Total Payout", SUNDAY_HEADER,
                "Commission", "Guarantee", "Base Pay", "Bonus", "Gas Bonus",
                "Customer Bonus", "Training Bonus", "Extra Bonus",
                "Final Pay", "NPA", "Clawback"):
@@ -1955,7 +1971,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             c.border, c.alignment = BORDER, CENTER
     wr.auto_filter.ref = f"A1:{get_column_letter(AUTO_COL)}{n}"   # auto too: a sort must move it
     wr.freeze_panes = "B2"            # rep names (and the header) stay in view
-    widths(wr, [28, 16, 18, 14, 20, 14, 10, 40, 22, 22, 14, 14, 14, 14, 16, 16, 10, 14, 14, 14, 12, 12])
+    widths(wr, [28, 16, 18, 14, 20, 14, 14, 10, 40, 22, 22, 14, 14, 14, 14, 16, 16, 10, 14, 14, 14, 12, 12])
 
     # --- Extra: NPA / Clawback / Extra Bonus, typed in by hand ---------------
     from openpyxl.worksheet.datavalidation import DataValidation
