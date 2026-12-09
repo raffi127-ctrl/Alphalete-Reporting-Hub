@@ -595,6 +595,14 @@ def probe(tag: str = "probe") -> Path:
         raise
     except UIError as exc:
         lines.append("D\tERR\t%s" % str(exc)[:200])
+    # E/F = the direct AX read (automations/upline_chat/ax.py) with the
+    # details panel still open: deeper tree walk + screen hit-test, before (E)
+    # and after (F) switching on Messages' fuller accessibility mode.
+    try:
+        from automations.upline_chat import ax
+        lines += ax.probe_lines()
+    except Exception as exc:  # noqa: BLE001 -- a probe reports, never dies here
+        lines.append("E\tERR\t%s: %s" % (type(exc).__name__, str(exc)[:200]))
     _escape()
     DUMP_DIR.mkdir(parents=True, exist_ok=True)
     path = DUMP_DIR / "ui_{}_{}.tsv".format(
