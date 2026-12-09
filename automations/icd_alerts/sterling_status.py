@@ -13,8 +13,11 @@ READS. What it hands back is each flagged search's NAME and status words --
 never the Identifier column, which carries the SSN on an SSN trace.
 
 Client Hub, read off the live page 12/9:
-  * Order Search: input#quickSearchTextbox, "First Last", Enter; an ag-grid of
+  * Order Search: input#quickSearchTextbox, "Last, First", Enter; an ag-grid of
     [role=row] with [col-id] cells (candidateName, status, result, package...).
+    "First Last" matches ANY of the words, so a two-word surname brought back
+    every Garcia (120) and the person was not on the page we read; "Last,
+    First" puts them first (12/9). See search_terms.
   * The order: click its candidateName cell -> side panel ("#<id>" in its
     header). Overview -> "Submitted Services": a plain <table> whose cells
     carry data-testid description-*, identifier*, createdOn*, completedOn*,
@@ -126,23 +129,37 @@ def _rows(page) -> List[Dict]:
     return out
 
 
+def search_terms(first: str, last: str) -> List[str]:
+    """What to type into Order Search, best first.
+
+    "Last, First" is how Sterling files a name, and it ranks that person at the
+    top: tried live 12/9 on six real people -- one-word, two-word and hyphenated
+    surnames, up to 151 results -- first data row every time. "First Last" is
+    kept as the fallback only: it matches ANY word, so a two-word surname
+    drowned the person under every Garcia / Hernandez and the check answered
+    "no Sterling order" for two people who had one."""
+    return [f"{last}, {first}", f"{first} {last}"]
+
+
 def search(page, first: str, last: str, *, timeout_ms: int = 30000) -> List[Dict]:
-    """Order Search for "First Last"; the grid's data rows. Waits for a row
+    """Order Search (see search_terms); the grid's data rows. Waits for a row
     carrying this person's name (the header row fills first and reads like a
-    row -- Raf's box, 12/7), and gives up after ~15 s."""
-    box = page.locator(SEARCH).first
-    box.wait_for(state="visible", timeout=timeout_ms)
-    box.fill("")
-    box.fill(f"{first} {last}")
-    box.press("Enter")
-    page.get_by_text(re.compile(r"Order Search for", re.I)).first.wait_for(
-        timeout=timeout_ms)
+    row -- Raf's box, 12/7), gives up on a wording after ~15 s, and tries the
+    next."""
     rows: List[Dict] = []
-    for _ in range(20):
-        page.wait_for_timeout(750)
-        rows = _rows(page)
-        if any(_fits(first, last, r["candidate"]) for r in rows):
-            break
+    for term in search_terms(first, last):
+        box = page.locator(SEARCH).first
+        box.wait_for(state="visible", timeout=timeout_ms)
+        box.fill("")
+        box.fill(term)
+        box.press("Enter")
+        page.get_by_text(re.compile(r"Order Search for", re.I)).first.wait_for(
+            timeout=timeout_ms)
+        for _ in range(20):
+            page.wait_for_timeout(750)
+            rows = _rows(page)
+            if any(_fits(first, last, r["candidate"]) for r in rows):
+                return rows
     return rows
 
 

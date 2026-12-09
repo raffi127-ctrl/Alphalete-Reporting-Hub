@@ -68,6 +68,20 @@ class PickingTheOrder(unittest.TestCase):
         self.assertIn("nothing run yet", why)
 
 
+class SearchWording(unittest.TestCase):
+    """12/9: "First Last" with a two-word surname brought back every Garcia
+    and the check said "no Sterling order" for someone who had one. "Last,
+    First" goes first. Made-up names -- this repo is public."""
+
+    def test_last_comma_first_is_tried_first(self):
+        self.assertEqual(SS.search_terms("Luis", "Ortega Ruiz"),
+                         ["Ortega Ruiz, Luis", "Luis Ortega Ruiz"])
+
+    def test_a_two_word_surname_still_fits_the_row(self):
+        self.assertTrue(SS._fits("Luis", "Ortega Ruiz", "Ortega Ruiz, Luis M"))
+        self.assertTrue(SS._fits("Dana", "Vega Soto", "Vega Soto, Dana"))
+
+
 class Writing(unittest.TestCase):
     """The Hub side: only forward, and only when the emails say less."""
 
