@@ -1037,6 +1037,20 @@ RECIPIENTS["blake"] = [
 # Contacts group "Dana's Captainship" (distro.GROUPS), then move her Captain
 # from PREVIEW_CAPTAINS into CAPTAINS and "dana" onto the NDS line of _GROUPS.
 RECIPIENTS["dana"] = [
+    # Eve 2026-12-08: her 7 owners (Mckinley + Jayden confirmed by Maud) +
+    # the NDS leaders every NDS list carries. Kyle Campas = Dana (Eve
+    # 2026-12-09: "deja a kyle en dana"). Same list as the live Contacts group
+    # "Dana's Captainship".
+    "danamiverson@gmail.com",                 # Dana Iverson
+    "davidrobinson.businessmgmt@gmail.com",   # David Robinson
+    "mckinleyharris333@gmail.com",            # Mckinley Harris
+    "orlando24work@gmail.com",                # Orlando Cantu
+    "lewisjayden289@gmail.com",               # Jayden Lewis
+    "mcelwee.steve95@gmail.com",              # Steve McElwee
+    "campas.kyle@gmail.com",                  # Kyle Campas
+    "dylanjtwaddle@gmail.com",
+    "maudmiller4@gmail.com",
+    "eve@alphaletemarketing.com",
     "raffi127@gmail.com",
 ]
 
@@ -1197,13 +1211,7 @@ CAPTAINS: List[Captain] = [
     # 10/19, sin knocks.) Para volver a mandarlo, reponer su Captain("atef",
     # "Atef", "nds", ... churn open_ws_nds_atef, skip_kinds knocks) y "atef"
     # en la fila NDS de _GROUPS.
-]
-
-# Built but NOT live: no scheduled build, no block, no review link, no auto-send.
-# Only an explicit `--only <key>` reaches them, to mail a sample. Roll out = move
-# the entry up into CAPTAINS and add the key to its line in _GROUPS.
-PREVIEW_CAPTAINS: List[Captain] = [
-    # Dana Iverson, NDS, 2026-12-08 (Rafael/Eve). Same sections as Khalil/
+    # Dana Iverson, NDS, 2026-12-08 (Rafael/Eve); live 2026-12-09 (Eve). Same sections as Khalil/
     # Colten/Jairo. title_bg = the band of her Org Sales Board box (#596315,
     # olive; Eve recolored it 2026-12-08) — every rendered section follows it.
     Captain("dana", "Dana", "nds", boxes=_nds_boxes("Dana"), title_bg="#596315",
@@ -1211,6 +1219,12 @@ PREVIEW_CAPTAINS: List[Captain] = [
         ChurnSource(_own.open_ws_nds_dana, _ni_render, "Churn",
                     title_prefix="CHURN"),
     ]),
+]
+
+# Built but NOT live: no scheduled build, no block, no review link, no auto-send.
+# Only an explicit `--only <key>` reaches them, to mail a sample. Roll out = move
+# the entry up into CAPTAINS and add the key to its line in _GROUPS.
+PREVIEW_CAPTAINS: List[Captain] = [
 ]
 
 BY_KEY = {c.key: c for c in CAPTAINS + PREVIEW_CAPTAINS}
@@ -1276,7 +1290,7 @@ _GROUPS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("Fiber 3", ("tony", "chan", "sahil")),
     ("Fiber 4", ("pat", "jess")),
     ("B2B", ("eveliz", "luke", "blake")),
-    ("NDS", ("khalil", "colten", "jairo")),
+    ("NDS", ("khalil", "colten", "jairo", "dana")),
 )
 _PER_CAPTAIN = [
     Block(k, f"{wave} — {BY_KEY[k].display_name}", (k,))
