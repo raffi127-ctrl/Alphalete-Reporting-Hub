@@ -77,12 +77,31 @@ def test_the_panel_and_python_agree_on_the_steps(page):
 
 
 def test_the_bands_match_the_printout(page):
+    """The ladder, counted in steps somebody can actually do.
+
+    The undone steps are taken off the FRONT of the list on purpose: the one
+    on the end is Apex, which neither side counts towards the band, so
+    truncating from the end would only ever test that rule and never this
+    ladder."""
+    steps = [s for s in B.steps_for({}) if s != B.APEX_STEP]
     for left, want in ((0, "done"), (1, "close"), (2, "close"), (3, "behind")):
-        steps = list(B.steps_for({}))
-        done = {s: "x" for s in steps[:len(steps) - left]}
+        undone = steps[:left]
+        done = {s: "x" for s in B.steps_for({}) if s not in undone}
         got = page.evaluate("p => LucyBoard.band(p)", done)
         assert got == want, "%d left should be %s" % (left, want)
-        assert got == B.band_of({"remaining": ["x"] * left})
+        assert got == B.band_of({"remaining": list(undone)})
+
+
+def test_apex_alone_does_not_keep_somebody_off_green(page):
+    """Megan, 2026-12-09: Apex is pressed Thursday or Friday, so counting it
+    left every person on the board short of 'done' from Monday to Wednesday --
+    a board of 14 finished people read "0 fully done". Both sides skip it."""
+    done = {s: "x" for s in B.steps_for({}) if s != B.APEX_STEP}
+    assert page.evaluate("p => LucyBoard.band(p)", done) == "done"
+    assert B.band_of({"remaining": [B.APEX_STEP]}) == "done"
+    # ...but it is still a step that is OUTSTANDING, not one that vanished.
+    assert B.APEX_STEP in B.steps_for({})
+    assert page.evaluate("p => LucyBoard.remaining(p)", done) == [B.APEX_STEP]
 
 
 def test_somebody_marked_off_is_hidden_until_asked_for(page):
@@ -552,3 +571,30 @@ def test_full_screen_gives_every_side_column_a_width():
     css = (root / "popup.html").read_text(encoding="utf-8")
     for col in ("h-nm", "h-camp", "h-cls", "h-loc"):
         assert "body.full .bd-grid th.%s { width:" % col in css, col
+
+
+def test_a_no_show_is_collapsed_into_the_removed_drawer(page):
+    """Megan, 2026-12-09: "it should only show those marked as yes to showed
+    up in app stream. the no shows should be collapsed in the 'show removed'
+    section". On Raf's 12/07 board that was 43 no-shows burying the 38 people
+    who actually turned up.
+
+    AppStream filling "Showed Up" is the whole test: somebody whose start day
+    has not arrived is NOT a no-show, and nothing is written to the sheet --
+    they come straight back the moment AppStream fills it."""
+    came = _person("Ada Fournier")
+    came["Start"], came["Showed Up"] = "11/02/2026", "11/02/2026"
+    never = _person("Bruno Castell")
+    never["Start"] = "11/02/2026"               # due, and AppStream says nothing
+    later = _person("Cleo Ngata")
+    later["Start"] = "01/05/2099"               # not due yet, so not a no-show
+
+    shown = _show(page, [came, never, later])
+    assert "Ada" in shown, "somebody AppStream marked as showed up is on the board"
+    assert "Cleo" in shown, "somebody who has not started yet is not a no-show"
+    assert "Bruno" not in shown, "a no-show is collapsed, not listed"
+
+    # ...and asking for the removed drawer brings them back, under 'No Show'.
+    back = _show(page, [came, never, later], show_off=True)
+    assert "Bruno" in back
+    assert "No Show" in back

@@ -385,7 +385,11 @@ REMOVED_WHY = "Removed Because"
 # "Failed BG" is here because it is the common one -- it is NOT how a failed
 # check gets recorded, which is the BG Status column's job; this is only why
 # the person left the board.
-REMOVAL_REASONS: Sequence[str] = ("Terminated", "Failed BG", "No Show",
+# "DECLINED Before Start" is somebody who told us no between being hired and
+# their first day -- not a no-show, who simply never turned up, and not a
+# termination, which is us (Megan, 2026-12-09).
+REMOVAL_REASONS: Sequence[str] = ("Terminated", "Failed BG",
+                                  "DECLINED Before Start", "No Show",
                                   "Did not show to day 1 Classroom",
                                   "Left Classroom")
 
@@ -925,9 +929,27 @@ BAND_COLOUR = {
 }
 
 
+APEX_STEP = "Added to APEX"
+
+
 def band_of(person: Dict) -> str:
-    """'done' / 'close' / 'behind' for one person on a sheet."""
-    left = len(person.get("remaining") or ())
+    """'done' / 'close' / 'behind' for one person on a sheet.
+
+    APEX DOES NOT DECIDE WHETHER SOMEBODY IS FINISHED. Adding new starts to
+    Apex is an admin pressing a button, which Megan does Thursday or Friday
+    (2026-12-09: "Apex doesn't happen until Thursday or Friday, so they
+    wouldn't have been sent yet or checked"). Counted here it is outstanding
+    for EVERY person EVERY week until that button is pressed, so nobody could
+    read 'done' on a Mon-Wed -- which is how a board holding 14 finished
+    people came to say "0 fully done".
+
+    It stays in `remaining`, so the printed sheet still carries its checkbox
+    and "outstanding" still counts it. It is only kept from deciding the band,
+    and `board.js` keeps the same rule so the screen and the sheet agree --
+    `test_the_bands_match_the_printout` is what holds the two together.
+    """
+    left = len([s for s in (person.get("remaining") or ())
+                if s != APEX_STEP])
     for name, upto in BANDS:
         if left <= upto:
             return name

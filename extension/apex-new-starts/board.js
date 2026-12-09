@@ -65,8 +65,9 @@
   // Classroom). Four buttons, not a text box: four words everybody spells the
   // same beat fifty spellings of "quit" that nothing can count later. Kept in
   // step with icd_onboarding.board.REMOVAL_REASONS.
-  const REASONS = ['Terminated', 'Failed BG', 'No Show',
-                   'Did not show to day 1 Classroom', 'Left Classroom'];
+  const REASONS = ['Terminated', 'Failed BG', 'DECLINED Before Start',
+                   'No Show', 'Did not show to day 1 Classroom',
+                   'Left Classroom'];
   const WHY = 'Removed Because';
 
   // NO GENDER COLUMN ON THIS BOARD (Megan, 2026-11-24: "gender now is just
@@ -188,7 +189,30 @@
   }
 
   const who = p => ((p['Name'] || '') + ' ' + (p['Last Name'] || '')).trim();
-  const isOff = p => !!String(p['Terminated'] || '').trim();
+  // Has their start day arrived? Somebody due later is not a no-show.
+  const dueAlready = p => {
+    const m = String(p['Start'] || '').trim()
+      .match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!m) return false;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    return new Date(+m[3], +m[1] - 1, +m[2]) <= today;
+  };
+  // A NO-SHOW IS NOT ON THE BOARD (Megan, 2026-12-09: "it should only show
+  // those marked as yes to showed up in app stream. the no shows should be
+  // collapsed in the 'show removed' section"). AppStream is what says they
+  // turned up; without that, every step on their line is a step nobody is
+  // going to do, and 43 of them buried the 38 people who did turn up.
+  //
+  // Nothing is written to the sheet for this -- their row is untouched and
+  // they reappear the moment AppStream fills Showed Up. It only decides where
+  // they are DRAWN, which is why it lives here and not in the seed.
+  const isNoShow = p => !String(p['Terminated'] || '').trim()
+    && dueAlready(p) && !String(p[SHOWED_UP] || '').trim();
+  const isOff = p => !!String(p['Terminated'] || '').trim() || isNoShow(p);
+  // Why they are in the removed drawer. A no-show lands under the same
+  // 'No Show' heading people pick by hand, so there is one group, not two.
+  const whyOf = p => String(p[WHY] || '').trim()
+    || (isNoShow(p) ? 'No Show' : '');
   // AN ASK IS NOT AN ANSWER. A step waiting on somebody carries NEEDS: and a
   // step that has been asked for carries QUEUED:, and both mean "still
   // outstanding" -- the real date lands on top when the step runs. Without
@@ -211,11 +235,22 @@
     return !!s && !isAsk(s);
   };
   const remaining = p => stepsFor(p).filter(s => !answered(p[s]));
+  // APEX IS NOT A STEP ANYBODY CAN DO TODAY. Adding new starts to Apex is an
+  // admin pressing "Add New Starts to Apex", which Megan does Thursday or
+  // Friday (2026-12-09: "Apex doesn't happen until Thursday or Friday, so they
+  // wouldn't have been sent yet or checked"). Counted against the band it is
+  // outstanding for EVERY person EVERY week until that button is pressed, so
+  // nobody could ever read green on a Mon-Wed -- which is exactly how a board
+  // of finished people came to say "0 fully done". It stays in `remaining`, so
+  // the column still shows it and "steps still to do" still counts it; it is
+  // only kept from deciding whether somebody is FINISHED.
+  const APEX = 'Added to APEX';
+  const actionable = p => remaining(p).filter(s => s !== APEX);
 
   // done / close / behind — the same bands the printout uses, and the word is
   // always there as well as the colour.
   function band(p) {
-    const left = remaining(p).length;
+    const left = actionable(p).length;
     return left === 0 ? 'done' : left <= 2 ? 'close' : 'behind';
   }
 
@@ -238,7 +273,7 @@
       live: live.length,
       off: state.people.length - live.length,
       outstanding: live.reduce((n, p) => n + remaining(p).length, 0),
-      done: live.filter(p => !remaining(p).length).length,
+      done: live.filter(p => !actionable(p).length).length,
     };
   }
 
@@ -330,7 +365,12 @@
         // people on the phone can say "number 7" and mean the same row.
         // Tick people off to send their digi docs. Only the rows that can be
         // sent get a box, so an empty one is never a question.
-        '<th class="h-pick" data-tip="Pick who to send digi docs to"></th>' +
+        // THE COLUMN SAYS WHAT THE TICK DOES (Megan, 2026-12-09: "it's
+        // unclear what the checkbox is for"). It used to carry the words in a
+        // hover tip, which is the same as not carrying them -- nobody hovers
+        // a blank column to find out whether it is safe to tick.
+        '<th class="h-pick" data-tip="Pick who to send digi docs to">' +
+        '<span>Send Digi Docs</span></th>' +
         '<th class="h-no">#</th>' +
         '<th class="h-nm">Name</th>' +
         '<th class="h-camp">Campaign</th>' +
@@ -348,16 +388,6 @@
 
       // Has their first day been and gone? Read off the row's own Start,
       // because the board holds people due later in the week.
-      const dueAlready = p => {
-        const got = String(p['Start'] || '').trim();
-        const m = got.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-        if (!m) return false;
-        const due = new Date(+m[3], +m[1] - 1, +m[2]);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        return due <= today;
-      };
-
       // `grp` tags every <tr> a person owns (their row AND their hidden reason
       // editor) with one class, so a removed group collapses as a unit and
       // nothing of theirs is left behind on screen.
@@ -415,15 +445,19 @@
             // not a status. Same wording as the printed sheet: "done" when
             // there is nothing left, otherwise how far through they are.
             (isOff(p) ? '' : '<span class="cnt">' + (b === 'done' ? 'done'
-              : (STEPS.length - left.length) + '/' + STEPS.length) + '</span>') +
+              : (stepsFor(p).length - left.length) + '/' + stepsFor(p).length) + '</span>') +
             '</td>' +
             (isOff(p)
               // Classroom and Location are things you fill in for somebody
               // who is coming. For somebody who is not, that space is where
               // the answer belongs: when they came off, and why.
-              ? '<td class="gonewhy" colspan="3">Removed ' +
-                esc(String(p['Terminated'] || '').trim()) + ' \u00b7 <b>' +
-                esc(String(p[WHY] || '').trim() || 'no reason recorded') +
+              ? '<td class="gonewhy" colspan="3">' +
+                // A no-show was never "removed" on a date -- nobody took them
+                // off, they just never turned up -- so it says so plainly.
+                (String(p['Terminated'] || '').trim()
+                  ? 'Removed ' + esc(String(p['Terminated']).trim()) + ' \u00b7 '
+                  : 'Did not show \u00b7 ') + '<b>' +
+                esc(whyOf(p) || 'no reason recorded') +
                 '</b></td>'
               : '<td class="camp"><select class="bd-camp" data-who="' + esc(name) + '">' +
             CAMPAIGNS.map(x => '<option value="' + esc(x.value) + '"' +
@@ -545,7 +579,7 @@
       if (gone.length) {
         const byWhy = {};
         gone.forEach(p => {
-          const w = String(p[WHY] || '').trim() || 'No reason recorded';
+          const w = whyOf(p) || 'No reason recorded';
           (byWhy[w] = byWhy[w] || []).push(p);
         });
         const order = REASONS.filter(r => byWhy[r])
@@ -813,7 +847,7 @@
         const b = band(p), left = remaining(p);
         html += '<tr class="b-' + b + '"><td class="nm">' + esc(who(p)) +
           '<span>' + (b === 'done' ? 'done'
-                      : (STEPS.length - left.length) + '/' + STEPS.length) +
+                      : (stepsFor(p).length - left.length) + '/' + stepsFor(p).length) +
           '</span></td>' +
           STEPS.map(c => {
             const t = cell(p[c]);

@@ -104,7 +104,12 @@
   .bd-grid th.h-off { width: 28px; }
   /* Pick who to send digi docs to. Narrow, and first, so the boxes line up
      down the left edge where a column of ticks is read in one glance. */
-  .bd-grid th.h-pick { width: 24px; padding: 8px 4px; }
+  /* Reads bottom-to-top like the step headers beside it, so the words fit a
+     24px column instead of widening the board (Megan, 2026-12-09). */
+  .bd-grid th.h-pick { width: 24px; padding: 8px 4px; vertical-align: bottom; }
+  .bd-grid th.h-pick span { writing-mode: vertical-rl; transform: rotate(180deg);
+                            font-size: 10.5px; letter-spacing: .02em;
+                            white-space: nowrap; display: inline-block; }
   .bd-grid td.pick { width: 24px; text-align: center; padding: 4px; }
   .bd-grid td.pick input { width: auto; margin: 0; cursor: pointer; }
   /* The send bar. Hidden until somebody is picked (the `hidden` attribute), so
