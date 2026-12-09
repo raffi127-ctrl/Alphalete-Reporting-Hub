@@ -181,8 +181,19 @@ OFFICES: Dict[str, Office] = {
                   # WHICH FUNNELS THE ONBOARDING BOARD IS BUILT FROM, and
                   # only those. Raf has six ApplicantStream accounts to his
                   # name -- 11280, 23965, 24065, 24226, 24279, 24290 -- and
-                  # the board wants two of them (Megan, 2026-12-07, pointing
-                  # at the office picker: "it should just be these 2").
+                  # the board wants THREE of them (Megan, 2026-12-09: "those
+                  # top 3 should all funnel into raf's"):
+                  #
+                  #   11280  ALPHALETE MARKETING, INC.
+                  #   24226  LinkedIn funnel
+                  #   24065  Alphalete FULL AI
+                  #
+                  # 24065 went in on 2026-12-09. It had been left out on
+                  # 12/07, when the list was cut to two ("it should just be
+                  # these 2") -- and that is how Raven Smith came to be on
+                  # nobody's board: her funnel was never read, so she was
+                  # never seeded, not dropped by a filter. Hasan's funnel
+                  # (24279) and Vincent's (24290) stay out.
                   #
                   # 23965 (Algemar Kennel El Paso) came off. It went in on
                   # 2026-11-20 as a new launch onboarding under Raf, and its
@@ -194,7 +205,8 @@ OFFICES: Dict[str, Office] = {
                   # THIS LIST IS THE BOARD'S, NOT THE OFFICE'S. 23965 is
                   # still Raf's account everywhere else -- the SMS audit, the
                   # push channel, the AI preferences all keep reading it.
-                  extra_appstream_ids=(("24226", "LinkedIn funnel"),)),
+                  extra_appstream_ids=(("24226", "LinkedIn funnel"),
+                                       ("24065", "Alphalete FULL AI"))),
 }
 
 

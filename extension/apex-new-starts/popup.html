@@ -186,6 +186,13 @@
   .bd-grid tr.b-done   td.nm { border-left-color: #1e6b34; }
   .bd-grid tr.b-close  td.nm { border-left-color: #c79a12; }
   .bd-grid tr.b-behind td.nm { border-left-color: #c0392b; }
+  /* A sortable heading looks clickable and says which way it is sorted.
+     (Megan, 2026-12-09: sort by any column.) */
+  .bd-grid thead [data-sort] { cursor: pointer; user-select: none; }
+  .bd-grid thead [data-sort]:hover { background: #17533a; }
+  .bd-grid .bd-arrow { font-style: normal; font-size: 9px; padding-left: 3px;
+                       opacity: .95; }
+  .bd-grid th.h-st .bd-arrow { padding-left: 0; display: block; }
   .bd-grid tr.b-gone { opacity: .5; }
   .bd-grid tbody tr:hover td { background: #f6f9fc; }
   .bd-grid tbody tr:hover td.on { background: #dcefe2; }

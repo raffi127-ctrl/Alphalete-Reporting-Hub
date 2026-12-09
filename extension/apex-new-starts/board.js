@@ -255,7 +255,7 @@
   }
 
   const state = {office: '', week: '', weeks: [], people: [], showOff: false,
-                 printRoom: ''};
+                 printRoom: '', sort: null};
 
   async function load(office, week) {
     state.office = office;
@@ -286,6 +286,40 @@
   // wording is the heading the leader recognises. Same rule as
   // icd_onboarding.board.room_key — if one changes, change both.
   const roomKey = s => String(s == null ? '' : s).trim().replace(/\s+/g, ' ').toLowerCase();
+
+  // ---- SORTING. Click a heading to sort by it, click again to flip it,
+  // click a third time to go back to the classroom grouping. Megan,
+  // 2026-12-09: "I want to be able to sort this obcl ext by any column".
+  //
+  // A sort REPLACES the classroom grouping rather than reordering inside it:
+  // sorting by Blue Ink is a question about the whole week ("who still has
+  // not signed?"), and an answer split into four classroom blocks is the
+  // question asked four times. The grouping is still what you get back by
+  // clicking off, and it stays the default.
+  const SORT_NAME = 'name', SORT_LEFT = 'left';
+  const sortVal = (p, key) => {
+    if (key === SORT_NAME) return who(p).toLowerCase();
+    if (key === SORT_LEFT) return actionable(p).length;
+    if (key === 'Campaign' || key === 'Classroom' || key === 'Location')
+      return String(p[key] || '').trim().toLowerCase();
+    // A STEP COLUMN SORTS BY WHETHER IT IS DONE, not by the text in it: the
+    // cells hold dates, 'PA', 'RQ' and NEEDS:/QUEUED: notes, and sorting
+    // those as words puts a date before a tick for no reason anybody could
+    // read. Done is 1, outstanding is 0, and a step this person does not do
+    // at all is -1 so the N/A rows settle at one end instead of mixing in.
+    if (STEPS.indexOf(key) < 0) return 0;
+    if (stepsFor(p).indexOf(key) < 0) return -1;
+    return answered(p[key]) ? 1 : 0;
+  };
+  const sorted = people => {
+    const {key, dir} = state.sort;
+    return people.slice().sort((a, b) => {
+      const x = sortVal(a, key), y = sortVal(b, key);
+      if (x < y) return -dir;
+      if (x > y) return dir;
+      return who(a).localeCompare(who(b));   // a stable, readable tie-break
+    });
+  };
 
   function grouped(people) {
     const by = {}, shown = {};
@@ -359,6 +393,13 @@
       // Step headings stand on end so all nine fit beside the names without
       // being shortened -- the words stay the words (Megan, 2026-11-09:
       // spelled out, never abbreviated), and they match the printed sheet.
+      // The arrow is the only thing that says a sort is on, so it is drawn
+      // in the heading itself rather than anywhere else on the page.
+      const sortable = k => ' data-sort="' + esc(k) + '"';
+      const arrow = k => (state.sort && state.sort.key === k)
+        ? '<i class="bd-arrow">' + (state.sort.dir > 0 ? '\u25b2' : '\u25bc')
+          + '</i>'
+        : '';
       html += '<div class="bd-wrap"><table class="bd-grid"><thead><tr>' +
         // Numbered down the left, like Raf's OBCL. The number is the
         // POSITION on this chart, not anything stored -- it is there so two
@@ -371,14 +412,21 @@
         // a blank column to find out whether it is safe to tick.
         '<th class="h-pick" data-tip="Pick who to send digi docs to">' +
         '<span>Send Digi Docs</span></th>' +
+        // EVERY HEADING SORTS. `sortable` only adds the attribute and the
+        // arrow; one handler on the table does the work, so a column added
+        // later is sortable without anybody remembering to wire it.
         '<th class="h-no">#</th>' +
-        '<th class="h-nm">Name</th>' +
-        '<th class="h-camp">Campaign</th>' +
-        '<th class="h-cls">Classroom</th>' +
-        '<th class="h-loc">Location</th>' +
-        STEPS.map(s => '<th class="h-st"' +
+        '<th class="h-nm"' + sortable(SORT_NAME) + '>Name' + arrow(SORT_NAME) +
+        '</th>' +
+        '<th class="h-camp"' + sortable('Campaign') + '>Campaign' +
+        arrow('Campaign') + '</th>' +
+        '<th class="h-cls"' + sortable('Classroom') + '>Classroom' +
+        arrow('Classroom') + '</th>' +
+        '<th class="h-loc"' + sortable('Location') + '>Location' +
+        arrow('Location') + '</th>' +
+        STEPS.map(s => '<th class="h-st"' + sortable(s) +
           (BG_STEPS.indexOf(s) >= 0 ? ' data-tip="' + esc(bgKey(s)) + '"' : '') +
-          '><span>' + esc(label(s)) + '</span></th>').join('') +
+          '><span>' + esc(label(s)) + arrow(s) + '</span></th>').join('') +
         // Labelled like the rest: an unlabelled column is one every ICD has
         // to click to find out what it does (Megan, 2026-11-11: "what is the
         // last unlabeled column?" / "let's call it 'Remove from onboarding'").
@@ -569,7 +617,13 @@
       // why") -- they are not part of the week's work any more, and mixed in
       // among it they just make the register look longer than it is.
       let n = 0;
-      grouped(live).forEach(g => { g.people.forEach(p => { html += rowFor(p, ++n); }); });
+      if (state.sort) {
+        sorted(live).forEach(p => { html += rowFor(p, ++n); });
+      } else {
+        grouped(live).forEach(g => {
+          g.people.forEach(p => { html += rowFor(p, ++n); });
+        });
+      }
       // Removed people GROUPED BY REASON (Megan, 2026-11-11: "same reasons
       // should be grouped together"). Four No Shows under one No Show heading
       // is a fact about the week; the same four scattered through a list is
@@ -665,6 +719,20 @@
       if (lbl) lbl.textContent = n === 1 ? '1 person picked'
                                          : n + ' people picked';
     };
+    // ONE HANDLER FOR EVERY HEADING. Click sorts, click again flips, click a
+    // third time drops back to the classroom grouping -- so there is always a
+    // way back to the default without reloading, and nothing to read a manual
+    // about (Megan's 7-year-old-simple rule).
+    root.querySelectorAll('.bd-grid thead [data-sort]').forEach(th => {
+      th.onclick = () => {
+        const k = th.dataset.sort;
+        const cur = state.sort;
+        state.sort = !cur || cur.key !== k ? {key: k, dir: 1}
+                   : cur.dir > 0 ? {key: k, dir: -1}
+                   : null;
+        render(root);
+      };
+    });
     root.querySelectorAll('.bd-pick').forEach(b => { b.onchange = refresh; });
     const clear = root.querySelector('#bd-sendclear');
     if (clear) clear.onclick = () => {

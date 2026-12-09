@@ -531,9 +531,13 @@ def test_the_extension_has_no_gender_column():
     for bad in ("h-gen", "bd-gen", "GENDERS", "board_gender", "td.gen"):
         assert bad not in js, "board.js still carries %r" % bad
         assert bad not in html, "popup.html still carries %r" % bad
-    assert "'<th class=\"h-loc\">Location</th>'" in js, \
-        "the column before it must still be there -- this test is not just " \
-        "passing because the header block moved"
+    # The column before it must still be there -- so this test cannot pass
+    # just because the header block moved or was deleted wholesale. The
+    # heading gained a sort attribute on 2026-12-09, hence the two pieces
+    # rather than one literal.
+    assert "'<th class=\"h-loc\"' + sortable('Location')" in js, \
+        "the Location heading must still be there"
+    assert ">Location'" in js, "...and must still say Location"
 
 
 def test_no_body_cell_claims_the_whole_table_width():
@@ -598,3 +602,53 @@ def test_a_no_show_is_collapsed_into_the_removed_drawer(page):
     back = _show(page, [came, never, later], show_off=True)
     assert "Bruno" in back
     assert "No Show" in back
+
+
+def test_every_heading_can_sort_the_board(page):
+    """Megan, 2026-12-09: "I want to be able to sort this obcl ext by any
+    column as well". Name, the three editable columns and every step."""
+    want = ["name", "Campaign", "Classroom", "Location"] + list(B.STEPS)
+    _show(page, [_person("Ada Fournier")])
+    got = page.evaluate(
+        "() => [...document.querySelectorAll('.bd-grid thead [data-sort]')]"
+        "        .map(th => th.dataset.sort)")
+    assert got == want, "every heading sorts, in the order they are drawn"
+
+
+def test_sorting_by_a_step_puts_the_people_who_did_it_together(page):
+    """A step column sorts by DONE or NOT, never by the text in the cell --
+    the cells hold dates, 'PA', 'RQ' and NEEDS:/QUEUED: notes, and sorting
+    those as words puts a date above a tick for no readable reason."""
+    done = _person("Zoe Done", **{"Blue_Ink": "11/02/2026"})
+    notyet = _person("Ada Waiting")
+    queued = _person("Mo Queued", **{"Blue_Ink": "QUEUED: 11/02"})
+
+    order = page.evaluate("""people => {
+        LucyBoard.state.people = people;
+        LucyBoard.state.week = '11/02/2026';
+        LucyBoard.state.weeks = ['11/02/2026'];
+        LucyBoard.state.sort = {key: 'Blue Ink', dir: -1};
+        LucyBoard.render(document.getElementById('root'));
+        return [...document.querySelectorAll('.bd-grid tbody td.nm')]
+                 .map(td => td.textContent.trim().split(' ')[0]);
+    }""", [notyet, done, queued])
+
+    assert order[0] == "Zoe", "the one who has done it comes first"
+    # QUEUED is an ask, not an answer, so it sorts with the outstanding ones.
+    assert set(order[1:]) == {"Ada", "Mo"}
+
+
+def test_clicking_the_same_heading_three_times_gives_the_grouping_back(page):
+    """There has to be a way back to the classroom grouping without a reload."""
+    _show(page, [_person("Ada Fournier"), _person("Bo Marsh")])
+    seq = page.evaluate("""() => {
+        const out = [];
+        const th = () => document.querySelector('.bd-grid thead [data-sort="name"]');
+        for (let i = 0; i < 3; i++) {
+            th().click();
+            out.push(LucyBoard.state.sort
+                     ? LucyBoard.state.sort.dir : null);
+        }
+        return out;
+    }""")
+    assert seq == [1, -1, None], "down, up, then back to the grouping"
