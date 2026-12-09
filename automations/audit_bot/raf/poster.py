@@ -474,6 +474,7 @@ def _parse_metadata(md_text: str) -> dict:
         "length": "—",
         "posture": "—",  # was "tonality" — renamed 2026-05-29
         "d2d": "—",
+        "framing_label": "D2D Framing",  # "B2B Framing" for B2B offices (b2b.py)
         "pay": "—",
         "overall": "—",
         "you_count": "—",
@@ -488,6 +489,8 @@ def _parse_metadata(md_text: str) -> dict:
         if not cells or cells[0].startswith("---") or cells[0].startswith(":"):
             continue
         lower = [c.lower() for c in cells]
+        if any("b2b framing" in c for c in lower):  # B2B-track score header
+            md["framing_label"] = "B2B Framing"
 
         # New format Row A: 4-col Interviewer/Applicant/Format/Length value row
         if len(cells) == 4 and "📹" in row + "👥" or (len(cells) == 4 and any(
@@ -811,7 +814,7 @@ def _build_metadata_table(meta: dict) -> str:
   <thead>
     <tr>
       <th>Posture</th>
-      <th>D2D Framing</th>
+      <th>{meta.get("framing_label", "D2D Framing")}</th>
       <th>Pay Explanation</th>
       <th>Overall</th>
       <th>"You" Count</th>

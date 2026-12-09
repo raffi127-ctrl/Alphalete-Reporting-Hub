@@ -28,6 +28,7 @@ from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 
 from framework import FRAMEWORK
+import b2b
 import grading_notes
 from poster import write_poster, _parse_metadata
 
@@ -401,6 +402,13 @@ def _reject_unreadable(audio_path: Path, why: str) -> None:
         pass
 
 
+def system_instruction(track: str = "d2d") -> str:
+    """Grading instructions. D2D = framework + Raf's DM'd notes, as always;
+    B2B adds b2b.rules() LAST so it wins over the door-to-door wording."""
+    base = FRAMEWORK + grading_notes.as_prompt_addendum()
+    return base + b2b.rules() if track == "b2b" else base
+
+
 def audit_file(audio_path: Path) -> Path | None:
     """Run one audit. Returns path to the report, or None on failure."""
 
@@ -517,6 +525,13 @@ def audit_file(audio_path: Path) -> Path | None:
         f"11-frame framework in your system instructions and produce the report "
         f"in the exact format specified."
     )
+    track = b2b.track_for(audio_path, RUNTIME_DIR)
+    if track == "b2b":
+        log("  B2B office — grading on the B2B track")
+        user_prompt += (
+            " This rep works at a B2B office (they sell to businesses, not "
+            "homes): apply the B2B section at the end of your instructions."
+        )
     sender = _sender_name(audio_path)
     if sender:
         log(f"  interviewer from Slack sender: {sender}")
@@ -532,7 +547,7 @@ def audit_file(audio_path: Path) -> Path | None:
             model=MODEL,
             contents=[uploaded, user_prompt],
             config=types.GenerateContentConfig(
-                system_instruction=FRAMEWORK + grading_notes.as_prompt_addendum(),
+                system_instruction=system_instruction(track),
                 temperature=0.3,
                 max_output_tokens=16384,
             ),
