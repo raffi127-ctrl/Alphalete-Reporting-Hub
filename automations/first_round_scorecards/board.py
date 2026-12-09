@@ -396,10 +396,12 @@ def apply_merges(rows: List[Dict], m: Dict[str, str]) -> List[Dict]:
     return [{**r, "interviewer": main[_plain(r["interviewer"])]} for r in rows]
 
 
-def candidates(rows: List[Dict], answers: List[List[str]]) -> List[List]:
+def candidates(rows: List[Dict], answers: List[List[str]], known=()) -> List[List]:
     """New pairs to ask about: two named interviewers (not a Zoom) who served
     the same office with similar names, not asked before in either order.
-    The one with more interviews is the name kept."""
+    The one with more interviews is the name kept. Two names that are both on
+    the ARS Interview Tracker's list (`known`: Ludmila Abril / Ludmila
+    Alvarellos) are two people: never asked."""
     import difflib
     asked = {frozenset((r[0].strip(), r[1].strip())) for r in answers}
     n: Dict[str, int] = {}
@@ -423,6 +425,8 @@ def candidates(rows: List[Dict], answers: List[List[str]]) -> List[List]:
             if shared and ratio >= SAME_SIMILAR:
                 best = (a, shared)
                 break                              # names[] is busiest first
+        if best and best[0] in known and b in known:
+            continue
         if best and frozenset((best[0], b)) not in asked:
             a, shared = best
             out.append([a, b, ", ".join(sorted(shared)), n[a], n[b], ""])
@@ -697,7 +701,13 @@ def update(day: dt.date, *, write_sheet: bool = True) -> str:
     if not write_sheet:
         return ""
     link = write(week_of, grid)
-    new = candidates(rows, answers)
+    try:                                   # names on the tracker's list are never "same person?"
+        from automations.first_round_scorecards import names
+        known = names.display_names()
+    except Exception as exc:  # noqa: BLE001
+        print(f"  interviewer list not read: {exc}")
+        known = set()
+    new = candidates(rows, answers, known)
     for c in new:
         print(f"  same person? {c[0]} / {c[1]} ({c[2]})")
     write_same(new)

@@ -45,7 +45,7 @@ try:
 except Exception:  # noqa: BLE001
     pass
 
-from automations.first_round_scorecards import appstream, doc, fathom, grade, zooms
+from automations.first_round_scorecards import appstream, doc, fathom, grade, names, zooms
 
 CHANNEL_ID = "C0C42793AKS"          # #ars-recruiting-numbers (Eve, 2026-09-29)
 EVE_USER_ID = "U088E2KJEV8"         # preview DMs
@@ -99,9 +99,10 @@ POST_AFTER = dt.time(18, 0)
 WEEKDAYS = range(0, 5)
 
 
-def interviewer(m: Dict, result: Optional[Dict] = None) -> str:
+def interviewer(m: Dict, result: Optional[Dict] = None, tracker=None) -> str:
     """Whose thread this interview goes in. A one-person account = that
-    person; a shared account = the name she introduced herself with."""
+    person; else who the ARS Interview Tracker has for these applicants, or
+    the name she introduced herself with (names.py, Megan 2026-12-09)."""
     rb = m.get("recorded_by") or {}
     email = (rb.get("email") or "").lower()
     if email in INTERVIEWERS:
@@ -109,6 +110,11 @@ def interviewer(m: Dict, result: Optional[Dict] = None) -> str:
     if m.get("owner") in OFFICE_INTERVIEWER:
         return OFFICE_INTERVIEWER[m["owner"]]
     said = " ".join((result or {}).get("interviewer_name", "").split()[:1]).strip(" .,")
+    if tracker is not None and result:
+        who = tracker.resolve(fathom.start_ct(m).date().isoformat(), m.get("owner") or "",
+                              said, result.get("applicants") or [])
+        if who:
+            return who
     if said:
         return said.title()
     return (SHARED_ACCOUNTS.get(email) or zooms.zoom_of(m).get("zoom")
@@ -359,8 +365,11 @@ def build(day: dt.date, *, do_grade: bool, skip=(),
         m["owner"] = zooms.owner(m, fathom.start_ct(m))
     if owners:
         meetings = [m for m in meetings if m["owner"] in owners]
+    # one read of the ARS Interview Tracker for the whole day (None = names
+    # from the recordings only, as before)
+    tracker = names.load_safe(day) if do_grade and meetings else None
     with ThreadPoolExecutor(max_workers=GRADE_WORKERS) as pool:
-        rows = list(pool.map(lambda m: _grade_one(m, do_grade), meetings))
+        rows = list(pool.map(lambda m: _grade_one(m, do_grade, tracker), meetings))
     out: Dict[str, List] = {}
     for name, row in rows:                # meetings came oldest first
         if row:
@@ -370,7 +379,7 @@ def build(day: dt.date, *, do_grade: bool, skip=(),
     return out
 
 
-def _grade_one(m: Dict, do_grade: bool):
+def _grade_one(m: Dict, do_grade: bool, tracker=None):
     """(thread name, (meeting, result or None, skipped reason)) for one recording."""
     name = interviewer(m)            # a shared account's is refined after grading
     n_lines = len(m.get("transcript") or [])
@@ -392,7 +401,7 @@ def _grade_one(m: Dict, do_grade: bool):
         return name, None
     if not result.get("is_interview", True):
         return name, (m, None, result.get("not_interview_reason") or "not a 1st round interview")
-    return interviewer(m, result), (m, result, "")
+    return interviewer(m, result, tracker), (m, result, "")
 
 
 def _add_scheduled(day: dt.date, graded: Dict[str, List]) -> None:
