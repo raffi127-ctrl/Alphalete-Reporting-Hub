@@ -353,7 +353,6 @@ def _norm(v):
 def read_board(board_id, sunday):
     """{name key: (board name, level, terminated)} from the DD week's tab
     (named by its Monday), then the week before for anyone missing."""
-    from automations.recruiting_report.fill import open_by_key
     sh = open_by_key(board_id)
     titles = {w.title.strip(): w for w in sh.worksheets()}
     out, used = {}, []
@@ -668,7 +667,6 @@ def run(owner, dd=None, ol=None, out=None, upload=False, option=None, suffix="")
         media_body=MediaFileUpload(str(out), mimetype=XLSX_MIME, resumable=True),
         fields="id,webViewLink", supportsAllDrives=True).execute()
     print(f"   uploaded {owner}/{COMM_FOLDER}/{name}  {made['webViewLink']}")
-    from automations.recruiting_report.fill import open_by_key
     fit_columns(open_by_key(made["id"]))
     if form and t_ups:
         n = write_transfer_status(form[1], form[2], t_ups)
@@ -680,6 +678,22 @@ def run(owner, dd=None, ol=None, out=None, upload=False, option=None, suffix="")
 #: resize ignores the filter button, so a little padding is added; very wide
 #: text (the payout tab's how-to note) is capped and wrapped instead.
 FIT_PAD, FIT_MAX = 18, 420
+
+
+def open_by_key(key):
+    """Open a sheet with the Hub's Sheets login, falling back to the raffi127
+    Drive login (which owns the owner sheets). Lucy 4's Sheets login can't see
+    every owner's folder: 11 owners failed WE 12/6 with PermissionError."""
+    import gspread
+    from automations.recruiting_report import fill
+    try:
+        return fill.open_by_key(key)
+    except (PermissionError, gspread.exceptions.APIError) as e:
+        if isinstance(e, gspread.exceptions.APIError) and \
+                getattr(e.response, "status_code", 0) not in (403, 404):
+            raise
+        from automations.commission_sheet.drive_auth import load_credentials
+        return fill.open_by_key(key, client=gspread.authorize(load_credentials()))
 
 
 def fit_columns(sh, titles=None):
@@ -764,7 +778,6 @@ def refresh(sheet_id, log=print):
       * each rep tab's top block gets Training or Regular Bonus / Final Pay
         rows only when they have a value on the payout tab.
     Tabs already right are left alone. Returns the tabs changed."""
-    from automations.recruiting_report.fill import open_by_key
     sh = open_by_key(sheet_id)
     pw = sh.worksheet(P.TAB_PAYOUT)
     pv = pw.get_values(value_render_option="UNFORMATTED_VALUE")
@@ -845,7 +858,6 @@ def find_transfer_form(svc, folder, owner, board_id, log=print):
     """(where, worksheet, values) of the owner's transfer-form responses, or
     None. A responses tab = 'transfer' or 'form responses' in its name and a
     Timestamp column in row 1 (hand-typed tabs without one are not forms)."""
-    from automations.recruiting_report.fill import open_by_key
     ids = board_id if isinstance(board_id, list) else [board_id] if board_id else []
     srcs = [("sales board", b) for b in ids]
     try:
@@ -1015,7 +1027,6 @@ def fill_pnl(owner, sheet_id, write=False, log=print, aio_id=None, state_file=No
     if write and not OWNERS.get(owner, {}).get("pnl", True) and not aio_id:
         log(f"   PNL: {owner} is set to pnl=False (test owner) — dry run only")
         write = False
-    from automations.recruiting_report.fill import open_by_key
     svc = service()
     folder, _board = owner_folder(svc, owner, need_board=False)
     aio = ({"id": aio_id, "name": "(given)"} if aio_id

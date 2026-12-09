@@ -124,9 +124,17 @@ def share_with_owner(sheet_id, emails, log=print):
         supportsAllDrives=True).execute()["permissions"]}
     for a in emails:
         if a.lower() not in have:
-            svc.permissions().create(
-                fileId=sheet_id, sendNotificationEmail=False, supportsAllDrives=True,
-                body={"type": "user", "role": "writer", "emailAddress": a}).execute()
+            body = {"type": "user", "role": "writer", "emailAddress": a}
+            try:
+                svc.permissions().create(fileId=sheet_id, sendNotificationEmail=False,
+                                         supportsAllDrives=True, body=body).execute()
+            except Exception as e:                 # noqa: BLE001
+                # no Google account on that address (e.g. Yahoo): Google only
+                # allows sharing with an invite email
+                if "Notify people" not in str(e):
+                    raise
+                svc.permissions().create(fileId=sheet_id, sendNotificationEmail=True,
+                                         supportsAllDrives=True, body=body).execute()
             log(f"   shared the sheet with {a} (couldn't open it)")
 
 
@@ -163,7 +171,7 @@ def send_week(owner, sheet_id, sunday, log=print, sample=False):
     if not O.OWNERS.get(owner, {}).get("to"):
         log(f"   no email address for {owner} — not emailed")
         return False
-    from automations.recruiting_report.fill import open_by_key
+    from automations.commission_sheet.owner_pct import open_by_key
     sh = open_by_key(sheet_id)
     title = sh.title
     totals = sheet_totals(sh)
@@ -184,7 +192,7 @@ def main(argv=None):
     ap.add_argument("--sheet", required=True, help="commission sheet id")
     ap.add_argument("--sample", action="store_true", help="only Maud + Raf, [APPROVAL]")
     a = ap.parse_args(argv)
-    from automations.recruiting_report.fill import open_by_key
+    from automations.commission_sheet.owner_pct import open_by_key
     m = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{2})\b", open_by_key(a.sheet).title)
     sunday = dt.date(2000 + int(m.group(3)), int(m.group(1)), int(m.group(2)))
     send_week(a.owner, a.sheet, sunday, sample=a.sample)
