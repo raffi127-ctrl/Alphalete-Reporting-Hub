@@ -154,6 +154,14 @@ def attribute(event, invites: Iterable[Invite]) -> str:
     alternative -- assuming it predates a drug invite -- is the assumption
     that files a drug screen as a background check.
     """
+    # AN SSN TRACE IS ONLY EVER PART OF A BACKGROUND CHECK (2026-12-09). A drug
+    # screen has no SSN trace, so "SSN Trace Unperformable Alert" names its
+    # order by what it is -- there is nothing to doubt. Holding it with the
+    # ambiguous results meant anybody who ALSO had a drug test ordered could
+    # never show Unperformable on the OBCL (Megan: "if they get marked
+    # unperformable or review we need to have that as the status on the OBCL").
+    if "ssn trace" in (getattr(event, "subject", "") or "").lower():
+        return BGC
     key = _key(getattr(event, "first", ""), getattr(event, "last", ""))
     mine = [i for i in invites or [] if i.key == key]
     drug = [i for i in mine if i.kind == DRUG]

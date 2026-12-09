@@ -25,7 +25,8 @@ import sys
 from automations.recruiting_report import fill
 from automations.bg_check_sync import (parse, match, email_source,
                                       fail_alert, which_order,
-                                       name_gate, ov_name_sync, slack_post)
+                                       name_gate, ov_name_sync, slack_post,
+                                       portal)
 from automations.shared import name_case
 from automations.shared.workbooks import ALL_IN_ONE_RAF
 
@@ -377,7 +378,8 @@ def process_week(sh, monday, events, *, dry_run, do_post, repost, now,
                  do_slack=True, rolling_vals=None, claimed_ids=None,
                  ov_targets=None, pending_asks=None, names_from=None,
                  refresh_asks=False, far_unbacked=None, sanity_problems=None,
-                 fail_decisions=None, unsure=None):
+                 fail_decisions=None, unsure=None,
+                 portal_verdicts=None, portal_pending=None):
     """Update col K on both tabs for ONE week, and (if do_slack) post/edit its
     Slack thread. Returns a short summary dict. Empty weeks are skipped."""
     week = _fmt_week(monday)
@@ -441,6 +443,11 @@ def process_week(sh, monday, events, *, dry_run, do_post, repost, now,
     decisions, slack_people, needs_confirm, flags = [], [], [], []
     for p in sorted(roster, key=lambda x: (x.last.lower(), x.first.lower())):
         d = match.decide(p, status_matched[p.key])
+        # What Sterling has INSIDE the order, which it never emails (portal.py).
+        if portal_verdicts:
+            portal.overlay_one(d, portal_verdicts)
+        if portal_pending is not None and portal.is_pending(d.new_status or p.current):
+            portal_pending.append(p)
         decisions.append(d)
         slack_people.append((f"{p.first} {p.last}".strip(), d.new_status or p.current))
         if d.needs_adjudication:
@@ -746,6 +753,15 @@ def _run(args) -> None:
     far_unbacked: list = []
     sanity_problems: list = []
     fail_decisions: list = []   # current-week BG failures, texted ONCE post-loop
+    # Review / Unperformable inside a pending order, which Sterling never
+    # emails (Megan 2026-12-09): read what the office's box answered since the
+    # last run, and ask it again about whoever is still pending at the end.
+    try:
+        portal_verdicts = portal.collect()
+    except Exception as e:  # noqa: BLE001
+        print(f"[portal] could not collect ({type(e).__name__}: {str(e)[:120]})")
+        portal_verdicts = {}
+    portal_pending: list = []
     for monday in weeks:
         do_slack = monday in slack_weeks
         # Friday-afternoon repost applies only to the UPCOMING week's thread.
@@ -758,7 +774,14 @@ def _run(args) -> None:
                      ov_targets=ov_targets, pending_asks=pending_asks,
                      names_from=names_from, refresh_asks=args.refresh_asks,
                      far_unbacked=far_unbacked, sanity_problems=sanity_problems,
-                     fail_decisions=fail_decisions, unsure=unsure)
+                     fail_decisions=fail_decisions, unsure=unsure,
+                     portal_verdicts=portal_verdicts,
+                     portal_pending=portal_pending)
+
+    try:
+        portal.ask(portal_pending, dry_run=args.dry_run)
+    except Exception as e:  # noqa: BLE001
+        print(f"[portal] could not ask ({type(e).__name__}: {str(e)[:120]})")
 
     # ONE fail text per run for the whole current-week window (in-flight week +
     # next Monday's cohort), each person named once. Sending per week instead

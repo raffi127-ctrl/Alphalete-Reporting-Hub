@@ -15,6 +15,9 @@ KINDS
               a background-check e-invite (sterling_send.py).
   charter_bg -- each Spectrum rep's PASSED Sterling report onto their Charter
               "Background Check" row in OwnerVille (charter_uploads.bg_job).
+  bg_services -- open each still-pending background check in Sterling and
+              say which searches inside it are at Review / Unperformable
+              (sterling_status.py). Read-only.
   apex_week -- new starts into Apex for one week (apex_new_starts.eco_run).
               The job says WHICH WEEK; who is in it is read here.
   zoho_signin / social_check / social_post -- online presence: this office's
@@ -743,6 +746,17 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             from automations.charter_uploads import bg_job
             res = bg_job.run(job.get("payload") or {}, live=live,
                              office_key=office_key, log=log)
+        elif kind == "bg_services":
+            # INSIDE THE ORDER (Megan 2026-12-09: "if they get marked
+            # unperformable or review we need to have that as the status on
+            # the OBCL"). A search can sit at REVIEW inside a Pending order
+            # with no email, so the BG sync asks this box -- which holds the
+            # office's Sterling login -- to open each pending order and say
+            # which searches are flagged. Read-only: live and dry are the
+            # same walk; the Hub decides what, if anything, gets written.
+            from automations.icd_alerts import sterling_status
+            res = sterling_status.run(job.get("payload") or {},
+                                      office_key=office_key, log=log)
         elif kind == "apex_week":
             # OFF unless this office has been switched on by hand. The job
             # creates payroll records, so a machine that was never meant to run

@@ -60,6 +60,19 @@ class ADrugInviteChangesTheAnswer(unittest.TestCase):
             _row("send_drug", [("Kip", "Wilson")], at="2026-11-18 09:00:00")])
         self.assertEqual(W.attribute(_ev("Kip", "Wilson"), inv), W.UNKNOWN)
 
+    def test_an_ssn_trace_alert_is_always_the_background_check(self):
+        """A drug screen has no SSN trace. Holding this alert meant anybody
+        who also had a drug test ordered could never show Unperformable."""
+        from automations.bg_check_sync.parse import BGEvent, UNPERFORMABLE
+        inv = W.invites_from_requests([
+            _row("send_bgc", [("Kip", "Wilson")], at="2026-11-01 09:00:00"),
+            _row("send_drug", [("Kip", "Wilson")], at="2026-11-18 09:00:00")])
+        alert = BGEvent(last="Wilson", first="Kip", status=UNPERFORMABLE,
+                        date="2026-11-20", subject="SSN Trace Unperformable Alert")
+        self.assertEqual(W.attribute(alert, inv), W.BGC)
+        only_drug = W.invites_from_requests([_row("send_drug", [("Kip", "Wilson")])])
+        self.assertEqual(W.attribute(alert, only_drug), W.BGC)
+
     def test_a_drug_invite_placed_after_the_email_cannot_explain_it(self):
         """An order placed on the 25th did not produce an email on the 20th."""
         inv = W.invites_from_requests(

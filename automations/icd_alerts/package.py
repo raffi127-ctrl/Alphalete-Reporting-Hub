@@ -200,6 +200,9 @@ AGENT_FILES = [
     "automations/icd_alerts/sterling_send.py",
     "automations/icd_alerts/sterling_forward.py",
     "automations/icd_alerts/sterling_setup.py",
+    # office_jobs' bg_services job (Megan 2026-12-09): reads which searches
+    # inside a pending Sterling order are at Review / Unperformable.
+    "automations/icd_alerts/sterling_status.py",
     "automations/icd_alerts/blueink_setup.py",
     # finish_setup's Leader In Calendar step (cb6a46b put it in agent_files.txt only).
     "automations/icd_alerts/leader_in_calendar.py",
