@@ -229,6 +229,17 @@ class BoldSlotRowsTest(unittest.TestCase):
             ("Melody Wallace", "AT&T Enrollment Associate ? Fort Worth TX", "Disqualify", "", "1.2"),
             ("Kaydran Brown", "Entry Level Customer Associate - AT&T Sales", "Qualify", "3", "1.2")])
 
+    def test_nickname_in_brackets_is_the_zoom_name(self):
+        # Kash 12/8: "*Kaydran Brown (alex):*" was "Alex Brown" on the Zoom,
+        # so the crop never found the tile.
+        from automations.ad_photo_threads import collect, config
+        alts = {r[config.COL_NAME]: r["_alt"]
+                for r in collect.bold_slot_rows(self.REPLY, self.D, "1.2")}
+        self.assertEqual(alts["Kaydran Brown"], ["Alex Brown", "Alex"])
+        self.assertEqual(alts["Bryan Mills"], [])
+        self.assertEqual(collect._nickname_alts("Kaydran Brown", "alex smith"), ["Alex Smith"])
+        self.assertEqual(collect._nickname_alts("Kaydran Brown", "2nd interview"), [])
+
     def test_no_show_and_eod_have_nobody(self):
         self.assertEqual(self.rows("*9:00* No show"), [])
         self.assertEqual(self.rows("*EOD*"), [])

@@ -567,7 +567,7 @@ def slot_slack_rows(text: str, day: dt.date, ts: str = "") -> List[Dict[str, str
 #   "*8:00*\n*Bryan Mills:* customer service / Full time / 2 weeks notice.\n"
 #   "AT&amp;T Entry Level Associate ? Newark TX:white_check_mark:2:star:"
 # No "Job ad:" label, so the bold "*Name:*" is what turns the day on.
-_BOLD_NAME = re.compile(r"^\s*[•·]?\s*\*([A-Z][A-Za-z.'’ -]{1,40}?)\s*(?:\([^)]*\))?\s*:\s*\*")
+_BOLD_NAME = re.compile(r"^\s*[•·]?\s*\*([A-Z][A-Za-z.'’ -]{1,40}?)\s*(?:\(([^)]*)\))?\s*:\s*\*")
 _SLOT_TIME = re.compile(r"^\W*\d{1,2}(:\d\d)?\s*(am|pm)?\W*$", re.I)
 
 
@@ -593,14 +593,29 @@ def bold_slot_rows(text: str, day: dt.date, ts: str = "") -> List[Dict[str, str]
         title = "" if (_BOLD_NAME.match(nxt) or _SLOT_TIME.match(nxt.replace("*", ""))) else _bare_ad(nxt)
         both = (ln + " " + nxt) if title else ln
         low = both.lower()
+        name = " ".join(m.group(1).split())
         out.append({config.COL_DATE: day.strftime("%m/%d/%Y"),
-                    config.COL_NAME: " ".join(m.group(1).split()),
+                    config.COL_NAME: name,
                     config.COL_TITLE: title, config.COL_INTERVIEWER: "",
                     config.COL_QUALIFY: ("Disqualify" if (":x:" in low or "❌" in both)
                                          else "Qualify" if (":white_check_mark:" in low or "✅" in both)
                                          else ""),
-                    config.COL_STARS: _row_stars(both), "_ts": ts})
+                    config.COL_STARS: _row_stars(both), "_ts": ts,
+                    "_alt": _nickname_alts(name, m.group(2))})
     return out
+
+
+def _nickname_alts(name: str, nick: str) -> List[str]:
+    """"*Kaydran Brown (alex):*" -> ["Alex Brown", "Alex"]: the name the person
+    put on the Zoom, so the crop finds their tile (Kash 12/8)."""
+    nick = " ".join((nick or "").split())
+    if not re.fullmatch(r"[A-Za-z.'’ -]{2,30}", nick):
+        return []
+    nick = " ".join(w[:1].upper() + w[1:] for w in nick.split())
+    if len(nick.split()) > 1:
+        return [nick]
+    last = name.split()[1:] and name.split()[-1]
+    return [f"{nick} {last}", nick] if last else [nick]
 
 
 def slack_rows(cl=None, multi_only: bool = False) -> List[Dict[str, str]]:
@@ -808,7 +823,8 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
                             qualify=r.get(config.COL_QUALIFY, ""),
                             stars=r.get(config.COL_STARS, ""),
                             source=src["label"],
-                            slot_ts=r.get("_ts") or None)
+                            slot_ts=r.get("_ts") or None,
+                            alt_names=list(r.get("_alt") or []))
                   for r in tabs[src["tab"]]
                   if _parse_date(r[config.COL_DATE]) == day and r[config.COL_NAME]]
         rep.candidates += todays
