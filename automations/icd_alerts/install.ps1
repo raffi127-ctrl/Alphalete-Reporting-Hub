@@ -119,13 +119,19 @@ try {
     param([string]$Remote, [string]$Local)
     $dir = Split-Path -Parent $Local
     if ($dir) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    try {
-      Invoke-WebRequest -UseBasicParsing -Uri "$RAW/$Remote`?t=$BUST" -OutFile $Local
-      return $true
-    } catch {
-      Write-Host "  could not fetch $Remote"
-      return $false
+    # One slow file must not cost the whole install (same four tries as
+    # install.sh; Dana Iverson, 2026-12-09).
+    $FETCH_TRIES = 4
+    for ($try = 1; $try -le $FETCH_TRIES; $try++) {
+      try {
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 45 -Uri "$RAW/$Remote`?t=$BUST" -OutFile $Local
+        return $true
+      } catch {
+        Start-Sleep -Seconds 2
+      }
     }
+    Write-Host "  could not fetch $Remote"
+    return $false
   }
 
   $fail = $false

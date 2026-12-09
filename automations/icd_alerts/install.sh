@@ -71,9 +71,21 @@ echo "Fetching the program..."
 LIST="$(curl -fsSL "$RAW/automations/icd_alerts/agent_files.txt?t=$BUST")" || {
   echo "Could not reach the update server. Nothing was changed."; exit 1; }
 
+# ONE SLOW FILE MUST NOT COST THE WHOLE INSTALL (Dana Iverson, 2026-12-09:
+# four of ~180 downloads timed out on her office wifi and the run ended with
+# "Nothing was changed"). Each file gets four tries before it counts as missing.
+# --max-time: a stalled download gives up in 45s instead of hanging the window.
+FETCH_TRIES=4
 fetch() {
   mkdir -p "$(dirname "$2")"
-  curl -fsSL "$RAW/$1?t=$BUST" -o "$2" || { echo "  could not fetch $1"; return 1; }
+  try=1
+  while [ "$try" -le "$FETCH_TRIES" ]; do
+    curl -fsSL --connect-timeout 15 --max-time 45 "$RAW/$1?t=$BUST" -o "$2" 2>/dev/null && return 0
+    try=$((try + 1))
+    sleep 2
+  done
+  echo "  could not fetch $1"
+  return 1
 }
 
 fail=0

@@ -326,5 +326,25 @@ class TheSetupPageCanHandOutAnUpdate(unittest.TestCase):
                         "how it ends up pasted into iMessage again")
 
 
+class OneSlowFileDoesNotCostTheInstall(unittest.TestCase):
+    """Dana Iverson, 2026-12-09: four of ~180 downloads timed out on her office
+    wifi and the installer stopped with "Nothing was changed". Both installers
+    try each file more than once before they call it missing."""
+
+    def test_both_installers_retry_a_file(self):
+        self.assertIn("FETCH_TRIES=4", SH)
+        self.assertIn('while [ "$try" -le "$FETCH_TRIES" ]', SH)
+        self.assertIn("$FETCH_TRIES = 4", PS)
+        self.assertIn("$try -le $FETCH_TRIES", PS)
+
+    def test_a_stalled_download_gives_up_instead_of_hanging(self):
+        self.assertIn("--max-time 45", SH)
+        self.assertIn("-TimeoutSec 45", PS)
+
+    def test_a_file_is_reported_missing_once_not_per_try(self):
+        for text, name in ((SH, "install.sh"), (PS, "install.ps1")):
+            self.assertEqual(text.count("could not fetch"), 1, name)
+
+
 if __name__ == "__main__":
     unittest.main()
