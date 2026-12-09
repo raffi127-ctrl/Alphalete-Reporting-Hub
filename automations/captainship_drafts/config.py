@@ -167,9 +167,13 @@ _INTRO = {
         # Raf 2026-12-08 (Slack, "NDS captainship report"): activation rate en
         # el mail. La fuente NDS (log de nds_activation_rate) trae 10-19 /
         # 20-29 / 30-60, no 0-30. Un box por ventana, una fila por dueño.
-        "10-19 Day Activation Rate ▶️",
-        "20-29 Day Activation Rate ▶️",
-        "30-60 Day Activation Rate 🚀",
+        # Colten 12/8 pidió dos ventanas; Eve 2026-12-09: al mail van solo
+        # 20-29 y 30-60. 10-19 se sigue llenando en la tab/log, no se manda.
+        # Nombre = la ventana REAL de Tableau, nunca "0-30"/"60 days" (Eve
+        # 2026-12-09: si un número no les cierra, no puede parecer que
+        # renombramos el dato). test_nds_activation_labels lo fija.
+        "Activation Rate, 20-29 Days (New/Port) ▶️",
+        "Activation Rate, 30-60 Days (New/Port) 🚀",
         # Los dos bloques de knocks entran a NDS el 2026-09-15 (Eve: "megan
         # dice que creo el knocks report (daily y weekly) para las capitanias
         # de NDS ... podemos agregarlas a sus daily captainship emails?"). Mismo
@@ -252,7 +256,7 @@ SECTION_KINDS = {
     # (NDS sales are not in the PSS crosstab). B2B joined 2026-09-28, weekly
     # only (see "b2b" above).
     "nds":    ["product_summary", "teamstats_tableau", "churn_ni",
-               "box:nds-act-10-19", "box:nds-act-20-29", "box:nds-act-30-60",
+               "box:nds-act-20-29", "box:nds-act-30-60",
                "daily_knocks", "knock_dispo"],
 }
 
@@ -414,16 +418,21 @@ def _fiber_boxes(slug: str) -> List[BoxSource]:
 
 
 def _nds_boxes(captain: str) -> List[BoxSource]:
-    """The three NDS activation boxes (10-19 / 20-29 / 30-60), one row per
+    """The NDS activation boxes that go in the mail (20-29 / 30-60), one row per
     owner, built from 'NDS Activation Log' (nds_activation_rate.email_box).
     `captain` = the short name the log uses ('Khalil')."""
     from automations.nds_activation_rate import email_box as _nx
 
     find = _nx.finder(captain)
     return [BoxSource(_nx.open_log_ws, find, win,
-                      f"{win} DAY ACTIVATION RATE (NEW/PORT)",
+                      f"ACTIVATION RATE, {win} DAYS (NEW/PORT)",
                       f"nds-act-{win}", "nds-activation")
-            for win in ("10-19", "20-29", "30-60")]
+            for win in EMAIL_NDS_WINDOWS]
+
+
+# Eve 2026-12-09 (Colten wanted two windows): 10-19 stays on the tab and in
+# the log (nds_activation_rate fills all three), the mail carries these two.
+EMAIL_NDS_WINDOWS = ("20-29", "30-60")
 
 
 # Rafael's reports do NOT share the fiber captains' workbooks — his whole report
