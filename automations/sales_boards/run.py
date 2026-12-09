@@ -80,6 +80,9 @@ TEMP_TAB = "_sb_render_tmp"          # ephemeral copy we create + delete
 # metrics thread you can stop") — its board only ever went into that thread,
 # which b2b_metrics no longer opens (offices.HELD_FROM_ALL).
 PROGRAMS = [p for p in R.PROGRAMS if p not in ("JE", "Base", "B2B")]
+# Verizon goes AFTER Lucy's 6am weather post (Carlos 2026-10-22). Before this,
+# a pass that has only Verizon left has nothing to do yet.
+VERIZON_NOT_BEFORE = dt.time(6, 10)
 # The boards the Zero Streak images read (zeros.render_zeros stacks one block
 # per tab). Verizon joined PROGRAMS on 2026-10-08 for its OWN thread; the
 # Zero Streak callout stays what the A-Players B2B thread has always carried
@@ -563,7 +566,7 @@ def post_thread(imgs: dict, zeros: dict, day, yday, dry_run: bool,
                     # Verizon posts AFTER Lucy's 6am weather report (Carlos
                     # 2026-10-22) — before 6:10 this pass holds it and a
                     # later floor pass posts it.
-                    if dt.datetime.now().time() < dt.time(6, 10):
+                    if dt.datetime.now().time() < VERIZON_NOT_BEFORE:
                         ts_cache[kind] = None
                     else:
                         ts_cache[kind] = open_verizon_metrics_thread(
@@ -898,6 +901,18 @@ def main(argv=None) -> int:
         programs = [p for p in programs if board_on(p)]
         if not programs:
             return 0
+
+    # 2026-12-09: with B2B and BOX off, Verizon is the only board left, and it
+    # waits for 6:10 on purpose. The 5:10/5:35/6:00 passes used to run anyway,
+    # hold it, and close the Hub card as "partial" — which opened a "ran
+    # partial on Lucy 2" ticket in #claudecorrections every single morning
+    # while the 6:25 pass posted fine. An expected wait is not a failure: leave
+    # quietly, before the Hub pill opens, and let the 6:25 pass do the post.
+    if (args.post and not args.dm and programs == ["Verizon"]
+            and dt.datetime.now().time() < VERIZON_NOT_BEFORE):
+        print(f"too early for Verizon (posts after "
+              f"{VERIZON_NOT_BEFORE:%H:%M}) — nothing to do this pass")
+        return 0
 
     sh = open_by_key(SHEET_ID)
     # One tab per program (vantura_boards): B2B off "NDS Sales Board", BOX
