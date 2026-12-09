@@ -1140,9 +1140,12 @@ SCORECARD_TAB = "Ad Scorecard"
 # the 4 AM run), one per tick, each once (state remembers it).
 # {office key: first day to reload, "YYYY-MM-DD"}.
 SCHEDULED_REDOS = {
-    "george": "2026-10-26",      # his 1st rounds moved to C0CBZ93BHE0 10/27
+    # george:2026-10-26 ran 12/8 and left 11/30 on out (1 of 14 people 12/8):
+    # again from 11/30 (a new date is a new tag, so it runs once more).
+    "george": "2026-11-30",      # his 1st rounds moved to C0CBZ93BHE0 10/27
     "rafael_f3": "2026-10-26",   # Aldana's 3rd funnel room C0CBEDBFXM2 from 10/26
     "kash": "2026-12-07",        # 12/8 Violeta's "*Name:*" + bare-ad thread read 0 people
+    "jacob": "2026-12-01",       # "FIRST ROUND THREAD" read 0 people 12/1-12/7; the 12/8 rerun never landed
 }
 REDO_NIGHT = ((22, 0), (2, 0))   # 10 PM - 2 AM CT: a redo only STARTS in here
 

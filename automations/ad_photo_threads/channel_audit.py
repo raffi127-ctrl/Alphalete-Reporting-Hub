@@ -299,7 +299,11 @@ def if_due(now: dt.datetime) -> bool:
         return False
     from automations.shared import incident_thread
     if not incident_thread.is_lucy():
+        # Eve 12/9: the 8:00 DM never came and the log said nothing -- say why.
+        print(f"[channel audit] {day}: not sent -- this token isn't Lucy "
+              f"({incident_thread.whoami() or 'auth_test failed'})")
         return False
+    print(f"[channel audit] {day}: running")
     got = run(day)
     send(got["text"])
     _mark_done(day)
