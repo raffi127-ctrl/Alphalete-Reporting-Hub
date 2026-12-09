@@ -862,6 +862,20 @@ def tier_name_for(rate: float, bands=None) -> str:
     return "$%s" % format(rate, ",.0f")
 
 
+def picture_status(status: str, act: Optional[dt.date], dd: Optional[dt.date]) -> str:
+    """The status a placed line shows. A live line the deposit has paid
+    (cl.DD Date) is paid -- "Active", under its DD week -- whatever Tableau's
+    status / posted columns still say (Carlos 12/9: "we got our direct
+    deposit and we're getting paid already on a lot of [sales] that are
+    saying active/not posted"); SaraPlus Active that Tableau has neither
+    posted nor paid = "Active (not posted)", Pending."""
+    if dd is not None and status not in PAID_STATUSES and status not in DEAD_STATUSES:
+        return "Active"
+    if status == "Active" and act is None and dd is None:
+        return NOT_POSTED                 # SaraPlus says active, Tableau has not posted it: Pending
+    return status
+
+
 def line_facts(cols, r, I: dict, rates: dict, tab=None, sara=None, tier_by_line=None) -> dict:
     """One export row -> {status, act, revenue, rec, next_up, ever_active}:
     the status and activation day the picture uses (placed: Tableau's once
@@ -871,10 +885,10 @@ def line_facts(cols, r, I: dict, rates: dict, tab=None, sara=None, tier_by_line=
     g = lambda k: _c(cols, r, I[k]) if I.get(k) is not None else ""   # noqa: E731
     status, act = placed(_status(g("dtr"), g("spe")), _parse_date(g("act")) or _parse_date(g("posted")),
                          sara, g("spm"), g("tn"))
-    if status == "Active" and act is None:
-        status = NOT_POSTED               # SaraPlus says active, Tableau has not posted it: Pending
-    ever = act is not None or status == "Posted"
-    if status == "Disconnected" and act is not None:
+    dd = _parse_date(g("dd"))
+    status = picture_status(status, act, dd)
+    ever = act is not None or status == "Posted" or dd is not None
+    if status == "Disconnected" and (act is not None or dd is not None):
         disc = _parse_date(g("sdate"))
         if g("dd") or disc is None or _deposit_week(act) != _deposit_week(disc):
             status = ACT_DISC             # paid (on a deposit already, or due on the next one)
@@ -884,7 +898,7 @@ def line_facts(cols, r, I: dict, rates: dict, tab=None, sara=None, tier_by_line=
     tier = (tier_by_line or {}).get(line_key(g("spm"), g("tn")), 0.0) if revenue else 0.0
     revenue += tier
     return {"status": status, "act": act, "revenue": revenue, "rec": rec, "next_up": nu, "ever_active": ever,
-            "tier": tier, "dd": _parse_date(g("dd"))}
+            "tier": tier, "dd": dd}
 
 
 def rep_lines(cols, crew: Sequence, today: dt.date, log=print, tab=None,

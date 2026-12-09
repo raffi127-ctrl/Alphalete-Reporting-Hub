@@ -705,7 +705,7 @@ class DailySendCli(unittest.TestCase):
         self.assertEqual((rc, dm_extra, th_extra), (0, "no DMs", None))
 
 
-class ThreadPdf(unittest.TestCase):
+class ThreadPdfCompGrid(unittest.TestCase):
     def _post(self, extra=None, dry=False, grid_fails=False):
         import json, tempfile
         from pathlib import Path
@@ -751,6 +751,65 @@ class ThreadPdf(unittest.TestCase):
         out, calls = self._post(extra=("/tmp/grid.png", "grid"), dry=True)
         self.assertIsNotNone(out)
         self.assertEqual(calls, [])
+
+
+class PictureStatus(unittest.TestCase):
+    """Carlos 12/9: "we got our direct deposit and we're getting paid already on
+    a lot of [sales] that are saying active/not posted" -- a line the deposit
+    paid (cl.DD Date) never reads "Active (not posted)"."""
+    D = dt.date(2026, 12, 6)
+
+    def test_paid_by_the_deposit_is_active(self):
+        self.assertEqual(ROL.picture_status("Active", None, self.D), "Active")
+        self.assertEqual(ROL.picture_status("Pending", None, self.D), "Active")
+        self.assertEqual(ROL.picture_status("Shipped", None, self.D), "Active")
+
+    def test_not_posted_needs_no_posted_date_and_no_deposit(self):
+        self.assertEqual(ROL.picture_status("Active", None, None), ROL.NOT_POSTED)
+        self.assertEqual(ROL.picture_status("Active", self.D, None), "Active")
+
+    def test_dead_and_posted_lines_stay(self):
+        self.assertEqual(ROL.picture_status("Cancelled", None, self.D), "Cancelled")
+        self.assertEqual(ROL.picture_status("Disconnected", None, self.D), "Disconnected")
+        self.assertEqual(ROL.picture_status("Posted", None, None), "Posted")
+        self.assertEqual(ROL.picture_status("Pending", None, None), "Pending")
+
+    def test_a_paid_line_sits_in_its_deposit_week_with_its_money(self):
+        cols = Cols(HDR)
+        row = _row(**{"spe.TN": "2145550120", "DTR Status": "", "spe.Status": "Active", "DTR Active Date": "",
+                      "sp.Order Date (copy)": "12/2/2026", "sp.SPM Number": "DSI20", "cl.DD Date": "12/6/2026"})
+        f = ROL.line_facts(cols, row, ROL._cols_index(cols), RATES)
+        self.assertEqual(f["status"], "Active")
+        self.assertTrue(f["ever_active"])
+        self.assertGreater(f["revenue"], 0)
+        unpaid = ROL.line_facts(cols, _row(**{"spe.TN": "2145550121", "DTR Status": "", "spe.Status": "Active",
+                                              "DTR Active Date": "", "sp.SPM Number": "DSI21"}),
+                                ROL._cols_index(cols), RATES)
+        self.assertEqual(unpaid["status"], ROL.NOT_POSTED)
+        ln = {"Status": f["status"], "DD Week": f["dd"], "Activation Date": None, "Order Date": dt.date(2026, 12, 2)}
+        weeks, pdc = ROL.group_weeks([ln])
+        self.assertEqual(pdc, [])
+        self.assertEqual(list(weeks), [ROL.pay_week(self.D)])
+
+
+class PostedCheck(unittest.TestCase):
+    """--posted-check: the 9am export vs a fresh one, read-only."""
+
+    def test_reads_not_posted_and_what_the_fresh_export_says(self):
+        from automations.nds_metrics import posted_check as PC
+        np_row = dict(**{"spe.TN": "2145550120", "DTR Status": "", "spe.Status": "Active", "DTR Active Date": "",
+                         "sp.Order Date (copy)": "12/2/2026", "sp.SPM Number": "DSI20"})
+        cols = Cols(HDR)
+        morning = PC.facts(cols, [_row(), _row(**np_row)])
+        fresh = PC.facts(cols, [_row(), _row(**dict(np_row, **{"cl.DD Date": "12/6/2026"}))])
+        k = ROL.line_key("DSI20", "2145550120")
+        self.assertEqual(morning[k]["old"], ROL.NOT_POSTED)
+        self.assertEqual(fresh[k]["new"], "Active")
+        logs = []
+        total = PC.compare(morning, fresh, log=logs.append)
+        self.assertEqual(dict(total), {"paid now (cl.DD Date 12/06)": 1})
+        self.assertEqual(PC.rep_detail("esmeralda", morning, fresh, dt.date(2026, 12, 9), log=logs.append), 1)
+        self.assertNotIn("FELIPE", " ".join(logs))           # no customer names in the log
 
 
 class SoldUnder(unittest.TestCase):

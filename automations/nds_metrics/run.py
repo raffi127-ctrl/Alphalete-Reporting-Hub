@@ -119,7 +119,8 @@ def _parse_date(v) -> Optional[dt.date]:
     return None
 
 
-def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS) -> Path:
+def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS,
+         out: Optional[Path] = None) -> Path:
     """The NDS-SN (RES-ATT-OOF) ORDERLOG .csv with OUR 60-day window (its
     saved window pins stale — same gotcha as every one of these views).
     `days` = a longer look-back with its own daily cache (owner_churn: the
@@ -128,7 +129,8 @@ def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS) -> Path:
     from automations.shared.tableau_patchright import tableau_session
     start = today - dt.timedelta(days=days)
     tag = "" if days == LOOKBACK_DAYS else f"{days}d_"
-    out = OUT_DIR / f"nds_orderlog_{tag}{today.isoformat()}.csv"
+    fresh = out is not None              # an explicit file (posted_check): always a new download
+    out = out or OUT_DIR / f"nds_orderlog_{tag}{today.isoformat()}.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
 
     def _looks_like_csv(b: bytes) -> bool:
@@ -144,7 +146,7 @@ def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS) -> Path:
         # A real export's FIRST LINE is a comma-separated header.
         return ("<html" not in low and "<!doctype" not in low
                 and first.count(",") >= 5)
-    if out.exists() and out.stat().st_size > 500 \
+    if not fresh and out.exists() and out.stat().st_size > 500 \
             and _looks_like_csv(out.read_bytes()):
         log(f"[nds] reusing today's pull ({out.stat().st_size:,} bytes)")
         return out
@@ -2158,7 +2160,9 @@ RETIRED = {"order_log", "churn_rates", "pending_orders",
 # and then `--post` puts it in today's thread (and on the text chains when it
 # is in TEXT_SECTIONS) like any other board. `rerun nds_metrics --only
 # teams_board --post`. Take a sid out of here to make it a daily section.
-ON_REQUEST = {"teams_board", "teams_last_week"}
+# Carlos 2026-12-09 ("include this screenshot every morning in the NDS
+# metrics thread"): teams_board is a morning section now -- see TEXT_WHEN_NAMED.
+ON_REQUEST = {"teams_last_week"}
 # Sections that are not BUILT with the others: post_thread fetches them at
 # their own slot. nds_tracker (Carlos 2026-11-27) is the highlighted NDS
 # Tracker copied out of the Country Trackers thread (tracker_copy), which can
@@ -2195,8 +2199,9 @@ SECTIONS = [
     # this thread posts 7:30). Verizon's copy rides the 5:10 sales_boards run.
     ("pct_on_board", "\U0001F4CA", "NDS % On Board",
      build_pct_on_board),
-    # Carlos 2026-11-19: the same tab's "Teams — Current Week" box. ON_REQUEST:
-    # never in the morning run, posted + texted by `--only teams_board --post`.
+    # Carlos 2026-11-19: the same tab's "Teams — Current Week" box. Every
+    # morning in the thread since 2026-12-09; texted only when named
+    # (`--only teams_board --post`, TEXT_WHEN_NAMED).
     ("teams_board", "\U0001F465", "NDS Teams Board",
      build_teams_board),
     # Carlos 2026-11-23: last week's team totals, rebuilt off the rep rows'
@@ -2279,6 +2284,11 @@ def thread_header(today: dt.date) -> str:
 # sending via text"; its route is gone from TEXT_ROUTES too).
 TEXT_SECTIONS = {"customer_churn", "churn_by_rep", "revenue_board",
                  "teams_board"}
+# In the thread every morning, but TEXTED only on a run that names it with
+# --only (Carlos 2026-12-09 asked for the morning thread, not a daily text;
+# 11/19's "and as text message to the Aplayer and leaders chat" was the
+# on-request board).
+TEXT_WHEN_NAMED = {"teams_board"}
 TEXT_CAMPAIGN = "NDS METRICS"
 
 
@@ -2308,12 +2318,16 @@ def _text_section(sid, title, paths, today, log=print) -> bool:
         return False
 
 
-def text_sections(artifacts, today, state, log=print, force: bool = False) -> None:
+def text_sections(artifacts, today, state, log=print, force: bool = False,
+                  named=()) -> None:
     """Queue the text for every TEXT_SECTIONS picture built today, once per
-    day (state['texted']); --force re-texts."""
+    day (state['texted']); --force re-texts. A TEXT_WHEN_NAMED one only when
+    `named` (the run's --only list) names it."""
     titles = {s: (e, t) for s, e, t, _fn in SECTIONS}
     texted = state.setdefault("texted", [])
     for sid in sorted(TEXT_SECTIONS):
+        if sid in TEXT_WHEN_NAMED and sid not in (named or ()):
+            continue
         path = artifacts.get(sid)
         if not path or (sid in texted and not force):
             continue
@@ -2343,7 +2357,7 @@ def _post_at_slot(sid, client, today, sp: Path, state: dict, log=print,
 
 
 def post_thread(artifacts, today, log=print, force: bool = False,
-                slot=()) -> None:
+                slot=(), named=()) -> None:
     """Open (once a day) or extend today's thread. `slot` = the AT_POST_TIME
     sections this run fetches at their slot: all of them on the morning run,
     only the named ones on an --only run."""
@@ -2390,7 +2404,7 @@ def post_thread(artifacts, today, log=print, force: bool = False,
         sp.write_text(json.dumps(state))
         log(f"[nds] posted {sid}")
     # The texts ride on the same pass: right after the thread, same picture.
-    text_sections(artifacts, today, state, log=log, force=force)
+    text_sections(artifacts, today, state, log=log, force=force, named=named)
     sp.write_text(json.dumps(state))
 
 
@@ -2547,6 +2561,10 @@ def main(argv=None) -> int:
                          "(one = a DM, several = one group DM). Nothing in the thread, no rep DMs "
                          "unless --dm / --dm-reps are given too (Carlos 2026-12-09: 'send a file of "
                          "the reps order log ... to alphaletegp and carlos')")
+    ap.add_argument("--posted-check", nargs="?", const="", default=None, metavar="NAME",
+                    help="READ-ONLY: this morning's Tableau order log vs a FRESH pull (its own file) -- "
+                         "how each reads the lines the pictures call 'Active (not posted)'; NAME = one "
+                         "rep's lines too. Logs only")
     ap.add_argument("--dm-reps-dry", action="store_true",
                     help="with --rep-shot: log who would get which picture, send nothing "
                          "(covers --dm too)")
@@ -2581,6 +2599,13 @@ def main(argv=None) -> int:
             print(f"[nds] order log DMs: everything already sent today ({today}), nothing to do")
             print("=== done ===", flush=True)
             return 0
+
+    if a.posted_check is not None:
+        # Carlos 2026-12-09: "are you sure tableau isn't updating?" -- read-only.
+        from automations.nds_metrics import posted_check
+        posted_check.run(today, name=a.posted_check or None)
+        print("=== done ===", flush=True)
+        return 0
 
     if a.feed_trace is not None:
         # wins over every other switch (rerun appends to base_args, so --post
@@ -2715,7 +2740,7 @@ def main(argv=None) -> int:
     if a.dm:
         dm_previews(artifacts, a.dm)
     if a.post:
-        post_thread(artifacts, today, force=a.force, slot=slot)
+        post_thread(artifacts, today, force=a.force, slot=slot, named=only or ())
     if a.post or a.tab:
         # Every morning after the thread (Carlos 2026-10-29): the same lines the
         # order-log workbook carries, merged into the "NDS Order Log" tab on the

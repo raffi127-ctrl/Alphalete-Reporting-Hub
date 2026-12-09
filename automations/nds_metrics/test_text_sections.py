@@ -65,18 +65,32 @@ class TextSections(unittest.TestCase):
 
 
 class OnRequest(unittest.TestCase):
-    """2026-11-19: the Teams board goes out when Carlos asks, never with the
-    morning thread -- but `--only teams_board --post` posts and texts it."""
+    """2026-11-19: the Teams board went out when Carlos asked. 2026-12-09
+    ("include this screenshot every morning in the NDS metrics thread"): it is
+    a morning section now, in the thread -- texted only when named
+    (`--only teams_board --post`)."""
 
-    def test_not_in_the_morning_thread_but_postable(self):
-        self.assertIn("teams_board", R.ON_REQUEST)
+    def test_teams_board_is_in_the_morning_thread(self):
+        self.assertNotIn("teams_board", R.ON_REQUEST)
         morning = [s[0] for s in R.thread_sections()]
-        self.assertNotIn("teams_board", morning)
+        self.assertEqual(morning[morning.index("pct_on_board") + 1], "teams_board")
         postable = [s[0] for s in R.postable_sections()]
-        self.assertIn("teams_board", postable)
         self.assertEqual([s for s in postable if s not in R.ON_REQUEST], morning)
         for sid in R.HELD_FROM_THREAD | R.RETIRED:
             self.assertNotIn(sid, postable)
+
+    def test_teams_board_texts_only_when_named(self):
+        calls = []
+        with mock.patch.object(R, "_text_section", lambda *a, **k: calls.append(a[0]) or True):
+            state = {}
+            R.text_sections({"teams_board": "/x/t.png", "revenue_board": "/x/r.png"},
+                            dt.date(2026, 12, 10), state)
+            self.assertEqual(calls, ["revenue_board"])
+            self.assertNotIn("teams_board", state["texted"])
+            calls.clear()
+            R.text_sections({"teams_board": "/x/t.png"}, dt.date(2026, 12, 10), state,
+                            named={"teams_board"})
+            self.assertEqual(calls, ["teams_board"])
 
     def test_teams_last_week_is_thread_only(self):
         """2026-11-23: last week's team totals -- on request, in the thread,
@@ -86,7 +100,7 @@ class OnRequest(unittest.TestCase):
         self.assertIn("teams_last_week", [s[0] for s in R.postable_sections()])
         self.assertNotIn("teams_last_week", R.TEXT_SECTIONS)
 
-    def test_a_morning_run_never_builds_or_texts_it(self):
+    def test_a_morning_run_builds_teams_board_not_last_week(self):
         built = []
         with mock.patch.object(R, "SECTIONS", [(sid, e, t, (lambda sid: lambda *a: built.append(sid) or "/x/%s.png" % sid)(sid))
                                                for sid, e, t, _fn in R.SECTIONS]), \
@@ -94,7 +108,8 @@ class OnRequest(unittest.TestCase):
                 mock.patch.object(R, "load_crew", lambda path: ({}, [])), \
                 mock.patch.object(R, "source_for", lambda sid: None):
             self.assertEqual(R.main(["--today", "2026-11-19"]), 0)
-            self.assertNotIn("teams_board", built)
+            self.assertIn("teams_board", built)
+            self.assertNotIn("teams_last_week", built)
             self.assertNotIn("order_log", built)
             self.assertIn("pct_on_board", built)
             built.clear()
@@ -141,7 +156,7 @@ class MorningOrder(unittest.TestCase):
 
     def test_the_morning_list(self):
         self.assertEqual([s[0] for s in R.thread_sections()], [
-            "day_board", "week_board", "revenue_board", "pct_on_board",
+            "day_board", "week_board", "revenue_board", "pct_on_board", "teams_board",
             "activation_combined", "activation_by_rep", "activation_by_week",
             "activation_by_week_tableau", "customer_churn", "churn_by_rep",
             "rep_tiers", "top_reps", "nds_tracker", "team_tree", "knocks_final"])
