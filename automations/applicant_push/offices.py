@@ -647,6 +647,11 @@ ROTATION_BY_MACHINE = {
     # through all three, so one clearing of Indeed's box covers every office
     # -- Lucy 4 lost the pass within ~30 minutes every time. Lucy 4 pushes
     # nobody now; the list stays so a rollback is one edit.
+    # NOT EVEN BY HAND (Megan 2026-12-09: "nothing of pushing resumes should
+    # be on lucy 4" / "it should all be on raf's eco machine"). That morning a
+    # `lucy rerun ... --live` pushed Raf's offices from Lucy 4 while his
+    # computer could not sign in. An office listed under a "(relay)" computer
+    # below now refuses to run from any Lucy -- see relay_machine_for.
     "Lucy 4": [],
     "Megan's laptop": [],
     # NOT A LUCY. An office's own relay computer, pushing its own queue one app
@@ -665,6 +670,37 @@ RELAY_MACHINES = {"Carlos's office computer (relay)",
                   "Khalil's office computer (relay)",
                   "Colten's office computer (relay)",
                   "Raf's office computer (relay)"}
+
+
+def relay_machine_for(office_id) -> str:
+    """The office's OWN computer that pushes it ('Raf's office computer
+    (relay)'), or '' when no relay machine owns it. An office with one is
+    never pushed from a Lucy -- not on the timer, not by a hand rerun
+    (Megan 2026-12-09)."""
+    want = str(office_id or "").strip()
+    for name, offices in ROTATION_BY_MACHINE.items():
+        if "(relay)" in name and want in [str(o) for o in offices]:
+            return name
+    return ""
+
+
+def lucy_may_not_push(office_id, machine: str = None) -> str:
+    """Why THIS machine must not push `office_id`, or '' when it may. Only a
+    Lucy is refused, and only for an office with its own relay computer; the
+    office's own computer, and anything that is not a Lucy, are untouched."""
+    home = relay_machine_for(office_id)
+    if not home:
+        return ""
+    if machine is None:
+        try:
+            from automations.shared import hub_identity
+            machine = hub_identity.machine_name()
+        except Exception:  # noqa: BLE001
+            machine = ""
+    if not str(machine or "").strip().lower().startswith("lucy"):
+        return ""
+    return ("office %s is pushed from %s, never from %s. Nothing was opened."
+            % (office_id, home, str(machine).strip()))
 
 
 def rotation_for(machine: str = None) -> list:

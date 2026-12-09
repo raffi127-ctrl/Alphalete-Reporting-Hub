@@ -423,6 +423,15 @@ def main(argv=None) -> int:
                         "browser profile, day files and Slack settings — see "
                         "automations/applicant_push/offices.py.")
     args = p.parse_args(argv)
+    # ONE OFFICE, ONE MACHINE -- AND IT IS THE OFFICE'S OWN (Megan 2026-12-09:
+    # "nothing of pushing resumes should be on lucy 4" / "it should all be on
+    # raf's eco machine"). An office its own computer pushes is never pushed
+    # from a Lucy, live or dry, so a `lucy rerun` cannot open its queue or its
+    # Indeed reads there. Before anything opens a browser. No override.
+    refused = offices.lucy_may_not_push(args.office)
+    if refused:
+        print("[push] REFUSED: " + refused, flush=True)
+        return 1
     shots_dir = ""
     if getattr(args, "shots", False):
         import tempfile as _tf

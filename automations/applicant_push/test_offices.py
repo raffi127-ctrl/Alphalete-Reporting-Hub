@@ -171,13 +171,14 @@ check("every ROTATION office has a machine",
 # 2026-10-20: 11580 moved to Carlos's own computer (relay, see offices.py).
 # 2026-10-29: 23467 moved to Atef's own computer (relay).
 _LUCY2 = []   # 10/29: Khalil moved to his own computer (relay)
-_LUCY4 = ["11280", "23965", "24065"]   # back from the laptop's Lucy user 10/30
+_LUCY4 = []   # Raf's three left for his own computer 11/3; Megan 12/9: nothing on Lucy 4
 _LAPTOP = []
 check("Lucy 2 works nothing now", offices.rotation_for("Lucy 2"), _LUCY2)
 check("Atef is pushed from his own computer", offices.rotation_for("Atef's office computer (relay)"), ["23467"])
 check("Khalil is pushed from his own computer", offices.rotation_for("Khalil's office computer (relay)"), ["11901"])
 check("Carlos is pushed from his own computer", offices.rotation_for("Carlos's office computer (relay)"), ["11580"])
-check("Lucy 4 works Raf's three streams", offices.rotation_for("Lucy 4"), _LUCY4)
+check("Lucy 4 works nothing", offices.rotation_for("Lucy 4"), _LUCY4)
+check("Raf is pushed from his own computer", offices.rotation_for("Raf's office computer (relay)"), ["11280", "23965", "24065"])
 check("Megan's laptop works nothing", offices.rotation_for("Megan's laptop"), _LAPTOP)
 check("Lucy 3 is assigned nothing", offices.rotation_for("Lucy 3"), [])
 check("a marker written in lower case still resolves",
@@ -206,6 +207,31 @@ check("every rotation office is on run.py's live allowlist",
       sorted(set(offices.ROTATION) - push_run.PUSH_ALLOWED), [])
 check("the allowlist holds nothing that nobody rotates",
       sorted(push_run.PUSH_ALLOWED - set(offices.ROTATION)), [])
+
+# --- no Lucy pushes an office that has its own computer (Megan 2026-12-09) ----
+# "nothing of pushing resumes should be on lucy 4" / "it should all be on raf's
+# eco machine": a hand `lucy rerun ... --live` had pushed Raf's three from Lucy 4.
+print("an office with its own computer is never pushed from a Lucy")
+check("11280's own computer", offices.relay_machine_for("11280"),
+      "Raf's office computer (relay)")
+check("24065's own computer", offices.relay_machine_for("24065"),
+      "Raf's office computer (relay)")
+check("an office nobody owns has none", offices.relay_machine_for("99999"), "")
+for _oid in ("11280", "23965", "24065"):
+    check_ne("Lucy 4 refuses %s" % _oid,
+             offices.lucy_may_not_push(_oid, machine="Lucy 4"), "")
+check_ne("any Lucy refuses, whatever the case",
+         offices.lucy_may_not_push("11280", machine="lucy 2"), "")
+check("a machine that is not a Lucy is not refused",
+      offices.lucy_may_not_push("11280", machine="Megan's laptop"), "")
+from unittest import mock as _mock
+with _mock.patch("automations.shared.hub_identity.machine_name",
+                 return_value="Lucy 4"), \
+     _mock.patch.object(push_run, "quiet_window",
+                        side_effect=AssertionError("got past the refusal")):
+    check("the push on Lucy 4 refuses 24065 before anything opens",
+          push_run.main(["--office", "24065", "--live"]), 1)
+offices.activate("11580")
 
 # --- Raf's three streams (Carlos, 2026-09-18) -------------------------------
 # All three are HIS offices, and two of them were added on the same day, so the
