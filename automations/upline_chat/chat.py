@@ -633,21 +633,33 @@ def _members(els: List[Dict]) -> List[Dict]:
     return [d for d in els if "AvatarView-GroupParticipant" in d["id"]]
 
 
-def wrong_chat_reason(els: List[Dict], handles: List[str], new_start: str) -> str:
-    """'' when the open details panel is THIS chat: the new start's number is
-    in it, it has as many people as the chat, and no number that isn't in the
-    chat. Anything else names the mismatch -- and nothing gets clicked."""
+def wrong_chat_reason(els: List[Dict], handles: List[str], new_start,
+                      first: str = "") -> str:
+    """'' when the open details panel is THIS chat: as many people as the
+    chat, no number that isn't in the chat, and the new start in it (by
+    number -- `new_start` is one handle or the list of non-upline handles --
+    or, when Lucy 1 has them in Contacts, by first name). At most ONE member
+    may show as a name instead of a number. Anything else names the mismatch
+    -- and nothing gets clicked."""
     members = _members(els)
     want = {pair_chat.last10(h) for h in handles}
-    nums = [re.sub(r"\D", "", d["desc"])[-10:] for d in members]
-    nums = [n for n in nums if len(n) == 10]
-    if pair_chat.last10(new_start) not in nums:
+    nums, by_name = [], []
+    for d in members:
+        digits = re.sub(r"\D", "", d["desc"])
+        (nums if len(digits) >= 10 else by_name).append(digits[-10:] or d["desc"])
+    anchors = [new_start] if isinstance(new_start, str) else list(new_start)
+    anchors = {pair_chat.last10(h) for h in anchors if h}
+    named_new_start = (len(first) >= 3 and len(by_name) == 1
+                       and first.lower() in by_name[0].lower())
+    if not (anchors & set(nums)) and not named_new_start:
         return "the open chat doesn't have the new start's number in it"
     if len(members) != len(want):
         return "the open chat has %d people, this chat has %d" % (len(members), len(want))
     stray = [n for n in nums if n not in want]
     if stray:
         return "the open chat has %d number(s) this chat doesn't" % len(stray)
+    if len(by_name) > 1 or len(want - set(nums)) != len(by_name):
+        return "the open chat shows %d people by name, not number" % len(by_name)
     return ""
 
 
@@ -726,30 +738,61 @@ def _clear_stray_draft(wanted: str) -> None:
         ax.set_text(box[0]["el"], "")
 
 
-def leave_open_chat() -> str:
-    """Leave this Conversation (+ confirm). '' when the Leave button is gone
-    afterwards, else why not."""
+def _leave_btn(els: List[Dict]) -> List[Dict]:
     from automations.upline_chat import ax
-    a = ax.app(ax.messages_pid())
-    els = ax.walk(ax.front_window(a))
-    btn = ax.find(els, role="AXButton", label="leave this conversation", exact=True)
-    if not btn:
-        return "no 'Leave this Conversation' on the details panel"
-    ax.press(btn[0]["el"])
-    time.sleep(1.5)
-    pools = [ax.walk(ax.front_window(a))]
+    return ax.find(els, role="AXButton", label="leave this conversation", exact=True)
+
+
+def _said_left(els: List[Dict]) -> bool:
+    return any("left the conversation" in (d["desc"] + d["value"] + d["title"]).lower()
+               for d in els)
+
+
+def _confirm_pools(a) -> List[List[Dict]]:
+    from automations.upline_chat import ax
+    pools = []
     for m in ax.children(a):
         if ax.text_attr(m, "AXRole") in ("AXWindow", "AXSheet"):
-            pools.append(ax.walk(m, cap=300))
-    for pool in pools:
+            pools.append(ax.walk(m, cap=600))
+    return pools
+
+
+def leave_open_chat(log=print) -> str:
+    """Leave this Conversation + confirm. '' only when Lucy is out: the button
+    is gone AND no confirm box is still open (12/9: chats 'left' on one run
+    still had the button on the next). Members already matched, so a panel
+    with no Leave button = Lucy left this one before."""
+    from automations.upline_chat import ax
+    a, win = _ensure_window()
+    els = ax.walk(win)
+    btn = _leave_btn(els)
+    if not btn:
+        log("      (no Leave button: already out%s)"
+            % ("; Messages says so" if _said_left(els) else ""))
+        return ""
+    ax.press(btn[0]["el"])
+    time.sleep(1.5)
+    confirm = None
+    for pool in _confirm_pools(a):
         ok = ax.find(pool, role="AXButton", label="leave", exact=True)
         if ok:
-            ax.press(ok[0]["el"])
+            confirm = ok[0]
             break
-    time.sleep(2)
-    still = ax.find(ax.walk(ax.front_window(a)), role="AXButton",
-                    label="leave this conversation", exact=True)
-    return "pressed Leave but the button is still there" if still else ""
+    if confirm is None:
+        _escape()
+        return "pressed Leave but no confirm box came up -- still in the chat"
+    ax.press(confirm["el"])
+    for _ in range(8):
+        time.sleep(1)
+        a, win = _ensure_window()
+        els = ax.walk(win)
+        box_open = any(ax.find(p, role="AXButton", label="leave", exact=True)
+                       for p in _confirm_pools(a))
+        if not _leave_btn(els) and not box_open:
+            if _said_left(els):
+                log("      (Messages shows 'left the conversation')")
+            return ""
+    return "pressed Leave + confirm but the Leave button is still there"
 
 
 _DOWN = r"""
@@ -875,8 +918,9 @@ def _select_first_row() -> str:
     rows = [d for d in els if d["role"] == "AXStaticText"
             and d.get("depth", 0) == 7 and ", " in d["desc"]]
     # Skip a row scrolled half under the toolbar (Lucy 1 clicked y=5 once).
-    rows = [d for d in rows
-            if (ax.point(d["el"], "AXPosition") or (0, 0))[1] > wpos[1] + 60]
+    low = [d for d in rows
+           if (ax.point(d["el"], "AXPosition") or (0, 0))[1] > wpos[1] + 60]
+    rows = low or rows
     if not rows:
         return "no rows"
     pos, size = ax.point(rows[0]["el"], "AXPosition"), ax.point(rows[0]["el"], "AXSize")
@@ -913,7 +957,8 @@ def walk_probe_lines(steps: int = 40) -> List[str]:
         nums = {re.sub(r"\D", "", d["desc"])[-10:] for d in members}
         hit = ""
         for c in pend:
-            if not wrong_chat_reason(els, c["handles"], c["others"][0] if c["others"] else ""):
+            if c["others"] and not wrong_chat_reason(els, c["handles"], c["others"],
+                                                     first=c["name"].split()[0]):
                 hit = c["name"]
         lines.append("N\t%d\t%s\tmembers=%d\t%s" % (
             k, title[0]["desc"][:40] if title else "(no title)", len(members),
@@ -924,8 +969,13 @@ def walk_probe_lines(steps: int = 40) -> List[str]:
 
 
 def _signature(els: List[Dict]) -> tuple:
+    """Where Lucy is: the details panel AND the chat-list rows on screen.
+    Details alone repeat (12/9: passes 'ended' at chat 51 and 103 of ~160)."""
     title = [d["desc"] for d in els if "DetailsHeaderTitle" in d["id"]]
-    return (tuple(title), tuple(sorted(d["desc"] for d in _members(els))))
+    rows = [d["desc"] for d in els if d["role"] == "AXStaticText"
+            and d.get("depth", 0) == 7 and ", " in d["desc"]]
+    return (tuple(title), tuple(sorted(d["desc"] for d in _members(els))),
+            tuple(rows))
 
 
 _STEPS = r"""
@@ -979,18 +1029,23 @@ def _steps(n: int, back: bool = False) -> None:
 
 
 def _to_top(a, ax) -> None:
-    """Up the list until nothing changes: the first chat is selected."""
-    last = None
-    for _ in range(30):
-        sig = _signature(ax.walk(ax.front_window(a)))
-        if sig == last:
+    """Up the list until 60 more steps up change nothing (the rows on screen
+    included): the first chat is selected."""
+    for _ in range(12):
+        _, win = _ensure_window()
+        before = _signature(ax.walk(win))
+        _steps(60, back=True)
+        _, win = _ensure_window()
+        if _signature(ax.walk(win)) == before:
             return
-        last = sig
-        _steps(25, back=True)
+
+
+END_SAME = 15   # unchanged steps in a row = the end of the list (13 rows show)
 
 
 def finish_pending(only: str = "", leave: bool = True, click: bool = True,
-                   max_steps: int = 600, passes: int = 3, log=print) -> Dict[str, Dict]:
+                   max_steps: int = 900, passes: int = 3, log=print,
+                   on_done=None) -> Dict[str, Dict]:
     """Walk Messages' chat list from the TOP, and at every chat whose members
     are EXACTLY one of this week's unfinished upline chats, name it and leave
     it. click=False = rehearsal: find them, touch nothing.
@@ -1001,7 +1056,9 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
     goes to the top and moves k+1. Chats that jump around because people are
     texting get a second pass. Nothing is ever clicked without the member
     check (wrong_chat_reason).
-    Returns {board name: {renamed, left, note}} for every chat it matched."""
+    Returns {board name: {renamed, left, note, found}} for every pending
+    chat; on_done(name, result) runs after each one (so a stop mid-run keeps
+    what was done)."""
     from automations.upline_chat import ax
     pend = pending_chats()
     if only:
@@ -1022,6 +1079,7 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
     log("  start: %s" % _select_first_row())
     time.sleep(1.5)
     steps = 0
+    census = set()
     for pass_no in range(1, passes + 1):
         if not left_to_do:
             break
@@ -1034,25 +1092,34 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
             sig = _signature(els)
             same = same + 1 if sig == last else 0
             last = sig
-            if same >= 2:
-                log("  pass %d: end of the chat list at chat %d" % (pass_no, idx))
+            if same >= END_SAME:
+                log("  pass %d: end of the chat list at chat %d" % (pass_no, idx - same))
                 break
-            hit = None
+            title = sig[0][0] if sig[0] else ""
+            if title.lower().endswith("upline chat") and title not in census:
+                census.add(title)
+                log("  seen: %-26s Lucy %s" % (title[:26], "STILL IN" if _leave_btn(els)
+                                                else "out"))
+            hits = []
             for name, c in left_to_do.items():
-                new_start = c["others"][0] if c["others"] else ""
-                if not new_start:
+                if not c["others"]:
                     continue
-                why = wrong_chat_reason(els, c["handles"], new_start)
+                why = wrong_chat_reason(els, c["handles"], c["others"],
+                                        first=name.split()[0])
                 if not why:
-                    hit = (name, c)
-                    break
-                if "new start's number" not in why:
+                    hits.append((name, c))
+                elif "new start's number" not in why:
                     log("  near miss at chat %d for %s: %s" % (idx, name, why))
-            if not hit:
+            if len(hits) > 1:
+                log("  chat %d matches %d people (%s) -- touched none"
+                    % (idx, len(hits), ", ".join(n for n, _ in hits)))
+                hits = []
+            if not hits:
                 _steps(1)
                 idx += 1
                 continue
-            name, c = hit
+            same = 0
+            name, c = hits[0]
             res = {"renamed": chat_name(c["chat_id"]) == c["chat_name"],
                    "left": False, "note": ""}
             if not click:
@@ -1064,7 +1131,7 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
                         res["renamed"] = not why
                         res["note"] = why
                     if res["renamed"] and leave:
-                        why = leave_open_chat()
+                        why = leave_open_chat(log=log)
                         res["left"] = not why
                         res["note"] = why
                 except NoAccessibility:
@@ -1076,8 +1143,11 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
             log("  %-28s %s%s%s" % (name[:28], "named" if res["renamed"] else "NOT named",
                                     ", left" if res["left"] else "",
                                     (" -- " + res["note"]) if res["note"] else ""))
+            res["found"] = True
             done[name] = res
             del left_to_do[name]
+            if on_done:
+                on_done(name, res)
             if click:
                 a, _ = _ensure_window()
                 _details_open()
@@ -1088,4 +1158,6 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
             idx += 1
     for name in left_to_do:
         log("  %-28s not found in the chat list" % name[:28])
+        done[name] = {"renamed": False, "left": False, "found": False,
+                      "note": "not found in Lucy's chat list"}
     return done

@@ -146,17 +146,15 @@ def main(argv: List[str] = None) -> int:
             return 2
         from automations.upline_chat import chat as CH
         try:
-            res = CH.finish_pending(only=a.only, leave=not a.no_leave, click=live)
+            res = CH.finish_pending(only=a.only, leave=not a.no_leave, click=live,
+                                    on_done=_record_finish if live else None)
         except CH.NoAccessibility as exc:
-            print("BLOCKED:", exc)
+            print("BLOCKED:", exc)     # chats done before this are saved
             return 1
-        if live and res:
-            state = _load_state()
-            week = sorted(state)[-1]
+        if live:
             for name, r in res.items():
-                state[week][name].update(named=r["renamed"], left=r["left"],
-                                         note=r["note"])
-            _save_state(state)
+                if not r.get("found"):
+                    _record_finish(name, r)
         bad = [n for n, r in res.items() if not r["renamed"]
                or (not a.no_leave and not r["left"])]
         print("\nNamed %d · left %d · not finished %d" % (
@@ -264,22 +262,20 @@ def main(argv: List[str] = None) -> int:
         print("\nNaming + leaving the chats:")
         time.sleep(PACE_S)   # let the last group land in the list
         try:
-            fin = CH.finish_pending(leave=not a.no_leave, click=True)
+            fin = CH.finish_pending(leave=not a.no_leave, click=True,
+                                    on_done=_record_finish)
         except CH.NoAccessibility as exc:
             ui_blocked, fin = str(exc), {}
         except Exception as exc:  # noqa: BLE001 -- chats are made; say so
             print("  naming pass stopped: %s" % str(exc)[:200])
             fin = {}
-        state = _load_state()
         for name, r in fin.items():
-            if name in state.get(week_key, {}):
-                state[week_key][name].update(named=r["renamed"], left=r["left"],
-                                             note=r["note"])
-        _save_state(state)
+            if not r.get("found"):
+                _record_finish(name, r)
         for c in results["made"]:
             r = fin.get(c.name)
             if not r:
-                results["hand"].append((c, "not found in Lucy's chat list"))
+                results["hand"].append((c, "not looked for (the naming pass stopped)"))
             elif not r["renamed"] or (not a.no_leave and not r["left"]):
                 results["hand"].append((c, r["note"]))
 
@@ -303,6 +299,20 @@ def main(argv: List[str] = None) -> int:
         if results["failed"]:
             return 1
     return 0
+
+
+def _record_finish(name: str, r: dict) -> None:
+    """Write one finish result into this week's state, right away. A miss
+    (found=False) only adds the note: it never un-names a chat."""
+    state = _load_state()
+    week = sorted(state)[-1]
+    if name not in state.get(week, {}):
+        return
+    if r.get("found", True):
+        state[week][name].update(named=r["renamed"], left=r["left"], note=r["note"])
+    else:
+        state[week][name]["note"] = r["note"]
+    _save_state(state)
 
 
 def _make_one(c: P.Chat, existing, leave: bool, ui_ok: bool = True) -> Dict:

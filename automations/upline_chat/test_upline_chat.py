@@ -185,6 +185,21 @@ class RightChatGuard(unittest.TestCase):
                          "(214) 555-0009"])
         self.assertTrue(CH.wrong_chat_reason(els, self.HANDLES, "+14695550000"))
 
+    def test_new_start_shown_by_contact_name(self):
+        # Jacqueline 12/9: in Lucy 1's Contacts, so the panel shows her NAME.
+        from automations.upline_chat import chat as CH
+        els = self._els(["Jacqueline Alvizo", "(214) 555-0001", "(214) 555-0002"])
+        self.assertEqual(CH.wrong_chat_reason(els, self.HANDLES, ["+14695550000"],
+                                              first="Jacqueline"), "")
+        self.assertTrue(CH.wrong_chat_reason(els, self.HANDLES, ["+14695550000"],
+                                             first="Macie"))
+
+    def test_two_names_never_match(self):
+        from automations.upline_chat import chat as CH
+        els = self._els(["Jacqueline Alvizo", "Someone Else", "(214) 555-0001"])
+        self.assertTrue(CH.wrong_chat_reason(els, self.HANDLES, ["+14695550000"],
+                                             first="Jacqueline"))
+
     def test_stray_number_same_count(self):
         from automations.upline_chat import chat as CH
         els = self._els(["(469) 555-0000", "(214) 555-0001", "(214) 555-0009"])
@@ -212,14 +227,28 @@ class TuesdayRunNamesAfterMaking(unittest.TestCase):
              mock.patch.object(CH, "open_group") as og, \
              mock.patch.object(CH, "wait_for_chat", return_value={"id": "x"}), \
              mock.patch.object(CH, "name_and_leave") as old_way, \
-             mock.patch.object(CH, "finish_pending", return_value={
-                 "Macie Smith": {"renamed": True, "left": True, "note": ""}}) as fin:
+             mock.patch.object(CH, "finish_pending", side_effect=lambda **kw: (
+                 kw["on_done"]("Macie Smith", {"renamed": True, "left": True,
+                                               "note": "", "found": True}),
+                 {"Macie Smith": {"renamed": True, "left": True, "note": "",
+                                  "found": True}})[1]) as fin:
             self.assertEqual(R.main(["--live"]), 0)
             state = json.loads((Path(d) / "s.json").read_text())
         og.assert_called_once()
         fin.assert_called_once()
         old_way.assert_not_called()
         self.assertTrue(state["2026-12-07"]["Macie Smith"]["named"])
+
+    def test_a_miss_never_unnames(self):
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(C, "STATE_PATH", Path(d) / "s.json"):
+            (Path(d) / "s.json").write_text(json.dumps(
+                {"2026-12-07": {"A": {"named": True, "left": False}}}))
+            R._record_finish("A", {"renamed": False, "left": False, "found": False,
+                                   "note": "not found"})
+            st = json.loads((Path(d) / "s.json").read_text())["2026-12-07"]["A"]
+        self.assertTrue(st["named"])
+        self.assertEqual(st["note"], "not found")
 
 
 class Uplines(unittest.TestCase):
