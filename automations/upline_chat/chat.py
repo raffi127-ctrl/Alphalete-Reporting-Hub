@@ -210,8 +210,13 @@ on run argv
   delay 0.4
   tell application "System Events" to tell process "Messages"
     set out to ""
-    repeat with m in (name of menu items of menu (item 1 of argv) of menu bar 1)
-      set out to out & (m as text) & linefeed
+    set ms to menu items of menu (item 1 of argv) of menu bar 1
+    repeat with k from 1 to (count of ms)
+      try
+        set nm to name of (item k of ms)
+        -- separators have no name (missing value): skip them
+        if nm is not missing value then set out to out & nm & linefeed
+      end try
     end repeat
     return out
   end tell
@@ -447,13 +452,20 @@ def probe(tag: str = "probe") -> Path:
     # 4 minutes, not 45s: the probe is what a PERSON stands at Lucy 1 for, to
     # click the one-time permission box -- 45s closed on Megan 2026-12-09
     # before she could reach it.
-    items = _run(_MENU_ITEMS, ["Conversation"], timeout=240)
-    lines += ["MENU\t" + x for x in items.splitlines() if x.strip()]
+    try:
+        items = _run(_MENU_ITEMS, ["Conversation"], timeout=240)
+        lines += ["MENU\t" + x for x in items.splitlines() if x.strip()]
+    except NoAccessibility:
+        raise
+    except UIError as exc:
+        lines.append("MENU\tERR\t%s" % str(exc)[:200])
     try:
         _menu("Conversation", "Show Details")
         time.sleep(2)
         lines += ["A\t{w}\t{i}\t{role}\t{name}\t{desc}\t{value}".format(**e)
                   for e in dump()]
+    except NoAccessibility:
+        raise
     except UIError as exc:
         lines.append("A\tERR\t%s" % str(exc)[:200])
     _escape()
@@ -474,6 +486,8 @@ def probe(tag: str = "probe") -> Path:
                       for e in dump()]
         else:
             lines.append("B\tERR\tno conversation-name button next to Contact photo")
+    except NoAccessibility:
+        raise
     except UIError as exc:
         lines.append("B\tERR\t%s" % str(exc)[:200])
     _escape()
