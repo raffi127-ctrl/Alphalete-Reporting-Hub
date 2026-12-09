@@ -53,7 +53,9 @@ NOT_AUDITED = {"Joshua Ghorbani", "Tre Mitchell", "Mercy Ohiokhai"}
 # Offices whose Zoom is set up before they start interviewing: not 'quiet'
 # before this day, and the 2-weekday window counts from it. Camila 10/29:
 # Hasan launches 11/3, ZOOM 11 records nothing until then.
-LAUNCHES = {"Hasan Salame": dt.date(2026, 11, 3)}
+# Camila 12/9: Oren launches 12/15, ZOOM 15 records nothing until then.
+LAUNCHES = {"Hasan Salame": dt.date(2026, 11, 3),
+            "Oren Shezab": dt.date(2026, 12, 15)}
 
 
 def launch(z: Dict[str, str]) -> Optional[dt.date]:
