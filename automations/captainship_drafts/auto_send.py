@@ -104,9 +104,9 @@ TABLEAU_DEADLINE_REBUILD = ("Tableau still behind at 12:00 — rebuilt with the 
 # el control de arriba no lo vio (solo mira la FECHA del extract): Colten,
 # Jairo, Khalil y Pat salieron con el lunes incompleto. Ahora se mira la sección
 # del capitán en el ORG Sales Board: si ayer está por debajo de la mitad del
-# mismo día de la semana pasada (board_emails.auto_send.short_sections), ESPERA
-# callado antes de las 12:00 CT y desde ahí queda FRENADO (con @ y ✅) — nunca
-# sale solo. Cuando la sección se completa, se re-arma una vez y sigue normal.
+# mismo día de la semana pasada (board_emails.auto_send.short_sections), queda
+# FRENADO y avisa EN EL MOMENTO (con @ y ✅); a las 12:00 CT, si sigue igual,
+# avisa otra vez. Nunca sale solo. Cuando la sección se completa, se re-arma una vez y sigue normal.
 FLAVOR_SECTION = {
     "rafael": "ATT Fiber Team",
     "fiber": "ATT Fiber Team",
@@ -724,8 +724,15 @@ def judge(today: dt.date, keys: Sequence[str], *, state: dict,
         # --- números completos (Eve 2026-12-08) ----------------------------
         half = _short_for(cap.flavor if cap else "", shortfalls)
         if half:
-            msg = f"Numbers incomplete on the board: {half[0]}"
-            (v.blocked if deadline else v.waiting).append(msg)
+            # Avisa EN EL MOMENTO (Eve 2026-12-08: "me tiene que avisar en el
+            # momento, no a las 12 CT"); a las 12:00 CT, si sigue a medias, un
+            # segundo aviso. El texto no lleva los números a propósito: el aviso
+            # se marca por su texto, y un board que pasa de 8 a 15 no tiene que
+            # volver a avisar — solo el corte de las 12.
+            sec = FLAVOR_SECTION.get(cap.flavor if cap else "", "")
+            when = " — still incomplete at 12:00 CT" if deadline else ""
+            v.blocked.append(f"Tableau numbers incomplete: {sec} on the board "
+                             f"is under half of the same day last week{when}")
             short_held.add(key)
         elif key in short_held:
             # Se completó DESPUÉS de armar: el draft tiene el dato a medias.

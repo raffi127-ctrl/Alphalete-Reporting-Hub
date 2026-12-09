@@ -770,21 +770,32 @@ class TestIncompleteNumbers(Base):
                            visual=_clean_visual, tableau=_no_tableau,
                            short=lambda _t: short, verbose=False)
 
-    def test_waits_quietly_before_noon_only_that_flavor(self):
+    def test_tells_right_away_only_that_flavor(self):
         _write_eml(self.tmp, self.fiber)
         _write_eml(self.tmp, self.b2b)
         out = self._judge({}, self.HALF, 9)
         v = out[self.fiber]
         self.assertFalse(v.send)
-        self.assertEqual((v.blocked, v.fixable), ([], []))
-        self.assertIn("Numbers incomplete", v.waiting[0])
+        self.assertEqual(v.waiting, [])
+        self.assertIn("numbers incomplete", v.blocked[0])
+        self.assertNotIn("12:00", v.blocked[0])
         self.assertTrue(out[self.b2b].send)
 
-    def test_held_not_sent_after_noon(self):
+    def test_noon_is_a_second_notice_not_a_send(self):
         _write_eml(self.tmp, self.fiber)
+        morning = self._judge({}, self.HALF, 9)[self.fiber].blocked[0]
         v = self._judge({}, self.HALF, 13)[self.fiber]
         self.assertFalse(v.send)
-        self.assertIn("Numbers incomplete", v.blocked[0])
+        self.assertIn("12:00 CT", v.blocked[0])
+        self.assertNotEqual(v.blocked[0], morning)   # new text = new notice
+
+    def test_numbers_moving_does_not_notify_again(self):
+        _write_eml(self.tmp, self.fiber)
+        a = self._judge({}, self.HALF, 9)[self.fiber].blocked
+        more = ["ATT Fiber Team looks half-loaded: 90 on Monday vs 220 the "
+                "Monday before"]
+        b = self._judge({}, more, 10)[self.fiber].blocked
+        self.assertEqual(a, b)
 
     def test_complete_later_rebuilds_once_then_sends(self):
         _write_eml(self.tmp, self.fiber)
