@@ -743,6 +743,58 @@
    "verify": null,
    "_note": "Maud 2026-12-07: same as Carlos's 'Override by ICD updated' (carlos_security_ledger + carlos_pnl_snapshots) for Raf. Tableau MY OVERRIDE SUMMARY -> tab 'Override by ICD (Tableau)' on Monthly PNL - Raf's Accounts (1M2Vy2...); when the newest week changes, a picture of the I1 grid goes to a group DM of Raf + Maud from Lucy. MUST run on a rhidalgo box (Lucy 1/3/4) - the module refuses elsewhere. State: ~/.config/recruiting-report/raf_override_by_icd/state.json."
  },
+  "promo_watch": {
+   "on_scheduler": true,
+   "machine": "Lucy 4",
+   "display_name": "Promo Watch - churn (NI + wireless) + cancel rate DM (Trang's team)",
+   "source_type": "tableau",
+   "data_sources": [],
+   "command": [
+    "automations.promo_watch.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "not_before": "08:00"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 30,
+   "_note": "Raf 2026-12-09 (thread 'Trangs Reps'): Trang wants to promote someone out; Raf wants a daily churn + cancel rate on just that team, DM'd to him and Trang. One picture per watch (automations/promo_watch/watches.py: reps + recipients) to a group DM of Trang U07JM5V0L1H + Raf U045Z8N0ZQC from Lucy. Sources: Tableau CHURN INTAllTeams (New Internet) + WirelessAllTeams (Wireless, Megan 12/9) + CancelRatesRunningSumRaf AllExpanded, sliced to owner TRANG CANAVAN - the same views Trang's metrics thread uses. Once a day (state ~/.config/recruiting-report/promo_watch/state.json); refuses to send unless the Slack token is Lucy's. Lucy 4 = least-loaded rhidalgo box. Preview to Megan: `lucy rerun promo_watch --preview`."
+  },
+  "promo_watch_dry": {
+   "hand_run_only": true,
+   "on_scheduler": true,
+   "machine": "Lucy 4",
+   "display_name": "Promo Watch - dry run (picture only, no DM)",
+   "source_type": "tableau",
+   "data_sources": [],
+   "command": [
+    "automations.promo_watch.run"
+   ],
+   "base_args": [
+    "--dry-run"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 30,
+   "_note": "The Hub card's Run button: pulls Tableau and draws the picture into output/promo_watch/, sends nothing."
+  },
   "sheet_format_audit": {
    "on_scheduler": true,
    "machine": "Lucy 1",

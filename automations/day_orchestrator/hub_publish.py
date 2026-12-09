@@ -44,6 +44,8 @@ _HUB_CARD = {
     "verizon_slack_tally": "icd-alerts-poster",
     "rep_knock_threads": "rep-knock-threads",
     "rep_knock_threads_dry": "rep-knock-threads",
+    "promo_watch": "promo-watch",
+    "promo_watch_dry": "promo-watch",
     "att_focus_raf": "recruiting",
     "carlos_focus": "recruiting-carlos",
     "alphalete_org_focus": "recruiting-alphalete-org",

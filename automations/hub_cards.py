@@ -1052,6 +1052,66 @@ AUTOMATED_REPORTS = [
             "message_failed": "❌ Intraday Knocks failed — see the log above.",
         },
     },
+    # Promo Watch — on the scheduler (promo_watch, Lucy 4, 8:00 AM daily).
+    # Run button = dry run (picture only). Who's watched: promo_watch/watches.py.
+    {
+        "id": "promo-watch",
+        "name": "Promo Watch – Churn & Cancel Rate DM",
+        "category": "📊 Metrics",
+        "creator": "Raf & Claude",
+        "emoji": "👀",
+        "color": "#C9A227",
+        "assignees": ["Lucy 4"],
+        "run_machine": "Lucy 4",
+        # Run button = dry run (draws the picture, sends nothing). A live send
+        # is `lucy rerun promo_watch`; it only ever sends once a day.
+        "run_rerun_id": "promo_watch_dry",
+        # The private rep list (repo is public, so names never go in code).
+        "sheet_url": ("https://docs.google.com/spreadsheets/d/"
+                      "1zFORWAUPcPiZFfSQDbGGIpLwMa-8I5mCcKUTJE1xuVU/edit"),
+        "schedule": {
+            "frequency": "daily",
+            "time": "8:00 AM",
+            "estimated_minutes": 3,
+        },
+        "description": (
+            "Every morning, a picture of **churn (New Internet + Wireless) and "
+            "cancel rate for just the "
+            "reps an owner is promoting out**, DM'd to Raf and the owner. "
+            "Today: **Trang's team** (9 reps). The names live in the private "
+            "Promo Watch Sheet (button below) — never in the code."
+        ),
+        "breakdown": (
+            "WHAT'S IN THE PICTURE\n"
+            "**•** One row per rep, plus a **Team** row on top (their counts "
+            "added up, then divided — never an average of rates).\n"
+            "**•** **Cancel rate, last 30 days** — canceled ÷ sold internet "
+            "orders.\n"
+            "**•** **New Internet churn** — disconnects ÷ activations for "
+            "0-30 / 30 / 60 / 90 days.\n"
+            "**•** **Wireless churn** — same, for wireless lines.\n"
+            "**•** Green / yellow / red are **Tableau's own colors**.\n\n"
+            "WHERE THE NUMBERS COME FROM\n"
+            "**•** Cancel: Tableau → Cancel Rates Running Sum → AllExpanded → "
+            "\"Internet Cancel Rates (Daily)\", Owner Name = Trang Canavan.\n"
+            "**•** Churn: Tableau → ATT TRACKER 2_1 - D2D → CHURN → "
+            "INTAllTeams → \"ICD Churn\", ICD Owner = Trang Canavan.\n"
+            "**•** Wireless churn: same workbook → CHURN → WirelessAllTeams → "
+            "\"ICD Churn (Wireless)\", ICD Owner = Trang Canavan.\n"
+            "**•** Same views as Trang's daily metrics thread, so the numbers "
+            "match it.\n\n"
+            "WHO GETS IT\n"
+            "**•** One group DM: **Trang + Raf**, from Lucy. Once a day.\n"
+            "**•** **Add or remove a rep:** type or delete their name in "
+            "column A of the watch's tab in the Promo Watch Sheet.\n"
+            "**•** A new watch (another owner) = a new tab + one line in "
+            "`automations/promo_watch/watches.py`."
+        ),
+        "post_run": {
+            "message_success": "✅ Promo Watch — picture made (dry run, nothing sent).",
+            "message_failed": "❌ Promo Watch failed — see the log above.",
+        },
+    },
     # Rep Knock Threads — its own LaunchAgent (com.alphalete.rep-knock-threads,
     # Lucy 3, every 10 min; posts once per clock hour). Card id slug-matches
     # report_id `rep_knock_threads` (deploy/rep_knock_threads.sh publishes it).
