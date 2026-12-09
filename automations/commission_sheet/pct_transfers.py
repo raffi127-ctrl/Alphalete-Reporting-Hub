@@ -199,7 +199,9 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
         this_week_done = week_label in weeks
         # QUIT: never applied, not even again in the week it was paid (Maud
         # 2026-12-03: Carmen / Kaylon quit — the sale stays with the DD rep)
-        if status == "QUIT" or (status in DONE and not this_week_done):
+        # CHECKED: Maud looked at it and handled it by hand (2026-12-09) — never
+        # applied, never listed on Transfers to Check again
+        if status in ("QUIT", "CHECKED") or (status in DONE and not this_week_done):
             continue
         if "test" in to_rep.lower() or "test" in frm.lower() or not cust:
             continue
