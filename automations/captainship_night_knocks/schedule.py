@@ -52,6 +52,14 @@ def fire_hour(local_date: dt.date) -> int:
 # wave that goes out at 9:20 is late; a wave that never goes out is a bug.
 GRACE_MIN = 60
 
+# How late a board that is MID-RETRY may still go out. 12/08: the Eastern wave
+# stood by for knocks_intraday, then ownerville stalled on try 1 for 13 offices
+# — and by the next tick the 60-min grace had closed, so tries 2 and 3 never
+# ran. Those offices were never recorded as failed either: no alert, nothing in
+# the 00:45 notice, nothing for --resend to find. A wave with an office still
+# owed a retry stays open this long; nothing NEW is ever scheduled this late.
+RETRY_GRACE_MIN = 150
+
 # Python weekday(): Mon=0 … Sun=6.
 WORKING_WEEKDAYS = frozenset({0, 1, 2, 3, 4, 5})
 
@@ -87,7 +95,7 @@ def _fire_instant(zone: str, local_date: dt.date) -> dt.datetime:
     ).astimezone(dt.timezone.utc)
 
 
-def _zone_is_due(zone: str, now_utc: dt.datetime):
+def _zone_is_due(zone: str, now_utc: dt.datetime, grace: int = GRACE_MIN):
     """(local_date, fire_local) if `zone` is inside its window, else None.
 
     Checks the zone's own TODAY and YESTERDAY. Yesterday matters at the edges:
@@ -102,13 +110,14 @@ def _zone_is_due(zone: str, now_utc: dt.datetime):
             continue
         fire = _fire_instant(zone, day)
         age = (now_utc - fire).total_seconds() / 60.0
-        if 0 <= age <= GRACE_MIN:
+        if 0 <= age <= grace:
             return day, fire.astimezone(tz)
     return None
 
 
 def due(now_utc: dt.datetime, rosters: Dict[str, Iterable[str]],
-        done: Optional[Set[str]] = None) -> List[Due]:
+        done: Optional[Set[str]] = None,
+        grace: int = GRACE_MIN) -> List[Due]:
     """Every (captain, wave) owed an email right now.
 
     `rosters` is {captain_key: [ICD name, …]} — the Org Sales Board roster, which
@@ -131,7 +140,7 @@ def due(now_utc: dt.datetime, rosters: Dict[str, Iterable[str]],
         # instant into a single email — see the module docstring.
         fired = {}
         for zone, members in by_zone.items():
-            hit = _zone_is_due(zone, now_utc)
+            hit = _zone_is_due(zone, now_utc, grace)
             if hit is None:
                 continue
             local_date, fire_local = hit

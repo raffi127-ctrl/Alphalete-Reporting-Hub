@@ -226,14 +226,50 @@ def rosters_for(captain_keys: Sequence[str], *, night: Optional[dt.date] = None,
     return _with_solo(out)
 
 
-def any_zone_in_window(now_utc: dt.datetime) -> bool:
+def any_zone_in_window(now_utc: dt.datetime,
+                       grace: Optional[int] = None) -> bool:
     """Could ANY wave be owed right now? Pure clock arithmetic, no Sheet.
 
     The gate in front of everything else: ~170 of a night's ~288 ticks are
     outside every zone's window, and those must cost nothing at all — no Sheets
     read, no log line, no file. See rosters_for for why that matters.
     """
-    return any(S._zone_is_due(z, now_utc) for z in Z.ZONE_LABEL)
+    g = S.GRACE_MIN if grace is None else grace
+    return any(S._zone_is_due(z, now_utc, g) for z in Z.ZONE_LABEL)
+
+
+def _retry_pending(data: dict) -> set:
+    """Office markers tried tonight, never mailed, with tries left."""
+    sent = data.get("offices") or {}
+    return {k for k, n in (data.get("board_tries") or {}).items()
+            if k not in sent and 0 < int(n or 0) < BOARD_TRIES}
+
+
+def _retry_nights(now_utc: dt.datetime) -> List[dt.date]:
+    today_ct = now_utc.astimezone(CT).date()
+    return [today_ct, today_ct - dt.timedelta(days=1)]
+
+
+def retry_owed_on_disk(now_utc: dt.datetime) -> bool:
+    """Is a board mid-retry past its wave's normal grace? Local JSON only, no
+    Sheet — it sits in the quiet-tick gate (see schedule.RETRY_GRACE_MIN)."""
+    if not any_zone_in_window(now_utc, S.RETRY_GRACE_MIN):
+        return False
+    return any(_retry_pending(ST.load(n)) for n in _retry_nights(now_utc))
+
+
+def stranded_offices(data: dict, night: dt.date,
+                     rosters: Dict[str, List[str]]) -> List[str]:
+    """Offices whose board failed a try that night and were never retried to
+    the end nor mailed — the 12/08 Eastern hole. Never recorded as a failure,
+    so failed_offices() cannot see them; the roster gives their spelling."""
+    pend = _retry_pending(data)
+    out: List[str] = []
+    for icds in rosters.values():
+        for icd in icds:
+            if ST.office_marker(icd, night) in pend and icd not in out:
+                out.append(icd)
+    return out
 
 
 def captain_display(key: str) -> str:
@@ -521,7 +557,8 @@ def tick(now_utc: dt.datetime, *, send: bool, sample: bool,
     the Lucy machines (the one-session rule). A rehearsal that touches the
     browser belongs on Lucy 3, with --tick and no --send.
     """
-    if not (plan or any_zone_in_window(now_utc)):
+    if not (plan or any_zone_in_window(now_utc)
+            or retry_owed_on_disk(now_utc)):
         return 0          # the quiet 170 ticks: nothing owed, nothing touched
 
     if plan:
@@ -572,6 +609,19 @@ def tick(now_utc: dt.datetime, *, send: bool, sample: bool,
         done |= ST.markers(ST.load(night))
 
     owed = S.due(now_utc, rosters, done=done)
+    # A wave past its grace still owes the boards that are mid-retry (and
+    # only those waves: nothing new is scheduled this late).
+    pending = set()
+    for night in nights:
+        pending |= _retry_pending(ST.load(night))
+    if pending:
+        have = {d.marker for d in owed}
+        for d in S.due(now_utc, rosters, done=done,
+                       grace=S.RETRY_GRACE_MIN):
+            if d.marker not in have and any(
+                    ST.office_marker(i, d.local_date) in pending
+                    for i in d.icds):
+                owed.append(d)
     if not owed:
         return 0
 
@@ -737,7 +787,8 @@ def resend(night: dt.date, offices: Sequence[str], *, send: bool,
     data = ST.load(night)
     rosters = rosters_for(captain_keys, night=night, logfn=logfn)
     wanted = list(offices) or (failed_offices(data, night)
-                               + wave_failed_offices(data, rosters))
+                               + wave_failed_offices(data, rosters)
+                               + stranded_offices(data, night, rosters))
     wanted = [o for o in dict.fromkeys(wanted)
               if not ST.office_sent(data, o, night)]
     if not wanted:
@@ -888,6 +939,7 @@ def notice_html(night: dt.date, data: dict, rosters: Dict[str, List[str]],
 
     wave_fails = ST.wave_failures(data)
     office_fails = ST.office_failures(data)
+    stranded = stranded_offices(data, night, rosters)
     if wave_fails:
         bits.append("<p><b>Emails that did not go out</b></p><ul>")
         for f in wave_fails:
@@ -903,7 +955,12 @@ def notice_html(night: dt.date, data: dict, rosters: Dict[str, List[str]],
                         % (captain_display(f.get("captain") or ""),
                            f.get("wave"), f.get("reason")))
         bits.append("</ul>")
-    if not fails and not sent:
+    if stranded:
+        import html as _html
+        bits.append("<p><b>Offices whose board failed and whose owner has had "
+                    "no email (retries cut short)</b>: %s</p>"
+                    % _html.escape(", ".join(stranded)))
+    if not fails and not sent and not stranded:
         bits.append("<p>Nothing raised an error — the schedule simply had "
                     "nothing to send, which means no office in the captainship "
                     "had a confirmed timezone (or the harvest never ran).</p>")
@@ -950,7 +1007,9 @@ def notice(now_utc: dt.datetime, *, send: bool, sample: bool,
     # Problems already mailed the moment their wave finished (alert_now) are
     # not news at 00:45; only what nobody has been told about yet is.
     unalerted = [f for f in fails if not f.get("alerted")]
-    if sent and not unalerted and len(ST.sent_captains(data)) >= expected:
+    stranded = stranded_offices(data, night, rosters)
+    if (sent and not unalerted and not stranded
+            and len(ST.sent_captains(data)) >= expected):
         logfn("[night-knocks] %s: everything owed went out%s — no notice"
               % (night, " (problems already alerted)" if fails else ""))
         return 0

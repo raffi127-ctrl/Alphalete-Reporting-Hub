@@ -236,6 +236,50 @@ class OfficeFailuresReachTheNotice(unittest.TestCase):
         self.assertIn("Coel Reif", html)
 
 
+class RetriesOutliveTheGrace(unittest.TestCase):
+    """12/08: 13 Eastern offices failed try 1/3, the 60-min grace closed before
+    the next tick, and nobody heard: no retry, no alert, no notice line."""
+
+    NIGHT = dt.date(1999, 1, 5)
+
+    def _data(self):
+        data = ST.load(self.NIGHT)
+        data["board_tries"] = {ST.office_marker("Sam Park", self.NIGHT): 1,
+                               ST.office_marker("Coel Reif", self.NIGHT): 3}
+        return data
+
+    def test_a_board_mid_retry_is_stranded_one_out_of_tries_is_not(self):
+        from automations.captainship_night_knocks import run as R
+        rosters = {"chan": ["Sam Park", "Coel Reif", "Carissa Ng"]}
+        self.assertEqual(R.stranded_offices(self._data(), self.NIGHT, rosters),
+                         ["Sam Park"])
+
+    def test_a_mailed_office_is_not_stranded(self):
+        from automations.captainship_night_knocks import run as R
+        data = ST.record_office_sent(self._data(), "Sam Park", self.NIGHT,
+                                     "<m>", "chan", ["x@y"])
+        self.assertEqual(R.stranded_offices(data, self.NIGHT,
+                                            {"chan": ["Sam Park"]}), [])
+
+    def test_notice_names_the_stranded_office(self):
+        from automations.captainship_night_knocks import run as R
+        html = R.notice_html(self.NIGHT, self._data(), {"chan": ["Sam Park"]},
+                             sample=False)
+        self.assertIn("Sam Park", html)
+        self.assertIn("retries cut short", html)
+
+    def test_eastern_wave_still_due_for_retries_after_the_grace(self):
+        from automations.captainship_night_knocks import schedule as S
+        # Tue 12/8 9:15 PM Central = 10:15 PM Eastern: 75 min past the wave.
+        now = dt.datetime(2026, 12, 8, 21, 15,
+                          tzinfo=CT).astimezone(dt.timezone.utc)
+        rosters = {"sahil": ["Sahil Multani"]}
+        self.assertEqual([d.label for d in S.due(now, rosters)
+                          if d.label == "Eastern"], [])
+        self.assertEqual([d.label for d in S.due(
+            now, rosters, grace=S.RETRY_GRACE_MIN)], ["Eastern"])
+
+
 class ImmediateAlert(unittest.TestCase):
     """Eve 2026-09-14: a wave's problem is mailed when the wave finishes, not
     at 00:45 — and the 00:45 notice does not repeat it."""
