@@ -81,6 +81,21 @@ class PullTest(unittest.TestCase):
         self.assertEqual([(a["name"], a["org"]) for a in p["insert"]],
                          [("New Hire", "Salik")])
 
+    def test_new_row_takes_campaign_from_new_owners_tab(self):
+        p = N.plan_pull(DD, ORG, ADOPT, {}, {"new hire": 500.0}, norm,
+                        bank={"new hire": "ATT Fiber Team"})
+        self.assertEqual(p["insert"][0]["campaign"], "ATT-RES-Fiber")
+        self.assertIn("campaign ATT-RES-Fiber (from 'New Owners')",
+                      N.pull_lines(p)[0])
+
+    def test_unknown_or_missing_campaign_stays_blank_and_says_why(self):
+        odd = N.plan_pull(DD, ORG, ADOPT, {}, {"new hire": 500.0}, norm,
+                          bank={"new hire": "Retail NL"})
+        self.assertEqual(odd["insert"][0]["campaign"], "")
+        self.assertIn("'Retail NL'", N.pull_lines(odd)[0])
+        none = self._plan({"new hire": 500.0})
+        self.assertIn("not on 'New Owners'", N.pull_lines(none)[0])
+
     def test_inactive_on_tree_is_activated(self):
         p = self._plan({"returning": 100.0})
         self.assertEqual([a["name"] for a in p["activate"]], ["Returning"])

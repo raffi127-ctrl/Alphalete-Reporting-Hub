@@ -21,6 +21,12 @@ Two steps, both driven by the 'Org Tree' tab, which says whose org someone is in
 Never added: adoptions (their own block), the 'Cody Cannon (1/2)' split, and
 NEVER_LISTED. Existing owners' ORG and Campaign cells are never touched.
 
+A NEW row's Campaign comes from Eve's 'New Owners' tab (same workbook): she
+always picks it there first, so the bot copies it instead of asking her to type
+it twice (Eve 2026-12-10, Vincent Dodson). That tab uses the Sales Board's
+words ('ATT Fiber Team'), the DD tab its own ('ATT-RES-Fiber'): BANK_TO_DD.
+Not on 'New Owners', or a word we don't know -> blank, and the note says so.
+
     python -m automations.override_bulletin.dd_new_owner          # dry run
     python -m automations.override_bulletin.dd_new_owner --write
     python -m unittest automations.override_bulletin.test_dd_new_owner
@@ -52,6 +58,19 @@ ORG_WORD = {"eveliz wright": "Eveliz", "jairo ruiz": "Jairo",
             "khalil mansour": "Khalil", "salik malick": "Salik",
             "salik mallick": "Salik", "hammad haque": "Salik",
             "colten wright": "Colten", "carlos hidalgo": "Carlos"}
+
+
+# 'New Owners' Campaign (Sales Board section) -> the DD tab's Campaign word.
+# Taken from owners who are on both tabs. A word missing here leaves the cell
+# blank and the channel note names it, so add it here then.
+BANK_TO_DD = {"att fiber team": "ATT-RES-Fiber", "att nds team": "ATT-NDS-Wireless",
+              "retail je": "JE Retail", "b2b": "B2B", "box": "Box"}
+
+
+def _dd_campaign(bank_word):
+    """'New Owners' Campaign -> DD tab Campaign ('' when we don't know it)."""
+    w = " ".join((bank_word or "").split())
+    return BANK_TO_DD.get(w.lower(), "")
 
 
 def _tree_people(org_vals, adoptions, key):
@@ -131,11 +150,13 @@ def plan_lists(dd_vals, tree_vals, org_vals, adoptions, aliases):
     return out
 
 
-def plan_pull(dd_vals, org_vals, adoptions, aliases, pull, norm):
+def plan_pull(dd_vals, org_vals, adoptions, aliases, pull, norm, bank=None):
     """What Program Summary says the DD tab is missing. Reads only.
 
     `pull` is {norm(name): dollars}; `norm` is the same key dd_search matches
-    the tab on. Returns activate / insert / unplaced lists."""
+    the tab on; `bank` is {norm(name): 'New Owners' Campaign}. Returns
+    activate / insert / unplaced lists."""
+    bank = bank or {}
     people = _tree_people(org_vals, adoptions, norm)
     skip = _excluded(dd_vals, norm)
     quiet = {norm(n) for n in DOWNLINE_NOT_ON_BULLETIN}
@@ -156,7 +177,9 @@ def plan_pull(dd_vals, org_vals, adoptions, aliases, pull, norm):
             continue
         anc = people[k]["ancestors"]
         org = next((ORG_WORD[a.lower()] for a in anc if a.lower() in ORG_WORD), "Raf")
-        insert.append({"name": people[k]["name"], "amount": amount, "org": org})
+        word = bank.get(k, "")
+        insert.append({"name": people[k]["name"], "amount": amount, "org": org,
+                       "campaign": _dd_campaign(word), "bank_word": word})
     return {"activate": activate, "insert": insert, "unplaced": unplaced}
 
 
@@ -172,11 +195,30 @@ def _insert_row(ws, dd_vals, item):
     total_at = next(i for i, r in enumerate(dd_vals, start=1)
                     if r and (r[0] or "").strip().lower().startswith("total - raf"))
     at = total_at - 2                    # inside F2:F133 and D2:D132 alike
-    ws.insert_row([item["name"], "YES", "", item["org"]], index=at,
+    ws.insert_row([item["name"], "YES", item.get("campaign", ""), item["org"]], index=at,
                   value_input_option="USER_ENTERED", inherit_from_before=True)
     above = ws.cell(at - 1, 5, value_render_option="FORMULA").value or ""
     formula = re.sub(r"(?<=[A-Z])%d\b" % (at - 1), str(at), above)
     ws.update_cell(at, 5, formula)
+
+
+def _bank_campaigns(sh, norm):
+    """{norm(name): Campaign} off the 'New Owners' tab; {} if it can't be read."""
+    try:
+        bank_ws = next((w for w in sh.worksheets()
+                        if " ".join(w.title.split()).lower() == "new owners"), None)
+        grid = bank_ws.get_all_values() if bank_ws is not None else []
+    except Exception as e:  # noqa: BLE001
+        print(f"new DD: could not read 'New Owners' ({type(e).__name__}: {e})")
+        return {}
+    if not grid:
+        return {}
+    hdr = [" ".join((h or "").split()).lower() for h in grid[0]]
+    if "name" not in hdr or "campaign" not in hdr:
+        return {}
+    ni, ci = hdr.index("name"), hdr.index("campaign")
+    return {norm(r[ni].strip()): r[ci].strip() for r in grid[1:]
+            if len(r) > max(ni, ci) and r[ni].strip() and r[ci].strip()}
 
 
 def from_pull(ws, dd_vals, pull, aliases, norm, write=False, org_ws=None):
@@ -187,15 +229,15 @@ def from_pull(ws, dd_vals, pull, aliases, norm, write=False, org_ws=None):
     if org_ws is None:
         _, org_ws = _workbook()
     plan = plan_pull(dd_vals, org_ws.get_all_values(), R.adoptions_on_tab(org_ws),
-                     aliases, pull, norm)
+                     aliases, pull, norm, bank=_bank_campaigns(ws.spreadsheet, norm))
     for a in plan["activate"]:
         print(f"new DD: {a['name']} ${a['amount']:,.2f} -> Active YES "
               f"{'' if write else '(dry run)'}")
         if write:
             ws.update_cell(a["row"], 2, "YES")
     for a in plan["insert"]:
-        print(f"new DD: {a['name']} ${a['amount']:,.2f} -> new row, ORG {a['org']} "
-              f"{'' if write else '(dry run)'}")
+        print(f"new DD: {a['name']} ${a['amount']:,.2f} -> new row, ORG {a['org']}, "
+              f"Campaign {a['campaign'] or '(blank)'} {'' if write else '(dry run)'}")
         if write:
             _insert_row(ws, dd_vals, a)
             dd_vals = ws.get_all_values()
@@ -270,11 +312,20 @@ def list_lines(plan):
             f"{', '.join(p['add_to'])}" for p in plan]
 
 
+def _insert_line(a):
+    head = f"{a['name']} earned DD (${a['amount']:,.2f}): new row under {a['org']}"
+    if a.get("campaign"):
+        return f"{head}, campaign {a['campaign']} (from 'New Owners')"
+    if a.get("bank_word"):
+        return (f"{head}. Campaign is blank: 'New Owners' says "
+                f"'{a['bank_word']}' and I don't know its DD-tab name, please fill it in")
+    return f"{head}. Campaign is blank (not on 'New Owners'), please fill it in"
+
+
 def pull_lines(plan):
     out = [f"{a['name']} earned DD (${a['amount']:,.2f}) and was marked Active YES"
            for a in plan["activate"]]
-    out += [f"{a['name']} earned DD (${a['amount']:,.2f}): new row under {a['org']}. "
-            f"Campaign is blank, please fill it in" for a in plan["insert"]]
+    out += [_insert_line(a) for a in plan["insert"]]
     out += [f"{a['name']} earned DD (${a['amount']:,.2f}) but is not on the Org Tree, "
             f"so they are NOT on the bulletin. Add them to the tree"
             for a in plan["unplaced"]]
