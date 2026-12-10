@@ -487,6 +487,126 @@ def test_an_office_that_is_off_refuses_the_job_rather_than_running_it():
     assert "not switched on" in res["error"]
 
 
+# ------------------------- the agent runs the job in a process of its own
+
+def _spawn(monkeypatch, report=None, timeout=False, stdout=""):
+    """Stand in for the eco_run subprocess: record its command line and
+    write `report` where --report says, the way the real one does."""
+    import subprocess
+    from automations.icd_onboarding import office_steps as OS
+    monkeypatch.setattr(OS, "uses_blueink", lambda key: True)
+    seen = {}
+
+    class Done:
+        returncode = 0 if report is not None else 1
+        stderr = ""
+
+    def run(cmd, **kw):
+        seen["cmd"] = list(cmd)
+        seen["kw"] = kw
+        if timeout:
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        if report is not None:
+            at = cmd[cmd.index("--report") + 1]
+            with open(at, "w", encoding="utf-8") as f:
+                json.dump(report, f)
+        d = Done()
+        d.stdout = stdout
+        return d
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return seen
+
+
+def _job(mode="live", **payload):
+    payload.setdefault("week_start", "2026-12-07")
+    return {"kind": "apex_week", "mode": mode, "payload": payload}
+
+
+def test_the_agent_runs_the_apex_job_in_a_process_of_its_own(monkeypatch):
+    """Run inside the agent, the calendar read died every time on Raf's box
+    (TargetClosedError, 2026-12-10): a second sync_playwright in one process
+    tears the first down. The job has to leave the agent's process."""
+    import sys
+    from automations.icd_alerts import office_jobs as OJ
+    monkeypatch.setattr(eco_run, "run_week", lambda *a, **k: pytest.fail(
+        "run_week ran inside the agent's own process"))
+    seen = _spawn(monkeypatch, report={"status": "filled", "added": ["Ada"]})
+    res = OJ.work(_job("live", genders={"Ada Fournier": "Female"}),
+                  "raf", log=lambda *a: None)
+    cmd = seen["cmd"]
+    assert cmd[:4] == [sys.executable, "-u", "-m",
+                       "automations.apex_new_starts.eco_run"]
+    assert cmd[cmd.index("--office-key") + 1] == "raf"
+    assert cmd[cmd.index("--week") + 1] == "2026-12-07"
+    assert json.loads(cmd[cmd.index("--genders") + 1]) == {
+        "Ada Fournier": "Female"}
+    assert "--live" in cmd and "--preview" not in cmd
+    assert seen["kw"]["timeout"] == OJ.PASS_TIMEOUT_S
+    assert res["status"] == "filled" and res["added"] == ["Ada"]
+
+
+def test_a_dry_job_never_passes_live_and_a_preview_says_so(monkeypatch):
+    from automations.icd_alerts import office_jobs as OJ
+    seen = _spawn(monkeypatch, report={"status": "preview", "people": []})
+    OJ.work(_job("dry", preview=True), "raf", log=lambda *a: None)
+    assert "--live" not in seen["cmd"]
+    assert "--preview" in seen["cmd"]
+
+
+def test_a_job_that_runs_out_of_time_is_answered_not_raised(monkeypatch):
+    from automations.icd_alerts import office_jobs as OJ
+    _spawn(monkeypatch, timeout=True)
+    res = OJ.work(_job("live"), "raf", log=lambda *a: None)
+    assert res["status"] == "error"
+    assert "stopped" in res["error"] and "check Apex" in res["error"]
+
+
+def test_a_run_that_dies_before_its_report_says_why(monkeypatch):
+    from automations.icd_alerts import office_jobs as OJ
+    _spawn(monkeypatch, report=None,
+           stdout="reading the calendar\nRuntimeError: AppStream said no\n")
+    res = OJ.work(_job("live"), "raf", log=lambda *a: None)
+    assert res["status"] == "error"
+    assert "without an answer" in res["error"]
+    assert "AppStream said no" in res["error"]
+
+
+def test_the_command_line_refuses_live_for_an_office_not_switched_to_live(
+        monkeypatch, capsys):
+    """--live is asked again in eco_run itself, so the command line can never
+    be the thing that arms an office."""
+    from automations.office_admin import config as OC
+    monkeypatch.setattr(eco_run, "run_week", lambda *a, **k: pytest.fail(
+        "a refused --live must open nothing"))
+    for key in ("omar", "no-such-office"):
+        assert eco_run.main(["--office", "1", "--office-key", key,
+                             "--live"]) == 2
+    import dataclasses
+    dry_raf = dataclasses.replace(OC.office("raf"), apex_mode="dry")
+    monkeypatch.setattr(OC, "office", lambda key: dry_raf)
+    assert eco_run.main(["--office", "1", "--office-key", "raf",
+                         "--live"]) == 2
+    assert "not live" in capsys.readouterr().out
+
+
+def test_the_command_line_writes_its_answer_to_the_report(monkeypatch,
+                                                          tmp_path):
+    got = {}
+    monkeypatch.setattr(eco_run, "run_week",
+                        lambda start, **k: got.update(k, start=start)
+                        or {"status": "dry_run", "people": []})
+    rep = tmp_path / "r.json"
+    assert eco_run.main(["--office", "11280", "--office-key", "raf",
+                         "--week", "2026-12-07", "--preview",
+                         "--genders", '{"Ada Fournier": "Female"}',
+                         "--report", str(rep)]) == 0
+    assert json.loads(rep.read_text()) == {"status": "dry_run", "people": []}
+    assert got["live"] is False and got["preview"] is True
+    assert got["genders"] == {"Ada Fournier": "Female"}
+    assert got["start"] == dt.date(2026, 12, 7)
+
+
 def test_the_office_package_ships_what_the_job_needs():
     """The sweep runs on office Macs, which only have the files package.py
     lists. A job whose import fails answers 'error' and looks like a bug in

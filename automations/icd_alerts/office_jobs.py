@@ -787,7 +787,6 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # New starts -> Apex. The job carries a DATE and nothing else: who
             # is in the week is read here, off this office's own training
             # calendar, so a list cannot be posted in from outside.
-            from automations.apex_new_starts import eco_run
             payload = job.get("payload") or {}
             # TWO SHAPES OF THE SAME JOB. `preview` opens nothing and
             # saves nothing: it returns the week's names and the gender that
@@ -797,13 +796,69 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # guesser -- see run_week. Who is IN the week is still read here,
             # off this office's own calendar; only the gender answers come
             # from outside, and a gender cannot add or remove anybody.
-            res = eco_run.run_week(
-                dt.date.fromisoformat(str(payload.get("week_start"))),
-                office_appstream=_appstream_id(office_key),
-                office_key=office_key,
-                genders=dict(payload.get("genders") or {}),
-                preview=bool(payload.get("preview")),
-                live=live, log=log)
+            #
+            # IN A PROCESS OF ITS OWN, like the onboarding pass below and for
+            # the same reason. Run here, inside the agent (which drives
+            # Playwright of its own), the calendar read died every time on
+            # Raf's box -- "TargetClosedError ... has been closed", four live
+            # presses on 2026-12-10, nobody added -- because a second
+            # sync_playwright in one process tears the first one down.
+            # Relaunching Chrome did not help; it was never Chrome.
+            week_start = dt.date.fromisoformat(
+                str(payload.get("week_start"))).isoformat()
+            import subprocess as _sp
+            import sys as _sys
+            import tempfile as _tf
+            rep = pathlib.Path(_tf.mkdtemp()) / "apex.json"
+            args = ["--office", str(_appstream_id(office_key)),
+                    "--office-key", office_key, "--week", week_start,
+                    "--genders", json.dumps(dict(payload.get("genders") or {})),
+                    "--report", str(rep)]
+            if live:
+                args.append("--live")   # eco_run asks apex_mode again itself
+            if payload.get("preview"):
+                args.append("--preview")
+            root = pathlib.Path(__file__).resolve().parents[2]
+            done = None
+            try:
+                # A TIMEOUT IS AN ANSWER, not an escape (see the pass below:
+                # raised, it left the job unanswered and the icon waiting).
+                done = _sp.run([_sys.executable, "-u", "-m",
+                                "automations.apex_new_starts.eco_run"] + args,
+                               cwd=str(root), capture_output=True, text=True,
+                               timeout=PASS_TIMEOUT_S)
+            except _sp.TimeoutExpired:
+                pass
+            try:
+                res = json.loads(rep.read_text(encoding="utf-8"))
+            except Exception:       # noqa: BLE001 -- none written
+                res = None
+            finally:
+                try:
+                    rep.unlink()
+                    rep.parent.rmdir()
+                except OSError:
+                    pass
+            if not isinstance(res, dict):
+                if done is None:
+                    err = ("it was still going after %d minutes, so it was "
+                           "stopped. Some people may already be in Apex -- "
+                           "check Apex before pressing again."
+                           % (PASS_TIMEOUT_S // 60))
+                else:
+                    from automations.shared import log_excerpt as LE
+                    tail = LE.error_tail(
+                        (done.stdout or "").splitlines()
+                        + (done.stderr or "").splitlines())
+                    err = ("it ended without an answer (exit %s): %s"
+                           % (done.returncode,
+                              " | ".join(tail[-4:])[:380] or "no output"))
+                res = {"status": "error", "mode": mode,
+                       "error": "new starts -> Apex: " + err}
+            if done is not None and res.get("status") == "error":
+                lines = browser_lines(done.stdout or "")
+                if lines:
+                    res.setdefault("browser_log", lines)
         elif kind == "onboarding_switch":
             # WHO RUNS THIS OFFICE'S BOARD. The switch is a marker file on
             # THIS computer and stays that way -- one source of truth, which

@@ -1161,6 +1161,23 @@ def main(argv=None) -> int:
 
         python -m automations.apex_new_starts.eco_run --office 11280
         python -m automations.apex_new_starts.eco_run --office 11280 --week 2026-11-02
+
+    THIS IS ALSO HOW THE OFFICE'S AGENT RUNS THE JOB (office_jobs, apex_week),
+    in a process of its own. Run inside the agent, the calendar read died
+    every time on Raf's box with "TargetClosedError ... has been closed"
+    (2026-12-10: 12:22, 12:52, 13:22, 13:35 -- nobody added): the agent
+    already drives Playwright, and a second sync_playwright in one process
+    tears the first down. The onboarding pass hit the same wall on 12/01 and
+    left the same way (`eco_steps --report`). The agent passes:
+
+        --live      fill AND save. Refused unless office_admin.config says
+                    this office's apex_mode is "live" -- the same switch the
+                    agent already checked, asked again here so the command
+                    line can never be the thing that arms an office.
+        --preview   names + the gender that would be used; opens nothing.
+        --genders   the admin's confirmed genders, as JSON.
+        --report    where to write the result, as JSON. Never a Social:
+                    json.dumps refuses a Secret.
     """
     import argparse
     import json
@@ -1169,12 +1186,43 @@ def main(argv=None) -> int:
     ap.add_argument("--week", default=None, help="YYYY-MM-DD in the week to run")
     ap.add_argument("--office-key", default="raf",
                     help="whose onboarding board to read and tick (default raf)")
+    ap.add_argument("--live", action="store_true",
+                    help="fill AND save in Apex -- only for an office switched "
+                         "to live in office_admin.config")
+    ap.add_argument("--preview", action="store_true",
+                    help="just the week's names and genders; opens nothing")
+    ap.add_argument("--genders", default="",
+                    help='confirmed genders as JSON, e.g. {"Ada Fournier": "Female"}')
+    ap.add_argument("--report", default="",
+                    help="write the result here as JSON")
     args = ap.parse_args(argv)
+    if args.live:
+        from automations.office_admin import config as OC
+        o = OC.office(args.office_key)
+        mode = ((o.apex_mode if o else "off") or "off").lower()
+        if mode != "live":
+            print("refused: new starts -> Apex is %r for %s, not live. "
+                  "Nothing was opened." % (mode, args.office_key))
+            return 2
+    genders = {}
+    if args.genders:
+        try:
+            genders = {str(k): str(v) for k, v in
+                       (json.loads(args.genders) or {}).items()}
+        except (ValueError, AttributeError):
+            print("refused: --genders is not a JSON object. Nothing was opened.")
+            return 2
     start = dt.date.fromisoformat(args.week) if args.week else dt.date.today()
     res = run_week(start, office_appstream=args.office,
-                   office_key=args.office_key, live=False)
-    print(json.dumps(res, indent=2))
-    return 0 if res.get("status") in ("dry_run", "none") else 1
+                   office_key=args.office_key, live=args.live,
+                   genders=genders, preview=args.preview)
+    text = json.dumps(res, indent=2)
+    if args.report:
+        from pathlib import Path
+        Path(args.report).write_text(text, encoding="utf-8")
+    print(text)
+    return 0 if res.get("status") in ("dry_run", "none", "preview",
+                                      "filled") else 1
 
 
 if __name__ == "__main__":
