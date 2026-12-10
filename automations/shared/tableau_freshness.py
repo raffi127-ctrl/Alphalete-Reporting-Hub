@@ -940,8 +940,18 @@ def weekly_needs(today: dt.date) -> dt.date:
 # when the one ICD opt_je pulls simply didn't sell Saturday. That view now sits
 # under ONE_OWNER_MARKERS instead (never date-judged); the history above is
 # kept because the org-wide JE views really do lag a day.
+#
+# BOX DropsTracker is SPARSE, not late (2026-12-10). The 10/05 read (825 drops,
+# ~2.5 a weekday) made "yesterday's drop" a fair bar. The Drops Pull export on
+# Lucy 2 now holds 35 drops, Dropped Date 10/02..12/04 — under one a weekday —
+# and the gaps are the data: 11/19 -> 11/24, 11/25 -> 12/02, 12/04 -> (12/10).
+# Every gap opened `drop-tableau-stale-b2bboxenergytracker-workbook`, rolled
+# over unfixed 11/27 through 12/10, while the drop count it feeds
+# (org_campaign_metrics) was a true 0 for Ryan and Roshan. Counted in BUSINESS
+# days (it is also WEEKDAY_ONLY): a full Mon-Fri week with no drop still shouts.
 LAGGY_SOURCE_DAYS = {
     "automationpull-nichurnview": 2,
+    "dropstracker": 5,
 }
 
 
@@ -1215,6 +1225,39 @@ def is_closed_period_pull(view_url: str, today: dt.date) -> bool:
     return bool(dates) and all(d < today for d in dates)
 
 
+# --- A pull whose URL ENDS its window before the day the feed owes ------------
+# A date column in such an export can't say anything about the feed: every row
+# was filtered to a window that closed before `needs`, so "newest" is whatever
+# later date a status column happens to carry. nds_metrics/owner_churn walks the
+# ATTTRACKER2_1-D2D order log back in chunks (`Start Date=..&End Date=` 61-105
+# and 106-150 days ago) for its 90-day churn buckets. Each chunk read as "newest
+# 12/08, needs 12/09" (Status Date on an August order) and opened
+# `drop-tableau-stale-atttracker2-1-d2d-workbook` every morning 12/04-12/10,
+# while the same run's live 60-day pull read newest 12/10 (ok). A chunk whose
+# status dates happened to reach `needs` CLOSED the thread instead, so it
+# flapped: resolved 03:12, reopened 09:16. Only a key naming an END ("End Date",
+# "Weekending", "Week Ending (mon-sun)") counts: a bare Start Date is open-ended.
+def pinned_window_end(view_url: str) -> Optional[dt.date]:
+    """The latest END date this URL pins the view to, or None."""
+    parts = (view_url or "").split("?", 1)
+    if len(parts) < 2:
+        return None
+    from urllib.parse import unquote
+    ends = []
+    for pair in parts[1].split("&"):
+        key, _, value = unquote(pair).partition("=")
+        if "end" not in key.lower():
+            continue
+        m = _ISO_IN_QUERY.fullmatch(value.strip())
+        if not m:
+            continue
+        try:
+            ends.append(dt.date.fromisoformat(m.group(1)))
+        except ValueError:
+            pass
+    return max(ends) if ends else None
+
+
 def _fingerprint(path) -> Optional[str]:
     """A stable digest of the export's DATA (header excluded — a column rename
     isn't new data, and a stable header is what makes runs comparable)."""
@@ -1430,6 +1473,15 @@ def check_export(path,
                 _say("  [freshness] {} — no date column; content {} ({} day(s) "
                      "identical)".format(label, unchanged["verdict"],
                                          unchanged["days_same"]))
+            return out
+        window_end = pinned_window_end(view_url)
+        if window_end is not None and window_end < needs:
+            # Neither opens NOR closes a thread — see pinned_window_end.
+            out["closed_window"] = window_end
+            out["column"] = ("window ends {} — can't hold {}; not judged for "
+                             "feed freshness".format(window_end, needs))
+            if verbose:
+                _say("  [freshness] {} — {}".format(label, out["column"]))
             return out
         out["behind"] = (today - newest).days
         if newest >= needs:

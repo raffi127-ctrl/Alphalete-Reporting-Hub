@@ -472,11 +472,17 @@ class DropsTrackerHasNoWeekendRows(unittest.TestCase):
     def test_monday_10_05_friday_data_is_fresh(self):
         out = self._check("10/2/2026", dt.date(2026, 10, 5), "a.csv")
         self.assertEqual(out["verdict"], "fresh")
-        self.assertEqual(out["needs"], dt.date(2026, 10, 2))
         self.assertEqual(self._alerts, [])
 
-    def test_a_missing_friday_still_shouts_on_monday(self):
-        out = self._check("10/1/2026", dt.date(2026, 10, 5), "b.csv")
+    def test_12_10_three_quiet_weekdays_are_not_a_dead_feed(self):
+        """Sparse since the view shrank (35 drops 10/02-12/04): Thu 12/10 with
+        the newest drop Fri 12/04 is a quiet stretch, not a stale feed."""
+        out = self._check("12/4/2026", dt.date(2026, 12, 10), "c.csv")
+        self.assertEqual(out["verdict"], "fresh")
+        self.assertEqual(self._alerts, [])
+
+    def test_a_whole_business_week_without_a_drop_still_shouts(self):
+        out = self._check("12/2/2026", dt.date(2026, 12, 10), "b.csv")
         self.assertEqual(out["verdict"], "stale")
         self.assertEqual(len(self._alerts), 1)
 
@@ -866,3 +872,52 @@ class AReportThatHeldIsNotDelivered(unittest.TestCase):
         self.assertEqual(after.bucket, tri.WAITING)
         self.assertIn("HELD", after.line)
         self.assertIn("nothing to re-send", after.line)
+
+
+class AnOldChunkOfTheOrderLogIsNotTheFeed(unittest.TestCase):
+    """2026-12-10, `drop-tableau-stale-atttracker2-1-d2d-workbook`: owner_churn's
+    back-chunks (End Date 61+ days ago) read "newest 12/08, needs 12/09" off an
+    August order's Status Date and opened the thread every morning, while the
+    same run's live pull read newest 12/10. A chunk must neither open the
+    thread nor close it."""
+
+    TODAY = dt.date(2026, 12, 10)
+    URL = ("https://us-east-1.online.tableau.com/#/site/sci/views/"
+           "ATTTRACKER2_1-D2D/ORDERLOG/117748c0/ALLREPS?:iid=1"
+           "&Start%20Date={}&End%20Date={}")
+
+    def setUp(self):
+        self.calls = []
+        for name in ("alert_stale", "clear_stale"):
+            real = getattr(tf, name)
+            setattr(tf, name, lambda *a, _n=name, **kw: (
+                self.calls.append(_n), True)[1])
+            self.addCleanup(setattr, tf, name, real)
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def _check(self, start, end, newest):
+        return tf.check_export(_export(self.tmp, newest, "c.csv"),
+                               view_url=self.URL.format(start, end),
+                               sheet="A.Order Log", today=self.TODAY)
+
+    def test_a_back_chunk_behind_is_not_alerted(self):
+        out = self._check("2026-07-13", "2026-08-26", "12/8/2026")
+        self.assertEqual(out["verdict"], "unknown")
+        self.assertEqual(self.calls, [])
+
+    def test_a_back_chunk_ahead_does_not_close_the_thread(self):
+        out = self._check("2026-08-27", "2026-10-10", "12/9/2026")
+        self.assertEqual(out["verdict"], "unknown")
+        self.assertEqual(self.calls, [])
+
+    def test_the_live_window_is_still_judged(self):
+        out = self._check("2026-10-11", "2026-12-09", "12/8/2026")
+        self.assertEqual(out["verdict"], "stale")
+        self.assertEqual(self.calls, ["alert_stale"])
+
+    def test_a_bare_start_date_is_open_ended(self):
+        self.assertIsNone(tf.pinned_window_end(
+            "https://x/#/site/sci/views/W/V?:iid=1&Start%20Date=2026-07-13"))
+        self.assertEqual(tf.pinned_window_end(
+            "https://x/#/site/sci/views/W/V?:iid=1&Weekending=2026-12-05"),
+            dt.date(2026, 12, 5))
