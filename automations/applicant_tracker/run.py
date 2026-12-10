@@ -201,7 +201,9 @@ N_2R_COLS = 10    # 2R tab -> AU..BD
 
 
 def date_header_for(target: dt.date) -> str:
-    return target.strftime("%b %-d, %Y")  # e.g. "Jul 21, 2026"
+    # e.g. "Jul 21, 2026". Not "%-d": Windows strftime rejects it
+    # ("Invalid format string") — every report must run on both.
+    return "%s %d, %d" % (target.strftime("%b"), target.day, target.year)
 
 
 def clean_owner_name(name: str) -> str:
