@@ -10,9 +10,10 @@ Schedule 2026, Activation Bonus, AutoPay Bonus). Three separate things:
      (pay weeks 10/17-12/5) joined to the daily Sales Verification's "Port
      Indicator" (2026-12-10): 450 NEW+port lines paid the tier, 3 NEW
      no-port lines paid $25, BYOD / CPO paid $25 -- the SOW rule holds.
-     (The 12/10 morning fix that priced every NEW line at the tier read the
-     Verizon Order Log TAB, whose Type column was stuck on "New" for every
-     line; the daily file itself flags 1,076 of 1,107 lines as ports.)
+     The 12/6 daily file flags 1,076 of 1,107 lines as ports; the 12/10 file
+     carries the flag on NO row ("-" / blank), so when a file has no Y/N at
+     all a NEW device smartphone is priced as a port (lines(); the rep log's
+     lines_of has the same net).
      The office tier comes from its 30-day churn -- ONE rate over every
      activated line that shows an approval date, BYOD included (no BYOD churn
      split in the SOW; resources/verizon_comp/README.md) -- over the lines
@@ -104,6 +105,11 @@ def lines(sv_path: Path) -> List[Dict]:
             name = str(g(r, "Product Name") or "").lower()
             if "mobile protect" in name or "mobile secure" in name:
                 protect.add((order, str(g(r, "LineID") or "").split("-")[0]))
+    # Credico's 12/10 Sales Verification carried NO Port Indicator at all
+    # ("-" or blank on every row; the 12/6 file flagged 1,076 of 1,107 lines
+    # as ports). With the flag gone, a NEW device smartphone is priced as a
+    # port -- 97% of them are -- rather than the whole office at $25.
+    file_has_flag = any(str(g(r, "Port Indicator") or "").strip().upper() in ("Y", "N") for r in body)
     out = []
     for r in body:
         if str(g(r, "Product Category") or "").strip() != "Wireless Line":
@@ -123,7 +129,7 @@ def lines(sv_path: Path) -> List[Dict]:
             # the tier is for a NEW line that ports in; a NEW no-port line is
             # $25 (Credico paid exactly that, 450 vs 3 -- docstring, item 1)
             "port_new": (str(g(r, "SKU Type") or "").upper() == "NEW"
-                         and str(g(r, "Port Indicator") or "").strip().upper() == "Y"),
+                         and (str(g(r, "Port Indicator") or "").strip().upper() == "Y" or not file_has_flag)),
             "byod": str(g(r, "SKU Type") or "").upper() == "BYOD",
             "autopay": str(g(r, "AP_Comp_Ind") or "").strip().lower() == "new",
             "premium": plan_of.get(order, "").lower().startswith(("unlimited plus", "unlimited ultimate")),
