@@ -78,8 +78,8 @@ class TabColourTest(unittest.TestCase):
     def test_tabs_run_red_orange_yellow_green(self):
         real = day_pdf.grade.score
         try:
-            for score, bg in ((49, "#d63a2f"), (50, "#ffad4d"), (59, "#ffad4d"), (60, "#f8e391"),
-                              (89, "#f8e391"), (90, "#bfe6c8"), (100, "#bfe6c8")):    # green only at 90+
+            for score, bg in ((49, "#d63a2f"), (50, "#ff9a2e"), (59, "#ff9a2e"), (60, "#e8b923"),
+                              (89, "#e8b923"), (90, "#2f9e5f"), (100, "#2f9e5f")):    # green only at 90+
                 day_pdf.grade.score = lambda _r, s=score: {"score": s}
                 self.assertIn(bg, day_pdf._tab_style({"items": {}}, ""), score)
         finally:
@@ -199,7 +199,7 @@ class PageTest(unittest.TestCase):
         self.assertLess(h.index('id="overall"'), h.index('id="call-1"'))
         self.assertIn('id="call-3"', h)
         # sorted by start time (CT): 8:10 AM is tab 1, the 9:47 AM one is tab 2
-        self.assertLess(h.index("1 · 8:10 AM"), h.index("2 · 9:47 AM"))
+        self.assertLess(h.index('href="#call-1" class="">8:10 AM'), h.index('href="#call-2" class="">9:47 AM'))
         # every page carries the tab row
         self.assertEqual(h.count('<div class="page" id="call-'), 3)
 

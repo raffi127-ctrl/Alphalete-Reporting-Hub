@@ -208,6 +208,10 @@ def _part_counts(per: Sequence[Dict]) -> Tuple[Counter, Dict[str, Counter]]:
     return n, items
 
 
+def _cap(t: str) -> str:
+    return t[:1].upper() + t[1:]
+
+
 def _next_day(day: dt.date) -> str:
     """When she interviews next: "tomorrow", or "Monday" after a Friday (or a weekend)."""
     return "Monday" if day.weekday() >= 4 else "tomorrow"
@@ -485,6 +489,21 @@ td.t { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .g.no { color: #c43c28; } .g.yes { color: #2f9e5f; }
 .ln.ok { color: #6b5a3e; }
 .tabs a.script { background: #fff3c4; color: #6b4a00; }
+/* Megan, 2026-12-09: "all the data is good, it's just hard to look at" --
+   the same content with fewer boxes, fewer colours and more air */
+.focus { grid-template-columns: 1fr; gap: 0; border-top: 1px solid #eee5d3; margin-top: 4px; }
+.fc { display: grid; grid-template-columns: 26px minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; border: 0; border-bottom: 1px solid #eee5d3; border-radius: 0; padding: 12px 4px; background: none; }
+.fn { width: 24px; height: 24px; font-size: 11pt; }
+.fc b { font-size: 11pt; }
+.fd { font-size: 9.5pt; color: #5a4d3a; line-height: 1.45; margin-top: 3px; }
+.fs { font-size: 9pt; font-weight: 400; color: #46566e; background: none; border-left: 2px solid #c9d8ee; border-radius: 0; padding: 1px 0 1px 12px; margin: 0; line-height: 1.45; }
+.fs b { font-size: 9pt; color: #1f4e8c; display: block; margin-bottom: 1px; }
+.fm { margin-top: 7px; gap: 10px; }
+.card { border: 0; border-bottom: 1px solid #eee5d3; border-radius: 0; padding: 10px 2px 11px; margin: 0; }
+.card:first-of-type { border-top: 1px solid #eee5d3; }
+.kind, .kind.must, .kind.red { background: none; color: #9a8a6a; font-weight: 600; padding: 0; }
+.ln { margin-top: 5px; line-height: 1.45; }
+.h3 { margin-top: 18px; }
 a.view { font-size: 8.5pt; color: #2b2117; font-weight: 700; white-space: nowrap; padding: 1px 8px; border-radius: 999px; }
 .doc { color: #111; font-size: 9.5pt; line-height: 1.36; }
 .doc .dt { font-family: Georgia, serif; font-size: 16pt; font-weight: 700; margin: 2px 0 1px; color: #111; }
@@ -497,7 +516,8 @@ a.view { font-size: 8.5pt; color: #2b2117; font-weight: 700; white-space: nowrap
 .tabs a.script.on { background: #f2c14e; color: #2b2117; }
 .score-lines { margin-top: 2px; border-top: 1px solid #eadfc6; }
 .sline { display: flex; gap: 12px; font-size: 10pt; line-height: 1.45; padding: 6px 2px; border-bottom: 1px solid #eadfc6; }
-.sline .sh { width: 96px; flex: none; font-weight: 800; color: #5c4826; }
+.sline .sh { width: 150px; flex: none; font-weight: 800; color: #5c4826; display: flex; justify-content: space-between; padding-right: 14px; }
+.sline .sh i { font-style: normal; font-weight: 600; color: #9a8a6a; }
 .sline .bad { color: #b3261e; font-weight: 700; } .sline .good { color: #1d6b3d; font-weight: 700; }
 .sline .dot { color: #b9a77f; margin: 0 7px; }
 .row { padding: 3px 0; border-bottom: 1px solid #f1e8d2; line-height: 1.4; font-size: 9.5pt; }
@@ -522,6 +542,14 @@ a.view { font-size: 8.5pt; color: #2b2117; font-weight: 700; white-space: nowrap
   .ln { margin-left: 0; }
   table { font-size: 8.5pt; }
 }
+/* Megan, 2026-12-09: the tab pills "look like a lot" -- plain outlined tabs,
+   the score's colour only on a small dot, the open tab filled blue like the header */
+.tabs { gap: 4px; }
+.tabs a, .tabs a.script { background: #fff; color: #5c4826; border: 1px solid #e3d8c0; padding: 3px 9px; font-weight: 600; }
+.tabs a.on, .tabs a.script.on, .tabs a[href="#overall"].on { background: #1f4e8c; color: #fff; border-color: #1f4e8c; }
+.tabs .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+.tabs a.on .dot { box-shadow: 0 0 0 1.5px #fff; }
+.tabhint { color: #a8997a; font-weight: 500; }
 """
 
 
@@ -541,16 +569,17 @@ def _ring(score: Optional[int], label: str) -> str:
 
 
 def _tab_style(r: Optional[Dict], why: str) -> str:
-    """A tab bubble in its score's colour (SCORE_SCALE)."""
+    """The tab's score dot in its score's colour (SCORE_SCALE). Megan, 2026-12-09:
+    the coloured pills "look like a lot" -- the tab is plain, only the dot is coloured."""
     if why or not r:
-        return "background:#ece6d8;color:#6b5d45"
-    st = _step(grade.score(r)["score"])
-    return f"background:{st[1]};color:{st[2]}"
+        return "background:#d8cfbb"
+    return f"background:{_step(grade.score(r)['score'])[5]}"
 
 
 def _dot(r: Optional[Dict], why: str) -> str:
-    """The interview's score on its tab ("—" = not scored)."""
-    return f'<span class="sc">{"—" if why or not r else grade.score(r)["score"]}</span>'
+    """The interview's score on its tab ("—" = not scored), after its colour dot."""
+    return (f'<i class="dot" style="{_tab_style(r, why)}"></i>'
+            f'<span class="sc">{"—" if why or not r else grade.score(r)["score"]}</span>')
 
 
 def _tabs(rows, on: int) -> str:
@@ -558,8 +587,8 @@ def _tabs(rows, on: int) -> str:
     -1 = the script page (there when anything was scored)."""
     out = [f'<a href="#overall" class="{"on" if on == 0 else ""}">Overall</a>']
     for i, (m, r, why) in enumerate(rows, 1):
-        out.append(f'<a href="#call-{i}" class="{"on" if on == i else ""}" style="{_tab_style(r, why)}">'
-                   f'{i} · {_clock(fathom.start_ct(m))} {_dot(r, why)}</a>')
+        out.append(f'<a href="#call-{i}" class="{"on" if on == i else ""}">'
+                   f'{_clock(fathom.start_ct(m))} {_dot(r, why)}</a>')
     if any(r and not why for _, r, why in rows):
         out.append(f'<a href="#script" class="script{" on" if on == -1 else ""}">📜 Script</a>')
     return f'<div class="tabs">{"".join(out)}</div>'
@@ -573,7 +602,6 @@ def _overview(name: str, day: dt.date, rows, s: Dict) -> str:
     count = (f'{s["n"]} interview{"" if s["n"] == 1 else "s"} graded'
              + (f' <span>· {s["not_scored"]} not scored</span>' if s["not_scored"] else ""))
     out = [f'<div class="page" id="overall">', _tabs(rows, 0),
-           '<div class="tabhint">Tap an interview to open it · 90+ green, 60–89 yellow, 50–59 orange, under 50 red</div>',
            '<div class="head"><div><div class="kick">1st Round Scorecard · your day</div>'
            f'<h2>{html.escape(name)}</h2><div class="meta">{meta}</div>'
            # Megan, 2026-12-09: the count belongs in the brown bar, not the tiles
@@ -595,10 +623,13 @@ def _overview(name: str, day: dt.date, rows, s: Dict) -> str:
             view = (f'<a class="view" style="background:{_hue(at)}" href="#{_sid(office, at)}">'
                     f'View the script →</a>') if at else ""
             why = WHY.get(keys[0])
+            # Megan, 2026-12-09: same data, calmer -- one full-width row each:
+            # what to do on the left, the why on the right
             out.append(f'<div class="fc"><div class="fn">{i}</div><div><b>{html.escape(title)}</b>'
                        f'<div class="fd">{html.escape(how)}</div>'
-                       + (f'<div class="fs">{why[0]} {html.escape(why[1])}</div>' if why else "")
-                       + f'<div class="fm"><span class="fmiss">Missed in {n} of {s["n"]}</span> {view}</div></div></div>')
+                       f'<div class="fm"><span class="fmiss">Missed in {n} of {s["n"]}</span> {view}</div></div>'
+                       + (f'<div class="fs"><b>Why</b> {html.escape(_cap(why[1].removeprefix("Why: ")))}</div>'
+                          if why else "<div></div>") + '</div>')
         out.append("</div>")
     # Megan, 2026-12-09: the chart follows the script, part by part, in order
     # (intro, Q&A, company background, pay, schedule, wrap-up), each bar = how
@@ -644,7 +675,6 @@ def _call_page(i: int, rows, name: str, doc_link: str) -> str:
     kind = _kind()
     items = r.get("items") or {}
     early = appstream.early_by(m)
-    must_w = round(100 * s["musts_done"] / s["n_must"]) if s["n_must"] else 0
     out = [f'<div class="page" id="call-{i}">', _tabs(rows, i),
            f'<div class="head"><div><div class="kick">{kick}</div><h2>{html.escape(title)}</h2>'
            f'<div class="btns">{btns}</div></div>{_ring(s["score"], "out of 100")}</div>']
@@ -653,12 +683,7 @@ def _call_page(i: int, rows, name: str, doc_link: str) -> str:
     if _short(m, r):
         out.append(f'<div class="warn short">⏱ This interview was {fathom.minutes(m)} minutes. '
                    f'{SHORT_WHY}</div>')
-    out.append('<div class="tiles two">'
-               f'<div class="tile flag{" none" if not s["red_hit"] else ""}">'
-               f'<div class="v">{s["red_hit"]} of {s["n_red"]}</div><div class="l">🚩 Red flags happened</div></div>'
-               f'<div class="tile" style="{_must_style(s["musts_done"], s["n_must"])}">'
-               f'<div class="v">{s["musts_done"]} of {s["n_must"]}</div><div class="l">✅ Must-dos done</div>'
-               f'<div class="meter"><i style="width:{must_w}%"></i></div></div></div>')
+    # Megan, 2026-12-09: no tiles -- their counts sit in the scorecard lines
     # Megan, 2026-12-09: the chips were "way too busy" (and a red flag with a
     # green check read as if she said it). Three plain lines: what you did,
     # what you missed, which red flags happened. Items her script leaves out
@@ -676,12 +701,12 @@ def _call_page(i: int, rows, name: str, doc_link: str) -> str:
             flagged.append(label)
     sep = '<span class="dot">·</span>'
     out.append('<div class=h3>Your scorecard</div><div class="score-lines">'
-               f'<div class="sline"><span class="sh">✅ Done</span><span>'
-               f'{sep.join(done) or "—"}</span></div>'
-               f'<div class="sline"><span class="sh">❌ Missed</span><span class="{"bad" if missed else "good"}">'
-               f'{sep.join(missed) or "Nothing"}</span></div>'
-               f'<div class="sline"><span class="sh">🚩 Red flags</span><span class="{"bad" if flagged else "good"}">'
-               f'{sep.join(flagged) or "None"}</span></div></div>')
+               f'<div class="sline"><span class="sh">✅ Done<i>{len(done)} of {len(done) + len(missed)}</i></span>'
+               f'<span>{sep.join(done) or "—"}</span></div>'
+               f'<div class="sline"><span class="sh">❌ Missed<i>{len(missed)}</i></span>'
+               f'<span class="{"bad" if missed else "good"}">{sep.join(missed) or "Nothing"}</span></div>'
+               f'<div class="sline"><span class="sh">🚩 Red flags<i>{len(flagged)} of {s["n_red"]}</i></span>'
+               f'<span class="{"bad" if flagged else "good"}">{sep.join(flagged) or "None"}</span></div></div>')
     wrong = list(s["missed"])
     office = r.get("script_office") or ""
     lines = dict(grade.build(office)["portions"])
