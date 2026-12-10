@@ -228,13 +228,6 @@ class ShortCell(unittest.TestCase):
         self.assertEqual(A._fedex_date("Delivered / November 3, 2026"), "Nov 3")
         self.assertEqual(A._fedex_date("Currently in Irving, TX"), "")
 
-    def test_detail_note_lists_everything(self):
-        s = A.summarize(DETAILS)
-        d = A.detail_text(s, TODAY, ["FedEx 879024018564: returning"])
-        self.assertTrue(d.startswith("Checked "))
-        self.assertIn("AT&T: Shipped on: Wed, Oct 21, 2026", d)
-        self.assertIn("FedEx 879024018564: returning", d)
-
 
 class Summaries(unittest.TestCase):
     def test_real_details_page(self):
@@ -276,14 +269,6 @@ class Summaries(unittest.TestCase):
         s = A.summarize("We couldn't find an order with that information. Please try again.")
         self.assertTrue(s["failed"])
         self.assertEqual(s["lines"], [])
-
-    def test_same_words_not_noted_twice(self):
-        note = A.note_text(A.summarize(PAGE), TODAY)
-        self.assertTrue(A.already_noted(note, note))
-        yesterday = note.replace("11/11", "11/10")
-        self.assertTrue(A.already_noted(yesterday + " | 10/30 texted Taylor", note))
-        self.assertFalse(A.already_noted("10/30 texted Taylor", note))
-        self.assertFalse(A.already_noted(note.replace("Nov 13", "Nov 14"), note))
 
 
 if __name__ == "__main__":
@@ -349,21 +334,27 @@ class UntilDelivered(unittest.TestCase):
         self.assertEqual(A._checked_on("", TODAY), dt.date.min)
 
 
-class TrackingLinks(unittest.TestCase):
-    """11/29: every Shipping Notes write was refused -- the label is the
-    cell's last words and a run may not start at the end of the text."""
+class RememberedNotes(unittest.TestCase):
+    """12/10, Carlos: "lets just remove the shipping notes column" -- the
+    readings live in a file and are laid over the tab's rows in memory."""
 
-    def test_no_run_starts_at_the_end_of_the_text(self):
-        body = "11/29: Out for delivery, shipped Nov 27 · FedEx …1234"
-        runs = A.tracking_runs(body, ["FedEx 999999991234"])
-        self.assertTrue(runs)
-        self.assertTrue(all(r["startIndex"] < len(body) for r in runs))
-        self.assertIn("999999991234", runs[-1]["format"]["link"]["uri"])
-
-    def test_label_in_the_middle_still_closes_the_link(self):
-        body = "11/29: Delivered Nov 28 · FedEx …1234 | Ordered"
-        runs = A.tracking_runs(body, ["FedEx 999999991234"])
-        self.assertEqual(runs[-1], {"startIndex": body.index(" |"), "format": {}})
+    def test_file_round_trip_and_overlay(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        hdr = [h for h in HDR if h != "Shipping Notes"]
+        full = row(**{"Shipping Notes": "11/10: In transit, shipped Nov 9 · FedEx …4300"})
+        bare = [v for h, v in zip(HDR, full) if h != "Shipping Notes"]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(A, "NOTES_FILE", Path(d) / "x" / "n.json"):
+            self.assertEqual(A.load_notes(), {})
+            A.save_notes(A.notes_on_tab([HDR, full, row(Line="3", **{"Shipping Notes": "typed by a person"})]))
+            self.assertEqual(len(A.load_notes()), 1)
+            vals = A.with_notes([hdr, bare])
+            self.assertEqual(vals[0][-1], "Shipping Notes")
+            out = A.stale_orders(vals[0], vals[1:], today=TODAY, until_delivered=True)
+            self.assertEqual(out[0]["checked"], dt.date(2026, 11, 10))
+            self.assertIn("4300", out[0]["lines"][0]["notes"])
+            self.assertEqual(A.with_notes([HDR, full]), [HDR, full])     # a tab that still has the column
 
     def test_out_for_delivery_and_shipped_have_a_status(self):
         self.assertEqual(A.status_from_clause("Out for delivery, shipped Nov 27 · FedEx …1234"),

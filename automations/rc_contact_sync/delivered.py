@@ -227,7 +227,7 @@ def pick_targets(header: Sequence[str], rows: Sequence[Sequence[str]],
 def holds(header: Sequence[str], rows: Sequence[Sequence[str]]) -> Dict[str, str]:
     """{customer (lower-cased): why} for every customer the tab says not to
     text -- the same markers the check-in texts obey (checkin.DO_NOT_TEXT in
-    Taylor's Notes / Notes / Shipping Notes: "DO NOT TEXT", "HOLD TEXTS", ...,
+    Taylor's Notes / Notes: "DO NOT TEXT", "HOLD TEXTS", ...,
     or any line "Being worked on" = Not saveable). Carlos 2026-11-27: "for
     those customers, we don't want to text again"."""
     from automations.rc_contact_sync.checkin import DO_NOT_TEXT, NOTE_COLS, NOT_SAVEABLE

@@ -28,7 +28,7 @@ class Rows(unittest.TestCase):
         self.assertEqual(r[T._COL["Delivered Message Sent"]], "")
         self.assertEqual(T.HEADERS[T._COL["Notes"] - 1], "Taylor's Notes")        # 11/17 pm: to the LEFT of Notes
         self.assertEqual(T.HEADERS[T._COL["Order Date"] + 1], "Last Updated")    # 11/17 pm: right after Order Date (11/27: first of the date fold)
-        self.assertEqual(T.HEADERS[T._COL["Being worked on"] + 1], "Shipping Notes")   # 11/27: Delivered Message Sent moved right
+        self.assertEqual(T.HEADERS[T._COL["Being worked on"] + 1], "Tracking Number")   # 12/10: Shipping Notes removed
         self.assertEqual(T.HEADERS[T._COL["Taylor's Notes"] - 1], "Shipping Status")  # 11/27: left of Taylor's Notes
         self.assertEqual(T.HEADERS[T._COL["Plan"] + 1], "Shipping Status")            # right after the customer fold
         self.assertEqual(T.HEADERS[T._COL["Churn Bucket"] + 1], "Delivered Message Sent")  # 11/27: right of Churn Bucket
@@ -457,22 +457,27 @@ class PayPeriod(unittest.TestCase):
         self.assertEqual(out["rows"][0][T._COL["Customer"]], "John Doe")
 
 
-class ShippingNotesTests(unittest.TestCase):
-    """11/11 pm: Shipping Notes sits after Ship Date, starts blank on a fresh
-    line and is carried by line key through every rewrite (att_order_status
-    writes it every morning)."""
+class ShippingNotesGone(unittest.TestCase):
+    """12/10, Carlos: "lets just remove the shipping notes column"."""
 
-    def test_blank_on_fresh_lines_and_carried(self):
+    def test_removed_with_what_people_typed_kept(self):
+        self.assertNotIn("Shipping Notes", T.HEADERS)
+        hdr = ["Customer", "Wireless Order #", "Line", "Notes", "Shipping Notes"]
+        rows, saved = T.absorb_shipping_notes([
+            hdr, ["Test One", "99-1", "1", "", "12/10: Delivered Dec 9 · FedEx …3333"],
+            ["Test Two", "99-2", "1", "", "called no answer"],
+            ["Test Two", "99-2", "2", "kept", "called no answer"]])
+        self.assertEqual([r[3] for r in rows[1:]], ["", "called no answer", "kept | called no answer"])
+        self.assertEqual(saved, {"99-1|1": "12/10: Delivered Dec 9 · FedEx …3333"})
+        out = T.merge(rows[1:], [], today=TODAY, existing_header=hdr)
+        self.assertEqual({r[T._COL["Notes"]] for r in out["rows"]}, {"", "called no answer", "kept | called no answer"})
+        same = [["Customer", "Notes"], ["x", "y"]]
+        self.assertEqual(T.absorb_shipping_notes(same), (same, {}))
+
+    def test_shipping_status_still_carried(self):
         r = T.line_row(line(), "11/11/2026")
-        self.assertEqual(len(r), len(T.HEADERS))
-        self.assertEqual(r[T._COL["Shipping Notes"]], "")
         self.assertEqual(r[T._COL["Delivered"]], "")
         self.assertEqual(r[T._COL["Ship Date"]], "10/25/2026")
-        self.assertEqual(r[T._COL["Churn Bucket"]], "")                 # still last
-        prior = list(r); prior[T._COL["Shipping Notes"]] = "11/11 AT&T: on the way; FedEx 879: returning"
-        out = T.merge([prior], [line()], today=TODAY)
-        self.assertEqual(out["rows"][0][T._COL["Shipping Notes"]], "11/11 AT&T: on the way; FedEx 879: returning")
-        self.assertIn("Shipping Notes", T.CARRIED)
         self.assertIn("Shipping Status", T.CARRIED)
         self.assertEqual(r[T._COL["Shipping Status"]], "")
 
@@ -486,7 +491,6 @@ class ChurnBucketTests(unittest.TestCase):
 
     def test_last_column_and_fresh_rows(self):
         self.assertEqual(T.HEADERS[-3], "Churn Bucket")                 # Port Status last since 11/18; Delivered Message Sent between (11/27)
-        self.assertEqual(T.HEADERS[_COLX("Shipping Notes") + 1], "Tracking Number")   # 12/10: right beside the notes
         self.assertEqual(T.HEADERS[_COLX("Tracking Number") + 1], "Churn Bucket")
         r = T.line_row(line(line_status="Active"), "11/09/2026", active_of=lambda l: "11/3/2026")
         self.assertEqual(r[T._COL["Churn Bucket"]], "0-30 Day")
@@ -521,7 +525,7 @@ class HoverNoteTests(unittest.TestCase):
         self.assertEqual(len(wipes), 1)
         # 11/17: every column, so a column move leaves no note behind on the wrong column
         self.assertEqual(wipes[0]["range"]["startColumnIndex"], 0)
-        self.assertGreater(wipes[0]["range"]["endColumnIndex"], T._COL["Shipping Notes"])
+        self.assertGreater(wipes[0]["range"]["endColumnIndex"], T._COL["Tracking Number"])
         self.assertEqual(wipes[0]["cell"], {"note": ""})
 
 
@@ -619,8 +623,8 @@ class Nov17Columns(unittest.TestCase):
                      "Email": "a@b.com"})
         out = T.merge([[full[h] for h in old_hdr]], [], today=TODAY, existing_header=old_hdr)
         r = dict(zip(T.HEADERS, out["rows"][0]))
-        self.assertEqual((r["Notes"], r["Being worked on"], r["Shipping Notes"], r["Zip"], r["Email"]),
-                         ("n1", "Not saveable", "11/16: x", "75060", "a@b.com"))
+        self.assertEqual((r["Notes"], r["Being worked on"], r["Zip"], r["Email"]),
+                         ("n1", "Not saveable", "75060", "a@b.com"))
         self.assertEqual((r["Phone #"], r["DSI #"], r["Taylor's Notes"], r["Cancel / Disconnect Date"]),
                          ("945-392-8474", "DSI123", "", ""))
 
@@ -666,10 +670,10 @@ class TrackingNumberTests(unittest.TestCase):
     number with a hyperlink to where it should open"."""
     FX, UPS = "111122223333", "1Z0000000000000001"
 
-    def _row(self, line_no, track, notes):
+    def _row(self, line_no, track):
         r = [""] * len(T.HEADERS)
         for k, v in {"Wireless Order #": "99-1", "Line": line_no, "Customer": "Test One",
-                     "Tracking Number": track, "Shipping Notes": notes}.items():
+                     "Tracking Number": track}.items():
             r[T._COL[k]] = v
         return r
 
@@ -678,30 +682,19 @@ class TrackingNumberTests(unittest.TestCase):
         self.assertIn("Tracking Number", T._TEXT_COLS)      # 12+ digits must never become a number
 
     def test_links_go_back_on_after_a_rewrite(self):
-        rows = [self._row("1", self.FX, "12/10: Delivered Dec 9 · FedEx …3333 | Delivered Dec 8 · UPS …0001"),
-                self._row("2", "%s, %s" % (self.FX, self.UPS), ""),
-                self._row("3", "", "12/10: Ordered Dec 7, not shipped yet")]
-        track, notes = T.link_requests(7, rows)
+        rows = [self._row("1", self.FX), self._row("2", "%s, %s" % (self.FX, self.UPS)), self._row("3", "")]
+        (track,) = T.link_requests(7, rows)
         self.assertEqual(track["updateCells"]["start"]["columnIndex"], T._COL["Tracking Number"])
-        self.assertEqual(notes["updateCells"]["start"]["columnIndex"], T._COL["Shipping Notes"])
-        uris = lambda req, i: [x["format"]["link"]["uri"] for x in
-                               req["updateCells"]["rows"][i]["values"][0].get("textFormatRuns", [])
-                               if x["format"].get("link")]
-        self.assertEqual(uris(track, 0), ["https://www.fedex.com/fedextrack/?trknbr=" + self.FX])
-        self.assertEqual(len(uris(track, 1)), 2)
-        self.assertIn("ups.com", uris(track, 1)[1])
-        self.assertEqual(track["updateCells"]["rows"][2]["values"][0], {})
-        # line 1's note names both packages: the UPS one is known from line 2
-        self.assertEqual(len(uris(notes, 0)), 2)
-        # the words themselves never change
-        self.assertEqual([v["values"][0].get("userEnteredValue", {}).get("stringValue", "")
-                          for v in notes["updateCells"]["rows"]],
-                         [r[T._COL["Shipping Notes"]] for r in rows])
-        for req in (track, notes):                          # Sheets refuses a run that starts at the end
-            for v in req["updateCells"]["rows"]:
-                c = v["values"][0]
-                for run in c.get("textFormatRuns", []):
-                    self.assertLess(run["startIndex"], len(c["userEnteredValue"]["stringValue"]))
+        cells = [v["values"][0] for v in track["updateCells"]["rows"]]
+        uris = [[x["format"]["link"]["uri"] for x in c.get("textFormatRuns", []) if x["format"].get("link")]
+                for c in cells]
+        self.assertEqual(uris[0], ["https://www.fedex.com/fedextrack/?trknbr=" + self.FX])
+        self.assertEqual(len(uris[1]), 2)
+        self.assertIn("ups.com", uris[1][1])
+        self.assertEqual(cells[2], {})
+        for c in cells:                                     # Sheets refuses a run that starts at the end
+            for run in c.get("textFormatRuns", []):
+                self.assertLess(run["startIndex"], len(c["userEnteredValue"]["stringValue"]))
 
     def test_each_line_gets_its_own_package(self):
         from automations.nds_metrics import att_order_status as A

@@ -1,5 +1,12 @@
-"""AT&T's own order status (and FedEx's) for every NDS line still in
-"Shipped" -> the NDS Order Log tab's Shipping Notes column.
+"""AT&T's own order status (and FedEx's / UPS's) for every NDS line still
+open -> the NDS Order Log tab's Shipping Status and Tracking Number columns.
+
+Since 2026-12-10 (Carlos: "lets just remove the shipping notes column") the
+sentence per order is no longer on the tab. The job still needs it -- which
+order was checked longest ago, and the carrier's last real word when FedEx
+walls a run -- so it lives in NOTES_FILE on the machine that runs this;
+with_notes() lays it over the tab's rows. The history below is from when it
+was a column.
 
 Carlos 2026-11-11 pm: "we need a shipping notes column right next to the ship
 date for all of these sales that say shipped ... whenever something is
@@ -37,6 +44,7 @@ import json
 import re
 import sys
 import time
+from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
 from automations.nds_metrics.run import OUT_DIR, REPO_ROOT
@@ -67,7 +75,8 @@ FEDEX_NOISE_RE = re.compile(r"delivery manager|register or log in|view more deta
 PROFILE_DIR = REPO_ROOT / "automations" / "uploaded" / ".att_profile"
 STALE_DAYS = 0                   # every Shipped line, every day (was 3 until 11/11 pm)
 NOTE_TAG = "AT&T:"
-COL_OUT = "Shipping Notes"       # the column written (Notes until 11/11 pm)
+COL_OUT = "Shipping Notes"       # the job's own memory, NOT a tab column since 12/10 (with_notes)
+NOTES_FILE = Path.home() / ".config" / "recruiting-report" / "nds_att_order_notes.json"
 COL_TRACK = "Tracking Number"    # the full number(s), linked (12/10)
 FILL_MINUTES = 10                # the daily run's time for orders with no number yet
 COL_STATUS = "Shipping Status"   # one carrier word per line, left of the notes (11/12 pm)
@@ -114,6 +123,61 @@ def _hdr(header: Sequence[str]) -> Dict[str, int]:
 def _cell(row: Sequence[str], cols: Dict[str, int], name: str) -> str:
     i = cols.get(name.lower())
     return _norm(row[i]) if i is not None and i < len(row) else ""
+
+
+JOB_NOTE_RE = re.compile(r"^\d\d/\d\d(?: AT&T)?: ")     # "12/10: Delivered Dec 9 · FedEx …": this job's words
+
+
+def load_notes() -> Dict[str, str]:
+    """{"<Wireless Order #>|<Line>": last reading}; {} when there is none yet."""
+    try:
+        return dict(json.loads(NOTES_FILE.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_notes(new: Dict[str, str]) -> None:
+    """Merge `new` into the file (written whole, then swapped in)."""
+    if not new:
+        return
+    notes = load_notes()
+    notes.update(new)
+    NOTES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = NOTES_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(notes, ensure_ascii=False, indent=0), encoding="utf-8")
+    tmp.replace(NOTES_FILE)
+
+
+def with_notes(values: Sequence[Sequence[str]], notes: Optional[Dict[str, str]] = None) -> List[List[str]]:
+    """The tab's values (header first) with the remembered Shipping Notes laid
+    on as a last column -- in memory only. A tab that still has the column is
+    returned as it is."""
+    if not values:
+        return []
+    cols = _hdr(values[0])
+    if COL_OUT.lower() in cols:
+        return [list(r) for r in values]
+    notes = load_notes() if notes is None else notes
+    width = len(values[0])
+    out = [list(values[0]) + [COL_OUT]]
+    for r in values[1:]:
+        r = list(r) + [""] * (width - len(r))
+        out.append(r + [notes.get(note_key(_cell(r, cols, "Wireless Order #"), _cell(r, cols, "Line")), "")])
+    return out
+
+
+def note_key(order: str, line: str) -> str:
+    return "%s|%s" % (_norm(order), _norm(line))
+
+
+def notes_on_tab(values: Sequence[Sequence[str]]) -> Dict[str, str]:
+    """This job's readings off a tab that still has the column, for the file."""
+    cols = _hdr(values[0]) if values else {}
+    if COL_OUT.lower() not in cols:
+        return {}
+    return {note_key(_cell(r, cols, "Wireless Order #"), _cell(r, cols, "Line")): _cell(r, cols, COL_OUT)
+            for r in values[1:]
+            if _cell(r, cols, "Wireless Order #") and JOB_NOTE_RE.match(_cell(r, cols, COL_OUT))}
 
 
 # 11/27, Carlos: "lets check the status of all orders until they're marked
@@ -516,38 +580,6 @@ TRACK_URLS = {
 }
 
 
-def tracking_runs(body: str, trackings: Sequence[str]) -> List[dict]:
-    """Sheets textFormatRuns that turn each "FedEx …8564" / "UPS …4036" in
-    the cell into a link to that carrier's tracking page (Carlos 11/12:
-    "are we able to make it clickable so it takes us straight to the
-    link"). `trackings` are the page's full numbers ("FedEx 879024018564");
-    the label in the cell carries the last four digits."""
-    runs: List[dict] = []
-    full = {}
-    for t in trackings or ():
-        bits = str(t).split()
-        if len(bits) == 2:
-            full[(bits[0], bits[1][-4:])] = bits[1]
-    for m in re.finditer(r"(FedEx|UPS|USPS) …(\w{4})", body or ""):
-        n = full.get((m.group(1), m.group(2)))
-        url = TRACK_URLS.get(m.group(1))
-        if not n or not url:
-            continue
-        runs.append({"startIndex": m.start(), "format": {"link": {"uri": url.format(n=n)},
-                                                          "foregroundColor": {"red": 0.07, "green": 0.33, "blue": 0.8},
-                                                          "underline": True}})
-        # a run may not start AT the end of the text -- Sheets rejects the
-        # whole request ("startIndex must be less than the length"), and the
-        # label is always the cell's last words, so until 11/29 every write
-        # failed over to plain text: no link, no hover note, no Shipping Status
-        if m.end() < len(body):
-            runs.append({"startIndex": m.end(), "format": {}})
-    # a run list must start at 0
-    if runs and runs[0]["startIndex"] > 0:
-        runs.insert(0, {"startIndex": 0, "format": {}})
-    return runs
-
-
 def carrier_of(number: str) -> str:
     """UPS numbers start 1Z; USPS's are 20+ digits starting 9; the rest of
     what AT&T ships with is FedEx."""
@@ -630,30 +662,12 @@ def keep_fedex_from(body: str, prev: str) -> str:
     return "%s: %s" % (m.group(1), " | ".join(out))
 
 
-def detail_text(summary: Dict[str, object], today: dt.date, carrier: Sequence[str] = ()) -> str:
-    """The hover note: everything AT&T and FedEx said, one item per line."""
-    parts = ["Checked %s" % dt.datetime.now().strftime("%m/%d/%Y %H:%M"), ""]
-    parts.extend("AT&T: " + l for l in (summary.get("lines") or []))
-    parts.extend(str(c) for c in (carrier or ()) if c)
-    return "\n".join(parts)
-
-
 def note_text(summary: Dict[str, object], today: dt.date, carrier: Sequence[str] = ()) -> str:
     parts = [l for l in (summary.get("lines") or []) if not l.lower().startswith("fedex tracking")]
     for n in (summary.get("trackings") or ([summary["tracking"]] if summary.get("tracking") else [])):
         parts.append("tracking %s" % n)
     parts.extend(c for c in carrier if c)
     return "%s %s %s" % (today.strftime("%m/%d"), NOTE_TAG, "; ".join(parts))
-
-
-def already_noted(notes: str, body: str) -> bool:
-    """The same AT&T words are already in the line's Notes (any day)."""
-    want = body.split(NOTE_TAG, 1)[-1].strip().lower()
-    for chunk in (notes or "").split(NOTE_TAG)[1:]:
-        have = chunk.split("|")[0].strip().lower()
-        if have == want:
-            return True
-    return False
 
 
 def _dismiss_overlays(page, log=print) -> None:
@@ -1048,6 +1062,9 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
     if not rows:
         log("[att] the NDS Order Log tab is empty")
         return 0
+    if live:
+        save_notes(notes_on_tab(rows))      # a tab from before 12/10 still has the column
+    rows = with_notes(rows)
     header = rows[0]
     # the status column follows the notes first (lines no longer in Shipped
     # keep their last note; a weak status beside a real reading is lifted)
@@ -1108,18 +1125,14 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
         log("[att] nothing to look up")
         return 0
     cols = _hdr(header)
-    i_notes = cols[COL_OUT.lower()]
     i_status = cols[COL_STATUS.lower()]
     i_track = cols.get(COL_TRACK.lower())       # None until the tab's next rewrite adds it
     PROFILE_DIR.mkdir(parents=True, exist_ok=True)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    import gspread
-    cells = []
-    pending = []
     fedex_seen: Dict[str, str] = {}
     ups_seen: Dict[str, str] = {}
     fedex_blank = 0
-    written = 0
+    written = write_failed = 0
     read = failed = unchanged = 0
     with sync_playwright() as p:
         def _open():
@@ -1249,22 +1262,9 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                 packages = package_lines(s.get("text", ""), today, carrier)
                 body = short_text(s.get("text", ""), today, carrier) or note_text(s, today, carrier)
                 body = keep_fedex_from(body, o["lines"][0]["notes"] if o["lines"] else "")
-                detail = detail_text(s, today, carrier)
                 log("    %s" % body)
-                batch = []
                 reqs = []
-                runs = tracking_runs(body, shipment_trackings(s.get("text", "")))
                 for ln in o["lines"]:
-                    # one request per line: the short status as the value, the
-                    # carrier labels as links, the full detail as the hover note
-                    # (Carlos 11/11 + 11/12). Written even when the words did
-                    # not change, since the tab rewrite drops links and notes.
-                    cell = {"userEnteredValue": {"stringValue": body}, "note": detail}
-                    if runs:
-                        cell["textFormatRuns"] = runs
-                    reqs.append({"updateCells": {
-                        "start": {"sheetId": ws.id, "rowIndex": ln["row"] - 1, "columnIndex": i_notes},
-                        "rows": [{"values": [cell]}], "fields": "userEnteredValue,textFormatRuns,note"}})
                     # the Shipping Status cell, per line; a weak word today
                     # ("Not checked", "No record yet") never replaces a real one
                     st = status_for_line(body, packages, ln["phone"]) or line_status(packages, ln["phone"])
@@ -1284,34 +1284,17 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                             "fields": "userEnteredValue,textFormatRuns"}})
                     if ln["notes"].strip() == body:
                         unchanged += 1
-                    else:
-                        batch.append(gspread.cell.Cell(ln["row"], i_notes + 1, body))
-                cells.extend(batch)
                 # written as it goes: ~40 orders x (AT&T + FedEx pages) runs
                 # long, and a run cut off by its timeout must keep what it read
-                if live and reqs:
-                    try:
-                        _retry(lambda: sh.batch_update({"requests": reqs}))
-                        written += len(batch)
-                    except Exception as e:  # noqa: BLE001
-                        # the status cells ride in the same request, so a bad
-                        # link must not take them down too: once more without
-                        # the links, then plain text at the end
-                        log("    (write failed: %s -- trying again without the links)" % str(e)[:160])
-                        plain = []
-                        for rq in reqs:
-                            rq = json.loads(json.dumps(rq))
-                            for row in rq["updateCells"]["rows"]:
-                                for v in row["values"]:
-                                    v.pop("textFormatRuns", None)
-                            rq["updateCells"]["fields"] = rq["updateCells"]["fields"].replace(",textFormatRuns", "")
-                            plain.append(rq)
+                if live:
+                    save_notes({note_key(o["order"], ln["line"]): body for ln in o["lines"]})
+                    if reqs:
                         try:
-                            _retry(lambda: sh.batch_update({"requests": plain}))
-                            written += len(batch)
-                        except Exception as e2:  # noqa: BLE001
-                            log("    (write failed again, kept for the end: %s)" % type(e2).__name__)
-                            pending.extend(batch)
+                            _retry(lambda: sh.batch_update({"requests": reqs}))
+                            written += len(o["lines"])
+                        except Exception as e:  # noqa: BLE001
+                            log("    (write failed: %s)" % str(e)[:160])
+                            write_failed += 1
         finally:
             ctx.close()
             if fx:
@@ -1319,15 +1302,12 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                     fx[0].close()
                 except Exception:  # noqa: BLE001
                     pass
-    log("[att] %d order(s) read, %d failed, %d line note(s) to write (%d already said this)"
-        % (read, failed, len(cells), unchanged))
+    log("[att] %d order(s) read, %d failed (%d line(s) already said this)" % (read, failed, unchanged))
     if not live:
         log("[att] dry run -- nothing written (pass --live)")
         return 0
-    if pending:
-        _retry(lambda: ws.update_cells(pending, value_input_option="RAW"))
-        written += len(pending)
-    log("[att] %s written on %d line(s)" % (COL_OUT, written))
+    log("[att] %s / %s written on %d line(s), %d order(s) not written"
+        % (COL_STATUS, COL_TRACK, written, write_failed))
     # the same notes -> status pass as at the start, on what this run just
     # wrote: a FedEx page that came back blank keeps yesterday's "Delivered
     # Nov 24" in the notes (keep_fedex_from) while the line's status read
@@ -1336,7 +1316,7 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
     # but not the shipping status").
     try:
         import gspread
-        after = _retry(lambda: ws.get_all_values())
+        after = with_notes(_retry(lambda: ws.get_all_values()))
         i_st = _hdr(after[0])[COL_STATUS.lower()]
         # only a weak status ("", Not checked, No record yet) is upgraded here
         late = [f for f in status_sync(after[0], after[1:])
@@ -1383,7 +1363,7 @@ def fill_tracking(*, live: bool = False, limit: Optional[int] = None, only: Sequ
     from automations.recruiting_report.fill import open_by_key, _retry
     sh = open_by_key(T.VANTURA_SHEET_ID)
     ws = sh.worksheet(T.TAB)
-    rows = _retry(lambda: ws.get_all_values())
+    rows = with_notes(_retry(lambda: ws.get_all_values()))
     if COL_TRACK.lower() not in _hdr(rows[0]):
         log("[att] the tab has no %s column yet -- nothing filled" % COL_TRACK)
         return 0
@@ -1454,7 +1434,7 @@ def fill_tracking(*, live: bool = False, limit: Optional[int] = None, only: Sequ
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="nds_att_order_status",
-                                 description="AT&T + FedEx status for every order not marked Delivered yet -> NDS Order Log Shipping Status / Notes")
+                                 description="AT&T + FedEx status for every order not marked Delivered yet -> NDS Order Log Shipping Status / Tracking Number")
     ap.add_argument("--live", action="store_true", help="write the notes (default: dry run)")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--order", action="append", default=[], help="only this Wireless Order # (repeatable)")
@@ -1465,7 +1445,7 @@ def main(argv=None) -> int:
                     help="READ-ONLY: look up the --order(s) whatever their Line Status, print what "
                          "AT&T and FedEx say, write nothing (beats --live)")
     ap.add_argument("--status-only", action="store_true",
-                    help="only set Shipping Status from the Shipping Notes already on the tab (no lookups)")
+                    help="only set Shipping Status from the readings already saved (no lookups)")
     ap.add_argument("--shipped-only", action="store_true",
                     help="the old rule: only lines in Shipped with no Delivered date")
     ap.add_argument("--minutes", type=float, default=RUN_MINUTES,

@@ -80,13 +80,16 @@ HEADERS = ("Week Ending", "Pay Period", "Order Date",
            "Type", "Plan",                                                    # ... these two too (11/17 pm)
            "Shipping Status",
            "Taylor's Notes", "Notes", "Being worked on",
-           "Shipping Notes", "Tracking Number", "Churn Bucket", "Delivered Message Sent", "Port Status")
+           "Tracking Number", "Churn Bucket", "Delivered Message Sent", "Port Status")
 # 2026-12-10, Carlos: "next to the shipping notes lets add tracking number with
 # a hyperlink to where it should open" -- the line's full carrier number(s) off
 # AT&T's order page (att_order_status), each one a link to the carrier's page.
 # The rewrite below writes plain text, so link_requests puts the links back
-# after every rewrite, in this column and on the "FedEx …1234" labels in
-# Shipping Notes (all 554 of those had lost theirs to the last rewrite).
+# after every rewrite.
+# Same evening: "lets just remove the shipping notes column" -- gone from the
+# tab. att_order_status keeps its readings in a file of its own, and
+# absorb_shipping_notes saves what the column held the first time through
+# (the Shipping Notes history further down is from when it was here).
 # 2026-11-29, Carlos: "The DTR status would be the Cancel Date, and it's either
 # going to have a Cancel Date, a Disconnect Date, or an Active Date. Let's just
 # put the Disconnect and Cancel dates together." -- "Disconnect Date" is now
@@ -178,7 +181,7 @@ GROUPS = ((DATE_GROUP_AFTER, DATE_GROUP_COLS), (GROUP_AFTER, GROUP_COLS))
 # tab by hand before the code knew it (2026-10-29) -- a rewrite without it here would
 # have dropped the column.
 CARRIED = ("Shipping Status", "Taylor's Notes", "Notes", "Being worked on",
-           "Shipping Notes", "Tracking Number", "Delivered Message Sent")   # in HEADERS order
+           "Tracking Number", "Delivered Message Sent")   # in HEADERS order
 # The typed columns' dropdown choices. "Not saveable" on Being worked on since
 # 2026-11-14, Carlos: "under the being worked on column/drop down lets add a
 # not saveable option" -- a customer nobody can win back, so the line stops
@@ -931,7 +934,7 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int,
     # columns wide enough for full names (auto-fit, then a floor for the typed columns)
     reqs.append({"autoResizeDimensions": {"dimensions": {"sheetId": sheet_id, "dimension": "COLUMNS",
                                                          "startIndex": 0, "endIndex": n_cols}}})
-    for name, px in (("Notes", 220), ("Taylor's Notes", 220), ("Shipping Notes", 260), ("Tracking Number", 190), ("Shipping Status", 170), ("Being worked on", 130), ("Delivered Message Sent", 150),
+    for name, px in (("Notes", 220), ("Taylor's Notes", 220), ("Tracking Number", 190), ("Shipping Status", 170), ("Being worked on", 130), ("Delivered Message Sent", 150),
                      ("Customer", 190), ("Rep", 190), ("Device", 170),
                      ("Email", 210), ("Pay Period", 185), ("Churn Bucket", 110)):
         c = _COL[name]
@@ -951,31 +954,34 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int,
 
 
 def link_requests(sheet_id: int, rows: Sequence[Sequence[str]]) -> List[dict]:
-    """The carrier links on Tracking Number and Shipping Notes, for the rows as
-    just written (first data row = sheet row 2). A label in the notes is
-    linked off the numbers held by any line of the same order."""
+    """The carrier links on Tracking Number, for the rows as just written
+    (first data row = sheet row 2)."""
     from automations.nds_metrics import att_order_status as A
-    t, n = _COL["Tracking Number"], _COL["Shipping Notes"]
+    t = _COL["Tracking Number"]
+    data = [{"values": [A.tracking_cell(A.split_numbers(r[t] if t < len(r) else ""))]} for r in rows]
+    return [{"updateCells": {"start": {"sheetId": sheet_id, "rowIndex": 1, "columnIndex": t},
+                             "rows": data, "fields": "userEnteredValue,textFormatRuns"}}] if data else []
 
-    def at(r, c):
-        return str(r[c]) if c < len(r) else ""
-    by_order: Dict[tuple, List[str]] = collections.defaultdict(list)
-    for r in rows:
-        by_order[_order_id(at(r, _COL["Wireless Order #"]), at(r, _COL["DSI #"]))].extend(
-            A.split_numbers(at(r, t)))
-    track, notes = [], []
-    for r in rows:
-        track.append({"values": [A.tracking_cell(A.split_numbers(at(r, t)))]})
-        body = at(r, n)
-        cell: dict = {"userEnteredValue": {"stringValue": body}} if body else {}
-        oid = _order_id(at(r, _COL["Wireless Order #"]), at(r, _COL["DSI #"]))
-        runs = A.tracking_runs(body, ["%s %s" % (A.carrier_of(x), x) for x in by_order[oid]]) if oid else []
-        if runs:
-            cell["textFormatRuns"] = runs
-        notes.append({"values": [cell]})
-    return [{"updateCells": {"start": {"sheetId": sheet_id, "rowIndex": 1, "columnIndex": c},
-                             "rows": data, "fields": "userEnteredValue,textFormatRuns"}}
-            for c, data in ((t, track), (n, notes)) if data]
+
+def absorb_shipping_notes(values: Sequence[Sequence[str]]) -> tuple:
+    """A tab that still has the Shipping Notes column, about to lose it ->
+    (the rows with anything a PERSON typed there added to Notes, {the morning
+    job's own readings, for its file}). Other tabs come back unchanged."""
+    from automations.nds_metrics import att_order_status as A
+    if not values:
+        return list(values), {}
+    at = {" ".join(str(h).split()): i for i, h in enumerate(values[0])}
+    if "Shipping Notes" not in at or "Notes" not in at:
+        return list(values), {}
+    i_s, i_n = at["Shipping Notes"], at["Notes"]
+    out = [list(values[0])]
+    for r in values[1:]:
+        r = list(r) + [""] * (len(values[0]) - len(r))
+        typed = str(r[i_s]).strip()
+        if typed and not A.JOB_NOTE_RE.match(typed) and typed.lower() not in str(r[i_n]).lower():
+            r[i_n] = (str(r[i_n]).strip() + _NOTE_SEP + typed) if str(r[i_n]).strip() else typed
+        out.append(r)
+    return out, A.notes_on_tab(values)
 
 
 def fill_dead_dates(rows: List[List[str]], dead_lookup) -> int:
@@ -1030,7 +1036,12 @@ def push(lines: Sequence[dict], *, today: Optional[dt.date] = None,
     today = today or dt.date.today()
     sh = open_by_key(sheet_id or VANTURA_SHEET_ID)
     ws = _ensure_tab(sh, TAB, cols=len(HEADERS))
-    prior = _retry(lambda: ws.get_all_values())
+    prior, readings = absorb_shipping_notes(_retry(lambda: ws.get_all_values()))
+    if readings:
+        from automations.nds_metrics import att_order_status
+        att_order_status.save_notes(readings)      # before the column goes; an error here stops the rewrite
+        log("[nds] NDS Order Log tab: Shipping Notes column removed, %d reading(s) saved to %s"
+            % (len(readings), att_order_status.NOTES_FILE.name))
     result = merge(prior[1:] if prior else [], lines, today=today,
                    existing_header=prior[0] if prior else None, zip_of=zip_of,
                    zip_lookup=zip_lookup, email_of=email_of, email_lookup=email_lookup,

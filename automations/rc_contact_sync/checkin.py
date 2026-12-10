@@ -121,7 +121,7 @@ DEFAULT_KINDS = ("help_activate", "active7", "active21")
 # chain that says the customer is not activating / asked us to stop.
 DO_NOT_TEXT = ("do not text", "don't text", "dont text", "no more texts", "stop texting",
                "hold texts")   # HOLD TEXTS = answer their open question first
-NOTE_COLS = ("Taylor's Notes", "Notes", "Being worked on", "Shipping Notes")
+NOTE_COLS = ("Taylor's Notes", "Notes", "Being worked on")
 
 # Carlos 2026-11-27, after the check-ins went out: "Daisy got a text message,
 # and she's someone you can see that there's been a good amount of
