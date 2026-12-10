@@ -110,10 +110,10 @@ OFFICES: Dict[str, Office] = {
                   team="Ambient", group="Ambient Managing Partners",
                   tz="America/Chicago"),
     # Megan 2026-12-10: "Dana isn't getting this text - we need to get it posted
-    # for her". She has TWO active AppStream offices -- 6901 Third Coast Events
-    # (her own name) and 19085 Thrive Management (under David Robinson). Read
-    # side by side that morning: 6901 had 72 / 11 / 2, 19085 had 40 / 14 / 4.
-    # Megan picked: "third coast". 19085 is NOT texted to her group.
+    # for her". Her AppStream office is 6901 Third Coast Events (her own name).
+    # 19085 Thrive Management is David Robinson's office, NOT hers -- an old
+    # Slack note tied it to her and her Lucy ECO login was first put there by
+    # mistake; Megan moved the login to 6901 on 2026-12-10 ("third coast").
     "dana": Office(key="dana", appstream_id="6901", owner="Dana Iverson",
                   team="Third Coast", group="LUCY AI",
                   tz="America/Chicago"),
