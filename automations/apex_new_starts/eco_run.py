@@ -383,8 +383,9 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
     # flag only ever said "nobody has watched one yet", and now somebody
     # has.
 
-    # NOBODY IS WATCHING THIS ONE -- no window on the owner's screen.
-    with apex.ApexSession(log=log, visible=False) as s:
+    # NOBODY IS WATCHING THIS ONE -- no window on the owner's screen, so Lucy
+    # signs in by herself with the owner's authenticator (auto_login).
+    with apex.ApexSession(log=log, visible=False, auto_login=True) as s:
         s.require_login()
         out = fill_week(s.page, got["ready"], hires, monday,
                         genders=genders, log=log)
@@ -409,7 +410,7 @@ def _apex_state(ready, log=print) -> Dict:
     if not names:
         return {}
     try:
-        with apex.ApexSession(log=log, visible=False) as s:
+        with apex.ApexSession(log=log, visible=False, auto_login=True) as s:
             s.require_login()
             from automations.apex_new_starts import drive
             if not drive.to_roster(s.page, log=log):

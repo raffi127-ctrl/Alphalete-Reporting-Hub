@@ -1,8 +1,11 @@
 """Drive Apex (apex.herbjoyent.com) to add one new start, from a real session.
 
-NO CREDENTIAL HANDLING, EVER. This opens a browser and WAITS for a human to
-sign in, exactly like `blueink_docs.session --login`. It never types a password
-and it never sets one.
+THE SIGN-IN. On an office's own computer (eco_run, `auto_login=True`) Lucy
+signs in by herself with the owner's saved login and authenticator key --
+icd_alerts.apex_login, the same sign-in the PNL uses, set up once by the owner
+with apex_2fa_setup (2026-12-10). Everywhere else this opens a browser and
+WAITS for a person to sign in, exactly like `blueink_docs.session --login`:
+their password is never typed or read, and none is ever set.
 
 WHY IT DOESN'T COPY THE EVERYDAY CHROME PROFILE (the way apex_payroll does).
 Tried that first, 2026-09-03, and it cannot work for this app. Apex's login is
@@ -319,10 +322,20 @@ class ApexSession:
     """
 
     def __init__(self, log=print, *, login_timeout_s: int = 600,
-                 visible: bool = True):
+                 visible: bool = True, auto_login: bool = False):
         self.log = log
         self.visible = visible
         self.login_timeout_s = login_timeout_s
+        # LUCY SIGNS IN BY HERSELF, with the owner's authenticator key
+        # (icd_alerts.apex_login, set up once by apex_2fa_setup). Megan,
+        # 2026-12-10: "shouldn't raf's eco machine auto login to apex since we
+        # set up the authenticator" -- it should, and only the PNL did.
+        #
+        # OFF BY DEFAULT, ON ONLY FOR THE OFFICE'S OWN RUN (eco_run). The saved
+        # login belongs to whichever owner set it up on that machine, so a
+        # watched run on one of OUR machines must never pick it up and sign
+        # into somebody else's Apex: those keep waiting for a person.
+        self.auto_login = auto_login
         self._pw = None
         self.ctx = None
         self.page = None
@@ -537,10 +550,13 @@ class ApexSession:
         return not _AUTH_PATH.search(url)
 
     def require_login(self) -> None:
-        """Wait for a human to sign in, however long the 2FA takes.
+        """Get to a signed-in Apex: Lucy's own sign-in where the caller turned
+        it on (`auto_login`, the office's run), else a person, however long
+        their 2FA takes.
 
-        No password is typed here and none is read. If nobody is at the
-        keyboard this raises instead of hanging a scheduled job forever.
+        A person's sign-in is never typed for them and their password is never
+        read. A hidden window with no sign-in raises rather than waiting for
+        somebody who cannot see it.
         """
         if self.signed_in():
             self.log(f"Apex is signed in — {self.page.url}")
@@ -554,6 +570,17 @@ class ApexSession:
         if self.password_gate():
             self._say_standing_prompt()
             return
+        if self.auto_login:
+            why = self._sign_in_herself()
+            if why is None:
+                return
+            if not self.visible:
+                # Nobody can see a hidden window, so waiting ten minutes for a
+                # person to sign in there would only delay the same answer.
+                raise NotLoggedIn(
+                    "Apex is signed out and Lucy's own sign-in %s. "
+                    "Nothing was typed." % why)
+            self.log("  (Lucy's own sign-in %s -- waiting for a person)" % why)
         # No tty is NOT a reason to refuse. The wait is already bounded by
         # login_timeout_s, and the person who needs to sign in is looking at
         # the window, not at whichever shell launched it -- refusing outright
@@ -591,6 +618,46 @@ class ApexSession:
         raise NotLoggedIn(
             f"Nobody signed in within {self.login_timeout_s // 60} minutes. "
             "Nothing was typed.")
+
+
+    def _sign_in_herself(self) -> Optional[str]:
+        """Sign in with the owner's saved login + authenticator code.
+
+        None when it worked; otherwise a few words on why not -- never a
+        value. The same one-try, stop-after-MAX_FAILS rule as the PNL's
+        sign-in (they share apex_login's count), so a wrong password is never
+        tried over and over until Apex locks the owner out.
+
+        NOT UNDER apex_guard. The PNL signs in inside the read-only lock
+        because it only ever reads; this run's whole job is to save new
+        employee records, so the lock would stop the very thing it is for.
+        The sign-in itself is the same two forms either way.
+        """
+        try:
+            from automations.icd_alerts import apex_login as L
+        except Exception as e:  # noqa: BLE001
+            return "could not load (%s)" % type(e).__name__
+        login = L.creds()
+        if not login:
+            return ("is not set up on this computer (the owner runs "
+                    "apex_2fa_setup once)")
+        if L.stopped():
+            return ("stopped after %d failed tries in a row -- a person has "
+                    "to sign in once" % L.MAX_FAILS)
+        self.log("  Apex is signed out -- Lucy is signing in with the "
+                 "owner's authenticator")
+        if L.mfa_on_but_bounced(self.page):
+            ok, step = L.sign_in_again(self.page, login, log=self.log)
+        else:
+            ok, step = L.sign_in(self.page, login, log=self.log)
+        if not ok:
+            return step
+        if self.signed_in() or self._adopt_signed_in_page():
+            self.log("  signed in by Lucy -- %s" % self.page.url)
+            if self.password_gate():
+                self._say_standing_prompt()
+            return None
+        return "ended on %s" % L.where(self.page)
 
 
 class NotLoggedIn(RuntimeError):
