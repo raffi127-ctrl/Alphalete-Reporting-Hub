@@ -9,8 +9,10 @@ payout and the activation. Something must have changed."
       Every line on Carlos's owner in today's export as SCI sends it (the raw
       copy, before sara_fill), all columns, plus the HISTORY of the ones that
       move (status, dates, deposit) across every cached daily export, and
-      SaraPlus's own history and activation day -> the control sheet's
-      'DD Probe' tab. Customer, order and account values go out as short
+      SaraPlus's own history and activation day -> the 'Order Log Check' tab
+      of THIS machine's own control workbook (never AUTOMATION MASTER: it
+      stopped answering for an hour on 12/10 and took the first run down with
+      it). Customer, order and account values go out as short
       hashes (cust_key, so the deposit's rows can be joined on the other
       side), the number as its last four; address, zip and SSN never.
 
@@ -38,8 +40,7 @@ HASHED = re.compile(r"customer name|spm number|ordernumber|account ban", re.I)
 NEVER = re.compile(r"address|zip|ssn|lead ?id|lead rep id|rep number|credit", re.I)
 TRACKED = ("DTR Status", "DTR Active Date", "spe.dtr Posted Date", "spe.Status", "Order Status",
            "Status Date", "cl.DD Date", "Rep Tier Bonus Status", "Tracker Status")
-CONTROL = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
-TAB = "DD Probe"
+TAB = "Order Log Check"
 FILE_RE = re.compile(r"nds_orderlog_(\d{4}-\d{2}-\d{2})\.csv$")
 
 
@@ -58,6 +59,25 @@ def safe_cell(name: str, v) -> str:
     if name.strip().lower() == "spe.tn":
         return re.sub(r"\D", "", v)[-4:]
     return cust_key(v) if HASHED.search(name) else v
+
+
+def own_tab(rows: int, cols: int, log=print):
+    """The check tab in this machine's own control workbook, emptied; None (and a NOTE) when it has none."""
+    import gspread
+    from automations.day_orchestrator import control_books, mini_control
+    from automations.recruiting_report.fill import open_by_key
+    book = control_books.book_for(mini_control._machine_profile())
+    if not book:
+        log("[lines] NOTE: no own control workbook on this machine -- the log is all there is")
+        return None
+    sh = open_by_key(book)
+    try:
+        tab = sh.worksheet(TAB)
+        tab.clear()
+        tab.resize(rows=rows, cols=cols)
+    except gspread.WorksheetNotFound:
+        tab = sh.add_worksheet(TAB, rows=rows, cols=cols)
+    return tab
 
 
 def daily_exports(out_dir: Path = OUT_DIR) -> List[Tuple[dt.date, Path]]:
@@ -153,16 +173,11 @@ def lines(today: dt.date, log=print, write: bool = True) -> int:
         % (len(feeds), feeds[0][0] if feeds else "-", feeds[-1][0] if feeds else "-",
            sum(1 for o in out[1:] if o[1])))
     if write:
-        from automations.recruiting_report.fill import open_by_key
-        ctl = open_by_key(CONTROL)
-        try:
-            tab = ctl.worksheet(TAB)
-        except Exception:  # noqa: BLE001
-            tab = ctl.add_worksheet(TAB, rows=600, cols=40)
-        tab.clear()
-        tab.resize(rows=len(out) + 5, cols=len(head))
-        tab.update(out, "A1", value_input_option="RAW")
-        log("[lines] %d line(s) x %d column(s) -> the control sheet's '%s' tab" % (len(out) - 1, len(head), TAB))
+        tab = own_tab(len(out) + 5, len(head), log=log)
+        if tab is not None:
+            tab.update(out, "A1", value_input_option="RAW")
+            log("[lines] %d line(s) x %d column(s) -> the '%s' tab of this machine's control workbook"
+                % (len(out) - 1, len(head), TAB))
     return 0
 
 
@@ -293,7 +308,17 @@ def days(today: dt.date, log=print) -> int:
 
 def entry(args: Sequence[str]) -> int:
     today = dt.date.today()
-    say = lambda m: print(m, flush=True)   # noqa: E731
-    rc = lines(today, log=say) if "--orderlog-lines" in args else days(today, log=say)
+    kept: List[str] = []
+
+    def say(m):
+        kept.append(str(m))
+        print(m, flush=True)
+    if "--orderlog-lines" in args:
+        rc = lines(today, log=say)
+    else:
+        rc = days(today, log=say)
+        tab = own_tab(len(kept) + 5, 1, log=say)
+        if tab is not None:
+            tab.update([[k[:4000]] for k in kept], "A1", value_input_option="RAW")
     print("=== done ===", flush=True)
     return rc
