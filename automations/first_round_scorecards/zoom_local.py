@@ -79,7 +79,7 @@ def parts(folder: str) -> List[Tuple[int, str, str]]:
     q = f"'{folder}' in parents and trashed=false"
     files, tok = [], None
     while True:
-        r = svc.files().list(q=q, fields="nextPageToken,files(id,name)", pageSize=200,
+        r = svc.files().list(q=q, fields="nextPageToken,files(id,name,size)", pageSize=200,
                              pageToken=tok, supportsAllDrives=True,
                              includeItemsFromAllDrives=True).execute()
         files += r.get("files", [])
@@ -100,9 +100,32 @@ def parts(folder: str) -> List[Tuple[int, str, str]]:
         return sorted(out)
     # No Zoom transcript: one audio file per interview (Valentina, 12/7-12/9:
     # phone voice memos 'Potosí 57.m4a'), transcribed here with whisper.
-    audio = sorted((f for f in files if f["name"].lower().endswith(AUDIO_EXTS)),
-                   key=lambda f: _natural(f["name"]))
+    audio = sorted(pick_audio(files), key=lambda f: _natural(f["name"]))
     return [(i, f["name"], f["id"]) for i, f in enumerate(audio, 1)]
+
+
+MIN_AUDIO_BYTES = 1_000_000   # under ~1 min: a Zoom stop/start blip, not an interview
+
+
+def pick_audio(files: List[Dict]) -> List[Dict]:
+    """The audio files worth grading. Vicky's folder (12/8-12/9) is a Zoom
+    recording with NO .vtt: videoN<magic>.mp4 + audioN<magic>.m4a are the SAME
+    interview, so the video is dropped when its audio is there (else each
+    interview is graded twice). Files under MIN_AUDIO_BYTES are the few-second
+    parts Zoom makes on a quick stop/start (29 KB, 115 KB, 153 KB...)."""
+    names = {f["name"].lower() for f in files}
+    out = []
+    for f in files:
+        n = f["name"].lower()
+        if not n.endswith(AUDIO_EXTS):
+            continue
+        if n.startswith("video") and n.endswith(".mp4") \
+                and "audio" + n[len("video"):-len(".mp4")] + ".m4a" in names:
+            continue
+        if f.get("size") and int(f["size"]) < MIN_AUDIO_BYTES:
+            continue
+        out.append(f)
+    return out
 
 
 AUDIO_EXTS = (".m4a", ".mp3", ".wav", ".aac", ".mp4", ".mov")
