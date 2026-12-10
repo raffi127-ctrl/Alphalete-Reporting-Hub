@@ -38,5 +38,12 @@ class PartTest(unittest.TestCase):
         self.assertEqual(z.part_number("chat.txt", "619521492"), 0)
 
 
+class NaturalTest(unittest.TestCase):
+    def test_phone_memos_sort_by_number(self):
+        names = ["Potos\u00ed 61.m4a", "Potos\u00ed 9.m4a", "Potos\u00ed 55.m4a"]
+        self.assertEqual(sorted(names, key=z._natural),
+                         ["Potos\u00ed 9.m4a", "Potos\u00ed 55.m4a", "Potos\u00ed 61.m4a"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -22,9 +22,15 @@ result to Eve's DM. Nothing goes to a channel, nothing is saved.
 from __future__ import annotations
 
 import argparse
+import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Dict, List, Tuple
 
 UNLABELED = ("NONE - this transcript comes from a local Zoom recording and has no "
@@ -93,17 +99,67 @@ def parts(folder: str) -> List[Tuple[int, str, str]]:
             magic = ""
     out = [(part_number(f["name"], magic), f["name"], f["id"])
            for f in files if f["name"].endswith(".vtt")]
-    return sorted(out)
+    if out:
+        return sorted(out)
+    # No Zoom transcript: one audio file per interview (Valentina, 12/7-12/9:
+    # phone voice memos 'Potosí 57.m4a'), transcribed here with whisper.
+    audio = sorted((f for f in files if f["name"].lower().endswith(AUDIO_EXTS)),
+                   key=lambda f: _natural(f["name"]))
+    return [(i, f["name"], f["id"]) for i, f in enumerate(audio, 1)]
+
+
+AUDIO_EXTS = (".m4a", ".mp3", ".wav", ".aac", ".mp4", ".mov")
+WHISPER_MODEL = Path.home() / ".whisper-models" / "ggml-small.en.bin"
+_WHISPER_LOCK = threading.Lock()      # one whisper at a time: it uses every core
+
+
+def _natural(name: str):
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", name)]
 
 
 def _text(file_id: str) -> str:
+    return _bytes(file_id).decode("utf-8", "replace")
+
+
+def _bytes(file_id: str) -> bytes:
     from automations.first_round_scorecards import drive_auth
-    return drive_auth.service().files().get_media(fileId=file_id).execute().decode("utf-8", "replace")
+    return drive_auth.service().files().get_media(fileId=file_id).execute()
 
 
-def grade_part(file_id: str, owner: str) -> Dict:
+def _tool(name: str) -> str:
+    for p in (shutil.which(name), f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}"):
+        if p and os.path.isfile(p):
+            return p
+    raise RuntimeError(f"{name} is not installed on this machine")
+
+
+def transcribe(file_id: str, name: str) -> str:
+    """Audio file on Drive -> WEBVTT text, with the local whisper (free)."""
+    if not WHISPER_MODEL.exists():
+        raise RuntimeError(f"whisper model missing ({WHISPER_MODEL})")
+    whisper, ffmpeg = _tool("whisper-cli"), _tool("ffmpeg")
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / ("in" + Path(name).suffix.lower())
+        src.write_bytes(_bytes(file_id))
+        wav = Path(tmp) / "in.wav"
+        subprocess.run([ffmpeg, "-y", "-i", str(src), "-ar", "16000", "-ac", "1",
+                        "-c:a", "pcm_s16le", str(wav)], check=True, capture_output=True,
+                       timeout=600)
+        with _WHISPER_LOCK:
+            subprocess.run([whisper, "-m", str(WHISPER_MODEL), "-f", str(wav), "-ovtt",
+                            "-of", str(Path(tmp) / "out"), "-l", "en"], check=True,
+                           capture_output=True, timeout=1800)
+        return (Path(tmp) / "out.vtt").read_text(encoding="utf-8", errors="replace")
+
+
+def grade_part(file_id: str, owner: str, name: str = "") -> Dict:
     from automations.first_round_scorecards import grade
-    lines = vtt_lines(_text(file_id))
+    try:
+        text = (transcribe(file_id, name) if name.lower().endswith(AUDIO_EXTS)
+                else _text(file_id))
+    except Exception as e:
+        return {"error": f"could not transcribe: {type(e).__name__}: {str(e)[:150]}"}
+    lines = vtt_lines(text)
     if len(lines) < 5:
         return {"error": f"too short to grade ({len(lines)} lines)"}
     try:
@@ -117,7 +173,7 @@ def grade_part(file_id: str, owner: str) -> Dict:
 def summary(folder: str, graded: List[Tuple[int, str, Dict]]) -> str:
     from automations.first_round_scorecards import grade
     q = {k: question for k, question, _ in grade.ITEMS}
-    head = (f":test_tube: *TEST – Zoom local recordings graded by Lucy* (only you see this)\n"
+    head = (f":test_tube: *TEST – local recordings (Zoom or phone) graded by Lucy* (only you see this)\n"
             f"Drive folder `{folder}` · {len(graded)} parts")
     rows = []
     for n, name, g in graded:
@@ -147,7 +203,7 @@ def main(argv=None) -> int:
     if not found:
         return 1
     with ThreadPoolExecutor(max_workers=4) as pool:
-        res = list(pool.map(lambda p: grade_part(p[2], a.owner), found))
+        res = list(pool.map(lambda p: grade_part(p[2], a.owner, p[1]), found))
     graded = [(n, name, g) for (n, name, _), g in zip(found, res)]
     text = summary(a.folder, graded)
     print(text)
