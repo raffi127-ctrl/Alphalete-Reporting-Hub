@@ -271,6 +271,22 @@ NO_AD_ANSWERS = {
     # Colten, Camila 12/7: Robert Mathis (12/3, no Ad Title in the sheet, not
     # found on AppStream).
     "2026-12-03|robert mathis": "Indeed / Wireless Sales Representative | Training Provided",
+    # Jacob, no-ad 12/9: names typed by ear; the Call List (Jacob Dover) has
+    # them as J'Aniuyah Harris (applied 12/2), Monee Adams and Tyisha Dennis
+    # (both 12/6), all on the Bartlett ad.
+    "2026-12-02|janiuyah harris": "AT&T Retail Sales Associate, Bartlett, TN",
+    "2026-12-07|money adams": "AT&T Retail Sales Associate, Bartlett, TN",
+    "2026-12-07|taisha dennis": "AT&T Retail Sales Associate, Bartlett, TN",
+    # Eve 12/10: Ebonee Westley is Ebonee Crymes (Call List 12/2, Horn Lake
+    # Spanish ad); Antonique Johnson from AppStream's 12/7 calendar, Job Board
+    # "Handshake / Business Management Associate".
+    "2026-12-02|ebonee westley": "Account Representative - AT&T (Spanish), Horn Lake, MS",
+    "2026-12-07|antonique johnson": "Handshake / Business Management Associate",
+    # Eve 12/10, AppStream 12/4 calendar: Amaya Lewis (Handshake). Kelly
+    # Martie is Kelly Melka -- the only Kelly on Jacob's 12/4 calendar, and
+    # the Call List has her applying 12/3 to the Bartlett ad.
+    "2026-12-04|amaya lewis": "Handshake / Business Management Associate",
+    "2026-12-04|kelly martie": "AT&T Retail Sales Associate, Bartlett, TN",
 }
 # Eve 11/5: a person said this row is someone already on an ad thread under
 # another name: it only comes off the no-ad list, never posted twice.
