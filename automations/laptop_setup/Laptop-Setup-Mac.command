@@ -209,6 +209,9 @@ recall()   { [ $DRY_RUN = 0 ] && sed -n "s/^$1=//p" "$PROGRESS" 2>/dev/null | ta
 # ONE address, one line (Maud's run 2026-11-17: the reception email came out as
 # the same address on 3 lines, so the window repeated it and the Chrome check
 # could never match). Every email Lucy keeps goes through this.
+# Gmail ignores dots and anything after + in a gmail.com address
+# (john.doe@ = johndoe@); compare addresses that way.
+gnorm() { printf '%s' "$1" | tr 'A-Z' 'a-z' | perl -pe 's/^([^@+]*)(\+[^@]*)?@(gmail|googlemail)\.com$/ my $l=$1; $l=~s#\.##g; "$l\@gmail.com" /e'; }
 one_email() { printf '%s\n' "$1" | tr 'A-Z' 'a-z' | tr -d ' \r\t' | grep -m1 -oE '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]+'; }
 
 # Every page opens in Chrome's OWN "Reception" profile, never whatever
@@ -414,7 +417,11 @@ pin_tabs() {   # step-key  "Name|text-in-the-address" ...
   use_reception_profile
   _backing && return 0
   [ $DRY_RUN = 1 ] && { echo "  (dry run) Lucy would pin: ${*%%|*}"; return 0; }
-  if [ "$FORCE" = 0 ] && is_done "$key"; then ok "Pinned: ${*%%|*} (done earlier)"; return 0; fi
+  # Never trust an old "pinned" (Kareem 2026-12-10): earlier runs pinned in a
+  # different Chrome profile, the progress file said done, and nothing got
+  # pinned in the one he uses now. Look at the actual Chrome every time.
+  if [ "$FORCE" = 0 ] && [ -z "$(chk_pins "$@")" ]; then ok "Pinned: ${*%%|*}"; is_done "$key" || mark_done "$key"; return 0; fi
+  grep -vxF "$key" "$PROGRESS" > "$PROGRESS.tmp" 2>/dev/null; mv "$PROGRESS.tmp" "$PROGRESS" 2>/dev/null
   local e r left="" denied=0 try
   for try in 1 2; do
     left=""; denied=0
@@ -756,7 +763,8 @@ chk_two_gmail_pins() {
 pin_owner_gmail() {
   [ "$GO" = back ] && return 0
   [ $DRY_RUN = 1 ] && { echo "  (dry run) Lucy would pin the owner's own Gmail"; return 0; }
-  if [ "$FORCE" = 0 ] && is_done pin_owner_gmail; then ok "Owner's Gmail pinned (done earlier)"; return 0; fi
+  if [ "$FORCE" = 0 ] && [ -z "$(chk_two_gmail_pins)" ]; then ok "Owner's Gmail pinned"; is_done pin_owner_gmail || mark_done pin_owner_gmail; return 0; fi
+  grep -vxF pin_owner_gmail "$PROGRESS" > "$PROGRESS.tmp" 2>/dev/null; mv "$PROGRESS.tmp" "$PROGRESS" 2>/dev/null
   use_reception_profile
   sleep 2
   if [ "$(_auto_pin_next mail.google.com)" = pinned ]; then
@@ -859,13 +867,15 @@ _json() { perl -e 'alarm 5; exec @ARGV' plutil -extract "$2" raw -o - "$1" </dev
 # Gmail with many filters is thousands of calls. These read it once.
 _fwd_status_of() {   # forwardingAddresses.json  email -> accepted | pending | ""
   perl -MJSON::PP -e 'local $/; open my $f,"<",$ARGV[0] or exit; my $d=eval{decode_json(<$f>)}||{};
-    for (@{$d->{forwardingAddresses}||[]}) { if (lc($_->{forwardingEmail}//"") eq lc $ARGV[1]) { print $_->{verificationStatus}//""; last } }' "$1" "$2" 2>/dev/null
+    sub g { my $e=lc shift; if ($e =~ /^([^@+]*)(\+[^@]*)?\@(gmail|googlemail)\.com$/) { my $l=$1; $l=~s/\.//g; $e="$l\@gmail.com" } $e }
+    for (@{$d->{forwardingAddresses}||[]}) { if (g($_->{forwardingEmail}//"") eq g($ARGV[1])) { print $_->{verificationStatus}//""; last } }' "$1" "$2" 2>/dev/null
 }
 _has_filter() {   # filters.json  from  subject  to   -> 0 if a matching forward filter exists
   perl -MJSON::PP -e 'local $/; open my $f,"<",$ARGV[0] or exit 1; my $d=eval{decode_json(<$f>)}||{};
-    my ($from,$subj,$to)=(lc $ARGV[1], lc $ARGV[2], lc $ARGV[3]);
+    sub g { my $e=lc shift; if ($e =~ /^([^@+]*)(\+[^@]*)?\@(gmail|googlemail)\.com$/) { my $l=$1; $l=~s/\.//g; $e="$l\@gmail.com" } $e }
+    my ($from,$subj,$to)=(lc $ARGV[1], lc $ARGV[2], g($ARGV[3]));
     for (@{$d->{filter}||[]}) { my $c=$_->{criteria}||{}; my $a=$_->{action}||{};
-      next unless index(lc($c->{from}//""),$from)>=0 && lc($a->{forward}//"") eq $to;
+      next unless index(lc($c->{from}//""),$from)>=0 && g($a->{forward}//"") eq $to;
       next if $subj ne "" && index(lc($c->{subject}//""),$subj)<0;
       exit 0 } exit 1' "$1" "$2" "$3" "$4" 2>/dev/null
 }
@@ -886,7 +896,10 @@ _google_consent() {
   port=$(( 49200 + RANDOM % 600 )); state="lucy$RANDOM$RANDOM"
   # offline = a refresh token too, so a long call doesn't outlive the 1-hour
   # access token. It lives in memory only and is revoked at the end.
-  url="https://accounts.google.com/o/oauth2/v2/auth?response_type=code&access_type=offline&prompt=consent"
+  # select_account: always show the account picker -- with the owner's own
+  # Gmail now signed in to Chrome, Google would otherwise hand over THAT
+  # account, not the Sara+ one (Kareem 2026-12-10).
+  url="https://accounts.google.com/o/oauth2/v2/auth?response_type=code&access_type=offline&prompt=select_account%20consent"
   url="$url&client_id=$C_CID&redirect_uri=http://127.0.0.1:$port&state=$state&login_hint=$want"
   url="$url&scope=${scope}%20email"
   ( printf 'HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<html><body style="font:22px -apple-system;padding:40px">✅ Done. You can close this tab and go back to Lucy.</body></html>' \
@@ -951,6 +964,24 @@ gmail_auth_retry() {   # owner email -> GTOKEN (+ GMAIL_AS)
   GTOKEN="$C_TOKEN"; GREFRESH="$C_REFRESH"; GMAIL_AS="$C_AS"; return 0
 }
 gmail_auth() { gmail_auth_retry "$@"; }
+# The permission must be for the Gmail the forwarding lives in. If they
+# picked another account, say which and ask again (twice at most).
+gmail_right_account() {   # wanted email
+  local tries=0
+  [ $DRY_RUN = 1 ] && return 0
+  while [ -n "$GTOKEN" ] && [ -n "$GMAIL_AS" ] && [ "$(gnorm "$GMAIL_AS")" != "$(gnorm "$1")" ] && [ $tries -lt 2 ]; do
+    tries=$((tries+1))
+    _dialog "Step $N of $TOTAL — $TITLE" "Lucy got permission for the wrong Gmail:
+${GMAIL_AS}
+
+The forwarding is in:
+${1}
+
+Lucy will open the Google page again. Pick ${1} this time." "OK" "OK" >/dev/null
+    gmail_done; gmail_auth_retry "$1"
+  done
+  [ -z "$GTOKEN" ] || [ "$(gnorm "$GMAIL_AS")" = "$(gnorm "$1")" ]
+}
 
 gmail_done() {   # throw the permission away
   [ -n "$GTOKEN" ] && curl -fsS -d "token=${GREFRESH:-$GTOKEN}" https://oauth2.googleapis.com/revoke >/dev/null 2>&1
@@ -976,13 +1007,25 @@ _fwd_status() {   # forward-to -> accepted | pending | (empty)
   _gmail_get forwardingAddresses "$t/fa.json" && st="$(_fwd_status_of "$t/fa.json" "$1")"
   rm -rf "$t"; echo "$st"
 }
+_gmail_read_problem() {   # -> a message if Lucy can't read the right Gmail, else nothing
+  if [ -n "$GMAIL_AS" ] && [ "$(gnorm "$GMAIL_AS")" != "$(gnorm "$OWNER_EMAIL")" ]; then
+    printf "Lucy has permission for %s, but the forwarding is in %s.\n\nClick Skip, then open this link again and pick %s on the Google page." "$GMAIL_AS" "$OWNER_EMAIL" "$OWNER_EMAIL"; return
+  fi
+  local t; t="$(mktemp -d)"
+  if ! _gmail_get forwardingAddresses "$t/fa.json"; then
+    printf "Lucy couldn't read the Gmail settings (Google said %s).\n\nClick “Check again” in a moment." "${GMAIL_HTTP:-no answer}"
+  fi
+  rm -rf "$t"
+}
 chk_fwd_added() {   # forward-to
   [ -n "$GTOKEN" ] || return 0
+  local rp; rp="$(_gmail_read_problem)"; [ -n "$rp" ] && { echo "$rp"; return; }
   [ -n "$(_fwd_status "$1")" ] && return
   printf "Lucy can't find %s as a forwarding address yet.\n\n1. Click “Add a forwarding address”.\n2. Type it.\n3. Click Next. Then Proceed. Then OK.\nThen click “Check again”." "$1"
 }
 chk_fwd_accepted() {   # forward-to
   [ -n "$GTOKEN" ] || return 0
+  local rp; rp="$(_gmail_read_problem)"; [ -n "$rp" ] && { echo "$rp"; return; }
   local st; st="$(_fwd_status "$1")"
   [ "$st" = accepted ] && return
   printf "The forwarding to %s isn't approved yet.\n\nIn the reception Gmail, open “Gmail Forwarding Confirmation”, click the link, then “Confirm”.\nThen click “Check again”." "$1"
@@ -1631,7 +1674,7 @@ write_filters "$F_LUCY" "$STERLING||$LUCY_BG_INBOX"
 # forwarding, then makes the filters herself. No permission -> the old
 # import-the-file steps come back as the fallback.
 if ! is_done filters_reception || ! is_done filters_lucy; then
-  gmail_auth_retry "$OWNER_EMAIL"
+  gmail_auth_retry "$OWNER_EMAIL" && gmail_right_account "$OWNER_EMAIL"
 fi
 if is_done filters_reception; then
   ok "Owner's Gmail forwards login codes to reception (done earlier)"
@@ -1770,7 +1813,7 @@ human phone_calendar "Grab the phone.
 1. Open the App Store.
 2. Find “Google Calendar”. Tap Get.
 3. Sign in with:
-${RECEPTION_EMAIL}" "Google Calendar app on the phone"
+${CHROME_EMAIL:-$RECEPTION_EMAIL}" "Google Calendar app on the phone"
 
 # ------------------------------------------------------------------------
 }
