@@ -59,6 +59,19 @@ OFFICES: Dict[str, Office] = {
                       # Serita Dodson (Vincent's wife/admin),
                       # seritadodson517@gmail.com.
                       admins=("U0CKSM4E5Q8",)),
+    # Hasan Salame (Ascend Elite, Waco). Tab is there, never used as of
+    # 2026-12-10 -> sleeps until someone types in it. 2nd rounds live in
+    # Raf's funnel 24279 (#24279-hasans-funnel); his own 24337 has no
+    # access yet -- switch here when the team moves over. Admin unknown.
+    "hasan": Office(key="hasan", owner="Hasan Salame", appstream_id="24279",
+                    owner_slack="U09DS6TJETF",
+                    sheet="1r1fVjWy1PI7CjRFKXSErI_hh9-fX_rekF0XswgYLhdo"),
+    # NOT here yet (2026-12-10), no Lucy ECO either:
+    #  - Algemar Kennel: tab exists (1qzYa9pj...), but no AppStream office
+    #    of his own ("Raf's funnel for now"); 2nd rounds start 12/15.
+    #  - Salik Mallick: tab exists (All In One - Hammad/Salik), no AppStream
+    #    office on file.
+    #  - Nii Tagoe: no All In One workbook at all.
 }
 
 

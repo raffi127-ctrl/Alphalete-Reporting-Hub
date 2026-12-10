@@ -114,6 +114,15 @@ def run_office(o: C.Office, day: Optional[dt.date], sheet_only: bool,
         return "\n".join("  row %s: %s %s | %s | BOB %s" % (
             r["_row"], r["first"], r["last"], r["status"],
             r.get("bob_date", "")) for r in typed)
+    if not typed and not nearby:
+        # Eve 2026-12-10: Hasan / Algemar / Salik have the tab but never used
+        # it. Stay on for them: a tab with nothing within 7 days of the day
+        # is "not in use yet" -> no AppStream pull, no message. The first
+        # week they type in it, the check starts by itself.
+        msg = "%s: Daily Update not in use yet (nothing typed near %s/%s)" % (
+            o.owner, day.month, day.day)
+        log("  " + msg)
+        return msg
     expected = read_appstream(o, day)
     findings = A.audit(expected, typed, nearby, o.logs_no_shows)
     text = A.report(o.owner, day, len(expected), len(typed), findings)
