@@ -226,6 +226,11 @@ def main(argv=None) -> int:
     print(f"{len(found)} transcript part(s): " + ", ".join(n for _, n, _ in found))
     if not found:
         return 1
+    if any(n.lower().endswith(AUDIO_EXTS) for _, n, _ in found):
+        # install once BEFORE the threads: 4 parallel pip installs collided on
+        # Lucy 1 (12/10, parts 2 and 3 "installing it failed")
+        from automations.shared import pkg
+        pkg.ensure("faster_whisper", "faster-whisper")
     with ThreadPoolExecutor(max_workers=4) as pool:
         res = list(pool.map(lambda p: grade_part(p[2], a.owner, p[1]), found))
     graded = [(n, name, g) for (n, name, _), g in zip(found, res)]
