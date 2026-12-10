@@ -1063,7 +1063,7 @@ AUTOMATED_REPORTS = [
         "color": "#C9A227",
         "assignees": ["Lucy 4"],
         "run_machine": "Lucy 4",
-        # Run button = dry run (draws the picture, sends nothing). A live send
+        # Run button = dry run (draws the pictures, sends nothing). A live send
         # is `lucy rerun promo_watch`; it only ever sends once a day.
         "run_rerun_id": "promo_watch_dry",
         # The private rep list (repo is public, so names never go in code).
@@ -1075,21 +1075,26 @@ AUTOMATED_REPORTS = [
             "estimated_minutes": 3,
         },
         "description": (
-            "Every morning, a picture of **churn (New Internet + Wireless) and "
-            "cancel rate for just the "
+            "Every morning, **ongoing (day-by-day) cancel rate and churn (New "
+            "Internet + Wireless) for just the "
             "reps an owner is promoting out**, DM'd to Raf and the owner. "
             "Today: **Trang's team** (9 reps). The names live in the private "
             "Promo Watch Sheet (button below) — never in the code."
         ),
         "breakdown": (
-            "WHAT'S IN THE PICTURE\n"
-            "**•** One row per rep, plus a **Team** row on top (their counts "
-            "added up, then divided — never an average of rates).\n"
-            "**•** **Cancel rate, last 30 days** — canceled ÷ sold internet "
-            "orders.\n"
-            "**•** **New Internet churn** — disconnects ÷ activations for "
-            "0-30 / 30 / 60 / 90 days.\n"
-            "**•** **Wireless churn** — same, for wireless lines.\n"
+            "WHAT'S IN THE DM — 3 PICTURES, ONE ROW PER REP × THE LAST 7 DAYS\n"
+            "**•** Newest day on the left, like the Ongoing Cancel and churn "
+            "boards (Raf 12/9: \"make the cancel and the churn ongoing\").\n"
+            "**•** A **Team** row on top of each (their counts added up, then "
+            "divided — never an average of rates).\n"
+            "**•** **1. Cancel rate** — canceled ÷ sold internet orders, "
+            "Tableau's 30-day running total for each day.\n"
+            "**•** **2. New Internet churn** — disconnects ÷ activations, one "
+            "block each for 0-30 / 30 / 60 / 90 days.\n"
+            "**•** **3. Wireless churn** — same, for wireless lines.\n"
+            "**•** Churn is a today-only number in Tableau, so each morning's "
+            "is saved to the \"… - churn history\" tab of the Promo Watch "
+            "Sheet; the churn days fill in one at a time (started 12/9).\n"
             "**•** Green / yellow / red are **Tableau's own colors**.\n\n"
             "WHERE THE NUMBERS COME FROM\n"
             "**•** Cancel: Tableau → Cancel Rates Running Sum → AllExpanded → "
@@ -1108,7 +1113,7 @@ AUTOMATED_REPORTS = [
             "`automations/promo_watch/watches.py`."
         ),
         "post_run": {
-            "message_success": "✅ Promo Watch — picture made (dry run, nothing sent).",
+            "message_success": "✅ Promo Watch — pictures made (dry run, nothing sent).",
             "message_failed": "❌ Promo Watch failed — see the log above.",
         },
     },

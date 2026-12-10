@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from automations.promo_watch import render, run
+from automations.promo_watch import history, render, run
 from automations.promo_watch.watches import Watch
 
 W = Watch(key="t", title="Test Watch", owner="OWNER TEST", dm_users=("U1",))
@@ -108,11 +108,80 @@ class ReadRepsTest(unittest.TestCase):
 
 
 class RenderTest(unittest.TestCase):
-    def test_draws_a_png(self):
+    def test_draws_three_pngs(self):
         b = run.build(W, REPS, CHURN, CANCEL, WL)
+        today = dt.date(2026, 12, 9)
+        hist = history.merge([], history.snapshot_rows(b, today), today)
         with tempfile.TemporaryDirectory() as d:
-            p = render.render(b, Path(d) / "x.png", dt.date(2026, 12, 9))
-            self.assertTrue(p.exists() and p.stat().st_size > 1000)
+            ps = [render.render_cancel("T", history.ongoing_cancel(CANCEL, REPS), today, Path(d) / "c.png"),
+                  render.render_churn("T", "New Internet", history.ongoing_churn(hist, REPS, "New Internet"),
+                                      today, Path(d) / "n.png"),
+                  render.render_churn("T", "Wireless", history.ongoing_churn(hist, REPS, "Wireless"),
+                                      today, Path(d) / "w.png")]
+            for p in ps:
+                self.assertTrue(p.exists() and p.stat().st_size > 1000)
+
+
+D9, D8 = dt.date(2026, 12, 9), dt.date(2026, 12, 8)
+
+
+class HistoryTest(unittest.TestCase):
+    def test_snapshot_round_trips_through_the_tab(self):
+        b = run.build(W, REPS, CHURN, CANCEL, WL)
+        rows = history.snapshot_rows(b, D9)
+        back = history.parse_rows(history.to_cells(rows))
+        self.assertEqual(len(back), len(rows))
+        pat = [h for h in back if h["rep"] == "Pat Sample" and h["product"] == "Wireless"]
+        self.assertEqual((pat[0]["period"], pat[0]["num"], pat[0]["denom"], pat[0]["color"]),
+                         ("30", 1.0, 10.0, "Red"))
+
+    def test_rerun_same_day_replaces_not_duplicates(self):
+        b = run.build(W, REPS, CHURN, CANCEL, WL)
+        once = history.merge([], history.snapshot_rows(b, D9), D9)
+        twice = history.merge(once, history.snapshot_rows(b, D9), D9)
+        self.assertEqual(len(once), len(twice))
+
+    def test_old_days_drop_off(self):
+        old = [{"date": D9 - dt.timedelta(days=history.KEEP_DAYS + 1), "product": "Wireless",
+                "period": "30", "rep": "Pat Sample", "num": 0.0, "denom": 1.0, "pct": "0.00%", "color": ""}]
+        self.assertEqual(history.merge(old, [], D9), [])
+
+    def test_ongoing_churn_days_newest_first_and_team_per_day(self):
+        h = [{"date": D9, "product": "New Internet", "period": "0-30", "rep": "Pat Sample",
+              "num": 1.0, "denom": 10.0, "pct": "10.00%", "color": "Red"},
+             {"date": D9, "product": "New Internet", "period": "0-30", "rep": "Jo Example",
+              "num": 0.0, "denom": 30.0, "pct": "0.00%", "color": "Green"},
+             {"date": D8, "product": "New Internet", "period": "0-30", "rep": "pat  sample",
+              "num": 0.0, "denom": 9.0, "pct": "0.00%", "color": "Green"},
+             {"date": D9, "product": "New Internet", "period": "0-30", "rep": "Not Watched",
+              "num": 9.0, "denom": 9.0, "pct": "100.00%", "color": "Red"}]
+        o = history.ongoing_churn(h, REPS, "New Internet")
+        self.assertEqual(o["days"], [D9, D8])
+        self.assertEqual(o["first_day"], D8)
+        blk = o["periods"]["0-30"]
+        self.assertEqual(blk["team"][D9]["pct"], "2.50%")              # 1/40, not avg
+        self.assertEqual(blk["rows"][0]["cells"][D8]["pct"], "0.00%")  # name matched loosely
+        self.assertNotIn(D8, blk["rows"][1]["cells"])                  # Jo had no row on 12/8
+
+    def test_ongoing_cancel_seven_days_team_from_counts(self):
+        c = _cancel([{"owner": "O", "rep": "Pat Sample", "per_day": {DAY: ("10.0%", "Red"),
+                                                                       "12/08/2026": ("5.0%", "Green")}},
+                     {"owner": "O", "rep": "Jo Example", "per_day": {DAY: ("0.0%", "Green")}}],
+                    {("O", "Pat Sample"): {DAY: [1.0, 10.0], "12/08/2026": [1.0, 20.0]},
+                     ("O", "Jo Example"): {DAY: [0.0, 30.0]}})
+        c["days"] = [DAY, "12/08/2026"]
+        o = history.ongoing_cancel(c, REPS)
+        self.assertEqual(o["days"], [D9, D8])
+        self.assertEqual(o["team"][D9]["pct"], "2.5%")                  # 1/40
+        self.assertEqual(o["team"][D8]["pct"], "5.0%")                  # 1/20
+        self.assertEqual(o["rows"][2]["cells"], {})                     # Nobody Here
+
+    def test_ongoing_cancel_drops_a_newest_day_that_only_repeats_yesterday(self):
+        c = _cancel([{"owner": "O", "rep": "Pat Sample", "per_day": {DAY: ("10.0%", ""),
+                                                                       "12/08/2026": ("10.0%", "")}}],
+                    {("O", "Pat Sample"): {DAY: [1.0, 10.0], "12/08/2026": [1.0, 10.0]}})
+        c["days"] = [DAY, "12/08/2026"]
+        self.assertEqual(history.ongoing_cancel(c, REPS)["days"], [D8])
 
 
 class SendGuardTest(unittest.TestCase):

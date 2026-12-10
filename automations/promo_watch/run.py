@@ -1,4 +1,4 @@
-"""Promo Watch — a daily picture of churn + cancel rate for a short list of reps, by DM.
+"""Promo Watch — daily pictures of churn + cancel rate for a short list of reps, by DM.
 
 Raf 2026-12-09: Trang wants to promote someone out, and Raf wants to watch the
 churn and cancel rate of that person's team every day, by Slack DM to him and
@@ -8,14 +8,19 @@ names never go in code. The last good read of each tab is kept, so a Sheets
 blip doesn't stop the send; a tab with its "Rep" header but no names = the
 watch is paused, nothing is sent.
 
+ONGOING (Raf 2026-12-09, after the first picture: "Can we make the cancel and
+the churn ongoing, please?"): three pictures in one DM, every metric day by
+day with the newest day on the left — Cancel Rate, New Internet Churn,
+Wireless Churn. Cancel's days come straight from Tableau; churn's are saved
+each morning to the private Sheet, so churn fills in one day at a time (see
+history.py).
+
 SOURCES (both read for this run only, never from another report's files)
   Cancel rate   Tableau → CancelRatesRunningSumRaf → AllExpanded
                 worksheet "Internet Cancel Rates (Daily)", rows where
                 Owner Name = the watch's owner. Rate = running sum of canceled
                 internet orders / internet sales over the view's 30-day window,
-                newest date column. (No "yesterday" column: Tableau loads
-                once a day, so today's running sum equals yesterday's until
-                tomorrow's load — checked 2026-12-09, every rep identical.)
+                one column per day — the newest 7 are shown.
   Churn         Tableau → ATT TRACKER 2_1 - D2D → CHURN → INTAllTeams (New
                 Internet) and → WirelessAllTeams (Wireless, Megan 2026-12-09:
                 "add it"), worksheet "ICD Churn", rows where
@@ -56,6 +61,7 @@ from typing import Optional
 from automations.new_internet_churn import pull as ni
 from automations.ongoing_cancel import pull as oc
 from automations.office_metrics import offices
+from automations.promo_watch import history as H
 from automations.promo_watch import watches as W
 
 REPORT_ID = "promo_watch"
@@ -308,16 +314,19 @@ def _sender_is_lucy() -> "tuple[bool, str]":
     return me.get("user_id") == LUCY_USER_ID, f"{me.get('user')} ({me.get('user_id')})"
 
 
-def deliver(png: Path, comment: str, users: list) -> dict:
-    from automations.shared.slack_metrics_post import dm_users_with_file
-    res = dm_users_with_file(png, users=users, comment=comment,
-                             file_name=png.name, as_bot=False)
-    if res.get("mode") == "individual_dms":
-        ok = all(r.get("ok") for r in res.get("results", []))
-    else:
-        ok = bool(res.get("ok"))
-    res["delivered"] = ok
-    return res
+def deliver(pngs: list, comment: str, users: list) -> dict:
+    """All the pictures in ONE message to one group DM (users + the token's
+    owner). Delivered = Slack said ok AND every picture is on the message."""
+    from automations.shared.slack_metrics_post import _client
+    client = _client()
+    channel = client.conversations_open(users=",".join(users))["channel"]["id"]
+    resp = client.files_upload_v2(
+        channel=channel, initial_comment=comment,
+        file_uploads=[{"file": str(p), "filename": p.name, "title": t} for p, t in pngs])
+    files = resp.get("files") or []
+    return {"ok": resp.get("ok"), "channel": channel,
+            "files": [f.get("id") for f in files],
+            "delivered": bool(resp.get("ok")) and len(files) == len(pngs)}
 
 
 def _terminated_check(names: list, label: str, timeout_s: float = 60) -> None:
@@ -342,7 +351,8 @@ def _terminated_check(names: list, label: str, timeout_s: float = 60) -> None:
 
 
 def dm_line(board: dict, today: dt.date) -> str:
-    return f"👀 {board['title']} · Churn & Cancel Rate · {today.strftime('%a')} {today.month}/{today.day}"
+    return (f"👀 {board['title']} · Ongoing Cancel & Churn · "
+            f"{today.strftime('%a')} {today.month}/{today.day}")
 
 
 # ── main ────────────────────────────────────────────────────────────────────
@@ -409,16 +419,46 @@ def main(argv=None) -> int:
                 churn = ni.parse(ni_csv)
                 wireless = ni.parse(wl_csv)          # same parser + layout (wireless_churn.pull.parse)
             with _env(ONGOING_CANCEL_SLICE_OWNER=w.owner):
-                cancel = oc.parse(cancel_csv, days=1)
+                cancel = oc.parse(cancel_csv, days=H.N_DAYS + 1)
             board = build(w, reps, churn, cancel, wireless)
             print(summary_text(board))
-            png = render.render(board, out / f"{w.key}-promo-watch-{today.isoformat()}.png", today)
-            print(f"picture: {png}")
+
+            # Churn history: what's saved + this morning's numbers. A failed
+            # read must never be followed by a save — that would wipe the tab.
+            try:
+                saved = H.load(w)
+            except Exception as e:  # noqa: BLE001
+                print(f"⚠ couldn't read the churn history ({type(e).__name__}: {e}) — "
+                      "today only, and nothing saved")
+                saved = None
+            hist = H.merge(saved or [], H.snapshot_rows(board, today), today)
+            if live and saved is not None:
+                try:
+                    H.save(w, hist)
+                except Exception as e:  # noqa: BLE001
+                    print(f"⚠ churn history not saved ({type(e).__name__}: {e}) — "
+                          "tomorrow's picture will be missing today")
+
+            stem = f"{w.key}-promo-watch-{today.isoformat()}"
+            pngs = [
+                (render.render_cancel(w.title, H.ongoing_cancel(cancel, reps), today,
+                                      out / f"{stem}-1-cancel.png"), "Cancel Rate"),
+                (render.render_churn(w.title, "New Internet",
+                                     H.ongoing_churn(hist, reps, "New Internet"), today,
+                                     out / f"{stem}-2-new-internet-churn.png"),
+                 "New Internet Churn"),
+                (render.render_churn(w.title, "Wireless",
+                                     H.ongoing_churn(hist, reps, "Wireless"), today,
+                                     out / f"{stem}-3-wireless-churn.png"),
+                 "Wireless Churn"),
+            ]
+            for p, _ in pngs:
+                print(f"picture: {p}")
             if a.dry_run:
                 continue
             users = [a.preview] if a.preview else list(w.dm_users)
             if not live:
-                res = deliver(png, dm_line(board, today), users)
+                res = deliver(pngs, dm_line(board, today), users)
             else:
                 with _send_lock(w.key) as got:
                     # Re-check under the lock: a scheduled run and a hand rerun
@@ -426,7 +466,7 @@ def main(argv=None) -> int:
                     if not got or (_state().get(w.key) == today.isoformat() and not a.force):
                         print(f"{w.title}: another run is sending or already sent — skipped")
                         continue
-                    res = deliver(png, dm_line(board, today), users)
+                    res = deliver(pngs, dm_line(board, today), users)
                     if res.get("delivered"):
                         _save_state(w.key, today.isoformat())
             print(f"DM → {', '.join(users)}: {json.dumps(res)[:300]}")
