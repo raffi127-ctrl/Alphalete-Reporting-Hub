@@ -30,6 +30,14 @@ nds_raw_orderlog_<...>.csv. On Carlos's owner, a line SaraPlus shows:
     Disconnect Date on 12/9 (Elvin Joya 11/23, really first seen 12/7). No
     feed day for it = blank, never the posted date.
 A line SaraPlus cannot date as activated stays as Tableau has it.
+
+2026-12-10: SCI put the dates back between our 11:03 and 15:26 pulls, for
+every office (NDS and D2D), AT&T's own days through 12/9. All 87 lines on
+Carlos's 12/6 deposit are posted on the deposit's activation day, and the day
+this fill had given was right on 78 of the 79 it could be checked against. It
+only ever touches a line AT&T has not posted, so it is idle now and stays as
+the net for the next time (`nds_churn --refresh` / `--owner-weeks --refresh`
+re-pull a log SCI corrects during the day).
 """
 from __future__ import annotations
 
@@ -207,6 +215,8 @@ def fill_file(path: Path, today: dt.date, log=print, sara: Optional[dict] = None
         shutil.copyfile(path, keep)
     _write(path, raw, rows[:hi] + [new_header] + data)
     n = c.get("SaraPlus", 0) + c.get(DISC_DATED, 0)
-    log(f"[nds] SaraPlus fill ({path.name}; AT&T posting frozen since 12/5): "
-        + ", ".join("%s %d" % (k, v) for k, v in sorted(c.items())) + f" row(s); raw kept as {keep.name}")
+    log(f"[nds] SaraPlus fill ({path.name}): "
+        + (", ".join("%s %d" % (k, v) for k, v in sorted(c.items())) + " row(s)" if c
+           else "nothing to fill, AT&T has posted every active line")
+        + f"; raw kept as {keep.name}")
     return n

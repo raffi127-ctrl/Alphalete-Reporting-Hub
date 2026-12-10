@@ -196,12 +196,10 @@ LIST_HEADERS = ("Days Left", "Fall-Off Date", "Lines",
 # churn-after headers (D/E), the rep names and the dates need the room; H:N
 # double as the tier charts' columns.
 LIST_COL_PX = (170, 124, 103, 195, 210, 170, 230, 140, 140, 140, 140, 120, 150, 110)
-ROLLOFF_SUBTITLE = ("Days left = (Posted+30) − Today. One table per box row — Non-BYOD "
-                    "/ BYODs / Air — each disconnect listed under its own "
-                    "table, soonest to fall off first; a customer whose lines activated on "
-                    "different days gets one row per day. All Orders % / <table> % After "
-                    "Rolloff = that box row's lines still on the 0–30 report once this "
-                    "group has aged off ÷ its activations.")
+ROLLOFF_SUBTITLE = ("Days left = (Posted+30) − Today. One table per box row, soonest to fall "
+                    "off first; lines activated on different days get their own row. "
+                    "All Orders % / <table> % After Rolloff = that box row's lines still on "
+                    "the 0–30 report once this group has aged off ÷ its activations.")
 TABLES_FIRST_ROW = 15                 # table 1's band row; the rep list header shares it
 TABLES_LAST_ROW = 98                  # the rows the tables may use (A:N below 15 is theirs;
                                       # the old notes lookup sat at P99+, never in A:N)
