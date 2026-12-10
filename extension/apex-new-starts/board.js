@@ -412,6 +412,18 @@
       (c.off ? '<label class="bd-showoff"><input type="checkbox" id="bd-off"' +
                (state.showOff ? ' checked' : '') + '> show ' + c.off +
                ' removed</label>' : '') +
+      // THE KEY, IN WORDS. Four colours do all the work on this board, and
+      // until now the only way to learn them was to be told. Spelling them
+      // out costs one line and means somebody opening this for the first
+      // time can read a row without asking anybody what the shading means
+      // (Megan, 2026-12-10: "where you think a 7-year-old could look at it,
+      // understand it, and use it").
+      '<div class="bd-key">' +
+        '<span><i class="k-on"></i>done</span>' +
+        '<span><i class="k-wait"></i>waiting</span>' +
+        '<span><i class="k-bad"></i>problem</span>' +
+        '<span><i class="k-na"></i>not needed</span>' +
+      '</div>' +
       '</div>' +
       // THE SEND BAR. Hidden until somebody is picked, so the board does not
       // carry a dead button, and it says the COUNT because the thing being

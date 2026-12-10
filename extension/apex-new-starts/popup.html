@@ -82,23 +82,45 @@
   .bd-grid th:last-child, .bd-grid td:last-child { border-right: 0; }
   /* The heading row stays put while the names scroll under it -- on row 15
      there is otherwise no way to tell which column you are looking at. */
-  .bd-grid thead th { position: sticky; top: 0; z-index: 3; background: #0f5c4d;
-                      color: #fff; font-weight: 600; vertical-align: bottom;
-                      border-right-color: #2b7366; }
-  /* WHO EACH COLUMN IS FOR, IN ITS HEADING (Megan, 2026-12-10). Same three
-     colours as the Owner Submitted bars: AT&T blue, Spectrum hunter green,
-     gold for the steps both campaigns do. The columns that are not steps at
-     all -- the tick box, number, name, campaign, classroom, location -- take
-     a slate that belongs to none of the three, so "this is about the person"
-     and "this is a step somebody owes" never look like the same kind of
-     column. */
-  .bd-grid thead th.h-att  { background: #1B4F8A; border-right-color: #3a6ba3; }
-  .bd-grid thead th.h-spec { background: #355E3B; border-right-color: #4d7a54; }
-  .bd-grid thead th.h-both { background: #9C7A10; border-right-color: #b89527; }
+  /* ONE RULE FOR THE WHOLE BOARD: COLOUR MEANS STATE, NOT CATEGORY
+     (Megan, 2026-12-10: "restyle this where you think a 7-year-old could
+     look at it, understand it, and use it").
+
+     It was saying both at once. Five saturated heading blocks said WHO a
+     column was for while the cells underneath said WHAT STATE a step was
+     in, so the loudest thing on screen was the part that never changes.
+     Reading a row meant filtering the headings out first.
+
+     Now the headings are quiet -- cream, dark text -- and carry their
+     campaign as a 4px bar along the top: AT&T blue, Spectrum green, gold
+     for the steps both do. The information is all still there, it just
+     stops competing with the data.
+
+     That leaves the cells holding four states and nothing else:
+         green  = done          amber = waiting on somebody
+         red    = problem       pale  = not part of this campaign  */
+  /* THE KEY. Plain words beside plain swatches, in the same four colours
+     the cells use -- nothing to decode. */
+  .bd-key { display: flex; gap: 14px; flex-wrap: wrap; align-items: center;
+            margin: 6px 0 2px; font-size: 11.5px; color: #5a5349; }
+  .bd-key span { display: inline-flex; align-items: center; gap: 5px; }
+  .bd-key i { width: 13px; height: 13px; border-radius: 3px; display: block;
+              border: 1px solid rgba(0,0,0,.14); }
+  .bd-key i.k-on   { background: #E6F4EA; }
+  .bd-key i.k-wait { background: #FFF3C4; }
+  .bd-key i.k-bad  { background: #FF1E1E; }
+  .bd-key i.k-na   { background: #EDEAE3; }
+  .bd-grid thead th { position: sticky; top: 0; z-index: 3; background: #F6F1E7;
+                      color: #3A3630; font-weight: 700; vertical-align: bottom;
+                      border-right-color: #E6DECB;
+                      border-top: 4px solid #C9C2B2; }
+  .bd-grid thead th.h-att  { border-top-color: #1B4F8A; }
+  .bd-grid thead th.h-spec { border-top-color: #2E6B3E; }
+  .bd-grid thead th.h-both { border-top-color: #C79A12; }
   .bd-grid thead th.h-pick, .bd-grid thead th.h-no,
   .bd-grid thead th.h-nm, .bd-grid thead th.h-camp,
   .bd-grid thead th.h-cls, .bd-grid thead th.h-loc {
-      background: #2F3A45; border-right-color: #4a5663; }
+      background: #EFE9DC; border-top-color: #9AA3AD; }
   .bd-grid th.h-pick, .bd-grid th.h-no, .bd-grid th.h-nm, .bd-grid th.h-camp,
   .bd-grid th.h-cls, .bd-grid th.h-loc {
       padding: 8px 8px; text-align: left; font-size: 11px;
@@ -191,9 +213,16 @@
      box does not exist for this person" at a glance. It does not lift on
      hover and does not follow the Owner-Submitted row tint -- a step that
      is not asked for cannot change state, so nothing about it should move. */
+  /* NOT PART OF THIS CAMPAIGN. Pale, flat, empty -- it is not a step
+     anybody owes, so it should be the quietest thing in the row. It was
+     black for part of 2026-12-10, which fixed the real problem (plain grey
+     read as an empty box somebody still had to fill) but replaced it with a
+     wall of black heavier than the data. Pale works now that the headings
+     above it are quiet too. */
   .bd-grid td.na,
   .bd-grid tbody tr:hover td.na,
-  .bd-grid tr.b-sub td.na { background: #15181b; }
+  .bd-grid tr.b-sub td.na,
+  .bd-grid tbody tr.b-stop td.na { background: #EDEAE3; }
   .bd-grid td.on, .bd-grid td.val { text-align: center; }
   .bd-grid tbody td { text-align: center; color: #c3ccd6; }
   .bd-grid td.on { background: #E6F4EA; color: #1e6b34; font-weight: 700;
@@ -290,9 +319,12 @@
      its own bar colour (Megan, 2026-12-10) -- AT&T blue, Spectrum hunter
      green -- so the two sections are told apart by colour before the words
      are read. A campaign we do not recognise keeps the neutral green. */
-  .bd-grid tr.sep-sub td { background: #CDE9D6; color: #14532d; font-weight: 700; }
-  .bd-grid tr.sep-sub.sub-att  td { background: #1B4F8A; color: #fff; }
-  .bd-grid tr.sep-sub.sub-spec td { background: #355E3B; color: #fff; }
+  .bd-grid tr.sep-sub td { background: #EFE9DC; color: #3A3630; font-weight: 800;
+                           letter-spacing: .04em; text-transform: uppercase;
+                           font-size: 11px; padding: 7px 9px;
+                           border-left: 6px solid #9AA3AD; }
+  .bd-grid tr.sep-sub.sub-att  td { border-left-color: #1B4F8A; }
+  .bd-grid tr.sep-sub.sub-spec td { border-left-color: #2E6B3E; }
   .bd-grid tr.sep-off td { background: #FBE9E7; color: #8a1c13; }
   .bd-grid tr.sep td { background: #f1f4f8; color: #5a6676; font-size: 10px;
                        text-transform: uppercase; letter-spacing: .06em;
