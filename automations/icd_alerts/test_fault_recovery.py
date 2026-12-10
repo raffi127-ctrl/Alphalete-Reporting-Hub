@@ -56,6 +56,18 @@ class RecoveredStagesTest(unittest.TestCase):
         self.assertEqual(v, {"resume_push": True})
 
 
+    def test_a_stuck_run_is_answered_by_either_kind_of_records(self):
+        # Ryan 2026-12-10: a 3:09 hard stop held his line open all day.
+        f = [{"stage": "run-timeout", "last": "9/24/2026 9:10:54"}]
+        at = dt.datetime(2026, 9, 24, 9, 29)
+        self.assertEqual(P.recovered_stages(f, {"relay": None, "knocks": None,
+                                                "push": None, "any": None}, now=NOW),
+                         {"run-timeout": False})
+        self.assertEqual(P.recovered_stages(f, {"relay": None, "knocks": at,
+                                                "push": None, "any": at}, now=NOW),
+                         {"run-timeout": True})
+
+
 class CloseRecoveredFaultsTest(unittest.TestCase):
     HEAD_F = ["Office", "Day", "Stage", "Summary", "Detail", "Count", "First At", "Last At",
               "Local Time", "Agent", "Platform", "Last Posted At"]
@@ -251,5 +263,47 @@ class AResumePushHiccupClosesOnACleanRun(unittest.TestCase):
 
     def test_a_push_before_the_crash_does_not(self):
         closed, *_ = self._run(self._book(stats_last="9/24/2026 9:05:00"),
+                               {"2026-09-24|colten": "1.1"})
+        self.assertEqual(closed, [])
+
+
+class AStuckRunClosesOnLaterRecords(unittest.TestCase):
+    """Ryan 2026-12-10: "a read got stuck and was restarted" (run-timeout,
+    3:09) never closed, so his whole line sat open while knocks came in."""
+    HEAD_F = CloseRecoveredFaultsTest.HEAD_F
+    _run = CloseRecoveredFaultsTest._run
+
+    def _book(self, knocks_at="9/24/2026 9:29:06", relay_at=None):
+        faults = [self.HEAD_F,
+                  ["colten", "2026-09-24", "run-timeout", "SweepTimeout", "", "1",
+                   "9/24/2026 9:10:54", "9/24/2026 9:10:54", "", "icd_alerts/5",
+                   "Darwin", "x"]]
+        relay = [["Office", "Day", "Records JSON", "Received At"]]
+        if relay_at:
+            relay.append(["colten", "2026-09-24", "{}", relay_at])
+        knocks = [["Office", "Day", "a", "b", "c", "Received At"]]
+        if knocks_at:
+            knocks.append(["colten", "2026-09-24", "", "", "", knocks_at])
+        tabs = {P.FAULTS_TAB: faults, P.RELAY_TAB: relay, P.KNOCKS_TAB: knocks}
+        book = mock.MagicMock()
+
+        def ws(name):
+            t = mock.MagicMock()
+            t.get_all_values.return_value = tabs[name]
+            return t
+        book.worksheet.side_effect = ws
+        return book
+
+    def test_knocks_after_the_stop_tick_it(self):
+        closed, *_ = self._run(self._book(), {"2026-09-24|colten": "1.1"})
+        self.assertEqual(closed, ["colten"])
+
+    def test_credit_checks_after_the_stop_tick_it(self):
+        closed, *_ = self._run(self._book(knocks_at=None, relay_at="9/24/2026 9:29:06"),
+                               {"2026-09-24|colten": "1.1"})
+        self.assertEqual(closed, ["colten"])
+
+    def test_nothing_since_the_stop_holds_it(self):
+        closed, *_ = self._run(self._book(knocks_at="9/24/2026 9:05:00"),
                                {"2026-09-24|colten": "1.1"})
         self.assertEqual(closed, [])

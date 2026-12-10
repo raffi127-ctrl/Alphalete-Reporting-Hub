@@ -3512,7 +3512,14 @@ _RECOVERY_PROOF = {"sweep": "relay", "box": "relay", "knocks": "knocks",
                    # fine, the line open all day). Every push run that reached
                    # the queue files a quiet "probe-push-stats" row; one whose
                    # newest run says result "ok" is the proof. See _push_ok_at.
-                   "resume_push": "push"}
+                   "resume_push": "push",
+                   # watchdog.arm_hard_ceiling: a whole office run still going
+                   # after 20 minutes was ended. Any later records -- credit
+                   # checks OR knocks, whichever that office files -- prove the
+                   # runs get through again. Had no proof, so it held an
+                   # office's whole line open all day (Ryan 2026-12-10: a 3:09
+                   # stop kept his tick off while knocks arrived from 10:36).
+                   "run-timeout": "any"}
 
 
 def _push_ok_at(frows, day: dt.date) -> Dict[str, dt.datetime]:
@@ -3650,6 +3657,8 @@ def close_recovered_faults(day: Optional[dt.date] = None, *, send: bool = False,
         proof = {"relay": max([w for k, w in relay_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min),
                  "knocks": max([w for k, w in knocks_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min),
                  "push": max([w for k, w in push_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min)}
+        proof["any"] = max([w for w in (proof["relay"], proof["knocks"]) if w] or [None],
+                           key=lambda x: x or dt.datetime.min)
         verdict = recovered_stages(faults, proof, now=now)
         if not verdict or not all(verdict.values()):
             continue
