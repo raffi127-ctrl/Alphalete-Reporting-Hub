@@ -173,7 +173,7 @@ def tab_rows(sheet_id: str = OL.PROD_SHEET_ID) -> List[List[str]]:
     return _retry(lambda: ws.get_all_values())
 
 
-def lines_of(rows: Sequence[Sequence[str]]) -> List[dict]:
+def lines_of(rows: Sequence[Sequence[str]], log=print) -> List[dict]:
     """Every line on the tab as one dict: the picture's columns plus what
     comp.py prices on (status / port_new / autopay / premium / protect /
     sold / activated / approved / ended)."""
@@ -186,6 +186,10 @@ def lines_of(rows: Sequence[Sequence[str]]) -> List[dict]:
         return str(r[i]).strip() if i is not None and i < len(r) else ""
 
     out = []
+    tab_has_ports = any(str(g(r, "Type")).strip().lower() == "port" for r in rows)
+    if not tab_has_ports:
+        log("[verizon] rep order log: the tab shows no port on any line -- Type column broken; "
+            "pricing every NEW device smartphone at the tier (see lines_of)")
     for r in rows[1:]:
         if not g(r, "Rep") or not g(r, "Order #"):
             continue
@@ -204,13 +208,17 @@ def lines_of(rows: Sequence[Sequence[str]]) -> List[dict]:
         addons = g(r, "Add-ons").lower()
         device = g(r, "Device")
         dev_up = device.upper()
-        # tier pay on every NEW device smartphone -- NOT keyed on the tab's
-        # Type column: the daily file's Port Indicator never reads Y, so Type
-        # is "New" on every line, and pricing on it put $25 where Credico
-        # paid $190 (380 lines, $62,700 under; Carlos 2026-12-09). CPO / BYOD
-        # / a tablet line stay at the flat $25 (comp.py docstring, item 1).
-        port_new = (bool(dev_up) and "BYOD" not in dev_up and "CPO" not in dev_up
-                    and "tablet" not in plan.lower())
+        # tier pay on a NEW smartphone that PORTS IN (the tab's Type column,
+        # off the daily file's Port Indicator); a NEW no-port line, CPO, BYOD
+        # and a tablet line are the flat $25 -- Credico paid exactly that
+        # (450 port lines at the tier, 3 no-port at $25; comp.py item 1).
+        # SAFETY NET: if the tab shows NO port on any line, its Type column
+        # is broken (it read "New" on all 1,092 rows on 2026-12-10 while the
+        # daily file flagged 1,076 ports), so fall back to "NEW device
+        # smartphone" rather than price the whole office at $25.
+        device_new = (bool(dev_up) and "BYOD" not in dev_up and "CPO" not in dev_up
+                      and "tablet" not in plan.lower())
+        port_new = device_new and (g(r, "Type").strip().lower() == "port" if tab_has_ports else True)
         out.append({
             "rep": g(r, "Rep"), "order": g(r, "Order #"), "line": g(r, "Line"),
             "Customer Name": g(r, "Customer"), "Order Date": _d(g(r, "Order Date")),

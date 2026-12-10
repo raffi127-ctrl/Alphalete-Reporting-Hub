@@ -4,16 +4,16 @@ Source: Carlos, Nico's review group 2026-11-07 22:27-22:33, pulled from the
 Credico PDFs Nico forwarded (Verizon Wireless SOW Schedule A 6.16.26, Churn
 Schedule 2026, Activation Bonus, AutoPay Bonus). Three separate things:
 
-  1. BASE PAY PER LINE. A NEW smartphone rides the office tier ($237 ..
-     $127); CPO and BYOD are a flat $25. The SOW says only a NEW line that
-     PORTS IN gets the tier and a new no-port gets $25, but Credico's own fee
-     files (11/7-12/5, 467 NEW smartphone lines) paid the tier on 463 of them
-     and $25 on 4 -- and the daily Sales Verification's "Port Indicator" never
-     reads Y (0 of 1,067 tab lines), so port cannot be read from it anyway.
-     Pricing on port read $25 where Credico paid $190: the reps' order logs
-     ran $62,700 under Credico over 380 paid lines (Carlos 2026-12-09, "see
-     if everything is matching up"). So `port_new` means "NEW device
-     smartphone" here: SKU Type NEW, not BYOD, not CPO, not a tablet line. The office tier comes from its 30-day churn -- ONE rate over every
+  1. BASE PAY PER LINE. A NEW smartphone that PORTS IN rides the office
+     tier ($237 .. $127); a NEW line that does not port, CPO and BYOD are a
+     flat $25 (SOW Schedule A). Checked against Credico's own fee files
+     (pay weeks 10/17-12/5) joined to the daily Sales Verification's "Port
+     Indicator" (2026-12-10): 450 NEW+port lines paid the tier, 3 NEW
+     no-port lines paid $25, BYOD / CPO paid $25 -- the SOW rule holds.
+     (The 12/10 morning fix that priced every NEW line at the tier read the
+     Verizon Order Log TAB, whose Type column was stuck on "New" for every
+     line; the daily file itself flags 1,076 of 1,107 lines as ports.)
+     The office tier comes from its 30-day churn -- ONE rate over every
      activated line that shows an approval date, BYOD included (no BYOD churn
      split in the SOW; resources/verizon_comp/README.md) -- over the lines
      APPROVED in the calendar window, locked for a 4-week block (CHURN_CALENDAR). A new office is
@@ -120,10 +120,10 @@ def lines(sv_path: Path) -> List[Dict]:
             "approved": _d(g(r, "Approval Date")),
             "ended": _d(g(r, "Cancel Date")),
             "status": status,
-            # a NEW device line pays the tier whether or not Port Indicator
-            # says Y (it never does; Credico paid the tier on 463 of 467 NEW
-            # lines) -- see the module docstring, item 1
-            "port_new": str(g(r, "SKU Type") or "").upper() == "NEW",
+            # the tier is for a NEW line that ports in; a NEW no-port line is
+            # $25 (Credico paid exactly that, 450 vs 3 -- docstring, item 1)
+            "port_new": (str(g(r, "SKU Type") or "").upper() == "NEW"
+                         and str(g(r, "Port Indicator") or "").strip().upper() == "Y"),
             "byod": str(g(r, "SKU Type") or "").upper() == "BYOD",
             "autopay": str(g(r, "AP_Comp_Ind") or "").strip().lower() == "new",
             "premium": plan_of.get(order, "").lower().startswith(("unlimited plus", "unlimited ultimate")),
@@ -162,7 +162,8 @@ def office_tier(all_lines: List[Dict], sales_day: dt.date) -> Tuple[int, str]:
 def line_pay(l: Dict, tier: int) -> float:
     """What one line earns before the weekly bonus. $0 once it cancels,
     disconnects or is rejected (not compensable inside 90 days). `port_new`
-    is a NEW device smartphone (tier pay); CPO / BYOD are the flat $25."""
+    is a NEW smartphone that ports in (tier pay); a NEW no-port line, CPO
+    and BYOD are the flat $25."""
     if l["status"] in ("Canceled", "Disconnected"):
         return 0.0
     base = PORT_TIER_PAY[tier] if l["port_new"] else FLAT_LINE

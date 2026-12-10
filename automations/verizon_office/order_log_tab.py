@@ -780,7 +780,14 @@ def main(argv=None) -> int:
         out = ROOT / "output" / ("verizon_order_log_preview_%s.tsv" % today.isoformat())
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text("\n".join("\t".join(r) for r in [list(HEADERS)] + plan["rows"]), encoding="utf-8")
+        # Type / Port Carrier counts: the quickest read on whether THIS machine's
+        # parse sees the daily file's Port Indicator (the live tab read "New" on
+        # every line on 2026-12-10 while the file flagged 1,076 ports)
+        import collections as _c
         print("DRY RUN -- %d row(s) planned, nothing written (preview %s)" % (len(plan["rows"]), out))
+        print("Type: %s · Port Carrier filled on %d" % (
+            dict(_c.Counter(r[_COL["Type"]] for r in plan["rows"])),
+            sum(1 for r in plan["rows"] if str(r[_COL["Port Carrier"]]).strip())))
         return 0
     push(fresh, today=today, sheet_id=PROD_SHEET_ID if a.prod else SANDBOX_SHEET_ID, enrich=enrich)
     return 0
