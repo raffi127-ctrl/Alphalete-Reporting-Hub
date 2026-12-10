@@ -175,6 +175,10 @@ INACTIVE_ICDS: dict[str, str] = {
     # 12/9. Row stays for the history.
     "steven sykes": "off Wayne's captainship 2026-12-08 (zero rule, Eve); "
                     "off the AT&T Fiber roster since 2026-11-21",
+    # Pat's Team. Zero rule 2026-12-08 (0 in WE 11.29 + 12.06), Eve OK — off
+    # the ORG SB (PUSH 8c8a4607f) and the Country Sales Board (2026-12-10).
+    # Blank on both windows from 12/10. Row stays for the history.
+    "steven rogers": "off Pat's captainship 2026-12-08 (zero rule, Eve)",
 }
 
 
