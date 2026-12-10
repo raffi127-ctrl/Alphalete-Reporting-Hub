@@ -1020,6 +1020,18 @@ _SLACK_ROWS_SINCE["kash"] = "2026-12-07"
 _COLON_ROWS = {"tre"}
 _SLACK_ROWS_TOO |= _COLON_ROWS
 _SLACK_ROWS_SINCE["tre"] = "2026-12-01"
+# Tre 12/10 (Eve): from 12/9 Tre runs the 1st rounds himself and his thread
+# replies are just the slot time + the Zoom screenshot ("2pm", "2:40", no
+# names). On a day whose thread has no named lines at all, each "time +
+# photo" reply gets the people AppStream had booked at that time (Weekly
+# Calendar, read-only; no-shows left out). Their ad comes from the Call List
+# / AppStream as for any blank title. Pass/fail and stars aren't in AppStream:
+# they post as ❔ and stay out of the week's % removed.
+# TRIAL (Eve 12/10, "primero en prueba, sin postear"): off on the nightly; on
+# only with run.py --slots-from-appstream (use it with --dry-run). Going live
+# = move "tre" into _SLOTS_FROM_APPSTREAM.
+_SLOTS_FROM_APPSTREAM: set = set()
+_SLOTS_TRIAL_OFFICES = {"tre"}
 
 # Colten 10/10 asked for the Ad Scorecard for his funnel and Eveliz's; Raf
 # 10/11: "put it in his all in one". One tab each in Maud's "All In One -
@@ -1082,6 +1094,7 @@ OFFICES += [
         "slack_rows_too": key in _SLACK_ROWS_TOO,
         "slot_replies": key in _SLOT_REPLIES,
         "colon_rows": key in _COLON_ROWS,
+        "slots_from_appstream": key in _SLOTS_FROM_APPSTREAM,
         "sources": [{"office_id": oid, "stream": company, "label": company,
                      "tab": tab, "thread_re": re.compile(rx, re.I)}],
         **_SCORECARD_TABS.get(key, {}),
@@ -1143,6 +1156,8 @@ SLACK_ROWS_SINCE = ""         # set by use(); "" = THREADS_SINCE
 SLACK_ROWS_TOO = False        # set by use(); sheet rows + the "//" lines of the Slack thread
 SLOT_REPLIES = False          # set by use(); one reply per time slot, first names (Kash)
 COLON_ROWS = False            # set by use(); "Name: notes ... Ad, City Tx" lines (Tre)
+SLOTS_FROM_APPSTREAM = False  # set by use(); time+photo replies -> AppStream calendar (Tre)
+SLOTS_TRIAL = False           # run.py --slots-from-appstream: _SLOTS_TRIAL_OFFICES too
 SECOND_ROUNDS_OWNER = ""      # set by use(); "" = no 2nd-round lines
 SCORECARD_SECONDS_FROM_SHEET = False   # set by use()
 SCORECARD_TAG = ""            # set by use(); Slack user tagged on the post
@@ -1204,7 +1219,7 @@ def use(o: dict) -> None:
         next((s["office_id"] for s in o.get("sources") or [] if s.get("office_id")), "")
         if o.get("scorecard") else "")
     SCORECARD_FUNNEL_OFFERS = o.get("scorecard_funnel_offers", True)
-    global SLACK_ROWS_SINCE, SLACK_ROWS_TOO, SLOT_REPLIES, COLON_ROWS
+    global SLACK_ROWS_SINCE, SLACK_ROWS_TOO, SLOT_REPLIES, COLON_ROWS, SLOTS_FROM_APPSTREAM
     SECOND_ROUNDS_OWNER = o.get("second_rounds_owner") or ""
     SCORECARD_SECONDS_FROM_SHEET = bool(o.get("scorecard_seconds_from_sheet"))
     SCORECARD_TAG = o.get("scorecard_tag") or ""
@@ -1217,6 +1232,8 @@ def use(o: dict) -> None:
     SLACK_ROWS_TOO = bool(o.get("slack_rows_too"))
     SLOT_REPLIES = bool(o.get("slot_replies"))
     COLON_ROWS = bool(o.get("colon_rows"))
+    SLOTS_FROM_APPSTREAM = bool(o.get("slots_from_appstream")) or (
+        SLOTS_TRIAL and o.get("key") in _SLOTS_TRIAL_OFFICES)
     SHEET_ID = o["sheet_id"]
     SOURCE_CHANNEL_ID = o["source_channel"]
     LIVE_CHANNEL_ID = o["live_channel"]

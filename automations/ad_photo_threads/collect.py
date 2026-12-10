@@ -63,6 +63,10 @@ class Candidate:
     # config.SLOT_REPLIES: the reply this person was read from. First names
     # only (two "Victoria"s a day), so they pair with that reply alone.
     slot_ts: Optional[str] = None
+    # config.SLOTS_FROM_APPSTREAM: a full name off AppStream's calendar for the
+    # reply's time slot -- so the Call List / AppStream ad lookups apply, and
+    # the verdict is unknown (no ✅/❌ written), not a ❌.
+    from_appstream: bool = False
     # How Slack spelled them when it differs from the sheet (first-name match)
     # — the Zoom tile may carry that spelling, so the cropper looks for both.
     alt_names: List[str] = field(default_factory=list)
@@ -618,6 +622,73 @@ def _nickname_alts(name: str, nick: str) -> List[str]:
     return [f"{nick} {last}", nick] if last else [nick]
 
 
+# A reply that is only a time slot: "2pm", "2:40", "3 PM", "*10:20am*".
+_ONLY_TIME = re.compile(r"^\W*(\d{1,2})(?::(\d\d))?\s*([ap])?\.?\s*m?\.?\W*$", re.I)
+# AppStream statuses that mean the person wasn't interviewed in that slot.
+_NOT_SEEN = re.compile(r"no\s*show|cancel|resched|declin", re.I)
+_BOOKED: Dict[tuple, List[Dict]] = {}
+
+
+def slot_minutes(text: str) -> Optional[int]:
+    """Minutes after midnight of a reply that is ONLY a time, else None. No
+    am/pm: 8-11 is morning, 12 and 1-7 afternoon (1st rounds run 8am-7pm)."""
+    m = _ONLY_TIME.match(_slack_plain(text or "").strip())
+    if not m:
+        return None
+    h, mi, ap = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+    if not 1 <= h <= 12 or mi > 59:
+        return None
+    if ap == "p" or (not ap and (h == 12 or h <= 7)):
+        h = h % 12 + 12
+    elif h == 12:
+        h = 0
+    return h * 60 + mi
+
+
+def _booked_minutes(t: str) -> Optional[int]:
+    """AppStream's 'H:MM AM' -> minutes after midnight."""
+    m = re.match(r"\s*(\d{1,2}):(\d\d)\s*([ap])", t or "", re.I)
+    if not m:
+        return None
+    h = int(m.group(1)) % 12 + (12 if m.group(3).lower() == "p" else 0)
+    return h * 60 + int(m.group(2))
+
+
+def booked_first_rounds(day: dt.date, office_id: str) -> List[Dict]:
+    """AppStream's 1st rounds booked on `day` for one office (read-only), once
+    per process. [] when AppStream can't be read -- never costs the post."""
+    key = (day, office_id)
+    if key not in _BOOKED:
+        try:
+            from automations.first_round_scorecards import appstream as fra
+            _BOOKED[key] = fra.booked(day, [office_id])
+        except Exception as e:                 # noqa: BLE001
+            print(f"  AppStream calendar not read for {office_id} {day}: "
+                  f"{type(e).__name__}: {str(e)[:160]}")
+            _BOOKED[key] = []
+    return _BOOKED[key]
+
+
+def appstream_slot_rows(day: dt.date, slots: List[tuple], office_id: str,
+                        booked: Optional[List[Dict]] = None) -> List[Dict[str, str]]:
+    """config.SLOTS_FROM_APPSTREAM: one row per person AppStream had booked at
+    each (reply ts, minutes) slot, tied to that reply. No-shows left out."""
+    if not slots or not office_id:
+        return []
+    booked = booked_first_rounds(day, office_id) if booked is None else booked
+    out = []
+    for ts, mins in slots:
+        for b in booked:
+            if _booked_minutes(b.get("time", "")) != mins or _NOT_SEEN.search(b.get("status") or ""):
+                continue
+            out.append({config.COL_DATE: day.strftime("%m/%d/%Y"),
+                        config.COL_NAME: " ".join((b.get("name") or "").split()),
+                        config.COL_TITLE: "", config.COL_INTERVIEWER: "",
+                        config.COL_QUALIFY: "", config.COL_STARS: "",
+                        "_ts": ts, "_appstream": True})
+    return [r for r in out if r[config.COL_NAME]]
+
+
 def slack_rows(cl=None, multi_only: bool = False) -> List[Dict[str, str]]:
     """Every candidate in the office's daily threads since THREADS_SINCE, as
     sheet rows. Read once per process per office. `multi_only`: just the
@@ -648,6 +719,7 @@ def slack_rows(cl=None, multi_only: bool = False) -> List[Dict[str, str]]:
                             rows += (slot_slack_rows(t, day, rts)
                                      or bold_slot_rows(t, day, rts))
                     continue
+                named_before, slots = len(rows), []
                 for reply in _replies(cl, m["ts"], ch):
                     many = multi_slack_rows(reply.get("text") or "", day)
                     if not many and getattr(config, "COLON_ROWS", False):
@@ -656,6 +728,13 @@ def slack_rows(cl=None, multi_only: bool = False) -> List[Dict[str, str]]:
                         many = many or labeled_slack_rows(reply.get("text") or "", day)
                     row = None if many or multi_only else slack_row(reply.get("text") or "", day)
                     rows += many or ([row] if row else [])
+                    mins = slot_minutes(reply.get("text") or "")
+                    if mins is not None and _images(reply):
+                        slots.append((reply.get("ts", ""), mins))
+                # Not a guessed row (multi_only still gets them): AppStream's own names.
+                if (getattr(config, "SLOTS_FROM_APPSTREAM", False)
+                        and len(rows) == named_before and slots):
+                    rows += appstream_slot_rows(day, slots, config.SOURCES[0].get("office_id", ""))
             cursor = (resp.get("response_metadata") or {}).get("next_cursor")
             if not cursor:
                 break
@@ -867,6 +946,7 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
                             stars=r.get(config.COL_STARS, ""),
                             source=src["label"],
                             slot_ts=r.get("_ts") or None,
+                            from_appstream=bool(r.get("_appstream")),
                             alt_names=list(r.get("_alt") or []))
                   for r in tabs[src["tab"]]
                   if _parse_date(r[config.COL_DATE]) == day and r[config.COL_NAME]]
@@ -932,10 +1012,11 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
         elif c.ad is None:
             c.ad = answered_ad(c, day, book)
     for c in rep.candidates:
-        if c.ad is None and not c.already and not c.slot_ts:   # first names: too thin
+        if c.ad is None and not c.already and (not c.slot_ts or c.from_appstream):  # first names: too thin
             c.already = same_person_row(c, day, tabs, book)
     blank = [c for c in rep.candidates
-             if c.ad is None and not c.already and lookup_ok(c) and not c.slot_ts]
+             if c.ad is None and not c.already and lookup_ok(c)
+             and (not c.slot_ts or c.from_appstream)]
     if blank:
         oids = {s["office_id"] for s in sources if s.get("office_id")}
         try:

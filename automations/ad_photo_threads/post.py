@@ -158,8 +158,18 @@ def _ok(c: collect.Candidate) -> bool:
     return c.qualify.lower().startswith("qualif")
 
 
+def _unknown(c: collect.Candidate) -> bool:
+    """Read off AppStream's calendar with nothing written about them: no verdict."""
+    return c.from_appstream and not (c.qualify or "").strip()
+
+
+def _mark(c: collect.Candidate) -> str:
+    return "❔" if _unknown(c) else "✅" if _ok(c) else "❌"
+
+
 def day_stats(cands: List[collect.Candidate]) -> dict:
-    return {"n": len(cands), "removed": sum(1 for c in cands if not _ok(c)),
+    known = [c for c in cands if not _unknown(c)]
+    return {"n": len(known), "removed": sum(1 for c in known if not _ok(c)),
             "stars": [n for n in (_star_num(c.stars) for c in cands) if n is not None]}
 
 
@@ -183,7 +193,7 @@ def reply_text(rep: collect.DayReport, cands: List[collect.Candidate],
         lines.append(f"{len(cs)} total candidate{'s' if len(cs) != 1 else ''}")
         for c in cs:
             bits = [c.name, _stars(c.stars), c.interviewer]
-            lines.append(f"{'✅' if _ok(c) else '❌'} " + " · ".join(b for b in bits if b))
+            lines.append(f"{_mark(c)} " + " · ".join(b for b in bits if b))
             lines += note_lines(c)
     no_shot = [c.name for c in cands if not c.images]
     if no_shot:
@@ -624,7 +634,7 @@ def add_photos(rep: collect.DayReport, channel: str, names: List[str], *,
             bits = [c.name, _stars(c.stars), c.interviewer]
             text = "\n".join(
                 [f"*{rep.day:%a} {rep.day.month}/{rep.day.day}* · photo added",
-                 f"{'✅' if _ok(c) else '❌'} " + " · ".join(b for b in bits if b)]
+                 f"{_mark(c)} " + " · ".join(b for b in bits if b)]
                 + note_lines(c))
             upload_with_retry(cl, channel=channel, thread_ts=ad["thread_ts"],
                                   file_uploads=uploads[:MAX_FILES_PER_REPLY],

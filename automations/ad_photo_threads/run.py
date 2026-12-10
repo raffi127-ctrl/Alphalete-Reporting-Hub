@@ -681,6 +681,9 @@ def main(argv=None) -> int:
                          "the ad's own candidates.")
     ap.add_argument("--no-images", action="store_true",
                     help="Text summary only; skip downloading the screenshots.")
+    ap.add_argument("--slots-from-appstream", action="store_true",
+                    help="TRIAL (Tre 12/10): time+photo replies take their people "
+                         "from AppStream's calendar. Use with --dry-run.")
     ap.add_argument("--linkedin", metavar="FILE",
                     help="LinkedIn call-list candidates' 1st-round photos in one "
                          "thread (linkedin.py). With --dry-run prints; with --post --dm (sample) or --channel posts.")
@@ -796,6 +799,7 @@ def main(argv=None) -> int:
         return mark_all(day, a.apply)
     from automations.ad_photo_threads import config
     # "all" = every office, only for --appearance --test-dm (each one is used below).
+    config.SLOTS_TRIAL = bool(getattr(a, "slots_from_appstream", False))
     config.use(config.office("rafael" if a.office in (None, "all") else a.office))
     day = dt.date.fromisoformat(a.date) if a.date else collect.central_today()
 

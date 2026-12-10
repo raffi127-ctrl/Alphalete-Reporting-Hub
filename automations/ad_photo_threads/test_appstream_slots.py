@@ -1,0 +1,76 @@
+"""Tre 12/10: photo-only slot replies get their people off AppStream's calendar."""
+import datetime as dt
+import unittest
+
+from automations.ad_photo_threads import collect, config, post
+
+DAY = dt.date(2026, 12, 9)
+
+
+class SlotMinutes(unittest.TestCase):
+    def test_times(self):
+        self.assertEqual(collect.slot_minutes("2pm"), 14 * 60)
+        self.assertEqual(collect.slot_minutes("2:40"), 14 * 60 + 40)
+        self.assertEqual(collect.slot_minutes("*3:20 PM*"), 15 * 60 + 20)
+        self.assertEqual(collect.slot_minutes("10:20am"), 10 * 60 + 20)
+        self.assertEqual(collect.slot_minutes("12:00"), 12 * 60)
+        self.assertEqual(collect.slot_minutes("9:40"), 9 * 60 + 40)
+
+    def test_not_a_slot(self):
+        for t in ("", "no show for 3:20", "Chazz Treat: 2pm", "WEDNESDY 12/9", "13:00"):
+            self.assertIsNone(collect.slot_minutes(t), t)
+
+
+class SlotRows(unittest.TestCase):
+    BOOKED = [
+        {"office": "21182", "time": "2:00 PM", "name": "Ana  Lopez", "status": "Interview Completed"},
+        {"office": "21182", "time": "2:00 PM", "name": "Bo Diaz", "status": "No Show"},
+        {"office": "21182", "time": "2:40 PM", "name": "Cy Ray", "status": ""},
+        {"office": "21182", "time": "3:20 PM", "name": "Di Ko", "status": "Canceled"},
+    ]
+
+    def test_people_at_each_slot(self):
+        rows = collect.appstream_slot_rows(
+            DAY, [("1.1", 14 * 60), ("1.2", 14 * 60 + 40), ("1.3", 15 * 60 + 20)],
+            "21182", booked=self.BOOKED)
+        self.assertEqual([(r[config.COL_NAME], r["_ts"]) for r in rows],
+                         [("Ana Lopez", "1.1"), ("Cy Ray", "1.2")])
+        self.assertTrue(all(r["_appstream"] and r[config.COL_QUALIFY] == "" for r in rows))
+        self.assertEqual(rows[0][config.COL_DATE], "12/09/2026")
+
+    def test_nothing_without_slots_or_office(self):
+        self.assertEqual(collect.appstream_slot_rows(DAY, [], "21182", booked=self.BOOKED), [])
+        self.assertEqual(collect.appstream_slot_rows(DAY, [("1", 840)], "", booked=self.BOOKED), [])
+
+
+class Verdict(unittest.TestCase):
+    def cand(self, qualify, from_as):
+        return collect.Candidate(name="X", title_raw="", interviewer="", qualify=qualify,
+                                 stars="", source="s", from_appstream=from_as)
+
+    def test_unknown_is_not_removed(self):
+        a = self.cand("", True)
+        self.assertEqual(post._mark(a), "❔")
+        self.assertEqual(post._mark(self.cand("", False)), "❌")   # sheet rows: as before
+        self.assertEqual(post._mark(self.cand("Qualify", True)), "✅")
+        st = post.day_stats([a, self.cand("Qualify", False), self.cand("Disqualify", False)])
+        self.assertEqual((st["n"], st["removed"]), (2, 1))
+
+    def test_trial_only(self):
+        """Off on the nightly; --slots-from-appstream turns it on for Tre alone."""
+        try:
+            config.SLOTS_TRIAL = False
+            config.use(config.office("tre"))
+            self.assertFalse(config.SLOTS_FROM_APPSTREAM)
+            config.SLOTS_TRIAL = True
+            config.use(config.office("tre"))
+            self.assertTrue(config.SLOTS_FROM_APPSTREAM)
+            config.use(config.office("kash"))
+            self.assertFalse(config.SLOTS_FROM_APPSTREAM)
+        finally:
+            config.SLOTS_TRIAL = False
+            config.use(config.office("rafael"))
+
+
+if __name__ == "__main__":
+    unittest.main()
