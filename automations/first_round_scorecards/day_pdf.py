@@ -407,7 +407,7 @@ CSS = """
    COLOUR cream #fbf6ea, espresso #2e2219, gold #c9a13b, green/amber/coral for the bands
    TYPE Georgia for names and big numbers + the system sans for text
    LAYOUT header bar, three figure tiles, then the lists; one page per interview */
-@page { size: Letter; margin: 0.45in 0.5in; }
+@page { size: 6.5in 13.5in; margin: 0.35in; }   /* = PAGE_W x PAGE_H and render()'s margins */
 :root { color-scheme: light; }
 * { box-sizing: border-box; min-width: 0; }
 body { margin: 0; background: #fff; color: #2b2117; font: 11pt/1.45 -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }
@@ -550,6 +550,15 @@ a.view { font-size: 8.5pt; color: #2b2117; font-weight: 700; white-space: nowrap
 .tabs .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
 .tabs a.on .dot { box-shadow: 0 0 0 1.5px #fff; }
 .tabhint { color: #a8997a; font-weight: 500; }
+/* the narrow printed page (PAGE_W): one column where three won't fit */
+@media print {
+  .fc { grid-template-columns: 24px minmax(0, 1fr); gap: 2px 12px; }
+  .fs { grid-column: 2; margin-top: 8px; }
+  .vb, .vls { gap: 10px; margin-left: 0; margin-right: 0; } .vc, .vls div { width: 62px; }
+  .sline .sh { width: 150px; white-space: nowrap; }
+  .head { padding: 12px 16px; }
+  .h3 { flex-direction: column; align-items: flex-start; gap: 1px; }
+}
 """
 
 
@@ -635,8 +644,10 @@ def _overview(name: str, day: dt.date, rows, s: Dict) -> str:
     # (intro, Q&A, company background, pay, schedule, wrap-up), each bar = how
     # many interviews got that part right, so the lowest bar is the weak spot
     if s["n"]:
-        out.append('<div class=h3>Your script, part by part <span class="muted">interviews that got '
-                   'each part right, in script order · the lowest bar is where to focus</span></div>'
+        # Megan, 2026-12-09: didn't like "Your script, part by part / interviews that
+        # got each part right, in script order · the lowest bar is where to focus"
+        out.append('<div class=h3>How you did on each part of the script <span class="muted">'
+                   f'how many of your {s["n"]} interviews got it right</span></div>'
                    '<div class="vb">')
         cols = _section_scores(s["per"])
         for name, right, of in cols:
@@ -845,6 +856,29 @@ def file_name(name: str, day: dt.date) -> str:
     return f"{safe}-1st-round-scorecard-{day.isoformat()}.pdf"
 
 
+# tall enough for the overall page and a busy interview (12/8: 11.9in and 11.4in
+# of content); only the script runs onto a second page
+PAGE_W, PAGE_H = "6.5in", "13.5in"
+MARGIN_IN, MIN_H_IN, MAX_H_IN = 0.35, 8.0, 13.5
+
+# Megan, 2026-12-09: Slack's viewer shrinks each page to fit the window and can't
+# zoom, and she doesn't want more pages -- so each page is cut to the height of
+# what is on it (a 9in interview no longer sits on a 13.5in page) and shows bigger.
+# Taller than MAX_H_IN (the script) still runs onto a second page.
+_FIT_PAGES = """([w, margin, lo, hi]) => {
+  const css = [];
+  document.querySelectorAll('.page').forEach((p, i) => {
+    const h = Math.min(hi, Math.max(lo, p.getBoundingClientRect().height / 96 + 2 * margin + 0.15));
+    p.style.page = 'fit' + i;
+    css.push(`@page fit${i} { size: ${w} ${h.toFixed(2)}in; margin: ${margin}in; }`);
+  });
+  const s = document.createElement('style');
+  s.textContent = css.join('\\n');
+  document.head.appendChild(s);
+  return css.length;
+}"""
+
+
 def render(page_html: str, out: Path) -> Path:
     """HTML -> PDF with headless Chromium (bookmarks = the tabs, in the PDF's sidebar)."""
     from patchright.sync_api import sync_playwright
@@ -854,10 +888,18 @@ def render(page_html: str, out: Path) -> Path:
     with sync_playwright() as pw:
         b = pw.chromium.launch(headless=True)
         try:
-            pg = b.new_page()
+            # the printed text column, so the heights measured are the printed ones
+            pg = b.new_page(viewport={"width": round((6.5 - 2 * MARGIN_IN) * 96), "height": 1000})
+            pg.emulate_media(media="print")
             pg.goto(src.resolve().as_uri(), wait_until="load", timeout=30000)
-            opts = dict(path=str(out), format="Letter", print_background=True, scale=0.8,
-                        margin={"top": "0.45in", "bottom": "0.45in", "left": "0.5in", "right": "0.5in"})
+            pg.evaluate(_FIT_PAGES, [PAGE_W, MARGIN_IN, MIN_H_IN, MAX_H_IN])
+            # Megan, 2026-12-09: "I can't zoom in so it's hard to read" -- Slack and
+            # phones fit the page to the screen's width, so a narrow page at full
+            # size reads ~1.6x bigger than Letter at 80%
+            m = f"{MARGIN_IN}in"
+            opts = dict(path=str(out), width=PAGE_W, height=PAGE_H, print_background=True,
+                        scale=1.0, prefer_css_page_size=True,
+                        margin={"top": m, "bottom": m, "left": m, "right": m})
             try:
                 pg.pdf(**opts, outline=True, tagged=True)
             except TypeError:                          # older Chromium wrapper: no bookmarks

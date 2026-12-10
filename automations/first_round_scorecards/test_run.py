@@ -577,7 +577,7 @@ class DayPdfPostTest(unittest.TestCase):
         self.assertEqual([c[0] for c in calls], ["pdf", "post"])
         self.assertEqual(calls[0][1]["thread_ts"], "100.1")
         self.assertEqual(calls[0][1]["initial_comment"],
-                         "📄 *Review your top 3 focus points before tomorrow.*")
+                         "📄 *Review your top 3 focus points before tomorrow.*\n" + run.PDF_TIP)
         self.assertIn("before Monday", run.pdf_comment(dt.date(2026, 10, 2)))   # a Friday
 
     def test_pdf_only_skips_the_replies_but_marks_them_posted(self):
