@@ -486,6 +486,17 @@ def board_day(today: dt.date) -> dt.date:
     return today - dt.timedelta(days=1) if today.weekday() == 0 else today
 
 
+def churn_export(today: dt.date):
+    """The order-log export the churn card counts: SCI's own copy, the one the
+    NDS CHURN tab and Churn by Rep read. Since 12/9 the daily file is filled
+    from SaraPlus (sara_fill), so the card read 22 of 233 on the 12/10 board
+    next to the churn report's (and Tableau's) 17 of 187."""
+    from automations.nds_metrics import sara_fill
+    path = OUT_DIR / ("nds_orderlog_%s.csv" % today.isoformat())
+    raw = sara_fill.raw_path(path)
+    return raw if raw.exists() else path
+
+
 def gather(cols, lines, today: dt.date, log=print, asof: Optional[dt.date] = None,
            rules=None) -> dict:
     """-> {'activated': {rep: (lines, $)} | None, 'weeks': rows | None,
@@ -533,7 +544,7 @@ def gather(cols, lines, today: dt.date, log=print, asof: Optional[dt.date] = Non
             "activation rate card blank")
     try:
         from automations.nds_churn import compute as NC
-        path = OUT_DIR / ("nds_orderlog_%s.csv" % today.isoformat())
+        path = churn_export(today)
         _h, _ix, churn_lines = NC.load_owner_lines(path, log=lambda *_a, **_k: None)
         out["churn"] = NC.product_box(churn_lines, today)["wireless"]
         b = out["churn"]

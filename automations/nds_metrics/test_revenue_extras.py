@@ -157,6 +157,23 @@ class Cards(unittest.TestCase):
         self.assertEqual(RX.churn_card({"act": 0, "disc": 0}), "\u2014")
         self.assertEqual(RX.churn_card(None), "\u2014")
 
+    def test_the_churn_card_counts_scis_own_export(self):
+        """12/10: the SaraPlus-filled file made the card disagree with the
+        NDS CHURN tab; it reads the untouched copy when there is one."""
+        import pathlib
+        import tempfile
+        from unittest import mock
+        day = dt.date(2026, 12, 10)
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d)
+            filled = out / "nds_orderlog_2026-12-10.csv"
+            filled.write_text("filled")
+            with mock.patch.object(RX, "OUT_DIR", out):
+                self.assertEqual(RX.churn_export(day), filled)      # no fill that day: the daily file
+                raw = out / "nds_raw_orderlog_2026-12-10.csv"
+                raw.write_text("raw")
+                self.assertEqual(RX.churn_export(day), raw)
+
     def test_mix_card_and_the_card_set(self):
         off = {"apps": 134, "byod": 39, "air": 3, "premium": 43, "extra": 71, "nextup": 1}
         html = RX.mix_card(off)
