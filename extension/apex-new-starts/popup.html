@@ -137,18 +137,23 @@
   .bd-key i.k-on   { background: #F2F8F3; }
   .bd-key i.k-bad  { background: #FF1E1E; }
   .bd-key i.k-na   { background: #E8E6E0; }
-  .bd-grid thead th { position: sticky; top: 0; z-index: 3; background: #E7EDF3;
-                      color: #16222E; font-weight: 800; vertical-align: bottom;
-                      border-right-color: #CFD8E0;
-                      border-bottom: 3px solid #16222E;
-                      border-top: 5px solid #CBD2D9; }
-  .bd-grid thead th.h-att  { border-top-color: #1B4F8A; }
-  .bd-grid thead th.h-spec { border-top-color: #2E6B3E; }
-  .bd-grid thead th.h-both { border-top-color: #C79A12; }
+  /* THE WHOLE HEADING CARRIES THE CAMPAIGN'S COLOUR (Megan, 2026-12-10:
+     "i want the full column headers to be colored"). It was a 4px bar on a
+     pale heading. Full fill works now that the rows below are calm -- the
+     grid's own colour is yellow-where-work-is-left and little else -- so
+     the heading can be solid without fighting the data.
+
+     Gold takes near-black text; blue and green take white. */
+  .bd-grid thead th { position: sticky; top: 0; z-index: 3; background: #2F3A45;
+                      color: #fff; font-weight: 800; vertical-align: bottom;
+                      border-right-color: rgba(255,255,255,.22);
+                      border-bottom: 3px solid #16222E; }
+  .bd-grid thead th.h-att  { background: #1B4F8A; }
+  .bd-grid thead th.h-spec { background: #2E6B3E; }
+  .bd-grid thead th.h-both { background: #C79A12; color: #1A1A1A; }
   .bd-grid thead th.h-pick, .bd-grid thead th.h-no,
   .bd-grid thead th.h-nm, .bd-grid thead th.h-camp,
-  .bd-grid thead th.h-cls, .bd-grid thead th.h-loc {
-      background: #DCE4EC; border-top-color: #9AA3AD; }
+  .bd-grid thead th.h-cls, .bd-grid thead th.h-loc { background: #2F3A45; }
   .bd-grid th.h-pick, .bd-grid th.h-no, .bd-grid th.h-nm, .bd-grid th.h-camp,
   .bd-grid th.h-cls, .bd-grid th.h-loc {
       padding: 8px 8px; text-align: left; font-size: 11px;
@@ -168,7 +173,7 @@
      you what every column below it means. */
   .bd-grid th.h-st span { writing-mode: vertical-rl; transform: rotate(180deg);
                           font-size: 11.5px; letter-spacing: .03em;
-                          font-weight: 800; color: #16222E;
+                          font-weight: 800; color: inherit;
                           white-space: nowrap; display: inline-block; }
   .bd-grid th.h-off { width: 28px; }
   /* Pick who to send digi docs to. Narrow, and first, so the boxes line up
