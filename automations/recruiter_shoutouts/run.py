@@ -969,43 +969,72 @@ def wellness_line(D: dt.date, lines: list = None, seed: str = "wellness", k: int
 # Lucy adds the 3 emoji herself so voting is one click). Each list rotates
 # like the wellness lines: no repeats until all went out. Add freely.
 ICE_FROM = dt.date(2026, 12, 4)
-ICE_QUESTIONS = [
-    "☕ ¿Qué están tomando ahora mismo?",
-    "🎧 ¿Qué música escuchan entre entrevistas?",
+ICE_QUESTIONS = [                       # in list order (Eve 12/10); add new ones at the END
     "🎵 ¿Cómo estuvo su Spotify Wrapped este año?",
-    "🍕 Si hoy pudieran pedir delivery de lo que quieran, ¿qué sería?",
-    "📺 ¿Qué serie están mirando?",
-    "🐶 ¿Tienen mascota? ¡Foto en el hilo!",
-    "✈️ ¿Próximo viaje soñado?",
-    "😂 ¿La respuesta más rara que les dio un candidato? (sin nombres)",
-    "🧉 ¿Mate dulce o amargo?",
-    "🎂 ¿Cuál es su comida favorita de las fiestas?",
-    # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture
     "🔇 Confiesen: ¿cuántas veces hoy hablaron con el mic en mute?",
+    "🎂 ¿Cuál es su comida favorita de las fiestas?",
+    "📺 ¿Qué serie están mirando?",
+    "☕ ¿Qué están tomando ahora mismo?",
     "🐶 ¿Quién tuvo un cameo en su Zoom hoy: perro, gato, hijo o mamá?",
+    "🍕 Si hoy pudieran pedir delivery de lo que quieran, ¿qué sería?",
+    "🎧 ¿Qué música escuchan entre entrevistas?",
+    "😂 ¿La respuesta más rara que les dio un candidato? (sin nombres)",
     "📶 ¿Su peor momento de 'se te congeló la pantalla'?",
+    "🐶 ¿Tienen mascota? ¡Foto en el hilo!",
+    "🧉 ¿Mate dulce o amargo?",
+    # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture
     "🖼️ ¿El fondo de Zoom más original que vieron?",
+    "✈️ ¿Próximo viaje soñado?",                  # went out 12/7 -> last
 ]
 # (question, [(emoji, slack shortcode, option), x3])
+# Served IN LIST ORDER (Eve 12/10: the band poll came back 12/4 -> 12/10 with
+# the old shuffle). No repeat until every poll went out; add new ones at the
+# END so nothing already scheduled moves. Already used: band 12/4, perro/gato 12/8.
 ICE_POLLS = [
-    ("¿La mejor banda de la historia?",
-     [("🎸", "guitar", "Queen"), ("🪲", "beetle", "The Beatles"), ("🇦🇷", "flag-ar", "Soda Stereo")]),
+    ("¿Dulce o salado?",
+     [("🍫", "chocolate_bar", "Dulce"), ("🧀", "cheese_wedge", "Salado"), ("🍿", "popcorn", "Los dos")]),
+    ("¿Superpoder para el trabajo?",
+     [("⏳", "hourglass_flowing_sand", "Pausar el tiempo"), ("🧠", "brain", "Leer mentes"),
+      ("📶", "signal_strength", "Wifi que nunca se corta")]),
     ("¿Con qué arrancan el día?",
      [("☕", "coffee", "Café"), ("🧉", "mate_drink", "Mate"), ("🥤", "cup_with_straw", "Energizante")]),
+    ("¿Audio, texto o llamada?",
+     [("🎙️", "studio_microphone", "Audio"), ("💬", "speech_balloon", "Texto"),
+      ("📞", "telephone_receiver", "Llamada")]),
+    ("¿Postre favorito?",
+     [("🍦", "icecream", "Helado"), ("🍰", "cake", "Torta"), ("🍮", "custard", "Flan")]),
     ("¿Son de mañana o de noche?",
      [("🌅", "sunrise", "De mañana"), ("🌙", "crescent_moon", "De noche"), ("😴", "sleeping", "Ninguna")]),
+    ("¿Calor o frío?",
+     [("🥵", "hot_face", "Calor"), ("🥶", "cold_face", "Frío"), ("🌧️", "rain_cloud", "Lluvia y mantita")]),
     ("¿Qué comida gana?",
      [("🍕", "pizza", "Pizza"), ("🍔", "hamburger", "Hamburguesa"), ("🥟", "dumpling", "Empanadas")]),
-    ("¿Team perro o team gato?",
-     [("🐶", "dog", "Perro"), ("🐱", "cat", "Gato"), ("🐠", "tropical_fish", "Ninguno")]),
+    ("¿Fin de semana ideal?",
+     [("🛋️", "couch_and_lamp", "Sillón y series"), ("🎉", "tada", "Salir"),
+      ("🌳", "deciduous_tree", "Aire libre")]),
+    ("¿Película para esta noche?",
+     [("😂", "joy", "Comedia"), ("😱", "scream", "Terror"), ("💘", "cupid", "Romántica")]),
     ("¿Vacaciones soñadas?",
      [("🏖️", "beach_with_umbrella", "Playa"), ("🏔️", "snow_capped_mountain", "Montaña"),
       ("🏙️", "cityscape", "Ciudad")]),
+    ("¿Cómo se organizan?",
+     [("📝", "memo", "Lista en papel"), ("📅", "calendar", "Calendario"), ("🧠", "brain", "Todo en la cabeza")]),
+    ("¿Desayuno ideal?",
+     [("🥐", "croissant", "Medialunas"), ("🥞", "pancakes", "Panqueques"), ("🍳", "fried_egg", "Huevos")]),
     # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture.
     # (No Zoom-background poll: the official background is mandatory, Eve 12/4.)
     ("¿Con qué entrevistan?",
      [("🎧", "headphones", "Vincha grande"), ("🎵", "musical_note", "AirPods"),
       ("🔊", "loud_sound", "Sin auriculares")]),
+    ("¿Viaje en el tiempo?",
+     [("⏪", "rewind", "Al pasado"), ("⏩", "fast_forward", "Al futuro"), ("🙅", "no_good", "Me quedo acá")]),
+    ("¿Qué música para arrancar?",
+     [("🎸", "guitar", "Rock"), ("💃", "dancer", "Cumbia / reggaetón"), ("🎤", "microphone", "Pop")]),
+    # already went out -> last
+    ("¿Team perro o team gato?",
+     [("🐶", "dog", "Perro"), ("🐱", "cat", "Gato"), ("🐠", "tropical_fish", "Ninguno")]),
+    ("¿La mejor banda de la historia?",
+     [("🎸", "guitar", "Queen"), ("🪲", "beetle", "The Beatles"), ("🇦🇷", "flag-ar", "Soda Stereo")]),
 ]
 # PHOTO OF THE WEEK (Megan 12/3: loved "show us in the thread" -- "not daily,
 # just once a week a post a photo in the thread ask: pets / coffee / plants /
@@ -1054,9 +1083,40 @@ def photo_of_the_week(D: dt.date) -> tuple:
     return ICE_PHOTOS[abs((D - HOLIDAY_TO).days) // 7 % len(ICE_PHOTOS)]
 
 
-ICE_XMAS_POLL = ("¿Qué no puede faltar en Navidad?",
-                 [("🍖", "meat_on_bone", "Asado"), ("🍗", "poultry_leg", "Vitel toné"),
-                  ("🍞", "bread", "Pan dulce")])
+# Festive polls go out on THEIR day (not inside the rotation, so they never
+# show up in July). (month, day) -> poll.
+ICE_DATED_POLLS = {
+    (12, 21): ("¿Qué no puede faltar en Navidad?",
+               [("🍖", "meat_on_bone", "Asado"), ("🍗", "poultry_leg", "Vitel toné"),
+                ("🍞", "bread", "Pan dulce")]),
+    (12, 24): ("¿Cuándo abren los regalos?",
+               [("🕛", "clock12", "A las 12"), ("🌅", "sunrise", "El 25 a la mañana"),
+                ("🎁", "gift", "¡Ya los abrí!")]),
+    (12, 31): ("¿Cómo reciben el Año Nuevo?",
+               [("🎆", "fireworks", "Fuegos artificiales"), ("🥂", "clinking_glasses", "Brindis en familia"),
+                ("😴", "sleeping", "Dormido antes de las 12")]),
+}
+# Rotation restarts here (Eve 12/10): today = 1st poll. Mon/Thu poll, Tue/Fri
+# question, Wed photo (days off and dated polls don't use up a slot).
+ICE_ROTATION_FROM = dt.date(2026, 12, 10)
+
+
+def _ice_slot(D: dt.date) -> int:
+    """Index of D among the ordinary (non-Wednesday, non-off, non-dated)
+    workdays from ICE_ROTATION_FROM: even = poll, odd = question."""
+    n, d = 0, ICE_ROTATION_FROM
+    while d < D:
+        if (d.weekday() < 5 and d.weekday() != PHOTO_DAY and (d.month, d.day) not in DAYS_OFF
+                and (d.month, d.day) not in ICE_DATED_POLLS):
+            n += 1
+        d += dt.timedelta(days=1)
+    return n
+
+
+def _poll_text(title, opts):
+    body = "\n".join(f"{e} {o}" for e, _, o in opts)
+    return (f"{TAG} 🗳️ *Encuesta del día:* {title}\n\n{body}\n\n_Voten con el emoji_ 👇",
+            [c for _, c, _ in opts])
 
 
 def icebreaker(D: dt.date):
@@ -1066,15 +1126,13 @@ def icebreaker(D: dt.date):
         if kind == "photo":
             return f"{TAG} 📸 *Foto de la semana:* {text} ¡Fotos en el hilo! 👇", []
         return f"{TAG} 💬 *Pregunta de la semana:* {text} ¡Cuenten en el hilo! 👇", []
-    wd = workday_number(D)
-    if wd % 2 == 0:
-        q = wellness_line(D, ICE_QUESTIONS, seed="ice-q", k=wd // 2)
+    if (D.month, D.day) in ICE_DATED_POLLS:
+        return _poll_text(*ICE_DATED_POLLS[(D.month, D.day)])
+    slot = _ice_slot(D)
+    if slot % 2:
+        q = ICE_QUESTIONS[(slot // 2) % len(ICE_QUESTIONS)]
         return f"{TAG} 💬 *Pregunta del día:* {q} ¡Cuenten en el hilo! 👇", []
-    polls = ICE_POLLS + ([ICE_XMAS_POLL] if is_xmas(D) else [])
-    title, opts = wellness_line(D, polls, seed="ice-p", k=wd // 2)
-    body = "\n".join(f"{e} {o}" for e, _, o in opts)
-    return (f"{TAG} 🗳️ *Encuesta del día:* {title}\n\n{body}\n\n_Voten con el emoji_ 👇",
-            [c for _, c, _ in opts])
+    return _poll_text(*ICE_POLLS[(slot // 2) % len(ICE_POLLS)])
 
 # Fridays only (Eve 12/3).
 FRIDAY_MORNING = [

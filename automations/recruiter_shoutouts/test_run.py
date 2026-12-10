@@ -617,6 +617,17 @@ class ShoutoutsTest(unittest.TestCase):
                 self.assertEqual(len({str(g) for g in got}), n)
         self.assertTrue(all(len(e) == 3 for _, e in posts if e))
 
+    def test_polls_never_repeat_before_the_whole_list(self):           # Eve 12/10: band poll came back
+        days = [dt.date(2026, 12, 10) + dt.timedelta(days=i) for i in range(400)]
+        polls = [r.icebreaker(d)[0].split("\n")[0] for d in days if d.weekday() < 5
+                 and (d.month, d.day) not in r.DAYS_OFF and r.icebreaker(d)[1]
+                 and (d.month, d.day) not in r.ICE_DATED_POLLS]
+        n = len(r.ICE_POLLS)
+        self.assertEqual(len(set(polls[:n])), n)
+        self.assertNotIn("banda", r.icebreaker(dt.date(2026, 12, 10))[0])
+        self.assertIn("Navidad", r.icebreaker(dt.date(2026, 12, 21))[0])
+        self.assertTrue(all("Navidad" not in p for p in polls))
+
     def test_three_recruiters_not_mejor_que_2_son_3_when_not_due(self):
         with mock.patch.object(r, "third_due", return_value=False):   # Eve 12/7: not every time
             msg = r.live_message({"1": "Ana", "2": "Bea", "3": "Cami"}, self.D, ravioles=r.RAVIOLES)
