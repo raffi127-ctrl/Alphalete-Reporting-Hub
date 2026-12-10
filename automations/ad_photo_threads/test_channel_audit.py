@@ -86,6 +86,25 @@ class RedoNight(unittest.TestCase):
         self.assertIsNone(got)
         redo.assert_not_called()
 
+    def test_timed_entry_waits_for_its_hour(self):
+        from unittest import mock
+        from automations.ad_photo_threads import config, post, run, weekly
+        redos = {"jacob": ("2026-11-30", "2026-12-10 18:00")}
+        at = lambda h, m=0: dt.datetime(2026, 12, 10, h, m, tzinfo=collect.CENTRAL)
+        saved = {}
+        with mock.patch.object(config, "SCHEDULED_REDOS", redos), \
+                mock.patch.object(post, "_load_state", return_value={}), \
+                mock.patch.object(post, "_save_state", side_effect=saved.update), \
+                mock.patch.object(config, "marks_on", return_value=False), \
+                mock.patch.object(config, "use"), \
+                mock.patch.object(weekly, "redo_channel", return_value={}) as redo:
+            self.assertIsNone(run._scheduled_redo(at(17, 59)))
+            redo.assert_not_called()
+            self.assertEqual(run._scheduled_redo(at(18, 0)), "jacob")
+        redo.assert_called_once()
+        self.assertEqual(redo.call_args.kwargs["since"], dt.date(2026, 11, 30))
+        self.assertIn("jacob:2026-11-30", saved["_scheduled_redos_done"])
+
 
 class Days(unittest.TestCase):
     def test_prev_post_day(self):

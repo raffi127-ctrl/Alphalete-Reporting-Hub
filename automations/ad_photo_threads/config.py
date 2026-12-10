@@ -1146,7 +1146,9 @@ SCHEDULED_REDOS = {
     "george": "2026-11-30",      # his 1st rounds moved to C0CBZ93BHE0 10/27
     "rafael_f3": "2026-10-26",   # Aldana's 3rd funnel room C0CBEDBFXM2 from 10/26
     "kash": "2026-12-07",        # 12/8 Violeta's "*Name:*" + bare-ad thread read 0 people
-    "jacob": "2026-12-01",       # "FIRST ROUND THREAD" read 0 people 12/1-12/7; the 12/8 rerun never landed
+    # jacob:2026-12-01 ran 12/9 but his screenshots come as their own reply
+    # since 12/4 (collect.pair_lone_photos): again from 11/30, 6 PM CT 12/10 (Eve).
+    "jacob": ("2026-11-30", "2026-12-10 18:00"),
     "algemar": "2026-12-07",     # room moved 12/7 to C0CPJ333UQ7; Lucy read the old one -> 0 people
 }
 REDO_NIGHT = ((22, 0), (2, 0))   # 10 PM - 2 AM CT: a redo only STARTS in here

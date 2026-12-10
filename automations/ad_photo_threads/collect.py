@@ -800,6 +800,49 @@ def call_list_ad(c: Candidate, day: dt.date, office_ids, book: TitleBook,
     return keys.pop() if len(keys) == 1 else None
 
 
+
+def _lone_photo(msg: dict, named: list) -> bool:
+    """A reply that is only a screenshot: no names, no words."""
+    return bool(_images(msg)) and not named \
+        and not re.search(r"[A-Za-z]", _slack_plain(msg.get("text") or ""))
+
+
+def pair_lone_photos(msgs: List[dict], names_at: List[list]) -> Dict[int, int]:
+    """{photo-only reply index: the names reply it belongs to}.
+
+    Jacob 12/10: from 12/4 his interviewer writes the names in one reply
+    ("8:40 / Joshua Simpson // Dominoes // 3 :star: ...") and drops the
+    Zoom screenshot as the NEXT reply, with no text -- so 0 of 21 people
+    had a photo and every screenshot went to "check by hand". Some days
+    the screenshot comes first instead (12/7, 12/8). A run of photo-only
+    replies goes with the nearest reply, same person, that names people and
+    has no photo of its own -- looking back ("names, then photo") or ahead
+    ("photo, then names"), whichever pairs more of the thread's photos (a
+    tie goes back). A thread with no photo-only reply is untouched."""
+    lone = [i for i, m in enumerate(msgs) if _lone_photo(m, names_at[i])]
+    if not lone:
+        return {}
+    lone_set = set(lone)
+
+    def target(i: int, step: int) -> Optional[int]:
+        j = i + step
+        while 0 <= j < len(msgs) and j in lone_set:
+            j += step
+        if not (0 <= j < len(msgs)):
+            return None
+        m = msgs[j]
+        if not names_at[j] or _images(m) or m.get("user") != msgs[i].get("user"):
+            return None
+        return j
+
+    back = {i: target(i, -1) for i in lone}
+    ahead = {i: target(i, +1) for i in lone}
+    n_back = sum(1 for j in back.values() if j is not None)
+    n_ahead = sum(1 for j in ahead.values() if j is not None)
+    pick = back if n_back >= n_ahead else ahead
+    return {i: j for i, j in pick.items() if j is not None}
+
+
 def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> DayReport:
     from automations.recruiting_report.fill import open_by_key
     if cache is not None and "_tabs" in cache:
@@ -841,16 +884,26 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
         msgs = _replies(cl, parent["ts"], parent.get("_channel"))
         by_name = [c for c in todays if not c.slot_ts]
         loose = first_name_matches(msgs, by_name, book)
+        names_at: List[List[Candidate]] = []
         for i, msg in enumerate(msgs):
             named = sorted(_full_named(msg, by_name) + loose.get(i, []),
                            key=lambda p: p[0])
             named = [c for _, c in named] + [c for c in todays if c.slot_ts == msg["ts"]]
-            imgs = _images(msg)
             for c in named:
                 _add_note(c, msg.get("text", ""), book)
             for c in named:
                 if c.ad is None:     # blank/unclear sheet title: try the Slack line
                     c.ad = book.find_in_text(candidate_block(msg.get("text") or "", c.name))
+            names_at.append(named)
+        lone_to = pair_lone_photos(msgs, names_at)
+        extra: Dict[int, List[dict]] = {}
+        for i, j in lone_to.items():
+            extra.setdefault(j, []).extend(_images(msgs[i]))
+        for i, msg in enumerate(msgs):
+            if i in lone_to:
+                continue             # its photo went with the names next to it
+            named = names_at[i]
+            imgs = _images(msg) + extra.get(i, [])
             if not imgs:
                 continue
             if len(named) == 1:

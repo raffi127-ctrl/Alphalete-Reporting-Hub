@@ -296,6 +296,10 @@ def if_due(now: dt.datetime) -> bool:
         return False
     day = prev_post_day(now.date())
     if _done(day):
+        # Eve 12/10: the 8:00 DM didn't come two days running and the log
+        # was silent both times. One line per tick from AUDIT_AT on, so the
+        # log always says which day it believes was already sent.
+        print(f"[channel audit] {day}: skipped -- state already marks it sent")
         return False
     from automations.shared import incident_thread
     if not incident_thread.is_lucy():
@@ -316,12 +320,19 @@ def main(argv=None) -> int:
     ap.add_argument("--date", help="Posting day to check, YYYY-MM-DD (default: the last one)")
     ap.add_argument("--office", help="One office key (config.OFFICES)")
     ap.add_argument("--dm", action="store_true", help="Also DM it to Eve (Lucy's token only).")
+    ap.add_argument("--state", action="store_true",
+                    help="Print the days the state file marks as sent, and stop.")
     a = ap.parse_args(argv)
+    if a.state:
+        from automations.ad_photo_threads import post
+        print(f"[channel audit] marked sent: {post._load_state().get(STATE_KEY) or []}")
+        return 0
     day = dt.date.fromisoformat(a.date) if a.date else prev_post_day(collect.central_today())
     got = run(day, only=a.office)
     print("\n" + got["text"])
     if a.dm:
         send(got["text"])
+        _mark_done(day)
     return 0
 
 

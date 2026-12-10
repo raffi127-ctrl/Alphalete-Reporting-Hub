@@ -326,12 +326,18 @@ def _scheduled_redo(now: dt.datetime) -> Optional[str]:
     not done yet -- ONE per tick (the next tick finds the next). Through the
     last posting day, so tonight's post is already in it. Returns the key."""
     from automations.ad_photo_threads import config, post, weekly
-    if not in_redo_night(now):
-        return None
     done = post._load_state().get("_scheduled_redos_done") or {}
-    for key, since in (getattr(config, "SCHEDULED_REDOS", {}) or {}).items():
+    for key, when in (getattr(config, "SCHEDULED_REDOS", {}) or {}).items():
+        # "YYYY-MM-DD" = at night (REDO_NIGHT). ("YYYY-MM-DD", "YYYY-MM-DD HH:MM")
+        # = from that Central time on, any hour (Eve 12/10: Jacob at 6 PM CT,
+        # after the 4:30 posts). The tag is still key:since.
+        since, at = (when, None) if isinstance(when, str) else when
         tag = f"{key}:{since}"
         if done.get(tag):
+            continue
+        if at is None and not in_redo_night(now):
+            continue
+        if at is not None and now.replace(tzinfo=None) < dt.datetime.fromisoformat(at):
             continue
         o = config.office(key)
         config.use(o)
@@ -640,6 +646,10 @@ def main(argv=None) -> int:
                            "(or all): landed people into their thread, the rest into "
                            "the pinned no-ad thread, then the notes deleted. Prints "
                            "only; --apply does it. --since = first day (default 10/14).")
+    mode.add_argument("--channel-audit", action="store_true",
+                      help="The Indeed photos channel audit by hand, from Lucy: "
+                           "prints the days marked sent, then DMs Eve the last "
+                           "posting day (or --date) whether or not it's marked.")
     mode.add_argument("--nightly", action="store_true",
                       help="The scheduled tick: post today to the live channel "
                            "once it's past config.POST_AFTER_CT; otherwise no-op.")
@@ -689,6 +699,10 @@ def main(argv=None) -> int:
         return 0
     if a.post and not (a.channel or a.test_dm or a.dm):
         ap.error("--post needs --channel, --test-dm or --dm")
+    if a.channel_audit:
+        from automations.ad_photo_threads import channel_audit
+        channel_audit.main(["--state"])
+        return channel_audit.main((["--date", a.date] if a.date else []) + ["--dm"])
     if a.nightly:
         day = dt.date.fromisoformat(a.date) if a.date else None
         return nightly(day, explicit_date=bool(a.date), only=a.office)
