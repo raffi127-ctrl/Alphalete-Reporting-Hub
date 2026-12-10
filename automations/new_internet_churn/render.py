@@ -609,10 +609,15 @@ def section_has_data(ws, section: dict, n_weeks: int = N_WEEKS) -> bool:
     rep_rows = section["rep_rows"]
     last_rep_row = max(rep_rows.values()) if rep_rows else rep_hdr_row
 
-    ranges = [
-        f"A{avg_row}:{end_col}{avg_row}",
-        f"A{rep_hdr_row + 1}:{end_col}{last_rep_row}",
-    ]
+    # A section with NO rep rows has no rep range to read. Asking for
+    # A{hdr+1}:{end}{hdr} anyway (last_rep_row falls back to the header row)
+    # is an upside-down range, and Sheets answers it with the rep HEADER row
+    # ("Rep", "%", "units") -- non-blank, so the empty section read as "has
+    # data" and posted a blank board. Vincent Dodson's first day, 2026-12-10:
+    # 4 Wireless + 3 New Internet boards saying "no reps with data".
+    ranges = [f"A{avg_row}:{end_col}{avg_row}"]
+    if rep_rows:
+        ranges.append(f"A{rep_hdr_row + 1}:{end_col}{last_rep_row}")
     result = ws.batch_get(ranges)
 
     def _nonblank_in_pairs(row) -> bool:
@@ -627,7 +632,7 @@ def section_has_data(ws, section: dict, n_weeks: int = N_WEEKS) -> bool:
     if _nonblank_in_pairs(avg_row_vals):
         return True
 
-    rep_rows_data = result[1] if result[1] else []
+    rep_rows_data = (result[1] or []) if len(result) > 1 else []
     for rep_row in rep_rows_data:
         if rep_row and _nonblank_in_pairs(rep_row):
             return True
