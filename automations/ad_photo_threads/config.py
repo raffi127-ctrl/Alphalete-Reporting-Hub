@@ -748,10 +748,7 @@ _MORE = [
     # old funnel, renamed "Algemar Kennel El Paso"). Photos channel
     # #indeed-photos-algemar-kennels-office created by Eve 11/6.
     ("algemar", "Algemar Kennel", ARS_A_TO_C, "Algemar Kennel", "23965", "Se7en Summit Acquisitions",
-     # Room moved 12/7 to #24362-algemar-kennel-24362 (Eve 12/9). The old
-     # C0CFLK9MK4H stays second: 11/16-12/4's 1st rounds (and photos) are
-     # there, and the 11/16 redo reads them (Eve 12/10).
-     ["C0CPJ333UQ7", "C0CFLK9MK4H"], "C0CGFV9U6DN",
+     "C0CPJ333UQ7", "C0CGFV9U6DN",   # room moved 12/7 to #24362-algemar-kennel-24362 (Eve 12/9); was C0CFLK9MK4H
      r"se7en\s*summit.*1st\s*round"),
     # Vincent Dodson (Maddie 11/16), Relevant Specialized Connections, Lubbock
     # TX. Daily thread ":zap:*RELEVANT SPECIALIZED CONNECTIONS- 1st ROUNDS -
@@ -1194,11 +1191,7 @@ SCHEDULED_REDOS = {
     # jacob:2026-12-01 ran 12/9 but his screenshots come as their own reply
     # since 12/4 (collect.pair_lone_photos): again from 11/30, 6 PM CT 12/10 (Eve).
     "jacob": ("2026-11-30", "2026-12-10 18:00"),
-    # algemar:2026-12-07 ran 12/9 (new room). Eve 12/10: the channel has only
-    # 12 of 66 people WE 11.22, 12 of 75 WE 11.29, 9 of 87 WE 12.6 -- the
-    # Customer Rep ad (most people) has no block before 12/7. Again from 11/16
-    # with BOTH rooms in source_channel.
-    "algemar": "2026-11-16",
+    "algemar": "2026-12-07",     # room moved 12/7 to C0CPJ333UQ7; Lucy read the old one -> 0 people
 }
 REDO_NIGHT = ((22, 0), (2, 0))   # 10 PM - 2 AM CT: a redo only STARTS in here
 
