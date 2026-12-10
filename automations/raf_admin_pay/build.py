@@ -126,6 +126,14 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
         for k in ("salary", "bonus", "gross", "add", "ded"):
             w[k] += d[k]
     total = {n: sum(d["net"] for d in rows if d["name"] == n) for n in active}
+    # Maud 12/10: Totals by Admin + Week over Week rows run high -> low by the newest week's pay
+    # (ties / not paid that week fall back to all-time total)
+    newest = max(d["we"] for d in rows)
+    this_wk = defaultdict(float)
+    for d in rows:
+        if d["we"] == newest:
+            this_wk[d["name"]] += d["net"]
+    by_week = lambda n: (-round(this_wk[n], 2), -total[n])  # noqa: E731
     people = sorted(active, key=lambda n: min(weekly[n]))           # longest-serving first
     years = sorted({d["we"].year for d in rows})
 
@@ -219,7 +227,8 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
     s.cell(1, 1, "Current admins: total paid and average weekly paycheck per year "
                  "(Gross + Net Pay Addition − Net Pay Deduction)").font = Font(bold=True, size=12, color=NAVY)
     s.cell(2, 1, f"From each admin's first week in Apex through WE {LAST_WE:%m/%d/%Y}. Avg weekly paycheck = "
-                 "that year's total ÷ weeks they were paid that year. Click an admin's name for their tab."
+                 "that year's total ÷ weeks they were paid that year. Sorted by WE "
+                 f"{max(d['we'] for d in rows):%m/%d} pay, highest first. Click an admin's name for their tab."
            ).font = Font(italic=True, color="595959")
     fixed = ["Admin", "Apex Account(s)", "Start (first week)", "Last Week", "Weeks Paid"]
     ny = len(years)
@@ -236,7 +245,7 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
     for j in range(c_avg, c_tail):
         s.cell(5, j).fill = PatternFill("solid", fgColor="2E75B6")
     r = 6
-    for n in sorted(people, key=lambda n: -total[n]):
+    for n in sorted(people, key=by_week):
         t, f1, fN = tabs[n]
         T = f"'{t}'!"
         rg = lambda col: f"{T}${col}${f1}:${col}${fN}"  # noqa: E731
@@ -297,12 +306,12 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
     from openpyxl.worksheet.properties import Outline
     wk = wb.create_sheet("Week over Week", 2)
     wk.sheet_properties.outlinePr = Outline(summaryBelow=False, summaryRight=False)
-    order = sorted(people, key=lambda n: -total[n])
+    order = sorted(people, key=by_week)
     DET = [("Salary", "D"), ("Bonus", "E"), ("Gross Pay", "F"), ("Net Pay Add.", "G"), ("Net Pay Ded.", "H")]
     wk.cell(1, 1, "Week over Week — total paid per admin").font = Font(bold=True, size=12, color=NAVY)
     wk.cell(2, 1, "Click + next to a name to see salary / bonus / gross / additions / deductions. "
                   "Shaded columns = average weekly paycheck that month (weeks paid only); "
-                  "click − above a month to fold its weeks away.").font = Font(italic=True, color="595959")
+                  "click − above a month to fold its weeks away. Sorted by the newest week, highest first.").font = Font(italic=True, color="595959")
     HR = 4                                   # header row: month label or week-ending date
     head(wk, HR, ["Admin"])
     wk.column_dimensions["A"].width = 22
@@ -454,13 +463,18 @@ def bonus_tab(wb, data, cfg, manual, last_we):
     bt.sheet_properties.outlinePr = Outline(summaryBelow=False, summaryRight=False)
     amt = bonus_amounts(data, cfg, manual)
     weeks = bonus_weeks(data, cfg, manual, last_we)
+    # Maud 12/10: rows high -> low by the newest week's bonus (ties: year-to-date, then settings order)
+    newest = max((w for w in weeks if w <= last_we), default=last_we)
+    ytd = {p["name"]: sum(v for w, v in amt[p["name"]].items() if w.year == newest.year) for p in cfg["people"]}
+    cfg = dict(cfg, people=sorted(cfg["people"], key=lambda p: (-round(amt[p["name"]].get(newest) or 0, 2),
+                                                                 -ytd[p["name"]])))
     names = [p["name"] for p in cfg["people"]]
     HR = 4
     bt.cell(1, 1, "Bonuses — per week").font = Font(bold=True, size=12, color=NAVY)
     bt.cell(2, 1, "First columns = each year's total (YTD for this year) and this year's weekly average "
                   "(YTD ÷ weeks so far, $0 weeks included). "
                   "Shaded columns = that month's total; click − above a month to fold its weeks away. "
-                  "Rows marked 'typed by hand' are yours to fill — Lucy keeps them each Thursday."
+                  "Sorted by the newest week's bonus, highest first."
             ).font = Font(italic=True, color="595959")
     head(bt, HR, ["Person", "Comes from"])
     bt.column_dimensions["A"].width = 22

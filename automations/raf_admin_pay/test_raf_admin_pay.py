@@ -145,6 +145,8 @@ def test_bonuses_tab_keeps_typed_row_and_pulls_apex_fields(tmp_path):
     manual = {"Pat Lee": {W(11, 8): 250.0, W(11, 29): 75.0}}       # 11/29 typed ahead of Apex
     amt = B.bonus_tab(wb, data, cfg, manual, W(11, 15))
     assert amt["Sam Roe"] == {W(11, 8): 300} and amt["Kim Fox"] == {W(11, 8): 150, W(11, 15): 50}
+    bt = wb["Bonuses"]                       # newest week high -> low, ties by YTD
+    assert [bt.cell(r, 1).value for r in range(5, 8)] == ["Kim Fox", "Pat Lee", "Sam Roe"]
     p = tmp_path / "b.xlsx"
     wb.save(p)
     assert B.read_manual(p.read_bytes(), cfg) == manual              # round trip keeps typed amounts
