@@ -27,8 +27,8 @@ from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
 # Eve 2026-12-10: the alert goes to the OWNER + the office's ADMIN (the person
-# who types the Daily Update), in a group DM that always has Eve in it
-# (feedback: every Lucy DM to an owner/team member includes Evelyn).
+# who types the Daily Update). Eve is in it ONLY while the office has no
+# admin on file ("I can help the owner until they have an admin").
 EVE = "U088E2KJEV8"
 EVE_SELF_DM = "D087ZGE2B0F"   # tests go here only
 

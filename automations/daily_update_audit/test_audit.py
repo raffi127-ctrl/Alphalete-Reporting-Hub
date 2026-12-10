@@ -141,7 +141,7 @@ class Audit(unittest.TestCase):
         from automations.daily_update_audit import config as C
         from automations.daily_update_audit import run as R
         self.assertEqual(R.dm_users(C.office("vincent")),
-                         "U09K1SXDZK2,U0CKSM4E5Q8," + C.EVE)
+                         "U09K1SXDZK2,U0CKSM4E5Q8")  # owner + admin, no Eve
         # no admin on file -> owner + Eve
         o = C.Office(key="x", owner="X", appstream_id="1", sheet="s",
                      owner_slack="U1")
