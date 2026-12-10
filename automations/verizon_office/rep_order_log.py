@@ -610,7 +610,8 @@ def _mark(today: dt.date, key: str) -> None:
 
 
 def send_daily(shots: Dict[str, Path], cards: Dict[str, Path], pdf: Path, today: Optional[dt.date] = None,
-               dry: bool = False, log=print, group_extras: Sequence[Tuple[Path, str]] = ()) -> int:
+               dry: bool = False, log=print, group_extras: Sequence[Tuple[Path, str]] = (),
+               resend: bool = False) -> int:
     """The daily send, as Lucy (Carlos 2026-12-06: "starting tomorrow once you
     have update send the reps their order log. send nico and i all of them
     in a file. Every monday send an individual screenshot of the comp plan +
@@ -628,7 +629,10 @@ def send_daily(shots: Dict[str, Path], cards: Dict[str, Path], pdf: Path, today:
         churn table").
 
     Once a day per person per picture (state file), so a retry only sends
-    what is missing. -> number of failures."""
+    what is missing. `resend` ignores today's state and sends everything
+    again, each comment marked "corrected" -- for the day a pricing fix
+    lands after the morning send (Carlos 2026-12-10: "this fix should start
+    today"). -> number of failures."""
     today = today or dt.date.today()
     everyone, reps = slack_map(log=log)
     extras: List[Tuple[Path, str]] = []
@@ -640,7 +644,8 @@ def send_daily(shots: Dict[str, Path], cards: Dict[str, Path], pdf: Path, today:
             extras.append((PO.render_png(OUT_DIR / ("verizon_payout_%s.png" % today.isoformat()), today=today), ":clipboard: *Verizon Comp Grid*"))
         except Exception as e:  # noqa: BLE001
             log("[verizon] rep DMs: comp grid / churn tiers pictures skipped: %s" % str(e)[:120])
-    sent = set((_state().get(today.isoformat()) or {}).get("sent") or [])
+    sent = set() if resend else set((_state().get(today.isoformat()) or {}).get("sent") or [])
+    fix = ":arrows_counterclockwise: *corrected* — " if resend else ""
     client = None
     if not dry:
         from automations.icd_alerts.post import assert_posting_as_lucy
@@ -658,7 +663,7 @@ def send_daily(shots: Dict[str, Path], cards: Dict[str, Path], pdf: Path, today:
             return
         try:
             ch = client.conversations_open(users=channel_for)["channel"]["id"]
-            client.files_upload_v2(channel=ch, file=str(path), filename=path.name, initial_comment=comment)
+            client.files_upload_v2(channel=ch, file=str(path), filename=path.name, initial_comment=fix + comment)
             _mark(today, key)
             sent.add(key)
         except Exception as e:  # noqa: BLE001
@@ -705,11 +710,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                      "'send me only a sample of what youre going to send tomorrow using williams stuff')")
     ap.add_argument("--send-daily", action="store_true", help="the daily send (reps their pictures, Carlos + Nico the PDF)")
     ap.add_argument("--send-daily-dry", action="store_true", help="say who would get what, send nothing")
+    ap.add_argument("--resend", action="store_true", help="with --send-daily: send today's pictures again even if already "
+                                                          "sent, each marked 'corrected' (a fix landed after the morning send)")
     a = ap.parse_args(argv)
     today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
     shots, pdf, cards = build(today, only=a.rep)
     if a.send_daily or a.send_daily_dry:
-        return 1 if send_daily(shots, cards, pdf, today, dry=a.send_daily_dry) else 0
+        return 1 if send_daily(shots, cards, pdf, today, dry=a.send_daily_dry, resend=a.resend) else 0
     if a.sample:
         from automations.icd_alerts.post import assert_posting_as_lucy
         from automations.shared.slack_metrics_post import _client
