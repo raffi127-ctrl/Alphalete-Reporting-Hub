@@ -811,3 +811,44 @@ def test_each_column_heading_says_which_campaign_needs_it(page):
         assert got.get(lab(s)) == "spec", (s, got.get(lab(s)))
     for s in both:
         assert got.get(lab(s)) == "both", (s, got.get(lab(s)))
+
+
+def test_the_short_list_names_who_to_chase_and_what_they_owe(page):
+    """Megan, 2026-12-10: "it's still just not easy to look at who I need to
+    focus on ... it's just not enjoyable to look at."
+
+    Five rounds of recolouring did not fix that, because the colours were
+    not the problem: a seventeen-column tick matrix answers "what is the
+    state of everything", which is not the question this is opened to ask.
+    The short list writes the answer out -- worst first, steps named.
+    """
+    behind = _person("Ada Behind", "A")
+    behind["Campaign"] = "AT&T"
+    nearly = _person("Bo Nearly", "A", **{s.replace(" ", "_"): "x"
+                                          for s in B.steps_for({"Campaign": "AT&T"})
+                                          if s != "Owner Submit"})
+    nearly["Campaign"] = "AT&T"
+    done = _person("Cy Done", "A", **{s.replace(" ", "_"): "x"
+                                      for s in B.steps_for({"Campaign": "AT&T"})})
+    done["Campaign"] = "AT&T"
+
+    got = page.evaluate("""people => {
+        LucyBoard.state.people = people;
+        LucyBoard.state.week = '11/02/2026';
+        LucyBoard.state.weeks = ['11/02/2026'];
+        LucyBoard.state.sort = null;
+        LucyBoard.render(document.getElementById('root'));
+        return [...document.querySelectorAll('.bd-focus .fc')].map(c => ({
+            who: c.querySelector('b').textContent.trim(),
+            n: c.querySelector('.fc-n').textContent.trim(),
+            chips: [...c.querySelectorAll('.fc-chips i')].map(i => i.textContent.trim())
+        }));
+    }""", [nearly, done, behind])
+
+    names = [c["who"] for c in got]
+    # Owner submitted is not on the list at all; worst comes first.
+    assert "Cy Done" not in names, names
+    assert names[0] == "Ada Behind", names
+    # The steps are named, not counted.
+    assert "Owner Submit" in got[names.index("Bo Nearly")]["chips"]
+    assert got[names.index("Bo Nearly")]["n"] == "1 left"

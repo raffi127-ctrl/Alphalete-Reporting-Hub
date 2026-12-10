@@ -351,6 +351,45 @@
   // so the two halves of the board agree. Read off ATT_ONLY/CHARTER_ONLY --
   // the same two lists stepsFor filters by -- so a column added to either
   // list is coloured without anybody remembering to come back here.
+  // The short list: everybody still owing something, worst first. Owner
+  // Submitted rows are gone from it by definition -- they owe nothing but
+  // Apex, which is ours and runs Thursday.
+  function focusPanel(live) {
+    const busy = live.filter(p => !isSubmitted(p))
+      .map(p => ({p: p, left: actionable(p)}))
+      .filter(x => x.left.length)
+      .sort((a, z) => z.left.length - a.left.length ||
+                      who(a.p).localeCompare(who(z.p)));
+    if (!busy.length) {
+      return '<div class="bd-focus bd-focus-clear">' +
+             'Nothing outstanding \u2014 everybody on this week\u2019s board ' +
+             'is owner submitted.</div>';
+    }
+    const card = x => {
+      const stop = stoppedOf(x.p);
+      return '<div class="fc' + (stop ? ' fc-stop' : '') + '">' +
+        '<div class="fc-top">' +
+          '<b>' + esc(who(x.p)) + '</b>' +
+          '<span class="fc-meta">' + esc(campaignOf(x.p)) +
+            (String(x.p['Classroom'] || '').trim()
+              ? ' \u00b7 ' + esc(String(x.p['Classroom']).trim()) : '') +
+          '</span>' +
+          '<span class="fc-n">' + x.left.length + ' left</span>' +
+        '</div>' +
+        '<div class="fc-chips">' +
+          x.left.map(st => '<i' + (BG_STEPS.indexOf(st) >= 0 && stop
+                                     ? ' class="chip-bad"' : '') + '>' +
+                           esc(label(st)) + '</i>').join('') +
+        '</div>' +
+      '</div>';
+    };
+    return '<div class="bd-focus">' +
+      '<div class="bd-focus-h">Needs chasing \u00b7 ' + busy.length +
+      ' of ' + live.length + '</div>' +
+      '<div class="bd-focus-list">' + busy.map(card).join('') + '</div>' +
+    '</div>';
+  }
+
   const whoNeeds = s => ATT_ONLY.indexOf(s) >= 0 ? 'h-att'
                       : CHARTER_ONLY.indexOf(s) >= 0 ? 'h-spec' : 'h-both';
 
@@ -424,6 +463,20 @@
         '<span><i class="k-bad"></i>problem</span>' +
         '<span><i class="k-na"></i>not needed</span>' +
       '</div>' +
+      // WHO TO CHASE, AND FOR WHAT, IN WORDS (Megan, 2026-12-10: "it's still
+      // just not easy to look at who I need to focus on ... it's just not
+      // enjoyable to look at").
+      //
+      // Five rounds of recolouring did not fix that, because the colours
+      // were not the problem. A seventeen-column tick matrix answers "what
+      // is the state of everything" -- which is not the question anybody
+      // opens this to ask. Reading "who needs chasing" off it means decoding
+      // ninety rows of boxes and remembering what each column was.
+      //
+      // So the answer is written out: the people furthest behind, named,
+      // with the steps they owe spelled out beside them. The grid stays
+      // underneath, unchanged, for when the detail is wanted.
+      focusPanel(live) +
       '</div>' +
       // THE SEND BAR. Hidden until somebody is picked, so the board does not
       // carry a dead button, and it says the COUNT because the thing being
