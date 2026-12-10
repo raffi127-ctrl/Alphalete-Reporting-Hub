@@ -20415,6 +20415,28 @@
    "timeout_minutes": 30,
    "verify": null
   },
+  "first_round_zoom_local_test": {
+   "hand_run_only": true,
+   "on_scheduler": false,
+   "_note": "TEST (Eve 2026-12-10): grades a 1st round recorded LOCALLY with Zoom (breakout rooms, no Fathom) from its Drive folder -- each videoN.vtt part = one interview, Zoom's own transcript, no speaker names. Result goes ONLY to Eve's DM. `lucy rerun first_round_zoom_local_test --folder <drive id> --owner \"Rafael Hidalgo\"`.",
+   "display_name": "1st Round Zoom local recordings — test to Eve",
+   "source_type": "api",
+   "command": [
+    "automations.first_round_scorecards.zoom_local"
+   ],
+   "base_args": [
+    "--post"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "timeout_minutes": 30,
+   "verify": null
+  },
   "first_round_recordings_edit": {
    "hand_run_only": true,
    "on_scheduler": false,
