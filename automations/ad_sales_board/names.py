@@ -21,6 +21,7 @@ from __future__ import annotations  # Lucy 2 / mini run Python 3.9
 
 import datetime as dt
 import re
+import time
 
 from automations.indeed_source_report import parse
 
@@ -29,6 +30,16 @@ from automations.indeed_source_report import parse
 # this job writes with can always read it.
 TRACKER_ID = "1nOuJ5kGtEf25XIgKE-_iu8-tUHA8kZ6hyDaJnaJNmVo"
 CALL_LIST_RANGE = "'Call List'!A2:I"
+CALL_LIST_TAB = "Call List"
+# READ IN PIECES (2026-12-10). One GET of the whole tab was 184,241 rows /
+# 46 MB and took 88 s against google-auth's 120 s read timeout -- it was ~70k
+# rows when this was written in August. A slow Sheets afternoon tipped it
+# over: three crashes 13:07-13:36, the 1 PM recruiting chain posted without
+# the board. 40k rows is ~10 MB, ~20 s; each piece gets its own retries.
+CHUNK_ROWS = 40000
+CHUNK_TIMEOUT = 180
+CHUNK_TRIES = 3
+_RETRY_STATUS = {429, 500, 502, 503, 504}
 
 # Some applications arrive wrapped as "[Action required] New application for
 # <ad title>" — Indeed's forwarded-notification subject. It is a REAL applicant
@@ -81,6 +92,47 @@ def _serial_date(v):
         return None
 
 
+def _get(sess, url, params, sleep=time.sleep):
+    """One Sheets GET, retried on a timeout, a dropped connection, a 429 or a
+    5xx. Anything else (a 403, a bad range) raises at once."""
+    import requests
+    for attempt in range(1, CHUNK_TRIES + 1):
+        try:
+            r = sess.get(url, params=params, timeout=CHUNK_TIMEOUT)
+            if r.status_code in _RETRY_STATUS and attempt < CHUNK_TRIES:
+                sleep(15 * attempt)
+                continue
+            r.raise_for_status()
+            return r
+        except (requests.exceptions.Timeout,
+                requests.exceptions.ConnectionError):
+            if attempt == CHUNK_TRIES:
+                raise
+            sleep(15 * attempt)
+    raise RuntimeError("unreachable")
+
+
+def _read_call_list(sess, api, sleep=time.sleep):
+    """Every row of the Call List from row 2 down, read CHUNK_ROWS at a time.
+    The tab's row count comes from its grid, so a blank stretch in the middle
+    can't end the read early; trailing blank pieces come back empty."""
+    meta = _get(sess, "%s/%s" % (api, TRACKER_ID),
+                {"fields": "sheets.properties(title,gridProperties.rowCount)"},
+                sleep=sleep).json()
+    last = next(int(sh["properties"]["gridProperties"]["rowCount"])
+                for sh in meta.get("sheets", [])
+                if sh["properties"]["title"] == CALL_LIST_TAB)
+    rows, start = [], 2
+    while start <= last:
+        end = min(start + CHUNK_ROWS - 1, last)
+        rng = "'%s'!A%d:I%d" % (CALL_LIST_TAB, start, end)
+        r = _get(sess, "%s/%s/values/%s" % (api, TRACKER_ID, rng),
+                 {"valueRenderOption": "UNFORMATTED_VALUE"}, sleep=sleep)
+        rows.extend(r.json().get("values", []))
+        start = end + 1
+    return rows
+
+
 def load_call_list(sess, api, verbose=True):
     """All Call List rows as (manager, date, first, last, email, ad_string).
 
@@ -89,10 +141,7 @@ def load_call_list(sess, api, verbose=True):
     rows. Rows whose owner the map doesn't know are counted and reported, never
     guessed into someone's board.
     """
-    r = sess.get("%s/%s/values/%s" % (api, TRACKER_ID, CALL_LIST_RANGE),
-                 params={"valueRenderOption": "UNFORMATTED_VALUE"})
-    r.raise_for_status()
-    rows = r.json().get("values", [])
+    rows = _read_call_list(sess, api)
     omap = owner_map()
     out, unknown = [], {}
     for row in rows:
