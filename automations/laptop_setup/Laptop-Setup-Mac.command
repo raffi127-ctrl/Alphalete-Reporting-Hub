@@ -961,26 +961,36 @@ gmail_auth_retry() {   # owner email -> GTOKEN (+ GMAIL_AS)
   [ -n "$GTOKEN" ] && [ "$GMAIL_AS" = "$1" ] && return 0
   _consent_retry "$1" "https://www.googleapis.com/auth/gmail.settings.basic" "gmail.settings.basic" \
     "Lucy will set up your Gmail filters for you." "Gmail" || return 1
-  GTOKEN="$C_TOKEN"; GREFRESH="$C_REFRESH"; GMAIL_AS="$C_AS"; return 0
+  GTOKEN="$C_TOKEN"; GREFRESH="$C_REFRESH"; GMAIL_AS="$C_AS"
+  echo "  (Google permission is for: ${GMAIL_AS:-unknown}; Sara+ email typed: $1)"
+  return 0
 }
 gmail_auth() { gmail_auth_retry "$@"; }
 # The permission must be for the Gmail the forwarding lives in. If they
 # picked another account, say which and ask again (twice at most).
 gmail_right_account() {   # wanted email
-  local tries=0
+  # Kareem 2026-12-10: Lucy named his Sara+ email, he picked it, and it still
+  # failed -- the address Google hands back can differ from the one typed
+  # (an alias, a different spelling of the same Gmail). So a mismatch is a
+  # QUESTION, not a wall: if they say it's the right Gmail, Lucy uses it.
+  local tries=0 b
   [ $DRY_RUN = 1 ] && return 0
   while [ -n "$GTOKEN" ] && [ -n "$GMAIL_AS" ] && [ "$(gnorm "$GMAIL_AS")" != "$(gnorm "$1")" ] && [ $tries -lt 2 ]; do
     tries=$((tries+1))
-    _dialog "Step $N of $TOTAL — $TITLE" "Lucy got permission for the wrong Gmail:
+    b="$(_dialog "Step $N of $TOTAL — $TITLE" "Lucy got permission for:
 ${GMAIL_AS}
 
-The forwarding is in:
-${1}
-
-Lucy will open the Google page again. Pick ${1} this time." "OK" "OK" >/dev/null
+Is that the Gmail where you set up the forwarding?
+(${WHOSE:-your} Sara+ email: ${1})" "No, pick again,Yes, that's it" "Yes, that's it")"
+    _backing && return 1
+    if [ "$b" = "Yes, that's it" ]; then
+      OWNER_EMAIL="$GMAIL_AS"; remember OWNER_EMAIL "$OWNER_EMAIL"
+      echo "  (using $GMAIL_AS for the forwarding)"
+      return 0
+    fi
     gmail_done; gmail_auth_retry "$1"
   done
-  [ -z "$GTOKEN" ] || [ "$(gnorm "$GMAIL_AS")" = "$(gnorm "$1")" ]
+  return 0
 }
 
 gmail_done() {   # throw the permission away
