@@ -889,11 +889,11 @@ class SaraFill(unittest.TestCase):
         self.assertEqual(rows[1][6], "12/7/2026")
         self.assertEqual(rows[2][4:8] + [rows[2][-1]], ["", "Active", "", "", ""])
         self.assertEqual(rows[3][-1], "")
-        self.assertEqual((rows[4][4], rows[4][-1]), ("Disconnected", "SaraPlus disconnect"))
+        self.assertEqual((rows[4][4], rows[4][-1]), ("Disconnected", F.DISC_DATED))
         self.assertEqual((rows[5][4], rows[5][-1]), ("Posted", ""))
         self.assertEqual((rows[6][4], rows[6][-1]), ("", ""))
         self.assertEqual(c["SaraPlus"], 2)
-        self.assertEqual(c["SaraPlus disconnect"], 1)
+        self.assertEqual(c[F.DISC_DATED], 1)
         self.assertEqual(c["active, no SaraPlus date (left)"], 1)
         self.assertEqual(c["active before 12/03, not posted (left)"], 1)
         f = ROL.line_facts(Cols(hdr + ["sp.Order Date (copy)"]), rows[0] + ["12/2/2026"],
@@ -910,14 +910,76 @@ class SaraFill(unittest.TestCase):
         csv.writer(buf).writerows([self.H] + self._rows())
         p.write_bytes(buf.getvalue().encode("utf-8-sig"))
         logs = []
-        self.assertEqual(F.fill_file(p, dt.date(2026, 12, 9), log=logs.append, sara=self._sara()), 3)
+        self.assertEqual(F.fill_file(p, dt.date(2026, 12, 9), log=logs.append, sara=self._sara(), disc_days={}), 3)
         self.assertTrue((d / "nds_raw_orderlog_2026-12-09.csv").exists())
         self.assertTrue(p.read_bytes().startswith(b"\xef\xbb\xbf"))
-        self.assertEqual(F.fill_file(p, dt.date(2026, 12, 9), log=logs.append, sara=self._sara()), 0)
+        self.assertEqual(F.fill_file(p, dt.date(2026, 12, 9), log=logs.append, sara=self._sara(), disc_days={}), 0)
         from automations.office_metrics import nds_orderlog as NO
         rows = NO._read_csv(p)
         self.assertEqual(rows[0][-1], "Active Source")
         self.assertEqual(rows[1][4], "Posted")
+
+    def test_a_saraplus_disconnect_carries_saraplus_day_never_the_posted_date(self):
+        """12/10, Elvin Joya: the tab's Cancel / Disconnect Date read 11/23, the day the line posted.
+        SaraPlus first showed it Disconnected on 12/7."""
+        from automations.nds_metrics import sara_fill as F
+        own = "CARLOS HIDALGO - 11580"
+        H = self.H + ["Status Date"]
+
+        def rows():
+            return [["A", own, "NG1", "2145550005", "Posted", "Disconnected", "11/23/2026", "11/23/2026", "11/23/2026"],
+                    ["A", own, "NG2", "2145550006", "Posted", "Disconnected", "11/25/2026", "11/25/2026", "11/25/2026"],
+                    ["A", own, "NG3", "2145550007", "Posted", "Disconnected", "11/02/2026", "11/02/2026", "11/02/2026"],
+                    ["A", own, "NG4", "2145550008", "Disconnected", "Disconnected", "11/11/2026", "11/11/2026", "11/14/2026"]]
+        days = {ROL.line_key("NG1", "2145550005"): dt.date(2026, 12, 7), ROL.line_key("", "2145550006"): dt.date(2026, 12, 9)}
+        got = rows()
+        hdr, _c = F.fill_rows(H, got, self._sara(), disc_days=days)
+        self.assertEqual([r[8] for r in got], ["12/7/2026", "12/9/2026", "", "11/14/2026"])   # Tableau's own stays
+        self.assertEqual([r[6] for r in got], ["11/23/2026", "11/25/2026", "11/02/2026", "11/11/2026"])
+        # a file filled on 12/9 or the 12/10 morning: dated in place, once
+        old = [r + [F.DISC_UNDATED] for r in rows()[:3]] + [rows()[3] + [""]]
+        self.assertEqual(F.redate_rows(H + [F.SOURCE_COL], old, days), 3)
+        self.assertEqual([r[8] for r in old], ["12/7/2026", "12/9/2026", "", "11/14/2026"])
+        self.assertEqual(F.redate_rows(H + [F.SOURCE_COL], old, days), 0)
+
+    def test_an_old_filled_file_is_redated_once_and_kept_when_the_feeds_are_unread(self):
+        import csv, io, tempfile
+        from pathlib import Path
+        from automations.nds_metrics import sara_fill as F
+        from automations.office_metrics import nds_orderlog as NO
+        p = Path(tempfile.mkdtemp()) / "nds_orderlog_2026-12-10.csv"
+        buf = io.StringIO()
+        csv.writer(buf).writerows([self.H + ["Status Date", F.SOURCE_COL],
+                                   ["A", "CARLOS HIDALGO - 11580", "NG1", "2145550005", "Disconnected", "Disconnected",
+                                    "11/23/2026", "11/23/2026", "11/23/2026", F.DISC_UNDATED]])
+        p.write_bytes(buf.getvalue().encode("utf-8-sig"))
+        day, quiet = dt.date(2026, 12, 10), (lambda *_a: None)
+        self.assertEqual(F.fill_file(p, day, log=quiet, disc_days={}), 0)
+        self.assertEqual(NO._read_csv(p)[1][8:], ["11/23/2026", F.DISC_UNDATED])          # nothing known: tried again later
+        days = {ROL.line_key("NG1", "2145550005"): dt.date(2026, 12, 7)}
+        F.fill_file(p, day, log=quiet, disc_days=days)
+        self.assertEqual(NO._read_csv(p)[1][8:], ["12/7/2026", F.DISC_DATED])
+        self.assertTrue(p.read_bytes().startswith(b"\xef\xbb\xbf"))
+        with mock.patch.object(F, "disconnect_days", side_effect=AssertionError("a dated file reads no feed")):
+            self.assertEqual(F.fill_file(p, day, log=quiet), 0)
+
+    def test_disconnect_days_off_the_feeds(self):
+        from automations.nds_churn import sara_lines as SL
+        from automations.nds_metrics import sara_fill as F
+        D = dt.date
+        ln = lambda o, tn, st: {"order_id": o, "tn": tn, "line_status": st}   # noqa: E731
+        feeds = [(D(2026, 12, 6), [ln("NG1", "2145550005", "Active"), ln("NG2", "2145550006", "Disconnected"),
+                                   ln("NG8", "2145550009", "Disconnected"), ln("NG9", "2145550009", "Active")]),
+                 (D(2026, 12, 7), [ln("NG1", "2145550005", "Disconnected"), ln("NG2", "2145550006", "Active")])]
+        with mock.patch.object(SL, "parsed_feeds", return_value=feeds):
+            got = F.disconnect_days(log=lambda *_a: None)
+        self.assertEqual(got[ROL.line_key("NG1", "2145550005")], D(2026, 12, 7))
+        self.assertEqual(got[ROL.line_key("", "2145550005")], D(2026, 12, 7))
+        self.assertNotIn(ROL.line_key("NG2", "2145550006"), got)                      # back to Active since
+        self.assertIn(ROL.line_key("NG8", "2145550009"), got)
+        self.assertNotIn(ROL.line_key("", "2145550009"), got)                         # the number sits on two orders
+        with mock.patch.object(SL, "parsed_feeds", side_effect=OSError("x")):
+            self.assertEqual(F.disconnect_days(log=lambda *_a: None), {})
 
     def test_pull_fills_the_reused_cache_but_never_an_explicit_file(self):
         import tempfile

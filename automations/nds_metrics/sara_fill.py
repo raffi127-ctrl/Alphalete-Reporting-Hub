@@ -22,9 +22,14 @@ nds_raw_orderlog_<...>.csv. On Carlos's owner, a line SaraPlus shows:
     after FILL_FROM (sara_activations, the activation ledger the revenue
     board uses): DTR Status := Posted, DTR Active Date := spe.dtr Posted
     Date := that day. Active Source = "SaraPlus".
-  * Disconnected while DTR still says Posted: DTR Status := Disconnected.
-    Active Source = "SaraPlus disconnect".
-A line SaraPlus cannot date stays as Tableau has it.
+  * Disconnected while DTR still says Posted: DTR Status := Disconnected and
+    Status Date := the first morning SaraPlus's feed said so
+    (nds_churn.sara_lines). Active Source = "SaraPlus disconnect, dated".
+    Tableau's own Status Date on such a line is the day it POSTED: left in
+    place it put the activation date in the NDS Order Log tab's Cancel /
+    Disconnect Date on 12/9 (Elvin Joya 11/23, really first seen 12/7). No
+    feed day for it = blank, never the posted date.
+A line SaraPlus cannot date as activated stays as Tableau has it.
 """
 from __future__ import annotations
 
@@ -37,6 +42,8 @@ from typing import Optional
 
 FILL_FROM = dt.date(2026, 12, 3)       # lines activated before this had AT&T's posting to go by
 SOURCE_COL = "Active Source"
+DISC_UNDATED = "SaraPlus disconnect"       # the 12/9 - 12/10 files: Status Date still Tableau's
+DISC_DATED = "SaraPlus disconnect, dated"
 POSTED_WORDS = ("posted", "posted bre")
 DEAD_WORDS = ("disconnected", "canceled", "cancelled", "pending disconnect")
 
@@ -49,9 +56,36 @@ def _date_str(d: dt.date) -> str:
     return "%d/%d/%d" % (d.month, d.day, d.year)
 
 
-def fill_rows(header, rows, sara: dict, owner_tokens=("CARLOS", "HIDALGO"), fill_from: dt.date = FILL_FROM):
+def disconnect_days(log=print) -> dict:
+    """{line_key(order id, number): the first morning feed that showed the line Disconnected, for
+    every line SaraPlus shows Disconnected now}, also keyed ("", number) when the number sits on one
+    order. {} (and a NOTE) when the feeds can't be read."""
+    from automations.nds_metrics import rep_order_log as ROL
+    try:
+        from automations.nds_churn import sara_lines as SL
+        from automations.nds_metrics import line_revenue as LR
+        hist, _last = SL.status_history(SL.parsed_feeds(LR.cached_feeds(), log=lambda *_a: None))
+    except Exception as e:  # noqa: BLE001
+        log(f"[nds] SaraPlus fill: NOTE disconnect days unread ({type(e).__name__}: {str(e)[:100]})")
+        return {}
+    out = {}
+    for (order_id, tn), h in hist.items():
+        if "disconnect" in h[-1][1].lower():
+            out[ROL.line_key(order_id, tn)] = h[-1][0]
+            if SL.find(hist, "", tn):
+                out[ROL.line_key("", tn)] = h[-1][0]
+    return out
+
+
+def _day_for(days: dict, spm, tn) -> Optional[dt.date]:
+    from automations.nds_metrics import rep_order_log as ROL
+    return days.get(ROL.line_key(spm, tn)) or (days.get(ROL.line_key("", tn)) if tn else None)
+
+
+def fill_rows(header, rows, sara: dict, owner_tokens=("CARLOS", "HIDALGO"), fill_from: dt.date = FILL_FROM,
+              disc_days: Optional[dict] = None):
     """In place over `rows` (lists, the export's data rows; header = its header row). -> (header with
-    SOURCE_COL, Counter of what was filled)."""
+    SOURCE_COL, Counter of what was filled). `disc_days` = disconnect_days()."""
     import collections
     from automations.nds_metrics import rep_order_log as ROL
     from automations.nds_metrics.run import Cols, _parse_date
@@ -59,6 +93,7 @@ def fill_rows(header, rows, sara: dict, owner_tokens=("CARLOS", "HIDALGO"), fill
     need = {k: cols.find(*c) for k, c in {
         "owner": ("owner & office", "owner"), "dtr": ("dtr status",), "spe": ("spe.status",),
         "act": ("dtr active date",), "posted": ("spe.dtr posted date",), "tn": ("spe.tn",),
+        "sdate": ("dtr status date", "status date"),
         "spm": ("sp.spm number", "spm number")}.items()}
     if any(need[k] is None for k in ("dtr", "spe", "tn")):
         raise RuntimeError("the export has no DTR Status / spe.Status / spe.TN column -- nothing filled")
@@ -100,7 +135,9 @@ def fill_rows(header, rows, sara: dict, owner_tokens=("CARLOS", "HIDALGO"), fill
                     c["active before %s, not posted (left)" % fill_from.strftime("%m/%d")] += 1
             elif spe == "disconnected" and dtr in POSTED_WORDS:
                 put(r, "dtr", "Disconnected")
-                src = "SaraPlus disconnect"
+                d = _day_for(disc_days or {}, cell(r, "spm"), tn)
+                put(r, "sdate", _date_str(d) if d else "")
+                src = DISC_DATED
         while len(r) < width:
             r.append("")
         r.append(src)
@@ -109,7 +146,34 @@ def fill_rows(header, rows, sara: dict, owner_tokens=("CARLOS", "HIDALGO"), fill
     return list(header) + [SOURCE_COL], c
 
 
-def fill_file(path: Path, today: dt.date, log=print, sara: Optional[dict] = None) -> int:
+def redate_rows(header, rows, disc_days: dict) -> int:
+    """A file filled before the disconnect got its own date: the same cells, now dated. -> rows."""
+    from automations.nds_metrics.run import Cols
+    cols = Cols(header)
+    i_src, i_tn, i_spm = cols.find(SOURCE_COL), cols.find("spe.tn"), cols.find("sp.spm number", "spm number")
+    i_sd = cols.find("dtr status date", "status date")
+    n = 0
+    for r in rows:
+        if i_src is None or len(r) <= i_src or str(r[i_src]).strip() != DISC_UNDATED:
+            continue
+        r[i_src] = DISC_DATED
+        n += 1
+        if i_sd is not None:
+            d = _day_for(disc_days, r[i_spm] if i_spm is not None else "", str(r[i_tn]).strip())
+            r[i_sd] = _date_str(d) if d else ""
+    return n
+
+
+def _write(path: Path, raw: bytes, rows) -> None:
+    buf = io.StringIO()
+    csv.writer(buf).writerows(rows)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(buf.getvalue().encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+    tmp.replace(path)
+
+
+def fill_file(path: Path, today: dt.date, log=print, sara: Optional[dict] = None,
+              disc_days: Optional[dict] = None) -> int:
     """Fill one cached export in place (see the module doc). -> rows filled; 0 when already filled."""
     from automations.nds_metrics import rep_order_log as ROL
     from automations.nds_metrics.run import Cols
@@ -120,9 +184,15 @@ def fill_file(path: Path, today: dt.date, log=print, sara: Optional[dict] = None
     if hi is None:
         raise RuntimeError(f"{path.name}: no header row")
     header = [str(h).strip() for h in rows[hi]]
-    if any(h.lower() == SOURCE_COL.lower() for h in header):
-        return 0
     data = rows[hi + 1:]
+    if any(h.lower() == SOURCE_COL.lower() for h in header):
+        if any(DISC_UNDATED == str(c).strip() for r in data for c in r[-1:]):
+            days = disconnect_days(log=log) if disc_days is None else disc_days
+            n = redate_rows(header, data, days) if days else 0
+            if n:
+                _write(path, raw, rows)
+                log(f"[nds] SaraPlus fill ({path.name}): {n} disconnect row(s) now carry SaraPlus's day")
+        return 0
     if sara is None:
         sara = ROL.sara_activations(log=log)
         if sara:
@@ -130,21 +200,13 @@ def fill_file(path: Path, today: dt.date, log=print, sara: Optional[dict] = None
     if not sara:
         log(f"[nds] SaraPlus fill: no SaraPlus activations readable -- {path.name} left as Tableau has it")
         return 0
-    new_header, c = fill_rows(header, data, sara)
+    new_header, c = fill_rows(header, data, sara,
+                              disc_days=disconnect_days(log=log) if disc_days is None else disc_days)
     keep = raw_path(path)
     if not keep.exists():
         shutil.copyfile(path, keep)
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    for r in rows[:hi]:
-        w.writerow(r)
-    w.writerow(new_header)
-    w.writerows(data)
-    text = buf.getvalue()
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(text.encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
-    tmp.replace(path)
-    n = c.get("SaraPlus", 0) + c.get("SaraPlus disconnect", 0)
+    _write(path, raw, rows[:hi] + [new_header] + data)
+    n = c.get("SaraPlus", 0) + c.get(DISC_DATED, 0)
     log(f"[nds] SaraPlus fill ({path.name}; AT&T posting frozen since 12/5): "
         + ", ".join("%s %d" % (k, v) for k, v in sorted(c.items())) + f" row(s); raw kept as {keep.name}")
     return n

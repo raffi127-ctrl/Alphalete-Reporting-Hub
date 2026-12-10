@@ -142,7 +142,8 @@ def summary(rows: List[dict]) -> List[str]:
     return out
 
 
-def run(lines: List[dict], today: dt.date, feeds: Sequence[Tuple[dt.date, Path]], log=print) -> int:
+def parsed_feeds(feeds: Sequence[Tuple[dt.date, Path]], log=print) -> List[Tuple[dt.date, List[dict]]]:
+    """line_revenue.cached_feeds() -> [(day, its lines)], the empty and unreadable ones left out."""
     from automations.nds_metrics import line_revenue as LR
     days = []
     for day, path in feeds:
@@ -153,6 +154,11 @@ def run(lines: List[dict], today: dt.date, feeds: Sequence[Tuple[dt.date, Path]]
             continue
         if got:
             days.append((day, got))
+    return days
+
+
+def run(lines: List[dict], today: dt.date, feeds: Sequence[Tuple[dt.date, Path]], log=print) -> int:
+    days = parsed_feeds(feeds, log=log)
     if not days:
         log("[sara-lines] no cached SaraPlus feed -- nothing to compare")
         return 1
