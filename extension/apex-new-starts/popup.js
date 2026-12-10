@@ -134,11 +134,26 @@
   // Ask the office's computer to build this week, then wait for its answer.
   // Leaving the popup is safe: the job sits on the relay either way, and this
   // only watches for the result.
+  // A LIVE office's press SENDS: its own ECO computer types everyone into
+  // Apex. Said in those words (Megan, 2026-12-10: "it should say 'Sending
+  // selected new starts to Apex on Raf's ECO Machine' or something like
+  // that"), because "Asking Lucy for the week" read like fetching a list.
+  function isLive() {
+    return !!(me && me.offices && me.offices[0] && me.offices[0].mode === 'live');
+  }
+  function ecoMachine() {
+    const owner = String((me && me.offices && me.offices[0] && me.offices[0].owner) || '').trim();
+    const first = owner.split(/\s+/)[0];
+    return first ? first + '’s ECO machine' : 'your office’s ECO machine';
+  }
+
   $('fetch').onclick = async () => {
     const office = (me && me.offices && me.offices[0]) ? me.offices[0].office : '';
     if (!office) { say('err', 'No office is set against your login.'); return; }
     $('fetch').disabled = true;
-    say('wait', 'Asking Lucy for the week of <b>' + esc(monday()) + '</b>…');
+    say('wait', isLive()
+      ? 'Sending this week’s new starts to Apex on <b>' + esc(ecoMachine()) + '</b>…'
+      : 'Asking Lucy for the week of <b>' + esc(monday()) + '</b>…');
     const out = await ask('apex_week', {office, week_start: monday()});
     if (!out || !out.ok) {
       say('err', esc((out && out.error) || "Lucy didn't take the request."));
@@ -159,10 +174,16 @@
       const s = await ask('status', {office, job_id: jobId});
       if (!s || !s.ok) return;
       if (!s.answered) {
-        say('wait', 'Lucy is reading the training calendar and the signed ' +
-                    'packets… <span class="muted">(' + mins + ' min)</span>' +
-                    '<br><span class="muted">The office computer picks this up ' +
-                    'every few minutes. You can close this.</span>');
+        say('wait', isLive()
+          ? 'Sending this week’s new starts to Apex on <b>' +
+            esc(ecoMachine()) + '</b>… <span class="muted">(' + mins +
+            ' min)</span><br><span class="muted">It picks this up within a ' +
+            'few minutes. It keeps going if you close this — keep it ' +
+            'open to see how it went.</span>'
+          : 'Lucy is reading the training calendar and the signed ' +
+            'packets… <span class="muted">(' + mins + ' min)</span>' +
+            '<br><span class="muted">The office computer picks this up ' +
+            'every few minutes. You can close this.</span>');
         return;
       }
       clearInterval(poll);
