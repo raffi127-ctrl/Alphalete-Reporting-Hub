@@ -13,8 +13,10 @@ Daily Update a trained admin fills BY HAND and that have no Eco machine.
 
 Which offices (Eve 2026-12-09, from a scan of every "All In One" workbook's
 Daily Update tab, last 14 days) + the Lucy ECO list
-(icd_sales_board/lucyeco-published.json, 2026-12-01): Vincent Dodson is the
-only office filling it by hand with LucyECO "Not on". Drew Tepper, Kash,
+(icd_sales_board/lucyeco-published.json, 2026-12-01) + the LIVE relay
+workbook's Relay Keys tab (Active column), which is the one to trust: the
+published list lags. Vincent Dodson is the only office filling it by hand
+with no active Eco key. Drew Tepper, Kash,
 Rashad and Aya are LucyECO "Active" -> Megan's (Drew was here until Eve
 caught it 2026-12-10). Altura stopped filling 11/27; Maria's sheet is shared
 with no one we can read.
@@ -59,13 +61,10 @@ OFFICES: Dict[str, Office] = {
                       # Serita Dodson (Vincent's wife/admin),
                       # seritadodson517@gmail.com.
                       admins=("U0CKSM4E5Q8",)),
-    # Hasan Salame (Ascend Elite, Waco). Tab is there, never used as of
-    # 2026-12-10 -> sleeps until someone types in it. 2nd rounds live in
-    # Raf's funnel 24279 (#24279-hasans-funnel); his own 24337 has no
-    # access yet -- switch here when the team moves over. Admin unknown.
-    "hasan": Office(key="hasan", owner="Hasan Salame", appstream_id="24279",
-                    owner_slack="U09DS6TJETF",
-                    sheet="1r1fVjWy1PI7CjRFKXSErI_hh9-fX_rekF0XswgYLhdo"),
+    # Hasan Salame: OUT -- Lucy ECO installed 12/2 (Relay Keys `hasan`
+    # Active, relaying daily). The 12/1 lucyeco-published.json still said
+    # "Not on" (Eve caught it 2026-12-10). Truth = the relay workbook's
+    # Relay Keys tab, Active column.
     # Algemar Kennel (Fiber). Own AppStream 24362 (Eve 2026-12-10); 2nd
     # rounds start 12/15, tab unused until then -> sleeps. Admin unknown.
     "algemar": Office(key="algemar", owner="Algemar Kennel",
