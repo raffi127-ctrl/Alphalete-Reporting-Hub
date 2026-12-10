@@ -5,7 +5,8 @@ Rules (Maud 2026-11-25 .. 2026-12-03, memory "Raf THU Apex Payroll"):
         = RH payout "Final Pay" - |"Clawback"|
   * RH "Bonus" (RAF PNL bonus)        -> Apex Bonus (CommissionBonus), separate
   * RH "NPA"                          -> Apex Net Pay Addition, reason in Comments
-                                         (the Extra Payouts note; "." if none)
+                                         (the Extra Payouts note; "." if none).
+                                         No NPA -> the field stays BLANK, never $0.
   * Net Pay Deduction: never touched; clawbacks come out of Commission Adjustment.
   * NEVER paid in Apex, even when on the sheet and the PNL: Amjad Malhas,
     Jay (James) Turnage.
@@ -129,6 +130,18 @@ def _num(v) -> float:
     return round(float(v or 0), 2)
 
 
+def same_value(field_name: str, have, want) -> bool:
+    """Is Apex's value already what we want? None = blank in Apex, which is
+    NOT the same as $0 (Maud 2026-12-10: never put $0 in Net Pay Addition)."""
+    if want is None:
+        return have is None or str(have).strip() == ""
+    if field_name == "Comments":
+        return str(have or "").strip() == str(want).strip()
+    if have is None or str(have).strip() == "":
+        return abs(_num(want)) < CENT and field_name != "NetPayAddition"
+    return abs(_num(have) - _num(want)) < CENT
+
+
 def build(sheet: List[SheetRep], entries: List[dict]) -> Plan:
     """entries = the pay period's SalesPayrollEntries from GET payrolls/<id>."""
     plan = Plan()
@@ -150,15 +163,16 @@ def build(sheet: List[SheetRep], entries: List[dict]) -> Plan:
             continue
         pp = int(e["PayPeriodID"])
         used.add(pp)
+        # Net Pay Addition only when there is one -- a $0 NPA stays BLANK in
+        # Apex, never "$0.00" (Maud 2026-12-10)
         target = {"ManualCommissionAmount": ca, "CommissionBonus": bonus,
-                  "NetPayAddition": npa}
+                  "NetPayAddition": npa if npa > CENT else None}
         if npa > CENT and not str(e.get("Comments") or "").strip():
             # a comment already in Apex (typed by Maud) is never overwritten
             target["Comments"] = r.npa_note.strip() or "."
         target_by_pp[pp] = target
         before = {k: e.get(k) for k in target}
-        same = all((str(before[k] or "").strip() == str(v).strip()) if k == "Comments"
-                   else abs(_num(before[k]) - _num(v)) < CENT for k, v in target.items())
+        same = all(same_value(k, before[k], v) for k, v in target.items())
         if same:
             plan.already.append(r.name)
         else:

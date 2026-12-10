@@ -13,7 +13,7 @@ from automations.raf_apex_payroll import sheet as S
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def E(first, last, pp, ca=0, bonus=0, npa=0, comments=None, status="Active"):
+def E(first, last, pp, ca=0, bonus=0, npa=None, comments=None, status="Active"):
     return {"EmployeeFirstName": first, "EmployeeLastName": last, "PayPeriodID": pp,
             "ManualCommissionAmount": ca, "CommissionBonus": bonus, "NetPayAddition": npa,
             "Comments": comments, "EmployeeStatusID": status, "Salary": 0, "DefaultSalary": 0}
@@ -33,7 +33,7 @@ def test_rules():
             E("Basil", "Elhassan", 7), E("Ana", "Griffin", 8, ca=50)]
     p = PL.build(reps, ents)
     t = {c.sheet_name: c.target for c in p.changes}
-    assert t["Algemar Kennel"] == {"ManualCommissionAmount": 1000, "CommissionBonus": 72.7, "NetPayAddition": 0}
+    assert t["Algemar Kennel"] == {"ManualCommissionAmount": 1000, "CommissionBonus": 72.7, "NetPayAddition": None}
     assert t["Bill Hirwa"]["ManualCommissionAmount"] == 738.45
     assert t["Danneh Alpha"] == {"ManualCommissionAmount": 21.2, "CommissionBonus": 0,
                                  "NetPayAddition": 100, "Comments": "From Willie"}
@@ -49,6 +49,15 @@ def test_rules():
 def test_already_right_is_not_saved_again():
     p = PL.build([PL.SheetRep("Hank Tran", 500)], [E("Hank", "Tran", 1, ca=500)])
     assert not p.changes and p.already == ["Hank Tran"]
+
+
+def test_zero_npa_stays_blank_never_0():
+    # Maud 2026-12-10: "We should never put $0 for Net Pay Addition"
+    p = PL.build([PL.SheetRep("Hank Tran", 500)], [E("Hank", "Tran", 1, ca=500, npa=0)])
+    assert p.changes and p.changes[0].target["NetPayAddition"] is None
+    assert PL.entry_body(E("Hank", "Tran", 1, ca=500, npa=0), p.changes[0].target)["NetPayAddition"] is None
+    p = PL.build([PL.SheetRep("Hank Tran", 500)], [E("Hank", "Tran", 1, ca=500, npa=None)])
+    assert not p.changes
 
 
 def test_npa_without_note_gets_a_dot():

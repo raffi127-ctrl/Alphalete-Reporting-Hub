@@ -52,10 +52,7 @@ def check(after: dict, plan: PL.Plan) -> list:
     for c in plan.changes:
         e = by_pp.get(c.pay_period_id) or {}
         for k, v in c.target.items():
-            got = e.get(k)
-            ok = (str(got or "").strip() == str(v).strip()) if k == "Comments" \
-                else abs(round(float(got or 0), 2) - round(float(v), 2)) < PL.CENT
-            if not ok:
+            if not PL.same_value(k, e.get(k), v):
                 bad.append(f"{c.apex_name} ({k})")
     return bad
 
