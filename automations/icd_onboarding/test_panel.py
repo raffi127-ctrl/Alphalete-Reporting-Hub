@@ -652,3 +652,46 @@ def test_clicking_the_same_heading_three_times_gives_the_grouping_back(page):
         return out;
     }""")
     assert seq == [1, -1, None], "down, up, then back to the grouping"
+
+
+def test_a_step_this_campaign_never_asks_for_is_greyed_not_blank(page):
+    """Megan, 2026-12-10: "if the campaign doesn't require some of these
+    boxes then they should be grayed out."
+
+    White means "not done yet" everywhere else on this grid, so an AT&T line
+    sitting beside seven blank Charter columns read as seven steps
+    outstanding -- while its own badge, which has counted per campaign since
+    12/09, said 8/10. The row now agrees with its badge.
+    """
+    att = _person("Ann Att")
+    att["Campaign"] = "AT&T"
+    spec = _person("Sam Spectrum")
+    spec["Campaign"] = "Spectrum"
+
+    greyed = page.evaluate("""people => {
+        LucyBoard.state.people = people;
+        LucyBoard.state.week = '11/02/2026';
+        LucyBoard.state.weeks = ['11/02/2026'];
+        LucyBoard.state.sort = {key: 'name', dir: 1};
+        LucyBoard.render(document.getElementById('root'));
+        return [...document.querySelectorAll('.bd-grid tbody tr')]
+          .filter(tr => tr.querySelector('td.nm'))
+          .map(tr => ({
+            who: tr.querySelector('td.nm').textContent.trim().split(' ')[0],
+            na: [...tr.querySelectorAll('td.na')].length,
+            all: [...tr.querySelectorAll('td.na')]
+                   .every(td => !td.textContent.trim())}));
+    }""", [spec, att])
+
+    by = {r["who"]: r for r in greyed}
+    self_steps = len(B.STEPS)
+    # Each campaign greys exactly the columns it does not use, and the two
+    # campaigns grey DIFFERENT ones -- the test would pass on a bug that
+    # greyed every blank cell, so it pins the counts against steps_for.
+    att_used = len(B.steps_for({"Campaign": "AT&T"}))
+    spec_used = len(B.steps_for({"Campaign": "Spectrum"}))
+    assert by["Ann"]["na"] == self_steps - att_used, by
+    assert by["Sam"]["na"] == self_steps - spec_used, by
+    assert by["Ann"]["na"] != by["Sam"]["na"], "both campaigns greyed the same"
+    # A greyed cell carries no glyph: it is not a tick and not a blank.
+    assert by["Ann"]["all"] and by["Sam"]["all"]

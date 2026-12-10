@@ -518,6 +518,21 @@
             '<td class="loc"><input class="bd-loc" data-who="' + esc(name) +
             '" placeholder="—" value="' + esc(p['Location'] || '') + '"></td>') +
             STEPS.map(st => {
+              // A STEP THIS CAMPAIGN NEVER ASKS FOR IS GREYED, NOT LEFT BLANK
+              // (Megan, 2026-12-10: "if the campaign doesn't require some of
+              // these boxes then they should be grayed out"). An AT&T line
+              // left the seven Charter columns white and a Spectrum line left
+              // the two AT&T ones, and a white cell on this grid already
+              // means "nobody has done this yet" -- so a finished AT&T line
+              // read as though it had seven steps outstanding. The badge has
+              // counted per campaign since 12/09; this makes the row agree
+              // with its own badge.
+              if (stepsFor(p).indexOf(st) < 0) {
+                const camp = String(p['Campaign'] || '').trim();
+                return '<td class="na" title="' +
+                  esc(label(st) + ' \u2014 not part of ' +
+                      (camp || 'this campaign')) + '"></td>';
+              }
               const raw = String(p[st] == null ? '' : p[st]).trim();
               let txt = cell(raw);
               let k = txt === '✓' ? 'on' : (txt ? 'on val' : '');
