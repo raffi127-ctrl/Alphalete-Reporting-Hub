@@ -61,6 +61,59 @@ def test_an_unreadable_calendar_is_an_error_not_an_empty_week(monkeypatch):
     assert "training calendar" in res["error"]
 
 
+class TargetClosedError(Exception):
+    """Named like patchright's, which is how run_week recognises it."""
+
+
+def _calendar(monkeypatch, *outcomes):
+    """read_week answers each call with the next outcome (raise or rows)."""
+    from automations.office_admin import fdot
+    from automations.icd_onboarding import eco_steps
+    left = list(outcomes)
+    relaunched = []
+
+    def read_week(*a, **k):
+        got = left.pop(0)
+        if isinstance(got, BaseException):
+            raise got
+        return got
+
+    monkeypatch.setattr(fdot, "read_week", read_week)
+    monkeypatch.setattr("automations.applicant_tracker.applicantstream.session",
+                        lambda *a, **k: _FakeSession())
+    monkeypatch.setattr(eco_steps, "forget_board_chrome",
+                        lambda: relaunched.append(1))
+    return relaunched
+
+
+def test_a_browser_that_lost_its_window_is_relaunched_once(monkeypatch):
+    """Raf's box, 2026-12-10 12:22 and 12:52: both Apex presses died reading
+    the calendar on a closed context. The board steps relaunch and carry on;
+    this job now does the same."""
+    gone = TargetClosedError("Locator.count: Target page, context or browser "
+                             "has been closed")
+    relaunched = _calendar(monkeypatch, gone, [])
+    res = eco_run.run_week(MONDAY, office_appstream="11280", log=lambda *a: None)
+    assert relaunched == [1]
+    assert res["status"] == "none"          # the second read worked
+
+
+def test_it_relaunches_only_once(monkeypatch):
+    gone = TargetClosedError("has been closed")
+    relaunched = _calendar(monkeypatch, gone, gone)
+    res = eco_run.run_week(MONDAY, office_appstream="11280", log=lambda *a: None)
+    assert relaunched == [1]
+    assert res["status"] == "error" and "training calendar" in res["error"]
+
+
+def test_a_calendar_that_cannot_be_read_is_not_retried(monkeypatch):
+    """Relaunching a browser does not fix a missing banner."""
+    relaunched = _calendar(monkeypatch, RuntimeError("banner gone"))
+    res = eco_run.run_week(MONDAY, office_appstream="11280", log=lambda *a: None)
+    assert relaunched == []
+    assert res["status"] == "error"
+
+
 def test_a_genuinely_empty_week_says_none(monkeypatch):
     _patch(monkeypatch, rows=[], hires={})
     res = eco_run.run_week(MONDAY, office_appstream="11280", log=lambda *a: None)

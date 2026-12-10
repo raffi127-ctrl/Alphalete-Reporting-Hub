@@ -87,6 +87,17 @@
     $('home').hidden = !me;
     if (me) {
       $('name').textContent = me.name || me.username || '';
+      // A LIVE office's own computer does the whole job (Raf's, 2026-12-10),
+      // so "open Apex and press Fill Apex" sent the admin to do it a second
+      // time on a machine that should never touch Apex (Megan: "it should be
+      // going to the ECO machine").
+      const live = !!(me.offices && me.offices[0] && me.offices[0].mode === 'live');
+      $('apexhint').innerHTML = live
+        ? 'Anyone removed from the checklist is left out. Your office’s ' +
+          'computer adds everyone else to Apex by itself — nothing to ' +
+          'open on this one.'
+        : 'Anyone removed from the checklist is left out. Then open Apex and ' +
+          'press <b>Fill Apex</b>, bottom right.';
       await drawWeek();
     }
   }

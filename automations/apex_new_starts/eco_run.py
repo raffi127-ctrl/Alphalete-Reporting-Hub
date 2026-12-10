@@ -251,6 +251,14 @@ def _result(week_start: dt.date, *, status: str, added=(), blocked=(),
     return out
 
 
+def _browser_gone(e: BaseException) -> bool:
+    """The browser (or its page / context) went away under the read -- as
+    opposed to the calendar itself being unreadable, which a relaunch would
+    not change."""
+    return (type(e).__name__ == "TargetClosedError"
+            or "has been closed" in str(e))
+
+
 def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = "",
              live: bool = False, log=print, genders: Dict = None,
              preview: bool = False) -> Dict:
@@ -259,23 +267,44 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
     from automations.office_admin import fdot
 
     monday = week_start - dt.timedelta(days=week_start.weekday())
-    try:
-        # WHICHEVER APPLICANTSTREAM THIS MACHINE HAS. This job runs on the
-        # OFFICE's computer (Megan, 2026-11-11: "apex has to run on the ECO
-        # machine since it's that ICDs independent login"), and the warm
-        # console `applicantstream.session` binds to lives only on a Lucy --
-        # so that import was the one line here that could not resolve where
-        # the job actually runs. `sessions.appstream_anywhere` reads the
-        # office's own Chrome there and the warm console on a Lucy.
-        from automations.icd_onboarding import sessions as SES
-        with SES.appstream_anywhere(office_key, log=log) as app:
-            rows = fdot.read_week(app, office_appstream, monday, log=log)
-    except Exception as e:  # noqa: BLE001
-        # A calendar that cannot be read is NOT an empty week. Saying "0 new
-        # starts" here would quietly leave real people off payroll.
-        return _result(monday, status="error", live=live,
-                       error="could not read the training calendar: %s: %s"
-                             % (type(e).__name__, str(e)[:200]))
+    rows = None
+    for attempt in (1, 2):
+        try:
+            # WHICHEVER APPLICANTSTREAM THIS MACHINE HAS. This job runs on the
+            # OFFICE's computer (Megan, 2026-11-11: "apex has to run on the
+            # ECO machine since it's that ICDs independent login"), and the
+            # warm console `applicantstream.session` binds to lives only on a
+            # Lucy -- so that import was the one line here that could not
+            # resolve where the job actually runs. `sessions.appstream_anywhere`
+            # reads the office's own Chrome there and the warm console on a
+            # Lucy.
+            from automations.icd_onboarding import sessions as SES
+            with SES.appstream_anywhere(office_key, log=log) as app:
+                rows = fdot.read_week(app, office_appstream, monday, log=log)
+            break
+        except Exception as e:  # noqa: BLE001
+            # THE BOARD'S CHROME LOST ITS WINDOW. Raf's box, 2026-12-10 12:22
+            # and 12:52: "could not read the training calendar:
+            # TargetClosedError ... has been closed" -- the closed-context
+            # failure the board steps already survive by relaunching
+            # (`sessions.revive_appstream`). Reattaching gets the same nothing,
+            # so the browser is relaunched, ONCE: a calendar read twice is
+            # still only a read.
+            if attempt == 1 and _browser_gone(e):
+                log("  the board's Chrome had lost its window -- "
+                    "relaunching it and reading the calendar again")
+                try:
+                    from automations.icd_onboarding.eco_steps import (
+                        forget_board_chrome)
+                    forget_board_chrome()
+                except Exception:       # noqa: BLE001 -- connect relaunches anyway
+                    pass
+                continue
+            # A calendar that cannot be read is NOT an empty week. Saying "0
+            # new starts" here would quietly leave real people off payroll.
+            return _result(monday, status="error", live=live,
+                           error="could not read the training calendar: %s: %s"
+                                 % (type(e).__name__, str(e)[:200]))
 
     people = starters(rows, day=monday)
     if not people:
