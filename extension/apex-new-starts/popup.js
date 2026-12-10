@@ -246,5 +246,36 @@
   $('t-board').onclick = () => show('board');
   $('t-apex').onclick = () => show('apex');
 
-  draw().then(() => { if (me) show('board'); });
+  // UPDATES ITSELF -- see the end of background.js. The background normally
+  // reloads the extension while nobody is using it; this covers the icon
+  // being opened first. It is also how the very FIRST update lands: an older
+  // background has no such check and does not answer, and no answer means
+  // its code is older than this page's.
+  async function newerCodeWaiting() {
+    const r = await new Promise(res => chrome.runtime.sendMessage(
+      {type: 'update_waiting'}, x => { void chrome.runtime.lastError; res(x); }));
+    if (r && !r.waiting) return false;
+    // Never with Apex open: the reload cuts the Fill Apex panel off mid-run.
+    let apex = r ? r.apex : true;
+    if (!r) {
+      try {
+        apex = (await chrome.tabs.query({url: 'https://apex.herbjoyent.com/*'})).length > 0;
+      } catch (e) { apex = true; }
+    }
+    if (apex) return false;
+    // Once, not a loop: a reload that somehow comes back on the same code
+    // must not close the icon every time it opens.
+    const st = await chrome.storage.local.get('selfReloadAt');
+    if (st.selfReloadAt && Date.now() - st.selfReloadAt < 2 * 60 * 1000) return false;
+    await chrome.storage.local.set({selfReloadAt: Date.now()});
+    $('signin').hidden = true;
+    $('home').hidden = true;
+    say('wait', 'Lucy just updated. Open the icon again in a few seconds.');
+    setTimeout(() => chrome.runtime.reload(), 1500);
+    return true;
+  }
+
+  newerCodeWaiting().then(updating => {
+    if (!updating) draw().then(() => { if (me) show('board'); });
+  });
 })();

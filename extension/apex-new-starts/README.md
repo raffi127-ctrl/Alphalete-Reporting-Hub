@@ -29,6 +29,27 @@ This replaces the **Fill Apex bookmark**. Same engine, same run, same panel.
 3. Pin it (puzzle icon → pin **Lucy Onboarding**).
 4. Delete the old **Fill Apex** bookmark so nobody clicks the wrong one.
 
+The one-line install command (Terminal, on the admin's Mac) does all of the
+folder part — clone, **and switch on updating itself**:
+
+```bash
+R=~/recruiting-report; if [ -d "$R/.git" ]; then git -C "$R" pull --ff-only; else R=~/lucy-onboarding; if [ -d "$R/.git" ]; then git -C "$R" pull --ff-only; else git clone --depth 1 --filter=blob:none --sparse https://github.com/raffi127-ctrl/Alphalete-Reporting-Hub.git "$R" && git -C "$R" sparse-checkout set extension/apex-new-starts; fi; fi; E="$R/extension/apex-new-starts"; sh "$E/auto_update_mac.sh"; printf %s "$E" | pbcopy; open -a "Google Chrome" "chrome://extensions"; echo "Folder copied: $E"
+```
+
+## It updates itself (2026-12-10)
+Megan: "we need to make it where any updates automatically go on without the
+user having to update". Nobody pulls and nobody clicks reload:
+- `auto_update_mac.sh` (run once by the install command) sets a quiet
+  `git pull` every 5 minutes on `~/lucy-onboarding`. A full Hub copy
+  (`~/recruiting-report`) is left alone — it updates with the Hub.
+- Every 5 minutes the extension compares the files on disk with the ones it
+  loaded, and reloads itself onto new ones — but never while the icon or an
+  Apex tab is open; it waits for the next check. Opening the icon just after
+  an update shows "Lucy just updated. Open the icon again in a few seconds."
+- So a fix pushed to GitHub is live on every admin's Mac within ~10 minutes.
+- Last run's pull errors, if any: `~/Library/Logs/lucy-onboarding-update.log`
+  (empty = fine). Held to: `automations/apex_new_starts/test_extension_self_update.py`.
+
 ## Every week
 1. **Hub → New Starts → Apex → Get this week's setup.** About a minute. The
    week's list lands on the clipboard.
