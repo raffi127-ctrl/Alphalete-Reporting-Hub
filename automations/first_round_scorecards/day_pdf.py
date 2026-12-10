@@ -646,8 +646,8 @@ def _overview(name: str, day: dt.date, rows, s: Dict) -> str:
     if s["n"]:
         # Megan, 2026-12-09: didn't like "Your script, part by part / interviews that
         # got each part right, in script order · the lowest bar is where to focus"
-        out.append('<div class=h3>How you did on each part of the script <span class="muted">'
-                   f'how many of your {s["n"]} interviews got it right</span></div>'
+        # ...and then (same day) no grey line under it at all
+        out.append('<div class=h3>How you did on each part of the script</div>'
                    '<div class="vb">')
         cols = _section_scores(s["per"])
         for name, right, of in cols:
