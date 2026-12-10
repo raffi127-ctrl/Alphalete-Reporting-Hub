@@ -3487,6 +3487,9 @@ def _local_hour(raw) -> Optional[int]:
 # incident_thread cannot close them either. This does it the way the rest of
 # the channel works: the code puts the ✅ on when the report runs clean.
 RECOVERY_GRACE_MIN = 5
+# resume_push.STATS_STAGE, spelled out: importing resume_push here would pull
+# the whole push (browser code) into every post run.
+PUSH_STATS_STAGE = "probe-push-stats"
 
 # Which relay proves a stage is reading again.
 _RECOVERY_PROOF = {"sweep": "relay", "box": "relay", "knocks": "knocks",
@@ -3502,7 +3505,39 @@ _RECOVERY_PROOF = {"sweep": "relay", "box": "relay", "knocks": "knocks",
                    "install": "relay",
                    # run.main's catch-all: the run reaching the relay again
                    # is the proof it no longer dies.
-                   "crash": "relay"}
+                   "crash": "relay",
+                   # Resume pushing files no relay rows, so this had no proof
+                   # at all and its hiccup line could never get a ✅ (Steve
+                   # 2026-12-10: one TargetClosedError at 9:46, the next runs
+                   # fine, the line open all day). Every push run that reached
+                   # the queue files a quiet "probe-push-stats" row; one whose
+                   # newest run says result "ok" is the proof. See _push_ok_at.
+                   "resume_push": "push"}
+
+
+def _push_ok_at(frows, day: dt.date) -> Dict[str, dt.datetime]:
+    """{office key: Last At of today's newest CLEAN push run}.
+
+    The stats row upserts per (office, day, stage, summary): Count = runs
+    today, Last At = the last run, Detail = that run's numbers. So Last At only
+    counts when the Detail's result is "ok" -- a run that reached the queue and
+    then crashed files the same row with result "crash"."""
+    from automations.icd_alerts import knocks_post as _KP
+    best: Dict[str, dt.datetime] = {}
+    for r in frows[1:]:
+        if (len(r) <= F_LAST or (r[F_STAGE] or "").strip() != PUSH_STATS_STAGE
+                or _day_key(r[F_DAY]) != day.isoformat()):
+            continue
+        try:
+            if json.loads(r[F_DETAIL] or "{}").get("result") != "ok":
+                continue
+        except (ValueError, AttributeError):
+            continue
+        key = (r[F_OFFICE] or "").strip().lower()
+        when = _KP._received_at(r[F_LAST])
+        if key and when and (key not in best or when > best[key]):
+            best[key] = when
+    return best
 
 
 def recovered_stages(faults: List[Dict], proof_at: Dict[str, Optional[dt.datetime]],
@@ -3595,6 +3630,7 @@ def close_recovered_faults(day: Optional[dt.date] = None, *, send: bool = False,
         return best
     relay_at = _latest(rrows, COL_RECEIVED)
     knocks_at = _latest(krows, _KP.KN_RECEIVED)
+    push_at = _push_ok_at(frows, day)
 
     closed = []
     for key, parent in sorted(todo.items()):
@@ -3612,7 +3648,8 @@ def close_recovered_faults(day: Optional[dt.date] = None, *, send: bool = False,
         # An office whose ECO keys differ from its relay key (khalil / khalil-nds)
         # still proves itself on either.
         proof = {"relay": max([w for k, w in relay_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min),
-                 "knocks": max([w for k, w in knocks_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min)}
+                 "knocks": max([w for k, w in knocks_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min),
+                 "push": max([w for k, w in push_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min)}
         verdict = recovered_stages(faults, proof, now=now)
         if not verdict or not all(verdict.values()):
             continue

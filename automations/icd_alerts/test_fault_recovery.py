@@ -45,6 +45,17 @@ class RecoveredStagesTest(unittest.TestCase):
         self.assertEqual(v, {"knocks-slow": True})
 
 
+    def test_a_resume_push_fault_needs_a_clean_push_run(self):
+        # Steve 2026-12-10: no proof existed for this stage, so it never closed.
+        f = [{"stage": "resume_push", "last": "9/24/2026 9:10:54"}]
+        v = P.recovered_stages(f, {"relay": dt.datetime(2026, 9, 24, 9, 29),
+                                   "knocks": None, "push": None}, now=NOW)
+        self.assertEqual(v, {"resume_push": False})
+        v = P.recovered_stages(f, {"relay": None, "knocks": None,
+                                   "push": dt.datetime(2026, 9, 24, 9, 29)}, now=NOW)
+        self.assertEqual(v, {"resume_push": True})
+
+
 class CloseRecoveredFaultsTest(unittest.TestCase):
     HEAD_F = ["Office", "Day", "Stage", "Summary", "Detail", "Count", "First At", "Last At",
               "Local Time", "Agent", "Platform", "Last Posted At"]
@@ -198,3 +209,47 @@ class AFailedApprovalReadHoldsTheTick(unittest.TestCase):
     def test_any_other_failure_raises(self):
         with self.assertRaises(RuntimeError):
             P.approved_channels(self._Down())
+
+
+class AResumePushHiccupClosesOnACleanRun(unittest.TestCase):
+    """Steve 2026-12-10: "resume push crashed: TargetClosedError" at 9:46 sat
+    in the hiccups thread with no ✅ -- a resume_push fault had no proof."""
+
+    HEAD_F = CloseRecoveredFaultsTest.HEAD_F
+    _run = CloseRecoveredFaultsTest._run
+
+    def _book(self, result="ok", stats_last="9/24/2026 9:29:06"):
+        faults = [self.HEAD_F,
+                  ["colten", "2026-09-24", "resume_push",
+                   "resume push crashed: TargetClosedError", "", "1",
+                   "9/24/2026 9:10:54", "9/24/2026 9:10:54", "", "icd_alerts/5",
+                   "Darwin", "x"],
+                  ["colten", "2026-09-24", P.PUSH_STATS_STAGE, "push stats",
+                   json.dumps({"result": result, "sent_run": 3}), "4",
+                   "9/24/2026 8:00:00", stats_last, "", "icd_alerts/5", "Darwin", ""]]
+        empty = [["Office", "Day", "a", "b", "c", "Received At"]]
+        tabs = {P.FAULTS_TAB: faults, P.RELAY_TAB: empty, P.KNOCKS_TAB: empty}
+        book = mock.MagicMock()
+
+        def ws(name):
+            t = mock.MagicMock()
+            t.get_all_values.return_value = tabs[name]
+            return t
+        book.worksheet.side_effect = ws
+        return book
+
+    def test_a_clean_push_after_the_crash_ticks_it(self):
+        closed, _p, reacts, _t = self._run(self._book(), {"2026-09-24|colten": "1.1"})
+        self.assertEqual(closed, ["colten"])
+        self.assertEqual(len(reacts), 1)
+
+    def test_a_push_that_crashed_again_does_not(self):
+        closed, _p, reacts, _t = self._run(self._book(result="crash"),
+                                           {"2026-09-24|colten": "1.1"})
+        self.assertEqual(closed, [])
+        self.assertEqual(reacts, [])
+
+    def test_a_push_before_the_crash_does_not(self):
+        closed, *_ = self._run(self._book(stats_last="9/24/2026 9:05:00"),
+                               {"2026-09-24|colten": "1.1"})
+        self.assertEqual(closed, [])
