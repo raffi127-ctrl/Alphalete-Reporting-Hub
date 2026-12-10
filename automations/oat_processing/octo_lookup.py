@@ -919,12 +919,20 @@ def _type_search(page, box, name: str) -> None:
     page.keyboard.press("Enter")
 
 
+def _plain(s: str) -> str:
+    """Lower case, accents off: 'ZOÉ SAMPLÉ' -> 'zoe sample'."""
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(s or ""))
+    return "".join(c for c in t if not unicodedata.combining(c)).lower().strip()
+
+
 def _pick_candidate(page, name: str):
     """(locator, shown text) for the list row that is this person, or (None,
     names shown). Exact first; else first and last token both present
     ('Genesis Lee-Chin' vs 'Genesis Lee Chin')."""
     cands = page.locator('a[data-testid="NameCell"]')
-    toks = [t for t in re.split(r"[\s\-]+", name.lower()) if t]
+    want = _plain(name)
+    toks = [t for t in re.split(r"[\s\-]+", want) if t]
     shown = []
     for i in range(min(cands.count(), 40)):
         try:
@@ -932,8 +940,8 @@ def _pick_candidate(page, name: str):
         except Exception:  # noqa: BLE001
             continue
         shown.append(txt[:40])
-        low = txt.lower()
-        if low == name.lower() or (toks and toks[0] in low and toks[-1] in low):
+        low = _plain(txt)
+        if low == want or (toks and toks[0] in low and toks[-1] in low):
             return cands.nth(i), txt[:60]
     return None, shown
 
@@ -950,6 +958,24 @@ def lookup_names(ws: str, items: List[Dict], log=_log,
     with sync_playwright() as p:
         browser = p.chromium.connect_over_cdp(ws, timeout=60000)
         return lookup_names_on(browser.contexts[0], items, log, deadline)
+
+
+def _tidy_tabs(ctx, mine=None) -> int:
+    """Close the tab the lookup opened and any dead Indeed sign-in / 401 page.
+    Octo saves a profile's tabs and reopens them all next time: by 2026-12-10
+    one profile came up with two dozen, most of them sign-in or "401:
+    Unauthorized" pages, all calling Indeed's sign-in at the same moment.
+    Always leaves a tab, or the browser would quit. Never raises."""
+    shut = 0
+    for pg in list(ctx.pages):
+        try:
+            dead = pg is mine or "secure.indeed.com/oauth/error" in (pg.url or "") or signed_out(pg)
+            if dead and len(ctx.pages) > 1:
+                pg.close()
+                shut += 1
+        except Exception:  # noqa: BLE001
+            continue
+    return shut
 
 
 def lookup_names_on(ctx, items: List[Dict], log=_log,
@@ -1021,6 +1047,19 @@ def lookup_names_on(ctx, items: List[Dict], log=_log,
                 rec["status"] = stopped = "walled"
                 results.append(rec)
                 continue
+            # INDEED'S SEARCH IS ACCENT-STRICT (2026-12-10): a name typed
+            # without its accent finds nobody though the person is in the list. AppStream
+            # drops the accent, so ask again by first name and match the rest here.
+            first = name.split()[0] if name.split() else ""
+            box = find_search(page)
+            if (box is not None and len(first) > 2 and first != name
+                    and page.locator('a[data-testid="NameCell"]').count() == 0):
+                _type_search(page, box, first)
+                time.sleep(7)
+                if not wait_clear(page, log):
+                    rec["status"] = stopped = "walled"
+                    results.append(rec)
+                    continue
             body = body_text(page)
             if "Showing 1-0" in body or "0 of 0" in body or "No candidates" in body:
                 rec["status"] = "not_in_account"
@@ -1084,6 +1123,7 @@ def lookup_names_on(ctx, items: List[Dict], log=_log,
                 pass
         results.append(rec)
         time.sleep(PAUSE_S)
+    _tidy_tabs(ctx, None if pages else page)
     return results
 
 

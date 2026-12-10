@@ -50,6 +50,42 @@ def test_signed_out_stops_the_account_and_says_so():
     assert not searched
 
 
+class _Cells:
+    def __init__(self, names): self.n = names
+    def count(self): return len(self.n)
+    def nth(self, i): return type("C", (), {"inner_text": lambda _s, n=self.n[i]: n})()
+
+
+def test_accents_do_not_hide_a_person():
+    page = type("P", (), {"locator": lambda _s, _q: _Cells(["Pat Other", "ZO\u00c9 SAMPL\u00c9"])})()
+    assert O._pick_candidate(page, "Zoe Sample")[1] == "ZO\u00c9 SAMPL\u00c9"
+    assert O._pick_candidate(page, "Zoe Nobody")[0] is None
+
+
+class _Tab:
+    def __init__(self, ctx, url): self.ctx, self.url = ctx, url
+    def close(self): self.ctx.pages.remove(self)
+
+
+def _ctx(*urls):
+    c = type("C", (), {})()
+    c.pages = []
+    c.pages += [_Tab(c, u) for u in urls]
+    return c
+
+
+def test_dead_tabs_go_and_one_always_stays():
+    c = _ctx("https://mail.google.com/x", "https://secure.indeed.com/auth?a",
+             "https://secure.indeed.com/oauth/error?b", "https://employers.indeed.com/candidates")
+    O._tidy_tabs(c, c.pages[3])
+    assert [p.url for p in c.pages] == ["https://mail.google.com/x"]
+    c = _ctx("https://secure.indeed.com/auth?a", "https://secure.indeed.com/auth?b")
+    O._tidy_tabs(c)
+    assert len(c.pages) == 1
+
+
 if __name__ == "__main__":
-    test_signed_out_stops_the_account_and_says_so()
-    print("1/1 passed")
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    for fn in tests:
+        fn()
+    print("%d/%d passed" % (len(tests), len(tests)))
