@@ -504,6 +504,7 @@ a.view { font-size: 8.5pt; color: #2b2117; font-weight: 700; white-space: nowrap
 .row:last-child { border-bottom: none; }
 .q { color: #6b5a3e; font-size: 9pt; }
 .warn.short { background: #fbdcd8; color: #b3261e; }
+.gap { height: 18px; }
 .warn { margin-top: 10px; background: #fdeccf; color: #a2560c; font-weight: 700; font-size: 10pt; padding: 6px 12px; border-radius: 9px; }
 .ok-note { background: #e2f3e8; color: #1d6b3d; font-weight: 700; padding: 8px 12px; border-radius: 10px; }
 .foot { margin-top: 12px; font-size: 8.5pt; color: #8a7652; }
@@ -571,26 +572,15 @@ def _overview(name: str, day: dt.date, rows, s: Dict) -> str:
     meta = f"{day:%A, %B} {day.day}, {day.year}" + (f' · {html.escape(", ".join(offices))}' if offices else "")
     count = (f'{s["n"]} interview{"" if s["n"] == 1 else "s"} graded'
              + (f' <span>· {s["not_scored"]} not scored</span>' if s["not_scored"] else ""))
-    flags = "".join(f'<span class="pip{" on" if x["red_hit"] else ""}"></span>' for x in s["per"])
-    nines = "".join(f'<span class="pip{" on" if x["score"] >= 90 else ""}"></span>' for x in s["per"])
-    must_w = round(100 * s["musts_done"] / s["n_must"]) if s["n_must"] else 0
     out = [f'<div class="page" id="overall">', _tabs(rows, 0),
            '<div class="tabhint">Tap an interview to open it · 90+ green, 60–89 yellow, 50–59 orange, under 50 red</div>',
            '<div class="head"><div><div class="kick">1st Round Scorecard · your day</div>'
            f'<h2>{html.escape(name)}</h2><div class="meta">{meta}</div>'
            # Megan, 2026-12-09: the count belongs in the brown bar, not the tiles
            f'<div class="count">{count}</div></div>{_ring(avg, "your overall grade")}</div>',
-           '<div class="tiles">'
-           f'<div class="tile flag{" none" if not s["red_hit"] else ""}"><div class="v">{s["red_hit"]}</div>'
-           f'<div class="l">🚩 Red flags in ALL interviews</div><div class="pips">{flags}</div></div>'
-           f'<div class="tile" style="{_must_style(s["musts_done"], s["n_must"])}">'
-           f'<div class="v">{s["musts_done"]} of {s["n_must"]}</div>'
-           f'<div class="l">✅ Must-dos done · {_pct(s["musts_done"], s["n_must"])}</div>'
-           f'<div class="meter"><i style="width:{must_w}%"></i></div></div>'
-           f'<div class="tile" style="{_scale_style(s["clean"], s["n"])}">'
-           f'<div class="v">{s["clean"]} of {s["n"]}</div><div class="l">🟢 Interviews at 90+</div>'
-           f'<div class="pips">{nines}</div></div>'
-           '</div>']
+           # Megan, 2026-12-09: no red flag / must-do / 90+ tiles here -- redundant
+           # with the ring and the tabs; white space instead, so it isn't cluttered
+           '<div class="gap"></div>']
     if s.get("short"):
         out.append(f'<div class="warn short">⏱ {s["short"]} of {s["n"]} interview'
                    f'{"" if s["n"] == 1 else "s"} under {SHORT_MIN} minutes. {SHORT_WHY}</div>')
