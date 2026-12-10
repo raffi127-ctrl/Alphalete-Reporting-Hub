@@ -60,6 +60,21 @@ def _by_name(values) -> Dict[str, int]:
     return out
 
 
+def _trainer_rows(values) -> Dict[str, int]:
+    """Like _by_name, but a rep is also found by nickname: the box/OBCL writes
+    trainer 'Mj Malhas' while his own row reads 'Amjad (MJ) Malhas' (12/10:
+    Gage Schemet + Anushree Natesh got no Team for that)."""
+    from automations.alphalete_sales_board import first_weeks as FW
+    out = dict(_by_name(values))
+    if not out:
+        return out
+    first, last = K.block_rows(values)
+    for r in range(first, last + 1):
+        for v in FW._variants(K.name_at(values, r))[1:]:
+            out.setdefault(v, r)
+    return out
+
+
 def _box_person(values, tab: str, name: str):
     """`name`'s row of this tab's New Starts box (a Candidate), or None."""
     try:
@@ -137,7 +152,7 @@ def check(tab: str, values, last_week: Optional[list]) -> List[K.Finding]:
             trainer = got.get("Trainer") or (
                 K._g(values, r, cols["Trainer"]).strip() if "Trainer" in cols else "")
             if not want and trainer:
-                tr = _by_name(values).get(B._norm_name(trainer))
+                tr = _trainer_rows(values).get(B._norm_name(trainer))
                 if tr:
                     want = K._g(values, tr, cols["Team"]).strip()
             if want:

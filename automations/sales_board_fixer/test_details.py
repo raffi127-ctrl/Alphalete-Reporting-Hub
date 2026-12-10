@@ -39,6 +39,12 @@ class TestDetails(unittest.TestCase):
         found = DT.check("WE", new, None)
         self.assertEqual([x.after for x in found if x.fixable], ["Ceaseless"])
 
+    def test_team_from_trainer_written_by_nickname(self):
+        new = _grid([_row("Amjad (MJ) Malhas", "Raf/JD", "5th wk+", "Alphaletes", "Leader"),
+                     _row("Gage Schemet", "Mj Malhas", "1st Wk", "", "In Training")])
+        found = DT.check("WE", new, None)
+        self.assertEqual([x.after for x in found if x.fixable], ["Alphaletes"])
+
     def test_veteran_without_trainer_is_fine(self):
         new = _grid([_row("Basil Elhassan", "", "5th wk+", "Hashiras", "Mastermind")])
         self.assertEqual(DT.check("WE", new, None), [])
