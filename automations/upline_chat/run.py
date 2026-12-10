@@ -119,6 +119,9 @@ def main(argv: List[str] = None) -> int:
     ap.add_argument("--finish", action="store_true",
                     help="only name + leave chats ALREADY made this week; "
                          "never opens a new one")
+    ap.add_argument("--skip-chat", default="",
+                    help="this week's chat to leave alone from now on (every "
+                         "word must be in the name), e.g. Alvizo")
     ap.add_argument("--probe-ui", action="store_true",
                     help="Lucy 1: write Messages' details-panel layout to output/")
     a = ap.parse_args(argv)
@@ -137,6 +140,24 @@ def main(argv: List[str] = None) -> int:
         except CH.NoAccessibility as exc:
             print("BLOCKED:", exc)
             return 1
+        return 0
+    if a.skip_chat:
+        # Megan 12/9: "we can disregard Jacqueline's chat" -- never looked
+        # for again (an unfindable chat costs every pass the whole list).
+        if not on_lucy_1():
+            print("REFUSING: the chat list lives on Lucy 1.")
+            return 2
+        state = _load_state()
+        week = sorted(state)[-1]
+        words = a.skip_chat.lower().split()
+        hit = [n for n in state[week] if all(w in n.lower() for w in words)]
+        if len(hit) != 1:
+            print("--skip-chat %r matches %d people -- skipped none" % (a.skip_chat, len(hit)))
+            return 1
+        state[week][hit[0]].update(skip=True, note="left alone (Megan %s)"
+                                   % dt.date.today().strftime("%m/%d"))
+        _save_state(state)
+        print("Lucy will leave %s's chat alone from now on." % hit[0])
         return 0
     if a.finish:
         # Catch-up on chats ALREADY made: no board read, never a new chat.

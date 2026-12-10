@@ -863,7 +863,7 @@ def pending_chats() -> List[Dict]:
         cid = v.get("chat_id")
         # 'left' in the state is NOT trusted (12/9: 17 chats marked left still
         # had Lucy in them) -- every chat made this week is re-checked.
-        if not cid or cid not in by_id:
+        if not cid or cid not in by_id or v.get("skip"):
             continue
         others = [h for h in by_id[cid] if pair_chat.last10(h) not in ups]
         out.append({"name": name, "chat_id": cid, "chat_name": v.get("chat_name", ""),
@@ -1087,7 +1087,7 @@ END_SAME = 15   # unchanged steps in a row = the end of the list (13 rows show)
 
 
 def finish_pending(only: str = "", leave: bool = True, click: bool = True,
-                   max_steps: int = 900, passes: int = 3, log=print,
+                   max_steps: int = 900, passes: int = 2, log=print,
                    on_done=None) -> Dict[str, Dict]:
     """Walk Messages' chat list from the TOP, and at every chat whose members
     are EXACTLY one of this week's unfinished upline chats, name it and leave

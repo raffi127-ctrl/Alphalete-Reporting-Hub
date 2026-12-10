@@ -245,6 +245,19 @@ class TuesdayRunNamesAfterMaking(unittest.TestCase):
         old_way.assert_not_called()
         self.assertTrue(state["2026-12-07"]["Macie Smith"]["named"])
 
+    def test_skip_chat_marks_one(self):
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(C, "STATE_PATH", Path(d) / "s.json"), \
+             mock.patch.object(R, "on_lucy_1", return_value=True):
+            (Path(d) / "s.json").write_text(json.dumps({"2026-12-07": {
+                "Jacqueline Alvizo Morales": {"chat_id": "a"},
+                "Jacqueline Grijalva": {"chat_id": "b"}}}))
+            self.assertEqual(R.main(["--skip-chat", "Jacqueline"]), 1)   # two match
+            self.assertEqual(R.main(["--skip-chat", "Alvizo"]), 0)
+            st = json.loads((Path(d) / "s.json").read_text())["2026-12-07"]
+        self.assertTrue(st["Jacqueline Alvizo Morales"]["skip"])
+        self.assertNotIn("skip", st["Jacqueline Grijalva"])
+
     def test_a_miss_never_unnames(self):
         with tempfile.TemporaryDirectory() as d, \
              mock.patch.object(C, "STATE_PATH", Path(d) / "s.json"):
