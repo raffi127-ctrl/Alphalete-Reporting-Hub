@@ -19,7 +19,7 @@ activated this week"):
   * two stat cards top right: the crew activation rate for the last four
     week endings (the SaraPlus Activation Rate by Week Ending board's rate,
     activated lines / lines sold, oldest first) and the 0-30 day churn of
-    wireless NON-BYOD phone lines (the NDS CHURN tab's "All Wireless" box
+    wireless NON-BYOD phone lines (the NDS CHURN tab's "Non-BYOD" box
     row: lines activated in the last 30 days that have disconnected --
     no Air, no BYOD, no tablets / watches / upgrades).
   * "sales per rep" after the REPS ON THE BOARD count (renderer
@@ -395,7 +395,7 @@ def churn_color(pct: float) -> str:
 
 
 def churn_card(box: Optional[dict]) -> str:
-    """'4.2% 3 of 71 ...' off the NDS CHURN tab's All Wireless box row
+    """'4.2% 3 of 71 ...' off the NDS CHURN tab's Non-BYOD box row
     (compute.product_box()['wireless']), the % coloured by the SOW churn
     chart; '—' with no activations / no source."""
     if not box or not box.get("act"):

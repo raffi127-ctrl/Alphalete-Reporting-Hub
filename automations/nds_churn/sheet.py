@@ -9,7 +9,7 @@ captainship, we wouldn't need"), reshaped once by --setup:
     in vantura_churn.fill is no longer used on this tab);
   * the 0-30 day rolloff as THREE STACKED TABLES (A15:N, since 11/15 --
     Carlos: "let's make into tables one for wireless no BYODs, BYODs, &
-    airs"): ALL WIRELESS (non-BYOD) / BYODs / AIR, each a band row carrying
+    airs"): NON-BYOD / BYODs / AIR, each a band row carrying
     that box row's churn, a header row and one row per disconnecting
     account: Days Left | Fall-Off Date | Lines | All Orders % After Rolloff
     | <table> % After Rolloff | Customer | Sales Rep | Order / Activation /
@@ -142,7 +142,7 @@ def ensure_churn_tab(sh, log=print) -> Tuple[object, bool]:
 # another column not another row. The order of the columns should be
 # disconnected - activations - pending"): one row per product under seven
 # headers. From 11/10 it was eight rows in A5:F12, a Pending row under All
-# Orders / All Wireless / BYODs. The seventh column took the blank one that
+# Orders / All Wireless (= Non-BYOD since 12/10) / BYODs. The seventh column took the blank one that
 # kept the box off the tier charts, so the charts sit one column further
 # right and the BYOD chart's two pay columns are one "OOF / INFP $", the
 # way the Non-BYOD chart always showed them.
@@ -152,7 +152,7 @@ BOX_HEADERS = ("Product", "Disconnects", "Activations", "Pending", "Churn %",
                "0-30 Day Activation Rate", "31-60 Day Activation Rate")
 BOX_ROWS = [                     # (compute.product_box key, label)
     ("all_orders", "All Orders"),
-    ("wireless", "All Wireless"),
+    ("wireless", "Non-BYOD"),
     ("byod", "BYODs"),
     ("air", "Air"),
     ("internet", "Internet"),
@@ -165,8 +165,8 @@ BOX_WIRELESS_RAMP = ("all_orders", "wireless", "byod")    # rows on the wireless
 BOX_AIR_RAMP = ("air",)                                   # the Air ramp; Internet has none
 BOX_COL_A_PX = 170                              # the box labels in bold 12pt need the room
 BOX_NOTE = ("Top-left box: phone lines (ported or new-number) + Air; no tablets, "
-            "watches, upgrades or Internet; All Wireless = non-BYOD phones; BYODs = "
-            "BYOD phones; activated / disconnected by activation date in the last 30 "
+            "watches, upgrades or Internet; Non-BYOD = new phones; BYODs = the customer's "
+            "own phones; activated / disconnected by activation date in the last 30 "
             "days; Pending = sold in the last 30 days, not activated, not canceled; "
             "activation rate per row = activated ÷ sold, by sale date (0-30 = the "
             "last 30 days, 31-60 = the 30 before).")
@@ -188,7 +188,7 @@ TIER_BAND = {4: VF.GREEN, 3: VF.GREEN_PALE, 2: VF.AMBER, 1: VF.ROSE}   # the the
 # off, for All Orders AND the table's own box row (the wireless table keeps
 # exactly the two columns Carlos asked for on 11/10 pm).
 LIST_HEADERS = ("Days Left", "Fall-Off Date", "Lines",
-                "All Orders % After Rolloff", "All Wireless % After Rolloff",
+                "All Orders % After Rolloff", "Non-BYOD % After Rolloff",
                 "Customer", "Sales Rep", "Order Date (Sold)", "Activation Date",
                 "Disconnect Date", "Line · IF/OOF", "Lines on Acct", "Phone / BYOD",
                 "Product Type")                 # compute.class_tables row order
@@ -196,8 +196,8 @@ LIST_HEADERS = ("Days Left", "Fall-Off Date", "Lines",
 # churn-after headers (D/E), the rep names and the dates need the room; H:N
 # double as the tier charts' columns.
 LIST_COL_PX = (170, 124, 103, 195, 210, 170, 230, 140, 140, 140, 140, 120, 150, 110)
-ROLLOFF_SUBTITLE = ("Days left = (Posted+30) − Today. One table per box row — All Wireless "
-                    "(non-BYOD) / BYODs / Air — each disconnect listed under its own "
+ROLLOFF_SUBTITLE = ("Days left = (Posted+30) − Today. One table per box row — Non-BYOD "
+                    "/ BYODs / Air — each disconnect listed under its own "
                     "table, soonest to fall off first. All Orders % / <table> % After "
                     "Rolloff = that box row's lines still on the 0–30 report once this "
                     "group has aged off ÷ its activations.")
@@ -228,7 +228,7 @@ assert BOX_LAST_ROW <= TOP_LAST_ROW
 
 def table_headers(cls: str) -> tuple:
     """LIST_HEADERS with the own-churn column named after the table's box
-    row: 'All Wireless' / 'BYODs' / 'Air' % After Rolloff."""
+    row: 'Non-BYOD' / 'BYODs' / 'Air' % After Rolloff."""
     h = list(LIST_HEADERS)
     h[C.T_OWN_PCT] = f"{C.BOX_LABELS[cls]} % After Rolloff"
     return tuple(h)
@@ -750,7 +750,7 @@ _AIR_RAMP_AT = {(5, 3), (10, 3), (BOX_FIRST_ROW - 1 + 3, BOX_CHURN)}
 
 def churn_colour_requests(sheet_id: int, rules: list) -> list:
     """Move the two Churn % gradient rules onto the box's Churn % column:
-    the wireless ramp on All Orders / All Wireless / BYODs, the Air ramp on
+    the wireless ramp on All Orders / Non-BYOD / BYODs, the Air ramp on
     Air. Pure; a rule already on the right cells yields nothing."""
     def cells_of(keys):
         return [(BOX_FIRST_ROW - 1 + i, BOX_CHURN)

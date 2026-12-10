@@ -43,7 +43,7 @@ class Cells(unittest.TestCase):
                          ["Product", "Disconnects", "Activations", "Pending", "Churn %",
                           "0-30 Day Activation Rate", "31-60 Day Activation Rate"])
         self.assertEqual([_val(r[0]) for r in self.g[1:6]],
-                         ["All Orders", "All Wireless", "BYODs", "Air", "Internet"])
+                         ["All Orders", "Non-BYOD", "BYODs", "Air", "Internet"])
         # disconnects - activations - pending
         self.assertEqual([_val(c) for c in self.g[1][1:4]], [34, 249, 207])
         self.assertEqual([_val(c) for c in self.g[2][1:4]], [16, 123, 139])

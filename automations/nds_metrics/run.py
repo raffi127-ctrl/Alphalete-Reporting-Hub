@@ -1317,7 +1317,7 @@ def build_churn_by_rep_png(cols, crew, today, log=print) -> Path:
     # report" -- this picture bucketed every wireless line (upgrades and
     # tablets too) by SALE date; the NDS CHURN tab counts phones by POSTED
     # date. Same rules now (NCC.rep_churn = product_box per rep): each
-    # table's 0-30 Crew Total IS that tab's All Wireless / BYODs / Air row.
+    # table's 0-30 Crew Total IS that tab's Non-BYOD / BYODs / Air row.
     # The NDS CHURN tab mirrors Smart Circle's CHURNRATES view, which still
     # counts AT&T's posting (frozen since 12/5) -- read the export as SCI sent
     # it, not the SaraPlus-filled one, so this picture stays that tab's.

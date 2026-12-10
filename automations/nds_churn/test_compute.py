@@ -94,7 +94,7 @@ class Compute(unittest.TestCase):
         tables = C.class_tables(self.lines, TODAY)
         self.assertEqual([t["cls"] for t in tables], ["wireless", "byod", "air"])
         self.assertEqual([t["title"] for t in tables],
-                         ["ALL WIRELESS (non-BYOD)", "BYODs", "AIR"])
+                         ["NON-BYOD", "BYODs", "AIR"])
         w, b, air = tables
         self.assertEqual((w["act"], w["disc"], w["pct"], w["rows"]), (1, 0, 0.0, []))
         self.assertEqual((b["act"], b["disc"], b["pct"]), (1, 1, 100.0))
@@ -185,8 +185,8 @@ class Compute(unittest.TestCase):
         self.assertEqual(S.tables_end_row(layout), 26)
         grid = S.tables_grid(tables, layout)
         self.assertEqual(len(grid), 26 - 15 + 1)
-        self.assertEqual(grid[0][0], "ALL WIRELESS (non-BYOD) — 2 of 10 disconnected = 20.00%")
-        self.assertEqual(grid[1][4], "All Wireless % After Rolloff")
+        self.assertEqual(grid[0][0], "NON-BYOD — 2 of 10 disconnected = 20.00%")
+        self.assertEqual(grid[1][4], "Non-BYOD % After Rolloff")
         self.assertEqual(grid[2][4], "")                       # None -> blank cell
         self.assertEqual(grid[5][0], "BYODs — no activations in the last 30 days")
         self.assertEqual(grid[6][4], "BYODs % After Rolloff")

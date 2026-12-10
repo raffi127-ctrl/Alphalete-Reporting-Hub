@@ -276,7 +276,7 @@ def rep_counts(units: Dict[str, List[dict]]) -> Dict[str, Dict[str, dict]]:
 def activation_rate(lines: List[dict], today: dt.date) -> Tuple[dict, Dict[str, dict]]:
     """Non-BYOD phone lines sold by Order-Date bucket (0-30 / 31-60):
     activated (Posted or Disconnected) / sold, office + per rep -- the
-    NDS CHURN tab's rate on the All Wireless box row."""
+    NDS CHURN tab's rate on the Non-BYOD box row."""
     def _blank():
         return {b: {"activated": 0, "sold": 0, "rate": None} for b in C.BUCKETS}
     office = _blank()
@@ -311,7 +311,7 @@ def activation_rate(lines: List[dict], today: dt.date) -> Tuple[dict, Dict[str, 
 
 def pending(lines: List[dict], today: dt.date) -> int:
     """Non-BYOD phone lines sold in the last 30 days, not activated, not
-    canceled (the box's All Wireless Pending)."""
+    canceled (the box's Non-BYOD Pending)."""
     seen, n = set(), 0
     for ln in lines:
         if C.box_class(ln) != "wireless":

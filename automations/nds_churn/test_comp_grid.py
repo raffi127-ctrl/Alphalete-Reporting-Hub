@@ -52,13 +52,13 @@ class OfficeChurn(unittest.TestCase):
 
     def test_reads_the_nds_churn_box(self):
         ws = mock.MagicMock()
-        ws.get.return_value = [["All Orders", "33", "359"], ["All Wireless", "24", "224"], ["BYODs", "7", "131"],
+        ws.get.return_value = [["All Orders", "33", "359"], ["Non-BYOD", "24", "224"], ["BYODs", "7", "131"],
                                ["Air", "2", "4"], ["Internet", "0", "2"]]
         book = mock.MagicMock()
         book.worksheet.return_value = ws
         with mock.patch("automations.recruiting_report.fill.open_by_key", return_value=book):
             self.assertEqual(CG.office_today(log=lambda *_a: None), {"non_byod": (24, 224), "byod": (7, 131)})
-            ws.get.return_value = [["All Wireless", "24", "224"]]
+            ws.get.return_value = [["Non-BYOD", "24", "224"]]
             self.assertIsNone(CG.office_today(log=lambda *_a: None))             # BYODs row missing
         with mock.patch("automations.recruiting_report.fill.open_by_key", side_effect=RuntimeError("quota")):
             self.assertIsNone(CG.office_today(log=lambda *_a: None))

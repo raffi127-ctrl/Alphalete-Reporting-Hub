@@ -15,7 +15,7 @@ can make the same report"):
     'excluded') and named on the status line; they are not churn base.
   * the rolloff tables (class_tables, 2026-11-15: "let's make into tables
     one for wireless no BYODs, BYODs, & airs") = one table per box row --
-    All Wireless (non-BYOD) / BYODs / Air -- one row per account (+ BAN
+    Non-BYOD / BYODs / Air -- one row per account (+ BAN
     when the export carries one), soonest to fall off first; the row shows
     the line type and footprint ("port · OOF") where LUCY CHURN showed
     CRU/IRU ("there's not going to be CRU or IRU"). The NDS ORDERLOG export
@@ -446,7 +446,9 @@ def rolloff_groups(lines: List[dict], today: dt.date) -> List[dict]:
 # into tables one for wireless no BYODs, BYODs, & airs"). Internet (fiber)
 # has no table, as it had no place in the old "All Orders" list either.
 TABLE_CLASSES = ("wireless", "byod", "air")
-TABLE_TITLES = {"wireless": "ALL WIRELESS (non-BYOD)", "byod": "BYODs", "air": "AIR"}
+# "Non-BYOD" since 12/10 (Carlos: "Instead of calling it all wireless on the
+# churn table let's call it non-BYOD") -- Tableau's own name for the filter.
+TABLE_TITLES = {"wireless": "NON-BYOD", "byod": "BYODs", "air": "AIR"}
 ALL_ORDERS_SCOPE = ("wireless", "byod", "air")      # = the box's All Orders row
 # Row layout of a table (sheet.LIST_HEADERS names the columns): the two
 # churn-after columns sit at +3 (All Orders %) and +4 (the table's own %).
@@ -593,7 +595,7 @@ def box_class(ln: dict) -> Optional[str]:
 BOX_CLASSES = ("wireless", "byod", "air", "internet")
 # The box row each class belongs to ("All Orders" = wireless + byod + air);
 # the tables' own churn-after column is headed "<box row> % After Rolloff".
-BOX_LABELS = {"wireless": "All Wireless", "byod": "BYODs", "air": "Air",
+BOX_LABELS = {"wireless": "Non-BYOD", "byod": "BYODs", "air": "Air",
               "internet": "Internet"}
 
 
@@ -637,7 +639,7 @@ def product_box(lines: List[dict], today: dt.date) -> dict:
 # with what i see on the churn report". That picture bucketed every wireless
 # line by SALE date; this tab counts by POSTED date on box_class lines. So the
 # per-rep split now comes from here, on product_box's own rules: summed over
-# the reps, the 0-30 bucket IS the box's All Wireless / BYODs / Air rows.
+# the reps, the 0-30 bucket IS the box's Non-BYOD / BYODs / Air rows.
 REP_BUCKETS = (("0-30 Day", 0, WINDOW_DAYS), ("31-60 Day", WINDOW_DAYS + 1, 2 * WINDOW_DAYS))
 TOTAL = "__TOTAL__"
 

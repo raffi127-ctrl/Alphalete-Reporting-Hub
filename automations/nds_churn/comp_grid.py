@@ -80,7 +80,7 @@ EVERYTHING_ELSE = [
 
 def office_today(log=print) -> Optional[Dict[str, Tuple[int, int]]]:
     """{'non_byod': (disconnects, activations), 'byod': (...)} off the NDS CHURN
-    tab's top box (All Wireless = non-BYOD phones, BYODs), or None when the tab
+    tab's top box (its Non-BYOD and BYODs rows), or None when the tab
     can't be read -- the card then ships without a "Today" number."""
     try:
         from automations.nds_churn import sheet as S
