@@ -212,6 +212,34 @@ class NoTokenYet(unittest.TestCase):
         self.assertEqual(li.lucy_token(f), "xoxp-abc")
 
 
+class CatchUpSince(unittest.TestCase):
+    def _window(self, since):
+        who = mock.MagicMock()
+        who.headers = {"x-oauth-scopes": "files:read,im:write,chat:write"}
+        who.get.side_effect = {"user_id": li.LUCY_USER_ID, "user": "lucy"}.get
+        client = mock.MagicMock()
+        client.auth_test.return_value = who
+        seen = {}
+        def fake_list(cl, ts_from):
+            seen["ts_from"] = ts_from
+            return []
+        now = time.time()
+        with mock.patch.object(li, "lucy_token", return_value="xoxp-x"), \
+                mock.patch.object(li, "lucy_client", return_value=client), \
+                mock.patch.object(li, "load_state", return_value={"watermark": now}), \
+                mock.patch.object(li, "list_recent_files", side_effect=fake_list):
+            self.assertEqual(li.run(dry_run=True, since=since), 0)
+        return now, seen["ts_from"]
+
+    def test_normal_tick_reads_ten_minutes_back(self):
+        now, ts_from = self._window(None)
+        self.assertAlmostEqual(ts_from, now - li.CATCHUP_OVERLAP, delta=2)
+
+    def test_since_reaches_further_back_once(self):
+        now, ts_from = self._window(time.time() - 7200)
+        self.assertAlmostEqual(ts_from, now - 7200, delta=2)
+
+
 class ScorecardCredit(unittest.TestCase):
     def test_lucy_handoffs_are_credited_to_the_rep(self):
         import scorecards

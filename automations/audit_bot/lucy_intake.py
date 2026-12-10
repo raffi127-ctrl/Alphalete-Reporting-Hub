@@ -438,7 +438,7 @@ def pick(files: List[dict], dm_with: Callable[[str], Optional[str]],
     return out
 
 
-def run(dry_run: bool = False) -> int:
+def run(dry_run: bool = False, since: Optional[float] = None) -> int:
     now = time.time()
     ltoken = lucy_token()
     if not ltoken:
@@ -473,6 +473,10 @@ def run(dry_run: bool = False) -> int:
         return 0
     watermark = state.get("watermark", now - 3600)
     ts_from = int(max(watermark - CATCHUP_OVERLAP, now - MAX_CATCHUP))
+    if since is not None:
+        # One-off catch-up (e.g. recordings sent before Lucy's token was in place).
+        # Still capped at MAX_CATCHUP; anything already handed off stays done.
+        ts_from = int(max(since, now - MAX_CATCHUP))
 
     files = list_recent_files(lucy, ts_from)
     seen = state.setdefault("seen", {})
@@ -529,12 +533,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true",
                     help="list what would be handed off; download, post and write nothing")
+    ap.add_argument("--since", metavar="'YYYY-MM-DD HH:MM'",
+                    help="one run only: also pick up recordings sent since this time "
+                         "(this machine's clock), e.g. ones sent before the token was in")
     args = ap.parse_args(argv)
+    since = None
+    if args.since:
+        since = datetime.strptime(args.since.strip(), "%Y-%m-%d %H:%M").timestamp()
     if not acquire_lock():
         log("another run is still going — skipping this tick")
         return 0
     try:
-        return run(dry_run=args.dry_run)
+        return run(dry_run=args.dry_run, since=since)
     finally:
         release_lock()
 
