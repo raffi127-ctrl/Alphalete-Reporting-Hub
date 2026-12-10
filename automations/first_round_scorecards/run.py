@@ -556,14 +556,10 @@ def _day_rows(day: dt.date, name: str, rows, *, keep: bool) -> List:
     return out
 
 
-PDF_TIP = "_Hard to read? Click ⬇ to download it: it opens sharp, you can zoom in, and the tabs work._"
-
-
 def pdf_comment(day: dt.date) -> str:
     # Megan, 2026-12-09: the note says what to DO with it
-    # ...and how to read it: Slack's viewer can't zoom (Megan, 2026-12-09)
-    return (f"📄 *Review your top 3 focus points before {day_pdf._next_day(day)}.*\n"
-            f"{PDF_TIP}")
+    # (a download tip on a second line was tried and dropped: "keep it like I had it")
+    return f"📄 *Review your top 3 focus points before {day_pdf._next_day(day)}.*"
 
 
 def _post_day_pdf(client, channel: str, ts: str, day: dt.date, name: str, rows,
