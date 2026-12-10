@@ -68,6 +68,8 @@ PROFILE_DIR = REPO_ROOT / "automations" / "uploaded" / ".att_profile"
 STALE_DAYS = 0                   # every Shipped line, every day (was 3 until 11/11 pm)
 NOTE_TAG = "AT&T:"
 COL_OUT = "Shipping Notes"       # the column written (Notes until 11/11 pm)
+COL_TRACK = "Tracking Number"    # the full number(s), linked (12/10)
+FILL_MINUTES = 10                # the daily run's time for orders with no number yet
 COL_STATUS = "Shipping Status"   # one carrier word per line, left of the notes (11/12 pm)
 NAV_TIMEOUT_MS = 60_000
 KEEP_RE = re.compile(r"shipp|deliver|transit|track|arriv|estimat|carrier|\bups\b|fedex|usps|"
@@ -544,6 +546,59 @@ def tracking_runs(body: str, trackings: Sequence[str]) -> List[dict]:
     if runs and runs[0]["startIndex"] > 0:
         runs.insert(0, {"startIndex": 0, "format": {}})
     return runs
+
+
+def carrier_of(number: str) -> str:
+    """UPS numbers start 1Z; USPS's are 20+ digits starting 9; the rest of
+    what AT&T ships with is FedEx."""
+    n = str(number or "").upper()
+    if n.startswith("1Z"):
+        return "UPS"
+    return "USPS" if len(n) >= 20 and n.startswith("9") else "FedEx"
+
+
+def split_numbers(cell: str) -> List[str]:
+    """The full numbers in a Tracking Number cell ('879…, 1Z…'), once each."""
+    out: List[str] = []
+    for m in TRACK_RE.finditer(str(cell or "")):
+        if m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def tracking_cell(numbers: Sequence[str]) -> dict:
+    """The Tracking Number cell: the full number(s), each a link that opens on
+    the carrier's own page (Carlos 2026-12-10)."""
+    text = ", ".join(numbers or ())
+    if not text:
+        return {}
+    blue = {"red": 0.07, "green": 0.33, "blue": 0.8}
+    runs, at = [], 0
+    for n in numbers:
+        runs.append({"startIndex": at, "format": {
+            "link": {"uri": TRACK_URLS[carrier_of(n)].format(n=n)},
+            "foregroundColor": blue, "underline": True}})
+        at += len(n)
+        if at < len(text):                  # a run may not start at the end
+            runs.append({"startIndex": at, "format": {}})
+        at += 2
+    return {"userEnteredValue": {"stringValue": text}, "textFormatRuns": runs}
+
+
+def numbers_for_line(text: str, phone: str) -> List[str]:
+    """The tracking number(s) for one line: the package(s) AT&T's page names
+    the line in (last four digits of its phone number), else every package
+    on the order."""
+    last4 = "".join(ch for ch in str(phone or "") if ch.isdigit())[-4:]
+    ships = shipments(text)
+    mine = [sh for sh in ships if last4 and last4 in (sh.get("lines") or [])]
+    out: List[str] = []
+    for sh in mine or ships:
+        for t in sh["tracking"]:
+            n = t.split()[-1]
+            if n not in out:
+                out.append(n)
+    return out
 
 
 def keep_fedex_from(body: str, prev: str) -> str:
@@ -1055,6 +1110,7 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
     cols = _hdr(header)
     i_notes = cols[COL_OUT.lower()]
     i_status = cols[COL_STATUS.lower()]
+    i_track = cols.get(COL_TRACK.lower())       # None until the tab's next rewrite adds it
     PROFILE_DIR.mkdir(parents=True, exist_ok=True)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     import gspread
@@ -1220,6 +1276,12 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                             "start": {"sheetId": ws.id, "rowIndex": ln["row"] - 1, "columnIndex": i_status},
                             "rows": [{"values": [{"userEnteredValue": {"stringValue": st}}]}],
                             "fields": "userEnteredValue"}})
+                    nums = numbers_for_line(s.get("text", ""), ln["phone"])
+                    if nums and i_track is not None:
+                        reqs.append({"updateCells": {
+                            "start": {"sheetId": ws.id, "rowIndex": ln["row"] - 1, "columnIndex": i_track},
+                            "rows": [{"values": [tracking_cell(nums)]}],
+                            "fields": "userEnteredValue,textFormatRuns"}})
                     if ln["notes"].strip() == body:
                         unchanged += 1
                     else:
@@ -1288,6 +1350,108 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
     return 0
 
 
+def missing_numbers(header: Sequence[str], rows: Sequence[Sequence[str]]) -> List[Dict[str, str]]:
+    """Orders that shipped (a Ship Date, or a carrier label in Shipping Notes)
+    with a line that has no Tracking Number: [{order, zip, email, customer}],
+    newest order first. Orders with no ZIP / e-mail cannot be looked up."""
+    cols = _hdr(header)
+    if COL_TRACK.lower() not in cols:
+        return []
+    out: Dict[str, Dict[str, object]] = {}
+    for r in rows:
+        order = _cell(r, cols, "Wireless Order #")
+        if not order or _cell(r, cols, COL_TRACK):
+            continue
+        if not (_cell(r, cols, "Ship Date") or re.search(r"(FedEx|UPS|USPS) …", _cell(r, cols, COL_OUT))):
+            continue
+        zip_code, email = _cell(r, cols, "Zip").lstrip("'"), _cell(r, cols, "Email")
+        if zip_code and email:
+            out.setdefault(order, {"order": order, "zip": zip_code, "email": email,
+                                   "customer": _cell(r, cols, "Customer"),
+                                   "day": _parse_date(_cell(r, cols, "Order Date")) or dt.date.min})
+    return sorted(out.values(), key=lambda o: o["day"], reverse=True)
+
+
+def fill_tracking(*, live: bool = False, limit: Optional[int] = None, only: Sequence[str] = (),
+                  minutes: Optional[float] = None, headless: bool = True,
+                  log=print) -> int:
+    """Only the Tracking Number column, for shipped orders without one: AT&T's
+    page alone, no carrier lookups. The tab is read again before every write,
+    so a rewrite in between never puts a number on the wrong row."""
+    from patchright.sync_api import sync_playwright
+    from automations.nds_metrics import order_log_tab as T
+    from automations.recruiting_report.fill import open_by_key, _retry
+    sh = open_by_key(T.VANTURA_SHEET_ID)
+    ws = sh.worksheet(T.TAB)
+    rows = _retry(lambda: ws.get_all_values())
+    if COL_TRACK.lower() not in _hdr(rows[0]):
+        log("[att] the tab has no %s column yet -- nothing filled" % COL_TRACK)
+        return 0
+    todo = [o for o in missing_numbers(rows[0], rows[1:])
+            if not only or o["order"] in set(only)]
+    log("[att] %d shipped order(s) with no %s" % (len(todo), COL_TRACK))
+    todo = todo[:limit] if limit else todo
+    if not todo:
+        return 0
+    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    done = {"orders": 0, "lines": 0, "none": 0, "failed": 0}
+    found: Dict[str, str] = {}
+
+    def _flush():
+        if not found:
+            return
+        vals = _retry(lambda: ws.get_all_values())
+        cols = _hdr(vals[0])
+        i_t = cols.get(COL_TRACK.lower())
+        if i_t is None:
+            log("[att] the %s column is gone from the tab -- stopping" % COL_TRACK)
+            raise RuntimeError("no %s column" % COL_TRACK)
+        reqs = []
+        for n, r in enumerate(vals[1:], start=1):
+            text = found.get(_cell(r, cols, "Wireless Order #"))
+            nums = numbers_for_line(text, _cell(r, cols, "Phone #")) if text else []
+            if not nums or _cell(r, cols, COL_TRACK):
+                continue
+            reqs.append({"updateCells": {"start": {"sheetId": ws.id, "rowIndex": n, "columnIndex": i_t},
+                                         "rows": [{"values": [tracking_cell(nums)]}],
+                                         "fields": "userEnteredValue,textFormatRuns"}})
+        if reqs and live:
+            _retry(lambda: sh.batch_update({"requests": reqs}))
+        done["lines"] += len(reqs)
+        found.clear()
+    t0 = time.monotonic()
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(
+            str(PROFILE_DIR), headless=headless, args=["--disable-sync"],
+            viewport={"width": 1400, "height": 1000})
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        try:
+            for k, o in enumerate(todo):
+                if minutes and time.monotonic() - t0 > minutes * 60:
+                    log("[att] %g-minute budget used -- %d order(s) left for the next run" % (minutes, len(todo) - k))
+                    break
+                s = lookup(page, o["order"], o["zip"], o["email"], log=lambda *_a: None)
+                nums = [] if s["error"] else shipment_trackings(s.get("text", ""))
+                if s["error"]:
+                    done["failed"] += 1
+                elif not nums:
+                    done["none"] += 1
+                else:
+                    done["orders"] += 1
+                    found[o["order"]] = s["text"]
+                log("  %-26s %s  %s" % (str(o["customer"])[:26], o["order"],
+                                         s["error"] or ", ".join(nums) or "no tracking number on AT&T's page"))
+                if len(found) >= 5:
+                    _flush()
+            _flush()
+        finally:
+            ctx.close()
+    log("[att] %s: %d order(s) read, %d line(s) %s, %d with no number at AT&T, %d failed"
+        % (COL_TRACK, done["orders"], done["lines"], "filled" if live else "to fill (dry run)",
+           done["none"], done["failed"]))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="nds_att_order_status",
                                  description="AT&T + FedEx status for every order not marked Delivered yet -> NDS Order Log Shipping Status / Notes")
@@ -1311,16 +1475,33 @@ def main(argv=None) -> int:
                     help="READ-ONLY: just read these FedEx (or UPS 1Z…) numbers in a private window and print what the carrier says")
     ap.add_argument("--recheck", action="store_true",
                     help="only the orders whose FedEx number said 'no record' (the afternoon pass)")
+    ap.add_argument("--fill-tracking", action="store_true",
+                    help="only fill Tracking Number on shipped orders without one (AT&T's page, no carrier lookups)")
     ap.add_argument("--fresh-each", action="store_true", help="with --fedex: a new private window per number")
     a = ap.parse_args(argv)
     if a.fedex:
         rc = fedex_test(a.fedex, headless=not a.headed, fresh_each=a.fresh_each)
         print("=== done ===", flush=True)
         return rc
+    if a.fill_tracking:
+        rc = fill_tracking(live=a.live, limit=a.limit, only=a.order, minutes=a.minutes, headless=not a.headed)
+        print("=== done ===", flush=True)
+        return rc
     today = dt.datetime.strptime(a.today, "%Y-%m-%d").date() if a.today else dt.date.today()
+    started = time.monotonic()
     rc = run(today, live=a.live, limit=a.limit, only=a.order, days=a.days, headless=not a.headed, probe=a.probe,
              status_only=a.status_only, shipped_only=a.shipped_only, minutes=a.minutes,
              recheck=a.recheck)
+    # an order delivered before its first lookup never gets one, so its number
+    # is picked up here (12/10); the daily full run only, never a narrowed one
+    if a.live and not (a.order or a.limit or a.probe or a.status_only or a.recheck or a.shipped_only):
+        try:
+            # the job is stopped at 75 minutes: only what is left of 70
+            left = min(FILL_MINUTES, 70 - (time.monotonic() - started) / 60)
+            if left >= 2:
+                fill_tracking(live=True, minutes=left, headless=not a.headed)
+        except Exception as e:  # noqa: BLE001 -- the notes are already written
+            print("[att] %s fill failed: %s: %s" % (COL_TRACK, type(e).__name__, str(e)[:160]), flush=True)
     print("=== done ===", flush=True)
     return rc
 

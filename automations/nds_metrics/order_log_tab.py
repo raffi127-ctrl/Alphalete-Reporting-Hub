@@ -80,7 +80,13 @@ HEADERS = ("Week Ending", "Pay Period", "Order Date",
            "Type", "Plan",                                                    # ... these two too (11/17 pm)
            "Shipping Status",
            "Taylor's Notes", "Notes", "Being worked on",
-           "Shipping Notes", "Churn Bucket", "Delivered Message Sent", "Port Status")
+           "Shipping Notes", "Tracking Number", "Churn Bucket", "Delivered Message Sent", "Port Status")
+# 2026-12-10, Carlos: "next to the shipping notes lets add tracking number with
+# a hyperlink to where it should open" -- the line's full carrier number(s) off
+# AT&T's order page (att_order_status), each one a link to the carrier's page.
+# The rewrite below writes plain text, so link_requests puts the links back
+# after every rewrite, in this column and on the "FedEx …1234" labels in
+# Shipping Notes (all 554 of those had lost theirs to the last rewrite).
 # 2026-11-29, Carlos: "The DTR status would be the Cancel Date, and it's either
 # going to have a Cancel Date, a Disconnect Date, or an Active Date. Let's just
 # put the Disconnect and Cancel dates together." -- "Disconnect Date" is now
@@ -172,7 +178,7 @@ GROUPS = ((DATE_GROUP_AFTER, DATE_GROUP_COLS), (GROUP_AFTER, GROUP_COLS))
 # tab by hand before the code knew it (2026-10-29) -- a rewrite without it here would
 # have dropped the column.
 CARRIED = ("Shipping Status", "Taylor's Notes", "Notes", "Being worked on",
-           "Shipping Notes", "Delivered Message Sent")   # in HEADERS order
+           "Shipping Notes", "Tracking Number", "Delivered Message Sent")   # in HEADERS order
 # The typed columns' dropdown choices. "Not saveable" on Being worked on since
 # 2026-11-14, Carlos: "under the being worked on column/drop down lets add a
 # not saveable option" -- a customer nobody can win back, so the line stops
@@ -186,7 +192,7 @@ DROPDOWNS = {
 }
 _COL = {h: i for i, h in enumerate(HEADERS)}
 _ID_COLS = ("DSI #", "Wireless Order #", "BAN", "Line")
-_TEXT_COLS = _ID_COLS + ("Zip", "Email")   # written as text, never a number
+_TEXT_COLS = _ID_COLS + ("Zip", "Email", "Tracking Number")   # written as text, never a number
 _DATE_COLS = ("Week Ending", "Order Date", "Ship Date", "Delivered", "Activation Date",
               "Cancel / Disconnect Date", "Last Updated")                # one date pattern, so a sort sees one 11/08/2026
 # a change in any of these restamps Last Updated
@@ -925,7 +931,7 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int,
     # columns wide enough for full names (auto-fit, then a floor for the typed columns)
     reqs.append({"autoResizeDimensions": {"dimensions": {"sheetId": sheet_id, "dimension": "COLUMNS",
                                                          "startIndex": 0, "endIndex": n_cols}}})
-    for name, px in (("Notes", 220), ("Taylor's Notes", 220), ("Shipping Notes", 260), ("Shipping Status", 170), ("Being worked on", 130), ("Delivered Message Sent", 150),
+    for name, px in (("Notes", 220), ("Taylor's Notes", 220), ("Shipping Notes", 260), ("Tracking Number", 190), ("Shipping Status", 170), ("Being worked on", 130), ("Delivered Message Sent", 150),
                      ("Customer", 190), ("Rep", 190), ("Device", 170),
                      ("Email", 210), ("Pay Period", 185), ("Churn Bucket", 110)):
         c = _COL[name]
@@ -942,6 +948,34 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int,
                             "format": {"backgroundColor": {"red": r, "green": g, "blue": b}}}}}})
     reqs.extend(group_requests(sheet_id, existing_groups))
     return reqs
+
+
+def link_requests(sheet_id: int, rows: Sequence[Sequence[str]]) -> List[dict]:
+    """The carrier links on Tracking Number and Shipping Notes, for the rows as
+    just written (first data row = sheet row 2). A label in the notes is
+    linked off the numbers held by any line of the same order."""
+    from automations.nds_metrics import att_order_status as A
+    t, n = _COL["Tracking Number"], _COL["Shipping Notes"]
+
+    def at(r, c):
+        return str(r[c]) if c < len(r) else ""
+    by_order: Dict[tuple, List[str]] = collections.defaultdict(list)
+    for r in rows:
+        by_order[_order_id(at(r, _COL["Wireless Order #"]), at(r, _COL["DSI #"]))].extend(
+            A.split_numbers(at(r, t)))
+    track, notes = [], []
+    for r in rows:
+        track.append({"values": [A.tracking_cell(A.split_numbers(at(r, t)))]})
+        body = at(r, n)
+        cell: dict = {"userEnteredValue": {"stringValue": body}} if body else {}
+        oid = _order_id(at(r, _COL["Wireless Order #"]), at(r, _COL["DSI #"]))
+        runs = A.tracking_runs(body, ["%s %s" % (A.carrier_of(x), x) for x in by_order[oid]]) if oid else []
+        if runs:
+            cell["textFormatRuns"] = runs
+        notes.append({"values": [cell]})
+    return [{"updateCells": {"start": {"sheetId": sheet_id, "rowIndex": 1, "columnIndex": c},
+                             "rows": data, "fields": "userEnteredValue,textFormatRuns"}}
+            for c, data in ((t, track), (n, notes)) if data]
 
 
 def fill_dead_dates(rows: List[List[str]], dead_lookup) -> int:
@@ -1030,6 +1064,10 @@ def push(lines: Sequence[dict], *, today: Optional[dt.date] = None,
             groups = s.get("columnGroups", [])
     _retry(lambda: sh.batch_update({"requests": _format_requests(ws.id, len(rows), n_rules, groups,
                                                                  devices=device_options(rows))}))
+    try:
+        _retry(lambda: sh.batch_update({"requests": link_requests(ws.id, rows)}))
+    except Exception as e:  # noqa: BLE001 -- the numbers are there, only not clickable
+        log("[nds] NDS Order Log tab: tracking links not written (%s: %s)" % (type(e).__name__, str(e)[:160]))
     # the live weekly activation tab's formulas follow the columns' letters
     try:
         from automations.nds_metrics import activation_week_tab

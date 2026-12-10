@@ -486,7 +486,8 @@ class ChurnBucketTests(unittest.TestCase):
 
     def test_last_column_and_fresh_rows(self):
         self.assertEqual(T.HEADERS[-3], "Churn Bucket")                 # Port Status last since 11/18; Delivered Message Sent between (11/27)
-        self.assertEqual(T.HEADERS[_COLX("Shipping Notes") + 1], "Churn Bucket")
+        self.assertEqual(T.HEADERS[_COLX("Shipping Notes") + 1], "Tracking Number")   # 12/10: right beside the notes
+        self.assertEqual(T.HEADERS[_COLX("Tracking Number") + 1], "Churn Bucket")
         r = T.line_row(line(line_status="Active"), "11/09/2026", active_of=lambda l: "11/3/2026")
         self.assertEqual(r[T._COL["Churn Bucket"]], "0-30 Day")
         self.assertEqual(len(r), len(T.HEADERS))
@@ -657,6 +658,69 @@ class NobodyUsesLetters(unittest.TestCase):
         for f in files:
             src = (root / f).read_text(encoding="utf-8")
             self.assertIsNone(bad.search(src), f)
+
+
+
+class TrackingNumberTests(unittest.TestCase):
+    """2026-12-10, Carlos: "next to the shipping notes lets add tracking
+    number with a hyperlink to where it should open"."""
+    FX, UPS = "111122223333", "1Z0000000000000001"
+
+    def _row(self, line_no, track, notes):
+        r = [""] * len(T.HEADERS)
+        for k, v in {"Wireless Order #": "99-1", "Line": line_no, "Customer": "Test One",
+                     "Tracking Number": track, "Shipping Notes": notes}.items():
+            r[T._COL[k]] = v
+        return r
+
+    def test_carried_as_text(self):
+        self.assertIn("Tracking Number", T.CARRIED)
+        self.assertIn("Tracking Number", T._TEXT_COLS)      # 12+ digits must never become a number
+
+    def test_links_go_back_on_after_a_rewrite(self):
+        rows = [self._row("1", self.FX, "12/10: Delivered Dec 9 · FedEx …3333 | Delivered Dec 8 · UPS …0001"),
+                self._row("2", "%s, %s" % (self.FX, self.UPS), ""),
+                self._row("3", "", "12/10: Ordered Dec 7, not shipped yet")]
+        track, notes = T.link_requests(7, rows)
+        self.assertEqual(track["updateCells"]["start"]["columnIndex"], T._COL["Tracking Number"])
+        self.assertEqual(notes["updateCells"]["start"]["columnIndex"], T._COL["Shipping Notes"])
+        uris = lambda req, i: [x["format"]["link"]["uri"] for x in
+                               req["updateCells"]["rows"][i]["values"][0].get("textFormatRuns", [])
+                               if x["format"].get("link")]
+        self.assertEqual(uris(track, 0), ["https://www.fedex.com/fedextrack/?trknbr=" + self.FX])
+        self.assertEqual(len(uris(track, 1)), 2)
+        self.assertIn("ups.com", uris(track, 1)[1])
+        self.assertEqual(track["updateCells"]["rows"][2]["values"][0], {})
+        # line 1's note names both packages: the UPS one is known from line 2
+        self.assertEqual(len(uris(notes, 0)), 2)
+        # the words themselves never change
+        self.assertEqual([v["values"][0].get("userEnteredValue", {}).get("stringValue", "")
+                          for v in notes["updateCells"]["rows"]],
+                         [r[T._COL["Shipping Notes"]] for r in rows])
+        for req in (track, notes):                          # Sheets refuses a run that starts at the end
+            for v in req["updateCells"]["rows"]:
+                c = v["values"][0]
+                for run in c.get("textFormatRuns", []):
+                    self.assertLess(run["startIndex"], len(c["userEnteredValue"]["stringValue"]))
+
+    def test_each_line_gets_its_own_package(self):
+        from automations.nds_metrics import att_order_status as A
+        page = "\n".join(["Shipped on:", "Wed, Dec 2, 2026", "Line 1: xxx.xxx.1111", "FedEx tracking: " + self.FX,
+                          "Shipped on:", "Thu, Dec 3, 2026", "Line 2: xxx.xxx.2222", "UPS tracking: " + self.UPS])
+        self.assertEqual(A.numbers_for_line(page, "555-555-1111"), [self.FX])
+        self.assertEqual(A.numbers_for_line(page, "555-555-2222"), [self.UPS])
+        self.assertEqual(A.numbers_for_line(page, "555-555-9999"), [self.FX, self.UPS])
+
+    def test_only_shipped_orders_without_a_number(self):
+        from automations.nds_metrics import att_order_status as A
+        hdr = ["Wireless Order #", "Zip", "Email", "Customer", "Order Date", "Ship Date", "Shipping Notes", "Tracking Number"]
+        rows = [["a", "75001", "x@example.com", "A", "12/01/2026", "12/02/2026", "", ""],
+                ["b", "75001", "x@example.com", "B", "12/05/2026", "", "12/10: Shipped · FedEx …3333", ""],
+                ["c", "75001", "x@example.com", "C", "12/06/2026", "", "12/10: Ordered Dec 6, not shipped yet", ""],
+                ["d", "75001", "x@example.com", "D", "12/06/2026", "12/07/2026", "", self.FX],
+                ["e", "", "", "E", "12/06/2026", "12/07/2026", "", ""]]
+        self.assertEqual([o["order"] for o in A.missing_numbers(hdr, rows)], ["b", "a"])
+        self.assertEqual(A.missing_numbers(hdr[:-1], rows), [])     # the tab before its first rewrite
 
 
 if __name__ == "__main__":
