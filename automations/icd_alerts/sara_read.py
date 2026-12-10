@@ -1052,8 +1052,44 @@ def read_day(day: Optional[dt.date] = None, *, headless: bool = True,
             # the grid actually held. Keep what it held, so the fault can.
             empty_evidence = ""
             if not records:
-                empty_evidence = _empty_read_evidence(page, day, _raw)
-                log("credit-check grid came back EMPTY -- " + empty_evidence[:300].replace("\n", " | "))
+                ev = _empty_read_evidence(page, day, _raw)
+                # ASK saraplus WHETHER THIS SHAPE IS WORTH AN ALARM, instead
+                # of alarming on every empty parse. att_shape_problem already
+                # draws the line, and its own comment draws it for exactly
+                # this case: the grid is a hierarchy (Company > Location >
+                # Lead Rep > Campaign > Agent > History), a fault is those
+                # OUTER levels rendered with the agent level missing, and
+                # "History rows with no hierarchy above them are not a layout
+                # at all; they are a read that caught the page mid-render or a
+                # view we do not recognise, and neither is worth an alarm that
+                # will land every quiet morning."
+                #
+                # That line was never wired to THIS alarm, so a History-only
+                # grid raised sweep-empty anyway: 43 offices carried the fault
+                # most days through late November and early December 2026
+                # (Steve 43, Colten 42, Jacob 42 ... Raf 1 a day), all saying
+                # the read "came back with 0 reps while the office is selling"
+                # while the grid plainly held that office's per-DAY history
+                # totals. An alarm that fires fleet-wide every day is one
+                # nobody reads.
+                #
+                # Still alarmed, both of them: a grid whose outer levels ARE
+                # drawn without agent rows (Steve McElwee 2026-10-21, the case
+                # this fault was built for -- att_shape_problem returns the
+                # reason and it goes in the evidence), and a grid that came
+                # back with NOTHING, which is a page that never loaded.
+                shape = ""
+                try:
+                    shape = S.att_shape_problem(_raw or [])
+                except Exception:  # noqa: BLE001 — evidence must never raise
+                    shape = ""
+                if _raw and not shape:
+                    log("credit-check grid parsed to 0 reps, and the grid holds "
+                        "no rep hierarchy to read them from -- not a fault: " +
+                        ev[:300].replace("\n", " | "))
+                else:
+                    empty_evidence = (ev + "\n\nshape: " + shape) if shape else ev
+                    log("credit-check grid came back EMPTY -- " + empty_evidence[:300].replace("\n", " | "))
 
             # THE CREDIT CHECKS ARE IN HAND: hand them over NOW, before the
             # three sales grids (the slow half -- relay.send_records_early
