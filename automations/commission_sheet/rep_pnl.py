@@ -150,6 +150,24 @@ def trainer_info(dd_sunday):
     return out
 
 
+def carried_revenue(rh):
+    """{rep: $} — sales carried from last week's held new starts (Edited tab
+    note "Carried from WE ..."), minus split lines like Revenue Brought In."""
+    from automations.commission_sheet import pct_payout as P
+    v = rh.worksheet(P.TAB_EDITED).get_values(value_render_option="UNFORMATTED_VALUE")
+    if not v:
+        return {}
+    h = [str(x).strip() for x in v[0]]
+    cn, cv = h.index(P.NOTE_COL), h.index("Total $ to ICD")
+    out = {}
+    for r in v[1:]:
+        r = list(r) + [""] * len(h)
+        note = str(r[cn])
+        if "Carried from" in note and "Split sale" not in note:   # as Revenue Brought In
+            out[str(r[0]).strip()] = out.get(str(r[0]).strip(), 0.0) + _num(r[cv])
+    return {k: round(x, 2) for k, x in out.items() if round(x, 2)}
+
+
 def fill(rh_sheet_id, write=False, log=_log, _again=True):
     from automations.commission_sheet import pct_payout as P
     from automations.recruiting_report.fill import open_by_key
@@ -164,11 +182,18 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
     # PNL), NPA and Clawback (Maud 2026-11-24)
     c_rev, c_rule, c_fin = (P._hcol(pay[0], h) for h in
                             ("Revenue Brought In", "Level / Note", "Final Pay"))
+    # Held new starts' sales count as Brought In the week they were sold, not
+    # again the week they're paid (Maud 2026-12-10): carried lines come off.
+    carried = carried_revenue(rh)
     reps = []
     for r in pay[1:]:
         r = list(r) + [""] * 25
         if r[0] and r[0] != "TOTAL" and str(r[c_rule]) != P.NOTE_EXTRA:
-            reps.append((str(r[0]).strip(), _num(r[c_rev]), _num(r[c_fin]), str(r[c_rule])))
+            nm = str(r[0]).strip()
+            reps.append((nm, _num(r[c_rev]) - carried.get(nm, 0.0), _num(r[c_fin]), str(r[c_rule])))
+    if carried:
+        log("   rep PNL: held last week, already Brought In then: "
+            + ", ".join(f"{k} ${v:,.2f}" for k, v in sorted(carried.items())))
 
     sh = open_by_key(ALL_IN_ONE_RAF)
     tabs = load(sh)
@@ -283,9 +308,11 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
     tot = next((_num(r[c_rev]) for r in pay[1:] if r and r[0] == "TOTAL"), 0)
     placed = sum(b for nm, b, _g, _r in reps
                  if not any(nm.startswith(u.split(" (")[0]) for u in unplaced))
+    held = round(sum(carried.values()), 2)
     log(f"   rep PNL check: on rep tabs ${placed:,.2f} + Extra on DD ${extra_dd:,.2f}"
-        f" = ${placed + extra_dd:,.2f} vs payout TOTAL ${tot:,.2f}"
-        + ("  ✓" if abs(placed + extra_dd - tot) < 0.01 else "  !! does not match"))
+        + (f" + held last week ${held:,.2f}" if held else "")
+        + f" = ${placed + extra_dd + held:,.2f} vs payout TOTAL ${tot:,.2f}"
+        + ("  ✓" if abs(placed + extra_dd + held - tot) < 0.01 else "  !! does not match"))
 
     n = sum(len(w) for w in writes.values())
     log(f"   rep PNL ({label}): {n} cell range(s) to write"

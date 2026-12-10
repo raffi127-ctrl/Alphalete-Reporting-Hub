@@ -183,7 +183,8 @@ SPECIAL_PCT = {
 SET_PCT = {"Lance Brogdon": 0.35, "Thomas Crenshaw": 0.35}
 #: Final Pay never below this — Extra Bonus tops it up every week
 #: (Maud 2026-12-09: MJ bonus to $1,000 whenever he's under it).
-MIN_PAY = {"Amjad Malhas": 1000.0}
+MIN_PAY = {"Amjad Malhas": 1000.0,
+           "Jay Turnage": 600.0}          # Maud 2026-12-10: bonus to $600 every week
 #: Spectrum lines sold under Raf's own code belong to the rep named on the
 #: sales board's "Spectrum Sales" form (matched by account number, else
 #: customer name) — Maud 2026-12-09, every week; unmatched ones are flagged.
@@ -245,7 +246,9 @@ GAS_RULE = re.compile(r"\$?\s*([\d,]+(?:\.\d+)?)(?:.*?(\d+)\s*\+?\s*apps?)?", re
 PENDING_BANNER = "Pending / Disconnect / Cancel"
 #: label of the row under a rep tab's sales that sums Total $ to ICD
 LINES_TOTAL = "Total"
-PENDING_COLS = ["Order Date", "Customer Name", "Package", "Product Type",
+#: Customer Phone (Maud 2026-12-10): AT&T Order Log only — the Spectrum log in
+#: Tableau has no phone field, so Spectrum lines leave it blank.
+PENDING_COLS = ["Order Date", "Customer Name", "Customer Phone", "Package", "Product Type",
                 "Status", "Install Date", "Activation Date"]
 BOARD_COUNT = 2                      # "the last 2 boards"
 NEW_START_LAG_DAYS = 0               # New Starts box on the DD week's own board (Maud 11/24: was -14)
@@ -307,12 +310,26 @@ SUNDAY_HEADER = "Sunday Owner's Pay"   # Maud 2026-12-08 (was "Sunday Internet R
 #: payout headers renamed since — old sheets are read by either name
 #: ("Level / Note" was "Level / Rule" before 12/3)
 PAYOUT_OLD_HEADERS = {"Level / Note": "Level / Rule", SUNDAY_HEADER: "Sunday Internet Revenue"}
+#: Maud 2026-12-10: Final Pay right after Revenue Brought In (Profit/Loss next
+#: to them), Total Payout after Lost Leadership Pay; everything from Total
+#: Payout on is one collapsible group.
 PAYOUT_HEADERS = ["Rep Name", SOURCE_HEADER, "Team", "Commission %", "Revenue Brought In",
-                  "Total Payout", PROFIT,
-                  APPS_HEADER, "Level / Note", "Lost Leadership Pay", SUNDAY_HEADER,
-                  "Commission", "Guarantee", "Base Pay", "Gas Bonus",
+                  "Final Pay", PROFIT,
+                  APPS_HEADER, "Level / Note", "Lost Leadership Pay", "Total Payout",
+                  SUNDAY_HEADER, "Commission", "Guarantee", "Base Pay", "Gas Bonus",
                   "Customer Bonus", "Training Bonus", PCT_BONUS, "Extra Bonus",
-                  "Final Pay", "Bonus", "NPA", "Clawback"]
+                  "Bonus", "NPA", "Clawback"]
+#: Bonus / NPA / Clawback are NOT in Final Pay: their own color (Maud 2026-12-10)
+NOT_IN_FINAL = ("Bonus", "NPA", "Clawback")
+NOT_IN_FINAL_FILL = PatternFill("solid", fgColor="DDEBF7")       # light blue
+NOT_IN_FINAL_HEAD = PatternFill("solid", fgColor="5B7FA6")       # blue-grey header
+#: column widths by header
+PAYOUT_WIDTHS = {"Rep Name": 28, SOURCE_HEADER: 16, "Team": 18, "Commission %": 14,
+                 "Revenue Brought In": 20, "Final Pay": 14, PROFIT: 14, APPS_HEADER: 10,
+                 "Level / Note": 40, "Lost Leadership Pay": 22, "Total Payout": 14,
+                 SUNDAY_HEADER: 22, "Commission": 14, "Guarantee": 14, "Base Pay": 14,
+                 "Gas Bonus": 14, "Customer Bonus": 16, "Training Bonus": 16, PCT_BONUS: 10,
+                 "Extra Bonus": 14, "Bonus": 14, "NPA": 12, "Clawback": 12}
 #: AT&T / Spectrum (B): where the rep's DD lines came from — Tableau = AT&T,
 #: Credico = Spectrum, both = "AT&T + Spectrum" (Maud 2026-12-03).
 #: Team (C) from the sales board, right after it (Maud 2026-11-24).
@@ -916,6 +933,7 @@ def read_pending(csv_path=None, log=print):
         line = {c: ("" if str(rec.get(c)) in ("nan", "NaT", "None") else rec.get(c))
                 for c in PENDING_COLS}
         line["Package"] = re.sub(r"\s*-\s*nan$", "", str(line["Package"] or ""))
+        line["Customer Phone"] = _phone(line["Customer Phone"])
         out[_name_key(rep_)].append(line)
     for k in out:
         # still in flight first, then Disconnected, then Cancelled
@@ -923,6 +941,14 @@ def read_pending(csv_path=None, log=print):
                                    OL._status_sort_key(r["Status"]),
                                    _date(r["Order Date"]) or dt.date.min))
     return dict(out), (f"through {last.month}/{last.day}" if last else "")
+
+
+def _phone(v):
+    """2145551234 / 2145551234.0 / (214) 555-1234 -> (214) 555-1234."""
+    d = re.sub(r"\D", "", re.sub(r"\.0$", "", str(v or "").strip()))
+    if len(d) == 11 and d.startswith("1"):
+        d = d[1:]
+    return f"({d[:3]}) {d[3:6]}-{d[6:]}" if len(d) == 10 else str(v or "").strip()
 
 
 #: Spectrum Order Log status -> P / D / C; Installed = paid, not listed.
@@ -961,6 +987,7 @@ def read_spectrum_pending(board, recs=None, log=print):
             seen[rep_] = match_person(rep_, known)[0] or rep_
         out[_name_key(seen[rep_])].append({
             "Order Date": rec.get("Sale Date") or "", "Customer Name": rec.get("Customer Name") or "",
+            "Customer Phone": "",
             "Package": "Spectrum " + str(rec.get("Package") or "").strip(),
             "Product Type": rec.get("Product Type") or "", "Status": st,
             "Install Date": "", "Activation Date": ""})
@@ -1230,11 +1257,12 @@ def style_workbook(wb):
             row_fill = HELD_FILL
         elif e == NOTE_EXTRA:
             row_fill = EXTRA_FILL
+        elif (pcols >= PC["Guarantee"] and wr.cell(1, PC["Guarantee"]).value == "Guarantee"
+              and wr.cell(r, PC["Guarantee"]).value not in (None, "", 0)
+              and not e.startswith("LinkedIn")):
+            row_fill = GUARANTEE_FILL           # has a guarantee (even with no %, Troy 12/10)
         elif wr.cell(r, PC["Commission %"]).value in (None, ""):
             row_fill = MISSING_FILL             # no % yet — make it obvious
-        elif (pcols >= PC["Guarantee"] and wr.cell(r, PC["Guarantee"]).value not in (None, "", 0)
-              and not e.startswith("LinkedIn")):
-            row_fill = GUARANTEE_FILL           # has a guarantee
         if row_fill:
             for c in range(1, pcols + 1):
                 wr.cell(r, c).fill = row_fill
@@ -1245,11 +1273,18 @@ def style_workbook(wb):
             for c in INPUT_COLS:                  # typed in: light yellow
                 if c <= pcols:
                     wr.cell(r, c).fill = INPUT_FILL
-        if pcols >= FINAL_COL:                    # Final Pay stands out
-            fc = wr.cell(r, FINAL_COL)
+        if pcols >= FINAL_COL and wr.cell(1, FINAL_COL).value == "Final Pay":
+            fc = wr.cell(r, FINAL_COL)            # Final Pay stands out
             fc.font = Font(bold=True)
             if not row_fill:
                 fc.fill = FINAL_FILL
+        if not row_fill or is_total:              # not in Final Pay: own color
+            for hd in NOT_IN_FINAL:
+                if pcols >= PC[hd] and wr.cell(1, PC[hd]).value == hd:
+                    wr.cell(r, PC[hd]).fill = NOT_IN_FINAL_FILL
+    for hd in NOT_IN_FINAL:
+        if pcols >= PC[hd] and wr.cell(1, PC[hd]).value == hd:
+            wr.cell(1, PC[hd]).fill = NOT_IN_FINAL_HEAD
     _box(wr, 1, last, 1, pcols)
     if pcols >= PC[PROFIT] and wr.cell(1, PC[PROFIT]).value == PROFIT:
         rng = f"{PL[PROFIT]}2:{PL[PROFIT]}{last}"         # before the pink row rule
@@ -2011,7 +2046,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             c.border, c.alignment = BORDER, CENTER
     wr.auto_filter.ref = f"A1:{get_column_letter(AUTO_COL)}{n}"   # auto too: a sort must move it
     wr.freeze_panes = "B2"            # rep names (and the header) stay in view
-    widths(wr, [28, 16, 18, 14, 20, 14, 14, 10, 40, 22, 22, 14, 14, 14, 14, 16, 16, 10, 14, 14, 14, 12, 12])
+    widths(wr, [PAYOUT_WIDTHS[h] for h in PAYOUT_HEADERS])
 
     # --- Extra: NPA / Clawback / Extra Bonus, typed in by hand ---------------
     from openpyxl.worksheet.datavalidation import DataValidation
@@ -2193,6 +2228,7 @@ def copy_manual_entries(old_id, new_id):
     import json
     data = []
     c_pct, c_rule, c_lost = PC["Commission %"] - 1, PC["Level / Note"] - 1, PC["Lost Leadership Pay"] - 1
+    zeroed = []
     for oi, r in enumerate(po[1:], 2):
         if not r or r[0] not in row_of or r[0] == "TOTAL":
             continue
@@ -2228,6 +2264,8 @@ def copy_manual_entries(old_id, new_id):
         if b_typed and not blocked:
             data.append({"range": f"{PL['Commission %']}{i}", "values": [[b]]})
             report.append(f"{r[0]}: typed % {b}")
+            if b in (None, ""):                   # "zero (orange)" — Maud 2026-12-10
+                zeroed.append((r[0], i))
         for label in ("Training Bonus", PCT_BONUS, "Extra Bonus"):
             col = PL[label]
             v = cells.get(label)
@@ -2235,6 +2273,19 @@ def copy_manual_entries(old_id, new_id):
                 data.append({"range": f"{col}{i}", "values": [[v]]})
     if data:
         pn_ws.batch_update(data, value_input_option="USER_ENTERED")
+    if zeroed:                                    # orange row, no rep tab, like last time
+        c = MISSING_FILL.fgColor.rgb[-6:]
+        rgb = {k: int(c[j:j + 2], 16) / 255 for k, j in (("red", 0), ("green", 2), ("blue", 4))}
+        reqs = [{"repeatCell": {"range": {"sheetId": pn_ws.id, "startRowIndex": i - 1,
+                                          "endRowIndex": i, "startColumnIndex": 0,
+                                          "endColumnIndex": len(PAYOUT_HEADERS)},
+                                "cell": {"userEnteredFormat": {"backgroundColor": rgb}},
+                                "fields": "userEnteredFormat.backgroundColor"}}
+                for _n, i in zeroed]
+        tabs = {w.title: w for w in new.worksheets()}
+        reqs += [{"deleteSheet": {"sheetId": tabs[n].id}} for n, _i in zeroed if n in tabs]
+        new.batch_update({"requests": reqs})
+        report.append("zero (orange), no tab: " + ", ".join(n for n, _i in zeroed))
     ex_old = next((w for w in old.worksheets() if w.title in (TAB_EXTRA, "Extra")), None)
     rows = []
     for r in (ex_old.get_values("A2:D400") if ex_old else []):
@@ -2455,7 +2506,10 @@ def fit_rows(sheet_id):
 #: Collapsible column groups on the payout tab (Maud 2026-11-24): the pay
 #: breakdown (Sunday Internet .. Training Bonus) and Bonus / NPA / Clawback.
 #: 0-based, end exclusive.
-PAYOUT_GROUPS = ((PC[SUNDAY_HEADER] - 1, PC["Training Bonus"]),
+#: Maud 2026-12-10: everything right of Lost Leadership Pay is one outer group
+#: (added first), the two old groups nest inside it.
+PAYOUT_GROUPS = ((PC["Total Payout"] - 1, PC["Clawback"]),
+                 (PC[SUNDAY_HEADER] - 1, PC["Training Bonus"]),
                  (PC["Bonus"] - 1, PC["Clawback"]))
 
 
