@@ -66,12 +66,19 @@ OFFICES: Dict[str, Office] = {
     "hasan": Office(key="hasan", owner="Hasan Salame", appstream_id="24279",
                     owner_slack="U09DS6TJETF",
                     sheet="1r1fVjWy1PI7CjRFKXSErI_hh9-fX_rekF0XswgYLhdo"),
-    # NOT here yet (2026-12-10), no Lucy ECO either:
-    #  - Algemar Kennel: tab exists (1qzYa9pj...), but no AppStream office
-    #    of his own ("Raf's funnel for now"); 2nd rounds start 12/15.
-    #  - Salik Mallick: tab exists (All In One - Hammad/Salik), no AppStream
-    #    office on file.
-    #  - Nii Tagoe: no All In One workbook at all.
+    # Algemar Kennel (Fiber). Own AppStream 24362 (Eve 2026-12-10); 2nd
+    # rounds start 12/15, tab unused until then -> sleeps. Admin unknown.
+    "algemar": Office(key="algemar", owner="Algemar Kennel",
+                      appstream_id="24362", owner_slack="U09MXMU76MB",
+                      sheet="1qzYa9pj_QvDQvVQwZQx3o8xN8dMZrZFgRqMZlj5uDro"),
+    # Salik Mallick (Elite Prime, Houston). AppStream 21328 (Eve
+    # 2026-12-10). Sheet "All In One - Hammad/Salik" (LEAD REP column).
+    # Tab unused as of 2026-12-10 -> sleeps. Admin unknown.
+    "salik": Office(key="salik", owner="Salik Mallick", appstream_id="21328",
+                    owner_slack="U048NEC1S3Y",
+                    sheet="1-VoNbIdE36Q3SuPFA3nmI9kGVutLpHRA8a46mhJAamI"),
+    # NOT here yet: Nii Tagoe (no Lucy ECO) -- no All In One workbook, so no
+    # Daily Update tab (2026-12-10).
 }
 
 
