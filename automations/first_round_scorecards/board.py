@@ -12,8 +12,11 @@ Already-read docs are cached by modifiedTime, so a re-run only exports the new
 ones. One tab per week ("WE 10.4", the Sunday it ends), newest first; a re-run rewrites
 only that week's tab and puts it back in date order. In front of them, a
 "Week over Week" tab (Rafael, 2026-10-19: "like the focus report, to see WoW if
-they're getting better scores or worse"): one row per interviewer, her Week
-Avg from each weekly tab side by side, and the change from her week before.
+they're getting better scores or worse"): since Megan 2026-12-09 one row per
+RECRUITER on the ARS Interview Tracker's list, her average each of the last 8
+weeks, the change vs her week before and since her first week shown. Every
+audit is credited again through the tracker (calls filed before 12/9 sit under
+the name heard on the call or the Zoom's name).
 
     python -m automations.first_round_scorecards.board                 # this week, print only
     python -m automations.first_round_scorecards.board --write         # ... and write the Sheet tab
@@ -30,6 +33,8 @@ import datetime as dt
 import json
 import re
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -50,6 +55,8 @@ _OFFICE = re.compile(r"Office:\s*(.+?)\s*·")
 _ITEM = re.compile(r"^\d+\.\s*(.+?)\s+—\s+(YES|NO)\b", re.M)
 _TIME = re.compile(r"(\d{1,2}:\d{2} [AP]M)")
 PARSE_VERSION = 2               # bump when parse_doc reads more: the cache re-reads every doc
+# "Interviewer: Ana (ARS 18) · Office: JC Pascual · Applicants: Mike (Michael X), Sam"
+_APPLICANTS = re.compile(r"Interviewer:.*?·\s*Applicants:\s*(.*)")
 # a thread with no name said in the intro lands under its Zoom ("ZOOM 13",
 # "Drew's Zoom") or "Main Funnel": still on the board, so nothing is lost, but
 # at the bottom -- it's a Zoom, not a person to coach
@@ -85,11 +92,16 @@ def _cache() -> Dict:
 
 
 def parse_doc(text: str) -> Dict:
-    """{score, office, flags, missed, coaching} from an audit doc's text
-    (score None = not found). flags = red flags that happened, missed =
-    must-dos not done, both as the short labels of the Slack post."""
+    """{score, office, flags, missed, coaching, applicants} from an audit
+    doc's text (score None = not found). flags = red flags that happened,
+    missed = must-dos not done, both as the short labels of the Slack post.
+    applicants = the names on the call (the Week over Week tab looks them up
+    in the ARS Interview Tracker to find who really interviewed)."""
     s = _SCORE.search(text)
     o = _OFFICE.search(text)
+    a = _APPLICANTS.search(text)
+    applicants = [x.strip() for x in re.split(r",(?![^(]*\))", a.group(1).strip())
+                  if x.strip() and x.strip() != "—"] if a else []
     kinds = {q: (key, kind) for key, q, kind in grade.ITEMS}
     flags, missed = [], []
     for q, yes in _ITEM.findall(text):
@@ -108,7 +120,7 @@ def parse_doc(text: str) -> Dict:
             break
     return {"score": int(s.group(1)) if s else None,
             "office": o.group(1).strip() if o else "",
-            "flags": flags, "missed": missed, "coaching": coaching}
+            "flags": flags, "missed": missed, "coaching": coaching, "applicants": applicants}
 
 
 def scores(week_of: dt.date, svc=None) -> List[Dict]:
@@ -483,90 +495,184 @@ def write_same(new: List[List], svc=None, sheet_id: str = BOARD_SHEET_ID) -> Non
 
 # ---- "Week over Week" -----------------------------------------------------
 # Rafael 2026-10-19: see week over week whether each interviewer is getting
-# better or worse, like the Focus Report. Built from the weekly tabs' own
-# "Week Avg" / "Interviews" columns (found by header, not position), so it
-# shows exactly what each week's tab shows and needs no extra Drive reads.
+# better or worse, like the Focus Report. Megan 2026-12-09: ONE ROW PER
+# RECRUITER ("it looks like it's per ICD office. I want to see it per
+# recruiter"), to see who's improving and who's not.
+#
+# Built from the audit docs, not the weekly tabs: those have a row per name
+# Lucy HEARD (Zoom accounts, misheard names), and calls filed before 12/9 sit
+# under that name. Each doc is credited the way run.py files a call today
+# (names.py): the applicants on the call looked up in the ARS Interview
+# Tracker -> the "1st Round Interviewer" typed there; else the thread's own
+# name when it is someone on the tracker's Interviewers list; else the heard
+# name matched to that list. Only people on that list get a row; the rest is
+# ONE grey "not matched" line. Docs are read once (the board cache, by
+# modifiedTime), so a nightly run only exports the new ones.
 WOW_TAB = "Week over Week"
-WOW_WEEKS = 8                # most recent weekly tabs shown, oldest left
-WOW_REGULAR = 3              # fewer interviews than this in those weeks: listed below the regulars
+WOW_WEEKS = 8                # weeks shown, oldest left; the newest is the current week
+WOW_ACTIVE = 2               # no interviews in the newest 2 weeks: listed under the others
+NOT_MATCHED = "Not matched to a recruiter"
+# thread names that are an account, not a name heard on the call
+_ZOOMISH = re.compile(r"zoom|funnel|^ars \d|^unknown$", re.I)
+GREY, GREY_TXT = (0.88, 0.88, 0.88), (0.40, 0.40, 0.40)
+WOW_NOTE = ("⚠️ Weeks aren't fully comparable: items were added to the scorecard over time, and "
+            "since 12/9 the wrap-up must-do needs the NEW ending (tomorrow · morning or afternoon "
+            "· meet the manager), which most interviewers miss so far. Compare each recruiter "
+            "with the TEAM row of the same week.")
+_PAR = 30                    # folders per Drive query ("'a' in parents or 'b' in parents ...")
+_LOCAL = threading.local()
 
 
-def read_weeks(svc=None, sheet_id: str = BOARD_SHEET_ID,
-               near: Optional[dt.date] = None) -> Dict[dt.date, Dict[str, Dict]]:
-    """{week Monday: {interviewer: {office, avg, n}}} from every 'WE m.d' tab;
-    the TEAM line is kept under "TEAM"."""
-    svc = svc or _sheets()
-    near = near or dt.date.today()
-    meta = svc.spreadsheets().get(spreadsheetId=sheet_id, fields="sheets.properties").execute()
-    weeks = {t: tab_week(t, near) for t in (s["properties"]["title"] for s in meta["sheets"])}
-    weeks = {t: w for t, w in weeks.items() if w}
-    if not weeks:
-        return {}
-    got = svc.spreadsheets().values().batchGet(
-        spreadsheetId=sheet_id, ranges=[f"'{t}'!A3:Z" for t in weeks]).execute()
-    out: Dict[dt.date, Dict[str, Dict]] = {}
-    for (title, week), vr in zip(weeks.items(), got.get("valueRanges", [])):
-        grid = vr.get("values", [])
-        if not grid:
-            continue
-        head = [h.strip() for h in grid[0]]
+def _list(svc, q: str, fields: str) -> List[Dict]:
+    out, tok = [], None
+    while True:
+        r = svc.files().list(q=q, fields=f"nextPageToken,files({fields})", pageSize=1000,
+                             pageToken=tok).execute()
+        out += r.get("files", [])
+        tok = r.get("nextPageToken")
+        if not tok:
+            return out
+
+
+def _export_text(fid: str) -> Optional[str]:
+    """One doc's text (one Drive client per thread; a busy Google is retried)."""
+    for k in range(4):
         try:
-            c_name, c_avg, c_n = (head.index("Interviewer"), head.index("Week Avg"),
-                                  head.index("Interviews"))
-        except ValueError:
-            print(f"  {title}: no Interviewer / Week Avg / Interviews header - left out")
+            if getattr(_LOCAL, "svc", None) is None:
+                _LOCAL.svc = drive_auth.service()
+            got = _LOCAL.svc.files().export(fileId=fid, mimeType="text/plain").execute()
+            return got.decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001
+            if k == 3:
+                return None
+            time.sleep(3 * (k + 1))
+    return None
+
+
+def _fresh(hit: Optional[Dict], modified: str) -> bool:
+    # "applicants" came after PARSE_VERSION 2: an older entry is read again
+    # here only, so the weekly board doesn't re-export its whole week for it
+    return bool(hit and hit.get("modified") == modified and hit.get("v") == PARSE_VERSION
+                and "applicants" in hit)
+
+
+def wow_docs(weeks: List[dt.date], svc=None, workers: int = 6) -> List[Dict]:
+    """[{interviewer, date, doc, score, office, applicants}] for every audit doc
+    Mon-Fri of these weeks (interviewer = the thread it was filed under)."""
+    from concurrent.futures import ThreadPoolExecutor
+    svc = svc or drive_auth.service()
+    days = sorted((w + dt.timedelta(days=i)).isoformat() for w in weeks for i in range(len(DAYS)))
+    people = {p["id"]: p["name"] for p in _kids(svc, drive_auth.AUDIT_FOLDER_ID, True)}
+    named = " or ".join(f"name = '{d}'" for d in days)
+    folders: Dict[str, tuple] = {}                       # day folder id -> (day, interviewer)
+    ids = list(people)
+    for i in range(0, len(ids), _PAR):
+        par = " or ".join(f"'{p}' in parents" for p in ids[i:i + _PAR])
+        for f in _list(svc, f"mimeType = '{FOLDER_MIME}' and trashed = false and ({par}) "
+                            f"and ({named})", "id,name,parents"):
+            who = next((p for p in f.get("parents", []) if p in people), None)
+            if who:
+                folders[f["id"]] = (f["name"], people[who])
+    docs = []
+    ids = list(folders)
+    for i in range(0, len(ids), _PAR):
+        par = " or ".join(f"'{p}' in parents" for p in ids[i:i + _PAR])
+        for d in _list(svc, f"mimeType != '{FOLDER_MIME}' and trashed = false and ({par})",
+                       "id,modifiedTime,parents"):
+            at = next((p for p in d.get("parents", []) if p in folders), None)
+            if at:
+                docs.append((d, *folders[at]))
+    cache = _cache()
+    stale = [d for d, _, _ in docs if not _fresh(cache.get(d["id"]), d["modifiedTime"])]
+    if stale:
+        print(f"  Week over Week: reading {len(stale)} audit doc(s) not read before")
+        missed = 0
+        with ThreadPoolExecutor(workers) as ex:
+            for i in range(0, len(stale), 300):          # saved every 300: a crash keeps the rest
+                part = stale[i:i + 300]
+                for d, text in zip(part, ex.map(_export_text, [d["id"] for d in part])):
+                    if text is None:
+                        missed += 1
+                        continue
+                    cache[d["id"]] = {"modified": d["modifiedTime"], "v": PARSE_VERSION,
+                                      **parse_doc(text)}
+                CACHE.parent.mkdir(parents=True, exist_ok=True)
+                CACHE.write_text(json.dumps(cache, indent=1), encoding="utf-8")
+        if missed:
+            print(f"  Week over Week: {missed} doc(s) not read (Google busy) - left out, "
+                  "read again next run")
+    out = []
+    for d, day, person in docs:
+        hit = cache.get(d["id"])
+        if not _fresh(hit, d["modifiedTime"]) or hit.get("score") is None:
             continue
-        c_off = head.index("Office") if "Office" in head else None
-        people: Dict[str, Dict] = {}
-        for row in grid[1:]:
-            row = row + [""] * (len(head) - len(row))
-            name = str(row[c_name]).strip()
-            try:
-                avg, n = int(float(row[c_avg])), int(float(row[c_n] or 0))
-            except (TypeError, ValueError):
-                continue
-            if name:
-                people[name] = {"office": str(row[c_off]).strip() if c_off is not None else "",
-                                "avg": avg, "n": n}
-        out[week] = people
+        out.append({"interviewer": person, "date": day, "doc": d["id"], "score": hit["score"],
+                    "office": hit.get("office") or "", "applicants": hit.get("applicants") or []})
     return out
 
 
-def wow_lines(weeks: Dict[dt.date, Dict[str, Dict]], m: Optional[Dict[str, str]] = None,
-              last: int = WOW_WEEKS):
-    """(shown week Mondays oldest first, lines, team avgs). A line is
-    {name, office, avgs: [avg|None per week], n, change}: change = her latest
-    week with a score minus the week with a score before it (None with only
-    one). Names a "Same person?" YES folded are joined (weighted by
-    interviews). Best latest score first; names heard only once or twice
-    (mostly a misheard name) under the regulars, the unnamed Zooms last."""
+def credit(rows: List[Dict], tracker, m: Optional[Dict[str, str]] = None) -> List[Dict]:
+    """Each row + "recruiter": who on the ARS Interview Tracker's Interviewers
+    list ran it (as the board shows her name), or None = not matched.
+      1. the tracker's interviewer for the applicants on the call (that day)
+      2. else the thread's name, when it already is someone on the list
+      3. else the heard name matched to the list (a "Same person?" YES first)
+    A Zoom-account thread has no heard name: only 1. can place it."""
+    from automations.first_round_scorecards.names import fold
     m = m or {}
-    shown = sorted(weeks)[-last:]
-    by: Dict[str, Dict] = {}
-    for i, w in enumerate(shown):
-        for raw, p in weeks[w].items():
-            if raw == "TEAM":
-                continue
-            name = m.get(raw, raw)
-            b = by.setdefault(name, {"name": name, "office": "", "sum": [0] * len(shown),
-                                     "cnt": [0] * len(shown), "n": 0})
-            k = max(p["n"], 1)
-            b["sum"][i] += p["avg"] * k
-            b["cnt"][i] += k
-            b["n"] += p["n"]
-            if p["office"]:
-                b["office"] = p["office"]            # oldest first: the latest office wins
+    listed = {fold(tracker.display(n)): tracker.display(n) for n in tracker.roster}
+
+    def on_list(name: Optional[str]) -> Optional[str]:
+        return listed.get(fold(tracker.display(name))) if name else None
+
+    out = []
+    for r in rows:
+        thread = r["interviewer"]
+        who = on_list(tracker.vote(r["date"], r.get("office") or "", r.get("applicants") or []))
+        if not who:
+            who = listed.get(fold(thread))
+        if not who and not _ZOOMISH.search(thread):
+            who = on_list(tracker.heard(r["date"], r.get("office") or "", m.get(thread, thread)))
+        out.append({**r, "recruiter": who})
+    return out
+
+
+def wow_lines(rows: List[Dict], shown: List[dt.date]):
+    """(lines, other, team) for the weeks shown (Mondays, oldest first).
+    lines: one per recruiter, {name, avgs, n, change, since}: avgs = her
+    average score each week (None = no interviews), change = her latest week
+    with a score minus the one before it, since = her latest minus her first
+    week shown (both None with one week). Best latest week first; nobody with
+    no interviews in the newest WOW_ACTIVE weeks above someone who has.
+    other = {n}: interviews not matched to a recruiter. team = the average of
+    EVERY interview that week, matched or not."""
+    at = {w: i for i, w in enumerate(shown)}
+    per: Dict[str, List[List[int]]] = {}
+    team: List[List[int]] = [[] for _ in shown]
+    other = 0
+    for r in rows:
+        try:
+            i = at.get(monday(dt.date.fromisoformat(r["date"])))
+        except ValueError:
+            i = None
+        if i is None:
+            continue
+        team[i].append(r["score"])
+        if r.get("recruiter"):
+            per.setdefault(r["recruiter"], [[] for _ in shown])[i].append(r["score"])
+        else:
+            other += 1
     lines = []
-    for b in by.values():
-        avgs = [round(s / c) if c else None for s, c in zip(b["sum"], b["cnt"])]
+    for name, weeks in per.items():
+        avgs = [_avg(x) for x in weeks]
         had = [a for a in avgs if a is not None]
-        lines.append({"name": b["name"], "office": b["office"], "avgs": avgs, "n": b["n"],
+        lines.append({"name": name, "avgs": avgs, "n": sum(len(x) for x in weeks),
                       "change": had[-1] - had[-2] if len(had) >= 2 else None,
-                      "latest": had[-1] if had else 0})
-    lines.sort(key=lambda p: (bool(_NOT_A_PERSON.match(p["name"])), p["n"] < WOW_REGULAR,
-                              -p["latest"], p["name"]))
-    team = [weeks[w].get("TEAM", {}).get("avg") for w in shown]
-    return shown, lines, team
+                      "since": had[-1] - had[0] if len(had) >= 2 else None,
+                      "latest": had[-1],
+                      "active": any(a is not None for a in avgs[-WOW_ACTIVE:])})
+    lines.sort(key=lambda p: (not p["active"], -p["latest"], p["name"]))
+    return lines, {"n": other}, [_avg(x) for x in team]
 
 
 def _change(c: Optional[int]) -> str:
@@ -575,19 +681,25 @@ def _change(c: Optional[int]) -> str:
     return f"▲ +{c}" if c > 0 else (f"▼ {c}" if c < 0 else "= 0")
 
 
-def wow_values(shown: List[dt.date], lines: List[Dict], team: List) -> List[List]:
-    head = ["#", "Interviewer", "Office"] + [tab_name(w) for w in shown] + [
-        "Change vs her week before", "Interviews (all weeks shown)"]
-    out = [["1st Round Scorecards — Week over Week"],
-           ["Each interviewer's weekly average score (out of 100), oldest week left, newest "
+def wow_values(shown: List[dt.date], lines: List[Dict], other: Dict, team: List) -> List[List]:
+    head = ["Recruiter"] + [tab_name(w) for w in shown] + [
+        "Change vs her week before", "Change since her first week shown",
+        "Interviews (all weeks shown)"]
+    out = [["1st Round Scorecards — Week over Week, per recruiter"],
+           ["Each recruiter's average score per week (out of 100), oldest week left, newest "
             "right — the newest week is still filling in. Over 50 green · 50 blue · under 50 red. "
-            "▲ = better than her week before, ▼ = worse."],
+            "▲ = better, ▼ = worse. Every interview is credited to the recruiter the ARS Interview "
+            "Tracker has for its applicants. Best latest week first; nobody interviewing in the "
+            "last 2 weeks = lower down."],
            head]
-    for i, p in enumerate(lines, 1):
-        out.append([i, p["name"], p["office"]] + ["" if a is None else a for a in p["avgs"]]
-                   + [_change(p["change"]), p["n"]])
-    out.append(["", "TEAM", ""] + ["" if a is None else a for a in team]
-               + ["", sum(p["n"] for p in lines)])
+    for p in lines:
+        out.append([p["name"]] + ["" if a is None else a for a in p["avgs"]]
+                   + [_change(p["change"]), _change(p["since"]), p["n"]])
+    if other["n"]:
+        out.append([NOT_MATCHED] + [""] * len(shown) + ["", "", other["n"]])
+    out.append(["TEAM"] + ["" if a is None else a for a in team]
+               + ["", "", sum(p["n"] for p in lines) + other["n"]])
+    out.append([WOW_NOTE])
     return out
 
 
@@ -603,8 +715,10 @@ def write_wow(grid: List[List], sheet_id: str = BOARD_SHEET_ID, svc=None) -> str
                                          "gridProperties": {"frozenRowCount": 3}}}}]}).execute()
         gid = r["replies"][0]["addSheet"]["properties"]["sheetId"]
     ncol, nrow = len(grid[2]), len(grid)
-    nweeks = ncol - 5
-    change_col = 3 + nweeks
+    nweeks = ncol - 4
+    change_col = 1 + nweeks                  # her two change columns, then interviews
+    team_row = nrow - 2                      # TEAM, then the note under the table
+    n_people = sum(1 for line in grid[3:team_row] if line[0] != NOT_MATCHED)
     rgb = lambda c: dict(zip(("red", "green", "blue"), c))  # noqa: E731
 
     def cell(v, *, bold=False, bg=None, center=False, size=None, fg=None, italic=False,
@@ -631,40 +745,54 @@ def write_wow(grid: List[List], sheet_id: str = BOARD_SHEET_ID, svc=None) -> str
              + [cell("", bg=NAVY)] * (ncol - 1)},
             {"values": [cell(grid[1][0], italic=True, fg=(0.35, 0.35, 0.35), bg=PALE, wrap=True)]
              + [cell("", bg=PALE)] * (ncol - 1)},
-            {"values": [cell(h, bold=True, fg=WHITE, bg=BLUE, center=i not in (1, 2), wrap=True)
+            {"values": [cell(h, bold=True, fg=WHITE, bg=BLUE, center=i > 0, wrap=True)
                         for i, h in enumerate(grid[2])]}]
-    for j, line in enumerate(grid[3:]):
-        team = line[1] == "TEAM"
-        band = TEAM_BG if team else (BAND if j % 2 else WHITE)
+    for j, line in enumerate(grid[3:team_row + 1]):
+        team, grey = line[0] == "TEAM", line[0] == NOT_MATCHED
+        band = TEAM_BG if team else GREY if grey else (BAND if j % 2 else WHITE)
         vals = []
         for i, v in enumerate(line):
-            fg = None
-            if i == change_col and isinstance(v, str):
-                fg = up if v.startswith("▲") else (down if v.startswith("▼") else None)
-            vals.append(cell(v, bold=team or i in (1, change_col), center=i not in (1, 2), fg=fg,
-                             bg=(_color(v) if 3 <= i < change_col else None) or band))
+            fg = GREY_TXT if grey else None
+            if change_col <= i < change_col + 2 and isinstance(v, str):
+                fg = up if v.startswith("▲") else (down if v.startswith("▼") else fg)
+            vals.append(cell(v, bold=team or (not grey and i in (0, change_col, change_col + 1)),
+                             italic=grey, center=i > 0, fg=fg,
+                             bg=(None if grey else _color(v) if 1 <= i < change_col else None)
+                             or band))
         rows.append({"values": vals})
+    rows.append({"values": [cell(grid[-1][0], italic=True, fg=(0.30, 0.30, 0.30), bg=PALE,
+                                 wrap=True)] + [cell("", bg=PALE)] * (ncol - 1)})
     thin = {"style": "SOLID", "color": rgb((0.80, 0.80, 0.80))}
     edge = {"style": "SOLID_MEDIUM", "color": rgb(NAVY)}
-    widths = [40, 150, 240] + [80] * nweeks + [130, 110]
-    reqs = [{"unmergeCells": {"range": {"sheetId": gid}}},
+    widths = [170] + [80] * nweeks + [120, 130, 110]
+    reqs = [# FIRST: someone froze columns A-B on the tab (Nov 2026), and a merge across
+            # frozen and non-frozen columns rejects the whole batch -- the tab stopped
+            # updating after WE 10.25. The table fits a screen, so no frozen column.
+            {"updateSheetProperties": {"properties": {"sheetId": gid, "index": 0,
+                                                      "gridProperties": {"frozenRowCount": 3,
+                                                                         "frozenColumnCount": 0,
+                                                                         "hideGridlines": True}},
+                                       "fields": "index,gridProperties.frozenRowCount,"
+                                                 "gridProperties.frozenColumnCount,"
+                                                 "gridProperties.hideGridlines"}},
+            {"unmergeCells": {"range": {"sheetId": gid}}},
             {"updateCells": {"range": {"sheetId": gid}, "fields": "*"}},
             {"updateCells": {"start": {"sheetId": gid, "rowIndex": 0, "columnIndex": 0},
                              "rows": rows, "fields": "*"}},
             {"mergeCells": {"range": rng(0, 1), "mergeType": "MERGE_ALL"}},
             {"mergeCells": {"range": rng(1, 2), "mergeType": "MERGE_ALL"}},
-            {"updateBorders": {"range": rng(2, nrow), "top": edge, "bottom": edge, "left": edge,
-                               "right": edge, "innerHorizontal": thin, "innerVertical": thin}},
-            {"updateBorders": {"range": rng(nrow - 1, nrow), "top": edge}},
-            {"updateSheetProperties": {"properties": {"sheetId": gid, "index": 0,
-                                                      "gridProperties": {"frozenRowCount": 3,
-                                                                         "hideGridlines": True}},
-                                       "fields": "index,gridProperties.frozenRowCount,"
-                                                 "gridProperties.hideGridlines"}},
+            {"mergeCells": {"range": rng(nrow - 1, nrow), "mergeType": "MERGE_ALL"}},
+            {"updateBorders": {"range": rng(2, team_row + 1), "top": edge, "bottom": edge,
+                               "left": edge, "right": edge, "innerHorizontal": thin,
+                               "innerVertical": thin}},
+            {"updateBorders": {"range": rng(team_row, team_row + 1), "top": edge}},
+            # sort / filter buttons on the recruiters only (TEAM and the grey line stay put);
+            # replaces any filter left from the old per-name layout
+            {"setBasicFilter": {"filter": {"range": rng(2, 3 + n_people)}}},
             *[{"updateDimensionProperties": {
                 "range": {"sheetId": gid, "dimension": "ROWS", "startIndex": a, "endIndex": a + 1},
                 "properties": {"pixelSize": px}, "fields": "pixelSize"}}
-              for a, px in ((0, 40), (1, 36), (2, 40))]]
+              for a, px in ((0, 40), (1, 52), (2, 44), (nrow - 1, 52))]]
     reqs += [{"updateDimensionProperties": {
         "range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1},
         "properties": {"pixelSize": w}, "fields": "pixelSize"}} for i, w in enumerate(widths)]
@@ -672,12 +800,28 @@ def write_wow(grid: List[List], sheet_id: str = BOARD_SHEET_ID, svc=None) -> str
     return f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit#gid={gid}"
 
 
+def wow_weeks(day: dt.date, n: int = WOW_WEEKS) -> List[dt.date]:
+    """The n week Mondays ending with `day`'s week, oldest first."""
+    last = monday(day)
+    return [last - dt.timedelta(weeks=k) for k in range(n - 1, -1, -1)]
+
+
 def update_wow(answers: Optional[List[List[str]]] = None, sheet_id: str = BOARD_SHEET_ID,
-               write_sheet: bool = True) -> str:
+               write_sheet: bool = True, day: Optional[dt.date] = None) -> str:
+    from automations.first_round_scorecards import names
+    day = day or dt.datetime.now(dt.timezone.utc).astimezone(fathom.CT).date()
+    shown = wow_weeks(day)
     svc = _sheets()
     if answers is None:
         answers = read_same(svc, sheet_id)
-    grid = wow_values(*wow_lines(read_weeks(svc, sheet_id), merges(answers)))
+    tracker = names.load_safe(shown[-1] + dt.timedelta(days=len(DAYS) - 1), start=shown[0])
+    if tracker is None:                    # nobody credited = a tab of grey: keep the last one
+        raise RuntimeError("ARS Interview Tracker not read - Week over Week left as it was")
+    rows = credit(wow_docs(shown), tracker, merges(answers))
+    lines, other, team = wow_lines(rows, shown)
+    print(f"  Week over Week: {len(rows)} interviews, {len(rows) - other['n']} credited to "
+          f"{len(lines)} recruiters, {other['n']} not matched")
+    grid = wow_values(shown, lines, other, team)
     for line in grid:
         print("  ".join("" if v is None else str(v) for v in line))
     return write_wow(grid, sheet_id, svc) if write_sheet else ""
@@ -712,7 +856,7 @@ def update(day: dt.date, *, write_sheet: bool = True) -> str:
         print(f"  same person? {c[0]} / {c[1]} ({c[2]})")
     write_same(new)
     try:                                   # the WoW tab never stops the weekly board
-        update_wow(answers)
+        update_wow(answers, day=day)
     except Exception as exc:  # noqa: BLE001
         print(f"  Week over Week tab not updated: {exc}")
     try:                                   # nor does the 2nd round retention tab
@@ -728,11 +872,12 @@ def main(argv=None) -> int:
     ap.add_argument("--week", help="any day of the week, YYYY-MM-DD (default: this week)")
     ap.add_argument("--write", action="store_true", help="write the Sheet tab (default: print only)")
     ap.add_argument("--wow-only", action="store_true",
-                    help="only (re)build the Week over Week tab from the weekly tabs")
+                    help="only (re)build the Week over Week tab (8 weeks to --week, from the audit docs)")
     ap.add_argument("--sheet", default=BOARD_SHEET_ID, help="--wow-only: workbook id (a test copy)")
     args = ap.parse_args(argv)
     if args.wow_only:
-        print(update_wow(sheet_id=args.sheet, write_sheet=args.write)
+        print(update_wow(sheet_id=args.sheet, write_sheet=args.write,
+                         day=dt.date.fromisoformat(args.week) if args.week else None)
               or "DRY-RUN: Sheet not written")
         return 0
     day = (dt.date.fromisoformat(args.week) if args.week

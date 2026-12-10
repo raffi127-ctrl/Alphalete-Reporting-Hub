@@ -204,8 +204,9 @@ class Tracker:
         return self.display(who) if who else None
 
 
-def load(day: dt.date, svc=None) -> Tracker:
-    """One read of the tracker: rows from 14 days before `day` to the day after."""
+def load(day: dt.date, svc=None, start: Optional[dt.date] = None) -> Tracker:
+    """One read of the tracker: rows from 14 days before `day` (or before
+    `start`, for a span of weeks: the board's Week over Week tab) to the day after."""
     if svc is None:
         from googleapiclient.discovery import build
         from automations.first_round_scorecards import drive_auth
@@ -215,7 +216,7 @@ def load(day: dt.date, svc=None) -> Tracker:
         spreadsheetId=TRACKER_SHEET,
         ranges=[ROWS_RANGE, ROSTER_RANGE, ALIAS_RANGE, OFFICES_RANGE]).execute()
     rows, roster, aliases, offices = [v.get("values", []) for v in got["valueRanges"]]
-    lo = (day - dt.timedelta(days=LOOKBACK_DAYS)).isoformat()
+    lo = ((start or day) - dt.timedelta(days=LOOKBACK_DAYS)).isoformat()
     hi = (day + dt.timedelta(days=1)).isoformat()
     rows = [r for r in rows[1:] if len(r) > 2 and lo <= str(r[2]).strip() <= hi]
     return Tracker(rows, [r[0] for r in roster[1:] if r], aliases[1:], offices[1:])
@@ -234,14 +235,15 @@ def display_names(svc=None) -> Set[str]:
     return {t.display(n) for n in t.roster}
 
 
-def load_safe(day: dt.date, tries: int = 4, wait: float = 30.0) -> Optional[Tracker]:
+def load_safe(day: dt.date, tries: int = 4, wait: float = 30.0,
+              start: Optional[dt.date] = None) -> Optional[Tracker]:
     """load(), or None when the tracker can't be read (names fall back to the old way).
     Google's read cap is per minute and shared by every Lucy, so a 429 is waited
     out (30s, 60s, 90s) instead of costing the whole night its real names."""
     import time
     for k in range(tries):
         try:
-            return load(day)
+            return load(day) if start is None else load(day, start=start)
         except Exception as exc:  # noqa: BLE001
             busy = any(x in str(exc) for x in ("429", "RATE_LIMIT", "Quota exceeded", "503", "500"))
             if busy and k < tries - 1:
