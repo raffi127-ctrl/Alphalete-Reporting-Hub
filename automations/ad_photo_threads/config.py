@@ -292,6 +292,11 @@ NO_AD_ANSWERS = {
     # Nikroo, on the Cordova ad.
     "2026-12-02|pierre macon": "Other (no ad)",
     "2026-12-07|nick": "Entry-Level Sales Associate, Cordova, TN",
+    # Colten, Eve 12/10: Ad Title blank in the sheet and in AppStream's Total
+    # First Interviews (14733), but his 1st-round calendar row (12/7 10:45 AM,
+    # booked by Clever Cal APT) has Job Board "Handshake / Entry Level
+    # Business Management".
+    "2026-12-07|nyle banks": "Handshake / Entry Level Business Management",
 }
 # Eve 11/5: a person said this row is someone already on an ad thread under
 # another name: it only comes off the no-ad list, never posted twice.
