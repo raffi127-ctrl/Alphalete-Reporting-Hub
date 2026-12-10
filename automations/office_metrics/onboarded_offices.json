@@ -1750,5 +1750,57 @@
     "churn_wl_tab": "Lucy Wireless Churn",
     "abp_tab": "Lucy New INT ABP%",
     "notes": "wired by hand 2026-12-09 (Megan: 'dana iverson is enrolling in eco today - let's do her dry run and get the DM sent'). NDS captain since 12/8; Tableau NDS owner 'DANA IVERSON[third coast events inc (tx)]'; her AppStream office is 6901 Third Coast Events, Inc. (her own name; Megan corrected her Lucy ECO login to it 2026-12-10. 19085 Thrive Management is David Robinson's, NOT hers). Five NDS boards like george-delgado / aiden. NOT in our OwnerVille Office Access list under either name on 12/9 (harvest_zones on Lucy 1), so ov_account is blank and the city is unknown: timezone is a Texas/Central PLACEHOLDER until her ECO sign-up names it; weather not wired. Sheet 'Dana Iverson - Lucy Metrics' 1sit_YWU_Z1Zk8vGY-rKLjPozPjm7kTp05YuX8ROS7s8 copied from the Master Metrics Templates (editor alphaletereporting@). LIVE 2026-12-09: Megan named #thirdcoast-sales (C0CR1EUMJSW, private, made by Dana that day) after the 7/7 dry run on Lucy 1; scheduler on. | 2026-12-09 (Eve): OwnerVille Office Access granted -- 6901 Third Coast Events, Inc. / Dana Iverson (62 reps; knocks_access_watch fresh read 13:22 CT). ov_account 6901 and the knocks board added first, like colten/jose."
+  },
+  {
+    "key": "vincent",
+    "report_id": "vincent_metrics",
+    "label": "Vincent's Local Office",
+    "owner": "Vincent Dodson",
+    "channel_id": "C0CJXPT192N",
+    "channel_name": "rsc-sales",
+    "sheet_id": "1LQcLMJmvhN0ap3FaUeuRUWBnDvg8wUzco88mt6OSLvg",
+    "knocks_office": "Vincent Dodson",
+    "ov_account": "24332",
+    "owner_office": "",
+    "business_name": "Relevant Specialized Connections, Inc.",
+    "website": "",
+    "header_label": "Vincent Dodson",
+    "thresholds": {
+      "green": 85,
+      "yellow": 75
+    },
+    "enrolled_reports": [
+      "knocks",
+      "order_log",
+      "sales_6plus",
+      "cancels",
+      "ongoing_cancel",
+      "disconnects",
+      "churn_ni",
+      "churn_wl",
+      "activations",
+      "abp",
+      "tableau_shot"
+    ],
+    "report_order": {
+      "knocks": 1,
+      "order_log": 2,
+      "sales_6plus": 3,
+      "cancels": 4,
+      "ongoing_cancel": 5,
+      "disconnects": 6,
+      "churn_ni": 7,
+      "churn_wl": 8,
+      "activations": 9,
+      "abp": 10,
+      "tableau_shot": 11
+    },
+    "per_office_views": {},
+    "machine": "Lucy 4",
+    "campaign": "fiber_d2d",
+    "notes": "wired by hand 2026-12-10 (Megan: 'we need to set up metrics / weather / tableau posts for vincent dodson'). Relevant Specialized Connections, Inc., AT&T Fiber in Raf's org (Rashad Reed's downline, org tree). Own OwnerVille/AppStream office 24332 since 12/8 (was Raf's funnel 24290 'Vincent's Funnel'). Lubbock TX, Central. NOT on Lucy ECO: metrics only. Eleven fiber boards like hasan on Lucy 4. Posts to #rsc-sales C0CJXPT192N (private, made by Vincent 11/18, topic 'Vincent Dodsons Office'). Sheet 'Vincent Dodson - Lucy Metrics' 1LQcLMJmvhN0ap3FaUeuRUWBnDvg8wUzco88mt6OSLvg (Master Metrics Templates copy, writer alphaletereporting@). Scheduler OFF until the dry run is read.",
+    "churn_ni_tab": "Lucy New INT Churn",
+    "churn_wl_tab": "Lucy Wireless Churn",
+    "abp_tab": "Lucy New INT ABP%"
   }
 ]

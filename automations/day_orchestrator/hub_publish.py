@@ -314,6 +314,7 @@ _HUB_CARD = {
     "emiliano_metrics": "office-metrics",  # 2026-11-10, Emiliano (Milly) Villagrana, same card
     "natalia_metrics": "office-metrics",   # 2026-11-10, Natalia Gwarda, same card
     "hasan_metrics": "office-metrics",     # 2026-11-27, Hasan Salame, same card
+    "vincent_metrics": "office-metrics",   # 2026-12-10, Vincent Dodson, same card
     "dana_metrics": "office-metrics",      # 2026-12-09, Dana Iverson, same card
     "zaid_metrics": "office-metrics",  # 2026-11-09, Zaid Arabiyat, same card
     "juan_metrics": "office-metrics",  # 2026-11-09, Juan Lucio, same card

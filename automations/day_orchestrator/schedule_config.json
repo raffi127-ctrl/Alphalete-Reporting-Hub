@@ -22740,6 +22740,45 @@
    "_onboarded": true,
    "_note": "Office metrics for dana. wired by hand 2026-12-09 (Megan: 'dana iverson is enrolling in eco today - let's do her dry run and get the DM sent'). NDS captain since 12/8; Tableau NDS owner 'DANA IVERSON[third coast events inc (tx)]'; her AppStream office is 6901 Third Coast Events, Inc. (her own name; Megan corrected her Lucy ECO login to it 2026-12-10. 19085 Thrive Management is David Robinson's, NOT hers). Five NDS boards like george-delgado / aiden. NOT in our OwnerVille Office Access list under either name on 12/9 (harvest_zones on Lucy 1), so ov_account is blank and the city is unknown: timezone is a Texas/Central PLACEHOLDER until her ECO sign-up names it; weather not wired. Sheet 'Dana Iverson - Lucy Metrics' 1sit_YWU_Z1Zk8vGY-rKLjPozPjm7kTp05YuX8ROS7s8 copied from the Master Metrics Templates (editor alphaletereporting@). Channel held on Megan's DM until her ECO sign-up names the channel. Scheduler OFF until the dry run is read."
   },
+  "vincent_metrics": {
+   "order": 36.999,
+   "machine": "Lucy 4",
+   "on_scheduler": false,
+   "display_name": "Vincent's Daily Metrics (rsc-sales)",
+   "source_type": "tableau",
+   "data_sources": [
+    "tableau:order_log"
+   ],
+   "command": [
+    "automations.office_metrics.runner"
+   ],
+   "base_args": [
+    "--office",
+    "vincent",
+    "--live"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "priority": "P1",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 60,
+   "verify": {
+    "type": "manifest",
+    "report_id": "vincent_metrics"
+   },
+   "_onboarded": true,
+   "_note": "Office metrics for vincent -> #rsc-sales C0CJXPT192N. wired by hand 2026-12-10 (Megan: 'we need to set up metrics / weather / tableau posts for vincent dodson'). Relevant Specialized Connections, Inc., AT&T Fiber in Raf's org, own OwnerVille/AppStream office 24332 since 12/8. Lubbock TX, Central. NOT on Lucy ECO: metrics only. Eleven fiber boards like hasan on Lucy 4. Sheet 'Vincent Dodson - Lucy Metrics' 1LQcLMJmvhN0ap3FaUeuRUWBnDvg8wUzco88mt6OSLvg. Scheduler OFF until the dry run is read. Not the 'Vincent Daily Update Post' (raf_daily_update, a different report)."
+  },
   "juan_metrics": {
    "order": 30.16,
    "machine": "Lucy 4",

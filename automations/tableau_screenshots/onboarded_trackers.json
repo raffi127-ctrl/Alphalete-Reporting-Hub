@@ -766,5 +766,25 @@
       "vzftr"
     ],
     "notes": "wired by hand 2026-12-09 (her Lucy ECO enrollment); all 9 trackers like george-delgado; channel #thirdcoast-sales named by Megan 2026-12-09."
+  },
+  {
+    "key": "vincent",
+    "label": "#rsc-sales",
+    "owner": "Vincent Dodson",
+    "channel_ids": [
+      "C0CJXPT192N"
+    ],
+    "trackers": [
+      "att_country",
+      "att_country_internet_only",
+      "nds",
+      "b2b_att_country",
+      "b2b_att_country_cru",
+      "b2b_d2d_consolidated",
+      "b2b_box",
+      "quantum_fiber",
+      "vzftr"
+    ],
+    "notes": "wired by hand 2026-12-10 (Megan: metrics / weather / tableau posts for Vincent Dodson, not on Lucy ECO); all 9 trackers like hasan, to #rsc-sales."
   }
 ]
