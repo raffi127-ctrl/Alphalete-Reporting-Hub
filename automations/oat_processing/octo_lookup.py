@@ -943,7 +943,8 @@ def lookup_names(ws: str, items: List[Dict], log=_log,
     """One account: Playwright on the profile's debug endpoint, the Candidates
     list once, then per name: search box -> the row -> Call -> the pop-up.
     Returns one result per item: status in found / not_in_account /
-    not_in_list / no_call_button / popup_no_number / walled / out_of_time /
+    not_in_list / no_call_button / popup_no_number / walled / signed_out /
+    out_of_time /
     error."""
     sync_playwright = _sync_playwright()
     with sync_playwright() as p:
@@ -996,6 +997,15 @@ def lookup_names_on(ctx, items: List[Dict], log=_log,
             if not wait_clear(page, log):
                 rec["status"] = stopped = "walled"
                 results.append(rec)
+                continue
+            # SIGNED OUT IS NOT "NOT IN THE LIST" (2026-12-10). The sign-in page
+            # has no candidates either, and Carlos's rule for a person who is not
+            # on Indeed is to remove them: five signed-out accounts read "not in
+            # the list" that day for six people nobody had looked at.
+            if signed_out(page):
+                rec["status"] = stopped = "signed_out"
+                results.append(rec)
+                log("    %-28s not looked up: this account is signed out of Indeed" % name)
                 continue
             box = find_search(page)
             if box is not None:
