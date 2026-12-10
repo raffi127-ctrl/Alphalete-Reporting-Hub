@@ -335,11 +335,11 @@ class RedAlert(unittest.TestCase):
 
 
 class OfficeList(unittest.TestCase):
-    def test_one_group_per_icd_and_37_live(self):
+    def test_one_group_per_icd_and_39_live(self):
         ids = [o.appstream_id for o in C.OFFICES.values()]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertTrue(all(o.group for o in C.OFFICES.values()))
-        self.assertEqual(sum(o.mode == "live" for o in C.OFFICES.values()), 37)
+        self.assertEqual(sum(o.mode == "live" for o in C.OFFICES.values()), 39)
 
 
 class BundledEmptyMorning(unittest.TestCase):

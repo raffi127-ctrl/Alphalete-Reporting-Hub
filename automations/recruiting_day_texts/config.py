@@ -109,6 +109,19 @@ OFFICES: Dict[str, Office] = {
     "cyrus": Office(key="cyrus", appstream_id="22815", owner="Cyrus Wade",
                   team="Ambient", group="Ambient Managing Partners",
                   tz="America/Chicago"),
+    # Megan 2026-12-10: "Dana isn't getting this text - we need to get it posted
+    # for her". TWO AppStream offices could be hers: 6901 Third Coast Events
+    # (under her own name, visible to Lucy since 12/9) and 19085 Thrive
+    # Management (under David Robinson; Eve 12/2: Dana owns it). Both are here
+    # DRY so one read on a Lucy shows which holds her interviews; the one that
+    # does goes on LIVE and the other entry is deleted. The team name is HER
+    # company, never "Thrive".
+    "dana": Office(key="dana", appstream_id="6901", owner="Dana Iverson",
+                  team="Third Coast", group="LUCY AI",
+                  tz="America/Chicago"),
+    "dana-19085": Office(key="dana-19085", appstream_id="19085", owner="Dana Iverson",
+                  team="Third Coast", group="LUCY AI",
+                  tz="America/Chicago", texts_key="dana"),
     # group is scoreboard-only for Lucy's other texts; Megan 11/15 turned these on here too
     "drew": Office(key="drew", appstream_id="22583", owner="Drew Tepper",
                   team="Precision", group="Precision Mastermind",
@@ -122,6 +135,11 @@ OFFICES: Dict[str, Office] = {
     "frank": Office(key="frank", appstream_id="23221", owner="Frank Matos",
                   team="Peak", group="PEAK A PLAYERS",
                   tz="America/New_York"),
+    # NOT hasani (Hasani Lynch, Covenant). ECO live 12/2; added 2026-12-10 when
+    # Megan said every new office gets these.
+    "hasan": Office(key="hasan", appstream_id="24337", owner="Hasan Salame",
+                  team="Ascend Elite", group="Ascend Elite Marketing - A Players",
+                  tz="America/Chicago"),
     "hasani": Office(key="hasani", appstream_id="23701", owner="Hasani Lynch",
                   team="Covenant United", group="A PLAYERS",
                   tz="America/Chicago"),
@@ -156,6 +174,9 @@ OFFICES: Dict[str, Office] = {
     "maxamad": Office(key="maxamad", appstream_id="23066", owner="Maxamad Aden",
                   team="Maximal", group="Maximal Leaders ♾️",
                   tz="America/Chicago"),
+    "miguel": Office(key="miguel", appstream_id="24145", owner="Miguel Zaragoza",
+                  team="Nobilis", group="A players",
+                  tz="America/Los_Angeles"),
     "natalia": Office(key="natalia", appstream_id="23431", owner="Natalia Gwarda",
                   team="Zora", group="Lucy Reporting",
                   tz="America/Los_Angeles"),
@@ -206,6 +227,9 @@ OFFICES: Dict[str, Office] = {
 # LIVE from Mon 2026-11-16 (Megan 11/15: "All 34 offices", then Colten, Drew
 # and Jairo too -- all 37). Only these text;
 # an office added later stays "dry" until its key goes on this list.
+# EVERY NEW ECO OFFICE GETS THESE (Megan 2026-12-10: "all new offices should get
+# it"): when an office's text group is approved, add its entry above AND its key
+# here in the same change. Hasan and Miguel had been live for a week without them.
 LIVE = frozenset({
     "colten", "drew", "jairo15",
     "aiden", "atef", "aya", "carlos", "cody", "cyrus", "emiliano", "eveliz",
@@ -213,6 +237,7 @@ LIVE = frozenset({
     "joseph", "khalil", "luke", "maxamad", "natalia", "nigel", "omar",
     "oren", "raf", "rashad", "ryan", "sahil", "samuel", "starr", "steve",
     "trang", "tre", "valeria", "zaid",
+    "hasan", "miguel",     # 2026-12-10
 })
 OFFICES = {k: (replace(o, mode="live") if k in LIVE and o.mode == "dry" else o)
            for k, o in OFFICES.items()}
