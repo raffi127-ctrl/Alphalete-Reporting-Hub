@@ -281,9 +281,20 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
             # reads the office's own Chrome there and the warm console on a
             # Lucy.
             from automations.icd_onboarding import sessions as SES
-            with SES.appstream_anywhere(office_key, log=log) as app:
-                held_app[:] = [app]
-                rows = fdot.read_week(app, office_appstream, monday, log=log)
+            # HELD, EXACTLY THE WAY THE BOARD PASS HOLDS IT. Raf's box,
+            # 2026-12-10: opened without a hold, the board's page went at the
+            # very first click after the hand-over -- six times running
+            # across .5, .6 and .7, under the agent AND detached -- while a
+            # dry seed pass through `hold_appstream` read the same calendar
+            # in the same browser at 15:32 without a hitch. The hold is the
+            # one difference left between the two, so this read takes it.
+            # Scoped to the calendar read on purpose: the Apex session later
+            # opens its own Playwright, and two cannot be open at once.
+            with SES.hold_appstream(office_key, log=log):
+                with SES.appstream_anywhere(office_key, log=log) as app:
+                    held_app[:] = [app]
+                    rows = fdot.read_week(app, office_appstream, monday,
+                                          log=log)
             break
         except Exception as e:  # noqa: BLE001
             # WHAT THE PAGE SAID AS IT WENT (crashed, or closed), from the

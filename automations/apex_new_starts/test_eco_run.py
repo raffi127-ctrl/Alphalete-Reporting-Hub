@@ -86,6 +86,24 @@ def _calendar(monkeypatch, *outcomes):
     return relaunched
 
 
+def test_the_calendar_is_read_inside_a_held_session_like_the_board_pass(
+        monkeypatch):
+    """Without the hold the board's page went at the first click, six times
+    on Raf's box (2026-12-10); a dry seed through `hold_appstream` read the
+    same calendar at 15:32. The hold is released once the read is done, so
+    the Apex session after it is the only Playwright open."""
+    from automations.office_admin import fdot
+    from automations.icd_onboarding import sessions as SES
+    seen = []
+    _calendar(monkeypatch, [])
+    monkeypatch.setattr(fdot, "read_week", lambda *a, **k:
+                        seen.append(dict(SES._HELD)) or [])
+    eco_run.run_week(MONDAY, office_appstream="11280", office_key="raf",
+                     log=lambda *a: None)
+    assert seen and "raf" in seen[0], "read outside a held session"
+    assert "raf" not in SES._HELD, "the hold must end with the read"
+
+
 def test_a_browser_that_lost_its_window_is_relaunched_once(monkeypatch):
     """Raf's box, 2026-12-10 12:22 and 12:52: both Apex presses died reading
     the calendar on a closed context. The board steps relaunch and carry on;
