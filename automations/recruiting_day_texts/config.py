@@ -110,18 +110,13 @@ OFFICES: Dict[str, Office] = {
                   team="Ambient", group="Ambient Managing Partners",
                   tz="America/Chicago"),
     # Megan 2026-12-10: "Dana isn't getting this text - we need to get it posted
-    # for her". TWO AppStream offices could be hers: 6901 Third Coast Events
-    # (under her own name, visible to Lucy since 12/9) and 19085 Thrive
-    # Management (under David Robinson; Eve 12/2: Dana owns it). Both are here
-    # DRY so one read on a Lucy shows which holds her interviews; the one that
-    # does goes on LIVE and the other entry is deleted. The team name is HER
-    # company, never "Thrive".
+    # for her". She has TWO active AppStream offices -- 6901 Third Coast Events
+    # (her own name) and 19085 Thrive Management (under David Robinson). Read
+    # side by side that morning: 6901 had 72 / 11 / 2, 19085 had 40 / 14 / 4.
+    # Megan picked: "third coast". 19085 is NOT texted to her group.
     "dana": Office(key="dana", appstream_id="6901", owner="Dana Iverson",
                   team="Third Coast", group="LUCY AI",
                   tz="America/Chicago"),
-    "dana-19085": Office(key="dana-19085", appstream_id="19085", owner="Dana Iverson",
-                  team="Third Coast", group="LUCY AI",
-                  tz="America/Chicago", texts_key="dana"),
     # group is scoreboard-only for Lucy's other texts; Megan 11/15 turned these on here too
     "drew": Office(key="drew", appstream_id="22583", owner="Drew Tepper",
                   team="Precision", group="Precision Mastermind",
@@ -237,7 +232,7 @@ LIVE = frozenset({
     "joseph", "khalil", "luke", "maxamad", "natalia", "nigel", "omar",
     "oren", "raf", "rashad", "ryan", "sahil", "samuel", "starr", "steve",
     "trang", "tre", "valeria", "zaid",
-    "hasan", "miguel",     # 2026-12-10
+    "hasan", "miguel", "dana",     # 2026-12-10
 })
 OFFICES = {k: (replace(o, mode="live") if k in LIVE and o.mode == "dry" else o)
            for k, o in OFFICES.items()}
