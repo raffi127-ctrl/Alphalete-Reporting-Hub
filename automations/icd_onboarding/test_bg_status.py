@@ -296,3 +296,50 @@ def test_a_different_person_sharing_a_surname_is_not_a_match():
     idx = B.row_index(rows)
     assert B.row_at(idx, rows, "Tomas Marek") is None
     assert B.row_at(idx, rows, "Lena Marek") is None
+
+
+# ---------------------------------------------------------------------------
+# A FILLED STATUS IS NOT A FINISHED ONE (2026-12-10)
+#
+# Megan: people who were owner submitted still showed a pending OwnerVille
+# check. OwnerVille gates Owner Submit on its own check, so those rows had
+# certainly moved on -- the board simply never looked again, because the
+# reader skips anybody whose columns are all non-empty and "Taken - Pending"
+# is non-empty. The cell froze on the least informative value it would hold.
+# ---------------------------------------------------------------------------
+
+def test_a_pending_check_is_never_treated_as_an_answer():
+    assert B.status_settled("Taken - Pending", "OV BG Status") is False
+    assert B.status_settled("Review", "OV BG Status") is False
+    assert B.status_settled("Complete", "OV BG Status") is False
+    # Below the terminal three on purpose: a Score PASS after adjudication
+    # still wins, so this one can still move.
+    assert B.status_settled("Score FAIL", "OV BG Status") is False
+
+
+def test_a_terminal_check_is_not_asked_about_again():
+    assert B.status_settled("Passed", "OV BG Status") is True
+    assert B.status_settled("Unperformable", "OV BG Status") is True
+    assert B.status_settled("", "OV BG Status") is False
+
+
+def test_the_other_ranked_columns_settle_at_their_own_top():
+    assert B.status_settled(B.NO_SHOW, B.SHOWED_UP) is False
+    assert B.status_settled("11/16/2026", B.SHOWED_UP) is True
+    assert B.status_settled(B.UID_RQ, B.UID_REQUEST) is False
+    assert B.status_settled("12/01/2026", B.UID_REQUEST) is True
+
+
+def test_a_plain_tick_column_still_counts_as_done_when_filled():
+    """Only STATUS columns advance; a dated tick is finished when written."""
+    assert "Digi Docs" not in B.STATUS_STEPS
+
+
+def test_text_the_scale_does_not_know_is_left_alone():
+    """Only a status we can rank is ever called unsettled.
+
+    Otherwise a cell holding junk would be re-asked about on every run for
+    ever, which is the budget this skip rule exists to protect.
+    """
+    assert B.status_settled("x", "OV BG Status") is True
+    assert B.status_settled("11/22/2026", "OV BG Status") is True

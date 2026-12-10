@@ -345,6 +345,42 @@ def uid_rank(text) -> int:
     return 1 if said.upper() == UID_RQ else 2
 
 
+def status_top(column: str = "") -> int:
+    """The highest rank this column's scale can reach."""
+    if column == SHOWED_UP:
+        return 2
+    if column == UID_REQUEST:
+        return 2
+    from automations.bg_check_sync import parse
+    return max(parse.RANK.values())
+
+
+def status_settled(text, column: str = "") -> bool:
+    """True when this status can no longer advance.
+
+    A FILLED STATUS IS NOT A FINISHED ONE (Megan, 2026-12-10: people who were
+    owner submitted still showed a pending OwnerVille check). "Taken -
+    Pending" is the normal FIRST thing a background check says, and a reader
+    that treats any non-empty cell as settled stops asking about exactly the
+    people whose answer has not arrived yet -- so the cell freezes on the
+    least informative value it will ever hold, and the row keeps it for ever.
+
+    Score FAIL counts as unsettled on purpose: it sits below the terminal
+    three because a Score PASS after adjudication still wins.
+
+    Only a status we can RANK is ever called unsettled. Text this scale does
+    not know says nothing about whether it will change, and treating it as
+    unsettled would re-ask about a cell holding junk on every run, for ever.
+    """
+    said = str(text or "").strip()
+    if not said:
+        return False
+    r = status_rank(said, column)
+    if not r:
+        return True
+    return r >= status_top(column)
+
+
 def status_rank(text, column: str = "") -> int:
     """How far along a status is. 0 = blank, or a word we do not know.
 

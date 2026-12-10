@@ -1648,13 +1648,19 @@ def _board_names(office_key: str, week_start: dt.date,
         nothing left to learn, and each run then has fewer to ask about than
         the last.
     """
+    def _done(r, c):
+        said = str(r.get(c) or "").strip()
+        if not said:
+            return False
+        return B.status_settled(said, c) if c in B.STATUS_STEPS else True
+
     out = []
     for r in F.rows_anywhere(office_key, week_start):
         if not (r.get("Name") or r.get("Last Name")):
             continue
         if str(r.get(B.TERMINATED_AT) or "").strip():
             continue
-        if columns and all(str(r.get(c) or "").strip() for c in columns):
+        if columns and all(_done(r, c) for c in columns):
             continue
         out.append(("%s %s" % (r.get("Name", ""), r.get("Last Name", ""))).strip())
     return out
@@ -2035,10 +2041,27 @@ def from_ownerville(office_key: str, week_start: dt.date, *,
         column already filled is not asked about, because each search costs
         ~23s and a run that asks about them leaves somebody else out -- only
         now the column list is the one THIS campaign answers for.
+
+        A STATUS COLUMN IS DONE WHEN IT CAN NO LONGER ADVANCE, not when it
+        holds something (Megan, 2026-12-10: people who were owner submitted
+        still showed a pending OwnerVille check). "Taken - Pending" is the
+        FIRST thing a background check says, so counting it as filled stopped
+        the read asking about precisely the people whose answer had not come
+        back yet -- their cell froze on the least informative value it would
+        ever hold. OwnerVille gates Owner Submit on its own check, so a row
+        that reached Owner Submit had certainly moved on; the board just
+        never looked again.
         """
+        def done(r, c):
+            said = str(r.get(c) or "").strip()
+            if not said:
+                return False
+            if c in B.STATUS_STEPS:
+                return B.status_settled(said, c)
+            return True
+
         return [n for n, r in pairs
-                if not (columns and all(str(r.get(c) or "").strip()
-                                        for c in columns))]
+                if not (columns and all(done(r, c) for c in columns))]
 
     verdicts: Dict[str, Dict] = {}
     # WHAT THIS STEP SAYS WHEN IT WRITES NOTHING. `wrote` is the only number
