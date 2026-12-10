@@ -68,9 +68,34 @@ def _load_all_completions() -> list[dict]:
     return out
 
 
+# One line per recording a rep shared to Lucy instead of the bot (written by
+# automations/audit_bot/lucy_intake.py on this machine): who sent which file.
+LUCY_INTAKE_LEDGER = Path(__file__).parent / "lucy_intake.jsonl"
+
+
 def _enrich_with_slack_uploaders(records: list[dict]) -> list[dict]:
     """For Slack-originated records, look up the uploader_user_id via Slack
     files.list (one-time fetch + cache)."""
+    # Recordings reps shared to Lucy (automations/audit_bot/lucy_intake.py):
+    # the bot can't see files in Lucy's chats, so the files.list lookup below never has
+    # them. The hand-off logs who sent each one.
+    via_lucy = {}
+    try:
+        with open(LUCY_INTAKE_LEDGER, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if row.get("inbox_name") and row.get("user"):
+                    via_lucy[row["inbox_name"]] = row["user"]
+    except OSError:
+        pass
+
+    for rec in records:
+        if rec.get("audio_filename", "") in via_lucy:
+            rec["_uploader_user_id"] = via_lucy[rec["audio_filename"]]
+
     try:
         from slack_watcher import web, _BOT_USER_ID
     except Exception:
@@ -100,6 +125,8 @@ def _enrich_with_slack_uploaders(records: list[dict]) -> list[dict]:
         audio = rec.get("audio_filename", "")
         if not audio.startswith("slack-"):
             continue
+        if rec.get("_uploader_user_id"):
+            continue  # already credited from the Lucy hand-off log
         # Strip the slack prefix to recover the original filename
         m = re.match(r"^slack-\d+_\d+_(.+)$", audio)
         if not m:
