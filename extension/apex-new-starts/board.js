@@ -419,8 +419,8 @@
       // (Megan, 2026-12-10: "where you think a 7-year-old could look at it,
       // understand it, and use it").
       '<div class="bd-key">' +
+        '<span><i class="k-need"></i>still to do</span>' +
         '<span><i class="k-on"></i>done</span>' +
-        '<span><i class="k-wait"></i>waiting</span>' +
         '<span><i class="k-bad"></i>problem</span>' +
         '<span><i class="k-na"></i>not needed</span>' +
       '</div>' +
@@ -585,7 +585,14 @@
               }
               const raw = String(p[st] == null ? '' : p[st]).trim();
               let txt = cell(raw);
-              let k = txt === '✓' ? 'on' : (txt ? 'on val' : '');
+              // A BLANK BOX ON A STEP THIS PERSON OWES IS THE WHOLE POINT OF
+              // THE BOARD, so it is the thing with colour on it. It used to
+              // be plain white -- the emptiest cell on screen -- while DONE
+              // was a filled green block, which is backwards for the only
+              // question anybody opens this to ask: who still needs
+              // something, and what. Now the work left is what the eye
+              // lands on, and a finished row is quiet.
+              let k = txt === '✓' ? 'on' : (txt ? 'on val' : 'need');
               // AN ASK IS A MARK, NOT A PARAGRAPH. These columns are one
               // cell wide -- the BG codes are single letters for exactly
               // that reason -- so a NEEDS:/QUEUED: sentence dropped in raw

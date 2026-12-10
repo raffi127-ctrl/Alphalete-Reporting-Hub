@@ -106,21 +106,22 @@
   .bd-key span { display: inline-flex; align-items: center; gap: 5px; }
   .bd-key i { width: 13px; height: 13px; border-radius: 3px; display: block;
               border: 1px solid rgba(0,0,0,.14); }
-  .bd-key i.k-on   { background: #E6F4EA; }
-  .bd-key i.k-wait { background: #FFF3C4; }
+  .bd-key i.k-need { background: #FFE08A; }
+  .bd-key i.k-on   { background: #F2F8F3; }
   .bd-key i.k-bad  { background: #FF1E1E; }
-  .bd-key i.k-na   { background: #EDEAE3; }
-  .bd-grid thead th { position: sticky; top: 0; z-index: 3; background: #F6F1E7;
-                      color: #3A3630; font-weight: 700; vertical-align: bottom;
-                      border-right-color: #E6DECB;
-                      border-top: 4px solid #C9C2B2; }
+  .bd-key i.k-na   { background: #E8E6E0; }
+  .bd-grid thead th { position: sticky; top: 0; z-index: 3; background: #FFFFFF;
+                      color: #2F3A45; font-weight: 700; vertical-align: bottom;
+                      border-right-color: #E9ECEF;
+                      border-bottom: 2px solid #CBD2D9;
+                      border-top: 4px solid #CBD2D9; }
   .bd-grid thead th.h-att  { border-top-color: #1B4F8A; }
   .bd-grid thead th.h-spec { border-top-color: #2E6B3E; }
   .bd-grid thead th.h-both { border-top-color: #C79A12; }
   .bd-grid thead th.h-pick, .bd-grid thead th.h-no,
   .bd-grid thead th.h-nm, .bd-grid thead th.h-camp,
   .bd-grid thead th.h-cls, .bd-grid thead th.h-loc {
-      background: #EFE9DC; border-top-color: #9AA3AD; }
+      background: #F7F9FA; border-top-color: #9AA3AD; }
   .bd-grid th.h-pick, .bd-grid th.h-no, .bd-grid th.h-nm, .bd-grid th.h-camp,
   .bd-grid th.h-cls, .bd-grid th.h-loc {
       padding: 8px 8px; text-align: left; font-size: 11px;
@@ -222,10 +223,17 @@
   .bd-grid td.na,
   .bd-grid tbody tr:hover td.na,
   .bd-grid tr.b-sub td.na,
-  .bd-grid tbody tr.b-stop td.na { background: #EDEAE3; }
+  .bd-grid tbody tr.b-stop td.na { background: #E8E6E0; }
+  /* STILL TO DO. The loudest ordinary cell on the board, because it is the
+     only one that means somebody has to act. Done recedes, not-needed is
+     flat grey, and what is left over is what you see. */
+  .bd-grid td.need,
+  .bd-grid tr.b-sub td.need { background: #FFE08A; }
+  .bd-grid tbody tr:hover td.need { background: #FFD45E; }
+  .bd-grid tbody tr.b-stop td.need { background: #F5D9A8; }
   .bd-grid td.on, .bd-grid td.val { text-align: center; }
   .bd-grid tbody td { text-align: center; color: #c3ccd6; }
-  .bd-grid td.on { background: #E6F4EA; color: #1e6b34; font-weight: 700;
+  .bd-grid td.on { background: #F2F8F3; color: #4e8d66; font-weight: 600;
                    font-size: 13px; }
   .bd-grid td.val { font-size: 9.5px; font-weight: 600; line-height: 1.15;
                     padding: 3px 2px; }
@@ -319,7 +327,7 @@
      its own bar colour (Megan, 2026-12-10) -- AT&T blue, Spectrum hunter
      green -- so the two sections are told apart by colour before the words
      are read. A campaign we do not recognise keeps the neutral green. */
-  .bd-grid tr.sep-sub td { background: #EFE9DC; color: #3A3630; font-weight: 800;
+  .bd-grid tr.sep-sub td { background: #F2F5F7; color: #2F3A45; font-weight: 800;
                            letter-spacing: .04em; text-transform: uppercase;
                            font-size: 11px; padding: 7px 9px;
                            border-left: 6px solid #9AA3AD; }
