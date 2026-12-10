@@ -355,8 +355,12 @@ def board_lock_held(now: Optional[float] = None) -> bool:
     return _lock_held(now)
 
 
-def take_board_lock(owner: str = "the onboarding board") -> None:
-    _take_lock(os.getpid(), owner=owner)
+def take_board_lock(owner: str = "the onboarding board",
+                    pid: Optional[int] = None) -> None:
+    """`pid` is the process doing the work when that is not this one -- a
+    job the agent starts detached (new starts -> Apex) holds the lock under
+    its OWN pid, so the lock frees when that process ends, not the agent."""
+    _take_lock(os.getpid() if pid is None else int(pid), owner=owner)
 
 
 def drop_board_lock() -> None:

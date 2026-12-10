@@ -268,7 +268,9 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
 
     monday = week_start - dt.timedelta(days=week_start.weekday())
     rows = None
+    held_app: list = []
     for attempt in (1, 2):
+        held_app[:] = []
         try:
             # WHICHEVER APPLICANTSTREAM THIS MACHINE HAS. This job runs on the
             # OFFICE's computer (Megan, 2026-11-11: "apex has to run on the
@@ -280,9 +282,19 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
             # Lucy.
             from automations.icd_onboarding import sessions as SES
             with SES.appstream_anywhere(office_key, log=log) as app:
+                held_app[:] = [app]
                 rows = fdot.read_week(app, office_appstream, monday, log=log)
             break
         except Exception as e:  # noqa: BLE001
+            # WHAT THE PAGE SAID AS IT WENT (crashed, or closed), from the
+            # listeners `appstream_here` hangs on the session. Without it this
+            # error says only that it went, which is all three failures on
+            # Raf's box on 2026-12-10 ever said.
+            try:
+                from automations.icd_onboarding.eco_steps import _why_it_went
+                why = _why_it_went(held_app[0] if held_app else None, e)
+            except Exception:   # noqa: BLE001 -- the plain error, then
+                why = str(e)
             # THE BOARD'S CHROME LOST ITS WINDOW. Raf's box, 2026-12-10 12:22
             # and 12:52: "could not read the training calendar:
             # TargetClosedError ... has been closed" -- the closed-context
@@ -304,7 +316,7 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
             # new starts" here would quietly leave real people off payroll.
             return _result(monday, status="error", live=live,
                            error="could not read the training calendar: %s: %s"
-                                 % (type(e).__name__, str(e)[:200]))
+                                 % (type(e).__name__, why[:300]))
 
     people = starters(rows, day=monday)
     if not people:
@@ -1176,8 +1188,10 @@ def main(argv=None) -> int:
                     line can never be the thing that arms an office.
         --preview   names + the gender that would be used; opens nothing.
         --genders   the admin's confirmed genders, as JSON.
-        --report    where to write the result, as JSON. Never a Social:
-                    json.dumps refuses a Secret.
+        --answer-job  the relay job to answer when done (`_answer_job`). The
+                    agent starts this run DETACHED and does not wait for it.
+        --report    where to write the result, as JSON, for a person running
+                    it by hand. Never a Social: json.dumps refuses a Secret.
     """
     import argparse
     import json
@@ -1195,27 +1209,16 @@ def main(argv=None) -> int:
                     help='confirmed genders as JSON, e.g. {"Ada Fournier": "Female"}')
     ap.add_argument("--report", default="",
                     help="write the result here as JSON")
+    ap.add_argument("--answer-job", default="", dest="answer_job",
+                    help="the relay job this run answers when it is done "
+                         "(how the office's agent starts it)")
     args = ap.parse_args(argv)
-    if args.live:
-        from automations.office_admin import config as OC
-        o = OC.office(args.office_key)
-        mode = ((o.apex_mode if o else "off") or "off").lower()
-        if mode != "live":
-            print("refused: new starts -> Apex is %r for %s, not live. "
-                  "Nothing was opened." % (mode, args.office_key))
-            return 2
-    genders = {}
-    if args.genders:
-        try:
-            genders = {str(k): str(v) for k, v in
-                       (json.loads(args.genders) or {}).items()}
-        except (ValueError, AttributeError):
-            print("refused: --genders is not a JSON object. Nothing was opened.")
-            return 2
-    start = dt.date.fromisoformat(args.week) if args.week else dt.date.today()
-    res = run_week(start, office_appstream=args.office,
-                   office_key=args.office_key, live=args.live,
-                   genders=genders, preview=args.preview)
+    if args.answer_job:
+        return _answer_job(args)
+    res = _from_args(args)
+    if res.get("refused"):
+        print(res["error"])
+        return 2
     text = json.dumps(res, indent=2)
     if args.report:
         from pathlib import Path
@@ -1223,6 +1226,131 @@ def main(argv=None) -> int:
     print(text)
     return 0 if res.get("status") in ("dry_run", "none", "preview",
                                       "filled") else 1
+
+
+def _from_args(args, log=print) -> Dict:
+    """run_week for these command-line arguments, or the refusal, as a result.
+
+    The two refusals open nothing: --live for an office that is not switched
+    to live, and genders that are not a JSON object."""
+    import json
+    if args.live:
+        from automations.office_admin import config as OC
+        o = OC.office(args.office_key)
+        mode = ((o.apex_mode if o else "off") or "off").lower()
+        if mode != "live":
+            return {"status": "error", "refused": True, "mode": mode,
+                    "error": "refused: new starts -> Apex is %r for %s, not "
+                             "live. Nothing was opened."
+                             % (mode, args.office_key)}
+    genders = {}
+    if args.genders:
+        try:
+            genders = {str(k): str(v) for k, v in
+                       (json.loads(args.genders) or {}).items()}
+        except (ValueError, AttributeError):
+            return {"status": "error", "refused": True,
+                    "error": "refused: --genders is not a JSON object. "
+                             "Nothing was opened."}
+    start = dt.date.fromisoformat(args.week) if args.week else dt.date.today()
+    return run_week(start, office_appstream=args.office,
+                    office_key=args.office_key, live=args.live,
+                    genders=genders, preview=args.preview, log=log)
+
+
+def _drop_our_lock() -> None:
+    """Give back the board lock -- ONLY if this process is the one holding it
+    (the agent took it under this run's pid). Never someone else's."""
+    import os
+    try:
+        from automations.icd_onboarding import eco_job as EJ
+        parts = EJ.lock_path().read_text(encoding="utf-8").split()
+        if len(parts) > 1 and int(parts[1]) == os.getpid():
+            EJ.drop_board_lock()
+    except Exception:       # noqa: BLE001 -- no lock is nothing to give back
+        pass
+
+
+def _answer_job(args) -> int:
+    """Run the job and send its answer to the relay -- once, whatever happens.
+
+    HOW THE OFFICE'S AGENT RUNS NEW STARTS -> APEX since 2026-12-10: started
+    detached, exactly the way the scheduled board pass is (office_jobs says
+    why), so nobody is waiting on the far end of a pipe and this process has
+    to say how it went itself. Three ways it can end, and each one answers:
+    run_week returns (its result), run_week raises (the error), or it is still
+    going after APEX_RUN_MAX_S (stopped, with "check Apex before pressing
+    again" -- a save may have happened). The board lock is given back on every
+    one of them.
+    """
+    import json
+    import os
+    import threading
+    from automations.icd_alerts import config as C
+    from automations.icd_alerts import office_jobs as OJ
+    key = (args.office_key or "").strip().lower()
+    rec = next((r for r in C.active_enrollments()
+                if str(r.get("office_key") or "").strip().lower() == key
+                and r.get("relay_url") and r.get("relay_key")), None)
+    if rec is None:
+        print("no relay enrolment for %s on this computer -- nothing was "
+              "opened and there is nowhere to answer" % key)
+        _drop_our_lock()
+        return 2
+    said: List[str] = []
+
+    def log(*a) -> None:
+        line = " ".join(str(x) for x in a)
+        said.append(line)
+        print(line, flush=True)
+
+    once = threading.Lock()
+    sent: List[bool] = []
+
+    def answer(res: Dict) -> bool:
+        with once:
+            if sent:
+                return sent[0]
+            res = OJ._stamp(dict(res), bool(args.live))
+            if res.get("status") == "error":
+                lines = OJ.browser_lines("\n".join(said))
+                if lines:
+                    res.setdefault("browser_log", lines)
+            ok = OJ.send_result(rec, args.answer_job, res)
+            sent.append(bool(ok))
+            print("answered job %s: %s (%s)" % (
+                args.answer_job, res.get("status"),
+                "sent" if ok else "the relay did not take it"), flush=True)
+            return bool(ok)
+
+    def ceiling() -> None:
+        answer({"status": "error",
+                "error": "new starts -> Apex was still going after %d minutes, "
+                         "so it was stopped. Some people may already be in "
+                         "Apex -- check Apex before pressing again."
+                         % (OJ.APEX_RUN_MAX_S // 60)})
+        _drop_our_lock()
+        os._exit(3)
+
+    timer = threading.Timer(OJ.APEX_RUN_MAX_S, ceiling)
+    timer.daemon = True
+    timer.start()
+    try:
+        try:
+            res = _from_args(args, log=log)
+        except BaseException as e:      # noqa: BLE001 -- every end answers
+            res = {"status": "error",
+                   "error": "new starts -> Apex: %s: %s"
+                            % (type(e).__name__, str(e)[:300])}
+    finally:
+        timer.cancel()
+        _drop_our_lock()
+    res.pop("refused", None)
+    try:
+        print(json.dumps(res, indent=2))
+    except (TypeError, ValueError):
+        print("(result not printable as JSON)")
+    return 0 if answer(res) else 1
 
 
 if __name__ == "__main__":

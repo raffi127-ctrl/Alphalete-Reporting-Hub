@@ -107,6 +107,20 @@ PASS_TIMEOUT_MARGIN_S = 5 * 60
 # inside this; past it the job is answered, never left bouncing all night.
 APEX_WAIT_MAX_S = 90 * 60
 
+# A JOB THAT ANSWERS FOR ITSELF. `work` returns this for new starts -> Apex,
+# which runs detached and sends its own answer (`eco_run --answer-job`), so
+# `run_once` must not send one on its behalf.
+ANSWERS_ITSELF = "answers_itself"
+
+# Where the detached Apex run writes what it did, beside the board pass's log.
+APEX_LOG = C.APP_DIR / "apex-job.log"
+
+# HOW LONG THE DETACHED APEX RUN MAY GO before it stops and answers. Not the
+# pass's 13 minutes: nothing waits on it now (the agent's tick moved on), and
+# a live week fills every ready person in Apex one at a time. Past this it
+# answers "stopped -- check Apex before pressing again" and frees the lock.
+APEX_RUN_MAX_S = 40 * 60
+
 # WHICH LINES OF A FAILED PASS'S OWN LOG COME BACK WITH IT.
 #
 # A STEP ERROR WITHOUT THE PASS'S LOG is how this board cost four releases of
@@ -863,67 +877,60 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             if jid in (st.get("apex_waiting") or {}):
                 st["apex_waiting"].pop(jid, None)
                 _save(st)
+            # STARTED THE WAY THE SCHEDULED BOARD PASS IS STARTED, and left to
+            # answer for itself. Raf's box, 2026-12-10, minutes apart on release
+            # .6: this job, run under the agent (`subprocess.run`), lost the
+            # board's page at the very first click after the hand-over -- twice
+            # -- while the scheduled pass, started detached by `eco_job._start`,
+            # switched office and read the Retention Report in the same
+            # browser at 14:55. On-demand passes run under the agent have died
+            # the same way on that box since 12/01; the detached pass is the one
+            # shape that reads AppStream there. So: its own session, nothing on
+            # stdin, its log in a file, and it answers the relay itself
+            # (`eco_run --answer-job`). The agent's tick does not wait for it.
             import subprocess as _sp
             import sys as _sys
-            import tempfile as _tf
-            rep = pathlib.Path(_tf.mkdtemp()) / "apex.json"
             args = ["--office", str(_appstream_id(office_key)),
                     "--office-key", office_key, "--week", week_start,
                     "--genders", json.dumps(dict(payload.get("genders") or {})),
-                    "--report", str(rep)]
+                    "--answer-job", jid]
             if live:
                 args.append("--live")   # eco_run asks apex_mode again itself
             if payload.get("preview"):
                 args.append("--preview")
             root = pathlib.Path(__file__).resolve().parents[2]
-            ran = None
-            # HELD FOR THE WHOLE RUN and given back in the `finally`, so the
-            # board pass and the push wait for this one instead of quitting
-            # its browser halfway through a save.
+            kw: Dict = {"cwd": str(root), "stdin": _sp.DEVNULL}
+            if os.name == "nt":
+                kw["creationflags"] = (
+                    getattr(_sp, "DETACHED_PROCESS", 0x8)
+                    | getattr(_sp, "CREATE_NEW_PROCESS_GROUP", 0x200)
+                    | getattr(_sp, "CREATE_NO_WINDOW", 0x8000000))
+            else:
+                kw["start_new_session"] = True
+            try:
+                logp = APEX_LOG
+                logp.parent.mkdir(parents=True, exist_ok=True)
+                out = open(logp, "a", encoding="utf-8")
+                out.write("\n[%s] job %s, week of %s\n"
+                          % (dt.datetime.now().isoformat(timespec="seconds"),
+                             jid, week_start))
+                out.flush()
+                proc = _sp.Popen([_sys.executable, "-u", "-m",
+                                  "automations.apex_new_starts.eco_run"] + args,
+                                 stdout=out, stderr=_sp.STDOUT, **kw)
+            except Exception as e:      # noqa: BLE001 -- answered, not raised
+                return _stamp({"status": "error", "mode": mode,
+                               "error": "new starts -> Apex could not start "
+                                        "here (%s). Nothing was opened."
+                                        % type(e).__name__}, live)
+            # THE LOCK CARRIES THE CHILD'S PID, so it frees the moment that
+            # process ends however it ends, and the board pass this same tick
+            # is about to consider sees it held.
             if EJ is not None:
-                EJ.take_board_lock(owner="new starts -> Apex")
-            try:
-                # A TIMEOUT IS AN ANSWER, not an escape (see the pass below:
-                # raised, it left the job unanswered and the icon waiting).
-                ran = _sp.run([_sys.executable, "-u", "-m",
-                                "automations.apex_new_starts.eco_run"] + args,
-                               cwd=str(root), capture_output=True, text=True,
-                               timeout=PASS_TIMEOUT_S)
-            except _sp.TimeoutExpired:
-                pass
-            finally:
-                if EJ is not None:
-                    EJ.drop_board_lock()
-            try:
-                res = json.loads(rep.read_text(encoding="utf-8"))
-            except Exception:       # noqa: BLE001 -- none written
-                res = None
-            finally:
-                try:
-                    rep.unlink()
-                    rep.parent.rmdir()
-                except OSError:
-                    pass
-            if not isinstance(res, dict):
-                if ran is None:
-                    err = ("it was still going after %d minutes, so it was "
-                           "stopped. Some people may already be in Apex -- "
-                           "check Apex before pressing again."
-                           % (PASS_TIMEOUT_S // 60))
-                else:
-                    from automations.shared import log_excerpt as LE
-                    tail = LE.error_tail(
-                        (ran.stdout or "").splitlines()
-                        + (ran.stderr or "").splitlines())
-                    err = ("it ended without an answer (exit %s): %s"
-                           % (ran.returncode,
-                              " | ".join(tail[-4:])[:380] or "no output"))
-                res = {"status": "error", "mode": mode,
-                       "error": "new starts -> Apex: " + err}
-            if ran is not None and res.get("status") == "error":
-                lines = browser_lines(ran.stdout or "")
-                if lines:
-                    res.setdefault("browser_log", lines)
+                EJ.take_board_lock(owner="new starts -> Apex", pid=proc.pid)
+            log("office jobs: new starts -> Apex started on its own (pid %s); "
+                "it answers when it is done" % proc.pid)
+            return _stamp({"status": ANSWERS_ITSELF, "pid": proc.pid}, live)
         elif kind == "onboarding_switch":
             # WHO RUNS THIS OFFICE'S BOARD. The switch is a marker file on
             # THIS computer and stays that way -- one source of truth, which
@@ -1382,6 +1389,8 @@ def run_once(log=print) -> int:
             log("office jobs: %s for %s" % (j.get("kind"), rec["office_key"]))
             res = work(j, rec["office_key"], log=log)
             log("office jobs: %s -> %s" % (j.get("kind"), res.get("status")))
+            if res.get("status") == ANSWERS_ITSELF:
+                continue        # it sends its own answer when it is done
             if send_result(rec, j["job_id"], res):
                 answered += 1
     return answered

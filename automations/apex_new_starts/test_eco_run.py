@@ -487,14 +487,16 @@ def test_an_office_that_is_off_refuses_the_job_rather_than_running_it():
     assert "not switched on" in res["error"]
 
 
-# ------------------------- the agent runs the job in a process of its own
+# ------------------------- the agent starts the job detached; it answers itself
 
-def _spawn(monkeypatch, report=None, timeout=False, stdout="", busy=None):
-    """Stand in for the eco_run subprocess: record its command line and
-    write `report` where --report says, the way the real one does. The board
-    lock and the agent's state file are stood in for too -- `busy` names who
-    holds the lock -- so nothing here reads or writes this Mac's real ones."""
+def _spawn(monkeypatch, tmp_path=None, busy=None, fail=False):
+    """Stand in for starting the detached eco_run: record its command line
+    and how it was started. The board lock, the agent's state file and the
+    Apex log are stood in for too -- `busy` names who holds the lock -- so
+    nothing here reads or writes this Mac's real ones."""
+    import pathlib
     import subprocess
+    import tempfile
     from automations.icd_alerts import office_jobs as OJ
     from automations.icd_onboarding import eco_job as EJ
     from automations.icd_onboarding import office_steps as OS
@@ -503,31 +505,28 @@ def _spawn(monkeypatch, report=None, timeout=False, stdout="", busy=None):
     monkeypatch.setattr(EJ, "board_lock_held", lambda *a, **k: bool(busy))
     monkeypatch.setattr(EJ, "lock_owner", lambda: busy or "")
     monkeypatch.setattr(EJ, "take_board_lock",
-                        lambda owner="": seen["lock"].append(("take", owner)))
+                        lambda owner="", pid=None:
+                        seen["lock"].append(("take", owner, pid)))
     monkeypatch.setattr(EJ, "drop_board_lock",
                         lambda: seen["lock"].append(("drop",)))
     monkeypatch.setattr(OJ, "_load", lambda: json.loads(json.dumps(seen["state"])))
     monkeypatch.setattr(OJ, "_save", lambda st: seen.__setitem__("state", st))
+    d = pathlib.Path(tmp_path or tempfile.mkdtemp())
+    monkeypatch.setattr(OJ, "APEX_LOG", d / "apex-job.log")
 
-    class Done:
-        returncode = 0 if report is not None else 1
-        stderr = ""
+    class Proc:
+        pid = 4242
 
-    def run(cmd, **kw):
+    def popen(cmd, **kw):
+        if fail:
+            raise OSError("no python here")
         seen["cmd"] = list(cmd)
         seen["kw"] = kw
-        seen["lock_while_running"] = list(seen["lock"])
-        if timeout:
-            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
-        if report is not None:
-            at = cmd[cmd.index("--report") + 1]
-            with open(at, "w", encoding="utf-8") as f:
-                json.dump(report, f)
-        d = Done()
-        d.stdout = stdout
-        return d
+        return Proc()
 
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail(
+        "the job must not be run under the agent (subprocess.run)"))
     return seen
 
 
@@ -537,80 +536,82 @@ def _job(mode="live", job_id="j1", **payload):
             "payload": payload}
 
 
-def test_the_agent_runs_the_apex_job_in_a_process_of_its_own(monkeypatch):
-    """Run inside the agent, the calendar read died every time on Raf's box
-    (TargetClosedError, 2026-12-10): a second sync_playwright in one process
-    tears the first down. The job has to leave the agent's process."""
+def test_the_agent_starts_the_apex_job_detached_like_the_board_pass(
+        monkeypatch):
+    """Under the agent the board's page went at the first click, every time
+    (Raf's box, 2026-12-10, .5 and .6); the scheduled pass -- started detached
+    -- read the same calendar in the same browser minutes later. So the job is
+    started the way the pass is, and the agent does not wait for it."""
+    import os
+    import subprocess
     import sys
     from automations.icd_alerts import office_jobs as OJ
     monkeypatch.setattr(eco_run, "run_week", lambda *a, **k: pytest.fail(
         "run_week ran inside the agent's own process"))
-    seen = _spawn(monkeypatch, report={"status": "filled", "added": ["Ada"]})
+    seen = _spawn(monkeypatch)
     res = OJ.work(_job("live", genders={"Ada Fournier": "Female"}),
                   "raf", log=lambda *a: None)
     cmd = seen["cmd"]
     assert cmd[:4] == [sys.executable, "-u", "-m",
                        "automations.apex_new_starts.eco_run"]
+    assert cmd[cmd.index("--answer-job") + 1] == "j1"
     assert cmd[cmd.index("--office-key") + 1] == "raf"
     assert cmd[cmd.index("--week") + 1] == "2026-12-07"
     assert json.loads(cmd[cmd.index("--genders") + 1]) == {
         "Ada Fournier": "Female"}
     assert "--live" in cmd and "--preview" not in cmd
-    assert seen["kw"]["timeout"] == OJ.PASS_TIMEOUT_S
-    assert res["status"] == "filled" and res["added"] == ["Ada"]
+    assert seen["kw"]["stdin"] is subprocess.DEVNULL
+    if os.name != "nt":
+        assert seen["kw"]["start_new_session"] is True
+    assert res["status"] == OJ.ANSWERS_ITSELF
+
+
+def test_the_lock_is_held_under_the_detached_runs_own_pid(monkeypatch):
+    """So it frees when THAT process ends, and the board pass the same tick
+    is about to consider sees it held."""
+    from automations.icd_alerts import office_jobs as OJ
+    seen = _spawn(monkeypatch)
+    OJ.work(_job("live"), "raf", log=lambda *a: None)
+    assert seen["lock"] == [("take", "new starts -> Apex", 4242)]
+
+
+def test_the_agent_does_not_answer_for_a_job_that_answers_itself(
+        monkeypatch):
+    from automations.icd_alerts import config as C
+    from automations.icd_alerts import office_jobs as OJ
+    monkeypatch.setattr(C, "active_enrollments", lambda: [
+        {"office_key": "raf", "relay_url": "u", "relay_key": "k"}])
+    monkeypatch.setattr(OJ, "fetch_jobs", lambda rec: [_job("live")])
+    monkeypatch.setattr(OJ, "work", lambda j, k, log=print: {
+        "status": OJ.ANSWERS_ITSELF})
+    sent = []
+    monkeypatch.setattr(OJ, "send_result", lambda *a: sent.append(a) or True)
+    OJ.run_once(log=lambda *a: None)
+    assert sent == [], "a second answer would be the agent guessing"
 
 
 def test_a_dry_job_never_passes_live_and_a_preview_says_so(monkeypatch):
     from automations.icd_alerts import office_jobs as OJ
-    seen = _spawn(monkeypatch, report={"status": "preview", "people": []})
+    seen = _spawn(monkeypatch)
     OJ.work(_job("dry", preview=True), "raf", log=lambda *a: None)
     assert "--live" not in seen["cmd"]
     assert "--preview" in seen["cmd"]
 
 
-def test_a_job_that_runs_out_of_time_is_answered_not_raised(monkeypatch):
+def test_a_job_that_cannot_start_is_answered_and_takes_no_lock(monkeypatch):
     from automations.icd_alerts import office_jobs as OJ
-    _spawn(monkeypatch, timeout=True)
+    seen = _spawn(monkeypatch, fail=True)
     res = OJ.work(_job("live"), "raf", log=lambda *a: None)
-    assert res["status"] == "error"
-    assert "stopped" in res["error"] and "check Apex" in res["error"]
-
-
-def test_a_run_that_dies_before_its_report_says_why(monkeypatch):
-    from automations.icd_alerts import office_jobs as OJ
-    _spawn(monkeypatch, report=None,
-           stdout="reading the calendar\nRuntimeError: AppStream said no\n")
-    res = OJ.work(_job("live"), "raf", log=lambda *a: None)
-    assert res["status"] == "error"
-    assert "without an answer" in res["error"]
-    assert "AppStream said no" in res["error"]
-
-
-def test_the_job_holds_the_board_lock_while_it_runs_and_gives_it_back(
-        monkeypatch):
-    """So the scheduled board pass and the push wait for it, instead of
-    quitting its browser halfway through (Raf's box, 2026-12-10 14:17)."""
-    from automations.icd_alerts import office_jobs as OJ
-    seen = _spawn(monkeypatch, report={"status": "filled", "added": []})
-    OJ.work(_job("live"), "raf", log=lambda *a: None)
-    assert seen["lock_while_running"] == [("take", "new starts -> Apex")]
-    assert seen["lock"][-1] == ("drop",)
-
-
-def test_the_lock_is_given_back_even_when_the_run_times_out(monkeypatch):
-    from automations.icd_alerts import office_jobs as OJ
-    seen = _spawn(monkeypatch, timeout=True)
-    OJ.work(_job("live"), "raf", log=lambda *a: None)
-    assert seen["lock"][-1] == ("drop",)
+    assert res["status"] == "error" and "could not start" in res["error"]
+    assert seen["lock"] == []
 
 
 def test_a_busy_appstream_hands_the_job_back_rather_than_fighting_for_it(
         monkeypatch):
-    """Two things on the board's Chrome at once quit each other's browser.
-    Busy is not an error: 'deferred' and the relay queues it again."""
+    """Two things on the board's Chrome at once quit each other's browser
+    (14:17). Busy is not an error: 'deferred' and the relay queues it again."""
     from automations.icd_alerts import office_jobs as OJ
-    seen = _spawn(monkeypatch, report={"status": "filled"},
-                  busy="the scheduled board pass (8 min in)")
+    seen = _spawn(monkeypatch, busy="the scheduled board pass (8 min in)")
     res = OJ.work(_job("live"), "raf", log=lambda *a: None)
     assert res["status"] == "deferred"
     assert "cmd" not in seen, "nothing may start while the board is busy"
@@ -632,25 +633,105 @@ def test_a_job_handed_back_for_too_long_is_answered_not_bounced_all_night(
     assert "cmd" not in seen
 
 
-def test_its_turn_comes_round_and_it_runs(monkeypatch):
-    """Handed back once, then free on the next ask: it runs, and forgets that
-    it was waiting."""
+def test_its_turn_comes_round_and_it_starts(monkeypatch):
     import time
     from automations.icd_alerts import office_jobs as OJ
-    seen = _spawn(monkeypatch, report={"status": "filled", "added": ["Ada"]})
+    seen = _spawn(monkeypatch)
     seen["state"] = {"apex_waiting": {"j1": time.time() - 600}}
     res = OJ.work(_job("live"), "raf", log=lambda *a: None)
-    assert res["status"] == "filled"
+    assert res["status"] == OJ.ANSWERS_ITSELF
     assert "j1" not in seen["state"].get("apex_waiting", {})
 
 
 def test_a_preview_also_waits_its_turn(monkeypatch):
     """A preview reads the same calendar in the same Chrome."""
     from automations.icd_alerts import office_jobs as OJ
-    seen = _spawn(monkeypatch, report={"status": "preview"},
-                  busy="the scheduled board pass")
+    seen = _spawn(monkeypatch, busy="the scheduled board pass")
     res = OJ.work(_job("dry", preview=True), "raf", log=lambda *a: None)
     assert res["status"] == "deferred" and "cmd" not in seen
+
+
+# ---------------------------------------------- the detached run answers itself
+
+def _answering(monkeypatch, run=None, enrolled=True):
+    """eco_run --answer-job with the relay, the enrolment and the lock stood
+    in for. Returns what was sent and what happened to the lock."""
+    import os
+    from automations.icd_alerts import config as C
+    from automations.icd_alerts import office_jobs as OJ
+    got = {"sent": [], "dropped": 0}
+    monkeypatch.setattr(C, "active_enrollments", lambda: (
+        [{"office_key": "raf", "relay_url": "u", "relay_key": "k"}]
+        if enrolled else []))
+    monkeypatch.setattr(OJ, "send_result",
+                        lambda rec, jid, res: got["sent"].append((jid, res))
+                        or True)
+    monkeypatch.setattr(eco_run, "_drop_our_lock",
+                        lambda: got.__setitem__("dropped", got["dropped"] + 1))
+    if run is not None:
+        monkeypatch.setattr(eco_run, "run_week", run)
+    return got
+
+
+def test_the_detached_run_sends_its_own_answer_and_gives_the_lock_back(
+        monkeypatch):
+    got = _answering(monkeypatch, run=lambda start, **k: {
+        "status": "filled", "added": ["Ada Fournier"], "needs_hand": []})
+    code = eco_run.main(["--office", "11280", "--office-key", "raf",
+                         "--week", "2026-12-07", "--answer-job", "j9"])
+    assert code == 0
+    [(jid, res)] = got["sent"]
+    assert jid == "j9" and res["status"] == "filled"
+    assert res["added"] == ["Ada Fournier"]
+    assert "release" in res or "mode" in res, "stamped like every answer"
+    assert got["dropped"] >= 1
+
+
+def test_a_run_that_raises_still_answers(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("AppStream said no")
+    got = _answering(monkeypatch, run=boom)
+    eco_run.main(["--office", "11280", "--office-key", "raf",
+                  "--answer-job", "j9"])
+    [(jid, res)] = got["sent"]
+    assert res["status"] == "error" and "AppStream said no" in res["error"]
+    assert got["dropped"] >= 1
+
+
+def test_a_refused_live_run_answers_the_refusal(monkeypatch):
+    import dataclasses
+    from automations.office_admin import config as OC
+    dry_raf = dataclasses.replace(OC.office("raf"), apex_mode="dry")
+    monkeypatch.setattr(OC, "office", lambda key: dry_raf)
+    got = _answering(monkeypatch, run=lambda *a, **k: pytest.fail(
+        "a refused --live opens nothing"))
+    eco_run.main(["--office", "1", "--office-key", "raf", "--live",
+                  "--answer-job", "j9"])
+    [(jid, res)] = got["sent"]
+    assert res["status"] == "error" and "not live" in res["error"]
+
+
+def test_no_enrolment_here_runs_nothing(monkeypatch):
+    got = _answering(monkeypatch, enrolled=False, run=lambda *a, **k:
+                     pytest.fail("nowhere to answer, so nothing may run"))
+    assert eco_run.main(["--office", "1", "--office-key", "raf",
+                         "--answer-job", "j9"]) == 2
+    assert got["sent"] == []
+
+
+def test_it_gives_back_only_its_own_lock(monkeypatch, tmp_path):
+    import os
+    from automations.icd_onboarding import eco_job as EJ
+    lock = tmp_path / "lock"
+    monkeypatch.setattr(EJ, "lock_path", lambda: lock)
+    dropped = []
+    monkeypatch.setattr(EJ, "drop_board_lock", lambda: dropped.append(1))
+    lock.write_text("%d %d the resume push" % (0, os.getpid() + 1))
+    eco_run._drop_our_lock()
+    assert dropped == [], "someone else's lock is not ours to give back"
+    lock.write_text("%d %d new starts -> Apex" % (0, os.getpid()))
+    eco_run._drop_our_lock()
+    assert dropped == [1]
 
 
 def test_the_command_line_refuses_live_for_an_office_not_switched_to_live(
