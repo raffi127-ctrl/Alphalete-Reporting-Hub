@@ -209,6 +209,17 @@ class PageTest(unittest.TestCase):
         self.assertNotIn("Full audit doc", h)                       # the page is the audit (Megan, 12/9)
         self.assertIn("https://fathom.video/share/x", h)
 
+    def test_script_lines_are_cards_in_what_went_wrong(self):
+        # Megan, 2026-12-09: no separate "Other script lines"; "Correct verbiage"
+        import copy
+        r = copy.deepcopy(next(r for _, r, why in ROWS if r and not why))
+        r["skipped_portions"] = [{"portion": "management", "kind": "incorrect_verbiage",
+                                  "note": '"within six months" @08:07'}]
+        h = day_pdf.build_html("Valentina", dt.date(2026, 12, 8), [(ROWS[0][0], r, "")])
+        self.assertNotIn("Other script lines", h)
+        self.assertNotIn("Different words", h)
+        self.assertIn("Correct verbiage: management", h)
+
     def test_not_scored_interview_still_has_a_tab(self):
         self.assertIn("Not scored — empty", self.html)
 

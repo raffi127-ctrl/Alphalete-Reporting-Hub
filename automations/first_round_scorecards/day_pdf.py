@@ -696,14 +696,20 @@ def _call_page(i: int, rows, name: str, doc_link: str) -> str:
     office = r.get("script_office") or ""
     lines = dict(grade.build(office)["portions"])
     parts = {k: _breakdown(_you((items.get(k) or {}).get("note") or "")) for k in wrong}
-    n_fix = sum(max(len(parts[k][0]), 1) if kind[k] == "must" else
-                max(len(parts[k][0]) + len(parts[k][1]), 1) for k in wrong)
+    # the script lines a missed item's card doesn't already point at
+    shown = {p for k in wrong for p in ITEM_LINES.get(k, []) if p in lines}
+    if (items.get("check_ins") or {}).get("happened"):
+        shown.add("check_ins")
+    gaps = [g for g in grade.skipped(r) if g[0] not in shown]
+    verb = [g for g in grade.verbiage(r) if g[0] not in shown]
+    # Megan, 2026-12-09: one list, one card per thing to fix -- the script lines
+    # look just like the missed items (no separate "Other script lines")
+    n_fix = len(wrong) + len(gaps) + len(verb)
     out.append("<div class=h3>What went wrong"
                + (f' <span class="muted">{n_fix} thing{"" if n_fix == 1 else "s"} to fix</span>'
-                  if wrong else "") + "</div>")
-    if not wrong:
+                  if n_fix else "") + "</div>")
+    if not n_fix:
         out.append('<div class="ok-note">🟢 Nothing — every item passed.</div>')
-    shown = set()
     for k in wrong:
         red = kind[k] == "red"
         bad, good = parts[k]
@@ -712,7 +718,6 @@ def _call_page(i: int, rows, name: str, doc_link: str) -> str:
         # Megan, 2026-12-09: no "Say this next time" box -- the button opens
         # the script on that part, highlighted in the button's colour
         say_at = next((p for p in ITEM_LINES.get(k, []) if p in lines), "")
-        shown.update(p for p in ITEM_LINES.get(k, []) if p in lines)
         view = (f'<a class="view" style="background:{_hue(say_at)}" href="#{_sid(office, say_at)}">'
                 f'View the script →</a>') if say_at else ""
         out.append(f'<div class="card"><div class="ch"><span class="ic {"red" if red else "must"}">'
@@ -724,32 +729,22 @@ def _call_page(i: int, rows, name: str, doc_link: str) -> str:
             out.append(f'<div class="ln ok"><span class="g yes">✓</span><span>{_linked(t, share)}</span></div>')
         out.append("</div>")
     # Megan, 2026-12-09: no coaching paragraphs ("word vomit") -- each line to
-    # work on links to the whole script with that part highlighted
-    if (items.get("check_ins") or {}).get("happened"):
-        shown.add("check_ins")
-    # Megan, 2026-12-09: these looked like a page footer -- each one is a card
-    # like "What went wrong", in amber (no points lost, still to work on)
-    view = lambda key: (f'<a class="view" style="background:{_hue(key)}" '
-                        f'href="#{_sid(office, key)}">View the script →</a>')
-    gaps = [g for g in grade.skipped(r) if g[0] not in shown]
-    verb = [g for g in grade.verbiage(r) if g[0] not in shown]
-    if gaps or verb:
-        n = len(gaps) + len(verb)
-        out.append(f'<div class=h3>Other script lines <span class="muted">{n} more '
-                   f'{"line" if n == 1 else "lines"} to work on</span></div>')
-
-    def soft(key: str, title: str, badge: str, body: str) -> str:
-        return (f'<div class="card soft"><div class="ch"><span class="ic soft">✎</span>'
-                f'<b>{html.escape(title)}</b>{view(key)}<span class="kind soft">{badge}</span></div>'
-                f'<div class="ln"><span class="g">•</span><span>{body}</span></div></div>')
+    # work on links to the whole script with that part highlighted. "Correct
+    # verbiage", not "Different words".
+    def line_card(key: str, title: str, badge: str, body: str) -> str:
+        return (f'<div class="card"><div class="ch"><span class="ic must">✗</span>'
+                f'<b>{html.escape(title)}</b><a class="view" style="background:{_hue(key)}" '
+                f'href="#{_sid(office, key)}">View the script →</a>'
+                f'<span class="kind must">{badge}</span></div>'
+                f'<div class="ln"><span class="g no">✗</span><span>{body}</span></div></div>')
     for key, _line, note in gaps:
-        out.append(soft(key, f"Skipped: {_pname(key).lower()}", "Skipped",
-                        _linked(_you(note) or "You skipped this part.", share)))
+        out.append(line_card(key, f"Missed: {_pname(key).lower()}", "Script line",
+                             _linked(_you(note) or "You skipped this part.", share)))
     for key, _line, note in verb:
         said = _you(note)
         label = "" if said.startswith("You ") else "You said "
-        out.append(soft(key, f"Different words: {_pname(key).lower()}", "Wording",
-                        html.escape(label) + _linked(said, share)))
+        out.append(line_card(key, f"Correct verbiage: {_pname(key).lower()}", "Verbiage",
+                             html.escape(label) + _linked(said, share)))
     out.append("</div>")
     return "".join(out)
 
