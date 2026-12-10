@@ -638,19 +638,23 @@ def wrong_chat_reason(els: List[Dict], handles: List[str], new_start,
     """'' when the open details panel is THIS chat: as many people as the
     chat, no number that isn't in the chat, and the new start in it (by
     number -- `new_start` is one handle or the list of non-upline handles --
-    or, when Lucy 1 has them in Contacts, by first name). At most ONE member
-    may show as a name instead of a number. Anything else names the mismatch
-    -- and nothing gets clicked."""
+    or, when Lucy 1 has them in Contacts, by first name). Members Lucy 1 has
+    in Contacts show as NAMES (two uplines, 12/9): allowed as long as the
+    numbers + names add up exactly. Anything else names the mismatch -- and
+    nothing gets clicked."""
     members = _members(els)
     want = {pair_chat.last10(h) for h in handles}
     nums, by_name = [], []
     for d in members:
         digits = re.sub(r"\D", "", d["desc"])
-        (nums if len(digits) >= 10 else by_name).append(digits[-10:] or d["desc"])
+        if len(digits) >= 10:
+            nums.append(digits[-10:])
+        else:
+            by_name.append(d["desc"])
     anchors = [new_start] if isinstance(new_start, str) else list(new_start)
     anchors = {pair_chat.last10(h) for h in anchors if h}
-    named_new_start = (len(first) >= 3 and len(by_name) == 1
-                       and first.lower() in by_name[0].lower())
+    named_new_start = (len(first) >= 3
+                       and any(first.lower() in n.lower() for n in by_name))
     if not (anchors & set(nums)) and not named_new_start:
         return "the open chat doesn't have the new start's number in it"
     if len(members) != len(want):
@@ -658,8 +662,8 @@ def wrong_chat_reason(els: List[Dict], handles: List[str], new_start,
     stray = [n for n in nums if n not in want]
     if stray:
         return "the open chat has %d number(s) this chat doesn't" % len(stray)
-    if len(by_name) > 1 or len(want - set(nums)) != len(by_name):
-        return "the open chat shows %d people by name, not number" % len(by_name)
+    if len(set(nums)) != len(nums) or len(want - set(nums)) != len(by_name):
+        return "the open chat's numbers + names don't add up to this chat"
     return ""
 
 
@@ -779,6 +783,13 @@ def leave_open_chat(log=print) -> str:
             confirm = ok[0]
             break
     if confirm is None:
+        seen = []
+        for pool in _confirm_pools(a):
+            for d in pool:
+                if d["role"] in ("AXButton", "AXSheet", "AXDialog", "AXWindow") \
+                        and not re.search(r"\d{3}", d["title"] + d["desc"]):
+                    seen.append("%s:%s" % (d["role"][2:], (d["title"] or d["desc"])[:24]))
+        log("      on screen after Leave: %s" % " | ".join(seen[-25:]))
         _escape()
         return "pressed Leave but no confirm box came up -- still in the chat"
     ax.press(confirm["el"])
@@ -820,7 +831,9 @@ def pending_chats() -> List[Dict]:
     out = []
     for name, v in state[week].items():
         cid = v.get("chat_id")
-        if not cid or (v.get("named") and v.get("left")) or cid not in by_id:
+        # 'left' in the state is NOT trusted (12/9: 17 chats marked left still
+        # had Lucy in them) -- every chat made this week is re-checked.
+        if not cid or cid not in by_id:
             continue
         others = [h for h in by_id[cid] if pair_chat.last10(h) not in ups]
         out.append({"name": name, "chat_id": cid, "chat_name": v.get("chat_name", ""),
@@ -1071,7 +1084,12 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
             return {}
     left_to_do = {c["name"]: c for c in pend}
     done: Dict[str, Dict] = {}
-    log("Unfinished upline chats this week: %d" % len(pend))
+    log("Upline chats to check this week: %d" % len(pend))
+    for c in pend:
+        odd = [h for h in c["handles"] if len(re.sub(r"\D", "", h)) < 10]
+        if odd or not c["others"]:
+            log("  note: %s -- %d people, %d not phone numbers, %d non-upline"
+                % (c["name"], len(c["handles"]), len(odd), len(c["others"])))
     if not pend:
         return done
     a, _ = _ensure_window()
@@ -1122,6 +1140,21 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
             name, c = hits[0]
             res = {"renamed": chat_name(c["chat_id"]) == c["chat_name"],
                    "left": False, "note": ""}
+            untouched = res["renamed"] and not (leave and _leave_btn(els))
+            if untouched:
+                # Named, and Lucy is already out: nothing to click, so the
+                # list didn't move -- just step on.
+                res["left"] = leave
+                res["note"] = ""
+                res["found"] = True
+                done[name] = res
+                del left_to_do[name]
+                if on_done:
+                    on_done(name, res)
+                log("  %-28s already named, Lucy already out" % name[:28])
+                _steps(1)
+                idx += 1
+                continue
             if not click:
                 res["note"] = "found at chat %d (rehearsal -- nothing clicked)" % idx
             else:

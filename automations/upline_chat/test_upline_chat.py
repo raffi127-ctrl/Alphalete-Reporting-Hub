@@ -194,11 +194,17 @@ class RightChatGuard(unittest.TestCase):
         self.assertTrue(CH.wrong_chat_reason(els, self.HANDLES, ["+14695550000"],
                                              first="Macie"))
 
-    def test_two_names_never_match(self):
+    def test_uplines_shown_by_contact_name(self):
+        # Lucy 1, 12/9: two uplines are in her Contacts -> names, not numbers.
         from automations.upline_chat import chat as CH
-        els = self._els(["Jacqueline Alvizo", "Someone Else", "(214) 555-0001"])
-        self.assertTrue(CH.wrong_chat_reason(els, self.HANDLES, ["+14695550000"],
-                                             first="Jacqueline"))
+        els = self._els(["(469) 555-0000", "Raf", "Bas"])
+        self.assertEqual(CH.wrong_chat_reason(els, self.HANDLES, ["+14695550000"]), "")
+
+    def test_names_must_add_up(self):
+        from automations.upline_chat import chat as CH
+        els = self._els(["(469) 555-0000", "Raf", "(214) 555-0001", "(214) 555-0001"])
+        self.assertTrue(CH.wrong_chat_reason(els, self.HANDLES + ["+12145550003"],
+                                             ["+14695550000"]))
 
     def test_stray_number_same_count(self):
         from automations.upline_chat import chat as CH
