@@ -121,6 +121,37 @@ APEX_LOG = C.APP_DIR / "apex-job.log"
 # answers "stopped -- check Apex before pressing again" and frees the lock.
 APEX_RUN_MAX_S = 40 * 60
 
+
+def _apex_run_alive(rec, now: Optional[float] = None) -> str:
+    """Who is still typing into Apex here, or '' when nobody is.
+
+    `rec` is what the agent wrote when it started the last run: its pid, its
+    job and when. A run older than its own ceiling (APEX_RUN_MAX_S, plus a
+    margin) is over whatever the pid says -- a recycled pid must not hold Apex
+    forever. On a Mac or Linux a pid that is gone is over too. Windows is
+    answered by the clock alone: `os.kill(pid, 0)` there is not a question,
+    it ends the process.
+    """
+    if not isinstance(rec, dict):
+        return ""
+    try:
+        pid = int(rec.get("pid") or 0)
+        at = float(rec.get("at") or 0)
+    except (TypeError, ValueError):
+        return ""
+    now = time.time() if now is None else now
+    if not pid or now - at > APEX_RUN_MAX_S + 120:
+        return ""
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return ""
+        except Exception:       # noqa: BLE001 -- unknowable counts as running
+            pass
+    return "the Apex press started at %s" % time.strftime(
+        "%H:%M", time.localtime(at))
+
 # WHICH LINES OF A FAILED PASS'S OWN LOG COME BACK WITH IT.
 #
 # A STEP ERROR WITHOUT THE PASS'S LOG is how this board cost four releases of
@@ -809,8 +840,8 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                                         "office's board." % office_key}, live)
             live = live and mode == "live"
             # New starts -> Apex. The job carries a DATE and nothing else: who
-            # is in the week is read here, off this office's own training
-            # calendar, so a list cannot be posted in from outside.
+            # is in the week is read here, off this office's own OBCL board,
+            # so a list cannot be posted in from outside.
             payload = job.get("payload") or {}
             # TWO SHAPES OF THE SAME JOB. `preview` opens nothing and
             # saves nothing: it returns the week's names and the gender that
@@ -818,40 +849,28 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # before they press it (Megan, 2026-11-24). The send that follows
             # carries their answers back in `genders`, and those win over the
             # guesser -- see run_week. Who is IN the week is still read here,
-            # off this office's own calendar; only the gender answers come
-            # from outside, and a gender cannot add or remove anybody.
+            # off this office's own board; only the gender answers come from
+            # outside, and a gender cannot add or remove anybody.
             #
-            # IN A PROCESS OF ITS OWN, like the onboarding pass below and for
-            # the same reason. Run here, inside the agent (which drives
-            # Playwright of its own), the calendar read died every time on
-            # Raf's box -- "TargetClosedError ... has been closed", four live
-            # presses on 2026-12-10, nobody added -- because a second
-            # sync_playwright in one process tears the first one down.
-            # Relaunching Chrome did not help; it was never Chrome.
+            # IN A PROCESS OF ITS OWN: the Apex typing takes as long as a
+            # week of people takes, and the agent's tick must not wait on it.
             week_start = dt.date.fromisoformat(
                 str(payload.get("week_start"))).isoformat()
-            # AND IT TAKES ITS TURN ON THIS OFFICE'S APPSTREAM, like everything
-            # else that signs in to it here -- the scheduled board pass, the
-            # no-shows walk, the on-demand pass, the resume push. Measured on
-            # Raf's box 2026-12-10 14:17 (release .5): this job started while
-            # the scheduled board pass was mid-calendar, each quit the board's
-            # Chrome "so this pass has it to itself", and the two killed each
-            # other -- the pass logged "the page was CLOSED, the browser
-            # context was CLOSED" and this job "TargetClosedError". Nobody was
-            # added. Busy is not an error and not a reason to press again:
-            # the job goes back 'deferred', the relay queues it again, and the
-            # next ask tries again (APEX_WAIT_MAX_S says for how long).
+            # ONE APEX RUN AT A TIME -- AND NOTHING ELSE TO WAIT FOR. Until
+            # 2026.12.10.9 this job read the office's AppStream calendar, so it
+            # waited its turn behind the board pass and the resume push and
+            # held the board lock while it ran. It reads the OBCL board now
+            # (through the relay -- `eco_run.from_the_board`), opens no
+            # AppStream and no board Chrome, so neither applies: waiting would
+            # only queue it behind a push that holds the lock 25 minutes in
+            # every 30, and holding the lock through a week's typing would stop
+            # the push for as long. What it does share is the Apex profile,
+            # which opens once at a time -- so an earlier press still typing
+            # hands this one back ('deferred'; the relay queues it again).
             jid = str(job.get("job_id") or "")
-            try:
-                from automations.icd_onboarding import eco_job as EJ
-            except Exception:       # noqa: BLE001 -- an older copy: no lock
-                EJ = None
-            if EJ is not None and EJ.board_lock_held():
-                try:
-                    who = EJ.lock_owner() or "another job"
-                except Exception:   # noqa: BLE001
-                    who = "another job"
-                st = _load()
+            st = _load()
+            who = _apex_run_alive(st.get("apex_run"))
+            if who:
                 waits = st.setdefault("apex_waiting", {})
                 now_s = time.time()
                 for k in [k for k, v in waits.items()
@@ -861,19 +880,17 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                 if now_s - first < APEX_WAIT_MAX_S:
                     waits[jid] = first
                     _save(st)
-                    log("office jobs: new starts -> Apex waits its turn -- %s "
-                        "is on this office's AppStream; handed back, the "
-                        "next ask tries again" % who)
+                    log("office jobs: new starts -> Apex waits -- %s is still "
+                        "typing; handed back, the next ask tries again" % who)
                     return _stamp({"status": "deferred", "busy": who}, live)
                 waits.pop(jid, None)
                 _save(st)
                 return _stamp({"status": "error", "busy": True, "mode": mode,
                                "error": "new starts -> Apex waited %d minutes "
-                                        "for this office's AppStream and %s "
-                                        "still had it. Nothing was opened; "
-                                        "press again."
+                                        "for %s to finish and it was still "
+                                        "going. Nothing was opened; check "
+                                        "Apex, then press again."
                                         % (APEX_WAIT_MAX_S // 60, who)}, live)
-            st = _load()
             if jid in (st.get("apex_waiting") or {}):
                 st["apex_waiting"].pop(jid, None)
                 _save(st)
@@ -923,11 +940,11 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                                "error": "new starts -> Apex could not start "
                                         "here (%s). Nothing was opened."
                                         % type(e).__name__}, live)
-            # THE LOCK CARRIES THE CHILD'S PID, so it frees the moment that
-            # process ends however it ends, and the board pass this same tick
-            # is about to consider sees it held.
-            if EJ is not None:
-                EJ.take_board_lock(owner="new starts -> Apex", pid=proc.pid)
+            # WHO IS TYPING, so the next press waits for it (above). No board
+            # lock: this run shares nothing with the board pass or the push.
+            st = _load()
+            st["apex_run"] = {"pid": proc.pid, "jid": jid, "at": time.time()}
+            _save(st)
             log("office jobs: new starts -> Apex started on its own (pid %s); "
                 "it answers when it is done" % proc.pid)
             return _stamp({"status": ANSWERS_ITSELF, "pid": proc.pid}, live)

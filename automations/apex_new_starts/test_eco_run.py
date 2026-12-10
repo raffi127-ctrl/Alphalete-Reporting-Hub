@@ -6,7 +6,7 @@ relay -- which is where a mistake would be expensive and silent.
 
 Four things it refuses to let through:
 
-  * a calendar that could not be read reported as "nobody started";
+  * a board that could not be read reported as "nobody started";
   * somebody filled from a packet with holes in it;
   * a Social reaching the relay, which is a Google Sheet;
   * a dry run asking Blue Ink for a Social at all.
@@ -49,87 +49,72 @@ def _hire(name, *, packet=True, full=True, ssn=False):
 
 # ------------------------------------------------------ a week nobody can read
 
-def test_an_unreadable_calendar_is_an_error_not_an_empty_week(monkeypatch):
+def test_an_unreadable_board_is_an_error_not_an_empty_week(monkeypatch):
     """"0 new starts" here would quietly leave real people off payroll."""
-    from automations.office_admin import fdot
-    monkeypatch.setattr(fdot, "read_week",
-                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("banner gone")))
-    monkeypatch.setattr("automations.applicant_tracker.applicantstream.session",
-                        lambda *a, **k: _FakeSession())
-    res = eco_run.run_week(MONDAY, office_appstream="11280", log=lambda *a: None)
+    monkeypatch.setattr(eco_run, "_board_rows",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            RuntimeError("relay said no")))
+    res = eco_run.run_week(MONDAY, office_appstream="11280", office_key="raf",
+                           log=lambda *a: None)
     assert res["status"] == "error"
-    assert "training calendar" in res["error"]
+    assert "onboarding board" in res["error"] and "relay said no" in res["error"]
 
 
-class TargetClosedError(Exception):
-    """Named like patchright's, which is how run_week recognises it."""
-
-
-def _calendar(monkeypatch, *outcomes):
-    """read_week answers each call with the next outcome (raise or rows)."""
-    from automations.office_admin import fdot
-    from automations.icd_onboarding import eco_steps
-    left = list(outcomes)
-    relaunched = []
-
-    def read_week(*a, **k):
-        got = left.pop(0)
-        if isinstance(got, BaseException):
-            raise got
-        return got
-
-    monkeypatch.setattr(fdot, "read_week", read_week)
-    monkeypatch.setattr("automations.applicant_tracker.applicantstream.session",
-                        lambda *a, **k: _FakeSession())
-    monkeypatch.setattr(eco_steps, "forget_board_chrome",
-                        lambda: relaunched.append(1))
-    return relaunched
-
-
-def test_the_calendar_is_read_inside_a_held_session_like_the_board_pass(
-        monkeypatch):
-    """Without the hold the board's page went at the first click, six times
-    on Raf's box (2026-12-10); a dry seed through `hold_appstream` read the
-    same calendar at 15:32. The hold is released once the read is done, so
-    the Apex session after it is the only Playwright open."""
-    from automations.office_admin import fdot
+def test_no_appstream_is_opened_for_the_week(monkeypatch):
+    """Megan, 2026-12-10: "use the OBCL". The calendar walk lost its page at
+    the first click six runs running on Raf's box; the board already says who
+    turned up. Nothing here may reach for ApplicantStream again."""
     from automations.icd_onboarding import sessions as SES
-    seen = []
-    _calendar(monkeypatch, [])
-    monkeypatch.setattr(fdot, "read_week", lambda *a, **k:
-                        seen.append(dict(SES._HELD)) or [])
-    eco_run.run_week(MONDAY, office_appstream="11280", office_key="raf",
-                     log=lambda *a: None)
-    assert seen and "raf" in seen[0], "read outside a held session"
-    assert "raf" not in SES._HELD, "the hold must end with the read"
+    monkeypatch.setattr(SES, "appstream_anywhere", lambda *a, **k: pytest.fail(
+        "the Apex job opened ApplicantStream"))
+    _patch(monkeypatch, rows=[], hires={})
+    res = eco_run.run_week(MONDAY, office_appstream="11280", office_key="raf",
+                           log=lambda *a: None)
+    assert res["status"] == "none"
 
 
-def test_a_browser_that_lost_its_window_is_relaunched_once(monkeypatch):
-    """Raf's box, 2026-12-10 12:22 and 12:52: both Apex presses died reading
-    the calendar on a closed context. The board steps relaunch and carry on;
-    this job now does the same."""
-    gone = TargetClosedError("Locator.count: Target page, context or browser "
-                             "has been closed")
-    relaunched = _calendar(monkeypatch, gone, [])
-    res = eco_run.run_week(MONDAY, office_appstream="11280", log=lambda *a: None)
-    assert relaunched == [1]
-    assert res["status"] == "none"          # the second read worked
+# ------------------------------------------------- who the board sends to Apex
+
+def _board(first, last, showed="11/02/2026", removed="", why=""):
+    return {"Name": first, "Last Name": last,
+            "Email": "%s@example.com" % first.lower(),
+            "Phone": "(555) 010-0001", B.SHOWED_UP: showed,
+            B.TERMINATED_AT: removed, B.REMOVED_WHY: why}
 
 
-def test_it_relaunches_only_once(monkeypatch):
-    gone = TargetClosedError("has been closed")
-    relaunched = _calendar(monkeypatch, gone, gone)
-    res = eco_run.run_week(MONDAY, office_appstream="11280", log=lambda *a: None)
-    assert relaunched == [1]
-    assert res["status"] == "error" and "training calendar" in res["error"]
+def test_only_people_who_turned_up_and_are_still_on_go():
+    rows = [_board("Ada", "Fournier"),
+            _board("Bruno", "Castell", showed=""),
+            _board("Cora", "Nilsen", showed=B.NO_SHOW),
+            _board("Dev", "Rao", removed="11/03/2026", why="Quit")]
+    got = eco_run.from_the_board(rows, log=lambda *a: None)
+    assert [(r["first_name"], r["last_name"]) for r in got] == [
+        ("Ada", "Fournier")]
 
 
-def test_a_calendar_that_cannot_be_read_is_not_retried(monkeypatch):
-    """Relaunching a browser does not fix a missing banner."""
-    relaunched = _calendar(monkeypatch, RuntimeError("banner gone"))
-    res = eco_run.run_week(MONDAY, office_appstream="11280", log=lambda *a: None)
-    assert relaunched == []
-    assert res["status"] == "error"
+def test_a_board_row_comes_out_the_way_the_calendar_gave_it():
+    [r] = eco_run.from_the_board([_board("Ada", "Fournier")],
+                                 log=lambda *a: None)
+    assert r == {"first_name": "Ada", "last_name": "Fournier",
+                 "email": "ada@example.com", "phone": "5550100001"}
+    [p] = eco_run.starters([r], day=MONDAY)
+    assert p.name == "Ada Fournier" and p.hire_date == MONDAY
+
+
+def test_somebody_on_the_board_twice_goes_once():
+    got = eco_run.from_the_board([_board("Ada", "Fournier"),
+                                  _board("Ada", "Fournier", showed="11/04/2026")],
+                                 log=lambda *a: None)
+    assert len(got) == 1
+
+
+def test_the_counts_are_said_out_loud():
+    said = []
+    eco_run.from_the_board([_board("Ada", "Fournier"),
+                            _board("Bruno", "Castell", showed=""),
+                            _board("Dev", "Rao", removed="x")], log=said.append)
+    assert any("1 turned up" in l and "1 removed" in l and "1 not marked yet"
+               in l for l in said), said
 
 
 def test_a_genuinely_empty_week_says_none(monkeypatch):
@@ -246,16 +231,13 @@ def test_one_person_apex_refuses_does_not_stop_the_rest(monkeypatch):
 def test_any_day_in_the_week_runs_that_week(monkeypatch):
     seen = {}
 
-    def fake_read_week(app, office, monday, log=print):
+    def fake_board(office_key, monday, log=print):
         seen["monday"] = monday
         return []
 
-    from automations.office_admin import fdot
-    monkeypatch.setattr(fdot, "read_week", fake_read_week)
-    monkeypatch.setattr("automations.applicant_tracker.applicantstream.session",
-                        lambda *a, **k: _FakeSession())
+    monkeypatch.setattr(eco_run, "_board_rows", fake_board)
     eco_run.run_week(dt.date(2026, 11, 6), office_appstream="11280",
-                     log=lambda *a: None)
+                     office_key="raf", log=lambda *a: None)
     assert seen["monday"] == MONDAY
 
 
@@ -282,28 +264,25 @@ def test_the_sweep_knows_the_kind():
 
 # ------------------------------------------------------------------ helpers
 
-class _FakeSession:
-    def __enter__(self):
-        return object()
-
-    def __exit__(self, *a):
-        return False
-
-
 def _patch(monkeypatch, *, rows, hires, for_people=None, removed=(),
            genders=None):
-    from automations.office_admin import fdot
-    monkeypatch.setattr(fdot, "read_week", lambda *a, **k: rows)
-    monkeypatch.setattr("automations.applicant_tracker.applicantstream.session",
-                        lambda *a, **k: _FakeSession())
+    # THE BOARD, as the relay would hand it over: everybody in `rows` turned up,
+    # and anybody whose folded name is in `removed` was taken off. The board
+    # read is a GOOGLE SHEETS (or relay) call -- unpatched, every one of these
+    # tests opened Raf's live onboarding board (noticed 2026-11-11).
+    gone = set(removed)
+    board = [{"Name": r["first_name"], "Last Name": r["last_name"],
+              "Email": r.get("email", ""), "Phone": r.get("phone", ""),
+              B.SHOWED_UP: "11/02/2026",
+              B.TERMINATED_AT: ("11/03/2026" if B._fold(
+                  "%s %s" % (r["first_name"], r["last_name"])) in gone
+                  else "")}
+             for r in rows]
+    monkeypatch.setattr(eco_run, "_board_rows",
+                        lambda office_key, monday, log=print: list(board))
     monkeypatch.setattr(BID, "for_people",
                         for_people or (lambda people, *a, **k: dict(hires or {})))
     monkeypatch.setattr(eco_run, "fill_one", lambda *a, **k: None)
-    # The board read is a GOOGLE SHEETS call. Unpatched, every one of these
-    # tests opened Raf's live onboarding board -- about 67 seconds, and a unit
-    # test that depends on today's real data (noticed 2026-11-11).
-    monkeypatch.setattr(eco_run, "_removed_on_the_board",
-                        lambda office_key, monday, log=print: set(removed))
     # The GENDER read is a Sheets call too, and it is read before the plan now
     # -- Apex refuses the profile tab without one. These people have one
     # unless a test says otherwise, because that is the ordinary case; the
@@ -510,8 +489,10 @@ def test_an_office_that_is_off_refuses_the_job_rather_than_running_it():
 def _spawn(monkeypatch, tmp_path=None, busy=None, fail=False):
     """Stand in for starting the detached eco_run: record its command line
     and how it was started. The board lock, the agent's state file and the
-    Apex log are stood in for too -- `busy` names who holds the lock -- so
-    nothing here reads or writes this Mac's real ones."""
+    Apex log are stood in for too, so nothing here reads or writes this Mac's
+    real ones. `busy` means an earlier Apex press is still typing (its pid is
+    this test's own, so it is alive); a busy BOARD is stood in for regardless,
+    and must make no difference."""
     import pathlib
     import subprocess
     import tempfile
@@ -519,9 +500,14 @@ def _spawn(monkeypatch, tmp_path=None, busy=None, fail=False):
     from automations.icd_onboarding import eco_job as EJ
     from automations.icd_onboarding import office_steps as OS
     monkeypatch.setattr(OS, "uses_blueink", lambda key: True)
+    import os
+    import time
     seen = {"lock": [], "state": {}}
-    monkeypatch.setattr(EJ, "board_lock_held", lambda *a, **k: bool(busy))
-    monkeypatch.setattr(EJ, "lock_owner", lambda: busy or "")
+    if busy:
+        seen["state"]["apex_run"] = {"pid": os.getpid(), "jid": "j0",
+                                     "at": time.time() - 60}
+    monkeypatch.setattr(EJ, "board_lock_held", lambda *a, **k: True)
+    monkeypatch.setattr(EJ, "lock_owner", lambda: "the resume push")
     monkeypatch.setattr(EJ, "take_board_lock",
                         lambda owner="", pid=None:
                         seen["lock"].append(("take", owner, pid)))
@@ -584,13 +570,23 @@ def test_the_agent_starts_the_apex_job_detached_like_the_board_pass(
     assert res["status"] == OJ.ANSWERS_ITSELF
 
 
-def test_the_lock_is_held_under_the_detached_runs_own_pid(monkeypatch):
-    """So it frees when THAT process ends, and the board pass the same tick
-    is about to consider sees it held."""
+def test_it_neither_waits_for_nor_takes_the_board_lock(monkeypatch):
+    """It reads the OBCL now, not AppStream: a push holding the board lock is
+    no reason to wait, and holding the lock through a week's typing would stop
+    the push for as long (2026.12.10.9)."""
+    from automations.icd_alerts import office_jobs as OJ
+    seen = _spawn(monkeypatch)          # the board lock reads as held
+    res = OJ.work(_job("live"), "raf", log=lambda *a: None)
+    assert res["status"] == OJ.ANSWERS_ITSELF
+    assert seen["lock"] == []
+
+
+def test_it_writes_down_who_is_typing(monkeypatch):
     from automations.icd_alerts import office_jobs as OJ
     seen = _spawn(monkeypatch)
     OJ.work(_job("live"), "raf", log=lambda *a: None)
-    assert seen["lock"] == [("take", "new starts -> Apex", 4242)]
+    run = seen["state"]["apex_run"]
+    assert run["pid"] == 4242 and run["jid"] == "j1" and run["at"] > 0
 
 
 def test_the_agent_does_not_answer_for_a_job_that_answers_itself(
@@ -624,16 +620,14 @@ def test_a_job_that_cannot_start_is_answered_and_takes_no_lock(monkeypatch):
     assert seen["lock"] == []
 
 
-def test_a_busy_appstream_hands_the_job_back_rather_than_fighting_for_it(
-        monkeypatch):
-    """Two things on the board's Chrome at once quit each other's browser
-    (14:17). Busy is not an error: 'deferred' and the relay queues it again."""
+def test_an_earlier_press_still_typing_hands_the_job_back(monkeypatch):
+    """The Apex profile opens once at a time. Busy is not an error:
+    'deferred', and the relay queues it again."""
     from automations.icd_alerts import office_jobs as OJ
-    seen = _spawn(monkeypatch, busy="the scheduled board pass (8 min in)")
+    seen = _spawn(monkeypatch, busy=True)
     res = OJ.work(_job("live"), "raf", log=lambda *a: None)
-    assert res["status"] == "deferred"
-    assert "cmd" not in seen, "nothing may start while the board is busy"
-    assert seen["lock"] == [], "and the lock is not taken from its owner"
+    assert res["status"] == "deferred" and "Apex press" in res["busy"]
+    assert "cmd" not in seen, "nothing may start while Apex is busy"
     assert "j1" in seen["state"]["apex_waiting"]
 
 
@@ -641,12 +635,12 @@ def test_a_job_handed_back_for_too_long_is_answered_not_bounced_all_night(
         monkeypatch):
     import time
     from automations.icd_alerts import office_jobs as OJ
-    seen = _spawn(monkeypatch, busy="the resume push, walking Indeed")
-    seen["state"] = {"apex_waiting": {
-        "j1": time.time() - OJ.APEX_WAIT_MAX_S - 60}}
+    seen = _spawn(monkeypatch, busy=True)
+    seen["state"]["apex_waiting"] = {
+        "j1": time.time() - OJ.APEX_WAIT_MAX_S - 60}
     res = OJ.work(_job("live"), "raf", log=lambda *a: None)
     assert res["status"] == "error"
-    assert "resume push" in res["error"] and "Nothing was opened" in res["error"]
+    assert "Apex press" in res["error"] and "Nothing was opened" in res["error"]
     assert "j1" not in seen["state"]["apex_waiting"]
     assert "cmd" not in seen
 
@@ -661,12 +655,22 @@ def test_its_turn_comes_round_and_it_starts(monkeypatch):
     assert "j1" not in seen["state"].get("apex_waiting", {})
 
 
-def test_a_preview_also_waits_its_turn(monkeypatch):
-    """A preview reads the same calendar in the same Chrome."""
+def test_a_finished_or_stale_run_is_not_busy():
+    import os
+    import time
     from automations.icd_alerts import office_jobs as OJ
-    seen = _spawn(monkeypatch, busy="the scheduled board pass")
-    res = OJ.work(_job("dry", preview=True), "raf", log=lambda *a: None)
-    assert res["status"] == "deferred" and "cmd" not in seen
+    now = time.time()
+    assert OJ._apex_run_alive(None) == ""
+    assert OJ._apex_run_alive({"pid": os.getpid(), "at": now - 60}, now)
+    assert OJ._apex_run_alive(
+        {"pid": os.getpid(), "at": now - OJ.APEX_RUN_MAX_S - 600}, now) == "", \
+        "older than its own ceiling is over, whatever the pid says"
+    if os.name != "nt":
+        import subprocess
+        import sys
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        assert OJ._apex_run_alive({"pid": gone.pid, "at": now - 60}, now) == ""
 
 
 # ---------------------------------------------- the detached run answers itself
@@ -876,9 +880,8 @@ def test_the_sweep_passes_the_office_key_through():
 
 def test_somebody_removed_on_the_board_never_reaches_apex(monkeypatch):
     """Megan, 2026-11-11: "you should only add those then NOT removed from the
-    OBCL". The calendar says who showed up for training; the board says who is
-    still going through onboarding, and between the two somebody quits,
-    no-shows or fails a check. An Apex record is payroll with no undo."""
+    OBCL". Somebody who turned up can still quit, no-show the next day or
+    fail a check. An Apex record is payroll with no undo."""
     seen = []
     monkeypatch.setattr(eco_run, "plan",
                         lambda people, hires, log=print, office_key="":
@@ -900,11 +903,11 @@ def test_a_board_that_cannot_be_read_refuses_rather_than_adding_everybody(monkey
         raise RuntimeError("Sheets said no")
     _patch(monkeypatch, rows=_rows("Ada Fournier"),
            hires={"Ada Fournier": _hire("Ada Fournier")})
-    monkeypatch.setattr(eco_run, "_removed_on_the_board", _boom)
+    monkeypatch.setattr(eco_run, "_board_rows", _boom)
     res = eco_run.run_week(MONDAY, office_appstream="11280", office_key="raf",
                            live=False, log=lambda *a: None)
-    assert res["status"] == "error"
-    assert "removed is unknown" in res["error"], res["error"]
+    assert res["status"] == "error" and res["added"] == []
+    assert "onboarding board" in res["error"], res["error"]
 
 
 def test_everyone_removed_is_a_week_with_nobody_not_a_crash(monkeypatch):
@@ -1239,25 +1242,19 @@ def test_a_disputed_name_not_on_pending_goes_back_as_an_ask():
 
 # ------------------------------------------ a missing office key is not an answer
 
-def test_no_office_key_is_not_an_office_with_nobody_removed():
-    """The OBCL's removals are the gate between the training calendar and a
-    payroll record. A blank key used to return an empty removal set, which the
-    caller cannot tell apart from "I looked and nobody was removed" -- so a
-    person the ICD took off the board would go to Apex. It raises instead, and
-    run_week already turns a removal read it could not do into an error."""
+def test_no_office_key_is_not_an_office_with_nobody_on_it():
+    """The board is the gate between a new start and a payroll record. A blank
+    key must not read as "I looked and the week is empty" -- it raises, and
+    run_week turns a board it could not read into an error."""
     with pytest.raises(RuntimeError) as e:
-        eco_run._removed_on_the_board("", MONDAY, log=lambda *a: None)
+        eco_run._board_rows("", MONDAY, log=lambda *a: None)
     assert "no office key" in str(e.value)
 
 
-def test_a_removal_read_that_fails_stops_the_run(monkeypatch):
-    _patch(monkeypatch, rows=_rows("Ada Fournier"),
-           hires={"Ada Fournier": _hire("Ada Fournier")})
-    monkeypatch.setattr(eco_run, "_removed_on_the_board",
-                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no key")))
+def test_a_run_with_no_office_key_stops_rather_than_saying_nobody():
     res = eco_run.run_week(MONDAY, office_appstream="11280", office_key="",
                            log=lambda *a: None)
-    assert res["status"] == "error" and "removed is unknown" in res["error"]
+    assert res["status"] == "error" and "no office key" in res["error"]
 
 
 def test_a_name_it_will_not_call_is_left_out_and_said_out_loud():

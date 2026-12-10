@@ -14,10 +14,11 @@ else happens here.
     here     -> relay   who went in, who needs a hand        (office key)
 
 WHO IS IN THE WEEK IS DECIDED HERE, NOT BY THE ADMIN. The job carries a date
-and nothing else. This machine reads its own training calendar
-(`office_admin.fdot` -- Show Up = Yes, Monday to Saturday, pooled) so a stale
-or edited list cannot be posted in from outside. The same reasoning as the
-account-number guard on background checks.
+and nothing else. This machine reads its own office's OBCL board for that week
+-- whoever turned up and is still on it -- so a stale or edited list cannot be
+posted in from outside. The same reasoning as the account-number guard on
+background checks. (Until 2026.12.10.9 it read the training calendar instead;
+see `from_the_board` for why it stopped.)
 
 THE SOCIAL. From 2026-11-06 this machine may hold one, which Megan decided
 after noting that the operator already previews the signed tax document and
@@ -36,6 +37,7 @@ and the default is a dry run that reports exactly what it would do.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
@@ -47,21 +49,84 @@ KIND = "apex_week"
 
 @dataclass
 class Starter:
-    """One person off the training calendar, shaped the way `apex_values`
-    expects a board Candidate. Separate from board.Candidate on purpose: this
-    one comes from a calendar and has no sales-board row, no trainer and no
-    roll -- inventing those to satisfy a constructor would be inventing data.
+    """One person off the OBCL board, shaped the way `apex_values` expects a
+    board Candidate. Separate from board.Candidate on purpose: this one has no
+    sales-board row, no trainer and no roll -- inventing those to satisfy a
+    constructor would be inventing data.
     """
     name: str
     email: str = ""
     phone: str = ""
     gender: str = ""
     hire_date: Optional[dt.date] = None
-    source: str = "training calendar"
+    source: str = "onboarding board"
+
+
+def from_the_board(rows: List[Dict], log=print) -> List[Dict]:
+    """The OBCL board's week -> who goes to Apex, in the shape `starters` reads.
+
+    WHY THE BOARD AND NOT THE TRAINING CALENDAR (Megan, 2026-12-10: "use the
+    OBCL EXT that I've been building"). This job used to walk the office's
+    ApplicantStream calendar itself, and on Raf's box that walk lost its page
+    at the very first click six times running across four releases -- under
+    the agent and detached, held and unheld -- while the board pass, which
+    walks the same calendar every half hour, kept the board current. The board
+    already holds the answer: `Showed Up` is ticked off ApplicantStream by that
+    pass, and a removal (`Terminated`) is somebody the ICD took off. So the
+    job reads the board -- one relay call, no browser, no AppStream login to
+    share with the resume push.
+
+    WHO GOES: a row that turned up (`Showed Up` holds a date) and is not
+    removed. Nobody else -- the same two rules the calendar read and the
+    removal check applied between them:
+
+      * blank `Showed Up` -- nobody has said they came. Not a guess either way;
+        the next press picks them up once the pass ticks them.
+      * `No Show` -- ApplicantStream says they did not come.
+      * removed -- "you should only add those then NOT removed from the OBCL"
+        (Megan, 2026-11-11). An Apex record is payroll with no undo.
+
+    Phone as the calendar gave it: digits, last ten. No `started`: the hire
+    date stays the week's Monday, exactly what the calendar read produced.
+    """
+    from automations.icd_onboarding import board as B
+    out, seen = [], set()
+    removed = blank = no_show = 0
+    for r in rows or []:
+        first = str(r.get("Name") or "").strip()
+        last = str(r.get("Last Name") or "").strip()
+        if not first:
+            continue
+        if str(r.get(B.TERMINATED_AT) or "").strip():
+            removed += 1
+            log("    off the board: %s %s (%s)" % (
+                first, last,
+                str(r.get(B.REMOVED_WHY) or "").strip() or "removed"))
+            continue
+        rank = B.showed_up_rank(r.get(B.SHOWED_UP))
+        if rank != 2:
+            if rank == 1:
+                no_show += 1
+            else:
+                blank += 1
+            continue
+        email = str(r.get("Email") or "").strip()
+        phone = re.sub(r"\D", "", str(r.get("Phone") or ""))[-10:]
+        key = email.lower() or (first.lower(), last.lower(), phone)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"first_name": first, "last_name": last, "email": email,
+                    "phone": phone})
+    log("  on the board this week: %d turned up and are still on; %d removed, "
+        "%d marked no show, %d not marked yet" % (len(out), removed, no_show,
+                                                  blank))
+    return out
 
 
 def starters(rows: List[Dict], day: Optional[dt.date] = None) -> List[Starter]:
-    """fdot rows -> Starters. The training date IS the start date."""
+    """Board rows (`from_the_board`) -> Starters. No row carries a training
+    date, so the start date is the week's Monday."""
     out = []
     for r in rows:
         name = ("%s %s" % (r.get("first_name", ""), r.get("last_name", ""))).strip()
@@ -251,110 +316,28 @@ def _result(week_start: dt.date, *, status: str, added=(), blocked=(),
     return out
 
 
-def _browser_gone(e: BaseException) -> bool:
-    """The browser (or its page / context) went away under the read -- as
-    opposed to the calendar itself being unreadable, which a relaunch would
-    not change."""
-    return (type(e).__name__ == "TargetClosedError"
-            or "has been closed" in str(e))
-
-
 def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = "",
              live: bool = False, log=print, genders: Dict = None,
              preview: bool = False) -> Dict:
     """The whole job. Returns a result dict; raises nothing the caller must
-    catch for correctness (office_jobs also guards, belt and braces)."""
-    from automations.office_admin import fdot
+    catch for correctness (office_jobs also guards, belt and braces).
 
+    `office_appstream` is no longer read -- who is in the week comes off the
+    board by `office_key` -- and stays in the signature so nothing that calls
+    this has to change with it."""
     monday = week_start - dt.timedelta(days=week_start.weekday())
-    rows = None
-    held_app: list = []
-    for attempt in (1, 2):
-        held_app[:] = []
-        try:
-            # WHICHEVER APPLICANTSTREAM THIS MACHINE HAS. This job runs on the
-            # OFFICE's computer (Megan, 2026-11-11: "apex has to run on the
-            # ECO machine since it's that ICDs independent login"), and the
-            # warm console `applicantstream.session` binds to lives only on a
-            # Lucy -- so that import was the one line here that could not
-            # resolve where the job actually runs. `sessions.appstream_anywhere`
-            # reads the office's own Chrome there and the warm console on a
-            # Lucy.
-            from automations.icd_onboarding import sessions as SES
-            # HELD, EXACTLY THE WAY THE BOARD PASS HOLDS IT. Raf's box,
-            # 2026-12-10: opened without a hold, the board's page went at the
-            # very first click after the hand-over -- six times running
-            # across .5, .6 and .7, under the agent AND detached -- while a
-            # dry seed pass through `hold_appstream` read the same calendar
-            # in the same browser at 15:32 without a hitch. The hold is the
-            # one difference left between the two, so this read takes it.
-            # Scoped to the calendar read on purpose: the Apex session later
-            # opens its own Playwright, and two cannot be open at once.
-            with SES.hold_appstream(office_key, log=log):
-                with SES.appstream_anywhere(office_key, log=log) as app:
-                    held_app[:] = [app]
-                    rows = fdot.read_week(app, office_appstream, monday,
-                                          log=log)
-            break
-        except Exception as e:  # noqa: BLE001
-            # WHAT THE PAGE SAID AS IT WENT (crashed, or closed), from the
-            # listeners `appstream_here` hangs on the session. Without it this
-            # error says only that it went, which is all three failures on
-            # Raf's box on 2026-12-10 ever said.
-            try:
-                from automations.icd_onboarding.eco_steps import _why_it_went
-                why = _why_it_went(held_app[0] if held_app else None, e)
-            except Exception:   # noqa: BLE001 -- the plain error, then
-                why = str(e)
-            # THE BOARD'S CHROME LOST ITS WINDOW. Raf's box, 2026-12-10 12:22
-            # and 12:52: "could not read the training calendar:
-            # TargetClosedError ... has been closed" -- the closed-context
-            # failure the board steps already survive by relaunching
-            # (`sessions.revive_appstream`). Reattaching gets the same nothing,
-            # so the browser is relaunched, ONCE: a calendar read twice is
-            # still only a read.
-            if attempt == 1 and _browser_gone(e):
-                log("  the board's Chrome had lost its window -- "
-                    "relaunching it and reading the calendar again")
-                try:
-                    from automations.icd_onboarding.eco_steps import (
-                        forget_board_chrome)
-                    forget_board_chrome()
-                except Exception:       # noqa: BLE001 -- connect relaunches anyway
-                    pass
-                continue
-            # A calendar that cannot be read is NOT an empty week. Saying "0
-            # new starts" here would quietly leave real people off payroll.
-            return _result(monday, status="error", live=live,
-                           error="could not read the training calendar: %s: %s"
-                                 % (type(e).__name__, why[:300]))
-
-    people = starters(rows, day=monday)
+    # THE OBCL BOARD, NOT THE CALENDAR (`from_the_board` says why). A board
+    # that cannot be read is NOT a week with nobody in it: "0 new starts"
+    # here would quietly leave real people off payroll.
+    try:
+        board_rows = _board_rows(office_key, monday, log=log)
+    except Exception as e:  # noqa: BLE001
+        return _result(monday, status="error", live=live,
+                       error="could not read the onboarding board: %s: %s"
+                             % (type(e).__name__, str(e)[:300]))
+    people = starters(from_the_board(board_rows, log=log), day=monday)
     if not people:
         return _result(monday, status="none", live=live, counted=0)
-
-    # ONLY PEOPLE STILL ON THE OBCL (Megan, 2026-11-11: "you should only add
-    # those then NOT removed from the OBCL"). The calendar says who showed up
-    # for training; the board says who is still going through onboarding, and
-    # between the two somebody quits, no-shows or fails a check. An Apex record
-    # is a payroll record with no undo, so the board's removals win.
-    try:
-        gone = _removed_on_the_board(office_key, monday, log=log)
-    except Exception as e:  # noqa: BLE001
-        # A board that cannot be read is NOT a board with nobody removed.
-        # Carrying on here would put somebody the ICD removed onto payroll.
-        return _result(monday, status="error", live=live, counted=len(people),
-                       error="could not read the onboarding board, so who was "
-                             "removed is unknown: %s: %s"
-                             % (type(e).__name__, str(e)[:200]))
-    if gone:
-        from automations.icd_onboarding import board as _B
-        kept = [p for p in people if _B._fold(p.name) not in gone]
-        log("  %d removed on the board -- not going to Apex (%d left)"
-            % (len(people) - len(kept), len(kept)))
-        people = kept
-        if not people:
-            return _result(monday, status="none", live=live, counted=0)
 
     # The Social is asked for ONLY when this run is going to type it.
     try:
@@ -546,46 +529,21 @@ def _genders_for(people, log=print) -> Dict:
     return out
 
 
-def _removed_on_the_board(office_key: str, monday: dt.date,
-                          log=print) -> set:
-    """Folded names the office's board says are OFF for this week.
+def _board_rows(office_key: str, monday: dt.date, log=print) -> List[Dict]:
+    """This office's OBCL rows for the week, through `rows_anywhere`: a gspread
+    read on a Lucy, the relay on the office's own computer (which has no Google
+    access at all).
 
-    An office with no board yet has nobody removed -- that is a real answer,
-    not a missing one, so it returns empty rather than raising. Anything that
-    goes WRONG while reading a board that does exist raises, because "I could
-    not look" must never be mistaken for "nobody was removed".
-
-    NO OFFICE KEY IS NOT AN OFFICE WITH NO BOARD. This used to return empty
-    for a blank key, which is the exact mistake the paragraph above refuses:
-    the caller is told nobody was removed when nothing was read. The CLI had
-    no way to pass a key at all until 2026-11-22, so every run of it had this
-    gate quietly off -- harmless on a dry run, and on a live one it is how
-    somebody the ICD removed gets a payroll record.
-
-    THROUGH `rows_anywhere` SINCE 2026-11-24, which is what lets this whole job
-    ship to the office's own computer: on a Lucy it is a gspread read and on an
-    office Mac it is the relay, and that machine has no Google access at all.
-    It was the last Sheets call on the Apex path, and `package.py` has named it
-    as the blocker since 11/11 -- "the removals have to reach the office another
-    way (in the job, through the relay)". The relay IS that way.
-
-    It also keeps the rule this function is built on: `rows_anywhere` RAISES
-    when a board cannot be read rather than answering "nobody"
-    ([[feedback_empty_means_proven_zero]]).
+    IT RAISES RATHER THAN ANSWERING "NOBODY" ([[feedback_empty_means_proven_zero]]):
+    `rows_anywhere` raises when a board cannot be read, and NO OFFICE KEY IS NOT
+    AN OFFICE WITH NOBODY ON IT -- the caller would be told the week is empty
+    when nothing was read. An office with no board yet comes back empty, which
+    is a real answer.
     """
-    from automations.icd_onboarding import board as B
     from automations.icd_onboarding import fillers as F
     if not office_key:
-        raise RuntimeError("no office key, so no board to read removals from")
-    rows = F.rows_anywhere(office_key, monday, log=log)
-    gone = set()
-    for r in rows:
-        if str(r.get(B.TERMINATED_AT) or "").strip():
-            why = str(r.get(B.REMOVED_WHY) or "").strip() or "removed"
-            name = ("%s %s" % (r.get("Name", ""), r.get("Last Name", ""))).strip()
-            log("    off the board: %s (%s)" % (name, why))
-            gone.add(B._fold(name))
-    return gone
+        raise RuntimeError("no office key, so no board to read")
+    return F.rows_anywhere(office_key, monday, log=log)
 
 
 def _ask_the_board(office_key: str, monday: dt.date, asks, log=print) -> None:
