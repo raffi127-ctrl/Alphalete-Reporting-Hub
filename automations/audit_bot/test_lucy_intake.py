@@ -198,6 +198,20 @@ class Guard(Paths):
         self.assertEqual(json.loads(self.p["PENDING"].read_text()), {})
 
 
+class NoTokenYet(unittest.TestCase):
+    def test_quiet_until_lucys_token_is_installed(self):
+        missing = Path(tempfile.mkdtemp()) / "slack-lucy-inbox-token"
+        with mock.patch.object(li, "LUCY_TOKEN_PATH", missing), \
+                mock.patch.object(li, "lucy_client") as client:
+            self.assertEqual(li.run(), 0)
+        client.assert_not_called()
+
+    def test_reads_the_token_file(self):
+        f = Path(tempfile.mkdtemp()) / "tok"
+        f.write_text("\ufeffxoxp-abc\n", encoding="utf-8")
+        self.assertEqual(li.lucy_token(f), "xoxp-abc")
+
+
 class ScorecardCredit(unittest.TestCase):
     def test_lucy_handoffs_are_credited_to_the_rep(self):
         import scorecards

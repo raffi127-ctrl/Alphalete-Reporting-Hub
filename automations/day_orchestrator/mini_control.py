@@ -5779,6 +5779,12 @@ _CRED_FILES = {
     # for a week when Slack changes its markup.
     "slack-skool-creds":
         lambda: REPO_ROOT / "slack-skool-creds.json",
+    # User token (xoxp) of the plain "Lucy" Slack account (U0BCFGCR5PV) — the
+    # Lucy reps see in Slack's share sheet, unlike Lucy Reporting (an app, and
+    # the share sheet hides app chats). Lucy 1's lucy_audit_intake reads the
+    # Voice Memos reps share to her (automations/audit_bot/lucy_intake.py).
+    "slack-lucy-inbox-token":
+        lambda: Path.home() / ".config" / "recruiting-report" / "slack-lucy-inbox-token",
     # Reception's OWN Gmail token -- a 4th Google identity. Gmail sends from
     # whichever mailbox authorized the token, and this email must come from
     # reception, the address new starts already reply to. Authorized on a

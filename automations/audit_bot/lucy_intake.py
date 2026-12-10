@@ -3,9 +3,12 @@
 WHY (Megan, 2026-12-10). Reps record 2nd rounds in Voice Memos. Sending one to
 the auditor meant: save it to Files, open Slack, find the Lucy Interview
 Auditor chat, attach the file. Slack's share sheet (Voice Memos -> Share ->
-Slack) skips app chats, so the auditor never shows up there, but "Lucy" (the
-Lucy Reporting account, a normal Slack user) does. So reps share the memo
-straight to Lucy, and this job passes it to the auditor:
+Slack) skips app chats, so the auditor never shows up there. The plain "Lucy"
+account (U0BCFGCR5PV, a real Slack user) does show up. Lucy Reporting
+(U0BCG8F9B5Z), the account every report posts as, is an app and does NOT, which
+Megan's first test proved (2026-12-10: her memo landed in her chat with
+U0BCFGCR5PV). So reps share the memo straight to Lucy, and this job passes it
+to the auditor:
 
   1. files.list on Lucy's token: audio a rep shared in a 1:1 chat with Lucy
      (conversations.open on the uploader gives Lucy's chat with them; the
@@ -31,10 +34,13 @@ browser, no window, no Sheet.
     python -m automations.audit_bot.lucy_intake               # live (Lucy 1)
 
 First live run BASELINES (hands off nothing already sitting in Lucy's chats).
-A live run refuses unless this machine's Slack user token is Lucy Reporting.
-Lucy's token already has what this needs: files:read, im:write, chat:write
-(checked on Lucy 1 with slack_whoami, 2026-12-10). No im:read, so Lucy's chat
-list is never read - only the chat with the person who sent the file.
+Reads with Lucy's OWN user token (xoxp, user scopes files:read + im:write +
+chat:write; Slack app "Lucy Inbox" installed by that account), kept at
+~/.config/recruiting-report/slack-lucy-inbox-token on Lucy 1 - installed with
+`lucy set_cred_file slack-lucy-inbox-token <xoxp-...> --machine "Lucy 1"`.
+No token file -> the tick logs that and does nothing. Any run refuses unless
+the token is that Lucy (on anyone else's it would list THEIR files). Lucy's
+chat list is never read - only her chat with the person who sent the file.
 """
 from __future__ import annotations
 
@@ -48,7 +54,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-LUCY_USER_ID = "U0BCG8F9B5Z"      # Lucy Reporting (resources/owner-slack-ids.md)
+LUCY_USER_ID = "U0BCFGCR5PV"      # plain "Lucy" — the one in the share sheet
+LUCY_TOKEN_PATH = Path.home() / ".config" / "recruiting-report" / "slack-lucy-inbox-token"
 NEEDED_SCOPES = ("files:read", "im:write", "chat:write")
 
 BOT_ROOT = Path.home() / "2nd-rd-audits"   # main (AO) instance on Lucy 1
@@ -275,14 +282,21 @@ def guard_queue(now: float, *, ledger: Optional[List[dict]] = None,
 
 
 # ---- Slack ---------------------------------------------------------------------
-def lucy_client():
-    from automations.shared import slack_metrics_post as smp
-    return smp._client()
+def lucy_token(path: Optional[Path] = None) -> Optional[str]:
+    """Lucy's own xoxp token, or None when it isn't installed here."""
+    path = path or LUCY_TOKEN_PATH
+    try:
+        tok = path.read_text(encoding="utf-8-sig").lstrip("\ufeff").strip()
+    except OSError:
+        return None
+    return tok or None
 
 
-def lucy_token() -> str:
-    from automations.shared import slack_metrics_post as smp
-    return smp._load_token()
+def lucy_client(token: str):
+    import ssl
+    import certifi
+    from slack_sdk import WebClient
+    return WebClient(token=token, ssl=ssl.create_default_context(cafile=certifi.where()))
 
 
 def bot_token(runtime: Path = RUNTIME) -> Optional[str]:
@@ -426,7 +440,12 @@ def pick(files: List[dict], dm_with: Callable[[str], Optional[str]],
 
 def run(dry_run: bool = False) -> int:
     now = time.time()
-    lucy = lucy_client()
+    ltoken = lucy_token()
+    if not ltoken:
+        log(f"no Lucy token at {LUCY_TOKEN_PATH} yet — nothing to read "
+            "(install: lucy set_cred_file slack-lucy-inbox-token <xoxp-...>)")
+        return 0
+    lucy = lucy_client(ltoken)
     who = lucy.auth_test()
     scopes = {s.strip() for s in (who.headers.get("x-oauth-scopes") or "").split(",")}
     missing = [s for s in NEEDED_SCOPES if s not in scopes]
@@ -437,7 +456,7 @@ def run(dry_run: bool = False) -> int:
     if who.get("user_id") != LUCY_USER_ID:
         # Even a dry run: on anyone else's token it would list THEIR files.
         log(f"This machine's Slack token is {who.get('user')} ({who.get('user_id')}), "
-            f"not Lucy Reporting ({LUCY_USER_ID}) — this only runs on a Lucy.")
+            f"not Lucy ({LUCY_USER_ID}) — wrong token in {LUCY_TOKEN_PATH}.")
         return 2
 
     state = load_state()
@@ -477,7 +496,6 @@ def run(dry_run: bool = False) -> int:
         log(f"no xoxb- bot token in {RUNTIME / '.env'} — is the auditor on this machine?")
         return 2
     bot = bot_client(token)
-    ltoken = lucy_token()
 
     for f, dm in todo:
         fid = f.get("id") or ""
