@@ -62,14 +62,14 @@ DEAD = ("canceled", "cancelled", "disconnected")
 # quickly remember and know where the info is coming from"; 2026-11-09: "I
 # only want it on the activation reports. You can make it as simple as
 # 'Source: Sara' or 'Source: Tableau'." So: the four activation reports carry
-# one word, every other section posts bare. Activation Revenue prices
-# SaraPlus's per-line statuses (the Tableau log only flags in-footprint), so
-# it is Sara; Activation Rate by Rep is the 60-day Tableau order log.
+# one word, every other section posts bare. Activation Rate by Rep is the
+# 60-day Tableau order log; since 2026-12-10 so is Activation Revenue
+# (log_revenue), so the picture that carries both tables names both.
 SOURCES: Dict[str, str] = {
     "activation_overview": "Sara",
-    "activation_revenue": "Sara",
-    # Carlos 2026-11-27: the two above as one picture, both Sara.
-    "activation_combined": "Sara",
+    "activation_revenue": "Tableau",
+    # Carlos 2026-11-27: the two above as one picture.
+    "activation_combined": "Sara (top), Tableau (bottom)",
     "activation_by_rep": "Tableau",
     "activation_by_week": "Sara",
     "activation_by_week_tableau": "Tableau",
@@ -468,6 +468,21 @@ def _grid_protect(page, today: dt.date, log=print) -> Path:
 
 
 _SOH_MEMO: list = []
+_SOH_EVERYONE: list = []           # [every rep's orders], set by load_soh
+
+
+def load_soh_everyone(log=print):
+    """load_soh with every rep of the office on it, not only the Sales Board's
+    roster -- for the money boards that stand next to the deposit."""
+    soh = load_soh(log=log)
+    if not soh or not _SOH_EVERYONE:
+        return soh
+    ix, crew, pulled_at = soh
+    every = _SOH_EVERYONE[0]
+    if len(every) > len(crew):
+        names = sorted({_soh_cell(ix, r, "User Name") for r in every} - {_soh_cell(ix, r, "User Name") for r in crew})
+        log(f"[nds] SOH: +{len(every) - len(crew)} order(s) from rep(s) off the roster, kept: {', '.join(names)}")
+    return ix, every, pulled_at
 
 
 def load_soh(log=print):
@@ -584,6 +599,12 @@ def load_soh(log=print):
 
     crew = [r for r in rows[1:] if len(r) > ix["User Name"]
             and _is_crew(r[ix["User Name"]].strip())]
+    # The same orders with nobody left out (load_soh_everyone). A rep who left
+    # the Sales Board still has lines activating and paying: Esmeralda and
+    # Elisa were $2,224 of the 12/6 deposit (Carlos 2026-12-10).
+    _SOH_EVERYONE[:] = [[r for r in rows[1:] if len(r) > ix["User Name"] and r[ix["User Name"]].strip()
+                         and (lambda d: d is not None and d >= NDS_SINCE)(
+                             _parse_date(r[ix["Order Date"]]) if len(r) > ix["Order Date"] else None)]]
     pre = len(crew)
     crew = [r for r in crew
             if (lambda d: d is not None and d >= NDS_SINCE)(
@@ -1224,10 +1245,11 @@ def build_activation_overview(cols, crew, today, log=print) -> Path:
     Pending / Cancelled per rep), UNITS not orders (each order fanned out by
     its Wireless Line Count — Carlos's B2B counting rule), from Raf's
     SaraPlus relay. No Tableau fallback on purpose: a days-stale 'overview'
-    reads as fresh and lies; a skipped section is honest."""
+    reads as fresh and lies; a skipped section is honest. Every rep in the
+    office, like the revenue table under it (2026-12-10)."""
     from automations.att_order_log import payout as ap
     from automations.box_order_log import png as bpng
-    soh = load_soh(log=log)
+    soh = load_soh_everyone(log=log)
     if not soh:
         raise RuntimeError("activation overview needs the SaraPlus relay — "
                            "run nds_sara_pull on Lucy 1 first")
@@ -1975,18 +1997,20 @@ def price_order(ix, r) -> float:
 
 def build_activation_revenue(cols, crew, today, log=print) -> Path:
     """#5 Activation Revenue Overview -- $ per rep by activation week, priced
-    per LINE the way the deposit pays (line_revenue: the SaraPlus wireless
-    report's per-line statuses + the activation-day ledger + Internet Air
-    off the SOH; Mon-Sun weeks). Carlos 2026-11-06: "price each individual
-    line and add internet air". Orders the wireless report does not carry
-    fall back to price_order at order level."""
+    per LINE the way the deposit pays (Carlos 2026-11-06: "price each
+    individual line and add internet air"). Since 2026-12-10 off the order
+    log, every line on his owner (log_revenue; Carlos: "it doesn't look like
+    the total for week ending 12/6 is what the direct deposit showed"), a sale
+    rung under someone else's login on its real seller like payroll moves it;
+    SaraPlus is the backup."""
     from automations.nds_metrics import line_revenue
     soh = load_soh(log=log)
-    if not soh:
-        raise RuntimeError("activation revenue needs the SaraPlus relay")
+    lines = getattr(cols, "owner_lines", None) or crew
+    _crew, lines, _rules = sold_under_lines(cols, crew, lines, log=log)
+    day = OUT_DIR / f"nds_orderlog_{today.isoformat()}.csv"
     return line_revenue.build(soh, today, OUT_DIR / "nds_activation_revenue.png",
-                              log=log,
-                              tableau=(cols, getattr(cols, "owner_lines", None) or crew))
+                              log=log, tableau=(cols, lines),
+                              log_pulled=dt.datetime.fromtimestamp(day.stat().st_mtime) if day.exists() else None)
 
 
 def stack_pictures(paths, out: Path, gap: int = 24) -> Path:
@@ -2015,10 +2039,10 @@ def stack_pictures(paths, out: Path, gap: int = 24) -> Path:
 
 def build_activation_combined(cols, crew, today, log=print) -> Path:
     """#5 + #6 as ONE picture (Carlos 2026-11-27: "can 5 & 6 be one
-    screenshot?"): the Activation Report Overview on top, the Activation
-    Revenue Overview under it. Each is still drawn by its own builder, and
-    both are SaraPlus, so the post keeps 'Source: Sara'. If one fails, the
-    other posts alone; if both fail, the section is skipped."""
+    screenshot?"): the Activation Report Overview (SaraPlus) on top, the
+    Activation Revenue Overview (the order log since 2026-12-10) under it.
+    Each is still drawn by its own builder. If one fails, the other posts
+    alone; if both fail, the section is skipped."""
     pics, errs = [], []
     for name, fn in (("overview", build_activation_overview),
                      ("revenue", build_activation_revenue)):

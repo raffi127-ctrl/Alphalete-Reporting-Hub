@@ -1,5 +1,8 @@
 """NDS Activation Revenue, priced per LINE -- the way the direct deposit pays.
 
+SINCE 2026-12-10 THE BOARD'S NUMBERS COME OFF THE ORDER LOG (log_revenue);
+this SaraPlus count is the backup and the cross-check in the log (prepare()).
+
 Carlos 2026-11-06, after the $6,153 board vs $6,311 deposit reconciliation
 ("you should price each individual line and add internet air"):
 
@@ -682,7 +685,44 @@ def log_tables(tables: dict, log=print) -> None:
 
 def prepare(soh, today: dt.date, log=print, save: bool = True,
             tableau=None) -> dict:
-    """IO wrapper: cached feeds -> replayed ledger -> the order log's
+    """IO wrapper. Since 2026-12-10 the numbers come off the order log
+    (log_revenue, every line on the owner, AT&T's own days -- `tableau` =
+    (Cols, rows) off nds_metrics.load_crew): it reproduces the deposits
+    10/25 - 12/6 within $25 each, where the SaraPlus count below ran $2,412
+    short on 12/6. SaraPlus still runs first: its ledger is saved, its total
+    is logged beside the other, and it is the answer when the log can't be
+    read (no rows handed in, a column gone)."""
+    res = prepare_sara(soh, today, log=log, save=save, tableau=tableau) if soh else None
+    if tableau:
+        try:
+            from automations.nds_metrics import double_tier, log_revenue
+            cols, rows = tableau[0], tableau[1]
+            dbl = (res or {}).get("double_days") or sorted(double_tier.days(
+                sow_rates()["rep_tier"].get("double_days") or [], log=log))
+            out = log_revenue.compute(cols, rows, today, double_days=dbl,
+                                      logins=getattr(cols, "owner_lines", None),
+                                      protect=load_protect(today, log=lambda *_a, **_k: None))
+            out["double_days"], out["feed_date"] = dbl, (res or {}).get("feed_date")
+            out["pulled_at"] = (res or {}).get("pulled_at")
+            for w in ("last", "this"):
+                t = out["tables"][w]
+                log("[nds] act-rev %s off the order log: $%s = %s%s" % (
+                    t["label"], format(t["totals"]["posted"], ","), log_revenue.parts(out["stats"], w),
+                    "; SaraPlus count $%s" % format(res["tables"][w]["totals"]["posted"], ",") if res else ""))
+            log_tables(out["tables"], log=log)
+            return out
+        except Exception as e:  # noqa: BLE001 -- the board still ships, off SaraPlus
+            log(f"[nds] act-rev: NOTE the order log could not be priced ({type(e).__name__}: {str(e)[:160]})"
+                " -- SaraPlus's count instead")
+    if res is None:
+        raise RuntimeError("no SaraPlus orders and no readable order log")
+    log_tables(res["tables"], log=log)
+    return res
+
+
+def prepare_sara(soh, today: dt.date, log=print, save: bool = True,
+                 tableau=None) -> dict:
+    """The SaraPlus count: cached feeds -> replayed ledger -> the order log's
     in-footprint numbers (`tableau` = (Cols, rows) off nds_metrics.load_crew)
     -> Sean's double-tier days off the inbox -> compute()."""
     from automations.nds_metrics import double_tier
@@ -709,25 +749,24 @@ def prepare(soh, today: dt.date, log=print, save: bool = True,
         f"rep tier bonus ${s['tier_last']:,} last / ${s['tier_this']:,} this on "
         f"{s['tier_lines']} line(s), protect {s['protect_plans']} plan(s) "
         f"${s['protect_last']:,} last / ${s['protect_this']:,} this")
-    log_tables(res["tables"], log=log)
     return res
 
 
-def build(soh, today: dt.date, out: Path, log=print, tableau=None) -> Path:
+def build(soh, today: dt.date, out: Path, log=print, tableau=None,
+          log_pulled: Optional[dt.datetime] = None) -> Path:
+    """The picture. `log_pulled` = when the day's order log was downloaded."""
     from automations.box_order_log import png as bpng
     res = prepare(soh, today, log=log, tableau=tableau)
-    fd = res["feed_date"]
-    feed_note = (f"wireless report {fd:%m/%d}" if fd
-                 else "NO wireless report -- every order priced at order level")
-    sub = ("NDS -- $ by activation week, Mon-Sun like the deposit. Each LINE "
-           "priced the day it first shows Active on SaraPlus's wireless "
-           f"report ({feed_note}); Internet Air $93 (+$30 ABP) on its install "
-           "date;\nUnlimited Extra/Premium + the rep tier bonus (orders per "
-           "Sun-Sat sale week: 4=$30 5-6=$50 7-8=$75 9+=$110 a line; double-tier "
-           "days off Sean's emails) ride with an active line. In-footprint "
-           "($193/$168) off the order log; Protect off the SaraPlus grid "
-           "($25/$75, $15/$50 from 11/3) with the first line. "
-           f"SaraPlus pulled {res['pulled_at']:%H:%M}.")
+    if res.get("source") == "log":
+        from automations.nds_metrics import log_revenue
+        sub = log_revenue.SUBTITLE % (log_pulled.strftime("%-m/%-d %-I:%M%p").lower() if log_pulled else "today")
+    else:
+        fd = res["feed_date"]
+        feed_note = (f"wireless report {fd:%m/%d}" if fd
+                     else "NO wireless report -- every order priced at order level")
+        sub = ("NDS -- $ by activation week, Mon-Sun like the deposit. The order log "
+               f"could not be read: each line on the day SaraPlus shows it Active ({feed_note}).\n"
+               f"SaraPlus pulled {res['pulled_at']:%H:%M}.")
     saved = list(bpng.COLS)
     bpng.COLS[:] = [("Rep Name", "rep", "left"),
                     ("Posted $", "posted", "center"),
@@ -737,5 +776,6 @@ def build(soh, today: dt.date, out: Path, log=print, tableau=None) -> Path:
         bpng.render(res["tables"], out, money=True, subtitle=sub)
     finally:
         bpng.COLS[:] = saved
-    log("[nds] activation revenue (SARAPLUS per line + SOW base comp)")
+    log("[nds] activation revenue (%s per line + SOW base comp)"
+        % ("ORDER LOG" if res.get("source") == "log" else "SARAPLUS"))
     return out

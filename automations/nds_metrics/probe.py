@@ -27,6 +27,7 @@ import tempfile
 from pathlib import Path
 
 LOOKBACK_DAYS = 60
+NDS_CAMPAIGNS = ("NDS Wireless", "RES-ATT-OOF")      # the deposit's name for it through WE 11/15, and since
 
 
 def dd_join(log=print) -> int:
@@ -198,7 +199,7 @@ def line_calib(log=print) -> int:
 
     dd = [r for r in vals[1:] if r and str(r[0]).strip() in want
           and len(r) > hix["Campaign"]
-          and r[hix["Campaign"]].strip() == "NDS Wireless"]
+          and r[hix["Campaign"]].strip() in NDS_CAMPAIGNS]
     base = [r for r in dd if r[hix["Commission Type"]].strip() == "Base"]
     log("[calib] deposit WE %s: %d NDS rows, %d base line(s), $%s total"
         % (sorted(want)[0], len(dd), len(base),
@@ -520,6 +521,11 @@ def _entry(argv=None):
         # a correlation with the payout and the activation" (orderlog_lines.py)
         from automations.nds_metrics import orderlog_lines
         return orderlog_lines.entry(args)
+    if "--deposit-check" in args:
+        # Carlos 2026-12-10: "it doesn't look like the total for week ending
+        # 12/6 is what the direct deposit showed" (log_revenue.py, read-only)
+        from automations.nds_metrics import log_revenue
+        return log_revenue.deposit_check(dt.date.today(), log=lambda m: print(m, flush=True))
     if "--activation-hunt" in args:
         # Carlos 2026-12-10: "read through the email and the order log, and make
         # sure that you can't find the activation date" (activation_hunt.py)

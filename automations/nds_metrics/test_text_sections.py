@@ -173,6 +173,6 @@ class MorningOrder(unittest.TestCase):
         titles = {s[0]: s[2] for s in R.SECTIONS}
         self.assertEqual(titles["activation_combined"],
                          "NDS Activation Report + Revenue Overview")
-        self.assertEqual(R.source_for("activation_combined"), "Sara")
+        self.assertEqual(R.source_for("activation_combined"), "Sara (top), Tableau (bottom)")   # 2026-12-10
         self.assertEqual(titles["nds_tracker"], "NDS Tracker")
         self.assertIsNone(R.source_for("nds_tracker"))
