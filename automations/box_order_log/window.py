@@ -952,9 +952,16 @@ def _behind_completed_day(newest: dt.date, today: dt.date,
     if not completed:
         return ""
     target = max(completed)
+    # RECORD EVERY PULL, healthy ones too (2026-12-10). This used to be asked
+    # only after `newest >= target` had already returned, so a good morning
+    # wrote nothing and "prior" froze on the last BAD morning. On 12/10 the
+    # file said prior=12/05 (written 12/06); the extract sat at 12/08 with no
+    # 12/09 rows, 12/08 > 12/05 read as "moved today", and the 8:30 pass
+    # reused the 7:00 file and posted the week short in highline-b2b-box-sales
+    # instead of holding. Asked here, prior is always yesterday's reach.
+    moved = _extract_moved_today(newest, today)
     if newest >= target:
         return ""
-    moved = _extract_moved_today(newest, today)
     if moved is not False:
         # Moved today => refreshed, `target` just has no Box rows. Unknown =>
         # no history to judge by; say nothing and let the calendar rule decide.

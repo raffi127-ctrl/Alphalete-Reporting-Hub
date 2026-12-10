@@ -63,6 +63,16 @@ class TheIncident(_Tmp):
         self.assertIn("STALE FEED", reason)
         self.assertIn("2026-09-14", reason)
 
+    def test_2026_12_10_a_good_morning_still_records_its_reach(self):
+        """Wed 12/09 the feed was current (reached Tue 12/08), Thu 12/10 it
+        never loaded Wed. The good morning must leave 12/08 behind as the bar,
+        or Thursday compares against an older bad day and reads "moved"."""
+        self._history(D(2026, 12, 6), prior=None, mx=D(2026, 12, 5))
+        wed, thu, tue = D(2026, 12, 9), D(2026, 12, 10), D(2026, 12, 8)
+        self.assertEqual(W.should_block_send(tue, today=wed), "")
+        reason = W.should_block_send(tue, today=thu)
+        self.assertIn("STALE FEED", reason)
+
     def test_the_old_calendar_rule_alone_let_it_through(self):
         """Pin the gap that existed: 3 days behind is under the >=4 threshold."""
         self.assertEqual((TUE - SAT).days, 3)
