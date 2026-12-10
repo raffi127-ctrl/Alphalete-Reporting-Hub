@@ -56,15 +56,12 @@ class Verdict(unittest.TestCase):
         st = post.day_stats([a, self.cand("Qualify", False), self.cand("Disqualify", False)])
         self.assertEqual((st["n"], st["removed"]), (2, 1))
 
-    def test_trial_only(self):
-        """Off on the nightly; --slots-from-appstream turns it on for Tre alone."""
+    def test_tre_live_only(self):
+        """Live for Tre (12/10); nobody else, trial flag or not."""
         try:
-            config.SLOTS_TRIAL = False
-            config.use(config.office("tre"))
-            self.assertFalse(config.SLOTS_FROM_APPSTREAM)
-            config.SLOTS_TRIAL = True
             config.use(config.office("tre"))
             self.assertTrue(config.SLOTS_FROM_APPSTREAM)
+            config.SLOTS_TRIAL = True
             config.use(config.office("kash"))
             self.assertFalse(config.SLOTS_FROM_APPSTREAM)
         finally:

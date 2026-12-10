@@ -1027,11 +1027,11 @@ _SLACK_ROWS_SINCE["tre"] = "2026-12-01"
 # Calendar, read-only; no-shows left out). Their ad comes from the Call List
 # / AppStream as for any blank title. Pass/fail and stars aren't in AppStream:
 # they post as ❔ and stay out of the week's % removed.
-# TRIAL (Eve 12/10, "primero en prueba, sin postear"): off on the nightly; on
-# only with run.py --slots-from-appstream (use it with --dry-run). Going live
-# = move "tre" into _SLOTS_FROM_APPSTREAM.
-_SLOTS_FROM_APPSTREAM: set = set()
-_SLOTS_TRIAL_OFFICES = {"tre"}
+# Dry run 12/10 on Lucy 1: 25 people for 12/9's slots, each with a photo.
+# LIVE from 12/10 (Eve: "prendelo"). run.py --slots-from-appstream still turns
+# it on for a _SLOTS_TRIAL_OFFICES office that isn't live yet.
+_SLOTS_FROM_APPSTREAM = {"tre"}
+_SLOTS_TRIAL_OFFICES: set = set()
 
 # Colten 10/10 asked for the Ad Scorecard for his funnel and Eveliz's; Raf
 # 10/11: "put it in his all in one". One tab each in Maud's "All In One -

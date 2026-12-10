@@ -87,7 +87,8 @@ def summary(rep: collect.DayReport) -> str:
         n_img = sum(len(c.images) for c in cs)
         lines.append(f"\n  {name}  ({len(cs)} people, {n_img} photos)")
         for c in cs:
-            mark = "✅" if c.qualify.lower().startswith("qualif") else "❌"
+            from automations.ad_photo_threads import post as _post
+            mark = _post._mark(c)
             extra = "" if key else f"   sheet title: {c.title_raw!r}"
             lines.append(f"    {mark} {c.name:<28} {c.stars or '':<7} "
                          f"{len(c.images)} photo(s){' (group)' if c.shared else ''}  [{c.interviewer}]{extra}")
