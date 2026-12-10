@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.alphalete.daily-update-audit</string>
+
+    <!-- Daily Update auditor: every night at 10:00 PM (machine local = Central),
+         checks YESTERDAY for each office (Eve 2026-12-10; Raf: "we can have it
+         do it during the night"). Path is the laptop placeholder; install_agent
+         rewrites it:
+         python -m automations.day_orchestrator.install_agent daily-update-audit -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/megan/1st Claude Folder/deploy/daily_update_audit.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/megan/1st Claude Folder</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONPATH</key>
+        <string>/Users/megan/1st Claude Folder</string>
+    </dict>
+
+    <!-- StartCalendarInterval, not StartInterval: StartInterval counts from
+         LOAD time. No Weekday = every day. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key><integer>22</integer>
+        <key>Minute</key><integer>0</integer>
+    </dict>
+</dict>
+</plist>

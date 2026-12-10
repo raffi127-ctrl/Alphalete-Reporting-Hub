@@ -3324,6 +3324,50 @@
     "weekdays": []
    }
   },
+  "daily_update_audit": {
+   "hand_run_only": true,
+   "on_scheduler": true,
+   "_note": "Daily Update auditor (Eve 2026-12-10; Raf 12/9: 'for the admins that we've trained', 'during the night'). Offices WITHOUT Lucy ECO (Eco offices = Megan's onboarding auditor): yesterday's 2nd rounds in AppStream vs the owner's 'Daily Update' tab; mismatches -> group DM owner + admin (owner + Eve while no admin). READ-ONLY, never writes the sheet. A tab unused for 7 days is skipped (no AppStream pull). weekdays [] + hand_run_only because the real clock is deploy/com.alphalete.daily-update-audit.plist (10 PM CT daily, Lucy 4); this entry is so `lucy rerun daily_update_audit` works. Test: `--post-to D087ZGE2B0F` (Eve's self-DM).",
+   "display_name": "Daily Update Auditor (offices without Lucy ECO)",
+   "source_type": "appstream",
+   "command": [
+    "automations.daily_update_audit.run"
+   ],
+   "base_args": [
+    "--post"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "timeout_minutes": 90,
+   "verify": null
+  },
+  "install_daily_update_audit_agent": {
+   "on_scheduler": true,
+   "_note": "NOT a report \u2014 a one-shot LaunchAgent installer, run via `lucy rerun install_daily_update_audit_agent`. Bootstraps com.alphalete.daily-update-audit from the committed plist: 10:00 PM CT every day. On Lucy 4 (least loaded, has AppStream; Eve 2026-12-10).",
+   "display_name": "Install Daily Update auditor agent (10 PM CT)",
+   "machine": "Lucy 4",
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "daily-update-audit"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "source_type": "local",
+   "timeout_minutes": 5,
+   "verify": null
+  },
   "omar_daily_update": {
    "on_scheduler": false,
    "_note": "Omar's Daily Update (Raf, Slack 2026-10-26). AppStream office 24153 (Kalkan Marketing) -> the 'Daily Update' tab of 'All In One - Omar' (1eYIs-FV...), same pull as raf_daily_update.harvest; covers YESTERDAY, skips anyone already on the tab. The '2nd Rds' tab reads it by formula. BUILD PHASE: dry by default; --write --sandbox writes Eve's copy. Schedule (12 PM Eastern) comes after Eve's OK.",
