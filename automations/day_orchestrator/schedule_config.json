@@ -3166,9 +3166,9 @@
   },
   "install_owner_week_tab_agent": {
    "on_scheduler": false,
-   "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Installs or refreshes the standalone com.alphalete.owner-week-tab LaunchAgent on Lucy 4: Mondays 00:00 machine-local (1 AM Eastern) it runs deploy/owner_week_tab.sh --apply (owners' new week tab, automations/sales_board_fixer/week_tab.py). install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",
+   "_off_scheduler_note": "2026-12-10 (Eve): the agent fires EVERY 30 MIN on Monday 00:00-13:30 CT and each owner rolls at its own owners.json roll_at (default 07:30 owner time, after Sunday's sales are typed; Omar 00:00) and re-copies last week's totals at resync_at (12:00). Rashad, Atef, Kash, Aya, Salik added. RE-RUN this installer after any plist change. on_scheduler:false so it is NOT in the 4am batch. Installs or refreshes the standalone com.alphalete.owner-week-tab LaunchAgent on Lucy 4: Mondays 00:00 machine-local (1 AM Eastern) it runs deploy/owner_week_tab.sh --apply (owners' new week tab, automations/sales_board_fixer/week_tab.py). install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",
    "machine": "Lucy 4",
-   "display_name": "Install Owners' new week tab agent (Mon 00:00 CT)",
+   "display_name": "Install Owners' new week tab agent (Mon every 30 min, 00:00-13:30 CT)",
    "source_type": "local",
    "data_sources": [],
    "command": [

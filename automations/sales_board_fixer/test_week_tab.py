@@ -97,5 +97,63 @@ class WeekTest(unittest.TestCase):
         self.assertEqual(W.tab_name(dt.date(2026, 11, 1)), "11/01")
 
 
+class OtherOwnersTest(unittest.TestCase):
+    """Eve 2026-12-10: Rashad, Atef, Kash, Aya, Salik -- each names weeks its own way."""
+
+    def test_each_board_reads_and_writes_its_own_names(self):
+        sun = dt.date(2026, 12, 13)
+        today = dt.date(2026, 12, 14)
+        for fmt, day, title, nxt in (
+                ("Sales Board W.E {m}.{d}", "sunday", "Sales Board W.E 12.13", "Sales Board W.E 12.20"),
+                ("WE {m}.{dd}", "sunday", "WE 12.13", "WE 12.20"),
+                ("{m}.{d}", "sunday", "12.13", "12.20"),
+                ("WE {m}/{d}", "monday", "WE 12/7", "WE 12/14"),
+                ("{m}/{d}", "monday", "12/7", "12/14")):
+            nm = W.Naming(fmt, day)
+            self.assertEqual(nm.date(title, today), sun, title)
+            self.assertEqual(nm.name(sun + dt.timedelta(days=7)), nxt, fmt)
+        self.assertEqual(W.Naming("WE {m}.{dd}").name(dt.date(2026, 11, 1)), "WE 11.01")
+        self.assertIsNone(W.Naming("{m}.{d}").date("Copy of 12.13", today))
+
+    def test_last_decembers_tabs_are_last_year(self):
+        # still on Atef's and Kash's boards; Sundays in 2025, not in 2026
+        today = dt.date(2026, 12, 14)
+        self.assertEqual(W.Naming("{m}.{d}").date("12.21", today), dt.date(2025, 12, 21))
+        self.assertEqual(W.Naming("WE {m}.{dd}").date("WE 12.14", today), dt.date(2025, 12, 14))
+
+    def test_status_cap(self):
+        self.assertIsNone(W.next_week_status("4th Wk", cap=4))
+        self.assertEqual(W.next_week_status("3rd Wk", cap=4), "4th Wk")
+
+    def test_month_end_week_types_every_day(self):
+        v, f, r = board()
+        f[1] = list(f[1]); f[1][12] = "=L2+1"     # Sunday's date as the boards write it
+        cells = W.plan(v, f, r, dt.date(2026, 12, 28))
+        self.assertEqual(cells["I2"], 28)
+        self.assertEqual(cells["M2"], 3)          # '=L2+1' would say 32
+        self.assertNotIn("M2", W.plan(v, f, r, dt.date(2026, 12, 14)))   # same month: formula stays
+
+    def test_atefs_blocks_carry_by_header_and_no_prior(self):
+        # Atef: WEEK TOTALS (blank header = Apps) + B2B NL; "Last Week's Totals"
+        # over Apps, then LAST WEEK'S TOTALS over B2B NL; no prior block
+        banner = ["", "DOMIN8", "WEEK TOTALS", "", "Last Week's Totals", "LAST WEEK'S TOTALS",
+                  "MON", "Monday", "", "SUN", "Sunday", ""]
+        sub = ["", "WE 12/7-12/13", "", "B2B NL", "Apps", "B2B NL",
+               "Apps", "B2B NL", "Roll Call", "Apps", "B2B NL", "Roll Call"]
+        dates = [""] * 7 + [7, "", "", 13, ""]
+        rep = [1, "ABDEL", "=D4", "=H4+K4", 11, 0, "=H4", 4, "Here", "=K4", 16, "Off"]
+        tot = ["", "TOTALS", "=SUM(C4)", "=SUM(D4)", "=SUM(E4)", "=SUM(F4)", "", "", "", "", "", ""]
+        raw_rep = [1, "ABDEL", 20, 20, 11, 0, 4, 4, "Here", 16, 16, "Off"]
+        raw_tot = ["", "TOTALS", 20, 20, 11, 0, "", "", "", "", "", ""]
+        f = [banner, dates, sub, rep, tot]
+        r = [banner, dates, sub, raw_rep, raw_tot]
+        v = [[str(x) for x in row] for row in r]
+        cells = W.plan(v, f, r, dt.date(2026, 12, 14))
+        self.assertEqual(cells["E4"], 20)         # last week Apps <- WEEK TOTALS Apps
+        self.assertEqual(cells["F4"], 20)         # last week B2B NL <- running B2B NL
+        self.assertEqual((cells["H4"], cells["K4"], cells["L4"]), ("", "", ""))
+        self.assertEqual((cells["H2"], cells["K2"]), (14, 20))   # typed day numbers under 'Monday'
+
+
 if __name__ == "__main__":
     unittest.main()
