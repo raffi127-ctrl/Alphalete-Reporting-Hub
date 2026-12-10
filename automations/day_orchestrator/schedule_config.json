@@ -22743,7 +22743,7 @@
   "vincent_metrics": {
    "order": 36.999,
    "machine": "Lucy 4",
-   "on_scheduler": false,
+   "on_scheduler": true,
    "display_name": "Vincent's Daily Metrics (rsc-sales)",
    "source_type": "tableau",
    "data_sources": [
@@ -22777,7 +22777,7 @@
     "report_id": "vincent_metrics"
    },
    "_onboarded": true,
-   "_note": "Office metrics for vincent -> #rsc-sales C0CJXPT192N. wired by hand 2026-12-10 (Megan: 'we need to set up metrics / weather / tableau posts for vincent dodson'). Relevant Specialized Connections, Inc., AT&T Fiber in Raf's org, own OwnerVille/AppStream office 24332 since 12/8. Lubbock TX, Central. NOT on Lucy ECO: metrics only. Eleven fiber boards like hasan on Lucy 4. Sheet 'Vincent Dodson - Lucy Metrics' 1LQcLMJmvhN0ap3FaUeuRUWBnDvg8wUzco88mt6OSLvg. Scheduler OFF until the dry run is read. Not the 'Vincent Daily Update Post' (raf_daily_update, a different report)."
+   "_note": "Office metrics for vincent -> #rsc-sales C0CJXPT192N. wired by hand 2026-12-10 (Megan: 'we need to set up metrics / weather / tableau posts for vincent dodson'). Relevant Specialized Connections, Inc., AT&T Fiber in Raf's org, own OwnerVille/AppStream office 24332 since 12/8. Lubbock TX, Central. NOT on Lucy ECO: metrics only. Eleven fiber boards like hasan on Lucy 4. Sheet 'Vincent Dodson - Lucy Metrics' 1LQcLMJmvhN0ap3FaUeuRUWBnDvg8wUzco88mt6OSLvg. Dry run 2026-12-10 on Lucy 4 read line by line: 11/11 ok (59 order-log rows / 5 reps, 1 cancel, 0 disconnects, NI churn 5 reps, wireless churn 0 reps, ABP 6/6, knocks 6 reps on OV office 24332, Tableau shot + activation rate rendered) -> scheduler ON (Megan: 'Yes, do it'). Not the 'Vincent Daily Update Post' (raf_daily_update, a different report)."
   },
   "juan_metrics": {
    "order": 30.16,
