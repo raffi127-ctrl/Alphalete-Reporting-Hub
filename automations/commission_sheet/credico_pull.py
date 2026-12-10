@@ -44,6 +44,8 @@ OFFICE = "Alphalete Marketing"
 LOCATION = "USA"
 #: control-sheet tab Lucy 4 writes and Lucy 1 reads
 TAB = "Credico Commissions"
+#: Lucy 1's RH-sheet pass (weekly_drop --refresh), queued right after a handoff.
+REFRESH_REPORT = "commission_refresh_0930"
 PROFILE_DIR = Path.home() / ".config" / "recruiting-report" / "credico_profile"
 TIMEOUT_MS = 60000
 
@@ -166,8 +168,16 @@ def run(write: bool, headless=True, log=_log) -> int:
     if not _upload_bytes(json.dumps(envl).encode(), TAB, log=log):
         log("HANDOFF FAILED — Lucy 1 will not see this file")
         return 1
-    log("handed over: %d Credico line(s) for %s — Lucy 1 adds them to the RH sheet "
-        "on its next 30-min pass" % (len(rows), sat))
+    log("handed over: %d Credico line(s) for %s" % (len(rows), sat))
+    # Lucy 1 adds it now, not on its next 30-min pass (Maud 2026-12-09)
+    try:
+        from automations.day_orchestrator import mini_control as MC
+        MC.enqueue("rerun", REFRESH_REPORT, by="credico_pull", machine="Lucy 1", auto=True)
+        log("queued %s on Lucy 1 — Spectrum goes on the RH sheet in a few minutes"
+            % REFRESH_REPORT)
+    except Exception as e:                          # noqa: BLE001
+        log("could not queue Lucy 1 (%s: %s) — it adds Spectrum on its next 30-min pass"
+            % (type(e).__name__, e))
     return 0
 
 

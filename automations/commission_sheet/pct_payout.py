@@ -702,6 +702,8 @@ def _apps_cols(BD, grid, lay):
 #: (the office keeps them -> PNL "Extra on DD").
 NO_BONUS_IF_T = ("kickstart bonus", "converged bonus")
 T_NOT_PAID = " (T — not paid)"
+#: ... unless Maud says to pay it anyway for that DD week (rep -> DD Sunday).
+T_BONUS_PAID = {"Ayodele Soneye": dt.date(2026, 12, 6)}
 
 
 def read_board(dd_sunday, run_date=None):
@@ -1743,6 +1745,8 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
               + ("" if hit else "  !! no DD line matched"))
     for d in edited:                             # T on the board: no Kickstart / Converged
         if (_name_key(d["Rep Full Name"]) in board.t_marked
+                and {_name_key(n): w for n, w in T_BONUS_PAID.items()}.get(
+                    _name_key(d["Rep Full Name"])) != sunday
                 and any(k in str(d["Product"]).lower() for k in NO_BONUS_IF_T)):
             label = f"{d['Product']}{T_NOT_PAID}"
             d[NOTE_COL] = _add_note(d[NOTE_COL], f"{d['Rep Full Name']} is T — not paid")

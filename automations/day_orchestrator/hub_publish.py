@@ -478,10 +478,18 @@ _HUB_CARD = {
     "commission_refresh_1700": "commission_refresh_0930",
     "commission_refresh_1730": "commission_refresh_0930",
     "commission_refresh_1800": "commission_refresh_0930",
-    # Credico (Spectrum) pull on Lucy 4: one entry per half hour Wed pm, ONE card.
+    # Credico (Spectrum) pull on Lucy 4: one entry per 15 min Wed 13:00-15:55, ONE card.
+    "credico_pull_1300": "credico_pull_1400",
+    "credico_pull_1315": "credico_pull_1400",
+    "credico_pull_1330": "credico_pull_1400",
+    "credico_pull_1345": "credico_pull_1400",
+    "credico_pull_1415": "credico_pull_1400",
     "credico_pull_1430": "credico_pull_1400",
+    "credico_pull_1445": "credico_pull_1400",
     "credico_pull_1500": "credico_pull_1400",
+    "credico_pull_1515": "credico_pull_1400",
     "credico_pull_1530": "credico_pull_1400",
+    "credico_pull_1545": "credico_pull_1400",
     "credico_pull_1555": "credico_pull_1400",
     "credico_pull_thu_0900": "credico_pull_1400",
 }
