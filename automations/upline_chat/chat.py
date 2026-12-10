@@ -761,6 +761,19 @@ def _confirm_pools(a) -> List[List[Dict]]:
     return pools
 
 
+def _confirm_btn(a):
+    """The alert's confirm button. Lucy 1 (12/9): an AXSheet 'alert' with
+    'Leave Conversation' + 'Cancel' -- NOT 'Leave', which is why every
+    earlier leave silently didn't happen."""
+    from automations.upline_chat import ax
+    for pool in _confirm_pools(a):
+        for label in ("leave conversation", "leave"):
+            ok = ax.find(pool, role="AXButton", label=label, exact=True)
+            if ok:
+                return ok[0]
+    return None
+
+
 def leave_open_chat(log=print) -> str:
     """Leave this Conversation + confirm. '' only when Lucy is out: the button
     is gone AND no confirm box is still open (12/9: chats 'left' on one run
@@ -776,12 +789,7 @@ def leave_open_chat(log=print) -> str:
         return ""
     ax.press(btn[0]["el"])
     time.sleep(1.5)
-    confirm = None
-    for pool in _confirm_pools(a):
-        ok = ax.find(pool, role="AXButton", label="leave", exact=True)
-        if ok:
-            confirm = ok[0]
-            break
+    confirm = _confirm_btn(a)
     if confirm is None:
         seen = []
         for pool in _confirm_pools(a):
@@ -797,8 +805,7 @@ def leave_open_chat(log=print) -> str:
         time.sleep(1)
         a, win = _ensure_window()
         els = ax.walk(win)
-        box_open = any(ax.find(p, role="AXButton", label="leave", exact=True)
-                       for p in _confirm_pools(a))
+        box_open = _confirm_btn(a) is not None
         if not _leave_btn(els) and not box_open:
             if _said_left(els):
                 log("      (Messages shows 'left the conversation')")
