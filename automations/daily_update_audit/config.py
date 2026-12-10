@@ -77,8 +77,13 @@ OFFICES: Dict[str, Office] = {
     "salik": Office(key="salik", owner="Salik Mallick", appstream_id="21328",
                     owner_slack="U048NEC1S3Y",
                     sheet="1-VoNbIdE36Q3SuPFA3nmI9kGVutLpHRA8a46mhJAamI"),
-    # NOT here yet: Nii Tagoe (no Lucy ECO) -- no All In One workbook, so no
-    # Daily Update tab (2026-12-10).
+    # Nii Tagoe (Next Horizon Group). AppStream 23275 (office-mapping.json).
+    # "All In One - Nii-Teiko Tagoe" (untouched since 7/13, so a modified-
+    # since search misses it) already has a Daily Update tab, never used ->
+    # sleeps. Slack "Nii" U0B7063T771 (niitagoe4@gmail.com). Admin unknown.
+    "nii": Office(key="nii", owner="Nii Tagoe", appstream_id="23275",
+                  owner_slack="U0B7063T771",
+                  sheet="1jNUIFvjpW4qDdlo_aE-e9zvLxVQbIUx_-aXeMk4m3U8"),
 }
 
 
