@@ -475,6 +475,141 @@ class ScheduledTest(unittest.TestCase):
         self.assertFalse(set(others) & set(appstream.OFFICES))
         self.assertEqual(len(others), len(set(others)))
 
+def setUpModule():
+    # no Chromium in unit tests: the day PDF "can't be made" unless a test says so
+    global _real_make
+    _real_make, run.day_pdf.make = run.day_pdf.make, lambda *a, **k: None
+
+
+def tearDownModule():
+    run.day_pdf.make = _real_make
+
+
+class _FakeSlack:
+    """Swaps in a fake slack_metrics_post whose client records every call."""
+    n = 0
+
+    def __init__(self, calls):
+        import types
+
+        class Client:
+            def chat_postMessage(self, **kw):
+                calls.append(("post", kw))
+                return {"ok": True, "ts": f"9.{len(calls)}"}
+
+            def chat_update(self, **kw):
+                calls.append(("update", kw))
+                return {"ok": True}
+
+            def files_upload_v2(self, **kw):
+                calls.append(("pdf", kw))
+                _FakeSlack.n += 1                  # a new id every upload, like Slack
+                return {"ok": True, "files": [{"id": f"F{_FakeSlack.n}"}]}
+
+            def files_delete(self, **kw):
+                calls.append(("delete", kw))
+                return {"ok": True}
+
+            def conversations_open(self, **kw):
+                return {"channel": {"id": "D1"}}
+
+        self.fake = types.SimpleNamespace(
+            _client=Client, _ordinal=str, _uploaded_file_id=lambda r: r["files"][0]["id"],
+            ensure_named_thread=lambda *a, **k: {"thread_ts": "100.1"})
+
+    def __enter__(self):
+        import sys
+        import automations.shared as shared_pkg
+        self._mod = sys.modules.get("automations.shared.slack_metrics_post")
+        self._attr = getattr(shared_pkg, "slack_metrics_post", None)
+        sys.modules["automations.shared.slack_metrics_post"] = self.fake
+        shared_pkg.slack_metrics_post = self.fake
+        return self
+
+    def __exit__(self, *exc):
+        import sys
+        import automations.shared as shared_pkg
+        if self._mod is not None:
+            sys.modules["automations.shared.slack_metrics_post"] = self._mod
+        else:
+            sys.modules.pop("automations.shared.slack_metrics_post", None)
+        if self._attr is not None:
+            shared_pkg.slack_metrics_post = self._attr
+        else:
+            delattr(shared_pkg, "slack_metrics_post")
+
+
+class DayPdfPostTest(unittest.TestCase):
+    """Megan, 2026-12-09: each interviewer's thread gets her day as one PDF."""
+    DAY = dt.date(2026, 9, 29)
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self._saved = (run.LEDGER, run.OUT_DIR, run.doc.upload, run.day_pdf.make,
+                       run.DAY_PDF_ONLY)
+        run.OUT_DIR = Path(tempfile.mkdtemp())
+        run.LEDGER = run.OUT_DIR / "posted.json"
+        run.doc.upload = lambda *a, **k: "https://docs.google.com/d/1"
+        self.made = []
+        pdf = run.OUT_DIR / "x.pdf"
+        pdf.write_bytes(b"%PDF")
+
+        def make(name, day, rows, *a, **k):
+            self.made.append(sorted(str(m["recording_id"]) for m, _, _ in rows))
+            return pdf
+        run.day_pdf.make = make
+
+    def tearDown(self):
+        (run.LEDGER, run.OUT_DIR, run.doc.upload, run.day_pdf.make,
+         run.DAY_PDF_ONLY) = self._saved
+
+    def _post(self, rows, **kw):
+        calls = []
+        with _FakeSlack(calls):
+            rc = run.post(self.DAY, {"Valentina": rows}, preview=False, **kw)
+        return rc, calls
+
+    def test_pdf_first_then_the_replies(self):
+        run.DAY_PDF_ONLY = False
+        rc, calls = self._post([(MEETING, result(), "")])
+        self.assertEqual(rc, 0)
+        self.assertEqual([c[0] for c in calls], ["pdf", "post"])
+        self.assertEqual(calls[0][1]["thread_ts"], "100.1")
+        self.assertEqual(calls[0][1]["initial_comment"],
+                         "📄 *Review your top 3 focus points before tomorrow.*")
+        self.assertIn("before Monday", run.pdf_comment(dt.date(2026, 10, 2)))   # a Friday
+
+    def test_pdf_only_skips_the_replies_but_marks_them_posted(self):
+        self.assertTrue(run.DAY_PDF_ONLY)                 # Megan, 12/9: "PDF only"
+        docs = []
+        run.doc.upload = lambda *a, **k: docs.append(a) or "https://docs.google.com/d/1"
+        rc, calls = self._post([(MEETING, result(), "")])
+        self.assertEqual([c[0] for c in calls], ["pdf"])
+        self.assertIn(str(MEETING["recording_id"]), run._ledger())
+        self.assertEqual(len(docs), 1)                    # the board reads the audit doc
+
+    def test_no_pdf_means_the_replies_as_before(self):
+        run.DAY_PDF_ONLY = True
+        run.day_pdf.make = lambda *a, **k: None
+        rc, calls = self._post([(MEETING, result(), "")])
+        self.assertEqual([c[0] for c in calls], ["post"])
+
+    def test_a_later_tick_swaps_in_the_whole_day(self):
+        self._post([(MEETING, result(), "")])
+        later = dict(MEETING, recording_id=2, recording_start_time="2026-09-29T17:47:00Z")
+        rc, calls = self._post([(later, result(), "")])
+        self.assertEqual(self.made[-1], ["1", "2"])             # the whole day, not just the new one
+        self.assertEqual([c[0] for c in calls], ["pdf", "delete"])
+        # nothing new: no second PDF
+        rc, calls = self._post([])
+        self.assertEqual([c[0] for c in calls], [])
+
+    def test_nothing_graded_no_pdf(self):
+        rc, calls = self._post([(MEETING, None, "the recording has almost no transcript")])
+        self.assertEqual([c[0] for c in calls], ["post"])
+
+
 class RefreshTest(unittest.TestCase):
     """--refresh edits the reply already in the thread instead of adding one."""
     def setUp(self):

@@ -45,7 +45,7 @@ try:
 except Exception:  # noqa: BLE001
     pass
 
-from automations.first_round_scorecards import appstream, doc, fathom, grade, names, zooms
+from automations.first_round_scorecards import appstream, day_pdf, doc, fathom, grade, names, zooms
 
 CHANNEL_ID = "C0C42793AKS"          # #ars-recruiting-numbers (Eve, 2026-09-29)
 EVE_USER_ID = "U088E2KJEV8"         # preview DMs
@@ -76,6 +76,13 @@ OFFICE_INTERVIEWER: Dict[str, str] = {"Hasan Salame": "Candela"}
 SHARED_ACCOUNTS = {
     "arszoomp@gmail.com": "Valentina",      # ARS ZOOM 12 (Rafael's funnel pilot, only her until 10/1)
 }
+# Megan, 2026-12-09: each interviewer's thread opens with her day as ONE PDF
+# (overall grade, her top 3 to focus on tomorrow, a page per interview) so she
+# can start working on her 3 focus points. DAY_PDF_ONLY = the PDF replaces the
+# per-interview replies; False = the replies still follow it. No PDF (Chromium
+# failed) = the replies go out as before, either way.
+DAY_PDF = True
+DAY_PDF_ONLY = True        # Megan, 2026-12-09: "PDF only"
 # Grading one interview takes ~a minute; ~100 a day with every Zoom on.
 GRADE_WORKERS = 6
 GRADE_FAILED: List = []                 # recording ids whose grading errored this run
@@ -464,6 +471,8 @@ def post(day: dt.date, graded: Dict[str, List], *, preview: bool,
             print(f"  {name}: FAILED - no thread")
             failed += 1
             continue
+        pdf_ok = _post_day_pdf(client, channel, ts, day, name, rows,
+                               preview=preview, refresh=refresh)
         for m, result, skipped in todo:
             doc_link = ""
             if result:
@@ -477,6 +486,12 @@ def post(day: dt.date, graded: Dict[str, List], *, preview: bool,
                           f"{type(exc).__name__}: {exc} - not posted")
                     failed += 1
                     continue
+            if pdf_ok and DAY_PDF_ONLY:
+                # the PDF is her reply; the audit doc above still gets written
+                # (the board and its Week over Week tab read scores from it)
+                if not preview:
+                    _remember(m.get("recording_id"), day, channel, pdf_ok)
+                continue
             text = reply_text(m, result, skipped=skipped, doc_link=doc_link)
             was = done.get(str(m.get("recording_id"))) if refresh and not preview else None
             if was:
@@ -506,6 +521,91 @@ def post(day: dt.date, graded: Dict[str, List], *, preview: bool,
                 _remember(m.get("recording_id"), day, channel, resp.get("ts"))
             print(f"  {name} {_clock(fathom.start_ct(m))}: posted")
     return 1 if failed else 0
+
+
+def _day_rows(day: dt.date, name: str, rows, *, keep: bool) -> List:
+    """This interviewer's whole day: the grades saved by earlier ticks, with
+    these rows on top (a re-grade replaces the old one). keep = save these."""
+    path = OUT_DIR / "day_rows" / f"{day.isoformat()}.json"      # each posted grade
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        saved = {}
+    for m, result, why in rows:
+        m = {k: v for k, v in m.items() if k != "transcript"}      # the big part
+        if isinstance(m.get("scheduled_ct"), dt.datetime):
+            m["scheduled_ct"] = m["scheduled_ct"].isoformat()
+        saved[str(m.get("recording_id"))] = {"name": name, "row": [m, result, why]}
+    if keep:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(saved, default=str), encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  day rows not saved ({type(exc).__name__}: {exc})")
+    out = []
+    for v in saved.values():
+        if v.get("name") != name:
+            continue
+        m, result, why = v["row"]
+        if isinstance(m.get("scheduled_ct"), str) and m["scheduled_ct"]:
+            try:
+                m["scheduled_ct"] = dt.datetime.fromisoformat(m["scheduled_ct"])
+            except ValueError:
+                pass
+        out.append((m, result, why))
+    return out
+
+
+def pdf_comment(day: dt.date) -> str:
+    # Megan, 2026-12-09: the note says what to DO with it
+    return f"📄 *Review your top 3 focus points before {day_pdf._next_day(day)}.*"
+
+
+def _post_day_pdf(client, channel: str, ts: str, day: dt.date, name: str, rows,
+                  *, preview: bool, refresh: bool) -> str:
+    """The interviewer's day PDF as a reply in her thread. Returns the reply's ts
+    ("" = none posted). Posted once per interviewer per day; a --refresh swaps
+    it (the old file is deleted, so there's never two to pick between)."""
+    if not DAY_PDF or not any(r for _, r, why in rows if r and not why):
+        return ""
+    # a later tick has only its new interviews: the PDF is always the whole day
+    rows = _day_rows(day, name, rows, keep=not preview)
+    ids = sorted(str(m.get("recording_id")) for m, _, _ in rows)
+    key = f"{day.isoformat()}|{name}"
+    data = _ledger()
+    was = (data.get("_day_pdf") or {}).get(key)
+    if was and not refresh and not preview and set(ids) <= set(was.get("ids") or ()):
+        print(f"  {name}: day PDF already posted")
+        return was.get("ts") or ""
+    path = day_pdf.make(name, day, rows)
+    if not path:
+        return ""
+    try:
+        resp = client.files_upload_v2(channel=channel, thread_ts=ts, file=str(path),
+                                      filename=path.name,
+                                      title=f"{name} · 1st Round Scorecard · {day:%b} {day.day}",
+                                      initial_comment=pdf_comment(day))
+    except Exception as exc:  # noqa: BLE001
+        print(f"  {name}: day PDF upload FAILED {type(exc).__name__}: {exc}")
+        return ""
+    if not resp.get("ok"):
+        print(f"  {name}: day PDF upload FAILED")
+        return ""
+    from automations.shared import slack_metrics_post as smp
+    file_id = smp._uploaded_file_id(resp)
+    print(f"  {name}: day PDF posted")
+    if preview:
+        return ts
+    if was and was.get("file") and was.get("file") != file_id:
+        try:
+            client.files_delete(file=was["file"])
+        except Exception as exc:  # noqa: BLE001
+            print(f"  {name}: old day PDF not deleted ({type(exc).__name__}: {exc})")
+    data = _ledger()
+    data.setdefault("_day_pdf", {})[key] = {"file": file_id, "ts": ts, "channel": channel,
+                                            "ids": ids}
+    _save(data)
+    return ts
 
 
 def docs_only(graded: Dict[str, List]) -> int:
