@@ -600,6 +600,7 @@ class Board:
         self.guarantee = {}    # key -> (amount, tab)  newest of the last 2 boards
         self.t_marked = set()  # keys with a T (terminated) on either of the last 2 boards
         self.worked = {}       # key -> days with a roll call on the DD week's board
+        self.training = {}     # key -> (Training Bonus $, why) — new starts' week 1 / 2
         self.names = {}        # key -> name as the board spells it
         self.teams = {}        # key -> board "Team"   newest of the last 2 boards
         self.campaigns = {}    # key -> board "Campaign" (AT&T / Spectrum), newest
@@ -707,6 +708,46 @@ GUARANTEE_SET = {
 }
 
 
+#: Training Bonus for new starts (Maud's Loom 2026-12-10, from WE 12/13 on):
+#: on the DD week's board, "(Wk 2)" = their first paid week -> Total Apps +
+#: Last Week's Apps; "(Wk 3)" = second week -> Total Apps only. 3+ apps = $300
+#: on top of commission. Fewer = commission only. No $300 with a guarantee or a
+#: T that week (commission as usual). A Training Bonus typed in wins.
+TRAINING_FROM = dt.date(2026, 12, 13)
+TRAINING_AMOUNT, TRAINING_APPS = 300.0, 3
+#: tagged (Wk 2/3) on the board but not new starts — "they are special" (Maud 12/10)
+TRAINING_SKIP = {"jay turnage", "amarea johnson", "aric dale", "kaniyah moore",
+                 "khalil lofton", "mason odonnell", "nick whitehead"}
+_WK_RE = re.compile(r"\(\s*wk\s*(\d+)\s*\)", re.I)
+
+
+def _training_bonus(b, sh, title):
+    from automations.terminated_reps import board as BD
+    grid = _grid(sh, title)
+    lay = BD.find_layout(grid)
+    ti = _titles(BD, grid)
+    c_now, c_last = ti.get("running week totals"), ti.get("last week's totals")
+    if not c_now:
+        print(f"!! {title}: no 'Running Week Totals' column — no Training Bonus")
+        return
+    for r in lay.roster_rows:
+        raw = str(BD._cell(grid, r, lay.name_col) or "")
+        m = _WK_RE.search(raw)
+        key = _name_key(raw)
+        if not m or m.group(1) not in ("2", "3") or not key or key in TRAINING_SKIP:
+            continue
+        week = int(m.group(1)) - 1
+        apps = money(BD._cell(grid, r, c_now))
+        if week == 1 and c_last:
+            apps += money(BD._cell(grid, r, c_last))
+        if key in b.guarantee or key in b.off or any(
+                str(BD._cell(grid, r, c) or "").strip().lower() == "t"
+                for c in _apps_cols(BD, grid, lay)):
+            continue
+        if apps >= TRAINING_APPS:
+            b.training[key] = (TRAINING_AMOUNT, f"week {week}, {apps:g} apps")
+
+
 def guarantee_for(key, board):
     """(amount, note) — the board's guarantee x days worked / 6, or (None, "")."""
     g = board.guarantee.get(key, (None, ""))[0]
@@ -797,6 +838,9 @@ def read_board(dd_sunday, run_date=None):
             b.names.setdefault(key, _display(BD._cell(grid, r, lay.box_name_col)))
             if li_col and "linkedin" in BD._norm(BD._cell(grid, r, li_col)).replace(" ", ""):
                 b.linkedin.setdefault(key, title)
+
+    if dd_sunday >= TRAINING_FROM and by_date.get(dd_sunday):
+        _training_bonus(b, sh, by_date[dd_sunday])
 
     # lost leadership pay: the DD week's board
     title = by_date.get(dd_sunday)
@@ -1860,7 +1904,8 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             custs[_name_key(d["Rep Full Name"])].add(str(d["Customer Name"]).strip().lower())
     apps = {k: len(v) for k, v in custs.items()}
     board.dd_apps = apps
-    for key in list(cust_bonus) + list(board.guarantee) + [k for k in board.gas
+    # a new start's Training Bonus counts too (sales may not be on the DD yet)
+    for key in list(cust_bonus) + list(board.guarantee) + list(board.training) + [k for k in board.gas
                                          if gas_for(board.names.get(k, k), board, apps)]:
         if key not in have:
             names.add(names_by_key.get(key) or key.title())
@@ -1912,6 +1957,9 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             note += " · Guarantee" + g_days
         # orange (no level / not on the boards): no bonus either (Maud 2026-12-02)
         bonus_ok = pay and kind != KIND_MISSING
+        tb = board.training.get(key) if bonus_ok and kind != KIND_HELD else None
+        if tb:
+            note += f" · Training Bonus ({tb[1]})"
         gas = gas_for(name, board, apps) if bonus_ok else None
         if lost:
             note += f" · {lost}"
@@ -1990,6 +2038,8 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             # Clawback always shows negative, typed + or - (Maud 2026-11-25)
             wr.cell(i, PC[typ], f"=-ABS({sf})" if typ == "Clawback" else f"={sf}"
                     ).number_format = MONEY
+        if tb:                                   # "=300": a typed number wins on a re-make
+            wr.cell(i, PC["Training Bonus"], f"={tb[0]:g}")
         wr.cell(i, PC["Training Bonus"]).number_format = MONEY   # typed in, $
         wr.cell(i, PC[PCT_BONUS]).number_format = "0%"          # typed in
         wr.cell(i, PC["Extra Bonus"]).number_format = MONEY      # typed in / % Bonus
