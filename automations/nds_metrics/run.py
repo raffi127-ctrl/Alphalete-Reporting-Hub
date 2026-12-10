@@ -2574,9 +2574,7 @@ def dm_previews(artifacts, user, log=print) -> None:
             else:
                 smp.dm_user_with_file(
                     Path(pp), user=users[0], file_name=Path(pp).name,
-                    comment=caption(sid, emoji, title,
-                                    " — NDS Metrics PREVIEW (crew only, "
-                                    "not posted)."))
+                    comment=caption(sid, emoji, title, " — just to you, not posted."))
                 log(f"[nds] DM'd {sid}")
 
 
