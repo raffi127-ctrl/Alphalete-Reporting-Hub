@@ -21,8 +21,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
-# Eve 2026-12-10: the alert goes to the office's ADMIN (the person who types
-# the Daily Update), in a group DM that always has Eve in it
+# Eve 2026-12-10: the alert goes to the OWNER + the office's ADMIN (the person
+# who types the Daily Update), in a group DM that always has Eve in it
 # (feedback: every Lucy DM to an owner/team member includes Evelyn).
 EVE = "U088E2KJEV8"
 EVE_SELF_DM = "D087ZGE2B0F"   # tests go here only
@@ -39,8 +39,9 @@ class Office:
     # False = this office only types people who SHOWED (no NO SHOW rows at
     # all), so an AppStream no-show missing from the sheet is not a mistake.
     logs_no_shows: bool = True
+    owner_slack: str = ""
     # Slack IDs of the admin(s) who fill this sheet. Empty = not known yet:
-    # the alert goes to Eve alone until it is filled in.
+    # the alert goes to the owner + Eve until it is filled in.
     admins: Tuple[str, ...] = ()
 
 
@@ -50,18 +51,19 @@ OFFICES: Dict[str, Office] = {
     # of his Daily Update has NO header (the dates are there all the same),
     # and he keeps a LEAD REP column and no Email column.
     "drew": Office(key="drew", owner="Drew Tepper", appstream_id="22583",
+                   owner_slack="U089H518M40",
                    sheet="1Dfpu32rR4fvLp88zUZPw5UeFCVQnp1XI7-pNprmvPag",
                    tz="America/New_York",
                    # 0 'NO SHOW' rows in ~2,000 (scan 2026-12-09): his
                    # admin only types people who showed.
                    logs_no_shows=False),
-                   # admins: unknown as of 2026-12-10 -> Eve alone.
+                   # admins: unknown as of 2026-12-10 -> Drew + Eve.
     # Vincent Dodson (Fiber). His own AppStream 24332 since WE 11/29 (before
     # that he recruited in Raf's "Vincent's Funnel" 24290). Sheet: "All In
     # One - Vincent Dodson"; Daily Update = Omar's header ('Follow Up Status'
     # holds the status) plus Email.
     "vincent": Office(key="vincent", owner="Vincent Dodson",
-                      appstream_id="24332",
+                      appstream_id="24332", owner_slack="U09K1SXDZK2",
                       sheet="1SEJ3qipEEqbPekLlPFHurSBaCR3FC3_L2d-ir2MBVjQ",
                       # Serita Dodson (Vincent's wife/admin),
                       # seritadodson517@gmail.com.

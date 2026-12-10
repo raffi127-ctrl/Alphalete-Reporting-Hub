@@ -210,10 +210,11 @@ def audit(expected: List[dict], typed: List[dict],
             continue
         if any(same(e, t) for t in (nearby or []) for same in SAME):
             continue
-        what = e["status"] or "showed, offered, call pending"
-        out.append(Finding(MISSING, _name(e),
-                           "had a 2nd round (AppStream: %s) — not on the sheet"
-                           % what))
+        st = e["status"]
+        what = ("moved to BOB in AppStream" if st == RL.BOB else
+                "%s in AppStream" % st if st else
+                "showed and was offered in AppStream, call pending")
+        out.append(Finding(MISSING, _name(e), what))
     for e, t in pairs:
         out.extend(check_pair(e, t))
     for t in only_sheet:
@@ -225,32 +226,40 @@ def audit(expected: List[dict], typed: List[dict],
     return out
 
 
-TITLES = {
-    MISSING: "Missing from the sheet",
-    STATUS: "Status doesn't match AppStream",
-    BOB_DATE: "BOB date",
-    EXTRA: "On the sheet, not in AppStream",
+# Eve 2026-12-10: "no entiendo cómo leerlo" -> short, one line per person,
+# no AppStream-vs-sheet counts (Drew only types who showed, so 22 vs 12
+# looked like 10 missing).
+TITLES = {  # (one, many)
+    MISSING: ("1 person is missing from the sheet:",
+              "%d people are missing from the sheet:"),
+    STATUS: ("1 row has a different status than AppStream:",
+             "%d rows have a different status than AppStream:"),
+    BOB_DATE: ("1 row has the wrong BOB date:",
+               "%d rows have the wrong BOB date:"),
+    EXTRA: ("1 person is on the sheet but not in AppStream:",
+            "%d people are on the sheet but not in AppStream:"),
 }
 
 
 def report(owner: str, day: dt.date, n_app: int, n_sheet: int,
            findings: List[Finding]) -> str:
-    """Plain text, simple English (Slack-ready later)."""
-    head = "Daily Update check — %s — %s/%s" % (owner, day.month, day.day)
-    counts = "AppStream: %d 2nd rounds · Sheet: %d rows" % (n_app, n_sheet)
+    """Plain, short English for the admin (n_app/n_sheet kept for callers)."""
+    head = "*%s — Daily Update %s/%s*" % (owner, day.month, day.day)
     if not findings:
-        return "%s\n%s\n✅ All good — sheet matches AppStream." % (head, counts)
-    lines = [head, counts, "⚠️ %d to fix:" % len(findings)]
+        return "%s\n✅ All good — the sheet matches AppStream." % head
+    lines = [head]
     for kind in KIND_ORDER:
         group = [f for f in findings if f.kind == kind]
         if not group:
             continue
-        lines.append("")
-        lines.append("*%s*" % TITLES[kind])
+        one, many = TITLES[kind]
+        lines.append(one if len(group) == 1 else many % len(group))
         for f in group:
             where = " (row %d)" % f.row if f.row else ""
             lines.append("• %s%s — %s" % (f.name, where, f.detail))
-    lines.append("")
-    lines.append("Please fix these on the Daily Update tab. If AppStream is "
-                 "the one that's wrong, reply here and we'll check it.")
+        lines.append("")
+    only_missing = all(f.kind == MISSING for f in findings)
+    lines.append("Please %s the Daily Update tab. If AppStream is wrong, "
+                 "reply here." % ("add them to" if only_missing
+                                  else "fix these on"))
     return "\n".join(lines)

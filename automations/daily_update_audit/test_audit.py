@@ -132,17 +132,18 @@ class Audit(unittest.TestCase):
         self.assertIn("All good", A.report("Drew Tepper", DAY, 1, 1, []))
         fs = A.audit([exp("Ana", "Lopez", RL.BOB, "12/14")], [])
         txt = A.report("Drew Tepper", DAY, 1, 0, fs)
-        self.assertIn("Missing from the sheet", txt)
+        self.assertIn("1 person is missing from the sheet", txt)
+        self.assertNotIn("AppStream: 1", txt)  # no counts line
         self.assertIn("Ana Lopez", txt)
 
 
-    def test_dm_goes_to_admin_plus_eve(self):
+    def test_dm_goes_to_owner_admin_and_eve(self):
         from automations.daily_update_audit import config as C
         from automations.daily_update_audit import run as R
         self.assertEqual(R.dm_users(C.office("vincent")),
-                         "U0CKSM4E5Q8," + C.EVE)
-        # no admin on file -> Eve alone
-        self.assertEqual(R.dm_users(C.office("drew")), C.EVE)
+                         "U09K1SXDZK2,U0CKSM4E5Q8," + C.EVE)
+        # no admin on file -> owner + Eve
+        self.assertEqual(R.dm_users(C.office("drew")), "U089H518M40," + C.EVE)
 
 
     def test_same_person_not_sent_two_nights(self):

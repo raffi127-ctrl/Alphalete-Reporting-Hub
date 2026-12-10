@@ -8,8 +8,8 @@ YESTERDAY in the office's time zone: the run is meant for the night (Raf
 finished the sheet and the BOB calls are on the AppStream calendar.
 
 The report prints and is saved to output/daily_update_audit/. With --post
-it goes to the office's admin in a group DM with Eve (Eve 2026-12-10); an
-office with no admin on file goes to Eve alone. A clean day posts nothing.
+it goes to the owner + the office's admin in a group DM with Eve (Eve
+2026-12-10); an office with no admin on file goes to the owner + Eve. A clean day posts nothing.
 Tests: --post-to D087ZGE2B0F (Eve's self-DM) — never anyone else.
 
     python -m automations.daily_update_audit.run                 # all, yesterday
@@ -61,8 +61,9 @@ def read_appstream(o: C.Office, day: dt.date) -> List[dict]:
 
 
 def dm_users(o: C.Office) -> str:
-    """Admin(s) + Eve, comma-joined for conversations.open."""
-    return ",".join(dict.fromkeys(tuple(o.admins) + (C.EVE,)))
+    """Owner + admin(s) + Eve, comma-joined for conversations.open."""
+    who = ((o.owner_slack,) if o.owner_slack else ()) + tuple(o.admins)
+    return ",".join(dict.fromkeys(who + (C.EVE,)))
 
 
 def post(o: C.Office, text: str, channel: Optional[str] = None) -> None:
