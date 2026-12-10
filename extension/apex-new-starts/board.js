@@ -344,6 +344,16 @@
   // that box came to be ticked. Shared by the row's green tint and by the
   // Owner Submitted section, so a line cannot be green in one and absent
   // from the other.
+  // WHICH CAMPAIGN ASKS FOR THIS COLUMN, as a class on its heading (Megan,
+  // 2026-12-10: Spectrum-only dark green, AT&T-only the same blue, needed by
+  // both gold). The heading says who a column is for before anybody reads a
+  // single row, and it is the same three colours as the Owner Submitted bars
+  // so the two halves of the board agree. Read off ATT_ONLY/CHARTER_ONLY --
+  // the same two lists stepsFor filters by -- so a column added to either
+  // list is coloured without anybody remembering to come back here.
+  const whoNeeds = s => ATT_ONLY.indexOf(s) >= 0 ? 'h-att'
+                      : CHARTER_ONLY.indexOf(s) >= 0 ? 'h-spec' : 'h-both';
+
   const stoppedOf = p => BG_STEPS.some(st => {
     const g = BG[String(p[st] || '').trim().toLowerCase()];
     return !!g && g.stop;
@@ -455,7 +465,7 @@
         arrow('Classroom') + '</th>' +
         '<th class="h-loc"' + sortable('Location') + '>Location' +
         arrow('Location') + '</th>' +
-        STEPS.map(s => '<th class="h-st"' + sortable(s) +
+        STEPS.map(s => '<th class="h-st ' + whoNeeds(s) + '"' + sortable(s) +
           (BG_STEPS.indexOf(s) >= 0 ? ' data-tip="' + esc(bgKey(s)) + '"' : '') +
           '><span>' + esc(label(s)) + arrow(s) + '</span></th>').join('') +
         // Labelled like the rest: an unlabelled column is one every ICD has
@@ -690,7 +700,14 @@
             (byCamp[c] = byCamp[c] || []).push(p);
           });
           Object.keys(byCamp).sort().forEach(c => {
-            html += '<tr class="sep sep-sub"><td colspan="' +
+            // THE BAR CARRIES THE CAMPAIGN'S OWN COLOUR (Megan,
+            // 2026-12-10: AT&T blue, Spectrum "a dark green, like hunter
+            // green"). Matched the way isSpectrum matches -- Charter counts
+            // as Spectrum -- so a campaign spelt "Charter" does not fall
+            // through to the neutral bar and read as a third thing.
+            const cl = /^(spectrum|charter)/i.test(c) ? ' sub-spec'
+                     : /^at&?t/i.test(c) ? ' sub-att' : '';
+            html += '<tr class="sep sep-sub' + cl + '"><td colspan="' +
               (STEPS.length + SIDE_COLS) + '">Owner Submitted \u00b7 ' +
               esc(c) + ' (' + byCamp[c].length + ')</td></tr>';
             let m = 0;

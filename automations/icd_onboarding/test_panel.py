@@ -768,3 +768,46 @@ def test_owner_submitted_people_leave_the_working_list(page):
     # Not collapsed: no caret on the heading, nothing hidden under it.
     assert out["carets"] == 0, out
     assert out["hidden"] == 0, out
+
+
+def test_each_column_heading_says_which_campaign_needs_it(page):
+    """Megan, 2026-12-10: Spectrum-only columns dark green, AT&T-only the
+    same blue as the AT&T bar, and gold where both campaigns do the step.
+
+    Read off the same two lists steps_for filters by, so a step added to
+    either one is coloured without anybody editing the header code.
+    """
+    att_only = set(B.STEPS) - set(B.steps_for({"Campaign": "Spectrum"}))
+    spec_only = set(B.STEPS) - set(B.steps_for({"Campaign": "AT&T"}))
+    both = set(B.STEPS) - att_only - spec_only
+    assert att_only and spec_only and both, "the three sets must be real"
+
+    # A row is needed: with nobody on the board there is no table to read
+    # headings off, and every lookup comes back None.
+    somebody = _person("Ann Att", "A")
+    somebody["Campaign"] = "AT&T"
+    got = page.evaluate("""people => {
+        LucyBoard.state.people = people;
+        LucyBoard.state.week = '11/02/2026';
+        LucyBoard.state.weeks = ['11/02/2026'];
+        LucyBoard.render(document.getElementById('root'));
+        const out = {};
+        document.querySelectorAll('.bd-grid thead th.h-st').forEach(th => {
+            const t = th.textContent.replace(/[\\u25b2\\u25bc]/g, '').trim();
+            if (!t) return;
+            out[t] = th.classList.contains('h-att') ? 'att'
+                   : th.classList.contains('h-spec') ? 'spec'
+                   : th.classList.contains('h-both') ? 'both' : null;
+        });
+        return out;
+    }""", [somebody])
+
+    def lab(s):
+        return {"UID Request": "UID Requested", "Added to APEX": "Added to Apex"}.get(s, s)
+
+    for s in att_only:
+        assert got.get(lab(s)) == "att", (s, got.get(lab(s)))
+    for s in spec_only:
+        assert got.get(lab(s)) == "spec", (s, got.get(lab(s)))
+    for s in both:
+        assert got.get(lab(s)) == "both", (s, got.get(lab(s)))

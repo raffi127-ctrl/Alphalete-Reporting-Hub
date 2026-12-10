@@ -85,6 +85,20 @@
   .bd-grid thead th { position: sticky; top: 0; z-index: 3; background: #0f5c4d;
                       color: #fff; font-weight: 600; vertical-align: bottom;
                       border-right-color: #2b7366; }
+  /* WHO EACH COLUMN IS FOR, IN ITS HEADING (Megan, 2026-12-10). Same three
+     colours as the Owner Submitted bars: AT&T blue, Spectrum hunter green,
+     gold for the steps both campaigns do. The columns that are not steps at
+     all -- the tick box, number, name, campaign, classroom, location -- take
+     a slate that belongs to none of the three, so "this is about the person"
+     and "this is a step somebody owes" never look like the same kind of
+     column. */
+  .bd-grid thead th.h-att  { background: #1B4F8A; border-right-color: #3a6ba3; }
+  .bd-grid thead th.h-spec { background: #355E3B; border-right-color: #4d7a54; }
+  .bd-grid thead th.h-both { background: #9C7A10; border-right-color: #b89527; }
+  .bd-grid thead th.h-pick, .bd-grid thead th.h-no,
+  .bd-grid thead th.h-nm, .bd-grid thead th.h-camp,
+  .bd-grid thead th.h-cls, .bd-grid thead th.h-loc {
+      background: #2F3A45; border-right-color: #4a5663; }
   .bd-grid th.h-pick, .bd-grid th.h-no, .bd-grid th.h-nm, .bd-grid th.h-camp,
   .bd-grid th.h-cls, .bd-grid th.h-loc {
       padding: 8px 8px; text-align: left; font-size: 11px;
@@ -254,13 +268,31 @@
   .bd-grid tbody tr.b-stop td.nm { border-left-color: #8a1c13; color: #7d1a12; }
   .bd-grid tbody tr.b-stop td.on { background: #F2E4E2; color: #8a7572; }
   .bd-grid tbody tr.b-stop:hover td { background: #FBE4E1; }
+  /* THE FAILED BOX IS THE LOUDEST THING ON THE ROW (Megan, 2026-12-10: "this
+     actual failed background status box where it says fail needs to be that
+     bright red with like black font because I can't see it here at all").
+     It was invisible: `tr.b-stop td` and `tr td.bg-fail` have the SAME
+     specificity, so the stop row's pale pink -- written later in this file --
+     painted straight over the red. These rules carry the row class too, so
+     the cell wins on its own terms instead of on source order, and the fail
+     reads as a stop at a glance on a row that is already pink. */
+  .bd-grid tbody tr td.bg-fail,
+  .bd-grid tbody tr.b-stop td.bg-fail,
+  .bd-grid tbody tr.b-sub td.bg-fail,
+  .bd-grid tbody tr.b-stop:hover td.bg-fail,
+  .bd-grid tbody tr:hover td.bg-fail {
+      background: #FF1E1E; color: #000; font-weight: 800; }
 
   /* Removed people sit at the bottom behind their own heading, with the
      reason beside the name (Megan, 2026-11-11). */
-  /* OWNER SUBMITTED. Green like the rows beneath it, and no caret: this
-     heading does not open or shut, because the week's finished lines are
-     meant to stay in sight (Megan, 2026-12-10). */
+  /* OWNER SUBMITTED. No caret: this heading does not open or shut, because
+     the week's finished lines are meant to stay in sight. Each campaign gets
+     its own bar colour (Megan, 2026-12-10) -- AT&T blue, Spectrum hunter
+     green -- so the two sections are told apart by colour before the words
+     are read. A campaign we do not recognise keeps the neutral green. */
   .bd-grid tr.sep-sub td { background: #CDE9D6; color: #14532d; font-weight: 700; }
+  .bd-grid tr.sep-sub.sub-att  td { background: #1B4F8A; color: #fff; }
+  .bd-grid tr.sep-sub.sub-spec td { background: #355E3B; color: #fff; }
   .bd-grid tr.sep-off td { background: #FBE9E7; color: #8a1c13; }
   .bd-grid tr.sep td { background: #f1f4f8; color: #5a6676; font-size: 10px;
                        text-transform: uppercase; letter-spacing: .06em;
