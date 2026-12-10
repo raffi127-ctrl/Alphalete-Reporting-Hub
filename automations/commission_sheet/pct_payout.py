@@ -680,6 +680,16 @@ def paid_before(dd_sunday):
 FULL_WEEK_DAYS = 6
 
 
+#: Guarantees Maud gives by hand (not on the board): rep -> (weekly $, days
+#: worked, DD Sunday). 2026-12-09: new starts paid 1 day like Lance.
+GUARANTEE_SET = {
+    "Gage Schemet": (1600.0, 1, dt.date(2026, 12, 6)),
+    "Anushree Natesh": (1000.0, 1, dt.date(2026, 12, 6)),
+    "Troy Cogdell": (1200.0, 1, dt.date(2026, 12, 6)),
+    "Brandon Allen": (1000.0, 1, dt.date(2026, 12, 6)),
+}
+
+
 def guarantee_for(key, board):
     """(amount, note) — the board's guarantee x days worked / 6, or (None, "")."""
     g = board.guarantee.get(key, (None, ""))[0]
@@ -861,6 +871,12 @@ def read_board(dd_sunday, run_date=None):
                   for r in _box_rows(BD, grid, lay)}
     else:
         print("!! no board tab for the DD week — no new starts held")
+    for rep_, (amt, days, week) in GUARANTEE_SET.items():
+        if week == dd_sunday:
+            k = _name_key(rep_)
+            b.guarantee[k] = (amt, "set by Maud")
+            b.worked[k] = days
+            b.held.discard(k)                     # a guarantee is never held
     return b
 
 

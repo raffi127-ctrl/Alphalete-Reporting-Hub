@@ -42,12 +42,16 @@ NOT_LEADER = ("entry", "in training")
 #: rep -> tab, or (tab, team), when the board has no trainer for them
 #: (Maud 2026-11-24; 2026-12-09: Kevin Mendoza on the Mindset team -> Bas)
 PLACE = {"ximena lazcano lopez": "Algemar-Alphaletes PNL 2026",
-         "kevin mendoza": ("Bas-Alphaletes PNL 2026", "Mindset Engine")}
+         "kevin mendoza": ("Bas-Alphaletes PNL 2026", "Mindset Engine"),
+         # 2026-12-09: Jay Turnage's new starts (WE 12.13 New Starts box) -> OG
+         "troy cogdell": "OG-Alphaletes PNL 2026",
+         "brandon allen": "OG-Alphaletes PNL 2026"}
 #: trainer -> tab, for trainers who aren't on a PNL tab themselves (Maud 2026-11-25:
 #: Jay Turnage and the reps he trains go on OG)
 #: Maud 2026-12-09: Andrew Sanborn's team goes on Bas
 TRAINER_TAB = {"jay turnage": "OG-Alphaletes PNL 2026",
-               "andrew sanborn": "Bas-Alphaletes PNL 2026"}
+               "andrew sanborn": "Bas-Alphaletes PNL 2026",
+               "mj malhas": "MJ-Alphaletes PNL 2026"}      # board spells Amjad "Mj Malhas"
 SUMMARY_TAB, EXTRA_ON_DD = "RAF PNL 2026 (NEW)", "extra on dd"
 OFF = "all week — not paid"
 MIN_EXTRA = 3                       # keep at least this many EXTRA rows per tab
