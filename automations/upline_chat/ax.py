@@ -115,6 +115,14 @@ def text_attr(el, name: str) -> str:
     return _pystr(attr(el, name))
 
 
+def bool_attr(el, name: str) -> Optional[bool]:
+    """True/False for a boolean attribute (AXEnabled ...), None if unreadable."""
+    v = attr(el, name)
+    if v is None:
+        return None
+    return bool(_CF.CFEqual(v, _TRUE))
+
+
 def children(el, which: str = "AXChildren") -> List[int]:
     arr = attr(el, which)
     if not arr or _CF.CFGetTypeID(arr) != _CF.CFArrayGetTypeID():

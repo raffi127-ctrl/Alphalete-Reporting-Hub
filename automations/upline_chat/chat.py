@@ -774,20 +774,26 @@ def _confirm_btn(a):
     return None
 
 
+def _still_in(els: List[Dict]) -> bool:
+    """The details panel offers an ENABLED 'Leave this Conversation'."""
+    from automations.upline_chat import ax
+    btn = _leave_btn(els)
+    return bool(btn) and ax.bool_attr(btn[0]["el"], "AXEnabled") is not False
+
+
 def leave_open_chat(log=print) -> str:
-    """Leave this Conversation + confirm. '' only when Lucy is out: the button
-    is gone AND no confirm box is still open (12/9: chats 'left' on one run
-    still had the button on the next). Members already matched, so a panel
-    with no Leave button = Lucy left this one before."""
+    """Leave this Conversation + confirm ('Leave Conversation'). '' only when
+    Lucy is out: the confirm box closed AND the Leave button gone or greyed
+    out. Members already matched, so no (enabled) Leave button = Lucy left
+    this one before."""
     from automations.upline_chat import ax
     a, win = _ensure_window()
     els = ax.walk(win)
-    btn = _leave_btn(els)
-    if not btn:
-        log("      (no Leave button: already out%s)"
+    if not _still_in(els):
+        log("      (no Leave button to press: already out%s)"
             % ("; Messages says so" if _said_left(els) else ""))
         return ""
-    ax.press(btn[0]["el"])
+    ax.press(_leave_btn(els)[0]["el"])
     time.sleep(1.5)
     confirm = _confirm_btn(a)
     if confirm is None:
@@ -800,17 +806,34 @@ def leave_open_chat(log=print) -> str:
         log("      on screen after Leave: %s" % " | ".join(seen[-25:]))
         _escape()
         return "pressed Leave but no confirm box came up -- still in the chat"
-    ax.press(confirm["el"])
+    how = "press(%d)" % ax.press(confirm["el"])
+    time.sleep(2)
+    again = _confirm_btn(a)
+    if again is not None:
+        # The box is still up: AXPress didn't take. A real click does.
+        pos, size = ax.point(again["el"], "AXPosition"), ax.point(again["el"], "AXSize")
+        if pos and size:
+            _run(_CLICK_AT, [str(int(pos[0] + size[0] / 2)), str(int(pos[1] + size[1] / 2))])
+            how += " + real click"
+    box, lb, en = True, [], None
     for _ in range(8):
         time.sleep(1)
         a, win = _ensure_window()
         els = ax.walk(win)
-        box_open = _confirm_btn(a) is not None
-        if not _leave_btn(els) and not box_open:
-            if _said_left(els):
-                log("      (Messages shows 'left the conversation')")
+        box = _confirm_btn(a) is not None
+        lb = _leave_btn(els)
+        en = ax.bool_attr(lb[0]["el"], "AXEnabled") if lb else None
+        if not box and (not lb or en is False):
+            log("      left via %s; Leave button %s%s" % (
+                how, "greyed out" if lb else "gone",
+                "; Messages says 'left'" if _said_left(els) else ""))
             return ""
-    return "pressed Leave + confirm but the Leave button is still there"
+    log("      after Leave (%s): confirm box %s, Leave button %s (enabled=%s), "
+        "'left' line %s" % (how, "OPEN" if box else "closed",
+                            "there" if lb else "gone", en, _said_left(els)))
+    if box:
+        _escape()
+    return "pressed Leave + confirm but Lucy still looks to be in the chat"
 
 
 _DOWN = r"""
@@ -1123,7 +1146,7 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
             title = sig[0][0] if sig[0] else ""
             if title.lower().endswith("upline chat") and title not in census:
                 census.add(title)
-                log("  seen: %-26s Lucy %s" % (title[:26], "STILL IN" if _leave_btn(els)
+                log("  seen: %-26s Lucy %s" % (title[:26], "STILL IN" if _still_in(els)
                                                 else "out"))
             hits = []
             for name, c in left_to_do.items():
@@ -1147,7 +1170,7 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
             name, c = hits[0]
             res = {"renamed": chat_name(c["chat_id"]) == c["chat_name"],
                    "left": False, "note": ""}
-            untouched = res["renamed"] and not (leave and _leave_btn(els))
+            untouched = res["renamed"] and not (leave and _still_in(els))
             if untouched:
                 # Named, and Lucy is already out: nothing to click, so the
                 # list didn't move -- just step on.
