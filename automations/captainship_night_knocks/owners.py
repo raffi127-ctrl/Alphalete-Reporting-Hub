@@ -58,7 +58,6 @@ OWNER_EMAILS: Dict[str, str] = {
     # Ja Mosley (jamosleybiz@gmail.com) OUT 2026-10-23: office 23882 closed (Eve).
     "Marcial Rodriguez":   "marcial.enrique@yahoo.com",
     "Nicholas Weldon":     "nweldon0130@gmail.com",
-    "Sam Park":            "samjpark1497@gmail.com",
     # IN 2026-12-01 (Chan Park, mail a su capitania): knocks only, office
     # 24313 (EXTRA_KNOCK_OWNERS). Same address as captainship_drafts RECIPIENTS.
     "Jaden Prevost":       "jaden.m.prevost@gmail.com",
@@ -85,6 +84,7 @@ OWNER_EMAILS: Dict[str, str] = {
     # Brian Tran (ttran.brian@gmail.com) OUT 2026-10-29: office 23082 closed (Raf).
     "Marcellus Butler":    "marcellusbutlerjr@gmail.com",
     "Sahil Multani":       "multani.business@gmail.com",
+    "Sam Park":            "samjpark1497@gmail.com",      # IN 2026-12-10, from Chan
     # jess
     "Jennifer Figueroa":   "jenniferfigueroa55@gmail.com",
     "Mercy Ohiokhai":      "mercel.management@gmail.com",

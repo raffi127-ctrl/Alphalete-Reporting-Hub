@@ -147,6 +147,10 @@ REMOVALS: dict = {
         # y su mail de config.RECIPIENTS["chan"]. Sale tambien de
         # "ATT Fiber Owners" + fiber_owners_distro/excludes.json.
         ("Ja Mosley", "jamosleybiz@gmail.com"),
+        # 2026-12-10 (Sahil por mail; Eve "si, sacalo"): Sam Park pasa de Chan
+        # a Sahil. Sale de este grupo y entra a "Sahil's Captainship" (hecho a
+        # mano ese dia). Sigue en "ATT Fiber Owners": es ICD fiber (21805).
+        ("Sam Park", "samjpark1497@gmail.com"),
     ],
     # 2026-11-24 (Blake, por mail): "Can Alex Roberts be removed from my
     # captainship and from these emails?" Sale de config.RECIPIENTS["blake"]

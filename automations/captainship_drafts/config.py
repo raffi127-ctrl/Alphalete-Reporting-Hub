@@ -724,7 +724,9 @@ RECIPIENTS: dict = {
         # dos semanas en cero; esto saca SÓLO el correo.
         "marcial.enrique@yahoo.com", "maudmiller4@gmail.com",
         "nweldon0130@gmail.com", "raffi127@gmail.com",
-        "samjpark1497@gmail.com",
+        # OUT 2026-12-10 (Sahil por mail; Eve "si, sacalo"): Sam Park
+        # (samjpark1497@gmail.com) pasa a la capitania de SAHIL. Sale de aca
+        # y del grupo VIVO de Chan; ahora esta en "sahil".
         # Jay ("Ja") Mosley (jamosleybiz@gmail.com) sacado el 2026-10-23: su
         # oficina 23882 (Envision Collective) cerró (Eve) — 0 ventas WE 10.11 /
         # 10.18 y se fue el Office Access de ownerville. Sale también del
@@ -778,6 +780,10 @@ RECIPIENTS: dict = {
         "marcellusbutlerjr@gmail.com",
         "maudmiller4@gmail.com", "raffi127@gmail.com",
         "multani.business@gmail.com",
+        # IN 2026-12-10 (Sahil, mail "sam park (jihun park) was added to my
+        # captainship"; Eve OK): Sam Park (21805), viene de Chan. Agregado
+        # primero al grupo VIVO; aca para que seed_groups no lo saque.
+        "samjpark1497@gmail.com",
     ],
     "carlos": [
         # Ethan McKendree removed 2026-08-10 — Eve took him out of the "Carlos'

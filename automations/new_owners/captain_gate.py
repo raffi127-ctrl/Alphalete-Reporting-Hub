@@ -154,7 +154,11 @@ EXCLUDE: Dict[str, tuple] = {
     # down 9/14; cero desde WE 10.04 en las dos cajas Fiber, ult. venta WE 09.27.
     "Chan":   ("Kimberly Rodriguez",                     # 2026-09-29
                "Ja Mosley",                              # 2026-10-23
-               "Eric Martinez"),                         # 2026-11-03
+               "Eric Martinez",                          # 2026-11-03
+               # 2026-12-10 (Sahil por mail, Eve "si, sacalo"): Sam Park
+               # (21805) se pasa de Chan a Sahil. Mientras Tableau lo filé
+               # bajo Chan, sin esto el gate lo reofrece a Chan.
+               "Sam Park"),                              # 2026-12-10
     # 2026-10-20 (Eve): Dhey Patel sale de la capitania de Atef. En Tableau ya
     # no esta bajo Atef: en B2B Captain's Teams (SFDC) figura en Blake's Team y
     # en NDS no hay "Atef's Team" ni aparece el. Las dos grafias: el board dice

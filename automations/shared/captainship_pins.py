@@ -158,6 +158,10 @@ NOT_ON_TEAM: Dict[str, tuple] = {
     # 2026-12-09 (Eve): Kyle Campas cerro su oficina (23230) — sale de la
     # capitania de Dana. Tableau lo sigue filando en "Dana's Team".
     "Dana": ("Kyle Campas",),
+    # 2026-12-10 (Sahil por mail "sam park was added to my captainship"; Eve:
+    # "si, sacalo" de Chan): Sam Park (oficina 21805) pasa de Chan a Sahil.
+    # Si Tableau lo sigue filando en "Chan's Team", sus numeros no van a Chan.
+    "Chan": ("Sam Park",),
 }
 
 
@@ -421,6 +425,13 @@ ADOPTED: Dict[str, Dict[str, str]] = {
     "Tony": {"Alex Touati": ANY_TEAM},
     "Starr": {"Miguel Zaragoza": ANY_TEAM,
               "Miguel Zaragoza Carranza": ANY_TEAM},
+    # 2026-12-10 (Sahil por mail; Eve: "agregalo en sahil y empeza a
+    # completarlo aunque tableau todavia no lo haya movido"): Sam Park
+    # (21805) pasa de Chan a Sahil. Sus filas de las 6 pestanas de metricas
+    # se movieron con historia ese dia
+    # (output/move_sam_park_chan_to_sahil_metrics_2026-12-10.py). ANY_TEAM:
+    # cuando SmartCircle lo pase a "Sahil's Team" esto ya no cambia nada.
+    "Sahil": {"Sam Park": ANY_TEAM},
 }
 
 
