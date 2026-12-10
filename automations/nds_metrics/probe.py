@@ -520,6 +520,11 @@ def _entry(argv=None):
         # a correlation with the payout and the activation" (orderlog_lines.py)
         from automations.nds_metrics import orderlog_lines
         return orderlog_lines.entry(args)
+    if "--activation-hunt" in args:
+        # Carlos 2026-12-10: "read through the email and the order log, and make
+        # sure that you can't find the activation date" (activation_hunt.py)
+        from automations.nds_metrics import activation_hunt
+        return activation_hunt.entry(args)
     if "--tracker-copy-dry" in args:
         # 2026-11-27: find + download today's highlighted NDS Tracker and say
         # what the NDS thread copy would do. Posts nothing (tracker_copy.py).
