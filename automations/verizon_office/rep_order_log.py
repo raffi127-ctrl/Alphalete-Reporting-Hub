@@ -261,7 +261,10 @@ def weekly_orders(lines: Sequence[dict]) -> Dict[Tuple[str, dt.date], int]:
 def price(lines: List[dict], today: dt.date) -> Tuple[int, str]:
     """Fill Est. Revenue / Tier / the payout columns on every line. -> the
     office tier and why."""
-    tier, why = C.office_tier(lines, today)
+    # the tier Credico actually paid on a block beats the churn forecast
+    # (12/12 fee file: Tier 5 / $174 from 11/22 where the maths said Tier 1)
+    paid_tiers = C.paid_block_tier(lines)
+    tier, why = C.office_tier(lines, today, paid=paid_tiers)
     orders = weekly_orders(lines)
     # a line pays at the tier of ITS sales week's 4-week block (Credico locks
     # the tier per block), not today's
@@ -269,7 +272,7 @@ def price(lines: List[dict], today: dt.date) -> Tuple[int, str]:
     for l in lines:
         wk = C.sales_week(l["sold"])[0] if l["sold"] else C.sales_week(today)[0]
         if wk not in by_week:
-            by_week[wk] = C.office_tier(lines, wk)[0]
+            by_week[wk] = C.office_tier(lines, wk, paid=paid_tiers)[0]
         base = C.line_pay(l, by_week[wk])
         name, rate = C.weekly_tier(orders.get((l["rep"], bonus_week(l["sold"])), 0)) if l["sold"] else ("—", 0)
         bonus = rate if (base > 0 and l["activated"]) else 0
@@ -290,7 +293,7 @@ def credico_paid() -> Dict[Tuple[str, str], Tuple[float, str, bool]]:
     order_log_tab.credico_fee_lines (110 is Tier 4 alone OR AutoPay + Tier 2;
     the rep's other lines that week say which). Empty if unreachable."""
     fee = OL.credico_fee_lines(log=print)
-    return {k: (f["paid"], f["week"], bool(f["autopay"])) for k, f in fee.items()}
+    return {k: (f["paid"], f["week"], bool(f["autopay"]), f.get("base", 0.0)) for k, f in fee.items()}
 
 
 def mark_paid(lines: List[dict], paid: Dict[Tuple[str, str], Tuple[float, str, bool]]) -> int:
@@ -303,6 +306,7 @@ def mark_paid(lines: List[dict], paid: Dict[Tuple[str, str], Tuple[float, str, b
         hit = paid.get((l["order"], re.sub(r"\D", "", l["line"])[-4:]))
         l["Actually Paid"] = hit[0] if hit else ""
         l["Paid Week"] = hit[1] if hit else ""
+        l["_paid_base"] = hit[3] if hit and len(hit) > 3 else 0.0     # ISOFee only, for comp.paid_block_tier
         if hit and hit[2]:
             l["autopay"] = True
         n += bool(hit)

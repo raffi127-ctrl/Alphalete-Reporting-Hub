@@ -132,13 +132,51 @@ def lines(sv_path: Path) -> List[Dict]:
     return out
 
 
-def office_tier(all_lines: List[Dict], sales_day: dt.date) -> Tuple[int, str]:
-    """(tier, why) for the sales week containing sales_day."""
+def paid_block_tier(all_lines: List[Dict], min_lines: int = 3) -> Dict[dt.date, Tuple[int, int]]:
+    """{block start: (tier, lines)} -- the tier Credico ACTUALLY paid on a
+    4-week block, read off the ISOFee base of its paid NEW port lines
+    (`_paid_base`, set by rep_order_log.mark_paid off the fee tab) minus the
+    plan / protect add-ons. Credico moved the office from Tier 4 ($190) to
+    Tier 5 ($174) for sales from 11/22 while the churn maths here said
+    Tier 1 (2026-12-10, the 12/12 fee file): its own money is the truth,
+    the churn window only a forecast until the first pay lands."""
+    by_tier = {v: k for k, v in PORT_TIER_PAY.items()}
+    votes: Dict[dt.date, Dict[int, int]] = {}
+    for l in all_lines:
+        base = l.get("_paid_base")
+        if not base or not l.get("port_new") or not l.get("sold"):
+            continue
+        base = float(base) - (PREMIUM_PLAN if l.get("premium") else 0) - (PROTECT if l.get("protect") else 0)
+        tier = by_tier.get(int(round(base)))
+        if tier is None:
+            continue
+        start, _ = sales_week(l["sold"])
+        block = [c for c in CHURN_CALENDAR if c[0] <= start]
+        if not block:
+            continue
+        votes.setdefault(block[-1][0], {})
+        votes[block[-1][0]][tier] = votes[block[-1][0]].get(tier, 0) + 1
+    out = {}
+    for b, v in votes.items():
+        tier, n = max(v.items(), key=lambda kv: kv[1])
+        if n >= min_lines:
+            out[b] = (tier, n)
+    return out
+
+
+def office_tier(all_lines: List[Dict], sales_day: dt.date,
+                paid: Optional[Dict[dt.date, Tuple[int, int]]] = None) -> Tuple[int, str]:
+    """(tier, why) for the sales week containing sales_day. `paid` (from
+    paid_block_tier) wins over the churn window: once Credico has paid a
+    block's lines, the tier is whatever base it paid."""
     start, _end = sales_week(sales_day)
     block = [c for c in CHURN_CALENDAR if c[0] <= start]
     if not block:
         return NEUTRAL_TIER, "before Credico's 2026 calendar — neutral"
     _b, w0, w1 = block[-1]
+    if paid and _b in paid:
+        tier, n = paid[_b]
+        return tier, f"Credico paid the Tier {tier} base (${PORT_TIER_PAY[tier]}) on {n} lines sold since {_b.month}/{_b.day} — Tier {tier}"
     # THE WINDOW IS BY APPROVAL DATE (Churn Schedule Wireless 2026: its
     # columns are ApprovalStartDate / ApprovalEndDate; SOW Schedule A: churn
     # "will be calculated based on Compensable Sales ... activated/installed

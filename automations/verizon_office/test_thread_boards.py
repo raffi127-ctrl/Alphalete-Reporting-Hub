@@ -59,6 +59,23 @@ class Comp(unittest.TestCase):
         self.assertEqual(C.line_pay(dict(port, autopay=False, premium=False), 4), 190)
         self.assertEqual(C.line_pay(dict(port, status="Disconnected"), 4), 0)
 
+    def test_paid_block_tier_reads_credicos_base(self):
+        import datetime as dt
+        from automations.verizon_office import comp as C
+        # three Unlimited Plus port lines sold 11/24 that Credico paid $209 ISOFee
+        # (174 + 35): the 11/22 block is Tier 5, whatever the churn maths says
+        sold = dt.date(2026, 11, 24)
+        lines = [{"sold": sold, "port_new": True, "premium": True, "protect": False, "_paid_base": 209.0}] * 3
+        lines += [{"sold": dt.date(2026, 11, 10), "port_new": True, "premium": False, "protect": False, "_paid_base": 190.0}] * 3
+        pt = C.paid_block_tier(lines)
+        self.assertEqual(pt[dt.date(2026, 11, 22)], (5, 3))
+        self.assertEqual(pt[dt.date(2026, 10, 25)], (4, 3))
+        tier, why = C.office_tier(lines, sold, paid=pt)
+        self.assertEqual(tier, 5)
+        self.assertIn("$174", why)
+        # under three lines: no vote, the churn window decides
+        self.assertEqual(C.paid_block_tier(lines[:2]), {})
+
     def test_weekly_tiers(self):
         from automations.verizon_office import comp as C
         self.assertEqual([C.weekly_tier(n)[1] for n in (3, 4, 6, 7, 9)], [0, 30, 50, 75, 110])

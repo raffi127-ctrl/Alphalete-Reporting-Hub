@@ -614,6 +614,7 @@ def credico_fee_lines(*, log=print) -> Dict[Tuple[str, str], Dict[str, object]]:
             fits = k in (best, best + 60)
             out[(d["Order #"], d["Line"][-4:])] = {
                 "paid": float(d["Paid $"] or 0) + k, "week": d.get("Paid Week", ""),
+                "base": float(d["Paid $"] or 0),       # ISOFee only: tier base + plan / protect add-ons
                 "tier": best if fits else None, "autopay": (k == best + 60) if fits else (k >= 60)}
     return out
 
@@ -788,6 +789,17 @@ def main(argv=None) -> int:
         print("Type: %s · Port Carrier filled on %d" % (
             dict(_c.Counter(r[_COL["Type"]] for r in plan["rows"])),
             sum(1 for r in plan["rows"] if str(r[_COL["Port Carrier"]]).strip())))
+        # and the RAW flag off the file (Y / N / -), with the column it was read
+        # from -- Lucy 4 parsed 1,092 lines as "New" on 2026-12-10 while this
+        # Mac parsed the 12/6 file as 1,076 ports: same code, so the FILE differs
+        try:
+            header, body = _order_detail(Path(sv))
+            pi = _find(header, "Port Indicator")
+            raw = _c.Counter(str(r[pi] if pi is not None and pi < len(r) else None) for r in body)
+            print("Port Indicator raw: column %s %r · %s · file %s" % (
+                pi, header[pi] if pi is not None else None, dict(raw.most_common(6)), Path(sv).name))
+        except Exception as e:  # noqa: BLE001
+            print("Port Indicator raw: ? (%s)" % e)
         return 0
     push(fresh, today=today, sheet_id=PROD_SHEET_ID if a.prod else SANDBOX_SHEET_ID, enrich=enrich)
     return 0
