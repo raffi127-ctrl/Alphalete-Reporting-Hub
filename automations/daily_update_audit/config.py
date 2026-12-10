@@ -83,6 +83,31 @@ OFFICES: Dict[str, Office] = {
     "nii": Office(key="nii", owner="Nii Tagoe", appstream_id="23275",
                   owner_slack="U0B7063T771",
                   sheet="1jNUIFvjpW4qDdlo_aE-e9zvLxVQbIUx_-aXeMk4m3U8"),
+    # --- OUTSIDE our org (Eve 2026-12-10: "treat them like Algemar"): their
+    # All In One has a Daily Update tab, empty today -> sleeping until they
+    # use it. AppStream = office-mapping.json office_id. NOT Tony Chavez:
+    # his tab has first names only and BOB date + status in one column, so
+    # it can't be matched to AppStream (filled until 10/29). Jeremiah Minor: no Slack account found -> Eve alone.
+    # Not added (no AppStream office on file): Kareem Abdul-Sultan, Jean
+    # Bueno, Trevonn Gentry, LJ Brown (Atlanta). No access: Nick Weldon,
+    # Sarah Park.
+    "joseph_logan": Office(key="joseph_logan", owner="Joseph Logan", appstream_id="23376",
+                owner_slack="U0B5PM6MR5E",
+                sheet="1mw8dDybyhghvfUBIE51ypyu4XgKRkffT5noFtpLzTlQ"),  # All In One - Joseph Logan
+    "nigel_gilbert": Office(key="nigel_gilbert", owner="Nigel Gilbert", appstream_id="23530",
+                owner_slack="U098YUSHPRC",
+                sheet="1VTbAdrTGPp2LSLft-A_cbXc-ZjPonuk_82SehNBi0Zc"),  # All in One - Nigel Gilbert
+    "kobe": Office(key="kobe", owner="Kobe Cireus", appstream_id="23238",
+                owner_slack="U07R4T0DWRK",
+                sheet="1fXZs1cK--VEh0d3EOOSDTlip0Lzy8shp1UKa99z-tGY"),  # All In One - Kobe Cireus (NDS)
+    "jeremiah": Office(key="jeremiah", owner="Jeremiah Minor", appstream_id="23285",
+                sheet="1o5G8TuyPPK4ug6d0pUaL6Mq4Pror-jPZzj2VEgF4yeU"),  # All In One - Jeremiah Minor
+    "stergios": Office(key="stergios", owner="Stergios Kasapidis", appstream_id="21981",
+                owner_slack="U09JA62FGKZ",
+                sheet="1CyPgWIxYEkZNjjAscO4wAdtQhInFNRHOq1PdQ4Q-dbo"),  # All In One - Stergios
+    "blue": Office(key="blue", owner="Blue Mendoza", appstream_id="23773",
+                owner_slack="U09FWNPA9RN",
+                sheet="1L_cX5JNrCOTgqkhiQpkgbNu4nJTONRif8MmtOW1mjT4"),  # All In One - Blue Mendoza
 }
 
 
