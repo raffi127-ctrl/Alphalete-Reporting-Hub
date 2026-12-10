@@ -39,7 +39,7 @@ from automations.shared import ownerville_knocks as K
 
 # Bump with every release that changes what this module does or reports; it
 # is what a KnocksProblem's summary carries (see the stamp note below).
-CODE_RELEASE = "2026.11.15.1"
+CODE_RELEASE = "2026.12.10.1"
 
 
 class KnocksProblem(RuntimeError):
@@ -54,10 +54,19 @@ _CLIENT_WORDS = {"b2b_att": ("at&t", "att"), "att": ("at&t", "att"),
 # Words that mark a DIFFERENT client whose name also contains ours. Nigel's
 # page (2026-11-06) offered "RES AT&T" and "RES-ATT-Quantum Fiber": both say
 # AT&T, only one is his AT&T campaign. Candidates carrying these lose.
+# NOT "energy" for b2b_box (2026-12-10): the Box client's own name is
+# "B2B-BOX-Energy", so that word threw out the one right answer. Ryan's page
+# had no client <select>; the link pass dropped "B2B-BOX-Energy" and clicked
+# the sidebar's "Daily Box Scores" instead -- every knocks read failed from
+# Mon 12/07 ("grid never built after 3 navigations"). Another client that
+# says energy but not box is never a candidate for a "box" search anyway.
 _CLIENT_AVOID = {"att": ("quantum", "fiber", "box", "energy", "b2b"),
                  "b2b_att": ("quantum", "fiber", "box", "energy"),
                  "nds": ("quantum", "fiber", "box", "energy", "b2b"),
-                 "b2b_box": ("at&t", "att", "energy"), "energy": ("at&t", "att", "box")}
+                 "b2b_box": ("at&t", "att"), "energy": ("at&t", "att", "box")}
+# A client's FULL name, when we know it, beats every word match: a menu entry
+# like "Daily Box Scores" says "box" too. Compared lowercased, spaces squeezed.
+_CLIENT_NAMES = {"b2b_box": ("b2b-box-energy",), "b2b_att": ("b2b at&t sbs",)}
 
 
 def _is_v2(page) -> bool:
@@ -80,6 +89,7 @@ def _choose_client(page, cid: str, campaign: str, *, log=print) -> bool:
     be picked -- the caller then raises the original error, with evidence."""
     words = list(_CLIENT_WORDS.get((campaign or "").strip().lower(), ()))
     avoid = list(_CLIENT_AVOID.get((campaign or "").strip().lower(), ()))
+    names = list(_CLIENT_NAMES.get((campaign or "").strip().lower(), ()))
     try:
         # ONLY A SELECT THAT LISTS CLIENTS. Matching the id against EVERY
         # <select> picked "feedbackModules -> Promotions (3)" on Nigel's page
@@ -125,13 +135,21 @@ def _choose_client(page, cid: str, campaign: str, *, log=print) -> bool:
         # header dropdown.
         try:
             picked = page.evaluate(
-                """([cid, words, avoid]) => {
+                """([cid, words, avoid, names]) => {
                     const all = Array.from(document.querySelectorAll('a, li, button, [onclick]'));
-                    const txt = e => (e.innerText || '').trim().toLowerCase();
+                    const txt = e => (e.innerText || e.textContent || '').trim().toLowerCase();
                     let cands = all.filter(e => {
                         const t = txt(e);
                         return t && t.length < 40 && !/choose/.test(t) && words.some(w => t.includes(w));
                     });
+                    // The client's full name first, header or not: "Daily Box
+                    // Scores" is a menu entry, "B2B-BOX-Energy" is the client.
+                    const squeeze = t => t.replace(/\\s+/g, ' ');
+                    let exact = cands.filter(e => names.includes(squeeze(txt(e))));
+                    // the innermost one: the <a> itself, not the <li> around it
+                    // (a click on the <li> never follows the link)
+                    exact = exact.filter(e => !exact.some(o => o !== e && e.contains(o)));
+                    if (exact.length) cands = exact;
                     // "RES AT&T" beats "RES-ATT-Quantum Fiber" for an AT&T office
                     const clean = cands.filter(e => !avoid.some(a => txt(e).includes(a)));
                     if (clean.length) cands = clean;
@@ -148,7 +166,7 @@ def _choose_client(page, cid: str, campaign: str, *, log=print) -> bool:
                     const d = 'link ' + tag(el);
                     el.click();
                     return d;
-                }""", [str(cid or ""), words, avoid])
+                }""", [str(cid or ""), words, avoid, names])
         except Exception as e:  # noqa: BLE001
             log("client link check failed: %s" % type(e).__name__)
             return False

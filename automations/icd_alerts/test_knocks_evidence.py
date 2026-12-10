@@ -87,6 +87,14 @@ class ChooseClientTest(unittest.TestCase):
         pg = _PickerPage("")
         self.assertFalse(ov_read._choose_client(pg, "16", "b2b_box", log=lambda m: None))
 
+    def test_box_keeps_its_own_client_name_in_play(self):
+        """Ryan 2026-12-10: "energy" on Box's avoid list threw out
+        "B2B-BOX-Energy" and the link pass clicked "Daily Box Scores"."""
+        self.assertNotIn("energy", ov_read._CLIENT_AVOID["b2b_box"])
+        pg = _PickerPage("")                 # no select -> the link pass runs
+        ov_read._choose_client(pg, "16", "b2b_box", log=lambda m: None)
+        self.assertEqual(pg.calls[-1][3], ["b2b-box-energy"])
+
     def test_a_dead_page_means_false_not_a_crash(self):
         class Dead(_PickerPage):
             def evaluate(self, js, arg=None):
