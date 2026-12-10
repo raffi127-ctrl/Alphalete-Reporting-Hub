@@ -177,7 +177,11 @@ OFFICES: Dict[str, Office] = {
                   # "dry", and it is a per-office switch precisely so this
                   # line does not arm forty owners' billing at once.
                   drug_mode="live",
-                  alert_at="16:30", apex_mode="dry", ov_program="RES-AT&T",
+                  # APEX LIVE 2026-12-10, RAF ONLY (Megan: "Raf's -> live").
+                  # The save gate cleared 11/24 (Luis Frias, watched), so his
+                  # ECO MacBook now fills AND saves the week, Socials off the
+                  # signed Blue Ink packet. Every other office stays "off".
+                  alert_at="16:30", apex_mode="live", ov_program="RES-AT&T",
                   # WHICH FUNNELS THE ONBOARDING BOARD IS BUILT FROM, and
                   # only those. Raf has six ApplicantStream accounts to his
                   # name -- 11280, 23965, 24065, 24226, 24279, 24290 -- and

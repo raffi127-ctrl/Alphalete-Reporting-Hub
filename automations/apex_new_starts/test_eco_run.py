@@ -420,7 +420,9 @@ def test_apex_is_off_for_every_office_except_rafs():
     from automations.office_admin import config as OC
     on = {k: o.apex_mode for k, o in OC.OFFICES.items() if o.apex_mode != "off"}
     assert set(on) == {"raf"}, "only Raf's office may run this yet, got %r" % on
-    assert on["raf"] != "live", "and not live until a save has been watched"
+    # Live since 2026-12-10 (Megan: "Raf's -> live"), after the watched save
+    # of 11/24. Still Raf ONLY -- the line above is what keeps it that way.
+    assert on["raf"] in ("dry", "live"), "got %r" % on["raf"]
 
 
 def test_an_office_that_is_off_refuses_the_job_rather_than_running_it():

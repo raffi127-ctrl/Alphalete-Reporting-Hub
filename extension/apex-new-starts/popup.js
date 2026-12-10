@@ -159,6 +159,19 @@
       const r = s.result || {};
       if (r.status === 'error') { say('err', esc(r.error || 'It did not go through.')); return; }
       if (r.status === 'none') { say('ok', 'Nobody showed up for training that week.'); return; }
+      // A LIVE office (Raf's, from 2026-12-10) does the whole job on its own
+      // computer: filled AND saved, Socials off the signed packet. So this is
+      // the end -- loading them into Fill Apex would send somebody to type
+      // the same people in a second time.
+      if (r.status === 'filled') {
+        const held = r.needs_hand || [];
+        say('ok', 'Lucy added <b>' + (r.added || []).length + '</b> to Apex for ' +
+                  esc(r.week_start) + ' on your office\'s computer. Nothing to press.' +
+                  (held.length ? '<br>' + held.length + ' need a hand: ' +
+                    held.map(b => esc(b.name || b) + (b.why ? ' (' + esc(b.why) + ')' : '')).join(', ')
+                    : ''));
+        return;
+      }
       const people = (r.added || []).map(n => ({name: n}));
       await chrome.storage.local.set({
         week: {week: r.week_start, data: people, build: '', built_at: Date.now(),
