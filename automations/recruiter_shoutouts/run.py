@@ -1593,8 +1593,19 @@ def live_window(now_ct: dt.datetime) -> bool:
     # agent fires at :00 :15 :30 :45 (+ :20 for the break / ice breaker,
     # which live skips). Starts 8:30 so the 7:50 morning post stands alone.
     # Megan picked option A (Eve 12/4): every 20 min -> the :00 :20 :40 fires.
+    # Camila 12/10: "muy juntos, nadie les da bola" -> every 40 min from 8:40
+    # (8:40 9:20 10:00 10:40 ... 16:40), still on the :00 :20 :40 fires.
+    hm = now_ct.hour * 60 + now_ct.minute
     return (now_ct.weekday() < 5 and (8, 40) <= (now_ct.hour, now_ct.minute) < (17, 0)
-            and now_ct.minute % 20 < 5)
+            and (hm - (8 * 60 + 40)) % LIVE_EVERY < 5)
+
+
+LIVE_EVERY = 40          # minutes between live posts (Camila 12/10; was 20)
+# Camila 12/10: no 5-star lines in the live posts ("no depende de ellos" --
+# the candidate's rating isn't the recruiter's doing). The rows are still
+# recorded as seen, so turning it back on never dumps the day. The 5 PM
+# wrap-up keeps its count.
+LIVE_FIVE_STARS = False
 
 
 LIVE_LINES = [
@@ -2286,7 +2297,7 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     if MS3_ON not in seen and now.hour >= 9:
         seen |= {k for k in marks if k.endswith("|3")}
     seen.add(MS3_ON)
-    new = {k: v for k, v in found.items() if k not in seen}
+    new = {k: v for k, v in found.items() if k not in seen} if LIVE_FIVE_STARS else {}
     new_m = {k: v for k, v in marks.items() if k not in seen}
     quote = next_quote(D)
     hn_sv = hn_sv_quote(D, int(now.timestamp() // 900))
@@ -2334,8 +2345,8 @@ def run_live(channel: str, now: dt.datetime, data=None) -> None:
     for key, (_, who, n) in new_m.items():
         if key.startswith("q|"):
             q_reached[n].append((key.split("|")[1], who))
-    s_racers = {3: [(w, w) for w, c in now_n.items() if c == 2]}
-    s_reached = {3: [(w, w) for w in now_n if had[w] < 3 <= now_n[w]]}
+    s_racers = {3: [(w, w) for w, c in now_n.items() if c == 2]} if LIVE_FIVE_STARS else {}
+    s_reached = {3: [(w, w) for w in now_n if had[w] < 3 <= now_n[w]]} if LIVE_FIVE_STARS else {}
     b_racers, b_reached = collections.defaultdict(list), collections.defaultdict(list)
     for k, (name, S, B, t, close, tiers) in bonus_status(data["rows"], D, team=team).items():
         if close:

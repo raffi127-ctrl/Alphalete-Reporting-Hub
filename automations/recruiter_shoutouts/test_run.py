@@ -477,9 +477,13 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertFalse(r.live_window(wed.replace(hour=8, minute=15)))   # morning fire only
         self.assertFalse(r.live_window(wed.replace(hour=8, minute=30)))
         self.assertTrue(r.live_window(wed.replace(hour=8, minute=40)))
-        self.assertTrue(r.live_window(wed.replace(hour=9, minute=0)))    # every 20 min (option A, 12/4)
+        # Camila 12/10: every 40 min from 8:40 (was 20)
+        self.assertFalse(r.live_window(wed.replace(hour=9, minute=0)))
         self.assertTrue(r.live_window(wed.replace(hour=9, minute=20)))
-        self.assertTrue(r.live_window(wed.replace(hour=9, minute=40)))
+        self.assertFalse(r.live_window(wed.replace(hour=9, minute=40)))
+        self.assertTrue(r.live_window(wed.replace(hour=10, minute=0)))
+        self.assertTrue(r.live_window(wed.replace(hour=16, minute=40)))
+        self.assertFalse(r.live_window(wed.replace(hour=16, minute=20)))
         self.assertFalse(r.live_window(wed.replace(hour=9, minute=15)))
         self.assertFalse(r.live_window(wed.replace(hour=9, minute=45)))
         self.assertFalse(r.live_window(wed.replace(hour=17, minute=0)))
@@ -579,7 +583,10 @@ class ShoutoutsTest(unittest.TestCase):
             self.assertEqual([b["type"] for b in kw["blocks"]], ["section", "divider"])
             self.assertTrue(kw["text"].startswith("<!channel>"))
             self.assertIn("20 qualified today", kw["text"])
-            self.assertIn("5-star: *Val*", kw["text"])
+            self.assertNotIn("5-star", kw["text"])          # Camila 12/10: no 5 stars live
+            # the 5-star row was recorded as seen: turning it back on never dumps it
+            seen = json.loads((P(tmp) / "five-stars-2026-12-03.json").read_text(encoding="utf-8"))
+            self.assertTrue(set(r.five_star_keys(rows, now.date())) <= set(seen))
 
     def test_qual_lines_never_repeat_in_a_day_and_spread_over_the_week(self):
         import collections
