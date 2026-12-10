@@ -198,6 +198,102 @@ class CloseRecoveredFaultsTest(unittest.TestCase):
         self.assertNotIn("2026-09-24|colten|recovered", threads)
 
 
+
+class APnlLineClosesWhenThePnlWorks(unittest.TestCase):
+    """Jairo 2026-12-10: "PNL Google Allow: not given" at 14:07, the Allow
+    SAVED at 15:05 -- and the SAVED row itself posted as "a hiccup
+    pnl-google". No PNL stage had a proof, so his line could never close."""
+    HEAD_F = CloseRecoveredFaultsTest.HEAD_F
+    _run = CloseRecoveredFaultsTest._run
+
+    def _row(self, stage, summary, last, posted="x"):
+        return ["colten", "2026-09-24", stage, summary, "", "1", last, last, "",
+                "icd_alerts/5", "Darwin", posted]
+
+    def _book(self, *rows):
+        faults = [self.HEAD_F] + list(rows)
+        empty = [["Office", "Day", "a", "b", "c", "Received At"]]
+        tabs = {P.FAULTS_TAB: faults, P.RELAY_TAB: empty, P.KNOCKS_TAB: empty}
+        book = mock.MagicMock()
+
+        def ws(name):
+            t = mock.MagicMock()
+            t.get_all_values.return_value = tabs[name]
+            return t
+        book.worksheet.side_effect = ws
+        return book
+
+    NOT_GIVEN = ("pnl-google", "PNL Google Allow: not given", "9/24/2026 9:00:00")
+    SAVED = ("pnl-google", "PNL Google Allow: SAVED", "9/24/2026 9:10:00")
+    NOT_WRITTEN = ("pnl-week", "Jairo Ruiz: PNL not written: no Google Allow yet "
+                   "(Allow window opened)", "9/24/2026 9:05:00")
+    WRITTEN = ("pnl-week", "Jairo Ruiz: WE 2026-09-20, 31 reps; written "
+               "https://docs.google.com/spreadsheets/d/x", "9/24/2026 9:20:00", "")
+
+    def test_what_counts_as_the_pnl_working(self):
+        self.assertTrue(P.pnl_good(*self.SAVED[:2]))
+        self.assertTrue(P.pnl_good(*self.WRITTEN[:2]))
+        self.assertFalse(P.pnl_good(*self.NOT_GIVEN[:2]))
+        self.assertFalse(P.pnl_good(*self.NOT_WRITTEN[:2]))
+        self.assertFalse(P.pnl_good("pnl-week", "Jairo Ruiz: PNL not written: "
+                                    "Google Allow lost (403) -- will ask again"))
+        self.assertFalse(P.pnl_good("sweep", "SAVED"))
+
+    def test_a_saved_allow_closes_a_not_given_one(self):
+        closed, *_ = self._run(self._book(self._row(*self.NOT_GIVEN),
+                                          self._row(*self.SAVED)),
+                               {"2026-09-24|colten": "1.1"})
+        self.assertEqual(closed, ["colten"])
+
+    def test_a_saved_allow_alone_does_not_answer_an_unwritten_week(self):
+        closed, *_ = self._run(self._book(self._row(*self.NOT_GIVEN),
+                                          self._row(*self.SAVED),
+                                          self._row(*self.NOT_WRITTEN)),
+                               {"2026-09-24|colten": "1.1"})
+        self.assertEqual(closed, [])
+
+    def test_a_written_week_closes_the_whole_line(self):
+        closed, _p, reacts, _t = self._run(
+            self._book(self._row(*self.NOT_GIVEN), self._row(*self.SAVED),
+                       self._row(*self.NOT_WRITTEN), self._row(*self.WRITTEN)),
+            {"2026-09-24|colten": "1.1"})
+        self.assertEqual(closed, ["colten"])
+        self.assertEqual(len(reacts), 1)
+
+    def test_a_week_that_failed_again_after_does_not(self):
+        again = ("pnl-week", "Jairo Ruiz: PNL not written: TimeoutError: x",
+                 "9/24/2026 9:25:00")
+        closed, *_ = self._run(self._book(self._row(*self.NOT_WRITTEN),
+                                          self._row(*self.WRITTEN),
+                                          self._row(*again)),
+                               {"2026-09-24|colten": "1.1"})
+        self.assertEqual(closed, [])
+
+
+class APnlSuccessIsNotPosted(unittest.TestCase):
+    def _run(self, summary):
+        f = {"office": "jairo15", "stage": "pnl-google", "summary": summary,
+             "count": "1", "first": "15:05", "detail": "", "platform": "Darwin",
+             "rownum": 7}
+        tab = mock.Mock()
+        book = mock.Mock(**{"worksheet.return_value": tab})
+        with mock.patch.object(P, "open_faults", return_value=[f]), \
+             mock.patch.object(P, "_fault_said", return_value=False), \
+             mock.patch.object(P, "_fault_threads", return_value={}), \
+             mock.patch.object(P, "_save_fault_threads", create=True), \
+             mock.patch.object(P, "_slack", return_value="1.1") as posted, \
+             mock.patch.object(P, "ask_office_to_sign_in"), \
+             mock.patch.object(P, "dm_office_people"):
+            P.notify_faults(dt.date(2026, 12, 10), send=True, book=book,
+                            log=lambda *_: None)
+        return posted, tab
+
+    def test_a_saved_allow_is_filed_not_posted(self):
+        posted, tab = self._run("PNL Google Allow: SAVED")
+        posted.assert_not_called()
+        tab.update_cell.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -3519,7 +3519,15 @@ _RECOVERY_PROOF = {"sweep": "relay", "box": "relay", "knocks": "knocks",
                    # runs get through again. Had no proof, so it held an
                    # office's whole line open all day (Ryan 2026-12-10: a 3:09
                    # stop kept his tick off while knocks arrived from 10:36).
-                   "run-timeout": "any"}
+                   "run-timeout": "any",
+                   # The PNL lines (pnl_sheet --allow, pnl.run_week). A "not
+                   # given" Allow is answered by a SAVED one or a written week;
+                   # a week that did not write only by one that did. Had no
+                   # proof, so Jairo's line could never get a ✅ (2026-12-10:
+                   # Allow not given 14:07, SAVED 15:05, line still open).
+                   # See pnl_good / _pnl_ok_at.
+                   "pnl-google": "pnl_allow",
+                   "pnl-week": "pnl_week"}
 
 
 def _push_ok_at(frows, day: dt.date) -> Dict[str, dt.datetime]:
@@ -3545,6 +3553,46 @@ def _push_ok_at(frows, day: dt.date) -> Dict[str, dt.datetime]:
         if key and when and (key not in best or when > best[key]):
             best[key] = when
     return best
+
+
+def pnl_good(stage, summary) -> bool:
+    """Is this PNL row the thing WORKING? pnl_sheet --allow and pnl.run_week file
+    their result through the fault pipe whether it worked or not -- it is the
+    only road home -- so "PNL Google Allow: SAVED" and "...; written <link>"
+    arrived as hiccups (Jairo 2026-12-10, 15:07: the Allow he had just given
+    was posted as "a hiccup pnl-google"). A good row is news, not a fault:
+    never posted, never holds a line open, and it is the proof that closes one.
+    """
+    s = str(stage or "").strip()
+    text = str(summary or "")
+    if s == "pnl-google":
+        return text.rstrip().endswith("SAVED")
+    if s == "pnl-week":
+        return "; written " in text and "PNL not written" not in text
+    return False
+
+
+def _pnl_ok_at(frows, day: dt.date):
+    """({office: when the Allow was last SAVED or a week written},
+    {office: when a week was last written}) for `day`. A written week counts
+    for the Allow too: it could not have written without one."""
+    from automations.icd_alerts import knocks_post as _KP
+    allow: Dict[str, dt.datetime] = {}
+    week: Dict[str, dt.datetime] = {}
+    for r in frows[1:]:
+        if len(r) <= F_LAST or _day_key(r[F_DAY]) != day.isoformat():
+            continue
+        stage = (r[F_STAGE] or "").strip()
+        if not pnl_good(stage, r[F_SUMMARY]):
+            continue
+        key = (r[F_OFFICE] or "").strip().lower()
+        when = _KP._received_at(r[F_LAST])
+        if not (key and when):
+            continue
+        for best in ((allow, week) if stage == "pnl-week" else (allow,)):
+            if key not in best or when > best[key]:
+                best[key] = when
+    return allow, week
 
 
 def recovered_stages(faults: List[Dict], proof_at: Dict[str, Optional[dt.datetime]],
@@ -3638,6 +3686,7 @@ def close_recovered_faults(day: Optional[dt.date] = None, *, send: bool = False,
     relay_at = _latest(rrows, COL_RECEIVED)
     knocks_at = _latest(krows, _KP.KN_RECEIVED)
     push_at = _push_ok_at(frows, day)
+    pnl_allow_at, pnl_week_at = _pnl_ok_at(frows, day)
 
     closed = []
     for key, parent in sorted(todo.items()):
@@ -3649,14 +3698,17 @@ def close_recovered_faults(day: Optional[dt.date] = None, *, send: bool = False,
                   for r in frows[1:]
                   if len(r) > F_POSTED and (r[F_OFFICE] or "").strip().lower() == office_key
                   and _day_key(r[F_DAY]) == day.isoformat() and (r[F_POSTED] or "").strip()
-                  and _in_a_thread(r[F_STAGE])]
+                  and _in_a_thread(r[F_STAGE])
+                  and not pnl_good(r[F_STAGE], r[F_SUMMARY] if len(r) > F_SUMMARY else "")]
         if not faults:
             continue
         # An office whose ECO keys differ from its relay key (khalil / khalil-nds)
         # still proves itself on either.
         proof = {"relay": max([w for k, w in relay_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min),
                  "knocks": max([w for k, w in knocks_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min),
-                 "push": max([w for k, w in push_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min)}
+                 "push": max([w for k, w in push_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min),
+                 "pnl_allow": max([w for k, w in pnl_allow_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min),
+                 "pnl_week": max([w for k, w in pnl_week_at.items() if k.startswith(office_key) or office_key.startswith(k)] or [None], key=lambda x: x or dt.datetime.min)}
         proof["any"] = max([w for w in (proof["relay"], proof["knocks"]) if w] or [None],
                            key=lambda x: x or dt.datetime.min)
         verdict = recovered_stages(faults, proof, now=now)
@@ -3949,6 +4001,14 @@ def notify_faults(day: Optional[dt.date] = None, *, send: bool = False,
                 tab.update_cell(f["rownum"], F_POSTED + 1, stamp)
             except Exception as e:  # noqa: BLE001 -- one must not stop the rest
                 log("could not DM the apex setup line: %s" % type(e).__name__)
+            continue
+        if pnl_good(f["stage"], f["summary"]):
+            # THE PNL WORKING IS NEWS, NOT A HICCUP: filed, never posted.
+            log("PNL OK %-10s %s -- filed, not posted" % (f["office"], f["stage"]))
+            try:
+                tab.update_cell(f["rownum"], F_POSTED + 1, stamp)
+            except Exception as e:  # noqa: BLE001
+                log("could not mark the PNL row: %s" % type(e).__name__)
             continue
         if str(f["stage"] or "").startswith("probe-"):
             # A CODE REQUEST is closed by code_answer when it is answered or
