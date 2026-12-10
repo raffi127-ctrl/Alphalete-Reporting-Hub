@@ -75,6 +75,33 @@ class Totals(unittest.TestCase):
         self.assertTrue(found)
         self.assertEqual(found[0].value, '=SUMIF(G3:G9,"<0")')
 
+    def test_rows_inserted_at_the_top_pull_every_range_back_to_the_first_rep(self):
+        # Cyrus 12/9 (Rafael's Loom): reps added at the top pushed EVERY week's
+        # total down to start at row 57 -- the majority itself is wrong
+        f = pnl([("Rep%d" % i, "", {0: ("900", "300")}, ()) for i in range(8)])
+        for row in f:
+            for c, x in enumerate(row):
+                if isinstance(x, str) and x.startswith(("=SUMIF(", "=SUM(")) and "3:" in x:
+                    row[c] = x.replace("3:", "6:")
+        r = next(i for i, row in enumerate(f) if len(row) > 5 and row[5] == "Total Loss")
+        f[r][9] = '=SUMIF(J3:J12,"<0")'          # one week fixed by hand already
+        found = P.check_totals(f, f)
+        tl = {x.where: x for x in found if x.where.endswith(str(r + 1))}
+        self.assertEqual(tl["G%d" % (r + 1)].value, '=SUMIF(G3:G12,"<0")')
+        self.assertEqual(tl["G%d" % (r + 1)].kind, "range_short")
+        self.assertNotIn("J%d" % (r + 1), tl)    # the hand-fixed week is not "different"
+        self.assertNotIn("total_differs", {x.kind for x in found})
+
+    def test_a_range_that_starts_late_over_empty_rows_is_left_alone(self):
+        f = pnl([("Rep%d" % i, "", {}, ()) for i in range(8)])
+        for i in (2, 3, 4):
+            f[i][2:4] = ["", ""]                  # rows 3-5 blank
+        for row in f:
+            for c, x in enumerate(row):
+                if isinstance(x, str) and x.startswith("=SUMIF(") and "3:" in x:
+                    row[c] = x.replace("3:", "6:")
+        self.assertEqual([x for x in P.check_totals(f, f) if x.kind == "range_short"], [])
+
     def test_a_week_whose_total_skips_paid_rows_gets_the_other_weeks_range(self):
         f = pnl([("Rep%d" % i, "", {0: ("900", "300")}, ()) for i in range(6)])
         r = next(i for i, row in enumerate(f) if len(row) > 5 and row[5] == "Payroll")

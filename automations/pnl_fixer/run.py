@@ -116,6 +116,16 @@ def apply(t: dict, found: list) -> list:
     return todo
 
 
+def fix_count(found: list) -> int:
+    """What the MAX_FIXES cap counts. A range stretched across every week of
+    one total row is ONE fix repeated (Cyrus 12/9: 5 rows x 53 weeks all read
+    from row 57) -- one per row, so a full-year repair is not taken for a
+    misread tab."""
+    fixes = [x for x in found if x.fixable]
+    rows = {re.sub(r"^[A-Z]+", "", x.where) for x in fixes if x.kind == "range_short"}
+    return sum(1 for x in fixes if x.kind != "range_short") + len(rows)
+
+
 def report(results: dict, stamp: str, applied: bool) -> Path:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     lines = ["# Lucy PNL Fixer — %s" % stamp, "",
@@ -158,7 +168,7 @@ def main(argv=None) -> int:
             results[name] = [P.Finding("row_missing", "—", "no tiene tab 'PNL %d' a la vista" % today.year)]
             continue
         found = P.audit(t["values"], t["formulas"], tpl.get("values"), t.get("cfs"), t["sheet_id"])
-        n_fix = sum(1 for x in found if x.fixable)
+        n_fix = fix_count(found)
         print("== %s · %s: %d hallazgos (%d arreglables)" % (name, t["title"], len(found), n_fix))
         on = a.apply and (bool(a.owner) or b.get("apply", False))
         if on and n_fix > MAX_FIXES:

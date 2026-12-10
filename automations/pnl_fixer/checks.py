@@ -21,7 +21,9 @@ WHAT GETS FIXED vs ONLY REPORTED
             Loss / Gross Profit -- Aya's NICK row, 10/20; an empty week without
             the formula changes no total, so it is left alone); a total under the reps missing / #REF! while the
             other weeks carry it; a total whose range stops before the last
-            rep row in use -- stretched, never shrunk.
+            rep row in use, or STARTS after the first one (rows inserted at
+            the top -- Cyrus 12/9, every week read 57:252) -- stretched, never
+            shrunk, even when every week shares the short range.
   reported  a number typed over a formula; a formula different from the rest;
             a formula in a Brought In / Got Paid cell; a total row the template
             has and this tab lacks; error values.
@@ -266,7 +268,28 @@ def check_totals(values, formulas) -> List[Finding]:
             else:
                 out.append(Finding("total_differs", K.a1(r, c), "%s (%s)" % (KIND_LABEL["total_differs"], lab),
                                    before=raw[:120], after=want))
-    return out + _short_ranges(values, formulas, lay)
+    taken = {x.where for x in out if x.fixable}       # already fixed from the other weeks
+    short = [x for x in _short_ranges(values, formulas, lay) if x.where not in taken]
+    # a week that 'differs' only because the others share the short range
+    # (Rafael fixed GU by hand, the 52 others still read from 57) is not news
+    # once every range on that row is stretched
+    stretched = {x.where for x in short}
+    out = [x for x in out if not (x.kind == "total_differs" and x.where in stretched)
+           and not (x.kind == "total_differs" and _same_once_stretched(values, formulas, lay, x, short))]
+    return out + short
+
+
+def _same_once_stretched(values, formulas, lay, x, short) -> bool:
+    """x 'differs' from the majority, but the majority itself gets stretched to
+    exactly x's shape (x already reads the full rep range)."""
+    m = re.match(r"^([A-Z]+)(\d+)$", x.where)
+    r, c = int(m.group(2)), K.col_index(m.group(1))
+    mine = normalize_rc(str(_g(formulas, r, c)), r, c)
+    for y in short:
+        n = re.match(r"^([A-Z]+)(\d+)$", y.where)
+        if int(n.group(2)) == r and normalize_rc(y.value, r, K.col_index(n.group(1))) == mine:
+            return True
+    return False
 
 
 def _rows_read(f: str) -> Dict[str, set]:
@@ -318,16 +341,31 @@ def _short_ranges(values, formulas, lay: Layout) -> List[Finding]:
             raw = str(_g(formulas, r, c))
             if not _is_formula(raw):
                 continue
+            why = []
+
             def stretch(m):
                 a, b = int(m.group(4)), int(m.group(8))
-                if m.group(7) or a > first or not (first <= b < bottom):
+                if m.group(2) != m.group(6) or not (first <= a <= last) or b < a:
+                    return m.group(0)               # not a range over the rep rows
+                na, nb = a, b
+                # the start: rows inserted at the TOP of the rep list push it
+                # down (Cyrus 12/9, Rafael's Loom: every week read 57:252
+                # while reps 3-56 had money -- 'formulas not made to go all
+                # the way'). Back to the first rep row.
+                if not m.group(3) and a > first and any(used(values, lay, x) for x in range(first, a)):
+                    na = first
+                    why.append("empieza en la fila %d, hay reps desde la %d" % (a, min(in_use)))
+                if not m.group(7) and first <= b < bottom and na <= first:
+                    nb = end
+                    why.append("hasta la fila %d, hay reps hasta la %d" % (b, bottom))
+                if (na, nb) == (a, b):
                     return m.group(0)
-                return m.group(0)[: -len(m.group(8))] + str(end)
+                return "%s%s%s%d:%s%s%s%d" % (m.group(1), m.group(2), m.group(3), na,
+                                              m.group(5), m.group(6), m.group(7), nb)
             new = "".join(t if lit else RANGE.sub(stretch, t) for lit, t in K._split_quotes(raw))
             if new != raw:
                 out.append(Finding("range_short", K.a1(r, c),
-                                   "%s (%s: hasta la fila %d, hay reps hasta la %d)"
-                                   % (KIND_LABEL["range_short"], lab, _range_end(raw), bottom),
+                                   "%s (%s: %s)" % (KIND_LABEL["range_short"], lab, "; ".join(dict.fromkeys(why))),
                                    before=raw[:120], after=new[:120], value=new))
     return out
 
