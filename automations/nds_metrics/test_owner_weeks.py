@@ -82,6 +82,103 @@ class Counting(unittest.TestCase):
         self.assertEqual(data[AW.TOTAL][dt.date(2026, 11, 22)]["lines"], 3)    # + the AIR line
 
 
+class ActiveNotPosted(unittest.TestCase):
+    """AT&T's posting stopped after the morning of 12/4/2026 for every office.
+    Carlos 2026-12-09: "remake ... all the stuff that uses the order log" -- a
+    line SaraPlus shows Active counts as activated, posted or not."""
+
+    DAY = dt.date(2026, 12, 10)
+    HDR = ["Owner & Office", "Rep", "sp.Order Date (copy)", "DTR Status", "spe.Status",
+           "Product Type (Broken Out)", "sp.SPM Number", "spe.Name", "cl.DD Date"]
+    ROWS = [   # rep, ordered, DTR Status, spe.Status, product, deposit
+        ("A", "12/2/2026", "Confirmed", "Active", "WIRELESS", "12/6/2026"),
+        ("A", "12/3/2026", "", "Active", "WIRELESS", "12/6/2026"),
+        ("A", "12/4/2026", "Shipped", "Active", "WIRELESS", ""),
+        ("A", "12/1/2026", "Posted", "Active", "WIRELESS", "12/6/2026"),
+        ("B", "12/4/2026", "", "Disconnected", "WIRELESS", ""),
+        ("B", "12/4/2026", "Shipped", "Shipped", "WIRELESS", ""),
+        ("B", "12/4/2026", "Canceled", "Active", "WIRELESS", ""),
+        ("B", "11/24/2026", "Confirmed", "Active", "WIRELESS", "12/6/2026"),
+        ("B", "12/4/2026", "", "Active", "AIR", ""),
+    ]
+
+    def _export(self, owner=KHALIL, hdr=None):
+        hdr = hdr or self.HDR
+        out = [hdr]
+        for i, (rep, od, dtr, spe, prod, dd) in enumerate(self.ROWS):
+            full = dict(zip(self.HDR, [owner, rep, od, dtr, spe, prod, "SPM%d" % i, "S%d" % i, dd]))
+            out.append([full[h] for h in hdr])
+        return out
+
+    def _office(self, owner, query, export, d2d=None):
+        import tempfile
+        from pathlib import Path
+        logs = []
+        with tempfile.TemporaryDirectory() as td:
+            n, d = Path(td, "nds.csv"), Path(td, "d2d.csv")
+            n.write_text("x")
+            d.write_text("x")
+            with mock.patch("automations.office_metrics.nds_orderlog._read_csv", return_value=export), \
+                 mock.patch("automations.commission_sheet.sources.read_crosstab", return_value=d2d):
+                offices, missing = OW.read_offices([query], self.DAY, log=logs.append, nds_path=n, d2d_path=d)
+        self.assertEqual(missing, [])
+        return offices[0], logs
+
+    def test_lines_saraplus_shows_active_count(self):
+        o, logs = self._office(KHALIL, "Khalil Mansour", self._export())
+        wk = o.data[AW.TOTAL][dt.date(2026, 12, 6)]
+        # 1 posted + 3 Active not posted + 1 that went active and fell; the AIR line is not a phone
+        self.assertEqual((wk["lines"], wk["activated"], wk["churned"], wk["pending"], wk["cancelled"]),
+                         (7, 5, 1, 1, 1))
+        self.assertEqual(o.data[AW.TOTAL][dt.date(2026, 11, 29)]["activated"], 1)
+        said = [m for m in logs if "not posted, counted as activated" in m]
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("4 line(s)", said[0])
+        self.assertIn("(+1 Disconnected)", said[0])
+        self.assertIn("3 of them already paid", said[0])
+        self.assertIn("11/29=1, 12/06=4", said[0])
+
+    def test_what_att_settled_is_left_alone(self):
+        cols = Cols(self.HDR)
+        rows = self._export()[1:]
+        before = [list(r) for r in rows]
+        out, n = OW.live_lines(cols, rows, log=lambda m: None)
+        self.assertEqual([r[3] for r in out], ["Posted", "Posted", "Posted", "Posted", "Disconnected",
+                                               "Shipped", "Canceled", "Posted", ""])
+        self.assertEqual((n["active"], n["disconnected"], n["paid"]), (4, 1, 3))
+        self.assertEqual(rows, before)                          # the export's own rows never change
+        again, n2 = OW.live_lines(cols, out, log=lambda m: None)
+        self.assertEqual((again, sum(n2.values())), (out, 0))   # AT&T caught up = nothing to move
+
+    def test_no_saraplus_status_on_the_export(self):
+        hdr = [h for h in self.HDR if h != "spe.Status"]
+        o, logs = self._office(KHALIL, "Khalil Mansour", self._export(hdr=hdr))
+        self.assertEqual(o.data[AW.TOTAL][dt.date(2026, 12, 6)]["activated"], 1)    # AT&T's posting only
+        self.assertTrue(any("AT&T's posting only" in m for m in logs), logs)
+
+    def test_a_short_row(self):
+        hdr = ["spe.Status", "Rep", "sp.Order Date (copy)", "Product Type (Broken Out)", "DTR Status"]
+        out, n = OW.live_lines(Cols(hdr), [["Active", "A", "12/4/2026", "WIRELESS"]], log=lambda m: None)
+        self.assertEqual((out[0][4], n["active"]), ("Posted", 1))
+
+    def test_rafaels_d2d_phones_too(self):
+        hdr = ["Owner Name"] + self.HDR[1:]
+        d2d = [hdr] + self._export(owner="Rafael Hidalgo")[1:]
+        o, _ = self._office("Rafael Hidalgo", "Rafael Hidalgo", export(), d2d=d2d)
+        self.assertEqual(o.campaign, "D2D")
+        self.assertEqual(o.data[AW.TOTAL][dt.date(2026, 12, 6)]["activated"], 5)
+
+    def test_both_pictures_say_what_counts(self):
+        o, _ = self._office(KHALIL, "Khalil Mansour", self._export())
+        got = {}
+        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png",
+                        lambda title, sub, columns, rows, out: got.update(sub=sub, rows=rows) or out):
+            OW.summary_png([o], self.DAY, out_dir=mock.MagicMock())
+        self.assertIn(OW.ACTIVATED_IS, got["sub"])
+        self.assertEqual(got["rows"][0][3]["WE 12/6"]["rate"], "71.4%")
+        self.assertIn(OW.ACTIVATED_IS, OW._sub(o, self.DAY))
+
+
 class Board(unittest.TestCase):
     def _rows(self, **kw):
         cols, data, i_owner = OW.load_export(export(), log=lambda m: None)

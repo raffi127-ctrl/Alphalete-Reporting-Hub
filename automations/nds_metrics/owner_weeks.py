@@ -11,6 +11,8 @@ WHOLE office: every rep under the owner, no crew filter.
     ORDERLOG export nds_metrics pulls every morning (run.pull: 60-day
     window, every owner on it). Wireless lines by sp.Order Date week;
     activated = Posted or Disconnected; cancelled = Canceled, never posted.
+    A line AT&T has not posted that SaraPlus shows Active (spe.Status, on the
+    same export) counts as activated too -- live_lines() below.
   * An owner who is NOT on that export falls back to the D2D 'A.Order Log'
     (fiber_metrics.pull). Rafael Hidalgo's office (11280) has no NDS code
     (not one of the 67 owners on the 11/15 NDS export) but sells wireless
@@ -45,7 +47,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from automations.nds_metrics import activation_by_week as AW
-from automations.nds_metrics.run import OUT_DIR, Cols, _c
+from automations.nds_metrics.run import OUT_DIR, Cols, _c, _parse_date
 
 LOOKBACK_DAYS = 60          # both pulls' windows (run.pull / fiber_metrics.pull)
 # Carlos 2026-12-01: "the activation report by WE can you make it the last 6
@@ -54,6 +56,9 @@ LOOKBACK_DAYS = 60          # both pulls' windows (run.pull / fiber_metrics.pull
 # followed on 2026-12-06 (activation_by_week.WEEKS = 6, newest first). 6 weeks
 # + the one in progress = at most 49 days, inside the 60-day pulls.
 SUMMARY_WEEKS = 6
+# both pictures' subtitle: what live_lines() + aggregate_tableau() count
+ACTIVATED_IS = ("activated = posted by AT&T, or Active in SaraPlus when AT&T has not posted it yet; "
+                "a line that disconnected after activating still counts")
 # --thread-ts today: today's NDS Metrics thread opens ~7am on Lucy 2; the
 # owners' tables are built on Lucy 1 from 9:00. A late thread is waited for
 # this long, looked for every THREAD_POLL_S, then the post is skipped (the
@@ -115,6 +120,61 @@ def office_rows(cols: Cols, data: list, i_owner: int, query: str) -> Tuple[list,
     hit = set(match_owner(query, labels))
     rows = [r for r in data if len(r) > i_owner and str(r[i_owner]).strip() in hit]
     return rows, sorted(hit)
+
+
+# AT&T's posting in SCI's order logs stopped after the morning of 12/4/2026 --
+# on the NDS log and the D2D one alike. Every office on this table had the same
+# activated counts on 12/4, 12/5, 12/7, 12/9 and 12/10 (Carlos 7 of 119 for WE
+# 12/6, Colten 22 of 255, Raf 3 of 154) while the 12/6 deposit was already
+# paying those lines. Carlos 2026-12-09: "remake ... all the stuff that uses
+# the order log". His own boards are filled by sara_fill, off his SaraPlus
+# feeds; there are none for the other offices, but this rate needs no date,
+# only whether the line went active, and spe.Status on the same export is
+# SaraPlus's status and still moves every day. A line AT&T posts later reads
+# the same either way, so nothing here has to be switched off.
+SETTLED = ("posted", "disconnect", "cancel")     # AT&T has posted or closed the line
+FROM_SARA = {"active": "Posted", "disconnected": "Disconnected"}   # went active, as the board counts it
+
+
+def live_lines(cols: Cols, rows: list, log=print, label: str = "") -> Tuple[list, collections.Counter]:
+    """-> (rows, Counter). Each WIRELESS line AT&T has neither posted nor
+    closed that SaraPlus shows Active (or Disconnected: it was active first)
+    reads as Posted (Disconnected) for the count. Copies; the export's own rows
+    are never changed. Counter: 'active' / 'disconnected' lines moved, 'paid'
+    = of them already on a deposit (cl.DD Date), and one key per week ending."""
+    i_st, i_spe = cols.find("dtr status"), cols.find("spe.status")
+    n: collections.Counter = collections.Counter()
+    if i_st is None or i_spe is None or i_st == i_spe:
+        log("[owner-weeks] %s: no DTR Status + spe.Status pair on the export -- AT&T's posting only"
+            % (label or "office"))
+        return rows, n
+    i_prod = cols.find("product type (broken out)", "product type")
+    i_od = cols.find("sp.order date (copy)", "sp.order date", "order date")
+    i_dd = cols.find("cl.dd date")
+    out = []
+    for r in rows:
+        dtr, spe = _c(cols, r, i_st).lower(), _c(cols, r, i_spe).lower()
+        prod = _c(cols, r, i_prod).upper() if i_prod is not None else "WIRELESS"
+        if spe in FROM_SARA and not any(w in dtr for w in SETTLED) \
+                and (not prod or "WIRELESS" in prod):
+            r = list(r) + [""] * (i_st + 1 - len(r))          # a copy, long enough to hold the cell
+            r[i_st] = FROM_SARA[spe]
+            n[spe] += 1
+            if i_dd is not None and _c(cols, r, i_dd):
+                n["paid"] += 1
+            od = _parse_date(_c(cols, r, i_od)) if i_od is not None else None
+            if od:
+                n[AW.week_ending(od)] += 1
+        out.append(r)
+    weeks = sorted(k for k in n if isinstance(k, dt.date))
+    log("[owner-weeks] %s: %d line(s) SaraPlus shows Active that AT&T has not posted, counted as activated"
+        "%s%s%s"
+        % (label or "office", n["active"],
+           " (+%d Disconnected)" % n["disconnected"] if n["disconnected"] else "",
+           "; %d of them already paid by a deposit" % n["paid"] if i_dd is not None else "",
+           "; by week ending: " + ", ".join("%s=%d" % (w.strftime("%m/%d"), n[w]) for w in weeks)
+           if weeks else ""))
+    return out, n
 
 
 def _counts(cols: Cols, rows: list, *names) -> str:
@@ -182,6 +242,7 @@ def read_offices(queries: Sequence[str], today: dt.date, log=print,
             % (q, owner_name(hit[0]), len(rows),
                _counts(ncols, rows, "product type (broken out)", "product type"),
                _counts(ncols, rows, "dtr status", "spe.status")))
+        rows, _n = live_lines(ncols, rows, log=log, label=q)
         weeks, data = AW.aggregate_tableau(ncols, rows, today, weeks=SUMMARY_WEEKS,
                                            since=since)
         found[q] = Office(q, _label(q, hit[0]), "NDS", weeks, data, n_pulled)
@@ -210,6 +271,7 @@ def read_offices(queries: Sequence[str], today: dt.date, log=print,
                 % (q, owner_name(hit[0]), len(rows),
                    _counts(dcols, rows, "product type (broken out)", "product type", "product"),
                    _counts(dcols, rows, "dtr status", "spe.status")))
+            rows, _n = live_lines(dcols, rows, log=log, label=q)
             weeks, data = AW.aggregate_tableau(dcols, rows, today, weeks=SUMMARY_WEEKS,
                                                since=since)
             found[q] = Office(q, _label(q, hit[0]), "D2D", weeks, data, d_pulled)
@@ -226,9 +288,9 @@ def _sub(o: Office, today: dt.date) -> str:
             "wireless lines (phones, tablets, watches) off the Tableau D2D order log -- "
             "his own AT&T codes, no NDS code; fiber / video lines left out")
     return ("%s's whole office — %s (of the sales made each Mon–Sun week: "
-            "activated/sold %s; activated = Posted or Disconnected; cancels count as sold; "
+            "activated/sold %s; %s; cancels count as sold; "
             "* = week in progress; last %d weeks, newest on the left; export pulled %s)"
-            % (o.label, today.strftime("%B %d, %Y"), what, SUMMARY_WEEKS,
+            % (o.label, today.strftime("%B %d, %Y"), what, ACTIVATED_IS, SUMMARY_WEEKS,
                o.pulled_at.strftime("%m/%d %H:%M") if o.pulled_at else "n/a"))
 
 
@@ -273,12 +335,12 @@ def summary_png(offices: Sequence[Office], today: dt.date, out_dir: Path = OUT_D
                                                       col_of, today)))
     d2d = [o.label.split()[0] for o in offices if o.campaign != "NDS"]
     sub = ("Whole offices — %s (of the sales made each Mon–Sun week: activated/sold "
-           "wireless lines + rate off Tableau's NDS-SN order log%s; activated = Posted or "
-           "Disconnected; cancels count as sold; * = week in progress; last %d weeks, "
+           "wireless lines + rate off Tableau's NDS-SN order log%s; %s; "
+           "cancels count as sold; * = week in progress; last %d weeks, "
            "newest on the left)"
            % (today.strftime("%B %d, %Y"),
               ("; %s's off the D2D order log (his own AT&T codes)" % " & ".join(d2d))
-              if d2d else "", len(weeks)))
+              if d2d else "", ACTIVATED_IS, len(weeks)))
     return render_table_png("ACTIVATION RATE BY WEEK ENDING — OWNERS", sub, columns,
                             rows, out_dir / file_name)
 
