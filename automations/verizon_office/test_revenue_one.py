@@ -26,7 +26,10 @@ class OneImageTest(unittest.TestCase):
         this = {r["rep"]: r for r in tabs[0]["rows"]}
         self.assertEqual(this["Diego Chacon"]["pending"], 190 + 60 + 35 + 35)
         self.assertEqual(this["Diego Chacon"]["posted"], 0)
-        self.assertEqual(this["Will Bautista"]["pending"], 25)
+        # Will's NEW smartphone with Port Indicator N pays the tier too: Credico
+        # pays NEW lines the tier whether or not the daily file flags the port
+        # (comp.py docstring, item 1; Carlos 2026-12-09)
+        self.assertEqual(this["Will Bautista"]["pending"], 190)
         self.assertIn("Credico's statement is the pay", sub)
         out = RV.activation_revenue_one("Nicolas Murrugarra", sv, target, Path(tempfile.mkdtemp()))
         self.assertTrue(out.exists() and out.stat().st_size > 1000)

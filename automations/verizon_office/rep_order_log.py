@@ -32,7 +32,8 @@ activated / approved sits in the orange band until it is. A line that
 activated and then disconnected stays in its sale week at $0 ("Activated
 (Disconnected)", red), so the rep sees which Friday lost it.
 
-EST. REVENUE is comp.line_pay: a NEW smartphone that PORTS IN at the
+EST. REVENUE is comp.line_pay: a NEW smartphone (port or not -- Credico
+pays the tier on both, and the daily file never flags the port) at the
 office's churn tier (Tier 4 neutral = $190 until 15 approved activations in
 Credico's window; comp.office_tier), every other line a flat $25; AutoPay
 +$60, Unlimited Plus / Ultimate +$35, Mobile Protect / Mobile Secure +$35
@@ -203,7 +204,13 @@ def lines_of(rows: Sequence[Sequence[str]]) -> List[dict]:
         addons = g(r, "Add-ons").lower()
         device = g(r, "Device")
         dev_up = device.upper()
-        port_new = g(r, "Type").lower() == "port" and "BYOD" not in dev_up and "CPO" not in dev_up
+        # tier pay on every NEW device smartphone -- NOT keyed on the tab's
+        # Type column: the daily file's Port Indicator never reads Y, so Type
+        # is "New" on every line, and pricing on it put $25 where Credico
+        # paid $190 (380 lines, $62,700 under; Carlos 2026-12-09). CPO / BYOD
+        # / a tablet line stay at the flat $25 (comp.py docstring, item 1).
+        port_new = (bool(dev_up) and "BYOD" not in dev_up and "CPO" not in dev_up
+                    and "tablet" not in plan.lower())
         out.append({
             "rep": g(r, "Rep"), "order": g(r, "Order #"), "line": g(r, "Line"),
             "Customer Name": g(r, "Customer"), "Order Date": _d(g(r, "Order Date")),

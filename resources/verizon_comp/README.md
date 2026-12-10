@@ -26,6 +26,13 @@ sit in Carlos's Google Drive too. Saved here 2026-11-15.
   $174 / $159 / $143 / $127; NEW–NO PORT, CPO–PORT, CPO–NO PORT and BYOD a flat
   $25. Plans: Unlimited Welcome / Simplicity $0, Unlimited Plus / Ultimate +$35;
   Mobile Protect / Secure +$35. AutoPay +$60 (AutoPay Bonus PDF).
+- **In practice Credico pays the tier on every NEW smartphone, port or not.**
+  Checked 2026-12-09 against its own fee files (11/7-12/5): 463 of 467 NEW
+  smartphone lines paid the tier rate, 4 paid $25; BYOD / CPO paid $25. The
+  daily Sales Verification's "Port Indicator" never reads Y on a wireless
+  line, so the boards price every NEW device line at the tier
+  (`comp.py`, item 1) -- pricing on the SOW's port rule ran $62,700 under
+  Credico across 380 paid lines on the reps' order logs.
 - **The window is by APPROVAL date.** The Churn Schedule's columns are
   "ApprovalStartDate / ApprovalEndDate": for each 4-week block of sales weeks
   the office's churn is measured over the lines APPROVED in that ~30-day

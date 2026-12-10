@@ -54,6 +54,9 @@ class Comp(unittest.TestCase):
         port = {"status": "Posted", "port_new": True, "autopay": True, "premium": True, "protect": False}
         self.assertEqual(C.line_pay(port, 4), 190 + 60 + 35)
         self.assertEqual(C.line_pay(dict(port, port_new=False, autopay=False, premium=False), 4), 25)
+        # a NEW device smartphone pays the tier whether or not the daily file
+        # flags a port (it never does; Credico pays the tier on both)
+        self.assertEqual(C.line_pay(dict(port, autopay=False, premium=False), 4), 190)
         self.assertEqual(C.line_pay(dict(port, status="Disconnected"), 4), 0)
 
     def test_weekly_tiers(self):
