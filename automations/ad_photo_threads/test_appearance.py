@@ -501,5 +501,15 @@ class TickAlert(unittest.TestCase):
         self.assertIn("george: SlackApiError", msg)
 
 
+class Exempt(unittest.TestCase):
+    def test_emilia_lighting_only(self):
+        self.assertEqual(appearance._exempt("Emilia Serrano"), {"lighting"})
+        self.assertEqual(appearance._exempt("emilia"), {"lighting"})
+        self.assertEqual(appearance._exempt("Emilia Gomez"), set())
+        self.assertEqual(appearance._exempt("Valentina"), set())
+        self.assertEqual(appearance._exempt(""), set())
+        self.assertEqual(appearance._rule("Lighting: face has an unnatural greenish tint"), "lighting")
+
+
 if __name__ == "__main__":
     unittest.main()

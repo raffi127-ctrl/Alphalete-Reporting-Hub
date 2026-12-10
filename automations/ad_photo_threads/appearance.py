@@ -507,6 +507,19 @@ def _rule(item: str) -> str:
     return _norm(item)
 
 
+def _exempt(who: str) -> set:
+    """Rules config.APPEARANCE_EXEMPT says are never posted for this
+    interviewer. The sheet may write just her first name ("Emilia"): every
+    word the sheet gives must be in the exempt full name."""
+    words = set(_norm(who).split())
+    if not words:
+        return set()
+    for name, rules in config.APPEARANCE_EXEMPT.items():
+        if words <= set(_norm(name).split()):
+            return set(rules)
+    return set()
+
+
 def _said(state: dict, o: dict, who: str, day: dt.date) -> set:
     """The rules this interviewer was already warned about that day, or that a
     ✅ said were fine (Eve 12/8): a later shot that day is posted only for a
@@ -769,6 +782,7 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         if _posted_key(o, who, day) in config.APPEARANCE_CLEARED:
             got = dict(got, problems=[])
         said = _said(post._load_state(), o, who, day) if to in ("live", "test") else set()
+        said = said | _exempt(who)
         new = [(k, r) for k, r in got["problems"] if _rule(k) not in said]
         if got["problems"] and not new:
             counts["quiet"] += 1

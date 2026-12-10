@@ -364,6 +364,13 @@ APPEARANCE_CLEARED = {
     "nii|2026-12-07|lucia",        # Eve 12/7: AT&T globe shows above her head, official room
     "joshua|2026-12-07|nicole",    # Camila 12/8: official background, her Zoom is mirrored
 }
+# Standing exceptions, every day and every office (interviewers rotate):
+# interviewer's full name -> rules never posted for her. Rule names are the 8
+# of appearance_rules.md: skin, background, lighting, hair, face, clothes,
+# name, framing. Other problems still get posted.
+APPEARANCE_EXEMPT = {
+    "emilia serrano": {"lighting"},   # Perla 12/10: her computer tints her green now and then
+}
 # Eve 12/8: instead of tuning the criteria forever, a ✅ on a warning in
 # #interviewers-compliance = "she's fine": Lucy deletes that message from the
 # thread on her next tick (every 15 min) and never posts her again that day
