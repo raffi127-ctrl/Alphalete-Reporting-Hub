@@ -14,6 +14,7 @@ More than MAX_FIXES on one tab means it was read wrong -- nothing is written.
 
     python -m automations.pnl_fixer.run                     # audit every book (read-only)
     python -m automations.pnl_fixer.run --owner Aya --apply
+    python -m automations.pnl_fixer.run --raf          # Raf's own PNL (also runs after commission step 10)
 """
 from __future__ import annotations
 
@@ -47,12 +48,15 @@ def tab_name(today: dt.date) -> re.Pattern:
     return re.compile(r"^\s*pnl\s*%d\s*$" % today.year, re.I)
 
 
-def load(sh, today: dt.date) -> dict:
-    """This year's visible PNL tab: formulas, what it shows, notes."""
+def load(sh, today: dt.date, title: str = None) -> dict:
+    """This year's visible PNL tab: formulas, what it shows, notes.
+    `title` names the tab exactly -- Raf's book has several PNL tabs
+    ("Raf PNL 2026", "Bas-Alphaletes PNL 2026", ...), none plain "PNL 2026"."""
     meta = sh.fetch_sheet_metadata({"fields": "sheets(properties(sheetId,title,hidden),conditionalFormats)"})
     want = tab_name(today)
     sheet = next((s for s in meta["sheets"]
-                  if want.match(s["properties"]["title"]) and not s["properties"].get("hidden")), None)
+                  if (s["properties"]["title"] == title if title else want.match(s["properties"]["title"]))
+                  and not s["properties"].get("hidden")), None)
     if not sheet:
         return {}
     tab = sheet["properties"]
@@ -147,12 +151,69 @@ def report(results: dict, stamp: str, applied: bool) -> Path:
     return md
 
 
+def check_book(name: str, t: dict, tpl: dict, on: bool, stamp: str,
+               today: dt.date):
+    """Audit one loaded tab; with `on`, back it up and fix it.
+    Returns (findings, wrote_ok)."""
+    if not t:
+        print("== %s: sin tab PNL %d" % (name, today.year))
+        return [P.Finding("row_missing", "—", "no tiene tab 'PNL %d' a la vista" % today.year)], True
+    found = P.audit(t["values"], t["formulas"], (tpl or {}).get("values"), t.get("cfs"), t["sheet_id"])
+    n_fix = fix_count(found)
+    print("== %s · %s: %d hallazgos (%d arreglables)" % (name, t["title"], len(found), n_fix))
+    if on and n_fix > MAX_FIXES:
+        print("  NO se escribe: %d arreglos es demasiado (tope %d)" % (n_fix, MAX_FIXES))
+    elif on and n_fix:
+        print("  backup:", backup(name, t, stamp))
+        try:
+            print("  escritos: %d" % len(apply(t, found)))
+        except Exception as e:  # noqa: BLE001 -- e.g. no edit access: the rest still run
+            print("  NO se pudo escribir (%s: %s)" % (type(e).__name__, str(e)[:120]))
+            return found, False
+    return found, True
+
+
+RAF_NAME = "Raf (All in One Local Office)"
+
+
+def check_raf(apply_fixes: bool) -> dict:
+    """Raf's own P&L, right after commission_sheet step 10 fills it.
+
+    Not in books.json: the owners' run is Mondays, Raf's tab is filled
+    after JD's tick -- checked then, so a broken total never sits there a
+    week. The tab is the one step 10 writes (by gid, today titled
+    'RAF PNL 2026 (OLD)'); the book's other PNL tabs (NEW summary,
+    Bas-/MJ-/OG-/Algemar-Alphaletes) are not this layout.
+    Returns {"found", "fixed", "report"}."""
+    from automations.shared.workbooks import ALL_IN_ONE_RAF, main_pnl_tab
+    cfg = json.loads(BOOKS_FILE.read_text(encoding="utf-8"))
+    today = dt.date.today()
+    stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M")
+    tpl = _load_retry("TEMPLATE", cfg["template"], today)
+    sh = _book(ALL_IN_ONE_RAF)
+    t = load(sh, today, main_pnl_tab(sh))
+    found, ok = check_book(RAF_NAME, t, tpl, apply_fixes, stamp, today)
+    if not ok:
+        raise RuntimeError("PNL de Raf: no se pudo escribir")
+    n_fix = fix_count(found)
+    return {"found": len(found),
+            "fixed": n_fix if apply_fixes and 0 < n_fix <= MAX_FIXES else 0,
+            "too_many": n_fix > MAX_FIXES,
+            "report": report({RAF_NAME: found}, stamp, apply_fixes)}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--owner", help="sólo este dueño (parte del nombre en books.json)")
     ap.add_argument("--apply", action="store_true",
                     help="arreglar (backup antes); sin --owner sólo los \"apply\": true")
+    ap.add_argument("--raf", action="store_true",
+                    help="sólo el PNL de Raf (la tab que llena commission_sheet paso 10)")
     a = ap.parse_args(argv)
+    if a.raf:
+        r = check_raf(a.apply)
+        print("reporte:", r["report"])
+        return 0
     cfg = json.loads(BOOKS_FILE.read_text(encoding="utf-8"))
     today = dt.date.today()
     tpl = _load_retry("TEMPLATE", cfg["template"], today)
@@ -162,25 +223,11 @@ def main(argv=None) -> int:
         name = b["name"]
         if a.owner and a.owner.lower() not in name.lower():
             continue
-        t = _load_retry(name, b["sheet_id"], today)
-        if not t:
-            print("== %s: sin tab PNL %d" % (name, today.year))
-            results[name] = [P.Finding("row_missing", "—", "no tiene tab 'PNL %d' a la vista" % today.year)]
-            continue
-        found = P.audit(t["values"], t["formulas"], tpl.get("values"), t.get("cfs"), t["sheet_id"])
-        n_fix = fix_count(found)
-        print("== %s · %s: %d hallazgos (%d arreglables)" % (name, t["title"], len(found), n_fix))
         on = a.apply and (bool(a.owner) or b.get("apply", False))
-        if on and n_fix > MAX_FIXES:
-            print("  NO se escribe: %d arreglos es demasiado (tope %d)" % (n_fix, MAX_FIXES))
-        elif on and n_fix:
-            print("  backup:", backup(name, t, stamp))
-            try:
-                print("  escritos: %d" % len(apply(t, found)))
-            except Exception as e:  # noqa: BLE001 -- e.g. no edit access: the rest still run
-                print("  NO se pudo escribir (%s: %s)" % (type(e).__name__, str(e)[:120]))
-                failed.append(name)
-        results[name] = found
+        results[name], ok = check_book(name, _load_retry(name, b["sheet_id"], today),
+                                       tpl, on, stamp, today)
+        if not ok:
+            failed.append(name)
     print("reporte:", report(results, stamp, a.apply))
     if failed:
         print("sin poder escribir en: %s" % ", ".join(failed))

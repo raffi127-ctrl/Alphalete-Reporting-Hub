@@ -133,7 +133,7 @@ def _s10_pnl(write: bool, week: dt.date) -> str:
     summary = (f"{len(plan.matched)} matched, {len(plan.extras)} new, "
                f"{len(plan.ambiguous)} ambiguous")
     if not write:
-        return f"would write {summary} into {plan.banner}"
+        return f"would write {summary} into {plan.banner}" + _pnl_audit(False)
     notify.require_approval(plan.week)          # JD's tick gates the year P&L
     done = pnl.apply(plan)
     note = pnl.additions_message(plan)
@@ -142,7 +142,24 @@ def _s10_pnl(write: bool, week: dt.date) -> str:
             notify.reply(plan.week, note)
         except Exception as e:                  # noqa: BLE001
             _log(f"       (could not post the additions note: {type(e).__name__})")
-    return f"wrote {done['cells']} cell(s) — {summary}"
+    return f"wrote {done['cells']} cell(s) — {summary}" + _pnl_audit(True)
+
+
+def _pnl_audit(fix: bool) -> str:
+    """The PNL auditor on the tab step 10 just filled (Eve 12/9: "que Lucy
+    revise el PNL de Raf apenas lo llena"). Broken totals get fixed with a
+    backup, same rules as the owners' Monday run. Never fails step 10:
+    payroll (step 11) must not wait on a formula check."""
+    try:
+        from automations.pnl_fixer import run as fixer
+        r = fixer.check_raf(fix)
+    except Exception as e:                      # noqa: BLE001
+        _log(f"       (PNL auditor could not run: {type(e).__name__}: {str(e)[:120]})")
+        return " · auditor: did not run"
+    if r["too_many"]:
+        return f" · auditor: {r['found']} finding(s), too many to fix alone — see {r['report'].name}"
+    verb = "fixed" if fix else "would fix"
+    return f" · auditor: {r['found']} finding(s), {verb} {r['fixed'] if fix else 'the fixable ones'}"
 
 
 def _s11_apex(write: bool, week: dt.date) -> str:
