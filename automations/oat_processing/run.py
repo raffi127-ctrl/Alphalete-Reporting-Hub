@@ -2418,6 +2418,16 @@ def _blocked_reason(title: str, body: str) -> str:
     return ""
 
 
+def _unread_not_walled(reason: str) -> bool:
+    """Did the page OPEN, with only its text layer giving us nothing? Indeed
+    draws a designed resume as a picture, and a picture has no text, so it is
+    judged "viewer chrome only" / "empty body" although the number is in plain
+    sight. Those are worth a look at the screen and the download link; a
+    Cloudflare check, a block page or a sign-in wall is not."""
+    return (reason or "").startswith(("viewer chrome only",
+                                      "resume page never rendered"))
+
+
 def _is_blocked_detail(detail: str) -> bool:
     return str(detail or "").startswith(_BLOCKED_PREFIX)
 
@@ -2868,7 +2878,7 @@ def _shot(pg, tag) -> None:
             _log("    [shot] DM failed: %s: %s" % (type(e).__name__, str(e)[:80]))
 
 
-def _local_screen_text(pg) -> str:
+def _local_screen_text(pg, full_page: bool = False) -> str:
     """The resume tab's text, read off a screenshot by the Mac itself (Vision
     via osascript -- automations/oat_processing/bin/ocr_screen.js). No key, no
     install, about a second. "" on Windows or on any failure. Never raises."""
@@ -2884,7 +2894,7 @@ def _local_screen_text(pg) -> str:
     fd, png = _tf.mkstemp(prefix="oat_screen_", suffix=".png")
     os.close(fd)
     try:
-        pg.screenshot(path=png, full_page=False)
+        pg.screenshot(path=png, full_page=full_page)
         r = _sp.run(["osascript", "-l", "JavaScript", js, png],
                     capture_output=True, timeout=60)
         return (r.stdout or b"").decode("utf-8", "replace")
@@ -2897,12 +2907,12 @@ def _local_screen_text(pg) -> str:
             pass
 
 
-def _local_ocr_phone(pg) -> tuple:
+def _local_ocr_phone(pg, full_page: bool = False) -> tuple:
     """(phone, email) off the screen with the Mac's own text recognition --
     the fallback when Claude vision cannot run (an office computer has no key)
     or finds nothing. Top-down, same filters as the downloaded-file reader, so
     the resume header's number wins over a former employer's."""
-    text = _local_screen_text(pg)
+    text = _local_screen_text(pg, full_page=full_page)
     if not text.strip():
         return None, ""
     rd = _rd_mod()
@@ -2964,6 +2974,30 @@ def _ocr_phone(pg, who="") -> tuple:
         _log("    [ocr] read by the Mac itself: %s" % ph)
         return ph, em2
     return None, ""
+
+
+_PICTURE_LOOKS = 4                 # looks at a resume still being drawn...
+_PICTURE_LOOK_WAIT_MS = 2500       # ...this far apart
+
+
+def _read_picture_resume(pg) -> tuple:
+    """(phone, email) off a resume that has no text layer. Indeed draws the
+    pages late (four of Carlos's on 2026-12-10 were still white when they were
+    snapped), so look again while only the page's own header is readable. The
+    first screenful first, then the whole page: a designed resume often carries
+    the contact block halfway down. Never raises."""
+    for i in range(_PICTURE_LOOKS):
+        ph, em = _local_ocr_phone(pg)
+        if not ph:
+            ph, em = _local_ocr_phone(pg, full_page=True)
+        if ph:
+            return ph, em
+        if i + 1 < _PICTURE_LOOKS:
+            try:
+                pg.wait_for_timeout(_PICTURE_LOOK_WAIT_MS)
+            except Exception:  # noqa: BLE001
+                break
+    return _ocr_phone(pg)
 
 
 def _probe_attachment(page, a) -> None:
@@ -3774,11 +3808,30 @@ def lookup_resume_phone(page):
         # Say which, so the caller can retry (b) later instead of writing the applicant
         # off for the whole day. See _BLOCKED_PREFIX.
         reason = _blocked_reason(title, body)
+        # A PICTURE IS NOT A BLOCK (Carlos 2026-12-10: 52 waiting, "this type of
+        # stuff can't happen"). The screen read further down was only reached
+        # when the page had TEXT, so a resume Indeed draws as a picture was filed
+        # "blocked" three times and dropped for the day: 9 of that day's 17 had
+        # the number printed at the top. Worse, when such a resume was the FIRST
+        # of a session it was taken for Indeed's check and the rest of the tick
+        # went unread.
+        _picture = _unread_not_walled(reason)
+        if _picture:
+            _oph, _oem = _read_picture_resume(newpg)
+            if _oph:
+                _mark_cf_cleared()
+                _LAST_RESUME_EMAIL = (
+                    "" if (_oem or "").lower() in _office_emails(page)
+                    else (_oem or ""))
+                _log(f"    \U0001f441 phone read OFF THE SCREEN: {_oph}")
+                return _oph, "from screen OCR"
         _shot(page, "applicant-panel")
         _shot(newpg, "viewer-" + ("blocked" if reason else "no-number"))
-        if reason and _first_of_session and "first" not in CF_STATS:
+        # A page that opened past the check is not the wall, whatever it drew.
+        _walled = bool(reason) and not (_picture and _cf_session_cleared())
+        if _walled and _first_of_session and "first" not in CF_STATS:
             CF_STATS["first"] = "wall"
-        if reason and _first_of_session:
+        if _walled and _first_of_session:
             # The session never got in. Wall the tick (see _mark_cf_walled) rather
             # than letting every remaining applicant spend a retry on the same gate:
             # on 2026-09-22 that turned ONE closed gate into 162 "blocked" reads and
@@ -3788,7 +3841,7 @@ def lookup_resume_phone(page):
                 _WALL_TAB_KEPT = True
                 _log("    [cf] leaving the Indeed page open on screen for a "
                      "human to tick 'Verify you are human'")
-        if reason:
+        if reason and (_walled or not _picture):
             return None, f"{_BLOCKED_PREFIX}{reason} (title={newpg.title()[:40]!r})"
 
         # LAST RESORT BEFORE ANY VERDICT: the viewer sometimes renders blank but
@@ -3814,7 +3867,7 @@ def lookup_resume_phone(page):
         # SCREEN READ before any verdict (Carlos 2026-09-24: "if you cant
         # download you can still read the screen") — the resume may be rendered
         # as an image the text poll can't see, but vision reads it like a human.
-        _oph, _oem = _ocr_phone(newpg)
+        _oph, _oem = (None, "") if _picture else _ocr_phone(newpg)
         if _oph:
             _LAST_RESUME_EMAIL = ("" if (_oem or "").lower() in _office_emails(page)
                                   else (_oem or ""))
@@ -3826,6 +3879,9 @@ def lookup_resume_phone(page):
             # rendered resume, so this must never cost the applicant their record.
             return None, (f"{_BLOCKED_PREFIX}blank viewer; download attempted "
                           f"({_dl_detail[:70]})")
+        if reason:
+            # Never drawn, nothing to download: not seen, so not "no number".
+            return None, f"{_BLOCKED_PREFIX}{reason} (title={newpg.title()[:40]!r})"
         return None, f"no phone on resume (title={newpg.title()[:40]!r})"
     except Exception as e:  # noqa: BLE001
         # An exception means we never got a clean look at the resume — transient by
