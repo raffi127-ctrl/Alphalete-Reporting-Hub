@@ -491,7 +491,12 @@ an earlier week because there are no activations yet this week (its tables \
 end on that week, not on REPORT_DAY, and that is correct); a Captain Team \
 Stats board under a grey note saying Tableau loads activations a day late, \
 whose REPORT_DAY column is missing or blank (the day before REPORT_DAY must \
-still be there — ending earlier than that is still a blocker); zero values that are formatted like their neighbours; a \
+still be there — ending earlier than that is still a blocker); a churn table \
+(New Internet / Wireless, any bucket) with fewer reps than its sibling buckets \
+— even one to three rows — because churn images list ONLY reps whose newest \
+column is above 0.00%; reps at 0% are left out on purpose, so a short churn \
+table that ends cleanly under its last row is complete, not cut off; \
+zero values that are formatted like their neighbours; a \
 consistent house style you merely would have designed differently; slight softness in a small table, which is enlarged for this review only.
 
 Report blockers (would refuse to send) and minors (would mention but still \
