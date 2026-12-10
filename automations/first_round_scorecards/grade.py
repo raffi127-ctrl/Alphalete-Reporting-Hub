@@ -478,6 +478,23 @@ WRAP_UP = ("If you're selected, you'll get a call before 5pm to book your final 
            "If you don't get a phone call it just means we went a different direction.")
 
 
+def _check_ins_rule(pay_in_round: bool) -> str:
+    """The check-in item: any wording counts; the pay check-in only after the pay."""
+    out = ("YES if she checked in with the applicants -- asked if this fits what they are "
+           "looking for, if it makes sense, if it sounds good, or if it works for them. Any "
+           "wording counts; it does not have to match the script.")
+    if pay_in_round:
+        out += (" Once she explained the pay, she must also have asked if the pay works for "
+                "them (in any words, like \"is this a comfortable compensation rate for "
+                "you?\"). If she never explained the pay, do NOT count the missing pay "
+                "check-in here: it is already counted under explaining the pay."
+                " NO only if she never checked in at all, or explained the pay and never "
+                "asked if it works for them.")
+    else:
+        out += " NO only if she never checked in at all."
+    return out
+
+
 def build(office: str = "") -> Dict:
     """The script portions, prompt pieces and system prompt for one office
     ('' or an office with no script of its own = Rafael's)."""
@@ -594,6 +611,11 @@ WRAP UP
     }
     rule.update(fmt.get("rules", {}))
     na = set(fmt.get("na", ()))
+    # Megan, 2026-12-09: any check-in in her own words counts ("Does this make
+    # sense so far?" is the same as "Does this sound aligned?"), for every
+    # office. The pay check-in only counts once she explained the pay -- a
+    # missing pay section is already "explaining the pay", not marked twice.
+    rule["check_ins"] = _check_ins_rule("pay" not in na)
     for k in na:
         rule[k] = ("NO -- this office's script leaves it for the 2nd round, so it isn't "
                    "counted. Note: \"Not in this office's 1st round script.\"")
@@ -620,6 +642,10 @@ WRAP UP
                    "get a call we went a different direction'",
     }
     key_pieces.update(fmt.get("keys", {}))
+    key_pieces["check_ins"] = ("a check-in asking if this fits them, in any words (a reworded "
+                               "check-in is never incorrect verbiage)"
+                               + ("; and, once she explained the pay, one asking if the pay "
+                                  "works for them" if "pay" not in na else ""))
     key_pieces = {k: key_pieces[k] for k, _ in portions}
     portion_keys = "\n".join(f"- {k}: {key_pieces[k]}" for k, _ in portions)
     whose = (f"This interview is for {office}'s office: grade it against THEIR script "

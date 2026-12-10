@@ -108,6 +108,23 @@ class NewWrapUpTest(unittest.TestCase):
                              office)
 
 
+class CheckInsLooseTest(unittest.TestCase):
+    """Megan, 2026-12-09: any check-in wording counts; no pay check-in without pay."""
+    def test_any_wording_counts_everywhere(self):
+        for office in ("", "Colten Wright", "Roshan Ahmad", "Carlos Hidalgo", "Jairo Ruiz"):
+            system = grade.build(office)["system"]
+            line = next(x for x in system.split("\n") if x.startswith("- check_ins: "))
+            self.assertIn("Any wording counts", line, office)
+            self.assertNotIn("Missing any", line, office)
+
+    def test_pay_check_in_only_after_the_pay(self):
+        std = grade.build("")["system"]
+        self.assertIn("If she never explained the pay, do NOT count the missing pay check-in", std)
+        # an office whose 1st round has no pay never asks for a pay check-in
+        self.assertNotIn("comfortable compensation rate", grade._check_ins_rule(False))
+        self.assertIn("NO only if she never checked in at all.", grade._check_ins_rule(False))
+
+
 class ReplyTest(unittest.TestCase):
     def test_reply_has_time_score_misses_and_link(self):
         text = run.reply_text(MEETING, result(schedule=False, off_script_pay=True))
