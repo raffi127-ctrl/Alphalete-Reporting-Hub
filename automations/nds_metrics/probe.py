@@ -521,6 +521,11 @@ def _entry(argv=None):
         # a correlation with the payout and the activation" (orderlog_lines.py)
         from automations.nds_metrics import orderlog_lines
         return orderlog_lines.entry(args)
+    if "--dnq-pages" in args:
+        # Carlos 2026-12-10: "understand what causes a rep to be [DNQ], and look
+        # at Tableau and see how you can find out what sales" (dnq_pages.py)
+        from automations.nds_metrics import dnq_pages
+        return dnq_pages.entry(args)
     if "--deposit-check" in args:
         # Carlos 2026-12-10: "it doesn't look like the total for week ending
         # 12/6 is what the direct deposit showed" (log_revenue.py, read-only)
