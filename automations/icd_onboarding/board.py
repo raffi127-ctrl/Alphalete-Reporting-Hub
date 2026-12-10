@@ -156,6 +156,19 @@ SHOWED_UP = "Showed Up"
 STEPS: Sequence[str] = (
     "Contact Added",
     "BG Status",
+    # WHAT OWNERVILLE SAYS ABOUT THE BACKGROUND CHECK, kept apart from what
+    # Sterling says. Two columns, not one, because they disagree for a while
+    # and the difference is the whole point: Sterling is the truth and
+    # onboarding carries on from its Passed, while OwnerVille catches up later
+    # and is what actually un-greys the Owner Submit button.
+    #
+    # IT SITS BESIDE BG STATUS, NOT BESIDE OWNER SUBMIT (Megan, 2026-12-10:
+    # "move the ov bg status to the right of BG status"). It went in on
+    # 2026-11-11 "to the left of ownersubmit", which put the two background
+    # check columns at opposite ends of the row -- the comparison the second
+    # column exists for was a scroll apart. Adjacent, "who is waiting on the
+    # lag rather than on a result" is one glance.
+    "OV BG Status",
     "Digi Docs",
     "Onboarding Quizzes",
     "Blue Ink",
@@ -175,15 +188,6 @@ STEPS: Sequence[str] = (
     # Each name is the column the D2D OBCL chart already carries, read off it
     # rather than invented -- the same rule the rest of COLUMNS followed.
     *_CAMP.CHARTER_STEPS,
-    # WHAT OWNERVILLE SAYS ABOUT THE BACKGROUND CHECK, kept apart from what
-    # Sterling says (Megan, 2026-11-11: "let's add a column that is 'OV BG
-    # status' that sits to the left of ownersubmit and that's where we can put
-    # what ov says"). Two columns, not one, because they disagree for a while
-    # and the difference is the whole point: Sterling is the truth and
-    # onboarding carries on from its Passed, while OwnerVille catches up later
-    # and is what actually un-greys the Owner Submit button. Side by side you
-    # can see at a glance who is waiting on the lag rather than on a result.
-    "OV BG Status",
     "Owner Submit",
     "Added to APEX",
 )

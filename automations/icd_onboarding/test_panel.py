@@ -719,3 +719,52 @@ def test_every_bg_status_the_sheet_writes_has_a_colour(page):
     assert by["Score FAIL"] == "bg-fail", by
     assert by["Failed"] == "bg-fail", by
     assert by["Passed"] == "bg-pass", by
+
+
+def test_owner_submitted_people_leave_the_working_list(page):
+    """Megan, 2026-12-10: "once someone has been ownersubmitted, we should
+    move them to a section called 'Owner Submitted' so that the focus is on
+    who still needs something ... split by campaign and not collapsed."
+
+    The section is per campaign, it is NOT collapsed (no caret, no hidden
+    class), and a row carrying a stop never reaches it however Owner Submit
+    came to be ticked.
+    """
+    att = _person("Sam Submitted", "A", **{"Owner_Submit": "12/08/2026"})
+    att["Campaign"] = "AT&T"
+    spec = _person("Sue Sent", "A", **{"Owner_Submit": "12/08/2026"})
+    spec["Campaign"] = "Spectrum"
+    busy = _person("Ada Working", "A")
+    busy["Campaign"] = "AT&T"
+    # Owner Submit ticked, but the check failed: never a settled line.
+    bad = _person("Flo Failed", "A", **{"Owner_Submit": "12/08/2026",
+                                        "BG_Status": "Score FAIL"})
+    bad["Campaign"] = "AT&T"
+
+    out = page.evaluate("""people => {
+        LucyBoard.state.people = people;
+        LucyBoard.state.week = '11/02/2026';
+        LucyBoard.state.weeks = ['11/02/2026'];
+        LucyBoard.state.sort = null;
+        LucyBoard.render(document.getElementById('root'));
+        const heads = [...document.querySelectorAll('.bd-grid tr.sep-sub')];
+        const rows = [...document.querySelectorAll('.bd-grid tbody tr')];
+        const order = rows.map(tr => tr.classList.contains('sep-sub')
+            ? 'HEAD:' + tr.textContent.trim()
+            : (tr.querySelector('td.nm')
+                 ? tr.querySelector('td.nm').textContent.trim().split(' ')[0]
+                 : null)).filter(Boolean);
+        return {order: order,
+                heads: heads.map(h => h.textContent.trim()),
+                carets: heads.filter(h => h.querySelector('.off-caret')).length,
+                hidden: rows.filter(tr => tr.className.indexOf('og-hid') >= 0).length};
+    }""", [att, spec, busy, bad])
+
+    # Both unfinished lines come first, then the per-campaign headings.
+    assert out["order"].index("Ada") < out["order"].index("HEAD:Owner Submitted · AT&T (1)"), out["order"]
+    assert out["order"].index("Flo") < out["order"].index("HEAD:Owner Submitted · AT&T (1)"), out["order"]
+    assert "Owner Submitted · AT&T (1)" in out["heads"], out["heads"]
+    assert "Owner Submitted · Spectrum (1)" in out["heads"], out["heads"]
+    # Not collapsed: no caret on the heading, nothing hidden under it.
+    assert out["carets"] == 0, out
+    assert out["hidden"] == 0, out

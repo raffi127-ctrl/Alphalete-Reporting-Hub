@@ -21,12 +21,18 @@
   // The steps, in the order somebody works through them. Kept in step
   // with automations/icd_onboarding/board.py — if they drift, the board shows
   // the wrong thing rather than erroring, so they are listed once here.
-  const STEPS = ['Contact Added', 'BG Status', 'Digi Docs', 'Onboarding Quizzes',
+  // OV BG Status SITS BESIDE BG Status (Megan, 2026-12-10: "move the ov bg
+  // status to the right of BG status"). It used to sit next to Owner Submit,
+  // which put the two background-check columns at opposite ends of the row --
+  // the comparison the second column exists for was a scroll apart. Same
+  // order as board.py's STEPS, so the screen and the printed sheet agree.
+  const STEPS = ['Contact Added', 'BG Status', 'OV BG Status', 'Digi Docs',
+                 'Onboarding Quizzes',
                  'Blue Ink', 'Headshot Photo', 'UID Request',
                  'ID Uploaded', 'BG Report Uploaded', 'Privacy Notice Signed',
                  'Phone Verify', 'Email Verify', 'Charter D2D Course',
                  'Data Security Course',
-                 'OV BG Status', 'Owner Submit', 'Added to APEX'];
+                 'Owner Submit', 'Added to APEX'];
   // WHICH OF THEM THIS PERSON ACTUALLY HAS. AT&T's two and Charter's seven are
   // campaign-scoped: a Spectrum rep never does the quizzes or the UID request,
   // and an AT&T rep never does any of Charter's boxes, so counting either
@@ -332,6 +338,20 @@
     });
   };
 
+  // A LINE IS SETTLED WHEN THE OFFICE HAS SUBMITTED IT AND NO CHECK SAYS
+  // STOP. Owner Submit is the attestation that everything passed, but a row
+  // carrying Failed, Score FAIL or Unperformable is never settled however
+  // that box came to be ticked. Shared by the row's green tint and by the
+  // Owner Submitted section, so a line cannot be green in one and absent
+  // from the other.
+  const stoppedOf = p => BG_STEPS.some(st => {
+    const g = BG[String(p[st] || '').trim().toLowerCase()];
+    return !!g && g.stop;
+  });
+  const isSubmitted = p => !stoppedOf(p) && answered(p['Owner Submit']);
+  const campaignOf = p => String((p && p['Campaign']) || '').trim()
+                            || 'No campaign yet';
+
   function grouped(people) {
     const by = {}, shown = {};
     people.forEach(p => {
@@ -465,11 +485,8 @@
           // it is a stop, and it has to look like one. Without this, a
           // background check that came back Failed sits inside a green "all
           // good" line, which is the one way this board could do real harm.
-          const stopped = BG_STEPS.some(st => {
-            const g = BG[String(p[st] || '').trim().toLowerCase()];
-            return !!g && g.stop;
-          });
-          const sub = !stopped && answered(p['Owner Submit']);
+          const stopped = stoppedOf(p);
+          const sub = isSubmitted(p);
           out += '<tr class="b-' + b + (sub ? ' b-sub' : '') +
             (stopped ? ' b-stop' : '') + (isOff(p) ? ' b-gone' : '') + G +
             '" data-who="' + esc(name) + '">' +
@@ -642,13 +659,45 @@
       // terminiated' it should populate them at the bottom and have a reason
       // why") -- they are not part of the week's work any more, and mixed in
       // among it they just make the register look longer than it is.
+      //
+      // OWNER SUBMITTED COMES OUT OF THE WORKING LIST (Megan, 2026-12-10:
+      // "once someone has been ownersubmitted, we should move them to a
+      // section called 'Owner Submitted' so that the focus is on who still
+      // needs something"). They used to sit in their classroom with a green
+      // tint, which is readable one row at a time but not down a register of
+      // ninety: the eye still has to check every line to find the ones with
+      // work left. Lifting them out means the top of the board is exactly
+      // the people somebody has to do something about.
+      //
+      // Split by campaign and NOT collapsed ("can be split by campaign and
+      // not collapsed because we still want to see it") -- unlike the removed
+      // drawer, these are this week's wins and stay on screen.
       let n = 0;
+      const working = live.filter(p => !isSubmitted(p));
+      const settled = live.filter(isSubmitted);
       if (state.sort) {
+        // An explicit sort is a deliberate override: one flat list, the way
+        // the person asked for it, settled rows included.
         sorted(live).forEach(p => { html += rowFor(p, ++n); });
       } else {
-        grouped(live).forEach(g => {
+        grouped(working).forEach(g => {
           g.people.forEach(p => { html += rowFor(p, ++n); });
         });
+        if (settled.length) {
+          const byCamp = {};
+          settled.forEach(p => {
+            const c = campaignOf(p);
+            (byCamp[c] = byCamp[c] || []).push(p);
+          });
+          Object.keys(byCamp).sort().forEach(c => {
+            html += '<tr class="sep sep-sub"><td colspan="' +
+              (STEPS.length + SIDE_COLS) + '">Owner Submitted \u00b7 ' +
+              esc(c) + ' (' + byCamp[c].length + ')</td></tr>';
+            let m = 0;
+            byCamp[c].sort((a, z) => who(a).localeCompare(who(z)))
+                     .forEach(p => { html += rowFor(p, ++m); });
+          });
+        }
       }
       // Removed people GROUPED BY REASON (Megan, 2026-11-11: "same reasons
       // should be grouped together"). Four No Shows under one No Show heading
