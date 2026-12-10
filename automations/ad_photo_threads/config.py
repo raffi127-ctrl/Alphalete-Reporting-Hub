@@ -728,8 +728,14 @@ _MORE = [
     # thread "MISSION III MANAGEMENT - 1st Rounds - November 13" in his
     # recruiting channel; ARS R-Z tab "Tre Mitchell". Photos go to
     # #indeed-photos-tre-mitchells-office (created 11/13, both Lucys in).
+    # 12/9 the thread was titled just "WEDNESDY 12/9" (typo and all) and the
+    # audit called the office paused: a post that is ONLY a weekday + date
+    # counts too. Lucy's own "1st Round Scorecards — ... — Mon 11/30" and the
+    # "End of Day Report" don't match (they carry other words).
     ("tre", "Tre Mitchell", ARS_R_TO_Z, "Tre Mitchell", "21182", "Mission III Management",
-     "C0AUG0B5SKC", "C0CHK69GCSE", r"mission\s*iii\s*management.*1st\s*round"),
+     "C0AUG0B5SKC", "C0CHK69GCSE",
+     r"mission\s*iii\s*management.*1st\s*round"
+     r"|^\W*(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W*\d{1,2}/\d{1,2}(?:/\d{2,4})?\W*$"),
     # Algemar Kennel (Se7en Summit Acquisitions, El Paso TX): Maddie asked
     # 11/16. Daily thread "*SE7EN SUMMIT ACQUISITIONS - November 12th - 1st
     # Rounds*" in #aglemar-kennel-recruiting from 11/11 (the "EOD - 11/13 -
