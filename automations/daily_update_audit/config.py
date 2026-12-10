@@ -12,9 +12,12 @@ So: Eco offices stay with Megan's build. This one covers the offices whose
 Daily Update a trained admin fills BY HAND and that have no Eco machine.
 
 Which offices (Eve 2026-12-09, from a scan of every "All In One" workbook's
-Daily Update tab, last 14 days): Drew Tepper (NDS) and Vincent Dodson were
-the two being filled almost daily without Eco. Kash, Rashad and Aya were
-also active but are Fiber Eco offices -> Megan's.
+Daily Update tab, last 14 days) + the Lucy ECO list
+(icd_sales_board/lucyeco-published.json, 2026-12-01): Vincent Dodson is the
+only office filling it by hand with LucyECO "Not on". Drew Tepper, Kash,
+Rashad and Aya are LucyECO "Active" -> Megan's (Drew was here until Eve
+caught it 2026-12-10). Altura stopped filling 11/27; Maria's sheet is shared
+with no one we can read.
 """
 from __future__ import annotations
 
@@ -46,18 +49,6 @@ class Office:
 
 
 OFFICES: Dict[str, Office] = {
-    # Drew Tepper (NDS, Orlando). AppStream 22583 = his recruiting channel
-    # #drew-tepper-recruiting-22583. Sheet: "All In One - Drew NDS". Column A
-    # of his Daily Update has NO header (the dates are there all the same),
-    # and he keeps a LEAD REP column and no Email column.
-    "drew": Office(key="drew", owner="Drew Tepper", appstream_id="22583",
-                   owner_slack="U089H518M40",
-                   sheet="1Dfpu32rR4fvLp88zUZPw5UeFCVQnp1XI7-pNprmvPag",
-                   tz="America/New_York",
-                   # 0 'NO SHOW' rows in ~2,000 (scan 2026-12-09): his
-                   # admin only types people who showed.
-                   logs_no_shows=False),
-                   # admins: unknown as of 2026-12-10 -> Drew + Eve.
     # Vincent Dodson (Fiber). His own AppStream 24332 since WE 11/29 (before
     # that he recruited in Raf's "Vincent's Funnel" 24290). Sheet: "All In
     # One - Vincent Dodson"; Daily Update = Omar's header ('Follow Up Status'

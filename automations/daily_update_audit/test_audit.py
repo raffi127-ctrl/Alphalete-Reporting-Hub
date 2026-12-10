@@ -143,14 +143,18 @@ class Audit(unittest.TestCase):
         self.assertEqual(R.dm_users(C.office("vincent")),
                          "U09K1SXDZK2,U0CKSM4E5Q8," + C.EVE)
         # no admin on file -> owner + Eve
-        self.assertEqual(R.dm_users(C.office("drew")), "U089H518M40," + C.EVE)
+        o = C.Office(key="x", owner="X", appstream_id="1", sheet="s",
+                     owner_slack="U1")
+        self.assertEqual(R.dm_users(o), "U1," + C.EVE)
+        # Lucy ECO offices are Megan's auditor, not this one
+        self.assertIsNone(C.office("drew"))
 
 
     def test_same_person_not_sent_two_nights(self):
         import datetime as dt
         from automations.daily_update_audit import config as C
         from automations.daily_update_audit import run as R
-        o = C.office("drew")
+        o = C.office("vincent")
         f = A.Finding(kind="missing", name="Matthew  Delay", detail="x")
         sent = {R._key(o, f): "2026-12-09"}
         self.assertEqual(R.not_sent_yet(o, [f], dt.date(2026, 12, 10), sent), [])

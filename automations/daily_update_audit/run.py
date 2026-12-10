@@ -13,7 +13,7 @@ it goes to the owner + the office's admin in a group DM with Eve (Eve
 Tests: --post-to D087ZGE2B0F (Eve's self-DM) — never anyone else.
 
     python -m automations.daily_update_audit.run                 # all, yesterday
-    python -m automations.daily_update_audit.run --office drew --date 2026-12-08
+    python -m automations.daily_update_audit.run --office vincent --date 2026-12-08
     python -m automations.daily_update_audit.run --sheet-only    # no AppStream
     python -m automations.daily_update_audit.run --post          # nightly
     python -m automations.daily_update_audit.run --post-to D087ZGE2B0F  # test
