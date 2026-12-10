@@ -19310,7 +19310,7 @@
     4,
     5
    ],
-   "_note": "Raf 2026-10-29 (Slack): once an hour, the owners' knocking numbers, laid out like his Total Knocks board but one line per owner in the org, in the 'Alphalete Owners' iMessage chat. Source = Lucy ECO knocks relay ('Lucy Access App' -> 'ICD Knocks', today's row per office), pooled per owner, only owners on the Org Sales Board's top boxes. Real schedule = com.alphalete.owner-knocks-hourly on LUCY 1 (texting machine): :20 Mon-Sat 14-21 CT. Dry-runs by default; --send texts. Skips a send whose knocks did not change since the last one.",
+   "_note": "Raf 2026-10-29 (Slack): once an hour, the owners' knocking numbers, laid out like his Total Knocks board but one line per owner in the org, in the 'Alphalete Owners' iMessage chat. Source = Lucy ECO knocks relay ('Lucy Access App' -> 'ICD Knocks', today's row per office), pooled per owner, only owners on the Org Sales Board's top boxes. Real schedule = com.alphalete.owner-knocks-hourly on LUCY 1 (texting machine): :20 Mon-Sat 14-22 CT to the owners chat, plus one 21:00 run that texts only NEW A Players + ATT B2B Leaders (Carlos 2026-12-10). Dry-runs by default; --send texts. Skips an owners send whose knocks did not change since the last one.",
    "display_name": "Owner Knocks Hourly (relay -> owners iMessage)",
    "source_type": "api",
    "data_sources": [],

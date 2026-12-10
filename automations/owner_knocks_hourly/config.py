@@ -36,11 +36,18 @@ WINDOW = {
 }
 
 # Carlos Hidalgo 2026-11-06 (Slack): the board in his "NEW A Players" and
-# "ATT B2B Leaders" chats too -- same picture, same :20 cadence, sent right
-# after the owners chat. Names live in b2b_dispositions.config like every
-# other text to those chats. A failed extra chat doesn't stop the others.
+# "ATT B2B Leaders" chats too -- same picture. Names live in
+# b2b_dispositions.config like every other text to those chats. A failed extra
+# chat doesn't stop the others.
 from automations.b2b_dispositions.config import TEXT_GROUP_ALL, TEXT_GROUP_ATT
 EXTRA_GROUPS = (TEXT_GROUP_ALL, TEXT_GROUP_ATT)
+# Carlos 2026-12-10: "lets only send it at 9pm central" for those two chats,
+# and "don't change anything on the alphalete owners text chain". So they get
+# ONE board a day, from the plist's own 21:00 run, and that run texts nobody
+# else; every :20 run texts the owners chat alone. A run that starts inside
+# [21:00, 21:00 + EXTRA_SLOT_MINUTES) is the extra chats' run.
+EXTRA_AT_HOUR = 21
+EXTRA_SLOT_MINUTES = 15          # must stay under 20: 9:20 is the owners' run
 
 # Offices one of OUR Lucys pulls instead of the owner's Mac -- shared on the
 # relay workbook's 'Lucy Knocks' tab (share.py). gap_alerts shares these keys

@@ -198,6 +198,17 @@ def in_window(now: dt.datetime) -> bool:
     return bool(span) and span[0] <= now.hour <= span[1]
 
 
+def is_extra_slot(now: dt.datetime) -> bool:
+    """The 9 PM run that texts only cfg.EXTRA_GROUPS (Carlos 2026-12-10)."""
+    return (now.hour == cfg.EXTRA_AT_HOUR
+            and now.minute < cfg.EXTRA_SLOT_MINUTES)
+
+
+def groups_for(now: dt.datetime) -> tuple:
+    """Who this run texts: the two extra chats at 9 PM, else the owners chat."""
+    return tuple(cfg.EXTRA_GROUPS) if is_extra_slot(now) else (cfg.TEXT_GROUP,)
+
+
 def _last_path(day: dt.date):
     return cfg.OUT_DIR / day.isoformat() / "last_sent.txt"
 
@@ -254,7 +265,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     sig = signature(by_owner)
     print(sig)
     last = _last_path(day)
-    if (not args.force and last.exists()
+    # The skip is the owners chat's alone: the 9 PM board is the extra chats'
+    # only one of the day, so it goes whatever the owners last got.
+    if (not args.force and not is_extra_slot(now) and last.exists()
             and last.read_text(encoding="utf-8") == sig):
         print("same knocks as the last text — skipped")
         return 0
@@ -276,7 +289,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     from automations.b2b_dispositions import text_post as T
     rc = 0
     owners_ok = False
-    for group in (cfg.TEXT_GROUP,) + tuple(cfg.EXTRA_GROUPS):
+    for group in groups_for(now):
         try:
             # The picture alone (Megan 2026-09-15: "just the chart photo is
             # fine") — its title already says whose board and what time.
@@ -289,8 +302,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             "[dry-run] would text" if dry else "texted",
             res.get("resolved_name"), res.get("participants") or "?"))
         owners_ok = owners_ok or group == cfg.TEXT_GROUP
-    # Only the owners chat failing keeps the numbers unsaved (retried next
-    # hour, as before); an extra chat failing doesn't re-text the others.
+    # Saved only when the owners chat got it: a failed text is retried next
+    # hour, and the 9 PM extra-chats run never makes the owners' 9:20 skip.
     if not dry and owners_ok:
         last.parent.mkdir(parents=True, exist_ok=True)
         last.write_text(sig, encoding="utf-8")

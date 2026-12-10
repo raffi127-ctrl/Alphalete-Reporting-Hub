@@ -186,6 +186,32 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(len(everyone["Raf"]), 1)   # never counted twice
 
 
+class WhoGetsItTests(unittest.TestCase):
+    """Carlos 2026-12-10: his two chats at 9 PM only, the owners chat as before."""
+
+    def test_every_scheduled_run(self):
+        import plistlib
+        from automations.owner_knocks_hourly import config as cfg
+        root = Path(__file__).resolve().parents[2]
+        plist = plistlib.loads(
+            (root / "deploy/com.alphalete.owner-knocks-hourly.plist").read_bytes())
+        owners, extra = [], []
+        for s in plist["StartCalendarInterval"]:
+            # 2026-12-06 is a Sunday; launchd weekday 1 = Monday
+            now = dt.datetime(2026, 12, 6 + s["Weekday"], s["Hour"], s["Minute"])
+            self.assertTrue(R.in_window(now), now)
+            groups = R.groups_for(now)
+            slot = (s["Weekday"], s["Hour"], s["Minute"])
+            if groups == (cfg.TEXT_GROUP,):
+                owners.append(slot)
+            else:
+                self.assertEqual(groups, tuple(cfg.EXTRA_GROUPS))
+                extra.append(slot)
+        self.assertEqual(sorted(owners), [(d, h, 20) for d in range(1, 7)
+                                          for h in range(14, 23)])
+        self.assertEqual(sorted(extra), [(d, 21, 0) for d in range(1, 7)])
+
+
 class ChanPullTests(unittest.TestCase):
     def _pull(self, result):
         from automations.rashad_metrics import knocks_pull as KP
