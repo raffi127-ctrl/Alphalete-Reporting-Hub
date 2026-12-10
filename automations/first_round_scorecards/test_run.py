@@ -46,24 +46,24 @@ class ScoreTest(unittest.TestCase):
 
     def test_red_flag_yes_loses_points(self):
         s = grade.score(result(retail=True))
-        self.assertEqual((s["score"], s["red_hit"], s["missed"]), (92, 1, ["retail"]))
+        self.assertEqual((s["score"], s["red_hit"], s["missed"]), (93, 1, ["retail"]))
 
     def test_must_do_no_loses_points(self):
-        # the pilot's usual shape: schedule, wrap-up, check-ins and commute missed = 69
+        # the pilot's usual shape: schedule, wrap-up, check-ins and commute missed = 71
         s = grade.score(result(schedule=False, wrap_up=False, check_ins=False, commute=False))
-        self.assertEqual((s["score"], s["musts_done"]), (69, 2))
+        self.assertEqual((s["score"], s["musts_done"]), (71, 2))
 
 
 class OfficeJobTest(unittest.TestCase):
     """Megan 2026-12-09: calling it an office job is a red flag."""
     def test_office_job_is_a_red_flag(self):
         s = grade.score(result(office_job=True))
-        self.assertEqual((s["score"], s["red_hit"], s["missed"]), (92, 1, ["office_job"]))
+        self.assertEqual((s["score"], s["red_hit"], s["missed"]), (93, 1, ["office_job"]))
         self.assertIn("called it an office job", run.reply_text(MEETING, result(office_job=True)))
 
     def test_graded_before_it_existed_keeps_its_old_score(self):
         r = result(retail=True)
-        del r["items"]["office_job"], r["items"]["cancel_ok"]
+        del r["items"]["office_job"], r["items"]["cancel_ok"], r["items"]["pushed_to_2nd"]
         self.assertEqual(grade.score(r)["score"], 91)          # 10 of 11, as posted
         page = doc.build_html(MEETING, "Valentina", r)
         self.assertNotIn("office job", page)
@@ -79,7 +79,7 @@ class CancelOkTest(unittest.TestCase):
     """Megan 2026-12-09: "it's fine to cancel or reschedule" is a red flag."""
     def test_fine_to_cancel_is_a_red_flag(self):
         s = grade.score(result(cancel_ok=True))
-        self.assertEqual((s["score"], s["red_hit"], s["missed"]), (92, 1, ["cancel_ok"]))
+        self.assertEqual((s["score"], s["red_hit"], s["missed"]), (93, 1, ["cancel_ok"]))
         self.assertIn("said it's fine to cancel or reschedule",
                       run.reply_text(MEETING, result(cancel_ok=True)))
 
@@ -108,6 +108,28 @@ class NewWrapUpTest(unittest.TestCase):
                              office)
 
 
+class PushedTo2ndTest(unittest.TestCase):
+    """Megan, 2026-12-09: nothing gets pushed to the 2nd interview."""
+    def test_pushing_is_a_red_flag(self):
+        s = grade.score(result(pushed_to_2nd=True))
+        self.assertEqual((s["red_hit"], s["missed"]), (1, ["pushed_to_2nd"]))
+        self.assertIn("pushed something to the 2nd interview",
+                      run.reply_text(MEETING, result(pushed_to_2nd=True)))
+
+    def test_what_the_script_saves_for_later_is_not(self):
+        std = grade.build("")["rules"]
+        self.assertIn("pushed_to_2nd: YES if she put something off to the 2nd interview", std)
+        self.assertNotIn("leaves these for the 2nd round", std)
+        later = grade.build("Roshan Ahmad")["rules"]
+        self.assertIn("leaves these for the 2nd round: everyday commute, schedule section, "
+                      "explaining the pay", later)
+
+    def test_old_grades_keep_their_score(self):
+        r = result(retail=True)
+        del r["items"]["pushed_to_2nd"]
+        self.assertEqual(grade.score(r)["score"], 92)
+
+
 class CheckInsLooseTest(unittest.TestCase):
     """Megan, 2026-12-09: any check-in wording counts; no pay check-in without pay."""
     def test_any_wording_counts_everywhere(self):
@@ -116,6 +138,9 @@ class CheckInsLooseTest(unittest.TestCase):
             line = next(x for x in system.split("\n") if x.startswith("- check_ins: "))
             self.assertIn("Any wording counts", line, office)
             self.assertNotIn("Missing any", line, office)
+
+    def test_no_coaching_on_check_in_wording(self):
+        self.assertIn("Never coach on the wording of a check-in question", grade.build("")["system"])
 
     def test_pay_check_in_only_after_the_pay(self):
         std = grade.build("")["system"]
@@ -131,7 +156,7 @@ class ReplyTest(unittest.TestCase):
         self.assertIn("10:47 AM CT", text)
         self.assertIn("16 min", text)
         self.assertIn("Nakechia", text)
-        self.assertIn("Score: 85/100", text)
+        self.assertIn("Score: 86/100", text)
         self.assertIn("🚩 pay different from the script", text)
         self.assertIn("❌ Missed: schedule section", text)
         self.assertIn("<https://fathom.video/share/x|Watch the recording>", text)
@@ -279,7 +304,7 @@ class ScriptFormatTest(unittest.TestCase):
 
     def test_highline_leaves_pay_schedule_commute(self):
         s = grade.score(self.r("Ryan McSpadden", pay=False, schedule=False, commute=False))
-        self.assertEqual((s["score"], s["n_red"] + s["n_must"]), (100, 10))
+        self.assertEqual((s["score"], s["n_red"] + s["n_must"]), (100, 11))
         self.assertEqual(grade.office_for("Roshan Ahmad"), "Roshan Ahmad")
 
     def test_carlos_own_pay_no_schedule(self):
@@ -319,6 +344,7 @@ class VerbiageTest(unittest.TestCase):
         # half an item each -> 9 of 13 items passed, minus 1 = 62
         r = result(said=NAKECHIA, verbiage=["management", "pay_executive"],
                    schedule=False, wrap_up=False, check_ins=False, commute=False)
+        del r["items"]["pushed_to_2nd"]          # graded before that flag existed
         self.assertEqual(len(grade.skipped(r)), 5)
         self.assertEqual(grade.score(r)["score"], 62)
         text = run.reply_text(MEETING, r)
@@ -331,7 +357,7 @@ class VerbiageTest(unittest.TestCase):
         self.assertIn('?timestamp=548">@09:08</a>', page)
 
     def test_no_verbiage_same_score_as_before(self):
-        self.assertEqual(grade.score(result(schedule=False))["score"], 92)
+        self.assertEqual(grade.score(result(schedule=False))["score"], 93)
 
     def test_old_skip_without_kind_is_a_skip(self):
         r = result()

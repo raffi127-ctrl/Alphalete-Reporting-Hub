@@ -31,6 +31,7 @@ ITEMS = [
     ("mon_fri", "Did she say Monday-Friday only?", "red"),
     ("off_script_pay", "Did she quote pay different from the script?", "red"),
     ("cancel_ok", "Did she say it is fine to cancel or reschedule?", "red"),
+    ("pushed_to_2nd", "Did she push anything to the 2nd interview instead of answering it?", "red"),
     ("management", "Did she talk about the management training program?", "must"),
     ("commute", "Did she check the EVERYDAY commute?", "must"),
     ("schedule", "Did she cover the schedule (full time, in person, day shifts, 40 hrs, Saturdays)?", "must"),
@@ -46,6 +47,7 @@ SHORT = {                      # how a missed item reads in the Slack post
     "mon_fri": "said Monday-Friday only",
     "off_script_pay": "pay different from the script",
     "cancel_ok": "said it's fine to cancel or reschedule",
+    "pushed_to_2nd": "pushed something to the 2nd interview",
     "management": "management training program",
     "commute": "everyday commute",
     "schedule": "schedule section",
@@ -59,7 +61,9 @@ SHORT = {                      # how a missed item reads in the Slack post
 #   to the 2nd round but no more hires (output/1st-round-grade-vs-show-2026-12-05).
 #   cancel_ok -- Megan 2026-12-09: the interviewers with fewer hires leave the
 #   next step loose ("it's fine to cancel or reschedule").
-ADDED = {"office_job", "cancel_ok"}
+#   pushed_to_2nd -- Megan 2026-12-09: "if anyone tries pushing anything to the
+#   2nd interview -- we should be able to answer all the questions".
+ADDED = {"office_job", "cancel_ok", "pushed_to_2nd"}
 
 # Each office has its own script (Camila, 2026-10-06: Slack folder "1st ROUNDS
 # SCRIPT" in every office channel; PDFs + text in output/1st-round-scripts/).
@@ -478,6 +482,22 @@ WRAP_UP = ("If you're selected, you'll get a call before 5pm to book your final 
            "If you don't get a phone call it just means we went a different direction.")
 
 
+def _pushed_rule(later: List[str]) -> str:
+    """Megan, 2026-12-09: nothing gets put off to the 2nd interview -- every
+    question is answered on the call. What the office's own script saves for
+    the 2nd round is the one exception (saying so is following the script)."""
+    out = ("YES if she put something off to the 2nd interview instead of covering or "
+           "answering it on this call -- a question an applicant asked (\"we'll go over "
+           "that in the 2nd interview\", \"the manager will explain that\") or a part of "
+           "the script (\"pay will be covered in the second interview\"). NO if she "
+           "answered every question and covered the script herself.")
+    if later:
+        out += (f" This office's script itself leaves these for the 2nd round: "
+                f"{', '.join(later)}. Saying those come in the 2nd interview is following "
+                f"the script, NOT this flag.")
+    return out
+
+
 def _check_ins_rule(pay_in_round: bool) -> str:
     """The check-in item: any wording counts; the pay check-in only after the pay."""
     out = ("YES if she checked in with the applicants -- asked if this fits what they are "
@@ -611,6 +631,7 @@ WRAP UP
     }
     rule.update(fmt.get("rules", {}))
     na = set(fmt.get("na", ()))
+    rule["pushed_to_2nd"] = _pushed_rule([SHORT[k] for k, _, _ in ITEMS if k in na])
     # Megan, 2026-12-09: any check-in in her own words counts ("Does this make
     # sense so far?" is the same as "Does this sound aligned?"), for every
     # office. The pay check-in only counts once she explained the pay -- a
@@ -658,7 +679,7 @@ The interviewer is the speaker named in the request (the Zoom account name, e.g.
 {whose}THE SCRIPT
 {script}
 {rules}
-For every item write a note of 1-3 sentences in plain English: what she actually said, as a quote with its timestamp (like @12:29), and -- when it falls short -- what the script says instead. If the item never came up, say so. Then 2 or 3 short coaching points for the interviewer: most important first, what to fix and what to keep doing.
+For every item write a note of 1-3 sentences in plain English: what she actually said, as a quote with its timestamp (like @12:29), and -- when it falls short -- what the script says instead. If the item never came up, say so. Then 2 or 3 short coaching points for the interviewer: most important first, what to fix and what to keep doing. Never coach on the wording of a check-in question: any check-in in her own words counts (\"Does this make sense?\" is as good as \"Does this sound aligned with what you are looking for?\").
 
 Then list in skipped_portions every script portion she did not say the way the script says it, by its key, with a kind. Each portion's KEY pieces:
 {portion_keys}
