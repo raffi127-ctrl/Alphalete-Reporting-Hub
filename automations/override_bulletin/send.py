@@ -129,6 +129,21 @@ DD_ONE_OFF_NOTES = {
 }
 
 
+# Same idea for the "Up and Coming RCs and NCs" email. 12.6.26 (Eve,
+# 2026-12-10): re-sent after Jacob Dover was added to Salik's and Hammad's org
+# lists (Salik asked why his org wire left him out).
+RCS_ONE_OFF_NOTES = {
+    "12.6.26": ("Hi, team! Please consider this last version of the Up and "
+                "Coming RCs and NCs received earlier today, as some numbers were "
+                "adjusted. Thanks and sorry for the inconvenience."),
+}
+
+
+def rcs_one_off_note(week_label):
+    """The one-off note for this week's RCs/NCs email, or ""."""
+    return RCS_ONE_OFF_NOTES.get((week_label or "").strip(), "")
+
+
 def dd_one_off_note(week_label):
     """The one-off note for this week, or "" — see DD_ONE_OFF_NOTES."""
     return DD_ONE_OFF_NOTES.get((week_label or "").strip(), "")
@@ -582,6 +597,8 @@ def send_rcs_ncs(*, do_send=False, preview=False, test=False, force=False,
         len(to_addrs), "" if not missing else " (⚠ groups missing: {})".format(
             ", ".join(missing))))
     print("hard-block: {}".format("none" if not hard else hard[0]))
+    if rcs_one_off_note(week_label):
+        print("body note : {}".format(rcs_one_off_note(week_label)))
 
     if not (do_send or preview):
         print("DRY RUN — nothing sent.")
@@ -605,7 +622,8 @@ def send_rcs_ncs(*, do_send=False, preview=False, test=False, force=False,
         return {"published": False, "reason": "already sent", "week": week_label}
 
     send_email(build_email(str(png), week_label, to_addrs, subject=subject,
-                           title="Alphalete Up and Coming RCs and NCs"), report_id="rcs_ncs")
+                           title="Alphalete Up and Coming RCs and NCs",
+                           note=rcs_one_off_note(week_label)), report_id="rcs_ncs")
     print("emailed {} recipient(s): {}".format(len(to_addrs), subject))
     if do_send and not to:
         mark_sent(week_label, state)
