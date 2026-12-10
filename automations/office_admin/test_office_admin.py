@@ -629,31 +629,53 @@ class SterlingForward(unittest.TestCase):
         a.choose.return_value = pick
         return a
 
+    # THE STERLING FLOW ASKS relay.results_forward_confirmed, not
+    # relay.forward_confirmed. Both exist -- forward_confirmed belongs to the
+    # SaraPlus code forward, results_forward_confirmed came in with the
+    # Sterling results forward (16ea1094) -- so patching the wrong one raised
+    # nothing and simply never took effect: the real call ran, came back
+    # falsy, and walk_through stopped at "not confirmed yet".
     def test_walk_skips_gmail_forward_when_saraplus_already_did_it(self):
         from automations.icd_alerts import code_forward as F, sterling_forward as SF
         ask = self._ask(F.YES)
         with mock.patch.object(F, "_login_email", return_value="omar@gmail.com"), \
                 mock.patch.object(F, "_open") as op, mock.patch.object(F, "_copy"), \
                 mock.patch("automations.icd_alerts.relay.report_forward", return_value=True) as rf, \
-                mock.patch("automations.icd_alerts.relay.forward_confirmed", return_value=True):
+                mock.patch("automations.icd_alerts.relay.results_forward_confirmed",
+                           return_value=True):
             self.assertEqual(SF.walk_through(ask, say=lambda *_: None, office_key="omar"), "done")
-        rf.assert_called_once_with("omar@gmail.com", office_key="omar", service="sterling")
+        # TWO forwards are reported, not one: the authentication codes
+        # ("sterling") and the finished background results ("sterling_results",
+        # added by 16ea1094). The test asked for exactly one call and so went
+        # red the moment the second became real.
+        self.assertEqual(
+            [(c.args[0], c.kwargs["office_key"], c.kwargs["service"])
+             for c in rf.call_args_list],
+            [("omar@gmail.com", "omar", "sterling"),
+             ("omar@gmail.com", "omar", "sterling_results")])
         # Gmail opens in the ICD's own account (code_forward.for_account, Eve 11/04).
+        # ONE_FILTER_URL. There are three filter URLs in sterling_forward and
+        # this walk opens the consolidated one: FILTER_URL matches only the
+        # authentication codes (by subject), RESULTS_FILTER_URL only the
+        # results (hasnot that subject), and ONE_FILTER_URL is the single
+        # filter that catches both -- plain from=, no subject clause.
         self.assertEqual([c.args[0] for c in op.call_args_list],
-                         [F.for_account(SF.FILTER_URL, "omar@gmail.com")])   # filter only
+                         [F.for_account(SF.ONE_FILTER_URL,
+                                        "omar@gmail.com")])   # filter only
 
     def test_walk_adds_gmail_forward_when_missing(self):
         from automations.icd_alerts import code_forward as F, sterling_forward as SF
         ask = self._ask(F.YES)
         with mock.patch.object(F, "_login_email", return_value="omar@gmail.com"), \
                 mock.patch.object(F, "_open") as op, mock.patch.object(F, "_copy"), \
-                mock.patch.object(F, "_wait_for_gmail", return_value=True), \
+                mock.patch.object(SF, "_wait_for_results", return_value=True), \
                 mock.patch("automations.icd_alerts.relay.report_forward", return_value=True), \
-                mock.patch("automations.icd_alerts.relay.forward_confirmed", return_value=False):
+                mock.patch("automations.icd_alerts.relay.results_forward_confirmed",
+                           return_value=False):
             self.assertEqual(SF.walk_through(ask, say=lambda *_: None, office_key="omar"), "done")
         self.assertEqual([c.args[0] for c in op.call_args_list],
                          [F.for_account(F.FORWARDING_URL, "omar@gmail.com"),
-                          F.for_account(SF.FILTER_URL, "omar@gmail.com")])
+                          F.for_account(SF.ONE_FILTER_URL, "omar@gmail.com")])
 
     def test_skip(self):
         from automations.icd_alerts import code_forward as F, sterling_forward as SF

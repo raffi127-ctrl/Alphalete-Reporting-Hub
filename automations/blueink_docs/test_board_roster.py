@@ -218,7 +218,18 @@ class ShowedUpAdvancesRatherThanTicking(unittest.TestCase):
 
     def test_the_background_check_ranking_is_untouched(self):
         """Showed Up has its own scale; asking for it by column is what keeps
-        a date from scoring 0 against the background-check words."""
+        a date from scoring 0 against the background-check words.
+
+        The rank of "Passed" is asked of bg_check_sync rather than written
+        here as a number. It used to say 5, and inserting "Score FAIL" ahead
+        of it (ee9ae53b, "a fail is its own status, not review") moved it to
+        6 and failed this test -- which is not what the test is for. What
+        matters is that a DATE scores 0 on this scale and that the finished
+        words outrank the in-flight ones; the position itself belongs to
+        bg_check_sync.
+        """
+        from automations.bg_check_sync import parse
         self.assertEqual(B.status_rank("11/16/2026"), 0)
-        self.assertEqual(B.status_rank("Passed"), 5)
+        self.assertEqual(B.status_rank("Passed"), parse.RANK["Passed"])
+        self.assertEqual(B.status_rank("Passed"), max(parse.RANK.values()))
         self.assertGreater(B.status_rank("Passed"), B.status_rank("Sent"))

@@ -279,29 +279,15 @@ def _board_js():
             / "extension" / "apex-new-starts" / "board.js").read_text()
 
 
-def test_the_panel_offers_a_gender_picker():
-    """Apex requires a gender and an ECO machine has no sales board to read
-    one from (Megan, 2026-11-10)."""
-    js = _board_js()
-    assert "bd-gen" in js
-    assert "board_gender" in js
-
-
-def test_the_options_are_spelt_the_way_apex_spells_them():
-    """What the panel saves is what gets typed into Apex."""
-    js = _board_js()
-    for want in ("'Female'", "'Male'"):
-        assert want in js, want
-
-
-def test_blank_is_a_real_choice_and_the_default():
-    """Nothing guesses a gender — the value lands on a payroll record."""
-    js = _board_js()
-    assert "{value: '', label:" in js
-
-
-def test_it_is_a_select_not_a_free_text_box():
-    """A typed 'f' or 'femal' would be dropped on the floor by _gender()."""
-    js = _board_js()
-    assert 'select class="bd-gen"' in js
-    assert 'input class="bd-gen"' not in js
+# THE GENDER PICKER IS GONE FROM THE EXTENSION. 29cbf611 ("obcl: gender off
+# the extension, verify carried from digi docs") took it out -- it sat blank
+# on every row, and a blank cell on a board of ticks reads as a step nobody
+# has done -- and added the test that now holds it out:
+# icd_onboarding.test_panel.test_the_extension_has_no_gender_column.
+#
+# The four tests that stood here asserted the picker was PRESENT, so the same
+# commit that removed it left them failing, and they could only ever pass
+# again by undoing the removal. They are not a safety net for anything: the
+# behaviour they describe is one the board deliberately does not have.
+# Removed 2026-12-09 rather than left red, because a suite with known-red
+# tests in it is a suite nobody reads.
