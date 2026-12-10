@@ -95,6 +95,23 @@ def _rows(book=None) -> List[Dict[str, str]]:
              for i, h in enumerate(head) if h} for r in grid[1:]]
 
 
+def on_our_blueink_account(office_key: str) -> bool:
+    """Is this office served by ALPHALETE'S Blue Ink account, not its own?
+
+    Blue Ink is the one onboarding source that is not always the office's.
+    Raf's new starts get their packets from Alphalete's account, which is
+    exactly why `uses_blueink` answers True for him without asking anybody.
+
+    IT DECIDES WHERE THE STEP RUNS. Every other step reads something the
+    office owns, so it belongs on the office's own computer. This one reads
+    OUR account, and that login is not theirs to hold -- putting it on an
+    ICD's machine is the cross-account overlap we do not do. So for these
+    offices the read stays Hub-side, on a Lucy that already holds the
+    session, and only the write goes near the office's board.
+    """
+    return str(office_key or "").strip().lower() == "raf"
+
+
 def uses_blueink(office_key: str, book=None) -> Optional[bool]:
     """True / False / None for "does this office have Blue Ink?".
 

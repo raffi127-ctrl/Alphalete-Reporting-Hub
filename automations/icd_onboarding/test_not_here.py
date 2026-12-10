@@ -28,6 +28,14 @@ WEEK = dt.date(2026, 11, 29)
 class ABoxWithNoBlueInkLoginSaysSo(unittest.TestCase):
 
     def test_it_raises_rather_than_answering_zero(self):
+        """An office that uses its OWN Blue Ink account, on its own box.
+
+        The example used to be "raf", who turned out to be the one office
+        this cannot be asked of: his packets come from Alphalete's account,
+        so his box is told the step is not its to do before it ever looks for
+        a local login (2026-12-10). Any other office still gets the install
+        instruction, which is what this is about.
+        """
         import pathlib as _pl
         from automations.blueink_docs import config as BC
         from automations.icd_alerts import blueink_setup as BS
@@ -37,7 +45,7 @@ class ABoxWithNoBlueInkLoginSaysSo(unittest.TestCase):
              mock.patch.object(BC, "ECO_CREDS_PATH",
                                _pl.Path("/nonexistent/blueink-eco.json")):
             with self.assertRaises(ES.StepNotHere) as got:
-                ES._has_blueink("raf", log=lambda *a: None)
+                ES._has_blueink("own_account_office", log=lambda *a: None)
         said = str(got.exception)
         self.assertIn("no Blue Ink login", said)
         self.assertIn("blueink_setup", said,

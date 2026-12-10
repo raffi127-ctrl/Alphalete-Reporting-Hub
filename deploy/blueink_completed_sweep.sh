@@ -67,6 +67,24 @@ echo "[$(date)] Blue Ink completed-sweep finished exit=$ST" >> "$LOG_FILE"
 # than five hours inside its window. Best-effort: it cannot change the exit
 # code, and a pass skipped by the pgrep guard above deliberately does NOT beat
 # (the run it stepped aside for will).
+# THE SAME ANSWER, ONTO THE ICD ONBOARDING BOARD. The sweep above ticks Raf's
+# own OBCL tab; this ticks the Blue Ink column on the onboarding board the
+# extension reads, which is a different sheet.
+#
+# IT RUNS HERE BECAUSE THE ACCOUNT IS OURS. Every other onboarding step runs
+# on the office's own computer, against logins the office owns. Blue Ink for
+# Raf is Alphalete's account, and that login is not his box's to hold -- so
+# when his machine went live on 2026-12-10 the step there could only fail,
+# and did, silently: the column stopped filling after 12/07 and nothing said
+# why. Lucy 2 already holds the session and already runs on this cadence.
+#
+# Its own read, not a reuse of the one above: that one matches against Raf's
+# tab and this board is seeded from different funnels. Best-effort, and it
+# cannot change the exit code -- a stale checkbox is not worth failing the
+# sweep over.
+"$VENV_PY" -u -m automations.icd_onboarding.run \
+    --office raf --only blueink --write >> "$LOG_FILE" 2>&1 || true
+
 "$VENV_PY" -m automations.shared.silent_job_watch \
     --beat blueink_completed_sweep --exit "$ST" >> "$LOG_FILE" 2>&1 || true
 

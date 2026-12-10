@@ -748,3 +748,34 @@ def test_the_launch_check_asks_the_same_way_the_pass_does():
     src = inspect.getsource(LC.check_ov_program)
     assert "_ov_program" in src, \
         "the check must call the resolver, not re-read the config dict"
+
+
+# ---------------------------------------------------------------------------
+# BLUE INK IS NOT ALWAYS THE OFFICE'S (2026-12-10)
+#
+# The column stopped filling the day Raf's box went live. Every other step
+# reads something the office owns; this one reads Alphalete's account, which
+# the office box has no login for and should not be given one for. It failed
+# there silently, looking like an install somebody forgot.
+# ---------------------------------------------------------------------------
+
+def test_the_office_box_refuses_a_blue_ink_account_that_is_not_the_offices():
+    from automations.icd_onboarding import fillers as F
+    from automations.icd_onboarding import office_steps as OS
+    import pytest as _pytest
+
+    assert OS.on_our_blueink_account("raf") is True
+    assert OS.on_our_blueink_account("someone_else") is False
+
+    real = F.on_office_machine
+    try:
+        F.on_office_machine = lambda key="": True
+        with _pytest.raises(ES.StepNotHere) as e:
+            ES._has_blueink("raf", log=lambda *a: None)
+        said = str(e.value).lower()
+        # It names the reason, not a missing install.
+        assert "alphalete" in said and "hub-side" in said, said
+        assert "blueink_setup" not in said, \
+            "that instruction would put our account on an ICD's machine"
+    finally:
+        F.on_office_machine = real

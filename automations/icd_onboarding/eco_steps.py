@@ -2232,6 +2232,20 @@ def _has_blueink(office_key: str, log=print) -> bool:
     why.
     """
     from automations.icd_onboarding import fillers as F
+    from automations.icd_onboarding import office_steps as _OS
+
+    # NOT THIS MACHINE'S STEP AT ALL when the packets come from Alphalete's
+    # own Blue Ink account (Megan, 2026-12-10, after the column stopped
+    # filling the day Raf's box went live). The office box has no login for
+    # an account that is not the office's, and giving it one is the
+    # cross-account overlap we do not do -- so this says so out loud instead
+    # of looking like an install somebody forgot. The read runs Hub-side on a
+    # Lucy that holds the session; see deploy/blueink_completed_sweep.sh.
+    if F.on_office_machine(office_key) and _OS.on_our_blueink_account(office_key):
+        raise StepNotHere(
+            "%s's packets come from Alphalete's own Blue Ink account, which "
+            "this computer has no login for and should not have one for. "
+            "This step runs Hub-side, not here." % office_key)
 
     if F.on_office_machine(office_key):
         try:
