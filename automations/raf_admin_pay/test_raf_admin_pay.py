@@ -174,3 +174,14 @@ def test_monthly_bonus_goes_on_first_week_of_month():
     vals = [["Years", "Months", "Amounts"], ["2026", "December", ""], ["", "November"],
             ["", "July", "$1,060.49"], ["", "June", "$0.00"], ["2025", "March", "$1,462.76"]]
     assert X.monthly_bonus(vals) == {dt.date(2026, 7, 5): 1060.49, dt.date(2025, 3, 2): 1462.76}
+
+
+def test_bonus_paid_outside_apex_is_added_once():
+    import datetime as dt
+    from automations.raf_admin_pay import extras as X
+    W = dt.date(2026, 12, 6)
+    d = [{"we": W, "acct": a, "name": "Pat Lee", "salary": 600, "bonus": 0, "gross": 600, "add": 0, "ded": 0}
+         for a in ("A", "B")]
+    fx = {"fixes": [{"name": "Pat Lee", "we": "2026-12-06", "add_to": {"bonus": 1000, "gross": 1000}}]}
+    out = X.make_adjust(fx, [], log=lambda m: None)(d)
+    assert sum(x["bonus"] for x in out) == 1000 and sum(x["net"] for x in out) == 2200

@@ -147,10 +147,17 @@ def make_adjust(settings: dict, paybacks: list, log=print):
         n_fix = 0
         for f in fixes:
             we = dt.date.fromisoformat(f["we"])
+            added = False
             for d in data:
                 if d["name"] == f["name"] and d["we"] == we:
-                    d.update({k: float(v) for k, v in f["set"].items()})
+                    d.update({k: float(v) for k, v in f.get("set", {}).items()})
+                    if not added:          # "add_to": paid outside Apex, counted once (Maud 12/10)
+                        for k, v in f.get("add_to", {}).items():
+                            d[k] += float(v)
+                        added = True
                     n_fix += 1
+            if f.get("add_to") and not added:
+                log(f"extras: no Apex line for a fix on WE {we} -- its amount is NOT counted")
         by = defaultdict(list)
         for d in data:
             by[(d["name"], d["we"])].append(d)
