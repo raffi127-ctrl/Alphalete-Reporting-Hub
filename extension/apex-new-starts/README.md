@@ -40,8 +40,10 @@ R=~/recruiting-report; if [ -d "$R/.git" ]; then git -C "$R" pull --ff-only; els
 Megan: "we need to make it where any updates automatically go on without the
 user having to update". Nobody pulls and nobody clicks reload:
 - `auto_update_mac.sh` (run once by the install command) sets a quiet
-  `git pull` every 5 minutes on `~/lucy-onboarding`. A full Hub copy
-  (`~/recruiting-report`) is left alone — it updates with the Hub.
+  `git pull --ff-only` every 5 minutes on the folder Chrome loads —
+  `~/lucy-onboarding`, or a full `~/recruiting-report` on a computer people
+  just use (the office iMac). A computer that runs Lucy's scheduled reports is
+  left alone: it has its own updates. `--ff-only` never overwrites local work.
 - Every 5 minutes the extension compares the files on disk with the ones it
   loaded, and reloads itself onto new ones — but never while the icon or an
   Apex tab is open; it waits for the next check. Opening the icon just after
