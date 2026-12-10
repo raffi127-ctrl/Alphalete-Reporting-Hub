@@ -398,13 +398,14 @@ class TheRoster(unittest.TestCase):
             keys = {o.key for o in roster.enrolled(slot_key)}
             self.assertFalse(keys & set(roster.BLOCKED), slot_key)
 
-    def test_the_afternoon_slots_are_joseph_only(self):
+    def test_the_afternoon_slots_are_joseph_and_vincent(self):
         """Megan 2026-08-25: Cody's channel only; Eve 2026-10-20 added Joseph.
         Cody moved to Lucy ECO on 2026-11-09 (his own Mac posts every 30 min),
-        so he is BLOCKED here and the 2 PM / 5:15 PM boards go to Joseph only."""
+        so he is BLOCKED here. Megan 2026-12-10 added Vincent Dodson (no Lucy
+        ECO yet), so the 2 PM / 5:15 PM boards go to Joseph and Vincent."""
         for slot_key in ("first", "money"):
             self.assertEqual([o.key for o in roster.enrolled(slot_key)],
-                             ["joseph"], slot_key)
+                             ["joseph", "vincent"], slot_key)
         self.assertIn("cody", roster.BLOCKED)
 
     def test_nine_pm_goes_to_every_office(self):

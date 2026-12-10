@@ -35,7 +35,10 @@ from automations.office_metrics.offices import ONBOARDED_EXTRA, OFFICES, Office
 # Logan added 2026-10-20 (Eve) when his #logan-legacy-sales channel opened.
 # The schedule, the pull and the posting are all multi-office, because the
 # 9 PM slot exercises that path every night.
-INTRADAY_KEYS = ("cody", "joseph")
+# Vincent Dodson added 2026-12-10 (Megan: "let's send his knock boards 3 times
+# a day since he doesn't have lucy eco yet") -- #rsc-sales. Take him off when
+# his Lucy ECO machine starts posting the board every 30, same as cody.
+INTRADAY_KEYS = ("cody", "joseph", "vincent")
 
 # HOURLY offices: instead of the three fixed slots, they get the full-day board
 # EVERY HOUR of the working day (schedule.HOURLY_SLOTS, 12 PM–9 PM office-local),

@@ -69,6 +69,13 @@ def load_owner(grid, owner: str, aliases: Optional[dict] = None):
     return log_owner, reps
 
 
+def window_has_data(win: str, days: List[str], reps: dict) -> bool:
+    """True when any row (office total or rep) has a rate for `win` on any of
+    the days the board shows. False = the board would be all dashes."""
+    return any((series.get(d) or {}).get(win) is not None
+               for series in reps.values() for d in days)
+
+
 def last_days(reps: dict) -> List[str]:
     return sorted({d for v in reps.values() for d in v}, reverse=True)[:DAYS_SHOWN]
 
@@ -146,9 +153,21 @@ def run(owner: str, *, sandbox: bool, dry_run: bool, post_to: str = "",
     days = last_days(reps)
     out_dir = out_dir or _run.OUT_DIR
     slug = "_".join(owner.lower().split())
+    # Never post a blank board (Megan 2026-12-10: "nothing we post should be
+    # blank"). Vincent Dodson's first day posted a 30-60 day board that was
+    # all dashes: his office is too new to have a 30-60 day rate. A window
+    # with no number on any row on any day is skipped and named, not drawn.
+    wins = [w for w in _run.WIN_KEYS if window_has_data(w, days, reps)]
+    for w in _run.WIN_KEYS:
+        if w not in wins:
+            print(f"[fiber_activation_rate:slack] {owner}: {w} days — no rate on "
+                  f"any day {days[-1]}..{days[0]}; skipped (not posted blank)",
+                  flush=True)
+    if not wins:
+        return 0
     imgs = [render_png(build_html(w, owner, days, reps),
                        out_dir / f"activation_{w}_{slug}_{days[0]}.png")
-            for w in _run.WIN_KEYS]
+            for w in wins]
     print(f"[fiber_activation_rate:slack] {owner}: days {days[-1]}..{days[0]} -> "
           f"{[str(i) for i in imgs]}", flush=True)
     if dry_run:
@@ -164,7 +183,7 @@ def run(owner: str, *, sandbox: bool, dry_run: bool, post_to: str = "",
         # today's header thread" and posted nothing.
         smp.ensure_metrics_thread()
     ok = True
-    for w, img in zip(_run.WIN_KEYS, imgs):      # one post per image, in order
+    for w, img in zip(wins, imgs):               # one post per image, in order
         comment = f"{LABEL} ({w} days) — {d.strftime('%b')} {d.day}"
         resp = smp.post_reply_with_image(img, comment=comment, wait_visible=True,
                                          react_emoji=None if post_to else EMOJI, **where)
