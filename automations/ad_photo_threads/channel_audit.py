@@ -66,6 +66,8 @@ PAUSED_OFFICES = {
 MIN_FOR_ZERO = 3                  # "nobody has a photo" only counts from 3 people
 MIN_FOR_RATIO = 4                 # "under half" only from 4 people
 MIN_THREAD_REPLIES = 3            # a thread with this many replies = 1st rounds happened
+# Lucy's own accounts: her posts don't prove people still work in a room.
+LUCY_IDS = {"U0BCG8F9B5Z", "U0BCFGCR5PV"}
 
 
 def prev_post_day(today: dt.date) -> dt.date:
@@ -124,7 +126,23 @@ def _thread_counts(cl, day: dt.date) -> Dict[str, object]:
         out["images"] += sum(len(collect._images(m)) for m in msgs)
     if not out["found"]:
         out["other"] = unrecognised_thread(cl, day)
+        out["room_msgs"] = room_messages(cl, day)
     return out
+
+
+def room_messages(cl, day: dt.date) -> int:
+    """Algemar 12/7: the office moved to a new recruiting room and the old one
+    went silent -- Lucy read 0 people and the audit only said "no 1st rounds".
+    How many messages PEOPLE posted that day in the office's room(s): not
+    Lucy, not bots, not joins/leaves. 0 on a posting day = the room moved."""
+    lo, hi = collect._day_bounds(day)
+    n = 0
+    for ch in collect.source_channels():
+        resp = cl.conversations_history(channel=ch, oldest=str(lo), latest=str(hi), limit=200)
+        n += sum(1 for m in resp.get("messages", [])
+                 if not m.get("bot_id") and not m.get("subtype")
+                 and m.get("user") not in LUCY_IDS)
+    return n
 
 
 def read_day(day: dt.date, cl, cache: dict) -> Dict[str, object]:
@@ -171,6 +189,9 @@ def judge(today: Dict[str, object], before: Optional[Dict[str, object]],
     if not th["found"] and th.get("other"):
         return RED, (f"1st rounds thread has a new name Lucy doesn't recognise: "
                      f"\"{th['other']}\" -- add it to the office's pattern")
+    if n == 0 and not th["found"] and th.get("room_msgs") == 0:
+        return RED, ("nobody wrote in the recruiting room all day -- did the office "
+                     "move to a new Slack channel? Give Lucy the new one")
     if n == 0 and th["found"] and th["replies"] >= MIN_THREAD_REPLIES:
         return RED, (f"1st rounds thread had {th['replies']} replies ({th['images']} photos) "
                      f"but Lucy read 0 candidates -- source changed?")

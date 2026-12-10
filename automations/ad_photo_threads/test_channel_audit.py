@@ -63,6 +63,24 @@ class Judge(unittest.TestCase):
         self.assertEqual(lvl, ca.RED)
         self.assertIn("FIRST ROUND THREAD 12/7", why)
 
+    def test_silent_room_is_red(self):
+        d = day()
+        d["thread"]["room_msgs"] = 0          # Algemar 12/7: room moved
+        lvl, why = ca.judge(d, None, EVENING)
+        self.assertEqual(lvl, ca.RED)
+        self.assertIn("new Slack channel", why)
+        d["thread"]["room_msgs"] = 6          # people talked, just no 1st rounds
+        self.assertEqual(ca.judge(d, None, EVENING)[0], ca.QUIET)
+
+    def test_room_messages_skips_lucy_bots_joins(self):
+        class Cl:
+            def conversations_history(self, **kw):
+                return {"messages": [{"user": "U0BCG8F9B5Z", "text": "Lucy Processed Resumes"},
+                                     {"bot_id": "B1", "text": "bot"},
+                                     {"user": "U1", "subtype": "channel_join"},
+                                     {"user": "U2", "text": "AM breakdown"}]}
+        self.assertEqual(ca.room_messages(Cl(), MON), len(collect.source_channels()))
+
     def test_missing_tab(self):
         self.assertEqual(ca.judge(day(tabs=["Tre Mitchell"]), None, EVENING)[0], ca.RED)
 
