@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 
 from automations.icd_onboarding import bg_status as BG
+from automations.icd_onboarding import board as B
 
 MONDAY = dt.date(2026, 11, 2)
 
@@ -245,3 +246,53 @@ def test_a_result_is_filed_on_the_week_the_person_is_on(monkeypatch):
             log=lambda *a: None)
     assert [w for w, _ in seen] == [last_week], seen
     assert seen[0][1] == {"Ada Lovelace": {"BG Status": "Passed"}}
+
+
+# ---------------------------------------------------------------------------
+# A SURNAME IS NOT ONE WORD (2026-12-10)
+#
+# People on a live board showed a blank background check while a finished
+# result sat in the inbox under a longer legal name. Exact first+last folding
+# cannot bridge that, and nothing was alerting on it: a result that matches
+# nobody is silently held.
+#
+# Invented names below. This repository is public, so no real person's name
+# goes in a fixture -- these only have to carry the SHAPES that broke it: a
+# compound surname, a generation suffix, and two people who share a surname.
+# ---------------------------------------------------------------------------
+
+def test_a_longer_legal_surname_still_finds_the_person():
+    """The source files the legal name; the board carries the short form."""
+    rows = [{"Name": "Rosa", "Last Name": "Marek"},
+            {"Name": "Ivo", "Last Name": "Trent"},
+            {"Name": "Nadia", "Last Name": "Okonjo"}]
+    idx = B.row_index(rows)
+    assert B.row_at(idx, rows, "Rosa Marek Delgado")["Last Name"] == "Marek"
+    assert B.row_at(idx, rows, "Ivo Trent Halvorsen")["Last Name"] == "Trent"
+    assert B.row_at(idx, rows, "Nadia Bekele-Okonjo")["Last Name"] == "Okonjo"
+
+
+def test_a_suffix_on_the_board_still_finds_the_person():
+    """The board said "Quinn Ashford Ii"; the source said "Quinn Ashford"."""
+    rows = [{"Name": "Quinn", "Last Name": "Ashford Ii"}]
+    idx = B.row_index(rows)
+    assert B.row_at(idx, rows, "Quinn Ashford") is not None
+
+
+def test_a_name_that_reaches_two_rows_is_matched_to_neither():
+    """The rule that keeps this safe.
+
+    A background check filed against the wrong person is worse than one that
+    waits for somebody to place it, so an ambiguous name is held, not guessed.
+    """
+    rows = [{"Name": "Rosa", "Last Name": "Marek"},
+            {"Name": "Rosa", "Last Name": "Delgado"}]
+    idx = B.row_index(rows)
+    assert B.row_at(idx, rows, "Rosa Marek Delgado") is None
+
+
+def test_a_different_person_sharing_a_surname_is_not_a_match():
+    rows = [{"Name": "Rosa", "Last Name": "Marek"}]
+    idx = B.row_index(rows)
+    assert B.row_at(idx, rows, "Tomas Marek") is None
+    assert B.row_at(idx, rows, "Lena Marek") is None

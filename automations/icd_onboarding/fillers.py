@@ -134,16 +134,19 @@ def plan(rows: List[Dict], source: str,
     running this every hour writes nothing on the hours nothing happened.
     """
     allowed = set(columns_for(source))
-    by_key = {}
-    for r in B.live(rows):                # marked off — not ours to tick
-        by_key[B._fold("%s%s" % (r.get("Name", ""), r.get("Last Name", "")))] = r
+    # Matched on the SET of ways a name can be written, not one exact fold:
+    # Sterling files a compound legal surname where the board has one word.
+    # `row_at` returns nothing when a name reaches two rows, so an unsure
+    # match is held rather than written. See board.name_keys.
+    mine = list(B.live(rows))             # marked off — not ours to tick
+    idx = B.row_index(mine)
 
     import datetime as _dt
     stamp = _dt.date.today().strftime("%m/%d/%Y")
 
     out: Dict[str, Dict[str, str]] = {}
     for who, answers in (verdicts or {}).items():
-        row = by_key.get(B._fold(who))
+        row = B.row_at(idx, mine, who)
         if row is None:
             continue                      # not on this week's board
         for column, verdict in (answers or {}).items():
@@ -431,13 +434,15 @@ def clears(rows: List[Dict], source: str,
     if source not in CLEARS:
         return {}
     allowed = set(columns_for(source))
-    by_key = {}
-    for r in B.live(rows):
-        by_key[B._fold("%s%s" % (r.get("Name", ""), r.get("Last Name", "")))] = r
+    # The same name matching `plan` uses, so a source that can tick somebody
+    # can also take its own tick back off them. Two different rules here
+    # would mean a cell that can be written and never cleared.
+    mine = list(B.live(rows))
+    idx = B.row_index(mine)
 
     out: Dict[str, List[str]] = {}
     for who, answers in (verdicts or {}).items():
-        row = by_key.get(B._fold(who))
+        row = B.row_at(idx, mine, who)
         if row is None:
             continue
         for column, verdict in (answers or {}).items():

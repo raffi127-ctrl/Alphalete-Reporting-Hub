@@ -103,11 +103,14 @@
      size and the steps owed as words, which is the thing the grid cannot do
      without being decoded first. Soft, warm, generous spacing -- this is the
      part meant to be pleasant to look at. */
-  .bd-focus { margin: 10px 0 14px; }
-  .bd-focus-h { font-size: 12px; font-weight: 800; letter-spacing: .05em;
-                text-transform: uppercase; color: #6b6355; margin-bottom: 7px; }
-  .bd-focus-list { display: grid; gap: 8px;
-                   grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+  /* The box floats beside the row it belongs to, rather than living in a
+     panel above the board. */
+  .bd-pop { position: absolute; z-index: 60; max-width: 340px;
+            filter: drop-shadow(0 8px 20px rgba(0,0,0,.22)); }
+  .bd-grid td.nm[data-open] { cursor: pointer; }
+  .bd-grid td.nm[data-open]:hover b,
+  .bd-grid td.nm[data-open]:focus-visible b { text-decoration: underline;
+                                              text-underline-offset: 2px; }
   .fc { background: #FFFDF8; border: 1px solid #EDE4D2; border-left: 5px solid #E8B21E;
         border-radius: 9px; padding: 9px 11px; }
   .fc-stop { border-left-color: #FF1E1E; background: #FFF7F6; }
@@ -123,9 +126,13 @@
   .fc-chips i { font-style: normal; font-size: 11px; background: #F3EFE4;
                 color: #5a5349; border-radius: 5px; padding: 2px 7px; }
   .fc-chips i.chip-bad { background: #FF1E1E; color: #000; font-weight: 700; }
-  .bd-focus-clear { background: #F2F8F3; border: 1px solid #CDE9D6;
-                    border-radius: 9px; padding: 10px 12px; font-size: 12.5px;
-                    color: #14532d; }
+  .fc-none { margin-top: 6px; font-size: 12px; color: #14532d; }
+  .fc-n.fc-ok { background: #CDE9D6; color: #14532d; }
+  .fc-x { position: absolute; top: 5px; right: 6px; border: 0; background: none;
+          font-size: 15px; line-height: 1; color: #8a8273; cursor: pointer;
+          padding: 2px 4px; }
+  .fc-x:hover { color: #23201A; }
+  .bd-pop .fc { position: relative; padding-right: 22px; }
   /* THE KEY. Plain words beside plain swatches, in the same four colours
      the cells use -- nothing to decode. */
   .bd-key { display: flex; gap: 14px; flex-wrap: wrap; align-items: center;

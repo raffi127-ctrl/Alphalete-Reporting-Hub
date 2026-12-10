@@ -479,6 +479,73 @@ def _fold(text) -> str:
     return re.sub(r"[^a-z0-9]+", "", raw.lower())
 
 
+# A SURNAME IS NOT ONE WORD AND A NAME IS NOT WRITTEN THE SAME TWICE.
+# Sterling files a legal name, the board carries what AppStream was given,
+# and the two disagree in a way exact matching cannot survive (2026-12-10):
+#
+#   board "<first> <A>"    vs  Sterling "<first> <A> <B>"   -- Passed, lost
+#   board "<first> <A>"    vs  Sterling "<first> <A>-<B>"   -- Passed, lost
+#   board "<first> <A> II" vs  Sterling "<first> <A>"       -- Passed, lost
+#
+# (Shapes, not names: this repository is public.)
+#
+# Three people showed a blank background check on a board while a Passed
+# result sat in the inbox. So a person is matched on the SET of ways their
+# name can be written: the whole surname, and each part of it on its own,
+# with Jr/Sr/II/III dropped. Two people match when those sets overlap.
+#
+# This can only ever make a match where exact matching made none, and it
+# refuses to choose: a name that reaches two different rows is no match at
+# all, because a background check filed against the wrong person is worse
+# than one that waits for somebody to place it.
+NAME_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv", "v"})
+
+
+def name_keys(first, last) -> frozenset:
+    """Every fold this person's name could reasonably be written as."""
+    f = _fold(first)
+    parts = [t for t in re.split(r"[^A-Za-z0-9]+", str(last or "")) if t]
+    kept = [t for t in parts if _fold(t) not in NAME_SUFFIXES] or parts
+    folded = [_fold(t) for t in kept if _fold(t)]
+    if not f and not folded:
+        return frozenset()
+    keys = {f + "".join(folded)}
+    if len(folded) > 1:
+        # "Pena Garcia" also answers to "Pena" and to "Garcia", because the
+        # board may hold either half.
+        for t in folded:
+            keys.add(f + t)
+    return frozenset(k for k in keys if k)
+
+
+def name_keys_of(full) -> frozenset:
+    """`name_keys` for a name that arrives as one string."""
+    parts = str(full or "").split()
+    if not parts:
+        return frozenset()
+    return name_keys(parts[0], " ".join(parts[1:]))
+
+
+def row_index(rows) -> dict:
+    """{key: [position, ...]} over rows, for `row_at`."""
+    idx: dict = {}
+    for i, r in enumerate(rows or ()):
+        for k in name_keys(r.get("Name", ""), r.get("Last Name", "")):
+            idx.setdefault(k, []).append(i)
+    return idx
+
+
+def row_at(idx: dict, rows, full_name):
+    """The ONE row this name means, or None if it means none or several."""
+    hits = set()
+    for k in name_keys_of(full_name):
+        for i in (idx or {}).get(k, ()):
+            hits.add(i)
+    if len(hits) == 1:
+        return rows[next(iter(hits))]
+    return None
+
+
 # The one tab this adds to an office's existing metrics workbook.
 TAB = "Onboarding"
 

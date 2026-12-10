@@ -813,21 +813,17 @@ def test_each_column_heading_says_which_campaign_needs_it(page):
         assert got.get(lab(s)) == "both", (s, got.get(lab(s)))
 
 
-def test_the_short_list_names_who_to_chase_and_what_they_owe(page):
-    """Megan, 2026-12-10: "it's still just not easy to look at who I need to
-    focus on ... it's just not enjoyable to look at."
+def test_clicking_a_name_says_what_that_person_is_missing(page):
+    """Megan, 2026-12-10: "Maybe if we click their name on the list a box can
+    pop up like that square of what they are missing."
 
-    Five rounds of recolouring did not fix that, because the colours were
-    not the problem: a seventeen-column tick matrix answers "what is the
-    state of everything", which is not the question this is opened to ask.
-    The short list writes the answer out -- worst first, steps named.
+    The square used to sit in a panel above the board, which answered the
+    question for everybody at once and cost the top of the screen to do it.
+    Most of the time the question is about one person, and that person is
+    already being looked at -- so the name is the handle.
     """
     behind = _person("Ada Behind", "A")
     behind["Campaign"] = "AT&T"
-    nearly = _person("Bo Nearly", "A", **{s.replace(" ", "_"): "x"
-                                          for s in B.steps_for({"Campaign": "AT&T"})
-                                          if s != "Owner Submit"})
-    nearly["Campaign"] = "AT&T"
     done = _person("Cy Done", "A", **{s.replace(" ", "_"): "x"
                                       for s in B.steps_for({"Campaign": "AT&T"})})
     done["Campaign"] = "AT&T"
@@ -837,18 +833,34 @@ def test_the_short_list_names_who_to_chase_and_what_they_owe(page):
         LucyBoard.state.week = '11/02/2026';
         LucyBoard.state.weeks = ['11/02/2026'];
         LucyBoard.state.sort = null;
-        LucyBoard.render(document.getElementById('root'));
-        return [...document.querySelectorAll('.bd-focus .fc')].map(c => ({
-            who: c.querySelector('b').textContent.trim(),
-            n: c.querySelector('.fc-n').textContent.trim(),
-            chips: [...c.querySelectorAll('.fc-chips i')].map(i => i.textContent.trim())
-        }));
-    }""", [nearly, done, behind])
+        const root = document.getElementById('root');
+        LucyBoard.render(root);
+        const out = {panel: !!document.querySelector('.bd-focus-list')};
+        const cell = [...root.querySelectorAll('td.nm[data-open]')]
+            .find(td => td.dataset.open === 'Ada Behind');
+        out.clickable = !!cell;
+        if (cell) {
+            cell.click();
+            const box = document.querySelector('.bd-pop');
+            out.opened = !!box;
+            if (box) {
+                out.who = box.querySelector('b').textContent.trim();
+                out.n = box.querySelector('.fc-n').textContent.trim();
+                out.chips = [...box.querySelectorAll('.fc-chips i')]
+                    .map(i => i.textContent.trim());
+            }
+            document.body.click();
+            out.shut = !document.querySelector('.bd-pop');
+        }
+        return out;
+    }""", [behind, done])
 
-    names = [c["who"] for c in got]
-    # Owner submitted is not on the list at all; worst comes first.
-    assert "Cy Done" not in names, names
-    assert names[0] == "Ada Behind", names
-    # The steps are named, not counted.
-    assert "Owner Submit" in got[names.index("Bo Nearly")]["chips"]
-    assert got[names.index("Bo Nearly")]["n"] == "1 left"
+    # The panel above the board is gone.
+    assert got["panel"] is False
+    assert got["clickable"] and got["opened"], got
+    assert got["who"] == "Ada Behind", got
+    # The steps are NAMED, not counted.
+    assert "Owner Submit" in got["chips"], got
+    assert got["n"].endswith("left"), got
+    # And it goes away again.
+    assert got["shut"] is True, got

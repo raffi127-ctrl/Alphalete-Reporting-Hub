@@ -354,39 +354,41 @@
   // The short list: everybody still owing something, worst first. Owner
   // Submitted rows are gone from it by definition -- they owe nothing but
   // Apex, which is ours and runs Thursday.
-  function focusPanel(live) {
-    const busy = live.filter(p => !isSubmitted(p))
-      .map(p => ({p: p, left: actionable(p)}))
-      .filter(x => x.left.length)
-      .sort((a, z) => z.left.length - a.left.length ||
-                      who(a.p).localeCompare(who(z.p)));
-    if (!busy.length) {
-      return '<div class="bd-focus bd-focus-clear">' +
-             'Nothing outstanding \u2014 everybody on this week\u2019s board ' +
-             'is owner submitted.</div>';
-    }
-    const card = x => {
-      const stop = stoppedOf(x.p);
-      return '<div class="fc' + (stop ? ' fc-stop' : '') + '">' +
-        '<div class="fc-top">' +
-          '<b>' + esc(who(x.p)) + '</b>' +
-          '<span class="fc-meta">' + esc(campaignOf(x.p)) +
-            (String(x.p['Classroom'] || '').trim()
-              ? ' \u00b7 ' + esc(String(x.p['Classroom']).trim()) : '') +
-          '</span>' +
-          '<span class="fc-n">' + x.left.length + ' left</span>' +
-        '</div>' +
-        '<div class="fc-chips">' +
-          x.left.map(st => '<i' + (BG_STEPS.indexOf(st) >= 0 && stop
-                                     ? ' class="chip-bad"' : '') + '>' +
-                           esc(label(st)) + '</i>').join('') +
-        '</div>' +
+  // WHAT THIS PERSON IS STILL MISSING, ON A CLICK (Megan, 2026-12-10:
+  // "I don't like the names on the top. Maybe if we click their name on the
+  // list a box can pop up like that square of what they are missing").
+  //
+  // The same square that sat in a panel above the board, now reached from the
+  // name itself. The panel answered "who needs chasing" for everybody at once
+  // and cost the top of the screen to do it; most of the time the question is
+  // about one person, and that person is already being looked at.
+  function missingBox(p) {
+    const left = actionable(p);
+    const stop = stoppedOf(p);
+    const sub = isSubmitted(p);
+    const meta = esc(campaignOf(p)) +
+      (String(p['Classroom'] || '').trim()
+        ? ' \u00b7 ' + esc(String(p['Classroom']).trim()) : '');
+    let body;
+    if (!left.length) {
+      body = '<div class="fc-none">' +
+        (sub ? 'Owner submitted \u2014 nothing outstanding.'
+             : 'Nothing outstanding.') + '</div>';
+    } else {
+      body = '<div class="fc-chips">' +
+        left.map(st => '<i' + (BG_STEPS.indexOf(st) >= 0 && stop
+                                 ? ' class="chip-bad"' : '') + '>' +
+                       esc(label(st)) + '</i>').join('') +
       '</div>';
-    };
-    return '<div class="bd-focus">' +
-      '<div class="bd-focus-h">Needs chasing \u00b7 ' + busy.length +
-      ' of ' + live.length + '</div>' +
-      '<div class="bd-focus-list">' + busy.map(card).join('') + '</div>' +
+    }
+    return '<div class="fc' + (stop ? ' fc-stop' : '') + '">' +
+      '<div class="fc-top">' +
+        '<b>' + esc(who(p)) + '</b>' +
+        '<span class="fc-meta">' + meta + '</span>' +
+        (left.length ? '<span class="fc-n">' + left.length + ' left</span>'
+                     : '<span class="fc-n fc-ok">done</span>') +
+      '</div>' + body +
+      '<button class="fc-x" type="button" aria-label="Close">\u00d7</button>' +
     '</div>';
   }
 
@@ -476,7 +478,7 @@
       // So the answer is written out: the people furthest behind, named,
       // with the steps they owe spelled out beside them. The grid stays
       // underneath, unchanged, for when the detail is wanted.
-      focusPanel(live) +
+
       '</div>' +
       // THE SEND BAR. Hidden until somebody is picked, so the board does not
       // carry a dead button, and it says the COUNT because the thing being
@@ -586,7 +588,8 @@
               : '') +
             '</td>' +
             '<td class="no">' + (no == null ? '' : no) + '</td>' +
-            '<td class="nm" title="' + esc(name) + '">' + esc(name) +
+            '<td class="nm" title="What is ' + esc(name) + ' still missing?"' +
+            ' data-open="' + esc(name) + '" tabindex="0">' + esc(name) +
             // Scheduled, and not in yet. Only once their start day has
             // actually arrived -- before that there is nothing to report,
             // and "not in yet" on somebody due Thursday reads as a problem.
@@ -839,6 +842,48 @@
 
   function wire(root) {
     const el = id => root.querySelector('#' + id);
+
+    // Clicking a name opens that person's missing-steps box beside the row,
+    // and anything else shuts it. One box at a time, on purpose: it answers
+    // "what does THIS person still owe", which is a question about one row.
+    // document, NOT root: the box is appended to the body so it can float
+    // over the grid, which means it is not inside root to be found there.
+    const shutBox = () => {
+      const open = document.querySelector('.bd-pop');
+      if (open) open.remove();
+    };
+    root.querySelectorAll('td.nm[data-open]').forEach(td => {
+      const show = ev => {
+        ev.stopPropagation();
+        const was = document.querySelector('.bd-pop');
+        shutBox();
+        if (was && was.dataset.for === td.dataset.open) return;  // click = toggle
+        const p = (state.people || []).find(x => who(x) === td.dataset.open);
+        if (!p) return;
+        const box = document.createElement('div');
+        box.className = 'bd-pop';
+        box.dataset.for = td.dataset.open;
+        box.innerHTML = missingBox(p);
+        document.body.appendChild(box);
+        const r = td.getBoundingClientRect();
+        // Below the name, nudged left if it would run off the right edge.
+        const w = box.offsetWidth || 300;
+        box.style.top = (window.scrollY + r.bottom + 6) + 'px';
+        box.style.left = (window.scrollX +
+          Math.max(8, Math.min(r.left, window.innerWidth - w - 12))) + 'px';
+        const x = box.querySelector('.fc-x');
+        if (x) x.onclick = e => { e.stopPropagation(); shutBox(); };
+      };
+      td.onclick = show;
+      td.onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(e); }
+        if (e.key === 'Escape') shutBox();
+      };
+    });
+    document.addEventListener('click', shutBox);
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') shutBox();
+    });
     if (el('bd-week')) el('bd-week').onchange = async e => {
       await load(state.office, e.target.value);
       render(root);

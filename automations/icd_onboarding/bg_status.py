@@ -175,8 +175,7 @@ def route(events_in: Iterable, boards: Dict[str, List[Dict]],
     where: Dict[str, List[str]] = {}
     for office, rows in (boards or {}).items():
         for r in rows:
-            key = B._fold("%s%s" % (r.get("Name", ""), r.get("Last Name", "")))
-            if key:
+            for key in B.name_keys(r.get("Name", ""), r.get("Last Name", "")):
                 where.setdefault(key, []).append(office)
 
     out: Dict[str, Dict[str, str]] = {}
@@ -193,7 +192,8 @@ def route(events_in: Iterable, boards: Dict[str, List[Dict]],
         if sender_office:
             offices = [sender_office]
         else:
-            offices = where.get(B._fold(name.replace(" ", "")), [])
+            offices = sorted({o for k in B.name_keys_of(name)
+                              for o in where.get(k, [])})
         if len(offices) == 1:
             # The inbox carries every mail in the window, so somebody has a
             # Sent AND a Passed. The furthest-along one is the status.
@@ -280,9 +280,10 @@ def run(week_start: Optional[dt.date] = None, *, offices: Sequence[str] = (),
                 continue
             mine = B.for_week(S.rows_of(ws.get_all_values()), week)
             for r in mine:
-                who = B._fold("%s%s" % (r.get("Name", ""),
-                                        r.get("Last Name", "")))
-                if who:
+                # Every spelling this person answers to, so a Sterling
+                # result filed under a longer legal name still finds them.
+                for who in B.name_keys(r.get("Name", ""),
+                                       r.get("Last Name", "")):
                     where.setdefault((office, who), []).append(week)
             rows += mine
         if not rows:
@@ -309,7 +310,8 @@ def run(week_start: Optional[dt.date] = None, *, offices: Sequence[str] = (),
         # One apply per WEEK, because each week is its own tab.
         by_week: Dict[dt.date, Dict[str, str]] = {}
         for name, status in people.items():
-            mine = where.get((office, B._fold(name.replace(" ", ""))), [])
+            mine = sorted({w for k in B.name_keys_of(name)
+                           for w in where.get((office, k), [])})
             if not mine:
                 log("    held — %s is not on any week's rows" % name)
                 continue
