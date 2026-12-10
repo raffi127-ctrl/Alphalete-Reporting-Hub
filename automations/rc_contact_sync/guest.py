@@ -110,6 +110,7 @@ def guest_customers(since: dt.date, until: dt.date,
     blanks. The 6:10 daily pull writes the cache this reads; a missing
     cache pulls fresh (browser, ~2 min)."""
     from automations.nds_metrics import run as NM
+    from automations.icd_alerts.rep_names import one_day_seller
     from automations.nds_metrics import wireless_pull as WP
     from automations.total_knocks import guests as gst
 
@@ -130,13 +131,16 @@ def guest_customers(since: dt.date, until: dt.date,
         d = _parse_us_date(o.get("order_date", ""))
         if d is None or not (since <= d <= until):
             continue
-        if not _is_crew(o.get("rep", "")):
+        # Someone else on this login that day (rep_names.SOLD_UNDER): the rep
+        # in the customer's thread is the one who sold it (Carlos 2026-12-10).
+        rep = one_day_seller("carlos-b2batt", d, o.get("rep", ""))
+        if not _is_crew(rep):
             continue
         out.append({
             "order_id": _norm(o.get("dsi", "")),
             "day": d.isoformat(),
             "order_date": _norm(o.get("order_date", "")),
-            "rep": _norm(o.get("rep", "")),
+            "rep": _norm(rep),
             "business": "",
             "customer_name": _norm(o.get("customer", "")),
             "phone": _norm(o.get("phone", "")),

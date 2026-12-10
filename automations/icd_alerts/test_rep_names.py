@@ -183,3 +183,49 @@ class OneLinePerPerson(unittest.TestCase):
         self.assertEqual(len(jacob), 1, text)
         self.assertIn("4", jacob[0])
         self.assertNotIn("Esmeralda", text)
+
+
+class OneDayLogin(unittest.TestCase):
+    """Carlos 2026-12-10: Isadora is on Sandy's logins, today only."""
+    O = "carlos-b2batt"
+
+    def test_that_day_only(self):
+        show = RN.day_resolver(None, self.O, "2026-12-10")
+        self.assertEqual(show("SANDY SAMANIEGO"), "Isadora Bazan Puga")
+        self.assertEqual(RN.sold_under_for(self.O, "2026-12-11", "SANDY SAMANIEGO"), "")
+        self.assertEqual(RN.sold_under_for(self.O, "2026-12-09", "SANDY SAMANIEGO"), "")
+        # another Sandy is nobody's swap
+        self.assertEqual(show("SANDY EXAMPLE"), "SANDY EXAMPLE")
+
+    def test_customer_thread_rep(self):
+        self.assertEqual(RN.one_day_seller(self.O, "2026-12-10", "Sandy Samaniego"),
+                         "Isadora Bazan Puga")
+        self.assertEqual(RN.one_day_seller(self.O, "2026-12-11", "Sandy Samaniego"),
+                         "Sandy Samaniego")
+        # a standing swap does not change who is in a customer's thread
+        self.assertEqual(RN.one_day_seller(self.O, "2026-12-10", "Esmeralda Gonzalez"),
+                         "Esmeralda Gonzalez")
+
+    def test_credit_checks_sum_under_the_real_seller(self):
+        got = RN.as_real_sellers({"SANDY SAMANIEGO": 2, "ISADORA BAZAN PUGA": 1, "A B": 3},
+                                 self.O, "2026-12-10")
+        self.assertEqual(got, {"ISADORA BAZAN PUGA": 3, "A B": 3})
+        self.assertEqual(RN.as_real_sellers({"SANDY SAMANIEGO": 2}, self.O, "2026-12-10"),
+                         {"Isadora Bazan Puga": 2})
+        self.assertEqual(RN.as_real_sellers({"SANDY SAMANIEGO": 2}, self.O, "2026-12-11"),
+                         {"SANDY SAMANIEGO": 2})
+
+    def test_board_row_and_payroll(self):
+        import datetime as dt
+        from automations.vantura_nds_sara.run import board_key
+        from automations.vantura_payroll import run as VP
+        rows = {"isadora bazan puga": 10, "jacob ortega": 9}
+        self.assertEqual(board_key("SANDY SAMANIEGO", rows, dt.date(2026, 12, 10)),
+                         "isadora bazan puga")
+        self.assertIsNone(board_key("SANDY SAMANIEGO", rows, dt.date(2026, 12, 11)))
+        log = [["Order Date", "Rep", "Customer"],
+               ["12/10/2026", "Sandy Samaniego", "Test One"],
+               ["12/11/2026", "Sandy Samaniego", "Test Two"]]
+        frm, to, a, b, _ = [x for x in VP.SOLD_UNDER_PAYROLL if x[0] == "Sandy Samaniego"][0]
+        self.assertEqual(to, "Isadora Bazan Puga")
+        self.assertEqual([c for c, _d in VP.sold_under_customers(log, frm, a, b)], ["Test One"])

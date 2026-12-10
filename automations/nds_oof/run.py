@@ -863,6 +863,10 @@ def _callout(over: List[Dict], today: dt.date, now: dt.datetime, *, send: bool) 
         for _rownum, row in P._rows_for(today, tab):
             if (row[P.COL_OFFICE] or "").strip().lower() == C.RELAY_OFFICE_KEY:
                 records = P._loads(row[P.COL_RECORDS]) or {}
+        # A login someone else is using today (rep_names.SOLD_UNDER): their
+        # credit checks are the real seller's, or that rep gets called out.
+        from automations.icd_alerts import rep_names as RN
+        records = RN.as_real_sellers(records, C.RELAY_OFFICE_KEY, today)
     except Exception as e:  # noqa: BLE001
         _log("call-out: relay records unavailable (%s) -- gaps only" % type(e).__name__)
     prev = (st.get("records") or {}) if st.get("day") == today.isoformat() else dict(records)

@@ -543,6 +543,9 @@ SOLD_UNDER_PAYROLL = [
     ("Esmeralda Gonzalez", "Jacob Isaiah Ortega",
      dt.date(2026, 11, 16), None,   # None = no end (Carlos 11/25: "jacob is using esmeraldas login")
      "Jacob sells under Esmeralda's SaraPlus login since 11/16 (Carlos 11/19, standing 11/25)"),
+    ("Sandy Samaniego", "Isadora Bazan Puga",
+     dt.date(2026, 12, 10), dt.date(2026, 12, 10),
+     "Isadora sold under Sandy's SaraPlus login on 12/10 only (Carlos 12/10)"),
 ]
 ORDER_LOG_TAB = "NDS Order Log"
 _TRANSFERS_NOTE: list = []          # this run's applied transfers, for the kickoff DM

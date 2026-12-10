@@ -73,6 +73,7 @@ try:
 except Exception:  # noqa: BLE001
     pass
 
+from automations.icd_alerts.rep_names import one_day_seller
 from automations.shared.name_case import titlecase_name
 from automations.rc_contact_sync import config as C
 from automations.rc_contact_sync import ringcentral as RC
@@ -206,7 +207,9 @@ def pick_targets(header: Sequence[str], rows: Sequence[Sequence[str]],
         t = targets.setdefault(ok, {
             "order_key": ok,
             "customer": _cell(row, cols, "Customer"),
-            "rep": _cell(row, cols, "Rep"),
+            # the tab keeps the login's name; the thread gets who sold it
+            "rep": (one_day_seller("carlos-b2batt", od, _cell(row, cols, "Rep"))
+                    if od else _cell(row, cols, "Rep")),
             "wireless_order": _cell(row, cols, "Wireless Order #"),
             "dsi": _cell(row, cols, "DSI #"),
             "order_date": _cell(row, cols, "Order Date"),

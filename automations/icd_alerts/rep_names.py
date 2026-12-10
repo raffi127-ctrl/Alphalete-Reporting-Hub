@@ -119,6 +119,10 @@ SOLD_UNDER = {
     # the whole week of WE 11.22, Mon 11/16 .. Sun 11/22.
     **{("carlos-b2batt", "2026-11-%02d" % d): {"ESMERALDA": "Jacob Ortega"}
        for d in range(16, 23)},
+    # Carlos 2026-12-10: "Today, any sales or credit checks or whatever done
+    # under Sandy Samaniego, just replace it with Isadora. Isadora is using
+    # Sandy's logins today."
+    ("carlos-b2batt", "2026-12-10"): {"SANDY SAMANIEGO": "Isadora Bazan Puga"},
 }
 # STANDING swaps, from a start day with no end (same display-only rule).
 # Carlos 2026-11-25: "remember esmeralda is jacob so list as jacob" / "jacob
@@ -152,6 +156,39 @@ def sold_under_for(office: str, day, name: str) -> str:
         if need and need <= words:
             return real
     return ""
+
+
+def one_day_seller(office: str, day, name: str) -> str:
+    """Who was really using this login on this ONE day (SOLD_UNDER only, not
+    the standing swaps): the real seller, else `name` unchanged. Used by the
+    customer group texts, so the rep added to the thread is the person the
+    customer met."""
+    iso = day.isoformat() if hasattr(day, "isoformat") else str(day)
+    words = set(str(name or "").upper().split())
+    key = str(office or "").strip().lower()
+    for pat, real in (SOLD_UNDER.get((key, iso)) or {}).items():
+        need = set(str(pat).upper().split())
+        if need and need <= words:
+            return real
+    return name
+
+
+def as_real_sellers(counts: Dict[str, int], office: str, day) -> Dict[str, int]:
+    """{SaraPlus name: count} with every swapped login's count under the real
+    seller. A seller who also rang under their own login keeps one entry (the
+    two are summed), so "has this person's count moved?" still works."""
+    out: Dict[str, int] = {}
+    own = {_first_last(n): n for n in (counts or {})}
+    for name, n in (counts or {}).items():
+        real = sold_under_for(office, day, name)
+        who = own.get(_first_last(real), real) if real else name
+        out[who] = out.get(who, 0) + int(n or 0)
+    return out
+
+
+def _first_last(name: str) -> str:
+    parts = str(name or "").upper().split()
+    return " ".join([parts[0], parts[-1]]) if parts else ""
 
 
 def day_resolver(show: Optional[Callable[[str], str]], office: str,
