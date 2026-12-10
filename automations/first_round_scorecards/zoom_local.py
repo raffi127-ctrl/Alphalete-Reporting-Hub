@@ -22,10 +22,7 @@ result to Eve's DM. Nothing goes to a channel, nothing is saved.
 from __future__ import annotations
 
 import argparse
-import os
 import re
-import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -109,8 +106,18 @@ def parts(folder: str) -> List[Tuple[int, str, str]]:
 
 
 AUDIO_EXTS = (".m4a", ".mp3", ".wav", ".aac", ".mp4", ".mov")
-WHISPER_MODEL = Path.home() / ".whisper-models" / "ggml-small.en.bin"
+# faster-whisper: pip-only (decodes m4a itself, no ffmpeg / brew), runs on the
+# Macs and on Windows. 12/10 Lucy 1 had the old whisper model file but no
+# whisper-cli, so the brew route isn't something every Lucy has.
+WHISPER_SIZE = "small.en"
 _WHISPER_LOCK = threading.Lock()      # one whisper at a time: it uses every core
+_MODEL = None
+
+
+def _stamp(sec: float) -> str:
+    h, rem = divmod(int(sec), 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}.{int((sec % 1) * 1000):03d}"
 
 
 def _natural(name: str):
@@ -126,30 +133,47 @@ def _bytes(file_id: str) -> bytes:
     return drive_auth.service().files().get_media(fileId=file_id).execute()
 
 
-def _tool(name: str) -> str:
-    for p in (shutil.which(name), f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}"):
-        if p and os.path.isfile(p):
-            return p
-    raise RuntimeError(f"{name} is not installed on this machine")
+def _decode(path: Path):
+    """Audio file -> 16 kHz mono float32 array, decoded here instead of inside
+    faster-whisper: its decoder passes an argument older PyAV versions don't
+    know (Eve's Windows venv, 12/10: "open() got an unexpected keyword argument
+    'metadata_errors'"). This works on old and new PyAV alike."""
+    import av
+    import numpy as np
+    rs = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=16000)
+    chunks = []
+
+    def add(out):
+        for f in (out if isinstance(out, list) else [out] if out is not None else []):
+            chunks.append(f.to_ndarray().reshape(-1))
+
+    with av.open(str(path)) as c:
+        for frame in c.decode(audio=0):
+            add(rs.resample(frame))
+    try:
+        add(rs.resample(None))          # flush (newer PyAV)
+    except Exception:
+        pass
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32) / 32768.0
 
 
 def transcribe(file_id: str, name: str) -> str:
-    """Audio file on Drive -> WEBVTT text, with the local whisper (free)."""
-    if not WHISPER_MODEL.exists():
-        raise RuntimeError(f"whisper model missing ({WHISPER_MODEL})")
-    whisper, ffmpeg = _tool("whisper-cli"), _tool("ffmpeg")
+    """Audio file on Drive -> WEBVTT text, with a local whisper (free, no API)."""
+    global _MODEL
+    from automations.shared import pkg
+    fw = pkg.ensure("faster_whisper", "faster-whisper")
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / ("in" + Path(name).suffix.lower())
         src.write_bytes(_bytes(file_id))
-        wav = Path(tmp) / "in.wav"
-        subprocess.run([ffmpeg, "-y", "-i", str(src), "-ar", "16000", "-ac", "1",
-                        "-c:a", "pcm_s16le", str(wav)], check=True, capture_output=True,
-                       timeout=600)
         with _WHISPER_LOCK:
-            subprocess.run([whisper, "-m", str(WHISPER_MODEL), "-f", str(wav), "-ovtt",
-                            "-of", str(Path(tmp) / "out"), "-l", "en"], check=True,
-                           capture_output=True, timeout=1800)
-        return (Path(tmp) / "out.vtt").read_text(encoding="utf-8", errors="replace")
+            if _MODEL is None:
+                _MODEL = fw.WhisperModel(WHISPER_SIZE, device="cpu", compute_type="int8")
+            segments, _ = _MODEL.transcribe(_decode(src), language="en", vad_filter=True)
+            cues = [f"{_stamp(s.start)} --> {_stamp(s.end)}\n{s.text.strip()}"
+                    for s in segments if s.text.strip()]
+    return "WEBVTT\n\n" + "\n\n".join(cues) + "\n"
 
 
 def grade_part(file_id: str, owner: str, name: str = "") -> Dict:
