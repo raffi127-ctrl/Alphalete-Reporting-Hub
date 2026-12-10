@@ -97,6 +97,16 @@ PASS_TIMEOUT_S = 13 * 60
 # has to fit in what is left.
 PASS_TIMEOUT_MARGIN_S = 5 * 60
 
+# HOW LONG NEW STARTS -> APEX KEEPS HANDING ITSELF BACK while something else is
+# on this office's AppStream (the board lock). Raf's box, 2026-12-10 14:17: the
+# job ran beside the scheduled board pass, each one quit the board's Chrome so
+# it would "have it to itself", and both died -- nobody added. So the job takes
+# its turn instead: handed back 'deferred', the relay queues it again and the
+# next ask (3 minutes) tries again. The push holds the lock about 25 minutes
+# in every 30 and the board pass runs half-hourly, so a turn comes round well
+# inside this; past it the job is answered, never left bouncing all night.
+APEX_WAIT_MAX_S = 90 * 60
+
 # WHICH LINES OF A FAILED PASS'S OWN LOG COME BACK WITH IT.
 #
 # A STEP ERROR WITHOUT THE PASS'S LOG is how this board cost four releases of
@@ -806,6 +816,53 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # Relaunching Chrome did not help; it was never Chrome.
             week_start = dt.date.fromisoformat(
                 str(payload.get("week_start"))).isoformat()
+            # AND IT TAKES ITS TURN ON THIS OFFICE'S APPSTREAM, like everything
+            # else that signs in to it here -- the scheduled board pass, the
+            # no-shows walk, the on-demand pass, the resume push. Measured on
+            # Raf's box 2026-12-10 14:17 (release .5): this job started while
+            # the scheduled board pass was mid-calendar, each quit the board's
+            # Chrome "so this pass has it to itself", and the two killed each
+            # other -- the pass logged "the page was CLOSED, the browser
+            # context was CLOSED" and this job "TargetClosedError". Nobody was
+            # added. Busy is not an error and not a reason to press again:
+            # the job goes back 'deferred', the relay queues it again, and the
+            # next ask tries again (APEX_WAIT_MAX_S says for how long).
+            jid = str(job.get("job_id") or "")
+            try:
+                from automations.icd_onboarding import eco_job as EJ
+            except Exception:       # noqa: BLE001 -- an older copy: no lock
+                EJ = None
+            if EJ is not None and EJ.board_lock_held():
+                try:
+                    who = EJ.lock_owner() or "another job"
+                except Exception:   # noqa: BLE001
+                    who = "another job"
+                st = _load()
+                waits = st.setdefault("apex_waiting", {})
+                now_s = time.time()
+                for k in [k for k, v in waits.items()
+                          if now_s - float(v or 0) > 86400]:
+                    waits.pop(k, None)      # a day old: never coming back
+                first = float(waits.get(jid) or now_s)
+                if now_s - first < APEX_WAIT_MAX_S:
+                    waits[jid] = first
+                    _save(st)
+                    log("office jobs: new starts -> Apex waits its turn -- %s "
+                        "is on this office's AppStream; handed back, the "
+                        "next ask tries again" % who)
+                    return _stamp({"status": "deferred", "busy": who}, live)
+                waits.pop(jid, None)
+                _save(st)
+                return _stamp({"status": "error", "busy": True, "mode": mode,
+                               "error": "new starts -> Apex waited %d minutes "
+                                        "for this office's AppStream and %s "
+                                        "still had it. Nothing was opened; "
+                                        "press again."
+                                        % (APEX_WAIT_MAX_S // 60, who)}, live)
+            st = _load()
+            if jid in (st.get("apex_waiting") or {}):
+                st["apex_waiting"].pop(jid, None)
+                _save(st)
             import subprocess as _sp
             import sys as _sys
             import tempfile as _tf
@@ -819,16 +876,24 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             if payload.get("preview"):
                 args.append("--preview")
             root = pathlib.Path(__file__).resolve().parents[2]
-            done = None
+            ran = None
+            # HELD FOR THE WHOLE RUN and given back in the `finally`, so the
+            # board pass and the push wait for this one instead of quitting
+            # its browser halfway through a save.
+            if EJ is not None:
+                EJ.take_board_lock(owner="new starts -> Apex")
             try:
                 # A TIMEOUT IS AN ANSWER, not an escape (see the pass below:
                 # raised, it left the job unanswered and the icon waiting).
-                done = _sp.run([_sys.executable, "-u", "-m",
+                ran = _sp.run([_sys.executable, "-u", "-m",
                                 "automations.apex_new_starts.eco_run"] + args,
                                cwd=str(root), capture_output=True, text=True,
                                timeout=PASS_TIMEOUT_S)
             except _sp.TimeoutExpired:
                 pass
+            finally:
+                if EJ is not None:
+                    EJ.drop_board_lock()
             try:
                 res = json.loads(rep.read_text(encoding="utf-8"))
             except Exception:       # noqa: BLE001 -- none written
@@ -840,7 +905,7 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                 except OSError:
                     pass
             if not isinstance(res, dict):
-                if done is None:
+                if ran is None:
                     err = ("it was still going after %d minutes, so it was "
                            "stopped. Some people may already be in Apex -- "
                            "check Apex before pressing again."
@@ -848,15 +913,15 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                 else:
                     from automations.shared import log_excerpt as LE
                     tail = LE.error_tail(
-                        (done.stdout or "").splitlines()
-                        + (done.stderr or "").splitlines())
+                        (ran.stdout or "").splitlines()
+                        + (ran.stderr or "").splitlines())
                     err = ("it ended without an answer (exit %s): %s"
-                           % (done.returncode,
+                           % (ran.returncode,
                               " | ".join(tail[-4:])[:380] or "no output"))
                 res = {"status": "error", "mode": mode,
                        "error": "new starts -> Apex: " + err}
-            if done is not None and res.get("status") == "error":
-                lines = browser_lines(done.stdout or "")
+            if ran is not None and res.get("status") == "error":
+                lines = browser_lines(ran.stdout or "")
                 if lines:
                     res.setdefault("browser_log", lines)
         elif kind == "onboarding_switch":

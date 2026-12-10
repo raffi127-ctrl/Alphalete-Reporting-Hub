@@ -489,13 +489,25 @@ def test_an_office_that_is_off_refuses_the_job_rather_than_running_it():
 
 # ------------------------- the agent runs the job in a process of its own
 
-def _spawn(monkeypatch, report=None, timeout=False, stdout=""):
+def _spawn(monkeypatch, report=None, timeout=False, stdout="", busy=None):
     """Stand in for the eco_run subprocess: record its command line and
-    write `report` where --report says, the way the real one does."""
+    write `report` where --report says, the way the real one does. The board
+    lock and the agent's state file are stood in for too -- `busy` names who
+    holds the lock -- so nothing here reads or writes this Mac's real ones."""
     import subprocess
+    from automations.icd_alerts import office_jobs as OJ
+    from automations.icd_onboarding import eco_job as EJ
     from automations.icd_onboarding import office_steps as OS
     monkeypatch.setattr(OS, "uses_blueink", lambda key: True)
-    seen = {}
+    seen = {"lock": [], "state": {}}
+    monkeypatch.setattr(EJ, "board_lock_held", lambda *a, **k: bool(busy))
+    monkeypatch.setattr(EJ, "lock_owner", lambda: busy or "")
+    monkeypatch.setattr(EJ, "take_board_lock",
+                        lambda owner="": seen["lock"].append(("take", owner)))
+    monkeypatch.setattr(EJ, "drop_board_lock",
+                        lambda: seen["lock"].append(("drop",)))
+    monkeypatch.setattr(OJ, "_load", lambda: json.loads(json.dumps(seen["state"])))
+    monkeypatch.setattr(OJ, "_save", lambda st: seen.__setitem__("state", st))
 
     class Done:
         returncode = 0 if report is not None else 1
@@ -504,6 +516,7 @@ def _spawn(monkeypatch, report=None, timeout=False, stdout=""):
     def run(cmd, **kw):
         seen["cmd"] = list(cmd)
         seen["kw"] = kw
+        seen["lock_while_running"] = list(seen["lock"])
         if timeout:
             raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
         if report is not None:
@@ -518,9 +531,10 @@ def _spawn(monkeypatch, report=None, timeout=False, stdout=""):
     return seen
 
 
-def _job(mode="live", **payload):
+def _job(mode="live", job_id="j1", **payload):
     payload.setdefault("week_start", "2026-12-07")
-    return {"kind": "apex_week", "mode": mode, "payload": payload}
+    return {"job_id": job_id, "kind": "apex_week", "mode": mode,
+            "payload": payload}
 
 
 def test_the_agent_runs_the_apex_job_in_a_process_of_its_own(monkeypatch):
@@ -570,6 +584,73 @@ def test_a_run_that_dies_before_its_report_says_why(monkeypatch):
     assert res["status"] == "error"
     assert "without an answer" in res["error"]
     assert "AppStream said no" in res["error"]
+
+
+def test_the_job_holds_the_board_lock_while_it_runs_and_gives_it_back(
+        monkeypatch):
+    """So the scheduled board pass and the push wait for it, instead of
+    quitting its browser halfway through (Raf's box, 2026-12-10 14:17)."""
+    from automations.icd_alerts import office_jobs as OJ
+    seen = _spawn(monkeypatch, report={"status": "filled", "added": []})
+    OJ.work(_job("live"), "raf", log=lambda *a: None)
+    assert seen["lock_while_running"] == [("take", "new starts -> Apex")]
+    assert seen["lock"][-1] == ("drop",)
+
+
+def test_the_lock_is_given_back_even_when_the_run_times_out(monkeypatch):
+    from automations.icd_alerts import office_jobs as OJ
+    seen = _spawn(monkeypatch, timeout=True)
+    OJ.work(_job("live"), "raf", log=lambda *a: None)
+    assert seen["lock"][-1] == ("drop",)
+
+
+def test_a_busy_appstream_hands_the_job_back_rather_than_fighting_for_it(
+        monkeypatch):
+    """Two things on the board's Chrome at once quit each other's browser.
+    Busy is not an error: 'deferred' and the relay queues it again."""
+    from automations.icd_alerts import office_jobs as OJ
+    seen = _spawn(monkeypatch, report={"status": "filled"},
+                  busy="the scheduled board pass (8 min in)")
+    res = OJ.work(_job("live"), "raf", log=lambda *a: None)
+    assert res["status"] == "deferred"
+    assert "cmd" not in seen, "nothing may start while the board is busy"
+    assert seen["lock"] == [], "and the lock is not taken from its owner"
+    assert "j1" in seen["state"]["apex_waiting"]
+
+
+def test_a_job_handed_back_for_too_long_is_answered_not_bounced_all_night(
+        monkeypatch):
+    import time
+    from automations.icd_alerts import office_jobs as OJ
+    seen = _spawn(monkeypatch, busy="the resume push, walking Indeed")
+    seen["state"] = {"apex_waiting": {
+        "j1": time.time() - OJ.APEX_WAIT_MAX_S - 60}}
+    res = OJ.work(_job("live"), "raf", log=lambda *a: None)
+    assert res["status"] == "error"
+    assert "resume push" in res["error"] and "Nothing was opened" in res["error"]
+    assert "j1" not in seen["state"]["apex_waiting"]
+    assert "cmd" not in seen
+
+
+def test_its_turn_comes_round_and_it_runs(monkeypatch):
+    """Handed back once, then free on the next ask: it runs, and forgets that
+    it was waiting."""
+    import time
+    from automations.icd_alerts import office_jobs as OJ
+    seen = _spawn(monkeypatch, report={"status": "filled", "added": ["Ada"]})
+    seen["state"] = {"apex_waiting": {"j1": time.time() - 600}}
+    res = OJ.work(_job("live"), "raf", log=lambda *a: None)
+    assert res["status"] == "filled"
+    assert "j1" not in seen["state"].get("apex_waiting", {})
+
+
+def test_a_preview_also_waits_its_turn(monkeypatch):
+    """A preview reads the same calendar in the same Chrome."""
+    from automations.icd_alerts import office_jobs as OJ
+    seen = _spawn(monkeypatch, report={"status": "preview"},
+                  busy="the scheduled board pass")
+    res = OJ.work(_job("dry", preview=True), "raf", log=lambda *a: None)
+    assert res["status"] == "deferred" and "cmd" not in seen
 
 
 def test_the_command_line_refuses_live_for_an_office_not_switched_to_live(
