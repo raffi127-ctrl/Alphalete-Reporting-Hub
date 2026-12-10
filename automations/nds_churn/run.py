@@ -15,6 +15,7 @@ Order Log' tab (no activations tab here -- see sheet.py).
   python -m automations.nds_churn.run --probe             # export header, mapping, counts; no write
   python -m automations.nds_churn.run --dry-run           # compute + reconcile + print
   python -m automations.nds_churn.run --cross-check       # ours vs Tableau's two churn pages; no write
+  python -m automations.nds_churn.run --disconnects       # each disconnected line, SaraPlus vs Tableau; no write
   python -m automations.nds_churn.run                     # live
   python -m automations.nds_churn.run --dm U046G04P5LG    # live + DM the picture
 
@@ -290,6 +291,10 @@ def main(argv=None) -> int:
                     help="READ-ONLY: our 0-30 day churn vs Tableau's two churn pages "
                          "(Churn & Activation Rate (Rep), Churn Rates) and which day "
                          "each page is on (cross_check.py); nothing written or posted")
+    ap.add_argument("--disconnects", action="store_true",
+                    help="READ-ONLY: every disconnected line, SaraPlus next to Tableau, with "
+                         "the day SaraPlus first showed it and the 0-30 day fall-off "
+                         "(sara_lines.py); cached files only, nothing written or posted")
     ap.add_argument("--dm", default=None, metavar="U...",
                     help="after writing, DM the tab's picture to this user "
                          "(with --captain: a comma-separated list)")
@@ -340,6 +345,10 @@ def main(argv=None) -> int:
     header, ix, lines = C.load_owner_lines(path, log=log)
     if a.rep:
         return rep_lines(lines, today, a.rep, log=log)
+    if a.disconnects:
+        from automations.nds_churn import sara_lines as SL
+        from automations.nds_metrics import line_revenue as LR
+        return SL.run(lines, today, LR.cached_feeds(), log=log)
     if a.cross_check:
         from automations.nds_churn import cross_check as X
         return X.run(lines, today, OUT_DIR, owner=VIEW_OWNER, log=log)
