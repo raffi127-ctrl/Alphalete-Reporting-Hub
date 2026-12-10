@@ -1320,10 +1320,19 @@ def quiet_offices(day: Optional[dt.date] = None, minutes: int = STALE_MINUTES,
     office -- they cannot act on it and it is not their job to.
     """
     seen, ever, data_seen, trouble = life_signs(day, book=book)
+    from automations.icd_alerts import config as C
     out = []
     for office in O.active():
         if office.key not in ever:
             continue                      # never installed; nothing to miss
+        # A PAUSED KEY SENDS NOTHING ON PURPOSE, so it is never quiet -- and
+        # never stuck. Its machine's whole-run faults land on it anyway (the
+        # hard stop names no office, and the relay files that against the
+        # FIRST enrollment): Carlos's Box key, paused since 10/22, took his
+        # AT&T B2B run's 20-minute stop at 19:47 on 2026-12-09 and he was told
+        # Lucy was stuck while the same Mac relayed sales at 20:17.
+        if office.key in C.PAUSED_KEYS:
+            continue
         raw = seen.get(office.key)
         # ON, AND GETTING NOWHERE. The computer is filing "my run hung"
         # faults, and its last real hand-over is older than those faults (or
@@ -4626,6 +4635,9 @@ STUCK_NUDGE = (
     "Your computer is on, so there is nothing for you to fix. Megan or Eve is "
     "looking into it and will message you here when it's working again.")
 STUCK_REPEAT = "Still stuck — %s. Megan or Eve is on it."
+FALSE_ALARM = (":white_check_mark: *False alarm, sorry about that!* Your "
+               "computer and your alerts are working fine — nothing stopped. "
+               "Nothing for you to do.")
 STUCK_BACK = (":white_check_mark: *Good to go!* Lucy is sending your numbers "
               "again — back at %s%s.")
 
@@ -4755,6 +4767,13 @@ def warn_quiet(day: Optional[dt.date] = None, *, send: bool = False,
         _seen, _ever, data_seen, _trouble = life_signs(day)
         for key in recovered:
             raw = data_seen.get(key)
+            false_alarm = False
+            if not raw:
+                # A PAUSED KEY never sends numbers, so a "stuck" on it was a
+                # mistake, not an outage -- say so (Eve 2026-12-09: "better to
+                # tell him it was a false alarm and everything works").
+                raw = _sibling_data(key, data_seen)
+                false_alarm = bool(raw)
             if not raw:
                 continue
             went = _parse_received(sent[key].get("last") or "")
@@ -4764,7 +4783,9 @@ def warn_quiet(day: Optional[dt.date] = None, *, send: bool = False,
             # "GOOD TO GO" (Megan 2026-10-20: "Right now they don't know if
             # they got it corrected or not"). The owner fixed something on
             # the strength of the nudge; this is the answer that it worked.
-            if sent[key].get("stuck"):
+            if false_alarm:
+                text = FALSE_ALARM
+            elif sent[key].get("stuck"):
                 text = STUCK_BACK % (
                     _clock(raw),
                     " (stopped for %s)" % _span(came - went)
@@ -4894,6 +4915,36 @@ def warn_quiet(day: Optional[dt.date] = None, *, send: bool = False,
 
     _save_warned(data, day, sent)
     return fresh
+
+
+def _sibling_data(key: str, data_seen: Dict) -> Optional[str]:
+    """Newest real hand-over from the SAME OWNER's other office, for a key
+    that never sends any of its own (a paused one).
+
+    Without this an owner told "stuck" on a paused key -- before paused keys
+    stopped being watched -- never hears "good to go": that key will never
+    relay a number, however well the machine is running.
+    """
+    from automations.icd_alerts import config as C
+    if key not in C.PAUSED_KEYS:
+        return None
+    me = O.get(key)
+    if not me:
+        return None
+    mine = (getattr(me, "slack_user_id", "") or "", (me.owner or "").lower())
+    best, best_at = None, None
+    for o in O.active():
+        if o.key == key or o.key in C.PAUSED_KEYS:
+            continue
+        theirs = (getattr(o, "slack_user_id", "") or "", (o.owner or "").lower())
+        if not ((mine[0] and mine[0] == theirs[0])
+                or (mine[1] and mine[1] == theirs[1])):
+            continue
+        raw = data_seen.get(o.key)
+        at = _parse_received(raw or "")
+        if at and (best_at is None or at > best_at):
+            best, best_at = raw, at
+    return best
 
 
 def _risk_note(why) -> str:

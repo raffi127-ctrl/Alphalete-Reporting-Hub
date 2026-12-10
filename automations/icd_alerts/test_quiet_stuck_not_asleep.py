@@ -23,6 +23,7 @@ import types
 import unittest
 from unittest import mock
 
+from automations.icd_alerts import config as P_C
 from automations.icd_alerts import post as P
 
 DAY = dt.date(2026, 12, 3)
@@ -226,6 +227,50 @@ class WhatTheOfficeIsTold(unittest.TestCase):
         said, _, _ = self._run([], warned=self._open(last=None),
                                data_seen={"pat": "12/3/2026 15:40:00"})
         self.assertIn("Good to go", said[0][1])
+
+
+class APausedKeyIsNeverStuck(unittest.TestCase):
+    """2026-12-09: Carlos's paused Box key took his AT&T B2B run's 20-minute
+    hard stop (the stop names no office, so it is filed against the first
+    enrollment) and he was told Lucy was stuck while the same Mac relayed
+    AT&T sales half an hour later."""
+
+    def _paused(self):
+        return mock.patch.object(P_C, "PAUSED_KEYS", frozenset({"pat"}))
+
+    def test_a_hard_stop_on_a_paused_key_is_nobody(self):
+        book = _book(relay=[_relay("pat-att", "12/3/2026 15:55:00")],
+                     knocks=[["pat", "2026-12-02", "[]", "[]", "0",
+                              "12/2/2026 10:00:00"]],
+                     faults=[_fault("pat", "run-timeout", "12/3/2026 15:40:00")])
+        with self._paused():
+            self.assertEqual(WhoIsStuck._quiet(None, book, keys=("pat", "pat-att")), [])
+
+    def test_the_owner_already_told_hears_it_was_a_false_alarm(self):
+        sib = types.SimpleNamespace(key="pat-att", label="Pat AT&T",
+                                    owner="Pat Example", slack_user_id="UFAKEPAT")
+        warned = {DAY.isoformat(): {"pat": {
+            "at": "2026-12-03T15:41:00", "dm": True, "stuck": True, "last": None}}}
+        with self._paused(), \
+                mock.patch.object(P.O, "active", return_value=[_office("pat"), sib]):
+            said, saved, _ = WhatTheOfficeIsTold._run(
+                WhatTheOfficeIsTold("run"), [], warned=warned,
+                data_seen={"pat-att": "12/3/2026 15:55:00"})
+        self.assertEqual(said, [("pat", P.FALSE_ALARM)])
+        self.assertIn("False alarm", P.FALSE_ALARM)
+        self.assertIn("back", saved["pat"])
+
+    def test_another_owners_numbers_never_close_it(self):
+        other = types.SimpleNamespace(key="sam", label="Sam", owner="Sam Other",
+                                      slack_user_id="UFAKESAM")
+        warned = {DAY.isoformat(): {"pat": {
+            "at": "2026-12-03T15:41:00", "dm": True, "stuck": True, "last": None}}}
+        with self._paused(), \
+                mock.patch.object(P.O, "active", return_value=[_office("pat"), other]):
+            said, _, _ = WhatTheOfficeIsTold._run(
+                WhatTheOfficeIsTold("run"), [], warned=warned,
+                data_seen={"sam": "12/3/2026 15:55:00"})
+        self.assertEqual(said, [])
 
 
 if __name__ == "__main__":
