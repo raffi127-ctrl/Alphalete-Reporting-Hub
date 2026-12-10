@@ -287,6 +287,11 @@ NO_AD_ANSWERS = {
     # the Call List has her applying 12/3 to the Bartlett ad.
     "2026-12-04|amaya lewis": "Handshake / Business Management Associate",
     "2026-12-04|kelly martie": "AT&T Retail Sales Associate, Bartlett, TN",
+    # Jacob, Camila 12/10: Pierre Macon was a personal recruit (no resume
+    # under his name) -> no ad. "Nick" (oil field quality control) is Nick
+    # Nikroo, on the Cordova ad.
+    "2026-12-02|pierre macon": "Other (no ad)",
+    "2026-12-07|nick": "Entry-Level Sales Associate, Cordova, TN",
 }
 # Eve 11/5: a person said this row is someone already on an ad thread under
 # another name: it only comes off the no-ad list, never posted twice.
