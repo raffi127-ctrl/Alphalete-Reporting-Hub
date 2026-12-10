@@ -66,15 +66,16 @@ def write_diag(lines, log=print, tab: str = DIAG_TAB) -> None:
         log(f"[nds_churn] diag tab write failed: {type(e).__name__}: {e}")
 
 
-def pull(today: dt.date, log=print) -> Path:
-    """The day's NDS ORDERLOG export AS SCI SENT IT. Since 12/9 the cached
+def pull(today: dt.date, log=print, refresh: bool = False) -> Path:
+    """The day's NDS ORDERLOG export AS SCI SENT IT (`refresh` = pull it again
+    over this morning's copy first, nds_metrics.run.refresh). Since 12/9 the cached
     export is filled from SaraPlus (AT&T's posting froze after 12/4,
     nds_metrics.sara_fill), but Smart Circle's CHURNRATES view -- the tier
     this report predicts and reconciles against -- still counts AT&T's
     posting, so churn reads the untouched copy."""
+    from automations.nds_metrics import run as NM
     from automations.nds_metrics import sara_fill
-    from automations.nds_metrics.run import pull as _pull
-    p = _pull(today, log=log)
+    p = NM.refresh(today, log=log) if refresh else NM.pull(today, log=log)
     raw = sara_fill.raw_path(p)
     return raw if raw.exists() else p
 
@@ -283,6 +284,10 @@ def main(argv=None) -> int:
                     help="write even when the CHURNRATES view disagrees")
     ap.add_argument("--from-file", default=None, metavar="CSV",
                     help="use this export instead of pulling Tableau")
+    ap.add_argument("--refresh", action="store_true",
+                    help="pull today's order log again over this morning's copy first "
+                         "(SCI corrected it during the day); every later reader of the "
+                         "day's file gets the new one")
     ap.add_argument("--rep", default=None, metavar="NAME",
                     help="list one rep's 0-30 lines (date, product, status, kind; "
                          "no customer data) to the probe tab, then stop -- for a "
@@ -341,7 +346,7 @@ def main(argv=None) -> int:
 
     if a.view_probe:
         return view_probe(today, log=log)
-    path = Path(a.from_file) if a.from_file else pull(today, log)
+    path = Path(a.from_file) if a.from_file else pull(today, log, refresh=a.refresh)
     header, ix, lines = C.load_owner_lines(path, log=log)
     if a.rep:
         return rep_lines(lines, today, a.rep, log=log)

@@ -34,6 +34,7 @@ thread ("today" finds today's thread in #alphalete-gp-sales; Carlos
     lucy rerun nds_metrics_probe --owner-weeks "..." --dm U046G04P5LG
     lucy rerun nds_metrics_probe --owner-weeks "..." --summary-only --thread-ts today
     ... [--thread-owners "Carlos Hidalgo;Khalil Mansour;..."]   only these on the thread's copy
+    ... [--refresh]   pull both order logs again first (SCI corrected them during the day)
 Python 3.9-safe (Lucy runtime).
 """
 from __future__ import annotations
@@ -213,14 +214,15 @@ def _label(query: str, hit: str) -> str:
 
 
 def read_offices(queries: Sequence[str], today: dt.date, log=print,
-                 nds_path: Optional[Path] = None, d2d_path: Optional[Path] = None
-                 ) -> Tuple[List[Office], List[str]]:
-    """-> (offices in the asked order, queries found on neither export)."""
+                 nds_path: Optional[Path] = None, d2d_path: Optional[Path] = None,
+                 refresh: bool = False) -> Tuple[List[Office], List[str]]:
+    """-> (offices in the asked order, queries found on neither export).
+    `refresh` = pull both logs again over this morning's copies first."""
     from automations.office_metrics import nds_orderlog as NO
     since = today - dt.timedelta(days=LOOKBACK_DAYS)
     if nds_path is None:
-        from automations.nds_metrics.run import pull
-        nds_path = pull(today, log=log)
+        from automations.nds_metrics import run as NM
+        nds_path = NM.refresh(today, log=log) if refresh else NM.pull(today, log=log)
     ncols, ndata, n_owner = load_export(NO._read_csv(nds_path), log=log)
     n_pulled = dt.datetime.fromtimestamp(Path(nds_path).stat().st_mtime)
     log("[owner-weeks] NDS-SN export %s: %d line(s), %d owner(s)"
@@ -253,8 +255,8 @@ def read_offices(queries: Sequence[str], today: dt.date, log=print,
             % ", ".join(fallback))
         from automations.commission_sheet.sources import read_crosstab
         if d2d_path is None:
-            from automations.fiber_metrics.run import pull as d2d_pull
-            d2d_path = d2d_pull(today, log=log)
+            from automations.fiber_metrics import run as FM
+            d2d_path = FM.refresh(today, log=log) if refresh else FM.pull(today, log=log)
         dcols, ddata, d_owner = load_export(read_crosstab(Path(d2d_path)), log=log)
         d_pulled = dt.datetime.fromtimestamp(Path(d2d_path).stat().st_mtime)
         log("[owner-weeks] D2D export %s: %d line(s); header: %s"
@@ -496,7 +498,7 @@ THREAD_TITLE = "Owners — Activation Rate by Week Ending"
 def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         today: Optional[dt.date] = None, summary_only: bool = False,
         thread_ts: Optional[str] = None, force: bool = False,
-        thread_owners: Optional[Sequence[str]] = None) -> int:
+        thread_owners: Optional[Sequence[str]] = None, refresh: bool = False) -> int:
     """`summary_only` = build + send just the owners summary (Carlos
     2026-11-23, on the summary: "I like this one. Add me to it").
     `thread_ts` (a ts or "today") = the summary also goes in the NDS
@@ -505,7 +507,7 @@ def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
     everyone (Carlos 2026-12-03 added Atef to the report he is sent, the
     thread's table was not part of that ask)."""
     today = today or dt.date.today()
-    offices, missing = read_offices(queries, today, log=log)
+    offices, missing = read_offices(queries, today, log=log, refresh=refresh)
     if not offices:
         log("[owner-weeks] nobody found -- nothing built")
         return 1
@@ -588,4 +590,5 @@ def entry(args: Sequence[str]) -> int:
     return run(queries, dm=dm, log=lambda m: print(m, flush=True),
                summary_only="--summary-only" in args,
                thread_ts=_arg(args, "--thread-ts"), force="--force" in args,
-               thread_owners=names_after(args, "--thread-owners") or None)
+               thread_owners=names_after(args, "--thread-owners") or None,
+               refresh="--refresh" in args)

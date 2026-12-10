@@ -124,6 +124,14 @@ class CaptainReportTest(unittest.TestCase):
         self.assertEqual([g["customer"] for g in t90], ["OLD 2"])   # not OLD 5
         self.assertEqual(t90[0]["days_left"], 121 - 105)
 
+    def test_each_activation_day_leaves_on_its_own_day(self):
+        dead = next(l for l in self.lines if l["customer"] == "CUST 2")
+        units = [dict(dead, spe="X1", posted=TODAY - dt.timedelta(days=20)),
+                 dict(dead, spe="X2", posted=TODAY - dt.timedelta(days=12)),
+                 dict(dead, spe="X3", posted=TODAY - dt.timedelta(days=12))]
+        got = [(g["lines"], g["days_left"]) for g in CR._groups(units, TODAY, 31, "0-30")]
+        self.assertEqual(got, [(1, 11), (2, 19)])
+
     def test_html_renders(self):
         h = CR.render_html(CR.OWNERS["zaid"], self.rep, TODAY, "✓ test")
         self.assertIn("Zaid Arabyat", h)

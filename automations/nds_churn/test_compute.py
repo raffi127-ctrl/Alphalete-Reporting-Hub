@@ -104,6 +104,24 @@ class Compute(unittest.TestCase):
         self.assertEqual(len(b["rows"][0]), 14)
         self.assertEqual((air["act"], air["disc"], air["rows"]), (1, 0, []))
 
+    def test_each_activation_day_has_its_own_fall_off(self):
+        # 2026-12-10: one line of an account activated 10/26, two more on 10/31.
+        # They were one row falling off 11/25; the later two leave on 11/30.
+        byod = next(l for l in self.lines if l["customer"] == "HENRY W" and l["byod"])
+        acct = dict(byod, customer="SPLIT S", ban="BAN11", status_date_d=dt.date(2026, 11, 6))
+        first = dict(acct, spe="SPE21", tn="2121", posted=dt.date(2026, 10, 26))
+        later = [dict(acct, spe=s, tn=t, posted=dt.date(2026, 10, 31)) for s, t in (("SPE22", "2222"), ("SPE23", "2323"))]
+        lines = list(self.lines) + [later[0], first, later[1]]
+        got = [(g["customer"], g["lines"], g["falloff"], g["days_left"]) for g in C.rolloff_groups(lines, TODAY)]
+        self.assertEqual(got, [("HENRY W", 1, dt.date(2026, 11, 24), 15),
+                               ("SPLIT S", 1, dt.date(2026, 11, 25), 16),
+                               ("SPLIT S", 2, dt.date(2026, 11, 30), 21)])
+        box = C.product_box(lines, TODAY)
+        b = C.class_tables(lines, TODAY, box)[1]
+        self.assertEqual(sum(r[C.T_LINES] for r in b["rows"]), box["byod"]["disc"])    # still every line, once
+        self.assertEqual([r[C.T_OWN_PCT] for r in b["rows"]], [0.75, 0.5, 0.0])         # 3, 2, 0 of 4 still on
+        self.assertEqual([r[8] for r in b["rows"]], ["10/25/2026", "10/26/2026", "10/31/2026"])
+
     def test_class_tables_follow_box(self):
         # Carlos 2026-11-15: one table per box row -- every box-row
         # disconnect (not just ports) under its own table, soonest fall-off

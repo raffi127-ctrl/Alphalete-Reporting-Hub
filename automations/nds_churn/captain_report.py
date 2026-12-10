@@ -333,21 +333,19 @@ def pending(lines: List[dict], today: dt.date) -> int:
 def _groups(units: List[dict], today: dt.date, leave_days: int,
             bucket: Optional[str] = None) -> List[dict]:
     """Disconnected lines of a bucket grouped per account (BAN, else
-    customer), soonest to leave the bucket first. leave_days = the bucket's
-    upper bound + 1 (a 0-30 line falls off the report at day 31; a 90 Day
-    line leaves that bucket at day 121)."""
+    customer) and ACTIVATION DAY (compute.rolloff_groups' rule: lines that
+    went active on different days leave on different days), soonest to leave
+    the bucket first. leave_days = the bucket's upper bound + 1 (a 0-30 line
+    falls off the report at day 31; a 90 Day line leaves that bucket at day
+    121)."""
     groups: Dict[tuple, List[dict]] = collections.defaultdict(list)
     for u in units:
         if _is_dead(u, bucket):
-            groups[(u["customer"], u["ban"])].append(u)
-
-    def _posted(grp):
-        return min(u["posted"] for u in grp)
+            groups[(u["customer"], u["ban"], u["posted"])].append(u)
 
     out = []
-    for (customer, ban), grp in sorted(groups.items(),
-                                       key=lambda kv: (_posted(kv[1]), kv[0][0])):
-        posted = _posted(grp)
+    for (customer, ban, posted), grp in sorted(groups.items(),
+                                               key=lambda kv: (kv[0][2], kv[0][0])):
         leaves = posted + dt.timedelta(days=leave_days)
         out.append({
             "customer": customer, "ban": ban, "posted": posted,

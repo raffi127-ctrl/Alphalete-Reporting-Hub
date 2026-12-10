@@ -86,6 +86,31 @@ def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS) -> Path:
     return out
 
 
+def refresh(today: dt.date, log=print) -> Path:
+    """Today's D2D export pulled AGAIN and put in place of this morning's (see
+    nds_metrics.run.refresh), past the crosstab cache that would hand the
+    morning's copy back. The new file is down before the old one goes."""
+    import os
+    from automations.shared.tableau_patchright import download_crosstab_patchright
+    from automations.uploaded import order_log as _ol
+    day = OUT_DIR / f"d2d_orderlog_{today.isoformat()}.csv"
+    new = OUT_DIR / f"d2d_orderlog_refresh_{today.isoformat()}_{dt.datetime.now():%H%M}.csv"
+    new.parent.mkdir(parents=True, exist_ok=True)
+    url = _ol.ALLREPS_VIEW_URL_TMPL.format(
+        start=(today - dt.timedelta(days=LOOKBACK_DAYS)).isoformat(), end=today.isoformat())
+    cache = os.environ.pop("METRICS_XTAB_CACHE", None)
+    try:
+        download_crosstab_patchright(url, _ol.CROSSTAB_SHEET, new)
+    finally:
+        if cache is not None:
+            os.environ["METRICS_XTAB_CACHE"] = cache
+    if not new.exists() or new.stat().st_size <= 1000:
+        raise RuntimeError(f"{new.name}: the fresh D2D pull came back empty -- this morning's copy kept")
+    new.replace(day)
+    log(f"[fiber] {day.name} replaced by a fresh pull ({day.stat().st_size:,} bytes)")
+    return day
+
+
 class Cols:
     """Tolerant column lookup — the crosstab reshapes; names, not indices."""
 

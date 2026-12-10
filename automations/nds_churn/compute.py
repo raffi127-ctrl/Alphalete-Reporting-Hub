@@ -16,7 +16,7 @@ can make the same report"):
   * the rolloff tables (class_tables, 2026-11-15: "let's make into tables
     one for wireless no BYODs, BYODs, & airs") = one table per box row --
     Non-BYOD / BYODs / Air -- one row per account (+ BAN
-    when the export carries one), soonest to fall off first; the row shows
+    when the export carries one) and activation day, soonest to fall off first; the row shows
     the line type and footprint ("port · OOF") where LUCY CHURN showed
     CRU/IRU ("there's not going to be CRU or IRU"). The NDS ORDERLOG export
     has NO disconnect-reason or non-pay column (the B2B one did), so a
@@ -385,16 +385,23 @@ _ABBR = {"Wireless": "W", "Internet": "INT", "Air": "AIR"}
 def rolloff_groups(lines: List[dict], today: dt.date) -> List[dict]:
     """Every box-row disconnect in the 0-30 window (box_class, not ports
     only -- the list follows the box, Carlos 2026-11-10), one group per box
-    row + account (BAN, else customer), soonest fall-off first ACROSS the
-    rows, then customer. Each group: cls, customer, ban, posted, falloff,
-    days_left, lines, rep, order_date, disc_date, kind ("port · OOF"),
-    acct_lines ("4 (3W · 1AIR)"), device ("BYOD" or the phone), product."""
+    row + account (BAN, else customer) + ACTIVATION DAY, soonest fall-off
+    first ACROSS the rows, then customer. Each group: cls, customer, ban,
+    posted, falloff, days_left, lines, rep, order_date, disc_date, kind
+    ("port · OOF"), acct_lines ("4 (3W · 1AIR)"), device ("BYOD" or the
+    phone), product.
+
+    The activation day is part of the key since 2026-12-10. Until then an
+    account was one row dated by its FIRST line to activate, so lines that
+    went active days later were shown falling off with it: 9 of 22 lines that
+    day (an account with one line activated 11/16 and four 11/21 had all five
+    leaving 12/16), and the churn-after-rolloff columns dropped too early."""
     groups: Dict[tuple, List[dict]] = collections.defaultdict(list)
     for u in churn_units(lines, today, ports_only=False):
         cls = box_class(u)
         if cls is None or u["status"].lower() not in DISCONNECTED:
             continue
-        groups[(cls, u["customer"], u["ban"])].append(u)
+        groups[(cls, u["customer"], u["ban"], u["posted"])].append(u)
 
     acct: Dict[tuple, Dict[str, set]] = collections.defaultdict(
         lambda: collections.defaultdict(set))
@@ -416,13 +423,8 @@ def rolloff_groups(lines: List[dict], today: dt.date) -> List[dict]:
             return "BYOD"
         return g["device"] or g["package"]
 
-    def _posted(grp) -> dt.date:
-        return min(u["posted"] for u in grp)
-
-    ordered = sorted(groups.items(), key=lambda kv: (_posted(kv[1]), kv[0][1]))
     out = []
-    for (cls, customer, ban), grp in ordered:
-        posted = _posted(grp)
+    for (cls, customer, ban, posted), grp in sorted(groups.items(), key=lambda kv: (kv[0][3], kv[0][1])):
         falloff = posted + dt.timedelta(days=WINDOW_DAYS)
         out.append({
             "cls": cls, "customer": customer, "ban": ban,

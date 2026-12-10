@@ -175,6 +175,24 @@ def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS,
     raise RuntimeError(f"NDS ORDERLOG export failed after 3 tries: {last}")
 
 
+def refresh(today: dt.date, log=print) -> Path:
+    """Today's export pulled AGAIN and put in place of this morning's, the raw
+    copy with it -- for a day SCI corrects the order log after the morning
+    pull (12/10/2026: AT&T's activation dates, missing since 12/3, came back
+    between the 11:03 and the 15:26 pull). The new file is down and checked
+    (pull's own test) before the old one goes. -> the day's file."""
+    from automations.nds_metrics import sara_fill
+    day = OUT_DIR / f"nds_orderlog_{today.isoformat()}.csv"
+    new = pull(today, log=log,
+               out=OUT_DIR / f"nds_orderlog_refresh_{today.isoformat()}_{dt.datetime.now():%H%M}.csv")
+    raw = sara_fill.raw_path(day)
+    if raw.exists():
+        raw.unlink()
+    new.replace(day)
+    log(f"[nds] {day.name} replaced by a fresh pull ({day.stat().st_size:,} bytes)")
+    return _sara_filled(day, today, log)
+
+
 def _sara_filled(out: Path, today: dt.date, log=print) -> Path:
     """AT&T's posting froze after 12/4/2026: fill the day's export from
     SaraPlus once, for every reader (sara_fill). A fill problem never costs

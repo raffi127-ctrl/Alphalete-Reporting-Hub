@@ -198,7 +198,8 @@ LIST_HEADERS = ("Days Left", "Fall-Off Date", "Lines",
 LIST_COL_PX = (170, 124, 103, 195, 210, 170, 230, 140, 140, 140, 140, 120, 150, 110)
 ROLLOFF_SUBTITLE = ("Days left = (Posted+30) − Today. One table per box row — Non-BYOD "
                     "/ BYODs / Air — each disconnect listed under its own "
-                    "table, soonest to fall off first. All Orders % / <table> % After "
+                    "table, soonest to fall off first; a customer whose lines activated on "
+                    "different days gets one row per day. All Orders % / <table> % After "
                     "Rolloff = that box row's lines still on the 0–30 report once this "
                     "group has aged off ÷ its activations.")
 TABLES_FIRST_ROW = 15                 # table 1's band row; the rep list header shares it
