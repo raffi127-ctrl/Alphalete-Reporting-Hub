@@ -170,12 +170,16 @@
                           border-radius: 4px; }
   .bd-grid td.camp select { width: 100%; padding: 3px 4px; font-size: 11.5px;
                             border-radius: 4px; }
-  /* NOT PART OF THIS CAMPAIGN. Flat grey, no glyph, no hover colour: it
-     is not a step waiting to be done, it is a step that does not exist for
-     this person, and it must not read as either a tick or a blank. */
-  .bd-grid td.na { background: #eceff1; }
-  .bd-grid tbody tr:hover td.na { background: #e4e8ea; }
-  .bd-grid tr.b-sub td.na { background: #e4e9e5; }
+  /* NOT PART OF THIS CAMPAIGN. Solid black (Megan, 2026-12-10: "make the
+     box black if they don't need it - the gray is confusing"). Grey was too
+     near the greys this grid already uses for borders and empty space, so it
+     still read as a cell someone might have to fill. Black reads as "this
+     box does not exist for this person" at a glance. It does not lift on
+     hover and does not follow the Owner-Submitted row tint -- a step that
+     is not asked for cannot change state, so nothing about it should move. */
+  .bd-grid td.na,
+  .bd-grid tbody tr:hover td.na,
+  .bd-grid tr.b-sub td.na { background: #15181b; }
   .bd-grid td.on, .bd-grid td.val { text-align: center; }
   .bd-grid tbody td { text-align: center; color: #c3ccd6; }
   .bd-grid td.on { background: #E6F4EA; color: #1e6b34; font-weight: 700;

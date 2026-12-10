@@ -695,3 +695,27 @@ def test_a_step_this_campaign_never_asks_for_is_greyed_not_blank(page):
     assert by["Ann"]["na"] != by["Sam"]["na"], "both campaigns greyed the same"
     # A greyed cell carries no glyph: it is not a tick and not a blank.
     assert by["Ann"]["all"] and by["Sam"]["all"]
+
+
+def test_every_bg_status_the_sheet_writes_has_a_colour(page):
+    """Megan, 2026-12-10: "if they fail BG then it should be red."
+
+    bg_check_sync owns the words that land in the BG column. When it gained
+    "Score FAIL" (ee9ae53b) the extension's map still only knew 'failed', so
+    a failed check rendered as bg-unknown -- pale grey-blue, the colour for
+    "not a status we recognise" -- and read like a note rather than a stop.
+    This walks bg_check_sync's own list so the next new status fails here
+    instead of on Megan's screen.
+    """
+    from automations.bg_check_sync import parse
+    known = page.evaluate(
+        "statuses => statuses.map(s => {"
+        "  const g = LucyBoard.BG[s.toLowerCase()];"
+        "  return [s, g ? g.cls : null];"
+        "})", list(parse.RANK))
+    missing = [s for s, cls in known if not cls]
+    assert not missing, "no colour for: %s" % missing
+    by = dict(known)
+    assert by["Score FAIL"] == "bg-fail", by
+    assert by["Failed"] == "bg-fail", by
+    assert by["Passed"] == "bg-pass", by

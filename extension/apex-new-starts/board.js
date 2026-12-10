@@ -141,6 +141,17 @@
                         means: 'Came back clean. Onboarding carries on.'},
     'failed':          {code: 'F',  cls: 'bg-fail', name: 'Failed', stop: true,
                         means: 'Came back failed. They do not continue.'},
+    // SCORE FAIL IS A FAIL AND SHOWS RED (Megan, 2026-12-10: "if they fail
+    // BG then it should be red"). bg_check_sync made it its own status in
+    // ee9ae53b ("score fail is its own status, not review"), and the sheet
+    // has written the words "Score FAIL" ever since -- but this map only
+    // knew 'failed', so every one of them fell through to bg-unknown and
+    // showed as pale grey-blue text. A fail that does not look like a fail
+    // is the one colour on this column that matters.
+    'score fail':      {code: 'SF', cls: 'bg-fail', name: 'Score FAIL', stop: true,
+                        means: 'The check came back below the score Charter '
+                             + 'accepts. Treated as a fail \u2014 they do not '
+                             + 'continue.'},
     'unperformable':   {code: 'NA', cls: 'bg-na',   name: 'Unperformable', stop: true,
                         means: 'The check could not be run at all.'},
   };
