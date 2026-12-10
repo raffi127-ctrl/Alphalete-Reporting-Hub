@@ -515,6 +515,11 @@ def _entry(argv=None):
         # offices, DM'd only with --dm (owner_weeks.py)
         from automations.nds_metrics import owner_weeks
         return owner_weeks.entry(args)
+    if "--orderlog-lines" in args or "--orderlog-days" in args:
+        # Carlos 2026-12-10: "go through the order log again ... see if you find
+        # a correlation with the payout and the activation" (orderlog_lines.py)
+        from automations.nds_metrics import orderlog_lines
+        return orderlog_lines.entry(args)
     if "--tracker-copy-dry" in args:
         # 2026-11-27: find + download today's highlighted NDS Tracker and say
         # what the NDS thread copy would do. Posts nothing (tracker_copy.py).
