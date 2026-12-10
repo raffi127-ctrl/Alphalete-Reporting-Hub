@@ -60,8 +60,10 @@ class ListsTest(unittest.TestCase):
         self.assertEqual(omar["add_to"], ["Salik Mallick", "Hammad Haque"])
         self.assertEqual(omar["amount"], 228.0)
 
-    def test_dover_stays_off(self):
-        self.assertNotIn("Jacob Dover", self.names)
+    def test_dover_goes_on_salik_and_hammad(self):
+        # Eve 2026-12-10: no longer kept off (was Megan 2026-07-23).
+        dover = next(p for p in self.plan if p["name"] == "Jacob Dover")
+        self.assertEqual(dover["add_to"], ["Salik Mallick", "Hammad Haque"])
 
     def test_already_listed_zero_split_and_adoption_stay_off(self):
         for n in ("Haytham Nagi", "Quiet Owner", "Cody Cannon", "Karrington Moody"):

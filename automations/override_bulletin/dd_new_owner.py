@@ -40,10 +40,11 @@ from automations.override_bulletin import dd_data as D
 from automations.override_bulletin import fill as F
 from automations.override_bulletin import rcs_ncs_data as R
 
-# On the tree under Hammad, but left off Salik's and Hammad's lists on purpose:
-# excluding him is what makes both land on the published figures (Megan
-# 2026-07-23, DD_SOURCES.md).
-NEVER_LISTED = ("Jacob Dover",)
+# Names kept off every leader's list on purpose. Empty since Eve 2026-12-10:
+# Jacob Dover (left off Salik's and Hammad's lists since Megan 2026-07-23, when
+# the tree had him under Tevin Sterling) now counts — Salik asked why his org
+# wire left him out, and Tevin has been inactive since July. DD_SOURCES.md.
+NEVER_LISTED = ()
 
 # In the Program Summary downline every week (already there in the July 2026
 # export) but never on the bulletin: Raf's captainship owners, not his org.

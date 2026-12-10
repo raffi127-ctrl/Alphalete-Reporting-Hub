@@ -685,6 +685,14 @@ being the source: Carlos's −$13,154.50 was Cody counted at x0.5 instead of in
 full, and Colten's shortfall was the bulletin-only people who have no DD row.
 The list-driven reader above replaces it entirely. **Don't rebuild it.**
 
+**UPDATE 2026-12-10 (Eve): Jacob Dover now COUNTS** in Salik's and Hammad's
+lists. Salik asked why his WE 12.6 org wire ($91,399) left him out. Tevin
+Sterling, who Jacob sat under, has been at $0 since July, and the `Org Tree` now
+has Jacob directly under Hammad. Added via `dd_new_owner.sync_lists` with
+`NEVER_LISTED` emptied (backup `output/override_bulletin/tree_backup_dover_2026-12-10.json`):
+Salik and Hammad both go to $116,266 for WE 12.6. Raf's line doesn't move, because
+Jacob was already in the headline. What follows is the July rule, kept for history:
+
 **Jacob Dover is SPECIAL** (Megan 2026-07-23). Tree puts him under Hammad via
 Tevin Sterling, but the sent bulletin excludes him — excluding him is what makes
 Salik AND Hammad land exactly. Treat him like the adoptions: **excluded from the
