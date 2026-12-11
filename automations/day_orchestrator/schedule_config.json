@@ -6445,6 +6445,37 @@
    "verify": null,
    "close_on": "exit_zero"
   },
+  "joe_sales_board_week_roll": {
+   "on_scheduler": true,
+   "machine": "Lucy 1",
+   "order": 6.2,
+   "_note": "MONDAYS 4am: Joseph Logan's Sales Board (Logan Legacy Group, 1QQIXPu0..., Fiber template) gets this week's 'Sales Board WE <m.d>' tab, same week_roll as Cy's (cy_sales_board_week_roll). Eve 2026-12-11: Joe's board fills on its own + his sale transfers automated (Maud OK'd). owner_live_board / owner_sale_transfers only write once this tab exists.",
+   "display_name": "Joe Logan Sales Board new week tab",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.alphalete_sales_board.week_roll"
+   ],
+   "base_args": [
+    "--sheet",
+    "1QQIXPu0ywOe1o0quKZpti7rtVYTCzM4NUs5K9ZtMnVw",
+    "--apply"
+   ],
+   "cadence": {
+    "weekdays": [
+     0
+    ]
+   },
+   "priority": "P2",
+   "freshness_target": null,
+   "depends_on": [],
+   "after": [
+    "alphalete_sales_board_week_roll"
+   ],
+   "timeout_minutes": 15,
+   "verify": null,
+   "close_on": "exit_zero"
+  },
   "ov_sales_board_ov_pull": {
    "on_scheduler": true,
    "order": 89,
