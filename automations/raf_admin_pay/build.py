@@ -105,7 +105,10 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
             g, a, d = num(r.get("GrossPay")), num(r.get("NetPayAddition")), num(r.get("NetPayDeduction"))
             data.append({"we": we, "acct": acct, "name": name, "salary": num(r.get("Salary")),
                          "bonus": num(r.get("CommissionBonus")), "gross": g, "add": a, "ded": d,
-                         "net": g + a - d})
+                         "net": g + a - d,
+                         # Apex's own notes on the line — e.g. how much of Raf's net pay addition was
+                         # owner's draw (the Friday Hidalgo fill reads it, Maud 2026-12-11)
+                         "note": " ".join(str(r.get("Comments") or "").split())})
     if adjust:
         data = adjust(data)
     order = ACCT_ORDER + sorted({d["acct"] for d in data} - set(ACCT_ORDER))
@@ -142,20 +145,20 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
     ws = wb.active
     ws.title = "Admin Pay by Week"
     cols = ["Week Ending", "Apex Account", "Admin", "Salary", "Bonus", "Gross Pay",
-            "Net Pay Addition", "Net Pay Deduction", "Total Paid"]
+            "Net Pay Addition", "Net Pay Deduction", "Total Paid", "Apex Notes"]
     head(ws, 1, cols)
-    for j, w in enumerate([13, 28, 24, 12, 12, 13, 15, 15, 13], 1):
+    for j, w in enumerate([13, 28, 24, 12, 12, 13, 15, 15, 13, 50], 1):
         ws.column_dimensions[get_column_letter(j)].width = w
     for i, d in enumerate(rows, 2):
         vals = [d["we"], d["acct"], d["name"], d["salary"], d["bonus"] or None, d["gross"],
-                d["add"] or None, d["ded"] or None, f"=F{i}+G{i}-H{i}"]
+                d["add"] or None, d["ded"] or None, f"=F{i}+G{i}-H{i}", d.get("note") or None]
         for j, v in enumerate(vals, 1):
             c = ws.cell(i, j, v)
-            fmt(c, "date" if j == 1 else "money" if j >= 4 else "", i % 2 == 0)
+            fmt(c, "date" if j == 1 else "money" if 4 <= j <= 9 else "", i % 2 == 0)
         ws.cell(i, 9).font = Font(bold=True)
     last = len(rows) + 1
     ws.freeze_panes = "D2"
-    ws.auto_filter.ref = f"A1:I{last}"
+    ws.auto_filter.ref = f"A1:J{last}"
     ws.row_dimensions[1].height = 30
     D = "'Admin Pay by Week'!"
     R = lambda col: f"{D}${col}$2:${col}${last}"  # noqa: E731

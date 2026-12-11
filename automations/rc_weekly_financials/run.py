@@ -373,6 +373,36 @@ def raf_profit_share(we: dt.date) -> tuple[dict, list]:
     return out, notes
 
 
+def raf_personal_pay(apex_we: dt.date) -> tuple[float | None, str]:
+    """Raf's Personal Pay = −(Apex Owner salary × 1.12 + the owner's draw part of his net pay addition).
+    The draw comes from the Apex note on his Owner line ('Apex Notes' column of the Raf Admin Pay workbook,
+    rebuilt Thursdays); the rest of the net pay addition doesn't count (Maud 2026-12-11).
+    Returns (value or None, how it was worked out / why not)."""
+    import io
+    import openpyxl
+    from automations.raf_admin_pay import run as AP
+    wb = openpyxl.load_workbook(io.BytesIO(AP._download(AP._drive(), AP.XLSX_ID)), data_only=True, read_only=True)
+    rows = list(wb["Admin Pay by Week"].iter_rows(values_only=True))
+    h = [_n(x) for x in rows[0]]
+    if "apex notes" not in h:
+        return None, "the Raf Admin Pay workbook has no 'Apex Notes' column yet (Thursday's run adds it)"
+    iw, ia, isal, iadd, inote = (h.index(k) for k in ("week ending", "admin", "salary", "net pay addition", "apex notes"))
+    hit = [r for r in rows[1:] if r[ia] == "Rafael Hidalgo (Owner)" and r[iw] and r[iw].date() == apex_we]
+    if not hit:
+        return None, f"no 'Rafael Hidalgo (Owner)' line for Apex WE {apex_we:%m/%d} in the Raf Admin Pay workbook yet"
+    sal = sum(_num(r[isal]) or 0 for r in hit)
+    add = sum(_num(r[iadd]) or 0 for r in hit)
+    note = " ".join(str(r[inote] or "") for r in hit).strip()
+    m = re.search(r"owner'?s?\s*(?:draw|pay)\D{0,20}?(\d[\d,]*(?:\.\d{1,2})?)", note, re.I)
+    if not m:
+        return None, (f"Apex WE {apex_we:%m/%d}: salary {sal:,.2f}, net pay addition {add:,.2f}, but the note doesn't say "
+                      f"the owner's draw ({note or 'no note'!r}) — set Personal Pay by hand")
+    draw = float(m.group(1).replace(",", ""))
+    val = -round(sal * 1.12 + draw, 2)
+    return val, (f"Apex WE {apex_we:%m/%d}: salary {sal:,.2f} × 1.12 + owner's draw {draw:,.2f} = {-val:,.2f} "
+                 f"(net pay addition {add:,.2f}; note: {note!r})")
+
+
 def raf_local_office(week: dt.date) -> dict:
     """Raf: 'Raf's Gross Profit from Local Office' (was '… Net Profit …', renamed 12/2026) for the week prior, RAF PNL 2026 (NEW)."""
     v = bank.sheets().values().get(spreadsheetId=AIO_RAF, range="'RAF PNL 2026 (NEW)'!A1:FZ60",
@@ -575,6 +605,15 @@ def pull(we: dt.date) -> Path:
     notes += n1
     r.update(ars(we))
     r.update(raf_local_office(prior))
+    try:   # Personal Pay = Apex Owner salary × 1.12 + owner's draw from the Apex note, last week's payroll
+        pp, why = raf_personal_pay(prior)
+        if pp is not None:
+            r["Personal Pay"] = pp
+            print(f"  raf Personal Pay: {why}")
+        else:
+            notes.append(f"raf Personal Pay: {why} — kept last week's")
+    except Exception as e:  # noqa: BLE001
+        notes.append(f"raf Personal Pay: couldn't read the Raf Admin Pay workbook ({str(e)[:80]}) — kept last week's")
     try:   # Kia / Lambo from Raf's Tiller (not the Running TOTALS loan tables — no interest/fees there)
         ln, n3 = loans()
         r.update(ln)
@@ -793,12 +832,11 @@ def raf_aptel_paid(we: dt.date, s=None) -> tuple[float, float, dt.date, dt.date]
     return round(sum(paid), 2), round(sum(a for a in paid if a <= -1000), 2), lo, hi
 
 
-RAF_SALARY, RAF_OWNER_DRAW = 3270, 5000   # Apex (Admins account), payroll submitted the week prior
 
 
 def raf_checks(s, p: dict, tab: str, we: dt.date) -> list[str]:
     """Friday checks on Raf's new column (Loom 2026-11-27). Reports only — never changes the sheet.
-      1. Personal Pay = −(salary 3,270 × 1.12 + owner's draw 5,000) = −8,662.40; extras in Apex don't count.
+      1. Personal Pay = −(Apex Owner salary × 1.12 + owner's draw from the Apex note); other extras don't count.
       2. Aptel - Call Center = what was actually paid to Aptel the week prior (Raf's Tiller), not a flat 1,800.
       3. Interviewer #1–#5 = Raf's number in ARS 'Check Payments' (row Raf Hidalgo, same WE) − Aisha's pay."""
     v, first, last, col = _block(s, p, tab)
@@ -808,10 +846,16 @@ def raf_checks(s, p: dict, tab: str, we: dt.date) -> list[str]:
         return _num((r + [""] * (col + 1))[col]) if r else None
     out = []
     # 1. Personal Pay
-    want = -round(RAF_SALARY * 1.12 + RAF_OWNER_DRAW, 2)
     pp = cell("Personal Pay")
-    out.append(f"{'OK ' if pp == want else 'FLAG'} Personal Pay {pp:,.2f} (expected {want:,.2f} = 3,270×1.12 + 5,000) — "
-               "confirm in Apex (Admins), last week's payroll: salary 3,270 + owner's draw 5,000")
+    try:
+        want, why = raf_personal_pay(we - dt.timedelta(days=7))
+    except Exception as e:  # noqa: BLE001
+        want, why = None, f"couldn't read the Raf Admin Pay workbook ({str(e)[:80]})"
+    if want is None:
+        out.append(f"FLAG Personal Pay {pp or 0:,.2f} — {why}")
+    else:
+        out.append(f"{'OK ' if pp is not None and abs(pp - want) < 0.01 else 'FLAG'} Personal Pay {pp or 0:,.2f} "
+                   f"(expected {want:,.2f}) — {why}")
     # 2. Aptel — Raf's Tiller, week ending the Sunday before the WE
     try:
         actual, main, lo, hi = raf_aptel_paid(we, s)
