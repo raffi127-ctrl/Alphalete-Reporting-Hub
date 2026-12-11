@@ -189,10 +189,15 @@ CAPTAINS = (
     ("dana", "Dana", "Dana Iverson", "Dana's Team"),     # 2026-12-08
 )
 
-# NDS owners with NO captainship (so no 'NDS Captain Teams' value): pulled one
-# by one with an Owner Name filter, logged under sheet.NO_CAPTAIN, no captain
-# tab. Their metrics thread still gets the 3 images (Eve 2026-11-11, Aiden).
-SOLO_OWNERS = ("Aiden Atoori",)
+# NDS owners with NO captainship (so no 'NDS Captain Teams' value): picked by
+# name out of ONE download of the whole view (pull.download_all -- the Owner
+# Name filter this used never worked), logged under sheet.NO_CAPTAIN, no
+# captain tab. Their metrics thread still gets the 3 images (Eve 2026-11-11,
+# Aiden). Written as the office table spells the owner; ICD Aliases carries
+# Tableau's spelling.
+SOLO_OWNERS = ("Aiden Atoori",
+               "Alex Haberlach",     # 2026-12-11 (Megan: "add him")
+               )
 
 
 def fill(args) -> int:
@@ -227,13 +232,24 @@ def fill(args) -> int:
             pulled[slug] = data
         # Solo owners: a miss here never sinks the captainship tabs above.
         solo = {}
-        for owner in (SOLO_OWNERS if not args.only else ()):
-            slug = "_".join(owner.lower().split())
+        whole = None
+        if SOLO_OWNERS and not args.only:
             try:
-                data = pull.download_owner(
-                    page, owner, OUT_DIR / f"solo_{slug}_{day.isoformat()}.csv")
+                whole = pull.download_all(
+                    page, OUT_DIR / f"solo_all_{day.isoformat()}.csv")
             except Exception as e:  # noqa: BLE001
-                print(f"  ⚠ {owner} (no captain): not pulled — {e}")
+                print(f"  ⚠ owners with no captain: not pulled — {e}")
+        for owner in (SOLO_OWNERS if whole else ()):
+            try:
+                from automations.office_metrics.owner_match import accepted_spellings
+                data = pull.pick_owner(whole, owner, accepted_spellings(owner))
+            except Exception as e:  # noqa: BLE001
+                print(f"  ⚠ {owner} (no captain): not logged — {e}")
+                continue
+            if not data:
+                print(f"  ⚠ {owner} (no captain): not in the view under any "
+                      f"spelling we know ({len(whole['owners'])} owners came "
+                      "back) — add Tableau's spelling to ICD Aliases")
                 continue
             n_reps = sum(1 for v in data["owners"].get(owner, {})
                          .get("reps", {}).values() if any(v.values()))

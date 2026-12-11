@@ -22,6 +22,46 @@ ROWS = [HEADER,
         ["Aaron Nimako", "Total", "", "", "", "", "", "", "", ""]]
 
 
+class OwnersWithNoCaptain(unittest.TestCase):
+    """Picked by name out of the whole view (the Owner Name URL filter never
+    worked: Aiden Atoori had no row from 2026-11-11 to 12-11)."""
+
+    WHOLE = ROWS + [
+        ["Aiden Atoori", "Total", "60.0%", "70.0%", "80.0%", "", "", "", "", ""],
+        ["Aiden Atoori", "Sam Rep", "50.0%", "", "", "", "", "", "", ""],
+        ["BETHANY/ALEX JUN/HABERLACH\n[Westminster, CA]", "Total", "61.0%", "", "", "", "", "", "", ""],
+        ["", "Pat Rep", "40.0%", "", "", "", "", "", "", ""]]
+
+    def test_found_by_its_own_name(self):
+        got = pull.pick_owner(pull.parse(self.WHOLE), "Aiden Atoori")
+        self.assertEqual(list(got["owners"]), ["Aiden Atoori"])
+        self.assertEqual(got["owners"]["Aiden Atoori"]["total"]["10-19"], "60.0%")
+        self.assertIn("Sam Rep", got["owners"]["Aiden Atoori"]["reps"])
+
+    def test_found_by_tableaus_spelling_and_logged_under_ours(self):
+        got = pull.pick_owner(pull.parse(self.WHOLE), "Alex Haberlach",
+                              {"alex haberlach", "bethany/alex jun/haberlach"})
+        self.assertEqual(list(got["owners"]), ["Alex Haberlach"])
+        self.assertIn("Pat Rep", got["owners"]["Alex Haberlach"]["reps"])
+        rows = [r for r in sheet.log_rows(dt.date(2026, 12, 11), sheet.NO_CAPTAIN, got)
+                if r[2] != sheet.CAPTAINSHIP]
+        self.assertEqual({r[2] for r in rows}, {"Alex Haberlach"})
+        self.assertEqual({r[1] for r in rows}, {sheet.NO_CAPTAIN})
+
+    def test_not_in_the_view_is_none_not_someone_else(self):
+        self.assertIsNone(pull.pick_owner(pull.parse(self.WHOLE), "Alex Haberlach"))
+
+    def test_two_matches_is_an_error(self):
+        with self.assertRaises(RuntimeError):
+            pull.pick_owner(pull.parse(self.WHOLE), "Aiden Atoori",
+                            {"aiden atoori", "aaron nimako"})
+
+    def test_both_are_on_the_list(self):
+        from automations.nds_activation_rate import run
+        self.assertIn("Aiden Atoori", run.SOLO_OWNERS)
+        self.assertIn("Alex Haberlach", run.SOLO_OWNERS)
+
+
 class ParseRender(unittest.TestCase):
     def test_parse(self):
         d = pull.parse(ROWS)

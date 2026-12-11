@@ -113,26 +113,55 @@ def parse(rows: List[List[str]]) -> Dict:
     return out
 
 
-OWNER_FIELD = "Owner Name"
+# OWNERS WITH NO CAPTAINSHIP: THE WHOLE VIEW, ONCE, THEN PICK BY NAME.
+# They used to be pulled one by one with an 'Owner Name=<name>' URL filter.
+# This custom view ignores that filter: every run from 2026-11-11 to 12-11 got
+# the whole NDS site back (53 owners on 12/11), the "exactly that owner" check
+# refused it, and Aiden Atoori never had one row in the log. So: one unfiltered
+# download for all of them, and the owner is found by any spelling the ICD
+# Aliases sheet knows (Tableau files Alex Haberlach's office under
+# 'Bethany/Alex Jun/Haberlach').
+#
+# Fewer owners than this means a leftover filter came back, and an owner
+# missing from a partial view proves nothing about that owner.
+MIN_OWNERS_WHOLE_VIEW = 20
 
 
-def owner_url(owner: str) -> str:
-    return f"{CUSTOM_VIEW}?{quote(OWNER_FIELD)}={quote(owner)}&:iid=1"
+def all_url() -> str:
+    return f"{CUSTOM_VIEW}?:iid=1"
 
 
-def download_owner(page, owner: str, out_path: Path) -> Dict:
-    """ONE owner with no captainship (filter Owner Name). Must come back as
-    exactly that owner — anything else means the filter was ignored."""
+def download_all(page, out_path: Path) -> Dict:
+    """Every NDS owner in the view, one download."""
     from automations.shared.tableau_patchright import download_crosstab_patchright
-    p = download_crosstab_patchright(owner_url(owner), WORKSHEET, out_path,
+    p = download_crosstab_patchright(all_url(), WORKSHEET, out_path,
                                      verbose=False, page=page)
     data = parse(read_rows(p))
-    if list(data["owners"]) != [owner]:
+    n = len(data["owners"])
+    if n < MIN_OWNERS_WHOLE_VIEW:
         raise RuntimeError(
-            f"'{OWNER_FIELD}={owner}' came back with owners "
-            f"{list(data['owners'])[:5]} (n={len(data['owners'])}) — "
-            "filter ignored or the name is spelled differently in Tableau")
+            f"the whole view came back with only {n} owner(s) "
+            f"({list(data['owners'])[:5]}) — a filter is still on it")
     return data
+
+
+def pick_owner(data: Dict, owner: str, accepted=None) -> Optional[Dict]:
+    """One owner's block out of the whole view, as a download of its own:
+    {"avg": {}, "owners": {owner: block}} -- keyed by OUR name for the office,
+    whatever Tableau calls it. `accepted`: normalised spellings that count
+    (office_metrics.owner_match.accepted_spellings); the name alone if not
+    given. None when the view has no such owner; two matches is an error, never
+    a guess."""
+    from automations.alphalete_org_report.opt_nds import _norm_owner
+    want = set(accepted or ()) | {_norm_owner(owner)}
+    hits = [name for name in data["owners"] if _norm_owner(name) in want]
+    if not hits:
+        return None
+    if len(hits) > 1:
+        raise RuntimeError(f"{owner}: {len(hits)} owners in the view match "
+                           f"({hits}) — fix the spellings in ICD Aliases")
+    return {"avg": {}, "owners": {owner: data["owners"][hits[0]]},
+            "tableau_name": hits[0]}
 
 
 def download_team(page, team: str, out_path: Path) -> Dict:
