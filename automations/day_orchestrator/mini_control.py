@@ -316,7 +316,10 @@ READONLY_ACTIONS = {"push_appstream_fleet",
                     # restarts ANOTHER Lucy, and the rescuer's main lane can be
                     # hours deep in reports (Lucy 1 was, the morning Lucy 4
                     # froze). One bounded SSH call to a pinned script.
-                    "peer_rescue",
+                    # `restart` is the same action under the name people type:
+                    # a laptop on older code queues `lucy restart "Lucy 4"` as a
+                    # plain `restart` row to Lucy 1, and it must still work.
+                    "peer_rescue", "restart",
                     # NOT read-only, on purpose in this lane (2026-11-11): it
                     # frees the ownerville lock from a HUNG automation job, and
                     # the main lane is exactly what sits behind that job. Bounded
@@ -10210,6 +10213,7 @@ ACTIONS = {
     "ping": _action_ping,
     "peer_probe": _action_peer_probe,
     "peer_rescue": _action_peer_rescue,
+    "restart": _action_peer_rescue,
     "peer_keys_sync": _action_peer_keys_sync,
     "set_autorun_cap": _action_set_autorun_cap,
     "messages_diag": _action_messages_diag,

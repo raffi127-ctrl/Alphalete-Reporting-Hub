@@ -163,6 +163,9 @@ class Lanes(unittest.TestCase):
         # The rescue must not wait behind the rescuer's own reports.
         self.assertTrue(mc._lane_owns("peer_rescue", mc.LANE_READ))
         self.assertFalse(mc._lane_owns("peer_rescue", mc.LANE_MAIN))
+        # A laptop on older code queues a plain `restart` row; it must run.
+        self.assertIs(mc.ACTIONS["restart"], mc.ACTIONS["peer_rescue"])
+        self.assertTrue(mc._lane_owns("restart", mc.LANE_READ))
         # Key sync is plumbing: it runs on a day the report cap is spent.
         self.assertIn("peer_keys_sync", mc.PLUMBING_ACTIONS)
 
