@@ -72,6 +72,11 @@ BUNDLES = {
             # nds_metrics.owner_churn marks it none on a failed build.
             ("owner_churn", "Owners — Wireless Churn", ALL_DAYS),
             ("revenue_board", "NDS Revenue Board", ALL_DAYS),
+            # Carlos 2026-12-10: "the NDS activation report and revenue
+            # overview that you send in the NDS metrics thread, let's add that
+            # into the morning thread ... in that file that you send". The
+            # thread's own picture, dropped with the two NDS boards above.
+            ("activation_combined", "NDS Activation Report + Revenue Overview", ALL_DAYS),
             ("second_rounds", "2nd rounds & new starts by leader", MON_SAT),
         ],
     },

@@ -764,7 +764,7 @@ def build_counts(res: dict, out: Path, log=print) -> Path:
     bpng.COLS[:] = [("Rep Name", "rep", "left"), ("Posted", "posted", "center"),
                     ("Cancelled", "canceled", "center"), ("Still Open", "pending", "center")]
     try:
-        bpng.render(tables, out, subtitle=log_revenue.COUNT_SUBTITLE % (
+        bpng.render(tables, out, full_size=True, subtitle=log_revenue.COUNT_SUBTITLE % (
             "Tableau's order log" if res.get("source") == "log" else "SaraPlus: the order log could not be read"))
     finally:
         bpng.COLS[:] = saved
@@ -797,7 +797,7 @@ def build(soh, today: dt.date, out: Path, log=print, tableau=None,
                     ("Cancelled $", "canceled", "center"),
                     ("Still Open $", "pending", "center")]
     try:
-        bpng.render(res["tables"], out, money=True, subtitle=sub)
+        bpng.render(res["tables"], out, money=True, subtitle=sub, full_size=True)
     finally:
         bpng.COLS[:] = saved
     log("[nds] activation revenue (%s per line + SOW base comp)"

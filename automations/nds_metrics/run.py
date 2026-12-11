@@ -2040,7 +2040,7 @@ def build_activation_combined(cols, crew, today, log=print) -> Path:
                 f"without it: {type(e).__name__}: {e}")
     if not pics:
         raise RuntimeError("; ".join(errs))
-    out = stack_pictures(pics, OUT_DIR / "nds_activation_combined.png")
+    out = stack_pictures(pics, OUT_DIR / "nds_activation_combined.png", gap=48)
     log(f"[nds] activation combined: {len(pics)} picture(s) -> {out.name}")
     return out
 
@@ -2328,8 +2328,12 @@ def thread_header(today: dt.date) -> str:
 # leaders chat") -- ON_REQUEST, so it only texts when he asks for the board.
 # - churn_rates (Carlos 2026-11-27: "stop sending on this thread and stop
 # sending via text"; its route is gone from TEXT_ROUTES too).
+# + activation_combined (Carlos 2026-12-10: "let's add that into the morning
+# thread that you sent on the A players and the B2B leaders text chain in that
+# file that you send") -- a page of the Morning Reports PDF, never its own text
+# unless it lands after the PDF went (text_bundles.store.late_send).
 TEXT_SECTIONS = {"customer_churn", "churn_by_rep", "revenue_board",
-                 "teams_board"}
+                 "activation_combined", "teams_board"}
 # In the thread every morning, but TEXTED only on a run that names it with
 # --only (Carlos 2026-12-09 asked for the morning thread, not a daily text;
 # 11/19's "and as text message to the Aplayer and leaders chat" was the

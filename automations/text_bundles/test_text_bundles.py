@@ -1,6 +1,8 @@
 """Text bundles (Carlos 2026-11-27): reports drop into a bundle, the bundle
 goes out as one PDF per chat. No Messages, no Sheets."""
+import contextlib
 import datetime as dt
+import io
 import json
 import tempfile
 import unittest
@@ -192,6 +194,37 @@ class Send(_Tmp):
         self.assertIn("schedule", got)
         self.assertEqual(len(pages), len(C.BUNDLES["morning"]["parts"]))
         self.assertEqual(R.nothing_today("morning", got, self.day), [])
+
+    def test_the_activation_report_follows_the_revenue_board(self):
+        # Carlos 2026-12-10: "let's add that into the morning thread ... in that file that you send"
+        self._fill_morning()
+        heads = [p[0] for p in R.assemble("morning", self.day)[0]]
+        self.assertEqual(heads[heads.index("NDS Revenue Board") + 1], "NDS Activation Report + Revenue Overview")
+        self._fill_morning(skip=("revenue_board",))
+        got = {k: v for k, v in ST.parts("morning", self.day).items() if k != "activation_combined"}
+        self.assertEqual(R.missing("morning", got, self.day), ["NDS Activation Report + Revenue Overview"])   # waited for
+
+    def test_with_is_a_preview_and_never_a_text(self):
+        # a page being added: its picture on that page, DM'd or dry-run, whatever arrived and even after the PDF went
+        self._fill_morning(skip=("activation_combined",))
+        ST.mark_sent("morning", self.day, "6 pages")
+        pic = _png(self.tmp / "new.png")
+        sent = []
+        with mock.patch("automations.day_orchestrator.text_outbox.drop") as drop, \
+                mock.patch("automations.shared.slack_metrics_post.dm_user_with_file", lambda p, **k: sent.append((Path(p).name, k["user"]))):
+            self.assertEqual(R.send_bundle("morning", self.day, final=False, send=False, dm="U1", extra={"activation_combined": pic}), 0)
+            self.assertEqual(R.send_bundle("morning", self.day, final=False, send=False, extra={"activation_combined": pic}), 0)
+            with self.assertRaises(ValueError):
+                R.send_bundle("morning", self.day, final=True, send=True, force=True, extra={"activation_combined": pic})
+            for argv in (["--due", "--with", "activation_combined=%s" % pic],
+                         ["--bundle", "morning", "--send", "--with", "activation_combined=%s" % pic],
+                         ["--bundle", "morning", "--with", "nope=%s" % pic]):
+                with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                    R.main(argv)
+        drop.assert_not_called()
+        self.assertEqual([u for _n, u in sent], ["U1"])
+        self.assertTrue(sent[0][0].endswith(" preview.pdf"))                # the day's real PDF is left alone
+        self.assertNotIn("activation_combined", ST.parts("morning", self.day))
 
     def test_page_order_follows_config(self):
         self._fill_morning()

@@ -42,6 +42,18 @@ class Stack(unittest.TestCase):
                          (255, 255, 255))
 
 
+class Sharp(unittest.TestCase):
+    def test_full_size_keeps_the_canvas_it_is_drawn_on(self):
+        """2026-12-10: the picture is a page of the Morning Reports PDF, zoomed into on a phone."""
+        from automations.box_order_log import png as P
+        cols = {k: 1 for _h, k, _a in P.COLS}
+        t = {"label": "WE 12.6: 11.30 - 12.6", "rows": [dict(cols, rep="Rep One")], "totals": None}
+        tmp = Path(tempfile.mkdtemp())
+        half = Image.open(P.render({"last": t, "this": t}, tmp / "half.png")).size
+        full = Image.open(P.render({"last": t, "this": t}, tmp / "full.png", full_size=True)).size
+        self.assertEqual((full[0] // 2, full[1] // 2), half)
+
+
 class Combined(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -59,7 +71,7 @@ class Combined(unittest.TestCase):
                 mock.patch.object(R, "build_activation_revenue", lambda *a, **k: self.pic("r.png", 20)):
             out = R.build_activation_combined(None, [], D, log=lambda *a: None)
         self.assertEqual(out.name, "nds_activation_combined.png")
-        self.assertEqual(Image.open(out).size, (50, 30 + 24 + 20))
+        self.assertEqual(Image.open(out).size, (50, 30 + 48 + 20))
 
     def test_one_half_failing_posts_the_other(self):
         def boom(*a, **k):

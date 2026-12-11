@@ -4,6 +4,9 @@
     python -m automations.text_bundles.run --bundle morning # DRY RUN: what would go
     python -m automations.text_bundles.run --bundle weeks --send --final
     ... --dm U046G04P5LG   Slack-DM the PDF instead of texting (preview)
+    ... --dm U... --with activation_combined=output/nds_metrics/x.png
+                           the preview with that picture on that page (a page
+                           being added: its report has not dropped it yet)
 
 --due: for each bundle whose tick is this minute (+-7), send if every part
 expected today has arrived, or if this is its LAST tick (then whatever is
@@ -69,8 +72,11 @@ def _teams_part(day: dt.date) -> Optional[Dict]:
         return None
 
 
-def assemble(bundle: str, day: dt.date) -> Tuple[List[Tuple[str, str, List[str]]], Dict]:
+def assemble(bundle: str, day: dt.date, extra: Optional[Dict[str, Path]] = None
+             ) -> Tuple[List[Tuple[str, str, List[str]]], Dict]:
     got = ST.parts(bundle, day)
+    for pid, png in (extra or {}).items():                 # --with: this preview only, nothing dropped
+        got[pid] = {"text": "", "images": [str(png)]}
     if bundle == "weeks" and any(k in got for k in ("nds_week1", "vz_week1", "nds_weeks", "vz_weeks")):
         t = _teams_part(day)
         if t:
@@ -117,13 +123,16 @@ def fetch_tracker(day: dt.date, now: dt.datetime) -> bool:
 
 def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
                 force: bool = False, dm: Optional[str] = None,
-                now: Optional[dt.datetime] = None) -> int:
-    """`now` (the --due ticks) turns on the Slack fetch of a FETCHABLE part."""
+                now: Optional[dt.datetime] = None, extra: Optional[Dict[str, Path]] = None) -> int:
+    """`now` (the --due ticks) turns on the Slack fetch of a FETCHABLE part.
+    `extra` (--with) = {part: picture} for a preview; a real send refuses it."""
+    if extra and send and not dm:
+        raise ValueError("--with is for a preview (--dm or a dry run)")
     b = C.BUNDLES[bundle]
-    if ST.is_sent(bundle, day) and not force and not dm:
+    if ST.is_sent(bundle, day) and not force and not dm and not extra:
         _log("%s: already sent today -- nothing to do" % bundle)
         return 0
-    pages, got = assemble(bundle, day)
+    pages, got = assemble(bundle, day, extra=extra)
     gap = missing(bundle, got, day)
     if (send and now is not None and (bundle, "tracker") in C.FETCHABLE and "tracker" not in got
             and now.time() >= dt.time(*C.FETCH_FROM) and fetch_tracker(day, now)):
@@ -132,7 +141,7 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
     none_today = nothing_today(bundle, got, day)
     _log("%s: have %s; missing %s%s" % (bundle, sorted(got) or "nothing", gap or "nothing",
                                         "; nothing today: %s" % none_today if none_today else ""))
-    if gap and not final and not force:
+    if gap and not final and not force and not extra:
         _log("%s: waiting for the missing part(s) -- next tick" % bundle)
         return 0
     if not pages:
@@ -141,7 +150,7 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
             ST.mark_sent(bundle, day, "empty")
         return 0
     title = "%s — %s %d" % (b["label"], day.strftime("%B"), day.day)
-    out = ST.bundle_dir(bundle, day) / ("%s %s.pdf" % (b["label"], day.strftime("%-m-%-d")))
+    out = ST.bundle_dir(bundle, day) / ("%s %s%s.pdf" % (b["label"], day.strftime("%-m-%-d"), " preview" if extra else ""))
     PDF.build(pages, out)
     _log("%s: built %s (%d page(s))" % (bundle, out.name, len(pages)))
     if dm:
@@ -177,7 +186,17 @@ def main(argv=None) -> int:
     ap.add_argument("--force", action="store_true", help="resend today's")
     ap.add_argument("--date", help="YYYY-MM-DD (default today)")
     ap.add_argument("--dm", default=None, metavar="U...")
+    ap.add_argument("--with", dest="extra", action="append", default=[], metavar="PART=PICTURE",
+                    help="preview only: that picture on that page (--dm or a dry run)")
     a = ap.parse_args(argv)
+    if a.extra and (a.due or (a.send and not a.dm)):
+        ap.error("--with is for a preview: --dm or a dry run")
+    extra = {}
+    for spec in a.extra:
+        pid, _, pic = spec.partition("=")
+        if not a.bundle or pid not in [p[0] for p in C.BUNDLES[a.bundle]["parts"]] or not Path(pic).exists():
+            ap.error("--with %s: no such page in %s, or no such picture" % (spec, a.bundle))
+        extra[pid] = Path(pic)
     now = dt.datetime.now()
     day = dt.date.fromisoformat(a.date) if a.date else now.date()
     if a.due:
@@ -191,7 +210,7 @@ def main(argv=None) -> int:
         return rc
     if not a.bundle:
         ap.error("--bundle or --due")
-    return send_bundle(a.bundle, day, final=a.final, send=a.send, force=a.force, dm=a.dm)
+    return send_bundle(a.bundle, day, final=a.final, send=a.send, force=a.force, dm=a.dm, extra=extra)
 
 
 if __name__ == "__main__":

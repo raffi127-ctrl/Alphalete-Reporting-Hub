@@ -35,8 +35,9 @@ class TextSections(unittest.TestCase):
     def test_route_goes_to_the_morning_pdf(self):
         # Carlos 2026-11-27: customer churn + revenue board ride the 7:30
         # Morning Reports PDF to both chains; churn by rep stops texting.
+        # 2026-12-10: the Activation Report + Revenue Overview rides it too.
         from automations.b2b_dispositions import config as B
-        for sid in ("customer_churn", "revenue_board"):
+        for sid in ("customer_churn", "revenue_board", "activation_combined"):
             self.assertIn(sid, R.TEXT_SECTIONS)
             self.assertEqual(B.TEXT_ROUTES[("NDS METRICS", "nds_" + sid)],
                              ["BUNDLE:morning:" + sid])

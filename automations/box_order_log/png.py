@@ -186,8 +186,11 @@ def _draw_table(draw, x: int, y: int, title: str, rows: Sequence[Dict],
 
 
 def render(tables: Dict, out_path: Path, *, subtitle: str = "",
-           money: bool = False) -> Path:
-    """Draw both week tables and save the PNG."""
+           money: bool = False, full_size: bool = False) -> Path:
+    """Draw both week tables and save the PNG. `full_size` keeps the 2x
+    canvas it is drawn on instead of shrinking it to half (nds_metrics: the
+    picture is also a page of the Morning Reports PDF, read by zooming in on
+    a phone, where 1,000 px across goes soft)."""
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -230,6 +233,7 @@ def render(tables: Dict, out_path: Path, *, subtitle: str = "",
                   + ", ".join(hidden)[:170],
                   font=_font(10 * SCALE), fill=(120, 120, 120))
 
-    img = img.resize((int(W / SCALE), int(H / SCALE)), Image.LANCZOS)
+    if not full_size:
+        img = img.resize((int(W / SCALE), int(H / SCALE)), Image.LANCZOS)
     img.save(out_path)
     return out_path

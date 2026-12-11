@@ -521,6 +521,14 @@ def _entry(argv=None):
         # a correlation with the payout and the activation" (orderlog_lines.py)
         from automations.nds_metrics import orderlog_lines
         return orderlog_lines.entry(args)
+    if "--build" in args:
+        # One section's picture built and left on this machine: nothing posted,
+        # DM'd or texted (`rerun nds_metrics` always posts unless it DMs).
+        from automations.nds_metrics import run as R
+        sid, today = args[args.index("--build") + 1], dt.date.today()
+        cols, crew = R.load_crew(R.pull(today))
+        print("[nds] built %s -> %s" % (sid, {s[0]: s[3] for s in R.SECTIONS}[sid](cols, crew, today)), flush=True)
+        return 0
     if "--dnq-fit" in args:
         from automations.nds_metrics import dnq_fit      # the same question, off every office's order log
         return dnq_fit.entry(args)
