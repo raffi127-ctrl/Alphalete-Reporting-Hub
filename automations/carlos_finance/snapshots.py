@@ -171,7 +171,7 @@ def summary_range(svc) -> str:
     return "A1:L%d" % last
 
 
-def run(*, overview: bool, icd: str, dry: bool, summary: bool = True, out_dir: Optional[Path] = None, as_of: Optional[dt.date] = None) -> int:
+def run(*, overview: bool, icd: str, dry: bool, summary: bool = True, corrected: str = "", out_dir: Optional[Path] = None, as_of: Optional[dt.date] = None) -> int:
     svc = _svc()
     gids = _gids(svc)
     out_dir = out_dir or Path(tempfile.mkdtemp())
@@ -194,7 +194,10 @@ def run(*, overview: bool, icd: str, dry: bool, summary: bool = True, out_dir: O
         # them in the group text") — so the first group run sends it once even if the week didn't change.
         if icd == "force" or key != st.get("icd_key") or not st.get("icd_group_sent"):
             png = export_png(gids[ICD_TAB], rng, out_dir / ("override-by-icd-%s.png" % today.isoformat()))
-            log("override by icd (%s, %s): %s -> %s" % (week, total, png, _group_dm(png, "Override by ICD updated · newest %s = %s" % (week, total), dry)))
+            caption = "Override by ICD updated · newest %s = %s" % (week, total)
+            if corrected == "credico":   # Carlos 12/11: "yes, send the corrected override picture"
+                caption = "Override by ICD, corrected · now includes the Credico overrides (Nico, Jahvid, Abel) · replaces this morning's picture"
+            log("override by icd (%s, %s): %s -> %s" % (week, total, png, _group_dm(png, caption, dry)))
             if not dry:
                 st["icd_key"] = key
                 st["icd_group_sent"] = True
@@ -212,6 +215,7 @@ def main(argv=None) -> int:
     ap.add_argument("--no-overview", action="store_true")
     ap.add_argument("--no-summary", action="store_true", help="skip the Weekly Summary picture (Carlos-only DM)")
     ap.add_argument("--icd", choices=["auto", "force", "off"], default="auto", help="auto = only when the newest week changed")
+    ap.add_argument("--corrected", choices=["credico"], default="", help="caption for a one-off corrected resend (use with --icd force)")
     ap.add_argument("--out", help="folder to keep the PNGs (default: temp)")
     ap.add_argument("--as-of", help="pretend today is YYYY-MM-DD (test the Sun/Mon two-week pictures)")
     a = ap.parse_args(argv)
@@ -219,7 +223,7 @@ def main(argv=None) -> int:
     if out:
         out.mkdir(parents=True, exist_ok=True)
     as_of = dt.date.fromisoformat(a.as_of) if a.as_of else None
-    return run(overview=not a.no_overview, icd=a.icd, dry=a.dry_run, summary=not a.no_summary, out_dir=out, as_of=as_of)
+    return run(overview=not a.no_overview, icd=a.icd, dry=a.dry_run, summary=not a.no_summary, corrected=a.corrected, out_dir=out, as_of=as_of)
 
 
 if __name__ == "__main__":

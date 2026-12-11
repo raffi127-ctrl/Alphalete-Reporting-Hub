@@ -99,6 +99,12 @@ class Data:
         self.sec = [{"date": pdate(r[0]), "expl": r[1], "kind": r[2], "amt": money(r[4])}
                     for r in g("'Security Ledger'!A2:E5000") if len(r) >= 5 and pdate(r[0])]
         self.icd = [(pdate(r[0]), pdate(r[1]), money(r[5])) for r in g("'Override by ICD (Tableau)'!A2:F5000") if len(r) >= 6 and pdate(r[0])]
+        # Credico overrides (Nico, Jahvid, Abel…) live on their own tab and post ~2 weeks late. Week (Sun) -> P&L Sat.
+        self.credico = defaultdict(float)
+        for r in g("'Credico Overrides (Tableau)'!A2:E2000", "UNFORMATTED_VALUE"):
+            wk = pdate(r[3]) if len(r) >= 5 and str(r[1]).startswith("Override Grand Total") else None   # "Period Total" rows -> None
+            if wk:
+                self.credico[wk + dt.timedelta(days=6)] += money(r[4])
         ap = g("'Apex Net Pay Detail'!A1:J2000")
         ah = ap[0]
         self.apex = [dict(zip(ah, r + [""] * len(ah))) for r in ap[1:] if r]
@@ -125,6 +131,11 @@ class Data:
         if i is None or j is None or j >= len(self.bw[i]):
             return 0.0
         return money(self.bw[i][j])
+
+    def waiting_on_deposit(self, week) -> bool:
+        """Carlos 12/11: until the week's SCI deposit is in the bank feed, rep pay (Apex) is already counted, so
+        gross profit / net look like a loss that isn't real. Same rule as the Dashboard tiles (C4+4 >= TODAY())."""
+        return self.bwv("SCI deposits (gross)", week) == 0 and (dt.date.today() - week).days <= 4
 
     def has_bw(self, week):
         return week in self.bw_cols
@@ -171,18 +182,24 @@ def mine(d: Data):
     other_in = per(lambda w, lo: d.led(lo, w, lambda t: t["side"] == "Business" and t["amt"] > 0 and t["cat"] in (
         "Profit Sharing & JV Income", "Rent Reimbursement", "Cash & Check Deposits", "Other Business Income")
         and not NICO_ACH.search(t["desc"]) and not RAF_OFFICE.search(t["desc"])))
-    gp = per(lambda w, lo: d.bwv("GROSS PROFIT", w))
+    wait = [d.waiting_on_deposit(w) for w in weeks]
+    gp = ["waiting on deposit" if x else d.bwv("GROSS PROFIT", w) for w, x in zip(weeks, wait)]
+    # Credico on its own row (Carlos 12/11). Weeks newer than the last Credico week aren't $0, they just haven't posted.
+    last_cred = max(d.credico, default=None)
+    cred = ["not in yet" if last_cred is None or w > last_cred else round(d.credico.get(w, 0.0), 2) for w in weeks]
+    num = lambda v: v if isinstance(v, (int, float)) else 0.0  # noqa: E731  text cells count as 0 in totals
     cap = per(lambda w, lo: d.bwv("Captainship Bonus", w))
     add("MONEY IN", [""] * len(weeks), "sec_in")
     add("Local office gross profit (SCI deposits − rep pay)", gp, "in")
     add("Overrides earned (Tableau, by week earned)", ovr, "in")
+    add("Credico overrides earned (Nico, Jahvid, Abel)", cred, "in")
     add("Nico's management fee", nico, "in")
     add("Raf's office (pay for your reps' sales)", raf, "in")
     add("Transfers in from other ICDs (Lamine…)", icd_in, "in")
     add("Loans from Raf (to pay back)", raf_loan, "in")
     add("Captainship bonus", cap, "in")
     add("Other business income", other_in, "in")
-    tin = [sum(x) for x in zip(gp, ovr, nico, raf, icd_in, raf_loan, cap, other_in)]
+    tin = [sum(num(v) for v in x) for x in zip(gp, ovr, cred, nico, raf, icd_in, raf_loan, cap, other_in)]
     add("TOTAL MONEY IN", tin, "tot_in")
 
     pr = lambda w, k: d.payroll.get(w, {}).get(k, 0.0)  # noqa: E731  Payroll (Apex), by the week it was paid
@@ -209,10 +226,12 @@ def mine(d: Data):
     tout = [0.0] * len(weeks)
     for label, fn in out_lines:
         vals = [fn(w) for w in weeks]
-        tout = [a + b for a, b in zip(tout, vals)]
+        if label == "Payroll taxes & fees":   # = ADP bank withdrawals − Apex pay, so it goes positive until ADP posts
+            vals = ["waiting on ADP" if v > 0 and (dt.date.today() - w).days <= 4 else v for v, w in zip(vals, weeks)]
+        tout = [a + num(b) for a, b in zip(tout, vals)]
         add(label, vals, "out")
     add("TOTAL MONEY OUT", tout, "tot_out")
-    net = [a + b for a, b in zip(tin, tout)]
+    net = ["waiting on deposit" if x else a + b for a, b, x in zip(tin, tout, wait)]
     add("NET (money in − money out)", net, "net")
     add("BALANCES (end of week)", [""] * len(weeks), "sec_bal")
     bank = [d.bwv("TOTAL CASH", w) - d.bwv("Business Security (SCI)", w) for w in weeks]
