@@ -912,23 +912,28 @@ MORNING_ALL_IN_ONE = [
 # no 1st-round slots between the 10:45 and the 12:15 (ARS Doc, Zoom confirmation calls). Every line MUST carry one of MARK["wellness"]'s words
 # (Slack hands emoji back as :shortcodes:, so match words, never emoji).
 WELLNESS_LINES = [
-    "🧘 Cuando tengan 5', take a break: párense, estiren las piernas, tomen agua y coman algo. "
-    "We all need a boost 🫂",
-    "💧 Break time, team! Un vasito de agua, una fruta y a estirar un poquito 🙆 ¡A cuidar la máquina! 💪",
-    "🚶 Take 5: levántense de la silla, caminen un toque, respiren hondo. Your best interviews come "
-    "from a rested you 💜",
-    "🍎 Friendly nudge: ¿comieron algo? Take a break, hidrátense y vuelvan con todo 🧡",
-    "☀️ Mini break time 🙌 Estiren el cuello, los hombros, tomen agua. Small pause, big difference 💚",
-    "🧉 Tomate un break: un mate, un snack, un estiramiento. Cuidarse también es parte del trabajo 🤗",
-    "🥤 Take 5 and refill that water bottle! Un par de minutos lejos de la pantalla y volvemos 💙",
+    # Eve 12/11: "estás repitiendo muchas frases" -> ONE idea per line (agua, ojos,
+    # snack, cuello...), never the same "break + agua + estiren" combo twice.
+    "💧 Break time! Llenen la botella y tómense medio vaso ya, antes de la próxima entrevista 🥤",
+    "👀 Take a break de la pantalla: miren algo lejos 20 segundos y parpadeen. Your eyes say gracias 💛",
     "🙆 Break time: hombros abajo, espalda derecha, tres respiraciones profundas. Ahhh, mucho mejor 🫂",
     "🍌 ¿Hace cuánto no comen algo? Take a break, un snack rico y seguimos — ¡a cuidar la máquina! 💪",
-    "👀 Take a break de la pantalla: miren algo lejos 20 segundos, parpadeen, estiren. Your eyes say gracias 💛",
-    "🎶 Mini break time: una canción que les guste, un estiramiento y a seguir 🤗",
-    "🌿 Take 5, team: aire fresco si pueden, un poco de agua y una sonrisa. Cuidarse también es parte del trabajo 🧡",
-    # Megan 12/3: they interview on Zoom all day -- make the chat fun, build culture
-    "📵 Zoom fatigue is real: take a break, cámara off 5 minutos, estiren y tomen agua 💧",
-    "😵‍💫 Take 5 lejos del Zoom: your eyes have been staring at little squares all morning. Agua, snack y a estirar 🙆",
+    "🎶 Mini break time: pongan una canción que les guste y bailen un poquito. Nadie los ve 😂",
+    "🚶 Take 5: levántense de la silla y caminen un toque por la casa. Your best interviews come from a rested you 💜",
+    "🧉 Tomate un break: un mate, un tecito o un cafecito. Cuidarse también es parte del trabajo 🤗",
+    "📵 Zoom fatigue is real: take a break, cámara off 5 minutos y nada de pantallas 😌",
+    "😵‍💫 Take 5 lejos del Zoom: your eyes have been staring at little squares all morning. Miren por la ventana un ratito 🌤️",
+    "🌿 Take 5, team: abran la ventana o salgan un minuto al aire libre. Un poquito de sol hace magia ☀️",
+    "🖐️ Take 5 para las manos: abran y cierren los puños, giren las muñecas. Tanto mouse y teclado también cansa 💚",
+    "🧘 Break time: inhalen 4 segundos, aguanten 4, suelten 4. Tres veces y listo, reseteados 💙",
+    "😂 Take a break y mándenle un meme a alguien del equipo. Reírse también recarga 🧡",
+    "🦵 Take 5: diez sentadillas o una vuelta por la escalera. Wake those legs up! 💪",
+    "🙇 Break time para el cuello: oreja al hombro, despacito, de un lado y del otro 🫂",
+    "✨ Take 5: ordenen un poco el escritorio. Escritorio limpio, cabeza limpia 💜",
+    "💬 Tomate un break y escribile algo lindo a alguien del equipo. Good vibes are contagious 🤗",
+    "🍎 Friendly nudge: ¿almorzaron? Take a break y coman tranqui, lejos de la compu 🧡",
+    "🙌 Take a break: párense y estírense bien alto, como recién levantados. We all need a boost 💚",
+    "😌 Take 5 con los ojos cerrados: un minuto sin pantalla, sin notificaciones. Just breathe 💛",
 ]
 def workday_number(D: dt.date) -> int:
     """Mon-Fri counter: consecutive workdays get consecutive numbers."""
@@ -960,6 +965,63 @@ def wellness_line(D: dt.date, lines: list = None, seed: str = "wellness", k: int
 
     return lines[order(rnd)[pos]]
 
+
+
+def _wellness_words(text: str) -> set:
+    """Plain words of a post: no emoji, no Slack :shortcodes:, no <!channel> tag."""
+    text = re.sub(r":[a-z0-9_+'-]+:|<[^>]*>", " ", text.lower())
+    return set(re.findall(r"[a-z0-9áéíóúñü']+", text))
+
+
+def wellness_history(cl, channel: str, D: dt.date, days: int = 60) -> list:
+    """Lucy's break posts in the channel, newest first (as word sets).
+    Unreadable channel -> None (the caller falls back to the date rotation)."""
+    start = dt.datetime.combine(D - dt.timedelta(days=days), dt.time(0)).timestamp()
+    end = dt.datetime.combine(D, dt.time(0)).timestamp()
+    pat = re.compile(MARK["wellness"], re.I)
+    out, cursor = [], None
+    try:
+        me = cl.auth_test()["user_id"]
+        for _ in range(15):                              # ~1000 msgs: the channel is busy
+            # no oldest=: it has come back EMPTY before (memory 10/14) -- page back, cut by ts
+            kw = dict(channel=channel, limit=200)
+            if cursor:
+                kw["cursor"] = cursor
+            h = cl.conversations_history(**kw)
+            msgs = h.get("messages", [])
+            out += [m for m in msgs
+                    if start <= float(m.get("ts", 0)) < end
+                    and m.get("user") == me and pat.search(m.get("text", ""))]
+            cursor = (h.get("response_metadata") or {}).get("next_cursor")
+            if not cursor or (msgs and float(msgs[-1].get("ts", 0)) < start):
+                break
+    except Exception as exc:  # noqa: BLE001 -- can't read: rotate by date instead
+        print(f"  (could not read break history: {exc}; rotating by date)")
+        return None
+    out.sort(key=lambda m: float(m.get("ts", 0)), reverse=True)
+    return [_wellness_words(m.get("text", "")) for m in out]
+
+
+def pick_wellness(D: dt.date, history, lines: list = None) -> str:
+    """Eve 12/11: the line Lucy used LONGEST ago (never-used first). Reads what
+    really went out, so adding/editing lines never brings back a recent one.
+    A post 'is' a line when they share 60%+ of their words (survives edits)."""
+    import random
+    lines = lines or WELLNESS_LINES
+    if history is None:
+        return wellness_line(D, lines)
+
+    def last_used(line):
+        w = _wellness_words(line)
+        for i, h in enumerate(history):
+            if w and len(w & h) >= 0.6 * min(len(w), len(h) or 1):
+                return i                                  # 0 = yesterday's
+        return len(history) + 1                           # never used: first in line
+
+    age = {ln: last_used(ln) for ln in lines}
+    oldest = max(age.values())
+    pool = [ln for ln in lines if age[ln] == oldest]
+    return random.Random(f"wellness-{D.isoformat()}").choice(pool)
 
 
 # ICE BREAKERS (Camila + Eve 12/3): ONE a day, Mon-Fri, 12:20 PM CT, @channel.
@@ -1515,7 +1577,8 @@ def post(mode: str, data, D: dt.date, channel: str, force: bool = False,
         print(f"holiday: posted to {channel}")
         return
     if mode == "wellness":                      # Eve 12/4 (option A): the break IS tagged
-        cl.chat_postMessage(channel=channel, text=f"{TAG} {wellness_line(D)}")
+        line = pick_wellness(D, wellness_history(cl, channel, D))
+        cl.chat_postMessage(channel=channel, text=f"{TAG} {line}")
         print(f"wellness: posted to {channel}")
         return
     if mode in ("morning", "recording"):

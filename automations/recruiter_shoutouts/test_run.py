@@ -894,3 +894,25 @@ class HondurasTest(unittest.TestCase):
                          "*Perla* is at 10 qualified today! ¡Qué chivo! Va pues, sigan así 😎")
         self.assertEqual(r.add_closer("⭐ *Perla* found one 🙌", "💃 ¡Que suene la punta!"),
                          "⭐ *Perla* found one! ¡Que suene la punta! 🙌")
+
+    def test_wellness_picks_longest_unused_from_channel(self):
+        """Eve 12/11: no break line comes back until every other one went out,
+        even after lines get added (reads the channel, not the date)."""
+        n = len(r.WELLNESS_LINES)
+        history, got = [], []
+        D = dt.date(2026, 12, 14)
+        for i in range(3 * n):
+            line = r.pick_wellness(D + dt.timedelta(days=i), history)
+            got.append(line)
+            history.insert(0, r._wellness_words(f"<!channel> :droplet: {line}"))
+        for k in range(0, 3 * n, n):
+            self.assertEqual(sorted(got[k:k + n]), sorted(r.WELLNESS_LINES))
+        for a_, b_ in zip(got, got[1:]):
+            self.assertNotEqual(a_, b_)
+        # a line posted yesterday (Slack shortcodes, tag) is recognized and skipped
+        y = [r._wellness_words("<!channel> :no_mobile_phones: Zoom fatigue is real: take a break, "
+                               "cámara off 5 minutos, estiren y tomen agua :droplet:")]
+        for i in range(30):
+            self.assertNotIn("Zoom fatigue", r.pick_wellness(D + dt.timedelta(days=i), y))
+        # unreadable channel -> date rotation still works
+        self.assertIn(r.pick_wellness(D, None), r.WELLNESS_LINES)
