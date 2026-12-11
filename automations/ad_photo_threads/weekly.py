@@ -215,7 +215,8 @@ def list_text(label: str, cands: List[collect.Candidate],
     lines = [f"*{label}*"]
     for c in cands:
         bits = [c.name, post._stars(c.stars), c.interviewer]
-        lines.append(f"{'✅' if post._ok(c) else '❌'} " + " · ".join(b for b in bits if b))
+        # Eve 12/11: Tre's AppStream people (nothing written) are ❔, not ❌.
+        lines.append(f"{post._mark(c)} " + " · ".join(b for b in bits if b))
         lines += post.note_lines(c)
     no_shot = [c.name for c in cands if not c.images]
     if no_shot:
@@ -248,9 +249,12 @@ def signature(cands: List[collect.Candidate]) -> str:
     """What a week's block shows, as a short hash: the nightly re-posts an
     ad's block only when this changed (a new day, a late photo, a ✅ turned
     ❌) -- an ad nobody interviewed from today costs no Slack calls."""
+    # The ❔ goes in only for AppStream people with no verdict, so every other
+    # office's blocks keep the signature they had (no re-post for them).
     parts = sorted("|".join([c.name, c.qualify or "", c.stars or "", c.interviewer or "",
                              ",".join(sorted(f.get("id", "") for f in c.images)),
-                             "/".join(c.notes)]) for c in cands)
+                             "/".join(c.notes)] + (["?"] if post._unknown(c) else []))
+                   for c in cands)
     return hashlib.sha1("\n".join(parts).encode("utf-8")).hexdigest()[:12]
 
 

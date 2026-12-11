@@ -71,3 +71,22 @@ class Verdict(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WeeklyList(unittest.TestCase):
+    """Eve 12/11: the week's list showed Tre's AppStream people as ❌."""
+    def test_appstream_person_is_question_mark(self):
+        from automations.ad_photo_threads import weekly
+        a = collect.Candidate(name="Ana Lopez", title_raw="", interviewer="", stars="", source="", qualify="", from_appstream=True)
+        b = collect.Candidate(name="Bo Diaz", title_raw="", interviewer="", stars="", source="", qualify="Disqualify")
+        text = weekly.list_text("Monday", [a, b])
+        self.assertIn("❔ Ana Lopez", text)
+        self.assertIn("❌ Bo Diaz", text)
+
+    def test_signature_unchanged_for_everyone_else(self):
+        from automations.ad_photo_threads import weekly
+        b = collect.Candidate(name="Bo Diaz", title_raw="", interviewer="", stars="", source="", qualify="Disqualify")
+        a = collect.Candidate(name="Bo Diaz", title_raw="", interviewer="", stars="", source="", qualify="Disqualify", from_appstream=True)
+        self.assertEqual(weekly.signature([b]), weekly.signature([a]))
+        a.qualify = ""
+        self.assertNotEqual(weekly.signature([b]), weekly.signature([a]))
