@@ -20825,6 +20825,30 @@
    "timeout_minutes": 2,
    "machine": "Lucy 1"
   },
+  "kick_lucy4_queue": {
+   "on_scheduler": false,
+   "display_name": "Restart Lucy 4's queue reader (from Lucy 3)",
+   "_note": "MANUAL HANDLE (2026-12-11). Lucy 4 stopped checking in at 02:27 CT and skipped its 4am batch while staying up on the LAN (peer_probe from Lucy 3: ping + :22 open, idle). This runs on Lucy 3 (same LAN): pulls, kickstarts Lucy 4's mini-control lanes over SSH, prints the top processes. Fails fast if Lucy 3 has no key for Lucy 4 (its provisioning notes say peers have been refused).",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.kick_peer_queue"
+   ],
+   "base_args": [
+    "--target",
+    "lucy4"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "close_on": "exit_zero",
+   "timeout_minutes": 2,
+   "machine": "Lucy 3"
+  },
   "social_media_posting": {
    "on_scheduler": false,
    "display_name": "Alphalete social media posting (Run Now)",
