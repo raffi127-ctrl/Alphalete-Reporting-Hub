@@ -312,6 +312,12 @@ def send_text(png: Path, caption: str, live: bool) -> Dict:
     see the group (read-only) and sends nothing."""
     from automations.b2b_dispositions import text_post as tp
     from automations.gap_alerts import config as GA
+    # Raf 2026-12-10: the room moved to Slack, to THIS board's own channel,
+    # which already gets the picture every hour. Posting the 2/5/9 PM text
+    # there too would put the same picture in twice -- so it is done already.
+    if tp.slack_instead_for(TEXT_GROUP) == CHANNEL_ID:
+        return {"ok": True, "group": TEXT_GROUP, "skipped": "same channel",
+                "resolved_name": "Slack " + CHANNEL_NAME, "participants": "slack"}
     if live and not GA.can_text():
         raise RuntimeError("this machine can't text (not in TEXTING_MACHINES)")
     return tp.send_to_group(TEXT_GROUP, caption, [png], dry_run=not live)
@@ -431,8 +437,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     if want_text:
         # Raises on failure (logged, ticket); Slack above is already saved, so
         # the next tick retries only the text, inside the same late limit.
-        send_text(picture(slot), text_caption(slot, day, rows), live=True)
-        print("[spectrum_board] texted %s" % TEXT_GROUP)
+        r = send_text(picture(slot), text_caption(slot, day, rows), live=True)
+        print("[spectrum_board] %s %s" % (
+            "no text: already in" if r.get("skipped") else "texted",
+            CHANNEL_NAME if r.get("skipped") else TEXT_GROUP))
         if a.tick:
             state.setdefault("posted", {})[key + "|text"] = now.isoformat()
             _save(state, day)

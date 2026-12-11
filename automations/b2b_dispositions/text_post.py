@@ -363,6 +363,88 @@ def _to_bundle(name: str, text: str, image_paths: Sequence,
     return result
 
 
+# --- a room that moved to Slack ----------------------------------------------
+# Raf 2026-12-10 (#alphalete-sales-knocking-data, "Knocking data from text"):
+# "Can we basically end all the text messages that come through here in this
+# iMessage chat and just move it to the Slack channel, please?" Megan
+# 2026-12-11: "functioning the exact same - just removed from text".
+#
+# So a send to a chat listed here posts to its Slack channel INSTEAD: same
+# words, same pictures, same moment. Cadence and every "nothing changed" skip
+# live in the callers, before this, so they carry over untouched. One table
+# moves every report that texted the room (owner sales, the ECO scoreboard,
+# gap alerts, line up, DD, GPS alerts, times of sales, end of day) on every
+# Lucy at once, and a new report that names the room lands in Slack too.
+# Nothing is ever texted to a chat listed here. Keys: lower-case, trimmed.
+SLACK_INSTEAD = {
+    "knocking chat a-players": "C0C8KBT065D",  # #alphalete-sales-knocking-data
+}
+
+
+def slack_instead_for(name: str, dest: Optional[Dict] = None) -> str:
+    """The Slack channel id this chat moved to, or "" if it is still texted.
+    Checks the name AND a pinned destination's group name."""
+    for n in (name, (dest or {}).get("group")):
+        ch = SLACK_INSTEAD.get(str(n or "").strip().lower())
+        if ch:
+            return ch
+    return ""
+
+
+def _slack_safe(text: str) -> str:
+    """A text is plain; Slack reads & < > as markup. Escaped, a line arrives
+    exactly as it was typed."""
+    return ((text or "").replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;"))
+
+
+def _to_slack(name: str, text: str, image_paths: Sequence, dry_run: bool,
+              dest: Optional[Dict] = None,
+              need_image: bool = False) -> Optional[Dict]:
+    """Post to the Slack channel a chat moved to (SLACK_INSTEAD). None = the
+    chat is still texted, send as usual. Same refusals as a text: never an
+    empty post, and never a picture post without its picture."""
+    channel = slack_instead_for(name, dest)
+    if not channel:
+        return None
+    images = [Path(p) for p in (image_paths or [])]
+    missing = [str(p) for p in images if not p.exists()]
+    images = [p for p in images if p.exists()]
+    result = {"group": name, "text": text, "dry_run": dry_run,
+              "images": [str(p) for p in images], "missing": missing,
+              "sent_images": [], "slack_instead": channel,
+              "chat_id": "slack:" + channel,
+              "resolved_name": "Slack " + channel, "participants": "slack",
+              "ok": False}
+    if dry_run:
+        result["ok"] = True
+        return result
+    if need_image and not images:
+        raise GroupTextError(
+            "refusing to post %r (now Slack %s) with no image — the posting IS "
+            "the image. missing=%s" % (name, channel, missing))
+    if not images and not (text or "").strip():
+        raise GroupTextError(
+            "refusing to post %r (now Slack %s) with neither an image nor any "
+            "text" % (name, channel))
+    from automations.shared import slack_metrics_post as smp
+    client = smp._client()
+    body = _slack_safe(text).strip()
+    if images:
+        kw = {"initial_comment": body} if body else {}
+        client.files_upload_v2(
+            channel=channel,
+            file_uploads=[{"file": str(p), "filename": p.name} for p in images],
+            **kw)
+        result["sent_images"] = [str(p) for p in images]
+    else:
+        client.chat_postMessage(channel=channel, text=body)
+    result["sent_text"] = bool(body)
+    result["ok"] = True
+    print("text_post: %r is a Slack room now -> posted to %s" % (name, channel))
+    return result
+
+
 def _record_delivery(group: str, text: str) -> None:
     """Note a LIVE text to a group in the delivery ledger, so a text-only
     report can prove it delivered and close its own corrections ticket
@@ -395,6 +477,10 @@ def send_to_group(name: str, text: str, image_paths: Sequence,
     bundled = _to_bundle(name, text, image_paths, dry_run)
     if bundled is not None:
         return bundled
+    slacked = _to_slack(name, text, image_paths, dry_run, dest,
+                        need_image=not allow_textonly)
+    if slacked is not None:
+        return slacked
     images = [Path(p) for p in (image_paths or [])]
     missing = [str(p) for p in images if not p.exists()]
     images = [p for p in images if p.exists()]
@@ -478,6 +564,9 @@ def send_text_to_group(name: str, text: str, *, dry_run: bool = True,
     bundled = _to_bundle(name, text, [], dry_run)
     if bundled is not None:
         return bundled
+    slacked = _to_slack(name, text, [], dry_run, dest)
+    if slacked is not None:
+        return slacked
 
     result = {"group": name, "text": text, "dry_run": dry_run, "ok": False}
     info = resolve_dest(dest) if dest else resolve_group(name)
