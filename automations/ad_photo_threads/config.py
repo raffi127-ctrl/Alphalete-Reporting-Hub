@@ -328,6 +328,9 @@ NO_AD_ANSWERS = {
     # Salik, Eve 12/11: AppStream 21328 spells her "Nevaeh Grace Smith"
     # (Total First Interviews 12/8).
     "2026-12-08|neveah grace": "AT&T Sales Representative",
+    # Kash 12/10: Lucia typed "Job ad: <Unknown>"; the one Edward in AppStream
+    # 22177 that day is Edward Warren.
+    "2026-12-10|edward": "Entry Level Customer Associate - AT&T Sales ? Crowley TX",
     # Kash, Eve 12/11: same for 12/9 (AppStream 22177, Total First Interviews
     # 12/9). Not "Marcus": two that day (Jordan, Enrollment FW; Johnson, Newark).
     "2026-12-09|ann": "AT&T Sales Representative ? Benbrook TX",   # Ann Duran
