@@ -22,6 +22,18 @@ data rows the pull backfills every period of the year (newest first), not just t
   python -m automations.raf_override_by_icd.run                     # daily: refresh + picture if new week
   python -m automations.raf_override_by_icd.run --periods 1,2,...,12 # backfill
   python -m automations.raf_override_by_icd.run --no-pull --picture force --dry-run
+EXTRA ROWS UNDER THE ICD GRID (Maud 2026-12-11: "make sure Credico gets added to Raf", plus his Special
+Overrides and the Profit Sharing she posts — "add to ICD picture"):
+  + Credico            Tableau MY OVERRIDE SUMMARY with Select Overrides = Credico, per month (same pull as
+                       Carlos's, carlos_security_ledger.write_credico) -> tab 'Credico Overrides (Tableau)';
+                       the grid adds every ICD's processed-week columns (not 'Period Total', not the grand-total row).
+  + Special Override   Tableau ResATTSpecialDealOverride-Raf / RafOverrideBonus, sheet 'Payout- Raf wow' (same view
+                       raf_special_slack reads) -> tab 'Special Override (Tableau)', 'Raf Payout Total' per week.
+  + Profit Sharing     read from Running TOTALS 2026 '2026 PERIODS' table (col D, typed by Maud); shown once per
+                       period, in that period's newest week column.
+  ALL OVERRIDES        standard + the three above.
+The grid formula + the row styling are (re)written every run, so the sheet can't drift from this file.
+
 Python 3.9-safe; macOS + Windows.
 """
 from __future__ import annotations
@@ -43,6 +55,32 @@ RAF_SLACK, MAUD_SLACK = "U045Z8N0ZQC", "U045USN7NCD"        # resources/owner-sl
 GROUP = [RAF_SLACK, MAUD_SLACK]
 WORK = Path.home() / ".config" / "recruiting-report" / "raf_override_by_icd"
 STATE = WORK / "state.json"
+CREDICO_TAB = ledger.CREDICO_TAB                            # 'Credico Overrides (Tableau)'
+SPECIAL_TAB = "Special Override (Tableau)"
+SPECIAL_HEADER = ["Week (Sun)", "Processed week", "New Fiber Estimate", "Override Estimate (units)",
+                  "Raf Bonus Payout ($/unit)", "Raf Payout Total", "Pulled"]
+TOTALS_TAB = "Running TOTALS 2026"                          # '2026 PERIODS' table: A17:A29 period, D Profit Sharing
+EPOCH = dt.date(1899, 12, 30)
+
+C, S = "'%s'!" % CREDICO_TAB, "'%s'!" % SPECIAL_TAB
+GRID_FORMULA = (
+    '=LET(wk,SORT(UNIQUE(FILTER(A2:A,A2:A<>"")),1,FALSE),icd,UNIQUE(FILTER(D2:D,D2:D<>"")),'
+    'hdr,MAP(wk,LAMBDA(w,"P"&REGEXEXTRACT(XLOOKUP(w,A2:A,C2:C),"\\d+$")&CHAR(10)&"wk "&TEXT(w,"m/d"))),'
+    'grid,MAKEARRAY(ROWS(icd),ROWS(wk),LAMBDA(r,c,SUMIFS(F2:F,D2:D,INDEX(icd,r),A2:A,INDEX(wk,c)))),'
+    'tot,BYROW(grid,LAMBDA(x,SUM(x))),'
+    'act,BYROW(grid,LAMBDA(x,SUMPRODUCT(--(CHOOSECOLS(x,SEQUENCE(MIN(8,COLUMNS(x))))<>0)))),'
+    'body,SORT(FILTER(HSTACK(icd,tot,grid),act>0),2,FALSE),'
+    'std,BYCOL(CHOOSECOLS(body,SEQUENCE(1,COLUMNS(body)-2,3)),LAMBDA(x,SUM(x))),'
+    'cred,TRANSPOSE(MAP(wk,LAMBDA(w,SUMPRODUCT((' + C + 'D2:D3000=TEXT(w,"mm/dd/yyyy"))*(' + C + 'B2:B3000<>"Override Grand Total To Icd"),' + C + 'E2:E3000)))),'
+    'spec,TRANSPOSE(MAP(wk,LAMBDA(w,SUMIFS(' + S + 'F2:F,' + S + 'A2:A,w)))),'
+    'pls,MAP(wk,LAMBDA(w,XLOOKUP(w,A2:A,C2:C))),'
+    "ps,TRANSPOSE(MAP(wk,pls,LAMBDA(w,pl,IF(w=MAX(FILTER(wk,pls=pl)),"
+    "SUMIFS('" + TOTALS_TAB + "'!D17:D29,'" + TOTALS_TAB + "'!A17:A29,VALUE(REGEXEXTRACT(pl,\"\\d+$\"))),0)))),"
+    'all,ARRAYFORMULA(std+cred+spec+ps),'
+    'VSTACK(HSTACK("ICD  ·  every week on file"&CHAR(10)&"color = pay period","Total",TRANSPOSE(hdr)),'
+    'HSTACK("STANDARD TOTAL",SUM(std),std),body,'
+    'HSTACK("+ Credico",SUM(cred),cred),HSTACK("+ Special Override",SUM(spec),spec),'
+    'HSTACK("+ Profit Sharing (per period)",SUM(ps),ps),HSTACK("ALL OVERRIDES",SUM(all),all)))')
 
 
 def _check_login() -> None:
@@ -69,6 +107,80 @@ def ensure_tab(svc) -> str:
     return "copied Carlos's tab layout to Raf's sheet (data rows cleared)"
 
 
+def _sunday(d: dt.date) -> dt.date:
+    return d - dt.timedelta(days=(d.weekday() + 1) % 7)
+
+
+def write_special(svc, periods: list) -> str:
+    """Raf's Special Override per processed week -> SPECIAL_TAB, keyed by week (a re-pulled week replaces its row)."""
+    from automations.override_bulletin import pulls as P
+    from automations.override_bulletin.raf_special_slack import parse_weeks
+    from automations.shared.tableau_patchright import tableau_session
+    gids = snap._gids(svc, RAF_PNL)
+    if SPECIAL_TAB not in gids:
+        svc.batchUpdate(spreadsheetId=RAF_PNL, body={"requests": [{"addSheet": {"properties": {
+            "title": SPECIAL_TAB, "gridProperties": {"rowCount": 500, "columnCount": 8, "frozenRowCount": 1}}}}]}).execute()
+    have = svc.values().get(spreadsheetId=RAF_PNL, range="'%s'!A2:G" % SPECIAL_TAB,
+                            valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
+    keep = {r[0]: r for r in have if r and isinstance(r[0], (int, float))}
+    today, got = dt.date.today().isoformat(), 0
+    WORK.mkdir(parents=True, exist_ok=True)
+    with tableau_session(headless=True, verbose=False) as page:
+        for n in periods:
+            out = WORK / ("special_P%d.csv" % n)
+            try:
+                weeks, used = P._download_first_nonempty(P.RAF_BONUS_VIEW, P.RAF_BONUS_SHEET, out,
+                                                         P.period_candidates("Period %d" % n), page=page,
+                                                         verbose=False, accept=lambda rs: parse_weeks(rs) or None)
+            except Exception as e:  # noqa: BLE001 — an empty future period is normal
+                log("special P%d: nothing (%s)" % (n, str(e)[:80]))
+                continue
+            for d, v in (weeks or {}).items():
+                if v.get("total") is None:
+                    continue
+                wk = (_sunday(d) - EPOCH).days
+                keep[wk] = [wk, d.isoformat(), v.get("fiber", ""), v.get("units", ""), v.get("rate", ""),
+                            round(v["total"], 2), today]
+                got += 1
+            log("special P%d (%s): %s" % (n, used, ", ".join("%s $%s" % (d.strftime("%m/%d"), v.get("total"))
+                                                          for d, v in sorted((weeks or {}).items()))))
+    rows = sorted(keep.values(), key=lambda r: -r[0])
+    svc.values().clear(spreadsheetId=RAF_PNL, range="'%s'!A2:G500" % SPECIAL_TAB).execute()
+    svc.values().update(spreadsheetId=RAF_PNL, range="'%s'!A1:G%d" % (SPECIAL_TAB, len(rows) + 1),
+                        valueInputOption="RAW", body={"values": [SPECIAL_HEADER] + rows}).execute()
+    return "special: %d weeks refreshed from periods %s; %d on the tab" % (got, periods, len(rows))
+
+
+def ensure_grid(svc) -> str:
+    """Grid formula at I1 + styling for the extra rows (idempotent)."""
+    gids = snap._gids(svc, RAF_PNL)
+    for tab, hdr in ((CREDICO_TAB, ledger.CREDICO_HEADER), (SPECIAL_TAB, SPECIAL_HEADER)):
+        if tab not in gids:   # the formula needs both tabs to exist, even before their first pull
+            svc.batchUpdate(spreadsheetId=RAF_PNL, body={"requests": [{"addSheet": {"properties": {
+                "title": tab, "gridProperties": {"rowCount": 3000 if tab == CREDICO_TAB else 500,
+                                                 "columnCount": 8, "frozenRowCount": 1}}}}]}).execute()
+            svc.values().update(spreadsheetId=RAF_PNL, range="'%s'!A1" % tab, valueInputOption="RAW",
+                                body={"values": [hdr]}).execute()
+    svc.values().update(spreadsheetId=RAF_PNL, range="'%s'!I1" % ICD_TAB, valueInputOption="USER_ENTERED",
+                        body={"values": [[GRID_FORMULA]]}).execute()
+    gid = snap._gids(svc, RAF_PNL)[ICD_TAB]
+    # NOT ranges=[...]: a ranged get leaves conditionalFormats out, which made this check always miss
+    cfs = next(x.get("conditionalFormats", []) for x in svc.get(
+        spreadsheetId=RAF_PNL, fields="sheets(properties(sheetId),conditionalFormats)").execute()["sheets"]
+        if x["properties"]["sheetId"] == gid)
+    if any("ALL OVERRIDES" in json.dumps(c) for c in cfs):
+        return "grid formula set (styling already there)"
+    gray = {"red": 0.929, "green": 0.949, "blue": 0.969}
+    rng = lambda c0, c1: {"sheetId": gid, "startRowIndex": 2, "endRowIndex": 400, "startColumnIndex": c0, "endColumnIndex": c1}
+    rule = lambda r, f, fmt: {"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [r], "booleanRule": {
+        "condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": f}]}, "format": fmt}}}}
+    svc.batchUpdate(spreadsheetId=RAF_PNL, body={"requests": [
+        rule(rng(8, 10), '=LEFT($I3,2)="+ "', {"textFormat": {"italic": True}}),
+        rule(rng(8, 90), '=$I3="ALL OVERRIDES"', {"backgroundColor": gray, "textFormat": {"bold": True}}),
+    ]}).execute()
+    return "grid formula set + extra-row styling added"
+
+
 def _state() -> dict:
     try:
         return json.loads(STATE.read_text())
@@ -81,13 +193,17 @@ def picture(svc, mode: str, dry: bool, out_dir: Path) -> str:
     if not week or week.startswith("#"):   # empty tab → the grid formula shows #N/A
         return "picture: grid is empty — nothing sent"
     st = _state()
-    key = "%s|%s" % ("wk " + week.split("wk ")[-1] if "wk " in week else week, total)
+    last = int(rng.rsplit(":", 1)[1].lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+    allin = (svc.values().get(spreadsheetId=RAF_PNL, range="'%s'!K%d" % (ICD_TAB, last)).execute()
+             .get("values", [[""]]) or [[""]])[0][0]
+    # a Special / Credico / Profit Sharing arrival for an already-sent week changes ALL OVERRIDES → resend
+    key = "%s|%s|%s" % ("wk " + week.split("wk ")[-1] if "wk " in week else week, total, allin)
     if mode != "force" and key == st.get("icd_key"):
-        return "picture: no change (%s = %s) — not sent" % (week, total)
+        return "picture: no change (%s = %s, all %s) — not sent" % (week, total, allin)
     gid = snap._gids(svc, RAF_PNL)[ICD_TAB]
     png = snap.export_png(gid, rng, out_dir / ("raf-override-by-icd-%s.png" % dt.date.today().isoformat()), sheet_id=RAF_PNL)
     from automations.shared.slack_metrics_post import dm_users_with_file
-    res = dm_users_with_file(png, users=GROUP, comment="Override by ICD updated · newest %s = %s" % (week, total),
+    res = dm_users_with_file(png, users=GROUP, comment="Override by ICD updated · newest %s = %s standard · %s all overrides" % (week, total, allin),
                              file_name=png.name, dry_run=dry)
     if not dry:
         st.update(icd_key=key, last_sent=dt.datetime.now().isoformat(timespec="seconds"))
@@ -106,6 +222,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     svc = _svc()
     log(ensure_tab(svc))
+    log(ensure_grid(svc))
     if not a.no_pull:
         _check_login()
         m = dt.date.today().month
@@ -115,6 +232,26 @@ def main(argv=None) -> int:
             # empty tab = first run on the Lucy box → backfill the whole year so the grid has history
             periods = [x for x in (m + 1, m, m - 1) if 1 <= x <= 13] if have else list(range(min(m + 1, 13), 0, -1))
         log(ledger.write_override_by_icd(svc, periods, sheet_id=RAF_PNL, out_dir=WORK))
+        # each extra pull is its own try: one Tableau view failing must not cost the picture
+        icd_periods = sorted({int(str(r[0]).rsplit("-", 1)[-1]) for r in svc.values().get(
+            spreadsheetId=RAF_PNL, range="'%s'!C2:C5000" % ICD_TAB).execute().get("values", []) if r and r[0]})
+        try:
+            have = svc.values().get(spreadsheetId=RAF_PNL, range="'%s'!A2:A3" % SPECIAL_TAB).execute().get("values", [])
+            sp = [x for x in (m + 1, m, m - 1) if 1 <= x <= 13] if have else sorted(set(icd_periods) | {m}, reverse=True)
+            log(write_special(svc, sp))
+        except Exception as e:  # noqa: BLE001
+            log("special failed (rest of the run is fine): %s" % str(e)[:160])
+        try:
+            have = svc.values().get(spreadsheetId=RAF_PNL, range="'%s'!A2:A3" % CREDICO_TAB).execute().get("values", [])
+            first = dt.date.today().replace(day=1)
+            back = 2 if have else 6                       # empty tab → backfill the months the grid covers
+            months, d = [], first
+            for _ in range(back):
+                d = (d - dt.timedelta(days=1)).replace(day=1)
+                months.append(d.strftime("%b"))
+            log(ledger.write_credico(svc, months, sheet_id=RAF_PNL, out_dir=WORK))
+        except Exception as e:  # noqa: BLE001
+            log("credico failed (rest of the run is fine): %s" % str(e)[:160])
     if a.picture != "off":
         out = Path(a.out) if a.out else Path(tempfile.mkdtemp())
         out.mkdir(parents=True, exist_ok=True)

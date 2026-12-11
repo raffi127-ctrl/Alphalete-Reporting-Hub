@@ -716,20 +716,20 @@ def _pick_combo(page, want: str, tag: str) -> bool:
     return False
 
 
-def write_credico(svc, months: list[str]) -> str:
-    """Carlos's Credico overrides per downline ICD and month → tab 'Credico Overrides (Tableau)', keyed by (month, owner, office, column)."""
+def write_credico(svc, months: list[str], sheet_id: str = PNL_SHEET_ID, out_dir: Path = OUT_DIR) -> str:
+    """The signed-in owner's Credico overrides (Carlos by default; raf_override_by_icd passes Raf's sheet) per downline ICD and month → tab 'Credico Overrides (Tableau)', keyed by (month, owner, office, column)."""
     from automations.shared.tableau_patchright import download_crosstab_patchright, tableau_session
     from automations.override_bulletin.pulls import read_crosstab, _with_filter
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    tabs = {x["properties"]["title"] for x in svc.get(spreadsheetId=PNL_SHEET_ID, fields="sheets.properties").execute()["sheets"]}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tabs = {x["properties"]["title"] for x in svc.get(spreadsheetId=sheet_id, fields="sheets.properties").execute()["sheets"]}
     if CREDICO_TAB not in tabs:
-        svc.batchUpdate(spreadsheetId=PNL_SHEET_ID, body={"requests": [{"addSheet": {"properties": {"title": CREDICO_TAB, "gridProperties": {"rowCount": 2000, "columnCount": 12, "frozenRowCount": 1}}}}]}).execute()
-    have = svc.values().get(spreadsheetId=PNL_SHEET_ID, range=f"'{CREDICO_TAB}'!A2:G", valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
+        svc.batchUpdate(spreadsheetId=sheet_id, body={"requests": [{"addSheet": {"properties": {"title": CREDICO_TAB, "gridProperties": {"rowCount": 2000, "columnCount": 12, "frozenRowCount": 1}}}}]}).execute()
+    have = svc.values().get(spreadsheetId=sheet_id, range=f"'{CREDICO_TAB}'!A2:G", valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
     keep = {(r[0], r[1], r[2], r[3]): r for r in have if len(r) >= 5}
     today, got = dt.date.today().isoformat(), 0
     with tableau_session(headless=True, verbose=False) as pg:
         for mon in months:
-            path = OUT_DIR / f"Credico_{mon}.csv"
+            path = out_dir / f"Credico_{mon}.csv"
             def hook(page, _viz=None, mon=mon):
                 if not _pick_combo(page, "Credico", mon):
                     raise RuntimeError("no 'Credico' choice on the view")
@@ -751,8 +751,8 @@ def write_credico(svc, months: list[str]) -> str:
             got += len(rows)
             log(f"credico {mon}: {len(rows)} cells; " + "; ".join(f"{o} {c} {a:,.2f}" for o, _, c, a in rows[:12]))
             out = sorted(keep.values(), key=lambda r: (str(r[0]), str(r[1]), str(r[3])))
-            svc.values().clear(spreadsheetId=PNL_SHEET_ID, range=f"'{CREDICO_TAB}'!A2:G2000").execute()
-            svc.values().update(spreadsheetId=PNL_SHEET_ID, range=f"'{CREDICO_TAB}'!A1:G{len(out) + 1}", valueInputOption="RAW", body={"values": [CREDICO_HEADER] + out}).execute()
+            svc.values().clear(spreadsheetId=sheet_id, range=f"'{CREDICO_TAB}'!A2:G2000").execute()
+            svc.values().update(spreadsheetId=sheet_id, range=f"'{CREDICO_TAB}'!A1:G{len(out) + 1}", valueInputOption="RAW", body={"values": [CREDICO_HEADER] + out}).execute()
     return f"credico: {got} cells from months {months}; {len(keep)} on the tab"
 
 
