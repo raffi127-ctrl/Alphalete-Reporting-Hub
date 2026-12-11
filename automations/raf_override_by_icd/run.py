@@ -66,7 +66,7 @@ EPOCH = dt.date(1899, 12, 30)
 C, S = "'%s'!" % CREDICO_TAB, "'%s'!" % SPECIAL_TAB
 SPEC_LABEL, PS_LABEL = "Special Override", "Profit Sharing (per period)"
 STYLE_VERSION = 6                                         # bump when a row color/format changes → rules rebuilt
-STD_LABEL, ALL_LABEL = "STANDARD + CREDICO", "ALL OVERRIDES"   # standard total sits UNDER the ICDs (Maud 12/11)
+STD_LABEL, ALL_LABEL = "Standard + Credico", "ALL OVERRIDES"   # standard total sits UNDER the ICDs (Maud 12/11)
 # Credico is folded INTO each ICD's weekly cell (Maud 12/11: "Can the Credico be part of the Standard overrides"),
 # so the ICD list is the standard ICDs plus any Credico-only ICD; 'Period Total' columns + the grand-total row skipped.
 CRED_OK = '(' + C + 'B2:B3000<>"")*(' + C + 'B2:B3000<>"Override Grand Total To Icd")*(' + C + 'D2:D3000<>"Period Total")'
@@ -193,7 +193,7 @@ def ensure_grid(svc) -> str:
         ('=$I2="%s"' % SPEC_LABEL, {"backgroundColor": purple, "textFormat": {"bold": True, "foregroundColor": white}}),
         ('=$I2="%s"' % PS_LABEL, {"backgroundColor": maroon, "textFormat": {"bold": True, "foregroundColor": white}}),
     ]
-    own_marks = (STD_LABEL, SPEC_LABEL, PS_LABEL, ALL_LABEL, "SPECIAL & PROFIT SHARING", 'LEFT($I3,2)')
+    own_marks = (STD_LABEL, SPEC_LABEL, PS_LABEL, ALL_LABEL, "STANDARD + CREDICO", "SPECIAL & PROFIT SHARING", 'LEFT($I3,2)')
     ff = lambda c: c["booleanRule"]["condition"]["values"][0]["userEnteredValue"]
     rows = [c for c in cfs if c["ranges"][0].get("startRowIndex", 0) != 0]
     body = [c for c in rows if not any(k in ff(c) for k in own_marks) and c["ranges"][0].get("startRowIndex") in (1, 2)
