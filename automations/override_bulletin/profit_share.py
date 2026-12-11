@@ -28,6 +28,13 @@ arrival date, minus 5 days. P10-2026 arrived Mon 11/9 -> Fri 11/13 bulletin ->
 — that Friday's is already out. The posted date is kept only as a fallback if
 the email has no readable Date header.
 
+ONE PERIOD PER EMAIL (Eve 2026-12-11): the P11 workbook carries the P10 column
+too (every period of the year, YTD-style). Reading every column of the newest
+email re-assigned P10 to the week the P11 email arrived: WE 12.6.26 got Raf's
+P10 $24,246.02 a second time, on top of P11, while 11.8.26 lost it. Each email
+now counts ONLY the period its subject names ("Profit Share - P11 - 2026"); with
+no period in the subject, only the newest period column in the file.
+
 STATELESS on purpose: the inbox IS the state. Every fill/backtrack re-reads the
 emails, so a re-run never adds it twice and a backtrack rebuild of that week
 keeps it instead of erasing it.
@@ -46,6 +53,7 @@ ATTACH_RE = re.compile(r"profit\s*shar.*\.xlsx$", re.I)
 NET_LABEL = "profit sharing net of m&c reserve"
 GROSS_LABEL = "raf hidalgo's profit share"
 _PERIOD_RE = re.compile(r"^P(\d{1,2})-(\d{4})$")
+_SUBJECT_PERIOD_RE = re.compile(r"\bP\s*(\d{1,2})\s*-\s*(\d{4})\b", re.I)
 _POSTED_RE = re.compile(
     r"posted to your security account by(?: EOD)?\s+([A-Z][a-z]+ \d{1,2},? \d{4})",
     re.I)
@@ -99,6 +107,29 @@ def parse_xlsx(path) -> Dict[str, Dict[str, float]]:
     return out
 
 
+def subject_period(subject: str) -> Optional[str]:
+    """'Profit Share - P11 - 2026 - Rafael Hidalgo' -> 'P11-2026' (None if absent)."""
+    m = _SUBJECT_PERIOD_RE.search(subject or "")
+    return f"P{int(m.group(1))}-{m.group(2)}" if m else None
+
+
+def _period_key(per: str):
+    m = _PERIOD_RE.match(per)
+    return (int(m.group(2)), int(m.group(1))) if m else (0, 0)
+
+
+def own_periods(parsed: Dict[str, dict], subject: str) -> Dict[str, dict]:
+    """Only the period this email is FOR — never the older columns the workbook
+    repeats (see ONE PERIOD PER EMAIL above)."""
+    want = subject_period(subject)
+    if want:
+        return {want: parsed[want]} if want in parsed else {}
+    if not parsed:
+        return {}
+    newest = max(parsed, key=_period_key)
+    return {newest: parsed[newest]}
+
+
 def posted_date(body: str, fallback: Optional[dt.date]) -> Optional[dt.date]:
     m = _POSTED_RE.search(body or "")
     if m:
@@ -147,7 +178,8 @@ def fetch(since_days: int = SINCE_DAYS, verbose: bool = True) -> List[dict]:
             if not raw or not raw[0]:
                 continue
             msg = email.message_from_bytes(raw[0][1])
-            if "rafael hidalgo" not in EI._decode(msg.get("Subject", "")).lower():
+            subject = EI._decode(msg.get("Subject", ""))
+            if "rafael hidalgo" not in subject.lower():
                 continue
             try:
                 sent = parsedate_to_datetime(msg["Date"]).date()
@@ -160,7 +192,7 @@ def fetch(since_days: int = SINCE_DAYS, verbose: bool = True) -> List[dict]:
                     continue
                 path = OUT_DIR / EI._safe_name(fn)
                 path.write_bytes(part.get_payload(decode=True))
-                for per, amt in parse_xlsx(path).items():
+                for per, amt in own_periods(parse_xlsx(path), subject).items():
                     if per in by_period:
                         continue
                     # Week = when the email ARRIVED (Eve 2026-11-13); the

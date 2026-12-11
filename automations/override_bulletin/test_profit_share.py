@@ -48,6 +48,23 @@ class ProfitShareTest(unittest.TestCase):
               {"week": None, "net": 99.0}]
         self.assertEqual(PS.by_week(es), {"11.15.26": 15.5})
 
+    def test_each_email_counts_only_its_own_period(self):
+        # The P11 workbook repeats P10's column: P10 must stay with P10's email
+        # (WE 11.8.26), not move to the week P11's email arrived (Eve 2026-12-11).
+        parsed = {"P10-2026": {"net": 24246.02, "gross": 26354.37},
+                  "P11-2026": {"net": 25303.19, "gross": 27503.47}}
+        self.assertEqual(
+            list(PS.own_periods(parsed, "Profit Share - P11 - 2026 - Rafael Hidalgo")),
+            ["P11-2026"])
+        self.assertEqual(
+            list(PS.own_periods(parsed, "Fwd: Profit Share - P10-2026 - Rafael Hidalgo")),
+            ["P10-2026"])
+        # No period in the subject: only the newest column
+        self.assertEqual(list(PS.own_periods(parsed, "Profit Share - Rafael Hidalgo")),
+                         ["P11-2026"])
+        # Subject names a period the file lacks: nothing, never a guess
+        self.assertEqual(PS.own_periods(parsed, "Profit Share - P12 - 2026"), {})
+
 
 if __name__ == "__main__":
     unittest.main()
