@@ -23,6 +23,7 @@ compared with the list saved in output/org_board_roster_watch/state.json:
 
     python -m automations.org_board_roster_watch.run            # dry-run: prints, saves nothing
     python -m automations.org_board_roster_watch.run --send     # the real thing (Lucy only)
+    python -m automations.org_board_roster_watch.run --test     # sample DM to Maud, made-up names (Lucy only)
 
 Schedule: launchd com.alphalete.org-board-roster-watch on Lucy 4, daily 7:35 PM Central.
 """
@@ -148,7 +149,17 @@ def publish(status: str) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--send", action="store_true", help="DM Maud and save the list (default: dry-run)")
+    ap.add_argument("--test", action="store_true", help="DM Maud a sample with made-up names; saves nothing")
     a = ap.parse_args(argv)
+    if a.test:
+        from automations.icd_alerts import post
+        link = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/edit"
+        post._dm(MAUD, "*TEST: made-up names, nothing changed on the board*\n\n" + message(
+            {"Jane Sample": {"teams": ["ATT Fiber Team", "Raf's captainship"], "whole": True}},
+            {"John Example": {"teams": ["B2B"], "whole": True},
+             "Sam Sample": {"teams": ["Chan's captainship"], "whole": False}}, link))
+        print("test DM sent to Maud")
+        return 0
     try:
         now, link = read_board()
         old = load().get("roster")
