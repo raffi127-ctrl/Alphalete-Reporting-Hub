@@ -185,6 +185,7 @@ def carlos_red_rows(week: dt.date) -> tuple[dict, list]:
         # are the rent payments, so match the Tiller payee, not the label); also backed out of Investment
         maud = carlos_rent(lo, week, MAUD_PAYEE) or []
         mleft, in_maud = list(maud), 0.0
+        sec_in = 0.0   # x-marked security transfers IN from someone other than Nico
         raf_loan = 0.0   # money IN from Raf's company ("ALPHALETE MARKET - Raf", credit) = not an expense; kept out of Investment, NOT put on Total Debt to Raf (Maud 2026-12-04)
         for r in v:
             if isinstance(r[2], (int, float)) and r[2] > 40000 and str(r[4]).strip().lower() == "x" \
@@ -192,6 +193,12 @@ def carlos_red_rows(week: dt.date) -> tuple[dict, list]:
                 d, amt = EPOCH + dt.timedelta(days=int(r[2])), round(r[3], 2)
                 if r[3] < 0 and "alphalete market" in _n(r[1]) and "raf" in _n(r[1]):
                     raf_loan += r[3]
+                    continue
+                # money IN by security transfer from someone other than Nico:
+                # not an outside deal and not counted in Investment either (Maud 2026-12-11)
+                if r[3] < 0 and "security transfer from" in _n(r[1]) and not re.search(r"nicolas|murrugarra", _n(r[1])):
+                    sec_in += r[3]
+                    notes.append(f"Carlos: {-r[3]:,.2f} '{str(r[1]).strip()}' on {d:%m/%d} came in — kept OUT of Investment (not an outside deal)")
                     continue
                 mh = next((p for p in mleft if p == (d, amt)), None)
                 if mh:
@@ -231,7 +238,7 @@ def carlos_red_rows(week: dt.date) -> tuple[dict, list]:
         out = {"Indeed Charges": round(indeed, 2), "Outside Deals": -round(outside, 2), "ARS - interviewers": -850,
                "Rent/Utilities": -round(rent, 2) if rent else 0, "Food/Team Nights": round(food, 2), "Travel/Entertainment": round(travel, 2),
                "Nico's Management Fee": round(-fee, 2), "Maud's Bonus": -round(sum(a for _, a in maud), 2),
-               "Investment into local office": round(-(co - fee + travel + indeed - 850 - in_tab - in_maud - raf_loan), 2)}
+               "Investment into local office": round(-(co - fee + travel + indeed - 850 - in_tab - in_maud - raf_loan - sec_in), 2)}
         if raf_loan:
             notes.append(f"Carlos: {-raf_loan:,.2f} came in from Raf's company in {want} — kept OUT of Investment; "
                          f"not shown as debt (Maud 2026-12-04)")
@@ -429,6 +436,28 @@ def loans() -> tuple[dict, list]:
     return out, notes
 
 
+def carlos_capital(b: dict) -> dict:
+    """Carlos's Capital card isn't updating in Tiller. While Tiller's balance is more than 2 days old, use the number Maud
+    types on Mondays in 'Weekly Totals 24-26' (newest column, row 'Capital') instead (Maud 2026-12-11)."""
+    p = bank.PEOPLE["carlos"]
+    s = bank.sheets()
+    acc = s.values().get(spreadsheetId=p["tiller"], range="Accounts!A1:R100", valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
+    h = acc[0]
+    ia, iu = h.index("Account #"), (h.index("Last Update") if "Last Update" in h else None)
+    row = next((r for r in acc[1:] if len(r) > ia and str(r[ia]).strip().split(".")[0].zfill(4) == "2242"), None)
+    upd = row[iu] if row and iu is not None and iu < len(row) else None
+    if isinstance(upd, (int, float)) and EPOCH + dt.timedelta(days=int(upd)) >= dt.date.today() - dt.timedelta(days=2):
+        return b   # Tiller is current again
+    wt = s.values().get(spreadsheetId=p["sheet"], range=f"'{bank.TAB}'!A1:B{p['last_row']}", valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
+    cap = next((r[1] for r in wt if r and str(r[0]).strip() == "Capital" and len(r) > 1), None)
+    if isinstance(cap, (int, float)):
+        print(f"  carlos Capital: Tiller is stale — using {wt[0][1]} on {bank.TAB}: {abs(cap):,.2f} (Tiller had {b.get('Capital', 0):,.2f})")
+        b = dict(b, Capital=round(abs(cap), 2))
+    else:
+        print("  carlos Capital: Tiller is stale and no Capital number on Weekly Totals — kept Tiller's")
+    return b
+
+
 def banks(who: str) -> dict:
     """Tiller balances (via rc_bank_totals) -> Total CC Debt (negative) + Money in the Bank."""
     path = bank.tiller(who)
@@ -441,6 +470,8 @@ def banks(who: str) -> dict:
     if miss:
         print(f"  {who}: MISSING balances {miss} — totals left blank")
         return {}
+    if who == "carlos":
+        b = carlos_capital(b)
     print(f"  {who}: cards {cards}\n  {who}: cash  {cash}")
     return {"Total CC Debt": -round(sum(b[l] for l in cards), 2),
             "Money in the Bank": round(sum(b[l] for l in cash), 2)}
