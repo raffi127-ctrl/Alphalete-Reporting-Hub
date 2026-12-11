@@ -35,7 +35,8 @@ STATE_PATH = _CONFIG_DIR / "upline-chats-made.json"
 # Rodriguez; "Tiffany, who does lineup territory" is Tiffani Brown.
 UPLINES = (
     ("Raf", ("raf", "rafael", "rafael hidalgo", "raf hidalgo")),
-    ("Bas", ("bas", "bass", "bas elhassan")),
+    ("Bas", ("bas", "bass", "bas elhassan", "bas el hassan",
+             "basil elhassan", "basil el hassan")),
     ("JD", ("jd", "jd mascorro", "josh mascorro")),
     ("Al", ("al", "al kennel", "algemar kennel", "aglemar kennel", "algemar",
             "aglemar")),
@@ -74,7 +75,8 @@ TRAINER_BLANK = ("Your leader isn't in this chat yet. Support team, can you "
 # --------------------------------------------------------------------------
 # Tuesday Lucy makes the chat and STAYS in it (the Tuesday entry runs with
 # --no-leave). Wednesday morning, once the board has the trainer, she:
-#   1. adds the trainer to the chat if Tuesday couldn't (ADD_TRAINER),
+#   1. adds the trainer, their upline and the team leader to the chat
+#      (Raf: "add the upline as well as the upline team leader"; ADD_TRAINER),
 #   2. names the new start's leaders off the mind map (leaders.py),
 #   3. leaves.
 WEDNESDAY = 2   # weekday, Mon = 0
@@ -88,4 +90,7 @@ LEADERS_MSG = ("{first}, meet your leaders! 🙌\n{lines}\n"
 # for the support team to add the trainer, and Lucy still leaves -- exactly
 # what happens with this off.
 ADD_TRAINER = True
+
+# Anyone Lucy couldn't add (no sure number, or the click didn't take).
+ADD_ASK = "Support team, can you please add {names} to this chat? 🙂"
 ADD_LABELS = ("add member", "add members", "add people", "add contact")

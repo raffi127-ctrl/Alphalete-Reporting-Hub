@@ -458,7 +458,8 @@ class WednesdayAdd(unittest.TestCase):
         from automations.upline_chat import chat as CH
         plan = {"Macie Smith": {"first": "Macie", "trainer": "Jay Turnage",
                                 "msg": "Macie, meet your leaders!",
-                                "add_phone": "+14695551111", "why": "",
+                                "add": [["Jay Turnage", "+14695551111"]],
+                                "why": "",
                                 "leaders": None}}
         acted = {}
 
@@ -497,3 +498,46 @@ class WednesdayAdd(unittest.TestCase):
         rc, why, add, send = self._run("", ["+14695551111"])
         add.assert_not_called()
         self.assertNotIn("Support team", send.call_args[0][1])
+
+
+class WednesdayWhoGoesIn(unittest.TestCase):
+    """Raf 12/11: "add the upline as well as the upline team leader"."""
+
+    def _plan(self, ld, trainer="Travis", leaders=None):
+        p = _p("Jola Otubu", trainer=trainer)
+        p.terminated = False
+        tree = mock.Mock()
+        tree.leaders_for.return_value = ld
+        with mock.patch("automations.apex_new_starts.board.load",
+                        return_value=("Sales Board WE 12.13", [p])), \
+             mock.patch("automations.apex_new_starts.board.tab_monday",
+                        return_value=dt.date(2026, 12, 7)), \
+             mock.patch("automations.upline_chat.leaders.load_tree",
+                        return_value=("t", tree)), \
+             mock.patch.object(P, "trainer_book", return_value=P.TrainerBook(
+                 leaders=leaders or {})):
+            return R.wednesday_plan(dt.date(2026, 12, 9),
+                                    {"Jola Otubu": {"chat_id": "a"}},
+                                    log=lambda *_: None)["Jola Otubu"]
+
+    def test_trainer_upline_and_leader_all_go_in(self):
+        from automations.upline_chat import leaders as L
+        ld = L.Leaders(trainer="Travis Smith", upline="Zoria Johnson",
+                       team_leader="Jay Turnage", team="Alphaletes")
+        it = self._plan(ld, leaders={"travis smith": {"+14695550001"},
+                                     "zoria johnson": {"+14695550002"}})
+        self.assertEqual(it["add"], [["Travis Smith", "+14695550001"],
+                                     ["Zoria Johnson", "+14695550002"],
+                                     ["Jay Turnage", None]])
+
+    def test_office_uplines_never_added_again(self):
+        from automations.upline_chat import leaders as L
+        ld = L.Leaders(trainer="Mohammad Samandary",
+                       team_leader="Basil Elhassan", team="Hashiras")
+        it = self._plan(ld, trainer="Mohammad")
+        self.assertEqual([w for w, _ in it["add"]], ["Mohammad Samandary"])
+
+    def test_ask_names_everyone_missing(self):
+        self.assertTrue(R._with_ask("hi", ["Zoria Johnson", "Jay Turnage"])
+                        .endswith("add Zoria Johnson and Jay Turnage to this chat? 🙂"))
+        self.assertEqual(R._with_ask("hi", []), "hi")

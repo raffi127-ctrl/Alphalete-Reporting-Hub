@@ -419,15 +419,12 @@ def wednesday_plan(today: dt.date, done: Dict, log=print) -> Dict[str, Dict]:
             "Here on Tuesday)")
     log("Building the mind map's tree ...")
     _t, tree = L.load_tree(today, log=lambda *_: None)
-    trainers = [by_name[n].trainer for n in names
-                if n in by_name and by_name[n].trainer]
-    book = P.trainer_book(trainers, log=log) if trainers else P.TrainerBook()
     out: Dict[str, Dict] = {}
     for n in names:
         prior = done.get(n, {})
         p = by_name.get(n)
         item = {"first": P.chat_first(n), "trainer": "", "msg": "",
-                "add_phone": None, "why": "", "leaders": None}
+                "add": [], "why": "", "leaders": None}
         if prior.get("leaders_sent"):
             if prior.get("left"):
                 continue
@@ -449,14 +446,40 @@ def wednesday_plan(today: dt.date, done: Dict, log=print) -> Dict[str, Dict]:
         if ld.empty:
             item["why"] = "STAY: %s -- re-run once it's filled" % ld.why
             continue
-        if not P.upline_for(item["trainer"]):
-            item["add_phone"] = P.trainer_phone(item["trainer"], book)
         item["msg"] = L.message(item["first"], ld)
+    # WHO GOES IN (Raf 12/11: "add the upline as well as the upline team
+    # leader"): the trainer, their upline and the team leader -- each one only
+    # when they aren't one of the six office uplines (already in every chat).
+    wanted = []
+    for it in out.values():
+        ld = it["leaders"]
+        if not it["msg"] or ld is None:
+            continue
+        # The map's spelling of the trainer (full name) finds a number more
+        # often than the box's ('Travis' -> 'Travis Smith'). Leaders already
+        # never repeats one person across the three.
+        for who in (ld.trainer or it["trainer"], ld.upline, ld.team_leader):
+            if who and not P.upline_for(who):
+                it["add"].append([who, None])
+                wanted.append(who)
+        if it["trainer"]:
+            wanted.append(it["trainer"])
+    book = P.trainer_book(wanted, log=log) if wanted else P.TrainerBook()
+    for it in out.values():
+        for i, pair in enumerate(it["add"]):
+            pair[1] = P.trainer_phone(pair[0], book)
+            if i == 0 and not pair[1] and it["trainer"]:
+                pair[1] = P.trainer_phone(it["trainer"], book)
     return out
 
 
-def _with_ask(msg: str, trainer: str) -> str:
-    return msg + "\n" + C.TRAINER_UNSURE.format(trainer=P.strip_parens(trainer))
+def _with_ask(msg: str, names: List[str]) -> str:
+    names = [P.strip_parens(n) for n in names]
+    if not names:
+        return msg
+    who = names[0] if len(names) == 1 else "%s and %s" % (
+        ", ".join(names[:-1]), names[-1])
+    return msg + "\n" + C.ADD_ASK.format(names=who)
 
 
 def wednesday(a, live: bool) -> int:
@@ -483,9 +506,9 @@ def wednesday(a, live: bool) -> int:
         if it["why"]:
             print("      %s" % it["why"])
         if it["msg"]:
-            if it["trainer"] and not P.upline_for(it["trainer"]):
-                print("      trainer number: %s" % (
-                    "sure" if it["add_phone"] else "NOT SURE -> asked in chat"))
+            for who, phone in it["add"]:
+                print("      add %-24s %s" % (P.strip_parens(who)[:24], (
+                    "number sure" if phone else "NUMBER NOT SURE -> asked in chat")))
             for line in it["msg"].split("\n"):
                 print("      | " + line)
     if not live:
@@ -499,24 +522,23 @@ def wednesday(a, live: bool) -> int:
             return it["why"]
         if not it["msg"]:
             return ""                      # nothing to post: just leave
-        msg = it["msg"]
         in_chat = {P.last10(h) for h in c["handles"]}
-        if not P.upline_for(it["trainer"]):
-            phone = it["add_phone"]
+        ask = []
+        for who, phone in it["add"]:
             if phone and P.last10(phone) in in_chat:
-                pass                       # already in it since Tuesday
-            elif phone and add_on:
+                continue                   # already in it (the trainer, Tuesday)
+            if phone and add_on:
                 why = CH.add_member_open_chat(phone)
-                if why:
-                    # Never hold the leaders up for it: ask the support team
-                    # instead, same as with ADD_TRAINER off (Eve 12/11).
-                    print("      couldn't add the trainer (%s) -- asked the "
-                          "support team in the message" % why)
-                    msg = _with_ask(msg, it["trainer"])
-                    CH._details_open()
-            else:
-                msg = _with_ask(msg, it["trainer"])
-        CH.send(c["chat_id"], msg)
+                if not why:
+                    in_chat.add(P.last10(phone))
+                    continue
+                # Never hold the leaders up for it: ask the support team
+                # instead, same as with ADD_TRAINER off (Eve 12/11).
+                print("      couldn't add %s (%s) -- asked the support team"
+                      % (P.strip_parens(who), why))
+                CH._details_open()
+            ask.append(who)
+        CH.send(c["chat_id"], _with_ask(it["msg"], ask))
         st = _load_state()
         st.setdefault(week_key, {}).setdefault(name, {}).update(
             leaders_sent=dt.datetime.now().isoformat(timespec="minutes"))
