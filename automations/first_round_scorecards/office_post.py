@@ -576,18 +576,22 @@ SUMMARY_CHANNEL = "C0C42793AKS"     # #ars-recruiting-numbers: Camila + Perla, e
 def summary_text(rows: List[Dict], day: dt.date) -> str:
     """Camila, 2026-10-08: "one big summary with everyone in red, blue and
     green each day". Every interviewer of the day, every office, grouped by
-    color, lowest first; each with her office and how many interviews."""
+    color; each with her office and how many interviews.
+    Megan, 2026-12-11: highest score first (green, blue, then red), and the
+    score leads each line: "56 - *Angela* · Vincent Dodson · 6 interviews".
+    An unnamed Zoom still goes last in its color."""
     today = [r for r in rows if r.get("date") == day.isoformat() and r.get("score") is not None]
     if not today:
         return ""
     avg = board._avg([int(r["score"]) for r in today])
-    people = interviewers(today)
+    people = sorted(interviewers(today),
+                    key=lambda p: (bool(board._NOT_A_PERSON.match(p[0])), -p[1], p[0]))
     lines = [f"📊 *1st Round Summary — {day:%a} {day.month}/{day.day}*",
              f"Everyone's average: *{avg}/100* {emoji(avg)}  ·  {_plural(len(today))}  ·  "
              f"{len(people)} interviewer{'s' if len(people) != 1 else ''}"]
-    for dot, label, keep in (("🔴", "Under 50", lambda a: a < 50),
+    for dot, label, keep in (("🟢", "Over 50", lambda a: a > 50),
                              ("🔵", "50", lambda a: a == 50),
-                             ("🟢", "Over 50", lambda a: a > 50)):
+                             ("🔴", "Under 50", lambda a: a < 50)):
         group = [(n, a, mine) for n, a, mine in people if keep(a)]
         if not group:
             continue
@@ -595,7 +599,7 @@ def summary_text(rows: List[Dict], day: dt.date) -> str:
         for n, a, mine in group:
             offices = sorted({office_name(r["office"]) for r in mine if r.get("office")})
             where = f" · {', '.join(offices)}" if offices else ""
-            lines.append(f"• *{n}* {a}{where} · {_plural(len(mine))}")
+            lines.append(f"{a} - *{n}*{where} · {_plural(len(mine))}")
     return "\n".join(lines)
 
 
@@ -625,6 +629,63 @@ def post_summary(rows: List[Dict], day: dt.date, *, sample: bool) -> int:
         data = _ledger()
         data["_summary_posted"] = (data.get("_summary_posted", []) + [key])[-60:]
         _save(data)
+    return 0
+
+
+_OLD_LINE = re.compile(r"^• \*(.+?)\* (\d+)(.*)$")
+_GROUP_LINE = re.compile(r"^\S+ \*(Over 50|50|Under 50)\* \(\d+\)$")
+
+
+def resort_summary_text(live: str) -> str:
+    """A summary posted in the old order ("• *Angela* 56 · ...", lowest first)
+    rewritten in today's (summary_text), from the post's own lines: only the
+    order and the line format change, never a number. "" = nothing to change."""
+    head: List[str] = []
+    groups: Dict[str, Dict] = {}
+    cur = ""
+    for ln in live.split("\n"):
+        g, p = _GROUP_LINE.match(ln), _OLD_LINE.match(ln)
+        if g:
+            cur = g.group(1)
+            groups[cur] = {"head": ln, "people": []}
+        elif p and cur:
+            groups[cur]["people"].append((p.group(1), int(p.group(2)), p.group(3)))
+        elif ln.strip() and not cur:
+            head.append(ln)
+        elif ln.strip():
+            return ""                        # a line this doesn't know: leave the post alone
+    if not groups or not any(g["people"] for g in groups.values()):
+        return ""
+    out = head[:]
+    for label in ("Over 50", "50", "Under 50"):
+        if label in groups:
+            out += ["", groups[label]["head"]]
+            out += [f"{a} - *{n}*{rest}" for n, a, rest in sorted(
+                groups[label]["people"],
+                key=lambda p: (bool(board._NOT_A_PERSON.match(p[0])), -p[1], p[0]))]
+    return "\n".join(out)
+
+
+def restyle_summary(day: dt.date) -> int:
+    """Megan, 2026-12-11: the day's summary Lucy already posted, re-sorted
+    highest first in place (same post, nothing new)."""
+    client = _client()
+    start = dt.datetime.combine(day, dt.time(), tzinfo=fathom.CT).timestamp()
+    title = f"1st Round Summary — {day:%a} {day.month}/{day.day}"
+    found = [m for m in client.conversations_history(
+                 channel=SUMMARY_CHANNEL, oldest=str(start),
+                 latest=str(start + 2 * 86400), limit=200).get("messages", [])
+             if title in (m.get("text") or "").split("\n")[0]]
+    if len(found) != 1:
+        print(f"SUMMARY: {len(found)} found for {title} - not edited")
+        return 1
+    text = resort_summary_text(found[0].get("text") or "")
+    if not text:
+        print("SUMMARY: already in the new order (or not one Lucy can read) - not edited")
+        return 0
+    print(text)
+    client.chat_update(channel=SUMMARY_CHANNEL, ts=found[0]["ts"], text=text)
+    print("SUMMARY: re-sorted in place")
     return 0
 
 
@@ -779,9 +840,14 @@ def main(argv=None) -> int:
                     help="one office's posted day: right interviewer name + AppStream "
                          "times, no re-grading (see fix_day.py). Dry-run without --post")
     ap.add_argument("--interviewer", help="with --fix-office: the right name")
+    ap.add_argument("--restyle-summary", action="store_true",
+                    help="re-sort the day's summary Lucy already posted, highest first, "
+                         "in place (same post, no number changes)")
     args = ap.parse_args(argv)
     day = (dt.date.fromisoformat(args.date) if args.date
            else dt.datetime.now(dt.timezone.utc).astimezone(fathom.CT).date())
+    if args.restyle_summary:
+        return restyle_summary(day)
     if args.fix_office:
         from automations.first_round_scorecards import fix_day
         return fix_day.fix(day, args.fix_office, args.interviewer, post=args.post)

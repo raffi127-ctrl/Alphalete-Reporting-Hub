@@ -91,20 +91,44 @@ class OfficePostTest(unittest.TestCase):
         self.assertTrue("📋 *1st Round Scorecard — X".startswith(op.SAMPLE_MARKS))
         self.assertTrue(op.head_text("X", DAY).startswith(op.SAMPLE_MARKS))
 
-    def test_summary_groups_everyone_by_color_lowest_first(self):
+    def test_summary_groups_everyone_by_color_highest_first(self):
         rows = [row("Ana", "Jairo Ruiz", 80), row("Bo", "Blue Mendoza", 30),
                 row("Cy", "Raf Hidalgo 2nd funnel", 50), row("Di", "", 45),
+                row("Fay", "Ellen Dent", 90), row("ZOOM 16", "Ellen Dent", 95),
                 row("Ed", "Ellen Dent", 60, date="2026-10-05")]
         text = op.summary_text(rows, DAY)
         self.assertIn("📊 *1st Round Summary — Tue 10/6*", text)
         self.assertNotIn("Ed", text)                       # another day
         red, blue, green = (text.index("🔴 *Under 50* (2)"), text.index("🔵 *50* (1)"),
-                            text.index("🟢 *Over 50* (1)"))
-        self.assertLess(red, blue)
-        self.assertLess(blue, green)
-        self.assertLess(text.index("*Bo* 30 · Blue Mendoza"), text.index("*Di* 45 · 1 interview"))
-        self.assertIn("*Cy* 50 · Rafael Hidalgo", text)
+                            text.index("🟢 *Over 50* (3)"))
+        # Megan, 12/11: highest to lowest, score first on each line
+        self.assertLess(green, blue)
+        self.assertLess(blue, red)
+        self.assertLess(text.index("90 - *Fay* · Ellen Dent"), text.index("80 - *Ana* · Jairo Ruiz"))
+        self.assertLess(text.index("80 - *Ana*"), text.index("95 - *ZOOM 16*"))  # unnamed Zoom last
+        self.assertLess(text.index("45 - *Di* · 1 interview"), text.index("30 - *Bo* · Blue Mendoza"))
+        self.assertIn("\n50 - *Cy* · Rafael Hidalgo · 1 interview", text)
+        self.assertNotIn("• ", text)
         self.assertEqual(op.summary_text(rows, dt.date(2026, 10, 9)), "")
+
+    def test_old_summary_resorted_from_its_own_lines(self):
+        live = ("📊 *1st Round Summary — Thu 12/10*\n"
+                "Everyone's average: *71/100* :large_green_circle:  ·  4 interviews  ·  4 interviewers\n"
+                "\n:red_circle: *Under 50* (1)\n• *Bo* 30 · Blue Mendoza · 1 interview\n"
+                "\n:large_green_circle: *Over 50* (3)\n"
+                "• *Angela* 56 · Vincent Dodson · 6 interviews\n"
+                "• *Priscilla* 93 · Ryan McSpadden · 4 interviews\n"
+                "• *ZOOM 23* 98 · Nicolas Lujan · 1 interview")
+        text = op.resort_summary_text(live)
+        self.assertEqual(text.split("\n")[:2], live.split("\n")[:2])     # header untouched
+        order = [ln for ln in text.split("\n") if ln[:1].isdigit()]
+        self.assertEqual(order, ["93 - *Priscilla* · Ryan McSpadden · 4 interviews",
+                                 "56 - *Angela* · Vincent Dodson · 6 interviews",
+                                 "98 - *ZOOM 23* · Nicolas Lujan · 1 interview",
+                                 "30 - *Bo* · Blue Mendoza · 1 interview"])
+        self.assertLess(text.index("*Over 50* (3)"), text.index("*Under 50* (1)"))
+        self.assertEqual(op.resort_summary_text(text), "")      # already new: left alone
+        self.assertEqual(op.resort_summary_text(live + "\nsomething else"), "")
 
     def test_live_since_the_sample_was_approved(self):
         self.assertTrue(op.LIVE)

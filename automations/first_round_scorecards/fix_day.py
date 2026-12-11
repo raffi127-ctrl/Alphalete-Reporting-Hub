@@ -190,6 +190,11 @@ def fix_numbers_channel(client, day: dt.date, office: str, name: str, times: Dic
     """#ars-recruiting-numbers: each interview's reply into the right thread,
     with the right time. The wrong names' threads keep other offices' replies."""
     threads = _named_threads(client, day)
+    if not threads and (run._ledger().get("_day_thread") or {}).get(day.isoformat()):
+        # Megan 12/11: that day went out as ONE thread with a PDF per person;
+        # there are no per-interviewer threads to move replies between
+        print(f"  slack: {day} is one day thread - #ars-recruiting-numbers left alone")
+        return
     target = threads.get(name)
     if not target:
         raise SystemExit(f"no thread for {name} on {day} - nothing changed in Slack")

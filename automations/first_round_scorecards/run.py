@@ -83,6 +83,15 @@ SHARED_ACCOUNTS = {
 # failed) = the replies go out as before, either way.
 DAY_PDF = True
 DAY_PDF_ONLY = True        # Megan, 2026-12-09: "PDF only"
+# Megan, 2026-12-11: ONE thread for the whole day (like her #ars-team-random
+# post "1st Round Scorecards — Thu 12/10 · find your name in the thread"),
+# whose first reply is a "Tap your name" list linking each interviewer's own
+# reply (like the Pending Orders thread), instead of a thread per interviewer.
+# Megan, 2026-12-11: "no preview needed - push it" (--one-thread forces it in
+# a preview while this is off).
+ONE_THREAD = True
+MEGAN_USER_ID = "U04G5HJBGFN"       # previews go to Megan's DM (resources/owner-slack-ids.md)
+PREVIEW_TO = ""                     # set by --preview-to-megan; "" = Eve's DM
 # Grading one interview takes ~a minute; ~100 a day with every Zoom on.
 GRADE_WORKERS = 6
 GRADE_FAILED: List = []                 # recording ids whose grading errored this run
@@ -445,23 +454,144 @@ def _add_scheduled(day: dt.date, graded: Dict[str, List]) -> None:
 
 
 def _dm_channel(client) -> str:
-    return client.conversations_open(users=EVE_USER_ID)["channel"]["id"]
+    return client.conversations_open(users=PREVIEW_TO or EVE_USER_ID)["channel"]["id"]
+
+
+def _name_order(name: str) -> tuple:
+    """A-Z like her #ars-team-random post; an unnamed Zoom goes last."""
+    from automations.first_round_scorecards import board
+    return (bool(board._NOT_A_PERSON.match(name)), name.lower())
+
+
+def day_title(day: dt.date) -> str:
+    return f"📋 *1st Round Scorecards — {day:%a} {day.month}/{day.day}*"
+
+
+def index_text(links: Dict[str, str]) -> str:
+    """The thread's first reply: every interviewer's name, a link to her reply."""
+    return "👉 *Tap your name:*\n" + "\n".join(
+        f"• <{links[n]}|{n}>" if links[n] else f"• {n}" for n in sorted(links, key=_name_order))
+
+
+def _day_state(day: dt.date, preview: bool, mem: Dict) -> Dict:
+    """The day thread: {"ts", "index", "names": {name: her reply ts}}. Live =
+    the ledger (a later tick adds to the same thread); a preview = this run only."""
+    if preview:
+        return mem
+    return (_ledger().get("_day_thread") or {}).get(day.isoformat()) or {}
+
+
+def _put_day_state(day: dt.date, preview: bool, state: Dict, mem: Dict) -> None:
+    if preview:
+        mem.update(state)
+        return
+    data = _ledger()
+    days = data.get("_day_thread") or {}
+    days[day.isoformat()] = state
+    data["_day_thread"] = dict(sorted(days.items())[-30:])
+    _save(data)
+
+
+def _open_day_thread(client, channel: str, day: dt.date, *, preview: bool, mem: Dict) -> str:
+    """The day's ONE thread (opened once), its first reply the name list."""
+    state = _day_state(day, preview, mem)
+    if state.get("ts"):
+        return state["ts"]
+    note = "  _(preview — only you see this)_" if preview else ""
+    ts = client.chat_postMessage(channel=channel, text=f"{day_title(day)}{note}\n"
+                                 "Open the thread 👇 and tap your name",
+                                 unfurl_links=False, unfurl_media=False).get("ts")
+    if not ts:
+        return ""
+    # the index is the FIRST reply; its links point at replies that don't exist
+    # yet, so it goes up as a placeholder and is filled once they're posted
+    index = client.chat_postMessage(channel=channel, thread_ts=ts,
+                                    text="👉 *Tap your name:* (names loading...)").get("ts")
+    _put_day_state(day, preview, {"ts": ts, "index": index or "", "names": {}}, mem)
+    return ts
+
+
+def _name_reply(day: dt.date, name: str, reply_ts: str, *, preview: bool, mem: Dict,
+                replace: bool = False) -> None:
+    """Remember the reply her name links to (the first one, or a swapped PDF)."""
+    state = _day_state(day, preview, mem)
+    names = state.setdefault("names", {})
+    if name not in names or (reply_ts and (replace or not names[name])):
+        names[name] = reply_ts or names.get(name, "")     # "" = listed, not linked
+        _put_day_state(day, preview, state, mem)
+
+
+def _fill_index(client, channel: str, day: dt.date, *, preview: bool, mem: Dict) -> None:
+    """Every name in the list, linked; the parent points straight at the list
+    (Slack opens a thread at a different spot depending on what's unread)."""
+    state = _day_state(day, preview, mem)
+    if not state.get("ts") or not state.get("names"):
+        return
+
+    def link(ts: str) -> str:
+        try:
+            return client.chat_getPermalink(channel=channel, message_ts=ts)["permalink"]
+        except Exception:  # noqa: BLE001
+            return ""
+    text = index_text({n: link(ts) if ts else "" for n, ts in state["names"].items()})
+    try:
+        if state.get("index"):
+            client.chat_update(channel=channel, ts=state["index"], text=text)
+        else:
+            state["index"] = client.chat_postMessage(channel=channel, thread_ts=state["ts"],
+                                                     text=text).get("ts") or ""
+            _put_day_state(day, preview, state, mem)
+    except Exception as exc:  # noqa: BLE001
+        print(f"  name list not filled ({type(exc).__name__}: {exc})")
+        return
+    note = "  _(preview — only you see this)_" if preview else ""
+    to_index = link(state["index"]) if state.get("index") else ""
+    if to_index:
+        try:
+            client.chat_update(channel=channel, ts=state["ts"],
+                               text=f"{day_title(day)}{note}\n👉 <{to_index}|Find your name here>")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  parent not linked to the list ({type(exc).__name__}: {exc})")
+    print(f"  name list: {len(state['names'])} name(s)")
+
+
+def _one_thread_day(day: dt.date, preview: bool) -> bool:
+    """ONE_THREAD for a new day. A day already posted as a thread per
+    interviewer stays that way: a --refresh / regrade of an older day must edit
+    those threads, never open a day thread beside them."""
+    if preview:
+        return ONE_THREAD
+    data = _ledger()
+    if (data.get("_day_thread") or {}).get(day.isoformat()):
+        return True
+    old = any(isinstance(v, dict) and v.get("date") == day.isoformat() for v in data.values())
+    return ONE_THREAD and not old
 
 
 def post(day: dt.date, graded: Dict[str, List], *, preview: bool,
-         refresh: bool = False) -> int:
+         refresh: bool = False, one_thread: Optional[bool] = None,
+         write_docs: bool = True) -> int:
+    """one_thread None = ONE_THREAD. write_docs False = a preview rebuilt from
+    the saved grades: the audit docs are already in Drive, leave them."""
     from automations.shared import slack_metrics_post as smp
     client = smp._client()
     channel = _dm_channel(client) if preview else CHANNEL_ID
+    one = _one_thread_day(day, preview) if one_thread is None else one_thread
+    mem: Dict = {}
+    touched = False
     done = _ledger()
     failed = 0
-    for name, rows in graded.items():
+    order = sorted(graded, key=_name_order) if one else list(graded)
+    for name in order:
+        rows = graded[name]
         todo = [r for r in rows if preview or refresh
                 or str(r[0].get("recording_id")) not in done]
         if not todo:
             print(f"  {name}: all {len(rows)} already posted")
             continue
-        if preview:
+        if one:
+            ts = _open_day_thread(client, channel, day, preview=preview, mem=mem)
+        elif preview:
             first = (f"*{thread_title(name)} — {day.strftime('%B')} {smp._ordinal(day.day)} "
                      f"{day.year}*  _(preview — only you see this)_")
             ts = client.chat_postMessage(channel=channel, text=first).get("ts")
@@ -472,10 +602,13 @@ def post(day: dt.date, graded: Dict[str, List], *, preview: bool,
             failed += 1
             continue
         pdf_ok = _post_day_pdf(client, channel, ts, day, name, rows,
-                               preview=preview, refresh=refresh)
+                               preview=preview, refresh=refresh,
+                               mem=mem if one else None)
+        first_text = one and not pdf_ok
+        touched = True
         for m, result, skipped in todo:
             doc_link = ""
-            if result:
+            if result and write_docs:
                 # the full audit first: a reply without its doc would be marked
                 # posted and never get one, so a failed upload skips the reply
                 # and the next tick retries it
@@ -493,6 +626,9 @@ def post(day: dt.date, graded: Dict[str, List], *, preview: bool,
                     _remember(m.get("recording_id"), day, channel, pdf_ok)
                 continue
             text = reply_text(m, result, skipped=skipped, doc_link=doc_link)
+            if first_text:
+                # no PDF in the shared thread: her name on top of her first reply
+                text = f"*{name}*\n{text}"
             was = done.get(str(m.get("recording_id"))) if refresh and not preview else None
             if was:
                 # already in the thread: edit that reply, don't add a second one
@@ -519,7 +655,12 @@ def post(day: dt.date, graded: Dict[str, List], *, preview: bool,
                 continue
             if not preview:
                 _remember(m.get("recording_id"), day, channel, resp.get("ts"))
+            if first_text:
+                _name_reply(day, name, resp.get("ts"), preview=preview, mem=mem)
+                first_text = False
             print(f"  {name} {_clock(fathom.start_ct(m))}: posted")
+    if one and touched:
+        _fill_index(client, channel, day, preview=preview, mem=mem)
     return 1 if failed else 0
 
 
@@ -556,17 +697,54 @@ def _day_rows(day: dt.date, name: str, rows, *, keep: bool) -> List:
     return out
 
 
+def cached_day(day: dt.date) -> Dict[str, List]:
+    """{interviewer: her rows} from the grades this machine saved for `day`
+    (_day_rows), oldest first: a preview of a posted day without re-grading."""
+    path = OUT_DIR / "day_rows" / f"{day.isoformat()}.json"
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        print(f"no saved grades for {day} on this machine ({path})")
+        return {}
+    out: Dict[str, List] = {}
+    for name in {v.get("name") for v in saved.values() if v.get("name")}:
+        out[name] = sorted(_day_rows(day, name, [], keep=False),
+                           key=lambda r: r[0].get("recording_start_time") or "")
+    return out
+
+
 def pdf_comment(day: dt.date) -> str:
     # Megan, 2026-12-09: the note says what to DO with it
     # (a download tip on a second line was tried and dropped: "keep it like I had it")
     return f"📄 *Review your top 3 focus points before {day_pdf._next_day(day)}.*"
 
 
+def _share_ts(client, channel: str, thread_ts: str, file_id: str, wait_s: float = 30) -> str:
+    """The reply Slack made for an uploaded file. It shows once Slack has
+    processed the file, so wait for it (activations_today does the same)."""
+    import time
+    deadline = time.monotonic() + wait_s
+    while file_id:
+        try:
+            for m in client.conversations_replies(channel=channel, ts=thread_ts,
+                                                  limit=200).get("messages") or []:
+                if any(f.get("id") == file_id for f in m.get("files") or []):
+                    return m["ts"]
+        except Exception:  # noqa: BLE001
+            pass
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(1)
+    return ""
+
+
 def _post_day_pdf(client, channel: str, ts: str, day: dt.date, name: str, rows,
-                  *, preview: bool, refresh: bool) -> str:
+                  *, preview: bool, refresh: bool, mem: Optional[Dict] = None) -> str:
     """The interviewer's day PDF as a reply in her thread. Returns the reply's ts
     ("" = none posted). Posted once per interviewer per day; a --refresh swaps
-    it (the old file is deleted, so there's never two to pick between)."""
+    it (the old file is deleted, so there's never two to pick between).
+    mem not None = the day's ONE thread: her name tops the reply, and the
+    name list learns where it is."""
     if not DAY_PDF or not any(r for _, r, why in rows if r and not why):
         return ""
     # a later tick has only its new interviews: the PDF is always the whole day
@@ -581,11 +759,13 @@ def _post_day_pdf(client, channel: str, ts: str, day: dt.date, name: str, rows,
     path = day_pdf.make(name, day, rows)
     if not path:
         return ""
+    one = mem is not None
+    comment = f"*{name}*\n{pdf_comment(day)}" if one else pdf_comment(day)
     try:
         resp = client.files_upload_v2(channel=channel, thread_ts=ts, file=str(path),
                                       filename=path.name,
                                       title=f"{name} · 1st Round Scorecard · {day:%b} {day.day}",
-                                      initial_comment=pdf_comment(day))
+                                      initial_comment=comment)
     except Exception as exc:  # noqa: BLE001
         print(f"  {name}: day PDF upload FAILED {type(exc).__name__}: {exc}")
         return ""
@@ -595,6 +775,11 @@ def _post_day_pdf(client, channel: str, ts: str, day: dt.date, name: str, rows,
     from automations.shared import slack_metrics_post as smp
     file_id = smp._uploaded_file_id(resp)
     print(f"  {name}: day PDF posted")
+    reply = _share_ts(client, channel, ts, file_id) if one else ""
+    if one:
+        if not reply:
+            print(f"  {name}: day PDF not seen in the thread - her name won't link")
+        _name_reply(day, name, reply, preview=preview, mem=mem, replace=True)
     if preview:
         return ts
     if was and was.get("file") and was.get("file") != file_id:
@@ -602,9 +787,14 @@ def _post_day_pdf(client, channel: str, ts: str, day: dt.date, name: str, rows,
             client.files_delete(file=was["file"])
         except Exception as exc:  # noqa: BLE001
             print(f"  {name}: old day PDF not deleted ({type(exc).__name__}: {exc})")
+        if was.get("reply") and was.get("reply") != reply:
+            try:                     # her old name line, so the thread has one of her
+                client.chat_delete(channel=channel, ts=was["reply"])
+            except Exception:  # noqa: BLE001
+                pass
     data = _ledger()
     data.setdefault("_day_pdf", {})[key] = {"file": file_id, "ts": ts, "channel": channel,
-                                            "ids": ids}
+                                            "ids": ids, "reply": reply}
     _save(data)
     return ts
 
@@ -680,10 +870,37 @@ def main(argv=None) -> int:
     ap.add_argument("--no-grade", action="store_true", help="list the recordings only, no AI")
     ap.add_argument("--due", action="store_true",
                     help="scheduled tick: only on a weekday after 6 PM CT, once a day")
+    ap.add_argument("--preview-to-megan", action="store_true",
+                    help="a preview in Megan's DM instead (implies the preview)")
+    ap.add_argument("--one-thread", action="store_true",
+                    help="preview only: the day as ONE thread + a 'Tap your name' list")
+    ap.add_argument("--from-cache", action="store_true",
+                    help="preview only: rebuild --date from the grades this machine saved "
+                         "(no re-grading, no audit docs written)")
     args = ap.parse_args(argv)
+    global PREVIEW_TO
+    if args.preview_to_megan:
+        PREVIEW_TO, args.preview_to_eve = MEGAN_USER_ID, True
+    if (args.one_thread or args.from_cache) and not args.preview_to_eve:
+        ap.error("--one-thread / --from-cache are for a preview (--preview-to-megan or "
+                 "--preview-to-eve)")
     if args.owner and args.post and not (args.docs_only or args.refresh):
         ap.error("--owner is for --docs-only / --refresh: a live post must never leave "
                  "interviews out")
+    if args.from_cache:
+        day = dt.date.fromisoformat(args.date) if args.date else \
+            dt.datetime.now(dt.timezone.utc).astimezone(fathom.CT).date()
+        graded = cached_day(day)
+        print(f"1st Round Scorecards for {day:%a %b %d, %Y} from the saved grades: "
+              f"{len(graded)} interviewer(s)")
+        if not graded:
+            return 1
+        if not args.post:
+            print("\n".join(sorted(graded, key=_name_order)))
+            print("DRY-RUN: nothing posted")
+            return 0
+        return post(day, graded, preview=True, one_thread=args.one_thread or None,
+                    write_docs=False)
     now = dt.datetime.now(dt.timezone.utc).astimezone(fathom.CT)
     if args.due and args.post:
         # 4:45 PM CT: who interviewed and didn't upload -> tagged in
@@ -741,7 +958,8 @@ def main(argv=None) -> int:
     if args.docs_only:
         print("AUDIT DOCS ONLY (nothing in Slack)")
         return docs_only(graded)
-    where = "Eve's DM (preview)" if args.preview_to_eve else "#ars-recruiting-numbers"
+    where = (("Megan's" if PREVIEW_TO else "Eve's") + " DM (preview)") if args.preview_to_eve \
+        else "#ars-recruiting-numbers"
     print(f"POSTING to {where}")
     if args.owner and args.refresh and live:
         # one office re-graded (Andre on his own script, 2026-10-29): EDIT the
@@ -758,7 +976,8 @@ def main(argv=None) -> int:
         except Exception as exc:  # noqa: BLE001
             print(f"BOARD FAILED {type(exc).__name__}: {exc}")
         return 1 if rc or GRADE_FAILED else 0
-    rc = post(day, graded, preview=args.preview_to_eve, refresh=args.refresh)
+    rc = post(day, graded, preview=args.preview_to_eve, refresh=args.refresh,
+              one_thread=True if args.one_thread else None)
     if GRADE_FAILED:
         print(f"{len(GRADE_FAILED)} interview(s) not graded (AI error) - the next tick retries them")
         rc = 1

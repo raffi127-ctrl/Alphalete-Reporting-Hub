@@ -567,7 +567,8 @@ class DayPdfPostTest(unittest.TestCase):
     def _post(self, rows, **kw):
         calls = []
         with _FakeSlack(calls):
-            rc = run.post(self.DAY, {"Valentina": rows}, preview=False, **kw)
+            rc = run.post(self.DAY, {"Valentina": rows}, preview=False,
+                          **{"one_thread": False, **kw})       # the thread-per-person path
         return rc, calls
 
     def test_pdf_first_then_the_replies(self):
@@ -608,6 +609,82 @@ class DayPdfPostTest(unittest.TestCase):
     def test_nothing_graded_no_pdf(self):
         rc, calls = self._post([(MEETING, None, "the recording has almost no transcript")])
         self.assertEqual([c[0] for c in calls], ["post"])
+
+
+class OneThreadTest(DayPdfPostTest):
+    """Megan, 2026-12-11: the day as ONE thread, first reply = 'Tap your name'."""
+
+    def _one(self, graded, **kw):
+        calls = []
+        with _FakeSlack(calls) as fs:
+            Client = fs.fake._client
+
+            class C(Client):
+                def chat_getPermalink(self, channel, message_ts):
+                    return {"permalink": f"https://slack/p{message_ts}"}
+
+                def conversations_replies(self, **kw):
+                    # the share message of the last upload (Slack makes it async)
+                    return {"messages": [{"ts": f"7.{_FakeSlack.n}",
+                                          "files": [{"id": f"F{_FakeSlack.n}"}]}]}
+            fs.fake._client = C
+            rc = run.post(self.DAY, graded, preview=False, one_thread=True, **kw)
+        return rc, calls
+
+    def test_on_since_megan_said_push_it(self):
+        self.assertTrue(run.ONE_THREAD)                    # Megan 12/11: "no preview needed"
+
+    def test_a_day_already_posted_per_person_stays_that_way(self):
+        self.assertTrue(run._one_thread_day(self.DAY, False))          # a new day
+        run._remember(1, self.DAY, "C0C42793AKS", "111.222")           # posted the old way
+        self.assertFalse(run._one_thread_day(self.DAY, False))
+        data = run._ledger()
+        data["_day_thread"] = {self.DAY.isoformat(): {"ts": "9.1"}}
+        run._save(data)
+        self.assertTrue(run._one_thread_day(self.DAY, False))          # its own day thread
+
+    def test_one_parent_then_the_list_then_a_pdf_each_a_to_z(self):
+        zoom = dict(MEETING, recording_id=3)
+        bea = dict(MEETING, recording_id=2)
+        rc, calls = self._one({"ZOOM 6": [(zoom, result(), "")],
+                               "Valentina": [(MEETING, result(), "")],
+                               "Bea": [(bea, result(), "")]})
+        self.assertEqual(rc, 0)
+        kinds = [c[0] for c in calls]
+        self.assertEqual(kinds, ["post", "post", "pdf", "pdf", "pdf", "update", "update"])
+        parent, index = calls[0][1], calls[1][1]
+        self.assertTrue(parent["text"].startswith("📋 *1st Round Scorecards — Tue 9/29*"))
+        self.assertNotIn("thread_ts", parent)
+        self.assertEqual(index["thread_ts"], "9.1")
+        self.assertIn("Tap your name", index["text"])
+        # every PDF in the same thread, A-Z, the unnamed Zoom last, name on top
+        self.assertEqual({c[1]["thread_ts"] for c in calls if c[0] == "pdf"}, {"9.1"})
+        self.assertEqual([c[1]["initial_comment"].split("\n")[0] for c in calls if c[0] == "pdf"],
+                         ["*Bea*", "*Valentina*", "*ZOOM 6*"])
+        filled = calls[5][1]
+        self.assertEqual(filled["ts"], "9.2")
+        lines = filled["text"].split("\n")[1:]
+        self.assertEqual([ln.split("|")[1] for ln in lines], ["Bea>", "Valentina>", "ZOOM 6>"])
+        self.assertTrue(all(ln.startswith("• <https://slack/p7.") for ln in lines))
+        self.assertIn("Find your name here", calls[6][1]["text"])
+        self.assertEqual(calls[6][1]["ts"], "9.1")
+
+    def test_a_later_tick_reuses_the_day_thread(self):
+        self._one({"Valentina": [(MEETING, result(), "")]})
+        later = dict(MEETING, recording_id=2, recording_start_time="2026-09-29T17:47:00Z")
+        rc, calls = self._one({"Bea": [(later, result(), "")]})
+        kinds = [c[0] for c in calls]
+        self.assertEqual(kinds, ["pdf", "update", "update"])       # no second parent
+        names = [ln.split("|")[1] for ln in calls[1][1]["text"].split("\n")[1:]]
+        self.assertEqual(names, ["Bea>", "Valentina>"])
+
+    def test_no_pdf_her_name_tops_her_first_reply(self):
+        run.day_pdf.make = lambda *a, **k: None
+        two = dict(MEETING, recording_id=2)
+        rc, calls = self._one({"Valentina": [(MEETING, result(), ""), (two, result(), "")]})
+        replies = [c[1]["text"] for c in calls if c[0] == "post" and "thread_ts" in c[1]][1:]
+        self.assertTrue(replies[0].startswith("*Valentina*\n"))
+        self.assertFalse(replies[1].startswith("*Valentina*"))
 
 
 class RefreshTest(unittest.TestCase):

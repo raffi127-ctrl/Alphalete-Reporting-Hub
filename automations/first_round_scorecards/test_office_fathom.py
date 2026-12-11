@@ -95,7 +95,7 @@ class NoScores(unittest.TestCase):
 
     def test_summary_keeps_the_scores(self):
         text = op.summary_text([_row("Carlos Hidalgo", "10:00")], DAY)
-        self.assertIn("*Ana* 70", text)
+        self.assertIn("70 - *Ana*", text)          # Megan 12/11: score first
 
 
 if __name__ == "__main__":
