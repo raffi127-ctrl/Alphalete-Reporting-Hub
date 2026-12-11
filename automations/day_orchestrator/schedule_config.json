@@ -7038,6 +7038,33 @@
    "timeout_minutes": 15,
    "machine": "Lucy 1"
   },
+  "order_log_dm_jd": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "ONE-OFF 2026-12-11 (Eve): today's Raf Order Log, rebuilt after order_log_package_backfill so activated internets show their package, sent ONLY as a group DM (Lucy) to JD Mascorro U05094TTPKQ + Eve U088E2KJEV8 -- no #alphalete-sales post. Refuses to send if no package was filled from memory. From 12/12 the normal daily_metrics post carries the fix.",
+   "display_name": "Order Log DM to JD (one-off)",
+   "source_type": "tableau",
+   "data_sources": [
+    "tableau:order_log"
+   ],
+   "command": [
+    "automations.uploaded.order_log"
+   ],
+   "base_args": [
+    "--dm-users",
+    "U05094TTPKQ,U088E2KJEV8",
+    "--dm-note",
+    "Hey JD! Here's today's Order Log with the internet packages filled back in (Tableau blanks them once a line activates). From tomorrow it posts like this in #alphalete-sales."
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 40,
+   "machine": "Lucy 1"
+  },
   "order_log_package_backfill": {
    "on_scheduler": false,
    "_off_scheduler_note": "One-off backfill (JD 2026-12-11, ATT Order Log showed NEW INT - nan). Tableau blanks Package once an internet goes Active; automations.uploaded.package_memory remembers it from pending pulls, but lines that activated BEFORE that existed have nothing remembered. This pulls Raf's SaraPlus Sales Order History (last 45 days, Raf's login = Lucy 1 only, same pull as raf_guest_orders) and seeds Lucy 1's memory by Order ID + customer phone. Writes only output/order_log_package_memory.json; no Sheet, no Slack. Then `lucy rerun daily_metrics --only order_log` rebuilds the log with the packages.",

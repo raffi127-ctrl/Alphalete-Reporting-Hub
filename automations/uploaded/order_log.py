@@ -1424,6 +1424,12 @@ def _resolve_tier_bonus_column(df: pd.DataFrame) -> None:
         ~col.astype(str).str.strip().str.lower().isin({"null", "nan", ""}), "")
 
 
+# What the last _load_and_clean did with blank packages, and the last .xlsx
+# main() built — read by the --dm-users one-off send below.
+_LAST_PKG = {"filled": 0}
+_LAST_XLSX: list = []
+
+
 def _load_and_clean(csv_path: Path) -> pd.DataFrame:
     # Tableau exports UTF-16 LE with tab separators despite the .csv name.
     # 2026-05-30: the ORDER LOG view now prepends a title/caption line
@@ -1481,6 +1487,7 @@ def _load_and_clean(csv_path: Path) -> pd.DataFrame:
     from automations.uploaded import package_memory as _pm
     _pm.learn(df)
     _filled = _pm.fill_blanks(df)
+    _LAST_PKG["filled"] = _filled
     if _filled:
         print(f"  -> {_filled} active line(s) got their package back from memory")
     df = df[COLUMNS_TO_KEEP].copy()
@@ -2559,6 +2566,7 @@ async def main(owner_name: str = OWNER_NAME, post_to_slack: bool = True,
         xlsx_path = csv_to_xlsx(csv_path, OUTPUT_DIR, name_suffix=_suffix,
                                 owner=owner_name)
         print(f"\n✓ Saved to Downloads: {xlsx_path.name}")
+        _LAST_XLSX[:] = [xlsx_path]
 
         # Rep Activations summary — two Sun-Sat tables (last week + running
         # week) of Posted / Pending / Total / Canceled per rep, built from the
@@ -2645,7 +2653,30 @@ if __name__ == "__main__":
     _ap.add_argument("--allow-form-login", action="store_true",
                      help="Enable the legacy ownerville form-drive (HEADED manual "
                           "run ONLY — you clear the Cloudflare check by hand).")
+    _ap.add_argument("--dm-users", default=None, metavar="U1,U2",
+                     help="One-off: build the log WITHOUT the channel post and "
+                          "DM the .xlsx to these Slack ids (group DM, as Lucy). "
+                          "Refuses if no blank package was filled from memory.")
+    _ap.add_argument("--dm-note", default="Here's today's Order Log.")
     _args = _ap.parse_args()
+    if _args.dm_users:
+        _rc = asyncio.run(main(_args.owner, post_to_slack=False,
+                               allow_form_login=_args.allow_form_login))
+        if not _LAST_XLSX:
+            print("✗ no .xlsx built — nothing to DM")
+            sys.exit(1)
+        if not _LAST_PKG["filled"]:
+            print("✗ no package was filled from memory (backfill not run, or "
+                  "it found nothing) — NOT sending the DM")
+            sys.exit(1)
+        from automations.shared.slack_metrics_post import dm_users_with_file
+        _users = [u.strip() for u in _args.dm_users.split(",") if u.strip()]
+        _res = dm_users_with_file(
+            _LAST_XLSX[0], users=_users, comment=_args.dm_note,
+            file_name=f"Order Log {date.today():%m-%d-%Y}.xlsx")
+        print(f"DM sent: mode={_res.get('mode')} ok={_res.get('ok')} "
+              f"({_LAST_PKG['filled']} package(s) filled from memory)")
+        sys.exit(0 if _res.get("ok") else 1)
     # Propagate main()'s exit code so a skipped Rep Activations surfaces as a
     # failed/partial run to every caller (office runner, daily_metrics, Hub
     # card) rather than a silent green.
