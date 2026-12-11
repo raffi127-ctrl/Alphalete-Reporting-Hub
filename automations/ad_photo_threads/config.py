@@ -672,6 +672,9 @@ _ALIASES = {
             "Client Service & Sales Associate (Spanish Needed) ? Fort Worth TX",
         "Wireless Service Associate (Spanish Required)":
             "Wireless Service Associate (Spanish Required) ? Fort Worth TX",
+        # Lucia 12/11: the ad itself is posted with a typo ("Managemer").
+        "Entry Level Business Managemer": "Entry Level Business Manager",
+        "Entry Level Buisness Managemer": "Entry Level Business Manager",
     },
     # Eve 12/8: Elexa's typo "Customer Accoutn rep, Houston tx" (Jacob Baba,
     # 12/7) opened a 1-person thread; it's the "Customer Account

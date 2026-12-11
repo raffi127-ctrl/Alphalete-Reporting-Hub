@@ -211,6 +211,15 @@ class OrphanTests(unittest.TestCase):
                                    build=lambda d, cl=None, cache=None: rep)
         self.assertEqual(add.call_args.kwargs["open_for"], {"no one"})
 
+    def test_kash_typo_ad_is_one_ad(self):
+        from automations.ad_photo_threads import config
+        book = unthreaded.collect.TitleBook(
+            ["Entry Level Business Managemer"] + ["Entry Level Assistant Manager ? Fort Worth TX"] * 5,
+            aliases=config._ALIASES["kash"])
+        for t in ("Entry Level Business Managemer", "Entry Level Buisness Managemer"):
+            self.assertEqual(book.resolve(t), "entry level business manager")
+        self.assertEqual(book.display("entry level business manager"), "Entry Level Business Manager")
+
     def test_tidy_cleans_what_was_crossed_out_before(self):
         state = self.state()
         state["C1"]["unplaced"]["replies"]["2.0"][0][1] = "~• Lux T (10/28): x~ ✅ placed"
