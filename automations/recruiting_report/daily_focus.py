@@ -57,8 +57,12 @@ ICD_LIST_COLUMN = 22  # col V
 DAILY_FOCUS_SPREADSHEET_ID = "11FRYGG1hvuxcbWiYtDv7LzVss6ujZE_SOpqfhrQrVAo"
 # "Carlos" out 2026-10-19 (Eve): no longer a B2B captain. His tab stays in
 # the Sheet as it was; it just stops filling.
+# "Dana Iverson" in 2026-12-10 (Megan): NDS captain since 12/8, asked for her
+# own office's Daily Focus picture each morning "so I dont have to sign into
+# app stream every time". Her tab holds one section, her own office (6901
+# Third Coast Events).
 CAPTAINSHIPS = ["Raf", "Sahil Multani", "Chan Park", "Jose Antonio Chavez",
-                "Colten Wright", "Jairo Ruiz"]
+                "Colten Wright", "Jairo Ruiz", "Dana Iverson"]
 DEFAULT_CAPTAINSHIP = "Raf"
 
 # Sidecar state file, one per captainship: tracks which ICDs the *most
