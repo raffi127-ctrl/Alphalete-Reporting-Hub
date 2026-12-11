@@ -176,8 +176,53 @@ def gather(today: dt.date, *, tab=None, include_ona=True):
     """(tab, to_add, skipped, {name: NewHire}) — reads only."""
     title, people = BRD.load(today, tab=tab)
     add, skipped = BRD.to_add(people, include_ona=include_ona)
+    # GENDER IS ASSUMED FROM THE FIRST NAME where the board's own column is
+    # blank. Megan, 2026-11-24: "gender now is just assumed based on name and
+    # does not belong on the OBCL. It'll only come into play on the Apex fill"
+    # -- which supersedes the 2026-11-13 rule that nothing may guess one.
+    #
+    # THE HUB PATH ONLY, and that is the point of doing it here rather than in
+    # `values.apex_values`. `eco_run` builds its own {name: gender} map and
+    # passes it in, so a guess inside the shared converter would override an
+    # office run's deliberate blank -- and a blank is what HOLDS the fill so
+    # the person at Apex is asked. Guessing onto a payroll record has no undo.
+    # Here it only fills a cell nobody set, on the path where a human is
+    # already sitting at the form watching the value go in.
+    #
+    # A NAME IT CANNOT CALL STAYS BLANK: `suggest` will not flip a coin on a
+    # name like Kimble, and the preview names who is left.
+    add = [_with_guessed_gender(c) for c in add]
     hires = BID.for_people(add) if add else {}
     return title, add, skipped, hires
+
+
+def _with_guessed_gender(c):
+    """`c` with gender filled from the first name when the board left it blank.
+
+    Never overwrites an answer somebody typed, and returns the candidate
+    untouched when the guesser is absent or cannot call the name.
+    """
+    if str(getattr(c, "gender", "") or "").strip():
+        return c
+    first = str(getattr(c, "name", "") or "").strip().split()
+    if not first:
+        return c
+    try:
+        from automations.icd_onboarding import gender_suggest as GS
+        got = GS.suggest(first[0]) or ""
+    except Exception:       # noqa: BLE001 -- no guesser here; leave it blank
+        return c
+    if not got:
+        return c
+    try:
+        import dataclasses
+        return dataclasses.replace(c, gender=got)
+    except Exception:       # noqa: BLE001 -- not a dataclass; set in place
+        try:
+            c.gender = got
+        except Exception:   # noqa: BLE001 -- frozen and not replaceable
+            pass
+        return c
 
 
 # apex_values and its three converters live in values.py so the office
