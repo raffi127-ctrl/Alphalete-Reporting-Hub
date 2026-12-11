@@ -113,11 +113,13 @@ OFFICES: Dict[str, Office] = {
         posts_in_own_channel=True,
         tag_helpers={"Cyrus Wade": "U06A1QA642X"}),
     "vincent": Office(
-        # 24290, NOT 24332 (Megan, 2026-11-18: "24290 is Vincent's AppStream").
-        # 24332 came from Maud 11/13 and read back zero second-interview rows,
-        # which is how the wrong id was caught. Access was granted on 24332, so
-        # a first run here is also the check that Lucy can see 24290 at all.
-        key="vincent", office_id="24290", owner="Vincent Dodson",
+        # 24332 since 2026-12-11 (Megan: "yes, switch them"). He recruited in
+        # Raf's "Vincent's Funnel" 24290 until ~11/29, then on his own 24332
+        # (Raf 12/8: "we switched app streams"); 24290 has had no second
+        # rounds since 11/28, while 24332 read 40 for the week of 11/29. The
+        # 11/18 call ("24290 is Vincent's AppStream") was right THEN -- 24332
+        # was still empty.
+        key="vincent", office_id="24332", owner="Vincent Dodson",
         # Megan, 2026-12-02: "cy and vincent should go to their own channels".
         # His recruiting room since 11/23 (the old C0CDETE7Z61 is gone); same
         # one his 1st-round scorecards and ad photo threads use.

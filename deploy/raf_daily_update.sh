@@ -9,7 +9,8 @@
 # (Megan 2026-10-26) — his sheet is filled by omar_daily_update. Posts in HIS
 # channel (offices.py: #omars-mohammad-office-recruiting-24153-rafael-hidalgo,
 # Megan 2026-10-26). Raf's stays in #org-indeed-accounts — it does not move.
-# THEN Algemar (23965), Cyrus (22815) and Vincent (24290), added 2026-11-19 --
+# THEN Algemar (23965), Cyrus (22815) and Vincent (24332 since 12/11; was
+# Raf's 24290 funnel), added 2026-11-19 --
 # Slack post only, and their first posts go to MEGAN'S DM rather than an
 # owner's room, so she reads one before it reaches anybody.
 #

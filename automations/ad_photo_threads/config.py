@@ -766,10 +766,10 @@ _MORE = [
     # TX. Daily thread ":zap:*RELEVANT SPECIALIZED CONNECTIONS- 1st ROUNDS -
     # NOVEMBER 16TH*:zap:" in #24290-vincent-s-funnel-rafael-hidalgo since
     # 11/10; the "EOD-RELEVANT ... 1st ROUNDS" recap carries the same words, so
-    # it is ruled out. ARS R-Z tab "Vincent Dodson" (Angela). AppStream 24290
-    # "Vincent's Funnel" until his own 24332 is used. Photos channel created by
-    # Eve 11/11.
-    ("vincent", "Vincent Dodson", ARS_R_TO_Z, "Vincent Dodson", "24290", "Relevant Specialized Connections",
+    # it is ruled out. ARS R-Z tab "Vincent Dodson" (Angela). AppStream: his
+    # own 24332 (from 2026-12-11; he moved off Raf's "Vincent's Funnel" 24290
+    # around 11/29). Photos channel created by Eve 11/11.
+    ("vincent", "Vincent Dodson", ARS_R_TO_Z, "Vincent Dodson", "24332", "Relevant Specialized Connections",
      # Recruiting room moved 11/23 to #24332-relevant-specialized-connections-
      # inc-vincent-dodson (Eve 11/24); the old C0CDETE7Z61 is gone.
      "C0CGSERGH9T", "C0CGVRSGKMX", r"^(?!.*\beod\b).*relevant\s*specialized.*1st\s*round"),
