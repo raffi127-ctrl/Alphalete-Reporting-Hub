@@ -21,6 +21,12 @@
 #           background jobs (Downloads, Messages, Trash...) when Remote Login
 #           has "Allow full disk access for remote users" on. Added 2026-12-11:
 #           Lucy 4's queue could read 53 GB of its 156 GB data volume.
+#   messages30  set Messages to keep texts and pictures 30 days instead of
+#           forever (Megan, 2026-12-11). Messages' own setting
+#           (com.apple.MobileSMS KeepMessageForDays), so Messages itself
+#           removes what's older. Only over SSH: the queue's background jobs
+#           can't touch Messages' settings. Lucy 4 had 77 GB in Messages,
+#           Lucy 2 40 GB -- what filled Lucy 4's disk on 12/11.
 #
 # WHY (2026-12-11): Lucy 4 stopped at 02:27 and sat frozen until a person
 # restarted it at 09:42 -- its whole 4am batch missed. It was on the office
@@ -122,8 +128,17 @@ case "$verb" in
         fi
         echo "DISK-DONE"
         ;;
+    messages30)
+        before="$(defaults read com.apple.MobileSMS KeepMessageForDays 2>/dev/null)"
+        defaults write com.apple.MobileSMS KeepMessageForDays -int 30
+        notifyutil -p com.apple.MobileSMS.KeepMessages.changed >/dev/null 2>&1
+        after="$(defaults read com.apple.MobileSMS KeepMessageForDays 2>/dev/null)"
+        echo "messages keep: ${before:-forever} -> ${after:-unset} days"
+        echo "messages folder: $(du -sh "$HOME/Library/Messages" 2>/dev/null | cut -f1)"
+        if [ "$after" = 30 ]; then echo "MESSAGES30-DONE"; else echo "MESSAGES30-FAILED"; fi
+        ;;
     *)
-        echo "refused: a peer key may only run status, kick, reboot or disk (asked for: ${verb:-nothing})"
+        echo "refused: a peer key may only run status, kick, reboot, disk or messages30 (asked for: ${verb:-nothing})"
         exit 2
         ;;
 esac

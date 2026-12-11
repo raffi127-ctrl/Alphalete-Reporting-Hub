@@ -155,6 +155,13 @@ class RemoteScript(unittest.TestCase):
         self.assertIn("free:", r.stdout)
         self.assertIn("DISK-DONE", r.stdout)
 
+    def test_messages30_is_a_known_verb(self):
+        # Parsed only -- never RUN here: it would change this Mac's own
+        # Messages setting.
+        self.assertEqual(PR.parse_request('"Lucy 4" messages30', ROSTER),
+                         ("Lucy 4", "messages30"))
+        self.assertIn("messages30)", REMOTE.read_text())
+
     def test_bash_syntax(self):
         r = subprocess.run(["/bin/bash", "-n", str(REMOTE)],
                            capture_output=True, text=True)
