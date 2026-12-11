@@ -18,6 +18,11 @@ TIERS = [["Tier and Payout"], ["**As of WE 6/14**"], ["Tier 1 : $4 | 1,800 "],
 
 
 class T(unittest.TestCase):
+    def test_sends_only_a_new_week(self):
+        self.assertTrue(R.is_new_week({}, "2026-12-13"))
+        self.assertTrue(R.is_new_week({"week": "2026-12-06"}, "2026-12-13"))
+        self.assertFalse(R.is_new_week({"week": "2026-12-13"}, "2026-12-13"))
+
     def test_parse_weeks(self):
         w = R.parse_weeks(WOW)
         v = w[dt.date(2026, 7, 5)]

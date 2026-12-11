@@ -6,9 +6,11 @@
     <string>com.alphalete.raf-special-slack</string>
     <!-- Raf's AT&T Special Override DM (Raf, 2026-11-06).
          LUCY 1. Path is the laptop placeholder; install_agent.py rewrites it.
-         EVERY FRIDAY (Eve 2026-11-06): 14:00 CT, after the Friday override
-         fill is done with Tableau; 15:00 and 16:00 are retries only (one send
-         per Friday, state file). -->
+         THURSDAY EARLY (Raf 2026-12-10; was Friday 14:00): Tableau refreshes
+         Wed ~11pm / overnight. Tries Thu 2,3,4,5,6,8,10,12 CT; it only sends a
+         week Raf hasn't had (state file), so the first try after the refresh
+         sends and the rest skip. Fri 14:00 = last try: still no new week ->
+         heads-up DM to Eve, not to Raf. -->
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>
@@ -24,9 +26,15 @@
     </dict>
     <key>StartCalendarInterval</key>
     <array>
+        <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>2</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>3</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>4</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>5</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>12</integer><key>Minute</key><integer>0</integer></dict>
         <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>14</integer><key>Minute</key><integer>0</integer></dict>
-        <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>15</integer><key>Minute</key><integer>0</integer></dict>
-        <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>16</integer><key>Minute</key><integer>0</integer></dict>
     </array>
     <key>StandardOutPath</key>
     <string>/tmp/com.alphalete.raf-special-slack.out</string>

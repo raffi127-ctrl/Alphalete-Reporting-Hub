@@ -15,15 +15,20 @@ The tier table comes from the sibling sheet `Payouts Raf` (live, so a tier
 change in Tableau shows up in the message without a code change).
 
 Sent as a PICTURE (Eve 2026-11-06: table, tier colored, total at the bottom)
-with a one-line caption. EVERY FRIDAY (Eve 2026-11-06, "todos los viernes a
-rafael, empezando hoy"): the agent fires Friday 14:00 CT with retries at 15:00
-and 16:00; one send per Friday (state file), so a retry never double-posts.
+with a one-line caption. THURSDAY EARLY MORNING (Raf 2026-12-10: Tableau updates
+Wednesday ~11pm / overnight, "can we have it update Thursday at like 2, 3, 4am
+whenever it gets updated"; was Friday 14:00 since 2026-11-06). The agent tries
+Thursday 2:00-6:00 CT hourly, then 8/10/12; each --send goes out ONLY when
+Tableau shows a week newer than the last one Raf got (state file), so the
+first try after the refresh sends and the rest skip. Friday 14:00 is the last
+try (any Friday run, or --last-try): if Tableau still hasn't moved, Eve gets a heads-up DM
+instead of Raf getting last week again.
 
 LUCY 1 (Raf's Tableau login; its Slack token posts as Lucy).
 
   python -m automations.override_bulletin.raf_special_slack           # dry: prints it
   python -m automations.override_bulletin.raf_special_slack --preview # DM to Eve only
-  python -m automations.override_bulletin.raf_special_slack --send    # DM to Raf (once per day)
+  python -m automations.override_bulletin.raf_special_slack --send    # DM to Raf (only a NEW week)
 
 Python 3.9-safe (Lucy runtime).
 """
@@ -301,6 +306,11 @@ def _state() -> dict:
         return {}
 
 
+def is_new_week(state: dict, newest: str) -> bool:
+    """True when `newest` (ISO date) is a week Raf hasn't been sent yet."""
+    return not state.get("week") or newest > state["week"]
+
+
 def _save_state(d: dict) -> None:
     STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
     STATE_PATH.write_text(json.dumps(d, indent=1), encoding="utf-8")
@@ -309,9 +319,11 @@ def _save_state(d: dict) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     g = ap.add_mutually_exclusive_group()
-    g.add_argument("--send", action="store_true", help="DM Raf (once per day)")
+    g.add_argument("--send", action="store_true", help="DM Raf (only a week he hasn't had)")
     g.add_argument("--preview", action="store_true", help="DM Eve only, always")
-    ap.add_argument("--force", action="store_true", help="--send even if it went today already")
+    ap.add_argument("--force", action="store_true", help="--send even if he already had this week")
+    ap.add_argument("--last-try", action="store_true",
+                    help="with --send: if Tableau still has no new week, tell Eve")
     a = ap.parse_args(argv)
 
     try:
@@ -334,11 +346,23 @@ def main(argv=None) -> int:
         print("\n(dry run -- nothing posted)")
         return 0
     state = _state()
-    if a.send and not a.force and state.get("sent_day") == today.isoformat():
-        print("already sent to Raf today (%s) -- nothing to do" % state.get("sent_at"))
+    from automations.shared import slack_metrics_post as smp
+    newest = shown[-1][0].isoformat()
+    if a.send and not a.force and not is_new_week(state, newest):
+        print("Raf already had WE %s (sent %s) -- Tableau has no newer week yet"
+              % (_md(shown[-1][0]), state.get("sent_at")))
+        # Friday's run is the last try even from the agent (one arg list for all slots).
+        if (a.last_try or today.weekday() == 4) and state.get("stale_warned") != newest:
+            note = ("Heads-up: Raf's Special Override DM did NOT go this week -- "
+                    "Tableau (ResATTSpecialDealOverride-Raf -> Payout- Raf wow) still "
+                    "ends at WE %s, the week he already got." % _md(shown[-1][0]))
+            smp.dm_user_with_file(png, user=EVE, comment=note, file_name=png.name,
+                                  as_bot=False)
+            state["stale_warned"] = newest
+            _save_state(state)
+            print("told Eve")
         return 0
 
-    from automations.shared import slack_metrics_post as smp
     to = EVE if a.preview else RAF
     # as_bot=False: the machine's user token, which on Lucy 1 IS Lucy (the
     # text preview went out that way on 2026-11-06).
@@ -347,7 +371,7 @@ def main(argv=None) -> int:
     print("posted to %s: %s" % ("Eve (preview)" if a.preview else "Raf", r))
     if a.send:
         _save_state({"sent_day": today.isoformat(),
-                     "week": shown[-1][0].isoformat(),
+                     "week": newest,
                      "sent_at": dt.datetime.now().isoformat(timespec="seconds"),
                      "file": r.get("file")})
     return 0
