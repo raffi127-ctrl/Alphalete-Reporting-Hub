@@ -34,7 +34,7 @@ from automations.sales_board_fixer.spaced_tabs import tab_date
 
 _DAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 _NUMBER = re.compile(r"^\s*(\d{1,2})(?:\.0+)?\s*$")
-_MONTH_DAY = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?!\d)")
+_MONTH_DAY = re.compile(r"(?<![\d/])(\d{1,2})[/-](\d{1,2})(?!\d)")   # Vincent: 'WE 12-7 -12-13'
 _WE = re.compile(r"^\s*w\.?\s*e\b", re.I)
 
 

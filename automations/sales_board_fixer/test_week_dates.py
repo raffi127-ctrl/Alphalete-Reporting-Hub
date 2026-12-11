@@ -146,6 +146,20 @@ class NewestWeekTab(unittest.TestCase):
                                            dt.date(2026, 12, 1), copies=True),
                          "Copy of Copy of Copy of 11/15/26")
 
+    def test_vincent_dashed_tab_beats_dead_undated_board(self):
+        # 2026-12-11: 'Sales Board' is the WE 11/23 copy nobody fills; the
+        # office works on '12-7 Sales Board'.
+        import datetime as dt
+        from automations.sales_board_fixer import run as R
+        tabs = ["Sales Board", "12-7 Sales Board", "11-29 Sales Board", "Line Up ", "Stations"]
+        self.assertEqual(R.newest_week_tab(tabs, dt.date(2026, 12, 11)), "12-7 Sales Board")
+
+    def test_vincent_dashed_label_is_right(self):
+        import datetime as dt
+        from automations.sales_board_fixer import week_dates as WD
+        self.assertTrue(WD._label_ok("WE 12-7 -12-13", dt.date(2026, 12, 7)))
+        self.assertFalse(WD._label_ok("WE 11/23 - 11/29", dt.date(2026, 12, 7)))
+
     def test_salik(self):
         self.assertEqual(self.pick(["Fiber Sales Board", "10/26", "10/12", "Line Up "]), "10/26")
 

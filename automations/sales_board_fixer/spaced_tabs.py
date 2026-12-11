@@ -24,7 +24,9 @@ from automations.sales_board_fixer.checks import Finding
 DAYS_BACK = 21     # this week, last week, and the one before it
 DAYS_AHEAD = 7     # next week's tab exists by Sunday
 
-_DATE = re.compile(r"(?<!\d)(\d{1,2})[./](\d{1,2})(?:[./](\d{2}|\d{4}))?(?!\d)")
+# Vincent Dodson writes dashes: '12-7 Sales Board' (2026-12-11). Without the
+# dash the fixer read his dead undated 'Sales Board' (WE 11/23) as this week.
+_DATE = re.compile(r"(?<!\d)(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2}|\d{4}))?(?!\d)")
 
 
 def has_stray_space(title: str) -> bool:
