@@ -309,7 +309,10 @@ PROFIT_DOWN = PatternFill("solid", fgColor="F4C7C3")
 SUNDAY_HEADER = "Sunday Owner's Pay"   # Maud 2026-12-08 (was "Sunday Internet Revenue")
 #: payout headers renamed since — old sheets are read by either name
 #: ("Level / Note" was "Level / Rule" before 12/3)
-PAYOUT_OLD_HEADERS = {"Level / Note": "Level / Rule", SUNDAY_HEADER: "Sunday Internet Revenue"}
+#: "Bonus" (from RAF PNL) is called "Partner Bonus" since 2026-12-11 (Maud)
+PARTNER_BONUS = "Partner Bonus"
+PAYOUT_OLD_HEADERS = {"Level / Note": "Level / Rule", SUNDAY_HEADER: "Sunday Internet Revenue",
+                      PARTNER_BONUS: "Bonus"}
 #: Maud 2026-12-10: Final Pay right after Revenue Brought In (Profit/Loss next
 #: to them), Total Payout after Lost Leadership Pay; everything from Total
 #: Payout on is one collapsible group.
@@ -318,9 +321,9 @@ PAYOUT_HEADERS = ["Rep Name", SOURCE_HEADER, "Team", "Commission %", "Revenue Br
                   APPS_HEADER, "Level / Note", "Lost Leadership Pay", "Total Payout",
                   SUNDAY_HEADER, "Commission", "Guarantee", "Base Pay", "Gas Bonus",
                   "Customer Bonus", "Training Bonus", PCT_BONUS, "Extra Bonus",
-                  "Bonus", "NPA", "Clawback"]
+                  PARTNER_BONUS, "NPA", "Clawback"]
 #: Bonus / NPA / Clawback are NOT in Final Pay: their own color (Maud 2026-12-10)
-NOT_IN_FINAL = ("Bonus", "NPA", "Clawback")
+NOT_IN_FINAL = (PARTNER_BONUS, "NPA", "Clawback")
 NOT_IN_FINAL_FILL = PatternFill("solid", fgColor="DDEBF7")       # light blue
 NOT_IN_FINAL_HEAD = PatternFill("solid", fgColor="5B7FA6")       # blue-grey header
 #: column widths by header
@@ -329,7 +332,7 @@ PAYOUT_WIDTHS = {"Rep Name": 28, SOURCE_HEADER: 16, "Team": 18, "Commission %": 
                  "Level / Note": 40, "Lost Leadership Pay": 22, "Total Payout": 14,
                  SUNDAY_HEADER: 22, "Commission": 14, "Guarantee": 14, "Base Pay": 14,
                  "Gas Bonus": 14, "Customer Bonus": 16, "Training Bonus": 16, PCT_BONUS: 10,
-                 "Extra Bonus": 14, "Bonus": 14, "NPA": 12, "Clawback": 12}
+                 "Extra Bonus": 14, PARTNER_BONUS: 14, "NPA": 12, "Clawback": 12}
 #: AT&T / Spectrum (B): where the rep's DD lines came from — Tableau = AT&T,
 #: Credico = Spectrum, both = "AT&T + Spectrum" (Maud 2026-12-03).
 #: Team (C) from the sales board, right after it (Maud 2026-11-24).
@@ -368,7 +371,7 @@ REP_DETAILS = [
     ("Extra Bonus", PL["Extra Bonus"], MONEY),
     ("Final Pay", PL["Final Pay"], MONEY),
     # after Final Pay, not part of it (Maud 2026-11-24)
-    ("Bonus", PL["Bonus"], MONEY),
+    (PARTNER_BONUS, PL[PARTNER_BONUS], MONEY),
     ("NPA", PL["NPA"], MONEY),
     ("Clawback", PL["Clawback"], MONEY),
 ]
@@ -377,7 +380,7 @@ REP_DETAILS = [
 #: column C (left, no border). Typed-in values appear on the next refresh
 #: (refresh_rep_tabs — every 30 min Wed-Fri on the mini, or by hand).
 REP_SKIP = {PL["NPA"], PL["Clawback"]}   # shown per entry instead of as totals
-STD_LABELS = {lab for lab, _c, _f in REP_DETAILS} | {"Rep"}
+STD_LABELS = {lab for lab, _c, _f in REP_DETAILS} | {"Rep", "Bonus"}   # "Bonus" = old Partner Bonus
 #: top-block rows whose show-flag is keyed by label, not payout column
 LABEL_SHOW = {"Level / Note", "App Last Week", "Lost Guarantee Pay"}
 NAME_ROW_FONT = ("FFFFFF", 14)
@@ -2028,7 +2031,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                   f"(${sum(a for _l, a in cust_bonus[key]):,.2f})")
         cb_amt = round(sum(a for _l, a in cb), 2) or None
         for hd, v in (("Guarantee", g_amt), ("Base Pay", base),
-                      ("Bonus", bonus[0] if bonus else None),
+                      (PARTNER_BONUS, bonus[0] if bonus else None),
                       ("Gas Bonus", gas), ("Customer Bonus", cb_amt)):
             if v is not None:
                 wr.cell(i, PC[hd], v).number_format = MONEY
@@ -2059,7 +2062,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     t = n + 1
     wr.cell(t, 1, "TOTAL").font = Font(bold=True)
     for hd in ("Revenue Brought In", PROFIT, "Total Payout", SUNDAY_HEADER,
-               "Commission", "Guarantee", "Base Pay", "Bonus", "Gas Bonus",
+               "Commission", "Guarantee", "Base Pay", PARTNER_BONUS, "Gas Bonus",
                "Customer Bonus", "Training Bonus", "Extra Bonus",
                "Final Pay", "NPA", "Clawback"):
         col = PL[hd]
@@ -2076,7 +2079,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                 "and shows on the rep's tab. Team = sales board. "
                 "Total Payout = higher of Commission or Guarantee, + Base Pay + Gas Bonus + "
                 "Customer Bonus + Training Bonus. Final Pay = Total Payout + Extra Bonus. "
-                "Bonus (from RAF PNL), NPA and Clawback are listed after Final Pay, not in it "
+                "Partner Bonus (from RAF PNL), NPA and Clawback are listed after Final Pay, not in it "
                 "(NPA / Clawback come from the Extra Payouts tab). "
                 "Apps = board Apps that week (Level 1-3: what their % used; '(DD)' = not on that "
                 "board, counted from their DD customers). Light yellow = type in. "
@@ -2150,7 +2153,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                 "Level / Note": True,
                 "App Last Week": _apps_by_rep.get(rep) not in (None, ""),
                 PL["Commission"]: bool(rev) and _p is not None, PL["Guarantee"]: bool(g_amt),
-                PL["Base Pay"]: bool(base), PL["Bonus"]: bool(bonus), PL["Gas Bonus"]: bool(gas),
+                PL["Base Pay"]: bool(base), PL[PARTNER_BONUS]: bool(bonus), PL["Gas Bonus"]: bool(gas),
                 PL["Total Payout"]: True}
         # Final Pay only when it differs from Total Payout, i.e. an Extra
         # Bonus is typed in — added by the refresh then (Maud 2026-12-03)
@@ -2560,7 +2563,7 @@ def fit_rows(sheet_id):
 #: (added first), the two old groups nest inside it.
 PAYOUT_GROUPS = ((PC["Total Payout"] - 1, PC["Clawback"]),
                  (PC[SUNDAY_HEADER] - 1, PC["Training Bonus"]),
-                 (PC["Bonus"] - 1, PC["Clawback"]))
+                 (PC[PARTNER_BONUS] - 1, PC["Clawback"]))
 
 
 def group_columns(sheet_id):
@@ -2841,7 +2844,7 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
                 PL["Total Payout"]: True,
                 **{PL[h]: _nz(v[h]) for h in (
                     "Revenue Brought In", SUNDAY_HEADER, "Commission",
-                    "Guarantee", "Base Pay", "Bonus", "Gas Bonus", "Training Bonus",
+                    "Guarantee", "Base Pay", PARTNER_BONUS, "Gas Bonus", "Training Bonus",
                     "Extra Bonus")},
                 # Final Pay shown when something sits around it (Maud 11/24)
                 # Final Pay = Total Payout + Extra Bonus: only shown when

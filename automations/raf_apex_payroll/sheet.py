@@ -12,7 +12,9 @@ from typing import List, Tuple
 
 from automations.raf_apex_payroll.plan import SheetRep, money, norm
 
-NEED = ("Rep Name", "Final Pay", "Bonus", "NPA", "Clawback")
+#: RH "Bonus" is "Partner Bonus" since 2026-12-11; older sheets say "Bonus"
+NEED = ("Rep Name", "Final Pay", "Partner Bonus", "NPA", "Clawback")
+BONUS = "Partner Bonus"
 
 
 class SheetError(RuntimeError):
@@ -33,10 +35,12 @@ def parse(payout: List[list], extra: List[list]) -> List[SheetRep]:
     if not payout:
         raise SheetError("the payout tab is empty")
     head = [str(h).strip() for h in payout[0]]
+    head = [BONUS if h == "Bonus" and BONUS not in payout[0] else h for h in head]
     missing = [h for h in NEED if h not in head]
     if missing:
         raise SheetError("payout tab has no column " + ", ".join(missing))
     col = {h: head.index(h) for h in NEED}
+    col["Bonus"] = col[BONUS]
     notes = {}
     for r in extra[1:] if extra else []:
         r = list(r) + ["", "", "", ""]
