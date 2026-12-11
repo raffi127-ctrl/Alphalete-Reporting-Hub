@@ -137,6 +137,17 @@ HOURLY_CHATS = ("sso", "sso_alphalete", "jairo")
 # 12:15, and Carlos asked to start when it starts.
 HOURLY_ON_THE_15 = ("carlos", "verizon")
 
+# EVERY 90 MINUTES (Raf 2026-12-11: "For alphalete org can we also drop down
+# the positing to every 90minutes please?"). The owners chat's pair, plus the
+# chats defined as "the owners chat's text on its cadence" (Raf's knocking
+# chat, Frank's). Counted from 12:15 on the plist's :15/:45 passes: 12:15,
+# 1:45, 3:15, 4:45, 6:15, 7:45, 9:15, 10:45 PM. A pass that starts a few
+# minutes late still counts (anything inside the first 30 min of the slot).
+EVERY_90_CHATS = ("owners", "owners_sso", "knocking", "knocking_sso",
+                  "frank", "frank_sso")
+EVERY_90_FIRST = (12, 15)        # (hour, minute) Central of the first text
+EVERY_90_MINUTES = 90
+
 # The selling day, Central. This is the guard the code applies, so a stray hand
 # run at 9am texts nothing. weekday(): (first hour, last hour) inclusive.
 # Carlos 2026-11-06: one more round an hour after the old last text (9:45 ->

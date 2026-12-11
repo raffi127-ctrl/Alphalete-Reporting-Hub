@@ -2,8 +2,9 @@
 
 RUNS ON LUCY 1 — Messages there is signed in as alphaletereporting@gmail.com
 and is already a member of the owners chat (owner_chat_texts texts it every
-morning). Raf's 2026-10-24 ask: how many sales each owner is at; since 2026-11-04 every
-30 minutes in that chat (the SSO and NDS chats below stay hourly).
+morning). Raf's 2026-10-24 ask: how many sales each owner is at; every 30
+minutes in that chat from 2026-11-04, every 90 from 2026-12-11 (Raf) -- the SSO
+and NDS chats below stay hourly.
 
     Owner Sales Today - 5:50 PM CT
     1. Jairo Ruiz 33
@@ -297,9 +298,13 @@ def in_window(now: dt.datetime) -> bool:
 
 def hourly_chat_skips(name: str, now: dt.datetime) -> bool:
     """True on the pass a one-text-an-hour chat sits out: :15 for most, :45
-    for the ones on the :15."""
+    for the ones on the :15; the every-90-minutes chats sit out 2 passes of 3."""
     if name in cfg.HOURLY_ON_THE_15:
         return now.minute >= 30
+    if name in cfg.EVERY_90_CHATS:
+        h, m = cfg.EVERY_90_FIRST
+        since = (now.hour * 60 + now.minute) - (h * 60 + m)
+        return since % cfg.EVERY_90_MINUTES >= 30
     return name in cfg.HOURLY_CHATS and now.minute < 30
 
 

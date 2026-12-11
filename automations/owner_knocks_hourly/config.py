@@ -49,6 +49,13 @@ EXTRA_GROUPS = (TEXT_GROUP_ALL, TEXT_GROUP_ATT)
 EXTRA_AT_HOUR = 21
 EXTRA_SLOT_MINUTES = 15          # must stay under 20: 9:20 is the owners' run
 
+# OFF IN THE OWNERS CHAT (Raf 2026-12-11, about the Alphalete Owners chat:
+# "Theirs also a knocking report right? Can we remove that completely from
+# alphalete org."). Every :20 run texted that chat alone, so those runs text
+# nobody now and the plist keeps only the 21:00 run for Carlos's two chats.
+# Flip to False (and put the :20 slots back in the plist) to bring it back.
+OWNERS_CHAT_OFF = True
+
 # Offices one of OUR Lucys pulls instead of the owner's Mac -- shared on the
 # relay workbook's 'Lucy Knocks' tab (share.py). gap_alerts shares these keys
 # (Raf, Lucy 1, every 30 min); nds_oof shares Carlos's NDS crew (Lucy 2,

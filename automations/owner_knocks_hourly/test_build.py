@@ -207,9 +207,16 @@ class WhoGetsItTests(unittest.TestCase):
             else:
                 self.assertEqual(groups, tuple(cfg.EXTRA_GROUPS))
                 extra.append(slot)
-        self.assertEqual(sorted(owners), [(d, h, 20) for d in range(1, 7)
-                                          for h in range(14, 23)])
+        # Raf 2026-12-11: no more boards into the Alphalete Owners chat.
+        self.assertEqual(owners, [])
         self.assertEqual(sorted(extra), [(d, 21, 0) for d in range(1, 7)])
+
+    def test_owners_chat_is_off(self):
+        from automations.owner_knocks_hourly import config as cfg
+        self.assertTrue(cfg.OWNERS_CHAT_OFF)
+        self.assertEqual(R.groups_for(dt.datetime(2026, 12, 11, 15, 20)), ())
+        self.assertNotIn(cfg.TEXT_GROUP,
+                         R.groups_for(dt.datetime(2026, 12, 11, 21, 0)))
 
 
 class ChanPullTests(unittest.TestCase):

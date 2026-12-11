@@ -182,11 +182,23 @@ class SouthShoreVsAlphalete(unittest.TestCase):
                           "Southshore Avg / ICD: 71.0"])
 
 
-    def test_owners_chat_split_every_half_hour(self):
-        for chat in ("owners", "owners_sso", "knocking", "knocking_sso"):
-            for m in (15, 45):
-                self.assertFalse(run.hourly_chat_skips(
-                    chat, dt.datetime(2026, 11, 6, 17, m)))
+    def test_owners_chat_pair_every_90_minutes(self):
+        # Raf 2026-12-11: 12:15, 1:45, 3:15, 4:45, 6:15, 7:45, 9:15, 10:45.
+        sends = [(h, m) for h in range(12, 23) for m in (15, 45)
+                 if not run.hourly_chat_skips(
+                     "owners", dt.datetime(2026, 12, 11, h, m))]
+        self.assertEqual(sends, [(12, 15), (13, 45), (15, 15), (16, 45),
+                                 (18, 15), (19, 45), (21, 15), (22, 45)])
+        for chat in ("owners_sso", "knocking", "knocking_sso", "frank",
+                     "frank_sso"):
+            for h in range(12, 23):
+                for m in (15, 45):
+                    now = dt.datetime(2026, 12, 11, h, m)
+                    self.assertEqual(run.hourly_chat_skips(chat, now),
+                                     run.hourly_chat_skips("owners", now))
+        # a pass that starts late still lands
+        self.assertFalse(run.hourly_chat_skips(
+            "owners", dt.datetime(2026, 12, 11, 13, 49)))
 
     def test_pair_check_counts_the_org_lines(self):
         # Same list, but the OTHER org moved: the org lines changed, so the
@@ -216,9 +228,10 @@ class HalfHourPass(unittest.TestCase):
     def _at(self, minute):
         return dt.datetime(2026, 11, 4, 17, minute)
 
-    def test_owners_chat_gets_both_passes(self):
-        self.assertFalse(run.hourly_chat_skips("owners", self._at(15)))
-        self.assertFalse(run.hourly_chat_skips("owners", self._at(45)))
+    def test_owners_chat_every_90_not_every_pass(self):
+        # 17:15 / 17:45 both sit out since Raf 2026-12-11 (6:15 and 7:45 send).
+        self.assertTrue(run.hourly_chat_skips("owners", self._at(15)))
+        self.assertTrue(run.hourly_chat_skips("owners", self._at(45)))
 
     def test_other_chats_only_the_45(self):
         for chat in ("sso", "sso_alphalete", "jairo"):
@@ -230,10 +243,11 @@ class HalfHourPass(unittest.TestCase):
         self.assertTrue(run.hourly_chat_skips("carlos", self._at(45)))
 
     def test_knocking_chat_on_the_owners_cadence(self):
-        # Raf 2026-11-06: same text as the owners chat, every :15 and :45.
+        # Raf 2026-11-06: same text as the owners chat, on its cadence.
         self.assertEqual(run.cfg.KNOCKING_GROUP, "Knocking Chat A-Players")
-        self.assertFalse(run.hourly_chat_skips("knocking", self._at(15)))
-        self.assertFalse(run.hourly_chat_skips("knocking", self._at(45)))
+        for m in (15, 45):
+            self.assertEqual(run.hourly_chat_skips("knocking", self._at(m)),
+                             run.hourly_chat_skips("owners", self._at(m)))
 
     def test_org_totals_ride_the_everyone_chats(self):
         # owners (Megan), Knocking (Raf), Carlos's chain (Carlos) -- 11/6.

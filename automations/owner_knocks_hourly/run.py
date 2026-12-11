@@ -205,8 +205,11 @@ def is_extra_slot(now: dt.datetime) -> bool:
 
 
 def groups_for(now: dt.datetime) -> tuple:
-    """Who this run texts: the two extra chats at 9 PM, else the owners chat."""
-    return tuple(cfg.EXTRA_GROUPS) if is_extra_slot(now) else (cfg.TEXT_GROUP,)
+    """Who this run texts: the two extra chats at 9 PM, else the owners chat
+    -- nobody while cfg.OWNERS_CHAT_OFF (Raf 2026-12-11)."""
+    if is_extra_slot(now):
+        return tuple(cfg.EXTRA_GROUPS)
+    return () if cfg.OWNERS_CHAT_OFF else (cfg.TEXT_GROUP,)
 
 
 def _last_path(day: dt.date):
@@ -227,6 +230,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not args.force and not in_window(now):
         print("outside the window (%s %s) — nothing to do"
               % (now.strftime("%a"), OSH._clock(now)))
+        return 0
+    if not groups_for(now) and not args.force:
+        print("owners chat is off (Raf 2026-12-11) and this is not the 9 PM "
+              "run — nothing to text")
         return 0
 
     from automations.icd_alerts import knocks_post as KP, offices as O
