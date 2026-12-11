@@ -46,6 +46,10 @@ class Office:
     # Where the 5pm run posts (deploy/raf_daily_update.sh), shown on the Hub
     # card: True = the office's own `channel`, False = `test_channel`.
     posts_in_own_channel: bool = False
+    # Non-empty = this office's Slack post is PAUSED, and the text says who
+    # paused it and when. The run still pulls, fills the sheet and draws the
+    # picture; only the post is held (run.py). Blank it to turn the post back on.
+    post_paused: str = ""
 
 
 OFFICES: Dict[str, Office] = {
@@ -55,7 +59,11 @@ OFFICES: Dict[str, Office] = {
         sheet="1hMdhHAFjFX9QJnXkFzH216Ti6aPbrmiO8DjUU1gaTnw",
         test_sheet="1qFChT5PX2AU8Yu-0QmpZswV6zfhhi4u_72BWyiMPcZY",
         tag_helpers={"Aisha Ceron": "U083X5ZJWSH",
-                     "Rafael Hidalgo": "U045Z8N0ZQC"}),
+                     "Rafael Hidalgo": "U045Z8N0ZQC"},
+        # Raf in #org-indeed-accounts, 2026-12-10, under that day's post:
+        # "we can put a pause on this specific daily update post". Only HIS
+        # post (the one in #org-indeed-accounts); the other offices still post.
+        post_paused="Raf, 2026-12-10"),
     # SLACK POST ONLY (Megan 2026-10-26). His sheet is filled by
     # automations/omar_daily_update (Eve) — one writer per sheet — so no
     # `sheet` here: this entry only posts the Daily Update thread (picture +

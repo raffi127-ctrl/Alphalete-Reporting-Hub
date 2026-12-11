@@ -887,6 +887,14 @@ def main(argv=None) -> int:
         ap.error(str(e))
     if args.dry_run:
         args.write = args.post = False
+    # A PAUSED office (offices.py post_paused) never posts, whatever the
+    # wrapper or a rerun passes -- --force-post included, because that flag
+    # is for the BOB-calls gate, not for overriding the owner's own "stop".
+    if args.post and office.post_paused:
+        log(f"  POST PAUSED ({office.post_paused}) — the sheet and the "
+            "picture are still made; nothing goes to Slack. Blank "
+            "post_paused in offices.py to turn it back on.")
+        args.post = False
     if args.seed_from_real and (args.write or args.post):
         ap.error("--seed-from-real is for testing; it can't write or post")
     sheet = office.test_sheet if args.test_sheet else office.sheet

@@ -62,6 +62,8 @@ PY
     return $ST
 }
 
+# POST PAUSED (Raf, 2026-12-10): offices.py `post_paused` on "raf" holds the
+# post even though --post is passed here; the sheet write still runs.
 run_one raf_daily_update "Raf Daily Update" raf-daily-update \
     --write --test-sheet --post --channel C0BH637AM8F
 ST_RAF=$?

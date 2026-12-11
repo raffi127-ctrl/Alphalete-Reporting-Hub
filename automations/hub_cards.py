@@ -713,6 +713,10 @@ def _second_round_post_card() -> dict:
                 "Slack post only — the sheet is filled by Omar Daily Update")
         where = ("its own recruiting channel" if o.posts_in_own_channel
                  else "#org-indeed-accounts")
+        if getattr(o, "post_paused", ""):
+            return (f"• **{o.owner}** (office {o.office_id}) — {what}; "
+                    f"**post PAUSED** ({o.post_paused}) — nothing goes to "
+                    f"{where} until it's turned back on")
         return f"• **{o.owner}** (office {o.office_id}) — {what}; posts in {where}"
 
     return {
