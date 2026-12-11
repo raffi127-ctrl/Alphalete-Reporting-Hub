@@ -79,12 +79,14 @@ echo "[$(date)] intake watch END rc=$?" >> "$LOG"
 # in for the day." Once a day, on the first tick from 8:00 PM (20:05; a pass
 # that failed is tried again at 20:35, 21:05, 21:35). Before the since-live
 # funnel, which can hold a tick for 20 minutes.
-# PLAN ONLY for now: it reads office 11580 and writes the control sheet's
-# 'AS Nightly Plan' tab. Nobody is entered in office 23536 until NIGHTLY_ARGS
-# is "--nightly-live" -- that waits on Carlos's pick of the login and on one
-# more dummy walk (automations/second_round_report/README.md). A --dry-run of
-# this script skips it.
-NIGHTLY_ARGS=""
+# LIVE since 2026-12-11 (Carlos: "do it with the reporting logins ... everything
+# needs to be updated daily on Nico's end"): the day's Verizon second rounds
+# go on Nicolas's calendar (office 23536) as the reporting login, people hired
+# a day or more later are brought on board the night their start shows up,
+# and the last week's training Yes / No are copied over. The dummy walk of
+# 12/11 went through every step with nothing sent. Set NIGHTLY_ARGS="" to go
+# back to plan-only ('AS Nightly Plan' tab). A --dry-run of this script skips it.
+NIGHTLY_ARGS="--nightly-live"
 NIGHTLY_STAMP="output/second_round_report/verizon_nightly_$(date +%Y%m%d).done"
 case " $* " in *" --dry-run "*) : ;; *)
   if [ "$(date +%H)" -ge 20 ] && [ ! -f "$NIGHTLY_STAMP" ]; then
