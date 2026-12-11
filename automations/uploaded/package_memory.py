@@ -35,6 +35,7 @@ MEMORY_PATH = (Path(__file__).resolve().parents[2] / "output"
 
 LINE_ID = "spe.Name"
 SPM = "sp.SPM Number"
+PHONE = "sp.Customer Phone"
 PRODUCT = "Product Type (Broken Out)"
 PACKAGE = "Package"
 
@@ -51,15 +52,33 @@ def _clean(v) -> str:
     return "" if s.lower() in ("nan", "null", "none") else s
 
 
-def _keys(line_id, spm, product) -> list:
+def _digits(v) -> str:
+    return "".join(ch for ch in _clean(v) if ch.isdigit())
+
+
+def _keys(line_id, spm, product, phone=None) -> list:
+    """Most exact first. The int* keys ignore NEW vs UPGRADE and the SPM
+    prefix so a SaraPlus row (Order ID, Phone, 'Internet Package') can match
+    a Tableau line too."""
     out = []
     lid = _clean(line_id)
     if lid:
         out.append("id:" + lid.upper())
-    sp, pt = _clean(spm), _clean(product)
+    sp, pt = _clean(spm), _clean(product).upper()
     if sp and pt:
-        out.append("spm:{}|{}".format(sp.upper(), pt.upper()))
+        out.append("spm:{}|{}".format(sp.upper(), pt))
+    if "INTERNET" in pt:
+        d = _digits(spm)
+        if d:
+            out.append("intspm:" + d)
+        ph = _digits(phone)[-10:]
+        if len(ph) == 10:
+            out.append("intphone:" + ph)
     return out
+
+
+def _col(df, name):
+    return df[name] if name in df.columns else [None] * len(df)
 
 
 def load(path: Optional[Path] = None) -> Dict[str, str]:
@@ -100,13 +119,13 @@ def learn(df, path: Optional[Path] = None) -> int:
             return 0
         mem = load(path)
         changed = {}
-        ids = df[LINE_ID] if LINE_ID in df.columns else [None] * len(df)
-        spms = df[SPM] if SPM in df.columns else [None] * len(df)
-        for lid, sp, pt, pk in zip(ids, spms, df[PRODUCT], df[PACKAGE]):
+        for lid, sp, pt, ph, pk in zip(_col(df, LINE_ID), _col(df, SPM),
+                                       df[PRODUCT], _col(df, PHONE),
+                                       df[PACKAGE]):
             pk = _clean(pk)
             if not pk:
                 continue
-            for k in _keys(lid, sp, pt):
+            for k in _keys(lid, sp, pt, ph):
                 if mem.get(k) != pk:
                     changed[k] = pk
         if changed:
@@ -146,14 +165,14 @@ def fill_blanks(df, path: Optional[Path] = None) -> int:
         mem = load(path)
         if not mem:
             return 0
-        ids = df[LINE_ID] if LINE_ID in df.columns else [None] * len(df)
-        spms = df[SPM] if SPM in df.columns else [None] * len(df)
         new_vals, n = [], 0
-        for lid, sp, pt, pk in zip(ids, spms, df[PRODUCT], df[PACKAGE]):
+        for lid, sp, pt, ph, pk in zip(_col(df, LINE_ID), _col(df, SPM),
+                                       df[PRODUCT], _col(df, PHONE),
+                                       df[PACKAGE]):
             got: Optional[str] = None
             if not _clean(pk):
-                got = next((mem[k] for k in _keys(lid, sp, pt) if k in mem),
-                           None)
+                got = next((mem[k] for k in _keys(lid, sp, pt, ph)
+                            if k in mem), None)
             if got:
                 n += 1
                 new_vals.append(got)
@@ -167,11 +186,65 @@ def fill_blanks(df, path: Optional[Path] = None) -> int:
         return 0
 
 
+def _sara_get(row, *names) -> str:
+    want = {n.replace(" ", "").lower() for n in names}
+    for k, v in row.items():
+        if str(k or "").replace(" ", "").lower() in want:
+            return _clean(v)
+    return ""
+
+
+def learn_sara_rows(rows, path: Optional[Path] = None) -> int:
+    """Seed the memory from SaraPlus Sales Order History rows (dicts):
+    every row with an 'Internet Package' keys it by Order ID and by
+    customer phone. SaraPlus never blanks the package on activation."""
+    mem = load(path)
+    changed = {}
+    for r in rows:
+        pk = _sara_get(r, "Internet Package")
+        if not pk:
+            continue
+        for k in _keys(None, _sara_get(r, "Order ID"), "INTERNET",
+                       _sara_get(r, "Phone", "Customer Phone")):
+            if not (k.startswith("intspm:") or k.startswith("intphone:")):
+                continue
+            if mem.get(k) != pk:
+                changed[k] = pk
+    if changed:
+        _save(changed, path)
+    return len(changed)
+
+
+def learn_from_raf_saraplus(days: int = 45) -> int:
+    """Lucy 1 only (Raf's SaraPlus login lives there): pull Raf's Sales
+    Order History for the last `days` days and seed the memory. This is how
+    lines that went Active BEFORE the memory existed get their package back."""
+    import csv
+    import datetime as dt
+    import io
+    from automations.sp_order_log import raf_guest
+    end = dt.date.today()
+    start = end - dt.timedelta(days=days)
+    data = raf_guest.pull(start, end)
+    rows = list(csv.DictReader(io.StringIO(
+        data.decode("utf-8-sig", errors="replace"))))
+    with_pkg = sum(1 for r in rows if _sara_get(r, "Internet Package"))
+    n = learn_sara_rows(rows)
+    print(f"raf saraplus {start} -> {end}: {len(rows)} order(s), "
+          f"{with_pkg} with an internet package, {n} key(s) new/changed")
+    return n
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--show", help="line id (SPE-…) or SPM number to look up")
     ap.add_argument("--learn", help="a Tableau order-log crosstab .csv to learn from")
+    ap.add_argument("--from-raf-saraplus", action="store_true",
+                    help="Lucy 1: seed from Raf's SaraPlus Sales Order History")
+    ap.add_argument("--days", type=int, default=45)
     a = ap.parse_args()
+    if a.from_raf_saraplus:
+        learn_from_raf_saraplus(a.days)
     if a.learn:
         print(f"learned {learn_from_csv(Path(a.learn))} package(s)")
     mem = load()

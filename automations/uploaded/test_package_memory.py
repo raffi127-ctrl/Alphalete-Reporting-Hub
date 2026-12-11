@@ -32,7 +32,7 @@ class PackageMemoryTest(unittest.TestCase):
     def test_scheduled_then_active_gets_package_back(self):
         monday = _frame([["SPE-1", "SPM9", "NEW INTERNET",
                           "Internet 1000 (Fiber 1 GIG)", "Scheduled"]])
-        self.assertEqual(pm.learn(monday), 2)            # id + spm keys
+        self.assertEqual(pm.learn(monday), 3)   # id, spm+type, order digits
         friday = _frame([["SPE-1", "SPM9", "NEW INTERNET", np.nan, "Active"]])
         self.assertEqual(pm.fill_blanks(friday), 1)
         self.assertEqual(
@@ -66,6 +66,27 @@ class PackageMemoryTest(unittest.TestCase):
         mem = pm.load()
         self.assertIn("id:SPE-5", mem)
         self.assertIn("id:SPE-6", mem)
+
+    def test_saraplus_row_fills_tableau_line_by_order_id(self):
+        n = pm.learn_sara_rows([{"Order ID": "288531624", "Phone": "",
+                                 "Internet Package": "Internet 1000"}])
+        self.assertEqual(n, 1)
+        df = _frame([["SPE-9", "SPM288531624", "NEW INTERNET", np.nan,
+                      "Active"]])
+        self.assertEqual(pm.fill_blanks(df), 1)
+        self.assertEqual(df.loc[0, "Package"], "Internet 1000")
+
+    def test_saraplus_row_fills_tableau_line_by_phone(self):
+        pm.learn_sara_rows([{"Order ID": "NG-77", "Phone": "(409) 673-7821",
+                             "Internet Package": "Internet 500"}])
+        df = _frame([["SPE-8", "SPM1", "NEW INTERNET", np.nan, "Active"]])
+        df["sp.Customer Phone"] = ["409-673-7821"]
+        self.assertEqual(pm.fill_blanks(df), 1)
+        self.assertEqual(df.loc[0, "Package"], "Internet 500")
+
+    def test_saraplus_row_without_internet_ignored(self):
+        self.assertEqual(pm.learn_sara_rows(
+            [{"Order ID": "1", "Phone": "4096737821", "Internet Package": ""}]), 0)
 
 
 if __name__ == "__main__":
