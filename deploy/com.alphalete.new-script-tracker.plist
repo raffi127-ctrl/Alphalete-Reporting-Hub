@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.alphalete.new-script-tracker</string>
+
+    <!-- New Script Tracker (Megan 2026-12-11): Valentina Rusconi's 2nd round
+         show-up on the new 1st round script, a Lucy DM at 7 PM CENTRAL Mon-Sat.
+         Lives on Lucy 3. Fires at minute 10 of EVERY hour on the local clock;
+         the scheduled pass sends only in the 19:00 Central hour, once a day.
+         Path is the laptop placeholder; install_agent.py rewrites it:
+         python -m automations.day_orchestrator.install_agent new-script-tracker -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/megan/1st Claude Folder/deploy/new_script_tracker.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/megan/1st Claude Folder</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONPATH</key>
+        <string>/Users/megan/1st Claude Folder</string>
+    </dict>
+
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Minute</key>
+        <integer>10</integer>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/tmp/new-script-tracker.out</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/new-script-tracker.err</string>
+</dict>
+</plist>

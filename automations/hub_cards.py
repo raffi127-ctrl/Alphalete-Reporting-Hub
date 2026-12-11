@@ -843,6 +843,70 @@ AUTOMATED_REPORTS = [
             "message_failed": "\u274c Interviewer Retention test failed \u2014 see the log above.",
         },
     },
+    # New Script Tracker (Megan 2026-12-11): Valentina Rusconi starts the new 1st
+    # round script; one Lucy post to the 'New 1st Round Script Test' group each evening she interviews. Its own
+    # LaunchAgent (com.alphalete.new-script-tracker, Lucy 3), so self_scheduled.
+    # CARD ID slug-matches the report_id `new_script_tracker`.
+    {
+        "id": "new-script-tracker",
+        "name": "New Script Tracker \u2014 Valentina's 2nd round show-up",
+        "category": "\U0001F3AF Recruiting",
+        "creator": "Megan & Claude",
+        "emoji": "\U0001F4C8",
+        "color": "#2E7D32",
+        "assignees": ["Lucy 3"],
+        "run_machine": "Lucy 3",
+        # Print-only on a hand run: the Run button can never send.
+        "run_rerun_id": "new_script_tracker",
+        "self_scheduled": True,
+        "daily_runs": 1,
+        "schedule": {
+            "frequency": "daily",
+            "weekdays": [0, 1, 2, 3, 4, 5],
+            "time": "7:00 PM",
+            "time_label": "7:00 PM CT, Mon\u2013Sat",
+            "estimated_minutes": 1,
+        },
+        "description": (
+            "Is the **new 1st round script** getting more people to show up "
+            "to their 2nd round? Valentina Rusconi started it on **Fri 12/11**; "
+            "her first show-up results come in **Mon 12/14**. The goal is "
+            "**80%** (she was at **61%** before)."
+            "\n\n"
+            "Every evening she interviews, Lucy posts in the **New 1st Round "
+            "Script Test** Slack group: today's show-up %, "
+            "the total since 12/11, whether it went **up or down** from "
+            "the day before, and a **chart of the last 7 days**. The live "
+            "sheet keeps every day."
+        ),
+        "breakdown": (
+            "WHAT IT COUNTS\n"
+            "**\u2022** Only people whose **1st round** she did **on or after "
+            "12/11** \u2014 the ones who heard the new script.\n"
+            "**\u2022** A 2nd round counts on the day it happens. Showed = "
+            "'Showed'; No Show, Cancelled and Reschedule Requested = didn't "
+            "show.\n"
+            "**\u2022** A 2nd round with no result typed yet is not a no-show: "
+            "it's left out and counted the evening it's marked.\n"
+            "**\u2022** Source: Camila's ARS web, tab **Interviews**.\n"
+            "\n"
+            "WHEN IT SENDS\n"
+            "**\u2022** **7 PM CT, Mon\u2013Sat**, only on a day she did 1st rounds "
+            "or had new-script 2nd rounds. Nothing on a quiet day.\n"
+            "\n"
+            "TO TRACK SOMEONE ELSE\n"
+            "Add them to `automations/new_script_tracker/config.json` (name, "
+            "start date, goal)."
+        ),
+        "sheet_url": (
+            "https://docs.google.com/spreadsheets/d/"
+            "1UfAohdB7NECRHpI6SOVDO-kPz6HtiRWqDUzyo-F6G1s/edit"
+        ),
+        "post_run": {
+            "message_success": "\u2705 New Script Tracker \u2014 today's numbers printed (the Run button never sends).",
+            "message_failed": "\u274c New Script Tracker failed \u2014 see the log above.",
+        },
+    },
     # 1st to 2nd Below the Mark — the HR alert. Its own LaunchAgent
     # (com.alphalete.below-the-mark) at each office's own 11:00 AM and 6:30 PM
     # (eight CT times, Mon-Sat), NOT the 4am batch, so

@@ -1,0 +1,19 @@
+{
+  "_note": "Megan 2026-12-11: Valentina Rusconi on the NEW 1st round script; goal = 2nd round show-up 80%. Counting starts with her 1st rounds of Fri 12/11, the day she started the script (Megan: 'she's starting to use the script today so Monday would be the tell on who shows up'). A Lucy DM each evening she interviews (message + chart of the last 7 days) and the live sheet below, one tab per person. 'baseline' = the before-the-script %, fixed. Add a person here to track someone else. send_to = Slack user ids (resources/owner-slack-ids.md).",
+  "people": [
+    {
+      "name": "Valentina Rusconi",
+      "start": "2026-12-11",
+      "goal": 0.8,
+      "baseline": {
+        "pct": 0.61,
+        "_note": "Megan 12/11: 'she's at 61% right now' = her 4-week Excel line (Rafael Hidalgo office, 2nd rounds 11/8-12/5, 103 booked)."
+      },
+      "send_to": [
+        "C0CRMQBANCC"
+      ],
+      "_send_to_note": "Megan 12/11: 'I want it sent to this group' = the Slack group 'New 1st Round Script Test' (Megan, Raf, Camila, Perla, Valentina). Lucy Reporting must be a member or the send refuses."
+    }
+  ],
+  "sheet_id": "1UfAohdB7NECRHpI6SOVDO-kPz6HtiRWqDUzyo-F6G1s"
+}

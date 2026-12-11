@@ -7422,6 +7422,59 @@
    "timeout_minutes": 5,
    "verify": null
   },
+  "new_script_tracker": {
+   "hand_run_only": true,
+   "on_scheduler": false,
+   "machine": "Lucy 3",
+   "_machine_note": "Same box as its 7 PM timer, and every hand run must be a Lucy: run.py refuses to send with any Slack token but Lucy's (Megan's laptop token would DM as Megan).",
+   "_note": "Megan 2026-12-11: Valentina Rusconi's 2nd round show-up on the NEW 1st round script (goal 80%, before the script 61%, counting from her 1st rounds of Fri 12/11; first show-up results Mon 12/14; DM carries a 7-day chart + the live sheet 1UfAohdB7NECRHpI6SOVDO-kPz6HtiRWqDUzyo-F6G1s). One Lucy post (text + chart + sheet link) to the Slack group 'New 1st Round Script Test' C0CRMQBANCC at 7 PM CENTRAL Mon-Sat, only on a day she did 1st rounds or had new-script 2nd rounds. Counts only candidates whose 1st round was on/after the start date (automations/new_script_tracker/config.json). Real clock = deploy/com.alphalete.new-script-tracker.plist on Lucy 3 (fires :10 hourly; --scheduled sends only the 19:00 Central fire, once a day; output/new_script_tracker/PAUSED stops it). A bare hand run PRINTS ONLY: `lucy rerun new_script_tracker` (add -- --send to send today's now, -- --date YYYY-MM-DD for another day).",
+   "display_name": "New Script Tracker \u2014 Valentina's 2nd round show-up",
+   "source_type": "local",
+   "command": [
+    "automations.new_script_tracker.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "standalone_weekdays": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "standalone_start_hour": 19,
+   "data_sources": [],
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "timeout_minutes": 10,
+   "verify": null
+  },
+  "install_new_script_tracker_agent": {
+   "on_scheduler": true,
+   "_note": "NOT a report \u2014 one-shot LaunchAgent installer: `lucy rerun install_new_script_tracker_agent`. Bootstraps com.alphalete.new-script-tracker (Valentina's 7 PM Central new-script DM to Megan) on Lucy 3. Stop it: `lucy rerun install_new_script_tracker_agent -- --remove` (or create output/new_script_tracker/PAUSED on Lucy 3).",
+   "machine": "Lucy 3",
+   "display_name": "Install new-script-tracker agent",
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "new-script-tracker"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "source_type": "local",
+   "timeout_minutes": 5,
+   "verify": null
+  },
   "below_the_mark": {
    "hand_run_only": true,
    "on_scheduler": true,

@@ -275,6 +275,9 @@ _HUB_CARD = {
     # Lucy Translate: 1-min poller — publishes only when a translation is
     # posted/updated, so a quiet card = no new Spanish posts.
     "lucy_translate": "lucy-translate",
+    # Valentina's new-script show-up DM (Megan 2026-12-11): run.py publishes
+    # on the 7 PM Central pass only (deploy/new_script_tracker.sh, Lucy 3).
+    "new_script_tracker": "new-script-tracker",
     # Charter Uploads: 15-min tick on Lucy 1 -- publishes only when a tick
     # uploaded, handed over, read back or texted something.
     "charter_uploads": "charter-uploads",

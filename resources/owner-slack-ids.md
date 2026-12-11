@@ -19,6 +19,7 @@ When you confirm a new ID, add it here in the same commit.
 | MJ (Amjad Malhas) | Raf's office team; tagged on the 7 PM Daily Focus post | U0488R0E9D5 | given by Eve 2026-11-13 |
 | Camila Hornos Kraschinsky | Recruiting (ARS reports); tagged on 1st to 2nd Below the Mark | U07FWSYP3NV |
 | Perla Falabella | Recruiting (with Camila); Interviewer Retention test-week DM; interviewer appearance warnings DM | U07R68ZGHT6 | Perlafalabella@gmail.com, only Slack account under that name; matches Megan's profile screenshot 2026-12-01 |
+| Valentina Rusconi | 1st round interviewer (Raf's offices); testing the new 1st round script, in #new-1st-round-script-test | U07RSHACLHE | @valenrusconii; member of C0CRMQBANCC per Slack 2026-12-11 (Megan's screenshot of the group) |
 | Tiffani (tiff) Brown | Raf's office; tagged on Raf's Lucy Second Round Scorecards thread (Raf 2026-11-19) | U0B9924FHCL | tiffanibrown8@yahoo.com, display name "tiff". ⚠ look-alikes: U0C8ML0A7V0 "Tiffany", U0BHAMYNQ1X Tiffanie Luckett, U0A0V3BNFMY Tiffany Throneberry |
 | Lucy Reporting | The bot account all reports post as | U0BCG8F9B5Z |
 
