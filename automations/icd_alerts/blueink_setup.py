@@ -323,8 +323,31 @@ def run(*, ask=None, log=print) -> str:
 
 
 def main(argv=None) -> int:
-    """    python -m automations.icd_alerts.blueink_setup"""
-    print(run())
+    """    python -m automations.icd_alerts.blueink_setup
+    python -m automations.icd_alerts.blueink_setup --key
+
+    `--key` IS THE APEX ONE, and it had no way in until 2026-12-11.
+    `connect_key` has existed since the API read was written, but `main` only
+    ever called `run`, so the only way to reach it was a hand-typed python -c
+    at somebody's kitchen table. The first `apex_week` job on an office
+    machine stopped on exactly this: "No Blue Ink API key."
+
+    Ordinary setup still never asks for one -- API Access is Enterprise-only
+    on this plan, so most owners cannot make a key however nicely they are
+    asked, and the board reads the web app instead. But Apex is not the
+    board: it needs each person's date of birth and address out of the signed
+    packet, and that read is the API. So an office whose account HAS API
+    access connects it here, once, by hand.
+    """
+    import argparse
+    ap = argparse.ArgumentParser(
+        description="Connect this office's Blue Ink.")
+    ap.add_argument("--key", action="store_true",
+                    help="connect the API key instead of signing in. Needed "
+                         "for New Starts -> Apex, which reads the signed "
+                         "packet over the API. Blue Ink -> Settings -> API.")
+    args = ap.parse_args(argv)
+    print(connect_key() if args.key else run())
     return 0
 
 
