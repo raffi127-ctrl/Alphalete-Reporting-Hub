@@ -312,6 +312,12 @@ READONLY_ACTIONS = {"push_appstream_fleet",
                     "machine_info",
                     # Walks the disk with du and writes a tab; deletes nothing.
                     "disk_report",
+                    # NOT read-only, on purpose in this lane (2026-12-11), like
+                    # ov_unstick: it deletes only Chrome's leftover self-copies
+                    # (disk_cleanup.py), touches no Sheet, message or browser
+                    # profile, and a nearly-full disk is exactly when the main
+                    # lane is stuck behind a report.
+                    "disk_cleanup",
                     # Looks at a peer over the LAN; only sends a WoL packet.
                     "peer_probe",
                     # NOT read-only, on purpose in this lane (2026-12-11): it
@@ -9624,6 +9630,18 @@ def _action_machine_info(args: str) -> tuple[bool, str]:
                   f"disk {disk} · swap {swap}")
 
 
+def _action_disk_cleanup(args: str) -> tuple[bool, str]:
+    """Give this box disk back: remove Chrome's leftover self-copies (one per
+    killed Chrome launch, in macOS's code-signing temp folder). Keeps any copy
+    a running Chrome could be using. `--dry` gives the count and deletes
+    nothing. Also runs by itself once a day from stall_watch.
+
+    Built 2026-12-11 after a full disk froze Lucy 4 overnight. See
+    disk_cleanup.py."""
+    from automations.day_orchestrator import disk_cleanup
+    return True, disk_cleanup.run(dry_run="--dry" in (args or "").split())
+
+
 def _action_disk_report(args: str) -> tuple[bool, str]:
     """READ-ONLY: where this box's disk went. Every folder of 1 GB or more goes
     to the control workbook's 'disk (<machine>)' tab; the biggest spots go in
@@ -10390,6 +10408,7 @@ ACTIONS = {
     "kill_report": _action_kill_report,
     "machine_info": _action_machine_info,
     "disk_report": _action_disk_report,
+    "disk_cleanup": _action_disk_cleanup,
     "sheets_whoami": _action_sheets_whoami,
     "relay_faults": _action_relay_faults,
     "slack_whoami": _action_slack_whoami,

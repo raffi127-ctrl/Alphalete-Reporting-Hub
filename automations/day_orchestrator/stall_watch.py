@@ -24,6 +24,8 @@ Three questions, asked every 10 minutes from the read lane of each Lucy
      batch ("Errno 28 No space left on device"); `machine_info` had read
      "1 GB free" the afternoon before and nobody saw it. The alert says how
      fast this box has been losing space and how to see where it went.
+     Before alerting it clears Chrome's leftover self-copies (the leak that
+     filled Lucy 4 -- disk_cleanup.py), and it does that once a day anyway.
 
 Each opens ONE incident per Lucy per problem (a still-open key is left alone,
 so the 10-minute cadence never spams) and closes it the moment it clears.
@@ -327,7 +329,8 @@ def disk_message(machine: str, free: float, pace: Optional[float]) -> tuple:
         when = (" At its pace lately (~%.1f GB a day) that's about %d day%s "
                 "away." % (pace, int(free / pace), "" if int(free / pace) == 1
                            else "s"))
-    verdict = (":warning: *Needs someone.* When the disk hits 0, %s stops "
+    verdict = (":warning: *Needs someone.* %s already cleared Chrome's "
+               "leftover copies and is still low. When the disk hits 0 it stops "
                "running its reports until someone frees space and restarts it "
                "(how Lucy 4 missed its whole 4am run on 12/11).%s"
                % (machine, when))
@@ -377,8 +380,15 @@ def check(machine: str, *, rows: Optional[List[dict]] = None,
         st = _load()
         opened = 0
 
-        # 0. disk running out -- first, since a full disk breaks the rest
+        # 0. disk running out -- first, since a full disk breaks the rest.
+        #    Chrome's leftover self-copies are the known leak: clear them once
+        #    a day, and again whenever space is low, BEFORE deciding to alert.
         free = free_gb()
+        if st.get("chrome_sweep") != now.date().isoformat() or free < DISK_LOW_GB:
+            from automations.day_orchestrator import disk_cleanup
+            print("[stall_watch] %s" % disk_cleanup.run(dry_run=dry_run))
+            st["chrome_sweep"] = now.date().isoformat()
+            free = free_gb()
         pace = disk_pace(st.setdefault("disk_free", {}), now.date(), free)
         _save(st)
         key = disk_key(machine)
