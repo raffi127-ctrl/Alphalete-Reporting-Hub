@@ -146,3 +146,40 @@ class JobNameTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DiskTests(unittest.TestCase):
+    def test_pace_needs_two_days(self):
+        h = {}
+        self.assertIsNone(sw.disk_pace(h, dt.date(2026, 12, 11), 39.0))
+        self.assertEqual(h, {"2026-12-11": 39.0})
+
+    def test_pace_is_gb_lost_per_day(self):
+        h = {"2026-12-01": 60.0}
+        self.assertAlmostEqual(sw.disk_pace(h, dt.date(2026, 12, 11), 35.0), 2.5)
+
+    def test_growing_free_space_is_zero_pace(self):
+        h = {"2026-12-10": 1.0}
+        self.assertEqual(sw.disk_pace(h, dt.date(2026, 12, 11), 39.0), 0.0)
+
+    def test_history_keeps_two_weeks(self):
+        h = {"2026-11-%02d" % d: 50.0 for d in range(1, 30)}
+        sw.disk_pace(h, dt.date(2026, 12, 11), 30.0)
+        self.assertEqual(len(h), sw.DISK_HISTORY_DAYS)
+        self.assertIn("2026-12-11", h)
+
+    def test_message_says_how_long_and_how_to_look(self):
+        title, body, details = sw.disk_message("Lucy 4", 12.4, 2.5)
+        self.assertIn("12 GB left", title)
+        self.assertIn("about 4 days away", body[0])
+        self.assertIn('lucy disk_report --machine "Lucy 4"', body[1])
+        self.assertIn("25 GB", details[0])
+
+    def test_message_without_a_pace_still_reads(self):
+        _, body, _ = sw.disk_message("Lucy 2", 18.0, None)
+        self.assertNotIn("day", body[0].split("12/11")[1])
+
+    def test_thresholds_leave_a_gap(self):
+        self.assertLess(sw.DISK_LOW_GB, sw.DISK_CLEAR_GB)
+        self.assertEqual(sw.disk_key("Lucy 4"),
+                         "standalone-lucy_stall_disk_lucy_4")

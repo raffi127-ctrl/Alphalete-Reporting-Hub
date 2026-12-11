@@ -8,7 +8,7 @@ so the 15-minute knocks fill (alphalete_production.tk_fill) skipped pass after
 pass and Raf's Sales Board read 0 reps in the field. Nobody heard about it until
 Raf did. Eve: "lo que queremos es que no vuelva a pasar".
 
-Two questions, asked every 10 minutes from the read lane of each Lucy
+Three questions, asked every 10 minutes from the read lane of each Lucy
 (mini_control._maybe_pulse):
 
   1. OWNERVILLE HELD TOO LONG. The same process has held the session lock for
@@ -18,6 +18,12 @@ Two questions, asked every 10 minutes from the read lane of each Lucy
 
   2. QUEUE NOT MOVING. A main-lane row in this Lucy's own workbook has sat
      'queued' for QUEUE_WAIT_MIN+ minutes. Names what is running ahead of it.
+
+  3. DISK RUNNING OUT (2026-12-11). Under DISK_LOW_GB free. A full disk is
+     how Lucy 4 froze from 02:27 to 09:42 on 12/11 and skipped its whole 4am
+     batch ("Errno 28 No space left on device"); `machine_info` had read
+     "1 GB free" the afternoon before and nobody saw it. The alert says how
+     fast this box has been losing space and how to see where it went.
 
 Each opens ONE incident per Lucy per problem (a still-open key is left alone,
 so the 10-minute cadence never spams) and closes it the moment it clears.
@@ -44,6 +50,7 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
@@ -58,6 +65,14 @@ OV_HELD_MIN = 30
 OV_HOURS = (9, 21)
 # A row can legitimately wait behind one long rerun; past this it is news.
 QUEUE_WAIT_MIN = 45
+# Under this much free disk a Lucy is about a week from freezing: Lucy 4 ran out
+# at ~2.5 GB a day, and the fastest Lucy loses ~4 GB a day (11/12 -> 12/11).
+DISK_LOW_GB = 20
+# Closes only once it's clearly back, so a box hovering at the line doesn't
+# open and close the incident every 10 minutes.
+DISK_CLEAR_GB = 25
+# Days of once-a-day free-space readings kept for the "GB a day" pace.
+DISK_HISTORY_DAYS = 14
 # The orchestrator's default when an entry names no timeout_minutes.
 DEFAULT_LIMIT_MIN = 45
 
@@ -74,6 +89,10 @@ def ov_key(machine: str) -> str:
 
 def queue_key(machine: str) -> str:
     return "standalone-lucy_stall_queue_%s" % _slug(machine)
+
+
+def disk_key(machine: str) -> str:
+    return "standalone-lucy_stall_disk_%s" % _slug(machine)
 
 
 def _clock(t: dt.datetime) -> str:
@@ -282,6 +301,45 @@ def queue_message(machine: str, q: dict, v: dict) -> tuple:
     return title, body, details
 
 
+def free_gb() -> float:
+    return shutil.disk_usage(str(Path.home())).free / 2 ** 30
+
+
+def disk_pace(history: Dict[str, float], today: dt.date,
+              free: float) -> Optional[float]:
+    """Record today's free space and return GB lost per day across the readings
+    kept (None until there are two days to compare; 0.0 when not shrinking)."""
+    history[today.isoformat()] = round(free, 1)
+    for old in sorted(history)[:-DISK_HISTORY_DAYS]:
+        del history[old]
+    first = sorted(history)[0]
+    days = (today - dt.date.fromisoformat(first)).days
+    if days <= 0:
+        return None
+    return max(history[first] - free, 0.0) / days
+
+
+def disk_message(machine: str, free: float, pace: Optional[float]) -> tuple:
+    title = (":rotating_light: *%s* — disk almost full: %d GB left"
+             % (machine, int(free)))
+    when = ""
+    if pace and pace > 0.1:
+        when = (" At its pace lately (~%.1f GB a day) that's about %d day%s "
+                "away." % (pace, int(free / pace), "" if int(free / pace) == 1
+                           else "s"))
+    verdict = (":warning: *Needs someone.* When the disk hits 0, %s stops "
+               "running its reports until someone frees space and restarts it "
+               "(how Lucy 4 missed its whole 4am run on 12/11).%s"
+               % (machine, when))
+    body = [verdict,
+            "*See what's filling it:* `lucy disk_report --machine \"%s\"` — "
+            "every folder of 1 GB+ lands in the control workbook's "
+            "'disk (%s)' tab." % (machine, machine)]
+    details = ["_Checked by %s every 10 min. Closes on its own once it's back "
+               "above %d GB free._" % (machine, DISK_CLEAR_GB)]
+    return title, body, details
+
+
 # -------------------------------------------------------------------- state
 def _load() -> dict:
     try:
@@ -301,7 +359,7 @@ def _save(st: dict) -> None:
 # -------------------------------------------------------------------- check
 def check(machine: str, *, rows: Optional[List[dict]] = None,
           now: Optional[dt.datetime] = None, dry_run: bool = False) -> int:
-    """Run both checks for THIS machine; open/close incidents. `rows` = the
+    """Run the checks for THIS machine; open/close incidents. `rows` = the
     queue rows the poll already read (None skips the queue check rather than
     reading the Sheet). Returns how many alerts it opened. Never raises: the
     poller calling it must keep polling."""
@@ -318,6 +376,23 @@ def check(machine: str, *, rows: Optional[List[dict]] = None,
         open_now = set(inc.open_keys())
         st = _load()
         opened = 0
+
+        # 0. disk running out -- first, since a full disk breaks the rest
+        free = free_gb()
+        pace = disk_pace(st.setdefault("disk_free", {}), now.date(), free)
+        _save(st)
+        key = disk_key(machine)
+        if free < DISK_LOW_GB and key not in open_now:
+            title, body, details = disk_message(machine, free, pace)
+            notify._incident_post(
+                cfg, key=key, title=title, body=body, details=details,
+                followup=[title], label="*%s disk*" % machine,
+                needs_human=True, dry_run=dry_run, tag=key)
+            opened += 1
+        elif free >= DISK_CLEAR_GB:
+            inc.resolve_if_open(key, what="*%s* has %d GB free again"
+                                % (machine, int(free)), channel=ch,
+                                dry_run=dry_run)
 
         # 1. ownerville held
         seen = st.setdefault("ov_seen", {})
