@@ -310,6 +310,8 @@ READONLY_ACTIONS = {"push_appstream_fleet",
                     "text_replies", "logdump",
                     # Reads sysctl + disk usage; changes nothing.
                     "machine_info",
+                    # Walks the disk with du and writes a tab; deletes nothing.
+                    "disk_report",
                     # Looks at a peer over the LAN; only sends a WoL packet.
                     "peer_probe",
                     # NOT read-only, on purpose in this lane (2026-12-11): it
@@ -9622,6 +9624,31 @@ def _action_machine_info(args: str) -> tuple[bool, str]:
                   f"disk {disk} · swap {swap}")
 
 
+def _action_disk_report(args: str) -> tuple[bool, str]:
+    """READ-ONLY: where this box's disk went. Every folder of 1 GB or more goes
+    to the control workbook's 'disk (<machine>)' tab; the biggest spots go in
+    the Result cell. Deletes nothing. Can take a few minutes on a big disk.
+
+    Built 2026-12-11: Lucy 4's disk filled and froze it overnight (Errno 28),
+    and nothing remote could say what had filled it. See disk_space.py."""
+    from automations.day_orchestrator import disk_space
+    rows, summary = disk_space.report()
+    try:
+        sh = _fill._client().open_by_key(CONTROL_SHEET_ID)
+        title = "disk (%s)" % _machine_profile()
+        try:
+            ws = sh.worksheet(title)
+            ws.clear()
+        except Exception:  # noqa: BLE001 -- worksheet-not-found
+            ws = sh.add_worksheet(title=title, rows=max(len(rows) + 10, 100), cols=3)
+        ws.update("A1", [[f"{_now()} · {summary}"]] + rows,
+                  value_input_option="RAW")
+        summary += " · all folders: '%s' tab" % title
+    except Exception as e:  # noqa: BLE001 -- the summary is still worth having
+        summary += " · (tab write failed: %s)" % type(e).__name__
+    return True, summary
+
+
 def _action_kill_report(args: str) -> tuple[bool, str]:
     """End a STUCK report on this machine, by module name.
 
@@ -10362,6 +10389,7 @@ ACTIONS = {
     "ov_unstick": _action_ov_unstick,
     "kill_report": _action_kill_report,
     "machine_info": _action_machine_info,
+    "disk_report": _action_disk_report,
     "sheets_whoami": _action_sheets_whoami,
     "relay_faults": _action_relay_faults,
     "slack_whoami": _action_slack_whoami,
