@@ -240,6 +240,24 @@ class CatchUpSince(unittest.TestCase):
         self.assertAlmostEqual(ts_from, now - 7200, delta=2)
 
 
+class Paging(unittest.TestCase):
+    def _client(self, pages):
+        cl = mock.MagicMock()
+        cl.files_list.side_effect = lambda **kw: {
+            "files": [{"id": f"F{kw['page']}"}], "paging": {"pages": pages}}
+        return cl
+
+    def test_reads_past_ten_pages(self):
+        cl = self._client(14)
+        self.assertEqual(len(li.list_recent_files(cl, 0)), 14)
+
+    def test_says_so_when_cut_off(self):
+        cl = self._client(9)
+        with mock.patch.object(li, "log") as log:
+            self.assertEqual(len(li.list_recent_files(cl, 0, max_pages=3)), 3)
+        self.assertIn("not checked", log.call_args[0][0])
+
+
 class ScorecardCredit(unittest.TestCase):
     def test_lucy_handoffs_are_credited_to_the_rep(self):
         import scorecards

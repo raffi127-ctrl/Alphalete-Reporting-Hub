@@ -337,14 +337,28 @@ def dm_finder(cl) -> Callable[[str], Optional[str]]:
     return dm_with
 
 
-def list_recent_files(cl, ts_from: int) -> List[dict]:
-    files, page = [], 1
-    while page <= 10:
+MAX_PAGES = 50   # 100 files a page. Lucy sees every report picture posted in her
+                 # channels (~11 a minute), so a 10-min tick is ~2 pages, but a
+                 # --since catch-up of a couple of hours is well past 10 (12/10:
+                 # a 10-page cap cut off Megan's 4:52 test memo).
+
+
+def list_recent_files(cl, ts_from: int, max_pages: int = MAX_PAGES) -> List[dict]:
+    """Every file Lucy can see created since ts_from, newest first. Slack
+    returns newest first, so a cut-off listing loses the OLDEST files: say so
+    in the log rather than skipping them quietly."""
+    files, page, pages = [], 1, 1
+    while page <= max_pages:
         r = cl.files_list(ts_from=ts_from, count=100, page=page)
         files += r.get("files") or []
-        if page >= ((r.get("paging") or {}).get("pages") or 1):
+        pages = (r.get("paging") or {}).get("pages") or 1
+        if page >= pages:
             break
         page += 1
+    if pages > max_pages:
+        log(f"WARNING: {pages} pages of files since "
+            f"{datetime.fromtimestamp(ts_from):%m/%d %H:%M}; read only {max_pages} "
+            "- the oldest ones were not checked")
     return files
 
 
