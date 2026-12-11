@@ -45,6 +45,14 @@ class TestRefresh(unittest.TestCase):
         self.assertEqual(self.day.read_text(), "filled this morning")
         self.assertEqual(self.raw.read_text(), "raw this morning")
 
+    def test_filling_the_file_keeps_the_time_it_was_pulled(self):
+        import os
+        self.day.write_bytes(b"Rep,DTR Status\r\nA,Posted\r\n")
+        os.utime(self.day, (1_796_900_000, 1_796_900_000))
+        sara_fill._write(self.day, b"", [["Rep", "DTR Status"], ["A", "Disconnected"]])
+        self.assertIn(b"Disconnected", self.day.read_bytes())
+        self.assertEqual(int(self.day.stat().st_mtime), 1_796_900_000)
+
     def test_churn_reads_the_raw_copy_either_way(self):
         with mock.patch.object(R, "pull", lambda today, log=print: self.day), \
                 mock.patch.object(R, "refresh", lambda today, log=print: self.day) as _r:

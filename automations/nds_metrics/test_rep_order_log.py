@@ -317,7 +317,7 @@ class Lines(unittest.TestCase):
     def test_dnq_takes_the_tier_bonus_off(self):
         """Carlos 12/10: "If rep is dnq then yes, we should remove it" -- Smart Circle's DNQ stamp on a line, posted or
         not, and the week it has not stamped yet for a rep the rule has DNQ: $0, and the Tier column says why."""
-        mk = lambda n, **kw: _row(**dict({"Rep": "Andrew De La Torre", "sp.Order Date (copy)": "11/18/2026",
+        mk = lambda n, **kw: _row(**dict({"Rep": "Rep One", "sp.Order Date (copy)": "11/18/2026",
                                           "DTR Status": "Shipped", "spe.Status": "Shipped", "DTR Active Date": "",
                                           "spe.TN": "21455504%02d" % n, "sp.SPM Number": "D%d" % n,
                                           "Rep Tier Bonus Status": ""}, **kw))
@@ -327,15 +327,15 @@ class Lines(unittest.TestCase):
         week = dt.date(2026, 11, 16)
         with mock.patch("automations.nds_metrics.double_tier.days", lambda seed, log=print: set()):
             free = ROL.line_tier_rates(self.cols, rows, log=lambda *_a: None)
-            held = ROL.line_tier_rates(self.cols, rows, log=lambda *_a: None, dnq={("Andrew De La Torre", week): "churn"})
+            held = ROL.line_tier_rates(self.cols, rows, log=lambda *_a: None, dnq={("Rep One", week): "churn"})
         self.assertEqual([free[ROL.line_key("D1", "2145550401")], held[ROL.line_key("D1", "2145550401")]], [50.0, 0.0])
         for key in (("D12", "2145550412"), ("D20", "2145550420")):         # stamped: whatever the count says
             self.assertEqual(free[ROL.line_key(*key)], 0.0)
-        lines = {ln["Phone Number"]: ln for ln in ROL.rep_lines(self.cols, rows, TODAY, tier_by_line=held)["Andrew De La Torre"]}
+        lines = {ln["Phone Number"]: ln for ln in ROL.rep_lines(self.cols, rows, TODAY, tier_by_line=held)["Rep One"]}
         self.assertEqual({lines[k]["Tier"] for k in ("2145550401", "2145550412", "2145550420")}, {"DNQ"})
         self.assertEqual(lines["2145550401"]["Est. Revenue"], 223.0)       # 213 + Extra 10, no tier
         dead = ROL.rep_lines(self.cols, [mk(1, **{"DTR Status": "Canceled", "spe.Status": "Canceled"})], TODAY, tier_by_line=held)
-        self.assertEqual(dead["Andrew De La Torre"][0]["Tier"], "")        # nothing to earn, nothing to take off
+        self.assertEqual(dead["Rep One"][0]["Tier"], "")        # nothing to earn, nothing to take off
 
     def test_dnq_box(self):
         bands = [(4, 30.0), (5, 50.0), (7, 75.0), (9, 110.0)]
@@ -345,7 +345,7 @@ class Lines(unittest.TestCase):
             dnq = ROL.tier_box((week, (5, 12)), "churn 40% (10 of 25), limit 7%")
         self.assertIn('<td class="now">Tier 2</td>', ok)
         self.assertNotIn("DNQ", ok)
-        self.assertNotIn('<td class="now">Tier', dnq)                      # no band is hers this week
+        self.assertNotIn('<td class="now">Tier', dnq)                      # no band is marked this week
         self.assertIn("DNQ for sales 12/7-12/13: no tier bonus<br>churn 40% (10 of 25), limit 7%", dnq)
 
     def test_tier_weeks_are_the_boards_count_with_one_inbox_read(self):

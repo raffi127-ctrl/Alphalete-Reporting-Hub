@@ -12,7 +12,7 @@ NEW, OWN = "iPhone 18 Pro - 256GB - Black", "XT2215-1"
 MON = dt.date(2026, 11, 30)
 
 
-def ln(act="11/10/26", gone="", sold="11/8/2026", dev=NEW, tn="port", wt="Phone", tier="", rep="Andrew De La Torre"):
+def ln(act="11/10/26", gone="", sold="11/8/2026", dev=NEW, tn="port", wt="Phone", tier="", rep="Rep One"):
     st = "Disconnected" if gone else "Posted" if act else "Shipped"
     return [rep, sold, "WIRELESS", st, gone or act, act, tn, wt, dev, "AT&T Extra 2.0", "BYOD" if dev == OWN else "Next36 w/o Next Up", tier]
 
@@ -22,23 +22,23 @@ def many(n, gone=0, when="11/24/2026", **kw):
 
 
 def why(rows, monday=MON):
-    lines = D.lines_of(COLS, rows)["Andrew De La Torre"]
+    lines = D.lines_of(COLS, rows)["Rep One"]
     return D.why(D.tally(lines, monday - dt.timedelta(days=2)))
 
 
 class Rule(unittest.TestCase):
     def test_churn_over_7_with_20_activations(self):
-        self.assertEqual(why(many(16, 5) + many(9, 2, dev=OWN)), "churn 31% (5 of 16), limit 7%")      # Andrew, week of 11/30
+        self.assertEqual(why(many(16, 5) + many(9, 2, dev=OWN)), "churn 31% (5 of 16), limit 7%")      # a real rep-week, 11/30
         self.assertEqual(why(many(20, 1)), "")                                                         # 5%
         self.assertEqual(why(many(19, 5)), "")                                                         # under 20 activations
 
     def test_mostly_byod_is_judged_on_byod_at_25(self):
-        # Diego went into 11/16 and 11/23 with 2 of 10 / 2 of 13 new phones gone and was never marked: more BYOD than
-        # new. At 16 and 16 the new phones decide again, and the week of 11/30 was DNQ.
+        # One rep went into 11/16 and 11/23 with 2 of 10 / 2 of 13 new phones gone and was never marked: more BYOD
+        # than new. At 16 and 16 the new phones decide again, and the week of 11/30 was DNQ.
         self.assertEqual(why(many(10, 2) + many(15, 1, dev=OWN)), "")
         self.assertEqual(why(many(13, 2) + many(16, 3, dev=OWN)), "")
         self.assertEqual(why(many(16, 2) + many(16, 3, dev=OWN)), "churn 12% (2 of 16), limit 7%")
-        self.assertEqual(why(many(11, 2) + many(12, 4, dev=OWN)), "BYOD churn 33% (4 of 12), limit 25%")  # Nathaly, 11/23
+        self.assertEqual(why(many(11, 2) + many(12, 4, dev=OWN)), "BYOD churn 33% (4 of 12), limit 25%")  # another, 11/23
 
     def test_only_phones_only_the_last_30_days_only_what_was_known(self):
         self.assertEqual(why(many(19, 3) + [ln(tn="upgrade"), ln(tn="new", wt="Wearable", dev="SM-L325U")]), "")
@@ -59,14 +59,14 @@ class Weeks(unittest.TestCase):
         old = many(20, 5)
         rows = old + [ln(act="", sold="12/6/2026", tier="DNQ"), ln(act="", sold="12/9/2026")]
         got = D.weeks(COLS, rows)
-        self.assertEqual(got[("Andrew De La Torre", MON)], "churn 25% (5 of 20), limit 7%")             # stamped, Sunday 12/6 in it
-        self.assertIn(("Andrew De La Torre", dt.date(2026, 12, 7)), got)                               # not stamped: the rule
+        self.assertEqual(got[("Rep One", MON)], "churn 25% (5 of 20), limit 7%")             # stamped, Sunday 12/6 in it
+        self.assertIn(("Rep One", dt.date(2026, 12, 7)), got)                               # not stamped: the rule
         rows[-2][-1] = "0"
-        self.assertNotIn(("Andrew De La Torre", MON), D.weeks(COLS, rows))                             # Smart Circle says he qualifies
-        self.assertNotIn(("Andrew De La Torre", dt.date(2026, 11, 2)), got)                            # the week those were sold
+        self.assertNotIn(("Rep One", MON), D.weeks(COLS, rows))                             # Smart Circle says he qualifies
+        self.assertNotIn(("Rep One", dt.date(2026, 11, 2)), got)                            # the week those were sold
 
     def test_a_week_stamped_for_anybody_is_never_guessed(self):
-        rows = many(20, 5) + [ln(act="", sold="12/2/2026"), ln(act="", sold="12/2/2026", tier="30", rep="Roseanna Jurado")]
+        rows = many(20, 5) + [ln(act="", sold="12/2/2026"), ln(act="", sold="12/2/2026", tier="30", rep="Rep Two")]
         self.assertEqual(D.weeks(COLS, rows), {})
 
     def test_week_and_zero(self):

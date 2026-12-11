@@ -44,6 +44,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import io
+import os
 import shutil
 from pathlib import Path
 from typing import Optional
@@ -173,11 +174,15 @@ def redate_rows(header, rows, disc_days: dict) -> int:
 
 
 def _write(path: Path, raw: bytes, rows) -> None:
+    """The file keeps its time: "Order log pulled 4:45pm" on a picture is this file's, and it read 6:10pm on 12/10
+    after a later run only re-dated a few disconnects in it."""
+    was = path.stat()
     buf = io.StringIO()
     csv.writer(buf).writerows(rows)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_bytes(buf.getvalue().encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
     tmp.replace(path)
+    os.utime(path, ns=(was.st_atime_ns, was.st_mtime_ns))
 
 
 def fill_file(path: Path, today: dt.date, log=print, sara: Optional[dict] = None,
@@ -212,7 +217,7 @@ def fill_file(path: Path, today: dt.date, log=print, sara: Optional[dict] = None
                               disc_days=disconnect_days(log=log) if disc_days is None else disc_days)
     keep = raw_path(path)
     if not keep.exists():
-        shutil.copyfile(path, keep)
+        shutil.copy2(path, keep)
     _write(path, raw, rows[:hi] + [new_header] + data)
     n = c.get("SaraPlus", 0) + c.get(DISC_DATED, 0)
     log(f"[nds] SaraPlus fill ({path.name}): "
