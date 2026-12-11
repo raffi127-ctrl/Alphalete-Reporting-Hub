@@ -138,15 +138,16 @@ class Message(unittest.TestCase):
                 {"owner": "Rafael Hidalgo", "channel": "C3", "level": ca.OK, "why": "9/10 with photo"}]
         text = ca.message(MON, rows)
         self.assertIn("Mon 12/7", text)
-        self.assertLess(text.index("Tre Mitchell"), text.index("Rafael 9/10"))
-        self.assertIn("No 1st rounds that day: Kash Rai", text)
+        self.assertIn("Tre Mitchell", text)
+        self.assertNotIn("Kash Rai", text)          # Eve 12/11: no breakdown
+        self.assertNotIn("Rafael", text)
         self.assertNotIn("All channels", text)
 
-    def test_paused_is_one_line(self):
+    def test_paused_not_listed(self):
         rows = [{"owner": "Valeria Tristan", "channel": "C1", "level": ca.PAUSED, "why": "since 11/25"},
                 {"owner": "Rafael Hidalgo", "channel": "C3", "level": ca.OK, "why": "9/10 with photo"}]
         text = ca.message(MON, rows)
-        self.assertIn("Paused (no 1st rounds thread): Valeria since 11/25", text)
+        self.assertNotIn("Valeria", text)           # Eve 12/11: no breakdown
         self.assertIn("All channels updated", text)
 
     def test_paused_office_comes_back_red(self):

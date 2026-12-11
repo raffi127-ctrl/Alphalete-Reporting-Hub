@@ -254,8 +254,8 @@ def audit_office(o: dict, day: dt.date, cl) -> Dict[str, object]:
 
 
 def message(day: dt.date, rows: List[Dict[str, object]]) -> str:
-    by = {lvl: [r for r in rows if r["level"] == lvl] for lvl in (RED, YELLOW, OK, QUIET, PAUSED)}
-    head = f"*Indeed photos audit – {_day(day)}* ({len(rows)} channels)"
+    by = {lvl: [r for r in rows if r["level"] == lvl] for lvl in (RED, YELLOW)}
+    head = f":camera: *Indeed photos audit – {_day(day)}* ({len(rows)} channels)"
     lines = [head]
     if not by[RED] and not by[YELLOW]:
         lines.append(":white_check_mark: All channels updated with photos.")
@@ -264,15 +264,7 @@ def message(day: dt.date, rows: List[Dict[str, object]]) -> str:
             lines.append(f"\n{ICON[lvl]} *{len(by[lvl])} {label}*")
             for r in by[lvl]:
                 lines.append(f"• *{r['owner']}* <#{r['channel']}> – {r['why']}")
-    if by[OK]:
-        lines.append(f"\n{ICON[OK]} {len(by[OK])} OK: "
-                     + ", ".join(f"{r['owner'].split()[0]} {r['why'].split()[0]}" for r in by[OK]))
-    if by[QUIET]:
-        lines.append(f"{ICON[QUIET]} No 1st rounds that day: "
-                     + ", ".join(r["owner"] for r in by[QUIET]))
-    if by[PAUSED]:
-        lines.append(f"{ICON[PAUSED]} Paused (no 1st rounds thread): "
-                     + ", ".join(f"{r['owner'].split()[0]} {r['why']}" for r in by[PAUSED]))
+    # Eve 12/11: no per-office breakdown -- just the all-clear or the alerts.
     return "\n".join(lines)
 
 
