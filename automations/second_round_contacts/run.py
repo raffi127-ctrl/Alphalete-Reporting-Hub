@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import collections
 import datetime as dt
+import re
 import sys
 import time
 from typing import Dict, List, Optional, Tuple
@@ -41,31 +42,126 @@ def _log(msg: str) -> None:
     print(msg, flush=True)
 
 
+# ------------------------------------------------------- which office --
+
+# How many times one office is read again when ApplicantStream turns out to be
+# on another office. Same number the Daily Focus post settled on.
+OFFICE_TRIES = 3
+_OFFICE_BANNER = re.compile(r"Office ID:\s*(\d+)")
+
+
+class WrongOffice(RuntimeError):
+    """ApplicantStream kept showing another office while this one was read."""
+
+
+def office_shown(app) -> str:
+    """The office the page in front says it is on -- the console header's
+    'Office ID: 24290' -- or '' when the page has no such header (a p=715
+    detail page is a bare table)."""
+    try:
+        txt = app.page.evaluate(
+            "() => ((document.body && document.body.innerText) || '').slice(0, 8000)")
+    except Exception:  # noqa: BLE001 -- a look must never sink the read
+        return ""
+    m = _OFFICE_BANNER.search(txt or "")
+    return m.group(1) if m else ""
+
+
+# The page looked at when the one in front has no Office ID: the Weekly
+# Calendar, whose header the Daily Focus post already reads the office off
+# (daily_focus_post/schedule.py). NOT the Retention Report -- a big office's
+# takes a minute to load.
+CHECK_PAGE = 105
+
+
+def _confirm_office(app) -> str:
+    """office_shown, off CHECK_PAGE when the page in front has no header."""
+    shown = office_shown(app)
+    if shown:
+        return shown
+    try:
+        app.goto_page(CHECK_PAGE)
+    except Exception:  # noqa: BLE001
+        return ""
+    return office_shown(app)
+
+
+def on_office(app, office: str, read):
+    """read(owner), with ApplicantStream confirmed on `office` BEFORE and AFTER.
+
+    WHY (2026-12-11). The AppStream office is ONE per login, shared by every
+    job on the Lucy that has the session open: choosing an office in one job
+    chooses it for all of them. At 7 PM on 12/10 another job switched it
+    while this one was on Vincent Dodson's 24290. The adds read 0 second
+    rounds, and the audit read ANOTHER office's weeks -- nobody offered, none
+    of his people booked or started -- so 23 of his 46 looked "not hired" and
+    only the brake kept them on the phone. At 11 AM the same weeks read 21
+    offered, and 10 of those 23 as new starts. The Daily Focus post was hit
+    the same way on 12/7 (daily_focus_post/schedule.py, OFFICE_TRIES).
+
+    A read that starts or ends on another office is thrown away and done
+    again; after OFFICE_TRIES it RAISES, so the audit skips the owner and the
+    adds log the office as failed -- another office's people are never filed
+    under this one. A page with no Office ID either side cannot be checked:
+    that is said, and the read stands, as it always did."""
+    office = str(office)
+    seen: List[str] = []
+    for attempt in range(1, OFFICE_TRIES + 1):
+        owner = app.select_office(office)
+        before = _confirm_office(app)
+        if before and before != office:
+            seen.append(before)
+            _log("  ~ [%s] ApplicantStream is on office %s -- another job on "
+                 "this Lucy switched it; selecting %s again (%d/%d)"
+                 % (office, before, office, attempt, OFFICE_TRIES))
+            continue
+        out = read(owner)
+        after = _confirm_office(app)
+        if after and after != office:
+            seen.append(after)
+            _log("  ~ [%s] the office changed to %s while it was being read -- "
+                 "another job on this Lucy switched it; reading it again (%d/%d)"
+                 % (office, after, attempt, OFFICE_TRIES))
+            continue
+        if not before and not after:
+            _log("  ~ [%s] no Office ID on the page -- the office could not be "
+                 "confirmed" % office)
+        return out
+    raise WrongOffice(
+        "office %s: ApplicantStream kept showing another office (%s) -- another "
+        "job on this Lucy is switching it; not read, so nothing is decided "
+        "from it" % (office, ", ".join(sorted(set(seen)))))
+
+
 # ------------------------------------------------------------ AppStream --
 
 def read_lists(app, office: str, labels, days: List[dt.date]) -> List[Tuple[str, dt.date, dict]]:
-    """[(label, day, applicant)] off ONE Retention Details load for `office`."""
+    """[(label, day, applicant)] off ONE Retention Details load for `office`,
+    confirmed to be that office (on_office)."""
     from automations.linkedin_2nd_round_contacts.run import (_READ_TABLE, _count,
                                                               date_header, to_applicants)
-    owner = app.select_office(office)
-    _log("  [%s] %s" % (office, owner))
-    app.open_retention_details()
     # `days` may be ONE list for every label, or {label: days} when a label
     # needs its own window -- the BOB mark is filed under the START date, so it
     # is the one metric that has to be read into the future.
     per_label = days if isinstance(days, dict) else {lab: days for lab in labels}
-    hrefs = [(label, d, app.detail_href(label, date_header(d)))
-             for label in labels for d in per_label.get(label, [])]
-    out: List[Tuple[str, dt.date, dict]] = []
-    for label, d, href in hrefs:
-        if not _count(href):
-            continue
-        app._goto_detail(href)
-        t = app.page.evaluate(_READ_TABLE)
-        people = to_applicants(t["header"], t["rows"])
-        _log("    %s %s: %d" % (label, date_header(d), len(people)))
-        out.extend((label, d, p) for p in people)
-    return out
+
+    def _read(owner):
+        _log("  [%s] %s" % (office, owner))
+        app.open_retention_details()
+        hrefs = [(label, d, app.detail_href(label, date_header(d)))
+                 for label in labels for d in per_label.get(label, [])]
+        out: List[Tuple[str, dt.date, dict]] = []
+        for label, d, href in hrefs:
+            if not _count(href):
+                continue
+            app._goto_detail(href)
+            t = app.page.evaluate(_READ_TABLE)
+            people = to_applicants(t["header"], t["rows"])
+            _log("    %s %s: %d" % (label, date_header(d), len(people)))
+            out.extend((label, d, p) for p in people)
+        return out
+
+    return on_office(app, office, _read)
 
 
 def read_weeks(app, office: str, labels, weeks: List[dt.date],
@@ -98,13 +194,18 @@ def read_weeks(app, office: str, labels, weeks: List[dt.date],
     from automations.office_admin import retention as RET
 
     today = today or dt.date.today()
-    owner = app.select_office(office)
-    _log("  [%s] %s" % (office, owner))
+
+    def _read(owner):
+        _log("  [%s] %s" % (office, owner))
+        # ONE load of the report per office, not one per (row, week): 5 rows
+        # x 6 weeks re-opened the report 30 times an office and the audit was
+        # killed at its timeout 11/23-11/25 having read 3 of 9 offices.
+        return RET.read_weeks(app, office, labels, weeks, log=lambda *a: None)
+
+    # Confirmed to be `office` before and after (on_office): on 12/10 this
+    # read another office's weeks under Vincent Dodson's 24290.
+    got = on_office(app, office, _read)
     out: List[Tuple[str, dt.date, dict]] = []
-    # ONE load of the report per office, not one per (row, week): 5 rows x 6
-    # weeks re-opened the report 30 times an office and the audit was killed
-    # at its timeout 11/23-11/25 having read 3 of 9 offices.
-    got = RET.read_weeks(app, office, labels, weeks, log=lambda *a: None)
     for label in labels:
         if got.get(label) is None:
             _log("    %s: no such row on the report" % label)
