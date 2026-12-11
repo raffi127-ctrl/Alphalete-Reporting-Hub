@@ -27,7 +27,7 @@ Overrides and the Profit Sharing she posts — "add to ICD picture"):
   Credico              Tableau MY OVERRIDE SUMMARY with Select Overrides = Credico, per month (same pull as
                        Carlos's, carlos_security_ledger.write_credico) -> tab 'Credico Overrides (Tableau)'. Since
                        12/11 it is ADDED INTO each ICD's weekly cell (part of standard), not its own row.
-  SPECIAL & PROFIT SHARING  a purple section bar, then two lilac rows (Maud 12/11: "show a little different"):
+  (layout, Maud 12/11) ICD rows, then STANDARD + CREDICO (blue bar), then Special (purple bar) + Profit Sharing (maroon bar), then ALL OVERRIDES (navy):
   Special Override   Tableau ResATTSpecialDealOverride-Raf / RafOverrideBonus, sheet 'Payout- Raf wow' (same view
                        raf_special_slack reads) -> tab 'Special Override (Tableau)', 'Raf Payout Total' per week.
   Profit Sharing       read from Running TOTALS 2026 '2026 PERIODS' table (col D, typed by Maud); shown once per
@@ -64,8 +64,9 @@ TOTALS_TAB = "Running TOTALS 2026"                          # '2026 PERIODS' tab
 EPOCH = dt.date(1899, 12, 30)
 
 C, S = "'%s'!" % CREDICO_TAB, "'%s'!" % SPECIAL_TAB
-SECTION = "SPECIAL & PROFIT SHARING"                       # separator row: a different kind of money (Maud 12/11)
 SPEC_LABEL, PS_LABEL = "Special Override", "Profit Sharing (per period)"
+STYLE_VERSION = 6                                         # bump when a row color/format changes → rules rebuilt
+STD_LABEL, ALL_LABEL = "STANDARD + CREDICO", "ALL OVERRIDES"   # standard total sits UNDER the ICDs (Maud 12/11)
 # Credico is folded INTO each ICD's weekly cell (Maud 12/11: "Can the Credico be part of the Standard overrides"),
 # so the ICD list is the standard ICDs plus any Credico-only ICD; 'Period Total' columns + the grand-total row skipped.
 CRED_OK = '(' + C + 'B2:B3000<>"")*(' + C + 'B2:B3000<>"Override Grand Total To Icd")*(' + C + 'D2:D3000<>"Period Total")'
@@ -86,10 +87,9 @@ GRID_FORMULA = (
     "SUMIFS('" + TOTALS_TAB + "'!D17:D29,'" + TOTALS_TAB + "'!A17:A29,VALUE(REGEXEXTRACT(pl,\"\\d+$\"))),0)))),"
     'all,ARRAYFORMULA(std+spec+ps),'
     'VSTACK(HSTACK("ICD  ·  every week on file"&CHAR(10)&"color = pay period","Total",TRANSPOSE(hdr)),'
-    'HSTACK("STANDARD + CREDICO",SUM(std),std),body,'
-    'HSTACK("' + SECTION + '","",MAKEARRAY(1,ROWS(wk),LAMBDA(r,c,""))),'
+    'body,HSTACK("' + STD_LABEL + '",SUM(std),std),'
     'HSTACK("' + SPEC_LABEL + '",SUM(spec),spec),HSTACK("' + PS_LABEL + '",SUM(ps),ps),'
-    'HSTACK("ALL OVERRIDES",SUM(all),all)))')
+    'HSTACK("' + ALL_LABEL + '",SUM(all),all)))')
 
 
 def _check_login() -> None:
@@ -177,25 +177,47 @@ def ensure_grid(svc) -> str:
     cfs = next(x.get("conditionalFormats", []) for x in svc.get(
         spreadsheetId=RAF_PNL, fields="sheets(properties(sheetId),conditionalFormats)").execute()["sheets"]
         if x["properties"]["sheetId"] == gid)
-    if any(SECTION in json.dumps(c) for c in cfs):
-        return "grid formula set (styling already there)"
-    # drop this module's older extra-row rules (12/11 first version: '+ ' italic, ALL OVERRIDES gray)
-    mine = [i for i, c in enumerate(cfs) if any(k in json.dumps(c) for k in ("ALL OVERRIDES", 'LEFT($I3,2)'))]
-    reqs = [{"deleteConditionalFormatRule": {"sheetId": gid, "index": i}} for i in sorted(mine, reverse=True)]
-    gray = {"red": 0.929, "green": 0.949, "blue": 0.969}
-    purple = {"red": 0.333, "green": 0.192, "blue": 0.522}          # section bar (dark, white text)
-    lilac = {"red": 0.937, "green": 0.914, "blue": 0.973}           # Special / Profit Sharing rows
+    # Look (Maud 12/11, last word): ICD rows · STANDARD + CREDICO = blue bar · Special Override + Profit Sharing =
+    # their own bars, purple / maroon (no grouping bar) · ALL OVERRIDES = navy bar like the header.
+    # Rules are kept in a known order: this module's row rules first (they win), then the pay-period colors
+    # (copied from Carlos's tab; normalised to start at row 2, since row 2 is now an ICD row, not a total).
+    navy = {"red": 0.067, "green": 0.125, "blue": 0.243}           # same as the header row
+    blue = {"red": 0.184, "green": 0.333, "blue": 0.600}           # standard total bar
+    purple = {"red": 0.333, "green": 0.192, "blue": 0.522}
+    maroon = {"red": 0.533, "green": 0.141, "blue": 0.235}
     white = {"red": 1, "green": 1, "blue": 1}
-    ink = {"red": 0.333, "green": 0.192, "blue": 0.522}
-    rng = lambda c0, c1: {"sheetId": gid, "startRowIndex": 2, "endRowIndex": 400, "startColumnIndex": c0, "endColumnIndex": c1}
-    rule = lambda r, f, fmt: {"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [r], "booleanRule": {
-        "condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": f}]}, "format": fmt}}}}
-    reqs += [
-        rule(rng(8, 90), '=$I3="ALL OVERRIDES"', {"backgroundColor": gray, "textFormat": {"bold": True}}),
-        rule(rng(8, 90), '=OR($I3="%s",$I3="%s")' % (SPEC_LABEL, PS_LABEL),
-             {"backgroundColor": lilac, "textFormat": {"italic": True, "foregroundColor": ink}}),
-        rule(rng(8, 90), '=$I3="%s"' % SECTION, {"backgroundColor": purple, "textFormat": {"bold": True, "foregroundColor": white}}),
+    own = [   # winner first
+        ('=AND($I2="%s",%d>0)' % (ALL_LABEL, STYLE_VERSION), {"backgroundColor": navy, "textFormat": {"bold": True, "foregroundColor": white}}),
+        ('=$I2="%s"' % STD_LABEL, {"backgroundColor": blue, "textFormat": {"bold": True, "foregroundColor": white}}),
+        # same bar as standard, each its own color (Maud 12/11): Special purple, Profit Sharing maroon
+        ('=$I2="%s"' % SPEC_LABEL, {"backgroundColor": purple, "textFormat": {"bold": True, "foregroundColor": white}}),
+        ('=$I2="%s"' % PS_LABEL, {"backgroundColor": maroon, "textFormat": {"bold": True, "foregroundColor": white}}),
     ]
+    own_marks = (STD_LABEL, SPEC_LABEL, PS_LABEL, ALL_LABEL, "SPECIAL & PROFIT SHARING", 'LEFT($I3,2)')
+    ff = lambda c: c["booleanRule"]["condition"]["values"][0]["userEnteredValue"]
+    rows = [c for c in cfs if c["ranges"][0].get("startRowIndex", 0) != 0]
+    body = [c for c in rows if not any(k in ff(c) for k in own_marks) and c["ranges"][0].get("startRowIndex") in (1, 2)
+            and c["ranges"][0].get("endRowIndex") == 400]      # the per-row period colors (not the old row-2 total rules)
+    want = [(f, 8, 90) for f, _ in own] + [(ff(c).replace("$I3", "$I2"), c["ranges"][0]["startColumnIndex"],
+                                             c["ranges"][0]["endColumnIndex"]) for c in body]
+    have = [(ff(c), c["ranges"][0]["startColumnIndex"], c["ranges"][0]["endColumnIndex"]) for c in rows]
+    if have == want and all(c["ranges"][0].get("startRowIndex") == 1 for c in rows):
+        return "grid formula set (styling already there)"
+    reqs = [{"deleteConditionalFormatRule": {"sheetId": gid, "index": i}}
+            for i, c in sorted(enumerate(cfs), key=lambda t: -t[0]) if c["ranges"][0].get("startRowIndex", 0) != 0]
+    rng = lambda c0, c1: {"sheetId": gid, "startRowIndex": 1, "endRowIndex": 400, "startColumnIndex": c0, "endColumnIndex": c1}
+    add = lambda r, f, fmt: {"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [r], "booleanRule": {
+        "condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": f}]}, "format": fmt}}}}
+    # each add goes to index 0, so add in REVERSE of the wanted order
+    for c in reversed(body):
+        reqs.append(add(rng(c["ranges"][0]["startColumnIndex"], c["ranges"][0]["endColumnIndex"]),
+                        ff(c).replace("$I3", "$I2"), c["booleanRule"]["format"]))
+    for f, fmt in reversed(own):
+        reqs.append(add(rng(8, 90), f, fmt))
+    # row 2's old fixed 'TOTAL' cell look (bold, gray) → plain, like the ICD rows under it
+    reqs.append({"copyPaste": {"source": {"sheetId": gid, "startRowIndex": 3, "endRowIndex": 4, "startColumnIndex": 8, "endColumnIndex": 90},
+                               "destination": {"sheetId": gid, "startRowIndex": 1, "endRowIndex": 2, "startColumnIndex": 8, "endColumnIndex": 90},
+                               "pasteType": "PASTE_FORMAT"}})
     svc.batchUpdate(spreadsheetId=RAF_PNL, body={"requests": reqs}).execute()
     return "grid formula set + extra-row styling added"
 
@@ -213,8 +235,10 @@ def picture(svc, mode: str, dry: bool, out_dir: Path) -> str:
         return "picture: grid is empty — nothing sent"
     st = _state()
     last = int(rng.rsplit(":", 1)[1].lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
-    allin = (svc.values().get(spreadsheetId=RAF_PNL, range="'%s'!K%d" % (ICD_TAB, last)).execute()
-             .get("values", [[""]]) or [[""]])[0][0]
+    # newest week's value of a labelled row (the standard total is no longer row 2 — it sits under the ICDs)
+    col = {str(r[0]): (r[2] if len(r) > 2 else "") for r in svc.values().get(
+        spreadsheetId=RAF_PNL, range="'%s'!I1:K%d" % (ICD_TAB, last)).execute().get("values", []) if r}
+    total, allin = col.get(STD_LABEL, total), col.get(ALL_LABEL, "")
     # a Special / Credico / Profit Sharing arrival for an already-sent week changes ALL OVERRIDES → resend
     key = "%s|%s|%s" % ("wk " + week.split("wk ")[-1] if "wk " in week else week, total, allin)
     if mode != "force" and key == st.get("icd_key"):
