@@ -480,6 +480,32 @@ AGENT_FILES = [
     "automations/office_admin/cal_nav.py",
     "automations/office_admin/retention.py",
     "automations/office_admin/fdot.py",
+    # THE ENTRY POINT ITSELF, re-measured 2026-12-11. The comment above said
+    # `run.py` could not ship because it pulls in `recruiting_report.opt_phase`
+    # and the Hub behind it. That stopped being true: every step import in it
+    # moved inside its own function, and `sessions.py` put the
+    # `shared.tableau_patchright` import behind the Hub branch an office
+    # machine never reaches. Importing it today pulls in eight `automations`
+    # modules -- board, eco_steps, fillers, presses, shared.campaign,
+    # shared.hub_autopublish, shared.onboarding_week -- all of which already
+    # ship, and NO gspread, google, recruiting_report or tableau at all.
+    #
+    # WHY IT MATTERS MORE THAN ONE FILE. `eco_job` is the clock an office box
+    # runs the board on, and `_start` launches exactly this module. Without it
+    # the clock could tick for ever on a machine that has every step's reader
+    # and still never run one -- which is why Raf's box has no onboarding work
+    # in its queue. Shipping this is what makes `armed_steps()` mean something
+    # there.
+    "automations/icd_onboarding/run.py",
+    # `run.main` imports this UNCONDITIONALLY and calls `steps_for` for every
+    # office, so without it the entry point above is an ImportError on the
+    # first line that matters -- the whole pass dead before a single step,
+    # which is the silent shape this file exists to prevent. Safe to ship:
+    # module level is stdlib only, and its one Hub reach (the relay read in
+    # `armed_steps`) is inside a try that answers "nobody is armed" on any
+    # failure. On an office box that answer is the RIGHT one -- it is the
+    # runner, so every step asked for is its own.
+    "automations/icd_onboarding/runs_itself.py",
 ]
 
 # NEW STARTS -> APEX: DELIVERED 2026-11-24. The list below is kept because the
@@ -568,6 +594,31 @@ APEX_WEEK_FILES = [
 # push never calls. test_resume_walk_ships pins both, so an entry here cannot
 # quietly become a crash.
 HUB_ONLY_IMPORTS = {
+    # THE BOARD'S ENTRY POINT, shipped 2026-12-11. Each reach below is already
+    # inside a try whose except answers the office-box case, so none of them is
+    # a crash there -- they are listed so a LATER edit that moves one out of
+    # its guard fails this test instead of an office's 6:30am run.
+    #
+    #   fleet / hub_identity  which Lucy this is. An ICD's own computer is
+    #       deliberately in neither table (`this_machine` returns "") and must
+    #       run every step, so the split never applies to it.
+    #   run_manifest          the Hub's delivery proof. "Never raises."
+    #   not_completed         the week-3 walk. Not in `eco_steps.STEPS`, so
+    #       `eco_job.steps_here` never offers it and no office box arms it.
+    ("automations/icd_onboarding/run.py",
+     "automations.shared.fleet", "this_machine"),
+    ("automations/icd_onboarding/run.py",
+     "automations.shared.hub_identity", "this_machine"),
+    ("automations/icd_onboarding/run.py",
+     "automations.shared.run_manifest", "_record_delivery"),
+    ("automations/icd_onboarding/run.py",
+     "automations.icd_onboarding.not_completed", "mark_not_completed"),
+    # Reported by every relay; unreadable answers "nobody is armed", which
+    # keeps the Hub running the office rather than leaving it with no runner.
+    ("automations/icd_onboarding/runs_itself.py",
+     "automations.recruiting_report.fill", "armed_steps"),
+    ("automations/icd_onboarding/runs_itself.py",
+     "automations.icd_alerts.post", "armed_steps"),
     # THE GSPREAD HALF OF THE BOARD, never reached on an office machine.
     # `fillers` chooses its route with `on_office_machine` (relay_board): on an
     # office Mac every read and write goes through the relay, and

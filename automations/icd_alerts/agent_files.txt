@@ -163,6 +163,8 @@ automations/shared/hub_autopublish.py
 automations/icd_onboarding/fillers.py
 automations/icd_onboarding/orientation.py
 automations/icd_onboarding/eco_steps.py
+automations/icd_onboarding/run.py
+automations/icd_onboarding/runs_itself.py
 automations/icd_onboarding/board_chrome.py
 automations/icd_onboarding/sessions.py
 automations/icd_alerts/ov_session.py
