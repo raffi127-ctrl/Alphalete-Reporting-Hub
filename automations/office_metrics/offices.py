@@ -468,6 +468,7 @@ OFFICE_TIMEZONES: dict = {
     "hasan":   "America/Chicago",              # Ascend Elite Marketing (ATT Fiber, 24337), Waco TX (captainship zones.py) -- CENTRAL. Not hasani (Covenant).
     "vincent": "America/Chicago",              # Vincent Dodson / Relevant Specialized Connections (ATT Fiber, 24332), Lubbock TX -- CENTRAL. Metrics only, not on Lucy ECO.
     "dana":    "America/Chicago",              # Third Coast Events (NDS), Houston TX (OwnerVille office address, harvested 2026-12-10) -- CENTRAL
+    "alex":    "America/Los_Angeles",          # Ascend Marketing Group (NDS), Alex Haberlach: Westminster CA per Tableau (11/29 pull) + his Slack clock -- PACIFIC
     "zaid":   "America/New_York",              # Zaid Arabiyat / Aces Acquisitions (NDS, Khalil's captainship): Boston MA + southern NH by order-log zips (02124, 03103, 03060, 01841) and his Slack clock -- EASTERN
     "juan":   "America/Chicago",               # Juan Lucio / Lucio Marketing (NDS), Corpus Christi TX (order-log zips 784xx; OV address McAllen) -- CENTRAL
     "sahil":   "America/New_York",             # M Coast, Raleigh NC -- Eastern

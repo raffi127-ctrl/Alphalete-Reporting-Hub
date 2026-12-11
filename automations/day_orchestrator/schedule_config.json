@@ -22882,6 +22882,45 @@
    "_onboarded": true,
    "_note": "Office metrics for dana. wired by hand 2026-12-09 (Megan: 'dana iverson is enrolling in eco today - let's do her dry run and get the DM sent'). NDS captain since 12/8; Tableau NDS owner 'DANA IVERSON[third coast events inc (tx)]'; her AppStream office is 6901 Third Coast Events, Inc. (her own name; Megan corrected her Lucy ECO login to it 2026-12-10. 19085 Thrive Management is David Robinson's, NOT hers). Five NDS boards like george-delgado / aiden. NOT in our OwnerVille Office Access list under either name on 12/9 (harvest_zones on Lucy 1), so ov_account is blank and the city is unknown: timezone is a Texas/Central PLACEHOLDER until her ECO sign-up names it; weather not wired. Sheet 'Dana Iverson - Lucy Metrics' 1sit_YWU_Z1Zk8vGY-rKLjPozPjm7kTp05YuX8ROS7s8 copied from the Master Metrics Templates (editor alphaletereporting@). Channel held on Megan's DM until her ECO sign-up names the channel. Scheduler OFF until the dry run is read."
   },
+  "alex_metrics": {
+   "order": 36.9985,
+   "machine": "Lucy 4",
+   "on_scheduler": false,
+   "display_name": "Alex's Daily Metrics (channel from ECO sign-up)",
+   "source_type": "tableau",
+   "data_sources": [
+    "tableau:order_log"
+   ],
+   "command": [
+    "automations.office_metrics.runner"
+   ],
+   "base_args": [
+    "--office",
+    "alex",
+    "--live"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "priority": "P1",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 60,
+   "verify": {
+    "type": "manifest",
+    "report_id": "alex_metrics"
+   },
+   "_onboarded": true,
+   "_note": "Office metrics for alex. wired by hand 2026-12-11 (Megan: 'Alex Haberlach is enrolling in ECO today - let's do his dry run'). NDS. Tableau NDS owner 'BETHANY/ALEX JUN/HABERLACH[ascend marketing group, inc.]' (Westminster, CA on the 11/29 pull); the office table says Alex Haberlach, so the spelling lives on the ICD Aliases sheet. NOT on Lucy's AppStream office list (173 offices) under his name on 12/11. Five NDS boards like george-delgado / dana. Pacific (Tableau Westminster CA + his Slack clock); weather not wired until OwnerVille confirms the city. Sheet 'Alex Haberlach - Lucy Metrics' 1aaYWLgN61dwjQTV3LmNm9DXvbyOSB57btQkpCsDZEco copied from the Master Metrics Templates (editor alphaletereporting@). Channel held on Megan's DM and scheduler OFF until his ECO sign-up names the channel."
+  },
   "vincent_metrics": {
    "order": 36.999,
    "machine": "Lucy 4",

@@ -97,6 +97,7 @@ When you confirm a new ID, add it here in the same commit.
 | Mercy Ohiokhai | 1st Round office thread (Fathom tag) | U0BTU765Q30 | not found by name search. Confirmed by Eve 2026-12-02 |
 | Dana Iverson | 1st Round office thread (Fathom tag) | U0C04K0KQ91 | owner of the office ZOOMS INFO calls "David Robinson". Confirmed by Eve 2026-12-02 |
 | Dana Iverson (Third Coast Events account) | Lucy ECO enrollment DM + alerts | U0B6LPRS5CZ | danaiverson@thirdcoastevents.com, display name "Danaiverson Third Coast Events", Central. THE ONE TO DM for Lucy ECO (Megan showed this profile 2026-12-09). U0C04K0KQ91 (danamiverson@gmail.com) is her other account |
+| Alex Haberlach | Lucy ECO enrollment DM + alerts | U0CRHER6NP3 | alexhaberlach98@gmail.com, Pacific. Megan showed this profile 2026-12-11. Tableau NDS office 'BETHANY/ALEX JUN/HABERLACH' (Ascend Marketing Group) |
 
 ## Recruiting audit channels — one per AppStream account number
 

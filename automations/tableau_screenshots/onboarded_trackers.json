@@ -768,6 +768,24 @@
     "notes": "wired by hand 2026-12-09 (her Lucy ECO enrollment); all 9 trackers like george-delgado; channel #thirdcoast-sales named by Megan 2026-12-09."
   },
   {
+    "key": "alex",
+    "label": "Alex's Local Office",
+    "owner": "Alex Haberlach",
+    "channel_ids": [],
+    "trackers": [
+      "att_country",
+      "att_country_internet_only",
+      "nds",
+      "b2b_att_country",
+      "b2b_att_country_cru",
+      "b2b_d2d_consolidated",
+      "b2b_box",
+      "quantum_fiber",
+      "vzftr"
+    ],
+    "notes": "wired by hand 2026-12-11 (his Lucy ECO enrollment); all 9 trackers like dana; channel_ids filled once his ECO sign-up names the channel."
+  },
+  {
     "key": "vincent",
     "label": "#rsc-sales",
     "owner": "Vincent Dodson",
