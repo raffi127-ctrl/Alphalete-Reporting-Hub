@@ -10,6 +10,7 @@ Pure openpyxl -- no payroll is printed. Called by run.py.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -81,6 +82,29 @@ def safe_title(name, used):
     return t
 
 
+DRAW = re.compile(r"(?:\$\s*)?(\d[\d,]*(?:\.\d+)?)\s*n?owner['’]?s?['’]?\s*(?:draw|pay)\b", re.I)
+DRAW_WORD = re.compile(r"owner['’]?s?['’]?\s*(?:draw|pay)\b", re.I)
+
+
+def owner_draw(note: str, npa: float):
+    """How much of the owner's net pay addition was his draw, from the Apex note
+    ("$4,000 Owner's Draw, $1,740 Road Trip" -> 4000). The amount comes BEFORE the words.
+    A note that only says "Owner's Draw" = the whole addition. Other notes (road trip,
+    upset customer...) = 0. None = can't tell: no note at all, the draw's amount is
+    missing next to other amounts, or it is more than the addition."""
+    note = " ".join(str(note or "").split())
+    if not npa:
+        return 0.0
+    if not note:
+        return None
+    hits = [float(x.replace(",", "")) for x in DRAW.findall(note)]
+    if hits:
+        return sum(hits) if sum(hits) <= npa + 0.01 else None
+    if not DRAW_WORD.search(note):
+        return 0.0
+    return None if re.search(r"\d", note) else npa
+
+
 def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
           adjust=None, notes_extra=(), bonuses=None, manual=None) -> dict:
     """Write the workbook to `out`. Returns counts (no names, no pay).
@@ -90,7 +114,7 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
     each one's bonus comes from); manual: {name: {week_ending: amount}} typed on the
     Bonuses tab last time (read back from Drive by run.py so a rebuild keeps them)."""
     LAST_WE = last_we
-    data, status = [], defaultdict(set)
+    data, status, unclear = [], defaultdict(set), []
     for f in files:
         acct, rows = read(f)
         for r in rows:
@@ -103,12 +127,24 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
                 name += " (Owner)"       # Raf's own pay, apart from his admin line (Maud 12/07)
             status[name].add(r.get("EmployeeStatusID", ""))
             g, a, d = num(r.get("GrossPay")), num(r.get("NetPayAddition")), num(r.get("NetPayDeduction"))
+            note = " ".join(str(r.get("Comments") or "").split())
+            if name.endswith("(Owner)"):
+                # Maud 12/11: his pay = salary + owner's draw; the rest of the addition is money
+                # paid back to him (road trips, upset customers, office material), not pay
+                draw = owner_draw(note, a)
+                if draw is None:
+                    unclear.append((we, a))
+                a = draw or 0.0
+                if not (g or a or d):
+                    continue             # a week with only paybacks is not a paid week
             data.append({"we": we, "acct": acct, "name": name, "salary": num(r.get("Salary")),
                          "bonus": num(r.get("CommissionBonus")), "gross": g, "add": a, "ded": d,
                          "net": g + a - d,
                          # Apex's own notes on the line — e.g. how much of Raf's net pay addition was
                          # owner's draw (the Friday Hidalgo fill reads it, Maud 2026-12-11)
-                         "note": " ".join(str(r.get("Comments") or "").split())})
+                         "note": note})
+    for we, a in unclear:
+        log(f"CHECK owner's draw WE {we:%m/%d/%Y}: the Apex note doesn't say how much was draw -- counted as $0")
     if adjust:
         data = adjust(data)
     order = ACCT_ORDER + sorted({d["acct"] for d in data} - set(ACCT_ORDER))
@@ -408,7 +444,11 @@ def build(files, out: Path, last_we: dt.date, pulled_on: dt.date, log=print,
         "On each admin's tab, a week paid from two Apex accounts shows as one line (amounts added together).",
         "'Ian Rodriguez' in Apex is shown as 'Alisson Rodriguez'.",
         "'(Owner)' after a name = that person's own pay from the Owner section of the Apex account, kept apart from their admin pay.",
-    ] + list(notes_extra)
+        "Owner pay = Salary + Owner's Draw only. The Apex note says how much of the week's net pay addition was draw; the rest "
+        "(road trips, upset customers, office material...) is money paid back, so it is left out and the Net Pay Addition "
+        "column shows the draw, not Apex's full number. The full note is in the Apex Notes column.",
+    ] + [f"CHECK: owner's draw for WE {we:%m/%d/%Y} is counted as $0 -- Apex has a ${a:,.2f} net pay addition but its note "
+         "doesn't say how much was draw." for we, a in unclear] + list(notes_extra)
     for i, t in enumerate(notes, 1):
         nt.cell(i, 1, t)
     nt.column_dimensions["A"].width = 130

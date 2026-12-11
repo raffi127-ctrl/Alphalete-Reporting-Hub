@@ -187,3 +187,37 @@ def test_bonus_paid_outside_apex_is_added_once():
     fx = {"fixes": [{"name": "Pat Lee", "we": "2026-12-06", "add_to": {"bonus": 1000, "gross": 1000}}]}
     out = X.make_adjust(fx, [], log=lambda m: None)(d)
     assert sum(x["bonus"] for x in out) == 1000 and sum(x["net"] for x in out) == 2200
+
+
+def test_owner_draw_is_read_from_the_apex_note():
+    from automations.raf_admin_pay.build import owner_draw as od
+    assert od("$4,000 Owner's Draw, $1,740 Road Trip, $1,750 Office Material", 7490) == 4000
+    assert od("$252.63 Road Trip, $5,000 Owner's Draw", 5252.63) == 5000      # draw listed last
+    assert od("2,000 Owners Draw, $1,824 Road Trip", 3824) == 2000
+    assert od("$2,000 nOwner's Draw, $50 Upset Customer", 2050) == 2000        # Apex typo
+    assert od("$1,300 Owner\u2019s Pay, $265.99 Road Trip", 1565.99) == 1300
+    assert od("Owners' Draw", 1993) == 1993                                    # no amount = all of it
+    assert od("$100 for a customer, $1,000 for a Road Trip", 1100) == 0
+    assert od("", 0) == 0
+    assert od("", 500) is None                                                 # can't tell -> flagged
+    assert od("Owner's Draw, $100 Road Trip", 600) is None
+    assert od("$5,000 Owner's Draw", 500) is None
+
+
+def test_owner_pay_counts_salary_plus_draw_only(tmp_path):
+    import datetime as dt
+    from openpyxl import load_workbook
+    from automations.raf_admin_pay import build as B
+    hdr = ["End", "First", "Last", "Department", "Salary", "GrossPay", "NetPayAddition",
+           "Comments", "EmployeeStatusID"]
+    rows = [["2026-12-06", "Pat", "Lee", "Owner", "1000", "1000", "900", "$600 Owner's Draw, $300 Road Trip", "Active"],
+            ["2026-11-29", "Pat", "Lee", "Owner", "0", "0", "80", "Team Night", "Active"],      # payback only
+            ["2026-12-06", "Sam", "Roe", "Office Admin", "500", "500", "90", "$90 Road Trip", "Active"]]
+    f = tmp_path / "a.tsv"
+    f.write_text("\n".join(["#ACCT\tTest", "#HDR\t" + "\t".join(hdr), "#ROWS"] + ["\t".join(r) for r in rows]),
+                 encoding="utf-8")
+    out = tmp_path / "o.xlsx"
+    B.build([f], out, dt.date(2026, 12, 6), dt.date(2026, 12, 11), log=lambda *_: None)
+    ws = load_workbook(out)["Admin Pay by Week"]
+    got = {(r[2], r[0].date().isoformat()): (r[5], r[6]) for r in ws.iter_rows(min_row=2, values_only=True) if r[2]}
+    assert got == {("Pat Lee (Owner)", "2026-12-06"): (1000, 600), ("Sam Roe", "2026-12-06"): (500, 90)}

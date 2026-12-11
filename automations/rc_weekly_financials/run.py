@@ -381,6 +381,7 @@ def raf_personal_pay(apex_we: dt.date) -> tuple[float | None, str]:
     import io
     import openpyxl
     from automations.raf_admin_pay import run as AP
+    from automations.raf_admin_pay.build import owner_draw
     wb = openpyxl.load_workbook(io.BytesIO(AP._download(AP._drive(), AP.XLSX_ID)), data_only=True, read_only=True)
     rows = list(wb["Admin Pay by Week"].iter_rows(values_only=True))
     h = [_n(x) for x in rows[0]]
@@ -393,14 +394,15 @@ def raf_personal_pay(apex_we: dt.date) -> tuple[float | None, str]:
     sal = sum(_num(r[isal]) or 0 for r in hit)
     add = sum(_num(r[iadd]) or 0 for r in hit)
     note = " ".join(str(r[inote] or "") for r in hit).strip()
-    m = re.search(r"owner'?s?\s*(?:draw|pay)\D{0,20}?(\d[\d,]*(?:\.\d{1,2})?)", note, re.I)
-    if not m:
+    # same reader as the workbook (amount comes BEFORE the words: "$4,000 Owner's Draw, $1,740 Road Trip").
+    # The workbook's Net Pay Addition on his line is already just the draw (Maud 2026-12-11).
+    draw = owner_draw(note, add)
+    if not draw:
         return None, (f"Apex WE {apex_we:%m/%d}: salary {sal:,.2f}, net pay addition {add:,.2f}, but the note doesn't say "
                       f"the owner's draw ({note or 'no note'!r}) — set Personal Pay by hand")
-    draw = float(m.group(1).replace(",", ""))
     val = -round(sal * 1.12 + draw, 2)
     return val, (f"Apex WE {apex_we:%m/%d}: salary {sal:,.2f} × 1.12 + owner's draw {draw:,.2f} = {-val:,.2f} "
-                 f"(net pay addition {add:,.2f}; note: {note!r})")
+                 f"(note: {note!r})")
 
 
 def raf_local_office(week: dt.date) -> dict:
