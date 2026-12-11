@@ -7696,7 +7696,9 @@ AUTOMATED_REPORTS = [
             "Every Tuesday at noon, Lucy makes an iMessage group for each new "
             "start marked Here on Tuesday's roll call: Raf, Bas, JD, Al, "
             "Alisson, Tiffani, the new start and their trainer, named "
-            "“<First name> Upline Chat”. Then Lucy leaves the chat."),
+            "“<First name> Upline Chat”. Lucy stays in it until Wednesday "
+            "morning, posts the new start's leaders off the mind map "
+            "(trainer, upline, team leader), then leaves."),
         "breakdown": (
             "WHAT IT DOES\n"
             "**•** Reads the **'New Starts/Raf'** box on this week's "
@@ -7708,7 +7710,14 @@ AUTOMATED_REPORTS = [
             "**•** Opens the group with — *Welcome to the team, Macie! "
             "\U0001F389 This is your upline chat. Everyone in here is here "
             "to personally help you, so reach out anytime!* — names it "
-            "**Macie Upline Chat**, and Lucy leaves.\n\n"
+            "**Macie Upline Chat**. Lucy stays in the chat.\n\n"
+            "WEDNESDAY 9 AM\n"
+            "**•** Lucy re-reads the trainer from the box and posts "
+            "*Macie, meet your leaders!* with the **Trainer**, their "
+            "**Upline** and the **Team leader**, all off the same tree the "
+            "6am **Mind Map** draws. Then she leaves.\n"
+            "**•** No trainer on the board yet → Lucy stays in and the run "
+            "says so; a re-run finishes it. Posted once per chat, ever.\n\n"
             "THE TRAINER\n"
             "Added only when Lucy is **sure** of the number (one match, in "
             "the leader list or reception's Contacts). If not, or the "

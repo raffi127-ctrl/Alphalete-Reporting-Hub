@@ -836,6 +836,90 @@ def leave_open_chat(log=print) -> str:
     return "pressed Leave + confirm but Lucy still looks to be in the chat"
 
 
+def _member_nums(els: List[Dict]) -> set:
+    return {re.sub(r"\D", "", d["desc"])[-10:] for d in _members(els)
+            if len(re.sub(r"\D", "", d["desc"])) >= 10}
+
+
+def add_member_open_chat(phone: str, log=print) -> str:
+    """Add `phone` to the chat whose details panel is open. '' only when the
+    panel then shows one more member (or their number). NOT YET RUN ON LUCY 1
+    (2026-12-11): every miss saves the panel's layout to output/upline_chat/
+    so the labels can be made exact, and presses nothing it can't name.
+
+    Never types into the MESSAGE box: the number goes only into a box that
+    has focus and isn't the message field, and Return is pressed only when
+    that box reads the number -- a stray Return there would text the group a
+    phone number."""
+    from automations.upline_chat import ax
+    from automations.upline_chat import config as C
+    want = pair_chat.last10(phone)
+    a, win = _ensure_window()
+    els = ax.walk(win)
+    if want in _member_nums(els):
+        return ""
+    before = len(_members(els))
+    btn = None
+    for lab in C.ADD_LABELS:
+        hit = ax.find(els, role="AXButton", label=lab, exact=True)
+        if hit:
+            btn = hit[0]
+            break
+    if btn is None:
+        return "no Add Member button on the details panel (layout saved: %s)" \
+            % write_dump(els, "no-add")
+    ax.press(btn["el"])
+    time.sleep(1.5)
+    a, win = _ensure_window()
+    els = []
+    for pool in [ax.walk(win)] + _confirm_pools(a):
+        els.extend(pool)
+    boxes = [d for d in els if d["role"] in ("AXTextField", "AXTextArea")
+             and "messageBodyField" not in d["id"]
+             and "search" not in (d["desc"] + d["title"] + d["id"]).lower()]
+    if not boxes:
+        path = write_dump(els, "add-no-box")
+        _escape()
+        return "pressed Add Member but no box to type into (layout saved: %s)" % path
+    fel = boxes[0]["el"]
+    pos, size = ax.point(fel, "AXPosition"), ax.point(fel, "AXSize")
+    if pos and size:
+        _run(_CLICK_AT, [str(int(pos[0] + size[0] / 2)), str(int(pos[1] + size[1] / 2))])
+    else:
+        ax.set_true(fel, "AXFocused")
+    time.sleep(0.6)
+    if ax.bool_attr(fel, "AXFocused") is False:
+        path = write_dump(els, "add-no-focus")
+        _escape()
+        return "the add box wouldn't take focus -- typed nothing (layout saved: %s)" % path
+    _run(_KEYS, [want])
+    time.sleep(1.5)
+    if want not in re.sub(r"\D", "", ax.text_attr(fel, "AXValue")):
+        _run(_SELECT_ALL, [])
+        _run(_KEY, ["51"])        # delete what landed
+        _escape()
+        return "the add box didn't read the number -- nothing added"
+    _run(_KEY, ["36"])            # Return
+    time.sleep(2)
+    for pool in _confirm_pools(a):
+        hit = (ax.find(pool, role="AXButton", label="add", exact=True)
+               or ax.find(pool, role="AXButton", label="done", exact=True))
+        if hit:
+            ax.press(hit[0]["el"])
+            time.sleep(1.5)
+            break
+    for _ in range(10):
+        time.sleep(1)
+        a, win = _ensure_window()
+        els = ax.walk(win)
+        if want in _member_nums(els) or len(_members(els)) == before + 1:
+            log("      added %s" % pair_chat.last10(phone)[-4:].rjust(10, "*"))
+            return ""
+    path = write_dump(els, "add-not-shown")
+    _escape()
+    return "typed the number but the chat doesn't show them (layout saved: %s)" % path
+
+
 _DOWN = r"""
 on run argv
   tell application "System Events" to tell process "Messages"
@@ -1088,7 +1172,7 @@ END_SAME = 15   # unchanged steps in a row = the end of the list (13 rows show)
 
 def finish_pending(only: str = "", leave: bool = True, click: bool = True,
                    max_steps: int = 900, passes: int = 2, log=print,
-                   on_done=None) -> Dict[str, Dict]:
+                   on_done=None, act=None, names=None) -> Dict[str, Dict]:
     """Walk Messages' chat list from the TOP, and at every chat whose members
     are EXACTLY one of this week's unfinished upline chats, name it and leave
     it. click=False = rehearsal: find them, touch nothing.
@@ -1101,9 +1185,16 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
     check (wrong_chat_reason).
     Returns {board name: {renamed, left, note, found}} for every pending
     chat; on_done(name, result) runs after each one (so a stop mid-run keeps
-    what was done)."""
+    what was done).
+
+    act(name, chat) -> '' or why: Wednesday's step (add the trainer, post the
+    leaders), run on the open chat after it is named and BEFORE Lucy leaves.
+    A non-empty answer keeps Lucy in the chat. `names` limits the walk to
+    those board names."""
     from automations.upline_chat import ax
     pend = pending_chats()
+    if names is not None:
+        pend = [c for c in pend if c["name"] in names]
     if only:
         # One word is enough (the queue splits arguments on spaces): every
         # word of `only` has to be in the board name.
@@ -1175,7 +1266,8 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
                 # Named, and Lucy is already out: nothing to click, so the
                 # list didn't move -- just step on.
                 res["left"] = leave
-                res["note"] = ""
+                res["note"] = ("Lucy was already out of the chat -- couldn't "
+                               "post in it" if act is not None else "")
                 res["found"] = True
                 done[name] = res
                 del left_to_do[name]
@@ -1193,7 +1285,11 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
                         why = rename_open_chat(c["chat_id"], c["chat_name"])
                         res["renamed"] = not why
                         res["note"] = why
-                    if res["renamed"] and leave:
+                    if res["renamed"] and act is not None:
+                        why = act(name, c)
+                        res["acted"] = not why
+                        res["note"] = why
+                    if res["renamed"] and leave and not res["note"]:
                         why = leave_open_chat(log=log)
                         res["left"] = not why
                         res["note"] = why

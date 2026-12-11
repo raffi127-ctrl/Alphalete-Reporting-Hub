@@ -350,3 +350,102 @@ class NeverFromAPersonsMac(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WednesdayLeaders(unittest.TestCase):
+    """Raf 2026-12-11: name the trainer, their upline and the team leader,
+    off the mind map's own tree."""
+
+    def _tree(self):
+        from automations.sales_board_mind_map import run as MM
+        from automations.upline_chat import leaders as L
+        reps = [
+            MM.Rep("Lakeaih Gregory", "5th wk+", "Se7en Sins", "level 2",
+                   "Algemar Kennel"),
+            MM.Rep("Jay Turnage", "5th wk+", "Se7en Sins", "level 1",
+                   "Lakeaih Gregory"),
+            MM.Rep("Zed Quill", "5th wk+", "Se7en Sins", "entry level",
+                   "Jay Turnage"),
+            MM.Rep("Ann Lone", "5th wk+", "Alphaletes", "level 1", "Raf & JD"),
+            MM.Rep("Bo Lone", "5th wk+", "Alphaletes", "entry level", "Ann Lone"),
+            MM.Rep("Cy Two", "5th wk+", "Alphaletes", "level 1", "Raf & JD"),
+            MM.Rep("Di Two", "5th wk+", "Alphaletes", "entry level", "Cy Two"),
+        ]
+        roots = MM.build_tree(reps, logfn=lambda *_: None)
+        return L.MapTree(roots, MM.plan_teams(roots, list(reps)))
+
+    def test_trainer_upline_and_team_leader(self):
+        ld = self._tree().leaders_for("Jay Turnage")
+        self.assertEqual(ld.lines(), ["Trainer: Jay Turnage",
+                                      "Upline: Lakeaih Gregory",
+                                      "Team leader: Algemar Kennel (Se7en Sins)"])
+
+    def test_upline_who_is_the_leader_shows_once(self):
+        ld = self._tree().leaders_for("Lakeaih")
+        self.assertEqual(ld.lines(), ["Trainer: Lakeaih Gregory",
+                                      "Team leader: Algemar Kennel (Se7en Sins)"])
+
+    def test_trainer_is_the_team_leader(self):
+        ld = self._tree().leaders_for("AL")
+        self.assertEqual(ld.lines(), ["Trainer: Algemar Kennel",
+                                      "Team: Se7en Sins"])
+
+    def test_team_with_no_roof_names_only_the_team(self):
+        ld = self._tree().leaders_for("Ann Lone")
+        self.assertEqual(ld.lines(), ["Trainer: Ann Lone", "Team: Alphaletes"])
+
+    def test_office_trainer_and_unknown_and_blank(self):
+        t = self._tree()
+        self.assertEqual(t.leaders_for("Raf & JD").lines(), ["Trainer: Raf & JD"])
+        unk = t.leaders_for("Nobody Here")
+        self.assertEqual(unk.lines(), ["Trainer: Nobody Here"])
+        self.assertTrue(unk.why)
+        self.assertTrue(t.leaders_for("").empty)
+
+    def test_message(self):
+        from automations.upline_chat import leaders as L
+        msg = L.message("Macie", self._tree().leaders_for("Jay Turnage"))
+        self.assertTrue(msg.startswith("Macie, meet your leaders!"))
+        self.assertIn("Upline: Lakeaih Gregory", msg)
+
+
+class WednesdayRun(unittest.TestCase):
+    def test_posted_once_then_only_leaves(self):
+        from automations.upline_chat import leaders as L
+        tree = mock.Mock()
+        tree.leaders_for.return_value = L.Leaders(trainer="Jay Turnage")
+        people = [_p("Macie Smith", trainer="Jay Turnage"),
+                  _p("Nia Post", trainer="Jay Turnage")]
+        for p in people:
+            p.terminated = False
+        done = {"Macie Smith": {"chat_id": "a", "leaders_sent": "x", "left": True},
+                "Nia Post": {"chat_id": "b", "leaders_sent": "x", "left": False}}
+        with mock.patch("automations.apex_new_starts.board.load",
+                        return_value=("Sales Board WE 12.13", people)), \
+             mock.patch("automations.apex_new_starts.board.tab_monday",
+                        return_value=dt.date(2026, 12, 7)), \
+             mock.patch("automations.upline_chat.leaders.load_tree",
+                        return_value=("t", tree)), \
+             mock.patch.object(P, "trainer_book", return_value=P.TrainerBook()):
+            plan = R.wednesday_plan(dt.date(2026, 12, 9), done, log=lambda *_: None)
+        self.assertNotIn("Macie Smith", plan)
+        self.assertEqual(plan["Nia Post"]["msg"], "")
+        self.assertIn("just leaves", plan["Nia Post"]["why"])
+
+    def test_no_trainer_keeps_lucy_in(self):
+        from automations.upline_chat import leaders as L
+        tree = mock.Mock()
+        tree.leaders_for.return_value = L.Leaders(why="no trainer in the New Starts box yet")
+        p = _p("Macie Smith")
+        p.terminated = False
+        with mock.patch("automations.apex_new_starts.board.load",
+                        return_value=("Sales Board WE 12.13", [p])), \
+             mock.patch("automations.apex_new_starts.board.tab_monday",
+                        return_value=dt.date(2026, 12, 7)), \
+             mock.patch("automations.upline_chat.leaders.load_tree",
+                        return_value=("t", tree)):
+            plan = R.wednesday_plan(dt.date(2026, 12, 9),
+                                    {"Macie Smith": {"chat_id": "a"}},
+                                    log=lambda *_: None)
+        self.assertTrue(plan["Macie Smith"]["why"].startswith("STAY"))
+        self.assertEqual(plan["Macie Smith"]["msg"], "")

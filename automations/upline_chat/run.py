@@ -4,6 +4,8 @@
     python -m automations.upline_chat.run --live       # Lucy 1 only: make the chats
     python -m automations.upline_chat.run --live --only "Zyon Wells"
     python -m automations.upline_chat.run --probe-ui   # Lucy 1: dump Messages' details panel
+    python -m automations.upline_chat.run --wednesday           # rehearsal of Wednesday
+    python -m automations.upline_chat.run --wednesday --live    # Lucy 1: leaders + leave
 
 On the runner:  lucy rerun upline_chat --dry-run   (rehearsal; --dry-run beats
 the entry's --live)  ·  lucy rerun upline_chat --probe-ui
@@ -12,7 +14,14 @@ WHAT ONE CHAT IS (Raf's Loom + Megan, 2026-12-05):
   Raf, Bas, JD, Al, Alisson, Tiffani + the new start + their trainer,
   named "<First> Upline Chat", opened with one welcome line. A trainer whose
   number isn't a sure match is left out and named in the chat so somebody adds
-  them. Then Lucy leaves.
+  them. Then Lucy leaves -- or, on the scheduled run (--no-leave, Raf
+  2026-12-11), STAYS until Wednesday:
+
+WEDNESDAY MORNING (--wednesday; Raf, Slack 2026-12-11, Eve "armalo así"):
+  Lucy re-reads the trainer from the New Starts box, adds them to the chat if
+  they aren't in it (config.ADD_TRAINER, off until tested on Lucy 1), posts
+  the new start's leaders off the mind map -- trainer, upline, team leader
+  (leaders.py) -- and then leaves. Posted once per chat, ever.
 
 SENDS ONLY FROM LUCY 1 (Megan, 2026-12-05: "don't send any messages from this
 machine - it's my personal number"). `--live` refuses on any Mac without the
@@ -122,6 +131,11 @@ def main(argv: List[str] = None) -> int:
     ap.add_argument("--skip-chat", default="",
                     help="this week's chat to leave alone from now on (every "
                          "word must be in the name), e.g. Alvizo")
+    ap.add_argument("--wednesday", action="store_true",
+                    help="Wednesday: add the trainer, post the leaders, leave")
+    ap.add_argument("--add-trainer", action="store_true",
+                    help="with --wednesday: add a missing trainer even while "
+                         "config.ADD_TRAINER is off (the Lucy 1 test)")
     ap.add_argument("--probe-ui", action="store_true",
                     help="Lucy 1: write Messages' details-panel layout to output/")
     a = ap.parse_args(argv)
@@ -159,6 +173,8 @@ def main(argv: List[str] = None) -> int:
         _save_state(state)
         print("Lucy will leave %s's chat alone from now on." % hit[0])
         return 0
+    if a.wednesday:
+        return wednesday(a, live)
     if a.finish:
         # Catch-up on chats ALREADY made: no board read, never a new chat.
         # --dry-run walks Messages and says which it can find, clicks nothing.
@@ -243,7 +259,8 @@ def main(argv: List[str] = None) -> int:
         if chat_list is not None:
             from automations.upline_chat import chat as CH
             existing = CH.find_chat(c.recipients, chats=chat_list)
-        if prior and prior.get("named") and prior.get("left", True):
+        if prior and prior.get("named") and (prior.get("left", True)
+                                             or a.no_leave):
             results["already"].append(c)
             print("      already made %s" % prior.get("at", ""))
             continue
@@ -371,6 +388,152 @@ def _make_one(c: P.Chat, existing, leave: bool, ui_ok: bool = True) -> Dict:
     except Exception as exc:  # noqa: BLE001
         out["error"] = str(exc)[:300]
     return out
+
+
+# --------------------------------------------------------------------------
+# Wednesday
+# --------------------------------------------------------------------------
+
+def wednesday_plan(today: dt.date, done: Dict, log=print) -> Dict[str, Dict]:
+    """{board name: {first, trainer, leaders, msg, add_phone, why}} for every
+    chat made this week that hasn't had its leaders posted. READ-ONLY.
+
+    `done` is this week's state; empty (a rehearsal off Lucy 1) = everyone
+    Tuesday's plan would make a chat for."""
+    from automations.apex_new_starts import board
+    from automations.upline_chat import leaders as L
+    monday = this_monday(today)
+    tab, people = board.load(today)
+    if board.tab_monday(tab, today) != monday:
+        raise SystemExit("This week's sales board tab isn't there yet (newest "
+                         "is %r). Nothing done." % tab)
+    by_name = {p.name: p for p in people}
+    names = [n for n, v in done.items()
+             if v.get("chat_id") and not v.get("skip")]
+    if not done:
+        names = [p.name for p in people
+                 if P._fold(p.roll.get(C.TUESDAY)) in C.HERE_MARKS
+                 and not p.terminated]
+        log("(no chats recorded on this machine -- planning for everyone "
+            "Here on Tuesday)")
+    log("Building the mind map's tree ...")
+    _t, tree = L.load_tree(today, log=lambda *_: None)
+    trainers = [by_name[n].trainer for n in names
+                if n in by_name and by_name[n].trainer]
+    book = P.trainer_book(trainers, log=log) if trainers else P.TrainerBook()
+    out: Dict[str, Dict] = {}
+    for n in names:
+        prior = done.get(n, {})
+        p = by_name.get(n)
+        item = {"first": P.chat_first(n), "trainer": "", "msg": "",
+                "add_phone": None, "why": "", "leaders": None}
+        if prior.get("leaders_sent"):
+            if prior.get("left"):
+                continue
+            # Posted, but the leave didn't take: never post twice, just leave.
+            item["why"] = "leaders already posted %s -- Lucy just leaves" \
+                % prior["leaders_sent"]
+            out[n] = item
+            continue
+        out[n] = item
+        if p is None:
+            item["why"] = "no longer in the New Starts box -- Lucy just leaves"
+            continue
+        if p.terminated:
+            item["why"] = "terminated -- Lucy just leaves"
+            continue
+        item["trainer"] = (p.trainer or "").strip()
+        ld = tree.leaders_for(item["trainer"])
+        item["leaders"] = ld
+        if ld.empty:
+            item["why"] = "STAY: %s -- re-run once it's filled" % ld.why
+            continue
+        if not P.upline_for(item["trainer"]):
+            item["add_phone"] = P.trainer_phone(item["trainer"], book)
+        item["msg"] = L.message(item["first"], ld)
+    return out
+
+
+def _with_ask(msg: str, trainer: str) -> str:
+    return msg + "\n" + C.TRAINER_UNSURE.format(trainer=P.strip_parens(trainer))
+
+
+def wednesday(a, live: bool) -> int:
+    today = (dt.date.fromisoformat(a.date) if a.date else dt.date.today())
+    if live and a.date:
+        print("REFUSING: --date is for rehearsals only.")
+        return 2
+    state = _load_state()
+    week_key = this_monday(today).isoformat()
+    done = state.get(week_key, {}) if on_lucy_1() else {}
+    plan = wednesday_plan(today, done)
+    if a.only:
+        words = a.only.lower().split()
+        plan = {n: v for n, v in plan.items()
+                if all(w in n.lower() for w in words)}
+        if len(plan) != 1:
+            print("--only %r matches %d chats -- doing none" % (a.only, len(plan)))
+            return 1
+    add_on = C.ADD_TRAINER or a.add_trainer
+    print("\n%s · Wednesday · week of %s · %d chat(s)" % (
+        "LIVE" if live else "REHEARSAL (sends nothing)", week_key, len(plan)))
+    for n, it in plan.items():
+        print("\n  %s" % n)
+        if it["why"]:
+            print("      %s" % it["why"])
+        if it["msg"]:
+            if it["trainer"] and not P.upline_for(it["trainer"]):
+                print("      trainer number: %s" % (
+                    "sure" if it["add_phone"] else "NOT SURE -> asked in chat"))
+            for line in it["msg"].split("\n"):
+                print("      | " + line)
+    if not live:
+        return 0
+
+    from automations.upline_chat import chat as CH
+
+    def act(name: str, c: Dict) -> str:
+        it = plan[name]
+        if it["why"].startswith("STAY"):
+            return it["why"]
+        if not it["msg"]:
+            return ""                      # nothing to post: just leave
+        msg = it["msg"]
+        in_chat = {P.last10(h) for h in c["handles"]}
+        if not P.upline_for(it["trainer"]):
+            phone = it["add_phone"]
+            if phone and P.last10(phone) in in_chat:
+                pass                       # already in it since Tuesday
+            elif phone and add_on:
+                why = CH.add_member_open_chat(phone)
+                if why:
+                    return "couldn't add the trainer: %s" % why
+            else:
+                msg = _with_ask(msg, it["trainer"])
+        CH.send(c["chat_id"], msg)
+        st = _load_state()
+        st.setdefault(week_key, {}).setdefault(name, {}).update(
+            leaders_sent=dt.datetime.now().isoformat(timespec="minutes"))
+        _save_state(st)
+        time.sleep(3)
+        return ""
+
+    try:
+        res = CH.finish_pending(leave=True, click=True, act=act,
+                                names=set(plan), on_done=_record_finish)
+    except CH.NoAccessibility as exc:
+        print("BLOCKED:", exc)
+        return 1
+    for name, r in res.items():
+        if not r.get("found"):
+            _record_finish(name, r)
+    bad = {n: r for n, r in res.items() if not r.get("left")}
+    print("\nLeaders posted %d · left %d · Lucy still in %d" % (
+        sum(1 for r in res.values() if r.get("acted")),
+        sum(1 for r in res.values() if r.get("left")), len(bad)))
+    for n, r in bad.items():
+        print("  STILL IN  %s: %s" % (n, r.get("note") or "?"))
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":

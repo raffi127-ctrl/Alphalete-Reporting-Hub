@@ -117,6 +117,9 @@ _NOT_A_REPORT = frozenset({
     # Saturday 4am: the week's 1st weeks from the New Starts box onto the
     # board (Eve 2026-11-22) -- same kind of step, DMs Eve
     "alphalete_sales_board_first_weeks", "alphalete-sales-board-first-weeks",
+    # Wednesday 9am: the second half of the Upline Chat card -- names the new
+    # start's leaders off the mind map, then Lucy leaves (Raf 2026-12-11)
+    "upline_chat_wednesday", "upline-chat-wednesday",
     # Tuesday 4am: Campaign only in the New Starts boxes (Eve 2026-12-04) --
     # the Wednesday new_starts_box card covers the box
     "new_starts_box_campaign", "new-starts-box-campaign",

@@ -68,3 +68,24 @@ TRAINER_UNSURE = ("Your leader, {trainer}, isn't in this chat yet. Support team,
                   "can you please add them? 🙂")
 TRAINER_BLANK = ("Your leader isn't in this chat yet. Support team, can you "
                  "please add them? 🙂")
+
+# --------------------------------------------------------------------------
+# WEDNESDAY (Raf, Slack 2026-12-11; Eve: "armalo así")
+# --------------------------------------------------------------------------
+# Tuesday Lucy makes the chat and STAYS in it (the Tuesday entry runs with
+# --no-leave). Wednesday morning, once the board has the trainer, she:
+#   1. adds the trainer to the chat if Tuesday couldn't (ADD_TRAINER),
+#   2. names the new start's leaders off the mind map (leaders.py),
+#   3. leaves.
+WEDNESDAY = 2   # weekday, Mon = 0
+
+LEADERS_MSG = ("{first}, meet your leaders! 🙌\n{lines}\n"
+               "They've got you -- lean on them anytime!")
+
+# Adding a member is a click in Messages' details panel that had NOT been
+# run on Lucy 1 when this was written (2026-12-11). Off until one test on a
+# real chat proves it (`--wednesday --live --add-trainer --only <name>`);
+# while off, a trainer missing from the chat is named in the leaders message
+# and the run lists them, so somebody adds them by hand.
+ADD_TRAINER = False
+ADD_LABELS = ("add member", "add members", "add people", "add contact")
