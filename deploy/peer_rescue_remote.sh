@@ -27,6 +27,12 @@
 #           removes what's older. Only over SSH: the queue's background jobs
 #           can't touch Messages' settings. Lucy 4 had 77 GB in Messages,
 #           Lucy 2 40 GB -- what filled Lucy 4's disk on 12/11.
+#   oldpictures  DELETE the pictures Messages kept more than 30 days
+#           (Megan, 2026-12-11, "Delete them now": the 30-day setting alone
+#           freed nothing, even after a Messages restart). Only regular files
+#           inside ~/Library/Messages/Attachments whose copy there was made
+#           AND last changed over 30 days ago -- never a text, never chat.db.
+#           Old texts show a missing-picture icon after. Cannot be undone.
 #
 # WHY (2026-12-11): Lucy 4 stopped at 02:27 and sat frozen until a person
 # restarted it at 09:42 -- its whole 4am batch missed. It was on the office
@@ -137,8 +143,25 @@ case "$verb" in
         echo "messages folder: $(du -sh "$HOME/Library/Messages" 2>/dev/null | cut -f1)"
         if [ "$after" = 30 ]; then echo "MESSAGES30-DONE"; else echo "MESSAGES30-FAILED"; fi
         ;;
+    oldpictures)
+        att="$HOME/Library/Messages/Attachments"
+        free_kb() { df -k / | awk 'NR==2 {print $4}'; }
+        before="$(free_kb)"
+        n=0
+        if [ -d "$att" ]; then
+            # -Btime: when the copy landed in Messages; -mtime: last change.
+            # Both over 30 days, so a recent send of an old file stays.
+            n="$(perl -e 'alarm 1200; exec @ARGV' find -x "$att" -type f -Btime +30 -mtime +30 -print -delete 2>/dev/null | wc -l | tr -d ' ')"
+            find -x "$att" -mindepth 1 -type d -empty -delete 2>/dev/null
+        fi
+        after="$(free_kb)"
+        echo "removed ${n:-0} Messages pictures older than 30 days"
+        echo "freed: $(( (after - before) / 1048576 )) GB · free now: $(( after / 1048576 )) GB"
+        echo "messages folder: $(du -sh "$HOME/Library/Messages" 2>/dev/null | cut -f1)"
+        echo "OLDPICTURES-DONE"
+        ;;
     *)
-        echo "refused: a peer key may only run status, kick, reboot, disk or messages30 (asked for: ${verb:-nothing})"
+        echo "refused: a peer key may only run status, kick, reboot, disk, messages30 or oldpictures (asked for: ${verb:-nothing})"
         exit 2
         ;;
 esac

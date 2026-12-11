@@ -45,7 +45,7 @@ AUTHORIZED = Path.home() / ".ssh" / "authorized_keys"
 #: re-sync replaces exactly its own lines and never touches anyone else's key
 #: (Megan's laptop key, Lucy 1 <-> Lucy 3's older keys).
 MARK = "lucy-peer:"
-VERBS = ("status", "kick", "reboot", "disk", "messages30")
+VERBS = ("status", "kick", "reboot", "disk", "messages30", "oldpictures")
 KEYS_TAB = "Peer Keys"
 #: The Mac account each Lucy runs as (the repo lives in its ~/recruiting-report).
 #: Not in fleet.py because nothing else needs it; a Lucy 5 adds a line here.
@@ -198,7 +198,8 @@ def _ssh(user: str, host: str, remote: str, *, peer_key: bool,
 
 def _done(verb: str, out: str) -> bool:
     return {"kick": "KICKED", "reboot": "REBOOTING", "status": "login session:",
-            "disk": "DISK-DONE", "messages30": "MESSAGES30-DONE"}[verb] in out
+            "disk": "DISK-DONE", "messages30": "MESSAGES30-DONE",
+            "oldpictures": "OLDPICTURES-DONE"}[verb] in out
 
 
 def rescue(target: str, verb: str = "kick") -> Tuple[bool, str]:
@@ -224,7 +225,7 @@ def rescue(target: str, verb: str = "kick") -> Tuple[bool, str]:
             if peer and not KEY.exists():
                 continue
             rc, out = _ssh(user, host, remote, peer_key=peer,
-                           timeout=360 if verb == "disk" else 90)
+                           timeout={"disk": 360, "oldpictures": 1500}.get(verb, 90))
             # The script answered = we got in. Its verdict stands either way:
             # trying the other key would only run the same thing twice.
             if (_done(verb, out) or "login session:" in out or "refused:" in out

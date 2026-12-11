@@ -162,6 +162,34 @@ class RemoteScript(unittest.TestCase):
                          ("Lucy 4", "messages30"))
         self.assertIn("messages30)", REMOTE.read_text())
 
+    def test_oldpictures_deletes_only_old_pictures(self):
+        # Runs against a FAKE home, never this Mac's own Messages.
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:
+            att = Path(home) / "Library" / "Messages" / "Attachments"
+            (att / "aa" / "old").mkdir(parents=True)
+            (att / "bb" / "new").mkdir(parents=True)
+            old = att / "aa" / "old" / "board.png"
+            new = att / "bb" / "new" / "board.png"
+            db = Path(home) / "Library" / "Messages" / "chat.db"
+            for f in (old, new, db):
+                f.write_bytes(b"x" * 10)
+            # Back-dating mtime past the birth time moves the birth time too.
+            subprocess.run(["touch", "-t", "202601010000", str(old), str(db)],
+                           check=True)
+            env = dict(os.environ, HOME=home, SSH_ORIGINAL_COMMAND="oldpictures")
+            r = subprocess.run(["/bin/bash", str(REMOTE)], env=env,
+                               capture_output=True, text=True, timeout=120)
+            self.assertIn("removed 1 Messages pictures", r.stdout)
+            self.assertIn("OLDPICTURES-DONE", r.stdout)
+            self.assertFalse(old.exists())
+            self.assertFalse((att / "aa").exists())     # emptied folders go
+            self.assertTrue(new.exists())               # recent picture stays
+            self.assertTrue(db.exists())                # never the texts
+        self.assertEqual(PR.parse_request('"Lucy 4" oldpictures', ROSTER),
+                         ("Lucy 4", "oldpictures"))
+
     def test_bash_syntax(self):
         r = subprocess.run(["/bin/bash", "-n", str(REMOTE)],
                            capture_output=True, text=True)
