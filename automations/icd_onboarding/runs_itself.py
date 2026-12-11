@@ -78,7 +78,24 @@ def armed_steps(book=None, log=print) -> Dict[str, Set[str]]:
             % (type(e).__name__, str(e)[:90]))
         return set()
 
-    out: Dict[str, Set[str]] = {}
+    # NEWEST ROW WINS, PER MACHINE -- and that is the whole of this fix.
+    # These tabs are APPEND-ONLY: a box that was armed on Monday still has
+    # Monday's row saying so for ever. Reading every row and unioning them
+    # meant `onboarding_on: False` could only ever be ignored -- a `continue`
+    # never removes what an older True already added -- so an office could be
+    # armed but never DISARMED from here.
+    #
+    # WHAT THAT COST (2026-12-11). raf's box was armed around the 2026.12.07
+    # release, so the Hub stood down for all six steps; the box could not run
+    # them either, because the board's entry point was not in its file set.
+    # Both sides stood down and Blue Ink stopped on 12/07 with nothing said.
+    # Switching the box off did not help, because four older rows still said
+    # True. `fleet_release.machine_releases` already reads these same tabs
+    # newest-row-wins; this one simply did not.
+    #
+    # LAST THING THE MACHINE SAID is what counts, scanning in tab order, which
+    # is the same direction the rows are appended.
+    latest: Dict[tuple, Dict] = {}
     for tab, col in ((P.RELAY_TAB, P.COL_MACHINES),
                      (P.KNOCKS_TAB, P.KN_MACHINES)):
         # BOTH TABS, the same reason fleet_release reads both: an office with
@@ -91,16 +108,20 @@ def armed_steps(book=None, log=print) -> Dict[str, Set[str]]:
             if not row or not (row[P.COL_OFFICE] or "").strip():
                 continue
             office = (row[P.COL_OFFICE] or "").strip().lower()
-            for info in (P.machines_for(row, col) or {}).values():
-                if (info or {}).get("onboarding_on") is not True:
-                    continue
-                named = (info or {}).get("onboarding_steps")
-                if named is None:
-                    # Armed, but too old to say which steps -> all of them.
-                    out.setdefault(office, set()).update(ALL)
-                else:
-                    out.setdefault(office, set()).update(
-                        w for w in str(named).replace(",", " ").split() if w)
+            for mid, info in (P.machines_for(row, col) or {}).items():
+                latest[(office, str(mid))] = info or {}
+
+    out: Dict[str, Set[str]] = {}
+    for (office, _mid), info in latest.items():
+        if (info or {}).get("onboarding_on") is not True:
+            continue
+        named = (info or {}).get("onboarding_steps")
+        if named is None:
+            # Armed, but too old to say which steps -> all of them.
+            out.setdefault(office, set()).update(ALL)
+        else:
+            out.setdefault(office, set()).update(
+                w for w in str(named).replace(",", " ").split() if w)
     return out
 
 

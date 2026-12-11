@@ -68,6 +68,54 @@ class WhoIsArmed(unittest.TestCase):
             {"m1": {"onboarding_on": False}}))])
         self.assertEqual(RI.armed_offices(book=book, log=lambda *a: None), set())
 
+    def test_switching_a_box_off_actually_disarms_it(self):
+        """The relay tabs are APPEND-ONLY, so the row that armed a box stays
+        there for ever. Reading every row and unioning them meant a later
+        `onboarding_on: False` could only be ignored -- the box could be armed
+        and never disarmed, and the Hub went on standing down for steps
+        nobody was running. That is how Blue Ink stopped on 2026-12-07.
+        """
+        import json
+        book = self._book([
+            self._row("raf", json.dumps(
+                {"m1": {"onboarding_on": True,
+                        "onboarding_steps": "blueink seed"}})),
+            self._row("raf", json.dumps(
+                {"m1": {"onboarding_on": True,
+                        "onboarding_steps": "blueink seed"}})),
+            self._row("raf", json.dumps({"m1": {"onboarding_on": False}})),
+        ])
+        self.assertEqual(RI.armed_steps(book=book, log=lambda *a: None), {})
+
+    def test_dropping_one_step_does_not_leave_the_old_list_behind(self):
+        """`--drop blueink` writes a new row naming the steps that REMAIN. The
+        old row still names blueink, so a union would keep handing it to a box
+        that no longer runs it -- and the Hub would stay stood down for it."""
+        import json
+        book = self._book([
+            self._row("raf", json.dumps(
+                {"m1": {"onboarding_on": True,
+                        "onboarding_steps": "blueink seed ownerville"}})),
+            self._row("raf", json.dumps(
+                {"m1": {"onboarding_on": True,
+                        "onboarding_steps": "seed ownerville"}})),
+        ])
+        self.assertEqual(RI.armed_steps(book=book, log=lambda *a: None),
+                         {"raf": {"seed", "ownerville"}})
+
+    def test_two_machines_in_one_office_are_each_taken_at_their_newest(self):
+        """Newest wins PER MACHINE, not per office: a second box in the same
+        office must not have its answer overwritten by the first one's."""
+        import json
+        book = self._book([
+            self._row("raf", json.dumps(
+                {"m1": {"onboarding_on": True, "onboarding_steps": "seed"},
+                 "m2": {"onboarding_on": True, "onboarding_steps": "contacts"}})),
+            self._row("raf", json.dumps({"m1": {"onboarding_on": False}})),
+        ])
+        self.assertEqual(RI.armed_steps(book=book, log=lambda *a: None),
+                         {"raf": {"contacts"}})
+
     def test_a_box_that_never_said_is_not_armed(self):
         """None means nobody can say -- an agent older than the field. Reading
         that as armed is what would leave a board with no runner."""
