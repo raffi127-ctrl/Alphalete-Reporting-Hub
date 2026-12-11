@@ -219,6 +219,8 @@ def _daily_cap() -> int:
 # the daily budget (a multi-person deploy day generates lots of these). The
 # budget is meant to bound repeated REPORT runs (rerun), not deploy plumbing.
 PLUMBING_ACTIONS = {"ping", "screendrive", "update", "restart_poller", "restart_holder",
+                    # Quits + reopens Messages; sends nothing.
+                    "restart_messages",
                     # Ends one stuck report; bounded, nothing re-runs.
                     "kill_report",
                     # Raises TODAY's cap. Exempt because the cap is already
@@ -379,7 +381,10 @@ TEXT_ACTIONS = {"sendtext", "textgroup", "textgroup_image",
                 "sendimage_diag", "sendimage_fmt", "sendimage_loc",
                 # Proves Messages for the process that SENDS — which is now
                 # this lane, so the probe has to run here to mean anything.
-                "messages_diag"}
+                "messages_diag",
+                # Quits + reopens Messages. Here so it waits its turn behind
+                # every queued text instead of cutting one off.
+                "restart_messages"}
 # Text rows that capture before they send (text_tracker opens Tableau, and may
 # wait on the shared browser profile behind a main-lane report). The text lane
 # runs them AFTER the pure sends in a pass, so a capture never sits in front
@@ -3252,6 +3257,58 @@ def _osascript(script: str, timeout: int = 60) -> tuple[bool, str]:
     if proc.returncode != 0:
         return False, (proc.stderr or "osascript failed").strip()[:300]
     return True, (proc.stdout or "").strip()
+
+
+#: Messages' background helpers. launchd starts each again on its own when
+#: Messages needs it, so quitting them is a restart, not a stop.
+MESSAGES_HELPERS = ("imagent", "IMDPersistenceAgent")
+
+
+def _running(name: str) -> bool:
+    return subprocess.run(["pgrep", "-x", name], capture_output=True,
+                          text=True).returncode == 0
+
+
+def _action_restart_messages(args: str) -> tuple[bool, str]:
+    """Quit Messages and its background helpers, then reopen Messages hidden.
+
+    WHY (Megan, 2026-12-11): Messages kept every picture forever -- 77 GB on
+    Lucy 4, what filled its disk and froze it that night. Its Keep-messages
+    setting went to 30 days (`lucy restart "Lucy N" messages30`), but a
+    setting written from outside isn't acted on until Messages starts again.
+
+    Text lane + the Messages send lock: it waits for any text in progress and
+    no text can start until Messages is back. Reopens with `open -g -j`
+    (background, hidden) -- nothing comes to the front."""
+    from automations.shared import messages_lock
+    if sys.platform != "darwin":
+        return False, "Messages only exists on a Mac"
+    steps = []
+    with messages_lock.held("restart Messages"):
+        _osascript('tell application "Messages" to quit')
+        for _ in range(30):
+            if not _running("Messages"):
+                break
+            time.sleep(1)
+        if _running("Messages"):
+            subprocess.run(["killall", "Messages"], capture_output=True)
+            time.sleep(3)
+            steps.append("Messages didn't quit when asked; closed it")
+        else:
+            steps.append("Messages quit")
+        for name in MESSAGES_HELPERS:
+            if subprocess.run(["killall", name], capture_output=True).returncode == 0:
+                steps.append(f"{name} restarted")
+        time.sleep(5)
+        subprocess.run(["open", "-g", "-j", "-a", "Messages"], capture_output=True)
+        for _ in range(45):
+            if _running("Messages") and _running("imagent"):
+                break
+            time.sleep(1)
+    back = _running("Messages") and _running("imagent")
+    steps.append("Messages back up" if back else
+                 "Messages did NOT come back -- the next text will reopen it")
+    return back, " · ".join(steps)
 
 
 def _action_messages_diag(args: str) -> tuple[bool, str]:
@@ -10264,6 +10321,7 @@ ACTIONS = {
     "peer_keys_sync": _action_peer_keys_sync,
     "set_autorun_cap": _action_set_autorun_cap,
     "messages_diag": _action_messages_diag,
+    "restart_messages": _action_restart_messages,
     "find_group": _action_find_group,
     "sendtext": _action_sendtext,
     "textgroup": _action_textgroup,

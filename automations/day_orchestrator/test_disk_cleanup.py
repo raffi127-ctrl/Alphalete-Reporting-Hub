@@ -84,5 +84,15 @@ class Wiring(unittest.TestCase):
         self.assertIs(M.ACTIONS["disk_cleanup"], M._action_disk_cleanup)
 
 
+class RestartMessagesWiring(unittest.TestCase):
+    # Wiring only -- never RUN here: it would quit this Mac's own Messages.
+    def test_queued_behind_texts(self):
+        from automations.day_orchestrator import mini_control as M
+        self.assertIn("restart_messages", M.ACTIONS)
+        self.assertTrue(M._lane_owns("restart_messages", M.LANE_TEXT))
+        self.assertFalse(M._lane_owns("restart_messages", M.LANE_READ))
+        self.assertIn("restart_messages", M.PLUMBING_ACTIONS)
+
+
 if __name__ == "__main__":
     unittest.main()
