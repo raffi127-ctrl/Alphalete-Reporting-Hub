@@ -167,8 +167,47 @@ def _no_page_today(o: C.Office, token: str, day: dt.date) -> None:
              % (o.owner, token, e))
 
 
+def deliver_focus(payload: dict, force: bool = False) -> None:
+    """On Lucy 1: the Daily Recruiting Focus picture, to the same group."""
+    from automations.recruiting_day_texts import focus as F
+    o = C.office(payload["office"])
+    day = dt.date.fromisoformat(payload["day"])
+    if o.mode != "live" or not o.focus_tab:
+        _log("%s: focus picture not on for this office -- not texting" % o.owner)
+        return
+    k = _key(o, "focus", day)
+    if k in _state() and not force:
+        _log("%s: already texted the focus picture today -- skipping" % o.owner)
+        return
+    png = F.picture(o.focus_tab, o.owner, day, OUT)
+    from automations.b2b_dispositions import text_post as tp
+    dest = dest_for(o)
+    res = tp.send_to_group(dest["group"], F.text(day), [png], dry_run=False, dest=dest)
+    _remember(k)
+    _log("%s: texted the focus picture to %r (%s participants)"
+         % (o.owner, res.get("resolved_name"), res.get("participants")))
+
+
+def focus(o: C.Office, day: dt.date, send: bool) -> None:
+    """Morning only, offices with `focus_tab`. Its own step: an empty
+    calendar (no schedule text) must not cost the office this one."""
+    if not o.focus_tab:
+        return
+    if not send or o.mode != "live":
+        from automations.recruiting_day_texts import focus as F
+        _log("picture: %s" % F.picture(o.focus_tab, o.owner, day, OUT))
+        _log("%s: focus picture DRY (%s)"
+             % (o.owner, "no --send" if not send else "mode=%s" % o.mode))
+        return
+    hand_off({"office": o.key, "owner": o.owner, "mode": "focus",
+              "day": day.isoformat()})
+
+
 def deliver(payload: dict, force: bool = False) -> None:
     """On Lucy 1: draw the picture and text it to the office group."""
+    if payload.get("mode") == "focus":
+        deliver_focus(payload, force=force)
+        return
     from automations.recruiting_day_texts.read import from_payload
     o, mode, d, avg = from_payload(payload)
     if o.mode != "live":
@@ -321,6 +360,13 @@ def main(argv=None) -> int:
             except Exception as e:  # noqa: BLE001 -- one office never stops the rest
                 _log("%s: FAILED -- %s" % (o.owner, e))
                 failed.append(o.key)
+            if a.mode == "morning" and o.focus_tab:
+                try:
+                    focus(o, day, a.send)
+                except Exception as e:  # noqa: BLE001 -- the schedule text already went
+                    _log("%s: focus picture FAILED -- %s" % (o.owner, e))
+                    if o.key not in failed:
+                        failed.append(o.key)
     if failed:
         _log("failed: %s" % ", ".join(failed))
     return 1 if failed else 0

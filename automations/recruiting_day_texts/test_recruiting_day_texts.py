@@ -463,5 +463,108 @@ class DetailPageFillsIn(unittest.TestCase):
         self.assertIn("giving up", heard[-1])
 
 
+def _focus_rows(owner="Pat Owner", monday="7", numbers=True):
+    """A Daily Focus section as the Sheet hands it back (made-up office)."""
+    blank = [""] * 12
+    def r(label, *days):
+        return ["", "", label] + list(days) + [""] * (9 - len(days))
+    n = (lambda *v: v) if numbers else (lambda *v: ("",) * len(v))
+    return [
+        ["Weekly goal", "Daily Goal", owner + "\nCurrent Week"] + [""] * 9,
+        blank,
+        r("Office Focus Report", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"),
+        r("", monday, "8", "9", "10", "11"),
+        r("APPS / PULL", *n("10", "12", "9", "", "")),
+        r("1ST BOOKED", *n("5", "6", "4", "7", "3")),
+    ]
+
+
+class FocusPicture(unittest.TestCase):
+    """Dana 2026-12-10: her Daily Recruiting Focus section, texted with the
+    morning schedule. The picture is the Sheet, so the checks are the product."""
+
+    THU = dt.date(2026, 12, 10)     # Monday of that week is the 7th
+
+    def setUp(self):
+        from automations.recruiting_day_texts import focus as F
+        from automations.recruiting_day_texts import run as RUN
+        self.F, self.RUN = F, RUN
+
+    def test_this_week_with_numbers_passes(self):
+        self.F.check(_focus_rows(), "Pat Owner", self.THU)
+        self.F.check(_focus_rows(), "Pat Owner", dt.date(2026, 12, 12))   # Saturday, same week
+
+    def test_last_weeks_board_is_never_texted(self):
+        with self.assertRaises(ValueError) as e:
+            self.F.check(_focus_rows(monday="30"), "Pat Owner", self.THU)
+        self.assertIn("did not reach it", str(e.exception))
+
+    def test_an_empty_week_is_never_texted(self):
+        with self.assertRaises(ValueError) as e:
+            self.F.check(_focus_rows(numbers=False), "Pat Owner", self.THU)
+        self.assertIn("no numbers", str(e.exception))
+
+    def test_section_is_found_by_exact_owner(self):
+        rows = _focus_rows(owner="Pat Owner 2")
+        self.assertIsNone(self.F.anchor(rows, "Pat Owner"))
+        with self.assertRaises(ValueError):
+            self.F.check(rows, "Pat Owner", self.THU)
+
+    def test_the_line_above_the_picture(self):
+        self.assertEqual(self.F.text(self.THU), "Daily Recruiting Focus Report 12/10 \U0001F4CA")
+
+    def test_only_offices_that_asked_get_it(self):
+        self.assertEqual(C.office("dana").focus_tab, "Dana Iverson")
+        self.assertEqual([k for k, o in C.OFFICES.items() if o.focus_tab], ["dana"])
+        from unittest import mock
+        with mock.patch.object(self.RUN, "hand_off") as ho:
+            self.RUN.focus(C.office("raf"), self.THU, send=True)
+            ho.assert_not_called()
+            self.RUN.focus(C.office("dana"), self.THU, send=True)
+        self.assertEqual(ho.call_args[0][0],
+                         {"office": "dana", "owner": "Dana Iverson", "mode": "focus",
+                          "day": "2026-12-10"})
+
+    def test_a_dry_run_draws_but_never_hands_off(self):
+        from unittest import mock
+        with mock.patch.object(self.F, "picture", return_value=Path("x.png")) as pic, \
+             mock.patch.object(self.RUN, "hand_off") as ho:
+            self.RUN.focus(C.office("dana"), self.THU, send=False)
+        pic.assert_called_once()
+        ho.assert_not_called()
+
+    def test_deliver_texts_the_picture_once_to_her_group(self):
+        from unittest import mock
+        p = self.RUN.decode(self.RUN.encode(
+            {"office": "dana", "owner": "Dana Iverson", "mode": "focus", "day": "2026-12-10"}))
+        dest = {"group": "LUCY AI", "chat_guid": "any;+;made-up"}
+        with mock.patch.object(self.RUN, "_state", return_value={}), \
+             mock.patch.object(self.RUN, "_remember") as rem, \
+             mock.patch.object(self.RUN, "dest_for", return_value=dest), \
+             mock.patch.object(self.F, "picture", return_value=Path("x.png")), \
+             mock.patch("automations.b2b_dispositions.text_post.send_to_group",
+                        return_value={}) as send:
+            self.RUN.deliver(p)
+        self.assertEqual(send.call_args[0][:3],
+                         ("LUCY AI", "Daily Recruiting Focus Report 12/10 \U0001F4CA", [Path("x.png")]))
+        rem.assert_called_once_with("dana|focus|2026-12-10")
+        with mock.patch.object(self.RUN, "_state", return_value={"dana|focus|2026-12-10": "x"}), \
+             mock.patch.object(self.F, "picture") as pic, \
+             mock.patch("automations.b2b_dispositions.text_post.send_to_group") as send:
+            self.RUN.deliver(p)
+        pic.assert_not_called()
+        send.assert_not_called()
+
+    def test_a_bad_tab_fails_the_delivery_and_sends_nothing(self):
+        from unittest import mock
+        p = {"office": "dana", "owner": "Dana Iverson", "mode": "focus", "day": "2026-12-10"}
+        with mock.patch.object(self.RUN, "_state", return_value={}), \
+             mock.patch.object(self.F, "picture", side_effect=ValueError("old week")), \
+             mock.patch("automations.b2b_dispositions.text_post.send_to_group") as send:
+            with self.assertRaises(ValueError):
+                self.RUN.deliver(p)
+        send.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

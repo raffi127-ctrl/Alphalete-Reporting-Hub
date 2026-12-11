@@ -43,6 +43,10 @@ class Office:
                           # reports earlier"): his schedule is a page of the
                           # Morning Reports PDF, which now goes from 6:30.
 
+    focus_tab: str = ""   # tab of the Daily Recruiting Focus workbook that holds
+                          # this owner's section. Set = one more morning text:
+                          # the picture of that section (focus.py). Dana 12/10.
+
     @property
     def approval_key(self) -> str:
         return self.texts_key or self.key
@@ -114,9 +118,12 @@ OFFICES: Dict[str, Office] = {
     # 19085 Thrive Management is David Robinson's office, NOT hers -- an old
     # Slack note tied it to her and her Lucy ECO login was first put there by
     # mistake; Megan moved the login to 6901 on 2026-12-10 ("third coast").
+    # focus_tab (Megan 2026-12-10, Dana in Slack: "In the am the same time as
+    # all the other reports please"; Megan: "she wants it text to her in the
+    # mornings"): her Daily Recruiting Focus section rides the morning text.
     "dana": Office(key="dana", appstream_id="6901", owner="Dana Iverson",
                   team="Third Coast", group="LUCY AI",
-                  tz="America/Chicago"),
+                  tz="America/Chicago", focus_tab="Dana Iverson"),
     # group is scoreboard-only for Lucy's other texts; Megan 11/15 turned these on here too
     "drew": Office(key="drew", appstream_id="22583", owner="Drew Tepper",
                   team="Precision", group="Precision Mastermind",
