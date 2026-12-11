@@ -48,9 +48,11 @@ except Exception:  # noqa: BLE001 -- Windows console, best effort
 
 from automations.alphalete_sales_board import tab_names as TN
 from automations.sales_board_fixer import checks as K
+from automations.sales_board_fixer import chip_colors as CC
 from automations.sales_board_fixer import chip_model as CM
 from automations.sales_board_fixer import lanes_check as LC
 from automations.sales_board_fixer import spaced_tabs as ST
+from automations.sales_board_fixer import stray as SF
 from automations.sales_board_fixer import cf_merge as CFM
 from automations.sales_board_fixer import week_dates as WD
 from automations.sales_board_fixer import last_week as LW
@@ -427,7 +429,8 @@ def backup(t: dict, stamp: str) -> Path:
     p = OUT_DIR / ("backup_%s_%s_%s.json" % (stamp, t["ws"].spreadsheet.id[:8], _slug(t["title"])))
     p.write_text(json.dumps({"title": t["title"], "values": t["values"],
                              "formulas": t["formulas"], "rules": t["rules"],
-                             "basic_filter": t.get("basic_filter")},
+                             "basic_filter": t.get("basic_filter"),
+                             "cleared": t.get("cleared") or {}},
                             ensure_ascii=False), encoding="utf-8")
     return p
 
@@ -768,6 +771,52 @@ def _col_of(a1: str) -> int:
     return n
 
 
+def _look(sh, t: dict) -> list:
+    """What an owner's tab LOOKS like, the whole tab and not only the rep rows
+    (Eve 2026-12-10): leftovers outside the tables (stray.py) and dropdown label
+    colors that don't match the column or last week (chip_colors.py). Neither
+    one ever stops the fixer."""
+    out = []
+    try:
+        if not LANE_NAME.search(t["title"]):      # Lanes is nothing but loose columns
+            out += SF.check(t["title"], t["sheet_id"], *SF.read(sh, t["title"]))
+        # what gets cleared, formats included: the backup file keeps it
+        t["cleared"] = {x.where: x.extra["was"] for x in out}
+    except Exception as e:  # noqa: BLE001
+        print("  %s: no pude mirar restos sueltos (%s)" % (t["title"], type(e).__name__))
+    if not K.is_board(t["values"]):
+        return out
+    try:
+        got = CC.read(sh, t["ws"], t["values"], t.get("dropdowns") or [])
+        if got and got["want"]:
+            print("  %s: colores de desplegable leídos en %d de %d celdas"
+                  % (t["title"], len(got["looks"]), got["want"]))
+            out += CC.check(t["title"], t["sheet_id"], t["values"], t["dropdowns"], got,
+                            _last_weeks_look(sh, t["title"]))
+    except Exception as e:  # noqa: BLE001
+        print("  %s: no pude leer los colores de los desplegables (%s)"
+              % (t["title"], type(e).__name__))
+    return out
+
+
+def _last_weeks_look(sh, title: str):
+    """(values, dropdowns, label colors) of the owner's tab one week older, or
+    None: a board with no date in its name has no last week."""
+    today = dt.date.today()
+    mine = WD.week_of(title, today)
+    if mine is None:
+        return None
+    other = next((x for x in _tabs(sh) if x != title and BOARD_NAME.search(x)
+                  and not COPY_PREFIX.match(x) and not SIDE_NAME.search(x)
+                  and WD.week_of(x, today) == mine - dt.timedelta(days=7)), None)
+    if not other:
+        return None
+    t = load(sh, other)
+    if not K.is_board(t["values"]):
+        return None
+    return t["values"], t["dropdowns"], CC.read(sh, t["ws"], t["values"], t["dropdowns"])
+
+
 def run_tabs(sh, titles, stamp: str, do_apply: bool, label: str = "",
              tenure=None, kinds=None, max_fixes: int = MAX_FIXES,
              format_stop: str = "", dates: bool = True) -> dict:
@@ -802,6 +851,8 @@ def run_tabs(sh, titles, stamp: str, do_apply: bool, label: str = "",
                 sh.batch_update({"requests": clear})
                 print("  notas viejas de Lucy borradas: %d" % len(clear))
         found = _drop_past(audit(t, tenure, owner), t["values"], format_stop)
+        if owner:
+            found += _look(sh, t)
         if dates:
             found += _wrong_dates(t["values"], title, t.get("formulas"))
         if owner:
@@ -823,6 +874,8 @@ def run_tabs(sh, titles, stamp: str, do_apply: bool, label: str = "",
             print("  escritos: %d" % len(done))
             t2 = load(sh, title, titles)
             left = _drop_past(audit(t2, tenure, owner), t2["values"], format_stop)
+            if owner and any(x.kind in ("stray_format", "chip_color") for x in done):
+                left += _look(sh, t2)
             # the color paste runs every day by design: never "left to fix"
             left = [x for x in left if x.kind != "chip_model"]
             if owner:
@@ -1075,6 +1128,7 @@ OWNER_KINDS = {"typed_over_formula", "missing_formula", "different_formula",
                "font", "number_format", "roll_call_blank", "x_over_formula",
                "date_wrong",
                "dropdown_missing", "dropdown_blank_paint", "checkbox_leftover",
+               "stray_format", "chip_color",     # the look of the whole tab, 2026-12-10
                *LC.REPAIRS}
 
 
@@ -1223,6 +1277,30 @@ def _warn_list_changed(results: dict, do_apply: bool) -> None:
     try:
         if _dm_eve(text):
             print("  DM a Eve: %d desplegables cambiados" % len(fresh))
+    except Exception as e:  # noqa: BLE001 -- a warning never stops the fixer
+        print("  DM a Eve no salió (%s)" % type(e).__name__)
+
+
+CHIP_TOLD_FILE = OUT_DIR / "chip_week_told.json"
+
+
+def _warn_chip_week(results: dict, do_apply: bool) -> None:
+    """A word the whole column shows in another color than last week: the owner
+    may have picked it, so Lucy leaves it and DMs Eve once per tab + word."""
+    if not do_apply:
+        return
+    seen = {"%s|%s|%s" % (tab, x.where, x.after): "%s, column %s: %s (was %s, now %s)"
+            % (tab, x.where, x.detail.split("columna ", 1)[-1], x.before, x.after)
+            for tab, found in results.items() for x in found if x.kind == "chip_color_week"}
+    fresh = ST.new_ones(CHIP_TOLD_FILE, list(seen))
+    if not fresh:
+        return
+    text = ("Salesboard Fixer: these dropdown labels changed color since last week, on every "
+            "row. Lucy left them as they are (the owner may have picked the new color). If it's "
+            "a mistake, tell Claude:\n") + "\n".join("• " + seen[k] for k in fresh[:UNSURE_MAX])
+    try:
+        if _dm_eve(text):
+            print("  DM a Eve: %d colores de desplegable cambiados" % len(fresh))
     except Exception as e:  # noqa: BLE001 -- a warning never stops the fixer
         print("  DM a Eve no salió (%s)" % type(e).__name__)
 
@@ -1423,6 +1501,7 @@ def run_owners(only, do_apply: bool, stamp: str) -> dict:
             _tell_eve([written[k] for k in again])
     _warn_spaced(spaced, do_apply)
     _warn_dates(wrong_dates, do_apply)
+    _warn_chip_week(results, do_apply)
     if do_apply and not only:        # the full scheduled pass keeps the baseline
         WR.save_owners_state(wiped_state)
         if wiped:

@@ -27,6 +27,7 @@ class OwnerRecount(unittest.TestCase):
                 mock.patch.object(R, "backup", return_value="b"), \
                 mock.patch.object(K, "old_note_requests", return_value=([], [])), \
                 mock.patch.object(R, "_drop_past", side_effect=lambda f, *_: f), \
+                mock.patch.object(R, "_look", return_value=[]), \
                 mock.patch.object(K, "is_board", return_value=True), \
                 mock.patch.object(K, "layout", return_value=SimpleNamespace(name_col=2)), \
                 contextlib.redirect_stdout(out):
