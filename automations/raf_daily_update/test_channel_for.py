@@ -42,7 +42,8 @@ def test_an_office_with_neither_has_no_channel(monkeypatch):
 @pytest.mark.parametrize("key,room", [
     # Megan, 2026-12-02: "this post should be going to Al's channel
     # C0CFLK9MK4H", then "cy and vincent should go to their own channels".
-    ("algemar", "C0CFLK9MK4H"),   # #algemar-kennel-recruiting
+    # Al's room moved to #24362-algemar-kennel-24362 on 12/7 (09e20585).
+    ("algemar", "C0CPJ333UQ7"),   # #24362-algemar-kennel-24362
     ("cyrus", "C0AUC4PAF2A"),     # #cyrus-wade-office-recruiting-22815
     ("vincent", "C0CGSERGH9T"),   # #24332-relevant-specialized-connections-inc-vincent-dodson
 ])
