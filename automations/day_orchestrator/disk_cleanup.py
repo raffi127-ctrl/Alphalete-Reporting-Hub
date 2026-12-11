@@ -41,9 +41,22 @@ _MAIN_CHROME = re.compile(r"/Contents/MacOS/(Google Chrome|Chromium|"
                           r"Google Chrome for Testing)(\s|$)")
 
 
+def user_temp_dir() -> str:
+    """This user's macOS temp folder (/var/folders/xx/<id>/T). Asked of macOS
+    itself: a LaunchAgent -- every Lucy queue lane -- gets no TMPDIR, and the
+    first version, reading TMPDIR, found nothing on any Lucy (2026-12-11)."""
+    try:
+        out = subprocess.run(["getconf", "DARWIN_USER_TEMP_DIR"],
+                             capture_output=True, text=True,
+                             timeout=10).stdout.strip()
+    except Exception:  # noqa: BLE001 -- not a Mac, or no getconf
+        out = ""
+    return out or os.environ.get("TMPDIR") or ""
+
+
 def clone_roots() -> List[Path]:
     """This user's code-signing temp folders for every Chrome flavour."""
-    tmp = os.environ.get("TMPDIR") or ""
+    tmp = user_temp_dir()
     if not tmp:
         return []
     x = Path(tmp).resolve().parent / "X"

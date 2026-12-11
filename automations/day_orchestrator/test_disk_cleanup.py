@@ -65,6 +65,18 @@ class Sweep(unittest.TestCase):
             C._ps = real
 
 
+class TempDir(unittest.TestCase):
+    @unittest.skipUnless(__import__("sys").platform == "darwin", "macOS only")
+    def test_found_without_tmpdir_like_a_launchagent(self):
+        import os
+        saved = os.environ.pop("TMPDIR", None)
+        try:
+            self.assertIn("/var/folders/", C.user_temp_dir())
+        finally:
+            if saved is not None:
+                os.environ["TMPDIR"] = saved
+
+
 class Wiring(unittest.TestCase):
     def test_lucy_disk_cleanup_runs_in_the_read_lane(self):
         from automations.day_orchestrator import mini_control as M
