@@ -530,8 +530,13 @@ def _slot_title(text: str) -> str:
     m = _SLOT_AD.search(text)
     t = text[m.end():] if m else ""
     t = re.split(r":[a-z_]+:", t, maxsplit=1)[0]
+    # Kash 12/7-12/11 (Lucia): she types it the way she was shown, in angle
+    # brackets -- "Job ad: <AT&T Sales Representative position>" (Slack sends
+    # &lt; &gt;). Read raw, each became its own "<...>" thread, "<Unknown>" too.
+    t = t.replace("&lt;", "<").replace("&gt;", ">").replace("<", " ").replace(">", " ")
     t = t.strip(" \t:.-–—,_")
-    return "" if re.fullmatch(r"(no\s*ad|none|n/?a)?", t, re.I) else t
+    t = re.sub(r"\s+position$", "", t, flags=re.I).strip(" \t:.-–—,_")
+    return "" if re.fullmatch(r"(no\s*ad|none|n/?a|unknown|\?+)?", t, re.I) else t
 
 
 def has_slot_ad(text: str) -> bool:
@@ -542,8 +547,17 @@ def slot_slack_rows(text: str, day: dt.date, ts: str = "") -> List[Dict[str, str
     """One row per "Name:emoji: notes" line of a time-slot reply, the ad from
     its "Job ad:" line (blank if the reply has none)."""
     out, open_rows, pending = [], [], ""
-    for raw in (text or "").replace("&amp;", "&").splitlines():
-        ln = raw.replace("*", "").strip(" •·_\t")
+    lines = [raw.replace("*", "").strip(" •·_\t")
+             for raw in (text or "").replace("&amp;", "&").splitlines()]
+    # Kash 12/7 (Lucia): "Name / Job ad / Name / Job ad" -- once a reply puts
+    # its first "Job ad:" under a person, every one there closes the people
+    # above it; it never also carries on to the next person (Margaret took
+    # Gage's ad, Alice took Adrian's...).
+    first_name = next((i for i, ln in enumerate(lines) if _SLOT_NAME.match(ln)), None)
+    first_ad = next((i for i, ln in enumerate(lines)
+                     if not _SLOT_NAME.match(ln) and _SLOT_AD.search(ln)), None)
+    trailers = first_name is not None and first_ad is not None and first_name < first_ad
+    for ln in lines:
         m = _SLOT_NAME.match(ln)
         if not m:
             if _SLOT_AD.search(ln):
@@ -552,7 +566,8 @@ def slot_slack_rows(text: str, day: dt.date, ts: str = "") -> List[Dict[str, str
                     for r in open_rows:
                         r[config.COL_TITLE] = title
                     open_rows = []
-                pending = title                # header: the people below
+                if not trailers:
+                    pending = title            # header: the people below
             continue
         low = ln.lower()
         row = {config.COL_DATE: day.strftime("%m/%d/%Y"), config.COL_NAME: m.group(1).strip(),

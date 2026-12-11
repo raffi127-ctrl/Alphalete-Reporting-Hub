@@ -201,6 +201,17 @@ class SlotRepliesTest(unittest.TestCase):
         self.assertEqual(self.rows("8am\nNo Show"), [])
         self.assertEqual([t for _, t, _, _ in self.rows("8am\nErik:white_check_mark: ok")], [""])
 
+    def test_angle_brackets_position_and_unknown(self):
+        # Kash 12/7-12/11: "Job ad: <...>" opened a "<...>" thread per ad.
+        got = self.rows("1pm\nAdrian:white_check_mark: cricket 3 years\n"
+                        "Job ad:&lt;AT&amp;T Sales Representative&gt;\n"
+                        "Gage:white_check_mark: warehouse\n"
+                        "Job ad: &lt;AT&amp;T Entry Level Associate position&gt;\n"
+                        "Nathan:x: no\nJob ad: &lt;Unknown&gt;")
+        self.assertEqual([(n, t) for n, t, _, _ in got],
+                         [("Adrian", "AT&T Sales Representative"),
+                          ("Gage", "AT&T Entry Level Associate"), ("Nathan", "")])
+
     def test_day_counts_only_with_a_job_ad_line(self):
         from automations.ad_photo_threads import collect
         self.assertFalse(collect.has_slot_ad("9am\nKaylee:white_check_mark: job in retail"))

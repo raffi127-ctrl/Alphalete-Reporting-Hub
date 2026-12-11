@@ -297,6 +297,53 @@ NO_AD_ANSWERS = {
     # booked by Clever Cal APT) has Job Board "Handshake / Entry Level
     # Business Management".
     "2026-12-07|nyle banks": "Handshake / Entry Level Business Management",
+    # Kash, Eve 12/11: Lucia's 12/7 slot replies have first names only and no
+    # "Job ad:" line until 12:30, so the AppStream lookup (needs first + last)
+    # found nobody. AppStream 22177, Total First Interviews 12/7: each first
+    # name is one person that day (the two Victorias are both on the Newark
+    # ad). The 9am Adrian is Adrian Gutierrez: the 1pm one (Job ad: Sales
+    # Representative) is Adrian Nunez, already placed. "Camden(Acie)" is Acie
+    # Moyer.
+    "2026-12-07|victoria": "AT&T Entry Level Associate ? Newark TX",   # Victoria Ortiz
+    "2026-12-07|erik": "Entry Level Customer Associate - AT&T Sales ? Crowley TX",   # Erik De Hoyos
+    "2026-12-07|lindsey": "AT&T Entry Level Associate ? Newark TX",   # Lindsey Hurd
+    "2026-12-07|kaylee": "Entry Level Customer Associate - AT&T Sales ? Crowley TX",   # Kaylee Coffin
+    "2026-12-07|adrian": "Client Service & Sales Associate (Spanish Needed) ? Fort Worth TX",   # Adrian Gutierrez
+    "2026-12-07|alympia": "AT&T Sales Associate ? Fort Worth TX",   # Alympia Brooks
+    "2026-12-07|kamryn": "AT&T Entry Level Associate ? Newark TX",   # Kamryn Haggard
+    "2026-12-07|ashley": "AT&T Sales Associate ? Fort Worth TX",   # Ashley Mendez
+    "2026-12-07|hero": "AT&T Sales Representative ? Benbrook TX",   # Hero Taliercio
+    "2026-12-07|kizmet": "AT&T Enrollment Associate ? Fort Worth TX",   # Kizmet Williams
+    "2026-12-07|kaeden": "AT&T Sales Representative ? Benbrook TX",   # Kaeden Estes
+    "2026-12-07|xavier": "AT&T Sales Representative ? Benbrook TX",   # Xavier Alexander
+    "2026-12-07|derick": "Client Service & Sales Associate (Spanish Needed) ? Fort Worth TX",   # Derick Montes
+    "2026-12-07|marissa": "Entry Level Customer Associate - AT&T Sales ? Crowley TX",   # Marissa Petronella
+    "2026-12-07|leticia": "Wireless Service Associate (Spanish Required) ? Fort Worth TX",   # Leticia Arguello
+    "2026-12-07|coleton": "AT&T Sales Associate ? Fort Worth TX",   # Coleton Hudson
+    "2026-12-07|craig": "AT&T Enrollment Associate ? Fort Worth TX",   # Craig Brower
+    "2026-12-07|jalen": "AT&T Sales Associate ? Fort Worth TX",   # Jalen Johnson
+    "2026-12-07|camden": "AT&T Entry Level Associate ? Newark TX",   # Acie Moyer
+    "2026-12-07|eluid": "Wireless Service Associate (Spanish Required) ? Fort Worth TX",   # Eluid Arguelles
+    "2026-12-07|zach": "AT&T Sales Representative ? Benbrook TX",   # Zachary Gibson
+    # Salik, Eve 12/11: AppStream 21328 spells her "Nevaeh Grace Smith"
+    # (Total First Interviews 12/8).
+    "2026-12-08|neveah grace": "AT&T Sales Representative",
+    # Kash, Eve 12/11: same for 12/9 (AppStream 22177, Total First Interviews
+    # 12/9). Not "Marcus": two that day (Jordan, Enrollment FW; Johnson, Newark).
+    "2026-12-09|ann": "AT&T Sales Representative ? Benbrook TX",   # Ann Duran
+    "2026-12-09|david": "AT&T Entry Level Associate ? Newark TX",   # David Garcia
+    "2026-12-09|larella": "AT&T Sales Associate ? Fort Worth TX",   # Larella Erb
+    "2026-12-09|angelese": "AT&T Sales Representative ? Benbrook TX",   # Angelese Tucker
+    "2026-12-09|shiloh": "AT&T Entry Level Associate ? Newark TX",   # Shiloh Meyer
+    "2026-12-09|shannon": "Entry Level Customer Associate - AT&T Sales ? Crowley TX",   # Shannon Evins
+    "2026-12-09|eugenia": "AT&T Enrollment Associate ? Denton TX",   # Eugenia Ocasio
+    "2026-12-09|jessica": "Wireless Service Associate (Spanish Required) ? Fort Worth TX",   # Jessica Salazar
+    "2026-12-09|dwight": "AT&T Entry Level Associate ? Newark TX",   # Dwight Ward
+    "2026-12-09|alexander": "AT&T Entry Level Associate ? Newark TX",   # Alexander Broom
+    "2026-12-09|james": "Entry Level Customer Associate - AT&T Sales ? Crowley TX",   # James Princeton
+    "2026-12-09|muraguri": "AT&T Sales Associate ? Fort Worth TX",   # Muraguri Kariuki
+    "2026-12-09|lauren": "AT&T Entry Level Associate ? Newark TX",   # Lauren Morgan
+    "2026-12-09|philip": "AT&T Entry Level Associate ? Newark TX",   # Philip Diamond
 }
 # Eve 11/5: a person said this row is someone already on an ad thread under
 # another name: it only comes off the no-ad list, never posted twice.
@@ -845,6 +892,22 @@ _LIVE = {
 # Manager" runs in Doral AND Princeton (Valeria 9/24): the city-less copy can't
 # be told apart, so Eve 9/24 folded all three into ONE thread.
 _ALIASES = {
+    # Kash, Eve 12/11: Lucia's "Job ad:" lines carry no city. Each of these
+    # runs in ONE city (AppStream 22177, Total First Interviews 12/7-12/8), so
+    # the city-less copy is that ad's thread. Not "AT&T Enrollment Associate":
+    # it runs in Fort Worth AND Denton.
+    "kash": {
+        "AT&T Sales Representative": "AT&T Sales Representative ? Benbrook TX",
+        "AT&T Entry Level Associate": "AT&T Entry Level Associate ? Newark TX",
+        "AT&T Sales Associate": "AT&T Sales Associate ? Fort Worth TX",
+        "Entry Level Customer Associate - AT&T Sales":
+            "Entry Level Customer Associate - AT&T Sales ? Crowley TX",
+        "Entry Level Customer Associate": "Entry Level Customer Associate - AT&T Sales ? Crowley TX",
+        "Client Service & Sales Associate (Spanish Needed)":
+            "Client Service & Sales Associate (Spanish Needed) ? Fort Worth TX",
+        "Wireless Service Associate (Spanish Required)":
+            "Wireless Service Associate (Spanish Required) ? Fort Worth TX",
+    },
     # Eve 12/8: Elexa's typo "Customer Accoutn rep, Houston tx" (Jacob Baba,
     # 12/7) opened a 1-person thread; it's the "Customer Account
     # Representative" ad (Houston), so it goes in that thread.
@@ -1199,7 +1262,12 @@ SCHEDULED_REDOS = {
     # again from 11/30 (a new date is a new tag, so it runs once more).
     "george": "2026-11-30",      # his 1st rounds moved to C0CBZ93BHE0 10/27
     "rafael_f3": "2026-10-26",   # Aldana's 3rd funnel room C0CBEDBFXM2 from 10/26
-    "kash": "2026-12-07",        # 12/8 Violeta's "*Name:*" + bare-ad thread read 0 people
+    # kash:2026-12-07 ran 12/8 (Violeta's "*Name:*" + bare-ad thread read 0
+    # people). Again 12/11 night (Eve): Lucia's "Job ad: <...>" lines opened
+    # "<...>" threads and shifted ads by one person -- fixed; her 9 "<...>"
+    # threads are dropped (--drop-thread). From 12/6 = a new tag (nothing
+    # posted 12/6, so it's the same week of 12/7 on).
+    "kash": "2026-12-06",
     # jacob:2026-12-01 ran 12/9 but his screenshots come as their own reply
     # since 12/4 (collect.pair_lone_photos): again from 11/30, 6 PM CT 12/10 (Eve).
     "jacob": ("2026-11-30", "2026-12-10 18:00"),

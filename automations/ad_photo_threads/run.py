@@ -559,10 +559,11 @@ def main(argv=None) -> int:
                            "and that aren't the ads' current threads. With "
                            "--dry-run-notes: say only.")
     mode.add_argument("--drop-thread", metavar="THREAD_TS",
-                      help="Delete ONE thread Lucy opened by mistake (a typo "
+                      help="Delete a thread Lucy opened by mistake (a typo "
                            "ad, folded into the real one with an alias) in the "
                            "live channel (or --channel) and forget it. Kept if "
-                           "a person wrote in it. With --dry-run-notes: say only.")
+                           "a person wrote in it. Several: comma-separated. "
+                           "With --dry-run-notes: say only.")
     mode.add_argument("--compare-crop", metavar="USER_ID",
                       help="Trial: DM USER_ID the day's cached crops next to "
                            "the cheaper model's (crop.CHEAP_MODEL). --max-ads = "
@@ -960,9 +961,11 @@ def main(argv=None) -> int:
         return 0
     if a.drop_thread:
         from automations.ad_photo_threads import post
-        print("Dropped thread:", post.drop_thread(
-            a.channel or config.LIVE_CHANNEL_ID, a.drop_thread,
-            dry_run=a.dry_run_notes))
+        # Kash 12/11: several at once, comma-separated (one queue run).
+        for ts in [t.strip() for t in a.drop_thread.split(",") if t.strip()]:
+            print(f"Dropped thread {ts}:", post.drop_thread(
+                a.channel or config.LIVE_CHANNEL_ID, ts,
+                dry_run=a.dry_run_notes))
         return 0
     if a.unmerge:
         from automations.ad_photo_threads import config, post
