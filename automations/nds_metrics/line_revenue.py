@@ -37,11 +37,11 @@ WHAT THIS BOARD DOES: the same, from what SaraPlus shows today.
     an Active line; Internet Air $93 (+$30 when the order has ABP) from the
     SOH Internet columns, on its install date.
   * rep tier bonus (Sean Balderrama 10/19): the rep's ELIGIBLE ORDERS in
-    the Sun-Sat SALE week (an order with a port line; double-tier days count
+    the Mon-Sun SALE week (an order with a port line; double-tier days count
     twice) set a rate -- 4 orders $30, 5-6 $50, 7-8 $75, 9+ $110 -- paid on
     each of those orders' port lines when the line activates. Added to the
-    line's posted $ in its activation week. DNQ (churn > 7% / activation
-    rate < 60%, both only at 20+) is not modeled.
+    line's posted $ in its activation week. DNQ is not modeled HERE (this is
+    the SaraPlus backup); log_revenue, the order log's count, has it.
   * in-footprint: the Tableau NDS order log's IF/OOF column, joined to the
     feed line by phone number (Carlos 2026-11-06: "on the order log you can
     see if its in foot print") -> port $193 / BYOD $168 instead of $213 /
@@ -53,7 +53,7 @@ WHAT THIS BOARD DOES: the same, from what SaraPlus shows today.
     per order; run._grid_protect pages through it after the export into
     nds_protect_<date>.json, and each plan is priced ($25 / $75 for sales
     through 11/2, $15 / $50 from 11/3) with the order's first activated line.
-  * NOT priced: the rep tier DNQ rule.
+  * NOT priced: the rep tier DNQ rule (rep_dnq.py; log_revenue applies it).
   * weeks: Monday..Sunday like the deposit -- "last week" is the week the
     Wednesday deposit pays.
   * Cancelled $: a line now Disconnected/Cancelled, in the week it died
@@ -397,9 +397,12 @@ def load_protect(today: dt.date, log=print) -> dict:
 # ------------------------------------------------------- rep tier bonus ----
 
 def tier_week(d: dt.date) -> dt.date:
-    """The SUNDAY starting the Sun..Sat sale week that holds d -- Smart
-    Circle's week for the rep tier (both deposits reproduce on it)."""
-    return d - dt.timedelta(days=(d.weekday() + 1) % 7)
+    """The MONDAY starting the Mon..Sun sale week that holds d -- Smart
+    Circle's week for the rep tier. Sun..Sat until 2026-12-10: Tableau's own
+    'Rep Tier DNQ' page heads its columns 11/9 - 11/15, 11/16 - 11/22, and in
+    570 of the 578 rep-weeks (every office) with a Sunday sale the Sunday
+    carries the same tier as the Mon-Sat BEFORE it."""
+    return d - dt.timedelta(days=d.weekday())
 
 
 def tier_rate(n_orders: int, rates: Optional[dict] = None) -> float:
@@ -414,7 +417,7 @@ def tier_rate(n_orders: int, rates: Optional[dict] = None) -> float:
 
 def tier_order_counts(ix, orders, rates: Optional[dict] = None,
                       double_days=None) -> Dict[tuple, int]:
-    """{(rep, tier-week Sunday): eligible orders}, an order = at least one
+    """{(rep, tier-week Monday): eligible orders}, an order = at least one
     port line (upgrade-only / Air-only orders do not count), a double-tier
     day counts twice (`double_days`: double_tier.days(); the sow_rates seed
     list when not given)."""
@@ -752,11 +755,32 @@ def prepare_sara(soh, today: dt.date, log=print, save: bool = True,
     return res
 
 
-def build(soh, today: dt.date, out: Path, log=print, tableau=None,
-          log_pulled: Optional[dt.datetime] = None) -> Path:
-    """The picture. `log_pulled` = when the day's order log was downloaded."""
+def build_counts(res: dict, out: Path, log=print) -> Path:
+    """The same result's lines counted instead of priced: the Activation Report (log_revenue.count_tables)."""
     from automations.box_order_log import png as bpng
-    res = prepare(soh, today, log=log, tableau=tableau)
+    from automations.nds_metrics import log_revenue
+    tables = log_revenue.count_tables(res)
+    saved = list(bpng.COLS)
+    bpng.COLS[:] = [("Rep Name", "rep", "left"), ("Posted", "posted", "center"),
+                    ("Cancelled", "canceled", "center"), ("Still Open", "pending", "center")]
+    try:
+        bpng.render(tables, out, subtitle=log_revenue.COUNT_SUBTITLE % (
+            "Tableau's order log" if res.get("source") == "log" else "SaraPlus: the order log could not be read"))
+    finally:
+        bpng.COLS[:] = saved
+    for w in ("last", "this"):
+        t = tables[w]
+        log("[nds] activation report %s: %d posted, %d cancelled, %d still open" % (
+            t["label"], t["totals"]["posted"], t["totals"]["canceled"], t["totals"]["pending"]))
+    return out
+
+
+def build(soh, today: dt.date, out: Path, log=print, tableau=None,
+          log_pulled: Optional[dt.datetime] = None, res: Optional[dict] = None) -> Path:
+    """The picture. `log_pulled` = when the day's order log was downloaded, `res` = prepare()'s result when the
+    caller already has it."""
+    from automations.box_order_log import png as bpng
+    res = res or prepare(soh, today, log=log, tableau=tableau)
     if res.get("source") == "log":
         from automations.nds_metrics import log_revenue
         sub = log_revenue.SUBTITLE % (log_pulled.strftime("%-m/%-d %-I:%M%p").lower() if log_pulled else "today")

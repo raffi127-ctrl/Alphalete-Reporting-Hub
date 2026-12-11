@@ -48,10 +48,15 @@ plan's add-on, the deposit's own row (line_revenue.addon_of: Premium $15,
 Extra $10, Value / others $0 -- Carlos 11/20: "I don't think you're accounting
 for the extra value or the premium plan because that changes the revenue");
 PLUS the tier bonus on a port line (Carlos 11/20: "are you accounting for
-the tier in the revenue as well?" -- line_tier_rates: the line's own posted
+the tier in the revenue as well?" -- line_tier_rates: the line's own
 'Rep Tier Bonus Status', else the rate of its LOGIN's order count that
-Sun-Sat week; $30 / $50 / $75 / $110). $0 on a Cancelled line. Not in it:
+Mon-Sun week; $30 / $50 / $75 / $110). $0 on a Cancelled line. Not in it:
 the Air bundle, Protect.
+DNQ (Carlos 12/10: "If rep is dnq then yes, we should remove it"): no bonus
+on anything the rep sold in a DNQ week, and the Tier column says DNQ. Smart
+Circle's stamp on the line, or for the week it has not stamped yet its own
+rule on the rep's numbers going in (rep_dnq.py: what makes a rep DNQ, and
+where Tableau shows it).
 Each payout column is that share of the line's Est. Revenue.
 The Total row sums the five money columns for the ACTIVATED week above it
 (what that Friday pays); the Pending / Disconnect / Cancel band carries no
@@ -68,7 +73,8 @@ and Georgeatte activated Sun 11/1 and were paid on CS 11.1, not 11.8). On the
 the Mon..Sun week of its activation. A line already paid goes under its
 cl.DD Date (a late Sunday post can roll a week: Sundararaghandran's 11/8
 lines paid on CS 11.15); an unpaid one under the Mon..Sun week of its
-activation day. Tier weeks stay Smart Circle's Sun..Sat (a different rule).
+activation day. Tier weeks are the SALE week, Mon..Sun too (Sun..Sat here
+until 12/10; line_revenue.tier_week has the proof).
 
 TABLEAU'S POSTED DATE ONLY (Carlos 11/20 night, after the cross-check: "if
 its less complex we could just use the posted date on tableau"): a line is in
@@ -98,8 +104,9 @@ the stats on the rep"):
     weeks back + 6 ahead, the workbook's);
   * PAYOUT LEVELS -- his four lines, fixed text (PAYOUT_LEVELS);
   * TIER BONUS -- sow_rates rep_tier bands (orders with a port line in the
-    Sun-Sat week -> $ per activated port line) with the rep's own count for
-    the tier week, the revenue board's count (run.revenue_tier_columns);
+    Mon-Sun week -> $ per activated port line) with the rep's own count for
+    the tier week, the revenue board's count (run.revenue_tier_columns); a
+    rep who is DNQ that week has no band marked, and a line that says why;
   * SALES BY WEEK ENDING -- the last 5 Mon-Sun weeks (the current one
     starred; 4 until Carlos's "show the last 5 weeks", 11/20 evening): apps
     sold (port phones + BYODs + Internet Air, the revenue board's "apps", by
@@ -111,15 +118,14 @@ the stats on the rep"):
     the non-app lines included, a pending line counted at full value).
     Right after the week ending: Orders and Tier ("something that shows the
     order count and then the tier that they hit that week") -- the revenue
-    board's tier count for the Sun-Sat bonus week tied to that Mon-Sun week
-    (tier_weeks), so a row mixes the two weeks exactly as the board does;
-    the Tier is that count's band, or the band Smart Circle has already
-    POSTED on the rep's port lines of that week when that is higher
-    (posted_tier_rates, the export's "Rep Tier Bonus Status").
+    board's tier count for that same Mon-Sun week (tier_weeks); the Tier is
+    that count's band, or the band Smart Circle has stamped on the rep's
+    port lines of that week when that is higher (stamped_tier_rates, the
+    export's "Rep Tier Bonus Status"), or DNQ.
 No fine print under the boxes (Carlos 11/20 evening: "get rid of the fine
 print at the bottom of the tables. It's not needed") -- what each column
-means lives here: Sales = apps by the Mon-Sun week sold; Orders / Tier = the
-Sun-Sat bonus week tied to it, a double-tier day twice; Est. Revenue = all
+means lives here: Sales = apps by the Mon-Sun week sold; Orders / Tier = that
+week's orders with a port line, a double-tier day twice; Est. Revenue = all
 that week's lines that are not cancelled; yellow = the current week.
 A blank spacer row sits between one block's grey Total row and the next blue
 band, and before the orange band ("add a space in between each table"): one
@@ -399,8 +405,7 @@ def double_days(log=print) -> set:
 
 def tier_weeks(cols, lines: Sequence, wes: Sequence[dt.date], log=print, dbl=None) -> Dict[dt.date, dict]:
     """{week ending: {rep: (orders, port lines)}} -- for each Mon-Sun week
-    ending, the Sun-Sat tier week the revenue board ties to it (the Sunday
-    before that Monday .. Saturday), counted by the board's own counter
+    ending, that week's orders counted by the revenue board's own counter
     (run.revenue_tier_columns: orders with a port line, a double-tier day
     twice), so the picture and the board never disagree. One inbox read for
     the double-tier days, whatever the number of weeks (`dbl` = days already
@@ -424,25 +429,26 @@ def line_key(spm, tn) -> tuple:
     return (str(spm or "").strip().upper(), LineIndex.digits(tn))
 
 
-def line_tier_rates(cols, rows: Sequence, log=print, dbl=None) -> Dict[tuple, float]:
+def line_tier_rates(cols, rows: Sequence, log=print, dbl=None, dnq=()) -> Dict[tuple, float]:
     """{line_key(order id, number): $ tier bonus} for every PORT line (a
     financed port or a BYOD port -- line_revenue's rule; tablets, upgrades and
     new numbers earn none) on `rows`, the export as Smart Circle sees it: one
     rep per LOGIN, BEFORE the sold-under moves. The deposit pays a line the
     tier of the login it was rung under, and payroll moves that money with the
-    line, so that is what the line is worth to its real seller. A Posted
-    line's own 'Rep Tier Bonus Status' is the truth; any other line gets the
-    rate of the login's order count in the Sun-Sat week its order is in
-    (tier_weeks: the revenue board's counter, a double-tier day twice).
-    Paid when the line activates, so a pending line carries what it will
-    earn."""
+    line, so that is what the line is worth to its real seller. The line's own
+    'Rep Tier Bonus Status' is the truth, posted or not (DNQ = nothing); a
+    line Smart Circle has not stamped yet gets the rate of the login's order
+    count in the Mon-Sun week its order is in (tier_weeks: the revenue
+    board's counter, a double-tier day twice), or DNQ when (login, that
+    Monday) is in `dnq` (rep_dnq.weeks). Paid when the line activates, so a
+    pending line carries what it will earn."""
     from automations.nds_metrics import revenue_extras as RX
+    from automations.nds_metrics import rep_dnq
     from automations.nds_metrics.run import _c, _parse_date, tier_bands
     idx = RX.column_index(cols)
     i_od = cols.need("order date", "sp.order date (copy)", "sp.order date", "order date")
     i_rep, i_tn = cols.need("rep", "rep"), cols.find("spe.tn")
-    i_spm, i_dtr = cols.find("sp.spm number", "spm number"), cols.find("dtr status")
-    i_t = cols.find("rep tier bonus status")
+    i_spm, i_t = cols.find("sp.spm number", "spm number"), cols.find("rep tier bonus status")
     g = lambda r, i: _c(cols, r, i) if i is not None else ""
     ports = []
     for r in rows:
@@ -452,35 +458,34 @@ def line_tier_rates(cols, rows: Sequence, log=print, dbl=None) -> Dict[tuple, fl
             continue
         if RX.line_kind(rec) not in ("new phone", "byod"):
             continue
-        sun = od - dt.timedelta(days=(od.weekday() + 1) % 7)
-        ports.append((r, sun + dt.timedelta(days=7)))            # keyed like tier_week_of
+        ports.append((r, rep_dnq.sale_week(od) + dt.timedelta(days=6)))   # keyed by week ending
     if not ports:
         return {}
     tiers = tier_weeks(cols, rows, sorted({we for _r, we in ports}), log=log, dbl=dbl)
     bands = tier_bands()
     out: Dict[tuple, float] = {}
     for r, we in ports:
-        rate = None
-        if g(r, i_dtr).strip().lower() == "posted":
+        stamp = g(r, i_t).strip()
+        if rep_dnq.is_dnq(stamp) or (g(r, i_rep), we - dt.timedelta(days=6)) in dnq:
+            rate = rep_dnq.DNQ
+        else:
             try:
-                rate = float(g(r, i_t))
+                rate = float(stamp)
             except ValueError:
-                rate = None
-        if rate is None:
-            n = tiers.get(we, {}).get(g(r, i_rep), (0, 0))[0]
-            rate = max([float(b) for thr, b in bands if n >= thr] or [0.0])
+                n = tiers.get(we, {}).get(g(r, i_rep), (0, 0))[0]
+                rate = max([float(b) for thr, b in bands if n >= thr] or [0.0])
         out[line_key(g(r, i_spm), g(r, i_tn))] = rate
     return out
 
 
 def tier_week_of(we: dt.date):
-    """(sunday, saturday) of the tier week tied to the Mon-Sun week ending `we`."""
-    return we - dt.timedelta(days=7), we - dt.timedelta(days=1)
+    """(monday, sunday) of the tier week ending `we`: the sale week itself."""
+    return we - dt.timedelta(days=6), we
 
 
 def tier_label(n_orders: int, bands=None, paid_rate: float = 0.0) -> str:
     """'Tier 2' for an order count, '-' below the first band. `paid_rate` =
-    the $ per line Smart Circle has posted for that week (posted_tier_rates):
+    the $ per line Smart Circle has stamped for that week (stamped_tier_rates):
     the higher of the two wins, so a tier they are paying is never hidden by
     an order our count missed."""
     from automations.nds_metrics.run import tier_bands
@@ -489,25 +494,22 @@ def tier_label(n_orders: int, bands=None, paid_rate: float = 0.0) -> str:
     return ("Tier %d" % reached[-1]) if reached else "-"
 
 
-def posted_tier_rates(cols, lines: Sequence, wes: Sequence[dt.date]) -> Dict[dt.date, dict]:
+def stamped_tier_rates(cols, lines: Sequence, wes: Sequence[dt.date]) -> Dict[dt.date, dict]:
     """{week ending: {rep: $ per line}} -- the highest "Rep Tier Bonus Status"
-    Smart Circle has POSTED on a port line the rep sold in that week's tier
-    week (the export's own column: 30 / 50 / 75 / 110, 0 = none). A rep-week
-    with no posted port line is absent; {} per week when the export has no
-    such column. Checked 2026-11-20 on the 11/15 export: of 34 rep-weeks with
-    a posted port line our order count gave the same tier on 33 (the other
-    was paid Tier 1 on a count of 3)."""
+    Smart Circle has stamped on a port line the rep sold in that week (the
+    export's own column: 30 / 50 / 75 / 110, 0 = none). A rep-week with none
+    is absent; {} per week when the export has no such column. Checked
+    2026-12-10: on 724 of 738 stamped port lines, posted or not, the $ is our
+    own Mon-Sun order count's."""
     from automations.nds_metrics.run import _c, _parse_date
     out: Dict[dt.date, dict] = {we: {} for we in wes}
     i_t = cols.find("rep tier bonus status")
     if i_t is None:
         return out
     i_od, i_rep = cols.need("order date", "sp.order date"), cols.need("rep", "rep")
-    i_tn, i_dtr = cols.find("spe.tn type", "tn type"), cols.find("dtr status")
+    i_tn = cols.find("spe.tn type", "tn type")
     spans = [(we,) + tier_week_of(we) for we in wes]
     for r in lines:
-        if i_dtr is None or _c(cols, r, i_dtr).strip().lower() != "posted":
-            continue
         if i_tn is None or _c(cols, r, i_tn).strip().lower() != "port":
             continue
         od, rep = _parse_date(_c(cols, r, i_od)), _c(cols, r, i_rep)
@@ -517,8 +519,8 @@ def posted_tier_rates(cols, lines: Sequence, wes: Sequence[dt.date]) -> Dict[dt.
             continue
         if od is None or not rep or rate <= 0:
             continue
-        for we, sun, sat in spans:
-            if sun <= od <= sat:
+        for we, monday, sunday in spans:
+            if monday <= od <= sunday:
                 out[we][rep] = max(out[we].get(rep, 0.0), rate)
     return out
 
@@ -852,7 +854,10 @@ def fmt_phone(tn: str) -> str:
 
 
 def tier_name_for(rate: float, bands=None) -> str:
-    """'Tier 2' for a $50 line bonus; '' for none; '$X' for a rate no band has."""
+    """'Tier 2' for a $50 line bonus; '' for none; 'DNQ' for a rep who is DNQ; '$X' for a rate no band has."""
+    from automations.nds_metrics.rep_dnq import Dnq
+    if isinstance(rate, Dnq):
+        return "DNQ"
     if not rate:
         return ""
     from automations.nds_metrics.run import tier_bands
@@ -1041,13 +1046,15 @@ def payout_box() -> str:
             '<tr><th>Level</th><th>Payout</th></tr>' + rows + '</table></div>')
 
 
-def tier_box(tier=None) -> str:
-    """The tier-bonus bands; `tier` = ((sunday, saturday), (orders, port
-    lines)) marks the rep's band for that week (None = the bands alone)."""
+def tier_box(tier=None, dnq: Optional[str] = None) -> str:
+    """The tier-bonus bands; `tier` = ((monday, sunday), (orders, port
+    lines)) marks the rep's band for that week (None = the bands alone).
+    `dnq` = the rep is DNQ for that week, and why: no band, the reason under
+    them instead ("" = DNQ with no reason to show)."""
     from automations.nds_metrics.run import tier_band_labels, tier_bands
     bands = tier_bands()
     labels = [lab.replace(" ORDERS", "") for lab in tier_band_labels(bands)]
-    n = tier[1][0] if tier else None
+    n = tier[1][0] if tier and dnq is None else None
     reached = [thr for thr, _r in bands if n is not None and n >= thr]
     cur = max(reached) if reached else None
     rows = ""
@@ -1055,6 +1062,10 @@ def tier_box(tier=None) -> str:
         cls = ' class="now"' if thr == cur else ""
         rows += (f'<tr><td{cls}>Tier {k}</td><td{cls}>{lab}</td>'
                  f'<td{cls}>${rate:,.0f}</td></tr>')
+    if dnq is not None and tier:
+        (mon, sun) = tier[0]
+        rows += (f'<tr><td class="now" colspan="3">DNQ for sales {mon.month}/{mon.day}-{sun.month}/{sun.day}: no tier bonus'
+                 + "".join(f"<br>{_html.escape(x.strip())}" for x in dnq.split(";") if x.strip()) + "</td></tr>")
     return ('<div><table class="cal"><tr><td class="t" colspan="3">Tier Bonus</td></tr>'
             '<tr><th>Tier</th><th>Orders in the week</th><th>Bonus per port line</th></tr>'
             + rows + '</table></div>')
@@ -1088,12 +1099,12 @@ def sales_box(weekly, today: dt.date, orders=None) -> str:
             + rows + '</table></div>')
 
 
-def html_for(rep: str, lines: List[dict], today: dt.date, weekly=None, tier=None, orders=None) -> str:
+def html_for(rep: str, lines: List[dict], today: dt.date, weekly=None, tier=None, orders=None, dnq=None) -> str:
     """One table so every week's columns line up: a blue band + header per
     pay week with its Total row, the orange Pending / Disconnect / Cancel
     band; then a row of boxes -- the Activation/Pay Week calendar, the
-    payout levels, the tier bonus (`tier` = ((sunday, saturday), (orders, port
-    lines)) for the board's tier week) and the rep's sales by week ending
+    payout levels, the tier bonus (`tier` = ((monday, sunday), (orders, port
+    lines)) for the board's week, `dnq` = why the rep gets none in it) and the rep's sales by week ending
     (`weekly` = weekly_sales' week endings + this rep's counters, None = that
     box is left out; `orders` = {week ending: (tier order count, tier label)}
     for its Orders and Tier columns)."""
@@ -1141,16 +1152,16 @@ def html_for(rep: str, lines: List[dict], today: dt.date, weekly=None, tier=None
         cal += "<tr>" + "".join(f'<td class="{cls}">{d.month}/{d.day}/{d.year % 100:02d}</td>'
                                 for d in week) + "</tr>"
     cal += '</table></div>'
-    body += ('<div class="row">' + cal + payout_box() + tier_box(tier)
+    body += ('<div class="row">' + cal + payout_box() + tier_box(tier, dnq)
              + (sales_box(weekly, today, orders=orders) if weekly else "") + '</div>')
     return (f"<html><head><meta charset='utf-8'>{_CSS}</head><body>"
             f'<div class="board">{body}</div></body></html>')
 
 
 def render_rep_png(rep: str, lines: List[dict], today: dt.date, out: Path,
-                   weekly=None, tier=None, orders=None) -> Path:
+                   weekly=None, tier=None, orders=None, dnq=None) -> Path:
     from automations.b2b_metrics.rep_boards import _capture_board
-    return _capture_board(html_for(rep, lines, today, weekly=weekly, tier=tier, orders=orders), out, width=2300)
+    return _capture_board(html_for(rep, lines, today, weekly=weekly, tier=tier, orders=orders, dnq=dnq), out, width=2300)
 
 
 def compare_sara_tableau(cols, crew: Sequence, sara: dict, log=print) -> dict:
@@ -1184,7 +1195,8 @@ def compare_sara_tableau(cols, crew: Sequence, sara: dict, log=print) -> dict:
 def picture_lines(cols, crew: Sequence, today: dt.date, log=print) -> dict:
     """Everything the pictures are drawn from, before any drawing: the
     sold-under moves, the tab's plans, SaraPlus's activation days, each port
-    line's tier -> {per_rep, crew, owner, logins, tab, sara, dbl, tier_by_line}.
+    line's tier, the DNQ weeks -> {per_rep, crew, owner, logins, tab, sara, dbl,
+    dnq, tier_by_line}.
     build() draws it; cross_check() compares it with the morning report and
     the deposit."""
     owner = getattr(cols, "owner_lines", None) or crew
@@ -1199,8 +1211,14 @@ def picture_lines(cols, crew: Sequence, today: dt.date, log=print) -> dict:
     tab = TabPlans.read(log=log)           # the plan / device of a line the export has none for yet
     sara = {}                              # 11/20 night: Tableau's posted date only (no SaraPlus placing)
     dbl = double_days(log=log)
+    try:                                   # {(login, Monday): why} -- no tier bonus on that week's sales
+        from automations.nds_metrics import rep_dnq
+        dnq = rep_dnq.weeks(cols, logins, log=log)
+    except Exception as e:  # noqa: BLE001 -- Smart Circle's own DNQ stamps still count
+        dnq = {}
+        log(f"[nds] rep order log: NOTE DNQ rule not applied ({type(e).__name__}: {str(e)[:100]})")
     try:                                   # each port line's tier bonus, at its LOGIN's tier
-        tier_by_line = line_tier_rates(cols, logins, log=log, dbl=dbl)
+        tier_by_line = line_tier_rates(cols, logins, log=log, dbl=dbl, dnq=dnq)
     except Exception as e:  # noqa: BLE001
         tier_by_line = {}
         log(f"[nds] rep order log: NOTE tier bonus left out of Est. Revenue ({type(e).__name__}: {str(e)[:100]})")
@@ -1209,7 +1227,7 @@ def picture_lines(cols, crew: Sequence, today: dt.date, log=print) -> dict:
         log(f"[nds] rep order log: the export had no Package / Device on some line(s): "
             f"{tab.filled} cell(s) filled from the NDS Order Log tab, {tab.missed} still blank")
     return {"per_rep": per_rep, "crew": crew, "owner": owner, "logins": logins, "tab": tab, "sara": sara,
-            "dbl": dbl, "tier_by_line": tier_by_line}
+            "dbl": dbl, "dnq": dnq, "tier_by_line": tier_by_line}
 
 
 def active_board_reps(log=print) -> Optional[List[str]]:
@@ -1502,7 +1520,7 @@ def build(cols, crew: Sequence, today: dt.date, out_dir: Path, reps: Optional[Se
     from automations.uploaded.order_log import _md
     P = picture_lines(cols, crew, today, log=log)
     per_rep, crew, owner, logins = P["per_rep"], P["crew"], P["owner"], P["logins"]
-    tab, sara, dbl, tier_by_line = P["tab"], P["sara"], P["dbl"], P["tier_by_line"]
+    tab, sara, dbl, tier_by_line, dnq = P["tab"], P["sara"], P["dbl"], P["tier_by_line"], P["dnq"]
     wes, sales = weekly_sales(cols, crew, today, tab=tab, tier_by_line=tier_by_line, sara=sara)
     from automations.nds_metrics import revenue_extras as RX
     from automations.nds_metrics.activation_by_week import week_ending
@@ -1514,16 +1532,16 @@ def build(cols, crew: Sequence, today: dt.date, out_dir: Path, reps: Optional[Se
     board_we = week_ending(RX.board_day(today))        # Monday's board is still last week's
     if board_we not in wes:
         board_we = wes[-1]
-    # What Smart Circle has posted, where it is ahead of our count. Read off the
-    # rows BEFORE the sold-under moves: a posted tier $ is the LOGIN's tier, so a
+    # What Smart Circle has stamped, where it is ahead of our count. Read off the
+    # rows BEFORE the sold-under moves: a stamped tier $ is the LOGIN's tier, so a
     # line moved to its real seller must not hand them the login's tier (11/20:
     # Jacob's 2-order week read "Tier 2" off a line rung under Aaron's login,
     # which Aaron's own 5 orders had put at $50).
     try:
-        paid = posted_tier_rates(cols, logins, wes)
+        paid = stamped_tier_rates(cols, logins, wes)
     except Exception as e:  # noqa: BLE001
         paid = {}
-        log(f"[nds] rep order log: NOTE posted tier status unread ({type(e).__name__}: {str(e)[:100]})")
+        log(f"[nds] rep order log: NOTE stamped tier status unread ({type(e).__name__}: {str(e)[:100]})")
     if reps:
         want = [w.lower() for w in reps]
         per_rep = {r: v for r, v in per_rep.items() if any(w in r.lower() for w in want)}
@@ -1545,9 +1563,11 @@ def build(cols, crew: Sequence, today: dt.date, out_dir: Path, reps: Optional[Se
             orders = {}
             for we in wes:
                 n_ord = tiers[we].get(rep, (0, 0))[0]
-                orders[we] = (n_ord, tier_label(n_ord, paid_rate=paid.get(we, {}).get(rep, 0.0)))
+                orders[we] = (n_ord, "DNQ" if (rep, tier_week_of(we)[0]) in dnq
+                              else tier_label(n_ord, paid_rate=paid.get(we, {}).get(rep, 0.0)))
         tier = ((tier_week_of(board_we), tiers[board_we].get(rep, (0, 0))) if tiers is not None else None)
-        render_rep_png(rep, lines, today, png, weekly=(wes, sales.get(rep, {})), tier=tier, orders=orders)
+        render_rep_png(rep, lines, today, png, weekly=(wes, sales.get(rep, {})), tier=tier, orders=orders,
+                       dnq=dnq.get((rep, tier_week_of(board_we)[0])))
         out[rep] = png
         weeks, _pdc = group_weeks(lines)
         wk = "; ".join("wk %s-%s $%s" % (_md(k[0]), _md(k[1]), format(totals(v)["Est. Revenue"], ",.0f"))

@@ -20,9 +20,7 @@ class Sources(unittest.TestCase):
     def test_only_the_activation_reports_and_one_word(self):
         self.assertEqual(set(R.SOURCES), ACTIVATION)
         for sid, _emoji, _title, _fn in R.SECTIONS:
-            if sid == "activation_combined":      # two tables, two sources (2026-12-10)
-                self.assertEqual(R.source_for(sid), "Sara (top), Tableau (bottom)")
-            elif sid in ACTIVATION:
+            if sid in ACTIVATION:
                 self.assertIn(R.source_for(sid), ("Sara", "Tableau"), sid)
             else:
                 self.assertIsNone(R.source_for(sid), sid)

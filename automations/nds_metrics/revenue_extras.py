@@ -4,14 +4,14 @@
 rep's week total ... checkmarks ... shows the rep how many lines they have
 activated this week"):
 
-  * TIER chip next to the week total: the rep's tier this Sun-Sat tier week
+  * TIER chip next to the week total: the rep's tier this Mon-Sun week
     by orders with a port line (T1 4 / T2 5-6 / T3 7-8 / T4 9+, sow_rates
     rep_tier bands; "—" below 4) -- the same count the "N orders" badge and
     the tier columns use.
   * LINES ACTIVATED this week ($ activated): the first right-side column.
-    Wireless lines that went Active this Mon-Sun board week on SaraPlus's
-    wireless report (line_revenue's ledger, the Activation Revenue
-    Overview's "this week"), with the $ that activated in parentheses --
+    Wireless lines that activated this Mon-Sun board week (the Activation
+    Revenue Overview's "this week": AT&T's day off the order log since
+    2026-12-10, line_revenue.prepare), with the $ that activated in parentheses --
     every dollar the Activation Revenue Overview posts for that rep this
     week (lines, add-ons, tier bonus, Air, Protect).
   * the PORT LINES count moved beside the order count after the name
@@ -25,7 +25,7 @@ activated this week"):
   * "sales per rep" after the REPS ON THE BOARD count (renderer
     extra["reps_extra"]): this week's apps over the reps listed.
   * (11/15 pm) the "N orders · M apps" badge after the name (orders = the
-    Sun-Sat tier count, apps = port phones + BYODs + Airs sold this Mon-Sun
+    tier count, apps = port phones + BYODs + Airs sold, both this Mon-Sun
     week) and a WHAT SOLD column on the far right, two lines -- new phones /
     BYOD / Air, then Next Up / Premium / Extra / Value -- the payout
     variables; the OFFICE TOTAL row carries the sums. Each sold line is
@@ -50,7 +50,7 @@ from automations.nds_metrics.run import (OUT_DIR, _c, _parse_date, load_soh,
                                          tier_bands, tier_cells)
 
 ACTIVATED_HEADER = 'LINES ACTIVATED<br><span class="dd">this week ($)</span>'
-NOTE = ("Orders = this Sun–Sat bonus week (double-tier days count twice); apps = port lines + BYODs + "
+NOTE = ("Orders = this Mon–Sun week's with a port line (double-tier days count twice); apps = port lines + BYODs + "
         "Airs sold this Mon–Sun week, what sold on the right (Next Up shows once the line's installment "
         "plan posts). Tier T1 4 · T2 5–6 · T3 7–8 · T4 9+ orders. Lines activated = wireless lines that "
         "went active this week on SaraPlus, ($) = all $ that activated with them. Tier columns: green ✓ = "

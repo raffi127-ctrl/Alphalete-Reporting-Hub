@@ -41,8 +41,8 @@ class Counting(unittest.TestCase):
                 self._row("Ana", "11/9/2026", spm="DSI1"),
                 self._row("Ana", "11/10/2026", spm="DSI2"),          # Tue: double-tier day -> counts twice
                 self._row("Ana", "11/11/2026", tn="new", spm="DSI3"),   # new line only: not an order, not a port line
-                self._row("Ana", "11/8/2026", spm="DSI4"),           # Sunday 11/8 is in the tier week
-                self._row("Ana", "11/7/2026", spm="DSI0"),           # last tier week: out
+                self._row("Ana", "11/15/2026", spm="DSI4"),          # Sunday 11/15 closes the tier week (Mon-Sun, 12/10)
+                self._row("Ana", "11/8/2026", spm="DSI0"),           # Sunday 11/8 closed the week before: out
                 self._row("Ana", "11/12/2026", spm="DSI1", st="Canceled"),   # cancelled port line: order counts, line does not
                 self._row("Ben", "11/12/2026", tn="upgrade", spm="DSI5")]  # upgrade-only: no order
         ix = {h: i for i, h in enumerate(self.HDR)}

@@ -52,6 +52,56 @@ class Price(unittest.TestCase):
         self.assertEqual(posted(both), 113 + (213 + 25) + 193 + 213)
 
 
+class Dnq(unittest.TestCase):
+    """Carlos 12/10: "If rep is dnq then yes, we should remove it" -- the week Smart Circle has not stamped yet."""
+
+    def rows(self, gone):
+        # 20 phones activated in the 30 days before the week of 12/7, `gone` of them disconnected by Saturday 12/5
+        old = [line(act="11/20/26", sold="11/17/2026", spm="O%d" % i, status="Disconnected" if i < gone else "Posted",
+                    sdate="12/4/2026" if i < gone else "") for i in range(20)]
+        new = [line(act="12/9/26", sold="12/7/2026", spm="N%d" % i, tier="") for i in range(4)]     # 4 orders: Tier 1, $30
+        return old + new
+
+    def test_the_rule_holds_the_week_in_progress(self):
+        self.assertEqual(posted(self.rows(1), which="this"), 4 * (213 + 30))        # 1 of 20 = 5%: fine
+        self.assertEqual(posted(self.rows(2), which="this"), 4 * 213)               # 2 of 20 = 10%: DNQ
+        stamped = self.rows(2)
+        for r in stamped[-4:]:
+            r[HDR.index("Rep Tier Bonus Status")] = "30"                            # Smart Circle's stamp wins
+        self.assertEqual(posted(stamped, which="this"), 4 * (213 + 30))
+
+
+class Counts(unittest.TestCase):
+    """The Activation Report over the $ table: the same lines, counted."""
+
+    def tables(self, rows, **kw):
+        return LOG.count_tables(LOG.compute(COLS, rows, THU, rates=RATES, double_days=[], **kw))
+
+    def test_the_deposits_weeks_one_per_line(self):
+        rows = [line(act="11/30/26"), line(act="12/6/26"), line(act="12/7/26"), line(act="11/29/26"),
+                line(act="", status="Shipped"), line(rep="ANAIRT TRIANA", act="", status="Shipped")]
+        t = self.tables(rows)
+        self.assertEqual([t["last"]["label"], t["this"]["label"]], ["WE 12.6: 11.30 - 12.6", "WE 12.13: 12.7 - 12.13"])
+        self.assertEqual(t["last"]["rows"], [{"rep": "Roseanna Jurado", "posted": 2, "pending": 1, "canceled": 0},
+                                             {"rep": "Anairt Triana", "posted": 0, "pending": 1, "canceled": 0}])
+        self.assertEqual(t["this"]["totals"], {"posted": 1, "pending": 2, "canceled": 0})
+
+    def test_gone_lines_sit_in_the_week_they_died(self):
+        rows = [line(act="12/1/26", status="Disconnected", sdate="12/8/2026"),       # paid last week, gone this week
+                line(act="12/1/26", status="Disconnected", sdate="12/3/2026"),       # same week: never paid
+                line(act="", status="Canceled", sdate="12/9/2026")]
+        t = self.tables(rows)
+        self.assertEqual(t["last"]["totals"], {"posted": 1, "pending": 0, "canceled": 1})
+        self.assertEqual(t["this"]["totals"], {"posted": 0, "pending": 0, "canceled": 2})
+
+    def test_only_lines_the_deposit_pays(self):
+        rows = [line(), line(wt="Wearable", tn="new", dev="SM-L325U"), line(wt="Tablet", tn="new", dev="Galaxy Tab S10 FE 5G -128GB"),
+                line(tn="upgrade")]
+        self.assertEqual(self.tables(rows)["last"]["totals"]["posted"], 3)            # not the customer's own watch
+        plan = {"S1": {"sold": "1", "plan": "Protect Advantage", "customer": "JANE D", "status": "Active"}}
+        self.assertEqual(self.tables([line()], protect=plan)["last"]["totals"]["posted"], 1)
+
+
 class Weeks(unittest.TestCase):
     def test_att_day_decides_the_week(self):
         rows = [line(act="11/30/26"), line(act="12/6/26"), line(act="12/7/26"), line(act="11/29/26")]

@@ -210,9 +210,9 @@ class FeedParse(unittest.TestCase):
 
 class RepTier(unittest.TestCase):
     def test_week_and_rate(self):
-        self.assertEqual(LR.tier_week(dt.date(2026, 10, 19)), dt.date(2026, 10, 18))   # Monday -> that Sunday
-        self.assertEqual(LR.tier_week(dt.date(2026, 10, 25)), dt.date(2026, 10, 25))   # a Sunday starts its week
-        self.assertEqual(LR.tier_week(dt.date(2026, 10, 31)), dt.date(2026, 10, 25))
+        self.assertEqual(LR.tier_week(dt.date(2026, 10, 19)), dt.date(2026, 10, 19))   # a Monday starts its week
+        self.assertEqual(LR.tier_week(dt.date(2026, 10, 25)), dt.date(2026, 10, 19))   # a Sunday closes it (12/10)
+        self.assertEqual(LR.tier_week(dt.date(2026, 10, 31)), dt.date(2026, 10, 26))
         self.assertEqual([LR.tier_rate(n, RATES) for n in (3, 4, 5, 6, 7, 8, 9, 12)],
                          [0, 30, 50, 50, 75, 75, 110, 110])
 
@@ -222,9 +222,9 @@ class RepTier(unittest.TestCase):
                   for i, d in enumerate(("10/26/2026", "10/27/2026", "10/28/2026",
                                          "10/28/2026", "10/30/2026", "10/31/2026"))]
         counts = LR.tier_order_counts(IX, orders, RATES)
-        self.assertEqual(counts[("Nick Smedra", dt.date(2026, 10, 25))], 7)
+        self.assertEqual(counts[("Nick Smedra", dt.date(2026, 10, 26))], 7)
         upg = order("Jacob", "U1", order_date="10/21/2026", **{"Port Line Count": "0", "Upgrade Line Count": "4"})
-        self.assertNotIn(("Jacob", dt.date(2026, 10, 18)), LR.tier_order_counts(IX, [upg], RATES))
+        self.assertNotIn(("Jacob", dt.date(2026, 10, 19)), LR.tier_order_counts(IX, [upg], RATES))
 
     def test_tier_rides_the_active_port_line(self):
         orders = [order("Nick Smedra", "DSI%d" % i, order_date="10/2%d/2026" % i,

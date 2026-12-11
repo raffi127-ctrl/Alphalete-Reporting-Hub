@@ -63,13 +63,13 @@ DEAD = ("canceled", "cancelled", "disconnected")
 # only want it on the activation reports. You can make it as simple as
 # 'Source: Sara' or 'Source: Tableau'." So: the four activation reports carry
 # one word, every other section posts bare. Activation Rate by Rep is the
-# 60-day Tableau order log; since 2026-12-10 so is Activation Revenue
-# (log_revenue), so the picture that carries both tables names both.
+# 60-day Tableau order log; since 2026-12-10 so are both halves of the
+# Activation Report + Revenue Overview picture (log_revenue).
 SOURCES: Dict[str, str] = {
-    "activation_overview": "Sara",
+    "activation_overview": "Tableau",
     "activation_revenue": "Tableau",
     # Carlos 2026-11-27: the two above as one picture.
-    "activation_combined": "Sara (top), Tableau (bottom)",
+    "activation_combined": "Tableau",
     "activation_by_rep": "Tableau",
     "activation_by_week": "Sara",
     "activation_by_week_tableau": "Tableau",
@@ -1241,43 +1241,17 @@ def build_churn_rates_png(cols, crew, today, log=print) -> Path:
 
 
 def build_activation_overview(cols, crew, today, log=print) -> Path:
-    """#4 Activation Report Overview — the two weekly tables (Posted /
-    Pending / Cancelled per rep), UNITS not orders (each order fanned out by
-    its Wireless Line Count — Carlos's B2B counting rule), from Raf's
-    SaraPlus relay. No Tableau fallback on purpose: a days-stale 'overview'
-    reads as fresh and lies; a skipped section is honest. Every rep in the
-    office, like the revenue table under it (2026-12-10)."""
-    from automations.att_order_log import payout as ap
-    from automations.box_order_log import png as bpng
-    soh = load_soh_everyone(log=log)
-    if not soh:
-        raise RuntimeError("activation overview needs the SaraPlus relay — "
-                           "run nds_sara_pull on Lucy 1 first")
-    ix, orders, pulled_at = soh
-    lines = []
-    for r in orders:
-        st = _soh_cell(ix, r, "Wireless Status").lower()
-        status = ("active" if st == "active"
-                  else "canceled" if ("cancel" in st or "disconnect" in st)
-                  else (st or "pending"))
-        try:
-            n = max(1, int(float(_soh_cell(ix, r, "Wireless Line Count")
-                                 or 1)))
-        except ValueError:
-            n = 1
-        base = {"Rep": _soh_cell(ix, r, "User Name"),
-                ap.POSTED_DATE_COL: _soh_cell(ix, r, "Wireless Active Date"),
-                "DTR Status (enriched)": status}
-        lines.extend(dict(base) for _ in range(n))
-    # sp_order_log's builder owns the activated->posted/open->pending remap
-    # and the COLS override (KeyError:'posted' on the first fiber render) —
-    # one builder, both campaigns.
-    from automations.sp_order_log.run import build_overview_png
-    out = build_overview_png(lines, today, log=log,
-                             out_path=OUT_DIR / "nds_activation_overview.png")
-    log(f"[nds] activation overview (SARAPLUS, pulled {pulled_at:%H:%M}): "
-        f"{len(lines)} unit(s)")
-    return out
+    """#4 Activation Report Overview -- Posted / Cancelled / Still Open per
+    rep for the last and the running week, every LINE one (Carlos's counting
+    rule). Since 2026-12-10 it is the revenue table's own lines, counted
+    (log_revenue.count_tables): Mon-Sun by the day AT&T activated the line,
+    like the deposit. It was whole SaraPlus orders in Sun-Sat weeks, so a
+    Sunday's activations sat in the wrong week and an order counted in full
+    the day its first line went active (84 for a week the deposit paid 87).
+    SaraPlus is the backup when the order log can't be read."""
+    from automations.nds_metrics import line_revenue
+    return line_revenue.build_counts(activation_lines(cols, crew, today, log=log),
+                                     OUT_DIR / "nds_activation_overview.png", log=log)
 
 
 CHURN_SECTIONS = (("nonbyod", "WIRELESS \u2014 NON-BYOD (financed phones)"),
@@ -1885,14 +1859,13 @@ def tier_cells(n_orders: int, port_lines: int, bands=None) -> list:
 
 def revenue_tier_columns(cols, lines, monday: dt.date, i_od, i_rep, i_port, i_tn, i_spm,
                          log=print, double_days=None):
-    """-> (headers, {rep: cells}, {rep: (orders, port lines)}) for the Sun-Sat rep-tier week that holds
-    the board's week (Sun = the Monday - 1 .. Sat): an order counts when it
+    """-> (headers, {rep: cells}, {rep: (orders, port lines)}) for the rep-tier week, the board's own
+    Mon-Sun (Smart Circle's; Sun-Sat until 2026-12-10 -- line_revenue.tier_week): an order counts when it
     has a port line (sp.SPM Number distinct), a double-tier day counts it
     twice (double_tier.days), port lines = the rep's port lines on those
     orders. `double_days` = the double-tier days already read (a caller
     counting several weeks reads the inbox once); None = read them here."""
-    sun = monday - dt.timedelta(days=1)
-    sat = monday + dt.timedelta(days=5)
+    sunday = monday + dt.timedelta(days=6)
     seed = sow_rates()["rep_tier"].get("double_days") or []
     if double_days is not None:
         dbl = set(double_days)
@@ -1909,7 +1882,7 @@ def revenue_tier_columns(cols, lines, monday: dt.date, i_od, i_rep, i_port, i_tn
     for r in lines:
         od = _parse_date(_c(cols, r, i_od))
         rep = _c(cols, r, i_rep)
-        if not rep or od is None or not (sun <= od <= sat):
+        if not rep or od is None or not (monday <= od <= sunday):
             continue
         ported = bool(_c(cols, r, i_port)) or _c(cols, r, i_tn).lower() == "port"
         if not ported:
@@ -1929,7 +1902,7 @@ def revenue_tier_columns(cols, lines, monday: dt.date, i_od, i_rep, i_port, i_tn
         n = sum(2 if od.isoformat() in dbl else 1 for od in spms.values())
         counts[rep] = (n, plines.get(rep, 0))
         cells[rep] = tier_cells(n, plines.get(rep, 0), bands)
-    log(f"[nds] revenue tiers: week {sun:%m/%d}-{sat:%m/%d}, {len(cells)} rep(s) with a port order, "
+    log(f"[nds] revenue tiers: week {monday:%m/%d}-{sunday:%m/%d}, {len(cells)} rep(s) with a port order, "
         f"{len(dbl)} double-tier day(s) known")
     return headers, cells, counts
 
@@ -2004,13 +1977,25 @@ def build_activation_revenue(cols, crew, today, log=print) -> Path:
     rung under someone else's login on its real seller like payroll moves it;
     SaraPlus is the backup."""
     from automations.nds_metrics import line_revenue
-    soh = load_soh(log=log)
-    lines = getattr(cols, "owner_lines", None) or crew
-    _crew, lines, _rules = sold_under_lines(cols, crew, lines, log=log)
     day = OUT_DIR / f"nds_orderlog_{today.isoformat()}.csv"
-    return line_revenue.build(soh, today, OUT_DIR / "nds_activation_revenue.png",
-                              log=log, tableau=(cols, lines),
+    return line_revenue.build(None, today, OUT_DIR / "nds_activation_revenue.png",
+                              log=log, res=activation_lines(cols, crew, today, log=log),
                               log_pulled=dt.datetime.fromtimestamp(day.stat().st_mtime) if day.exists() else None)
+
+
+_ACT_LINES: list = []              # [(cols, today, result)]: both halves of the picture read the same lines
+
+
+def activation_lines(cols, crew, today, log=print) -> dict:
+    """line_revenue.prepare for the whole office, worked out once a run: every
+    line priced and put in the week it pays -- the Activation Report counts
+    them, the Revenue Overview adds up their $."""
+    from automations.nds_metrics import line_revenue
+    if not _ACT_LINES or _ACT_LINES[0][0] is not cols or _ACT_LINES[0][1] != today:
+        lines = getattr(cols, "owner_lines", None) or crew
+        _crew, lines, _rules = sold_under_lines(cols, crew, lines, log=log)
+        _ACT_LINES[:] = [(cols, today, line_revenue.prepare(load_soh_everyone(log=log), today, log=log, tableau=(cols, lines)))]
+    return _ACT_LINES[0][2]
 
 
 def stack_pictures(paths, out: Path, gap: int = 24) -> Path:
@@ -2039,8 +2024,9 @@ def stack_pictures(paths, out: Path, gap: int = 24) -> Path:
 
 def build_activation_combined(cols, crew, today, log=print) -> Path:
     """#5 + #6 as ONE picture (Carlos 2026-11-27: "can 5 & 6 be one
-    screenshot?"): the Activation Report Overview (SaraPlus) on top, the
-    Activation Revenue Overview (the order log since 2026-12-10) under it.
+    screenshot?"): the Activation Report Overview on top, the Activation
+    Revenue Overview under it (both off the order log since 2026-12-10, the
+    same lines counted and priced).
     Each is still drawn by its own builder. If one fails, the other posts
     alone; if both fail, the section is skipped."""
     pics, errs = [], []

@@ -24,7 +24,8 @@ THE RULES, each checked against the deposits 10/25 - 12/6 (Vantura RAW tab):
   * a tablet or watch AT&T sold pays $25, the customer's own one nothing, a
     hotspot nothing;
   * the rep tier is SCI's 'Rep Tier Bonus Status' (DNQ = $0); the sale week in
-    progress has none yet, so there it is our own count of the rep's orders;
+    progress has none yet, so there it is our own count of the rep's orders,
+    $0 for a rep who went into the week DNQ (rep_dnq);
   * $25 'Wireless AIR Bundle' per out-of-footprint port line on an order that
     also has an Internet Air; Internet Air with auto bill pay $123 for sales
     through 11/11, $113 after (the 11/15 and 11/22 deposits).
@@ -47,6 +48,7 @@ import re
 from typing import Dict, List, Optional, Sequence
 
 from automations.nds_metrics import line_revenue as LR
+from automations.nds_metrics import rep_dnq
 from automations.nds_metrics import revenue_extras as RX
 from automations.nds_metrics.run import _c, _parse_date, sow_rates
 
@@ -87,7 +89,7 @@ def base_price(rec: dict, sold: Optional[dt.date], rates: dict) -> float:
 
 
 def tier_counts(cols, rows: Sequence, rates: dict, double_days) -> Dict[tuple, int]:
-    """{(rep, tier-week Sunday): orders with a port line}, a double-tier day counting twice."""
+    """{(rep, tier-week Monday): orders with a port line}, a double-tier day counting twice."""
     i_rep, i_od = cols.need("rep", "rep"), cols.need("order date", "sp.order date (copy)", "sp.order date", "order date")
     i_tn, i_spm = cols.find("spe.tn type", "tn type"), cols.find("sp.spm number", "spm number")
     i_prod = cols.find("product type (broken out)", "product type")
@@ -105,15 +107,18 @@ def tier_counts(cols, rows: Sequence, rates: dict, double_days) -> Dict[tuple, i
     return out
 
 
-def tier_dollars(status: str, rep: str, sold: Optional[dt.date], counts: Dict[tuple, int], rates: dict) -> float:
-    """SCI's own $ for the line ('0' / '30' / '50' ...; DNQ = 0), else our count for the sale week."""
+def tier_dollars(status: str, rep: str, sold: Optional[dt.date], counts: Dict[tuple, int], rates: dict, dnq=()) -> float:
+    """SCI's own $ for the line ('0' / '30' / '50' ...; DNQ = 0), else our count for the sale week -- $0 when
+    (rep, its Monday) is in `dnq` (rep_dnq.weeks)."""
     s = (status or "").strip()
     if s:
         try:
             return float(s.replace("$", ""))
         except ValueError:
             return 0.0                       # DNQ
-    return LR.tier_rate(counts.get((rep, LR.tier_week(sold)), 0), rates) if sold else 0.0
+    if sold is None or (rep, LR.tier_week(sold)) in dnq:
+        return 0.0
+    return LR.tier_rate(counts.get((rep, LR.tier_week(sold)), 0), rates)
 
 
 def pay_day(act: Optional[dt.date], dd: Optional[dt.date], base: float, landed) -> Optional[dt.date]:
@@ -142,6 +147,7 @@ def compute(cols, rows: Sequence, today: dt.date, rates: Optional[dict] = None, 
     g = lambda r, i: _c(cols, r, i) if i is not None else ""   # noqa: E731
     dead_word = lambda s: any(w in s.lower() for w in ("disconnect", "cancel")) and "pending" not in s.lower()   # noqa: E731
     counts = tier_counts(cols, logins, rates, double_days)
+    dnq = rep_dnq.weeks(cols, logins)
     closed = collections.Counter(_parse_date(g(r, i_dd)) for r in rows)
     landed = {d for d, n in closed.items() if d is not None and n >= LANDED}
     first: Dict[str, tuple] = {}             # order -> (first pay day, rep), for a protection plan
@@ -165,7 +171,7 @@ def compute(cols, rows: Sequence, today: dt.date, rates: Optional[dict] = None, 
         if port:
             plan = LR.addon_of(rec["package"], rates)
             nu = float(rates["addons"].get("next_up", 15)) if RX.has_next_up(rec) else 0.0
-            tier = tier_dollars(g(r, i_tier), g(login, i_rep), sold, counts, rates)
+            tier = tier_dollars(g(r, i_tier), g(login, i_rep), sold, counts, rates, dnq)
             oof = str(rec["if_oof"]).strip().upper() != "IF"
             bundle = float(rates["addons"].get("oof_bundle_with_internet_air", 25)) if oof and g(r, i_spm) in with_air else 0.0
         where = "open"
@@ -231,6 +237,31 @@ def compute(cols, rows: Sequence, today: dt.date, rates: Optional[dict] = None, 
             "detail": detail, "stats": stats, "weeks": wk, "source": "log"}
 
 
+def count_tables(res: dict) -> Dict[str, dict]:
+    """The $ tables' own lines, counted instead of priced: the Activation Report over the Revenue Overview (Carlos
+    2026-12-10, its weeks: "Would Monday - Sunday be correct?" -- it was whole SaraPlus orders, Sun-Sat, and read 84
+    for a week the deposit paid 87 lines). Posted = the lines that pay in that week, Cancelled = the ones that died in
+    it, Still Open = not activated yet. A line that pays nothing (the customer's own watch, a hotspot) is not counted;
+    a protection plan is not a line. Takes line_revenue.compute's result too (the SaraPlus backup)."""
+    ls, le, ts, te = res["weeks"]
+    reps: Dict[str, collections.Counter] = {}
+    for d in res["detail"]:
+        if d["line"] == "PROTECT" or not d["base"]:
+            continue
+        a, where, dead = reps.setdefault(d["rep"], collections.Counter()), d["bucket"], _parse_date(d.get("dead"))
+        a[where.split("+")[0]] += 1                      # posted_last / posted_this / can_last / can_this / open
+        if where.endswith("+can") and dead:              # paid in one week, gone in another: it is in both columns
+            a["can_last" if ls <= dead <= le else "can_this" if ts <= dead <= te else "-"] += 1
+
+    def table(start, end, w):
+        rows = [{"rep": rep, "posted": a["posted_" + w], "pending": a["open"], "canceled": a["can_" + w]} for rep, a in reps.items()
+                if a["posted_" + w] or a["open"] or a["can_" + w]]
+        rows.sort(key=lambda x: (-x["posted"], -x["pending"], x["rep"].lower()))
+        return {"label": LR.label(start, end), "rows": rows,
+                "totals": {k: sum(x[k] for x in rows) for k in ("posted", "pending", "canceled")}}
+    return {"last": table(ls, le, "last"), "this": table(ts, te, "this")}
+
+
 def parts(stats, w: str) -> str:
     """'45 line(s): base $16,575 + plan $995 + Next Up $105 + tier $2,240 + Air bundle $0' for the log."""
     d = lambda k: format(int(round(stats.get("%s_$_%s" % (k, w), 0))), ",")   # noqa: E731
@@ -238,6 +269,8 @@ def parts(stats, w: str) -> str:
         stats.get("lines_%s" % w, 0), d("base"), d("plan"), d("nextup"), d("tier"), d("bundle"), d("protect"))
 
 
+COUNT_SUBTITLE = ("NDS -- lines by activation week, Mon-Sun like the deposit: every line it pays counts as one (%s).\n"
+                  "Cancelled = canceled or disconnected that week. Still Open = not activated yet.")
 SUBTITLE = ("NDS -- $ by activation week, Mon-Sun like the deposit. Each line on the day AT&T activated it (Tableau's order log).\n"
             "Plan add-ons, Next Up and the rep tier bonus are in. Every rep in the office is on it. Order log pulled %s.")
 

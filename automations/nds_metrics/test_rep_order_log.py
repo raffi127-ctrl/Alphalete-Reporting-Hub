@@ -280,12 +280,12 @@ class Lines(unittest.TestCase):
 
     def test_tier_bonus_per_port_line(self):
         """Carlos 11/20: "are you accounting for the tier in the revenue as well?" -- a port line earns its
-        LOGIN's tier for the Sun-Sat week of its order; a Posted line's own status wins."""
+        LOGIN's tier for the Mon-Sun week of its order; the line's own status wins."""
         mk = lambda n, **kw: _row(**dict({"Rep": "Aaron De La Torre", "sp.Order Date (copy)": "11/12/2026",
                                           "DTR Status": "Shipped", "spe.Status": "Shipped", "DTR Active Date": "",
                                           "spe.TN": "21455503%02d" % n, "sp.SPM Number": "A%d" % n,
                                           "Rep Tier Bonus Status": ""}, **kw))
-        rows = [mk(n) for n in range(4)]                                   # 4 orders in 11/8 - 11/14: Tier 1, $30
+        rows = [mk(n) for n in range(4)]                                   # 4 orders in 11/9 - 11/15: Tier 1, $30
         rows += [mk(9, **{"Rep": "Esmeralda Gonzalez"}),                   # 1 order: nothing
                  mk(8, **{"spe.TN Type": "upgrade", "spe.Port Carrier": ""}),      # an upgrade earns none
                  mk(7, **{"spe.Wireless Type": "Tablet", "spe.TN Type": "new", "spe.Port Carrier": ""}),  # a tablet earns none
@@ -314,6 +314,40 @@ class Lines(unittest.TestCase):
         _w, sales = ROL.weekly_sales(self.cols, rows[:4], TODAY, tier_by_line=tiers)
         self.assertEqual(sales["Aaron De La Torre"][dt.date(2026, 11, 15)]["revenue"], 4 * 253.0)
 
+    def test_dnq_takes_the_tier_bonus_off(self):
+        """Carlos 12/10: "If rep is dnq then yes, we should remove it" -- Smart Circle's DNQ stamp on a line, posted or
+        not, and the week it has not stamped yet for a rep the rule has DNQ: $0, and the Tier column says why."""
+        mk = lambda n, **kw: _row(**dict({"Rep": "Andrew De La Torre", "sp.Order Date (copy)": "11/18/2026",
+                                          "DTR Status": "Shipped", "spe.Status": "Shipped", "DTR Active Date": "",
+                                          "spe.TN": "21455504%02d" % n, "sp.SPM Number": "D%d" % n,
+                                          "Rep Tier Bonus Status": ""}, **kw))
+        rows = [mk(n) for n in range(5)]                                   # 5 orders, 11/16 - 11/22: Tier 2, $50
+        rows += [mk(10 + n, **{"sp.Order Date (copy)": "11/15/2026", "Rep Tier Bonus Status": "DNQ"}) for n in range(4)]
+        rows += [mk(20, **{"sp.Order Date (copy)": "11/11/2026", "Rep Tier Bonus Status": "DNQ", "DTR Status": "Posted"})]
+        week = dt.date(2026, 11, 16)
+        with mock.patch("automations.nds_metrics.double_tier.days", lambda seed, log=print: set()):
+            free = ROL.line_tier_rates(self.cols, rows, log=lambda *_a: None)
+            held = ROL.line_tier_rates(self.cols, rows, log=lambda *_a: None, dnq={("Andrew De La Torre", week): "churn"})
+        self.assertEqual([free[ROL.line_key("D1", "2145550401")], held[ROL.line_key("D1", "2145550401")]], [50.0, 0.0])
+        for key in (("D12", "2145550412"), ("D20", "2145550420")):         # stamped: whatever the count says
+            self.assertEqual(free[ROL.line_key(*key)], 0.0)
+        lines = {ln["Phone Number"]: ln for ln in ROL.rep_lines(self.cols, rows, TODAY, tier_by_line=held)["Andrew De La Torre"]}
+        self.assertEqual({lines[k]["Tier"] for k in ("2145550401", "2145550412", "2145550420")}, {"DNQ"})
+        self.assertEqual(lines["2145550401"]["Est. Revenue"], 223.0)       # 213 + Extra 10, no tier
+        dead = ROL.rep_lines(self.cols, [mk(1, **{"DTR Status": "Canceled", "spe.Status": "Canceled"})], TODAY, tier_by_line=held)
+        self.assertEqual(dead["Andrew De La Torre"][0]["Tier"], "")        # nothing to earn, nothing to take off
+
+    def test_dnq_box(self):
+        bands = [(4, 30.0), (5, 50.0), (7, 75.0), (9, 110.0)]
+        week = (dt.date(2026, 12, 7), dt.date(2026, 12, 13))
+        with mock.patch("automations.nds_metrics.run.tier_bands", lambda: bands):
+            ok = ROL.tier_box((week, (5, 12)))
+            dnq = ROL.tier_box((week, (5, 12)), "churn 40% (10 of 25), limit 7%")
+        self.assertIn('<td class="now">Tier 2</td>', ok)
+        self.assertNotIn("DNQ", ok)
+        self.assertNotIn('<td class="now">Tier', dnq)                      # no band is hers this week
+        self.assertIn("DNQ for sales 12/7-12/13: no tier bonus<br>churn 40% (10 of 25), limit 7%", dnq)
+
     def test_tier_weeks_are_the_boards_count_with_one_inbox_read(self):
         wes, _s = ROL.weekly_sales(self.cols, _crew(), TODAY)
         reads = []
@@ -322,13 +356,13 @@ class Lines(unittest.TestCase):
             tiers = ROL.tier_weeks(self.cols, _crew(), wes, log=lambda *_a: None)
         self.assertEqual(len(reads), 1)                                    # five weeks, one read of the double-tier days
         self.assertEqual(sorted(tiers), wes)
-        # WE 11/22 -> tier week Sun 11/15 - Sat 11/21: one port order, its line disconnected
+        # WE 11/22 -> Mon 11/16 - Sun 11/22: one port order, its line disconnected
         self.assertEqual(tiers[dt.date(2026, 11, 22)], {"Esmeralda Gonzalez": (1, 0)})
-        # WE 11/15 -> 11/8 - 11/14: DSI3 (the tablet's port) + DSI2 sold on the 11/12 double-tier day = 3
+        # WE 11/15 -> 11/9 - 11/15: DSI3 (the tablet's port) + DSI2 sold on the 11/12 double-tier day = 3
         self.assertEqual(tiers[dt.date(2026, 11, 15)]["Esmeralda Gonzalez"][0], 3)
         self.assertEqual(tiers[dt.date(2026, 11, 8)]["Esmeralda Gonzalez"][0], 1)      # 11/3 (Someone Else has one too)
         self.assertEqual(tiers[dt.date(2026, 11, 1)], {})
-        self.assertEqual(ROL.tier_week_of(dt.date(2026, 11, 22)), (dt.date(2026, 11, 15), dt.date(2026, 11, 21)))
+        self.assertEqual(ROL.tier_week_of(dt.date(2026, 11, 22)), (dt.date(2026, 11, 16), dt.date(2026, 11, 22)))
 
     def test_tier_label(self):
         bands = [(4, 30.0), (5, 50.0), (7, 75.0), (9, 110.0)]
@@ -340,22 +374,23 @@ class Lines(unittest.TestCase):
         self.assertEqual(ROL.tier_label(0, bands, paid_rate=75.0), "Tier 3")
         self.assertEqual(ROL.tier_label(3, bands, paid_rate=0.0), "-")
 
-    def test_posted_tier_rates_reads_the_exports_own_column(self):
+    def test_stamped_tier_rates_reads_the_exports_own_column(self):
         wes, _s = ROL.weekly_sales(self.cols, _crew(), TODAY)
         crew = _crew() + [
             _row(**{"spe.TN": "2145550120", "sp.Order Date (copy)": "11/4/2026", "Rep Tier Bonus Status": "30"}),
             _row(**{"spe.TN": "2145550121", "sp.Order Date (copy)": "11/5/2026", "Rep Tier Bonus Status": "50"}),
-            _row(**{"spe.TN": "2145550122", "sp.Order Date (copy)": "11/5/2026", "Rep Tier Bonus Status": "110",
-                    "DTR Status": "Shipped"}),                              # not posted: not counted
+            _row(**{"spe.TN": "2145550122", "sp.Order Date (copy)": "11/8/2026", "Rep Tier Bonus Status": "75",
+                    "DTR Status": "Shipped"}),                              # not posted yet, stamped all the same; the Sunday
+            _row(**{"spe.TN": "2145550124", "sp.Order Date (copy)": "11/6/2026", "Rep Tier Bonus Status": "DNQ"}),
             _row(**{"spe.TN": "2145550123", "sp.Order Date (copy)": "11/5/2026", "Rep Tier Bonus Status": "110",
                     "spe.TN Type": "upgrade"})]                             # not a port line
-        paid = ROL.posted_tier_rates(self.cols, crew, wes)
-        self.assertEqual(paid[dt.date(2026, 11, 8)], {"Esmeralda Gonzalez": 50.0})     # tier week 11/1 - 11/7
+        paid = ROL.stamped_tier_rates(self.cols, crew, wes)
+        self.assertEqual(paid[dt.date(2026, 11, 8)], {"Esmeralda Gonzalez": 75.0})     # 11/2 - 11/8
         self.assertEqual(paid[dt.date(2026, 11, 22)], {})
         from automations.nds_metrics.run import Cols as _Cols
         k = HDR.index("Rep Tier Bonus Status")
         bare = _Cols(HDR[:k] + HDR[k + 1:])                                 # an export without the column
-        self.assertEqual(ROL.posted_tier_rates(bare, [r[:k] + r[k + 1:] for r in crew], wes), {we: {} for we in wes})
+        self.assertEqual(ROL.stamped_tier_rates(bare, [r[:k] + r[k + 1:] for r in crew], wes), {we: {} for we in wes})
 
     def test_page(self):
         esm = ROL.rep_lines(self.cols, _crew(), TODAY)["Esmeralda Gonzalez"]
@@ -1068,21 +1103,29 @@ class SoldUnder(unittest.TestCase):
                   "customer": ["sundararaghandran", "viswanathan"], "date": None, "why": "tab row 3"}]
         seen = {}
 
-        def fake_render(rep, lines, today, out, weekly=None, tier=None, orders=None):
-            seen[rep] = (len(lines), orders)
+        def fake_render(rep, lines, today, out, weekly=None, tier=None, orders=None, dnq=None):
+            seen[rep] = (len(lines), orders, dnq, {ln["Tier"] for ln in lines})
             return out
         import tempfile
         from pathlib import Path as _P
-        with mock.patch("automations.nds_metrics.run.sow_rates", lambda: RATES), \
-                mock.patch.object(ROL, "sold_under_rules", lambda log=print: rules), \
-                mock.patch.object(ROL, "render_rep_png", fake_render), \
-                mock.patch("automations.nds_metrics.double_tier.days", lambda seed, log=print: set()):
-            ROL.build(cols, crew, TODAY, _P(tempfile.mkdtemp()), log=lambda *_a: None)
-        we = dt.date(2026, 11, 15)                                         # tier week 11/8 - 11/14
+
+        def build(rows):
+            with mock.patch("automations.nds_metrics.run.sow_rates", lambda: RATES), \
+                    mock.patch.object(ROL, "sold_under_rules", lambda log=print: rules), \
+                    mock.patch.object(ROL, "render_rep_png", fake_render), \
+                    mock.patch("automations.nds_metrics.double_tier.days", lambda seed, log=print: set()):
+                ROL.build(cols, rows, TODAY, _P(tempfile.mkdtemp()), log=lambda *_a: None)
+        build(crew)
+        we = dt.date(2026, 11, 15)                                         # 11/9 - 11/15
         self.assertEqual(seen["Jacob Isaiah Ortega"][0], 1)                # the moved line is on Jacob's picture
         self.assertEqual(seen["Jacob Isaiah Ortega"][1][we], (1, "-"))     # 1 order: no tier, whatever Aaron's login earned
         self.assertEqual(seen["Aaron De La Torre"][0], 4)
         self.assertEqual(seen["Aaron De La Torre"][1][we], (4, "Tier 2"))  # his count is 4 now, Smart Circle posted $50
+        # the same week with Aaron's login DNQ (12/10): no bonus on the moved line either, but it is Aaron's week that says so
+        build([[("DNQ" if h == "Rep Tier Bonus Status" else v) for h, v in zip(HDR, r)] for r in crew])
+        self.assertEqual((seen["Aaron De La Torre"][1][we], seen["Aaron De La Torre"][3]), ((4, "DNQ"), {"DNQ"}))
+        self.assertEqual((seen["Jacob Isaiah Ortega"][1][we], seen["Jacob Isaiah Ortega"][3]), ((1, "-"), {"DNQ"}))
+        self.assertIsNone(seen["Aaron De La Torre"][2])                    # this week he is not
 
     def test_rules_come_from_payrolls_two_lists(self):
         from automations.vantura_payroll import run as VP
