@@ -19,7 +19,8 @@ WHAT ONE CHAT IS (Raf's Loom + Megan, 2026-12-05):
 
 WEDNESDAY MORNING (--wednesday; Raf, Slack 2026-12-11, Eve "armalo así"):
   Lucy re-reads the trainer from the New Starts box, adds them to the chat if
-  they aren't in it (config.ADD_TRAINER, off until tested on Lucy 1), posts
+  they aren't in it (config.ADD_TRAINER; a failed add falls back to asking
+  the support team in the message, never holds the post up), posts
   the new start's leaders off the mind map -- trainer, upline, team leader
   (leaders.py) -- and then leaves. Posted once per chat, ever.
 
@@ -507,7 +508,12 @@ def wednesday(a, live: bool) -> int:
             elif phone and add_on:
                 why = CH.add_member_open_chat(phone)
                 if why:
-                    return "couldn't add the trainer: %s" % why
+                    # Never hold the leaders up for it: ask the support team
+                    # instead, same as with ADD_TRAINER off (Eve 12/11).
+                    print("      couldn't add the trainer (%s) -- asked the "
+                          "support team in the message" % why)
+                    msg = _with_ask(msg, it["trainer"])
+                    CH._details_open()
             else:
                 msg = _with_ask(msg, it["trainer"])
         CH.send(c["chat_id"], msg)

@@ -82,10 +82,10 @@ WEDNESDAY = 2   # weekday, Mon = 0
 LEADERS_MSG = ("{first}, meet your leaders! 🙌\n{lines}\n"
                "They've got you -- lean on them anytime!")
 
-# Adding a member is a click in Messages' details panel that had NOT been
-# run on Lucy 1 when this was written (2026-12-11). Off until one test on a
-# real chat proves it (`--wednesday --live --add-trainer --only <name>`);
-# while off, a trainer missing from the chat is named in the leaders message
-# and the run lists them, so somebody adds them by hand.
-ADD_TRAINER = False
+# Adding a member is a click in Messages' details panel, first run on Lucy 1
+# Wednesday 2026-12-16 (Eve 12/11: "prendelo"). It can't make Wednesday worse:
+# when the add doesn't take, the leaders message still goes out with the ask
+# for the support team to add the trainer, and Lucy still leaves -- exactly
+# what happens with this off.
+ADD_TRAINER = True
 ADD_LABELS = ("add member", "add members", "add people", "add contact")

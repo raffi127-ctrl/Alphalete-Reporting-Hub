@@ -449,3 +449,51 @@ class WednesdayRun(unittest.TestCase):
                                     log=lambda *_: None)
         self.assertTrue(plan["Macie Smith"]["why"].startswith("STAY"))
         self.assertEqual(plan["Macie Smith"]["msg"], "")
+
+
+class WednesdayAdd(unittest.TestCase):
+    """Eve 12/11 ("prendelo"): a failed add never holds the leaders up."""
+
+    def _run(self, add_result, handles):
+        from automations.upline_chat import chat as CH
+        plan = {"Macie Smith": {"first": "Macie", "trainer": "Jay Turnage",
+                                "msg": "Macie, meet your leaders!",
+                                "add_phone": "+14695551111", "why": "",
+                                "leaders": None}}
+        acted = {}
+
+        def fake_finish(**kw):
+            acted["why"] = kw["act"]("Macie Smith",
+                                     {"chat_id": "x", "handles": handles})
+            return {"Macie Smith": {"renamed": True, "left": True, "acted": True,
+                                    "note": "", "found": True}}
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(C, "STATE_PATH", Path(d) / "s.json"), \
+             mock.patch.object(C, "ADD_TRAINER", True), \
+             mock.patch.object(R, "on_lucy_1", return_value=True), \
+             mock.patch.object(R, "wednesday_plan", return_value=plan), \
+             mock.patch.object(R.time, "sleep"), \
+             mock.patch.object(CH, "add_member_open_chat",
+                               return_value=add_result) as add, \
+             mock.patch.object(CH, "_details_open"), \
+             mock.patch.object(CH, "send") as send, \
+             mock.patch.object(CH, "finish_pending", side_effect=fake_finish):
+            rc = R.main(["--wednesday", "--live"])
+        return rc, acted["why"], add, send
+
+    def test_added(self):
+        rc, why, add, send = self._run("", ["+14695550000"])
+        self.assertEqual((rc, why), (0, ""))
+        add.assert_called_once()
+        self.assertNotIn("Support team", send.call_args[0][1])
+
+    def test_failed_add_still_posts_with_the_ask(self):
+        rc, why, add, send = self._run("no Add Member button", ["+14695550000"])
+        self.assertEqual(why, "")                 # Lucy still leaves
+        self.assertIn("Support team", send.call_args[0][1])
+        self.assertIn("Jay Turnage", send.call_args[0][1])
+
+    def test_already_in_chat_not_added(self):
+        rc, why, add, send = self._run("", ["+14695551111"])
+        add.assert_not_called()
+        self.assertNotIn("Support team", send.call_args[0][1])
