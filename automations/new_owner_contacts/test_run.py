@@ -273,17 +273,43 @@ class PassAlertsTest(unittest.TestCase):
         self.assertEqual(warned, [])
         self.assertIn("old timer", saved["sellers"])
 
-    def test_unwatched_new_seller_warns_eve_once(self):
+    def test_unwatched_stale_seller_warns_eve_once(self):
+        old = dt.date.today() - dt.timedelta(days=R.FRESH_DAYS + 3)
         firsts = {"Fiber": {"old timer": self.D(2026, 11, 1),
-                            "jaden prevost": self.D(2026, 11, 24)}, "NDS": {}}
+                            "jaden prevost": old}, "NDS": {}}
         rc, saved, sent, warned = self._run(self._state(sellers=["old timer"]), firsts)
         self.assertEqual(len(warned), 1)
         self.assertIn("Jaden Prevost", warned[0])
         self.assertIn("NO first-sale DM", warned[0])
-        self.assertEqual(sent, [])                       # Raf is not DM'd for them
+        self.assertEqual(sent, [])                       # stale: Raf is not DM'd
         rc, saved2, sent, warned = self._run(
             self._state(sellers=saved["sellers"]), firsts)
         self.assertEqual(warned, [])                     # once, not every day
+
+    def test_unwatched_fresh_seller_dms_raf_once(self):
+        # Eve 2026-12-11: an owner already on Box makes a first Fiber sale.
+        firsts = {"Fiber": {"old timer": self.D(2026, 11, 1),
+                            "ryan mcspadden": dt.date.today()}, "NDS": {}}
+        rc, saved, sent, warned = self._run(self._state(sellers=["old timer"]), firsts)
+        self.assertEqual(rc, 0)
+        self.assertEqual(warned, [])
+        self.assertEqual(len(sent), 1)
+        text, kw = sent[0]
+        self.assertIn("Ryan Mcspadden", text)
+        self.assertIn("Fiber", text)
+        self.assertTrue(kw["eve_copy"])
+        self.assertEqual(kw["eve_note"], R.UNWATCHED_NOTE)
+        self.assertIn("ryan mcspadden", saved["sellers"])
+        rc, _, sent, warned = self._run(self._state(sellers=saved["sellers"]), firsts)
+        self.assertEqual((sent, warned), ([], []))       # once, not every day
+
+    def test_unwatched_fresh_seller_dm_fails_retries(self):
+        firsts = {"Fiber": {"ryan mcspadden": dt.date.today()}, "NDS": {}}
+        rc, saved, sent, warned = self._run(
+            self._state(sellers=["x"]), firsts, send_ok=(False, False))
+        self.assertEqual(rc, 1)
+        self.assertIn("could NOT send Raf", warned[0])
+        self.assertNotIn("ryan mcspadden", saved["sellers"])   # tries again
 
     def test_crash_warns_eve_and_still_fails(self):
         from unittest import mock

@@ -101,6 +101,10 @@ EVE_USER_ID = "U088E2KJEV8"           # --preview-shot goes to Eve, never Raf
 #     (Jaden, 11/2026), and the pass not having run by WATCHDOG_BY (--watchdog,
 #     run from ANOTHER Lucy, because a stuck Lucy 1 can't report itself).
 EVE_COPY_SINCE = "2026-12-04"
+# Under Eve's copy when the seller wasn't on the New Owners tab (Eve 2026-12-11).
+UNWATCHED_NOTE = ("_Not on the New Owners tab: most likely an owner already "
+                  "running another program. If they're brand new, add them "
+                  "to the New Owners tab._")
 WATCHDOG_BY = "8:30 CT"
 
 # The picture under the DM (Raf 2026-11-24: "can we also have it take a small
@@ -676,9 +680,11 @@ def _dm(client, to: str, text: str, shot: Optional[Path]) -> None:
 
 
 def send(text: str, *, name: str = "", program: str = "",
-         to: str = RAF_USER_ID, eve_copy: bool = False) -> Tuple[bool, bool]:
+         to: str = RAF_USER_ID, eve_copy: bool = False,
+         eve_note: str = "") -> Tuple[bool, bool]:
     """DM `to` (Raf) as Lucy, with the circled tracker cut when it can be made.
-    eve_copy: the same DM (same picture) to Eve, in her own DM.
+    eve_copy: the same DM (same picture) to Eve, in her own DM; eve_note is
+    added under Eve's copy only.
     -> (sent to `to`, copy sent to Eve). Never raises."""
     try:
         client = _lucy_client()
@@ -692,7 +698,8 @@ def send(text: str, *, name: str = "", program: str = "",
     if not eve_copy:
         return True, False
     try:
-        _dm(client, EVE_USER_ID, eve_copy_text(text), shot)
+        copy = eve_copy_text(text) + (f"\n{eve_note}" if eve_note else "")
+        _dm(client, EVE_USER_ID, copy, shot)
         return True, True
     except Exception as e:  # noqa: BLE001 - retried next pass
         print(f"! copy to Eve failed: {type(e).__name__}: {e}")
@@ -755,8 +762,10 @@ def run(*, apply: bool, skip_sales: bool = False) -> int:
     print(f"onboarding mails (Nelrose, last {LOOKBACK_DAYS}d): {len(onboard)}")
     owners, roster_date = roster_owners()
     print(f"Kelly's roster {roster_date}: {len(owners)} owner rows")
-    phones, emails = {}, {}
+    phones, emails, companies = {}, {}, {}
     for o in owners:
+        if o.company:
+            companies.setdefault(norm_name(o.name), o.company.strip())
         if o.email:
             emails.setdefault(norm_name(o.name), o.email.strip().lower())
         ph = clean_phone(o.phone)
@@ -901,8 +910,12 @@ def run(*, apply: bool, skip_sales: bool = False) -> int:
                 w["late"] = False
 
         # Owners selling for the first time whom nobody was watching: no
-        # onboarding mail in the look-back and not on the New Owners tab. Raf
-        # gets nothing for them, so Eve is told (Jaden Prevost, 11/2026).
+        # onboarding mail in the look-back and not on the New Owners tab.
+        # Usually an owner who already ran another program (Box, ...) and just
+        # made their first Fiber/NDS sale - Raf wants that DM too (Eve
+        # 2026-12-11: Ryan McSpadden + Dayton Dubs). Eve's copy says they
+        # weren't on the tab, in case one is a brand-new owner. A sale older
+        # than FRESH_DAYS is stale news: Eve gets the old warning, Raf nothing.
         if known_list is None:
             print(f"  sellers seeded: {sum(len(g) for g in firsts.values())} "
                   f"owner(s) in the order logs - no warnings this pass")
@@ -911,6 +924,27 @@ def run(*, apply: bool, skip_sales: bool = False) -> int:
         else:
             unsaid = set()                    # warning didn't go -> retry next pass
             for name, prog, day in unwatched_first_sellers(firsts, known, watch, aliases):
+                if (today - day).days <= FRESH_DAYS:
+                    w = {"name": name, "program": prog,
+                         "phone": phones.get(norm_name(name), ""),
+                         "company": companies.get(norm_name(name), "")}
+                    text = message(w, day)
+                    if not apply:
+                        print(f"\n--- would DM Raf (+ copy to Eve) ---\n{text}\n")
+                        continue
+                    to_raf, to_eve = send(text, name=name, program=prog,
+                                          eve_copy=True, eve_note=UNWATCHED_NOTE)
+                    if to_raf:
+                        print(f"  DM'd Raf: {name} first {prog} sale {day} (unwatched)")
+                        if not to_eve:
+                            alert_eve(f"{eve_copy_text(text)}\n{UNWATCHED_NOTE}")
+                        continue
+                    alert_eve(f"Lucy could NOT send Raf the first-sale DM for "
+                              f"*{name}* ({prog}, first sale {day.month}/{day.day}). "
+                              f"She tries again on the next pass.")
+                    unsaid.add(norm_name(name))         # retried next pass
+                    rc = 1
+                    continue
                 text = (f"*{name}* shows up in the {prog} order log for the first "
                         f"time ({day.month}/{day.day}), but Lucy wasn't watching "
                         f"them, so Raf got NO first-sale DM. No onboarding mail "
