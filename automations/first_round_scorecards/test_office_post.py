@@ -177,3 +177,95 @@ class OfficePostTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OfficePdfTest(unittest.TestCase):
+    """Megan, 2026-12-10: the office threads get each interviewer's day PDF."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.tmp = Path(tempfile.mkdtemp())
+        self._saved = (op.LEDGER, op.DAY_ROWS_DIR, op.PDF_DIR, op.day_pdf.make, op._client,
+                       op.PAUSE_S, op.SHOW_SCORES, op.OFFICE_PDF)
+        op.LEDGER, op.DAY_ROWS_DIR, op.PDF_DIR = (self.tmp / "posted.json", self.tmp / "day_rows",
+                                                 self.tmp / "pdf_office")
+        op.PAUSE_S, op.SHOW_SCORES, op.OFFICE_PDF = 0, False, True
+        self.made = []
+        pdf = self.tmp / "Ana.pdf"
+        pdf.write_bytes(b"%PDF-1.4")
+
+        def make(name, day, rows, links=None, out_dir=None, *, scores=True):
+            self.made.append((name, len(rows), scores, links))
+            return pdf
+        op.day_pdf.make = make
+        self.calls = []
+        test = self
+
+        class Client:
+            def chat_postMessage(self, **kw):
+                test.calls.append(("text", kw))
+                return {"ok": True, "ts": f"{len(test.calls)}.0"}
+
+            def files_upload_v2(self, **kw):
+                test.calls.append(("pdf", kw))
+                return {"ok": True}
+        op._client = lambda: Client()
+
+    def tearDown(self):
+        (op.LEDGER, op.DAY_ROWS_DIR, op.PDF_DIR, op.day_pdf.make, op._client,
+         op.PAUSE_S, op.SHOW_SCORES, op.OFFICE_PDF) = self._saved
+
+    def cache(self, *meetings):
+        import json
+        self.tmp.joinpath("day_rows").mkdir(exist_ok=True)
+        saved = {str(m["recording_id"]): {"name": "Ana", "row": [m, {"items": {}}, ""]}
+                 for m in meetings}
+        (self.tmp / "day_rows" / "2026-10-06.json").write_text(json.dumps(saved))
+
+    @staticmethod
+    def meeting(rid, hhmm, owner="Isaiah Revelle", url=""):
+        # 09:00 CT = 14:00 UTC in October
+        h, mi = map(int, hhmm.split(":"))
+        return {"recording_id": rid, "owner": owner, "share_url": url,
+                "recording_start_time": f"2026-10-06T{h + 5:02d}:{mi:02d}:00Z"}
+
+    def rows(self):
+        return [dict(row("Ana", "Isaiah Revelle", 60, time="09:00", doc="D1"), fathom="https://fathom.video/share/a"),
+                dict(row("Ana", "Isaiah Revelle", 40, time="10:00", doc="D2"), fathom="https://fathom.video/share/b")]
+
+    def test_her_reply_is_the_pdf_without_scores(self):
+        self.cache(self.meeting(1, "09:00", url="https://fathom.video/share/a"),
+                   self.meeting(2, "10:00"), self.meeting(3, "11:00", owner="Jairo Ruiz"))
+        self.assertEqual(op.post_day(self.rows(), DAY, sample=False), 0)
+        self.assertEqual([k for k, _ in self.calls], ["text", "text", "pdf"])   # parent, overview, PDF
+        self.assertEqual(self.made[0][:3], ("Ana", 2, False))                  # this office only, no scores
+        self.assertEqual(self.made[0][3], {"1": op._doc_url("D1"), "2": op._doc_url("D2")})
+        kw = self.calls[2][1]
+        self.assertEqual(kw["thread_ts"], "1.0")
+        self.assertEqual(kw["initial_comment"],
+                         "*Ana* — 2 interviews\n\n🎥 *Fathom recordings:*  "
+                         "<https://fathom.video/share/a|9:00 AM>  ·  <https://fathom.video/share/b|10:00 AM>")
+        # a re-run posts nothing twice
+        self.calls.clear()
+        self.assertEqual(op.post_day(self.rows(), DAY, sample=False), 0)
+        self.assertEqual(self.calls, [])
+
+    def test_text_card_when_one_interview_is_missing(self):
+        self.cache(self.meeting(1, "09:00"))                    # no 10:00 grade on this machine
+        op.post_day(self.rows(), DAY, sample=False)
+        self.assertEqual([k for k, _ in self.calls], ["text", "text", "text"])
+        self.assertIn("🎥 *Fathom recordings:*", self.calls[2][1]["text"])
+
+    def test_text_card_when_no_pdf_could_be_drawn(self):
+        self.cache(self.meeting(1, "09:00"), self.meeting(2, "10:00"))
+        op.day_pdf.make = lambda *a, **k: None
+        op.post_day(self.rows(), DAY, sample=False)
+        self.assertEqual([k for k, _ in self.calls], ["text", "text", "text"])
+
+    def test_two_interviews_same_minute_need_the_link(self):
+        cache = [(self.meeting(1, "09:00"), {"items": {}}, ""), (self.meeting(2, "09:00"), {"items": {}}, "")]
+        self.assertEqual(op.pdf_rows([row("Ana", "Isaiah Revelle", 60, time="09:00")], cache), [])
+        cache[1][0]["share_url"] = "https://fathom.video/share/x"
+        r = dict(row("Ana", "Isaiah Revelle", 60, time="09:00"), fathom="https://fathom.video/share/x")
+        self.assertEqual(op.pdf_rows([r], cache), [cache[1]])

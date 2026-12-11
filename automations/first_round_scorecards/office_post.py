@@ -43,7 +43,7 @@ try:
 except Exception:  # noqa: BLE001
     pass
 
-from automations.first_round_scorecards import board, fathom
+from automations.first_round_scorecards import board, day_pdf, fathom
 
 # run.py posts to the office channels after the day's post only while this is
 # on. Rafael + Camila OK'd the sample (Eve, 2026-10-08): live for every office.
@@ -133,6 +133,18 @@ SAME_OFFICE = {"Raf Hidalgo 2nd funnel": "Rafael Hidalgo",
 # feedback with NO score, color or ranking; #ars-recruiting-numbers (the
 # summary + per-interview posts) and the board keep the scores.
 SHOW_SCORES = False
+
+# Megan, 2026-12-10: "These grade cards should be going into the ICD recruiting
+# channels as well in this new format, so they're easier for everyone to read."
+# Each interviewer's reply is her day PDF -- only this office's interviews, and
+# no scores while SHOW_SCORES is off -- with her name and the Fathom links as
+# its note (the owner is tagged for the recordings; links don't click inside
+# Slack's PDF viewer). No PDF (the day's grades aren't on this machine, one of
+# her interviews can't be matched, or it can't be drawn) = the text card.
+OFFICE_PDF = True
+# run.py keeps each posted grade here (run._day_rows), on the Lucy that grades
+DAY_ROWS_DIR = Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards" / "day_rows"
+PDF_DIR = Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards" / "pdf_office"
 # Eve 2026-12-02: every owner, not just Isaiah. IDs from resources/owner-slack-ids.md
 # (Eve confirmed Blue, Juan, Ellen, Mercy and Dana the same day). Left out on
 # purpose: Andre Burton (Eve: office probably closed, no tag).
@@ -383,6 +395,84 @@ def _safe_fathom(rows: List[Dict], day: dt.date) -> None:
         print(f"FATHOM LINKS FAILED {type(exc).__name__}: {exc} - posted without them")
 
 
+def day_cache(day: dt.date) -> List[tuple]:
+    """The day's graded interviews as run.py saved them: [(meeting, result, why)]."""
+    try:
+        saved = json.loads((DAY_ROWS_DIR / f"{day.isoformat()}.json").read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for v in saved.values():
+        m, result, why = v["row"]
+        if isinstance(m.get("scheduled_ct"), str) and m["scheduled_ct"]:
+            try:
+                m["scheduled_ct"] = dt.datetime.fromisoformat(m["scheduled_ct"])
+            except ValueError:
+                pass
+        out.append((m, result, why))
+    return out
+
+
+def pdf_rows(mine: List[Dict], cache: List[tuple]) -> List[tuple]:
+    """The graded interviews behind these audit rows, or [] unless EVERY row is
+    found (a PDF missing one of her interviews would be wrong). Matched by the
+    Fathom link, else by office + start minute when only one interview has it."""
+    graded = []
+    for m, result, why in cache:
+        if not result or why:
+            continue
+        try:
+            when = fathom.start_ct(m).strftime("%H:%M")
+        except Exception:  # noqa: BLE001
+            continue
+        graded.append(((m.get("share_url") or m.get("url") or ""),
+                       (office_name(m.get("owner") or ""), when), (m, result, why)))
+    out, seen = [], set()
+    for r in mine:
+        hit = [g for url, _, g in graded if r.get("fathom") and url == r["fathom"]]
+        if not hit:
+            key = (office_name(r.get("office") or ""), r.get("time") or "")
+            hit = [g for _, k, g in graded if k == key]
+        if len(hit) != 1 or id(hit[0]) in seen:
+            return []
+        seen.add(id(hit[0]))
+        out.append(hit[0])
+    return out
+
+
+def pdf_note(name: str, mine: List[Dict]) -> str:
+    """The PDF's note: who + how many, and the recordings (clickable in Slack)."""
+    lines = [f"*{name}* — {_plural(len(mine))}"]
+    videos = [f"<{r['fathom']}|{_clock(r.get('time'))}>" for r in mine if r.get("fathom")]
+    if videos:
+        lines.append("🎥 *Fathom recordings:*  " + "  ·  ".join(videos))
+    return "\n\n".join(lines)
+
+
+def _office_pdf(office: str, name: str, mine: List[Dict], cache: List[tuple], day: dt.date):
+    """Her day PDF for this office (a Path), or None."""
+    graded = pdf_rows(mine, cache)
+    if not graded:
+        print(f"  {office} {name}: no PDF (her grades aren't all here) - text card")
+        return None
+    links = {str(m.get("recording_id")): _doc_url(r["doc"])
+             for r, (m, _, _) in zip(mine, graded) if r.get("doc")}
+    folder = PDF_DIR / (re.sub(r"[^A-Za-z0-9]+", "-", office).strip("-") or "office")
+    return day_pdf.make(name, day, graded, links, out_dir=folder, scores=SHOW_SCORES)
+
+
+def _upload(client, channel: str, ts: str, path, name: str, day: dt.date, note: str) -> bool:
+    time.sleep(PAUSE_S)
+    try:
+        resp = client.files_upload_v2(channel=channel, thread_ts=ts, file=str(path),
+                                      filename=path.name, initial_comment=note,
+                                      title=f"{name} · 1st Round Scorecard · {day:%b} {day.day}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"  {name}: PDF upload FAILED {type(exc).__name__}: {exc} - text card")
+        return False
+    return bool(resp.get("ok"))
+
+
 def posts(rows: List[Dict], day: dt.date, *, sample: bool = False) -> List[tuple]:
     """[(office, channel or '', parent text, [(interviewer, reply text)])] for
     the day, offices by name. The first reply is the overview (OVERVIEW)."""
@@ -435,7 +525,10 @@ def post_day(rows: List[Dict], day: dt.date, *, sample: bool, only: str = "") ->
                 "day after 6 PM once the day is audited. Open the thread for each interviewer's "
                 "feedback. Nothing has gone to the offices yet."))
     failed = 0
+    cache = day_cache(day) if OFFICE_PDF else []
+    offices = by_office(rows, day)
     for office, channel, head, replies in todo:
+        people = {n: mine for n, _, mine in office_people(offices.get(office, []))}
         if not sample and not channel:
             print(f"  {office}: NO CHANNEL - not posted (add it to office_post.CHANNELS)")
             continue
@@ -458,9 +551,13 @@ def post_day(rows: List[Dict], day: dt.date, *, sample: bool, only: str = "") ->
                 rkey = f"{key} {name}"
                 if not sample and rkey in done:
                     continue
-                resp = _say(client, channel=where, thread_ts=ts, text=text)
-                if not resp.get("ok"):
-                    raise RuntimeError(f"reply {name} not posted")
+                path = (_office_pdf(office, name, people.get(name, []), cache, day)
+                        if OFFICE_PDF and name != OVERVIEW and cache else None)
+                if not (path and _upload(client, where, ts, path, name, day,
+                                         pdf_note(name, people.get(name, [])))):
+                    resp = _say(client, channel=where, thread_ts=ts, text=text)
+                    if not resp.get("ok"):
+                        raise RuntimeError(f"reply {name} not posted")
                 if not sample:
                     data = _ledger()
                     data["_office_posted"] = (data.get("_office_posted", []) + [rkey])[-1500:]

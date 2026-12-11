@@ -559,6 +559,9 @@ a.view { font-size: 8.5pt; color: #2b2117; font-weight: 700; white-space: nowrap
   .head { padding: 12px 16px; }
   .h3 { flex-direction: column; align-items: flex-start; gap: 1px; }
 }
+/* the office channels' copy: no score anywhere (Camila, 2026-12-01: "I prefer
+   for Perla and I to have the scores, but not the interviewers") */
+.noscore .ringbox, .noscore .tabs .sc, .noscore .tabs .dot { display: none; }
 """
 
 
@@ -837,9 +840,10 @@ def _script_page(rows) -> str:
 
 
 def build_html(name: str, day: dt.date, rows: Sequence[Tuple[Dict, Optional[Dict], str]],
-               doc_links: Optional[Dict[str, str]] = None) -> str:
+               doc_links: Optional[Dict[str, str]] = None, *, scores: bool = True) -> str:
     """rows: (meeting, result or None, skipped reason), any order (shown by start
-    time). doc_links: {recording_id: audit doc URL}."""
+    time). doc_links: {recording_id: audit doc URL}. scores=False: no score
+    anywhere (the rings and the tabs' numbers), for the office channels."""
     rows = sorted(rows, key=lambda x: fathom.start_ct(x[0]))
     links = doc_links or {}
     pages = [_overview(name, day, rows, summary(rows))]
@@ -848,7 +852,8 @@ def build_html(name: str, day: dt.date, rows: Sequence[Tuple[Dict, Optional[Dict
     pages.append(_script_page(rows))
     return (f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>'
             f'{html.escape(name)} — 1st Round Scorecard — {day:%b} {day.day}</title>'
-            f"<style>{CSS}</style></head><body>{''.join(pages)}</body></html>")
+            f"<style>{CSS}</style></head><body{'' if scores else ' class=noscore'}>"
+            f"{''.join(pages)}</body></html>")
 
 
 def file_name(name: str, day: dt.date) -> str:
@@ -859,12 +864,14 @@ def file_name(name: str, day: dt.date) -> str:
 # tall enough for the overall page and a busy interview (12/8: 11.9in and 11.4in
 # of content); only the script runs onto a second page
 PAGE_W, PAGE_H = "6.5in", "13.5in"
-MARGIN_IN, MIN_H_IN, MAX_H_IN = 0.35, 8.0, 13.5
+# Megan, 2026-12-10: a long interview (7-8 things to fix) ran onto a second page
+# -- 20 pages for 10 interviews. "I don't want more pages": one tab = one page,
+# however tall; MAX_H_IN is only a guard.
+MARGIN_IN, MIN_H_IN, MAX_H_IN = 0.35, 8.0, 40.0
 
 # Megan, 2026-12-09: Slack's viewer shrinks each page to fit the window and can't
 # zoom, and she doesn't want more pages -- so each page is cut to the height of
 # what is on it (a 9in interview no longer sits on a 13.5in page) and shows bigger.
-# Taller than MAX_H_IN (the script) still runs onto a second page.
 _FIT_PAGES = """([w, margin, lo, hi]) => {
   const css = [];
   document.querySelectorAll('.page').forEach((p, i) => {
@@ -913,11 +920,13 @@ def render(page_html: str, out: Path) -> Path:
     return out
 
 
-def make(name: str, day: dt.date, rows, doc_links=None, out_dir: Optional[Path] = None) -> Optional[Path]:
+def make(name: str, day: dt.date, rows, doc_links=None, out_dir: Optional[Path] = None,
+         *, scores: bool = True) -> Optional[Path]:
     """The day's PDF for one interviewer, or None (printed) if it can't be made."""
     out_dir = out_dir or Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards" / "pdf"
     try:
-        return render(build_html(name, day, rows, doc_links), out_dir / file_name(name, day))
+        return render(build_html(name, day, rows, doc_links, scores=scores),
+                      out_dir / file_name(name, day))
     except Exception as exc:  # noqa: BLE001
         print(f"  {name}: day PDF not made ({type(exc).__name__}: {exc}) -- text replies instead")
         return None
