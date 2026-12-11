@@ -419,3 +419,70 @@ class OwnerGetsTheKeyForHisPhone(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AlreadySetUpAsksForNothing(unittest.TestCase):
+    """Running the setup again on a Mac that has it must not re-enrol.
+
+    `_run` opens with the user name and password boxes, and the step after the
+    text-message code is pressing Verify on Apex's "Configure authenticator
+    app" page -- which MINTS A NEW KEY and retires the one Lucy signs in with,
+    along with the matching entry on the owner's phone.
+
+    Caught one step short on 2026-12-11, part-way through a second run on an
+    office machine set up the week before: the owner was asked for a code from
+    his phone and said so. A real enrolment needs him stood at that Mac with
+    the phone, so a wasted run costs somebody a trip and a finished one costs
+    a working login.
+    """
+
+    def _creds(self, value):
+        return mock.patch.object(S.L, "creds", lambda: value)
+
+    def test_a_machine_already_set_up_is_told_so_and_asked_nothing(self):
+        said = []
+        with self._creds({"username": "u", "password": "p", "totp_key": "K" * 16}), \
+                mock.patch.object(S, "run", lambda *a, **k: self.fail(
+                    "run() must not be reached on a machine already set up")), \
+                mock.patch.object(S, "already_set_up",
+                                  lambda *a, **k: said.append("told") or 0):
+            self.assertEqual(0, S.main([]))
+        self.assertEqual(["told"], said)
+
+    def test_a_machine_with_no_setup_still_runs(self):
+        ran = []
+        with self._creds({}), \
+                mock.patch.object(S, "run", lambda *a, **k: ran.append("ran") or 0):
+            self.assertEqual(0, S.main([]))
+        self.assertEqual(["ran"], ran)
+
+    def test_half_finished_setup_falls_through_and_finishes(self):
+        """`creds()` answers {} unless all three are saved, so a setup that
+        stopped after the password still completes rather than being told it
+        is done."""
+        ran = []
+        with self._creds({}), \
+                mock.patch.object(S, "run", lambda *a, **k: ran.append("ran") or 0):
+            S.main([])
+        self.assertEqual(["ran"], ran)
+
+    def test_again_re_enrols_but_warns_first(self):
+        warned, ran = [], []
+        with self._creds({"username": "u", "password": "p", "totp_key": "K" * 16}), \
+                mock.patch.object(S, "say",
+                                  lambda ask, body, **k: warned.append(body)), \
+                mock.patch.object(S, "run", lambda *a, **k: ran.append("ran") or 0):
+            S.main(["--again"])
+        self.assertEqual(["ran"], ran)
+        self.assertTrue(warned, "--again must say the existing key stops working")
+        self.assertIn("stops working", warned[0])
+
+    def test_phone_still_works_on_a_set_up_machine(self):
+        """--phone is the read-only way to see the key again, and is what the
+        guard points people at -- so it must not be swallowed by it."""
+        shown = []
+        with self._creds({"username": "u", "password": "p", "totp_key": "K" * 16}), \
+                mock.patch.object(S, "show_phone_key",
+                                  lambda *a, **k: shown.append("shown") or 0):
+            self.assertEqual(0, S.main(["--phone"]))
+        self.assertEqual(["shown"], shown)

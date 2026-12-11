@@ -798,12 +798,62 @@ def _finish(log, ask, end) -> int:
             pass
 
 
+SAY_ALREADY_SET_UP = (
+    "Apex is already set up on this computer.\n\n"
+    "Lucy signs in by herself. There is nothing to do, and nothing was "
+    "changed.\n\n"
+    "To see the key again so you can add Apex to your phone, run this the "
+    "same way with --phone on the end.")
+
+SAY_AGAIN_REPLACES = (
+    "This computer is already set up, and --again REPLACES it.\n\n"
+    "The key Lucy signs in with stops working the moment the new one is "
+    "verified, and so does the Apex entry on your phone. You will type a "
+    "text-message code again, and add the new key to your phone again.")
+
+
+def already_set_up(ask=None, wait_s=None) -> int:
+    """--- THE GUARD. Say it is done, change nothing, and ask for nothing.
+
+    `_run` opens with the user name and password boxes, and the step after
+    the text-message code is pressing Verify on Apex's "Configure
+    authenticator app" page. That page MINTS A NEW KEY: finishing it on a Mac
+    that was already set up invalidates the key Lucy has been signing in with,
+    and the matching entry on the owner's phone with it.
+
+    Nothing about the old command said so. It looked idempotent and was not.
+    Megan, 2026-12-11, part-way through a second run on Raf's machine: *"it's
+    asking for a code from his phone but we set up the authenticator for lucy
+    to use last week??"* -- caught at the code box, one step short. A real
+    enrolment needs the owner stood at that Mac with his phone, so a wasted
+    run costs somebody a trip, and a finished one costs a working login.
+
+    What usually brings a person back here is wanting to see the key again,
+    which is `--phone` and reads the saved login without touching Apex. So
+    that is what this points at.
+    """
+    if ask is None:
+        from automations.icd_alerts import dialogs as ask
+    say(ask, SAY_ALREADY_SET_UP,
+        wait_s=BACKUP_WAIT_S if wait_s is None else wait_s)
+    return 0
+
+
 def main(argv=None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if "--phone" in args:
         return show_phone_key()
     if "--finish" in args:
         return finish()
+    # ALREADY SET UP IS NOT A REASON TO ASK AGAIN. `L.creds()` answers {}
+    # unless the user name, the password AND the authenticator key are all
+    # saved, so a half-finished setup still falls through to `run` and
+    # finishes properly.
+    if "--again" not in args and L.creds():
+        return already_set_up()
+    if "--again" in args and L.creds():
+        from automations.icd_alerts import dialogs as _ask
+        say(_ask, SAY_AGAIN_REPLACES, wait_s=BACKUP_WAIT_S)
     return run()
 
 
