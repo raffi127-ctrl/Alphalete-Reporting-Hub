@@ -12690,6 +12690,48 @@
    "timeout_minutes": 30,
    "_note": "NO not_before ON PURPOSE (Maud 2026-12-03 'move it earlier'): with 09:00 the 04:00 pass reached it early, parked it, and it waited for the whole pass (still pending at 13:17). Apex data is ready by Thursday 04:00, so it runs in the early pass. ADDED 2026-12-01 (Maud: 'updated every week on Thursday mornings ... Lucy should be able to access [Raf's Admins + OS] apex without me'). READ-ONLY on Apex: reads every pay period's Office Admin lines from Raf's (Admins) + (OS) accounts under the Apex lock (apex_guard block), Lucy signing in by herself with user name + password only -- NO 2-step is ever added (Maud 2026-12-01) -- from each account's saved login (raf-apex-admins / raf-apex-os, made by raf_admin_pay.setup on Maud's Mac + push_cred_file). Rebuilds 'Raf Admin Pay - Current Admins' and replaces the SAME Drive file (1UDxbPLr..., raffi127 drive-full-token, pushed to Lucy 4). Lucy 4 (Maud 2026-12-01: 'Can this be on Lucy 3 or 4'), NEVER Lucy 2: Carlos's Apex session lives on Lucy 2 and this must never touch it (own profiles under ~/.config/recruiting-report/raf-apex-*-profile, kills no process). All-or-nothing: an unreadable account leaves the Drive file as is and exits 1. `lucy rerun raf_admin_pay --dry-run` = build only."
   },
+  "install_org_board_roster_watch_agent": {
+   "on_scheduler": false,
+   "machine": "Lucy 4",
+   "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Present only so `lucy rerun install_org_board_roster_watch_agent --machine \"Lucy 4\"` can install/refresh the STANDALONE com.alphalete.org-board-roster-watch LaunchAgent (daily 7:35 PM Central, deploy/org_board_roster_watch.sh). ADDED 2026-12-11 (Maud: DM her every time someone is added to or removed from the Org Sales Board). Read-only on the Sheet. The saved list lives on that machine (output/org_board_roster_watch/state.json), so run it on ONE Lucy only or Maud gets every DM twice.",
+   "display_name": "Install Org Sales Board added/removed watch (daily 7:35 PM)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "org-board-roster-watch"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 5,
+   "verify": null
+  },
+  "org_board_roster_watch": {
+   "on_scheduler": false,
+   "machine": "Lucy 4",
+   "display_name": "Org Sales Board: added / removed DM",
+   "source_type": "api",
+   "data_sources": [],
+   "command": [
+    "automations.org_board_roster_watch.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 15,
+   "verify": null,
+   "_note": "ADDED 2026-12-11 (Maud: 'send me a DM every time someone gets added or removed from the Org Sales Board'). Real schedule = the standalone LaunchAgent (install_org_board_roster_watch_agent), daily 7:35 PM Central with --send. base_args empty = DRY-RUN: `lucy rerun org_board_roster_watch` prints the board count and any change since the last check, sends and saves nothing."
+  },
   "install_raf_daily_expenses_agent": {
    "on_scheduler": false,
    "machine": "Lucy 4",
