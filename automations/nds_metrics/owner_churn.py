@@ -60,6 +60,11 @@ sent without --dm or --thread-ts, and --dm goes to those Slack ids only.
 thread); --thread-owners = only those owners' rows in the thread's copy
 (Carlos 2026-12-01: "also post the churn for me khlail colten jiaro as
 well"), the DM keeps every owner asked for.
+
+Asked for again later in the day (--views-only --refresh): the views are pulled
+fresh, and since Lucy 1's Tableau login is on TOMORROW's date by the evening
+(12/6, 12/10: Carlos 22/360 there, 28/383 on his own login), day_back() puts
+the buckets back on today.
 Python 3.9-safe (Lucy runtime).
 """
 from __future__ import annotations
@@ -255,18 +260,94 @@ def read_offices(queries: Sequence[str], today: dt.date, log=print,
     return [found[q] for q in queries if q in found], missing
 
 
-def offices_from_views(queries: Sequence[str], today: dt.date, log=print
+def offices_from_views(queries: Sequence[str], today: dt.date, log=print, fresh: bool = False
                        ) -> Tuple[List[OfficeChurn], List[str]]:
     """The picture's offices straight off Tableau's churn views, without the
     150-day order-log exports (several minutes each): an owner is NDS unless
     the name is Rafael's (his D2D view). For the Morning Reports PDF page
     (Carlos 2026-12-06: "lets add to the morning report you send via text"),
-    which has to be ready by ~6:30. -> (offices on a view, names on none)."""
+    which has to be ready by ~6:30. `fresh` = pulled again now, on today's
+    date (day_back). -> (offices on a view, names on none)."""
     offices = [OfficeChurn(q, "D2D" if "RAFAEL" in q.upper() else "NDS", {}, {}, 0)
                for q in queries]
-    apply_views(offices, tableau_views(offices, today, log=log), log=log)
+    apply_views(offices, tableau_views(offices, today, log=log, fresh=fresh), log=log)
+    if fresh:
+        day_back(offices, today, log=log)
     found = [o for o in offices if o.views.get("phones")]
     return found, [o.label for o in offices if not o.views.get("phones")]
+
+
+# ------------------------------------------- a login that is a day ahead ----
+
+def edge_lines(header: Sequence[str], rows: list, today: dt.date) -> Tuple[Dict[str, List[List[int]]], List[int]]:
+    """-> ({kind: [[disconnected, activated] per bucket]}, [0-30 day activations
+    today, tomorrow]). The first = the lines on each bucket's LAST day (30, 60,
+    90, 120 days since they posted): still in it today, gone from it tomorrow."""
+    from automations.nds_churn import compute as NCC
+    edge = {k: [[0, 0] for _b in BUCKETS] for k in KINDS}
+    recent, seen = [0, 0], set()
+    for ln in NCC.records_from_rows(list(header), rows):
+        cls, st = NCC.box_class(ln), (ln.get("status") or "").lower()
+        key = (cls, NCC._line_key(ln))
+        if cls not in ("wireless", "byod") or st not in NCC.ACTIVATED or not ln.get("posted") or key in seen:
+            continue
+        seen.add(key)
+        age = (today - ln["posted"]).days
+        recent[0] += 0 <= age <= 30
+        recent[1] += -1 <= age <= 29
+        for i, (_b, _lo, hi) in enumerate(BUCKETS):
+            if age == hi:
+                for kind in ("phones", "nonbyod" if cls == "wireless" else "byod"):
+                    edge[kind][i][0] += st in NCC.DISCONNECTED
+                    edge[kind][i][1] += 1
+    return edge, recent
+
+
+def one_day_back(view: Dict[str, Dict[str, int]], edge: Sequence[Sequence[int]]) -> Dict[str, Dict[str, int]]:
+    """Tomorrow's buckets -> today's: each takes its own last day back and
+    gives up the last day of the bucket before it."""
+    out = {}
+    for i, (b, _lo, _hi) in enumerate(BUCKETS):
+        out[b] = {k: max(0, (view.get(b) or {}).get(k, 0) + edge[i][j] - (edge[i - 1][j] if i else 0))
+                  for j, k in enumerate(("disc", "act"))}
+    return out
+
+
+def day_back(offices: Sequence[OfficeChurn], today: dt.date, log=print, path: Optional[Path] = None) -> bool:
+    """Is this login's Tableau already on tomorrow? Then put every NDS owner's
+    buckets back on today, with the order log's own lines on each bucket's last
+    day. The order log says which day the view is on: its 0-30 day activations
+    today and tomorrow, next to the view's. -> True when it moved them.
+    Rafael's D2D view is left as it is."""
+    from automations.nds_metrics import run as NM
+    from automations.office_metrics import nds_orderlog as NO
+    nds = [o for o in offices if o.source == "NDS" and o.views.get("phones")]
+    if not nds:
+        return False
+    path = path or NM.pull(today, log=log, days=LOOKBACK_DAYS, out=OUT_DIR / (
+        "nds_orderlog_%dd_%s_%s.csv" % (LOOKBACK_DAYS, today.isoformat(), dt.datetime.now().strftime("%H%M"))))
+    cols, data, i_owner = OW.load_export(NO._read_csv(path), log=lambda m: None)
+    got, off = {}, [0, 0]
+    for o in nds:
+        rows, hit = OW.office_rows(cols, data, i_owner, o.label)
+        if len(hit) == 1:
+            got[o.label], recent = edge_lines(cols.header, rows, today)
+            view = o.views["phones"][BUCKETS[0][0]]["act"]
+            off = [off[d] + abs(view - recent[d]) for d in (0, 1)]
+    if not got or off[1] >= off[0]:
+        log("[owner-churn] this login's Tableau is on %s: buckets left as they are (off the order log by %d line(s), %d if it "
+            "were tomorrow's)" % (today.isoformat(), off[0], off[1]))
+        return False
+    log("[owner-churn] this login's Tableau is already on %s (0-30 day activations off the order log by %d line(s), %d for "
+        "today's): buckets put back on %s" % ((today + dt.timedelta(days=1)).isoformat(), off[1], off[0], today.isoformat()))
+    for o in nds:
+        for kind in KINDS if o.label in got else ():
+            if o.views.get(kind):
+                was = o.views[kind]
+                o.views[kind] = one_day_back(was, got[o.label][kind])
+                log("[owner-churn] %s %s: %s" % (o.label, KIND_LABEL[kind], "  ".join("%s %d/%d (was %d/%d)" % (
+                    b, o.views[kind][b]["disc"], o.views[kind][b]["act"], was[b]["disc"], was[b]["act"]) for b, _lo, _hi in BUCKETS)))
+    return True
 
 
 def _band(rate: float) -> str:
@@ -447,19 +528,21 @@ def _pulled_together(paths: Sequence[Path]) -> bool:
     return max(times) - min(times) <= PULL_SPREAD_S
 
 
-def tableau_views(offices: Sequence[OfficeChurn], today: dt.date, log=print
+def tableau_views(offices: Sequence[OfficeChurn], today: dt.date, log=print, fresh: bool = False
                   ) -> Dict[str, Dict[str, Dict[str, Dict[str, int]]]]:
     """{'phones' | 'nonbyod' | 'byod': {label: {bucket: {'act', 'disc'}}}}: the
     ICD total phones off Tableau's own churn views -- unfiltered (BYODs in, no
     Air) and with the "Non-BYOD or BYOD" filter set to each value. NDS owners:
     Smart Circle's CHURNRATES ChurnALlExp sliced to the owner. Rafael (D2D):
     his office's WirelessLocalOffice view (locked to RAFAEL HIDALGO),
-    unfiltered only (D2D_FILTERED). Missing = no view."""
+    unfiltered only (D2D_FILTERED). Missing = no view. `fresh` = pull again
+    into files of their own, this morning's stay as they are."""
+    day = today.isoformat() + (dt.datetime.now().strftime("_%H%M") if fresh else "")
     out: Dict[str, Dict[str, Dict[str, Dict[str, int]]]] = {k: {} for k in KINDS}
     nds = [o for o in offices if o.source == "NDS"]
     if nds:
         from automations.office_metrics import nds_churn as NC
-        pulls = [(kind, url, OUT_DIR / ("nds_churn_view_%s_%s.csv" % (slug, today.isoformat())))
+        pulls = [(kind, url, OUT_DIR / ("nds_churn_view_%s_%s.csv" % (slug, day)))
                  for kind, url, slug in (
                      ("phones", NC.CHURN_VIEW_URL, "all"),
                      ("nonbyod", filtered_url(NC.CHURN_VIEW_URL, value=NONBYOD), "all_nonbyod"),
@@ -491,7 +574,7 @@ def tableau_views(offices: Sequence[OfficeChurn], today: dt.date, log=print
         kinds = (("phones", "rafael"), ("nonbyod", "rafael_nonbyod"), ("byod", "rafael_byod"))
         for kind, slug in kinds if D2D_FILTERED else kinds[:1]:
             try:
-                path = OUT_DIR / ("wireless_churn_%s_%s.csv" % (slug, today.isoformat()))
+                path = OUT_DIR / ("wireless_churn_%s_%s.csv" % (slug, day))
                 if not _fresh(path):
                     if kind == "phones":
                         path.parent.mkdir(parents=True, exist_ok=True)
@@ -606,18 +689,19 @@ def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         today: Optional[dt.date] = None, check: bool = False,
         thread_ts: Optional[str] = None, thread_owners: Optional[Sequence[str]] = None,
         force: bool = False, views_only: bool = False, bundle: Optional[str] = None,
-        bundle_dry: bool = False) -> int:
+        bundle_dry: bool = False, refresh: bool = False) -> int:
     """`thread_ts` (a ts or "today") = the picture also goes in the NDS
     Metrics thread, after the DM; `thread_owners` = only those owners on the
     thread's copy (the DM keeps everyone). `views_only` = Tableau's churn
-    views only, no order-log exports (offices_from_views). `bundle` = drop the
+    views only, no order-log exports (offices_from_views); with `refresh` they
+    are pulled again and put on today's date (day_back). `bundle` = drop the
     picture into that text bundle as its BUNDLE_PART page (the Morning
     Reports PDF); a failure tells the bundle there is no page today rather
     than holding the PDF to its last tick."""
     today = today or dt.date.today()
     try:
         if views_only:
-            offices, missing = offices_from_views(queries, today, log=log)
+            offices, missing = offices_from_views(queries, today, log=log, fresh=refresh)
         else:
             offices, missing = read_offices(queries, today, log=log)
             for o in offices:
@@ -908,4 +992,4 @@ def entry(args: Sequence[str]) -> int:
                thread_ts=OW._arg(args, "--thread-ts"),
                thread_owners=OW.names_after(args, "--thread-owners") or None,
                force="--force" in args, views_only="--views-only" in args,
-               bundle=OW._arg(args, "--bundle"), bundle_dry="--bundle-dry" in args)
+               bundle=OW._arg(args, "--bundle"), bundle_dry="--bundle-dry" in args, refresh="--refresh" in args)

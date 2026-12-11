@@ -478,7 +478,7 @@ class MorningPdfPage(unittest.TestCase):
                  "byod": {"Carlos Hidalgo": buckets((143, 36, 0, 0), (11, 3, 0, 0))}}
         seen = []
         with mock.patch.object(OC, "tableau_views",
-                               side_effect=lambda offs, today, log=None: seen.extend(offs) or views):
+                               side_effect=lambda offs, today, log=None, fresh=False: seen.extend(offs) or views):
             found, missing = OC.offices_from_views(["Carlos Hidalgo", "Rafael Hidalgo", "Nobody Here"],
                                                    TODAY, log=lambda m: None)
         self.assertEqual([o.label for o in found], ["Carlos Hidalgo", "Rafael Hidalgo"])
@@ -639,6 +639,57 @@ class HandOff(unittest.TestCase):
         owners = args[args.index("--owner-churn") + 1].split(";")
         self.assertEqual(owners, ["Carlos Hidalgo", "Khalil Mansour", "Colten Wright", "Jairo Ruiz"])
 
+
+
+class DayAhead(unittest.TestCase):
+    """2026-12-10: Carlos asked for the morning report again at 7pm. Lucy 1's Tableau login was already on 12/11
+    (Carlos 0-30 Day 22/360 there, 28/383 on his own login)."""
+
+    def rows(self):
+        out, byod = [HDR], dict(device="XT2215-1", plan="BYOD")
+        for i, age in enumerate((0, 3, 29, 30, 30, 31, 59, 60, 61, 90, 90, 91, 119, 120, 120, 121)):
+            out += ln("A%d" % i, age, status="Disconnected" if i % 3 == 0 else "Posted")
+            out += ln("B%d" % i, age, status="Disconnected" if i % 2 else "Posted", **byod)
+        return out + ln("TAB", 30, device="iPad Air 11 - 128GB - Blue") + ln("UP", 30, tn="upgrade")
+
+    def on(self, day):
+        """An office whose three views are what Tableau would show on `day`."""
+        from automations.nds_metrics import owner_weeks as OW
+        cols, data, i_owner = OW.load_export(self.rows(), log=lambda m: None)
+        rows, _hit = OW.office_rows(cols, data, i_owner, "Khalil Mansour")
+        _total, per = OC.office_churn(cols.header, rows, day)
+        o = OC.OfficeChurn("Khalil Mansour", "NDS", {}, {}, 0)
+        at = lambda cls, b, k: ((per.get(cls) or {}).get(b) or {}).get(k, 0)
+        o.views = {"nonbyod": {b: {k: at("wireless", b, k) for k in ("act", "disc")} for b, _l, _h in OC.BUCKETS},
+                   "byod": {b: {k: at("byod", b, k) for k in ("act", "disc")} for b, _l, _h in OC.BUCKETS}}
+        o.views["phones"] = {b: {k: o.views["nonbyod"][b][k] + o.views["byod"][b][k] for k in ("act", "disc")} for b, _l, _h in OC.BUCKETS}
+        return o
+
+    def back(self, o):
+        with mock.patch("automations.office_metrics.nds_orderlog._read_csv", return_value=self.rows()):
+            return OC.day_back([o], TODAY, log=lambda m: None, path="x.csv")
+
+    def test_tomorrows_buckets_become_todays(self):
+        o, want = self.on(TODAY + dt.timedelta(days=1)), self.on(TODAY)
+        self.assertNotEqual(o.views, want.views)
+        self.assertTrue(self.back(o))
+        self.assertEqual(o.views, want.views)                         # every bucket, all three groups
+
+    def test_a_login_on_todays_date_is_left_alone(self):
+        o, want = self.on(TODAY), self.on(TODAY)
+        self.assertFalse(self.back(o))
+        self.assertEqual(o.views, want.views)
+
+    def test_only_a_refresh_looks(self):
+        with mock.patch.object(OC, "tableau_views", return_value={}) as tv, mock.patch.object(OC, "day_back") as back:
+            OC.offices_from_views(["Khalil Mansour"], TODAY, log=lambda m: None)
+            back.assert_not_called()                                  # the 5:45 page: the morning login is on the right day
+            OC.offices_from_views(["Khalil Mansour"], TODAY, log=lambda m: None, fresh=True)
+            back.assert_called_once()
+        self.assertEqual([c[1]["fresh"] for c in tv.call_args_list], [False, True])
+        with mock.patch.object(OC, "run", return_value=0) as run:
+            OC.entry(["--owner-churn", "Khalil Mansour", "--views-only", "--refresh"])
+            self.assertTrue(run.call_args[1]["refresh"])
 
 
 class ChurnDiag(unittest.TestCase):
