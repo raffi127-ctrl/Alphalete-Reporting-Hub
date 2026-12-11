@@ -24,12 +24,13 @@ data rows the pull backfills every period of the year (newest first), not just t
   python -m automations.raf_override_by_icd.run --no-pull --picture force --dry-run
 EXTRA ROWS UNDER THE ICD GRID (Maud 2026-12-11: "make sure Credico gets added to Raf", plus his Special
 Overrides and the Profit Sharing she posts — "add to ICD picture"):
-  + Credico            Tableau MY OVERRIDE SUMMARY with Select Overrides = Credico, per month (same pull as
-                       Carlos's, carlos_security_ledger.write_credico) -> tab 'Credico Overrides (Tableau)';
-                       the grid adds every ICD's processed-week columns (not 'Period Total', not the grand-total row).
-  + Special Override   Tableau ResATTSpecialDealOverride-Raf / RafOverrideBonus, sheet 'Payout- Raf wow' (same view
+  Credico              Tableau MY OVERRIDE SUMMARY with Select Overrides = Credico, per month (same pull as
+                       Carlos's, carlos_security_ledger.write_credico) -> tab 'Credico Overrides (Tableau)'. Since
+                       12/11 it is ADDED INTO each ICD's weekly cell (part of standard), not its own row.
+  SPECIAL & PROFIT SHARING  a purple section bar, then two lilac rows (Maud 12/11: "show a little different"):
+  Special Override   Tableau ResATTSpecialDealOverride-Raf / RafOverrideBonus, sheet 'Payout- Raf wow' (same view
                        raf_special_slack reads) -> tab 'Special Override (Tableau)', 'Raf Payout Total' per week.
-  + Profit Sharing     read from Running TOTALS 2026 '2026 PERIODS' table (col D, typed by Maud); shown once per
+  Profit Sharing       read from Running TOTALS 2026 '2026 PERIODS' table (col D, typed by Maud); shown once per
                        period, in that period's newest week column.
   ALL OVERRIDES        standard + the three above.
 The grid formula + the row styling are (re)written every run, so the sheet can't drift from this file.
@@ -63,24 +64,32 @@ TOTALS_TAB = "Running TOTALS 2026"                          # '2026 PERIODS' tab
 EPOCH = dt.date(1899, 12, 30)
 
 C, S = "'%s'!" % CREDICO_TAB, "'%s'!" % SPECIAL_TAB
+SECTION = "SPECIAL & PROFIT SHARING"                       # separator row: a different kind of money (Maud 12/11)
+SPEC_LABEL, PS_LABEL = "Special Override", "Profit Sharing (per period)"
+# Credico is folded INTO each ICD's weekly cell (Maud 12/11: "Can the Credico be part of the Standard overrides"),
+# so the ICD list is the standard ICDs plus any Credico-only ICD; 'Period Total' columns + the grand-total row skipped.
+CRED_OK = '(' + C + 'B2:B3000<>"")*(' + C + 'B2:B3000<>"Override Grand Total To Icd")*(' + C + 'D2:D3000<>"Period Total")'
 GRID_FORMULA = (
-    '=LET(wk,SORT(UNIQUE(FILTER(A2:A,A2:A<>"")),1,FALSE),icd,UNIQUE(FILTER(D2:D,D2:D<>"")),'
+    '=LET(wk,SORT(UNIQUE(FILTER(A2:A,A2:A<>"")),1,FALSE),'
+    'icdall,UNIQUE(VSTACK(FILTER(D2:D,D2:D<>""),IFERROR(FILTER(' + C + 'B2:B3000,' + CRED_OK + '),""))),'
+    'icd,FILTER(icdall,icdall<>""),'
     'hdr,MAP(wk,LAMBDA(w,"P"&REGEXEXTRACT(XLOOKUP(w,A2:A,C2:C),"\\d+$")&CHAR(10)&"wk "&TEXT(w,"m/d"))),'
-    'grid,MAKEARRAY(ROWS(icd),ROWS(wk),LAMBDA(r,c,SUMIFS(F2:F,D2:D,INDEX(icd,r),A2:A,INDEX(wk,c)))),'
+    'grid,MAKEARRAY(ROWS(icd),ROWS(wk),LAMBDA(r,c,SUMIFS(F2:F,D2:D,INDEX(icd,r),A2:A,INDEX(wk,c))'
+    '+SUMPRODUCT((' + C + 'B2:B3000=INDEX(icd,r))*(' + C + 'D2:D3000=TEXT(INDEX(wk,c),"mm/dd/yyyy")),' + C + 'E2:E3000))),'
     'tot,BYROW(grid,LAMBDA(x,SUM(x))),'
     'act,BYROW(grid,LAMBDA(x,SUMPRODUCT(--(CHOOSECOLS(x,SEQUENCE(MIN(8,COLUMNS(x))))<>0)))),'
     'body,SORT(FILTER(HSTACK(icd,tot,grid),act>0),2,FALSE),'
     'std,BYCOL(CHOOSECOLS(body,SEQUENCE(1,COLUMNS(body)-2,3)),LAMBDA(x,SUM(x))),'
-    'cred,TRANSPOSE(MAP(wk,LAMBDA(w,SUMPRODUCT((' + C + 'D2:D3000=TEXT(w,"mm/dd/yyyy"))*(' + C + 'B2:B3000<>"Override Grand Total To Icd"),' + C + 'E2:E3000)))),'
     'spec,TRANSPOSE(MAP(wk,LAMBDA(w,SUMIFS(' + S + 'F2:F,' + S + 'A2:A,w)))),'
     'pls,MAP(wk,LAMBDA(w,XLOOKUP(w,A2:A,C2:C))),'
     "ps,TRANSPOSE(MAP(wk,pls,LAMBDA(w,pl,IF(w=MAX(FILTER(wk,pls=pl)),"
     "SUMIFS('" + TOTALS_TAB + "'!D17:D29,'" + TOTALS_TAB + "'!A17:A29,VALUE(REGEXEXTRACT(pl,\"\\d+$\"))),0)))),"
-    'all,ARRAYFORMULA(std+cred+spec+ps),'
+    'all,ARRAYFORMULA(std+spec+ps),'
     'VSTACK(HSTACK("ICD  ·  every week on file"&CHAR(10)&"color = pay period","Total",TRANSPOSE(hdr)),'
-    'HSTACK("STANDARD TOTAL",SUM(std),std),body,'
-    'HSTACK("+ Credico",SUM(cred),cred),HSTACK("+ Special Override",SUM(spec),spec),'
-    'HSTACK("+ Profit Sharing (per period)",SUM(ps),ps),HSTACK("ALL OVERRIDES",SUM(all),all)))')
+    'HSTACK("STANDARD + CREDICO",SUM(std),std),body,'
+    'HSTACK("' + SECTION + '","",MAKEARRAY(1,ROWS(wk),LAMBDA(r,c,""))),'
+    'HSTACK("' + SPEC_LABEL + '",SUM(spec),spec),HSTACK("' + PS_LABEL + '",SUM(ps),ps),'
+    'HSTACK("ALL OVERRIDES",SUM(all),all)))')
 
 
 def _check_login() -> None:
@@ -168,16 +177,26 @@ def ensure_grid(svc) -> str:
     cfs = next(x.get("conditionalFormats", []) for x in svc.get(
         spreadsheetId=RAF_PNL, fields="sheets(properties(sheetId),conditionalFormats)").execute()["sheets"]
         if x["properties"]["sheetId"] == gid)
-    if any("ALL OVERRIDES" in json.dumps(c) for c in cfs):
+    if any(SECTION in json.dumps(c) for c in cfs):
         return "grid formula set (styling already there)"
+    # drop this module's older extra-row rules (12/11 first version: '+ ' italic, ALL OVERRIDES gray)
+    mine = [i for i, c in enumerate(cfs) if any(k in json.dumps(c) for k in ("ALL OVERRIDES", 'LEFT($I3,2)'))]
+    reqs = [{"deleteConditionalFormatRule": {"sheetId": gid, "index": i}} for i in sorted(mine, reverse=True)]
     gray = {"red": 0.929, "green": 0.949, "blue": 0.969}
+    purple = {"red": 0.333, "green": 0.192, "blue": 0.522}          # section bar (dark, white text)
+    lilac = {"red": 0.937, "green": 0.914, "blue": 0.973}           # Special / Profit Sharing rows
+    white = {"red": 1, "green": 1, "blue": 1}
+    ink = {"red": 0.333, "green": 0.192, "blue": 0.522}
     rng = lambda c0, c1: {"sheetId": gid, "startRowIndex": 2, "endRowIndex": 400, "startColumnIndex": c0, "endColumnIndex": c1}
     rule = lambda r, f, fmt: {"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [r], "booleanRule": {
         "condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": f}]}, "format": fmt}}}}
-    svc.batchUpdate(spreadsheetId=RAF_PNL, body={"requests": [
-        rule(rng(8, 10), '=LEFT($I3,2)="+ "', {"textFormat": {"italic": True}}),
+    reqs += [
         rule(rng(8, 90), '=$I3="ALL OVERRIDES"', {"backgroundColor": gray, "textFormat": {"bold": True}}),
-    ]}).execute()
+        rule(rng(8, 90), '=OR($I3="%s",$I3="%s")' % (SPEC_LABEL, PS_LABEL),
+             {"backgroundColor": lilac, "textFormat": {"italic": True, "foregroundColor": ink}}),
+        rule(rng(8, 90), '=$I3="%s"' % SECTION, {"backgroundColor": purple, "textFormat": {"bold": True, "foregroundColor": white}}),
+    ]
+    svc.batchUpdate(spreadsheetId=RAF_PNL, body={"requests": reqs}).execute()
     return "grid formula set + extra-row styling added"
 
 
