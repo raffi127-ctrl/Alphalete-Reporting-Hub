@@ -697,6 +697,11 @@ RECIPIENTS: dict = {
         # Nobilis Marketing Group, salio del equipo de Starr). Agregado primero
         # al grupo VIVO; aca para que seed_groups no lo saque.
         "nobilismarketinggroup@gmail.com",
+        # IN 2026-12-11 (Rafael, respondiendo el Captainship Report 12/8 de
+        # Starr: "Can we add Jean to these emails?"): Jean, promocion nueva
+        # bajo Oren, se esta incorporando y va a vender en su codigo.
+        # Agregado al grupo VIVO y aca, para que seed_groups no lo saque.
+        "jeangood003@gmail.com",
         "nataliagwarda@gmail.com", "omniamanagementinc@gmail.com",
         "raffi127@gmail.com", "starr.novamanagement@gmail.com",
         # OUT 2026-08-25, two-week zero rule: William Sassenberg
