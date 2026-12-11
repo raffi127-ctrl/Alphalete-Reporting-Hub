@@ -17,6 +17,7 @@ WHERE THE DATA COMES FROM
     python -m automations.spectrum_order_log.run              # dry run: build, post nothing
     python -m automations.spectrum_order_log.run --sample     # DM the same thread to Eve only
     python -m automations.spectrum_order_log.run --post       # #alphalete-sales post: name index + one reply per rep
+    python -m automations.spectrum_order_log.run --find <account #> "<customer>"   # READ-ONLY: print matching lines
 
 Runs on a Lucy with Raf's Tableau (rhidalgo): Lucy 1, 3 or 4.
 """
@@ -383,6 +384,16 @@ def shape(fields: list, rows: list) -> "list[dict]":
     return sorted(out, key=_key)
 
 
+def find_lines(recs: "list[dict]", needles: "list[str]") -> "list[dict]":
+    """Lines where any needle (account #, order #, customer, rep) shows up in
+    any column, case and spaces ignored. Eve 12/11: watch for one sale from the
+    sale transfers form to land in the log."""
+    want = [" ".join(n.lower().split()) for n in needles if n.strip()]
+    return [r for r in recs
+            if any(w in " ".join(" | ".join(str(v) for v in r.values()).lower().split())
+                   for w in want)]
+
+
 # ------------------------------------------------------------------ xlsx
 # Columns on each rep's own tab (Raf 2026-11-25: "Can we do a tab per rep?").
 # Rep is in the tab name and Sale Week is in each section banner, so both drop.
@@ -643,10 +654,21 @@ def main(argv=None) -> int:
                    help="same sample, group DM Maud + Eve (Eve 12/04: Raf didn't answer)")
     g.add_argument("--post", action="store_true",
                    help="#alphalete-sales: one thread, name index + a file per rep")
+    g.add_argument("--find", nargs="+", metavar="TEXT",
+                   help="READ-ONLY: print the lines matching an account #, order #, "
+                        "customer or rep -- no file, no post, no sales board copy")
     args = ap.parse_args(argv)
 
     today = dt.date.today()
     fields, rows = pull(today)
+    if args.find:
+        hits = find_lines(shape(fields, rows), args.find)
+        print(f"FIND {args.find}: {len(hits)} line(s) of {len(rows)}")
+        for r in hits:
+            print("FOUND: " + " | ".join(f"{h}={r[h]}" for _, h in COLUMNS if str(r[h]).strip()))
+        if not hits:
+            print("FOUND: none yet")
+        return 0
     first, end = window(today)
     recs = [r for r in shape(fields, rows)
             if (_parse_date(r["Sale Date"]) or first) >= first

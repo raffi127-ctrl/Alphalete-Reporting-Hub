@@ -154,6 +154,18 @@ class InstallWeeks(unittest.TestCase):
         self.assertEqual(run._parse_date("2026-12-01 00:00:00"), dt.date(2026, 12, 1))
 
 
+
+class FindLines(unittest.TestCase):
+    RECS = [{"Rep": "Pat  Doe", "Customer Name": "SAM ROE", "Account Number": "1234567890"},
+            {"Rep": "Kim Poe", "Customer Name": "Lee Moe", "Account Number": "999"}]
+
+    def test_account_customer_rep_case_and_spaces(self):
+        for n in ("1234567890", "sam roe", "Pat Doe"):
+            self.assertEqual([r["Rep"] for r in run.find_lines(self.RECS, [n])], ["Pat  Doe"])
+
+    def test_no_match_and_blank_needle(self):
+        self.assertEqual(run.find_lines(self.RECS, ["nobody", "  "]), [])
+
 if __name__ == "__main__":
     unittest.main()
 
