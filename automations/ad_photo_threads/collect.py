@@ -551,8 +551,7 @@ def slot_slack_rows(text: str, day: dt.date, ts: str = "") -> List[Dict[str, str
              for raw in (text or "").replace("&amp;", "&").splitlines()]
     # Kash 12/7 (Lucia): "Name / Job ad / Name / Job ad" -- once a reply puts
     # its first "Job ad:" under a person, every one there closes the people
-    # above it; it never also carries on to the next person (Margaret took
-    # Gage's ad, Alice took Adrian's...).
+    # above it; it never also carries on to the next person.
     first_name = next((i for i, ln in enumerate(lines) if _SLOT_NAME.match(ln)), None)
     first_ad = next((i for i, ln in enumerate(lines)
                      if not _SLOT_NAME.match(ln) and _SLOT_AD.search(ln)), None)
@@ -941,7 +940,10 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
     from automations.recruiting_report.fill import open_by_key
     if cache is not None and "_tabs" in cache:
         sh = sh or cache.get("_sh")
-    sh = sh or open_by_key(config.SHEET_ID)
+    if sh is None:
+        from automations.ad_photo_threads import answers
+        answers.ensure()              # the private tab (a test hands its own sh)
+        sh = open_by_key(config.SHEET_ID)
     if cache is not None:
         cache["_sh"] = sh
     cl = cl or _client()
