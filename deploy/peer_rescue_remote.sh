@@ -16,6 +16,11 @@
 #   reboot  restart the Mac: passwordless `sudo shutdown -r`, else a System
 #           Events restart. It auto-logs-in and its LaunchAgents come back; the
 #           4am orchestrator has no RunAtLoad, so a reboot replays nothing.
+#   disk    read-only: free space and the biggest folders in this user's home.
+#           Over SSH it can read folders macOS hides from the queue's
+#           background jobs (Downloads, Messages, Trash...) when Remote Login
+#           has "Allow full disk access for remote users" on. Added 2026-12-11:
+#           Lucy 4's queue could read 53 GB of its 156 GB data volume.
 #
 # WHY (2026-12-11): Lucy 4 stopped at 02:27 and sat frozen until a person
 # restarted it at 09:42 -- its whole 4am batch missed. It was on the office
@@ -105,8 +110,20 @@ case "$verb" in
         nohup /bin/sh -c 'sleep 3; sudo -n /sbin/shutdown -r now' >/dev/null 2>&1 </dev/null &
         echo "REBOOTING in ~3s (sudo shutdown -r)"
         ;;
+    disk)
+        echo "free: $(df -h "$HOME" | awk 'NR==2{print $4" free of "$2}')"
+        err="$(mktemp 2>/dev/null || echo /dev/null)"
+        perl -e 'alarm 300; exec @ARGV' du -xk -d 3 "$HOME" 2>"$err" \
+            | sort -rn | awk -F'\t' '$1 >= 1048576 {printf "%.0f GB %s\n", $1/1048576, $2}' \
+            | sed "s|$HOME|~|" | head -20
+        if [ "$err" != /dev/null ]; then
+            echo "folders it could not read: $(grep -c -E 'not permitted|Permission denied' "$err")"
+            rm -f "$err"
+        fi
+        echo "DISK-DONE"
+        ;;
     *)
-        echo "refused: a peer key may only run status, kick or reboot (asked for: ${verb:-nothing})"
+        echo "refused: a peer key may only run status, kick, reboot or disk (asked for: ${verb:-nothing})"
         exit 2
         ;;
 esac

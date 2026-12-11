@@ -149,6 +149,12 @@ class RemoteScript(unittest.TestCase):
         self.assertIn("CAN'T REBOOT SAFELY", r.stdout)
         self.assertNotIn("REBOOTING", r.stdout)
 
+    def test_disk_is_read_only_and_answers(self):
+        r = self.run_verb("disk")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("free:", r.stdout)
+        self.assertIn("DISK-DONE", r.stdout)
+
     def test_bash_syntax(self):
         r = subprocess.run(["/bin/bash", "-n", str(REMOTE)],
                            capture_output=True, text=True)

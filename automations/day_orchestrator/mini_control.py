@@ -3217,14 +3217,15 @@ def _action_peer_probe(args: str) -> tuple[bool, str]:
 def _action_peer_rescue(args: str) -> tuple[bool, str]:
     """From THIS box, restart ANOTHER Lucy over the office network.
 
-    `peer_rescue "Lucy 4" [kick|reboot|status]` -- normally queued for you by
-    `lucy restart "Lucy 4"`, which picks a healthy peer. kick = restart its
-    queue readers; reboot = restart the Mac; status = just look. See
+    `peer_rescue "Lucy 4" [kick|reboot|status|disk]` -- normally queued for you
+    by `lucy restart "Lucy 4"`, which picks a healthy peer. kick = restart its
+    queue readers; reboot = restart the Mac; status = just look; disk = its
+    biggest home folders, including ones its own queue may not read. See
     peer_rescue.py for why (Lucy 4, 2026-12-11)."""
     from automations.day_orchestrator import peer_rescue as PR
     target, verb = PR.parse_request(args or "")
     if not target:
-        return False, 'usage: peer_rescue "Lucy 4" [kick|reboot|status]'
+        return False, 'usage: peer_rescue "Lucy 4" [kick|reboot|status|disk]'
     return PR.rescue(target, verb)
 
 
