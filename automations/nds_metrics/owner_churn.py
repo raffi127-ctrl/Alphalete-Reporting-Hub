@@ -313,11 +313,35 @@ def one_day_back(view: Dict[str, Dict[str, int]], edge: Sequence[Sequence[int]])
     return out
 
 
+OLDER = ("60 Day", "90 Day")
+
+
+def this_mornings(offices: Sequence[OfficeChurn], today: dt.date) -> Dict[str, Dict[str, Dict[str, Dict[str, int]]]]:
+    """{kind: {label: buckets}} off the view files the morning page left here, when the login was still on today's
+    date. {} when one is missing. Nothing is pulled."""
+    from automations.office_metrics import nds_churn as NC
+    out: Dict[str, Dict[str, Dict[str, Dict[str, int]]]] = {}
+    for kind, slug in (("phones", "all"), ("nonbyod", "all_nonbyod"), ("byod", "all_byod")):
+        path = OUT_DIR / ("nds_churn_view_%s_%s.csv" % (slug, today.isoformat()))
+        if not _fresh(path):
+            return {}
+        for o in offices:
+            NC._SLICE_OWNER = o.label
+            tot = NC._parse(path)["office_total"]
+            if tot:
+                out.setdefault(kind, {})[o.label] = _from_view(tot)
+    return out
+
+
 def day_back(offices: Sequence[OfficeChurn], today: dt.date, log=print, path: Optional[Path] = None) -> bool:
     """Is this login's Tableau already on tomorrow? Then put every NDS owner's
     buckets back on today, with the order log's own lines on each bucket's last
     day. The order log says which day the view is on: its 0-30 day activations
     today and tomorrow, next to the view's. -> True when it moved them.
+    60 and 90 Day come from this morning's pull when it is here: the order log
+    carries old disconnects the view leaves out (12/10: it made Jairo's 60 Day
+    195/1582, Tableau's own was 181/1582), and a day adds next to nothing to
+    them. 0-30 and 30 Day came out exact against a login on the right date.
     Rafael's D2D view is left as it is."""
     from automations.nds_metrics import run as NM
     from automations.office_metrics import nds_orderlog as NO
@@ -340,11 +364,22 @@ def day_back(offices: Sequence[OfficeChurn], today: dt.date, log=print, path: Op
         return False
     log("[owner-churn] this login's Tableau is already on %s (0-30 day activations off the order log by %d line(s), %d for "
         "today's): buckets put back on %s" % ((today + dt.timedelta(days=1)).isoformat(), off[1], off[0], today.isoformat()))
+    try:
+        am = this_mornings(nds, today)
+    except Exception as e:  # noqa: BLE001
+        am = {}
+        log("[owner-churn] this morning's view files unreadable (%s: %s)" % (type(e).__name__, str(e)[:100]))
+    if not am:
+        log("[owner-churn] NOTE no pull from this morning here: 60 and 90 Day disconnects can read a little high")
     for o in nds:
         for kind in KINDS if o.label in got else ():
             if o.views.get(kind):
                 was = o.views[kind]
                 o.views[kind] = one_day_back(was, got[o.label][kind])
+                for b in OLDER:                                  # same activations = it was on today's date
+                    m, now = ((am.get(kind) or {}).get(o.label) or {}).get(b), o.views[kind][b]
+                    if m and abs(m["act"] - now["act"]) <= max(5, 0.01 * now["act"]):
+                        o.views[kind][b] = dict(m)
                 log("[owner-churn] %s %s: %s" % (o.label, KIND_LABEL[kind], "  ".join("%s %d/%d (was %d/%d)" % (
                     b, o.views[kind][b]["disc"], o.views[kind][b]["act"], was[b]["disc"], was[b]["act"]) for b, _lo, _hi in BUCKETS)))
     return True

@@ -675,6 +675,29 @@ class DayAhead(unittest.TestCase):
         self.assertTrue(self.back(o))
         self.assertEqual(o.views, want.views)                         # every bucket, all three groups
 
+    def test_the_old_buckets_are_this_mornings(self):
+        # the order log has old disconnects Tableau leaves out: 60 / 90 Day = the morning pull, if it was on today's date
+        o, want = self.on(TODAY + dt.timedelta(days=1)), self.on(TODAY)
+        am = {k: {"Khalil Mansour": {b: dict(c, disc=0) for b, c in v.items()}} for k, v in want.views.items()}
+        with mock.patch.object(OC, "this_mornings", return_value=am):
+            self.assertTrue(self.back(o))
+        for kind in OC.KINDS:
+            self.assertEqual([o.views[kind][b]["disc"] for b in OC.OLDER], [0, 0])
+            for b in ("0-30 Day", "30 Day"):
+                self.assertEqual(o.views[kind][b], want.views[kind][b])
+        far = {k: {"Khalil Mansour": {b: {"act": c["act"] + 50, "disc": 0} for b, c in v.items()}} for k, v in want.views.items()}
+        o = self.on(TODAY + dt.timedelta(days=1))
+        with mock.patch.object(OC, "this_mornings", return_value=far):     # another day's file: not used
+            self.back(o)
+        self.assertEqual(o.views, want.views)
+
+    def test_this_mornings_files_are_only_read(self):
+        import tempfile
+        from pathlib import Path
+        tmp = Path(tempfile.mkdtemp())
+        with mock.patch.object(OC, "OUT_DIR", tmp), mock.patch.object(OC, "_download", side_effect=AssertionError("pulled")):
+            self.assertEqual(OC.this_mornings([self.on(TODAY)], TODAY), {})
+
     def test_a_login_on_todays_date_is_left_alone(self):
         o, want = self.on(TODAY), self.on(TODAY)
         self.assertFalse(self.back(o))
