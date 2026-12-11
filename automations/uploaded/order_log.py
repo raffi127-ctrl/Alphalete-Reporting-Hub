@@ -2673,7 +2673,10 @@ if __name__ == "__main__":
         _users = [u.strip() for u in _args.dm_users.split(",") if u.strip()]
         _res = dm_users_with_file(
             _LAST_XLSX[0], users=_users, comment=_args.dm_note,
-            file_name=f"Order Log {date.today():%m-%d-%Y}.xlsx")
+            file_name=f"Order Log {date.today():%m-%d-%Y}.xlsx",
+            # Lucy 1 has no bot token: "as Lucy" there is the Lucy Reporting
+            # user token (reference: lucy slack identity).
+            as_bot=False)
         print(f"DM sent: mode={_res.get('mode')} ok={_res.get('ok')} "
               f"({_LAST_PKG['filled']} package(s) filled from memory)")
         sys.exit(0 if _res.get("ok") else 1)
