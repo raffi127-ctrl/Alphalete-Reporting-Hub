@@ -204,3 +204,36 @@ class ReleaseLineMatches(unittest.TestCase):
         self.assertEqual(U.list_release((here / "agent_files.txt").read_text()),
                          (here / "agent_release.txt").read_text().strip(),
                          "bump the '# release:' line in agent_files.txt with agent_release.txt")
+
+
+class TheTwoReleaseMarkersAgree(unittest.TestCase):
+    """agent_release.txt and agent_files.txt's own "# release:" must match.
+
+    WHAT A MISMATCH COSTS, measured 2026-12-11. `run` refuses a listing whose
+    release is not the published one -- a stale GitHub cache serving an old
+    file list is a real thing, and installing today's code against yesterday's
+    list is how a release once went out missing a file. The refusal stamps
+    NOTHING, so the box asks again next sweep. That is right for a cache, which
+    catches up in minutes.
+
+    But when the mismatch is in the REPO, it never catches up. On 2026-12-11 a
+    release bump edited agent_release.txt alone and left the list header on the
+    release before it: every office machine refused every sweep from 10:33 to
+    16:08, installed nothing, stamped nothing, and said so only in its own log.
+    Forty-two boxes, all healthy, all frozen, for five and a half hours -- and
+    the fleet report showed them sitting on the old release with no reason why.
+
+    A release bump is therefore TWO files, and this is the test that says so.
+    """
+
+    def test_a_release_bump_changes_both_files(self):
+        root = Path(__file__).resolve().parents[2]
+        release = (root / "automations/icd_alerts/agent_release.txt"
+                   ).read_text().strip()
+        listing = (root / "automations/icd_alerts/agent_files.txt").read_text()
+        self.assertEqual(
+            release, U.list_release(listing),
+            "agent_release.txt says %r but agent_files.txt's '# release:' line "
+            "says %r. Every office machine compares the two and installs "
+            "nothing while they disagree -- bump both together."
+            % (release, U.list_release(listing)))
