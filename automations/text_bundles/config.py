@@ -64,6 +64,15 @@ BUNDLES = {
         "parts": [
             ("tracker", "NDS Tracker", ALL_DAYS),
             ("schedule", "Today's 1st/2nd-round schedule", MON_SAT),
+            # Carlos 2026-12-11, the Teams board: "Add that to the morning file.
+            # Also add the NDS percentages on the board: the NDS sales board
+            # week-to-date and the NDS sales board yesterday." Nothing drops
+            # them: run.board_pages puts them in as the PDF goes, so they are
+            # never waited for and never texted alone.
+            ("day_board", "NDS Sales Board — Yesterday", []),
+            ("week_board", "NDS Sales Board — Week to Date", []),
+            ("pct_on_board", "NDS % On Board", []),
+            ("teams_board", "NDS Teams Board", []),
             ("customer_churn", "NDS Customer Churn", ALL_DAYS),
             # Carlos 2026-12-06 ("lets add to the morning report you send via
             # text"): the owners' Wireless Churn picture (Non-BYOD | BYOD |

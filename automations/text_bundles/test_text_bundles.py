@@ -233,6 +233,85 @@ class Send(_Tmp):
         self.assertTrue(sent[0][0].endswith(" preview.pdf"))                # the day's real PDF is left alone
         self.assertNotIn("activation_combined", ST.parts("morning", self.day))
 
+    # --- the NDS Sales Board pages (Carlos 2026-12-11: the Teams board, % on
+    # the board, week to date and yesterday, "add those to the morning file")
+    BOARDS = ["day_board", "week_board", "pct_on_board", "teams_board"]
+
+    def _boards(self, day, have=(), **shoot):
+        """board_pages(day) with the pictures `have` already built by the NDS
+        run, the board itself faked: {part: what its shot returns}."""
+        out = self.tmp / "nds"
+        out.mkdir(exist_ok=True)
+        for pid in have:
+            _png(out / ("nds_%s_%s.png" % (pid, day.isoformat())))
+        calls = []
+
+        def days(_day, d):
+            calls.append("days")
+            return {"day_board": shoot.get("day_board", d / "d.png"), "week_board": shoot.get("week_board", d / "w.png")}
+
+        def one(pid):
+            def shot(d):
+                calls.append(pid)
+                if shoot.get(pid) == "boom":
+                    raise RuntimeError("no such box")
+                return d / (pid + ".png")
+            return shot
+        with mock.patch("automations.nds_metrics.run.OUT_DIR", out), mock.patch.object(R, "_today", return_value=day), \
+                mock.patch.object(R, "_shoot_days", days), mock.patch.object(R, "_shoot_pct", one("pct_on_board")), \
+                mock.patch.object(R, "_shoot_teams", one("teams_board")):
+            return R.board_pages(day), calls
+
+    def test_board_pages_are_the_threads_own_pictures(self):
+        tue = dt.date(2026, 12, 15)
+        got, calls = self._boards(tue, have=self.BOARDS)
+        self.assertEqual(list(got), self.BOARDS)
+        self.assertTrue(all(str(p).startswith(str(self.tmp / "nds")) for p in got.values()))
+        self.assertEqual(calls, [])                                           # nothing shot twice
+
+    def test_a_board_the_nds_run_has_not_built_is_shot_and_a_failed_one_left_out(self):
+        tue = dt.date(2026, 12, 15)
+        got, calls = self._boards(tue, have=["pct_on_board"], teams_board="boom", day_board=None)
+        self.assertEqual(sorted(got), ["pct_on_board", "week_board"])         # no day board after a day off
+        self.assertIn("teams_board", calls)
+        self.assertNotIn("pct_on_board", calls)
+        with mock.patch.object(R, "_today", return_value=dt.date(2026, 12, 20)), \
+                mock.patch("automations.nds_metrics.run.OUT_DIR", self.tmp / "none"), \
+                mock.patch.object(R, "_shoot_teams", side_effect=AssertionError("another day's board")):
+            self.assertEqual(R.board_pages(tue), {})                          # another day: only what is there
+
+    def test_no_board_pages_on_a_monday(self):
+        got, calls = self._boards(dt.date(2026, 12, 14), have=self.BOARDS)
+        self.assertEqual((got, calls), ({}, []))
+
+    def test_board_pages_are_in_the_pdf_after_the_schedule_and_never_waited_for(self):
+        self._fill_morning(skip=self.BOARDS)
+        self.assertEqual(R.missing("morning", ST.parts("morning", self.day), self.day), [])
+        pics = {pid: _png(self.tmp / (pid + "_b.png")) for pid in self.BOARDS}
+        seen = {}
+        real = R.PDF.build
+        with mock.patch.object(R, "board_pages", return_value=pics) as bp, \
+                mock.patch.object(R.PDF, "build", side_effect=lambda pages, out: seen.update(p=[x[0] for x in pages]) or real(pages, out)), \
+                mock.patch("automations.day_orchestrator.text_outbox.drop") as drop, \
+                mock.patch("automations.b2b_dispositions.run.OUTPUT_DIR", self.tmp / "out"):
+            R.send_bundle("morning", self.day, final=False, send=True)
+        bp.assert_called_once()
+        drop.assert_called_once()                                             # one file, no text per board
+        i = seen["p"].index("Today's 1st/2nd-round schedule")
+        self.assertEqual(seen["p"][i + 1:i + 6], ["NDS Sales Board — Yesterday", "NDS Sales Board — Week to Date",
+                                                  "NDS % On Board", "NDS Teams Board", "NDS Customer Churn"])
+
+    def test_boards_are_not_shot_while_the_pdf_waits_and_never_sink_it(self):
+        self._fill_morning(skip=self.BOARDS + ["second_rounds"])
+        with mock.patch.object(R, "board_pages", side_effect=RuntimeError("sheet down")) as bp, \
+                mock.patch("automations.day_orchestrator.text_outbox.drop") as drop, \
+                mock.patch("automations.b2b_dispositions.run.OUTPUT_DIR", self.tmp / "out"):
+            R.send_bundle("morning", self.day, final=False, send=True)
+            bp.assert_not_called()
+            R.send_bundle("morning", self.day, final=True, send=True)
+            bp.assert_called_once()
+        drop.assert_called_once()
+
     def test_page_order_follows_config(self):
         self._fill_morning()
         pages, _ = R.assemble("morning", self.day)

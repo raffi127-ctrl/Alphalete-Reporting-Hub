@@ -26,8 +26,26 @@ TEMP_TAB = "_nds_shots_tmp"
 _MEMO: dict = {}
 
 
+def kept_rows(grid, first: int, last: int, dcol: int, yday: dt.date) -> tuple:
+    """(rows on the DAY board, rows on the WEEK board). Day = a number in
+    yesterday's cell. Week = the same roster, but after a day nobody worked (a
+    holiday) or a Sunday, everyone with a number since Monday: one Sunday sale
+    would otherwise leave a one-rep week (2026-12-11, when the two boards went
+    into the Morning Reports PDF)."""
+    from automations.sales_boards import render as R
+
+    def worked(r, cols):
+        return any(R.as_int(R.cell(grid, r, c)) is not None for c in cols)
+    rows = range(first, last + 1)
+    day = {r for r in rows if worked(r, (dcol,))}
+    if day and yday.weekday() != 6:
+        return day, day
+    return day, {r for r in rows if worked(r, range(R.FIRST_DAY_COL, dcol + 1))}
+
+
 def render(today: dt.date, out_dir: Path, log=print) -> dict:
-    """{'day': Path, 'week': Path} for `today`, built once per process."""
+    """{'day': Path, 'week': Path} for `today`, built once per process. 'day' is
+    None when nobody has a number for yesterday; the week board still comes."""
     if _MEMO.get("day") == today.isoformat():
         return _MEMO["paths"]
     from automations.pnl_office.run import _token
@@ -52,42 +70,42 @@ def render(today: dt.date, out_dir: Path, log=print) -> dict:
         if dcol is None:
             raise RuntimeError(f"no {dayname!r} column on the board")
         gid, width = tmp.id, tmp.col_count
-
-        def keep_rows(grid):
-            return {r for r in range(first, last + 1)
-                    if R.as_int(R.cell(grid, r, dcol)) is not None}
+        day_letter = __import__("gspread").utils.rowcol_to_a1(1, dcol)[:-1]
+        day_png = None
+        if not kept_rows(g, first, last, dcol, yday)[1]:
+            raise RuntimeError(f"no numeric cells Monday..{dayname} — board "
+                               "not filled yet")
 
         # ---------- DAY: REP + yesterday, day desc --------------------
         R.sort_region(sh, gid, first, last,
                       [(dcol, False), (R.NAME_COL, True)], width)
         g = _retry(tmp.get_all_values)
-        keep = keep_rows(g)
-        if not keep:
-            raise RuntimeError(f"no numeric {dayname} cells — board not "
-                               "filled yet")
-        hide_r = [r for r in range(first, last + 1) if r not in keep]
-        R.set_rows_hidden(sh, gid, hide_r, True)
-        day_letter = __import__("gspread").utils.rowcol_to_a1(1, dcol)[:-1]
-        hide_c = [c for c in range(R.CURRENT_WEEK_COL, R.LAST_DAY_COL + 1)
-                  if c != dcol]
-        R.set_cols_hidden(sh, gid, hide_c, True)
-        img = R.export(SHEET_ID, gid,
-                       f"B{R.DAY_HEADER_ROW}:{day_letter}{ts}", token)
-        day_png = out_dir / f"nds_day_board_{today.isoformat()}.png"
-        R.stitch([R.title_bar(
-            img.width, f"NDS — {dayname} {yday.month}/{yday.day}"),
-            img]).save(day_png)
-        log(f"[nds] day board: {len(keep)} rep(s), {dayname} {yday}")
-        R.set_cols_hidden(sh, gid, hide_c, False)
-        R.set_rows_hidden(sh, gid, hide_r, False)
-        time.sleep(1.2)
+        keep = kept_rows(g, first, last, dcol, yday)[0]
+        if keep:
+            hide_r = [r for r in range(first, last + 1) if r not in keep]
+            R.set_rows_hidden(sh, gid, hide_r, True)
+            hide_c = [c for c in range(R.CURRENT_WEEK_COL, R.LAST_DAY_COL + 1)
+                      if c != dcol]
+            R.set_cols_hidden(sh, gid, hide_c, True)
+            img = R.export(SHEET_ID, gid,
+                           f"B{R.DAY_HEADER_ROW}:{day_letter}{ts}", token)
+            day_png = out_dir / f"nds_day_board_{today.isoformat()}.png"
+            R.stitch([R.title_bar(
+                img.width, f"NDS — {dayname} {yday.month}/{yday.day}"),
+                img]).save(day_png)
+            log(f"[nds] day board: {len(keep)} rep(s), {dayname} {yday}")
+            R.set_cols_hidden(sh, gid, hide_c, False)
+            R.set_rows_hidden(sh, gid, hide_r, False)
+            time.sleep(1.2)
+        else:
+            log(f"[nds] day board: no numeric {dayname} cells — week board only")
 
         # ---------- WEEK: through yesterday, Current Week desc --------
         R.sort_region(sh, gid, first, last,
                       [(R.CURRENT_WEEK_COL, False), (R.NAME_COL, True)],
                       width)
         g = _retry(tmp.get_all_values)
-        keep = keep_rows(g)
+        keep = kept_rows(g, first, last, dcol, yday)[1]
         hide_r = [r for r in range(first, last + 1) if r not in keep]
         R.set_rows_hidden(sh, gid, hide_r, True)
         hide_c = [c for c in range(dcol + 1, R.LAST_DAY_COL + 1)]

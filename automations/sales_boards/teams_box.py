@@ -76,8 +76,24 @@ def box_rows(g: List[List[str]]) -> Tuple[int, int, int]:
     return hdr, last, last_col
 
 
+def picture_rows(g: List[List[str]]) -> Tuple[int, int, int]:
+    """box_rows for the PICTURE: the last team's row, not 'Unaccounted For'
+    (Carlos 2026-12-11: "The unaccounted-for can stay on the board, but we
+    don't need them in the screenshot"), nor the blank row a team leaves above
+    it until the script rebuilds the box. A box with nothing but the campaign
+    row and 'Unaccounted For' ends on the campaign row."""
+    hdr, last, last_col = box_rows(g)
+
+    def label(r):
+        row = g[r - 1]
+        return _norm(row[LABEL_COL - 1]) if len(row) >= LABEL_COL else ""
+    while last > hdr + 1 and label(last) in ("", LAST_LABEL):
+        last -= 1
+    return hdr, last, last_col
+
+
 def render_teams_box(tab_name: str, out_path, log=print) -> Path:
-    """Export the tab's Teams box as a PNG at `out_path`."""
+    """Export the tab's Teams box as a PNG at `out_path` (see picture_rows)."""
     from automations.pnl_office.run import _token
     from automations.recruiting_report.fill import open_by_key, _retry
     from automations.sales_boards import render as R
@@ -86,7 +102,7 @@ def render_teams_box(tab_name: str, out_path, log=print) -> Path:
     ws = sh.worksheet(tab_name)
     g = _retry(lambda: ws.get(READ_RANGE))
     try:
-        hdr, last, last_col = box_rows(g)
+        hdr, last, last_col = picture_rows(g)
     except RuntimeError as e:
         raise RuntimeError(f"{tab_name}: {e}") from None
     rng = f"{_letter(LABEL_COL)}{hdr}:{_letter(last_col)}{last}"
@@ -203,6 +219,7 @@ def render_last_week(tab_name: str, out_path, log=print) -> Path:
     ws = open_by_key(SHEET_ID).worksheet(tab_name)
     g = _retry(lambda: ws.get("A1:AT220"))
     week, rows = last_week_rows(g)
+    rows = [r for r in rows if _norm(r[0]) != LAST_LABEL]     # not in the picture, like picture_rows
     table = [(label, "", is_total, {s: {"rate": v, "color": ""} for s, v in stats.items()})
              for label, is_total, stats in rows]
     sub = ("%s — Apps = each rep's Last Wk on the %s, grouped by today's Team "

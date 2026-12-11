@@ -2134,8 +2134,10 @@ def build_teams_board(cols, crew, today, log=print) -> Path:
     """The NDS Sales Board tab's "Teams — Current Week" box (Carlos
     2026-11-19: "Send a screenshot of the teams board on the NDS metrics
     thread and as text message to the Aplayer and leaders chat"). Shoots the
-    live Sheet like pct_on_board; the box ranks its own rows by Apps. Sent
-    when he asks (ON_REQUEST), not with the morning thread."""
+    live Sheet like pct_on_board; the box ranks its own rows by Apps, and its
+    'Unaccounted For' row stays on the board (Carlos 2026-12-11). Every
+    morning in the thread and the Morning Reports PDF; its own text only when
+    he asks (TEXT_WHEN_NAMED)."""
     from automations.sales_boards.teams_box import render_teams_box
     return render_teams_box(
         "NDS Sales Board",
@@ -2157,7 +2159,10 @@ def build_teams_last_week(cols, crew, today, log=print) -> Path:
 def build_day_board(cols, crew, today, log=print) -> Path:
     """Yesterday's board cut (Carlos 2026-10-28) — see board_shots."""
     from automations.nds_metrics import board_shots
-    return board_shots.render(today, OUT_DIR, log=log)["day"]
+    png = board_shots.render(today, OUT_DIR, log=log)["day"]
+    if png is None:
+        raise RuntimeError("nobody has a number for yesterday")
+    return png
 
 
 def build_week_board(cols, crew, today, log=print) -> Path:
@@ -2332,6 +2337,10 @@ def thread_header(today: dt.date) -> str:
 # thread that you sent on the A players and the B2B leaders text chain in that
 # file that you send") -- a page of the Morning Reports PDF, never its own text
 # unless it lands after the PDF went (text_bundles.store.late_send).
+# day_board / week_board / pct_on_board / teams_board are pages of that PDF too
+# (Carlos 2026-12-11), but not from here: text_bundles.run.board_pages picks
+# their pictures up from OUT_DIR as the PDF goes, so a re-post in the thread
+# never texts them.
 TEXT_SECTIONS = {"customer_churn", "churn_by_rep", "revenue_board",
                  "activation_combined", "teams_board"}
 # In the thread every morning, but TEXTED only on a run that names it with

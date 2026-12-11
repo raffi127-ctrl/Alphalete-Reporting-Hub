@@ -65,6 +65,36 @@ class TextSections(unittest.TestCase):
                          [B.TEXT_GROUP_ATT])
 
 
+class DailyBoards(unittest.TestCase):
+    """Yesterday's board and the week to date (board_shots): both are pages of
+    the Morning Reports PDF since 2026-12-11."""
+
+    def _grid(self, *reps):                          # each = the seven day cells, Mon..Sun
+        from automations.sales_boards import render as R2
+        g = [[""] * 12 for _ in range(5 + len(reps))]
+        for i, days in enumerate(reps):
+            for j, v in enumerate(days):
+                g[5 + i][R2.FIRST_DAY_COL - 1 + j] = v
+        return g, 6, 5 + len(reps), R2.FIRST_DAY_COL
+
+    def test_the_week_keeps_the_days_roster(self):
+        from automations.nds_metrics.board_shots import kept_rows
+        g, a, z, c = self._grid(["4", "0", "X", "", "", "", ""], ["0", "2", "0", "", "", "", ""], ["1", "T", "T", "T", "T", "T", "T"])
+        self.assertEqual(kept_rows(g, a, z, c + 2, dt.date(2026, 12, 9)), ({7}, {7}))          # Wed: X and T are off both
+
+    def test_a_day_off_leaves_the_week(self):
+        from automations.nds_metrics.board_shots import kept_rows
+        g, a, z, c = self._grid(["4", "0", "0", "2", "X", "", ""], ["0", "X", "1", "0", "", "", ""], ["X", "X", "X", "X", "X", "", ""])
+        self.assertEqual(kept_rows(g, a, z, c + 4, dt.date(2026, 12, 25)), (set(), {6, 7}))
+
+    def test_one_sunday_sale_is_not_a_one_rep_week(self):
+        from automations.nds_metrics.board_shots import kept_rows
+        g, a, z, c = self._grid(["4", "0", "0", "2", "1", "0", ""], ["0", "0", "0", "0", "0", "0", "1"])
+        self.assertEqual(kept_rows(g, a, z, c + 6, dt.date(2026, 12, 13)), ({7}, {6, 7}))
+        g, a, z, c = self._grid([""] * 7, [""] * 7)                                            # Monday, already rolled
+        self.assertEqual(kept_rows(g, a, z, c + 6, dt.date(2026, 12, 13)), (set(), set()))
+
+
 class OnRequest(unittest.TestCase):
     """2026-11-19: the Teams board went out when Carlos asked. 2026-12-09
     ("include this screenshot every morning in the NDS metrics thread"): it is
@@ -140,6 +170,16 @@ class TeamsBoxRows(unittest.TestCase):
         from automations.sales_boards.teams_box import box_rows
         g = self._grid(["AT&T NDS", "Cinthya", "Diego"]) + [["", ""], ["", "far below"]]
         self.assertEqual(box_rows(g), (5, 8, 8))
+
+    def test_the_picture_leaves_unaccounted_for_on_the_board(self):
+        """Carlos 2026-12-11: "The unaccounted-for can stay on the board, but
+        we don't need them in the screenshot." """
+        from automations.sales_boards.teams_box import box_rows, picture_rows
+        g = self._grid(["AT&T NDS", "Cinthya", "Corvex", "Unaccounted For"]) + [["", "something below"]]
+        self.assertEqual((picture_rows(g), box_rows(g)), ((5, 8, 8), (5, 9, 8)))     # the live text still reads the whole box
+        self.assertEqual(picture_rows(self._grid(["AT&T NDS", "Cinthya", "", "Unaccounted For"])), (5, 7, 8))
+        self.assertEqual(picture_rows(self._grid(["AT&T NDS", "Cinthya"])), (5, 7, 8))
+        self.assertEqual(picture_rows(self._grid(["AT&T NDS", "Unaccounted For"])), (5, 6, 8))
 
     def test_no_box_raises(self):
         from automations.sales_boards.teams_box import box_rows
