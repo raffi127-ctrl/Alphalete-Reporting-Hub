@@ -16,6 +16,8 @@ does on the COPY what Eve did by hand:
   * 'F' in the Sunday Apps cell: the row comes off next week's board too, but the
     rep is NOT terminated (Raf 2026-11-08, Eve's OK). terminated_reps only reads
     'T', so Slack and OwnerVille stay as they are. Eve gets the names by DM.
+    'FFP' in Sunday's Roll Call does the same (Raf 2026-12-11: two reps marked
+    FFP there, with no F in Apps, came back on WE 12.13). Only Sunday counts.
   * Field Status one week further, and the name with it (Eve: "queremos
     mantener trackeado solo a los que son week 2 y 3"):
         1st Wk -> 2nd Wk, name + ' (Wk 2)', Leadership 'In Training' -> 'Entry Level'
@@ -90,6 +92,7 @@ WE_LABEL = re.compile(r"^\s*WE\s*\d", re.I)
 NEW_STARTS = "NEW STARTS"            # 'New Starts/Raf'
 TERMINATED = "TERMINATED"
 OFF_BOARD_MARK = "F"                 # Sunday Apps: off the board, not terminated
+FFP = "FFP"                          # Sunday Roll Call: same as the F
 ORDINAL = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th"}
 HOLD_FILE = Path(__file__).with_name("new_starts_hold.json")
 
@@ -314,6 +317,8 @@ def plan(values, formulas, raw, monday: dt.date,
 
     days = day_columns(values)
     sun_apps = days[-1][0] if days else 0
+    sun_roll = next((cols.get("roll call", 0) for cols in K.day_blocks(values).values()
+                     if sun_apps and cols.get("apps") == sun_apps), 0)
     fs_c, ld_c = _col_of(banner, FIELD_STATUS), _col_of(banner, LEADERSHIP)
     spelled = {}
     for r in range(first, last + 1):
@@ -331,7 +336,8 @@ def plan(values, formulas, raw, monday: dt.date,
             delete.append(r)
             terminated.append(name.strip())
             continue
-        if key and sun_mark == OFF_BOARD_MARK:
+        ffp = bool(sun_roll) and _norm(_cell(values, r, sun_roll)) == FFP
+        if key and (sun_mark == OFF_BOARD_MARK or ffp):
             delete.append(r)
             off_board.append(name.strip())
             continue
@@ -884,7 +890,7 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
               % (old_board, new_board, len(p["cells"]), p["history_line"][0],
                  p["history_line"][1:4]))
         print("    terminated out (%d): %s" % (len(p["terminated"]), ", ".join(p["terminated"]) or "-"))
-        print("    off the board with F, not terminated (%d): %s"
+        print("    off the board with F / FFP, not terminated (%d): %s"
               % (len(p["off_board"]), ", ".join(p["off_board"]) or "-"))
         print("    renamed (%d): %s" % (len(p["renames"]), "; ".join(
             "%s -> %s" % kv for kv in p["renames"].items()) or "-"))
@@ -901,7 +907,7 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
     if p["terminated"]:
         print("    terminated: " + ", ".join(p["terminated"]))
     if p.get("off_board"):
-        notes.append("Off the board with F, not terminated: " + ", ".join(p["off_board"]))
+        notes.append("Off the board with F / FFP, not terminated: " + ", ".join(p["off_board"]))
         print("    " + notes[-1])
     if p.get("kept_new_starts"):
         notes.append("Kept as New Starts one more week (new_starts_hold.json): "

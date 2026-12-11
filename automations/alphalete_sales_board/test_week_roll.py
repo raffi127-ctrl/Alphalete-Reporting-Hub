@@ -101,12 +101,13 @@ class OffBoardMark(unittest.TestCase):
     """'F' in Sunday Apps: off next week's board, not terminated (Raf 2026-11-08)."""
 
     def _plan(self, *reps):
-        """reps = (name, Monday Apps, Sunday Apps)."""
+        """reps = (name, Monday Apps, Sunday Apps[, Sunday Roll Call[, Monday's]])."""
         grid = [["", "", "", "MON", "", "", "SUN", "", ""],
                 ["", "#", "WE 11/2 - 11/8", "Apps", "Int", "Roll Call",
                  "Apps", "Int", "Roll Call"]]
-        for i, (name, mon, sun) in enumerate(reps, 1):
-            grid.append(["", i, name, mon, "", "", sun, sun, ""])
+        for i, (name, mon, sun, *roll) in enumerate(reps, 1):
+            sun_roll, mon_roll = (roll + ["", ""])[:2]
+            grid.append(["", i, name, mon, "", mon_roll, sun, sun, sun_roll])
         grid.append(["", "", "TOTALS", "", "", "", "", "", ""])
         return W.plan(grid, grid, grid, dt.date(2026, 11, 9))
 
@@ -121,6 +122,19 @@ class OffBoardMark(unittest.TestCase):
 
     def test_f_on_another_day_does_nothing(self):
         p = self._plan(("Ana Stay", "F", ""))
+        self.assertEqual((p["delete"], p["off_board"]), ([], []))
+
+    def test_ffp_in_sunday_roll_call_comes_off_too(self):
+        """Raf 2026-12-11: FFP in Roll Call, Apps left at 0.00."""
+        p = self._plan(("Ana Stay", "X", "0.00", "Off"), ("Bo Moved", "X", "0.00", "FFP"))
+        self.assertEqual((p["delete"], p["off_board"], p["terminated"]), ([4], ["Bo Moved"], []))
+
+    def test_t_wins_over_ffp(self):
+        p = self._plan(("Cy Gone", "X", "T", "FFP"))
+        self.assertEqual((p["off_board"], p["terminated"]), ([], ["Cy Gone"]))
+
+    def test_ffp_on_another_day_does_nothing(self):
+        p = self._plan(("Ana Stay", "X", "0.00", "", "FFP"))
         self.assertEqual((p["delete"], p["off_board"]), ([], []))
 
     def test_terminated_reps_does_not_read_f_as_a_termination(self):
