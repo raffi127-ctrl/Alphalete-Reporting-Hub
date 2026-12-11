@@ -274,7 +274,14 @@ def dependency_closure(report_ids: Sequence[str]) -> List[str]:
         if not (entry.get("gate_soft") and rid not in asked):
             out.append(rid)
         stack.extend(entry.get("depends_on") or [])
-        stack.extend(entry.get("after") or [])
+        # `after_order_only`: un `after` que es SOLO orden de corrida, no datos.
+        # country_sales_board corre despues de org_sales_board porque escriben
+        # el mismo libro, pero saca sus numeros de su propio Tableau. Sin esto,
+        # Retail JE en blanco (Org INCOMPLETE) freno el correo del Country el
+        # 2026-12-11 (Eve: "que tiene que ver el country con JE?").
+        order_only = set(entry.get("after_order_only") or [])
+        stack.extend(a for a in (entry.get("after") or [])
+                     if a not in order_only)
     return out
 
 

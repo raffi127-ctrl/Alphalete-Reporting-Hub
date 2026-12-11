@@ -8381,6 +8381,9 @@
    "after": [
     "org_sales_board"
    ],
+   "after_order_only": [
+    "org_sales_board"
+   ],
    "verify": {
     "type": "cells_nonblank",
     "sheet": "1w_KWAmlLfMR4kceaJmz_kyahnVslStTquVkVydysXTE",

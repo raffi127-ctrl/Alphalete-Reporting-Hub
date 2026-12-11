@@ -452,5 +452,49 @@ class ASoftStepNeverHoldsTheGate(unittest.TestCase):
         self.assertTrue(raw.get("gate_soft"))
 
 
+class AnOrderOnlyAfterNeverHoldsTheGate(unittest.TestCase):
+    """Fri 2026-12-11: Retail JE blank in Tableau left org_sales_board
+    INCOMPLETE, and the COUNTRY email was held for it. country_sales_board
+    only runs after the Org board (same workbook); it reads its own Tableau.
+    `after_order_only` keeps the run order but drops it from the gate chain."""
+
+    RAW = {"reports": {
+        "country_sales_board_email": {"depends_on": ["country_sales_board"]},
+        "country_sales_board": {"after": ["org_sales_board"],
+                                "after_order_only": ["org_sales_board"]},
+        "org_sales_board": {"depends_on": ["org_upstream"]},
+        "org_upstream": {},
+        "captainship_drafts": {"after": ["captainship_knocks"]},
+        "captainship_knocks": {},
+    }}
+
+    def setUp(self):
+        from automations.day_orchestrator import registry as reg
+        self.reg, self._load = reg, reg.load_config
+        reg.load_config = lambda: type("C", (), {"raw": self.RAW})()
+
+    def tearDown(self):
+        self.reg.load_config = self._load
+
+    def test_the_org_board_is_not_in_the_country_chain(self):
+        chain = wr.dependency_closure(["country_sales_board_email"])
+        self.assertIn("country_sales_board", chain)
+        self.assertNotIn("org_sales_board", chain)
+        self.assertNotIn("org_upstream", chain)
+
+    def test_a_plain_after_still_counts(self):
+        self.assertIn("captainship_knocks",
+                      wr.dependency_closure(["captainship_drafts"]))
+
+    def test_the_real_config_marks_it(self):
+        self.reg.load_config = self._load
+        raw = self._load().raw["reports"]
+        self.assertIn("org_sales_board", raw["country_sales_board"]["after"])
+        self.assertIn("org_sales_board",
+                      raw["country_sales_board"].get("after_order_only") or [])
+        self.assertNotIn("org_sales_board", wr.dependency_closure(
+            ["country_sales_board_email"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
