@@ -256,6 +256,18 @@ AGENT_FILES = [
     "automations/shared/campaign.py",
     "automations/icd_onboarding/__init__.py",
     "automations/icd_onboarding/board.py",
+    # THE GENDER GUESSER, shipped 2026-12-11. `eco_run._genders_for` imports
+    # it inside a guard, so a box without it does not crash -- it logs "(no
+    # genders guessed: ImportError)" and answers {} for everybody. And a blank
+    # gender HOLDS that person's fill by design, so the whole week would be
+    # held, on an office box, in silence. That is the ECO half of the Apex job
+    # never having been able to work.
+    #
+    # SAFE TO SHIP: module level is re, unicodedata, typing and
+    # icd_onboarding.board (already here). Its Google reach -- by_hand,
+    # fillers, sheet -- is inside `fill`, the Hub-only path that pre-filled
+    # the board's own column, which is not a thing an office machine calls.
+    "automations/icd_onboarding/gender_suggest.py",
     "automations/icd_onboarding/relay_board.py",
     "automations/icd_onboarding/eco_job.py",
     "automations/icd_alerts/onboarding_setup.py",
@@ -594,6 +606,12 @@ APEX_WEEK_FILES = [
 # push never calls. test_resume_walk_ships pins both, so an entry here cannot
 # quietly become a crash.
 HUB_ONLY_IMPORTS = {
+    ("automations/icd_onboarding/gender_suggest.py",
+     "automations.icd_onboarding.by_hand", "fill"),
+    ("automations/icd_onboarding/gender_suggest.py",
+     "automations.icd_onboarding.fillers", "fill"),
+    ("automations/icd_onboarding/gender_suggest.py",
+     "automations.icd_onboarding.sheet", "fill"),
     # THE BOARD'S ENTRY POINT, shipped 2026-12-11. Each reach below is already
     # inside a try whose except answers the office-box case, so none of them is
     # a crash there -- they are listed so a LATER edit that moves one out of

@@ -110,6 +110,7 @@ automations/shared/onboarding_week.py
 automations/shared/campaign.py
 automations/icd_onboarding/__init__.py
 automations/icd_onboarding/board.py
+automations/icd_onboarding/gender_suggest.py
 automations/icd_onboarding/relay_board.py
 automations/icd_onboarding/eco_job.py
 automations/icd_alerts/onboarding_setup.py

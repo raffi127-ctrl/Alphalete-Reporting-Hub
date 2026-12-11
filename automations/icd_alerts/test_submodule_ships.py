@@ -112,9 +112,6 @@ KNOWN_GAPS = {
     # Hub machinery by definition: the auto-publish hook's own manifest.
     ("automations/shared/run_manifest.py",
      "automations/shared/hub_autopublish.py", "_status_with_manifest"),
-    # Gender suggestions for the Apex packet, off the Hub's own sheet.
-    ("automations/icd_onboarding/gender_suggest.py",
-     "automations/apex_new_starts/eco_run.py", "_genders_for"),
 }
 
 
