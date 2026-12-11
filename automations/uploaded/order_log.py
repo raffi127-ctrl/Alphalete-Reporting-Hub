@@ -1426,7 +1426,7 @@ def _resolve_tier_bonus_column(df: pd.DataFrame) -> None:
 
 # What the last _load_and_clean did with blank packages, and the last .xlsx
 # main() built — read by the --dm-users one-off send below.
-_LAST_PKG = {"filled": 0}
+_LAST_PKG = {"filled": 0, "missing": 0, "internet": 0}
 _LAST_XLSX: list = []
 
 
@@ -1510,6 +1510,16 @@ def _load_and_clean(csv_path: Path) -> pd.DataFrame:
         df["Package"] = [
             _display_package(pt, pk)
             for pt, pk in zip(df["Product Type (Broken Out)"], df["Package"])]
+        _net = df["Product Type (Broken Out)"].astype(str).str.upper(
+            ).str.contains("INTERNET")
+        _shown = df.loc[_net, "Package"].astype(str)
+        _LAST_PKG["internet"] = int(_net.sum())
+        _LAST_PKG["missing"] = int(_shown.str.contains(
+            _NO_PACKAGE, regex=False).sum())
+        print(f"  internet packages: {_LAST_PKG['internet']} line(s), "
+              f"{_LAST_PKG['filled']} filled from memory, "
+              f"{_LAST_PKG['missing']} still missing · shown as: "
+              f"{dict(_shown.value_counts().head(8))}")
         if "Next Up" in df.columns:
             df["Next Up"] = [
                 _display_next_up(pt, nu)
@@ -2668,6 +2678,10 @@ if __name__ == "__main__":
         if not _LAST_PKG["filled"]:
             print("✗ no package was filled from memory (backfill not run, or "
                   "it found nothing) — NOT sending the DM")
+            sys.exit(1)
+        if _LAST_PKG["missing"] > 0.1 * max(_LAST_PKG["internet"], 1):
+            print(f"✗ {_LAST_PKG['missing']} of {_LAST_PKG['internet']} "
+                  "internet line(s) still have no package — NOT sending the DM")
             sys.exit(1)
         from automations.shared.slack_metrics_post import dm_users_with_file
         _users = [u.strip() for u in _args.dm_users.split(",") if u.strip()]
