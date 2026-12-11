@@ -75,6 +75,17 @@ def test_the_next_step_is_read_off_the_calendar():
                                                     "action": "Bring on Board | Disqualify | Decline | Pause"}}) == "bob"
     assert A.next_step({"first": first, "second": {"n": 1, "showed": True, "links": "Ann",
                                                     "action": "Brought on Board (Dec 07) | Pause"}}) == "done"
+    # the five-section calendar (12/11): the hire link reads "First Day of Sales", a hire reads "In Training ("
+    assert A.next_step({"first": first, "second": {"n": 1, "showed": True, "links": "Ann | First Day of Sales | | Disqualify",
+                                                    "action": "First Day of Sales | Disqualify | Decline | Pause"}}) == "bob"
+    assert A.next_step({"first": first, "second": {"n": 1, "showed": True, "links": "Ann",
+                                                    "action": "In Training (Dec 14, 10:00 AM) | Pause"}}) == "done"
+
+
+def test_a_save_that_would_send_is_caught():
+    assert not A.sends("method=update_offerPosition&calId=2&iviewId=1&offerTypeId=1")
+    assert not A.sends("calId=4&sendEmail=false&sendSms=false&emailType=53")
+    assert A.sends("sendSms=true") and A.sends("a=1&sendEmail=1&b=2")
 
 
 def test_done_by_is_the_one_matching_name_never_a_guess():

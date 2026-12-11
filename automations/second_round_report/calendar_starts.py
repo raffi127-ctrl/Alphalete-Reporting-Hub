@@ -221,12 +221,7 @@ def no_radio(u: Dict) -> Optional[Dict]:
     return _radio_for(u, ("no", "n"))
 
 
-#: a save that would send something: aborted in the browser before it leaves (see the docstring)
-SEND_FLAG = re.compile(r"send_?(?:sms|email|text|txt)\w*=(?:true|1|yes|on)\b", re.I)
-
-
-def sends(post: str) -> bool:
-    return bool(SEND_FLAG.search(post or ""))
+SEND_FLAG, sends = CA.SEND_FLAG, CA.sends      # a save that would send something: aborted in the browser
 
 
 def time_of(u: Dict) -> str:

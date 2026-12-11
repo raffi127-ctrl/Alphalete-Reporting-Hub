@@ -57,6 +57,23 @@ DAY_HEADER = "Calendar Day"
 LEGACY_DAY = "2026-12-06"
 OFFICE = "23536"
 STEPS = ["enter", "show1", "sched2", "show2", "bob"]
+#: what the second-interview row's hire link reads. 12/6, three-section calendar: "Bring on Board".
+#: Since the office got Carlos's five sections (12/6 evening) it reads "First Day of Sales", opens
+#: the same box retitled "First Day of Training", and the hire lands on the First Day of Training
+#: list (the dummy, 12/11).
+BOB_LINKS = ("Bring on Board", "First Day of Sales")
+#: what the row's action cell reads once the person is hired, in either layout
+DONE_MARKS = ("Brought on Board (", "In Training (")
+#: a save that would send something; calendar_starts and this module abort such a POST in the browser
+SEND_FLAG = re.compile(r"send_?(?:sms|email|text|txt)\w*=(?:true|1|yes|on)\b", re.I)
+
+
+def sends(post: str) -> bool:
+    return bool(SEND_FLAG.search(post or ""))
+
+
+def hired(action: str) -> bool:
+    return any(m in (action or "") for m in DONE_MARKS)
 #: half-hour slots the entry form offers for a first interview; person n takes slot n,
 #: and the second interview the slot after it
 SLOTS = ["%d:%02d %s" % ((h - 1) % 12 + 1, m, "AM" if h < 12 else "PM")
@@ -171,9 +188,9 @@ def next_step(stage: Dict) -> str:
     f, s = stage.get("first") or {}, stage.get("second") or {}
     if s.get("n") == 1:
         act = s.get("action") or ""
-        if "Brought on Board (" in act:
+        if hired(act):
             return "done"
-        return "bob" if s.get("showed") and "Bring on Board" in (s.get("links") or "") else "show2"
+        return "bob" if s.get("showed") and any(w in (s.get("links") or "") for w in BOB_LINKS) else "show2"
     if f.get("n") == 1:
         return "sched2" if f.get("showed") else "show1"
     return "enter"
@@ -275,14 +292,14 @@ def do_show(page, p: Dict, which: str) -> str:
     radio.click(no_wait_after=True)
     page.wait_for_timeout(1500)
     _no_send_prompt(page)
-    want = "Schedule 2nd" if which == "1" else "Bring on Board"
+    want = ("Schedule 2nd",) if which == "1" else BOB_LINKS
 
     def ready():
         _no_send_prompt(page)
         s = _stage(page, p)
         r = s["first"] if which == "1" else s["second"]
-        return r.get("n") == 1 and r.get("showed") and want in (r.get("links") or "")
-    _wait(page, ready, "the row to offer '%s'" % want)
+        return r.get("n") == 1 and r.get("showed") and any(w in (r.get("links") or "") for w in want)
+    _wait(page, ready, "the row to offer '%s'" % " / ".join(want))
     return "showed up (calendar %s)" % which
 
 
@@ -311,8 +328,23 @@ def do_bob(page, p: Dict, today: dt.date) -> str:
     st = _stage(page, p)
     if st["second"].get("n") != 1:
         raise AddStop("%s second-interview row(s) for this person" % st["second"].get("n"))
-    _one_visible(page, "[data-add-row='2'] a:has-text('Bring on Board')", "Bring on Board link").click(no_wait_after=True)
-    dlg = _wait(page, lambda: [d for d in _dialogs(page) if d.startswith("Bring on Board") and "On Board?" in d],
+    notes = []
+    # Offer Position = Yes first, as Carlos's office records a hire ("Offered Job From Second Round");
+    # the five-section calendar shows the box on the second-interview row (12/11: one post,
+    # update_offerPosition ... offerTypeId=1, nothing sent)
+    offer = page.locator("[data-add-row='2'] select.offerPosition")
+    if offer.count() == 1 and offer.input_value() != "1":
+        offer.select_option(value="1")
+        _wait(page, lambda: page.locator("[data-add-row='2'] select.offerPosition").input_value() == "1", "Offer Position to read Yes")
+        page.wait_for_timeout(1500)
+        _no_send_prompt(page)
+        notes.append("offer position yes")
+    link = page.locator("[data-add-row='2'] a.showBOBWin")
+    if link.count():
+        _one_visible(page, "[data-add-row='2'] a.showBOBWin", "the hire link").click(no_wait_after=True)
+    else:
+        _one_visible(page, "[data-add-row='2'] a:has-text('Bring on Board')", "Bring on Board link").click(no_wait_after=True)
+    dlg = _wait(page, lambda: [d for d in _dialogs(page) if "Bring on Board" in d and "On Board?" in d],
                 "the Bring on Board box")[0]
     name = "%s %s" % (p["first"], p["last"])
     if name.lower() not in dlg.lower():
@@ -337,13 +369,14 @@ def do_bob(page, p: Dict, today: dt.date) -> str:
     page.wait_for_timeout(600)
     if page.evaluate(_CAMPAIGNS_JS):
         raise AddStop("a Road Map campaign got ticked")
-    _one_visible(page, ".ui-dialog:visible button:has-text('Bring on Board')", "Bring on Board button").click(no_wait_after=True)
+    _one_visible(page, ".ui-dialog:visible button:has-text('Bring on Board'), .ui-dialog:visible button:has-text('First Day of Training')",
+                 "Bring on Board button").click(no_wait_after=True)
     page.wait_for_timeout(1500)
     for d in _dialogs(page):
         if "Error:" in d:
             raise AddStop("the Bring on Board box refused: %s" % d[d.find("Error:"):][:200])
-    _wait(page, lambda: "Brought on Board (" in (_stage(page, p)["second"].get("action") or ""), "the row to read Brought on Board")
-    return "brought on board, start %s %s: %s" % (start, p["start_time"], _stage(page, p)["second"].get("action"))
+    _wait(page, lambda: hired(_stage(page, p)["second"].get("action")), "the row to read Brought on Board / In Training")
+    return "; ".join(notes + ["brought on board, start %s %s: %s" % (start, p["start_time"], _stage(page, p)["second"].get("action"))])
 
 
 _DONEBY_JS = r"""(which) => {
@@ -552,6 +585,20 @@ def run(limit: Optional[int] = None, log=print) -> None:
             log("[add] templates: %s" % why)
             if not ok:
                 raise AddStop("templates are not all empty: %s" % why)
+            blocked = {"why": ""}
+
+            def guard(route):
+                try:
+                    post = (route.request.post_data or "") if route.request.method == "POST" else ""
+                except Exception:  # noqa: BLE001
+                    post = ""
+                if sends(post):
+                    blocked["why"] = "a save carried a send flag and was BLOCKED before it left: %s" % SEND_FLAG.search(post).group(0)
+                    sink.add(cur["step"], "BLOCKED", blocked["why"])
+                    route.abort()
+                else:
+                    route.continue_()
+            page.route("**/*", guard)
             page.on("request", on_request)
             page.on("response", on_response)
             page.on("dialog", on_dialog)
@@ -617,6 +664,8 @@ def run(limit: Optional[int] = None, log=print) -> None:
                             notes.append(do_show(page, p, "2"))
                         elif step == "bob":
                             notes.append(do_bob(page, p, today))
+                        if blocked["why"]:
+                            raise AddStop(blocked["why"])
                         mark(p, "in progress", step, "; ".join(notes))
                     else:
                         raise AddStop("still not brought on board after every step")
@@ -626,7 +675,7 @@ def run(limit: Optional[int] = None, log=print) -> None:
                         continue
                     _open_calendar(page, app.token, on_day)
                     act = _stage(page, p)["second"].get("action") or ""
-                    if "Brought on Board (" not in act:
+                    if not hired(act):
                         raise AddStop("the calendar does not read Brought on Board for this person (%r)" % act)
                     mark(p, "done", "bob", "; ".join(notes) or ("already there: %s" % act))
                     done += 1
