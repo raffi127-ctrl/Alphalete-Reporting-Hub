@@ -1190,6 +1190,10 @@ def _allreps_filtered_download(owner_name: str, tmp_dir: Path,
     from automations.harvest import adapter as _hv
     if _hv.try_cache_view(url, CROSSTAB_SHEET, raw) is None:
         download_crosstab_patchright(url, CROSSTAB_SHEET, raw, verbose=verbose)
+    # Remember every pending line's package org-wide before the owner filter —
+    # Tableau blanks Package once a line goes Active (JD 2026-12-11).
+    from automations.uploaded import package_memory as _pm
+    _pm.learn_from_csv(raw)
     filtered = tmp_dir / "order_log_crosstab.csv"
     n = _filter_crosstab_by_owner(raw, filtered, owner_name)
     print(f"   ✓ {n} order-log row(s) for {owner_name}")
@@ -1333,11 +1337,27 @@ def _pkg_speed(package_upper: str) -> str:
     return ""
 
 
+_NO_PACKAGE = "(no package in Tableau)"
+
+
+def _blank_if_null(v) -> str:
+    """'' for None / NaN / Tableau 'Null'. str(NaN) is 'nan' and NaN is
+    truthy, so `str(v or '')` let a blank Tableau Package print as
+    'NEW INT - nan' on every rep tab (JD, 2026-12-11)."""
+    if v is None or (isinstance(v, float) and pd.isna(v)):
+        return ""
+    s = str(v).strip()
+    return "" if s.lower() in ("nan", "null", "none") else s
+
+
 def _display_package(product_type, package) -> str:
-    pt = str(product_type or "").strip().upper()
-    pk = str(package or "").strip()
+    pt = _blank_if_null(product_type).upper()
+    pk = _blank_if_null(package)
     if not pk:
-        return pk
+        # Say the source is missing it instead of a bare blank/'nan' — the
+        # rep pays off this cell, so a hole has to read as a hole.
+        lead = {"NEW INTERNET": "NEW INT", "UPGRADE INTERNET": "UPG INT"}.get(pt)
+        return f"{lead} {_NO_PACKAGE}" if lead else ""
     up = pk.upper()
     if pt == "WIRELESS":
         plan = pk[5:] if up.startswith("AT&T ") else pk
@@ -1456,6 +1476,13 @@ def _load_and_clean(csv_path: Path) -> pd.DataFrame:
     for opt in OPTIONAL_RAW_COLUMNS:
         if opt not in df.columns:
             df[opt] = ""
+    # Tableau blanks Package once a line is Active: record what this pull
+    # still shows, then give blank rows the package we saw while pending.
+    from automations.uploaded import package_memory as _pm
+    _pm.learn(df)
+    _filled = _pm.fill_blanks(df)
+    if _filled:
+        print(f"  -> {_filled} active line(s) got their package back from memory")
     df = df[COLUMNS_TO_KEEP].copy()
 
     for src_col in ("sp.Order Date (copy)", "spe.Install Date",
