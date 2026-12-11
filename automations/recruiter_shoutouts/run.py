@@ -1032,7 +1032,9 @@ def pick_wellness(D: dt.date, history, lines: list = None) -> str:
 # like the wellness lines: no repeats until all went out. Add freely.
 ICE_FROM = dt.date(2026, 12, 4)
 ICE_QUESTIONS = [                       # in list order (Eve 12/10); add new ones at the END
-    "🎵 ¿Cómo estuvo su Spotify Wrapped este año?",
+    # slot 0 was Spotify Wrapped (went out 12/11, the team had already talked about it);
+    # replaced IN PLACE so the order of everything after it stays the same
+    "🎬 ¿Cuál fue la última película que vieron?",
     "🔇 Confiesen: ¿cuántas veces hoy hablaron con el mic en mute?",
     "🎂 ¿Cuál es su comida favorita de las fiestas?",
     "📺 ¿Qué serie están mirando?",
