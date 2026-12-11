@@ -226,6 +226,18 @@ class OrphanTests(unittest.TestCase):
         self.assertNotIn("Lux T", cl.chat_update.call_args.kwargs["text"])
         cl.chat_delete.assert_called_once_with(channel="C1", ts="3.0")
 
+    def test_only_leaves_the_names_asked_about(self):
+        state = {"C1": {"unplaced": {"ts": "1.0", "said": ["2026-01-07|ann"], "replies": {
+            "2.0": [["2026-01-07|ann", "• Ann (1/7): x", "2026-01-10"]]}}}}
+        cl, saved = mock.Mock(), []
+        with mock.patch.object(unthreaded.post, "_load_state", lambda: state), \
+                mock.patch.object(unthreaded.post, "_save_state", saved.append):
+            text = unthreaded.only("C1", "2.0", ["2026-01-09|bob"], apply=True, cl=cl)
+        self.assertIn("• Bob (1/9): no Ad Title", text)
+        self.assertNotIn("Ann", text)
+        cl.chat_update.assert_called_once_with(channel="C1", ts="2.0", text=text)
+        self.assertIn("2026-01-09|bob", saved[0]["C1"]["unplaced"]["said"])
+
     def test_typed_title_waits_for_the_lookup_too(self):
         self.assertTrue(unthreaded.still_trying(self.OLD, cand("Ana B", "Sales ???"), {}, True))
 

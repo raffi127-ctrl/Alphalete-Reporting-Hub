@@ -234,6 +234,36 @@ def tidy(channel: str, *, apply: bool = False, cl=None) -> Dict[str, str]:
     return out
 
 
+def only(channel: str, reply_ts: str, keep: List[str], *, apply: bool = False,
+         cl=None) -> str:
+    """Eve 12/11: leave ONE reply showing only `keep` (["YYYY-MM-DD|name"]), so
+    a person can be asked right there. Its other names are marked placed and
+    the kept ones count as said: the nightly neither brings the first back nor
+    says the second twice. Returns the new text. The names come in as
+    arguments, never from the code (the repo is public)."""
+    state = post._load_state()
+    slot = state.get(channel, {}).get("unplaced") or {}
+    rows = (slot.get("replies") or {}).get(reply_ts)
+    if not rows:
+        raise SystemExit(f"{reply_ts} is not one of Lucy's no-ad replies in {channel}")
+    said_on = rows[0][2]
+    for r in rows:
+        if r[0] not in keep:
+            r[1] = _struck(r[1])
+    have = {r[0] for r in rows}
+    for k in keep:
+        if k not in have:
+            d, name = dt.date.fromisoformat(k[:10]), k[11:].title()
+            rows.append([k, f"• {name} ({d.month}/{d.day}): no Ad Title in the sheet, "
+                            "not found on AppStream", said_on])
+    text = reply_text(dt.date.fromisoformat(said_on), _open_lines(rows), channel)
+    if apply:
+        (cl or collect._client()).chat_update(channel=channel, ts=reply_ts, text=text)
+        slot["said"] = sorted(set(slot.get("said") or []) | set(keep))
+        post._save_state(state)
+    return text
+
+
 def place_found(day: dt.date, channel: str, *, apply: bool = False, cl=None, build=None,
                 cache: Optional[dict] = None, crop: bool = True) -> Dict[str, str]:
     """Eve 11/4: an open name from a CLOSED week whose ad is known by now. The

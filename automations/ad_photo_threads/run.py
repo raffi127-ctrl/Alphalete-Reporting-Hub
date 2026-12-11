@@ -639,6 +639,9 @@ def main(argv=None) -> int:
     mode.add_argument("--tidy-no-ad", action="store_true",
                       help="Once (Eve 11/5): take the crossed-out names off the pinned "
                            "no-ad threads. Lists only unless --apply.")
+    mode.add_argument("--only-no-ad", metavar="REPLY_TS",
+                      help="Edit ONE of Lucy's no-ad replies (--office) to show only "
+                           "--names YYYY-MM-DD:name,... Prints only unless --apply.")
     mode.add_argument("--place-orphans", action="store_true",
                       help="Open names of the no-ad thread from a closed week whose ad is known "
                            "now: list them (--apply: post them in their thread, cross them out). "
@@ -746,6 +749,17 @@ def main(argv=None) -> int:
             except Exception as e:            # noqa: BLE001 -- one office never stops the rest
                 print(f"[{k}] failed: {type(e).__name__}: {str(e)[:200]}")
         print("tidy done" + ("" if a.apply else " (nothing changed: no --apply)"))
+        return 0
+    if a.only_no_ad:
+        from automations.ad_photo_threads import config, unthreaded
+        o = config.office(a.office)
+        config.use(o)
+        keep = [n.strip().lower().replace(":", "|", 1)
+                for n in (a.names or "").split(",") if n.strip()]
+        if not keep:
+            raise SystemExit("--only-no-ad needs --names YYYY-MM-DD:name,...")
+        print(unthreaded.only(o["live_channel"], a.only_no_ad, keep, apply=a.apply))
+        print("only-no-ad " + ("applied" if a.apply else "(nothing changed: no --apply)"))
         return 0
     if a.place_orphans:
         from automations.ad_photo_threads import config, unthreaded
