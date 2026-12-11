@@ -778,7 +778,7 @@ class NoSkipAfterTheHandSignIn(unittest.TestCase):
     def _run(self, **kw):
         ask = mock.Mock()
         ask.Cancelled = FakeAsk.Cancelled
-        ask.choose.return_value = CF.YES
+        ask.buttons.return_value = CF.YES   # the loud box (Eve 2026-12-11)
         with mock.patch.object(CF, "_open"), \
                 mock.patch.object(CF, "_login_email", return_value="a@b.com"), \
                 mock.patch.object(CF, "_mark"), \
@@ -791,9 +791,9 @@ class NoSkipAfterTheHandSignIn(unittest.TestCase):
     def test_no_skip_button_and_the_filter_step_always_opens(self):
         got, ask = self._run(can_skip=False)
         self.assertEqual(got, "done")
-        ask.choose.assert_called_once()
-        self.assertEqual(ask.choose.call_args.args[1], [CF.YES, CF.OTHER])
-        self.assertIn(CF.OFFER, ask.choose.call_args.args[0], "reason + question, one box")
+        ask.buttons.assert_called_once()
+        self.assertEqual(ask.buttons.call_args.args[1], [CF.YES, CF.OTHER])
+        self.assertIn(CF.OFFER, ask.buttons.call_args.args[0], "reason + question, one box")
         ask.message.assert_any_call(CF.FILTER_STEPS)
         self.assertEqual(ask.message.call_count, 2, "steps + filter: three clicks in all")
 
@@ -809,7 +809,7 @@ class NoSkipAfterTheHandSignIn(unittest.TestCase):
 
     def test_setup_keeps_its_skip_button(self):
         _, ask = self._run()
-        self.assertIn(CF.LATER, ask.choose.call_args_list[0].args[1])
+        self.assertIn(CF.LATER, ask.buttons.call_args_list[0].args[1])
 
 
 class LucyAcceptsGmailsMail(unittest.TestCase):

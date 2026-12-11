@@ -104,7 +104,7 @@ STEPS = (
 # the filter never opens.
 HOLD_ON = ("Almost done! Please don't close anything.\n\n"
            "Lucy is checking with Gmail. The last step opens by itself.")
-OFFER = ("One last thing, about 5 minutes, one time only.\n\n"
+OFFER = ("One last thing.\n\n"
          "This lets Lucy type SaraPlus's codes for you from now on. Only "
          "SaraPlus's code emails get forwarded to us. The rest of your inbox "
          "stays private.\n\n")
@@ -327,7 +327,8 @@ def walk_through(ask, say=print, office_key: str = "", can_skip: bool = True,
         elif login:
             # ONE BOX, NOT TWO: the owner who just signed in gets the reason and
             # the question together (Eve 2026-11-03, fewer clicks).
-            pick = ask.choose(("" if can_skip else OFFER)
+            # LOUD, NO CANCEL (Eve 2026-12-11): Dana closed this box 3 times.
+            pick = getattr(ask, "buttons", ask.choose)(("" if can_skip else OFFER)
                               + "Are your SaraPlus codes emailed to %s?" % login,
                               [YES, OTHER] + ([LATER] if can_skip else []))
         else:

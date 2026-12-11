@@ -258,6 +258,50 @@ def holding(body: str, seconds: int = 10, first_after: float = 1.0):
         box.join(seconds + 5)
 
 
+# LOUD BOXES (Eve 2026-12-11). Dana's install closed the SaraPlus code-forward
+# box three times on 12/9: it looked like every other "Lucy Reports" box, a
+# list with a Cancel button. AppleScript boxes can't be coloured, so the ones
+# the owner must not skip look different the only ways a Mac box can: a yellow
+# warning icon, a title that says something is needed, a sound, and -- for a
+# question -- big buttons with NO Cancel, so it can't be closed unanswered.
+LOUD_TITLE = "Lucy - please read, action needed"
+
+
+def buttons(prompt: str, options):
+    """A loud question: one big button per answer, no Cancel (at most 3).
+    Off a Mac it is choose(), so nothing changes there."""
+    options = list(options)[:3]
+    if IS_MAC:
+        items = ", ".join('"%s"' % _esc_applescript(o) for o in options)
+        try:
+            _osascript("beep")
+        except Exception:  # noqa: BLE001 -- the box matters, not the sound
+            pass
+        try:
+            out = _osascript('button returned of (display dialog "%s" with title '
+                             '"%s" buttons {%s} default button "%s" with icon caution)'
+                             % (_esc_applescript(prompt), LOUD_TITLE, items,
+                                _esc_applescript(options[0])))
+        except RuntimeError:
+            return choose(prompt, options)   # the plain list still asks
+        return out if out in options else options[0]
+    return choose(prompt, options)
+
+
+def notice(body: str) -> None:
+    """message(), loud: yellow icon, action-needed title, a sound. Never raises."""
+    if not IS_MAC:
+        message(body)
+        return
+    try:
+        _osascript("beep")
+        _osascript('display dialog "%s" with title "%s" buttons {"OK"} '
+                   'default button "OK" with icon caution'
+                   % (_esc_applescript(body), LOUD_TITLE))
+    except Exception:  # noqa: BLE001
+        message(body)
+
+
 def message(body: str, *, error: bool = False) -> None:
     """Tell them something in a box they cannot miss. Never raises."""
     try:

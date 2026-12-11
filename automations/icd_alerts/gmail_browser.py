@@ -561,7 +561,7 @@ def _session(address: str, ask, say, work, introduce: bool) -> str:
     except Exception:  # noqa: BLE001 -- the hand steps still work
         return NO_BROWSER
     if introduce:
-        ask.message(SIGN_IN % address)
+        getattr(ask, "notice", ask.message)(SIGN_IN % address)   # loud (Eve 2026-12-11)
     try:
         with sync_playwright() as p:
             ctx = _launch(p)
