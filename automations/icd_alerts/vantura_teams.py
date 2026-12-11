@@ -44,6 +44,14 @@ OFFICE_KEYS = frozenset({"carlos-b2batt"})
 WEEK_FROM = (20, 30)
 TZ = "America/Chicago"
 
+# WEEK BLOCK ON EVERY POST (Carlos 2026-12-11, both chats: NEW A Players +
+# ATT B2B Leaders). The text's only team section is now the week one, on every
+# sale -- not just from 8:30pm -- ending "Office total: n". Today's per-team
+# lines under TOTALS and the headcount block (Total Reps in the Field ...
+# App per Rep AVG) are DROPPED from these offices' texts. WEEK_FROM above is
+# kept only for an office not listed here.
+WEEK_EVERY_POST = frozenset({"carlos-b2batt"})
+
 
 class Book:
     """rep -> team for one read of the board."""
@@ -151,7 +159,7 @@ def week_lines(book: Book, today_units, day: dt.date) -> List[str]:
     return ["", "Week (%s):" % days] + [
         "%s: %d%s" % (t, score[t], " " + N.GOLD if top and score[t] == top
                       and t != "Unassigned" else "")
-        for t in order]
+        for t in order] + ["Office total: %d" % sum(score.values())]
 
 
 _CACHE: Dict[str, tuple] = {}

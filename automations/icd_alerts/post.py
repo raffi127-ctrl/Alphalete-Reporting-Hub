@@ -912,7 +912,8 @@ def _week_team_block(key, day, office, sales, show, teams, log=print) -> str:
     Units count the way the text's TOTALS does. Never raises."""
     try:
         from automations.icd_alerts import vantura_teams as VT
-        if key not in VT.OFFICE_KEYS or teams is None or not VT.week_due():
+        if key not in VT.OFFICE_KEYS or teams is None or not (
+                key in VT.WEEK_EVERY_POST or VT.week_due()):
             return ""
         from automations.alphalete_sales_board import notify as N
         nds = str(office.campaign or "").strip().lower() == "nds"
@@ -935,12 +936,19 @@ def _standings_board(key, day, office, board_sales, flames, show, tab,
     knocks_today) so the knocks are read at most once a pass."""
     from automations.icd_alerts import config as _CFG
     from automations.icd_alerts import knocks_post as _KP
+    from automations.icd_alerts import vantura_teams as _VT
     teams = _text_teams(key, office, day, log=log)
+    # Carlos 2026-12-11: week block on every post, no today-team lines, no
+    # headcount block (vantura_teams.WEEK_EVERY_POST).
+    week_only = key in _VT.WEEK_EVERY_POST
     board = scoreboard_text(board_sales, flames, office.campaign, show,
-                            teams=teams, money=_text_money(key, day, log=log))
+                            teams=None if week_only else teams,
+                            money=_text_money(key, day, log=log))
     if not board:
         return board, knocks_today
     board += _week_team_block(key, day, office, board_sales, show, teams, log)
+    if week_only:
+        return board, knocks_today
     # RAF'S HEADCOUNT BLOCK under the totals, same as his partner chat
     # (Megan 2026-10-22). Knocks read once, on first need.
     if knocks_today is None:

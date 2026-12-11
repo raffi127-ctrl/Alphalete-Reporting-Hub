@@ -91,7 +91,8 @@ class WeekBlock(unittest.TestCase):
         lines = VT.week_lines(book, [("Nathaly Benitez", 3), ("Nick Smedra", 1),
                                      ("New Guy", 2)], thu)
         self.assertEqual(lines, ["", "Week (Mon-Thu):", "Cinthya: 7 \U0001F947",
-                                 "Diego: 6", "Direct Hit: 1", "Unassigned: 2"])
+                                 "Diego: 6", "Direct Hit: 1", "Unassigned: 2",
+                                 "Office total: 16"])
 
     def test_only_from_830pm_central(self):
         from zoneinfo import ZoneInfo
@@ -111,7 +112,31 @@ class WeekBlock(unittest.TestCase):
             self.assertIn("Cinthya: 7", block)            # 4 board + 3 live (no upgrades)
             self.assertEqual(P._week_team_block("raf", thu, office, sales, None, book), "")
         with mock.patch.object(VT, "week_due", return_value=False):
-            self.assertEqual(P._week_team_block("carlos-b2batt", thu, office, sales, None, book), "")
+            # Carlos 2026-12-11: every post now, not only from 8:30pm
+            self.assertIn("Cinthya: 7", P._week_team_block(
+                "carlos-b2batt", thu, office, sales, None, book))
+            with mock.patch.object(VT, "WEEK_EVERY_POST", frozenset()):
+                self.assertEqual(P._week_team_block(
+                    "carlos-b2batt", thu, office, sales, None, book), "")
+
+    def test_carlos_text_has_week_block_but_no_today_teams_or_headcount(self):
+        thu = dt.date(2026, 11, 19)
+        book = VT.from_grid(self._grid_with_days(), "NDS Sales Board", thu)
+        office = mock.Mock(campaign="nds")
+        sales = {"NATHALY BENITEZ": {"NL": 2, "Air": 1, "Int Up": 3}}
+        with mock.patch.object(P, "_text_teams", return_value=book), \
+             mock.patch.object(P, "_text_money", return_value=None), \
+             mock.patch.object(P, "_knocks_today") as kt, \
+             mock.patch.object(VT, "week_due", return_value=False):
+            board, _ = P._standings_board("carlos-b2batt", thu, office, sales,
+                                          [], None, mock.Mock(), None)
+        kt.assert_not_called()
+        self.assertNotIn("Total Reps in the Field", board)
+        self.assertNotIn("App per Rep AVG", board)
+        before_week = board.split("Week (")[0]
+        self.assertNotIn("Cinthya", before_week)        # no today-team lines
+        self.assertIn("TOTALS: 3", before_week)
+        self.assertTrue(board.rstrip().endswith("Office total: 13"), board)
 
 
 class SoldUnderWeek(unittest.TestCase):
