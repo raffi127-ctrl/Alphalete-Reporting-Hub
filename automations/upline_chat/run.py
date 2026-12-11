@@ -447,18 +447,19 @@ def wednesday_plan(today: dt.date, done: Dict, log=print) -> Dict[str, Dict]:
             item["why"] = "STAY: %s -- re-run once it's filled" % ld.why
             continue
         item["msg"] = L.message(item["first"], ld)
-    # WHO GOES IN (Raf 12/11: "add the upline as well as the upline team
-    # leader"): the trainer, their upline and the team leader -- each one only
-    # when they aren't one of the six office uplines (already in every chat).
+    # WHO GOES IN: only the trainer. Raf first asked for the upline and the
+    # team leader too, then settled it (Slack 12/11, to Megan's "aren't there
+    # enough people in the chat to do 1 manual thing"): "Getting the trainer
+    # added is good". The upline and team leader are still NAMED in the
+    # message, not added. Never one of the six office uplines (already in).
     wanted = []
     for it in out.values():
         ld = it["leaders"]
         if not it["msg"] or ld is None:
             continue
         # The map's spelling of the trainer (full name) finds a number more
-        # often than the box's ('Travis' -> 'Travis Smith'). Leaders already
-        # never repeats one person across the three.
-        for who in (ld.trainer or it["trainer"], ld.upline, ld.team_leader):
+        # often than the box's ('Travis' -> 'Travis Smith').
+        for who in (ld.trainer or it["trainer"],):
             if who and not P.upline_for(who):
                 it["add"].append([who, None])
                 wanted.append(who)

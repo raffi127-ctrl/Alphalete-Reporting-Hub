@@ -75,8 +75,8 @@ TRAINER_BLANK = ("Your leader isn't in this chat yet. Support team, can you "
 # --------------------------------------------------------------------------
 # Tuesday Lucy makes the chat and STAYS in it (the Tuesday entry runs with
 # --no-leave). Wednesday morning, once the board has the trainer, she:
-#   1. adds the trainer, their upline and the team leader to the chat
-#      (Raf: "add the upline as well as the upline team leader"; ADD_TRAINER),
+#   1. adds the trainer to the chat (Raf 12/11: "Getting the trainer added is
+#      good" -- only the trainer; ADD_TRAINER),
 #   2. names the new start's leaders off the mind map (leaders.py),
 #   3. leaves.
 WEDNESDAY = 2   # weekday, Mon = 0

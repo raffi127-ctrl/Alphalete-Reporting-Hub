@@ -501,7 +501,7 @@ class WednesdayAdd(unittest.TestCase):
 
 
 class WednesdayWhoGoesIn(unittest.TestCase):
-    """Raf 12/11: "add the upline as well as the upline team leader"."""
+    """Raf 12/11: "Getting the trainer added is good" -- only the trainer."""
 
     def _plan(self, ld, trainer="Travis", leaders=None):
         p = _p("Jola Otubu", trainer=trainer)
@@ -520,15 +520,14 @@ class WednesdayWhoGoesIn(unittest.TestCase):
                                     {"Jola Otubu": {"chat_id": "a"}},
                                     log=lambda *_: None)["Jola Otubu"]
 
-    def test_trainer_upline_and_leader_all_go_in(self):
+    def test_only_the_trainer_goes_in(self):
         from automations.upline_chat import leaders as L
         ld = L.Leaders(trainer="Travis Smith", upline="Zoria Johnson",
                        team_leader="Jay Turnage", team="Alphaletes")
         it = self._plan(ld, leaders={"travis smith": {"+14695550001"},
                                      "zoria johnson": {"+14695550002"}})
-        self.assertEqual(it["add"], [["Travis Smith", "+14695550001"],
-                                     ["Zoria Johnson", "+14695550002"],
-                                     ["Jay Turnage", None]])
+        self.assertEqual(it["add"], [["Travis Smith", "+14695550001"]])
+        self.assertIn("Zoria Johnson", it["msg"])   # still named, not added
 
     def test_office_uplines_never_added_again(self):
         from automations.upline_chat import leaders as L
