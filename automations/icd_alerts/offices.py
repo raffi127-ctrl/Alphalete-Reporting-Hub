@@ -611,8 +611,11 @@ HELPERS = {
     # (Megan 2026-10-29). Lucy opens that same set of people (plus herself).
     "khalil": ("U0543NQEWMD", "U0ASETVB6BS"),        # Francia Olivares, Everforward
     "khalil-nds": ("U0543NQEWMD", "U0ASETVB6BS"),    # same machine, the live enrolment
-    "atef": ("U07GR1FUHKL",),          # Cesar Castillo (Megan 2026-10-29: the
-                                       # sign-in DM = Megan, Eve, Cesar, Atef)
+    # Atef's alert DMs = his group "Atef Choudhury, Atef's Office Slack, 3
+    # others" (Megan 2026-12-11, with a screenshot of the members): Atef, the
+    # office's own Slack account, Cesar Castillo, Megan, Eve. Cesar since
+    # 2026-10-29; the office account was the one left out.
+    "atef": ("U07GR1FUHKL", "U0CCYL2JZ7G"),   # Cesar Castillo, Atef's Office Slack
     # Trang's sign-in DMs (Megan 2026-11-02): Megan, Eve, Trang, Michael Canavan,
     # Amber. These three are AO-workspace users, so the DM goes on Lucy's AO
     # token like every other office's; only her boards live in Fresh Success.

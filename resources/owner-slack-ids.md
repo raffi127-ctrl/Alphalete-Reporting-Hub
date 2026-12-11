@@ -71,7 +71,7 @@ When you confirm a new ID, add it here in the same commit.
 | Steve McElwee | Luxe (ECO `steve`) | U07UML6M3EY | mcelwee.steve95@gmail.com. Only Slack account under that name (2026-11-10) |
 | Jose Velasquez | Legacy Shore (NDS; ECO `jose`) | U07K1FNKRLY | joseavm20198@gmail.com. Only "Jose Velasquez" (the other Velasquez accounts are different people) (2026-11-10) |
 | Haytham Nagi | ECO `haytham` | U0740MXJFFC | nagihaytham81@gmail.com — the profile Megan showed 2026-11-10. ⚠ look-alike U0CCYN487U6 "Haytham Nagi" (haythamnagi1@gmail.com) is a second account |
-| Atef Choudhury | Domin8 Acquisitions (23467) | U06E0GV0RNH | atefchy98@gmail.com. ⚠ look-alike U0CCYL2JZ7G "Atef's Office Slack" (atefchoudhury349@gmail.com) is a second account. Megan 2026-10-29 (sign-in alert DM) |
+| Atef Choudhury | Domin8 Acquisitions (23467) | U06E0GV0RNH | atefchy98@gmail.com. ⚠ look-alike U0CCYL2JZ7G "Atef's Office Slack" (atefchoudhury349@gmail.com) is a second account: the office's own Slack, and it IS on his alert DMs with Atef, Cesar, Megan and Eve (Megan 2026-12-11). Megan 2026-10-29 (sign-in alert DM) |
 | Cesar Castillo | Domin8 — Atef's super A / helper | U07GR1FUHKL | spikemaxblue12358@gmail.com. Gets Atef's sign-in alert DM with Megan, Eve, Atef (Megan 2026-10-29) |
 | Rashad Reed | Rashad's Local Office | U08LSELFTDW | |
 | Roshan Amin Ahmad | Roshan's Local Office (ECO `roshan`) | U066B1ZUT4J | |

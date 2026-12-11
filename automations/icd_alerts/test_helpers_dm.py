@@ -45,6 +45,13 @@ class HelpersAreLookedUpByOfficeKeyTest(unittest.TestCase):
         self.assertEqual(O.helpers_for(""), ())
         self.assertEqual(O.helpers_for(None), ())
 
+    def test_atefs_alerts_include_cesar_and_the_office_account(self):
+        # Megan 2026-12-11, with the group's member list: Atef, "Atef's
+        # Office Slack", Cesar Castillo, Megan, Eve. The owner and the two
+        # approvers are added by post.dm_office_people; these are the rest.
+        self.assertEqual(set(O.helpers_for("atef")),
+                         {"U07GR1FUHKL", "U0CCYL2JZ7G"})
+
     def test_lookup_is_case_insensitive(self):
         self.assertEqual(O.helpers_for("KHALIL-NDS"), O.helpers_for("khalil-nds"))
 
