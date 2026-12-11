@@ -362,6 +362,9 @@ def raf_profit_share(we: dt.date) -> tuple[dict, list]:
     for n, amt in filled.items():
         d = paid.get(n)
         if d is None:
+            if n == max(filled):   # newest period's profit share is in, but the payment isn't in the month tab yet
+                notes.append(f"raf Profit Share P{n} {amt:,.2f} is on Running TOTALS but no 'Profit Sharing Override 2026-{n}' "
+                             f"row in the month tab yet — ask Maud which week it goes in (Maud 2026-12-11)")
             continue   # older periods (already off the 4-week window) or not in the month tab yet
         wk = d + dt.timedelta(days=(6 - d.weekday()) % 7)   # the Sunday that ends the week it was paid
         if we - dt.timedelta(days=21) <= wk <= we:
@@ -371,11 +374,11 @@ def raf_profit_share(we: dt.date) -> tuple[dict, list]:
 
 
 def raf_local_office(week: dt.date) -> dict:
-    """Raf: 'Raf's Net Profit from Local Office' for the week prior, RAF PNL 2026 (NEW)."""
+    """Raf: 'Raf's Gross Profit from Local Office' (was '… Net Profit …', renamed 12/2026) for the week prior, RAF PNL 2026 (NEW)."""
     v = bank.sheets().values().get(spreadsheetId=AIO_RAF, range="'RAF PNL 2026 (NEW)'!A1:FZ60",
                                    valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
     j = _serial_cols(v[0]).get(week)
-    r = next((r for r in v if r and _n(r[0]).startswith("raf's net profit from local office")), None)
+    r = next((r for r in v if r and re.match(r"raf's (net|gross) profit from local office", _n(r[0]))), None)
     if j is None or r is None or j >= len(r) or not isinstance(r[j], (int, float)):
         print(f"  RAF PNL 2026 (NEW): nothing for {week}")
         return {}
@@ -624,6 +627,11 @@ def pull(we: dt.date) -> Path:
     for back in range(1, 6):   # ARS PNL gets corrected after the fact — refresh the 5 prior weeks too
         wk = we - dt.timedelta(days=7 * back)
         got = ars(wk)
+        if got:
+            data["prior"]["raf"].setdefault(hdr(wk), {}).update(got)
+    for back in range(1, 5):   # RAF PNL 2026 (NEW) local office profit changes after the fact too — refresh 4 prior weeks (Maud 2026-12-11)
+        wk = we - dt.timedelta(days=7 * back)
+        got = raf_local_office(wk - dt.timedelta(days=7))
         if got:
             data["prior"]["raf"].setdefault(hdr(wk), {}).update(got)
     for wk in nc_weeks:
