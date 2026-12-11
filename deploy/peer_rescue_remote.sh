@@ -1,0 +1,105 @@
+#!/bin/bash
+# THE ONLY THING A PEER LUCY MAY RUN ON THIS MACHINE.
+#
+# Each Lucy trusts the other Lucys' "peer" keys (~/.ssh/lucy_peer, installed by
+# `lucy peer_keys_sync`), but every one of those lines in authorized_keys is
+# pinned to this script with `command=` + `restrict`: sshd ignores whatever the
+# peer typed and runs this instead, handing the request over in
+# $SSH_ORIGINAL_COMMAND. No shell, no files, no forwarding -- three verbs:
+#
+#   status  read-only: uptime, who is at the screen, the queue agents, whether
+#           auto-login + passwordless reboot are set up, the top processes.
+#   kick    pull the code, then restart this box's Mini Control queue readers
+#           (main, read, text lanes). NEVER the day-orchestrator: kicking that on
+#           a day with no state file replays the whole 4am batch and re-posts
+#           every report it already sent (feedback_never_blanket_rerun).
+#   reboot  restart the Mac: passwordless `sudo shutdown -r`, else a System
+#           Events restart. It auto-logs-in and its LaunchAgents come back; the
+#           4am orchestrator has no RunAtLoad, so a reboot replays nothing.
+#
+# WHY (2026-12-11): Lucy 4 stopped at 02:27 and sat frozen until a person
+# restarted it at 09:42 -- its whole 4am batch missed. It was on the office
+# network the whole time with :22 open, but no other Lucy had a key it would
+# accept, and the laptop was off-site. See automations/day_orchestrator/peer_rescue.py.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+verb="$(printf '%s' "${SSH_ORIGINAL_COMMAND:-status}" | awk '{print $1}')"
+uid="$(id -u)"
+
+status() {
+    echo "host: $(scutil --get LocalHostName 2>/dev/null) · user: $(whoami)"
+    echo "up: $(uptime | sed 's/^ *//')"
+    console="$(stat -f %Su /dev/console 2>/dev/null)"
+    echo "at the screen: ${console:-nobody}"
+    if launchctl print "gui/$uid" >/dev/null 2>&1; then
+        echo "login session: yes"
+    else
+        echo "login session: NO -- nothing of ours can run until it reboots into auto-login or someone logs in"
+    fi
+    # `launchctl list` over SSH shows the SSH session's own domain, not the
+    # logged-in user's -- ask the gui domain for each agent by name.
+    for a in mini-control mini-control-read mini-control-text day-orchestrator; do
+        st="$(launchctl print "gui/$uid/com.alphalete.$a" 2>/dev/null \
+              | awk -F'= ' '/^[[:space:]]*state = /{print $2; exit}')"
+        echo "$a: ${st:-not loaded}"
+    done
+    al="$(defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser 2>/dev/null)"
+    echo "auto-login: ${al:-OFF}"
+    if sudo -n -l /sbin/shutdown >/dev/null 2>&1; then
+        echo "reboot rights: yes"
+    else
+        echo "reboot rights: NO (no passwordless sudo for /sbin/shutdown)"
+    fi
+    echo "--- top cpu ---"
+    ps -Ao pid,%cpu,%mem,etime,ucomm -r | head -5
+}
+
+case "$verb" in
+    status)
+        status
+        ;;
+    kick)
+        # Pull first: a queue that died on broken code can't take the `update`
+        # that carries the fix, and a kick alone relaunches the same code.
+        # --ff-only never merges or discards; a 60s alarm so a hung network
+        # can't hold the rescue.
+        if perl -e 'alarm 60; exec @ARGV' git pull --ff-only -q >/dev/null 2>&1; then
+            echo "pulled: $(git log --oneline -1)"
+        else
+            echo "pull skipped"
+        fi
+        main_ok=0
+        for lane in mini-control mini-control-read mini-control-text; do
+            if launchctl kickstart -k "gui/$uid/com.alphalete.$lane" >/dev/null 2>&1; then
+                echo "restarted: $lane"
+                [ "$lane" = mini-control ] && main_ok=1
+            else
+                echo "could not restart: $lane"
+            fi
+        done
+        if [ "$main_ok" = 1 ]; then
+            echo "KICKED"
+        else
+            echo "KICK FAILED: the main queue agent would not restart (is anyone logged in? see 'login session' below)"
+        fi
+        status
+        ;;
+    reboot)
+        status
+        # Only the clean way. A System Events restart from an SSH session
+        # raises a permission dialog on the box's screen that nobody is there
+        # to click, so it is not tried -- say what is missing instead.
+        if ! sudo -n -l /sbin/shutdown >/dev/null 2>&1; then
+            echo "CAN'T REBOOT: no passwordless sudo for /sbin/shutdown here (one-time setup: deploy/setup_lucy_machine.sh step 'lucy-nopasswd')"
+            exit 3
+        fi
+        # Detached + output closed, so this SSH session returns before the box
+        # goes down and the peer can write its result.
+        nohup /bin/sh -c 'sleep 3; sudo -n /sbin/shutdown -r now' >/dev/null 2>&1 </dev/null &
+        echo "REBOOTING in ~3s (sudo shutdown -r)"
+        ;;
+    *)
+        echo "refused: a peer key may only run status, kick or reboot (asked for: ${verb:-nothing})"
+        exit 2
+        ;;
+esac

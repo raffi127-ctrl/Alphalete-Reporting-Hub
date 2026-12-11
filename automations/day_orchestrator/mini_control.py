@@ -225,6 +225,8 @@ PLUMBING_ACTIONS = {"ping", "screendrive", "update", "restart_poller", "restart_
                     # reached when you need it -- a lock with the key inside.
                     "set_autorun_cap",
                     "restart_orchestrator",
+                    # Swaps the Lucys' peer-rescue keys; idempotent.
+                    "peer_keys_sync",
                     # Reloads the Jiraiya listener's CODE. Plumbing for the
                     # same reason as the two below: `update` alone leaves that
                     # long-lived process serving pre-update modules, and the
@@ -310,6 +312,11 @@ READONLY_ACTIONS = {"push_appstream_fleet",
                     "machine_info",
                     # Looks at a peer over the LAN; only sends a WoL packet.
                     "peer_probe",
+                    # NOT read-only, on purpose in this lane (2026-12-11): it
+                    # restarts ANOTHER Lucy, and the rescuer's main lane can be
+                    # hours deep in reports (Lucy 1 was, the morning Lucy 4
+                    # froze). One bounded SSH call to a pinned script.
+                    "peer_rescue",
                     # NOT read-only, on purpose in this lane (2026-11-11): it
                     # frees the ownerville lock from a HUNG automation job, and
                     # the main lane is exactly what sits behind that job. Bounded
@@ -3194,6 +3201,29 @@ def _action_peer_probe(args: str) -> tuple[bool, str]:
             except OSError as e:
                 out.append(f"wake: send failed ({e})")
     return True, "\n".join(out)
+
+
+def _action_peer_rescue(args: str) -> tuple[bool, str]:
+    """From THIS box, restart ANOTHER Lucy over the office network.
+
+    `peer_rescue "Lucy 4" [kick|reboot|status]` -- normally queued for you by
+    `lucy restart "Lucy 4"`, which picks a healthy peer. kick = restart its
+    queue readers; reboot = restart the Mac; status = just look. See
+    peer_rescue.py for why (Lucy 4, 2026-12-11)."""
+    from automations.day_orchestrator import peer_rescue as PR
+    target, verb = PR.parse_request(args or "")
+    if not target:
+        return False, 'usage: peer_rescue "Lucy 4" [kick|reboot|status]'
+    return PR.rescue(target, verb)
+
+
+def _action_peer_keys_sync(args: str) -> tuple[bool, str]:
+    """Publish THIS Lucy's peer-rescue key and trust every other Lucy's (pinned
+    to deploy/peer_rescue_remote.sh). `lucy peer_keys_sync` fans out to every
+    Lucy. The first time, run it twice: a box can only trust keys that were
+    already published when it ran."""
+    from automations.day_orchestrator import peer_rescue as PR
+    return PR.sync(dry_run="--dry-run" in (args or ""))
 
 
 def _osascript(script: str, timeout: int = 60) -> tuple[bool, str]:
@@ -10179,6 +10209,8 @@ def _action_set_autorun_cap(args: str) -> tuple[bool, str]:
 ACTIONS = {
     "ping": _action_ping,
     "peer_probe": _action_peer_probe,
+    "peer_rescue": _action_peer_rescue,
+    "peer_keys_sync": _action_peer_keys_sync,
     "set_autorun_cap": _action_set_autorun_cap,
     "messages_diag": _action_messages_diag,
     "find_group": _action_find_group,
@@ -11336,8 +11368,14 @@ def print_help() -> None:
         "  lucy peer_probe \"Lucy 1\" [wake]\n"
         "                            from ANOTHER Lucy: is that machine asleep,\n"
         "                            off, or up? `wake` sends a network wake-up\n"
+        "  lucy restart \"Lucy 4\"      a Lucy is frozen: a HEALTHY Lucy restarts its\n"
+        "                            queue over the office network. Works from\n"
+        "                            anywhere. Add `reboot` to restart the whole\n"
+        "                            Mac, or `status` to just look\n"
+        "  lucy peer_keys_sync       (all Lucys) swap the keys `restart` uses --\n"
+        "                            twice the first time, again for a new Lucy\n"
         "  lucy set_sleep 1|0        prevent (1) / allow (0) sleep (needs NOPASSWD pmset)\n"
-        "  lucy reseed_appstream     mint a fresh AppStream session (unattended)\n"
+        "  lucy reseed_appstream    mint a fresh AppStream session (unattended)\n"
         "  lucy watch_test           send a test of the 6pm session-expiry Slack ping\n"
         '  lucy incident_resolve <key> ["note"]\n'
         "                            close an incident thread in #claudecorrections\n"
@@ -11400,6 +11438,48 @@ def _hoist_control_flags(argv: List[str]) -> List[str]:
     return hoisted + rest
 
 
+def _last_answer(machine: str) -> dt.datetime | None:
+    """When `machine`'s queue last FINISHED a row -- proof its poller is alive.
+    None = unknown (unreadable or empty), not 'dead'."""
+    try:
+        ws = _own_live_tab(machine, _control_tab_for(machine))
+        if ws is None:
+            ws = _open(False, machine, legacy=True)
+        vals = ws.get_all_values()[-60:]
+    except Exception:  # noqa: BLE001
+        return None
+    seen = [_parse_ts(r[6]) for r in vals if len(r) > 6 and str(r[6]).strip()]
+    seen = [t for t in seen if t is not None]
+    return max(seen) if seen else None
+
+
+def _enqueue_restart(words: list, *, by: str, machine: str | None) -> int:
+    """`lucy restart "Lucy 4" [kick|reboot|status]` -- queue a peer_rescue on a
+    Lucy whose queue is answering, because the frozen one can't read its own.
+    `--machine` picks the rescuer by hand."""
+    from automations.day_orchestrator import peer_rescue as PR
+    from automations.shared import fleet
+    target, verb = PR.parse_request(" ".join(words))
+    if not target:
+        print('usage: lucy restart "Lucy 4" [reboot|status]  (one of: %s)'
+              % ", ".join(fleet.RUNNERS))
+        return 2
+    if machine:
+        rescuer = PR.canon(machine)
+    else:
+        seen = {m: _last_answer(m) for m in fleet.RUNNERS if m != target}
+        rescuer = PR.pick_rescuer(target, seen)
+    if not rescuer or rescuer == target:
+        print("%s can't restart itself -- name another Lucy with --machine" % target)
+        return 2
+    enqueue("peer_rescue", shlex.join([target, verb]), by=by, machine=rescuer)
+    print('[mini_control] %s will %s %s. See the result: lucy --machine "%s" '
+          "--status 3" % (rescuer, {"kick": "restart the queue on",
+                                    "reboot": "REBOOT", "status": "look at"}[verb],
+                          target, rescuer))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Mini remote-control command queue")
     ap.add_argument("--loop", action="store_true", help="poll forever (run on the mini)")
@@ -11453,8 +11533,11 @@ def main(argv=None) -> int:
         # a fix pushed to three boxes left Lucy 4 on old code). The roster is
         # fleet.RUNNERS, so a Lucy 5 added there is included with no edit here.
         # `--machine all` works for it too.
+        if a.enqueue[0] == "restart":
+            return _enqueue_restart(a.enqueue[1:], by=a.by, machine=a.machine)
         targets = [a.machine]
-        if a.enqueue[0] == "update" and (a.machine or "").lower() in ("", "all"):
+        if (a.enqueue[0] in ("update", "peer_keys_sync")
+                and (a.machine or "").lower() in ("", "all")):
             from automations.shared import fleet
             targets = list(fleet.RUNNERS)
         for m in targets:

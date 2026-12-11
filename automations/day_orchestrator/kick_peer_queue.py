@@ -48,25 +48,21 @@ CMD = ("cd ~/recruiting-report 2>/dev/null && "
 
 
 def main(argv=None) -> int:
+    """Now a thin front for peer_rescue (2026-12-11): the peer key first, this
+    box's own key second. Same CLI, so the kick_lucy*_queue jobs keep working."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--target", default="lucy1", choices=sorted(TARGETS))
     a = ap.parse_args(argv)
-    user, hosts = TARGETS[a.target]
-    for host in hosts:
-        try:
-            r = subprocess.run(
-                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-                 "-o", "StrictHostKeyChecking=accept-new",
-                 "%s@%s" % (user, host), CMD],
-                capture_output=True, text=True, timeout=40)
-        except Exception as e:  # noqa: BLE001
-            print("%s: could not run ssh (%s)" % (host, type(e).__name__))
-            continue
-        out = (r.stdout + r.stderr).strip()
-        print("%s: rc=%s\n%s" % (host, r.returncode, out[-600:]))
-        if r.returncode == 0 and "KICKED" in r.stdout:
-            print("=== done ===")
-            return 0
+    from automations.day_orchestrator import peer_rescue
+    name = peer_rescue.canon(a.target)
+    if not name:
+        print("unknown target %s" % a.target)
+        return 2
+    ok, msg = peer_rescue.rescue(name, "kick")
+    print(msg)
+    if ok:
+        print("=== done ===")
+        return 0
     print("could not reach %s from this machine -- someone at it must run the "
           "kickstart lines" % a.target)
     return 1
