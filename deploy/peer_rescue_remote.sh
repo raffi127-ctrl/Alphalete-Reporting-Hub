@@ -89,6 +89,13 @@ case "$verb" in
         # Only the clean way. A System Events restart from an SSH session
         # raises a permission dialog on the box's screen that nobody is there
         # to click, so it is not tried -- say what is missing instead.
+        # Without auto-login a reboot strands the box at the login screen --
+        # nothing of ours runs until someone types the password, which is
+        # worse than the freeze we came to fix (Lucy 1 + 2, 2026-12-11).
+        if [ -z "$(defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser 2>/dev/null)" ]; then
+            echo "CAN'T REBOOT SAFELY: auto-login is off here, so it would stop at the login screen until someone types the password. Use kick instead, or turn on auto-login at the machine first."
+            exit 3
+        fi
         if ! sudo -n -l /sbin/shutdown >/dev/null 2>&1; then
             echo "CAN'T REBOOT: no passwordless sudo for /sbin/shutdown here (one-time setup: deploy/setup_lucy_machine.sh step 'lucy-nopasswd')"
             exit 3

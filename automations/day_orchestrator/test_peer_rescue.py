@@ -136,6 +136,19 @@ class RemoteScript(unittest.TestCase):
                      "mini-control:"):
             self.assertIn(want, r.stdout)
 
+    def test_reboot_refuses_without_auto_login(self):
+        """Only runs where it CAN'T reboot: auto-login off here. Anywhere else
+        the reboot verb would be real, so it is skipped, never run."""
+        al = subprocess.run(["defaults", "read",
+                             "/Library/Preferences/com.apple.loginwindow",
+                             "autoLoginUser"], capture_output=True, text=True)
+        if al.stdout.strip():
+            self.skipTest("auto-login is on here; the reboot verb would be real")
+        r = self.run_verb("reboot")
+        self.assertEqual(r.returncode, 3, r.stdout)
+        self.assertIn("CAN'T REBOOT SAFELY", r.stdout)
+        self.assertNotIn("REBOOTING", r.stdout)
+
     def test_bash_syntax(self):
         r = subprocess.run(["/bin/bash", "-n", str(REMOTE)],
                            capture_output=True, text=True)
