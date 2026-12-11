@@ -8,10 +8,15 @@ even open today's log. The day before, `machine_info` had read "1 GB free of
 12/11), and no remote command could say WHERE it went: `machine_info` and
 `diag` only give the free total.
 
-`lucy disk_report` answers that. It scans this box's home, its temp folders and
-its swap with `du`, writes every folder of 1 GB or more to the control
-workbook's 'disk (<Lucy>)' tab, and puts the few biggest spots in the Result
-cell. It deletes nothing.
+`lucy disk_report` answers that. It walks this box's whole data volume with
+`du`, writes every folder of 1 GB or more to the control workbook's
+'disk (<Lucy>)' tab, and puts the few biggest spots in the Result cell. It also
+lists each macOS volume's share (system, VM, data), any Time Machine local
+snapshots, and the folders it was not allowed to read -- so space it can't
+see is named, not silently missing. It deletes nothing.
+
+The first version walked only home + temp + swap: on Lucy 4 that found 29 GB
+of a 189 GB disk (2026-12-11), which is why it now walks the whole volume.
 """
 from __future__ import annotations
 
@@ -27,15 +32,30 @@ GB = 1024 ** 3
 MIN_LIST_BYTES = 1 * GB
 
 
+#: macOS keeps everything writable (every user, /Applications, /Library,
+#: /private/var, /opt) on this one volume; the system volume is sealed.
+DATA_VOLUME = Path("/System/Volumes/Data")
+
+
 def roots() -> List[Path]:
-    """Every place a Lucy's own files can pile up. `du -x` keeps each scan on
-    its own volume, so the system volume is never walked."""
+    """What to walk. The whole data volume where macOS has one; otherwise home,
+    temp and swap. `du -x` keeps each walk on its own volume."""
+    if DATA_VOLUME.is_dir():
+        return [DATA_VOLUME]
     out = [Path.home(), Path("/private/tmp"), Path("/private/var/vm")]
     tmp = os.environ.get("TMPDIR") or ""
     if tmp:
         # /var/folders/xx/<id>/T -- its parent also holds C (caches) and X.
         out.append(Path(tmp).resolve().parent)
     return out
+
+
+def _plain(path: str) -> str:
+    """/System/Volumes/Data/Users/x -> /Users/x: the path everyone knows."""
+    base = str(DATA_VOLUME)
+    if path == base:
+        return "/"
+    return path[len(base):] if path.startswith(base + "/") else path
 
 
 def parse_du(text: str) -> Dict[str, int]:
@@ -45,8 +65,52 @@ def parse_du(text: str) -> Dict[str, int]:
         kb, _, path = line.partition("\t")
         kb = kb.strip()
         if kb.isdigit() and path:
-            sizes[path.rstrip("/") or "/"] = int(kb) * 1024
+            sizes[_plain(path.rstrip("/") or "/")] = int(kb) * 1024
     return sizes
+
+
+def parse_unreadable(err: str) -> List[str]:
+    """du's 'Permission denied' / 'Operation not permitted' lines -> the
+    outermost folders it could not read (a denied folder's children are
+    implied, so they are not listed again)."""
+    bad = set()
+    for line in err.splitlines():
+        if line.startswith("du: ") and ("not permitted" in line
+                                        or "Permission denied" in line):
+            bad.add(_plain(line[4:].rsplit(": ", 1)[0].rstrip("/")))
+    top = [p for p in bad
+           if not any(p.startswith(q + "/") for q in bad if q != p)]
+    return sorted(top)
+
+
+def volumes() -> List[Tuple[str, int]]:
+    """Each mounted macOS volume and what it uses, from `df -k`: '/' is the
+    sealed system, /System/Volumes/Data everything else (snapshots included),
+    VM the swap, Preboot/Recovery the OS's own."""
+    try:
+        out = subprocess.run(["df", "-k"], capture_output=True, text=True,
+                             timeout=30).stdout
+    except Exception:  # noqa: BLE001
+        return []
+    vols = []
+    for line in out.splitlines()[1:]:
+        cols = line.split()
+        if len(cols) >= 9 and cols[2].isdigit() and (
+                cols[-1] == "/" or cols[-1].startswith("/System/Volumes/")
+                or cols[-1] == "/Volumes/Recovery"):
+            vols.append((cols[-1], int(cols[2]) * 1024))
+    return [(m, n) for m, n in vols if n >= GB]
+
+
+def local_snapshots() -> int:
+    """How many Time Machine local snapshots hold old data on the data
+    volume. They can keep deleted files' space for up to a day."""
+    try:
+        out = subprocess.run(["tmutil", "listlocalsnapshots", "/"],
+                             capture_output=True, text=True, timeout=30).stdout
+    except Exception:  # noqa: BLE001
+        return 0
+    return sum(1 for ln in out.splitlines() if "com.apple" in ln)
 
 
 def hot_spots(sizes: Dict[str, int], min_bytes: int = 2 * GB,
@@ -71,21 +135,23 @@ def hot_spots(sizes: Dict[str, int], min_bytes: int = 2 * GB,
     return spots[:limit]
 
 
-def scan(root: Path, timeout_s: int = 900) -> Dict[str, int]:
-    """Every folder under `root` with its size. Unreadable corners (other
-    users' temp folders, privacy-protected app data) are skipped, not fatal."""
+def scan(root: Path, timeout_s: int = 1200) -> Tuple[Dict[str, int], List[str]]:
+    """({folder: bytes} under `root`, [folders du was not allowed to read]).
+    Unreadable corners (other users, privacy-protected app data) are listed,
+    not fatal. A walk that runs out of time keeps what it had."""
     if not root.exists():
-        return {}
+        return {}, []
     try:
         proc = subprocess.run(["du", "-k", "-x", str(root)],
                               capture_output=True, text=True,
                               timeout=timeout_s, errors="replace")
+        out, err = proc.stdout, proc.stderr
     except subprocess.TimeoutExpired as e:
-        partial = e.stdout or ""
-        if isinstance(partial, bytes):
-            partial = partial.decode("utf-8", "replace")
-        return parse_du(partial)
-    return parse_du(proc.stdout)
+        def _txt(b):
+            b = b or ""
+            return b.decode("utf-8", "replace") if isinstance(b, bytes) else b
+        out, err = _txt(e.stdout), _txt(e.stderr) + "\ndu: (timed out)"
+    return parse_du(out), parse_unreadable(err)
 
 
 def deleted_but_open() -> List[Tuple[str, int]]:
@@ -117,12 +183,22 @@ def report() -> Tuple[List[List[str]], str]:
     """(rows for the tab, one-paragraph summary for the Result cell)."""
     usage = shutil.disk_usage(str(Path.home()))
     sizes: Dict[str, int] = {}
+    unreadable: List[str] = []
     for r in roots():
-        sizes.update(scan(r))
+        found, denied = scan(r)
+        sizes.update(found)
+        unreadable += denied
     spots = hot_spots(sizes)
+    vols = volumes()
+    snaps = local_snapshots()
     held = [(c, n) for c, n in deleted_but_open() if n >= MIN_LIST_BYTES]
 
-    rows = [["Folder", "GB", "Hot spot?"]]
+    rows = [["Volume / folder", "GB", "Hot spot?"]]
+    for mount, n in vols:
+        rows.append([f"(volume) {mount}", f"{n / GB:.1f}", ""])
+    rows.append([f"(Time Machine local snapshots: {snaps})", "", ""])
+    for path in unreadable[:40]:
+        rows.append([f"(not allowed to read) {short(path)}", "?", ""])
     hot = {p for p, _ in spots}
     for path in sorted(p for p, s in sizes.items() if s >= MIN_LIST_BYTES):
         rows.append([short(path), f"{sizes[path] / GB:.1f}",
@@ -136,4 +212,12 @@ def report() -> Tuple[List[List[str]], str]:
     if held:
         summary += " · held open after delete: " + ", ".join(
             f"{c} {gb(n)}" for c, n in held[:3])
+    data = dict(vols).get(str(DATA_VOLUME))
+    seen = sizes.get("/")
+    if data and seen is not None:
+        summary += f" · data volume {gb(data)}, {gb(seen)} of it readable"
+    if snaps:
+        summary += f" · {snaps} local snapshot(s)"
+    if unreadable:
+        summary += f" · {len(unreadable)} folder(s) not readable (see tab)"
     return rows, summary

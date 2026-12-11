@@ -22,6 +22,24 @@ class ParseDu(unittest.TestCase):
                          {"/Users/l/a": 5 * 1024, "/Users/l": 9 * 1024})
 
 
+    def test_data_volume_paths_read_as_plain_paths(self):
+        text = du([("/System/Volumes/Data/Users/l/a", 5),
+                   ("/System/Volumes/Data", 9)])
+        self.assertEqual(D.parse_du(text), {"/Users/l/a": 5 * 1024, "/": 9 * 1024})
+
+
+class Unreadable(unittest.TestCase):
+    def test_lists_only_the_outermost_denied_folders(self):
+        err = "\n".join([
+            "du: /System/Volumes/Data/Users/other: Permission denied",
+            "du: /System/Volumes/Data/Users/other/Library: Permission denied",
+            "du: /System/Volumes/Data/Users/l/Library/Mail: Operation not permitted",
+            "du: something else entirely",
+        ])
+        self.assertEqual(D.parse_unreadable(err),
+                         ["/Users/l/Library/Mail", "/Users/other"])
+
+
 class HotSpots(unittest.TestCase):
     def test_names_the_deep_folder_not_its_parents(self):
         sizes = D.parse_du(du([
