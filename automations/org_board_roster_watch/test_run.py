@@ -1,5 +1,6 @@
 """python -m unittest automations.org_board_roster_watch.test_run"""
 import unittest
+from unittest import mock
 
 from automations.org_board_roster_watch import run as W
 
@@ -8,15 +9,16 @@ def R(*pairs):
     return {f"{t}|{n.lower()}": [t, n] for t, n in pairs}
 
 
-OLD = R(("B2B", "Ann Lee"), ("Raf's captainship", "Ann Lee"), ("BOX", "Bo Diaz"))
+OLD = R(("B2B", "Ann Lee"), ("Retail NL", "Ann Lee"), ("BOX", "Bo Diaz"))
 
 
 class Watch(unittest.TestCase):
-    def test_team_names_fold(self):
-        for o in ("EVELIZ'S CAPTAIN TEAM", "EVELIZ CAPTAINSHIP", "Eveliz's Captainship Team"):
-            self.assertEqual(W.team_name(o, "x"), "Eveliz's captainship")
-        self.assertEqual(W.team_name("ALPHALETE ORG", "BOX"), "BOX")
-        self.assertEqual(W.team_name("TRANG'S ORG", "x"), "Trang's Org")
+    def test_stops_at_first_captainship(self):
+        rows = [{"owner": o, "table": t, "name": n} for o, t, n in (
+            (W.ORG, "BOX", "Bo Diaz"), (W.ORG, "BOX", "Bo  Diaz"),
+            ("Raf's Captainship Team", "Fiber", "Cy Fox"), (W.ORG, "B2B", "Ann Lee"))]
+        with mock.patch.object(W.rr, "index_rep_rows", return_value=rows):
+            self.assertEqual(W.roster([]), R(("BOX", "Bo Diaz")))
 
     def settle(self, now, reads):
         it = iter(reads)
@@ -39,10 +41,10 @@ class Watch(unittest.TestCase):
         new = R(("B2B", "Ann Lee"), ("BOX", "Cy Fox"))
         added, removed = W.diff(OLD, new)
         self.assertEqual(added, {"Cy Fox": {"teams": ["BOX"], "whole": True}})
-        self.assertEqual(removed["Ann Lee"], {"teams": ["Raf's captainship"], "whole": False})
+        self.assertEqual(removed["Ann Lee"], {"teams": ["Retail NL"], "whole": False})
         self.assertTrue(removed["Bo Diaz"]["whole"])
         msg = W.message(added, removed, "http://x")
-        self.assertIn("• Ann Lee: Raf's captainship (still on the board elsewhere)", msg)
+        self.assertIn("• Ann Lee: Retail NL (still in another campaign)", msg)
         self.assertIn("• Bo Diaz: BOX\n", msg)
 
 

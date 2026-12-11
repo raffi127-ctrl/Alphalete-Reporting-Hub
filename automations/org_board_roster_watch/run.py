@@ -3,11 +3,11 @@
 Maud 2026-12-11: "Can Lucy send me a DM every time someone gets added or removed
 from the Org Sales Board spreadsheet".
 
-WHAT COUNTS. The people listed (col B) on the 'Alphalete ORG Sales Board' tab, per
-TEAM: the campaign sections (ATT Fiber Team, B2B, BOX...) and every captainship. One
-person sits in several boxes of the same team, so boxes are folded into the team and
-a person is "on" it while ANY of its boxes lists them. A move between captainships
-reads as added to one + removed from the other. Read-only: never writes to the Sheet.
+WHAT COUNTS. The people listed (col B) in the ORG part at the top of the 'Alphalete ORG
+Sales Board' tab: the campaign sections (ATT Fiber Team, B2B, BOX...). Reading stops at
+the first captainship; nothing from there down counts (Maud 2026-12-11: "just for the
+Org not the Captainships"). Each campaign has two boxes, and a person is on it while
+EITHER lists them. Read-only: never writes to the Sheet.
 
 HOW. Once a day (Maud: "just once a day at a time Lucy 4 is not busy") the board is
 compared with the list saved in output/org_board_roster_watch/state.json:
@@ -33,7 +33,6 @@ import argparse
 import datetime as dt
 import json
 import os
-import re
 import sys
 import time
 from pathlib import Path
@@ -48,7 +47,6 @@ REPORT_NAME = "Org Sales Board: added / removed DM"
 STATE = Path(__file__).resolve().parents[2] / "output" / "org_board_roster_watch" / "state.json"
 RECHECK_S, TRIES = 120, 5        # re-read a changed board until two reads agree
 ORG = "ALPHALETE ORG"
-CAPTAIN_RE = re.compile(r"^(.+?)(?:['’]s)?\s+captain(?:ship)?(?:\s+team)?$", re.I)
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -56,22 +54,13 @@ except Exception:
     pass
 
 
-def team_name(owner: str, table: str) -> str:
-    """One name per team. The board spells a captainship differently on each of its
-    boxes ("EVELIZ'S CAPTAIN TEAM" / "EVELIZ CAPTAINSHIP")."""
-    if owner == ORG:
-        return table
-    m = CAPTAIN_RE.match(" ".join(owner.split()))
-    name = (m.group(1) if m else owner)
-    name = " ".join(w.capitalize() for w in name.split())
-    return f"{name}'s captainship" if m else name
-
-
 def roster(grid) -> dict:
-    """{'team|person key': [team, name as written]} for everyone on the board."""
+    """{'campaign|person key': [campaign, name as written]} for the Org part of the board."""
     out = {}
-    for row in rr.index_rep_rows(grid):
-        team = team_name(row["owner"], row["table"])
+    for row in rr.index_rep_rows(grid):          # top to bottom
+        if row["owner"] != ORG:
+            break                                # first captainship: the Org part is over
+        team = row["table"]
         out.setdefault(f"{team}|{rr.norm(row['name'])}", [team, " ".join(row["name"].split())])
     return out
 
@@ -96,8 +85,8 @@ def diff(old: dict, new: dict):
 
 def message(added: dict, removed: dict, link: str) -> str:
     lines = ["*Org Sales Board change*"]
-    for title, people, note in (("Added", added, "already on the board elsewhere"),
-                                ("Removed", removed, "still on the board elsewhere")):
+    for title, people, note in (("Added", added, "already in another campaign"),
+                                ("Removed", removed, "still in another campaign")):
         if people:
             lines.append(f"\n*{title}:*")
             lines += [f"• {n}: {', '.join(p['teams'])}" + ("" if p["whole"] else f" ({note})")
@@ -155,14 +144,14 @@ def main(argv=None) -> int:
         from automations.icd_alerts import post
         link = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/edit"
         post._dm(MAUD, "*TEST: made-up names, nothing changed on the board*\n\n" + message(
-            {"Jane Sample": {"teams": ["ATT Fiber Team", "Raf's captainship"], "whole": True}},
+            {"Jane Sample": {"teams": ["ATT Fiber Team"], "whole": True}},
             {"John Example": {"teams": ["B2B"], "whole": True},
-             "Sam Sample": {"teams": ["Chan's captainship"], "whole": False}}, link))
+             "Sam Sample": {"teams": ["BOX"], "whole": False}}, link))
         print("test DM sent to Maud")
         return 0
     try:
         now, link = read_board()
-        old = load().get("roster")
+        old = load().get("org_roster")
         if old:
             now = settled(now, old, lambda: read_board()[0])
         added, removed = diff(old or now, now)
@@ -176,7 +165,7 @@ def main(argv=None) -> int:
         if added or removed:
             from automations.icd_alerts import post
             post._dm(MAUD, message(added, removed, link))
-        save({"roster": now})
+        save({"org_roster": now})
         publish("success")
         return 0
     except (Exception, SystemExit) as e:  # noqa: BLE001 — _dm refuses with SystemExit off Lucy
