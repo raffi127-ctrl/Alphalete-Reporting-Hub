@@ -22,6 +22,29 @@ ROWS = [
 TEXT = "\n".join([HEAD] + ["\t".join(r) for r in ROWS])
 
 
+TEAM_TEXT = TEXT.replace("Account Captain Email", "Captain Team").replace(
+    "Raffi127@gmail.com", "Raf's Team").replace(
+    "raffi127@gmail.com", "Raf's Team").replace(
+    "wayne.rude@gmail.com", "Wayne's Team").replace(
+    "\t\t9\t", "\tUnassigned\t9\t")
+
+
+class CaptainTeamColumn(unittest.TestCase):
+    """12/11: the view swapped 'Account Captain Email' for 'Captain Team'."""
+
+    def setUp(self):
+        self.o = core.parse_owners(TEAM_TEXT)
+
+    def test_groups_by_team_name(self):
+        d = core.captainship("rafael", self.o)
+        self.assertEqual(d["email"], "Raf's Team")
+        self.assertEqual(d["owners"], {"Kash Rai": "2.3%", "Trang Canavan": "0.5%"})
+        self.assertEqual(core.captainship("wayne", self.o)["email"], "Wayne's Team")
+
+    def test_unassigned_is_nobodys_group(self):
+        self.assertNotIn("Unassigned", core.groups(self.o))
+
+
 class Core(unittest.TestCase):
     def setUp(self):
         self.o = core.parse_owners(TEXT)

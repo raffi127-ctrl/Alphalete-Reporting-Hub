@@ -6,6 +6,8 @@ the view's default). One row per zip; per-OWNER columns repeat on every row:
 
   Account_Owner_Name__c                 owner (Tableau spelling)
   Account Captain Email                 the owner's captain (SmartCircle 11/26)
+  Captain Team                          ...or, since 12/11, "Raf's Team" etc.
+                                        in its place (the email column left)
   Office Lead Penetration (Fixed)       owner's penetration, 1 decimal (USED AS IS)
   Total Sales / Lead Count              per ZIP row (summed for the avg)
 
@@ -28,6 +30,10 @@ from typing import Dict, List, Optional
 
 T_OWNER = "Account_Owner_Name__c"
 T_CAPTAIN = "Account Captain Email"
+# 12/11: the view dropped the email column for "Captain Team" ("Raf's Team",
+# "Pat's Team", "Unassigned"). Either one groups the owners; captain_email()
+# finds the captain's group by name or by where his own office sits.
+T_CAPTAIN_TEAM = "Captain Team"
 T_PCT = "Office Lead Penetration (Fixed)"
 T_ZIP_SALES = "Total Sales"           # per zip row
 T_ZIP_LEADS = "Lead Count"            # per zip row
@@ -84,7 +90,9 @@ def parse_owners(text: str) -> Dict[str, dict]:
         except ValueError:
             raise KeyError(f"crosstab has no {name!r} column: {rows[0]}") from None
 
-    i_o, i_c, i_p, i_zs, i_zl = (col(T_OWNER), col(T_CAPTAIN), col(T_PCT),
+    i_c = (col(T_CAPTAIN) if T_CAPTAIN.lower() in head
+           or T_CAPTAIN_TEAM.lower() not in head else col(T_CAPTAIN_TEAM))
+    i_o, i_p, i_zs, i_zl = (col(T_OWNER), col(T_PCT),
                                  col(T_ZIP_SALES), col(T_ZIP_LEADS))
     out: Dict[str, dict] = {}
     for r in rows[1:]:
@@ -113,16 +121,17 @@ def _pct_num(s: str) -> Optional[float]:
 
 
 def groups(owners: Dict[str, dict]) -> Dict[str, List[str]]:
-    """{captain email -> sorted owners}; case variants fold together.
+    """{captain email or team -> sorted owners}; case variants fold together.
     An owner with TWO captains comes as one comma-joined value
     ('raffi127@gmail.com,pthomp2133@gmail.com', seen 11/30) and goes to
-    BOTH captains' groups."""
+    BOTH captains' groups. A team name ("Raf's Team") is a group too;
+    'Unassigned' is nobody's."""
     spelled: Dict[str, str] = {}
     out: Dict[str, set] = {}
     for o, d in owners.items():
         for e in d["email"].split(","):
             e = e.strip()
-            if "@" not in e:
+            if not e or e.lower() in ("unassigned", "total", "null"):
                 continue
             e = spelled.setdefault(e.lower(), e)
             out.setdefault(e, set()).add(o)
