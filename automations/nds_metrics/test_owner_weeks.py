@@ -1,6 +1,7 @@
 """owner_weeks: the crew's week-ending activation board for another owner's
 whole office (Carlos 2026-11-23: "Make me an activation rate by week ending
 for Khalil Colten Jairo and Rafael and send to me only on slack")."""
+import collections
 import datetime as dt
 import unittest
 from unittest import mock
@@ -589,6 +590,116 @@ class TodaysThread(unittest.TestCase):
                                              "Jairo Ruiz", "Rafael Hidalgo")]
         self.assertEqual([o.label for o in OW.pick(offs, OW.names_after(args, "--thread-owners"))],
                          ["Carlos Hidalgo", "Khalil Mansour", "Jairo Ruiz"])
+
+
+class MorningPdfPage(unittest.TestCase):
+    """Carlos 2026-12-10, the board with him, Jairo, Khalil, Atef and Raf: "Let's include it in the morning reports
+    file." Lucy 1 hands over the numbers, Lucy 2 draws the page; a failure never holds the PDF."""
+    D = dt.date(2026, 12, 11)
+
+    def offices(self):
+        wes = [dt.date(2026, 12, 6), dt.date(2026, 12, 13)]
+        n = lambda x: collections.Counter(lines=x[1], activated=x[0], pending=x[1] - x[0])
+        mk = lambda name, camp, a, b: OW.Office(name, name, camp, wes, {AW.TOTAL: {wes[0]: n(a), wes[1]: n(b)}})
+        return [mk("Carlos Hidalgo", "NDS", (67, 119), (5, 87)), mk("Rafael Hidalgo", "D2D", (67, 154), (0, 0))]
+
+    def handed(self, **patches):
+        queued = []
+        with mock.patch("automations.nds_metrics.owner_churn._this_machine", return_value="Lucy 1"), \
+                mock.patch("automations.day_orchestrator.mini_control.enqueue",
+                           side_effect=lambda action, args, **k: queued.append((action, args, k["machine"]))), \
+                mock.patch.object(OW, "summary_png") as png, mock.patch.object(OW, "dm_shots") as dm:
+            try:
+                rc = OW.run(["Carlos Hidalgo", "Rafael Hidalgo"], today=self.D, summary_only=True, bundle="morning",
+                            log=lambda m: None, **patches)
+            except RuntimeError:
+                rc = "raised"
+        png.assert_not_called()                                   # Lucy 1 draws nothing...
+        dm.assert_not_called()                                    # ...and sends nothing
+        (action, args, machine), = queued
+        self.assertEqual((action, machine, args.split(" ")[:2]), ("rerun", "Lucy 2", ["nds_metrics_probe", "--owner-weeks-deliver"]))
+        from automations.nds_metrics import owner_churn as OC
+        return rc, OC.decode(args.split(" ")[2])
+
+    def test_lucy_1_hands_over_numbers_and_lucy_2_draws_the_same_table(self):
+        with mock.patch.object(OW, "read_offices", return_value=(self.offices(), ["Atef Choudhury"])) as rd:
+            rc, p = self.handed()
+        self.assertTrue(rd.call_args[1]["lenient"])
+        self.assertEqual((rc, p["day"], p["bundle"], p["dry"]), (0, "2026-12-11", "morning", False))
+        back, missing, day = OW.from_payload(p)
+        self.assertEqual((day, missing), (self.D, ["Atef Choudhury"]))
+        seen = []
+        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png", lambda *a: seen.append(a) or a[4]):
+            OW.summary_png(self.offices(), self.D, missing=["Atef Choudhury"])
+            OW.summary_png(back, self.D, missing=missing)
+        self.assertEqual(seen[0], seen[1])                        # title, subtitle, columns, every cell
+        self.assertIn("not available today: Atef Choudhury", seen[0][1])
+
+    def test_deliver_drops_the_page(self):
+        p = dict(OW.to_payload(self.offices(), self.D), bundle="morning", dry=False)
+        with mock.patch.object(OW, "summary_png", return_value="/tmp/x.png") as png, \
+                mock.patch("automations.text_bundles.store.drop") as drop, mock.patch("automations.text_bundles.store.mark_none") as none:
+            self.assertEqual(OW.deliver(p, log=lambda m: None), 0)
+            drop.assert_called_once_with("BUNDLE:morning:owner_weeks", "Owners — Activation Rate by Week Ending", ["/tmp/x.png"])
+            drop.reset_mock()
+            self.assertEqual(OW.deliver(dict(p, dry=True), log=lambda m: None), 0)     # a dry one is only drawn
+            drop.assert_not_called()
+        self.assertEqual(png.call_count, 2)
+        none.assert_not_called()
+
+    def test_a_failure_says_there_is_no_page(self):
+        with mock.patch.object(OW, "read_offices", side_effect=RuntimeError("tableau down")):
+            rc, p = self.handed()
+        self.assertEqual((rc, p["none"]), ("raised", "RuntimeError: tableau down"))
+        with mock.patch.object(OW, "read_offices", return_value=([], ["Carlos Hidalgo"])):
+            rc, p2 = self.handed()
+        self.assertEqual((rc, p2["none"]), (1, "nobody on either order log"))
+        with mock.patch("automations.text_bundles.store.drop") as drop, mock.patch("automations.text_bundles.store.mark_none") as none:
+            self.assertEqual(OW.deliver(p, log=lambda m: None), 0)
+            none.assert_called_once_with("morning", "owner_weeks", self.D, "RuntimeError: tableau down")
+            none.reset_mock()
+            good = dict(OW.to_payload(self.offices(), self.D), bundle="morning")
+            with mock.patch.object(OW, "summary_png", side_effect=RuntimeError("no browser")):
+                with self.assertRaises(RuntimeError):
+                    OW.deliver(good, log=lambda m: None)
+            none.assert_called_once()
+        drop.assert_not_called()
+
+    def test_a_dead_d2d_log_costs_rafael_not_the_page(self):
+        cols, data, i_owner = OW.load_export(export(), log=lambda m: None)
+        quiet = dict(log=lambda m: None)
+        with mock.patch.object(OW, "load_export", return_value=(cols, data, i_owner)), \
+                mock.patch("automations.office_metrics.nds_orderlog._read_csv", return_value=[]), \
+                mock.patch("automations.fiber_metrics.run.pull", side_effect=RuntimeError("crosstab never rendered")), \
+                mock.patch("pathlib.Path.stat", return_value=mock.Mock(st_mtime=0)):
+            offices, missing = OW.read_offices(["Khalil Mansour", "Rafael Hidalgo"], TODAY, nds_path="x.csv", lenient=True, **quiet)
+            self.assertEqual(([o.label for o in offices], missing), (["Khalil Mansour"], ["Rafael Hidalgo"]))
+            with self.assertRaises(RuntimeError):                 # the 9:00 DM still fails loudly
+                OW.read_offices(["Khalil Mansour", "Rafael Hidalgo"], TODAY, nds_path="x.csv", **quiet)
+
+    def test_probe_and_flags(self):
+        from automations.nds_metrics import probe
+        with mock.patch.object(OW, "deliver_entry", return_value=0) as de, mock.patch.object(OW, "entry") as en:
+            self.assertEqual(probe._entry(["--owner-weeks-deliver", "b64:x"]), 0)
+        de.assert_called_once_with(["--owner-weeks-deliver", "b64:x"])
+        en.assert_not_called()
+        with mock.patch.object(OW, "run", return_value=0) as run:
+            OW.entry(["--owner-weeks", "Jairo Ruiz", "--summary-only", "--bundle", "morning", "--bundle-dry"])
+        self.assertEqual((run.call_args[1]["bundle"], run.call_args[1]["bundle_dry"]), ("morning", True))
+
+    def test_scheduled_on_lucy_1_right_after_the_churn_page_with_all_six(self):
+        import json
+        from pathlib import Path
+        reports = json.loads((Path(OW.__file__).resolve().parents[1] / "day_orchestrator" / "schedule_config.json").read_text())["reports"]
+        r, churn = reports["owner_weeks_pdf"], reports["owner_churn_pdf"]
+        self.assertEqual((r["machine"], r["on_scheduler"], r["data_sources"]), ("Lucy 1", True, ["tableau:tracker_nds"]))
+        self.assertEqual((r["cadence"]["not_before"], r["cadence"]["start_on_time"], len(r["cadence"]["weekdays"])), ("05:45", True, 7))
+        self.assertGreater(r["order"], churn["order"])
+        args = r["base_args"]
+        self.assertEqual(args[args.index("--owner-weeks") + 1].split(";"),
+                         ["Carlos Hidalgo", "Khalil Mansour", "Colten Wright", "Jairo Ruiz", "Rafael Hidalgo", "Atef Choudhury"])
+        self.assertEqual(args[args.index("--bundle") + 1], "morning")
+        self.assertNotIn("--bundle-dry", args)
 
 
 class Entry(unittest.TestCase):

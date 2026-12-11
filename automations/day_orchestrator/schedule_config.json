@@ -11218,9 +11218,9 @@
      5,
      6
     ],
-    "not_before": "06:00",
+    "not_before": "05:45",
     "start_on_time": true,
-    "_start_on_time_note": "Carlos 2026-12-06 ('lets add to the morning report you send via text'): the owners' Wireless Churn picture as a Morning Reports PDF page (first tick 6:30), so it starts at the first report boundary after 06:00 once the NDS extract is fresh (tableau:tracker_nds), not when Lucy 1's pass ends."
+    "_start_on_time_note": "Carlos 2026-12-06 ('lets add to the morning report you send via text'): the owners' Wireless Churn picture as a Morning Reports PDF page (first tick 6:30), so it starts at the first report boundary after 05:45 once the NDS extract is fresh (tableau:tracker_nds), not when Lucy 1's pass ends. 05:45 since 2026-12-10 (was 06:00): with the owners' activation page behind it, both have to be done by the 6:30 tick, and captainship_activations (25 min) starts ~05:52."
    },
    "data_sources": [
     "tableau:tracker_nds"
@@ -11234,6 +11234,49 @@
    "verify": null,
    "_note": "LUCY 1 because only its Tableau login sees every NDS owner on the CHURNRATES ChurnALlExp view (Lucy 2's has no rows for Colten or Jairo, checked 2026-12-06). Builds off the three NDS churn views only (--views-only: no 150-day order-log exports), the same 4 owners as the NDS Metrics thread copy, then hands the NUMBERS to Lucy 2 (rerun nds_metrics_probe --owner-churn-deliver <payload>), which draws the page and drops it into the morning bundle (text_bundles part owner_churn). A failure on either side marks the page none so the PDF never waits on it. The 9:00 owner-tables-dm launchd job (DM + thread) is separate and unchanged.",
    "report_id": "owner-churn-pdf"
+  },
+  "owner_weeks_pdf": {
+   "close_on": "exit_zero",
+   "order": 19.61,
+   "machine": "Lucy 1",
+   "on_scheduler": true,
+   "display_name": "Owners' Activation Rate by Week Ending - Morning Reports PDF page",
+   "command": [
+    "automations.nds_metrics.probe"
+   ],
+   "base_args": [
+    "--owner-weeks",
+    "Carlos Hidalgo;Khalil Mansour;Colten Wright;Jairo Ruiz;Rafael Hidalgo;Atef Choudhury",
+    "--summary-only",
+    "--bundle",
+    "morning"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "not_before": "05:45",
+    "start_on_time": true,
+    "_start_on_time_note": "Carlos 2026-12-10 (\"Let's include it in the morning reports file\"): the owners' Activation Rate by Week Ending table as a Morning Reports PDF page (first tick 6:30), right after owner_churn_pdf; same clock and gate."
+   },
+   "data_sources": [
+    "tableau:tracker_nds"
+   ],
+   "depends_on": [],
+   "after": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "source_type": "tableau",
+   "timeout_minutes": 20,
+   "verify": null,
+   "_note": "LUCY 1 because only its Tableau login sees every NDS owner on the NDS-SN order log; Rafael's row comes off the D2D order log (a D2D failure leaves just his row off). The table Carlos is DM'd at 9:00, all six owners. Hands the NUMBERS to Lucy 2 (rerun nds_metrics_probe --owner-weeks-deliver <payload>), which draws the page and drops it into the morning bundle (text_bundles part owner_weeks). A failure on either side marks the page none so the PDF never waits on it. Its two order-log pulls are the day's cached ones, so the 9:00 owner-tables-dm job (DM + thread) shows the same numbers as the PDF.",
+   "report_id": "owner-weeks-pdf"
   },
   "nds_activation_rate": {
    "close_on": "exit_zero",

@@ -511,6 +511,10 @@ def _entry(argv=None):
         # Non-BYOD + BYOD, no Air (owner_churn.py)
         from automations.nds_metrics import owner_churn
         return owner_churn.entry(args)
+    if "--owner-weeks-deliver" in args:
+        # Lucy 2: the Morning Reports PDF page, numbers handed over by Lucy 1
+        from automations.nds_metrics import owner_weeks
+        return owner_weeks.deliver_entry(args)
     if "--owner-weeks" in args:
         # Carlos 2026-11-23: activation rate by week ending for other owners'
         # offices, DM'd only with --dm (owner_weeks.py)

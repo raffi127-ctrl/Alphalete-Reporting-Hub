@@ -195,6 +195,13 @@ class Send(_Tmp):
         self.assertEqual(len(pages), len(C.BUNDLES["morning"]["parts"]))
         self.assertEqual(R.nothing_today("morning", got, self.day), [])
 
+    def test_the_owners_pages_are_together(self):
+        # Carlos 2026-12-10, the owners' activation board: "Let's include it in the morning reports file."
+        self._fill_morning()
+        heads = [p[0] for p in R.assemble("morning", self.day)[0]]
+        i = heads.index("Owners — Wireless Churn")
+        self.assertEqual(heads[i + 1:i + 3], ["Owners — Activation Rate by Week Ending", "NDS Revenue Board"])
+
     def test_the_activation_report_follows_the_revenue_board(self):
         # Carlos 2026-12-10: "let's add that into the morning thread ... in that file that you send"
         self._fill_morning()

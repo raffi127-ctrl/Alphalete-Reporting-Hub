@@ -6,7 +6,8 @@
     ... --dm U046G04P5LG   Slack-DM the PDF instead of texting (preview)
     ... --dm U... --with activation_combined=output/nds_metrics/x.png
                            the preview with that picture on that page (a page
-                           being added: its report has not dropped it yet)
+                           being added: its report has not dropped it yet, or
+                           rebuilt since the PDF went: add --tag updated)
 
 --due: for each bundle whose tick is this minute (+-7), send if every part
 expected today has arrived, or if this is its LAST tick (then whatever is
@@ -123,9 +124,11 @@ def fetch_tracker(day: dt.date, now: dt.datetime) -> bool:
 
 def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
                 force: bool = False, dm: Optional[str] = None,
-                now: Optional[dt.datetime] = None, extra: Optional[Dict[str, Path]] = None) -> int:
+                now: Optional[dt.datetime] = None, extra: Optional[Dict[str, Path]] = None,
+                tag: str = "preview") -> int:
     """`now` (the --due ticks) turns on the Slack fetch of a FETCHABLE part.
-    `extra` (--with) = {part: picture} for a preview; a real send refuses it."""
+    `extra` (--with) = {part: picture} for a preview; a real send refuses it.
+    `tag` = the word on that copy's name and message."""
     if extra and send and not dm:
         raise ValueError("--with is for a preview (--dm or a dry run)")
     b = C.BUNDLES[bundle]
@@ -150,12 +153,12 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
             ST.mark_sent(bundle, day, "empty")
         return 0
     title = "%s — %s %d" % (b["label"], day.strftime("%B"), day.day)
-    out = ST.bundle_dir(bundle, day) / ("%s %s%s.pdf" % (b["label"], day.strftime("%-m-%-d"), " preview" if extra else ""))
+    out = ST.bundle_dir(bundle, day) / ("%s %s%s.pdf" % (b["label"], day.strftime("%-m-%-d"), " " + tag if extra else ""))
     PDF.build(pages, out)
     _log("%s: built %s (%d page(s))" % (bundle, out.name, len(pages)))
     if dm:
         from automations.shared import slack_metrics_post as smp
-        smp.dm_user_with_file(out, user=dm, comment=title, file_name=out.name)
+        smp.dm_user_with_file(out, user=dm, comment=title + (" (%s)" % tag if extra else ""), file_name=out.name)
         _log("%s: DM'd to %s (texted nobody)" % (bundle, dm))
         return 0
     if not send:
@@ -188,6 +191,7 @@ def main(argv=None) -> int:
     ap.add_argument("--dm", default=None, metavar="U...")
     ap.add_argument("--with", dest="extra", action="append", default=[], metavar="PART=PICTURE",
                     help="preview only: that picture on that page (--dm or a dry run)")
+    ap.add_argument("--tag", default="preview", help="with --with: the word on the copy's name (updated, preview)")
     a = ap.parse_args(argv)
     if a.extra and (a.due or (a.send and not a.dm)):
         ap.error("--with is for a preview: --dm or a dry run")
@@ -210,7 +214,7 @@ def main(argv=None) -> int:
         return rc
     if not a.bundle:
         ap.error("--bundle or --due")
-    return send_bundle(a.bundle, day, final=a.final, send=a.send, force=a.force, dm=a.dm, extra=extra)
+    return send_bundle(a.bundle, day, final=a.final, send=a.send, force=a.force, dm=a.dm, extra=extra, tag=a.tag)
 
 
 if __name__ == "__main__":

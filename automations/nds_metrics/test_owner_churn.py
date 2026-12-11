@@ -623,7 +623,7 @@ class HandOff(unittest.TestCase):
             self.assertEqual(probe._entry(["--owner-churn-deliver", "b64:x"]), 0)
         de.assert_called_once_with(["--owner-churn-deliver", "b64:x"])
 
-    def test_scheduled_on_lucy_1_after_6_with_the_nds_gate(self):
+    def test_scheduled_on_lucy_1_before_6_with_the_nds_gate(self):
         import json
         from pathlib import Path
         cfg = json.loads((Path(OC.__file__).resolve().parents[1] / "day_orchestrator"
@@ -631,7 +631,8 @@ class HandOff(unittest.TestCase):
         r = cfg["reports"]["owner_churn_pdf"]
         self.assertEqual(r["machine"], "Lucy 1")
         self.assertEqual(r["data_sources"], ["tableau:tracker_nds"])
-        self.assertEqual((r["cadence"]["not_before"], r["cadence"]["start_on_time"]), ("06:00", True))
+        # 05:45 since 2026-12-10: the activation page runs behind it and both are in the 6:30 PDF
+        self.assertEqual((r["cadence"]["not_before"], r["cadence"]["start_on_time"]), ("05:45", True))
         args = r["base_args"]
         self.assertIn("--views-only", args)
         self.assertEqual(args[args.index("--bundle") + 1], "morning")

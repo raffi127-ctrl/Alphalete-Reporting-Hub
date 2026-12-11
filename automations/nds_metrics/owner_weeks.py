@@ -35,6 +35,7 @@ thread ("today" finds today's thread in #alphalete-gp-sales; Carlos
     lucy rerun nds_metrics_probe --owner-weeks "..." --summary-only --thread-ts today
     ... [--thread-owners "Carlos Hidalgo;Khalil Mansour;..."]   only these on the thread's copy
     ... [--refresh]   pull both order logs again first (SCI corrected them during the day)
+    ... --summary-only --bundle morning [--bundle-dry]   the Morning Reports PDF's page (Carlos 2026-12-10)
 Python 3.9-safe (Lucy runtime).
 """
 from __future__ import annotations
@@ -215,9 +216,11 @@ def _label(query: str, hit: str) -> str:
 
 def read_offices(queries: Sequence[str], today: dt.date, log=print,
                  nds_path: Optional[Path] = None, d2d_path: Optional[Path] = None,
-                 refresh: bool = False) -> Tuple[List[Office], List[str]]:
+                 refresh: bool = False, lenient: bool = False) -> Tuple[List[Office], List[str]]:
     """-> (offices in the asked order, queries found on neither export).
-    `refresh` = pull both logs again over this morning's copies first."""
+    `refresh` = pull both logs again over this morning's copies first.
+    `lenient` = an unreadable D2D log leaves its owners off (the PDF page goes
+    without Rafael's row) instead of losing the whole table."""
     from automations.office_metrics import nds_orderlog as NO
     since = today - dt.timedelta(days=LOOKBACK_DAYS)
     if nds_path is None:
@@ -254,10 +257,17 @@ def read_offices(queries: Sequence[str], today: dt.date, log=print,
         log("[owner-weeks] not on the NDS export: %s -> trying the D2D order log"
             % ", ".join(fallback))
         from automations.commission_sheet.sources import read_crosstab
-        if d2d_path is None:
-            from automations.fiber_metrics import run as FM
-            d2d_path = FM.refresh(today, log=log) if refresh else FM.pull(today, log=log)
-        dcols, ddata, d_owner = load_export(read_crosstab(Path(d2d_path)), log=log)
+        try:
+            if d2d_path is None:
+                from automations.fiber_metrics import run as FM
+                d2d_path = FM.refresh(today, log=log) if refresh else FM.pull(today, log=log)
+            dcols, ddata, d_owner = load_export(read_crosstab(Path(d2d_path)), log=log)
+        except Exception as e:  # noqa: BLE001
+            if not (lenient and found):
+                raise
+            log("[owner-weeks] D2D order log unreadable (%s: %s) -- %s left off"
+                % (type(e).__name__, str(e)[:120], ", ".join(fallback)))
+            return [found[q] for q in queries if q in found], fallback
         d_pulled = dt.datetime.fromtimestamp(Path(d2d_path).stat().st_mtime)
         log("[owner-weeks] D2D export %s: %d line(s); header: %s"
             % (Path(d2d_path).name, len(ddata), " | ".join(dcols.header)[:900]))
@@ -323,8 +333,9 @@ def summary_weeks(offices: Sequence[Office], weeks: int = SUMMARY_WEEKS) -> List
 
 
 def summary_png(offices: Sequence[Office], today: dt.date, out_dir: Path = OUT_DIR,
-                file_name: str = "owner_weeks_summary.png") -> Path:
-    """One row per owner (office total), one column per week ending."""
+                file_name: str = "owner_weeks_summary.png", missing: Sequence[str] = ()) -> Path:
+    """One row per owner (office total), one column per week ending.
+    `missing` = owners whose order log could not be read, said under the title."""
     from automations.b2b_metrics.rep_boards import render_table_png
     weeks = summary_weeks(offices)
     this_we = AW.week_ending(today)
@@ -343,6 +354,8 @@ def summary_png(offices: Sequence[Office], today: dt.date, out_dir: Path = OUT_D
            % (today.strftime("%B %d, %Y"),
               ("; %s's off the D2D order log (his own AT&T codes)" % " & ".join(d2d))
               if d2d else "", ACTIVATED_IS, len(weeks)))
+    if missing:
+        sub += " — not available today: %s" % ", ".join(missing)
     return render_table_png("ACTIVATION RATE BY WEEK ENDING — OWNERS", sub, columns,
                             rows, out_dir / file_name)
 
@@ -498,20 +511,36 @@ THREAD_TITLE = "Owners — Activation Rate by Week Ending"
 def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         today: Optional[dt.date] = None, summary_only: bool = False,
         thread_ts: Optional[str] = None, force: bool = False,
-        thread_owners: Optional[Sequence[str]] = None, refresh: bool = False) -> int:
+        thread_owners: Optional[Sequence[str]] = None, refresh: bool = False,
+        bundle: Optional[str] = None, bundle_dry: bool = False) -> int:
     """`summary_only` = build + send just the owners summary (Carlos
     2026-11-23, on the summary: "I like this one. Add me to it").
     `thread_ts` (a ts or "today") = the summary also goes in the NDS
     Metrics thread, after the DM so a late thread never holds the DM up.
     `thread_owners` = only those owners on the thread's copy; the DM keeps
     everyone (Carlos 2026-12-03 added Atef to the report he is sent, the
-    thread's table was not part of that ask)."""
+    thread's table was not part of that ask). `bundle` = the summary is a page
+    of that text bundle (BUNDLE_PART below); a failure tells the bundle there
+    is no page today rather than holding the PDF to its last tick."""
     today = today or dt.date.today()
-    offices, missing = read_offices(queries, today, log=log, refresh=refresh)
+    try:
+        offices, missing = read_offices(queries, today, log=log, refresh=refresh, lenient=bool(bundle))
+        if offices and bundle:
+            for o in offices:
+                log_office(o, today, log=log)
+            hand_off(dict(to_payload(offices, today, missing), bundle=bundle, dry=bundle_dry), log)
+            if not (dm or thread_ts):
+                return 0
+    except Exception as e:  # noqa: BLE001 -- the PDF must not wait on a page that never comes
+        if bundle:
+            no_page(bundle, today, "%s: %s" % (type(e).__name__, str(e)[:120]), log, dry=bundle_dry)
+        raise
     if not offices:
         log("[owner-weeks] nobody found -- nothing built")
+        if bundle:
+            no_page(bundle, today, "nobody on either order log", log, dry=bundle_dry)
         return 1
-    for o in offices:
+    for o in ([] if bundle else offices):
         log_office(o, today, log=log)
     shots = [("summary", summary_png(offices, today))]
     for o in ([] if summary_only else offices):
@@ -540,6 +569,92 @@ def run(queries: Sequence[str], dm: Optional[str] = None, log=print,
         post_to_todays_thread(thread_path, "\U0001F4C6 *%s*\nSource: Tableau" % THREAD_TITLE,
                               thread_ts, today, title=THREAD_TITLE, force=force, log=log)
     return 0
+
+
+# ------------------------------------------- the Morning Reports PDF page ----
+# Carlos 2026-12-10, about "the activation board that includes me, jairo,
+# Khalil, Atef, and Raf": "Let's include it in the morning reports file." The
+# table he is DM'd at 9:00, every owner on it. Only Lucy 1's Tableau login sees
+# them all and the bundle's folders are on Lucy 2, so it travels the way the
+# owners' churn page does (owner_churn.hand_off): Lucy 1 hands over the
+# NUMBERS, Lucy 2 draws the page and drops it. Scheduled as owner_weeks_pdf.
+
+BUNDLE_PART = "owner_weeks"        # text_bundles.config morning part
+DELIVER_FLAG = "--owner-weeks-deliver"
+
+
+def to_payload(offices: Sequence[Office], today: dt.date, missing: Sequence[str] = ()) -> dict:
+    """Just what the summary shows: each office's lines sold / activated per week ending."""
+    return {"day": today.isoformat(), "missing": list(missing),
+            "offices": [{"label": o.label, "campaign": o.campaign,
+                         "weeks": {we.isoformat(): [int(c["lines"]), int(c["activated"])]
+                                   for we, c in ((we, (o.data.get(AW.TOTAL) or {}).get(we)) for we in o.weeks) if c}}
+                        for o in offices]}
+
+
+def from_payload(p: dict) -> Tuple[List[Office], List[str], dt.date]:
+    offices = []
+    for d in p.get("offices") or []:
+        per = {dt.date.fromisoformat(we): {"lines": int(x[0]), "activated": int(x[1])}
+               for we, x in (d.get("weeks") or {}).items()}
+        offices.append(Office(d["label"], d["label"], d.get("campaign", "NDS"), sorted(per), {AW.TOTAL: per}))
+    return offices, list(p.get("missing") or []), dt.date.fromisoformat(p["day"])
+
+
+def hand_off(payload: dict, log=print) -> None:
+    """The page's numbers to the machine that keeps the bundle (drawn right here when this is it)."""
+    from automations.nds_metrics import owner_churn as OC
+    if OC._this_machine() == OC.BUNDLE_HOME:
+        deliver(payload, log)
+        return
+    from automations.day_orchestrator import mini_control as mc
+    mc.enqueue("rerun", "nds_metrics_probe %s %s" % (DELIVER_FLAG, OC.encode(payload)),
+               by="owner_weeks", machine=OC.BUNDLE_HOME, auto=True)
+    log("[owner-weeks] handed the %s page to %s" % (payload["bundle"], OC.BUNDLE_HOME))
+
+
+def no_page(bundle: str, today: dt.date, why: str, log=print, dry: bool = False) -> None:
+    """Tell the bundle there is no page today, on whichever machine keeps it."""
+    try:
+        hand_off({"bundle": bundle, "day": today.isoformat(), "none": why, "dry": dry}, log)
+    except Exception as e:  # noqa: BLE001
+        log("[owner-weeks] could not say there is no page today (%s)" % e)
+
+
+def deliver(payload: dict, log=print) -> int:
+    """On Lucy 2: draw the page from the handed-over numbers and drop it into
+    the bundle; a 'none' payload (or a failed draw) marks the page empty. A dry
+    one is drawn and left on the machine (text_bundles --with can show it)."""
+    from automations.text_bundles import config as BC
+    from automations.text_bundles import store as BS
+    bundle, dry = payload.get("bundle") or "morning", bool(payload.get("dry"))
+    day = dt.date.fromisoformat(payload["day"])
+
+    def none(why):
+        if not dry:
+            BS.mark_none(bundle, BUNDLE_PART, day, why)
+        log("[owner-weeks] no %s page today (%s)%s" % (bundle, why, " -- DRY, not marked" if dry else ""))
+    if payload.get("none") or not payload.get("offices"):
+        none(payload.get("none") or "no offices in the payload")
+        return 0 if payload.get("none") else 1
+    offices, missing, day = from_payload(payload)
+    try:
+        path = summary_png(offices, day, file_name="owner_weeks_bundle.png", missing=missing)
+    except Exception as e:  # noqa: BLE001
+        none("%s: %s" % (type(e).__name__, str(e)[:120]))
+        raise
+    if dry:
+        log("[owner-weeks] DRY: drew %s for the %s bundle, not dropped" % (path, bundle))
+        return 0
+    log("[owner-weeks] dropped into the %s bundle: %s" % (bundle, BS.drop(BC.token(bundle, BUNDLE_PART), THREAD_TITLE, [path])))
+    return 0
+
+
+def deliver_entry(args: Sequence[str]) -> int:
+    """probe.py's --owner-weeks-deliver <payload>."""
+    from automations.nds_metrics import owner_churn as OC
+    args = list(args)
+    return deliver(OC.decode(args[args.index(DELIVER_FLAG) + 1]), log=lambda m: print(m, flush=True))
 
 
 def dm_shots(shots, offices, missing, dm: str, today: dt.date, log=print) -> None:
@@ -591,4 +706,4 @@ def entry(args: Sequence[str]) -> int:
                summary_only="--summary-only" in args,
                thread_ts=_arg(args, "--thread-ts"), force="--force" in args,
                thread_owners=names_after(args, "--thread-owners") or None,
-               refresh="--refresh" in args)
+               refresh="--refresh" in args, bundle=_arg(args, "--bundle"), bundle_dry="--bundle-dry" in args)
