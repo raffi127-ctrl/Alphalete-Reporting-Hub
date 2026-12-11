@@ -134,6 +134,30 @@ def test_which_report_rows_are_opened_for_a_day():
     assert f(NIGHT) == [N.BOOKED, N.SHOWED] and f(NIGHT - dt.timedelta(days=1)) == [N.BOOKED] and f(NIGHT + dt.timedelta(days=3)) == [N.STARTS]
 
 
+
+def test_someone_hired_days_after_their_second_round_is_brought_on_board():
+    # second round 12/1 (outside the week the Daily Update is read for), stopped at "second round only";
+    # a start shows up for them now -> brought on board, on their own calendar day
+    tab = [{"first": "Gus", "last": "Hall", "email": "gus@example.com", "phone": "2145550107", "status": "2nd only",
+            "start_date": "", "calendar_day": "2026-12-01", "leader": "Nicolas Murrugarra", "rownum": 21}]
+    pull = PULL + [_row("2026-12-12", N.STARTS, "Gus", "Hall", "gus@example.com", "", "")]
+    g = {p["first"]: p for p in N.build(NIGHT, pull, [], ROSTERS, tab)}["Gus"]
+    assert g["plan"] == "bring on board" and g["start"] == "2026-12-12" and g["tab_row"] == 21
+    # no start anywhere yet ("letting us know"): nothing is planned for them
+    assert "Gus" not in {p["first"] for p in N.build(NIGHT, PULL, [], ROSTERS, tab)}
+    # the Daily Update's orientation date is enough too
+    du = [_du(99, "Gus Hall", "Nick Murr", dt.date(2026, 12, 1), "Verizon", email="gus@example.com", orient=dt.date(2026, 12, 14))]
+    g = {p["first"]: p for p in N.build(NIGHT, PULL, du, ROSTERS, tab)}["Gus"]
+    assert g["plan"] == "bring on board" and g["start"] == "2026-12-14"
+
+
+def test_the_training_days_whose_marks_are_copied_are_last_weeks_starts_of_ours():
+    tab = [{"status": "done", "start_date": "2026-12-07"}, {"status": "done", "start_date": "2026-12-08"},
+           {"status": "done", "start_date": "2026-12-14"}, {"status": "2nd only", "start_date": ""},
+           {"status": "done", "start_date": "2026-11-20"}, {"status": "stopped", "start_date": "2026-12-08"}]
+    assert N.start_days(tab, NIGHT) == [dt.date(2026, 12, 7), dt.date(2026, 12, 8)]
+
+
 if __name__ == "__main__":
     for n, f in sorted(globals().items()):
         if n.startswith("test_"):

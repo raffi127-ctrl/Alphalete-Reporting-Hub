@@ -1,6 +1,6 @@
-"""First Day of Training on Nicolas's calendar: copy "showed up = Yes" over
-from Carlos's own office, for the starters this folder put there (Carlos
-2026-12-07).
+"""First Day of Training on Nicolas's calendar: copy "showed up" Yes AND No
+over from Carlos's own office, for the starters this folder put there (Carlos
+2026-12-07; the No half 2026-12-11).
 
 The Monday the first 14 Verizon starters were due, Carlos: "you scheduled all
 the new starts for 8am today you should have scheduled them for the time
@@ -9,7 +9,8 @@ calendar and mark the ones as yes for the ones that are here. dont mark no for
 any yet".
 
     lucy rerun second_round_report --starts-showed 2026-12-07                  # plan only
-    lucy rerun second_round_report --starts-showed 2026-12-07 --starts-live    # mark the Yes ones
+    lucy rerun second_round_report --starts-showed 2026-12-07 --starts-live    # mark them (Yes and No)
+    ... --starts-showed 2026-12-11 --starts-live --starts-test-no "DUMMY 12/11"   # the dummy's own No, a test
 
 The people are the "AS Calendar Adds" rows whose Start Date is that day and
 whose Status is done. For each one:
@@ -17,9 +18,17 @@ whose Status is done. For each one:
     day's FIRST DAY OF TRAINING list says Yes, No or nothing yet, and the time
     the start is really booked for;
   * Nicolas's office (23536): the same person's row on the same list.
-Yes over there and not yet Yes here = tick Yes here. Anything else is left
-exactly as it is: this never ticks No (a No is the path that offers the
-applicant a text), and never un-ticks anything.
+Yes over there and nothing ticked here = tick Yes here; No over there and
+nothing ticked here = tick No here. Carlos 2026-12-11: "those that didn't show
+up for training need to be marked no. So everything needs to be updated daily
+on Nico's end." A row already ticked here is never flipped and never un-ticked.
+
+A No is the path that can offer the applicant a text, so every save here goes
+through a browser-level block: a POST that carries a send flag set to
+true/1/yes is ABORTED before it leaves the machine (and ends the run), on top
+of the template check and the "do you want to send" check below. 23536 has
+no SMS line at all ("Not Activated", 12/6), so nothing could be delivered
+even then.
 
 The plan, one row a person, goes to the control sheet's "AS Starts Showed" tab
 (names stay in the sheet: this repo is public and the log holds counts only);
@@ -195,12 +204,29 @@ def showed(u: Dict) -> str:
     return ""
 
 
+def _radio_for(u: Dict, labels) -> Optional[Dict]:
+    hits = [r for r in u.get("radios") or [] if r.get("show") and _norm(r.get("label")) in labels
+            and r.get("vis") and not r.get("off")]
+    return hits[0] if len(hits) == 1 else None
+
+
 def yes_radio(u: Dict) -> Optional[Dict]:
     """The row's ONE Yes radio whose LABEL reads Yes; None when the row does
     not offer exactly one (a value alone is not enough to click on)."""
-    hits = [r for r in u.get("radios") or [] if r.get("show") and _norm(r.get("label")) in ("yes", "y")
-            and r.get("vis") and not r.get("off")]
-    return hits[0] if len(hits) == 1 else None
+    return _radio_for(u, ("yes", "y"))
+
+
+def no_radio(u: Dict) -> Optional[Dict]:
+    """The row's ONE No radio whose LABEL reads No (same rule as yes_radio)."""
+    return _radio_for(u, ("no", "n"))
+
+
+#: a save that would send something: aborted in the browser before it leaves (see the docstring)
+SEND_FLAG = re.compile(r"send_?(?:sms|email|text|txt)\w*=(?:true|1|yes|on)\b", re.I)
+
+
+def sends(post: str) -> bool:
+    return bool(SEND_FLAG.search(post or ""))
 
 
 def time_of(u: Dict) -> str:
@@ -212,29 +238,33 @@ def time_of(u: Dict) -> str:
 
 
 def plan_for(p: Dict[str, str], src: Optional[Dict], dst: Optional[Dict]) -> Dict[str, str]:
-    """One person's line: what both calendars say and what to do about it."""
+    """One person's line: what both calendars say and what to do about it.
+    Carlos's Yes or No is copied onto an UNMARKED row here; a row already
+    marked here is left as it is, whatever it says."""
     out = {"src_time": time_of(src) if src else "", "src_showed": showed(src) if src else "",
            "dst_time": time_of(dst) if dst else "", "dst_showed": showed(dst) if dst else ""}
+    want = out["src_showed"]
     if not src:
         out["plan"] = "leave: not found on Carlos's first-day list"
     elif not dst:
         out["plan"] = "leave: not found on Nicolas's first-day list"
-    elif out["src_showed"] != "yes":
-        out["plan"] = "leave: %s on Carlos's calendar" % ({"no": "No", "": "not marked yet"}.get(out["src_showed"], "unreadable"))
-    elif out["dst_showed"] == "yes":
-        out["plan"] = "already yes"
+    elif want not in ("yes", "no"):
+        out["plan"] = "leave: %s on Carlos's calendar" % ("not marked yet" if not want else "unreadable")
+    elif out["dst_showed"] == want:
+        out["plan"] = "already %s" % want
     elif out["dst_showed"]:
-        out["plan"] = "leave: Nicolas's calendar already says %s" % out["dst_showed"]   # never flip a No by itself
-    elif not yes_radio(dst):
-        out["plan"] = "leave: the row offers no single Yes box"
+        out["plan"] = "leave: Nicolas's calendar already says %s" % out["dst_showed"]   # never flip a mark
+    elif not (yes_radio(dst) if want == "yes" else no_radio(dst)):
+        out["plan"] = "leave: the row offers no single %s box" % want.title()
     else:
-        out["plan"] = "mark yes"
+        out["plan"] = "mark %s" % want
     return out
 
 
 def counts(plans: List[Dict[str, str]]) -> str:
     c = Counter(p["plan"].split(":")[0] for p in plans)
-    return ", ".join("%d %s" % (c[k], k) for k in ("mark yes", "already yes", "leave") if c[k]) or "nobody"
+    return ", ".join("%d %s" % (c[k], k) for k in ("mark yes", "mark no", "already yes", "already no", "leave")
+                     if c[k]) or "nobody"
 
 
 def _shape(units: List[Dict]) -> Dict[str, str]:
@@ -288,7 +318,12 @@ def read_first_day(days: List[dt.date], office: str = SOURCE_OFFICE, log=print) 
     return out
 
 
-def run(day: dt.date, live: bool = False, limit: Optional[int] = None, log=print) -> int:
+def run(day: dt.date, live: bool = False, limit: Optional[int] = None, log=print, test_no: str = "") -> int:
+    """`test_no`: the adds-tab Key of a DUMMY row (it must start with "DUMMY") to tick
+    No for whatever Carlos's calendar says -- the one way to try the No path on
+    someone who is not a real applicant."""
+    if test_no and not test_no.upper().startswith("DUMMY"):
+        raise RuntimeError("--starts-test-no takes a DUMMY row's key only, not %r" % test_no)
     from automations.recruiting_report.fill import open_by_key, _retry
     from automations.second_round_report.appstream_people import CONTROL_SHEET, _session
     from automations.second_round_report import calendar_probe as CP
@@ -307,12 +342,25 @@ def run(day: dt.date, live: bool = False, limit: Optional[int] = None, log=print
     marked = 0
     sent = {"flag": ""}
 
+    def guard(route):
+        """Browser-level block: a POST carrying a send flag never leaves the machine."""
+        try:
+            req = route.request
+            post = (req.post_data or "") if req.method == "POST" else ""
+        except Exception:  # noqa: BLE001 -- unreadable body: let it through, on_request logs it
+            post = ""
+        if sends(post):
+            sent["flag"] = "a save carried a send flag and was BLOCKED before it left: %s" % SEND_FLAG.search(post).group(0)
+            route.abort()
+        else:
+            route.continue_()
+
     def on_request(req):
         try:
             if req.method == "POST" and not W._STATIC.search(req.url):
                 post = req.post_data or ""
-                if re.search(r"send(?:sms|email)=(?:true|1|yes)\b", post, re.I):
-                    sent["flag"] = "a save posted a send flag"
+                if sends(post):
+                    sent["flag"] = sent["flag"] or "a save posted a send flag"
                 sink.add(cur["step"], "REQ", req.method, req.url[:300], post[:900], phones="c")
         except Exception:  # noqa: BLE001
             pass
@@ -364,11 +412,15 @@ def run(day: dt.date, live: bool = False, limit: Optional[int] = None, log=print
             for i, h in enumerate(page.evaluate(_HANDLER_JS) or []):
                 sink.add("office %s" % OFFICE, "HANDLER", "show-up handler %d" % (i + 1), h[:1700], h[1700:3400], phones="")
             for p in people:
-                pl = plan_for(p, find(p, src.get("units") or []), find(p, dst.get("units") or []))
+                d_row = find(p, dst.get("units") or [])
+                pl = plan_for(p, find(p, src.get("units") or []), d_row)
+                if test_no and p["key"].strip().lower() == test_no.strip().lower():
+                    pl["plan"] = ("mark no" if d_row and not showed(d_row) and no_radio(d_row) else
+                                  "leave: the dummy's row is %s" % ("missing" if not d_row else showed(d_row) or "without a single No box"))
                 pl.update(key=p["key"], first=p["first"], last=p["last"], result="", person=p)
                 plans.append(pl)
             log("[starts] plan: %s" % counts(plans))
-            todo = [pl for pl in plans if pl["plan"] == "mark yes"]
+            todo = [pl for pl in plans if pl["plan"] in ("mark yes", "mark no")]
             if live and todo:
                 texts = []
                 for pg in ("332", "325"):
@@ -382,26 +434,28 @@ def run(day: dt.date, live: bool = False, limit: Optional[int] = None, log=print
                 log("[starts] templates: %s" % why)
                 if not ok:
                     raise CA.AddStop("templates are not all empty: %s" % why)
+                page.route("**/*", guard)
                 page.on("request", on_request)
                 page.on("response", on_response)
                 for pl in todo:
                     if limit is not None and marked >= limit:
                         break
                     p = pl["person"]
-                    cur["step"] = "row %s %s" % (p["rownum"], p["key"])
+                    want = pl["plan"].split()[-1]                  # yes / no
+                    cur["step"] = "row %s %s: %s" % (p["rownum"], p["key"], want)
                     try:
                         now = _open_day(page, app.token, day, OFFICE)
                         u = find(p, now.get("units") or [])
                         if not u:
                             raise CA.AddStop("the row is not on the list any more")
-                        if showed(u) == "yes":
-                            pl["result"] = "already yes"
+                        if showed(u) == want:
+                            pl["result"] = "already %s" % want
                             continue
                         if showed(u):
                             raise CA.AddStop("the row reads %s now" % showed(u))
-                        r = yes_radio(u)
+                        r = yes_radio(u) if want == "yes" else no_radio(u)
                         if not r:
-                            raise CA.AddStop("the row offers no single Yes box")
+                            raise CA.AddStop("the row offers no single %s box" % want.title())
                         if CA._office(page) != OFFICE:
                             raise CA.AddStop("the page is not office %s" % OFFICE)
                         page.locator("%s [data-start-row='%d'] input[type=radio]" % (SECTION, u["n"])).nth(r["k"]).click(no_wait_after=True)
@@ -414,11 +468,13 @@ def run(day: dt.date, live: bool = False, limit: Optional[int] = None, log=print
                         if CA._dialogs(page):
                             raise CA.AddStop("a box opened after the tick; left as it is")
                         back = find(p, _open_day(page, app.token, day, OFFICE).get("units") or [])
-                        if not back or showed(back) != "yes":
-                            raise CA.AddStop("after the tick the row reads %r, not yes" % (showed(back) if back else "gone"))
-                        pl["result"] = "marked yes"
+                        if not back or showed(back) != want:
+                            raise CA.AddStop("after the tick the row reads %r, not %s" % (showed(back) if back else "gone", want))
+                        if sent["flag"]:
+                            raise CA.AddStop(sent["flag"])
+                        pl["result"] = "marked %s" % want
                         marked += 1
-                        log("[starts] row %s (%s): marked yes" % (p["rownum"], p["key"]))
+                        log("[starts] row %s (%s): marked %s" % (p["rownum"], p["key"], want))
                     except Exception as e:  # noqa: BLE001 -- the first row that stops ends the run
                         pl["result"] = "stopped: %s: %s" % (type(e).__name__, str(e)[:220])
                         sink.add(cur["step"], "STOP", "%s: %s" % (type(e).__name__, str(e)[:600]))
@@ -441,9 +497,10 @@ def run(day: dt.date, live: bool = False, limit: Optional[int] = None, log=print
                     ws = sh.worksheet(TAB)
                 except Exception:  # noqa: BLE001 -- first run: make the tab
                     ws = sh.add_worksheet(title=TAB, rows=200, cols=len(HEADER))
-                _retry(lambda: ws.clear())
-                _retry(lambda: ws.update("A1", [HEADER] + rows, value_input_option="RAW"))
+                old = [r for r in (_retry(lambda: ws.get("A2:K400")) or []) if r and r[0] != day.isoformat()][-300:]
+                _retry(lambda: ws.clear())          # other days' lines stay: the evening pass runs several days
+                _retry(lambda: ws.update("A1", [HEADER] + old + rows, value_input_option="RAW"))
             except Exception as e:  # noqa: BLE001
                 log("[starts] could not write the '%s' tab: %s" % (TAB, str(e)[:200]))
-    log("[starts] done: %d marked yes this run%s" % (marked, "" if live else " (plan only: nothing was ticked)"))
+    log("[starts] done: %d marked this run%s" % (marked, "" if live else " (plan only: nothing was ticked)"))
     return 0

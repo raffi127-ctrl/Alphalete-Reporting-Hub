@@ -31,9 +31,24 @@ day of training list for the start day): Carlos 12/7, after the first 14 all
 went in at 8:00 AM, "you should have scheduled them for the time they're
 scheduled for". No time on his calendar yet = no start is entered yet.
 
+HIRED A FEW DAYS LATER (Carlos 2026-12-11): "let's say we do a second round on
+one day and we don't hire them until the next day or 2 days from then, which
+is typically the furthest out ... unless they're following back up with us,
+which their status would be marked as letting us know." So everyone on the
+adds tab who stopped at "second round only" (Status '2nd only', no start date)
+is looked at EVERY night, however long ago their second round was: the night
+ApplicantStream lists a start for them (or the Daily Update gives an
+orientation date), they are brought on board on their own second-round day.
+
+FIRST DAY OF TRAINING (Carlos 2026-12-11: "those that didn't show up for
+training need to be marked no. So everything needs to be updated daily on
+Nico's end"): after the adds, every start day of the last LOOK_BACK days that
+has starters of ours gets calendar_starts' copy of Carlos's Yes AND No.
+
 This module only READS: office 11580's report, the Daily Update, the boards.
-Entering people is calendar_add's job, with all of its stops; without
---nightly-live nothing is entered at all.
+Entering people is calendar_add's job and the training marks calendar_starts',
+each with all of its stops; without --nightly-live nothing is entered or
+ticked at all.
 """
 from __future__ import annotations
 
@@ -216,7 +231,47 @@ def build(night: dt.date, pull: List[Dict], du: List[Dict], rosters, on_tab: Lis
         if start is None and r.get("orient") and r["orient"] > d2:
             start = r["orient"]
         decide(p, start)
+
+    # 3. hired later: anyone on the calendar who stopped at "second round only", however
+    #    long ago, the night a start date shows up for them
+    for t in on_tab:
+        if str(t.get("status", "")).strip().lower() != "2nd only" or t.get("start_date"):
+            continue
+        p = ident(t.get("first"), t.get("last"), t.get("email"), t.get("phone"))
+        if find(p, out):
+            continue
+        try:
+            day2 = dt.date.fromisoformat(t.get("calendar_day") or LEGACY_DAY)
+        except ValueError:
+            continue
+        p.update(day2=day2, who2="", done_by=t.get("leader", ""), source="adds tab row %s (second round only)" % t.get("rownum", "?"),
+                 tab_row="")
+        start = start_after(p, pull, night - dt.timedelta(days=1))
+        if start is None:
+            r = next((r for r in du if r.get("orient") and r["orient"] >= night and
+                      find(p, [ident(*(str(r.get("cand") or "").split(" ", 1) + [""])[:2], r.get("email"), r.get("phone"))])),
+                     None)
+            start = r["orient"] if r else None
+        if start is None:
+            continue                               # still waiting on a decision ("letting us know"): nothing to plan
+        decide(p, start)
     return out
+
+
+def start_days(on_tab: List[Dict], night: dt.date) -> List[dt.date]:
+    """The first-day-of-training days whose Yes / No the evening pass copies:
+    every start day of ours in the last LOOK_BACK days, tonight's included."""
+    out = set()
+    for t in on_tab:
+        if str(t.get("status", "")).strip().lower() != "done":
+            continue
+        try:
+            d = dt.date.fromisoformat(t.get("start_date") or "")
+        except ValueError:
+            continue
+        if night - dt.timedelta(days=LOOK_BACK) <= d <= night:
+            out.add(d)
+    return sorted(out)
 
 
 def set_times(plan: List[Dict], first_day: Dict[str, List[Dict]]) -> None:
@@ -323,7 +378,15 @@ def run(night: dt.date, live: bool = False, log=print) -> int:
         _retry(lambda: ws.update("A%d" % first, new, value_input_option="RAW"))
     if not new and not any(p["plan"] == "bring on board" for p in plan):
         log("[nightly] nobody to enter tonight")
-        return 0
-    CA.run(log=log)
-    CA.run_doneby(night.isoformat(), log=log)
+    else:
+        CA.run(log=log)
+        CA.run_doneby(night.isoformat(), log=log)
+    # first day of training: Carlos's Yes / No, copied for our starters of the last week
+    from automations.second_round_report import calendar_starts as CS
+    fresh = CA.clean_people((_retry(lambda: ws.get("A1:O400")) or [[]])[1:])
+    for d in start_days(fresh, night):
+        try:
+            CS.run(d, live=True, log=log)
+        except Exception as e:  # noqa: BLE001 -- one day's marks failing leaves the others to run
+            log("[nightly] training marks for %s failed: %s: %s" % (d, type(e).__name__, str(e)[:200]))
     return 0

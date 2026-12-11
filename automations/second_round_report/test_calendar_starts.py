@@ -36,27 +36,38 @@ def test_showed_reads_the_ticked_box_and_the_time_reads_the_slot():
     assert S.showed(other) == ""
 
 
-def test_only_a_yes_on_carloss_calendar_becomes_a_tick():
+def test_carloss_yes_and_no_are_both_copied_onto_an_unmarked_row():
     plan = lambda src, dst: S.plan_for(P, src, dst)["plan"]
     assert plan(_row(ticked="yes"), _row()) == "mark yes"
     assert plan(_row(ticked="yes"), _row(ticked="yes")) == "already yes"
-    assert plan(_row(ticked="no"), _row()).startswith("leave: No")                           # a No is never copied
+    assert plan(_row(ticked="no"), _row()) == "mark no"                                       # Carlos 12/11: no-shows get No
+    assert plan(_row(ticked="no"), _row(ticked="no")) == "already no"
     assert plan(_row(), _row()).startswith("leave: not marked")
     assert plan(None, _row()).startswith("leave: not found on Carlos")
     assert plan(_row(ticked="yes"), None).startswith("leave: not found on Nicolas")
-    assert plan(_row(ticked="yes"), _row(ticked="no")).startswith("leave: Nicolas")          # and a No here is not flipped
+    assert plan(_row(ticked="yes"), _row(ticked="no")).startswith("leave: Nicolas")          # a mark here is never flipped
+    assert plan(_row(ticked="no"), _row(ticked="yes")).startswith("leave: Nicolas")
+
+
+def test_a_save_that_would_send_anything_is_caught():
+    assert S.sends("calId=4&sendEmail=false&sendSms=false&emailType=53")  is False
+    assert S.sends("value=2&sendSms=true&calId=4") and S.sends("x=1&sendEmail=1") and S.sends("send_text=yes")
+    assert not S.sends("") and not S.sends("sendSmsTemplate=0")
 
 
 def test_a_row_without_a_labelled_yes_box_is_left_alone():
     bare = dict(_row(), radios=[_radio(0, "1", ""), _radio(1, "2", "")])
     assert S.yes_radio(bare) is None and S.yes_radio(_row())["k"] == 0
     assert S.plan_for(P, _row(ticked="yes"), bare)["plan"].startswith("leave: the row offers no single Yes")
+    assert S.no_radio(_row())["k"] == 1 and S.no_radio(bare) is None
+    assert S.plan_for(P, _row(ticked="no"), bare)["plan"].startswith("leave: the row offers no single No")
     assert S.showed(dict(_row(), radios=[_radio(0, "1", "", True)])) == "yes"               # reading falls back on the value
 
 
 def test_the_log_line_counts_and_the_shape_names_nobody():
-    plans = [{"plan": "mark yes"}, {"plan": "mark yes"}, {"plan": "leave: No on Carlos's calendar"}, {"plan": "already yes"}]
-    assert S.counts(plans) == "2 mark yes, 1 already yes, 1 leave"
+    plans = [{"plan": "mark yes"}, {"plan": "mark yes"}, {"plan": "mark no"}, {"plan": "leave: not marked yet on Carlos's calendar"},
+             {"plan": "already yes"}]
+    assert S.counts(plans) == "2 mark yes, 1 mark no, 1 already yes, 1 leave"
     rows = [dict(_row(first="Zed%d" % i, ticked="yes" if i < 2 else ""), links=["Zed%d Q" % i, "Reschedule"]) for i in range(4)]
     shape = S._shape(rows)
     assert "Zed" not in str(shape) and "4x Reschedule" in shape["links"] and "yes: 2" in shape["showed"]
