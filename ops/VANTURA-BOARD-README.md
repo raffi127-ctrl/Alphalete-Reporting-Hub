@@ -2238,3 +2238,16 @@ Carlos: "why is nath coming accross red on the car rides" and "A7 and A8 are gre
 - The Teams box head count leaves out anyone T'd.
 
 **Still open (not changed):** the flip as a whole still runs about 5-6 minutes. The steps after `rollDailyNormalize` get cut if it passes 6 minutes. `recolorCarNewStarts` / `recolorRepList` / `rollDailyNormalize` all have their own daily runs.
+
+## 2026-12-11 — the Trainer dropdown had shrunk to 7 names; Akatsuki off the Teams board (NDS Sales Board)
+Carlos: "Looks like the dropdown menu on the NDS sales board for the team selections and the leadership statuses was removed. Fix that" + "On the NDS team board, get rid of the Akatsuki team. Just don't have it reflected there. The unaccounted-for can stay on the board, but we don't need them in the screenshot."
+- **Team (O) and Leadership Status (P) were intact**: every rep row had its list, both menus opened in Chrome, no protection on those columns. Could not reproduce "removed"; version history cannot show it either (its preview never draws dropdown arrows).
+- **What was broken: Trainer (M).** Its source had drifted from `$B$5:$B$46` to `$B$19:$B$25`: every Monday reps are inserted at row 5, ABOVE the range's first cell, so the range slides down and loses the top of the roster. Fixed on M5:M25: source = `=Stations!$V$5:$V$60` (the NDS name type-ahead helper, re-asserted daily by `stationsHelperGuard`). Stations gets no row inserts, so it cannot drift. New reps copy the rule from the row they are inserted beside.
+  - **Rule: never point a dropdown at a board's own rep rows.** Use Stations `V5:V60` (NDS) / `W5:W60` (Verizon).
+  - V lists Stations H6:J24 only, so a 20th leader would fall off it (18 on 12/11).
+  - A trainer who left the board keeps the red corner (2 rows on 12/11). Correct: pick a new trainer.
+- **Not fixed, told Carlos:** the Verizon board's Trainer list has the same drift (`$B$22:$B$26`), and on Stations the Verizon half (rows 31–53, columns A–E) has name dropdowns pointing at `#REF!`.
+- **Akatsuki**: its only NDS member was Carlos, so his Team cell was cleared and the script rebuilt the box without it (typed in the browser on purpose: an API write does not fire `vzOnEdit`, the box would have waited for the hourly check). His sales now count in "Unaccounted For". The option is still in the Team dropdown; picking it brings the team back. The Verizon board keeps its Akatsuki.
+- **Trainer typed on the board writes the Roll Call's Trainer by itself** (`onEdit` → `writeRoll`); an API write needs both cells.
+- Picture: `sales_boards/teams_box.picture_rows` stops above "Unaccounted For". `box_rows` still returns the whole box: the live sales text (`icd_alerts/vantura_teams`) reads its team names from it.
+- Backup of the dropdown rules before the change: `~/.config/recruiting-report/backups/nds_board_dropdowns_before_2026-12-11.json`.
