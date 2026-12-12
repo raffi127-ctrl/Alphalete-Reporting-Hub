@@ -188,6 +188,17 @@ def to_roster(page, log=print) -> bool:
     if not went:
         log("  no Roster link on %s" % (page.url or "?"))
         return False
+    # AN UNFINISHED CREATE FORM HOLDS THE PAGE. Apex guards /employees/new
+    # with a leave-confirmation, and Playwright dismisses a dialog nobody
+    # handles -- which CANCELS the navigation. So a live run sat on
+    # /employees/new and reported "the Roster link did not land" for every
+    # person after the first create, nine of them in one go (2026-12-12).
+    # Accepting it is right here: the form was already abandoned, and the
+    # alternative is a browser that can never leave the page.
+    try:
+        page.once("dialog", lambda d: d.accept())
+    except Exception:          # noqa: BLE001
+        pass
     try:
         page.wait_for_url("**/roster**", timeout=20000)
     except Exception:          # noqa: BLE001
@@ -605,7 +616,7 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
         log("    %s: no box or no dropdown beside it" % label)
         return False
     try:
-        page.click("[data-ans-pick='1']", timeout=5000)
+        page.click("[data-ans-pick='1']", timeout=5000, force=True)
         page.wait_for_timeout(700)
         # the row, by its exact words
         try:
@@ -704,7 +715,7 @@ def type_into(page, label: str, value: str, log=print) -> bool:
             if attempt and not page.evaluate(mark_js, label):
                 log("    %s: the box went away between tries" % label)
                 break
-            page.click("[data-ans-type='1']")
+            page.click("[data-ans-type='1']", timeout=5000, force=True)
             page.keyboard.press("ControlOrMeta+a")
             page.keyboard.press("Delete")
             page.keyboard.press("ControlOrMeta+a")
@@ -1200,7 +1211,7 @@ def password_email_off(page, log=print) -> None:
         # events JavaScript makes -- that is the whole finding of 2026-11-12 --
         # and this is the one tick whose state emails a real person.
         try:
-            page.click("[data-ans-pw]", timeout=4000)
+            page.click("[data-ans-pw]", timeout=4000, force=True)
             page.wait_for_timeout(300)
         except Exception as e:     # noqa: BLE001
             log("    password email: STILL ON -- could not untick (%s)"
@@ -1590,7 +1601,7 @@ def go_tab(page, apex_id, path: str, *, people=None, log=print) -> bool:
                return (a.innerText || 'link').trim().slice(0, 40); }""", where)
         if marked:
             try:
-                page.click("[data-ans-tab]", timeout=6000)
+                page.click("[data-ans-tab]", timeout=6000, force=True)
                 page.wait_for_load_state("domcontentloaded", timeout=15000)
                 page.wait_for_timeout(1200)
             except Exception as e:     # noqa: BLE001
@@ -1641,7 +1652,7 @@ def go_tab(page, apex_id, path: str, *, people=None, log=print) -> bool:
                            return 'ok'; }""", where)
                     if again:
                         try:
-                            page.click("[data-ans-tab]", timeout=6000)
+                            page.click("[data-ans-tab]", timeout=6000, force=True)
                             page.wait_for_load_state("domcontentloaded",
                                                      timeout=15000)
                             page.wait_for_timeout(1200)
@@ -2028,7 +2039,7 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
 
     page.on("response", _on)
     try:
-        page.click("[data-ans-save]", timeout=8000)
+        page.click("[data-ans-save]", timeout=8000, force=True)
         for _ in range(max(1, seconds * 2)):
             if posted:
                 break
@@ -2120,7 +2131,7 @@ def open_roster_tab(page, label: str, log=print) -> bool:
         log("    no %r tab on this page" % label)
         return False
     try:
-        page.click("[data-ans-tabmark]", timeout=6000)
+        page.click("[data-ans-tabmark]", timeout=6000, force=True)
         page.wait_for_timeout(1000)
         return True
     except Exception as e:     # noqa: BLE001
@@ -2215,7 +2226,7 @@ def press_add_employee(page, log=print) -> bool:
         log("    no Add Employee button on this page")
         return False
     try:
-        page.click("[data-ans-add]", timeout=5000)
+        page.click("[data-ans-add]", timeout=5000, force=True)
     except Exception as e:      # noqa: BLE001
         log("    could not press Add Employee (%s)" % type(e).__name__)
         return False
@@ -2265,7 +2276,7 @@ def pick_dropdown(page, id_suffix: str, want_text: str, log=print) -> bool:
         log("    %s: no dropdown widget on this page" % id_suffix)
         return False
     try:
-        page.click("[data-ans-dd]", timeout=5000)
+        page.click("[data-ans-dd]", timeout=5000, force=True)
     except Exception as e:      # noqa: BLE001
         log("    %s: could not open the dropdown (%s)"
             % (id_suffix, type(e).__name__))
