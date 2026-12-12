@@ -51,6 +51,52 @@ class Changes(unittest.TestCase):
                                     {}), [])
 
 
+class ChristmasWeek(unittest.TestCase):
+    """Raf's holiday schedule (2026-12-05)."""
+    EVE = dt.date(2026, 12, 24)
+
+    def _text(self, day, slots):
+        return R._issues_text(roster.RAF, day, {"11280": {"second": slots}})
+
+    def test_christmas_eve_uses_its_own_slots(self):
+        self.assertEqual(self._text(self.EVE, {"11:00 AM": 8, "3:30 PM": 8}), "")
+        out = self._text(self.EVE, {"9:00 AM": 1, "11:30 AM": 9})
+        self.assertIn("9:00 AM", out)
+        self.assertIn("slot holds 8", out)
+
+    def test_other_thursdays_keep_the_normal_grid(self):
+        self.assertIn("11:00 AM",
+                      self._text(dt.date(2026, 12, 31), {"11:00 AM": 1}))
+
+    def _booked(self, today, state, dry_run=False):
+        def save(s):
+            state.clear()
+            state.update(s)
+        with mock.patch.object(R, "_load_state", lambda: dict(state)), \
+                mock.patch.object(R, "_save_state", save), \
+                mock.patch.object(R.schedule, "read",
+                                  side_effect=AssertionError("read")), \
+                mock.patch.object(R, "_booked_thread",
+                                  side_effect=AssertionError("thread")):
+            return R.booked_office(roster.RAF, today, dry_run=dry_run)
+
+    def test_nothing_is_posted_for_christmas_day_and_no_retry(self):
+        state = {}
+        self.assertEqual(self._booked(self.EVE, state), {"skipped": "day_off"})
+        self.assertEqual({k for k in R._booked_keys(roster.RAF)
+                          if state.get(k) != "2026-12-24"}, set())
+
+    def test_dry_run_on_christmas_eve_records_nothing(self):
+        state = {}
+        self._booked(self.EVE, state, dry_run=True)
+        self.assertEqual(state, {})
+
+    def test_the_day_before_and_after_still_post(self):
+        for d in (dt.date(2026, 12, 23), dt.date(2026, 12, 25)):
+            with self.assertRaises(AssertionError):
+                self._booked(d, {})
+
+
 class ScheduleIssues(unittest.TestCase):
     def test_raf_grid_totals_match_his_picture(self):
         """Bottom row of Raf's 12/4 picture: 20 / 43 / 65 / 65 / 65 / 17."""

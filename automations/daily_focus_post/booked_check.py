@@ -127,9 +127,8 @@ def format_issues(day: dt.date, issues: Sequence[Dict]) -> str:
     lines = [":warning: *2nd rounds outside the %s schedule:*" % day.strftime("%A")]
     for i in issues:
         if i["kind"] == "no_slot":
-            lines.append("• %s — %d booked, not a 2nd-round slot on "
-                         "%ss (%s)" % (i["time"], i["n"], day.strftime("%A"),
-                                       _who(i["by"])))
+            lines.append("• %s — %d booked, not a 2nd-round slot that "
+                         "day (%s)" % (i["time"], i["n"], _who(i["by"])))
         else:
             lines.append("• %s — %d booked, slot holds %d (%s)"
                          % (i["time"], i["n"], i["cap"], _who(i["by"])))

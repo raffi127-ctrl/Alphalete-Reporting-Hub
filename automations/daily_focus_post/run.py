@@ -317,6 +317,9 @@ def _issues_text(office, day, data: dict) -> str:
     """booked_check over the grid's funnels, from schedule.read's data."""
     from automations.daily_focus_post import booked_check as BC
     grid = _grid(office)
+    special = dict(getattr(office, "second_round_grid_dates", ()) or ())
+    if day.isoformat() in special:      # a holiday schedule wins
+        grid[day.weekday()] = dict(special[day.isoformat()])
     if not grid:
         return ""
     labels = dict(getattr(office, "booked_funnels", ()) or ())
@@ -423,6 +426,16 @@ def booked_office(office: "roster.FocusOffice", today: dt.date,
         return {"skipped": True}
 
     day = schedule.next_day(today)
+    if day.isoformat() in (getattr(office, "booked_closed_days", ()) or ()):
+        print(f"[{office.key}] {day} is a day off -- no interviews-booked post")
+        if not dry_run:
+            # Marked as done, or every 10-min tick tonight would retry it.
+            st = _load_state()
+            for key in [f"{office.key}|booked|{oid}" for oid, _l in todo] \
+                    + [s[2] for s in shots_owed]:
+                st[key] = iso
+            _save_state(st)
+        return {"skipped": "day_off"}
     own_channels = {oid: (ch, name) for oid, ch, name in
                     (getattr(office, "booked_own_channel", ()) or ())}
     ts, where = _booked_thread(office, today, focus_ts, dry_run=dry_run)

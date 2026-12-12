@@ -99,6 +99,12 @@ class FocusOffice:
     second_round_grid: tuple = ()
     second_round_funnels: tuple = ()
     second_round_grid_from: str = ""     # ISO date the grid starts
+    # One-date schedules that replace the weekday grid (holidays):
+    # ((ISO date, ((time, cap), ...)), ...).
+    second_round_grid_dates: tuple = ()
+    # ISO dates with no interviews at all: the evening before posts no
+    # "interviews booked" for them.
+    booked_closed_days: tuple = ()
     # Who gets a DM when a weekend update has no thread to go in (the
     # Friday post isn't found). It never goes loose in the channel.
     recheck_dm_user_ids: tuple = ()
@@ -194,6 +200,16 @@ RAF = FocusOffice(
     second_round_grid=_grid(),
     second_round_funnels=("11280", "24065", "24226"),
     second_round_grid_from="2026-12-07",
+    # Raf, "Holiday Recruiting Schedule" thread, 2026-12-05 16:15:
+    # "Christmas Eve Thursday 24th ... 2nd rds: 11:00am - 3:30, every 30
+    # mins, 8 slots each", "Christmas Day Friday 25th OFF". 12/31 and 1/1
+    # are normal 2nd-round days, so they need nothing here.
+    second_round_grid_dates=(
+        ("2026-12-24", tuple((t, 8) for t in (
+            "11:00 AM", "11:30 AM", "12:00 PM", "12:30 PM", "1:00 PM",
+            "1:30 PM", "2:00 PM", "2:30 PM", "3:00 PM", "3:30 PM"))),
+    ),
+    booked_closed_days=("2026-12-25",),
     # Eve 2026-12-06: "que mande dm a rafael y eve".
     recheck_dm_user_ids=("U045Z8N0ZQC",    # Rafael Hidalgo
                          "U088E2KJEV8"),   # Eve
