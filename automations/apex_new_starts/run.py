@@ -748,21 +748,40 @@ def make_button(today: dt.date, *, tab=None, include_ona=True,
     # ORANGE rather than red whenever anyone DID get built (outcome() reads
     # succeeded+failed as partial); a week where NOBODY has a packet builds
     # nothing at all, and red is honest for that.
+    #
+    # A WEEK THAT IS LONG OVER IS A REPLAY, NOT A DELIVERY (Megan, 2026-12-12:
+    # "Lian Reyes — mark this as done so we stop getting pinged on it"). WE 9.20
+    # is the go-to test tab because Lian Reyes sits on it with no packet, so
+    # every test run wrote her into `failed` and re-opened the same alert in
+    # #claudecorrections-and-requests (12/9, 12/11 twice) — a ping about a
+    # week that ended in September. Nobody can be quietly missed on a week
+    # that finished more than a week ago, so there the names go in the note
+    # only. One week of grace, so a run made the Monday AFTER its week still
+    # alerts.
+    _past = bool(add and add[0].week_start
+                 and add[0].week_start + dt.timedelta(days=6)
+                 < _this_monday(today) - dt.timedelta(days=7))
+    _alert = [] if _past else _by_hand
     try:
         from automations.shared.run_manifest import write_manifest
         write_manifest(
             "apex-new-starts",
             failed=["{} — no signed Blue Ink packet, so they are not in the "
                     "button: nothing will fill them in Apex and nothing will "
-                    "tick them on the OBCL".format(n) for n in _by_hand],
+                    "tick them on the OBCL".format(n) for n in _alert],
             succeeded=[person["name"] for person in people],
-            ok=bool(people) and not _by_hand,
+            ok=bool(people) and not _alert,
             kind="blocked_person",
             note=("{}: {} in the button{}. The run itself was fine — these "
                   "names need their Blue Ink packet signed, and re-running "
                   "this will not change that.".format(
                       _week, len(people),
                       ", {} with no signed packet".format(len(_by_hand))
+                      if _by_hand else "")
+                  if not _past else
+                  "{}: {} in the button. A past week, so no alert{}.".format(
+                      _week, len(people),
+                      " (no signed packet: {})".format(", ".join(_by_hand))
                       if _by_hand else "")))
     except Exception as e:  # noqa: BLE001 — never fail a good build over this
         _log(f"  (could not write the run manifest: {e})")
