@@ -967,3 +967,65 @@ class TheLogItReads(unittest.TestCase):
                              opened=DAY.isoformat(), now_hour=6)
         self.assertIn("no log for it on this machine", v.reason)
         self.assertNotIn("isn't in the log", v.reason)
+
+
+class TheExpectedMissIsInThePost(unittest.TestCase):
+    """2026-12-12: daily_rep_breakdown runs on Lucy 3, triage runs elsewhere,
+    so there is no log here — and Kiarri McBroom's "expected, no action" sat in
+    the thread's first reply while triage said "It did not finish." at noon."""
+
+    POST = ("*daily-rep-breakdown* — Kiarri McBroom\n"
+            ":white_check_mark: *daily-rep-breakdown* ran fine and posted. "
+            "_1 owner(s) still missing after retry sweep: expected, no action "
+            "— terminated / pending access / no tab (Kiarri McBroom (name not "
+            "found in ownerville))._")
+
+    def _with_post(self, post, hour=13):
+        with mock.patch.object(tri, "_log_tail", return_value=""):
+            return tri.classify("drop-daily-rep-breakdown", day=DAY,
+                                opened=DAY.isoformat(), now_hour=hour,
+                                post_text=post.lower())
+
+    def test_after_noon_with_no_log_here_it_is_nothing_to_do(self):
+        v = self._with_post(self.POST)
+        self.assertEqual(v.bucket, tri.WAITING)
+        self.assertEqual(v.line, tri._EXPECTED_MISS_LINE)
+        self.assertNotIn("did not finish", tri.line_for(v))
+
+    def test_post_words_do_not_trip_the_log_signatures(self):
+        """Only the expected-miss check reads the post: 're-run' in a fix line
+        must not be taken for a transient error the loop will retry."""
+        post = ("*recruiting_chain* dropped 1 section — it did NOT post.\n"
+                "*Fix:* re-run only the missing section. session expired")
+        v = self._with_post(post, hour=6)
+        self.assertNotIn("session", v.reason.lower())
+
+    def test_the_thread_is_read_only_for_a_dropped_section(self):
+        client = mock.Mock()
+        self.assertEqual(tri._expected_miss_text(
+            client, "C1", "failure-daily_rep_breakdown", "1.2", DAY), "")
+        client.conversations_replies.assert_not_called()
+
+    def test_the_thread_is_skipped_when_the_log_here_already_says_it(self):
+        client = mock.Mock()
+        with mock.patch.object(tri, "_log_tail",
+                               return_value="expected, no action — x"):
+            self.assertEqual(tri._expected_miss_text(
+                client, "C1", "drop-daily-rep-breakdown", "1.2", DAY), "")
+        client.conversations_replies.assert_not_called()
+
+    def test_the_thread_text_comes_back_lowercased(self):
+        client = mock.Mock()
+        client.conversations_replies.return_value = {
+            "messages": [{"text": "Parent"}, {"text": "Expected, No Action — K"}]}
+        with mock.patch.object(tri, "_log_tail", return_value=""):
+            got = tri._expected_miss_text(
+                client, "C1", "drop-daily-rep-breakdown", "1.2", DAY)
+        self.assertIn("expected, no action", got)
+
+    def test_a_slack_error_never_breaks_triage(self):
+        client = mock.Mock()
+        client.conversations_replies.side_effect = RuntimeError("ratelimited")
+        with mock.patch.object(tri, "_log_tail", return_value=""):
+            self.assertEqual(tri._expected_miss_text(
+                client, "C1", "drop-daily-rep-breakdown", "1.2", DAY), "")

@@ -758,10 +758,31 @@ class Verdict:
         return f"<{self.key} {self.bucket}: {self.reason}>"
 
 
+def _expected_miss_text(client, channel: str, key: str, ts: str,
+                        day: dt.date) -> str:
+    """The thread's own text, for a dropped section whose log is not HERE.
+
+    Only `drop-` incidents can carry an expected miss (section_drop_alert's
+    owner_expected / icd_expected kinds), and only when this machine has no
+    log saying so is the thread worth a Slack call. Lowercased; "" on any
+    trouble -- a lookup that breaks triage is worse than the old guess."""
+    if not key.startswith("drop-") or not ts or client is None:
+        return ""
+    if "expected, no action" in _log_tail(report_id(key), day):
+        return ""
+    try:
+        resp = client.conversations_replies(channel=channel, ts=ts, limit=5)
+        msgs = resp.get("messages") or []
+        return "\n".join(str(m.get("text") or "") for m in msgs).lower()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def classify(key: str, *, day: Optional[dt.date] = None,
              opened: str = "", repeats: int = 0,
              now_hour: Optional[int] = None,
-             needs_human: bool = False) -> Verdict:
+             needs_human: bool = False,
+             post_text: str = "") -> Verdict:
     """Sort one open incident into NEEDS_YOU / LUCY / WAITING.
 
     The order of the questions is the whole design, and it is biased: an
@@ -851,7 +872,16 @@ def classify(key: str, *, day: Optional[dt.date] = None,
         return Verdict(key, WAITING,
                        "Tableau's Order Log is behind; the sections are held.",
                        line=_ORDER_LOG_HELD_LINE)
-    if "expected, no action" in (tail or "").lower():
+    # The producer's own words count too, not only this machine's log
+    # (2026-12-12). daily_rep_breakdown runs on Lucy 3; triage runs here, where
+    # there is no orch- file for it, so the tail was "" and Kiarri McBroom's
+    # "expected, no action" -- written in the very first reply of the thread --
+    # went unread: "Lucy has this. ... no log for it on this machine", then at
+    # noon "Needs one of you. It did not finish." about a run that finished at
+    # 07:32 and posted. ONLY this check reads the post: the signature lists
+    # below were written against log lines, and post wording ("re-run only the
+    # missing section") would trip them.
+    if "expected, no action" in ((tail or "") + "\n" + (post_text or "")).lower():
         return Verdict(key, WAITING,
                        "It ran and delivered; what is missing is expected.",
                        line=_EXPECTED_MISS_LINE)
@@ -1202,7 +1232,9 @@ def run(*, day: Optional[dt.date] = None, channel: str = inc.CHANNEL,
         key = item["key"]
         v = classify(key, day=day, opened=item["opened"],
                      repeats=item["repeats"], now_hour=now_hour,
-                     needs_human=bool(item.get("needs_human")))
+                     needs_human=bool(item.get("needs_human")),
+                     post_text=_expected_miss_text(client, channel, key,
+                                                   item["ts"], day))
         v.ts = item["ts"]
         out[v.bucket].append(key)
         print("  {:<44} {:<10} {}".format(key[:44], v.bucket, v.reason))
