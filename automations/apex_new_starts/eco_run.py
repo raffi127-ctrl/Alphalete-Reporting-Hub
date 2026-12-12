@@ -1369,7 +1369,17 @@ def _answer_job(args) -> int:
             # `added` and the held list beside it.
             held = res.get("needs_hand") or res.get("blocked") or []
             if held and not res.get("log_tail"):
-                res["log_tail"] = [str(x)[:300] for x in said[-120:]]
+                # BOTH ENDS, NOT JUST THE LAST 120 LINES. The triage runs
+                # FIRST and the walk after it, and a week of people is long
+                # enough that the walk pushed the triage off the top -- so
+                # five "the All Employees search could not be run" verdicts
+                # came back with the lines that explain them already gone.
+                lines = [str(x)[:300] for x in said]
+                if len(lines) > 120:
+                    lines = (lines[:60]
+                             + ["… %d line(s) left out …" % (len(lines) - 120)]
+                             + lines[-60:])
+                res["log_tail"] = lines
             ok = OJ.send_result(rec, args.answer_job, res)
             sent.append(bool(ok))
             print("answered job %s: %s (%s)" % (
