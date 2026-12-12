@@ -176,6 +176,28 @@ def gather(today: dt.date, *, tab=None, include_ona=True):
     """(tab, to_add, skipped, {name: NewHire}) — reads only."""
     title, people = BRD.load(today, tab=tab)
     add, skipped = BRD.to_add(people, include_ona=include_ona)
+    # THIS WEEK ONLY (Megan, 2026-12-12: "we should only be adding from THIS
+    # week"). Three different things could put an old week in front of this:
+    # `pick_tab` falls back to the NEWEST tab when the current week's has not
+    # been made yet, `--date` pretends it is another day, and `--tab` names
+    # one outright. All three were fine for a preview and none of them is
+    # fine for ADDING somebody -- a September new start does not become a
+    # payroll record in December.
+    #
+    # The alert for this was already quietened on a long-over week, but quiet
+    # was only half of it: the button still carried those people and would
+    # still have filled them. So the names are dropped here, where every mode
+    # reads from, and the reason travels with them like any other skip.
+    #
+    # Measured against the REAL calendar, never `today`, for the same reason
+    # the alert is: a run pretending it is 9/17 would otherwise call WE 9.20
+    # the current week again.
+    _week = add[0].week_start if add and add[0].week_start else None
+    if _week and _week < _this_monday(dt.date.today()):
+        skipped = list(skipped) + [
+            (c, "the week of %s is over — only this week's new starts are "
+                "added to Apex" % _week.isoformat()) for c in add]
+        add = []
     # GENDER IS ASSUMED FROM THE FIRST NAME where the board's own column is
     # blank. Megan, 2026-11-24: "gender now is just assumed based on name and
     # does not belong on the OBCL. It'll only come into play on the Apex fill"

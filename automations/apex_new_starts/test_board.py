@@ -220,3 +220,40 @@ def test_a_bare_T_does_not_swallow_ordinary_roll_call_values():
         people = _people([_person("Someone", {0: value})])
         expected = value.lower().startswith("terminat")
         assert people[0].terminated is expected, value
+
+
+def test_a_week_that_is_over_adds_nobody():
+    """Only THIS week's new starts go into Apex.
+
+    Megan, 2026-12-12: "we should only be adding from THIS week". Three
+    things could put an old week in front of the run -- `pick_tab` falls back
+    to the newest tab when this week's has not been made yet, `--date`
+    pretends it is another day, and `--tab` names one outright -- and none of
+    them should turn a September new start into a December payroll record.
+    The alert for a long-over week was already quietened; the button still
+    carried the people, which is the half that mattered.
+
+    Nobody VANISHES: they move to `skipped` with the reason, like every
+    other hold.
+    """
+    import datetime as dt
+    from automations.apex_new_starts import board as BRD
+    from automations.apex_new_starts import run as RUN
+
+    old = dt.date.today() - dt.timedelta(days=90)
+    old -= dt.timedelta(days=old.weekday())        # that week's Monday
+    person = BRD.Candidate(name="Ada Fournier", trainer="", email="",
+                           location="", team="", reason_lost="",
+                           roll={0: "CR"}, tab="t", row=1, week_start=old)
+
+    real_load, real_hires = BRD.load, RUN.BID.for_people
+    BRD.load = lambda today, tab=None: ("Sales Board WE old", [person])
+    RUN.BID.for_people = lambda people: {}
+    try:
+        _title, add, skipped, _hires = RUN.gather(dt.date.today())
+    finally:
+        BRD.load, RUN.BID.for_people = real_load, real_hires
+
+    assert add == [], add
+    assert any(c.name == "Ada Fournier" and "week of" in why
+               for c, why in skipped), skipped
