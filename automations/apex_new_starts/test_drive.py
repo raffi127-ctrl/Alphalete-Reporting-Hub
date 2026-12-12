@@ -1410,3 +1410,59 @@ def test_the_roster_is_filtered_before_the_row_is_looked_for():
         page.looked
     assert ("Pending", "Fournier") in page.looked, page.looked
     assert not any("no Edit button" in t for t in told), told
+
+
+def test_standing_on_another_record_goes_back_to_the_roster():
+    """A week is walked one person after another, so go_tab must get back.
+
+    THIS STOPPED EVERYBODY AFTER THE THIRD PERSON. The last thing a walk
+    does is save that person's LAST tab, so the page sits on
+    /employees/<them>/edit/bank-info. The tab links there are theirs, the
+    page is not the roster, and nothing matched -- "no link to
+    employment-record on this page", 20 people in a row, while the three
+    before them went in fine.
+    """
+    from automations.apex_new_starts import drive as D
+
+    class Page:
+        def __init__(self):
+            # Sitting on the PREVIOUS person's last tab.
+            self.url = "https://apex.example.com/employees/111/edit/bank-info"
+
+        def evaluate(self, js, arg=None):
+            return ""
+
+        def wait_for_timeout(self, _ms):
+            pass
+
+    page = Page()
+    told = []
+    went = []
+
+    def to_roster(p, log=print):
+        went.append(True)
+        p.url = "https://apex.example.com/roster"
+        return True
+
+    def open_from_roster(p, people=None, log=print):
+        # Their own record, reached by their own Edit button.
+        p.url = "https://apex.example.com/employees/222/edit/employment-record"
+        return True
+
+    real_to, real_open, real_keep, real_on = (
+        D.to_roster, D.open_from_roster, D.keep_loaded, D.on_roster)
+    D.to_roster, D.open_from_roster = to_roster, open_from_roster
+    D.keep_loaded = lambda *a, **k: True
+    # `on_roster` proves a roster is really on screen by reading the page's
+    # own nav; here the address is all there is to go on.
+    D.on_roster = lambda p: (p.url or "").endswith("/roster")
+    try:
+        got = D.go_tab(page, "222", "employment-record",
+                       people=[{"name": "Ada Fournier"}], log=told.append)
+    finally:
+        D.to_roster, D.open_from_roster = real_to, real_open
+        D.keep_loaded, D.on_roster = real_keep, real_on
+
+    assert went, told            # it went back to the roster
+    assert got is True, told
+    assert any("back to the roster" in t for t in told), told

@@ -1595,45 +1595,61 @@ def go_tab(page, apex_id, path: str, *, people=None, log=print) -> bool:
                 page.wait_for_timeout(1200)
             except Exception as e:     # noqa: BLE001
                 log("    could not click %r (%s)" % (marked, type(e).__name__))
-        elif on_roster(page):
-            # THE ROSTER HAS NO TAB LINKS, only an Edit button per row. Open
-            # the record first, then look for the tab link again.
-            opened = open_from_roster(page, people, log=log)
-            if not opened:
-                # LAST RESORT, and only now that the id is known. A direct
-                # navigation was ruled out on 2026-11-12 because the server
-                # 302s a session that has not changed its password -- but
-                # that was from the change-password page itself, and by here
-                # the run has already loaded the roster and a record id.
-                try:
-                    page.goto(where, timeout=20000)
-                    page.wait_for_timeout(1500)
-                    opened = "/employees/" in (page.url or "")
-                    log("    went straight to %s (%s)"
-                        % (path, "landed" if opened else "bounced to %s"
-                           % page.url))
-                except Exception as e:     # noqa: BLE001
-                    log("    direct navigation raised (%s)" % type(e).__name__)
-            if opened:
-                again = page.evaluate(
-                    """(w) => { document.querySelectorAll('[data-ans-tab]')
-                         .forEach(e => e.removeAttribute('data-ans-tab'));
-                       const a = [...document.querySelectorAll('a[href]')]
-                         .find(x => (x.getAttribute('href') || '').indexOf(w) >= 0);
-                       if (!a) return '';
-                       a.setAttribute('data-ans-tab', '1');
-                       return 'ok'; }""", where)
-                if again:
-                    try:
-                        page.click("[data-ans-tab]", timeout=6000)
-                        page.wait_for_load_state("domcontentloaded",
-                                                 timeout=15000)
-                        page.wait_for_timeout(1200)
-                    except Exception as e:     # noqa: BLE001
-                        log("    could not click the %s tab (%s)"
-                            % (path, type(e).__name__))
         else:
-            log("    no link to %s on this page" % path)
+            # STANDING ON SOMEBODY ELSE'S RECORD. A week is walked one person
+            # after another, and the last thing the previous person's walk
+            # did was save their LAST tab -- so the page is sitting on
+            # /employees/<them>/edit/bank-info. The tab links there are
+            # theirs, not this person's, so nothing matched, the page was not
+            # the roster either, and the walk stopped: "no link to
+            # employment-record on this page", for everybody after the third.
+            #
+            # Back to the roster, which is the one page every person can be
+            # reached from. `open_from_roster` then filters it to them and
+            # presses their own Edit button, so the record that opens is
+            # matched on both their names -- never the one left on screen.
+            if not on_roster(page) and "/employees/" in (page.url or ""):
+                log("    standing on another record — back to the roster")
+                to_roster(page, log=log)
+            if on_roster(page):
+                # THE ROSTER HAS NO TAB LINKS, only an Edit button per row. Open
+                # the record first, then look for the tab link again.
+                opened = open_from_roster(page, people, log=log)
+                if not opened:
+                    # LAST RESORT, and only now that the id is known. A direct
+                    # navigation was ruled out on 2026-11-12 because the server
+                    # 302s a session that has not changed its password -- but
+                    # that was from the change-password page itself, and by here
+                    # the run has already loaded the roster and a record id.
+                    try:
+                        page.goto(where, timeout=20000)
+                        page.wait_for_timeout(1500)
+                        opened = "/employees/" in (page.url or "")
+                        log("    went straight to %s (%s)"
+                            % (path, "landed" if opened else "bounced to %s"
+                               % page.url))
+                    except Exception as e:     # noqa: BLE001
+                        log("    direct navigation raised (%s)" % type(e).__name__)
+                if opened:
+                    again = page.evaluate(
+                        """(w) => { document.querySelectorAll('[data-ans-tab]')
+                             .forEach(e => e.removeAttribute('data-ans-tab'));
+                           const a = [...document.querySelectorAll('a[href]')]
+                             .find(x => (x.getAttribute('href') || '').indexOf(w) >= 0);
+                           if (!a) return '';
+                           a.setAttribute('data-ans-tab', '1');
+                           return 'ok'; }""", where)
+                    if again:
+                        try:
+                            page.click("[data-ans-tab]", timeout=6000)
+                            page.wait_for_load_state("domcontentloaded",
+                                                     timeout=15000)
+                            page.wait_for_timeout(1200)
+                        except Exception as e:     # noqa: BLE001
+                            log("    could not click the %s tab (%s)"
+                                % (path, type(e).__name__))
+            else:
+                log("    no link to %s on this page" % path)
 
     if where not in (page.url or ""):
         log("    did not land on %s (sitting on %s)" % (path, page.url))
