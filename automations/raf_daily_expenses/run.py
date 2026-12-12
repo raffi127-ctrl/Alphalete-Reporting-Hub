@@ -25,7 +25,7 @@ NEW ROWS ONLY: each run appends the Tiller lines it hasn't written yet (Tiller t
 hidden col I) and re-sorts A:K; rows already there are never rewritten, so hand edits stay.
 LEARNS: hidden col J keeps the category the script gave; when a person changed a row's
 category, the next charge from the same card + merchant (hidden col K) gets the person's
-category. Private data stays in the Sheet, never in this public repo.
+category. Same for a 'What was spent' name typed by hand. Private data stays in the Sheet, never in this public repo.
 
 Lucy 4: LaunchAgent com.alphalete.raf-daily-expenses, 5:00 PM + 9:00 PM CT, `--if-new`.
 
@@ -56,6 +56,7 @@ CARDS = {'1909': ('CC 1909', 'Local Office CC'), '1009': ('AMEX', 'Amex - Perso 
          '0049': ('BOFA', 'BofA - LTD'), '1096': ('B1096', 'Local Office bank'),
          '0339': ('P0339', 'Personal bank'), '5180': ('P5180', 'LTD bank')}
 RENAMED = {'Perso Office CC': 'Local Office CC'}   # Maud 2026-12-08: old 'Card used' titles fixed on the tab
+PROMO_CARD = '5719'
 BANKS = {'B1096', 'P0339', 'P5180'}
 LO, REC, PROMO, OWN, OWN_SEC = ('Local Office', 'Recruiting', 'Promotion', 'Money Sent to owners Not Security',
                                 'Money sent to owners from Security')
@@ -68,9 +69,9 @@ DROP = {'REMOVE', 'SAVINGS', 'OVERRIDES', 'ARS', 'REVENUE - STR C', 'EXPENSES - 
 OLD_NAMES = {'Org (Inv. Owners)': OWN, 'Raf MISC': MISC_CAT, 'Personal': MISC_CAT}   # 1st-layout categories
 
 
-def pkey(s):
+def pkey(s, cut=80):
     # full name (not cut short): 'ONLINE DOMESTIC WIRE TRANSFER to <payee>' must keep the payee
-    return ' '.join(re.sub(r'[^A-Z ]', '', re.sub(r'\d', '', str(s).upper())).split())[:80].strip()
+    return ' '.join(re.sub(r'[^A-Z ]', '', re.sub(r'\d', '', str(s).upper())).split())[:cut].strip()
 
 
 def serial_date(v):
@@ -183,6 +184,8 @@ def pull_ledger(since):
 def ledger_name(expl):
     """'Security Transfer From Rafael Hidalgo (...) to X (Co)' -> 'Security Transfer to X (Co)'."""
     m = re.match(r'Security Transfer From (.+?) to (.+)$', expl, re.I)
+    if not m:                                                  # also written 'Security transfer <owner> (Co)/<other> (Co)'
+        m = re.match(r'Security Transfer (.+?\))\s*/\s*(.+)$', expl, re.I)
     if m:
         if LEDGER_OWNER in m.group(1).lower(): return f'Security Transfer to {m.group(2).strip()}'
         if LEDGER_OWNER in m.group(2).lower(): return f'Security Transfer from {m.group(1).strip()} (money back)'
@@ -251,13 +254,53 @@ def amazon_names(hist, rows):
     return out
 
 
-def learned(rows):
-    """card|merchant -> category a PERSON set (Category differs from the script's), newest row wins."""
+def _by_date(rows):
+    """Oldest first; on the same day, rows a person changed come last (so they win)."""
+    return sorted(rows, key=lambda r: (r[5] if isinstance(r[5], (int, float)) else 0, str(r[4]).strip() != str(r[9]).strip()))
+
+
+def _teaches(mk):
+    """Transfers between accounts carry no merchant (the same text is used for different things), so one
+    hand change there must not move the next transfer."""
+    return bool(mk) and not mk.split('|', 1)[-1].startswith('ONLINE TRANSFER')
+
+
+def _keys(r, raw):
+    """The keys a row teaches: its stored merchant key + the bank's own text for that Tiller line. The stored
+    one is built from the PNL's name, which can change as the PNL is filled (APPLE BILL -> APPLE)."""
+    return [k for k in {str(r[10]).strip(), raw.get(str(r[8]).strip(), '')} if _teaches(k)]
+
+
+def zelle_key(card, name):
+    """card|person for a Zelle, without the memo ('... to Jo Doe - uber' -> '... TO JO DOE'); '' if not a Zelle."""
+    return f"{card}|{pkey(name.split(' - ')[0])}" if name.upper().startswith('ZELLE PAYMENT TO') else ''
+
+
+def learned(rows, raw=None):
+    """card|merchant -> category a PERSON set (Category differs from the script's). The newest row
+    decides: changing it back to the script's category un-learns it."""
     out = {}
-    for r in sorted(rows, key=lambda r: r[5] if isinstance(r[5], (int, float)) else 0):
-        cat, auto, mk = str(r[4]).strip(), str(r[9]).strip(), str(r[10]).strip()
-        if mk and cat and cat != auto: out[mk] = cat
+    for r in _by_date(rows):
+        cat, auto = str(r[4]).strip(), str(r[9]).strip()
+        zk = zelle_key(r[1], str(r[2]))                      # a Zelle goes by person, whatever the memo
+        for k in {*_keys(r, raw or {}), *([zk] if zk else [])} if cat else []:
+            if cat != auto: out[k] = cat
+            else: out.pop(k, None)
     return out
+
+
+def learned_names(rows, raw=None):
+    """card|merchant -> 'What was spent' text (Maud 2026-12-11: remember the names too). A name a PERSON
+    typed wins (newest first); else a merchant keeps the one name it already has on the tab.
+    Amazon rows are named per order, so they teach nothing."""
+    typed, plain = {}, {}
+    for r in _by_date(rows):
+        name, key = re.sub(r'\s+', ' ', str(r[2])).strip(), str(r[10]).strip().split('|', 1)[-1]
+        if not name or re.search(r'AMAZON|AMZN', f'{key} {name}'.upper()): continue
+        for k in _keys(r, raw or {}):
+            if pkey(name) != key: typed[k] = name
+            else: plain.setdefault(k, set()).add(name)
+    return {**{k: next(iter(v)) for k, v in plain.items() if len(v) == 1}, **typed}
 
 
 def init_tab(sh, ws):
@@ -277,12 +320,12 @@ def init_tab(sh, ws):
     ws.update(range_name='A1', values=[HEAD], value_input_option='RAW')
 
 
-def week_table(weeks, show_uns):
+def week_table(weeks, show_uns, cats_all=CATS):
     """Maud 2026-12-08: the weeks sit SIDE BY SIDE from col M: Category | WE 12.6 | Mon..Sun | WE 11.29 |
     Mon..Sun ... (newest week first). The 'WE m.d' column is the week total; its 7 days right after it
     are a column group, so a week folds to just its total. All SUMIFS over the list.
     Returns (values, number of columns, number of rows)."""
-    cats = CATS if show_uns else [c for c in CATS if c != UNS]
+    cats = cats_all if show_uns else [c for c in cats_all if c != UNS]
     D, E, F = '$D$2:$D$5000', '$E$2:$E$5000', '$F$2:$F$5000'
     hdr = ['Category']
     body = [[c] for c in cats] + [['Total']]
@@ -332,7 +375,9 @@ def main(argv=None):
             _delivered()                     # the tab already holds everything Tiller has
         return 0
     have = {str(r[8]) for r in (rows or []) if str(r[8]).strip()} | (set() if rows is None else mem['tids'])
-    teach = learned(rows or [])
+    raw = {str(r['tid']): f"{r['acct4']}|{pkey(r['full'], None)}" for r in tiller if r['tid'] and pkey(r['full'], None)}   # whole text: a wire's payee comes late
+    teach, names = learned(rows or [], raw), learned_names(rows or [], raw)
+    seen = {k for r in rows or [] for k in _keys(r, raw)}
     old = {k: OLD_NAMES.get(v, v) for k, v in mem['cat'].items()}          # keys cut at 30 chars (1st layout)          # 1st-layout moves, e.g. 0339|ZELLE PAYMENT TO SOSA
     cards4 = set(CARDS)
     last = max(r['date'] for r in tiller if r['acct4'] in cards4)
@@ -346,7 +391,12 @@ def main(argv=None):
         if not cat: continue
         card = acct2card[x['acct']]; m = merchant(x); mk = f'{card}|{pkey(m)}'
         auto = cat
-        cat = teach.get(mk) or old.get(f'{card}|{pkey(m)[:30].strip()}') or cat
+        # Maud 2026-12-11: 5719 is usually Promotion now -> a merchant not on the tab yet starts there
+        # (recruiting and payroll/fees stay). 'auto' keeps the script's own answer, so the choice is remembered.
+        rk = raw.get(str(x['tid']), '')
+        if card == PROMO_CARD and mk not in seen and rk not in seen and cat not in (REC, PAY_CAT): cat = PROMO
+        cat = teach.get(rk) or teach.get(mk) or teach.get(zelle_key(card, m)) or old.get(f'{card}|{pkey(m)[:30].strip()}') or cat
+        m = names.get(mk) or names.get(rk) or m
         d = dt.date.fromisoformat(x['date'])
         new.append([CARDS[card][1], card, m, round(-x['amt'], 2), cat, to_serial(d), '', '', x['tid'], auto, mk])
         if cat == UNS: uns.append((x['date'], card, m, -x['amt']))
@@ -359,7 +409,8 @@ def main(argv=None):
         mk = f'{SEC_CARD}|{pkey(ledger_name(L["expl"]))}'
         auto = cat
         cat = teach.get(mk) or cat
-        new.append([SEC_TITLE, SEC_CARD, ledger_name(L['expl'])[:120], round(-L['amt'], 2), cat, to_serial(L['date']), '', '', L['tid'], auto, mk])
+        shown = names.get(mk, ledger_name(L['expl'])[:120])
+        new.append([SEC_TITLE, SEC_CARD, shown, round(-L['amt'], 2), cat, to_serial(L['date']), '', '', L['tid'], auto, mk])
         if cat == UNS: uns.append((L['date'].isoformat(), SEC_CARD, ledger_name(L['expl']), -L['amt']))
     allrows = (rows or []) + new
     named = amazon_names(hist, allrows)
@@ -373,7 +424,13 @@ def main(argv=None):
         weeks.append(we); we -= dt.timedelta(days=7)
     uns_weeks = {d + dt.timedelta(days=6 - d.weekday()) for d in
                  (serial_date(r[5]) for r in allrows if r[4] == UNS and isinstance(r[5], (int, float)))}
-    box, ncols, nrows = week_table(weeks, bool(uns_weeks))
+    # a category someone typed by hand (e.g. Maud's 'Zelles to Reps') gets its own row, so the rows add up to the Total
+    known = {c.lower() for c in CATS}; extra = []
+    for r in allrows:
+        c = str(r[4]).strip()
+        if c and c.lower() not in known: known.add(c.lower()); extra.append(c)
+    cats_all = [c for c in CATS if c not in (PAY_CAT, UNS)] + sorted(extra) + [PAY_CAT, UNS]
+    box, ncols, nrows = week_table(weeks, bool(uns_weeks), cats_all)
     print(f'{len(new)} new row(s), {len(rows or [])} already on the tab; weeks {", ".join(f"{w.month}/{w.day}" for w in weeks)}')
     if dry:
         for r in new[:15]: print('  ', r[:6])
@@ -426,7 +483,7 @@ def main(argv=None):
                'condition': {'type': 'CUSTOM_FORMULA', 'values': [{'userEnteredValue': f'=$E2="{UNS}"'}]},
                'format': {'backgroundColor': rgb(1, .8, .6), 'textFormat': {'bold': True}}}}}},
            {'setDataValidation': {'range': rc(1, 5000, 4, 5), 'rule': {
-               'condition': {'type': 'ONE_OF_LIST', 'values': [{'userEnteredValue': c} for c in CATS]},
+               'condition': {'type': 'ONE_OF_LIST', 'values': [{'userEnteredValue': c} for c in cats_all]},
                'showCustomUi': True, 'strict': False}}},
            fmt(rc(1, nrows, BOX + 1, BOX + ncols), {'numberFormat': {'type': 'CURRENCY', 'pattern': '$#,##0.00;[Red]-$#,##0.00'}}, 'numberFormat'),
            {'updateDimensionProperties': {'range': {'sheetId': gid, 'dimension': 'COLUMNS', 'startIndex': 8, 'endIndex': 11},
