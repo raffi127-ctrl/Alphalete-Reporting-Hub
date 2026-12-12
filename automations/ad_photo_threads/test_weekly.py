@@ -399,6 +399,58 @@ class LivePathTest(unittest.TestCase):
         self.assertEqual([m["ts"] for m in weekly._to_clear(msgs, since)], ["1.2", "1.3", "1.4"])
 
 
+class TotalsTest(unittest.TestCase):
+    """Kash 12/12: the ad's total said 35 under a week of 47."""
+
+    def test_the_reports_days_come_from_the_reports(self):
+        old = (MON - dt.timedelta(days=7), cand("Old"))
+        got = weekly.with_reports({"frisco": [old, (MON, cand("Ana"))]},
+                                  [day(MON, [cand("Ana"), cand("Marcus"), cand("X", ad=None)])])
+        self.assertEqual([c.name for _, c in got["frisco"]], ["Old", "Ana", "Marcus"])
+        self.assertEqual(list(got), ["frisco"])
+
+    def test_history_counts_people_placed_by_an_answer_or_appstream(self):
+        from automations.ad_photo_threads import config
+        book = mock.Mock()
+        book.resolve.side_effect = lambda t: "frisco" if t == "Frisco" else None
+        row = lambda n, t="": {config.COL_DATE: "9/28/2026", config.COL_NAME: n, config.COL_TITLE: t}
+        tabs = {"T": [row("Typed", "Frisco"), row("Answered"), row("Found"),
+                      row("Twin"), row("Nobody")]}
+        with mock.patch.object(config, "SOURCES", [{"tab": "T", "label": "T"}]), \
+                mock.patch.object(config, "LIVE_CHANNEL_ID", "C1"), \
+                mock.patch.object(config, "NO_AD_ANSWERS", {"2026-09-28|answered": "Frisco"}), \
+                mock.patch.object(config, "NO_AD_SAME_PERSON", {"2026-09-28|twin": "Typed"}), \
+                mock.patch.object(post, "_load_state", lambda: {"C1": {"appstream_ads": {
+                    "2026-09-28|found": "Frisco", "2026-09-28|twin": "Frisco"}}}), \
+                mock.patch.object(collect, "read_tabs", lambda sh, cache: tabs):
+            got = weekly.ad_history(book, MON, MON, cache={"_tabs": tabs})
+        self.assertEqual([c.name for _, c in got["frisco"]], ["Typed", "Answered", "Found"])
+
+    def test_fix_totals_edits_only_the_total(self):
+        cl = ThreadSlack()
+        head = cl._new(None, "*ATT Sales Rep Frisco*")
+        edits = []
+        cl.chat_update = lambda **kw: (edits.append(kw), [m.update(text=kw["text"])
+                                       for m in cl.msgs if m["ts"] == kw["ts"]])
+        week = "*Week so far · WE 10.4*\n:busts_in_silhouette: People seen: *2*"
+        cl._new(head, week + "\n\n" + weekly.totals_text([(MON, cand("Ana"))]))
+        cl._new(head, "*Week total · WE 9.27*\nold\n\n*Total stats for this ad* x *1*")
+        rep = day(MON, [cand("Ana"), cand("Marcus")])
+        state = {"C1": {"since": "2026-09-28", "weeks": {"all": {"frisco": {"thread_ts": head}}}}}
+        run = lambda **kw: weekly.fix_totals(MON, "C1", cl=cl, build=lambda d, **k: rep,
+                                             threads={"frisco": head}, **kw)
+        with mock.patch.object(post, "_load_state", lambda: state), \
+                mock.patch.object(weekly, "load_seconds", lambda: None), \
+                mock.patch.object(weekly, "ad_history", lambda *a, **k: {"frisco": [(MON, cand("Ana"))]}):
+            self.assertEqual(run(), {"ATT Sales Rep Frisco": "1 -> 2"})
+            self.assertEqual(edits, [])
+            run(apply=True)
+            self.assertEqual(len(edits), 1)
+            self.assertTrue(edits[0]["text"].startswith(week + "\n\n*Total stats"))
+            self.assertIn("People seen: *2*", edits[0]["text"].split("\n\n")[1])
+            self.assertEqual(run(), {})                   # already right: nothing to do
+
+
 class RedoAllTest(unittest.TestCase):
     def test_skips_weekly_offices_and_keeps_going_after_a_failure(self):
         from automations.ad_photo_threads import config, run

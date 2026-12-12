@@ -189,6 +189,7 @@ def ad_history(book, since: dt.date, through: dt.date, sh=None,
     if cache is None or "_tabs" not in cache:
         sh = sh or open_by_key(config.SHEET_ID)
     tabs = collect.read_tabs(sh, cache)
+    found = (post._load_state().get(config.LIVE_CHANNEL_ID) or {}).get("appstream_ads") or {}
     out: Dict[str, List[tuple]] = {}
     for src in config.SOURCES:
         if src["tab"] not in tabs:
@@ -197,14 +198,90 @@ def ad_history(book, since: dt.date, through: dt.date, sh=None,
             d = collect._parse_date(r[config.COL_DATE])
             if not d or not (since <= d <= through) or not r[config.COL_NAME]:
                 continue
-            key = book.resolve(r[config.COL_TITLE])
-            if not key:
-                continue
-            out.setdefault(key, []).append((d, collect.Candidate(
+            c = collect.Candidate(
                 name=r[config.COL_NAME], title_raw=r[config.COL_TITLE],
                 interviewer=r.get(config.COL_INTERVIEWER, ""),
                 qualify=r.get(config.COL_QUALIFY, ""),
-                stars=r.get(config.COL_STARS, ""), source=src["label"], ad=key)))
+                stars=r.get(config.COL_STARS, ""), source=src["label"])
+            c.ad = book.resolve(c.title_raw) or _placed_ad(c, d, book, found)
+            if c.ad:
+                out.setdefault(c.ad, []).append((d, c))
+    return out
+
+
+def _placed_ad(c: collect.Candidate, day: dt.date, book,
+               found: Dict[str, str]) -> Optional[str]:
+    """The ad of someone whose sheet title says nothing, from what is already
+    known about them: the answer a person gave, or their AppStream record. No
+    new lookups (Kash 12/12: these people were in the week's list but not in
+    the ad's total)."""
+    from automations.ad_photo_threads import appstream_ads
+    if config.NO_AD_SAME_PERSON.get(appstream_ads.key(day, c.name)):
+        return None                              # counted under their other name
+    ad = collect.answered_ad(c, day, book)
+    if ad is None and collect.lookup_ok(c):
+        ad = collect.appstream_ad(c, day, book, found)
+    return ad
+
+
+def with_reports(history: Dict[str, List[tuple]],
+                 reports: List[collect.DayReport]) -> Dict[str, List[tuple]]:
+    """`history` with the reports' days taken from the reports themselves: the
+    same people the week's block lists. ad_history reads only the sheet, so an
+    ad known from the Slack line or the Call List was missing from the total,
+    and the total came out lower than the week (Kash 12/12: 35 vs 47)."""
+    days = {r.day for r in reports}
+    out = {k: [(d, c) for d, c in pairs if d not in days] for k, pairs in history.items()}
+    for rep in reports:
+        for key, cs in rep.by_ad().items():
+            if key:
+                out.setdefault(key, []).extend((rep.day, c) for c in cs)
+    return {k: pairs for k, pairs in out.items() if pairs}
+
+
+def fix_totals(day: dt.date, channel: str, *, apply: bool = False, cl=None,
+               build=None, threads: Optional[Dict[str, str]] = None,
+               me: Optional[str] = None) -> Dict[str, str]:
+    """Edit in place the "Total stats for this ad" part of this week's posted
+    stats messages whose numbers are off. The week's own numbers, the list and
+    the photos stay as posted. Lists only unless `apply`. {ad: what changed}."""
+    build = build or collect.build
+    cl = cl or collect._client()
+    me = me or cl.auth_test()["user_id"]
+    monday = post.week_monday(day)
+    cache: dict = {}
+    reports = [build(d, cl=cl, cache=cache) for d in week_days(monday, day)]
+    if not reports:
+        return {}
+    state = post._load_state()
+    ch_state = state.get(channel) or {}
+    if threads is None:
+        threads = _threads(_forever(state, channel))
+    since = dt.date.fromisoformat(ch_state.get("since") or config.THREADS_SINCE)
+    history = with_reports(ad_history(reports[-1].book, since, day, cache=cache), reports)
+    seconds = load_seconds()
+    numbers = lambda t: re.findall(r"\d+(?:\.\d+)?", t)
+    out: Dict[str, str] = {}
+    for item in plan_week(reports):
+        ts, hist = threads.get(item["key"]), history.get(item["key"])
+        if not ts or not hist:
+            continue
+        for m in _lucy_replies(cl, channel, ts, me):
+            text = m.get("text") or ""
+            if not (text.startswith("*Week") and _tagged(text.split("\n", 1)[0], week_tag(monday))):
+                continue
+            head, sep, tail = text.partition(_TOTALS)
+            new = totals_text(hist, seconds)
+            if not sep or numbers(tail) == numbers(new):
+                continue
+            seen = re.search(r"People seen: \*(\d+)\*", tail)
+            what = f"{seen.group(1) if seen else '?'} -> {len(hist)}"
+            if apply:
+                try:
+                    cl.chat_update(channel=channel, ts=m["ts"], text=head + "\n\n" + new)
+                except Exception as e:           # noqa: BLE001 — the next ad still goes
+                    what = f"FAILED {type(e).__name__}: {str(e)[:160]}"
+            out[item["title"]] = what
     return out
 
 
@@ -386,6 +463,8 @@ def publish_week(reports: List[collect.DayReport], channel: str, *, cl=None,
     if history is None:
         history = ad_history(reports[-1].book,
                              dt.date.fromisoformat(config.THREADS_SINCE), through)
+    if history:
+        history = with_reports(history, reports)
     seconds = load_seconds()
 
     def one(item: dict) -> None:
@@ -615,7 +694,7 @@ def publish_nightly(day: dt.date, channel: str, *, cl=None, build=None,
         return (item["key"] in threads
                 and (ad.get("week_sig") or {}).get(week) == signature(item["cands"]))
 
-    history = ad_history(reports[-1].book, since, day, cache=cache)
+    history = with_reports(ad_history(reports[-1].book, since, day, cache=cache), reports)
     got = publish_week(reports, channel, cl=cl, threads=threads, crop=crop,
                        history=history, skip=unchanged, title_header=True,
                        on_done=_recorder(channel, monday, cl, out),

@@ -629,6 +629,9 @@ def main(argv=None) -> int:
                       help="Comma-separated sheet names of --date, weekly layout: re-post "
                            "just that week's block in the thread their ad already has. "
                            "Never opens a thread. Lists only unless you add --apply.")
+    mode.add_argument("--fix-totals", action="store_true",
+                      help="Correct the 'Total stats for this ad' numbers on this "
+                           "week's posted messages, in place. Lists only unless --apply.")
     mode.add_argument("--mark-status", action="store_true",
                       help="Put the live ✅ / closed ❌ mark on every ad title in "
                            "the office's weekly channel now, and pin only the ✅ "
@@ -980,6 +983,16 @@ def main(argv=None) -> int:
         if config.marks_on(a.office or "rafael"):
             return mark_all(day, True, a.channel or config.LIVE_CHANNEL_ID)
         return 0
+    if a.fix_totals:
+        from automations.ad_photo_threads import weekly
+        if a.office == "all":
+            print("--fix-totals goes one office at a time.")
+            return 1
+        got = weekly.fix_totals(day, a.channel or config.LIVE_CHANNEL_ID, apply=a.apply)
+        for title, what in got.items():
+            print(f"  {title}: {what}")
+        print(f"{len(got)} total(s) {'fixed' if a.apply else 'to fix -- add --apply'}")
+        return 1 if any(w.startswith("FAILED") for w in got.values()) else 0
     if a.mark_status:
         return mark_all(day, a.apply, a.channel or config.LIVE_CHANNEL_ID)
     if a.add_photo or a.add_notes or a.unmerge or a.merge_dups or a.watch:
