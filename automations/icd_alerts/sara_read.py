@@ -180,6 +180,7 @@ def _sign_in_raw(page, log=print) -> str:
     except Exception as e:  # noqa: BLE001 -- only the login-page timeout is ours
         if _is_login_timeout(e):
             n = _note_login_timeout()
+            _note_where_login_hung(page, n)
             if n >= LOGIN_TIMEOUTS_BEFORE_HOLD:
                 raise AccountProblem(LOGIN_TIMEOUT_MESSAGE % n) from e
         raise
@@ -211,6 +212,38 @@ LOGIN_TIMEOUT_MESSAGE = (
     "once (and set a new password or enter the code if it asks), then put "
     "the same password in the Lucy Reports app.")
 LOGIN_TIMEOUTS_PATH = C.APP_DIR / "saraplus-login-timeouts.txt"
+
+
+def _note_where_login_hung(page, n: int) -> None:
+    """What SaraPlus was showing when Login never came back. Never raises.
+
+    Raf, 2026-12-12: 12 hangs in a row after a password change while a person
+    signed in by hand on the same Mac and got straight in. The traceback says
+    WHICH line timed out and nothing about the page, which is the only thing
+    that tells a slow site from a message SaraPlus put up in place of the Hub.
+    The address goes without its session id; the text is what is on screen.
+    """
+    try:
+        import re as _re
+        from automations.icd_alerts import relay as R
+        try:
+            url = page.evaluate("() => location.href") or page.url
+        except Exception:  # noqa: BLE001
+            url = getattr(page, "url", "")
+        url = _re.sub(r"\(S\([^)]*\)\)", "(S(...))", str(url or ""))[:200]
+        try:
+            text = page.evaluate(
+                "() => (document.body ? document.body.innerText : '')") or ""
+        except Exception as e:  # noqa: BLE001
+            text = "could not read the page (%s)" % type(e).__name__
+        text = " ".join(str(text).split())[:600]
+        R.report_fault("probe-sara-login-hang",
+                       "SaraPlus login hang #%d at %s"
+                       % (n, dt.datetime.now().strftime("%H:%M")),
+                       detail="on: %s\npage says: %s" % (url, text or "nothing"),
+                       log=None)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _is_login_timeout(e: Exception) -> bool:

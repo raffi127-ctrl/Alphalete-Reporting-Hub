@@ -75,6 +75,17 @@ def _signed_in(url: str) -> bool:
     return "dealerpages/" in u or "reports/" in u
 
 
+def _mask_session(url: str) -> str:
+    """The address without the session id, which is a live login."""
+    return re.sub(r"\(S\([^)]*\)\)", "(S(...))", str(url or ""))[:160]
+
+
+def _where_it_ended(last_urls, closed: bool, waited: int) -> str:
+    return "window %s after %ds, last on: %s" % (
+        "closed by hand" if closed else "waited out", waited,
+        ", ".join(_mask_session(u) for u in (last_urls or [])) or "no page seen")
+
+
 def _still_challenged(url: str) -> bool:
     return S.SECURITY_PATH in (url or "").lower()
 
@@ -505,6 +516,7 @@ def _window(log=print) -> int:
                 _fill_for_the_owner(page, log=log)
 
             waited, said, url = 0, False, ""
+            last_urls, closed = [], False
             while waited < WAIT_SECONDS:
                 # wait_for_timeout, NOT time.sleep: it keeps the connection to
                 # the browser running, so the page's address actually updates.
@@ -515,7 +527,9 @@ def _window(log=print) -> int:
                 waited += POLL_SECONDS
                 urls = _live_urls(ctx)
                 if not urls:
+                    closed = True
                     break                     # they closed the window
+                last_urls = urls
                 if any(_signed_in(u) for u in urls):
                     # THE IDENTITY THAT WAS JUST TRUSTED is the one the hidden
                     # reads must present from now on.
@@ -549,6 +563,12 @@ def _window(log=print) -> int:
                     said = True
                     log("  SaraPlus is asking for the code. That's this step, so")
                     log("  nothing is wrong with your password. Type it there.")
+            # WHERE IT ENDED, for us. Megan signed in on Raf's Mac on
+            # 2026-12-12 and "it got into SaraPlus" -- six windows in a row
+            # were filed "closed or not signed in" with nothing to say which
+            # page she was looking at, so nobody could tell a window closed
+            # early from a landing page this does not recognise.
+            _LAST_VERDICT.append(_where_it_ended(last_urls, closed, waited))
         finally:
             try:
                 ctx.close()
