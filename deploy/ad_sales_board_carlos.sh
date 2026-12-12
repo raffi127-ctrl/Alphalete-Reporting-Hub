@@ -97,6 +97,29 @@ case " $* " in *" --dry-run "*) : ;; *)
     nrc=$?
     [ "$nrc" -eq 0 ] && touch "$NIGHTLY_STAMP"
     echo "[$(date)] verizon nightly END rc=$nrc" >> "$LOG"
+  fi
+  # MONDAYS, the same pass through the day too (Carlos 2026-12-11): "On Monday
+  # ... that's the day that the majority of the new starts are scheduled. So I
+  # want it reflecting on there fast ... check every 30 minutes specifically
+  # from 10:30 until 4 p.m. And then check every hour until 8 p.m."
+  # One run a slot: half-hour slots 10:30-15:30, hourly 16:00-19:00 (the ticks
+  # 10:35, 11:05 ... 15:35, 16:05, 17:05, 18:05, 19:05); 8 PM is the pass above.
+  # Same run, same stops: people already entered are left alone, so each pass
+  # only picks up what changed on Carlos's calendar since the last one.
+  HM=$((10#$(date +%H%M)))
+  if [ "$(date +%u)" = "1" ] && [ "$HM" -ge 1030 ] && [ "$HM" -lt 2000 ]; then
+    if [ "$HM" -lt 1600 ]; then SLOT=$(printf "%02d%02d" $((HM / 100)) $(( HM % 100 < 30 ? 0 : 30 )))
+    else SLOT=$(printf "%02d00" $((HM / 100))); fi
+    MONDAY_STAMP="output/second_round_report/verizon_monday_$(date +%Y%m%d)_${SLOT}.done"
+    if [ ! -f "$MONDAY_STAMP" ]; then
+      mkdir -p output/second_round_report
+      echo "[$(date)] verizon monday pass ${SLOT} START ${NIGHTLY_ARGS:-(plan only)}" >> "$LOG"
+      OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES NO_COLOR=1 \
+        "$VENV_PY" -m automations.second_round_report.run --verizon-nightly $NIGHTLY_ARGS >> "$LOG" 2>&1
+      mrc=$?
+      [ "$mrc" -eq 0 ] && touch "$MONDAY_STAMP"
+      echo "[$(date)] verizon monday pass ${SLOT} END rc=$mrc" >> "$LOG"
+    fi
   fi ;;
 esac
 # -----------------------------------------------------------------------------

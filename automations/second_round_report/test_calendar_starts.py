@@ -45,8 +45,11 @@ def test_carloss_yes_and_no_are_both_copied_onto_an_unmarked_row():
     assert plan(_row(), _row()).startswith("leave: not marked")
     assert plan(None, _row()).startswith("leave: not found on Carlos")
     assert plan(_row(ticked="yes"), None).startswith("leave: not found on Nicolas")
-    assert plan(_row(ticked="yes"), _row(ticked="no")).startswith("leave: Nicolas")          # a mark here is never flipped
-    assert plan(_row(ticked="no"), _row(ticked="yes")).startswith("leave: Nicolas")
+    assert plan(_row(ticked="yes"), _row(ticked="no")) == "change to yes"                     # a late No that showed: follows Carlos
+    assert plan(_row(ticked="no"), _row(ticked="yes")) == "change to no"
+    assert plan(_row(), _row(ticked="no")).startswith("leave: not marked")                    # never un-ticked
+    odd = dict(_row(), radios=[_radio(0, "7", "", True)])
+    assert plan(_row(ticked="yes"), odd).startswith("leave: Nicolas's calendar reads")
 
 
 def test_a_save_that_would_send_anything_is_caught():
@@ -66,8 +69,8 @@ def test_a_row_without_a_labelled_yes_box_is_left_alone():
 
 def test_the_log_line_counts_and_the_shape_names_nobody():
     plans = [{"plan": "mark yes"}, {"plan": "mark yes"}, {"plan": "mark no"}, {"plan": "leave: not marked yet on Carlos's calendar"},
-             {"plan": "already yes"}]
-    assert S.counts(plans) == "2 mark yes, 1 mark no, 1 already yes, 1 leave"
+             {"plan": "already yes"}, {"plan": "change to yes"}]
+    assert S.counts(plans) == "2 mark yes, 1 mark no, 1 change to yes, 1 already yes, 1 leave"
     rows = [dict(_row(first="Zed%d" % i, ticked="yes" if i < 2 else ""), links=["Zed%d Q" % i, "Reschedule"]) for i in range(4)]
     shape = S._shape(rows)
     assert "Zed" not in str(shape) and "4x Reschedule" in shape["links"] and "yes: 2" in shape["showed"]

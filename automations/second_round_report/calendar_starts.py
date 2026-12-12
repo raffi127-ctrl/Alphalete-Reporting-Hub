@@ -21,7 +21,10 @@ whose Status is done. For each one:
 Yes over there and nothing ticked here = tick Yes here; No over there and
 nothing ticked here = tick No here. Carlos 2026-12-11: "those that didn't show
 up for training need to be marked no. So everything needs to be updated daily
-on Nico's end." A row already ticked here is never flipped and never un-ticked.
+on Nico's end." Nicolas's calendar follows Carlos's: when Carlos changes a
+mark (a No that walks in late and becomes a Yes), the other box is ticked here
+too -- Mondays this runs every half hour through the day, so an early No is
+common. A mark is never UN-ticked here (nothing on Carlos's side = leave it).
 
 A No is the path that can offer the applicant a text, so every save here goes
 through a browser-level block: a POST that carries a send flag set to
@@ -234,8 +237,8 @@ def time_of(u: Dict) -> str:
 
 def plan_for(p: Dict[str, str], src: Optional[Dict], dst: Optional[Dict]) -> Dict[str, str]:
     """One person's line: what both calendars say and what to do about it.
-    Carlos's Yes or No is copied onto an UNMARKED row here; a row already
-    marked here is left as it is, whatever it says."""
+    Carlos's Yes or No is copied here: onto an unmarked row ("mark"), or over
+    the opposite mark when Carlos changed his ("change to")."""
     out = {"src_time": time_of(src) if src else "", "src_showed": showed(src) if src else "",
            "dst_time": time_of(dst) if dst else "", "dst_showed": showed(dst) if dst else ""}
     want = out["src_showed"]
@@ -247,18 +250,18 @@ def plan_for(p: Dict[str, str], src: Optional[Dict], dst: Optional[Dict]) -> Dic
         out["plan"] = "leave: %s on Carlos's calendar" % ("not marked yet" if not want else "unreadable")
     elif out["dst_showed"] == want:
         out["plan"] = "already %s" % want
-    elif out["dst_showed"]:
-        out["plan"] = "leave: Nicolas's calendar already says %s" % out["dst_showed"]   # never flip a mark
+    elif out["dst_showed"] not in ("", "yes", "no"):
+        out["plan"] = "leave: Nicolas's calendar reads %s" % out["dst_showed"]
     elif not (yes_radio(dst) if want == "yes" else no_radio(dst)):
         out["plan"] = "leave: the row offers no single %s box" % want.title()
-    else:
-        out["plan"] = "mark %s" % want
+    else:                                         # Carlos changed his mark: Nicolas's follows
+        out["plan"] = ("change to %s" if out["dst_showed"] else "mark %s") % want
     return out
 
 
 def counts(plans: List[Dict[str, str]]) -> str:
     c = Counter(p["plan"].split(":")[0] for p in plans)
-    return ", ".join("%d %s" % (c[k], k) for k in ("mark yes", "mark no", "already yes", "already no", "leave")
+    return ", ".join("%d %s" % (c[k], k) for k in ("mark yes", "mark no", "change to yes", "change to no", "already yes", "already no", "leave")
                      if c[k]) or "nobody"
 
 
@@ -415,7 +418,7 @@ def run(day: dt.date, live: bool = False, limit: Optional[int] = None, log=print
                 pl.update(key=p["key"], first=p["first"], last=p["last"], result="", person=p)
                 plans.append(pl)
             log("[starts] plan: %s" % counts(plans))
-            todo = [pl for pl in plans if pl["plan"] in ("mark yes", "mark no")]
+            todo = [pl for pl in plans if pl["plan"] in ("mark yes", "mark no", "change to yes", "change to no")]
             if live and todo:
                 texts = []
                 for pg in ("332", "325"):
@@ -446,7 +449,8 @@ def run(day: dt.date, live: bool = False, limit: Optional[int] = None, log=print
                         if showed(u) == want:
                             pl["result"] = "already %s" % want
                             continue
-                        if showed(u):
+                        change = pl["plan"].startswith("change")
+                        if showed(u) and not change:
                             raise CA.AddStop("the row reads %s now" % showed(u))
                         r = yes_radio(u) if want == "yes" else no_radio(u)
                         if not r:
@@ -467,9 +471,9 @@ def run(day: dt.date, live: bool = False, limit: Optional[int] = None, log=print
                             raise CA.AddStop("after the tick the row reads %r, not %s" % (showed(back) if back else "gone", want))
                         if sent["flag"]:
                             raise CA.AddStop(sent["flag"])
-                        pl["result"] = "marked %s" % want
+                        pl["result"] = ("changed to %s" if change else "marked %s") % want
                         marked += 1
-                        log("[starts] row %s (%s): marked %s" % (p["rownum"], p["key"], want))
+                        log("[starts] row %s (%s): %s" % (p["rownum"], p["key"], pl["result"]))
                     except Exception as e:  # noqa: BLE001 -- the first row that stops ends the run
                         pl["result"] = "stopped: %s: %s" % (type(e).__name__, str(e)[:220])
                         sink.add(cur["step"], "STOP", "%s: %s" % (type(e).__name__, str(e)[:600]))
