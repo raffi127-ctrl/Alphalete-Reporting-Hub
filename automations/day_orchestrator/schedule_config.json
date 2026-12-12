@@ -7089,7 +7089,7 @@
   },
   "order_log_package_from_old_logs": {
    "on_scheduler": false,
-   "_off_scheduler_note": "One-off backfill (Eve 2026-12-12, Kash's Order Log had 382 of 606 internets with no package). Same hole order_log_package_backfill closes for Raf through SaraPlus, but for EVERY office that runs on this Lucy and with no login: reads the Order Log .xlsx files already in ~/Downloads, built while those lines were still pending. Prints one line per office (missing / recovered / left). Writes only output/order_log_package_memory.json; no Sheet, no Slack. Lucy 4 because that is where the office metrics run and the memory is per machine.",
+   "_off_scheduler_note": "One-off backfill (Eve 2026-12-12, Kash's Order Log had 382 of 606 internets with no package). Same hole order_log_package_backfill closes for Raf through SaraPlus, but for EVERY office that runs on this Lucy and with no login: reads the per-rep Order Log .xlsx files already in output/order_log_split (not ~/Downloads: macOS refuses a launchd job there), built while those lines were still pending. Prints one line per office (missing / recovered / left). Writes only output/order_log_package_memory.json; no Sheet, no Slack. Lucy 4 because that is where the office metrics run and the memory is per machine.",
    "display_name": "Order Log package backfill from old logs",
    "source_type": "local",
    "data_sources": [],

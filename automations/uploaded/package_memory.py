@@ -26,7 +26,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import tempfile
 from pathlib import Path
 from typing import Dict, Optional
@@ -289,11 +288,46 @@ def read_old_log(xlsx: Path) -> list:
     return out
 
 
-_OLD_LOG_NAME = re.compile(
-    r"^Order Log (\d\d)-(\d\d)-(\d{4})(?: \((.+?)\))?(?: \d{6})?\.xlsx$")
+SPLIT_DIR = Path(__file__).resolve().parents[2] / "output" / "order_log_split"
 
 
-def learn_from_old_logs(folder: Optional[Path] = None, days: int = 60,
+def _office_names() -> Dict[str, str]:
+    """channel id -> owner, only to label the printout. Never raises."""
+    try:
+        from automations.office_metrics import offices as of
+        return {o.channel_id: o.owner for o in of.OFFICES.values()
+                if getattr(o, "channel_id", None)}
+    except Exception:
+        return {}
+
+
+def _old_logs(split_dir: Path) -> Dict[str, list]:
+    """{office: [(day, [xlsx, ...]), ...]} from output/order_log_split/
+    <YYYY-MM-DD>/<channel>/reps/<letters>/<rep>.xlsx — the per-rep files the
+    Slack thread is posted from. NOT ~/Downloads: macOS refuses a launchd job
+    there (Lucy 4, 2026-12-12, "Operation not permitted")."""
+    import datetime as dt
+    logs: Dict[str, list] = {}
+    if not split_dir.is_dir():
+        return logs
+    names = _office_names()
+    for day_dir in split_dir.iterdir():
+        try:
+            day = dt.datetime.strptime(day_dir.name, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        for ch in day_dir.iterdir():
+            if not ch.is_dir() or ch.name == "reps":
+                continue
+            files = (sorted(ch.glob("reps/*/*.xlsx"))
+                     or sorted(ch.glob("*.xlsx")))
+            if files:
+                logs.setdefault(names.get(ch.name, ch.name), []).append(
+                    (day, files))
+    return logs
+
+
+def learn_from_old_logs(split_dir: Optional[Path] = None, days: int = 60,
                         path: Optional[Path] = None) -> dict:
     """Give already-Active lines their package back from the Order Logs this
     machine built while those lines were still pending (Eve, 2026-12-12: Kash's
@@ -304,28 +338,29 @@ def learn_from_old_logs(folder: Optional[Path] = None, days: int = 60,
     walk its older logs newest first until every one is found, the logs run
     out, or they predate the oldest missing order. Never overwrites a package
     already remembered. Returns {office: (internets, missing, recovered)}."""
-    import datetime as dt
-    folder = folder or Path.home() / "Downloads"
-    logs: Dict[str, list] = {}
-    for f in folder.iterdir():
-        m = _OLD_LOG_NAME.match(f.name)
-        if m:
-            day = dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2)))
-            logs.setdefault(m.group(4) or "(no name = Raf)", []).append((day, f))
+    split_dir = split_dir or SPLIT_DIR
+    logs = _old_logs(split_dir)
     if not logs:
-        print(f"no Order Log .xlsx in {folder}")
+        print(f"no old Order Logs in {split_dir}")
         return {}
-    newest = max(d for fs in logs.values() for d, _ in fs)
+
+    def read_day(files) -> list:
+        rows = []
+        for f in files:
+            try:
+                rows.extend(read_old_log(f))
+            except Exception as e:
+                print(f"  skipped {f.name} — {e}")
+        return rows
+
+    newest = max(d for ds in logs.values() for d, _ in ds)
     result = {}
     for office in sorted(logs):
-        files = sorted(logs[office], key=lambda t: (t[0], t[1].name),
-                       reverse=True)
-        if (newest - files[0][0]).days > 3:
+        by_day = sorted(logs[office], key=lambda t: t[0], reverse=True)
+        if (newest - by_day[0][0]).days > 3:
             continue                      # office no longer runs here
-        try:
-            rows = read_old_log(files[0][1])
-        except Exception as e:
-            print(f"  {office}: could not read {files[0][1].name} — {e}")
+        rows = read_day(by_day[0][1])
+        if not rows:
             continue
         lines = {(s, p) for s, p, _, _ in rows}
         mem = load(path)
@@ -333,20 +368,15 @@ def learn_from_old_logs(folder: Optional[Path] = None, days: int = 60,
         for s, p, pk, od in rows:
             if not pk and not any(k in mem for k in _keys(None, s, p)):
                 gaps[(s, p)] = od
-        missing, found, read = len(gaps), {}, 0
-        for day, f in files[1:]:
+        missing, found, read, oldest = len(gaps), {}, 0, by_day[0][0]
+        for day, files in by_day[1:]:
             if not gaps or (newest - day).days > days:
                 break
             known = [d for d in gaps.values() if d]
             if len(known) == len(gaps) and day < min(known):
                 break
-            try:
-                old = read_old_log(f)
-            except Exception as e:
-                print(f"  {office}: skipped {f.name} — {e}")
-                continue
-            read += 1
-            for s, p, pk, _ in old:
+            read, oldest = read + 1, day
+            for s, p, pk, _ in read_day(files):
                 if pk and (s, p) in gaps:
                     for k in _keys(None, s, p):
                         found.setdefault(k, pk)
@@ -356,7 +386,7 @@ def learn_from_old_logs(folder: Optional[Path] = None, days: int = 60,
         result[office] = (len(lines), missing, missing - len(gaps))
         print(f"  {office}: {len(lines)} internets, {missing} with no package, "
               f"{missing - len(gaps)} recovered, {len(gaps)} left "
-              f"({read} old logs read)")
+              f"({read} older day(s) read, back to {oldest})")
     print("TOTAL: {} office(s), {} with no package, {} recovered".format(
         len(result), sum(r[1] for r in result.values()),
         sum(r[2] for r in result.values())))
