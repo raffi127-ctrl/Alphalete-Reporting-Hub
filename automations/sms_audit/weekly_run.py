@@ -18,6 +18,7 @@ here, not a missing extra, and the summary says so per office.
 from __future__ import annotations  # Lucy 2 runs Python 3.9 — keep lazy
 
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -52,9 +53,15 @@ def run(module, args):
     r = subprocess.run([_py(), "-m", module] + args, cwd=str(REPO),
                        capture_output=True, text=True,
                        env=dict(os.environ, PYTHONPATH="."))
-    tail = [l for l in (r.stdout or "").splitlines() if l.strip()][-2:]
-    for l in tail:
-        print("      {}".format(l[:150]), flush=True)
+    lines = [l for l in (r.stdout or "").splitlines() if l.strip()]
+    tail = lines[-2:]
+    # Every failure line too, not only the last two: on 2026-12-12 the call
+    # list failed on 2 of 4 offices and the log kept only "FAILED: 11280,
+    # 11580" plus a table dump line — the reason for each was cut off.
+    loud = [l for l in lines[:-2]
+            if re.search(r"FAILED|failed at|Traceback|Error:", l)]
+    for l in loud[-8:] + tail:
+        print("      {}".format(l[:240]), flush=True)
     if r.returncode != 0:
         # the cause is usually on stderr (argparse, a traceback) — without
         # this the log says FAILED and nothing about why

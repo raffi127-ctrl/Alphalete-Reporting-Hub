@@ -87,11 +87,13 @@ CELL_CAP = 45000
 
 DATA_PATH = "/callhub/data/applicants.cfc"
 LIST_METHOD = "getSimpleCallListNew"
-# Rows per data call. 2,000 answered ApplicantStream's "can not be processed"
-# page on 24065 and 11580 (12/12), and each of those also emails THEIR tech
-# support. 500 never did; 11280's 1,771 is four calls.
-CHUNK = 500
-MAX_CALLS = 50          # 100,000 rows — far past any office; stops a loop
+MAX_CALLS = 50          # pages per read if the server ever caps a call
+READS = 3               # whole-list reads before an office fails
+# ApplicantStream's "The request can not be processed" page comes back at
+# random — at 2,000 rows (24065, 614 people) and at 500 (11280), 12/12 — and
+# each one also emails THEIR tech support. Size is not the cause, so the
+# answer is the SAME call again after a pause, not a smaller one.
+RETRY_PAUSES = (3, 10)
 
 # The Call Hub export's own columns, in its order (the hand export Megan
 # pulled on 2026-09-28). The audit's readers index into these positions:
@@ -107,7 +109,7 @@ class PullError(RuntimeError):
 
 class AnswerError(PullError):
     """The data call answered something other than rows (an HTTP error, or
-    ColdFusion's HTML error page). Worth one more try in smaller pieces."""
+    ColdFusion's HTML error page). Worth the same call again."""
 
 
 def _page_text(s: str, n: int = 300) -> str:
@@ -304,57 +306,86 @@ def _total(j: dict) -> int:
     raise PullError("data call gave no total")
 
 
-def fetch_all(page, body: str, *, chunk: int = CHUNK,
-              smaller: tuple = (100,)) -> tuple:
+def _ask_again(page, body: str) -> dict:
+    """_ask, and the same call again after RETRY_PAUSES on an error page."""
+    last = None
+    for i, wait in enumerate((0,) + tuple(RETRY_PAUSES)):
+        if wait:
+            time.sleep(wait)
+        try:
+            return _ask(page, body)
+        except AnswerError as e:
+            last = e
+            print("   ApplicantStream answered an error (try {} of {}): {}"
+                  .format(i + 1, len(RETRY_PAUSES) + 1, str(e)[:200]),
+                  flush=True)
+    raise last
+
+
+def _read_list(page, params: list, n: int) -> tuple:
+    """(rows, total): the whole list in ONE call, sized from the count.
+
+    One call is a snapshot. Paging a live list (ordered newest first) is
+    not: an applicant added mid-read pushes everyone down a row, and on
+    12/12 11280 came back with one person twice. Paging is only the
+    fallback for a server that caps a call, and its gaps are caught by
+    fetch_all's count check."""
+    j = _ask_again(page, _with(params, start=0, length=n + 100,
+                               show30fltr="true"))
+    total = _total(j)
+    rows = list(j.get("data") or [])
+    cap, calls = len(rows), 1
+    while cap and len(rows) < total and calls < MAX_CALLS:
+        j = _ask_again(page, _with(params, start=len(rows), length=cap,
+                                   show30fltr="true"))
+        batch = j.get("data") or []
+        if not batch:
+            break
+        rows.extend(batch)
+        total = _total(j)
+        calls += 1
+    return rows, total
+
+
+def fetch_all(page, body: str) -> tuple:
     """(rows, total, default_view_total) — every row on the list.
 
-    Pages through `chunk` at a time until the server's own total is
-    reached; fewer rows than that total is a failure, never a result.
-
-    An error page from the server (11580 on the 12/12 dry run, on the big
-    ask) is retried from the start in `smaller` pieces before the office
-    fails. default_view_total is only for the log line: when that small
+    Counts the list, reads it whole, and checks that the number of
+    DIFFERENT applicants matches the server's own count. Short (a page that
+    never came, the list moving under a paged read) is read again, up to
+    READS times; still short fails the office — fewer rows than the count is
+    never a result. default_view_total is only for the log line: when that
     ask errors it is None and the pull goes on."""
     params = parse_qsl(body, keep_blank_values=True)
     if not dict(params).get("accountId"):
         raise PullError("the page's request carries no accountId")
     try:
-        view = _total(_ask(page, _with(params, start=0, length=1)))
+        view = _total(_ask_again(page, _with(params, start=0, length=1)))
     except AnswerError as e:
         print("   default-view count unavailable ({})".format(str(e)[:160]),
               flush=True)
         view = None
-    last = None
-    for size in (chunk,) + tuple(s for s in smaller if s < chunk):
-        try:
-            rows, total = _fetch_pages(page, params, size)
-            return rows, total, view
-        except AnswerError as e:
-            last = e
-            print("   {} at {} rows a call — {}".format(
-                "failed", size, str(e)[:240]), flush=True)
-    raise last
-
-
-def _fetch_pages(page, params: list, chunk: int) -> tuple:
-    rows, total, start = [], None, 0
-    for _ in range(MAX_CALLS):
-        j = _ask(page, _with(params, start=start, length=chunk,
-                             show30fltr="true"))
-        total = _total(j)
-        batch = j.get("data") or []
-        rows.extend(batch)
-        start += len(batch)
-        if not batch or start >= total:
-            break
-    if total is None or len(rows) < total:
-        raise PullError("got {} of the {} the server counts".format(
-            len(rows), total))
-    ids = [r.get("popId") or r.get("id") for r in rows]
-    if len(set(ids)) != len(ids):
-        raise PullError("{} rows but only {} different applicants — the "
-                        "paging repeated itself".format(len(ids), len(set(ids))))
-    return rows, total
+    n = _total(_ask_again(page, _with(params, start=0, length=1,
+                                      show30fltr="true")))
+    if n == 0:
+        return [], 0, view
+    got = []
+    for attempt in range(READS):
+        rows, total = _read_list(page, params, n)
+        seen, got = set(), []
+        for r in rows:
+            key = r.get("popId") or r.get("id")
+            if key not in seen:
+                seen.add(key)
+                got.append(r)
+        if total and len(got) >= total:
+            return got, total, view
+        print("   read {} different applicants of the {} the server counts "
+              "(rows {}) — reading again".format(len(got), total, len(rows)),
+              flush=True)
+        n = max(total, n)
+    raise PullError("got {} different applicants of the {} the server "
+                    "counts, {} reads in a row".format(len(got), n, READS))
 
 
 def _office_on_page(page) -> str:

@@ -72,30 +72,60 @@ class StatusWording(unittest.TestCase):
 
 
 class FetchAll(unittest.TestCase):
-    def test_reads_every_row_across_pages(self):
-        rows = [row(i) for i in range(2500)]
+    def setUp(self):
+        sleep = mock.patch.object(P.time, "sleep")
+        self.slept = sleep.start()
+        self.addCleanup(sleep.stop)
+
+    def test_the_whole_list_in_one_call(self):
+        rows = [row(i) for i in range(1771)]
         page = FakePage(rows, view=968)
-        got, total, view = P.fetch_all(page, BODY, chunk=1000)
-        self.assertEqual((len(got), total, view), (2500, 2500, 968))
-        asked = [c for c in page.calls if c.get("show30fltr") == "true"]
-        self.assertEqual([c["start"] for c in asked], ["0", "1000", "2000"])
+        got, total, view = P.fetch_all(page, BODY)
+        self.assertEqual((len(got), total, view), (1771, 1771, 968))
+        reads = [c for c in page.calls
+                 if c.get("show30fltr") == "true" and c["length"] != "1"]
+        self.assertEqual([(c["start"], c["length"]) for c in reads],
+                         [("0", "1871")])
         # the page's own ids ride along untouched
         self.assertTrue(all(c["accountId"] == "5046" and c["rqst"] == "TOKEN"
                             for c in page.calls))
 
     def test_a_server_cap_is_paged_through_not_taken_as_the_end(self):
-        page = FakePage([row(i) for i in range(1771)], cap=500)
-        got, total, _ = P.fetch_all(page, BODY, chunk=2000)
-        self.assertEqual(len(got), 1771)
+        page = FakePage([row(i) for i in range(2500)], cap=1000)
+        got, total, _ = P.fetch_all(page, BODY)
+        self.assertEqual(len(got), 2500)
+        reads = [c["start"] for c in page.calls
+                 if c.get("show30fltr") == "true" and c["length"] != "1"]
+        self.assertEqual(reads, ["0", "1000", "2000"])
 
     def test_zero_on_the_server_is_an_empty_list(self):
         got, total, view = P.fetch_all(FakePage([]), BODY)
         self.assertEqual((got, total, view), ([], 0, 0))
 
-    def test_paging_that_repeats_itself_fails(self):
+    def test_a_list_that_moved_under_a_paged_read_is_read_again(self):
+        """12/12: 11280 came back with one applicant twice."""
+        class Moving(FakePage):
+            reads = 0
+
+            def evaluate(self, js, arg=None):
+                q = dict(parse_qsl(arg[1]))
+                out = super().evaluate(js, arg)
+                if q.get("show30fltr") == "true" and q["start"] == "20":
+                    Moving.reads += 1
+                    if Moving.reads == 1:      # first read: shifted a row
+                        j = json.loads(out["text"])
+                        j["data"] = [self.rows[19]] + j["data"][:-1]
+                        out = {"status": 200, "text": json.dumps(j)}
+                return out
+        page = Moving([row(i) for i in range(60)], cap=20)
+        got, total, _ = P.fetch_all(page, BODY)
+        self.assertEqual(len(got), 60)
+        self.assertEqual(len({g["popId"] for g in got}), 60)
+
+    def test_paging_that_keeps_repeating_fails(self):
         page = FakePage([row(i) for i in range(40)], cap=20, repeat=True)
         with self.assertRaises(P.PullError):
-            P.fetch_all(page, BODY, chunk=20)
+            P.fetch_all(page, BODY)
 
     def test_short_answer_fails_instead_of_passing_as_whole(self):
         class Short(FakePage):
@@ -105,28 +135,34 @@ class FetchAll(unittest.TestCase):
                 got["recordsTotal"] = got["recordsFiltered"] = 968
                 got["data"] = got["data"][:20] if start == 0 else []
                 return {"status": 200, "text": json.dumps(got)}
-        page = Short([row(i) for i in range(968)])
-        page.calls = []
         with self.assertRaises(P.PullError):
-            # one batch of 20 then an empty one — 20 of 968 must not pass
-            P.fetch_all(page, BODY)
+            # 20 then nothing — 20 of 968 must not pass
+            P.fetch_all(Short([row(i) for i in range(968)]), BODY)
 
     def test_no_account_in_the_pages_request_fails(self):
         with self.assertRaises(P.PullError):
             P.fetch_all(FakePage([row(1)]), "method=getSimpleCallListNew")
 
-    def test_an_error_page_on_the_big_ask_is_retried_smaller(self):
-        class Picky(FakePage):
+    def test_a_random_error_page_gets_the_same_call_again(self):
+        class Flaky(FakePage):
+            fails = 2
+
             def evaluate(self, js, arg=None):
                 q = dict(parse_qsl(arg[1]))
-                if int(q["length"]) > 100:
+                if q["length"] != "1" and Flaky.fails:
+                    Flaky.fails -= 1
+                    self.calls.append(q)
                     return {"status": 200, "text":
-                            "<div style='x'><b>Error Executing Database "
-                            "Query.</b></div>"}
+                            "<div><b>The request can not be processed!</b>"
+                            "</div>"}
                 return super().evaluate(js, arg)
-        got, total, view = P.fetch_all(Picky([row(i) for i in range(1200)]),
-                                       BODY)
-        self.assertEqual((len(got), total, view), (1200, 1200, 1200))
+        page = Flaky([row(i) for i in range(614)])
+        got, total, _ = P.fetch_all(page, BODY)
+        self.assertEqual(len(got), 614)
+        reads = [c["length"] for c in page.calls if c["length"] != "1"]
+        self.assertEqual(reads, ["714", "714", "714"])    # same ask, not smaller
+        self.assertEqual([c.args[0] for c in self.slept.call_args_list],
+                         list(P.RETRY_PAUSES))
 
     def test_the_error_pages_words_reach_the_log(self):
         class Broken(FakePage):
