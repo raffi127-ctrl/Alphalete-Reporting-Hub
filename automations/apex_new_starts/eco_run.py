@@ -172,7 +172,8 @@ def _name_disagreement(person, hire) -> str:
 
 
 def plan(people: List[Starter], hires: Dict[str, BID.NewHire],
-         log=print, office_key: str = "", watched: bool = False) -> Dict:
+         log=print, office_key: str = "", watched: bool = False,
+         settings: Dict = None) -> Dict:
     """Who can go in, and why anybody cannot -- without touching Apex.
 
     Returns {ready: [(Starter, values)], blocked: [{name, why}]}. Nothing is
@@ -204,7 +205,13 @@ def plan(people: List[Starter], hires: Dict[str, BID.NewHire],
         # what each source claims.
         said = _name_disagreement(p, hire)
 
-        values = V.apex_values(p, hire, office_key)
+        # PASSED ONLY WHEN THERE IS SOMETHING TO PASS. `apex_values` reads
+        # the office's answers itself on a machine that can (a Lucy, the
+        # Hub); `settings` is the hand-in for the machine that cannot. Always
+        # naming the argument would also break every stand-in for this call
+        # that was written before it existed, which is a lot of them.
+        values = (V.apex_values(p, hire, office_key, settings=settings)
+                  if settings else V.apex_values(p, hire, office_key))
         if said:
             # NOT A BLOCK ON ITS OWN (Megan, 2026-11-15: "UNLESS you find it
             # in the pending where it matches app stream and you can just
@@ -318,7 +325,7 @@ def _result(week_start: dt.date, *, status: str, added=(), blocked=(),
 
 def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = "",
              live: bool = False, log=print, genders: Dict = None,
-             preview: bool = False) -> Dict:
+             preview: bool = False, office_settings: Dict = None) -> Dict:
     """The whole job. Returns a result dict; raises nothing the caller must
     catch for correctness (office_jobs also guards, belt and braces).
 
@@ -388,7 +395,11 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
                               else ("guessed" if _p.gender else "unknown"))}
                     for _p in people])
 
-    got = plan(people, hires, log=log, office_key=office_key)
+    # NAMED ONLY WHEN HANDED IN, for the same reason `plan` does it below:
+    # the stand-ins for this call in the tests predate the argument.
+    got = (plan(people, hires, log=log, office_key=office_key,
+                settings=office_settings) if office_settings
+           else plan(people, hires, log=log, office_key=office_key))
     if not live:
         # AND ASK APEX WHO ACTUALLY NEEDS ANYTHING (2026-11-23). "26 ready"
         # only ever meant "26 have complete data" -- it says nothing about
@@ -863,6 +874,18 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
     from automations.apex_new_starts import drive
 
     people = payload_for(ready, hires, week_start)
+    # NOBODY TO FILL IS NOT AN ENGINE FAULT. The engine's `D` array is the
+    # week's people; handed an empty one it draws its "No list loaded" panel
+    # and defines none of its entry points, so an empty payload came back as
+    # "the Apex engine did not load" -- a browser fault, on a run whose real
+    # answer was that `plan` held everybody back. That is how the second real
+    # send from an office machine read (2026-12-12), and it sent the fix
+    # looking at Apex instead of at the gaps.
+    #
+    # Nothing is opened: the caller already has every reason in `blocked`.
+    if not people:
+        log("  nobody is ready to go into Apex this week — nothing opened")
+        return {"added": [], "blocked": []}
     # GET TO THE ROSTER FIRST. A signed-in Apex session lands on an ASP.NET
     # Identity page that is not the Angular app at all, and the engine cannot
     # install itself there -- `drive.load` evaluates fine and defines nothing,
@@ -1206,6 +1229,9 @@ def main(argv=None) -> int:
                     help="just the week's names and genders; opens nothing")
     ap.add_argument("--genders", default="",
                     help='confirmed genders as JSON, e.g. {"Ada Fournier": "Female"}')
+    ap.add_argument("--office-settings", default="", dest="office_settings",
+                    help="this office's enrolment answers as JSON, for a "
+                         "machine with no Google access (see apex_values)")
     ap.add_argument("--report", default="",
                     help="write the result here as JSON")
     ap.add_argument("--answer-job", default="", dest="answer_job",
@@ -1251,10 +1277,24 @@ def _from_args(args, log=print) -> Dict:
             return {"status": "error", "refused": True,
                     "error": "refused: --genders is not a JSON object. "
                              "Nothing was opened."}
+    # THE OFFICE'S OWN ANSWERS, handed in because this machine cannot read
+    # them. Refused rather than ignored when it is not a JSON object: running
+    # on without them holds every person back for a gap the office HAS filled
+    # in, which is the fault this argument exists to end.
+    settings = {}
+    if args.office_settings:
+        try:
+            settings = {str(k): str(v) for k, v in
+                        (json.loads(args.office_settings) or {}).items()}
+        except (ValueError, AttributeError):
+            return {"status": "error", "refused": True,
+                    "error": "refused: --office-settings is not a JSON "
+                             "object. Nothing was opened."}
     start = dt.date.fromisoformat(args.week) if args.week else dt.date.today()
     return run_week(start, office_appstream=args.office,
                     office_key=args.office_key, live=args.live,
-                    genders=genders, preview=args.preview, log=log)
+                    genders=genders, preview=args.preview, log=log,
+                    office_settings=settings)
 
 
 def _drop_our_lock() -> None:

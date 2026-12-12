@@ -274,7 +274,9 @@ def apex_look(ws, admin: Dict, office: C.Office, week_start) -> str:
     try:
         jid = relay_client.request_job(office.key, "apex_week",
                                        {"week_start": week, "preview": True,
-                                        "request_id": rid},
+                                        "request_id": rid,
+                                        "office_settings":
+                                            _office_answers(office.key)},
                                        mode=office.apex_mode)
     except Exception as e:
         if row:
@@ -284,6 +286,28 @@ def apex_look(ws, admin: Dict, office: C.Office, week_start) -> str:
         S.update_request(ws, row, Status=C.AT_OFFICE, Job_ID=jid,
                          Result="Reading your office's calendar.")
     return jid
+
+
+def _office_answers(office_key: str) -> Dict[str, str]:
+    """This office's enrolment answers for Apex, read HERE and sent with the job.
+
+    THE OFFICE'S OWN COMPUTER CANNOT READ THEM. `office_steps` reads the
+    Office Settings tab with gspread; an ECO box has no Google access at all,
+    so that read raised there and the `except` was taken for "nobody
+    answered" -- which held every person of every office back for a State
+    Working In their office had filled in. Raf's 12/12 send: 26 counted, 0
+    ready, 26 held, with Texas sitting in both cells since 11/24.
+    """
+    out: Dict[str, str] = {}
+    try:
+        from automations.icd_onboarding import office_steps as OS
+        out.update(OS.apex_settings(office_key) or {})
+        rate = OS.rate_of_pay(office_key)
+        if rate:
+            out["rate"] = str(rate)
+    except Exception:          # noqa: BLE001 -- send what we have; a missing
+        pass                   # answer still holds the person back and says so
+    return out
 
 
 def apex_send(ws, admin: Dict, office: C.Office, week_start,
@@ -313,7 +337,9 @@ def apex_send(ws, admin: Dict, office: C.Office, week_start,
     try:
         jid = relay_client.request_job(office.key, "apex_week",
                                        {"week_start": week, "genders": said,
-                                        "request_id": rid},
+                                        "request_id": rid,
+                                        "office_settings":
+                                            _office_answers(office.key)},
                                        mode=office.apex_mode)
     except Exception as e:
         if row:

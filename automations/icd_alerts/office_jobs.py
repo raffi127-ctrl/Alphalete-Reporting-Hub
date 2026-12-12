@@ -910,6 +910,16 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             args = ["--office", str(_appstream_id(office_key)),
                     "--office-key", office_key, "--week", week_start,
                     "--genders", json.dumps(dict(payload.get("genders") or {})),
+                    # THIS OFFICE'S OWN ENROLMENT ANSWERS, which this machine
+                    # cannot read: `office_steps` reads that tab with gspread
+                    # and an office box has no Google access, so the read
+                    # raised and every person was held back for a State
+                    # Working In their office HAD answered. Carried with the
+                    # job by whoever asked for it (the Hub can read the tab),
+                    # the same way `genders` is -- and like a gender, none of
+                    # these can add or remove a person from the week.
+                    "--office-settings",
+                    json.dumps(dict(payload.get("office_settings") or {})),
                     "--answer-job", jid]
             if live:
                 args.append("--live")   # eco_run asks apex_mode again itself

@@ -20,7 +20,7 @@ if TYPE_CHECKING:          # annotations only -- never imported at run time, so
 
 
 def apex_values(c: BRD.Candidate, hire: BID.NewHire,
-                office_key: str = "") -> dict:
+                office_key: str = "", settings: dict = None) -> dict:
     """Everything that goes into Apex for one person, from three sources.
 
       the I-9        who they are   -- name, address, DOB, email, phone
@@ -52,12 +52,36 @@ def apex_values(c: BRD.Candidate, hire: BID.NewHire,
     # a missing one has to hold the person back and say so -- typing somebody
     # else's number onto a payroll record is the one outcome nobody would see
     # was wrong.
+    # HANDED IN, OR READ HERE. `office_steps` answers both of these off the
+    # relay workbook with gspread, and AN OFFICE'S OWN COMPUTER HAS NO GOOGLE
+    # ACCESS AT ALL -- so on the machine this whole path exists to run on, the
+    # read always raised, the `except` below read that as "nobody answered",
+    # and the two state fields were dropped for every person of every office,
+    # every week. Raf's 12/12 send: 26 counted, 0 ready, all 26 held with
+    # "this office's enrolment has no State Working In, State to be taxed in"
+    # -- while that office's row has said Texas for both since 11/24.
+    #
+    # So the caller may hand the answers in: the job is asked for by the Hub,
+    # which CAN read that tab, and it travels with the job the way `genders`
+    # already does. Same reasoning as the gender: these are facts about the
+    # office, and none of them can add or remove a person from the week.
+    # Absent from what was handed in still means nobody answered, so a person
+    # is still held back and named -- this opens no door to a blank state.
     if office_key:
+        # OUTSIDE THE TRY. Everything below names `OS`, and it used to be
+        # imported inside the try that reads the rate -- so an import that
+        # failed left a NameError waiting a few lines down instead of the
+        # "nobody answered" the except was written for. This module ships to
+        # office machines, so the import itself is not the fragile part; the
+        # reads are.
+        from automations.icd_onboarding import office_steps as OS
+        said = None
+        if settings:
+            said = str(settings.get("rate") or "").strip() or None
         try:
-            from automations.icd_onboarding import office_steps as OS
-            said = OS.rate_of_pay(office_key)
+            said = said or OS.rate_of_pay(office_key)
         except Exception:      # noqa: BLE001 -- unreadable is not "use ours"
-            said = None
+            pass
         if said:
             v["rate"] = said
         elif str(office_key).strip().lower() != "raf":
@@ -76,11 +100,16 @@ def apex_values(c: BRD.Candidate, hire: BID.NewHire,
         # record where "Texas" on a Florida office is wrong and invisible.
         # Those are dropped instead, exactly like the rate, so the person is
         # held back and named rather than filed under another company's state.
-        try:
-            mine = OS.apex_settings(office_key)
-            unanswered = OS.apex_unanswered(office_key)
-        except Exception:      # noqa: BLE001 -- unreadable is not "use ours"
-            mine, unanswered = {}, list(OS.APEX_MUST_ASK)
+        if settings:
+            mine = {k: str(v).strip() for k, v in settings.items()
+                    if k != "rate" and str(v or "").strip()}
+            unanswered = [f for f in OS.APEX_MUST_ASK if not mine.get(f)]
+        else:
+            try:
+                mine = OS.apex_settings(office_key)
+                unanswered = OS.apex_unanswered(office_key)
+            except Exception:  # noqa: BLE001 -- unreadable is not "use ours"
+                mine, unanswered = {}, list(OS.APEX_MUST_ASK)
         v.update(mine)
         for field in unanswered:
             v.pop(field, None)

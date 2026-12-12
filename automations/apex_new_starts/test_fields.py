@@ -755,3 +755,48 @@ def test_the_filing_statuses_are_apex_s_own_words():
     # what to send, because it matches a row exactly rather than by prefix.
     assert _n(AX.MARITAL_BY_FLAG["filing_mfj"]) in [_n(r) for r in APEX_ROWS], \
         "an exact row, not a prefix of one"
+
+
+def test_an_office_box_that_cannot_read_the_tab_is_handed_its_answers():
+    """Handed-in settings answer the two must-ask state fields.
+
+    THE WHOLE ECO PATH TURNED ON THIS. `office_steps.apex_settings` reads the
+    Office Settings tab with gspread, and an office's own computer has no
+    Google access -- so the read raised there, the except read that as
+    "nobody answered", and pay_state/tax_state were dropped for every person
+    of every office, every week. The first real week off an office box came
+    back 26 counted, 0 ready, 26 held with "this office's enrolment has no
+    State Working In, State to be taxed in" -- while that office's row had
+    said Texas for both for three weeks.
+
+    The reads are made to raise here, which is what they do on that box.
+    """
+    from automations.apex_new_starts import values as V
+    from automations.icd_onboarding import office_steps as OS
+
+    def no_google(*a, **k):
+        raise RuntimeError("no Google access on this machine")
+
+    hire = BID.NewHire(name="Ann Lee",
+                       values={"first": "Ann", "last": "Lee"})
+    real_s, real_r = OS.apex_settings, OS.rate_of_pay
+    OS.apex_settings, OS.rate_of_pay = no_google, no_google
+    try:
+        without = V.apex_values(_cand(), hire, "someoffice")
+        assert not without.get("pay_state"), without.get("pay_state")
+        assert not without.get("tax_state"), without.get("tax_state")
+
+        with_them = V.apex_values(_cand(), hire, "someoffice", settings={
+            "pay_state": "Texas", "tax_state": "Texas", "rate": "10.00"})
+        assert with_them["pay_state"] == "Texas"
+        assert with_them["tax_state"] == "Texas"
+        assert with_them["rate"] == "10.00"
+
+        # A FIELD NOBODY ANSWERED STILL HOLDS. Handing in a half-answer must
+        # not let a blank state onto a tax record.
+        half = V.apex_values(_cand(), hire, "someoffice",
+                             settings={"pay_state": "Texas"})
+        assert half.get("pay_state") == "Texas"
+        assert not half.get("tax_state"), half.get("tax_state")
+    finally:
+        OS.apex_settings, OS.rate_of_pay = real_s, real_r

@@ -1660,3 +1660,27 @@ def test_the_roster_is_reached_before_the_engine_is_loaded():
     # And a roster it cannot reach stops the run rather than loading anyway.
     assert "raise" in "\n".join(code[roster:load]), \
         "an unreachable roster must stop the run, not fall through to load"
+
+
+def test_an_empty_week_opens_nothing_and_blames_nobody():
+    """Handed no people, fill_week opens no browser and reports no fault.
+
+    THE ENGINE'S OWN EMPTY-LIST BEHAVIOUR is what made this worth pinning:
+    given `D=[]` it draws a "No list loaded" panel and defines none of its
+    entry points, so the run used to come back as "the Apex engine did not
+    load" -- pointing at the browser when the real answer was that everybody
+    had been held back for a gap. A fake page that raises on any use proves
+    nothing was touched.
+    """
+    from automations.apex_new_starts import eco_run as E
+
+    class Boom:
+        def __getattr__(self, name):
+            raise AssertionError("the browser was used on an empty week (%s)"
+                                 % name)
+
+    told = []
+    out = E.fill_week(Boom(), [], {}, dt.date(2026, 12, 7),
+                      genders={}, log=told.append)
+    assert out == {"added": [], "blocked": []}
+    assert any("nobody is ready" in t for t in told), told
