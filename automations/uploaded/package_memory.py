@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Dict, Optional
@@ -235,14 +236,146 @@ def learn_from_raf_saraplus(days: int = 45) -> int:
     return n
 
 
+def _from_display(v) -> str:
+    """'NEW INT 1 GIG' / 'UPG INT - Internet 100' -> the bare package, so
+    order_log._display_package can dress it again. '' for nan / no package."""
+    s = _clean(v)
+    for lead in ("NEW INT", "UPG INT"):
+        if s.upper().startswith(lead):
+            s = s[len(lead):].strip()
+            if s.startswith("- "):
+                s = s[2:].strip()
+            break
+    if "no package in" in s.lower():
+        return ""
+    return _clean(s)
+
+
+def read_old_log(xlsx: Path) -> list:
+    """(spm, product, package or '', order date) for every internet line of an
+    Order Log .xlsx this machine already built. The header repeats inside each
+    rep tab, so it is looked up by label every time."""
+    import openpyxl
+    out, seen = [], set()
+    wb = openpyxl.load_workbook(str(xlsx), read_only=True, data_only=True)
+    try:
+        for ws in wb.worksheets:
+            at = None
+            for row in ws.iter_rows(values_only=True):
+                vals = [_clean(v) for v in row]
+                if "SPM Number" in vals:
+                    at = ({h: i for i, h in enumerate(vals) if h}
+                          if "Package" in vals and "Product Type" in vals
+                          else None)
+                    continue
+                if at is None:
+                    continue
+
+                def cell(name):
+                    i = at.get(name)
+                    return row[i] if i is not None and i < len(row) else None
+                spm, pt = _clean(cell("SPM Number")), _clean(cell("Product Type"))
+                if "INTERNET" not in pt.upper() or not _digits(spm):
+                    continue
+                pk = _from_display(cell("Package"))
+                if (spm, pt, pk) in seen:
+                    continue
+                seen.add((spm, pt, pk))
+                od = cell("Order Date")
+                out.append((spm, pt, pk, od.date() if hasattr(od, "date")
+                            else None))
+    finally:
+        wb.close()
+    return out
+
+
+_OLD_LOG_NAME = re.compile(
+    r"^Order Log (\d\d)-(\d\d)-(\d{4})(?: \((.+?)\))?(?: \d{6})?\.xlsx$")
+
+
+def learn_from_old_logs(folder: Optional[Path] = None, days: int = 60,
+                        path: Optional[Path] = None) -> dict:
+    """Give already-Active lines their package back from the Order Logs this
+    machine built while those lines were still pending (Eve, 2026-12-12: Kash's
+    log had 382 of 606 internets with no package; the SaraPlus backfill is
+    Raf's office only). No login, no Tableau, no Sheet, no Slack.
+
+    For each office: read its newest log, list the lines with no package, then
+    walk its older logs newest first until every one is found, the logs run
+    out, or they predate the oldest missing order. Never overwrites a package
+    already remembered. Returns {office: (internets, missing, recovered)}."""
+    import datetime as dt
+    folder = folder or Path.home() / "Downloads"
+    logs: Dict[str, list] = {}
+    for f in folder.iterdir():
+        m = _OLD_LOG_NAME.match(f.name)
+        if m:
+            day = dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2)))
+            logs.setdefault(m.group(4) or "(no name = Raf)", []).append((day, f))
+    if not logs:
+        print(f"no Order Log .xlsx in {folder}")
+        return {}
+    newest = max(d for fs in logs.values() for d, _ in fs)
+    result = {}
+    for office in sorted(logs):
+        files = sorted(logs[office], key=lambda t: (t[0], t[1].name),
+                       reverse=True)
+        if (newest - files[0][0]).days > 3:
+            continue                      # office no longer runs here
+        try:
+            rows = read_old_log(files[0][1])
+        except Exception as e:
+            print(f"  {office}: could not read {files[0][1].name} — {e}")
+            continue
+        lines = {(s, p) for s, p, _, _ in rows}
+        mem = load(path)
+        gaps = {}
+        for s, p, pk, od in rows:
+            if not pk and not any(k in mem for k in _keys(None, s, p)):
+                gaps[(s, p)] = od
+        missing, found, read = len(gaps), {}, 0
+        for day, f in files[1:]:
+            if not gaps or (newest - day).days > days:
+                break
+            known = [d for d in gaps.values() if d]
+            if len(known) == len(gaps) and day < min(known):
+                break
+            try:
+                old = read_old_log(f)
+            except Exception as e:
+                print(f"  {office}: skipped {f.name} — {e}")
+                continue
+            read += 1
+            for s, p, pk, _ in old:
+                if pk and (s, p) in gaps:
+                    for k in _keys(None, s, p):
+                        found.setdefault(k, pk)
+                    del gaps[(s, p)]
+        if found:
+            _save(found, path)
+        result[office] = (len(lines), missing, missing - len(gaps))
+        print(f"  {office}: {len(lines)} internets, {missing} with no package, "
+              f"{missing - len(gaps)} recovered, {len(gaps)} left "
+              f"({read} old logs read)")
+    print("TOTAL: {} office(s), {} with no package, {} recovered".format(
+        len(result), sum(r[1] for r in result.values()),
+        sum(r[2] for r in result.values())))
+    return result
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--show", help="line id (SPE-…) or SPM number to look up")
     ap.add_argument("--learn", help="a Tableau order-log crosstab .csv to learn from")
     ap.add_argument("--from-raf-saraplus", action="store_true",
                     help="Lucy 1: seed from Raf's SaraPlus Sales Order History")
+    ap.add_argument("--from-old-logs", action="store_true",
+                    help="seed from the Order Log .xlsx files this machine "
+                         "already built (every office that runs here)")
     ap.add_argument("--days", type=int, default=45)
     a = ap.parse_args()
+    if a.from_old_logs:
+        learn_from_old_logs(days=a.days)
     if a.from_raf_saraplus:
         learn_from_raf_saraplus(a.days)
     if a.learn:

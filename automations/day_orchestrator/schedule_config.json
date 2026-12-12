@@ -7087,6 +7087,30 @@
    "timeout_minutes": 15,
    "machine": "Lucy 1"
   },
+  "order_log_package_from_old_logs": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "One-off backfill (Eve 2026-12-12, Kash's Order Log had 382 of 606 internets with no package). Same hole order_log_package_backfill closes for Raf through SaraPlus, but for EVERY office that runs on this Lucy and with no login: reads the Order Log .xlsx files already in ~/Downloads, built while those lines were still pending. Prints one line per office (missing / recovered / left). Writes only output/order_log_package_memory.json; no Sheet, no Slack. Lucy 4 because that is where the office metrics run and the memory is per machine.",
+   "display_name": "Order Log package backfill from old logs",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.uploaded.package_memory"
+   ],
+   "base_args": [
+    "--from-old-logs",
+    "--days",
+    "60"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 60,
+   "machine": "Lucy 4"
+  },
   "rc_contact_sync_raf_pull": {
    "on_scheduler": false,
    "_off_scheduler_note": "Raf's FULL Sales Order History (ALL reps) for the Raf wrap-up check (automations/rc_contact_sync_raf) -- the twin of rc_contact_sync, run against DYLAN's RingCentral line instead of Taylor's. Same login machinery as raf_guest_orders (Raf's saraplus-creds.json + the verified .saraplus_profile on LUCY 1, login_healing, NO emailed-passcode step -- which is why it runs on Lucy 1), but it uploads the RAW, UNFILTERED export (raf_guest.pull before filter_csv) to the control sheet's 'Raf All Orders' tab, because this report wants every rep under Raf's code, not just Carlos's guest roster. on_scheduler:false = NOT in the 4am batch; trigger with `lucy rerun rc_contact_sync_raf_pull --machine \"Lucy 1\"` (base_args carry --pull). ARMING (after Dylan approves the first test post): add a standalone LaunchAgent on Lucy 1 like com.alphalete.raf-guest-orders, then wire the run (automations.rc_contact_sync_raf.run --live) on-scheduler after this lands.",

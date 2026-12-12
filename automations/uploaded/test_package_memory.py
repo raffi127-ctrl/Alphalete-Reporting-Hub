@@ -89,5 +89,48 @@ class PackageMemoryTest(unittest.TestCase):
             [{"Order ID": "1", "Phone": "4096737821", "Internet Package": ""}]), 0)
 
 
+def _old_log(folder, name, rows):
+    import datetime as dt
+    from openpyxl import Workbook
+    wb = Workbook()
+    wb.active.title = "Pay Period"
+    ws = wb.create_sheet("Some Rep")
+    ws.append(["SOME REP"])
+    ws.append(["Rep", "Order Date", "SPM Number", "Product Type", "Package"])
+    for spm, pt, pk in rows:
+        ws.append(["r", dt.datetime(2026, 11, 20), spm, pt, pk])
+    wb.save(Path(folder) / name)
+
+
+class OldLogsTest(unittest.TestCase):
+    def test_missing_lines_come_back_from_older_logs(self):
+        with tempfile.TemporaryDirectory() as d:
+            mem = Path(d) / "mem.json"
+            hole = "NEW INT (no package in Tableau)"
+            _old_log(d, "Order Log 12-12-2026 (Some Owner).xlsx", [
+                ["SPM1", "NEW INTERNET", hole],
+                ["SPM2", "UPGRADE INTERNET", "UPG INT (no package in Tableau)"],
+                ["SPM3", "NEW INTERNET", hole],
+                ["SPM4", "NEW INTERNET", "NEW INT 300"]])
+            _old_log(d, "Order Log 12-10-2026 (Some Owner).xlsx", [
+                ["SPM1", "NEW INTERNET", "NEW INT - nan"]])
+            _old_log(d, "Order Log 12-01-2026 (Some Owner) 101500.xlsx", [
+                ["SPM1", "NEW INTERNET", "NEW INT 1 GIG"],
+                ["SPM2", "UPGRADE INTERNET", "UPG INT - Internet 100"]])
+            # another office's log never answers for this one
+            _old_log(d, "Order Log 12-11-2026 (Other Owner).xlsx", [
+                ["SPM3", "NEW INTERNET", "NEW INT 500"]])
+            got = pm.learn_from_old_logs(Path(d), path=mem)
+            self.assertEqual(got["Some Owner"], (4, 3, 2))
+            later = _frame([[None, "SPM1", "NEW INTERNET", np.nan, "Active"],
+                            [None, "SPM2", "UPGRADE INTERNET", np.nan, "Active"],
+                            [None, "SPM3", "NEW INTERNET", np.nan, "Active"]])
+            self.assertEqual(pm.fill_blanks(later, mem), 2)
+            self.assertEqual([_display_package(p, k) for p, k in zip(
+                later["Product Type (Broken Out)"], later["Package"])],
+                ["NEW INT 1 GIG", "UPG INT - Internet 100",
+                 "NEW INT (no package in Tableau)"])
+
+
 if __name__ == "__main__":
     unittest.main()
