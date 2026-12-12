@@ -119,7 +119,7 @@ class FetchAll(unittest.TestCase):
         class Picky(FakePage):
             def evaluate(self, js, arg=None):
                 q = dict(parse_qsl(arg[1]))
-                if int(q["length"]) > 500:
+                if int(q["length"]) > 100:
                     return {"status": 200, "text":
                             "<div style='x'><b>Error Executing Database "
                             "Query.</b></div>"}

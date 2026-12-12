@@ -26,7 +26,7 @@ HOW IT READS (2026-12-12). The hub fills its grid from one POST,
 JSON with `recordsTotal` and the rows. This pull lets the page make that
 call, copies the page's own request (so the account, user and office ids
 are the page's, never ours), and asks again for EVERY row. 11280's 1,771
-came back in one request in under 2 seconds.
+came back in under 2 seconds.
 
 What it replaced, and why both were wrong:
   * Clicking "Export". It is a menu now (Copy / Excel / PDF / Print / CSV),
@@ -87,7 +87,10 @@ CELL_CAP = 45000
 
 DATA_PATH = "/callhub/data/applicants.cfc"
 LIST_METHOD = "getSimpleCallListNew"
-CHUNK = 2000            # rows per data call; 11280's 1,771 fit in one
+# Rows per data call. 2,000 answered ApplicantStream's "can not be processed"
+# page on 24065 and 11580 (12/12), and each of those also emails THEIR tech
+# support. 500 never did; 11280's 1,771 is four calls.
+CHUNK = 500
 MAX_CALLS = 50          # 100,000 rows — far past any office; stops a loop
 
 # The Call Hub export's own columns, in its order (the hand export Megan
@@ -302,7 +305,7 @@ def _total(j: dict) -> int:
 
 
 def fetch_all(page, body: str, *, chunk: int = CHUNK,
-              smaller: tuple = (500, 100)) -> tuple:
+              smaller: tuple = (100,)) -> tuple:
     """(rows, total, default_view_total) — every row on the list.
 
     Pages through `chunk` at a time until the server's own total is
