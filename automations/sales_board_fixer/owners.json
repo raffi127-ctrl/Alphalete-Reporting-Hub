@@ -21,7 +21,7 @@
   {"name": "Eveliz Wright (Miami B2B)", "sheet_id": "1KoKMoYy7oWWPHENFFvkT4qFg5z_m4m03nhvgvVTNKRY", "tabs": ["Sales Board Miami B2B", "Car Rides B2B"], "apply": true},
   {"name": "Valeria Tristan", "sheet_id": "1dmZgjafsVfhjbnRkal0VSV3ne0zGxBz-PifLWPFFS7g", "no_dates": true, "apply": true},
   {"name": "Omar Mohammad", "sheet_id": "18rMGg6ZbUC6Dh5-sn4jRWsclaGK1Oj5S8AIaftq16OQ", "roll_at": "00:00", "history": true, "week_end": true, "lanes_roll": true, "new_week_tab": true, "tz": "America/Detroit", "apply": true},
-  {"name": "Algemar Kennel", "sheet_id": "1poU_WLaGQi7gx6trw8aGyoqypekl0gE3wsRVYblGr50", "tz": "America/Chicago", "live_tab": "Sales Board", "tab_name": "Sales Board WE {m}.{d}", "new_week_tab": true, "apply": false},
-  {"name": "Vincent Dodson", "sheet_id": "1aZZqN4mcHN3rtTxE5mOQPS99t0X1gBkpGLw2nWP5-Ks", "tz": "America/Chicago", "tab_name": "Sales Board WE {m}.{d}", "repoint_tabs": ["Line Up ", "Exit Lanes"], "repoint_from": ["Sales Board WE 11.29"], "new_week_tab": true, "apply": false}
+  {"name": "Algemar Kennel", "sheet_id": "1poU_WLaGQi7gx6trw8aGyoqypekl0gE3wsRVYblGr50", "tz": "America/Chicago", "live_tab": "Sales Board", "tab_name": "Sales Board WE {m}.{d}", "new_week_tab": true, "apply": true},
+  {"name": "Vincent Dodson", "sheet_id": "1aZZqN4mcHN3rtTxE5mOQPS99t0X1gBkpGLw2nWP5-Ks", "tz": "America/Chicago", "tab_name": "Sales Board WE {m}.{d}", "repoint_tabs": ["Line Up ", "Exit Lanes"], "repoint_from": ["Sales Board WE 11.29"], "new_week_tab": true, "apply": true}
  ]
 }
