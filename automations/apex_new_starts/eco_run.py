@@ -514,17 +514,35 @@ def _genders_for(people, log=print) -> Dict:
         name = ("%s %s" % (first, last)).strip() or whole
         if not name:
             continue
-        said = GS.suggest(first) if first else ""
-        if said:
-            out[name] = said
-        else:
+        # EVERY NAME GETS AN ANSWER. Megan, 2026-12-11: "lucy is supposed to
+        # pick a gender based on name and then before sending the command to
+        # run the admin can change any that need changed."
+        #
+        # `suggest` was the wrong half to call here. It refuses a name it is
+        # not certain of, which on this path means a blank, and a blank HOLDS
+        # that person's fill -- so the first real week came back with 17 of 36
+        # held and nothing on screen to act on. `best_guess` always answers
+        # and says how sure it is, which is what the review before Send is
+        # for: the admin reads the list, changes what is wrong, and those
+        # answers win over every guess made here.
+        #
+        # The confidence is the point, not a detail. 'clear' is the curated
+        # list; 'leaning' is an ending that carries real signal in US names;
+        # 'arbitrary' is no signal at all, and those are the ones a person
+        # should look at first.
+        value, how = GS.best_guess(first) if first else ("", GS.ARBITRARY)
+        if not value:
             unsure.append(name)
+            continue
+        out[name] = value
+        if how != GS.CLEAR:
+            unsure.append("%s (%s, %s)" % (name, value, how))
     log("  %d gender(s) from the first name" % len(out))
     if unsure:
-        # THE UNSURE LIST IS THE LOAD-BEARING HALF, same as it was on the
-        # board: a guess here lands on a payroll record, so "no idea" has to
-        # look different from an answer.
-        log("  %d name(s) it would not call: %s"
+        # STILL THE LOAD-BEARING HALF, but it now means "look at this one"
+        # rather than "nobody said". A guess lands on a payroll record, so a
+        # weak answer has to look different from a confident one.
+        log("  %d worth a second look: %s"
             % (len(unsure), ", ".join(sorted(unsure))))
     return out
 

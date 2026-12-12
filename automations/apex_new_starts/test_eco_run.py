@@ -1257,18 +1257,24 @@ def test_a_run_with_no_office_key_stops_rather_than_saying_nobody():
     assert res["status"] == "error" and "no office key" in res["error"]
 
 
-def test_a_name_it_will_not_call_is_left_out_and_said_out_loud():
-    """Gender is guessed from the first name at the moment Apex is typed
-    (Megan, 2026-11-24). A name the guesser will not call is LEFT OUT, exactly
-    as a blank column was -- the engine then leaves that box alone and says it
-    missed it, rather than picking one. The unsure list is the load-bearing
-    half: a guess here lands on a payroll record, so "no idea" has to look
-    different from an answer.
+def test_every_name_gets_a_gender_and_the_weak_ones_are_named():
+    """Lucy picks for EVERYBODY; the admin corrects before the send.
 
-    ON THE REAL OBJECT. This used to build its own person with .first_name
-    and .last_name -- attributes a Starter does not have -- so it passed
-    while the live guesser skipped every single person and said nothing.
-    Use `Starter`, which is what `starters()` actually produces.
+    Megan, 2026-12-11: "lucy is supposed to pick a gender based on name and
+    then before sending the command to run the admin can change any that need
+    changed." That replaces the older rule this test used to pin, where a name
+    the guesser would not call was left out.
+
+    WHY LEAVING IT OUT WAS WORSE. A blank gender HOLDS that person's fill, so
+    "no idea" did not mean "ask somebody" -- it meant that person silently did
+    not go in. On the first real week it was 17 of 36. Now every name has an
+    answer and the ones with no real signal behind them are named, which is
+    what the review before Send is for.
+
+    ON THE REAL OBJECT. This used to build its own person with .first_name and
+    .last_name -- attributes a Starter does not have -- so it passed while the
+    live guesser skipped every single person and said nothing. Use `Starter`,
+    which is what `starters()` actually produces.
     """
     said = []
     got = eco_run._genders_for(
@@ -1276,8 +1282,10 @@ def test_a_name_it_will_not_call_is_left_out_and_said_out_loud():
          eco_run.Starter(name="Xyzzy Quine")], log=said.append)
     told = " ".join(said)
     assert got.get("Jessica Hale"), got
-    assert "Xyzzy Quine" not in got
-    assert "would not call" in told and "Xyzzy Quine" in told, told
+    # NOBODY IS LEFT OUT ANY MORE -- that is the whole change.
+    assert got.get("Xyzzy Quine"), got
+    # ...but a name with no signal behind it is still pointed at.
+    assert "second look" in told and "Xyzzy Quine" in told, told
 
 
 def test_the_guesser_reads_the_name_a_starter_actually_carries():
