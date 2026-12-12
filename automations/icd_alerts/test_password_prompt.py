@@ -14,7 +14,29 @@ class PasswordPromptTest(unittest.TestCase):
 
     def test_a_refused_password_picks_the_box(self):
         src = inspect.getsource(R.cmd_once)
-        self.assertIn('"saraplus_password" if "did not accept" in str(e) else "saraplus"', src)
+        self.assertIn('"did not accept" in str(e)', src)
+        self.assertIn('else "saraplus")', src)
+
+    def test_a_forced_new_password_picks_the_box_too(self):
+        """Raf 2026-12-12: SaraPlus forced a new password and the browser
+        window opened twice instead of the box that takes it."""
+        from automations.icd_alerts import sara_read
+        from automations.shared import saraplus as S
+        msg = str(sara_read._as_owner_problem(S.SaraPasswordChangeRequired("x")))
+        src = inspect.getsource(R.cmd_once)
+        self.assertIn('"NEW password" in str(e)', src)
+        self.assertIn("NEW password", msg)
+        self.assertNotIn("did not accept", msg)
+        self.assertNotIn("alerts app", msg,
+                         "there is no alerts app an owner can open")
+        self.assertIn("password box", msg)
+
+    def test_the_code_wall_never_picks_the_password_box(self):
+        from automations.icd_alerts import sara_read
+        from automations.shared import saraplus as S
+        msg = str(sara_read._as_owner_problem(S.SaraPasscodeWall("x")))
+        self.assertNotIn("NEW password", msg)
+        self.assertNotIn("did not accept", msg)
 
     def test_a_good_new_password_clears_the_hold(self):
         src = inspect.getsource(R.cmd_set_login)

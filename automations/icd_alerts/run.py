@@ -486,7 +486,12 @@ def cmd_once(headless: bool, dry_run: bool, day: dt.date,
             # gets the sign-in window. Offering the window for a wrong saved
             # password had Francia sign in twice while the sweep stayed
             # refused (Khalil, 2026-09-22/23).
-            which = "saraplus_password" if "did not accept" in str(e) else "saraplus"
+            # A FORCED NEW PASSWORD IS THE SAME BOX (Megan 2026-12-12, Raf:
+            # the browser window opened twice at 10:12 and 10:44 and could
+            # not take the new password; the saved copy stayed the old one).
+            which = ("saraplus_password"
+                     if ("did not accept" in str(e) or "NEW password" in str(e))
+                     else "saraplus")
             autoprompt.offer(which, log=_log)
         except Exception:  # noqa: BLE001 — never cost the fault report
             pass

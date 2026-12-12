@@ -37,7 +37,8 @@ class OwnerFacingMessages(unittest.TestCase):
         msg = str(sara_read._as_owner_problem(
             S.SaraPasswordChangeRequired("whatever we say internally")))
         self.assertIn("NEW password", msg)
-        self.assertIn("password step", msg)
+        self.assertIn("password box", msg)
+        self.assertNotIn("alerts app", msg)
 
     def test_bad_password_is_not_confused_with_the_wall(self):
         msg = str(sara_read._as_owner_problem(

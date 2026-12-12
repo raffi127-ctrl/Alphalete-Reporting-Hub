@@ -727,6 +727,13 @@ class FaultReporting(unittest.TestCase):
                 ("sweep", "AccountProblem: SaraPlus did not accept that email "
                           "and password. If you recently changed it...",
                  "saraplus_password"),
+                # Raf 2026-12-12: cut short by the relay, exactly as it arrived.
+                ("sweep", "AccountProblem: SaraPlus is asking for a NEW "
+                          "password on this account — it does that every few "
+                          "weeks, and it is not a fault.  Sign in to SaraPlus "
+                          "in your normal browser, set a new password, then "
+                          "open the alerts app a",
+                 "saraplus_new_password"),
                 ("knocks", "KnocksProblem: OwnerVille showed Lucy's sign-in "
                            "window a LOCKED page (too many failed sign-ins)",
                  "ownerville_locked")):

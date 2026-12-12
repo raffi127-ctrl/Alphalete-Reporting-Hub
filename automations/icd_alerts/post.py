@@ -2702,6 +2702,19 @@ SYSTEMS = {
         "how": "On that computer, open this and follow the steps on the "
                "page; it asks for the new password:\n" + FINISH_SETUP_PAGE,
     },
+    # SARAPLUS FORCES A NEW PASSWORD EVERY FEW WEEKS. Until 2026-12-12 this
+    # went out as the laptop's own fault text, which the relay cuts short
+    # ("...then open the alerts app a") and which names an app nobody can
+    # open (Megan, Raf's alert). Two steps and the one link, like the rest.
+    "saraplus_new_password": {
+        "name": "SaraPlus",
+        "what": "Credit checks and sales",
+        "why": " SaraPlus is asking this account to set a NEW password — it "
+               "does that every few weeks.",
+        "how": "1. Set the new password in SaraPlus, in your normal browser.\n"
+               "2. On that computer, open this and type the new password in "
+               "the box that pops up:\n" + FINISH_SETUP_PAGE,
+    },
     # RESUME PUSHING FROM THE OFFICE'S OWN COMPUTER (Megan 2026-10-21: "set up
     # a DM to the owner/Eve/myself ... when the human check needs to be
     # done"). Filed as signin-indeed by icd_alerts/resume_push.py only after
@@ -2781,6 +2794,8 @@ def _signin_system(fault: Dict) -> Optional[str]:
                     for k in ("summary", "detail")).lower()
     if stage == "sweep" and "did not accept that email and password" in text:
         return "saraplus_password"
+    if stage == "sweep" and "asking for a new password" in text:
+        return "saraplus_new_password"
     if stage == "knocks" and "locked page" in text:
         return "ownerville_locked"
     # AFTER the lock: the locked message says "stopped trying" too. The
@@ -3781,6 +3796,7 @@ SIGNIN_FIXED_PATH = (Path.home() / ".config" / "recruiting-report"
 
 # Which relay proves each sign-in is working again (see _RECOVERY_PROOF).
 _SIGNIN_PROOF = {"saraplus": "relay", "saraplus_password": "relay",
+                 "saraplus_new_password": "relay",
                  "servicecloud": "relay", "ownerville": "knocks",
                  "ownerville_locked": "knocks", "optix": "knocks",
                  "ownerville_stopped": "knocks",

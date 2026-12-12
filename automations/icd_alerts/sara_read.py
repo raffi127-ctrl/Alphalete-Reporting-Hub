@@ -328,9 +328,9 @@ def _as_owner_problem(e: Exception) -> "AccountProblem":
         return AccountProblem(
             "SaraPlus is asking for a NEW password on this account — it does "
             "that every few weeks, and it is not a fault.\n\n"
-            "Sign in to SaraPlus in your normal browser, set a new password, "
-            "then open the alerts app and run the password step so this "
-            "computer knows it too.")
+            "Sign in to SaraPlus in your normal browser and set a new "
+            "password. Then type the new one into the password box that "
+            "opens on this computer, so Lucy knows it too.")
     if wall is not None and isinstance(e, wall):
         # Should not escape _heal_and_login, which rotates the profile and
         # retries. If it does, say the true thing rather than blaming the
