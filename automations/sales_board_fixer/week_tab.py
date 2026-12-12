@@ -46,6 +46,17 @@ LAST <- RUNNING and PRIOR <- LAST, column by column under the same sub-header
 (Atef) only gets LAST.
 Every typed day number under MON..SUN moves (Atef types all seven).
 
+  * "live_tab" (Cody, Algemar; Eve 2026-12-11): the office works on one and
+    the same tab all year and the week that closed is kept as a copy next to
+    it. Every tab carries its week, the one in use too (Eve: no bare 'Sales
+    Board', no 'Copy of'). Monday, "tab_name" '{m}/{d} SB' ({m1}/{d1} = the
+    week's Monday): '12/13 SB' is renamed '12/20 SB', a copy of it takes
+    '12/13 SB', and only when the copy holds the same numbers does '12/20 SB'
+    go blank. Renaming keeps the Line Up / Lanes formulas and the office's
+    links on it. "live_tab" = its name when it has no week yet.
+  * "repoint_from": other tab names those formulas may still read (Vincent's
+    Line Up and Exit Lanes were left on 'Sales Board', the week of 11/23).
+
 WHEN (Eve 2026-12-10): NOT before Sunday's sales are in. Owners' people type
 Sunday on Monday morning; with the new tab already leftmost at 1am they type it
 into the NEW week, and LAST WEEK'S TOTALS are copied without Sunday. So each
@@ -85,6 +96,7 @@ DAY_ABBR = {"MON": 0, "TUE": 1, "WED": 2, "THU": 3, "FRI": 4, "SAT": 5, "SUN": 6
 # the day number sits under 'MON' (Omar, Rashad) or under 'Monday' (Atef)
 DAY_ABBR.update({w: i for i, w in enumerate(
     ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"))})
+DAY_LONG = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 DEFAULT_NAME = "{mm}/{dd}"          # Omar's '11/01'
 RUNNING, LAST, PRIOR = "RUNNING WEEK TOTALS", "LAST WEEK'S TOTALS", "PRIOR WEEK'S TOTALS"
 # the banners each board puts over its three totals blocks (Eve 2026-12-10:
@@ -228,12 +240,79 @@ def _typed(formulas, r: int, c: int) -> bool:
     return not str(_cell(formulas, r, c)).startswith("=")
 
 
+def _write(ws, cells: Dict[str, object]) -> None:
+    """Numbers and text as they are; a formula has to go in as typed."""
+    for option, part in (("RAW", {k: v for k, v in cells.items() if not str(v).startswith("=")}),
+                         ("USER_ENTERED", {k: v for k, v in cells.items() if str(v).startswith("=")})):
+        if part:
+            ws.batch_update([{"range": a1, "values": [[v]]} for a1, v in part.items()],
+                            value_input_option=option)
+
+
+def lost_headers(values) -> Dict[Tuple[int, int], str]:
+    """{(row, col): text} for day headers someone wiped or mistyped, read off
+    Monday's block (Vincent's 12-7 tab, 2026-12-11: no 'Int'..'Roll Call' over
+    Saturday and Sunday, and Saturday's banner says 'SAT' 'SUN')."""
+    lay = K.layout(values)
+    width = len(values[lay.day_row - 1])
+    out: Dict[Tuple[int, int], str] = {}
+    starts = {}
+    for c in range(1, width + 1):
+        off = DAY_ABBR.get(str(_cell(values, lay.day_row, c)).strip().upper())
+        if off is not None and str(_cell(values, lay.day_row + 1, c)).strip():
+            starts.setdefault(off, c)
+            short = str(_cell(values, lay.day_row, c)).strip()
+            nxt = DAY_ABBR.get(str(_cell(values, lay.day_row, c + 1)).strip().upper())
+            if (len(short) == 3 and nxt not in (None, off)
+                    and not str(_cell(values, lay.day_row + 1, c + 1)).strip()):
+                out[(lay.day_row, c + 1)] = DAY_LONG[off]
+    if not (0 in starts and 1 in starts):
+        return out
+    n = starts[1] - starts[0]
+    heads = [str(_cell(values, lay.sub_row, starts[0] + k)).strip() for k in range(n)]
+    for off, c0 in starts.items():
+        blank = [k for k in range(n) if heads[k] and not str(_cell(values, lay.sub_row, c0 + k)).strip()]
+        if len(blank) * 2 > n:             # the header row is gone, not one odd blank
+            out.update({(lay.sub_row, c0 + k): heads[k] for k in blank})
+    return out
+
+
+def typed_over(values, formulas) -> Dict[str, str]:
+    """{A1: formula}: numbers typed over the Apps and RUNNING WEEK formulas of
+    the rep rows. On last week's tab they are only wrong; carried into a new
+    week they keep last week's sales on it (Vincent's, 2026-12-11)."""
+    first, last = K.block_rows(values)
+    cols = {c for b in K.day_blocks(values).values() for h, c in b.items() if h in ("apps", "units")}
+    cols |= set(totals_cols(values).get(RUNNING, {}).values())
+    out: Dict[str, str] = {}
+    for c in sorted(cols):
+        pats = [K.normalize(str(_cell(formulas, r, c)), r) for r in range(first, last + 1)
+                if str(_cell(formulas, r, c)).startswith("=")]
+        if not pats:
+            continue
+        top = max(set(pats), key=pats.count)
+        if pats.count(top) * 2 <= last - first + 1:      # not a formula column
+            continue
+        for r in range(first, last + 1):
+            if K._typed_number(_cell(formulas, r, c)):
+                out[K.col_letter(c) + str(r)] = K.denormalize(top, r)
+    return out
+
+
 def plan(values, formulas, raw, monday: dt.date, status_cap: int = 5) -> Dict[str, object]:
     """{A1: new value} for the copy of last week's tab. values/formulas/raw =
     the old tab (formatted / FORMULA / UNFORMATTED_VALUE)."""
+    out: Dict[str, object] = {}
+    heads = lost_headers(values)
+    if heads:
+        values = [list(r) for r in values]
+        for (r, c), text in heads.items():
+            values[r - 1] += [""] * (c - len(values[r - 1]))
+            values[r - 1][c - 1] = text
+            out[K.col_letter(c) + str(r)] = text
     lay = K.layout(values)
     first, last = K.block_rows(values)
-    out: Dict[str, object] = {}
+    out.update(typed_over(values, formulas))
 
     # the typed day cells start blank: the board's own Monday columns, minus
     # Apps (a formula that stays); columns past Sunday are not day cells
@@ -285,10 +364,13 @@ def plan(values, formulas, raw, monday: dt.date, status_cap: int = 5) -> Dict[st
     if WE_LABEL.match(label):
         sun = monday + dt.timedelta(days=6)
         new = "%d/%d-%d/%d" % (monday.month, monday.day, sun.month, sun.day)
-        # keep the board's own spacing ('WE 12/7-12/13' or 'WE9/7-9/13')
-        rng = re.compile(r"\d{1,2}/\d{1,2}\s*-\s*\d{1,2}/\d{1,2}")
+        # keep the board's own spacing and separator ('WE 12/7-12/13',
+        # 'WE9/7-9/13', 'WE 12/6 - 12/13', Vincent's 'WE 12-7 -12-13')
+        rng = re.compile(r"\d{1,2}([/-])\d{1,2}(\s*-\s*)\d{1,2}([/-])\d{1,2}")
         out[K.col_letter(lay.name_col) + str(lay.sub_row)] = (
-            rng.sub(new, label, count=1) if rng.search(label) else "WE%s" % new)
+            rng.sub(lambda m: "%d%s%d%s%d%s%d" % (monday.month, m.group(1), monday.day, m.group(2),
+                                                  sun.month, m.group(3), sun.day), label, count=1)
+            if rng.search(label) else "WE%s" % new)
     return out
 
 
@@ -496,6 +578,145 @@ def repoint(sh, meta, tabs, old: str, new: str, apply: bool) -> None:
         print("  repoint: %r now reads %r (%d formulas)" % (t, new, n))
 
 
+def stale_ref(formula: str, old: str, new: str, old_last: int, new_last: int) -> str:
+    """The formula reading `new` instead of `old`, its rep ranges ending on the
+    new tab's last rep row ('Sales Board'!B4:B138 -> '12-14 Sales Board'!B4:B131:
+    past it come TOTALS and the stats, which the lanes would list as reps)."""
+    rx = re.compile(r"'%s'!(\$?[A-Z]{1,3}\$?\d+)(?::(\$?[A-Z]{1,3}\$?)(\d+))?" % re.escape(old.replace("'", "''")))
+
+    def one(m):
+        end = ""
+        if m.group(2):
+            end = ":%s%d" % (m.group(2), new_last if int(m.group(3)) == old_last else int(m.group(3)))
+        return "'%s'!%s%s" % (new.replace("'", "''"), m.group(1), end)
+    return rx.sub(one, formula)
+
+
+def repoint_stale(sh, meta, o: dict, new: str, new_last: int, apply: bool) -> None:
+    """owners.json "repoint_from": tabs an earlier week that "repoint_tabs"
+    were left reading."""
+    titles = {s["properties"]["title"] for s in meta["sheets"]}
+    for old in o.get("repoint_from", []):
+        if old not in titles:
+            continue
+        old_last = K.block_rows(sh.worksheet(old).get_all_values())[1]
+        for t in o.get("repoint_tabs", []):
+            if t not in titles:
+                continue
+            side = sh.worksheet(t)
+            cells = {}
+            for r, row in enumerate(side.get_all_values(value_render_option="FORMULA"), 1):
+                for c, f in enumerate(row, 1):
+                    if str(f).startswith("="):
+                        g = stale_ref(f, old, new, old_last, new_last)
+                        if g != f:
+                            cells[K.col_letter(c) + str(r)] = g
+            if apply:
+                _write(side, cells)
+            print("  repoint: %r %s %r instead of the old %r (%d formulas)"
+                  % (t, "now reads" if apply else "would read", new, old, len(cells)))
+
+
+def live_monday(values, raw, today: dt.date) -> Optional[dt.date]:
+    """The Monday of the week on a live tab: the number under MON, against this
+    week's Monday and last week's. Anything else = None (not guessing). The
+    'WE ...' label is not read: Algemar's says 12/6 - 12/13 for 12/7-12/13."""
+    lay = K.layout(values)
+    banner = values[lay.day_row - 1]
+    c = next((c for c in range(1, len(banner) + 1)
+              if DAY_ABBR.get(str(_cell(values, lay.day_row, c)).strip().upper()) == 0
+              and str(_cell(raw, lay.day_row + 1, c)).strip()), 0)
+    try:
+        n = int(float(_cell(raw, lay.day_row + 1, c))) if c else 0
+    except (TypeError, ValueError):
+        return None
+    this = today - dt.timedelta(days=today.weekday())
+    return next((m for m in (this, this - dt.timedelta(days=7)) if m.day == n), None)
+
+
+def archive_name(fmt: str, monday: dt.date) -> str:
+    s = monday + dt.timedelta(days=6)
+    return fmt.format(m=s.month, d=s.day, mm="%02d" % s.month, dd="%02d" % s.day,
+                      m1=monday.month, d1=monday.day)
+
+
+def _rep_block(values, raw) -> list:
+    """Name + the week's cells of every row down to TOTALS, to compare a copy."""
+    lay = K.layout(values)
+    end = max(c for cols in K.day_blocks(values).values() for c in cols.values())
+    return [["" if x is None else x for x in (_cell(raw, r, c) for c in range(lay.name_col, end + 1))]
+            for r in range(lay.sub_row + 1, lay.last + 2)]
+
+
+def roll_live(sh, today: dt.date, apply: bool, o: dict) -> int:
+    """"live_tab" boards: closed week -> its dated copy, then the live tab
+    starts the new week. 0 done / already done, 2 refused."""
+    this = today - dt.timedelta(days=today.weekday())
+    new_name = archive_name(o["tab_name"], this)
+    meta = sh.fetch_sheet_metadata({"fields": "sheets(properties(sheetId,title,index,hidden))"})
+    props = {s["properties"]["title"]: s["properties"] for s in meta["sheets"]}
+    last_name = archive_name(o["tab_name"], this - dt.timedelta(days=7))
+    live = next((t for t in (new_name, o["live_tab"], last_name) if t in props), None)
+    if live is None:
+        print("  no tab %r or %r -- nothing to roll" % (last_name, o["live_tab"]))
+        return 2
+    ws = sh.worksheet(live)
+    values = ws.get_all_values()
+    raw = ws.get_all_values(value_render_option="UNFORMATTED_VALUE")
+    if not K.is_board(values):
+        print("  %r does not read as a sales board -- not touching it" % live)
+        return 2
+    closed = live_monday(values, raw, today)
+    if closed == this:
+        print("  %r is already on this week -- nothing to do" % live)
+        return 0
+    if closed is None:
+        print("  %r: the number under MON is not last week's Monday (%d): a week is missing, not guessing"
+              % (live, (this - dt.timedelta(days=7)).day))
+        return 2
+    formulas = ws.get_all_values(value_render_option="FORMULA")
+    cells = plan(values, formulas, raw, this, int(o.get("status_cap", 5)))
+    name = archive_name(o["tab_name"], closed)
+    print("  %r: becomes %r, closed week kept as %r, then %d cells for the new week: %d day cells blank, Monday = %d"
+          % (live, new_name, name, len(cells), sum(1 for v in cells.values() if v == ""), this.day))
+    if not apply:
+        for a1 in list(cells)[:15]:
+            print("    %s = %r" % (a1, cells[a1]))
+        print("  PREVIEW -- nothing written (--apply writes)")
+        return 0
+    reqs = []                              # one batch: both happen or neither
+    if live != new_name:
+        reqs.append({"updateSheetProperties": {"fields": "title", "properties": {
+            "sheetId": props[live]["sheetId"], "title": new_name}}})
+    if name not in props or name == live:
+        reqs.append({"duplicateSheet": {
+            "sourceSheetId": props[live]["sheetId"], "insertSheetIndex": props[live]["index"] + 1,
+            "newSheetName": name}})
+    if reqs:
+        sh.batch_update({"requests": reqs})
+        print("  %r is now %r" % (live, new_name))
+    live = new_name
+    ws = sh.worksheet(live)
+    # else: made by hand, or by a run that stopped half way -- good if it is this week
+    copy = sh.worksheet(name)
+    cv = copy.get_all_values()
+    craw = copy.get_all_values(value_render_option="UNFORMATTED_VALUE")
+    if not K.is_board(cv) or _rep_block(cv, craw) != _rep_block(values, raw):
+        print("  %r does not hold the same numbers as %r -- nothing blanked" % (name, live))
+        return 2
+    # the copy's day numbers stay as they are: Algemar's read TODAY()
+    lay = K.layout(values)
+    r = lay.day_row + 1
+    fixed = [{"range": K.col_letter(c) + str(r), "values": [[_cell(raw, r, c)]]}
+             for c in range(1, len(formulas[r - 1]) + 1) if not _typed(formulas, r, c)]
+    if fixed and r < lay.sub_row:
+        copy.batch_update(fixed, value_input_option="RAW")
+    _write(ws, cells)
+    print("  %r is on the new week" % live)
+    o["_made"] = live
+    return 0
+
+
 def _totals_by_name(values, raw) -> Dict[str, Dict[str, list]]:
     """{rep name (upper): {RUNNING/LAST: [values]}} off one week tab, plus the
     TOTALS row under the key 'TOTALS'."""
@@ -515,12 +736,17 @@ def _totals_by_name(values, raw) -> Dict[str, Dict[str, list]]:
 def resync(sh, today: dt.date, apply: bool, o: dict) -> int:
     """This week's tab (made by Lucy this morning) takes last week's totals
     again: LAST <- last week's RUNNING, PRIOR <- its LAST, row by rep name."""
-    nm = naming(o)
     meta = sh.fetch_sheet_metadata({"fields": "sheets(properties(sheetId,title,index,hidden))"})
     want = R.week_sunday(today)
-    weeks = {tab_date(s["properties"]["title"], today, nm): s["properties"]["title"]
-             for s in meta["sheets"] if not s["properties"].get("hidden")}
-    new_t, old_t = weeks.get(want), weeks.get(want - dt.timedelta(days=7))
+    if o.get("live_tab"):
+        titles = {s["properties"]["title"] for s in meta["sheets"]}
+        new_t, old_t = (t if t in titles else None for t in (
+            archive_name(o["tab_name"], want - dt.timedelta(days=n)) for n in (6, 13)))
+    else:
+        nm = naming(o)
+        weeks = {tab_date(s["properties"]["title"], today, nm): s["properties"]["title"]
+                 for s in meta["sheets"] if not s["properties"].get("hidden")}
+        new_t, old_t = weeks.get(want), weeks.get(want - dt.timedelta(days=7))
     if not (new_t and old_t):
         print("  resync: this week's or last week's tab is missing -- nothing to do")
         return 0
@@ -590,6 +816,8 @@ def roll_history_rows(sh, meta, new, values, raw, sunday, today, nm, cfg) -> str
 def roll(sh, today: dt.date, apply: bool, o: Optional[dict] = None) -> int:
     """0 made or already there, 2 refused (no board / a week missing)."""
     o = o or {}
+    if o.get("live_tab"):
+        return roll_live(sh, today, apply, o)
     nm = naming(o)
     meta = sh.fetch_sheet_metadata({"fields": "sheets(properties(sheetId,title,index,hidden))"})
     want = R.week_sunday(today)
@@ -624,17 +852,18 @@ def roll(sh, today: dt.date, apply: bool, o: Optional[dict] = None) -> int:
         for a1 in list(cells)[:15]:
             print("    %s = %r" % (a1, cells[a1]))
         repoint(sh, meta, o.get("repoint_tabs", []), src["title"], name, False)
+        repoint_stale(sh, meta, o, name, K.block_rows(values)[1], False)
         print("  PREVIEW -- nothing written (--apply writes)")
         return 0
     sh.batch_update({"requests": [{"duplicateSheet": {
         "sourceSheetId": src["sheetId"], "insertSheetIndex": src["index"], "newSheetName": name}}]})
     new = sh.worksheet(name)
     if cells:
-        new.batch_update([{"range": a1, "values": [[v]]} for a1, v in cells.items()],
-                         value_input_option="RAW")
+        _write(new, cells)
     print("  made '%s'" % name)
     o["_made"] = name
     repoint(sh, meta, o.get("repoint_tabs", []), src["title"], name, True)
+    repoint_stale(sh, meta, o, name, K.block_rows(values)[1], True)
     if o.get("history"):
         # the copy still holds last week's grid, so last week's layout finds its table
         print("  " + add_history(sh, new, values, history_row(values, raw, sunday)))

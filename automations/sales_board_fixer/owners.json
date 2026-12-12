@@ -7,7 +7,7 @@
   {"name": "Drew", "sheet_id": "1Dfpu32rR4fvLp88zUZPw5UeFCVQnp1XI7-pNprmvPag", "max_fixes": 500, "apply": true},
   {"name": "Ryan McSpadden", "sheet_id": "1jz3d9TRsTdxi-toq3bAhrkBRnBkBjNUhGmuq6bu-OzA", "apply": true},
   {"name": "Jacob Dover", "sheet_id": "10ISMTZxmg4fp96tehPGmAIm_VheFhDa_D4yc0Ojnbcs", "apply": true, "copy_tabs": true},
-  {"name": "Cody Cannon", "sheet_id": "1Emdb7DfQ40Xd262gVDZwAB1LAIi1rPicsr7nYmCnNRk", "apply": true},
+  {"name": "Cody Cannon", "sheet_id": "1Emdb7DfQ40Xd262gVDZwAB1LAIi1rPicsr7nYmCnNRk", "tz": "America/Chicago", "live_tab": "Sales Board", "tab_name": "{m}/{d} SB", "new_week_tab": true, "apply": true},
   {"name": "Isaiah Revelle", "sheet_id": "1vWdxtExivVlB_ehvywPSmddaXm5ek5ZyVWbMxQfuFLM", "apply": true},
   {"name": "Kash/Cy (Palace)", "sheet_id": "1WJLw5WpSJfvvDsVQlNwu5yyof1WRom8yK87MQCCyC_0", "history_rows": {"under": "Reps that rolled a Zero", "rows": 9}, "tz": "America/Chicago", "tab_name": "{m}.{d}", "week_end": true, "repoint_tabs": ["Line Up "], "new_week_tab": true, "apply": true},
   {"name": "Cyrus Wade (Sales Board)", "sheet_id": "1v7UeU6PyIuSbPe89jMgKf0eKLREw3meFSQrDdZQvpJY", "apply": true},
@@ -21,7 +21,7 @@
   {"name": "Eveliz Wright (Miami B2B)", "sheet_id": "1KoKMoYy7oWWPHENFFvkT4qFg5z_m4m03nhvgvVTNKRY", "tabs": ["Sales Board Miami B2B", "Car Rides B2B"], "apply": true},
   {"name": "Valeria Tristan", "sheet_id": "1dmZgjafsVfhjbnRkal0VSV3ne0zGxBz-PifLWPFFS7g", "no_dates": true, "apply": true},
   {"name": "Omar Mohammad", "sheet_id": "18rMGg6ZbUC6Dh5-sn4jRWsclaGK1Oj5S8AIaftq16OQ", "roll_at": "00:00", "history": true, "week_end": true, "lanes_roll": true, "new_week_tab": true, "tz": "America/Detroit", "apply": true},
-  {"name": "Algemar Kennel", "sheet_id": "1poU_WLaGQi7gx6trw8aGyoqypekl0gE3wsRVYblGr50", "apply": false},
-  {"name": "Vincent Dodson", "sheet_id": "1aZZqN4mcHN3rtTxE5mOQPS99t0X1gBkpGLw2nWP5-Ks", "apply": false}
+  {"name": "Algemar Kennel", "sheet_id": "1poU_WLaGQi7gx6trw8aGyoqypekl0gE3wsRVYblGr50", "tz": "America/Chicago", "live_tab": "Sales Board", "tab_name": "Sales Board WE {m}.{d}", "new_week_tab": true, "apply": false},
+  {"name": "Vincent Dodson", "sheet_id": "1aZZqN4mcHN3rtTxE5mOQPS99t0X1gBkpGLw2nWP5-Ks", "tz": "America/Chicago", "tab_name": "Sales Board WE {m}.{d}", "repoint_tabs": ["Line Up ", "Exit Lanes"], "repoint_from": ["Sales Board WE 11.29"], "new_week_tab": true, "apply": false}
  ]
 }

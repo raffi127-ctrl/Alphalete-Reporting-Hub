@@ -923,8 +923,8 @@ OWNERS_FILE = Path(__file__).with_name("owners.json")
 # tabs per week, '10.12' + '10.12 Linep' + '10.12 Stations' (2026-10-13);
 # Salik/Hammad one tab per Monday, '10/12', '10/5'... (2026-10-14)
 # With a year too: Dover's '11/15/26' -- without it the fixer fell back to his
-# dead June 'NEW Sales Board' (2026-11-30).
-BOARD_NAME = re.compile(r"sales\s*board|^\s*w\.?\s*e\b|^\s*\d{1,2}[./]\d{1,2}(?:[./]\d{2}(?:\d{2})?)?\s*$", re.I)
+# dead June 'NEW Sales Board' (2026-11-30). Cody's say '12/13 SB' (2026-12-11).
+BOARD_NAME = re.compile(r"sales\s*board|^\s*w\.?\s*e\b|^\s*\d{1,2}[./]\d{1,2}(?:[./]\d{2}(?:\d{2})?)?(?:\s+SB)?\s*$", re.I)
 NEWEST_TAB_DAYS = 21
 COPY_PREFIX = re.compile(r"^\s*(?:copy of\s+)+", re.I)
 SIDE_NAME = re.compile(r"line\s*u?p|stations|car\s*rides?", re.I)   # Eveliz: 'Car Rides B2B'

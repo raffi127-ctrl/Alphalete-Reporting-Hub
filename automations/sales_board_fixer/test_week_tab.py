@@ -155,5 +155,65 @@ class OtherOwnersTest(unittest.TestCase):
         self.assertEqual((cells["H2"], cells["K2"]), (14, 20))   # typed day numbers under 'Monday'
 
 
+class LiveTabTest(unittest.TestCase):
+    """Cody, Algemar (Eve 2026-12-11): one live tab, the closed week is a dated copy."""
+
+    def test_copy_is_named_like_the_office_does(self):
+        mon = dt.date(2026, 12, 7)
+        self.assertEqual(W.archive_name("{m}/{d} SB", mon), "12/13 SB")
+        self.assertEqual(W.archive_name("Sales Board {m1}/{d1}-{m}/{d}", mon),
+                         "Sales Board 12/7-12/13")
+
+    def test_the_fixer_checks_the_tab_in_use(self):
+        from automations.sales_board_fixer import run as R
+        day = dt.date(2026, 12, 16)
+        self.assertEqual(R.newest_week_tab(["12/20 SB", "12/13 SB", "Line Up"], day), "12/20 SB")
+        self.assertEqual(R.newest_week_tab(
+            ["Sales Board WE 12.20", "Sales Board WE 12.13", "Line Up "], day), "Sales Board WE 12.20")
+
+    def test_which_week_is_on_the_tab(self):
+        v, f, r = board()                         # 19 under MON
+        self.assertEqual(W.live_monday(v, r, dt.date(2026, 10, 26)), dt.date(2026, 10, 19))
+        self.assertEqual(W.live_monday(v, r, dt.date(2026, 10, 21)), dt.date(2026, 10, 19))
+        self.assertIsNone(W.live_monday(v, r, dt.date(2026, 11, 2)))     # a week missing
+
+    def test_label_keeps_the_boards_own_way(self):
+        for old, new in (("WE 12-7 -12-13", "WE 12-14 -12-20"), ("WE 12/6 - 12/13", "WE 12/14 - 12/20")):
+            v, f, r = board()
+            f[2] = [f[2][0], old] + f[2][2:]
+            self.assertEqual(W.plan(v, f, r, dt.date(2026, 12, 14))["B3"], new)
+
+    def vincent(self):
+        # his 12-7 tab: Saturday says 'SAT' 'SUN' and lost its sub-headers;
+        # JON's Apps and running total are typed over the formulas
+        banner = ["x", "", "RUNNING WEEK TOTALS", "MON", "Monday", "TUE", "Tuesday", "SAT", "SUN", "Trainer"]
+        dates = ["", "", "", 7, "", "=D2+1", "", "=F2+4", "", ""]
+        sub = ["#", "WE 12-7 -12-13", "APPS", "Apps", "Int", "Apps", "Int", "", "", "REP"]
+        rep = lambda r, n: [1, n] + ["=SUM(D%d,F%d,H%d)" % (r, r, r), "=E%d" % r, 1, "=G%d" % r, 2, "=I%d" % r, 3, "Al"]
+        tot = ["", "TOTALS", "=SUM(C4:C6)"] + [""] * 7
+        f = [banner, dates, sub, rep(4, "JON"), rep(5, "ANA"), rep(6, "LU"), tot]
+        f[3][2], f[3][3] = 6, 1
+        r = [banner, dates, sub] + [[1, n, 6, 1, 1, 2, 2, 3, 3, "Al"] for n in ("JON", "ANA", "LU")] + [
+            ["", "TOTALS", 18] + [""] * 7]
+        return W.plan([[str(x) for x in row] for row in r], f, r, dt.date(2026, 12, 14))
+
+    def test_a_day_without_its_headers_still_goes_blank(self):
+        cells = self.vincent()
+        self.assertEqual([cells.get(a) for a in ("E4", "G4", "I4")], ["", "", ""])
+        self.assertEqual((cells["I1"], cells["H3"], cells["I3"]), ("Saturday", "Apps", "Int"))
+        self.assertNotIn("J4", cells)
+
+    def test_a_number_typed_over_a_formula_does_not_follow_into_the_new_week(self):
+        cells = self.vincent()
+        self.assertEqual((cells["C4"], cells["D4"]), ("=SUM(D4,F4,H4)", "=E4"))
+        self.assertNotIn("C5", cells)
+
+    def test_lanes_read_the_new_tab_down_to_its_last_rep(self):
+        self.assertEqual(
+            W.stale_ref("=FILTER('Sales Board'!B4:B138,'Sales Board'!$C$4:$C$138>9)",
+                        "Sales Board", "12-14 Sales Board", 138, 131),
+            "=FILTER('12-14 Sales Board'!B4:B131,'12-14 Sales Board'!$C$4:$C$131>9)")
+
+
 if __name__ == "__main__":
     unittest.main()
