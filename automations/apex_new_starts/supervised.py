@@ -433,15 +433,11 @@ def _complete(page, who, person, apex_id, log=print, *,
     script goes back in after each move, from here, rather than the page being
     trusted to still hold it.
     """
-    # FOUND ON PENDING SETTLES A DISPUTED NAME. They are on that list under
-    # the AppStream spelling, which is what was searched for -- so somebody
-    # has already put them there under that name and it needs no admin.
-    # AppStream's spelling is what gets typed, not the packet's.
-    if (who.get("_values") or {}).get("_name_dispute"):
-        parts = person.name.split()
-        if parts:
-            who["_values"]["first"] = parts[0]
-            who["_values"]["last"] = " ".join(parts[1:]) or parts[0]
+    # THE PACKET'S SPELLING IS WHAT GETS TYPED (Megan, 2026-12-12: "the
+    # packet will be truth since that's what the applicant actully fills
+    # out"). This used to overwrite it with AppStream's on the way past;
+    # now the note is read out and nothing is changed.
+    if (who.get("_values") or {}).get("_name_note"):
         log("")
         log("  Their packet spells their name differently, but they are on")
         log("  Pending under AppStream's spelling -- so that is the right")
@@ -658,14 +654,13 @@ def run(office_key: str, name: str, week_start: dt.date, log=print,
                              need.get("id", ""), log=log, social=social,
                              press_save=press_save)
         if (need.get("need") == drive.ADD
-                and (values or {}).get("_name_dispute")):
+                and (values or {}).get("_name_note")):
+            # CREATED, under the packet's spelling. It used to stop here for
+            # an admin to pick one, which left two people of a live week
+            # uncreated every single run (2026-12-12).
             log("")
-            log("  NOT CREATING THEM. %s" % values["_name_dispute"])
+            log("  %s" % values["_name_note"])
             log("")
-            log("  They are not on Pending either, so nothing here can tell")
-            log("  which spelling is right. An admin has to say, and then")
-            log("  this will run.")
-            return 1
         if need.get("need") != drive.ADD:
             log("")
             log("  Neither path is safe for them. Creating would make a SECOND")

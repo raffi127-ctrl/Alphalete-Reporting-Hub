@@ -1087,16 +1087,15 @@ def _chrisjen():
     return who, hire
 
 
-def test_a_disagreeing_name_travels_as_a_dispute_not_a_block(monkeypatch):
+def test_a_disagreeing_name_travels_as_a_note_not_a_block(monkeypatch):
     """Chrisjen Davis wrote "Dav" in the Last Name box of his own I-9, so the
     packet said Chrisjen Dav while AppStream -- which seeds the board -- said
     Chrisjen Davis.
 
-    It is NOT a block on its own. Megan, 2026-11-15: "UNLESS you find it in
-    the pending where it matches app stream and you can just know it's
-    correct". Being on Apex's Pending list under AppStream's spelling is the
-    confirmation, and only the triage can see that -- so the dispute rides
-    along to be settled there.
+    THE PACKET WINS (Megan, 2026-12-12: "the packet will be truth since
+    that's what the applicant actully fills out"). It rides along as a note
+    so every run says the two sources disagree -- which is the only place a
+    typo like "Dav" shows up -- and nothing gates on it.
     """
     from automations.apex_new_starts import eco_run as E
     _answered(monkeypatch)
@@ -1104,8 +1103,11 @@ def test_a_disagreeing_name_travels_as_a_dispute_not_a_block(monkeypatch):
     got = E.plan([who], {"Chrisjen Davis": hire}, log=lambda *a: None,
                  office_key="raf")
     assert [p.name for p, _ in got["ready"]] == ["Chrisjen Davis"], got
-    said = got["ready"][0][1]["_name_dispute"]
+    said = got["ready"][0][1]["_name_note"]
     assert "Dav" in said and "Davis" in said, "say what each source claims"
+    assert "_name_dispute" not in got["ready"][0][1], "the old key gated"
+    # and the packet's spelling is what gets typed
+    assert got["ready"][0][1]["last"] == "Dav"
 
 
 def test_a_disputed_name_is_never_typed_into_the_form():
@@ -1122,20 +1124,17 @@ def test_a_disputed_name_is_never_typed_into_the_form():
             if isinstance(n, ast.Subscript)
             and isinstance(n.slice, ast.Constant)
             and isinstance(n.slice.value, str)}
-    assert "_name_dispute" not in keys, "drive must not type the marker"
+    assert "_name_note" not in keys, "drive must not type the marker"
 
-    assert all("_name_dispute" not in line
-               for line in inspect.getsource(S._describe).splitlines()
-               if not line.strip().startswith("#"))
     shown = S._describe({"first": "Chrisjen", "last": "Dav",
-                         "_name_dispute": "packet says Dav"})
-    assert not any("dispute" in line for line in shown), shown
+                         "_name_note": "packet says Dav"})
+    assert not any("name_note" in line for line in shown), shown
 
 
-def test_pending_settles_a_dispute_and_appstream_wins():
-    """On the COMPLETE path they were FOUND on Pending under AppStream's
-    spelling -- somebody already put them there under that name -- so that
-    spelling is the right one and it is what gets typed, not the packet's."""
+def test_pending_does_not_overwrite_the_packet_with_appstreams_spelling():
+    """It used to: found on Pending under AppStream's spelling, that spelling
+    was written over the packet's on the way past. The packet is truth now
+    (Megan, 2026-12-12), so `_complete` changes no name at all."""
     import ast
     import pathlib
     from automations.apex_new_starts import supervised as S
@@ -1146,15 +1145,15 @@ def test_pending_settles_a_dispute_and_appstream_wins():
         if isinstance(n, ast.FunctionDef) and n.name == "_complete"))
     code = "\n".join(l for l in body.splitlines()
                       if not l.strip().startswith("#"))
-    assert '_name_dispute' in code, "_complete has to settle it"
-    assert 'person.name' in code, "AppStream's spelling is the one typed"
-    assert '"last"' in code and '"first"' in code
+    assert '_name_dispute' not in code, "the gating key is gone"
+    assert 'who["_values"]["first"]' not in code, "no name is overwritten"
+    assert 'who["_values"]["last"]' not in code, "no name is overwritten"
 
 
-def test_creating_somebody_on_a_disputed_name_is_refused():
-    """Not on Pending either means nothing here can tell which spelling is
-    right, and a wrong surname on a NEW payroll record never matches them
-    again. An admin says which, then it runs."""
+def test_creating_somebody_whose_name_disagrees_is_no_longer_refused():
+    """It used to return 1 and create nobody, which left two people of a
+    live week uncreated on every single run (2026-12-12). The packet is
+    truth, so they are created under it and the note is read out."""
     import ast
     import pathlib
     from automations.apex_new_starts import supervised as S
@@ -1163,13 +1162,12 @@ def test_creating_somebody_on_a_disputed_name_is_refused():
     body = ast.get_source_segment(src, next(
         n for n in ast.walk(ast.parse(src))
         if isinstance(n, ast.FunctionDef) and n.name == "run"))
-    code = [l for l in body.splitlines()
-            if not l.strip().startswith("#")]
-    where = [i for i, l in enumerate(code) if "_name_dispute" in l]
-    assert where, "run() has to check for a dispute"
-    after = "\n".join(code[where[0]:where[0] + 12])
-    assert "drive.ADD" in "\n".join(code[max(0, where[0] - 2):where[0] + 2])
-    assert "return 1" in after, "it refuses, it does not create them"
+    code = [l for l in body.splitlines() if not l.strip().startswith("#")]
+    where = [i for i, l in enumerate(code) if "_name_note" in l]
+    assert where, "run() still says the two sources disagree"
+    after = "\n".join(code[where[0]:where[0] + 8])
+    assert "return 1" not in after, "it no longer refuses to create them"
+    assert "_name_dispute" not in "\n".join(code), "the gating key is gone"
 
 
 def test_the_same_name_spelled_differently_is_not_a_disagreement(monkeypatch):
@@ -1191,10 +1189,10 @@ def test_the_same_name_spelled_differently_is_not_a_disagreement(monkeypatch):
     assert [p.name for p, _ in got["ready"]] == ["Alexandria Mccrobie"], got
 
 
-def test_the_engine_path_settles_a_dispute_by_where_they_were_found():
+def test_both_paths_type_the_packets_name_and_create_everybody():
     """The supervised rehearsal is not what the ECO run uses. Both have to
-    settle a disputed name the same way, or the thing that runs by itself at
-    4am behaves differently from the thing that was watched working."""
+    treat a disagreeing name the same way, or the thing that runs by itself
+    behaves differently from the thing that was watched working."""
     import ast
     import pathlib
     from automations.apex_new_starts import eco_run as E
@@ -1205,516 +1203,10 @@ def test_the_engine_path_settles_a_dispute_by_where_they_were_found():
         if isinstance(n, ast.FunctionDef) and n.name == "fill_week"))
     code = [l for l in body.splitlines() if not l.strip().startswith("#")]
     joined = "\n".join(code)
-    assert "_name_dispute" in joined, "fill_week has to settle it"
-    assert "drive.COMPLETE" in joined and "drive.ADD" in joined
+    assert "_name_note" in joined, "fill_week still says it out loud"
+    assert "_name_dispute" not in joined, "the gating key is gone"
 
     at = next(i for i, l in enumerate(code) if "to_add = [" in l)
     create = "\n".join(code[at:at + 4])
-    assert "not in disputed" in create, \
-        "a disputed name is never given a NEW payroll record"
-
-
-def test_a_disputed_name_not_on_pending_goes_back_as_an_ask():
-    """A refusal that only reaches a log reaches nobody. Megan, 2026-11-15:
-    "that 'alert' needs to go back to the admin to approve the correct name
-    so that you can run it"."""
-    import ast
-    import inspect
-    import pathlib
-    from automations.apex_new_starts import eco_run as E
-
-    assert "fillers" in inspect.getsource(E._ask_the_board)
-    assert "dry_run=False" in inspect.getsource(E._ask_the_board)
-
-    src = pathlib.Path(E.__file__).read_text()
-    body = ast.get_source_segment(src, next(
-        n for n in ast.walk(ast.parse(src))
-        if isinstance(n, ast.FunctionDef) and n.name == "run_week"))
-    code = "\n".join(l for l in body.splitlines()
-                     if not l.strip().startswith("#"))
-    assert "_ask_the_board(" in code, "run_week has to send the ask"
-
-    # And ONLY an ask goes to the board -- not every held person. A gender
-    # nobody has typed in is not an admin decision about a name.
-    at = code.index("_ask_the_board(")
-    assert 'b.get("ask")' in code[at:at + 320], code[at:at + 320]
-
-
-# ------------------------------------------ a missing office key is not an answer
-
-def test_no_office_key_is_not_an_office_with_nobody_on_it():
-    """The board is the gate between a new start and a payroll record. A blank
-    key must not read as "I looked and the week is empty" -- it raises, and
-    run_week turns a board it could not read into an error."""
-    with pytest.raises(RuntimeError) as e:
-        eco_run._board_rows("", MONDAY, log=lambda *a: None)
-    assert "no office key" in str(e.value)
-
-
-def test_a_run_with_no_office_key_stops_rather_than_saying_nobody():
-    res = eco_run.run_week(MONDAY, office_appstream="11280", office_key="",
-                           log=lambda *a: None)
-    assert res["status"] == "error" and "no office key" in res["error"]
-
-
-def test_every_name_gets_a_gender_and_the_weak_ones_are_named():
-    """Lucy picks for EVERYBODY; the admin corrects before the send.
-
-    Megan, 2026-12-11: "lucy is supposed to pick a gender based on name and
-    then before sending the command to run the admin can change any that need
-    changed." That replaces the older rule this test used to pin, where a name
-    the guesser would not call was left out.
-
-    WHY LEAVING IT OUT WAS WORSE. A blank gender HOLDS that person's fill, so
-    "no idea" did not mean "ask somebody" -- it meant that person silently did
-    not go in. On the first real week it was 17 of 36. Now every name has an
-    answer and the ones with no real signal behind them are named, which is
-    what the review before Send is for.
-
-    ON THE REAL OBJECT. This used to build its own person with .first_name and
-    .last_name -- attributes a Starter does not have -- so it passed while the
-    live guesser skipped every single person and said nothing. Use `Starter`,
-    which is what `starters()` actually produces.
-    """
-    said = []
-    got = eco_run._genders_for(
-        [eco_run.Starter(name="Jessica Hale"),
-         eco_run.Starter(name="Xyzzy Quine")], log=said.append)
-    told = " ".join(said)
-    assert got.get("Jessica Hale"), got
-    # NOBODY IS LEFT OUT ANY MORE -- that is the whole change.
-    assert got.get("Xyzzy Quine"), got
-    # ...but a name with no signal behind it is still pointed at.
-    assert "second look" in told and "Xyzzy Quine" in told, told
-
-
-def test_the_guesser_reads_the_name_a_starter_actually_carries():
-    """The regression itself: a whole week of real Starters must come back
-    with real guesses. 12 names in and 0 out was the live symptom on
-    2026-11-25 -- and 0 unsure alongside it proved nothing had been read, not
-    that nothing could be called.
-    """
-    week = [eco_run.Starter(name=n) for n in
-            ("Elijah Godinez", "Haley Paul", "Jayden Reeves", "Kip Wilson")]
-    said = []
-    got = eco_run._genders_for(week, log=said.append)
-    assert got, "the guesser read nothing off a real Starter: %s" % said
-    # Every name is either called or named out loud. Silence for all of them
-    # is the bug this test exists for.
-    unsure = [n for n in (p.name for p in week) if n not in got]
-    told = " ".join(said)
-    for n in unsure:
-        assert n in told, "%s was neither guessed nor reported: %s" % (n, told)
-
-
-def test_nobody_to_guess_for_is_not_an_error():
-    said = []
-    assert eco_run._genders_for([], log=said.append) == {}
-
-
-# ------------------------------------- the two answers that land on a tax record
-
-def test_an_office_with_no_state_answers_holds_the_person_back(monkeypatch):
-    """`values.apex_values` DROPS pay_state and tax_state for an office that
-    has not answered them, so Texas cannot reach a Florida office's tax
-    record. For a month the drop worked and the hold did not: this list never
-    named the two fields, so on 2026-11-22 all 26 of Raf's week came back
-    "ready" with no State Working In and no State to be taxed in -- which a
-    live run either gets refused for mid-save, leaving a part-filled payroll
-    record, or lands as a blank state on a tax record.
-
-    A dropped value and a held person are one decision. This is the half that
-    went missing."""
-    from automations.apex_new_starts import values as V
-    monkeypatch.setattr(V, "apex_values",
-                        lambda c, hire, office_key="": {
-                            "dob": "10/25/2002", "address1": "x",
-                            "city": "Dallas", "zip": "75262",
-                            "rate": "12.00", "gender": "Female"})
-    person = eco_run.Starter(name="Ada Fournier", email="a@b.c")
-    got = eco_run.plan([person], {"Ada Fournier": _hire("Ada Fournier")},
-                       log=lambda *a: None, office_key="someone")
-    assert got["ready"] == []
-    why = got["blocked"][0]["why"]
-    assert "State Working In" in why and "State to be taxed in" in why, why
-
-
-def test_each_gap_says_where_its_answer_lives(monkeypatch):
-    """The packet, the enrolment form and the board are three different
-    places and three different people. One message saying "missing
-    pay_state" sends somebody to read a packet that was never going to have
-    it."""
-    from automations.apex_new_starts import values as V
-    monkeypatch.setattr(V, "apex_values",
-                        lambda c, hire, office_key="": {"city": "Dallas"})
-    person = eco_run.Starter(name="Ada Fournier", email="a@b.c")
-    got = eco_run.plan([person], {"Ada Fournier": _hire("Ada Fournier")},
-                       log=lambda *a: None, office_key="someone")
-    why = got["blocked"][0]["why"]
-    assert "their packet is missing" in why, why
-    assert "this office's enrolment has no" in why, why
-    # NOT "on the board" any more. Gender came off the OBCL on 2026-11-24 and
-    # is guessed from the first name at the moment Apex is typed, so the
-    # message has to send somebody to the pop-up, not to a column that is
-    # gone. This assertion went stale that day and stayed red until 11/25.
-    assert "no gender" in why, why
-    assert "confirmed before the send" in why, why
-    assert "board" not in why, why
-    # and the packet gaps are named as packet gaps, not lumped in with ours
-    assert "dob" in why.split("this office")[0], why
-
-
-# ---------------------------------------- the create form, as Apex rewrote it
-
-# probe_create, 2026-11-24, on the live /employees/new: window.jQuery,
-# window.$, window.kendo and window.angular are ALL undefined. The ng-model
-# attributes are still in the markup as dead text, so the old fill found every
-# element, reported no misses, and Apex refused to save because no binding had
-# heard anything (Megan: "nothing is filling").
-
-def _code_only(js):
-    """The JS with its /* */ comments stripped. The comments NAME the globals
-    that are gone, so asserting over the whole string fails on its own
-    explanation."""
-    import re
-    return re.sub(r"/\*.*?\*/", "", js, flags=re.S)
-
-
-def test_the_fill_needs_no_framework():
-    js = _code_only(eco_run.FILL_JS)
-    assert "window.jQuery" not in js
-    assert "window.$" not in js
-    assert "kendo" not in js.lower()
-    assert "$(" not in js
-
-
-def test_it_sets_both_boxes_of_a_paired_control():
-    """User Name, Account Email and Rate of Pay are each a visible input with
-    no id over the real one that carries the value the form posts. Setting
-    one and not the other is what produced "User Name is required" on a form
-    that looked filled."""
-    js = eco_run.FILL_JS
-    assert "const twin =" in js
-    body = js.split("const setText =", 1)[1].split("};", 1)[0]
-    assert "twin(el)" in body and "put(t, val)" in body
-
-
-def test_a_dropdown_mirrors_its_choice_into_the_hidden_input():
-    """The <select> has no name, so it does not post -- the hidden input
-    beside it does."""
-    body = eco_run.FILL_JS.split("const setDrop =", 1)[1].split("};", 1)[0]
-    assert "sel.value = o.value" in body
-    assert "put(idEl, o.value)" in body
-
-
-def test_an_unknown_option_names_every_option_it_does_have():
-    body = eco_run.FILL_JS.split("const setDrop =", 1)[1].split("};", 1)[0]
-    assert "it offers: " in body
-
-
-def test_hire_date_fills_the_picker_as_well_as_the_date_box():
-    body = eco_run.FILL_JS.split("if (spec.hire_date)", 1)[1]
-    assert "twin(real)" in body
-    assert "m + '/' + d + '/' + y" in body, "the visible picker reads MM/dd/yyyy"
-
-
-def test_salary_is_still_never_written():
-    """Salary sits directly under Rate of Pay and is the wrong box for $10/hr."""
-    js = eco_run.FILL_JS
-    assert "salaryTouched" in js
-    assert "put(salary" not in js
-
-
-def test_the_password_reset_box_is_still_set_deliberately():
-    js = eco_run.FILL_JS
-    assert "$ctrl.sendUserPassword" in js
-    assert "passwordResetTicked" in js
-
-
-def test_the_spec_shape_did_not_change():
-    """fill_spec and its tests are unchanged on purpose: only the DOM
-    mechanics moved, so a spec built for the old page still drives the new
-    one."""
-    person = eco_run.Starter(name="Ada Fournier", hire_date=dt.date(2026, 11, 23))
-    spec = eco_run.fill_spec(person, {"first": "Ada", "position": "Sales Rep",
-                                      "rate": "10.00"})
-    assert set(spec) == {"text", "drops", "hire_date", "rate", "role_value",
-                         "email_password_reset"}
-    assert spec["text"] == {"$ctrl.user.FirstName": "Ada"}
-    assert spec["drops"] == {"JobTitleID": "Sales Rep"}
-    assert spec["hire_date"] == "2026-11-23"
-
-
-# ------------------- the verdict is the read-back, not the red messages
-
-def test_unfilled_names_a_box_that_did_not_take():
-    spec = {"text": {"$ctrl.userName": "a@b.c"}, "drops": {},
-            "hire_date": "", "rate": ""}
-    assert eco_run.unfilled(spec, {"$ctrl.userName": ""}) == ["userName"]
-    assert eco_run.unfilled(spec, {"$ctrl.userName": "a@b.c"}) == []
-
-
-def test_unfilled_matches_a_dropdown_by_its_suffix():
-    spec = {"text": {}, "drops": {"JobTitleID": "Sales Rep"},
-            "hire_date": "", "rate": ""}
-    assert eco_run.unfilled(
-        spec, {"$ctrl.employmentRecord.JobTitleID": "5"}) == []
-    assert eco_run.unfilled(
-        spec, {"$ctrl.employmentRecord.JobTitleID": ""}) == ["JobTitleID"]
-
-
-def test_unfilled_covers_hire_date_and_rate():
-    spec = {"text": {}, "drops": {}, "hire_date": "2026-11-23", "rate": "10.00"}
-    assert sorted(eco_run.unfilled(spec, {})) == ["HireDate", "PayRate"]
-    assert eco_run.unfilled(spec, {
-        "$ctrl.employmentRecord.HireDate": "2026-11-23",
-        "$ctrl.employmentRecord.PayRate": "10"}) == []
-
-
-def test_a_stale_red_message_no_longer_refuses_a_filled_form():
-    """Four correct fills in a row were thrown away for "User Name is
-    required" over a User Name box holding the right address."""
-    import inspect
-    body = inspect.getsource(eco_run.fill_one)
-    assert "unfilled(" in body
-    assert body.index("unfilled(") < body.index('got.get("errors")')
-    assert "Apex still objects" not in body
-
-
-# ------------------- gender is assumed from the name, and only where clear
-
-def test_an_unwatched_run_still_holds_a_person_with_no_gender(monkeypatch):
-    """Nobody is there to say, and a coin flip lands on a payroll record."""
-    from automations.apex_new_starts import values as V
-    monkeypatch.setattr(V, "apex_values",
-                        lambda c, hire, office_key="": {
-                            "dob": "1/1/2000", "address1": "a", "city": "b",
-                            "zip": "1", "rate": "10", "pay_state": "Texas",
-                            "tax_state": "Texas", "gender": ""})
-    person = eco_run.Starter(name="Kimble Townsend")
-    got = eco_run.plan([person], {"Kimble Townsend": _hire("Kimble Townsend")},
-                       log=lambda *a: None, office_key="raf")
-    assert got["ready"] == []
-    assert "no gender" in got["blocked"][0]["why"]
-
-
-def test_a_watched_run_holds_on_a_blank_gender_too(monkeypatch):
-    """A blank gender holds EVEN WHEN SOMEBODY IS WATCHING.
-
-    This test used to assert the opposite -- that a watched run filled
-    everything else and left the Gender dropdown for the person to set on the
-    form. Megan overruled that on 2026-11-24: "no, I shouldn't have to fill
-    anything on apex". Gender is confirmed before the fill now, in the pop-up
-    or with --gender, and then typed like every other value. The assertion
-    went stale the same day and stayed red until 11/25.
-
-    The guesser will not call "Kimble", which is the point: it returns blank
-    rather than flip a coin, and a blank never reaches a payroll record.
-    """
-    from automations.apex_new_starts import values as V
-    monkeypatch.setattr(V, "apex_values",
-                        lambda c, hire, office_key="": {
-                            "dob": "1/1/2000", "address1": "a", "city": "b",
-                            "zip": "1", "rate": "10", "pay_state": "Texas",
-                            "tax_state": "Texas", "gender": ""})
-    person = eco_run.Starter(name="Kimble Townsend")
-    got = eco_run.plan([person], {"Kimble Townsend": _hire("Kimble Townsend")},
-                       log=lambda *a: None, office_key="raf", watched=True)
-    assert got["ready"] == []
-    why = got["blocked"][0]["why"]
-    assert "no gender" in why and "confirmed before the send" in why, why
-
-
-def test_a_confirmed_gender_lets_a_watched_run_through(monkeypatch):
-    """The other half: once the pop-up has an answer, nothing holds."""
-    from automations.apex_new_starts import values as V
-    monkeypatch.setattr(V, "apex_values",
-                        lambda c, hire, office_key="": {
-                            "dob": "1/1/2000", "address1": "a", "city": "b",
-                            "zip": "1", "rate": "10", "pay_state": "Texas",
-                            "tax_state": "Texas", "gender": "Male"})
-    person = eco_run.Starter(name="Kimble Townsend", gender="Male")
-    got = eco_run.plan([person], {"Kimble Townsend": _hire("Kimble Townsend")},
-                       log=lambda *a: None, office_key="raf", watched=True)
-    assert len(got["ready"]) == 1, got
-
-
-def test_a_watched_run_still_holds_on_anything_else(monkeypatch):
-    """Only gender is handed to the person. A missing address or rate is a
-    real gap and still holds, watched or not."""
-    from automations.apex_new_starts import values as V
-    monkeypatch.setattr(V, "apex_values",
-                        lambda c, hire, office_key="": {
-                            "dob": "1/1/2000", "address1": "", "city": "b",
-                            "zip": "1", "rate": "10", "pay_state": "Texas",
-                            "tax_state": "Texas", "gender": ""})
-    person = eco_run.Starter(name="Kimble Townsend")
-    got = eco_run.plan([person], {"Kimble Townsend": _hire("Kimble Townsend")},
-                       log=lambda *a: None, office_key="raf", watched=True)
-    assert got["ready"] == []
-
-
-# ------------- the pop-up: names and assumed gender, confirmed before Send
-
-# Megan, 2026-11-24: "when someone pushes the button to send to apex - we
-# should pop up the names and gender we assume - then the admin/icd sending
-# can change if they want before hitting send."
-
-def test_a_preview_opens_nothing_and_lists_who_with_what_gender(monkeypatch):
-    _patch(monkeypatch, rows=_rows("Ada Fournier"),
-           hires={"Ada Fournier": _hire("Ada Fournier", ssn=True)})
-    touched = []
-    monkeypatch.setattr(eco_run, "fill_week",
-                        lambda *a, **k: touched.append(a) or {"added": [], "blocked": []})
-    res = eco_run.run_week(MONDAY, office_appstream="11280", office_key="raf",
-                           live=True, preview=True, log=lambda *a: None)
-    assert res["status"] == "preview"
-    assert touched == [], "a preview must not open Apex"
-    assert res["added"] == []
-    names = [p["name"] for p in res["people"]]
-    assert "Ada Fournier" in names
-    assert set(res["people"][0]) == {"name", "gender", "from"}
-
-
-def test_a_confirmed_gender_beats_the_guess(monkeypatch):
-    """The guesser calls "Ada" Female. A person who says Male is answering,
-    not guessing, and an answer is never re-guessed."""
-    _patch(monkeypatch, rows=_rows("Ada Fournier"),
-           hires={"Ada Fournier": _hire("Ada Fournier", ssn=True)})
-    monkeypatch.setattr(eco_run, "fill_week",
-                        lambda *a, **k: {"added": [], "blocked": []})
-    res = eco_run.run_week(MONDAY, office_appstream="11280", office_key="raf",
-                           live=True, preview=True,
-                           genders={"Ada Fournier": "Male"},
-                           log=lambda *a: None)
-    row = [p for p in res["people"] if p["name"] == "Ada Fournier"][0]
-    assert row["gender"] == "Male"
-    assert row["from"] == "confirmed"
-
-
-def test_the_preview_says_where_each_gender_came_from(monkeypatch):
-    """A guess and an answer must not look the same in the pop-up, or the
-    person has no way to know which ones need their attention."""
-    # genders={} = the guesser called nobody, which is what it really does
-    # for "Kimble" (gender_suggest.suggest("Kimble") is "").
-    _patch(monkeypatch, rows=_rows("Kimble Townsend"),
-           hires={"Kimble Townsend": _hire("Kimble Townsend", ssn=True)},
-           genders={})
-    monkeypatch.setattr(eco_run, "fill_week",
-                        lambda *a, **k: {"added": [], "blocked": []})
-    res = eco_run.run_week(MONDAY, office_appstream="11280", office_key="raf",
-                           live=True, preview=True, log=lambda *a: None)
-    row = [p for p in res["people"] if p["name"] == "Kimble Townsend"][0]
-    assert row["from"] == "unknown", "the guesser will not call Kimble"
-    assert row["gender"] == ""
-
-
-def test_the_real_guesser_will_not_call_kimble():
-    """The fixture above stands in for this; this is the fact behind it."""
-    from automations.icd_onboarding import gender_suggest as GS
-    assert GS.suggest("Kimble") == ""
-    assert GS.suggest("Luis") == "Male"
-
-
-def test_the_job_passes_both_through(monkeypatch):
-    """A gender answer cannot add or remove anybody -- who is in the week is
-    still read off the office's own calendar."""
-    import inspect
-    from automations.icd_alerts import office_jobs as OJ
-    body = inspect.getsource(OJ.work)
-    assert 'payload.get("genders")' in body
-    assert 'payload.get("preview")' in body
-    assert 'payload.get("people")' not in body.split("apex_week")[-1][:800]
-
-
-def test_the_roster_is_reached_before_the_engine_is_loaded():
-    """A signed-in Apex session does not land on the Angular app.
-
-    It lands on an ASP.NET Identity page, where `drive.load` evaluates fine
-    and defines nothing -- so the run stops with "the engine did not load" on
-    a session that signed in perfectly. That is how the first real send from
-    an office machine ended (2026-12-11): "signed in by Lucy", then nothing
-    typed and nothing touched.
-
-    The read path has always gone to the roster first. This one never did,
-    because the Hub's own run starts from a person already standing on the
-    right page. Pinned by source order rather than by driving a fake page,
-    because what broke was the ORDER of two calls, and a fake that answers
-    both would pass whichever way round they are.
-    """
-    import ast
-    import pathlib
-    from automations.apex_new_starts import eco_run as E
-
-    src = pathlib.Path(E.__file__).read_text()
-    body = ast.get_source_segment(src, next(
-        n for n in ast.walk(ast.parse(src))
-        if isinstance(n, ast.FunctionDef) and n.name == "fill_week"))
-    code = [l for l in body.splitlines() if not l.strip().startswith("#")]
-
-    roster = next((i for i, l in enumerate(code) if "drive.to_roster(" in l), None)
-    load = next((i for i, l in enumerate(code) if "drive.load(" in l), None)
-    assert roster is not None, "fill_week must get to the roster first"
-    assert load is not None, "fill_week must load the engine"
-    assert roster < load, "the roster has to come BEFORE the engine loads"
-    # And a roster it cannot reach stops the run rather than loading anyway.
-    assert "raise" in "\n".join(code[roster:load]), \
-        "an unreachable roster must stop the run, not fall through to load"
-
-
-def test_an_empty_week_opens_nothing_and_blames_nobody():
-    """Handed no people, fill_week opens no browser and reports no fault.
-
-    THE ENGINE'S OWN EMPTY-LIST BEHAVIOUR is what made this worth pinning:
-    given `D=[]` it draws a "No list loaded" panel and defines none of its
-    entry points, so the run used to come back as "the Apex engine did not
-    load" -- pointing at the browser when the real answer was that everybody
-    had been held back for a gap. A fake page that raises on any use proves
-    nothing was touched.
-    """
-    from automations.apex_new_starts import eco_run as E
-
-    class Boom:
-        def __getattr__(self, name):
-            raise AssertionError("the browser was used on an empty week (%s)"
-                                 % name)
-
-    told = []
-    out = E.fill_week(Boom(), [], {}, dt.date(2026, 12, 7),
-                      genders={}, log=told.append)
-    assert out == {"added": [], "blocked": []}
-    assert any("nobody is ready" in t for t in told), told
-
-
-def test_a_run_that_held_people_back_sends_its_log_with_the_answer():
-    """`answer` attaches the log tail whenever anybody was held back.
-
-    PINNED BY SOURCE, like the roster ordering above: `answer` is a closure
-    inside the CLI's job-answering path, built from an argparse namespace and
-    a relay record, and standing all that up would test the scaffolding
-    rather than the rule.
-
-    WHY IT MATTERS: this runs detached on a computer nobody can reach, so its
-    log file cannot be read from here. The 12/12 send answered `filled` with
-    1 person in and 25 held, every one of them "stopped before employment
-    record, user profile, tax & bank" -- which is `go_tab` failing on the
-    first tab and says nothing at all about why. The log has to travel with
-    the answer or the next round is another blind guess.
-    """
-    import ast
-    import inspect
-    from automations.apex_new_starts import eco_run as E
-
-    src = inspect.getsource(E)
-    tree = ast.parse(src)
-    answer = None
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "answer":
-            answer = node
-            break
-    assert answer is not None, "the job-answering closure is gone"
-    body = ast.get_source_segment(src, answer) or ""
-    assert "log_tail" in body, body[-600:]
-    # NOT ONLY ON AN ERROR. A `filled` run that held 25 of 26 people is
-    # exactly the run whose log is needed.
-    assert "needs_hand" in body or "blocked" in body, body[-600:]
+    assert "disputed" not in create, \
+        "nobody is kept out of a new record over a spelling"

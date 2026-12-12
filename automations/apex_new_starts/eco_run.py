@@ -166,9 +166,17 @@ def _name_disagreement(person, hire) -> str:
                    % (hire.values.get("first"), want[0]))
     if not bad:
         return ""
-    return ("their name does not match AppStream, so an admin has to say "
-            "which is right before this goes on a payroll record — "
-            + "; ".join(bad))
+    # THE PACKET WINS (Megan, 2026-12-12: "the packet will be truth since
+    # that's what the applicant actully fills out"). This used to hold the
+    # person for an admin to pick a spelling, which left two people of a
+    # live week uncreated every run. The applicant typed their own name on
+    # their own I-9; AppStream's copy was typed by somebody else.
+    #
+    # It is still said out loud on every run, because the mismatch is worth
+    # seeing: a typo on a packet ("Chrisjen Dav", 2026-11-15) now reaches
+    # the payroll record, and the only place that shows up is this line.
+    return ("the packet and AppStream spell this name differently — the "
+            "packet is what gets typed — " + "; ".join(bad))
 
 
 def plan(people: List[Starter], hires: Dict[str, BID.NewHire],
@@ -213,13 +221,10 @@ def plan(people: List[Starter], hires: Dict[str, BID.NewHire],
         values = (V.apex_values(p, hire, office_key, settings=settings)
                   if settings else V.apex_values(p, hire, office_key))
         if said:
-            # NOT A BLOCK ON ITS OWN (Megan, 2026-11-15: "UNLESS you find it
-            # in the pending where it matches app stream and you can just
-            # know it's correct"). Being on Apex's Pending list under the
-            # AppStream spelling IS the confirmation -- somebody already put
-            # them there under that name. The triage is what establishes
-            # that, so this travels with them and is settled there.
-            values["_name_dispute"] = said
+            # A NOTE, NOT A HOLD. `_name_dispute` was the old key and three
+            # places refused to create anybody carrying it; the name is
+            # settled now, so it travels under a name nothing gates on.
+            values["_name_note"] = said
         # Rate of Pay is in here because Apex REFUSES THE SAVE without one,
         # and because it is the office's own number -- an office nobody has
         # asked has none, and that must hold the person back rather than
@@ -936,37 +941,30 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
     # Employees for each one again on its way past, so this cannot make a
     # second payroll record even if the triage were wrong.
     #
-    # A DISPUTED NAME IS SETTLED HERE, by where the triage found them
-    # (Megan, 2026-11-15: "UNLESS you find it in the pending where it matches
-    # app stream and you can just knwo it's correct"). On Pending under
-    # AppStream's spelling, somebody already put them there under that name,
-    # so it is right and it is what gets typed. Not on Pending, and nothing
-    # here can tell which spelling is the real one -- so they are NOT created
-    # and it goes back as an alert for an admin to approve a name.
-    disputed = {pp.name: vv["_name_dispute"] for pp, vv in ready
-                if (vv or {}).get("_name_dispute")}
+    # A NAME THE TWO SOURCES SPELL DIFFERENTLY IS NOT A HOLD ANY MORE
+    # (Megan, 2026-12-12: "the packet will be truth since that's what the
+    # applicant actully fills out"). The packet's spelling is already what
+    # `values` carries -- it is built from `hire.fillable()` -- so there is
+    # nothing to choose: it gets typed, and AppStream's copy no longer
+    # overwrites it on the way past.
+    #
+    # Said on every run, for both kinds. Worth seeing: a typo an applicant
+    # made on their own packet now reaches a payroll record, and nothing
+    # else downstream will say so.
+    #
+    # The one real cost, so it is written down: next week's triage searches
+    # Apex by APPSTREAM's spelling, so a record created under the packet's
+    # may not be found by name again. The first-name fallback catches some
+    # of those; a name nobody can match comes back as UNKNOWN and is held,
+    # never created twice.
     name_alerts = []
-    for who, said in sorted(disputed.items()):
-        what = (need.get(who) or {}).get("need")
-        if what == drive.ADD:
-            name_alerts.append(
-                {"name": who, "ask": True,
-                 "why": "%s Not on Apex's Pending list either, so an admin "
-                        "has to approve which spelling is right before a "
-                        "payroll record is made under it." % said})
-            log("  %s: not created — %s" % (who, said))
-        elif what == drive.COMPLETE:
-            parts = who.split()
-            vv = by_name.get(who)
-            if parts and vv is not None:
-                vv["first"] = parts[0]
-                vv["last"] = " ".join(parts[1:]) or parts[0]
-            log("  %s: on Pending under this spelling, so it is the right "
-                "one" % who)
+    for pp, vv in ready:
+        said = (vv or {}).get("_name_note")
+        if said:
+            log("  %s: %s" % (pp.name, said))
 
     to_add = [p for p in people
-              if need.get(p["name"], {}).get("need") == drive.ADD
-              and p["name"] not in disputed]
+              if need.get(p["name"], {}).get("need") == drive.ADD]
     if to_add:
         made = page.evaluate(
             "async (d) => { const said = [];"
@@ -989,9 +987,7 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
     # is required, not a convenience, because Apex will not let a filled tab
     # be left unsaved and the way past that prompt discards the fill.
     working = [p for p in people
-               if need.get(p["name"], {}).get("need") in (drive.COMPLETE, drive.ADD)
-               and not (need.get(p["name"], {}).get("need") == drive.ADD
-                        and p["name"] in disputed)]
+               if need.get(p["name"], {}).get("need") in (drive.COMPLETE, drive.ADD)]
     added, stuck = [], []
     for person in working:
         name = person["name"]
