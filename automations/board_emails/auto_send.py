@@ -212,6 +212,9 @@ class Target:
     # (view marker, board section) of sources that never delay this email. They
     # still reach the visual check as late, so their blank/zero days can't hold it.
     no_wait_sources: Tuple[Tuple[str, str], ...] = ()
+    # Retail JE empty in Tableau does not hold this email (Eve 2026-12-12); its
+    # ticket stays open. Any other missing part still holds. See je_only_gap.
+    skip_empty_je: bool = False
     # Still late at the cutoff: ask Eve (link + tag) instead of sending, and
     # send an update once caught up if she sent it anyway (Eve 2026-12-08).
     ask_when_late: bool = False
@@ -408,11 +411,12 @@ ORG = Target("org", "Org Sales Board", "org_sales_board_email",
              # so the email never waits for it. A frozen JE feed keeps its own
              # ticket in #claudecorrections.
              no_wait_sources=(("justenergyrtl", "Retail JE"),),
+             skip_empty_je=True,
              ask_when_late=True,
              short_sections=lambda day: _org_short_sections(day))
 COUNTRY = Target("country", "Country Sales Board", "country-sales-board-email",
                  _country_images, _country_grid, _country_totals,
-                 sections=())
+                 sections=(), skip_empty_je=True)
 
 
 def _headcount_images(run_day: dt.date) -> List[Tuple[str, Path]]:
@@ -609,6 +613,46 @@ def excuse_late(issues: Sequence[dict], sections: Sequence[str]) -> list:
                              f"sent anyway)")
         out.append(i)
     return out
+
+
+JE_SECTION = "Retail JE"
+
+
+def je_only_gap(rid: str, row: dict, day: dt.date) -> bool:
+    """The Org board ran, and all it is missing is a Retail JE that Tableau has
+    no data for. Held the Org/Country emails 12/9-12/12 with the rest complete.
+
+    Both records must name JE and nothing else: day_state (the morning run) and
+    the manifest (the latest run, retries included). And the pull must have SEEN
+    the view empty today — a JE that broke some other way still holds."""
+    if rid != "org_sales_board" or row.get("status") != "INCOMPLETE":
+        return False
+    only_je = [f"section: {JE_SECTION}"]
+    if list(row.get("missing") or []) != only_je:
+        return False
+    from automations.org_sales_board import je_pull
+    from automations.shared import run_manifest as rm
+    m = rm.read_manifest("org-sales-board") or {}
+    return (str(m.get("run_ts") or "")[:10] == day.isoformat()
+            and list(m.get("failed") or []) == only_je
+            and je_pull.empty_on(day))
+
+
+def _chain_clean(t: Target, day: dt.date) -> Tuple[Tuple[bool, str], bool]:
+    """(day_is_clean's answer, was an empty Retail JE let through?)"""
+    let_through = []
+
+    def excuse(rid: str, row: dict) -> bool:
+        if not je_only_gap(rid, row, day):
+            return False
+        let_through.append(rid)
+        return True
+
+    res = wr.day_is_clean(
+        [t.report_id], day,
+        verify=lambda: (True, "its images are checked below"),
+        excuse=excuse if t.skip_empty_je else None)
+    return res, bool(let_through)
 
 
 def stale_sources(t: Target, day: dt.date) -> List[str]:
@@ -823,9 +867,7 @@ def judge(t: Target, day: dt.date, state: dict, *,
     # email with "country_sales_board_email (PENDING)" — the gate holding itself.
     # The built images are checked further down (structural_issues + visual);
     # a FAILED own run still holds via day_is_clean's step 1.
-    clean = clean or (lambda: wr.day_is_clean(
-        [t.report_id], day,
-        verify=lambda: (True, "its images are checked below")))
+    je_empty = False
     tableau = tableau or (lambda: stale_sources(t, day))
     short = short or (lambda: (t.short_sections(day) if t.short_sections
                                else []))
@@ -846,9 +888,19 @@ def judge(t: Target, day: dt.date, state: dict, *,
             print(f"  auto-check {t.key}: not built yet, waiting", flush=True)
         return v
 
-    ok, why = clean()
+    if clean:
+        ok, why = clean()
+    else:
+        (ok, why), je_empty = _chain_clean(t, day)
     late[:] = []
     must_wait: List[str] = []
+    if je_empty:
+        # Tell the visual check, or it holds on the same blank JE table.
+        late.append(f"{JE_SECTION} has no data in Tableau this week "
+                    f"{_SECTION_TAG}{JE_SECTION}]")
+        if verbose:
+            print(f"  auto-check {t.key}: {JE_SECTION} is empty in Tableau — "
+                  f"not holding the email for it", flush=True)
     if not ok:
         if UPSTREAM_PENDING_PHRASE in why:
             # 2026-11-20: org_sales_board sat STILL_TRYING (waiting on the
@@ -1135,9 +1187,7 @@ def send_update_when_caught_up(t: Target, day: dt.date, hooks: Hooks, *,
     if (not state.get("sent_while_late") or state.get("update_sent")
             or state.get("update_held") or not hooks.resend):
         return 0
-    clean = clean or (lambda: wr.day_is_clean(
-        [t.report_id], day,
-        verify=lambda: (True, "its images are checked below")))
+    clean = clean or (lambda: _chain_clean(t, day)[0])
     tableau = tableau or (lambda: stale_sources(t, day))
     short = short or (lambda: (t.short_sections(day) if t.short_sections
                                else []))

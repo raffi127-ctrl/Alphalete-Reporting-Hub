@@ -117,6 +117,7 @@ def _adapter_je_retail(ctx: AdapterContext) -> PullDict:
         csv_path = ctx.from_csv
         ctx.logfn(f"  [je] offline CSV {csv_path}")
     else:
+        je_pull.clear_empty()
         try:
             csv_path = je_pull.fetch(page=ctx.page, today=ctx.today, verbose=True)
         except je_pull.WeekNotPosted as e:
@@ -125,12 +126,15 @@ def _adapter_je_retail(ctx: AdapterContext) -> PullDict:
             # check below); later it is JE frozen — fail loud.
             from automations.org_sales_board import week as _wk
             if len(_wk.completed_days(ctx.today or dt.date.today())) >= 3:
+                je_pull.note_empty(ctx.today or dt.date.today())
                 raise
             ctx.logfn(f"  ⚠ {e} — a day behind; skipping JE fill. Self-heals "
                       f"on the next run once JE posts the week.")
             return {}
         except Exception as e:  # noqa: BLE001 — re-raised unless it's the empty week
             if not je_pull.empty_week_dialog(e, ctx.today):
+                if je_pull.view_is_empty(e):
+                    je_pull.note_empty(ctx.today or dt.date.today())
                 raise
             ctx.logfn(
                 f"  ⚠ JE's view is empty for this week — JE hasn't posted it "

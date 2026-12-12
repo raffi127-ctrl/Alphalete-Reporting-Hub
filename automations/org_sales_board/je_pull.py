@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import json
 import re
 import tempfile
 from pathlib import Path
@@ -510,6 +511,50 @@ def empty_week_dialog(err: BaseException, today: Optional[dt.date] = None) -> bo
     if thumbs is None:
         return False
     return all(t.strip().lower() in _EMPTY_VIEW_THUMBS for t in thumbs)
+
+
+def view_is_empty(err: BaseException) -> bool:
+    """JE's view has no rows for the week, whatever the day: the dropdown has
+    no such week, or the crosstab dialog lists only _EMPTY_VIEW_THUMBS. A dialog
+    with NOTHING in it does not count: that can be a page that never loaded."""
+    from automations.org_sales_board import section_pull
+    if isinstance(err, WeekNotPosted):
+        return True
+    thumbs = section_pull._thumbs_listed(str(err))
+    return bool(thumbs) and all(
+        t.strip().lower() in _EMPTY_VIEW_THUMBS for t in thumbs)
+
+
+# "JE IS EMPTY TODAY", FOR THE EMAIL GATE (Eve 2026-12-12). From Thursday an
+# empty JE fails the section, which is right for the ticket — but it also held
+# the Org and Country emails four days running over a campaign nobody had loaded.
+# The pull leaves this note and board_emails.auto_send lets those emails go. Only
+# an EMPTY view leaves it; every live pull clears it first, so a later JE failure
+# of any other kind still holds.
+_EMPTY_NOTE = (Path(__file__).resolve().parents[2] / "output" / "state"
+               / "je_empty.json")
+
+
+def clear_empty() -> None:
+    try:
+        _EMPTY_NOTE.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def note_empty(day: dt.date) -> None:
+    _EMPTY_NOTE.parent.mkdir(parents=True, exist_ok=True)
+    _EMPTY_NOTE.write_text(json.dumps({"day": day.isoformat()}),
+                           encoding="utf-8")
+
+
+def empty_on(day: dt.date) -> bool:
+    """Did the last live pull find JE's view empty on `day`? Unreadable = no."""
+    try:
+        return (json.loads(_EMPTY_NOTE.read_text(encoding="utf-8"))["day"]
+                == day.isoformat())
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def fetch(out_path: Optional[Path] = None, verbose: bool = False, page=None,

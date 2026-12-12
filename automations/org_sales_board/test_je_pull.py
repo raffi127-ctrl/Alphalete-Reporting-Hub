@@ -16,6 +16,8 @@ Run:  .venv/bin/python -m pytest automations/org_sales_board/test_je_pull.py
 from __future__ import annotations
 
 import re
+import tempfile
+from pathlib import Path
 import unittest
 
 from automations.org_sales_board import je_pull
@@ -467,8 +469,11 @@ class UnpostedWeekAdapterTest(unittest.TestCase):
         from unittest import mock
         from automations.org_sales_board import orchestrate
         ctx = mock.Mock(from_csv=None, page=object(), today=today)
-        with mock.patch.object(je_pull, "fetch",
-                               side_effect=je_pull.WeekNotPosted("x")):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(je_pull, "_EMPTY_NOTE",
+                                  Path(tmp) / "je_empty.json"), \
+                mock.patch.object(je_pull, "fetch",
+                                  side_effect=je_pull.WeekNotPosted("x")):
             return orchestrate._adapter_je_retail(ctx)
 
     def test_tuesday_unposted_week_waits(self):
@@ -524,6 +529,52 @@ class EmptyWeekDialogTest(unittest.TestCase):
     def test_any_other_error_fails(self):
         e = TimeoutError("Locator.wait_for: Timeout 120000ms exceeded.")
         self.assertFalse(je_pull.empty_week_dialog(e, self.TUE))
+
+
+class EmptyNoteTest(unittest.TestCase):
+    """Eve 2026-12-12: an EMPTY JE must not hold the Org/Country emails. The
+    pull still fails loud from Thursday, and leaves the note the gate reads."""
+
+    SAT = __import__("datetime").date(2026, 12, 12)
+
+    def after(self, err, before=False):
+        from unittest import mock
+        from automations.org_sales_board import orchestrate
+        ctx = mock.Mock(from_csv=None, page=object(), today=self.SAT)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(je_pull, "_EMPTY_NOTE",
+                                  Path(tmp) / "s" / "je_empty.json"), \
+                mock.patch.object(je_pull, "fetch", side_effect=err):
+            if before:
+                je_pull.note_empty(self.SAT)
+            with self.assertRaises(type(err)):
+                orchestrate._adapter_je_retail(ctx)
+            return je_pull.empty_on(self.SAT)
+
+    def test_saturday_empty_view_leaves_the_note(self):
+        self.assertTrue(self.after(RuntimeError(
+            "Couldn't find the 'Daily Sales by ICD' sheet in the Crosstab "
+            "dialog — saw 2 thumb(s): ['Latest Update', 'Total Raw Sales by "
+            "RTL']. The view may have changed.")))
+
+    def test_week_not_in_the_dropdown_leaves_the_note(self):
+        self.assertTrue(self.after(je_pull.WeekNotPosted("x")))
+
+    def test_another_failure_clears_an_earlier_note(self):
+        for e in (TimeoutError("Timeout 120000ms exceeded."),
+                  RuntimeError("saw 0 thumb(s): []"),
+                  RuntimeError("saw 2 thumb(s): ['Latest Update', "
+                               "'Daily Sales by Rep']")):
+            self.assertFalse(self.after(e, before=True), e)
+
+    def test_the_note_is_only_good_for_its_day(self):
+        import datetime as dt
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(je_pull, "_EMPTY_NOTE",
+                                  Path(tmp) / "je_empty.json"):
+            je_pull.note_empty(self.SAT)
+            self.assertFalse(je_pull.empty_on(self.SAT + dt.timedelta(days=1)))
 
 
 class CheckOneWeekTest(unittest.TestCase):

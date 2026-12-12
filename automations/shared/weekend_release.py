@@ -312,7 +312,9 @@ def day_is_clean(report_ids: Sequence[str],
                  *,
                  own_ids: Optional[Sequence[str]] = None,
                  verify: Optional[Callable[[], Tuple[bool, str]]] = None,
-                 strict: bool = False) -> Tuple[bool, str]:
+                 strict: bool = False,
+                 excuse: Optional[Callable[[str, dict], bool]] = None
+                 ) -> Tuple[bool, str]:
     """Puede este correo salir sin que nadie lo mire? (ok, motivo).
 
     La regla, en el orden en que se pregunta (Eve 2026-08-21):
@@ -332,6 +334,10 @@ def day_is_clean(report_ids: Sequence[str],
     `verify` devuelve (ok, motivo) y la escribe cada gate, porque solo el gate
     sabe que es "completo" para SU correo. Sin `verify`, la pierna propia vuelve
     a exigir DONE: un gate que no sepa mirar su entregable no se relaja solo.
+
+    `excuse(rid, fila_del_estado)` = True saca ese job de la cuenta: lo usa el
+    gate de los boards cuando lo UNICO que falto es una fuente que ese correo no
+    espera (Retail JE vacio, Eve 2026-12-12). Sin `excuse` nada cambia.
     """
     today = today or dt.datetime.now(CENTRAL).date()
     ds = _state(today)
@@ -344,6 +350,8 @@ def day_is_clean(report_ids: Sequence[str],
     reports = ds.get("reports") or {}
     chain = dependency_closure(report_ids)
     own = _resolve_ids(own_ids if own_ids is not None else report_ids)
+    if excuse is not None:
+        chain = [r for r in chain if not excuse(r, reports.get(r) or {})]
     upstream = [r for r in chain if r not in own]
 
     # ---- 0. día de viaje: lo de arriba que mañana se rehace no frena ---------

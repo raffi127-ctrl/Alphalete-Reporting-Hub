@@ -17,6 +17,7 @@ Pins the decisions, not the Slack wording:
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import os
 import tempfile
@@ -678,6 +679,74 @@ class OwnJobPendingTest(unittest.TestCase):
 
     def test_own_job_failed_still_holds(self):
         self.assertTrue(self.judge_clean("FAILED"))
+
+
+class EmptyJeTest(unittest.TestCase):
+    """Eve 2026-12-12: JE empty in Tableau held the Org and Country emails four
+    days running. It no longer does; anything else missing still holds."""
+
+    JE = ["section: Retail JE"]
+
+    def judge(self, target, *, missing=None, manifest=None, empty=True,
+              status="INCOMPLETE", alerts=(), other="DONE"):
+        missing = self.JE if missing is None else missing
+        manifest = missing if manifest is None else manifest
+        state = {"reports": {
+            "org_sales_board": {"status": status, "missing": missing},
+            "other_board": {"status": other},
+            target.report_id: {"status": "PENDING"}},
+            "failure_alerts_sent": list(alerts)}
+        seen = {}
+
+        def visual(t, day, new, *, prior=(), late=()):
+            seen["late"] = A.late_sections(late)
+            return {"ok": True, "issues": []}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Fake(Path(tmp), SAT)
+            t = dataclasses.replace(target, images=f.images, grid=lambda: GRID,
+                                    totals=lambda d: [], short_sections=None)
+            chain = ["org_sales_board", "other_board", t.report_id]
+            with mock.patch.object(A.wr, "_state", return_value=state), \
+                    mock.patch.object(A, "STATE_DIR", Path(tmp) / "st"), \
+                    mock.patch.object(A.wr, "dependency_closure",
+                                      return_value=chain), \
+                    mock.patch.object(A.wr, "_scheduled_today",
+                                      return_value=set(chain)), \
+                    mock.patch.object(A.wr, "is_travel_day",
+                                      return_value=False), \
+                    mock.patch.object(A.wr, "_healed", return_value=False), \
+                    mock.patch.object(A, "visual_review", visual), \
+                    mock.patch("automations.shared.run_manifest.read_manifest",
+                               return_value={"failed": manifest, "run_ts":
+                                             f"{SAT}T05:34:00"}), \
+                    mock.patch("automations.org_sales_board.je_pull.empty_on",
+                               return_value=empty):
+                v = A.judge(t, SAT, {}, tableau=lambda: [], verbose=False)
+        return v, seen
+
+    def test_empty_je_does_not_hold_org_or_country(self):
+        for t in (A.ORG, A.COUNTRY):
+            v, seen = self.judge(t, alerts=["org_sales_board"])
+            self.assertTrue(v.send, v.reasons())
+            self.assertEqual(seen["late"], ["Retail JE"])
+
+    def test_je_broken_some_other_way_still_holds(self):
+        self.assertFalse(self.judge(A.ORG, empty=False)[0].send)
+
+    def test_another_section_missing_still_holds(self):
+        two = self.JE + ["section: B2B"]
+        self.assertFalse(self.judge(A.ORG, missing=two)[0].send)
+        self.assertFalse(self.judge(A.ORG, manifest=two)[0].send)
+
+    def test_a_failed_board_still_holds(self):
+        self.assertFalse(self.judge(A.ORG, status="FAILED")[0].send)
+
+    def test_another_report_failing_still_holds(self):
+        self.assertFalse(self.judge(A.COUNTRY, other="FAILED")[0].send)
+
+    def test_headcount_is_unchanged(self):
+        self.assertFalse(A.HEADCOUNT.skip_empty_je)
 
 
 class HeadcountTargetTest(unittest.TestCase):
