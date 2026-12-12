@@ -1,5 +1,5 @@
 """Call Hub pull — every applicant on an office's call list with their
-STATUS (OPEN / LM1 / LM2 / LM3 / No Answer / On Hold), off the CALL HUB,
+STATUS (Left Message 1..N / OPEN / On Hold / No Answer), off the CALL HUB,
 `index.cfm?p=4000`.
 
 THE PAGE IS p=4000, NOT p=501. Call List > Call Hub. p=501 is the old Call
@@ -21,44 +21,85 @@ mass-text the applicants there was no time to ring. So a single text may be
 the LAST step of a worked applicant, not the only contact they ever had.
 Nothing in p=336 can tell those apart; the status on the call list can.
 
+HOW IT READS (2026-12-12). The hub fills its grid from one POST,
+`/callhub/data/applicants.cfc` method=getSimpleCallListNew, which answers
+JSON with `recordsTotal` and the rows. This pull lets the page make that
+call, copies the page's own request (so the account, user and office ids
+are the page's, never ours), and asks again for EVERY row. 11280's 1,771
+came back in one request in under 2 seconds.
+
+What it replaced, and why both were wrong:
+  * Clicking "Export". It is a menu now (Copy / Excel / PDF / Print / CSV),
+    so the click opened the menu and the wait for a file timed out after
+    2 minutes, every office, every Saturday.
+  * Scrolling the grid as the fallback. The grid is 20 rows a page with a
+    pager, so scrolling read the same 20 twice and called it 40. Every
+    "Call List <office>" tab since September said rows=40.
+And the audit never saw either: its readers (analyze.contact_lookup,
+call_list.load_call_list, never_reached_xlsx) read callList_<office>.xls,
+the EXPORT's file, which no Lucy had ever written. So the "called them"
+side of the drop-off buckets has been empty on every weekly run. This pull
+now writes that file itself, in the export's own 10-column layout and
+wording, so those readers work unchanged.
+
+WHICH ROWS. `show30fltr=true`: everyone on the call list, not only the
+hub's default view (11280 on 12/12: 1,771 on the list, 968 in the default
+view; the default hides people who have been worked to LM 9+ or rested).
+Both counts are printed and kept in the tab's meta line.
+
+EMPTY IS ONLY EMPTY WHEN THE SERVER SAYS SO. recordsTotal=0 from the data
+call is ApplicantStream saying "nobody on this list" (23965 on 12/12, with
+no filter set, from Megan's own login too) — that writes an empty list and
+passes. A data call that fails, or answers fewer rows than its own total,
+fails the office and writes nothing: a partial list read as a whole one is
+the exact mistake this module was rewritten to stop.
+
   lucy rerun sms_call_list --office 11280   # no --machine: goes to the emptiest of Lucy 2/1/3
   ... pull_call_list.py --office 11280 --dry-run
 
-READ-ONLY. Writes tab "Call List <office>" + output/call_list_<office>.json.
+READ-ONLY on ApplicantStream. Writes tab "Call List <office>",
+output/call_list_<office>.json and output/callList_<office>.xls
+(--dry-run writes the two local files only, never the sheet).
 """
 from __future__ import annotations  # Lucy 2 runs Python 3.9 — keep lazy
 
 import argparse
 import datetime as dt
-import io
+import html
 import json
 import re
 import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:
     pass
 
-from automations.recruiting_report import fetch_office as fo
-from automations.recruiting_report import fill as _fill
-from automations.shared.tableau_patchright import appstream_direct_session
-
 CONTROL_SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
 TAB_PREFIX = "Call List"
 OUTPUT_DIR = Path(__file__).resolve().parents[2] / "output"
 COLUMNS = ["applicant", "phone", "email", "status", "job_board", "entered"]
-HEADER_MAP = {
-    "applicant": "applicant", "name": "applicant",
-    "first name": "first", "last name": "last",
-    "phone": "phone", "email": "email", "status": "status",
-    "job board": "job_board", "date entered": "entered",
-    "entered date": "entered", "date": "entered",
-}
 WRITE_CHUNK = 4000
 CELL_CAP = 45000
+
+DATA_PATH = "/callhub/data/applicants.cfc"
+LIST_METHOD = "getSimpleCallListNew"
+CHUNK = 2000            # rows per data call; 11280's 1,771 fit in one
+MAX_CALLS = 50          # 100,000 rows — far past any office; stops a loop
+
+# The Call Hub export's own columns, in its order (the hand export Megan
+# pulled on 2026-09-28). The audit's readers index into these positions:
+# [4] phone, [8] date saved (mm-dd-YYYY), [-1] status.
+EXPORT_HEADER = ["First Name", "Last Name", "Job Board", "Email Address",
+                 "Phone", "Cell Phone", "Rating Stars", "Notes",
+                 "Date Saved to Call List", "Status"]
+
+
+class PullError(RuntimeError):
+    """The office's list could not be read whole. Nothing is written."""
 
 
 def _rqst(page):
@@ -68,111 +109,6 @@ def _rqst(page):
     m = re.search(r"rqst=([A-Za-z0-9_-]+)",
                   page.evaluate("() => document.documentElement.innerHTML") or "")
     return m.group(1) if m else None
-
-
-def diagnose(page):
-    """Everything about the grid in one shot — a wrong guess at the column
-    names otherwise costs a whole queue round trip."""
-    return page.evaluate(
-        r"""() => {
-             const tbls = [...document.querySelectorAll('table')]
-               .filter(t => t.offsetParent !== null)
-               .map(t => ({
-                 rows: t.querySelectorAll('tr').length,
-                 head: [...t.querySelectorAll('tr')].slice(0, 3).map(
-                   tr => [...tr.querySelectorAll('th,td')].map(
-                     c => (c.innerText || '').replace(/\s+/g, ' ').trim()
-                   ).join(' | ')).join('  //  ')}))
-               .sort((a, b) => b.rows - a.rows).slice(0, 4);
-             return {url: location.href, tables: tbls,
-                     pager: ((document.body.innerText || '')
-                             .match(/Page[^\n]{0,40}/) || [''])[0]};
-           }""")
-
-
-def _scrape(page):
-    """Grid rows as dicts, by HEADER NAME — never by position. The call list
-    gains and loses columns per office (Distance and Zip only appear when the
-    office has them set), so an index-based read silently shifts."""
-    got = page.evaluate(
-        r"""(wanted) => {
-             // Pick the table by its HEADER, not by page text. Matching on
-             // innerText picked the toolbar — "Excel - 30 Days", "Apply
-             // Filters", "Page 1 of 47" — which mentions plenty and holds
-             // no applicants, and the read came back with zero rows.
-             const headerOf = (t) => [...t.querySelectorAll('tr')].find(tr => {
-               const cells = [...tr.querySelectorAll('th,td')].map(
-                 c => (c.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase());
-               return cells.includes('status') && cells.includes('phone');
-             });
-             let tbl = null, head = null;
-             for (const t of document.querySelectorAll('table')) {
-               const h = headerOf(t);
-               if (!h) continue;
-               if (!tbl || t.querySelectorAll('tr').length
-                           > tbl.querySelectorAll('tr').length) {
-                 tbl = t; head = h;
-               }
-             }
-             if (!tbl) return {error: 'no table whose header has Phone and Status'};
-             const trs = [...tbl.querySelectorAll('tr')];
-             const names = [...head.querySelectorAll('th,td')].map(
-               c => (c.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase());
-             const out = [];
-             for (const tr of trs) {
-               if (tr === head) continue;
-               const tds = [...tr.querySelectorAll('td')];
-               if (tds.length < 4) continue;
-               const rec = {};
-               tds.forEach((td, i) => {
-                 const key = wanted[names[i]];
-                 if (key) rec[key] = (td.innerText || '')
-                   .replace(/\s+/g, ' ').trim();
-               });
-               if (rec.phone || rec.applicant || rec.first) out.push(rec);
-             }
-             const pager = ((document.body.innerText || '')
-                            .match(/Page\s*\d*\s*of\s*\d+/i) || [''])[0];
-             return {rows: out, columns: names, pager: pager};
-           }""", HEADER_MAP)
-    if got.get("error"):
-        raise RuntimeError("grid: {}".format(got["error"]))
-    if got.get("pager"):
-        print("   grid says: {}".format(got["pager"]), flush=True)
-    for r in got["rows"]:
-        if not r.get("applicant"):
-            r["applicant"] = " ".join(
-                x for x in (r.pop("first", ""), r.pop("last", "")) if x).strip()
-        r.pop("first", None)
-        r.pop("last", None)
-    return got["rows"], got["columns"]
-
-
-def _submit(page):
-    """Click Search / Apply Filters and wait.
-
-    The THIRD page in this app that renders its header and pager but no
-    body until something is submitted — p=336 needed its dates plus
-    Search, p=704 needed Get Report, and this one needs Apply Filters.
-    Assume it of any AppStream grid that comes back with a header and
-    zero rows."""
-    got = page.evaluate(
-        r"""() => {
-             const btns = [...document.querySelectorAll(
-               'input[type=submit], input[type=button], button, a')];
-             const hit = btns.find(b => /^(search|apply filters|go)$/i.test(
-               ((b.innerText || b.value || '').trim())));
-             if (!hit) return 'no search button';
-             hit.click();
-             return 'clicked ' + ((hit.innerText || hit.value || '').trim());
-           }""")
-    print("   submit: {}".format(got), flush=True)
-    try:
-        page.wait_for_load_state("networkidle", timeout=8000)
-    except Exception:  # noqa: BLE001
-        pass          # a polling SPA never goes idle; do not wait 30s for it
-    time.sleep(2.5)
-    return got
 
 
 def _dump_tables(page):
@@ -189,65 +125,226 @@ def _dump_tables(page):
            })).filter(x => x.rows > 1).slice(0, 8)""")
 
 
-def export(page, office):
-    """Click the hub's own Export and read the file it downloads.
+# ── status wording ───────────────────────────────────────────────────────
+def export_status(label: str, code: str = "") -> str:
+    """The hub's grid label in the EXPORT's wording, which is what the
+    audit's readers were written against: analyze.CALLED matches on
+    "Left Message" / "OPEN" / "Open" / "On Hold" / "No Answer".
 
-    Scrolling the grid reached 40 rows of 1,307 and reported success, which
-    is the worst kind of wrong. The page exports the WHOLE list in one
-    click, so the export is the source and the scraper is not. The file is
-    an HTML table named .xls.
+    The grid says "LM 3" where the export said "Left Message 3", and
+    "ON HOLD" where it said "On Hold". Left as the grid's words, every
+    applicant would read as never called."""
+    s = re.sub(r"\s+", " ", label or "").strip()
+    m = re.match(r"^LM\s*(\d+)$", s, re.I)
+    if m:
+        return "Left Message {}".format(int(m.group(1)))
+    u = s.upper()
+    if u == "ON HOLD":
+        return "On Hold"
+    if u == "NO ANSWER":
+        return "No Answer"
+    if u.startswith("OPEN (CAME OFF HOLD"):
+        return "Open (Came Off Hold)"
+    if u == "OPEN":
+        return "OPEN"
+    return s or (code or "").strip()
 
-    Megan had to do this by hand to get today's answer; a weekly report that
-    depends on somebody remembering to export goes stale silently, which is
-    the failure this whole audit keeps finding elsewhere."""
-    import html as _html
-    with page.expect_download(timeout=120000) as got:
-        clicked = page.evaluate(
+
+def _saved(entered: str) -> str:
+    """'12/11/2026' -> '12-11-2026' (the export's date format)."""
+    return (entered or "").strip().replace("/", "-")
+
+
+def to_record(d: dict) -> dict:
+    """One data-call row -> the tab/JSON record (COLUMNS)."""
+    return {
+        "applicant": " ".join(x for x in ((d.get("first") or "").strip(),
+                                          (d.get("last") or "").strip()) if x),
+        "phone": (d.get("phone") or d.get("cellPhone") or "").strip(),
+        "email": (d.get("email") or "").strip(),
+        "status": export_status(d.get("statusLabel"), d.get("status")),
+        "job_board": (d.get("board") or "").strip(),
+        "entered": _saved(d.get("entered")),
+    }
+
+
+def export_html(rows: list, meta: str) -> str:
+    """The rows as the hub's own export file: an HTML table named .xls,
+    title line, header, then 10 cells per applicant."""
+    e = lambda v: html.escape("" if v is None else str(v))
+    out = ['<table border="1">',
+           '<tr><td colspan="10"><b>{}</b></td></tr>'.format(e(meta)),
+           "<tr>" + "".join("<th>{}</th>".format(e(h))
+                            for h in EXPORT_HEADER) + "</tr>"]
+    for d in rows:
+        rating = d.get("rating")
+        cells = [
+            (d.get("first") or "").strip(), (d.get("last") or "").strip(),
+            (d.get("board") or "").strip(), (d.get("email") or "").strip(),
+            (d.get("phone") or "").strip(), (d.get("cellPhone") or "").strip(),
+            rating if rating not in (None, 0, "0") else "",
+            re.sub(r"\s+", " ", d.get("jobs") or "").strip(),
+            _saved(d.get("entered")),
+            export_status(d.get("statusLabel"), d.get("status")),
+        ]
+        out.append("<tr>" + "".join("<td>{}</td>".format(e(c))
+                                    for c in cells) + "</tr>")
+    out.append("</table>")
+    return "\n".join(out)
+
+
+# ── the data call ────────────────────────────────────────────────────────
+def capture_list_call(page, timeout_s: float = 25.0) -> str:
+    """The page's OWN getSimpleCallListNew request body, after the office
+    switch. Listening covers the load; if the load's call already went by,
+    the hub's Refresh button makes it again."""
+    seen = {}
+
+    def on_request(req):
+        try:
+            if DATA_PATH in req.url and req.method == "POST":
+                body = req.post_data or ""
+                if LIST_METHOD in body:
+                    seen["body"] = body
+        except Exception:  # noqa: BLE001 — a listener must never raise
+            pass
+
+    page.on("request", on_request)
+    try:
+        page.evaluate(
             r"""() => {
-                 const b = [...document.querySelectorAll(
-                   'button, a, input[type=button], input[type=submit]')]
-                   .find(x => /^export$/i.test(
-                     ((x.innerText || x.value || '').trim())));
-                 if (!b) return 'no Export button';
-                 b.click();
-                 return 'clicked';
+                 const b = [...document.querySelectorAll('button')].find(
+                   x => (x.innerText || '').trim() === 'Refresh');
+                 if (b) b.click();
                }""")
-        if clicked != "clicked":
-            raise RuntimeError(clicked)
-    path = got.value.path()
-    text = io.open(path, encoding="utf-8", errors="replace").read()
-    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", text, re.S | re.I)
-    out = []
-    for row in rows[1:]:
-        cells = [_html.unescape(re.sub(r"<[^>]+>", "", c)).strip()
-                 for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>",
-                                     row, re.S | re.I)]
-        if len(cells) < 10:
-            continue
-        out.append({"applicant": " ".join(x for x in cells[:2] if x),
-                    "job_board": cells[2], "email": cells[3],
-                    "phone": cells[4], "entered": cells[-2],
-                    "status": cells[-1]})
-    # keep a copy where the xlsx builders already look
-    (OUTPUT_DIR / "callList_{}.xls".format(office)).write_text(
-        text, encoding="utf-8")
-    return out
+        end = time.time() + timeout_s
+        while not seen.get("body") and time.time() < end:
+            page.wait_for_timeout(500)
+    finally:
+        try:
+            page.remove_listener("request", on_request)
+        except Exception:  # noqa: BLE001
+            pass
+    if not seen.get("body"):
+        raise PullError("the Call Hub never asked for its list "
+                        "({} {} not seen in {:.0f}s)".format(
+                            DATA_PATH, LIST_METHOD, timeout_s))
+    return seen["body"]
 
 
-def _next_page(page):
-    """Click to the next page of the grid; False when there is no next."""
-    return page.evaluate(
-        r"""() => {
-             const a = [...document.querySelectorAll('a, input[type=button]')]
-               .find(e => /^(next|>|»)$/i.test(
-                 ((e.innerText || e.value || '').trim())));
-             if (!a || a.disabled) return false;
-             a.click();
-             return true;
-           }""")
+def _ask(page, body: str) -> dict:
+    got = page.evaluate(
+        r"""async ([path, body]) => {
+             const r = await fetch(path, {method: 'POST',
+               credentials: 'same-origin',
+               headers: {'Content-Type':
+                         'application/x-www-form-urlencoded; charset=UTF-8'},
+               body: body});
+             return {status: r.status, text: await r.text()};
+           }""", [DATA_PATH, body])
+    if got.get("status") != 200:
+        raise PullError("data call answered HTTP {}".format(got.get("status")))
+    try:
+        j = json.loads(got.get("text") or "")
+    except ValueError:
+        raise PullError("data call did not answer JSON: {!r}".format(
+            (got.get("text") or "")[:120]))
+    if not isinstance(j, dict) or "data" not in j:
+        raise PullError("data call answered without rows: {!r}".format(
+            str(j)[:120]))
+    return j
+
+
+def _with(params: list, **over) -> str:
+    keys = set(over)
+    kept = [(k, v) for k, v in params if k not in keys]
+    return urlencode(kept + [(k, str(v)) for k, v in over.items()])
+
+
+def _total(j: dict) -> int:
+    for k in ("recordsFiltered", "recordsTotal"):
+        if j.get(k) not in (None, ""):
+            return int(j[k])
+    raise PullError("data call gave no total")
+
+
+def fetch_all(page, body: str, *, chunk: int = CHUNK) -> tuple:
+    """(rows, total, default_view_total) — every row on the list.
+
+    Pages through `chunk` at a time until the server's own total is
+    reached; fewer rows than that total is a failure, never a result."""
+    params = parse_qsl(body, keep_blank_values=True)
+    if not dict(params).get("accountId"):
+        raise PullError("the page's request carries no accountId")
+    view = _total(_ask(page, _with(params, start=0, length=1)))
+    rows, total, start = [], None, 0
+    for _ in range(MAX_CALLS):
+        j = _ask(page, _with(params, start=start, length=chunk,
+                             show30fltr="true"))
+        total = _total(j)
+        batch = j.get("data") or []
+        rows.extend(batch)
+        start += len(batch)
+        if not batch or start >= total:
+            break
+    if total is None or len(rows) < total:
+        raise PullError("got {} of the {} the server counts".format(
+            len(rows), total))
+    ids = [r.get("popId") or r.get("id") for r in rows]
+    if len(set(ids)) != len(ids):
+        raise PullError("{} rows but only {} different applicants — the "
+                        "paging repeated itself".format(len(ids), len(set(ids))))
+    return rows, total, view
+
+
+def _office_on_page(page) -> str:
+    """The office id the hub's header names (#11280 • …), or ''."""
+    try:
+        txt = page.evaluate(
+            r"""() => {
+                 const h = document.querySelector('header, nav, .navbar');
+                 return ((h && h.innerText) || document.body.innerText || '')
+                        .slice(0, 600);
+               }""") or ""
+    except Exception:  # noqa: BLE001
+        return ""
+    m = re.search(r"#(\d{4,6})\b", txt)
+    return m.group(1) if m else ""
+
+
+def pull_office(page, office: str, tok: str, accounts: dict) -> tuple:
+    """(rows, total, view) for one office, or raise PullError."""
+    from automations.recruiting_report import fetch_office as fo
+    if fo._switch_office(page, office, "") is False:
+        raise PullError("this ApplicantStream login cannot reach office "
+                        "{}".format(office))
+    page.wait_for_timeout(1500)
+    tok = _rqst(page) or tok
+    page.goto("https://www.applicantstream.com/index.cfm?rqst={}&p=4000"
+              .format(tok), wait_until="domcontentloaded", timeout=40000)
+    # NO networkidle: the hub keeps polling and never goes idle.
+    try:
+        page.wait_for_selector("table", timeout=30000)
+    except Exception:  # noqa: BLE001
+        pass
+    page.wait_for_timeout(3000)
+    shown = _office_on_page(page)
+    if shown and shown != office:
+        raise PullError("the hub is on office {} — another job switched it "
+                        "while this one was reading".format(shown))
+    body = capture_list_call(page)
+    acct = dict(parse_qsl(body, keep_blank_values=True)).get("accountId", "")
+    other = [o for o, a in accounts.items() if a == acct and o != office]
+    if other:
+        raise PullError("account {} already read as office {} — the switch "
+                        "did not take".format(acct, other[0]))
+    accounts[office] = acct
+    rows, total, view = fetch_all(page, body)
+    return rows, total, view
 
 
 def _write_tab(records, meta, office):
+    from automations.recruiting_report import fill as _fill
     tab = "{} {}".format(TAB_PREFIX, office)
     sh = _fill._client().open_by_key(CONTROL_SHEET_ID)
     try:
@@ -270,9 +367,9 @@ def _write_tab(records, meta, office):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--office", default="11280", help="one id or a comma list")
-    ap.add_argument("--max-pages", type=int, default=250,
-                    help="scroll steps; the hub adds ~20 rows a step, so "
-                         "1,300 applicants needs ~70")
+    # Accepted and ignored: the scroll reader it sized is gone (2026-12-12),
+    # and the Hub card / old queue rows may still pass it.
+    ap.add_argument("--max-pages", type=int, default=0, help=argparse.SUPPRESS)
     # Accepted and ignored: weekly_run hands every pull --week, and this one
     # rejecting it killed the 2026-10-10 Saturday run before it opened a
     # page. The call list is a snapshot of each applicant's CURRENT status
@@ -281,112 +378,64 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
 
+    from automations.shared.tableau_patchright import appstream_direct_session
+
     offices = [o.strip() for o in str(a.office).split(",") if o.strip()]
     OUTPUT_DIR.mkdir(exist_ok=True)
-    rc = 0
+    failed = []
+    accounts = {}
     with appstream_direct_session(verbose=True) as page:
         page.wait_for_timeout(3000)
         tok = _rqst(page)
         if not tok:
             raise RuntimeError("no rqst token on the console page")
         for office in offices:
-            fo._switch_office(page, office, "")
-            page.wait_for_timeout(1500)
-            tok = _rqst(page) or tok
-            page.goto("https://www.applicantstream.com/index.cfm?rqst={}&p=4000"
-                      .format(tok), wait_until="domcontentloaded", timeout=40000)
-            # NO networkidle here. The hub is a React app that keeps polling,
-            # so it never goes idle and the wait just times out after 30s and
-            # kills the run. Wait for the grid itself instead.
             try:
-                page.wait_for_selector("table", timeout=30000)
-            except Exception:  # noqa: BLE001
-                pass
-            page.wait_for_timeout(6000)
-            time.sleep(2.0)
-            d = diagnose(page)
-            print("[call_list] {} diagnose: {}".format(office, d["pager"]),
-                  flush=True)
-            for t in d["tables"][:2]:
-                print("   table {} rows | {}".format(t["rows"], t["head"][:200]),
-                      flush=True)
-            # the export first: it is the whole list, in one click
-            records, cols, seen = [], [], set()
-            try:
-                records = export(page, office)
-                print("   export: {} rows".format(len(records)), flush=True)
-            except Exception as e:  # noqa: BLE001 — fall back to scrolling
-                print("   export failed ({}), scrolling instead".format(
-                    str(e).splitlines()[0][:80]), flush=True)
-            for n in range(0 if records else a.max_pages):
-                try:
-                    got, cols = _scrape(page)
-                except Exception as e:  # noqa: BLE001
-                    print("[call_list] {}: {}".format(office, e), flush=True)
-                    rc = 1
-                    break
-                records.extend(got)
-                print("   page {}: {} rows (total {})".format(
-                    n + 1, len(got), len(records)), flush=True)
-                before = len(seen)
-                for r in got:
-                    key = (r.get("phone") or "") + "|" + (r.get("applicant") or "")
-                    if key not in seen:
-                        seen.add(key)
-                # Scroll the GRID's own container, not the page. Scrolling
-                # document.scrollingElement moved nothing and the read
-                # stopped at 40 of 1,307 rows, which looked like a finished
-                # answer. Walk up from the table to the first ancestor that
-                # actually overflows.
-                page.evaluate(
-                    r"""() => {
-                         const tbl = [...document.querySelectorAll('table')]
-                           .sort((a, b) => b.querySelectorAll('tr').length
-                                         - a.querySelectorAll('tr').length)[0];
-                         let el = tbl;
-                         while (el && el !== document.body) {
-                           if (el.scrollHeight > el.clientHeight + 40) break;
-                           el = el.parentElement;
-                         }
-                         const target = (el && el !== document.body)
-                           ? el : (document.scrollingElement || document.body);
-                         target.scrollTop = target.scrollHeight;
-                         target.dispatchEvent(new Event('scroll',
-                           {bubbles: true}));
-                         window.dispatchEvent(new Event('scroll'));
-                       }""")
-                page.wait_for_timeout(1800)
-                if len(seen) == before:
-                    break          # scrolling stopped adding anyone
-                try:
-                    page.wait_for_load_state("networkidle", timeout=8000)
-                except Exception:  # noqa: BLE001
-                    pass
-                time.sleep(1.5)
-            if not records:
-                print("[call_list] {}: nothing scraped — dumping the page so "
-                      "the next attempt is not another guess".format(office),
-                      flush=True)
+                rows, total, view = pull_office(page, office, tok, accounts)
+            except Exception as e:  # noqa: BLE001 — one office, not the run
+                failed.append(office)
+                print("[call_list] {}: FAILED — {}".format(
+                    office, str(e).splitlines()[0][:200]), flush=True)
                 for t in _dump_tables(page):
                     print("   table {} ({} rows, visible={})".format(
                         t["i"], t["rows"], t["vis"]), flush=True)
                     for line in t["first"]:
                         print("      {}".format(line), flush=True)
-                rc = 1
                 continue
-            print("[call_list] {} columns seen: {}".format(office, cols),
-                  flush=True)
+            records = [to_record(d) for d in rows]
+            meta = ("call list {:%Y-%m-%d %H:%M} office={} rows={} "
+                    "(default view {})".format(dt.datetime.now(), office,
+                                               len(records), view))
+            if not records:
+                print("[call_list] {}: ApplicantStream says 0 on the call "
+                      "list (data call total=0) — an empty list, not a "
+                      "failed read".format(office), flush=True)
+            else:
+                by = {}
+                for r in records:
+                    k = re.sub(r"\s+\d+$", "", r["status"]) or "(blank)"
+                    by[k] = by.get(k, 0) + 1
+                print("[call_list] {}: {} on the list ({} in the default "
+                      "view) — {}".format(
+                          office, len(records), view,
+                          ", ".join("{} {}".format(k, n) for k, n in
+                                    sorted(by.items(), key=lambda x: -x[1]))),
+                      flush=True)
             (OUTPUT_DIR / "call_list_{}.json".format(office)).write_text(
-                json.dumps(records, ensure_ascii=False))
-            meta = "call list {:%Y-%m-%d %H:%M} office={} rows={}".format(
-                dt.datetime.now(), office, len(records))
+                json.dumps(records, ensure_ascii=False), encoding="utf-8")
+            (OUTPUT_DIR / "callList_{}.xls".format(office)).write_text(
+                export_html(rows, meta), encoding="utf-8")
             if a.dry_run:
-                print("[call_list] DRY RUN — no sheet write. " + meta, flush=True)
+                print("[call_list] DRY RUN — no sheet write. " + meta,
+                      flush=True)
                 continue
             tab, n = _write_tab(records, meta, office)
             print("[call_list] {}: {} rows → tab '{}'".format(office, n, tab),
                   flush=True)
-    return rc
+    if failed:
+        print("[call_list] FAILED: {} of {} office(s): {}".format(
+            len(failed), len(offices), ", ".join(failed)), flush=True)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

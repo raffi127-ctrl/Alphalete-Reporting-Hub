@@ -960,10 +960,10 @@ def load_contact(office):
                     continue
             email[ph].append(when)
     import re as _re
-    for folder in (Path.home() / "Downloads", OUTPUT_DIR):
-        f = folder / "callList_{}.xls".format(office)
-        if not f.exists():
-            continue
+    # Newest file wins (see call_list.export_files): a stale hand export in
+    # Downloads must not shadow the Saturday pull's fresh one in output/.
+    from automations.sms_audit.call_list import export_files
+    for f in export_files(office)[:1]:
         text = f.read_text(encoding="utf-8", errors="replace")
         for row in _re.findall(r"<tr[^>]*>(.*?)</tr>", text, _re.S | _re.I):
             cells = [_html.unescape(_re.sub(r"<[^>]+>", "", c)).strip()

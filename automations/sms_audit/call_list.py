@@ -52,16 +52,24 @@ def _date(s):
         return None
 
 
+def export_files(office):
+    """Every callList_<office>.xls on disk, newest first."""
+    found = [folder / "callList_{}.xls".format(office) for folder in LOOK_IN]
+    found = [f for f in found if f.exists()]
+    return sorted(found, key=lambda f: f.stat().st_mtime, reverse=True)
+
+
 def load_call_list(office):
     """[{name, phone, saved, status}] from callList_<office>.xls.
 
     AppStream calls it .xls; it is an HTML table. Returns ([], None) when
     no export has been pulled — a missing file is a check we cannot run,
-    never a zero."""
-    for folder in LOOK_IN:
-        f = folder / "callList_{}.xls".format(office)
-        if not f.exists():
-            continue
+    never a zero.
+
+    The NEWEST file wins, not the first folder: pull_call_list writes this
+    file to output/ every Saturday since 2026-12-12, and a months-old hand
+    export left in Downloads must not shadow it."""
+    for f in export_files(office)[:1]:
         text = f.read_text(encoding="utf-8", errors="replace")
         out = []
         for row in re.findall(r"<tr[^>]*>(.*?)</tr>", text, re.S | re.I):
