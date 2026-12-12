@@ -144,6 +144,27 @@ class JobNameTests(unittest.TestCase):
         self.assertEqual(m.group(1), "automations.focus_office_att.daily")
 
 
+class PicturesDue(unittest.TestCase):
+    NOW = dt.datetime(2026, 12, 18, 14, 0)
+
+    def test_weekly(self):
+        self.assertTrue(sw.pictures_due({}, self.NOW, 70))           # never run
+        self.assertFalse(sw.pictures_due({"pictures_sweep": "2026-12-12"},
+                                         self.NOW, 70))               # 6 days
+        self.assertTrue(sw.pictures_due({"pictures_sweep": "2026-12-11"},
+                                        self.NOW, 70))                # 7 days
+
+    def test_sooner_when_low_but_once_a_day(self):
+        st = {"pictures_sweep": "2026-12-17"}
+        self.assertTrue(sw.pictures_due(st, self.NOW, 15))
+        st["pictures_try"] = "2026-12-18"
+        self.assertFalse(sw.pictures_due(st, self.NOW, 15))
+
+    def test_never_during_the_4am_batch(self):
+        self.assertFalse(sw.pictures_due({}, self.NOW.replace(hour=4), 5))
+        self.assertFalse(sw.pictures_due({}, self.NOW.replace(hour=3), 5))
+
+
 if __name__ == "__main__":
     unittest.main()
 

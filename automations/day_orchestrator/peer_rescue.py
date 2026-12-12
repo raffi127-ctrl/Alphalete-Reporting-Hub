@@ -54,6 +54,14 @@ SSH_USER = {"Lucy 1": "alphalete", "Lucy 2": "lucy2", "Lucy 3": "lucy3",
 #: Office-network sources only. A peer key used from anywhere else is refused
 #: by sshd before the script runs.
 FROM = "192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,fe80::/10,127.0.0.1,::1"
+#: The ONE verb a Lucy's own key may run on itself, and only from this Mac.
+#: Messages keeps a copy of every picture Lucy texts (~1 GB a day on Lucy 4)
+#: and the queue's background jobs can't read Messages' folder -- an SSH
+#: login can. So once a week each Lucy logs into itself to delete its own
+#: pictures older than 30 days (Megan, 2026-12-11: "Yes, weekly"). Itself,
+#: not a neighbour: no Lucy's cleanup depends on another being up.
+SELF_VERB = "oldpictures"
+SELF_FROM = "127.0.0.1,::1"
 #: Who to ask, in order, among the peers whose queue is answering. The rescuer
 #: has to be on the SAME network as the frozen box, so the office minis come
 #: first: Lucy 3 (least loaded in the mornings), Lucy 1, Lucy 4. Lucy 2 is a
@@ -138,15 +146,25 @@ def this_machine() -> Optional[str]:
 
 
 # --- authorized_keys (pure) ---------------------------------------------------
-def authorized_line(machine: str, pubkey: str, script: str) -> str:
-    """One pinned authorized_keys line for `machine`'s peer key."""
+def authorized_line(machine: str, pubkey: str, script: str, *,
+                    only_verb: str = "") -> str:
+    """One pinned authorized_keys line for `machine`'s peer key.
+
+    only_verb: the line for this Lucy's OWN key -- from this Mac only, and the
+    verb is fixed here, so whatever the caller asks for, that is what runs."""
     parts = (pubkey or "").split()
     if len(parts) < 2 or not parts[0].startswith(("ssh-", "ecdsa-")):
         raise ValueError("not an SSH public key: %r" % (pubkey or "")[:40])
     cmd = "/bin/bash %s" % shlex.quote(script)
+    src, tag = FROM, machine.replace(" ", "")
+    if only_verb:
+        if only_verb not in VERBS:
+            raise ValueError("not a verb: %r" % only_verb)
+        cmd = "SSH_ORIGINAL_COMMAND=%s %s" % (only_verb, cmd)
+        src, tag = SELF_FROM, tag + "-self"
     cmd = cmd.replace("\\", "\\\\").replace('"', '\\"')
     return 'restrict,from="%s",command="%s" %s %s %s%s' % (
-        FROM, cmd, parts[0], parts[1], MARK, machine.replace(" ", ""))
+        src, cmd, parts[0], parts[1], MARK, tag)
 
 
 def merge_authorized(existing: str, lines: Iterable[str]) -> str:
@@ -294,6 +312,10 @@ def sync(dry_run: bool = False) -> Tuple[bool, str]:
             lines.append(authorized_line(m, k, script))
         except ValueError:
             bad.append(m)
+    try:
+        lines.append(authorized_line(me, pub, script, only_verb=SELF_VERB))
+    except ValueError:
+        bad.append(me)
     old = AUTHORIZED.read_text() if AUTHORIZED.exists() else ""
     new = merge_authorized(old, lines)
     changed = new != old
@@ -320,6 +342,23 @@ def sync(dry_run: bool = False) -> Tuple[bool, str]:
         msg.append("unreadable key for: %s" % ", ".join(bad))
     msg += keep
     return True, "\n".join(msg)
+
+
+def prune_own_pictures(timeout: int = 1500) -> Tuple[bool, str]:
+    """Delete THIS Lucy's Messages pictures older than 30 days, by logging into
+    itself with its own key (the self line sync() installs). stall_watch calls
+    it once a week. Returns (worked, one line of what happened)."""
+    if not KEY.exists():
+        return False, "no peer key on this Mac (run `lucy peer_keys_sync`)"
+    import getpass
+    rc, out = _ssh(getpass.getuser(), "127.0.0.1", SELF_VERB, peer_key=True,
+                   timeout=timeout)
+    ok = "OLDPICTURES-DONE" in out
+    said = [l.strip() for l in out.splitlines()
+            if l.strip() and "OLDPICTURES-DONE" not in l]
+    if not said:
+        return ok, "no answer (ssh exit %d)" % rc
+    return ok, " · ".join(said)[-400:]
 
 
 def main(argv=None) -> int:

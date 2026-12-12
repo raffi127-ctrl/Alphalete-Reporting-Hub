@@ -54,6 +54,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
@@ -75,6 +76,12 @@ DISK_LOW_GB = 20
 DISK_CLEAR_GB = 25
 # Days of once-a-day free-space readings kept for the "GB a day" pace.
 DISK_HISTORY_DAYS = 14
+# Messages keeps a copy of every picture Lucy texts -- Lucy 4 ~1 GB a day, the
+# 77 GB that filled it on 12/11. Each Lucy deletes its own older than 30 days
+# this often (Megan, 2026-12-11: "Yes, weekly"), and any day space is low.
+PICTURES_EVERY_DAYS = 7
+# Never during the 4am batch.
+PICTURES_QUIET_HOURS = (3, 4)
 # The orchestrator's default when an entry names no timeout_minutes.
 DEFAULT_LIMIT_MIN = 45
 
@@ -360,6 +367,21 @@ def _save(st: dict) -> None:
 
 
 # -------------------------------------------------------------------- check
+def pictures_due(st: dict, now: dt.datetime, free: float) -> bool:
+    """Time for this Lucy's weekly Messages-picture cleanup? One try a day at
+    most, so a refused login doesn't retry every 10 minutes."""
+    if now.hour in PICTURES_QUIET_HOURS:
+        return False
+    today = now.date()
+    if st.get("pictures_try") == today.isoformat():
+        return False
+    try:
+        last = dt.date.fromisoformat(st.get("pictures_sweep") or "")
+    except ValueError:
+        return True
+    return (today - last).days >= PICTURES_EVERY_DAYS or free < DISK_LOW_GB
+
+
 def check(machine: str, *, rows: Optional[List[dict]] = None,
           now: Optional[dt.datetime] = None, dry_run: bool = False) -> int:
     """Run the checks for THIS machine; open/close incidents. `rows` = the
@@ -389,6 +411,22 @@ def check(machine: str, *, rows: Optional[List[dict]] = None,
             print("[stall_watch] %s" % disk_cleanup.run(dry_run=dry_run))
             st["chrome_sweep"] = now.date().isoformat()
             free = free_gb()
+        #    Messages' picture copies: weekly, by this Lucy on itself.
+        if sys.platform == "darwin" and pictures_due(st, now, free):
+            from automations.day_orchestrator import peer_rescue
+            if dry_run:
+                print("[stall_watch] would delete Messages pictures older "
+                      "than 30 days")
+            else:
+                st["pictures_try"] = now.date().isoformat()
+                _save(st)
+                ok, said = peer_rescue.prune_own_pictures()
+                if ok:
+                    st["pictures_sweep"] = now.date().isoformat()
+                st["pictures_result"] = said[:300]
+                print("[stall_watch] Messages pictures: %s%s"
+                      % ("" if ok else "DIDN'T RUN -- ", said))
+                free = free_gb()
         pace = disk_pace(st.setdefault("disk_free", {}), now.date(), free)
         _save(st)
         key = disk_key(machine)

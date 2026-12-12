@@ -68,6 +68,29 @@ class AuthorizedKeys(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("ED25519", r.stdout)
 
+    def test_self_line_runs_one_verb_from_this_mac_only(self):
+        line = PR.authorized_line("Lucy 4", PUB, SCRIPT, only_verb="oldpictures")
+        self.assertTrue(line.startswith('restrict,from="127.0.0.1,::1",'), line)
+        self.assertIn('command="SSH_ORIGINAL_COMMAND=oldpictures /bin/bash %s"'
+                      % SCRIPT, line)
+        self.assertTrue(line.endswith(" lucy-peer:Lucy4-self"), line)
+        self.assertTrue(PR._ours(line))        # a re-sync replaces it too
+        with self.assertRaises(ValueError):
+            PR.authorized_line("Lucy 4", PUB, SCRIPT, only_verb="rm -rf")
+
+    def test_self_line_is_valid_for_sshd(self):
+        with tempfile.TemporaryDirectory() as d:
+            k = Path(d) / "k"
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "",
+                            "-f", str(k)], check=True, capture_output=True)
+            line = PR.authorized_line("Lucy 4", (Path(d) / "k.pub").read_text(),
+                                      SCRIPT, only_verb="oldpictures")
+            p = Path(d) / "authorized_keys"
+            p.write_text(line + "\n")
+            r = subprocess.run(["ssh-keygen", "-l", "-f", str(p)],
+                               capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_refuses_a_non_key(self):
         for bad in ("", "hello world", "-----BEGIN OPENSSH PRIVATE KEY-----"):
             with self.assertRaises(ValueError):
