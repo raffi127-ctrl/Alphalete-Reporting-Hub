@@ -307,6 +307,8 @@ OWNER_ANSWERS = {
     # MJ = Amjad Malhas (Raf's office team) answered "Rafael Hidalgo" 11/26 after the
     # Nov 25 11:55 AM recording.
     "U0488R0E9D5": "Rafael Hidalgo",
+    # Bryan H answered "Colten Wright" 12/12 after the Dec 11 10:08 AM recording.
+    "U0CGDVD0V29": "Colten Wright",
 }
 
 
