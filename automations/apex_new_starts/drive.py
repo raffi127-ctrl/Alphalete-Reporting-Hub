@@ -1444,8 +1444,42 @@ def open_from_roster(page, people=None, log=print) -> bool:
         log("    no full name to find on the roster")
         return False
     given, surname = parts[0], parts[-1]
-    marked = page.evaluate(
-        r"""(p) => {
+
+    def _mark() -> str:
+        return page.evaluate(_FIND_EDIT_ROW,
+                             {"given": given.lower(),
+                              "surname": surname.lower()})
+
+    marked = _mark()
+    if not marked:
+        # THE ROW IS ON ANOTHER ROSTER TAB. The triage leaves the page on
+        # Active (`_rule_out_the_active` opens it last), and somebody who is
+        # still on PENDING has no row there at all -- so this reported "no
+        # Edit button on a row" and the walk stopped with nothing filled.
+        # Raf's 12/12 send: 19 of 26 held exactly that way, every one of them
+        # already logged as "on Pending under this spelling", while the one
+        # person who went in was the one the roster called active.
+        #
+        # Pending first, because that is where a new start is. The two-name
+        # match below is unchanged, so looking on a second tab cannot open
+        # somebody else's record -- it can only find the row that was always
+        # theirs.
+        for tab in ("Pending", "Active"):
+            log("    not on this roster tab — trying %s" % tab)
+            if not open_roster_tab(page, tab, log=log):
+                continue
+            page.wait_for_timeout(1200)
+            marked = _mark()
+            if marked:
+                break
+    if not marked:
+        log("    no Edit button on a row for %s" % name)
+        return False
+    log("    opening %s from the roster (%s)" % (name, marked))
+    return _press_edit(page, log=log)
+
+
+_FIND_EDIT_ROW = r"""(p) => {
              document.querySelectorAll('[data-ans-edit]')
                .forEach(e => e.removeAttribute('data-ans-edit'));
              const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -1458,17 +1492,18 @@ def open_from_roster(page, people=None, log=print) -> bool:
                if (b) { b.setAttribute('data-ans-edit', '1');
                         return norm(tr.innerText).slice(0, 60); }
              }
-             return ''; }""",
-        {"given": given.lower(), "surname": surname.lower()})
-    if not marked:
-        log("    no Edit button on a row for %s" % name)
-        return False
-    log("    opening %s from the roster (%s)" % (name, marked))
-    # THREE WAYS, AND THE URL DECIDES. Neither a plain click nor a forced one
-    # got off the roster: the first timed out on actionability, the second
-    # raised while waiting for a load that had already happened. So each way
-    # is tried, every failure is survivable, and the only thing that counts
-    # as success is the address bar (Luis Frias, 2026-11-24).
+             return ''; }"""
+
+
+def _press_edit(page, log=print) -> bool:
+    """Press the Edit button this run has marked, and prove it left the roster.
+
+    THREE WAYS, AND THE URL DECIDES. Neither a plain click nor a forced one
+    got off the roster: the first timed out on actionability, the second
+    raised while waiting for a load that had already happened. So each way
+    is tried, every failure is survivable, and the only thing that counts as
+    success is the address bar (Luis Frias, 2026-11-24).
+    """
     def _landed(seconds=10):
         for _ in range(seconds * 2):
             if "/employees/" in (page.url or ""):

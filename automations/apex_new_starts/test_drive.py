@@ -1342,3 +1342,61 @@ def test_inactive_never_reads_as_active():
     body = inspect.getsource(drive.roster_statuses)
     assert body.index("'inactive'") < body.index("'active'")
     assert "[^a-z]" in body, "matched on a boundary, not as a substring"
+
+
+def test_a_row_on_another_roster_tab_is_still_found():
+    """Nobody on Pending has a row on Active, so the search moves tabs.
+
+    THIS HELD 19 OF 26 PEOPLE. The triage ends on the Active tab
+    (`_rule_out_the_active` opens it last), and a new start is still on
+    PENDING -- so the row search found nothing, `open_from_roster` said "no
+    Edit button on a row", and the walk stopped with all three tabs
+    untouched. Every one of those 19 had already been logged as "on Pending
+    under this spelling" in the same run; the one person who went in was the
+    one the roster called active.
+    """
+    from automations.apex_new_starts import drive as D
+
+    class Page:
+        url = "https://apex.example.com/roster"
+
+        def __init__(self):
+            self.tab = "Active"
+            self.asked = []
+            self.clicked = []
+
+        def evaluate(self, js, arg=None):
+            if js is D._FIND_EDIT_ROW:
+                self.asked.append(self.tab)
+                # The row exists on Pending only.
+                return ("ada fournier pending" if self.tab == "Pending"
+                        else "")
+            return ""
+
+        def wait_for_timeout(self, _ms):
+            pass
+
+        def click(self, *a, **k):
+            self.clicked.append(a)
+            Page.url = "https://apex.example.com/employees/77/edit/x"
+
+    page = Page()
+    told = []
+
+    def open_tab(p, label, log=print):
+        p.tab = label
+        return True
+
+    real = D.open_roster_tab
+    D.open_roster_tab = open_tab
+    try:
+        got = D.open_from_roster(page, [{"name": "Ada Fournier"}],
+                                 log=told.append)
+    finally:
+        D.open_roster_tab = real
+        Page.url = "https://apex.example.com/roster"
+
+    assert got is True, told
+    assert "Active" in page.asked and "Pending" in page.asked, page.asked
+    assert any("trying Pending" in t for t in told), told
+    assert not any("no Edit button" in t for t in told), told
