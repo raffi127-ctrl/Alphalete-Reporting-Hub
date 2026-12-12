@@ -79,7 +79,12 @@ def prev_post_day(today: dt.date) -> dt.date:
 
 # Any post that looks like a day's 1st-rounds thread, whatever the office's
 # own wording -- minus Lucy's own posts about 1st rounds.
-_ANY_FIRST_ROUNDS = re.compile(r"\b(1st|first)\s*rounds?\b", re.I)
+# Tre 12/10-12/11: "THURSDAY 12/10 FIRST RNDS", "FRIDAY 12/11 INTERVIEWS" -- a
+# title opening with weekday + date counts too, so a new wording goes RED with
+# its title instead of "office paused?".
+_ANY_FIRST_ROUNDS = re.compile(
+    r"\b(1st|first)\s*(rounds?|rnds?|rds?)\b"
+    r"|^\W*(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W*\d{1,2}/\d{1,2}\b(?!.*\b(?:2nd|second)\b)", re.I)
 _NOT_THE_THREAD = re.compile(r"scorecard|recording|not being recorded|calendar|booked", re.I)
 
 

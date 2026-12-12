@@ -15,9 +15,29 @@ class SlotMinutes(unittest.TestCase):
         self.assertEqual(collect.slot_minutes("10:20am"), 10 * 60 + 20)
         self.assertEqual(collect.slot_minutes("12:00"), 12 * 60)
         self.assertEqual(collect.slot_minutes("9:40"), 9 * 60 + 40)
+        # Tre 12/10 and 12/11
+        self.assertEqual(collect.slot_minutes("2PM SLOT"), 14 * 60)
+        self.assertEqual(collect.slot_minutes("3:40 SLOT"), 15 * 60 + 40)
+        self.assertEqual(collect.slot_minutes("6pm slot"), 18 * 60)
+        self.assertEqual(collect.slot_minutes("1:20 interviews"), 13 * 60 + 20)
+
+    def test_tre_titles(self):
+        rx = config.office("tre")["sources"][0]["thread_re"]
+        for t in ("WEDNESDY 12/9", "THURSDAY 12/10 FIRST RNDS", "FRIDAY 12/11 INTERVIEWS",
+                  "MISSION III MANAGEMENT - 1st Rounds - November 13"):
+            self.assertTrue(rx.search(t), t)
+        for t in ("FRIDAY 12/11 2ND RNDS", "Friday 12/11 orientation", "End of Day Report",
+                  "1st Round Scorecards — Tre — Mon 11/30"):
+            self.assertFalse(rx.search(t), t)
+
+    def test_audit_sees_a_new_wording(self):
+        from automations.ad_photo_threads import channel_audit as ca
+        for t in ("THURSDAY 12/10 FIRST RNDS", "FRIDAY 12/11 CANDIDATES"):
+            self.assertTrue(ca._ANY_FIRST_ROUNDS.search(t), t)
+        self.assertFalse(ca._ANY_FIRST_ROUNDS.search("FRIDAY 12/11 2ND ROUNDS"))
 
     def test_not_a_slot(self):
-        for t in ("", "no show for 3:20", "Chazz Treat: 2pm", "WEDNESDY 12/9", "13:00"):
+        for t in ("", "NO SHOW 3:20", "no show for 3:20", "Chazz Treat: 2pm", "WEDNESDY 12/9", "13:00"):
             self.assertIsNone(collect.slot_minutes(t), t)
 
 

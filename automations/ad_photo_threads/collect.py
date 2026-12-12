@@ -636,8 +636,10 @@ def _nickname_alts(name: str, nick: str) -> List[str]:
     return [f"{nick} {last}", nick] if last else [nick]
 
 
-# A reply that is only a time slot: "2pm", "2:40", "3 PM", "*10:20am*".
-_ONLY_TIME = re.compile(r"^\W*(\d{1,2})(?::(\d\d))?\s*([ap])?\.?\s*m?\.?\W*$", re.I)
+# A reply that is only a time slot: "2pm", "2:40", "3 PM", "*10:20am*", and
+# Tre's "2PM SLOT" (12/10) / "1:20 interviews" (12/11). "NO SHOW 3:20" isn't.
+_ONLY_TIME = re.compile(r"^\W*(\d{1,2})(?::(\d\d))?\s*([ap])?\.?\s*m?\.?"
+                        r"(?:\s+(?:time\s*)?(?:slots?|interviews?))?\W*$", re.I)
 # AppStream statuses that mean the person wasn't interviewed in that slot.
 _NOT_SEEN = re.compile(r"no\s*show|cancel|resched|declin", re.I)
 _BOOKED: Dict[tuple, List[Dict]] = {}
