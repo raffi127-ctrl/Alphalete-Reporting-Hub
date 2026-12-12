@@ -6,9 +6,10 @@ they respond quickly if they get a text." Scheduled Saturday 8:30am CST —
 after the 8:00 roll call, so the Slack thread the text links to already
 exists. This replaces Raf hand-texting 30+ leaders every weekend.
 
-Since 2026-08-30 each text lands in a GROUP with Raf and the one leader, not a
-1:1 (Raf via Megan: "make it a group message with him and the leader") — see
-pair_chat.py, which also explains why creating that group needs a Shortcut.
+2026-08-30 to 2026-12-12 each text landed in a GROUP with Raf and the one
+leader (Raf via Megan: "make it a group message with him and the leader").
+Since 2026-12-12 Raf asked to be taken off, so it is a 1:1 again — the switch
+is pair_chat.RAF_IN_GROUP, and pair_chat.py keeps the group route's story.
 
 The copy mirrors the message Raf already sends from Lucy's number (Megan's
 screenshot, 8/23): short ask + the Slack thread link. Two rules survive from
@@ -206,7 +207,12 @@ def solo_fallbacks(outcomes: List["Outcome"]) -> List["Outcome"]:
 
     One definition, used by both the report line and the exit code, so the
     thing we print and the thing we fail on can never drift apart.
+
+    Empty while Raf is off these texts (pair_chat.RAF_IN_GROUP, 2026-12-12):
+    1:1 is then the intended route, not a gap.
     """
+    if not pair_chat.RAF_IN_GROUP:
+        return []
     return [o for o in outcomes
             if o.route == "1:1" and o.skipped != "already texted this week"]
 
@@ -239,7 +245,12 @@ def note_fallbacks(monday, outcomes: List["Outcome"]) -> None:
 
 
 def had_fallback(monday) -> List[str]:
-    """Who went 1:1 at any point this week. [] if nobody did."""
+    """Who went 1:1 at any point this week. [] if nobody did.
+
+    Always [] while Raf is off these texts — a marker left from a week when he
+    was still in them must not turn today's run red."""
+    if not pair_chat.RAF_IN_GROUP:
+        return []
     path = _fallback_marker(monday)
     if not path.exists():
         return []
@@ -270,12 +281,18 @@ def run(rec, send: bool = False) -> List[Outcome]:
     # 2026-08-30). The chat index is read ONCE for the whole sweep: it's a
     # single osascript call over the entire Messages library, and doing it per
     # leader would be 40+ round trips for the same answer.
+    #
+    # Raf off (2026-12-12, pair_chat.RAF_IN_GROUP): no index to read — an empty
+    # list sends every leader through pair_chat.deliver, which goes 1:1.
     chats = None
-    try:
-        chats = pair_chat.list_chats()
-    except Exception as exc:  # noqa: BLE001 — degrade to 1:1, never to nothing
-        print("WARNING: couldn't read the Messages chat list ({}) — texts go "
-              "out 1:1 instead of in a group with Raf.".format(exc))
+    if not pair_chat.RAF_IN_GROUP:
+        chats = []
+    else:
+        try:
+            chats = pair_chat.list_chats()
+        except Exception as exc:  # noqa: BLE001 — degrade to 1:1, never to nothing
+            print("WARNING: couldn't read the Messages chat list ({}) — texts "
+                  "go out 1:1 instead of in a group with Raf.".format(exc))
 
     # CHECKPOINT 2: the master Terminated Reps list (Megan 2026-09-05, "so that
     # there are 2 checkpoints before texting happens"). Checkpoint 1 is the OBCL

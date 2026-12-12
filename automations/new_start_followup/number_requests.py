@@ -196,8 +196,8 @@ def _fill_from_contacts(rec, gaps, client=None, live: bool = False) -> Dict[str,
             details = texts.starts_by_leader(rec.monday)
         body = texts.compose(status, rec.monday, link=link,
                              starts=details.get(status.leader.slack_id))
-        # Same 3-way delivery as the Saturday sweep, so Raf is in this one too
-        # (Megan 2026-08-30: "raf should be included in the text to kenneth").
+        # Same delivery as the Saturday sweep (pair_chat.deliver): 1:1 since
+        # Raf asked off on 2026-12-12; a group with him if RAF_IN_GROUP is on.
         result = pair_chat.deliver(status.leader.phone, body, dry_run=False)
         if not result.get("sent"):
             print("[numbers] SEND FAILED for {}: {}".format(
@@ -374,8 +374,8 @@ def process(rec, live: bool = False) -> dict:
                              .format(status.leader.name))
                 resolved.append(status)
                 continue
-            # Same 3-way delivery as the Saturday sweep — a number that
-            # arrives late still puts Raf in the thread (Raf, 2026-08-30).
+            # Same delivery as the Saturday sweep — 1:1 since Raf asked off
+            # (2026-12-12), so a late number doesn't pull him back in.
             from automations.new_start_followup import pair_chat
             result = pair_chat.deliver(val, body, dry_run=False)
             if result.get("sent"):

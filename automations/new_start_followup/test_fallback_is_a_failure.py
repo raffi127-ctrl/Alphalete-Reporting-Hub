@@ -14,7 +14,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from automations.new_start_followup import texts
+from unittest import mock
+
+from automations.new_start_followup import pair_chat, texts
 
 
 class _Leader:
@@ -46,6 +48,7 @@ class _Monday:
         return self._s
 
 
+@mock.patch.object(pair_chat, "RAF_IN_GROUP", True)
 class SoloFallbackTests(unittest.TestCase):
     def test_a_group_send_is_not_a_fallback(self):
         outs = [_outcome("Willvim", "NEW group with Raf"),
@@ -70,6 +73,7 @@ class SoloFallbackTests(unittest.TestCase):
         self.assertTrue(texts.solo_fallbacks(outs))
 
 
+@mock.patch.object(pair_chat, "RAF_IN_GROUP", True)
 class StickyForTheWeekTests(unittest.TestCase):
     """The retry problem: a second run finds everyone .sent, so solo_fallbacks
     is empty and the run would exit 0 — auto-resolving the incident while Raf

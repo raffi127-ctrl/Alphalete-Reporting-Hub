@@ -1,5 +1,9 @@
 """Deliver each leader's Saturday new-start text into a GROUP chat with Raf.
 
+SWITCHED OFF 2026-12-12 (RAF_IN_GROUP below): Raf asked to be taken off these
+texts, so deliver() now sends 1:1 to the leader. Everything below is the
+history of why the group route exists, kept for the day it is switched back.
+
 Raf (2026-08-30, via Megan): "make it a group message with him and the leader."
 Before this the Saturday sweep sent 42 separate 1:1 iMessages from Lucy 1, and
 Raf never saw the ask land or the reply come back. Every text now goes to a
@@ -49,6 +53,13 @@ from typing import Dict, List, Optional
 # Rafael Hidalgo. Same id report.py @-mentions for the Terminated rows; reused
 # here as the overlay key so his number rides the existing cred-file push.
 RAF_SLACK_ID = "U045Z8N0ZQC"
+
+# OFF since 2026-12-12 — Raf, #admin-staff-local-office: "can we remove me from
+# the group text of these LUCY text messages to leaders that need to reach out
+# to new starts please." Every leader text now goes 1:1 (Lucy -> leader), and a
+# 1:1 is the normal route, not a fallback. Flip back to True to put him in
+# again; the group machinery below is untouched so that is the only change.
+RAF_IN_GROUP = False
 
 # One-time build on Lucy 1. Named like the swag one so they sit together in
 # the Shortcuts list.
@@ -233,11 +244,13 @@ def deliver(leader_phone: str, text: str, *, dry_run: bool = True,
     res = {"sent": False, "mode": "direct", "chat_id": None, "created": False,
            "note": None, "error": None, "recipients": [leader_phone]}
 
-    raf = raf_phone()
-    if not raf:
+    # Raf asked out (2026-12-12): straight to the leader, no group, no note —
+    # this is the intended route, so it must not read as a fallback.
+    raf = raf_phone() if RAF_IN_GROUP else None
+    if RAF_IN_GROUP and not raf:
         res["note"] = ("Raf's number isn't in the phone overlay (key %s) — "
                        "texting the leader 1:1." % RAF_SLACK_ID)
-    else:
+    elif raf:
         res["recipients"] = [raf, leader_phone]
         chat = find_pair([raf, leader_phone], chats=chats)
         if chat:
@@ -297,6 +310,10 @@ def readiness(leader_phones: Optional[List[str]] = None) -> List[str]:
     """
     from automations.swag_welcome.roster import pretty_phone
     lines = ["Raf-group readiness:"]
+    if not RAF_IN_GROUP:
+        lines.append("  OFF — Raf asked to be taken off these texts (2026-12-12). "
+                     "Every leader is texted 1:1.")
+        return lines
 
     raf = raf_phone()
     lines.append("  Raf's number      %s" % (
