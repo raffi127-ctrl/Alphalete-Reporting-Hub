@@ -1344,16 +1344,19 @@ def test_inactive_never_reads_as_active():
     assert "[^a-z]" in body, "matched on a boundary, not as a substring"
 
 
-def test_a_row_on_another_roster_tab_is_still_found():
-    """Nobody on Pending has a row on Active, so the search moves tabs.
+def test_the_roster_is_filtered_before_the_row_is_looked_for():
+    """The roster shows nobody until it is filtered, so this searches first.
 
-    THIS HELD 19 OF 26 PEOPLE. The triage ends on the Active tab
-    (`_rule_out_the_active` opens it last), and a new start is still on
-    PENDING -- so the row search found nothing, `open_from_roster` said "no
-    Edit button on a row", and the walk stopped with all three tabs
-    untouched. Every one of those 19 had already been logged as "on Pending
-    under this spelling" in the same run; the one person who went in was the
-    one the roster called active.
+    THIS HELD 19 OF 26 PEOPLE, TWICE. `search_roster`'s own first line is
+    that Apex's roster lists nobody until a filter is applied -- and
+    `open_from_roster` never applied one, so the rows on screen were
+    whatever the triage's last search had left behind. The single person who
+    went in was the one whose row happened to still be showing; everybody
+    else got "no Edit button on a row" and a walk that stopped with all
+    three tabs untouched.
+
+    The tab matters too: the triage ends on Active and a new start is still
+    on Pending, so a row can be on a tab that is not open.
     """
     from automations.apex_new_starts import drive as D
 
@@ -1362,41 +1365,48 @@ def test_a_row_on_another_roster_tab_is_still_found():
 
         def __init__(self):
             self.tab = "Active"
-            self.asked = []
-            self.clicked = []
+            self.filtered = None
+            self.looked = []
 
         def evaluate(self, js, arg=None):
             if js is D._FIND_EDIT_ROW:
-                self.asked.append(self.tab)
-                # The row exists on Pending only.
-                return ("ada fournier pending" if self.tab == "Pending"
-                        else "")
+                self.looked.append((self.tab, self.filtered))
+                # Their row only shows on Pending, and only once filtered.
+                if self.tab == "Pending" and self.filtered == "Fournier":
+                    return "ada fournier pending"
+                return ""
             return ""
 
         def wait_for_timeout(self, _ms):
             pass
 
         def click(self, *a, **k):
-            self.clicked.append(a)
             Page.url = "https://apex.example.com/employees/77/edit/x"
 
     page = Page()
     told = []
 
+    def search(p, surname, given="", *, log=print):
+        p.filtered = surname
+        return 1
+
     def open_tab(p, label, log=print):
         p.tab = label
+        p.filtered = None      # changing tab clears the filter
         return True
 
-    real = D.open_roster_tab
-    D.open_roster_tab = open_tab
+    real_search, real_tab = D.search_roster, D.open_roster_tab
+    D.search_roster, D.open_roster_tab = search, open_tab
     try:
         got = D.open_from_roster(page, [{"name": "Ada Fournier"}],
                                  log=told.append)
     finally:
-        D.open_roster_tab = real
+        D.search_roster, D.open_roster_tab = real_search, real_tab
         Page.url = "https://apex.example.com/roster"
 
     assert got is True, told
-    assert "Active" in page.asked and "Pending" in page.asked, page.asked
-    assert any("trying Pending" in t for t in told), told
+    # EVERY look happened on a FILTERED table -- never on whatever was left.
+    assert page.looked and all(f == "Fournier" for _t, f in page.looked), \
+        page.looked
+    assert ("Pending", "Fournier") in page.looked, page.looked
     assert not any("no Edit button" in t for t in told), told

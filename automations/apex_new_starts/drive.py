@@ -1450,26 +1450,38 @@ def open_from_roster(page, people=None, log=print) -> bool:
                              {"given": given.lower(),
                               "surname": surname.lower()})
 
-    marked = _mark()
+    def _find_here() -> str:
+        """Filter this tab to them, then look for their row."""
+        rows = search_roster(page, surname, given, log=log)
+        if rows is None:
+            # No filter box on this page. Not a reason to give up: the rows
+            # already on screen may be theirs.
+            log("    (could not filter this tab; looking at what is on it)")
+        page.wait_for_timeout(600)
+        return _mark()
+
+    # SEARCH FIRST. THE ROSTER SHOWS NOBODY UNTIL IT IS FILTERED -- that is
+    # `search_roster`'s own first line, and this function never did it. So
+    # the rows on screen were whatever the triage's last search had left
+    # behind, and the one person who went in on 12/12 was the one whose row
+    # happened to still be showing. Everybody else: "no Edit button on a row"
+    # and a walk that stopped with all three tabs untouched, 19 of 26.
+    #
+    # AND THE TAB MATTERS TOO. The triage ends on Active and a new start is
+    # still on Pending, so the row can be on a tab that is not open. Pending
+    # first, because that is where a new start is.
+    #
+    # The two-name match is unchanged, so neither searching nor changing tab
+    # can open somebody else's payroll record: both only decide which rows
+    # are on screen to be matched.
+    marked = _find_here()
     if not marked:
-        # THE ROW IS ON ANOTHER ROSTER TAB. The triage leaves the page on
-        # Active (`_rule_out_the_active` opens it last), and somebody who is
-        # still on PENDING has no row there at all -- so this reported "no
-        # Edit button on a row" and the walk stopped with nothing filled.
-        # Raf's 12/12 send: 19 of 26 held exactly that way, every one of them
-        # already logged as "on Pending under this spelling", while the one
-        # person who went in was the one the roster called active.
-        #
-        # Pending first, because that is where a new start is. The two-name
-        # match below is unchanged, so looking on a second tab cannot open
-        # somebody else's record -- it can only find the row that was always
-        # theirs.
         for tab in ("Pending", "Active"):
-            log("    not on this roster tab — trying %s" % tab)
+            log("    not found here — trying the %s tab" % tab)
             if not open_roster_tab(page, tab, log=log):
                 continue
             page.wait_for_timeout(1200)
-            marked = _mark()
+            marked = _find_here()
             if marked:
                 break
     if not marked:
