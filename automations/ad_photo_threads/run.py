@@ -393,10 +393,41 @@ def _scheduled_merges() -> None:
         done = state["_scheduled_merges_done"]
 
 
+SATURDAY_AT = 9                   # the office's own hour; the channel audit reads at 8
+_SATURDAY_KEY = "_saturday_catchup_done"
+
+
+def saturday_due(o: dict, now: dt.datetime, state: dict) -> bool:
+    """Tre 12/11: his Friday slots run to ~5:45 PM, after the 4:30 post, and
+    Monday's post starts a new week -- so Saturday morning the closed week is
+    read once more. Only the offices whose people come off AppStream."""
+    return (bool(o.get("slots_from_appstream")) and now.weekday() == 5
+            and now.hour >= SATURDAY_AT
+            and (state.get(_SATURDAY_KEY) or {}).get(o["key"]) != now.date().isoformat())
+
+
+def _saturday_catchup(o: dict, day: dt.date) -> None:
+    from automations.ad_photo_threads import appstream_ads, config, post
+    config.use(o)
+    print(f"[saturday catch-up] {o['key']}: the week through Friday again")
+    try:
+        print("AppStream ads:", appstream_ads.run(o["key"], day, apply=True, debug=False))
+    except Exception as e:                    # noqa: BLE001 -- never costs the post
+        print(f"appstream ad lookup failed: {type(e).__name__}: {str(e)[:160]}")
+    _nightly_office(o, day, True)
+    state = post._load_state()
+    state.setdefault(_SATURDAY_KEY, {})[o["key"]] = day.isoformat()
+    post._save_state(state)
+
+
 def _nightly_office(o: dict, day: Optional[dt.date], explicit_date: bool) -> None:
     from automations.ad_photo_threads import config, post
     now = dt.datetime.now(ZoneInfo(config.office_zone(o)))
     day = day or now.date()
+    if not explicit_date and o.get("slots_from_appstream") \
+            and saturday_due(o, now, post._load_state()):
+        _saturday_catchup(o, day)
+        return
     if not explicit_date:
         if day.weekday() not in config.POST_WEEKDAYS:
             return

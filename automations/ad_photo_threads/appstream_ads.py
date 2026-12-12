@@ -250,7 +250,11 @@ def run(office_key: str, day: dt.date, *, names: Optional[List[str]] = None,
     if lookback:
         unthreaded.LOOKBACK_DAYS = lookback
     cache = {} if cache is None else cache
-    todo = [(d, c) for d, c in unthreaded.find(day, cache=cache)
+    # Tre 12/11: his people come off AppStream with no ad, so a day looked up
+    # only from the next one on never had its own people in that evening's post
+    # -- and Friday's never at all (Monday starts another week).
+    same_day = bool(getattr(config, "SLOTS_FROM_APPSTREAM", False))
+    todo = [(d, c) for d, c in unthreaded.find(day, cache=cache, today=same_day)
             if collect.lookup_ok(c)]
     if names:
         want = {n.strip().lower() for n in names}

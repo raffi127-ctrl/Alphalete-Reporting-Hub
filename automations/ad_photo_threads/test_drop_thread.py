@@ -37,6 +37,15 @@ class TreAliasTests(unittest.TestCase):
         self.assertEqual(book.resolve("Customer Accoutn rep, Houston tx"), want)
 
 
+    def test_cityless_sales_associate_goes_to_houston(self):
+        book = TitleBook(["AT&T Sales Associate, Houston Tx", "AT&T Sales Associate \u2013 Spring TX"],
+                         aliases=config.office("tre")["title_aliases"])
+        self.assertEqual(book.resolve("AT&T Sales Associate"),
+                         norm("AT&T Sales Associate, Houston Tx"))
+        self.assertEqual(book.resolve("AT&T Sales Associate \u2013 Spring TX"),
+                         norm("AT&T Sales Associate \u2013 Spring TX"))
+
+
 class DropThreadTests(unittest.TestCase):
     def _run(self, msgs, state):
         cl = FakeClient(msgs)

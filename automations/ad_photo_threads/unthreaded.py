@@ -39,12 +39,14 @@ HEADER = ("\U0001F4CC *1st rounds with no ad*\n"
 
 def find(day: dt.date, *, build: Optional[Callable] = None, cl=None,
          cache: Optional[dict] = None,
-         lookback: Optional[int] = None) -> List[Tuple[dt.date, "collect.Candidate"]]:
-    """(day, candidate) for every interview in the window with no ad."""
+         lookback: Optional[int] = None,
+         today: bool = False) -> List[Tuple[dt.date, "collect.Candidate"]]:
+    """(day, candidate) for every interview in the window with no ad. `today`
+    = `day` itself too (left out by default: the sheet is still being filled)."""
     build = build or collect.build
     cache = {} if cache is None else cache
     out = []
-    for n in range(lookback or LOOKBACK_DAYS, 0, -1):
+    for n in range(lookback or LOOKBACK_DAYS, -1 if today else 0, -1):
         d = day - dt.timedelta(days=n)
         if d.weekday() not in config.POST_WEEKDAYS:
             continue

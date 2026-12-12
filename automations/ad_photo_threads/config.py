@@ -687,6 +687,9 @@ _ALIASES = {
     "tre": {
         "Customer Accoutn Representative, Houston tx": "Customer Account Representative",
         "Customer Accoutn rep, Houston tx": "Customer Account Representative",
+        # Eve 12/12: AppStream's city-less title, with a Houston and a Spring
+        # thread in the channel -> the Houston one (the recent one).
+        "AT&T Sales Associate": "AT&T Sales Associate, Houston Tx",
     },
     # Eve 11/4: Jamea Robinson's AppStream ad has a city; Valeria's channel only
     # has the city-less thread for it. It goes there, no thread of its own.

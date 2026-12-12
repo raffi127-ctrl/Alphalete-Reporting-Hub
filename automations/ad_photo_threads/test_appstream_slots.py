@@ -41,6 +41,30 @@ class SlotMinutes(unittest.TestCase):
             self.assertIsNone(collect.slot_minutes(t), t)
 
 
+class FridayPeople(unittest.TestCase):
+    def test_saturday_due_once_and_only_slot_offices(self):
+        from automations.ad_photo_threads import run
+        tre, other = config.office("tre"), config.office("jacob")
+        sat9 = dt.datetime(2026, 12, 19, 9, 5)
+        self.assertTrue(run.saturday_due(tre, sat9, {}))
+        self.assertFalse(run.saturday_due(tre, sat9, {run._SATURDAY_KEY: {"tre": "2026-12-19"}}))
+        self.assertFalse(run.saturday_due(tre, dt.datetime(2026, 12, 19, 8, 59), {}))
+        self.assertFalse(run.saturday_due(tre, dt.datetime(2026, 12, 18, 17, 0), {}))
+        self.assertFalse(run.saturday_due(other, sat9, {}))
+
+    def test_find_can_include_today(self):
+        from types import SimpleNamespace
+        from automations.ad_photo_threads import unthreaded
+        fri, seen = dt.date(2026, 12, 11), []
+        def build(d, **kw):
+            seen.append(d)
+            return SimpleNamespace(candidates=[])
+        unthreaded.find(fri, build=build, lookback=2)
+        self.assertNotIn(fri, seen)
+        unthreaded.find(fri, build=build, lookback=2, today=True)
+        self.assertIn(fri, seen)
+
+
 class SlotRows(unittest.TestCase):
     BOOKED = [
         {"office": "21182", "time": "2:00 PM", "name": "Ana  Lopez", "status": "Interview Completed"},
