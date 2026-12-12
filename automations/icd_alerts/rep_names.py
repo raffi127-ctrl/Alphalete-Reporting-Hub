@@ -123,6 +123,8 @@ SOLD_UNDER = {
     # under Sandy Samaniego, just replace it with Isadora. Isadora is using
     # Sandy's logins today."
     ("carlos-b2batt", "2026-12-10"): {"SANDY SAMANIEGO": "Isadora Bazan Puga"},
+    # Carlos 2026-12-11: "Sandy is Isadora again today for anything sent out"
+    ("carlos-b2batt", "2026-12-11"): {"SANDY SAMANIEGO": "Isadora Bazan Puga"},
 }
 # STANDING swaps, from a start day with no end (same display-only rule).
 # Carlos 2026-11-25: "remember esmeralda is jacob so list as jacob" / "jacob
