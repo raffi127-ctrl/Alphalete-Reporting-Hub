@@ -1625,3 +1625,38 @@ def test_the_job_passes_both_through(monkeypatch):
     assert 'payload.get("genders")' in body
     assert 'payload.get("preview")' in body
     assert 'payload.get("people")' not in body.split("apex_week")[-1][:800]
+
+
+def test_the_roster_is_reached_before_the_engine_is_loaded():
+    """A signed-in Apex session does not land on the Angular app.
+
+    It lands on an ASP.NET Identity page, where `drive.load` evaluates fine
+    and defines nothing -- so the run stops with "the engine did not load" on
+    a session that signed in perfectly. That is how the first real send from
+    an office machine ended (2026-12-11): "signed in by Lucy", then nothing
+    typed and nothing touched.
+
+    The read path has always gone to the roster first. This one never did,
+    because the Hub's own run starts from a person already standing on the
+    right page. Pinned by source order rather than by driving a fake page,
+    because what broke was the ORDER of two calls, and a fake that answers
+    both would pass whichever way round they are.
+    """
+    import ast
+    import pathlib
+    from automations.apex_new_starts import eco_run as E
+
+    src = pathlib.Path(E.__file__).read_text()
+    body = ast.get_source_segment(src, next(
+        n for n in ast.walk(ast.parse(src))
+        if isinstance(n, ast.FunctionDef) and n.name == "fill_week"))
+    code = [l for l in body.splitlines() if not l.strip().startswith("#")]
+
+    roster = next((i for i, l in enumerate(code) if "drive.to_roster(" in l), None)
+    load = next((i for i, l in enumerate(code) if "drive.load(" in l), None)
+    assert roster is not None, "fill_week must get to the roster first"
+    assert load is not None, "fill_week must load the engine"
+    assert roster < load, "the roster has to come BEFORE the engine loads"
+    # And a roster it cannot reach stops the run rather than loading anyway.
+    assert "raise" in "\n".join(code[roster:load]), \
+        "an unreachable roster must stop the run, not fall through to load"

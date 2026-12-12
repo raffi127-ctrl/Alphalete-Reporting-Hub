@@ -863,6 +863,18 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
     from automations.apex_new_starts import drive
 
     people = payload_for(ready, hires, week_start)
+    # GET TO THE ROSTER FIRST. A signed-in Apex session lands on an ASP.NET
+    # Identity page that is not the Angular app at all, and the engine cannot
+    # install itself there -- `drive.load` evaluates fine and defines nothing,
+    # so the run stops with "the engine did not load" on a session that signed
+    # in perfectly. That is how the first real send from an office machine
+    # ended (2026-12-11): "signed in by Lucy", then nothing.
+    #
+    # The read path has always done this (`_apex_state` -> `to_roster`); this
+    # path never did, because the Hub's own run starts from a person already
+    # standing on the right page with the bookmarklet in hand.
+    if not drive.to_roster(page, log=log):
+        raise RuntimeError("could not reach Apex's roster — nothing was touched")
     if not drive.load(page, people, week_start.strftime("%m/%d/%Y"), log=log):
         raise RuntimeError("the Apex engine did not load — nothing was touched")
     if not drive.ready(page):
