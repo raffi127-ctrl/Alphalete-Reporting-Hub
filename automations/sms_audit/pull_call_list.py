@@ -102,6 +102,18 @@ class PullError(RuntimeError):
     """The office's list could not be read whole. Nothing is written."""
 
 
+class AnswerError(PullError):
+    """The data call answered something other than rows (an HTTP error, or
+    ColdFusion's HTML error page). Worth one more try in smaller pieces."""
+
+
+def _page_text(s: str, n: int = 300) -> str:
+    """An HTML error page as one readable line — the message is in there."""
+    s = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", s or "")
+    s = html.unescape(re.sub(r"<[^>]+>", " ", s))
+    return re.sub(r"\s+", " ", s).strip()[:n]
+
+
 def _rqst(page):
     m = re.search(r"rqst=([A-Za-z0-9_-]+)", page.url or "")
     if m:
@@ -194,42 +206,62 @@ def export_html(rows: list, meta: str) -> str:
 
 
 # ── the data call ────────────────────────────────────────────────────────
-def capture_list_call(page, timeout_s: float = 25.0) -> str:
-    """The page's OWN getSimpleCallListNew request body, after the office
-    switch. Listening covers the load; if the load's call already went by,
-    the hub's Refresh button makes it again."""
-    seen = {}
+class ListCall:
+    """The page's OWN getSimpleCallListNew request body.
 
-    def on_request(req):
+    Start listening BEFORE the hub page loads: the grid asks for its list
+    while the page is still coming up, and a listener attached after the
+    load missed it on 11280 and 23965 (12/12 dry run, grid stuck on
+    "Loading..."). If the load's call still is not seen, the hub's Refresh
+    button makes it again. The request event fires when the call is SENT,
+    so a slow answer does not matter — only the body is needed."""
+
+    def __init__(self, page):
+        self.page, self.body = page, None
+        page.on("request", self._on_request)
+
+    def _on_request(self, req):
         try:
             if DATA_PATH in req.url and req.method == "POST":
                 body = req.post_data or ""
                 if LIST_METHOD in body:
-                    seen["body"] = body
+                    self.body = body
         except Exception:  # noqa: BLE001 — a listener must never raise
             pass
 
-    page.on("request", on_request)
-    try:
-        page.evaluate(
-            r"""() => {
-                 const b = [...document.querySelectorAll('button')].find(
-                   x => (x.innerText || '').trim() === 'Refresh');
-                 if (b) b.click();
-               }""")
-        end = time.time() + timeout_s
-        while not seen.get("body") and time.time() < end:
-            page.wait_for_timeout(500)
-    finally:
+    def _refresh(self):
         try:
-            page.remove_listener("request", on_request)
+            self.page.evaluate(
+                r"""() => {
+                     const b = [...document.querySelectorAll('button')].find(
+                       x => (x.innerText || '').trim() === 'Refresh');
+                     if (b) b.click();
+                   }""")
         except Exception:  # noqa: BLE001
             pass
-    if not seen.get("body"):
-        raise PullError("the Call Hub never asked for its list "
-                        "({} {} not seen in {:.0f}s)".format(
-                            DATA_PATH, LIST_METHOD, timeout_s))
-    return seen["body"]
+
+    def wait(self, timeout_s: float = 45.0) -> str:
+        start = time.time()
+        refreshed = False
+        try:
+            while not self.body and time.time() - start < timeout_s:
+                if not refreshed and time.time() - start > 10:
+                    self._refresh()
+                    refreshed = True
+                self.page.wait_for_timeout(500)
+        finally:
+            self.close()
+        if not self.body:
+            raise PullError("the Call Hub never asked for its list "
+                            "({} {} not seen in {:.0f}s)".format(
+                                DATA_PATH, LIST_METHOD, timeout_s))
+        return self.body
+
+    def close(self):
+        try:
+            self.page.remove_listener("request", self._on_request)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _ask(page, body: str) -> dict:
@@ -243,15 +275,16 @@ def _ask(page, body: str) -> dict:
              return {status: r.status, text: await r.text()};
            }""", [DATA_PATH, body])
     if got.get("status") != 200:
-        raise PullError("data call answered HTTP {}".format(got.get("status")))
+        raise AnswerError("data call answered HTTP {}: {}".format(
+            got.get("status"), _page_text(got.get("text"))))
     try:
         j = json.loads(got.get("text") or "")
     except ValueError:
-        raise PullError("data call did not answer JSON: {!r}".format(
-            (got.get("text") or "")[:120]))
+        raise AnswerError("data call answered an error page, not rows: "
+                          "{}".format(_page_text(got.get("text"))))
     if not isinstance(j, dict) or "data" not in j:
-        raise PullError("data call answered without rows: {!r}".format(
-            str(j)[:120]))
+        raise AnswerError("data call answered without rows: {!r}".format(
+            str(j)[:200]))
     return j
 
 
@@ -268,15 +301,39 @@ def _total(j: dict) -> int:
     raise PullError("data call gave no total")
 
 
-def fetch_all(page, body: str, *, chunk: int = CHUNK) -> tuple:
+def fetch_all(page, body: str, *, chunk: int = CHUNK,
+              smaller: tuple = (500, 100)) -> tuple:
     """(rows, total, default_view_total) — every row on the list.
 
     Pages through `chunk` at a time until the server's own total is
-    reached; fewer rows than that total is a failure, never a result."""
+    reached; fewer rows than that total is a failure, never a result.
+
+    An error page from the server (11580 on the 12/12 dry run, on the big
+    ask) is retried from the start in `smaller` pieces before the office
+    fails. default_view_total is only for the log line: when that small
+    ask errors it is None and the pull goes on."""
     params = parse_qsl(body, keep_blank_values=True)
     if not dict(params).get("accountId"):
         raise PullError("the page's request carries no accountId")
-    view = _total(_ask(page, _with(params, start=0, length=1)))
+    try:
+        view = _total(_ask(page, _with(params, start=0, length=1)))
+    except AnswerError as e:
+        print("   default-view count unavailable ({})".format(str(e)[:160]),
+              flush=True)
+        view = None
+    last = None
+    for size in (chunk,) + tuple(s for s in smaller if s < chunk):
+        try:
+            rows, total = _fetch_pages(page, params, size)
+            return rows, total, view
+        except AnswerError as e:
+            last = e
+            print("   {} at {} rows a call — {}".format(
+                "failed", size, str(e)[:240]), flush=True)
+    raise last
+
+
+def _fetch_pages(page, params: list, chunk: int) -> tuple:
     rows, total, start = [], None, 0
     for _ in range(MAX_CALLS):
         j = _ask(page, _with(params, start=start, length=chunk,
@@ -294,7 +351,7 @@ def fetch_all(page, body: str, *, chunk: int = CHUNK) -> tuple:
     if len(set(ids)) != len(ids):
         raise PullError("{} rows but only {} different applicants — the "
                         "paging repeated itself".format(len(ids), len(set(ids))))
-    return rows, total, view
+    return rows, total
 
 
 def _office_on_page(page) -> str:
@@ -320,19 +377,23 @@ def pull_office(page, office: str, tok: str, accounts: dict) -> tuple:
                         "{}".format(office))
     page.wait_for_timeout(1500)
     tok = _rqst(page) or tok
-    page.goto("https://www.applicantstream.com/index.cfm?rqst={}&p=4000"
-              .format(tok), wait_until="domcontentloaded", timeout=40000)
-    # NO networkidle: the hub keeps polling and never goes idle.
+    listen = ListCall(page)     # BEFORE the load — the grid asks during it
     try:
-        page.wait_for_selector("table", timeout=30000)
-    except Exception:  # noqa: BLE001
-        pass
-    page.wait_for_timeout(3000)
-    shown = _office_on_page(page)
-    if shown and shown != office:
-        raise PullError("the hub is on office {} — another job switched it "
-                        "while this one was reading".format(shown))
-    body = capture_list_call(page)
+        page.goto("https://www.applicantstream.com/index.cfm?rqst={}&p=4000"
+                  .format(tok), wait_until="domcontentloaded", timeout=40000)
+        # NO networkidle: the hub keeps polling and never goes idle.
+        try:
+            page.wait_for_selector("table", timeout=30000)
+        except Exception:  # noqa: BLE001
+            pass
+        page.wait_for_timeout(3000)
+        shown = _office_on_page(page)
+        if shown and shown != office:
+            raise PullError("the hub is on office {} — another job switched "
+                            "it while this one was reading".format(shown))
+        body = listen.wait()
+    finally:
+        listen.close()
     acct = dict(parse_qsl(body, keep_blank_values=True)).get("accountId", "")
     other = [o for o, a in accounts.items() if a == acct and o != office]
     if other:

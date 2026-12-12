@@ -115,12 +115,89 @@ class FetchAll(unittest.TestCase):
         with self.assertRaises(P.PullError):
             P.fetch_all(FakePage([row(1)]), "method=getSimpleCallListNew")
 
+    def test_an_error_page_on_the_big_ask_is_retried_smaller(self):
+        class Picky(FakePage):
+            def evaluate(self, js, arg=None):
+                q = dict(parse_qsl(arg[1]))
+                if int(q["length"]) > 500:
+                    return {"status": 200, "text":
+                            "<div style='x'><b>Error Executing Database "
+                            "Query.</b></div>"}
+                return super().evaluate(js, arg)
+        got, total, view = P.fetch_all(Picky([row(i) for i in range(1200)]),
+                                       BODY)
+        self.assertEqual((len(got), total, view), (1200, 1200, 1200))
+
+    def test_the_error_pages_words_reach_the_log(self):
+        class Broken(FakePage):
+            def evaluate(self, js, arg=None):
+                return {"status": 200, "text": "\t\r\n<div style=\"background:"
+                        "url('images/errBg.png')\"><b>Element ZIP is "
+                        "undefined</b></div>"}
+        with self.assertRaises(P.AnswerError) as ctx:
+            P.fetch_all(Broken([]), BODY)
+        self.assertIn("Element ZIP is undefined", str(ctx.exception))
+
     def test_http_error_fails(self):
         class Down(FakePage):
             def evaluate(self, js, arg=None):
                 return {"status": 500, "text": "boom"}
         with self.assertRaises(P.PullError):
             P.fetch_all(Down([]), BODY)
+
+
+class Listener(unittest.TestCase):
+    """ListCall keeps the page's own request body, attached before load."""
+
+    class Req:
+        def __init__(self, url, body, method="POST"):
+            self.url, self.post_data, self.method = url, body, method
+
+    class Page:
+        def __init__(self, fire_on_refresh=None):
+            self.handlers, self.fire_on_refresh = [], fire_on_refresh
+
+        def on(self, ev, fn):
+            self.handlers.append(fn)
+
+        def remove_listener(self, ev, fn):
+            self.handlers.remove(fn)
+
+        def emit(self, req):
+            for fn in list(self.handlers):
+                fn(req)
+
+        def evaluate(self, js, arg=None):     # the Refresh click
+            if self.fire_on_refresh:
+                self.emit(self.fire_on_refresh)
+
+        def wait_for_timeout(self, ms):
+            pass
+
+    def test_keeps_the_list_call_and_ignores_others(self):
+        page = self.Page()
+        listen = P.ListCall(page)
+        page.emit(self.Req("https://x/components/sms_unread.cfc", "method=a"))
+        page.emit(self.Req("https://x" + P.DATA_PATH, BODY))
+        self.assertEqual(listen.wait(timeout_s=1), BODY)
+        self.assertEqual(page.handlers, [])      # detached afterwards
+
+    def test_refresh_makes_the_call_when_the_load_was_missed(self):
+        page = self.Page(fire_on_refresh=self.Req(
+            "https://x" + P.DATA_PATH, BODY))
+        listen = P.ListCall(page)
+        with mock.patch.object(P.time, "time",
+                               side_effect=[0, 0, 11, 11, 12, 12, 13]):
+            self.assertEqual(listen.wait(timeout_s=45), BODY)
+
+    def test_never_seen_fails(self):
+        page = self.Page()
+        listen = P.ListCall(page)
+        with mock.patch.object(P.time, "time",
+                               side_effect=[0, 0, 11, 11, 50, 50, 50]):
+            with self.assertRaises(P.PullError):
+                listen.wait(timeout_s=45)
+        self.assertEqual(page.handlers, [])
 
 
 class ExportFile(unittest.TestCase):
