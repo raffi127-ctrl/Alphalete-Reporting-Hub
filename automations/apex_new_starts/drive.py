@@ -2355,47 +2355,91 @@ def search_roster(page, surname: str, given: str = "", *, log=print):
         log("    no Last Name filter box on this page")
         return None
 
+    # MARK APPLY BEFORE ANY TYPING. The in-page fallback below presses it in
+    # the same evaluate() that sets the boxes, so it has to be findable first.
+    hit = page.evaluate(
+        r"""() => {
+             document.querySelectorAll('[data-ans-apply]')
+               .forEach(e => e.removeAttribute('data-ans-apply'));
+             const all = [...document.querySelectorAll(
+               'button, a, input[type=submit], [ng-click]')];
+             const b = all.find(e => {
+               if (!e.offsetParent) return false;
+               const t = ((e.innerText || e.value || '')
+                 .replace(/\s+/g, ' ').trim()).toLowerCase();
+               const c = (e.getAttribute('ng-click') || '').toLowerCase();
+               return t === 'apply filters' || c.includes('onchangefilters');
+             });
+             if (!b) return '';
+             b.setAttribute('data-ans-apply', '1');
+             return 'ok'; }""")
+    if not hit:
+        log("    no Apply Filters control on this page")
+        return None
+    if not boxes.get("first") and not surname:
+        log("    no First Name box to search by instead")
+        return None
+
+    # THE SEARCH, FORCED, THEN FROM INSIDE THE PAGE. Playwright checks that
+    # an element is visible, enabled and has stopped moving before it will
+    # fill or click -- and on an office box every one of a week's 26 people
+    # timed out on that check. The boxes were THERE (`offsetParent` found
+    # them); Apex just never settles enough for Playwright to commit. So the
+    # check is skipped with force=True, the way the Kendo list picker above
+    # already has to (2026-11-24), and `fill` replaces fill-then-type: it
+    # sets the value and dispatches the `input` ng-model listens for in one
+    # go, with nothing for the keystroke timing to trip over.
+    #
+    # A timed-out search is not a miss. It returns None, the caller holds
+    # the person, and nobody is routed to the CREATE form on the strength of
+    # a search that never ran -- that is how a real employee gets a second
+    # payroll record (2026-11-15).
+    #
+    # So when the polite path times out, the same work is done from inside
+    # the page: set the value, dispatch `input` and `change` so ng-model
+    # picks it up, then call the Apply button's own click(). The step that
+    # failed is named either way -- "could not run the search" on its own
+    # does not say which of the three it was, and that cost a day.
+    _step = "fill"
     try:
-        page.fill("[data-ans-f='last']", "")
-        if surname:
-            page.type("[data-ans-f='last']", surname, delay=25)
+        page.fill("[data-ans-f='last']", surname or "",
+                  force=True, timeout=4000)
         if boxes.get("first"):
-            page.fill("[data-ans-f='first']", "")
-            if given:
-                page.type("[data-ans-f='first']", given, delay=25)
-        elif not surname:
-            log("    no First Name box to search by instead")
-            return None
-        # APPLY, FOR REAL -- and found the way the tabs are found. The button
-        # is <button ng-click="vm.onChangeFilters()">Apply Filters</button>,
-        # and Playwright's :text-is() would not click it any more than it
-        # would the tabs; Enter does not search either, so the table simply
-        # stayed empty and every lookup found nobody (probe_filter,
-        # 2026-11-15).
-        hit = page.evaluate(
-            r"""() => {
-                 document.querySelectorAll('[data-ans-apply]')
-                   .forEach(e => e.removeAttribute('data-ans-apply'));
-                 const all = [...document.querySelectorAll(
-                   'button, a, input[type=submit], [ng-click]')];
-                 const b = all.find(e => {
-                   if (!e.offsetParent) return false;
-                   const t = ((e.innerText || e.value || '')
-                     .replace(/\s+/g, ' ').trim()).toLowerCase();
-                   const c = (e.getAttribute('ng-click') || '').toLowerCase();
-                   return t === 'apply filters' || c.includes('onchangefilters');
-                 });
-                 if (!b) return '';
-                 b.setAttribute('data-ans-apply', '1');
-                 return 'ok'; }""")
-        if not hit:
-            log("    no Apply Filters control on this page")
-            return None
-        page.click("[data-ans-apply]", timeout=5000)
+            page.fill("[data-ans-f='first']", given or "",
+                      force=True, timeout=4000)
+        _step = "apply"
+        page.click("[data-ans-apply]", timeout=5000, force=True)
         page.wait_for_timeout(2000)
     except Exception as e:     # noqa: BLE001
-        log("    could not run the search (%s)" % type(e).__name__)
-        return None
+        log("    the %s step would not run (%s) - searching from inside the "
+            "page" % (_step, type(e).__name__))
+        try:
+            done = page.evaluate(
+                r"""(v) => {
+                     const set = (sel, val) => {
+                       const el = document.querySelector(sel);
+                       if (!el) return false;
+                       try { el.focus(); } catch (_) {}
+                       el.value = val;
+                       el.dispatchEvent(new Event('input', {bubbles: true}));
+                       el.dispatchEvent(new Event('change', {bubbles: true}));
+                       return true;
+                     };
+                     if (!set("[data-ans-f='last']", v.last)) return '';
+                     if (v.first !== null) set("[data-ans-f='first']", v.first);
+                     const b = document.querySelector('[data-ans-apply]');
+                     if (!b) return '';
+                     b.click();
+                     return 'ok'; }""",
+                {"last": surname or "",
+                 "first": (given or "") if boxes.get("first") else None})
+            if not done:
+                log("    could not search from inside the page either")
+                return None
+            page.wait_for_timeout(2000)
+        except Exception as e2:     # noqa: BLE001
+            log("    could not run the search (%s)" % type(e2).__name__)
+            return None
 
     hits = page.evaluate(
         r"""(s) => {

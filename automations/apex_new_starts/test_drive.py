@@ -134,7 +134,7 @@ class _Triage:
 
         return _Loc()
 
-    def click(self, sel, timeout=None):
+    def click(self, sel, timeout=None, force=None):
         if "data-ans-apply" in sel:
             return
         if "data-ans-tabmark" in sel:
@@ -143,11 +143,15 @@ class _Triage:
             self.tab = self._marking
             return
 
-    def fill(self, sel, val):
-        pass
+    def fill(self, sel, val, force=None, timeout=None):
+        # WHICHEVER BOX WAS FILLED IS WHAT THE SEARCH IS FOR. It used to be
+        # read off `type`, which the driver no longer calls: `fill` carries
+        # the name now, in one go, because fill-then-type timed out on every
+        # person of a live week.
+        if ("last" in sel or "first" in sel) and val:
+            self.looked_for = val
 
-    def type(self, sel, val, delay=None):
-        # whichever box was typed into is what the search is for
+    def type(self, sel, val, delay=None, timeout=None):
         if "last" in sel or "first" in sel:
             self.looked_for = val
 
@@ -1227,10 +1231,38 @@ def test_the_first_name_fallback_searches_the_first_name_box():
     src = inspect.getsource(drive.triage)
     assert 'search_roster(page, "", given' in src, \
         "the first name goes in the first-name box"
-    # and the search itself copes with no surname at all
-    sr = inspect.getsource(drive.search_roster)
-    assert "if surname:" in sr and "elif not surname:" in sr
-    assert "surname or given" in sr, "count rows for whichever name was used"
+    # AND THE SEARCH ITSELF COPES WITH NO SURNAME AT ALL -- asked of the
+    # function rather than of its source, which pinned a fill-then-type
+    # shape that had to go when every search of a live week timed out.
+    said = []
+
+    class _NoSurname:
+        url = "https://apex.example/roster"
+        filled = {}
+
+        def evaluate(self, js, arg=None):
+            if "data-ans-f" in js and "placeholder" in js:
+                return {"last": True, "first": True}
+            if "data-ans-apply" in js and "onchangefilters" in js:
+                return "ok"
+            if "table tr" in js:
+                # the count is asked for whichever name was used
+                return 7 if str(arg) == "Chrisjen" else 0
+            return ""
+
+        def fill(self, sel, val, force=None, timeout=None):
+            self.filled["first" if "first" in sel else "last"] = val
+
+        def click(self, sel, timeout=None, force=None):
+            pass
+
+        def wait_for_timeout(self, ms):
+            pass
+
+    page = _NoSurname()
+    got = drive.search_roster(page, "", "Chrisjen", log=said.append)
+    assert got == 7, (got, said)
+    assert page.filled == {"last": "", "first": "Chrisjen"}, page.filled
 
 
 def test_somebody_on_pending_AND_active_is_left_alone():
@@ -1466,3 +1498,53 @@ def test_standing_on_another_record_goes_back_to_the_roster():
     assert went, told            # it went back to the roster
     assert got is True, told
     assert any("back to the roster" in t for t in told), told
+
+
+def test_a_search_playwright_will_not_run_still_happens_in_the_page():
+    """A roster search that times out is done from inside the page instead.
+
+    On an office box every one of a week's 26 people came back "the All
+    Employees search could not be run" -- Playwright's actionability check
+    timing out on filter boxes that were plainly there. The verdict was
+    correct and expensive: a search that cannot run returns None, so every
+    one of those people was held rather than risked on the CREATE form.
+
+    Here Playwright refuses everything and the in-page route has to carry
+    it: the row is found, so the count comes back, not None.
+    """
+    from automations.apex_new_starts import drive as D
+
+    said, pressed = [], []
+
+    class Timeout(Exception):
+        pass
+
+    class Page:
+        url = "https://apex.example/roster"
+
+        def evaluate(self, script, arg=None):
+            if "data-ans-f" in script and "placeholder" in script:
+                return {"last": True, "first": True}
+            if "data-ans-apply" in script and "onchangefilters" in script:
+                return "ok"
+            if "dispatchEvent" in script:          # the in-page route
+                pressed.append(dict(arg or {}))
+                return "ok"
+            if "table tr" in script:               # counting the rows
+                return 1
+            return ""
+
+        def fill(self, *a, **k):
+            raise Timeout("fill")
+
+        def click(self, *a, **k):
+            raise Timeout("click")
+
+        def wait_for_timeout(self, _ms):
+            pass
+
+    got = D.search_roster(Page(), "Whetsel", "Tori", log=said.append)
+
+    assert got == 1, got
+    assert pressed == [{"last": "Whetsel", "first": "Tori"}], pressed
+    assert any("inside the page" in s for s in said), said
