@@ -758,9 +758,13 @@ def make_button(today: dt.date, *, tab=None, include_ona=True,
     # that finished more than a week ago, so there the names go in the note
     # only. One week of grace, so a run made the Monday AFTER its week still
     # alerts.
+    #
+    # Measured against the REAL calendar, never `today`: --date "pretends it
+    # is" that day, and a run pretending it is 9/17 made WE 9.20 the current
+    # week and re-opened Lian Reyes at 12:02 the same day this went in.
     _past = bool(add and add[0].week_start
                  and add[0].week_start + dt.timedelta(days=6)
-                 < _this_monday(today) - dt.timedelta(days=7))
+                 < _this_monday(dt.date.today()) - dt.timedelta(days=7))
     _alert = [] if _past else _by_hand
     try:
         from automations.shared.run_manifest import write_manifest
