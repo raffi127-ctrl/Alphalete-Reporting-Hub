@@ -148,6 +148,15 @@ class Caption(unittest.TestCase):
         self.assertNotIn("as of", cap)
 
 
+class AlertTags(unittest.TestCase):
+    def test_a_clean_7pm_post_tags_nobody(self):
+        self.assertEqual(R._tag_alert(roster.RAF, ""), "")
+
+    def test_a_7pm_warning_tags_both(self):
+        self.assertEqual(R._tag_alert(roster.RAF, "w"),
+                         "w\n\n<@U045Z8N0ZQC> <@U07LPLU7BBP>")
+
+
 class Recheck(unittest.TestCase):
     """The morning tick, with AppStream and Slack mocked."""
     def setUp(self):
@@ -189,6 +198,9 @@ class Recheck(unittest.TestCase):
         self.assertIn("21 → 15", kw["comment"])
         self.assertIn("Mon 12/7", kw["comment"])
         self.assertIn("outside the Monday schedule", kw["comment"])
+        # Raf 12/12: "yes, please tag both!"
+        self.assertTrue(kw["comment"].endswith(
+            "<@U045Z8N0ZQC> <@U07LPLU7BBP>"))
         # a second tick the same day does nothing
         out2, img2, _ = self._run({"24065": {"first": {"9:45 AM": 1}, "second": SAT}})
         img2.assert_not_called()
@@ -224,6 +236,7 @@ class Recheck(unittest.TestCase):
         f.assert_called_once_with("C0CFLK9MK4H", MON)
         kw = img.call_args.kwargs
         self.assertEqual(kw["thread_ts"], "EP.9")
+        self.assertNotIn("<@", kw["comment"])   # Al's channel: no tags
         self.assertFalse(kw["top_level"])
 
     def test_never_loose_in_the_channel_dm_raf_and_eve_instead(self):

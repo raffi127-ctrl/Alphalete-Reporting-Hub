@@ -298,6 +298,16 @@ def _booked_caption(day, drawn, as_of: str = "", issues: str = "") -> str:
     return out + ("\n\n" + issues if issues else "")
 
 
+def _tag_alert(office, text: str, channel: str = "") -> str:
+    """`text` + the people who get pinged on a booked alert, on the last line.
+    Only in the office's own channel: a funnel posted in somebody else's
+    channel (El Paso, Al's) tags nobody there."""
+    users = getattr(office, "alert_tag_user_ids", ()) or ()
+    if not text or not users or (channel and channel != office.channel_id):
+        return text
+    return text + "\n\n" + " ".join(f"<@{u}>" for u in users)
+
+
 def _recheck_mode(office) -> str:
     return (getattr(office, "booked_recheck", "off") or "off").lower()
 
@@ -523,7 +533,8 @@ def booked_office(office: "roster.FocusOffice", today: dt.date,
                 png = _booked_png(office, today, day, drawn, office.key,
                                   note=note)
                 smp.post_reply_with_image(
-                    png, comment=_booked_caption(day, drawn, as_of, issues),
+                    png, comment=_booked_caption(day, drawn, as_of,
+                                                 _tag_alert(office, issues)),
                     today=today,
                     dry_run=dry_run, channel_id=office.channel_id,
                     thread_ts=None if dry_run else ts,
@@ -744,6 +755,7 @@ def recheck_office(office: "roster.FocusOffice", *, dry_run: bool = True,
             # (Eve 2026-12-06: "que mande dm a rafael y eve").
             _dm_lost_update(office, channel, day, text)
             continue
+        text = _tag_alert(office, text, channel)
         print(f"[{office.key}] recheck ({mode}) "
               f"{'WOULD POST' if dry_run else 'POSTING'} -> {channel} "
               f"thread={thread_ts or '(looked up at post time)'}:\n{text}")

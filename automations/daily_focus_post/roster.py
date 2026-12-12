@@ -108,6 +108,10 @@ class FocusOffice:
     # Who gets a DM when a weekend update has no thread to go in (the
     # Friday post isn't found). It never goes loose in the channel.
     recheck_dm_user_ids: tuple = ()
+    # Tagged on Lucy's booked ALERTS in the office's own channel: the weekend
+    # update, and the 7 PM post when it carries an off-schedule warning. A
+    # 7 PM post with nothing wrong tags nobody.
+    alert_tag_user_ids: tuple = ()
 
 
 def _grid() -> tuple:
@@ -213,6 +217,10 @@ RAF = FocusOffice(
     # Eve 2026-12-06: "que mande dm a rafael y eve".
     recheck_dm_user_ids=("U045Z8N0ZQC",    # Rafael Hidalgo
                          "U088E2KJEV8"),   # Eve
+    # Raf, on the Sat 12/12 update (Eve asked if the alerts should tag him
+    # and Maria): "yes, please tag both!"
+    alert_tag_user_ids=("U045Z8N0ZQC",     # Rafael Hidalgo
+                        "U07LPLU7BBP"),    # Maria Isabel Quintero
 
 )
 
