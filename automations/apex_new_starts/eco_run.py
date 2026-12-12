@@ -1355,6 +1355,21 @@ def _answer_job(args) -> int:
                 lines = OJ.browser_lines("\n".join(said))
                 if lines:
                     res.setdefault("browser_log", lines)
+            # A RUN THAT HELD PEOPLE BACK NEEDS ITS LOG TOO, not just one
+            # that errored. This runs detached on a computer nobody can
+            # reach, so its log file is unreadable from here -- and the
+            # 12/12 send came back `filled` with 1 in and 25 held, every one
+            # of them "stopped before employment record, user profile, tax &
+            # bank", which is `go_tab` failing on the first tab and says
+            # nothing about why. Two blind rounds of guessing later, this is
+            # the cheaper fix: the tail travels with the answer.
+            #
+            # A Social cannot be in here -- nothing logs one (see
+            # `drive.hand_over`: counts only) -- and names already travel in
+            # `added` and the held list beside it.
+            held = res.get("needs_hand") or res.get("blocked") or []
+            if held and not res.get("log_tail"):
+                res["log_tail"] = [str(x)[:300] for x in said[-120:]]
             ok = OJ.send_result(rec, args.answer_job, res)
             sent.append(bool(ok))
             print("answered job %s: %s (%s)" % (

@@ -1684,3 +1684,37 @@ def test_an_empty_week_opens_nothing_and_blames_nobody():
                       genders={}, log=told.append)
     assert out == {"added": [], "blocked": []}
     assert any("nobody is ready" in t for t in told), told
+
+
+def test_a_run_that_held_people_back_sends_its_log_with_the_answer():
+    """`answer` attaches the log tail whenever anybody was held back.
+
+    PINNED BY SOURCE, like the roster ordering above: `answer` is a closure
+    inside the CLI's job-answering path, built from an argparse namespace and
+    a relay record, and standing all that up would test the scaffolding
+    rather than the rule.
+
+    WHY IT MATTERS: this runs detached on a computer nobody can reach, so its
+    log file cannot be read from here. The 12/12 send answered `filled` with
+    1 person in and 25 held, every one of them "stopped before employment
+    record, user profile, tax & bank" -- which is `go_tab` failing on the
+    first tab and says nothing at all about why. The log has to travel with
+    the answer or the next round is another blind guess.
+    """
+    import ast
+    import inspect
+    from automations.apex_new_starts import eco_run as E
+
+    src = inspect.getsource(E)
+    tree = ast.parse(src)
+    answer = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "answer":
+            answer = node
+            break
+    assert answer is not None, "the job-answering closure is gone"
+    body = ast.get_source_segment(src, answer) or ""
+    assert "log_tail" in body, body[-600:]
+    # NOT ONLY ON AN ERROR. A `filled` run that held 25 of 26 people is
+    # exactly the run whose log is needed.
+    assert "needs_hand" in body or "blocked" in body, body[-600:]
