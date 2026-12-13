@@ -1443,6 +1443,11 @@ def _point_walk_here(office_id: str, record: dict) -> None:
     OC.REMOVE_NO_PHONE = False
     OC.ALLOW_RETEXT = False
     OC.REMOVE_BLOCKED_READ = False
+    # THE CLOCK IS THE LIMIT, NOT A COUNT (2026-12-13). A pass stopped at 60
+    # applicants worked; on a deep queue that took the whole tick, and once each
+    # applicant got faster the pass would have stopped early and sat idle until
+    # the next tick while 150 waited. The walk's own deadline still ends it.
+    OC.MAX_PER_RUN = max(int(getattr(OC, "MAX_PER_RUN", 60) or 60), 100)
     _wm = walk_minutes(record)
     OC.MAX_WALK_SECONDS = _wm * 60
     OC.WALK_DEADLINE_EPOCH = time.time() + _wm * 60

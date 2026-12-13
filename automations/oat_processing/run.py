@@ -1212,6 +1212,19 @@ def do_send_ai(page, a: Applicant, live: bool) -> str:
                     _log(f"    ✅ SENT via overwrite (former rep): {_who}")
                     return "sent_override"
                 _log(f"    former rep overwrite did not go through: {_who}")
+            elif classify_history([d.get("status", "") for d in _dups]) == "override_send":
+                # "Left Message": we called and never reached them, and they are
+                # applying again (Carlos 8/29, Kim Hamilton). The refused-send
+                # path below already overwrites these; this one, where AppStream
+                # answers with the duplicate table instead, left them "for a
+                # person" and re-tried them every pass (12/13: Overwrite Old
+                # Applicants (Send to AI) was on screen the whole time).
+                _log(f"    prior contact only left a message — overwriting and "
+                     f"sending: {_who} [{_seen}]")
+                if _try_overwrite_send(page):
+                    _log(f"    ✅ SENT via overwrite (left message): {_who}")
+                    return "sent_override"
+                _log(f"    left-message overwrite did not go through: {_who}")
             else:
                 _log(f"    duplicate on file, not a former rep past "
                      f"{config.FORMER_REP_REPUSH_MONTHS} months — left for a "
@@ -2274,6 +2287,61 @@ def _mark_nothread(key: str) -> None:
         pass
 
 
+# A SEND THAT WILL NOT STICK IS TRIED ON TWO PASSES A DAY, NOT ON EVERY PASS
+# (Carlos 2026-12-13: "whats taking so long ... we need to speed this up").
+# These people sit at the FRONT of the queue (they never leave it), so every
+# pass met them first and spent two Send clicks, two 15-second waits and a
+# screenshot on each: four or five of them cost about two minutes of every
+# fifteen, all day, to reach the answer the first pass already had. Their number
+# is saved on the record and they are on the person's list either way. A new day
+# tries them again (a former rep crosses the 9-month line, a booking passes).
+_UNSENT_LIMIT = 2
+_UNSENT = None
+
+
+def _unsent_path():
+    from pathlib import Path as _P
+    root = _P(__file__).resolve().parents[2]
+    (root / "output").mkdir(parents=True, exist_ok=True)
+    return (root / "output" /
+            f"oat-unsent-{dt.date.today().isoformat()}{config.FILE_SUFFIX}.json")
+
+
+def _load_unsent() -> dict:
+    global _UNSENT
+    if _UNSENT is None:
+        try:
+            import json as _json
+            _UNSENT = dict(_json.loads(_unsent_path().read_text()))
+        except Exception:  # noqa: BLE001
+            _UNSENT = {}
+    return _UNSENT
+
+
+def _mark_unsent(key: str) -> int:
+    import json as _json
+    c = _load_unsent()
+    c[key] = int(c.get(key, 0)) + 1
+    try:
+        _unsent_path().write_text(_json.dumps(c, sort_keys=True))
+    except Exception:  # noqa: BLE001
+        pass
+    return c[key]
+
+
+def _skip_unsent(a) -> str:
+    """'unsent_skip' when this applicant's send already failed on
+    _UNSENT_LIMIT passes today (a page-turn, not a work slot), else ''."""
+    global _SETTLED_SKIPS
+    k = f"{a.first_name} {a.last_name}".strip().lower()
+    if not k or _load_unsent().get(k, 0) < _UNSENT_LIMIT:
+        return ""
+    _SETTLED_SKIPS += 1
+    _log(f"    send did not stick on {_UNSENT_LIMIT} passes today — left for a "
+         f"person, not retried until tomorrow: {a.first_name} {a.last_name}")
+    return "unsent_skip"
+
+
 def _persist_phone(page, phone: str) -> bool:
     """Write a recovered number onto the applicant's record with 'Save Applicant'.
 
@@ -3051,6 +3119,7 @@ WHY_LEFT_WORDS = {
 }
 # Walk outcomes that leave the applicant in the queue, and the reason they mean.
 _OUTCOME_LEFT = {"flag_retext": "retext", "send_unconfirmed": "unstuck",
+                 "unsent_skip": "unstuck",
                  "refused": "refused", "left": "refused", "no_button": "refused",
                  "fill_failed": "refused", "unknown": "refused",
                  "error": "refused"}
@@ -3228,7 +3297,7 @@ def flag_no_phone(page, a: Applicant, live: bool) -> str:
             phone, detail = None, ""
         if not phone:
             try:
-                phone, detail = lookup_resume_phone(page)
+                phone, detail = lookup_resume_phone(page, attachment_tried=True)
             except Exception as e:  # noqa: BLE001
                 # Never saw the resume -> blocked (retryable), not a confirmed empty one.
                 phone, detail = None, f"{_BLOCKED_PREFIX}read error: {type(e).__name__}"
@@ -3580,7 +3649,7 @@ def _rd_email(text: str) -> str:
     return email_from_text(text)
 
 
-def lookup_resume_phone(page):
+def lookup_resume_phone(page, attachment_tried: bool = False):
     """Open the applicant's Indeed resume and pull the first phone number. Prefer
     CLICKING the 'View resume' link (real gesture + referer + in-session nav — the
     way Megan opens it), which gets past Cloudflare where a cold page.goto now hits
@@ -3594,10 +3663,18 @@ def lookup_resume_phone(page):
     # moment…" wall the Indeed viewer does. Try it before touching the viewer;
     # only fall through to the Cloudflare-walled View-resume path when the panel
     # genuinely has no attachment.
-    try:
-        _aph, _adet = _rd_mod().phone_from_attachment(page)
-    except Exception as _e:  # noqa: BLE001
-        _aph, _adet = None, "attachment path errored: %s" % type(_e).__name__
+    # ONCE PER APPLICANT (Carlos 2026-12-13: "we need to speed this up").
+    # flag_no_phone already asked the panel for an attachment a moment ago, and
+    # every one of those reads waits up to ATTACH_WAIT_S for a link that, in
+    # office 11580, has never once been there: a second identical 4s wait on
+    # ~35 applicants a pass was over two minutes of every fifteen.
+    if attachment_tried:
+        _aph, _adet = None, "already asked the panel for this applicant"
+    else:
+        try:
+            _aph, _adet = _rd_mod().phone_from_attachment(page)
+        except Exception as _e:  # noqa: BLE001
+            _aph, _adet = None, "attachment path errored: %s" % type(_e).__name__
     if _aph:
         _LAST_RESUME_EMAIL = getattr(_rd_mod(), "LAST_EMAIL", "") or ""
         _log("    \U0001f4ce phone from the DOWNLOADED attachment: %s (%s)"
@@ -4382,11 +4459,26 @@ def run_walk(page, live: bool = False, limit: int = None,
         _log(f"[{processed + 1}] {d.action.value.upper()} — {d.reason}  [{sig}]")
         _skips_before = _SETTLED_SKIPS
         try:
-            outcome = _DISPATCH[d.action](page, a, live)
+            outcome = (_skip_unsent(a) if live else "") or _DISPATCH[d.action](page, a, live)
         except Exception as e:  # noqa: BLE001
             _log(f"    ERROR performing {d.action.value}: "
                  f"{type(e).__name__}: {e}")
             outcome = "error"
+        if live and outcome == "send_unconfirmed":
+            _mark_unsent(f"{a.first_name} {a.last_name}".strip().lower())
+        if outcome not in MUTATIONS:
+            # SAME PERSON, SAME PASS, ONCE. They stayed in the slot, but filling
+            # in the email off their resume changes the key, so the top of the
+            # loop took them for someone new and handled them a second time
+            # (12/13: one applicant sent twice, two screenshots, in one pass).
+            try:
+                _a2 = read_current_applicant(page, today)
+                _k2 = f"{_a2.email}|{_a2.first_name} {_a2.last_name}".strip().lower()
+                if _k2 and _k2 != "|" and (f"{_a2.first_name} {_a2.last_name}".strip().lower()
+                                           == f"{a.first_name} {a.last_name}".strip().lower()):
+                    seen.add(_k2)
+            except Exception:  # noqa: BLE001
+                pass
         counts[outcome or d.action.value] = counts.get(outcome or d.action.value, 0) + 1
         # Activity log — one row per applicant, for the daily scorecard.
         if live:
