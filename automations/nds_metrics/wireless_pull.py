@@ -441,13 +441,98 @@ def recon(today: dt.date, log=print) -> int:
     return 0
 
 
+DEAD_WORDS = ("disconnect", "cancel", "return")
+
+
+def _dead(status: str) -> bool:
+    return any(w in str(status or "").lower() for w in DEAD_WORDS)
+
+
+def _digits(v) -> str:
+    return "".join(ch for ch in str(v or "") if ch.isdigit())[-10:]
+
+
+def audit_rows(lines, header, rows):
+    """SaraPlus's line statuses against the NDS Order Log tab (header +
+    rows), READ-ONLY. -> list of (kind, customer, order #, line, phone,
+    SaraPlus status, tab status, tab order date, rep, salesperson):
+      'missed'  SaraPlus says dead, the tab says otherwise
+      'changed' any other status difference
+      'not on tab' a SaraPlus line the tab does not have at all
+    Matched on Wireless Order # + line number, else the line's phone."""
+    hdr = [" ".join(str(h).split()).lower() for h in header]
+
+    def g(r, name):
+        i = hdr.index(name) if name in hdr else None
+        return str(r[i]).strip() if i is not None and i < len(r) else ""
+    by_key, by_phone = {}, {}
+    for r in rows:
+        by_key[(g(r, "wireless order #").lower(), g(r, "line"))] = r
+        if _digits(g(r, "phone #")):
+            by_phone.setdefault(_digits(g(r, "phone #")), r)
+    out = []
+    for l in lines:
+        want = str(l.get("line_status") or "").strip()
+        num = _digits(line_number(l))
+        r = by_key.get((str(l.get("wireless_order") or "").strip().lower(), str(l.get("line_no") or "").strip())) \
+            or (by_phone.get(num) if num else None)
+        if r is None:
+            out.append(("not on tab", l.get("customer", ""), l.get("wireless_order", ""), l.get("line_no", ""),
+                        line_number(l), want, "", l.get("order_date", ""), "", l.get("rep", "")))
+            continue
+        have = g(r, "line status")
+        if want.lower() == have.lower():
+            continue
+        kind = "missed" if _dead(want) and not _dead(have) else "changed"
+        out.append((kind, g(r, "customer"), g(r, "wireless order #"), g(r, "line"), g(r, "phone #"), want, have,
+                    g(r, "order date"), g(r, "rep"), l.get("rep", "")))
+    return out
+
+
+def audit(since: dt.date, log=print) -> int:
+    """`--audit`: pull SaraPlus's per-line feed back to `since` into its OWN
+    file (today's cache, which the daily jobs read, is left alone) and print
+    every line whose status the NDS Order Log does not show. Writes nothing
+    anywhere else. Carlos 2026-12-13: "Check sara plus to see if any other
+    sales have disconnected that I'm unaware of because it's not showing on
+    the order log" -- the daily pull covers 31 days, so an older order's
+    Line Status on the tab stopped following SaraPlus."""
+    import collections
+    from automations.nds_metrics import order_log_tab as T
+    from automations.recruiting_report.fill import _retry, open_by_key
+    today = dt.date.today()
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    data = pull(since, today, log=log)
+    f = OUT_DIR / f"nds_wireless_audit_{today.isoformat()}.html"
+    f.write_bytes(data)
+    orders, lines = parse(data, log=log)
+    log(f"[audit] SaraPlus {since}..{today}: {len(orders)} order(s), {len(lines)} line(s) -> {f.name}")
+    vals = _retry(lambda: open_by_key(T.VANTURA_SHEET_ID).worksheet(T.TAB).get_all_values())
+    res = audit_rows(lines, vals[0], vals[1:])
+    kinds = collections.Counter(r[0] for r in res)
+    log(f"[audit] {len(vals) - 1} tab line(s); differences: " + ", ".join(f"{k}={v}" for k, v in kinds.items()))
+    order = {"missed": 0, "not on tab": 1, "changed": 2}
+    for r in sorted(res, key=lambda r: (order.get(r[0], 9), r[1], str(r[3]))):
+        log("AUDIT|%s|%s|%s|L%s|%s|sara=%s|tab=%s|ordered %s|rep %s|sp %s" % r)
+    print("=== done ===", flush=True)
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="nds_wireless_pull")
     ap.add_argument("--days", type=int, default=31)
     ap.add_argument("--recon", action="store_true",
                     help="join today's cache against the latest DD")
+    ap.add_argument("--audit", action="store_true",
+                    help="READ-ONLY: pull back to --since into its own file and list every line "
+                         "whose SaraPlus status the NDS Order Log does not show")
+    ap.add_argument("--since", default="", help="with --audit: YYYY-MM-DD (default: NDS_SINCE)")
     a = ap.parse_args(argv)
     today = dt.date.today()
+    if a.audit:
+        from automations.nds_metrics.run import NDS_SINCE
+        since = dt.date.fromisoformat(a.since) if a.since else NDS_SINCE
+        return audit(since)
     if a.recon:
         return recon(today)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
