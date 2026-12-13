@@ -156,13 +156,46 @@ def to_roster(page, log=print) -> bool:
     if "/roster" in (page.url or "").lower():
         return True
 
+    # AN UNFINISHED CREATE FORM HOLDS THE PAGE. Apex guards /employees/new
+    # with a leave-confirmation, and Playwright DISMISSES a dialog nobody
+    # handles -- which cancels the navigation. A live run sat on
+    # /employees/new and said "the Roster link did not land" for every person
+    # after the first create, nine of them in one go (2026-12-12).
+    #
+    # REGISTERED BEFORE THE FIRST NAVIGATION, not after. The first try at
+    # this put the handler in after the nav link was already clicked, so the
+    # dialog had come and gone by then and the run stayed stuck -- the fix
+    # shipped and changed nothing (2026-12-12, second time).
+    #
+    # Taken off again on the way out: a handler that accepts every dialog
+    # for the life of the page would also accept one nobody here has thought
+    # about. It covers leaving a page, and only that.
+    def _leave(d):
+        try:
+            d.accept()
+        except Exception:      # noqa: BLE001
+            pass
+
+    try:
+        page.on("dialog", _leave)
+    except Exception:          # noqa: BLE001
+        _leave = None
+
+    def _done(ok):
+        if _leave is not None:
+            try:
+                page.remove_listener("dialog", _leave)
+            except Exception:  # noqa: BLE001
+                pass
+        return ok
+
     # 1. The app's own router, which only exists INSIDE the Angular app. From
     #    the change-password page there is no injector to reach, so this
     #    quietly returns false there rather than erroring (2026-11-11).
     try:
         if page.evaluate("async () => await window.__ansGoSpa('/roster')"):
             page.wait_for_timeout(1200)
-            return True
+            return _done(True)
     except Exception:          # noqa: BLE001
         pass
 
@@ -184,30 +217,19 @@ def to_roster(page, log=print) -> bool:
         }""")
     except Exception as e:      # noqa: BLE001
         log("  could not reach the roster: %s" % type(e).__name__)
-        return False
+        return _done(False)
     if not went:
         log("  no Roster link on %s" % (page.url or "?"))
-        return False
-    # AN UNFINISHED CREATE FORM HOLDS THE PAGE. Apex guards /employees/new
-    # with a leave-confirmation, and Playwright dismisses a dialog nobody
-    # handles -- which CANCELS the navigation. So a live run sat on
-    # /employees/new and reported "the Roster link did not land" for every
-    # person after the first create, nine of them in one go (2026-12-12).
-    # Accepting it is right here: the form was already abandoned, and the
-    # alternative is a browser that can never leave the page.
-    try:
-        page.once("dialog", lambda d: d.accept())
-    except Exception:          # noqa: BLE001
-        pass
+        return _done(False)
     try:
         page.wait_for_url("**/roster**", timeout=20000)
     except Exception:          # noqa: BLE001
         page.wait_for_timeout(2500)
     if "/roster" not in (page.url or "").lower():
         log("  the Roster link did not land: still on %s" % (page.url or "?"))
-        return False
+        return _done(False)
     page.wait_for_timeout(1200)
-    return True
+    return _done(True)
 
 
 def keep_loaded(page, people=None, week: str = "", log=print) -> bool:

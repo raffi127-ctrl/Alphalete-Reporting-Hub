@@ -970,7 +970,15 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
             "async (d) => { const said = [];"
             " const n = await window.__ansAddMissing(d, m => said.push(String(m)));"
             " return {made: n, said: said}; }", to_add)
-        log("  created %s of %d in Apex" % ((made or {}).get("made", 0), len(to_add)))
+        n = (made or {}).get("made", 0)
+        log("  created %s of %d in Apex" % (n, len(to_add)))
+        # THE ENGINE'S OWN WORDS, when it did not make everybody. They were
+        # being collected and thrown away: three runs in a row reported
+        # "created 0 of 3" and nothing else, so the reason a create fails was
+        # never once visible from here (2026-12-12).
+        if n < len(to_add):
+            for line in ((made or {}).get("said") or [])[-40:]:
+                log("    create: %s" % str(line)[:200])
 
     # Then complete everybody on Pending -- the ones who were already there,
     # plus the ones just created, which is where a create leaves them. One at

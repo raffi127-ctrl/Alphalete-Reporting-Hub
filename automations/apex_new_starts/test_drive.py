@@ -1550,37 +1550,47 @@ def test_a_search_playwright_will_not_run_still_happens_in_the_page():
     assert any("inside the page" in s for s in said), said
 
 
-def test_a_leave_confirmation_is_accepted_so_the_page_can_be_left():
+def test_a_leave_confirmation_is_accepted_before_the_page_is_left():
     """An abandoned create form must not strand the whole run.
 
     Apex guards /employees/new with a leave-confirmation, and Playwright
     DISMISSES a dialog nobody handles -- which cancels the navigation. A
-    live run sat on /employees/new and reported "the Roster link did not
-    land" for every person after the first create, nine of them in one go
-    (2026-12-12). The form was already abandoned, so accepting is right;
-    the alternative is a browser that can never leave the page.
+    live run sat on /employees/new and said "the Roster link did not land"
+    for every person after the first create, nine of them in one go.
+
+    THE ORDER IS THE WHOLE FIX. The first attempt registered the handler
+    after the nav link had already been clicked, so the dialog had come and
+    gone by then: it shipped and changed nothing (2026-12-12, twice). So
+    this pins that the handler goes on BEFORE any navigation, and comes off
+    again afterwards -- one that accepted every dialog for the life of the
+    page would also accept one nobody here has thought about.
     """
     from automations.apex_new_starts import drive as D
 
-    handled = []
+    order = []
 
     class Page:
         url = "https://apex.example/employees/new"
 
+        def on(self, event, fn):
+            order.append("on:%s" % event)
+
+        def remove_listener(self, event, fn):
+            order.append("off:%s" % event)
+
         def evaluate(self, script, *a, **k):
             if "__ansGoSpa" in script:
-                return False          # the router will not leave a dirty form
-            return "/roster"          # the nav link is there and gets clicked
-
-        def once(self, event, fn):
-            handled.append(event)
+                order.append("router")
+                return False       # the router will not leave a dirty form
+            order.append("navclick")
+            return "/roster"
 
         def wait_for_url(self, *a, **k):
-            # the click landed, which is what accepting the dialog buys
             self.url = "https://apex.example/roster"
 
         def wait_for_timeout(self, _ms):
             pass
 
     assert D.to_roster(Page(), log=lambda *a: None) is True
-    assert handled == ["dialog"], handled
+    assert order.index("on:dialog") < order.index("navclick"), order
+    assert order[-1] == "off:dialog", order
