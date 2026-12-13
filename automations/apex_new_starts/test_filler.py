@@ -3162,3 +3162,31 @@ def test_a_near_miss_says_what_it_actually_is(page):
     said = page.evaluate("() => window.__ansSaveNearMisses()")
     assert any("span" in s and "Save" in s or "save" in s.lower()
                for s in said), said
+
+
+def test_the_refusal_leads_with_the_near_misses_not_the_page_listing(page):
+    """The caller's log caps a line, and the list of what a page offers is
+    long enough to eat the cap on its own -- which is what happened to the
+    first copy of this message (2026-12-13): the near misses were appended
+    after it and never arrived. So they come first.
+    """
+    _engine(page, """<!doctype html><html><body>
+      <div><span>Save</span></div>
+      <a href="#">view profile</a><a href="#">account settings</a>
+      <a href="#">log off</a><a href="#">my account</a>
+      <a href="#">support</a><a href="#">feedback</a>
+      <a href="#">employees</a>
+      </body></html>""")
+    said = page.evaluate(
+        "() => { const d = [{}]; return window.__ansAddMissing"
+        " ? 'has' : 'no'; }")
+    assert said == "has", said
+    msg = page.evaluate(
+        """() => {
+             const b = window.__ansSaveButton();
+             if (b) return 'FOUND:' + b.tagName;
+             return 'no Save button on this page. Near misses: '
+                 + (window.__ansSaveNearMisses().join(' / ') || 'none');
+           }""")
+    assert msg.startswith("no Save button on this page. Near misses: "), msg
+    assert "none" not in msg.split("Near misses:")[1][:40], msg

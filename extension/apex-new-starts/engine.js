@@ -1663,9 +1663,14 @@ window.__ansEngine = function (CFG) {
    window.alert=function(m){ said=String(m||''); };
    try{
      var b=saveButton();
-     if(!b){ return 'no Save button on this page. It offers: '+
-             (clickableLabels().join(' \u00b7 ')||'nothing')+
-             '. Near misses: '+(saveNearMisses().join(' \u00b7 ')||'none'); }
+     /* THE NEAR MISSES COME FIRST. Put them after the label list and they
+        fall off the end of it: the caller's log caps a line, and the list
+        of what the page offers is long enough on its own to eat the cap --
+        which is exactly what happened to the first copy of this message
+        (2026-12-13), so the one thing worth reading never arrived. */
+     if(!b){ return 'no Save button on this page. Near misses: '+
+             (saveNearMisses().join(' \u00b7 ')||'none')+
+             '. It offers: '+(clickableLabels().join(' \u00b7 ')||'nothing'); }
      b.click();
      var waited=0;
      while(waited<9000){ await sleep(300); waited+=300;

@@ -978,7 +978,7 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
         # never once visible from here (2026-12-12).
         if n < len(to_add):
             for line in ((made or {}).get("said") or [])[-40:]:
-                log("    create: %s" % str(line)[:200])
+                log("    create: %s" % str(line)[:560])   # a refusal that lists the page needs the room
 
     # Then complete everybody on Pending -- the ones who were already there,
     # plus the ones just created, which is where a create leaves them. One at
@@ -1378,7 +1378,7 @@ def _answer_job(args) -> int:
                 # enough that the walk pushed the triage off the top -- so
                 # five "the All Employees search could not be run" verdicts
                 # came back with the lines that explain them already gone.
-                lines = [str(x)[:300] for x in said]
+                lines = [str(x)[:600] for x in said]
                 if len(lines) > 120:
                     lines = (lines[:60]
                              + ["… %d line(s) left out …" % (len(lines) - 120)]
