@@ -30,6 +30,8 @@ WHERE EACH DAY'S NUMBER COMES FROM (a tracker posted on day D shows D-1):
   - An ICD in DUAL: the sum of its boards ('-' if either is '-'). Carlos
     Hidalgo was B2B + BOX until he switched to NDS (Megan 2026-11-08); he now
     reads off his 'Campaign' cell like everyone else.
+  - Rafael Hidalgo sells AT&T and Spectrum: one row, both campaigns, nobody
+    counted twice (spectrum_heads, Eve 2026-12-13).
   - Retail NL: SARA Plus, distinct reps Monday..day (the Monday focus report's
     own count, retail_daily). Not in SARA = 0.
   - Retail JE: 'Productive Rep Count' of the reporting week — it only knows
@@ -873,49 +875,6 @@ def _units_delta(ac) -> Optional[dict]:
     return None
 
 
-# Campaigns whose apps are on the sales boards but whose reps this tab does not
-# count yet. Spectrum joined All Campaigns on 2026-12-13; its sellers are not in
-# Raf's ATT headcount, so its apps would only inflate his App Avg. Take a name
-# out of here the day its headcount is added.
-NO_HEADCOUNT_CAMPAIGNS = ("Spectrum",)
-
-
-def without_uncounted(ac, org, logfn=print):
-    """The All Campaigns grid minus the units of NO_HEADCOUNT_CAMPAIGNS, read off
-    the ORG board's daily box of each (this week per rep + its Last Week row)."""
-    ac = [list(r) for r in ac]
-    ad, ud = find_daily(ac), _units_delta(ac)
-    for camp in NO_HEADCOUNT_CAMPAIGNS:
-        h = next((r for r in range(1, len(org) + 1) if _c(org, r, 1).lower() == camp.lower()
-                  and _c(org, r, 3).lower() == "monday"), None)
-        if h is None:
-            continue
-        if [_c(org, h + 1, k) for k in range(3, 10)] != [_c(ac, ad["daynum"], k) for k in ad["days"]]:
-            raise ValueError(f"{camp}: the ORG board and All Campaigns are on different weeks")
-        reps, r = [], h + 2
-        while _c(org, r, 1).lower() != "totals":
-            if r > h + 60:
-                raise ValueError(f"{camp}: no Totals row")
-            reps.append((_c(org, r, 2).lower(), r))
-            r += 1
-        if len(reps) != 1 or _c(org, r + 1, 1).lower() != "last week":
-            raise ValueError(f"{camp}: expected one owner and a 'Last Week' row")
-        name, row = reps[0]
-
-        def take(ar, cols, src):
-            for k, j in zip(cols, range(3, 10)):
-                n = _num(_c(org, src, j)) or 0
-                if n:
-                    ac[ar - 1][k - 1] = str((_num(_c(ac, ar, k)) or 0) - n)
-        for ar, nm, _ in ad["rows"]:
-            if nm.lower() == name:
-                take(ar, ad["days"], row)
-        if ud and name in ud["rows"]:
-            take(ud["rows"][name], ud["last"], r + 1)
-        logfn(f"  App Avg: {camp} apps left out (its reps are not in this headcount yet)")
-    return ac
-
-
 def plan_avgs(V, ac, logfn=print) -> List[Tuple[str, object]]:
     """[(a1, value)] for every App Avg cell whose value should change. Empty on a
     tab without App Avg columns, or when the All Campaigns tab is on another
@@ -1284,13 +1243,21 @@ def run(apply_changes: bool = False, today: Optional[dt.date] = None,
         logfn(f"  cell notes NOT read ({type(e).__name__}: {e}) -- carries go in "
               "WITHOUT their STAND-IN note this run")
         notes = None
+    from automations.org_active_headcount import spectrum_heads
+    try:
+        heads = spectrum_heads.load(board_sunday(V, today))
+    except Exception as e:                                         # noqa: BLE001
+        logfn(f"  ⚠ Spectrum heads NOT read ({type(e).__name__}: {e}) -- "
+              f"{spectrum_heads.OWNER} keeps this week's last Spectrum count")
+        heads = None
     for day in completed_days(today):
         if day > today - dt.timedelta(days=1):
             continue
         note_ups: Dict[str, str] = {}
         try:
-            ups = plan_day(V, day, today, logfn=logfn, stand_in=notes is not None,
-                           notes=notes or {}, notes_out=note_ups)
+            ups = spectrum_heads.plan_day(
+                V, day, today, heads, logfn=logfn, stand_in=notes is not None,
+                notes=notes or {}, notes_out=note_ups)
         except Exception as e:                                     # noqa: BLE001
             logfn(f"  {day}: NOT filled — {type(e).__name__}: {e}")
             broken.append(day)
@@ -1298,7 +1265,8 @@ def run(apply_changes: bool = False, today: Optional[dt.date] = None,
         logfn(f"  {day:%a %m/%d}: {len(ups)} cell(s)" + ("" if ups else " (nothing empty)"))
         for a1, v in ups:
             logfn(f"      {a1:>5} <- {v}"
-                  + (" (stand-in: source not posted)" if note_ups.get(a1) else ""))
+                  + (" (stand-in: source not posted)"
+                     if note_ups.get(a1, "").startswith(STAND_IN) else ""))
         if apply_changes and ups:
             _retry(ws.batch_update, [{"range": a, "values": [[v]]} for a, v in ups],
                    value_input_option="USER_ENTERED")
@@ -1306,17 +1274,14 @@ def run(apply_changes: bool = False, today: Optional[dt.date] = None,
         if apply_changes and note_ups:
             _retry(ws.spreadsheet.batch_update,
                    {"requests": note_requests(ws.id, note_ups)})
-            notes.update(note_ups)
+            notes = {**(notes or {}), **note_ups}
         total += len(ups)
     logfn(f"{'wrote' if apply_changes else 'would write'} {total} day cell(s)")
 
     # App Avg next to every headcount (no-op on a tab without the columns)
     try:
-        from automations.org_sales_board import run as org_board
-        ac = without_uncounted(
-            ws.spreadsheet.get_worksheet_by_id(ALL_CAMPAIGNS_GID).get_all_values(),
-            ws.spreadsheet.worksheet(org_board.SANDBOX_TAB).get_all_values(), logfn)
-        avg_ups = plan_avgs(V, ac, logfn=logfn)
+        ac = ws.spreadsheet.get_worksheet_by_id(ALL_CAMPAIGNS_GID).get_all_values()
+        avg_ups = plan_avgs(V, ac, logfn=logfn) + spectrum_heads.plan_closed_avgs(V, ac, logfn)
     except Exception as e:                                         # noqa: BLE001
         logfn(f"  App Avg NOT computed -- {type(e).__name__}: {e}")
         avg_ups = []
