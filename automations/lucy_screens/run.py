@@ -46,7 +46,7 @@ SCREENS = {
     "Lucy 3": RUNS,
     "Lucy 4": ALERTS,
 }
-HISTORY_DAYS = 14
+HISTORY_DAYS = 7   # Megan 2026-12-12: "everything not in green ... for the last 7 days"
 IDLE_BEFORE_FRONT = 300
 # "_incident · <key> · open 2026-11-01_" is incident_thread.marker(). The newest
 # post for a key decides, whatever its state, so a closed one hides older opens.
@@ -56,30 +56,59 @@ _LINK = re.compile(r"<[^|>]+\|([^>]+)>")
 
 def _title(text: str) -> str:
     line = next((x for x in text.splitlines() if x.strip()), "")
+    line = re.sub(r"<[@!][^>]*>\s*", "", line)          # @Megan @Eve pings
     line = _LINK.sub(r"\1", line).replace("*", "").strip()
-    return re.sub(r":[a-z0-9_+-]+:\s*", "", line).strip()
+    line = re.sub(r":[a-z0-9_+-]+:\s*", "", line).strip()
+    return html.unescape(line)   # Slack sends "->" as "-&gt;"; _rows escapes once
+
+
+# GREEN (Megan 2026-12-12): "Lucy 4 should tell me everything not in green in the
+# alerts channel for the last 7 days." Green is a ✅ on the post, a post that says
+# RESOLVED, or one Lucy opens with a green circle or check ("Nothing to do",
+# "is back"). Every other top-level post is listed, incident or not: the 2am
+# ":key: SaraPlus wants a new password" post carries no incident marker and is
+# exactly the kind that sits unanswered.
+_GREEN_OPENERS = (":large_green_circle:", ":white_check_mark:", ":heavy_check_mark:", "\u2705")
+_NOT_POSTS = {"channel_join", "channel_leave", "channel_topic", "channel_purpose",
+              "channel_name", "pinned_item", "thread_broadcast"}
+WAITING_MARK = "large_purple_circle"   # incident_thread.WAITING_REACTION
+
+
+def is_green(m: dict) -> bool:
+    text = (m.get("text") or "").strip()
+    marks = [r.get("name") for r in m.get("reactions") or []]
+    return ("white_check_mark" in marks or "RESOLVED" in text
+            or text.startswith(_GREEN_OPENERS))
 
 
 def open_alerts(messages: List[dict]) -> List[dict]:
-    """Newest post per incident key, dropping anything marked done. Newest first."""
+    """Every top-level post that is not green, one row per incident key (the
+    newest post for a key decides, so a closed one hides older opens). Newest first."""
     seen, out = set(), []
     for m in sorted(messages, key=lambda x: float(x["ts"]), reverse=True):
+        if m.get("subtype") in _NOT_POSTS:
+            continue
+        if m.get("thread_ts") and m.get("thread_ts") != m.get("ts"):
+            continue
         text = m.get("text") or ""
         hit = _MARK.search(text)
-        if not hit or hit.group(1) in seen:
+        key = hit.group(1) if hit else "post-" + str(m["ts"])
+        if key in seen:
             continue
-        seen.add(hit.group(1))
-        if hit.group(2) != "open":
+        seen.add(key)
+        if hit and hit.group(2) != "open":
+            continue
+        if is_green(m):
             continue
         marks = [r.get("name") for r in m.get("reactions") or []]
-        if "white_check_mark" in marks or "RESOLVED" in text:
-            continue
         who = []
         for r in m.get("reactions") or []:
             if r.get("name") == "pending":
                 who = [PEOPLE[u] for u in r.get("users") or [] if u in PEOPLE]
-        out.append({"title": _title(text), "ts": float(m["ts"]),
-                    "working": "pending" in marks, "who": ", ".join(who)})
+        out.append({"title": _title(text) or "(a post with no words)",
+                    "ts": float(m["ts"]), "working": "pending" in marks,
+                    "waiting": WAITING_MARK in marks, "who": ", ".join(who),
+                    "replies": str(m.get("latest_reply") or "")})
     return out
 
 
@@ -89,30 +118,90 @@ def open_alerts(messages: List[dict]) -> List[dict]:
 PEOPLE = {"U04G5HJBGFN": "Megan", "U088E2KJEV8": "Eve"}
 _NOTE = re.compile(r"Working on it\s*[\u2014-]+\s*([A-Za-z][\w.'-]*)")
 
+# RAN CLEAN SINCE (Megan 2026-12-12). Cancel Feedback ran clean every day from
+# 11/30 and still sat under "Being worked on -- Megan" for 12 days: a report
+# that cannot prove it DELIVERED never closes its own alert, by design
+# (delivery_check -- exit 0 is not green). What it does do is say so in the
+# thread, with this sentence (incident_thread._UNVERIFIED_SENTENCE). When that
+# is the newest thing a RUN said in the thread, the alert is not being worked
+# on any more: it is waiting for somebody to check it went out and put a ✅.
+CLEAN_NOTE = "nothing can confirm it delivered"
+# Lines that say what a PERSON or triage thinks, not what a run did.
+_NOT_RUN_LINES = ("*needs one of you", "*lucy has this", "*nothing to do",
+                  "*waiting on", "working on it")
+_RUN_FAILED = (":x:", ":rotating_light:", ":no_entry_sign:", "failed again today",
+               "also failed today", "didn't run", "did not run", "crashed",
+               "did not post")
+THREADS = REPO / "output" / "lucy_screens" / "threads.json"
+REREAD_AFTER = 600   # a reply edited in place ("Failed again today -- 6 more
+                     # runs") does not move latest_reply, so re-read anyway
 
-def who_from_thread(client, ts: str) -> str:
-    """The name in the newest "Working on it -- X" reply, else ''. One
-    conversations.replies per worked ticket; there are rarely more than two."""
-    from automations.shared import incident_thread as I, slack_retry
-    try:
-        r = slack_retry.read(client.conversations_replies, channel=I.CHANNEL,
-                             ts="%.6f" % ts, limit=200)
-    except Exception:  # noqa: BLE001
-        return ""
-    for m in sorted(r.get("messages") or [], key=lambda x: float(x["ts"]), reverse=True):
+
+def who_in(replies: List[dict]) -> str:
+    """The name in the newest "Working on it -- X" reply, else ''."""
+    for m in sorted(replies, key=lambda x: float(x["ts"]), reverse=True):
         hit = _NOTE.search(m.get("text") or "")
         if hit:
             return hit.group(1)
     return ""
 
 
-def fill_who(alerts: List[dict]) -> None:
-    from automations.shared import incident_thread as I
-    client = None
+def ran_clean_at(replies: List[dict], parent_ts: float) -> Optional[float]:
+    """When the run said "ran clean" -- if nothing failed after that, else None."""
+    last_fail, last_clean = float(parent_ts), 0.0
+    for m in replies:
+        if abs(float(m.get("ts") or 0) - float(parent_ts)) < 1e-6:
+            continue                                  # the post itself
+        text = (m.get("text") or "").strip().lower()
+        if text.startswith(_NOT_RUN_LINES):
+            continue
+        when = max(float(m.get("ts") or 0),
+                   float((m.get("edited") or {}).get("ts") or 0))
+        if CLEAN_NOTE in text:
+            last_clean = max(last_clean, when)
+        elif any(w in text for w in _RUN_FAILED):
+            last_fail = max(last_fail, when)
+    return last_clean if last_clean > last_fail else None
+
+
+def fill_threads(alerts: List[dict], now: Optional[float] = None) -> None:
+    """Who is on it, and whether it has run clean since. One thread read per
+    alert, only when the thread moved or every 10 minutes; a failed read keeps
+    what the last one knew."""
+    from automations.shared import incident_thread as I, slack_retry
+    now = now or time.time()
+    try:
+        cache = json.loads(THREADS.read_text())
+    except Exception:  # noqa: BLE001
+        cache = {}
+    client, keep = None, {}
     for a in alerts:
-        if a["working"] and not a.get("who"):
-            client = client or I._client()
-            a["who"] = who_from_thread(client, a["ts"]) or "someone"
+        need_who = a["working"] and not a.get("who")
+        if not (a.get("replies") or need_who):
+            continue
+        k = "%.6f" % a["ts"]
+        c = cache.get(k) or {}
+        if c.get("seen") != a.get("replies") or now - c.get("read_at", 0) >= REREAD_AFTER:
+            try:
+                client = client or I._client()
+                r = slack_retry.read(client.conversations_replies,
+                                     channel=I.CHANNEL, ts=k, limit=200)
+                msgs = r.get("messages") or []
+                c = {"seen": a.get("replies"), "read_at": now,
+                     "who": who_in(msgs), "clean_at": ran_clean_at(msgs, a["ts"])}
+            except Exception:  # noqa: BLE001
+                pass
+        keep[k] = c
+        if need_who:
+            a["who"] = c.get("who") or "someone"
+        a["clean_at"] = c.get("clean_at")
+    try:
+        THREADS.parent.mkdir(parents=True, exist_ok=True)
+        tmp = THREADS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(keep))
+        tmp.replace(THREADS)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def read_channel() -> List[dict]:
@@ -184,40 +273,53 @@ def _age(ts: float, now: float) -> str:
 def _rows(items: List[dict], now: float) -> str:
     if not items:
         return '<div class="none">none</div>'
-    return "".join(
-        f'<div class="row"><span class="t">{html.escape(a["title"])}</span>'
-        + (f'<span class="who">{html.escape(a["who"])}</span>' if a.get("who") else "")
-        + f'<span class="age">{_age(a["ts"], now)}</span></div>' for a in items)
+    out = []
+    for a in items:
+        pill = ("ran clean " + _age(a["clean_at"], now) + " ago") if a.get("clean_at") else a.get("who")
+        out.append(f'<div class="row"><span class="t">{html.escape(a["title"])}</span>'
+                   + (f'<span class="who">{html.escape(pill)}</span>' if pill else "")
+                   + f'<span class="age">{_age(a["ts"], now)}</span></div>')
+    return "".join(out)
+
+
+def _section(cls: str, label: str, items: List[dict], now: float) -> str:
+    if not items:
+        return ""
+    return f'<h2 class="{cls}">{label} ({len(items)})</h2>{_rows(items, now)}'
 
 
 def page(alerts: Optional[List[dict]], now: float) -> str:
     """alerts=None means Slack could not be read: never drawn as all clear.
 
-    TWO SECTIONS (Megan 2026-11-03): the alerts nobody has picked up, then the
-    ones somebody is already on (the :pending: mark from incident_thread
-    --working). The headline counts only the first -- that is the number that
-    still needs a person."""
+    The headline is every post that is not green (Megan 2026-12-12). Below it,
+    the ones nobody is on yet first, then what is already moving: ran clean and
+    only needs a ✅, somebody on it (the :pending: mark), waiting on a source or
+    an approval (the purple mark)."""
     stamp = dt.datetime.fromtimestamp(now).strftime("%I:%M %p").lstrip("0")
     sections = ""
     if alerts is None:
         big, cls = "Can't read Slack right now", "bad"
     else:
-        todo = [a for a in alerts if not a["working"]]
-        working = [a for a in alerts if a["working"]]
-        if not todo:
-            big, cls = "Nothing needs correcting", "good"
+        clean = [a for a in alerts if a.get("clean_at")]
+        working = [a for a in alerts if a["working"] and not a.get("clean_at")]
+        waiting = [a for a in alerts if a.get("waiting") and not a["working"]
+                   and not a.get("clean_at")]
+        todo = [a for a in alerts if not (a.get("clean_at") or a["working"]
+                                          or a.get("waiting"))]
+        if not alerts:
+            big, cls = "All green", "good"
         else:
-            n = len(todo)
-            big, cls = f"{n} alert{'s' if n != 1 else ''} need{'' if n != 1 else 's'} correcting", "bad"
-        if alerts:
+            big, cls = f"{len(alerts)} not green", ("bad" if todo else "work")
             sections = (
-                f'<h2 class="bad">Alerts ({len(todo)})</h2>{_rows(todo, now)}'
-                f'<h2 class="work">Being worked on ({len(working)})</h2>{_rows(working, now)}')
+                f'<h2 class="bad">Nobody on it yet ({len(todo)})</h2>{_rows(todo, now)}'
+                + _section("work", "Ran clean since &mdash; check it went out, then &#9989;", clean, now)
+                + _section("work", "Being worked on", working, now)
+                + _section("wait", "Waiting on a source or an approval", waiting, now))
     return f"""<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="refresh" content="60"><title>Alerts</title><style>
 html{{min-height:100%}}
 body{{margin:0;background:{PINK_BG};color:#4a1f33;font:bold 24px Georgia,serif;padding:40px 36px 28px}}
-h1{{margin:0 0 4px;font-size:46px}} .good{{color:#2f7a3d}} .bad{{color:#b3122e}} .work{{color:#a3164f}}
+h1{{margin:0 0 4px;font-size:46px}} .good{{color:#2f7a3d}} .bad{{color:#b3122e}} .work{{color:#a3164f}} .wait{{color:#7b3fa0}}
 h2{{font-size:28px;margin:26px 0 10px;padding-bottom:6px;border-bottom:2px solid #f3bfd3}}
 .sub{{color:#b0477a;font-size:20px;margin-bottom:20px}} .stale{{display:none;color:#b3122e}}
 .row{{display:flex;align-items:center;gap:18px;background:#fff;border:1px solid #f3bfd3;
@@ -226,7 +328,7 @@ border-radius:14px;padding:12px 18px;margin-bottom:8px;box-shadow:0 2px 8px rgba
 .none{{color:#b0477a;font-weight:normal;padding:4px 18px}}
 .who{{font-size:18px;padding:5px 14px;border-radius:99px;background:#fbd3e2;color:#a3164f;white-space:nowrap}}
 </style></head><body>{lights(now)}<h1 class="{cls}">{html.escape(big)}</h1>
-<div class="sub">&#127872; #claudecorrections-and-requests &middot; updated {stamp}
+<div class="sub">&#127872; #claudecorrections-and-requests &middot; last {HISTORY_DAYS} days &middot; updated {stamp}
 <span class="stale" id="s"> &middot; THIS SCREEN STOPPED UPDATING</span></div>{sections}
 <script>if(Date.now()-{int(now * 1000)}>600000)document.getElementById("s").style.display="inline"</script>
 </body></html>"""
@@ -239,7 +341,7 @@ def write_alerts() -> None:
         if not msgs:  # this channel is never silent for 14 days: an empty read
             raise RuntimeError("Slack returned no messages")  # is not all clear
         alerts = open_alerts(msgs)
-        fill_who(alerts)
+        fill_threads(alerts, now)
     except Exception as e:  # noqa: BLE001
         print(f"slack read failed: {type(e).__name__}: {str(e)[:120]}")
         if ALERTS_PAGE.exists():

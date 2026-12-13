@@ -35,7 +35,9 @@ run_one() {
     "$VENV_PY" -u -m automations.raf_daily_update.run "$@" >> "$LOG_FILE" 2>&1
     local ST=$?
     local PUB=failed
-    [ $ST -eq 0 ] && PUB=done
+    # "success", not "done" (2026-12-12): publish_done closes the alert only
+    # on "success", so every clean Omar run since 11/30 left its alert open.
+    [ $ST -eq 0 ] && PUB=success
     "$VENV_PY" -c "from automations.day_orchestrator import hub_publish; hub_publish.publish_done('$RID','$NAME','$PUB')" >> "$LOG_FILE" 2>&1 || true
     if [ $ST -ne 0 ]; then
         "$VENV_PY" - "$LOG_FILE" "$RID" "$NAME" <<'PY'
