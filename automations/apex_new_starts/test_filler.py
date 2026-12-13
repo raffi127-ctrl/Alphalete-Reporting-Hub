@@ -3132,3 +3132,33 @@ def test_nothing_is_pressed_because_a_word_appears_inside_a_sentence(page):
       <button type="button">Back to the roster</button>
       </body></html>""")
     assert page.evaluate("() => !window.__ansSaveButton()") is True
+
+
+def test_a_save_inside_a_toolbar_list_item_is_found_and_the_anchor_pressed(page):
+    """The page's own label list said "… employees · save · …" while
+    `saveButton` returned null, twice (2026-12-12). The two were looking at
+    different element sets and judging visibility differently.
+
+    Kendo and Bootstrap both render a toolbar button as <li><a>Save</a></li>,
+    and clicking the <li> does nothing in either -- so the innermost thing
+    carrying the text is what comes back, not the wrapper.
+    """
+    _engine(page, """<!doctype html><html><body>
+      <ul class="k-toolbar"><li><a href="#">Save</a></li></ul>
+      </body></html>""")
+    tag = page.evaluate(
+        "() => { const b = window.__ansSaveButton();"
+        " return b ? b.tagName.toLowerCase() : ''; }")
+    assert tag == "a", tag
+
+
+def test_a_near_miss_says_what_it_actually_is(page):
+    """Two rounds went on "no Save button" against a page whose own label
+    list contained the word. A near miss now reports its tag, its size and
+    whether it is laid out at all."""
+    _engine(page, """<!doctype html><html><body>
+      <div><span>Save</span></div>
+      </body></html>""")
+    said = page.evaluate("() => window.__ansSaveNearMisses()")
+    assert any("span" in s and "Save" in s or "save" in s.lower()
+               for s in said), said

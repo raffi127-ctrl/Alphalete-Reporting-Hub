@@ -1352,6 +1352,26 @@ window.__ansEngine = function (CFG) {
  /* Reachable from a test. Nothing pinned it, and it was the one control
     the CREATE form could not find -- which stopped a whole week. */
  window.__ansSaveButton=saveButton;
+ function saveNearMisses(){
+   /* Every element whose text looks like a save, with WHAT it is and why it
+      was passed over. Two rounds were spent on "no Save button" against a
+      page whose own label list contained the word. */
+   var b=document.querySelectorAll('*'), out=[], i, el, t, r;
+   for(i=0;i<b.length&&out.length<8;i++){
+     el=b[i];
+     t=norm(el.innerText||el.textContent||el.value||'');
+     if(t!=='save'&&t!=='submit'&&t.indexOf('save ')!==0) continue;
+     if(el.closest&&el.closest('#anspanel')) continue;
+     if(el.querySelector&&el.querySelector('*')&&t!==norm(el.textContent)) continue;
+     r=el.getBoundingClientRect();
+     out.push('<'+String(el.tagName||'?').toLowerCase()+
+              (el.type?(' type='+el.type):'')+'> '+t+
+              ' [rect '+Math.round(r.width)+'x'+Math.round(r.height)+
+              ', offsetParent '+(el.offsetParent?'yes':'NO')+
+              (el.disabled?', disabled':'')+']');
+   }
+   return out;
+ }
  /* WHICH OF THE TWO A PERSON NEEDS (Megan, 2026-11-11: "needs to be able
     to know if they need added or if they just need the user profile
     completed because they are already on the pending"). addMissing has
@@ -1360,6 +1380,7 @@ window.__ansEngine = function (CFG) {
     STRING saying why it could not tell -- and "could not tell" must never
     be read as "not there": creating somebody who is already in Apex makes
     a second payroll record for a real employee. */
+ window.__ansSaveNearMisses=saveNearMisses;
  window.__ansExistsAnywhere=existsAnywhere;
  /* IN-APP NAVIGATION, the only kind that works from where Apex lands you.
     Every signed-in session starts on the change-password page, and that
@@ -1559,12 +1580,23 @@ window.__ansEngine = function (CFG) {
       Ordered, not substring: an exact match first, then a label that STARTS
       with one of the words ("Save and New"), so nothing is pressed because
       the word happened to appear inside it. */
-   var sel='button,input[type=submit],a.btn,a';
+   /* THE SAME ELEMENTS AND THE SAME VISIBILITY TEST clickableLabels USES.
+      The widened version of this still missed it and the page's own label
+      list gave it away: "It offers: ... employees, save, ..." -- so a
+      control reading exactly "save" was RIGHT THERE while this returned
+      null (2026-12-12). The two were looking at different things: the label
+      list scans a,button,li,div[role=tab] and judges visibility by
+      offsetParent, this scanned button,input[type=submit],a.btn,a and
+      judged it by getBoundingClientRect. Whatever Apex renders its create
+      save as, the label list could see it and this could not. */
+   var sel='a,button,li,div[role="button"],input[type=submit],' +
+           'input[type=button],[ng-click]';
    var words=['save','submit','update','create'];
    var b=document.querySelectorAll(sel), i, j, el, t, exact=[], starts=[];
    for(i=0;i<b.length;i++){
      el=b[i];
-     if(!vis(el)||el.disabled) continue;
+     if(el.offsetParent===null||el.disabled) continue;
+     if(el.closest&&el.closest('#anspanel')) continue;   /* our own panel */
      t=norm((el.innerText||el.textContent||el.value||'')+' '+
             (el.getAttribute('aria-label')||''));
      if(!t||t.length>24) continue;
@@ -1573,7 +1605,21 @@ window.__ansEngine = function (CFG) {
        if(t.indexOf(words[j]+' ')===0){ starts.push(el); break; }
      }
    }
-   return exact[0]||starts[0]||null;
+   var hit=exact[0]||starts[0];
+   if(!hit) return null;
+   /* A WRAPPER IS NOT THE CONTROL. Kendo and Bootstrap both render a
+      toolbar button as <li><a>Save</a></li>, and clicking the <li> does
+      nothing in either. Go to the innermost thing that carries the same
+      text. */
+   var inner=hit.querySelectorAll('a,button,input[type=submit]');
+   for(i=0;i<inner.length;i++){
+     if(inner[i].offsetParent===null) continue;
+     t=norm(inner[i].innerText||inner[i].textContent||inner[i].value||'');
+     for(j=0;j<words.length;j++){
+       if(t===words[j]||t.indexOf(words[j]+' ')===0) return inner[i];
+     }
+   }
+   return hit;
  }
  function shownValue(el){
    var w=kw(el);
@@ -1618,7 +1664,8 @@ window.__ansEngine = function (CFG) {
    try{
      var b=saveButton();
      if(!b){ return 'no Save button on this page. It offers: '+
-             (clickableLabels().join(' \u00b7 ')||'nothing'); }
+             (clickableLabels().join(' \u00b7 ')||'nothing')+
+             '. Near misses: '+(saveNearMisses().join(' \u00b7 ')||'none'); }
      b.click();
      var waited=0;
      while(waited<9000){ await sleep(300); waited+=300;
