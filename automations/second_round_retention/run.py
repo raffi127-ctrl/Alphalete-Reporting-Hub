@@ -70,7 +70,40 @@ def target_weeks(today):
     return weeks
 
 
-def pull_office(page, rqst, weeks, today):
+# AppStream keeps ONE office per login, shared by every run on it. Another run
+# can move the office between our switch and the report, and the report then
+# holds that other office's numbers (2026-12-12 7:51 AM CT: 22477, 22583 and
+# 24232 all came out with the same week). So the office is read again
+# off the report page itself, and a report for another office is thrown away.
+OFFICE_TRIES = 3
+NO_BANNER = set()      # offices whose report page showed no "Office ID:" to check
+
+
+def page_office(page):
+    """The office the page in front is showing, or '' if it has no banner."""
+    m = re.search(r"Office ID:\s*(\d+)",
+                  page.evaluate("() => document.body ? document.body.innerText : ''") or "")
+    return m.group(1) if m else ""
+
+
+def office_week(page, rqst, office, anchor):
+    """report_week, only if the report is this office's."""
+    oid, seen = str(office["office_id"]), ""
+    for n in range(OFFICE_TRIES):
+        if n and not switch(page, oid, office["owner"], rqst):
+            raise RuntimeError("office switch failed")
+        days = report_week(page, rqst, anchor, verbose=False)
+        seen = page_office(page)
+        if seen == oid:
+            return days
+        if not seen:
+            NO_BANNER.add(oid)
+            return days
+        log("%-6s report came back for office %s - reading it again" % (oid, seen))
+    raise RuntimeError("report kept coming back for office %s" % seen)
+
+
+def pull_office(page, rqst, office, weeks, today):
     """{date: (booked, showed)} for every day of the target weeks up to today.
 
     An office's report week can start on any weekday (per-office setting), so
@@ -83,7 +116,7 @@ def pull_office(page, rqst, weeks, today):
         for _ in range(3):
             if anchor not in tried:
                 tried.add(anchor)
-                days.update(report_week(page, rqst, anchor, verbose=False))
+                days.update(office_week(page, rqst, office, anchor))
             missing = [d for d in want if d not in days and d <= today]
             if not missing:
                 break
@@ -160,16 +193,22 @@ def save_pull(ns_rows, weeks, failed):
         log("!! could not save the pull: %s" % e)
 
 
+def kept_rows(old, rows, weeks, failed_ids):
+    """Datos rows that stay: the weeks not pulled, offices that failed (their
+    last good numbers beat a hole in the dashboard), and offices this run
+    didn't pull - an --only run must not wipe everybody else's week."""
+    pulled = {w.isoformat() for w in weeks}
+    done = {str(x[3]) for x in rows} - {str(i) for i in failed_ids}
+    return [x for x in old if x and (x[0] not in pulled
+                                     or (len(x) > 3 and str(x[3]) not in done))]
+
+
 def write(rows, weeks, failed_ids):
     S = _sheets()
     r = S.get(API + "/values/Datos!A1:I100000")
     r.raise_for_status()
     old = r.json().get("values", [])[1:]
-    pulled = {w.isoformat() for w in weeks}
-    # Keep: older weeks, and this week's rows for offices that failed this run
-    # (their last good numbers beat a hole in the dashboard).
-    keep = [x for x in old if x and (x[0] not in pulled
-                                     or (len(x) > 3 and x[3] in failed_ids))]
+    keep = kept_rows(old, rows, weeks, failed_ids)
     allrows = sorted(keep + rows, key=lambda x: (x[0], str(x[4]).lower(), x[1]))
     body = [HEADER] + allrows
     S.post(API + "/values/Datos!A:I:clear").raise_for_status()
@@ -289,7 +328,7 @@ def main():
                 try:
                     if not switch(page, o["office_id"], o["owner"], rqst):
                         raise RuntimeError("office switch failed")
-                    days = pull_office(page, rqst, weeks, today)
+                    days = pull_office(page, rqst, o, weeks, today)
                     rows += rows_for(o, days)
                     ns_rows += new_start_rows(o, days)
                     b = sum(v[0] for v in days.values())
@@ -310,6 +349,9 @@ def main():
             log("retrying %d office(s)" % len(todo))
         failed = {o["office_id"] for o in todo}
 
+    if NO_BANNER:
+        log("!! office NOT checked, no 'Office ID:' on the report page: %s"
+            % ", ".join(sorted(NO_BANNER)))
     if not rows:
         log("nothing pulled — sheet untouched")
         return 1
