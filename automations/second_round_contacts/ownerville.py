@@ -83,6 +83,9 @@ def _owner_switch(page):
     return None, "", []
 
 
+INSIDE = object()    # probe target: the owner's own office, via Office Access
+
+
 def probe(names_by_owner: Dict[str, list], log=print) -> None:
     """READ-ONLY (Eve 2026-12-07): which OwnerVille owner + campaign holds the
     people an office DID start. The 2nd-round audit looks everyone up on
@@ -106,19 +109,40 @@ def probe(names_by_owner: Dict[str, list], log=print) -> None:
                 hits = [o for o in owners if last in o.lower()]
                 log("== %s: switcher options %s" % (owner, hits or "NONE"))
                 targets = [None] + hits[:2]          # as-is first, then their own
+                # NO SWITCHER ANY MORE (2026-12-13): OwnerVille took the owner
+                # switcher off View Progress, so "their own" office is reached
+                # the way --release-brake reaches it -- Office Access -> View.
+                # Without this the probe only ever read the home office, and
+                # for Algemar that answered nothing.
+                if not hits and not sw:
+                    targets.append(INSIDE)
                 for tgt in targets:
-                    if tgt:
+                    label = "inside" if tgt is INSIDE else (tgt or "as-is")
+                    if tgt is INSIDE:
+                        here = []
+                        try:
+                            if _enter_office(page, owner, log=log):
+                                _open_progress(page, "RES-AT&T" if "RES-AT&T" in
+                                               [c.strip() for c in campaigns] else campaigns[0].strip())
+                                here = [o for o in _campaign_select(page).locator("option")
+                                        .all_inner_texts() if o.strip()]
+                        except Exception as e:  # noqa: BLE001
+                            log("   [inside] could not open their View Progress (%s)" % type(e).__name__)
+                        log("   [inside] campaigns: %s" % (" | ".join(c.strip() for c in here) or "NONE"))
+                    elif tgt:
                         sw2, _, _ = _owner_switch(page)
                         sw2.select_option(label=tgt)
                         _wait_loaded(page)
-                    for camp in campaigns:
+                    for camp in (here if tgt is INSIDE else campaigns):
                         camp = camp.strip()
                         try:
-                            _campaign_select(page).select_option(label=camp)
-                            _wait_loaded(page)
-                            _show_all(page)
+                            # A FRESH PAGE PER CAMPAIGN: switching on the page
+                            # already open timed out on its second campaign
+                            # (12/13, RES-AT&T after Charter). _open_progress
+                            # navigates, selects and shows all, as the audit does.
+                            _open_progress(page, camp)
                         except Exception as e:  # noqa: BLE001
-                            log("   [%s / %s] campaign switch failed (%s)" % (tgt or "as-is", camp, type(e).__name__))
+                            log("   [%s / %s] campaign switch failed (%s)" % (label, camp, type(e).__name__))
                             continue
                         found = []
                         for n in names:
@@ -129,7 +153,13 @@ def probe(names_by_owner: Dict[str, list], log=print) -> None:
                             if p is not None:
                                 found.append("%s=%s" % (n, p))
                         log("   [%s / %s] %d of %d found %s"
-                            % (tgt or "as-is", camp, len(found), len(names), found))
+                            % (label, camp, len(found), len(names), found))
+                    if tgt is INSIDE:
+                        try:
+                            from automations.focus_office_att.run_all_owners import _exit_impersonation
+                            _exit_impersonation(page)
+                        except Exception:  # noqa: BLE001
+                            pass
         finally:
             if sw and start:
                 try:
