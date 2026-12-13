@@ -248,3 +248,18 @@ class RanCleanSince(unittest.TestCase):
                 a = [{"title": "t", "ts": 1.0, "working": True, "who": "", "replies": "9"}]
                 run.fill_threads(a, now=10_000)
             self.assertEqual((a[0]["who"], a[0]["clean_at"]), ("Eve", 2.0))
+
+
+class WhoHoldsTheMark(unittest.TestCase):
+    def test_lucys_own_retries_say_lucy_not_an_older_name(self):
+        replies = [{"ts": "2", "text": "Working on it \u2014 Eve"},
+                   {"ts": "3", "text": "*Lucy has this.* It failed. She re-runs it"}]
+        self.assertEqual(run.who_in(replies), "Lucy")
+
+    def test_a_person_after_lucy_wins(self):
+        replies = [{"ts": "2", "text": "*Lucy has this.* It failed."},
+                   {"ts": "3", "text": "Working on it \u2014 Megan"}]
+        self.assertEqual(run.who_in(replies), "Megan")
+
+    def test_working_on_it_inside_another_line_is_not_a_name(self):
+        self.assertEqual(run.who_in([{"ts": "2", "text": "Eve said working on it - later"}]), "")

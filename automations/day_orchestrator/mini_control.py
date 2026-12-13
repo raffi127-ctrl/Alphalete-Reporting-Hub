@@ -174,6 +174,16 @@ def is_manual(by: str = "") -> bool:
     return who.lower() not in _AUTO_BY
 
 
+def _who_is_here() -> str:
+    """The By name for a row queued from THIS machine with none given: MINI_BY,
+    else the account's first name, else "Lucy" on a Lucy box (see enqueue)."""
+    try:
+        from automations.shared.incident_thread import operator_name
+        return operator_name()
+    except Exception:  # noqa: BLE001 — unknown answers "not a person"
+        return ""
+
+
 # Don't auto-run more than this many SIDE-EFFECTING fixes in one day — a guard
 # against a runaway loop (a fix that re-queues itself, a stuck report). Hitting
 # the cap pauses auto-run and leaves the rows queued for a human to look at.
@@ -1051,7 +1061,7 @@ def _action_rerun(args: str) -> tuple[bool, str]:
         from automations.day_orchestrator import hub_publish
         hub_run_id = hub_publish.publish_running(
             report_id, getattr(r, "display_name", report_id),
-            manual=is_manual())
+            manual=is_manual(), who=_CURRENT_BY if is_manual() else "")
     except Exception:  # noqa: BLE001 — Hub publish must never fail the rerun
         hub_run_id = None
 
@@ -10548,7 +10558,7 @@ def _rerun_home(args: str, by: str = "") -> str | None:
     return home
 
 
-def enqueue(action: str, args: str = "", by: str = "Eve", *, sandbox: bool = False,
+def enqueue(action: str, args: str = "", by: str = "", *, sandbox: bool = False,
             machine: str | None = None, auto: bool = False,
             skip_if_waiting: bool = False) -> None:
     """Add a fix request to the queue (called by Eve / Megan / the orchestrator).
@@ -10559,7 +10569,15 @@ def enqueue(action: str, args: str = "", by: str = "Eve", *, sandbox: bool = Fal
     human's rerun marks the report's alert thread :pending: ("I'm on this"), and
     a watchdog's must not, because nobody is (see _action_rerun / is_manual).
     Any future automated enqueuer should pass it; forgetting it costs one wrong
-    ⏳, which the daily sweep clears."""
+    ⏳, which the daily sweep clears.
+
+    No `by` = WHOEVER THIS MACHINE IS (Megan 2026-12-13: "you should know based
+    on the machine"): the Mac's/PC's account name, "Lucy" on a Lucy box. It used
+    to be "Eve" for everyone, so a rerun queued by code on a Lucy, or from
+    Megan's Mac without --by, put "Working on it -- Eve" on a thread Eve never
+    touched. "Lucy" is in _AUTO_BY, so a Lucy's own rerun marks nothing."""
+    if not str(by).strip():
+        by = _who_is_here()
     if auto and not str(by).startswith(AUTO_BY_PREFIX):
         by = "{}{}".format(AUTO_BY_PREFIX, by)
     if action == "rerun" and machine is None:
@@ -11604,9 +11622,10 @@ def main(argv=None) -> int:
                          "eaten by mini_control's own --dry-run/--sandbox. Control "
                          "flags (--machine/--by/--sandbox) are hoisted out first, "
                          "so they still route correctly even after the action.")
-    ap.add_argument("--by", default=os.environ.get("MINI_BY", "Eve"),
+    ap.add_argument("--by", default="",
                     help="who queued this — the audit-log 'By' column (or set "
-                         "MINI_BY in the shell). Default: Eve.")
+                         "MINI_BY in the shell). Default: whoever this machine "
+                         "is -- its account's first name, Lucy on a Lucy.")
     ap.add_argument("--actions", action="store_true",
                     help="print the cheat-sheet + the live report list and exit")
     ap.add_argument("--status", nargs="?", type=int, const=10, metavar="N",

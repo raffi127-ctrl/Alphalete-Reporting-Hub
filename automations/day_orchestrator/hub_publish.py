@@ -542,7 +542,8 @@ def _ws():
 RERUN_USER = "Mini (rerun)"
 
 
-def publish_running(report_id: str, report_name: str, *, manual: bool = False):
+def publish_running(report_id: str, report_name: str, *, manual: bool = False,
+                    who: str = ""):
     """Append a 'started' row so the Hub shows this mini run as RUNNING (yellow),
     live, from ANY machine's Hub — the dashboard already reads these rows
     (_hub_active_runs) with a 2h staleness guard. Returns the RunID to hand to
@@ -563,13 +564,13 @@ def publish_running(report_id: str, report_name: str, *, manual: bool = False):
              _activity_machine(), "", "started", ""],
             value_input_option="RAW")     # column shape matches dashboard.HUB_ACTIVITY_HEADERS
         if manual:
-            _mark_working(report_id)
+            _mark_working(report_id, who)
         return run_id
     except Exception:
         return None
 
 
-def _mark_working(report_id: str) -> None:
+def _mark_working(report_id: str, who: str = "") -> None:
     """A PERSON just re-ran a report with an OPEN alert thread → react :pending:
     on that thread's post (Eve 2026-08-17).
 
@@ -592,10 +593,18 @@ def _mark_working(report_id: str) -> None:
     The callers that mean a person now say so with manual=True — a `lucy rerun`
     queued by a human (mini_control._action_rerun) is the live case. Anything a
     machine schedules leaves the thread unmarked, which is correct: it is still
-    open and still nobody's."""
+    open and still nobody's.
+
+    WHO, BY NAME (Megan 2026-12-13: "make sure it is the correct person marked
+    working on it - you should know based on the machine"). `who` is the queue
+    row's By column, which the queuing machine fills in (mini_control.enqueue).
+    It goes in the thread as "Working on it -- Megan", the line Lucy 4's screen
+    reads; without it every rerun's ⏳ showed as "someone". Not a plain name
+    (the Hub, a watchdog) = no line, never a guess."""
     try:
         from automations.shared import incident_thread as inc
-        inc.mark_working(report_id, scan=False)
+        inc.mark_working(report_id, scan=False,
+                         note=inc.working_note_for(who), note_once=True)
     except Exception:  # noqa: BLE001 — never raise into a starting run
         pass
 

@@ -979,6 +979,38 @@ class OnlyLucyMarksItWorked(unittest.TestCase):
         self.assertEqual(added, [], "a mark nobody can remove is worse than none")
 
 
+class TheNoteNamesAPerson(unittest.TestCase):
+    """Megan 2026-12-13: "make sure it is the correct person marked working on
+    it - you should know based on the machine"."""
+
+    def test_only_a_plain_name_is_written(self):
+        self.assertEqual(inc.working_note_for("megan"), "Working on it \u2014 Megan")
+        self.assertEqual(inc.working_note_for("Eve"), "Working on it \u2014 Eve")
+        for not_a_person in ("", "Hub", "auto:appstream_watch",
+                             "recruiting_day_texts dispatch", "Lucy 4 setup",
+                             "someone", "a.person@example.com"):
+            self.assertEqual(inc.working_note_for(not_a_person), "", not_a_person)
+
+    def test_same_person_again_is_not_a_second_reply(self):
+        c = OnlyLucyMarksItWorked._Client(inc.LUCY_USER_ID)
+        c.conversations_replies = lambda **kw: {"messages": [
+            {"ts": "1", "text": "parent"}, {"ts": "2", "text": "Working on it \u2014 Eve"}]}
+        sent = []
+        found = {"ts": "1787160187.277349", "key": "drop-x"}
+        with mock.patch.object(inc, "find_live", lambda k, **kw: found), \
+                mock.patch.object(inc, "_parent_still_open", lambda *a, **kw: True), \
+                mock.patch.object(inc, "_send", lambda cl, ch, lines, **kw: sent.append(lines)):
+            inc.mark_working("drop-x", client=c, note="Working on it \u2014 Eve", note_once=True)
+            self.assertEqual(sent, [])
+            inc.mark_working("drop-x", client=c, note="Working on it \u2014 Megan", note_once=True)
+            self.assertEqual(sent, [["Working on it \u2014 Megan"]])
+
+    def test_a_lucy_box_answers_lucy(self):
+        with mock.patch.dict("os.environ", {"MINI_BY": ""}), \
+                mock.patch.object(inc, "_on_a_lucy", return_value=True):
+            self.assertEqual(inc.operator_name(), "Lucy")
+
+
 class CloseStranded(unittest.TestCase):
     """The parents whose ✅ landed but whose text never got the edit.
 

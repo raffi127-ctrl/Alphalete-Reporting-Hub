@@ -250,9 +250,17 @@ WORKING_NOTE = "Working on it \u2014 "   # + the person's first name
 def operator_name() -> str:
     """The person at THIS keyboard, for the "Working on it" note: MINI_BY if
     set, else the Mac's account full name ("Megan Hines" -> Megan). Lucy 4's
-    alerts screen shows it next to the ticket (Megan 2026-11-03)."""
+    alerts screen shows it next to the ticket (Megan 2026-11-03).
+
+    A LUCY BOX IS LUCY (Megan 2026-12-13: "you should know based on the
+    machine"). Every Lucy has the .machine-profile marker setup_lucy_machine.sh
+    writes, and nobody sits at one: what runs there is Lucy herself. Without
+    this its account name was the answer, and mini_control's By column fell
+    back to "Eve" -- so a rerun code queued on a Lucy read as Eve working it."""
     import os
     name = (os.environ.get("MINI_BY") or "").strip()
+    if not name and _on_a_lucy():
+        return "Lucy"
     if not name:
         try:
             import pwd
@@ -261,6 +269,44 @@ def operator_name() -> str:
             name = os.environ.get("USERNAME") or os.environ.get("USER") or ""
     first = name.strip().split()[0] if name.strip() else "someone"
     return first[:1].upper() + first[1:]
+
+
+def _on_a_lucy() -> bool:
+    """True on a Lucy box: setup_lucy_machine.sh names it in .machine-profile."""
+    try:
+        marker = Path(__file__).resolve().parents[2] / ".machine-profile"
+        return bool(marker.read_text().strip())
+    except Exception:  # noqa: BLE001 -- no marker = not a Lucy
+        return False
+
+
+# Who-columns code writes for itself ("auto:x", "appstream_watch", "Hub",
+# "recruiting_day_texts dispatch") are not people. Only a plain first name goes
+# in a "Working on it" note; anything else leaves the mark unnamed, and the
+# screen says "someone" -- better than naming the wrong person.
+_NOT_A_PERSON = {"hub", "mini", "orchestrator", "unknown", "someone"}
+
+
+def working_note_for(who: str) -> str:
+    """"Working on it -- Megan" for a person's name, "" for anything else."""
+    w = (who or "").strip()
+    if not re.fullmatch(r"[A-Za-z][A-Za-z'-]{0,30}", w) or w.lower() in _NOT_A_PERSON:
+        return ""
+    return WORKING_NOTE + w[:1].upper() + w[1:]
+
+
+def _newest_working_note(client, channel: str, ts: str) -> str:
+    """The thread's newest "Working on it -- X" line ('' if none / unreadable)."""
+    try:
+        msgs = client.conversations_replies(channel=channel, ts=ts,
+                                            limit=200).get("messages") or []
+    except Exception:  # noqa: BLE001 -- can't tell = post it
+        return ""
+    for m in reversed(msgs):
+        t = (m.get("text") or "").strip()
+        if t.startswith(WORKING_NOTE):
+            return t
+    return ""
 
 
 def whoami(client=None) -> str:
@@ -1846,8 +1892,13 @@ def ensure_closed(key: str, *, what: str, detail: str = "",
 def mark_working(key_or_report: str, *, note: str = "", channel: str = CHANNEL,
                  day: Optional[dt.date] = None, dry_run: bool = False,
                  scan: bool = True, client=None,
-                 reaction: str = WORKING_REACTION) -> bool:
+                 reaction: str = WORKING_REACTION,
+                 note_once: bool = False) -> bool:
     """":pending: — this one is being worked on right now.
+
+    `note_once` skips the note when it is already the thread's newest "Working
+    on it" line -- a person re-running the same report three times is one
+    person on it, not three replies.
 
     `reaction` swaps WHICH status mark goes on (mark_waiting passes the purple
     one); everything else — today's thread only, Lucy only, one status
@@ -1962,6 +2013,9 @@ def mark_working(key_or_report: str, *, note: str = "", channel: str = CHANNEL,
                            NEEDS_HUMAN_REACTION):
                 if _stale != reaction:
                     _react(client, channel, inc["ts"], _stale, remove=True)
+        if note and note_once and \
+                _newest_working_note(client, channel, inc["ts"]) == note.strip():
+            note = ""
         if note:
             try:
                 _send(client, channel, [note], thread_ts=inc["ts"])
@@ -2581,8 +2635,11 @@ def main(argv=None) -> int:
         return 0
 
     if a.working:
-        ok = mark_working(a.working, note=a.note, channel=a.channel,
-                          dry_run=a.dry_run)
+        # Run ON a Lucy: same "who took it" line the laptop hand-off writes
+        # above, so the mark is never unnamed (operator_name() = Lucy there).
+        ok = mark_working(a.working, note=(WORKING_NOTE + operator_name()
+                                           + (" \u2014 " + a.note if a.note else "")),
+                          channel=a.channel, dry_run=a.dry_run)
         print("marked" if ok else "nothing open for that key/report")
         return 0 if ok else 1
     if a.waiting:

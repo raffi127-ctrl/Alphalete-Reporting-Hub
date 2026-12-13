@@ -138,9 +138,18 @@ REREAD_AFTER = 600   # a reply edited in place ("Failed again today -- 6 more
 
 
 def who_in(replies: List[dict]) -> str:
-    """The name in the newest "Working on it -- X" reply, else ''."""
+    """Who holds the ⏳: the newest "Working on it -- X" reply, or "Lucy" when
+    the newest is triage's "*Lucy has this.*" (her own retries put that ⏳ on,
+    and it used to show an older person's name, or "someone"). Else ''.
+
+    Every "Working on it" name is written by the machine that took the alert --
+    the laptop's account, "Lucy" on a Lucy box (incident_thread.operator_name)
+    -- so the screen never has to guess one (Megan 2026-12-13)."""
     for m in sorted(replies, key=lambda x: float(x["ts"]), reverse=True):
-        hit = _NOTE.search(m.get("text") or "")
+        text = (m.get("text") or "").strip()
+        if text.lower().startswith("*lucy has this"):
+            return "Lucy"
+        hit = _NOTE.search(text) if text.startswith("Working on it") else None
         if hit:
             return hit.group(1)
     return ""

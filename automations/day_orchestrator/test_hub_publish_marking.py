@@ -31,7 +31,8 @@ class PublishRunningMarksTest(unittest.TestCase):
         self.sheet = _Sheet()
         for name, repl in (("_ws", lambda: self.sheet),
                            ("_resolve_card", lambda *a, **k: "card-1"),
-                           ("_mark_working", self.marked.append)):
+                           ("_mark_working",
+                            lambda rid, who="": self.marked.append(rid))):
             real = getattr(hub_publish, name)
             setattr(hub_publish, name, repl)
             self.addCleanup(setattr, hub_publish, name, real)
@@ -46,6 +47,14 @@ class PublishRunningMarksTest(unittest.TestCase):
     def test_a_persons_rerun_marks_the_thread(self):
         hub_publish.publish_running("b2b_metrics", "B2B Metrics", manual=True)
         self.assertEqual(self.marked, ["b2b_metrics"])
+
+    def test_the_persons_name_rides_along(self):
+        """Megan 2026-12-13: the ⏳ says WHO, from the machine that queued it."""
+        got = []
+        hub_publish._mark_working = lambda rid, who="": got.append((rid, who))
+        hub_publish.publish_running("b2b_metrics", "B2B Metrics", manual=True,
+                                    who="Megan")
+        self.assertEqual(got, [("b2b_metrics", "Megan")])
 
     def test_a_report_with_no_hub_card_marks_nothing_either(self):
         hub_publish._resolve_card = lambda *a, **k: None
@@ -79,6 +88,53 @@ class WhoQueuedItTest(unittest.TestCase):
         self.assertTrue(mini_control.is_manual())
         mini_control._CURRENT_BY = "auto:appstream_watch"
         self.assertFalse(mini_control.is_manual())
+
+
+class TheMarkCarriesTheName(unittest.TestCase):
+    def test_rerun_mark_writes_the_name_once(self):
+        from unittest import mock
+        from automations.shared import incident_thread as inc
+        with mock.patch.object(inc, "mark_working") as mw:
+            hub_publish._mark_working("b2b_metrics", "Eve")
+        mw.assert_called_once_with("b2b_metrics", scan=False,
+                                   note="Working on it \u2014 Eve", note_once=True)
+
+    def test_no_name_no_line(self):
+        from unittest import mock
+        from automations.shared import incident_thread as inc
+        with mock.patch.object(inc, "mark_working") as mw:
+            hub_publish._mark_working("b2b_metrics", "Hub")
+        self.assertEqual(mw.call_args.kwargs["note"], "")
+
+
+class NoNameMeansThisMachine(unittest.TestCase):
+    """The By column used to default to "Eve" on every machine."""
+
+    def test_a_lucy_box_is_lucy_and_lucy_is_not_a_person(self):
+        from unittest import mock
+        from automations.shared import incident_thread as inc
+        with mock.patch.dict("os.environ", {"MINI_BY": ""}), \
+                mock.patch.object(inc, "_on_a_lucy", return_value=True):
+            self.assertEqual(mini_control._who_is_here(), "Lucy")
+        self.assertFalse(mini_control.is_manual("Lucy"))
+
+    def test_mini_by_wins(self):
+        from unittest import mock
+        with mock.patch.dict("os.environ", {"MINI_BY": "Eve"}):
+            self.assertEqual(mini_control._who_is_here(), "Eve")
+
+    def test_a_laptop_is_its_account(self):
+        from unittest import mock
+        from automations.shared import incident_thread as inc
+        with mock.patch.dict("os.environ", {"MINI_BY": ""}), \
+                mock.patch.object(inc, "_on_a_lucy", return_value=False), \
+                mock.patch("pwd.getpwuid") as gp:
+            gp.return_value.pw_gecos = "Megan Hines"
+            self.assertEqual(mini_control._who_is_here(), "Megan")
+
+    def test_the_command_line_no_longer_says_eve(self):
+        import inspect
+        self.assertEqual(inspect.signature(mini_control.enqueue).parameters["by"].default, "")
 
 
 if __name__ == "__main__":  # pragma: no cover
