@@ -39,6 +39,28 @@ class FingerprintTest(unittest.TestCase):
     def test_non_spectrum_earlier_day_does_not(self):
         self.assertEqual(self.fp(), self.fp(bo_mon="8"))
 
+    def test_moving_a_row_does_not(self):
+        g = _grid()
+        g[3], g[4] = g[4], g[3]
+        self.assertEqual(self.fp(), W.board_fingerprint(g, TODAY))
+
+    def test_mark_on_a_rep_not_in_either_photo_does_not(self):
+        # Bo (Fiber) sold nothing yesterday: not in Highrollers, not Spectrum
+        self.assertEqual(self.fp(bo_tue="0.00"), self.fp(bo_tue="X"))
+
+    def test_spectrum_sale_typed_late_changes_it(self):
+        self.assertNotEqual(self.fp(ana_tue="0.00"), self.fp(ana_tue="7.00"))
+
+
+class RebaselineTest(unittest.TestCase):
+    def test_only_todays_old_version_baseline(self):
+        old = {"date": TODAY.isoformat(), "posted": "A"}
+        self.assertTrue(W.needs_rebaseline(old, TODAY))
+        self.assertFalse(W.needs_rebaseline(
+            dict(old, fp_version=W.FP_VERSION), TODAY))
+        self.assertFalse(W.needs_rebaseline(dict(old, date="2026-12-01"), TODAY))
+        self.assertFalse(W.needs_rebaseline({}, TODAY))
+
 
 class DecideTest(unittest.TestCase):
     def st(self, **kw):
