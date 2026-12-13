@@ -3057,3 +3057,78 @@ def test_the_marital_status_bug_is_still_caught():
     body = body.split("\n function ", 1)[0]
     assert "return norm(b)!==norm(v);" in body, \
         "a bound value equal to the words we typed is still a miss"
+
+
+SAVE_CONTROLS = """
+<!doctype html><html><body>
+<a href="#">Cancel</a>
+<button type="button">Save and New</button>
+<input type="submit" value="Submit">
+<a class="btn">Unsaved changes are discarded on leaving</a>
+</body></html>
+"""
+
+
+def _engine(page, html):
+    """The EXTENSION engine, which is what the office box runs.
+
+    `build_js` makes the bookmarklet, and that one exports nothing on
+    `window` -- the other tests in here reach it by clicking #ansfill. The
+    driver injects this build instead, and it is the one whose save control
+    stopped a week.
+    """
+    from automations.apex_new_starts import build_extension as BE
+    page.set_content(html)
+    page.evaluate(BE.engine_js())
+    # ONE PERSON IN THE DATA, because the engine bails out on an empty week
+    # ("if(!D||!D.length)") before it installs any of its exports -- which
+    # is why the first try at this test said __ansSaveButton was not a
+    # function.
+    page.evaluate("(cfg) => window.__ansEngine(cfg)",
+                  {"week": "WE 12.13", "build": "test", "built_at": "",
+                   "notice": "", "start": False,
+                   "data": [{"name": "X", "find": "X", "pages": {},
+                             "hire": "12/08/2026"}]})
+    return page
+
+
+def test_the_create_forms_save_is_found_even_when_it_does_not_say_save(page):
+    """A filled new-employee form came back "Apex refused it -- no Save
+    button on this page", and the run stopped there, parked on
+    /employees/new, for every person behind it.
+
+    `saveButton` matched a <button> or <a> reading EXACTLY "save". The
+    driver's own `find_save` has pressed Save on all three edit tabs for
+    weeks on a wider vocabulary, and the create form's control is not a bare
+    "Save" (2026-12-12). Same words here now.
+
+    Ordered, not substring: an exact match wins, then a label that STARTS
+    with one of the words, so the long sentence below is never pressed just
+    because it contains "saved".
+
+    AND EXACT BEATS DOCUMENT ORDER, which matters more than it looks: a page
+    offering both "Save and New" and "Submit" gets Submit, because "Save and
+    New" saves this one and then opens another blank form.
+    """
+    _engine(page, SAVE_CONTROLS)
+    look = ("() => { const b = window.__ansSaveButton();"
+            " return b ? (b.innerText || b.value || '').trim() : ''; }")
+    assert page.evaluate(look) == "Submit", page.evaluate(look)
+
+    # with only the starts-with one on the page, that is what gets pressed
+    _engine(page, """<!doctype html><html><body>
+      <a href="#">Cancel</a>
+      <button type="button">Save and New</button>
+      </body></html>""")
+    assert page.evaluate(look) == "Save and New", page.evaluate(look)
+
+
+def test_nothing_is_pressed_because_a_word_appears_inside_a_sentence(page):
+    """The reason this matches exact-or-starts-with rather than anywhere in
+    the label: a page with no save control must still say so, or a run
+    presses a sentence."""
+    _engine(page, """<!doctype html><html><body>
+      <a class="btn">Unsaved changes are discarded on leaving</a>
+      <button type="button">Back to the roster</button>
+      </body></html>""")
+    assert page.evaluate("() => !window.__ansSaveButton()") is True

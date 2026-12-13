@@ -1418,6 +1418,9 @@ _JS = r"""
    return made;
  }
  window.__ansAddMissing=addMissing;
+ /* Reachable from a test. Nothing pinned it, and it was the one control
+    the CREATE form could not find -- which stopped a whole week. */
+ window.__ansSaveButton=saveButton;
  /* WHICH OF THE TWO A PERSON NEEDS (Megan, 2026-11-11: "needs to be able
     to know if they need added or if they just need the user profile
     completed because they are already on the pending"). addMissing has
@@ -1616,9 +1619,30 @@ _JS = r"""
    return false;
  }
  function saveButton(){
-   var b=document.querySelectorAll('button,a'), i;
-   for(i=0;i<b.length;i++){ if(norm(b[i].textContent)==='save'&&vis(b[i])) return b[i]; }
-   return null;
+   /* THE SAME VOCABULARY THE DRIVER'S OWN find_save USES, because that one
+      has pressed Save on all three edit tabs for weeks while this one could
+      only ever match a <button> or <a> reading exactly "save". The CREATE
+      form's control is not that, so a filled new-employee form came back
+      "Apex refused it -- no Save button on this page" and the whole run
+      stopped there, parked on /employees/new (2026-12-12).
+      Ordered, not substring: an exact match first, then a label that STARTS
+      with one of the words ("Save and New"), so nothing is pressed because
+      the word happened to appear inside it. */
+   var sel='button,input[type=submit],a.btn,a';
+   var words=['save','submit','update','create'];
+   var b=document.querySelectorAll(sel), i, j, el, t, exact=[], starts=[];
+   for(i=0;i<b.length;i++){
+     el=b[i];
+     if(!vis(el)||el.disabled) continue;
+     t=norm((el.innerText||el.textContent||el.value||'')+' '+
+            (el.getAttribute('aria-label')||''));
+     if(!t||t.length>24) continue;
+     for(j=0;j<words.length;j++){
+       if(t===words[j]){ exact.push(el); break; }
+       if(t.indexOf(words[j]+' ')===0){ starts.push(el); break; }
+     }
+   }
+   return exact[0]||starts[0]||null;
  }
  function shownValue(el){
    var w=kw(el);
@@ -1661,7 +1685,9 @@ _JS = r"""
    if(window.__ansNet) window.__ansNet.last=null;
    window.alert=function(m){ said=String(m||''); };
    try{
-     var b=saveButton(); if(!b){ return 'no Save button on this page'; }
+     var b=saveButton();
+     if(!b){ return 'no Save button on this page. It offers: '+
+             (clickableLabels().join(' \u00b7 ')||'nothing'); }
      b.click();
      var waited=0;
      while(waited<9000){ await sleep(300); waited+=300;
