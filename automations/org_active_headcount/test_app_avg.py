@@ -124,6 +124,29 @@ class AppAvgValues(unittest.TestCase):
         self.assertEqual(d.plan_avgs(_hc(), ac, logfn=lambda *_: None), [])
 
 
+class SpectrumNotInHeadcount(unittest.TestCase):
+    def org(self, first="21"):
+        return [["Spectrum", ""] + DAYS,
+                ["", "", first] + [str(n) for n in range(22, 28)],
+                ["1", "Rafael Hidalgo", "10", "10", "25", "", "", "", ""],
+                ["Totals", "", "10", "10", "25"],
+                ["Last Week", "", "5", "5", "40", "9", "0", "0", "0"]]
+
+    def test_its_apps_do_not_raise_the_average(self):
+        ac = d.without_uncounted(_ac(), self.org(), lambda *_: None)
+        ups = _cells(d.plan_avgs(_hc(), ac, logfn=lambda *_: None))
+        # (225-45)/45 = 4.0 ; last week (300-50)/50 = 5.0
+        self.assertEqual((ups["H14"], ups["F21"], ups["G21"]), (4.0, 4.0, 5.0))
+        self.assertEqual(ups["H16"], 4.0)
+
+    def test_no_section_changes_nothing(self):
+        self.assertEqual(d.without_uncounted(_ac(), [["x"]], lambda *_: None), _ac())
+
+    def test_boards_on_different_weeks_stop_the_averages(self):
+        with self.assertRaises(ValueError):
+            d.without_uncounted(_ac(), self.org("28"), lambda *_: None)
+
+
 class RollWithPairs(unittest.TestCase):
     def setUp(self):
         g = _hc()

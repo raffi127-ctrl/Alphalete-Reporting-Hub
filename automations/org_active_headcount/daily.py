@@ -873,6 +873,49 @@ def _units_delta(ac) -> Optional[dict]:
     return None
 
 
+# Campaigns whose apps are on the sales boards but whose reps this tab does not
+# count yet. Spectrum joined All Campaigns on 2026-12-13; its sellers are not in
+# Raf's ATT headcount, so its apps would only inflate his App Avg. Take a name
+# out of here the day its headcount is added.
+NO_HEADCOUNT_CAMPAIGNS = ("Spectrum",)
+
+
+def without_uncounted(ac, org, logfn=print):
+    """The All Campaigns grid minus the units of NO_HEADCOUNT_CAMPAIGNS, read off
+    the ORG board's daily box of each (this week per rep + its Last Week row)."""
+    ac = [list(r) for r in ac]
+    ad, ud = find_daily(ac), _units_delta(ac)
+    for camp in NO_HEADCOUNT_CAMPAIGNS:
+        h = next((r for r in range(1, len(org) + 1) if _c(org, r, 1).lower() == camp.lower()
+                  and _c(org, r, 3).lower() == "monday"), None)
+        if h is None:
+            continue
+        if [_c(org, h + 1, k) for k in range(3, 10)] != [_c(ac, ad["daynum"], k) for k in ad["days"]]:
+            raise ValueError(f"{camp}: the ORG board and All Campaigns are on different weeks")
+        reps, r = [], h + 2
+        while _c(org, r, 1).lower() != "totals":
+            if r > h + 60:
+                raise ValueError(f"{camp}: no Totals row")
+            reps.append((_c(org, r, 2).lower(), r))
+            r += 1
+        if len(reps) != 1 or _c(org, r + 1, 1).lower() != "last week":
+            raise ValueError(f"{camp}: expected one owner and a 'Last Week' row")
+        name, row = reps[0]
+
+        def take(ar, cols, src):
+            for k, j in zip(cols, range(3, 10)):
+                n = _num(_c(org, src, j)) or 0
+                if n:
+                    ac[ar - 1][k - 1] = str((_num(_c(ac, ar, k)) or 0) - n)
+        for ar, nm, _ in ad["rows"]:
+            if nm.lower() == name:
+                take(ar, ad["days"], row)
+        if ud and name in ud["rows"]:
+            take(ud["rows"][name], ud["last"], r + 1)
+        logfn(f"  App Avg: {camp} apps left out (its reps are not in this headcount yet)")
+    return ac
+
+
 def plan_avgs(V, ac, logfn=print) -> List[Tuple[str, object]]:
     """[(a1, value)] for every App Avg cell whose value should change. Empty on a
     tab without App Avg columns, or when the All Campaigns tab is on another
@@ -1269,7 +1312,10 @@ def run(apply_changes: bool = False, today: Optional[dt.date] = None,
 
     # App Avg next to every headcount (no-op on a tab without the columns)
     try:
-        ac = ws.spreadsheet.get_worksheet_by_id(ALL_CAMPAIGNS_GID).get_all_values()
+        from automations.org_sales_board import run as org_board
+        ac = without_uncounted(
+            ws.spreadsheet.get_worksheet_by_id(ALL_CAMPAIGNS_GID).get_all_values(),
+            ws.spreadsheet.worksheet(org_board.SANDBOX_TAB).get_all_values(), logfn)
         avg_ups = plan_avgs(V, ac, logfn=logfn)
     except Exception as e:                                         # noqa: BLE001
         logfn(f"  App Avg NOT computed -- {type(e).__name__}: {e}")
