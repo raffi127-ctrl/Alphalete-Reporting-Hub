@@ -26,11 +26,11 @@ class FingerprintTest(unittest.TestCase):
     def test_yesterday_edit_changes_it(self):
         self.assertNotEqual(self.fp(), self.fp(bo_tue="4"))     # highrollers
 
-    def test_spectrum_earlier_day_changes_it(self):
+    def test_spectrum_earlier_day_does_not(self):
         base = W.board_fingerprint(_grid(), TODAY)
         g = _grid()
         g[3][5] = "7"                                           # Ana (Spectrum) Monday
-        self.assertNotEqual(base, W.board_fingerprint(g, TODAY))
+        self.assertEqual(base, W.board_fingerprint(g, TODAY))
 
     def test_running_total_does_not(self):
         # the 5-min sweep adds TODAY's sales to running totals all day
@@ -44,9 +44,18 @@ class FingerprintTest(unittest.TestCase):
         g[3], g[4] = g[4], g[3]
         self.assertEqual(self.fp(), W.board_fingerprint(g, TODAY))
 
-    def test_mark_on_a_rep_not_in_either_photo_does_not(self):
-        # Bo (Fiber) sold nothing yesterday: not in Highrollers, not Spectrum
-        self.assertEqual(self.fp(bo_tue="0.00"), self.fp(bo_tue="X"))
+    def test_roll_call_mark_does_not(self):
+        for mark in ("X", "T", "O-NA", ""):
+            self.assertEqual(self.fp(bo_tue="0.00"), self.fp(bo_tue=mark))
+
+    def test_week_tag_on_the_name_does_not(self):
+        g = _grid()
+        g[3][2] = "Ana (Wk 2)"
+        self.assertEqual(self.fp(), W.board_fingerprint(g, TODAY))
+
+    def test_sale_moved_to_another_rep_changes_it(self):
+        self.assertNotEqual(self.fp(ana_tue="2", bo_tue="1"),
+                            self.fp(ana_tue="1", bo_tue="2"))
 
     def test_spectrum_sale_typed_late_changes_it(self):
         self.assertNotEqual(self.fp(ana_tue="0.00"), self.fp(ana_tue="7.00"))

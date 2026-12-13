@@ -6,11 +6,9 @@ message Eve every day: "can you have Lucy rerun the high roller and the
 spectrum sales board?". This watcher does that ask by itself.
 
 How it works:
-  * Every post that goes out live (run.py) saves a FINGERPRINT of exactly the
-    cells those two images show: each rep's block for yesterday (Highrollers)
-    and each Spectrum rep's day-Apps columns through yesterday. Running-week
-    totals are left out on purpose -- the 5-minute sales sweep keeps adding
-    TODAY's sales to them, which would read as an edit all day long.
+  * Every post that goes out live (run.py) saves a FINGERPRINT of yesterday's
+    sales, rep by rep. Only sales count: roll call, cosmetic edits and fixes to
+    earlier days never trigger an update (see board_fingerprint).
   * Every 15 minutes (06:00-15:59, deploy/alphalete_production_watch.sh) this
     reads the board once and compares.
   * A change must hold for TWO ticks in a row before it re-posts, so a
@@ -37,7 +35,6 @@ import sys
 from pathlib import Path
 
 from automations.alphalete_production import capture
-from automations.alphalete_production.pages import SECTIONS
 
 STATE_PATH = (Path(__file__).resolve().parents[2] / "output" / "alphalete_production"
               / "watch_state.json")
@@ -47,15 +44,11 @@ REPOST_IDS = ("highrollers", "spectrum_sales")
 MAX_REPOSTS = 3
 # Bump when board_fingerprint() changes what it hashes: a baseline saved by the
 # old code must not read as a board edit.
-FP_VERSION = 2
+FP_VERSION = 3
+SALES_HEADERS = {"apps", "int", "int up", "dtv", "nl"}
 # ON since 2026-12-02: Rafael said yes ("yeah thats great!", 15:45). While
 # False a live tick only logs; --dry-run and --preview-dm still work.
 ENABLED = True
-
-
-def _spectrum_value() -> str:
-    spec = next(s for s in SECTIONS if s["id"] == "spectrum_sales")
-    return spec["campaign"]
 
 
 def _number(v: str) -> float:
@@ -65,43 +58,24 @@ def _number(v: str) -> float:
         return 0.0
 
 
-def _sunday_col(grid):
-    """Sunday's Apps column (the Spectrum photo hides reps marked F/T there)."""
-    try:
-        return capture._sun_apps_col(grid)
-    except (StopIteration, RuntimeError):
-        return None
-
-
 def board_fingerprint(grid, today: dt.date) -> str:
-    """Hash of what the Highrollers + Spectrum images show for `today`'s post.
-    Rows/columns found by label, same lookups the renderer uses.
+    """Hash of the SALES of the day `today`'s post reports (yesterday): every
+    rep who sold, with their Apps / Int / Int Up / DTV / NL. Columns by label.
 
-    ONLY what is visible in the photos counts (Eve 2026-12-13: "lucy no debe
-    postear update si no ve que hubo cambios"): reps with no sale yesterday are
-    not in Highrollers, F/T reps are not in Spectrum, and moving a row changes
-    neither picture."""
+    Nothing else triggers an update (Eve 2026-12-13): not a roll call mark
+    (X / T / O-NA reads as zero, like a blank), not knocks, not a moved row or
+    a "(Wk 2)" tag, not a fix to an earlier day. Those show up corrected in
+    the next update, but never use one up."""
     day = capture.last_completed_day(today)
-    block = capture._day_block(grid, day).metrics
-    day_apps = sorted(capture._day_apps_cols(grid, through=day))
-    camp_col = capture._campaign_col(grid)
-    want = _spectrum_value().strip().lower()
-    tot = capture._totals_row(grid)                      # 1-based
-    sun_col = _sunday_col(grid)
-    high, spec = [], []
-    for r in range(3, tot - 1):
-        name = capture._cell(grid, r, 2).strip()
-        if not name:
-            continue
-        hr = [capture._cell(grid, r, c).strip() for c in block]
-        if _number(capture._cell(grid, r, block[0])) > 0:      # photo: Apps > 0
-            high.append([name, hr])
-        gone = (sun_col is not None
-                and capture._cell(grid, r, sun_col).strip() in ("F", "T"))
-        if capture._cell(grid, r, camp_col).strip().lower() == want and not gone:
-            spec.append([name, [capture._cell(grid, r, c).strip() for c in day_apps]])
-    rows = [sorted(high), sorted(spec)]      # the photo sorts; row order is not news
-    blob = json.dumps([str(day), rows], ensure_ascii=False, sort_keys=True)
+    cols = [c for c in capture._day_block(grid, day).metrics
+            if capture._cell(grid, 2, c).strip().lower() in SALES_HEADERS]
+    rows = []
+    for r in range(3, capture._totals_row(grid) - 1):
+        name = capture._norm_name(capture._cell(grid, r, 2))
+        sold = [_number(capture._cell(grid, r, c)) for c in cols]
+        if name and any(sold):
+            rows.append([name, sold])
+    blob = json.dumps([str(day), sorted(rows)], ensure_ascii=False)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
