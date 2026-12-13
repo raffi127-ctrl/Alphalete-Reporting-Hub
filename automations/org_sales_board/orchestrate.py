@@ -347,12 +347,24 @@ def _adapter_verizon(ctx: AdapterContext) -> PullDict:
     return pull
 
 
+def _adapter_spectrum(ctx: AdapterContext) -> PullDict:
+    """Spectrum (Charter) lines for Rafael Hidalgo (Raf 2026-12-13). Read from
+    the lines the morning Spectrum Order Log saved off Charter's Tableau, so
+    ctx.page is unused. Days Charter has not published stay blank."""
+    from automations.org_sales_board import spectrum_pull
+    days, through = spectrum_pull.load()
+    if not through:
+        ctx.logfn("  ⚠ no Spectrum lines in the bridge sheet — skipping.")
+    return spectrum_pull.to_board_pull(days, through)
+
+
 # shared_key -> adapter. Unlisted keys are not yet implemented.
 ADAPTERS: Dict[str, Callable[[AdapterContext], PullDict]] = {
     "sara_retail": _adapter_sara_retail,
     "je": _adapter_je_retail,
     "frontier": _adapter_frontier,
     "verizon": _adapter_verizon,
+    "spectrum": _adapter_spectrum,
     "fiber": _make_section_adapter("fiber"),
     "nds": _make_section_adapter("nds"),
     "b2b": _make_section_adapter("b2b"),

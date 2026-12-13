@@ -139,6 +139,16 @@ DAILY_SOURCES: List[Source] = [
               "_adapter_verizon) — NOT Tableau; Carlos forwards it ~9:31am. "
               "Mon-Sun like the rest: every PDF day carries its date. Two days "
               "behind at the morning fill, hence data_gate.LAGGING_SECTIONS."),
+    Source(
+        label="Spectrum", metric="Lines",
+        method=SCRAPE, date_mode=RELATIVE, shared_key="spectrum",
+        column_verified=True,
+        notes="ADDED 2026-12-13 (Raf). 1 ICD (Rafael Hidalgo). Charter D2D "
+              "Sales Metrics > OrderLog > 'Order Log Raw', read from the copy "
+              "the morning Spectrum Order Log saves (spectrum_pull). Every "
+              "line by sale date = the workbook's own 'Sales'. Days behind: unpublished "
+              "days stay blank and spectrum_pull.refresh_closed corrects the "
+              "closed weeks."),
 ]
 
 # RETIRED — not filled any more, kept verbatim so putting a campaign back is

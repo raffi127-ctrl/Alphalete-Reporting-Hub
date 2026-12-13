@@ -571,6 +571,15 @@ def day_behind_sections() -> List[str]:
             for s in LAGGING_SECTIONS]
 
 
+def days_behind_sections(t: "Target") -> List[str]:
+    """Sections that are SEVERAL days behind on a normal day (Spectrum). The
+    visual check reads them as late sources every day, not just when flagged."""
+    if not t.day_behind:
+        return []
+    from automations.org_sales_board.data_gate import DAYS_BEHIND_SECTIONS
+    return list(DAYS_BEHIND_SECTIONS)
+
+
 _SECTION_TAG = "[board section: "
 
 
@@ -781,7 +790,7 @@ PROMPT_ID = hashlib.sha256(_SYSTEM.encode("utf-8")).hexdigest()[:8]
 def _visual_content(t: Target, day: dt.date, new: Sequence[str],
                     late: Sequence[str] = ()) -> list:
     rd = day - dt.timedelta(days=1)
-    secs = late_sections(late)
+    secs = late_sections(late) + days_behind_sections(t)
     content: list = [{"type": "text", "text": (
         f"REPORT_DAY: {rd:%A} {rd.month}/{rd.day}/{rd:%Y}\n"
         f"Board: {t.name}\n"
@@ -993,7 +1002,7 @@ def judge(t: Target, day: dt.date, state: dict, *,
 
     sha = images_sha(t, day)
     cache = state.get("visual") or {}
-    secs = late_sections(late)
+    secs = late_sections(late) + days_behind_sections(t)
     key = f"{sha}:{PROMPT_ID}:{','.join(v.new)}"
     if secs:   # told a section is late = a different question: ask again
         key += f":late={','.join(secs)}"

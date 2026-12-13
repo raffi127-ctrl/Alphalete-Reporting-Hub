@@ -67,6 +67,10 @@ PROVING_TO = ["raffi127@gmail.com",
 # quiet one-line fix.
 DISTRO_GROUPS = ["Alphalete Org Owners"]
 # DISTRO_GROUPS += ["Carlos' Captain Team", "Raf's Captain Team"]
+# People who get THIS email and nothing else of the org's (Raf 2026-12-13: the
+# office / recruiting team). Not in "Alphalete Org Owners" on purpose: that
+# group also receives the DD and Override bulletins.
+EXTRAS_GROUP = "Org Sales Board Email Extras"
 
 _LB_WEEKS = 4          # leaderboard columns to show: this week + 3 prior (== the email)
 
@@ -1228,13 +1232,37 @@ def resolve_distro() -> Optional[List[str]]:
     return to
 
 
+def with_extras(to: List[str]) -> List[str]:
+    """`to` + EXTRAS_GROUP. A group that can't be read costs those people one
+    email, never the send: the last list that did expand stands in."""
+    import json
+    from automations.shared.contacts_auth import expand_groups
+    cache = _DISTRO_CACHE.with_name("org_board_email_extras.json")
+    try:
+        extra, missing = expand_groups([EXTRAS_GROUP])
+        if missing:
+            raise LookupError(f"group {EXTRAS_GROUP!r} not found")
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(extra), encoding="utf-8")
+    except Exception as e:  # noqa: BLE001
+        try:
+            extra = json.loads(cache.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            extra = []
+        print(f"[screenshot_email] ⚠ extras group not read ({type(e).__name__}: "
+              f"{str(e)[:100]}) — using the last known {len(extra)}", flush=True)
+    have = {x.lower() for x in to}
+    return list(to) + [x for x in extra if x.lower() not in have]
+
+
 def _recipients(a) -> Optional[List[str]]:
     """Resolve the recipient list from the flags. None = refuse to send (the
     caller returns 2) — an under-sent distro is worse than no email."""
     if a.to:
         return [x.strip() for x in a.to.split(",") if x.strip()]
     if a.distro:
-        return resolve_distro()
+        to = resolve_distro()
+        return with_extras(to) if to else to
     return PREVIEW_TO if a.preview else PROVING_TO
 
 

@@ -42,6 +42,7 @@ CAMPAIGN_SECTIONS: List[str] = [
     "BOX",
     "Retail Internet",          # Frontier retired 2026-08-19
     "Verizon",                  # added 2026-10-27 (Nicolas Murrugarra)
+    "Spectrum",                 # added 2026-12-13 (Rafael Hidalgo)
 ]
 
 

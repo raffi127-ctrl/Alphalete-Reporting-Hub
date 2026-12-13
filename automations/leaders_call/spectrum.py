@@ -110,8 +110,16 @@ def add_to_org(oa, sw: SpectrumWeek):
     week-before total is left as the board has it."""
     if oa is None or sw is None:
         return oa
-    if any(lab.lower() == "spectrum" for lab, _, _ in oa.breakdown):
-        return oa                                   # the board grew a Spectrum group
+    # The ORG board has its own Spectrum group since 2026-12-13, from Charter's
+    # Tableau, which on Monday is still missing the weekend. The cover keeps the
+    # Sales Board number, like the slide: swap it in, never count both.
+    for i, (lab, tot, prev) in enumerate(oa.breakdown):
+        if lab.lower() == "spectrum":
+            oa.breakdown[i] = (lab, sw.total, sw.prev if sw.prev is not None else prev)
+            oa.total += sw.total - tot
+            if oa.prev is not None and sw.prev is not None:
+                oa.prev += sw.prev - (prev or 0)
+            return oa
     oa.breakdown.append((SECTION_TITLE, sw.total, sw.prev))
     oa.total += sw.total
     if oa.prev is not None and sw.prev is not None:

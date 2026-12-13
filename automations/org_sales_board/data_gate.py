@@ -65,7 +65,14 @@ from typing import List, Optional, Tuple
 #
 # "verizon" ADDED 2026-10-27 with the section: its PDF reaches us ~9:31am via
 # Carlos's forward, so at the morning fill yesterday is never out yet.
-LAGGING_SECTIONS = ("retail je", "box", "verizon")
+#
+# "spectrum" ADDED 2026-12-13: Charter's Tableau is two to seven days behind.
+LAGGING_SECTIONS = ("retail je", "box", "verizon", "spectrum")
+
+# Of those, the ones that can be SEVERAL days behind on a normal day, so the
+# email's visual check never holds on their blank days (Raf: "it'll be off some
+# times / delayed, but all good").
+DAYS_BEHIND_SECTIONS = ("Spectrum",)
 
 # Local clock (the runners are on Central) past which an incomplete board stops
 # holding the email — the send goes out with what's on the board. MUST stay before

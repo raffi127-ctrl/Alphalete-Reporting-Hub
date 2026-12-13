@@ -569,7 +569,8 @@ class LateBoxTest(unittest.TestCase):
         txt = A._visual_content(f.target, SUN, [], [BOX_LATE])[0]["text"]
         self.assertIn("LATE_SOURCES: BOX", txt)
         txt = A._visual_content(f.target, SUN, [])[0]["text"]
-        self.assertIn("LATE_SOURCES: (none today)", txt)
+        # Spectrum is always late (days behind), BOX only when flagged
+        self.assertIn("LATE_SOURCES: Spectrum", txt)
         self.assertIn("LATE_SOURCES", A._SYSTEM)
         # 2026-10-28: Nico's blank Verizon Tuesday held the org email
         self.assertIn("Verizon", A._visual_content(f.target, SUN, [])[0]["text"].split("DAY_BEHIND:")[1])

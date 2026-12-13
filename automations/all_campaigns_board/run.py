@@ -187,6 +187,18 @@ def run(*, dry_run: bool = True, today: dt.date = None,
               f"{e}) — run `python -m automations.org_sales_board."
               f"newcomer_lastweek --board allcamp`")
 
+    # Spectrum's source closes a week days after the board does: carry what it
+    # published since into last week, here and on the ORG board together
+    # (Raf 2026-12-13). Changes nothing on a day with no late sales.
+    try:
+        from automations.org_sales_board import spectrum_pull as _sp
+        _sp.refresh_closed(sh, _find_ws(sh, source_tab), tgt_ws, today=today,
+                           dry_run=dry_run, logfn=logfn)
+    except Exception as e:  # noqa: BLE001 — the fill is the job
+        logfn(f"  ⚠ Spectrum closed weeks not refreshed ({type(e).__name__}: "
+              f"{e}) — run `python -m automations.org_sales_board."
+              f"spectrum_pull`")
+
     # LAST STEP: re-rank both rep tables high->low (Eve 2026-08-13). The ORG
     # board's own tab has sorted itself since 2026-06-04, so the Org Board Email
     # went out every morning with a ranked first section and an unranked second

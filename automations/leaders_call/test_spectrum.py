@@ -58,6 +58,13 @@ class SpectrumTest(unittest.TestCase):
         S.add_to_org(oa, S.from_grids(self.grid, SUN, self.prev))   # idempotent
         self.assertEqual(oa.total, 4132)
 
+    def test_org_board_group_is_swapped_not_added(self):
+        oa = OrgApps(week_end=SUN, total=110, prev=95)
+        oa.breakdown.append(("Spectrum", 10, 5))
+        S.add_to_org(oa, S.from_grids(self.grid, SUN, self.prev))
+        self.assertEqual((oa.total, oa.prev), (124, 96))
+        self.assertEqual(oa.breakdown, [("Spectrum", 24, 6)])
+
     def test_no_prior_week(self):
         sw = S.from_grids(self.grid, SUN, None)
         oa = OrgApps(week_end=SUN, total=100, prev=90)

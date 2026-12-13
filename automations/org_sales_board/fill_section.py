@@ -78,6 +78,16 @@ class EmptyPull(dict):
     """
 
 
+class PartialPull(dict):
+    """A pull that knows through WHICH DAY its source has published. Spectrum
+    (2026-12-13) runs two to seven days behind, so "a completed day with no
+    rows = 0" would write zeros nobody sold; days after `through` are blank."""
+
+    def __init__(self, data, through: dt.date):
+        super().__init__(data)
+        self.through = through
+
+
 # Retail NL + Retail Internet both come from the ONE SARA pull.
 RETAIL_NL = SectionSpec(label="Retail NL", metric="Wireless Lines")
 RETAIL_INTERNET = SectionSpec(label="Retail Internet", metric="Internet")
@@ -394,6 +404,19 @@ def plan_section_fill(
     if answered:
         owed_days = {d for d in zero_fill_days(anchor, spec, today)
                      if d.day in anchor.day_col_by_daynum}
+
+    # A source that says how far it has published owes nothing past that day.
+    through = getattr(pull, "through", None)
+    if through is not None:
+        owed_days = {d for d in owed_days if d <= through}
+        late = [d for d in week_dates if through < d < today
+                and d.day in anchor.day_col_by_daynum]
+        future_cols += [anchor.day_col_by_daynum[d.day] for d in late]
+        present_days = {d for d in present_days if d in week_dates}
+        if late:
+            plan.log.append(
+                f"  {spec.label}: source published through {through} — "
+                f"{[d.isoformat() for d in late]} left blank")
 
     # Restrict to days that map to a column on the sheet's current week.
     fill_cols = {d: anchor.day_col_by_daynum[d.day]
