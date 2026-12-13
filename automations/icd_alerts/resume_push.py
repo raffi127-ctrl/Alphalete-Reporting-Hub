@@ -253,6 +253,25 @@ def armed(record: Optional[dict] = None) -> bool:
 SUNDAY_START_HOUR_BY_OFFICE = {"11580": 15}
 
 
+# WEEKEND PREFILL (Carlos 2026-12-13): while the quiet window is on, these
+# offices still walk the queue, but SEND, REMOVE AND TEXT NOBODY -- they read
+# the numbers of applicants with none on file and save them for Sunday's push.
+PREFILL_OFFICES = {"11580"}
+PREFILL = False
+
+
+def weekend_mode(live: bool, office, now: Optional[dt.datetime] = None):
+    """(live, prefill, log line). In the quiet window an office in
+    PREFILL_OFFICES walks with live=False and prefill=True (reads, sends
+    nobody); any other office gets prefill=None = skip the run, as before."""
+    if not (live and quiet_now(now)):
+        return live, False, ""
+    if str(office or "") in PREFILL_OFFICES:
+        return (False, True, "weekend quiet window: nobody is sent -- reading "
+                "numbers off resumes for the next push (prefill)")
+    return live, None, "weekend quiet window (Fri 1pm - Sun 1pm): nothing pushes"
+
+
 def quiet_now(now: Optional[dt.datetime] = None) -> bool:
     """The weekend quiet window: nothing pushes Friday 1pm -> Sunday 1pm
     (Carlos, 9/4). The Lucys' own rule, imported, not retyped. On top of it,
@@ -1448,6 +1467,7 @@ def _point_walk_here(office_id: str, record: dict) -> None:
     # applicant got faster the pass would have stopped early and sat idle until
     # the next tick while 150 waited. The walk's own deadline still ends it.
     OC.MAX_PER_RUN = max(int(getattr(OC, "MAX_PER_RUN", 60) or 60), 100)
+    OC.PREFILL_ONLY = bool(PREFILL)
     _wm = walk_minutes(record)
     OC.MAX_WALK_SECONDS = _wm * 60
     OC.WALK_DEADLINE_EPOCH = time.time() + _wm * 60
@@ -1617,7 +1637,8 @@ def _walk(page, live: bool, record: dict) -> dict:
         OAT.KEEP_WALL_TAB = False
     # A REQUESTED TEST RUN SKIPS THE WALK (Megan 2026-11-27: "why can't it be
     # done now?") -- it is there to try the batch, which runs right after.
-    rc = 0 if _TEST_ONLY else OAT.run_walk(page, live=live)
+    OAT.config.PREFILL_ONLY = bool(PREFILL)
+    rc = 0 if _TEST_ONLY else OAT.run_walk(page, live=live or PREFILL)
     if OAT.wall_tab_kept():
         OAT.show_wall_tab()
         _log("left Indeed's 'Verify you are human' page open in Lucy's Chrome")
@@ -2151,8 +2172,12 @@ def push(live: bool, scheduled: bool = False,
         _CURRENT_OFFICE = pick
         _log("this computer pushes %s; this run: office %s"
              % (", ".join(ids), pick))
-    if live and quiet_now():
-        _log("weekend quiet window (Fri 1pm - Sun 1pm): nothing pushes")
+    global PREFILL
+    live, PREFILL, _why = weekend_mode(live, _CURRENT_OFFICE or (ids[0] if ids else ""))
+    if _why:
+        _log(_why)
+    if PREFILL is None:
+        PREFILL = False
         return 0
     # THE BOARD IS ON THIS OFFICE'S APPSTREAM ACCOUNT: wait, do not sign in
     # beside it. It has its own browser now, so this is no longer about tabs

@@ -136,7 +136,7 @@ OCTO_APP_WAIT_S = 120
 LIST_URL = "https://employers.indeed.com/candidates?statusName=All&id=0&tab=manage"
 WALL = ("Additional Verification Required", "Verify you are human")
 CSV_NAME = "phone-lookups.csv"          # == phone_lookups.MANUAL_CSV, the walk's own road
-CSV_HEAD = ["name", "phone", "account_email", "indeed_name", "office_id", "found_at", "source"]
+CSV_HEAD = ["name", "phone", "account_email", "indeed_name", "office_id", "found_at", "source", "email"]
 SOURCE = "octo-lookup"
 STAGE_QUIET = "probe-octo-lookup"       # the daily tally, read off the ICD Faults tab
 STAGE_LOUD = "octo-lookup"              # a person has to do something
@@ -399,7 +399,8 @@ def merge_rows(existing: List[Dict], found: List[Dict], today: Optional[dt.date]
                "account_email": f.get("domain") or domain(f.get("account")),
                "indeed_name": f.get("shown_as") or "",
                "office_id": str(f.get("office_id") or ""),
-               "found_at": today.isoformat(), "source": SOURCE}
+               "found_at": today.isoformat(), "source": f.get("source") or SOURCE,
+               "email": f.get("email") or ""}
         keep[(fold(row["name"]), domain(row["account_email"]))] = row
     return list(keep.values())
 

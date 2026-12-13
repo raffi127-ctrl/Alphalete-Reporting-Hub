@@ -104,11 +104,12 @@ def digits10(phone) -> Optional[str]:
     return d if len(d) == 10 else None
 
 
-def _row(name, phone, account="", office_id="", row=None, note="") -> Dict:
+def _row(name, phone, account="", office_id="", row=None, note="", email="") -> Dict:
     return {"name": str(name or "").strip(), "fold": fold(name),
             "account": domain(account), "office_id": str(office_id or "").strip(),
             "phone": digits10(phone), "raw_phone": str(phone or "").strip(),
-            "row": row, "note": str(note or "").strip()}
+            "row": row, "note": str(note or "").strip(),
+            "email": str(email or "").strip() if "@" in str(email or "") else ""}
 
 
 def rows_from_csv(path) -> List[Dict]:
@@ -125,7 +126,8 @@ def rows_from_csv(path) -> List[Dict]:
             out.append(_row(name, phone,
                             r.get("account_email") or r.get("account") or "",
                             r.get("office_id") or "",
-                            note=shown if fold(shown) != fold(name) else ""))
+                            note=shown if fold(shown) != fold(name) else "",
+                            email=r.get("email") or ""))
     return out
 
 

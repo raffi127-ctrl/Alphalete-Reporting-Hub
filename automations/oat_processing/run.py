@@ -2342,6 +2342,42 @@ def _skip_unsent(a) -> str:
     return "unsent_skip"
 
 
+def _count_settled() -> None:
+    global _SETTLED_SKIPS
+    _SETTLED_SKIPS += 1
+
+
+def _prefill_pass(d, a) -> str:
+    """Weekend prefill: anyone who is not a no-number case is a page-turn --
+    no send, no remove, no text. '' when not prefilling or when this applicant
+    is one to read."""
+    global _SETTLED_SKIPS
+    if not getattr(config, "PREFILL_ONLY", False) or d.action == Action.FLAG_NO_PHONE:
+        return ""
+    _SETTLED_SKIPS += 1
+    return "prefill_skip"
+
+
+def _prefill_save(a, phone: str, email: str = "") -> bool:
+    """Put a number read off the resume on output/phone-lookups.csv, the list
+    Sunday's walk types from (phone_lookups.py). Never raises."""
+    try:
+        from . import octo_lookup as O
+        from . import phone_lookups as PL
+        path = PL._csv_path()
+        found = [{"name": f"{a.first_name} {a.last_name}".strip(), "phone": phone,
+                  "account": a.account or "", "office_id": getattr(config, "OFFICE_ID", ""),
+                  "source": "resume-prefill",
+                  "email": email if "@" in (email or "") else ""}]
+        O.write_csv(path, O.merge_rows(O.read_csv(path), found))
+        _log(f"    📝 saved for the next push (weekend: nobody is sent): {phone} "
+             f"{a.first_name} {a.last_name}")
+        return True
+    except Exception as e:  # noqa: BLE001
+        _log(f"    [prefill] could not save the number: {type(e).__name__}: {e}")
+        return False
+
+
 def _persist_phone(page, phone: str) -> bool:
     """Write a recovered number onto the applicant's record with 'Save Applicant'.
 
@@ -3236,8 +3272,14 @@ def flag_no_phone(page, a: Applicant, live: bool) -> str:
     elif _hit and not live:
         _would(live, f"type the looked-up number {_hit['phone']} in and Send "
                      f"to AI: {a.first_name} {a.last_name}")
+    elif _hit and getattr(config, "PREFILL_ONLY", False):
+        _count_settled()
+        _log(f"    already have a number for the next push: {a.first_name} {a.last_name}")
+        return "prefill_have"
     elif _hit:
         if _fill_phone_field(page, _hit["phone"]):
+            if _hit.get("email"):
+                _fill_email_field(page, _hit["email"])
             _outcome = _send_with_number(page, a, _hit["phone"], live, "looked-up")
             _pl_mark(_hit, _outcome)
             return _outcome
@@ -3301,6 +3343,9 @@ def flag_no_phone(page, a: Applicant, live: bool) -> str:
             except Exception as e:  # noqa: BLE001
                 # Never saw the resume -> blocked (retryable), not a confirmed empty one.
                 phone, detail = None, f"{_BLOCKED_PREFIX}read error: {type(e).__name__}"
+        if phone and getattr(config, "PREFILL_ONLY", False):
+            if _prefill_save(a, phone, _LAST_RESUME_EMAIL):
+                return "prefilled"
         if phone and _fill_contact(page, phone):
             return _send_with_number(page, a, phone, live, "resume")
         _cat = "no_number"
@@ -4459,7 +4504,8 @@ def run_walk(page, live: bool = False, limit: int = None,
         _log(f"[{processed + 1}] {d.action.value.upper()} — {d.reason}  [{sig}]")
         _skips_before = _SETTLED_SKIPS
         try:
-            outcome = (_skip_unsent(a) if live else "") or _DISPATCH[d.action](page, a, live)
+            outcome = (_prefill_pass(d, a) or (_skip_unsent(a) if live else "")
+                       or _DISPATCH[d.action](page, a, live))
         except Exception as e:  # noqa: BLE001
             _log(f"    ERROR performing {d.action.value}: "
                  f"{type(e).__name__}: {e}")

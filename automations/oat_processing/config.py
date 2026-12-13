@@ -63,6 +63,15 @@ NO_PHONE_FLAG_CSV = os.environ.get(
 # A hard cap on how many applicants one run will act on. The OAT queue can be
 # large; keep runs short (and mistakes small) by processing a bounded batch.
 # --limit N on the CLI overrides this downward.
+# WEEKEND PREFILL (Carlos 2026-12-13: "friday, saturday and sunday morning ...
+# pulling the applicants phone number & email ... saving it and that way come
+# sunday you can push through things faster"). Set by the office push while the
+# weekend quiet window is on. The walk then SENDS, REMOVES and TEXTS NOBODY: it
+# only reads the resume of each applicant with no number on file and writes what
+# it finds to output/phone-lookups.csv, the list Sunday's walk types from before
+# it would open a resume. Anyone it cannot read stays on the flagged list, which
+# the account sweep looks up on Indeed.
+PREFILL_ONLY = False
 MAX_PER_RUN = int(os.environ.get("OAT_MAX_PER_RUN", "60"))
 # THE WALK STOPS ITSELF BEFORE THE WRAPPER KILLS IT (2026-09-20).
 #
