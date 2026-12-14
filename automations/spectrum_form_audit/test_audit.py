@@ -60,28 +60,61 @@ class TwoSurnames(unittest.TestCase):
             "Ana Ruiz", ["Ana Ruiz Soto", "Ana Ruiz Delgado"]))
 
 
-class OneFormPerCustomer(unittest.TestCase):
-    """Apps counts phones and TV; the form is one per customer."""
+class InternetOnly(unittest.TestCase):
+    """Twaddle 12/14: "it should only be counting internets"."""
 
-    def _res(self, cell, n_forms):
+    def _res(self, cell, *sold):
         board = A.read_board(_grid([("Al Poe", "Spectrum", [cell] + [""] * 6)]), WE)
-        rows = [A.FormRow(MON, "Al Poe", "c%d" % i, "") for i in range(n_forms)]
+        rows = [A.FormRow(MON, "Al Poe", "c%d" % i, "", s)
+                for i, s in enumerate(sold)]
         return A.compare(board, rows, [MON])
 
-    def test_phones_and_tv_owe_nothing_extra(self):
-        res = self._res(("7", "2"), 2)
+    def test_phones_and_tv_owe_nothing(self):
+        res = self._res(("7", "2"), "INT, Phones", "INT")
+        self.assertEqual((res.missing, res.extra), ([], []))
+        self.assertEqual(self._res(("4", "0")).missing, [])
+
+    def test_phones_form_does_not_cover_an_internet(self):
+        res = self._res(("5", "2"), "INT", "Phones")
+        self.assertEqual([(g.board, g.forms) for g in res.missing], [(2, 1)])
+
+    def test_phones_form_is_not_extra(self):
+        self.assertEqual(self._res(("5", "1"), "INT", "Phones").extra, [])
+
+
+class FormIsThereButOff(unittest.TestCase):
+    """12/14: 4 of 9 'missing' had a form, dated or named slightly wrong."""
+
+    def _board(self, **ints):
+        return A.read_board(_grid([
+            (k.replace("_", " "), "Spectrum", v + [""] * (7 - len(v)))
+            for k, v in ints.items()]), WE)
+
+    def test_sent_next_morning_with_that_days_date(self):
+        tue = MON + dt.timedelta(1)
+        row = lambda h: A.FormRow(                               # noqa: E731
+            tue, "Ian Ro", "c", "", "INT", "Ian Ro",
+            dt.datetime(tue.year, tue.month, tue.day, h))
+        b = self._board(Ian_Ro=["1"])
+        self.assertEqual(A.compare(b, [row(7)], [MON]).missing, [])
+        self.assertEqual(len(A.compare(b, [row(15)], [MON]).missing), 1)
+
+    def test_one_day_off(self):
+        b = self._board(Al_Poe=["1", "1"])
+        tue = MON + dt.timedelta(1)
+        rows = [A.FormRow(tue, "Al Poe", c, "", "INT") for c in "ab"]
+        res = A.compare(b, rows, [MON, tue])
         self.assertEqual((res.missing, res.extra), ([], []))
 
-    def test_missing_customer_still_shows(self):
-        self.assertEqual([(g.board, g.forms) for g in self._res(("7", "2"), 1).missing],
-                         [(2, 1)])
-
-    def test_phones_only_day_owes_one(self):
-        self.assertEqual(len(self._res(("4", "0"), 0).missing), 1)
-        self.assertEqual(self._res(("4", "0"), 1).missing, [])
-
-    def test_phone_only_customer_is_not_extra(self):
-        self.assertEqual(self._res(("5", "1"), 2).extra, [])
+    def test_filed_under_the_teammate_whose_code_it_was(self):
+        b = self._board(Jay_Re=["2"], Saf_Ma=["0"], Don_Al=["1"])
+        rows = [A.FormRow(MON, "Jay Re", "a", "", "INT", "Saf Ma"),
+                A.FormRow(MON, "Saf Ma", "b", "", "INT", "Saf Ma")]
+        res = A.compare(b, rows, [MON])
+        self.assertEqual([(w.rep, w.filed_under) for w in res.swaps],
+                         [("Jay Re", "Saf Ma")])
+        self.assertEqual([g.rep for g in res.missing], ["Don Al"])  # no shared code
+        self.assertEqual(res.extra, [])
 
 
 class CompareTest(unittest.TestCase):

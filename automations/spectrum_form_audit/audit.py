@@ -9,9 +9,14 @@ BOARD  'Alphalete SALES BOARD 2025' → tab 'Sales Board WE m.d' → row 1 day
 FORM   same workbook → tab 'Spectrum Sales' (the Google Form responses) →
        'Sale Date' + 'Rep First and Last Name' + 'Account Number'.
 
-One form covers one CUSTOMER (internet, TV and phones together), while 'Apps'
-counts every product. So the forms a rep owes for a day = their 'Int' count;
-a day with only phones/TV owes at least one (Board.owed).
+INTERNET ONLY (Twaddle 2026-12-14): owed = the board's 'Int' count, against
+the forms whose "What all did you sell" has INT. Phones/TV never owe a form.
+
+A form that IS there but slightly off is not "missing" (12/14: 4 of 9 were):
+  - dated the next morning (sent before 10am with that day's date), or one day
+    off from the same rep's gap
+  - filed under a teammate: the teammate has one form too many that day, and it
+    was sold under a code the short rep also sells under → listed apart
 
 Every column is found by its header text, never by index.
 """
@@ -125,9 +130,8 @@ class Board:
     ints: Dict[str, Dict[dt.date, int]] = field(default_factory=dict)
 
     def owed(self, rep: str, day: dt.date) -> int:
-        """Forms this rep's board numbers call for that day."""
-        n = self.ints.get(rep, {}).get(day, 0)
-        return n or min(1, self.apps.get(rep, {}).get(day, 0))
+        """Forms this rep owes that day: one per internet sale."""
+        return self.ints.get(rep, {}).get(day, 0)
 
 
 def _hdr(cell) -> str:
@@ -193,6 +197,20 @@ class FormRow:
     rep: str
     customer: str
     account: str
+    sold: str = ""                # 'INT, Phones' ('' = form didn't ask)
+    code: str = ""                # whose code it was sold under
+    sent: Optional[dt.datetime] = None
+
+    @property
+    def internet(self) -> bool:
+        return not self.sold or "INT" in re.findall(r"[A-Z]+", self.sold.upper())
+
+
+def _sent_at(s) -> Optional[dt.datetime]:
+    try:
+        return dt.datetime.strptime(str(s or "").strip(), "%m/%d/%Y %H:%M:%S")
+    except ValueError:
+        return None
 
 
 def read_form(grid: List[List[str]]) -> List[FormRow]:
@@ -214,6 +232,9 @@ def read_form(grid: List[List[str]]) -> List[FormRow]:
         c_rep = next((j for j, h in enumerate(head)
                       if "sale go to" in h and "sales board" in h), None)
     c_cust, c_acct = col("customer"), col("account")
+    c_sold, c_sent = col("what all did you sell"), col("timestamp")
+    c_code = next((j for j, h in enumerate(head) if "code was this sale" in h),
+                  None)
     if c_date is None or c_rep is None:
         raise RuntimeError("form tab: no 'Sale Date' / 'Rep First and Last "
                            "Name' header — the form changed")
@@ -224,9 +245,9 @@ def read_form(grid: List[List[str]]) -> List[FormRow]:
         rep = str(r[c_rep]).strip()
         if not d or not rep:
             continue                    # notes typed under the responses
-        out.append(FormRow(d, rep,
-                           str(r[c_cust]).strip() if c_cust is not None else "",
-                           str(r[c_acct]).strip() if c_acct is not None else ""))
+        get = lambda c: str(r[c]).strip() if c is not None else ""  # noqa: E731
+        out.append(FormRow(d, rep, get(c_cust), get(c_acct), get(c_sold),
+                           get(c_code), _sent_at(get(c_sent))))
     return out
 
 
@@ -243,53 +264,107 @@ def _sale_key(row: FormRow) -> str:
 class Gap:
     rep: str
     day: dt.date
-    board: int                    # missing: forms owed · extra: apps
+    board: int                    # internet sales on the board
     forms: int
+    repeats: int = 0              # same account submitted again that day
+
+
+@dataclass
+class Swap:
+    """A form that looks filed under the wrong rep."""
+    rep: str                      # short one form
+    day: dt.date
+    filed_under: str              # has one too many
 
 
 @dataclass
 class Result:
     days: List[dt.date]
     missing: List[Gap]            # owed > forms → the rep owes a form
-    extra: List[Gap]              # forms > apps → board needs updating
+    extra: List[Gap]              # forms > board → board needs updating
     unmatched: Dict[str, List[dt.date]]   # form name we can't place
     board_total: int
     form_total: int
+    swaps: List[Swap] = field(default_factory=list)
+
+
+MORNING = 10        # a form sent before 10am is about the day before
 
 
 def compare(board: Board, form_rows: List[FormRow],
             days: List[dt.date]) -> Result:
     dayset = set(days)
+    one = dt.timedelta(days=1)
     spectrum = list(board.apps)
     everyone = spectrum + board.other_reps
-    forms: Dict[Tuple[str, dt.date], set] = defaultdict(set)
+    # (rep, day) -> {sale key: code it was sold under}
+    forms: Dict[Tuple[str, dt.date], Dict[str, str]] = defaultdict(dict)
+    early: Dict[Tuple[str, dt.date], set] = defaultdict(set)
+    repeats: Dict[Tuple[str, dt.date], int] = defaultdict(int)
+    codes: Dict[str, set] = defaultdict(set)   # rep -> codes they sell under
     unmatched: Dict[str, set] = defaultdict(set)
     for r in form_rows:
-        if r.sale_date not in dayset:
+        if not r.internet or not (r.sale_date in dayset
+                                  or r.sale_date - one in dayset):
             continue
         who = match_rep(r.rep, spectrum) or match_rep(r.rep, everyone)
         if who is None:
-            unmatched[r.rep.strip().title()].add(r.sale_date)
+            if r.sale_date in dayset:
+                unmatched[r.rep.strip().title()].add(r.sale_date)
             continue
-        forms[(who, r.sale_date)].add(_sale_key(r))
+        slot, key = (who, r.sale_date), _sale_key(r)
+        code = (match_rep(r.code, everyone) or norm(r.code)) if r.code else ""
+        if code:
+            codes[who].add(code)
+        if key in forms[slot]:
+            repeats[slot] += 1
+        forms[slot][key] = code
+        if r.sent and r.sent.date() == r.sale_date and r.sent.hour < MORNING:
+            early[slot].add(key)
 
-    missing, extra = [], []
-    board_total = form_total = 0
     reps = sorted(set(spectrum) | {w for w, _d in forms})
+
+    def spare(rep, d) -> int:                # + too many forms, - short
+        return len(forms.get((rep, d), ())) - board.owed(rep, d)
+
+    def move(rep, src, dst, keys) -> None:
+        for key in sorted(keys):
+            if spare(rep, dst) >= 0:
+                return
+            forms[rep, dst][key] = forms[rep, src].pop(key)
+
     for rep in reps:
-        for d in days:
-            b = board.owed(rep, d)
-            apps = board.apps.get(rep, {}).get(d, 0)
-            f = len(forms.get((rep, d), ()))
-            board_total += b
-            form_total += f
-            if b > f:
-                missing.append(Gap(rep, d, b, f))
-            elif f > max(b, apps):        # a phone-only customer is a form too
-                extra.append(Gap(rep, d, max(b, apps), f))
-    return Result(days, missing, extra,
+        for d in days:                       # sent next morning, dated that day
+            move(rep, d + one, d, early.get((rep, d + one), ()))
+        for d in days:                       # one day off, both days checked
+            for near in (d - one, d + one):
+                if near in dayset and spare(rep, near) > 0:
+                    move(rep, near, d, list(forms[rep, near])[:spare(rep, near)])
+
+    missing, extra, swaps = [], [], []
+    board_total = sum(board.owed(rep, d) for rep in reps for d in days)
+    form_total = sum(len(v) for (_r, d), v in forms.items() if d in dayset)
+    for d in days:
+        left = {rep: spare(rep, d) for rep in reps}
+        for rep in reps:
+            for mate in reps:
+                shared = codes[rep] & set(forms.get((mate, d), {}).values())
+                while left[rep] < 0 < left[mate] and shared:
+                    left[rep] += 1
+                    left[mate] -= 1
+                    swaps.append(Swap(rep, d, mate))
+            if left[rep] < 0:
+                b = board.owed(rep, d)
+                missing.append(Gap(rep, d, b, b + left[rep],
+                                   repeats.get((rep, d), 0)))
+        for rep in reps:
+            if left[rep] > 0:
+                b = board.owed(rep, d)
+                extra.append(Gap(rep, d, b, b + left[rep]))
+    order = lambda g: (g.rep, g.day)         # noqa: E731
+    return Result(days, sorted(missing, key=order), sorted(extra, key=order),
                   {k: sorted(v) for k, v in unmatched.items()},
-                  board_total, form_total)
+                  board_total, form_total, sorted(swaps, key=order))
 
 
 # -------------------------------------------------------------------- text
@@ -316,7 +391,7 @@ def render(res: Result, *, tags: Dict[str, str], watchers: List[str],
     """
     lines: List[str] = []
     when = "Night check" if night else "Morning check"
-    lines.append("*%s — %s*  (customers on the board %d · forms %d)"
+    lines.append("*%s — %s*  (internet sales on the board %d · internet forms %d)"
                  % (when, _span(res.days), res.board_total, res.form_total))
 
     fixed = sorted(set(fixed_since_morning))
@@ -324,13 +399,16 @@ def render(res: Result, *, tags: Dict[str, str], watchers: List[str],
         lines.append(":white_check_mark: Submitted since this morning: "
                      + ", ".join(fixed))
 
-    if not res.missing and not res.extra and not res.unmatched:
-        lines.append(":white_check_mark: Every Spectrum sale on the Sales "
-                     "Board has a web form. We're good.")
+    if not (res.missing or res.extra or res.unmatched or res.swaps):
+        lines.append(":white_check_mark: Every Spectrum internet on the "
+                     "Sales Board has a web form. We're good.")
     if res.missing:
+        total = sum(g.board - g.forms for g in res.missing)
         lines.append("")
-        lines.append(":rotating_light: *%s web forms* (on the Sales Board, "
-                     "no form):" % ("Still missing" if night else "Missing"))
+        lines.append(":rotating_light: *%s %d web form%s* (internet on the "
+                     "Sales Board, no form):"
+                     % ("Still missing" if night else "Missing", total,
+                        "" if total == 1 else "s"))
         by_rep: Dict[str, List[Gap]] = defaultdict(list)
         for g in res.missing:
             by_rep[clean_name(g.rep)].append(g)
@@ -338,11 +416,21 @@ def render(res: Result, *, tags: Dict[str, str], watchers: List[str],
             gaps = by_rep[rep]
             owed = sum(g.board - g.forms for g in gaps)
             who = "<@%s>" % tags[rep] if tags.get(rep) else "*%s*" % rep
-            detail = ", ".join("%s (%d sold, %d form%s)"
+            detail = ", ".join("%s (%d sold, %d form%s%s)"
                                % (_d(g.day), g.board, g.forms,
-                                  "" if g.forms == 1 else "s") for g in gaps)
+                                  "" if g.forms == 1 else "s",
+                                  ", same account sent twice" if g.repeats
+                                  else "") for g in gaps)
             lines.append("• %s — missing *%d* — %s" % (who, owed, detail))
-        lines.append("Submit one form per sale: %s" % form_url)
+        lines.append("Submit one form per internet sale: %s" % form_url)
+    if res.swaps:
+        lines.append("")
+        lines.append(":busts_in_silhouette: *Form looks filed under the wrong "
+                     "rep* (not counted as missing):")
+        for w in res.swaps:
+            lines.append("• %s — %s: the form is under %s"
+                         % (clean_name(w.rep), _d(w.day),
+                            clean_name(w.filed_under)))
     if res.extra:
         lines.append("")
         lines.append(":clipboard: *On the form, not on the Sales Board yet* "

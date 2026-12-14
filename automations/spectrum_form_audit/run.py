@@ -1,6 +1,6 @@
 """Spectrum web-form audit — Sales Board vs the 'Spectrum Sales' form.
 
-Raf 2026-11-28: every Spectrum sale on the Sales Board needs a web form. Each
+Raf 2026-11-28: every Spectrum internet sale on the Sales Board needs a web form. Each
 run re-checks the WHOLE current week (Monday → yesterday), because Raf fills
 the board by hand at night and sometimes adds a sale late — a gap that opens
 or closes on any day of the week shows up on the next run. Starts Mon 11/30
@@ -89,7 +89,7 @@ def load(days: List[dt.date], log=print):
     if not tab:
         raise RuntimeError("no '%s' tab on the Sales Board yet" % want)
     res = _retry(sh.values_batch_get,
-                 ["'%s'!A1:EZ200" % tab, "'%s'!A1:H2000" % FORM_TAB])
+                 ["'%s'!A1:EZ200" % tab, "'%s'!A1:Z2000" % FORM_TAB])
     vr = res["valueRanges"]
     board = A.read_board(vr[0].get("values", []), week_ending)
     form = A.read_form(vr[1].get("values", []))
