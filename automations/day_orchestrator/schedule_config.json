@@ -19734,7 +19734,7 @@
     3,
     4
    ],
-   "_note": "Raf 2026-10-22 (Loom), picture moved 30 min earlier 2026-11-02: 11:15 CT picture of the Line Up box (Alphalete SALES BOARD 2025 -> 'Line Up WE <sunday>', '#' .. 'Car Ride #5') -> #alphalete-sales + 'Knocking Chat A-Players'; 20:00 CT (Raf moved it from 20:45, 2026-11-06) the car-ride leaders only, first name of each row, one per line (struck-out names dropped) -> the 'Car Ride Leaders' iMessage chat. Real schedule = com.alphalete.lineup-post on LUCY 1 (texting machine), Mon-Fri (Saturdays off 2026-11-02: Raf said Saturdays have no structure yet, he will follow up), --auto picks the slot by the CT hour. Dry-runs by default; --send posts. One send per slot per day (lock file).",
+   "_note": "Raf 2026-10-22 (Loom), picture moved 30 min earlier 2026-11-02: 11:15 CT picture of the Line Up box (Alphalete SALES BOARD 2025 -> 'Line Up WE <sunday>', '#' .. 'Car Ride #5') -> #alphalete-sales + 'Knocking Chat A-Players'; 20:00 CT (Raf moved it from 20:45, 2026-11-06) the car-ride leaders only, first name of each row, one per line (struck-out names dropped) -> the 'Car Ride Leaders' iMessage chat; since 2026-12-14 (Raf) the rows whose 'Program' column says Spectrum go to the 'SPECTRUM CAR RIDE ...' chat instead (blank = the leader's 'Campaign' on the Sales Board, else AT&T). Real schedule = com.alphalete.lineup-post on LUCY 1 (texting machine), Mon-Fri (Saturdays off 2026-11-02: Raf said Saturdays have no structure yet, he will follow up), --auto picks the slot by the CT hour. Dry-runs by default; --send posts. One send per slot per day (lock file).",
    "display_name": "Line Up Post + Car Rides (Raf)",
    "source_type": "sheet",
    "data_sources": [],

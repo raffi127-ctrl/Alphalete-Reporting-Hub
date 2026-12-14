@@ -10,6 +10,12 @@ of the row), pasted as a plain list like he copies the column by hand, and it
 goes at 8:00 PM instead of 8:45. Raf, 2026-11-08: his reminder on how to answer
 goes on top of that list every time (NAMES_REMINDER).
 
+Raf, Loom 2026-12-14: Spectrum has its own car ride chat. The 'Program' column
+to the right of the box says who is who: "Spectrum" -> the Spectrum chat,
+anything else -> the Car Ride Leaders chat. Blank = what the leader's 'Campaign'
+says on this week's Sales Board (Eve, 2026-12-14: MJ's row was blank and they are
+Spectrum); not there either = AT&T (Raf). Same reminder in both.
+
 Source: `Alphalete SALES BOARD 2025` -> tab `Line Up WE <m>.<d>` (this week's
 Sunday). The car-ride box is col A ('#') through the 'Car Ride #5' header, both
 found BY LABEL on the header row (the row whose col A is '#'). A car ride is a
@@ -49,9 +55,11 @@ SLACK_CHANNEL = "C068PH3RFSM"                  # #alphalete-sales
 PHOTO_GROUPS = ["Knocking Chat A-Players"]
 # The room Raf adds Lucy to in the Loom. Resolved by NAME on every send
 # (text_post.resolve_group raises on 0 or 2+ matches, never guesses).
-# Full name on Lucy 1 is "Car Ride Leaders" + two emojis (31 people,
-# find_group 2026-10-30); the match is "contains", so the emojis stay out.
-NAMES_GROUPS = ["Car Ride Leaders"]
+# Full names on Lucy 1 (find_group 2026-12-14): "AT&T Car Ride Leaders" (31
+# people) and "SPECTRUM CAR RIDE CHAT" (11). The match is "contains", and each
+# of these two strings is in only one of them.
+ATT, SPECTRUM = "AT&T", "Spectrum"
+NAMES_GROUPS = {ATT: "Car Ride Leaders", SPECTRUM: "SPECTRUM CAR RIDE"}
 # Raf 2026-11-08: top of every names text, word for word (new car ride leaders
 # come in all the time). Real emojis: this goes to iMessage, where Slack's
 # :white_check_mark: would show up as those letters.
@@ -67,6 +75,8 @@ NAMES_REMINDER = (
 
 TAB_PREFIX = "Line Up WE"
 LAST_HEADER = "car ride #5"
+PROGRAM_HEADER = "program"
+CAMPAIGN_HEADER = "campaign"
 
 OUT_DIR = REPO / "output" / "lineup_post"
 STATE_PATH = (Path.home() / ".config" / "recruiting-report"
@@ -156,6 +166,56 @@ def find_box(grid, struck=frozenset()):
     return hdr, last_col, rows
 
 
+def _who(name) -> str:
+    """The name without its '(Wk 2)' / '(NC)' tags, which differ between tabs."""
+    return re.sub(r"\s*\((wk \d+|nc)\)", "", _norm(name).lower()).strip()
+
+
+def board_campaigns(board) -> dict:
+    """{name: campaign} of the numbered reps on the Sales Board grid. The '#'
+    header, the names right next to it and 'Campaign' are all found by label."""
+    top = [[_norm(c).lower() for c in r] for r in board[:5]]
+    hdr, num = next(((i, r.index("#")) for i, r in enumerate(top) if "#" in r), (None, None))
+    camp = next((r.index(CAMPAIGN_HEADER) for r in top if CAMPAIGN_HEADER in r), None)
+    if hdr is None or camp is None:
+        raise ValueError("no '#' or 'Campaign' header on the Sales Board")
+    out = {}
+    for r in board[hdr + 1:]:
+        if len(r) > camp and _norm(r[num]).isdigit() and _who(r[num + 1]):
+            out.setdefault(_who(r[num + 1]), _norm(r[camp]))
+    return out
+
+
+def read_campaigns(sh, lineup_tab: str) -> dict:
+    """board_campaigns of the Sales Board of the same week. {} if it can't be
+    read: the texts still go out, with blanks as AT&T."""
+    from automations.alphalete_sales_board import tab_names as TN
+    want = "Sales Board WE " + lineup_tab.split()[-1]
+    try:
+        tab = TN.find([w.title for w in sh.worksheets()], want) or want
+        return board_campaigns(sh.worksheet(tab).get_values("1:250"))
+    except Exception as e:  # noqa: BLE001
+        print("could not read Campaign on '%s' (%s): blanks go as AT&T" % (want, e))
+        return {}
+
+
+def split_by_program(grid, hdr, rows, campaigns=None):
+    """({ATT: rows, SPECTRUM: rows}, found) by the 'Program' column, found BY
+    LABEL on the header row. Blank = the leader's campaign on the Sales Board,
+    and with nothing there either, AT&T (Raf). found is False when the column
+    is not there: then the Sales Board decides for everyone."""
+    heads = [_norm(c).lower() for c in grid[hdr - 1]]
+    out = {ATT: [], SPECTRUM: []}
+    col = heads.index(PROGRAM_HEADER) if PROGRAM_HEADER in heads else None
+    for row in rows:
+        cells = grid[row[0] - 1]
+        prog = _norm(cells[col]).lower() if col is not None and col < len(cells) else ""
+        if not prog and row[2]:
+            prog = (campaigns or {}).get(_who(row[2][0]), "").lower()
+        out[SPECTRUM if prog.startswith("spectrum") else ATT].append(row)
+    return out, col is not None
+
+
 def names_text(rows) -> str:
     """One leader per line. The leader is the first name still standing on the
     row: names were already dropped if crossed out."""
@@ -207,6 +267,36 @@ def _mark(key: str) -> None:
     STATE_PATH.write_text(json.dumps(d, indent=1), encoding="utf-8")
 
 
+def send_names(split, day: dt.date, send: bool, force: bool, text_post) -> int:
+    """Each program's leaders to its own chat. Marked sent chat by chat, so one
+    chat failing neither stops the other nor makes a re-run text it twice."""
+    # errors="replace": the reminder's emojis must not kill a Windows console.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+    rc = 0
+    for program, grp in NAMES_GROUPS.items():
+        key = "%s|names|%s" % (day.isoformat(), program)
+        if send and not force and key in _sent():
+            print("already sent %s names today (%s)" % (program, _sent()[key]))
+            continue
+        body = names_message(split[program])
+        if not body:
+            print("%s: no car rides today - nothing sent to %s" % (program, grp))
+            continue
+        print("--- %s\n%s" % (program, body))
+        try:
+            r = text_post.send_text_to_group(grp, body, dry_run=not send)
+        except Exception as e:  # noqa: BLE001
+            print("FAILED -> %s: %s" % (grp, e))
+            rc = 1
+            continue
+        print("%s -> %s (%s)" % ("TEXT" if send else "PREVIEW", grp,
+                                 r.get("resolved_name")))
+        if send:
+            _mark(key)
+    return rc
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     g = ap.add_mutually_exclusive_group(required=True)
@@ -226,7 +316,7 @@ def main(argv=None) -> int:
     day = _ct_today()
     slot = "photo" if a.photo else "names"
     key = "%s|%s" % (day.isoformat(), slot)
-    if a.send and not a.force and key in _sent():
+    if a.photo and a.send and not a.force and key in _sent():
         print("already sent %s today (%s) - nothing to do" % (slot, _sent()[key]))
         return 0
 
@@ -254,17 +344,14 @@ def main(argv=None) -> int:
                 lambda grp, text, imgs, dry_run=True: {"resolved_name": "(not checked - not a Mac)"})
         text_post = _Preview()
     if a.names:
-        body = names_message(rows)
-        if not body:
+        if not names_text(rows):
             raise SystemExit("Line Up: every name in the car-ride box is crossed out")
-        # errors="replace": the reminder's emojis must not kill a Windows console.
-        if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(errors="replace")
-        print(body)
-        for grp in NAMES_GROUPS:
-            r = text_post.send_text_to_group(grp, body, dry_run=not a.send)
-            print("%s -> %s (%s)" % ("TEXT" if a.send else "PREVIEW", grp,
-                                     r.get("resolved_name")))
+        split, found = split_by_program(grid, hdr, rows, read_campaigns(sh, tab))
+        rc = send_names(split, day, a.send, a.force, text_post)
+        if not found:
+            print("NO 'Program' column on row %d: split by the Sales Board only" % hdr)
+            rc = 1
+        return rc
     else:
         png = render_photo(sh, ws, hdr, last_col, rows, day)
         print("picture: %s" % png)
