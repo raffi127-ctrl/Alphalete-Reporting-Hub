@@ -832,9 +832,18 @@ def main(argv=None) -> int:
                     help="ignore the shared week cache and re-pull every "
                          "office from ownerville (the cache is still WRITTEN, "
                          "so the corrected data is what everyone else reads)")
+    ap.add_argument("--apps-mix", action="store_true",
+                    help="READ-ONLY: each NDS office's apps by product type "
+                         "and its order-log lines by kind (tablets, "
+                         "upgrades ...) — posts nothing, even with --live")
     args = ap.parse_args(argv)
     if args.fix_headers:
         return fix_headers(args.office)
+    if args.apps_mix:
+        from automations.weekly_knock_dispositions import apps_mix
+        anchor = (dt.datetime.strptime(args.date, "%Y-%m-%d").date()
+                  if args.date else None)
+        return apps_mix.run(enabled(args.office), *_week(anchor))
     if args.live and args.dry_run:
         # `lucy rerun` appends extra args AFTER the scheduler entry's
         # base_args (--live), so the safe probe arrives as `--live --dry-run`.
