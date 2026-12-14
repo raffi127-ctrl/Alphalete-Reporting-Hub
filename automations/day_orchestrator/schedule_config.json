@@ -11507,7 +11507,7 @@
    "source_type": "tableau",
    "timeout_minutes": 20,
    "verify": null,
-   "_note": "Carlos 2026-12-14: \"Are you able to include Jairo, Coltens and khalils 'team leader board'?\" Khalil's, Colten's and Jairo's Team Leaderboards (counted like his own page, nds_metrics.run.week_figures) off the NDS-SN order log Lucy 1 already pulled for owner_weeks/owner_churn (only Lucy 1 sees every owner); Lucy 1 hands the numbers to Lucy 2 (--owner-leaders-deliver), which draws a page per owner into the Morning Reports PDF. A failure marks the part none so the PDF never waits on it. Preview: `rerun nds_metrics_probe --owner-leaders \"...\" --preview-tab` queued on Lucy 1.",
+   "_note": "Carlos 2026-12-14: \"Are you able to include Jairo, Coltens and khalils 'team leader board'?\" Khalil's, Colten's and Jairo's Team Leaderboards (counted like his own page, nds_metrics.run.week_figures) off the NDS-SN order log Lucy 1 already pulled for owner_weeks/owner_churn (only Lucy 1 sees every owner); Lucy 1 hands the numbers to Lucy 2 (--owner-leaders-deliver), which draws a page per owner into the Morning Reports PDF. A failure marks the part none so the PDF never waits on it. Preview: `rerun nds_metrics_probe --owner-leaders \"...\" --preview-tab` queued on Lucy 1. Carlos 2026-12-14 (same day): the pages also go in the NDS Metrics thread, after his own leaderboard (nds_metrics.run AT_POST_TIME owner_leaders; pages drawn after the thread opened post themselves at the end). Thread only, by hand: `--thread-only`.",
    "report_id": "owner-weeks-pdf"
   },
   "nds_activation_rate": {

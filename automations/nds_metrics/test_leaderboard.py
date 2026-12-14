@@ -76,15 +76,19 @@ class Page(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
-    def test_built_every_morning_texted_never_in_the_thread(self):
+    def test_built_every_morning_in_the_thread_and_texted(self):
+        # held from the thread the morning it was made, released the same day
+        # (Carlos 2026-12-14: "send on the nds metrics thread ... every morning")
         sids = [s[0] for s in R.SECTIONS]
         self.assertEqual(sids.index("team_leaderboard"), sids.index("revenue_board") + 1)
-        self.assertIn("team_leaderboard", R.HELD_FROM_THREAD)
+        self.assertNotIn("team_leaderboard", R.HELD_FROM_THREAD)
         self.assertIn("team_leaderboard", R.TEXT_SECTIONS)
         self.assertNotIn("team_leaderboard", R.TEXT_WHEN_NAMED)
         self.assertNotIn("team_leaderboard", R.RETIRED | R.ON_REQUEST | R.AT_POST_TIME)
-        self.assertNotIn("team_leaderboard", [s[0] for s in R.thread_sections()])
-        self.assertNotIn("team_leaderboard", [s[0] for s in R.postable_sections()])
+        morning = [s[0] for s in R.thread_sections()]
+        self.assertEqual(morning[morning.index("revenue_board") + 1:][:2],
+                         ["team_leaderboard", "owner_leaders"])
+        self.assertIn("team_leaderboard", [s[0] for s in R.postable_sections()])
 
     def test_routed_into_the_morning_file_before_the_churn(self):
         from automations.b2b_dispositions import config as B

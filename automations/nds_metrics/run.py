@@ -2119,6 +2119,18 @@ def build_nds_tracker(cols, crew, today, log=print) -> Path:
     return tracker_copy.fetch(today, log=log)
 
 
+def build_owner_leaders(cols, crew, today, log=print) -> list:
+    """`--only owner_leaders` (previews): today's owners' leaderboard pictures,
+    as Lucy 2 drew them for the PDF (owner_leaders.deliver). The morning run
+    never calls this: post_thread copies them at their slot (AT_POST_TIME)."""
+    from automations.nds_metrics import owner_leaders
+    paths = owner_leaders.todays_pictures(today)
+    if not paths:
+        raise RuntimeError("no owners' leaderboards drawn today -- "
+                           "rerun nds_metrics_probe --owner-leaders ... on Lucy 1")
+    return paths
+
+
 def build_activation_by_week(cols, crew, today, log=print) -> Path:
     """Activation rate by Mon-Sun week ending, the last 6 weeks since NDS
     started, newest on the left (Carlos 2026-11-06; 6 + newest-left since
@@ -2268,9 +2280,11 @@ def build_customer_churn(cols, crew, today, log=print) -> Path:
 # yet") — move a sid out of here when he says go. customer_churn was held
 # here 2026-11-09 (preview DM'd) and released 2026-11-10 (Carlos: "you didnt
 # post the churn screenshot this morning") — it posts daily now.
-# + team_leaderboard (Carlos 2026-12-14: "include this in the morning file"):
-# built every morning, never in the thread, texted into the PDF.
-HELD_FROM_THREAD = {"override_board", "team_leaderboard"}
+# team_leaderboard was held here the morning it was made (Carlos 2026-12-14:
+# "include this in the morning file") and released the same day ("can you
+# also send on the nds metrics thread now for last week and then every
+# morning") -- it posts daily now, and is still texted into the PDF.
+HELD_FROM_THREAD = {"override_board"}
 POST_GAP_SECONDS = 2.5          # between thread uploads, so they land in order
 # Carlos 2026-11-11 ("I just don't like this order log in general that gets
 # sent out. Let's go ahead and just cancel it"): the crew's Order Log
@@ -2298,7 +2312,17 @@ ON_REQUEST = {"teams_last_week", "nds_new_starts"}
 # Tracker copied out of the Country Trackers thread (tracker_copy), which can
 # land hours after the morning build. `--only nds_tracker` builds it like any
 # other section (for --dm previews).
-AT_POST_TIME = {"nds_tracker"}
+# + owner_leaders (Carlos 2026-12-14: "this team leads board can you also send
+# on the nds metrics thread now for last week and then every morning"):
+# Khalil's, Colten's and Jairo's Team Leaderboards, drawn on Lucy 2 when Lucy 1
+# hands over their numbers (owner_leaders.deliver, ~6am for the PDF). Posted
+# at its slot if the pages are already drawn; pages drawn after the thread
+# opened post themselves at the end (owner_leaders.copy_to_thread).
+AT_POST_TIME = {"nds_tracker", "owner_leaders"}
+# Which module copies each AT_POST_TIME section into the thread
+# (copy_to_thread(today, client=, log=, force=) -> 'posted' | 'already' | ...).
+AT_POST_TIME_COPIER = {"nds_tracker": "tracker_copy",
+                       "owner_leaders": "owner_leaders"}
 
 
 def thread_sections():
@@ -2325,10 +2349,14 @@ SECTIONS = [
     ("revenue_board", "\U0001F4B0", "NDS Revenue Board",
      build_revenue_board),
     # Carlos 2026-12-14: the Team Leaderboard (reps in tier sections,
-    # customers / lines / revenue). A page of the Morning Reports PDF only:
-    # HELD_FROM_THREAD keeps it out of the thread, TEXT_SECTIONS texts it.
+    # customers / lines / revenue). In the thread and a page of the Morning
+    # Reports PDF (TEXT_SECTIONS texts it into the file).
     ("team_leaderboard", "\U0001F3C6", "NDS Team Leaderboard",
      build_team_leaderboard),
+    # Carlos 2026-12-14: Khalil's, Colten's and Jairo's leaderboards right
+    # after his -- one reply, a picture per owner (AT_POST_TIME).
+    ("owner_leaders", "\U0001F3C6", "Owners — Team Leaderboards",
+     build_owner_leaders),
     # Carlos 2026-10-24: the Sales Board tab's "% on the Board" block, every
     # morning once the board is filled (vantura_slack_sales fills it at 5:00,
     # this thread posts 7:30). Verizon's copy rides the 5:10 sales_boards run.
@@ -2488,14 +2516,16 @@ def text_sections(artifacts, today, state, log=print, force: bool = False,
 def _post_at_slot(sid, client, today, sp: Path, state: dict, log=print,
                   force: bool = False) -> dict:
     """An AT_POST_TIME section, fetched now (nds_tracker: copied out of the
-    Country Trackers thread if it has posted, tracker_copy). The state file is
+    Country Trackers thread if it has posted, tracker_copy; owner_leaders: the
+    owners' pages if Lucy 2 has drawn them, owner_leaders). The state file is
     written first, because the copier reads and updates it under its lock,
     and read back after. A failure never sinks the thread."""
     sp.write_text(json.dumps(state))
     try:
-        from automations.nds_metrics import tracker_copy
-        res = tracker_copy.copy_to_thread(today, client=client, log=log,
-                                          force=force)
+        import importlib
+        copier = importlib.import_module("automations.nds_metrics."
+                                         + AT_POST_TIME_COPIER[sid])
+        res = copier.copy_to_thread(today, client=client, log=log, force=force)
         log(f"[nds] {sid}: {res}")
         if res == "posted":
             time.sleep(POST_GAP_SECONDS)

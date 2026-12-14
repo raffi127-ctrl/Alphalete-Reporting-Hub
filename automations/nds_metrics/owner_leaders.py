@@ -19,9 +19,19 @@ NUMBERS (owner_churn.encode, a queue row), Lucy 2 draws one page per owner
 (text_bundles.config.PAGE_PER_IMAGE). A failure tells the bundle there is no
 page today instead of holding the PDF. Scheduled as owner_leaders_pdf.
 
+The NDS Metrics thread too (Carlos 2026-12-14: "this team leads board can you
+also send on the nds metrics thread now for last week and then every
+morning"): one reply, a picture per owner, right after his own leaderboard.
+Two triggers, like the NDS Tracker (tracker_copy): the pages are drawn ~6am,
+before the thread opens, so the morning thread posts them at their slot
+(run.AT_POST_TIME); pages drawn after the thread opened post themselves at
+the end (deliver -> copy_to_thread). The thread's state file + a look at its
+replies keep it to one copy a day.
+
     lucy rerun nds_metrics_probe --owner-leaders "Khalil Mansour;Colten Wright;Jairo Ruiz" --bundle morning
     ... --bundle-dry      drawn on Lucy 2 and left there, not dropped
     ... --preview-tab     drawn on Lucy 2 into one PDF for the laptop (shared.preview_tab)
+    ... --thread-only     drawn on Lucy 2 and put in today's NDS Metrics thread only (no PDF page)
 Python 3.9-safe (Lucy runtime).
 """
 from __future__ import annotations
@@ -34,6 +44,9 @@ from typing import List, Optional, Sequence, Tuple
 BUNDLE_PART = "owner_leaders"          # text_bundles.config morning part
 DELIVER_FLAG = "--owner-leaders-deliver"
 PART_TITLE = "Owners — Team Leaderboards"
+SID = "owner_leaders"                  # nds_metrics.run SECTIONS / AT_POST_TIME
+EMOJI = "\U0001F3C6"
+FILE_PREFIX = "owner_leaderboard_"
 
 
 def heading(label: str) -> str:
@@ -129,21 +142,117 @@ def draw(owners: Sequence[dict], monday: dt.date, asof: dt.date, day: dt.date) -
                       thresholds=th, kicker=kicker(o["label"])) for o in owners]
 
 
+def manifest_path(day: dt.date) -> Path:
+    from automations.nds_metrics.run import OUT_DIR
+    return OUT_DIR / ("owner_leaders_%s.json" % day.isoformat())
+
+
+def save_manifest(day: dt.date, paths: Sequence[Path], heads: Sequence[str]) -> Path:
+    """What deliver drew today, in order -- what the thread copy posts."""
+    import json
+    mp = manifest_path(day)
+    mp.parent.mkdir(parents=True, exist_ok=True)
+    mp.write_text(json.dumps({"day": day.isoformat(), "paths": [str(x) for x in paths],
+                              "heads": list(heads)}))
+    return mp
+
+
+def todays_pictures(day: dt.date) -> List[Path]:
+    """Today's drawn pages (deliver's manifest), only those still on disk."""
+    import json
+    mp = manifest_path(day)
+    try:
+        got = json.loads(mp.read_text()) if mp.exists() else {}
+    except (OSError, ValueError):
+        return []
+    if got.get("day") != day.isoformat():
+        return []
+    return [Path(x) for x in got.get("paths") or [] if Path(x).exists()]
+
+
+def is_our_reply(m: dict) -> bool:
+    """A thread reply carrying these pages: the bold title in its caption, or
+    -- an upload's text can come back empty -- one of their file names."""
+    from automations.nds_metrics.tracker_copy import _unescape
+    if ("*%s*" % PART_TITLE) in _unescape(m.get("text")):
+        return True
+    return any((f.get("name") or "").startswith(FILE_PREFIX) for f in (m.get("files") or []))
+
+
+def _mark_posted(sp: Path) -> None:
+    import json
+    state = json.loads(sp.read_text()) if sp.exists() else {}
+    posted = state.setdefault("posted", [])
+    if SID not in posted:
+        posted.append(SID)
+    sp.write_text(json.dumps(state))
+
+
+def copy_to_thread(today: Optional[dt.date] = None, *, client=None, log=print,
+                   force: bool = False, dry_run: bool = False) -> str:
+    """Put today's owners' leaderboards in today's NDS Metrics thread, once.
+
+    -> 'posted', 'already' (in the thread), 'no-thread' (it hasn't opened; the
+    morning run posts them at their slot), 'not-yet' (not drawn today; deliver
+    posts them when they are) or 'would-post' (dry_run). Raises only on a real
+    Slack error; every caller catches it. Runs on Lucy 2, where the thread's
+    state file lives (nds_metrics.run.post_thread opens the thread there)."""
+    import json
+    from automations.nds_metrics import run as R
+    from automations.nds_metrics import tracker_copy as TC
+    today = today or dt.date.today()
+    channel = R.CHANNEL[1]
+    sp = R._state_path(today)
+    # the tracker copy's lock: both read-modify-write the thread's state file
+    with TC._lock(R.OUT_DIR / ".nds_tracker.lock"):
+        state = json.loads(sp.read_text()) if sp.exists() else {}
+        ts = state.get("ts")
+        if not ts:
+            return "no-thread"
+        if SID in (state.get("posted") or []) and not force:
+            return "already"
+        client = client or TC._client()
+        if not force:
+            resp = client.conversations_replies(channel=channel, ts=ts, limit=200)
+            if any(is_our_reply(m) for m in resp.get("messages", []) or [] if m.get("ts") != ts):
+                if not dry_run:
+                    _mark_posted(sp)
+                return "already"
+        paths = todays_pictures(today)
+        if not paths:
+            return "not-yet"
+        cap = R.caption(SID, EMOJI, PART_TITLE)
+        if dry_run:
+            log("[owner-leaders] thread DRY: would post %s as %r" % (", ".join(x.name for x in paths), cap))
+            return "would-post"
+        client.files_upload_v2(channel=channel, thread_ts=ts, initial_comment=cap,
+                               file_uploads=[{"file": str(x), "filename": x.name} for x in paths])
+        _mark_posted(sp)
+        log("[owner-leaders] posted in the NDS Metrics thread %s: %s"
+            % (ts, ", ".join(x.name for x in paths)))
+        return "posted"
+
+
 def deliver(payload: dict, log=print) -> int:
     """On Lucy 2: draw the pages from the handed-over numbers and drop them into
     the bundle (a page each); a 'none' payload or a failed draw marks the part
-    empty. dry = drawn and left here; preview = one PDF to the laptop."""
+    empty. dry = drawn and left here; preview = one PDF to the laptop;
+    thread_only = no PDF page, today's NDS Metrics thread only. Every real
+    delivery then tries the thread: posted now if it is already open,
+    otherwise the morning thread posts the pages at their slot."""
     from automations.text_bundles import config as BC
     from automations.text_bundles import store as BS
     bundle = payload.get("bundle") or "morning"
     dry, preview = bool(payload.get("dry")), bool(payload.get("preview"))
+    thread_only = bool(payload.get("thread_only"))
     day = dt.date.fromisoformat(payload["day"])
+    quiet = dry or preview or thread_only
 
     def none(why):
-        if not (dry or preview):
+        if not quiet:
             BS.mark_none(bundle, BUNDLE_PART, day, why)
         log("[owner-leaders] no %s pages today (%s)%s"
-            % (bundle, why, " -- not marked (dry / preview)" if (dry or preview) else ""))
+            % (bundle, why, " -- not marked (dry / preview / thread only)" if quiet else ""))
     if payload.get("none") or not payload.get("owners"):
         none(payload.get("none") or "no owners in the payload")
         return 0 if payload.get("none") else 1
@@ -164,9 +273,17 @@ def deliver(payload: dict, log=print) -> int:
     if dry:
         log("[owner-leaders] DRY: drew %s, not dropped" % ", ".join(p.name for p in paths))
         return 0
-    log("[owner-leaders] dropped into the %s bundle: %s"
-        % (bundle, BS.drop(BC.token(bundle, BUNDLE_PART), "\n".join(heads), paths)))
-    return 0
+    save_manifest(day, paths, heads)
+    if not thread_only:
+        log("[owner-leaders] dropped into the %s bundle: %s"
+            % (bundle, BS.drop(BC.token(bundle, BUNDLE_PART), "\n".join(heads), paths)))
+    try:
+        res = copy_to_thread(day, log=log)
+    except Exception as e:  # noqa: BLE001 -- the PDF page is already in
+        log("[owner-leaders] NDS Metrics thread FAILED: %s: %s" % (type(e).__name__, str(e)[:160]))
+        return 1 if thread_only else 0
+    log("[owner-leaders] NDS Metrics thread: %s" % res)
+    return 1 if thread_only and res not in ("posted", "already") else 0
 
 
 def deliver_entry(args: Sequence[str]) -> int:
@@ -177,27 +294,29 @@ def deliver_entry(args: Sequence[str]) -> int:
 
 
 def run(queries: Sequence[str], today: Optional[dt.date] = None, log=print, bundle: Optional[str] = None,
-        dry: bool = False, preview: bool = False) -> int:
+        dry: bool = False, preview: bool = False, thread_only: bool = False) -> int:
     today = today or dt.date.today()
     bundle = bundle or "morning"
+    tell_bundle = not (preview or thread_only)
     try:
         monday, asof, owners, missing = read(queries, today, log=log)
     except Exception as e:  # noqa: BLE001 -- the PDF must not wait on pages that never come
-        if not preview:
+        if tell_bundle:
             no_page(bundle, today, "%s: %s" % (type(e).__name__, str(e)[:120]), log, dry=dry)
         raise
     if not owners:
         log("[owner-leaders] nobody found -- no pages")
-        if not preview:
+        if tell_bundle:
             no_page(bundle, today, "nobody on the NDS export", log, dry=dry)
         return 1
     hand_off(dict(to_payload(owners, monday, asof, today, missing), bundle=bundle, dry=dry,
-                  preview=preview), log)
+                  preview=preview, thread_only=thread_only), log)
     return 0
 
 
 def entry(args: Sequence[str]) -> int:
-    """probe.py's --owner-leaders "A;B;C" [--bundle morning] [--bundle-dry] [--preview-tab]."""
+    """probe.py's --owner-leaders "A;B;C" [--bundle morning] [--bundle-dry] [--preview-tab]
+    [--thread-only]."""
     args = list(args)
     i = args.index("--owner-leaders")
     words = []
@@ -214,4 +333,5 @@ def entry(args: Sequence[str]) -> int:
         j = args.index("--bundle")
         bundle = args[j + 1] if j + 1 < len(args) else None
     return run(queries, log=lambda m: print(m, flush=True), bundle=bundle,
-               dry="--bundle-dry" in args, preview="--preview-tab" in args)
+               dry="--bundle-dry" in args, preview="--preview-tab" in args,
+               thread_only="--thread-only" in args)
