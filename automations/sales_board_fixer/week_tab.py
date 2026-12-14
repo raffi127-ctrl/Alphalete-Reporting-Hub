@@ -57,6 +57,10 @@ Every typed day number under MON..SUN moves (Atef types all seven).
   * "repoint_from": other tab names those formulas may still read (Vincent's
     Line Up and Exit Lanes were left on 'Sales Board', the week of 11/23).
 
+NEW STARTS (Eve 2026-12-14): whoever is still in the New Starts box under the
+board and came in last week goes up on the new tab as a 2nd week --
+new_starts_up.py. Cy and Joe Logan have the same in week_roll.py.
+
 WHEN (Eve 2026-12-10): NOT before Sunday's sales are in. Owners' people type
 Sunday on Monday morning; with the new tab already leftmost at 1am they type it
 into the NEW week, and LAST WEEK'S TOTALS are copied without Sunday. So each
@@ -654,6 +658,30 @@ def _rep_block(values, raw) -> list:
             for r in range(lay.sub_row + 1, lay.last + 2)]
 
 
+def new_starts(values, formulas, raw, cells: Dict[str, object]) -> Dict[str, object]:
+    """Adds the New Starts moves to the roll's cells; says who moves."""
+    from automations.sales_board_fixer import new_starts_up as NS
+    cols = sorted({c for g in totals_cols(values).values() for c in g.values()})
+    up = NS.plan(values, formulas, raw, cols)
+    cells.update(up["cells"])
+    print("  New Starts moved up as 2nd weeks: %s" % (", ".join(up["up"]) or "-"))
+    if up["stay"]:
+        print("  left in the New Starts box: %s" % ", ".join(up["stay"]))
+    return up
+
+
+def after_new_starts(sh, title: str, up: Dict[str, object], o: dict) -> None:
+    from automations.sales_board_fixer import new_starts_up as NS
+    if up["up"]:
+        try:                               # the names are in; only their rows could stay hidden
+            reqs = NS.refilter_request(sh, title)
+            if reqs:
+                sh.batch_update({"requests": reqs})
+        except Exception as e:  # noqa: BLE001
+            print("  ! filter not applied again: %s" % e)
+    o["_new_starts"] = NS.message(o.get("name", title), up)
+
+
 def roll_live(sh, today: dt.date, apply: bool, o: dict) -> int:
     """"live_tab" boards: closed week -> its dated copy, then the live tab
     starts the new week. 0 done / already done, 2 refused."""
@@ -682,6 +710,7 @@ def roll_live(sh, today: dt.date, apply: bool, o: dict) -> int:
         return 2
     formulas = ws.get_all_values(value_render_option="FORMULA")
     cells = plan(values, formulas, raw, this, int(o.get("status_cap", 5)))
+    up = new_starts(values, formulas, raw, cells)
     name = archive_name(o["tab_name"], closed)
     print("  %r: becomes %r, closed week kept as %r, then %d cells for the new week: %d day cells blank, Monday = %d"
           % (live, new_name, name, len(cells), sum(1 for v in cells.values() if v == ""), this.day))
@@ -718,6 +747,7 @@ def roll_live(sh, today: dt.date, apply: bool, o: dict) -> int:
     if fixed and r < lay.sub_row:
         copy.batch_update(fixed, value_input_option="RAW")
     _write(ws, cells)
+    after_new_starts(sh, live, up, o)
     print("  %r is on the new week" % live)
     o["_made"] = live
     return 0
@@ -875,6 +905,7 @@ def roll(sh, today: dt.date, apply: bool, o: Optional[dict] = None) -> int:
         return 2
     monday = want - dt.timedelta(days=6)
     cells = plan(values, formulas, raw, monday, int(o.get("status_cap", 5)))
+    up = new_starts(values, formulas, raw, cells)
     name = tab_name(want, nm)
     if name in {s["properties"]["title"] for s in meta["sheets"]}:
         print("  a tab called '%s' is already there (hidden?) -- not guessing" % name)
@@ -893,6 +924,7 @@ def roll(sh, today: dt.date, apply: bool, o: Optional[dict] = None) -> int:
     new = sh.worksheet(name)
     if cells:
         _write(new, cells)
+    after_new_starts(sh, name, up, o)
     print("  made '%s'" % name)
     o["_made"] = name
     repoint(sh, meta, o.get("repoint_tabs", []), src["title"], name, True)
@@ -926,7 +958,7 @@ def main(argv=None) -> int:
         return 2
     scheduled = a.apply and not a.sheet and not a.today and not a.seed_history
     st = _state() if scheduled else {}
-    worst, failed = 0, []
+    worst, failed, look = 0, [], []
     for o in owners:
         now = None
         if a.today:
@@ -953,6 +985,8 @@ def main(argv=None) -> int:
                 rc = roll(R._book(sheet), today, a.apply, o)
                 if o.get("_made"):
                     day["made"] = o["_made"]
+                if o.get("_new_starts"):
+                    look.append(o["_new_starts"])
         except Exception as e:  # noqa: BLE001 -- one owner's board never stops the next
             print("  FAILED: %s: %s" % (type(e).__name__, e))
             rc = 1
@@ -966,6 +1000,11 @@ def main(argv=None) -> int:
         sunday_late.main(["--apply"])
     if scheduled:
         _save_state({k: v for k, v in st.items() if k >= (dt.date.today() - dt.timedelta(days=14)).isoformat()})
+    if look and scheduled:
+        try:
+            R._dm_eve("New Starts on the owners' boards this Monday -- worth a look:\n" + "\n".join(look))
+        except Exception as e:  # noqa: BLE001 -- the boards are rolled either way
+            print("! DM to Eve failed: %s" % e)
     if failed and a.apply and not a.sheet:
         tell_eve(failed)
     return worst
