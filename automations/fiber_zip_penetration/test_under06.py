@@ -54,6 +54,18 @@ class Days(unittest.TestCase):
                          [("C, TX", "75003"), ("A, TX", "75001"), ("B, TX", "75002")])
         self.assertEqual([u for _, u in wk["rows"][2][2]], [False, True])
 
+    def test_close_today_is_listed_even_if_never_under_but_not_counted(self):
+        v = [list(r) for r in SHEET]
+        v[9][2] = "0.65%"          # 75005, never under
+        wk = under06.week(v)
+        self.assertEqual([z for _, z, _ in wk["rows"]], ["75003", "75001", "75002", "75005"])
+        self.assertEqual(wk["days"][0], (MON, 2))
+
+    def test_colors(self):
+        self.assertEqual([under06.color(p, p is not None and p < under06.LIMIT)
+                          for p in (.0059, .006, .0069, .007, None)],
+                         [under06.RED, under06.YELLOW, under06.YELLOW, under06.GREEN, "#FFFFFF"])
+
     def test_picture_renders(self):
         with tempfile.TemporaryDirectory() as t:
             p = under06.render(under06.week(SHEET), Path(t) / "x.png")

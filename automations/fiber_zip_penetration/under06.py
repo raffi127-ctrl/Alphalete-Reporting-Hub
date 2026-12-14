@@ -7,8 +7,9 @@ wants one Slack message a day, to him and Tiffani:
   - the running count (34, 33, 32 ...), day by day.
 Eve 2026-12-13, after two samples: ONE picture with both. A row per zip that was
 under 0.6% on any of the last 7 days, a column per day (newest on the left), red
-= under that day, green = not, and the count of each day on top. So a zip that
-got out stays in sight, green, until it has 7 days out; a new one just shows up.
+= under that day, yellow = 0.60-0.69% (close), green = 0.70% or more, and the
+count of each day (reds only) on top. Zips that are yellow today are listed too,
+so Raf sees them before they fall. A zip that got out stays until 7 days out.
 
 Source: his own 'Zip Code Tracker' tab (tracker.py), which the 4am fill writes
 from Tableau (ATT Tracker 2.1 D2D > Fiber Lead Performance > by zip, SCI Level).
@@ -36,11 +37,15 @@ from typing import Callable, Dict, List, Optional, Tuple
 from automations.fiber_zip_penetration import core, feed, tracker
 
 LIMIT = 0.006
+# 0.60-0.69% = out, but not safe (Eve 2026-12-13). Over the first 14 days on the
+# tracker every zip that fell under from one day to the next came from 0.60-0.62,
+# and 75034 went 0.68 -> under in less than a week; from 0.70 up only 75002 did.
+SAFE = 0.007
 OWNER = "Rafael Hidalgo"
 TIFFANI = "U0B9924FHCL"   # tiffanibrown8 -- resources/owner-slack-ids.md
 NOTIFY_USERS = [feed.RAF, TIFFANI]   # not Eve -- her call, 2026-12-13
-# OFF until Eve says to publish it. An OK on the sample is not a go-live.
-ENABLED = False
+# Raf picked this version (with the yellow) on 2026-12-13.
+ENABLED = True
 GIVE_UP_HOUR = 12         # Central: stop waiting for a late Tableau
 
 OUT_DIR = feed.REPO_ROOT / "output" / "fiber_zip_penetration"
@@ -79,7 +84,8 @@ def message(zips: List[str], through: Optional[dt.date] = None) -> str:
 
 def week(values: List[List[str]]) -> Optional[dict]:
     """{'days': [(day, count)] newest first, 'rows': [(city, zip, [(pct, under)
-    per day])]}: still under today first (lowest on top), then the ones out."""
+    per day])]}: still under today first (lowest on top), then the close and the
+    ones that got out."""
     days = list(reversed(days_under(values)))[:PICTURE_DAYS]
     if not days:
         return None
@@ -96,7 +102,8 @@ def week(values: List[List[str]]) -> Optional[dict]:
         return core._num(row[col[day]] if col[day] < len(row) else "")
 
     today, now = days[0][0], set(days[0][1])
-    zips = sorted({z for _, zs in days for z in zs},
+    close = {z for z in lay["zips"] if LIMIT <= (pct(z, today) or 0) < SAFE}
+    zips = sorted({z for _, zs in days for z in zs} | close,
                   key=lambda z: (z not in now, pct(z, today) or 0, z))
     return {"days": [(d, len(zs)) for d, zs in days],
             "rows": [(str(values[lay["zips"][z]][0]).strip(), z,
@@ -107,7 +114,8 @@ def week(values: List[List[str]]) -> Optional[dict]:
 # el due diligence en los focus reports, solo que los dias nuevos a la
 # izquierda"): label on the left, dates on top, Arial bold. No band over the
 # dates (Eve took it off).
-HEAD, COUNT, RED, GREEN = "#a2c4c9", "#d0e0e3", "#f4cccc", "#d9ead3"
+HEAD, COUNT, RED, GREEN = "#a2c4c9", "#d0e0e3", "#f2b3b3", "#bfe0b0"
+YELLOW = "#ffe48f"
 PICTURE_DAYS = 7          # Eve 2026-12-13; the Line Up box keeps them all
 _ARIAL = ["/System/Library/Fonts/Supplemental/Arial Bold.ttf",
           "C:/Windows/Fonts/arialbd.ttf",
@@ -130,6 +138,14 @@ def _cell(d, x, y, w, h, fill, text, size) -> None:
                      anchor="mm", align="center")
 
 
+def color(p: Optional[float], under: bool) -> str:
+    if p is None:
+        return "#FFFFFF"      # no number that day (not in Tableau): neither in nor out
+    if under:
+        return RED
+    return YELLOW if p < SAFE else GREEN
+
+
 def render(wk: dict, path: Path) -> Path:
     from PIL import Image, ImageDraw
     days, rows = wk["days"], wk["rows"]
@@ -149,9 +165,7 @@ def render(wk: dict, path: Path) -> Path:
         _cell(d, pad, y, cw, rh, "#FFFFFF", city, 21)
         _cell(d, pad + cw, y, zw, rh, "#FFFFFF", z, 21)
         for i, (p, under) in enumerate(cells):
-            # No number that day (not in Tableau) -> white, neither in nor out.
-            _cell(d, x0 + i * dw, y, dw, rh,
-                  "#FFFFFF" if p is None else RED if under else GREEN,
+            _cell(d, x0 + i * dw, y, dw, rh, color(p, under),
                   "" if p is None else "%.2f%%" % (p * 100), 21)
     path.parent.mkdir(parents=True, exist_ok=True)
     img.save(path)

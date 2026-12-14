@@ -21,8 +21,8 @@ from typing import List, Optional, Tuple
 from automations.fiber_zip_penetration import core, feed
 from automations.fiber_zip_penetration.core import a1, norm
 
-# The box on the live Line Up. OFF until Eve has seen it on the copy.
-ENABLED = False
+# The box on the live Line Up. Eve saw it on a copy first, 2026-12-13.
+ENABLED = True
 
 CORNER = "Zip Code Tracker"
 LABEL = "Amount of Zip Codes under 0.6%"
