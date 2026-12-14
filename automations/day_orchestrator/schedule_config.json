@@ -12526,7 +12526,8 @@
    "verify": null
   },
   "vantura_offboard": {
-   "on_scheduler": false,
+   "on_scheduler": true,
+   "_live_note": "LIVE daily since 2026-12-14 (Carlos 12/13: \"approved\" + \"moving forward people marked T on our roll call should get removed from slack and retired from ownerville\"). 15:30 = Lucy 1's latest existing not_before, so its backstop does not move. Exceptions: control workbook tab 'Roll Call Cleanup Keep'.",
    "_note": "Carlos 2026-12-13: whoever is Terminated on the Vantura Roll Call gets retired in OwnerVille (office 11580, through rhidalgo's Office Access) and deactivated in AO Slack (by the OwnerVille email, SCIM). LOOK ONLY without --live. Skips anyone the sheet also says is still around (another Roll Call row, the NDS/Verizon rep block without a T, Name Aliases), OwnerVille records that match an active person or started after the Date Gone, Slack admins, and anyone in another office's recruiting channel (moved office). --live posts in Carlos's recruiting channel (C09L1S3MQ1E) tagging Carlos, Nico, Sebastian and Valeria whenever it removed someone (Carlos 12/13); new problems with no removal DM Carlos. Lucy 1 because the AO admin token and the Office Access login both live there. First live run = `--live --limit 1`; going daily needs Carlos's go: on_scheduler true + base_args [\"--live\"].",
    "display_name": "Vantura Roll Call terminations -> OwnerVille + Slack",
    "source_type": "local",
@@ -12534,16 +12535,19 @@
    "command": [
     "automations.vantura_offboard.run"
    ],
-   "base_args": [],
+   "base_args": [
+    "--live"
+   ],
    "cadence": {
-    "weekdays": []
+    "weekdays": [0, 1, 2, 3, 4, 5, 6],
+    "not_before": "15:30"
    },
    "machine": "Lucy 1",
    "priority": "P3",
    "freshness_target": null,
    "depends_on": [],
    "close_on": "exit_zero",
-   "timeout_minutes": 120,
+   "timeout_minutes": 60,
    "verify": null
   },
   "leaders_call": {
