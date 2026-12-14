@@ -35,9 +35,10 @@ class TextSections(unittest.TestCase):
     def test_route_goes_to_the_morning_pdf(self):
         # Carlos 2026-11-27: customer churn + revenue board ride the 7:30
         # Morning Reports PDF to both chains; churn by rep stops texting.
-        # 2026-12-10: the Activation Report + Revenue Overview rides it too.
+        # 2026-12-10: the Activation Report + Revenue Overview rode it too;
+        # 2026-12-14 the four-week team boards took its place.
         from automations.b2b_dispositions import config as B
-        for sid in ("customer_churn", "revenue_board", "activation_combined"):
+        for sid in ("customer_churn", "revenue_board", "team_activation_week", "team_rep_activation"):
             self.assertIn(sid, R.TEXT_SECTIONS)
             self.assertEqual(B.TEXT_ROUTES[("NDS METRICS", "nds_" + sid)],
                              ["BUNDLE:morning:" + sid])
@@ -199,7 +200,7 @@ class MorningOrder(unittest.TestCase):
         self.assertEqual([s[0] for s in R.thread_sections()], [
             "day_board", "week_board", "revenue_board", "team_leaderboard", "owner_leaders",
             "pct_on_board", "teams_board",
-            "activation_combined", "activation_by_rep", "activation_by_week",
+            "team_activation_week", "team_rep_activation", "activation_by_rep", "activation_by_week",
             "activation_by_week_tableau", "customer_churn", "churn_by_rep",
             "rep_tiers", "top_reps", "nds_tracker", "team_tree", "knocks_final"])
 

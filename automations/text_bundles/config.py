@@ -100,7 +100,14 @@ BUNDLES = {
             # overview that you send in the NDS metrics thread, let's add that
             # into the morning thread ... in that file that you send". The
             # thread's own picture, dropped with the two NDS boards above.
-            ("activation_combined", "NDS Activation Report + Revenue Overview", ALL_DAYS),
+            ("activation_combined", "NDS Activation Report + Revenue Overview", []),
+            # Carlos 2026-12-14: "lets have these replace the ones we currently
+            # send starting tomorrow. Add to the morning file and on the nds
+            # metrics thread" -- the four-week team boards, $ (lines) in one
+            # table (nds_metrics.team_activation). activation_combined above is
+            # retired (never waited for; only a by-hand --with puts it in).
+            ("team_activation_week", "NDS Activation Report + Revenue — by Team", ALL_DAYS),
+            ("team_rep_activation", "NDS Activation Report + Revenue — Each Team", ALL_DAYS),
             ("second_rounds", "2nd rounds & new starts by leader", MON_SAT),
         ],
     },
@@ -140,7 +147,7 @@ FETCHABLE = {("morning", "tracker")}
 # A part whose pictures each get their own page (the heading of each = the
 # part's text, one line per picture, in order); every other part's pictures
 # share one page.
-PAGE_PER_IMAGE = {("morning", "owner_leaders")}
+PAGE_PER_IMAGE = {("morning", "owner_leaders"), ("morning", "team_rep_activation")}
 
 
 def kind(bundle: str) -> str:

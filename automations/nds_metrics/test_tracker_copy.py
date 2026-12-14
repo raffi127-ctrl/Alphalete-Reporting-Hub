@@ -278,7 +278,8 @@ class MainBuildLoop(unittest.TestCase):
         for sid in ("churn_rates", "pending_orders", "activation_overview",
                     "activation_revenue", "order_log"):
             self.assertNotIn(sid, built)
-        self.assertIn("activation_combined", built)
+        self.assertNotIn("activation_combined", built)          # retired 2026-12-14 ...
+        self.assertIn("team_activation_week", built)            # ... for the team boards
         self.assertIn("churn_by_rep", built)
 
     def test_only_builds_it_for_a_preview(self):

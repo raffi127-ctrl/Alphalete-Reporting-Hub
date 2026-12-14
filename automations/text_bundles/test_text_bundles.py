@@ -238,13 +238,18 @@ class Send(_Tmp):
         self.assertEqual(heads[i + 1:i + 3], ["Owners — Activation Rate by Week Ending", "NDS Revenue Board"])
 
     def test_the_activation_report_follows_the_revenue_board(self):
-        # Carlos 2026-12-10: "let's add that into the morning thread ... in that file that you send"
+        # Carlos 2026-12-10: "let's add that into the morning thread ... in that file that you send";
+        # 2026-12-14 the four-week team boards replaced it ("starting tomorrow").
         self._fill_morning()
         heads = [p[0] for p in R.assemble("morning", self.day)[0]]
-        self.assertEqual(heads[heads.index("NDS Revenue Board") + 1], "NDS Activation Report + Revenue Overview")
+        i = heads.index("NDS Revenue Board")
+        self.assertEqual(heads[i + 1], "NDS Activation Report + Revenue Overview")      # if dropped by hand
+        self.assertEqual(heads[i + 2], "NDS Activation Report + Revenue — by Team")
         self._fill_morning(skip=("revenue_board",))
-        got = {k: v for k, v in ST.parts("morning", self.day).items() if k != "activation_combined"}
-        self.assertEqual(R.missing("morning", got, self.day), ["NDS Activation Report + Revenue Overview"])   # waited for
+        got = {k: v for k, v in ST.parts("morning", self.day).items()
+               if k not in ("activation_combined", "team_activation_week")}
+        self.assertEqual(R.missing("morning", got, self.day),
+                         ["NDS Activation Report + Revenue — by Team"])   # the team board is waited for; the old one not
 
     def test_with_is_a_preview_and_never_a_text(self):
         # a page being added: its picture on that page, DM'd or dry-run, whatever arrived and even after the PDF went

@@ -594,9 +594,19 @@ def build_week4(res_now: dict, res_back: dict, today: dt.date, out: Path, *, log
                     footer=[short_name(n) for n in sorted(loose, key=str.lower)], footer_label=NO_TEAM_LABEL)
 
 
+class Pages(list):
+    """Pictures that each get a page of the morning file under their own heading
+    (nds_metrics.run.text_sections hands `headings` over, a line each)."""
+    headings: List[str] = []
+
+
+PAGE_HEADING = "NDS Activation Report + Revenue — %s"
+
+
 def build_team_pages4(res_now: dict, res_back: dict, today: dt.date, out_dir: Path, *, log_pulled=None,
                       log=print, roster: Optional[Dict[str, Tuple[str, bool]]] = None) -> List[Path]:
-    """Each team's reps, four weeks, a picture a team (small teams share one)."""
+    """Each team's reps, four weeks, a picture a team (small teams share one).
+    -> Pages: the pictures, with .headings = one per picture (its team(s))."""
     import re
     from automations.nds_metrics.run import stack_pictures
     roster = board_roster(log=log) if roster is None else roster
@@ -609,7 +619,8 @@ def build_team_pages4(res_now: dict, res_back: dict, today: dt.date, out_dir: Pa
             if team != UNACCOUNTED and any(a[k][0] or a[k][1] for k in KEYS):
                 members.setdefault(team, set()).add(rep)
     when = log_pulled.strftime("%-m/%-d %-I:%M%p").lower() if log_pulled else "today"
-    pages = []
+    pages = Pages()
+    pages.headings = []
     for n, group in enumerate(group_teams({t: len(m) for t, m in members.items()}), start=1):
         parts = []
         for team in group:
@@ -623,6 +634,7 @@ def build_team_pages4(res_now: dict, res_back: dict, today: dt.date, out_dir: Pa
                                   subtitle=TEAM4_SUB % (team.upper(), when), prefix="%s · " % team.upper()))
         out = out_dir / ("nds_team_rep_activation_%s_%d.png" % (today.isoformat(), n))
         pages.append(stack_pictures(parts, out, gap=60))
+        pages.headings.append(PAGE_HEADING % " + ".join(group))
         log("[nds] team page %d: %s (%d rep(s), 4 weeks)" % (n, " + ".join(group),
                                                             sum(len(members[t]) for t in group)))
     return pages

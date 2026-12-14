@@ -2367,8 +2367,12 @@ POST_GAP_SECONDS = 2.5          # between thread uploads, so they land in order
 # two activation overviews now post as ONE picture (activation_combined), so
 # their separate sections retire. Every builder stays for a one-off preview
 # (`--only churn_rates --dm U...`); a RETIRED section can never post.
+# Carlos 2026-12-14 ("lets have these replace the ones we currently send
+# starting tomorrow. Add to the morning file and on the nds metrics thread"):
+# activation_combined (the per-rep Activation Report + Revenue Overview) gives
+# way to the four-week team boards, team_activation_week + team_rep_activation.
 RETIRED = {"order_log", "churn_rates", "pending_orders",
-           "activation_overview", "activation_revenue"}
+           "activation_overview", "activation_revenue", "activation_combined"}
 # Sent when Carlos asks, not every morning: built only when named by --only,
 # and then `--post` puts it in today's thread (and on the text chains when it
 # is in TEXT_SECTIONS) like any other board. `rerun nds_metrics --only
@@ -2381,8 +2385,9 @@ RETIRED = {"order_log", "churn_rates", "pending_orders",
 # make it and show me first") -- the Activation Report + Revenue Overview by team.
 # + team_rep_activation (same day: "lets do a screen shot for each team and
 # have it show their activations by rep with the toals").
-ON_REQUEST = {"teams_last_week", "nds_new_starts", "activation_by_team",
-              "team_activation_week", "team_rep_activation"}
+# team_activation_week / team_rep_activation were here the day they were made
+# and became morning sections the same day (see RETIRED: activation_combined).
+ON_REQUEST = {"teams_last_week", "nds_new_starts", "activation_by_team"}
 # Sections that are not BUILT with the others: post_thread fetches them at
 # their own slot. nds_tracker (Carlos 2026-11-27) is the highlighted NDS
 # Tracker copied out of the Country Trackers thread (tracker_copy), which can
@@ -2543,8 +2548,11 @@ def thread_header(today: dt.date) -> str:
 # their pictures up from OUT_DIR as the PDF goes, so a re-post in the thread
 # never texts them.
 # + team_leaderboard (Carlos 2026-12-14) -- a page of the Morning Reports PDF.
+# - activation_combined + team_activation_week + team_rep_activation (Carlos
+# 2026-12-14: the four-week team boards replace it in the file and the thread).
 TEXT_SECTIONS = {"customer_churn", "churn_by_rep", "revenue_board",
-                 "activation_combined", "teams_board", "team_leaderboard"}
+                 "teams_board", "team_leaderboard",
+                 "team_activation_week", "team_rep_activation"}
 # In the thread every morning, but TEXTED only on a run that names it with
 # --only (Carlos 2026-12-09 asked for the morning thread, not a daily text;
 # 11/19's "and as text message to the Aplayer and leaders chat" was the
@@ -2553,7 +2561,7 @@ TEXT_WHEN_NAMED = {"teams_board"}
 TEXT_CAMPAIGN = "NDS METRICS"
 
 
-def _text_section(sid, title, paths, today, log=print) -> bool:
+def _text_section(sid, title, paths, today, log=print, headings=None) -> bool:
     """Hand the section's picture to the Lucy 2 poller through the
     b2b_dispositions manifest + local text outbox (the identity with the
     Messages grant) -- the same path nds_oof's boards take. Never raises:
@@ -2563,8 +2571,12 @@ def _text_section(sid, title, paths, today, log=print) -> bool:
         from automations.b2b_dispositions import run as bd_run
         from automations.day_orchestrator import text_outbox as tob
         kind = "nds_" + sid
+        when = f"{today.strftime('%B')} {today.day}"
+        # `headings` = one per picture (team_activation.Pages): the morning
+        # file gives each its own page under its own heading, a line each.
         spec = {"kind": kind,
-                "title": f"{title} — {today.strftime('%B')} {today.day}",
+                "title": ("\n".join(f"{h} — {when}" for h in headings) if headings
+                          else f"{title} — {when}"),
                 "by_campaign": {TEXT_CAMPAIGN: [str(p) for p in paths]}}
         if not tp.spec_has_routes(spec):
             log(f"[nds] text: no route for {TEXT_CAMPAIGN}/{kind} -- not queued")
@@ -2592,9 +2604,11 @@ def text_sections(artifacts, today, state, log=print, force: bool = False,
         path = artifacts.get(sid)
         if not path or (sid in texted and not force):
             continue
+        heads = getattr(path, "headings", None)
         paths = list(path) if isinstance(path, (list, tuple)) else [path]
         _emoji, title = titles.get(sid, ("", sid))
-        if _text_section(sid, title, paths, today, log=log) and sid not in texted:
+        kw = {"headings": heads} if heads else {}
+        if _text_section(sid, title, paths, today, log=log, **kw) and sid not in texted:
             texted.append(sid)
 
 

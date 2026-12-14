@@ -230,8 +230,10 @@ class WeekSection(unittest.TestCase):
     def test_on_request_after_the_per_rep_picture(self):
         sids = [s[0] for s in R.SECTIONS]
         self.assertEqual(sids.index("team_activation_week"), sids.index("activation_combined") + 1)
-        self.assertIn("team_activation_week", R.ON_REQUEST)
-        self.assertNotIn("team_activation_week", R.TEXT_SECTIONS)
+        # morning sections + the morning file since 2026-12-14 ("replace the ones we currently send")
+        self.assertNotIn("team_activation_week", R.ON_REQUEST)
+        self.assertIn("team_activation_week", R.TEXT_SECTIONS)
+        self.assertIn("activation_combined", R.RETIRED)
         self.assertEqual(R.source_for("team_activation_week"), "Tableau")
 
     def test_its_reply_is_never_the_per_rep_one(self):
@@ -278,7 +280,8 @@ class TeamPages(unittest.TestCase):
     def test_section(self):
         sids = [s[0] for s in R.SECTIONS]
         self.assertEqual(sids.index("team_rep_activation"), sids.index("team_activation_week") + 1)
-        self.assertIn("team_rep_activation", R.ON_REQUEST)
+        self.assertNotIn("team_rep_activation", R.ON_REQUEST)
+        self.assertIn("team_rep_activation", R.TEXT_SECTIONS)
         self.assertEqual(R.source_for("team_rep_activation"), "Tableau")
         ours = {"text": "", "files": [{"name": "nds_team_rep_activation_2026-12-14_1.png"}]}
         self.assertTrue(R.reply_is_section(ours, "team_rep_activation", "x"))
@@ -355,6 +358,51 @@ class FourWeeks(unittest.TestCase):
         self.assertEqual([p.name for p in pages], ["nds_team_rep_activation_2026-12-14_1.png"])   # two small teams
         from PIL import Image
         self.assertGreater(Image.open(pages[0]).height, 800)
+
+
+
+class MorningFile(unittest.TestCase):
+    """2026-12-14: the team boards replace the Activation Report + Revenue
+    Overview in the thread AND the morning file; each team page is a page."""
+
+    def test_parts_and_routes(self):
+        from automations.b2b_dispositions import config as B
+        from automations.text_bundles import config as C
+        parts = C.BUNDLES["morning"]["parts"]
+        ids = [p[0] for p in parts]
+        days = dict((p[0], p[2]) for p in parts)
+        self.assertEqual(ids[ids.index("activation_combined") + 1:ids.index("activation_combined") + 3],
+                         ["team_activation_week", "team_rep_activation"])
+        self.assertEqual(days["activation_combined"], [])                 # never waited for
+        self.assertEqual(days["team_activation_week"], C.ALL_DAYS)
+        self.assertIn(("morning", "team_rep_activation"), C.PAGE_PER_IMAGE)
+        for sid in ("team_activation_week", "team_rep_activation"):
+            self.assertEqual(B.TEXT_ROUTES[("NDS METRICS", "nds_" + sid)], ["BUNDLE:morning:" + sid])
+        morning = [s[0] for s in R.thread_sections()]
+        self.assertNotIn("activation_combined", morning)
+        self.assertEqual(morning[morning.index("teams_board") + 1:morning.index("teams_board") + 3],
+                         ["team_activation_week", "team_rep_activation"])
+
+    def test_a_heading_per_team_page(self):
+        pics = TA.Pages([Path("/x/1.png"), Path("/x/2.png")])
+        pics.headings = ["NDS Activation Report + Revenue — Red", "NDS Activation Report + Revenue — Blue + Green"]
+        sent = []
+        with mock.patch.object(R, "_text_section", lambda sid, title, paths, today, log=print, headings=None:
+                               sent.append((sid, paths, headings)) or True):
+            R.text_sections({"team_rep_activation": pics}, TODAY, {})
+        (sid, paths, heads), = sent
+        self.assertEqual(paths, [Path("/x/1.png"), Path("/x/2.png")])
+        self.assertEqual(heads, pics.headings)
+
+    def test_spec_title_is_a_line_per_page(self):
+        made = {}
+        with mock.patch("automations.b2b_dispositions.text_post.spec_has_routes", return_value=True), \
+                mock.patch("automations.b2b_dispositions.text_post.write_manifest",
+                           side_effect=lambda spec, d, n: made.update(spec) or Path("/x/m.json")), \
+                mock.patch("automations.day_orchestrator.text_outbox.drop", lambda *a, **k: None):
+            R._text_section("team_rep_activation", "x", ["/x/1.png", "/x/2.png"], TODAY, log=lambda *_a: None,
+                            headings=["H1", "H2"])
+        self.assertEqual(made["title"].split("\n"), ["H1 — December 14", "H2 — December 14"])
 
 
 if __name__ == "__main__":

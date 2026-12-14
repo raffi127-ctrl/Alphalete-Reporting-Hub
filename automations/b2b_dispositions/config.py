@@ -217,6 +217,9 @@ TEXT_ROUTES = {
     # morning thread that you sent on the A players and the B2B leaders text
     # chain in that file that you send").
     ("NDS METRICS", "nds_activation_combined"): ["BUNDLE:morning:activation_combined"],
+    # Carlos 2026-12-14: the four-week team boards replace it in the morning file
+    ("NDS METRICS", "nds_team_activation_week"): ["BUNDLE:morning:team_activation_week"],
+    ("NDS METRICS", "nds_team_rep_activation"): ["BUNDLE:morning:team_rep_activation"],
     # The NDS Sales Board's Teams box, when Carlos asks for it (nds_metrics
     # ON_REQUEST). Carlos 2026-11-19: "as text message to the Aplayer and
     # leaders chat".
