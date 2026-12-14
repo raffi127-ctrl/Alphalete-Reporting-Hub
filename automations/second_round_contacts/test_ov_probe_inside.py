@@ -71,3 +71,70 @@ def test_no_switcher_goes_inside_and_reads_every_campaign(monkeypatch):
     assert "[inside] campaigns: RES-AT&T | Fiber EP" in text
     assert "[inside / Fiber EP] 1 of 1 found ['Aalya Vasquez=100']" in text
     assert state["inside"] is False, "left the office again"
+
+
+def test_release_asks_again_at_home_for_names_not_found_inside(monkeypatch):
+    """--release-brake: a name the owner's own office doesn't know is asked
+    again in the home office (Algemar's starters onboard there, 12/13)."""
+    state = {"inside": False}
+    home = {"Cristian Cisneros": 81}
+    asked_home = []
+
+    @contextlib.contextmanager
+    def fake_session(**_kw):
+        yield object()
+
+    def fake_progress(page, n):
+        if state["inside"]:
+            if n == "Broke Inside":
+                raise TimeoutError
+            return None
+        asked_home.append(n)
+        return home.get(n)
+
+    monkeypatch.setitem(sys.modules, "automations.digi_docs.ownerville",
+                        types.SimpleNamespace(session=fake_session))
+    monkeypatch.setattr(OV, "_open_progress", lambda page, camp: None)
+    monkeypatch.setattr(OV, "_enter_office",
+                        lambda page, owner, log=print: state.__setitem__("inside", True) or True)
+    monkeypatch.setattr(OV, "progress_for", fake_progress)
+    import automations.focus_office_att.run_all_owners as RA
+    monkeypatch.setattr(RA, "_exit_impersonation",
+                        lambda page: state.__setitem__("inside", False))
+
+    errors = set()
+    out = OV.progress_many({}, log=lambda *_: None, errors=errors, inside={
+        "Algemar Kennel": ("RES-AT&T", ["Cristian Cisneros", "Nobody Anywhere", "Broke Inside"])})
+
+    assert out["Cristian Cisneros"] == 81            # found at home: kept
+    assert out["Nobody Anywhere"] is None            # asked in both places: unknown
+    assert "Nobody Anywhere" not in errors
+    assert "Broke Inside" in errors                  # couldn't ask inside: kept
+    assert asked_home == ["Cristian Cisneros", "Nobody Anywhere"]
+
+
+def test_home_page_failing_keeps_everyone_it_could_not_recheck(monkeypatch):
+    state = {"inside": False}
+
+    @contextlib.contextmanager
+    def fake_session(**_kw):
+        yield object()
+
+    def fake_open(page, camp):
+        if not state["inside"]:
+            raise TimeoutError
+
+    monkeypatch.setitem(sys.modules, "automations.digi_docs.ownerville",
+                        types.SimpleNamespace(session=fake_session))
+    monkeypatch.setattr(OV, "_open_progress", fake_open)
+    monkeypatch.setattr(OV, "_enter_office",
+                        lambda page, owner, log=print: state.__setitem__("inside", True) or True)
+    monkeypatch.setattr(OV, "progress_for", lambda page, n: None)
+    import automations.focus_office_att.run_all_owners as RA
+    monkeypatch.setattr(RA, "_exit_impersonation",
+                        lambda page: state.__setitem__("inside", False))
+
+    errors = set()
+    OV.progress_many({}, log=lambda *_: None, errors=errors,
+                     inside={"Algemar Kennel": ("RES-AT&T", ["A B", "C D"])})
+    assert errors == {"A B", "C D"}

@@ -654,7 +654,9 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
             # home office holds almost none of Omar's, Vincent's or Hasan's
             # people -- the 12/7 probe found 0 of 9 of their starters on any of
             # its campaigns -- so a released owner is searched after "View" on
-            # Office Access (impersonation), controls included.
+            # Office Access (impersonation), controls included. Anyone not
+            # found there is asked again at home (2026-12-13: Algemar's people
+            # are onboarded under the home office) -- ownerville._home_second_look.
             mine = inside.setdefault(o.owner, (o.ov_campaign, []))[1]
             mine.extend(sorted(controls[account]))
             for k, f in facts.items():

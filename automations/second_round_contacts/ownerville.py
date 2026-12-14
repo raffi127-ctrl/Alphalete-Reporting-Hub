@@ -312,4 +312,50 @@ def progress_many(names_by_campaign: Dict[str, list], log=print,
                 _exit_impersonation(page)
             except Exception:  # noqa: BLE001
                 pass
+            _home_second_look(page, inside, out, errors, log, give_up_after)
     return out
+
+
+def _home_second_look(page, inside, out, errors, log, give_up_after) -> None:
+    """AND AT HOME (2026-12-13). Some offices onboard their new starts under the
+    session's OWN office, not their own: the 12/13 probe found 2 of 6 of
+    Algemar's starters at home on RES-AT&T (81%) and 0 of 6 inside his office,
+    so his release refused ("OwnerVille found none of the 16 people this office
+    started"). Every name the inside lookup did NOT find is asked again at home;
+    a name OwnerVille knows in either place is kept. A name this pass cannot
+    re-check goes in `errors`, which the release reads as "not checked" -- kept."""
+    for owner, (campaign, names) in inside.items():
+        again = [n for n in dict.fromkeys(names)
+                 if n in out and out[n] is None and not (errors is not None and n in errors)]
+        if not again:
+            continue
+        try:
+            _open_progress(page, campaign)
+        except Exception as e:  # noqa: BLE001
+            log("  %s: home View Progress didn't open (%s) -- %d kept, not re-checked"
+                % (owner, type(e).__name__, len(again)))
+            if errors is not None:
+                errors.update(again)
+            continue
+        misses = 0
+        for i, n in enumerate(again):
+            try:
+                p = progress_for(page, n)
+                misses = 0
+            except Exception as e:  # noqa: BLE001
+                log("  %s: OwnerVille read failed (%s)" % (n, type(e).__name__))
+                p = None
+                if errors is not None:
+                    errors.add(n)
+                misses += 1
+            if p is not None:
+                out[n] = p
+            log("  View Progress [home, for %s] %s: %s -> %s" % (owner, campaign, n,
+                "%s%%" % p if p is not None else "not found"))
+            if misses >= give_up_after:
+                rest = again[i + 1:]
+                if errors is not None:
+                    errors.update(rest)
+                log("  %s: OwnerVille stopped answering at home -- %d not re-checked, all kept"
+                    % (owner, len(rest)))
+                break
