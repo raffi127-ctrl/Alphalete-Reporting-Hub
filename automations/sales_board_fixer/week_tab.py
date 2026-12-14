@@ -60,8 +60,8 @@ Every typed day number under MON..SUN moves (Atef types all seven).
 WHEN (Eve 2026-12-10): NOT before Sunday's sales are in. Owners' people type
 Sunday on Monday morning; with the new tab already leftmost at 1am they type it
 into the NEW week, and LAST WEEK'S TOTALS are copied without Sunday. So each
-owner rolls at "roll_at" on their own clock (default 07:30 -- before Maud's 8am,
-after the morning fill) and at "resync_at" (default 12:00) a tab Lucy made that
+owner rolls at "roll_at" on their own clock (default 06:30, so all
+are done by 7:30 CT, Atef in Denver too -- Eve 2026-12-14; it was 07:30) and at "resync_at" (default 12:00) a tab Lucy made that
 morning takes last week's totals again, matched by rep name, for a Sunday
 typed late. The agent fires every 30 minutes on Monday morning and each run
 does only what is due. Omar keeps "roll_at": "00:00" (his "1 am" ask).
@@ -98,6 +98,7 @@ DAY_ABBR.update({w: i for i, w in enumerate(
     ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"))})
 DAY_LONG = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 DEFAULT_NAME = "{mm}/{dd}"          # Omar's '11/01'
+DEFAULT_ROLL_AT = "06:30"         # owner's clock; Eve 2026-12-14: every board done by 7:30 CT
 RUNNING, LAST, PRIOR = "RUNNING WEEK TOTALS", "LAST WEEK'S TOTALS", "PRIOR WEEK'S TOTALS"
 # the banners each board puts over its three totals blocks (Eve 2026-12-10:
 # Atef says 'WEEK TOTALS' + "Last Week's Totals" over Apps, Kash adds "Prev.
@@ -905,9 +906,9 @@ def main(argv=None) -> int:
         sheet = a.sheet or o["sheet_id"]
         print("%s (%s), today %s:" % (o["name"], "TEST COPY " + sheet if a.sheet else sheet, today))
         day = st.setdefault(today.isoformat(), {}).setdefault(o["name"], {})
-        if scheduled and now.time() < _hhmm(o.get("roll_at", "07:30")):
+        if scheduled and now.time() < _hhmm(o.get("roll_at", DEFAULT_ROLL_AT)):
             print("  not yet: rolls at %s on the owner's clock (Sunday's sales first)"
-                  % o.get("roll_at", "07:30"))
+                  % o.get("roll_at", DEFAULT_ROLL_AT))
             continue
         try:
             if a.resync or (scheduled and day.get("made") and not day.get("resynced")
