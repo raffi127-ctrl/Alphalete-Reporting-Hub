@@ -196,6 +196,8 @@ def plan(values: List[List[str]], formulas: List[List[str]], lay: dict,
     last = lay["header_row"]
     for r in range(lay["header_row"] + 1, len(values)):
         row = values[r]
+        if lay["zip"] < len(row) and norm(row[lay["zip"]]) == "total":
+            break          # under it: the under-0.6% box, whose numbers aren't zips
         z = zip5(row[lay["zip"]] if lay["zip"] < len(row) else "")
         if not z.isdigit():
             continue

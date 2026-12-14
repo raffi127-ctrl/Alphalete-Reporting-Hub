@@ -283,15 +283,30 @@ def main(argv=None) -> int:
                          "exits at once, no Tableau.")
     ap.add_argument("--preview-dm", metavar="USER_ID",
                     help="Send the two Raf messages, as a sample, to this one person.")
+    ap.add_argument("--preview-under06", metavar="USER_ID",
+                    help="Sample of the daily 'zips under 0.6%%' message to this one "
+                         "person ('print' = only here, no Slack).")
     args = ap.parse_args(argv)
 
-    from automations.fiber_zip_penetration import feed
+    from automations.fiber_zip_penetration import feed, under06
+    if args.preview_under06:
+        return under06.preview(args.preview_under06)
     if args.preview_dm:
         return feed.preview(args.preview_dm)
     today = dt.date.fromisoformat(args.date) if args.date else dt.datetime.now(CENTRAL).date()
-    if args.catch_up and not feed.waiting(today):
+    if not args.catch_up:
+        return _fill(args, today)
+    try:
+        if feed.waiting(today):
+            return _fill(args, today)
         print("catch-up: today's fill is current (or hasn't run) -- nothing to do")
         return 0
+    finally:   # Raf's daily message goes out even if the refresh itself broke
+        print("under 0.6%%: %s" % under06.tick(dt.datetime.now(CENTRAL), dry_run=args.dry_run))
+
+
+def _fill(args, today: dt.date) -> int:
+    from automations.fiber_zip_penetration import feed
     print("=== Fiber zip penetration -> Line Up -- %s -- %s ==="
           % (today, "DRY-RUN" if args.dry_run else "LIVE"))
     if not args.dry_run:
@@ -380,6 +395,11 @@ def main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001
             print("  [%s] tracker FAILED: %s" % (o["owner"], e))
             bad.append(o["owner"] + " (tracker)")
+
+    if not args.dry_run and not args.owner:
+        from automations.fiber_zip_penetration import under06_box
+        if not under06_box.fill(today):
+            bad.append("under-0.6% box")
 
     if not args.csv and not args.owner:
         # Raf's own fill (Line Up + tracker) is what the DM is about.

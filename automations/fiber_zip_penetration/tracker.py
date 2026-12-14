@@ -170,6 +170,8 @@ def lineup_rows(values: List[List[str]]) -> List[Tuple[str, str, float]]:
     out, seen = [], set()
     for r in range(lay["header_row"] + 1, len(values)):
         v = values[r]
+        if lay["zip"] < len(v) and norm(v[lay["zip"]]) == "total":
+            break          # under it: the under-0.6% box, whose numbers aren't zips
         z = zip5(v[lay["zip"]] if lay["zip"] < len(v) else "")
         if len(z) != 5 or not z.isdigit() or z in seen:
             continue

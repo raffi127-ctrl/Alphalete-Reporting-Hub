@@ -322,6 +322,8 @@ def city_writes(values: List[List[str]], header_row0: int, zip_col: int,
     for r in range(header_row0 + 1, len(values)):
         row = values[r]
         z = str(row[zip_col]).strip() if zip_col < len(row) else ""
+        if norm(z) == "total":
+            break          # under it: the under-0.6% box, whose numbers aren't zips
         if not z.isdigit():
             continue
         want = city_state(z.zfill(5), (states or {}).get(z.zfill(5), ""))
