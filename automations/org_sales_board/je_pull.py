@@ -75,6 +75,27 @@ _WD = {"Mon": 0, "Tue": 1, "Wed": 2, "Thu": 3, "Fri": 4, "Sat": 5, "Sun": 6}
 METRIC = "Closed Won"
 
 
+def _row_on(row) -> bool:
+    """Is this menu row ticked, whichever way Tableau says it? aria-checked on
+    the old role=checkbox rows; the row's own checkbox, then aria-selected, on
+    the role=option rows of 2026-12-14."""
+    v = row.get_attribute("aria-checked")
+    if v is not None:
+        return v == "true"
+    try:
+        box = row.locator("input").first
+        if box.count():
+            return bool(box.is_checked())
+    except Exception:  # noqa: BLE001 — fall through to the row's own attribute
+        pass
+    return row.get_attribute("aria-selected") == "true"
+
+
+def _row_text(row) -> str:
+    """The row's label without the tick mark some menus draw in the text."""
+    return (row.inner_text() or "").strip().lstrip("✓").strip()
+
+
 def _infer_date(mo: int, da: int, today: dt.date) -> Optional[dt.date]:
     """A m/d (no year) header -> dt.date, inferring the year from `today`
     (handles a Dec/Jan rollover so a late-December week read in January
@@ -213,25 +234,43 @@ def _drive_week_selection(label: str, verbose: bool = False):
         except Exception:  # noqa: BLE001 — the box check below is the verdict
             return False
 
-    _ROW = 'div.FIItem[role="checkbox"]'
+    # role="option" since 2026-12-14 (was role="checkbox"): with the old
+    # selector alone the open menu read as empty, the view stayed on its saved
+    # 7/5/2026 week and Retail JE dropped on both runs that morning.
+    _ROWS = ('div.FIItem[role="checkbox"]', 'div.FIItem[role="option"]',
+             '[role="option"]')
+
+    def _log_menu(viz):
+        """Name what IS on screen when no week row was found, for the next fix."""
+        for sel in ('.FIItem', '[role="option"]', '[role="listbox"]',
+                    '[role="menuitemcheckbox"]', '[role="checkbox"]'):
+            try:
+                loc = viz.locator(sel)
+                n = loc.count()
+                html = loc.nth(n - 1).evaluate("e => e.outerHTML") if n else ""
+                print(f"  [je] menu probe {sel}: {n} {str(html)[:400]}")
+            except Exception as e:  # noqa: BLE001 — a probe never fails the pull
+                print(f"  [je] menu probe {sel}: {type(e).__name__}")
 
     def _rows(viz):
         """The dropdown's option rows, preferring the VISIBLE ones: Tableau
         keeps hidden copies of menu markup in the DOM, and a click that lands
         on one of those changes nothing while reading as a success. Falls back
         to the unfiltered set so a Playwright without `:visible` still works."""
-        try:
-            vis = viz.locator(_ROW + ":visible")
-            if vis.count():
-                return vis
-        except Exception:  # noqa: BLE001
-            pass
-        return viz.locator(_ROW)
+        for tail in (":visible", ""):
+            for sel in _ROWS:
+                try:
+                    loc = viz.locator(sel + tail)
+                    if loc.count():
+                        return loc
+                except Exception:  # noqa: BLE001
+                    continue
+        return viz.locator(_ROWS[0])
 
     def _item(viz, week):
         """The dropdown row for one week. Weeks are unique, so text is a safe key."""
         return _rows(viz).filter(
-            has_text=_re.compile(rf"^{_re.escape(week)}$")).first
+            has_text=_re.compile(rf"^\s*✓?\s*{_re.escape(week)}\s*$")).first
 
     def _weeks(viz):
         """[(week, checked)] for the WEEK-SHAPED options only — '(All)' and
@@ -246,10 +285,10 @@ def _drive_week_selection(label: str, verbose: bool = False):
         for j in range(n):
             it = items.nth(j)
             try:
-                txt = (it.inner_text() or "").strip()
+                txt = _row_text(it)
                 if not _WEEK_TXT.match(txt):
                     continue
-                out.append((txt, (it.get_attribute("aria-checked") or "") == "true"))
+                out.append((txt, _row_on(it)))
             except Exception:  # noqa: BLE001 — a row re-rendered mid-read
                 continue
         return out
@@ -258,12 +297,14 @@ def _drive_week_selection(label: str, verbose: bool = False):
         """Tick/untick ONE week — only if it isn't already in that state."""
         item = _item(viz, week)
         try:
-            now = (item.get_attribute("aria-checked") or "") == "true"
+            now = _row_on(item)
         except Exception:  # noqa: BLE001
             now = not want          # unreadable → attempt the click
         if now == want:
             return False
         glyph = item.locator(".FICheckRadio").first
+        if not glyph.count():
+            glyph = item             # a row without the old glyph: click the row
         glyph.scroll_into_view_if_needed()
         glyph.click(timeout=10000)   # bounded: 3 retries x 30s default = a 90s
                                      # hang on a glass-intercept regression
@@ -395,6 +436,7 @@ def _drive_week_selection(label: str, verbose: bool = False):
             if verbose:
                 print(f"  [je] ⚠ no week options under {cur!r} — not touching "
                       "it; leaving the view's own week")
+                _log_menu(viz)
             _close_dropdown(page, viz)
             pre_export.left_view_week = True
             return

@@ -57,9 +57,31 @@ class _Item:
         return _Loc([])
 
 
+class _OptionItem(_Item):
+    """One row as Tableau draws it since 2026-12-14: role=option, the state in
+    aria-selected, no .FICheckRadio glyph, a tick mark in the text."""
+
+    def inner_text(self):
+        return ("✓" if self.filt.is_checked(self.text) else "") + self.text
+
+    def get_attribute(self, name):
+        if name != "aria-selected":
+            return None
+        return "true" if self.filt.is_checked(self.text) else "false"
+
+    def locator(self, _selector):
+        return _Loc([])
+
+    def click(self, **_kw):
+        self.filt.toggle(self.text)
+
+
 class _Glyph:
     def __init__(self, item):
         self.item = item
+
+    def count(self):
+        return 1
 
     def scroll_into_view_if_needed(self, **_kw):
         pass
@@ -295,7 +317,43 @@ def _drive(filt, verbose=False):
     je_pull._drive_week_selection(TARGET, verbose=verbose)(FakePage(filt), filt)
 
 
+class OptionFilter(FakeFilter):
+    """The same filter with role=option rows: the checkbox selector finds none."""
+
+    def locator(self, selector):
+        if 'role="option"' in selector:
+            if not self.open:
+                return _Loc([])
+            return _Loc([_OptionItem(self, w) for w in
+                         ["(All)"] + self.weeks + list(self.other)])
+        if "FIItem" in selector or 'role="checkbox"' in selector:
+            return _Loc([])
+        return super().locator(selector)
+
+
 # ------------------------------------------------------------------ tests
+
+class OptionRowsTest(unittest.TestCase):
+    """2026-12-14: the week rows stopped being checkboxes."""
+
+    def test_switches_from_a_stale_week(self):
+        f = OptionFilter(WEEKS, ["7/26/2026"], other_options=("ATT",))
+        _drive(f)
+        self.assertEqual(f.checked, {TARGET})
+        self.assertTrue(all(f.other.values()))
+
+    def test_applies_when_the_menu_has_a_button(self):
+        f = OptionFilter(WEEKS, ["7/26/2026"], apply_mode=True)
+        _drive(f)
+        self.assertEqual(f.committed, {TARGET})
+
+    def test_unposted_week_is_still_a_wait(self):
+        f = OptionFilter(WEEKS[:-1], ["7/26/2026"])
+        hook = je_pull._drive_week_selection(TARGET)
+        hook(FakePage(f), f)
+        self.assertTrue(hook.week_not_posted)
+        self.assertEqual(f.checked, {"7/26/2026"})
+
 
 class WeekSelectionTest(unittest.TestCase):
 
