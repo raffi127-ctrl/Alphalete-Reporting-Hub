@@ -15,8 +15,10 @@ the NDS Sales Board:
     Wireless lines by sp.Order Date week (activation_by_week.aggregate_tableau).
   * the team: each rep's Team on the NDS Sales Board today (a rep who has left
     counts under the team the board still shows them on). A rep with no team
-    there, or no longer on the board, is 'Unaccounted For' -- the Teams box's
-    own name for it -- so the team rows add up to the total row.
+    there, or no longer on the board, is 'Unaccounted For' (the Teams box's
+    own name for it): in the total row and the log, never a row of the picture
+    (Carlos 2026-12-11 on the Teams picture: the Unaccounted For row "can stay
+    on the board, not in the screenshot").
 The last 6 weeks, the newest on the far left, like every activation board.
 
     lucy rerun nds_metrics --only activation_by_team     # build + post in today's thread
@@ -31,7 +33,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 BOARD_TAB = "NDS Sales Board"
 UNACCOUNTED = "Unaccounted For"
-TOTAL_LABEL = "AT&T NDS (all teams)"
+TOTAL_LABEL = "AT&T NDS (all reps)"
 TITLE = "NDS — ACTIVATION RATE BY WEEK ENDING, BY TEAM"
 
 
@@ -92,15 +94,16 @@ def by_team(data: dict, teams: Dict[str, str]) -> Tuple[dict, Dict[str, List[str
     return out, dict(members)
 
 
-def team_order(data: dict, weeks: Sequence[dt.date]) -> List[str]:
-    """Teams by lines sold in the weeks shown, most first; Unaccounted For last."""
+def team_order(data: dict, weeks: Sequence[dt.date], unaccounted: bool = True) -> List[str]:
+    """Teams by lines sold in the weeks shown, most first; Unaccounted For last
+    (left off with unaccounted=False: the picture)."""
     from automations.nds_metrics import activation_by_week as AW
 
     def sold(k):
         return sum((data[k].get(we) or {}).get("lines", 0) for we in weeks)
     teams = sorted((k for k in data if k not in (AW.TOTAL, UNACCOUNTED)),
                    key=lambda k: (-sold(k), k.lower()))
-    if UNACCOUNTED in data and sold(UNACCOUNTED):
+    if unaccounted and UNACCOUNTED in data and sold(UNACCOUNTED):
         teams.append(UNACCOUNTED)
     return teams
 
@@ -118,15 +121,16 @@ def render(all_weeks: Sequence[dt.date], data: dict, out: Path, *, today: dt.dat
                                               "*" if we >= this_we else "", t["orders"]))
     col_of = dict(zip(weeks, columns))
     rows = [(TOTAL_LABEL, "", True, AW.cells_for(data[AW.TOTAL], weeks, col_of, today))]
-    for team in team_order(data, weeks):
+    for team in team_order(data, weeks, unaccounted=False):
         rows.append((team, "", False, AW.cells_for(data[team], weeks, col_of, today)))
     sub = ("Carlos's crew by team — %s (of the sales made each Mon–Sun week: activated/sold "
            "wireless lines + rate off Tableau's NDS-SN order log; activated = posted by AT&T, or Active in "
            "SaraPlus when AT&T has not posted it yet; a line that disconnected after activating still counts; "
            "cancels count as sold; each rep counts under their Team on the NDS Sales Board today; "
-           "%s = no team on the board or no longer on it; sales moved on Payroll Transfers count for the "
-           "real seller; * = week in progress; last %d weeks, newest on the left; export pulled %s)"
-           % (today.strftime("%B %d, %Y"), UNACCOUNTED, len(weeks),
+           "reps with no team there or no longer on the board count in the total only; sales moved on "
+           "Payroll Transfers count for the real seller; * = week in progress; last %d weeks, newest on "
+           "the left; export pulled %s)"
+           % (today.strftime("%B %d, %Y"), len(weeks),
               pulled_at.strftime("%m/%d %H:%M") if pulled_at else "n/a"))
     return render_table_png(TITLE, sub, columns, rows, out)
 

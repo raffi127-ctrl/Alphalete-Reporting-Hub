@@ -78,6 +78,7 @@ class Rollup(unittest.TestCase):
     def test_most_lines_first_unaccounted_last(self):
         t, _ = TA.by_team(self.data, self.teams)
         self.assertEqual(TA.team_order(t, [W1, W2]), ["Red Team", "Blue Team", TA.UNACCOUNTED])
+        self.assertEqual(TA.team_order(t, [W1, W2], unaccounted=False), ["Red Team", "Blue Team"])
 
 
 class Picture(unittest.TestCase):
@@ -103,7 +104,9 @@ class Picture(unittest.TestCase):
         title, sub, columns, rows = draw.call_args[0][:4]
         self.assertEqual(title, TA.TITLE)
         self.assertEqual(columns, ["WE 12/13 (2 sales)", "WE 12/6 (3 sales)"])   # newest on the left
-        self.assertEqual([r[0] for r in rows], [TA.TOTAL_LABEL, "Red Team", "Blue Team", TA.UNACCOUNTED])
+        # Unaccounted For (Dee Gone) is in the total, never a row (Carlos 2026-12-11)
+        self.assertEqual([r[0] for r in rows], [TA.TOTAL_LABEL, "Red Team", "Blue Team"])
+        self.assertEqual(rows[0][3]["WE 12/6 (3 sales)"]["act"], "3")
         red = rows[1][3]["WE 12/13 (2 sales)"]
         self.assertEqual((red["act"], red["disc"], red["rate"]), ("2", "2", "100.0%"))  # sold, activated
         blue = rows[2][3]["WE 12/13 (2 sales)"]
