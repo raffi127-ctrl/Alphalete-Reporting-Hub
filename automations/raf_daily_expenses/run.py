@@ -25,7 +25,8 @@ NEW ROWS ONLY: each run appends the Tiller lines it hasn't written yet (Tiller t
 hidden col I) and re-sorts A:K; rows already there are never rewritten, so hand edits stay.
 LEARNS: hidden col J keeps the category the script gave; when a person changed a row's
 category, the next charge from the same card + merchant (hidden col K) gets the person's
-category. Same for a 'What was spent' name typed by hand. Private data stays in the Sheet, never in this public repo.
+category. Same for a 'What was spent' name typed by hand. Merchant RULES (any card / several bank
+names) sit in G:I of the hidden memory tab. Private data stays in the Sheet, never in this public repo.
 
 Lucy 4: LaunchAgent com.alphalete.raf-daily-expenses, 5:00 PM + 9:00 PM CT, `--if-new`.
 
@@ -123,6 +124,23 @@ def mem_write(sh, m):
     ws.batch_clear(['A1:C500', 'E1:E20000'])
     ws.update(range_name='A1', values=rows, value_input_option='RAW')
     ws.update(range_name='E1', values=[['Tiller ids written']] + [[t] for t in sorted(m['tids'])], value_input_option='RAW')
+
+
+def mem_rules(sh):
+    """Merchant rules (Maud 2026-12-14), hidden memory tab G:I = Card ('*' = any) | Merchant text | Category.
+    For a merchant that shows up under several bank names or cards. A hand change on the tab still wins.
+    Kept in the Sheet (public repo); mem_write never touches these columns."""
+    ws = mem_ws(sh)
+    if ws.col_count < 9: return []
+    return [(str(r[0]).strip(), pkey(r[1]), str(r[2]).strip()) for r in ws.get('G2:I200') if len(r) > 2 and pkey(r[1]) and r[2]]
+
+
+def rule_cat(rules, card, *texts):
+    """Category of the first rule whose merchant text is in one of the names (whole word; 6+ letters may also
+    just start a word, so 'CANVA' does not catch 'CANVAS' but 'ERENTERPLAN' catches 'ERENTERPLANCOM')."""
+    for c, t, cat in rules:
+        if c in ('*', card) and any(re.search(rf"\b{t}{'' if len(t) >= 6 else r'(?![A-Z])'}", pkey(x, None)) for x in texts): return cat
+    return None
 
 
 # ---------- Tiller ----------
@@ -377,6 +395,7 @@ def main(argv=None):
     have = {str(r[8]) for r in (rows or []) if str(r[8]).strip()} | (set() if rows is None else mem['tids'])
     raw = {str(r['tid']): f"{r['acct4']}|{pkey(r['full'], None)}" for r in tiller if r['tid'] and pkey(r['full'], None)}   # whole text: a wire's payee comes late
     teach, names = learned(rows or [], raw), learned_names(rows or [], raw)
+    rules, full = mem_rules(sh), {str(r['tid']): r['full'] for r in tiller if r['tid']}
     seen = {k for r in rows or [] for k in _keys(r, raw)}
     old = {k: OLD_NAMES.get(v, v) for k, v in mem['cat'].items()}          # keys cut at 30 chars (1st layout)          # 1st-layout moves, e.g. 0339|ZELLE PAYMENT TO SOSA
     cards4 = set(CARDS)
@@ -395,7 +414,8 @@ def main(argv=None):
         # (recruiting and payroll/fees stay). 'auto' keeps the script's own answer, so the choice is remembered.
         rk = raw.get(str(x['tid']), '')
         if card == PROMO_CARD and mk not in seen and rk not in seen and cat not in (REC, PAY_CAT): cat = PROMO
-        cat = teach.get(rk) or teach.get(mk) or teach.get(zelle_key(card, m)) or old.get(f'{card}|{pkey(m)[:30].strip()}') or cat
+        cat = teach.get(rk) or teach.get(mk) or teach.get(zelle_key(card, m)) \
+            or rule_cat(rules, card, m, x['desc'], full.get(str(x['tid']), '')) or old.get(f'{card}|{pkey(m)[:30].strip()}') or cat
         m = names.get(mk) or names.get(rk) or m
         d = dt.date.fromisoformat(x['date'])
         new.append([CARDS[card][1], card, m, round(-x['amt'], 2), cat, to_serial(d), '', '', x['tid'], auto, mk])
