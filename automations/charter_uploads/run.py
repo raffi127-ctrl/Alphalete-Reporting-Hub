@@ -183,8 +183,20 @@ def bg_queue(day: dt.date, *, live: bool, dry_job: bool = False,
         if live and j.get("mode") != "live":
             continue
         age = (now - dt.datetime.fromisoformat(j["queued"])).total_seconds() / 60
-        if age < C.BG_RETRY_MIN:
-            recent |= set(j["people"])
+        if age >= C.BG_RETRY_MIN:
+            continue
+        # NOT ON CHARTER YET IS NOT A 3-HOUR WAIT (Megan 2026-12-14). Abigail
+        # Whirley, Claudia Appel and Isabel Medina were all handed over before
+        # they were on Charter (added, created and reinstated during the day),
+        # came back "not_found", and then sat out BG_RETRY_MIN with a passed
+        # report and nothing uploaded. That answer goes stale the moment
+        # somebody adds them, so it holds them back only BG_NOT_FOUND_RETRY_MIN.
+        answers = (j.get("answer") or {}).get("people") or {}
+        for n in j["people"]:
+            if ((answers.get(n) or {}).get("status") == "not_found"
+                    and age >= C.BG_NOT_FOUND_RETRY_MIN):
+                continue
+            recent.add(n)
     todo = [p for p in owed if p.name not in recent]
     log(f"BG report owed: {len(owed)} · handed over in the last "
         f"{C.BG_RETRY_MIN} min: {len(owed) - len(todo)} · to hand over: "

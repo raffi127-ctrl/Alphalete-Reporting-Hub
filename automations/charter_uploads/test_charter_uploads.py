@@ -322,3 +322,48 @@ class RefusedCropIsLookedAtAgain(unittest.TestCase):
                 R._found_for_mail(mail, owed, dt.date(2026, 12, 14),
                                   log=lambda *a: None)
         self.assertEqual(looked, [["Katy Gossett"]] * (C.ID_LOOKS - 1))
+
+
+class NotOnCharterIsRetriedSoon(unittest.TestCase):
+    """12/14: three people answered "not on Charter" before they were added,
+    then waited 3 hours. A not_found answer holds them back 30 min only."""
+
+    def _queue(self, jobs, mins_ago):
+        from automations.charter_uploads import config as C
+        from automations.charter_uploads import run as R
+        now = dt.datetime(2026, 12, 14, 15, 0)
+        for j in jobs:
+            j["queued"] = (now - dt.timedelta(minutes=mins_ago)).isoformat()
+        state = {"bg_jobs": jobs}
+        owed = [P(name=n, first=n.split()[0], last=n.split()[1])
+                for n in ("Abigail Whirley", "Katy Gossett")]
+        logged = []
+
+        class FakeDT(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now
+        with unittest.mock.patch.object(R, "load_state", return_value=state), \
+                unittest.mock.patch.object(R, "save_state"), \
+                unittest.mock.patch.object(R, "bg_owed", return_value=owed), \
+                unittest.mock.patch("automations.charter_uploads.obcl.open_week",
+                                    return_value=(None, [])), \
+                unittest.mock.patch.object(R.dt, "datetime", FakeDT):
+            out = R.bg_queue(now.date(), live=False, log=logged.append)
+        return out.get("would", [])
+
+    def _job(self, status):
+        return [{"job_id": "j", "mode": "live",
+                 "people": ["Abigail Whirley", "Katy Gossett"],
+                 "answer": {"people": {"Abigail Whirley": {"status": status},
+                                       "Katy Gossett": {"status": "uploaded"}}}}]
+
+    def test_not_found_is_handed_over_again_after_30_min(self):
+        self.assertEqual(self._queue(self._job("not_found"), 40),
+                         ["Abigail Whirley"])
+
+    def test_not_found_waits_inside_30_min(self):
+        self.assertEqual(self._queue(self._job("not_found"), 10), [])
+
+    def test_any_other_answer_still_waits_the_full_window(self):
+        self.assertEqual(self._queue(self._job("error"), 40), [])

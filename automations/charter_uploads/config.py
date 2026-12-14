@@ -68,6 +68,9 @@ BG_OFFICE = "raf"
 # not: each hand-over is a Sterling sign-in on Raf's box (and an emailed
 # code), and a report that is not Passed yet will not be in 15 minutes either.
 BG_RETRY_MIN = 180
+# ...but an answer of "not on Charter" holds them back only this long: they
+# are usually added later that day (run.bg_queue, Megan 2026-12-14).
+BG_NOT_FOUND_RETRY_MIN = 30
 
 # Privacy Notice: the rep signs it on Charter; Lucy ticks the OBCL box once
 # its row reads "Uploaded" (Megan 12/7: "Yes, hourly"). Read only on OwnerVille.
