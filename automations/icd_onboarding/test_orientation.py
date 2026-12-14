@@ -1,4 +1,9 @@
-"""The orientation table -> Campaign / Classroom / Location."""
+"""The orientation table -> Campaign / Classroom.
+
+Location is NOT in that list: it is the city a rep works, typed by a
+person, and the table's "Where?" is the room a sitting runs in
+(Megan, 2026-12-14).
+"""
 from automations.icd_onboarding import orientation as O
 
 
@@ -121,7 +126,9 @@ def test_the_campaign_follows_the_sitting():
             {"Name": "B", "Last Name": "Two", B.START_TIME: "1:00 PM"}]
     got = O.plan_for(rows, TABLE)
     assert got[B.CAMPAIGN] == {"A One": "AT&T", "B Two": "Spectrum"}
-    assert got[B.LOCATION]["B Two"] == "Conference Room"
+    # Location is a CITY somebody types, not the room this table names
+    # (Megan, 2026-12-14), so the fill no longer writes it.
+    assert B.LOCATION not in got, got
 
 
 def test_a_cell_somebody_picked_is_never_overwritten():
@@ -146,3 +153,33 @@ def test_the_three_columns_are_the_by_hand_ones():
     rows = [{"Name": "A", "Last Name": "One", B.START_TIME: "12:30"}]
     for col in O.plan_for(rows, TABLE):
         assert col in B.BY_HAND, col
+
+
+def test_a_sitting_with_two_rooms_leaves_the_classroom_for_a_person():
+    """Raf's 12:00 is Bas in Las Vegas AND Drew in Denver, so the time cannot
+    say which room anybody is in. Dealing the sitting evenly between them put
+    all five of Bas's people under Drew and gave Bas twelve he had never met
+    (Megan, 2026-12-14). Campaign is still filled: both rooms teach the same
+    thing, so there is nothing to guess there."""
+    from automations.icd_onboarding import board as B
+    table = [{"time": "12:00", "leader": "Bas", "room": "Las Vegas",
+              "campaign": "ATT"},
+             {"time": "12:00", "leader": "Drew", "room": "Denver",
+              "campaign": "ATT"}]
+    rows = [{"Name": "Kileigh", "Last Name": "Huskey", B.START_TIME: "12:00 PM"},
+            {"Name": "Jalen", "Last Name": "Kyles", B.START_TIME: "12:00 PM"}]
+    got = O.plan_for(rows, table)
+    assert B.CLASSROOM not in got, got
+    assert B.LOCATION not in got, got
+    assert got.get(B.CAMPAIGN), got
+
+
+def test_a_sitting_with_one_room_is_still_filled():
+    """Nothing to guess, so the fill stays."""
+    from automations.icd_onboarding import board as B
+    table = [{"time": "1:00", "leader": "JD", "room": "Conference Room",
+              "campaign": "Spectrum"}]
+    rows = [{"Name": "Katy", "Last Name": "Gossett", B.START_TIME: "1:00 PM"}]
+    got = O.plan_for(rows, table)
+    assert got[B.CLASSROOM]["Katy Gossett"] == "JD", got
+    assert B.LOCATION not in got, got

@@ -211,12 +211,29 @@ def plan_for(rows, table) -> Dict[str, Dict[str, str]]:
         if t and name:
             at_time.setdefault(t, []).append(name)
 
+    # WE DO NOT DEAL PEOPLE INTO ROOMS. Every sitting on Raf's table has two
+    # leaders running it -- 12:00 is Bas in Las Vegas AND Drew in Denver --
+    # so a start time cannot say which room somebody is in. Splitting the
+    # sitting evenly between them put all five of Bas's people under Drew and
+    # gave Bas twelve he had never met (Megan, 2026-12-14: "these are his 5.
+    # why are we missing osme").
+    #
+    # Which room a person sits in is somebody's DECISION, typed into the
+    # dropdown on the board. The docstring above already says what to do
+    # when the table cannot answer -- "the alternative ... writes a
+    # confident wrong answer into the one column that decides which boxes a
+    # row has" -- and an even split is that same wrong answer wearing a
+    # tidier coat. A blank asks a person; a guess tells a leader to go and
+    # find five people who are not coming.
+    #
+    # One room at that time is still filled: there is nothing to guess.
     seats: Dict[str, Dict] = {}
     for t, names in at_time.items():
-        seats.update(split_evenly(names, seats_by_time.get(t) or []))
+        rooms = seats_by_time.get(t) or []
+        if len(rooms) == 1:
+            seats.update(split_evenly(names, rooms))
 
-    out: Dict[str, Dict[str, str]] = {B.CAMPAIGN: {}, B.CLASSROOM: {},
-                                      B.LOCATION: {}}
+    out: Dict[str, Dict[str, str]] = {B.CAMPAIGN: {}, B.CLASSROOM: {}}
     for r in rows or []:
         if str(r.get(B.TERMINATED_AT) or "").strip():
             continue
@@ -225,9 +242,19 @@ def plan_for(rows, table) -> Dict[str, Dict[str, str]]:
         if not name or not t:
             continue
         seat = seats.get(name) or {}
+        # LOCATION IS A CITY, AND A PERSON TYPES IT (Megan, 2026-12-14:
+        # "THe obcl should be city (manually set) not which room in the
+        # office"). The orientation table's "Where?" is the ROOM a sitting
+        # runs in -- Las Vegas, Denver, Conference Room -- which is a
+        # different fact under the same word, and writing it here filled the
+        # column with the wrong kind of value: rooms where Raf's own OBCL
+        # has Denton, McKinney, Aubrey, Frisco.
+        #
+        # The room is not lost: it is what CLASSROOM already carries, by its
+        # leader's name, which is how the leaders and the printed register
+        # refer to it.
         for col, val in ((B.CAMPAIGN, camp.get(t, "")),
-                         (B.CLASSROOM, seat.get("leader", "")),
-                         (B.LOCATION, seat.get("room", ""))):
+                         (B.CLASSROOM, seat.get("leader", ""))):
             if val and not str(r.get(col) or "").strip():
                 out[col][name] = val
     return {c: v for c, v in out.items() if v}
