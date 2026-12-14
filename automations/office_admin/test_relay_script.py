@@ -519,3 +519,16 @@ def test_the_pick_list_leaves_a_rule_somebody_already_set():
     assert "getDataValidation()" in body, "it overwrites an existing rule"
     assert body.index("getDataValidation()") < body.index("setDataValidation("), \
         "it writes before it checks"
+
+
+def test_the_board_can_reach_the_apex_week_call():
+    """The OBCL extension's "Add New Starts to Apex" button asks for
+    `apex_week` on whichever week its picker shows (Megan, 2026-12-14: "we
+    should be able to pick the WE on the obcl ext and add to apex that
+    group at any time"). It rides the same admin dispatch and the same
+    one-of-your-offices check as `board_week`, so there is nothing new to
+    deploy -- but a dispatch line that went missing would leave the button
+    throwing for whoever pressed it, which is what this catches."""
+    src = _source()
+    assert "what === 'apex_week'" in src, "nothing dispatches apex_week"
+    assert "function _admApexWeek(" in src, "_admApexWeek has no handler"

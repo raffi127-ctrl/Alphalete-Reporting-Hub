@@ -172,8 +172,13 @@ def preflight(today: dt.date, *, any_day: bool, skip_apex: bool = False,
 
 # -------------------------------------------------------------------- preview
 
-def gather(today: dt.date, *, tab=None, include_ona=True):
-    """(tab, to_add, skipped, {name: NewHire}) — reads only."""
+def gather(today: dt.date, *, tab=None, include_ona=True, chosen_week=False):
+    """(tab, to_add, skipped, {name: NewHire}) — reads only.
+
+    `chosen_week` says a PERSON picked this week, from the OBCL extension's
+    "Week of" list. Then it is theirs to pick and the week is not second
+    guessed; see the gate below.
+    """
     title, people = BRD.load(today, tab=tab)
     add, skipped = BRD.to_add(people, include_ona=include_ona)
     # THIS WEEK ONLY (Megan, 2026-12-12: "we should only be adding from THIS
@@ -192,7 +197,17 @@ def gather(today: dt.date, *, tab=None, include_ona=True):
     # Measured against the REAL calendar, never `today`, for the same reason
     # the alert is: a run pretending it is 9/17 would otherwise call WE 9.20
     # the current week again.
+    # BUT A WEEK A PERSON PICKED IS THEIRS TO PICK (Megan, 2026-12-14: "we
+    # should be able to pick the WE on the obcl ext and add to apex that
+    # group at any time"). The extension has had the "Week of" list since
+    # 2026-11-08; the hazard above was never a chosen week, it was an
+    # INFERRED one -- a newest-tab fallback, a pretended date, a tab named
+    # on a command line nobody was watching. A person reading the board and
+    # pressing the button has already decided, and Apex is where last week's
+    # cohort gets finished: 20 of 26 went in before the week turned over.
     _week = add[0].week_start if add and add[0].week_start else None
+    if chosen_week:
+        _week = None
     if _week and _week < _this_monday(dt.date.today()):
         skipped = list(skipped) + [
             (c, "the week of %s is over — only this week's new starts are "
@@ -318,10 +333,12 @@ def manual_items(add, hires) -> list:
     return out
 
 
-def preview(today: dt.date, *, tab=None, include_ona=True,
+def preview(today: dt.date, *, tab=None, include_ona=True, chosen_week=False,
             save: bool = True, slack: bool = False,
             post_for_real: bool = False) -> int:
-    title, add, skipped, hires = gather(today, tab=tab, include_ona=include_ona)
+    title, add, skipped, hires = gather(today, tab=tab,
+                                        include_ona=include_ona,
+                                        chosen_week=chosen_week)
     _log(f"SALES BOARD → {title}  ·  'New Starts/Raf' box")
     _log()
     _log(f"TO ADD TO APEX ({len(add)})")
@@ -453,11 +470,13 @@ def _open_add_employee(session, log) -> bool:
 
 
 def fill_people(today: dt.date, *, tab=None, include_ona=True,
-                assist: bool = False) -> int:
+                assist: bool = False, chosen_week=False) -> int:
     """--dry-run (assist=False) plans the fill; --assist types it."""
     from automations.apex_new_starts import apex as AX
 
-    title, add, _skipped, hires = gather(today, tab=tab, include_ona=include_ona)
+    title, add, _skipped, hires = gather(today, tab=tab,
+                                         include_ona=include_ona,
+                                         chosen_week=chosen_week)
     ready = [c for c in add
              if not (hires.get(c.name) or BID.NewHire(name=c.name,
                                                       missing_packet=True)).missing_packet]
@@ -572,7 +591,7 @@ def _started(c, cohort: Optional[dt.date]) -> str:
 
 
 def make_button(today: dt.date, *, tab=None, include_ona=True,
-                watch: bool = True) -> int:
+                watch: bool = True, chosen_week=False) -> int:
     """Write the 'Fill Apex' page: one button that fills the form in the
     person's own signed-in browser.
 
@@ -585,7 +604,8 @@ def make_button(today: dt.date, *, tab=None, include_ona=True,
     from automations.apex_new_starts import filler
 
     title, add, _skipped, hires = gather(today, tab=tab,
-                                         include_ona=include_ona)
+                                         include_ona=include_ona,
+                                         chosen_week=chosen_week)
     people, notes, _by_hand = [], {}, []
     # NOBODY marked CR is a fact about the tab, not about 25 separate people.
     # On WE 9.20 the whole Monday column was empty, so every single person
@@ -1047,6 +1067,13 @@ def main(argv=None) -> int:
     ap.add_argument("--skip-ona", action="store_true",
                     help="leave out anyone marked O-NA this week")
     ap.add_argument("--tab", help="a specific week tab, e.g. '9.6'")
+    ap.add_argument("--picked-week", action="store_true",
+                    help="the week came from a PERSON, off the OBCL "
+                         "extension's Week of list, so it is not second "
+                         "guessed for being over. Only the relay job the "
+                         "extension's button raises passes this \u2014 never "
+                         "a timer and never the 4am run, which is the whole "
+                         "point of it being a separate flag from --tab.")
     ap.add_argument("--no-watch", action="store_true",
                     help="build the setup but start no OBCL watcher \u2014 for "
                          "rebuilding from a terminal without leaving a process "
@@ -1085,6 +1112,7 @@ def main(argv=None) -> int:
                          watch=not args.no_watch)
     if args.button:
         return make_button(today, tab=args.tab, include_ona=include_ona,
+                           chosen_week=args.picked_week,
                            watch=not args.no_watch)
     if args.mark_obcl:
         return mark_obcl(dry_run=args.no_write, names=args.names,
@@ -1095,6 +1123,7 @@ def main(argv=None) -> int:
         return 1
     if args.preview or args.slack:
         return preview(today, tab=args.tab, include_ona=include_ona,
+                       chosen_week=args.picked_week,
                        slack=args.slack, post_for_real=args.post)
     if args.assist and not _interactive():
         _log("--assist needs a terminal: it fills one record, then waits for "
@@ -1104,6 +1133,7 @@ def main(argv=None) -> int:
         return 1
     if args.dry_run or args.assist:
         return fill_people(today, tab=args.tab, include_ona=include_ona,
+                           chosen_week=args.picked_week,
                            assist=args.assist)
     ap.print_help()
     return 0

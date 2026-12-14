@@ -58,6 +58,16 @@
   /* the board */
   .bd-top { font-size: 13px; color: #444; margin-bottom: 8px; }
   .bd-top select { width: auto; display: inline-block; padding: 3px 6px; }
+  /* The one button on this board that creates records somewhere else, so
+     it is the one button that looks like a button. Armed it goes red: the
+     second press is the one that cannot be taken back. */
+  .bd-apex { margin-left: 10px; padding: 4px 10px; font-size: 12px;
+             font-weight: 600; cursor: pointer; border-radius: 4px;
+             border: 1px solid #b8912f; background: #f6edd2; color: #5a4512; }
+  .bd-apex:hover { background: #f0e2ba; }
+  .bd-apex:disabled { opacity: .65; cursor: default; }
+  .bd-apex-armed { background: #b00; border-color: #8a0000; color: #fff; }
+  .bd-apex-armed:hover { background: #8a0000; }
   .bd-sum { margin: 4px 0; color: #0b4f4a; font-weight: 600; }
   /* The global `input {width:100%}` rule turns a checkbox into a full-width
      block on its own line, which is how this one ended up floating above its

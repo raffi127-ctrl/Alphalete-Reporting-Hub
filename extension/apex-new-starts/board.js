@@ -271,6 +271,21 @@
     return left === 0 ? 'done' : left <= 2 ? 'close' : 'behind';
   }
 
+  // The picker's labels are MM/DD/YYYY of the SUNDAY that ends the week
+  // (_boardWeekLabels in the relay builds them that way, from a tab named
+  // for the Monday). The Apex job is keyed on the MONDAY, so this is the
+  // one place that conversion lives.
+  function mondayOf(label) {
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(label || '').trim());
+    if (!m) return '';
+    const d = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
+    if (isNaN(d.getTime())) return '';
+    d.setDate(d.getDate() + 1);
+    return d.getFullYear() + '-' +
+           ('0' + (d.getMonth() + 1)).slice(-2) + '-' +
+           ('0' + d.getDate()).slice(-2);
+  }
+
   const state = {office: '', week: '', weeks: [], people: [], showOff: false,
                  printRoom: '', sort: null};
 
@@ -443,6 +458,15 @@
 
     let html = '<div class="bd-top">' +
       '<label class="bd-wk">Week of ' + weekPicker + '</label>' +
+      // ADD THIS WEEK'S GROUP TO APEX, WHICHEVER WEEK IS PICKED (Megan,
+      // 2026-12-14: "we should be able to pick the WE on the obcl ext and
+      // add to apex that group at any time"). The week picker has been
+      // here since 2026-11-08 and the relay has always taken any week --
+      // there was simply no button, so the only way in was a command line.
+      // It is the picked week that goes, never "today": that is the whole
+      // point, and it is how last week's group gets finished on a Monday.
+      '<button id="bd-apex" class="bd-apex" type="button">' +
+      'Add New Starts to Apex</button>' +
       // STEPS, and it has to say so. Beside "64 on the board" a bare "348
       // still to do" reads as people, and 348 people on a 64-person week is
       // alarming nonsense (Megan 2026-11-21: "where is this 348 coming
@@ -887,6 +911,50 @@
     if (el('bd-week')) el('bd-week').onchange = async e => {
       await load(state.office, e.target.value);
       render(root);
+    };
+    // TWO PRESSES, because this CREATES PAYROLL RECORDS. The first press
+    // says which week and how many people; the second sends it. Same
+    // reasoning as Remove below -- one small button in a row of them, and
+    // this one cannot be undone from here.
+    if (el('bd-apex')) el('bd-apex').onclick = async () => {
+      const b = el('bd-apex');
+      const start = mondayOf(state.week);
+      if (!start) {
+        b.textContent = "Can't read that week";
+        return;
+      }
+      const live = state.people.filter(p => !isOff(p)).length;
+      if (b.dataset.armed !== '1') {
+        b.dataset.armed = '1';
+        b.classList.add('bd-apex-armed');
+        b.textContent = 'Send ' + live + ' to Apex for ' + state.week + '?';
+        // One press only: wandering off must not leave it armed.
+        setTimeout(() => {
+          if (b.dataset.armed === '1') {
+            b.dataset.armed = '';
+            b.classList.remove('bd-apex-armed');
+            b.textContent = 'Add New Starts to Apex';
+          }
+        }, 12000);
+        return;
+      }
+      b.dataset.armed = '';
+      b.classList.remove('bd-apex-armed');
+      b.disabled = true;
+      b.textContent = 'Sending…';
+      // GENDER IS NOT ASKED FOR HERE. Lucy guesses it from the first name
+      // on the office's own machine (Megan, 2026-11-24), so nothing about
+      // who is in the week travels in -- the office computer reads that
+      // off its own board when the job runs.
+      const got = await ask('apex_week', {office: state.office,
+                                          week_start: start});
+      if (got && got.ok) {
+        b.textContent = got.already_running
+          ? 'Already running for that week'
+          : 'Sent — Added to Apex fills in as it goes';
+      } else {
+        b.textContent = (got && got.error) || 'No answer from Lucy';
+      }
     };
     if (el('bd-off')) el('bd-off').onchange = e => {
       state.showOff = e.target.checked;

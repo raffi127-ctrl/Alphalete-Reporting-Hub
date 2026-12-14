@@ -257,3 +257,34 @@ def test_a_week_that_is_over_adds_nobody():
     assert add == [], add
     assert any(c.name == "Ada Fournier" and "week of" in why
                for c, why in skipped), skipped
+
+
+def test_a_week_the_admin_picked_is_added_even_though_it_is_over(monkeypatch):
+    """Megan, 2026-12-14: "we should be able to pick the WE on the obcl ext
+    and add to apex that group at any time". The hazard the week gate was
+    built for is an INFERRED week -- a newest-tab fallback, a pretended
+    date, a tab named on a command line nobody is watching. A week a person
+    picked off the extension's own list is none of those, and Apex is where
+    a cohort that started before the week turned over gets finished.
+    """
+    import datetime as dt
+    from automations.apex_new_starts import board as BRD
+    from automations.apex_new_starts import run as RUN
+
+    over = dt.date.today() - dt.timedelta(days=90)
+    over -= dt.timedelta(days=over.weekday())
+    who = BRD.Candidate(name="Picked Week", trainer="", email="",
+                        location="", team="", reason_lost="",
+                        roll={0: "CR"}, tab="t", row=1,
+                        week_start=over)
+
+    monkeypatch.setattr(BRD, "load", lambda *a, **k: ("WE old", [who]))
+    monkeypatch.setattr(BRD, "to_add", lambda *a, **k: ([who], []))
+    monkeypatch.setattr(RUN.BID, "for_people", lambda *a, **k: {})
+
+    _t, add, skipped, _h = RUN.gather(dt.date.today(), chosen_week=True)
+    assert [c.name for c in add] == ["Picked Week"], (add, skipped)
+
+    _t, add2, skipped2, _h = RUN.gather(dt.date.today())
+    assert add2 == [], add2
+    assert any("week of" in str(r) for _c, r in skipped2), skipped2
