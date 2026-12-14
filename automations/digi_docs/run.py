@@ -330,6 +330,77 @@ def _record_sent(name: str) -> None:
         pass   # worst case the next tick reads PENDING in OwnerVille instead
 
 
+# A RETIRED PERSON MUST NOT HOLD UP EVERYONE ELSE (2026-12-14). Six people on
+# D2D OBCL 12.14 were RETIRED in OwnerVille. Every send tick re-tried them --
+# search, Add Sales Rep, create, "Email address already exists", look them up
+# on the Retired list -- about three minutes each, and a tick that is still
+# running makes the next ones skip. So the 12:30 group, due 11:45, sat unsent
+# behind three 12:00 people who could never be sent. Nothing may stop a Digi
+# Docs send (Megan 2026-12-07); somebody nobody has reactivated is not a send.
+#
+# So: once a person is refused as RETIRED, the next ticks leave them alone for
+# RETIRED_RECHECK_MIN, and when they ARE looked at again it is after everyone
+# else. The alert's promise still holds -- reactivate them in OwnerVille and a
+# later tick adds and sends them -- it just cannot cost anybody else their slot.
+RETIRED_RECHECK_MIN = 30
+_RETIRED_MARK = "is RETIRED in OwnerVille"
+
+
+def retired_ledger_path() -> str:
+    import datetime as _dt
+    return f"output/logs/.digi-docs-retired-{_dt.date.today().isoformat()}"
+
+
+def _retired_seen() -> dict:
+    """{ledger key: epoch seconds of the LAST retired refusal} for today."""
+    seen = {}
+    try:
+        with open(retired_ledger_path()) as fh:
+            for line in fh:
+                key, _, at = line.rstrip("\n").rpartition("\t")
+                try:
+                    seen[key] = float(at)
+                except ValueError:
+                    continue
+    except Exception:                                       # noqa: BLE001
+        pass   # no ledger = look at everyone, as before
+    return seen
+
+
+def _record_retired(name: str, err) -> None:
+    """Note a RETIRED refusal. Anything else is not ours to hold back."""
+    if _RETIRED_MARK not in str(err):
+        return
+    import os
+    import time
+    path = retired_ledger_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as fh:
+            fh.write(f"{_ledger_key(name)}\t{time.time():.0f}\n")
+    except Exception:                                       # noqa: BLE001
+        pass   # worst case they are looked at again next tick, as before
+
+
+def _hold_back_retired(send, now=None):
+    """(to_work, held). Retired people refused in the last RETIRED_RECHECK_MIN
+    are held; older ones are kept but moved to the END, after everyone who can
+    actually be sent."""
+    import time
+    now = time.time() if now is None else now
+    seen = _retired_seen()
+    first, last, held = [], [], []
+    for c in send:
+        at = seen.get(_ledger_key(c.name))
+        if at is None:
+            first.append(c)
+        elif now - at < RETIRED_RECHECK_MIN * 60:
+            held.append(c)
+        else:
+            last.append(c)
+    return first + last, held
+
+
 # A SHEET THAT IS BUSY IS NOT A RUN THAT DIED (2026-09-18). The 06:01 tick hit
 # Google's per-minute read quota (429) on the roster read — the 6am batch shares
 # that quota — and fill's retry spent ~3 minutes on it before giving up. The
@@ -814,6 +885,12 @@ def _phases(args) -> int:
                 send = [c for c in send if _ledger_key(c.name) not in ledger]
                 print(f"already sent today by an earlier tick: "
                       f"{len(already)} — not reopening them")
+            # See RETIRED_RECHECK_MIN. Already alerted on, so held quietly.
+            send, held = _hold_back_retired(send)
+            if held:
+                print(f"RETIRED in OwnerVille, checked under "
+                      f"{RETIRED_RECHECK_MIN} min ago — not holding up the "
+                      f"others: {', '.join(c.name for c in held)}")
         for c in not_yet:
             at = roster.send_due_at(c, args.office)
             # %-I is Mac-only; this has to run on Windows too.
@@ -1337,6 +1414,7 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                         # and could not be created -- no email on the board",
                         # which says the same thing twice and still leaves the
                         # reader to work out what to type where.
+                        _record_retired(c.name, ce)
                         _refuse(refused,
                                 f"{ce} No documents have gone out to them.",
                                 dry, alert=False)
@@ -1685,6 +1763,7 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                     if _transient(e):
                         blipped = True
                         streak_send.bad(c.name)
+                    _record_retired(c.name, e)
                     if _park_or_refuse(e, c, parked_send, retried_send,
                                        refused, dry, what="send"):
                         continue
