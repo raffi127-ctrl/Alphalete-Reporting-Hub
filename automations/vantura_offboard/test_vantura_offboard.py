@@ -327,6 +327,19 @@ class KeepAndAtef(unittest.TestCase):
         self.assertEqual(RN.read_keep(GC()), {"Lena Quiroz": (False, True), "Omar Vale": (True, True)})
 
 
+class OfficeCheck(unittest.TestCase):
+    def test_carlos_office_passes_raf_office_fails(self):
+        board = ["Nia Bello", "Omar Vale", "Lena Quiroz", "Cy Dorn", "Eve Fox"]
+        carlos = [rep(n) for n in board[:4]] + [rep("Someone Else")]
+        raf = [rep("Raf Rep One"), rep("Raf Rep Two"), rep("Omar Vale")]
+        self.assertTrue(RN.office_check(carlos, board)[0])
+        self.assertFalse(RN.office_check(raf, board)[0])
+
+    def test_retired_records_dont_count(self):
+        board = ["Nia Bello", "Omar Vale", "Lena Quiroz"]
+        self.assertFalse(RN.office_check([rep(n, roster="inactive") for n in board], board)[0])
+
+
 class Report(unittest.TestCase):
     def test_done_flags_and_unfound(self):
         done = [RN.Outcome("Lena Quiroz", "NDS", "2026-12-03", ov="done", slack="done")]

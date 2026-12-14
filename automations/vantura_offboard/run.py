@@ -422,6 +422,85 @@ def shared_dedupe(decided: list) -> None:
         decided[i] = (g, o, rec, acct)
 
 
+def _confirm_impersonate(page, office: str) -> Optional[str]:
+    """On Office Access (p=901): find the office's row by account number and
+    switch into it. Returns the pre-switch rqst, or None when the row or the
+    switch isn't there. Same calls as owner_rep_audit.roster._impersonate."""
+    from automations.focus_office_att import run_all_owners as R
+    R._wait_office_table_loaded(page)
+    page.locator("#promotingOffices_filter input").first.fill(office)
+    page.wait_for_timeout(900)
+    row = None
+    for tr in page.locator("table#promotingOffices tbody tr").all():
+        cells = tr.locator("td").all()
+        if cells and cells[0].inner_text().strip() == office:
+            row = tr
+            break
+    if row is None:
+        return None
+    office_id = row.locator("td").last.locator("button, a").first.get_attribute(
+        "data-officeid", timeout=4000) or ""
+    rqst = R.page_rqst(page)
+    if not (office_id and rqst):
+        return None
+    ok = page.evaluate(
+        """({officeId, rqst}) => (async () => {
+            const r = await fetch("components/promotions/promotions.cfc", {
+              method: "POST", credentials: "same-origin",
+              headers: {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                        "X-Requested-With": "XMLHttpRequest"},
+              body: new URLSearchParams({rqst, officeid: officeId,
+                                         method: "confirmImpersonate"}).toString()});
+            try { const j = JSON.parse(await r.text());
+                  return !!(j && j.data && j.data.success); } catch (e) { return false; }
+        })()""", {"officeId": office_id, "rqst": rqst})
+    return rqst if ok else None
+
+
+def open_office(page, logfn=print, tries: int = 3) -> str:
+    """Into office 11580's p=20 roster through Office Access; returns the
+    impersonated rqst. OwnerVille stalls some evenings (12/13: the Office
+    Access table once, the impersonated Welcome page once), so every load gets
+    45-90s and the whole switch is retried, stepping back out in between."""
+    from automations.focus_office_att import run_all_owners as R
+    from automations.terminated_reps import ov_retire
+    last = None
+    for attempt in range(1, tries + 1):
+        try:
+            if not R._navigate_to_office_access(page):
+                raise RuntimeError("couldn't reach OwnerVille's Office Access page")
+            rqst = _confirm_impersonate(page, OFFICE)
+            if not rqst:
+                raise RuntimeError(f"office {OFFICE} not on Office Access, or the switch was refused")
+            page.goto(f"{ov_retire.V2}?p=2&rqst={rqst}", wait_until="domcontentloaded", timeout=45000)
+            rqst = R.page_rqst(page) or rqst
+            page.goto(f"{ov_retire.V2}?p=20&rqst={rqst}", wait_until="domcontentloaded", timeout=90000)
+            page.wait_for_selector("#table-rep-user-list", timeout=90000)
+            return rqst
+        except Exception as e:                                  # noqa: BLE001
+            last = e
+            logfn(f"  OwnerVille didn't open office {OFFICE} (try {attempt}/{tries}): "
+                  f"{type(e).__name__}: {str(e)[:140]}")
+            try:
+                R._exit_impersonation(page)
+            except Exception:                                   # noqa: BLE001
+                pass
+            page.wait_for_timeout(5000)
+    raise RuntimeError(f"couldn't open office {OFFICE} after {tries} tries ({type(last).__name__})")
+
+
+def office_check(reps: List[dict], board_names: List[str]) -> Tuple[bool, str]:
+    """Is the roster we're looking at really Carlos's office? Most of the reps
+    on his boards this week must be live in it -- Raf's own office (the login's
+    home) would show almost none of them. Retiring by name in the wrong office
+    is the one mistake this job can't take back."""
+    live = [r["name"] for r in reps if r.get("roster") in LIVE_ROSTERS]
+    names = [n for n in board_names if len(RL.toks(n)) >= 2]
+    found = sum(1 for n in names if any(RL.same_person(n, x) for x in live))
+    need = max(3, int(0.4 * len(names) + 0.999))
+    return found >= need, f"{found} of {len(names)} board reps live here (need {need})"
+
+
 def load_state() -> Dict[str, dict]:
     try:
         return json.loads(STATE_PATH.read_text(encoding="utf-8"))
@@ -614,27 +693,25 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
         cli, users = None, None
 
     from automations.focus_office_att import run_all_owners as R
-    from automations.owner_rep_audit.roster import _impersonate
     from automations.shared.tableau_patchright import ownerville_session
 
     outs: List[Outcome] = []
     acted = 0
     with ownerville_session(verbose=True, profile_dir=PROFILE_DIR) as page:
-        if not R._navigate_to_office_access(page):
-            raise RuntimeError("couldn't reach OwnerVille's Office Access page")
         try:
-            rqst = _impersonate(page, OFFICE)
-            if not rqst:
-                raise RuntimeError(f"couldn't open office {OFFICE} through Office Access")
-            page.goto(f"{ov_retire.V2}?p=20&rqst={rqst}", wait_until="domcontentloaded")
-            page.wait_for_selector("#table-rep-user-list", timeout=60000)
+            rqst = open_office(page, logfn)
             reps = ov_retire.roster(page, rqst)
             n_live = sum(1 for r in reps if r["roster"] in LIVE_ROSTERS)
             sample = next((r["start"] for r in reps if r["roster"] in LIVE_ROSTERS and r.get("start")), "")
             logfn(f"  OwnerVille {OFFICE}: {len(reps)} records, {n_live} live "
                   f"(start date sample {sample!r} -> {_start_date({'start': sample})})")
-            if n_live == 0:
-                raise RuntimeError(f"office {OFFICE} shows no live reps -- wrong office?")
+            board = [n for rows in sheet["boards"].values()
+                     for n, has_t in RL.board_people(rows) if not has_t]
+            ok, why = office_check(reps, board)
+            logfn(f"  office check: {why}")
+            if not ok:
+                raise RuntimeError(f"this doesn't look like office {OFFICE} ({why}) -- "
+                                   "nothing touched")
             decided = [(g, *decide(g, reps, here, cli, users, sheet["login_owners"],
                                    keep=keep, atef=atef))
                        for g in todo]
