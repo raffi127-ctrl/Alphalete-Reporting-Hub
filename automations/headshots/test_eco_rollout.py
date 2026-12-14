@@ -184,6 +184,48 @@ class TheOfficeComputer(unittest.TestCase):
             self.assertEqual(HJ.fetch_jobs({"office_key": "k"}), [])
 
 
+class BusyRelayIsTriedAgain(unittest.TestCase):
+    """12/14: four photos went to "upload by hand" because ONE hand-over call
+    met a busy relay; none of them ever reached Raf's computer."""
+
+    def setUp(self):
+        R._RELAY_DOWN_THIS_RUN["down"] = False
+
+    def _go(self, side_effect):
+        from automations.headshots import eco
+        waits = []
+        with mock.patch.object(eco, "enqueue", side_effect=side_effect) as enq:
+            try:
+                got = R._enqueue_with_retries(
+                    ECO, "Ana Diaz", "/x.png", thread_ts="1.0", replace=False,
+                    campaign="", sleep=waits.append)
+            except Exception as e:  # noqa: BLE001
+                got = e
+        return got, enq.call_count, waits
+
+    def test_a_busy_relay_is_asked_again(self):
+        from automations.headshots import eco
+        busy = eco.EcoError("relay refused: Lock timeout: another process")
+        got, calls, waits = self._go([busy, "job-1"])
+        self.assertEqual(got, "job-1")
+        self.assertEqual(calls, 2)
+        self.assertEqual(waits, [15])
+
+    def test_gives_up_after_the_last_try_and_skips_waits_after(self):
+        from automations.headshots import eco
+        busy = eco.EcoError("relay didn't answer in 90s -- trying again")
+        got, calls, _ = self._go([busy, busy, busy])
+        self.assertIsInstance(got, eco.EcoError)
+        self.assertEqual(calls, 3)
+        got, calls, waits = self._go([busy])
+        self.assertEqual((calls, waits), (1, []))
+
+    def test_a_real_refusal_is_not_retried(self):
+        from automations.headshots import eco
+        got, calls, waits = self._go([eco.EcoError("relay refused: bad office")])
+        self.assertEqual((calls, waits), (1, []))
+
+
 if __name__ == "__main__":
     unittest.main()
 

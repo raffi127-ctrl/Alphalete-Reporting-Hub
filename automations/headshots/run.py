@@ -918,6 +918,45 @@ def _eco_campaign(off, name: str) -> str:
     return got[0] if got else ""
 
 
+# A BUSY RELAY IS NOT "UPLOAD BY HAND" (Megan 2026-12-14). Anthony Bruce,
+# Creigton Johnson, Jonathan Campos and Tynovia Mickles were never handed to
+# Raf's computer at all -- no job for any of them on the relay -- because the
+# one hand-over call failed while the shared relay was busy, and the post
+# went straight to "please upload by hand". The relay's lock frees up in
+# seconds, so the hand-over is tried again here before anyone is tagged.
+# Once a photo has used every try, the rest of this tick skips the waits
+# (the relay is down, not busy) and the next tick starts fresh.
+HANDOFF_WAITS = (15, 30)
+_RELAY_DOWN_THIS_RUN = {"down": False}
+
+
+def _retryable(e: BaseException) -> bool:
+    from automations.headshots import eco
+    return eco.is_busy(e) or "relay call failed" in str(e).lower()
+
+
+def _enqueue_with_retries(off, name: str, photo, *, thread_ts: str,
+                          replace: bool, campaign: str, sleep=None) -> str:
+    import time
+    from automations.headshots import eco
+    sleep = sleep or time.sleep
+    waits = () if _RELAY_DOWN_THIS_RUN["down"] else HANDOFF_WAITS
+    for attempt in range(len(waits) + 1):
+        try:
+            return eco.enqueue(off.eco_key, name, photo, mode=off.mode,
+                               channel=off.channel, thread_ts=thread_ts,
+                               replace=replace, campaign=campaign)
+        except Exception as e:  # noqa: BLE001
+            if attempt >= len(waits) or not _retryable(e):
+                if _retryable(e):
+                    _RELAY_DOWN_THIS_RUN["down"] = True
+                raise
+            print(f"  relay busy handing over {name} ({str(e)[:80]}) -- "
+                  f"trying again in {waits[attempt]}s")
+            sleep(waits[attempt])
+    raise AssertionError("unreachable")
+
+
 def _eco_handoff_note(off, name: str, photo, thread_ts: str, state: dict,
                       sk: str, act: dict, replace: bool = False) -> str:
     """Hand the headshot to the office's own computer (LucyEco) and return the
@@ -937,10 +976,9 @@ def _eco_handoff_note(off, name: str, photo, thread_ts: str, state: dict,
     job = (state.get(sk) or {}).get("job")
     if not job:
         try:
-            job = eco.enqueue(off.eco_key, name, photo, mode=off.mode,
-                              channel=off.channel, thread_ts=thread_ts,
-                              replace=replace,
-                              campaign=_eco_campaign(off, name))
+            job = _enqueue_with_retries(
+                off, name, photo, thread_ts=thread_ts, replace=replace,
+                campaign=_eco_campaign(off, name))
         except Exception as e:  # noqa: BLE001
             act["eco"] = {"status": "error", "error": str(e)[:200]}
             print(f"  ⚠ could not queue {name} for {off.key}'s computer: {e}")
