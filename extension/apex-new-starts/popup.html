@@ -153,7 +153,7 @@
   .bd-key i.k-need { background: #FFE08A; }
   .bd-key i.k-on   { background: #F2F8F3; }
   .bd-key i.k-bad  { background: #FF1E1E; }
-  .bd-key i.k-na   { background: #E8E6E0; }
+  .bd-key i.k-na   { background: #2B2B2B; }
   /* THE WHOLE HEADING CARRIES THE CAMPAIGN'S COLOUR (Megan, 2026-12-10:
      "i want the full column headers to be colored"). It was a 4px bar on a
      pale heading. Full fill works now that the rows below are calm -- the
@@ -274,10 +274,17 @@
      read as an empty box somebody still had to fill) but replaced it with a
      wall of black heavier than the data. Pale works now that the headings
      above it are quiet too. */
+  /* NOT NEEDED IS BLACKED OUT (Megan, 2026-12-14: "the boxes that aren't
+     needed need to be black/darkgreyed out"). It was a pale grey a shade
+     off the done colour, so a Spectrum row's seven AT&T-only boxes read as
+     "nearly finished" at a glance instead of "does not apply here". The
+     eye should skip them entirely, which is what dark does and what no
+     light shade can. Hover and the sub/stop row shades are overridden too,
+     or a cell that does not apply lights up when the row does. */
   .bd-grid td.na,
   .bd-grid tbody tr:hover td.na,
   .bd-grid tr.b-sub td.na,
-  .bd-grid tbody tr.b-stop td.na { background: #E8E6E0; }
+  .bd-grid tbody tr.b-stop td.na { background: #2B2B2B; }
   /* STILL TO DO. The loudest ordinary cell on the board, because it is the
      only one that means somebody has to act. Done recedes, not-needed is
      flat grey, and what is left over is what you see. */
