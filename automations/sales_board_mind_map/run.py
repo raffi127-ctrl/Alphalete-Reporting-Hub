@@ -152,6 +152,14 @@ WEEK_FALLBACK = {"1st wk": "#D9D2E9", "2nd wk": "#FFE599", "3rd wk": "#CFE2F3",
 # The bucket for week ones the New Starts block has not given a trainer yet.
 # Named for what it IS, so the fix is obvious: fill in the Trainers column.
 NO_TRAINER = "New starts · no trainer yet"
+# Teams that NEVER have one main leader on the roof, however big one branch
+# grows. Megan 2026-09-20: "Alphaletes has no main leader" — the over-half
+# rule in `team_lead` reproduced that only while no branch held half the
+# team. By WE 12.13 Jay Turnage's branch did, and the roof read "Alphaletes ·
+# Jay Turnage"; Raf 2026-12-14: "Jay turnage is the leader of Amarea, Khalil,
+# Nick Kaniyah etc, but it shows that Alphaletes is jay turnage, which isn't
+# the case". Jay stays the head of his own branch.
+NO_MAIN_LEADER = {"alphaletes"}
 NEW_START_BG = "#F9BCD2"                  # onboarding, not on the board yet
 UPLINE_BG = "#DCD8CE"                     # a team head with no row on the board
 
@@ -880,8 +888,11 @@ def plan_teams(roots: List[Rep], reps: List[Rep]):
     for team, branches in group_by_team(roots):
         members = [r for b in branches for r in b.subtree() if not r.offboard]
         live = [r for r in members if not r.terminated]
-        head = (next((b for b in branches if b.offboard), None)
-                or (None if team == NO_TRAINER else team_lead(branches)))
+        if team == NO_TRAINER or _norm(team) in NO_MAIN_LEADER:
+            head = None
+        else:
+            head = (next((b for b in branches if b.offboard), None)
+                    or team_lead(branches))
         if head is not None:
             first_gens = list(head.children)      # the count on the roof
             branches = ([b for b in branches if b is not head] + first_gens)

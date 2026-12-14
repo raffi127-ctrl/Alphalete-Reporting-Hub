@@ -391,6 +391,19 @@ class BasTests(unittest.TestCase):
         self.assertNotEqual(getattr(other._parent, "display", ""), "Jordan Ruiz")
 
 
+    def test_alphaletes_never_gets_a_main_leader(self):
+        # WE 12.13: Jay Turnage's branch passed half the team and the roof
+        # named him (Raf 2026-12-14: "which isn't the case").
+        jay = rep("Jay Turnage", "Raf & JD", team="Alphaletes")
+        board = [jay] + [rep("Kid %d" % i, "Jay Turnage", team="Alphaletes")
+                         for i in range(5)] + [
+                 rep("Safiya Mahmoud", "Raf & JD", team="Alphaletes")]
+        roots = R.build_tree(board, logfn=quiet)
+        (team, branches, lead, name, first, *_), = R.plan_teams(roots, board)
+        self.assertEqual((team, lead, name), ("Alphaletes", None, ""))
+        self.assertIn("Jay Turnage", [b.display for b in branches])
+        self.assertEqual(first, 2)          # two lines: Jay's and Safiya's
+
     def test_the_office_box_has_no_first_gen_row(self):
         self.assertNotIn("1st gen", R._stat_dl([rep("x")]))
 
