@@ -1807,6 +1807,65 @@ def build_revenue_board(cols, crew, today, log=print) -> Path:
     return out
 
 
+def team_week(cols, crew, today, log=print):
+    """-> (monday, asof, [{rep, customers, lines, revenue}]) -- the NDS
+    Revenue Board's own week and numbers, rep by rep (the Team Leaderboard,
+    leaderboard.py): the same lines on his owner with the same sold-under
+    moves, priced line by line the same way (week total = revenue), the
+    tier orders (customers) and the apps (lines sold)."""
+    from automations.vantura_revenue_board.run import build_rows, week_of
+    from automations.nds_metrics import revenue_extras as RX
+    rates = sow_rates()
+    i_od = cols.need("order date", "sp.order date")
+    i_rep = cols.need("rep", "rep")
+    i_port = cols.find("ported from", "port")
+    i_tn = cols.find("spe.tn type", "tn type")
+    i_spm = cols.find("sp.spm number", "spm number")
+    idx = RX.column_index(cols)
+    asof = RX.board_day(today)
+    monday = week_of(asof)
+    lines = getattr(cols, "owner_lines", None) or crew
+    crew, lines, _rules = sold_under_lines(cols, crew, lines, log=log)
+    per_rep: Dict[str, dict] = {}
+    for r in lines:
+        od = _parse_date(_c(cols, r, i_od))
+        rep = _c(cols, r, i_rep)
+        if not rep or od is None or not (monday <= od <= asof):
+            continue
+        amt = RX.board_line_price(RX.line_rec(cols, r, idx), rates)
+        rec = per_rep.setdefault(rep, {"days": {}, "elig": 0, "payable": 0})
+        rec["days"][od] = rec["days"].get(od, 0.0) + amt
+    rows, _office = build_rows(per_rep, monday, asof, tiered=False)
+    _headers, _cells, counts = revenue_tier_columns(cols, lines, monday, i_od, i_rep, i_port,
+                                                    i_tn, i_spm, log=log)
+    bd = RX.apps_breakdown(cols, lines, idx, i_od, monday, asof)
+    reps = [{"rep": row["rep"], "customers": int(counts.get(row["rep"], (0, 0))[0]),
+             "lines": int((bd.get(row["rep"]) or {}).get("apps", 0)),
+             "revenue": float(row["total"])} for row in rows]
+    return monday, asof, reps
+
+
+def build_team_leaderboard(cols, crew, today, log=print) -> Path:
+    """The Team Leaderboard page of the Morning Reports PDF (Carlos
+    2026-12-14; leaderboard.py has the why). Monday's page is the week that
+    just closed, Mon-Sun ("Today's should show where everyone finished Monday
+    - Sunday"); from Tuesday the week to date. Never posted in the thread
+    (HELD_FROM_THREAD): texted into the morning file only."""
+    from automations.nds_metrics import leaderboard as LB
+    monday, asof, reps = team_week(cols, crew, today, log=log)
+    final = today.weekday() == 0
+    out = LB.render(reps, monday, LB.through_day(today, asof), final,
+                    OUT_DIR / "nds_team_leaderboard.png",
+                    thresholds=[thr for thr, _rate in tier_bands()])
+    tiers = collections.Counter(LB.tier_of(r["customers"], [thr for thr, _ in tier_bands()])
+                                for r in reps)
+    log(f"[nds] team leaderboard: week {monday:%m/%d}-{asof:%m/%d}{' (final)' if final else ''}, "
+        f"{len(reps)} rep(s), {sum(r['customers'] for r in reps)} customer(s), "
+        f"{sum(r['lines'] for r in reps)} line(s), ${sum(r['revenue'] for r in reps):,.0f}; "
+        f"by tier {dict(sorted(tiers.items(), reverse=True))}")
+    return out
+
+
 # Run-time switches (main() may set them from the command line). `tier_columns`:
 # the Revenue Board's tier-bonus potential columns (Carlos 2026-11-14, "send
 # it to me before sending it to the whole Slack" -> previewed, then "send
@@ -2191,7 +2250,9 @@ def build_customer_churn(cols, crew, today, log=print) -> Path:
 # yet") — move a sid out of here when he says go. customer_churn was held
 # here 2026-11-09 (preview DM'd) and released 2026-11-10 (Carlos: "you didnt
 # post the churn screenshot this morning") — it posts daily now.
-HELD_FROM_THREAD = {"override_board"}
+# + team_leaderboard (Carlos 2026-12-14: "include this in the morning file"):
+# built every morning, never in the thread, texted into the PDF.
+HELD_FROM_THREAD = {"override_board", "team_leaderboard"}
 POST_GAP_SECONDS = 2.5          # between thread uploads, so they land in order
 # Carlos 2026-11-11 ("I just don't like this order log in general that gets
 # sent out. Let's go ahead and just cancel it"): the crew's Order Log
@@ -2245,6 +2306,11 @@ SECTIONS = [
      build_week_board),
     ("revenue_board", "\U0001F4B0", "NDS Revenue Board",
      build_revenue_board),
+    # Carlos 2026-12-14: the Team Leaderboard (reps in tier sections,
+    # customers / lines / revenue). A page of the Morning Reports PDF only:
+    # HELD_FROM_THREAD keeps it out of the thread, TEXT_SECTIONS texts it.
+    ("team_leaderboard", "\U0001F3C6", "NDS Team Leaderboard",
+     build_team_leaderboard),
     # Carlos 2026-10-24: the Sales Board tab's "% on the Board" block, every
     # morning once the board is filled (vantura_slack_sales fills it at 5:00,
     # this thread posts 7:30). Verizon's copy rides the 5:10 sales_boards run.
@@ -2341,8 +2407,9 @@ def thread_header(today: dt.date) -> str:
 # (Carlos 2026-12-11), but not from here: text_bundles.run.board_pages picks
 # their pictures up from OUT_DIR as the PDF goes, so a re-post in the thread
 # never texts them.
+# + team_leaderboard (Carlos 2026-12-14) -- a page of the Morning Reports PDF.
 TEXT_SECTIONS = {"customer_churn", "churn_by_rep", "revenue_board",
-                 "activation_combined", "teams_board"}
+                 "activation_combined", "teams_board", "team_leaderboard"}
 # In the thread every morning, but TEXTED only on a run that names it with
 # --only (Carlos 2026-12-09 asked for the morning thread, not a daily text;
 # 11/19's "and as text message to the Aplayer and leaders chat" was the

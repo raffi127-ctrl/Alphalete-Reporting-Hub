@@ -73,6 +73,12 @@ BUNDLES = {
             ("week_board", "NDS Sales Board — Week to Date", []),
             ("pct_on_board", "NDS % On Board", []),
             ("teams_board", "NDS Teams Board", []),
+            # Carlos 2026-12-14: "Make something like this ... include this in
+            # the morning file. Today's should show where everyone finished
+            # Monday - Sunday" -- reps in tier sections with customers, lines
+            # and revenue (nds_metrics.leaderboard), dropped with the Revenue
+            # Board. Monday's page = the week that just closed.
+            ("team_leaderboard", "NDS Team Leaderboard", ALL_DAYS),
             ("customer_churn", "NDS Customer Churn", ALL_DAYS),
             # Carlos 2026-12-06 ("lets add to the morning report you send via
             # text"): the owners' Wireless Churn picture (Non-BYOD | BYOD |

@@ -333,8 +333,10 @@ class Send(_Tmp):
         bp.assert_called_once()
         drop.assert_called_once()                                             # one file, no text per board
         i = seen["p"].index("Today's 1st/2nd-round schedule")
-        self.assertEqual(seen["p"][i + 1:i + 6], ["NDS Sales Board — Yesterday", "NDS Sales Board — Week to Date",
-                                                  "NDS % On Board", "NDS Teams Board", "NDS Customer Churn"])
+        # the Team Leaderboard (Carlos 2026-12-14) closes the sales pages, before the churn
+        self.assertEqual(seen["p"][i + 1:i + 7], ["NDS Sales Board — Yesterday", "NDS Sales Board — Week to Date",
+                                                  "NDS % On Board", "NDS Teams Board", "NDS Team Leaderboard",
+                                                  "NDS Customer Churn"])
 
     def test_boards_are_not_shot_while_the_pdf_waits_and_never_sink_it(self):
         self._fill_morning(skip=self.BOARDS + ["second_rounds"])

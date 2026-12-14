@@ -210,6 +210,8 @@ TEXT_ROUTES = {
     # NDS Revenue Board with the tier-bonus columns (Carlos 2026-11-14:
     # "send this new revenue board on the text chains and slack moving forward").
     ("NDS METRICS", "nds_revenue_board"): ["BUNDLE:morning:revenue_board"],
+    # Carlos 2026-12-14: the Team Leaderboard, a page of the Morning Reports PDF.
+    ("NDS METRICS", "nds_team_leaderboard"): ["BUNDLE:morning:team_leaderboard"],
     # The thread's Activation Report + Revenue Overview: a page of the Morning
     # Reports PDF since 2026-12-11 (Carlos 12/10: "let's add that into the
     # morning thread that you sent on the A players and the B2B leaders text
