@@ -109,6 +109,31 @@ class Launch(unittest.TestCase):
         self.assertIn("z11@x.com", ck.waiting(self.ACC, dt.date(2026, 10, 29)))
         self.assertNotIn("z11@x.com", ck.waiting(self.ACC, dt.date(2026, 11, 11)))
 
+    # Oren, 12/8-12/10: his Zoom had no key yet and the same line went out as
+    # "new" three days running, before he had even started (12/15).
+    OREN = {"z15@x.com": {"zoom": "ZOOM 15", "morning": "Oren Shezab",
+                          "afternoon": "Oren Shezab", "key": ""}}
+
+    def check(self, day, open_before):
+        from unittest import mock
+        from automations.first_round_scorecards import fathom, zooms
+        with mock.patch.object(zooms, "accounts", return_value=self.OREN), \
+                mock.patch.object(fathom, "_file_keys", return_value=[]), \
+                mock.patch.object(ck, "read_fathom", return_value=(set(), set(), {})), \
+                mock.patch.object(ck, "_state", return_value={"open": open_before}):
+            return ck.check(day)[1]
+
+    def test_no_key_is_not_flagged_before_launch(self):
+        for before in ({}, {"nokey:z15@x.com": "N"}):
+            d = self.check(dt.date(2026, 12, 14), before)
+            self.assertEqual((d["new"], d["open"], d["fixed"]), ({}, {}, {}))
+
+    def test_no_key_is_new_once_from_launch_day(self):
+        d = self.check(dt.date(2026, 12, 15), {})
+        self.assertEqual(list(d["new"]), ["nokey:z15@x.com"])
+        d = self.check(dt.date(2026, 12, 16), d["new"])
+        self.assertEqual((d["new"], list(d["open"])), ({}, ["nokey:z15@x.com"]))
+
 
 class OfficeAlerts(unittest.TestCase):
     """Megan 2026-10-27: a quiet Zoom also goes to that office's recruiting channel."""

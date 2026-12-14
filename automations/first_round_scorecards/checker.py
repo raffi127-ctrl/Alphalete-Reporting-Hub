@@ -132,6 +132,9 @@ def problems(accounts: Dict[str, Dict[str, str]], seen: Set[str], rejected: Set[
                                          "on this Zoom?")
         if login in seen:
             continue
+        starts = launch(z)
+        if starts and day is not None and day < starts:
+            continue                # not interviewing yet: no key needed (Eve, 12/8)
         if not z.get("key"):
             out[f"nokey:{login}"] = (f"{_label(z)}: no Fathom API key in ZOOMS INFO, "
                                      "so its 1st rounds aren't audited.")
@@ -244,6 +247,12 @@ def waiting(acc: Dict[str, Dict[str, str]], day: dt.date) -> Set[str]:
             if (launch(z) or dt.date.min) >= day - dt.timedelta(days=SEEN_DAYS)}
 
 
+def _before_launch(acc: Dict[str, Dict[str, str]], key: str, day: dt.date) -> bool:
+    """A problem of a Zoom whose offices start after `day`: not 'fixed', just early."""
+    starts = launch(acc.get(key.split(":", 1)[-1]) or {})
+    return bool(starts and day < starts)
+
+
 def check(day: dt.date, missed: Optional[Dict[str, int]] = None):
     """(found, diff) -- reads ZOOMS INFO + Fathom, doesn't save or post."""
     from automations.first_round_scorecards import fathom, zooms
@@ -254,7 +263,8 @@ def check(day: dt.date, missed: Optional[Dict[str, int]] = None):
     st = _state()
     found = problems(acc, seen, rejected, missed or {}, st.get("owners"), last=last, day=day)
     before = {k: v for k, v in (st.get("open") or {}).items()
-              if k.split(":", 1)[-1] not in waiting(acc, day)}
+              if not (k.startswith("quiet:") and k.split(":", 1)[-1] in waiting(acc, day))
+              and not _before_launch(acc, k, day)}
     return (found, diff(found, before),
             sorted({o for z in acc.values() for o in offices(z)}), acc, last)
 
