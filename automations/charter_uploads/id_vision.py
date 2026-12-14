@@ -253,6 +253,34 @@ def check_crop(img, person, client=None) -> str:
     return ""
 
 
+# What to try when the first crop fails its second look, in order; the first
+# that passes is used. The check itself still has to pass, so a crop that got
+# too tight is refused ("cuts off part of the card"), never uploaded.
+#
+# ANOTHER DOCUMENT SHOWING (Katy Gossett 2026-12-14, license over her SS card):
+# pulling only the shared edge in (inset) was not enough -- 1.5% still showed
+# the other card, 3% cut her license off -- but the card's own box trimmed 1%
+# on EVERY side passed. Megan: "you should retry katy's automatically".
+RETRY_OTHER_DOC = ({"inset": 0.015}, {"pad": -0.01}, {"pad": -0.02})
+# Anything else (usually a box a little tight on a tilted card): wider.
+RETRY_OTHER = ({"pad": C.CROP_PAD * 2},)
+
+
+def _retry_crop(img, d: dict, others, person, why: str, *, client=None):
+    """(crop, '') from the first retry that passes, else (last crop, why).
+    A neighbour's margin rule (padded) still applies to every try."""
+    ladder = RETRY_OTHER_DOC if "another document" in why else RETRY_OTHER
+    if not others:
+        ladder = [kw for kw in ladder if "inset" not in kw]   # no edge to pull
+    c, last = None, ""
+    for kw in ladder:
+        c = crop(img, d, others, **kw)
+        last = check_crop(c, person, client=client)
+        if not last:
+            return c, ""
+    return c, (why if not last or last == why else f"{why}; retried: {last}")
+
+
 def find_ids(pages: Sequence[Path], people: Sequence, out_dir: Path, *,
              client=None, log=print, workers: int = 6) -> List[Found]:
     """Every person in `people` whose photo ID is on these pages.
@@ -302,19 +330,7 @@ def find_ids(pages: Sequence[Path], people: Sequence, out_dir: Path, *,
         c = crop(img, d, others)
         why = check_crop(c, p, client=client)
         if why:
-            # One retry. A neighbour showing -> pull the shared edge inside
-            # the card; anything else -> a wider margin (the first box is
-            # often a little tight on a tilted card), still never into a
-            # neighbour.
-            if "another document" in why and others:
-                c = crop(img, d, others, inset=0.015)
-            else:
-                c = crop(img, d, others, pad=C.CROP_PAD * 2)
-            why2 = check_crop(c, p, client=client)
-            if not why2:
-                why = ""
-            else:
-                why = why if why == why2 else f"{why}; wider: {why2}"
+            c, why = _retry_crop(img, d, others, p, why, client=client)
         if why:
             f.why = why
         else:

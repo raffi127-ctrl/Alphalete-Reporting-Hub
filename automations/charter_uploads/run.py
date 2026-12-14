@@ -60,7 +60,16 @@ def _found_for_mail(mail, owed, day: dt.date, log=print) -> Dict[str, dict]:
     memo_p = base / "found.json"
     memo = json.loads(memo_p.read_text()) if memo_p.exists() else {
         "looked_for": [], "found": {}}
-    todo = [p for p in owed if p.name not in memo["looked_for"]]
+    # A REFUSED CROP IS LOOKED AT AGAIN (Megan 2026-12-14, Katy Gossett: "you
+    # should retry katy's automatically"), up to ID_LOOKS times in all -- a
+    # fix to the crop rules, or a model that reads it better this time, gets
+    # its chance without anybody asking. Somebody simply not in the batch is
+    # not: the same pages will not grow their ID.
+    tries = memo.setdefault("tries", {})
+    todo = [p for p in owed
+            if p.name not in memo["looked_for"]
+            or (p.name in memo["found"] and not memo["found"][p.name]["ok"]
+                and tries.get(p.name, 1) < C.ID_LOOKS)]
     if todo:
         log(f"  {mail.subject}: looking for {len(todo)} people on "
             f"{len(pages)} pages")
@@ -68,7 +77,11 @@ def _found_for_mail(mail, owed, day: dt.date, log=print) -> Dict[str, dict]:
             memo["found"][f.person.name] = {
                 "ok": f.ok, "path": str(f.path) if f.path else "",
                 "why": f.why, "page": f.page}
-        memo["looked_for"] += [p.name for p in todo]
+        for p in todo:
+            if p.name in memo["looked_for"]:
+                tries[p.name] = tries.get(p.name, 1) + 1
+            else:
+                memo["looked_for"].append(p.name)
         memo_p.write_text(json.dumps(memo, indent=1))
     return {n: v for n, v in memo["found"].items()
             if n in {p.name for p in owed}}

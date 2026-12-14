@@ -76,3 +76,7 @@ PRIVACY_EVERY_MIN = 60
 
 def day_dir(day: dt.date) -> Path:
     return OUT_DIR / day.isoformat()
+
+# A person whose ID crop was REFUSED is cropped again on the next ticks, this
+# many looks in all (run._found_for_mail). Megan 2026-12-14.
+ID_LOOKS = 3

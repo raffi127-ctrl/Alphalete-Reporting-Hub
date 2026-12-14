@@ -239,3 +239,86 @@ class PrivacyRow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RetryCropLadder(unittest.TestCase):
+    """Katy Gossett 2026-12-14: the inset retry still showed her SS card; the
+    card's own box trimmed 1% on every side passed. Retry until one passes."""
+
+    def _run(self, answers, others=({"x0": 0, "y0": 600, "x1": 900,
+                                     "y1": 990},), why="another document "
+                                                      "shows in the crop"):
+        from PIL import Image
+        from automations.charter_uploads import id_vision as V
+        img = Image.new("RGB", (1000, 1000))
+        card = {"x0": 10, "y0": 10, "x1": 900, "y1": 500}
+        seen = []
+
+        def check(c, p, client=None):
+            seen.append(c.size)
+            return answers.pop(0)
+        with unittest.mock.patch.object(V, "check_crop", side_effect=check):
+            c, out = V._retry_crop(img, card, list(others),
+                                   P(), why)
+        return c, out, seen
+
+    def test_tight_crop_is_tried_after_the_inset(self):
+        c, why, seen = self._run(["another document shows in the crop", ""])
+        self.assertEqual(why, "")
+        self.assertEqual(len(seen), 2)
+        self.assertLess(seen[1][0], 900)          # trimmed inside the card
+
+    def test_all_fail_keeps_the_reason(self):
+        _c, why, seen = self._run(["another document shows in the crop",
+                                   "the crop cuts off part of the card",
+                                   "the crop cuts off part of the card"])
+        self.assertEqual(len(seen), 3)
+        self.assertIn("another document", why)
+        self.assertIn("cuts off", why)
+
+    def test_no_neighbour_skips_the_inset(self):
+        _c, why, seen = self._run(["", ], others=())
+        self.assertEqual((why, len(seen)), ("", 1))
+
+    def test_a_tight_box_still_cut_off_goes_wider(self):
+        _c, why, seen = self._run([""], why="the crop cuts off part of "
+                                            "the card")
+        self.assertEqual((why, len(seen)), ("", 1))
+        self.assertGreater(seen[0][0], 890)        # wider than the card
+
+
+class RefusedCropIsLookedAtAgain(unittest.TestCase):
+    """A refused crop gets another look on the next ticks (up to ID_LOOKS);
+    a person not in the batch, or already ok, does not."""
+
+    def test_refused_relooked_until_the_cap(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from automations.charter_uploads import config as C
+        from automations.charter_uploads import run as R
+        d = Path(tempfile.mkdtemp())
+        mail = P(key="m1", subject="IDS", link="x")
+        (d / "m1" / "pages").mkdir(parents=True)
+        (d / "m1" / "pages" / "page-01.jpg").write_bytes(b"")
+        (d / "m1" / "found.json").write_text(json.dumps({
+            "looked_for": ["Katy Gossett", "Lolitta Rudon", "Ok Person"],
+            "found": {"Katy Gossett": {"ok": False, "path": "", "page": "p",
+                                       "why": "another document shows"},
+                      "Ok Person": {"ok": True, "path": "x", "page": "p",
+                                    "why": ""}}}))
+        owed = [P(name=n) for n in ("Katy Gossett", "Lolitta Rudon",
+                                    "Ok Person")]
+        looked = []
+
+        def find_ids(pages, todo, out, log=print):
+            looked.append([p.name for p in todo])
+            return []
+        with unittest.mock.patch.object(C, "day_dir", return_value=d), \
+                unittest.mock.patch(
+                    "automations.charter_uploads.id_vision.find_ids",
+                    side_effect=find_ids):
+            for _ in range(C.ID_LOOKS + 1):
+                R._found_for_mail(mail, owed, dt.date(2026, 12, 14),
+                                  log=lambda *a: None)
+        self.assertEqual(looked, [["Katy Gossett"]] * (C.ID_LOOKS - 1))
