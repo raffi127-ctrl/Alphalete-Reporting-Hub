@@ -157,6 +157,9 @@ REMOVALS: dict = {
     # tambien. Sus otros grupos quedan: sigue siendo ICD (oficina 17274).
     "Blake's Captainship": [
         ("Alex Roberts", "robertsalexc14@gmail.com"),
+        # 2026-12-14 (Eve): pasan a "Jamis' Captainship", capitania nueva.
+        ("Jamis Garay", "jamisgaray18@gmail.com"),
+        ("Ben Krownbell", "krownbellbenjamin@gmail.com"),
     ],
     # 2026-11-25 (Jairo, por mail): "can we remove Isaac Amish". Sale de
     # config.RECIPIENTS["jairo"] tambien.

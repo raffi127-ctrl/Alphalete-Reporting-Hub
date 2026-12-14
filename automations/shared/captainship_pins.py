@@ -152,7 +152,9 @@ NOT_ON_TEAM: Dict[str, tuple] = {
     "Luis": ("Cruz Venegas",),
     # 2026-11-24 (Blake, por mail): Alex Roberts sale de su capitania. Sin el
     # pin, si Tableau lo sigue filando en "Blake's Team", el gate lo reofrece.
-    "Blake": ("Alex Roberts",),
+    # 2026-12-14 (Eve): Jamis Garay y Ben Krownbell pasan a la capitania nueva
+    # de Jamis; Tableau los sigue filando en "Blake's Team".
+    "Blake": ("Alex Roberts", "Jamis Garay", "Ben Krownbell"),
     # 2026-11-25 (Jairo, por mail): Isaac Amissah sale de su capitania.
     "Jairo": ("Isaac Amissah",),
     # 2026-12-09 (Eve): Kyle Campas cerro su oficina (23230) — sale de la

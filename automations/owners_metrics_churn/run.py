@@ -216,6 +216,11 @@ REPORTS = [
      pull.fetch_b2b_blake, fill.open_ws_b2b_blake,
      "owners_b2b_blake.csv", pull.make_b2b_board_roster_parser("Blake"),
      pull.B2B_PERIODS),
+    # Jamis Garay (2026-12-14, Eve): same recipe, his own board block.
+    ("jamis", "Jamis Garay (B2B)",
+     pull.fetch_b2b_jamis, fill.open_ws_b2b_jamis,
+     "owners_b2b_jamis.csv", pull.make_b2b_board_roster_parser("Jamis"),
+     pull.B2B_PERIODS),
     # ----- NDS (Phase 3) -----
     ("khalil", "Khalil Mansour (NDS)",
      pull.fetch_nds_khalil, fill.open_ws_nds_khalil,
@@ -540,7 +545,7 @@ def _run_fill_phase(label: str, open_ws_fn, parsed: dict, periods: tuple,
 ONLY_GROUPS = {
     "wireless": ["wayne-wl", "starr-wl", "chan-wl", "tony-wl", "sahil-wl"],
     "fiber":    ["wayne", "starr", "chan", "tony", "sahil"],
-    "b2b":      ["eveliz", "luke", "blake"],
+    "b2b":      ["eveliz", "luke", "blake", "jamis"],
     "nds":      ["khalil", "colten", "jairo", "dana"],
 }
 

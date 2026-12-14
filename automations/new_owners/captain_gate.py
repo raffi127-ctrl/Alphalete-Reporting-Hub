@@ -166,7 +166,9 @@ EXCLUDE: Dict[str, tuple] = {
     "Atef":   ("Dhey Patel", "Dhyey Patel"),             # 2026-10-20
     # 2026-11-24 (Blake, por mail): "Can Alex Roberts be removed from my
     # captainship and from these emails?" Sigue siendo ICD (oficina 17274).
-    "Blake":  ("Alex Roberts",),                         # 2026-11-24
+    # 2026-12-14 (Eve): Jamis Garay y Ben Krownbell pasan a la capitania de Jamis.
+    "Blake":  ("Alex Roberts",                           # 2026-11-24
+               "Jamis Garay", "Ben Krownbell"),          # 2026-12-14
     # 2026-11-25 (Jairo, por mail): "can we remove Isaac Amish". Oficina
     # AppStream 21190 ya en `skip` (Raf 11/23: "assume shutting down").
     "Jairo":  ("Isaac Amissah",),                        # 2026-11-25

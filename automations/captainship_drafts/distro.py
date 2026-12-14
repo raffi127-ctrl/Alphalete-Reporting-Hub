@@ -90,6 +90,7 @@ GROUPS: dict = {
     "luke":   "Luke's Captainship",
     # 2026-11-03: Blake Welle. Mientras no exista cae a config.RECIPIENTS["blake"].
     "blake":  "Blake's Captainship",
+    "jamis":  "Jamis' Captainship",      # 2026-12-14
 }
 
 GROUP_PREFIX = "Captainship - "

@@ -38,7 +38,7 @@ def render_captain(captain: Captain, today: dt.date, out_dir: Path,
     ws_cache: dict = {}
     sect_cache: dict = {}
     out: Dict[str, Path] = {}
-    fg = contrast_fg(captain.title_bg)
+    fg = captain.title_fg or contrast_fg(captain.title_bg)
 
     for src in boxes:
         try:

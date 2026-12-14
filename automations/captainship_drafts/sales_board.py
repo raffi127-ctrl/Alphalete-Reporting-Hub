@@ -78,6 +78,8 @@ CAPTAIN_TOKEN = {
     "luke": "luke",
     # 2026-11-03: Blake Welle (B2B), caja nueva en el Org Sales Board.
     "blake": "blake",
+    # 2026-12-14: Jamis Garay (B2B), caja nueva, justo debajo de la de Blake.
+    "jamis": "jamis",
 }
 
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday",

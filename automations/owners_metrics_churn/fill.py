@@ -119,6 +119,7 @@ TAB_B2B_ATEF   = "Churn - Atef Choudhury (B2B)"
 # from the board block (pull.make_b2b_board_roster_parser).
 TAB_B2B_LUKE   = "Churn - Luke Baldwin (B2B)"
 TAB_B2B_BLAKE  = "Churn - Blake Welle (B2B)"
+TAB_B2B_JAMIS  = "Churn - Jamis Garay (B2B)"
 
 
 def open_ws_b2b_carlos():
@@ -143,6 +144,10 @@ def open_ws_b2b_luke():
 
 def open_ws_b2b_blake():
     return _shared.open_by_key(SHEET_ID).worksheet(TAB_B2B_BLAKE)
+
+
+def open_ws_b2b_jamis():
+    return _shared.open_by_key(SHEET_ID).worksheet(TAB_B2B_JAMIS)
 
 
 # ----- NDS tabs (Phase 3) --------------------------------------------

@@ -522,6 +522,9 @@ class Captain:
                                # standard orange/peach. Set for a captain whose
                                # whole mail follows her Org Sales Board palette
                                # (Dana, Eve 2026-12-08).
+    title_fg: str = ""         # optional: title-bar TEXT color. Blank = black
+                               # or white, whichever reads on title_bg (Jamis'
+                               # gold letters, Eve 2026-12-14).
     to: str = ""               # FALLBACK recipient(s), comma-separated. The
                                # live list is the 'Captainship - <Name>'
                                # contact group (see .recipients() / distro.py);
@@ -1027,7 +1030,6 @@ RECIPIENTS["blake"] = [
     "pacnorthbestinc@gmail.com",        # Elijah Golston
     # OUT 2026-11-24 (Blake, por mail): Alex Roberts (robertsalexc14@) sale de
     # su capitania y de estos mails. Salio tambien del grupo vivo.
-    "jamisgaray18@gmail.com",           # Jamis Garay
     "luna.leung@gmail.com",             # Luna Leung
     "amanip.business@gmail.com",        # Amani Pittman
     "aaroncorso.mobility@gmail.com",    # Aaron Corso
@@ -1037,7 +1039,8 @@ RECIPIENTS["blake"] = [
     "nicolaslujan17@icloud.com",        # Nicolas Lujan
     "derrick.marble@marbleconsulting.co",  # Derrick Marble
     "mdiallo.mobility@gmail.com",       # Mamadou Diallo
-    "krownbellbenjamin@gmail.com",      # Ben Krownbell
+    # OUT 2026-12-14 (Eve): Jamis Garay y Ben Krownbell pasan a la capitania
+    # nueva de Jamis (RECIPIENTS["jamis"]). Salieron tambien del grupo vivo.
     "CarlosHidalgo349@gmail.com",
     "dylanjtwaddle@gmail.com",
     "maudmiller4@gmail.com",
@@ -1063,6 +1066,20 @@ RECIPIENTS["dana"] = [
     "orlando24work@gmail.com",                # Orlando Cantu
     "lewisjayden289@gmail.com",               # Jayden Lewis
     "mcelwee.steve95@gmail.com",              # Steve McElwee
+    "dylanjtwaddle@gmail.com",
+    "maudmiller4@gmail.com",
+    "eve@alphaletemarketing.com",
+    "raffi127@gmail.com",
+]
+
+# Jamis Garay, 2026-12-14 (Eve): capitan B2B nuevo, sale de la capitania de
+# Blake con Ben; Darius Sessions es nuevo. FALLBACK: el vivo es el grupo
+# "Jamis' Captainship" (distro.GROUPS). Mismos lideres que la lista de Blake.
+RECIPIENTS["jamis"] = [
+    "jamisgaray18@gmail.com",           # Jamis Garay
+    "dariussessions@gmail.com",         # Darius Sessions (oficina 22813)
+    "krownbellbenjamin@gmail.com",      # Ben Krownbell (oficina 23997)
+    "CarlosHidalgo349@gmail.com",
     "dylanjtwaddle@gmail.com",
     "maudmiller4@gmail.com",
     "eve@alphaletemarketing.com",
@@ -1240,6 +1257,14 @@ CAPTAINS: List[Captain] = [
 # Only an explicit `--only <key>` reaches them, to mail a sample. Roll out = move
 # the entry up into CAPTAINS and add the key to its line in _GROUPS.
 PREVIEW_CAPTAINS: List[Captain] = [
+    # Jamis Garay, B2B, 2026-12-14 (Eve). Same recipe as Blake/Luke. Colors =
+    # his Org Sales Board box as Eve recolored it the same day: band + gold
+    # letters, owner names, day cells. Preview until Eve's OK.
+    Captain("jamis", "Jamis", "b2b", title_bg="#2E7D32", title_fg="#F1C232",
+            date_bg="#8BC34A", avg_bg="#BADABC", to=_to("jamis"), churn=[
+        ChurnSource(_own.open_ws_b2b_jamis, _ni_render, "Wireless Churn",
+                    title_prefix="WIRELESS CHURN"),
+    ]),
 ]
 
 BY_KEY = {c.key: c for c in CAPTAINS + PREVIEW_CAPTAINS}
