@@ -220,6 +220,40 @@
     const today = new Date(); today.setHours(0, 0, 0, 0);
     return new Date(+m[3], +m[1] - 1, +m[2]) <= today;
   };
+  // NOT ON THE BOARD UNTIL THEIR OWN START DAY (Megan, 2026-12-14: "let's
+  // hide them until their actual start day of that week", after finding
+  // somebody on Monday's board whose start is the Wednesday).
+  //
+  // The ROW still has to exist from the moment AppStream schedules them:
+  // Contact Added, the background checks and Digi Docs all happen BEFORE
+  // the day they walk in -- Digi Docs 45 minutes before their start time.
+  // So this hides, and only hides, and only here. Nothing is written, and
+  // they appear on their own morning with every tick already on them.
+  //
+  // A row with no readable start date is SHOWN. A blank cell cannot prove
+  // somebody is later, and a person hidden by a missing date would be
+  // hidden every day of the week with nobody able to see why.
+  const hasStart = p => /^\d{1,2}\/\d{1,2}\/\d{4}$/
+    .test(String(p['Start'] || '').trim());
+  const startsLater = p => hasStart(p) && !dueAlready(p);
+
+  // ONLY ON THE WEEK WE ARE ACTUALLY IN. Open next week's board and every
+  // single person starts later, so this would draw an empty board and the
+  // week would read as "nobody is coming" -- the one thing a board must
+  // never say when it has rows. Past weeks are unaffected either way:
+  // everybody on them is long since due.
+  const viewingThisWeek = () => {
+    const m = String(state.week || '').trim()
+      .match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!m) return false;
+    const sun = new Date(+m[3], +m[1] - 1, +m[2]);
+    sun.setHours(0, 0, 0, 0);
+    const sat = new Date(sun); sat.setDate(sat.getDate() + 6);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    return sun <= today && today <= sat;
+  };
+  const notYet = p => viewingThisWeek() && !isOff(p) && startsLater(p);
+
   // A NO-SHOW IS NOT ON THE BOARD (Megan, 2026-12-09: "it should only show
   // those marked as yes to showed up in app stream. the no shows should be
   // collapsed in the 'show removed' section"). AppStream is what says they
@@ -293,7 +327,7 @@
   }
 
   const state = {office: '', week: '', weeks: [], people: [], showOff: false,
-                 printRoom: '', sort: null};
+                 showLater: false, printRoom: '', sort: null};
 
   async function load(office, week) {
     state.office = office;
@@ -306,10 +340,15 @@
   }
 
   function counts() {
-    const live = state.people.filter(p => !isOff(p));
+    // THE SUMMARY DESCRIBES WHAT IS DRAWN. Someone who has not started yet
+    // is not on the board, so their steps are not "still to do" today --
+    // counting them would put a number in the header that no visible row
+    // adds up to, which is the same complaint as the 348 below.
+    const live = state.people.filter(p => !isOff(p) && !notYet(p));
     return {
       live: live.length,
-      off: state.people.length - live.length,
+      off: state.people.filter(isOff).length,
+      later: state.people.filter(notYet).length,
       outstanding: live.reduce((n, p) => n + remaining(p).length, 0),
       done: live.filter(p => !actionable(p).length).length,
     };
@@ -455,9 +494,10 @@
   // block even though every name is on the one chart.
   function render(root) {
     const c = counts();
-    const live = state.people.filter(p => !isOff(p));
+    const live = state.people.filter(p => !isOff(p) && !notYet(p));
+    const later = state.showLater ? state.people.filter(notYet) : [];
     const gone = state.showOff ? state.people.filter(isOff) : [];
-    const shown = live.concat(gone);
+    const shown = live.concat(later, gone);
     const weekPicker = '<select id="bd-week">' + state.weeks.map(w =>
       '<option' + (w === state.week ? ' selected' : '') + '>' + esc(w) + '</option>'
     ).join('') + '</select>';
@@ -480,6 +520,9 @@
       // number the per-row 0/10 counters break down.
       '<div class="bd-sum">' + c.live + ' on the board · ' + c.outstanding +
       ' steps still to do · ' + c.done + ' fully done</div>' +
+      (c.later ? '<label class="bd-showoff"><input type="checkbox" ' +
+               'id="bd-later"' + (state.showLater ? ' checked' : '') +
+               '> show ' + c.later + ' starting later this week</label>' : '') +
       (c.off ? '<label class="bd-showoff"><input type="checkbox" id="bd-off"' +
                (state.showOff ? ' checked' : '') + '> show ' + c.off +
                ' removed</label>' : '') +
@@ -966,6 +1009,10 @@
       state.showOff = e.target.checked;
       render(root);
     };
+    if (el('bd-later')) el('bd-later').onchange = e => {
+      state.showLater = e.target.checked;
+      render(root);
+    };
     // Remove is TWO steps on purpose: press x, then say why. It is a small
     // button in a column of small buttons, and a mis-click would take somebody
     // off the register the classroom leader prints. The second press is both
@@ -1165,7 +1212,11 @@
   //
   // `room` prints that classroom alone; empty prints them all.
   function printSheets(room) {
-    const live = state.people.filter(p => !isOff(p));
+    // PAPER MATCHES THE SCREEN. The leader carries this sheet into the room,
+    // so somebody who starts on the Wednesday has no line on Monday's
+    // register -- printing them would hand the room a list of people who
+    // are not in it (Megan, 2026-12-14).
+    const live = state.people.filter(p => !isOff(p) && !notYet(p));
     const pages = grouped(live).filter(g => !room || g.classroom === room);
     if (!pages.length) { alert('Nothing to print for that classroom.'); return; }
     let html = '<!doctype html><meta charset="utf-8"><title>Onboarding</title>' +
