@@ -52,5 +52,44 @@ class OrderlogKinds(unittest.TestCase):
                                            dt.date(2026, 12, 12)))
 
 
+class RepGaps(unittest.TestCase):
+    def test_only_reps_whose_counts_differ_tablets_and_upgrades_left_out(self):
+        pss = {"Bo Wireless": {"total": 2}, "Ana Fiber": {"total": 1},
+               "Only Board": {"total": 1}}
+        log = {"bo wireless": [{"kind": "new phone"}, {"kind": "device"},
+                               {"kind": "upgrade"}, {"kind": "byod"}],
+               "Ana  Fiber": [{"kind": "air"}, {"kind": "new phone"}],
+               "Only Log": [{"kind": "new phone"}]}
+        self.assertEqual(M.rep_gaps(pss, log),
+                         [("Ana Fiber", 1, 2), ("Only Board", 1, 0),
+                          ("Only Log", 0, 1)])
+
+    def test_board_by_rep_and_day(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "nds.csv"
+            _write_nds(p)
+            got = M.pss_by_rep(p, "Dana Iverson", WE, {})
+        self.assertEqual(got["Bo Wireless"]["total"], 6)
+        self.assertEqual(dict(got["Bo Wireless"]["days"]),
+                         {"Monday": 5, "Saturday": 1})
+
+
+class OrderlogByRep(unittest.TestCase):
+    def test_lines_carry_their_status_and_kind(self):
+        from automations.nds_metrics.run import Cols
+        cols = Cols(["Owner & Office", "Rep", "sp.Order Date",
+                     "Product Type (Broken Out)", "spe.TN Type",
+                     "spe.Wireless Type", "dtr Status"])
+        rows = [["DANA IVERSON [x]", "Bo", "12/8/2026", "WIRELESS", "Port",
+                 "Phone", "Canceled"],
+                ["DANA IVERSON [x]", "Bo", "12/14/2026", "WIRELESS", "Port",
+                 "Phone", "Pending"]]
+        got = M.orderlog_by_rep(cols, rows, 0, "Dana Iverson",
+                                dt.date(2026, 12, 7), dt.date(2026, 12, 12))
+        self.assertEqual(len(got["Bo"]), 1)
+        self.assertEqual(got["Bo"][0]["dtr status"], "Canceled")
+        self.assertEqual(got["Bo"][0]["order date"], "2026-12-08")
+
+
 if __name__ == "__main__":
     unittest.main()
