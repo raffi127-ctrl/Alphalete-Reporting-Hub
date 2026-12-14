@@ -440,9 +440,21 @@ def _fuzzy_row(page, name: str, *, verbose: bool = True,
         if why is not None:
             why.setdefault("ambiguous", [got, scored[1][2]])
         return None, None
+    got = _bare_name(got)
     if verbose and best < 1.0:
         print(f"    fuzzy-matched {name!r} -> {got!r} ({best:.2f})")
     return page.locator("tbody tr").nth(idx), got
+
+
+def _bare_name(t: str) -> str:
+    """Just the person's name out of a table cell. RES-AT&T's name cell also
+    holds the employee id and the row's action menu -- "Creighton Johnson
+    (9615393) Edit Action Roadmap - Remove Sales Rep ..." -- and that whole
+    string, used as the name, made the Set Status check refuse his own window
+    (2026-12-14: typed "Creigton", matched by spelling, then stopped)."""
+    import re as _re
+    cut = _re.split(r"\s*\(\d+\)|\s+(?:Edit|Action)\b", t or "", maxsplit=1)[0]
+    return " ".join(cut.split()) or (t or "")
 
 
 def _sample_rows(page, limit: int = 3) -> str:
@@ -1124,6 +1136,7 @@ def upload_on_page(page, name: str, photo: Path | None, *,
 
 def _require_own_window(modal, who: str, timeout_s: float = 15) -> None:
     """Wait for the Set Status window to be titled for `who`; refuse if not."""
+    who = _bare_name(who)
     want = re.compile(r"\s+".join(map(re.escape, who.split())) + r"\s*-\s*Set Status",
                       re.I)
     end = time.time() + timeout_s
@@ -1275,8 +1288,33 @@ def main(argv=None) -> int:
     print(res)
     if args.announce or args.announce_dry:
         announce(res, dry_run=args.announce_dry)
+    if not args.dry_run:
+        _record_delivery(res, args.name)
     return 0 if res["status"] in ("uploaded", "already_uploaded",
                                   "dry_run_found") else 1
+
+
+ONE_REP_REPORT_ID = "headshots_ov_upload_one"
+DELIVERED = ("uploaded", "already_uploaded")
+
+
+def _record_delivery(res: dict, name: str) -> None:
+    """Say whether the photo is ON the profile, so the on-demand run closes
+    itself (schedule_config verify = manifest). Without it every retry ran
+    clean and still sat open in #claudecorrections-and-requests as "nothing
+    can confirm it delivered" (2026-12-14). Never breaks the run."""
+    try:
+        from automations.shared.run_manifest import write_manifest
+        st = res.get("status", "")
+        who = res.get("name") or name
+        if st in DELIVERED:
+            write_manifest(ONE_REP_REPORT_ID, ok=True, succeeded=[who],
+                           note=f"{who}: photo on the OwnerVille profile ({st})")
+        else:
+            write_manifest(ONE_REP_REPORT_ID, failed=[who],
+                           note=f"{who}: not uploaded ({st or 'no answer'})")
+    except Exception as e:                                  # noqa: BLE001
+        print(f"  (manifest not written: {type(e).__name__}: {str(e)[:100]})")
 
 
 if __name__ == "__main__":

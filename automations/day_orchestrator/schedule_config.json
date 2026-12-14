@@ -2498,7 +2498,7 @@
    "priority": "P3",
    "freshness_target": null,
    "depends_on": [],
-   "verify": null,
+   "verify": {"type": "manifest", "report_id": "headshots_ov_upload_one"},
    "timeout_minutes": 15,
    "machine": "Lucy 3"
   },

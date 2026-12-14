@@ -32,6 +32,51 @@ class OwnWindow(unittest.TestCase):
                                   "Jeny Madrid Pineda", timeout_s=0.2)
 
 
+class NameCellJunk(unittest.TestCase):
+    """12/14, Creighton Johnson: the matched name carried his id and the
+    action menu, and the window check refused his own window."""
+    CELL = ("Creighton Johnson (9615393) Edit Action Roadmap - Remove Sales "
+            "Rep Roadmap - Resend Welcome Email Ownerville Account - Retire "
+            "Sales Rep")
+
+    def test_bare_name(self):
+        self.assertEqual(U._bare_name(self.CELL), "Creighton Johnson")
+        self.assertEqual(U._bare_name("Jeny Madrid Pineda"), "Jeny Madrid Pineda")
+        self.assertEqual(U._bare_name("Ana Diaz Edit"), "Ana Diaz")
+
+    def test_window_check_accepts_his_window(self):
+        U._require_own_window(_Modal("Creighton Johnson - Set Status\n4B"),
+                              self.CELL, timeout_s=0.2)
+        with self.assertRaises(U.OVUploadError):
+            U._require_own_window(_Modal("Jonathan Gomez - Set Status"),
+                                  self.CELL, timeout_s=0.2)
+
+
+class OneRepRunSaysIfDelivered(unittest.TestCase):
+    """12/14: every on-demand retry sat open as "nothing can confirm it
+    delivered" -- it now records whether the photo is on the profile."""
+
+    def _main(self, status, *extra):
+        with mock.patch.object(U, "upload", return_value={"status": status, "name": "Ana Diaz"}), \
+                mock.patch("automations.shared.run_manifest.write_manifest") as wm:
+            rc = U.main(["--name", "Ana Diaz", "--file", "/x.png", *extra])
+        return rc, wm
+
+    def test_uploaded_is_recorded_as_delivered(self):
+        rc, wm = self._main("uploaded")
+        self.assertEqual(rc, 0)
+        self.assertTrue(wm.call_args.kwargs["ok"])
+
+    def test_a_miss_is_recorded_as_failed(self):
+        rc, wm = self._main("not_found")
+        self.assertEqual(rc, 1)
+        self.assertEqual(wm.call_args.kwargs["failed"], ["Ana Diaz"])
+
+    def test_a_dry_run_records_nothing(self):
+        _rc, wm = self._main("dry_run_found", "--dry-run")
+        wm.assert_not_called()
+
+
 class StaleRow(unittest.TestCase):
     def test_uploaded_before_sending_is_seen(self):
         row = mock.MagicMock()
