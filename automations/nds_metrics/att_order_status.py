@@ -39,10 +39,15 @@ Python 3.9-safe (Lucy runtime).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import json
+import os
 import re
+import signal
+import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
@@ -1002,6 +1007,89 @@ def needs_fedex_recheck(o: Dict[str, object]) -> bool:
                for ln in o.get("lines") or [])
 
 
+# 12/14: the run sat ~15 minutes on ONE order until the 75-minute stop killed
+# it. Page loads have time limits, but reading a page's text has none, so a
+# browser that stops answering there waits forever. Every page step now has a
+# limit: past it this run's own browsers are closed, the order is left for the
+# next run, and the pass goes on in new windows.
+LOOKUP_MAX_S = 300
+CARRIER_MAX_S = 240
+
+
+class StuckPage(RuntimeError):
+    """A page step went past its limit and its browser was closed."""
+
+
+def own_browser_pids(ps_text: str, me: int) -> List[int]:
+    """Browser processes started by process `me`, children of children too,
+    out of `ps -axo pid=,ppid=,command=`. Nobody else's browser is listed."""
+    kids: Dict[int, List[int]] = {}
+    cmd: Dict[int, str] = {}
+    for line in (ps_text or "").splitlines():
+        parts = line.split(None, 2)
+        if len(parts) < 3 or not (parts[0].isdigit() and parts[1].isdigit()):
+            continue
+        pid, ppid = int(parts[0]), int(parts[1])
+        kids.setdefault(ppid, []).append(pid)
+        cmd[pid] = parts[2]
+    out, todo, seen = [], [me], {me}
+    while todo:
+        for pid in kids.get(todo.pop(), []):
+            if pid in seen:
+                continue
+            seen.add(pid)
+            todo.append(pid)
+            if re.search(r"--(?:user-data-dir|type)=", cmd[pid]):
+                out.append(pid)
+    return out
+
+
+def _close_own_browsers() -> int:
+    """Kill this run's browsers from outside; a hung one ignores close().
+    0 on Windows (no ps), where the step just keeps waiting as before."""
+    if os.name == "nt":
+        return 0
+    ps = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL, timeout=20)
+    n = 0
+    for pid in own_browser_pids(ps.stdout.decode("utf-8", "replace"), os.getpid()):
+        try:
+            os.kill(pid, signal.SIGKILL)
+            n += 1
+        except OSError:
+            pass
+    return n
+
+
+@contextlib.contextmanager
+def page_limit(seconds: float, what: str, log=print, close=_close_own_browsers):
+    """Give one page step `seconds`; past that, close the browsers and raise
+    StuckPage once the step lets go (also when the step swallowed the error)."""
+    fired = threading.Event()
+
+    def _fire():
+        fired.set()
+        try:
+            n = close()
+            log("    (%s: no answer in %ds -- closed this run's browser, %d process(es))" % (what, seconds, n))
+        except Exception as e:  # noqa: BLE001
+            log("    (%s: no answer in %ds, and the browser could not be closed: %s)"
+                % (what, seconds, type(e).__name__))
+    t = threading.Timer(seconds, _fire)
+    t.daemon = True
+    t.start()
+    try:
+        yield
+    except Exception as e:  # noqa: BLE001
+        if fired.is_set():
+            raise StuckPage(what) from e
+        raise
+    finally:
+        t.cancel()
+    if fired.is_set():
+        raise StuckPage(what)
+
+
 def _private_fedex(p, headless: bool, log=print):
     """A PRIVATE window for FedEx -- no saved cookies or history (Carlos
     2026-12-04: "try opening up like a Chrome site in private"). The AT&T
@@ -1196,107 +1284,125 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                     fedex_blank = 0
                 log("• %s%s  %s  zip %s  %s" % ("(again) " if is_retry else "", o["customer"], o["order"],
                                                o["zip"], o["email"]))
-                s = lookup(page, o["order"], o["zip"], o["email"], log=log)
-                if s["error"]:
-                    try:
-                        from automations.rc_contact_sync.status_probe import _upload_shot
-                        _upload_shot(page.screenshot(full_page=True), SHOT_TAB, log=log)
-                    except Exception as e:  # noqa: BLE001
-                        log("    (page shot not uploaded: %s)" % type(e).__name__)
+                try:
+                    with page_limit(LOOKUP_MAX_S, "AT&T page", log):
+                        s = lookup(page, o["order"], o["zip"], o["email"], log=log)
+                    if s["error"]:
+                        try:
+                            from automations.rc_contact_sync.status_probe import _upload_shot
+                            _upload_shot(page.screenshot(full_page=True), SHOT_TAB, log=log)
+                        except Exception as e:  # noqa: BLE001
+                            log("    (page shot not uploaded: %s)" % type(e).__name__)
+                        failed += 1
+                        log("    ✗ %s" % s["error"])
+                        try:
+                            png = OUT_DIR / ("att_%s.png" % re.sub(r"\W", "", o["order"]))
+                            page.screenshot(path=str(png), full_page=True)
+                            log("    screenshot -> %s" % png.name)
+                        except Exception:  # noqa: BLE001
+                            pass
+                        continue
+                    read += 1
+                    carrier = []
+                    for n in (s.get("trackings") or [])[:3]:
+                        if n.startswith("1Z"):
+                            # 12/6: UPS is read too (it did not wall a run of
+                            # lookups the way FedEx does), in the private window
+                            if n not in ups_seen:
+                                with page_limit(CARRIER_MAX_S, "UPS page", log):
+                                    ups_seen[n] = ups_status(_fx_page(), n, log=log)
+                                log("    %s" % (ups_seen[n] or "(UPS %s: unread)" % n))
+                            if ups_seen[n]:
+                                carrier.append(ups_seen[n])
+                            continue
+                        if n not in fedex_seen:
+                            if fedex_blank >= 3 and reopened < 2:
+                                # FedEx walls the session, not the machine: single
+                                # runs read fine while a long pass went blank from
+                                # its first number (11/12) -- a fresh browser
+                                # session, twice per run at most
+                                log("    (FedEx: 3 blank pages in a row -- opening a new private window)")
+                                _fx_page(fresh=True)
+                                reopened += 1
+                                fedex_blank = 0
+                            if fedex_blank >= 6:
+                                log("    (FedEx %s: skipped -- 6 blank pages in a row, FedEx has walled this run)" % n)
+                                fedex_seen[n] = ""
+                            else:
+                                # a NEW private window per number (12/4 test: 3 of 6 read
+                                # that way, 1 of 8 when one window asked about all of them,
+                                # 0 in the morning's saved profile), and once more in
+                                # another new window when FedEx says blank / no record
+                                with page_limit(CARRIER_MAX_S, "FedEx page", log):
+                                    fpage = _fx_page(fresh=True)
+                                    fpage.wait_for_timeout(20_000)       # FedEx throttles a quick run (8s still did)
+                                    fedex_seen[n] = fedex_status(fpage, n, log=log)
+                                if not fedex_seen[n] or "no record at fedex" in fedex_seen[n].lower():
+                                    with page_limit(CARRIER_MAX_S, "FedEx page", log):
+                                        fpage = _fx_page(fresh=True)
+                                        fpage.wait_for_timeout(10_000)
+                                        again = fedex_status(fpage, n, log=log)
+                                    if again and ("no record at fedex" not in again.lower() or not fedex_seen[n]):
+                                        fedex_seen[n] = again
+                                fedex_blank = 0 if fedex_seen[n] else fedex_blank + 1
+                        if fedex_seen[n]:
+                            carrier.append(fedex_seen[n])
+                    no_record = [n for n in (s.get("trackings") or [])[:3]
+                                 if "no record at fedex" in (fedex_seen.get(n) or "").lower()]
+                    if no_record and not is_retry:
+                        o["_no_record"] = no_record
+                        queue.append((o, True))
+                    packages = package_lines(s.get("text", ""), today, carrier)
+                    body = short_text(s.get("text", ""), today, carrier) or note_text(s, today, carrier)
+                    body = keep_fedex_from(body, o["lines"][0]["notes"] if o["lines"] else "")
+                    log("    %s" % body)
+                    reqs = []
+                    for ln in o["lines"]:
+                        # the Shipping Status cell, per line; a weak word today
+                        # ("Not checked", "No record yet") never replaces a real one
+                        st = status_for_line(body, packages, ln["phone"]) or line_status(packages, ln["phone"])
+                        if st in ("Not checked", "No record yet") and ln["status"].strip() \
+                                and ln["status"].strip() not in ("Not checked", "No record yet"):
+                            st = ln["status"].strip()
+                        if st and st != ln["status"].strip():
+                            reqs.append({"updateCells": {
+                                "start": {"sheetId": ws.id, "rowIndex": ln["row"] - 1, "columnIndex": i_status},
+                                "rows": [{"values": [{"userEnteredValue": {"stringValue": st}}]}],
+                                "fields": "userEnteredValue"}})
+                        nums = numbers_for_line(s.get("text", ""), ln["phone"])
+                        if nums and i_track is not None:
+                            reqs.append({"updateCells": {
+                                "start": {"sheetId": ws.id, "rowIndex": ln["row"] - 1, "columnIndex": i_track},
+                                "rows": [{"values": [tracking_cell(nums)]}],
+                                "fields": "userEnteredValue,textFormatRuns"}})
+                        if ln["notes"].strip() == body:
+                            unchanged += 1
+                    # written as it goes: ~40 orders x (AT&T + FedEx pages) runs
+                    # long, and a run cut off by its timeout must keep what it read
+                    if live:
+                        save_notes({note_key(o["order"], ln["line"]): body for ln in o["lines"]})
+                        if reqs:
+                            try:
+                                _retry(lambda: sh.batch_update({"requests": reqs}))
+                                written += len(o["lines"])
+                            except Exception as e:  # noqa: BLE001
+                                log("    (write failed: %s)" % str(e)[:160])
+                                write_failed += 1
+                except StuckPage as e:
+                    # nothing is written for it, so it goes first next run
                     failed += 1
-                    log("    ✗ %s" % s["error"])
+                    log("    ✗ %s stopped answering -- left for the next run" % e)
                     try:
-                        png = OUT_DIR / ("att_%s.png" % re.sub(r"\W", "", o["order"]))
-                        page.screenshot(path=str(png), full_page=True)
-                        log("    screenshot -> %s" % png.name)
+                        ctx.close()
                     except Exception:  # noqa: BLE001
                         pass
-                    continue
-                read += 1
-                carrier = []
-                for n in (s.get("trackings") or [])[:3]:
-                    if n.startswith("1Z"):
-                        # 12/6: UPS is read too (it did not wall a run of
-                        # lookups the way FedEx does), in the private window
-                        if n not in ups_seen:
-                            ups_seen[n] = ups_status(_fx_page(), n, log=log)
-                            log("    %s" % (ups_seen[n] or "(UPS %s: unread)" % n))
-                        if ups_seen[n]:
-                            carrier.append(ups_seen[n])
-                        continue
-                    if n not in fedex_seen:
-                        if fedex_blank >= 3 and reopened < 2:
-                            # FedEx walls the session, not the machine: single
-                            # runs read fine while a long pass went blank from
-                            # its first number (11/12) -- a fresh browser
-                            # session, twice per run at most
-                            log("    (FedEx: 3 blank pages in a row -- opening a new private window)")
-                            _fx_page(fresh=True)
-                            reopened += 1
-                            fedex_blank = 0
-                        if fedex_blank >= 6:
-                            log("    (FedEx %s: skipped -- 6 blank pages in a row, FedEx has walled this run)" % n)
-                            fedex_seen[n] = ""
-                        else:
-                            # a NEW private window per number (12/4 test: 3 of 6 read
-                            # that way, 1 of 8 when one window asked about all of them,
-                            # 0 in the morning's saved profile), and once more in
-                            # another new window when FedEx says blank / no record
-                            fpage = _fx_page(fresh=True)
-                            fpage.wait_for_timeout(20_000)       # FedEx throttles a quick run (8s still did)
-                            fedex_seen[n] = fedex_status(fpage, n, log=log)
-                            if not fedex_seen[n] or "no record at fedex" in fedex_seen[n].lower():
-                                fpage = _fx_page(fresh=True)
-                                fpage.wait_for_timeout(10_000)
-                                again = fedex_status(fpage, n, log=log)
-                                if again and ("no record at fedex" not in again.lower() or not fedex_seen[n]):
-                                    fedex_seen[n] = again
-                            fedex_blank = 0 if fedex_seen[n] else fedex_blank + 1
-                    if fedex_seen[n]:
-                        carrier.append(fedex_seen[n])
-                no_record = [n for n in (s.get("trackings") or [])[:3]
-                             if "no record at fedex" in (fedex_seen.get(n) or "").lower()]
-                if no_record and not is_retry:
-                    o["_no_record"] = no_record
-                    queue.append((o, True))
-                packages = package_lines(s.get("text", ""), today, carrier)
-                body = short_text(s.get("text", ""), today, carrier) or note_text(s, today, carrier)
-                body = keep_fedex_from(body, o["lines"][0]["notes"] if o["lines"] else "")
-                log("    %s" % body)
-                reqs = []
-                for ln in o["lines"]:
-                    # the Shipping Status cell, per line; a weak word today
-                    # ("Not checked", "No record yet") never replaces a real one
-                    st = status_for_line(body, packages, ln["phone"]) or line_status(packages, ln["phone"])
-                    if st in ("Not checked", "No record yet") and ln["status"].strip() \
-                            and ln["status"].strip() not in ("Not checked", "No record yet"):
-                        st = ln["status"].strip()
-                    if st and st != ln["status"].strip():
-                        reqs.append({"updateCells": {
-                            "start": {"sheetId": ws.id, "rowIndex": ln["row"] - 1, "columnIndex": i_status},
-                            "rows": [{"values": [{"userEnteredValue": {"stringValue": st}}]}],
-                            "fields": "userEnteredValue"}})
-                    nums = numbers_for_line(s.get("text", ""), ln["phone"])
-                    if nums and i_track is not None:
-                        reqs.append({"updateCells": {
-                            "start": {"sheetId": ws.id, "rowIndex": ln["row"] - 1, "columnIndex": i_track},
-                            "rows": [{"values": [tracking_cell(nums)]}],
-                            "fields": "userEnteredValue,textFormatRuns"}})
-                    if ln["notes"].strip() == body:
-                        unchanged += 1
-                # written as it goes: ~40 orders x (AT&T + FedEx pages) runs
-                # long, and a run cut off by its timeout must keep what it read
-                if live:
-                    save_notes({note_key(o["order"], ln["line"]): body for ln in o["lines"]})
-                    if reqs:
-                        try:
-                            _retry(lambda: sh.batch_update({"requests": reqs}))
-                            written += len(o["lines"])
-                        except Exception as e:  # noqa: BLE001
-                            log("    (write failed: %s)" % str(e)[:160])
-                            write_failed += 1
+                    fx.clear()
+                    ctx, page = _open()
         finally:
-            ctx.close()
+            try:
+                ctx.close()
+            except Exception:  # noqa: BLE001 -- already closed by page_limit
+                pass
             if fx:
                 try:
                     fx[0].close()
@@ -1410,7 +1516,12 @@ def fill_tracking(*, live: bool = False, limit: Optional[int] = None, only: Sequ
                 if minutes and time.monotonic() - t0 > minutes * 60:
                     log("[att] %g-minute budget used -- %d order(s) left for the next run" % (minutes, len(todo) - k))
                     break
-                s = lookup(page, o["order"], o["zip"], o["email"], log=lambda *_a: None)
+                try:
+                    with page_limit(LOOKUP_MAX_S, "AT&T page", log):
+                        s = lookup(page, o["order"], o["zip"], o["email"], log=lambda *_a: None)
+                except StuckPage:
+                    log("[att] AT&T stopped answering -- %d order(s) left for the next run" % (len(todo) - k))
+                    break
                 nums = [] if s["error"] else shipment_trackings(s.get("text", ""))
                 if s["error"]:
                     done["failed"] += 1
@@ -1425,7 +1536,10 @@ def fill_tracking(*, live: bool = False, limit: Optional[int] = None, only: Sequ
                     _flush()
             _flush()
         finally:
-            ctx.close()
+            try:
+                ctx.close()
+            except Exception:  # noqa: BLE001 -- already closed by page_limit
+                pass
     log("[att] %s: %d order(s) read, %d line(s) %s, %d with no number at AT&T, %d failed"
         % (COL_TRACK, done["orders"], done["lines"], "filled" if live else "to fill (dry run)",
            done["none"], done["failed"]))
