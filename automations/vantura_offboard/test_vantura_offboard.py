@@ -65,6 +65,13 @@ class Candidates(unittest.TestCase):
                                 {"NDS Sales Board": board(("Iris Pando", ["", "T", "T", "T", "T", "T", "T"]))})
         self.assertEqual([x.name for x in g], ["Iris Pando"])
 
+    def test_t_in_the_week_counts_as_terminated(self):
+        r = roll(("12.13", "Active", "NDS", "Iris Pando", ""))
+        r[2][9] = "T"                                   # Wed column (H=Mon)
+        g, _, here = RL.candidates(r, {})
+        self.assertEqual([x.name for x in g], ["Iris Pando"])
+        self.assertNotIn("Iris Pando", here)
+
     def test_one_word_name_is_skipped(self):
         g, skipped, _ = RL.candidates(roll(("6.7", "Terminated", "Base", "Rolo", "8/23/2026")), {})
         self.assertEqual(g, [])

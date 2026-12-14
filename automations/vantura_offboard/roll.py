@@ -100,6 +100,23 @@ def _cell(row: list, j: int) -> str:
     return str(row[j]).strip() if j < len(row) else ""
 
 
+DAY_LABELS = ("mon", "tue", "wed", "thu", "fri", "sat")
+
+
+def day_cols(header: list) -> List[int]:
+    """The Roll Call's Mon..Sat attendance columns, by header label."""
+    return [j for j, h in enumerate(header) if str(h).strip().lower() in DAY_LABELS]
+
+
+def all_names(roll_vals: List[list]) -> List[str]:
+    """Every name on the Roll Call, any status, any week."""
+    try:
+        h, c = _header(roll_vals, (H_NAME,))
+    except RuntimeError:
+        return []
+    return [n for n in dict.fromkeys(_cell(r, c[H_NAME]) for r in roll_vals[h + 1:]) if n]
+
+
 def board_people(rows: List[list]) -> List[Tuple[str, bool]]:
     """(name, has a T this week) for the board's REP block only: row 5 down to
     the totals row ('AT&T NDS' / 'Verizon'), the first row with neither a
@@ -133,11 +150,17 @@ def candidates(roll_vals: List[list], boards: Dict[str, List[list]],
     here_names: everyone the sheet says is still around -- the OwnerVille and
     Slack side checks its matches against it too."""
     h, c = _header(roll_vals, (H_WEEK, H_STATUS, H_CAMP, H_NAME, H_GONE))
+    days = day_cols(roll_vals[h])
     rows = []
     for i, r in enumerate(roll_vals[h + 1:], start=h + 2):
         name = _cell(r, c[H_NAME])
         if name:
-            rows.append((i, name, _cell(r, c[H_STATUS]), _cell(r, c[H_CAMP]),
+            st = _cell(r, c[H_STATUS])
+            # Carlos 12/13: "people marked T on our roll call". A T in the
+            # week's attendance is a termination even before Status says so.
+            if any(_cell(r, j).upper() == "T" for j in days):
+                st = st if st.lower().startswith("term") else "Terminated (T)"
+            rows.append((i, name, st, _cell(r, c[H_CAMP]),
                          _cell(r, c[H_WEEK]), parse_date(_cell(r, c[H_GONE]))))
     here = {name for _, name, st, *_ in rows if not st.lower().startswith("term")}
     for tab_rows in boards.values():

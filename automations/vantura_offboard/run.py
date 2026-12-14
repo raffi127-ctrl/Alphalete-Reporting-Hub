@@ -501,6 +501,96 @@ def office_check(reps: List[dict], board_names: List[str]) -> Tuple[bool, str]:
     return found >= need, f"{found} of {len(names)} board reps live here (need {need})"
 
 
+GP_SALES_CHANNEL = "C07J46MQNUX"     # #alphalete-gp-sales (private, Carlos's)
+
+
+def team_ids() -> set:
+    """Every Slack id in resources/owner-slack-ids.md: owners, staff, team."""
+    import re as _re
+    path = REPO_ROOT / "resources" / "owner-slack-ids.md"
+    try:
+        return set(_re.findall(r"\bU[A-Z0-9]{8,12}\b", path.read_text(encoding="utf-8")))
+    except OSError:
+        return set()
+
+
+def report(today: dt.date, sheet: dict, reps: List[dict], here: List[str],
+           outs: List[Outcome], cli, users: Optional[dict], logfn=print,
+           gone_all: Optional[List[str]] = None) -> None:
+    """Carlos 12/13: "how many are left on our slack that aren't active? that
+    are in alphalete gp sales but not active? whos active in ownerville thats
+    not on roll call?" -- read-only, printed to the log."""
+    roll = RL.all_names(sheet["roll"])
+    board = [n for rows in sheet["boards"].values() for n, _ in RL.board_people(rows)]
+    known = roll + board + [x for pair in sheet["aliases"] for x in pair]
+
+    def on_roll(name: str) -> bool:
+        return any(RL.same_person(name, k) or similar(name, k) for k in known)
+
+    # (c) live in OwnerVille, never on the Roll Call
+    live = [r for r in reps if r.get("roster") in LIVE_ROSTERS]
+    missing = [r for r in live if not on_roll(r["name"])]
+    future = [r for r in missing if (_start_date(r) or dt.date.min) > today]
+    past = sorted((r for r in missing if r not in future),
+                  key=lambda r: _start_date(r) or dt.date.min, reverse=True)
+    logfn(f"  REPORT live in OwnerVille {OFFICE} but not on the Roll Call: {len(past)} "
+          f"(+ {len(future)} future start dates left out)")
+    for r in past:
+        sd = _start_date(r)
+        logfn(f"     OV-NOT-ON-ROLL {r['name']} | start {sd:%m/%d/%Y}" if sd else
+              f"     OV-NOT-ON-ROLL {r['name']} | start ?")
+
+    # (a) terminated on the Roll Call, Slack still on
+    kept = [o for o in outs if o.slack.startswith("kept") or "Atef" in o.slack]
+    by_id = {}
+    for lst in (users or {}).values():
+        for u in lst:
+            by_id[u["id"]] = u
+    live_names = {}
+    for u in by_id.values():
+        if u.get("deleted") or u.get("is_bot"):
+            continue
+        nm = (u.get("profile") or {}).get("real_name") or u.get("real_name") or ""
+        live_names.setdefault(" ".join(RL.toks(nm)), []).append(u)
+    unmatched = [o for o in outs if o.slack.startswith("no email") or o.ov == NOT_FOUND]
+    likely = [o for o in unmatched if len(live_names.get(" ".join(RL.toks(o.name)), [])) == 1]
+    logfn(f"  REPORT terminated but still on Slack: {len(kept)} kept on purpose, "
+          f"{len(likely)} more likely still on (same name, no OwnerVille email to confirm)")
+    for o in kept:
+        logfn(f"     STILL-ON kept {o.name} | {o.slack}")
+    for o in likely:
+        logfn(f"     STILL-ON byname {o.name}")
+
+    # (b) #alphalete-gp-sales members who aren't active
+    if cli is None:
+        return
+    try:
+        from automations.ao_cleanup.slack_read import _paged
+        members = _paged(cli.conversations_members, "members", channel=GP_SALES_CHANNEL)
+    except Exception as e:                                      # noqa: BLE001
+        logfn(f"  REPORT #alphalete-gp-sales: couldn't read its members ({type(e).__name__}: {e})")
+        return
+    team = team_ids()
+    gone_names = set(gone_all or []) | {o.name for o in outs}
+    rows = []
+    for uid in members:
+        u = by_id.get(uid) or {}
+        if u.get("deleted") or u.get("is_bot"):
+            continue
+        nm = (u.get("profile") or {}).get("real_name") or u.get("real_name") or u.get("name") or uid
+        if uid in team:
+            continue                                # owners / staff / team on file
+        if any(RL.same_person(nm, h) or similar(nm, h) for h in here + board):
+            continue                                # active on the Roll Call / boards
+        tag = ("terminated on the Roll Call" if any(similar(nm, g) or RL.same_person(nm, g) for g in gone_names)
+               else "not on your Roll Call")
+        rows.append((tag, nm))
+    logfn(f"  REPORT #alphalete-gp-sales: {len(members)} members, {len(rows)} not active "
+          f"and not on the owners/team list")
+    for tag, nm in sorted(rows):
+        logfn(f"     GP-NOT-ACTIVE {nm} | {tag}")
+
+
 def load_state() -> Dict[str, dict]:
     try:
         return json.loads(STATE_PATH.read_text(encoding="utf-8"))
@@ -641,7 +731,8 @@ def post_recruiting(day: dt.date, done: List[Outcome], flags: List[Outcome],
 
 
 def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
-        limit: int = 0, notify: bool = True, logfn=print) -> List[Outcome]:
+        limit: int = 0, notify: bool = True, do_report: bool = False,
+        logfn=print) -> List[Outcome]:
     from automations.recruiting_report import fill
     gc = fill._client()
     sheet = RL.read(gc.open_by_key(RL.SHEET_ID))
@@ -672,7 +763,7 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
           f"finished, {len(todo)} to check · {'LIVE' if live else 'look only'}")
     for name, why in skipped:
         logfn(f"     skip {name}: {why}")
-    if not todo:
+    if not todo and not do_report:
         return []
 
     from automations.ao_cleanup import slack_read
@@ -738,6 +829,12 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
         finally:
             R._exit_impersonation(page)
 
+    if do_report:
+        try:
+            report(today, sheet, reps, here, outs, cli, users, logfn,
+                   gone_all=[g.name for g in gone])
+        except Exception as e:                                  # noqa: BLE001
+            logfn(f"  ⚠ report failed: {type(e).__name__}: {e}")
     for o in outs:
         extra = []
         if o.ov_record and o.ov_record != o.name:
@@ -810,9 +907,13 @@ def main(argv=None) -> int:
                     help="with --live: act on at most this many people")
     ap.add_argument("--quiet", action="store_true",
                     help="with --live: no channel post, no DM")
+    ap.add_argument("--report", action="store_true",
+                    help="also print: live in OwnerVille but not on the Roll Call, "
+                         "terminated but still on Slack, #alphalete-gp-sales not active")
     a = ap.parse_args(argv)
     since = dt.date.fromisoformat(a.since) if a.since else None
-    outs = run(dt.date.today(), live=a.live, since=since, limit=a.limit, notify=not a.quiet)
+    outs = run(dt.date.today(), live=a.live, since=since, limit=a.limit,
+               notify=not a.quiet, do_report=a.report)
     counts: Dict[str, int] = {}
     for o in outs:
         for side, v in (("OV", o.ov), ("Slack", o.slack)):
