@@ -214,7 +214,7 @@ def build(cols, crew, today: dt.date, out: Path, *, pulled_at=None, log=print,
 # ---------------------------------------------- the week tables by team ----
 
 WEEK_TITLE = "NDS Activation Report + Revenue Overview — by Team"
-NO_TEAM_LABEL = "No team on the NDS Sales Board, in TOTAL with no row"
+NO_TEAM_LABEL = "No team on the board (in TOTAL only)"
 COUNT_SUB = ("NDS -- lines by activation week, BY TEAM, Mon-Sun like the deposit: every line it pays counts as one "
              "(Tableau's order log).\n"
              "Cancelled = canceled or disconnected that week. Still Open = not activated yet. Each rep under their "
@@ -260,6 +260,13 @@ def team_week_tables(tables: dict, teams: Dict[str, str], heads: Dict[str, int]
     return out, sorted(loose, key=str.lower)
 
 
+def short_name(name: str) -> str:
+    """'Valeria Yissel Barcenas Rodea' -> 'Valeria Rodea': the footer under the
+    narrower lines table has room for first + last names only."""
+    words = str(name or "").split()
+    return " ".join(words[:1] + words[-1:]) if len(words) > 2 else " ".join(words)
+
+
 def _draw_week(tables: dict, out: Path, *, money: bool, subtitle: str, loose: Sequence[str],
                first_col: str = "Team") -> Path:
     from automations.box_order_log import png as bpng
@@ -270,7 +277,7 @@ def _draw_week(tables: dict, out: Path, *, money: bool, subtitle: str, loose: Se
     saved = list(bpng.COLS)
     bpng.COLS[:] = cols
     try:
-        return bpng.render(dict(tables, hidden=list(loose), hidden_label=NO_TEAM_LABEL), out,
+        return bpng.render(dict(tables, hidden=[short_name(n) for n in loose], hidden_label=NO_TEAM_LABEL), out,
                            money=money, subtitle=subtitle, full_size=True)
     finally:
         bpng.COLS[:] = saved

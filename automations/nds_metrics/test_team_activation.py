@@ -217,6 +217,10 @@ class WeekTables(unittest.TestCase):
         both = Image.open(out)
         self.assertGreater(both.height, lines.height * 2 - 10)
 
+    def test_footer_names_fit(self):
+        self.assertEqual(TA.short_name("Ann Bee Cee Dee"), "Ann Dee")
+        self.assertEqual(TA.short_name("Ann Dee"), "Ann Dee")
+
     def test_renderer_keeps_its_old_footer_and_band(self):
         from automations.box_order_log import png as bpng
         self.assertEqual(bpng._band(9), bpng.BANDS[0][1])
