@@ -220,3 +220,12 @@ REMOVE_BLOCKED_READ = os.environ.get("OAT_REMOVE_BLOCKED_READ", "0") == "1"
 # than this many months ago; the walk then uses "Overwrite Old Applicants
 # (Send to AI)". Newer, or any other status, is left for a person.
 FORMER_REP_REPUSH_MONTHS = int(os.environ.get("OAT_FORMER_REP_REPUSH_MONTHS", "9"))
+
+# Carlos 2026-12-13. Off here; the office computer turns them on for his office
+# (icd_alerts/resume_push._point_walk_here).
+#   REMOVE_NO_CONTACT_CONFIRMED: remove an applicant for no contact info when the
+#     resume AND the Indeed account were both seen without a number (one a week).
+#   UNSENT_RETRY_QUEUE_MAX: a send that failed twice today is tried again on every
+#     pass once the queue is this small.
+REMOVE_NO_CONTACT_CONFIRMED = False
+UNSENT_RETRY_QUEUE_MAX = 10

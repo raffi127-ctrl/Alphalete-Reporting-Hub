@@ -200,6 +200,76 @@ def csv_path() -> Path:
     return _out_dir() / CSV_NAME
 
 
+# --- who Indeed itself shows WITHOUT a number ---------------------------------
+# Carlos 2026-12-13: "if resume or indeed account doesnt have it then yes youre
+# good to remove for no contact". The walk can only know the Indeed half if the
+# sweep writes it down: until now only FOUND numbers were kept. Only statuses
+# that mean the candidate's own page opened on a signed-in account count --
+# "not in the list" / "not in this account" can be a name spelled differently,
+# and a signed-out or walled account proves nothing.
+MISSING_NAME = "phone-lookups-missing.json"
+NO_NUMBER_STATUSES = ("popup_no_number", "no_call_button")
+MISSING_KEEP_DAYS = 7
+
+
+def missing_path(out: Optional[Path] = None) -> Path:
+    return (Path(out) if out else _out_dir()) / MISSING_NAME
+
+
+def _missing_key(name, account) -> str:
+    return "%s|%s" % (fold(name), domain(account))
+
+
+def read_missing(path: Optional[Path] = None, today: Optional[dt.date] = None) -> Dict[str, Dict]:
+    today = today or dt.date.today()
+    try:
+        raw = json.loads(Path(path or missing_path()).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 -- none yet is the normal case
+        return {}
+    out = {}
+    for k, v in (raw.items() if isinstance(raw, dict) else []):
+        try:
+            if (today - dt.date.fromisoformat(str(v.get("date")))).days < MISSING_KEEP_DAYS:
+                out[k] = v
+        except Exception:  # noqa: BLE001
+            continue
+    return out
+
+
+def save_missing(results: List[Dict], today: Optional[dt.date] = None,
+                 path: Optional[Path] = None) -> int:
+    """Fold one sweep's results in: no-number statuses are recorded, a found
+    number clears the person. Returns how many no-number rows were written."""
+    today = today or dt.date.today()
+    path = Path(path or missing_path())
+    rows = read_missing(path, today)
+    n = 0
+    for r in results or []:
+        key = _missing_key(r.get("name"), r.get("account") or r.get("domain"))
+        if key.startswith("|") or key.endswith("|"):
+            continue
+        st = str(r.get("status") or "")
+        if st in NO_NUMBER_STATUSES:
+            rows[key] = {"status": st, "date": today.isoformat(),
+                         "office_id": str(r.get("office_id") or "")}
+            n += 1
+        elif st == "found":
+            rows.pop(key, None)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(rows, indent=0, sort_keys=True), encoding="utf-8")
+    except Exception:  # noqa: BLE001 -- never costs the sweep
+        return 0
+    return n
+
+
+def says_no_number(name, account, path: Optional[Path] = None,
+                   today: Optional[dt.date] = None) -> str:
+    """The no-number status Indeed showed for this person in the last week, or ''."""
+    v = read_missing(path, today).get(_missing_key(name, account))
+    return str(v.get("status") or "") if v else ""
+
+
 # --- names and accounts -------------------------------------------------------
 def fold(name) -> str:
     """phone_lookups.fold, retyped so this file ships with no sibling import
@@ -1607,6 +1677,9 @@ def run(office_id, *, names: Optional[List[str]] = None, account: str = "",
             rows = merge_rows(read_csv(csv_path()), found_rows, today)
             write_csv(csv_path(), rows)
             summary["csv_rows"] = len(rows)
+            save_missing([{"name": n, "domain": d, "status": "found"} for n, d in summary["found"]]
+                         + [{"name": m[0], "domain": m[1], "status": m[2]} for m in summary["missing"]],
+                         today)
             log("[octo] output/%s: %d row(s) for the walk (%d new today)"
                 % (CSV_NAME, len(rows), len(found_rows)))
         summary["elapsed_min"] = round((time.time() - t0) / 60, 1)

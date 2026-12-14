@@ -257,6 +257,11 @@ SUNDAY_START_HOUR_BY_OFFICE = {"11580": 15}
 # offices still walk the queue, but SEND, REMOVE AND TEXT NOBODY -- they read
 # the numbers of applicants with none on file and save them for Sunday's push.
 PREFILL_OFFICES = {"11580"}
+# Offices whose owner asked for these (Carlos 2026-12-13, his own office only):
+# remove-for-no-contact when the resume and Indeed both have no number (one a
+# week), and Google/Indeed no-reply notices removed as Spam after each walk.
+NO_CONTACT_OFFICES = {"11580"}
+SPAM_SWEEP_OFFICES = {"11580"}
 PREFILL = False
 
 
@@ -1468,6 +1473,11 @@ def _point_walk_here(office_id: str, record: dict) -> None:
     # the next tick while 150 waited. The walk's own deadline still ends it.
     OC.MAX_PER_RUN = max(int(getattr(OC, "MAX_PER_RUN", 60) or 60), 100)
     OC.PREFILL_ONLY = bool(PREFILL)
+    # CARLOS'S OWN RULES FOR HIS OWN OFFICE (2026-12-13): no-contact removal
+    # only when the resume AND Indeed were both seen without a number, at most
+    # one a week; the 9/13 "no one removed for no contact info" stays for
+    # every other office.
+    OC.REMOVE_NO_CONTACT_CONFIRMED = str(office_id) in NO_CONTACT_OFFICES
     _wm = walk_minutes(record)
     OC.MAX_WALK_SECONDS = _wm * 60
     OC.WALK_DEADLINE_EPOCH = time.time() + _wm * 60
@@ -1643,6 +1653,11 @@ def _walk(page, live: bool, record: dict) -> dict:
         OAT.show_wall_tab()
         _log("left Indeed's 'Verify you are human' page open in Lucy's Chrome")
     walk = dict(OAT.LAST_WALK or {})
+    if live and not PREFILL and not _TEST_ONLY and str(seen) in SPAM_SWEEP_OFFICES:
+        try:
+            OAT.sweep_noreply_spam(page, live=True)
+        except Exception as e:  # noqa: BLE001 -- never costs the pass
+            _log("no-reply spam sweep skipped: %s" % type(e).__name__)
     # The day's LAST push leaves tomorrow morning's text in place, so anyone
     # texted when the AI's hours open is offered that day's slots.
     if live:

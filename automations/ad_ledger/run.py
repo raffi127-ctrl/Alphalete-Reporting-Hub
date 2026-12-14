@@ -224,6 +224,11 @@ def save_lookups(look: Dict[str, List[Dict]], today: dt.date, write: bool,
     path = (out / O.CSV_NAME) if out else O.csv_path()
     rows = O.merge_rows(O.read_csv(path), found, today)
     O.write_csv(path, rows)
+    try:
+        O.save_missing([r for recs in look.values() for r in recs], today,
+                       O.missing_path(out))
+    except Exception as e:  # noqa: BLE001 -- the numbers are what matter
+        _log("phone lookups: could not note who has no number (%s)" % type(e).__name__)
     _log("phone lookups: %s now %d row(s) for the walk (%d new this sweep)" % (
         path, len(rows), len(found)))
     return len(rows)

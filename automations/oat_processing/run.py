@@ -2336,6 +2336,16 @@ def _skip_unsent(a) -> str:
     k = f"{a.first_name} {a.last_name}".strip().lower()
     if not k or _load_unsent().get(k, 0) < _UNSENT_LIMIT:
         return ""
+    # ONCE THE QUEUE IS BASICALLY DONE, KEEP TRYING (Carlos 2026-12-13: "once
+    # basically everything is done you can keep trying to send"). The skip is
+    # there so a deep queue is not held up by the same few; with nothing else
+    # waiting, another try costs nobody anything.
+    _small = int(getattr(config, "UNSENT_RETRY_QUEUE_MAX", 10) or 0)
+    if _QUEUE_AT_START is not None and _QUEUE_AT_START <= _small:
+        _log(f"    send did not stick on {_UNSENT_LIMIT}+ passes today, but the "
+             f"queue is down to {_QUEUE_AT_START} -- trying again: "
+             f"{a.first_name} {a.last_name}")
+        return ""
     _SETTLED_SKIPS += 1
     _log(f"    send did not stick on {_UNSENT_LIMIT} passes today — left for a "
          f"person, not retried until tomorrow: {a.first_name} {a.last_name}")
@@ -2427,6 +2437,7 @@ _NOPHONE_SKIPS = 0        # count of resume re-reads SKIPPED this walk (cache hi
 # doing anything. They cost a page-turn, not a slot: run_walk excludes them from
 # the per-run cap so the walk can still reach the back of the queue.
 _SETTLED_SKIPS = 0
+_QUEUE_AT_START = None       # this walk's '<N> Emails' at the start (see _skip_unsent)
 _NOPHONE_BLOCKED = None   # lazily-loaded {key: {"n": attempts, "last": iso}} retry state
 
 # A resume read that ended BLOCKED (page never rendered) is marked with this prefix
@@ -2765,11 +2776,218 @@ def _mark_nophone_blocked(key: str, reason: str) -> int:
     rec["n"] = int(rec.get("n", 0)) + 1
     rec["last"] = dt.datetime.now().isoformat(timespec="seconds")
     rec["why"] = str(reason)[:80]
+    # The 80-character note cuts off the one fact the no-contact rule needs:
+    # the resume FILE came down and was read (text, then OCR) with no number.
+    rec["dl_empty"] = bool(rec.get("dl_empty")) or ("but no phone in it" in str(reason))
     state[key] = rec
     _save_nophone_blocked()
     if rec["n"] >= _BLOCKED_MAX_ATTEMPTS:
         _mark_nophone_checked(key)
     return rec["n"]
+
+
+# --- no contact info anywhere: remove, at most one a week ---------------------
+# Carlos 2026-12-13: "if resume or indeed account doesnt have it then yes youre
+# good to remove for no contact. these should be rare. more than one in a week
+# dont do it and let me check." Both halves must be PROVEN, never assumed:
+#   * the resume: opened and read with no number (the settled store), or the
+#     resume FILE downloaded and read -- text, then OCR -- with no number;
+#   * Indeed: the candidate's own page opened on the signed-in account and
+#     showed no number (octo_lookup.NO_NUMBER_STATUSES, written by the sweeps).
+# A second one inside seven days is left in the queue for him to look at.
+NO_CONTACT_PER_WEEK = 1
+
+
+def _nocontact_path():
+    from pathlib import Path as _P
+    root = _P(__file__).resolve().parents[2]
+    (root / "output").mkdir(parents=True, exist_ok=True)
+    return root / "output" / f"oat-nocontact-removed{config.FILE_SUFFIX}.json"
+
+
+def _nocontact_rows() -> list:
+    import json as _json
+    try:
+        rows = _json.loads(_nocontact_path().read_text())
+        return rows if isinstance(rows, list) else []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _nocontact_recent(days: int = 7) -> int:
+    cut = dt.datetime.now() - dt.timedelta(days=days)
+    n = 0
+    for r in _nocontact_rows():
+        try:
+            if dt.datetime.fromisoformat(str(r.get("at"))) > cut:
+                n += 1
+        except Exception:  # noqa: BLE001 -- an unreadable row counts, to be safe
+            n += 1
+    return n
+
+
+def _note_nocontact(a, why: str) -> None:
+    import hashlib
+    import json as _json
+    rows = _nocontact_rows()
+    rows.append({"at": dt.datetime.now().isoformat(timespec="seconds"),
+                 "who": hashlib.sha1(f"{a.first_name} {a.last_name}".strip().lower()
+                                     .encode()).hexdigest()[:12],
+                 "account": (a.account or "").split("@")[-1], "why": why})
+    try:
+        _nocontact_path().write_text(_json.dumps(rows[-200:], indent=1))
+    except Exception as e:  # noqa: BLE001
+        _log(f"[oat] WARN could not note the no-contact removal: {e}")
+
+
+def _resume_has_no_number(key: str) -> str:
+    """Why we KNOW the resume carries no number, or '' when we do not."""
+    if key and key in _load_nophone_settled():
+        return "resume read, no number"
+    rec = _load_nophone_blocked().get(key) or {}
+    if rec.get("dl_empty"):
+        return "resume file downloaded and read, no number"
+    return ""
+
+
+def _indeed_has_no_number(a) -> str:
+    try:
+        from automations.oat_processing import octo_lookup as _O
+        from automations.oat_processing import phone_lookups as _PL
+        st = _O.says_no_number(f"{a.first_name} {a.last_name}", a.account,
+                               _PL._csv_path().parent / _O.MISSING_NAME)
+    except Exception:  # noqa: BLE001
+        return ""
+    return {"popup_no_number": "Indeed's Call pop-up had no number",
+            "no_call_button": "no Call button on the Indeed profile"}.get(st, "")
+
+
+def _maybe_remove_no_contact(page, a, live: bool, key: str) -> str:
+    """'removed' when the applicant was removed for no contact info, else ''."""
+    if not (live and getattr(config, "REMOVE_NO_CONTACT_CONFIRMED", False)
+            and not getattr(config, "PREFILL_ONLY", False)):
+        return ""
+    if (a.phone or "").strip() or (a.cell_phone or "").strip():
+        return ""
+    on_resume = _resume_has_no_number(key)
+    on_indeed = _indeed_has_no_number(a) if on_resume else ""
+    if not (on_resume and on_indeed):
+        return ""
+    who = f"{a.first_name} {a.last_name}"
+    if _nocontact_recent() >= NO_CONTACT_PER_WEEK:
+        _log(f"    no number anywhere ({on_resume}; {on_indeed}), but "
+             f"{NO_CONTACT_PER_WEEK} was already removed for that in the last 7 "
+             f"days -- left in the queue for Carlos to check: {who}")
+        return ""
+    if _perform_remove(page, NO_CONTACT_REASON):
+        _note_nocontact(a, f"{on_resume}; {on_indeed}")
+        _log(f"    \U0001f5d1 removed for no contact info ({on_resume}; "
+             f"{on_indeed}): {who}")
+        return "removed"
+    _log(f"    remove-for-no-contact FAILED -> flag: {who}")
+    return ""
+
+
+# --- Google / Indeed no-reply notices: remove as Spam -------------------------
+# Carlos 2026-12-13, after sending three screenshots of them: "every pass remove
+# google and indeed no reply notices if you read through it and can see its not
+# an applicant applying". The walk filters to the Indeed job board, so these
+# never leave on their own. A notice is removed only when ALL of these hold:
+#   * the sender is a no-reply address at google.com / indeed.com (never the
+#     indeedemail.com relay every real Indeed applicant writes from);
+#   * no first name, last name, phone or cell on the record;
+#   * neither the subject nor the email itself reads like an application.
+# Anything else -- a real person, an Indeed rep, a wage complaint -- stays.
+_NOREPLY_RE = re.compile(
+    r"^[^@]*(no-?reply|donotreply|do-not-reply)[^@]*@([a-z0-9-]+\.)*(google|indeed)\.com$", re.I)
+_APPLY_SUBJECT_RE = re.compile(
+    r"application|applied|applicant|candidate|resume|interview", re.I)
+_APPLY_BODY_RE = re.compile(
+    r"new application for|has applied|applied (to|for) (your|the)|application (for|to) (your|the)", re.I)
+_SWEEP_READ_JS = r"""() => {
+  const v = n => { const e = document.querySelector(`[name='${n}']`); return e ? (e.value||'').trim() : ''; };
+  const body = document.body.innerText || '';
+  const subs = body.match(/Subject:\s*([^\n]+)/g) || [];
+  const pm = body.match(/of\s+([0-9]+)\s+emails/i);
+  return {email: v('email').toLowerCase(), fname: v('fname'), lname: v('lname'),
+          phone: v('phone'), cell: v('cellPhone'),
+          subject: subs.length ? subs[subs.length-1].replace(/^Subject:\s*/,'').trim() : '',
+          total: pm ? +pm[1] : null};
+}"""
+
+
+def _all_frames_text(page) -> str:
+    out = []
+    for f in list(getattr(page, "frames", []) or []):
+        try:
+            out.append(str(f.evaluate("() => (document.body && document.body.innerText) || ''"))[:20000])
+        except Exception:  # noqa: BLE001
+            continue
+    return "\n".join(out)
+
+
+def is_noreply_notice(d: dict, body: str = "") -> bool:
+    email = str(d.get("email") or "").strip().lower()
+    if not email or "indeedemail.com" in email or not _NOREPLY_RE.match(email):
+        return False
+    if any(str(d.get(k) or "").strip() for k in ("fname", "lname", "phone", "cell")):
+        return False
+    if _APPLY_SUBJECT_RE.search(str(d.get("subject") or "")):
+        return False
+    if _APPLY_BODY_RE.search(body or ""):
+        return False
+    return True
+
+
+def sweep_noreply_spam(page, live: bool) -> int:
+    """After the walk: page through the WHOLE queue (every job board) and
+    remove Google / Indeed no-reply notices as Spam. Stays inside the walk's
+    own deadline. Returns how many were removed."""
+    if not live or getattr(config, "PREFILL_ONLY", False):
+        return 0
+    wall = getattr(config, "WALK_DEADLINE_EPOCH", 0) or 0
+
+    def left() -> float:
+        return (wall - time.time()) if wall > 0 else 1e9
+
+    if left() < 60:
+        _log("[oat] no-reply sweep: no time left in this pass -- next pass")
+        return 0
+    if not _open_oat_ready(page, tries=2) or not assert_on_expected_office(page):
+        _log("[oat] no-reply sweep: could not reopen the queue -- skipped")
+        return 0
+    try:
+        d = page.evaluate(_SWEEP_READ_JS) or {}
+    except Exception:  # noqa: BLE001
+        return 0
+    total = int(d.get("total") or 0)
+    removed, seen = 0, set()
+    for _ in range(total + 4):
+        if left() < 20:
+            _log("[oat] no-reply sweep: out of time -- the next pass finishes it")
+            break
+        try:
+            d = page.evaluate(_SWEEP_READ_JS) or {}
+        except Exception:  # noqa: BLE001
+            d = {}
+        key = (d.get("email"), d.get("subject"), d.get("fname"), d.get("lname"))
+        if not any(key) or key in seen:
+            if not advance_to_next(page):
+                break
+            continue
+        if is_noreply_notice(d, _all_frames_text(page)):
+            if _perform_remove(page, r"spam"):
+                removed += 1
+                _log(f"    \U0001f5d1 removed as Spam (a no-reply notice, not an "
+                     f"applicant): {d.get('email')} | {str(d.get('subject'))[:70]}")
+                page.wait_for_timeout(1200)
+                continue                      # the next email now sits in this slot
+        seen.add(key)
+        if not advance_to_next(page):
+            break
+    _log(f"[oat] no-reply sweep: {removed} removed as Spam, {len(seen)} kept "
+         f"(queue {total} at the start of the sweep)")
+    return removed
 
 
 def _blocked_pending_count() -> int:
@@ -3439,6 +3657,9 @@ def flag_no_phone(page, a: Applicant, live: bool) -> str:
             # CONFIRMED empty: the resume opened and carries no number. That
             # verdict holds across days — see config.SETTLED_RECHECK_DAYS.
             _mark_nophone_checked(key, confirmed=True)
+    _rm = _maybe_remove_no_contact(page, a, live, key)
+    if _rm:
+        return _rm
     _NO_PHONE_ROWS.append([
         dt.date.today().isoformat(), a.first_name, a.last_name,
         a.email, a.job_board, a.position,
@@ -4378,6 +4599,8 @@ def run_walk(page, live: bool = False, limit: int = None,
     except Exception:  # noqa: BLE001
         _oat_url = "?"
     _log(f"[oat] QUEUE at start: {_start_total} emails | view: {_oat_url}")
+    global _QUEUE_AT_START
+    _QUEUE_AT_START = _start_total if isinstance(_start_total, int) else None
 
     _ONLY_NAMES = _load_only_names()
     if _ONLY_NAMES is not None:
