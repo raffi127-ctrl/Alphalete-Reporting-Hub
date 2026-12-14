@@ -566,7 +566,8 @@ def _owner_url(o: B2BOffice, view_key: str, today: dt.date = None) -> str:
         # is whatever was on screen the day it was saved).
         if week_field:
             url = _with_week(url, week_field, today,
-                             meta.get("week_format", "mdy"))
+                             meta.get("week_format", "mdy"),
+                             meta.get("week_count", 1))
         return url
     from urllib.parse import quote
     field = meta.get("filter_field", OWNER_FIELD)
@@ -606,13 +607,16 @@ def _owner_url(o: B2BOffice, view_key: str, today: dt.date = None) -> str:
             quote(field), quote(value, safe="\\"))
     if week_field:
         url = _with_week(url, week_field, today,
-                         meta.get("week_format", "mdy"))
+                         meta.get("week_format", "mdy"),
+                         meta.get("week_count", 1))
     return url
 
 
 def _with_week(url: str, week_field: str, today: dt.date = None,
-               fmt: str = "mdy") -> str:
-    """Append the week pin to `url`.
+               fmt: str = "mdy", count: int = 1) -> str:
+    """Append the week pin to `url`. `count` > 1 pins the rolling window: a
+    comma between values is Tableau's multi-value separator (the same rule
+    _tableau_filter_value has to escape around).
 
     `fmt` because the two ATT week filters disagree: OutofBoundsReport takes ISO
     and ignores M/D/YYYY, while PRODUCTSALESSUMMARY4WK (rep_sales_fill) is the
@@ -622,10 +626,53 @@ def _with_week(url: str, week_field: str, today: dt.date = None,
     safe="" because quote() leaves '/' alone by default, and a raw-slashed
     '8/16/2026' in a query string is not the same parameter."""
     from urllib.parse import quote
-    we = report_week_ending(today)
-    wv = we.isoformat() if fmt == "iso" else week_value(we)
+    weeks = (recent_week_endings(today, count) if count > 1
+             else [report_week_ending(today)])
+    wv = ",".join(w.isoformat() if fmt == "iso" else week_value(w)
+                  for w in weeks)
     sep = "&" if "?" in url else "?"
     return "{}{}{}={}".format(url, sep, quote(week_field), quote(wv, safe=""))
+
+
+# A quick filter's option rows. 2026-12-14: Out of Bounds's week list came back
+# as role="option" (it was role="checkbox"), so every aria-checked read said
+# "off", no week would tick, the menu stayed open and Download timed out for
+# all four offices. The row class and the state are read either way now.
+_OPEN_ROWS = ('[role="checkbox"]:visible, .FIItem:visible, '
+              '[role="option"][id^="FI_"]:visible')
+
+
+def row_is_on(el) -> bool:
+    """Is this filter row ticked, whichever attribute says so?"""
+    for attr in ("aria-checked", "aria-selected"):
+        v = el.get_attribute(attr)
+        if v is not None:
+            return v == "true"
+    try:
+        box = el.locator("input").first
+        return bool(box.count()) and box.is_checked()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def multi_week_landed(page) -> bool:
+    """True when the week box reads "(Multiple values)": no box still shows a
+    single date, and one shows several values. Read off the boxes themselves,
+    so a date inside the table proves nothing either way."""
+    import re
+
+    from automations.b2b_quality.run import _IFRAME
+    boxes = page.frame_locator(_IFRAME).locator(".tabComboBox")
+    multi = False
+    try:
+        for i in range(min(boxes.count(), 12)):
+            t = " ".join((boxes.nth(i).inner_text(timeout=8_000) or "").split())
+            if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", t):
+                return False
+            multi = multi or "multiple value" in t.lower()
+    except Exception:  # noqa: BLE001 -- unread is not landed
+        return False
+    return multi
 
 
 def _dismiss_menus(page) -> None:
@@ -644,7 +691,7 @@ def _dismiss_menus(page) -> None:
     fr = page.frame_locator(_IFRAME)
     for _ in range(5):
         try:
-            still_open = fr.locator('[role="checkbox"]:visible').count()
+            still_open = fr.locator(_OPEN_ROWS).count()
         except Exception:  # noqa: BLE001
             still_open = 0
         if not still_open:
@@ -1166,12 +1213,18 @@ def _select_week(page, want, log=print) -> bool:
         def _set(j: int, want: bool) -> bool:
             el = loc.nth(j)
             try:
-                if (el.get_attribute("aria-checked") == "true") == want:
+                if row_is_on(el) == want:
                     return True
                 el.focus()
                 page.keyboard.press(" ")
                 page.wait_for_timeout(6_000)
-                return (el.get_attribute("aria-checked") == "true") == want
+                if row_is_on(el) == want:
+                    return True
+                glyph = el.locator(".FICheckRadio").first
+                if glyph.count():
+                    glyph.click(timeout=10_000)
+                    page.wait_for_timeout(6_000)
+                return row_is_on(el) == want
             except Exception:  # noqa: BLE001
                 return False
 
@@ -1185,6 +1238,14 @@ def _select_week(page, want, log=print) -> bool:
             else:
                 log("   ⚠ {} would not check".format(texts[j]))
         if not checked:
+            # What the row really is, for the next fix; then shut the menu, or
+            # it sits over the toolbar and Download times out.
+            try:
+                log("   [week] row html: {}".format(
+                    (loc.nth(pick).evaluate("e => e.outerHTML") or "")[:700]))
+            except Exception:  # noqa: BLE001
+                pass
+            _dismiss_menus(page)
             continue
         import re as _re
         keep = set(checked)
@@ -1192,7 +1253,7 @@ def _select_week(page, want, log=print) -> bool:
             if j in keep or not _re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", t):
                 continue
             try:
-                if loc.nth(j).get_attribute("aria-checked") == "true":
+                if row_is_on(loc.nth(j)):
                     _set(j, False)
                     log("   [week] unchecked {}".format(t))
             except Exception:  # noqa: BLE001
@@ -1565,13 +1626,19 @@ def tableau_image(o: B2BOffice, view_key: str, out_dir: Path, log=print,
             # the dashboard's dropdown — which costs a couple of minutes and is
             # the brittle path, so it stays a backstop, not the plan.
             #
-            # A MULTI-WEEK window always takes the dropdown: a URL filter carries
-            # ONE value, so there is no fast path that can tick three boxes. Not
-            # a fallback here — it is the only route.
+            # A MULTI-WEEK window rides the URL too since 2026-12-14 (values
+            # joined by commas), and the week box reading "(Multiple values)"
+            # is what says it landed. The dropdown is the backstop for both.
             multi = len(want) > 1
-            landed = (not multi and probe["text"]
-                      and any(v in probe["text"]
-                              for v in week_value_variants(want[0])))
+            if multi:
+                landed = multi_week_landed(page)
+                if landed:
+                    log("   weeks set from the URL: {}".format(
+                        ", ".join(week_value(w) for w in want)))
+            else:
+                landed = (probe["text"]
+                          and any(v in probe["text"]
+                                  for v in week_value_variants(want[0])))
             if not landed and (probe["text"] or multi):
                 log("   {} — driving the dropdown".format(
                     "multi-week window ({})".format(
