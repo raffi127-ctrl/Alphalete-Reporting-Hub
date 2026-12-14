@@ -980,6 +980,13 @@ def _standings_board(key, day, office, board_sales, flames, show, tab,
     if stats is None:
         stats = eco_headcount(board_sales, knocks_today.get(key),
                               office.campaign, show)
+    if spectrum is not None:
+        # Spectrum-only sellers are on the board too (Megan 2026-12-14); the
+        # sheet behind `stats` has no Spectrum until the next morning.
+        from automations.alphalete_sales_board import spectrum_slack as _SS
+        stats = _SS.headcount(stats, spectrum, teams, att_on_board=[
+            (show(r) if show else r) for r, m in (board_sales or {}).items()
+            if _apps(m, office.campaign)])
     hc = N.headcount_lines(stats)
     if hc:
         board += "\n" + "\n".join(hc)

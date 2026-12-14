@@ -234,6 +234,99 @@ def resolve(rows: Sequence[Dict], teams=None) -> List[Dict]:
     return out
 
 
+# --- the headcount block --------------------------------------------------------
+def _person(name: str) -> str:
+    """'TORI WHETSEL', 'Tori (T) Whetsel', 'tori whetsel' -> 'tori whetsel'."""
+    plain = re.sub(r"\(.*?\)", " ", str(name or "")).lower()
+    parts = re.sub(r"[^a-z' ]", " ", plain).split()
+    return "%s %s" % (parts[0], parts[-1]) if len(parts) > 1 else "".join(parts)
+
+
+def sellers(rows: Sequence[Dict], teams=None) -> List[str]:
+    """The people the day's Spectrum lines put on the board, one per line.
+
+    A SHARED LINE IS ONE PERSON, not every name on it: 'Gage/Anu/MJ' is a
+    sale, and counting three reps for it would say three people sold. The
+    person is the first name the board can place ('Mo/Tori' -> Tori
+    Whetsel), else the first name as posted. Same pick as the team credit."""
+    out = []
+    for r in rows or ():
+        if not any(int(r.get(k, 0)) for k in PRODUCTS):
+            continue
+        names = list(r.get("names") or [])
+        full = next((f for f in (teams.first_name_match(n) if teams is not None
+                                 else "" for n in names) if f), "")
+        who = _person(full or (names[0] if names else ""))
+        if who and who not in out:
+            out.append(who)
+    return out
+
+
+def _fmt_pct(board: int, field: int, like: str) -> str:
+    """board/field as a percent, with as many decimals as the sheet's cell."""
+    if not field:
+        return like
+    dec = len(like.split(".", 1)[1].rstrip("%")) if "." in like else 0
+    return "%.*f%%" % (dec, 100.0 * board / field)
+
+
+def headcount(stats, rows, teams=None, att_on_board: Sequence[str] = ()):
+    """The sales board's headcount block with Spectrum-only sellers counted
+    as on the board (Megan 2026-12-14: "count spectrum-only reps as on the
+    board too").
+
+    The block is the SHEET's formulas, and the sheet has no Spectrum until
+    Charter's Order Log lands the next morning -- so today a rep who sold
+    only Spectrum reads as a zero there. Each such rep moves from "rolled a
+    Zero" to "got on the Board", and the % follows. A rep with an AT&T app
+    today (`att_on_board`: Int, DTV or a line -- an upgrade alone is not on
+    the board, Raf's rule) is already counted and is not counted twice.
+
+    "Total Reps in the Field" stays the board's roll call -- except on a day
+    nobody took one (fill.no_roll_call_stats: field = who sold, no Zero or %
+    line), where the Spectrum sellers join the field too. The per-rep
+    averages are left as the board reads them. rows None or no stats ->
+    stats unchanged."""
+    if rows is None or not stats:
+        return stats
+    att = {_person(n) for n in att_on_board or ()}
+    n = len([p for p in sellers(rows, teams) if p not in att])
+    if not n:
+        return stats
+
+    def find(prefix):
+        return next((i for i, (l, _v) in enumerate(stats)
+                     if l.lower().startswith(prefix)), None)
+
+    def num(i):
+        try:
+            return int(float(str(stats[i][1]).replace(",", "").strip()))
+        except (TypeError, ValueError):
+            return None
+
+    out = list(stats)
+    i_field, i_board = find("total reps in the field"), find("reps that got on the board")
+    i_zero, i_pct = find("reps that rolled a zero"), find("% of reps")
+    board = num(i_board) if i_board is not None else None
+    if board is None:
+        return stats
+    board += n
+    out[i_board] = (stats[i_board][0], str(board))
+    field = num(i_field) if i_field is not None else None
+    if i_zero is None and field is not None:          # no roll call today
+        field += n
+        out[i_field] = (stats[i_field][0], str(field))
+    elif field is not None and board > field:         # sold, not marked in the field
+        field = board
+        out[i_field] = (stats[i_field][0], str(field))
+    zero = num(i_zero) if i_zero is not None else None
+    if zero is not None:
+        out[i_zero] = (stats[i_zero][0], str(max(zero - n, 0)))
+    if i_pct is not None and field:
+        out[i_pct] = (stats[i_pct][0], _fmt_pct(board, field, str(stats[i_pct][1])))
+    return out
+
+
 # --- today's posts --------------------------------------------------------------
 def _midnight(day: dt.date) -> float:
     try:

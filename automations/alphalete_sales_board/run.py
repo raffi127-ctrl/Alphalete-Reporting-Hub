@@ -620,11 +620,17 @@ def sweep(day: dt.date, *, apply_writes: bool, send: bool,
         # flag_missing=False: the players see the sales, not the paperwork.
         # Spectrum off the reps' #alphalete-sales posts, same as the live
         # board (Megan 2026-12-14); None if Slack can't be read.
+        # Spectrum-only sellers count as on the board in the headcount too.
         from automations.alphalete_sales_board import spectrum_slack as SS
+        spec = SS.read_today(day, log=_log)
+        sold = list(today.items()) + [(i.get("sara_name", ""), i.get("metrics") or {})
+                                      for i in missing]
+        eod_stats = SS.headcount(stats, spec, team_book, att_on_board=[
+            rep for rep, m in sold
+            if sum(int((m or {}).get(k, 0) or 0) for k in ("Int", "DTV", "NL"))])
         body = N.leaderboard(today, [], week_to_date(grid, day), missing,
                              goal=fill.board_goal(grid), flag_missing=False,
-                             teams=team_book, stats=stats,
-                             spectrum=SS.read_today(day, log=_log))
+                             teams=team_book, stats=eod_stats, spectrum=spec)
         for group in C.END_OF_DAY_GROUPS:
             try:
                 N.text_group(group, body, dry_run=not send, log=_log)

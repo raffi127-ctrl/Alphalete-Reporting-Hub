@@ -241,5 +241,60 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(P.scoreboard_text({}, [], None, spectrum=[]), "")
 
 
+class Headcount(unittest.TestCase):
+    """Megan 2026-12-14: "count spectrum-only reps as on the board too"."""
+
+    # The block as the sheet read at 10:25 on 12/14.
+    SHEET = [("Total Reps in the Field / Board / Zero", "83"),
+             ("Reps that got on the Board", "0"),
+             ("Reps that rolled a Zero", "83"),
+             ("% of Reps on the Board", "0%"),
+             ("New INT per Rep AVG", "0.0"),
+             ("App per Rep AVG", "0.0")]
+
+    def test_todays_four_spectrum_sellers(self):
+        # Hank's upgrade alone is not on the board (Raf's rule), so he isn't
+        # in att_on_board; Erron, Gage, Khalil and Tori move off a zero.
+        got = dict(S.headcount(self.SHEET, S.parse_post(TORI), book()))
+        self.assertEqual(got["Reps that got on the Board"], "4")
+        self.assertEqual(got["Reps that rolled a Zero"], "79")
+        self.assertEqual(got["% of Reps on the Board"], "5%")
+        self.assertEqual(got["Total Reps in the Field / Board / Zero"], "83")
+        self.assertEqual(got["App per Rep AVG"], "0.0", "averages stay the board's")
+
+    def test_a_rep_already_on_the_board_for_att_is_not_counted_twice(self):
+        got = dict(S.headcount(self.SHEET, S.parse_post(TORI), book(),
+                               att_on_board=["TORI WHETSEL"]))
+        self.assertEqual(got["Reps that got on the Board"], "3")
+        self.assertEqual(got["Reps that rolled a Zero"], "80")
+
+    def test_a_shared_line_is_one_person(self):
+        rows = [dict(names=["Gage", "Anu", "MJ"], Int=2, TV=0, NL=0),
+                dict(names=["Mo", "Tori"], Int=1, TV=0, NL=0),
+                dict(names=["Tori"], Int=1, TV=0, NL=2)]
+        self.assertEqual(S.sellers(rows, book()), ["gage schemet", "tori whetsel"])
+
+    def test_no_roll_call_day_grows_the_field(self):
+        sunday = [("Total Reps in the Field / Board / Zero", "2"),
+                  ("Reps that got on the Board", "2"),
+                  ("New INT per Rep AVG", "1.0"), ("App per Rep AVG", "1.5")]
+        got = dict(S.headcount(sunday, S.parse_post(TORI), book()))
+        self.assertEqual(got["Total Reps in the Field / Board / Zero"], "6")
+        self.assertEqual(got["Reps that got on the Board"], "6")
+
+    def test_nothing_to_add_leaves_the_block_alone(self):
+        self.assertEqual(S.headcount(self.SHEET, None, book()), self.SHEET)
+        self.assertEqual(S.headcount(self.SHEET, [], book()), self.SHEET)
+        self.assertEqual(S.headcount([], S.parse_post(TORI), book()), [])
+
+    def test_percent_keeps_the_sheets_decimals(self):
+        block = [("Total Reps in the Field / Board / Zero", "8"),
+                 ("Reps that got on the Board", "1"),
+                 ("Reps that rolled a Zero", "7"),
+                 ("% of Reps on the Board", "12.5%")]
+        got = dict(S.headcount(block, [dict(names=["Tori"], Int=1, TV=0, NL=0)], book()))
+        self.assertEqual(got["% of Reps on the Board"], "25.0%")
+
+
 if __name__ == "__main__":
     unittest.main()
