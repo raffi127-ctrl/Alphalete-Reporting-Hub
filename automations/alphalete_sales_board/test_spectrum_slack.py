@@ -86,7 +86,7 @@ def book():
     pairs = [("tori whetsel", "Alphaletes"), ("erron ferrand", "Alphaletes"),
              ("gage schemet", "Alphaletes"), ("khalil lofton", "Alphaletes"),
              ("hank tran", "Se7en Sins"), ("alex one", "Ceaseless"),
-             ("alex two", "Hashiras")]
+             ("alex two", "Hashiras"), ("mohammad samandary", "Hashiras")]
     return T.TeamBook(teams=["Alphaletes", "Ceaseless", "Hashiras", "Se7en Sins"],
                       _exact=dict(pairs), _plain=dict(pairs), _short={})
 
@@ -194,8 +194,8 @@ class Names(unittest.TestCase):
         self.assertEqual((out[0]["name"], out[0]["team"]), ("Alex", ""))
 
     def test_shared_sale_counts_for_the_first_name_the_board_places(self):
-        out = S.resolve([dict(names=["Mo", "Tori"], Int=1, TV=0, NL=0)], book())
-        self.assertEqual((out[0]["name"], out[0]["team"]), ("Mo / Tori Whetsel", "Alphaletes"))
+        out = S.resolve([dict(names=["Zed", "Tori"], Int=1, TV=0, NL=0)], book())
+        self.assertEqual((out[0]["name"], out[0]["team"]), ("Zed / Tori Whetsel", "Alphaletes"))
 
 
 class Scoreboard(unittest.TestCase):
@@ -241,6 +241,59 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(P.scoreboard_text({}, [], None, spectrum=[]), "")
 
 
+class Nicknames(unittest.TestCase):
+    """Megan 2026-12-14: "Mo is Mohammed -- add him to the right team"."""
+
+    def test_mo_is_mohammad_on_hashiras(self):
+        got = S.resolve([dict(names=["Mo"], Int=1, TV=0, NL=0)], book())
+        self.assertEqual((got[0]["name"], got[0]["team"]),
+                         ("Mohammad Samandary", "Hashiras"))
+
+    def test_any_case_and_on_a_shared_line(self):
+        got = S.resolve([dict(names=["MO", "Tori"], Int=1, TV=0, NL=0)], book())
+        self.assertEqual(got[0]["name"], "Mohammad Samandary / Tori Whetsel")
+        self.assertEqual(got[0]["team"], "Hashiras", "first placeable name's team")
+        self.assertEqual(S.sellers([dict(names=["Mo"], Int=1, TV=0, NL=0)], book()),
+                         ["mohammad samandary"])
+
+    def test_every_nickname_names_someone_on_the_board(self):
+        # A typo in NICKNAMES would quietly send that rep to Unassigned.
+        from automations.weekly_knock_dispositions.teams import _plain
+        for nick, full in S.NICKNAMES.items():
+            self.assertEqual(nick, nick.strip().lower(), nick)
+            self.assertEqual(len(_plain(full).split()) > 1, True, full)
+
+    def test_the_two_michaels_and_two_alexes(self):
+        both = T.TeamBook(
+            teams=["Alphaletes", "Ceaseless", "Hashiras"],
+            _exact={}, _short={},
+            _plain={"michael lowing": "Alphaletes", "michael carroll clark": "Hashiras",
+                    "alexis palma": "Alphaletes", "alejandro carmona": "Ceaseless",
+                    "nick whitehead": "Alphaletes"})
+        got = S.resolve([dict(names=["Nik", "Mike"], Int=1, TV=0, NL=0),
+                         dict(names=["MiKe"], Int=1, TV=0, NL=0),
+                         dict(names=["Michael"], Int=1, TV=0, NL=0),
+                         dict(names=["Alex"], Int=1, TV=0, NL=0)], both)
+        self.assertEqual([(g["name"], g["team"]) for g in got],
+                         [("Nick Whitehead / Michael Lowing", "Alphaletes"),
+                          ("Michael Lowing", "Alphaletes"),
+                          ("Michael Carroll Clark", "Hashiras"),
+                          ("Alexis Palma", "Alphaletes")])
+
+    def test_off_the_board_he_shows_as_posted(self):
+        others = T.TeamBook(teams=["Alphaletes"], _exact={"tori whetsel": "Alphaletes"},
+                            _plain={"tori whetsel": "Alphaletes"}, _short={})
+        got = S.resolve([dict(names=["Mo"], Int=1, TV=0, NL=0)], others)
+        self.assertEqual((got[0]["name"], got[0]["team"]), ("Mo", ""))
+
+    def test_the_board_lands_him_on_his_team(self):
+        text = N.leaderboard({}, [], teams=book(),
+                             spectrum=[dict(names=["Mo"], Int=1, TV=0, NL=0)])
+        self.assertIn("Mohammad Samandary 1 (Spectrum: 1 Int)", text)
+        self.assertIn("Hashiras: 1", text)
+        self.assertNotIn("Unassigned", text)
+
+
 class Headcount(unittest.TestCase):
     """Megan 2026-12-14: "count spectrum-only reps as on the board too"."""
 
@@ -270,7 +323,7 @@ class Headcount(unittest.TestCase):
 
     def test_a_shared_line_is_one_person(self):
         rows = [dict(names=["Gage", "Anu", "MJ"], Int=2, TV=0, NL=0),
-                dict(names=["Mo", "Tori"], Int=1, TV=0, NL=0),
+                dict(names=["Zed", "Tori"], Int=1, TV=0, NL=0),
                 dict(names=["Tori"], Int=1, TV=0, NL=2)]
         self.assertEqual(S.sellers(rows, book()), ["gage schemet", "tori whetsel"])
 

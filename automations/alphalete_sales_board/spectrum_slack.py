@@ -55,6 +55,31 @@ CHANNEL_NAME = "#alphalete-sales"
 LUCY = "U0BCG8F9B5Z"                  # Lucy Reporting -- her own posts are not sales
 TZ = "America/Chicago"
 
+# Names reps post under that no board first name gives away: posted name
+# (lowercase) -> the board's full name. A first name the board has only once
+# needs no entry ('Tori' finds Tori Whetsel on her own). If the board name
+# stops matching anyone, the posted name shows as typed, in Unassigned.
+NICKNAMES = {
+    "mo": "Mohammad Samandary",        # Megan 2026-12-14: "Mo is Mohammed"
+    # Megan 2026-12-14, from the week's unplaced names (she flagged only Mike
+    # and Alex as unknown; the board has two of each, so they need a person):
+    "nik": "Nick Whitehead",
+    "anu": "Anushree Natesh",
+    "madhu": "Madhuchhanda Dash",
+    "ronnae": "Ron Nae Lavender",
+    "ronnaee": "Ron Nae Lavender",     # same rep, spelled both ways in one week
+    "sky": "Skyler Castro",
+    "carlos": "Justin Carlos Avila",   # posts under his middle name
+    # The board has two Alexes and two Michaels, and Megan didn't know these
+    # (2026-12-14), so they come from the week's posts: whose Slack account
+    # posted each time the line went up.
+    "alex": "Alexis Palma",            # 4 of 5 rises posted by alex.palma424
+    "michael": "Michael Carroll Clark",  # posted his own "Michael" sale
+    # "Mike" is never Carroll Clark: twice he and "Michael" were separate lines
+    # in one post. The board's only other Michael; sells with Nik (same team).
+    "mike": "Michael Lowing",
+}
+
 PRODUCTS = ("Int", "TV", "NL")
 EMOJI = {
     "wireless": "Int",
@@ -213,6 +238,19 @@ def day_rows(messages: Sequence[Dict]) -> Tuple[List[Dict], Optional[str]]:
 
 
 # --- who they are -------------------------------------------------------------
+def board_name(posted: str, teams=None) -> str:
+    """The board's name for a posted name, '' if the board can't place it:
+    a NICKNAMES entry first, then a first name only one rep on the board has."""
+    if teams is None:
+        return ""
+    nick = NICKNAMES.get(str(posted or "").strip().lower())
+    if nick:
+        full = teams.first_name_match(nick)
+        if full:
+            return full
+    return teams.first_name_match(posted)
+
+
 def resolve(rows: Sequence[Dict], teams=None) -> List[Dict]:
     """Each row with the board's full names and the team it counts for.
 
@@ -225,7 +263,7 @@ def resolve(rows: Sequence[Dict], teams=None) -> List[Dict]:
     for r in rows or ():
         shown, team = [], ""
         for nm in r.get("names") or []:
-            full = teams.first_name_match(nm) if teams is not None else ""
+            full = board_name(nm, teams)
             shown.append(name_case.titlecase_name(full) if full else nm)
             if not team and teams is not None and full:
                 team = teams.team_for(full) or ""
@@ -254,8 +292,7 @@ def sellers(rows: Sequence[Dict], teams=None) -> List[str]:
         if not any(int(r.get(k, 0)) for k in PRODUCTS):
             continue
         names = list(r.get("names") or [])
-        full = next((f for f in (teams.first_name_match(n) if teams is not None
-                                 else "" for n in names) if f), "")
+        full = next((f for f in (board_name(n, teams) for n in names) if f), "")
         who = _person(full or (names[0] if names else ""))
         if who and who not in out:
             out.append(who)
