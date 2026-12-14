@@ -215,5 +215,14 @@ class LiveTabTest(unittest.TestCase):
             "=FILTER('12-14 Sales Board'!B4:B131,'12-14 Sales Board'!$C$4:$C$131>9)")
 
 
+class YearInTheNameTest(unittest.TestCase):
+    def test_dover(self):
+        nm = W.Naming("W.E {m}/{d}/{yy}")
+        self.assertEqual(nm.name(dt.date(2027, 1, 3)), "W.E 1/3/27")
+        self.assertEqual(nm.date("W.E 12/20/26", dt.date(2026, 12, 21)), dt.date(2026, 12, 20))
+        self.assertIsNone(nm.date("W.E 12/20/25", dt.date(2026, 12, 21)))
+        self.assertIsNone(nm.date("Copy of W.E 12/13/26", dt.date(2026, 12, 21)))
+
+
 if __name__ == "__main__":
     unittest.main()

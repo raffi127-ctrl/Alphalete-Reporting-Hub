@@ -27,7 +27,7 @@ week its own way, so owners.json says how, per owner:
 
   * "tab_name": the name with {m}/{d} (no zero) or {mm}/{dd} (zero) in it --
     'Sales Board W.E {m}.{d}' (Rashad), 'WE {m}.{dd}' (Atef), '{m}.{d}' (Kash),
-    'WE {m}/{d}' (Aya), '{m}/{d}' (Salik). Default '{mm}/{dd}' (Omar).
+    'WE {m}/{d}' (Aya), '{m}/{d}' (Salik), 'W.E {m}/{d}/{yy}' (Dover). Default '{mm}/{dd}' (Omar).
   * "tab_day": "monday" when the name carries the week's MONDAY (Aya '12/7' =
     12/7-12/13, Salik); default the Sunday.
   * "status_cap": the last Field Status week the board has (Atef stops at
@@ -132,11 +132,13 @@ class Naming:
     def __init__(self, fmt: str = DEFAULT_NAME, day: str = "sunday"):
         self.fmt, self.monday = fmt, day.lower().startswith("mon")
         rx = ""
-        for part in re.split(r"(\{(?:m|mm|d|dd)\})", fmt):
+        for part in re.split(r"(\{(?:m|mm|d|dd|yy)\})", fmt):
             if part in ("{m}", "{mm}"):
                 rx += r"(?P<mon>\d{1,2})"
             elif part in ("{d}", "{dd}"):
                 rx += r"(?P<day>\d{1,2})"
+            elif part == "{yy}":       # Jacob Dover's 'W.E 12/20/26'
+                rx += r"(?P<yy>\d{2})"
             else:                      # spaces are loose: 'WE 12.13' / 'WE12.13'
                 rx += r"\s*".join(re.escape(w) for w in part.split(" "))
         self.rx = re.compile(r"^\s*" + rx + r"\s*$", re.I)
@@ -158,6 +160,8 @@ class Naming:
                 continue
             if d.weekday() != want_wd:
                 continue
+            if "{yy}" in self.fmt and int(m.group("yy")) != d.year % 100:
+                continue
             d += dt.timedelta(days=6) if self.monday else dt.timedelta(0)
             if d <= end:
                 return d
@@ -165,7 +169,8 @@ class Naming:
 
     def name(self, sunday: dt.date) -> str:
         d = sunday - dt.timedelta(days=6) if self.monday else sunday
-        return self.fmt.format(m=d.month, d=d.day, mm="%02d" % d.month, dd="%02d" % d.day)
+        return self.fmt.format(m=d.month, d=d.day, mm="%02d" % d.month, dd="%02d" % d.day,
+                               yy="%02d" % (d.year % 100))
 
 
 def naming(o: dict) -> Naming:
