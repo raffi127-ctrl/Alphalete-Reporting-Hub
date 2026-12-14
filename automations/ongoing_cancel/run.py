@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -42,6 +43,12 @@ def main(argv=None) -> int:
 
     print("Step 2: Parse + render image...")
     parsed = pull.parse(csv_path, days=7)
+    owner = os.environ.get("ONGOING_CANCEL_SLICE_OWNER", "").strip()
+    if owner and not parsed["rows"] and not pull.keeps_upgrades(owner):
+        # Not in the cancel view at all (Nigel: Aaron's Team isn't in it).
+        from automations.ongoing_cancel import metrics_source
+        print(f"  {owner} has no rows in the cancel view; reading Metrics instead")
+        parsed = metrics_source.build(owner, today) or parsed
     render.render(parsed, img_path)
     print(f"  ✓ {img_path}   ({len(parsed['rows'])} reps × {len(parsed['days'])} days)")
 
