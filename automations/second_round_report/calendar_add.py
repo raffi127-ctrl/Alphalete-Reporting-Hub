@@ -48,6 +48,8 @@ from automations.second_round_report.calendar_probe import Sink
 
 TAB = "AS Calendar Adds"
 LOG_TAB = "AS Calendar Add Log"
+#: run_doneby's own log: on the add log's tab it wiped the add run's rows (12/11, 12/12)
+DONEBY_LOG_TAB = "AS Done By Log"
 HEADER = ["Key", "First", "Last", "Phone", "Email", "Job Board", "Start Date", "Start Time",
           "Status", "Step", "Detail", "Updated"]
 #: the tab's columns past the status block: M / N are the Done By pair, O the day the
@@ -79,6 +81,32 @@ def hired(action: str) -> bool:
 SLOTS = ["%d:%02d %s" % ((h - 1) % 12 + 1, m, "AM" if h < 12 else "PM")
          for h in range(7, 20) for m in (0, 30)]
 BASE = "https://applicantstream.com/index.cfm"
+
+
+def slot_minutes(s: str) -> int:
+    """'2:30 PM' -> minutes after midnight (870)."""
+    m = re.match(r"^\s*(\d{1,2}):(\d{2})\s*([AP])M\s*$", s or "", re.I)
+    if not m:
+        raise ValueError("not a time slot: %r" % s)
+    return (int(m.group(1)) % 12 + (12 if m.group(3).upper() == "P" else 0)) * 60 + int(m.group(2))
+
+
+def pick_slot(offered: List[str], want: str, now_min: int, rownum: int) -> str:
+    """The second-interview time to click. The row's own slot while it is still at least
+    15 minutes ahead of the clock; else one of the offered slots still ahead (spread by row,
+    so a batch does not pile onto one time); else the row's own slot as before.
+    12/11 and 12/12 the 8 PM pass clicked a slot hours in the past and the person never
+    reached the second-interview calendar."""
+    ok = []
+    for o in offered:
+        try:
+            ok.append((slot_minutes(o), o))
+        except ValueError:
+            continue
+    ahead = [o for m, o in ok if m >= now_min + 15]
+    if want in ahead or not ahead:
+        return want
+    return ahead[rownum % len(ahead)]
 
 #: the stage a person is at, read off today's calendar. Rows are matched on first name,
 #: last name AND the last ten digits of the phone, inside one calendar only.
@@ -303,7 +331,13 @@ def do_show(page, p: Dict, which: str) -> str:
     return "showed up (calendar %s)" % which
 
 
-def do_sched2(page, p: Dict, slot: str) -> str:
+_SLOTS_JS = r"""() => [...document.querySelectorAll('.ui-dialog')].filter(d => d.offsetWidth || d.offsetHeight)
+  .flatMap(d => [...d.querySelectorAll('.timeslot-button[data-ts]')])
+  .filter(b => (b.offsetWidth || b.offsetHeight) && !b.disabled && !/disabled|unavail|full|past/i.test(b.className || ''))
+  .map(b => b.getAttribute('data-ts'))"""
+
+
+def do_sched2(page, p: Dict, slot: str, token: Optional[str] = None) -> str:
     st = _stage(page, p)
     if st["first"].get("n") != 1:
         raise AddStop("%s first-interview row(s) for this person" % st["first"].get("n"))
@@ -317,11 +351,27 @@ def do_sched2(page, p: Dict, slot: str) -> str:
         raise AddStop("the Schedule 2nd box offers an email to send: %s" % dlg[-260:])
     if page.locator(".ui-dialog:visible #schSmsToSend").count():
         raise AddStop("the Schedule 2nd box offers a text to send")
+    offered = page.evaluate(_SLOTS_JS) or []
+    now = dt.datetime.now()
+    slot = pick_slot(offered, slot, now.hour * 60 + now.minute, p.get("rownum") or 0)
     _one_visible(page, ".ui-dialog:visible .timeslot-button[data-ts='%s']" % slot, "second interview time").click()
     page.wait_for_timeout(600)
     _one_visible(page, ".ui-dialog:visible button:has-text('Schedule 2nd')", "Schedule 2nd button").click(no_wait_after=True)
-    _wait(page, lambda: _stage(page, p)["second"].get("n") == 1, "the person on the second-interview calendar")
-    return "second interview today %s" % slot
+    page.wait_for_timeout(2500)
+    _no_send_prompt(page)
+    after = _dialogs(page)
+    try:
+        _wait(page, lambda: _stage(page, p)["second"].get("n") == 1, "the person on the second-interview calendar", 10000)
+        return "second interview today %s" % slot
+    except AddStop:
+        if not token:
+            raise
+    # the five-section calendar may not redraw its second-interview list: read today's afresh
+    _open_calendar(page, token)
+    if _stage(page, p)["second"].get("n") == 1:
+        return "second interview today %s (found after a reload)" % slot
+    raise AddStop("not on today's second-interview calendar after 'Schedule 2nd' at %s (%d slot(s) offered; open boxes after the click: %s)"
+                  % (slot, len(offered), " || ".join(a[-300:] for a in after)[:600] or "none"))
 
 
 def do_bob(page, p: Dict, today: dt.date) -> str:
@@ -498,10 +548,34 @@ def run_doneby(day: str, limit: Optional[int] = None, log=print) -> None:
             page.wait_for_timeout(1200)
     finally:
         try:
-            CP.write_tab(sink.rows, log=log, tab=LOG_TAB)
+            CP.write_tab(sink.rows, log=log, tab=DONEBY_LOG_TAB)
         except Exception as e:  # noqa: BLE001
             log("[doneby] could not write the log tab: %s" % str(e)[:200])
     log("[doneby] done: %d row(s) filled this run" % done)
+
+
+LOCK_FILE = "output/second_round_report/calendar_add.lock"
+
+
+def _lock(log, wait_s: int = 1200):
+    """One add run at a time: a queued run and a Monday / nightly pass both work the tab, and
+    two at once could enter one person twice. Waits up to `wait_s`, else None (not started)."""
+    import fcntl
+    import os
+    import time
+    os.makedirs(os.path.dirname(LOCK_FILE), exist_ok=True)
+    fh = open(LOCK_FILE, "w")
+    end = time.time() + wait_s
+    while True:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fh                     # held until the process ends
+        except BlockingIOError:
+            if time.time() > end:
+                log("[add] another add run still holds %s after %ds; not starting" % (LOCK_FILE, wait_s))
+                fh.close()
+                return None
+            time.sleep(10)
 
 
 def run(limit: Optional[int] = None, log=print) -> None:
@@ -561,6 +635,9 @@ def run(limit: Optional[int] = None, log=print) -> None:
             pass
 
     done = 0
+    lock = _lock(log)
+    if lock is None:
+        return
     try:
         with _session(log) as app:
             page = app.page
@@ -624,7 +701,18 @@ def run(limit: Optional[int] = None, log=print) -> None:
                     bad = bad or "calendar day is not YYYY-MM-DD"
                     cal_day = today
                 if not bad and not entered and cal_day != today:
-                    bad = "meant for %s and never entered; the site enters people today only" % cal_day
+                    if p["start_date"]:
+                        # a night that failed: enter them today. Carlos 12/6: "If you can't backdate the
+                        # second round, that's fine. Just put the second round as today, and just make
+                        # sure the start date is correct." Second-round-only rows stay skipped (their
+                        # second round would count on the wrong day).
+                        log("[add] row %s (%s): missed %s, entered today with the second round dated today"
+                            % (p["rownum"], p["key"], cal_day))
+                        cal_day = today
+                        p["calendar_day"] = today.isoformat()
+                        _retry(lambda: ws.update("O%d" % p["rownum"], [[today.isoformat()]], value_input_option="RAW"))
+                    else:
+                        bad = "meant for %s and never entered; the site enters people today only" % cal_day
                 if bad:
                     mark(p, "skipped", "", bad)
                     continue
@@ -659,7 +747,11 @@ def run(limit: Optional[int] = None, log=print) -> None:
                         elif step == "show1":
                             notes.append(do_show(page, p, "1"))
                         elif step == "sched2":
-                            notes.append(do_sched2(page, p, slot2))
+                            if on_day is not None:
+                                # the Schedule 2nd box books today whatever day is open; reading the
+                                # result off the old day could book them twice. Not tried yet: stop.
+                                raise AddStop("first round sits on %s; Schedule 2nd from a past day is not tried yet" % on_day)
+                            notes.append(do_sched2(page, p, slot2, app.token))
                         elif step == "show2":
                             notes.append(do_show(page, p, "2"))
                         elif step == "bob":

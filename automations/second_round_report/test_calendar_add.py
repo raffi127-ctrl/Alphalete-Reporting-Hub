@@ -112,3 +112,23 @@ if __name__ == "__main__":
         if n.startswith("test_"):
             f()
             print("ok", n)
+
+
+def test_a_slot_reads_as_minutes_after_midnight():
+    assert A.slot_minutes("7:00 AM") == 420
+    assert A.slot_minutes("12:00 PM") == 720
+    assert A.slot_minutes("12:30 AM") == 30
+    assert A.slot_minutes("2:30 PM") == 870
+
+
+def test_the_second_interview_takes_a_time_still_ahead_of_the_clock():
+    offered = A.SLOTS
+    # 1 PM: the row's own 3:00 PM is ahead, so it stays
+    assert A.pick_slot(offered, "3:00 PM", 13 * 60, 17) == "3:00 PM"
+    # 1 PM: the row's own 9:00 AM is past, so a slot after 1:15 PM is taken
+    got = A.pick_slot(offered, "9:00 AM", 13 * 60, 17)
+    assert A.slot_minutes(got) >= 13 * 60 + 15
+    # rows are spread over the slots ahead, not piled on one
+    assert len({A.pick_slot(offered, "9:00 AM", 13 * 60, n) for n in range(2, 12)}) > 5
+    # 8 PM: nothing is ahead, the row's own slot is kept
+    assert A.pick_slot(offered, "4:30 PM", 20 * 60, 45) == "4:30 PM"
