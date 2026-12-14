@@ -29,8 +29,13 @@ Deactivated through SCIM with the AO admin token; admins/owners are left for
 a person. Done only after users.info reads the account back as deactivated.
 
 LOOK FIRST, ACT SECOND: every check runs before any click, and a run without
---live changes nothing anywhere. --live also DMs Carlos (from Lucy) what it
-did and what it couldn't, and only when something changed.
+--live changes nothing anywhere.
+
+NOTICE (Carlos 12/13: "whenever you remove post in recruiting slack. tag me
+nico sebastian and valeria"): a --live run that removed someone posts ONE
+short header in Carlos's office recruiting channel tagging the four, with the
+names in the thread. A run that removed nobody but hit something new it
+couldn't do DMs Carlos instead. Nothing at all when nothing changed.
 
 STATE: output/vantura_offboard/state.json. A person is finished when
 OwnerVille is retired (or already) and Slack is deactivated (or already, or
@@ -306,6 +311,12 @@ def save_state(st: Dict[str, dict]) -> None:
 
 NOT_FOUND = "not found in OwnerVille"
 MAX_NAMES = 15                       # longer lists go to the log, not the DM
+# Carlos's office recruiting channel (AppStream 11580), from
+# resources/owner-slack-ids.md -> "Recruiting audit channels".
+RECRUITING_CHANNEL = "C09L1S3MQ1E"
+# Who the post tags; ids come from resources/owner-slack-ids.md at run time.
+TAG_PEOPLE = ("Carlos Hidalgo", "Nico Murrugarra", "Sebastian Avellaneda", "Valeria Rodea")
+CHUNK = 3500                         # one thread reply stays well under Slack's cut
 
 
 def report_text(day: dt.date, done: List[Outcome], new_flags: List[Outcome]) -> str:
@@ -350,8 +361,80 @@ def dm_carlos(text: str) -> None:
     S.send(cli, S.open_dm(cli, uid), text)
 
 
+def _left(o: Outcome) -> str:
+    return f" (left {int(o.gone[5:7])}/{int(o.gone[8:10])})" if o.gone else ""
+
+
+def _why(o: Outcome) -> str:
+    why = []
+    if o.ov not in OV_DONE:
+        why.append(f"OwnerVille: {o.ov}")
+    if o.slack not in SLACK_DONE:
+        why.append(f"Slack: {o.slack}")
+    return " · ".join(why)
+
+
+def _chunks(lines: List[str], size: int = CHUNK) -> List[str]:
+    out, cur = [], ""
+    for ln in lines:
+        if cur and len(cur) + len(ln) + 1 > size:
+            out.append(cur)
+            cur = ""
+        cur = f"{cur}\n{ln}" if cur else ln
+    if cur:
+        out.append(cur)
+    return out
+
+
+def post_text(day: dt.date, done: List[Outcome], flags: List[Outcome],
+              tags: List[str]) -> Tuple[str, List[str]]:
+    """(short header for the channel, thread replies with the names)."""
+    n_ov = sum(1 for o in done if o.ov == "done")
+    n_sl = sum(1 for o in done if o.slack == "done")
+    real = [o for o in flags if o.ov != NOT_FOUND]
+    unfound = [o for o in flags if o.ov == NOT_FOUND]
+    who = "person" if len(done) == 1 else "people"
+    head = (f"🧹 *Roll Call cleanup* · {day.month}/{day.day} "
+            f"{' '.join(f'<@{t}>' for t in tags)}\n"
+            f"Removed {len(done)} {who} marked Terminated on the Roll Call: "
+            f"{n_ov} retired in OwnerVille, {n_sl} taken off Slack. Names in the thread.")
+    if real:
+        head += f" {len(real)} couldn't be done automatically, Carlos has those in the thread too."
+    lines = ["*Removed*"]
+    for o in done:
+        did = " + ".join(x for x, ok in (("OwnerVille", o.ov == "done"),
+                                         ("Slack", o.slack == "done")) if ok)
+        lines.append(f"• {o.name}{_left(o)}: {did}")
+    if real:
+        lines += ["", "*Couldn't do, needs a person*"]
+        lines += [f"• {o.name}{_left(o)}: {_why(o)}" for o in real]
+    if unfound:
+        lines += ["", f"_{len(unfound)} more not found in OwnerVille by name "
+                      f"(most never got set up)._"]
+    return head, _chunks(lines)
+
+
+def post_recruiting(day: dt.date, done: List[Outcome], flags: List[Outcome],
+                    logfn=print) -> None:
+    from automations.icd_alerts.offices import slack_id_on_file
+    from automations.owner_rep_audit import slack_ops as S
+    tags = []
+    for person in TAG_PEOPLE:
+        uid = slack_id_on_file(person)
+        if uid:
+            tags.append(uid)
+        else:
+            logfn(f"  ⚠ no Slack id on file for {person} -- not tagged")
+    head, replies = post_text(day, done, flags, tags)
+    cli = S.lucy()
+    ts = S.send(cli, RECRUITING_CHANNEL, head)
+    for r in replies:
+        S.send(cli, RECRUITING_CHANNEL, r, thread_ts=ts)
+    logfn(f"  posted in the recruiting channel ({len(replies)} thread replies)")
+
+
 def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
-        limit: int = 0, dm: bool = True, logfn=print) -> List[Outcome]:
+        limit: int = 0, notify: bool = True, logfn=print) -> List[Outcome]:
     from automations.recruiting_report import fill
     sheet = RL.read(fill._client().open_by_key(RL.SHEET_ID))
     if sheet["missing"]:
@@ -453,9 +536,19 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
         state[g.key] = {"name": o.name, "gone": o.gone, "ov": o.ov, "slack": o.slack,
                         "flag": flag, "finished": o.finished, "updated": today.isoformat()}
     save_state(state)
-    if dm and (done or new_flags):
+    if notify and done:
         try:
-            dm_carlos(report_text(today, done, new_flags))
+            post_recruiting(today, done, new_flags, logfn)
+        except Exception as e:                                  # noqa: BLE001
+            logfn(f"  ⚠ recruiting channel post failed: {type(e).__name__}: {e}")
+            try:
+                dm_carlos(report_text(today, done, new_flags)
+                          + f"\n_(couldn't post in the recruiting channel: {type(e).__name__})_")
+            except Exception as e2:                             # noqa: BLE001
+                logfn(f"  ⚠ DM to {OWNER} failed too: {type(e2).__name__}: {e2}")
+    elif notify and new_flags:
+        try:
+            dm_carlos(report_text(today, [], new_flags))
         except Exception as e:                                  # noqa: BLE001
             logfn(f"  ⚠ DM to {OWNER} failed: {type(e).__name__}: {e}")
     return outs
@@ -469,10 +562,11 @@ def main(argv=None) -> int:
     ap.add_argument("--since", help="only Date Gone on/after YYYY-MM-DD")
     ap.add_argument("--limit", type=int, default=0,
                     help="with --live: act on at most this many people")
-    ap.add_argument("--no-dm", action="store_true", help="with --live: don't DM Carlos")
+    ap.add_argument("--quiet", action="store_true",
+                    help="with --live: no channel post, no DM")
     a = ap.parse_args(argv)
     since = dt.date.fromisoformat(a.since) if a.since else None
-    outs = run(dt.date.today(), live=a.live, since=since, limit=a.limit, dm=not a.no_dm)
+    outs = run(dt.date.today(), live=a.live, since=since, limit=a.limit, notify=not a.quiet)
     counts: Dict[str, int] = {}
     for o in outs:
         for side, v in (("OV", o.ov), ("Slack", o.slack)):

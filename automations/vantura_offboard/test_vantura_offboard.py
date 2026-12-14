@@ -263,6 +263,31 @@ class Report(unittest.TestCase):
         t = RN.report_text(D(2026, 12, 14), [], flags)
         self.assertIn("…and 5 more", t)
 
+    def test_channel_post_short_header_names_in_thread(self):
+        done = [RN.Outcome("Lena Quiroz", "NDS", "2026-12-03", ov="done", slack="done"),
+                RN.Outcome("Omar Vale", "NDS", "", ov="already", slack="done")]
+        flags = [RN.Outcome("Cy Dorn", "B2B", "", ov="2 live people named like this in OwnerVille", slack="none"),
+                 RN.Outcome("Eve Fox", "NDS", "", ov=RN.NOT_FOUND, slack="no email in OwnerVille to find their Slack")]
+        head, replies = RN.post_text(D(2026, 12, 14), done, flags, ["U1", "U2", "U3", "U4"])
+        self.assertIn("<@U1> <@U2> <@U3> <@U4>", head)
+        self.assertIn("Removed 2 people", head)
+        self.assertIn("1 retired in OwnerVille, 2 taken off Slack", head)
+        self.assertNotIn("Lena", head)
+        body = "\n".join(replies)
+        self.assertIn("• Lena Quiroz (left 12/3): OwnerVille + Slack", body)
+        self.assertIn("• Omar Vale: Slack", body)
+        self.assertIn("• Cy Dorn: OwnerVille: 2 live", body)
+        self.assertIn("1 more not found in OwnerVille", body)
+        self.assertNotIn("Eve Fox", body)
+
+    def test_long_lists_split_into_several_replies(self):
+        done = [RN.Outcome(f"Person Number{i} Example", "NDS", "2026-11-02", ov="done", slack="done")
+                for i in range(400)]
+        head, replies = RN.post_text(D(2026, 12, 14), done, [], ["U1"])
+        self.assertGreater(len(replies), 1)
+        self.assertTrue(all(len(r) <= RN.CHUNK for r in replies))
+        self.assertEqual(sum(r.count("• ") for r in replies), 400)
+
     def test_finished(self):
         self.assertTrue(RN.Outcome("a b", "", "", ov="already", slack="none").finished)
         self.assertFalse(RN.Outcome("a b", "", "", ov="would retire", slack="none").finished)
