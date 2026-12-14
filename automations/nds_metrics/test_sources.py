@@ -12,6 +12,7 @@ ACTIVATION = {"activation_overview", "activation_revenue",
               "activation_combined",          # 5+6 as one picture, 2026-11-27
               "activation_by_rep", "activation_by_week",
               "activation_by_week_tableau",
+              "activation_by_team",           # the same weeks by team, 2026-12-14
               # Carlos 2026-11-14: the three churn boards carry one too
               "churn_rates", "churn_by_rep", "customer_churn"}
 

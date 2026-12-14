@@ -73,6 +73,8 @@ SOURCES: Dict[str, str] = {
     "activation_by_rep": "Tableau",
     "activation_by_week": "Sara",
     "activation_by_week_tableau": "Tableau",
+    # Carlos 2026-12-14: the same weeks by team (team_activation).
+    "activation_by_team": "Tableau",
     # Carlos 2026-11-14 (screenshot of the churn boards: "These two should
     # have the source listed"): both compute off the 60-day Tableau D2D
     # order log — churn needs the lookback SaraPlus lacks.
@@ -2164,6 +2166,20 @@ def build_activation_by_week_tableau(cols, crew, today, log=print) -> Path:
                             pulled_at=pulled_at, log=log)
 
 
+def build_activation_by_team(cols, crew, today, log=print) -> Path:
+    """The last 6 weeks' activation rate by TEAM (Carlos 2026-12-14: "Do a 6
+    week activation board by teams and post on the nDS metrics thread") --
+    team_activation.build off this run's order-log pull; teams off the NDS
+    Sales Board (read only). ON_REQUEST: `--only activation_by_team`."""
+    from automations.nds_metrics import team_activation as TA
+    path = OUT_DIR / f"nds_orderlog_{today.isoformat()}.csv"
+    pulled_at = (dt.datetime.fromtimestamp(path.stat().st_mtime)
+                 if path.exists() else None)
+    return TA.build(cols, crew, today,
+                    OUT_DIR / f"nds_activation_by_team_{today.isoformat()}.png",
+                    pulled_at=pulled_at, log=log)
+
+
 def build_rep_tiers_shot(cols, crew, today, log=print) -> Path:
     from automations.nds_metrics import tableau_shots as TS
     return TS.capture("rep_tiers", OUT_DIR, log=log)
@@ -2306,7 +2322,9 @@ RETIRED = {"order_log", "churn_rates", "pending_orders",
 # teams_board --post`. Take a sid out of here to make it a daily section.
 # Carlos 2026-12-09 ("include this screenshot every morning in the NDS
 # metrics thread"): teams_board is a morning section now -- see TEXT_WHEN_NAMED.
-ON_REQUEST = {"teams_last_week", "nds_new_starts"}
+# + activation_by_team (Carlos 2026-12-14: "Do a 6 week activation board by
+# teams and post on the nDS metrics thread") -- posted that day by hand.
+ON_REQUEST = {"teams_last_week", "nds_new_starts", "activation_by_team"}
 # Sections that are not BUILT with the others: post_thread fetches them at
 # their own slot. nds_tracker (Carlos 2026-11-27) is the highlighted NDS
 # Tracker copied out of the Country Trackers thread (tracker_copy), which can
@@ -2389,6 +2407,9 @@ SECTIONS = [
      build_activation_by_week),
     ("activation_by_week_tableau", "\U0001F4C6", "NDS Activation Rate by Week Ending (Tableau)",
      build_activation_by_week_tableau),
+    # Carlos 2026-12-14: the same 6 weeks by team (NDS Sales Board teams).
+    ("activation_by_team", "\U0001F4C6", "NDS Activation Rate by Week Ending — by Team",
+     build_activation_by_team),
     # Carlos 2026-11-09: the B2B thread's Customer Churn picture, remade --
     # the NDS CHURN tab (nds_churn, 06:00) as one shot. In the thread daily
     # since 2026-11-10. The other two churn boards follow it (11/14).
@@ -2705,6 +2726,10 @@ def main(argv=None) -> int:
                     help="DM previews to this user; never touches the channel")
     ap.add_argument("--post", action="store_true",
                     help="post the live NDS Metrics thread")
+    ap.add_argument("--no-post", action="store_true",
+                    help="build only: cancels the --post `rerun nds_metrics` always carries, so a "
+                         "new board can be looked at first (`rerun preview_tab "
+                         "output/nds_metrics/<png>` brings it back to the laptop)")
     ap.add_argument("--delete-today", action="store_true",
                     help="delete today's NDS Metrics thread (Lucy's own "
                          "posts) and clear its state; pair with --repull "
@@ -2768,6 +2793,8 @@ def main(argv=None) -> int:
     ap.add_argument("--tier-columns", action="store_true",
                     help="Revenue Board: tier-bonus potential columns (preview; off by default)")
     a = ap.parse_args(argv)
+    if a.no_post:
+        a.post = False                    # base_args carry --post; build only
     FLAGS["tier_columns"] = bool(getattr(a, "tier_columns", False)) or FLAGS["tier_columns"]
     today = (dt.date.fromisoformat(a.today) if a.today else dt.date.today())
     OUT_DIR.mkdir(parents=True, exist_ok=True)
