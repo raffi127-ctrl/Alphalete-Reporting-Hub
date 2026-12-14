@@ -2187,8 +2187,8 @@ def build_pct_on_board(cols, crew, today, log=print) -> Path:
     from automations.nds_metrics import board_shots
     from automations.sales_boards.pct_block import render_pct_block
     with board_shots.week_tab(today, log=log) as tab:
-        return render_pct_block(
-            tab, OUT_DIR / f"nds_pct_on_board_{today.isoformat()}.png", log=log)
+        return board_shots.retry_export(
+            render_pct_block, tab, OUT_DIR / f"nds_pct_on_board_{today.isoformat()}.png", log=log)
 
 
 def build_teams_board(cols, crew, today, log=print) -> Path:
@@ -2203,8 +2203,8 @@ def build_teams_board(cols, crew, today, log=print) -> Path:
     from automations.sales_boards.teams_box import render_teams_box
     # Monday: last week's final, off a rewound copy (board_shots.week_tab)
     with board_shots.week_tab(today, log=log) as tab:
-        return render_teams_box(
-            tab, OUT_DIR / f"nds_teams_board_{today.isoformat()}.png", log=log)
+        return board_shots.retry_export(
+            render_teams_box, tab, OUT_DIR / f"nds_teams_board_{today.isoformat()}.png", log=log)
 
 
 def build_teams_last_week(cols, crew, today, log=print) -> Path:

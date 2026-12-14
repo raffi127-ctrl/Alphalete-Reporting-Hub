@@ -34,7 +34,26 @@ from pathlib import Path
 TEMP_TAB = "_nds_shots_tmp"
 LIVE_TAB = "NDS Sales Board"
 LAST_WEEK_TEAMS_LABEL = "Teams — Last Week (final)"
+# A range exported seconds after its tab was made came back HTTP 400 (12/14,
+# % on the Board and Teams off the rewound copy; the week board, exported after
+# a sort, went through): give the new tab a moment, and try a 400 again.
+SETTLE_S = 6.0
+EXPORT_TRIES, EXPORT_WAIT_S = 3, 8.0
 _MEMO: dict = {}
+
+
+def retry_export(fn, *args, log=print, tries: int = EXPORT_TRIES, wait: float = EXPORT_WAIT_S, **kw):
+    """fn(*args, **kw), again after a pause when the sheet export answers 400."""
+    import requests
+    for i in range(tries):
+        try:
+            return fn(*args, **kw)
+        except requests.HTTPError as e:
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            if code != 400 or i == tries - 1:
+                raise
+            log(f"[nds] sheet export answered {code} -- trying again in {wait:.0f}s")
+            time.sleep(wait)
 
 
 @contextlib.contextmanager
@@ -85,6 +104,7 @@ def week_tab(today: dt.date, log=print):
         _retry(tmp.update, values=[[want]], range_name="B2", value_input_option="RAW")
         log(f"[nds] Monday: board rolled to {shown}; shooting week {want} off a rewound copy "
             f"({len(writes)} range(s)" + (f"; gone since: {', '.join(gone)}" if gone else "") + ")")
+        time.sleep(SETTLE_S)
         yield title
     finally:
         try:

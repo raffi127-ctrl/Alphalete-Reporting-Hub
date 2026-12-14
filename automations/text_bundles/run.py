@@ -137,14 +137,14 @@ def _shoot_pct(d: Path, day: dt.date) -> Path:
     from automations.nds_metrics import board_shots as BS
     from automations.sales_boards.pct_block import render_pct_block
     with BS.week_tab(day, log=_log) as tab:        # Monday: last week's final
-        return render_pct_block(tab, d / "pct_on_board.png", log=_log)
+        return BS.retry_export(render_pct_block, tab, d / "pct_on_board.png", log=_log)
 
 
 def _shoot_teams(d: Path, day: dt.date) -> Path:
     from automations.nds_metrics import board_shots as BS
     from automations.sales_boards.teams_box import render_teams_box
     with BS.week_tab(day, log=_log) as tab:        # Monday: last week's final
-        return render_teams_box(tab, d / "teams_board.png", log=_log)
+        return BS.retry_export(render_teams_box, tab, d / "teams_board.png", log=_log)
 
 
 # Monday's board pages are last week's final: their page titles say so.

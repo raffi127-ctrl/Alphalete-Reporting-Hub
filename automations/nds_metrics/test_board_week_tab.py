@@ -63,9 +63,34 @@ def _patched(sheet, snap):
                        return_value=([{"range": "E5:K5", "values": [[1, 2, 0, "X", 3, 1, 2]]}], []))]
 
 
+class RetryExport(unittest.TestCase):
+    def _http(self, code):
+        import requests
+        e = requests.HTTPError("x")
+        e.response = mock.Mock(status_code=code)
+        return e
+
+    def test_a_400_is_tried_again(self):
+        fn = mock.Mock(side_effect=[self._http(400), "ok"])
+        with mock.patch.object(BS.time, "sleep") as sleep:
+            self.assertEqual(BS.retry_export(fn, "tab", log=lambda *_a: None), "ok")
+        self.assertEqual(fn.call_count, 2)
+        sleep.assert_called_once()
+
+    def test_other_errors_and_the_last_try_raise(self):
+        import requests
+        with mock.patch.object(BS.time, "sleep"):
+            with self.assertRaises(requests.HTTPError):
+                BS.retry_export(mock.Mock(side_effect=self._http(403)), log=lambda *_a: None)
+            fn = mock.Mock(side_effect=[self._http(400)] * BS.EXPORT_TRIES)
+            with self.assertRaises(requests.HTTPError):
+                BS.retry_export(fn, log=lambda *_a: None)
+        self.assertEqual(fn.call_count, BS.EXPORT_TRIES)
+
+
 class WeekTab(unittest.TestCase):
     def _run(self, day, sheet, snap):
-        ps = _patched(sheet, snap)
+        ps = _patched(sheet, snap) + [mock.patch.object(BS.time, "sleep")]
         for p in ps:
             p.start()
         self.addCleanup(lambda: [p.stop() for p in ps])
