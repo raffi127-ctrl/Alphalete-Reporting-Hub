@@ -85,7 +85,8 @@ configured office (offices.py):
    thread for the day it runs — Raf + Chan Park share #alphalete-sales
    (Raf 2026-08-22); every enrolled knocks/gaps office posts in its own
    metrics channel (LIVE-WIDE per Raf, same day). Structural skips (cross-
-   workspace, NDS) log and never fail the run.
+   workspace, an NDS office with no knocks and no sales) log and never
+   fail the run.
    Needs a browser login? YES (warm ownerville session — runs on Lucy 1)."""
 INCIDENT_KEY = f"standalone-{REPORT_ID}"     # prefix is load-bearing (notify)
 # Raf 2026-08-22 (via Megan): the boards go into the EXISTING daily Metrics
@@ -339,12 +340,17 @@ def run(anchor: dt.date | None = None, *, only: list[str] | None = None,
     try:
         # Only when a board in this run reads it — a B2B-only run (Carlos's
         # campaign boards) has no apps column, so no Tableau session at all.
-        if any(o.get("pss_owner") is not None for o in offices):
+        if any(o.get("pss_owner") is not None or o.get("nds_owner")
+               for o in offices):
             pss_path = A.download(we_sunday)
     except Exception as e:  # noqa: BLE001 — apps go blank, boards still post
         print(f"[wkd] ⚠ PSS crosstab failed ({type(e).__name__}: "
               f"{str(e)[:160]}) — apps columns will be blank, boards flagged "
               "INCOMPLETE.", flush=True)
+    # NDS offices' sales live in the NDS workbook (offices.nds_owner) — one
+    # download for all of them, only when this run has one.
+    nds_path = (A.nds_crosstab_today()
+                if any(o.get("nds_owner") for o in offices) else None)
 
     from automations.focus_office_att.aliases import load_aliases
     aliases_raw = load_aliases()
@@ -495,7 +501,7 @@ def run(anchor: dt.date | None = None, *, only: list[str] | None = None,
 
     # --- 2b. Compute + render, with cross-office comparison rows -----------
     # (compare_targets / all_offices imported with the cache sweep above.)
-    apps_cache: dict[str, dict | None] = {}
+    apps_cache: dict[str, tuple[dict | None, str]] = {}
     # One sales-board read per office, and only for an office that HAS one
     # (teams.SALES_BOARDS) — everybody else keeps the ungrouped board with no
     # extra Sheets call at all.
@@ -508,33 +514,40 @@ def run(anchor: dt.date | None = None, *, only: list[str] | None = None,
             teams_cache[name] = TEAMS.load(name, saturday)
         return teams_cache[name]
 
-    def _office_apps(cfg: dict):
+    def _office_apps_status(cfg: dict):
         name = cfg["name"]
         if name not in apps_cache:
-            apps_cache[name] = (
-                A.rep_apps_for_owner(pss_path, cfg["pss_owner"], aliases_map)
-                if (cfg.get("pss_owner") is not None and pss_path is not None)
-                else None)
+            apps_cache[name] = A.office_apps(cfg, pss_path, nds_path,
+                                             aliases_map, we_sunday)
         return apps_cache[name]
+
+    def _office_apps(cfg: dict):
+        return _office_apps_status(cfg)[0]
 
     for name, (cfg, ov_rows, dispo_cols) in pulled.items():
         try:
             gaps_only = B.is_gaps_only(ov_rows)
+            office_apps, apps_status = _office_apps_status(cfg)
             extra = ""
             if gaps_only:
                 extra = " — knock times + gaps (wireless office)"
-            elif cfg.get("b2b"):
-                extra = ""          # B2B has no apps source — by design
-            elif cfg.get("pss_owner") is None:
-                extra = " — ⚠ INCOMPLETE: apps not wired (NDS)"
-            elif pss_path is None:
+            elif apps_status == A.APPS_UNWIRED:
+                extra = " — ⚠ INCOMPLETE: apps not wired"
+            elif apps_status == A.APPS_UNAVAILABLE:
                 extra = " — ⚠ INCOMPLETE: apps unavailable"
-            office_apps = _office_apps(cfg)
             if not ov_rows and not office_apps:
                 if cfg.get("pss_owner") is None and not cfg.get("b2b"):
-                    print(f"[wkd] ⤳ {name}: no disposition or Time Tracker "
-                          "data + apps not wired — SKIPPED.", flush=True)
-                    skipped.append(name)
+                    # NDS (pss_owner None, nds_owner set): no knocks and no
+                    # sales → skipped, as before the NDS sales were wired.
+                    # If its sales pull failed, that is a retry, not a skip.
+                    if apps_status == A.APPS_UNAVAILABLE:
+                        print(f"[wkd] ❌ {name}: no knock data and its sales "
+                              "pull failed — not posted, retry.", flush=True)
+                        failed.append(name)
+                    else:
+                        print(f"[wkd] ⤳ {name}: no disposition or Time "
+                              "Tracker data + no sales — SKIPPED.", flush=True)
+                        skipped.append(name)
                     continue
                 # Visible absence, never a blank board (standing rule).
                 boards.append((cfg, None, extra))
@@ -606,8 +619,8 @@ def run(anchor: dt.date | None = None, *, only: list[str] | None = None,
             except Exception as e:  # noqa: BLE001
                 print(f"[wkd]   ⚠ totals json not saved for {name}: "
                       f"{type(e).__name__}: {str(e)[:120]}", flush=True)
-            if (not gaps_only and cfg.get("pss_owner") is not None
-                    and pss_path is None and name not in failed):
+            if (not gaps_only and apps_status == A.APPS_UNAVAILABLE
+                    and name not in failed):
                 failed.append(name)     # retry posts the full board
             _print_board(name, rows, dispo_cols, gaps_only=gaps_only)
             print(f"[wkd] rendered {name} -> {png}", flush=True)

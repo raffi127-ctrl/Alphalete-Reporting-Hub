@@ -234,3 +234,87 @@ def nds_rep_apps_for_owner(path: Path, owner: str,
         n = sum(_count(r[c]) for c in cols if c < len(r))
         out[rep] = out.get(rep, 0) + n
     return out
+
+
+def nds_crosstab_today(*, verbose: bool = True) -> "Path | None":
+    """The NDS crosstab for this run: a fresh download, else the copy already
+    written TODAY (the captainship build saves the same file at 4am). Never an
+    older copy — its two weeks are other weeks, and a wrong apps number is
+    worse than a visibly missing one. None = unavailable."""
+    today = dt.date.today()
+    try:
+        return Path(download_nds(today, verbose=verbose))
+    except Exception as e:  # noqa: BLE001 — the boards say INCOMPLETE instead
+        path = OUT_DIR / f"nds_pss_rep_{today.isoformat()}.csv"
+        try:
+            fresh = path.stat().st_size > 0
+        except OSError:
+            fresh = False
+        print(f"[wkd] ⚠ NDS crosstab pull failed ({type(e).__name__}: "
+              f"{str(e)[:160]}) — "
+              + (f"using today's copy on disk ({path.name})" if fresh
+                 else "NDS apps blank, boards flagged INCOMPLETE"),
+              flush=True)
+        return path if fresh else None
+
+
+def merge_apps(*sources: "dict[str, int] | None") -> "dict[str, int] | None":
+    """{rep: apps} summed across sources (None skipped), or None when EVERY
+    source is None — blank, never a 0 nobody measured. A rep spelled with
+    different case/spacing in two workbooks is one rep. Pure."""
+    got = [s for s in sources if s is not None]
+    if not got:
+        return None
+    out: dict[str, int] = {}
+    names: dict[str, str] = {}
+    for src in got:
+        for rep, n in src.items():
+            name = names.setdefault(" ".join(str(rep).lower().split()), rep)
+            out[name] = out.get(name, 0) + int(n or 0)
+    return out
+
+
+# What office_apps says about a board's apps columns.
+APPS_OK = "ok"                  # every source it reads came down
+APPS_NONE = "none"              # B2B: no sales source, by design — no columns
+APPS_UNWIRED = "unwired"        # no owner to read sales for (should not happen)
+APPS_UNAVAILABLE = "unavailable"  # a source it reads failed → INCOMPLETE
+
+
+def office_apps(cfg: dict, pss_path: "Path | None", nds_path: "Path | None",
+                aliases_map: dict[str, list[str]], we_sunday: dt.date,
+                ) -> "tuple[dict[str, int] | None, str]":
+    """(apps, status) for one weekly board.
+
+    A D2D office reads the D2D PSS crosstab (pss_owner). An NDS office
+    (nds_owner) reads the NDS crosstab AND the D2D one, summed — the same two
+    sources the captainship boards add for an NDS captain, since an NDS office
+    can still sell fiber. Either crosstab missing → APPS_UNAVAILABLE (whatever
+    did come down is still shown). A D2D read error raises, as it always has
+    (that office's render fails and retries); an NDS read error — owner or week
+    not in the file — counts as unavailable, never as a quiet 0."""
+    if cfg.get("b2b"):
+        return None, APPS_NONE
+    nds_owner = cfg.get("nds_owner")
+    d2d_owner = cfg.get("pss_owner") or nds_owner
+    if not d2d_owner:
+        return None, APPS_UNWIRED
+    d2d = (rep_apps_for_owner(pss_path, d2d_owner, aliases_map)
+           if pss_path is not None else None)
+    if not nds_owner:
+        return d2d, APPS_OK if d2d is not None else APPS_UNAVAILABLE
+    nds = None
+    if nds_path is not None:
+        try:
+            nds = nds_rep_apps_for_owner(nds_path, nds_owner, aliases_map,
+                                         we_sunday)
+        except Exception as e:  # noqa: BLE001
+            print(f"[wkd]   ⚠ NDS apps for {nds_owner}: {type(e).__name__}: "
+                  f"{str(e)[:160]}", flush=True)
+    if nds == {}:
+        # Same contract as the D2D read (absent = no sales), but said out loud
+        # so a name the crosstab spells differently shows up in the log.
+        print(f"[wkd]   NDS crosstab has no sales for {nds_owner} that week "
+              "(check the ICD Aliases sheet if that's wrong)", flush=True)
+    ok = d2d is not None and nds is not None
+    return merge_apps(d2d, nds), APPS_OK if ok else APPS_UNAVAILABLE

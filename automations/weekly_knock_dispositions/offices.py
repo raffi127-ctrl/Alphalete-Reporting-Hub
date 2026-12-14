@@ -25,7 +25,16 @@ Row fields (the explicit row and derived rows share this shape):
   pss_owner        Owner Name to slice from the D2D PSS crosstab; None =
                    apps not wired for this office (NDS offices — their
                    sales live in the NDS workbook, not DailyRepBDreportpull)
-                   → apps columns render blank + the post is flagged.
+                   → apps columns render blank + the post is flagged —
+                   unless nds_owner is set.
+  nds_owner        NDS offices only (None elsewhere): the owner whose sales
+                   are read from the NDS workbook (apps.nds_rep_apps_for_owner)
+                   AND the D2D PSS crosstab, summed — the same two sources the
+                   captainship boards add for an NDS captain, because an NDS
+                   office can still sell fiber (Isaiah knocks RES AT&T).
+                   pss_owner stays None for them on purpose: it is also the
+                   Focus Report tab fallback in weekly_knocks_focus, and the
+                   no-data SKIP branch in run.py keys on it.
   channel_id/channel_name/header_label
                    where this office's Sunday Metrics thread lives; empty
                    channel_id = the default #alphalete-sales.
@@ -96,8 +105,8 @@ _EXCLUDED_KEYS: set[str] = set()
 # record knock TIMES: Lucy's gap call-outs fire in
 # #precision-management-att-sales off the same ownerville Time Tracker this
 # board reads ("65+ min since a door", 2026-11-14). So he gets the reduced
-# knock-times + gaps board, the same shape isaiah (wireless) gets, with the
-# apps columns blank + flagged because NDS sales live in the NDS workbook.
+# knock-times + gaps board, the same shape isaiah (wireless) gets; his sales
+# come from the NDS workbook (nds_owner, 2026-12-14).
 # If the Time Tracker comes back empty he is SKIPPED, not posted blank
 # (run.py's no-data branch for a pss_owner=None office) — the standing
 # never-post-blank rule holds either way.
@@ -185,9 +194,13 @@ def enrolled_offices() -> list[dict]:
             # to drift onto another campaign and return zero rows silently.
             # knocks_pull owns the answer so both knocks reports agree.
             "campaign_id": _campaign_for(_name),
-            # NDS sales live in the NDS workbook, not the D2D PSS this
-            # report pulls — apps stay blank + flagged until that's wired.
+            # NDS sales live in the NDS workbook, not the D2D PSS — so an
+            # NDS office reads them through nds_owner (run.py sums both
+            # workbooks for it). Megan 2026-12-14, after Dana Iverson's board
+            # posted "INCOMPLETE: apps not wired (NDS)": "we shouldn't be
+            # posting blank stuff for them".
             "pss_owner": None if nds else o.owner,
+            "nds_owner": o.owner if nds else None,
             "channel_id": o.channel_id,
             "channel_name": o.channel_name,
             "header_label": o.header_label,
