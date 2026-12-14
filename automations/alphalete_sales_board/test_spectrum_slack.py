@@ -86,7 +86,8 @@ def book():
     pairs = [("tori whetsel", "Alphaletes"), ("erron ferrand", "Alphaletes"),
              ("gage schemet", "Alphaletes"), ("khalil lofton", "Alphaletes"),
              ("hank tran", "Se7en Sins"), ("alex one", "Ceaseless"),
-             ("alex two", "Hashiras"), ("mohammad samandary", "Hashiras")]
+             ("alex two", "Hashiras"), ("mohammad samandary", "Hashiras"),
+             ("jordan ruiz", "Ceaseless")]
     return T.TeamBook(teams=["Alphaletes", "Ceaseless", "Hashiras", "Se7en Sins"],
                       _exact=dict(pairs), _plain=dict(pairs), _short={})
 
@@ -279,6 +280,10 @@ class Nicknames(unittest.TestCase):
                           ("Michael Lowing", "Alphaletes"),
                           ("Michael Carroll Clark", "Hashiras"),
                           ("Alexis Palma", "Alphaletes")])
+
+    def test_jordy_is_jordan_on_ceaseless(self):
+        got = S.resolve([dict(names=["Jordy"], Int=1, TV=0, NL=0)], book())
+        self.assertEqual((got[0]["name"], got[0]["team"]), ("Jordan Ruiz", "Ceaseless"))
 
     def test_off_the_board_he_shows_as_posted(self):
         others = T.TeamBook(teams=["Alphaletes"], _exact={"tori whetsel": "Alphaletes"},

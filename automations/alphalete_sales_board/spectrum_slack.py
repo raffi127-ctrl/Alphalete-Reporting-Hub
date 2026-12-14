@@ -78,6 +78,9 @@ NICKNAMES = {
     # "Mike" is never Carroll Clark: twice he and "Michael" were separate lines
     # in one post. The board's only other Michael; sells with Nik (same team).
     "mike": "Michael Lowing",
+    # Jordy's line first appeared in a post from Jordan Ruiz's own account
+    # (12/14 4:11 PM); the board's only Jordan.
+    "jordy": "Jordan Ruiz",
 }
 
 PRODUCTS = ("Int", "TV", "NL")
