@@ -24,8 +24,14 @@ class RemovalsHeldForAnOfficeThatMayNotMark(unittest.TestCase):
         whether that office marks BOB. What protects them now is `decide`,
         not this list, and if cards come off their phone that should not
         have, this is the first place to look."""
-        self.assertEqual(rules.HOLD_REMOVALS, {})
+        self.assertEqual(set(rules.HOLD_REMOVALS), {"Kareem Abdul-Sultan"})
         self.assertEqual(rules.removals_held("Cyrus Wade"), "")
+
+    def test_kareem_is_held_until_his_ownerville_access(self):
+        """Megan 12/14: the Lucys can't see his office in OwnerVille, so a
+        release can't check his people; held on purpose, the evening pass
+        stops failing on him."""
+        self.assertIn("Office Access", rules.removals_held("Kareem Abdul-Sultan"))
 
     def test_the_hold_still_works_if_somebody_is_put_back_on_it(self):
         """The list is empty, not deleted. A future office that reads empty

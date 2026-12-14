@@ -169,7 +169,18 @@ def restore(entry: dict, facts: dict, today: dt.date) -> Tuple[bool, str]:
 # loses cards after NOT_HIRED_DAYS, which is the risk that was being held
 # against -- if people come off Cyrus Wade's phone who should not have,
 # this is the first place to look.
-HOLD_REMOVALS = {}
+#
+# KAREEM ABDUL-SULTAN (Megan 2026-12-14, "yes, mark him held"). Not a
+# marking question: the Lucys have no Office Access to his office in
+# OwnerVille (new owner, training in Raf's office), so --release-brake can't
+# check one of his people and refuses -- and the brake then failed the
+# evening pass for him every night. Held on purpose, the pass stops counting
+# him. TAKE HIM OFF once his Office Access is granted, then release him by
+# hand (dry run first).
+HOLD_REMOVALS = {
+    "Kareem Abdul-Sultan": "held on purpose until the Lucys get OwnerVille "
+                           "Office Access to his office (Megan 12/14)",
+}
 
 
 def removals_held(owner: str) -> str:
