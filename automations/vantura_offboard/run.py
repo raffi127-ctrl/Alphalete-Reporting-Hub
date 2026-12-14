@@ -676,24 +676,42 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
         return outs
 
     done, new_flags = [], []
+    today_s = today.isoformat()
     for g, o in zip(todo, outs):
         prev = state.get(g.key, {})
         quiet = settled(o.ov) and settled(o.slack)
         flag = "" if quiet else f"OV={o.ov} | Slack={o.slack}"
-        if any(n.startswith("acted") for n in o.notes) and (o.ov == "done" or o.slack == "done"):
+        acted = (any(n.startswith("acted") for n in o.notes)
+                 and (o.ov == "done" or o.slack == "done"))
+        if acted:
             done.append(o)
         if flag and flag != prev.get("flag") and "would " not in flag:
             new_flags.append(o)
         state[g.key] = {"name": o.name, "gone": o.gone, "ov": o.ov, "slack": o.slack,
-                        "flag": flag, "finished": o.finished, "updated": today.isoformat()}
+                        "flag": flag, "finished": o.finished, "updated": today_s,
+                        "acted": today_s if acted else prev.get("acted", ""),
+                        "posted": False if acted else prev.get("posted", True)}
+    # Removals made earlier today by a run that didn't post (a --quiet test)
+    # ride along in this post, so the channel gets ONE list for the day.
+    keys_now = {g.key for g, o in zip(todo, outs) if o in done}
+    earlier = [Outcome(v.get("name", k), "", v.get("gone", ""), ov=v.get("ov", ""),
+                       slack=v.get("slack", ""))
+               for k, v in state.items()
+               if k not in keys_now and v.get("acted") == today_s
+               and v.get("posted") is False]
+    to_post = earlier + done
     save_state(state)
-    if notify and done:
+    if notify and to_post:
         try:
-            post_recruiting(today, done, new_flags, logfn)
+            post_recruiting(today, to_post, new_flags, logfn)
+            for v in state.values():
+                if v.get("acted") == today_s:
+                    v["posted"] = True
+            save_state(state)
         except Exception as e:                                  # noqa: BLE001
             logfn(f"  ⚠ recruiting channel post failed: {type(e).__name__}: {e}")
             try:
-                dm_carlos(report_text(today, done, new_flags)
+                dm_carlos(report_text(today, to_post, new_flags)
                           + f"\n_(couldn't post in the recruiting channel: {type(e).__name__})_")
             except Exception as e2:                             # noqa: BLE001
                 logfn(f"  ⚠ DM to {OWNER} failed too: {type(e2).__name__}: {e2}")
