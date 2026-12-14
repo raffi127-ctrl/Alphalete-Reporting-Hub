@@ -903,6 +903,17 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
     # standing on the right page with the bookmarklet in hand.
     if not drive.to_roster(page, log=log):
         raise RuntimeError("could not reach Apex's roster — nothing was touched")
+    # WHICH ENGINE SOURCE IS THIS, REALLY. The applied-release stamp cannot
+    # answer that: selfupdate writes it on its failure paths too, so a box
+    # reports a release it may not be running. Two whole afternoons went on
+    # inferring the answer from the SHAPE of a message (2026-12-14) -- is
+    # that the comma-joined refusal or the piped one, so is this .14.1 or
+    # .14.3. A fingerprint of the engine source settles it in one line, and
+    # it is the source actually about to be evaluated, not a file read
+    # separately and hoped to be the same.
+    import hashlib as _hl
+    log("  engine source %s (filler.py)"
+        % _hl.sha256(drive.F._JS.encode("utf-8")).hexdigest()[:12])
     if not drive.load(page, people, week_start.strftime("%m/%d/%Y"), log=log):
         raise RuntimeError("the Apex engine did not load — nothing was touched")
     if not drive.ready(page):
