@@ -247,6 +247,24 @@ class Decide(unittest.TestCase):
         self.assertIsNotNone(acct)
 
 
+class LoginsInUse(unittest.TestCase):
+    def test_login_owner_keeps_ownerville_but_loses_slack(self):
+        g = RL.Gone("Lena Quiroz", "NDS", D(2026, 11, 25), "11.29", 3)
+        o, rec, acct = RN.decide(g, [rep("Lena Quiroz", email="lq@x.com")], [], Cli(), users(),
+                                 logins=["Lena Quiroz"])
+        self.assertEqual(o.ov, RN.OV_KEPT)
+        self.assertIsNone(rec)
+        self.assertEqual(o.slack, "would deactivate")
+        self.assertIsNotNone(acct)
+
+    def test_login_owners_read_from_payroll_transfers(self):
+        vals = [["Customer", "Sale Date", "From Rep", "To Rep", "Note"],
+                ["", "", "Lena Quiroz", "Omar Vale", "Omar sold under Lena's login"],
+                ["", "", "Nico Paul Arce", "Nico Arce", "spelling fix"],
+                ["", "", "Lena Quiroz", "Cy Dorn", ""]]
+        self.assertEqual(RL.login_owners(vals), ["Lena Quiroz"])
+
+
 class Report(unittest.TestCase):
     def test_done_flags_and_unfound(self):
         done = [RN.Outcome("Lena Quiroz", "NDS", "2026-12-03", ov="done", slack="done")]

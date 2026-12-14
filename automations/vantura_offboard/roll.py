@@ -27,6 +27,11 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 SHEET_ID = "1Hltk25zTudsaoYJFKvKqWlpT_4MF5_ZZq734XKVCJKY"   # Vantura Master Sales Board
 ROLL_TAB, ALIAS_TAB = "Roll Call", "Name Aliases"
+# Sales placed under someone else's SaraPlus login (Customer | Sale Date |
+# From Rep | To Rep | ...). A From Rep whose login others still sell under
+# stays in OwnerVille: retiring them could shut the login off (Esmeralda
+# Gonzalez, terminated 11/25, still Jacob's/Eduardo's/Rocco's login 12/13).
+TRANSFERS_TAB = "Payroll Transfers"
 BOARD_TABS = ("NDS Sales Board", "Verizon Sales Board")
 
 # Roll Call headers (row 2), found by label: the bound script owns the layout.
@@ -170,6 +175,23 @@ def candidates(roll_vals: List[list], boards: Dict[str, List[list]],
     return gone, skipped, sorted(here)
 
 
+def login_owners(vals: List[list]) -> List[str]:
+    """From Reps on Payroll Transfers whose login someone ELSE sells under
+    (a row whose From and To are one person is a spelling fix, not a login)."""
+    if not vals:
+        return []
+    try:
+        h, c = _header(vals, ("from rep", "to rep"))
+    except RuntimeError:
+        return []
+    out = []
+    for r in vals[h + 1:]:
+        fr, to = _cell(r, c["from rep"]), _cell(r, c["to rep"])
+        if fr and to and not same_person(fr, to) and fr not in out:
+            out.append(fr)
+    return out
+
+
 def read(sh) -> dict:
     """Every range candidates() needs, in one batch call. Only the Roll Call is
     required; a missing alias tab or board just means less protection data,
@@ -177,11 +199,13 @@ def read(sh) -> dict:
     titles = {ws.title for ws in sh.worksheets()}
     if ROLL_TAB not in titles:
         raise RuntimeError(f"no '{ROLL_TAB}' tab in the Vantura master")
-    want = [(ROLL_TAB, "A1:P4000")] + [(t, "A1:P80") for t in BOARD_TABS] + [(ALIAS_TAB, "A1:B500")]
+    want = ([(ROLL_TAB, "A1:P4000")] + [(t, "A1:P80") for t in BOARD_TABS]
+            + [(ALIAS_TAB, "A1:B500"), (TRANSFERS_TAB, "A1:H500")])
     want = [(t, r) for t, r in want if t in titles]
     got = sh.values_batch_get([f"'{t}'!{r}" for t, r in want]).get("valueRanges", [])
     vals = {t: g.get("values", []) for (t, _), g in zip(want, got)}
     return {"roll": vals[ROLL_TAB],
             "boards": {t: vals[t] for t in BOARD_TABS if t in vals},
             "aliases": alias_pairs(vals.get(ALIAS_TAB, [])),
-            "missing": [t for t in (*BOARD_TABS, ALIAS_TAB) if t not in titles]}
+            "login_owners": login_owners(vals.get(TRANSFERS_TAB, [])),
+            "missing": [t for t in (*BOARD_TABS, ALIAS_TAB, TRANSFERS_TAB) if t not in titles]}

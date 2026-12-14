@@ -66,6 +66,10 @@ LIVE_ROSTERS = ("active", "lead")    # ov_retire.roster's names for p=20's live 
 _OFFICE_CH = re.compile(r"office-recruiting-(\d+)$")
 
 OV_DONE = ("done", "already")
+# Kept on purpose: others sell under their SaraPlus login (roll.TRANSFERS_TAB).
+# Not "finished", so a later run retires them once the transfers stop; never
+# flagged either -- it isn't a problem for a person to fix.
+OV_KEPT = "kept: others still sell under their SaraPlus login"
 SLACK_DONE = ("done", "already", "none")
 
 
@@ -257,11 +261,16 @@ def deactivate(cli, acct: dict) -> str:
 # ----------------------------------------------------------------- the pass
 
 def decide(g: RL.Gone, reps: List[dict], here: List[str], cli,
-           users: Optional[dict]) -> Tuple[Outcome, Optional[dict], Optional[dict]]:
+           users: Optional[dict], logins: List[str] = ()
+           ) -> Tuple[Outcome, Optional[dict], Optional[dict]]:
     """LOOK only: (outcome with what WOULD happen, record to retire, account to
-    deactivate). A moved-office Slack veto stops the OwnerVille retire too."""
+    deactivate). A moved-office Slack veto stops the OwnerVille retire too;
+    a login others still sell under keeps the OwnerVille record (Slack still
+    comes off)."""
     o = Outcome(g.name, g.campaign, g.gone.isoformat() if g.gone else "")
     ov_status, rec, email = pick_ov(g.name, g.gone, reps, here)
+    if ov_status == "ok" and any(RL.same_person(g.name, x) for x in logins):
+        ov_status = OV_KEPT
     o.email = email
     if rec:
         o.ov_record = rec["name"]
@@ -391,7 +400,7 @@ def post_text(day: dt.date, done: List[Outcome], flags: List[Outcome],
     """(short header for the channel, thread replies with the names)."""
     n_ov = sum(1 for o in done if o.ov == "done")
     n_sl = sum(1 for o in done if o.slack == "done")
-    real = [o for o in flags if o.ov != NOT_FOUND]
+    real = [o for o in flags if o.ov not in (NOT_FOUND, OV_KEPT)]
     unfound = [o for o in flags if o.ov == NOT_FOUND]
     who = "person" if len(done) == 1 else "people"
     head = (f"🧹 *Roll Call cleanup* · {day.month}/{day.day} "
@@ -404,6 +413,8 @@ def post_text(day: dt.date, done: List[Outcome], flags: List[Outcome],
     for o in done:
         did = " + ".join(x for x, ok in (("OwnerVille", o.ov == "done"),
                                          ("Slack", o.slack == "done")) if ok)
+        if o.ov == OV_KEPT:
+            did += " (kept in OwnerVille: others still sell under their SaraPlus login)"
         lines.append(f"• {o.name}{_left(o)}: {did}")
     if real:
         lines += ["", "*Couldn't do, needs a person*"]
@@ -494,7 +505,8 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
                   f"(start date sample {sample!r} -> {_start_date({'start': sample})})")
             if n_live == 0:
                 raise RuntimeError(f"office {OFFICE} shows no live reps -- wrong office?")
-            decided = [(g, *decide(g, reps, here, cli, users)) for g in todo]
+            decided = [(g, *decide(g, reps, here, cli, users, sheet["login_owners"]))
+                       for g in todo]
             shared_dedupe(decided)
             for g, o, rec, acct in decided:
                 if live and (rec or acct) and (not limit or acted < limit):
@@ -528,7 +540,8 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
     done, new_flags = [], []
     for g, o in zip(todo, outs):
         prev = state.get(g.key, {})
-        flag = "" if o.finished else f"OV={o.ov} | Slack={o.slack}"
+        quiet = o.finished or (o.ov == OV_KEPT and o.slack in SLACK_DONE)
+        flag = "" if quiet else f"OV={o.ov} | Slack={o.slack}"
         if any(n.startswith("acted") for n in o.notes) and (o.ov == "done" or o.slack == "done"):
             done.append(o)
         if flag and flag != prev.get("flag") and "would " not in flag:
