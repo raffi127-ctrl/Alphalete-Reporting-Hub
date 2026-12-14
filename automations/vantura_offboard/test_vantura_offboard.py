@@ -297,6 +297,13 @@ class KeepAndAtef(unittest.TestCase):
         self.assertFalse(RN.similar("Jose Ramos", "Jose Rodriguez"))
         self.assertFalse(RN.similar("Lena Quiroz", "Omar Vale"))
 
+    def test_atef_sales_channel_means_moved(self):
+        o, rec, acct = RN.decide(self.G, [rep("Lena Quiroz", email="lq@x.com")], [],
+                                 Cli(["domin8-nds-sales"]), users())
+        self.assertIsNone(rec)
+        self.assertIsNone(acct)
+        self.assertIn("Atef's office", o.slack)
+
     def test_gp_sales_membership_is_noted(self):
         o, _, acct = RN.decide(self.G, [rep("Lena Quiroz", email="lq@x.com")], [],
                                Cli(["alphalete-gp-sales"]), users())

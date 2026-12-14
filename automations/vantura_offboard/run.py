@@ -79,10 +79,13 @@ KEEP_OV = "kept in OwnerVille (Carlos's call)"
 KEEP_SLACK = "kept on Slack (Carlos's call)"
 # Carlos 12/13: "check for names that have active selling under atef C ... if
 # theres a similar name send to me and don't remove anywhere." Source: the
-# org-wide 30-day Tableau order log Lucy 1's 3am harvest already downloads
-# (owner_rep_audit.sellers.RECENT_CSV); Atef's rows are the ones whose
-# owner/office column says CHOUDHURY.
-ATEF_KEY = "CHOUDHURY"
+# NDS order log (atef_sellers); the org-wide 3am order log on Lucy 1 does NOT
+# carry Atef's office (checked 12/13).
+ATEF_TOKENS = ("ATEF", "CHOUDHURY")  # the export's Owner & Office cell
+ATEF_DAYS = 30
+# Atef's office channels besides his '*-office-recruiting-23467' (which the
+# moved-office rule already catches): an account in one of these works for him.
+ATEF_CHANNELS = ("domin8",)          # #domin8-nds-sales
 GP_SALES = "gp-sales"               # #alphalete-gp-sales, Carlos's sales channel
 
 
@@ -237,40 +240,27 @@ def similar(a: str, b: str) -> bool:
     return hits >= 2
 
 
-def atef_sellers(today: dt.date) -> Tuple[Dict[str, dt.date], str]:
-    """({rep: last sale date} for Atef's office in the last 30 days, '' or why
-    the order log couldn't be used). Read-only."""
-    from automations.owner_rep_audit.sellers import MAX_AGE_DAYS, RECENT_CSV
-    from automations.due_diligence import first_sale as FS
-    from automations.due_diligence.pull import _read_utf16_tsv
+def atef_sellers(today: dt.date, logfn=print) -> Tuple[Dict[str, dt.date], str]:
+    """({rep: last order date} for Atef's office over the last 30 days, '' or
+    why it couldn't be read). Atef sells NDS (Khalil's captainship): the same
+    NDS-SN ORDERLOG export the captain report pulls on Lucy 1, sliced by the
+    Owner & Office cell ("ATEF CHOUDHURY [domin8 ...]"). Read-only; the
+    export is cached per day under output/nds_churn/."""
+    from automations.nds_churn import captain_report as CR
+    from automations.nds_churn import compute as C
     try:
-        age = (dt.datetime.now() - dt.datetime.fromtimestamp(RECENT_CSV.stat().st_mtime)).days
-    except OSError:
-        return {}, f"no org order log at {RECENT_CSV}"
-    if age > MAX_AGE_DAYS:
-        return {}, f"the org order log is {age} days old"
-    try:
-        rows = _read_utf16_tsv(RECENT_CSV)
-        ri, oi, ii, ai = FS._cols(rows[0])
+        path = CR.pull_long(today, logfn, days=ATEF_DAYS)
+        _, _, lines = C.load_owner_lines(path, log=logfn, owner_tokens=ATEF_TOKENS)
     except Exception as e:                                      # noqa: BLE001
-        return {}, f"order log unreadable ({type(e).__name__})"
-    hits = [0] * len(rows[0])
-    for r in rows[1:]:
-        for j, c in enumerate(r[:len(hits)]):
-            if ATEF_KEY in c.upper():
-                hits[j] += 1
-    if not any(hits):
-        return {}, "Atef's office isn't in the org order log"
-    col = max(range(len(hits)), key=hits.__getitem__)
+        return {}, f"couldn't read the NDS order log ({type(e).__name__}: {e})"[:220]
     out: Dict[str, dt.date] = {}
-    for r in rows[1:]:
-        if col < len(r) and ATEF_KEY in r[col].upper():
-            rep = (r[ri] if ri < len(r) else "").strip()
-            d = FS._sale_date(r[oi] if oi < len(r) else "",
-                              r[ii] if 0 <= ii < len(r) else "",
-                              r[ai] if 0 <= ai < len(r) else "") or today
-            if rep and rep.lower() not in ("total", "grand total"):
-                out[rep] = max(out.get(rep, d), d)
+    for ln in lines:
+        rep = str(ln.get("rep") or "").strip()
+        d = ln.get("order_date") or today
+        if rep:
+            out[rep] = max(out.get(rep, d), d)
+    if not out:
+        return {}, "no lines for Atef's office in the NDS order log"
     return out, ""
 
 
@@ -338,6 +328,9 @@ def pick_slack(email: str, cli, users: Optional[dict],
     other = other_office(chans)
     if other:
         return f"also in {other}, moved office?", None
+    atef_ch = next((c for c in chans if any(k in c for k in ATEF_CHANNELS)), "")
+    if atef_ch:
+        return f"also in #{atef_ch}, Atef's office, moved office?", None
     return "ok", {"id": u["id"], "name": name,
                   "gp_sales": any(GP_SALES in c for c in chans)}
 
@@ -577,7 +570,7 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
     logfn(f"  keep list ({KEEP_TAB}): {len(keep)} name(s)"
           + (": " + "; ".join(f"{n} [OV {'keep' if a else 'go'} / Slack {'keep' if b else 'go'}]"
                               for n, (a, b) in keep.items()) if keep else ""))
-    atef, atef_err = atef_sellers(today)
+    atef, atef_err = atef_sellers(today, logfn)
     if atef_err:
         logfn(f"  ⚠ Atef check unavailable: {atef_err}")
         if live:
