@@ -352,10 +352,11 @@ class NotOnCharterIsRetriedSoon(unittest.TestCase):
             out = R.bg_queue(now.date(), live=False, log=logged.append)
         return out.get("would", [])
 
-    def _job(self, status):
+    def _job(self, status, why=""):
         return [{"job_id": "j", "mode": "live",
                  "people": ["Abigail Whirley", "Katy Gossett"],
-                 "answer": {"people": {"Abigail Whirley": {"status": status},
+                 "answer": {"people": {"Abigail Whirley": {"status": status,
+                                                           "why": why},
                                        "Katy Gossett": {"status": "uploaded"}}}}]
 
     def test_not_found_is_handed_over_again_after_30_min(self):
@@ -367,3 +368,14 @@ class NotOnCharterIsRetriedSoon(unittest.TestCase):
 
     def test_any_other_answer_still_waits_the_full_window(self):
         self.assertEqual(self._queue(self._job("error"), 40), [])
+        self.assertEqual(self._queue(self._job(
+            "error", "page 1 does not say Order Result: PASSED"), 40), [])
+
+    def test_a_sterling_download_hiccup_is_tried_again_soon(self):
+        # 12/14: Isabel Medina, Claudia Appel -- "download failed (ReportError)"
+        self.assertEqual(self._queue(self._job(
+            "error", "download failed (ReportError)"), 40), ["Abigail Whirley"])
+        self.assertEqual(self._queue(self._job(
+            "error", "search failed (TimeoutError)"), 40), ["Abigail Whirley"])
+        self.assertEqual(self._queue(self._job(
+            "error", "download failed (ReportError)"), 10), [])

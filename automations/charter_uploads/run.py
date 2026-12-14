@@ -162,6 +162,15 @@ def bg_owed(values) -> list:
             if p.bg_status.strip().lower().startswith("pass") and not p.bg_done]
 
 
+def _retry_soon(answer: dict) -> bool:
+    """Answers that go stale fast: not on Charter yet, or Sterling's search
+    or Download failing this once (bg_queue)."""
+    st = answer.get("status")
+    why = str(answer.get("why") or "").lower()
+    return st == "not_found" or (
+        st == "error" and why.startswith(("download failed", "search failed")))
+
+
 def bg_queue(day: dt.date, *, live: bool, dry_job: bool = False,
              log=print) -> Dict:
     """Hand the people owed a report to the office's computer.
@@ -191,9 +200,15 @@ def bg_queue(day: dt.date, *, live: bool, dry_job: bool = False,
         # came back "not_found", and then sat out BG_RETRY_MIN with a passed
         # report and nothing uploaded. That answer goes stale the moment
         # somebody adds them, so it holds them back only BG_NOT_FOUND_RETRY_MIN.
+        # A STERLING HICCUP IS NOT A 3-HOUR WAIT EITHER (same day): Isabel
+        # Medina's and Claudia Appel's Download gave no file in 180 s while
+        # Abigail's, in the same job, came through -- Sterling being slow,
+        # not their report. A failed search or download is tried again on
+        # the same short clock; any other answer (a report that is not
+        # PASSED, a PDF that fails its check) keeps the full window.
         answers = (j.get("answer") or {}).get("people") or {}
         for n in j["people"]:
-            if ((answers.get(n) or {}).get("status") == "not_found"
+            if (_retry_soon(answers.get(n) or {})
                     and age >= C.BG_NOT_FOUND_RETRY_MIN):
                 continue
             recent.add(n)
