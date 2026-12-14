@@ -264,9 +264,32 @@ def to_roster(page, log=print) -> bool:
             }""")
         except Exception:      # noqa: BLE001
             said = ''
+        if not said:
+            # NO DIALOG, NO MODAL, AND THE LINK IS FOUND AND CLICKED -- the
+            # URL simply does not change (2026-12-14, with the modal answer
+            # shipped and silent). That is a CanDeactivate guard returning
+            # false on its own: Angular asks the component "may I leave?",
+            # the half-filled form says no, and the route is cancelled with
+            # nothing drawn and nothing to answer.
+            #
+            # Nothing in the page will talk us out of it, so stop trying to:
+            # reload. A reload is not a route -- the guard does not run -- and
+            # the beforeunload box it does raise is the one kind we have
+            # always been able to accept, by the handler registered above.
+            # The form comes back empty, nothing is dirty, and the nav link
+            # works the way it does on any other page.
+            log("  nothing in the page was holding it -- reloading to drop "
+                "the half-filled form")
+            try:
+                page.reload(wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(1500)
+            except Exception as e:   # noqa: BLE001
+                log("  the reload itself failed: %s" % type(e).__name__)
         if said:
             log("  a page modal was holding it -- %s" % said)
             page.wait_for_timeout(900)
+        # ONE MORE GO AT THE LINK, whichever of the two cleared the way.
+        if "/roster" not in (page.url or "").lower():
             try:
                 page.evaluate(r"""() => {
                     const a = [...document.querySelectorAll('a[href]')].find(

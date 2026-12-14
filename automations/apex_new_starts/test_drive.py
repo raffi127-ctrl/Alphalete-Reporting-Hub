@@ -1652,3 +1652,36 @@ def test_a_leave_modal_nobody_understands_is_named_not_guessed_at():
 
     assert drive.to_roster(_P(), log=lambda *a: said.append(a[0])) is False
     assert any("Save and leave" in s for s in said), said
+
+
+def test_a_guard_that_draws_nothing_is_answered_by_reloading():
+    """No dialog, no modal, and the nav link found and clicked -- the URL
+    just does not change (2026-12-14, with the modal answer shipped and
+    silent). That is a CanDeactivate guard saying no on its own, with
+    nothing to press. A reload is not a route, so the guard never runs."""
+    did = {"reload": 0, "nav": 0}
+
+    class _P:
+        url = "https://apex.example/employees/new"
+        def on(self, *a, **k): pass
+        def remove_listener(self, *a, **k): pass
+        def wait_for_timeout(self, *a, **k): pass
+        def reload(self, *a, **k):
+            did["reload"] += 1
+        def wait_for_url(self, *a, **k):
+            if did["reload"]:
+                self.url = "https://apex.example/roster"
+            else:
+                raise RuntimeError("the guard cancelled it")
+        def evaluate(self, js, *a, **k):
+            if "__ansGoSpa" in js:
+                return False
+            if "WORDS" in js:
+                return ""              # nothing drawn, nothing to answer
+            did["nav"] += 1
+            return "/roster"
+
+    p = _P()
+    assert drive.to_roster(p, log=lambda *a: None) is True
+    assert did["reload"] == 1, "it never reloaded"
+    assert did["nav"] == 2, "the nav link was not tried again after the reload"
