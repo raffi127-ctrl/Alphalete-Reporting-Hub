@@ -388,6 +388,17 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
                                                     names, look)
                 store.save(office_id, st)
                 _log("%-30s %s  (%.0fs)" % (prof["title"], result[prof["title"]], time.time() - t1))
+                # EACH ACCOUNT'S NUMBERS GO ON THE LIST AS SOON AS IT IS DONE
+                # (Carlos 2026-12-13: "make it happen faster"). They used to wait
+                # for the last account, so 28 numbers found by 6:20 PM sat in
+                # memory until 6:45 while the push walked past those people. The
+                # merge is by name + account, so writing again at the end is safe.
+                if names and look_info is not None and any(
+                        r.get("status") == "found" for r in (look.get(prof["title"]) or [])):
+                    try:
+                        save_lookups(look, today, report, walk_out)
+                    except Exception as e:  # noqa: BLE001 -- the end-of-run save still runs
+                        _log("phone lookups: early save failed (%s)" % type(e).__name__)
                 time.sleep(2)
     finally:
         O._clear_lock()

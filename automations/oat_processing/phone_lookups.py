@@ -142,6 +142,13 @@ def _cache_path() -> Path:
     return _root() / "output" / ("phone-lookups%s.json" % config.FILE_SUFFIX)
 
 
+def _csv_mtime() -> float:
+    try:
+        return _csv_path().stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def _csv_path() -> Path:
     return _root() / "output" / MANUAL_CSV
 
@@ -219,9 +226,27 @@ def load(office_id=None, *, refresh: bool = False) -> List[Dict]:
     global _LOADED
     office_id = str(office_id if office_id is not None
                     else getattr(config, "OFFICE_ID", "") or "")
+    csv_m = _csv_mtime()
     if (_LOADED is not None and not refresh and _LOADED.get("office_id") == office_id
             and dt.datetime.now() - _LOADED["at"] < dt.timedelta(minutes=RELOAD_AFTER_MIN)):
-        return _LOADED["rows"]
+        if _LOADED.get("csv_mtime") == csv_m:
+            return _LOADED["rows"]
+        # NEW NUMBERS LANDED MID-WALK (Carlos 2026-12-13: "make it happen
+        # faster"). The account lookup writes the CSV while a walk is running;
+        # waiting for the next walk to read it cost up to fifteen minutes per
+        # person. Re-read only the CSV -- the relay rows stay as pulled.
+        try:
+            extra = rows_from_csv(_csv_path()) if _csv_path().exists() else []
+        except Exception:  # noqa: BLE001
+            extra = None
+        if extra is not None:
+            rows = list(_LOADED.get("base") or []) + extra
+            if office_id:
+                rows = [r for r in rows if not r.get("office_id") or r["office_id"] == office_id]
+            _log("    [lookup] the number list changed mid-walk: %d -> %d number(s)"
+                 % (len(_LOADED["rows"]), len(rows)))
+            _LOADED.update(rows=rows, csv_mtime=csv_m)
+            return rows
     if os.environ.get("OAT_NO_PHONE_LOOKUPS"):
         _LOADED = {"rows": [], "source": "off", "office_id": office_id,
                    "at": dt.datetime.now()}
@@ -245,6 +270,7 @@ def load(office_id=None, *, refresh: bool = False) -> List[Dict]:
             cached = _read_cache()
             if cached:
                 rows, sources = cached, ["cache"]
+    base = list(rows)
     if _csv_path().exists():
         try:
             extra = rows_from_csv(_csv_path())
@@ -255,7 +281,8 @@ def load(office_id=None, *, refresh: bool = False) -> List[Dict]:
     if office_id:
         rows = [r for r in rows if not r.get("office_id") or r["office_id"] == office_id]
     _LOADED = {"rows": rows, "source": "+".join(sources) or "none",
-               "office_id": office_id, "at": dt.datetime.now()}
+               "office_id": office_id, "at": dt.datetime.now(),
+               "base": base, "csv_mtime": csv_m}
     if rows:
         bad = sum(1 for r in rows if not r.get("phone"))
         _log("    [lookup] %d number(s) waiting for office %s (%s)%s"

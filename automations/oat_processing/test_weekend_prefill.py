@@ -104,3 +104,22 @@ class Walk(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MidWalkReload(unittest.TestCase):
+    def test_numbers_written_during_a_walk_are_seen(self):
+        import os, time as _t
+        d = tempfile.mkdtemp(); p = Path(d) / "phone-lookups.csv"
+        O.write_csv(p, O.merge_rows([], [{"name": "Pat Sample", "phone": "8175550142",
+                                          "account": "x@kineticmarketingpartners.com"}]))
+        with mock.patch.object(PL, "_csv_path", lambda: p), \
+             mock.patch.object(PL, "_enrollment", lambda: {}), \
+             mock.patch.object(PL, "_LOADED", None), \
+             mock.patch.object(PL, "_log", lambda *x: None):
+            self.assertEqual(len(PL.load("11580")), 1)
+            rows = O.read_csv(p)
+            O.write_csv(p, O.merge_rows(rows, [{"name": "Lee Other", "phone": "2145550199",
+                                                "account": "x@peaksalesstrategiestx.com"}]))
+            os.utime(p, (_t.time() + 5, _t.time() + 5))
+            self.assertEqual(len(PL.load("11580")), 2)
+            self.assertIsNotNone(PL.find("Lee Other", "y@peaksalesstrategiestx.com", "11580"))
