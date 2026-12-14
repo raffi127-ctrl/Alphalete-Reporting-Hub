@@ -918,6 +918,11 @@ def main(argv=None) -> int:
             except Exception as exc:  # noqa: BLE001
                 print(f"UPLOADS CHECK FAILED {type(exc).__name__}: {exc}")
     if args.due and not due(now):
+        if args.post and now.time() >= POST_AFTER:
+            # the day is posted: her PDF also goes under the New Script
+            # Tracker's 7 PM post, once it's up (Megan 12/14)
+            from automations.first_round_scorecards import tracker_reply
+            tracker_reply.run_tick(now.date())
         return 0
     day = dt.date.fromisoformat(args.date) if args.date else now.date()
     live = args.post and not args.preview_to_eve and not args.no_grade and not args.docs_only
@@ -990,6 +995,9 @@ def main(argv=None) -> int:
     if live and rc == 0:
         _mark_day_done(day)
         _watch_dm(day, graded)
+    if live:
+        from automations.first_round_scorecards import tracker_reply
+        tracker_reply.run_tick(day)
     if live:
         # the week's board reads the docs just written; a board failure must
         # not hold the post (it's rebuilt whole on the next run)
