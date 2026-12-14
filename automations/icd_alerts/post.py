@@ -396,6 +396,13 @@ def _nds_scoreboard(sales: Dict, fired: List[str], show=None, teams=None,
     total (Megan, 2026-09-22: "colten should have AIR / NLs / Upgrade - 3
     sections" ... "I don't think upgrades count as a unit of sale though").
 
+    NEW INTERNET COUNTS (Megan, 2026-12-14). NDS reps do sell it -- Tableau's
+    NDS Product Sales Summary had 1 to 7 NEW INTERNET a week for every one of
+    the 7 NDS offices, WE 12/13 -- and the weekly knock boards already counted
+    it. "Int" is new internet only (sale_hype.metrics_for takes upgrades and
+    Air out), so it goes in the rep's number and TOTALS, with its own line
+    under the names on a day somebody sold one. Upgrades still don't count.
+
     Air comes over on its own key since agent release 2026.09.22.7; before
     that it sits inside "Int Up", so a payload without "Air" shows the whole
     bucket as upgrades until the office's machine updates.
@@ -407,17 +414,20 @@ def _nds_scoreboard(sales: Dict, fired: List[str], show=None, teams=None,
         air = int(m.get("Air", 0) or 0)
         up = max(int(m.get("Int Up", 0) or 0) - air, 0)
         nl = int(m.get("NL", 0) or 0)
-        if air + nl + up <= 0:
+        net = int(m.get("Int", 0) or 0)
+        if air + nl + net + up <= 0:
             continue
-        rows.append((show(rep) if show else rep, air + nl, air, nl, up, rep))
+        rows.append((show(rep) if show else rep, air + nl + net, air, nl, up,
+                     rep, net))
     if not rows:
         return ""
     rows.sort(key=lambda r: -r[1])
     flames = set(fired or [])
     lines = []
-    for name, n, air, nl, up, raw in rows:
+    for name, n, air, nl, up, raw, net in rows:
         parts = ["%d Air" % air] if air else []
         parts += ["%d NL" % nl] if nl else []
+        parts += ["%d Int" % net] if net else []
         parts += ["%d Up" % up] if up else []
         # The rep's $ for the day (Carlos 2026-11-28, "(2NL, $800)"):
         # icd_alerts.vantura_revenue, Carlos's office only.
@@ -431,11 +441,15 @@ def _nds_scoreboard(sales: Dict, fired: List[str], show=None, teams=None,
     lines.append("")
     lines.append("Air: %d" % sum(r[2] for r in rows))
     lines.append("NL's: %d" % sum(r[3] for r in rows))
+    internet = sum(r[6] for r in rows)
+    if internet:
+        lines.append("Internet: %d" % internet)
     lines.append("Upgrades: %d" % sum(r[4] for r in rows))
     lines.append("%s TOTALS: %d" % (N.TROPHY, sum(r[1] for r in rows)))
     if teams is not None:
         # One line per team under TOTALS, like Raf's (Carlos 2026-11-19).
-        # A team's number is what TOTALS counts: Air + lines, no upgrades.
+        # A team's number is what TOTALS counts: Air + lines + new internet,
+        # no upgrades.
         lines.extend(N.team_lines([(r[0], {"NL": r[1]}) for r in rows], teams))
     return "\n".join(lines)
 

@@ -467,7 +467,12 @@ class _Att(Shape):
 
 
 class _Nds(_Att):
-    """NDS sells AT&T wireless and phones -- no Internet, ever.
+    """NDS sells AT&T wireless and phones, plus some new Internet.
+
+    (It read "no Internet, ever" until 2026-12-14. Tableau's NDS Product Sales
+    Summary had NEW INTERNET for all 7 NDS offices that week, so new internet
+    now counts in the total -- Megan. The tier and the gif bar still read
+    lines only.)
 
     SAME THRESHOLDS AS EVERY OTHER OFFICE, minus the part NDS structurally
     cannot meet. Five lines is "super" and two is "large" on AT&T too; all
@@ -506,11 +511,13 @@ class _Nds(_Att):
         return int(metrics.get("NL", 0) or 0) >= self.LEGEND_TOTAL
 
     def total(self, metrics):
-        """Air + lines -- the NDS board's TOTALS (post._nds_scoreboard).
+        """Air + lines + new internet -- the NDS board's TOTALS
+        (post._nds_scoreboard). New internet in since 2026-12-14 (Megan).
         Upgrades are not a sale here (Megan 2026-09-22, Carlos 2026-10-22),
         but "Int Up" carries them, so the plain sum put them back on every
         owner text: Jairo's 103 on 2026-10-26 had 4 in it."""
-        return int(metrics.get("Air", 0) or 0) + int(metrics.get("NL", 0) or 0)
+        return (int(metrics.get("Air", 0) or 0) + int(metrics.get("NL", 0) or 0)
+                + int(metrics.get("Int", 0) or 0))
 
     def tier(self, metrics):
         lines = int(metrics.get("NL", 0) or 0)

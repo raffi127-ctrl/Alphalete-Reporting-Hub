@@ -81,6 +81,24 @@ class ScoreboardTextTest(unittest.TestCase):
         for word in ("INT:", "DTV"):
             self.assertNotIn(word, out)
 
+    def test_nds_new_internet_counts_upgrades_still_dont(self):
+        """Megan 2026-12-14: NDS new internet is a sale; upgrades are not."""
+        sales = {"DOMINIC TORRES": dict(M(1, 1, 0, 4), Air=0),
+                 "KYLE X": dict(M(0, 0, 0, 2), Air=0)}
+        out = P.scoreboard_text(sales, [], campaign="nds")
+        lines = out.split("\n")
+        self.assertEqual(lines[0], "Dominic Torres 5 (4 NL, 1 Int, 1 Up)")
+        self.assertEqual(lines[1], "Kyle X 2 (2 NL)")
+        self.assertEqual(lines[3:], ["Air: 0", "NL's: 6", "Internet: 1",
+                                     "Upgrades: 1", "\U0001F3C6 TOTALS: 7"])
+
+    def test_nds_total_shape_counts_new_internet(self):
+        from automations.shared import sale_hype as H
+        m = dict(M(2, 3, 0, 4), Air=1)
+        self.assertEqual(H.rep_total(m, "nds"), 7)      # 1 Air + 4 NL + 2 Int
+        # The gif bar is not a sale count: still lines only.
+        self.assertFalse(H.NDS.above_top(dict(M(2, 0, 0, 6), Air=0)))
+
     def test_nds_old_payload_without_air_still_renders(self):
         out = P.scoreboard_text({"A": M(0, 1, 0, 3)}, [], campaign="nds")
         self.assertIn("A 3 (3 NL, 1 Up)", out)
