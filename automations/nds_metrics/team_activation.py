@@ -416,3 +416,210 @@ def build_team_pages(res: dict, today: dt.date, out_dir: Path, *, log_pulled=Non
         pages.append(stack_pictures(parts, out, gap=40))
         log("[nds] team page %d: %s (%d rep(s))" % (n, " + ".join(group), sum(sizes[t] for t in group)))
     return pages
+
+
+# ------------------------------------------------ four weeks, $ (lines) ----
+# Carlos 2026-12-14, on the team pages: "lets have it show mulitiple weeks. lets
+# do four weeks like verizon does. in ( ) next to the revenue lets add the count
+# of lines that way we don't need a separate board for it". The Verizon
+# Activation Revenue Overview's one-picture layout (verizon_office.revenue.
+# activation_revenue_one): a 2 x 2 grid, 3 WEEKS AGO | 2 WEEKS AGO over LAST WEEK
+# | THIS WEEK. Each cell is the $ with its line count, '$1,664 (8)'. Still Open
+# is every line not activated yet, whatever its week, so it is shown once, in
+# THIS WEEK. The two older weeks come off the same lines priced as of two weeks
+# earlier (run.activation_lines_back).
+
+WEEK_TITLES = ("3 WEEKS AGO", "2 WEEKS AGO", "LAST WEEK", "THIS WEEK")      # oldest first
+GRID_COLS = (("Posted $ (lines)", "posted"), ("Cancelled $ (lines)", "canceled"),
+             ("Still Open $ (lines)", "pending"))
+KEYS = ("posted", "canceled", "pending")
+
+
+def money_n(amount, n) -> str:
+    """'$1,664 (8)'; a cell with no lines is just the $ ('$0')."""
+    s = "${:,.0f}".format(amount or 0)
+    return "%s (%d)" % (s, n) if n else s
+
+
+def four_weeks(res_now: dict, res_back: dict) -> List[dict]:
+    """[3 weeks ago, 2 weeks ago, last week, this week]: each {'title', 'label',
+    'reps': {rep: {key: [$, lines]}}, 'open': this week only}. $ off the result's
+    own tables, lines off log_revenue.count_tables (the same lines, counted)."""
+    from automations.nds_metrics import log_revenue as LV
+    out = []
+    for res, pair in ((res_back, ("last", "this")), (res_now, ("last", "this"))):
+        counts = LV.count_tables(res)
+        for w in pair:
+            reps: Dict[str, Dict[str, list]] = {}
+            for r in res["tables"][w]["rows"]:
+                a = reps.setdefault(r["rep"], {k: [0, 0] for k in KEYS})
+                for k in KEYS:
+                    a[k][0] += r.get(k) or 0
+            for r in counts[w]["rows"]:
+                a = reps.setdefault(r["rep"], {k: [0, 0] for k in KEYS})
+                for k in KEYS:
+                    a[k][1] += r.get(k) or 0
+            out.append({"label": res["tables"][w]["label"], "reps": reps})
+    for i, wk in enumerate(out):
+        wk["title"] = WEEK_TITLES[i]
+        wk["open"] = i == 3
+        if not wk["open"]:
+            for a in wk["reps"].values():
+                a["pending"] = [0, 0]
+    return out
+
+
+def _rows(agg: Dict[str, Dict[str, list]], with_open: bool, band=None) -> List[dict]:
+    """Table rows off {name: {key: [$, lines]}}: only names with something that
+    week, most posted $ first (then most still open); 'band' = what colours the
+    row (default posted $)."""
+    rows = []
+    for name, a in agg.items():
+        if not (a["posted"][0] or a["posted"][1] or a["canceled"][0] or a["canceled"][1]
+                or (with_open and (a["pending"][0] or a["pending"][1]))):
+            continue
+        row = {"rep": name, "band": band(name, a) if band else a["posted"][0],
+               "_sort": (-a["posted"][0], -(a["pending"][0] if with_open else 0), name.lower())}
+        for k in KEYS:
+            row[k] = money_n(*a[k])
+        rows.append(row)
+    rows.sort(key=lambda x: x["_sort"])           # most posted $, then most still open (this week)
+    return rows
+
+
+def _sum(agg: Dict[str, Dict[str, list]]) -> Dict[str, list]:
+    tot = {k: [0, 0] for k in KEYS}
+    for a in agg.values():
+        for k in KEYS:
+            tot[k][0] += a[k][0]
+            tot[k][1] += a[k][1]
+    return tot
+
+
+def grid_png(tables: Sequence[dict], out: Path, *, subtitle: str, first_col: str = "Rep Name",
+             prefix: str = "", footer: Sequence[str] = (), footer_label: str = "") -> Path:
+    """tables = 4 x {'title', 'label', 'rows', 'totals' (formatted), 'open'},
+    oldest first, drawn 2 x 2 with box_order_log.png's own pieces (the same
+    look as every activation table); the Still Open column only where 'open'."""
+    from PIL import Image, ImageDraw
+    from automations.box_order_log import png as P
+    cols_open = [(first_col, "rep", "left")] + [(h, k, "center") for h, k in GRID_COLS]
+    cols_closed = cols_open[:3]
+    saved = list(P.COLS)
+    try:
+        fonts = (P._font(15 * P.SCALE, True), P._font(12 * P.SCALE, True), P._font(13 * P.SCALE, False))
+        probe = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+
+        def width(t):
+            P.COLS[:] = cols_open if t["open"] else cols_closed
+            return P._table_width(probe, t["rows"], fonts[2], fonts[1], True)[0]
+        grid = ((tables[0], tables[1]), (tables[2], tables[3]))
+        col_w = [max(width(grid[r][c]) for r in range(2)) for c in range(2)]
+        row_h = [(max(len(grid[r][c]["rows"]) for c in range(2)) + 1) * P.ROW_H + P.TITLE_H + P.HEADER_H
+                 for r in range(2)]
+        sub_h = 26 * P.SCALE * (subtitle.count("\n") + 1)
+        foot_h = 20 * P.SCALE if footer else 0
+        W = P.PAD * 2 + col_w[0] + P.GAP + col_w[1]
+        H = P.PAD * 2 + sub_h + row_h[0] + P.GAP + row_h[1] + foot_h
+        img = Image.new("RGB", (int(W), int(H)), P.WHITE)
+        draw = ImageDraw.Draw(img)
+        draw.text((P.PAD, P.PAD), subtitle, font=fonts[1], fill=(110, 110, 110))
+        y = P.PAD + sub_h
+        for r in range(2):
+            x = P.PAD
+            for c in range(2):
+                t = grid[r][c]
+                P.COLS[:] = cols_open if t["open"] else cols_closed
+                P._draw_table(draw, x, y, "{}{}  ({})".format(prefix, t["title"], t["label"]), t["rows"], fonts,
+                              money=True, totals=t["totals"])
+                x += col_w[c] + P.GAP
+            y += row_h[r] + P.GAP
+        if footer:
+            draw.text((P.PAD, int(H) - P.PAD - 14 * P.SCALE),
+                      "%s: %s" % (footer_label, ", ".join(footer))[:200], font=P._font(10 * P.SCALE),
+                      fill=(120, 120, 120))
+        out = Path(out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        img.save(out)
+        return out
+    finally:
+        P.COLS[:] = saved
+
+
+def _fmt_totals(tot: Dict[str, list]) -> Dict[str, str]:
+    return {k: money_n(*tot[k]) for k in KEYS}
+
+
+SUMMARY4_SUB = ("NDS BY TEAM -- $ by activation week, Mon-Sun like the deposit (Tableau's order log); (n) = lines.\n"
+                "Each rep under their Team on the NDS Sales Board today; TOTAL = everyone. Row colour = the team's "
+                "average $ per rep.\n"
+                "Cancelled = canceled or disconnected that week. Still Open = not activated yet, any week. "
+                "Order log pulled %s.")
+TEAM4_SUB = ("%s -- $ by activation week, Mon-Sun like the deposit (Tableau's order log); (n) = lines.\n"
+             "Plan add-ons, Next Up and the rep tier bonus are in. Cancelled = canceled or disconnected that week.\n"
+             "Still Open = not activated yet, any week. TOTAL = the team. Order log pulled %s.")
+
+
+def build_week4(res_now: dict, res_back: dict, today: dt.date, out: Path, *, log_pulled=None, log=print,
+                roster: Optional[Dict[str, Tuple[str, bool]]] = None) -> Path:
+    """The by-team board, four weeks: a row per team, TOTAL = everyone."""
+    roster = board_roster(log=log) if roster is None else roster
+    teams = {name: team for name, (team, _term) in roster.items()}
+    heads = head_counts(roster)
+    loose = set()
+    tables = []
+    for wk in four_weeks(res_now, res_back):
+        agg: Dict[str, Dict[str, list]] = {}
+        for rep, a in wk["reps"].items():
+            team = team_of(rep, teams)
+            if team == UNACCOUNTED:
+                if any(a[k][0] or a[k][1] for k in KEYS):
+                    loose.add(rep)
+                continue
+            t = agg.setdefault(team, {k: [0, 0] for k in KEYS})
+            for k in KEYS:
+                t[k][0] += a[k][0]
+                t[k][1] += a[k][1]
+        rows = _rows(agg, wk["open"], band=lambda team, a: a["posted"][0] / max(1, heads.get(team, 0)))
+        tables.append({"title": wk["title"], "label": wk["label"], "open": wk["open"], "rows": rows,
+                       "totals": _fmt_totals(_sum(wk["reps"]))})
+        log("[nds] team 4wk %s %s: %s | TOTAL %s" % (wk["title"], wk["label"],
+                                                    ", ".join("%s %s" % (r["rep"], r["posted"]) for r in rows),
+                                                    tables[-1]["totals"]["posted"]))
+    when = log_pulled.strftime("%-m/%-d %-I:%M%p").lower() if log_pulled else "today"
+    return grid_png(tables, out, subtitle=SUMMARY4_SUB % when, first_col="Team",
+                    footer=[short_name(n) for n in sorted(loose, key=str.lower)], footer_label=NO_TEAM_LABEL)
+
+
+def build_team_pages4(res_now: dict, res_back: dict, today: dt.date, out_dir: Path, *, log_pulled=None,
+                      log=print, roster: Optional[Dict[str, Tuple[str, bool]]] = None) -> List[Path]:
+    """Each team's reps, four weeks, a picture a team (small teams share one)."""
+    import re
+    from automations.nds_metrics.run import stack_pictures
+    roster = board_roster(log=log) if roster is None else roster
+    teams = {name: team for name, (team, _term) in roster.items()}
+    weeks = four_weeks(res_now, res_back)
+    members: Dict[str, set] = {}
+    for wk in weeks:
+        for rep, a in wk["reps"].items():
+            team = team_of(rep, teams)
+            if team != UNACCOUNTED and any(a[k][0] or a[k][1] for k in KEYS):
+                members.setdefault(team, set()).add(rep)
+    when = log_pulled.strftime("%-m/%-d %-I:%M%p").lower() if log_pulled else "today"
+    pages = []
+    for n, group in enumerate(group_teams({t: len(m) for t, m in members.items()}), start=1):
+        parts = []
+        for team in group:
+            tables = []
+            for wk in weeks:
+                agg = {rep: a for rep, a in wk["reps"].items() if rep in members[team]}
+                tables.append({"title": wk["title"], "label": wk["label"], "open": wk["open"],
+                               "rows": _rows(agg, wk["open"]), "totals": _fmt_totals(_sum(agg))})
+            slug = re.sub(r"[^a-z0-9]+", "_", team.lower()).strip("_")
+            parts.append(grid_png(tables, out_dir / ("_team_rep4_%s.png" % slug),
+                                  subtitle=TEAM4_SUB % (team.upper(), when), prefix="%s · " % team.upper()))
+        out = out_dir / ("nds_team_rep_activation_%s_%d.png" % (today.isoformat(), n))
+        pages.append(stack_pictures(parts, out, gap=60))
+        log("[nds] team page %d: %s (%d rep(s), 4 weeks)" % (n, " + ".join(group),
+                                                            sum(len(members[t]) for t in group)))
+    return pages

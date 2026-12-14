@@ -286,5 +286,76 @@ class TeamPages(unittest.TestCase):
             self.assertFalse(R.reply_is_section(ours, other, "x"), other)
 
 
+
+# ------------------------------------------------ four weeks, $ (lines) ----
+
+def _res(labels, money, counts):
+    """A log_revenue-shaped result: money / counts = {week: [(rep, posted, canceled, pending)]}."""
+    def table(w, rows):
+        rs = [{"rep": r, "posted": p, "canceled": c, "pending": o} for r, p, c, o in rows]
+        return {"label": labels[w], "rows": rs,
+                "totals": {k: sum(x[k] for x in rs) for k in ("posted", "canceled", "pending")}}
+    res = {"tables": {w: table(w, money[w]) for w in ("last", "this")}}
+    res["_counts"] = {w: table(w, counts[w]) for w in ("last", "this")}
+    return res
+
+
+class FourWeeks(unittest.TestCase):
+    def setUp(self):
+        self.back = _res({"last": "WE 11.29: 11.23 - 11.29", "this": "WE 12.6: 11.30 - 12.6"},
+                         {"last": [("Ann One", 900, 0, 50)], "this": [("Bo Two", 400, 188, 50)]},
+                         {"last": [("Ann One", 4, 0, 1)], "this": [("Bo Two", 2, 1, 1)]})
+        self.now = _res({"last": "WE 12.13: 12.7 - 12.13", "this": "WE 12.20: 12.14 - 12.20"},
+                        {"last": [("Ann One", 1664, 188, 2193), ("Dee Gone", 500, 0, 0)],
+                         "this": [("Ann One", 0, 0, 2193), ("Bo Two", 0, 0, 300)]},
+                        {"last": [("Ann One", 8, 1, 11), ("Dee Gone", 2, 0, 0)],
+                         "this": [("Ann One", 0, 0, 11), ("Bo Two", 0, 0, 2)]})
+        self.roster = {"Ann One": ("Red Team", False), "Bo Two Long": ("Blue Team", False)}
+        p = mock.patch("automations.nds_metrics.log_revenue.count_tables", side_effect=lambda res: res["_counts"])
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_cells(self):
+        self.assertEqual(TA.money_n(1664, 8), "$1,664 (8)")
+        self.assertEqual(TA.money_n(0, 0), "$0")
+        from automations.box_order_log import png as bpng
+        self.assertEqual(bpng._fmt_val("$1,664 (8)", True), "$1,664 (8)")
+        self.assertEqual(bpng._fmt_val(1664, True), "$1,664")              # numbers as before
+
+    def test_oldest_first_still_open_only_this_week(self):
+        weeks = TA.four_weeks(self.now, self.back)
+        self.assertEqual([w["title"] for w in weeks], list(TA.WEEK_TITLES))
+        self.assertEqual([w["label"][:8] for w in weeks], ["WE 11.29", "WE 12.6:", "WE 12.13", "WE 12.20"])
+        self.assertEqual(weeks[2]["reps"]["Ann One"]["posted"], [1664, 8])
+        self.assertEqual(weeks[2]["reps"]["Ann One"]["pending"], [0, 0])   # Still Open: this week only
+        self.assertEqual(weeks[3]["reps"]["Ann One"]["pending"], [2193, 11])
+        self.assertEqual([w["open"] for w in weeks], [False, False, False, True])
+
+    def test_team_board_four_weeks(self):
+        import tempfile
+        out = Path(tempfile.mkdtemp()) / "nds_team_activation_week_2026-12-14.png"
+        drawn = []
+        real = TA.grid_png
+        with mock.patch.object(TA, "grid_png", side_effect=lambda tables, o, **kw: drawn.append((tables, kw))
+                               or real(tables, o, **kw)):
+            got = TA.build_week4(self.now, self.back, TODAY, out, roster=self.roster, log=lambda *_a: None)
+        self.assertTrue(got.exists())
+        tables, kw = drawn[0]
+        last = tables[2]
+        self.assertEqual([r["rep"] for r in last["rows"]], ["Red Team"])            # Dee Gone: total only
+        self.assertEqual(last["rows"][0]["posted"], "$1,664 (8)")
+        self.assertEqual(last["totals"]["posted"], "$2,164 (10)")                  # everyone
+        self.assertEqual(kw["footer"], ["Dee Gone"])
+        self.assertEqual(tables[3]["rows"][0]["pending"], "$2,193 (11)")
+
+    def test_team_pages_four_weeks(self):
+        import tempfile
+        out_dir = Path(tempfile.mkdtemp())
+        pages = TA.build_team_pages4(self.now, self.back, TODAY, out_dir, roster=self.roster, log=lambda *_a: None)
+        self.assertEqual([p.name for p in pages], ["nds_team_rep_activation_2026-12-14_1.png"])   # two small teams
+        from PIL import Image
+        self.assertGreater(Image.open(pages[0]).height, 800)
+
+
 if __name__ == "__main__":
     unittest.main()

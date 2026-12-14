@@ -2069,6 +2069,23 @@ def activation_lines(cols, crew, today, log=print) -> dict:
     return _ACT_LINES[0][2]
 
 
+def activation_lines_back(cols, crew, today, days: int = 14, log=print) -> dict:
+    """The same lines priced as of `days` earlier, so its 'last' / 'this' are
+    the two weeks before activation_lines' -- the four-week team boards
+    (Carlos 2026-12-14: "lets do four weeks like verizon does"). Off the order
+    log only: SaraPlus's backup count keeps no history."""
+    from automations.nds_metrics import line_revenue, log_revenue
+    now = activation_lines(cols, crew, today, log=log)
+    if now.get("source") != "log":
+        raise RuntimeError("the four-week team boards need the order log")
+    lines = getattr(cols, "owner_lines", None) or crew
+    _crew, lines, _rules = sold_under_lines(cols, crew, lines, log=lambda *_a, **_k: None)
+    return log_revenue.compute(cols, lines, today - dt.timedelta(days=days),
+                               double_days=now.get("double_days"),
+                               logins=getattr(cols, "owner_lines", None),
+                               protect=line_revenue.load_protect(today, log=lambda *_a, **_k: None))
+
+
 def stack_pictures(paths, out: Path, gap: int = 24) -> Path:
     """The pictures one under the other on white, each centred, `gap` px
     apart. A transparent edge is flattened onto white, never black."""
@@ -2124,10 +2141,12 @@ def build_team_activation_week(cols, crew, today, log=print) -> Path:
     build_week). ON_REQUEST: `--only team_activation_week`."""
     from automations.nds_metrics import team_activation as TA
     day = OUT_DIR / f"nds_orderlog_{today.isoformat()}.csv"
-    return TA.build_week(activation_lines(cols, crew, today, log=log), today,
-                         OUT_DIR / f"nds_team_activation_week_{today.isoformat()}.png",
-                         log_pulled=dt.datetime.fromtimestamp(day.stat().st_mtime) if day.exists() else None,
-                         log=log)
+    # four weeks, $ (lines) in one table (Carlos 2026-12-14, team_activation.build_week4)
+    return TA.build_week4(activation_lines(cols, crew, today, log=log),
+                          activation_lines_back(cols, crew, today, log=log), today,
+                          OUT_DIR / f"nds_team_activation_week_{today.isoformat()}.png",
+                          log_pulled=dt.datetime.fromtimestamp(day.stat().st_mtime) if day.exists() else None,
+                          log=log)
 
 
 def build_team_rep_activation(cols, crew, today, log=print) -> list:
@@ -2139,9 +2158,11 @@ def build_team_rep_activation(cols, crew, today, log=print) -> list:
     `--only team_rep_activation`."""
     from automations.nds_metrics import team_activation as TA
     day = OUT_DIR / f"nds_orderlog_{today.isoformat()}.csv"
-    return TA.build_team_pages(activation_lines(cols, crew, today, log=log), today, OUT_DIR,
-                               log_pulled=dt.datetime.fromtimestamp(day.stat().st_mtime) if day.exists() else None,
-                               log=log)
+    # four weeks, $ (lines) in one table (Carlos 2026-12-14, team_activation.build_team_pages4)
+    return TA.build_team_pages4(activation_lines(cols, crew, today, log=log),
+                                activation_lines_back(cols, crew, today, log=log), today, OUT_DIR,
+                                log_pulled=dt.datetime.fromtimestamp(day.stat().st_mtime) if day.exists() else None,
+                                log=log)
 
 
 def build_nds_tracker(cols, crew, today, log=print) -> Path:

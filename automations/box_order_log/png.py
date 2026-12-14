@@ -102,6 +102,8 @@ def _band(total, money: bool = False) -> Tuple[int, int, int]:
 
 
 def _fmt_val(v, money: bool) -> str:
+    if isinstance(v, str):
+        return v                  # already formatted (nds team tables: '$1,664 (8)')
     return "${:,.0f}".format(v) if money else str(v)
 
 
