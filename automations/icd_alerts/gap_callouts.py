@@ -692,11 +692,13 @@ SATURDAY_CUTOFF_H = 17
 # too: field hours already keep it silent.
 WEEKDAY_CUTOFF = "20:30"
 # AN OFFICE THAT ASKED FOR A DIFFERENT WEEKDAY TIME: office key -> "HH:MM" on
-# their own clock. Empty on purpose -- as of 2026-09-28 no office has asked
+# their own clock. Dana Iverson asked on 2026-12-14: "all of the leaders really
+# knock until 9:30. Can we change the stop time for that?" -- her board's hours
+# are the matching day_end on the 'ICD Signup' tab. Nobody else has asked
 # (Carlos's `sat_stop` 17:30 in gap_alerts/config.py is a Saturday cap on his
 # guest rooms' boards and lists, and it still applies). The keys are the ECO
 # office keys, plus gap_alerts' host key ("rafael") for Raf's own reps.
-CALLOUT_CUTOFF_OVERRIDES: Dict[str, str] = {}
+CALLOUT_CUTOFF_OVERRIDES: Dict[str, str] = {"dana": "21:30"}
 # ... and the SATURDAY wall, for an office that asked for its own. Raf's 5pm
 # stays the default for everyone; a weekday override never touches Saturday
 # (see the test). Steve McElwee, #luxe-chat 2026-10-24: "Can we extend Lucy

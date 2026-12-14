@@ -343,6 +343,12 @@ class WeekdaysStopAtEightThirty(unittest.TestCase):
             self.assertTrue(G.callouts_allowed(self._at(self.MON, 21, 0), "cyrus"))
             self.assertFalse(G.callouts_allowed(self._at(self.MON, 21, 15), "cyrus"))
 
+    def test_dana_runs_to_nine_thirty_on_weekdays_only(self):
+        """Dana 2026-12-14: her leaders knock until 9:30."""
+        self.assertTrue(G.callouts_allowed(self._at(self.MON, 21, 29), "dana"))
+        self.assertFalse(G.callouts_allowed(self._at(self.MON, 21, 30), "dana"))
+        self.assertFalse(G.callouts_allowed(dt.datetime(2026, 10, 3, 17, 0), "dana"))
+
     def test_a_weekday_override_never_moves_saturday(self):
         from unittest import mock
         with mock.patch.dict(G.CALLOUT_CUTOFF_OVERRIDES, {"cyrus": "21:15"}):
