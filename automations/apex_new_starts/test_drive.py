@@ -1594,3 +1594,61 @@ def test_a_leave_confirmation_is_accepted_before_the_page_is_left():
     assert D.to_roster(Page(), log=lambda *a: None) is True
     assert order.index("on:dialog") < order.index("navclick"), order
     assert order[-1] == "off:dialog", order
+
+
+def test_an_in_page_leave_modal_is_answered_not_waited_out():
+    """Apex's CanDeactivate guard renders "discard changes?" as a COMPONENT,
+    in the DOM. `page.on("dialog")` never fires for one, so registering that
+    handler earlier -- which is what the last two fixes did -- could not have
+    helped: the LINK IS THERE and its click is swallowed, so the run read it
+    as "the Roster link did not land" every time (2026-12-14)."""
+    seen = {"modal": 0, "nav": 0}
+
+    class _P:
+        url = "https://apex.example/employees/new"
+        def on(self, *a, **k): pass
+        def remove_listener(self, *a, **k): pass
+        def wait_for_timeout(self, *a, **k): pass
+        def wait_for_url(self, *a, **k):
+            # the guard swallows the first click; the second one goes through
+            if seen["modal"]:
+                self.url = "https://apex.example/roster"
+            else:
+                raise RuntimeError("timeout")
+        def evaluate(self, js, *a, **k):
+            if "__ansGoSpa" in js:
+                return False                      # the guard refuses the route
+            if "WORDS" in js:
+                seen["modal"] += 1
+                return "clicked: Leave"
+            seen["nav"] += 1
+            return "/roster"                      # the link is really there
+
+    p = _P()
+    assert drive.to_roster(p, log=lambda *a: None) is True
+    assert seen["modal"] == 1, "the modal was never answered"
+    assert seen["nav"] == 2, "the nav link was not tried again after it"
+
+
+def test_a_leave_modal_nobody_understands_is_named_not_guessed_at():
+    """A button whose label is not on the list is never pressed -- "Save and
+    leave" would file a half-typed record. The run says what the modal offers
+    instead, so the next one knows the real wording."""
+    said = []
+
+    class _P:
+        url = "https://apex.example/employees/new"
+        def on(self, *a, **k): pass
+        def remove_listener(self, *a, **k): pass
+        def wait_for_timeout(self, *a, **k): pass
+        def wait_for_url(self, *a, **k):
+            raise RuntimeError("timeout")
+        def evaluate(self, js, *a, **k):
+            if "__ansGoSpa" in js:
+                return False
+            if "WORDS" in js:
+                return "no word matched, the modal offers: Save and leave | Cancel"
+            return "/roster"
+
+    assert drive.to_roster(_P(), log=lambda *a: said.append(a[0])) is False
+    assert any("Save and leave" in s for s in said), said

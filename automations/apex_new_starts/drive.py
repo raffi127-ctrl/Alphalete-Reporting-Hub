@@ -226,6 +226,57 @@ def to_roster(page, log=print) -> bool:
     except Exception:          # noqa: BLE001
         page.wait_for_timeout(2500)
     if "/roster" not in (page.url or "").lower():
+        # THE GUARD MAY NOT BE A BROWSER DIALOG AT ALL. `page.on("dialog")`
+        # above covers a native beforeunload box, and it was registered
+        # before the first navigation precisely so it could not be missed --
+        # and the page still sat on /employees/new for every person after a
+        # create (2026-12-14). An Angular CanDeactivate guard renders its
+        # "discard changes?" as a COMPONENT, in the DOM, so no dialog event
+        # ever fires and nothing accepts it: the router resolves false, the
+        # nav link's click is swallowed, and both routes out look like "the
+        # link did not land".
+        #
+        # So: answer the modal in the page, then try the nav link once more.
+        # Only a button whose whole label is one of these words -- never a
+        # substring, because "Save and leave" is not "leave" and would file
+        # a half-typed record.
+        try:
+            said = page.evaluate(r"""() => {
+                const WORDS = /^(yes|leave|discard|ok|okay|continue|confirm|leave page|don't save|dont save)$/i;
+                const seen = [];
+                const boxes = [...document.querySelectorAll(
+                    '[role=dialog], .modal, .k-dialog, .k-window, .ui-dialog, '
+                    + '.mat-dialog-container, .cdk-overlay-pane')];
+                for (const box of boxes) {
+                    if (!box.offsetParent && box.offsetHeight === 0) continue;
+                    for (const b of box.querySelectorAll(
+                            'button, a[role=button], input[type=button], input[type=submit]')) {
+                        const t = (b.textContent || b.value || '')
+                                    .replace(/\s+/g, ' ').trim();
+                        if (!t) continue;
+                        seen.push(t);
+                        if (WORDS.test(t)) { b.click(); return 'clicked: ' + t; }
+                    }
+                }
+                return seen.length ? 'no word matched, the modal offers: '
+                                     + seen.slice(0, 12).join(' | ')
+                                   : '';
+            }""")
+        except Exception:      # noqa: BLE001
+            said = ''
+        if said:
+            log("  a page modal was holding it -- %s" % said)
+            page.wait_for_timeout(900)
+            try:
+                page.evaluate(r"""() => {
+                    const a = [...document.querySelectorAll('a[href]')].find(
+                        x => /[/]roster\b/i.test(x.getAttribute('href') || ''));
+                    if (a) a.click();
+                }""")
+                page.wait_for_url("**/roster**", timeout=12000)
+            except Exception:  # noqa: BLE001
+                pass
+    if "/roster" not in (page.url or "").lower():
         log("  the Roster link did not land: still on %s" % (page.url or "?"))
         return _done(False)
     page.wait_for_timeout(1200)
