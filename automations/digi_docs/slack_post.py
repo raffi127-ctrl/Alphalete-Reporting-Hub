@@ -306,8 +306,52 @@ def headline_and_need(line: str):
     return head, need
 
 
+def group_by_reason(lines: List[str], names=()) -> List[str]:
+    """One bullet per REASON, not per person (Megan 2026-12-14: "if 2+ people
+    have the same reason it should group them").
+
+    A refusal reads "<Name>: <reason>" or "<Name> could not be created ...".
+    The name is matched against `names` (the people on the chart) first, so a
+    name without a colon after it is still found; failing that, a short
+    "Name:" head. Reasons count as the same with their (evidence) and numbers
+    removed -- "(saw 584 options...)" changes every tick, the problem does not.
+    A line with no name in it stays its own bullet, as written.
+    """
+    import re
+    known = sorted({n.strip() for n in names if (n or "").strip()},
+                   key=len, reverse=True)
+    groups, order = {}, []
+    for line in lines:
+        line = (line or "").strip()
+        if not line:
+            continue
+        who = next((n for n in known if line.startswith(n)), "")
+        if not who and ":" in line:
+            head = line.split(":", 1)[0].strip()
+            words = head.split()
+            if 1 < len(words) <= 5 and not any(ch.isdigit() for ch in head):
+                who = head
+        if not who:
+            key, reason = line, line
+        else:
+            reason = line[len(who):].lstrip(" :").strip()
+            key = re.sub(r"\s+", " ",
+                         re.sub(r"\([^)]*\)|\d+", "", reason.lower())).strip()
+        if key not in groups:
+            groups[key] = [reason, []]
+            order.append(key)
+        if who:
+            groups[key][1].append(who)
+    out = []
+    for key in order:
+        reason, people = groups[key]
+        out.append(f"{', '.join(people)}: {reason}" if people else reason)
+    return out
+
+
 def post_add_summary(ready: int, total: int, failed: List[str], *,
-                     dry_run: bool = True, spectrum: int = 0) -> bool:
+                     dry_run: bool = True, spectrum: int = 0,
+                     names=()) -> bool:
     """One line at the end of the 10:30 pass: how many are in OwnerVille, and
     when their documents go.
 
@@ -343,7 +387,7 @@ def post_add_summary(ready: int, total: int, failed: List[str], *,
                      f"Telecom commission grid.")
     if failed:
         lines.append(f"\n*Could not add* ({len(failed)}):")
-        lines += [f"   • {f}" for f in failed]
+        lines += [f"   • {f}" for f in group_by_reason(failed, names)]
         # THE RECOVERY, SAID ONCE (Megan 2026-09-14: "it also needs to say in
         # the alert, if these get manually added to the onboarding page before
         # their start time then Lucy will still send them their bundles").
@@ -385,6 +429,45 @@ def post_add_summary(ready: int, total: int, failed: List[str], *,
                                  channel_id=CHANNEL)
     except Exception as e:                                  # noqa: BLE001
         print(f"  (add summary to {CHANNEL} FAILED: "
+              f"{type(e).__name__}: {str(e)[:120]})")
+        return False
+    _mark_reported()
+    return True
+
+
+def post_add_failures(failed: List[str], *, dry_run: bool = True,
+                      names=()) -> bool:
+    """Who the 10:30 add could NOT add, when it stopped early for the sends.
+
+    Megan 2026-12-14: "anyone unable to be added should show up as an alert".
+    The add hands over to the send tick the moment a bundle is due, and a pass
+    that handed over did not check everyone, so it cannot post "N/N in
+    OwnerVille" -- and until now it posted nothing at all, so the people it
+    HAD failed went unannounced until their own send time. This names just
+    them, with the same one instruction as the full summary. Nothing failed =
+    nothing posted (never a blank post).
+    """
+    failed = [f for f in failed if (f or "").strip()]
+    if not failed:
+        return False
+    lead = config.send_lead_minutes("")
+    n = len(failed)
+    lines = [f"*{HEADER} — couldn't add {n} to OwnerVille*"]
+    lines += [f"   • {f}" for f in group_by_reason(failed, names)]
+    lines.append(
+        f"\n_Add them in OwnerVille at least *{lead} minutes before their "
+        f"start time* and Lucy sends their bundle._")
+    lines.append(_tags())
+    body = "\n".join(l for l in lines if l).rstrip()
+    if dry_run:
+        print(f"\n--- Slack add failures (dry run, NOT posted) ---\n{body}")
+        return False
+    from automations.shared import slack_metrics_post as smp
+    try:
+        smp.post_reply_text_only(body, thread_ts=_thread_ts(smp),
+                                 channel_id=CHANNEL)
+    except Exception as e:                                  # noqa: BLE001
+        print(f"  (add failures to {CHANNEL} FAILED: "
               f"{type(e).__name__}: {str(e)[:120]})")
         return False
     _mark_reported()
@@ -489,7 +572,7 @@ def alert_failure(line: str, *, fault: bool = False,
 
 
 def alert_together(lines: List[str], *, what: str, need: str,
-                   dry_run: bool = True) -> bool:
+                   dry_run: bool = True, head: str = "") -> bool:
     """MANY people, ONE problem, ONE post in today's thread.
 
     2026-12-14: the OBCL's Campaign column was blank for the whole Monday
@@ -501,6 +584,11 @@ def alert_together(lines: List[str], *, what: str, need: str,
     Each line starts "Name: ...". The per-person once-a-day key is the same
     one alert_failure uses, so the five-minute tick only ever names people it
     has not named yet today.
+
+    `head` (with {n} and {people}) replaces the "N people on hold" headline
+    and `need` then goes under it as a plain sentence: for a HEADS-UP, where
+    nothing has failed yet (the blank-Campaign post at 6am -- Megan
+    2026-12-14: it said "could not send" when nothing was due to send).
     """
     if not dry_run:
         lines = [l for l in lines if not _already_alerted(l)]
@@ -508,10 +596,14 @@ def alert_together(lines: List[str], *, what: str, need: str,
         return False
     names = [l.split(":", 1)[0].strip() for l in lines]
     n = len(names)
-    body = (f"*Digi Docs — {n} {'person' if n == 1 else 'people'} on hold: "
-            f"{what}*\n"
-            f"*What's needed:* {need}\n"
-            f"{', '.join(names)}\n{_tags()}").rstrip()
+    people = "person" if n == 1 else "people"
+    if head:
+        body = (f"*{head.format(n=n, people=people)}*\n{need}\n"
+                f"{', '.join(names)}\n{_tags()}").rstrip()
+    else:
+        body = (f"*Digi Docs — {n} {people} on hold: {what}*\n"
+                f"*What's needed:* {need}\n"
+                f"{', '.join(names)}\n{_tags()}").rstrip()
     if dry_run:
         print(f"\n--- Slack ALERT (dry run, NOT posted) -> {CHANNEL} ---")
         print(body)

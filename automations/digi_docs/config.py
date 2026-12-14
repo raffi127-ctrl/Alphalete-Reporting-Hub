@@ -226,8 +226,18 @@ ASSUME_PM_BEFORE_HOUR = 7
 
 # The add pass has no such timing: it just has to be done before the earliest
 # send. Megan 2026-08-26: anywhere in the 8-10am window, whenever Lucy 3 is
-# most free.
-ADD_PASS_TIME = "08:00"
+# most free. Moved 08:00 -> 11:00 -> 10:30 since; this said "08:00" for months
+# because nothing read it. It is READ now (the blank-Campaign heads-up names
+# it as the deadline), so test_add_pass_time pins it to the plist that
+# actually fires: deploy/com.alphalete.digi-docs-add.plist.
+ADD_PASS_TIME = "10:30"
+
+
+def add_pass_time(office_key: str = "") -> str:
+    """'HH:MM' the add pass runs for this office, or '' when it has none of
+    its own. Only Raf's office ("" on Lucy 3, "raf" by its ECO key) has one."""
+    key = str(office_key or "").strip().lower()
+    return ADD_PASS_TIME if key in ("", "raf") else ""
 
 # --- NOT LIVE BEFORE THIS DATE (Megan 2026-08-26) -------------------------
 # "we can't take this live until next mon." So: no --live pass of either phase

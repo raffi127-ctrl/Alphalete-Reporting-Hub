@@ -416,7 +416,8 @@ def _refuse(refused, line, dry, *, alert: bool = True):
         pass   # an alert that fails must never take the run down with it
 
 
-def _refuse_together(refused, lines, dry, *, what: str, need: str) -> None:
+def _refuse_together(refused, lines, dry, *, what: str, need: str,
+                     head: str = "") -> None:
     """Record one refusal per person, but alert ONCE for the lot. For a cell
     somebody has not filled in, which is usually blank for many people at the
     same time. People already named today are left out of the post."""
@@ -426,10 +427,37 @@ def _refuse_together(refused, lines, dry, *, what: str, need: str) -> None:
         return
     try:
         from automations.digi_docs import slack_post
-        slack_post.alert_together(lines, what=what, need=need, dry_run=dry)
+        slack_post.alert_together(lines, what=what, need=need, dry_run=dry,
+                                  head=head)
     except Exception as e:                                  # noqa: BLE001
         # An alert that fails must never take the run down with it.
         print(f"  (group alert failed: {type(e).__name__}: {str(e)[:120]})")
+
+
+def _is_campaign_hold(line: str) -> bool:
+    """A refusal that is the blank/unknown-Campaign hold -- see the
+    no_campaign lines in _phases, which have their own one post."""
+    low = (line or "").lower()
+    return "no campaign picked" in low or "campaign says" in low
+
+
+def _campaign_heads_up(tab: str, office: str = "", now=None):
+    """(headline, sentence) for people with no Campaign on the OBCL.
+
+    A HEADS-UP, NOT A FAILURE (Megan 2026-12-14). The send tick starts at 6am,
+    so this is usually said hours before anything is due -- and it said "could
+    not send" while nothing was being sent. So it names the real deadline:
+    before the add pass, the add pass; after it, their own send time.
+    """
+    import datetime as _dt
+    head = "Digi Docs — no Campaign for {n} {people}"
+    add_at = config.add_pass_time(office)
+    if add_at:
+        h, m = (int(x) for x in add_at.split(":"))
+        if config.office_now(office, now).time() < _dt.time(h, m):
+            # SHORT (Megan 2026-12-14: the first draft was "too wordy").
+            return head, f"Pick AT&T or Spectrum on the OBCL by {(h % 12) or 12}:{m:02d}."
+    return head, "Pick AT&T or Spectrum on the OBCL to send their documents."
 
 
 def _transient(e: Exception) -> bool:
@@ -808,12 +836,10 @@ def _phases(args) -> int:
         lines.append(f"{c.name}: {why} on the OBCL — not added to "
                      f"OwnerVille and no Digi Docs until it says AT&T or "
                      f"Spectrum")
+    head, need = _campaign_heads_up(ws.title, getattr(args, "office", ""))
     _refuse_together(refused, lines, dry,
                      what=f"no Campaign picked on {ws.title}",
-                     need="pick AT&T or Spectrum in the Campaign column. "
-                          "Until then they are not added to OwnerVille and "
-                          "get no Digi Docs. Once it is picked, Lucy does "
-                          "the rest on her next pass.")
+                     need=need, head=head)
     # Somebody whose start time we cannot read is NEVER sent on a guess, and
     # never silently dropped either -- they go in refused, so the channel names
     # them and a person can put a time in the cell.
@@ -1365,8 +1391,22 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
             # "N/N in OwnerVille" (its dry run on 11/30 would have posted
             # 76/76 having looked at nobody). The send tick's own thread
             # reports each person as it goes.
+            #
+            # BUT WHOEVER IT ALREADY FAILED IS STILL SAID (Megan 2026-12-14:
+            # "anyone unable to be added should show up as an alert"). Until
+            # then a handed-over pass posted nothing, so those people surfaced
+            # only at their own send time. Blank-Campaign people are left out:
+            # they already had their own one post this morning.
             print("  (add summary not posted: the add pass handed over to "
                   "the send tick before checking everyone)")
+            try:
+                from automations.digi_docs import slack_post
+                slack_post.post_add_failures(
+                    [r for r in refused if not _is_campaign_hold(r)],
+                    dry_run=dry, names=[c.name for c in add_list])
+            except Exception as e:                          # noqa: BLE001
+                print(f"  (add failures not posted: {type(e).__name__}: "
+                      f"{str(e)[:90]})")
         elif do_add:
             # ONE post for the whole pass (Megan 2026-09-14). The count is the
             # thing a reader actually wants at 10:30 -- "are my people going to
@@ -1382,6 +1422,7 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                 slack_post.post_add_summary(
                     ready, len(add_list) + held,
                     [r for r in refused], dry_run=dry,
+                    names=[c.name for c in add_list],
                     spectrum=sum(1 for x in add_list
                                  if getattr(x, "campaign_kind", "att")
                                  == "spectrum"))
