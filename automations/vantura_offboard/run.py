@@ -71,6 +71,19 @@ OV_DONE = ("done", "already")
 # flagged either -- it isn't a problem for a person to fix.
 OV_KEPT = "kept: others still sell under their SaraPlus login"
 SLACK_DONE = ("done", "already", "none")
+# Carlos's own exceptions, by name, on the control workbook (private, he can
+# edit it): Name | Keep in OwnerVille | Keep on Slack | Why | Added.
+CONTROL_SHEET = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
+KEEP_TAB = "Roll Call Cleanup Keep"
+KEEP_OV = "kept in OwnerVille (Carlos's call)"
+KEEP_SLACK = "kept on Slack (Carlos's call)"
+# Carlos 12/13: "check for names that have active selling under atef C ... if
+# theres a similar name send to me and don't remove anywhere." Source: the
+# org-wide 30-day Tableau order log Lucy 1's 3am harvest already downloads
+# (owner_rep_audit.sellers.RECENT_CSV); Atef's rows are the ones whose
+# owner/office column says CHOUDHURY.
+ATEF_KEY = "CHOUDHURY"
+GP_SALES = "gp-sales"               # #alphalete-gp-sales, Carlos's sales channel
 
 
 @dataclass
@@ -82,6 +95,8 @@ class Outcome:
     slack: str = ""                  # done | already | none | would deactivate | <why not>
     ov_record: str = ""              # the OwnerVille record it matched
     slack_name: str = ""             # the Slack account it matched
+    atef: str = ""                   # Atef's seller this name looks like
+    gp_sales: bool = False           # the Slack account sits in #alphalete-gp-sales
     email: str = ""
     notes: List[str] = field(default_factory=list)
 
@@ -146,9 +161,8 @@ def pick_ov(name: str, gone: Optional[dt.date], reps: List[dict],
 
 # ------------------------------------------------------------------ Slack side
 
-def other_office(cli, uid: str, own: str = OFFICE) -> str:
-    """Another office's recruiting channel this account is in, '' if none, or
-    '? <why>' when the channels couldn't be read."""
+def account_channels(cli, uid: str) -> Tuple[List[str], str]:
+    """(names of the channels this account is in, '' or why they couldn't be read)."""
     from automations.terminated_reps.auto_deactivate import _retry
     try:
         chans, cursor = [], None
@@ -161,11 +175,16 @@ def other_office(cli, uid: str, own: str = OFFICE) -> str:
             if not cursor:
                 break
     except Exception as e:                                      # noqa: BLE001
-        return f"? couldn't read their Slack channels ({type(e).__name__})"
-    for c in chans:
-        m = _OFFICE_CH.search(c.get("name") or "")
+        return [], f"couldn't read their Slack channels ({type(e).__name__})"
+    return [c.get("name") or "" for c in chans], ""
+
+
+def other_office(chans: List[str], own: str = OFFICE) -> str:
+    """Another office's recruiting channel among `chans`, or ''."""
+    for name in chans:
+        m = _OFFICE_CH.search(name)
         if m and m.group(1) != own:
-            return "#" + c["name"]
+            return "#" + name
     return ""
 
 
@@ -199,6 +218,82 @@ def resembles(names, theirs) -> bool:
     if not other or not mine:
         return True
     return any(_close(a, b) for a in mine for b in other)
+
+
+def similar(a: str, b: str) -> bool:
+    """Stricter than resembles(): the same person by roll.same_person, or two
+    different name words that are close ('Maria Gonzales' ~ 'Maria Gonzalez',
+    'Jose Ramos' ~ 'Jose Luis Ramos'). One shared first name is not enough."""
+    if RL.same_person(a, b):
+        return True
+    ta = [t for t in dict.fromkeys(RL.toks(a)) if len(t) >= 2]
+    tb = [t for t in dict.fromkeys(RL.toks(b)) if len(t) >= 2]
+    used, hits = set(), 0
+    for x in ta:
+        y = next((y for y in tb if y not in used and _close(x, y)), None)
+        if y:
+            used.add(y)
+            hits += 1
+    return hits >= 2
+
+
+def atef_sellers(today: dt.date) -> Tuple[Dict[str, dt.date], str]:
+    """({rep: last sale date} for Atef's office in the last 30 days, '' or why
+    the order log couldn't be used). Read-only."""
+    from automations.owner_rep_audit.sellers import MAX_AGE_DAYS, RECENT_CSV
+    from automations.due_diligence import first_sale as FS
+    from automations.due_diligence.pull import _read_utf16_tsv
+    try:
+        age = (dt.datetime.now() - dt.datetime.fromtimestamp(RECENT_CSV.stat().st_mtime)).days
+    except OSError:
+        return {}, f"no org order log at {RECENT_CSV}"
+    if age > MAX_AGE_DAYS:
+        return {}, f"the org order log is {age} days old"
+    try:
+        rows = _read_utf16_tsv(RECENT_CSV)
+        ri, oi, ii, ai = FS._cols(rows[0])
+    except Exception as e:                                      # noqa: BLE001
+        return {}, f"order log unreadable ({type(e).__name__})"
+    hits = [0] * len(rows[0])
+    for r in rows[1:]:
+        for j, c in enumerate(r[:len(hits)]):
+            if ATEF_KEY in c.upper():
+                hits[j] += 1
+    if not any(hits):
+        return {}, "Atef's office isn't in the org order log"
+    col = max(range(len(hits)), key=hits.__getitem__)
+    out: Dict[str, dt.date] = {}
+    for r in rows[1:]:
+        if col < len(r) and ATEF_KEY in r[col].upper():
+            rep = (r[ri] if ri < len(r) else "").strip()
+            d = FS._sale_date(r[oi] if oi < len(r) else "",
+                              r[ii] if 0 <= ii < len(r) else "",
+                              r[ai] if 0 <= ai < len(r) else "") or today
+            if rep and rep.lower() not in ("total", "grand total"):
+                out[rep] = max(out.get(rep, d), d)
+    return out, ""
+
+
+def read_keep(gc) -> Dict[str, Tuple[bool, bool]]:
+    """{name: (keep in OwnerVille, keep on Slack)} from the control workbook."""
+    yes = {"y", "yes", "true", "x", "✔", "✓", "keep"}
+    try:
+        vals = gc.open_by_key(CONTROL_SHEET).worksheet(KEEP_TAB).get_all_values()
+    except Exception:                                           # noqa: BLE001
+        return {}
+    if not vals:
+        return {}
+    hdr = [h.strip().lower() for h in vals[0]]
+    try:
+        cn, co, cs = hdr.index("name"), hdr.index("keep in ownerville"), hdr.index("keep on slack")
+    except ValueError:
+        return {}
+    out = {}
+    for r in vals[1:]:
+        r = r + [""] * len(hdr)
+        if r[cn].strip():
+            out[r[cn].strip()] = (r[co].strip().lower() in yes, r[cs].strip().lower() in yes)
+    return out
 
 
 def pick_slack(email: str, cli, users: Optional[dict],
@@ -237,12 +332,14 @@ def pick_slack(email: str, cli, users: Optional[dict],
     theirs = [x for x in (name, prof.get("display_name"), u.get("real_name"), u.get("name")) if x]
     if names and not resembles(names, theirs):
         return f"the Slack account with their email is named '{name}', not them?", None
-    other = other_office(cli, u["id"])
-    if other.startswith("?"):
-        return other[2:], None
+    chans, err = account_channels(cli, u["id"])
+    if err:
+        return err, None
+    other = other_office(chans)
     if other:
         return f"also in {other}, moved office?", None
-    return "ok", {"id": u["id"], "name": name}
+    return "ok", {"id": u["id"], "name": name,
+                  "gp_sales": any(GP_SALES in c for c in chans)}
 
 
 def deactivate(cli, acct: dict) -> str:
@@ -261,7 +358,9 @@ def deactivate(cli, acct: dict) -> str:
 # ----------------------------------------------------------------- the pass
 
 def decide(g: RL.Gone, reps: List[dict], here: List[str], cli,
-           users: Optional[dict], logins: List[str] = ()
+           users: Optional[dict], logins: List[str] = (),
+           keep: Optional[Dict[str, Tuple[bool, bool]]] = None,
+           atef: Optional[Dict[str, dt.date]] = None,
            ) -> Tuple[Outcome, Optional[dict], Optional[dict]]:
     """LOOK only: (outcome with what WOULD happen, record to retire, account to
     deactivate). A moved-office Slack veto stops the OwnerVille retire too;
@@ -287,7 +386,31 @@ def decide(g: RL.Gone, reps: List[dict], here: List[str], cli,
     else:
         o.ov = ov_status
     o.slack = "would deactivate" if s_status == "ok" else s_status
-    return o, (rec if ov_status == "ok" and not moved else None), (acct if s_status == "ok" else None)
+    rec = rec if ov_status == "ok" and not moved else None
+    acct = acct if s_status == "ok" else None
+    if acct:
+        o.gp_sales = bool(acct.get("gp_sales"))
+    k = next((v for n, v in (keep or {}).items() if RL.same_person(g.name, n)), None)
+    if k and k[0] and rec:
+        o.ov, rec = KEEP_OV, None
+    if k and k[1] and acct:
+        o.slack, acct = KEEP_SLACK, None
+    if rec or acct:
+        mine = [x for x in (g.name, o.ov_record, o.slack_name) if x]
+        twin = next((s for s in (atef or {}) if any(similar(m, s) for m in mine)), None)
+        if twin:
+            o.atef = twin
+            why = f"looks like '{twin}', who sells under Atef -- left alone"
+            if rec:
+                o.ov, rec = why, None
+            if acct:
+                o.slack, acct = why, None
+    return o, rec, acct
+
+
+def settled(v: str) -> bool:
+    """Nothing left for a person: done, already, never had it, or kept on purpose."""
+    return v in OV_DONE or v in SLACK_DONE or v.startswith("kept")
 
 
 def shared_dedupe(decided: list) -> None:
@@ -400,7 +523,7 @@ def post_text(day: dt.date, done: List[Outcome], flags: List[Outcome],
     """(short header for the channel, thread replies with the names)."""
     n_ov = sum(1 for o in done if o.ov == "done")
     n_sl = sum(1 for o in done if o.slack == "done")
-    real = [o for o in flags if o.ov not in (NOT_FOUND, OV_KEPT)]
+    real = [o for o in flags if o.ov != NOT_FOUND]
     unfound = [o for o in flags if o.ov == NOT_FOUND]
     who = "person" if len(done) == 1 else "people"
     head = (f"🧹 *Roll Call cleanup* · {day.month}/{day.day} "
@@ -413,8 +536,9 @@ def post_text(day: dt.date, done: List[Outcome], flags: List[Outcome],
     for o in done:
         did = " + ".join(x for x, ok in (("OwnerVille", o.ov == "done"),
                                          ("Slack", o.slack == "done")) if ok)
-        if o.ov == OV_KEPT:
-            did += " (kept in OwnerVille: others still sell under their SaraPlus login)"
+        for side in (o.ov, o.slack):
+            if side.startswith("kept"):
+                did += f" ({side})"
         lines.append(f"• {o.name}{_left(o)}: {did}")
     if real:
         lines += ["", "*Couldn't do, needs a person*"]
@@ -447,7 +571,20 @@ def post_recruiting(day: dt.date, done: List[Outcome], flags: List[Outcome],
 def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
         limit: int = 0, notify: bool = True, logfn=print) -> List[Outcome]:
     from automations.recruiting_report import fill
-    sheet = RL.read(fill._client().open_by_key(RL.SHEET_ID))
+    gc = fill._client()
+    sheet = RL.read(gc.open_by_key(RL.SHEET_ID))
+    keep = read_keep(gc)
+    logfn(f"  keep list ({KEEP_TAB}): {len(keep)} name(s)"
+          + (": " + "; ".join(f"{n} [OV {'keep' if a else 'go'} / Slack {'keep' if b else 'go'}]"
+                              for n, (a, b) in keep.items()) if keep else ""))
+    atef, atef_err = atef_sellers(today)
+    if atef_err:
+        logfn(f"  ⚠ Atef check unavailable: {atef_err}")
+        if live:
+            raise RuntimeError(f"can't check Atef's sellers ({atef_err}) -- "
+                               "nobody removed, next run retries")
+    else:
+        logfn(f"  Atef: {len(atef)} reps sold in the last 30 days (org order log)")
     if sheet["missing"]:
         logfn(f"  ⚠ tabs not found: {', '.join(sheet['missing'])}")
         if live and any(t in sheet["missing"] for t in RL.BOARD_TABS):
@@ -505,9 +642,17 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
                   f"(start date sample {sample!r} -> {_start_date({'start': sample})})")
             if n_live == 0:
                 raise RuntimeError(f"office {OFFICE} shows no live reps -- wrong office?")
-            decided = [(g, *decide(g, reps, here, cli, users, sheet["login_owners"]))
+            decided = [(g, *decide(g, reps, here, cli, users, sheet["login_owners"],
+                                   keep=keep, atef=atef))
                        for g in todo]
             shared_dedupe(decided)
+            for _, o, _, _ in decided:
+                if o.atef:
+                    logfn(f"  ATEF LOOKALIKE: {o.name} ~ {o.atef} "
+                          f"(last sale {atef[o.atef]:%m/%d}) -- left alone")
+            offs = [o for _, o, _, acct in decided if acct]
+            logfn(f"  #alphalete-gp-sales: {sum(1 for o in offs if o.gp_sales)} of the "
+                  f"{len(offs)} Slack accounts to turn off are in it")
             for g, o, rec, acct in decided:
                 if live and (rec or acct) and (not limit or acted < limit):
                     acted += 1
@@ -540,7 +685,7 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
     done, new_flags = [], []
     for g, o in zip(todo, outs):
         prev = state.get(g.key, {})
-        quiet = o.finished or (o.ov == OV_KEPT and o.slack in SLACK_DONE)
+        quiet = settled(o.ov) and settled(o.slack)
         flag = "" if quiet else f"OV={o.ov} | Slack={o.slack}"
         if any(n.startswith("acted") for n in o.notes) and (o.ov == "done" or o.slack == "done"):
             done.append(o)

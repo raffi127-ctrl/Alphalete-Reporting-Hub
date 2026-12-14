@@ -265,6 +265,61 @@ class LoginsInUse(unittest.TestCase):
         self.assertEqual(RL.login_owners(vals), ["Lena Quiroz"])
 
 
+class KeepAndAtef(unittest.TestCase):
+    G = RL.Gone("Lena Quiroz", "NDS", D(2026, 11, 25), "11.29", 3)
+
+    def test_keep_on_slack_still_retires(self):
+        o, rec, acct = RN.decide(self.G, [rep("Lena Quiroz", email="lq@x.com")], [], Cli(), users(),
+                                 keep={"Lena Quiroz": (False, True)})
+        self.assertEqual((o.ov, o.slack), ("would retire", RN.KEEP_SLACK))
+        self.assertIsNotNone(rec)
+        self.assertIsNone(acct)
+
+    def test_keep_everywhere_touches_nothing(self):
+        o, rec, acct = RN.decide(self.G, [rep("Lena Quiroz", email="lq@x.com")], [], Cli(), users(),
+                                 keep={"Lena Quiroz": (True, True)})
+        self.assertEqual((o.ov, o.slack, rec, acct), (RN.KEEP_OV, RN.KEEP_SLACK, None, None))
+        self.assertTrue(RN.settled(o.ov) and RN.settled(o.slack))
+
+    def test_atef_lookalike_is_left_alone_everywhere(self):
+        o, rec, acct = RN.decide(self.G, [rep("Lena Quiroz", email="lq@x.com")], [], Cli(), users(),
+                                 atef={"LENA M QUIROZ": D(2026, 12, 10)})
+        self.assertEqual(o.atef, "LENA M QUIROZ")
+        self.assertIsNone(rec)
+        self.assertIsNone(acct)
+        self.assertIn("Atef", o.ov)
+        self.assertIn("Atef", o.slack)
+        self.assertFalse(RN.settled(o.ov))
+
+    def test_similar_needs_two_close_words(self):
+        self.assertTrue(RN.similar("Maria Gonzales", "Maria Gonzalez"))
+        self.assertTrue(RN.similar("Jose Ramos", "JOSE LUIS RAMOS"))
+        self.assertFalse(RN.similar("Jose Ramos", "Jose Rodriguez"))
+        self.assertFalse(RN.similar("Lena Quiroz", "Omar Vale"))
+
+    def test_gp_sales_membership_is_noted(self):
+        o, _, acct = RN.decide(self.G, [rep("Lena Quiroz", email="lq@x.com")], [],
+                               Cli(["alphalete-gp-sales"]), users())
+        self.assertTrue(o.gp_sales)
+        self.assertIsNotNone(acct)
+
+    def test_read_keep(self):
+        class WS:
+            def get_all_values(self):
+                return [["Name", "Keep in OwnerVille", "Keep on Slack", "Why"],
+                        ["Lena Quiroz", "", "Yes", ""], ["Omar Vale", "yes", "yes", ""]]
+
+        class Book:
+            def worksheet(self, title):
+                return WS()
+
+        class GC:
+            def open_by_key(self, key):
+                return Book()
+
+        self.assertEqual(RN.read_keep(GC()), {"Lena Quiroz": (False, True), "Omar Vale": (True, True)})
+
+
 class Report(unittest.TestCase):
     def test_done_flags_and_unfound(self):
         done = [RN.Outcome("Lena Quiroz", "NDS", "2026-12-03", ov="done", slack="done")]
