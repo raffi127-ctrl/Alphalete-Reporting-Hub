@@ -4404,6 +4404,15 @@ def run_walk(page, live: bool = False, limit: int = None,
     counts: dict = {}
     seen: set = set()          # applicant keys already handled this run
     no_progress = 0            # consecutive already-seen reads (end guard)
+    # A BLANK PAGE IS NOT THE END OF THE QUEUE (Carlos 2026-12-13, "make it
+    # happen faster"). A pass at 18:44 read 28 of 49, then the panel stopped
+    # rendering ("extract failed ... null") and three blank reads ended the
+    # walk with 21 people never looked at; they waited for the next pass. Now
+    # blank reads with people still unread reopen the queue page (twice at
+    # most) and the walk carries on from the top, paging past who it has seen.
+    blank_streak = 0
+    reopens = 0
+    reopen_strikes = 0
     # Was the LAST applicant we handled a send/remove? If so, the blank reads that
     # follow are the ATS list re-rendering, not an empty queue — see
     # config.POST_MUTATION_STRIKES.
@@ -4448,6 +4457,8 @@ def run_walk(page, live: bool = False, limit: int = None,
         # true end), not on the first re-seen one.
         if not key or key == "|" or key in seen:
             no_progress += 1
+            if not key or key == "|":
+                blank_streak += 1
             # With an allowlist active, paging through junk is NORMAL: Rafael's
             # office (11280) fronts its 777-email queue with nameless AD-receipt
             # records, and the 4-strike guard called that "end of queue after 0
@@ -4464,6 +4475,25 @@ def run_walk(page, live: bool = False, limit: int = None,
                 _strikes = getattr(config, "POST_MUTATION_STRIKES", 8)
             else:
                 _strikes = getattr(config, "END_OF_QUEUE_STRIKES", 3)
+            if reopen_strikes:
+                _strikes = max(_strikes, reopen_strikes)
+            _unread = ((_start_total - processed)
+                       if isinstance(_start_total, int) else 0)
+            if (no_progress > _strikes and blank_streak and _unread > 0
+                    and reopens < 2 and _ONLY_NAMES is None):
+                reopens += 1
+                _log(f"[oat] blank page with ~{_unread} applicant(s) not read yet "
+                     f"-- reopening the queue (try {reopens}/2) instead of ending")
+                if _open_oat_ready(page, tries=2) and assert_on_expected_office(page):
+                    no_progress = 0
+                    blank_streak = 0
+                    after_mutation = False
+                    # From the top again: everyone kept in the queue so far
+                    # (read, not sent or removed) comes first and reads as seen.
+                    reopen_strikes = (processed - actions) + 4
+                    continue
+                _log("[oat] could not reopen the queue -- ending this walk")
+                break
             if no_progress > _strikes:
                 _log(f"[oat] no fresh applicants ({no_progress} blank/seen reads"
                      + (" after a mutation" if after_mutation else "")
@@ -4480,6 +4510,8 @@ def run_walk(page, live: bool = False, limit: int = None,
                     getattr(config, "POST_MUTATION_SETTLE_MS", 700))
             continue
         no_progress = 0
+        blank_streak = 0
+        reopen_strikes = 0
         after_mutation = False   # we reached a fresh applicant; re-render is over
         seen.add(key)
         # OPTIONAL ALLOWLIST (OAT_ONLY_NAMES=/path/to/names.txt, one name per
