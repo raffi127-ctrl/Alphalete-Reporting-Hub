@@ -700,6 +700,20 @@ def withhold_still_behind(selected: list, still_behind: dict) -> list:
 # Past this, a "date" read off a board is a ratio/value, not a stale day label.
 _RENDERED_MAX_BEHIND_DAYS = 31
 
+# Boards filtered to ONE owner. Their day columns are that office's sales, so a
+# day the office didn't sell has no column at all. Order Tiered Bonus is Atef's
+# alone: 2026-11-23, 12-07 and 12-14 (Mondays) it ended on Saturday only because
+# nobody sold Sunday, and the flag opened each time. These are judged against
+# Saturday when the day owed is a Sunday; any other quiet day still flags.
+_ONE_OWNER_BOARDS = ("order_tiered_bonus",)
+
+
+def _rendered_target(board_id: str, target: dt.date) -> dt.date:
+    """The newest day this board must SHOW (see _ONE_OWNER_BOARDS)."""
+    if board_id in _ONE_OWNER_BOARDS and target.weekday() == 6:
+        return target - dt.timedelta(days=1)
+    return target
+
 
 def _report_rendered_dates(today: dt.date, captures: list, *,
                            dry_run: bool) -> list:
@@ -754,7 +768,7 @@ def _report_rendered_dates(today: dt.date, captures: list, *,
             continue
         newest = max(recent)
         judged += 1
-        if newest < target:
+        if newest < _rendered_target(spec["id"], target):
             suspect.append((spec, newest))
     if not suspect:
         if judged and not dry_run:

@@ -136,6 +136,26 @@ class ReportRenderedDatesTest(unittest.TestCase):
         self.assertEqual([], run_mod._report_rendered_dates(
             self.TODAY, self._caps(), dry_run=False))
 
+    def test_a_one_owner_board_may_have_no_sunday(self):
+        """Mon 2026-12-14: Atef's office didn't sell Sunday, so his board ends
+        on Saturday. Not an old board."""
+        monday = dt.date(2026, 12, 14)
+        cap.RENDERED_DATES["order_tiered_bonus"] = [dt.date(2026, 12, 12)]
+        self.assertEqual([], run_mod._report_rendered_dates(
+            monday, self._caps("order_tiered_bonus"), dry_run=False))
+        self.assertFalse(self.posted)
+
+    def test_a_one_owner_board_stuck_on_last_week_still_flags(self):
+        monday = dt.date(2026, 12, 14)
+        cap.RENDERED_DATES["order_tiered_bonus"] = [dt.date(2026, 12, 5)]
+        self.assertEqual(1, len(run_mod._report_rendered_dates(
+            monday, self._caps("order_tiered_bonus"), dry_run=False)))
+
+    def test_a_country_board_still_owes_sunday(self):
+        cap.RENDERED_DATES["nds"] = [dt.date(2026, 12, 12)]
+        self.assertEqual(1, len(run_mod._report_rendered_dates(
+            dt.date(2026, 12, 14), self._caps(), dry_run=False)))
+
     def test_a_board_whose_labels_are_cut_off_is_never_flagged(self):
         """Unreadable is not the same claim as old. The 2026-08-31 board showed
         the right week; its headers were just too narrow to say so."""
