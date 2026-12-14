@@ -361,7 +361,8 @@ _SLOTS_JS = r"""() => [...document.querySelectorAll('.ui-dialog')].filter(d => d
   .map(b => b.getAttribute('data-ts'))"""
 
 
-def do_sched2(page, p: Dict, slot: str, token: Optional[str] = None, from_day: Optional[dt.date] = None) -> str:
+def do_sched2(page, p: Dict, slot: str, token: Optional[str] = None, from_day: Optional[dt.date] = None,
+              today: Optional[dt.date] = None) -> str:
     st = _stage(page, p)
     if st["first"].get("n") != 1:
         raise AddStop("%s first-interview row(s) for this person" % st["first"].get("n"))
@@ -375,6 +376,18 @@ def do_sched2(page, p: Dict, slot: str, token: Optional[str] = None, from_day: O
         raise AddStop("the Schedule 2nd box offers an email to send: %s" % dlg[-260:])
     if page.locator(".ui-dialog:visible #schSmsToSend").count():
         raise AddStop("the Schedule 2nd box offers a text to send")
+    if from_day is not None:
+        # opened off an older day, the box shows that day ("Time: Not Allowed"): step it to today
+        if today is None or (today - from_day).days < 1 or (today - from_day).days > 14:
+            raise AddStop("cannot step the Schedule 2nd box from %s to today %s" % (from_day, today))
+        for _ in range((today - from_day).days):
+            _one_visible(page, ".ui-dialog:visible .nav-button[data-nav-id='1']", "next day arrow").click()
+            page.wait_for_timeout(1300)
+        shown = page.locator(".ui-dialog:visible input.timeslot-datepicker").input_value()
+        m = re.match(r"^\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*$", shown or "")
+        if not m or dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2))) != today:
+            raise AddStop("the Schedule 2nd box reads %r, wanted today %s" % (shown, today))
+        _wait(page, lambda: len(page.evaluate(_SLOTS_JS) or []) > 5, "today's second-interview times")
     offered = page.evaluate(_SLOTS_JS) or []
     now = dt.datetime.now()
     slot = pick_slot(offered, slot, now.hour * 60 + now.minute, p.get("rownum") or 0)
@@ -788,7 +801,7 @@ def run(limit: Optional[int] = None, log=print) -> None:
                             # first round on an older day (a night that stopped here): the box books
                             # today (the guard refuses any other day), and from then on the person is
                             # read off today's calendar
-                            notes.append(do_sched2(page, p, slot2, app.token, from_day=on_day))
+                            notes.append(do_sched2(page, p, slot2, app.token, from_day=on_day, today=today))
                             if on_day is not None:
                                 on_day, cal_day = None, today
                                 p["calendar_day"] = today.isoformat()
