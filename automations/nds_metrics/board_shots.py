@@ -34,12 +34,28 @@ from pathlib import Path
 TEMP_TAB = "_nds_shots_tmp"
 LIVE_TAB = "NDS Sales Board"
 LAST_WEEK_TEAMS_LABEL = "Teams — Last Week (final)"
-# A range exported seconds after its tab was made came back HTTP 400 (12/14,
-# % on the Board and Teams off the rewound copy; the week board, exported after
-# a sort, went through): give the new tab a moment, and try a 400 again.
-SETTLE_S = 6.0
+# 12/14 first Monday preview: % on the Board and Teams exported off the rewound
+# copy came back HTTP 400 even after 22s. The cause was the NAME: fill.open_by_key
+# shares one workbook handle per process and remembers each tab title's id, so a
+# second copy under the same title was looked up to the FIRST copy's id, already
+# deleted ("the old gid made export?format=pdf answer 400", pnl_office). Every
+# copy gets its own title now (COPY_PREFIX + the time + the pid); a leftover
+# older than ORPHAN_S (a crashed run) is removed, never another run's live copy.
+COPY_PREFIX = "_nds_lastweek_"
+ORPHAN_S = 3600
+SETTLE_S = 2.0
 EXPORT_TRIES, EXPORT_WAIT_S = 3, 8.0
+_SEQ = [0]
 _MEMO: dict = {}
+
+
+def is_orphan(title: str, now: int) -> bool:
+    """A rewound copy made more than ORPHAN_S ago (its run is over)."""
+    try:
+        made = int(title[len(COPY_PREFIX):].split("_")[0])
+    except ValueError:
+        return False
+    return now - made > ORPHAN_S
 
 
 def retry_export(fn, *args, log=print, tries: int = EXPORT_TRIES, wait: float = EXPORT_WAIT_S, **kw):
@@ -87,9 +103,11 @@ def week_tab(today: dt.date, log=print):
     if snap is None:
         raise RuntimeError(f"the board reads week {shown!r}; no roll snapshot of week {want!r} "
                            "on this machine to put last week back")
-    title = f"_nds_lastweek_{os.getpid()}"
-    for w in sh.worksheets():                  # an orphan from a crashed run
-        if w.title == title:
+    _SEQ[0] += 1
+    now = int(time.time())
+    title = f"{COPY_PREFIX}{now}_{os.getpid()}_{_SEQ[0]}"
+    for w in sh.worksheets():                  # a copy a crashed run left behind
+        if w.title.startswith(COPY_PREFIX) and is_orphan(w.title, now):
             sh.del_worksheet(w)
     tmp = sh.duplicate_sheet(src.id, new_sheet_name=title)
     try:

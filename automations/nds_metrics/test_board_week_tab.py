@@ -120,6 +120,18 @@ class WeekTab(unittest.TestCase):
         self.assertEqual(sheet.deleted, [tab])                                 # gone again afterwards
         self.assertEqual(sheet.live.writes, [])                                # the live board is only read
 
+    def test_every_copy_has_its_own_title_and_only_old_leftovers_go(self):
+        # 12/14: a second copy under the same title was looked up to the first, deleted copy's id
+        sheet = _Sheet(_WS(BS.LIVE_TAB, b2="12.20"))
+        snap = {"reps": [{"name": "Ana Test"}], "_path": "snap.json"}
+        first = self._run(MON, sheet, snap=snap)
+        second = self._run(MON, sheet, snap=snap)
+        self.assertNotEqual(first, second)
+        now = 2_000_000_000
+        self.assertTrue(BS.is_orphan(f"{BS.COPY_PREFIX}{now - 4000}_12_1", now))
+        self.assertFalse(BS.is_orphan(f"{BS.COPY_PREFIX}{now - 60}_99_1", now))    # another run's live copy
+        self.assertFalse(BS.is_orphan(f"{BS.COPY_PREFIX}x_1", now))
+
     def test_rolled_without_a_snapshot_says_so(self):
         sheet = _Sheet(_WS(BS.LIVE_TAB, b2="12.20"))
         with self.assertRaises(RuntimeError):
