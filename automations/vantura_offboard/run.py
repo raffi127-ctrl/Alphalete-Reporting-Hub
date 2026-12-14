@@ -72,6 +72,7 @@ class Outcome:
     ov: str = ""                     # done | already | would retire | <why not>
     slack: str = ""                  # done | already | none | would deactivate | <why not>
     ov_record: str = ""              # the OwnerVille record it matched
+    slack_name: str = ""             # the Slack account it matched
     email: str = ""
     notes: List[str] = field(default_factory=list)
 
@@ -159,9 +160,17 @@ def other_office(cli, uid: str, own: str = OFFICE) -> str:
     return ""
 
 
-def pick_slack(email: str, cli, users: Optional[dict]) -> Tuple[str, Optional[dict]]:
+def resembles(a: str, b: str) -> bool:
+    """Loose: the same person by roll.same_person, or two words in common."""
+    return RL.same_person(a, b) or len(set(RL.toks(a)) & set(RL.toks(b))) >= 2
+
+
+def pick_slack(email: str, cli, users: Optional[dict],
+               names: Tuple[str, ...] = ()) -> Tuple[str, Optional[dict]]:
     """(status, account to deactivate). status: 'ok', 'already', 'none' (no
-    account with that email), or why not."""
+    account with that email), or why not. `names`: the Roll Call / OwnerVille
+    spellings -- the account's own name has to look like one of them, so a
+    shared or mistyped email in OwnerVille can't take out somebody else."""
     from automations.terminated_reps.auto_deactivate import _retry
     if not email:
         return "no email in OwnerVille to find their Slack", None
@@ -188,6 +197,10 @@ def pick_slack(email: str, cli, users: Optional[dict]) -> Tuple[str, Optional[di
         return f"{name} is a Slack admin, do it by hand", None
     if u.get("is_bot"):
         return f"{name} is a bot account", None
+    prof = u.get("profile") or {}
+    theirs = [x for x in (name, prof.get("display_name"), u.get("real_name")) if x]
+    if names and not any(resembles(n, t) for n in names for t in theirs):
+        return f"the Slack account with their email is named '{name}', not them?", None
     other = other_office(cli, u["id"])
     if other.startswith("?"):
         return other[2:], None
@@ -223,7 +236,10 @@ def decide(g: RL.Gone, reps: List[dict], here: List[str], cli,
     if cli is None:
         s_status, acct = "no Slack admin token on this machine", None
     else:
-        s_status, acct = pick_slack(email, cli, users)
+        s_status, acct = pick_slack(email, cli, users,
+                                    tuple(x for x in (g.name, o.ov_record) if x))
+        if acct:
+            o.slack_name = acct["name"]
     moved = s_status.startswith("also in")
     if ov_status == "ok":
         o.ov = f"skipped, Slack says {s_status}" if moved else "would retire"
@@ -231,6 +247,22 @@ def decide(g: RL.Gone, reps: List[dict], here: List[str], cli,
         o.ov = ov_status
     o.slack = "would deactivate" if s_status == "ok" else s_status
     return o, (rec if ov_status == "ok" and not moved else None), (acct if s_status == "ok" else None)
+
+
+def shared_dedupe(decided: list) -> None:
+    """Two people pointing at ONE OwnerVille record or ONE Slack account is a
+    name/email collision, not two terminations: neither gets touched."""
+    from collections import Counter
+    pks = Counter(rec["pk"] for _, _, rec, _ in decided if rec)
+    ids = Counter(acct["id"] for _, _, _, acct in decided if acct)
+    for i, (g, o, rec, acct) in enumerate(decided):
+        if rec and pks[rec["pk"]] > 1:
+            o.ov = f"one OwnerVille record matched {pks[rec['pk']]} people on the Roll Call"
+            rec = None
+        if acct and ids[acct["id"]] > 1:
+            o.slack = f"one Slack account matched {ids[acct['id']]} people on the Roll Call"
+            acct = None
+        decided[i] = (g, o, rec, acct)
 
 
 def load_state() -> Dict[str, dict]:
@@ -352,8 +384,9 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
                   f"(start date sample {sample!r} -> {_start_date({'start': sample})})")
             if n_live == 0:
                 raise RuntimeError(f"office {OFFICE} shows no live reps -- wrong office?")
-            for g in todo:
-                o, rec, acct = decide(g, reps, here, cli, users)
+            decided = [(g, *decide(g, reps, here, cli, users)) for g in todo]
+            shared_dedupe(decided)
+            for g, o, rec, acct in decided:
                 if live and (rec or acct) and (not limit or acted < limit):
                     acted += 1
                     if rec:
@@ -369,8 +402,13 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
             R._exit_impersonation(page)
 
     for o in outs:
-        logfn(f"     {o.name:34} left={o.gone or '?':10} OV={o.ov:28} "
-              f"Slack={o.slack}{f'  [OV record: {o.ov_record}]' if o.ov_record and o.ov_record != o.name else ''}")
+        extra = []
+        if o.ov_record and o.ov_record != o.name:
+            extra.append(f"OV record: {o.ov_record}")
+        if o.slack_name and o.slack_name != o.name:
+            extra.append(f"Slack: {o.slack_name}")
+        tail = f"  [{'; '.join(extra)}]" if extra else ""
+        logfn(f"     {o.name:34} left={o.gone or '?':10} OV={o.ov:28} Slack={o.slack}{tail}")
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     (LOG_DIR / f"run_{today.isoformat()}{'' if live else '_look'}.json").write_text(
         json.dumps([asdict(o) for o in outs], indent=1, ensure_ascii=False), encoding="utf-8")

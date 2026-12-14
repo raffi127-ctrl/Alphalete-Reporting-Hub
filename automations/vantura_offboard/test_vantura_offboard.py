@@ -188,6 +188,30 @@ class PickSlack(unittest.TestCase):
         self.assertIsNone(acct)
         self.assertIn("admin", st)
 
+    def test_account_named_someone_else_is_left_alone(self):
+        u = users(profile={"email": "lq@x.com", "real_name": "Office Hiring Desk"})
+        st, acct = RN.pick_slack("lq@x.com", Cli(), u, names=("Lena Quiroz",))
+        self.assertIsNone(acct)
+        self.assertIn("not them", st)
+
+    def test_shorter_slack_name_still_counts(self):
+        u = users(profile={"email": "lq@x.com", "real_name": "Lena Quiroz"})
+        st, _ = RN.pick_slack("lq@x.com", Cli(), u, names=("Lena Maria Quiroz Paz",))
+        self.assertEqual(st, "ok")
+
+
+class SharedTargets(unittest.TestCase):
+    def test_one_record_or_account_two_people_touches_neither(self):
+        g1 = RL.Gone("Mia Soto", "NDS", None, "", 3)
+        g2 = RL.Gone("Mia Ana Soto", "NDS", None, "", 4)
+        rec, acct = {"pk": "9", "name": "Mia Soto"}, {"id": "U9", "name": "Mia Soto"}
+        decided = [(g1, RN.Outcome("Mia Soto", "", ""), rec, acct),
+                   (g2, RN.Outcome("Mia Ana Soto", "", ""), rec, acct)]
+        RN.shared_dedupe(decided)
+        self.assertTrue(all(r is None and a is None for _, _, r, a in decided))
+        self.assertIn("matched 2 people", decided[0][1].ov)
+        self.assertIn("matched 2 people", decided[1][1].slack)
+
 
 class Decide(unittest.TestCase):
     def test_moved_office_stops_the_retire_too(self):
