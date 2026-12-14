@@ -539,6 +539,69 @@ def _open(url: str, say=print) -> None:
         say("      open %s" % url)
 
 
+def only_filter_missing(office_key: str = "") -> bool:
+    """Gmail confirmed our address, no code has ever come through, and this
+    computer can finish it: all that is left is the filter."""
+    from automations.icd_alerts import relay as R
+    from automations.icd_alerts import sms_code as T
+    if already_set_up() or T.wants_text(office_key) or not _lucy_clicks():
+        return False
+    if "@" not in _login_email():
+        return False
+    return R.forward_confirmed(office_key) and not R.forward_working(office_key)
+
+
+def by_itself(office_key: str = "", say=print, ask=None) -> int:
+    """Lucy's Gmail window, opened by autoprompt: nobody ran a line.
+
+    NO BOX BEFORE OR AFTER unless the filter is saved (or Google wants the
+    phone): this opens about every half hour while somebody is at the screen,
+    and a box waits for a click, so an owner away from the desk would come back
+    to a pile of them. The blue bar in the window says the one thing to do."""
+    from automations.icd_alerts import gmail_browser as GB
+    from automations.icd_alerts import relay as R
+    if ask is None:
+        from automations.icd_alerts import dialogs as ask
+    if not only_filter_missing(office_key):
+        say("      nothing to finish in Gmail")
+        return 0
+    heard = []
+
+    def say_and_keep(m=""):
+        heard.append(str(m))
+        say(m)
+    made = GB.make_filter(ask, _login_email(), say_and_keep)
+    _step(office_key, "lucy's gmail filter, opened by itself: %s" % made)
+    if made != GB.MADE:
+        if made not in _owners_part() and made != GB.NO_BROWSER:
+            where = next((h.strip() for h in reversed(heard) if "gmail" in h.lower()), "")
+            R.report_fault(FAULT_STAGE,
+                           "SaraPlus code forward: Lucy's Gmail window stopped (%s). "
+                           "Last step: %s -- ours to fix" % (made, where or "none"),
+                           office_key=office_key)
+        return 1
+    _mark(REPORTING_INBOX)
+    # BEFORE THE BOX, which waits for a click: sales come back either way.
+    _ask_for_a_code_now(office_key, say)
+    try:
+        ask.message(ALL_SET)
+    except Exception:  # noqa: BLE001 -- saved and proven; the box is a courtesy
+        pass
+    return 0
+
+
+def _ask_for_a_code_now(office_key: str = "", say=print) -> None:
+    """The filter only forwards NEW mail, and the next try is up to an hour
+    away. If the code wall is what SaraPlus is held on, try again now."""
+    try:
+        from automations.icd_alerts import sara_code as SC
+        from automations.icd_alerts import sara_read as SR
+        if SR.SARA_HOLD_PATH.exists():
+            SC.launch(office_key, log=say)
+    except Exception:  # noqa: BLE001 -- the next sweep tries anyway
+        pass
+
+
 def open_filter(ask, say=print, address: str = "") -> bool:
     """True once the owner has been through the filter step's dialog."""
     _open(for_account(FILTER_URL, address), say)
@@ -556,12 +619,15 @@ def main(argv=None) -> int:
     def say(m=""):
         print(m, flush=True)
 
+    args = list(argv or [])
+    if "--by-itself" in args:
+        return by_itself(args[args.index("--office") + 1]
+                         if "--office" in args[:-1] else "", say)
     if already_set_up() or _already_working("", say):
         say("")
         say("  ALL SET. From now on, Lucy types SaraPlus's codes for you.")
         return 0
     # --address <box>: the resume line for an owner who stopped halfway.
-    args = list(argv or [])
     address = args[args.index("--address") + 1] if "--address" in args[:-1] else ""
     said = walk_through(ask, say, address=address)
     say("")
@@ -569,6 +635,7 @@ def main(argv=None) -> int:
         say("  NOT YET -- run this same line again when you are ready.")
         return 1
     if already_set_up():
+        _ask_for_a_code_now("", say)
         say("  ALL SET. From now on, Lucy types SaraPlus's codes for you.")
         return 0
     say("  ALL SET once that filter is saved. From now on, Lucy types")

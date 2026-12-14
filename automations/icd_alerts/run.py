@@ -489,10 +489,12 @@ def cmd_once(headless: bool, dry_run: bool, day: dt.date,
             # A FORCED NEW PASSWORD IS THE SAME BOX (Megan 2026-12-12, Raf:
             # the browser window opened twice at 10:12 and 10:44 and could
             # not take the new password; the saved copy stayed the old one).
-            which = ("saraplus_password"
-                     if ("did not accept" in str(e) or "NEW password" in str(e))
-                     else "saraplus")
-            autoprompt.offer(which, log=_log)
+            if "did not accept" in str(e) or "NEW password" in str(e):
+                autoprompt.offer("saraplus_password", log=_log)
+            elif stage == "signin-saraplus":
+                autoprompt.offer_saraplus(att_key, log=_log)
+            else:
+                autoprompt.offer("saraplus", log=_log)
         except Exception:  # noqa: BLE001 — never cost the fault report
             pass
         return 1

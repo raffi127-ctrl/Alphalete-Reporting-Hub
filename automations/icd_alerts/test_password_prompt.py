@@ -15,7 +15,8 @@ class PasswordPromptTest(unittest.TestCase):
     def test_a_refused_password_picks_the_box(self):
         src = inspect.getsource(R.cmd_once)
         self.assertIn('"did not accept" in str(e)', src)
-        self.assertIn('else "saraplus")', src)
+        self.assertIn('autoprompt.offer("saraplus_password"', src)
+        self.assertIn('autoprompt.offer_saraplus(att_key', src)
 
     def test_a_forced_new_password_picks_the_box_too(self):
         """Raf 2026-12-12: SaraPlus forced a new password and the browser

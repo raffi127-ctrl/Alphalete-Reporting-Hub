@@ -194,7 +194,7 @@ def _fall_back(why: str, office_key: str = "", log=print) -> None:
         log=log, office_key=office_key)
     try:
         from automations.icd_alerts import autoprompt
-        autoprompt.offer("saraplus", log=log)
+        autoprompt.offer_saraplus(office_key, log=log)
     except Exception:  # noqa: BLE001
         pass
 

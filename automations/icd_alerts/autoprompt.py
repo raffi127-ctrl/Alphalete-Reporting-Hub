@@ -51,6 +51,15 @@ SYSTEMS = {
         "stamp": "sara-autoprompt.txt",
         "name": "SaraPlus",
     },
+    # THE GMAIL WINDOW, when the code forward is one filter short (Dana,
+    # 2026-12-14: forward confirmed 12/9, no filter, and a dozen SaraPlus
+    # windows opened by themselves that could not fix it). See offer_saraplus.
+    "saraplus_forward": {
+        "module": "automations.icd_alerts.code_forward",
+        "args": ["--by-itself"],
+        "stamp": "sara-forward-autoprompt.txt",
+        "name": "Gmail (SaraPlus codes)",
+    },
     # THE PASSWORD BOX, not the browser. When SaraPlus says "invalid
     # email/password" the sign-in window cannot help: a person signs in
     # there by hand and the machine keeps its wrong saved copy (Khalil,
@@ -136,7 +145,25 @@ def _remember(system: str) -> None:
         pass          # failing to remember must not stop the window opening
 
 
-def offer(system: str, log=print) -> bool:
+def offer_saraplus(office_key: str = "", log=print) -> bool:
+    """The window that clears SaraPlus's code wall for THIS computer.
+
+    Our address is already in the owner's Gmail and only the filter is missing:
+    Lucy's Gmail window, which ends the codes for good. Anything else: the
+    SaraPlus window, as always. ONE OR THE OTHER, never both: a second window on
+    top of the one that fixes it is how both get closed."""
+    try:
+        from automations.icd_alerts import code_forward as CF
+        only_filter = CF.only_filter_missing(office_key)
+    except Exception:  # noqa: BLE001 -- can't tell: the window it always was
+        only_filter = False
+    if only_filter:
+        return offer("saraplus_forward", log=log,
+                     extra=["--office", office_key] if office_key else [])
+    return offer("saraplus", log=log)
+
+
+def offer(system: str, log=print, extra=()) -> bool:
     """Open the sign-in window if -- and only if -- somebody can use it.
 
     Returns True when a window was launched. False is the ordinary answer and
@@ -158,7 +185,8 @@ def offer(system: str, log=print) -> bool:
     if not root:
         return False
     args = PR.in_user_session(
-        [str(B.venv_python(root)), "-m", spec["module"]] + list(spec.get("args") or []))
+        [str(B.venv_python(root)), "-m", spec["module"]] + list(spec.get("args") or [])
+        + list(extra))
     try:
         subprocess.Popen(args, cwd=str(root), start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
