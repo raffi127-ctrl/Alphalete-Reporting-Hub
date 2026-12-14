@@ -157,7 +157,7 @@ class RafsObclTickFollowsHisComputer(unittest.TestCase):
                 mock.patch.object(R, "_scan_office"), \
                 mock.patch.object(R, "_edit_photo_post", return_value=True), \
                 mock.patch.object(R, "_tick_obcl") as tick, \
-                mock.patch.object(eco, "results", return_value=results), \
+                mock.patch.object(eco, "results", side_effect=[results, []]), \
                 mock.patch.object(eco, "mark_posted"):
             R.scan(dry_run=False)
         return tick
@@ -171,6 +171,39 @@ class RafsObclTickFollowsHisComputer(unittest.TestCase):
         dry["result"]["mode"] = "dry"
         omar = dict(_r("uploaded"), office="omar")
         self._scan([_r("not_found"), dry, omar]).assert_not_called()
+
+
+class AnswersGoUpBeforeNewPhotos(unittest.TestCase):
+    """12/14: Bas's five were uploaded by 3:47 but read "uploading…" until
+    4:02 -- answers were posted only after the tick's new photos."""
+
+    def test_answers_posted_before_the_scan_and_after(self):
+        from automations.headshots import eco
+        cl = mock.Mock()
+        cl.auth_test.return_value = {"user_id": "UBOT"}
+        order = []
+        with mock.patch.object(R, "_client", return_value=cl), \
+                mock.patch.object(R, "_load_state", return_value={}), \
+                mock.patch.object(R, "_scan_office",
+                                  side_effect=lambda *a, **k: order.append("scan")), \
+                mock.patch.object(eco, "post_results",
+                                  side_effect=lambda *a, **k: order.append("answers")):
+            R.scan(dry_run=False)
+        self.assertEqual(order[0], "answers")
+        self.assertIn("scan", order)
+        self.assertEqual(order[-1], "answers")
+
+    def test_a_relay_fault_does_not_stop_the_photos(self):
+        from automations.headshots import eco
+        cl = mock.Mock()
+        cl.auth_test.return_value = {"user_id": "UBOT"}
+        with mock.patch.object(R, "_client", return_value=cl), \
+                mock.patch.object(R, "_load_state", return_value={}), \
+                mock.patch.object(R, "_scan_office") as scan, \
+                mock.patch.object(eco, "post_results",
+                                  side_effect=RuntimeError("relay down")):
+            R.scan(dry_run=False)
+        self.assertTrue(scan.called)
 
 
 if __name__ == "__main__":

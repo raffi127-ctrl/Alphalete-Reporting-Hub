@@ -693,6 +693,29 @@ def _campaign_for(office_key: str = ""):
     return [want or HEADSHOT_CAMPAIGN]
 
 
+# ONE OBCL READ PER BATCH, NOT PER PHOTO (Megan 2026-12-14, "headshot uploads
+# are taking a long time"). Every photo opened the whole OBCL workbook again
+# (3 Sheets calls) just to read one Campaign cell, while Google was refusing
+# calls for being too busy all afternoon. A batch of photos is handed over
+# within a few minutes, so one read serves it; the copy is dropped after
+# OBCL_REREAD_SECONDS so a campaign changed later is still seen.
+OBCL_REREAD_SECONDS = 180
+_OBCL_CACHE: dict = {}
+
+
+def _obcl_people():
+    import time
+    from automations.obcl_ov_sweep import run as sw
+    from automations.obcl_ov_sweep import sweep as swp
+    got = _OBCL_CACHE.get("people")
+    if got is not None and time.monotonic() - _OBCL_CACHE["at"] < OBCL_REREAD_SECONDS:
+        return got
+    _ws, values = sw._open_tab_alphalete("")
+    people = swp.people(values)
+    _OBCL_CACHE.update(people=people, at=time.monotonic())
+    return people
+
+
 def _obcl_campaign(name: str):
     """[campaign] for `name` off Alphalete's OBCL Campaign column, or None.
 
@@ -705,11 +728,9 @@ def _obcl_campaign(name: str):
     try:
         from automations.digi_docs import namematch
         from automations.obcl_ov_sweep import config as swc
-        from automations.obcl_ov_sweep import run as sw
         from automations.obcl_ov_sweep import sweep as swp
-        _ws, values = sw._open_tab_alphalete("")
         want = namematch.norm(name)
-        kinds = {p.charter for p in swp.people(values)
+        kinds = {p.charter for p in _obcl_people()
                  if namematch.norm(p.name) == want}
     except Exception:                                       # noqa: BLE001
         return None

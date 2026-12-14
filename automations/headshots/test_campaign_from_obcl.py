@@ -32,6 +32,7 @@ TAB = [["11/30/2026"], HEAD,
 
 
 def _with_tab(fn):
+    ou._OBCL_CACHE.clear()
     with mock.patch("automations.obcl_ov_sweep.run._open_tab_alphalete",
                     return_value=(None, TAB)):
         return fn()
@@ -78,6 +79,31 @@ class UploadIsPinned(unittest.TestCase):
         self.assertEqual("not_found", res["status"])
         self.assertEqual([swc.CHARTER_CAMPAIGN], seen["campaigns"])
         self.assertFalse(seen["then_rest"])
+
+
+class OneObclReadPerBatch(unittest.TestCase):
+    """12/14: every photo re-opened the OBCL while Sheets was refusing calls."""
+
+    def test_a_batch_reads_the_obcl_once(self):
+        ou._OBCL_CACHE.clear()
+        with mock.patch("automations.obcl_ov_sweep.run._open_tab_alphalete",
+                        return_value=(None, TAB)) as op:
+            ou._obcl_campaign("Stephanie Romero")
+            ou._obcl_campaign("Amar Ali")
+            ou._obcl_campaign("Bea Blank")
+        self.assertEqual(op.call_count, 1)
+
+    def test_an_old_copy_is_read_again(self):
+        ou._OBCL_CACHE.clear()
+        with mock.patch("automations.obcl_ov_sweep.run._open_tab_alphalete",
+                        return_value=(None, TAB)) as op, \
+                mock.patch("time.monotonic", side_effect=[0, 10,
+                                                          10 + ou.OBCL_REREAD_SECONDS + 1,
+                                                          10 + ou.OBCL_REREAD_SECONDS + 1]):
+            ou._obcl_campaign("Amar Ali")
+            ou._obcl_campaign("Amar Ali")
+            ou._obcl_campaign("Amar Ali")
+        self.assertEqual(op.call_count, 2)
 
 
 if __name__ == "__main__":

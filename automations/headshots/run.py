@@ -572,6 +572,15 @@ def scan(*, dry_run: bool = True, channel: str | None = None) -> list[dict]:
     state = _load_state()
     actions: list[dict] = []
     run = {"asked": 0}
+    # ANSWERS FIRST, THEN NEW PHOTOS (Megan 2026-12-14: "headshot uploads
+    # are taking a long time"). The office computer's "uploaded" used to be
+    # put on the photo post only at the END of a tick -- after every new
+    # photo in it was cut out and handed over. Bas's five were on their
+    # OwnerVille profiles by 3:47 and still said "uploading…" until 4:02,
+    # behind MJ's batch. Posting what has come back before starting on new
+    # photos puts ✅ up within one tick of the upload; the second pass after
+    # the scan catches anything that came back meanwhile.
+    _post_eco_answers(cl, offices, state, dry_run=dry_run)
     for off in offices:
         try:
             _scan_office(cl, me, off, state, actions, run, dry_run=dry_run)
@@ -579,33 +588,46 @@ def scan(*, dry_run: bool = True, channel: str | None = None) -> list[dict]:
             print(f"  ⚠ {off.key}: {type(e).__name__}: {str(e)[:150]}")
             actions.append({"ts": "", "action": "office_failed",
                             "office": off.key, "error": str(e)[:200]})
-
-    # LucyEco offices: their computers' answers go back into their threads.
-    if any(o.uploader == "eco" and o.eco_key for o in offices):
-        from automations.headshots import eco
-        admins = {o.eco_key: o.admin_slack_id for o in offices if o.eco_key}
-        by_job = {v.get("job"): v.get("by", "") for v in state.values()
-                  if isinstance(v, dict) and v.get("job")}
-
-        logs = {o.eco_key: o for o in offices if o.eco_key and o.sheet_log}
-
-        def tags(r):
-            return by_hand_tags(eco.result_line(r), by_job.get(r.get("job_id"), ""),
-                                admins.get(str(r.get("office", "")).lower(), ""))
-
-        def obcl(r):
-            # Raf's OBCL box: ticked here once his computer says it's on the
-            # profile (it used to tick right after Lucy 3's own upload).
-            res = r.get("result") or {}
-            if (str(r.get("office", "")).lower() in logs
-                    and res.get("mode") != "dry"
-                    and res.get("status") in ("uploaded", "already_uploaded")):
-                _tick_obcl(str(r.get("name") or ""), {})
-
-        eco.post_results(cl, dry_run=dry_run, tags=tags,
-                         edit=lambda r, line: _edit_photo_post(cl, r, line),
-                         on_result=obcl)
+    _post_eco_answers(cl, offices, state, dry_run=dry_run)
     return actions
+
+
+def _post_eco_answers(cl, offices, state: dict, *, dry_run: bool) -> None:
+    """LucyEco offices: their computers' answers go back into their threads.
+    Never raises -- a relay hiccup must not stop the photos."""
+    if not any(o.uploader == "eco" and o.eco_key for o in offices):
+        return
+    try:
+        _post_eco_answers_now(cl, offices, state, dry_run=dry_run)
+    except Exception as e:  # noqa: BLE001
+        print(f"  ⚠ office computer answers not posted this pass: "
+              f"{type(e).__name__}: {str(e)[:150]}")
+
+
+def _post_eco_answers_now(cl, offices, state: dict, *, dry_run: bool) -> None:
+    from automations.headshots import eco
+    admins = {o.eco_key: o.admin_slack_id for o in offices if o.eco_key}
+    by_job = {v.get("job"): v.get("by", "") for v in state.values()
+              if isinstance(v, dict) and v.get("job")}
+
+    logs = {o.eco_key: o for o in offices if o.eco_key and o.sheet_log}
+
+    def tags(r):
+        return by_hand_tags(eco.result_line(r), by_job.get(r.get("job_id"), ""),
+                            admins.get(str(r.get("office", "")).lower(), ""))
+
+    def obcl(r):
+        # Raf's OBCL box: ticked here once his computer says it's on the
+        # profile (it used to tick right after Lucy 3's own upload).
+        res = r.get("result") or {}
+        if (str(r.get("office", "")).lower() in logs
+                and res.get("mode") != "dry"
+                and res.get("status") in ("uploaded", "already_uploaded")):
+            _tick_obcl(str(r.get("name") or ""), {})
+
+    eco.post_results(cl, dry_run=dry_run, tags=tags,
+                     edit=lambda r, line: _edit_photo_post(cl, r, line),
+                     on_result=obcl)
 
 
 def _edit_photo_post(cl, r: dict, line: str) -> bool:
