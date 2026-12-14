@@ -23,7 +23,7 @@ def _grid(reps):
     for i, (name, camp, apps) in enumerate(reps, 1):
         r = ["", str(i), name, ""]
         for a in apps:
-            r += [a, ""]
+            r += list(a) if isinstance(a, tuple) else [a, a]   # (apps, int)
         g.append(r + [camp])
     g.append(["", "", "TOTALS"])
     return g
@@ -43,6 +43,45 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(A.match_rep("amarea johnson", board), board[4])
         self.assertIsNone(A.match_rep("Zed Johnson", board))   # two Johnsons
         self.assertIsNone(A.match_rep("1000790270034014", board))
+
+
+class TwoSurnames(unittest.TestCase):
+    """12/14: the form drops the second surname — 27 forms read as missing."""
+
+    def test_first_surname_only(self):
+        board = ["Rayner Ramirez Delgado (Wk 2)", "Jeny Madrid Pineda (Wk 2)",
+                 "Jose Ramirez"]
+        self.assertEqual(A.match_rep("Rayner Ramirez", board), board[0])
+        self.assertEqual(A.match_rep("Jeny Madrid ", board), board[1])
+        self.assertEqual(A.match_rep("Jose Ramirez Soto", board), board[2])
+
+    def test_two_people_fit_is_nobody(self):
+        self.assertIsNone(A.match_rep(
+            "Ana Ruiz", ["Ana Ruiz Soto", "Ana Ruiz Delgado"]))
+
+
+class OneFormPerCustomer(unittest.TestCase):
+    """Apps counts phones and TV; the form is one per customer."""
+
+    def _res(self, cell, n_forms):
+        board = A.read_board(_grid([("Al Poe", "Spectrum", [cell] + [""] * 6)]), WE)
+        rows = [A.FormRow(MON, "Al Poe", "c%d" % i, "") for i in range(n_forms)]
+        return A.compare(board, rows, [MON])
+
+    def test_phones_and_tv_owe_nothing_extra(self):
+        res = self._res(("7", "2"), 2)
+        self.assertEqual((res.missing, res.extra), ([], []))
+
+    def test_missing_customer_still_shows(self):
+        self.assertEqual([(g.board, g.forms) for g in self._res(("7", "2"), 1).missing],
+                         [(2, 1)])
+
+    def test_phones_only_day_owes_one(self):
+        self.assertEqual(len(self._res(("4", "0"), 0).missing), 1)
+        self.assertEqual(self._res(("4", "0"), 1).missing, [])
+
+    def test_phone_only_customer_is_not_extra(self):
+        self.assertEqual(self._res(("5", "1"), 2).extra, [])
 
 
 class CompareTest(unittest.TestCase):

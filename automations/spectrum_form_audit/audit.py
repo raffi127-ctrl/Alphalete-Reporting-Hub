@@ -3,11 +3,15 @@
 No Sheets/Slack calls here, so the tests can feed plain lists.
 
 BOARD  'Alphalete SALES BOARD 2025' → tab 'Sales Board WE m.d' → row 1 day
-       names (MON..SUN) → the first 'Apps' column at/after each day's header
-       (row 3) → one row per rep (col C) between the '#' header row and the
+       names (MON..SUN) → the first 'Apps' and 'Int' columns at/after each
+       day's header (row 3) → one row per rep (col C) between the '#' header row and the
        'TOTALS' row → only reps whose 'Campaign' column says Spectrum.
 FORM   same workbook → tab 'Spectrum Sales' (the Google Form responses) →
        'Sale Date' + 'Rep First and Last Name' + 'Account Number'.
+
+One form covers one CUSTOMER (internet, TV and phones together), while 'Apps'
+counts every product. So the forms a rep owes for a day = their 'Int' count;
+a day with only phones/TV owes at least one (Board.owed).
 
 Every column is found by its header text, never by index.
 """
@@ -63,8 +67,10 @@ def match_rep(form_name: str, board_names: Iterable[str]) -> Optional[str]:
     """The board spelling `form_name` refers to, or None.
 
     1. same last name + same first name (nicknames folded, 'Moh' ~ 'Mohammad')
-    2. same last name and only ONE board rep has it
-    3. a one-word form name that is exactly one rep's first name
+    2. same first name + the last name is any of the other's surnames
+       ('Rayner Ramirez' ~ 'Rayner Ramirez Delgado'), only ONE board rep fits
+    3. same last name and only ONE board rep has it
+    4. a one-word form name that is exactly one rep's first name
     """
     board_names = list(board_names)
     f_first, f_last = _first_last(form_name)
@@ -74,6 +80,12 @@ def match_rep(form_name: str, board_names: Iterable[str]) -> Optional[str]:
     if f_last:
         hits = [b for b, fi, la in parsed
                 if la == f_last and _firsts_match(fi, f_first)]
+        if len(hits) == 1:
+            return hits[0]
+        f_sur = set(norm(form_name).split()[1:])
+        hits = [b for b, fi, la in parsed
+                if la and _firsts_match(fi, f_first)
+                and (f_last in norm(b).split()[1:] or la in f_sur)]
         if len(hits) == 1:
             return hits[0]
         same_last = [b for b, _fi, la in parsed if la == f_last]
@@ -109,6 +121,13 @@ class Board:
     # rep (board spelling) -> {date: apps}
     apps: Dict[str, Dict[dt.date, int]] = field(default_factory=dict)
     other_reps: List[str] = field(default_factory=list)   # non-Spectrum
+    # rep (board spelling) -> {date: internet sales}
+    ints: Dict[str, Dict[dt.date, int]] = field(default_factory=dict)
+
+    def owed(self, rep: str, day: dt.date) -> int:
+        """Forms this rep's board numbers call for that day."""
+        n = self.ints.get(rep, {}).get(day, 0)
+        return n or min(1, self.apps.get(rep, {}).get(day, 0))
 
 
 def _hdr(cell) -> str:
@@ -135,6 +154,7 @@ def read_board(grid: List[List[str]], week_ending: dt.date,
 
     monday = week_ending - dt.timedelta(days=6)
     day_cols: Dict[dt.date, int] = {}
+    int_cols: Dict[dt.date, int] = {}
     for k, name in enumerate(DAY_NAMES):
         start = next((j for j, c in enumerate(g[0])
                       if str(c).strip().upper() == name), None)
@@ -142,11 +162,14 @@ def read_board(grid: List[List[str]], week_ending: dt.date,
             continue
         col = next((j for j in range(start, min(start + 4, width))
                     if _hdr(g[hdr][j]) == "apps"), None)
-        if col is not None:
+        icol = next((j for j in range(start, min(start + 4, width))
+                     if _hdr(g[hdr][j]) == "int"), None)
+        if col is not None and icol is not None:
             day_cols[monday + dt.timedelta(days=k)] = col
+            int_cols[monday + dt.timedelta(days=k)] = icol
     if len(day_cols) != 7:
-        raise RuntimeError("found Apps columns for %d of 7 days — the tab "
-                           "layout changed" % len(day_cols))
+        raise RuntimeError("found Apps + Int columns for %d of 7 days — the "
+                           "tab layout changed" % len(day_cols))
 
     b = Board(week_ending=week_ending)
     for i in range(hdr + 1, totals):
@@ -158,6 +181,7 @@ def read_board(grid: List[List[str]], week_ending: dt.date,
             b.other_reps.append(name)
             continue
         b.apps[name] = {d: _num(row[c]) for d, c in day_cols.items()}
+        b.ints[name] = {d: _num(row[c]) for d, c in int_cols.items()}
     return b
 
 
@@ -219,15 +243,15 @@ def _sale_key(row: FormRow) -> str:
 class Gap:
     rep: str
     day: dt.date
-    board: int
+    board: int                    # missing: forms owed · extra: apps
     forms: int
 
 
 @dataclass
 class Result:
     days: List[dt.date]
-    missing: List[Gap]            # board > forms → the rep owes a form
-    extra: List[Gap]              # forms > board → board needs updating
+    missing: List[Gap]            # owed > forms → the rep owes a form
+    extra: List[Gap]              # forms > apps → board needs updating
     unmatched: Dict[str, List[dt.date]]   # form name we can't place
     board_total: int
     form_total: int
@@ -254,14 +278,15 @@ def compare(board: Board, form_rows: List[FormRow],
     reps = sorted(set(spectrum) | {w for w, _d in forms})
     for rep in reps:
         for d in days:
-            b = board.apps.get(rep, {}).get(d, 0)
+            b = board.owed(rep, d)
+            apps = board.apps.get(rep, {}).get(d, 0)
             f = len(forms.get((rep, d), ()))
             board_total += b
             form_total += f
             if b > f:
                 missing.append(Gap(rep, d, b, f))
-            elif f > b:
-                extra.append(Gap(rep, d, b, f))
+            elif f > max(b, apps):        # a phone-only customer is a form too
+                extra.append(Gap(rep, d, max(b, apps), f))
     return Result(days, missing, extra,
                   {k: sorted(v) for k, v in unmatched.items()},
                   board_total, form_total)
@@ -291,7 +316,7 @@ def render(res: Result, *, tags: Dict[str, str], watchers: List[str],
     """
     lines: List[str] = []
     when = "Night check" if night else "Morning check"
-    lines.append("*%s — %s*  (board %d · forms %d)"
+    lines.append("*%s — %s*  (customers on the board %d · forms %d)"
                  % (when, _span(res.days), res.board_total, res.form_total))
 
     fixed = sorted(set(fixed_since_morning))
