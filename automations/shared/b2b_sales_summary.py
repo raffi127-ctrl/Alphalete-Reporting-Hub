@@ -148,6 +148,48 @@ _PLUS_SCAN_X = (30, 45, 60)
 _PLUS_SCAN_Y = range(330, 480, 6)
 _PLUS_CLIP = (0, 300, 240, 220)          # x, y, w, h inside the viz box
 
+# 2026-12-14: '+' "not found" three runs in a row on Lucy 2. The base picture
+# was taken ONCE, so a table that repainted after it made every later picture
+# differ by far more than an icon, and the whole scan came up empty. Now the
+# corner must hold still first, a repaint takes a new base, and a miss is
+# tried again from the top.
+_PLUS_PASSES = 3
+_STILL_TIMEOUT_MS = 45_000
+_REPAINT_PIXELS = 1_500     # more changed pixels than any icon or highlight
+_MAX_REBASES = 6            # a page that never holds still can't eat the run
+
+
+def _changed(a, b) -> int:
+    """How many pixels differ clearly between two same-size grey pictures."""
+    from PIL import ImageChops
+    return sum(ImageChops.difference(a, b).histogram()[41:])
+
+
+def _wait_still(page, shot):
+    """Take pictures until two in a row match, then return the last one."""
+    prev, waited = shot(), 0
+    while waited < _STILL_TIMEOUT_MS:
+        page.wait_for_timeout(1_500)
+        waited += 1_500
+        cur = shot()
+        if _changed(prev, cur) == 0:
+            return cur
+        prev = cur
+    return prev
+
+
+def _save_miss(page) -> None:
+    """Keep a picture of the page a missed '+' was looked for on."""
+    try:
+        from pathlib import Path
+        out = Path(__file__).resolve().parents[2] / "output" / "logs"
+        out.mkdir(parents=True, exist_ok=True)
+        dest = out / f"b2b-plus-miss-{dt.datetime.now():%Y-%m-%d-%H%M%S}.png"
+        page.screenshot(path=str(dest))
+        print(f"  (picture of the miss: {dest.name})", flush=True)
+    except Exception:  # noqa: BLE001 — only a diagnostic
+        pass
+
 
 def _find_plus(page, b, verbose: bool = True):
     """Hover down the header column and return the page (x, y) where the
@@ -172,31 +214,52 @@ def _find_plus(page, b, verbose: bool = True):
 
         page.mouse.move(b["x"] + b["width"] - 20, b["y"] + 20)
         page.wait_for_timeout(800)
-        base = shot()
-        for y in _PLUS_SCAN_Y:
-            for x in _PLUS_SCAN_X:
+        base = _wait_still(page, shot)
+        points = [(x, y) for _ in range(_PLUS_PASSES)
+                  for y in _PLUS_SCAN_Y for x in _PLUS_SCAN_X]
+        per_pass = len(points) // _PLUS_PASSES
+        rebases = 0
+        for n, (x, y) in enumerate(points):
+            if n and n % per_pass == 0:
+                if verbose:
+                    print(f"  ↻ '+' not found, pass {n // per_pass} of "
+                          f"{_PLUS_PASSES}; looking again", flush=True)
+                page.mouse.move(b["x"] + b["width"] - 20, b["y"] + 20)
+                page.wait_for_timeout(800)
+                base = _wait_still(page, shot)
+            page.mouse.move(b["x"] + x, b["y"] + y)
+            page.wait_for_timeout(350)
+            cur = shot()
+            if (rebases < _MAX_REBASES
+                    and _changed(base, cur) > _REPAINT_PIXELS):
+                rebases += 1
+                # The table itself moved: compare against the new one.
+                page.mouse.move(b["x"] + b["width"] - 20, b["y"] + 20)
+                page.wait_for_timeout(800)
+                base = _wait_still(page, shot)
                 page.mouse.move(b["x"] + x, b["y"] + y)
                 page.wait_for_timeout(350)
                 cur = shot()
-                diff = ImageChops.difference(base, cur).load()
-                curp, basep = cur.load(), base.load()
-                pts = [(i, j) for j in range(ch) for i in range(cw)
-                       if diff[i, j] > 40 and curp[i, j] < 170
-                       and basep[i, j] > 200]
-                if not 6 <= len(pts) <= 300:
-                    continue
-                xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-                if max(xs) - min(xs) > 20 or max(ys) - min(ys) > 20:
-                    continue
-                px = b["x"] + cx0 + (min(xs) + max(xs)) / 2
-                py = b["y"] + cy0 + (min(ys) + max(ys)) / 2
-                if verbose:
-                    print(f"  -> '+' found at ({px:.0f}, {py:.0f}) while "
-                          f"hovering ({b['x'] + x:.0f}, {b['y'] + y:.0f})",
-                          flush=True)
-                return px, py
+            diff = ImageChops.difference(base, cur).load()
+            curp, basep = cur.load(), base.load()
+            pts = [(i, j) for j in range(ch) for i in range(cw)
+                   if diff[i, j] > 40 and curp[i, j] < 170
+                   and basep[i, j] > 200]
+            if not 6 <= len(pts) <= 300:
+                continue
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            if max(xs) - min(xs) > 20 or max(ys) - min(ys) > 20:
+                continue
+            px = b["x"] + cx0 + (min(xs) + max(xs)) / 2
+            py = b["y"] + cy0 + (min(ys) + max(ys)) / 2
+            if verbose:
+                print(f"  -> '+' found at ({px:.0f}, {py:.0f}) while "
+                      f"hovering ({b['x'] + x:.0f}, {b['y'] + y:.0f})",
+                      flush=True)
+            return px, py
         if verbose:
             print("  ⚠ '+' not found by hover — using EXPAND_XY", flush=True)
+        _save_miss(page)
     except Exception as e:  # noqa: BLE001 — the fixed point is the fallback
         if verbose:
             print(f"  ⚠ '+' search failed ({type(e).__name__}: {str(e)[:120]})"
