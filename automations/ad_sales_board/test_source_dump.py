@@ -25,6 +25,8 @@ def test():
     assert len(rows) == 2, rows                     # the total row has no inbox
     assert rows[0][:2] == ["a@hawk.com", "AT&T Sales Representative, Dallas, TX"]
     assert rows[1][2:] == ["9", "2"], rows[1]
+    _, allrows = table_rows(HTML, keep_blank=True)
+    assert len(allrows) == 3 and allrows[2][:2] == ["(none)", "Total"], allrows
     print("ok")
 
 

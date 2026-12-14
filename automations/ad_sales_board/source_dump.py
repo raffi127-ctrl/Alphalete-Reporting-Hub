@@ -39,8 +39,10 @@ def parse_window(s: str) -> Tuple[str, str, str]:
     return label, start, end
 
 
-def table_rows(html: str) -> Tuple[List[str], List[List[str]]]:
-    """(other column names, rows) for every row with an inbox and a subject."""
+def table_rows(html: str, keep_blank: bool = False) -> Tuple[List[str], List[List[str]]]:
+    """(other column names, rows) for every row with an inbox and a subject.
+    keep_blank: also rows with no inbox and/or no subject (manual entries,
+    subtotals), written with "(none)" in the missing field."""
     import pandas as pd
     frames = [f for f in pd.read_html(io.StringIO(html)) if "Email Subject Line" in f.columns]
     if not frames:
@@ -50,10 +52,13 @@ def table_rows(html: str) -> Tuple[List[str], List[List[str]]]:
     out = []
     for _, r in d.iterrows():
         subj, inbox = r.get("Email Subject Line"), r.get("Email Inbox")
-        if not isinstance(subj, str) or not subj.strip():
-            continue
-        if not isinstance(inbox, str) or inbox.strip() in ("", "—"):
-            continue
+        has_subj = isinstance(subj, str) and bool(subj.strip())
+        has_inbox = isinstance(inbox, str) and inbox.strip() not in ("", "—")
+        if not (has_subj and has_inbox):
+            if not keep_blank:
+                continue
+            subj = subj if has_subj else "(none)"
+            inbox = inbox if has_inbox else "(none)"
         vals = []
         for c in others:
             v = r.get(c)
@@ -67,6 +72,8 @@ def main(argv=None) -> int:
     ap.add_argument("--window", action="append", required=True,
                     help="LABEL=MM-DD-YYYY..MM-DD-YYYY, repeatable")
     ap.add_argument("--tab", default="Source Dump (Carlos)")
+    ap.add_argument("--keep-blank", action="store_true",
+                    help="also keep rows with no inbox or no subject (manual entries, subtotals)")
     a = ap.parse_args(argv)
     wins = [parse_window(w) for w in a.window]
     fetch.GROUP_SUBJECT = True
@@ -84,7 +91,7 @@ def main(argv=None) -> int:
                 print("[source_dump] ABORT -- %s came back for %r, not %s; "
                       "nothing written." % (label, owner, OWNER), flush=True)
                 return 3
-            others, got_rows = table_rows(html)
+            others, got_rows = table_rows(html, keep_blank=a.keep_blank)
             if header is None and others:
                 header = others
             for r in got_rows:
