@@ -102,7 +102,7 @@ def parse_doc(text: str) -> Dict:
     a = _APPLICANTS.search(text)
     applicants = [x.strip() for x in re.split(r",(?![^(]*\))", a.group(1).strip())
                   if x.strip() and x.strip() != "—"] if a else []
-    kinds = {q: (key, kind) for key, q, kind in grade.ITEMS}
+    kinds = {q: (key, kind) for key, q, kind in grade.ALL_ITEMS}     # both scripts' questions
     flags, missed = [], []
     for q, yes in _ITEM.findall(text):
         key, kind = kinds.get(q.strip(), (None, None))

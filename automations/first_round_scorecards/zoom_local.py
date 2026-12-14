@@ -210,7 +210,9 @@ def grade_part(file_id: str, owner: str, name: str = "") -> Dict:
     if len(lines) < 5:
         return {"error": f"too short to grade ({len(lines)} lines)"}
     try:
-        res = grade.grade("\n".join(lines), interviewer_speaker=UNLABELED, owner=owner)
+        # Valentina is graded on the new script (Megan 2026-12-14)
+        res = grade.grade_checked("\n".join(lines), interviewer_speaker=UNLABELED, owner=owner,
+                                  who=lambda r: r.get("interviewer_name") or "")
     except Exception as e:  # one bad part never stops the test
         return {"error": f"{type(e).__name__}: {str(e)[:150]}"}
     return {"result": res, "score": grade.score(res), "lines": len(lines),
@@ -219,7 +221,7 @@ def grade_part(file_id: str, owner: str, name: str = "") -> Dict:
 
 def summary(folder: str, graded: List[Tuple[int, str, Dict]]) -> str:
     from automations.first_round_scorecards import grade
-    q = {k: question for k, question, _ in grade.ITEMS}
+    q = {k: question for k, question, _ in grade.ALL_ITEMS}
     head = (f":test_tube: *TEST – local recordings (Zoom or phone) graded by Lucy* (only you see this)\n"
             f"Drive folder `{folder}` · {len(graded)} parts")
     rows = []

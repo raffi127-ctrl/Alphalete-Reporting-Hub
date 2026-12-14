@@ -61,7 +61,10 @@ def build_html(m: Dict, name: str, result: Dict) -> str:
            + f"<b>Applicants:</b> {html.escape(who)}</p>"
            # whose script the score was counted against (each office has its own
            # pay + schedule, 2026-10-06); older docs never had it
-           + (f"<p><b>Script:</b> {html.escape(result['script_office'])}'s office</p>"
+           + (f"<p><b>Script:</b> {html.escape(grade.NEW_SCRIPT_NAME)}"
+              + (f" · {html.escape(result['script_office'])}'s office pay" if result.get("script_office") else "")
+              + "</p>" if grade.is_new(result) else
+              f"<p><b>Script:</b> {html.escape(result['script_office'])}'s office</p>"
               if result.get("script_office") else
               "<p><b>Script:</b> standard (Rafael's)</p>" if "script_office" in result else ""),
            f'<h2>Scorecard: <span style="color:{col}">{s["score"]} / 100 {_emoji(s["score"])}</span></h2>',
@@ -69,8 +72,9 @@ def build_html(m: Dict, name: str, result: Dict) -> str:
            f"<b>{s['musts_done']} of {s['n_must']}</b> done</p>",
            f"<p><i>{s['n_red'] + s['n_must']} items ({s['n_red']} red flags + {s['n_must']} "
            "must-dos"
-           + (f"; not counted, this office's script leaves it for the 2nd round: "
-              f"{', '.join(grade.SHORT[k] for k in s['na'])}" if s["na"] else "")
+           + ((("; not counted, the recording started after it: " if grade.is_new(result) else
+                "; not counted, this office's script leaves it for the 2nd round: ")
+               + ", ".join(grade.SHORT[k] for k in s["na"])) if s["na"] else "")
            + "). Score = % of items passed. Red flag: "
            "YES = bad. Must-do: YES = good, only if fully done. Each script portion in "
            "incorrect verbiage: minus half an item. 90+ 🟢 · 70–89 🟡 · under 70 🔴</i></p>",
@@ -97,7 +101,7 @@ def build_html(m: Dict, name: str, result: Dict) -> str:
     for kind, title in (("red", "🚩 Red flags — should NOT happen"),
                         ("must", "✅ Must-dos — should happen")):
         out.append(f"<h2>{title}</h2>")
-        for key, question, k in grade.ITEMS:
+        for key, question, k in grade.items_for(result):
             if k != kind:
                 continue
             if key in grade.ADDED and key not in (result.get("items") or {}):
@@ -105,7 +109,9 @@ def build_html(m: Dict, name: str, result: Dict) -> str:
             n += 1
             if key in s["na"]:
                 out.append(f"<h3>{n}. {html.escape(question)} — N/A</h3>"
-                           "<p>Not in this office's 1st round script (not counted).</p>")
+                           + ("<p>The recording started after this part (not counted).</p>"
+                              if grade.is_new(result) else
+                              "<p>Not in this office's 1st round script (not counted).</p>"))
                 continue
             it = (result.get("items") or {}).get(key) or {}
             yes = bool(it.get("happened"))

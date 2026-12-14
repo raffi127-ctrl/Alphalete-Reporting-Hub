@@ -174,7 +174,7 @@ def reply_text(m: Dict, result: Optional[Dict], *, skipped: str = "",
               f"{s['musts_done']} of {s['n_must']}"]
     if s["score"] <= FLAG_AT:
         lines.append(f"🔔 {FLAG_AT} pts or under")
-    kind = {key: k for key, _, k in grade.ITEMS}
+    kind = {key: k for key, _, k in grade.items_for(result)}
     red = [grade.SHORT[k] for k in s["missed"] if kind[k] == "red"]
     miss = [grade.SHORT[k] for k in s["missed"] if kind[k] == "must"]
     if red:
@@ -406,9 +406,15 @@ def _grade_one(m: Dict, do_grade: bool, tracker=None):
     if not do_grade:
         return name, (m, None, "(not graded: --no-grade)")
     speaker = (m.get("recorded_by") or {}).get("name") or ""
+    email = ((m.get("recorded_by") or {}).get("email") or "").lower()
+    known = INTERVIEWERS.get(email) or OFFICE_INTERVIEWER.get(m.get("owner") or "", "")
     try:
-        result = grade.grade(fathom.transcript_text(m), interviewer_speaker=speaker,
-                             owner=m.get("owner") or "")
+        # Valentina is graded on the new script (Megan 2026-12-14), everyone
+        # else on their office's: picked by who ran it, re-checked once the
+        # grade says whose interview it was
+        result = grade.grade_checked(fathom.transcript_text(m), interviewer_speaker=speaker,
+                                     owner=m.get("owner") or "", known=known,
+                                     who=lambda r: interviewer(m, r, tracker))
     except Exception as exc:  # noqa: BLE001
         # one bad grade must not sink the other ~100: it's left out (not
         # posted, so not in the ledger) and the next tick grades it again
@@ -948,7 +954,7 @@ def main(argv=None) -> int:
                 page.write_text(doc.build_html(m, name, result), encoding="utf-8")
                 print(f"    full audit (dry-run copy): {page}")
             if result:
-                for key, q, _ in grade.ITEMS:
+                for key, q, _ in grade.items_for(result):
                     it = result["items"][key]
                     print(f"    {'YES' if it['happened'] else 'NO ':<3} {q}  -- {it['note']}")
             print()

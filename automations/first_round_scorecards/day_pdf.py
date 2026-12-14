@@ -145,6 +145,50 @@ WHY["check_ins"] = ("💡", "Why: so we're not just talking at the applicant. Ch
 WHY["cancel_ok"] = ("💡", "Why: being that flexible makes us look flaky.")
 WHY["off_script_pay"] = WHY["pay"]      # same part of the script, same why
 
+# Valentina's new script (Megan 2026-12-14, grade.NEW): its own parts, and the
+# shared items said the way the new script says them. The whys for the new
+# parts are drafts from the script itself, for Megan to reword.
+FOCUS.update({
+    "intro": ("Do the whole intro",
+              "Your name, what today looks like, and that the next step is a one-on-one where "
+              "they get the schedule, pay and day-to-day."),
+    "chit_chat": ("Take 5-7 minutes to get to know them",
+                  "Where they're joining from, the weekend (you go first), the best job they've had, "
+                  "and what stood out on our website or social media."),
+    "strengths": ("Ask each person about strengths and leading",
+                  "By name: their biggest strength in a program like this, then one question about "
+                  "leading, from their resume."),
+    "looking_for": ("Go over the 4 things we look for",
+                    "Work ethic, professionalism, being a good student and a positive attitude, with "
+                    "a check after each."),
+    "start_date": ("Get everyone's start date",
+                   "Before the wrap-up, go around by name: how soon could you start?"),
+})
+NEW_FOCUS = {**FOCUS,
+             "pay": ("Explain all the pay",
+                     "Entry-level weekly pay, the management salary, and senior management."),
+             "schedule": ("Read the schedule part",
+                          "Full time, in person, face to face, 40 hours, some weekend hours."),
+             "nine_to_five": ("Never say 9-5", "Full time, 40 hours a week, some weekend hours."),
+             "mon_fri": ("Mention the weekend hours", "Never say Monday to Friday only."),
+             "check_ins": ("Ask the check-ins",
+                           "Could you see yourself progressing? Does the pay line up? Looking for full time?"),
+             "pushed_to_2nd": ("Answer what the script covers",
+                               "Pay, schedule and where the office is get answered on this call. Only "
+                               "the deeper details wait for the one-on-one.")}
+WHY.update({
+    "intro": ("💡", "Why: it tells them what to expect today, and that pay and schedule details come in "
+                    "the one-on-one, so they can relax and get to know you."),
+    "chit_chat": ("💡", "Why: it's the relationship-building part of the new script. Getting them talking "
+                        "about themselves first turns the call into a conversation."),
+    "strengths": ("💡", "Why: it gets each person picturing themselves as a leader in the program, which "
+                        "is what the management track is about."),
+    "looking_for": ("💡", "Why: it sets the bar before the pay comes up: work ethic, professionalism, "
+                          "learning every day and a positive attitude."),
+    "start_date": ("💡", "Why: it gets each person thinking about starting, right before you talk about "
+                         "tomorrow."),
+})
+
 
 def _fgroup(key: str) -> str:
     """Misses that point at the same part of the script are one focus point
@@ -161,6 +205,13 @@ SECTIONS = [("Intro", ()), ("Q&A", ()),
             ("Company background", ("face_to_face", "management", "check_ins")),
             ("Pay structure", ("pay",)), ("Schedule", ("schedule", "commute")),
             ("Wrap up", ("wrap_up",))]
+# The new script's parts, in its order (Valentina, grade.NEW). Face to face is
+# said in its schedule part, so a retail / office-job flag counts there.
+NEW_SECTIONS = [("Intro", ("intro",)), ("Chit-chat", ("chit_chat",)),
+                ("Company and growth", ("management", "strengths", "check_ins")),
+                ("What we look for", ("looking_for",)), ("Pay", ("pay",)),
+                ("Schedule", ("schedule", "commute", "face_to_face")),
+                ("Wrap up", ("start_date", "wrap_up"))]
 
 # Megan, 2026-12-09: a short interview = no time was taken to build a
 # relationship. Recording length; a recording that started after the intro
@@ -174,19 +225,26 @@ SHORT_WHY = "20 minutes or less means no time was taken to build a relationship.
 
 
 def _short(m: Dict, r: Optional[Dict]) -> bool:
-    return (SHORT_ON and bool(r) and not r.get("missed_start")
-            and 0 < fathom.minutes(m) <= SHORT_MIN)
+    if not (SHORT_ON and r):
+        return False
+    # the new script (grade.NEW) also says when the recording started
+    late = r.get("missed_start") or (
+        grade.is_new(r) and (r.get("recording_started") or "at_start") != "at_start")
+    return not late and 0 < fathom.minutes(m) <= SHORT_MIN
 
 
 def _section_scores(per: Sequence[Dict]) -> List[Tuple[str, int, int]]:
     """[(part, interviews that got all of it right, interviews where it applies)]."""
     out = []
-    for name, groups in SECTIONS:
-        keys = {k for k, _, _ in grade.ITEMS if _fgroup(k) in groups}
+    new = any(sc.get("script") == grade.NEW for sc in per)
+    for name, groups in (NEW_SECTIONS if new else SECTIONS):
+        keys = {k for k, _, _ in grade.ALL_ITEMS if _fgroup(k) in groups}
         right = of = 0
         for sc in per:
-            if not keys - set(sc.get("na") or ()):
-                continue                       # this office's script leaves it out
+            counted = set(sc["counted"]) if "counted" in sc else \
+                {k for k, _, _ in grade.ITEMS} - set(sc.get("na") or ())
+            if not keys & counted:
+                continue                       # not in this interview's script
             of += 1
             right += not any(k in keys for k in sc["missed"])
         out.append((name, right, of))
@@ -195,7 +253,9 @@ def _section_scores(per: Sequence[Dict]) -> List[Tuple[str, int, int]]:
 
 PART_NAMES = {"wrap_up": "Wrap-up", "pay": "Pay", "management": "Management", "schedule": "Schedule",
               "face_to_face": "Face to face", "commute": "Commute", "check_ins": "Check-ins",
-              "pushed_to_2nd": "Pushed to 2nd interview"}
+              "pushed_to_2nd": "Pushed to 2nd interview", "intro": "Intro", "chit_chat": "Chit-chat",
+              "strengths": "Strengths and leadership", "looking_for": "What we look for",
+              "start_date": "Start date"}
 
 
 def _part_counts(per: Sequence[Dict]) -> Tuple[Counter, Dict[str, Counter]]:
@@ -238,7 +298,9 @@ BAR_NAMES = {"wrap_up": "Wrap-up", "pay": "Explaining pay", "management": "Manag
              "off_script_pay": "Pay off script", "base_pay": "Offered base pay",
              "nine_to_five": "Said 9-5", "mon_fri": "Said Mon-Fri only", "retail": "Said retail store",
              "office_job": "Called it an office job", "cancel_ok": "OK to cancel",
-             "pushed_to_2nd": "Pushed to 2nd interview"}
+             "pushed_to_2nd": "Pushed to 2nd interview", "intro": "Intro", "chit_chat": "Chit-chat",
+             "strengths": "Strengths and leadership", "looking_for": "What we look for",
+             "start_date": "Start date"}
 
 
 def _heat(part: int, whole: int) -> str:
@@ -289,10 +351,48 @@ ITEM_LINES = {"wrap_up": ["wrap_up"], "check_ins": ["check_ins"],
               "base_pay": ["pay_entry"], "management": ["management"], "commute": ["commute"],
               "schedule": ["schedule"], "nine_to_five": ["schedule"], "mon_fri": ["schedule"],
               "retail": ["face_to_face"], "office_job": ["face_to_face"], "cancel_ok": ["wrap_up"]}
+# the new script's (grade.NEW): face to face is in its schedule part, its pay
+# lines are management / senior management, and its own parts have their spot
+NEW_ITEM_LINES = {**ITEM_LINES,
+                  "pay": ["pay_entry", "pay_manager", "pay_senior"],
+                  "off_script_pay": ["pay_entry", "pay_manager", "pay_senior"],
+                  "retail": ["schedule"], "office_job": ["schedule"]}
+for _k in ("intro", "chit_chat", "strengths", "looking_for", "start_date"):
+    ITEM_LINES[_k] = NEW_ITEM_LINES[_k] = [_k]
+# every spot on the new script page, in its order
+NEW_ORDER = ["intro", "chit_chat", "company", "management", "check_ins", "strengths",
+             "looking_for", "pay_entry", "pay_manager", "pay_senior", "schedule", "commute",
+             "start_date", "wrap_up"]
+
+
+def _skey(r: Optional[Dict]) -> str:
+    """Whose script page an interview points at: grade.NEW, or its office."""
+    return grade.NEW if grade.is_new(r or {}) else ((r or {}).get("script_office") or "")
+
+
+def _lines_of(key: str, skey: str) -> List[str]:
+    return (NEW_ITEM_LINES if skey == grade.NEW else ITEM_LINES).get(key, [])
+
+
+def _spots(skey: str) -> List[str]:
+    """The script's graded spots, in order."""
+    if skey == grade.NEW:
+        return list(NEW_ORDER)
+    return [k for k, _ in grade.build(skey)["portions"]]
+
+
+def _focus(skey: str) -> Dict:
+    return NEW_FOCUS if skey == grade.NEW else FOCUS
+
+
 PORTION_NAMES = {"face_to_face": "Face to face", "management": "Management",
                  "pay_entry": "Pay: entry level", "pay_assistant": "Pay: assistant manager",
                  "pay_executive": "Pay: executive manager", "schedule": "Schedule",
-                 "commute": "Commute", "check_ins": "Check-ins", "wrap_up": "Wrap-up"}
+                 "commute": "Commute", "check_ins": "Check-ins", "wrap_up": "Wrap-up",
+                 "pay_manager": "Pay: management salary", "pay_senior": "Pay: senior management",
+                 "company": "Company and growth", "intro": "Intro", "chit_chat": "Chit-chat",
+                 "strengths": "Strengths and leadership", "looking_for": "What we look for",
+                 "start_date": "Start date"}
 
 
 def _pname(key: str) -> str:
@@ -310,15 +410,16 @@ def _portion_kinds(r: Dict) -> Dict[str, str]:
     the wrong words ("six months" for "6-8 months"). Check-ins that passed
     aren't either, whatever the wording (Megan, 2026-12-09)."""
     s = grade.score(r)
+    sk = _skey(r)
     missed, words = set(), {g[0] for g in grade.verbiage(r)}
     for k in s["missed"]:
-        missed.update(ITEM_LINES.get(k, []))
+        missed.update(_lines_of(k, sk))
     missed.update(g[0] for g in grade.skipped(r))
     if ((r.get("items") or {}).get("check_ins") or {}).get("happened"):
         missed.discard("check_ins")
         words.discard("check_ins")
     return {k: ("missed" if k in missed else "words")
-            for k, _ in grade.build(r.get("script_office") or "")["portions"] if k in missed | words}
+            for k in _spots(sk) if k in missed | words}
 
 
 def _portion_misses(r: Dict) -> List[str]:
@@ -368,7 +469,7 @@ def _who(result: Optional[Dict], most: int = 0) -> str:
 
 
 def _kind() -> Dict[str, str]:
-    return {key: k for key, _, k in grade.ITEMS}
+    return {key: k for key, _, k in grade.ALL_ITEMS}
 
 
 def _title(key: str, kind: str) -> str:
@@ -626,14 +727,15 @@ def _overview(name: str, day: dt.date, rows, s: Dict) -> str:
         out.append(f'<div class="warn short">⏱ {s["short"]} of {s["n"]} interview'
                    f'{"" if s["n"] == 1 else "s"} {"was" if s["short"] == 1 else "were"} '
                    f'{SHORT_MIN} minutes or less. That means no time was taken to build a relationship.</div>')
-    office = next(((r.get("script_office") or "") for _, r, why in rows if r and not why), "")
+    office = next((_skey(r) for _, r, why in rows if r and not why), "")
+    focus = _focus(office)
     if s["misses"]:
         out.append(f'<div class=h3>Your top 3 to focus on {_next_day(day)} <span class="muted">what will raise '
                    'your 2nd Rd Showed Retention the most</span></div><div class="focus">')
         for i, (keys, n) in enumerate(_top3(s["per"], kind), 1):
-            title = FOCUS.get(keys[0], (_title(keys[0], kind.get(keys[0], "")), ""))[0]
-            how = " ".join(FOCUS[k][1] for k in keys[:2] if k in FOCUS)
-            at = (ITEM_LINES.get(keys[0]) or [""])[0]
+            title = focus.get(keys[0], (_title(keys[0], kind.get(keys[0], "")), ""))[0]
+            how = " ".join(focus[k][1] for k in keys[:2] if k in focus)
+            at = (_lines_of(keys[0], office) or [""])[0]
             view = (f'<a class="view" style="background:{_hue(at)}" href="#{_sid(office, at)}">'
                     f'View the script →</a>') if at else ""
             why = WHY.get(keys[0])
@@ -705,7 +807,7 @@ def _call_page(i: int, rows, name: str, doc_link: str) -> str:
     # what you missed, which red flags happened. Items her script leaves out
     # aren't listed.
     done, missed, flagged = [], [], []
-    for key, _q, kk in grade.ITEMS:
+    for key, _q, kk in grade.items_for(r):
         if key in s["na"] or (key in grade.ADDED and key not in items):
             continue                    # not in her script, or graded before it existed
         label = html.escape(grade.SHORT.get(key, key))
@@ -724,11 +826,11 @@ def _call_page(i: int, rows, name: str, doc_link: str) -> str:
                f'<div class="sline"><span class="sh">🚩 Red flags<i>{len(flagged)} of {s["n_red"]}</i></span>'
                f'<span class="{"bad" if flagged else "good"}">{sep.join(flagged) or "None"}</span></div></div>')
     wrong = list(s["missed"])
-    office = r.get("script_office") or ""
-    lines = dict(grade.build(office)["portions"])
+    office = _skey(r)
+    lines = set(_spots(office))
     parts = {k: _breakdown(_you((items.get(k) or {}).get("note") or "")) for k in wrong}
     # the script lines a missed item's card doesn't already point at
-    shown = {p for k in wrong for p in ITEM_LINES.get(k, []) if p in lines}
+    shown = {p for k in wrong for p in _lines_of(k, office) if p in lines}
     if (items.get("check_ins") or {}).get("happened"):
         shown.add("check_ins")
     gaps = [g for g in grade.skipped(r) if g[0] not in shown]
@@ -748,7 +850,7 @@ def _call_page(i: int, rows, name: str, doc_link: str) -> str:
             bad, good = bad + good, []
         # Megan, 2026-12-09: no "Say this next time" box -- the button opens
         # the script on that part, highlighted in the button's colour
-        say_at = next((p for p in ITEM_LINES.get(k, []) if p in lines), "")
+        say_at = next((p for p in _lines_of(k, office) if p in lines), "")
         view = (f'<a class="view" style="background:{_hue(say_at)}" href="#{_sid(office, say_at)}">'
                 f'View the script →</a>') if say_at else ""
         out.append(f'<div class="card"><div class="ch"><span class="ic {"red" if red else "must"}">'
@@ -791,7 +893,10 @@ def _group(key: str) -> str:
 # the same colour.
 PART_COLORS = {"face_to_face": "#e4d9ff", "management": "#c8efd6", "pay": "#ffd3e3",
                "schedule": "#ffd9b8", "commute": "#cfe6ff", "check_ins": "#c4efe9",
-               "wrap_up": "#fff09e"}
+               "wrap_up": "#fff09e",
+               # the new script's own parts (grade.NEW)
+               "intro": "#dfe7ef", "chit_chat": "#ffe0f7", "company": "#e4d9ff",
+               "strengths": "#d9f2c2", "looking_for": "#fbe3c7", "start_date": "#d6ecff"}
 
 
 def _hue(key: str) -> str:
@@ -805,13 +910,13 @@ def _script_page(rows) -> str:
     scored = [r for _, r, why in rows if r and not why]
     offices: List[str] = []
     for r in scored:
-        if (r.get("script_office") or "") not in offices:
-            offices.append(r.get("script_office") or "")
+        if _skey(r) not in offices:
+            offices.append(_skey(r))
     if not offices:
         return ""
     out = ['<div class="page doc" id="script">', _tabs(rows, -1)]
     for o in offices:
-        hot = {k for r in scored if (r.get("script_office") or "") == o for k in _portion_misses(r)}
+        hot = {k for r in scored if _skey(r) == o for k in _portion_misses(r)}
         out.append(f'<h2 class="dt">{html.escape(script_doc.title(o))}</h2>')
         note = script_doc.note(o)
         out.append('<div class="dn">Each colour matches a “View the script” link on your interview pages.'

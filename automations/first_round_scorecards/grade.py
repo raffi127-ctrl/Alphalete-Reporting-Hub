@@ -17,6 +17,7 @@ never drift from the rule above.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Dict, List
 
@@ -740,12 +741,356 @@ SCHEMA = {
 }
 
 
+# ---- The NEW 1st round script: Valentina only (a test) ------------------------
+# Megan, 2026-12-14: "I am trying out a new script only for Valentina so I want
+# to make an auditor check just for her that is different than the others" /
+# "I just want to change how she is graded using the new script". The script is
+# Megan's final one of 2026-12-10 (output/1st-round-script/, no Q&A round, a
+# 5-7 minute chit-chat); Valentina Rusconi has used it since 2026-12-11. Her
+# checklist follows it part by part. The red flags are everyone's; the must-dos
+# are the new script's parts. Everyone else stays on build() above.
+NEW = "new"
+NEW_SCRIPT_FOR = {"Valentina"}          # first name, as her thread is called (run.interviewer)
+NEW_SCRIPT_NAME = "New 1st round script (Valentina's test)"
+NEW_ITEMS = [it for it in ITEMS if it[2] == "red"] + [
+    ("intro", "Did she do the intro (her name, what today looks like, the one-on-one next step)?",
+     "must"),
+    ("chit_chat", "Did she do the chit-chat (where they're joining from, the weekend, best job, "
+                  "our website)?", "must"),
+    ("management", "Did she talk about the management training program?", "must"),
+    ("strengths", "Did she ask each person their biggest strength and about leading?", "must"),
+    ("looking_for", "Did she cover the 4 things we look for (work ethic, professionalism, good "
+                    "student, positive attitude)?", "must"),
+    ("pay", "Did she explain the pay?", "must"),
+    ("schedule", "Did she cover the schedule (full time, in person, face to face, 40 hrs, some "
+                 "weekends)?", "must"),
+    ("commute", "Did she check the EVERYDAY commute?", "must"),
+    ("check_ins", "Did she ask the check-in questions?", "must"),
+    ("start_date", "Did she ask everyone's start date?", "must"),
+    ("wrap_up", "Did she do the wrap-up script?", "must"),
+]
+SHORT.update({
+    "intro": "the intro",
+    "chit_chat": "the chit-chat",
+    "strengths": "strengths and leadership questions",
+    "looking_for": "the 4 things we look for",
+    "start_date": "asking everyone's start date",
+})
+# every item of either scorecard, once per question (the board reads the audit
+# docs back by their question text)
+ALL_ITEMS = ITEMS + [it for it in NEW_ITEMS if it not in ITEMS]
+# Where the recording starts: a recording that opens after the intro (or after
+# the chit-chat) isn't marked down for what it never heard.
+STARTS = ["at_start", "during_intro", "during_chit_chat", "later"]
+
+NEW_WRAP_UP = ("If you're selected for that second interview, you'll get a call from us today "
+               "before 5 PM to schedule your one-on-one meeting. We're aiming to do that second "
+               "interview tomorrow, since we're looking to fill this position ASAP. Would a "
+               "morning or afternoon time work better for you tomorrow? ... And that one-on-one "
+               "would be at our office. You'd meet with one of our hiring managers, really see "
+               "what the day-to-day looks like, and get into more of the details. Make sure you "
+               "dress business professional, and bring a pen and a notebook and any questions "
+               "that you jotted down. And if you don't get a call from us today, it just means "
+               "we went in a different direction.")
+
+
+def _weekly(x: str) -> str:
+    """'$1000 - $1500' -> '$1,000 to $1,500' (how the new script says it)."""
+    a, b = [int(p.strip().lstrip("$")) for p in x.split("-")]
+    return f"${a:,} to ${b:,}"
+
+
+def _yearly(x: str) -> str:
+    """'65k - 80k' -> '$65,000 and $80,000'."""
+    a, b = [int(p.strip().lstrip("$").rstrip("k")) for p in x.split("-")]
+    return f"${a:,},000 and ${b:,},000"
+
+
+def build_new(office: str = "") -> Dict:
+    """The new script's portions, prompt and system prompt. Its words are the
+    same for every office; the pay numbers are the office's own (the script:
+    "Swap in your office's weekly numbers if they're different")."""
+    office = office if office in OFFICES else ""
+    own = {k: v for k, v in OFFICES.get(office, {}).items()
+           if k in ("entry", "assistant", "executive_short")}
+    o = {**DEFAULT, **own}
+    try:
+        entry, salary = _weekly(o["entry"]), _yearly(o["assistant"])
+    except ValueError:                       # a pay line that isn't a range
+        entry, salary = o["entry"], o["assistant"]
+    top = o["executive_short"].replace("$250k", "$250,000")
+    # Script lines she can skip or say in the wrong words (counted like the
+    # old script's portions). The intro, chit-chat, strengths, the 4 things we
+    # look for and the start date are graded by their items only: those are
+    # her own words, never "incorrect verbiage".
+    portions = [
+        ("company", "We're a marketing and sales company. We started back in the early 2000s "
+                    "... One of our top clients ... is AT&T ... A big reason for our growth is "
+                    "that we've been able to help our clients increase their revenue ... by "
+                    "taking over a whole department for them."),
+        ("management", "We 100% promote from within. We've actually built a management "
+                       "training program where everyone starts in an entry-level role and "
+                       "learns the business from the ground up. The goal is for that "
+                       "individual to be managing their own team for that client within 6 to "
+                       "8 months."),
+        ("pay_entry", "For our entry-level team members, it's a weekly paycheck, so you get paid "
+                      "every Friday. This is a performance-based role, and the average "
+                      f"paycheck is {entry} a week, plus bonuses and commission."),
+        ("pay_manager", "As soon as someone moves into a management position, they also move "
+                        f"into a salaried role, which starts between {salary} a year. "
+                        "Remember, the goal is to get there in about 6 to 8 months."),
+        ("pay_senior", "From there, there's room to move up into a senior management role. "
+                       f"Those roles average {top} or more a year, and you can also get into "
+                       "profit sharing."),
+        ("schedule", "This is a full-time, in-person role, all done face to face with our "
+                     "customers. So it's not a call center, and you're not sitting inside a "
+                     "retail store. It's full-time, so 40 hours a week, and we do work some "
+                     "weekend hours."),
+        ("commute", "And our office, like I said, is here in (CITY). We're right off of (CROSS "
+                    "STREETS). Is that a daily commute everyone can commit to?"),
+        ("check_ins", "With the proper training, does that sound like something you guys "
+                      "could see yourselves progressing through? / Does that line up with what "
+                      "you're looking for? / Is everyone here looking for a full-time position?"),
+        ("wrap_up", NEW_WRAP_UP),
+    ]
+    line = dict(portions)
+    script = f"""\
+INTRO
+- Her name and that she's one of the hiring managers. What today looks like: getting to know them, then the company and what we look for. The next step, if it's a good fit, is a one-on-one interview where they get all the details (schedule, pay, day-to-day), so jot questions down. "Does anyone have any questions before we jump in?"
+
+CHIT-CHAT (5 to 7 minutes, relationship building)
+- "Where's everyone joining from today? Are you guys close to our ____ office?"
+- "What's something you guys are looking forward to this weekend?" -- she answers first, then calls on people by name.
+- "What's the best job you guys have ever had, and what made it so great?"
+- "Did anybody get a chance to look at our website or social media? What stood out?" -- then each person who says yes, by name.
+
+COMPANY AND GROWTH
+- "{line['company']}"
+- "{line['management']}"
+- check-in: "It's a very fast-paced program, but with the proper training, does that sound like something you guys could see yourselves progressing through?"
+- Each person, by name: "What do you think your biggest strength would be in a program like that?"
+- "A big part of what we look for is leadership" -- then each person, by name, one question about leading (from their resume, or "tell me about a time you took the lead").
+
+WHAT WE'RE LOOKING FOR (each with a check question)
+- Work ethic ("This isn't a job where someone takes 8 hours of work and stretches it out to 40").
+- Professionalism (we represent billion-dollar corporations; everyone dresses business professional).
+- Being a good student (2 to 3 hours of personal development every day; the 6 to 8 month program).
+- A positive attitude (things change a lot; see the opportunity, not just the problems).
+
+PAY
+- "{line['pay_entry']}"
+- "{line['pay_manager']}"
+- "{line['pay_senior']}"
+- check-in: "So overall, starting off, it's {entry} a week. Does that line up with what you're looking for?"
+
+SCHEDULE
+- "{line['schedule']}"
+- check-in: "Is everyone here looking for a full-time position?"
+- "{line['commute']}"
+
+WRAP UP
+- Start date first, each person by name: "If you were offered the role, how soon would you be looking to start?"
+- "{line['wrap_up']}"
+
+This script has NO question round (no "tell me about yourself" Q&A): never mark her down for not doing one.
+"""
+    rule = {
+        "retail": "YES only if she said the job is inside a retail store. Saying \"you're not "
+                  "sitting inside a retail store\" is the script, NOT this flag.",
+        "office_job": "YES if she described the JOB itself as office work: an office job, a "
+                      "regular office environment, or working inside an office or at a desk "
+                      "all day. NO if she only said the 2nd interview or training is at the "
+                      "office, or gave the office address. Saying the work is face to face = NO.",
+        "base_pay": "YES if she offered a base pay, hourly pay or salary for the ENTRY-LEVEL "
+                    "role. The salary for the management role is the script wording -- that "
+                    "is NOT a flag.",
+        "nine_to_five": "YES if she said the hours are 9 to 5.",
+        "mon_fri": "YES if she said Monday to Friday only (the script says some weekend hours).",
+        "off_script_pay": "YES if any pay number she quoted differs from the script (entry "
+                          f"{_money(o['entry'])} average weekly paycheck, management salary "
+                          f"{_money(o['assistant'])} a year, senior management "
+                          f"{o['executive_short']}+ a year). NO if she quoted no numbers at all.",
+        "cancel_ok": "YES if she told applicants it's fine, okay or no problem to cancel or "
+                     "reschedule the 2nd interview. NO if she only offered another day or time "
+                     "to an applicant who said the one offered doesn't work for them.",
+        "pushed_to_2nd": "YES if she put off something THIS script covers on the call -- the "
+                         "pay numbers, the schedule, where the office is, what the company does "
+                         "-- instead of answering it (\"the manager will explain the pay\"). NO "
+                         "for what this script itself saves for the one-on-one: telling them to "
+                         "jot questions down for it, or saying the one-on-one goes deeper into "
+                         "the day-to-day and the details, is following the script.",
+        "intro": "YES only if she said ALL of: her name and that she's one of the hiring "
+                 "managers; what today looks like (getting to know them, then the company and "
+                 "what we look for); and that the next step, if it's a good fit, is a "
+                 "one-on-one interview where they get the details (schedule, pay, "
+                 "day-to-day). Any words and any order count. Missing any = NO.",
+        "chit_chat": "YES only if she asked the group all four chit-chat questions: where "
+                     "everyone is joining from; something they're looking forward to this "
+                     "weekend; the best job they've ever had; and whether anyone looked at our "
+                     "website or social media (asking those who did what stood out). Any words "
+                     "count. Missing any = NO. In the note, say about how many minutes the "
+                     "chit-chat took, from the timestamps (the script says 5 to 7 minutes).",
+        "management": "YES only if she said they promote from within, that everyone starts at "
+                      "entry level in a management training program, and that the goal is "
+                      "managing their own team within 6-8 months (\"six months\" is close "
+                      "enough). Missing any = NO.",
+        "strengths": "YES only if she asked EACH applicant, by name, what their biggest "
+                     "strength would be in a program like that, AND asked each one a question "
+                     "about leading (a team on their resume, or a time they took the lead). "
+                     "Skipping anyone or either question = NO.",
+        "looking_for": "YES only if she covered all four things we look for: work ethic; "
+                       "professionalism (including dressing business professional); being a "
+                       "good student (personal development every day); and a positive "
+                       "attitude. Missing any = NO.",
+        "pay": "YES only if she explained all three levels: the entry-level weekly paycheck "
+               "(performance-based, the average, plus bonuses and commission), the salaried "
+               "management role, and senior management. Missing a level = NO.",
+        "schedule": "YES only if she said it's full time, in person / face to face with "
+                    "customers, 40 hours a week, and some weekend hours. Skipped or partial = NO.",
+        "commute": "YES only if she asked whether getting to the office is a commute they can "
+                   "commit to EVERY DAY. Asking only about getting to the 2nd interview = NO.",
+        "check_ins": _check_ins_rule(True),
+        "start_date": "YES only if, before wrapping up, she asked the applicants how soon they "
+                      "could start and went around so each one answered. Missing anyone = NO.",
+        "wrap_up": "YES only if she said ALL of these: if selected, a call today before 5pm to "
+                   "schedule the one-on-one (2nd) interview; that they're aiming for tomorrow; "
+                   "asked whether morning or afternoon works better; that it's at the office, "
+                   "meeting a hiring manager and seeing the day-to-day; dress business "
+                   "professional; bring a pen, a notebook and their questions; and \"if you "
+                   "don't get a call we went a different direction\". Missing any = NO.",
+    }
+    rules = ("How to answer each item (strictly YES or NO; partly done = NO):\n"
+             + "".join(f"- {k}: {rule[k]}\n" for k, _, _ in NEW_ITEMS)
+             + "Applicants asking indirect questions still count (e.g. \"are we going to "
+               "be on the field?\" = asking if it's door to door).\n")
+    key_pieces = {
+        "company": "a marketing and sales company, AT&T as a top client, and growing by "
+                   "taking over whole departments for clients",
+        "management": "promoting from within, the management training program starting at "
+                      "entry level, and their own team within 6 to 8 months",
+        "pay_entry": f"a weekly, performance-based paycheck with the {_money(o['entry'])} average",
+        "pay_manager": f"the {_money(o['assistant'])} salary for the management role",
+        "pay_senior": f"the {o['executive_short']}+ for senior management",
+        "schedule": "full time, in person / face to face, 40 hours a week and some weekend hours",
+        "commute": "where the office is, and asking if that commute works every day",
+        "check_ins": "a check-in asking if this fits them, in any words (a reworded check-in "
+                     "is never incorrect verbiage); and, once she explained the pay, one "
+                     "asking if the pay works for them",
+        "wrap_up": "the call today before 5pm to schedule the one-on-one, aiming for tomorrow, "
+                   "asking morning or afternoon, at the office to meet a hiring manager and see "
+                   "the day-to-day, business professional, pen + notebook + their questions, "
+                   "and 'if you don't get a call we went a different direction'",
+    }
+    portion_keys = "\n".join(f"- {k}: {key_pieces[k]}" for k, _ in portions)
+    whose = (f"This interview is for {office}'s office: the pay numbers are that office's "
+             "own.\n\n" if office else "")
+    system = f"""You audit 1st round group job interviews (Zoom) for a door-to-door sales company. The interviewer follows a script; you check the transcript against it for the hiring manager, who uses it to coach the interviewer.
+
+This interviewer is testing a NEW script (below). Grade her ONLY against it -- it has no question round, it opens with a relationship-building chit-chat, and it saves the detailed questions for the one-on-one.
+
+The interviewer is the speaker named in the request (the Zoom account name, e.g. "ARS ZOOM 12"). Everyone else is an applicant. Several interviewers can share one Zoom account, so put the interviewer's first name in interviewer_name as she introduces herself ("My name is ___, I'm one of the hiring managers"); leave it empty if she never says it -- never guess. The transcript is machine-made: names and numbers can be misheard, so judge by meaning, not exact words.
+
+{whose}THE SCRIPT
+{script}
+{rules}
+In items, answer every item as ONE string: YES or NO first, then " — " and a note of 1-3 sentences in plain English: what she actually said, as a quote with its timestamp (like @12:29), and -- when it falls short -- what the script says instead. If the item never came up, say so. Example: "NO — She asked where everyone is joining from @01:15 but never asked about the best job they've had." Then 2 or 3 short coaching points for the interviewer: most important first, what to fix and what to keep doing. Never coach on the wording of a check-in question: any check-in in her own words counts.
+
+Then list in skipped_portions every script portion she did not say the way the script says it, by its key, with a kind. Each portion's KEY pieces:
+{portion_keys}
+Kinds:
+- skipped: she never said it, or left out one of its KEY pieces.
+- incorrect_verbiage: every KEY piece is there, but something else in the portion is wrong or left out -- a different number, time frame or title, or a detail of the script line dropped (e.g. "six months" for "6 to 8 months", "assistant manager" for "management"). Ordinary rephrasing that keeps every fact of the line is NOT incorrect verbiage: leave it off the list.
+note = one short sentence: for skipped, what she said instead or that it never came up; for incorrect_verbiage, her exact words as a quote. Always with the timestamp. Empty list if she said every portion right.
+
+Also list the applicants' questions on these topics, each with the interviewer's answer as said (quote + timestamp): door to door / field work, benefits, flexible schedule, is this a scam, hourly pay, working in a specific city. Leave the list empty if none came up.
+
+Set recording_started to where the recording begins: at_start (it opens on her greeting or before it), during_intro (it opens in the middle of the intro), during_chit_chat (the intro is gone, it opens in the chit-chat), or later. The parts it never caught are not counted; still answer them from what you hear.
+
+Plain, simple words -- the readers are not technical.
+
+If the recording is not a 1st round interview (empty, a test, a different kind of meeting, or it stops before the interview really starts), set is_interview to false and explain in not_interview_reason."""
+    return {"portions": portions, "script": script, "rules": rules,
+            "key_pieces": key_pieces, "system": system, "na": set()}
+
+
+NEW_SCHEMA = json.loads(json.dumps(SCHEMA))
+NEW_SCHEMA["required"] = SCHEMA["required"] + ["recording_started"]
+NEW_SCHEMA["properties"]["recording_started"] = {"type": "string", "enum": STARTS}
+# Each item is ONE string here ("YES — note" / "NO — note"), turned back into
+# {happened, note} by _from_lines(): 19 nested {happened, note} objects made the
+# API reject the schema ("compiled grammar is too large", 2026-12-14, like the
+# portions on 2026-09-30).
+NEW_SCHEMA["properties"]["items"] = {
+    "type": "object", "additionalProperties": False,
+    "required": [k for k, _, _ in NEW_ITEMS],
+    "properties": {k: {"type": "string"} for k, _, _ in NEW_ITEMS}}
+NEW_SCHEMA["properties"]["skipped_portions"]["items"]["properties"]["portion"]["enum"] = \
+    [k for k, _ in build_new()["portions"]]
+
+
+_YES_NO = re.compile(r"^\W*(YES|NO)\b\W*", re.I)
+
+
+def _from_lines(items: Dict) -> Dict:
+    """{key: "YES — she said ... @3:10"} -> {key: {"happened": True, "note": ...}}."""
+    out = {}
+    for k, v in (items or {}).items():
+        if isinstance(v, dict):                # already the usual shape
+            out[k] = v
+            continue
+        m = _YES_NO.match(v or "")
+        if not m:
+            raise RuntimeError(f"item {k} didn't start with YES or NO: {str(v)[:60]!r}")
+        out[k] = {"happened": m.group(1).upper() == "YES", "note": (v or "")[m.end():].strip()}
+    return out
+
+
+def is_new(result: Dict) -> bool:
+    return (result or {}).get("script") == NEW
+
+
+def items_for(result: Dict) -> List[tuple]:
+    """The scorecard this result was graded on."""
+    return NEW_ITEMS if is_new(result) else ITEMS
+
+
+def build_for(result: Dict) -> Dict:
+    """build() / build_new() for the script and office this result was graded on."""
+    office = (result or {}).get("script_office") or ""
+    return build_new(office) if is_new(result) else build(office)
+
+
+def script_for(name: str) -> str:
+    """NEW for an interviewer testing the new script, else '' (the office's)."""
+    first = (name or "").split()[0].strip(" .,").title() if (name or "").split() else ""
+    return NEW if first in NEW_SCRIPT_FOR else ""
+
+
+_MY_NAME = re.compile(r"\bmy name(?: is|'s)\s+([A-Za-z]+)", re.I)
+
+
+def named_in(transcript: str, head: int = 8000) -> str:
+    """The first name the interviewer gives in her intro ("My name is
+    Valentina"), or ''. A guess before grading, checked after it."""
+    m = _MY_NAME.search(transcript[:head])
+    return m.group(1).title() if m else ""
+
+
+def _late_start_na(result: Dict) -> set:
+    """New-script parts a late-starting recording never caught (not counted)."""
+    at = result.get("recording_started") or "at_start"
+    return {"during_intro": {"intro"}, "during_chit_chat": {"intro", "chit_chat"},
+            "later": {"intro", "chit_chat"}}.get(at, set())
+
+
 def score(result: Dict) -> Dict:
     """Count the score from the model's answers -> {score, passed, red_hit,
     musts_done, verbiage, missed: [keys that lost points]}."""
     items = result.get("items") or {}
-    na = build(result.get("script_office") or "")["na"]
-    counted = [(k, q, kind) for k, q, kind in ITEMS
+    na = set(build_for(result)["na"])
+    if is_new(result):
+        na |= _late_start_na(result)
+    counted = [(k, q, kind) for k, q, kind in items_for(result)
                if k not in na and not (k in ADDED and k not in items)]
     passed, red_hit, musts_done, missed = 0, 0, 0, []
     for key, _, kind in counted:
@@ -764,7 +1109,8 @@ def score(result: Dict) -> Dict:
     # items the office's script leaves for the 2nd round aren't counted either way
     return {"score": round(100 * pts / len(counted)), "passed": passed,
             "red_hit": red_hit, "musts_done": musts_done, "verbiage": wrong_words,
-            "missed": missed, "na": sorted(na),
+            "missed": missed, "na": sorted(na), "counted": [k for k, _, _ in counted],
+            "script": result.get("script") or "",
             "n_red": sum(kind == "red" for _, _, kind in counted),
             "n_must": sum(kind == "must" for _, _, kind in counted)}
 
@@ -779,7 +1125,7 @@ def _gaps(result: Dict, kind: str) -> List[tuple]:
         k, gk = g.get("portion"), g.get("kind") or "skipped"
         if k not in got or gk == "skipped":
             got[k] = (gk, g.get("note") or "")
-    portions = build(result.get("script_office") or "")["portions"]
+    portions = build_for(result)["portions"]
     return [(k, line, got[k][1]) for k, line in portions
             if k in got and got[k][0] == kind]
 
@@ -794,17 +1140,19 @@ def verbiage(result: Dict) -> List[tuple]:
 
 
 def grade(transcript: str, *, interviewer_speaker: str, owner: str = "",
-          client=None) -> Dict:
+          client=None, script: str = "") -> Dict:
     """Ask the model; returns the parsed JSON answer (see SCHEMA) plus
-    script_office = whose script it was graded on ('' = the default one)."""
+    script_office = whose script it was graded on ('' = the default one),
+    and script = NEW when it was graded on the new script (Valentina's test)."""
     import anthropic
     if client is None:
         from automations.brand_audit import credentials
         client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
     office = office_for(owner)
-    system = build(office)["system"]
-    body = {"output_config": {"effort": "high",
-                              "format": {"type": "json_schema", "schema": SCHEMA}}}
+    new = script == NEW
+    system = (build_new(office) if new else build(office))["system"]
+    body = {"output_config": {"effort": "high", "format": {
+        "type": "json_schema", "schema": NEW_SCHEMA if new else SCHEMA}}}
     messages = [{"role": "user", "content":
                  f"Interviewer's speaker name: {interviewer_speaker}\n\nTRANSCRIPT\n{transcript}"}]
     # Passed as extra_body so an older SDK on the runner (Python 3.9) still
@@ -825,6 +1173,28 @@ def grade(transcript: str, *, interviewer_speaker: str, owner: str = "",
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
     result = json.loads(text)
     result["script_office"] = office
+    if new:
+        result["items"] = _from_lines(result.get("items"))
+        result["script"] = NEW
+    return result
+
+
+def grade_checked(transcript: str, *, interviewer_speaker: str, owner: str = "",
+                  known: str = "", who=None, client=None) -> Dict:
+    """grade() on the right script for whoever ran the interview. Before
+    grading, the interviewer is `known` (a one-person Zoom) or the name she
+    gives in her intro; after it, who(result) says whose interview it really
+    was. When those disagree on the script (Valentina's new one vs everyone's),
+    it is graded once more on the right one."""
+    script = script_for(known or named_in(transcript))
+    result = grade(transcript, interviewer_speaker=interviewer_speaker, owner=owner,
+                   client=client, script=script)
+    if who is None or not result.get("is_interview", True):
+        return result
+    want = script_for(who(result))
+    if want != script:
+        result = grade(transcript, interviewer_speaker=interviewer_speaker, owner=owner,
+                       client=client, script=want)
     return result
 
 
