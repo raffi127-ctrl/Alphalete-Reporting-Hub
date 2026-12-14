@@ -220,6 +220,8 @@ TEXT_ROUTES = {
     # Carlos 2026-12-14: the four-week team boards replace it in the morning file
     ("NDS METRICS", "nds_team_activation_week"): ["BUNDLE:morning:team_activation_week"],
     ("NDS METRICS", "nds_team_rep_activation"): ["BUNDLE:morning:team_rep_activation"],
+    # ... and the 6-week activation rate by team (same day: "i like this one too")
+    ("NDS METRICS", "nds_activation_by_team"): ["BUNDLE:morning:activation_by_team"],
     # The NDS Sales Board's Teams box, when Carlos asks for it (nds_metrics
     # ON_REQUEST). Carlos 2026-11-19: "as text message to the Aplayer and
     # leaders chat".

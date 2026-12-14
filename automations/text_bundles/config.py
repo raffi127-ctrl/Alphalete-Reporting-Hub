@@ -107,6 +107,10 @@ BUNDLES = {
             # table (nds_metrics.team_activation). activation_combined above is
             # retired (never waited for; only a by-hand --with puts it in).
             ("team_activation_week", "NDS Activation Report + Revenue — by Team", ALL_DAYS),
+            # Carlos 2026-12-14: "i like this one too so lets add it to the nds
+            # metrics thread and the morning file" -- the last 6 weeks'
+            # activation rate by team (nds_metrics.team_activation.build).
+            ("activation_by_team", "NDS Activation Rate by Week Ending — by Team", ALL_DAYS),
             ("team_rep_activation", "NDS Activation Report + Revenue — Each Team", ALL_DAYS),
             ("second_rounds", "2nd rounds & new starts by leader", MON_SAT),
         ],

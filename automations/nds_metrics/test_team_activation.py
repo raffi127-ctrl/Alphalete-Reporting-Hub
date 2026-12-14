@@ -126,10 +126,17 @@ class Section(unittest.TestCase):
     def test_on_request_after_the_tableau_week_board(self):
         sids = [s[0] for s in R.SECTIONS]
         self.assertEqual(sids.index("activation_by_team"), sids.index("activation_by_week_tableau") + 1)
-        self.assertIn("activation_by_team", R.ON_REQUEST)
-        self.assertNotIn("activation_by_team", [s[0] for s in R.thread_sections()])
-        self.assertIn("activation_by_team", [s[0] for s in R.postable_sections()])
-        self.assertNotIn("activation_by_team", R.TEXT_SECTIONS)
+        # a morning section + the morning file since 2026-12-14 ("i like this one too")
+        self.assertNotIn("activation_by_team", R.ON_REQUEST)
+        morning = [s[0] for s in R.thread_sections()]
+        self.assertEqual(morning[morning.index("activation_by_week_tableau") + 1], "activation_by_team")
+        self.assertIn("activation_by_team", R.TEXT_SECTIONS)
+        from automations.b2b_dispositions import config as B
+        from automations.text_bundles import config as C
+        self.assertEqual(B.TEXT_ROUTES[("NDS METRICS", "nds_activation_by_team")], ["BUNDLE:morning:activation_by_team"])
+        ids = [p[0] for p in C.BUNDLES["morning"]["parts"]]
+        self.assertEqual(ids[ids.index("team_activation_week") + 1:ids.index("team_activation_week") + 3],
+                         ["activation_by_team", "team_rep_activation"])
         self.assertEqual(R.source_for("activation_by_team"), "Tableau")
 
     def test_its_reply_is_not_the_week_boards(self):
@@ -371,8 +378,8 @@ class MorningFile(unittest.TestCase):
         parts = C.BUNDLES["morning"]["parts"]
         ids = [p[0] for p in parts]
         days = dict((p[0], p[2]) for p in parts)
-        self.assertEqual(ids[ids.index("activation_combined") + 1:ids.index("activation_combined") + 3],
-                         ["team_activation_week", "team_rep_activation"])
+        self.assertEqual(ids[ids.index("activation_combined") + 1:ids.index("activation_combined") + 4],
+                         ["team_activation_week", "activation_by_team", "team_rep_activation"])
         self.assertEqual(days["activation_combined"], [])                 # never waited for
         self.assertEqual(days["team_activation_week"], C.ALL_DAYS)
         self.assertIn(("morning", "team_rep_activation"), C.PAGE_PER_IMAGE)

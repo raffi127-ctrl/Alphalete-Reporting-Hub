@@ -2386,8 +2386,10 @@ RETIRED = {"order_log", "churn_rates", "pending_orders",
 # + team_rep_activation (same day: "lets do a screen shot for each team and
 # have it show their activations by rep with the toals").
 # team_activation_week / team_rep_activation were here the day they were made
-# and became morning sections the same day (see RETIRED: activation_combined).
-ON_REQUEST = {"teams_last_week", "nds_new_starts", "activation_by_team"}
+# and became morning sections the same day (see RETIRED: activation_combined);
+# so did activation_by_team (Carlos 2026-12-14: "i like this one too so lets
+# add it to the nds metrics thread and the morning file").
+ON_REQUEST = {"teams_last_week", "nds_new_starts"}
 # Sections that are not BUILT with the others: post_thread fetches them at
 # their own slot. nds_tracker (Carlos 2026-11-27) is the highlighted NDS
 # Tracker copied out of the Country Trackers thread (tracker_copy), which can
@@ -2550,9 +2552,10 @@ def thread_header(today: dt.date) -> str:
 # + team_leaderboard (Carlos 2026-12-14) -- a page of the Morning Reports PDF.
 # - activation_combined + team_activation_week + team_rep_activation (Carlos
 # 2026-12-14: the four-week team boards replace it in the file and the thread).
+# + activation_by_team (same day: the 6-week activation rate by team).
 TEXT_SECTIONS = {"customer_churn", "churn_by_rep", "revenue_board",
                  "teams_board", "team_leaderboard",
-                 "team_activation_week", "team_rep_activation"}
+                 "team_activation_week", "team_rep_activation", "activation_by_team"}
 # In the thread every morning, but TEXTED only on a run that names it with
 # --only (Carlos 2026-12-09 asked for the morning thread, not a daily text;
 # 11/19's "and as text message to the Aplayer and leaders chat" was the

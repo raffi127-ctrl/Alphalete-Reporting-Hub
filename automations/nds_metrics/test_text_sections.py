@@ -201,7 +201,7 @@ class MorningOrder(unittest.TestCase):
             "day_board", "week_board", "revenue_board", "team_leaderboard", "owner_leaders",
             "pct_on_board", "teams_board",
             "team_activation_week", "team_rep_activation", "activation_by_rep", "activation_by_week",
-            "activation_by_week_tableau", "customer_churn", "churn_by_rep",
+            "activation_by_week_tableau", "activation_by_team", "customer_churn", "churn_by_rep",
             "rep_tiers", "top_reps", "nds_tracker", "team_tree", "knocks_final"])
 
     def test_the_stopped_ones_never_post(self):
