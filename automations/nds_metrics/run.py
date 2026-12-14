@@ -2225,6 +2225,14 @@ def build_teams_last_week(cols, crew, today, log=print) -> Path:
         OUT_DIR / f"nds_teams_last_week_{today.isoformat()}.png", log=log)
 
 
+def build_nds_new_starts(cols, crew, today, log=print) -> Path:
+    """NDS new starts for this week, name + orientation date, off the Vantura
+    Daily Update (Carlos 2026-12-14: "Just the name and the orientation date.
+    Post on the NDS metrics thread"). ON_REQUEST, thread only."""
+    from automations.nds_metrics import new_starts
+    return new_starts.build(today, OUT_DIR / f"nds_new_starts_{today.isoformat()}.png", log=log)
+
+
 def build_day_board(cols, crew, today, log=print) -> Path:
     """Yesterday's board cut (Carlos 2026-10-28) — see board_shots."""
     from automations.nds_metrics import board_shots
@@ -2284,7 +2292,7 @@ RETIRED = {"order_log", "churn_rates", "pending_orders",
 # teams_board --post`. Take a sid out of here to make it a daily section.
 # Carlos 2026-12-09 ("include this screenshot every morning in the NDS
 # metrics thread"): teams_board is a morning section now -- see TEXT_WHEN_NAMED.
-ON_REQUEST = {"teams_last_week"}
+ON_REQUEST = {"teams_last_week", "nds_new_starts"}
 # Sections that are not BUILT with the others: post_thread fetches them at
 # their own slot. nds_tracker (Carlos 2026-11-27) is the highlighted NDS
 # Tracker copied out of the Country Trackers thread (tracker_copy), which can
@@ -2335,6 +2343,10 @@ SECTIONS = [
     # Last Wk column. ON_REQUEST: `--only teams_last_week` (base_args post).
     ("teams_last_week", "\U0001F465", "NDS Teams — Last Week",
      build_teams_last_week),
+    # Carlos 2026-12-14: this week's NDS new starts, name + orientation date.
+    # ON_REQUEST: `--only nds_new_starts` (base_args post).
+    ("nds_new_starts", "\U0001F195", "NDS New Starts — This Week",
+     build_nds_new_starts),
     # sales_metrics: REMOVED (Carlos 2026-10-21: "remove the sales metrics")
     # — the old shot was the D2D Metrics view filtered to RAF's office.
     # Carlos 2026-11-27 ("can 5 & 6 be one screenshot?"): the Activation
