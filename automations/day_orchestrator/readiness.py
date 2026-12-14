@@ -22,6 +22,7 @@ import datetime as dt
 import json
 import os
 import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional, Tuple
@@ -33,6 +34,45 @@ from automations.day_orchestrator import registry
 # life of the process so the circle-back passes don't spam corrections with the
 # same misconfiguration.
 _UNKNOWN_PROBE_ALERTED: set = set()
+
+
+# A probe runs patchright INSIDE the orchestrator process. A report can't freeze
+# the batch: it's a subprocess with a timeout and _kill_tree behind it. A probe
+# can. 2026-12-14 05:10 on Lucy 2 a probe's browser driver died mid-call
+# ("Protocol error (Network.setCacheDisabled): ... session closed", thrown
+# unhandled inside patchright's node driver) and the Python call never returned.
+# The batch sat frozen and silent until a hand restart_orchestrator at 07:44:
+# 20 reports late, and Carlos's Morning Reports PDF went at 7:30 with 4 of its
+# 8 pages (the NDS chain never ran). The poller and the heartbeat were fine, so
+# nothing alerted.
+#
+# So every probe now runs under a timer. If one is still inside after
+# PROBE_HANG_S, `on_probe_hang` fires on the timer's thread. The day
+# orchestrator sets it (run._probe_hung) to restart the batch the way the
+# queue's restart_orchestrator does; the fresh instance re-reads today's state
+# and carries on. That is safe because a probe runs BETWEEN reports, so nothing
+# is mid-write when it fires. Anything else that builds a ReadinessCache (a
+# hand --probe-only, the queue) leaves the hook unset and gets no timer.
+PROBE_HANG_S = 45 * 60   # past the 30-min Tableau profile-lock wait + a slow pull
+on_probe_hang = None     # Callable[[str, float], None]; set by run.main only
+
+
+@contextlib.contextmanager
+def hang_guard(source_id: str, seconds: Optional[float] = None):
+    """Fire `on_probe_hang(source_id, seconds)` if this block is still running
+    after `seconds` (default PROBE_HANG_S). No hook, no timer."""
+    hook = on_probe_hang
+    secs = PROBE_HANG_S if seconds is None else seconds
+    if hook is None or not secs or secs <= 0:
+        yield
+        return
+    timer = threading.Timer(secs, hook, args=(source_id, secs))
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
 
 
 @dataclass
@@ -207,7 +247,8 @@ class ReadinessCache:
     def source_ready(self, source_id: str) -> Readiness:
         if source_id in self._ready:
             return self._ready[source_id]            # sticky
-        r = self._probe_source(source_id)
+        with hang_guard(source_id):
+            r = self._probe_source(source_id)
         if r.ready:
             self._ready[source_id] = r               # cache only READY (monotonic)
         return r

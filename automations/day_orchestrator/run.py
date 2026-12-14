@@ -161,6 +161,88 @@ def _log(msg: str) -> None:
     print(f"[{_now().replace(microsecond=0).isoformat()}] {msg}", flush=True)
 
 
+# ---- a stuck probe restarts the batch (readiness.hang_guard, 2026-12-14) ----
+ORCH_LABEL = "com.alphalete.day-orchestrator"
+# A probe that hangs again right after every restart stops being restarted
+# here; past this the post asks a person to look.
+PROBE_HANG_RESTARTS_MAX = 3
+_HANG_COUNT_PATH = state.STATE_DIR / "probe_hang_restarts.json"
+
+
+def _launchd_owns_me() -> bool:
+    """Is this process the launchd job's (bash wrapper -> python)? Only then is
+    `kickstart -k` a restart of THIS batch. A hand run must not start the
+    launchd one alongside itself."""
+    try:
+        out = subprocess.run(["launchctl", "list", ORCH_LABEL], capture_output=True,
+                             text=True, timeout=10).stdout
+    except Exception:  # noqa: BLE001
+        return False
+    import re
+    m = re.search(r'"PID"\s*=\s*(\d+);', out or "")
+    return bool(m) and int(m.group(1)) in (os.getpid(), os.getppid())
+
+
+def _count_hang_restart(day: str) -> int:
+    """This restart's number today (1 = the first)."""
+    import json
+    n = 0
+    try:
+        rec = json.loads(_HANG_COUNT_PATH.read_text())
+        if rec.get("day") == day:
+            n = int(rec.get("n", 0))
+    except Exception:  # noqa: BLE001 — no file yet, or a torn one
+        pass
+    n += 1
+    try:
+        _HANG_COUNT_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _HANG_COUNT_PATH.write_text(json.dumps({"day": day, "n": n}))
+    except Exception:  # noqa: BLE001
+        pass
+    return n
+
+
+def _probe_hung(source_id: str, secs: float) -> None:
+    """readiness.hang_guard fired: a data probe has been stuck in this process
+    for `secs`. Runs on the timer's thread (the main thread is the stuck one).
+    Restarts the batch the way the queue's restart_orchestrator does: launchd
+    `kickstart -k` kills this job's process group, the probe's browser with it,
+    and starts it fresh; the new instance re-reads today's state and resumes."""
+    mins = int(secs // 60)
+    what = f"probe of {source_id} stuck {mins} min"
+    if not _launchd_owns_me():
+        _log(f"  ⚠️ {what}. Not the launchd run, so not restarting it here: "
+             "stop this run and start it again.")
+        return
+    n = _count_hang_restart(_now().date().isoformat())
+    host = socket.gethostname()
+    if n > PROBE_HANG_RESTARTS_MAX:
+        _log(f"  ⚠️ {what}. Already restarted {PROBE_HANG_RESTARTS_MAX} times today, "
+             "so leaving it for a person.")
+        try:
+            from automations.day_orchestrator import notify
+            notify.post_alert(
+                f"Day orchestrator stuck on {host}",
+                [f"The {what}, and the batch has already restarted itself "
+                 f"{PROBE_HANG_RESTARTS_MAX} times today. Nothing else runs on "
+                 "this machine until it's restarted.",
+                 "Fix: queue `restart_orchestrator --force` on this machine, then "
+                 "`logtail day-orchestrator-<today>` to see it carry on."],
+                tag="probe-hang", needs_human=True,
+                incident=f"probe-hang-{host}", label=f"day orchestrator ({host})")
+        except Exception as e:  # noqa: BLE001 — the alert must never matter more than the restart
+            _log(f"  (probe-hang alert failed: {e})")
+        return
+    _log(f"  ⚠️ {what}. Restarting the batch ({n} of {PROBE_HANG_RESTARTS_MAX} "
+         "allowed today); it resumes from today's state.")
+    try:
+        subprocess.Popen(
+            ["/bin/sh", "-c", f"sleep 3; launchctl kickstart -k gui/{os.getuid()}/{ORCH_LABEL}"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except Exception as e:  # noqa: BLE001
+        _log(f"  (couldn't schedule the restart: {e})")
+
+
 # Derived registry artifacts that the onboarding forms' `onboard_apply` writes
 # into the working tree. Committed main is the reviewed truth, so on a blocked
 # fast-forward these — and ONLY these — may be reset to HEAD to clear the drift
@@ -341,6 +423,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not state.acquire_lock(target.isoformat()):
         _log("another orchestrator already holds today's lock — exiting.")
         return 0
+
+    # A probe stuck past readiness.PROBE_HANG_S restarts the batch instead of
+    # freezing it (2026-12-14: Lucy 2 sat frozen 05:10-07:44).
+    if not args.simulate:
+        readiness.on_probe_hang = _probe_hung
 
     try:
         # Before any browser report runs, close a stray HUMAN Chrome left open
