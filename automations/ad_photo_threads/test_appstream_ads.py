@@ -110,5 +110,32 @@ class TriesTests(unittest.TestCase):
         st = {"appstream_ads": {self.K: "Sales Rep"}, "appstream_ads_tries": {self.K: list("abc")}}
         self.assertFalse(aa.gave_up(st, self.K))
 
+
+class JobBoardTests(unittest.TestCase):
+    """Eve 12/14: the ad only the day calendar's Job Board has."""
+
+    def test_board_ad(self):
+        self.assertEqual(aa.board_ad("Handshake / Entry Level\n Business Management"),
+                         "Handshake / Entry Level Business Management")
+        self.assertEqual(aa.board_ad("Indeed / Wireless Sales Rep | Training Provided"),
+                         "Wireless Sales Rep | Training Provided")
+        for t in ("", "Indeed", "LinkedIn", "Handshake / ", "Appointment Setter 1 / Indeed",
+                  "Indeed / Indeed"):
+            self.assertEqual(aa.board_ad(t), "", t)
+
+    def test_only_first_interviews_by_header(self):
+        head = ["Time", "First Name", "Last Name", "Phone", "Booked by", "Job Board", "Show Up"]
+        row = ["4:45 PM", "Ana", "Test Diaz", "555", "AI Messaging", "Handshake / Trainee", "x"]
+        table = [["SECTION", "SECOND INTERVIEWS First Day of Sales: 2", *head],
+                 ["ROW", "SECOND INTERVIEWS", "1:00 PM", "Bo", "Test", "", "", "Handshake / Other One", ""],
+                 ["SECTION", "FIRST INTERVIEWS First Day of Sales: 2", *head],
+                 ["ROW", "FIRST INTERVIEWS", *row],
+                 ["ROW", "FIRST INTERVIEWS", "5:00 PM", "Cy", "Test", "", "", "Indeed", ""],
+                 ["ROW", "FIRST INTERVIEWS", "short"]]
+        got = aa.calendar_rows(table)
+        self.assertEqual(aa.ad_of(got, "Ana Test Diaz"), ["Handshake / Trainee"])
+        self.assertEqual(len(got), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

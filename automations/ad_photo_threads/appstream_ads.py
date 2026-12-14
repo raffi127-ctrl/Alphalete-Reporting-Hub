@@ -42,6 +42,9 @@ L_INTERVIEWS = "Total First Interviews"
 INTERVIEW_DAYS = 3                     # the sheet's date can be off from AppStream's
 FAR_DAYS_BACK = 45                     # second pass, only for who is still missing
 CLOSE_RATIO = 0.85                     # one name part spelled a little differently
+# Job boards AppStream names on the day calendar, "Handshake / <ad title>".
+_BOARDS = {"indeed", "nlr indeed", "handshake", "linkedin", "ziprecruiter", "other",
+           "company website", "activehire"}
 
 
 def _fold(s: str) -> str:
@@ -235,6 +238,59 @@ def interview_rows(app, office_id: str, days: List[dt.date]) -> List[List[str]]:
     return rows
 
 
+def board_ad(text: str) -> str:
+    """The ad in a calendar row's Job Board cell, "" when it names only the
+    board. "Handshake / Entry Level Manager" stays whole (Camila's answers
+    write it that way: it's its own ad); "Indeed / X" is the ad X."""
+    board, sep, title = " ".join((text or "").split()).partition(" / ")
+    title = title.strip()
+    if not sep or board.lower() not in _BOARDS or title.lower() in _BOARDS \
+            or not re.search(r"[A-Za-z]", title):
+        return ""
+    return title if "indeed" in board.lower() else f"{board} / {title}"
+
+
+def calendar_rows(table: List[List[str]]) -> List[List[str]]:
+    """The FIRST INTERVIEWS rows of the day calendar (late_join_audit.probe's
+    _DAY_JS output), shaped like sent_rows' (First, Last .. Ad)."""
+    out: List[List[str]] = []
+    cols = None
+    for line in table:
+        kind, section, cells = line[0], line[1], line[2:]
+        if kind == "SECTION":
+            head = [re.sub(r"[^a-z ]+", "", (h or "").lower()).strip() for h in cells]
+            want = ("first name", "last name", "job board")
+            cols = ([head.index(w) for w in want] if "FIRST INTERVIEW" in section.upper()
+                    and all(w in head for w in want) else None)
+        elif cols and len(cells) > max(cols):
+            first, last, board = (" ".join((cells[i] or "").split()) for i in cols)
+            ad = board_ad(board)
+            if first and last and ad:
+                out.append([first, last, "", "", "", "", "", ad])
+    return out
+
+
+def board_rows(app, office_id: str, days: List[dt.date]) -> List[List[str]]:
+    """Eve 12/14: people booked from Handshake or by the AI messaging have a
+    blank ad in every report; only the day calendar's Job Board names it (one
+    of Colten's on 12/7, two more on 12/9). Read-only."""
+    from automations.late_join_audit import probe
+    app.select_office(office_id)
+    m = re.search(r"rqst=([A-Za-z0-9\-]+)", app.page.url)
+    if not m:
+        app.open_retention_details()
+        m = re.search(r"rqst=([A-Za-z0-9\-]+)", app.page.url)
+    if not m:
+        raise RuntimeError("no rqst token for the calendar")
+    rows: List[List[str]] = []
+    for d in days:
+        table = probe._day_view(app.page, m.group(1), d)
+        got = calendar_rows(table)
+        print(f"  calendar {d:%m/%d}: {len(got)} 1st round(s) with an ad in Job Board")
+        rows += got
+    return rows
+
+
 def run(office_key: str, day: dt.date, *, names: Optional[List[str]] = None,
         apply: bool = False, limit: Optional[int] = None, debug: bool = True,
         lookback: Optional[int] = None, cache: Optional[dict] = None,
@@ -303,13 +359,24 @@ def run(office_key: str, day: dt.date, *, names: Optional[List[str]] = None,
                     rows += sent_rows(app, oid, far, debug=debug)
                 except Exception as e:        # noqa: BLE001 -- keep what was found
                     print(f"  far call list failed: {type(e).__name__}: {str(e)[:160]}")
+        # Nothing anywhere: the Job Board of that very day's calendar.
+        boards: Dict[dt.date, List[List[str]]] = {}
+        for d in sorted({d for d, c in todo
+                         if not any(f(r, c.name) for f in (ad_of, ad_of_close)
+                                    for r in (interviews, rows))}):
+            for oid in oids:
+                try:
+                    boards.setdefault(d, []).extend(board_rows(app, oid, [d]))
+                except Exception as e:        # noqa: BLE001 -- keep what was found
+                    print(f"  calendar {d:%m/%d} failed: {type(e).__name__}: {str(e)[:160]}")
     if debug:
         print(f"  {len(rows)} sent-to-call-list row(s) over {days[0]:%m/%d}-{days[-1]:%m/%d}")
     got: Dict[str, str] = {}
     for d, c in todo:
         # The interview's own row first: it's this interview, not any application.
         ads = (ad_of(interviews, c.name) or ad_of(rows, c.name)
-               or ad_of_close(interviews, c.name) or ad_of_close(rows, c.name))
+               or ad_of_close(interviews, c.name) or ad_of_close(rows, c.name)
+               or ad_of(boards.get(d, []), c.name) or ad_of_close(boards.get(d, []), c.name))
         got[key(d, c.name)] = ads[0] if len(ads) == 1 else ""
         print(f"  {c.name} ({d:%m/%d}): {ads or '-'}"
               + ("  -> 2+ ads, left for the channel" if len(ads) > 1 else ""))
