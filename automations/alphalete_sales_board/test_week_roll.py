@@ -450,6 +450,73 @@ class ClosedWeekSync(unittest.TestCase):
         self.assertIsNone(apps)
 
 
+class OwnerBoardNewStarts(unittest.TestCase):
+    """Eve 2026-12-14: an owner's box sits in col B, and whoever is still in it
+    on Monday goes up as a 2nd week -- part of the roll."""
+
+    def _grid(self):
+        w = 14
+        def row(*x):
+            return list(x) + [""] * (w - len(x))
+        d = ["", "", "", "", "", ""]
+        return [row("x", "", "MON", "", "", "SUN", "", "", "Trainer", "Direct Deposit",
+                    "Field Status", "Team", "Leadership Status", "Location"),
+                row(),
+                row("", "WE 12/7 - 12/13", "Apps", "Int", "Roll Call", "Apps", "Int", "Roll Call"),
+                row(1, "Gary Full", *d, "Own", "Completed", "5th Wk+", "Blue", "Leader", "Tyler"),
+                row(2, "Dana Reed", *d, "Omar", "", "3rd Wk", "Red", "Entry Level", "Tyler"),
+                row(3, "Lee Gone", "", "", "", "T", "", "T", "Gary", "", "2nd Wk", "Blue"),
+                row(4, "", "=D7", "", "", "", "", "", "", "FALSE", "Extra"),
+                row(5, "", "=D8", "", "", "", "", "", "", "FALSE", "Extra"),
+                row("", "TOTALS"),
+                row("", "New Starts"),
+                row("", "Classroom", "Trainers", "Team", "Monday", "", "Saturday", "", "Location"),
+                row("", "", "", "", "Roll Call", "", "Roll Call"),
+                row("", "Ann New", "Gary", "", "CR", "", "Here", "", "Arp"),
+                row("", "Bob New", "Omar", "", "CR", "", "Off", "", "Flint"),
+                row("", "Cal Later", "12/14", "", "Rescheduled", "Rescheduled", "Rescheduled"),
+                row("", "Eve Quit", "Gary", "", "CR", "", "Terminated"),
+                row("", "Lee Gone", "Gary", "", "CR", "", "Here"),
+                row("", "Dana Red", "Gary", "", "CR", "", "Here")]
+
+    def _plan(self, g, **kw):
+        return W.plan(g, g, g, dt.date(2026, 12, 14), held={}, adds=[], **kw)
+
+    def test_box_in_column_b_is_found(self):
+        self.assertEqual(W.new_starts_box(self._grid(), 9, 2), (10, 13, 18))
+
+    def test_moves_up_as_second_weeks(self):
+        p = self._plan(self._grid(), promote=True)
+        c = p["cells"]
+        self.assertEqual(p["promoted"], ["Ann New", "Bob New"])
+        self.assertEqual([c.get(x) for x in ("B7", "I7", "J7", "K7", "L7", "M7", "N7")],
+                         ["Ann New (Wk 2)", "Gary", "", "2nd Wk", "Blue", "Entry Level", "Arp"])
+        # Omar has no row: the team of the reps he trains
+        self.assertEqual((c.get("B8"), c.get("L8")), ("Bob New (Wk 2)", "Red"))
+        self.assertEqual((c.get("B13"), c.get("B16")), ("", ""))     # box emptied
+
+    def test_who_never_came_or_is_unclear_stays_in_the_box(self):
+        p = self._plan(self._grid(), promote=True)
+        self.assertEqual(p["kept_new_starts"], ["Cal Later", "Dana Red"])
+        for a1 in ("B15", "C15", "B18"):
+            self.assertNotIn(a1, p["cells"])
+        self.assertEqual([p["cells"].get(x) for x in ("E15", "F15", "G15")], ["", "", ""])
+        self.assertNotIn("Lee Gone", p["promoted"])                  # T on the board
+
+    def test_no_spare_row_keeps_them_in_the_box(self):
+        g = self._grid()
+        del g[6:8]
+        p = self._plan(g, promote=True)
+        self.assertEqual(p["promoted"], [])
+        self.assertIn("Ann New", p["kept_new_starts"])
+
+    def test_our_own_board_only_reports(self):
+        p = self._plan(self._grid())
+        self.assertEqual(p["promoted"], [])
+        self.assertIn("Ann New", p["missing"])
+        self.assertNotIn("B7", p["cells"])
+
+
 class HeldNewStart(unittest.TestCase):
     """Raf 2026-11-28: Zyon Wells starts Monday -- stays a New Start one more week."""
 

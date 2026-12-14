@@ -70,6 +70,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import difflib
 import json
 import re
 import sys
@@ -131,10 +132,10 @@ def added_names(monday: dt.date, path: Path = HOLD_FILE) -> List[str]:
 WEEK1_AGAIN = "WEEK 1 AGAIN"         # box header 'Week 1 again?' (checkbox column)
 
 
-def _box_header(row) -> bool:
+def _box_header(row, name_col: int = 3) -> bool:
     """A title / header row of a New Starts box ('New Starts/Raf', 'New Starts
     - El Paso', 'Classroom', the 'Roll Call' sub-row) -- never a person."""
-    c = _norm(row[2] if len(row) > 2 else "")
+    c = _norm(row[name_col - 1] if len(row) >= name_col else "")
     return c.startswith(NEW_STARTS) or c == "CLASSROOM" \
         or "ROLL CALL" in {_norm(x) for x in row}
 
@@ -269,27 +270,113 @@ def day_columns(values) -> List[Tuple[int, int, int]]:
     return out
 
 
-def new_starts_box(values, start: int) -> Tuple[int, int, int]:
+def new_starts_box(values, start: int, name_col: int = 3) -> Tuple[int, int, int]:
     """(title row, first data row, last data row) of the 'New Starts/Raf'
-    box under the board, 0s when there is none."""
+    box under the board, 0s when there is none. The box sits in the board's own
+    name column: C on ours, B on the owners' template (Cy, Joe Logan) -- read
+    as C everywhere, Cy's box was never seen and his 2nd weeks stayed in it
+    (12/14)."""
     title = next((r for r in range(start, len(values) + 1)
-                  if _norm(_cell(values, r, 3)).startswith(NEW_STARTS)), 0)
+                  if _norm(_cell(values, r, name_col)).startswith(NEW_STARTS)), 0)
     if not title:
         return 0, 0, 0
     first = title + 1
-    while first <= len(values) and (_norm(_cell(values, first, 3)) == "CLASSROOM"
+    while first <= len(values) and (_norm(_cell(values, first, name_col)) == "CLASSROOM"
                                     or "ROLL CALL" in {_norm(x) for x in values[first - 1]}):
         first += 1
     return title, first, len(values)
 
 
+RESCHEDULED = "RESCHEDULED"
+NEVER_CAME = {"", RESCHEDULED, "NOSHOW", "NO SHOW"}
+
+
+def _plain(name) -> str:
+    """'Ana Other (NC)' -> 'ANA OTHER'."""
+    return _norm(re.sub(r"\(.*?\)", " ", str(name or "")))
+
+
+def _trainer_team(values, rows, nc: int, tr_c: int, team_c: int, trainer: str) -> str:
+    """The team of the trainer the box names, '' unless there is ONE answer:
+    the trainer's own row ('Gary' -> Gary Full), else the team of the
+    reps that trainer already has (a trainer who is not on the board)."""
+    t = _plain(trainer)
+    if not (t and team_c):
+        return ""
+    own = [r for r in rows if _plain(_cell(values, r, nc)) == t] or \
+          [r for r in rows if _plain(_cell(values, r, nc)).split(" ")[0].startswith(t)]
+    theirs = [r for r in rows if tr_c and _plain(_cell(values, r, tr_c)) == t]
+    for group in (own, theirs):
+        teams = {str(_cell(values, r, team_c)).strip() for r in group} - {""}
+        if len(teams) == 1:
+            return teams.pop()
+    return ""
+
+
+def promote_plan(values, formulas, ns_title: int, ns_first: int, ns_last: int,
+                 rc_cols, spelled, on_board, gone, held) -> Dict[str, object]:
+    """New Starts still in the box -> spare rows of the board, as 2nd weeks.
+
+    {"cells": {a1: value}, "promoted": [name], "stay": {normalized: name}}
+    Eve 2026-12-14: moving them up is part of the Monday roll. Goes up: whoever
+    came in (any roll call) and is not terminated, in the box or on the board.
+    Stays in the box, roll call blank: whoever never came (only Rescheduled /
+    NoShow), a name too close to one already on the board, or no spare row."""
+    lay = K.layout(values)
+    nc, banner = lay.name_col, values[lay.day_row - 1]
+    first, last = K.block_rows(values)
+    col = {k: _col_of(banner, k) for k in
+           ("TRAINER", "TEAM", "LOCATION", "DIRECT DEPOSIT", FIELD_STATUS, LEADERSHIP)}
+    head = next((values[r - 1] for r in range(ns_title, ns_first)
+                 if _norm(_cell(values, r, nc)) == "CLASSROOM"), [])
+    reps = [r for r in range(first, last + 1) if str(_cell(values, r, nc)).strip()]
+    spare = [r for r in range(first, last + 1) if r not in reps
+             and any(str(x).startswith("=") for x in formulas[r - 1][nc:])]
+    out: Dict[str, object] = {"cells": {}, "promoted": [], "stay": {}}
+    here = {_plain(n) for n in on_board}
+    out_names = {_plain(n) for n in gone}
+    for r in range(ns_first, ns_last + 1):
+        name = str(_cell(values, r, nc)).strip()
+        key = _norm(base_name(name))
+        if not name or _box_header(values[r - 1], nc) or key in held \
+                or _plain(name) in here or _plain(name) in out_names:
+            continue
+        calls = {_norm(_cell(values, r, c)) for c in rc_cols}
+        if calls & {TERMINATED, "T"}:
+            continue
+        near = any(difflib.SequenceMatcher(None, _plain(name), n).ratio() >= 0.85
+                   for n in here)
+        if calls <= NEVER_CAME or near or not spare:
+            out["stay"][key] = name
+            continue
+        to = spare.pop(0)
+        box = {k: str(_cell(values, r, _col_of(head, h))).strip()
+               for k, h in (("TRAINER", "TRAINERS"), ("TEAM", "TEAM"), ("LOCATION", "LOCATION"))}
+        vals = dict(box, **{FIELD_STATUS: spelled.get(2) or "2nd Wk", LEADERSHIP: "Entry Level"})
+        vals["TEAM"] = box["TEAM"] or _trainer_team(
+            values, reps, nc, col["TRAINER"], col["TEAM"], box["TRAINER"])
+        out["cells"][K.col_letter(nc) + str(to)] = next_name(name, 1)
+        for k, v in vals.items():
+            if v and col[k]:
+                out["cells"][K.col_letter(col[k]) + str(to)] = v
+        dd = col["DIRECT DEPOSIT"]          # a spare row's FALSE is a placeholder
+        if dd and _norm(_cell(values, to, dd)) == "FALSE":
+            out["cells"][K.col_letter(dd) + str(to)] = ""
+        here.add(_plain(name))
+        out["promoted"].append(name)
+    return out
+
+
 def plan(values, formulas, raw, monday: dt.date,
          held: Optional[Dict[str, str]] = None,
-         adds: Optional[List[str]] = None) -> Dict[str, object]:
+         adds: Optional[List[str]] = None, promote: bool = False) -> Dict[str, object]:
     """Everything the copy needs, read off LAST week's tab (values/formulas/raw
     = formatted / FORMULA / UNFORMATTED_VALUE). Row numbers are the old tab's.
     held = held_names(): those stay New Starts one more week (box row kept,
-    Field Status not moved)."""
+    Field Status not moved).
+    promote = an owner's board: the New Starts nobody moved up during the week
+    go onto the new tab as 2nd weeks (promote_plan). Ours has first_weeks for
+    that, every Saturday."""
     held = dict(held_names(monday) if held is None else held)
     kept: List[str] = []
     lay = K.layout(values)
@@ -300,7 +387,7 @@ def plan(values, formulas, raw, monday: dt.date,
     cells: Dict[str, object] = {}
 
     # New Starts box: who was terminated there, who never reached the board
-    ns_title, ns_first, ns_last = new_starts_box(values, tot)
+    ns_title, ns_first, ns_last = new_starts_box(values, tot, nc)
     # 'Week 1 again?' ticked = stays in the box one more week, roll call wiped
     ticked = week1_again_cells(values, ns_title, nc) if ns_title else []
     again = {_norm(base_name(n)): n for _, _, n in ticked}
@@ -315,7 +402,7 @@ def plan(values, formulas, raw, monday: dt.date,
     ns_term, ns_names = set(), []
     for r in range(ns_first, ns_last + 1) if ns_title else ():
         name = str(_cell(values, r, nc)).strip()
-        if not name or _box_header(values[r - 1]):
+        if not name or _box_header(values[r - 1], nc):
             continue
         ns_names.append(name)
         if any(_norm(x) == TERMINATED for x in values[r - 1]):
@@ -393,17 +480,26 @@ def plan(values, formulas, raw, monday: dt.date,
     if WE_LABEL.match(old_label) and _typed(formulas, lay.sub_row, nc):
         cells[K.col_letter(nc) + str(lay.sub_row)] = week_label(monday)
 
+    up = promote_plan(values, formulas, ns_title, ns_first, ns_last, rc_cols, spelled,
+                      on_board, terminated + off_board, held) \
+        if promote and ns_title else {"cells": {}, "promoted": [], "stay": {}}
+    cells.update(up["cells"])
+    held.update(up["stay"])
+
     # New Starts box: typed cells of its data rows go blank. A held rep keeps
     # the row; only Mon-Sat roll call starts again (Eve 2026-12-02). The box
     # headers (a second box's title, Classroom, Roll Call) are never touched.
     for r in range(ns_first, ns_last + 1) if ns_title else ():
-        if _box_header(values[r - 1]):
+        if _box_header(values[r - 1], nc):
             continue
         if _norm(base_name(_cell(values, r, nc))) in held:
             if str(_cell(values, r, nc)).strip() not in kept:
                 kept.append(str(_cell(values, r, nc)).strip())
-            for c in rc_cols:
-                if str(_cell(values, r, c)).strip() and _typed(formulas, r, c):
+            for c in range(1, len(values[r - 1]) + 1):
+                # 'Rescheduled' gets dragged across the whole row, not only
+                # the Roll Call columns
+                if (c in rc_cols or _norm(_cell(values, r, c)) == RESCHEDULED) \
+                        and str(_cell(values, r, c)).strip() and _typed(formulas, r, c):
                     cells[K.col_letter(c) + str(r)] = ""
             continue
         for c, v in enumerate(values[r - 1], 1):
@@ -422,7 +518,7 @@ def plan(values, formulas, raw, monday: dt.date,
         for r in range(ns_first, ns_last + 1):
             if not todo:
                 break
-            if _box_header(values[r - 1]):
+            if _box_header(values[r - 1], nc):
                 break
             name = str(_cell(values, r, nc)).strip()
             if name and _norm(base_name(name)) in held:
@@ -438,7 +534,8 @@ def plan(values, formulas, raw, monday: dt.date,
     missing = [n for n in ns_names if _norm(base_name(n)) not in on_board
                and _norm(base_name(n)) not in ns_term
                and _norm(base_name(n)) not in off_keys
-               and _norm(base_name(n)) not in again]
+               and _norm(base_name(n)) not in again
+               and n not in up["promoted"]]
 
     # the week that closed, for the top of the history
     hist = next((r for r in range(tot + 1, len(values) + 1)
@@ -454,7 +551,7 @@ def plan(values, formulas, raw, monday: dt.date,
     return {"cells": cells, "delete": delete, "terminated": terminated,
             "off_board": off_board, "renames": renames, "missing": missing, "history_row": hist,
             "kept_new_starts": sorted(set(kept)),
-            "added_new_starts": added, "not_added": not_added,
+            "promoted": up["promoted"], "added_new_starts": added, "not_added": not_added,
             "history_line": line, "first": first, "last": last, "name_col": nc}
 
 
@@ -564,6 +661,11 @@ def _sheet_meta(sh, title: str) -> dict:
     return next(s for s in meta["sheets"] if s["properties"]["title"] == title)
 
 
+def _whose(sh) -> dict:
+    """new_starts_hold.json is OUR office's list: never into an owner's box."""
+    return {} if sh.id == C.SPREADSHEET_ID else {"held": {}, "adds": [], "promote": True}
+
+
 def roll_board(sh, src: str, name: str, monday: dt.date, at: int) -> dict:
     ws = sh.worksheet(src)
     values = ws.get_all_values()
@@ -571,7 +673,7 @@ def roll_board(sh, src: str, name: str, monday: dt.date, at: int) -> dict:
     raw = ws.get_all_values(value_render_option="UNFORMATTED_VALUE")
     if not K.is_board(values):
         raise RuntimeError("'%s' does not read as a sales board -- not copying it" % src)
-    p = plan(values, formulas, raw, monday)
+    p = plan(values, formulas, raw, monday, **_whose(sh))
     old = _sheet_meta(sh, src)
     p["ncols"] = old["properties"]["gridProperties"]["columnCount"]
     sh.batch_update({"requests": [{"duplicateSheet": {
@@ -767,10 +869,10 @@ def terminated_names(values) -> List[str]:
     'T' in Sunday Apps, or 'Terminated' in the New Starts box (same as plan)."""
     nc = K.layout(values).name_col
     first, last = K.block_rows(values)
-    start, ns_first, ns_last = new_starts_box(values, last + 1)
+    start, ns_first, ns_last = new_starts_box(values, last + 1, nc)
     box = {_norm(base_name(str(_cell(values, r, nc))))
            for r in (range(ns_first, ns_last + 1) if start else ())
-           if not _box_header(values[r - 1])
+           if not _box_header(values[r - 1], nc)
            and any(_norm(x) == TERMINATED for x in values[r - 1])}
     days = day_columns(values)
     sun = days[-1][0] if days else 0
@@ -1021,7 +1123,7 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
     values = ws.get_all_values()
     if not apply:
         p = plan(values, ws.get_all_values(value_render_option="FORMULA"),
-                 ws.get_all_values(value_render_option="UNFORMATTED_VALUE"), monday)
+                 ws.get_all_values(value_render_option="UNFORMATTED_VALUE"), monday, **_whose(sh))
         print("  '%s' -> '%s': %d cells, history <- %s %s"
               % (old_board, new_board, len(p["cells"]), p["history_line"][0],
                  p["history_line"][1:4]))
@@ -1030,6 +1132,7 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
               % (len(p["off_board"]), ", ".join(p["off_board"]) or "-"))
         print("    renamed (%d): %s" % (len(p["renames"]), "; ".join(
             "%s -> %s" % kv for kv in p["renames"].items()) or "-"))
+        print("    New Starts moved up as 2nd weeks: %s" % (", ".join(p["promoted"]) or "-"))
         print("    New Starts not on the board: %s" % (", ".join(p["missing"]) or "-"))
         print("    kept as New Starts one more week: %s" % (", ".join(p["kept_new_starts"]) or "-"))
         print("    added to the New Starts box: %s" % (", ".join(p["added_new_starts"]) or "-"))
@@ -1042,6 +1145,8 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
           % (new_board, len(p["terminated"]), len(p["renames"]), p["history_line"][0]))
     if p["terminated"]:
         print("    terminated: " + ", ".join(p["terminated"]))
+    if p.get("promoted"):
+        print("    New Starts moved up as 2nd weeks: " + ", ".join(p["promoted"]))
     if p.get("off_board"):
         notes.append("Off the board with F / FFP, not terminated: " + ", ".join(p["off_board"]))
         print("    " + notes[-1])
