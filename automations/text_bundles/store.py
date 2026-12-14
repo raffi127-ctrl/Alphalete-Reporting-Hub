@@ -45,6 +45,24 @@ def mark_sent(bundle: str, day: dt.date, note: str = "") -> None:
     (d / "SENT").write_text("%s %s" % (dt.datetime.now().isoformat(timespec="seconds"), note))
 
 
+def reopen(bundle: str, day: dt.date) -> str:
+    """Take back today's SENT so the parts still coming are KEPT for one full
+    resend instead of texted alone.
+
+    2026-12-14: Lucy 2's batch froze at 05:10, so the Morning Reports PDF went at
+    7:30 with 4 of 8 pages, and the NDS pages would have gone one by one when the
+    restarted batch made them. Carlos: "The morning file" -- he wanted them in the
+    file. After this, drop() keeps parts like before a send. Nothing goes out
+    until `--bundle <b> --send [--final]` is run by hand (the day's last tick has
+    passed), and that send writes SENT again. The old marker stays, renamed."""
+    p = bundle_dir(bundle, day) / "SENT"
+    if not p.exists():
+        return "%s: not sent today -- nothing to reopen" % bundle
+    was = p.read_text().strip()
+    p.rename(p.with_name("SENT.reopened-" + dt.datetime.now().strftime("%H%M%S")))
+    return "%s: reopened (it went %s) -- parts now wait for a full resend" % (bundle, was)
+
+
 def _fetched_marker(bundle: str, part: str, day: dt.date) -> Path:
     return bundle_dir(bundle, day) / ("%s.from_slack" % part)
 

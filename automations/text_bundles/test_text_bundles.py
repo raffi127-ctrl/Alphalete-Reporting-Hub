@@ -59,6 +59,20 @@ class Store(_Tmp):
         late.assert_called_once()
         self.assertEqual(ST.parts("morning", self.day), {})
 
+    def test_reopened_a_late_part_is_kept_not_texted(self):
+        ST.mark_sent("morning", self.day, "4 pages")
+        self.assertIn("reopened", ST.reopen("morning", self.day))
+        self.assertFalse(ST.is_sent("morning", self.day))
+        with mock.patch.object(ST, "late_send") as late:
+            ST.drop("BUNDLE:morning:customer_churn", "NDS Customer Churn", [_png(self.tmp / "c.png")], now=self.now)
+        late.assert_not_called()
+        self.assertEqual(list(ST.parts("morning", self.day)), ["customer_churn"])
+        self.assertTrue(list(ST.bundle_dir("morning", self.day).glob("SENT.reopened-*")))
+
+    def test_reopen_before_any_send_changes_nothing(self):
+        self.assertIn("nothing to reopen", ST.reopen("morning", self.day))
+        self.assertFalse(ST.is_sent("morning", self.day))
+
 
 class Due(unittest.TestCase):
     def test_ticks(self):
@@ -111,6 +125,27 @@ class Send(_Tmp):
         with mock.patch("automations.day_orchestrator.text_outbox.drop") as again:
             R.send_bundle("morning", self.day, final=True, send=True)
         again.assert_not_called()
+
+    def test_reopen_then_one_full_resend_with_the_late_pages(self):
+        self._fill_morning(skip=("customer_churn", "revenue_board"))
+        with mock.patch("automations.day_orchestrator.text_outbox.drop"), \
+             mock.patch("automations.b2b_dispositions.run.OUTPUT_DIR", self.tmp / "out"):
+            R.send_bundle("morning", self.day, final=True, send=True)
+        self.assertEqual(R.main(["--bundle", "morning", "--reopen", "--date", self.day.isoformat()]), 0)
+        for pid in ("customer_churn", "revenue_board"):
+            ST.drop("BUNDLE:morning:" + pid, pid, [_png(self.tmp / (pid + "2.png"))], now=self.now)
+        with mock.patch("automations.day_orchestrator.text_outbox.drop") as drop, \
+             mock.patch("automations.b2b_dispositions.run.OUTPUT_DIR", self.tmp / "out"), \
+             mock.patch.object(R, "board_pages", return_value={}):
+            R.send_bundle("morning", self.day, final=True, send=True)
+        drop.assert_called_once()
+        self.assertTrue(ST.is_sent("morning", self.day))
+        self.assertIn("customer_churn", ST.parts("morning", self.day))
+        self.assertIn("revenue_board", ST.parts("morning", self.day))
+
+    def test_reopen_refuses_to_send_in_the_same_run(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            R.main(["--bundle", "morning", "--reopen", "--send"])
 
     def test_a_missing_tracker_is_taken_from_slack_from_the_first_tick(self):
         # 11/28: the 7:00 capture lost the Tableau browser; the 8:30 PDF went without page 1.

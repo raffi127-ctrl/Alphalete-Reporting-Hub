@@ -4,6 +4,9 @@
     python -m automations.text_bundles.run --bundle morning # DRY RUN: what would go
     python -m automations.text_bundles.run --bundle weeks --send --final
     ... --dm U046G04P5LG   Slack-DM the PDF instead of texting (preview)
+    ... --bundle morning --reopen   it went out short: the parts still coming wait
+                           for one full resend (--send --final) instead of
+                           each texting alone
     ... --dm U... --with activation_combined=output/nds_metrics/x.png
                            the preview with that picture on that page (a page
                            being added: its report has not dropped it yet, or
@@ -269,6 +272,9 @@ def main(argv=None) -> int:
     ap.add_argument("--with", dest="extra", action="append", default=[], metavar="PART=PICTURE",
                     help="preview only: that picture on that page (--dm or a dry run)")
     ap.add_argument("--tag", default="preview", help="with --with: the word on the copy's name (updated, preview)")
+    ap.add_argument("--reopen", action="store_true",
+                    help="today's bundle went out short: keep the late parts for one full "
+                         "resend (--send --final) instead of texting each alone")
     a = ap.parse_args(argv)
     if a.extra and (a.due or (a.send and not a.dm)):
         ap.error("--with is for a preview: --dm or a dry run")
@@ -280,6 +286,11 @@ def main(argv=None) -> int:
         extra[pid] = Path(pic)
     now = dt.datetime.now()
     day = dt.date.fromisoformat(a.date) if a.date else now.date()
+    if a.reopen:
+        if not a.bundle or a.send or a.due:
+            ap.error("--reopen takes --bundle only (send afterwards with --send)")
+        _log(ST.reopen(a.bundle, day))
+        return 0
     if a.due:
         todo = due(now)
         if not todo:
