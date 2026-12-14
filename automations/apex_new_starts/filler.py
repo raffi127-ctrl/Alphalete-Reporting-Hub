@@ -1457,6 +1457,54 @@ _JS = r"""
     same scope shadows it, so the detail it reports would have been
     written and never used (2026-12-14). */
  window.__ansInvalidFields=invalidFields;
+ function formDump(){
+   /* THE WHOLE FORM, ONCE. Apex named three fields it would not accept and
+      each answer about them cost a round trip to an office machine and back
+      -- roughly 25 minutes a field, with no way to look at the page from
+      here (Megan, 2026-12-14: "this is taking way too long"). One pass that
+      lists every control on the create form costs the same 25 minutes and
+      answers all of them, including the ones it has not complained about
+      yet.
+
+      VALUES ARE REDACTED for anything that looks personal. This travels
+      through a relay sheet and lands in a log; a date of birth or a social
+      has no business in either, and the form's SHAPE is what is wanted. */
+   var out=[], seen={}, i, el, lab, t, bits, j, opts;
+   var els=document.querySelectorAll('input,select,textarea');
+   var mine=document.getElementById('anspanel');
+   var PRIVATE=/social|ssn|birth|dob|account number|routing/;
+   for(i=0;i<els.length&&out.length<60;i++){
+     el=els[i];
+     if(mine&&mine.contains(el)) continue;
+     if((el.type||'').toLowerCase()==='hidden') continue;
+     lab='';
+     try{ lab=labelOf(el)||''; }catch(_){ lab=''; }
+     t=lab||el.getAttribute('name')||el.getAttribute('id')||'(no label)';
+     if(seen[t]) continue;
+     seen[t]=1;
+     bits=[String(el.tagName||'?').toLowerCase()];
+     if(el.type) bits.push(el.type);
+     if(el.required||el.getAttribute('required')!==null) bits.push('REQUIRED');
+     if(el.classList&&el.classList.contains('ng-invalid')) bits.push('INVALID');
+     if(el.disabled) bits.push('disabled');
+     if(el.readOnly) bits.push('readonly');
+     if(el.getAttribute&&el.getAttribute('aria-hidden')==='true') bits.push('aria-hidden');
+     if(el.offsetParent===null) bits.push('not-laid-out');
+     if(PRIVATE.test(String(t).toLowerCase())){
+       bits.push(String(el.value||'').length ? 'value=(set)' : 'value=(empty)');
+     } else {
+       bits.push('value=' + JSON.stringify(String(el.value==null?'':el.value).slice(0,24)));
+     }
+     if(el.tagName==='SELECT'){
+       opts=[];
+       for(j=0;j<el.options.length&&j<8;j++) opts.push(el.options[j].text);
+       bits.push('opts=[' + opts.join('|') + ']');
+     }
+     out.push(t + ' <' + bits.join(' ') + '>');
+   }
+   return out;
+ }
+ window.__ansFormDump=formDump;
  function saveNearMisses(){
    /* Every element whose text looks like a save, with WHAT it is and why it
       was passed over. Two rounds were spent on "no Save button" against a
@@ -1788,6 +1836,7 @@ _JS = r"""
           page's furniture. */
        return 'Save stayed disabled for 15s. Apex will not accept: '+
               (invalidFields(true).join(' | ')||'nothing it will name')+
+              '. THE WHOLE FORM: '+(formDump().join(' | ')||'nothing')+
               '. Near misses: '+(saveNearMisses().join(' \u00b7 ')||'none'); }
      if(slept) said=null;
      b.click();

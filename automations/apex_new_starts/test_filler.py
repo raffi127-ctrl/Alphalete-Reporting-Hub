@@ -3261,3 +3261,28 @@ def test_status_is_on_the_create_form_and_nowhere_else():
         assert "status" not in F.PAGE_OF[page], page
     assert F.LABEL_FOR["status"] == "Status"
     assert AX.DEFAULTS["status"] == "Active"
+
+
+def test_the_whole_form_travels_and_personal_values_do_not(page):
+    """One pass that lists every control, because each field answered one at
+    a time cost a 25-minute round trip to an office machine (2026-12-14).
+    A date of birth has no business in a relay sheet or a log, so personal
+    values are reported as set-or-empty and the SHAPE is what travels."""
+    _engine(page, """<!doctype html><html><body>
+      <label for="u">User Name</label><input id="u" name="u" value="gtowns">
+      <label for="d">Date of Birth</label><input id="d" name="dob"
+             value="01/02/1990">
+      <label for="s">Status</label>
+      <select id="s"><option>Active</option><option>Terminated</option></select>
+      <input type="hidden" id="h" value="secret">
+      </body></html>""")
+    said = page.evaluate("() => window.__ansFormDump()")
+    joined = " | ".join(said)
+    assert "user name" in joined.lower(), said
+    assert '"gtowns"' in joined, said
+    # the birth date is reported as present, never as a value
+    assert "value=(set)" in joined, said
+    assert "1990" not in joined, said
+    # hidden inputs are not form shape
+    assert "secret" not in joined, said
+    assert "opts=[" in joined and "Active" in joined, said
