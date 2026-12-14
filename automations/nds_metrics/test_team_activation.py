@@ -149,5 +149,86 @@ class NoPost(unittest.TestCase):
         tab.assert_not_called()
 
 
+
+# ------------------------------------------------ the week tables by team ----
+
+def week_tables():
+    """log_revenue's per-rep shape: last / this, posted / canceled / pending."""
+    return {"last": {"label": "WE 12.13: 12.7 - 12.13",
+                     "rows": [{"rep": "Ann One", "posted": 9, "canceled": 1, "pending": 4},
+                              {"rep": "Ann Ex", "posted": 3, "canceled": 0, "pending": 1},
+                              {"rep": "Bo Two", "posted": 2, "canceled": 2, "pending": 6},
+                              {"rep": "Dee Gone", "posted": 5, "canceled": 0, "pending": 0}],
+                     "totals": {"posted": 19, "canceled": 3, "pending": 11}},
+            "this": {"label": "WE 12.20: 12.14 - 12.20",
+                     "rows": [{"rep": "Bo Two", "posted": 0, "canceled": 0, "pending": 6}],
+                     "totals": {"posted": 0, "canceled": 0, "pending": 6}}}
+
+
+class WeekTables(unittest.TestCase):
+    def setUp(self):
+        self.roster = {"Ann One": ("Red Team", False), "Ann Ex": ("Red Team", True),
+                       "Bo Two Long": ("Blue Team", False), "Cy Three": ("", False)}
+        self.teams = {k: t for k, (t, _x) in self.roster.items()}
+
+    def test_roster_reads_term(self):
+        self.assertEqual(TA.roster_from_grid(grid())["Bo Two Long"], ("Blue Team", True))
+        self.assertEqual(TA.roster_from_grid(grid())["Ann One"], ("Red Team", False))
+        self.assertEqual(TA.head_counts(self.roster), {"Red Team": 1, "Blue Team": 1})
+
+    def test_summed_by_team_totals_are_everyones(self):
+        t, loose = TA.team_week_tables(week_tables(), self.teams, TA.head_counts(self.roster))
+        last = {r["rep"]: r for r in t["last"]["rows"]}
+        self.assertEqual([r["rep"] for r in t["last"]["rows"]], ["Red Team", "Blue Team"])
+        self.assertEqual((last["Red Team"]["posted"], last["Red Team"]["canceled"], last["Red Team"]["pending"]),
+                         (12, 1, 5))
+        self.assertEqual(t["last"]["totals"], {"posted": 19, "canceled": 3, "pending": 11})   # Dee Gone in
+        self.assertEqual(loose, ["Dee Gone"])
+        # a team with a line in either week is in both tables
+        this = {r["rep"]: r for r in t["this"]["rows"]}
+        self.assertEqual(set(this), {"Red Team", "Blue Team"})
+        self.assertEqual((this["Red Team"]["posted"], this["Blue Team"]["pending"]), (0, 6))
+
+    def test_colour_is_the_average_per_rep(self):
+        t, _ = TA.team_week_tables(week_tables(), self.teams, {"Red Team": 3, "Blue Team": 1})
+        last = {r["rep"]: r for r in t["last"]["rows"]}
+        self.assertEqual(last["Red Team"]["band"], 4.0)          # 12 posted / 3 reps
+        self.assertEqual(last["Blue Team"]["band"], 2.0)
+        from automations.box_order_log import png as bpng
+        self.assertEqual(bpng._band(last["Red Team"]["band"]), bpng.BANDS[2][1])   # 3+: the reps' yellow
+
+    def test_one_picture_lines_over_dollars(self):
+        res = {"tables": week_tables(), "weeks": None}
+        with mock.patch("automations.nds_metrics.log_revenue.count_tables", return_value=week_tables()):
+            import tempfile
+            out = Path(tempfile.mkdtemp()) / "nds_team_activation_week_2026-12-14.png"
+            got = TA.build_week(res, TODAY, out, roster=self.roster, log=lambda *_a: None)
+        from PIL import Image
+        self.assertEqual(got, out)
+        lines = Image.open(out.with_name(out.stem + "_lines.png"))
+        both = Image.open(out)
+        self.assertGreater(both.height, lines.height * 2 - 10)
+
+    def test_renderer_keeps_its_old_footer_and_band(self):
+        from automations.box_order_log import png as bpng
+        self.assertEqual(bpng._band(9), bpng.BANDS[0][1])
+
+
+class WeekSection(unittest.TestCase):
+    def test_on_request_after_the_per_rep_picture(self):
+        sids = [s[0] for s in R.SECTIONS]
+        self.assertEqual(sids.index("team_activation_week"), sids.index("activation_combined") + 1)
+        self.assertIn("team_activation_week", R.ON_REQUEST)
+        self.assertNotIn("team_activation_week", R.TEXT_SECTIONS)
+        self.assertEqual(R.source_for("team_activation_week"), "Tableau")
+
+    def test_its_reply_is_never_the_per_rep_one(self):
+        ours = {"text": "", "files": [{"name": "nds_team_activation_week_2026-12-14.png"}]}
+        self.assertTrue(R.reply_is_section(ours, "team_activation_week", "x"))
+        self.assertFalse(R.reply_is_section(ours, "activation_combined",
+                                            "NDS Activation Report + Revenue Overview"))
+        self.assertFalse(R.reply_is_section(ours, "activation_by_team", "y"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -151,7 +151,9 @@ def _draw_table(draw, x: int, y: int, title: str, rows: Sequence[Dict],
     y += HEADER_H
 
     for r in rows:
-        fill = _band(r["posted"], money)
+        # a row may carry its own 'band' value (nds team tables: the team's
+        # average per rep on the reps' bands); else what it paid that week
+        fill = _band(r.get("band", r["posted"]), money)
         cx = x
         for (_head, key, align), w in zip(COLS, widths):
             draw.rectangle([cx, y, cx + w, y + ROW_H], fill=fill, outline=GRID)
@@ -229,7 +231,8 @@ def render(tables: Dict, out_path: Path, *, subtitle: str = "",
                 money=money, totals=this.get("totals"))
     if hidden:
         draw.text((PAD, int(H) - PAD - 14 * SCALE),
-                  "Terminated on Roll Call, rows hidden (still in TOTAL): "
+                  (tables.get("hidden_label")
+                   or "Terminated on Roll Call, rows hidden (still in TOTAL)") + ": "
                   + ", ".join(hidden)[:170],
                   font=_font(10 * SCALE), fill=(120, 120, 120))
 

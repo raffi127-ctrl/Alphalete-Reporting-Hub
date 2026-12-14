@@ -22,6 +22,18 @@ the NDS Sales Board:
 The last 6 weeks, the newest on the far left, like every activation board.
 
     lucy rerun nds_metrics --only activation_by_team     # build + post in today's thread
+
+THE WEEK TABLES BY TEAM (Carlos 2026-12-14, over the Activation Report +
+Revenue Overview picture: "lets do one like this by teams. make it and show me
+first"): the same lines counted and priced (run.activation_lines ->
+log_revenue), Last Week / This Week, Posted / Cancelled / Still Open, summed
+by team -- build_week(). A row's colour is the team's AVERAGE per rep (head
+count = the team's reps on the board, Terminated left out, like the Teams box)
+on the reps' own colour bands; TOTAL is everyone's, reps with no team included
+(named under the tables, no row of their own).
+
+    lucy rerun nds_metrics --only team_activation_week --no-post   # build only
+    lucy rerun preview_tab output/nds_metrics/nds_team_activation_week_<date>.png
 Python 3.9-safe (Lucy runtime).
 """
 from __future__ import annotations
@@ -37,9 +49,10 @@ TOTAL_LABEL = "AT&T NDS (all reps)"
 TITLE = "NDS — ACTIVATION RATE BY WEEK ENDING, BY TEAM"
 
 
-def teams_from_grid(g: Sequence[Sequence[str]]) -> Dict[str, str]:
-    """{rep name: Team} off the board's rep rows -- the header row naming Rep
-    and Team down to the totals block (blank Team = no team)."""
+def roster_from_grid(g: Sequence[Sequence[str]]) -> Dict[str, Tuple[str, bool]]:
+    """{rep name: (Team, terminated?)} off the board's rep rows -- the header
+    row naming Rep and Team down to the totals block (blank Team = no team;
+    Term? other than blank / 0 = terminated)."""
     from automations.sales_boards import teams_box as TB
     from automations.vantura_slack_sales import run as VS
     rh = next((i for i, row in enumerate(g)
@@ -47,29 +60,45 @@ def teams_from_grid(g: Sequence[Sequence[str]]) -> Dict[str, str]:
                and any(TB._norm(c) == "team" for c in row)), None)
     if rh is None:
         raise RuntimeError("the %s has no rep header with a Team column" % BOARD_TAB)
-    i_team = TB._col_of(g[rh], "Team")
+    i_team, i_term = TB._col_of(g[rh], "Team"), TB._col_of(g[rh], "Term?")
     try:
         end = VS.totals_row(g)              # 1-based: the totals block's first row
     except SystemExit as e:                 # never let a board read end the whole run
         raise RuntimeError(str(e))
-    out: Dict[str, str] = {}
+    out: Dict[str, Tuple[str, bool]] = {}
     for row in g[rh + 1:end - 1]:
-        row = list(row) + [""] * (i_team + 1)
+        row = list(row) + [""] * (max(i_team, i_term or 0) + 1)
         name = str(row[VS.NAME_COL - 1]).strip()
         if name:
-            out[name] = str(row[i_team]).strip()
+            term = i_term is not None and str(row[i_term]).strip() not in ("", "0")
+            out[name] = (str(row[i_team]).strip(), term)
     return out
 
 
-def board_teams(log=print) -> Dict[str, str]:
-    """teams_from_grid off the live NDS Sales Board (read only)."""
+def teams_from_grid(g: Sequence[Sequence[str]]) -> Dict[str, str]:
+    """{rep name: Team} (roster_from_grid without the Term? flag)."""
+    return {name: team for name, (team, _term) in roster_from_grid(g).items()}
+
+
+def head_counts(roster: Dict[str, Tuple[str, bool]]) -> Dict[str, int]:
+    """{team: reps on it today}, Terminated left out -- the Teams box's head count."""
+    return dict(collections.Counter(team for team, term in roster.values() if team and not term))
+
+
+def board_roster(log=print) -> Dict[str, Tuple[str, bool]]:
+    """roster_from_grid off the live NDS Sales Board (read only)."""
     from automations.recruiting_report.fill import open_by_key, _retry
     from automations.sales_boards import teams_box as TB
     ws = open_by_key(TB.SHEET_ID).worksheet(BOARD_TAB)
-    teams = teams_from_grid(_retry(lambda: ws.get("A1:AT220")))
+    roster = roster_from_grid(_retry(lambda: ws.get("A1:AT220")))
     log("[nds] act-team: %d rep(s) on the %s, %d team(s)"
-        % (len(teams), BOARD_TAB, len({t for t in teams.values() if t})))
-    return teams
+        % (len(roster), BOARD_TAB, len({t for t, _x in roster.values() if t})))
+    return roster
+
+
+def board_teams(log=print) -> Dict[str, str]:
+    """{rep name: Team} off the live NDS Sales Board (read only)."""
+    return {name: team for name, (team, _term) in board_roster(log=log).items()}
 
 
 def team_of(rep: str, teams: Dict[str, str]) -> str:
@@ -159,3 +188,98 @@ def build(cols, crew, today: dt.date, out: Path, *, pulled_at=None, log=print,
     log("[nds] activation rate by week ending, by team (%d team row(s))"
         % len(team_order(tdata, all_weeks)))
     return out
+
+
+# ---------------------------------------------- the week tables by team ----
+
+WEEK_TITLE = "NDS Activation Report + Revenue Overview — by Team"
+NO_TEAM_LABEL = "No team on the NDS Sales Board, in TOTAL with no row"
+COUNT_SUB = ("NDS -- lines by activation week, BY TEAM, Mon-Sun like the deposit: every line it pays counts as one "
+             "(Tableau's order log).\n"
+             "Cancelled = canceled or disconnected that week. Still Open = not activated yet. Each rep under their "
+             "Team on the NDS Sales Board today.\n"
+             "Row colour = the team's average per rep (its reps on the board, Terminated left out) on the reps' colours.")
+MONEY_SUB = ("NDS -- $ by activation week, BY TEAM, Mon-Sun like the deposit. Each line on the day AT&T activated it "
+             "(Tableau's order log).\n"
+             "Plan add-ons, Next Up and the rep tier bonus are in. Each rep under their Team on the NDS Sales Board "
+             "today.\n"
+             "Row colour = the team's average $ per rep on the reps' colours. Order log pulled %s.")
+
+
+def team_week_tables(tables: dict, teams: Dict[str, str], heads: Dict[str, int]
+                     ) -> Tuple[dict, List[str]]:
+    """The per-rep week tables (log_revenue.compute's 'tables', or count_tables)
+    -> the same shape by team: Posted / Cancelled / Still Open summed, every team
+    with a line in either week in BOTH tables, 'band' = the team's average per
+    rep (heads; a team nobody is left on counts as one), 'totals' = everyone's.
+    -> (tables, the reps with no team -- in the totals, no row)."""
+    keys = ("posted", "canceled", "pending")
+    sums: Dict[str, Dict[str, collections.Counter]] = {}
+    loose = set()
+    for w in ("last", "this"):
+        for r in tables[w]["rows"]:
+            team = team_of(r["rep"], teams)
+            if team == UNACCOUNTED:
+                loose.add(r["rep"])
+                continue
+            a = sums.setdefault(team, {}).setdefault(w, collections.Counter())
+            for k in keys:
+                a[k] += r.get(k) or 0
+    out = {}
+    for w in ("last", "this"):
+        t = tables[w]
+        rows = []
+        for team, by_w in sums.items():
+            a = by_w.get(w) or collections.Counter()
+            rows.append({"rep": team, "posted": a["posted"], "canceled": a["canceled"],
+                         "pending": a["pending"], "band": a["posted"] / max(1, heads.get(team, 0))})
+        rows.sort(key=lambda x: (-x["posted"], -x["pending"], x["rep"].lower()))
+        totals = dict(t.get("totals") or {k: sum(r.get(k) or 0 for r in t["rows"]) for k in keys})
+        out[w] = {"label": t["label"], "rows": rows, "totals": totals}
+    return out, sorted(loose, key=str.lower)
+
+
+def _draw_week(tables: dict, out: Path, *, money: bool, subtitle: str, loose: Sequence[str],
+               first_col: str = "Team") -> Path:
+    from automations.box_order_log import png as bpng
+    cols = ([(first_col, "rep", "left"), ("Posted $", "posted", "center"),
+             ("Cancelled $", "canceled", "center"), ("Still Open $", "pending", "center")] if money else
+            [(first_col, "rep", "left"), ("Posted", "posted", "center"),
+             ("Cancelled", "canceled", "center"), ("Still Open", "pending", "center")])
+    saved = list(bpng.COLS)
+    bpng.COLS[:] = cols
+    try:
+        return bpng.render(dict(tables, hidden=list(loose), hidden_label=NO_TEAM_LABEL), out,
+                           money=money, subtitle=subtitle, full_size=True)
+    finally:
+        bpng.COLS[:] = saved
+
+
+def build_week(res: dict, today: dt.date, out: Path, *, log_pulled=None, log=print,
+               roster: Optional[Dict[str, Tuple[str, bool]]] = None) -> Path:
+    """The Activation Report + Revenue Overview by team, one picture (lines over $),
+    off run.activation_lines' result -- the per-rep picture's own lines and $."""
+    from automations.nds_metrics import log_revenue as LV
+    from automations.nds_metrics.run import stack_pictures
+    roster = board_roster(log=log) if roster is None else roster
+    teams = {name: team for name, (team, _term) in roster.items()}
+    heads = head_counts(roster)
+    counts, loose_c = team_week_tables(LV.count_tables(res), teams, heads)
+    money, loose_m = team_week_tables(res["tables"], teams, heads)
+    loose = sorted(set(loose_c) | set(loose_m), key=str.lower)
+    for name, tb, unit in (("lines", counts, ""), ("$", money, "$")):
+        for w in ("last", "this"):
+            t = tb[w]
+            log("[nds] team week %s %s %s: %s | TOTAL %s%s posted / %s%s cancelled / %s%s still open"
+                % (name, w, t["label"], ", ".join("%s %s%s" % (r["rep"], unit, format(int(r["posted"]), ","))
+                                               for r in t["rows"]),
+                   unit, format(int(t["totals"]["posted"]), ","), unit, format(int(t["totals"]["canceled"]), ","),
+                   unit, format(int(t["totals"]["pending"]), ",")))
+    log("[nds] team week: head counts %s; no team (TOTAL only): %s"
+        % (", ".join("%s %d" % kv for kv in sorted(heads.items())), "; ".join(loose) or "nobody"))
+    when = log_pulled.strftime("%-m/%-d %-I:%M%p").lower() if log_pulled else "today"
+    top = _draw_week(counts, out.with_name(out.stem + "_lines.png"), money=False, subtitle=COUNT_SUB,
+                     loose=loose)
+    bottom = _draw_week(money, out.with_name(out.stem + "_money.png"), money=True,
+                        subtitle=MONEY_SUB % when, loose=loose)
+    return stack_pictures([top, bottom], out, gap=48)
