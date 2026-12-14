@@ -7106,10 +7106,10 @@ AUTOMATED_REPORTS = [
             "yet is added (Onboard → View Progress → + Add Sales Rep) on the "
             "**RES-AT&T** campaign. Adding **sends them the onboarding email** "
             "for that campaign, so this is a people-facing time.\n"
-            "**2. Send — 30 minutes before each person's own start time.** "
+            "**2. Send — 45 minutes before each person's own start time.** "
             "Read from the **Start Time** column, so somebody starting at 1:00 "
-            "gets their bundle at 12:30. A tick checks every 5 minutes from 6am "
-            "to 4pm Central — nothing starting after 4:30 is sent — through "
+            "gets their bundle at 12:15. A tick checks every 5 minutes from 6am "
+            "to 4pm Central — nothing starting after 4:45 is sent — through "
             "the morning. For each rep still showing **Onboarding Documents = "
             "REQUIRED ACTION**, it opens their Digital Doc Portal, picks the "
             "**Base (Door to Door/Business to Business)** bundle type and the "
@@ -7178,9 +7178,9 @@ AUTOMATED_REPORTS = [
             # monday"). Once the card went daily that label repeated on every
             # column, so Tuesday's pill claimed Monday. The report fires on the
             # DATE WRITTEN ABOVE A CHART, so the honest label names no weekday
-            # at all — 8am for the add, then each person 30 minutes before
-            # their own start.
-            "time_label": "Raf's Office · 11am, then 30 min before each start",
+            # at all — 8am for the add, then each person 45 minutes before
+            # their own start (30 until Megan moved Raf's to 45, 2026-12-14).
+            "time_label": "Raf's Office · 11am, then 45 min before each start",
             "estimated_minutes": 25,
         },
         "checklist": [],

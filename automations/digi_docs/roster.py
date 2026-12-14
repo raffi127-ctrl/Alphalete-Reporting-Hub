@@ -207,8 +207,9 @@ def parse_start_time(text: str):
     return _dt.time(hour, minute)
 
 
-def send_due_at(c: "Candidate"):
-    """When THIS person's bundle should go: their start time, less the lead.
+def send_due_at(c: "Candidate", office_key: str = ""):
+    """When THIS person's bundle should go: their start time, less THEIR
+    OFFICE's lead (config.send_lead_minutes -- 45 for Raf, 30 elsewhere).
 
     None when their start time can't be read — the caller reports them rather
     than sending at a guessed hour.
@@ -218,7 +219,8 @@ def send_due_at(c: "Candidate"):
     if t is None:
         return None
     anchor = _dt.datetime(2000, 1, 1, t.hour, t.minute)
-    return (anchor - _dt.timedelta(minutes=config.SEND_LEAD_MINUTES)).time()
+    lead = config.send_lead_minutes(office_key)
+    return (anchor - _dt.timedelta(minutes=lead)).time()
 
 
 def starting_today(cands: List["Candidate"], today=None) -> List["Candidate"]:
@@ -256,7 +258,7 @@ def due_now(cands: List["Candidate"], now=None, office_key: str = ""):
     now_t = now.time()
     due, not_yet, no_time = [], [], []
     for c in cands:
-        at = send_due_at(c)
+        at = send_due_at(c, office_key)
         if at is None:
             no_time.append(c)
         elif now_t >= at:

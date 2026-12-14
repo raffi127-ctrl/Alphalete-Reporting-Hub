@@ -9,9 +9,9 @@
 #                under -- see the warning below. 11:00am.
 #
 #   --send-tick  the day pass. Fires repeatedly between 06:00 and 16:00 and
-#                sends only the people whose start time is within the next 30
-#                minutes, so somebody starting at 1:00 gets their bundle at
-#                12:30. Reads the Start Time column. Opens no browser at all
+#                sends only the people whose start time is within the next 45
+#                minutes (Raf's lead since 2026-12-14; other offices 30), so
+#                somebody starting at 1:00 gets their bundle at 12:15. Reads the Start Time column. Opens no browser at all
 #                when nobody is due. NOTHING STARTING AFTER 16:30 IS SENT.
 #
 # The split is not tidiness: somebody starting at 1pm has to EXIST in
@@ -66,8 +66,9 @@ for _a in "$@"; do
         # the shared Chrome profile the whole time — which is what kept locking
         # other Lucy 3 jobs out that afternoon.
         #
-        # THE COST, stated plainly: a send goes 30 minutes before a start, so
-        # nothing starting after 16:30 gets an automated bundle any more. The
+        # THE COST, stated plainly: Raf's send goes 45 minutes before a start
+        # (30 until 2026-12-14), so nothing starting after 16:45 gets an
+        # automated bundle any more. The
         # latest start on 2026-08-31 was 1:30pm, so there is real room — but if
         # a cohort ever starts later than that, raise this hour or those people
         # get nothing and no run says so.

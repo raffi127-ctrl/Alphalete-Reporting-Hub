@@ -329,8 +329,12 @@ def post_add_summary(ready: int, total: int, failed: List[str], *,
     ready = max(0, int(ready))
     total = max(0, int(total))
     head = f"*{HEADER} — {ready}/{total} in OwnerVille*"
+    # THIS CHANNEL IS RAF'S, so the number is his office's lead (45 since
+    # 2026-12-14), read from config -- a sentence that hard-codes the lead
+    # goes stale the day the lead moves.
+    lead = config.send_lead_minutes("")
     lines = [head,
-             "Their documents go out 30 minutes before each start time."]
+             f"Their documents go out {lead} minutes before each start time."]
     # SPECTRUM IS ADDED UNDER CHARTER and gets the same bundle with the
     # Telecom commission grid (Megan 2026-11-30: "for digi docs on charter (we
     # do send them)").
@@ -368,8 +372,8 @@ def post_add_summary(ready: int, total: int, failed: List[str], *,
         # nothing goes at all, and somebody adding a person at 4:15 in good
         # faith would otherwise never find out.
         lines.append(
-            "\n_Add them in OwnerVille at least *30 minutes before their start "
-            "time* and Lucy sends their bundle._")
+            f"\n_Add them in OwnerVille at least *{lead} minutes before their "
+            f"start time* and Lucy sends their bundle._")
         lines.append(_tags())
     body = "\n".join(l for l in lines if l).rstrip()
     if dry_run:

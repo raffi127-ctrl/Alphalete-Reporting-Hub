@@ -575,21 +575,34 @@ class DueNowWindow(unittest.TestCase):
         c.start_time = start
         return c
 
-    def test_sends_thirty_minutes_before(self):
+    def test_rafs_office_sends_forty_five_minutes_before(self):
+        """Megan 2026-12-14: 45 min ahead "just for Raf" -- Alphalete's own
+        office (no --office, what Lucy 3 runs) and his ECO key alike."""
         import datetime as dt
         from automations.digi_docs import roster
-        self.assertEqual(roster.send_due_at(self._cand("1:00")), dt.time(12, 30))
-        self.assertEqual(roster.send_due_at(self._cand("12:30")), dt.time(12, 0))
+        self.assertEqual(roster.send_due_at(self._cand("1:00")), dt.time(12, 15))
+        self.assertEqual(roster.send_due_at(self._cand("12:30")),
+                         dt.time(11, 45))
+        self.assertEqual(roster.send_due_at(self._cand("12:00"), "raf"),
+                         dt.time(11, 15))
 
-    def test_not_yet_at_noon_due_by_half_past(self):
+    def test_every_other_office_still_sends_thirty_minutes_before(self):
+        import datetime as dt
+        from automations.digi_docs import roster
+        self.assertEqual(roster.send_due_at(self._cand("1:00"), "omar"),
+                         dt.time(12, 30))
+        self.assertEqual(roster.send_due_at(self._cand("12:30"), "omar"),
+                         dt.time(12, 0))
+
+    def test_not_yet_at_noon_due_by_quarter_past(self):
         import datetime as dt
         from automations.digi_docs import roster
         one_oclock = [self._cand("1:00")]
         due, not_yet, _ = roster.due_now(
-            one_oclock, now=dt.datetime(2026, 8, 31, 12, 15))
+            one_oclock, now=dt.datetime(2026, 8, 31, 12, 14))
         self.assertEqual((len(due), len(not_yet)), (0, 1))
         due, not_yet, _ = roster.due_now(
-            one_oclock, now=dt.datetime(2026, 8, 31, 12, 30))
+            one_oclock, now=dt.datetime(2026, 8, 31, 12, 15))
         self.assertEqual((len(due), len(not_yet)), (1, 0))
 
     def test_a_missed_slot_still_sends(self):
@@ -1437,7 +1450,7 @@ class TheAddPassSaysItOnce(unittest.TestCase):
             ok = slack_post.post_add_summary(48, 48, [], dry_run=False)
         self.assertTrue(ok)
         self.assertIn("48/48", posted["t"])
-        self.assertIn("30 minutes before", posted["t"])
+        self.assertIn("45 minutes before", posted["t"])
 
     def test_nobody_is_tagged_when_nobody_needs_doing(self):
         from automations.digi_docs import slack_post
@@ -1582,14 +1595,14 @@ class TheAlertSaysHowToRecover(unittest.TestCase):
         machinery to people who only needed to know when to add somebody.
         """
         t = self._text(["Billy Garvin could not be created in OwnerVille."])
-        self.assertIn("30 minutes before their start time", t)
+        self.assertIn("45 minutes before their start time", t)
         self.assertIn("Lucy sends their bundle", t)
         self.assertNotIn("re-run", t.lower())
         self.assertNotIn("4:00pm", t)
 
     def test_a_clean_pass_does_not_explain_a_recovery_nobody_needs(self):
         t = self._text([])
-        self.assertNotIn("30 minutes before their start time", t)
+        self.assertNotIn("45 minutes before their start time", t)
 
 
 class AnExplicitPhaseBeatsBoth(unittest.TestCase):

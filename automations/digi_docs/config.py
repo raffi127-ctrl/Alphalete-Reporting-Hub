@@ -101,6 +101,21 @@ COL_QUIZZES = "Onboarding Quizzes"   # reference only -- never written
 COL_START_TIME = "Start Time"
 SEND_LEAD_MINUTES = 30
 
+# RAF'S OFFICE SENDS 45 MINUTES AHEAD, not 30 (Megan 2026-12-14: "send 45 min
+# before their scheduled start (just for Raf) since it seems to be behind every
+# week"). Keyed like OFFICE_TZ_BY_KEY: "" is Alphalete's own office -- Raf's,
+# what Lucy 3 runs with no --office -- and "raf" is the same office by its ECO
+# key, so the lead follows him when his sends move to his own computer. Every
+# other office keeps SEND_LEAD_MINUTES.
+SEND_LEAD_MINUTES_BY_KEY = {"": 45, "raf": 45}
+
+
+def send_lead_minutes(office_key: str = "") -> int:
+    """How many minutes before a person's start THIS office sends their bundle."""
+    key = str(office_key or "").strip().lower()
+    return SEND_LEAD_MINUTES_BY_KEY.get(key, SEND_LEAD_MINUTES)
+
+
 # WHOSE CLOCK A START TIME IS ON.
 #
 # All times on Raf's tab are CENTRAL (Megan 2026-08-26) and Lucy 3 is Central

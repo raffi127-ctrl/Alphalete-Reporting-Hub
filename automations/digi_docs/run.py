@@ -107,10 +107,12 @@ def main(argv=None) -> int:
                          "both scheduled passes use — the report fires on the "
                          "date written above a chart, not on a fixed weekday.")
     ap.add_argument("--due-now", action="store_true",
-                    help="send only the people whose start time is within the "
-                         "next %d minutes. What the day's tick passes; without "
+                    help="send only the people whose start time is within "
+                         "their office's lead (%d minutes for Raf's office, "
+                         "%d elsewhere). What the day's tick passes; without "
                          "it --send-only still means the whole cohort at once."
-                         % config.SEND_LEAD_MINUTES)
+                         % (config.send_lead_minutes(""),
+                            config.SEND_LEAD_MINUTES))
     ap.add_argument("--only", default="",
                     help="work ONE person by name, not the whole cohort. For "
                          "verifying a phase against the live site without "
@@ -785,7 +787,7 @@ def _phases(args) -> int:
                 print(f"already sent today by an earlier tick: "
                       f"{len(already)} — not reopening them")
         for c in not_yet:
-            at = roster.send_due_at(c)
+            at = roster.send_due_at(c, args.office)
             # %-I is Mac-only; this has to run on Windows too.
             when = f"{(at.hour % 12) or 12}:{at.minute:02d}" if at else "?"
             print(f"  · {c.name}: starts {c.start_time}, sends at {when}")
