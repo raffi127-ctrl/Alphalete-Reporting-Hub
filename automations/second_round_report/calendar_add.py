@@ -89,6 +89,15 @@ def quiet(post: str) -> Optional[str]:
     return None if sends(out) else out
 
 
+def sched2_day(post: str) -> Optional[str]:
+    """The day a Schedule 2nd save books (its interviewDate, as mm-dd-yyyy), else None."""
+    from urllib.parse import unquote_plus
+    if "method=schedule2ndAJAX" not in (post or ""):
+        return None
+    m = re.search(r"(?:^|&)interviewDate=([^&]*)", post)
+    return unquote_plus(m.group(1)).replace("/", "-") if m else ""
+
+
 def hired(action: str) -> bool:
     return any(m in (action or "") for m in DONE_MARKS)
 #: half-hour slots the entry form offers for a first interview; person n takes slot n,
@@ -352,7 +361,7 @@ _SLOTS_JS = r"""() => [...document.querySelectorAll('.ui-dialog')].filter(d => d
   .map(b => b.getAttribute('data-ts'))"""
 
 
-def do_sched2(page, p: Dict, slot: str, token: Optional[str] = None) -> str:
+def do_sched2(page, p: Dict, slot: str, token: Optional[str] = None, from_day: Optional[dt.date] = None) -> str:
     st = _stage(page, p)
     if st["first"].get("n") != 1:
         raise AddStop("%s first-interview row(s) for this person" % st["first"].get("n"))
@@ -376,6 +385,8 @@ def do_sched2(page, p: Dict, slot: str, token: Optional[str] = None) -> str:
     _no_send_prompt(page)
     after = _dialogs(page)
     try:
+        if from_day is not None:          # the open page is the older day: the second round is on today's
+            raise AddStop("read today's calendar")
         _wait(page, lambda: _stage(page, p)["second"].get("n") == 1, "the person on the second-interview calendar", 10000)
         return "second interview today %s" % slot
     except AddStop:
@@ -684,6 +695,13 @@ def run(limit: Optional[int] = None, log=print) -> None:
                     post = (route.request.post_data or "") if route.request.method == "POST" else ""
                 except Exception:  # noqa: BLE001
                     post = ""
+                booked = sched2_day(post)
+                if booked is not None and booked != today_mdY:
+                    # a second round is only ever booked for today (also when the box opens off an older day)
+                    blocked["why"] = "Schedule 2nd would book %r, not today %s: BLOCKED" % (booked, today_mdY)
+                    sink.add(cur["step"], "BLOCKED", blocked["why"])
+                    route.abort()
+                    return
                 if sends(post):
                     q = quiet(post)
                     if q is not None:      # Schedule 2nd: the same save with sendSMS=0
@@ -767,11 +785,14 @@ def run(limit: Optional[int] = None, log=print) -> None:
                         elif step == "show1":
                             notes.append(do_show(page, p, "1"))
                         elif step == "sched2":
+                            # first round on an older day (a night that stopped here): the box books
+                            # today (the guard refuses any other day), and from then on the person is
+                            # read off today's calendar
+                            notes.append(do_sched2(page, p, slot2, app.token, from_day=on_day))
                             if on_day is not None:
-                                # the Schedule 2nd box books today whatever day is open; reading the
-                                # result off the old day could book them twice. Not tried yet: stop.
-                                raise AddStop("first round sits on %s; Schedule 2nd from a past day is not tried yet" % on_day)
-                            notes.append(do_sched2(page, p, slot2, app.token))
+                                on_day, cal_day = None, today
+                                p["calendar_day"] = today.isoformat()
+                                _retry(lambda: ws.update("O%d" % p["rownum"], [[today.isoformat()]], value_input_option="RAW"))
                         elif step == "show2":
                             notes.append(do_show(page, p, "2"))
                         elif step == "bob":

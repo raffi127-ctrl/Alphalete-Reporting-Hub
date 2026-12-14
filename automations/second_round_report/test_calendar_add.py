@@ -145,3 +145,10 @@ def test_schedule_2nd_goes_out_with_its_text_flag_off_and_nothing_else_does():
     assert A.quiet(post.replace("emailId=0", "emailId=9")) is None
     # any other save with a send flag: still blocked
     assert A.quiet("method=saveShowUpAJAX&value=1&sendEmail=true&sendSms=false") is None
+
+
+def test_the_day_a_schedule_2nd_books_is_read_off_the_save():
+    post = "method=schedule2ndAJAX&rqst=T&ivId=1&interviewDate=12%2F14%2F2026&iTime=3%3A30+PM&emailId=0&smsId=0&sendSMS=1"
+    assert A.sched2_day(post) == "12-14-2026"
+    assert A.sched2_day(post.replace("12%2F14", "12%2F12")) == "12-12-2026"
+    assert A.sched2_day("method=saveShowUpAJAX&value=1") is None
