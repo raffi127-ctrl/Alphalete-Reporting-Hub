@@ -45,6 +45,12 @@ LINE UP NAMES FOLLOW THE BOARD (Eve 2026-11-09). The roll renames reps '(Wk 2)' 
 cell with a dropdown takes that same person's option, exactly as the dropdown
 spells it, never free text. Names not on the board (road trips) stay as they are.
 
+TERMINATED ON SUNDAY (Eve 2026-12-14). The Line Up is made on Friday; a 'T' on
+Sunday takes the rep off the board but they stayed in their car ride and in OFF
+(lineup_pool.py only reads TODAY's Roll Call). Monday moves them to the Line
+Up's Terminated list. Only people with the T and not on this week's board: an F
+/ FFP, a road trip or any other name stays where it is.
+
 CLOSED WEEK RE-READ (Eve 2026-11-09). The roll copies last week's numbers early
 Monday, but the form's late transfers land on last week's tab at 5, 6 and 8am: WE
 11.08 went to 380 apps while the new tab's history and Last Week stayed on 375.
@@ -532,7 +538,8 @@ def sync_closed_week(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
         print("    %s = %r" % (a1, v))
     # a Line Up that came in after the roll gets its names here
     lineup = find_tab(tabs, LINEUP_PREFIX, sunday)
-    notes = lineup_step(sh, lineup, old_t, new_t, apply) + city_step(sh, lineup, apply)
+    notes = (lineup_step(sh, lineup, old_t, new_t, apply)
+             + terminated_step(sh, lineup, old_t, new_t, apply) + city_step(sh, lineup, apply))
     if not lineup:
         notes.append("no '%s' tab yet: Line Up names were not checked"
                      % tab_title(LINEUP_PREFIX, sunday))
@@ -755,6 +762,92 @@ def plan_pool_repoint(formulas, pool: int, old_board: str, new_board: str) -> Di
     return out
 
 
+def terminated_names(values) -> List[str]:
+    """Who the roll takes off as terminated, read off the closed week's tab:
+    'T' in Sunday Apps, or 'Terminated' in the New Starts box (same as plan)."""
+    nc = K.layout(values).name_col
+    first, last = K.block_rows(values)
+    start, ns_first, ns_last = new_starts_box(values, last + 1)
+    box = {_norm(base_name(str(_cell(values, r, nc))))
+           for r in (range(ns_first, ns_last + 1) if start else ())
+           if not _box_header(values[r - 1])
+           and any(_norm(x) == TERMINATED for x in values[r - 1])}
+    days = day_columns(values)
+    sun = days[-1][0] if days else 0
+    out = []
+    for r in range(first, last + 1):
+        name = str(_cell(values, r, nc)).strip()
+        if name and (_norm(_cell(values, r, sun)) == "T" or _norm(base_name(name)) in box):
+            out.append(name)
+    return out
+
+
+def plan_terminated(values, formulas, gone, board_names) -> Tuple[Dict[str, str], List[str]]:
+    """({a1: value}, names moved): the `gone` out of the car rides and OFF, into
+    the first empty cells of Terminated. Nobody still on the board is moved, a
+    name already in Terminated is not written twice, formulas stay. No
+    Terminated column = nothing is cleared either."""
+    _header, pool, rides = lineup_layout(values)
+    heads = {_norm(x): c for c, x in reversed(list(enumerate(values[pool - 1], 1)))} if pool else {}
+    term = heads.get(TERMINATED)
+    if not term:
+        return {}, []
+    here = {_norm(base_name(n)) for n in board_names}
+    keys = {_norm(base_name(n)) for n in gone} - here - {""}
+    spots = [(r, c) for r in range(_header + 1, pool) for c in rides]
+    if heads.get("OFF"):
+        spots += [(r, heads["OFF"]) for r in range(pool + 1, len(values) + 1)]
+    listed = {_norm(base_name(str(_cell(values, r, term)))) for r in range(pool + 1, len(values) + 1)}
+    free = (r for r in range(pool + 1, len(values) + 1)
+            if not str(_cell(values, r, term)).strip() and not str(_cell(formulas, r, term)).strip())
+    cells: Dict[str, str] = {}
+    moved: List[str] = []
+    for r, c in spots:
+        x = str(_cell(values, r, c)).strip()
+        k = _norm(base_name(x))
+        if k not in keys or str(_cell(formulas, r, c)).startswith("="):
+            continue
+        if k not in listed:
+            to = next(free, 0)
+            if not to:
+                continue                     # no room: better left than lost
+            cells[K.col_letter(term) + str(to)] = x
+            listed.add(k)
+        cells[K.col_letter(c) + str(r)] = ""
+        if x not in moved:
+            moved.append(x)
+    return cells, moved
+
+
+def terminated_step(sh, lineup: Optional[str], old_board: Optional[str], board: Optional[str],
+                    apply: bool) -> List[str]:
+    """Sunday's terminated to the Line Up's Terminated list. Lines for the DM.
+    Like lineup_step, it never fails a finished roll."""
+    if not lineup or not old_board or not board:
+        return []
+    try:
+        gone = terminated_names(sh.worksheet(old_board).get_all_values())
+        bv = sh.worksheet(board).get_all_values()
+        first, last = K.block_rows(bv)
+        nc = K.layout(bv).name_col
+        names = [str(_cell(bv, r, nc)) for r in range(first, last + 1)]
+        ws = sh.worksheet(lineup)
+        values = ws.get_all_values()
+        cells, moved = plan_terminated(values, ws.get_all_values(value_render_option="FORMULA"),
+                                       gone, names)
+        print("  '%s': %d to Terminated: %s" % (lineup, len(moved), ", ".join(moved) or "-"))
+        for a1, v in cells.items():
+            print("    %s: %r -> %r" % (a1, _cell(values, *_a1_rc(a1)), v))
+        if not cells or not apply:
+            return []
+        ws.batch_update([{"range": a, "values": [[v]]} for a, v in cells.items()],
+                        value_input_option="RAW")
+        return ["'%s': moved to Terminated (T on Sunday): %s" % (lineup, ", ".join(moved))]
+    except Exception as e:  # noqa: BLE001 -- the tabs are made; this is one step
+        print("  ! Line Up terminated not moved: %s: %s" % (type(e).__name__, e))
+        return ["'%s': Sunday's terminated were not moved: %s" % (lineup, str(e)[:150])]
+
+
 def _dropdown_cells(sh, title: str, first: int, last: int) -> set:
     meta = sh.fetch_sheet_metadata({
         "includeGridData": True, "ranges": ["'%s'!A%d:AZ%d" % (title, first, last)],
@@ -917,7 +1010,8 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
             side_tabs_step(sh, tabs, board, apply)
         # a rerun after the Line Up was refreshed by hand: its names too
         return 0, (stations_step(sh, old_lineup, lineup)
-                   + lineup_step(sh, lineup, old_board, board, True)) if apply else []
+                   + lineup_step(sh, lineup, old_board, board, True)
+                   + terminated_step(sh, lineup, old_board, board, True)) if apply else []
     if not old_board:
         print("  no '%s' to copy from: a week is missing, not guessing" % tab_title(BOARD_PREFIX, prev))
         return 2, ["no '%s' tab to copy" % tab_title(BOARD_PREFIX, prev)]
@@ -967,6 +1061,7 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
         side_tabs_step(sh, tabs, new_board, apply)
     notes += stations_step(sh, old_lineup, lineup) if lineup else []
     notes += lineup_step(sh, lineup, old_board, new_board, apply)
+    notes += terminated_step(sh, lineup, old_board, new_board, apply)
     notes += city_step(sh, lineup, apply)
     notes += box_step(sh, new_board, apply)
     return 0, notes

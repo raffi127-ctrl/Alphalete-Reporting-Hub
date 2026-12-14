@@ -304,6 +304,56 @@ class LineUpPoolNamesFollowTheBoard(unittest.TestCase):
         self.assertEqual(W.plan_pool_names([["a"], ["b"]], [["a"], ["b"]], self.BOARD), {})
 
 
+class SundaysTerminatedLeaveTheLineUp(unittest.TestCase):
+    """Eve 2026-12-14: a T on Sunday left people in Friday's car rides and OFF."""
+    GRID = [["#", "Car Ride Leader #1", "Car Ride #2", "", "", "", "Side"],
+            ["1", "Ana Stay", "Cy Gone", "", "", "", "Cy Gone"],
+            ["", "Rep names from Sales Board", "FFP", "New Starts", "OFF", "Terminated", ""],
+            ["", "Ana Stay", "", "", "Di Gone (Wk 3)", "Old One", ""],
+            ["", "", "", "", "Road Trip", "", ""],
+            ["", "", "", "", "Old One", "", ""]]
+    GONE = ["Cy Gone", "Di Gone (Wk 3)", "Old One"]
+
+    def _plan(self, grid=None, formulas=None, gone=None, board=("Ana Stay",)):
+        g = grid or self.GRID
+        return W.plan_terminated(g, formulas or g, self.GONE if gone is None else gone, list(board))
+
+    def test_car_ride_and_off_move_and_nothing_else(self):
+        cells, moved = self._plan()
+        self.assertEqual(cells, {"F5": "Cy Gone", "C2": "", "F6": "Di Gone (Wk 3)", "E4": "",
+                                 "E6": ""})   # Old One was already listed
+        self.assertEqual(moved, ["Cy Gone", "Di Gone (Wk 3)", "Old One"])
+
+    def test_back_on_the_board_stays(self):
+        cells, _ = self._plan(gone=["Cy Gone"], board=["Ana Stay", "Cy Gone (Wk 2)"])
+        self.assertEqual(cells, {})
+
+    def test_no_terminated_column_or_no_room_clears_nothing(self):
+        g = [[("" if x == "Terminated" else x) for x in r] for r in self.GRID]
+        self.assertEqual(self._plan(g), ({}, []))
+        full = [list(r) for r in self.GRID]
+        full[4][5] = full[5][5] = "Someone"
+        self.assertEqual(self._plan(full, gone=["Cy Gone"]), ({}, []))
+
+    def test_a_formula_cell_stays(self):
+        f = [list(r) for r in self.GRID]
+        f[1][2] = "=Z9"
+        self.assertEqual(self._plan(formulas=f, gone=["Cy Gone"]), ({}, []))
+
+    def test_second_run_does_nothing(self):
+        g = [list(r) for r in self.GRID]
+        for a1, v in self._plan()[0].items():
+            r, c = W._a1_rc(a1)
+            g[r - 1][c - 1] = v
+        self.assertEqual(self._plan(g), ({}, []))
+
+    def test_a_broken_step_does_not_fail_the_roll(self):
+        from unittest import mock
+        sh = mock.Mock()
+        sh.worksheet.side_effect = RuntimeError("protected")
+        self.assertIn("not moved", W.terminated_step(sh, "LU", "a", "b", True)[0])
+
+
 class CityGoesWithTheRefresh(unittest.TestCase):
     """Maud 2026-11-09: names + City lock in the same run."""
 
