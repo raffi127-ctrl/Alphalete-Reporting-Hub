@@ -293,19 +293,36 @@ def week_sunday(day: dt.date) -> dt.date:
     return day + dt.timedelta(days=(6 - day.weekday()) % 7)
 
 
+# How far ahead of today a week tab can be dated. Tabs are made for this week,
+# sometimes next week — never further.
+TAB_MAX_AHEAD = dt.timedelta(days=14)
+
+
 def _resolve_tab_date(month: int, day: int, today: dt.date) -> dt.date | None:
-    """A tab label carries no year ('WE 8.9'), so pick the candidate year whose
-    date lands closest to today. Keeps the January tabs of a new year from
-    resolving twelve months into the past."""
-    best = None
+    """A tab label carries no year ('WE 8.9'). Pick the LATEST candidate year
+    that is not more than two weeks ahead of today, preferring a Sunday (every
+    tab is named for the Sunday that closes its week).
+
+    It used to pick the date CLOSEST to today, which breaks every December:
+    from ~12/7/2026 last June's leftover 'WE 6.7' / 'WE 6.14' landed in NEXT
+    June and sorted as the newest tabs on the board. The mind map read Al
+    Kennel's June row and handed Se7en Sins to "Rashad" (12/8-12/14), and
+    `pick_tab`'s fallback would have read June as "the most recent" week.
+    The January rollover still works: on 1/3/2027 'WE 12.27' is 12/27/2026
+    and 'WE 1.3' is 1/3/2027."""
+    limit = today + TAB_MAX_AHEAD
+    cands = []
     for year in (today.year - 1, today.year, today.year + 1):
         try:
             cand = dt.date(year, month, day)
         except ValueError:
             continue
-        if best is None or abs((cand - today).days) < abs((best - today).days):
-            best = cand
-    return best
+        if cand <= limit:
+            cands.append(cand)
+    if not cands:
+        return None
+    sundays = [c for c in cands if c.weekday() == 6]
+    return max(sundays or cands)
 
 
 def week_tabs(sh, today: dt.date) -> list[tuple[dt.date, str]]:

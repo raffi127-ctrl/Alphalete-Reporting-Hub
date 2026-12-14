@@ -197,8 +197,8 @@ def tab_monday(tab_title: str, today: Optional[dt.date] = None
     """The MONDAY of a 'Sales Board WE <m>.<d>' tab. The tab is named for its
     Sunday and the board's weeks run Monday→Sunday, so this is that Sunday
     minus six. The year comes from `terminated_reps.board`, which picks the
-    candidate year closest to today -- January tabs must not resolve into last
-    year."""
+    latest candidate no more than two weeks ahead -- January tabs must not
+    resolve into last year, and last June's must not resolve into next."""
     m = BD.WE_TAB_RE.match(BD._norm(tab_title))
     if not m:
         return None

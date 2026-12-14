@@ -92,8 +92,8 @@ def week_monday(tab: str, today: Optional[dt.date] = None) -> Optional[dt.date]:
 
     It dates every 'T' mark, so it is worth being explicit: the tab is named for
     its SUNDAY and the week runs Mon->Sun, so Monday is that Sunday minus six.
-    The year comes from `terminated_reps.board`, which picks the candidate
-    closest to today rather than assuming this one."""
+    The year comes from `terminated_reps.board`, which picks the latest
+    candidate no more than two weeks ahead rather than assuming this one."""
     m = _WE_RE.search(tab or "")
     if not m:
         return None
