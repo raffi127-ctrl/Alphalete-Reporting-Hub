@@ -1391,3 +1391,219 @@ def _tick_one(modal, frag: str, *, dry_run: bool, exact: bool = False) -> bool:
         return False
     except Exception:                                   # noqa: BLE001
         return False
+
+
+# --- CAMPAIGN MOVES (Megan 2026-12-14) ---------------------------------------
+# Scripted from the by-hand fixes of 12/7 (Johnny Mendoza) and 12/14 (Alisia
+# Caldwell, Ingrid Mills). Each step reads OwnerVille back before it reports
+# success, and each refuses rather than guesses when the page is not what it
+# expects. See config.ALL_DOCS_P / ACTIVATE_P and run._move_pass.
+
+def _v2(page, p: int, extra: str = "") -> None:
+    from automations.b2b_dispositions.capture import capture_rqst
+    rqst = capture_rqst(page)
+    page.goto(f"https://v2.ownerville.com/index.cfm?p={p}&rqst={rqst}{extra}",
+              wait_until="domcontentloaded")
+    try:
+        page.wait_for_load_state("networkidle", timeout=60000)
+    except Exception:                                       # noqa: BLE001
+        pass
+
+
+def _all_docs_rows(page, name: str) -> list:
+    """[{id, row}] for every bundle All Docs lists under this exact name. The
+    action <select> ids repeat in hidden responsive rows, so one per id."""
+    first, _, last = name.strip().partition(" ")
+    _v2(page, config.ALL_DOCS_P)
+    page.wait_for_selector("#srchFirstName", timeout=60000)
+    page.fill("#srchFirstName", first)
+    page.fill("#srchLastName", last.strip())
+    page.keyboard.press("Enter")
+    # Server-side search: wait for the table to answer, not a fixed sleep.
+    want = " ".join(name.lower().split())
+    for _ in range(30):
+        page.wait_for_timeout(1000)
+        txt = (page.evaluate("() => document.body.innerText") or "").lower()
+        if want in " ".join(txt.split()) or "no data available" in txt:
+            break
+    rows = page.evaluate("""() => [...document.querySelectorAll('select[id^=bundle_id_]')].map(s=>({
+        id: s.id, row: ((s.closest('tr')||s.parentElement).innerText||'').replace(/\\s+/g,' '),
+        grid: [...s.options].some(o=>o.value==='generatecommission')}))""")
+    out = {}
+    for r in rows:
+        if want in " ".join(r["row"].lower().split()):
+            out.setdefault(r["id"], r)
+    return list(out.values())
+
+
+def commission_grids(page, name: str) -> list:
+    """The bundle names OwnerVille holds for this person (All Docs)."""
+    names = set(config.COMMISSION_GRID.values()) | {config.BUNDLE}
+    return sorted({n for r in _all_docs_rows(page, name) for n in names
+                   if n in r["row"]})
+
+
+def add_commission_grid(page, name: str, grid: str, *,
+                        dry_run: bool = True) -> str:
+    """Add `grid` to this person's General 1 bundle: All Docs -> the General 1
+    row -> Action -> Generate Commission Grids -> tick `grid` ONLY -> Generate
+    Bundle -> the prefilled form -> Generate Document. That last click emails
+    them the documents. Returns "already" | "dry" | "added"."""
+    rows = _all_docs_rows(page, name)
+    if any(grid in r["row"] for r in rows):
+        return "already"
+    gen = [r for r in rows if config.BUNDLE in r["row"] and r["grid"]]
+    if len(gen) != 1:
+        raise Refused(f"{name}: {len(gen)} '{config.BUNDLE}' bundles to add "
+                      f"the {grid} to in All Docs — needs a person")
+    page.locator("#" + gen[0]["id"]).first.select_option("generatecommission")
+    page.wait_for_timeout(5000)
+    boxes = page.evaluate("""() => [...document.querySelectorAll('input[name=commbnldscheck]')].filter(x=>x.offsetParent).map(x=>{
+        const l=document.querySelector('label[for="'+x.id+'"]'); let t=''; let n=x.nextSibling;
+        while(n && t.trim().length<5){ t+=n.textContent||''; n=n.nextSibling; }
+        return {id:x.id, text:(l?l.innerText:t).trim()}; })""")
+    modal = page.evaluate("""() => { const m=[...document.querySelectorAll('.modal')].find(x=>x.classList.contains('in'));
+        return m ? m.innerText : ''; }""") or ""
+    if " ".join(name.lower().split()) not in " ".join(modal.lower().split()):
+        raise Refused(f"{name}: the Generate Commission Grids window does not "
+                      f"name them — not generating")
+    hit = [b for b in boxes if grid in b["text"]]
+    if len(hit) != 1:
+        raise Refused(f"{name}: no single '{grid}' choice in Generate "
+                      f"Commission Grids ({[b['text'] for b in boxes]})")
+    if dry_run:
+        return "dry"
+    page.check(f"input[name=commbnldscheck][id='{hit[0]['id']}']")
+    ticked = page.evaluate("() => [...document.querySelectorAll('input[name=commbnldscheck]')].filter(x=>x.checked).map(x=>x.id)")
+    if ticked != [hit[0]["id"]]:
+        raise Refused(f"{name}: more than the {grid} got ticked — not generating")
+    n = page.evaluate("""() => { const m=[...document.querySelectorAll('.modal')].find(x=>x.classList.contains('in'));
+        const b=[...(m||document).querySelectorAll('button,a,input[type=submit],input[type=button]')].filter(x=>x.offsetParent && /generate bundle/i.test(x.innerText||x.value||''));
+        if (b.length===1) b[0].click(); return b.length; }""")
+    if n != 1:
+        raise Refused(f"{name}: {n} 'Generate Bundle' buttons — not generating")
+    page.wait_for_timeout(10000)
+    empty = page.evaluate("""() => [...document.querySelectorAll('input[required],select[required],textarea[required]')].filter(x=>x.offsetParent && !x.value).map(x=>x.name||x.id)""")
+    if empty:
+        raise Refused(f"{name}: the {grid} form has empty required fields "
+                      f"({', '.join(empty[:4])}) — not generating")
+    n = page.evaluate("""() => { const b=[...document.querySelectorAll('button,a,input[type=submit],input[type=button]')].filter(x=>x.offsetParent && /^\\s*generate document\\s*$/i.test(x.innerText||x.value||''));
+        if (b.length===1) b[0].click(); return b.length; }""")
+    if n != 1:
+        raise Refused(f"{name}: {n} 'Generate Document' buttons — not generating")
+    page.wait_for_timeout(12000)
+    if not any(grid in r["row"] for r in _all_docs_rows(page, name)):
+        raise Refused(f"{name}: clicked Generate Document but All Docs does "
+                      f"not list the {grid} — check OwnerVille")
+    return "added"
+
+
+def _activate_button(page, name: str, bid: str):
+    """The 'Active' button for this person on Activate Sales Rep (p=204) for
+    campaign `bid`, or None when they are not active there."""
+    _v2(page, config.ACTIVATE_P, f"&bid={bid}&showViewRange=0")
+    page.wait_for_selector("#table-activate-status", timeout=60000)
+    box = page.locator("#table-activate-status_filter input").first
+    box.fill(name.strip().split()[-1])
+    page.wait_for_timeout(6000)
+    sel = (f"#table-activate-status button.ownerRepActivateAdjust"
+           f"[data-bid='{bid}']")
+    want = " ".join(name.lower().split())
+    for i in range(page.locator(sel).count()):
+        b = page.locator(sel).nth(i)
+        if " ".join((b.get_attribute("data-name") or "").lower().split()) != want:
+            continue
+        cls = b.get_attribute("class") or ""
+        return b if "btn-success" in cls else None
+    return None
+
+
+def _box_checked(modal, frag: str, *, exact: bool = False):
+    """True/False for the input a Set Status label belongs to (label[for]),
+    None when it cannot be read. Read on 2026-12-14 off Alisia Caldwell's
+    profile: elite_background_check_chk1, att_drug_test_chk1/2 and the
+    RES-ATT radio all hang off their label's `for`."""
+    try:
+        lab = (modal.get_by_text(frag, exact=True).first if exact
+               else modal.locator("label", has_text=frag).first)
+        lab.wait_for(state="visible", timeout=15000)
+        return lab.evaluate("""(l) => { const i = l.htmlFor ?
+            document.getElementById(l.htmlFor) : l.querySelector('input');
+            return i ? !!i.checked : null; }""")
+    except Exception:                                       # noqa: BLE001
+        return None
+
+
+def tick_missing_attestations(page, modal, *, dry_run: bool = True) -> dict:
+    """The AT&T boxes for a CAMPAIGN MOVE, where somebody may already have
+    ticked some by hand. tick_attestations clicks every label, and a click on
+    a ticked checkbox UN-ticks it -- so here each box is read first and only
+    an empty one is clicked. A box that cannot be read is not clicked (it is
+    listed). Returns {"ticked": [...], "already": [...], "unread": [...]}."""
+    out = {"ticked": [], "already": [], "unread": []}
+    plan = ((config.DOCS_ROW.replace("ONBOARDING DOCUMENTS",
+                                     "BACKGROUND CHECK"),
+             config.BG_CHECK_TICK, False),
+            ("DRUG TEST", config.DRUG_TEST_TICK, False),
+            ("SERVICE", (config.SERVICE_RADIO,), True))
+    for section, labels, exact in plan:
+        try:
+            _expand(modal, section, page, reveals=labels[0][:28])
+        except Exception:                                   # noqa: BLE001
+            out["unread"].extend(labels)
+            continue
+        for frag in labels:
+            state = _box_checked(modal, frag, exact=exact)
+            if state is True:
+                out["already"].append(frag)
+            elif state is None:
+                out["unread"].append(frag)
+            elif _tick_one(modal, frag, dry_run=dry_run, exact=exact):
+                out["ticked"].append(frag)
+            else:
+                out["unread"].append(frag)
+    if out["ticked"] and not dry_run:
+        _click_any(modal, "Save Changes", page=page)
+        page.wait_for_load_state("networkidle")
+    if out["unread"]:
+        raise AttestationIncomplete(
+            f"{len(out['unread'])} AT&T box(es) not ticked: "
+            f"{', '.join(out['unread'])}", ticked=out["ticked"],
+            missed=out["unread"])
+    return out
+
+
+def campaign_active(page, name: str, bid: str) -> bool:
+    return _activate_button(page, name, bid) is not None
+
+
+def deactivate_campaign(page, name: str, bid: str, *,
+                        dry_run: bool = True) -> str:
+    """Take this person off ONE campaign: Activate Sales Rep (p=204) -> their
+    green Active button -> "DEACTIVATE this Sales Rep?" -> Yes. Only that
+    campaign's roadmap goes inactive; the login and the other campaign stay.
+    Returns "not_on" | "dry" | "off"."""
+    b = _activate_button(page, name, bid)
+    if b is None:
+        return "not_on"
+    if dry_run:
+        return "dry"
+    b.click()
+    page.wait_for_timeout(2500)
+    clicked = page.evaluate("""(w) => {
+        const vis = x => x.offsetParent || getComputedStyle(x).position === 'fixed';
+        const dlg = [...document.querySelectorAll('.modal, .bootbox, .swal2-popup, .sweet-alert, [role=dialog]')]
+            .filter(x => vis(x) && /deactivate/i.test(x.innerText||''));
+        if (dlg.length !== 1) return 'dialogs:' + dlg.length;
+        const yes = [...dlg[0].querySelectorAll('button,a,input[type=button],input[type=submit]')]
+            .filter(x => /^\\s*(yes|confirm|ok)\\b/i.test(x.innerText||x.value||''));
+        if (yes.length !== 1) return 'yes:' + yes.length;
+        yes[0].click(); return 'ok'; }""", name)
+    if clicked != "ok":
+        raise Refused(f"{name}: the 'DEACTIVATE this Sales Rep?' box was not "
+                      f"what we expected ({clicked}) — still on that campaign")
+    page.wait_for_timeout(4000)
+    if campaign_active(page, name, bid):
+        raise Refused(f"{name}: clicked Yes but they still show Active on "
+                      f"that campaign — check Activate Sales Rep")
+    return "off"

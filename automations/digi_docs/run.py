@@ -401,6 +401,111 @@ def _hold_back_retired(send, now=None):
     return first + last, held
 
 
+# CAMPAIGN MOVES (Megan 2026-12-14: "Yes, build it"). Four people changed
+# campaign on the OBCL AFTER their bundle went out -- Alisia Caldwell and Ingrid
+# Mills to AT&T, Claudia Appel and Isabel Medina to Spectrum -- and every one
+# was fixed by hand. "Door to Door- General 1" is the same for both campaigns,
+# so a move needs only the OTHER campaign's commission grid, that campaign's
+# Set Status boxes, and the person on that campaign in OwnerVille.
+#
+# HOW A MOVE IS SEEN: every send writes the campaign it went out for to
+# campaign_ledger_path. A person whose OBCL Campaign no longer matches the last
+# one written there has moved. (A bundle sent by another machine, or on an
+# earlier day, is not on this machine's ledger -- those stay by hand.)
+#
+# A MOVE NEVER COSTS A SEND: moves run after the due sends, at most
+# config.MOVE_MAX_PER_TICK a tick, and the pass stops the moment somebody else
+# comes due (_someone_waiting).
+MOVE_MAX_TRIES = 3
+
+
+def campaign_ledger_path() -> str:
+    import datetime as _dt
+    return f"output/logs/.digi-docs-campaign-{_dt.date.today().isoformat()}"
+
+
+def moves_ledger_path() -> str:
+    import datetime as _dt
+    return f"output/logs/.digi-docs-moves-{_dt.date.today().isoformat()}"
+
+
+def _read_tsv(path) -> list:
+    try:
+        with open(path) as fh:
+            return [l.rstrip("\n").split("\t") for l in fh if l.strip()]
+    except Exception:                                       # noqa: BLE001
+        return []
+
+
+def _append_tsv(path, *cols) -> None:
+    import os
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as fh:
+            fh.write("\t".join(str(c) for c in cols) + "\n")
+    except Exception:                                       # noqa: BLE001
+        pass   # worst case a move is looked at again next tick
+
+
+def _campaign_history() -> dict:
+    """{ledger key: [kinds, oldest first]} -- every campaign this machine sent
+    or moved them to today."""
+    hist = {}
+    for row in _read_tsv(campaign_ledger_path()):
+        if len(row) >= 2 and row[1] in ("att", "spectrum"):
+            hist.setdefault(row[0], []).append(row[1])
+    return hist
+
+
+def _record_campaign(name: str, kind: str) -> None:
+    if kind in ("att", "spectrum"):
+        _append_tsv(campaign_ledger_path(), _ledger_key(name), kind)
+
+
+def _move_events(name: str, kind: str) -> list:
+    key = _ledger_key(name)
+    return [r[2] for r in _read_tsv(moves_ledger_path())
+            if len(r) >= 3 and r[0] == key and r[1] == kind]
+
+
+def _record_move_event(name: str, kind: str, event: str) -> None:
+    _append_tsv(moves_ledger_path(), _ledger_key(name), kind, event)
+
+
+def _find_moves(cands) -> list:
+    """[(candidate, old kind)] for everyone whose OBCL Campaign differs from
+    the campaign this machine last sent or moved them to today. Somebody who
+    already failed MOVE_MAX_TRIES times is left for a person (the alert said
+    so)."""
+    hist = _campaign_history()
+    out = []
+    for c in cands:
+        kind = getattr(c, "campaign_kind", "")
+        seen = hist.get(_ledger_key(c.name))
+        if kind not in ("att", "spectrum") or not seen or seen[-1] == kind:
+            continue
+        if _move_events(c.name, kind).count("try") >= MOVE_MAX_TRIES:
+            continue
+        out.append((c, seen[-1]))
+    return out
+
+
+def _someone_waiting(add_list, tried, *, office_key: str = "") -> list:
+    """Who is due a bundle that has not gone and was not already tried this
+    tick -- non-empty means the move pass stops and leaves OwnerVille to the
+    send. Retired people (see RETIRED_RECHECK_MIN) are not waiting on us."""
+    try:
+        due, _later, _no_time = roster.due_now(list(add_list),
+                                               office_key=office_key)
+    except Exception:                                       # noqa: BLE001
+        return []
+    sent, retired = _sent_today(), _retired_seen()
+    return [c for c in due
+            if _ledger_key(c.name) not in sent
+            and _ledger_key(c.name) not in retired
+            and _ledger_key(c.name) not in tried]
+
+
 # A SHEET THAT IS BUSY IS NOT A RUN THAT DIED (2026-09-18). The 06:01 tick hit
 # Google's per-minute read quota (429) on the roster read — the 6am batch shares
 # that quota — and fill's retry spent ~3 minutes on it before giving up. The
@@ -859,6 +964,23 @@ def _phases(args) -> int:
     # Set Status row come from _settings_for / _open_kw / _docs_kw.
     send = att + spectrum
 
+    # WHO CHANGED CAMPAIGN SINCE THEIR BUNDLE (see MOVE_MAX_TRIES). Read off
+    # everyone dated today, signed or not -- somebody who signed the Spectrum
+    # papers and was then moved still owes the AT&T ones.
+    moves = []
+    if do_send and (args.due_now or args.only):
+        everyone = [c for c in cands if c.eligible]
+        if args.only:
+            everyone = [c for c in everyone
+                        if args.only.strip().lower() in c.name.lower()]
+        if args.today or args.due_now:
+            everyone = roster.starting_today(everyone)
+        moves = _find_moves(everyone)
+        for c, old in moves:
+            print(f"campaign move: {c.name} — sent as "
+                  f"{config.CAMPAIGN_WORD[old]}, OBCL now says "
+                  f"{config.CAMPAIGN_WORD[c.campaign_kind]}")
+
     # The ADD pass takes everyone starting today, due or not: somebody starting
     # at 1pm still has to exist in OwnerVille by the time their 12:30 send comes
     # round. NOTE adding is itself a send: it mails the onboarding email.
@@ -968,7 +1090,8 @@ def _phases(args) -> int:
                   f"({', '.join(c.name for c in hold_for[:3])}"
                   f"{'…' if len(hold_for) > 3 else ''}) — taking OwnerVille "
                   f"now and holding it until they are due", flush=True)
-    if args.due_now and do_send and not send and not do_add and not hold_for:
+    quiet = not send and not moves      # a campaign move needs OwnerVille too
+    if args.due_now and do_send and quiet and not do_add and not hold_for:
         print("nobody is due yet — not opening OwnerVille")
         # Nobody due, nobody still waiting on a later start time, nobody
         # refused = everyone on today's chart is already on this machine's
@@ -1008,7 +1131,7 @@ def _phases(args) -> int:
         _work(ov, page_ctx=ov.session(headless=not dry), do_add=do_add,
               do_send=do_send, send=send, add_list=add_list, dry=dry,
               added=added, done=done, refused=refused, args_ns=args, ws=ws,
-              settings=settings, hold_for=hold_for)
+              settings=settings, hold_for=hold_for, moves=moves)
     except Exception as e:                          # noqa: BLE001
         fatal = f"{type(e).__name__}: {str(e).splitlines()[0][:160]}"
         print(f"\n⛔ the run stopped before it finished — {fatal}")
@@ -1288,7 +1411,7 @@ def _add_pass_should_yield(add_list, *, office_key: str = "",
 
 def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
           added, done, refused, args_ns=None, ws=None, settings=None,
-          hold_for=()):
+          hold_for=(), moves=()):
     """The two phases. Split out only so the caller can wrap the whole thing
     in one try/except without burying the loops inside it.
 
@@ -1693,6 +1816,8 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                         continue
                     if not dry:
                         _record_sent(c.name)
+                        _record_campaign(c.name,
+                                         getattr(c, "campaign_kind", ""))
                     # THE SEND ALREADY HAPPENED (2026-08-31). generate_bundle
                     # is the send — OwnerVille mails the packet on that click —
                     # and confirm_generated above saw the success banner. So a
@@ -1783,6 +1908,98 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                             tab.close()
                         except Exception:           # noqa: BLE001
                             pass
+
+        # AFTER every due send, never before (see MOVE_MAX_TRIES).
+        if moves:
+            _move_pass(ov, page, moves, add_list=add_list, send=send,
+                       settings=settings, refused=refused, dry=dry,
+                       office_key=getattr(args_ns, "office", "") or "")
+
+
+def _move_pass(ov, page, moves, *, add_list, send, settings, refused, dry,
+               office_key: str = "") -> list:
+    """Put each moved person right in OwnerVille. Returns the Slack lines for
+    the ones that finished. A failure costs only that person, goes out as an
+    alert like any other refusal, and is tried again next tick (up to
+    MOVE_MAX_TRIES)."""
+    tried = {_ledger_key(c.name) for c in send}
+    lines = []
+    for n, (c, old) in enumerate(moves):
+        if n >= config.MOVE_MAX_PER_TICK:
+            print(f"  (moves: {len(moves) - n} more next tick)")
+            break
+        waiting = [] if dry else _someone_waiting(add_list, tried,
+                                                  office_key=office_key)
+        if waiting:
+            print(f"  (moves paused — {len(waiting)} bundle(s) due now: "
+                  f"{', '.join(w.name for w in waiting[:3])})")
+            break
+        try:
+            line = _move_one(ov, page, c, old, settings=settings, dry=dry)
+        except Exception as e:                              # noqa: BLE001
+            word = config.CAMPAIGN_WORD[c.campaign_kind]
+            last = (not dry and _move_events(c.name, c.campaign_kind)
+                    .count("try") >= MOVE_MAX_TRIES)
+            _refuse(refused,
+                    f"{c.name}: moved to {word} on the OBCL but Lucy could "
+                    f"not finish it in OwnerVille — "
+                    f"{str(e).splitlines()[0][:140]}"
+                    + (" Needs a person now." if last else
+                       " Lucy tries again on her next pass."), dry)
+            continue
+        if line:
+            lines.append(line)
+    if lines:
+        from automations.digi_docs import slack_post
+        slack_post.post_moves(lines, dry_run=dry)
+    return lines
+
+
+def _move_one(ov, page, c, old, *, settings, dry) -> str:
+    """One move, each step skipped when OwnerVille (or this machine's own
+    record of today) shows it is already done, so a retry never repeats a
+    send or un-ticks a box."""
+    kind = c.campaign_kind
+    word, old_word = config.CAMPAIGN_WORD[kind], config.CAMPAIGN_WORD[old]
+    if not dry:
+        _record_move_event(c.name, kind, "try")
+    print(f"\nMOVE {c.name}: {old_word} -> {word}")
+    # 1. On the new campaign. Adding mails that campaign's onboarding email --
+    #    the same thing the by-hand fix did.
+    outcome = ov.add_sales_rep(page, c.name, dry_run=dry, known_absent=False,
+                               settings=_settings_for(ov, c, settings))
+    print(f"  on {word}: {outcome}")
+    # 2. The new campaign's commission grid onto their General 1 bundle. That
+    #    click emails it to them.
+    grid = ov.add_commission_grid(page, c.name, config.COMMISSION_GRID[kind],
+                                  dry_run=dry)
+    print(f"  {config.COMMISSION_GRID[kind]}: {grid}")
+    # 3. The new campaign's Set Status boxes. AT&T's checkboxes toggle on a
+    #    click, so each is read first and only an empty one is clicked --
+    #    somebody may have ticked them by hand, or an earlier AT&T send did.
+    if kind == "spectrum":
+        _charter_attest(page, c, dry)
+    else:
+        modal, _m = ov.open_set_status(page, c.name)
+        boxes = ov.tick_missing_attestations(page, modal, dry_run=dry)
+        print(f"  AT&T boxes: {len(boxes['ticked'])} ticked"
+              f"{' (dry)' if dry else ''}, {len(boxes['already'])} "
+              f"already ticked")
+    # 4. The old campaign. Taking someone OFF one is a removal, so it waits for
+    #    a yes (config.MOVE_TAKE_OFF_OLD); until then the line says so.
+    still = ""
+    if getattr(config, "MOVE_TAKE_OFF_OLD", False):
+        off = ov.deactivate_campaign(page, c.name, config.CAMPAIGN_BID[old],
+                                     dry_run=dry)
+        print(f"  off {old_word}: {off}")
+    elif ov.campaign_active(page, c.name, config.CAMPAIGN_BID[old]):
+        still = f" Still on {old_word} in OwnerVille."
+    if not dry:
+        _record_move_event(c.name, kind, "done")
+        _record_campaign(c.name, kind)
+    docs = (f"already had the {word} documents" if grid == "already" else
+            f"{word} documents {'would be sent' if dry else 'sent'}")
+    return f"{c.name} → {word}: {docs}, {word} boxes ticked.{still}"
 
 
 def _write_back(args, ws, send, added, done, refused, *, tinted_dry,

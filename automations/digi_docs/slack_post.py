@@ -474,6 +474,32 @@ def post_add_failures(failed: List[str], *, dry_run: bool = True,
     return True
 
 
+def post_moves(lines: List[str], *, dry_run: bool = True) -> bool:
+    """Who changed campaign after their bundle, and what Lucy did about it --
+    one reply in today's thread (Megan 2026-12-14). Nothing moved = nothing
+    posted. Failures are not here: they went out as alerts the moment they
+    happened, like every other refusal."""
+    lines = [l for l in lines if (l or "").strip()]
+    if not lines:
+        return False
+    n = len(lines)
+    body = "\n".join([f"*{HEADER} — {n} changed campaign*"]
+                      + [f"   • {l}" for l in lines])
+    if dry_run:
+        print(f"\n--- Slack moves (dry run, NOT posted) ---\n{body}")
+        return False
+    from automations.shared import slack_metrics_post as smp
+    try:
+        smp.post_reply_text_only(body, thread_ts=_thread_ts(smp),
+                                 channel_id=CHANNEL)
+    except Exception as e:                                  # noqa: BLE001
+        print(f"  (moves post to {CHANNEL} FAILED: "
+              f"{type(e).__name__}: {str(e)[:120]})")
+        return False
+    _mark_reported()
+    return True
+
+
 def alert_failure(line: str, *, fault: bool = False,
                   dry_run: bool = True) -> bool:
     """One failure, posted the MOMENT it happens (Megan 2026-08-26: "if

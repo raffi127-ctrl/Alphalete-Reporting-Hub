@@ -516,3 +516,25 @@ ESCALATE_ON_FAILURE = (
 # Tiff and Aimee Garibay dropped 2026-10-20 (Megan): Tiff no longer gets
 # onboarding pings, Aimee is terminated.
 )
+
+
+# --- CAMPAIGN MOVES (Megan 2026-12-14) --------------------------------------
+# Four people were moved between AT&T and Spectrum on the OBCL AFTER their
+# bundle went out (Alisia Caldwell, Ingrid Mills -> AT&T; Claudia Appel, Isabel
+# Medina -> Spectrum). Every one was a by-hand fix. "Door to Door- General 1"
+# is shared by both campaigns, so a move only needs the OTHER campaign's
+# commission grid, that campaign's Set Status boxes, and the old campaign's
+# badge taken off (Raf: nobody holds both). See run._move_pass.
+ALL_DOCS_P = 752                 # Digital Docs -> All Docs
+ACTIVATE_P = 204                 # Onboard -> Activate Sales Rep
+CAMPAIGN_BID = {"att": "19", "spectrum": "316"}      # RES-AT&T / Charter
+CAMPAIGN_WORD = {"att": "AT&T", "spectrum": "Spectrum"}
+COMMISSION_GRID = {"att": COMMISSION_BUNDLES_TICK[0],
+                   "spectrum": SPECTRUM_COMMISSION[0]}
+# A move never holds up a send: at most this many per tick, and the pass stops
+# the moment anybody else's bundle comes due.
+MOVE_MAX_PER_TICK = 4
+# Take a moved person OFF the campaign they left (Raf: nobody holds both an
+# AT&T and a Spectrum badge). That is a removal in OwnerVille, so it stays OFF
+# until Megan says yes; until then Lucy's post says "Still on <old>".
+MOVE_TAKE_OFF_OLD = False
