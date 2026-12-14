@@ -1259,7 +1259,8 @@ CAPTAINS: List[Captain] = [
 PREVIEW_CAPTAINS: List[Captain] = [
     # Jamis Garay, B2B, 2026-12-14 (Eve). Same recipe as Blake/Luke. Colors =
     # his Org Sales Board box as Eve recolored it the same day: band + gold
-    # letters, owner names, day cells. Preview until Eve's OK.
+    # letters, owner names, day cells. Live from 2026-12-15 (Eve's OK), see
+    # _LIVE_FROM.
     Captain("jamis", "Jamis", "b2b", title_bg="#2E7D32", title_fg="#F1C232",
             date_bg="#8BC34A", avg_bg="#BADABC", to=_to("jamis"), churn=[
         ChurnSource(_own.open_ws_b2b_jamis, _ni_render, "Wireless Churn",
@@ -1267,7 +1268,26 @@ PREVIEW_CAPTAINS: List[Captain] = [
     ]),
 ]
 
+# A preview captain goes live BY ITSELF on this Texas date. Why a date and not
+# just moving the entry up: pushed in the afternoon, the 15-min checker on
+# Lucy 3 (until 8pm) finds a captain with no report today, builds one and mails
+# the whole list that same evening (Blake, 2026-11-03). Once the date is past,
+# the entry can move up into CAPTAINS and its line here can go.
+_LIVE_FROM: Dict[str, dt.date] = {"jamis": dt.date(2026, 12, 15)}
+
+
+def _started(key: str) -> bool:
+    from zoneinfo import ZoneInfo
+    start = _LIVE_FROM.get(key)
+    return start is not None and (
+        dt.datetime.now(ZoneInfo("America/Chicago")).date() >= start)
+
+
+CAPTAINS += [c for c in PREVIEW_CAPTAINS if _started(c.key)]
+PREVIEW_CAPTAINS = [c for c in PREVIEW_CAPTAINS if not _started(c.key)]
+
 BY_KEY = {c.key: c for c in CAPTAINS + PREVIEW_CAPTAINS}
+_LIVE_KEYS = {c.key for c in CAPTAINS}
 
 
 # ---------------------------------------------------------------------------
@@ -1329,12 +1349,12 @@ _GROUPS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("Fiber 2", ("wayne", "starr")),
     ("Fiber 3", ("tony", "chan", "sahil")),
     ("Fiber 4", ("pat", "jess")),
-    ("B2B", ("eveliz", "luke", "blake")),
+    ("B2B", ("eveliz", "luke", "blake", "jamis")),
     ("NDS", ("khalil", "colten", "jairo", "dana")),
 )
 _PER_CAPTAIN = [
     Block(k, f"{wave} — {BY_KEY[k].display_name}", (k,))
-    for wave, keys in _GROUPS for k in keys if k in BY_KEY
+    for wave, keys in _GROUPS for k in keys if k in _LIVE_KEYS
 ]
 # The old wave blocks, ONLY so the day the change was pushed (2026-09-23) keeps
 # reading its own thread: its links carry the wave keys ("fiber-3"), and a
