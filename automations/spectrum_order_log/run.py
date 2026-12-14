@@ -691,6 +691,15 @@ def main(argv=None) -> int:
     except Exception as e:  # noqa: BLE001
         print(f"  ⚠ sales board copy skipped: {type(e).__name__}: {str(e)[:200]}")
 
+    # Charter's delay is not fixed: log it daily, DM Eve when it stalls (Eve 12/14). Before HOLD_POST
+    # on purpose. Never fails the order log.
+    if args.post:
+        try:
+            from automations.spectrum_order_log import lag
+            lag.check(recs, today)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠ lag check skipped: {type(e).__name__}: {str(e)[:200]}")
+
     name = f"Spectrum Order Log {today:%m-%d-%Y}.xlsx"
     path = to_xlsx(recs, OUT_DIR / name, today)
     print(f"  saved {path}")
