@@ -1,6 +1,7 @@
 """python -m unittest automations.spectrum_order_log.test_lag"""
 import datetime as dt
 import unittest
+from unittest import mock
 
 from automations.spectrum_order_log import lag
 
@@ -21,6 +22,9 @@ class FakeTab:
 class Lag(unittest.TestCase):
     def setUp(self):
         self.ws, self.sent = FakeTab(), []
+        on = mock.patch.object(lag, "ALERT", True)
+        on.start()
+        self.addCleanup(on.stop)
 
     def day(self, d, recs=RECS, send=None):
         return lag.check(recs, dt.date(2026, 12, d), ws=self.ws, send=send or self.sent.append)
@@ -53,6 +57,11 @@ class Lag(unittest.TestCase):
         self.day(14)
         self.day(14)
         self.assertEqual(len(self.ws.values), 2)
+
+    def test_switched_off_still_logs(self):
+        with mock.patch.object(lag, "ALERT", False):
+            self.day(18)
+        self.assertEqual((self.sent, len(self.ws.values)), ([], 2))
 
     def test_no_dates(self):
         self.assertIsNone(self.day(14, []))

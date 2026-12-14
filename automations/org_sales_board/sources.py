@@ -143,7 +143,9 @@ DAILY_SOURCES: List[Source] = [
         label="Spectrum", metric="Lines",
         method=SCRAPE, date_mode=RELATIVE, shared_key="spectrum",
         column_verified=True,
-        notes="ADDED 2026-12-13 (Raf). 1 ICD (Rafael Hidalgo). Charter D2D "
+        notes="ADDED 2026-12-13 (Raf). 1 ICD (Rafael Hidalgo). SINCE 2026-12-14 "
+              "his own Sales Board (Campaign = Spectrum, Apps per day); "
+              "spectrum_pull.SOURCE = 'charter' goes back to: Charter D2D "
               "Sales Metrics > OrderLog > 'Order Log Raw', read from the copy "
               "the morning Spectrum Order Log saves (spectrum_pull). Every "
               "line by sale date = the workbook's own 'Sales'. Days behind: unpublished "

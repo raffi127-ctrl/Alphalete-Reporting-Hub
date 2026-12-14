@@ -3,7 +3,15 @@
 Raf 2026-12-13: "can we add spectrum to this now? The sales are on tableau
 workbook. it comes from credico so it'll be off some times / delayed".
 
-SOURCE. Tableau (sci) 'Charter D2D Sales Metrics' -> OrderLog -> worksheet
+SOURCE TODAY = RAF'S OWN SALES BOARD (SOURCE = "board"). Raf 2026-12-14:
+"we're fighting with these guys to fix it ... let's just go off of my sales board
+for now". Workbook 'Alphalete SALES BOARD 2025' -> tab 'Sales Board WE m.d' ->
+rows whose 'Campaign' is Spectrum -> the 'Apps' column of each day, the same read
+as the Leaders Call and the headcount. Always through yesterday. A sale typed
+late still reaches its closed week through `refresh_closed`.
+Charter fixed its tracker? SOURCE = "charter" puts back everything below.
+
+THE CHARTER SOURCE. Tableau (sci) 'Charter D2D Sales Metrics' -> OrderLog -> worksheet
 'Order Log Raw', one row per line. The morning Spectrum Order Log run already
 reads it and leaves the lines in the bridge sheet's 'spectrum_sales' tab
 (ov_sales_board.spectrum.save_order_lines), so this reads that tab instead of
@@ -39,8 +47,54 @@ METRIC = "Lines"
 CLOSED_ROWS = ("Last Week", "Prior Week", "2 Weeks Prior", "3 Weeks Prior")
 
 
+SOURCE = "board"          # "board" = Raf's Sales Board | "charter" = Charter's Tableau
+
+
 # ------------------------------------------------------------------ source
-def load() -> Tuple[Dict[dt.date, int], Optional[dt.date]]:
+def load(today: Optional[dt.date] = None) -> Tuple[Dict[dt.date, int], Optional[dt.date]]:
+    """({sale date: sales}, last day the source answers for)."""
+    return load_board(today) if SOURCE == "board" else load_charter()
+
+
+def load_board(today: Optional[dt.date] = None) -> Tuple[Dict[dt.date, int], Optional[dt.date]]:
+    """This board week and the closed ones, off Raf's Sales Board. A missing tab
+    raises: a week read as zero would wipe what the boards have."""
+    from automations.alphalete_sales_board import tab_names
+    from automations.leaders_call.spectrum import SHEET_ID
+    from automations.recruiting_report.fill import open_by_key
+    today = today or dt.date.today()
+    sunday = _wk.reporting_sunday(today)
+    book = open_by_key(SHEET_ID)
+    titles = [w.title for w in book.worksheets()]
+    grids = {}
+    for i in range(len(CLOSED_ROWS) + 1):
+        we = sunday - dt.timedelta(days=7 * i)
+        tab = tab_names.find(titles, "Sales Board WE %d.%d" % (we.month, we.day))
+        if not tab:
+            raise LookupError(f"no 'Sales Board WE {we.month}.{we.day}' tab")
+        grids[we] = book.worksheet(tab).get_all_values()
+    days = count_board(grids)
+    through = min(today - dt.timedelta(days=1), sunday)
+    print(f"  [spectrum] Raf's Sales Board: {sum(days.values())} app(s) in "
+          f"{len(grids)} week(s), through {through}", flush=True)
+    return {d: n for d, n in days.items() if d <= through}, through
+
+
+def count_board(grids: Dict[dt.date, list]) -> Dict[dt.date, int]:
+    """{day: Spectrum apps} off {week ending: the Sales Board tab's grid}."""
+    from automations.spectrum_form_audit import audit as A
+    days: Dict[dt.date, int] = {}
+    for i, we in enumerate(sorted(grids, reverse=True)):
+        apps = A.read_board(grids[we], we).apps
+        if i == 0 and not apps:
+            raise ValueError(f"no Spectrum rep on the Sales Board WE {we}")
+        for per in apps.values():
+            for d, n in per.items():
+                days[d] = days.get(d, 0) + int(n)
+    return days
+
+
+def load_charter() -> Tuple[Dict[dt.date, int], Optional[dt.date]]:
     """({sale date: lines}, last sale date Charter has published)."""
     from automations.ov_sales_board import spectrum as S
     from automations.recruiting_report.fill import _client
@@ -150,7 +204,8 @@ class _Writes:
 
 
 def plan_closed(org, ac, days: Dict[dt.date, int], through: dt.date,
-                today: dt.date, logfn: Callable[[str], None] = print) -> Dict[tuple, int]:
+                today: dt.date, logfn: Callable[[str], None] = print,
+                allow_drop: bool = False) -> Dict[tuple, int]:
     """Pure. `org` / `ac` = the two boards' FORMULA grids. What each closed week
     should say vs what the ORG board's Spectrum box says = the correction, put
     into every cell that carries that week."""
@@ -187,7 +242,7 @@ def plan_closed(org, ac, days: Dict[dt.date, int], through: dt.date,
         new = [days.get(d, 0) if d <= through else _n(org, hr, daycol[WEEKDAY_ORDER[k]])
                for k, d in enumerate(wk)]
         old = [_n(org, hr, daycol[x]) for x in WEEKDAY_ORDER]
-        if sum(new) < sum(old) * 0.8:
+        if sum(new) < sum(old) * 0.8 and not allow_drop:
             raise ValueError(f"WE {sun:%m/%d}: the source has {sum(new)} and the "
                              f"board {sum(old)} — a short pull, nothing written")
         totals.append(sum(new))
@@ -270,9 +325,9 @@ def refresh_closed(sh, org_ws, ac_ws, *, today: Optional[dt.date] = None,
     """Returns the number of cells changed. One values write for both tabs, so
     the correction can never land on one board and not on the other."""
     today = today or dt.date.today()
-    days, through = source or load()
+    days, through = source or load(today)
     if not through:
-        logfn("  [spectrum] no lines in the bridge — closed weeks left alone")
+        logfn("  [spectrum] no sales read — closed weeks left alone")
         return 0
     org = org_ws.get_all_values(value_render_option="FORMULA")
     ac = ac_ws.get_all_values(value_render_option="FORMULA")

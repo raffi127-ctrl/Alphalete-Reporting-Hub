@@ -20,6 +20,9 @@ import datetime as dt
 from typing import List, Optional
 
 MAX_DAYS = 7
+# OFF 2026-12-14: Raf knows it is broken and is on it with them, and the boards
+# read his Sales Board meanwhile. The daily log stays: it shows when it is fixed.
+ALERT = False
 TAB = "spectrum_lag"                       # in the bridge sheet
 HEADER = ["Checked", "Last Sale Date", "Days Behind", "Lines", "Alerted"]
 EVE_SLACK_ID = "U088E2KJEV8"               # resources/owner-slack-ids.md
@@ -79,7 +82,7 @@ def check(recs: List[dict], today: dt.date, ws=None, send=_send) -> Optional[int
         ws = _open_tab(_client())
     values = ws.get_all_values()
     alerted = ""
-    if behind > MAX_DAYS:
+    if ALERT and behind > MAX_DAYS:
         if already_alerted(values, through):
             print("  [lag] Eve already knows about this date")
         else:

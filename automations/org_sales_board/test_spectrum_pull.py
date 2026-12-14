@@ -68,6 +68,12 @@ class Closed(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.plan({dt.date(2026, 12, 1): 1})
 
+    def test_source_switch_may_go_down_when_told_to(self):
+        org, ac = boards()
+        c = sp.plan_closed(org, ac, {dt.date(2026, 12, 1): 1}, dt.date(2026, 12, 6),
+                           SUN, lambda *_: None, allow_drop=True)
+        self.assertEqual((c["org", 13, 10], c["ac", 3, 4]), (1, 96))
+
     def test_boards_on_different_weeks(self):
         org, ac = boards()
         ac[0][2] = "WE 12.06"
@@ -91,6 +97,24 @@ class Fill(unittest.TestCase):
         ln = lambda t, s: {"Sale Date": "12/9/2026", "Product Type": t, "Status": s}
         self.assertEqual(sp.count([ln("Internet", "Canceled"), ln("Add-On", "Pending")]),
                          ({dt.date(2026, 12, 9): 2}, dt.date(2026, 12, 9)))
+
+
+class Board(unittest.TestCase):
+    def grids(self, newest):
+        from automations.spectrum_form_audit import audit as A
+        wk = {SUN: newest, SUN - dt.timedelta(days=7): {"Cy": {dt.date(2026, 12, 6): 4}}}
+        return mock.patch.object(A, "read_board",
+                                 side_effect=lambda g, we: SimpleNamespace(apps=wk[we]))
+
+    def test_apps_summed_by_day(self):
+        d = dt.date(2026, 12, 7)
+        with self.grids({"Ann (NC)": {d: 2}, "Bo": {d: 1}}):
+            self.assertEqual(sp.count_board({SUN: [], SUN - dt.timedelta(days=7): []}),
+                             {d: 3, dt.date(2026, 12, 6): 4})
+
+    def test_no_spectrum_rep_this_week_is_an_error_not_a_zero(self):
+        with self.grids({}), self.assertRaises(ValueError):
+            sp.count_board({SUN: [], SUN - dt.timedelta(days=7): []})
 
 
 class Extras(unittest.TestCase):

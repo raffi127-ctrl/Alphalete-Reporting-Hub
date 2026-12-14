@@ -348,13 +348,13 @@ def _adapter_verizon(ctx: AdapterContext) -> PullDict:
 
 
 def _adapter_spectrum(ctx: AdapterContext) -> PullDict:
-    """Spectrum (Charter) lines for Rafael Hidalgo (Raf 2026-12-13). Read from
-    the lines the morning Spectrum Order Log saved off Charter's Tableau, so
-    ctx.page is unused. Days Charter has not published stay blank."""
+    """Spectrum for Rafael Hidalgo. Off his own Sales Board since 2026-12-14
+    (Raf: Charter's tracker runs late); spectrum_pull.SOURCE puts Charter back.
+    ctx.page is unused either way."""
     from automations.org_sales_board import spectrum_pull
-    days, through = spectrum_pull.load()
+    days, through = spectrum_pull.load(ctx.today)
     if not through:
-        ctx.logfn("  ⚠ no Spectrum lines in the bridge sheet — skipping.")
+        ctx.logfn("  ⚠ no Spectrum sales read — skipping.")
     return spectrum_pull.to_board_pull(days, through)
 
 
