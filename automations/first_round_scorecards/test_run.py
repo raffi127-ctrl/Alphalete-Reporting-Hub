@@ -2,7 +2,7 @@
 import datetime as dt
 import unittest
 
-from automations.first_round_scorecards import appstream, doc, grade, run, zooms
+from automations.first_round_scorecards import appstream, day_pdf, doc, grade, run, zooms
 
 # Camila's ZOOMS INFO tab, trimmed: tests never read the real Sheet
 ZOOMS_TAB = [
@@ -317,7 +317,7 @@ class ScriptFormatTest(unittest.TestCase):
     def test_na_item_in_the_doc_and_reply(self):
         r = self.r("Jairo Ruiz", pay=False)
         page = doc.build_html(MEETING, "Gonzalo", r)
-        self.assertIn("Did she explain the pay? — N/A", page)
+        self.assertIn("Did you explain the pay? — N/A", page)
         self.assertIn("Must-dos: <b>5 of 5</b>", page)
         text = run.reply_text(MEETING, r)
         self.assertIn("Must-dos: 5 of 5", text)
@@ -350,7 +350,7 @@ class VerbiageTest(unittest.TestCase):
         text = run.reply_text(MEETING, r)
         self.assertIn("⏭️ *Skipped portions: 5*", text)
         self.assertIn("✏️ *Incorrect verbiage: 2* (-0.5 item each)", text)
-        self.assertIn('• She said: "six months" @09:08', text)
+        self.assertIn('• You said: "six months" @09:08', text)
         self.assertIn("Score: 62/100", text)
         page = doc.build_html(MEETING, "Valentina", r)
         self.assertIn("Incorrect verbiage: 2", page)
@@ -864,7 +864,7 @@ class DocTest(unittest.TestCase):
     def test_doc_has_every_item_and_timestamps_link_to_the_moment(self):
         page = doc.build_html(MEETING, "Valentina", result(schedule=False))
         for _, question, _ in grade.ITEMS:
-            self.assertIn(question.split("(")[0][:30], page)
+            self.assertIn(day_pdf._you(question).split("(")[0][:30], page)
         self.assertIn("Scorecard: <span", page)
         self.assertIn('href="https://fathom.video/share/x?timestamp=250">@4:10</a>', page)
         self.assertIn("Door to door", page)
@@ -1148,6 +1148,9 @@ class BoardTest(unittest.TestCase):
         d = board.parse_doc(text)
         self.assertEqual(d["flags"], ["pay different from the script"])
         self.assertEqual(d["missed"], ["schedule section"])
+        # docs written since 12/14 say "Did you ..." (Megan: "we have guys")
+        d2 = board.parse_doc(text.replace("Did she", "Did you"))
+        self.assertEqual((d2["flags"], d2["missed"]), (d["flags"], d["missed"]))
         self.assertEqual(d["coaching"], ["Do not skip the schedule. Say full time.",
                                          "Use the exact wrap-up."])
         line = board.table(dt.date(2026, 9, 21), [

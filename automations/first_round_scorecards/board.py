@@ -14,7 +14,7 @@ only that week's tab and puts it back in date order. In front of them, a
 "Week over Week" tab (Rafael, 2026-10-19: "like the focus report, to see WoW if
 they're getting better scores or worse"): since Megan 2026-12-09 one row per
 RECRUITER on the ARS Interview Tracker's list, her average each of the last 8
-weeks, the change vs her week before and since her first week shown. Every
+weeks, the change vs the week before and since the first week shown. Every
 audit is credited again through the tracker (calls filed before 12/9 sit under
 the name heard on the call or the Zoom's name).
 
@@ -51,7 +51,8 @@ CACHE = Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri")
 _SCORE = re.compile(r"Scorecard:\s*(\d+)\s*/\s*100")
 _OFFICE = re.compile(r"Office:\s*(.+?)\s*·")
-# "3. Did she say the schedule is 9-5? — YES 🚩" (and "— NO" for a missed must-do)
+# "3. Did you say the schedule is 9-5? — YES 🚩" (and "— NO" for a missed must-do;
+# docs before 12/14 say "Did she ...")
 _ITEM = re.compile(r"^\d+\.\s*(.+?)\s+—\s+(YES|NO)\b", re.M)
 _TIME = re.compile(r"(\d{1,2}:\d{2} [AP]M)")
 PARSE_VERSION = 2               # bump when parse_doc reads more: the cache re-reads every doc
@@ -102,7 +103,11 @@ def parse_doc(text: str) -> Dict:
     a = _APPLICANTS.search(text)
     applicants = [x.strip() for x in re.split(r",(?![^(]*\))", a.group(1).strip())
                   if x.strip() and x.strip() != "—"] if a else []
-    kinds = {q: (key, kind) for key, q, kind in grade.ALL_ITEMS}     # both scripts' questions
+    from automations.first_round_scorecards import day_pdf
+    # both scripts' questions, as older docs say them ("Did she ...") and as
+    # docs say them since 12/14 ("Did you ...": Megan, "we have guys")
+    kinds = {q: (key, kind) for key, q, kind in grade.ALL_ITEMS}
+    kinds.update({day_pdf._you(q): (key, kind) for key, q, kind in grade.ALL_ITEMS})
     flags, missed = [], []
     for q, yes in _ITEM.findall(text):
         key, kind = kinds.get(q.strip(), (None, None))
@@ -683,7 +688,7 @@ def _change(c: Optional[int]) -> str:
 
 def wow_values(shown: List[dt.date], lines: List[Dict], other: Dict, team: List) -> List[List]:
     head = ["Recruiter"] + [tab_name(w) for w in shown] + [
-        "Change vs her week before", "Change since her first week shown",
+        "Change vs the week before", "Change since the first week shown",
         "Interviews (all weeks shown)"]
     out = [["1st Round Scorecards — Week over Week, per recruiter"],
            ["Each recruiter's average score per week (out of 100), oldest week left, newest "

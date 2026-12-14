@@ -248,7 +248,7 @@ def scorecards_html() -> str:
     return ('<p style="margin:0 0 6px">How well each interviewer runs the 1st round: '
             "Lucy scores every recorded interview out of 100 against that office's script. "
             "The <b>Week over Week</b> tab shows each interviewer's weekly score side by side "
-            '(▲ better / ▼ worse than her week before). Updated every day.</p>'
+            '(▲ better / ▼ worse than the week before). Updated every day.</p>'
             f'<p style="margin:0"><a href="{SCORECARDS_LINK}">'
             '1st Round Scorecards Board → Week over Week</a></p>')
 

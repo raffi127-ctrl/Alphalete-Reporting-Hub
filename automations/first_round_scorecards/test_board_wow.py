@@ -104,7 +104,7 @@ class LinesTest(unittest.TestCase):
     def test_layout(self):
         grid = board.wow_values(SHOWN, *board.wow_lines(self.rows(), SHOWN))
         self.assertEqual(grid[2], ["Recruiter", "WE 11.29", "WE 12.6", "WE 12.13",
-                                   "Change vs her week before", "Change since her first week shown",
+                                   "Change vs the week before", "Change since the first week shown",
                                    "Interviews (all weeks shown)"])
         self.assertNotIn("Office", grid[2])
         self.assertEqual(grid[3], ["Eva", 80, "", 90, "▲ +10", "▲ +10", 2])

@@ -29,6 +29,13 @@ GREEN, RED, YELLOW = "#38761d", "#cc0000", "#bf9000"
 _TS = re.compile(r"@(\d{1,2}):(\d{2})(?::(\d{2}))?")
 
 
+def _you(text: str) -> str:
+    """The grader's "she" said as "you" (Megan 12/14: "it shouldn't say 'her'
+    -- we have guys"); same rewrite as the day PDF, quotes left alone."""
+    from automations.first_round_scorecards import day_pdf
+    return day_pdf._you(text)
+
+
 def _linked(text: str, share: str) -> str:
     """Escape the note and turn every '@12:29' into a link to that moment."""
     def go(m):
@@ -79,23 +86,23 @@ def build_html(m: Dict, name: str, result: Dict) -> str:
            "YES = bad. Must-do: YES = good, only if fully done. Each script portion in "
            "incorrect verbiage: minus half an item. 90+ 🟢 · 70–89 🟡 · under 70 🔴</i></p>",
            "<p><b>Coaching points:</b></p><ul>"
-           + "".join(f"<li>{html.escape(c)}</li>" for c in result.get("coaching") or [])
+           + "".join(f"<li>{html.escape(_you(c))}</li>" for c in result.get("coaching") or [])
            + "</ul>"]
     if "skipped_portions" in result:
         # Rafael 9/30: the count, and each skipped script line word for word
         out.append(f"<h2>⏭️ Skipped portions: {len(gaps)}</h2>")
         if not gaps:
-            out.append("<p>She said every part of the script.</p>")
+            out.append("<p>You said every part of the script.</p>")
         for n_gap, (_, line, note) in enumerate(gaps, 1):
             out.append(f"<p><b>{n_gap}.</b> <i>\"{html.escape(line)}\"</i>"
-                       + (f"<br>{_linked(note, share)}" if note else "") + "</p>")
+                       + (f"<br>{_linked(_you(note), share)}" if note else "") + "</p>")
         wrong = grade.verbiage(result)
         if wrong:
             out.append(f"<h2>✏️ Incorrect verbiage: {len(wrong)}</h2>"
                        f"<p><i>Said, but in different words than the script. Each one "
                        f"costs half an item of the score.</i></p>")
         for n_gap, (_, line, note) in enumerate(wrong, 1):
-            out.append(f"<p><b>{n_gap}. She said:</b> {_linked(note, share)}"
+            out.append(f"<p><b>{n_gap}. You said:</b> {_linked(_you(note), share)}"
                        f"<br><b>Script:</b> <i>\"{html.escape(line)}\"</i></p>")
     n = 0
     for kind, title in (("red", "🚩 Red flags — should NOT happen"),
@@ -108,7 +115,7 @@ def build_html(m: Dict, name: str, result: Dict) -> str:
                 continue                # graded before this item existed
             n += 1
             if key in s["na"]:
-                out.append(f"<h3>{n}. {html.escape(question)} — N/A</h3>"
+                out.append(f"<h3>{n}. {html.escape(_you(question))} — N/A</h3>"
                            + ("<p>The recording started after this part (not counted).</p>"
                               if grade.is_new(result) else
                               "<p>Not in this office's 1st round script (not counted).</p>"))
@@ -117,12 +124,12 @@ def build_html(m: Dict, name: str, result: Dict) -> str:
             yes = bool(it.get("happened"))
             good = (not yes) if kind == "red" else yes
             flag = " 🚩" if kind == "red" and yes else ""
-            out.append(f'<h3>{n}. {html.escape(question)} — <span style="color:{GREEN if good else RED}">'
+            out.append(f'<h3>{n}. {html.escape(_you(question))} — <span style="color:{GREEN if good else RED}">'
                        f'{"YES" if yes else "NO"}{flag}</span></h3>')
-            out.append(f"<p>{_linked(it.get('note') or '', share)}</p>")
+            out.append(f"<p>{_linked(_you(it.get('note') or ''), share)}</p>")
             if key == "commute":
                 out.append("<p><i>Address in the Zoom chat: chat messages are not in the Fathom "
-                           "transcript, so this is only caught if she says it out loud.</i></p>")
+                           "transcript, so this is only caught if you say it out loud.</i></p>")
     out.append("<h2>❓ Applicants' questions</h2>")
     qs = result.get("applicant_questions") or []
     if not qs:
@@ -130,7 +137,7 @@ def build_html(m: Dict, name: str, result: Dict) -> str:
                    "schedule, scam, hourly pay, specific city).</p>")
     for q in qs:
         out.append(f"<p><b>{html.escape(q.get('topic') or '')}:</b> {_linked(q.get('question') or '', share)}"
-                   f"<br><b>Answer:</b> {_linked(q.get('answer') or '', share)}</p>")
+                   f"<br><b>Answer:</b> {_linked(_you(q.get('answer') or ''), share)}</p>")
     out.append("</body></html>")
     return "\n".join(out)
 

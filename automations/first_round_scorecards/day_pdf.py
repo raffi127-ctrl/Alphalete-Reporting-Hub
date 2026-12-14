@@ -417,7 +417,13 @@ _AGREE = {"is": "are", "was": "were", "has": "have", "does": "do", "doesn't": "d
           "isn't": "aren't", "wasn't": "weren't", "hasn't": "haven't", "says": "say",
           "asks": "ask", "gives": "give", "covers": "cover", "mentions": "mention",
           "explains": "explain", "goes": "go", "uses": "use", "tells": "tell", "skips": "skip"}
-_HER_VERB = {"explain", "say", "ask", "do", "cover", "go", "give", "tell", "read", "use",
+# "her" before one of these is the person ("encourage her to ..." -> "you to"),
+# before anything else it's "your" ("her pitch" -> "your pitch")
+_HER_VERB = {"to", "that", "the", "a", "an", "and", "or", "but", "if", "when", "about", "on",
+             "in", "at", "for", "with", "from", "by", "so", "how", "what", "why", "it", "back",
+             "again", "through", "up", "down", "out", "off", "over", "now", "then", "more",
+             "before", "after", "know", "feel", "think", "slow", "keep", "focus", "practice",
+             "explain", "say", "ask", "do", "cover", "go", "give", "tell", "read", "use",
              "answer", "mention", "book", "offer", "skip", "check"}
 
 

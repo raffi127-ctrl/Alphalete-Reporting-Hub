@@ -194,7 +194,7 @@ class DocAndBoardTest(unittest.TestCase):
         page = doc.build_html(meeting(1, "2026-12-11T15:00:00Z"), "Valentina",
                               new_result(chit_chat=False))
         self.assertIn("New 1st round script (Valentina&#x27;s test)", page)
-        self.assertIn("Did she do the chit-chat", page)
+        self.assertIn("Did you do the chit-chat", page)
         self.assertNotIn("Did she cover the schedule (full time, in person, day shifts", page)
 
     def test_board_reads_her_questions_back(self):

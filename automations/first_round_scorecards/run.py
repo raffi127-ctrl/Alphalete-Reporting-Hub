@@ -188,13 +188,13 @@ def reply_text(m: Dict, result: Optional[Dict], *, skipped: str = "",
         lines += [f"• _\"{line}\"_" for _, line, _ in gaps]
     wrong = grade.verbiage(result)
     if wrong:
-        # what she said next to the script line; each one cost points
+        # what was said next to the script line; each one cost points
         lines.append(f"✏️ *Incorrect verbiage: {len(wrong)}* (-{grade.VERBIAGE_COST:g} item each)")
-        lines += [f"• She said: {note}\n    Script: _\"{line}\"_" for _, line, note in wrong]
+        lines += [f"• You said: {day_pdf._you(note)}\n    Script: _\"{line}\"_" for _, line, note in wrong]
     coaching = [c.strip() for c in result.get("coaching") or [] if c.strip()][:3]
     if coaching:
         lines.append("*Coaching:*")
-        lines += [f"• {c}" for c in coaching]
+        lines += [f"• {day_pdf._you(c)}" for c in coaching]
     lines.append(link)
     return "\n".join(lines)
 

@@ -321,7 +321,7 @@ def person_text(name: str, avg: int, mine: List[Dict]) -> str:
         blocks.append(["❌ *Most missed*"] + _bullets(_top(missed)))
     tips = next((r["coaching"] for r in reversed(mine) if r.get("coaching")), [])
     if tips:
-        tips = [f"• {board._first_sentence(t)}" for t in tips[:2]]
+        tips = [f"• {day_pdf._you(board._first_sentence(t))}" for t in tips[:2]]
         # a blank line between tips too: each is a long sentence
         blocks.append(["💡 *Feedback*"] + [x for t in tips for x in ("", t)][1:])
     audits = [f"<{_doc_url(r['doc'])}|{_clock(r.get('time'))}>" for r in mine if r.get("doc")]
