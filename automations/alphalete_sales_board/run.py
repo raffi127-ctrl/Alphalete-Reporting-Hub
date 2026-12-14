@@ -618,9 +618,13 @@ def sweep(day: dt.date, *, apply_writes: bool, send: bool,
         # One resolve+send per room. A group that can't be resolved must not
         # cost the others their scoreboard, so each is attempted on its own.
         # flag_missing=False: the players see the sales, not the paperwork.
+        # Spectrum off the reps' #alphalete-sales posts, same as the live
+        # board (Megan 2026-12-14); None if Slack can't be read.
+        from automations.alphalete_sales_board import spectrum_slack as SS
         body = N.leaderboard(today, [], week_to_date(grid, day), missing,
                              goal=fill.board_goal(grid), flag_missing=False,
-                             teams=team_book, stats=stats)
+                             teams=team_book, stats=stats,
+                             spectrum=SS.read_today(day, log=_log))
         for group in C.END_OF_DAY_GROUPS:
             try:
                 N.text_group(group, body, dry_run=not send, log=_log)

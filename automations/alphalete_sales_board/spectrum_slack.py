@@ -1,0 +1,315 @@
+"""Spectrum sales for the live scoreboard, counted off the reps' own Slack posts.
+
+WHY SLACK. Spectrum (Charter) has no live sale tracking yet -- the Order Log
+in Charter's Tableau only lands the next morning. So the day's Spectrum sales
+are what the reps post in #alphalete-sales, and nowhere else (Megan
+2026-12-14: "we'll just have to count the Slack postings").
+
+THE POST. Every sale, the seller re-posts the room's running tally with their
+own line added. It carries an AT&T (FIBER) section and a Spectrum section; the
+newest post holds the whole day. Read across Mon 12/7 - Mon 12/14:
+
+    :wireless:Spectrum Cats:wireless:      <- header; also "SPECTRUM",
+                                              "*Spectrum CATS*:monkey:", "Spectrum"
+    Erron:wireless:                        <- 1 Spectrum Internet
+    Tori :wireless: :iphone: :iphone:      <- 1 Internet + 2 mobile lines
+    Chloe/ Ronnaee :wireless::tv:          <- a shared sale (ride-along): one
+                                              line, counted ONCE, both names shown
+    Nik:wireless:(2gig)                    <- notes in brackets are ignored
+    *Gage* :wireless::wireless:            <- bold names (Saturday's format)
+    7/32                                   <- the room's own running count: ends
+                                              the section, never used as the number
+
+WHAT COUNTS (Megan 2026-12-14: "1 Spectrum internet for Erron, Gage, Khalil
+and Tori. And then Tori also got 2 Spectrum lines"):
+    :wireless:                    -> Spectrum INT
+    :iphone: / :calling:          -> Spectrum NL (a mobile line)
+    :tv:                          -> Spectrum TV
+Nothing else: a home-phone (:phone:, :telephone_receiver:) is not in the room's
+own count either, and the odd sticker on a name (:female_fairy:) is not a sale.
+The room's "N/M" number is hand-kept and drifts by a sale or two (12/14: the
+lines add to 6, the post says 7), so it is never the source.
+
+NOT A SUM OF POSTS: each post is the whole day so far, and summing them would
+count Erron once per post after his sale. Each LINE counts once, at the
+highest it reached today -- see day_rows() for the stale copies and renamed
+lines that rule is there for.
+
+Never raises into a caller: no token, no channel, a Slack hiccup -> None, and
+the scoreboard goes out without its Spectrum block rather than not at all.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+# Whose scoreboard carries it: Raf's office (icd_alerts.offices key), the only
+# one whose reps sell Spectrum and post it in this channel.
+OFFICE_KEYS = ("raf",)
+
+CHANNEL_ID = "C068PH3RFSM"            # #alphalete-sales (where the reps post)
+CHANNEL_NAME = "#alphalete-sales"
+LUCY = "U0BCG8F9B5Z"                  # Lucy Reporting -- her own posts are not sales
+TZ = "America/Chicago"
+
+PRODUCTS = ("Int", "TV", "NL")
+EMOJI = {
+    "wireless": "Int",
+    "signal_strength": "Int",          # the same 📶 under its other name
+    "iphone": "NL",
+    "calling": "NL",
+    "mobile_phone": "NL",
+    "tv": "TV",
+}
+_UNICODE = {"\U0001F4F6": "Int", "\U0001F4F1": "NL", "\U0001F4F2": "NL",
+            "\U0001F4FA": "TV"}
+
+_CODE = re.compile(r":([a-z0-9_+\-']+):")
+# "7/32", "*28/54*", "*ATT: 28/54*", "2/39 (edited)", "1/30 (not sure ...)"
+_TALLY = re.compile(r"^[\s*_~]*(?:[a-z&]+\s*:\s*)?\d+\s*/\s*(?:\d+|\?+)[\s*_~]*(?:\(.*\))?\s*$",
+                    re.I)
+
+STATE_PATH = (Path.home() / ".config" / "recruiting-report"
+              / "spectrum_slack_seen.json")
+
+
+# --- reading one post ---------------------------------------------------------
+def _words(line: str) -> str:
+    """The line's words only: emoji codes, markdown and punctuation gone."""
+    s = _CODE.sub(" ", line or "")
+    s = re.sub(r"[^A-Za-z ]+", " ", s)
+    return " ".join(s.split()).lower()
+
+
+def is_header(line: str) -> bool:
+    """'Spectrum', 'SPECTRUM', 'Spectrum Cats', '*Spectrum CATS*:monkey:' --
+    the word Spectrum and at most two more words. 'SPECTRUM 25 GOAL CRUSHED'
+    and 'Sold 2 Gigs (spectrum)' are cheers, not a section."""
+    w = _words(line).split()
+    return bool(w) and w[0] == "spectrum" and len(w) <= 2
+
+
+def is_other_header(line: str) -> bool:
+    """The AT&T section's header -- ':wireless:FIBER:wireless:',
+    ':money_with_wings::bat:FIBER:bat:...', 'FIBER/COAXE', 'ATT'. It can carry
+    a :wireless: of its own, which must not read as somebody's sale."""
+    w = _words(line).split()
+    return bool(w) and len(w) <= 3 and any(x in ("fiber", "att") for x in w) \
+        or _words(line) in ("at t",)
+
+
+def units(line: str) -> Dict[str, int]:
+    """{'Int': n, 'TV': n, 'NL': n} for the product marks on one line."""
+    out = {k: 0 for k in PRODUCTS}
+    for code in _CODE.findall(line or ""):
+        p = EMOJI.get(code.lower())
+        if p:
+            out[p] += 1
+    for ch, p in _UNICODE.items():
+        out[p] += (line or "").count(ch)
+    return out
+
+
+def names_on(line: str) -> List[str]:
+    """'Chloe/ Ronnaee :wireless:' -> ['Chloe', 'Ronnaee']; 'Ian/caden-' ->
+    ['Ian', 'Caden']. Whatever comes before the first emoji, split on '/'."""
+    head = re.split(r":[a-z0-9_+\-']+:|[\U0001F300-\U0001FAFF]", line or "",
+                    maxsplit=1)[0]
+    head = re.sub(r"\(.*?\)", " ", head)
+    out = []
+    for part in head.split("/"):
+        nm = " ".join(re.sub(r"[^A-Za-z' ]+", " ", part).split()).strip(" '")
+        if nm:
+            out.append(nm[:1].upper() + nm[1:])
+    return out
+
+
+def parse_post(text: str) -> Optional[List[Dict]]:
+    """The Spectrum lines of one post, or None when it has no Spectrum section.
+
+    [{'names': ['Tori'], 'Int': 1, 'TV': 0, 'NL': 2}, ...] in posted order.
+    The section runs from its header to the room's 'N/M' line, the next
+    section's header (FIBER / ATT), or the end of the post. A line with no
+    product mark is skipped (a shout-out, a sticker), never a zero row."""
+    lines = (text or "").replace("\r", "").split("\n")
+    start = next((i for i, l in enumerate(lines) if is_header(l)), None)
+    if start is None:
+        return None
+    rows: List[Dict] = []
+    for line in lines[start + 1:]:
+        if _TALLY.match(line) or is_header(line) or is_other_header(line):
+            break
+        u = units(line)
+        if not any(u.values()):
+            continue
+        nm = names_on(line)
+        if not nm:
+            continue
+        rows.append(dict(names=nm, **u))
+    return rows
+
+
+def total(rows: Sequence[Dict]) -> int:
+    return sum(int(r.get(k, 0)) for r in rows or () for k in PRODUCTS)
+
+
+def _names_key(names) -> frozenset:
+    return frozenset(n.lower() for n in names or ())
+
+
+def day_rows(messages: Sequence[Dict]) -> Tuple[List[Dict], Optional[str]]:
+    """(rows, ts of the newest Spectrum post) for one day's channel history.
+
+    EVERY LINE SEEN TODAY, AT ITS HIGHEST COUNT -- not just the newest post.
+    Two people selling in the same minute each re-post the copy they had, and
+    one of them drops the other's line. Read 12/7-12/14: Fri 12/11 7:23 PM
+    lost Jacob/Mo and Tori/Khalil for an hour; Thu 12/10 8:29 PM lost
+    Milagros for good. A line's count only ever grows, so its highest is its
+    count.
+
+    A RENAMED LINE IS ONE SALE: 'Amarea/Troy' re-posted as 'Amarea' (Fri
+    12/11) is folded into the later spelling when one name list holds the
+    other and the two never sat in the same post. Two lines that DID share a
+    post ('Khalil/Jordan' and 'Tori/Khalil') are two sales, always."""
+    posts = []
+    for m in sorted(messages or (), key=lambda m: float(m.get("ts") or 0)):
+        if m.get("user") == LUCY or m.get("bot_id"):
+            continue
+        if m.get("subtype") not in (None, "thread_broadcast"):
+            continue
+        rows = parse_post(m.get("text") or "")
+        if rows is not None:
+            posts.append((m.get("ts"), rows))
+    if not posts:
+        return [], None
+
+    best: Dict[frozenset, Dict] = {}      # line -> latest spelling, highest counts
+    last: Dict[frozenset, int] = {}       # line -> index of the last post holding it
+    together: Dict[frozenset, set] = {}   # line -> lines it shared a post with
+    for i, (_ts, rows) in enumerate(posts):
+        keys = [_names_key(r["names"]) for r in rows]
+        for k, r in zip(keys, rows):
+            old = best.get(k)
+            best[k] = dict(names=list(r["names"]),
+                           **{p: max(int(r.get(p, 0)), int((old or {}).get(p, 0)))
+                              for p in PRODUCTS})
+            last[k] = i
+            together.setdefault(k, set()).update(keys)
+
+    kept: List[frozenset] = []
+    for k in sorted(best, key=lambda k: -last[k]):          # newest lines first
+        into = next((j for j in kept if (k < j or j < k)
+                     and j not in together.get(k, ())), None)
+        if into is None:
+            kept.append(k)
+            continue
+        for p in PRODUCTS:                                    # a rename: same sale
+            best[into][p] = max(best[into][p], best[k][p])
+    order = {k: n for n, k in enumerate(best)}                # first-posted order
+    return [best[k] for k in sorted(kept, key=order.get)], posts[-1][0]
+
+
+# --- who they are -------------------------------------------------------------
+def resolve(rows: Sequence[Dict], teams=None) -> List[Dict]:
+    """Each row with the board's full names and the team it counts for.
+
+    A posted first name becomes the board name when exactly one rep on the
+    board has that first name ('Tori' -> 'Tori Whetsel'); otherwise it is
+    shown as posted. A shared line counts for the first name the board can
+    place on a team. [{'name': shown, 'team': team or '', 'Int', 'TV', 'NL'}]"""
+    from automations.shared import name_case
+    out = []
+    for r in rows or ():
+        shown, team = [], ""
+        for nm in r.get("names") or []:
+            full = teams.first_name_match(nm) if teams is not None else ""
+            shown.append(name_case.titlecase_name(full) if full else nm)
+            if not team and teams is not None and full:
+                team = teams.team_for(full) or ""
+        out.append(dict(name=" / ".join(shown), team=team, key=_key(r),
+                        **{k: int(r.get(k, 0)) for k in PRODUCTS}))
+    return out
+
+
+# --- today's posts --------------------------------------------------------------
+def _midnight(day: dt.date) -> float:
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(TZ)
+    except Exception:  # noqa: BLE001 -- no tz database: the machine's own clock
+        tz = None
+    start = dt.datetime.combine(day, dt.time(0, 0), tzinfo=tz)
+    return start.timestamp()
+
+
+def fetch(day: dt.date, client=None) -> List[Dict]:
+    """The day's top-level posts in #alphalete-sales (Central time)."""
+    if client is None:
+        from automations.shared import slack_metrics_post as smp
+        client = smp._client()
+    oldest = _midnight(day)
+    latest = _midnight(day + dt.timedelta(days=1))
+    out, cursor = [], None
+    for _ in range(20):                     # 4,000 posts: far past any real day
+        kw = dict(channel=CHANNEL_ID, oldest="%.6f" % oldest,
+                  latest="%.6f" % latest, limit=200)
+        if cursor:
+            kw["cursor"] = cursor
+        resp = client.conversations_history(**kw)
+        out += list(resp.get("messages") or [])
+        cursor = ((resp.get("response_metadata") or {}).get("next_cursor") or "")
+        if not cursor:
+            break
+    return out
+
+
+def read_today(day: dt.date, client=None, log=print) -> Optional[List[Dict]]:
+    """The day's Spectrum rows off the reps' posts, or None if Slack can't be
+    read. [] = read fine, nobody has posted a Spectrum sale yet."""
+    try:
+        rows, ts = day_rows(fetch(day, client))
+    except Exception as e:  # noqa: BLE001 -- the block, never the scoreboard
+        log("spectrum (Slack) skipped: %s: %s" % (type(e).__name__, str(e)[:160]))
+        return None
+    log("spectrum (Slack): %d unit(s) on %d line(s)%s" % (
+        total(rows), len(rows),
+        " from %s post %s" % (CHANNEL_NAME, ts) if ts else " -- no Spectrum post yet"))
+    return rows
+
+
+# --- what moved since the last read -------------------------------------------
+def _key(row: Dict) -> str:
+    return "/".join(sorted(n.lower() for n in row.get("names") or []))
+
+
+def moved(day: dt.date, rows: Optional[Sequence[Dict]], *, save: bool,
+          path: Optional[Path] = None) -> List[str]:
+    """Lines (spectrum_slack._key) whose count went UP since the last read today.
+
+    The first read of a day records and reports nothing, like every other
+    first read on this board -- a mid-day start must not flame the whole
+    day's sellers. A count that drops is a correction, never news."""
+    if rows is None:
+        return []
+    path = path or STATE_PATH
+    try:
+        seen = json.loads(path.read_text())
+    except (OSError, ValueError):
+        seen = {}
+    was = seen.get(day.isoformat())
+    now = {_key(r): sum(int(r.get(k, 0)) for k in PRODUCTS) for r in rows}
+    out = []
+    if was is not None:
+        out = [_key(r) for r in rows
+               if now[_key(r)] > int(was.get(_key(r), 0) or 0)]
+    if save:
+        keep = {day.isoformat(): now}
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(keep, indent=1, sort_keys=True))
+        except OSError:
+            pass
+    return out

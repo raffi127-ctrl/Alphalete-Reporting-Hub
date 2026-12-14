@@ -127,8 +127,19 @@ def leaderboard(today: Dict[str, Dict[str, int]], fired: Sequence[str],
                 goal: Optional[int] = None,
                 flag_missing: bool = True,
                 teams=None,
-                stats=()) -> str:
+                stats=(),
+                spectrum=None,
+                spectrum_fired: Sequence[str] = ()) -> str:
     """The scoreboard both chats get.
+
+    `spectrum` (spectrum_slack.read_today rows, or None) adds Raf's Spectrum
+    sales, counted off the reps' own #alphalete-sales posts (Megan
+    2026-12-14). They sit in the rep list like anyone else's, marked
+    Spectrum; get their own Spectrum INT / TV / NL's lines under the AT&T
+    ones; count toward their team; and TOTALS becomes AT&T + Spectrum.
+    None = no Spectrum block at all, which is every other office -- and
+    Raf's too on a tick where Slack could not be read. `spectrum_fired` =
+    the lines (spectrum_slack._key) that moved since the last read.
 
     OUR layout -- full names, the breakdown always shown, the weekly goal --
     which Megan prefers to the other system's (2026-08-26). What was taken from
@@ -155,12 +166,25 @@ def leaderboard(today: Dict[str, Dict[str, int]], fired: Sequence[str],
         missing = ()
     rows.sort(key=lambda kv: -rep_total(kv[1]))
 
-    lines = []
+    ranked = []
     for rep, m in rows:
         line = _line(rep, m)
         if rep in set(fired):
             line += " " + FIRE
-        lines.append(line)
+        ranked.append((rep_total(m), line))
+    spec = []
+    if spectrum is not None:
+        from automations.alphalete_sales_board import spectrum_slack as SS
+        spec = [e for e in SS.resolve(spectrum, teams) if _spec_total(e)]
+        for e in spec:
+            line = _spectrum_line(e)
+            if e["key"] in set(spectrum_fired or ()):
+                line += " " + FIRE
+            ranked.append((_spec_total(e), line))
+    # One ranking for everybody who sold, AT&T ahead of Spectrum on a tie
+    # (stable sort), so the top of the post still reads highest first.
+    ranked.sort(key=lambda t: -t[0])
+    lines = [line for _n, line in ranked]
 
     for item in missing:
         lines.append("%s %s - %s" % (
@@ -176,9 +200,23 @@ def leaderboard(today: Dict[str, Dict[str, int]], fired: Sequence[str],
     lines.append("Upgrades: %d" % totals["Int Up"])
     lines.append("DTV: %d" % totals["DTV"])
     lines.append("NL's: %d" % totals["NL"])
-    lines.append("%s TOTALS: %d" % (TROPHY, sum(totals[k] for k in COUNTED)))
+    grand = sum(totals[k] for k in COUNTED)
+    if spectrum is not None:
+        # Megan 2026-12-14: "a section that says Spectrum NLs INT, and then
+        # do an overall total". TV only on a day somebody sold it -- it is
+        # rare, and a zero line every day is noise nobody asked for.
+        st = {k: sum(e[k] for e in spec) for k in ("Int", "TV", "NL")}
+        lines.append("")
+        lines.append("Spectrum INT: %d" % st["Int"])
+        if st["TV"]:
+            lines.append("Spectrum TV: %d" % st["TV"])
+        lines.append("Spectrum NL's: %d" % st["NL"])
+        lines.append("")
+        grand += sum(st.values())
+    lines.append("%s TOTALS: %d" % (TROPHY, grand))
     if teams is not None:
-        lines.extend(team_lines(counted, teams))
+        lines.extend(team_lines(counted, teams,
+                                extra=[(e["team"], _spec_total(e)) for e in spec]))
     lines.extend(headcount_lines(stats))
     # NO GOAL LINE (Megan 2026-08-26, twice). There is no maintained source for
     # one. The brief's example said 80; the board has a cell literally labelled
@@ -213,18 +251,36 @@ def headcount_lines(stats) -> List[str]:
     return out
 
 
-def team_lines(counted, teams) -> List[str]:
+def _spec_total(e: Dict) -> int:
+    return sum(int(e.get(k, 0)) for k in ("Int", "TV", "NL"))
+
+
+def _spectrum_line(e: Dict) -> str:
+    """'Tori Whetsel 3 (Spectrum: 1 Int, 2 NL)'. A shared sale shows every
+    name on it, as the room posted it: 'Chloe Smith / Ronnae 2 (...)'."""
+    parts = ["%d %s" % (e[k], k) for k in ("Int", "TV", "NL") if e.get(k)]
+    return "%s %d (Spectrum: %s)" % (e["name"], _spec_total(e), ", ".join(parts))
+
+
+def team_lines(counted, teams, extra=()) -> List[str]:
     """One 'Team: n' line per team, highest first, under the TOTALS line.
 
     Every team on the board shows, a zero included -- a team missing from the
     list reads like a bug, a zero reads like a race. A rep the board can't
     place lands in Unassigned, which shows only when it has sales, so the team
-    lines always add up to TOTALS."""
+    lines always add up to TOTALS.
+
+    `extra` = (team, units) already placed by the caller -- Raf's Spectrum
+    sales, whose team spectrum_slack.resolve found off the posted first
+    name ('' = it couldn't, so Unassigned)."""
     from automations.weekly_knock_dispositions.teams import UNASSIGNED
     score = {t: 0 for t in teams.teams if t != UNASSIGNED}
     for rep, m in counted:
         t = teams.team_for(short_name(rep)) or teams.team_for(rep) or UNASSIGNED
         score[t] = score.get(t, 0) + rep_total(m)
+    for t, n in extra or ():
+        t = t or UNASSIGNED
+        score[t] = score.get(t, 0) + int(n or 0)
     if not score.get(UNASSIGNED):
         score.pop(UNASSIGNED, None)
     order = sorted(score, key=lambda t: (t == UNASSIGNED, -score[t], t.lower()))

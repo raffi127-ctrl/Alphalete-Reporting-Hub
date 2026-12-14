@@ -626,7 +626,8 @@ def _money_of(money, raw, nl, air):
 
 
 def scoreboard_text(sales: Dict, fired: List[str], campaign=None,
-                    show=None, teams=None, money=None) -> str:
+                    show=None, teams=None, money=None, spectrum=None,
+                    spectrum_fired=()) -> str:
     """The day's standings for an office's TEXT GROUP -- Raf's partner-chat
     layout, off the office's own relayed sales (Megan, 2026-09-22: "for
     those enrolled in LucyECO can we build out this for their text alerts
@@ -680,13 +681,18 @@ def scoreboard_text(sales: Dict, fired: List[str], campaign=None,
             named[shown] = dict(m or {})
     flames = [alias.get(_rep_key(f) or f, f)
               for f in ((show(r) if show else r) for r in (fired or []))]
-    if not any(N.rep_total(m) for m in named.values()):
+    # A Spectrum sale alone is a board too (Raf's, spectrum_slack): an AT&T
+    # zero with Spectrum on the board must not read as "nobody sold".
+    spec_units = sum(int(r.get(k, 0) or 0) for r in (spectrum or ())
+                     for k in ("Int", "TV", "NL"))
+    if not any(N.rep_total(m) for m in named.values()) and not spec_units:
         return ""
     # `teams` = the office's own sales-board team book (Raf's, 2026-11-05:
     # "We want the team stats on there every post"); None for an office
     # with no board, which keeps the old shape.
     return N.leaderboard(named, flames, None, (), flag_missing=False,
-                         teams=teams)
+                         teams=teams, spectrum=spectrum,
+                         spectrum_fired=spectrum_fired)
 
 
 def _rep_key(name: str) -> str:
@@ -944,10 +950,11 @@ def _week_team_block(key, day, office, sales, show, teams, log=print) -> str:
 
 
 def _standings_board(key, day, office, board_sales, flames, show, tab,
-                     knocks_today, log=print):
+                     knocks_today, log=print, spectrum=None, spectrum_fired=()):
     """The whole day's standings the text group gets -- the scoreboard plus
     the headcount block, zero names and no-row note. Returns (board,
-    knocks_today) so the knocks are read at most once a pass."""
+    knocks_today) so the knocks are read at most once a pass. `spectrum` =
+    Raf's Spectrum rows off Slack (alphalete_sales_board.spectrum_slack)."""
     from automations.icd_alerts import config as _CFG
     from automations.icd_alerts import knocks_post as _KP
     from automations.icd_alerts import vantura_teams as _VT
@@ -957,7 +964,8 @@ def _standings_board(key, day, office, board_sales, flames, show, tab,
     week_only = key in _VT.WEEK_EVERY_POST
     board = scoreboard_text(board_sales, flames, office.campaign, show,
                             teams=None if week_only else teams,
-                            money=_text_money(key, day, log=log))
+                            money=_text_money(key, day, log=log),
+                            spectrum=spectrum, spectrum_fired=spectrum_fired)
     if not board:
         return board, knocks_today
     board += _week_team_block(key, day, office, board_sales, show, teams, log)
@@ -2433,12 +2441,28 @@ def _run(day: Optional[dt.date], *, send: bool, only: Optional[str], log,
         # _TextSender). A group that cannot be resolved must not cost the
         # channel its alert, and must not stop 'Last Posted' being written (a
         # retry would re-announce).
-        if (sold or (sales_baseline and merged_sales)) and texts.get(key)                 and key in TEXT_PAUSED:
+        #
+        # RAF'S SPECTRUM SALES ride the same board (Megan 2026-12-14),
+        # counted off the reps' own tally posts in #alphalete-sales --
+        # Spectrum has no live tracking yet. A new Spectrum line moves the
+        # standings the way an AT&T sale does. A Slack read that fails leaves
+        # spec None: the board goes out without its Spectrum block.
+        spec, spec_moved = None, []
+        if texts.get(key):
+            from automations.alphalete_sales_board import spectrum_slack as _SS
+            if key in _SS.OFFICE_KEYS:
+                spec = _SS.read_today(
+                    day, log=lambda m, k=key: log("%-10s %s" % (k, m)))
+                spec_moved = _SS.moved(day, spec, save=send)
+        if (sold or spec_moved or (sales_baseline and merged_sales)) \
+                and texts.get(key) and key in TEXT_PAUSED:
             log("%-10s standings text paused -- %s" % (key, TEXT_PAUSED[key]))
-        elif (sold or (sales_baseline and merged_sales)) and texts.get(key):
+        elif (sold or spec_moved or (sales_baseline and merged_sales)) \
+                and texts.get(key):
             board, knocks_today = _standings_board(
                 key, day, office, board_sales, [] if sales_baseline else sold,
-                show, tab, knocks_today, log)
+                show, tab, knocks_today, log,
+                spectrum=spec, spectrum_fired=spec_moved)
             if board and not can_text:
                 log("%-10s standings text skipped -- this machine cannot "
                     "send iMessage" % key)

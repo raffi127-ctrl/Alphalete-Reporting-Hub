@@ -1,0 +1,240 @@
+"""Spectrum sales off the reps' #alphalete-sales tally posts.
+
+Every post below is a real one from the week of 12/7-12/14 (names and
+emoji exactly as posted), so a format the room actually uses is pinned.
+
+    python -m unittest automations.alphalete_sales_board.test_spectrum_slack
+"""
+import datetime as dt
+import tempfile
+import unittest
+from pathlib import Path
+
+from automations.alphalete_sales_board import notify as N
+from automations.alphalete_sales_board import spectrum_slack as S
+from automations.weekly_knock_dispositions import teams as T
+
+# Mon 12/14 2:12 PM, Tori Whetsel -- the post Megan read out: "1 Spectrum
+# internet for Erron, Gage, Khalil and Tori. And then Tori also got 2 lines."
+TORI = """:dragon::money_with_wings:FIBER:money_with_wings::dragon:
+
+Hank :up:
+
+1/??
+
+:wireless: Spectrum :wireless:
+
+Erron:wireless:
+Gage:wireless:
+Khalil:wireless:
+Tori :wireless: :iphone: :iphone:
+
+7/32
+
+
+
+S/O @Bas <@U060MNFQLJ1|Willie (mineiga) Henderson> for setting the standard"""
+
+# Sat 12/12 -- bold names, a plain "*Spectrum*" header after the AT&T tally.
+SATURDAY = """:fire::dog2:*FIBER*:dog2::fire:
+*Macie* :kiss::iphone::iphone::iphone::iphone:
+*Aidan* :crossed_swords::crossed_swords::iphone::iphone::iphone::iphone:
+*28/54*
+*Spectrum*
+*Gage* :wireless::wireless:
+*Rayner*:wireless::wireless::iphone:
+Kaniyah:tv::wireless::wireless::telephone_receiver::calling::calling::calling::calling:"""
+
+# Fri 12/11 -- AT&T first with its own :wireless: header, Spectrum after.
+FRIDAY = """:wireless:FIBER:wireless:
+
+Tony- :dragon::tv:
+Aidan- :crossed_swords::iphone::iphone::iphone::iphone::iphone::iphone:
+9/75
+
+:wireless:SPECTRUM:wireless:
+Ian/caden-:wireless:
+Rayner:wireless:
+2/39 (edited)"""
+
+# Mon 12/7 -- notes in brackets, a second sale on the same line, a sticker.
+MONDAY = """:wireless:FIBER/COAXE:eyes:
+
+:wireless:Spectrum Cats:wireless:
+
+Nik:wireless:(2gig)
+Aric/Erron:wireless::wireless: (2gig + Home Wifi) (2gig)
+Charlie :wireless: (2gig) +:wireless:(2gig)
+Milagros :female_fairy::skin-tone-3:
+Alex :wireless::iphone::iphone::iphone::phone:
+28/35"""
+
+
+def msg(text, ts, user="U0CPTFL13LJ"):
+    return {"text": text, "ts": "%d.000100" % ts, "user": user}
+
+
+def section(names_counts):
+    """A tally post holding these lines: [('Tori', 1, 0, 2), ...]."""
+    lines = [":wireless:Spectrum Cats:wireless:", ""]
+    for nm, i, tv, nl in names_counts:
+        lines.append(nm + ":wireless:" * i + ":tv:" * tv + ":iphone:" * nl)
+    return "\n".join(lines + ["", "%d/30" % sum(i + tv + nl for _, i, tv, nl in names_counts)])
+
+
+def book():
+    pairs = [("tori whetsel", "Alphaletes"), ("erron ferrand", "Alphaletes"),
+             ("gage schemet", "Alphaletes"), ("khalil lofton", "Alphaletes"),
+             ("hank tran", "Se7en Sins"), ("alex one", "Ceaseless"),
+             ("alex two", "Hashiras")]
+    return T.TeamBook(teams=["Alphaletes", "Ceaseless", "Hashiras", "Se7en Sins"],
+                      _exact=dict(pairs), _plain=dict(pairs), _short={})
+
+
+def counts(rows):
+    return [("/".join(r["names"]), r["Int"], r["TV"], r["NL"]) for r in rows]
+
+
+class ReadOnePost(unittest.TestCase):
+    def test_megans_reading_of_todays_post(self):
+        self.assertEqual(counts(S.parse_post(TORI)),
+                         [("Erron", 1, 0, 0), ("Gage", 1, 0, 0),
+                          ("Khalil", 1, 0, 0), ("Tori", 1, 0, 2)])
+
+    def test_the_fiber_section_is_never_spectrum(self):
+        # Hank's :up: and Aidan's six :iphone: are AT&T, above the header.
+        self.assertEqual(S.total(S.parse_post(TORI)), 6)
+        self.assertEqual(counts(S.parse_post(FRIDAY)),
+                         [("Ian/Caden", 1, 0, 0), ("Rayner", 1, 0, 0)])
+
+    def test_saturday_bold_names_and_mixed_marks(self):
+        # Kaniyah: 1 TV, 2 Int, 4 lines; the home phone is not counted.
+        self.assertEqual(counts(S.parse_post(SATURDAY)),
+                         [("Gage", 2, 0, 0), ("Rayner", 2, 0, 1),
+                          ("Kaniyah", 2, 1, 4)])
+
+    def test_notes_second_sale_and_stickers(self):
+        self.assertEqual(counts(S.parse_post(MONDAY)),
+                         [("Nik", 1, 0, 0), ("Aric/Erron", 2, 0, 0),
+                          ("Charlie", 2, 0, 0), ("Alex", 1, 0, 3)])
+
+    def test_cheers_are_not_a_section(self):
+        for text in ("SPECTRUM 25 GOAL CRUSHED :raised_hands:",
+                     "Sold 2 Gigs (spectrum)",
+                     "S/O Spectrum Team :clap: WISS Tearing It Up!!!",
+                     "Bill said Spectrum is slow at changing"):
+            self.assertIsNone(S.parse_post(text), text)
+
+    def test_empty_section_reads_zero_not_none(self):
+        self.assertEqual(S.parse_post(":wireless:FIBER:wireless:\n\n1/??\n\n"
+                                      ":wireless:Spectrum Cats:wireless:"), [])
+
+
+class ReadTheDay(unittest.TestCase):
+    def test_posts_are_not_summed(self):
+        ms = [msg(section([("Erron", 1, 0, 0)]), 1),
+              msg(section([("Erron", 1, 0, 0), ("Gage", 1, 0, 0)]), 2)]
+        rows, ts = S.day_rows(ms)
+        self.assertEqual(S.total(rows), 2)
+        self.assertEqual(ts, "2.000100")
+
+    def test_a_stale_copy_does_not_lose_a_sale(self):
+        # Fri 12/11 7:23 PM: a re-post from an older copy dropped two lines.
+        ms = [msg(section([("Leo", 2, 0, 0), ("Jacob/Mo", 1, 0, 0),
+                           ("Tori/Khalil", 1, 0, 0)]), 1),
+              msg(section([("Leo", 3, 0, 0), ("Jacob/Mo", 1, 0, 0),
+                           ("Tori/Khalil", 1, 0, 0)]), 2),
+              msg(section([("Leo", 2, 0, 0)]), 3),            # the stale copy
+              msg(section([("Leo", 2, 0, 0), ("Kaniyah/Madhu", 1, 0, 0)]), 4)]
+        rows, _ = S.day_rows(ms)
+        self.assertEqual(sorted(counts(rows)),
+                         [("Jacob/Mo", 1, 0, 0), ("Kaniyah/Madhu", 1, 0, 0),
+                          ("Leo", 3, 0, 0), ("Tori/Khalil", 1, 0, 0)])
+
+    def test_a_renamed_line_is_one_sale(self):
+        # Fri 12/11: "Amarea/Troy" re-posted as "Amarea", then her 2nd sale.
+        ms = [msg(section([("Amarea/Troy", 1, 0, 0)]), 1),
+              msg(section([("Amarea", 1, 0, 0)]), 2),
+              msg(section([("Amarea", 2, 0, 0)]), 3)]
+        self.assertEqual(counts(S.day_rows(ms)[0]), [("Amarea", 2, 0, 0)])
+
+    def test_lines_that_shared_a_post_are_two_sales(self):
+        ms = [msg(section([("Khalil/Jordan", 1, 0, 0), ("Khalil", 1, 0, 0)]), 1)]
+        self.assertEqual(S.total(S.day_rows(ms)[0]), 2)
+
+    def test_lucys_posts_are_ignored(self):
+        ms = [msg(section([("Erron", 1, 0, 0)]), 1),
+              msg(section([("Erron", 5, 0, 0)]), 2, user=S.LUCY)]
+        self.assertEqual(S.total(S.day_rows(ms)[0]), 1)
+
+
+class Moved(unittest.TestCase):
+    def test_first_read_records_then_reports_increases(self):
+        day = dt.date(2026, 12, 14)
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "seen.json"
+            first = S.parse_post(TORI)
+            self.assertEqual(S.moved(day, first, save=True, path=p), [])
+            more = first[:3] + [dict(names=["Tori"], Int=2, TV=0, NL=2)]
+            self.assertEqual(S.moved(day, more, save=False, path=p), ["tori"])
+            self.assertEqual(S.moved(day, more, save=False, path=p), ["tori"],
+                             "a dry run must not move the record")
+            self.assertEqual(S.moved(day, None, save=True, path=p), [])
+
+
+class Names(unittest.TestCase):
+    def test_first_name_to_board_name_and_team(self):
+        out = S.resolve(S.parse_post(TORI), book())
+        self.assertEqual([(e["name"], e["team"]) for e in out],
+                         [("Erron Ferrand", "Alphaletes"), ("Gage Schemet", "Alphaletes"),
+                          ("Khalil Lofton", "Alphaletes"), ("Tori Whetsel", "Alphaletes")])
+
+    def test_two_reps_with_that_first_name_is_left_as_posted(self):
+        out = S.resolve([dict(names=["Alex"], Int=1, TV=0, NL=0)], book())
+        self.assertEqual((out[0]["name"], out[0]["team"]), ("Alex", ""))
+
+    def test_shared_sale_counts_for_the_first_name_the_board_places(self):
+        out = S.resolve([dict(names=["Mo", "Tori"], Int=1, TV=0, NL=0)], book())
+        self.assertEqual((out[0]["name"], out[0]["team"]), ("Mo / Tori Whetsel", "Alphaletes"))
+
+
+class Scoreboard(unittest.TestCase):
+    HANK = {"Hank Tran": {"Int": 0, "Int Up": 1, "DTV": 0, "NL": 0}}
+
+    def test_todays_board_with_spectrum(self):
+        text = N.leaderboard(self.HANK, [], None, (), flag_missing=False,
+                             teams=book(), spectrum=S.parse_post(TORI),
+                             spectrum_fired=["tori"])
+        lines = text.split("\n")
+        self.assertEqual(lines[0], "Tori Whetsel 3 (Spectrum: 1 Int, 2 NL) " + N.FIRE)
+        self.assertIn("Hank Tran 1 (1 Up)", lines)
+        self.assertIn("Erron Ferrand 1 (Spectrum: 1 Int)", lines)
+        i = lines.index("NL's: 0")
+        self.assertEqual(lines[i + 1:i + 6],
+                         ["", "Spectrum INT: 4", "Spectrum NL's: 2", "",
+                          N.TROPHY + " TOTALS: 7"])
+        self.assertIn("Alphaletes: 6 " + N.GOLD, lines)
+        self.assertIn("Se7en Sins: 1", lines)
+
+    def test_tv_line_only_when_sold(self):
+        text = N.leaderboard({}, [], spectrum=[dict(names=["Jeny"], Int=1, TV=1, NL=0)])
+        self.assertIn("Spectrum TV: 1", text)
+        self.assertIn(N.TROPHY + " TOTALS: 2", text)
+        self.assertNotIn("Spectrum TV", N.leaderboard({}, [], spectrum=S.parse_post(TORI)))
+
+    def test_no_spectrum_read_is_the_old_board_exactly(self):
+        old = N.leaderboard(self.HANK, [], None, (), flag_missing=False, teams=book())
+        self.assertEqual(old, N.leaderboard(self.HANK, [], None, (), flag_missing=False,
+                                            teams=book(), spectrum=None))
+        self.assertNotIn("Spectrum", old)
+        self.assertIn(N.TROPHY + " TOTALS: 1", old)
+
+    def test_spectrum_alone_still_posts_on_the_eco_path(self):
+        from automations.icd_alerts import post as P
+        text = P.scoreboard_text({}, [], None, spectrum=S.parse_post(TORI))
+        self.assertIn(N.TROPHY + " TOTALS: 6", text)
+        self.assertEqual(P.scoreboard_text({}, [], None, spectrum=[]), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -116,6 +116,16 @@ class TeamBook:
         canon = alias_to_canonical(rep, self.aliases)
         return self._team_for(canon) if canon != rep else ""
 
+    def first_name_match(self, first: str) -> str:
+        """The one board rep whose first name this is ('tori' -> 'tori
+        whetsel'), or '' when none or several are. For posts that give a
+        first name only -- the reps' Spectrum tally in #alphalete-sales."""
+        f = _plain(first)
+        if not f or " " in f:
+            return f if f in self._plain else ""
+        hits = [k for k in self._plain if k.split(" ", 1)[0] == f]
+        return hits[0] if len(hits) == 1 else ""
+
     def _team_for(self, rep: str) -> str:
         n = _norm(rep)
         if n in self._exact:
