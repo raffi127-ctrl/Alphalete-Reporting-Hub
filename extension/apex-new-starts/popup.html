@@ -386,6 +386,22 @@
   .bd-grid tbody tr:hover td.bg-fail {
       background: #FF1E1E; color: #000; font-weight: 800; }
 
+  /* UNPERFORMABLE LOSES THE SAME FIGHT, and for the same reason: it is a
+     `stop` status, so its row is pink, and `tr.b-stop td` has the same
+     specificity as `tr td.bg-na` and is written later in the file. The
+     orange was in the file and never reached the screen (Megan,
+     2026-12-14: "miracle's UP still isn't orange"). Carrying the row class
+     here is what the fail above already does -- the cell wins on its own
+     terms, not on source order. Bold, because UP is two letters on a
+     crowded row and it is the one background state that asks somebody to
+     go and do something. */
+  .bd-grid tbody tr td.bg-na,
+  .bd-grid tbody tr.b-stop td.bg-na,
+  .bd-grid tbody tr.b-sub td.bg-na,
+  .bd-grid tbody tr.b-stop:hover td.bg-na,
+  .bd-grid tbody tr:hover td.bg-na {
+      background: #E8871E; color: #2B2B2B; font-weight: 800; }
+
   /* Removed people sit at the bottom behind their own heading, with the
      reason beside the name (Megan, 2026-11-11). */
   /* OWNER SUBMITTED. No caret: this heading does not open or shut, because
