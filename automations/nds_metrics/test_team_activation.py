@@ -53,6 +53,14 @@ class Teams(unittest.TestCase):
         self.assertEqual(TA.team_of("Cy Three", teams), TA.UNACCOUNTED)      # no team
         self.assertEqual(TA.team_of("Dee Gone", teams), TA.UNACCOUNTED)      # off the board
 
+    def test_a_short_first_name_on_the_board(self):
+        # 2026-12-14: the board's short first name vs the log's full one
+        teams = {"Nick Doe": "Green Team", "Ann One": "Red Team", "Nina Roe": "Blue Team"}
+        self.assertEqual(TA.team_of("Nicholas Quinn Doe", teams), "Green Team")
+        self.assertEqual(TA.team_of("Nico Roe", teams), TA.UNACCOUNTED)        # Nina is not Nico
+        self.assertEqual(TA.team_of("Nicholas Smith", teams), TA.UNACCOUNTED)  # no shared surname
+        self.assertEqual(TA.team_of("Annabel One", {"Ann One": "Red", "Anna One": "Blue"}), TA.UNACCOUNTED)
+
 
 class Rollup(unittest.TestCase):
     def setUp(self):

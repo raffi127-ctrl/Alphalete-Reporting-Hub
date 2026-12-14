@@ -101,11 +101,32 @@ def board_teams(log=print) -> Dict[str, str]:
     return {name: team for name, (team, _term) in board_roster(log=log).items()}
 
 
+def nickname_match(rep: str, names: Sequence[str]) -> Optional[str]:
+    """The board name for an order-log name the word match cannot bridge
+    because the board uses a short first name (2026-12-14: the board's "Nick
+    Smedra" is the log's "Nicholas Paul Smedra" -- last week's top seller fell
+    out of his team): the first names start with the same 3 letters and a
+    later word (the surname) is shared. Only when exactly one board name fits."""
+    from automations.total_knocks import guests
+    t = guests._tokens(rep)
+    if len(t) < 2:
+        return None
+    hits = []
+    for c in names:
+        ct = guests._tokens(c)
+        if len(ct) < 2 or min(len(t[0]), len(ct[0])) < 3 or t[0][:3] != ct[0][:3]:
+            continue
+        if set(t[1:]) & set(ct[1:]):
+            hits.append(c)
+    return hits[0] if len(hits) == 1 else None
+
+
 def team_of(rep: str, teams: Dict[str, str]) -> str:
     """The rep's team: their board name (revenue_extras.match_rep -- the same
-    name, else the words in order, first name anchored) -> its Team cell."""
+    name, else the words in order, first name anchored; then nickname_match)
+    -> its Team cell."""
     from automations.nds_metrics.revenue_extras import match_rep
-    m = match_rep(rep, list(teams))
+    m = match_rep(rep, list(teams)) or nickname_match(rep, list(teams))
     return (teams.get(m) or UNACCOUNTED) if m else UNACCOUNTED
 
 
