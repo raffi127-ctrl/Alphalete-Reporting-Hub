@@ -46,6 +46,7 @@ TIFFANI = "U0B9924FHCL"   # tiffanibrown8 -- resources/owner-slack-ids.md
 NOTIFY_USERS = [feed.RAF, TIFFANI]   # not Eve -- her call, 2026-12-13
 # Raf picked this version (with the yellow) on 2026-12-13.
 ENABLED = True
+PICTURE_DAYS = 7          # Eve 2026-12-13; the Line Up box keeps them all
 GIVE_UP_HOUR = 12         # Central: stop waiting for a late Tableau
 
 OUT_DIR = feed.REPO_ROOT / "output" / "fiber_zip_penetration"
@@ -82,11 +83,13 @@ def message(zips: List[str], through: Optional[dt.date] = None) -> str:
     return "*Zip codes under 0.6%%: %d*%s" % (len(zips), late)
 
 
-def week(values: List[List[str]]) -> Optional[dict]:
+def week(values: List[List[str]], n: int = PICTURE_DAYS, record: bool = False
+         ) -> Optional[dict]:
     """{'days': [(day, count)] newest first, 'rows': [(city, zip, [(pct, under)
     per day])]}: still under today first (lowest on top), then the close and the
-    ones that got out."""
-    days = list(reversed(days_under(values)))[:PICTURE_DAYS]
+    ones that got out. record=True (the Line Up box): a zip stays listed if it
+    was under OR close on any of the days, so nobody drops off the record."""
+    days = list(reversed(days_under(values)))[:n]
     if not days:
         return None
     lay = tracker.layout(values)
@@ -102,7 +105,8 @@ def week(values: List[List[str]]) -> Optional[dict]:
         return core._num(row[col[day]] if col[day] < len(row) else "")
 
     today, now = days[0][0], set(days[0][1])
-    close = {z for z in lay["zips"] if LIMIT <= (pct(z, today) or 0) < SAFE}
+    look = [d for d, _ in days] if record else [today]
+    close = {z for z in lay["zips"] if any(LIMIT <= (pct(z, d) or 0) < SAFE for d in look)}
     zips = sorted({z for _, zs in days for z in zs} | close,
                   key=lambda z: (z not in now, pct(z, today) or 0, z))
     return {"days": [(d, len(zs)) for d, zs in days],
@@ -116,7 +120,6 @@ def week(values: List[List[str]]) -> Optional[dict]:
 # dates (Eve took it off).
 HEAD, COUNT, RED, GREEN = "#a2c4c9", "#d0e0e3", "#f2b3b3", "#bfe0b0"
 YELLOW = "#ffe48f"
-PICTURE_DAYS = 7          # Eve 2026-12-13; the Line Up box keeps them all
 _ARIAL = ["/System/Library/Fonts/Supplemental/Arial Bold.ttf",
           "C:/Windows/Fonts/arialbd.ttf",
           "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
