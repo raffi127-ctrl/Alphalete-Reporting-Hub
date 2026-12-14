@@ -1,0 +1,421 @@
+"""Roll Call terminations -> retired in OwnerVille + deactivated in AO Slack.
+
+Carlos 2026-12-13: "Whenever someone gets terminated on our roll call i want
+you to go in and remove them from slack and also go on ownerville and retire."
+
+    python -m automations.vantura_offboard.run                    # look only
+    python -m automations.vantura_offboard.run --since 2026-11-01 # look only, window
+    python -m automations.vantura_offboard.run --live --limit 1   # first real one
+    python -m automations.vantura_offboard.run --live             # for real
+
+WHO. roll.candidates(): a Terminated row on the Vantura Roll Call, unless the
+sheet also says that person is still around (another row, the NDS/Verizon
+board without a T, the Name Aliases tab).
+
+OWNERVILLE (office 11580). The machine's own session (rhidalgo) impersonates
+Carlos's office through Office Access -- the same road owner_rep_audit reads
+it by -- and uses p=20's Retire button (terminated_reps.ov_retire). Retires
+only on exactly ONE live match in the active/lead lists, and never when:
+  * that record's name also matches someone the sheet says is here;
+  * that record STARTED after the Roll Call's Date Gone (a new hire who shares
+    an old rep's name);
+  * the rep sits on OwnerVille's admin list;
+  * their Slack account is in ANOTHER office's '*-office-recruiting-<id>'
+    channel (moved office, not gone -- the terminated_reps rule).
+
+SLACK (AO workspace). Found by the EMAIL OwnerVille has for the rep, never by
+name alone (a name-only match deactivated the wrong Logan Ellis on 10/1).
+Deactivated through SCIM with the AO admin token; admins/owners are left for
+a person. Done only after users.info reads the account back as deactivated.
+
+LOOK FIRST, ACT SECOND: every check runs before any click, and a run without
+--live changes nothing anywhere. --live also DMs Carlos (from Lucy) what it
+did and what it couldn't, and only when something changed.
+
+STATE: output/vantura_offboard/state.json. A person is finished when
+OwnerVille is retired (or already) and Slack is deactivated (or already, or
+they never had an account); finished people are not looked at again. Lucy 1
+only: the AO admin token and the Office Access login both live there.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import re
+import sys
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from automations.vantura_offboard import roll as RL
+
+OFFICE = "11580"                     # Carlos's OwnerVille office
+OWNER = "Carlos Hidalgo"             # DM goes to him (resources/owner-slack-ids.md)
+REPO_ROOT = Path(__file__).resolve().parents[2]
+STATE_PATH = REPO_ROOT / "output" / "vantura_offboard" / "state.json"
+LOG_DIR = STATE_PATH.parent
+PROFILE_DIR = REPO_ROOT / "automations" / "uploaded" / ".browser_profile_vantura_offboard"
+NOTE = "Terminated on the Vantura Roll Call {date}"
+LIVE_ROSTERS = ("active", "lead")    # ov_retire.roster's names for p=20's live lists
+_OFFICE_CH = re.compile(r"office-recruiting-(\d+)$")
+
+OV_DONE = ("done", "already")
+SLACK_DONE = ("done", "already", "none")
+
+
+@dataclass
+class Outcome:
+    name: str
+    campaign: str
+    gone: str                        # Date Gone (ISO) or ""
+    ov: str = ""                     # done | already | would retire | <why not>
+    slack: str = ""                  # done | already | none | would deactivate | <why not>
+    ov_record: str = ""              # the OwnerVille record it matched
+    email: str = ""
+    notes: List[str] = field(default_factory=list)
+
+    @property
+    def finished(self) -> bool:
+        return self.ov in OV_DONE and self.slack in SLACK_DONE
+
+
+# ------------------------------------------------------------- OwnerVille side
+
+def _start_date(rec: dict) -> Optional[dt.date]:
+    s = str(rec.get("start") or "").strip()
+    s = s.split(" ")[0] if re.match(r"^\d{1,4}[/-]", s) else s
+    for fmt in ("%m/%d/%Y", "%m/%d/%y", "%Y-%m-%d", "%m-%d-%Y", "%b %d, %Y",
+                "%B %d, %Y", "%B, %d %Y %H:%M:%S", "%B, %d %Y"):
+        try:
+            return dt.datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _real_email(e: str) -> str:
+    e = (e or "").strip().lower()
+    # 'noemail@gmail.com' is OwnerVille's placeholder: matching Slack on it
+    # would find anybody (terminated_reps, Logan Ellis).
+    return "" if (not e or e.startswith("noemail") or "@" not in e) else e
+
+
+def pick_ov(name: str, gone: Optional[dt.date], reps: List[dict],
+            here: List[str]) -> Tuple[str, Optional[dict], str]:
+    """(status, live record to retire or None, email for Slack).
+
+    status: 'ok' (exactly one safe live match), 'already' (only retired
+    records), or a plain-English reason nothing will be done."""
+    from automations.terminated_reps.ov_retire import matches
+    hits = matches(name, reps)
+    live = [h for h in hits if h.get("roster") in LIVE_ROSTERS]
+    admin = [h for h in hits if h.get("roster") == "admin"]
+    if admin:
+        return "on OwnerVille's admin list, do it by hand", None, ""
+    if not live:
+        emails = {_real_email(h.get("email")) for h in hits} - {""}
+        email = emails.pop() if len(emails) == 1 else ""
+        if hits:
+            return "already", None, email
+        return NOT_FOUND, None, ""
+    if len(live) > 1:
+        return f"{len(live)} live people named like this in OwnerVille", None, ""
+    rec = live[0]
+    # candidates() already dropped anyone whose own name matches someone here,
+    # so a hit now means the RECORD is (or could be) an active person's.
+    twin = next((x for x in here if RL.same_person(rec["name"], x)), None)
+    if twin:
+        return f"OwnerVille's '{rec['name']}' could be {twin}, who is still around", None, ""
+    start = _start_date(rec)
+    if gone and start and start > gone:
+        return (f"OwnerVille's '{rec['name']}' started {start:%m/%d}, after they "
+                f"left -- a different person?"), None, ""
+    return "ok", rec, _real_email(rec.get("email"))
+
+
+# ------------------------------------------------------------------ Slack side
+
+def other_office(cli, uid: str, own: str = OFFICE) -> str:
+    """Another office's recruiting channel this account is in, '' if none, or
+    '? <why>' when the channels couldn't be read."""
+    from automations.terminated_reps.auto_deactivate import _retry
+    try:
+        chans, cursor = [], None
+        while True:
+            r = _retry(lambda: cli.users_conversations(
+                user=uid, limit=200, cursor=cursor,
+                types="public_channel,private_channel", exclude_archived=True))
+            chans += r.get("channels", [])
+            cursor = (r.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                break
+    except Exception as e:                                      # noqa: BLE001
+        return f"? couldn't read their Slack channels ({type(e).__name__})"
+    for c in chans:
+        m = _OFFICE_CH.search(c.get("name") or "")
+        if m and m.group(1) != own:
+            return "#" + c["name"]
+    return ""
+
+
+def pick_slack(email: str, cli, users: Optional[dict]) -> Tuple[str, Optional[dict]]:
+    """(status, account to deactivate). status: 'ok', 'already', 'none' (no
+    account with that email), or why not."""
+    from automations.terminated_reps.auto_deactivate import _retry
+    if not email:
+        return "no email in OwnerVille to find their Slack", None
+    if users is not None:
+        same = users.get(email, [])
+        live = [u for u in same if not u.get("deleted")]
+        if same and not live:
+            return "already", None
+        if len(live) > 1:
+            return f"{len(live)} Slack accounts share their email", None
+        u = live[0] if live else None
+    else:
+        try:
+            r = _retry(lambda: cli.users_lookupByEmail(email=email))
+        except Exception as e:                                  # noqa: BLE001
+            return f"couldn't read Slack ({type(e).__name__}), next run retries", None
+        u = (r or {}).get("user") if r else None
+    if not u:
+        return "none", None
+    if u.get("deleted"):
+        return "already", None
+    name = (u.get("profile") or {}).get("real_name") or u.get("real_name") or u.get("name")
+    if u.get("is_admin") or u.get("is_owner") or u.get("is_primary_owner"):
+        return f"{name} is a Slack admin, do it by hand", None
+    if u.get("is_bot"):
+        return f"{name} is a bot account", None
+    other = other_office(cli, u["id"])
+    if other.startswith("?"):
+        return other[2:], None
+    if other:
+        return f"also in {other}, moved office?", None
+    return "ok", {"id": u["id"], "name": name}
+
+
+def deactivate(cli, acct: dict) -> str:
+    from automations.owner_rep_audit.slack_ops import deactivate as scim_delete
+    from automations.terminated_reps.auto_deactivate import _retry
+    res = scim_delete(acct["id"])
+    if res == "admin":
+        return f"{acct['name']} is a Slack admin, do it by hand"
+    if res != "ok":
+        return f"Slack deactivate failed ({res})"
+    back = _retry(lambda: cli.users_info(user=acct["id"])) or {}
+    return ("done" if (back.get("user") or {}).get("deleted")
+            else "deactivated, but Slack still shows it active")
+
+
+# ----------------------------------------------------------------- the pass
+
+def decide(g: RL.Gone, reps: List[dict], here: List[str], cli,
+           users: Optional[dict]) -> Tuple[Outcome, Optional[dict], Optional[dict]]:
+    """LOOK only: (outcome with what WOULD happen, record to retire, account to
+    deactivate). A moved-office Slack veto stops the OwnerVille retire too."""
+    o = Outcome(g.name, g.campaign, g.gone.isoformat() if g.gone else "")
+    ov_status, rec, email = pick_ov(g.name, g.gone, reps, here)
+    o.email = email
+    if rec:
+        o.ov_record = rec["name"]
+    if cli is None:
+        s_status, acct = "no Slack admin token on this machine", None
+    else:
+        s_status, acct = pick_slack(email, cli, users)
+    moved = s_status.startswith("also in")
+    if ov_status == "ok":
+        o.ov = f"skipped, Slack says {s_status}" if moved else "would retire"
+    else:
+        o.ov = ov_status
+    o.slack = "would deactivate" if s_status == "ok" else s_status
+    return o, (rec if ov_status == "ok" and not moved else None), (acct if s_status == "ok" else None)
+
+
+def load_state() -> Dict[str, dict]:
+    try:
+        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def save_state(st: Dict[str, dict]) -> None:
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    STATE_PATH.write_text(json.dumps(st, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+NOT_FOUND = "not found in OwnerVille"
+MAX_NAMES = 15                       # longer lists go to the log, not the DM
+
+
+def report_text(day: dt.date, done: List[Outcome], new_flags: List[Outcome]) -> str:
+    lines = [f"*Roll Call cleanup* ({day.month}/{day.day})"]
+    unfound = [o for o in new_flags if o.ov == NOT_FOUND]
+    new_flags = [o for o in new_flags if o.ov != NOT_FOUND]
+    if done:
+        lines.append("Removed from Slack and retired in OwnerVille:")
+        for o in done:
+            bits = []
+            if o.ov == "done":
+                bits.append("OwnerVille retired")
+            if o.slack == "done":
+                bits.append("Slack off")
+            when = f", left {o.gone[5:7]}/{o.gone[8:10]}" if o.gone else ""
+            lines.append(f"• {o.name}{when}: {' + '.join(bits) or 'nothing left to do'}")
+    if new_flags:
+        lines.append("Needs you:")
+        for o in new_flags[:MAX_NAMES]:
+            why = []
+            if o.ov not in OV_DONE:
+                why.append(f"OwnerVille: {o.ov}")
+            if o.slack not in SLACK_DONE:
+                why.append(f"Slack: {o.slack}")
+            lines.append(f"• {o.name}: {' · '.join(why)}")
+        if len(new_flags) > MAX_NAMES:
+            lines.append(f"• …and {len(new_flags) - MAX_NAMES} more (Lucy 1 log)")
+    if unfound:
+        lines.append(f"{len(unfound)} not found in OwnerVille by name (most never "
+                     f"got set up): {', '.join(o.name for o in unfound[:MAX_NAMES])}"
+                     f"{'…' if len(unfound) > MAX_NAMES else ''}")
+    return "\n".join(lines)
+
+
+def dm_carlos(text: str) -> None:
+    from automations.icd_alerts.offices import slack_id_on_file
+    from automations.owner_rep_audit import slack_ops as S
+    uid = slack_id_on_file(OWNER)
+    if not uid:
+        raise RuntimeError(f"no Slack id on file for {OWNER}")
+    cli = S.lucy()
+    S.send(cli, S.open_dm(cli, uid), text)
+
+
+def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
+        limit: int = 0, dm: bool = True, logfn=print) -> List[Outcome]:
+    from automations.recruiting_report import fill
+    sheet = RL.read(fill._client().open_by_key(RL.SHEET_ID))
+    if sheet["missing"]:
+        logfn(f"  ⚠ tabs not found: {', '.join(sheet['missing'])}")
+        if live and any(t in sheet["missing"] for t in RL.BOARD_TABS):
+            raise RuntimeError("a Sales Board tab is missing, so this-week "
+                               "protection can't be checked -- refusing --live")
+    gone, skipped, here = RL.candidates(sheet["roll"], sheet["boards"],
+                                        sheet["aliases"], since=since)
+    state = load_state()
+    todo = [g for g in gone if not state.get(g.key, {}).get("finished")]
+    logfn(f"  Roll Call: {len(gone)} terminated people"
+          f"{f' gone since {since}' if since else ''}, {len(skipped)} skipped "
+          f"(still around / one-word name), {len(gone) - len(todo)} already "
+          f"finished, {len(todo)} to check · {'LIVE' if live else 'look only'}")
+    for name, why in skipped:
+        logfn(f"     skip {name}: {why}")
+    if not todo:
+        return []
+
+    from automations.ao_cleanup import slack_read
+    from automations.terminated_reps import ov_retire
+    from automations.terminated_reps.auto_deactivate import OV_REASON, load_users
+    try:
+        cli = slack_read.client()
+        try:    # one users.conversations per account: wait out Slack's rate limit
+            from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
+            cli.retry_handlers.append(RateLimitErrorRetryHandler(max_retry_count=5))
+        except Exception:                                       # noqa: BLE001
+            pass
+        users = load_users(cli, logfn)
+        if users is not None:
+            users = {k.lower(): v for k, v in users.items()}
+    except Exception as e:                                      # noqa: BLE001
+        logfn(f"  ⚠ no Slack admin token: {type(e).__name__}: {e}")
+        cli, users = None, None
+
+    from automations.focus_office_att import run_all_owners as R
+    from automations.owner_rep_audit.roster import _impersonate
+    from automations.shared.tableau_patchright import ownerville_session
+
+    outs: List[Outcome] = []
+    acted = 0
+    with ownerville_session(verbose=True, profile_dir=PROFILE_DIR) as page:
+        if not R._navigate_to_office_access(page):
+            raise RuntimeError("couldn't reach OwnerVille's Office Access page")
+        try:
+            rqst = _impersonate(page, OFFICE)
+            if not rqst:
+                raise RuntimeError(f"couldn't open office {OFFICE} through Office Access")
+            page.goto(f"{ov_retire.V2}?p=20&rqst={rqst}", wait_until="domcontentloaded")
+            page.wait_for_selector("#table-rep-user-list", timeout=60000)
+            reps = ov_retire.roster(page, rqst)
+            n_live = sum(1 for r in reps if r["roster"] in LIVE_ROSTERS)
+            sample = next((r["start"] for r in reps if r["roster"] in LIVE_ROSTERS and r.get("start")), "")
+            logfn(f"  OwnerVille {OFFICE}: {len(reps)} records, {n_live} live "
+                  f"(start date sample {sample!r} -> {_start_date({'start': sample})})")
+            if n_live == 0:
+                raise RuntimeError(f"office {OFFICE} shows no live reps -- wrong office?")
+            for g in todo:
+                o, rec, acct = decide(g, reps, here, cli, users)
+                if live and (rec or acct) and (not limit or acted < limit):
+                    acted += 1
+                    if rec:
+                        st, _ = ov_retire.retire_one(
+                            page, rqst, g.name, reps, apply=True,
+                            note=NOTE.format(date=(g.gone or today).strftime("%m/%d/%Y")))
+                        o.ov = "done" if st == "RETIRED" else OV_REASON.get(st, st)
+                    if acct:
+                        o.slack = deactivate(cli, acct)
+                    o.notes.append(f"acted {today.isoformat()}")
+                outs.append(o)
+        finally:
+            R._exit_impersonation(page)
+
+    for o in outs:
+        logfn(f"     {o.name:34} left={o.gone or '?':10} OV={o.ov:28} "
+              f"Slack={o.slack}{f'  [OV record: {o.ov_record}]' if o.ov_record and o.ov_record != o.name else ''}")
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    (LOG_DIR / f"run_{today.isoformat()}{'' if live else '_look'}.json").write_text(
+        json.dumps([asdict(o) for o in outs], indent=1, ensure_ascii=False), encoding="utf-8")
+    if not live:
+        return outs
+
+    done, new_flags = [], []
+    for g, o in zip(todo, outs):
+        prev = state.get(g.key, {})
+        flag = "" if o.finished else f"OV={o.ov} | Slack={o.slack}"
+        if any(n.startswith("acted") for n in o.notes) and (o.ov == "done" or o.slack == "done"):
+            done.append(o)
+        if flag and flag != prev.get("flag") and "would " not in flag:
+            new_flags.append(o)
+        state[g.key] = {"name": o.name, "gone": o.gone, "ov": o.ov, "slack": o.slack,
+                        "flag": flag, "finished": o.finished, "updated": today.isoformat()}
+    save_state(state)
+    if dm and (done or new_flags):
+        try:
+            dm_carlos(report_text(today, done, new_flags))
+        except Exception as e:                                  # noqa: BLE001
+            logfn(f"  ⚠ DM to {OWNER} failed: {type(e).__name__}: {e}")
+    return outs
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--live", action="store_true",
+                    help="really retire + deactivate (default: look only)")
+    ap.add_argument("--since", help="only Date Gone on/after YYYY-MM-DD")
+    ap.add_argument("--limit", type=int, default=0,
+                    help="with --live: act on at most this many people")
+    ap.add_argument("--no-dm", action="store_true", help="with --live: don't DM Carlos")
+    a = ap.parse_args(argv)
+    since = dt.date.fromisoformat(a.since) if a.since else None
+    outs = run(dt.date.today(), live=a.live, since=since, limit=a.limit, dm=not a.no_dm)
+    counts: Dict[str, int] = {}
+    for o in outs:
+        for side, v in (("OV", o.ov), ("Slack", o.slack)):
+            k = f"{side} {v if v in OV_DONE + SLACK_DONE + ('would retire', 'would deactivate') else 'needs a person'}"
+            counts[k] = counts.get(k, 0) + 1
+    print("summary:", ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "nothing to do")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

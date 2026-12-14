@@ -1,0 +1,238 @@
+"""python -m unittest automations.vantura_offboard.test_vantura_offboard
+
+Every name here is made up."""
+import datetime as dt
+import unittest
+
+from automations.vantura_offboard import roll as RL
+from automations.vantura_offboard import run as RN
+
+HDR = ["Week Ending", "Status", "Leadership", "Campaign", "Roll Call", "2nd Rounder",
+       "Trainer", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Date Gone",
+       "Days Lasted", "Reason Lost"]
+
+
+def roll(*rows):
+    """rows: (week, status, campaign, name, date_gone)."""
+    out = [["", "", "", "", "", "", "", "View wk ▶", "12.13"], HDR]
+    for wk, st, camp, name, gone in rows:
+        r = [wk, st, "", camp, name, "", ""] + [""] * 6 + [gone, "", ""]
+        out.append(r)
+    return out
+
+
+def board(*reps):
+    """reps: (name, day cells Mon..Sun)."""
+    rows = [[" ", "", "Board"], ["WE", "12.13"], [""], ["#", "REP"]]
+    for name, days in reps:
+        rows.append(["", name, "", ""] + list(days) + ["NDS", "Some Trainer", "3rd Wk"])
+    rows.append(["", "AT&T NDS", "40", "30", "9", "9", "9", "9", "9", "9", "0", "NDS", "", ""])
+    rows.append(["", "Last Week", "", "", "9", "9", "9", "9", "9", "9", "0"])
+    rows.append(["", "Roll Call", "", "", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Date Gone", "Total Sales", "Trainer"])
+    rows.append(["", "Last Weeks Quitter", "", "", "", "Here", "", "", "", "", "12/9/2026", "0 orders", "Some Trainer"])
+    return rows
+
+
+D = dt.date
+
+
+class Candidates(unittest.TestCase):
+    def test_terminated_is_gone(self):
+        g, skipped, _ = RL.candidates(roll(("12.6", "Terminated", "NDS", "Lena Quiroz", "12/3/2026")), {})
+        self.assertEqual([(x.name, x.gone) for x in g], [("Lena Quiroz", D(2026, 12, 3))])
+        self.assertEqual(skipped, [])
+
+    def test_rehire_keeps_them(self):
+        g, skipped, _ = RL.candidates(roll(
+            ("8.23", "Terminated", "NDS", "Omar Vale", "8/20/2026"),
+            ("12.13", "Active", "NDS", "Omar Vale", "")), {})
+        self.assertEqual(g, [])
+        self.assertIn("still around", skipped[0][1])
+
+    def test_second_spelling_active_keeps_them(self):
+        g, _, _ = RL.candidates(roll(
+            ("11.8", "Terminated", "Verizon", "Tomas Reyna Ii", ""),
+            ("11.8", "Active", "Verizon", "Tomas Ivo Reyna", "")), {})
+        self.assertEqual(g, [])
+
+    def test_on_board_without_t_keeps_them(self):
+        g, _, _ = RL.candidates(roll(("11.29", "Terminated", "NDS", "Iris Pando", "11/30/2026")),
+                                {"NDS Sales Board": board(("Iris Pando", ["2", "", "1", "", "", "", ""]))})
+        self.assertEqual(g, [])
+
+    def test_on_board_with_t_is_gone(self):
+        g, _, _ = RL.candidates(roll(("12.6", "Terminated", "NDS", "Iris Pando", "12/9/2026")),
+                                {"NDS Sales Board": board(("Iris Pando", ["", "T", "T", "T", "T", "T", "T"]))})
+        self.assertEqual([x.name for x in g], ["Iris Pando"])
+
+    def test_one_word_name_is_skipped(self):
+        g, skipped, _ = RL.candidates(roll(("6.7", "Terminated", "Base", "Rolo", "8/23/2026")), {})
+        self.assertEqual(g, [])
+        self.assertIn("one name", skipped[0][1])
+
+    def test_new_start_block_under_the_board_protects_nobody(self):
+        g, _, _ = RL.candidates(roll(("12.6", "Terminated", "NDS", "Last Weeks Quitter", "12/9/2026")),
+                                {"NDS Sales Board": board(("Iris Pando", [""] * 7))})
+        self.assertEqual([x.name for x in g], ["Last Weeks Quitter"])
+
+    def test_one_word_board_label_protects_nobody(self):
+        g, _, _ = RL.candidates(roll(("11.1", "Terminated", "NDS", "Noel Arce", "11/2/2026")),
+                                {"NDS Sales Board": board(("Noel", [""] * 7))})
+        self.assertEqual([x.name for x in g], ["Noel Arce"])
+
+    def test_duplicate_rows_merge_latest_date_fuller_name(self):
+        g, _, _ = RL.candidates(roll(
+            ("11.1", "Terminated", "NDS", "Zia Morel", "11/2/2026"),
+            ("11.8", "Terminated", "NDS", "Zia Paz Morel", "11/4/2026")), {})
+        self.assertEqual([(x.name, x.gone) for x in g], [("Zia Paz Morel", D(2026, 11, 4))])
+
+    def test_since_drops_older_and_undated(self):
+        g, _, _ = RL.candidates(roll(
+            ("10.4", "Terminated", "NDS", "Ana Bel", "10/1/2026"),
+            ("3.1", "Terminated", "B2B", "Cy Dorn", ""),
+            ("12.6", "Terminated", "NDS", "Eve Fox", "12/2/2026")), {}, since=D(2026, 11, 1))
+        self.assertEqual([x.name for x in g], ["Eve Fox"])
+
+    def test_alias_of_someone_here_is_here(self):
+        g, _, _ = RL.candidates(roll(
+            ("11.1", "Terminated", "NDS", "Bea Lune", "11/2/2026"),
+            ("12.13", "Active", "NDS", "Beatriz Solano", "")), {},
+            aliases=[("Beatriz Solano", "Bea Lune")])
+        self.assertEqual(g, [])
+
+    def test_newest_first_undated_last(self):
+        g, _, _ = RL.candidates(roll(
+            ("3.1", "Terminated", "B2B", "Cy Dorn", ""),
+            ("10.4", "Terminated", "NDS", "Ana Bel", "10/1/2026"),
+            ("12.6", "Terminated", "NDS", "Eve Fox", "12/2/2026")), {})
+        self.assertEqual([x.name for x in g], ["Eve Fox", "Ana Bel", "Cy Dorn"])
+
+
+def rep(name, roster="active", email="x@y.com", start="", pk="1"):
+    return {"pk": pk, "name": name, "email": email, "start": start, "retired": "", "roster": roster}
+
+
+class PickOwnerVille(unittest.TestCase):
+    def test_one_live_match(self):
+        st, rec, email = RN.pick_ov("Lena Quiroz", D(2026, 12, 3), [rep("Lena Quiroz", email="LQ@x.com")], [])
+        self.assertEqual((st, rec["name"], email), ("ok", "Lena Quiroz", "lq@x.com"))
+
+    def test_two_live_matches_is_for_a_person(self):
+        st, rec, _ = RN.pick_ov("Lena Quiroz", None, [rep("Lena Quiroz"), rep("Lena Quiroz", pk="2")], [])
+        self.assertIsNone(rec)
+        self.assertIn("2 live", st)
+
+    def test_admin_list_is_for_a_person(self):
+        st, rec, _ = RN.pick_ov("Lena Quiroz", None, [rep("Lena Quiroz", roster="admin")], [])
+        self.assertIsNone(rec)
+        self.assertIn("admin", st)
+
+    def test_only_retired_is_already_and_keeps_the_email(self):
+        st, rec, email = RN.pick_ov("Lena Quiroz", None, [rep("Lena Quiroz", roster="inactive", email="lq@x.com")], [])
+        self.assertEqual((st, rec, email), ("already", None, "lq@x.com"))
+
+    def test_not_found(self):
+        st, rec, _ = RN.pick_ov("Lena Quiroz", None, [rep("Omar Vale")], [])
+        self.assertEqual((st, rec), (RN.NOT_FOUND, None))
+
+    def test_started_after_they_left_is_someone_else(self):
+        st, rec, _ = RN.pick_ov("Lena Quiroz", D(2026, 6, 1), [rep("Lena Quiroz", start="11/30/2026")], [])
+        self.assertIsNone(rec)
+        self.assertIn("after they left", st)
+
+    def test_record_that_looks_like_someone_here_is_left_alone(self):
+        st, rec, _ = RN.pick_ov("Jo Ramos", None, [rep("Jo Luis Ramos")], ["Jo Luis Ramos"])
+        self.assertIsNone(rec)
+        self.assertIn("still around", st)
+
+    def test_placeholder_email_never_reaches_slack(self):
+        _, _, email = RN.pick_ov("Lena Quiroz", None, [rep("Lena Quiroz", email="noemail@gmail.com")], [])
+        self.assertEqual(email, "")
+
+
+class Cli:
+    def __init__(self, chans=()):
+        self.chans = [{"name": c} for c in chans]
+
+    def users_conversations(self, **kw):
+        return {"channels": self.chans}
+
+
+def users(**member):
+    m = {"id": "U1", "profile": {"email": "lq@x.com", "real_name": "Lena Quiroz"}}
+    m.update(member)
+    return {"lq@x.com": [m]}
+
+
+class PickSlack(unittest.TestCase):
+    def test_found_by_email(self):
+        st, acct = RN.pick_slack("lq@x.com", Cli(), users())
+        self.assertEqual((st, acct["id"]), ("ok", "U1"))
+
+    def test_own_office_channel_is_fine(self):
+        st, _ = RN.pick_slack("lq@x.com", Cli(["carlos-office-recruiting-11580"]), users())
+        self.assertEqual(st, "ok")
+
+    def test_other_office_channel_means_moved(self):
+        st, acct = RN.pick_slack("lq@x.com", Cli(["some-office-recruiting-22177"]), users())
+        self.assertIsNone(acct)
+        self.assertIn("moved office", st)
+
+    def test_already_and_none_and_no_email(self):
+        self.assertEqual(RN.pick_slack("lq@x.com", Cli(), users(deleted=True))[0], "already")
+        self.assertEqual(RN.pick_slack("zz@x.com", Cli(), users())[0], "none")
+        self.assertIn("no email", RN.pick_slack("", Cli(), users())[0])
+
+    def test_admin_is_for_a_person(self):
+        st, acct = RN.pick_slack("lq@x.com", Cli(), users(is_admin=True))
+        self.assertIsNone(acct)
+        self.assertIn("admin", st)
+
+
+class Decide(unittest.TestCase):
+    def test_moved_office_stops_the_retire_too(self):
+        g = RL.Gone("Lena Quiroz", "NDS", D(2026, 12, 3), "12.6", 3)
+        o, rec, acct = RN.decide(g, [rep("Lena Quiroz", email="lq@x.com")], [],
+                                 Cli(["some-office-recruiting-22177"]), users())
+        self.assertIsNone(rec)
+        self.assertIsNone(acct)
+        self.assertIn("moved office", o.ov)
+
+    def test_clean_case_would_do_both(self):
+        g = RL.Gone("Lena Quiroz", "NDS", D(2026, 12, 3), "12.6", 3)
+        o, rec, acct = RN.decide(g, [rep("Lena Quiroz", email="lq@x.com")], [], Cli(), users())
+        self.assertEqual((o.ov, o.slack), ("would retire", "would deactivate"))
+        self.assertIsNotNone(rec)
+        self.assertIsNotNone(acct)
+
+    def test_already_retired_still_gets_slack(self):
+        g = RL.Gone("Lena Quiroz", "NDS", D(2026, 12, 3), "12.6", 3)
+        o, rec, acct = RN.decide(g, [rep("Lena Quiroz", roster="inactive", email="lq@x.com")], [], Cli(), users())
+        self.assertEqual((o.ov, o.slack), ("already", "would deactivate"))
+        self.assertIsNone(rec)
+        self.assertIsNotNone(acct)
+
+
+class Report(unittest.TestCase):
+    def test_done_flags_and_unfound(self):
+        done = [RN.Outcome("Lena Quiroz", "NDS", "2026-12-03", ov="done", slack="done")]
+        flags = [RN.Outcome("Omar Vale", "NDS", "", ov="2 live people named like this in OwnerVille", slack="no email in OwnerVille to find their Slack"),
+                 RN.Outcome("Cy Dorn", "B2B", "", ov=RN.NOT_FOUND, slack="no email in OwnerVille to find their Slack")]
+        t = RN.report_text(D(2026, 12, 14), done, flags)
+        self.assertIn("Lena Quiroz, left 12/03: OwnerVille retired + Slack off", t)
+        self.assertIn("Omar Vale: OwnerVille: 2 live", t)
+        self.assertIn("1 not found in OwnerVille by name", t)
+        self.assertNotIn("• Cy Dorn", t)
+
+    def test_long_flag_lists_are_cut(self):
+        flags = [RN.Outcome(f"Person {chr(65 + i)} Test", "NDS", "", ov="2 live", slack="none") for i in range(20)]
+        t = RN.report_text(D(2026, 12, 14), [], flags)
+        self.assertIn("…and 5 more", t)
+
+    def test_finished(self):
+        self.assertTrue(RN.Outcome("a b", "", "", ov="already", slack="none").finished)
+        self.assertFalse(RN.Outcome("a b", "", "", ov="would retire", slack="none").finished)
+
+
+if __name__ == "__main__":
+    unittest.main()
