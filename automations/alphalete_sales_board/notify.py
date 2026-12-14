@@ -114,11 +114,17 @@ def short_name(name: str) -> str:
     return name_case.titlecase_name(bare) if bare else "?"
 
 
-def _line(name: str, m: Dict[str, int]) -> str:
+def _line(name: str, m: Dict[str, int], label: str = "") -> str:
+    """'Hank Tran 1 (1 Up)', or 'Hank Tran 1 (AT&T: 1 Up)' with a label --
+    on a board that also carries Spectrum, every line says which (Megan
+    2026-12-14: "for hank we should label that At&t since we're labeling
+    Spectrum")."""
     parts = ["%d %s" % (int(m[k]), METRIC_LABEL[k])
              for k in ("Int", "Int Up", "DTV", "NL") if int(m.get(k, 0))]
     head = "%s %d" % (short_name(name), rep_total(m))
-    return "%s (%s)" % (head, ", ".join(parts)) if parts else head
+    if not parts:
+        return head
+    return "%s (%s%s)" % (head, label + ": " if label else "", ", ".join(parts))
 
 
 def leaderboard(today: Dict[str, Dict[str, int]], fired: Sequence[str],
@@ -166,9 +172,12 @@ def leaderboard(today: Dict[str, Dict[str, int]], fired: Sequence[str],
         missing = ()
     rows.sort(key=lambda kv: -rep_total(kv[1]))
 
+    # A board with a Spectrum block names the campaign on every rep line;
+    # every other board (each ICD office's) keeps its lines as they were.
+    att = "AT&T" if spectrum is not None else ""
     ranked = []
     for rep, m in rows:
-        line = _line(rep, m)
+        line = _line(rep, m, att)
         if rep in set(fired):
             line += " " + FIRE
         ranked.append((rep_total(m), line))
@@ -188,7 +197,7 @@ def leaderboard(today: Dict[str, Dict[str, int]], fired: Sequence[str],
 
     for item in missing:
         lines.append("%s %s - %s" % (
-            _line(item.get("sara_name", "?"), item.get("metrics") or {}),
+            _line(item.get("sara_name", "?"), item.get("metrics") or {}, att),
             FIRE, item.get("status") or "not on the board"))
 
     counted = rows + [(i.get("sara_name", "?"), i.get("metrics") or {})
@@ -196,24 +205,33 @@ def leaderboard(today: Dict[str, Dict[str, int]], fired: Sequence[str],
     totals = {k: sum(int(m.get(k, 0)) for _r, m in counted)
               for k in ("Int", "Int Up", "DTV", "NL")}
     lines.append("")
-    lines.append("INT: %d" % totals["Int"])
-    lines.append("Upgrades: %d" % totals["Int Up"])
+    # Next to Spectrum's lines the AT&T ones say so -- in Megan's words,
+    # 2026-12-14: "AT&T INT / AT&T Upgrades / DTV / AT&T NL's". DTV keeps
+    # its own name.
+    pre = att + " " if att else ""
+    lines.append("%sINT: %d" % (pre, totals["Int"]))
+    lines.append("%sUpgrades: %d" % (pre, totals["Int Up"]))
     lines.append("DTV: %d" % totals["DTV"])
-    lines.append("NL's: %d" % totals["NL"])
-    grand = sum(totals[k] for k in COUNTED)
-    if spectrum is not None:
-        # Megan 2026-12-14: "a section that says Spectrum NLs INT, and then
-        # do an overall total". TV only on a day somebody sold it -- it is
-        # rare, and a zero line every day is noise nobody asked for.
+    lines.append("%sNL's: %d" % (pre, totals["NL"]))
+    att_total = sum(totals[k] for k in COUNTED)
+    if spectrum is None:
+        lines.append("%s TOTALS: %d" % (TROPHY, att_total))
+    else:
+        # Megan 2026-12-14: "a section that says Spectrum NLs INT", then
+        # "Totals should be 'Total Units'. Then have AT&T Total: / Spectrum
+        # Total:". TV only on a day somebody sold it -- it is rare, and a zero
+        # line every day is noise nobody asked for.
         st = {k: sum(e[k] for e in spec) for k in ("Int", "TV", "NL")}
+        spec_total = sum(st.values())
         lines.append("")
         lines.append("Spectrum INT: %d" % st["Int"])
         if st["TV"]:
             lines.append("Spectrum TV: %d" % st["TV"])
         lines.append("Spectrum NL's: %d" % st["NL"])
         lines.append("")
-        grand += sum(st.values())
-    lines.append("%s TOTALS: %d" % (TROPHY, grand))
+        lines.append("%s Total Units: %d" % (TROPHY, att_total + spec_total))
+        lines.append("AT&T Total: %d" % att_total)
+        lines.append("Spectrum Total: %d" % spec_total)
     if teams is not None:
         lines.extend(team_lines(counted, teams,
                                 extra=[(e["team"], _spec_total(e)) for e in spec]))

@@ -207,19 +207,22 @@ class Scoreboard(unittest.TestCase):
                              spectrum_fired=["tori"])
         lines = text.split("\n")
         self.assertEqual(lines[0], "Tori Whetsel 3 (Spectrum: 1 Int, 2 NL) " + N.FIRE)
-        self.assertIn("Hank Tran 1 (1 Up)", lines)
+        self.assertIn("Hank Tran 1 (AT&T: 1 Up)", lines)
         self.assertIn("Erron Ferrand 1 (Spectrum: 1 Int)", lines)
-        i = lines.index("NL's: 0")
-        self.assertEqual(lines[i + 1:i + 6],
-                         ["", "Spectrum INT: 4", "Spectrum NL's: 2", "",
-                          N.TROPHY + " TOTALS: 7"])
+        # Megan's own layout, 2026-12-14.
+        i = lines.index("AT&T INT: 0")
+        self.assertEqual(lines[i:i + 12],
+                         ["AT&T INT: 0", "AT&T Upgrades: 1", "DTV: 0", "AT&T NL's: 0",
+                          "", "Spectrum INT: 4", "Spectrum NL's: 2", "",
+                          N.TROPHY + " Total Units: 7", "AT&T Total: 1",
+                          "Spectrum Total: 6", ""])
         self.assertIn("Alphaletes: 6 " + N.GOLD, lines)
         self.assertIn("Se7en Sins: 1", lines)
 
     def test_tv_line_only_when_sold(self):
         text = N.leaderboard({}, [], spectrum=[dict(names=["Jeny"], Int=1, TV=1, NL=0)])
         self.assertIn("Spectrum TV: 1", text)
-        self.assertIn(N.TROPHY + " TOTALS: 2", text)
+        self.assertIn(N.TROPHY + " Total Units: 2", text)
         self.assertNotIn("Spectrum TV", N.leaderboard({}, [], spectrum=S.parse_post(TORI)))
 
     def test_no_spectrum_read_is_the_old_board_exactly(self):
@@ -227,12 +230,14 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(old, N.leaderboard(self.HANK, [], None, (), flag_missing=False,
                                             teams=book(), spectrum=None))
         self.assertNotIn("Spectrum", old)
-        self.assertIn(N.TROPHY + " TOTALS: 1", old)
+        self.assertNotIn("AT&T", old)
+        self.assertIn("Hank Tran 1 (1 Up)", old.split("\n"))
+        self.assertIn("INT: 0\nUpgrades: 1\nDTV: 0\nNL's: 0\n" + N.TROPHY + " TOTALS: 1", old)
 
     def test_spectrum_alone_still_posts_on_the_eco_path(self):
         from automations.icd_alerts import post as P
         text = P.scoreboard_text({}, [], None, spectrum=S.parse_post(TORI))
-        self.assertIn(N.TROPHY + " TOTALS: 6", text)
+        self.assertIn(N.TROPHY + " Total Units: 6", text)
         self.assertEqual(P.scoreboard_text({}, [], None, spectrum=[]), "")
 
 
