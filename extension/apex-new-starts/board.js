@@ -158,7 +158,13 @@
                         means: 'The check came back below the score Charter '
                              + 'accepts. Treated as a fail \u2014 they do not '
                              + 'continue.'},
-    'unperformable':   {code: 'NA', cls: 'bg-na',   name: 'Unperformable', stop: true,
+    // UP, IN ORANGE (Megan, 2026-12-14: "should be marked UP in the BG
+    // status and highlighted orange so we can submit documets"). It read
+    // 'NA' in the same pale pink as a fail, which says "this one is over"
+    // -- and an unperformable check is the opposite: it is the one state
+    // that asks somebody to go and submit the documents by hand. Orange is
+    // the board's only colour that means act, and UP is what she calls it.
+    'unperformable':   {code: 'UP', cls: 'bg-na',   name: 'Unperformable', stop: true,
                         means: 'The check could not be run at all.'},
   };
 

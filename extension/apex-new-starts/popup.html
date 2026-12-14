@@ -348,7 +348,12 @@
   .bd-grid tbody tr td.bg-pend    { background: #FFF3C4; color: #7a5a00; }
   .bd-grid tbody tr td.bg-pass    { background: #CDE9D6; color: #14532d; }
   .bd-grid tbody tr td.bg-fail    { background: #8a1c13; color: #fff; }
-  .bd-grid tbody tr td.bg-na      { background: #FADBD8; color: #8a1c13; }
+  /* ORANGE, NOT THE FAIL'S PINK. Unperformable is the one background
+     state that asks a PERSON to do something -- submit the documents
+     by hand -- so it cannot share a colour with the states that mean
+     this one is finished (Megan, 2026-12-14). Dark text on it, because
+     white on this orange is unreadable. */
+  .bd-grid tbody tr td.bg-na      { background: #E8871E; color: #2B2B2B; }
   .bd-grid tbody tr td.bg-unknown { background: #EEF2F7; color: #34495e;
                                     font-size: 9px; font-weight: 600; }
   .bd-grid tbody tr:hover td.bg-sent { background: #B9D4F2; }
@@ -356,7 +361,7 @@
   .bd-grid tbody tr:hover td.bg-pend { background: #FBE79B; }
   .bd-grid tbody tr:hover td.bg-pass { background: #BCE0C7; }
   .bd-grid tbody tr:hover td.bg-fail { background: #731610; }
-  .bd-grid tbody tr:hover td.bg-na   { background: #F4C9C5; }
+  .bd-grid tbody tr:hover td.bg-na   { background: #D4760F; }
 
   /* A row whose background check came back Failed or Unperformable: never
      green, whatever else is ticked on it. Faint red the whole way across, so
