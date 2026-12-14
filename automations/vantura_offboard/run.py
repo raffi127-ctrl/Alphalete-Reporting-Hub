@@ -160,9 +160,36 @@ def other_office(cli, uid: str, own: str = OFFICE) -> str:
     return ""
 
 
-def resembles(a: str, b: str) -> bool:
-    """Loose: the same person by roll.same_person, or two words in common."""
-    return RL.same_person(a, b) or len(set(RL.toks(a)) & set(RL.toks(b))) >= 2
+def _close(a: str, b: str) -> bool:
+    """Two name words that are plausibly the same: equal, a nickname/prefix
+    ('robb'/'robert', 'krish'/'krishneel'), one inside the other ('juanitah'
+    from 'juanitah2004'), or a 4-letter common start ('daris'/'darita')."""
+    if a == b:
+        return True
+    if min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)):
+        return True
+    if (len(a) >= 4 and a in b) or (len(b) >= 4 and b in a):
+        return True
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n >= 4
+
+
+def resembles(names, theirs) -> bool:
+    """Does the Slack account's name look like the person? The EMAIL already
+    matched, so this only has to catch a shared/mistyped email pointing at a
+    clearly different person ('Office Hiring Desk', 'Angeles Hernandez' for
+    'Azul Rivera'). First-name-only, nicknames and usernames pass (12/13 look
+    run: 'Allison', 'Robb Polanco', 'juanitah2004'). A name with no real word
+    in it ('A', 'E') says nothing either way, so the email decides."""
+    mine = {t for n in names for t in RL.toks(n) if len(t) >= 3}
+    other = {t for n in theirs for t in RL.toks(n) if len(t) >= 3}
+    if not other or not mine:
+        return True
+    return any(_close(a, b) for a in mine for b in other)
 
 
 def pick_slack(email: str, cli, users: Optional[dict],
@@ -198,8 +225,8 @@ def pick_slack(email: str, cli, users: Optional[dict],
     if u.get("is_bot"):
         return f"{name} is a bot account", None
     prof = u.get("profile") or {}
-    theirs = [x for x in (name, prof.get("display_name"), u.get("real_name")) if x]
-    if names and not any(resembles(n, t) for n in names for t in theirs):
+    theirs = [x for x in (name, prof.get("display_name"), u.get("real_name"), u.get("name")) if x]
+    if names and not resembles(names, theirs):
         return f"the Slack account with their email is named '{name}', not them?", None
     other = other_office(cli, u["id"])
     if other.startswith("?"):

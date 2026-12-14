@@ -194,6 +194,16 @@ class PickSlack(unittest.TestCase):
         self.assertIsNone(acct)
         self.assertIn("not them", st)
 
+    def test_nicknames_usernames_and_first_names_pass(self):
+        for real, person in (("Robb Polanco", "Robert Polanco"), ("juanitah2004", "Juanita Hernandez"),
+                             ("Allison", "Allison Mojica Cruz"), ("Darita", "Daris Cabreja"),
+                             ("Tony Rodriguez", "Anthony Rodriguez"), ("A", "Anavay Bueno")):
+            self.assertTrue(RN.resembles([person], [real]), (real, person))
+
+    def test_clearly_different_name_is_caught(self):
+        self.assertFalse(RN.resembles(["Azul Rivera"], ["Angeles Hernandez"]))
+        self.assertFalse(RN.resembles(["Lena Quiroz"], ["Office Hiring Desk"]))
+
     def test_shorter_slack_name_still_counts(self):
         u = users(profile={"email": "lq@x.com", "real_name": "Lena Quiroz"})
         st, _ = RN.pick_slack("lq@x.com", Cli(), u, names=("Lena Maria Quiroz Paz",))
