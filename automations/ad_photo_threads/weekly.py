@@ -790,6 +790,39 @@ def add_to_week(names: List[str], day: dt.date, channel: str, *, apply: bool = F
     return out
 
 
+def refresh_week(monday: dt.date, channel: str, *, cl=None, build=None,
+                 crop: bool = True) -> Dict[str, object]:
+    """Salik 12/14: a past week read again (a thread title Lucy didn't know,
+    screenshots she couldn't pair) and re-posted. Only THAT week's blocks come
+    out; other weeks, daily replies and people's replies stay. Blocks that
+    read the same as what's up are skipped, so a pass that died is just run
+    again. An ad with no thread (or a deleted one) gets its own."""
+    build = build or collect.build
+    cl = cl or collect._client()
+    days = week_days(monday, monday + dt.timedelta(days=6))
+    cache: dict = {}
+    reports = [build(d, cl=cl, cache=cache) for d in days]
+    state = post._load_state()
+    wk = _forever(state, channel)
+    keys = {i["key"] for i in plan_week(reports)}
+    threads = {k: ts for k, ts in _threads(wk).items()
+               if k not in keys or post._thread_alive(cl, channel, ts)}
+    week = monday.isoformat()
+
+    def unchanged(item: dict) -> bool:
+        return (item["key"] in threads and (wk.get(item["key"], {}).get("week_sig") or {})
+                .get(week) == signature(item["cands"]))
+
+    out = {"pin_errors": 0, "to_pin": []}
+    since = dt.date.fromisoformat(state[channel].get("since") or config.THREADS_SINCE)
+    got = publish_week(reports, channel, cl=cl, threads=threads, crop=crop, skip=unchanged,
+                       on_done=_recorder(channel, monday, cl, out),
+                       on_fail=_opened_saver(channel),
+                       history=ad_history(reports[-1].book, min(since, monday), days[-1], cache=cache))
+    return {"people": sum(len(r.candidates) for r in reports),
+            **{k: got[k] for k in ("blocks", "cleared", "threads_new", "photos", "failed")}}
+
+
 def redo_channel(channel: str, through: dt.date, *, since: Optional[dt.date] = None,
                  cl=None, build=None, crop: bool = True) -> Dict[str, object]:
     """Carlos 10/7: "can we have lucy redo everyones so we view it like this".

@@ -86,6 +86,17 @@ class MultiSlackRowTest(unittest.TestCase):
             [("Alyssa Bartsch", "Entry Level AT&T Team Member", "Disqualify", ""),
              ("Chiyu Keyser", "Event Sales & Marketing Assistant", "Qualify", "4")])
 
+    def test_their_job_is_not_the_ad(self):
+        self.assertEqual(self.rows(
+            ":white_check_mark:Jane Doe // 4:star://Medical Assistant // ASAP // Schedule Yes"
+            "//Entry Level AT&amp;T Team Member"),
+            [("Jane Doe", "Entry Level AT&T Team Member", "Qualify", "4")])
+
+    def test_xx_is_turned_down_not_a_name(self):
+        self.assertEqual(self.rows("XX Jane Doe//Customer Service//\nXxavi Roe//Retail//AT&T Sales Agent"),
+                         [("Jane Doe", "", "Disqualify", ""),
+                          ("Xxavi Roe", "AT&T Sales Agent", "", "")])
+
     def test_valeria_line_is_not_multi(self):
         self.assertEqual(self.rows("Devin Hyatt – AT&amp;T Team Member – YES – 1:15 – :star:"), [])
         self.assertEqual(self.rows("no one showed up"), [])
@@ -93,8 +104,12 @@ class MultiSlackRowTest(unittest.TestCase):
     def test_salik_thread_names(self):
         rx = config.office("salik")["sources"][0]["thread_re"]
         for t in ("*FIRST ROUND INTERVIEW THREAD 11/16*", "*FIRST ROUND THREAD 11.13*",
-                  "*FIRST ROUND THREAD: 10/23*"):
+                  "*FIRST ROUND THREAD: 10/23*",
+                  # 11/20-12/1 went out under these and nobody was read (Maddie 12/14).
+                  "*First round interviews thread 11/19*", "*1ST ROUND INTERVIEW THREAD 11/25*",
+                  "*1ST ROUND THREAD 11/30*", "*FIRST ROUNDS THREAD 12/1*"):
             self.assertTrue(rx.search(t), t)
+        self.assertFalse(rx.search("*Lucy Second Round Scorecards* — Friday, Nov 20"))
 
 
 

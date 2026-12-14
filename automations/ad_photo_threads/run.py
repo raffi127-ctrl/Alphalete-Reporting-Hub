@@ -175,7 +175,9 @@ def nightly(day: Optional[dt.date] = None, explicit_date: bool = False,
     # Eve 12/8: long reloads wait for the night (config.SCHEDULED_REDOS).
     if not only and not explicit_date:
         try:
-            _scheduled_redo(dt.datetime.now(collect.CENTRAL))
+            now_ct = dt.datetime.now(collect.CENTRAL)
+            if not _scheduled_redo(now_ct):
+                _scheduled_weeks(now_ct)
         except Exception as e:                # noqa: BLE001 -- retried next tick
             failed.append("scheduled-redo")
             print(f"[scheduled redo] FAILED: {type(e).__name__}: {str(e)[:300]}")
@@ -354,6 +356,35 @@ def _scheduled_redo(now: dt.datetime) -> Optional[str]:
             collect.CENTRAL).isoformat(timespec="minutes")
         post._save_state(state)
         return key
+    return None
+
+
+def _scheduled_weeks(now: dt.datetime) -> Optional[str]:
+    """config.SCHEDULED_WEEKS: at night, the first past week not re-posted
+    yet -- ONE per tick, oldest first. A week with a failed ad stays open, so
+    the next tick retries just that ad. Returns "key:monday"."""
+    from automations.ad_photo_threads import config, post, weekly
+    if not in_redo_night(now):
+        return None
+    done = post._load_state().get("_scheduled_weeks_done") or {}
+    for key, mondays in (getattr(config, "SCHEDULED_WEEKS", {}) or {}).items():
+        for monday in mondays:
+            tag = f"{key}:{monday}"
+            if done.get(tag):
+                continue
+            o = config.office(key)
+            config.use(o)
+            print(f"[scheduled week] {tag}: {o['owner']}")
+            got = weekly.refresh_week(dt.date.fromisoformat(monday), o["live_channel"])
+            print(f"[scheduled week] {tag}: {got}")
+            if config.marks_on(key):
+                mark_all(now.date(), True, o["live_channel"])
+            if not got["failed"]:
+                state = post._load_state()
+                state.setdefault("_scheduled_weeks_done", {})[tag] = dt.datetime.now(
+                    collect.CENTRAL).isoformat(timespec="minutes")
+                post._save_state(state)
+            return tag
     return None
 
 

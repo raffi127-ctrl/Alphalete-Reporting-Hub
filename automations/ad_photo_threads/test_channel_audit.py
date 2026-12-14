@@ -46,6 +46,28 @@ class Judge(unittest.TestCase):
         lvl, _ = ca.judge(day(people=10, photos=3, found=True, replies=10, images=3), None, EVENING)
         self.assertEqual(lvl, ca.YELLOW)
 
+    def test_four_missing_is_said_even_over_half(self):
+        d = day(people=26, photos=21, found=True, replies=24, images=11)
+        d["unmatched"] = 2                    # Salik 12/7
+        lvl, why = ca.judge(d, None, EVENING)
+        self.assertEqual(lvl, ca.YELLOW)
+        self.assertEqual(why, "5 of 26 people without a photo (2 screenshots in the thread matched nobody)")
+        self.assertEqual(ca.judge(day(people=26, photos=23, found=True, replies=24, images=11),
+                                  None, EVENING)[0], ca.OK)
+
+    def test_another_offices_title_is_still_a_new_name_here(self):
+        from automations.ad_photo_threads import config
+
+        class Cl:
+            def conversations_history(self, **kw):
+                return {"messages": [{"user": "U2", "ts": "1", "reply_count": 12,
+                                      "text": "*1ST ROUND THREAD 11/30*"}]}
+        config.use(config.office("kash"))     # reads like Jacob's title
+        try:
+            self.assertIn("1ST ROUND THREAD 11/30", ca.unrecognised_thread(Cl(), MON))
+        finally:
+            config.use(config.office("rafael"))
+
     def test_ok(self):
         lvl, why = ca.judge(day(people=10, photos=9, found=True, replies=10, images=9), None, EVENING)
         self.assertEqual((lvl, why), (ca.OK, "9/10 with photo"))
@@ -103,6 +125,27 @@ class RedoNight(unittest.TestCase):
             got = run._scheduled_redo(dt.datetime(2026, 12, 8, 8, 45, tzinfo=collect.CENTRAL))
         self.assertIsNone(got)
         redo.assert_not_called()
+
+    def test_past_weeks_one_per_night_tick(self):
+        from unittest import mock
+        from automations.ad_photo_threads import config, post, run, weekly
+        state = {}
+        ok = {"failed": [], "blocks": 1}
+        at = lambda h: dt.datetime(2026, 12, 14, h, 0, tzinfo=collect.CENTRAL)
+        with mock.patch.object(config, "SCHEDULED_WEEKS", {"salik": ["2026-11-16", "2026-11-23"]}), \
+                mock.patch.object(post, "_load_state", return_value=state), \
+                mock.patch.object(post, "_save_state"), \
+                mock.patch.object(config, "marks_on", return_value=False), \
+                mock.patch.object(config, "use"), \
+                mock.patch.object(weekly, "refresh_week", return_value=ok) as ref:
+            self.assertIsNone(run._scheduled_weeks(at(15)))
+            ref.assert_not_called()
+            self.assertEqual(run._scheduled_weeks(at(22)), "salik:2026-11-16")
+            ref.return_value = {"failed": [("x", "boom")]}
+            self.assertEqual(run._scheduled_weeks(at(23)), "salik:2026-11-23")
+            ref.return_value = ok
+            self.assertEqual(run._scheduled_weeks(at(23)), "salik:2026-11-23")
+            self.assertIsNone(run._scheduled_weeks(at(23)))
 
     def test_timed_entry_waits_for_its_hour(self):
         from unittest import mock

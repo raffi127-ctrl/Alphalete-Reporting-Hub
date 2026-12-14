@@ -286,6 +286,26 @@ class LivePathTest(unittest.TestCase):
         self.assertIn("none opened", got["Bo"])
         self.assertEqual(cl.msgs, [])
 
+    def test_refresh_week_touches_only_that_week(self):
+        cl = LiveSlack()
+        head = self._posted_week(cl)
+        keep = cl._new(head, "*Monday - Friday · WE 9.27*\nOlder week stays")
+        later = cl._new(head, "*Monday - Friday · WE 10.11*\nNewer week stays")
+        build = week_of({MON: [cand("Ana"), cand("Bo")],
+                         MON + dt.timedelta(days=1): [cand("Cy", ad="dallas")]})
+        got = weekly.refresh_week(MON, "C1", cl=cl, build=build, crop=False)
+        self.assertEqual((got["people"], got["blocks"], got["threads_new"], got["failed"]),
+                         (3, 2, 1, []))
+        mine = [t for t in cl.thread(head) if t.startswith("*Monday") and "WE 10.4" in t]
+        self.assertEqual(len(mine), 1)
+        self.assertIn("Bo", mine[0])
+        left = {m["ts"] for m in cl.msgs}
+        self.assertTrue({keep, later} <= left)
+        self.assertEqual(cl.updates, {})                        # title marks stay
+        n = len(cl.msgs)                                        # again = nothing to do
+        self.assertEqual(weekly.refresh_week(MON, "C1", cl=cl, build=build, crop=False)["blocks"], 0)
+        self.assertEqual(len(cl.msgs), n)
+
     def test_nightly_refreshes_only_what_changed(self):
         cl = LiveSlack()
         self._old_daily_thread(cl)

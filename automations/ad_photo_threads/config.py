@@ -405,7 +405,7 @@ _MORE = [
     # ARS tab renamed "Salik Mallick" -> "Salik Malik".
     ("salik", "Salik Hammad", ARS_R_TO_Z, "Salik Malik", "21328", "Elite Prime Group",
      ["C0C1VT19BEX", "C05BPNNJGE7"], "C0C3RDDJ9MH",
-     r"elite\s*prime\s*group.*1st\s*round|^\W*first\s*round\s*(interview\s*)?thread"),
+     r"elite\s*prime\s*group.*1st\s*round|^\W*(?:first|1st)\s*rounds?\s*(?:interviews?\s*)?thread"),
     ("kash", "Kash Rai", ARS_J_TO_L, "Kash Rai", "22177", "Palace Acquisitions Inc",
      "C08U6GCS7SB", "C0C3VMK0B1U", r"palace\s*acquisitions.*1st\s*round"),
     ("cyrus", "Cyrus Wade", ARS_A_TO_C, "Cyrus Wade", "22815", "Ambient Marketing",
@@ -1048,6 +1048,15 @@ SCHEDULED_REDOS = {
     # since 12/4 (collect.pair_lone_photos): again from 11/30, 6 PM CT 12/10 (Eve).
     "jacob": ("2026-11-30", "2026-12-10 18:00"),
     "algemar": "2026-12-07",     # room moved 12/7 to C0CPJ333UQ7; Lucy read the old one -> 0 people
+}
+# One-shot re-posts of PAST weeks, same night window, after the redos: only
+# those weeks' blocks are replaced, every other week and daily reply stays
+# (--redo-weekly --since takes the older weeks' blocks out of the threads).
+# {office key: [week Mondays]}; each week once (state remembers it).
+SCHEDULED_WEEKS = {
+    # Maddie 12/14: 11/20, 11/25, 11/30 and 12/1 had another thread title and
+    # nobody was read; 12/2-12/4 screenshots came as their own reply.
+    "salik": ["2026-11-16", "2026-11-23", "2026-11-30"],
 }
 REDO_NIGHT = ((22, 0), (2, 0))   # 10 PM - 2 AM CT: a redo only STARTS in here
 

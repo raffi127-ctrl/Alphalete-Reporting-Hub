@@ -391,18 +391,28 @@ def _row_stars(ln: str) -> str:
     return m.group(1) if m else str(ln.count(":star:") or "")
 
 
+_SURE_AD = re.compile(r"AT\s*&\s*_*T|entry\s*level|event\s*(?:sales|associate)", re.I)
+
+
 def multi_slack_rows(text: str, day: dt.date) -> List[Dict[str, str]]:
     """One row per "Name//job//Ad//..." or "Name - notes || Ad" line."""
     out = []
     for raw in (text or "").replace("&amp;", "&").splitlines():
         ln = raw.replace("*", "").strip(" •·_\t")
+        # Salik 11/20: "XX Jane Doe//Customer Service//" = turned down.
+        crossed = re.match(r"(?i)x{2,}\s+(?=[a-z])", ln)
+        if crossed:
+            ln = ln[crossed.end():]
         if "//" in ln:
             parts = [p.strip(" _") for p in ln.split("//")]
             head = re.sub(r":[a-z_]+:", "", parts[0]).strip()
             name = _NAME_CUT.split(head, 1)[0].strip()
             # "Name-job//Ad//..." vs "Name//job//Ad//...": the job comes first.
             pool = parts[1:] if name != head else parts[2:]
-            title = next((p for p in pool if _AD_WORD.search(p) and not _NOT_AD.search(p)), "")
+            ads = [p for p in pool if _AD_WORD.search(p) and not _NOT_AD.search(p)]
+            # Salik 12/1: "Jane Doe // 4:star://Medical Assistant // ASAP // ... //
+            # Entry Level AT&T Team Member" -- their job reads like an ad too.
+            title = next((p for p in ads if _SURE_AD.search(p)), ads[0] if ads else "")
         elif "||" in ln:
             left, _, right = ln.partition("||")
             head = re.sub(r":[a-z_]+:", "", left).strip()
@@ -415,7 +425,7 @@ def multi_slack_rows(text: str, day: dt.date) -> List[Dict[str, str]]:
         # "_A_T&T Retail ...", ":_Entry Level ...", "Qualified ... || Ad": Slack italics leftovers.
         title = title.split("||")[-1].replace("_", "").strip(" :")
         low = ln.lower()
-        if ":x:" in low or "not a good fit" in low or re.search(r"schedule\W*no\b", low):
+        if crossed or ":x:" in low or "not a good fit" in low or re.search(r"schedule\W*no\b", low):
             verdict = "Disqualify"
         elif (":white_check_mark:" in low or "✅" in ln or "qualified" in low
               or re.search(r"schedule\W*yes\b", low)):

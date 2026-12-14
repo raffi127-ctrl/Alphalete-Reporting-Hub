@@ -24,7 +24,7 @@ and flags, per office:
           people read but none with a photo (Rashad)
           people read but the photos channel didn't move since
           the ARS tab is gone / the read crashed
-  YELLOW  under half the people with a photo
+  YELLOW  under half the people with a photo, or MIN_MISSING+ without one
           no 1st rounds at all two posting days in a row (paused? renamed?)
   OK / no 1st rounds that day
 
@@ -65,6 +65,7 @@ PAUSED_OFFICES = {
 }
 MIN_FOR_ZERO = 3                  # "nobody has a photo" only counts from 3 people
 MIN_FOR_RATIO = 4                 # "under half" only from 4 people
+MIN_MISSING = 4                   # this many without a photo = always said (Eve 12/14)
 MIN_THREAD_REPLIES = 3            # a thread with this many replies = 1st rounds happened
 # Lucy's own accounts: her posts don't prove people still work in a room.
 LUCY_IDS = {"U0BCG8F9B5Z", "U0BCFGCR5PV"}
@@ -89,7 +90,16 @@ _NOT_THE_THREAD = re.compile(r"scorecard|recording|not being recorded|calendar|b
 
 
 def _known_patterns() -> list:
-    return [src["thread_re"] for o in config.OFFICES for src in o["sources"]]
+    """The titles of the offices that post in THIS office's room(s) (Raf's
+    funnels share one). Not every office's: Salik's "1ST ROUND THREAD 11/30"
+    reads like Jacob's title, so it was taken for known and never flagged."""
+    rooms = set(collect.source_channels())
+
+    def rooms_of(o):
+        ch = o["source_channel"]
+        return {ch} if isinstance(ch, str) else set(ch or [])
+    return [src["thread_re"] for o in config.OFFICES if rooms & rooms_of(o)
+            for src in o["sources"]]
 
 
 def unrecognised_thread(cl, day: dt.date) -> str:
@@ -157,6 +167,7 @@ def read_day(day: dt.date, cl, cache: dict) -> Dict[str, object]:
         "day": day,
         "people": len(rep.candidates),
         "with_photo": sum(1 for c in rep.candidates if c.images),
+        "unmatched": sum(len(u["images"]) for u in rep.unpaired),
         "missing_tabs": list(rep.missing_tabs),
         "missing_threads": list(rep.missing_threads),
         "thread": _thread_counts(cl, day),
@@ -213,8 +224,11 @@ def judge(today: Dict[str, object], before: Optional[Dict[str, object]],
             when = ("never" if last_update is None else
                     _day(dt.datetime.fromtimestamp(last_update, collect.CENTRAL).date()))
             return RED, f"{n} people read but the photos channel wasn't updated (last: {when})"
-    if n >= MIN_FOR_RATIO and shots * 2 < n:
-        return YELLOW, f"only {shots} of {n} people with a photo"
+    if n >= MIN_FOR_RATIO and (shots * 2 < n or n - shots >= MIN_MISSING):
+        loose = today.get("unmatched") or 0
+        extra = (f" ({loose} screenshot{'s' if loose > 1 else ''} in the thread "
+                 f"matched nobody)" if loose else "")
+        return YELLOW, f"{n - shots} of {n} people without a photo{extra}"
     if n == 0:
         if before is not None and before["people"] == 0 and not before["thread"]["found"] \
                 and not th["found"]:
