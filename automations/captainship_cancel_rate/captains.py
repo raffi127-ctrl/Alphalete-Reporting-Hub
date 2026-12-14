@@ -182,6 +182,19 @@ INACTIVE_ICDS: dict[str, str] = {
 }
 
 
+# ON PAUSE, not off the captainship: the blank is expected for now, and
+# paused_watch tells us if their sales come back. The number is the New Internet
+# sales in ONE week that counts as "back".
+PAUSED_ICDS: dict[str, int] = {
+    # Pat's Team, office 23530. Gone from the Metrics view (every team, and the
+    # owner dropdown) since 2026-12-10 while still selling a little: 3 / 9 / 1
+    # in WE 11.29 / 12.06 / 12.13. Nobody could confirm he closed, so Eve
+    # 2026-12-14: pause him, and say so if his sales go up again.
+    "nigel gilbert": 5,
+}
+
+
 def is_inactive(name: str) -> bool:
     """Is this ICD a known wind-down, i.e. is a blank today EXPECTED?"""
-    return " ".join((name or "").split()).strip().lower() in INACTIVE_ICDS
+    key = " ".join((name or "").split()).strip().lower()
+    return key in INACTIVE_ICDS or key in PAUSED_ICDS

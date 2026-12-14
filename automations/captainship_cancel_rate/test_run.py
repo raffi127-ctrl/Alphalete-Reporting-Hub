@@ -83,6 +83,13 @@ _DARK_RESULT = {
 }
 
 
+def setUpModule():
+    # The paused-owner check reads the live ORG board and can post: never here.
+    p = mock.patch("automations.captainship_cancel_rate.paused_watch.check")
+    p.start()
+    unittest.addModuleCleanup(p.stop)
+
+
 @contextlib.contextmanager
 def _dummy_session(verbose=False):
     yield object()   # stand-in "page"; the patched pull.fetch ignores it

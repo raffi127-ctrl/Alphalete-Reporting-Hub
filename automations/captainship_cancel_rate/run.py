@@ -270,6 +270,15 @@ def main(argv=None) -> int:
         _write_manifest(failed, went_dark_all, args, shape_warning,
                         dark_items=dark_items, filled_tabs=filled_tabs)
 
+    # Owners on pause: say so if they start selling again. Never breaks the fill.
+    if not args.dry_run and not args.sandbox and args.only is None:
+        try:
+            from automations.captainship_cancel_rate import paused_watch
+            paused_watch.check(today)
+        except Exception as e:  # noqa: BLE001
+            print(f"  (paused-owner check skipped: {type(e).__name__}: "
+                  f"{str(e)[:120]})")
+
     # EXIT-CODE CONTRACT (Megan 2026-08-15 — same class as owners_metrics_churn
     # e568bf9 and vantura_board_audit 8fa4e2e). The day-orchestrator reads ANY
     # non-zero exit as a hard FAILED page and fires the immediate failure email,
