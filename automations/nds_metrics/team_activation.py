@@ -34,6 +34,17 @@ on the reps' own colour bands; TOTAL is everyone's, reps with no team included
 
     lucy rerun nds_metrics --only team_activation_week --no-post   # build only
     lucy rerun preview_tab output/nds_metrics/nds_team_activation_week_<date>.png
+
+EACH TEAM, REP BY REP (Carlos 2026-12-14, on the by-team picture: "i like it.
+lets do a screen shot for each team and have it show their activations by rep
+with the toals. if teams are small put them together"): the per-rep picture's
+own tables cut to one team's reps, lines over $, TOTAL = the team, one
+picture a team; teams of SMALL_TEAM reps or fewer share a picture (up to
+GROUP_ROWS reps) -- build_team_pages(). Rows colour on the reps' bands, as on
+the per-rep picture. Reps with no team on the board are on no team's picture.
+
+    lucy rerun nds_metrics --only team_rep_activation --no-post     # build only
+    lucy rerun preview_tab output/nds_metrics/nds_team_rep_activation_<date>_<n>.png --tab "Claude Preview <n>"
 Python 3.9-safe (Lucy runtime).
 """
 from __future__ import annotations
@@ -311,3 +322,97 @@ def build_week(res: dict, today: dt.date, out: Path, *, log_pulled=None, log=pri
     bottom = _draw_week(money, out.with_name(out.stem + "_money.png"), money=True,
                         subtitle=MONEY_SUB % when, loose=loose)
     return stack_pictures([top, bottom], out, gap=48)
+
+
+# ------------------------------------------- each team, rep by rep ----
+
+SMALL_TEAM = 3        # a team with this many reps on its tables or fewer shares a picture...
+GROUP_ROWS = 8        # ...with other small teams, up to this many reps a picture
+REP_COUNT_SUB = ("%s -- lines by activation week, Mon-Sun like the deposit (Tableau's order log).\n"
+                 "Every line it pays counts as one. Cancelled = canceled or disconnected that week.\n"
+                 "Still Open = not activated yet. TOTAL = the team.")
+REP_MONEY_SUB = ("%s -- $ by activation week, Mon-Sun like the deposit (Tableau's order log).\n"
+                 "Each line on the day AT&T activated it; plan add-ons, Next Up and the rep tier bonus are in.\n"
+                 "TOTAL = the team. Order log pulled %s.")
+
+
+def team_rep_tables(tables: dict, teams: Dict[str, str]) -> Dict[str, dict]:
+    """The per-rep week tables split by team: {team: {'last': {label, rows},
+    'this': {label, rows}}} in the source's own row order; no 'totals', so the
+    picture's TOTAL is the team's. Reps with no team are left out."""
+    out: Dict[str, dict] = {}
+    for w in ("last", "this"):
+        for r in tables[w]["rows"]:
+            team = team_of(r["rep"], teams)
+            if team == UNACCOUNTED:
+                continue
+            d = out.setdefault(team, {k: {"label": tables[k]["label"], "rows": []} for k in ("last", "this")})
+            d[w]["rows"].append(dict(r))
+    return out
+
+
+def group_teams(sizes: Dict[str, int], small: int = SMALL_TEAM, max_rows: int = GROUP_ROWS) -> List[List[str]]:
+    """The pictures: teams biggest first, one each; a team of `small` reps or
+    fewer goes in with the next small ones, up to `max_rows` reps a picture."""
+    pages: List[List[str]] = []
+    pack: List[str] = []
+    n = 0
+    for team in sorted(sizes, key=lambda t: (-sizes[t], t.lower())):
+        if sizes[team] > small:
+            pages.append([team])
+            continue
+        if pack and n + sizes[team] > max_rows:
+            pages.append(pack)
+            pack, n = [], 0
+        pack.append(team)
+        n += sizes[team]
+    if pack:
+        pages.append(pack)
+    return pages
+
+
+def _draw_team(tables: dict, out: Path, *, team: str, money: bool, subtitle: str) -> Path:
+    from automations.box_order_log import png as bpng
+    cols = ([("Rep Name", "rep", "left"), ("Posted $", "posted", "center"),
+             ("Cancelled $", "canceled", "center"), ("Still Open $", "pending", "center")] if money else
+            [("Rep Name", "rep", "left"), ("Posted", "posted", "center"),
+             ("Cancelled", "canceled", "center"), ("Still Open", "pending", "center")])
+    saved = list(bpng.COLS)
+    bpng.COLS[:] = cols
+    try:
+        return bpng.render(dict(tables, titles=("%s · LAST WEEK" % team.upper(),
+                                                "%s · THIS WEEK" % team.upper())),
+                           out, money=money, subtitle=subtitle, full_size=True)
+    finally:
+        bpng.COLS[:] = saved
+
+
+def build_team_pages(res: dict, today: dt.date, out_dir: Path, *, log_pulled=None, log=print,
+                     roster: Optional[Dict[str, Tuple[str, bool]]] = None) -> List[Path]:
+    """One picture a team (small teams together): each team's reps, lines over
+    $, the per-rep picture's own numbers (run.activation_lines' result)."""
+    import re
+    from automations.nds_metrics import log_revenue as LV
+    from automations.nds_metrics.run import stack_pictures
+    roster = board_roster(log=log) if roster is None else roster
+    teams = {name: team for name, (team, _term) in roster.items()}
+    counts = team_rep_tables(LV.count_tables(res), teams)
+    money = team_rep_tables(res["tables"], teams)
+    sizes = {t: len({r["rep"] for src in (counts, money) for w in ("last", "this")
+                     for r in (src.get(t) or {}).get(w, {}).get("rows", [])})
+             for t in set(counts) | set(money)}
+    when = log_pulled.strftime("%-m/%-d %-I:%M%p").lower() if log_pulled else "today"
+    blank = {k: {"label": res["tables"][k]["label"], "rows": []} for k in ("last", "this")}
+    pages = []
+    for n, group in enumerate(group_teams(sizes), start=1):
+        parts = []
+        for team in group:
+            slug = re.sub(r"[^a-z0-9]+", "_", team.lower()).strip("_")
+            parts.append(_draw_team(counts.get(team) or blank, out_dir / ("_team_rep_%s_lines.png" % slug),
+                                    team=team, money=False, subtitle=REP_COUNT_SUB % team.upper()))
+            parts.append(_draw_team(money.get(team) or blank, out_dir / ("_team_rep_%s_money.png" % slug),
+                                    team=team, money=True, subtitle=REP_MONEY_SUB % (team.upper(), when)))
+        out = out_dir / ("nds_team_rep_activation_%s_%d.png" % (today.isoformat(), n))
+        pages.append(stack_pictures(parts, out, gap=40))
+        log("[nds] team page %d: %s (%d rep(s))" % (n, " + ".join(group), sum(sizes[t] for t in group)))
+    return pages

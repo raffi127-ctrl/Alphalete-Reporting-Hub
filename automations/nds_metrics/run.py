@@ -77,6 +77,8 @@ SOURCES: Dict[str, str] = {
     "activation_by_team": "Tableau",
     # Carlos 2026-12-14: the Activation Report + Revenue Overview by team.
     "team_activation_week": "Tableau",
+    # Carlos 2026-12-14: the same, each team's reps (a picture a team).
+    "team_rep_activation": "Tableau",
     # Carlos 2026-11-14 (screenshot of the churn boards: "These two should
     # have the source listed"): both compute off the 60-day Tableau D2D
     # order log — churn needs the lookback SaraPlus lacks.
@@ -2128,6 +2130,20 @@ def build_team_activation_week(cols, crew, today, log=print) -> Path:
                          log=log)
 
 
+def build_team_rep_activation(cols, crew, today, log=print) -> list:
+    """Each team's reps, a picture a team -- small teams share one (Carlos
+    2026-12-14: "lets do a screen shot for each team and have it show their
+    activations by rep with the toals. if teams are small put them
+    together"): the per-rep picture's own lines and $ (activation_lines) cut
+    by board Team (team_activation.build_team_pages). ON_REQUEST:
+    `--only team_rep_activation`."""
+    from automations.nds_metrics import team_activation as TA
+    day = OUT_DIR / f"nds_orderlog_{today.isoformat()}.csv"
+    return TA.build_team_pages(activation_lines(cols, crew, today, log=log), today, OUT_DIR,
+                               log_pulled=dt.datetime.fromtimestamp(day.stat().st_mtime) if day.exists() else None,
+                               log=log)
+
+
 def build_nds_tracker(cols, crew, today, log=print) -> Path:
     """`--only nds_tracker` (previews, by-hand posts): today's highlighted
     NDS Tracker downloaded from the Country Trackers thread. The morning run
@@ -2342,8 +2358,10 @@ RETIRED = {"order_log", "churn_rates", "pending_orders",
 # teams and post on the nDS metrics thread") -- posted that day by hand.
 # + team_activation_week (Carlos 2026-12-14: "lets do one like this by teams.
 # make it and show me first") -- the Activation Report + Revenue Overview by team.
+# + team_rep_activation (same day: "lets do a screen shot for each team and
+# have it show their activations by rep with the toals").
 ON_REQUEST = {"teams_last_week", "nds_new_starts", "activation_by_team",
-              "team_activation_week"}
+              "team_activation_week", "team_rep_activation"}
 # Sections that are not BUILT with the others: post_thread fetches them at
 # their own slot. nds_tracker (Carlos 2026-11-27) is the highlighted NDS
 # Tracker copied out of the Country Trackers thread (tracker_copy), which can
@@ -2421,6 +2439,9 @@ SECTIONS = [
     # Carlos 2026-12-14: the same two tables by team (ON_REQUEST).
     ("team_activation_week", "\U0001F4B5",
      "NDS Activation Report + Revenue Overview — by Team", build_team_activation_week),
+    # ... and each team's reps, a picture a team (ON_REQUEST).
+    ("team_rep_activation", "\U0001F4B5",
+     "NDS Activation Report + Revenue Overview — Each Team", build_team_rep_activation),
     ("activation_by_rep", "\U0001F4C8", "NDS Activation Rate by Rep",
      build_activation_png),
     # Carlos 2026-11-06: activation rate per Mon-Sun WEEK ENDING, the last 5

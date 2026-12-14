@@ -242,5 +242,49 @@ class WeekSection(unittest.TestCase):
         self.assertFalse(R.reply_is_section(ours, "activation_by_team", "y"))
 
 
+
+# ------------------------------------------- each team, rep by rep ----
+
+class TeamPages(unittest.TestCase):
+    def setUp(self):
+        self.teams = {"Ann One": "Red Team", "Ann Ex": "Red Team", "Bo Two Long": "Blue Team"}
+
+    def test_cut_by_team_in_the_sources_order(self):
+        t = TA.team_rep_tables(week_tables(), self.teams)
+        self.assertEqual(set(t), {"Red Team", "Blue Team"})
+        self.assertEqual([r["rep"] for r in t["Red Team"]["last"]["rows"]], ["Ann One", "Ann Ex"])
+        self.assertEqual(t["Red Team"]["this"]["rows"], [])
+        self.assertEqual([r["rep"] for r in t["Blue Team"]["this"]["rows"]], ["Bo Two"])
+        self.assertNotIn("totals", t["Red Team"]["last"])         # TOTAL = the team's own rows
+
+    def test_small_teams_share_a_picture(self):
+        sizes = {"Big": 5, "Mid": 4, "Small A": 3, "Small B": 2, "Tiny": 2, "Solo": 1}
+        self.assertEqual(TA.group_teams(sizes), [["Big"], ["Mid"], ["Small A", "Small B", "Tiny", "Solo"]])
+        self.assertEqual(TA.group_teams(sizes, max_rows=5), [["Big"], ["Mid"], ["Small A", "Small B"],
+                                                             ["Tiny", "Solo"]])
+        self.assertEqual(TA.group_teams({"Only": 2}), [["Only"]])
+
+    def test_pages_on_disk(self):
+        import tempfile
+        out_dir = Path(tempfile.mkdtemp())
+        res = {"tables": week_tables(), "weeks": None}
+        roster = {k: (t, False) for k, t in self.teams.items()}
+        with mock.patch("automations.nds_metrics.log_revenue.count_tables", return_value=week_tables()):
+            pages = TA.build_team_pages(res, TODAY, out_dir, roster=roster, log=lambda *_a: None)
+        self.assertEqual([p.name for p in pages], ["nds_team_rep_activation_2026-12-14_1.png"])  # 2 small teams, 1 page
+        from PIL import Image
+        self.assertGreater(Image.open(pages[0]).height, 400)
+
+    def test_section(self):
+        sids = [s[0] for s in R.SECTIONS]
+        self.assertEqual(sids.index("team_rep_activation"), sids.index("team_activation_week") + 1)
+        self.assertIn("team_rep_activation", R.ON_REQUEST)
+        self.assertEqual(R.source_for("team_rep_activation"), "Tableau")
+        ours = {"text": "", "files": [{"name": "nds_team_rep_activation_2026-12-14_1.png"}]}
+        self.assertTrue(R.reply_is_section(ours, "team_rep_activation", "x"))
+        for other in ("team_activation_week", "activation_combined", "activation_by_team", "activation_by_rep"):
+            self.assertFalse(R.reply_is_section(ours, other, "x"), other)
+
+
 if __name__ == "__main__":
     unittest.main()
