@@ -511,6 +511,15 @@ def _entry(argv=None):
         # Non-BYOD + BYOD, no Air (owner_churn.py)
         from automations.nds_metrics import owner_churn
         return owner_churn.entry(args)
+    if "--owner-leaders-deliver" in args:
+        # Lucy 2: the owners' Team Leaderboard pages, numbers handed over by Lucy 1
+        from automations.nds_metrics import owner_leaders
+        return owner_leaders.deliver_entry(args)
+    if "--owner-leaders" in args:
+        # Carlos 2026-12-14: Khalil's, Colten's and Jairo's Team Leaderboards
+        # in the morning file (owner_leaders.py)
+        from automations.nds_metrics import owner_leaders
+        return owner_leaders.entry(args)
     if "--owner-weeks-deliver" in args:
         # Lucy 2: the Morning Reports PDF page, numbers handed over by Lucy 1
         from automations.nds_metrics import owner_weeks

@@ -1813,6 +1813,14 @@ def team_week(cols, crew, today, log=print):
     leaderboard.py): the same lines on his owner with the same sold-under
     moves, priced line by line the same way (week total = revenue), the
     tier orders (customers) and the apps (lines sold)."""
+    lines = getattr(cols, "owner_lines", None) or crew
+    crew, lines, _rules = sold_under_lines(cols, crew, lines, log=log)
+    return week_figures(cols, lines, today, log=log)
+
+
+def week_figures(cols, lines, today, log=print):
+    """team_week's counting for any owner's order-log lines (owner_leaders.py:
+    Khalil's, Colten's, Jairo's pages): no roster, no sold-under moves."""
     from automations.vantura_revenue_board.run import build_rows, week_of
     from automations.nds_metrics import revenue_extras as RX
     rates = sow_rates()
@@ -1824,8 +1832,6 @@ def team_week(cols, crew, today, log=print):
     idx = RX.column_index(cols)
     asof = RX.board_day(today)
     monday = week_of(asof)
-    lines = getattr(cols, "owner_lines", None) or crew
-    crew, lines, _rules = sold_under_lines(cols, crew, lines, log=log)
     per_rep: Dict[str, dict] = {}
     for r in lines:
         od = _parse_date(_c(cols, r, i_od))

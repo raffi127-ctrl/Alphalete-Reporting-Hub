@@ -95,7 +95,9 @@ class Wiring(unittest.TestCase):
         self.assertEqual(ST.parse_token("BUNDLE:morning:team_leaderboard"), ("morning", "team_leaderboard"))
         parts = C.BUNDLES["morning"]["parts"]
         ids = [p[0] for p in parts]
-        self.assertEqual(ids.index("team_leaderboard") + 1, ids.index("customer_churn"))
+        # the other owners' leaderboards (owner_leaders, 2026-12-14) follow his, then the churn
+        self.assertEqual(ids.index("team_leaderboard") + 1, ids.index("owner_leaders"))
+        self.assertEqual(ids.index("team_leaderboard") + 2, ids.index("customer_churn"))
         self.assertEqual(dict((p[0], p[2]) for p in parts)["team_leaderboard"], C.ALL_DAYS)
 
 

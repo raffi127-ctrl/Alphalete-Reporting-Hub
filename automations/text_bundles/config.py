@@ -79,6 +79,10 @@ BUNDLES = {
             # and revenue (nds_metrics.leaderboard), dropped with the Revenue
             # Board. Monday's page = the week that just closed.
             ("team_leaderboard", "NDS Team Leaderboard", ALL_DAYS),
+            # Carlos 2026-12-14: "Are you able to include Jairo, Coltens and
+            # khalils 'team leader board'?" -- counted on Lucy 1, drawn on Lucy 2
+            # (nds_metrics.owner_leaders), a page per owner (PAGE_PER_IMAGE).
+            ("owner_leaders", "Owners — Team Leaderboards", ALL_DAYS),
             ("customer_churn", "NDS Customer Churn", ALL_DAYS),
             # Carlos 2026-12-06 ("lets add to the morning report you send via
             # text"): the owners' Wireless Churn picture (Non-BYOD | BYOD |
@@ -133,6 +137,10 @@ BUNDLES = {
 # already carried from Slack (mark_fetched / was_fetched).
 FETCH_FROM = (6, 30)
 FETCHABLE = {("morning", "tracker")}
+# A part whose pictures each get their own page (the heading of each = the
+# part's text, one line per picture, in order); every other part's pictures
+# share one page.
+PAGE_PER_IMAGE = {("morning", "owner_leaders")}
 
 
 def kind(bundle: str) -> str:

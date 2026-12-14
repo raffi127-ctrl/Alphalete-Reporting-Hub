@@ -114,7 +114,8 @@ h1{font-size:37px;font-weight:900;color:#fff;letter-spacing:-.01em;line-height:1
 
 
 def page_html(reps: Sequence[dict], monday: dt.date, through: dt.date, final: bool,
-              thresholds: Sequence[int] = DEFAULT_THRESHOLDS, title: str = "Team Leaderboard") -> str:
+              thresholds: Sequence[int] = DEFAULT_THRESHOLDS, title: str = "Team Leaderboard",
+              kicker: str = "SALES PERFORMANCE TIERS") -> str:
     """The page as one HTML document (render() screenshots its .wrap)."""
     esc = html.escape
     bands = band_labels(thresholds)
@@ -153,23 +154,24 @@ def page_html(reps: Sequence[dict], monday: dt.date, through: dt.date, final: bo
     n_l = sum(int(r.get("lines") or 0) for r in rows)
     n_r = sum(float(r.get("revenue") or 0.0) for r in rows)
     return ("<!doctype html><html><head><meta charset='utf-8'><style>%s</style></head><body>"
-            "<div class='wrap'><div class='top'><div><div class='kick'>&#127942; SALES PERFORMANCE TIERS</div>"
+            "<div class='wrap'><div class='top'><div><div class='kick'>&#127942; %s</div>"
             "<h1>%s</h1><div class='sub'>%s</div></div><div class='legend'>%s</div></div>"
             "<div class='cols'><div class='l'>RANK</div><div></div><div class='l'>NAME</div><div></div>"
             "<div>CUSTOMERS</div><div>LINES SOLD</div><div>REVENUE</div></div>%s"
             "<div class='foot'><div>TEAM: %d CUSTOMERS · %d LINES · %s · %d REPS</div>"
             "<div>RANKED BY CUSTOMERS, THEN LINES</div></div></div></body></html>"
-            % (_CSS % {"w": WIDTH}, esc(title), esc(week_label(monday, through, final)), legend, body,
+            % (_CSS % {"w": WIDTH}, esc(kicker), esc(title), esc(week_label(monday, through, final)), legend, body,
                n_c, n_l, money(n_r), len(rows)))
 
 
 def render(reps: Sequence[dict], monday: dt.date, through: dt.date, final: bool, dest: Path,
-           thresholds: Sequence[int] = DEFAULT_THRESHOLDS, title: str = "Team Leaderboard") -> Path:
+           thresholds: Sequence[int] = DEFAULT_THRESHOLDS, title: str = "Team Leaderboard",
+           kicker: str = "SALES PERFORMANCE TIERS") -> Path:
     """Draw the page to `dest` (PNG) with headless Chrome, 2x."""
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".html")
-    tmp.write_text(page_html(reps, monday, through, final, thresholds, title), encoding="utf-8")
+    tmp.write_text(page_html(reps, monday, through, final, thresholds, title, kicker), encoding="utf-8")
     from patchright.sync_api import sync_playwright
     with sync_playwright() as p:
         browser = None

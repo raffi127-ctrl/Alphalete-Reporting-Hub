@@ -389,8 +389,8 @@ class Send(_Tmp):
         i = seen["p"].index("Today's 1st/2nd-round schedule")
         # the Team Leaderboard (Carlos 2026-12-14) closes the sales pages, before the churn.
         # self.day (11/30) is a Monday: the board pages are last week's final, titled so.
-        self.assertEqual(seen["p"][i + 1:i + 7], [R.MONDAY_TITLES[pid] for pid in self.BOARDS]
-                         + ["NDS Team Leaderboard", "NDS Customer Churn"])
+        self.assertEqual(seen["p"][i + 1:i + 8], [R.MONDAY_TITLES[pid] for pid in self.BOARDS]
+                         + ["NDS Team Leaderboard", "Owners — Team Leaderboards", "NDS Customer Churn"])
 
     def test_boards_are_not_shot_while_the_pdf_waits_and_never_sink_it(self):
         self._fill_morning(skip=self.BOARDS + ["second_rounds"])

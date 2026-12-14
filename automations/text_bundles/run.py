@@ -172,6 +172,11 @@ def assemble(bundle: str, day: dt.date, extra: Optional[Dict[str, Path]] = None
         if not rec or not (rec.get("images") or (rec.get("text") or "").strip()):
             continue
         text = rec.get("text") or ""
+        if (bundle, pid) in C.PAGE_PER_IMAGE and len(rec.get("images") or []) > 1:
+            heads = [h.strip() for h in text.split("\n") if h.strip()]
+            for k, img in enumerate(rec["images"]):
+                pages.append((heads[k] if k < len(heads) else label, "", [img]))
+            continue
         # A picture's text is just its caption: use it as the heading.
         if rec.get("images") and "\n" not in text.strip():
             heading, body = (text.strip() or label), ""

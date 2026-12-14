@@ -11468,6 +11468,48 @@
    "_note": "LUCY 1 because only its Tableau login sees every NDS owner on the NDS-SN order log; Rafael's row comes off the D2D order log (a D2D failure leaves just his row off). The table Carlos is DM'd at 9:00, all six owners. Hands the NUMBERS to Lucy 2 (rerun nds_metrics_probe --owner-weeks-deliver <payload>), which draws the page and drops it into the morning bundle (text_bundles part owner_weeks). A failure on either side marks the page none so the PDF never waits on it. Its two order-log pulls are the day's cached ones, so the 9:00 owner-tables-dm job (DM + thread) shows the same numbers as the PDF.",
    "report_id": "owner-weeks-pdf"
   },
+  "owner_leaders_pdf": {
+   "close_on": "exit_zero",
+   "order": 19.61,
+   "machine": "Lucy 1",
+   "on_scheduler": true,
+   "display_name": "Owners' Team Leaderboards (Morning Reports PDF)",
+   "command": [
+    "automations.nds_metrics.probe"
+   ],
+   "base_args": [
+    "--owner-leaders",
+    "Khalil Mansour;Colten Wright;Jairo Ruiz",
+    "--bundle",
+    "morning"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "not_before": "05:45",
+    "start_on_time": true,
+    "_start_on_time_note": "Same clock and gate as owner_weeks_pdf (Carlos 2026-12-14): the pages ride the 6:30 Morning Reports PDF."
+   },
+   "data_sources": [
+    "tableau:tracker_nds"
+   ],
+   "depends_on": [],
+   "after": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "source_type": "tableau",
+   "timeout_minutes": 20,
+   "verify": null,
+   "_note": "Carlos 2026-12-14: \"Are you able to include Jairo, Coltens and khalils 'team leader board'?\" Khalil's, Colten's and Jairo's Team Leaderboards (counted like his own page, nds_metrics.run.week_figures) off the NDS-SN order log Lucy 1 already pulled for owner_weeks/owner_churn (only Lucy 1 sees every owner); Lucy 1 hands the numbers to Lucy 2 (--owner-leaders-deliver), which draws a page per owner into the Morning Reports PDF. A failure marks the part none so the PDF never waits on it. Preview: `rerun nds_metrics_probe --owner-leaders \"...\" --preview-tab` queued on Lucy 1.",
+   "report_id": "owner-weeks-pdf"
+  },
   "nds_activation_rate": {
    "close_on": "exit_zero",
    "order": 19.5,
