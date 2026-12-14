@@ -1250,9 +1250,23 @@
     // the room, on a machine, by us -- the person holding this sheet cannot
     // do it and should not be looking at an empty box asking them to
     // (Megan, 2026-12-14). Screen keeps it: there it is a thing we track.
-    const PRINT_STEPS = STEPS.filter(c => label(c) !== 'Added to Apex');
+    const MINE = STEPS.filter(c => label(c) !== 'Added to Apex');
+    // AND NOT EVERY COLUMN BELONGS TO THE ROOM. `stepsFor` already knows a
+    // Charter course is not an AT&T person's to do -- the screen blacks
+    // those boxes out -- but paper was printing the whole of STEPS, so an
+    // all-AT&T classroom went in carrying Charter D2D Course and Data
+    // Security Course as blank boxes, which reads as work owed (Megan,
+    // 2026-12-14: "Bass also shouldn't be being told to get these items
+    // done if they're not for his campaign").
+    //
+    // The UNION over the page's own people, not the first person's steps: a
+    // room with both campaigns in it still needs both sets of columns, and
+    // dropping one would hide real work from whoever is in that half.
+    const stepsOf = people =>
+      MINE.filter(c => people.some(p => stepsFor(p).indexOf(c) >= 0));
 
     pages.forEach(g => {
+      const PRINT_STEPS = stepsOf(g.people);
       const out = g.people.reduce((n, p) => n + remaining(p).length, 0);
       html += '<div class="sheet"><h1>' + esc(g.classroom) + '</h1>' +
         '<div class="sub">Week of ' + esc(state.week) + ' · ' + g.people.length +

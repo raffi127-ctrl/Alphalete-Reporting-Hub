@@ -864,3 +864,50 @@ def test_clicking_a_name_says_what_that_person_is_missing(page):
     assert got["n"].endswith("left"), got
     # And it goes away again.
     assert got["shut"] is True, got
+
+
+def _print_header(pg, people, room):
+    """The step columns the printed sheet actually carries for that room."""
+    return pg.evaluate("""([people, room]) => {
+        LucyBoard.state.people = people;
+        let html = '';
+        window.open = () => ({ document: { write: h => { html += h; }, close(){} },
+                               focus(){}, print(){} });
+        LucyBoard.printSheets(room);
+        const m = /<thead><tr>([\\s\\S]*?)<\\/tr><\\/thead>/.exec(html);
+        return m ? [...m[1].matchAll(/<th[^>]*>(.*?)<\\/th>/g)].map(x => x[1]) : [];
+    }""", [people, room])
+
+
+def test_a_room_prints_only_its_own_campaigns_columns(page):
+    """An AT&T classroom was going in with Charter D2D Course and Data
+    Security Course as blank boxes, which reads as work owed (Megan,
+    2026-12-14). The screen already blacks those out; paper was printing
+    every column there is."""
+    att = [_person("A One", classroom="Bas"), _person("A Two", classroom="Bas")]
+    for p in att:
+        p["Campaign"] = "AT&T"
+        p["Start"] = "11/02/2026"
+    got = _print_header(page, att, "Bas")
+    assert "Charter D2D Course" not in got, got
+    assert "Data Security Course" not in got, got
+    assert "Contact Added" in got, got
+
+
+def test_a_room_with_both_campaigns_keeps_both_sets(page):
+    """The union over the room's own people, never the first person's
+    steps: dropping a set would hide real work from half the room."""
+    both = [_person("A One", classroom="Bas"), _person("S One", classroom="Bas")]
+    both[0]["Campaign"], both[1]["Campaign"] = "AT&T", "Spectrum"
+    for p in both:
+        p["Start"] = "11/02/2026"
+    got = _print_header(page, both, "Bas")
+    assert "Charter D2D Course" in got, got
+    assert "Contact Added" in got, got
+
+
+def test_added_to_apex_is_not_on_paper(page):
+    """It happens after the room, on a machine, by us."""
+    att = [_person("A One", classroom="Bas")]
+    att[0]["Campaign"], att[0]["Start"] = "AT&T", "11/02/2026"
+    assert "Added to Apex" not in _print_header(page, att, "Bas")
