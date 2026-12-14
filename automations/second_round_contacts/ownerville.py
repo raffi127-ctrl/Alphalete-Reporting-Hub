@@ -284,8 +284,16 @@ def progress_many(names_by_campaign: Dict[str, list], log=print,
                     log("  %s: View Progress didn't open (%s)" % (owner, type(e).__name__))
                     ok = False
             if not ok:
-                if errors is not None:
-                    errors.update(names)
+                # NO OFFICE OF THEIR OWN TO OPEN (2026-12-14): Kareem is a new
+                # owner training in Raf's office and OwnerVille has no office
+                # under his name, so none of his names were ever asked and his
+                # release refused. They are asked at home instead
+                # (_home_second_look, right below); a name it can't re-check
+                # there still goes in `errors` and is kept, and the release's
+                # control -- his own starters, found somewhere -- still has to pass.
+                log("  %s: asking at home instead" % owner)
+                for n in names:
+                    out.setdefault(n, None)
                 continue
             misses = 0
             for n in names:

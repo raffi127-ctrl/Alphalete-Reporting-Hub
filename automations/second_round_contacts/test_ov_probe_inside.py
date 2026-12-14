@@ -138,3 +138,29 @@ def test_home_page_failing_keeps_everyone_it_could_not_recheck(monkeypatch):
     OV.progress_many({}, log=lambda *_: None, errors=errors,
                      inside={"Algemar Kennel": ("RES-AT&T", ["A B", "C D"])})
     assert errors == {"A B", "C D"}
+
+
+def test_an_office_that_wont_open_is_asked_at_home(monkeypatch):
+    """Kareem 12/14: no office under his name in OwnerVille, so nobody was
+    asked anywhere and the release refused. Now home answers for him."""
+    asked = []
+
+    @contextlib.contextmanager
+    def fake_session(**_kw):
+        yield object()
+
+    monkeypatch.setitem(sys.modules, "automations.digi_docs.ownerville",
+                        types.SimpleNamespace(session=fake_session))
+    monkeypatch.setattr(OV, "_open_progress", lambda page, camp: None)
+    monkeypatch.setattr(OV, "_enter_office", lambda page, owner, log=print: False)
+    monkeypatch.setattr(OV, "progress_for",
+                        lambda page, n: asked.append(n) or (88 if n == "Start One" else None))
+    import automations.focus_office_att.run_all_owners as RA
+    monkeypatch.setattr(RA, "_exit_impersonation", lambda page: None)
+
+    errors = set()
+    out = OV.progress_many({}, log=lambda *_: None, errors=errors,
+                           inside={"Kareem Abdul-Sultan": ("RES-AT&T", ["Start One", "No Hire"])})
+    assert asked == ["Start One", "No Hire"]
+    assert out == {"Start One": 88, "No Hire": None}
+    assert errors == set()
