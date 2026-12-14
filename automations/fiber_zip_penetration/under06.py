@@ -3,8 +3,12 @@
 WHY (Raf Loom 2026-12-13, "Daily Updates to Reduce Under 0.6% Zip Codes"): on
 January 1 AT&T takes back the leads of every zip under 0.6% penetration. Raf
 wants one Slack message a day, to him and Tiffani:
-  1. a picture with the running count (34, 33, 32 ...), day by day;
-  2. the zip codes still under 0.6%, as a plain list. "No other data."
+  - the zip codes still under 0.6%, as a plain list ("no other data");
+  - the running count (34, 33, 32 ...), day by day.
+Eve 2026-12-13, after two samples: ONE picture with both. A row per zip that was
+under 0.6% on any of the last 7 days, a column per day (newest on the left), red
+= under that day, green = not, and the count of each day on top. So a zip that
+got out stays in sight, green, until it has 7 days out; a new one just shows up.
 
 Source: his own 'Zip Code Tracker' tab (tracker.py), which the 4am fill writes
 from Tableau (ATT Tracker 2.1 D2D > Fiber Lead Performance > by zip, SCI Level).
@@ -26,7 +30,6 @@ Python 3.9-safe. Never raises into the run.
 from __future__ import annotations
 
 import datetime as dt
-import json
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -71,80 +74,110 @@ def days_under(values: List[List[str]]) -> List[Day]:
 def message(zips: List[str], through: Optional[dt.date] = None) -> str:
     late = ("\n_Tableau is behind today: sales through %s._" % feed._day(through)
             if through else "")
-    if not zips:
-        return "*Zip codes under 0.6%: 0*" + late
-    return "*Zip codes under 0.6%%: %d*%s\n%s" % (len(zips), late, "\n".join(zips))
+    return "*Zip codes under 0.6%%: %d*%s" % (len(zips), late)
+
+
+def week(values: List[List[str]]) -> Optional[dict]:
+    """{'days': [(day, count)] newest first, 'rows': [(city, zip, [(pct, under)
+    per day])]}: still under today first (lowest on top), then the ones out."""
+    days = list(reversed(days_under(values)))[:PICTURE_DAYS]
+    if not days:
+        return None
+    lay = tracker.layout(values)
+    dates = values[lay["header_row"] - 1]
+    col: Dict[dt.date, int] = {}
+    for c in lay["groups"]:
+        day = tracker.parse_date(dates[c] if c < len(dates) else "")
+        if day is not None:
+            col.setdefault(day, c)
+
+    def pct(z: str, day: dt.date) -> Optional[float]:
+        row = values[lay["zips"][z]]
+        return core._num(row[col[day]] if col[day] < len(row) else "")
+
+    today, now = days[0][0], set(days[0][1])
+    zips = sorted({z for _, zs in days for z in zs},
+                  key=lambda z: (z not in now, pct(z, today) or 0, z))
+    return {"days": [(d, len(zs)) for d, zs in days],
+            "rows": [(str(values[lay["zips"][z]][0]).strip(), z,
+                      [(pct(z, d), z in zs) for d, zs in days]) for z in zips]}
 
 
 # The Focus Report's Due Diligence box (Eve 2026-12-13: "el formato que tiene
 # el due diligence en los focus reports, solo que los dias nuevos a la
 # izquierda"): label on the left, dates on top, Arial bold. No band over the
 # dates (Eve took it off).
-HEAD, TODAY = "#a2c4c9", "#d0e0e3"
-PICTURE_DAYS = 14         # more than this is unreadable on a phone
+HEAD, COUNT, RED, GREEN = "#a2c4c9", "#d0e0e3", "#f4cccc", "#d9ead3"
+PICTURE_DAYS = 7          # Eve 2026-12-13; the Line Up box keeps them all
 _ARIAL = ["/System/Library/Fonts/Supplemental/Arial Bold.ttf",
           "C:/Windows/Fonts/arialbd.ttf",
           "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
 
 
-def render(days: List[Day], path: Path) -> Path:
-    """The running record, newest day on the left."""
-    from PIL import Image, ImageDraw, ImageFont
+def _font(size: int):
+    from PIL import ImageFont
+    for f in _ARIAL:
+        try:
+            return ImageFont.truetype(f, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
 
-    def font(size: int):
-        for f in _ARIAL:
-            try:
-                return ImageFont.truetype(f, size)
-            except OSError:
-                continue
-        return ImageFont.load_default()
 
-    shown = list(reversed(days))[:PICTURE_DAYS]
-    pad, lw, cw, head_h, num_h = 20, 330, 118, 70, 84
-    img = Image.new("RGB", (pad * 2 + lw + cw * len(shown),
-                            pad * 2 + head_h + num_h), "#FFFFFF")
+def _cell(d, x, y, w, h, fill, text, size) -> None:
+    d.rectangle([x, y, x + w, y + h], fill=fill, outline="#000000", width=2)
+    d.multiline_text((x + w / 2, y + h / 2), text, font=_font(size), fill="#000000",
+                     anchor="mm", align="center")
+
+
+def render(wk: dict, path: Path) -> Path:
+    from PIL import Image, ImageDraw
+    days, rows = wk["days"], wk["rows"]
+    pad, cw, zw, dw, hh, nh, rh = 20, 250, 120, 124, 56, 60, 40
+    x0 = pad + cw + zw
+    img = Image.new("RGB", (x0 + dw * len(days) + pad,
+                            pad * 2 + hh + nh + rh * len(rows)), "#FFFFFF")
     d = ImageDraw.Draw(img)
-
-    def cell(x, y, w, h, fill, text, size):
-        d.rectangle([x, y, x + w, y + h], fill=fill, outline="#000000", width=2)
-        d.multiline_text((x + w / 2, y + h / 2), text, font=font(size), fill="#000000",
-                         anchor="mm", align="center")
-
-    x0 = pad + lw
-    cell(pad, pad, lw, head_h, HEAD, "Zip Code Tracker", 28)
-    cell(pad, pad + head_h, lw, num_h, "#FFFFFF",
-         "Amount of Zip Codes\nunder 0.6%", 26)
-    for i, (day, zips) in enumerate(shown):
-        x = x0 + i * cw
-        cell(x, pad, cw, head_h, HEAD, feed._day(day), 22)
-        cell(x, pad + head_h, cw, num_h, TODAY if i == 0 else "#FFFFFF",
-             str(len(zips)), 40)
+    _cell(d, pad, pad, cw, hh, HEAD, "City, State", 24)
+    _cell(d, pad + cw, pad, zw, hh, HEAD, "Zip Code", 22)
+    _cell(d, pad, pad + hh, cw + zw, nh, COUNT, "Zip Codes under 0.6%", 26)
+    for i, (day, n) in enumerate(days):
+        _cell(d, x0 + i * dw, pad, dw, hh, HEAD, feed._day(day), 22)
+        _cell(d, x0 + i * dw, pad + hh, dw, nh, COUNT, str(n), 34)
+    for k, (city, z, cells) in enumerate(rows):
+        y = pad + hh + nh + k * rh
+        _cell(d, pad, y, cw, rh, "#FFFFFF", city, 21)
+        _cell(d, pad + cw, y, zw, rh, "#FFFFFF", z, 21)
+        for i, (p, under) in enumerate(cells):
+            # No number that day (not in Tableau) -> white, neither in nor out.
+            _cell(d, x0 + i * dw, y, dw, rh,
+                  "#FFFFFF" if p is None else RED if under else GREEN,
+                  "" if p is None else "%.2f%%" % (p * 100), 21)
     path.parent.mkdir(parents=True, exist_ok=True)
     img.save(path)
     return path
 
 
-def read_days() -> List[Day]:
+def read_sheet() -> List[List[str]]:
     from automations.fiber_zip_penetration import config
     from automations.recruiting_report.fill import open_by_key
     o = next(t for t in config.TRACKERS if t["owner"] == OWNER)
-    return days_under(open_by_key(o["sheet"]).worksheet(o["tab"]).get_all_values())
+    return open_by_key(o["sheet"]).worksheet(o["tab"]).get_all_values()
 
 
 def _send(users: List[str], text: str, png: Path) -> bool:
-    """Picture and list in ONE upload: both land or neither does."""
     from automations.icd_alerts.post import assert_posting_as_lucy
     from automations.shared import slack_metrics_post as smp
     assert_posting_as_lucy(log=print)
     client = smp._client()
     ch = client.conversations_open(users=",".join(users))["channel"]["id"]
-    client.files_upload_v2(channel=ch, file=str(png), filename="zips-under-0.6.png",
+    client.files_upload_v2(channel=ch, file=str(png), filename=png.name,
                            title="Zip codes under 0.6%", initial_comment=text)
     return True
 
 
 def tick(now: dt.datetime, *, dry_run: bool = False,
-         read: Optional[Callable[[], List[Day]]] = None,
+         read: Optional[Callable[[], List[List[str]]]] = None,
          send: Optional[Callable[[List[str], str, Path], bool]] = None,
          path: Path = STATE_PATH, feed_path: Path = feed.STATE_PATH, log=print) -> str:
     """One watcher pass. Returns 'off' / 'sent' / 'already' / 'waiting' /
@@ -161,15 +194,16 @@ def tick(now: dt.datetime, *, dry_run: bool = False,
                 return "waiting"
             newest = feed.load(today, feed_path).get("newest")
             through = dt.date.fromisoformat(newest) if newest else None
-        days = (read or read_days)()
+        values = (read or read_sheet)()
+        days = days_under(values)
         if not days or days[-1][0] != today:
             log("  [under06] today isn't on the Zip Code Tracker yet -- next tick")
             return "not filled"
         text = message(days[-1][1], through)
         if dry_run:
-            log("  [under06] DRY RUN -- would send:\n%s" % text)
+            log("  [under06] DRY RUN -- would send: %s\n%s" % (text, ", ".join(days[-1][1])))
             return "would send"
-        png = render(days, OUT_DIR / "under06.png")
+        png = render(week(values), OUT_DIR / "zips-under-0.6.png")
         if not (send or _send)(NOTIFY_USERS, text, png):
             return "failed"
         feed.save({"sent": True, "count": len(days[-1][1])}, today, path)
@@ -181,16 +215,16 @@ def tick(now: dt.datetime, *, dry_run: bool = False,
 
 
 def preview(user: str) -> int:
-    """'print' -> text here + picture on disk; a user id -> the sample, from
-    Lucy, to that one person."""
-    days = read_days()
+    """'print' -> picture on disk only; a user id -> the sample, from Lucy, to
+    that one person."""
+    values = read_sheet()
+    days = days_under(values)
     if not days:
         print("  [under06] nothing readable on the Zip Code Tracker")
         return 1
-    png = render(days, OUT_DIR / "under06_sample.png")
+    png = render(week(values), OUT_DIR / "zips-under-0.6_sample.png")
     text = message(days[-1][1])
-    print("%s\n\npicture: %s\nrecord: %s" % (
-        text, png, json.dumps([[str(d), len(z)] for d, z in days])))
+    print("%s\n  %s" % (text, png))
     if user != "print":
         _send([user], "[SAMPLE] " + text, png)
         print("  [under06] sample sent to %s" % user)

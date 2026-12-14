@@ -42,14 +42,21 @@ class Days(unittest.TestCase):
             r[2] = ""
         self.assertEqual([d for d, _ in under06.days_under(v)], [dt.date(2026, 12, 13)])
 
-    def test_message_is_the_count_and_the_zips_only(self):
+    def test_message_is_only_the_count(self):
         self.assertEqual(under06.message(["75003", "75001"]),
-                         "*Zip codes under 0.6%: 2*\n75003\n75001")
+                         "*Zip codes under 0.6%: 2*")
         self.assertEqual(under06.message([]), "*Zip codes under 0.6%: 0*")
+
+    def test_a_zip_that_got_out_stays_in_the_week_at_the_bottom(self):
+        wk = under06.week(SHEET)
+        self.assertEqual(wk["days"], [(MON, 2), (dt.date(2026, 12, 13), 3)])
+        self.assertEqual([(c, z) for c, z, _ in wk["rows"]],
+                         [("C, TX", "75003"), ("A, TX", "75001"), ("B, TX", "75002")])
+        self.assertEqual([u for _, u in wk["rows"][2][2]], [False, True])
 
     def test_picture_renders(self):
         with tempfile.TemporaryDirectory() as t:
-            p = under06.render(under06.days_under(SHEET), Path(t) / "x.png")
+            p = under06.render(under06.week(SHEET), Path(t) / "x.png")
             self.assertGreater(p.stat().st_size, 1000)
 
 
@@ -61,7 +68,7 @@ class Tick(unittest.TestCase):
         self.state, self.feed = Path(t.name) / "s.json", Path(t.name) / "f.json"
         self.sent = []
         for p in (mock.patch.object(under06, "ENABLED", True),
-                  mock.patch.object(under06, "render", lambda days, path: path)):
+                  mock.patch.object(under06, "render", lambda wk, path: path)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -70,13 +77,13 @@ class Tick(unittest.TestCase):
             self.sent.append((users, text))
             return True
         return under06.tick(dt.datetime(day.year, day.month, day.day, hour),
-                            read=lambda: under06.days_under(sheet), send=send or ok,
+                            read=lambda: sheet, send=send or ok,
                             path=self.state, feed_path=self.feed, log=lambda *_: None)
 
     def test_once_a_day_to_raf_and_tiffani_only(self):
         self.assertEqual([self.tick(), self.tick(7)], ["sent", "already"])
-        self.assertEqual(len(self.sent), 1)
-        self.assertEqual(self.sent[0][0], [feed.RAF, under06.TIFFANI])
+        self.assertEqual(self.sent, [([feed.RAF, under06.TIFFANI],
+                                      "*Zip codes under 0.6%: 2*")])
 
     def test_todays_numbers_not_on_the_tab_waits(self):
         self.assertEqual(self.tick(day=dt.date(2026, 12, 15)), "not filled")
