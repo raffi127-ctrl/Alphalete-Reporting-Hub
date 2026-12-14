@@ -248,6 +248,10 @@ _NOT_A_REPORT = frozenset({
 # A name here is a promise that the report DOES NOT RUN — keep it in step with
 # on_scheduler:false + cadence weekdays [] in schedule_config, both doors.
 _RETIRED: frozenset = frozenset({
+    # Promo Watch (Trang's team churn + cancel DM). Raf 2026-12-14: "we can stop
+    # this automation. we have hit the goal we wanted". Module stays on disk.
+    # Revive = delete these lines + on_scheduler true + weekdays + the Hub card.
+    "promo_watch", "promo-watch", "promo_watch_dry", "promo-watch-dry",
     # ATT B2B Order Log (Carlos). Eve 2026-11-25: Carlos sells NDS now; the
     # B2B ORDERLOG had 1 sale of his in 31 days, so every run failed 'no rows
     # to write'. att_order_log.run._pull stays — b2b_metrics uses it for
