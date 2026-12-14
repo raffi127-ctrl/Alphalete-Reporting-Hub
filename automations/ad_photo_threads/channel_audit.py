@@ -10,7 +10,8 @@ one week went unseen until an owner asked:
     ARS tab stopped, so Lucy read 0 candidates -- and a day with 0 candidates
     just isn't posted, with no message at all.
 
-So every morning (Tue-Sat, AUDIT_AT on Central) this looks at the last posting
+So every morning (AUDIT_AT on Central, 7 days a week -- Eve 12/14: "que salga
+todos los días"; Sunday and Monday look at Friday again) this looks at the last posting
 day of every live office from three sides and DMs Eve one summary:
 
   recruiting room   the day's 1st-rounds thread: found? how many replies/photos
@@ -46,8 +47,7 @@ from automations.ad_photo_threads import collect, config
 
 EVE = "U088E2KJEV8"
 AUDIT_AT = (8, 0)                 # Central, the morning after
-AUDIT_WEEKDAYS = {1, 2, 3, 4, 5}  # Tue-Sat: each checks the posting day before
-STATE_KEY = "_channel_audit_done"
+STATE_KEY = "_channel_audit_sent_on"   # the mornings it went out, not the days it looked at
 
 RED, YELLOW, OK, QUIET, PAUSED = "red", "yellow", "ok", "quiet", "paused"
 ICON = {RED: ":red_circle:", YELLOW: ":large_yellow_circle:", OK: ":white_check_mark:",
@@ -258,9 +258,12 @@ def audit_office(o: dict, day: dt.date, cl) -> Dict[str, object]:
                                             if today else {})}
 
 
-def message(day: dt.date, rows: List[Dict[str, object]]) -> str:
+def message(day: dt.date, rows: List[Dict[str, object]], again: bool = False) -> str:
+    """`again`: Sunday and Monday, when the last posting day was already told."""
     by = {lvl: [r for r in rows if r["level"] == lvl] for lvl in (RED, YELLOW)}
     head = f":camera: *Indeed photos audit – {_day(day)}* ({len(rows)} channels)"
+    if again:
+        head += " – checked again, no posting day since"
     lines = [head]
     if not by[RED] and not by[YELLOW]:
         lines.append(":white_check_mark: All channels updated with photos.")
@@ -273,7 +276,8 @@ def message(day: dt.date, rows: List[Dict[str, object]]) -> str:
     return "\n".join(lines)
 
 
-def run(day: dt.date, *, only: Optional[str] = None, cl=None) -> Dict[str, object]:
+def run(day: dt.date, *, only: Optional[str] = None, cl=None,
+        again: bool = False) -> Dict[str, object]:
     cl = cl or collect._client()
     offices = [config.office(only)] if only else [o for o in config.OFFICES if o.get("live")]
     rows = []
@@ -283,19 +287,24 @@ def run(day: dt.date, *, only: Optional[str] = None, cl=None) -> Dict[str, objec
         r = audit_office(o, day, cl)
         print(f"[{r['key']}] {r['level'].upper():6} {r['why']}")
         rows.append(r)
-    return {"rows": rows, "text": message(day, rows)}
+    return {"rows": rows, "text": message(day, rows, again)}
 
 
-def _done(day: dt.date) -> bool:
+def is_again(today: dt.date) -> bool:
+    """Yesterday wasn't a posting day: this morning repeats the last one."""
+    return prev_post_day(today) != today - dt.timedelta(days=1)
+
+
+def _done(today: dt.date) -> bool:
     from automations.ad_photo_threads import post
-    return day.isoformat() in (post._load_state().get(STATE_KEY) or [])
+    return today.isoformat() in (post._load_state().get(STATE_KEY) or [])
 
 
-def _mark_done(day: dt.date) -> None:
+def _mark_done(today: dt.date) -> None:
     from automations.ad_photo_threads import post
     state = post._load_state()
     done = state.setdefault(STATE_KEY, [])
-    done.append(day.isoformat())
+    done.append(today.isoformat())
     done[:] = sorted(set(done))[-30:]
     post._save_state(state)
 
@@ -308,16 +317,17 @@ def send(text: str, cl=None) -> None:
 
 def if_due(now: dt.datetime) -> bool:
     """The 30-minute tick's entry (run.nightly), `now` on Central. Once a day,
-    Tue-Sat from AUDIT_AT, about the posting day before. Only from Lucy (the
+    every day from AUDIT_AT, about the posting day before. Only from Lucy (the
     DM has to come from her, and the state file lives there)."""
-    if now.weekday() not in AUDIT_WEEKDAYS or (now.hour, now.minute) < AUDIT_AT:
+    if (now.hour, now.minute) < AUDIT_AT:
         return False
-    day = prev_post_day(now.date())
-    if _done(day):
+    today = now.date()
+    day = prev_post_day(today)
+    if _done(today):
         # Eve 12/10: the 8:00 DM didn't come two days running and the log
         # was silent both times. One line per tick from AUDIT_AT on, so the
         # log always says which day it believes was already sent.
-        print(f"[channel audit] {day}: skipped -- state already marks it sent")
+        print(f"[channel audit] {day}: skipped -- state already marks {today} sent")
         return False
     from automations.shared import incident_thread
     if not incident_thread.is_lucy():
@@ -326,9 +336,9 @@ def if_due(now: dt.datetime) -> bool:
               f"({incident_thread.whoami() or 'auth_test failed'})")
         return False
     print(f"[channel audit] {day}: running")
-    got = run(day)
+    got = run(day, again=is_again(today))
     send(got["text"])
-    _mark_done(day)
+    _mark_done(today)
     print(got["text"])
     return True
 
@@ -339,18 +349,20 @@ def main(argv=None) -> int:
     ap.add_argument("--office", help="One office key (config.OFFICES)")
     ap.add_argument("--dm", action="store_true", help="Also DM it to Eve (Lucy's token only).")
     ap.add_argument("--state", action="store_true",
-                    help="Print the days the state file marks as sent, and stop.")
+                    help="Print the mornings the state file marks as sent, and stop.")
     a = ap.parse_args(argv)
     if a.state:
         from automations.ad_photo_threads import post
         print(f"[channel audit] marked sent: {post._load_state().get(STATE_KEY) or []}")
         return 0
-    day = dt.date.fromisoformat(a.date) if a.date else prev_post_day(collect.central_today())
+    today = collect.central_today()
+    day = dt.date.fromisoformat(a.date) if a.date else prev_post_day(today)
     got = run(day, only=a.office)
     print("\n" + got["text"])
     if a.dm:
         send(got["text"])
-        _mark_done(day)
+        if day == prev_post_day(today) and not a.office:
+            _mark_done(today)             # it was this morning's own message
     return 0
 
 

@@ -166,5 +166,35 @@ class Message(unittest.TestCase):
         self.assertIn("All channels updated", ca.message(MON, rows))
 
 
+class EveryDay(unittest.TestCase):
+    """Eve 12/14: the DM comes every day, weekend and Monday included."""
+
+    def ticks(self, whens):
+        from unittest import mock
+        from automations.ad_photo_threads import post
+        from automations.shared import incident_thread
+        state, sent = {}, []
+        with mock.patch.object(post, "_load_state", return_value=state), \
+                mock.patch.object(post, "_save_state"), \
+                mock.patch.object(incident_thread, "is_lucy", return_value=True), \
+                mock.patch.object(ca, "run", side_effect=lambda d, again=False: {
+                    "text": ca.message(d, [], again)}), \
+                mock.patch.object(ca, "send", side_effect=sent.append):
+            for w in whens:
+                ca.if_due(w)
+        return sent
+
+    def test_one_a_day_all_week(self):
+        whens = [dt.datetime(2026, 12, d, h, m, tzinfo=collect.CENTRAL)
+                 for d in range(12, 19) for h, m in ((7, 30), (8, 0), (8, 30), (16, 30))]
+        sent = self.ticks(whens)                 # Sat 12/12 .. Fri 12/18
+        self.assertEqual(len(sent), 7)
+        self.assertEqual(["checked again" in t for t in sent],
+                         [False, True, True, False, False, False, False])
+        for t in sent[:3]:
+            self.assertIn("Fri 12/11", t)
+        self.assertIn("Mon 12/14", sent[3])
+
+
 if __name__ == "__main__":
     unittest.main()
