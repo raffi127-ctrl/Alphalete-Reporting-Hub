@@ -85,7 +85,7 @@ BOARD_PAGES = ("day_board", "week_board", "pct_on_board", "teams_board")
 BOARD_TAB = "NDS Sales Board"
 
 
-def board_pages(day: dt.date) -> Dict[str, Path]:
+def board_pages(day: dt.date, reshoot: bool = False) -> Dict[str, Path]:
     """{part: picture} for BOARD_PAGES (Carlos 2026-12-11: "add those to the
     morning file that you sent out on the A players text chain and the leaders
     text chain").
@@ -95,16 +95,15 @@ def board_pages(day: dt.date) -> Dict[str, Path]:
     is shot here: the NDS run waits on AT&T's data, the sales board does not. A
     board that cannot be shot is left out, never the PDF.
 
-    MONDAY: none. The board rolls to the new week before the PDF goes (12/7:
-    both daily boards failed, "no numeric Sunday cells"), so all four are blank."""
-    if day.weekday() == 0:
-        _log("sales board pages: none on a Monday (the board just rolled to the new week)")
-        return {}
+    MONDAY: last week's final (Carlos 2026-12-14: "Yes I want last weeks final
+    numbers on Monday"). The board rolls at 05:15, before the PDF, so every
+    Monday shot comes off a copy rewound to the week that just closed
+    (nds_metrics.board_shots.week_tab); until 12/14 Monday had none."""
     from automations.nds_metrics.run import OUT_DIR
     out: Dict[str, Path] = {}
     for pid in BOARD_PAGES:
         p = OUT_DIR / ("nds_%s_%s.png" % (pid, day.isoformat()))
-        if p.exists() and p.stat().st_size > 0:
+        if p.exists() and p.stat().st_size > 0 and not reshoot:   # reshoot: a preview shoots them fresh
             out[pid] = p
     need = [pid for pid in BOARD_PAGES if pid not in out]
     if not need or day != _today():
@@ -114,7 +113,7 @@ def board_pages(day: dt.date) -> Dict[str, Path]:
     shoot = {"pct_on_board": _shoot_pct, "teams_board": _shoot_teams}
     for pid in need:
         try:
-            got = shoot[pid](d) if pid in shoot else _shoot_days(day, d)[pid]
+            got = shoot[pid](d, day) if pid in shoot else _shoot_days(day, d)[pid]
             if not got:
                 raise RuntimeError("nobody has a number for that day")
             out[pid] = Path(got)
@@ -134,21 +133,35 @@ def _shoot_days(day: dt.date, d: Path) -> Dict[str, Optional[Path]]:
     return {"day_board": got["day"], "week_board": got["week"]}
 
 
-def _shoot_pct(d: Path) -> Path:
+def _shoot_pct(d: Path, day: dt.date) -> Path:
+    from automations.nds_metrics import board_shots as BS
     from automations.sales_boards.pct_block import render_pct_block
-    return render_pct_block(BOARD_TAB, d / "pct_on_board.png", log=_log)
+    with BS.week_tab(day, log=_log) as tab:        # Monday: last week's final
+        return render_pct_block(tab, d / "pct_on_board.png", log=_log)
 
 
-def _shoot_teams(d: Path) -> Path:
+def _shoot_teams(d: Path, day: dt.date) -> Path:
+    from automations.nds_metrics import board_shots as BS
     from automations.sales_boards.teams_box import render_teams_box
-    return render_teams_box(BOARD_TAB, d / "teams_board.png", log=_log)
+    with BS.week_tab(day, log=_log) as tab:        # Monday: last week's final
+        return render_teams_box(tab, d / "teams_board.png", log=_log)
+
+
+# Monday's board pages are last week's final: their page titles say so.
+MONDAY_TITLES = {"day_board": "NDS Sales Board — Sunday (last day of the week)",
+                 "week_board": "NDS Sales Board — Last Week, Final",
+                 "pct_on_board": "NDS % On Board — Last Week",
+                 "teams_board": "NDS Teams Board — Last Week"}
 
 
 def assemble(bundle: str, day: dt.date, extra: Optional[Dict[str, Path]] = None
              ) -> Tuple[List[Tuple[str, str, List[str]]], Dict]:
     got = ST.parts(bundle, day)
     for pid, png in (extra or {}).items():                 # board_pages, or --with (that preview only): nothing dropped
-        got[pid] = {"text": "", "images": [str(png)]}
+        title = ""
+        if isinstance(png, tuple):                         # (picture, page title)
+            png, title = png
+        got[pid] = {"text": title, "images": [str(png)]}
     if bundle == "weeks" and any(k in got for k in ("nds_week1", "vz_week1", "nds_weeks", "vz_weeks")):
         t = _teams_part(day)
         if t:
@@ -196,14 +209,19 @@ def fetch_tracker(day: dt.date, now: dt.datetime) -> bool:
 def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
                 force: bool = False, dm: Optional[str] = None,
                 now: Optional[dt.datetime] = None, extra: Optional[Dict[str, Path]] = None,
-                tag: str = "preview") -> int:
+                tag: str = "preview", preview_tab: bool = False, reshoot_boards: bool = False) -> int:
     """`now` (the --due ticks) turns on the Slack fetch of a FETCHABLE part.
     `extra` (--with) = {part: picture} for a preview; a real send refuses it.
-    `tag` = the word on that copy's name and message."""
-    if extra and send and not dm:
-        raise ValueError("--with is for a preview (--dm or a dry run)")
+    `tag` = the word on that copy's name and message. `preview_tab` = build the
+    PDF with whatever arrived and hand it to the laptop session through the
+    control sheet (shared.preview_tab; Carlos 2026-12-14: "Send me the preview
+    here not on slack") -- texts nobody, DMs nobody."""
+    if extra and send and not (dm or preview_tab):
+        raise ValueError("--with is for a preview (--preview-tab, --dm or a dry run)")
+    if preview_tab:
+        send, final = False, True
     b = C.BUNDLES[bundle]
-    if ST.is_sent(bundle, day) and not force and not dm and not extra:
+    if ST.is_sent(bundle, day) and not force and not dm and not extra and not preview_tab:
         _log("%s: already sent today -- nothing to do" % bundle)
         return 0
     pages, got = assemble(bundle, day, extra=extra)
@@ -220,12 +238,16 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
         return 0
     if bundle == "morning":
         try:
-            boards = {pid: png for pid, png in board_pages(day).items() if pid not in (extra or {})}
+            boards = {pid: png for pid, png in board_pages(day, reshoot=reshoot_boards).items()
+                      if pid not in (extra or {})}
         except Exception as e:  # noqa: BLE001 -- never the PDF
             _log("sales board pages failed (%s: %s) -- PDF without them" % (type(e).__name__, str(e)[:160]))
             boards = {}
         if boards:
-            _log("%s: sales board pages: %s" % (bundle, ", ".join(boards)))
+            _log("%s: sales board pages: %s%s" % (bundle, ", ".join(boards),
+                                                 " (last week's final)" if day.weekday() == 0 else ""))
+            if day.weekday() == 0:
+                boards = {pid: (png, MONDAY_TITLES.get(pid, "")) for pid, png in boards.items()}
             pages, _got = assemble(bundle, day, extra={**boards, **(extra or {})})
     if not pages:
         _log("%s: nothing arrived today -- no PDF" % bundle)
@@ -233,9 +255,15 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
             ST.mark_sent(bundle, day, "empty")
         return 0
     title = "%s — %s %d" % (b["label"], day.strftime("%B"), day.day)
-    out = ST.bundle_dir(bundle, day) / ("%s %s%s.pdf" % (b["label"], day.strftime("%-m-%-d"), " " + tag if extra else ""))
+    out = ST.bundle_dir(bundle, day) / ("%s %s%s.pdf" % (b["label"], day.strftime("%-m-%-d"),
+                                                          " " + tag if (extra or preview_tab) else ""))
     PDF.build(pages, out)
     _log("%s: built %s (%d page(s))" % (bundle, out.name, len(pages)))
+    if preview_tab:
+        from automations.shared import preview_tab as PT
+        PT.upload(out, log=_log)
+        _log("%s: preview in the control sheet's %r tab (texted nobody)" % (bundle, PT.TAB))
+        return 0
     if dm:
         from automations.shared import slack_metrics_post as smp
         smp.dm_user_with_file(out, user=dm, comment=title + (" (%s)" % tag if extra else ""), file_name=out.name)
@@ -272,12 +300,22 @@ def main(argv=None) -> int:
     ap.add_argument("--with", dest="extra", action="append", default=[], metavar="PART=PICTURE",
                     help="preview only: that picture on that page (--dm or a dry run)")
     ap.add_argument("--tag", default="preview", help="with --with: the word on the copy's name (updated, preview)")
+    ap.add_argument("--preview-tab", action="store_true",
+                    help="build the PDF with whatever arrived and put it in the control sheet's "
+                         "'Claude Preview' tab for the laptop session (texts nobody)")
+    ap.add_argument("--reshoot-boards", action="store_true",
+                    help="with a preview: shoot the NDS Sales Board pages fresh instead of taking "
+                         "this morning's pictures")
     ap.add_argument("--reopen", action="store_true",
                     help="today's bundle went out short: keep the late parts for one full "
                          "resend (--send --final) instead of texting each alone")
     a = ap.parse_args(argv)
-    if a.extra and (a.due or (a.send and not a.dm)):
-        ap.error("--with is for a preview: --dm or a dry run")
+    if a.extra and (a.due or (a.send and not (a.dm or a.preview_tab))):
+        ap.error("--with is for a preview: --preview-tab, --dm or a dry run")
+    if a.preview_tab and (a.send or a.due or a.reopen):
+        ap.error("--preview-tab is a preview: no --send, --due or --reopen with it")
+    if a.reshoot_boards and not (a.preview_tab or a.dm):
+        ap.error("--reshoot-boards is for a preview (--preview-tab or --dm)")
     extra = {}
     for spec in a.extra:
         pid, _, pic = spec.partition("=")
@@ -302,7 +340,8 @@ def main(argv=None) -> int:
         return rc
     if not a.bundle:
         ap.error("--bundle or --due")
-    return send_bundle(a.bundle, day, final=a.final, send=a.send, force=a.force, dm=a.dm, extra=extra, tag=a.tag)
+    return send_bundle(a.bundle, day, final=a.final, send=a.send, force=a.force, dm=a.dm, extra=extra,
+                       tag=a.tag, preview_tab=a.preview_tab, reshoot_boards=a.reshoot_boards)
 
 
 if __name__ == "__main__":

@@ -12,18 +12,85 @@ Two images every morning, both off a temp copy of the NDS Sales Board:
             show up until thursday"), same filtered roster, sorted by
             Current Week highest to lowest.
 
-Both end on the campaign totals row. Monday runs before the 8:20 week
-roll, so Monday's shots show the closing week through Sunday — which is
-exactly "the day prior".
+Both end on the campaign totals row.
+
+MONDAY = LAST WEEK'S FINAL (Carlos 2026-12-14: "Yes I want last weeks final
+numbers on Monday"). The week roll runs Monday 05:15 (sales_boards.week_roll,
+since 2026-09-18), before the NDS thread and the Morning Reports PDF, so the
+live board already shows the new, empty week. week_tab() hands every Monday
+shot a temp copy with the closed week put back from the roll's own snapshot --
+the same rewind the post-roll Slack pass uses (sales_boards.run.roll_snapshot /
+rewind_writes) -- so Sunday's board, the full Mon-Sun week, % on the Board and
+the Teams box all show where the week finished. The live board is only read.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import os
 import time
 from pathlib import Path
 
 TEMP_TAB = "_nds_shots_tmp"
+LIVE_TAB = "NDS Sales Board"
+LAST_WEEK_TEAMS_LABEL = "Teams — Last Week (final)"
 _MEMO: dict = {}
+
+
+@contextlib.contextmanager
+def week_tab(today: dt.date, log=print):
+    """Yield the title of the tab to shoot for `today`'s pages.
+
+    Not a Monday, or a Monday the board has not rolled yet: the live board
+    (nothing copied). A Monday after the roll: a temp copy rewound to the week
+    that just closed -- its seven day cells per rep, Last Wk and the campaign
+    totals from the roll's snapshot (on the machine that rolled: Lucy 2), B2 set
+    back to that week, the Teams box relabelled -- removed again afterwards.
+    Raises when the board has rolled and no snapshot of the closed week is here.
+    """
+    if today.weekday() != 0:
+        yield LIVE_TAB
+        return
+    from automations.recruiting_report.fill import open_by_key, _retry
+    from automations.sales_boards.run import (SHEET_ID, check_we, expected_we, rewind_writes,
+                                              roll_snapshot, shown_sunday)
+    yday = today - dt.timedelta(days=1)
+    sh = open_by_key(SHEET_ID)
+    src = sh.worksheet(LIVE_TAB)
+    ok, shown, want = check_we(_retry(src.get, "A1:C3"), yday)
+    if ok:
+        log(f"[nds] board still on week {shown} (not rolled yet) -- shooting it live")
+        yield LIVE_TAB
+        return
+    sunday, _ = expected_we(yday)
+    on = shown_sunday(shown, sunday)
+    snap = roll_snapshot(want, on) if on and on > sunday else None
+    if snap is None:
+        raise RuntimeError(f"the board reads week {shown!r}; no roll snapshot of week {want!r} "
+                           "on this machine to put last week back")
+    title = f"_nds_lastweek_{os.getpid()}"
+    for w in sh.worksheets():                  # an orphan from a crashed run
+        if w.title == title:
+            sh.del_worksheet(w)
+    tmp = sh.duplicate_sheet(src.id, new_sheet_name=title)
+    try:
+        sh.batch_update({"requests": [{"clearBasicFilter": {"sheetId": tmp.id}}]})
+        g = _retry(tmp.get_all_values)
+        writes, gone = rewind_writes(g, snap, tab=LIVE_TAB)
+        for r, row in enumerate(g, start=1):   # the Teams box header says which week it is
+            if len(row) > 1 and row[1].strip().lower().startswith("teams") and "current week" in row[1].lower():
+                writes.append({"range": f"B{r}", "values": [[LAST_WEEK_TEAMS_LABEL]]})
+        _retry(tmp.batch_update, writes, value_input_option="USER_ENTERED")
+        # RAW, so 12.20 stays "12.20" for the day cells' keys
+        _retry(tmp.update, values=[[want]], range_name="B2", value_input_option="RAW")
+        log(f"[nds] Monday: board rolled to {shown}; shooting week {want} off a rewound copy "
+            f"({len(writes)} range(s)" + (f"; gone since: {', '.join(gone)}" if gone else "") + ")")
+        yield title
+    finally:
+        try:
+            sh.del_worksheet(tmp)
+        except Exception as e:  # noqa: BLE001 -- the next run clears an orphan
+            log(f"[nds] couldn't remove {title}: {type(e).__name__}")
 
 
 def kept_rows(grid, first: int, last: int, dcol: int, yday: dt.date) -> tuple:
@@ -45,9 +112,17 @@ def kept_rows(grid, first: int, last: int, dcol: int, yday: dt.date) -> tuple:
 
 def render(today: dt.date, out_dir: Path, log=print) -> dict:
     """{'day': Path, 'week': Path} for `today`, built once per process. 'day' is
-    None when nobody has a number for yesterday; the week board still comes."""
+    None when nobody has a number for yesterday; the week board still comes.
+    Monday: last week's final (week_tab)."""
     if _MEMO.get("day") == today.isoformat():
         return _MEMO["paths"]
+    with week_tab(today, log=log) as tab:
+        paths = _render_from(tab, today, out_dir, log=log)
+    _MEMO.update(day=today.isoformat(), paths=paths)
+    return paths
+
+
+def _render_from(tab: str, today: dt.date, out_dir: Path, log=print) -> dict:
     from automations.pnl_office.run import _token
     from automations.recruiting_report.fill import open_by_key, _retry
     from automations.sales_boards import render as R
@@ -55,7 +130,7 @@ def render(today: dt.date, out_dir: Path, log=print) -> dict:
 
     yday = today - dt.timedelta(days=1)
     sh = open_by_key(SHEET_ID)
-    src = sh.worksheet("NDS Sales Board")
+    src = sh.worksheet(tab)
     token = _token()
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp = sh.duplicate_sheet(src.id, new_sheet_name=TEMP_TAB)
@@ -114,11 +189,10 @@ def render(today: dt.date, out_dir: Path, log=print) -> dict:
                        f"B{R.DAY_HEADER_ROW}:{day_letter}{ts}", token)
         week_png = out_dir / f"nds_week_board_{today.isoformat()}.png"
         R.stitch([R.title_bar(
-            img.width, f"NDS — Week to Date (through {dayname})"),
+            img.width, (f"NDS — Last Week, Final (Mon {yday - dt.timedelta(days=6):%-m/%-d} – Sun {yday:%-m/%-d})"
+                        if today.weekday() == 0 else f"NDS — Week to Date (through {dayname})")),
             img]).save(week_png)
         log(f"[nds] week board: {len(keep)} rep(s), Mon..{dayname}")
     finally:
         sh.del_worksheet(tmp)
-    paths = {"day": day_png, "week": week_png}
-    _MEMO.update(day=today.isoformat(), paths=paths)
-    return paths
+    return {"day": day_png, "week": week_png}

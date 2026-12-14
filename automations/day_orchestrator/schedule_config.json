@@ -20096,6 +20096,26 @@
    "timeout_minutes": 15,
    "machine": "Lucy 2"
   },
+  "preview_tab": {
+   "on_scheduler": false,
+   "_note": "Carlos 2026-12-14: \"Send me the preview here not on slack\". `rerun preview_tab <picture or PDF under output/>` puts the file in the control sheet's 'Claude Preview' tab as base64 for the laptop session to decode and show him in the chat. Posts and texts nothing; refuses anything that is not a picture/PDF under output/. The morning file's own preview: `rerun text_bundles --bundle morning --preview-tab`.",
+   "display_name": "Preview to the laptop (control sheet tab)",
+   "source_type": "none",
+   "data_sources": [],
+   "command": [
+    "automations.shared.preview_tab"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 5,
+   "machine": "Lucy 2"
+  },
   "nds_sale_revenue": {
    "on_scheduler": false,
    "_note": "Carlos 2026-11-28: the $ every rep made today, for the live sales TEXT (A Players + Leaders: 'Anairt T. 6 (6 NL, $1,248)'), not Slack -- 'instead of the revenue being posted on slack ... i could be in the () like this - (2NL, $800)'. Reads the day's orders off NDS SaraPlus's wireless order report, prices every line like the revenue board (line_revenue.price_line + the Premium/Extra add-on on port lines) at the rep's footprint for the day (nds_metrics/footprint.py: more knocks on Raf's Ownerville than on Carlos's = in footprint, $193/$168; else $213/$188) and writes one row per SaraPlus login to the hidden 'NDS Revenue Today' tab on the Vantura Master; Lucy 1's text reads it (icd_alerts/vantura_revenue.py, ENABLED flag). base_args EMPTY = a DRY run: `lucy rerun nds_sale_revenue` pulls today's orders and prints the totals; --date YYYY-MM-DD the same for another day; --sample YYYY-MM-DD prices a past day off the cached morning feed (no SaraPlus visit); --publish writes the tab. Never run a live pull ~6:10-8:30 (the morning reports hold the SaraPlus profile).",

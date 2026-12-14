@@ -2180,13 +2180,15 @@ def build_team_tree(cols, crew, today, log=print) -> Path:
 
 def build_pct_on_board(cols, crew, today, log=print) -> Path:
     """The NDS Sales Board tab's "% on the Board" block (Carlos 2026-10-24).
-    Ignores the Tableau pull — it shoots the live Sheet. On Monday before the
-    ~8:20 week roll the board still shows the week that just closed, so the
-    7:30 shot is that week's final read; from Tuesday it is the live week."""
+    Ignores the Tableau pull — it shoots the Sheet. From Tuesday the live
+    week; Monday the week that just closed, off a rewound copy (the 05:15 roll
+    has already emptied the live board -- board_shots.week_tab; Carlos
+    2026-12-14: "I want last weeks final numbers on Monday")."""
+    from automations.nds_metrics import board_shots
     from automations.sales_boards.pct_block import render_pct_block
-    return render_pct_block(
-        "NDS Sales Board",
-        OUT_DIR / f"nds_pct_on_board_{today.isoformat()}.png", log=log)
+    with board_shots.week_tab(today, log=log) as tab:
+        return render_pct_block(
+            tab, OUT_DIR / f"nds_pct_on_board_{today.isoformat()}.png", log=log)
 
 
 def build_teams_board(cols, crew, today, log=print) -> Path:
@@ -2197,10 +2199,12 @@ def build_teams_board(cols, crew, today, log=print) -> Path:
     'Unaccounted For' row stays on the board (Carlos 2026-12-11). Every
     morning in the thread and the Morning Reports PDF; its own text only when
     he asks (TEXT_WHEN_NAMED)."""
+    from automations.nds_metrics import board_shots
     from automations.sales_boards.teams_box import render_teams_box
-    return render_teams_box(
-        "NDS Sales Board",
-        OUT_DIR / f"nds_teams_board_{today.isoformat()}.png", log=log)
+    # Monday: last week's final, off a rewound copy (board_shots.week_tab)
+    with board_shots.week_tab(today, log=log) as tab:
+        return render_teams_box(
+            tab, OUT_DIR / f"nds_teams_board_{today.isoformat()}.png", log=log)
 
 
 def build_teams_last_week(cols, crew, today, log=print) -> Path:
