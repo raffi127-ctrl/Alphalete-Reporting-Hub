@@ -277,10 +277,33 @@ def resolve(rows: Sequence[Dict], teams=None) -> List[Dict]:
 
 # --- the headcount block --------------------------------------------------------
 def _person(name: str) -> str:
-    """'TORI WHETSEL', 'Tori (T) Whetsel', 'tori whetsel' -> 'tori whetsel'."""
-    plain = re.sub(r"\(.*?\)", " ", str(name or "")).lower()
-    parts = re.sub(r"[^a-z' ]", " ", plain).split()
+    """'TORI WHETSEL', 'Tori Whetsel (Wk 2)', 'tori whetsel' -> 'tori whetsel';
+    "Ron'Nae Lavender (Wk 3)" and 'ron nae lavender' -> 'ron lavender'. The
+    team book's own flattening, so a sheet label, a SaraPlus name and a
+    board_name() key all land on the same person."""
+    from automations.weekly_knock_dispositions.teams import _plain
+    parts = _plain(name).split()
     return "%s %s" % (parts[0], parts[-1]) if len(parts) > 1 else "".join(parts)
+
+
+def sold_on_sheet(grid, day: dt.date) -> List[str]:
+    """Col-C labels of the reps whose row ALREADY shows an app today (Int, DTV
+    or a line). Once spectrum_fill has written a Spectrum seller onto the
+    sheet, the sheet's own headcount counts them -- adding them again here
+    would count them twice."""
+    from automations.rep_sales_fill import board as B
+    cols = B.day_blocks(grid).get(day.strftime("%A")) or {}
+    out = []
+    for r in range(B.SUB_ROW + 1, B.last_rep_row(grid) + 1):
+        label = B.cell(grid, r, B.NAME_COL).strip()
+        if not label:
+            continue
+        for m in ("Int", "DTV", "NL"):
+            v = B.cell(grid, r, cols[m]).strip() if m in cols else ""
+            if v.isdigit() and int(v) > 0:
+                out.append(label)
+                break
+    return out
 
 
 def sellers(rows: Sequence[Dict], teams=None) -> List[str]:
@@ -310,17 +333,22 @@ def _fmt_pct(board: int, field: int, like: str) -> str:
     return "%.*f%%" % (dec, 100.0 * board / field)
 
 
-def headcount(stats, rows, teams=None, att_on_board: Sequence[str] = ()):
+def headcount(stats, rows, teams=None, att_on_board: Sequence[str] = (),
+              on_sheet: Sequence[str] = ()):
     """The sales board's headcount block with Spectrum-only sellers counted
     as on the board (Megan 2026-12-14: "count spectrum-only reps as on the
     board too").
 
-    The block is the SHEET's formulas, and the sheet has no Spectrum until
-    Charter's Order Log lands the next morning -- so today a rep who sold
-    only Spectrum reads as a zero there. Each such rep moves from "rolled a
+    The block is the SHEET's formulas, and the sheet gets Spectrum only when
+    spectrum_fill writes it on the next 5-minute sweep (before 12/14: only
+    when Raf typed it in, after the fact) -- until then a rep who sold only
+    Spectrum reads as a zero there. Each such rep moves from "rolled a
     Zero" to "got on the Board", and the % follows. A rep with an AT&T app
     today (`att_on_board`: Int, DTV or a line -- an upgrade alone is not on
     the board, Raf's rule) is already counted and is not counted twice.
+    Neither is a rep the sheet already shows selling today (`on_sheet`,
+    sold_on_sheet): since 12/14 spectrum_fill writes Spectrum onto the sheet
+    every sweep, so between sweeps only the newest sellers still need adding.
 
     "Total Reps in the Field" stays the board's roll call -- except on a day
     nobody took one (fill.no_roll_call_stats: field = who sold, no Zero or %
@@ -329,7 +357,7 @@ def headcount(stats, rows, teams=None, att_on_board: Sequence[str] = ()):
     stats unchanged."""
     if rows is None or not stats:
         return stats
-    att = {_person(n) for n in att_on_board or ()}
+    att = {_person(n) for n in list(att_on_board or ()) + list(on_sheet or ())}
     n = len([p for p in sellers(rows, teams) if p not in att])
     if not n:
         return stats

@@ -400,6 +400,21 @@ def sweep(day: dt.date, *, apply_writes: bool, send: bool,
         for u in updates[:15]:
             _log("    %s -> %r" % (u["range"], u["values"][0][0]))
 
+    # SPECTRUM, off the reps' #alphalete-sales posts (Megan 2026-12-14: "we
+    # can write them in to test on the live one"). Same tab, same grid, its
+    # own batch; never a rep the AT&T write above just took, never a cell a
+    # person typed (spectrum_fill). Walled off: it must never cost the AT&T
+    # write or the texts below.
+    spec_cells = 0
+    try:
+        from automations.alphalete_sales_board import spectrum_fill as SF
+        spec_cells = SF.run(ws, grid, day, apply_writes=apply_writes, log=_log,
+                            skip=[r["board_name"] for r in rows
+                                  if any(int(v or 0) for v in
+                                         (r.get("metrics") or {}).values())])
+    except Exception as e:  # noqa: BLE001
+        _log("spectrum fill skipped: %s: %s" % (type(e).__name__, str(e)[:200]))
+
     _mirror_to_sandbox(day, agents, alias_map, ws, apply_writes=apply_writes,
                        live_grid=grid, live_updates=updates)
 
@@ -415,6 +430,11 @@ def sweep(day: dt.date, *, apply_writes: bool, send: bool,
         n for n in names if any(a.get("name") and
                                 calc.match_name(a["name"], [n])[0] == n
                                 for a in agents)]
+    try:                        # Spectrum rows come from Slack, not SaraPlus
+        from automations.alphalete_sales_board import spectrum_fill as SF
+        accounted += SF.spectrum_rows(grid)
+    except Exception:  # noqa: BLE001 -- a log line, never the sweep
+        pass
     board_only = fill.board_only_reps(grid, day, accounted)
     if board_only:
         _log("COVERAGE: %d rep(s) have numbers on the board today that SaraPlus "
@@ -550,7 +570,8 @@ def sweep(day: dt.date, *, apply_writes: bool, send: bool,
     # reps in the field / on the board / zeros / % / averages, read off the
     # board itself (fill.board_stats). Failing drops the block, never the text.
     try:
-        stats = fill.board_stats(ws, grid, day, fresh=apply_writes and bool(updates))
+        stats = fill.board_stats(ws, grid, day,
+                                 fresh=apply_writes and bool(updates or spec_cells))
     except Exception as e:  # noqa: BLE001
         stats = []
         _log("board stats skipped: %s: %s" % (type(e).__name__, str(e)[:160]))
@@ -627,7 +648,8 @@ def sweep(day: dt.date, *, apply_writes: bool, send: bool,
                                       for i in missing]
         eod_stats = SS.headcount(stats, spec, team_book, att_on_board=[
             rep for rep, m in sold
-            if sum(int((m or {}).get(k, 0) or 0) for k in ("Int", "DTV", "NL"))])
+            if sum(int((m or {}).get(k, 0) or 0) for k in ("Int", "DTV", "NL"))],
+            on_sheet=SS.sold_on_sheet(grid, day))
         body = N.leaderboard(today, [], week_to_date(grid, day), missing,
                              goal=fill.board_goal(grid), flag_missing=False,
                              teams=team_book, stats=eod_stats, spectrum=spec)

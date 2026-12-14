@@ -786,12 +786,17 @@ def board_headcount(key: str, day: dt.date, log=print) -> Optional[List[Tuple[st
     return board_reads(key, day, None, log=log)[0]
 
 
-def board_reads(key: str, day: dt.date, sales: Optional[Dict], log=print
+def board_reads(key: str, day: dt.date, sales: Optional[Dict], log=print,
+                sheet_sellers: Optional[List[str]] = None
                 ) -> Tuple[Optional[List[Tuple[str, str]]], List[str]]:
     """(headcount block, reps who sold with no row on the board) for an
     office in BOARD_HEADCOUNT, off ONE read of the tab. (None, []) for any
     other office. A failed read gives ([], []) -- both bits are dropped,
     never the text.
+
+    `sheet_sellers`, when given, is filled with the reps whose row already
+    shows an app today -- off the same read -- so the Spectrum headcount
+    doesn't count a rep the sheet already counts (spectrum_slack.headcount).
 
     The second list is Lucy 1's "X sold with no row on this week's board"
     note (Eve 2026-11-06, when Raf's text moved to his Eco): the same match
@@ -804,6 +809,9 @@ def board_reads(key: str, day: dt.date, sales: Optional[Dict], log=print
         ws = SB.open_tab(day)
         grid = ws.get_all_values()
         stats = SB.board_stats(ws, grid, day)
+        if sheet_sellers is not None:
+            from automations.alphalete_sales_board import spectrum_slack as _SS
+            sheet_sellers.extend(_SS.sold_on_sheet(grid, day))
     except Exception as e:  # noqa: BLE001 -- the block, never the text
         log("%-10s sales board headcount skipped: %s: %s"
             % (key, type(e).__name__, str(e)[:160]))
@@ -976,17 +984,21 @@ def _standings_board(key, day, office, board_sales, flames, show, tab,
     if knocks_today is None:
         knocks_today = _knocks_today(tab.spreadsheet, day)
     from automations.alphalete_sales_board import notify as N
-    stats, unlisted = board_reads(key, day, board_sales, log=log)
+    on_sheet: List[str] = []
+    stats, unlisted = board_reads(key, day, board_sales, log=log,
+                                  sheet_sellers=on_sheet)
     if stats is None:
         stats = eco_headcount(board_sales, knocks_today.get(key),
                               office.campaign, show)
     if spectrum is not None:
-        # Spectrum-only sellers are on the board too (Megan 2026-12-14); the
-        # sheet behind `stats` has no Spectrum until the next morning.
+        # Spectrum-only sellers are on the board too (Megan 2026-12-14). The
+        # sheet behind `stats` gets them on the next 5-minute sweep
+        # (spectrum_fill); `on_sheet` keeps those already there from counting
+        # twice, so only the newest are added here.
         from automations.alphalete_sales_board import spectrum_slack as _SS
         stats = _SS.headcount(stats, spectrum, teams, att_on_board=[
             (show(r) if show else r) for r, m in (board_sales or {}).items()
-            if _apps(m, office.campaign)])
+            if _apps(m, office.campaign)], on_sheet=on_sheet)
     hc = N.headcount_lines(stats)
     if hc:
         board += "\n" + "\n".join(hc)
