@@ -2550,6 +2550,10 @@ def _run(day: Optional[dt.date], *, send: bool, only: Optional[str], log,
 
 ENROLLED_PATH = (Path.home() / ".config" / "recruiting-report"
                  / "icd_alerts_enrolled.json")
+# Each "An office is waiting on you" post still open: {ts: {"asks": [...],
+# "at": iso}}. See _close_approved_posts.
+REQUEST_POSTS_PATH = (Path.home() / ".config" / "recruiting-report"
+                      / "icd_alerts_request_posts.json")
 
 
 MACHINE_FACTS_PATH = (Path.home() / ".config" / "recruiting-report"
@@ -3077,6 +3081,132 @@ def _seen_requests() -> Dict:
         return {}
 
 
+def _ask(r: Dict) -> str:
+    """One office's one ask: 'ryan-att:alerts' / 'ryan-att:knocks'. NOT the
+    channel they wanted -- an office that changes its answer gets a new post,
+    and the old one closes when the office has nothing of that kind waiting."""
+    return "%s:%s" % (r.get("office", ""), "knocks" if r.get("knocks") else "alerts")
+
+
+def _load_request_posts() -> Dict:
+    try:
+        return json.loads(REQUEST_POSTS_PATH.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_request_posts(posts: Dict) -> None:
+    try:
+        REQUEST_POSTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        REQUEST_POSTS_PATH.write_text(json.dumps(posts, indent=2, sort_keys=True))
+    except OSError:
+        pass
+
+
+def _remember_request_post(ts: str, asks: List[str]) -> None:
+    posts = _load_request_posts()
+    posts[ts] = {"asks": sorted(set(asks)),
+                 "at": dt.datetime.now().isoformat(timespec="seconds")}
+    _save_request_posts(posts)
+
+
+# A post nobody approved in this long is somebody's decision, not a forgotten
+# click: stop carrying it (it stays open in the channel, where it belongs).
+_REQUEST_POST_DAYS = 30
+
+
+def _close_approved_posts(waiting: set, *, book=None, send: bool,
+                          log=print) -> List[str]:
+    """✅ every "An office is waiting on you" post whose asks were all approved.
+
+    THE POST NEVER CLOSED (Megan 2026-12-14). Ryan McSpadden's request went
+    up at 12:08, she approved both asks, and it sat on the Lucy 4 screen as
+    open -- it is a plain post with no incident behind it, so only a ✅ turns
+    it green and nothing ever put one there. Now the poster, which already
+    reads the requests every tick, puts it there the tick the last ask in it
+    is approved.
+
+    `waiting` = the asks still pending this tick. A post is closed only when
+    NONE of its asks is in it -- half-approved stays open.
+
+    AN EMPTY READ IS NOT AN APPROVAL. pending_requests / pending_knocks turn
+    a failed Sheet read into [], which would look exactly like every office
+    approved at once. So before a ✅ the tab is read again, strictly, and an
+    error means nothing closes this tick. That second read happens only on
+    the tick something looks approved, not every minute.
+    """
+    posts = _load_request_posts()
+    if not posts:
+        return []
+    now = dt.datetime.now()
+
+    def _age(p):
+        try:
+            return (now - dt.datetime.fromisoformat(p.get("at") or "")).days
+        except (TypeError, ValueError):
+            return 0
+    stale = [ts for ts, p in posts.items() if _age(p) > _REQUEST_POST_DAYS]
+    done = [ts for ts, p in posts.items()
+            if ts not in stale and not set(p.get("asks") or []) & waiting]
+    if not done and not stale:
+        return []
+    if done:
+        try:
+            still = _strict_waiting(book)
+        except Exception as e:  # noqa: BLE001 -- unsure = leave them open
+            log("request posts: could not re-read the requests (%s) -- "
+                "closing nothing this tick" % type(e).__name__)
+            still = None
+        if still is None:
+            done = []
+        else:
+            done = [ts for ts in done
+                    if not set(posts[ts].get("asks") or []) & still]
+    closed = []
+    for ts in done:
+        log("APPROVED: %s -- closing its request post"
+            % ", ".join(posts[ts].get("asks") or []))
+        if not send:
+            continue
+        try:
+            from automations.shared import slack_metrics_post as smp
+            smp._client().reactions_add(channel=O.OPS_CHANNEL, timestamp=ts,
+                                        name="white_check_mark")
+        except Exception as e:  # noqa: BLE001
+            if "already_reacted" not in str(e):
+                log("could not ✅ request post %s: %s" % (ts, type(e).__name__))
+                continue
+        closed.append(ts)
+    if closed or stale:
+        for ts in closed + stale:
+            posts.pop(ts, None)
+        _save_request_posts(posts)
+    return closed
+
+
+def _strict_waiting(book=None) -> set:
+    """The asks still pending, read so that a failed read RAISES instead of
+    coming back empty. Same rules as pending_requests / pending_knocks."""
+    if book is None:
+        from automations.recruiting_report.fill import open_by_key
+        book = open_by_key(RELAY_SPREADSHEET_ID)
+    rows = book.worksheet(CHANNELS_TAB).get_all_values()
+    if not rows:
+        raise ValueError("the channels tab read back empty")
+
+    class _One:
+        def worksheet(self, _name):
+            return self
+
+        def get_all_values(self):
+            return rows
+
+    alerts = [r for r in pending_requests(_One())
+              if _campaign_has_alerts(r.get("office", ""))]
+    knocks = [dict(r, knocks=True) for r in pending_knocks(_One())]
+    return {_ask(r) for r in alerts + knocks}
+
+
 def notify_pending(*, send: bool = False, book=None, log=print) -> List[Dict]:
     """Tell Megan when an office has enrolled and is waiting on her.
 
@@ -3099,6 +3229,8 @@ def notify_pending(*, send: bool = False, book=None, log=print) -> List[Dict]:
     alerts = [r for r in pending_requests(book)
               if _campaign_has_alerts(r.get("office", ""))]
     pending = alerts + [dict(r, knocks=True) for r in pending_knocks(book)]
+    _close_approved_posts({_ask(r) for r in pending}, book=book, send=send,
+                          log=log)
     if not pending:
         return []
 
@@ -3131,7 +3263,9 @@ def notify_pending(*, send: bool = False, book=None, log=print) -> List[Dict]:
                      % (r["office"], " --knocks" if r.get("knocks") else ""))
     lines.append("_Nothing posts to their team until you do. Their laptop is "
                  "already relaying, so the data is not being lost._")
-    _slack(O.OPS_CHANNEL, "\n".join(lines))
+    ts = _slack(O.OPS_CHANNEL, "\n".join(lines))
+    if ts:
+        _remember_request_post(ts, [_ask(r) for r in fresh])
 
     ENROLLED_PATH.parent.mkdir(parents=True, exist_ok=True)
     for r in fresh:
