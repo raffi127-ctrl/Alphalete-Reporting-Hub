@@ -514,7 +514,10 @@ def grid_png(tables: Sequence[dict], out: Path, *, subtitle: str, first_col: str
             P.COLS[:] = cols_open if t["open"] else cols_closed
             return P._table_width(probe, t["rows"], fonts[2], fonts[1], True)[0]
         grid = ((tables[0], tables[1]), (tables[2], tables[3]))
-        col_w = [max(width(grid[r][c]) for r in range(2)) for c in range(2)]
+
+        def title_w(t):              # a long team name's title must not run into the next table's
+            return P._text_w(probe, "{}{}  ({})".format(prefix, t["title"], t["label"]), fonts[0]) + 12 * P.SCALE
+        col_w = [max(max(width(grid[r][c]), title_w(grid[r][c])) for r in range(2)) for c in range(2)]
         row_h = [(max(len(grid[r][c]["rows"]) for c in range(2)) + 1) * P.ROW_H + P.TITLE_H + P.HEADER_H
                  for r in range(2)]
         sub_h = 26 * P.SCALE * (subtitle.count("\n") + 1)
