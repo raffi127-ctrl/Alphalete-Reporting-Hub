@@ -35,9 +35,38 @@ def _num(v: str):
         return None
 
 
-def fetch_crosstab(out_path: Optional[Path] = None, verbose: bool = False) -> Path:
+# New internet only, upgrades out (Dylan 2026-12-13): the view counts every
+# internet sale, so its rate read lower than the Metrics tab's "0-30 day New
+# Internet cancel rate". The view has no product dropdown, but takes the field
+# as a URL filter.
+NEW_INTERNET_FILTER = "Product%20Type%20(Broken%20Out)=NEW%20INTERNET"
+
+# Offices that still count upgrades. Oren's: Raf is studying Jean's cancels with
+# upgrades in, and Dylan asked to leave that one as it was (2026-12-13).
+# Take the name out once they say so.
+KEEP_UPGRADES_OWNERS = ("Oren Shezaf",)
+
+
+def keeps_upgrades(owner: str) -> bool:
+    return (owner or "").strip().upper() in {o.upper() for o in KEEP_UPGRADES_OWNERS}
+
+
+def new_internet_only(url: str) -> str:
+    """`url` narrowed to new internet. Only this D2D workbook: the B2B probe
+    borrows this module with a view of its own, which is left alone."""
+    if "CancelRatesRunningSumRaf/" not in url or NEW_INTERNET_FILTER in url:
+        return url
+    return url + ("&" if "?" in url else "?") + NEW_INTERNET_FILTER
+
+
+def fetch_crosstab(out_path: Optional[Path] = None, verbose: bool = False,
+                   with_upgrades: Optional[bool] = None) -> Path:
+    """`with_upgrades` None = decided by the office being sliced."""
     out_path = out_path or Path(tempfile.gettempdir()) / "ongoing_cancel.csv"
-    download_crosstab_patchright(VIEW_URL, WORKSHEET, out_path, verbose=verbose)
+    if with_upgrades is None:
+        with_upgrades = keeps_upgrades(os.environ.get("ONGOING_CANCEL_SLICE_OWNER", ""))
+    url = VIEW_URL if with_upgrades else new_internet_only(VIEW_URL)
+    download_crosstab_patchright(url, WORKSHEET, out_path, verbose=verbose)
     return out_path
 
 

@@ -18,27 +18,48 @@ from typing import Dict
 from automations.shared.name_case import titlecase_name
 
 
-def fetch_map(log=print) -> Dict[str, str]:
-    """{title-cased rep name: latest cancel-rate string}. {} on any failure."""
+def _latest_rates(parsed) -> Dict[tuple, str]:
+    """{(owner, title-cased rep): newest rate} from a parsed crosstab."""
+    days = parsed.get("days", []) or []
+    out: Dict[tuple, str] = {}
+    for row in parsed.get("rows", []) or []:
+        rep = titlecase_name(row.get("rep", ""))
+        if not rep:
+            continue
+        per_day = row.get("per_day", {}) or {}
+        # newest day (days is newest-first) that has a value
+        rate = next((per_day[d][0] for d in days
+                     if d in per_day and per_day[d] and per_day[d][0]), None)
+        if rate:
+            out[(row.get("owner", ""), rep)] = rate.strip()
+    return out
+
+
+def fetch_map(log=print, every_office: bool = False) -> Dict[str, str]:
+    """{title-cased rep name: latest cancel-rate string}. {} on any failure.
+
+    `every_office`: also read the offices that still count upgrades
+    (pull.KEEP_UPGRADES_OWNERS) from the unfiltered view, so a wrap-up says the
+    same % as that office's Ongoing Cancel. If that second pull fails their reps
+    are left out, never shown with the other number."""
     try:
         from automations.office_metrics.offices import ALL_OFFICE_CANCEL_VIEW
         os.environ["ONGOING_CANCEL_VIEW_URL"] = ALL_OFFICE_CANCEL_VIEW
         os.environ.pop("ONGOING_CANCEL_SLICE_OWNER", None)   # want every rep
         from automations.ongoing_cancel import pull as ocp
-        path = ocp.fetch_crosstab()
-        parsed = ocp.parse(path, days=7)
-        days = parsed.get("days", []) or []
-        out: Dict[str, str] = {}
-        for row in parsed.get("rows", []) or []:
-            rep = titlecase_name(row.get("rep", ""))
-            if not rep:
-                continue
-            per_day = row.get("per_day", {}) or {}
-            # newest day (days is newest-first) that has a value
-            rate = next((per_day[d][0] for d in days
-                         if d in per_day and per_day[d] and per_day[d][0]), None)
-            if rate:
-                out[rep] = rate.strip()
+        rates = _latest_rates(ocp.parse(ocp.fetch_crosstab(), days=7))
+        if every_office and ocp.KEEP_UPGRADES_OWNERS:
+            rates = {k: v for k, v in rates.items() if not ocp.keeps_upgrades(k[0])}
+            try:
+                full = _latest_rates(ocp.parse(
+                    ocp.fetch_crosstab(with_upgrades=True), days=7))
+                rates.update({k: v for k, v in full.items()
+                              if ocp.keeps_upgrades(k[0])})
+            except Exception as e:                         # noqa: BLE001
+                log("cancel rates: no with-upgrades pull (%s: %s) — %s omitted"
+                    % (type(e).__name__, str(e)[:160],
+                       ", ".join(ocp.KEEP_UPGRADES_OWNERS)))
+        out = {rep: rate for (_owner, rep), rate in rates.items()}
         log("cancel rates: loaded %d rep(s) from the all-office view" % len(out))
         return out
     except Exception as e:                                 # noqa: BLE001
