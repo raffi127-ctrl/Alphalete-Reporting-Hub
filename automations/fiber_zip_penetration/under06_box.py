@@ -5,13 +5,14 @@ Report's Due Diligence box, newest day on the LEFT so it reads where we stand
 today at a glance (Raf's Loom drew it in that same spot).
 
     X                          Y          Z          AA ...
-    Zip Code Tracker         | Sun 12/13 | Sat 12/12 | Fri 12/11 ...   (2 rows, merged)
+    Date                     | Sun 12/13 | Sat 12/12 | Fri 12/11 ...   (2 rows, merged)
     Amount of Zip Codes ...  | 34        | 34        | 34
 
 Today sits in the Zip Code column on purpose: Z:AE and AG:AL are groups people
 fold, and today must never fold away. Every value is rebuilt from the Zip Code
-Tracker tab each run, so a Line Up remade on a Friday gets the whole history
-back. The box finds itself by its label; new, it goes 2 blank rows under the
+Tracker tab each run. The new week's Line Up is made by hand, usually on Sunday
+and without this box (Eve 2026-12-13): the next 4am run puts it there with every
+day since 11/30, and the week that ended keeps its own as it was. The box finds itself by its label; new, it goes 2 blank rows under the
 Total row. It never writes over a cell somebody else filled.
 """
 from __future__ import annotations
@@ -24,7 +25,7 @@ from automations.fiber_zip_penetration.core import a1, norm
 # The box on the live Line Up. Eve saw it on a copy first, 2026-12-13.
 ENABLED = True
 
-CORNER = "Zip Code Tracker"
+CORNER = "Date"           # not "Zip Code Tracker": that's the tab (Eve)
 LABEL = "Amount of Zip Codes under 0.6%"
 MAX_DAYS = 60             # the tracker tab keeps everything
 LIGHT = {"red": 0.635, "green": 0.769, "blue": 0.788}    # #a2c4c9

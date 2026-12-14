@@ -47,6 +47,13 @@ class Box(unittest.TestCase):
         v[9] = v[9][:3] + ["note"]
         self.assertEqual(B.blocked(v, B.place(v)[0], 4), ["D10"])
 
+    def test_a_new_week_made_by_hand_without_the_box_gets_it_with_all_the_history(self):
+        tabs = {"Line up WE 12.13": with_box(), "Line up WE 12.20": [list(r) for r in TABLE]}
+        mon = dt.date(2026, 12, 14)
+        self.assertEqual(core.target_tabs(list(tabs), mon), ["Line up WE 12.20"])
+        self.assertTrue(B.place(tabs["Line up WE 12.20"])[0]["new"])
+        self.assertEqual(B.grid(DAYS + [(mon, ["75001"] * 33)])[2], [B.LABEL, 33, 34, 35])
+
     def test_the_fill_never_reads_the_box_as_zips(self):
         v = with_box()
         data = {z: {"pct": .01, "sales": 1, "leads": 9} for z in ("75001", "75210")}
