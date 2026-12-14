@@ -1216,7 +1216,16 @@
     // so somebody who starts on the Wednesday has no line on Monday's
     // register -- printing them would hand the room a list of people who
     // are not in it (Megan, 2026-12-14).
-    const live = state.people.filter(p => !isOff(p) && !notYet(p));
+    //
+    // A REGISTER LISTS EVERYONE EXPECTED, not everyone already confirmed
+    // present (Megan, 2026-12-14: "when I go to print Bas' classroom only 3
+    // show but our OBCL shows 5"). `isOff` folds away an un-ticked no-show,
+    // which is right on screen -- but AppStream's Showed Up is ticked DURING
+    // the session, off this very sheet, so filtering by it hands the leader
+    // a register with the people they are about to tick already missing.
+    // Somebody terminated is still dropped: they are not coming.
+    const isGone = p => !!String(p['Terminated'] || '').trim();
+    const live = state.people.filter(p => !isGone(p) && !notYet(p));
     const pages = grouped(live).filter(g => !room || g.classroom === room);
     if (!pages.length) { alert('Nothing to print for that classroom.'); return; }
     let html = '<!doctype html><meta charset="utf-8"><title>Onboarding</title>' +
@@ -1237,13 +1246,19 @@
       '.b-close td.nm{border-left:4pt solid #7a5a00}' +
       '.b-behind td.nm{border-left:4pt solid #8a1c13}' +
       '.key{font-size:8.5pt;color:#555;margin-top:8pt}</style>';
+    // NOT EVERY COLUMN IS THE LEADER'S TO TICK. Added to Apex happens after
+    // the room, on a machine, by us -- the person holding this sheet cannot
+    // do it and should not be looking at an empty box asking them to
+    // (Megan, 2026-12-14). Screen keeps it: there it is a thing we track.
+    const PRINT_STEPS = STEPS.filter(c => label(c) !== 'Added to Apex');
+
     pages.forEach(g => {
       const out = g.people.reduce((n, p) => n + remaining(p).length, 0);
       html += '<div class="sheet"><h1>' + esc(g.classroom) + '</h1>' +
         '<div class="sub">Week of ' + esc(state.week) + ' · ' + g.people.length +
         ' people · ' + (out ? out + ' still to do' : 'everything done') + '</div>' +
         '<table><thead><tr><th class="nm">Name</th>' +
-        STEPS.map(c => '<th>' + esc(label(c)) + '</th>').join('') +
+        PRINT_STEPS.map(c => '<th>' + esc(label(c)) + '</th>').join('') +
         '</tr></thead><tbody>';
       g.people.forEach(p => {
         const b = band(p), left = remaining(p);
@@ -1251,7 +1266,7 @@
           '<span>' + (b === 'done' ? 'done'
                       : (stepsFor(p).length - left.length) + '/' + stepsFor(p).length) +
           '</span></td>' +
-          STEPS.map(c => {
+          PRINT_STEPS.map(c => {
             const t = cell(p[c]);
             const k = t === '\u2713' ? 'on' : (t ? 'on val' : '');
             return '<td class="' + k + '">' + esc(t) + '</td>';
