@@ -162,19 +162,20 @@ SECTIONS = [("Intro", ()), ("Q&A", ()),
             ("Pay structure", ("pay",)), ("Schedule", ("schedule", "commute")),
             ("Wrap up", ("wrap_up",))]
 
-# Megan, 2026-12-09: under 20 minutes = no time was taken to build a
+# Megan, 2026-12-09: a short interview = no time was taken to build a
 # relationship. Recording length; a recording that started after the intro
-# (missed_start) is shorter than the interview, so it isn't flagged.
-# OFF until the girls have the new script with the chit-chat (Megan, 12/9:
-# "the girls don't know about it yet") -- set SHORT_ON = True then.
-SHORT_ON = False
+# (missed_start) is shorter than the interview, so it isn't flagged. A
+# recording with no length (0) isn't flagged either.
+# ON from 12/14 at 20 minutes or less (Megan: "let's add a 20min or less
+# flag back on"). Flag only, never in the score (Megan 12/9).
+SHORT_ON = True
 SHORT_MIN = 20
-SHORT_WHY = "Under 20 minutes means no time was taken to build a relationship."
+SHORT_WHY = "20 minutes or less means no time was taken to build a relationship."
 
 
 def _short(m: Dict, r: Optional[Dict]) -> bool:
     return (SHORT_ON and bool(r) and not r.get("missed_start")
-            and fathom.minutes(m) < SHORT_MIN)
+            and 0 < fathom.minutes(m) <= SHORT_MIN)
 
 
 def _section_scores(per: Sequence[Dict]) -> List[Tuple[str, int, int]]:
@@ -623,7 +624,8 @@ def _overview(name: str, day: dt.date, rows, s: Dict) -> str:
            '<div class="gap"></div>']
     if s.get("short"):
         out.append(f'<div class="warn short">⏱ {s["short"]} of {s["n"]} interview'
-                   f'{"" if s["n"] == 1 else "s"} under {SHORT_MIN} minutes. {SHORT_WHY}</div>')
+                   f'{"" if s["n"] == 1 else "s"} {"was" if s["short"] == 1 else "were"} '
+                   f'{SHORT_MIN} minutes or less. That means no time was taken to build a relationship.</div>')
     office = next(((r.get("script_office") or "") for _, r, why in rows if r and not why), "")
     if s["misses"]:
         out.append(f'<div class=h3>Your top 3 to focus on {_next_day(day)} <span class="muted">what will raise '

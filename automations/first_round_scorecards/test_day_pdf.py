@@ -132,8 +132,8 @@ class SectionTest(unittest.TestCase):
 
 
 class ShortCallTest(unittest.TestCase):
-    """Megan, 2026-12-09: under 20 minutes = no time taken to build a relationship.
-    Off until the new script is out."""
+    """Megan, 2026-12-09: a short interview = no time taken to build a relationship.
+    On from 12/14 at 20 minutes or less; a flag only, never in the score."""
 
     def setUp(self):
         self._was, day_pdf.SHORT_ON = day_pdf.SHORT_ON, True
@@ -141,16 +141,20 @@ class ShortCallTest(unittest.TestCase):
     def tearDown(self):
         day_pdf.SHORT_ON = self._was
 
-    def test_off_for_now(self):
-        self.assertFalse(self._was)
+    def test_on(self):
+        self.assertTrue(self._was)       # Megan 12/14: on, at 20 minutes or less
 
     def _m(self, mins):
         return {"recording_start_time": "2026-12-08T15:00:00Z",
                 "recording_end_time": f"2026-12-08T15:{mins:02d}:00Z"}
 
-    def test_under_20_is_flagged(self):
+    def test_20_or_less_is_flagged(self):
         self.assertTrue(day_pdf._short(self._m(19), {"items": {}}))
-        self.assertFalse(day_pdf._short(self._m(20), {"items": {}}))
+        self.assertTrue(day_pdf._short(self._m(20), {"items": {}}))
+        self.assertFalse(day_pdf._short(self._m(21), {"items": {}}))
+
+    def test_no_length_is_not_flagged(self):
+        self.assertFalse(day_pdf._short({}, {"items": {}}))
 
     def test_late_recording_or_no_grade_is_not_flagged(self):
         self.assertFalse(day_pdf._short(self._m(12), {"items": {}, "missed_start": True}))
