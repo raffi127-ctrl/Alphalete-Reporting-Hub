@@ -17,6 +17,15 @@ def grid(*reps):
 TUE = dt.date(2026, 12, 1)
 
 
+class ConfigTests(unittest.TestCase):
+    def test_relay_key_joseph_is_delgado_not_logan(self):
+        """'joseph' on the relay is Joseph Delgado's NDS office. Logan has no
+        Lucy ECO, so his board must not read it (found 2026-12-12)."""
+        for cfg in R.load_config():
+            self.assertFalse(cfg["relay_key"] == "joseph"
+                             and "logan" in cfg["owner"].lower(), cfg)
+
+
 class PlanTests(unittest.TestCase):
     def test_writes_today_only(self):
         g = grid(["1", "Joshua Rice", "", "", "", "", "", "", "", "", "", ""])
