@@ -73,6 +73,9 @@ class RafsBoard(unittest.TestCase):
                 else mock.Mock(return_value=(DAY, pull_result)))
         with mock.patch.object(raf_run, "pull_disposition_day", stub), \
                 mock.patch("automations.shared.slack_metrics_post."
+                           "ensure_knocks_thread",
+                           return_value={"thread_ts": "1.1"}), \
+                mock.patch("automations.shared.slack_metrics_post."
                            "post_reply_text_only", posted):
             code = raf_run.run(DAY)
         return code, posted.calls
@@ -122,6 +125,9 @@ class RashadsBoard(unittest.TestCase):
         with mock.patch.object(knocks_run, "pull_office_knocks", stub), \
                 mock.patch.object(knocks_run, "EXTRA_TOTALS_OFFICES", []), \
                 mock.patch("automations.shared.slack_metrics_post."
+                           "ensure_knocks_thread",
+                           return_value={"thread_ts": "1.1"}), \
+                mock.patch("automations.shared.slack_metrics_post."
                            "post_reply_text_only", posted):
             code = knocks_run.run(DAY, office_name=office)
         return code, posted.calls
@@ -155,6 +161,9 @@ class RashadsBoard(unittest.TestCase):
                 mock.patch.object(knocks_run, "pull_offices_knocks",
                                   mock.Mock(return_value=(DAY, pulled))), \
                 mock.patch("automations.shared.slack_metrics_post."
+                           "ensure_knocks_thread",
+                           return_value={"thread_ts": "1.1"}), \
+                mock.patch("automations.shared.slack_metrics_post."
                            "post_reply_text_only", posted):
             code = knocks_run.run(DAY, office_name="Rashad Wright")
         self.assertEqual(code, 0)          # our own pull was fine (verified empty)
@@ -168,6 +177,9 @@ class RashadsBoard(unittest.TestCase):
         with mock.patch.object(knocks_run, "EXTRA_TOTALS_OFFICES", ["Chan Park"]), \
                 mock.patch.object(knocks_run, "pull_offices_knocks",
                                   mock.Mock(return_value=(DAY, pulled))), \
+                mock.patch("automations.shared.slack_metrics_post."
+                           "ensure_knocks_thread",
+                           return_value={"thread_ts": "1.1"}), \
                 mock.patch("automations.shared.slack_metrics_post."
                            "post_reply_text_only", posted):
             code = knocks_run.run(DAY, office_name="Rashad Wright")

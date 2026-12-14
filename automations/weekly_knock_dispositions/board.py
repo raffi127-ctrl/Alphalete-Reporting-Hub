@@ -45,6 +45,10 @@ from automations.weekly_knock_dispositions.teams import UNASSIGNED
 DAYS = 6                     # Mon–Sat
 WEEKDAYS = 5                 # Mon–Fri, the span the knock-time columns average
 SATURDAY = 5                 # its index in a Mon..Sat daily list
+# `days` on the functions below = how many days of the week the rows cover.
+# DAYS is the finished week; fewer is the week SO FAR (Raf 2026-12-13: "if I'm
+# on Wednesday, I would get the knocking data of Monday and Tuesday combined"),
+# where dividing by six would print a third of the real average.
 
 # A rep counts as KNOCKING for the week when they cleared the daily doors bar
 # on every one of the six days (Raf 2026-08-30: "this should only count reps
@@ -484,11 +488,12 @@ def _gaps(rec: dict):
     return list(g) if isinstance(g, (list, tuple)) and len(g) >= DAYS else None
 
 
-def _monfri_gap_per_day(rec: dict) -> float | None:
+def _monfri_gap_per_day(rec: dict, days: int = DAYS) -> float | None:
     """Mon–Fri gap minutes per day. Divides by 5, not 6 — the whole point of
     the rename is that this column stops mixing the two spans."""
     g = _gaps(rec)
-    return (sum(int(x or 0) for x in g[:WEEKDAYS]) / WEEKDAYS) if g else None
+    return (sum(int(x or 0) for x in g[:WEEKDAYS]) / min(days, WEEKDAYS)
+            if g else None)
 
 
 def _sat_clocked(rec: dict) -> bool | None:
@@ -672,7 +677,8 @@ def match_apps(ov_reps: list[str],
 
 
 def compute_rows(ov_rows: list[dict], apps: dict[str, int] | None,
-                 dispo_cols: list[str] | None = None) -> list[list[str]]:
+                 dispo_cols: list[str] | None = None,
+                 days: int = DAYS) -> list[list[str]]:
     """The board's string rows (reps alphabetical + TOTALS last), summary
     columns first, then one column per disposition in `dispo_cols` (zeros
     blank, like the live table). `apps` is the office's {rep: apps} — None
@@ -685,7 +691,7 @@ def compute_rows(ov_rows: list[dict], apps: dict[str, int] | None,
         for r in sorted(ov_rows,
                         key=lambda r: str(r.get(COL_REP, "")).lower()):
             gap_min = r.get(K_GAP_MIN)
-            _mf = _monfri_gap_per_day(r)
+            _mf = _monfri_gap_per_day(r, days)
             _sg = _sat_gap(r)
             rows.append([
                 "",                      # numbered by render(), see COL_NUM
@@ -695,7 +701,7 @@ def compute_rows(ov_rows: list[dict], apps: dict[str, int] | None,
                 (_knocking_hm(str(r.get(COL_FIRST_KNOCK, "")),
                               str(r.get(COL_LAST_KNOCK, "")), _mf)
                  if _mf is not None else ""),
-                (_hm(round(gap_min / DAYS)) if gap_min is not None else ""),
+                (_hm(round(gap_min / days)) if gap_min is not None else ""),
                 (_hm(int(gap_min)) if gap_min is not None else ""),
                 ("Yes" if _sat_clocked(r) else ""),
                 str(r.get(K_SAT_FIRST, "")).strip(),
@@ -710,8 +716,8 @@ def compute_rows(ov_rows: list[dict], apps: dict[str, int] | None,
         tot_gaps = sum(gap_reps)
         _gf, _gl = (_avg_knock(ov_rows, COL_FIRST_KNOCK),
                     _avg_knock(ov_rows, COL_LAST_KNOCK))
-        _gg = (tot_gaps / DAYS / len(gap_reps)) if gap_reps else 0
-        _mfg = [g for g in (_monfri_gap_per_day(r) for r in ov_rows)
+        _gg = (tot_gaps / days / len(gap_reps)) if gap_reps else 0
+        _mfg = [g for g in (_monfri_gap_per_day(r, days) for r in ov_rows)
                 if g is not None]
         _stg = [g for g in (_sat_gap(r) for r in ov_rows) if g is not None]
         rows.insert(0, [
@@ -740,14 +746,14 @@ def compute_rows(ov_rows: list[dict], apps: dict[str, int] | None,
         rep = str(r.get(COL_REP, "")).strip()
         # Mon–Sat, every talk-to column (Raf 2026-09-13, edited reply).
         talk = int(r.get(K_TALK_TO) or 0)
-        avg_day = talk / DAYS
+        avg_day = talk / days
         n_apps = matched.get(rep)
         gap_min = r.get(K_GAP_MIN)
         # …while the three COUNTING columns are Mon–Fri. None (not 0) on a row
         # pulled before the per-day lists existed — see _span.
         knocks = _monfri(r, K_DAILY_KNOCKS)
         leads = _monfri(r, K_DAILY_LEADS)
-        mf_gap = _monfri_gap_per_day(r)
+        mf_gap = _monfri_gap_per_day(r, days)
         s_gap = _sat_gap(r)
         rows.append([
             "",                          # numbered by render(), see COL_NUM
@@ -768,7 +774,7 @@ def compute_rows(ov_rows: list[dict], apps: dict[str, int] | None,
             (_knocking_hm(str(r.get(COL_FIRST_KNOCK, "")),
                           str(r.get(COL_LAST_KNOCK, "")), mf_gap)
              if mf_gap is not None else ""),
-            (_hm(round(gap_min / DAYS)) if gap_min is not None else ""),
+            (_hm(round(gap_min / days)) if gap_min is not None else ""),
             (_hm(int(gap_min)) if gap_min is not None else ""),
             ("Yes" if _sat_clocked(r) else ""),
             _sat_cell(r, K_DAILY_KNOCKS),
@@ -804,13 +810,13 @@ def compute_rows(ov_rows: list[dict], apps: dict[str, int] | None,
     # 2026-08-30, "under chan's row" — matching the daily TOTAL KNOCKS board,
     # which Raf pointed at as the reference). A caller adding a comparison
     # office inserts it at index 0, ABOVE this row.
-    rows.insert(0, totals_row(ov_rows, apps, dispo_cols))
+    rows.insert(0, totals_row(ov_rows, apps, dispo_cols, days=days))
     return rows
 
 
 def totals_row(ov_rows: list[dict], apps: dict[str, int] | None,
                dispo_cols: list[str],
-               label: str = TOTALS_LABEL) -> list[str]:
+               label: str = TOTALS_LABEL, days: int = DAYS) -> list[str]:
     """The totals row: the Total columns SUM; the Avg columns stay AVERAGES
     — per rep, not office-level (Megan 2026-08-22: 505.83 in an "Avg / Day"
     cell reads as a sum). Avg/Day = office talk-tos ÷ 6 ÷ reps; Avg Gap/Day
@@ -851,7 +857,7 @@ def totals_row(ov_rows: list[dict], apps: dict[str, int] | None,
     _tot_ms_doors = sum(int(r.get(K_TOTAL_KNOCKS) or 0) for r in _ms_door_reps)
     _lead_reps = [r for r in ov_rows if _monfri(r, K_DAILY_LEADS) is not None]
     _tot_leads = sum(_monfri(r, K_DAILY_LEADS) for r in _lead_reps)
-    _mf_gaps = [g for g in (_monfri_gap_per_day(r) for r in ov_rows)
+    _mf_gaps = [g for g in (_monfri_gap_per_day(r, days) for r in ov_rows)
                 if g is not None]
     _sat_gaps = [g for g in (_sat_gap(r) for r in ov_rows) if g is not None]
     _kph = [x for x in (_knocks_per_hr(r) for r in ov_rows) if x is not None]
@@ -887,7 +893,7 @@ def totals_row(ov_rows: list[dict], apps: dict[str, int] | None,
         str(tot_talk),
         # Mon–Sat over Mon–Sat: both halves of the ratio are the same span.
         (_pct(tot_talk, _tot_ms_doors) if _ms_door_reps else ""),
-        (_num(tot_talk / DAYS / n_reps) if n_reps else ""),
+        (_num(tot_talk / days / n_reps) if n_reps else ""),
         "" if apps is None else str(tot_apps),
         (_num(tot_talk / tot_apps) if tot_apps else ""),
         _avg_knock(ov_rows, COL_FIRST_KNOCK),
@@ -897,7 +903,7 @@ def totals_row(ov_rows: list[dict], apps: dict[str, int] | None,
         (_knocking_hm(_avg_knock(ov_rows, COL_FIRST_KNOCK),
                       _avg_knock(ov_rows, COL_LAST_KNOCK),
                       sum(_mf_gaps) / len(_mf_gaps)) if _mf_gaps else ""),
-        (_hm(round(tot_gaps / DAYS / len(gap_reps))) if gap_reps else ""),
+        (_hm(round(tot_gaps / days / len(gap_reps))) if gap_reps else ""),
         _hm(tot_gaps),
         _sat_clocked_cells(ov_rows),
         (_num(sum(_sat_doors) / len(_sat_doors)) if _sat_doors else ""),
@@ -995,8 +1001,8 @@ def team_buckets(ov_rows: list[dict], apps: dict[str, int] | None,
 def compute_rows_by_team(ov_rows: list[dict], apps: dict[str, int] | None,
                          dispo_cols: list[str] | None,
                          book,
-                         compare_rows: list[list[str]] | None = None
-                         ) -> list[list[str]]:
+                         compare_rows: list[list[str]] | None = None,
+                         days: int = DAYS) -> list[list[str]]:
     """The board's rows, broken up by team (Raf 2026-09-13).
 
     OFFICE TOTALS first — unchanged, over the whole office, so the headline
@@ -1017,7 +1023,7 @@ def compute_rows_by_team(ov_rows: list[dict], apps: dict[str, int] | None,
     later edit to one row can't desync the repeats."""
     gaps = is_gaps_only(ov_rows)
     _compare = [list(r) for r in (compare_rows or [])]
-    out = [totals_row(ov_rows, apps, dispo_cols or [])]
+    out = [totals_row(ov_rows, apps, dispo_cols or [], days=days)]
     for team, t_rows, t_apps in team_buckets(ov_rows, apps, book):
         # A gaps-only office draws a NARROWER table, and is_gaps_only reads
         # False for an empty list — so a bucket holding nothing but a
@@ -1026,7 +1032,7 @@ def compute_rows_by_team(ov_rows: list[dict], apps: dict[str, int] | None,
         # gaps board anyway.
         if gaps and not t_rows:
             continue
-        block = compute_rows(t_rows, t_apps, dispo_cols)
+        block = compute_rows(t_rows, t_apps, dispo_cols, days)
         block[0][1] = TEAM_ROW_PREFIX + team.upper()
         # Comparison row(s) FIRST, then the team band they belong to.
         out.extend([list(r) for r in _compare])
@@ -1034,12 +1040,27 @@ def compute_rows_by_team(ov_rows: list[dict], apps: dict[str, int] | None,
     return out
 
 
+def span_header(label: str, days: int) -> str:
+    """A column's label for a week so far: 'Mon–Fri Avg Doors / Day' read on
+    Wednesday covers Monday and Tuesday, so it says 'Mon–Tue'."""
+    for full in ("Mon–Fri ", "Mon–Sat "):
+        if days < DAYS and label.startswith(full):
+            last = ("Mon", "Tue", "Wed", "Thu", "Fri")[days - 1]
+            return (("Mon " if days == 1 else f"Mon–{last} ")
+                    + label[len(full):])
+    return label
+
+
+def saturday_columns(hdr: list[str]) -> set:
+    return {h for h in hdr if h.startswith("Sat ")}
+
+
 def render(office: str, monday: dt.date, saturday: dt.date,
            rows: list[list[str]], out_dir: Path,
            dispo_cols: list[str] | None = None,
            gaps_only: bool = False, n_totals: int = 1,
            n_compare_top: int = 0, no_apps: bool = False,
-           kpis: "dict | None" = None) -> Path:
+           kpis: "dict | None" = None, days: int = DAYS) -> Path:
     """`office` in the title ONLY when non-empty — an office posting in its
     own channel doesn't repeat its name (Megan 2026-08-23). `n_totals`:
     how many trailing rows draw as highlighted totals (host + appended
@@ -1053,6 +1074,11 @@ def render(office: str, monday: dt.date, saturday: dt.date,
     highlighted block is then the office's own totals alone."""
     span = (f"{monday.strftime('%b')} {monday.day} – "
             f"{saturday.strftime('%b')} {saturday.day}, {saturday.year}")
+    if days < DAYS:
+        end = monday + dt.timedelta(days=days - 1)
+        span = (f"{monday.strftime('%b')} {monday.day}"
+                + (f" – {end.strftime('%b')} {end.day}" if days > 1 else "")
+                + f", {end.year} (WEEK SO FAR)")
     what = ("WEEKLY KNOCK TIMES & GAPS" if gaps_only
             else "WEEKLY KNOCK DISPOSITIONS")
     _office = f"{office.upper()} — " if office else ""
@@ -1095,6 +1121,8 @@ def render(office: str, monday: dt.date, saturday: dt.date,
         rows = [[r[i] for i in _keep if i < len(r)] for r in rows]
     if no_apps:
         hdr, rows = drop_columns(hdr, rows, APPS_COLUMNS)
+    if days < DAYS:                  # Saturday hasn't happened yet
+        hdr, rows = drop_columns(hdr, rows, saturday_columns(hdr))
 
     # Every summary row now sits at the TOP — this office's TOTALS first, then
     # any comparison office under it — so the rep rows are simply everything
@@ -1164,7 +1192,7 @@ def render(office: str, monday: dt.date, saturday: dt.date,
                 cell_bgs[(_ri, _ci)] = knocks_render.GREEN_HIT
 
     out = out_dir / f"weekly_knock_dispositions_{saturday.isoformat()}.png"
-    return knocks_render._draw(hdr, rows,
+    return knocks_render._draw([span_header(h, days) for h in hdr], rows,
                                # name_col=1: "#" took column 0.
                                title, THEME_PLUM, out, name_col=1,
                                wrap_headers=True,

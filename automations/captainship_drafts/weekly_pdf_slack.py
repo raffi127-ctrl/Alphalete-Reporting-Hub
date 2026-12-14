@@ -1,5 +1,6 @@
-"""Post the Weekly Knock Dispositions PDF into the daily 'Metrics for:' thread
-in #alphalete-sales — SUNDAYS AND MONDAYS ONLY.
+"""Post the Weekly Knock Dispositions PDF into #alphalete-sales — SUNDAYS AND
+MONDAYS ONLY, in the day's 'Daily Knocks + Weekly Knocks' thread (every knock
+board moved out of 'Metrics for:' on 2026-12-13, Raf's Loom).
 
 Rafael, in that very thread (2026-09-07 09:49): *"can we get weekly knocks
 posted in here on sundays and mondays please?"* — as the PDF, which is the
@@ -140,16 +141,17 @@ def run(today: dt.date | None = None, *, dry_run: bool = True,
     if dry_run:
         print(f"[wdpdf] --dry-run — would post to {smp.CHANNEL_ID} "
               f"(+ mirrors {smp.mirror_channels(smp.CHANNEL_ID)}) in today's "
-              f"Metrics thread:\n         {comment}\n         {pdf} "
+              f"knocks thread:\n         {comment}\n         {pdf} "
               f"({pdf.stat().st_size // 1024} KB) as {file_name!r}",
               flush=True)
         return 0
 
     client = smp._client()
     try:
-        thread_ts = smp.find_metrics_thread_ts(client, today)
+        # With the rest of the knock boards since Raf's Loom 2026-12-13.
+        thread_ts = smp.ensure_knocks_thread(today)["thread_ts"]
     except Exception as e:  # noqa: BLE001
-        print(f"[wdpdf] ❌ no 'Metrics for:' thread in #alphalete-sales today: "
+        print(f"[wdpdf] ❌ no knocks thread in #alphalete-sales today: "
               f"{e}", flush=True)
         return 1
     if already_posted(client, thread_ts) and not force:
@@ -158,9 +160,9 @@ def run(today: dt.date | None = None, *, dry_run: bool = True,
         return 0
 
     resp = smp.post_reply_with_file(pdf, comment=comment, today=today,
-                                    file_name=file_name)
+                                    file_name=file_name, thread_ts=thread_ts)
     if resp.get("ok") and resp.get("landed") is not False:
-        print(f"[wdpdf] ✅ posted {file_name} into the Metrics thread "
+        print(f"[wdpdf] ✅ posted {file_name} into the knocks thread "
               f"({thread_ts}).", flush=True)
         return 0
     print(f"[wdpdf] ❌ Slack did not take the PDF: {resp}", flush=True)

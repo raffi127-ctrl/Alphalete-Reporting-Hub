@@ -81,8 +81,8 @@ configured office (offices.py):
 3. Renders one board per office — Rep | Total Talk To's | Avg/Day (÷6)
    | Total Apps | Avg Talk To's per App | First/Last Knock | Avg Gap/Day
    | Total Gap Hours — plus an OFFICE TOTALS row.
-4. Posts each board as Lucy into that office's EXISTING Metrics thread for
-   the day it runs ("Metrics for: <date>") — Raf + Chan Park share #alphalete-sales
+4. Posts each board as Lucy into that office's "Daily Knocks + Weekly Knocks"
+   thread for the day it runs — Raf + Chan Park share #alphalete-sales
    (Raf 2026-08-22); every enrolled knocks/gaps office posts in its own
    metrics channel (LIVE-WIDE per Raf, same day). Structural skips (cross-
    workspace, NDS) log and never fail the run.
@@ -91,7 +91,10 @@ INCIDENT_KEY = f"standalone-{REPORT_ID}"     # prefix is load-bearing (notify)
 # Raf 2026-08-22 (via Megan): the boards go into the EXISTING daily Metrics
 # thread ("Metrics for: <date>"), not a thread of their own — Sunday's board
 # reads as one more metric in the morning stack.
-THREAD_NAME = "Metrics"                      # for log/manifest wording only
+# MOVED 2026-12-13 (Raf's Loom): into the office's "Daily Knocks + Weekly
+# Knocks" thread, with the daily board. Tue–Sat the week so far is posted there
+# by automations.knocks_running_week.
+THREAD_NAME = "Daily Knocks + Weekly Knocks"  # for log/manifest wording only
 MEGAN = "U04G5HJBGFN"                        # --preview DM recipient
 # NEW-report banner on the Metrics header, first two Sundays only (Megan
 # 2026-08-22: "a NEW notification in the header thread for just tomorrow
@@ -284,7 +287,8 @@ def fix_headers(only: list[str] | None = None) -> int:
                                               cfg["thread_title"],
                                               slack_today)
             else:
-                ts = smp.find_metrics_thread_ts(smp._client(), slack_today)
+                ts = smp.find_named_thread_ts(
+                    smp._client(), smp.knocks_thread_title(), slack_today)
             if not ts:
                 print(f"[wkd] ⤳ {cfg['name']}: no header thread today — "
                       "nothing to tag.", flush=True)
@@ -697,7 +701,9 @@ def run(anchor: dt.date | None = None, *, only: list[str] | None = None,
                            [f":door: {name} — weekly knock dispositions"]),
                     channel_id=cfg.get("channel_id") or None)
             else:
-                head = smp.ensure_metrics_thread(slack_today)
+                # Its own thread, beside the daily board (Raf 2026-12-13:
+                # "move it out of the metrics posting").
+                head = smp.ensure_knocks_thread(slack_today)
             thread_ts = head.get("thread_ts")
             if not thread_ts:
                 print(f"[wkd] ❌ {name}: couldn't open the "

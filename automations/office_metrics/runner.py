@@ -173,6 +173,34 @@ def _gets_fiber_act_rate(o: Office) -> bool:
                           or o.key in _FIBER_ACT_RATE_OFFICES)
 
 
+# The two boards of the "Daily Knocks + Weekly Knocks" thread (Raf 2026-12-13).
+# They travel as a pair and never appear on the Metrics header.
+KNOCKS_SLUGS = ("knocks_gaps", "knocks_week")
+
+
+def _knocks_week(o: Office) -> dict:
+    """📋 the week so far, right after the daily board whose day it adds."""
+    return dict(slug="knocks_week", label="📋 Weekly Knocks (week so far)",
+                module="automations.knocks_running_week.run", owner_args=[],
+                env={"KNOCKS_OFFICE": o.knocks_office},
+                # Exits non-zero only when nothing was posted — safe to retry.
+                retry_on_fail=1, dry_flag="--dry-run", post_flag="--live")
+
+
+def _pair_knocks(metrics: list, full: list) -> list:
+    """The weekly board goes exactly where the daily one goes, whatever picked
+    the office's sections (override, enrollment, Thread Builder plan)."""
+    week = next((m for m in full if m["slug"] == "knocks_week"), None)
+    out = []
+    for m in metrics:
+        if m["slug"] == "knocks_week":
+            continue
+        out.append(m)
+        if m["slug"] == "knocks_gaps" and week:
+            out.append(week)
+    return out
+
+
 def _nds_metrics(o: Office) -> list[dict]:
     """Boards for an NDS owner — sourced from the NDS-SN (RES-ATT-OOF) workbook,
     NOT the ATT-D2D one the standard boards pull (an NDS owner isn't in that book,
@@ -207,6 +235,7 @@ def _nds_metrics(o: Office) -> list[dict]:
                   "KNOCKS_OFFICE_KEY": o.key,
                   "KNOCKS_EXTRA_TOTALS": ""},
              retry_on_fail=1, dry_flag="--dry-run", post_flag="--live"),
+        _knocks_week(o),
         # 📊 Wireless Churn — per-rep, day-over-day. nds_churn slices the shared
         # ChurnALlExp view to this owner + fills THIS office's own churn tab, so
         # CHURN_SHEET_ID must be the office's sheet (else it defaults to Isaiah's).
@@ -358,6 +387,7 @@ def metrics_for(o: Office) -> list[dict]:
              # double-post an image that already landed.
              retry_on_fail=1,
              dry_flag="--dry-run", post_flag="--live"),
+        _knocks_week(o),
         dict(slug="abp", label="💳 New Internet ABP %",
              module="automations.new_internet_abp.run", owner_args=[],
              # ABP filters by owner, so once proven it pulls ONE shared all-office
@@ -429,6 +459,8 @@ def _plan_slugs(plan) -> set:
     out = set()
     for k in (plan.get("slugs") or plan.get("report_keys") or []):
         out.add(OWNER_KEY_TO_SLUG.get(k, k))
+    if "knocks_gaps" in out:
+        out.add("knocks_week")
     return out
 
 
@@ -1278,8 +1310,9 @@ def main(argv=None, *, office_key: str | None = None) -> int:
     # Thread Builder: reorder / subset per this office's saved plan (thread_plans.json,
     # per-machine). No plan -> `default` order unchanged (exact no-op).
     from automations.shared import thread_plans as _tp
-    metrics = _tp.resolve_sections("d2d", args.office, _full, default,
-                                   id_key="slug")
+    metrics = _pair_knocks(
+        _tp.resolve_sections("d2d", args.office, _full, default,
+                             id_key="slug"), _full)
     target_chan = args.channel or o.channel_id
 
     # dry-run WINS if both are passed: `lucy rerun <id> --dry-run` appends
@@ -1561,7 +1594,13 @@ def main(argv=None, *, office_key: str | None = None) -> int:
             # still open the thread -- otherwise every board fails on "couldn't
             # find today's header" (2026-10-21). ensure_metrics_thread is
             # idempotent, so an existing header is just reused.
-            if not args.only or os.environ.get("METRICS_FORCE_HEADER") == "1":
+            # The knock boards open their own thread, so a channel (or an --only
+            # run) that gets nothing else needs no Metrics header.
+            _in_metrics = [m for m in dest["metrics"]
+                           if m["slug"] not in KNOCKS_SLUGS]
+            if _in_metrics and (
+                    not args.only
+                    or os.environ.get("METRICS_FORCE_HEADER") == "1"):
                 os.environ["METRICS_CHANNEL_ID"] = chan
                 if hdr:
                     os.environ["METRICS_HEADER_LABEL"] = hdr
@@ -1571,7 +1610,7 @@ def main(argv=None, *, office_key: str | None = None) -> int:
                     # NDS offices post a DIFFERENT board set, so the header must
                     # list THEIR boards, not the internet template's 12. Non-NDS
                     # => sections=None => default 12 (byte-identical).
-                    _sections = ([m["label"] for m in dest["metrics"]]
+                    _sections = ([m["label"] for m in _in_metrics]
                                  if o.nds else None)
                     if getattr(args, "thread_ts", None):
                         smp.remember_header_ts(chan, dt.date.today(), args.thread_ts)

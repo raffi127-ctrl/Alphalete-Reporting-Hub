@@ -512,12 +512,16 @@ def remember_header_ts(channel: str, today: dt.date, ts: str) -> None:
     """Best-effort: never let bookkeeping fail a post."""
     if not (channel and ts):
         return
+    _remember_ts(_header_key(channel, today), today, ts)
+
+
+def _remember_ts(key: str, today: dt.date, ts: str) -> None:
     try:
         import json as _json
         data = {}
         if _HEADER_STATE.exists():
             data = _json.loads(_HEADER_STATE.read_text(encoding="utf-8") or "{}")
-        data[_header_key(channel, today)] = ts
+        data[key] = ts
         # keep it small: only the last ~14 days
         cutoff = (today - dt.timedelta(days=14)).isoformat()
         data = {k: v for k, v in data.items() if k.split(":")[1] >= cutoff}
@@ -532,11 +536,15 @@ def known_header_ts(channel: str, today: dt.date) -> str:
     env_ts = (os.environ.get("METRICS_THREAD_TS") or "").strip()
     if env_ts and channel == (os.environ.get("METRICS_CHANNEL_ID") or CHANNEL_ID):
         return env_ts
+    return _remembered_ts(_header_key(channel, today))
+
+
+def _remembered_ts(key: str) -> str:
     try:
         import json as _json
         if _HEADER_STATE.exists():
             data = _json.loads(_HEADER_STATE.read_text(encoding="utf-8") or "{}")
-            return str(data.get(_header_key(channel, today)) or "")
+            return str(data.get(key) or "")
     except Exception:  # noqa: BLE001
         pass
     return ""
@@ -650,10 +658,8 @@ def ensure_metrics_thread(today: dt.date | None = None,
     _first = (f"*Metrics for: {today.strftime('%B')} {_ordinal(today.day)} "
               f"{today.year}{_label_suffix}*")
     _default = [
-        # ONE combined board since Raf's Loom 2026-08-22 (knocks + time gaps
-        # in a single image — the separate Time Gaps post retired), so ONE
-        # header line (Megan 2026-08-22).
-        ":door: Total Knocks (with Time Gaps)",
+        # NO KNOCKS LINE: the daily + weekly knock boards have their own thread
+        # since Raf's Loom 2026-12-13 (ensure_knocks_thread below).
         ":clipboard: Order Log",
         # Raf 2026-11-10; every D2D office the same day (Eve).
         # Only the fiber image lives in Metrics; Pending Orders is its own
@@ -703,6 +709,49 @@ def ensure_metrics_thread(today: dt.date | None = None,
                 print(f"  metrics-thread mirror to {dst} failed: "
                       f"{type(e).__name__}: {str(e)[:120]}")
     return out
+
+
+# --- the knocks thread ------------------------------------------------------
+# Raf 2026-12-13 (Loom): "can we move it out of the metrics posting? And can we
+# just go ahead and make a new posting called daily knocks plus weekly knock?"
+# One thread a day per office, next to its Metrics thread: yesterday's board
+# plus the week so far (the finished week on Sunday and Monday).
+KNOCKS_THREAD_TITLE = "Daily Knocks + Weekly Knocks"
+KNOCKS_THREAD_LINES = [":door: Daily Knocks (with Time Gaps)",
+                       ":clipboard: Weekly Knocks"]
+
+
+def knocks_thread_title() -> str:
+    """Two offices sharing a channel (Salik + Hammad) each get their OWN
+    thread, told apart by the same label their Metrics header carries."""
+    return (f"{KNOCKS_THREAD_TITLE} ({HEADER_LABEL})" if HEADER_LABEL
+            else KNOCKS_THREAD_TITLE)
+
+
+def ensure_knocks_thread(today: dt.date | None = None, *,
+                         dry_run: bool = False) -> dict:
+    """Today's knocks thread in CHANNEL_ID, posted if it isn't there yet.
+
+    An email-only office has no thread: its boards go into the day's email, and
+    the post helpers route themselves there, so thread_ts comes back empty.
+    The ts is remembered on this machine like the Metrics header's, for a bot
+    that can post but can't read its channel back (trang, 2026-11-11)."""
+    today = today or dt.date.today()
+    if not dry_run:
+        if _email_capture() is not None:
+            return {"ok": True, "emailed": True, "thread_ts": ""}
+        ts = _remembered_ts(_knocks_key(CHANNEL_ID, today))
+        if ts:
+            return {"ok": True, "existed": True, "thread_ts": ts}
+    out = ensure_named_thread(knocks_thread_title(), today,
+                              lines=KNOCKS_THREAD_LINES, dry_run=dry_run)
+    if out.get("thread_ts"):
+        _remember_ts(_knocks_key(CHANNEL_ID, today), today, out["thread_ts"])
+    return out
+
+
+def _knocks_key(channel: str, today: dt.date) -> str:
+    return _header_key(channel, today) + ":knocks"
 
 
 def find_named_thread_ts(client, title: str, today: dt.date,
@@ -1152,6 +1201,7 @@ def post_reply_with_file(
     today: dt.date | None = None,
     dry_run: bool = False,
     file_name: str | None = None,
+    thread_ts: str | None = None,
 ) -> dict:
     """Reply in today's Metrics thread with an arbitrary file attachment
     (.xlsx, .csv, .pdf, etc.) + optional reaction emoji on the parent.
@@ -1178,7 +1228,7 @@ def post_reply_with_file(
         return {"ok": bool(res.get("ok")), "emailed": True, "landed": res.get("ok"),
                 "thread_ts": "", "file": res.get("file", "")}
     client = _client()
-    thread_ts = find_metrics_thread_ts(client, today)
+    thread_ts = thread_ts or find_metrics_thread_ts(client, today)
     default_name = f"{comment} {today.month}.{today.day}{file_path.suffix}"
     upload_resp = client.files_upload_v2(
         channel=CHANNEL_ID,

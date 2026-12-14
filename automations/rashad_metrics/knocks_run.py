@@ -10,7 +10,8 @@ Flow:
      `render_total_knocks` / `render_time_gaps` via their optional `rows=`
      param, so NO production Sheet is read or written. The images are
      identical to Raf's (same layout, same themes).
-  3. Post both to today's Metrics thread via slack_metrics_post, which honors
+  3. Post to today's 'Daily Knocks + Weekly Knocks' thread (its own thread
+     since Raf's Loom 2026-12-13) via slack_metrics_post, which honors
      METRICS_CHANNEL_ID — the rashad_metrics runner sets that to Rashad's
      private #elevate-sales, so these land there instead of #alphalete-sales.
 
@@ -125,9 +126,12 @@ def run(target: dt.date | None = None, *, office_name: str | None = None,
                   flush=True)
             print("[rashad_knocks] ✅ Finished (dry-run, no data).", flush=True)
             return 0
-        from automations.shared.slack_metrics_post import post_reply_text_only
+        from automations.shared.slack_metrics_post import (
+            ensure_knocks_thread, post_reply_text_only)
         slack_today = central_today()   # post into TODAY's thread (Central)
-        resp = post_reply_text_only(text, react_emoji=emoji, today=slack_today)
+        resp = post_reply_text_only(
+            text, react_emoji=emoji, today=slack_today,
+            thread_ts=ensure_knocks_thread(slack_today).get("thread_ts"))
         if resp.get("ok"):
             print(f"[rashad_knocks] ✅ Posted '{label}' no-data notice.",
                   flush=True)
@@ -167,6 +171,7 @@ def _pull(office_name: str, extras: list, target):
         # same vocabulary, so the knocks log must not quietly stop gaining
         # days for exactly the offices that moved onto the better source.
         _log_day(target, office_name, rows)
+        _save_day(target, office_name, rows)
         return rows, extra_totals, target
 
     if extras:
@@ -198,7 +203,19 @@ def _pull(office_name: str, extras: list, target):
         extra_totals = []
 
     _log_day(target, office_name, rows)
+    _save_day(target, office_name, rows)
     return rows, extra_totals, target
+
+
+def _save_day(target, office_name: str, rows: list) -> None:
+    """Keep the day whole on this machine, for the week-so-far board that runs
+    right after this one (knocks_running_week). The log tab can't serve an NDS
+    office: it only has the fiber columns. Never fatal."""
+    try:
+        from automations.knocks_request import service
+        service.save_rows(service.resolve_office(office_name), target, rows)
+    except Exception as e:                        # noqa: BLE001
+        print(f"   saved day: SKIPPED ({type(e).__name__}: {e})", flush=True)
 
 
 def _log_day(target, office_name: str, rows: list) -> None:
@@ -379,12 +396,15 @@ def _render_and_post(office_name: str, target, rows: list, extra_totals: list,
         return 0
 
     # 3. Post to the Metrics thread (honors METRICS_CHANNEL_ID).
-    from automations.shared.slack_metrics_post import post_reply_with_image
+    from automations.shared.slack_metrics_post import (
+        ensure_knocks_thread, post_reply_with_image)
     slack_today = central_today()   # post into TODAY's thread (Central)
+    thread_ts = ensure_knocks_thread(slack_today).get("thread_ts")
     for img, (label, emoji) in posts:
         comment = f"{label} — {target.strftime('%b')} {target.day}"
         resp = post_reply_with_image(Path(img), comment=comment,
-                                     react_emoji=emoji, today=slack_today)
+                                     react_emoji=emoji, today=slack_today,
+                                     thread_ts=thread_ts)
         if resp.get("ok"):
             print(f"[rashad_knocks] ✅ Posted '{label}' "
                   f"(file {resp.get('file')}).", flush=True)

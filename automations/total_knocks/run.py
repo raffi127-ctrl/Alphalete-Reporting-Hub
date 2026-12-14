@@ -3,8 +3,9 @@
   1. Scrape Ownerville 'Disposition by Rep' for the day prior.
   2. Replace the rep list on the Total Knocks tab (daily snapshot).
   3. Render the full table as a PNG.
-  4. Post the PNG as a reply in today's 'Metrics for:' thread in
-     #alphalete-sales, with a 🚪 reaction on the parent.
+  4. Post the PNG as a reply in today's 'Daily Knocks + Weekly Knocks' thread
+     in #alphalete-sales, with a 🚪 reaction on the parent (its own thread
+     since Raf's Loom 2026-12-13; it used to sit in 'Metrics for:').
 
 Default target date = yesterday. The Hub action runs this with no args.
 
@@ -131,20 +132,22 @@ def run(target: dt.date | None = None, *, test_tab: bool = False,
         # thread so the absence is visible — NOT a silent failure — and the
         # parent reactions still mark both metrics done. (Eve, 2026-06-22)
         print("[total_knocks] ⚠ No rows for that day — posting "
-              "'No data available' to the Metrics thread.", flush=True)
+              "'No data available' to the knocks thread.", flush=True)
         if dry_run or no_slack:
             why = "--dry-run" if dry_run else "--no-slack"
             print(f"[total_knocks] {why} — would post 'No data available' "
                   f"for {POST_TOTAL_KNOCKS[0]}.", flush=True)
             print("[total_knocks] ✅ Finished (no data).", flush=True)
             return 0
-        from automations.shared.slack_metrics_post import post_reply_text_only
+        from automations.shared.slack_metrics_post import (
+            ensure_knocks_thread, post_reply_text_only)
         slack_today = central_today()   # post into TODAY's thread (Texas time)
+        thread_ts = ensure_knocks_thread(slack_today).get("thread_ts")
         label, emoji = POST_TOTAL_KNOCKS
         text = (f"{label} — {target.strftime('%b')} {target.day} "
                 f"— No data available")
         resp = post_reply_text_only(text, react_emoji=emoji,
-                                    today=slack_today)
+                                    today=slack_today, thread_ts=thread_ts)
         if resp.get("ok"):
             print(f"[total_knocks] ✅ Posted '{label}' no-data notice.",
                   flush=True)
@@ -223,12 +226,15 @@ def run(target: dt.date | None = None, *, test_tab: bool = False,
         print("[total_knocks] ✅ Finished.", flush=True)
         return 0
 
-    from automations.shared.slack_metrics_post import post_reply_with_image
+    from automations.shared.slack_metrics_post import (
+        ensure_knocks_thread, post_reply_with_image)
     slack_today = central_today()   # post into TODAY's thread in Texas time
+    thread_ts = ensure_knocks_thread(slack_today).get("thread_ts")
     label, emoji = POST_TOTAL_KNOCKS
     comment = f"{label} — {target.strftime('%b')} {target.day}"
     resp = post_reply_with_image(Path(img_tk), comment=comment,
-                                 react_emoji=emoji, today=slack_today)
+                                 react_emoji=emoji, today=slack_today,
+                                 thread_ts=thread_ts)
     if resp.get("ok"):
         print(f"[total_knocks] ✅ Posted '{label}' (file {resp.get('file')}).",
               flush=True)

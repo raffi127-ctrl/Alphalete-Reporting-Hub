@@ -316,12 +316,14 @@ class NoDataDayPostsOnce(unittest.TestCase):
             import datetime as dt
             return monkey_rows, [], target or dt.date(2026, 8, 23)
 
-        def _fake_post(text, react_emoji=None, today=None):
+        def _fake_post(text, react_emoji=None, today=None, thread_ts=None):
             posted.append(text)
             return {"ok": True}
 
         import automations.shared.slack_metrics_post as SMP
         orig_pull, orig_post = KR._pull, SMP.post_reply_text_only
+        orig_thread = SMP.ensure_knocks_thread
+        SMP.ensure_knocks_thread = lambda *a, **k: {"thread_ts": "1.1"}
         KR._pull, SMP.post_reply_text_only = _fake_pull, _fake_post
         try:
             buf = io.StringIO()
@@ -329,6 +331,7 @@ class NoDataDayPostsOnce(unittest.TestCase):
                 rc = KR.run(dry_run=False)
             return rc, posted, buf.getvalue()
         finally:
+            SMP.ensure_knocks_thread = orig_thread
             KR._pull, SMP.post_reply_text_only = orig_pull, orig_post
 
     def test_exactly_one_no_data_line(self):

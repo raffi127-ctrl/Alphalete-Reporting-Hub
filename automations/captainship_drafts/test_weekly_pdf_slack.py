@@ -10,7 +10,7 @@ That does NOT intercept `from automations.shared import slack_metrics_post`
 once the package attribute is set: the import binds the REAL submodule off the
 package, the mock is never consulted, and the run posted a 13-byte fake PDF
 into the live #alphalete-sales threads (three times, plus mirrors). Patch the
-attributes ON the module object — `_client`, `find_metrics_thread_ts`,
+attributes ON the module object — `_client`, `ensure_knocks_thread`,
 `post_reply_with_file` — so there is no path from a test to the network.
 
     python -m unittest automations.captainship_drafts.test_weekly_pdf_slack
@@ -130,7 +130,8 @@ class TheRun(unittest.TestCase):
         self.enterContext(mock.patch.object(
             SMP, "_client", return_value=_Client(list(replies))))
         self.enterContext(mock.patch.object(
-            SMP, "find_metrics_thread_ts", return_value="1.1"))
+            SMP, "ensure_knocks_thread",
+            return_value={"ok": True, "thread_ts": "1.1"}))
         self.enterContext(mock.patch.object(
             SMP, "post_reply_with_file",
             side_effect=lambda p, **kw: (posted.append((p, kw))

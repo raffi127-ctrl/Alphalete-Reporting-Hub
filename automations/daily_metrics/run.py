@@ -72,6 +72,11 @@ TIMEOUT_BY_MODULE = {"automations.uploaded.order_log": 35 * 60,
 METRICS = [
     ("knocks_gaps", "🪵 Telemapper Knocks + ⏰ Time Gaps",
      "automations.total_knocks.run", []),
+    # Raf 2026-12-13: the week so far, in the same knocks thread as the daily
+    # board above (not the Metrics thread). Posts Tue–Sat; see the module.
+    ("knocks_week", "📋 Weekly Knocks (week so far)",
+     "automations.knocks_running_week.run",
+     ["--office", "Rafael Hidalgo", "--live"]),
     ("order_log", "📋 Order Log",
      "automations.uploaded.order_log", []),
     # Raf/Maud 2026-11-25, Eve 2026-11-28: the Spectrum (Charter) log rides
