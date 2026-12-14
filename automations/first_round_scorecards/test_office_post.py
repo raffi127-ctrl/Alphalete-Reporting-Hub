@@ -219,7 +219,7 @@ class OfficePdfTest(unittest.TestCase):
         pdf = self.tmp / "Ana.pdf"
         pdf.write_bytes(b"%PDF-1.4")
 
-        def make(name, day, rows, links=None, out_dir=None, *, scores=True):
+        def make(name, day, rows, links=None, out_dir=None, *, scores=True, prev=None):
             self.made.append((name, len(rows), scores, links))
             return pdf
         op.day_pdf.make = make

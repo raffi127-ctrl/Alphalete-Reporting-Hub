@@ -255,3 +255,43 @@ class PageTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StrengthTest(unittest.TestCase):
+    """Megan, 2026-12-14: 'Your biggest strength' above the top 3, to focus on
+    progression: her best must-do, and what jumped most since her last day."""
+    KIND = {"pay": "must", "commute": "must", "check_ins": "must", "wrap_up": "must",
+            "nine_to_five": "red"}
+
+    def _per(self, done):
+        """done = [{key: did it}] per interview."""
+        return [{"counted": list(d), "missed": [k for k, ok in d.items() if not ok]} for d in done]
+
+    def test_best_must_do_that_isnt_on_her_fix_list(self):
+        per = self._per([{"pay": True, "commute": True, "check_ins": False},
+                         {"pay": True, "commute": False, "check_ins": False},
+                         {"pay": True, "commute": True, "check_ins": True}])
+        self.assertEqual(day_pdf._strength(per, self.KIND), ("pay", 3, 3))
+        self.assertEqual(day_pdf._strength(per, self.KIND, fixing={"pay"}), ("commute", 2, 3))
+        self.assertIsNone(day_pdf._strength(self._per([{"pay": False}]), self.KIND))
+        # a red flag avoided is not a "strength"
+        self.assertIsNone(day_pdf._strength(self._per([{"nine_to_five": False}]), self.KIND))
+
+    def test_most_improved_needs_a_real_jump(self):
+        now = self._per([{"commute": True, "pay": True}] * 3 + [{"commute": False, "pay": True}])
+        before = self._per([{"commute": False, "pay": True}] * 3 + [{"commute": True, "pay": True}])
+        self.assertEqual(day_pdf._jump(now, before, self.KIND), ("commute", 3, 4, 1, 4))
+        self.assertIsNone(day_pdf._jump(before, now, self.KIND))      # went down: nothing
+
+    def test_on_the_overall_page_above_the_top_3(self):
+        rows = [(dict(t.MEETING, recording_id=i), t.result(), "") for i in (1, 2)]
+        page = day_pdf.build_html("Valentina", dt.date(2026, 9, 29), rows)
+        self.assertIn("Your biggest strength", page)
+        if "Your top 3" in page:
+            self.assertLess(page.index("Your biggest strength"), page.index("Your top 3"))
+        self.assertNotIn("Most improved", page)                         # no earlier day given
+
+    def test_when_says_the_weekday_or_the_date(self):
+        fri = dt.date(2026, 12, 11)
+        self.assertEqual(day_pdf._when(dt.date(2026, 12, 10), fri), "on Thursday")
+        self.assertEqual(day_pdf._when(dt.date(2026, 12, 1), fri), "on Dec 1")

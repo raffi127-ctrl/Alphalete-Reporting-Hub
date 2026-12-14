@@ -305,6 +305,87 @@ def _top3(per: Sequence[Dict], kind: Dict[str, str]) -> List[Tuple[List[str], in
     return out
 
 
+# Megan, 2026-12-14: "a 'Your biggest strength' section above the top 3 focus
+# so they get a positive - we want to focus on progression the most". The
+# must-do she did in the most interviews (never one of her top 3 to fix), and
+# when an earlier day is saved, the must-do that jumped the most since then.
+# Counted from the grades already made: no AI.
+STRENGTH = {"wrap_up": "Prepping them for tomorrow", "pay": "Explaining all the pay",
+            "management": "Saying the management goal", "schedule": "Reading the schedule part",
+            "commute": "Checking the commute", "check_ins": "Asking the check-ins",
+            "face_to_face": "Explaining it's face to face", "intro": "The whole intro",
+            "chit_chat": "Getting to know them", "strengths": "Asking about strengths and leading",
+            "looking_for": "Going over the 4 things we look for",
+            "start_date": "Getting everyone's start date"}
+JUMP_MIN = 0.2              # "most improved" = up at least 20 points of the interviews
+
+
+def _done_counts(per: Sequence[Dict], kind: Dict[str, str]) -> Dict[str, Tuple[int, int]]:
+    """{must-do: (interviews that did it, interviews it counted in)}."""
+    out: Dict[str, Tuple[int, int]] = {}
+    for sc in per:
+        for k in sc["counted"]:
+            if kind.get(k) == "must" and k in STRENGTH:
+                d, n = out.get(k, (0, 0))
+                out[k] = (d + (k not in sc["missed"]), n + 1)
+    return out
+
+
+def _strength(per, kind, fixing=()) -> Optional[Tuple[str, int, int]]:
+    """(must-do, did it, of) -- the best one that isn't on her list to fix."""
+    order = list(STRENGTH)
+    got = [(k, d, n) for k, (d, n) in _done_counts(per, kind).items() if d and k not in fixing]
+    if not got:
+        return None
+    return max(got, key=lambda c: (c[1] / c[2], c[2], c[0] in SHOWUP_FIRST, -order.index(c[0])))
+
+
+def _jump(per, prev_per, kind) -> Optional[Tuple[str, int, int, int, int]]:
+    """(must-do, did it, of, did it before, of before) -- the biggest gain."""
+    now, before = _done_counts(per, kind), _done_counts(prev_per, kind)
+    got = []
+    for k, (d, n) in now.items():
+        if k in before and d:
+            pd, pn = before[k]
+            if d / n - pd / pn >= JUMP_MIN:
+                got.append((d / n - pd / pn, n, k, d, pd, pn))
+    if not got:
+        return None
+    _, n, k, d, pd, pn = max(got)
+    return k, d, n, pd, pn
+
+
+def _when(prev_day: dt.date, day: dt.date) -> str:
+    return f"on {prev_day:%A}" if 0 < (day - prev_day).days < 7 else f"on {prev_day:%b} {prev_day.day}"
+
+
+def _strength_html(s: Dict, kind: Dict[str, str], fixing, day: dt.date, prev) -> str:
+    best = _strength(s["per"], kind, fixing)
+    jump = None
+    if prev and prev[1]:
+        pscored = [grade.score(r) for _, r, why in prev[1] if r and not why]
+        jump = _jump(s["per"], pscored, kind) if pscored else None
+    if not best and not jump:
+        return ""
+    out = ['<div class=h3>Your biggest strength</div><div class="strong">']
+    if best:
+        k, d, n = best
+        line = f"You did it in {d} of {n} interview{'' if n == 1 else 's'}."
+        if jump and jump[0] == k:        # her best is also her biggest gain: one row
+            line += f" 📈 Up from {jump[3]} of {jump[4]} {_when(prev[0], day)}."
+            jump = None
+        out.append(f'<div class="sr"><div class="si">💪</div><div><b>{html.escape(STRENGTH[k])}</b>'
+                   f'<div class="sd">{html.escape(line)}</div></div></div>')
+    if jump:
+        k, d, n, pd, pn = jump
+        out.append(f'<div class="sr"><div class="si">📈</div><div><b>Most improved: '
+                   f'{html.escape(STRENGTH[k][:1].lower() + STRENGTH[k][1:])}</b>'
+                   f'<div class="sd">{d} of {n} interviews, up from {pd} of {pn} {_when(prev[0], day)}.'
+                   '</div></div></div>')
+    out.append("</div>")
+    return "".join(out)
+
+
 # the short name under each "What to fix first" bar
 BAR_NAMES = {"wrap_up": "Wrap-up", "pay": "Explaining pay", "management": "Management",
              "schedule": "Schedule", "commute": "Commute", "check_ins": "Check-ins",
@@ -569,6 +650,12 @@ a.ts { font-size: 9pt; color: #9a6b0a; background: #fbf1d8; padding: 0 4px; bord
 .meter { height: 8px; border-radius: 4px; background: rgba(255,255,255,.75); margin-top: 8px; overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--solid, currentColor); border-radius: 4px; }
 .h3 { font-family: Georgia, serif; font-size: 12.5pt; font-weight: 700; margin: 12px 0 5px; color: #2e2219; display: flex; align-items: baseline; gap: 8px; }
+.strong { border-top: 1px solid #eee5d3; border-bottom: 1px solid #eee5d3; margin-top: 4px; }
+.sr { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 16px; padding: 10px 4px; border-left: 3px solid #2e9e5b; padding-left: 10px; background: #f3faf5; }
+.sr + .sr { border-top: 1px solid #e1efe5; }
+.sr .si { font-size: 13pt; line-height: 1.2; }
+.sr b { font-size: 11pt; color: #1e5c36; }
+.sr .sd { font-size: 9.5pt; color: #3c5a46; margin-top: 2px; }
 .h3 .muted { font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; font-size: 9.5pt; font-weight: 600; color: #9a7a3c; }
 .focus { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .fc { display: flex; gap: 10px; border: 1.5px solid #c9d8ee; border-top: 4px solid #1f4e8c; border-radius: 12px; padding: 9px 11px; background: #fff; }
@@ -736,7 +823,7 @@ def _length(avg_min: Optional[int]) -> str:
             f' <span>· goal {SHORT_MIN}+</span></div>')
 
 
-def _overview(name: str, day: dt.date, rows, s: Dict) -> str:
+def _overview(name: str, day: dt.date, rows, s: Dict, prev=None) -> str:
     kind = _kind()
     avg = s["avg"]
     offices = sorted({m.get("owner") for m, _, _ in rows if m.get("owner")})
@@ -758,10 +845,13 @@ def _overview(name: str, day: dt.date, rows, s: Dict) -> str:
                    f'{SHORT_MIN} minutes or less. That means no time was taken to build a relationship.</div>')
     office = next((_skey(r) for _, r, why in rows if r and not why), "")
     focus = _focus(office)
+    top = _top3(s["per"], kind) if s["misses"] else []
+    if s["n"]:
+        out.append(_strength_html(s, kind, {k for ks, _ in top for k in ks}, day, prev))
     if s["misses"]:
         out.append(f'<div class=h3>Your top 3 to focus on {_next_day(day)} <span class="muted">what will raise '
                    'your 2nd Rd Showed Retention the most</span></div><div class="focus">')
-        for i, (keys, n) in enumerate(_top3(s["per"], kind), 1):
+        for i, (keys, n) in enumerate(top, 1):
             title = focus.get(keys[0], (_title(keys[0], kind.get(keys[0], "")), ""))[0]
             how = " ".join(focus[k][1] for k in keys[:2] if k in focus)
             at = (_lines_of(keys[0], office) or [""])[0]
@@ -976,13 +1066,15 @@ def _script_page(rows) -> str:
 
 
 def build_html(name: str, day: dt.date, rows: Sequence[Tuple[Dict, Optional[Dict], str]],
-               doc_links: Optional[Dict[str, str]] = None, *, scores: bool = True) -> str:
+               doc_links: Optional[Dict[str, str]] = None, *, scores: bool = True,
+               prev: Optional[Tuple[dt.date, Sequence]] = None) -> str:
     """rows: (meeting, result or None, skipped reason), any order (shown by start
     time). doc_links: {recording_id: audit doc URL}. scores=False: no score
     anywhere (the rings and the tabs' numbers), for the office channels."""
     rows = sorted(rows, key=lambda x: fathom.start_ct(x[0]))
     links = doc_links or {}
-    pages = [_overview(name, day, rows, summary(rows))]
+    # prev = (her last earlier day, its rows), for "Most improved"
+    pages = [_overview(name, day, rows, summary(rows), prev)]
     pages += [_call_page(i, rows, name, links.get(str(rows[i - 1][0].get("recording_id")), ""))
               for i in range(1, len(rows) + 1)]
     pages.append(_script_page(rows))
@@ -1057,11 +1149,11 @@ def render(page_html: str, out: Path) -> Path:
 
 
 def make(name: str, day: dt.date, rows, doc_links=None, out_dir: Optional[Path] = None,
-         *, scores: bool = True) -> Optional[Path]:
+         *, scores: bool = True, prev=None) -> Optional[Path]:
     """The day's PDF for one interviewer, or None (printed) if it can't be made."""
     out_dir = out_dir or Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards" / "pdf"
     try:
-        return render(build_html(name, day, rows, doc_links, scores=scores),
+        return render(build_html(name, day, rows, doc_links, scores=scores, prev=prev),
                       out_dir / file_name(name, day))
     except Exception as exc:  # noqa: BLE001
         print(f"  {name}: day PDF not made ({type(exc).__name__}: {exc}) -- text replies instead")

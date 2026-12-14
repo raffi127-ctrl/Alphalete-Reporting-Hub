@@ -458,7 +458,12 @@ def _office_pdf(office: str, name: str, mine: List[Dict], cache: List[tuple], da
     links = {str(m.get("recording_id")): _doc_url(r["doc"])
              for r, (m, _, _) in zip(mine, graded) if r.get("doc")}
     folder = PDF_DIR / (re.sub(r"[^A-Za-z0-9]+", "-", office).strip("-") or "office")
-    return day_pdf.make(name, day, graded, links, out_dir=folder, scores=SHOW_SCORES)
+    try:            # her last earlier day, for "Most improved" (Megan 12/14)
+        from automations.first_round_scorecards import run as _run
+        prev = _run._prev_rows(day, name)
+    except Exception:  # noqa: BLE001
+        prev = None
+    return day_pdf.make(name, day, graded, links, out_dir=folder, scores=SHOW_SCORES, prev=prev)
 
 
 def _upload(client, channel: str, ts: str, path, name: str, day: dt.date, note: str) -> bool:

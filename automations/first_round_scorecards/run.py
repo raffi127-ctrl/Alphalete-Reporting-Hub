@@ -473,10 +473,39 @@ def day_title(day: dt.date) -> str:
     return f"📋 *1st Round Scorecards — {day:%a} {day.month}/{day.day}*"
 
 
+# Slack refuses a message over 4,000 characters (msg_too_long). Fri 12/11 the
+# list was 34 names = 4,208 characters, so it stayed "(names loading...)" and
+# the parent never linked to it (Megan 12/14: "something is broken here"). A
+# long list goes out in pieces, each well under the cap.
+INDEX_LIMIT = 3500
+NAMES_PER_PIECE = 28            # how many "loading" replies to hold up front
+
+
+def _short_link(url: str) -> str:
+    """A reply's permalink without its '&cid=...' (the channel is already in
+    the path): ~17 characters a name."""
+    return url.split("&cid=")[0] if url else url
+
+
+def index_pieces(links: Dict[str, str]) -> List[str]:
+    """The thread's first reply (or replies): every interviewer's name, a link
+    to her reply, A-Z, cut on whole lines so no piece passes INDEX_LIMIT."""
+    lines = [f"• <{_short_link(links[n])}|{n}>" if links[n] else f"• {n}"
+             for n in sorted(links, key=_name_order)]
+    pieces, cur = [], "👉 *Tap your name:*"
+    for ln in lines:
+        if len(cur) + 1 + len(ln) > INDEX_LIMIT and "\n" in cur:
+            pieces.append(cur)
+            cur = ln
+        else:
+            cur += "\n" + ln
+    pieces.append(cur)
+    return pieces
+
+
 def index_text(links: Dict[str, str]) -> str:
-    """The thread's first reply: every interviewer's name, a link to her reply."""
-    return "👉 *Tap your name:*\n" + "\n".join(
-        f"• <{links[n]}|{n}>" if links[n] else f"• {n}" for n in sorted(links, key=_name_order))
+    """The whole list as one text (a preview / a test); the post uses index_pieces."""
+    return "\n".join(index_pieces(links))
 
 
 def _day_state(day: dt.date, preview: bool, mem: Dict) -> Dict:
@@ -498,8 +527,10 @@ def _put_day_state(day: dt.date, preview: bool, state: Dict, mem: Dict) -> None:
     _save(data)
 
 
-def _open_day_thread(client, channel: str, day: dt.date, *, preview: bool, mem: Dict) -> str:
-    """The day's ONE thread (opened once), its first reply the name list."""
+def _open_day_thread(client, channel: str, day: dt.date, *, preview: bool, mem: Dict,
+                     expected: int = 1) -> str:
+    """The day's ONE thread (opened once), its first reply the name list
+    (a long day holds a second "loading" reply right under it)."""
     state = _day_state(day, preview, mem)
     if state.get("ts"):
         return state["ts"]
@@ -513,7 +544,12 @@ def _open_day_thread(client, channel: str, day: dt.date, *, preview: bool, mem: 
     # yet, so it goes up as a placeholder and is filled once they're posted
     index = client.chat_postMessage(channel=channel, thread_ts=ts,
                                     text="👉 *Tap your name:* (names loading...)").get("ts")
-    _put_day_state(day, preview, {"ts": ts, "index": index or "", "names": {}}, mem)
+    more = []
+    for _ in range(1, max(1, -(-expected // NAMES_PER_PIECE))):
+        more.append(client.chat_postMessage(channel=channel, thread_ts=ts,
+                                            text="(more names loading...)").get("ts") or "")
+    _put_day_state(day, preview, {"ts": ts, "index": index or "", "index_more": more,
+                                  "names": {}}, mem)
     return ts
 
 
@@ -527,38 +563,76 @@ def _name_reply(day: dt.date, name: str, reply_ts: str, *, preview: bool, mem: D
         _put_day_state(day, preview, state, mem)
 
 
-def _fill_index(client, channel: str, day: dt.date, *, preview: bool, mem: Dict) -> None:
+def _fill_index(client, channel: str, day: dt.date, *, preview: bool, mem: Dict) -> bool:
     """Every name in the list, linked; the parent points straight at the list
-    (Slack opens a thread at a different spot depending on what's unread)."""
+    (Slack opens a thread at a different spot depending on what's unread).
+    True = the list and the parent are filled in."""
     state = _day_state(day, preview, mem)
     if not state.get("ts") or not state.get("names"):
-        return
+        return False
 
     def link(ts: str) -> str:
         try:
             return client.chat_getPermalink(channel=channel, message_ts=ts)["permalink"]
         except Exception:  # noqa: BLE001
             return ""
-    text = index_text({n: link(ts) if ts else "" for n, ts in state["names"].items()})
+    pieces = index_pieces({n: link(ts) if ts else "" for n, ts in state["names"].items()})
+    slots = [state.get("index") or ""] + list(state.get("index_more") or [])
     try:
-        if state.get("index"):
-            client.chat_update(channel=channel, ts=state["index"], text=text)
-        else:
-            state["index"] = client.chat_postMessage(channel=channel, thread_ts=state["ts"],
-                                                     text=text).get("ts") or ""
-            _put_day_state(day, preview, state, mem)
+        for i, text in enumerate(pieces):
+            if i < len(slots) and slots[i]:
+                client.chat_update(channel=channel, ts=slots[i], text=text)
+            else:        # more names than held up front: the extra piece goes last
+                new = client.chat_postMessage(channel=channel, thread_ts=state["ts"],
+                                              text=text).get("ts") or ""
+                if i < len(slots):
+                    slots[i] = new
+                else:
+                    slots.append(new)
+        for ts in slots[len(pieces):]:          # a "loading" reply nothing went into
+            if ts:
+                try:
+                    client.chat_delete(channel=channel, ts=ts)
+                except Exception:  # noqa: BLE001
+                    pass
+        state["index"], state["index_more"] = slots[0], slots[1:len(pieces)]
+        _put_day_state(day, preview, state, mem)
     except Exception as exc:  # noqa: BLE001
-        print(f"  name list not filled ({type(exc).__name__}: {exc})")
-        return
+        print(f"  NAME LIST NOT FILLED ({type(exc).__name__}: {exc}) - the next tick retries")
+        return False
     note = "  _(preview — only you see this)_" if preview else ""
     to_index = link(state["index"]) if state.get("index") else ""
     if to_index:
         try:
             client.chat_update(channel=channel, ts=state["ts"],
-                               text=f"{day_title(day)}{note}\n👉 <{to_index}|Find your name here>")
+                               text=f"{day_title(day)}{note}\n👉 <{_short_link(to_index)}|Find your name here>")
         except Exception as exc:  # noqa: BLE001
-            print(f"  parent not linked to the list ({type(exc).__name__}: {exc})")
-    print(f"  name list: {len(state['names'])} name(s)")
+            print(f"  PARENT NOT LINKED to the list ({type(exc).__name__}: {exc}) - the next tick retries")
+            return False
+    state["filled"] = True
+    _put_day_state(day, preview, state, mem)
+    print(f"  name list: {len(state['names'])} name(s) in {len(pieces)} "
+          f"repl{'y' if len(pieces) == 1 else 'ies'}")
+    return True
+
+
+HEAL_DAYS = 7
+
+
+def heal_lists(today: dt.date) -> None:
+    """A tick's cheap check (no Fathom, no AI): a recent day thread whose name
+    list didn't take (Fri 12/11: too long for Slack) is filled in now."""
+    days = _ledger().get("_day_thread") or {}
+    todo = [d for d, st in days.items()
+            if st.get("ts") and st.get("names") and not st.get("filled")
+            and 0 <= (today - dt.date.fromisoformat(d)).days <= HEAL_DAYS]
+    if not todo:
+        return
+    from automations.shared import slack_metrics_post as smp
+    client = smp._client()
+    for d in sorted(todo):
+        print(f"name list for {d} was never filled - filling it")
+        _fill_index(client, CHANNEL_ID, dt.date.fromisoformat(d), preview=False, mem={})
 
 
 def _one_thread_day(day: dt.date, preview: bool) -> bool:
@@ -596,7 +670,8 @@ def post(day: dt.date, graded: Dict[str, List], *, preview: bool,
             print(f"  {name}: all {len(rows)} already posted")
             continue
         if one:
-            ts = _open_day_thread(client, channel, day, preview=preview, mem=mem)
+            ts = _open_day_thread(client, channel, day, preview=preview, mem=mem,
+                                  expected=len(order))
         elif preview:
             first = (f"*{thread_title(name)} — {day.strftime('%B')} {smp._ordinal(day.day)} "
                      f"{day.year}*  _(preview — only you see this)_")
@@ -668,6 +743,21 @@ def post(day: dt.date, graded: Dict[str, List], *, preview: bool,
     if one and touched:
         _fill_index(client, channel, day, preview=preview, mem=mem)
     return 1 if failed else 0
+
+
+def _prev_rows(day: dt.date, name: str, back: int = 14):
+    """(her last earlier day with a grade, its rows) from the saved grades, for
+    the PDF's "Most improved" (Megan 12/14: "focus on progression"); None =
+    nothing saved yet."""
+    for i in range(1, back + 1):
+        d = day - dt.timedelta(days=i)
+        try:
+            rows = _day_rows(d, name, [], keep=False)
+        except Exception:  # noqa: BLE001
+            continue
+        if any(r and not why for _, r, why in rows):
+            return d, rows
+    return None
 
 
 def _day_rows(day: dt.date, name: str, rows, *, keep: bool) -> List:
@@ -762,7 +852,7 @@ def _post_day_pdf(client, channel: str, ts: str, day: dt.date, name: str, rows,
     if was and not refresh and not preview and set(ids) <= set(was.get("ids") or ()):
         print(f"  {name}: day PDF already posted")
         return was.get("ts") or ""
-    path = day_pdf.make(name, day, rows)
+    path = day_pdf.make(name, day, rows, prev=_prev_rows(day, name))
     if not path:
         return ""
     one = mem is not None
@@ -917,6 +1007,12 @@ def main(argv=None) -> int:
                 uploads.run(now.date(), post=True)
             except Exception as exc:  # noqa: BLE001
                 print(f"UPLOADS CHECK FAILED {type(exc).__name__}: {exc}")
+    if args.due and args.post:
+        # a recent day whose name list didn't take is filled in (Megan 12/14)
+        try:
+            heal_lists(now.date())
+        except Exception as exc:  # noqa: BLE001
+            print(f"NAME LIST CHECK FAILED {type(exc).__name__}: {exc}")
     if args.due and not due(now):
         if args.post and now.time() >= POST_AFTER:
             # the day is posted: her PDF also goes under the New Script

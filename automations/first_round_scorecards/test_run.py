@@ -678,6 +678,104 @@ class OneThreadTest(DayPdfPostTest):
         names = [ln.split("|")[1] for ln in calls[1][1]["text"].split("\n")[1:]]
         self.assertEqual(names, ["Bea>", "Valentina>"])
 
+    LONG = "https://ao-pbns.slack.com/archives/C0C42793AKS/p17970371{0:08d}?thread_ts=1797037107.190779&cid=C0C42793AKS"
+
+    def _long_day(self, graded):
+        """Real-length permalinks (Fri 12/11: 34 names = 4,208 characters)."""
+        calls = []
+        long = self.LONG
+        with _FakeSlack(calls) as fs:
+            Client = fs.fake._client
+
+            class C(Client):
+                def chat_getPermalink(self, channel, message_ts):
+                    return {"permalink": long.format(int(message_ts.replace(".", "")))}
+
+                def chat_delete(self, **kw):
+                    calls.append(("del", kw))
+                    return {"ok": True}
+
+                def conversations_replies(self, **kw):
+                    return {"messages": [{"ts": f"7.{_FakeSlack.n}",
+                                          "files": [{"id": f"F{_FakeSlack.n}"}]}]}
+            fs.fake._client = C
+            rc = run.post(self.DAY, graded, preview=False, one_thread=True)
+        return rc, calls
+
+    def test_a_long_list_is_cut_under_slacks_cap(self):
+        # Megan 12/14: Friday's list was over Slack's 4,000 characters and never filled
+        names = {f"Interviewer {i:02d}": self.LONG.format(i) for i in range(34)}
+        self.assertGreater(len("\n".join(f"• <{u}|{n}>" for n, u in names.items())), 4000)
+        pieces = run.index_pieces(names)
+        self.assertGreater(len(pieces), 1)
+        self.assertTrue(all(len(p) <= run.INDEX_LIMIT for p in pieces))
+        self.assertTrue(pieces[0].startswith("👉 *Tap your name:*"))
+        listed = [ln.split("|")[1] for p in pieces for ln in p.split("\n") if ln.startswith("•")]
+        self.assertEqual(listed, sorted(listed))
+        self.assertEqual(len(listed), 34)
+        self.assertNotIn("&cid=", "".join(pieces))
+
+    def test_a_long_day_fills_both_held_replies(self):
+        graded = {f"Interviewer {i:02d}": [(dict(MEETING, recording_id=100 + i), result(), "")]
+                  for i in range(34)}
+        rc, calls = self._long_day(graded)
+        self.assertEqual(rc, 0)
+        held = [c[1] for c in calls[:3] if c[0] == "post"]
+        self.assertEqual(len(held), 3)                       # parent + 2 "loading" replies
+        self.assertIn("more names loading", held[2]["text"])
+        updates = [c[1] for c in calls if c[0] == "update"]
+        self.assertEqual([u["ts"] for u in updates[:2]], ["9.2", "9.3"])
+        self.assertTrue(all(len(u["text"]) <= 4000 for u in updates))
+        self.assertIn("Find your name here", updates[-1]["text"])
+        self.assertTrue(run._ledger()["_day_thread"][self.DAY.isoformat()]["filled"])
+
+    def test_a_short_day_drops_the_spare_reply(self):
+        names = {f"Interviewer {i:02d}": "" for i in range(30)}
+        self.assertEqual(len(run.index_pieces(names)), 1)    # no links = it all fits
+        graded = {f"Interviewer {i:02d}": [(dict(MEETING, recording_id=100 + i), result(), "")]
+                  for i in range(30)}
+        run.day_pdf.make = lambda *a, **k: None              # no PDF: text replies, short list
+        calls = []
+        with _FakeSlack(calls) as fs:
+            Client = fs.fake._client
+
+            class C(Client):
+                def chat_getPermalink(self, channel, message_ts):
+                    return {"permalink": f"https://slack/p{message_ts}"}
+
+                def chat_delete(self, **kw):
+                    calls.append(("del", kw))
+                    return {"ok": True}
+            fs.fake._client = C
+            run.post(self.DAY, graded, preview=False, one_thread=True)
+        self.assertEqual([c[1]["ts"] for c in calls if c[0] == "del"], ["9.3"])
+        self.assertEqual(run._ledger()["_day_thread"][self.DAY.isoformat()]["index_more"], [])
+
+    def test_a_list_that_never_filled_is_filled_on_the_next_tick(self):
+        today = dt.date(2026, 12, 14)
+        data = run._ledger()
+        data["_day_thread"] = {
+            "2026-12-11": {"ts": "9.1", "index": "9.2", "names": {"Ana": "9.5", "Bea": "9.6"}},
+            "2026-12-10": {"ts": "8.1", "index": "8.2", "names": {"Ana": "8.5"}, "filled": True},
+            "2026-11-20": {"ts": "5.1", "index": "5.2", "names": {"Ana": "5.5"}}}   # too old
+        run._save(data)
+        calls = []
+        with _FakeSlack(calls) as fs:
+            Client = fs.fake._client
+
+            class C(Client):
+                def chat_getPermalink(self, channel, message_ts):
+                    return {"permalink": f"https://slack/p{message_ts}&cid=C1"}
+            fs.fake._client = C
+            run.heal_lists(today)
+        self.assertEqual([(c[0], c[1]["ts"]) for c in calls], [("update", "9.2"), ("update", "9.1")])
+        self.assertIn("<https://slack/p9.5|Ana>", calls[0][1]["text"])
+        self.assertTrue(run._ledger()["_day_thread"]["2026-12-11"]["filled"])
+        calls.clear()
+        with _FakeSlack(calls):
+            run.heal_lists(today)                            # filled: nothing more to do
+        self.assertEqual(calls, [])
+
     def test_no_pdf_her_name_tops_her_first_reply(self):
         run.day_pdf.make = lambda *a, **k: None
         two = dict(MEETING, recording_id=2)
