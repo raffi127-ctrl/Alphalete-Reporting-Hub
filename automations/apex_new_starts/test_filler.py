@@ -3190,3 +3190,37 @@ def test_the_refusal_leads_with_the_near_misses_not_the_page_listing(page):
            }""")
     assert msg.startswith("no Save button on this page. Near misses: "), msg
     assert "none" not in msg.split("Near misses:")[1][:40], msg
+
+
+def test_a_save_that_starts_disabled_is_waited_for(page):
+    """Apex's create form renders Save disabled while its own async checks
+    run, then enables it. Every run up to 2026-12-13 typed the record and
+    pressed Save in the same breath, so it found only a disabled button and
+    reported the page as having none.
+    """
+    _engine(page, """<!doctype html><html><body>
+      <button id="s" disabled>Save</button>
+      <script>setTimeout(function(){
+        document.getElementById('s').disabled = false; }, 1200);</script>
+      </body></html>""")
+    assert page.evaluate("() => window.__ansSaveButton() === null") is True
+    page.wait_for_timeout(1800)
+    assert page.evaluate(
+        "() => { const b = window.__ansSaveButton();"
+        " return b ? b.id : ''; }") == "s"
+
+
+def test_a_form_apex_refuses_names_its_own_bad_fields(page):
+    """"Save stayed disabled" is only answerable if it says WHICH field."""
+    _engine(page, """<!doctype html><html><body>
+      <label for="u">User Name</label>
+      <input id="u" name="userName" class="ng-invalid">
+      <div class="has-error"><label for="w">Rate of Pay</label>
+      <input id="w" name="rate"></div>
+      <input id="ok" name="fine">
+      </body></html>""")
+    said = page.evaluate("() => window.__ansInvalidFields()")
+    joined = " | ".join(said).lower()
+    assert "user name" in joined, said
+    assert "rate of pay" in joined, said
+    assert "fine" not in joined, said

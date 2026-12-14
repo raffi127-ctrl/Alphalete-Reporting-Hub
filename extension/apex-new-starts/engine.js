@@ -1352,6 +1352,24 @@ window.__ansEngine = function (CFG) {
  /* Reachable from a test. Nothing pinned it, and it was the one control
     the CREATE form could not find -- which stopped a whole week. */
  window.__ansSaveButton=saveButton;
+ function invalidFields(){
+   /* Angular marks a field it refuses with ng-invalid, and the label is
+      what a person reads off the screen. Anything else is furniture. */
+   var bad=document.querySelectorAll('.ng-invalid[name],.ng-invalid[id],'+
+                                    '.has-error input,.has-error select');
+   var out=[], i, el, t;
+   for(i=0;i<bad.length&&out.length<12;i++){
+     el=bad[i];
+     if(el.tagName==='FORM') continue;
+     if(el.closest&&el.closest('#anspanel')) continue;
+     t='';
+     try{ t=norm(labelOf(el)||''); }catch(_){ t=''; }
+     if(!t) t=norm(el.getAttribute('name')||el.getAttribute('id')||'');
+     if(t&&out.indexOf(t)<0) out.push(t);
+   }
+   return out;
+ }
+ window.__ansInvalidFields=invalidFields;
  function saveNearMisses(){
    /* Every element whose text looks like a save, with WHAT it is and why it
       was passed over. Two rounds were spent on "no Save button" against a
@@ -1668,9 +1686,23 @@ window.__ansEngine = function (CFG) {
         of what the page offers is long enough on its own to eat the cap --
         which is exactly what happened to the first copy of this message
         (2026-12-13), so the one thing worth reading never arrived. */
-     if(!b){ return 'no Save button on this page. Near misses: '+
-             (saveNearMisses().join(' \u00b7 ')||'none')+
-             '. It offers: '+(clickableLabels().join(' \u00b7 ')||'nothing'); }
+     /* A DISABLED SAVE IS A WAIT, NOT AN ABSENCE. The near-miss report
+        settled this on 2026-12-13: the create form's Save is right there,
+        79x38 and laid out, and DISABLED -- so saveButton skips it, which
+        is right, because clicking a disabled button does nothing. Apex
+        disables it while its own checks run (that form carries "new user
+        name has not been used", an async uniqueness check) and re-enables
+        it when they pass. Every run so far typed the whole record and hit
+        Save in the same breath, which is too soon. */
+     var slept=0;
+     while(slept<15000&&!b){ await sleep(500); slept+=500; b=saveButton(); }
+     if(!b){
+       /* Still refusing: name the fields the FORM marks wrong, not the
+          page's furniture. */
+       return 'Save stayed disabled for 15s. Apex will not accept: '+
+              (invalidFields().join(', ')||'nothing it will name')+
+              '. Near misses: '+(saveNearMisses().join(' \u00b7 ')||'none'); }
+     if(slept) said=null;
      b.click();
      var waited=0;
      while(waited<9000){ await sleep(300); waited+=300;
