@@ -224,13 +224,26 @@ SHORT_MIN = 20
 SHORT_WHY = "20 minutes or less means no time was taken to build a relationship."
 
 
+def _late(r: Dict) -> bool:
+    """The recording began after the interview had started, so its length
+    is shorter than the interview."""
+    # the new script (grade.NEW) also says when the recording started
+    return bool(r.get("missed_start") or (
+        grade.is_new(r) and (r.get("recording_started") or "at_start") != "at_start"))
+
+
 def _short(m: Dict, r: Optional[Dict]) -> bool:
     if not (SHORT_ON and r):
         return False
-    # the new script (grade.NEW) also says when the recording started
-    late = r.get("missed_start") or (
-        grade.is_new(r) and (r.get("recording_started") or "at_start") != "at_start")
-    return not late and 0 < fathom.minutes(m) <= SHORT_MIN
+    return not _late(r) and 0 < fathom.minutes(m) <= SHORT_MIN
+
+
+def _avg_minutes(scored) -> Optional[int]:
+    """Megan, 2026-12-14: the average interview length on the overall page,
+    to watch them get to 20+ minutes. Leaves out a recording with no length
+    or one that started late (shorter than the interview)."""
+    mins = [fathom.minutes(m) for m, r, _ in scored if not _late(r) and fathom.minutes(m) > 0]
+    return round(sum(mins) / len(mins)) if mins else None
 
 
 def _section_scores(per: Sequence[Dict]) -> List[Tuple[str, int, int]]:
@@ -496,6 +509,7 @@ def summary(rows: Sequence[Tuple[Dict, Optional[Dict], str]]) -> Dict:
         "n_must": sum(s["n_must"] for *_, s in scored),
         "clean": sum(1 for *_, s in scored if s["score"] >= 90),
         "short": sum(1 for m, r, _ in scored if _short(m, r)),
+        "avg_min": _avg_minutes(scored),
         "misses": misses.most_common(),
         "per": [s for *_, s in scored],
     }
@@ -531,6 +545,10 @@ a.ts { font-size: 9pt; color: #9a6b0a; background: #fbf1d8; padding: 0 4px; bord
 .head .meta { font-size: 9.5pt; margin-top: 5px; color: #c4d6ee; }
 .head .count { display: inline-block; margin-top: 8px; font-size: 10.5pt; font-weight: 700; color: #2b2117; background: #f2c14e; padding: 3px 11px; border-radius: 999px; }
 .head .count span { font-weight: 500; }
+.head .len { display: table; margin-top: 6px; font-size: 10.5pt; font-weight: 700; padding: 3px 11px; border-radius: 999px; }
+.head .len span { font-weight: 500; }
+.head .len.low { background: #fbdcd8; color: #b3261e; }
+.head .len.ok { background: #d6f0dc; color: #1e7a3a; }
 .btns { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
 .btns a { color: #fff; border: 1.5px solid #7fa3d6; padding: 3px 11px; border-radius: 999px; font-size: 9pt; }
 .ringbox { text-align: center; flex: none; }
@@ -708,6 +726,16 @@ def _tabs(rows, on: int) -> str:
     return f'<div class="tabs">{"".join(out)}</div>'
 
 
+def _length(avg_min: Optional[int]) -> str:
+    """'Average interview: 11 min · goal 20+' -- red under the goal, green
+    over it (20 or less is the short flag)."""
+    if not avg_min:
+        return ""
+    ok = avg_min > SHORT_MIN
+    return (f'<div class="len {"ok" if ok else "low"}">⏱ Average interview: {avg_min} min'
+            f' <span>· goal {SHORT_MIN}+</span></div>')
+
+
 def _overview(name: str, day: dt.date, rows, s: Dict) -> str:
     kind = _kind()
     avg = s["avg"]
@@ -719,7 +747,8 @@ def _overview(name: str, day: dt.date, rows, s: Dict) -> str:
            '<div class="head"><div><div class="kick">1st Round Scorecard · your day</div>'
            f'<h2>{html.escape(name)}</h2><div class="meta">{meta}</div>'
            # Megan, 2026-12-09: the count belongs in the brown bar, not the tiles
-           f'<div class="count">{count}</div></div>{_ring(avg, "your overall grade")}</div>',
+           f'<div class="count">{count}</div>{_length(s.get("avg_min"))}</div>'
+           f'{_ring(avg, "your overall grade")}</div>',
            # Megan, 2026-12-09: no red flag / must-do / 90+ tiles here -- redundant
            # with the ring and the tabs; white space instead, so it isn't cluttered
            '<div class="gap"></div>']

@@ -156,6 +156,17 @@ class ShortCallTest(unittest.TestCase):
     def test_no_length_is_not_flagged(self):
         self.assertFalse(day_pdf._short({}, {"items": {}}))
 
+    def test_average_length_on_the_overall_page(self):
+        # Megan 12/14: average interview length, to watch them get to 20+.
+        # A late-started recording or one with no length is left out.
+        scored = [(self._m(10), {"items": {}}, ""), (self._m(15), {"items": {}}, ""),
+                  (self._m(5), {"items": {}, "missed_start": True}, ""), ({}, {"items": {}}, "")]
+        self.assertEqual(day_pdf._avg_minutes(scored), 12)          # (10 + 15) / 2, rounded
+        self.assertIn("Average interview: 12 min", day_pdf._length(12))
+        self.assertIn('class="len low"', day_pdf._length(12))
+        self.assertIn('class="len ok"', day_pdf._length(24))
+        self.assertEqual(day_pdf._length(None), "")
+
     def test_late_recording_or_no_grade_is_not_flagged(self):
         self.assertFalse(day_pdf._short(self._m(12), {"items": {}, "missed_start": True}))
         self.assertFalse(day_pdf._short(self._m(12), None))
