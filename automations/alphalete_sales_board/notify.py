@@ -229,9 +229,12 @@ def leaderboard(today: Dict[str, Dict[str, int]], fired: Sequence[str],
             lines.append("Spectrum TV: %d" % st["TV"])
         lines.append("Spectrum NL's: %d" % st["NL"])
         lines.append("")
-        lines.append("%s Total Units: %d" % (TROPHY, att_total + spec_total))
-        lines.append("AT&T Total: %d" % att_total)
-        lines.append("Spectrum Total: %d" % spec_total)
+        # BOLD (Megan 2026-12-14, on the 3:10 post: "this is hard to read").
+        # Slack bold; Raf's board only goes to Slack now (text_post
+        # SLACK_INSTEAD), so no iMessage room shows the asterisks.
+        lines.append("%s *Total Units: %d*" % (TROPHY, att_total + spec_total))
+        lines.append("*AT&T Total: %d*" % att_total)
+        lines.append("*Spectrum Total: %d*" % spec_total)
     if teams is not None:
         lines.extend(team_lines(counted, teams,
                                 extra=[(e["team"], _spec_total(e)) for e in spec]))
