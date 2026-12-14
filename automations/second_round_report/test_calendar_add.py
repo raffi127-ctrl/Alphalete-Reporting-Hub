@@ -132,3 +132,16 @@ def test_the_second_interview_takes_a_time_still_ahead_of_the_clock():
     assert len({A.pick_slot(offered, "9:00 AM", 13 * 60, n) for n in range(2, 12)}) > 5
     # 8 PM: nothing is ahead, the row's own slot is kept
     assert A.pick_slot(offered, "4:30 PM", 20 * 60, 45) == "4:30 PM"
+
+
+def test_schedule_2nd_goes_out_with_its_text_flag_off_and_nothing_else_does():
+    post = ("method=schedule2ndAJAX&rqst=T&ivId=1&interviewDate=12%2F14%2F2026&iTime=3%3A30+PM&accId=12804"
+            "&emailId=0&smsId=0&sendSMS=1&dtEasyDate=mm%2Fdd%2Fyyyy&userId=1&emailType=6&notes=")
+    q = A.quiet(post)
+    assert q is not None and "sendSMS=0" in q and not A.sends(q)
+    assert q.replace("sendSMS=0", "sendSMS=1") == post
+    # a text or an email picked: still blocked
+    assert A.quiet(post.replace("smsId=0", "smsId=55")) is None
+    assert A.quiet(post.replace("emailId=0", "emailId=9")) is None
+    # any other save with a send flag: still blocked
+    assert A.quiet("method=saveShowUpAJAX&value=1&sendEmail=true&sendSms=false") is None

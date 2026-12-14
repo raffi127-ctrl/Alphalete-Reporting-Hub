@@ -74,6 +74,21 @@ def sends(post: str) -> bool:
     return bool(SEND_FLAG.search(post or ""))
 
 
+def quiet(post: str) -> Optional[str]:
+    """The one save that may go out with its send flag turned OFF instead of being blocked:
+    the five-section calendar's Schedule 2nd (`schedule2ndAJAX`) always posts sendSMS=1, even
+    with no text picked (smsId=0) and no email (emailId=0). Blocking it is why the 12/11 and
+    12/12 passes never got anyone to a second round (12/14 add log: "BLOCKED ... sendSMS=1").
+    Returns the post with sendSMS=0, or None when it is any other save (those stay blocked)."""
+    post = post or ""
+    if "method=schedule2ndAJAX" not in post:
+        return None
+    if not re.search(r"(?:^|&)smsId=0(?:&|$)", post) or not re.search(r"(?:^|&)emailId=0(?:&|$)", post):
+        return None
+    out = re.sub(r"(?:^|(?<=&))sendSMS=1(?=&|$)", "sendSMS=0", post)
+    return None if sends(out) else out
+
+
 def hired(action: str) -> bool:
     return any(m in (action or "") for m in DONE_MARKS)
 #: half-hour slots the entry form offers for a first interview; person n takes slot n,
@@ -670,6 +685,11 @@ def run(limit: Optional[int] = None, log=print) -> None:
                 except Exception:  # noqa: BLE001
                     post = ""
                 if sends(post):
+                    q = quiet(post)
+                    if q is not None:      # Schedule 2nd: the same save with sendSMS=0
+                        sink.add(cur["step"], "SEND FLAG OFF", "sendSMS=1 -> sendSMS=0 (no text or email picked)")
+                        route.continue_(post_data=q)
+                        return
                     blocked["why"] = "a save carried a send flag and was BLOCKED before it left: %s" % SEND_FLAG.search(post).group(0)
                     sink.add(cur["step"], "BLOCKED", blocked["why"])
                     route.abort()
