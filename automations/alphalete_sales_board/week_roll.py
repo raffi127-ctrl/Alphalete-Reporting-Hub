@@ -845,6 +845,46 @@ def stations_step(sh, old_lineup: Optional[str], new_lineup: Optional[str]) -> L
     return []
 
 
+# an owner's board (Cy, Joe Logan) keeps ONE undated tab of each, read off the
+# week's board: ={'Sales Board WE 12.13'!B4:B129}
+SIDE_TABS = {"line up", "exit lanes"}
+BOARD_REF = re.compile(r"'(Sales Board WE [^'!]+)'!(\$?[A-Z]{1,3}\$?\d+)(?::(\$?[A-Z]{1,3}\$?)\d+)?", re.I)
+
+
+def side_formula(formula: str, board: str, last: int) -> str:
+    """The formula reading `board` instead of any other week, its rep ranges
+    ending on that tab's last rep row (below it come TOTALS and the stats)."""
+    def one(m):
+        if m.group(1) == board:
+            return m.group(0)
+        return "'%s'!%s%s" % (board, m.group(2), ":%s%d" % (m.group(3), last) if m.group(3) else "")
+    return BOARD_REF.sub(one, formula)
+
+
+def side_tabs_step(sh, titles, board: str, apply: bool) -> None:
+    """Eve 2026-12-14: Cy's Line Up stayed on last week's names and his Exit
+    Lanes two weeks behind -- nobody moved them. Owners' boards only: ours has
+    dated Line Ups made by hand and its own Lanes job."""
+    last = None
+    for t in titles:
+        if " ".join(t.split()).lower() not in SIDE_TABS:
+            continue
+        if last is None:
+            last = K.block_rows(sh.worksheet(board).get_all_values())[1]
+        ws = sh.worksheet(t)
+        out = []
+        for r, row in enumerate(ws.get_all_values(value_render_option="FORMULA"), 1):
+            for c, f in enumerate(row, 1):
+                f = str(f)
+                g = side_formula(f, board, last) if f.startswith("=") else f
+                if g != f:
+                    out.append({"range": K.col_letter(c) + str(r), "values": [[g]]})
+                    print("    %s!%s was %s" % (t, out[-1]["range"], f))
+        if out and apply:
+            ws.batch_update(out, value_input_option="USER_ENTERED")
+        print("  '%s' %s '%s': %d formulas" % (t, "now reads" if apply else "would read", board, len(out)))
+
+
 def point_stations(sh, old_lineup: str, new_lineup: str) -> int:
     try:
         ws = sh.worksheet(STATIONS)
@@ -873,6 +913,8 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
     old_board, old_lineup = find_tab(tabs, BOARD_PREFIX, prev), find_tab(tabs, LINEUP_PREFIX, prev)
     if board:
         print("  '%s' is already there" % board)
+        if sh.id != C.SPREADSHEET_ID:
+            side_tabs_step(sh, tabs, board, apply)
         # a rerun after the Line Up was refreshed by hand: its names too
         return 0, (stations_step(sh, old_lineup, lineup)
                    + lineup_step(sh, lineup, old_board, board, True)) if apply else []
@@ -921,6 +963,8 @@ def roll(sh, today: dt.date, apply: bool) -> Tuple[int, List[str]]:
     if p["missing"]:
         notes.append("New Starts not on the board (not added): " + ", ".join(p["missing"]))
         print("    ! " + notes[-1])
+    if sh.id != C.SPREADSHEET_ID:
+        side_tabs_step(sh, tabs, new_board, apply)
     notes += stations_step(sh, old_lineup, lineup) if lineup else []
     notes += lineup_step(sh, lineup, old_board, new_board, apply)
     notes += city_step(sh, lineup, apply)

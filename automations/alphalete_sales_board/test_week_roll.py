@@ -535,5 +535,18 @@ class Renumber(unittest.TestCase):
         self.assertEqual(ws.writes, [{"range": "B6", "values": [["=B5+1"]]}])
 
 
+class TestOwnerSideTabs(unittest.TestCase):
+    """Cy's Line Up / Exit Lanes follow the new week's tab (Eve 2026-12-14)."""
+
+    def test_any_older_week_moves_and_ranges_end_on_the_last_rep(self):
+        f = "=FILTER('Sales Board WE 12.6'!B4:B138,'Sales Board WE 12.6'!BK4:BK138<>\"T\")"
+        self.assertEqual(W.side_formula(f, "Sales Board WE 12.20", 123),
+                         "=FILTER('Sales Board WE 12.20'!B4:B123,'Sales Board WE 12.20'!BK4:BK123<>\"T\")")
+
+    def test_this_week_and_other_tabs_stay(self):
+        for f in ("={'Sales Board WE 12.20'!B4:B129}", "='Line Up '!B49"):
+            self.assertEqual(W.side_formula(f, "Sales Board WE 12.20", 123), f)
+
+
 if __name__ == "__main__":
     unittest.main()
