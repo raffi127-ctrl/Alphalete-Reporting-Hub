@@ -7,6 +7,7 @@ you to go in and remove them from slack and also go on ownerville and retire."
     python -m automations.vantura_offboard.run --since 2026-11-01 # look only, window
     python -m automations.vantura_offboard.run --live --limit 1   # first real one
     python -m automations.vantura_offboard.run --live             # for real
+    lucy rerun vantura_offboard --dry-run --report                # look only (base_args carry --live)
 
 WHO. roll.candidates(): a Terminated row on the Vantura Roll Call, unless the
 sheet also says that person is still around (another row, the NDS/Verizon
@@ -902,6 +903,9 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--live", action="store_true",
                     help="really retire + deactivate (default: look only)")
+    ap.add_argument("--dry-run", "--look", action="store_true", dest="look",
+                    help="look only, even with --live: the scheduler's base_args "
+                         "carry --live, and `lucy rerun` appends flags AFTER them")
     ap.add_argument("--since", help="only Date Gone on/after YYYY-MM-DD")
     ap.add_argument("--limit", type=int, default=0,
                     help="with --live: act on at most this many people")
@@ -911,6 +915,9 @@ def main(argv=None) -> int:
                     help="also print: live in OwnerVille but not on the Roll Call, "
                          "terminated but still on Slack, #alphalete-gp-sales not active")
     a = ap.parse_args(argv)
+    if a.look and a.live:
+        print("--dry-run beats --live: looking only, nothing will change")
+        a.live = False
     since = dt.date.fromisoformat(a.since) if a.since else None
     outs = run(dt.date.today(), live=a.live, since=since, limit=a.limit,
                notify=not a.quiet, do_report=a.report)

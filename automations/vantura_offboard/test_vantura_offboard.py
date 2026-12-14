@@ -334,6 +334,15 @@ class KeepAndAtef(unittest.TestCase):
         self.assertEqual(RN.read_keep(GC()), {"Lena Quiroz": (False, True), "Omar Vale": (True, True)})
 
 
+class Flags(unittest.TestCase):
+    def test_dry_run_beats_live(self):
+        from unittest import mock
+        with mock.patch.object(RN, "run", return_value=[]) as m:
+            RN.main(["--live", "--dry-run", "--report"])
+        self.assertFalse(m.call_args.kwargs["live"])
+        self.assertTrue(m.call_args.kwargs["do_report"])
+
+
 class OfficeCheck(unittest.TestCase):
     def test_carlos_office_passes_raf_office_fails(self):
         board = ["Nia Bello", "Omar Vale", "Lena Quiroz", "Cy Dorn", "Eve Fox"]
