@@ -2175,12 +2175,34 @@ _NO_PHONE_ROWS: list = []
 _LAST_RESUME_EMAIL = ""
 
 
+_EMAIL_OK_RE = re.compile(
+    r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}$")
+
+
+def _clean_email(email: str) -> str:
+    """The address with obvious slips fixed (spaces, doubled dots, a trailing
+    dot or comma), or '' when it still is not an address."""
+    e = re.sub(r"\s+", "", str(email or "")).strip(".,;:<>()[]'\"")
+    e = re.sub(r"\.{2,}", ".", e).replace("@.", "@").replace(".@", "@")
+    return e if _EMAIL_OK_RE.match(e) and e.count("@") == 1 else ""
+
+
 def _fill_email_field(page, email: str) -> bool:
     """Type the applicant's real email over the job-board-generated relay.
     Keystrokes for the same reason as the phone: JS-setting the value makes AS
     re-render and drop the Send-to-AI button."""
     if not email or "@" not in email:
         return False
+    # A TYPO'D EMAIL BLOCKS THE WHOLE SAVE (12/13, Iron Sales Group: the resume
+    # said "...@gmail..com", AppStream answered "Email is not a valid email
+    # address!" and the send failed on every pass). Fix the obvious slips; if it
+    # is still not an address, leave the relay address that was already there.
+    fixed = _clean_email(email)
+    if not fixed:
+        _log(f"    [email] {email.strip()!r} is not a valid address -- left the "
+             f"record's own email alone")
+        return False
+    email = fixed
     try:
         loc = page.locator("input[name='email']").first
         if loc.count() == 0:

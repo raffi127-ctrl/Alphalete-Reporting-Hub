@@ -183,3 +183,34 @@ class NoReplyNotices(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EmailTypos(unittest.TestCase):
+    def test_obvious_slips_are_fixed_and_bad_ones_skipped(self):
+        self.assertEqual(run._clean_email("pat.sample7@gmail..com"), "pat.sample7@gmail.com")
+        self.assertEqual(run._clean_email(" pat.sample@gmail.com. "), "pat.sample@gmail.com")
+        self.assertEqual(run._clean_email("pat..sample@yahoo.com"), "pat.sample@yahoo.com")
+        self.assertEqual(run._clean_email("pat sample@gmail.com"), "patsample@gmail.com")
+        self.assertEqual(run._clean_email("pat@gmail"), "")
+        self.assertEqual(run._clean_email("pat@@gmail.com"), "")
+        self.assertEqual(run._clean_email("not an email"), "")
+
+    def test_a_bad_address_is_never_typed(self):
+        typed = []
+
+        class Loc:
+            def count(self): return 1
+            def input_value(self): return "conversation-x@indeedemail.com"
+            def click(self, **k): pass
+            def fill(self, v): pass
+            def press_sequentially(self, v, **k): typed.append(v)
+
+        class Page:
+            keyboard = mock.Mock()
+            def locator(self, s): return mock.Mock(first=Loc())
+
+        with mock.patch.object(run, "_log", lambda *x, **k: None):
+            self.assertFalse(run._fill_email_field(Page(), "pat@gmail"))
+            self.assertEqual(typed, [])
+            self.assertTrue(run._fill_email_field(Page(), "pat.sample7@gmail..com"))
+            self.assertEqual(typed, ["pat.sample7@gmail.com"])
