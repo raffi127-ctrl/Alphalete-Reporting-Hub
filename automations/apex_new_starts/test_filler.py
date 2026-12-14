@@ -3224,3 +3224,40 @@ def test_a_form_apex_refuses_names_its_own_bad_fields(page):
     assert "user name" in joined, said
     assert "rate of pay" in joined, said
     assert "fine" not in joined, said
+
+
+def test_a_bad_field_says_what_it_is_and_what_is_in_it(page):
+    """Three fields came back as bare names on 2026-12-14 -- "user name,
+    status, rate of pay" -- and every answer about them after that was an
+    inference. Each one now carries its tag, its value and, for a list, the
+    options it offers."""
+    _engine(page, """<!doctype html><html><body>
+      <label for="r">Rate of Pay</label>
+      <input id="r" name="rate" class="ng-invalid" value="10.00"
+             aria-hidden="true">
+      <label for="st">Status</label>
+      <select id="st" name="status" class="ng-invalid">
+        <option value="">-- pick --</option>
+        <option>Active</option><option>Terminated</option></select>
+      </body></html>""")
+    said = page.evaluate("() => window.__ansInvalidFields(true)")
+    joined = " ;; ".join(said)
+    assert "rate of pay" in joined.lower(), said
+    assert "ARIA-HIDDEN" in joined, said
+    assert '"10.00"' in joined, said
+    assert "options=[" in joined and "Active" in joined, said
+    # and the plain form is still a list of names, for the places that want it
+    plain = page.evaluate("() => window.__ansInvalidFields()")
+    assert all("(" not in n for n in plain), plain
+
+
+def test_status_is_on_the_create_form_and_nowhere_else():
+    """It is required there and read-only on an existing Pending record."""
+    from automations.apex_new_starts import filler as F
+    from automations.apex_new_starts import apex as AX
+
+    assert "status" in F.PAGE_OF["new"], F.PAGE_OF["new"]
+    for page in ("employment", "profile", "tax"):
+        assert "status" not in F.PAGE_OF[page], page
+    assert F.LABEL_FOR["status"] == "Status"
+    assert AX.DEFAULTS["status"] == "Active"

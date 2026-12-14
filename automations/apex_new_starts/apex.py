@@ -183,6 +183,12 @@ LEAVE_ALONE = ("office", "status", "salary", "time clock", "require break",
 # these lands in a SELECT except the rate, so the value has to read EXACTLY as
 # the option does -- '400 Sales' picks an option, '400' picks nothing.
 DEFAULTS = {
+    # ON THE CREATE FORM ONLY, and it is why Save stayed disabled on
+    # 2026-12-14: Apex would not accept "user name, status, rate of pay", and
+    # Status had never been set because it was not in filler's field list.
+    # An existing Pending record already carries one, so this never
+    # overwrites anybody's.
+    "status": "Active",
     "position": "Sales Rep",
     "rate": "10.00",              # $10/hr, into 'Rate of Pay' (NOT 'Salary')
     "pay_state": "Texas",         # 'State Working In' -- where they WORK, not

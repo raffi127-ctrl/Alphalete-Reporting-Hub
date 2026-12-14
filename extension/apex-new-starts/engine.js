@@ -947,18 +947,44 @@ window.__ansEngine = function (CFG) {
    if(box){ var lb=box.querySelector('label'); if(lb) return norm(lb.textContent); }
    return (el.name||el.id||el.tagName).toLowerCase();
  }
- function invalidFields(){
+ function invalidFields(detail){
    /* Apex answers a bad save with "The form is invalid" and names nothing.
       Angular knows exactly which controls it is unhappy with -- it stamps them
-      ng-invalid -- so ask it, and hand back the captions. */
+      ng-invalid -- so ask it, and hand back the captions.
+
+      WITH `detail`, each one also carries WHAT IT IS and WHAT IS IN IT. Three
+      fields came back as bare names on 2026-12-14 ("user name, status, rate
+      of pay") and every answer about them after that was an inference: is the
+      rate a Kendo pair whose pretty half we wrote, is the status a list we
+      never set, is the user name waiting on its uniqueness check. One more
+      round of guessing costs more than the few lines this takes. */
    var mine=document.getElementById('anspanel');
-   var els=document.querySelectorAll('input.ng-invalid,select.ng-invalid,textarea.ng-invalid,.ng-invalid > input');
-   var seen={}, out=[], i;
+   var els=document.querySelectorAll('input.ng-invalid,select.ng-invalid,' +
+     'textarea.ng-invalid,.ng-invalid > input,.has-error input,' +
+     '.has-error select');
+   var seen={}, out=[], i, el, n;
    for(i=0;i<els.length;i++){
-     if(mine&&mine.contains(els[i])) continue;
-     var n=labelOf(els[i]);
+     el=els[i];
+     if(mine&&mine.contains(el)) continue;
+     n=labelOf(el);
      if(!n||seen[n]) continue;
-     seen[n]=1; out.push(n);
+     seen[n]=1;
+     if(!detail){ out.push(n); continue; }
+     var bits=[String(el.tagName||'?').toLowerCase()];
+     if(el.type) bits.push('type=' + el.type);
+     if(el.getAttribute&&el.getAttribute('aria-hidden')==='true') {
+       bits.push('ARIA-HIDDEN (a kendo pair: the pretty half)');
+     }
+     if(el.readOnly) bits.push('readonly');
+     if(el.disabled) bits.push('disabled');
+     bits.push('value=' + JSON.stringify(String(el.value==null?'':el.value)
+                                        .slice(0,40)));
+     if(el.tagName==='SELECT'){
+       var opts=[], j;
+       for(j=0;j<el.options.length&&j<10;j++) opts.push(el.options[j].text);
+       bits.push('options=[' + opts.join('|') + ']');
+     }
+     out.push(n + ' (' + bits.join(', ') + ')');
    }
    return out;
  }
@@ -1352,23 +1378,9 @@ window.__ansEngine = function (CFG) {
  /* Reachable from a test. Nothing pinned it, and it was the one control
     the CREATE form could not find -- which stopped a whole week. */
  window.__ansSaveButton=saveButton;
- function invalidFields(){
-   /* Angular marks a field it refuses with ng-invalid, and the label is
-      what a person reads off the screen. Anything else is furniture. */
-   var bad=document.querySelectorAll('.ng-invalid[name],.ng-invalid[id],'+
-                                    '.has-error input,.has-error select');
-   var out=[], i, el, t;
-   for(i=0;i<bad.length&&out.length<12;i++){
-     el=bad[i];
-     if(el.tagName==='FORM') continue;
-     if(el.closest&&el.closest('#anspanel')) continue;
-     t='';
-     try{ t=norm(labelOf(el)||''); }catch(_){ t=''; }
-     if(!t) t=norm(el.getAttribute('name')||el.getAttribute('id')||'');
-     if(t&&out.indexOf(t)<0) out.push(t);
-   }
-   return out;
- }
+ /* invalidFields lives once, further up: a second declaration in the
+    same scope shadows it, so the detail it reports would have been
+    written and never used (2026-12-14). */
  window.__ansInvalidFields=invalidFields;
  function saveNearMisses(){
    /* Every element whose text looks like a save, with WHAT it is and why it
@@ -1700,7 +1712,7 @@ window.__ansEngine = function (CFG) {
        /* Still refusing: name the fields the FORM marks wrong, not the
           page's furniture. */
        return 'Save stayed disabled for 15s. Apex will not accept: '+
-              (invalidFields().join(', ')||'nothing it will name')+
+              (invalidFields(true).join(' | ')||'nothing it will name')+
               '. Near misses: '+(saveNearMisses().join(' \u00b7 ')||'none'); }
      if(slept) said=null;
      b.click();
