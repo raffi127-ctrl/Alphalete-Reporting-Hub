@@ -1029,3 +1029,32 @@ class TheExpectedMissIsInThePost(unittest.TestCase):
         with mock.patch.object(tri, "_log_tail", return_value=""):
             self.assertEqual(tri._expected_miss_text(
                 client, "C1", "drop-daily-rep-breakdown", "1.2", DAY), "")
+
+
+class TheBrakeIsNotATimeout(unittest.TestCase):
+    """2026-12-13: the evening 2nd-round pass finished in 35 minutes and exited
+    1 because the safety brake held three offices; its log is full of
+    OwnerVille lookups that read "TimeoutError", and the thread said "It timed
+    out" -- after the cut-off, "Re-running will not fix it" with the wrong why."""
+
+    TAIL = ("  aalya vasquez: ownerville read failed (timeouterror)\n"
+            "  algemar kennel: removals held this pass -- the standing rules "
+            "would take 26 of 60 tracked people off at once (over 25%)\n"
+            "  algemar kennel: audit: 0 removed, 0 put back, 0 graduated "
+            "(hired+badged), 34 waiting, 26 held (this office's removals are "
+            "on hold)\n--- step 2 exit=1 ---")
+
+    def test_the_brake_wins_over_the_timeout_after_the_cut_off(self):
+        v = _classify(key="failure-linkedin-2nd-round-contacts", tail=self.TAIL, hour=19)
+        self.assertEqual(v.bucket, tri.NEEDS_YOU)
+        self.assertIn("brake", v.reason)
+        self.assertNotIn("timed out", v.reason)
+
+    def test_and_before_it(self):
+        v = _classify(key="failure-linkedin-2nd-round-contacts", tail=self.TAIL, hour=8)
+        self.assertEqual(v.bucket, tri.NEEDS_YOU)
+        self.assertIn("released by hand", v.reason)
+
+    def test_a_plain_timeout_is_still_a_timeout(self):
+        v = _classify(tail="readtimeout: timed out after 30s", hour=8)
+        self.assertIn("timed out", v.reason)

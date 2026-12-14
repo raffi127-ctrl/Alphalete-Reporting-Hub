@@ -105,6 +105,17 @@ _ALL_REACTIONS = tuple(BUCKET_REACTION.values())
 # exception was called.
 
 _CODE_CHANGE: Sequence[Tuple[str, str]] = (
+    # THE 2ND-ROUND SAFETY BRAKE (2026-12-14). The evening contacts pass exits 1
+    # when it holds an office's removals, and its log is full of OwnerVille
+    # lookups that say "TimeoutError" -- so the 12/13 thread read "It timed
+    # out" about a pass that finished in 35 minutes. Re-running holds the same
+    # office again; the fix is a release by hand (--release-brake).
+    ("removals held this pass",
+     "The safety brake held an office's removals (too many people at once). "
+     "Re-running holds it again; the office is released by hand."),
+    ("this office's removals are on hold",
+     "The safety brake held an office's removals (too many people at once). "
+     "Re-running holds it again; the office is released by hand."),
     # Slack refusing OUR request for a reason in our own setup. Listed first so
     # a stray "503"/"timed out" elsewhere in the tail can't outrank it.
     # 2026-11-08: the Sunday knock run died on 'channel_not_found' (a room held

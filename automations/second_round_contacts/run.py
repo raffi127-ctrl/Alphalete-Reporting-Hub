@@ -534,6 +534,13 @@ def _on_obcl(e: dict, keys: set) -> bool:
                 or (nm and "n:" + nm in keys))
 
 
+def set_release_min_days(n: int) -> int:
+    """--release-min-days: never under the nightly rule's own age."""
+    global RELEASE_MIN_DAYS
+    RELEASE_MIN_DAYS = max(int(n), C.NOT_HIRED_DAYS)
+    return RELEASE_MIN_DAYS
+
+
 def _too_recent(e: dict, today: dt.date) -> bool:
     try:
         sr = dt.date.fromisoformat(str(e.get("second_round") or ""))
@@ -1285,6 +1292,10 @@ def main(argv=None) -> int:
                          "through, ONCE, by hand -- removing only people "
                          "OwnerVille was asked about and does not know. "
                          "Dry unless --write. Pair with --owner.")
+    ap.add_argument("--release-min-days", type=int, default=None, metavar="N",
+                    help="--release-brake: also let through second rounds at "
+                         "least N days old (default %d). Never under the "
+                         "nightly rule's own %d days." % (RELEASE_MIN_DAYS, C.NOT_HIRED_DAYS))
     ap.add_argument("--evening", action="store_true",
                     help="the end-of-day pass: also drop today's second rounds "
                          "that were marked neither showed up nor offered. "
@@ -1315,6 +1326,15 @@ def main(argv=None) -> int:
                     help="READ-ONLY: which OwnerVille owner/campaign holds these starters; "
                          "changes nothing, exits after")
     args = ap.parse_args(argv)
+    # A BACKLOG UNDER 14 DAYS (Megan 2026-12-14, "clear them now"). The release
+    # leaves second rounds under RELEASE_MIN_DAYS to the nightly cleanup -- but
+    # the nightly cleanup is exactly what the brake holds, so a big one-day
+    # cohort (Vincent's and Algemar's 12/5) kept the office held, and the
+    # evening pass red, every night until it aged past 14. This lets a release
+    # by hand use the nightly rule's own age instead; OwnerVille and the OBCL
+    # still keep anyone they know.
+    if args.release_min_days is not None:
+        set_release_min_days(args.release_min_days)
     if args.probe_ov:
         from automations.second_round_contacts import ownerville as OVP
         want = {}

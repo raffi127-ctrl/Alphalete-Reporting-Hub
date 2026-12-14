@@ -155,3 +155,20 @@ def test_released_owner_is_looked_up_inside_their_own_office(monkeypatch):
     assert entered == ["Omar"]                    # Office Access -> View
     assert asked.count("Start0 Y") == 1           # control asked once, inside
     assert len(gone) == 20
+
+
+def test_release_min_days_lets_an_8_day_cohort_through(monkeypatch):
+    """Megan 12/14, "clear them now": Vincent's and Algemar's 12/5 cohort
+    (9 days) kept the brake on every night, because the release left anyone
+    under 14 days to the nightly cleanup the brake was holding."""
+    monkeypatch.setattr(RUN, "RELEASE_MIN_DAYS", RUN.RELEASE_MIN_DAYS)
+    assert RUN.set_release_min_days(7) == 7
+    gone, _ = _setup(monkeypatch, {"Start0 Y": 50}, recent=3)
+    RUN.run_audit([_owner()], write=True, today=TODAY, release_brake=True)
+    assert {"people/0", "people/1", "people/2"} <= set(gone)
+    assert len(gone) == 20
+
+
+def test_release_min_days_never_goes_under_the_nightly_rule(monkeypatch):
+    monkeypatch.setattr(RUN, "RELEASE_MIN_DAYS", RUN.RELEASE_MIN_DAYS)
+    assert RUN.set_release_min_days(2) == C.NOT_HIRED_DAYS
