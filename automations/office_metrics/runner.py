@@ -422,6 +422,30 @@ def metrics_for(o: Office) -> list[dict]:
     return boards
 
 
+def default_metrics(o: Office, _full: "list | None" = None) -> list:
+    """The boards this office posts, before a Thread Builder plan. One place,
+    because icd_alerts.knocks_morning asks it which offices get knocks here."""
+    _full = metrics_for(o) if _full is None else _full
+    enrolled = _off.ONBOARDED_EXTRA.get(o.key, {}).get("enrolled_reports") or []
+    if o.key in _off.SECTION_OVERRIDES:
+        want = {OWNER_KEY_TO_SLUG.get(k, k) for k in _off.SECTION_OVERRIDES[o.key]}
+        default = [m for m in _full if m["slug"] in want]   # empty => posts nothing
+    elif enrolled:
+        enrolled_slugs = {OWNER_KEY_TO_SLUG.get(k, k) for k in enrolled}
+        # Boards added after an office enrolled ride along with the board they
+        # belong to — the enrollment list was "everything" on the day it was
+        # written. Activations Scheduled Today goes wherever the Order Log goes
+        # (Eve 2026-11-10: every office).
+        if "order_log" in enrolled_slugs:
+            enrolled_slugs.add("activations_today")
+        if _gets_fiber_act_rate(o):
+            enrolled_slugs.add("activation_rate")
+        default = [m for m in _full if m["slug"] in enrolled_slugs] or _full
+    else:
+        default = _full
+    return _pair_knocks(default, _full)
+
+
 def _problems_for(office: str, problems: list) -> list:
     """The validate() problems that involve `office`: ones it leads ("key: …")
     or that name it as the other party ("… already used by 'key'")."""
@@ -1290,23 +1314,7 @@ def main(argv=None, *, office_key: str | None = None) -> int:
     # Absent from both — every hardcoded office, and any office enrolled in
     # everything — => all metrics, byte-identical to before this change. Keys are
     # owner ReportKind keys or runner slugs; both resolve through OWNER_KEY_TO_SLUG.
-    enrolled = _off.ONBOARDED_EXTRA.get(o.key, {}).get("enrolled_reports") or []
-    if o.key in _off.SECTION_OVERRIDES:
-        want = {OWNER_KEY_TO_SLUG.get(k, k) for k in _off.SECTION_OVERRIDES[o.key]}
-        default = [m for m in _full if m["slug"] in want]   # empty => posts nothing
-    elif enrolled:
-        enrolled_slugs = {OWNER_KEY_TO_SLUG.get(k, k) for k in enrolled}
-        # Boards added after an office enrolled ride along with the board they
-        # belong to — the enrollment list was "everything" on the day it was
-        # written. Activations Scheduled Today goes wherever the Order Log goes
-        # (Eve 2026-11-10: every office).
-        if "order_log" in enrolled_slugs:
-            enrolled_slugs.add("activations_today")
-        if _gets_fiber_act_rate(o):
-            enrolled_slugs.add("activation_rate")
-        default = [m for m in _full if m["slug"] in enrolled_slugs] or _full
-    else:
-        default = _full
+    default = default_metrics(o, _full)
     # Thread Builder: reorder / subset per this office's saved plan (thread_plans.json,
     # per-machine). No plan -> `default` order unchanged (exact no-op).
     from automations.shared import thread_plans as _tp

@@ -1060,7 +1060,8 @@ def render(office: str, monday: dt.date, saturday: dt.date,
            dispo_cols: list[str] | None = None,
            gaps_only: bool = False, n_totals: int = 1,
            n_compare_top: int = 0, no_apps: bool = False,
-           kpis: "dict | None" = None, days: int = DAYS) -> Path:
+           kpis: "dict | None" = None, days: int = DAYS,
+           no_gaps: bool = False) -> Path:
     """`office` in the title ONLY when non-empty — an office posting in its
     own channel doesn't repeat its name (Megan 2026-08-23). `n_totals`:
     how many trailing rows draw as highlighted totals (host + appended
@@ -1121,6 +1122,9 @@ def render(office: str, monday: dt.date, saturday: dt.date,
         rows = [[r[i] for i in _keep if i < len(r)] for r in rows]
     if no_apps:
         hdr, rows = drop_columns(hdr, rows, APPS_COLUMNS)
+    if no_gaps:                      # a grid with no Time Tracker (Verizon)
+        hdr, rows = drop_columns(hdr, rows, [
+            h for h in hdr if " Gap" in h or "Hrs Knocking" in h])
     if days < DAYS:                  # Saturday hasn't happened yet
         hdr, rows = drop_columns(hdr, rows, saturday_columns(hdr))
 

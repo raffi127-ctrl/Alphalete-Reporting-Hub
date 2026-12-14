@@ -749,7 +749,20 @@ def expected_items(o: B2BOffice) -> list:
                 "out_of_bounds"]
         rank = {sid: i for i, sid in enumerate(want)}
         default.sort(key=lambda it: rank.get(it["id"], len(want)))
-    return tp.resolve_sections("b2b", o.key, ITEMS, default, id_key="id")
+    # KNOCKS LEFT THIS THREAD for the offices on Lucy ECO (Raf 2026-12-13): they
+    # have their own "Daily Knocks + Weekly Knocks" thread in the same room
+    # (icd_alerts.knocks_morning). An office not on ECO keeps the section here.
+    return [i for i in tp.resolve_sections("b2b", o.key, ITEMS, default,
+                                           id_key="id")
+            if i["id"] != "knocks" or not _own_knocks_thread(o.key)]
+
+
+def _own_knocks_thread(key: str) -> bool:
+    try:
+        from automations.icd_alerts import knocks_morning
+        return knocks_morning.covers(key)
+    except Exception:  # noqa: BLE001 — unsure: keep the section where it was
+        return False
 
 
 def expected_ids(o: B2BOffice) -> list:

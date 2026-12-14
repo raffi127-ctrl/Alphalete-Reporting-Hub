@@ -5388,6 +5388,16 @@ def main(argv=None) -> int:
                 except Exception as e:  # noqa: BLE001 — late lines must never cost the alerts
                     print("could not send the late lines: %s: %s"
                           % (type(e).__name__, str(e)[:100]))
+                # THE MORNING KNOCKS THREAD (yesterday + the week so far) for the
+                # ECO offices whose daily metrics don't carry one (Raf via Eve,
+                # 2026-12-13). 8am to noon, a few offices per pass.
+                try:
+                    from automations.icd_alerts import knocks_morning
+                    if knocks_morning.due():
+                        knocks_morning.run(send=args.send)
+                except Exception as e:  # noqa: BLE001 — a morning board must never cost the alerts
+                    print("could not post the morning knocks threads: %s: %s"
+                          % (type(e).__name__, str(e)[:100]))
                 try:
                     from automations.icd_alerts import push_todo
                     push_todo.post_push_todo(day, send=args.send)
