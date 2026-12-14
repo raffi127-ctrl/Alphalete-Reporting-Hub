@@ -773,10 +773,37 @@ def resync(sh, today: dt.date, apply: bool, o: dict) -> int:
             if v is not None and _typed(formulas, r, c) and v != _cell(raw, r, c):
                 cells[K.col_letter(c) + str(r)] = v
     print("  resync '%s' <- '%s': %d cells changed" % (new_t, old_t, len(cells)))
+    # the closed week's history line says the same totals: it follows them
+    closed = want - dt.timedelta(days=7)
+    raw_old = old.get_all_values(value_render_option="UNFORMATTED_VALUE")
+    old_values = old.get_all_values()
+    if o.get("history"):
+        line = history_row(old_values, raw_old, closed)
+    elif o.get("history_rows"):
+        line = _week_line(old_values, raw_old, closed)[0]
+    else:
+        line = []
+    hist = history_fix(values, formulas, raw, line)
+    if line:
+        print("  resync history: %d cells changed" % len(hist))
+    cells.update(hist)
     if apply and cells:
         ws.batch_update([{"range": a1, "values": [[v]]} for a1, v in cells.items()],
                         value_input_option="RAW")
     return 0
+
+
+def history_fix(values, formulas, raw, line: list) -> Dict[str, object]:
+    """{A1: value} where the closed week's history row differs from `line`
+    (label first). The row is found by that label; none = nothing."""
+    if not line:
+        return {}
+    lay = K.layout(values)
+    r = _row_of(values, lay.name_col, line[0].upper(), lay.last + 2)
+    if not r:
+        return {}
+    return {K.col_letter(lay.name_col + i) + str(r): v for i, v in enumerate(line)
+            if i and _typed(formulas, r, lay.name_col + i) and _cell(raw, r, lay.name_col + i) != v}
 
 
 # --- what this Monday already did, so the half-hourly agent acts once ---------
@@ -928,6 +955,10 @@ def main(argv=None) -> int:
             failed.append(o["name"])
             day["told"] = True        # one DM a Monday, not one every 30 minutes
         worst = max(worst, rc)
+    if scheduled and not a.owner:
+        # Sunday typed on the new tab goes back to the closed week (Eve 2026-12-14)
+        from automations.sales_board_fixer import sunday_late
+        sunday_late.main(["--apply"])
     if scheduled:
         _save_state({k: v for k, v in st.items() if k >= (dt.date.today() - dt.timedelta(days=14)).isoformat()})
     if failed and a.apply and not a.sheet:

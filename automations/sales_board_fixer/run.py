@@ -1442,6 +1442,10 @@ def run_owners(only, do_apply: bool, stamp: str) -> dict:
         print("== %s: %s" % (o["name"], tabs or "sin board en uso"))
         # writing on an owner's sheet is switched on owner by owner, in owners.json
         on = do_apply and o.get("apply", False)
+        # Sunday's sales typed on the new week's tab (Eve 2026-12-14): moved
+        # before the audit, so it reads the tabs as they end up
+        from automations.sales_board_fixer import sunday_late
+        sunday_late.owner_step(sh, o, sunday_late.owner_today(o), on)
         rolled = []
         try:
             for title in (lanes if o.get("lanes_roll") else []):
