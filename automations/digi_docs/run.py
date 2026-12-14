@@ -414,6 +414,22 @@ def _refuse(refused, line, dry, *, alert: bool = True):
         pass   # an alert that fails must never take the run down with it
 
 
+def _refuse_together(refused, lines, dry, *, what: str, need: str) -> None:
+    """Record one refusal per person, but alert ONCE for the lot. For a cell
+    somebody has not filled in, which is usually blank for many people at the
+    same time. People already named today are left out of the post."""
+    for line in lines:
+        _refuse(refused, line, dry, alert=False)
+    if not lines:
+        return
+    try:
+        from automations.digi_docs import slack_post
+        slack_post.alert_together(lines, what=what, need=need, dry_run=dry)
+    except Exception as e:                                  # noqa: BLE001
+        # An alert that fails must never take the run down with it.
+        print(f"  (group alert failed: {type(e).__name__}: {str(e)[:120]})")
+
+
 def _transient(e: Exception) -> bool:
     """A blip worth one more try — not a decision about this person.
 
@@ -780,12 +796,22 @@ def _phases(args) -> int:
     added, done, refused = [], [], []
     # No campaign picked = not added anywhere and nothing sent, said by name so
     # somebody picks one; the next tick after they do picks the person up.
+    # ONE POST FOR ALL OF THEM (2026-12-14): the whole column was blank that
+    # morning, and one post per person was 60+ in a minute -- Slack started
+    # hiding Lucy's messages in the office channel.
+    lines = []
     for c in no_campaign:
         why = (f"Campaign says {c.campaign!r}" if c.campaign.strip()
                else "no Campaign picked")
-        _refuse(refused, f"{c.name}: {why} on the OBCL — not added to "
-                         f"OwnerVille and no Digi Docs until it says AT&T or "
-                         f"Spectrum", dry)
+        lines.append(f"{c.name}: {why} on the OBCL — not added to "
+                     f"OwnerVille and no Digi Docs until it says AT&T or "
+                     f"Spectrum")
+    _refuse_together(refused, lines, dry,
+                     what=f"no Campaign picked on {ws.title}",
+                     need="pick AT&T or Spectrum in the Campaign column. "
+                          "Until then they are not added to OwnerVille and "
+                          "get no Digi Docs. Once it is picked, Lucy does "
+                          "the rest on her next pass.")
     # Somebody whose start time we cannot read is NEVER sent on a guess, and
     # never silently dropped either -- they go in refused, so the channel names
     # them and a person can put a time in the cell.
@@ -807,9 +833,12 @@ def _phases(args) -> int:
                 f"the {config.COL_START_TIME!r} column is not on this tab — "
                 f"{len(no_col)} people cannot be scheduled until it is back",
                 dry)
-    for c in blank:
-        _refuse(refused, f"{c.name}: no readable Start Time "
-                         f"({c.start_time!r})", dry)
+    _refuse_together(refused,
+                     [f"{c.name}: no readable Start Time ({c.start_time!r})"
+                      for c in blank], dry,
+                     what=f"no readable Start Time on {ws.title}",
+                     need="put their time in the Start Time column. Lucy "
+                          "sends their documents on her next pass after that.")
 
     # NOTHING DUE -> DON'T OPEN A BROWSER. The send tick fires through the
     # whole day, and most of those firings have nobody due yet. Opening

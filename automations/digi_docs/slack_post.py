@@ -484,6 +484,46 @@ def alert_failure(line: str, *, fault: bool = False,
     return True
 
 
+def alert_together(lines: List[str], *, what: str, need: str,
+                   dry_run: bool = True) -> bool:
+    """MANY people, ONE problem, ONE post in today's thread.
+
+    2026-12-14: the OBCL's Campaign column was blank for the whole Monday
+    cohort. alert_failure went out once per person -- 60+ posts in a minute,
+    each tagging Alisson -- and Slack began hiding Lucy's messages in the
+    channel ("due to a high volume of activity"). So a cell nobody filled in
+    is said once, with the names in it.
+
+    Each line starts "Name: ...". The per-person once-a-day key is the same
+    one alert_failure uses, so the five-minute tick only ever names people it
+    has not named yet today.
+    """
+    if not dry_run:
+        lines = [l for l in lines if not _already_alerted(l)]
+    if not lines:
+        return False
+    names = [l.split(":", 1)[0].strip() for l in lines]
+    n = len(names)
+    body = (f"*Digi Docs — {n} {'person' if n == 1 else 'people'} on hold: "
+            f"{what}*\n"
+            f"*What's needed:* {need}\n"
+            f"{', '.join(names)}\n{_tags()}").rstrip()
+    if dry_run:
+        print(f"\n--- Slack ALERT (dry run, NOT posted) -> {CHANNEL} ---")
+        print(body)
+        return False
+    from automations.shared import slack_metrics_post as smp
+    try:
+        smp.post_reply_text_only(body, thread_ts=_thread_ts(smp),
+                                 channel_id=CHANNEL)
+    except Exception as e:  # noqa: BLE001
+        print(f"  (Digi Docs alert to {CHANNEL} FAILED: "
+              f"{type(e).__name__}: {str(e)[:120]})")
+        return False
+    _mark_reported()
+    return True
+
+
 def _tags() -> str:
     """The @-mentions for whoever has to act, or "" if nobody is configured.
 
