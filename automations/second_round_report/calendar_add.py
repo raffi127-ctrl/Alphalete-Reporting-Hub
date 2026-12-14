@@ -177,6 +177,30 @@ class NoLeader(AddStop):
     """The Done By list has no such name: nothing was touched, the next row may go on."""
 
 
+class AlreadyThere(AddStop):
+    """The entry form refused: the office already has someone with this email or phone (12/14:
+    the start-morning copy into 23536 got there first). Nothing was created; the next row may go on.
+    `page_map` holds what the refusal page offers (links, buttons), to find the next step."""
+    def __init__(self, msg: str, page_map: str = ""):
+        super().__init__(msg)
+        self.page_map = page_map
+
+
+_DUPE_JS = r"""() => {
+  const t = s => (s || '').replace(/\s+/g, ' ').trim();
+  const out = [];
+  document.querySelectorAll('a, button, input[type=button], input[type=submit], input[type=radio], input[type=checkbox]').forEach(e => {
+    if (!(e.offsetWidth || e.offsetHeight)) return;
+    const box = e.closest('table, form, div');
+    if (!box || !/same email address or phone number/i.test(box.innerText || '') ) return;
+    out.push([e.tagName, e.type || '', t(e.innerText || e.value || e.title).slice(0, 60),
+              (e.getAttribute('href') || '').replace(/rqst=[^&]+/, 'rqst=T').slice(0, 160),
+              t(e.getAttribute('onclick')).slice(0, 200), e.id || e.name || e.className || ''].join(' ~ '));
+  });
+  return out.slice(0, 40).join(' || ');
+}"""
+
+
 def clean_people(rows: List[List[str]]) -> List[Dict[str, str]]:
     """Tab rows -> people, each with the row number it sits on. A row missing
     what the form needs is marked rather than guessed at."""
@@ -328,6 +352,9 @@ def do_enter(page, token: str, p: Dict, slot: str, today_mdY: str) -> str:
     page.locator("#submit_ToCalendar").click(no_wait_after=True)
     W._settle(page, 2500)
     body = page.evaluate("() => document.body ? document.body.innerText : ''") or ""
+    if "{SUCCESS}" not in body and re.search(r"same email address or phone number", body, re.I):
+        raise AlreadyThere("already in office %s (same email or phone): nothing entered" % OFFICE,
+                           page.evaluate(_DUPE_JS) or "")
     if "{SUCCESS}" not in body:
         at = body.find("Office ID:")
         raise AddStop("the entry did not come back with SUCCESS: %s" % re.sub(r"\s+", " ", body[at:at + 600] if at >= 0 else body[:600])[:420])
@@ -752,7 +779,9 @@ def run(limit: Optional[int] = None, log=print) -> None:
                     bad = bad or "calendar day is not YYYY-MM-DD"
                     cal_day = today
                 if not bad and not entered and cal_day != today:
-                    if p["start_date"]:
+                    # a start date, or a row a person set to "retry" by hand (Carlos 12/14 "yes add
+                    # them": the 12/11-12/12 second rounds, dated today)
+                    if p["start_date"] or p["status"].strip().lower() == "retry":
                         # a night that failed: enter them today. Carlos 12/6: "If you can't backdate the
                         # second round, that's fine. Just put the second round as today, and just make
                         # sure the start date is correct." Second-round-only rows stay skipped (their
@@ -825,6 +854,10 @@ def run(limit: Optional[int] = None, log=print) -> None:
                         raise AddStop("the calendar does not read Brought on Board for this person (%r)" % act)
                     mark(p, "done", "bob", "; ".join(notes) or ("already there: %s" % act))
                     done += 1
+                except AlreadyThere as e:   # nothing was created: say so on the row and go on
+                    mark(p, "already in office", "enter", str(e))
+                    sink.add(cur["step"], "ALREADY THERE", e.page_map[:1800])
+                    continue
                 except Exception as e:  # noqa: BLE001 -- the first person that stops ends the run
                     mark(p, "stopped", cur["step"].split(": ")[-1], "%s: %s || so far: %s"
                          % (type(e).__name__, str(e)[:300], "; ".join(notes)))
