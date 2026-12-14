@@ -558,8 +558,18 @@ def lookback_trainers(sh, today: dt.date, wanted, *, tab: str,
     if not wanted:
         return {}
     found: Dict[str, str] = {}
-    tabs = [t for _, t in sorted(BD.week_tabs(sh, today), reverse=True)
-            if t != tab][:weeks]
+    # EARLIER WEEKS ONLY, BY DATE — never "the next six titles". A tab name
+    # has no year, so BD resolves it to the closest date to today, and from
+    # about 12/7 last June's 'WE 6.7' / 'WE 6.14' land in NEXT June and sort as
+    # the newest tabs on the board. On those, Algemar Kennel had a row whose
+    # trainer was "Rashad", so the map decided Al had left and handed Se7en
+    # Sins to Rashad (12/8-12/14). Megan, 12/14: "al kennel is 7 sins leader".
+    dated = BD.week_tabs(sh, today)
+    now = next((d for d, t in dated if t == tab), None)
+    tabs = [t for d, t in sorted(dated, reverse=True)
+            if t != tab and (now is None or
+                             dt.timedelta(0) < now - d
+                             <= dt.timedelta(weeks=weeks))][:weeks]
     for title in tabs:
         ws = sh.worksheet(title)
         head = ws.get("A1:IV1")
@@ -658,10 +668,21 @@ def _typo_match(raw: str, keys) -> Optional[str]:
     if len(words) < 2:
         return None
     first, rest = words[0], " ".join(words[1:])
+
+    def alike(a: str, b: str) -> bool:
+        return difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
+
+    def same_rest(k: str) -> bool:
+        # Against the whole rest of their name AND their surname alone, with
+        # stray spaces closed up: WE 12.13's "Justin Av ila" is Justin Carlos
+        # Avila, and it drew a phantom "Team leader" over two of his people.
+        kw = k.split()
+        return any(alike(rest, c) or alike(rest.replace(" ", ""),
+                                          c.replace(" ", ""))
+                   for c in (" ".join(kw[1:]), kw[-1]))
+
     hits = [k for k in keys
-            if len(k.split()) >= 2 and k.split()[0] == first
-            and difflib.SequenceMatcher(
-                None, rest, " ".join(k.split()[1:])).ratio() >= 0.8]
+            if len(k.split()) >= 2 and k.split()[0] == first and same_rest(k)]
     return hits[0] if len(hits) == 1 else None
 
 

@@ -380,6 +380,17 @@ class BasTests(unittest.TestCase):
         (team, _b, _l, name, first, *_), = R.plan_teams(roots, board)
         self.assertEqual((name, first), ("Willie Henderson", 2))
 
+    def test_a_stray_space_in_the_surname_finds_the_real_person(self):
+        # WE 12.13: "Justin Av ila" drew a phantom over Justin Carlos Avila's
+        # two new people.
+        board = [rep("Justin Carlos Avila", "Anthony Marchetti"),
+                 rep("Anthony Marchetti", "", level="level 3"),
+                 rep("Justin Garcia", "Anthony Marchetti", level="entry level"),
+                 rep("Diego Ortiz", "Justin Av ila", level="entry level")]
+        R.build_tree(board, logfn=quiet)
+        diego = next(r for r in board if r.name == "Diego Ortiz")
+        self.assertEqual(diego._parent.display, "Justin Carlos Avila")
+
     def test_a_different_first_name_is_never_a_typo(self):
         board = [rep("Jordan Ruiz", "", team="Ceaseless"),
                  rep("Kid", "Jordan Ruizz", team="Ceaseless"),
@@ -406,6 +417,38 @@ class BasTests(unittest.TestCase):
 
     def test_the_office_box_has_no_first_gen_row(self):
         self.assertNotIn("1st gen", R._stat_dl([rep("x")]))
+
+
+class LookbackTests(unittest.TestCase):
+    """A leaver's trainer is looked up on EARLIER weeks only. Last June's tabs
+    resolve to next June from mid-December and must not be read as the newest
+    (12/8-12/14 they handed Al Kennel's Se7en Sins to "Rashad")."""
+
+    def test_future_dated_tabs_are_never_read(self):
+        import datetime as dt
+        from unittest import mock
+        opened = []
+
+        class WS:
+            def get(self, _rng):
+                return [[]]                 # no Trainer column: skip the tab
+
+        class Sheet:
+            def worksheet(self, title):
+                opened.append(title)
+                return WS()
+
+        tabs = [(dt.date(2027, 6, 14), "Sales Board WE 6.14"),
+                (dt.date(2027, 6, 7), "Sales Board WE 6.7"),
+                (dt.date(2026, 12, 20), "Sales Board WE 12.20"),
+                (dt.date(2026, 12, 13), "Sales Board WE 12.13"),
+                (dt.date(2026, 12, 6), "Sales Board WE 12.6"),
+                (dt.date(2026, 10, 4), "Sales Board WE 10.4")]
+        with mock.patch.object(R.BD, "week_tabs", return_value=sorted(tabs)):
+            R.lookback_trainers(Sheet(), dt.date(2026, 12, 14),
+                                {"algemar kennel"},
+                                tab="Sales Board WE 12.13", logfn=quiet)
+        self.assertEqual(opened, ["Sales Board WE 12.6"])
 
 
 if __name__ == "__main__":
