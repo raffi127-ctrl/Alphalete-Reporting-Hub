@@ -99,6 +99,57 @@ def ready(page) -> bool:
     return len(got) == len(ENTRY_POINTS)
 
 
+def fresh_tab(page, log=print):
+    """A NEW TAB IN THE SAME BROWSER, with the engine on it. Returns the new
+    page, or None.
+
+    The last resort, and the only escape that cannot be held by the tab it is
+    escaping. The probe measured all three on the real site: reload 0.2s,
+    typed URL 0.4s, new tab 2.3s with all 7 entry points -- and yet the run
+    timed out on the same reload, on the same release. The difference is the
+    tab itself: the run's has been driven by the engine for twenty minutes by
+    then, the probe's is a minute old. A tab that does not exist yet cannot
+    carry any of that (2026-12-14).
+
+    Same context, so the same sign-in: nothing is typed again and nobody
+    signs in twice. The stuck tab is closed, because leaving it open leaves
+    its unsaved form to raise prompts at whatever acts next.
+    """
+    src = getattr(page, "_ans_script", None)
+    try:
+        ctx = page.context
+        nt = ctx.new_page()
+    except Exception as e:               # noqa: BLE001
+        log("  could not open a fresh tab: %s" % type(e).__name__)
+        return None
+    try:
+        nt.goto("https://apex.herbjoyent.com/roster",
+                wait_until="domcontentloaded", timeout=30000)
+        nt.wait_for_timeout(2500)
+    except Exception as e:               # noqa: BLE001
+        log("  the fresh tab could not reach the roster: %s" % type(e).__name__)
+        try:
+            nt.close()
+        except Exception:                # noqa: BLE001
+            pass
+        return None
+    if src:
+        try:
+            nt._ans_script = src         # noqa: SLF001 -- our own attribute
+            nt.evaluate(src)
+        except Exception as e:           # noqa: BLE001
+            log("  fresh tab, but the engine would not load: %s"
+                % type(e).__name__)
+    # CLOSE THE OLD ONE. Its unsaved form would otherwise go on raising
+    # prompts at whatever acts next.
+    try:
+        page.close()
+    except Exception:                    # noqa: BLE001
+        pass
+    log("  opened a fresh tab on the roster -- the stuck one is closed")
+    return nt
+
+
 def reinject(page, log=print) -> bool:
     """Put the engine back after a reload. Returns whether it is there now.
 

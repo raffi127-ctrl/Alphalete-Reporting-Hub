@@ -902,7 +902,14 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
     # The read path has always done this (`_apex_state` -> `to_roster`); this
     # path never did, because the Hub's own run starts from a person already
     # standing on the right page with the bookmarklet in hand.
+    # A TAB THE RUN CANNOT GET OFF IS SWAPPED, NOT ARGUED WITH. Every
+    # mechanism works on a fresh page and none works on this one after the
+    # engine has driven it for twenty minutes, so the tab is what is wrong.
     if not drive.to_roster(page, log=log):
+        nt = drive.fresh_tab(page, log=log)
+        if nt is not None:
+            page = nt
+    if "/roster" not in (page.url or "").lower():
         raise RuntimeError("could not reach Apex's roster — nothing was touched")
     # WHICH ENGINE SOURCE IS THIS, REALLY. The applied-release stamp cannot
     # answer that: selfupdate writes it on its failure paths too, so a box
@@ -934,6 +941,13 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
     # (Megan, 2026-11-11). Completing is the common case: an ICD's people
     # arrive on Pending by themselves once they are in OwnerVille.
     if not drive.to_roster(page, log=log):
+        # SAME ESCAPE HERE. This is the call that failed for every person
+        # after the first create -- the hand-over leaves the run on a tab
+        # the engine has been driving, and that tab is what cannot move.
+        nt = drive.fresh_tab(page, log=log)
+        if nt is not None:
+            page = nt
+    if "/roster" not in (page.url or "").lower():
         raise RuntimeError("could not reach Roster -> Employees — nothing was "
                            "touched")
     # The nav link is a full page load; the engine does not survive it.

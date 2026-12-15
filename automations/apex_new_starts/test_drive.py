@@ -1781,3 +1781,79 @@ def test_a_create_form_is_reloaded_before_anything_else_is_tried():
     assert order and order[0] == "reload", (
         "the reload must come first on a create form, not after a hop and a "
         "12s wait: %r" % order)
+
+
+def test_a_fresh_tab_carries_the_engine_and_closes_the_stuck_one():
+    """THE ONLY ESCAPE THAT CANNOT BE HELD BY THE TAB IT ESCAPES. The probe
+    measured reload at 0.2s, a typed URL at 0.4s and a new tab at 2.3s on the
+    real site -- while the run timed out on that same reload, same release.
+    The tab is what is wrong, so a new one is the answer."""
+    closed = {"old": False}
+
+    class Old:
+        url = "https://apex.herbjoyent.com/employees/new"
+        _ans_script = "window.__ansGoSpa = () => {};"
+
+        def close(self):
+            closed["old"] = True
+
+        @property
+        def context(self):
+            return Ctx()
+
+    class New:
+        url = "https://apex.herbjoyent.com/roster"
+        loaded = []
+
+        def goto(self, *a, **k):
+            pass
+
+        def wait_for_timeout(self, *a):
+            pass
+
+        def evaluate(self, js, *a):
+            New.loaded.append(js)
+
+    made = New()
+
+    class Ctx:
+        def new_page(self):
+            return made
+
+    got = drive.fresh_tab(Old(), log=lambda *a: None)
+    assert got is made, "it must hand back the new tab"
+    assert closed["old"], (
+        "the stuck tab must be closed: its unsaved form goes on raising "
+        "prompts at whatever acts next")
+    assert New.loaded, "the engine must be put on the fresh tab"
+    assert getattr(made, "_ans_script", None), (
+        "the fresh tab must remember the engine, or the next reload strands "
+        "it the same way")
+
+
+def test_a_fresh_tab_that_cannot_reach_the_roster_is_not_handed_back():
+    """Better to say so than to hand back a tab that is no better."""
+    class Bad:
+        url = "x"
+
+        def goto(self, *a, **k):
+            raise RuntimeError("no")
+
+        def close(self):
+            pass
+
+    class Old:
+        url = "https://apex.herbjoyent.com/employees/new"
+        _ans_script = "x"
+
+        @property
+        def context(self):
+            class C:
+                def new_page(self):
+                    return Bad()
+            return C()
+
+        def close(self):
+            raise AssertionError("the old tab must not be closed on failure")
+
+    assert drive.fresh_tab(Old(), log=lambda *a: None) is None
