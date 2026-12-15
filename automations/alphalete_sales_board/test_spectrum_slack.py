@@ -356,3 +356,110 @@ class Headcount(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Cheer(unittest.TestCase):
+    """Lucy cheers a Spectrum sale off the rep's own post (Megan 2026-12-14),
+    in sale_hype's voice, under the room key the AT&T cheers use."""
+
+    DAY = dt.date(2026, 12, 14)
+
+    def setUp(self):
+        from unittest import mock
+        from automations.shared import sale_hype as H
+        self._d = tempfile.TemporaryDirectory()
+        d = Path(self._d.name)
+        self.state = d / "hype.json"
+        # sale_hype's own memory (lines the room heard, sale times) off disk.
+        for name in ("RECENT_LINES_PATH", "SALE_TIMES_PATH", "GIFS_SENT_PATH"):
+            p = mock.patch.object(H, name, d / (name.lower() + ".json"))
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self._d.cleanup)
+        self.logs = []
+
+    def cheer(self, rows, att=0, save=True):
+        return S.hype_lines(self.DAY, rows, room="test-room", save=save,
+                            att_sold_today=att, path=self.state,
+                            now=dt.datetime(2026, 12, 14, 15, 0),
+                            log=self.logs.append)
+
+    def row(self, names, Int=0, TV=0, NL=0):
+        return dict(names=list(names), Int=Int, TV=TV, NL=NL)
+
+    def test_first_read_of_the_day_cheers_nobody(self):
+        self.assertEqual(self.cheer([self.row(["Erron"], Int=1)]), [])
+        self.assertTrue(self.state.exists())
+
+    def test_a_new_line_gets_one_cheer_with_the_spectrum_mark(self):
+        self.cheer([self.row(["Erron"], Int=1)], att=1)
+        out = self.cheer([self.row(["Erron"], Int=1), self.row(["Gage"], Int=1)], att=1)
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0].startswith(":wireless: "))
+        self.assertIn("Gage", out[0])
+        self.assertNotIn("Erron", out[0])
+
+    def test_a_phone_added_to_a_line_is_a_sale(self):
+        self.cheer([self.row(["Tori"], Int=1)], att=1)
+        out = self.cheer([self.row(["Tori"], Int=1, NL=2)], att=1)
+        self.assertEqual(len(out), 1)
+        self.assertIn("Tori", out[0])
+
+    def test_a_count_that_drops_is_a_correction_not_news(self):
+        self.cheer([self.row(["Tori"], Int=1, NL=2)], att=1)
+        self.assertEqual(self.cheer([self.row(["Tori"], Int=1, NL=1)], att=1), [])
+
+    def test_the_same_read_twice_cheers_once(self):
+        self.cheer([], att=1)
+        rows = [self.row(["Khalil"], Int=1)]
+        self.assertEqual(len(self.cheer(rows, att=1)), 1)
+        self.assertEqual(self.cheer(rows, att=1), [])
+
+    def test_a_renamed_line_is_the_same_sale(self):
+        # 'Amarea/Troy' re-posted as 'Amarea' (Fri 12/11) -- day_rows folds it
+        # into the new spelling; that is not a second sale.
+        self.cheer([self.row(["Amarea", "Troy"], Int=1)], att=1)
+        self.assertEqual(self.cheer([self.row(["Amarea"], Int=1)], att=1), [])
+
+    def test_a_shared_line_shows_both_names(self):
+        self.cheer([], att=1)
+        out = self.cheer([self.row(["Aric", "Erron"], Int=1)], att=1)
+        self.assertIn("Aric/Erron", out[0])
+
+    def test_a_pile_of_lines_at_once_is_a_backlog(self):
+        self.cheer([], att=1)
+        rows = [self.row([n], Int=1) for n in ("A1", "B2", "C3", "D4", "E5")]
+        self.assertEqual(self.cheer(rows, att=1), [])
+        self.assertTrue(any("backlog" in l for l in self.logs))
+
+    def test_a_dry_run_records_nothing(self):
+        self.cheer([], att=1)
+        rows = [self.row(["Caden"], Int=1)]
+        self.assertEqual(len(self.cheer(rows, att=1, save=False)), 1)
+        self.assertEqual(len(self.cheer(rows, att=1)), 1)   # still news
+
+    def test_the_offices_first_sale_gets_the_first_sale_line(self):
+        from automations.shared import sale_hype as H
+        self.cheer([])
+        out = self.cheer([self.row(["Erron"], Int=1)], att=0)
+        firsts = {t.format(first="Erron") for t in H.FIRST_SALE_LINES}
+        self.assertIn(out[0][len(S.HYPE_MARK):], firsts)
+
+    def test_not_first_when_att_already_sold(self):
+        from automations.shared import sale_hype as H
+        self.cheer([])
+        out = self.cheer([self.row(["Erron"], Int=1)], att=1)
+        firsts = {t.format(first="Erron") for t in H.FIRST_SALE_LINES}
+        self.assertNotIn(out[0][len(S.HYPE_MARK):], firsts)
+
+    def test_slack_unread_cheers_nothing_and_keeps_the_state(self):
+        self.cheer([self.row(["Erron"], Int=1)], att=1)
+        before = self.state.read_text()
+        self.assertEqual(self.cheer(None, att=1), [])
+        self.assertEqual(self.state.read_text(), before)
+
+    def test_switched_off_says_nothing(self):
+        from unittest import mock
+        self.cheer([], att=1)
+        with mock.patch.object(S, "HYPE", False):
+            self.assertEqual(self.cheer([self.row(["Gage"], Int=1)], att=1), [])

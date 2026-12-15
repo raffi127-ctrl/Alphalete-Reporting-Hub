@@ -474,3 +474,128 @@ def moved(day: dt.date, rows: Optional[Sequence[Dict]], *, save: bool,
         except OSError:
             pass
     return out
+
+
+# --- Lucy cheers a Spectrum sale -----------------------------------------------
+# LIKE AN AT&T SALE (Megan 2026-12-14: "have Lucy talk in the Slack for the
+# Spectrum sales like she does AT&T ... we would read the Slack post by the
+# rep. So it would be after it. That way we can still hype them up"). AT&T's
+# cheer fires off SaraPlus; Spectrum has no live feed, so the cheer fires off
+# the rep's own tally post -- a minute or two after it, in the same room
+# (#alphalete-sales is where both the reps post and Lucy talks for Raf).
+#
+# THE SAME VOICE, NOT A SECOND ONE: the lines come out of shared/sale_hype
+# under the same room key the AT&T cheers use, so a sentence the room heard
+# for an AT&T sale is not repeated for a Spectrum one, and the first-sale and
+# back-to-back lines work the same way. The :wireless: in front is the room's
+# own Spectrum mark, so it reads as a Spectrum sale.
+HYPE = True
+HYPE_MARK = ":wireless: "
+# MORE LINES THAN THIS GROWING IN ONE READ IS A BACKLOG, NOT NEWS. Two reps
+# selling in the same minute is two lines; a pile means the read was dark for
+# a while (Slack down, Lucy restarting), and a stack of cheers for sales made
+# an hour ago is the flood AT&T's catch-up rule exists to stop.
+HYPE_BACKLOG = 4
+HYPE_STATE_PATH = (Path.home() / ".config" / "recruiting-report"
+                   / "spectrum_hype_seen.json")
+
+
+def _counts(row: Dict) -> Dict[str, int]:
+    return {p: int(row.get(p, 0) or 0) for p in PRODUCTS}
+
+
+def _was_for(key: str, names: Sequence[str], was: Dict, now_keys) -> Dict:
+    """What this line stood at last read. A RENAMED line ('Amarea/Troy' re-
+    posted as 'Amarea', which day_rows folds into the new spelling) is the
+    same sale under a new key -- compared against the old spelling, it is not
+    a new sale to cheer."""
+    if key in was:
+        return was[key] or {}
+    mine = {n.lower() for n in names or ()}
+    for old, counts in was.items():
+        if old in now_keys:
+            continue
+        theirs = set(old.split("/"))
+        if theirs and (theirs <= mine or mine <= theirs):
+            return counts or {}
+    return {}
+
+
+def hype_moves(day: dt.date, rows: Optional[Sequence[Dict]], *, save: bool,
+               path: Optional[Path] = None) -> Tuple[List[Tuple[Dict, Dict]], int]:
+    """([(row, what it just added)], the day's Spectrum total at the last read).
+
+    Product by product, so the cheer knows a line grew even when only its
+    phone count did. The first read of a day records and cheers nothing, like
+    moved(): a mid-day start must not cheer the whole day again. A count that
+    drops is a correction, never news. Its own state file, so the scoreboard's
+    moved() and this never consume each other's change."""
+    if rows is None:
+        return [], 0
+    path = path or HYPE_STATE_PATH
+    try:
+        seen = json.loads(path.read_text())
+    except (OSError, ValueError):
+        seen = {}
+    was = seen.get(day.isoformat())
+    now = {_key(r): _counts(r) for r in rows}
+    out: List[Tuple[Dict, Dict]] = []
+    before = 0
+    if was is not None:
+        before = sum(int(v or 0) for c in was.values() for v in (c or {}).values())
+        for r in rows:
+            k = _key(r)
+            old = _was_for(k, r.get("names"), was, now)
+            up = {p: max(now[k][p] - int(old.get(p, 0) or 0), 0) for p in PRODUCTS}
+            if any(up.values()):
+                out.append((r, up))
+    if save:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({day.isoformat(): now}, indent=1,
+                                       sort_keys=True))
+        except OSError:
+            pass
+    return out, before
+
+
+def _display(row: Dict) -> str:
+    """The name as the room wrote it: 'Mo', 'Tori', a shared line 'Aric/Erron'."""
+    return "/".join(n.strip() for n in row.get("names") or () if n.strip())
+
+
+def hype_lines(day: dt.date, rows: Optional[Sequence[Dict]], *, room: str,
+               save: bool, att_sold_today: int = 0,
+               now: Optional[dt.datetime] = None, log=print,
+               path: Optional[Path] = None) -> List[str]:
+    """Lucy's cheer for each Spectrum line that grew since her last read.
+
+    `att_sold_today`: AT&T units the office already has today. Nothing on
+    either side before this read makes the first line the office's
+    first-sale line. Never raises into the poster: a failure is logged and
+    the read's AT&T news goes out as usual."""
+    if not HYPE:
+        return []
+    try:
+        moves, before = hype_moves(day, rows, save=save, path=path)
+        if not moves:
+            return []
+        if len(moves) > HYPE_BACKLOG:
+            log("spectrum cheer skipped: %d lines grew in one read -- a backlog, "
+                "not news (%s)" % (len(moves), ", ".join(_display(r) for r, _ in moves)))
+            return []
+        from automations.shared import sale_hype as H
+        reps = [_display(r) for r, _up in moves]
+        # The board's metric names, so the AT&T tiers and gif bar read it:
+        # a Spectrum TV is the board's DTV column.
+        sales = {_display(r): {"Int": int(r.get("Int", 0) or 0),
+                               "DTV": int(r.get("TV", 0) or 0),
+                               "NL": int(r.get("NL", 0) or 0)}
+                 for r, _up in moves}
+        lines = H.hype_batch(reps, sales, day, "att", room=room,
+                             office_first=(before == 0 and not att_sold_today),
+                             now=now or dt.datetime.now())
+        return [HYPE_MARK + l for l in lines]
+    except Exception as e:  # noqa: BLE001 -- a cheer, never the poster
+        log("spectrum cheer skipped: %s: %s" % (type(e).__name__, str(e)[:160]))
+        return []

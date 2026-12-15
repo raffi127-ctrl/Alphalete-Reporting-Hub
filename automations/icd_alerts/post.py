@@ -2430,6 +2430,33 @@ def _run(day: Optional[dt.date], *, send: bool, only: Optional[str], log,
                                       show=show, room=key,
                                       office_first=office_first,
                                       now=dt.datetime.now())
+
+        # RAF'S SPECTRUM SALES (Megan 2026-12-14), counted off the reps' own
+        # tally posts in #alphalete-sales -- Spectrum has no live tracking
+        # yet. Read once here: it feeds the standings board below (a new
+        # Spectrum line moves the board the way an AT&T sale does) AND Lucy's
+        # cheer for it, which rides in the same post as the AT&T cheers
+        # ("instead of reading Sara ... we would read the Slack post by the
+        # rep ... so we can still hype them up"). A Slack read that fails
+        # leaves spec None: no Spectrum block, no Spectrum cheer, the rest as
+        # usual. A catch-up after a dark spell cheers nothing new: the board
+        # it sends carries the day.
+        spec, spec_moved, spec_hype = None, [], []
+        from automations.alphalete_sales_board import spectrum_slack as _SS
+        if key in _SS.OFFICE_KEYS and (texts.get(key) or _SS.HYPE):
+            _slog = (lambda m, k=key: log("%-10s %s" % (k, m)))
+            spec = _SS.read_today(day, log=_slog)
+            spec_moved = _SS.moved(day, spec, save=send)
+            if not catching_up:
+                spec_hype = _SS.hype_lines(
+                    day, spec, room=key, save=send, log=_slog,
+                    att_sold_today=sum(
+                        H_SHAPE(office.campaign).total(m or {})
+                        for m in (board_sales or {}).values()))
+                for _l in spec_hype:
+                    log("%-10s spectrum cheer: %s" % (key, _l))
+        hype_lines = hype_lines + spec_hype
+        if hype_lines and not catching_up:
             hype_lines, gifs_used = _within_gif_budget(hype_lines, day, key)
         # NO STANDINGS BOARD TO SLACK ON A FIRST READ. Tried for one afternoon
         # (2026-10-06, Eveliz's empty channel) and pulled the same day: Megan,
@@ -2461,18 +2488,8 @@ def _run(day: Optional[dt.date], *, send: bool, only: Optional[str], log,
         # channel its alert, and must not stop 'Last Posted' being written (a
         # retry would re-announce).
         #
-        # RAF'S SPECTRUM SALES ride the same board (Megan 2026-12-14),
-        # counted off the reps' own tally posts in #alphalete-sales --
-        # Spectrum has no live tracking yet. A new Spectrum line moves the
-        # standings the way an AT&T sale does. A Slack read that fails leaves
-        # spec None: the board goes out without its Spectrum block.
-        spec, spec_moved = None, []
-        if texts.get(key):
-            from automations.alphalete_sales_board import spectrum_slack as _SS
-            if key in _SS.OFFICE_KEYS:
-                spec = _SS.read_today(
-                    day, log=lambda m, k=key: log("%-10s %s" % (k, m)))
-                spec_moved = _SS.moved(day, spec, save=send)
+        # RAF'S SPECTRUM SALES ride the same board: spec / spec_moved were
+        # read above, with the cheers.
         if (sold or spec_moved or (sales_baseline and merged_sales)) \
                 and texts.get(key) and key in TEXT_PAUSED:
             log("%-10s standings text paused -- %s" % (key, TEXT_PAUSED[key]))
