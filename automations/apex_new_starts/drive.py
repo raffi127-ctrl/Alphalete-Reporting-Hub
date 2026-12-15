@@ -1898,6 +1898,57 @@ def go_tab(page, apex_id, path: str, *, people=None, log=print) -> bool:
                                 % (path, type(e).__name__))
             else:
                 log("    no link to %s on this page" % path)
+                # A CREATE FORM THAT WILL NOT LET GO IS NOT A DEAD END.
+                #
+                # Every route out of /employees/new goes through the Angular
+                # router, and on a form Apex considers dirty the router's own
+                # guard cancels them all: the reload times out, __ansGoSpa
+                # does nothing, the nav link is swallowed. A live run of 26
+                # (release .13) created six people and then said "the Roster
+                # link did not land" for every one of them -- the page it had
+                # to leave was the page it had just saved from.
+                #
+                # A full-page `goto` is not the router. It replaces the
+                # document, so the guard has nothing to cancel: the
+                # create-form probe on the real site measured this escape at
+                # 0.4s while the reload beside it timed out. Reached only
+                # here, AFTER the roster and its own Edit button have had
+                # their turn -- on a held create form the roster cannot be
+                # got to at all, which is the whole reason a typed address
+                # is the one thing left. The id is already known by now, so
+                # the 302-to-change-password that ruled a typed URL out in
+                # November cannot apply.
+                #
+                # The beforeunload is answered for the length of this one
+                # navigation and the handler taken straight off again, so
+                # nothing later in the walk gets a dialog accepted for it.
+                if where and "/employees/new" in (page.url or "").lower():
+                    def _leaving(d):
+                        try:
+                            d.accept()
+                        except Exception:          # noqa: BLE001
+                            pass
+                    try:
+                        page.on("dialog", _leaving)
+                    except Exception:              # noqa: BLE001
+                        _leaving = None
+                    try:
+                        page.goto(where, wait_until="commit", timeout=20000)
+                        page.wait_for_timeout(1500)
+                        log("    the create form would not let go -- went "
+                            "straight to %s (%s)"
+                            % (path, "landed" if where in (page.url or "")
+                               else "still on %s" % page.url))
+                    except Exception as e:         # noqa: BLE001
+                        log("    leaving the create form by address raised "
+                            "(%s)" % type(e).__name__)
+                    finally:
+                        if _leaving is not None:
+                            try:
+                                page.remove_listener("dialog", _leaving)
+                            except Exception:      # noqa: BLE001
+                                pass
+                    reinject(page, log=log)
 
     if where not in (page.url or ""):
         log("    did not land on %s (sitting on %s)" % (path, page.url))

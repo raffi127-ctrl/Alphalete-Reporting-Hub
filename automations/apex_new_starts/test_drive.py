@@ -1857,3 +1857,46 @@ def test_a_fresh_tab_that_cannot_reach_the_roster_is_not_handed_back():
             raise AssertionError("the old tab must not be closed on failure")
 
     assert drive.fresh_tab(Old(), log=lambda *a: None) is None
+
+
+def test_a_stuck_create_form_is_left_by_address():
+    """The router's guard cancels every in-app route off a dirty create form.
+    A full-page goto is not the router, so it is tried before giving up --
+    measured at 0.4s on the real site while the reload beside it timed out."""
+    went = []
+
+    class P:
+        url = "https://apex.example.com/employees/new"
+
+        def evaluate(self, *a, **k):
+            return ""
+
+        def wait_for_timeout(self, *a, **k):
+            pass
+
+        def goto(self, url, **k):
+            went.append(url)
+            P.url = "https://apex.example.com" + url
+
+        def on(self, *a, **k):
+            pass
+
+        def remove_listener(self, *a, **k):
+            pass
+
+        def click(self, *a, **k):
+            pass
+
+        def wait_for_load_state(self, *a, **k):
+            pass
+
+        def reload(self, *a, **k):
+            raise TimeoutError("the guard cancels it")
+
+        def wait_for_url(self, *a, **k):
+            raise TimeoutError("never leaves")
+
+    page = P()
+    drive.go_tab(page, "77", "employment-record", people=[{"name": "A B"}],
+             log=lambda *a: None)
+    assert went == ["/employees/77/edit/employment-record"], went
