@@ -563,10 +563,20 @@ def _apex_state(ready, log=print) -> Dict:
             if not drive.to_roster(s.page, log=log):
                 return {"unknown": names}
             need = drive.triage(s.page, [{"name": n} for n in names], log=log)
+            # EVERYONE WHO IS NOT ALREADY ACTIVE, not just the ones triage
+            # could not place. "Added" has never meant active: the run fills
+            # the three tabs and saves them, and there is no step anywhere in
+            # this package that moves a record from Pending to Active -- so a
+            # person can be saved twice over and still read "pending" on the
+            # roster, which is exactly what Angeline Santis did (Megan,
+            # 2026-12-15: "still shows as pending").
+            #
+            # So the read covers a Pending record too, because the action
+            # that moves one is the thing nobody here knows yet.
             aside = [n for n in names
-                     if (need.get(n) or {}).get("need") == drive.BY_HAND]
+                     if (need.get(n) or {}).get("need") != drive.ALREADY]
             if aside:
-                log("  reading the %d record(s) triage could not place"
+                log("  reading the %d record(s) that are not active yet"
                     % len(aside))
                 stuck = _why_not_active(s.page, aside, log=log)
     except Exception as e:          # noqa: BLE001

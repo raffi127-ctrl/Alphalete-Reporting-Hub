@@ -1254,6 +1254,8 @@ def test_the_dry_run_reads_the_records_it_cannot_place():
     import inspect
     src = inspect.getsource(eco_run._apex_state)
     assert "_why_not_active(" in src
-    assert "drive.BY_HAND" in src, "it reads the ones triage put aside"
+    assert "drive.ALREADY" in src, (
+        "it reads everyone who is not active yet, not just BY_HAND -- "
+        "'added' has never meant active")
     assert src.index("triage(") < src.index("_why_not_active("), (
         "triage decides who is stuck before any record is opened")
