@@ -326,6 +326,15 @@ class Thread(unittest.TestCase):
         R.post_thread(self.pics, TODAY, log=lambda *_a: None)
         self.assertEqual(self.posted(), [])
 
+        # a board put right again later the same day: one line says why, then the board
+        said = self.client.chat_postMessage.call_count
+        R.post_thread({"revenue_board": self.pics["revenue_board"]}, TODAY, log=lambda *_a: None, force=True, say="It was missing an order.")
+        self.assertEqual(self.client.chat_postMessage.call_count, said + 1)
+        self.assertEqual(self.client.chat_postMessage.call_args.kwargs["text"], "*It was missing an order.*")
+        self.assertEqual([p.split("*")[1] for p in self.posted()], ["NDS Revenue Board"])
+        R.post_thread({}, TODAY, log=lambda *_a: None, say="Nothing to show.")        # nothing built, nothing said
+        self.assertEqual(self.client.chat_postMessage.call_count, said + 1)
+
 
 if __name__ == "__main__":
     unittest.main()

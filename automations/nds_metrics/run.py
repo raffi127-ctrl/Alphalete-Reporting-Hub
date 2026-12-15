@@ -2750,10 +2750,11 @@ def _redo_from_tableau(client, ts, sp: Path, state: dict, artifacts, today, log=
 
 
 def post_thread(artifacts, today, log=print, force: bool = False,
-                slot=(), named=()) -> None:
+                slot=(), named=(), say: str = "") -> None:
     """Open (once a day) or extend today's thread. `slot` = the AT_POST_TIME
     sections this run fetches at their slot: all of them on the morning run,
-    only the named ones on an --only run."""
+    only the named ones on an --only run. `say` = one line before the boards
+    in a thread that is already open (why they are there again)."""
     from automations.shared.slack_metrics_post import _client
     from automations.nds_metrics import sara_orderlog
     client = _client()
@@ -2774,6 +2775,8 @@ def post_thread(artifacts, today, log=print, force: bool = False,
         log(f"[nds] opened thread {ts} in {CHANNEL[0]}")
         from automations.shared.slack_metrics_post import pin_message
         pin_message(client, CHANNEL[1], ts, log=log)
+    elif say.strip() and any(artifacts.values()):
+        client.chat_postMessage(channel=CHANNEL[1], thread_ts=ts, text="*%s*" % say.strip())
     for (sid, emoji, title, _fn) in postable_sections():
         if sid in AT_POST_TIME:
             if sid in slot:
@@ -2948,6 +2951,9 @@ def main(argv=None) -> int:
     ap.add_argument("--force", action="store_true",
                     help="re-post sections already in today's thread state "
                          "(replace a bad one); pair with --only")
+    ap.add_argument("--say", default="", metavar="WORDS",
+                    help="with --post: one line in the open thread before the boards, e.g. why --force puts them "
+                         "there again")
     ap.add_argument("--rep-check", action="store_true",
                     help="read-only: the per-rep order-log pictures vs the morning activation revenue "
                          "overview vs the last deposit (CS tab), per rep and per order; logs only")
@@ -3174,7 +3180,7 @@ def main(argv=None) -> int:
     if a.dm:
         dm_previews(artifacts, a.dm)
     if a.post:
-        post_thread(artifacts, today, force=a.force, slot=slot, named=only or ())
+        post_thread(artifacts, today, force=a.force, slot=slot, named=only or (), say=a.say)
     if a.post or a.tab:
         # Every morning after the thread (Carlos 2026-10-29): the same lines the
         # order-log workbook carries, merged into the "NDS Order Log" tab on the
