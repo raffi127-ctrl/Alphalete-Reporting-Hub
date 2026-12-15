@@ -180,6 +180,30 @@ class Words(unittest.TestCase):
         self.assertIsNone(R.source_for("team_tree"))
 
 
+class OfficeChurnTable(unittest.TestCase):
+    """His own Wireless Churn row: the NDS CHURN box's counts by Tableau's buckets, on a SaraPlus morning only."""
+
+    def tearDown(self):
+        os.environ.pop(SO.ENV, None)
+
+    def test_counts_and_title(self):
+        from automations.nds_metrics import owner_churn as OC
+        rows = (row("DSI1", "2145550101", "Posted", "Active", act="12/01/26") + row("DSI2", "2145550102", "Disconnected", "Disconnected", act="12/02/26")
+                + row("DSI3", "2145550103", "Posted", "Active", act="10/30/26") + row("DSI4", "2145550104", "Shipped", "Shipped"))
+        unit = [r for r in rows if r[-2] == "Unit Count"]
+        got = {}
+        with mock.patch("automations.b2b_metrics.rep_boards._capture_board", side_effect=lambda html, out, width: got.update(html=html) or out):
+            OC.office_picture(HEADER, unit, TODAY, Path("x.png"), log=got.setdefault("log", []).append)
+        self.assertIn("WIRELESS CHURN — OUR OFFICE — DECEMBER 15, 2026 (SARAPLUS)", got["html"])
+        self.assertIn("NON-BYOD off the order log: 0-30 Day 1/2  30 Day 0/1  60 Day 0/0  90 Day 0/0", got["log"][0])
+        self.assertNotIn("OWNERS", got["html"])
+
+    def test_only_on_a_saraplus_morning(self):
+        self.assertNotIn("office_churn", [s[0] for s in R.thread_sections()])
+        os.environ[SO.ENV] = "1"
+        self.assertIn("office_churn", [s[0] for s in R.thread_sections()])
+
+
 class Thread(unittest.TestCase):
     """The SaraPlus thread says what it is; Tableau's copies post again under it, nothing deleted."""
 

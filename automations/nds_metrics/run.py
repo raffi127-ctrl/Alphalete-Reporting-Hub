@@ -94,9 +94,12 @@ SOURCES: Dict[str, str] = {
 
 # Carlos 2026-12-15 ("Tableau is down ... do as many of the reports as possible based off of Sara Plus reporting"):
 # the boards a --from-sara run builds off the stand-in order log (sara_orderlog), and the ones only Tableau can draw.
-FROM_LOG = {"revenue_board", "team_leaderboard"} | {
+FROM_LOG = {"revenue_board", "team_leaderboard", "office_churn"} | {
     sid for sid, src in SOURCES.items() if src == "Tableau" and sid != "activation_by_week_tableau"}
 TABLEAU_ONLY = {"activation_by_week_tableau", "rep_tiers", "top_reps"}
+# Carlos's own row of "Owners — Wireless Churn", on a SaraPlus morning only: the rest of the year Lucy 1 posts the
+# whole table off Tableau (owner_churn).
+SARA_ONLY = {"office_churn"}
 
 
 def source_for(sid: str) -> Optional[str]:
@@ -1463,6 +1466,15 @@ def build_churn_by_rep_png(cols, crew, today, log=print) -> Path:
         list(BUCKETS), [], sections, OUT_DIR / "nds_churn_by_rep.png", layout="row")
 
 
+def build_office_churn(cols, crew, today, log=print) -> Path:
+    """The Wireless Churn table (Non-BYOD | BYOD | both, by Tableau's churn buckets, the tier charts beside it) for
+    Carlos's office, off the SaraPlus stand-in order log (Carlos 2026-12-15: "I also don't see the churn table on
+    here"). SARA_ONLY: owner_churn.py draws the owners' one off Tableau every other day."""
+    from automations.nds_metrics import owner_churn
+    return owner_churn.office_picture(cols.header, getattr(cols, "owner_lines", None) or crew, today,
+                                      OUT_DIR / f"nds_office_churn_{today.isoformat()}.png", log=log)
+
+
 def churn_rep_order(agg: Dict[tuple, dict]) -> List[tuple]:
     """The (rep, product) keys of a churn-by-rep aggregate, worst 0-30 day
     churn first (Carlos 2026-11-14: "instead of organizing it alphabetically,
@@ -2463,8 +2475,9 @@ AT_POST_TIME_COPIER = {"nds_tracker": "tracker_copy",
 
 def thread_sections():
     """The sections the morning thread lists and posts."""
-    return [sec for sec in SECTIONS
-            if sec[0] not in HELD_FROM_THREAD | RETIRED | ON_REQUEST]
+    from automations.nds_metrics import sara_orderlog
+    out = HELD_FROM_THREAD | RETIRED | ON_REQUEST | (set() if sara_orderlog.on() else SARA_ONLY)
+    return [sec for sec in SECTIONS if sec[0] not in out]
 
 
 def postable_sections():
@@ -2541,6 +2554,8 @@ SECTIONS = [
      build_customer_churn),
     ("churn_by_rep", "\U0001F4C9", "NDS Churn by Rep",
      build_churn_by_rep_png),
+    # Carlos 2026-12-15, a SaraPlus morning only (SARA_ONLY).
+    ("office_churn", "\U0001F43A", "NDS Wireless Churn", build_office_churn),
     # Carlos 2026-11-07: the Tableau "Order Tiered Bonus - Rep Ranking" view
     # filtered to his owner (posted on B2B before, never on NDS) and the
     # workbook's "Top 100 Reps View" (top 50), every morning.
@@ -2606,8 +2621,10 @@ def thread_header(today: dt.date) -> str:
 # - activation_combined + team_activation_week + team_rep_activation (Carlos
 # 2026-12-14: the four-week team boards replace it in the file and the thread).
 # + activation_by_team (same day: the 6-week activation rate by team).
+# + office_churn (Carlos 2026-12-15) -- takes the owners' Wireless Churn page's place in the file on a SaraPlus
+# morning; Lucy 1's table replaces it there when Tableau is back.
 TEXT_SECTIONS = {"customer_churn", "churn_by_rep", "revenue_board",
-                 "teams_board", "team_leaderboard",
+                 "teams_board", "team_leaderboard", "office_churn",
                  "team_activation_week", "team_rep_activation", "activation_by_team"}
 # In the thread every morning, but TEXTED only on a run that names it with
 # --only (Carlos 2026-12-09 asked for the morning thread, not a daily text;
@@ -3137,6 +3154,8 @@ def main(argv=None) -> int:
             continue                      # cancelled / on request: built only when named by --only
         if sid in AT_POST_TIME and not only:
             continue                      # fetched at its slot by post_thread
+        if sid in SARA_ONLY and not (a.from_sara or only):
+            continue
         if a.from_sara and sid in TABLEAU_ONLY:
             print(f"[nds] {sid}: only Tableau draws it -- waiting")
             continue

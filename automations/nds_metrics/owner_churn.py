@@ -489,15 +489,15 @@ def table_html(offices: Sequence["OfficeChurn"]) -> str:
             % (head1, head2, "".join(trs)))
 
 
-def picture_html(offices: Sequence["OfficeChurn"], today: dt.date) -> str:
+def picture_html(offices: Sequence["OfficeChurn"], today: dt.date, who: str = "OWNERS", tail: str = "") -> str:
     """The whole picture: title with the date, the table, the two tier charts
     stacked on its right (Non-BYOD on top). No subtitle (Carlos 12/06)."""
     from automations.b2b_metrics.rep_boards import _CSS
     charts = ('<div class="charts">%s%s</div>'
               % (tier_chart_html(False, our_tier(offices, "nonbyod")),
                  tier_chart_html(True, our_tier(offices, "byod"))))
-    title = "WIRELESS CHURN — OWNERS — %s %d, %d" % (today.strftime("%B").upper(), today.day,
-                                                      today.year)
+    title = "WIRELESS CHURN — %s — %s %d, %d%s" % (who, today.strftime("%B").upper(), today.day,
+                                                    today.year, tail)
     return ("<html><head><meta charset='utf-8'>%s%s</head><body>"
             '<div class="board"><div class="title">%s</div>'
             '<div class="siderow" style="display:flex;gap:36px;align-items:flex-start;'
@@ -509,6 +509,24 @@ def picture_png(offices: Sequence["OfficeChurn"], today: dt.date, out_dir: Path 
                 file_name: str = "owner_churn.png") -> Path:
     from automations.b2b_metrics.rep_boards import _capture_board
     return _capture_board(picture_html(offices, today), out_dir / file_name, width=2000)
+
+
+def office_picture(header: Sequence[str], rows: list, today: dt.date, out: Path, log=print) -> Path:
+    """OUR_OFFICE's row of the table off the day's order log instead of Tableau's churn views, for a day Tableau is
+    down (Carlos 2026-12-15, on the SaraPlus morning: "I also don't see the churn table on here. That one should be
+    easy to make from [SaraPlus]"). `rows` = every line on his owner. Counted like the NDS CHURN tab's box, so the
+    0-30 Day cells are that report's Non-BYOD and BYODs rows; a bucket with no activations stays blank (the office's
+    first NDS sale was 10/19)."""
+    from automations.b2b_metrics.rep_boards import _capture_board
+    total, per_cls = office_churn(header, rows, today)
+    o = OfficeChurn(OUR_OFFICE, "NDS", total, per_cls, len(rows))
+    o.views = {"nonbyod": {b: {k: (per_cls["wireless"].get(b) or {}).get(k, 0) for k in ("act", "disc")} for b, _lo, _hi in BUCKETS},
+               "byod": {b: {k: (per_cls["byod"].get(b) or {}).get(k, 0) for k in ("act", "disc")} for b, _lo, _hi in BUCKETS},
+               "phones": o.phones_from_log()}
+    for kind in KINDS:
+        log("[owner-churn] %s %s off the order log: %s" % (o.label, KIND_LABEL[kind], "  ".join(
+            "%s %d/%d" % (b, o.views[kind][b]["disc"], o.views[kind][b]["act"]) for b, _lo, _hi in BUCKETS)))
+    return _capture_board(picture_html([o], today, who="OUR OFFICE", tail=" (SARAPLUS)"), out, width=2000)
 
 
 def log_office(o: OfficeChurn, log=print) -> None:

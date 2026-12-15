@@ -107,7 +107,7 @@ class OnRequest(unittest.TestCase):
         morning = [s[0] for s in R.thread_sections()]
         self.assertEqual(morning[morning.index("pct_on_board") + 1], "teams_board")
         postable = [s[0] for s in R.postable_sections()]
-        self.assertEqual([s for s in postable if s not in R.ON_REQUEST], morning)
+        self.assertEqual([s for s in postable if s not in R.ON_REQUEST | R.SARA_ONLY], morning)
         for sid in R.HELD_FROM_THREAD | R.RETIRED:
             self.assertNotIn(sid, postable)
 

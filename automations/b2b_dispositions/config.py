@@ -222,6 +222,8 @@ TEXT_ROUTES = {
     ("NDS METRICS", "nds_team_rep_activation"): ["BUNDLE:morning:team_rep_activation"],
     # ... and the 6-week activation rate by team (same day: "i like this one too")
     ("NDS METRICS", "nds_activation_by_team"): ["BUNDLE:morning:activation_by_team"],
+    # Carlos's own Wireless Churn row on a morning Tableau is down (2026-12-15), in the owners' churn page's place
+    ("NDS METRICS", "nds_office_churn"): ["BUNDLE:morning:owner_churn"],
     # The NDS Sales Board's Teams box, when Carlos asks for it (nds_metrics
     # ON_REQUEST). Carlos 2026-11-19: "as text message to the Aplayer and
     # leaders chat".
