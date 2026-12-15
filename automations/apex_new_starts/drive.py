@@ -65,7 +65,17 @@ def load(page, people: Optional[List[Dict]] = None, week: str = "",
     four" is a different problem from "none", and a missing one must never be
     called and read back as Apex refusing something.
     """
-    page.evaluate(script(people, week))
+    # REMEMBER WHAT WAS INJECTED. A reload drops every entry point, and the
+    # run then stands on a page with no engine: to_roster loses its SPA hop,
+    # falls back to the nav link and cannot move, which is what the create
+    # form looked like for five rounds (probe_create, 2026-12-14 -- the
+    # reload itself took 0.1s; it was the empty page after it that stuck).
+    src = script(people, week)
+    try:
+        page._ans_script = src           # noqa: SLF001 -- our own attribute
+    except Exception:                    # noqa: BLE001
+        pass
+    page.evaluate(src)
     got = page.evaluate(
         "(names) => names.filter(n => typeof window[n] !== 'undefined')",
         list(ENTRY_POINTS))
@@ -87,6 +97,24 @@ def ready(page) -> bool:
     except Exception:          # noqa: BLE001
         return False
     return len(got) == len(ENTRY_POINTS)
+
+
+def reinject(page, log=print) -> bool:
+    """Put the engine back after a reload. Returns whether it is there now.
+
+    A page that never had `load` called on it has nothing to put back: that
+    is False, not an exception, because the caller's next move is the same
+    either way -- it cannot drive this page.
+    """
+    src = getattr(page, "_ans_script", None)
+    if not src:
+        return False
+    try:
+        page.evaluate(src)
+    except Exception as e:               # noqa: BLE001
+        log("  could not put the Apex script back: %s" % type(e).__name__)
+        return False
+    return ready(page)
 
 
 def _plain(value) -> str:
@@ -297,6 +325,22 @@ def to_roster(page, log=print) -> bool:
                     log("  reload (%s) failed: %s" % (how, type(e).__name__))
             if done:
                 page.wait_for_timeout(2500)
+                # THE PAGE IS CLEAN AND EMPTY-HANDED. The reload drops every
+                # entry point the run drives Apex with, so the nav link is all
+                # that is left and the nav link is what did not work -- the
+                # probe measured exactly this: reload ok in 0.1s, then still
+                # on /employees/new. Put the engine back, then ask it to move,
+                # which is the hop that works inside this app.
+                if reinject(page, log=log):
+                    log("  engine back after the reload")
+                    try:
+                        page.evaluate(
+                            "() => window.__ansGoSpa && window.__ansGoSpa('/roster')")
+                        page.wait_for_url("**/roster**", timeout=12000)
+                    except Exception:    # noqa: BLE001
+                        pass
+                else:
+                    log("  the engine did not come back after the reload")
         if said:
             log("  a page modal was holding it -- %s" % said)
             page.wait_for_timeout(900)

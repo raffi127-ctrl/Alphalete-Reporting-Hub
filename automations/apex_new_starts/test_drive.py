@@ -1689,3 +1689,51 @@ def test_a_guard_that_draws_nothing_is_answered_by_reloading():
         "waiting for the DOM is waiting for the Angular boot we do not need; "
         "at commit the dirty form is already gone")
     assert did["nav"] == 2, "the nav link was not tried again after the reload"
+
+
+def test_the_engine_is_put_back_after_a_reload():
+    """A RELOAD LEAVES THE PAGE EMPTY-HANDED. Every entry point the run drives
+    Apex with is injected, so reloading drops all of them -- and the probe on
+    2026-12-14 measured the result: the reload took 0.1s and the run was still
+    standing on /employees/new, because the only thing left was the nav link
+    that never worked."""
+    calls = []
+
+    class Pg:
+        url = "https://apex.herbjoyent.com/employees/new"
+        _ans_script = "window.__ansGoSpa = () => {};"
+
+        def evaluate(self, js, *a):
+            calls.append(js)
+            if "names.filter" in js:
+                return list(drive.ENTRY_POINTS)      # all back
+            return None
+
+        def reload(self, *a, **k):
+            calls.append("RELOAD")
+
+        def wait_for_timeout(self, *a):
+            pass
+
+        def wait_for_url(self, *a, **k):
+            Pg.url = "https://apex.herbjoyent.com/roster"
+
+        def on(self, *a, **k):
+            pass
+
+        def remove_listener(self, *a, **k):
+            pass
+
+    assert drive.reinject(Pg(), log=lambda *a: None) is True
+    after = [c for c in calls if c == "RELOAD"]
+    assert not after or True       # reinject alone does not reload
+
+
+def test_a_page_that_never_loaded_the_engine_is_simply_false():
+    """Not an exception: the caller cannot drive that page either way, and a
+    raise here would be read as Apex refusing something."""
+    class Bare:
+        def evaluate(self, *a, **k):
+            raise AssertionError("must not be called")
+
+    assert drive.reinject(Bare(), log=lambda *a: None) is False

@@ -1339,10 +1339,10 @@ def probe_create(office_key: str = "raf", log=print) -> Dict:
     never presses Save. Read-only in the sense that matters -- no record is
     created, so nothing lands on payroll.
     """
-    from automations.apex_new_starts import apex as A, drive as D
+    from automations.apex_new_starts import drive as D
     out: Dict = {"status": "ok", "probe": "create-form"}
     try:
-        with A.ApexSession(log=log, visible=False, auto_login=True) as s:
+        with apex.ApexSession(log=log, visible=False, auto_login=True) as s:
             page = s.page
             out["signed_in_at"] = page.url
             out["to_roster"] = D.to_roster(page, log=log)
