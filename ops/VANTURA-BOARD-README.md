@@ -2251,3 +2251,15 @@ Carlos: "Looks like the dropdown menu on the NDS sales board for the team select
 - **Trainer typed on the board writes the Roll Call's Trainer by itself** (`onEdit` → `writeRoll`); an API write needs both cells.
 - Picture: `sales_boards/teams_box.picture_rows` stops above "Unaccounted For". `box_rows` still returns the whole box: the live sales text (`icd_alerts/vantura_teams`) reads its team names from it.
 - Backup of the dropdown rules before the change: `~/.config/recruiting-report/backups/nds_board_dropdowns_before_2026-12-11.json`.
+
+## 2026-12-14 — Field Status 3 weeks short all week (WE 12.20): `dailyFieldStatus` now reads WeekData K2
+
+**Carlos: "shouldnt 2nd weeks be a certain colors on the car rides?" → "yes fix it".**
+
+- **Symptom:** none of last week's 8 NDS new starts (Roll Call WE 12.13) was yellow on the Stations car rides. Their Field Status (col N) was blank. John Escobedo and Rocco Dichiara were yellow as "2nd Wk", but they were really in their 5th week. Every rep's count on both boards was 3 weeks short.
+- **Root cause:** `dailyFieldStatus` took "today" from WeekData **J2**, the week label. `week_roll` writes that label as a NUMBER (`float(new_we)`), so 12.20 is stored as 12.2, and `weDate("12.2")` reads it as Dec 2. A start after Dec 2 gave w < 1, which blanks the cell. `rollCallNewWeek` already rebuilds J3 from K3 for the same reason (9/19), but this function never got that fix.
+  - Do NOT "fix" J2 to text. The board's AS3 is `INDEX(K, MATCH(VALUE($B$2), WeekData!$J$2:$J$200, 0))`, so J must stay numeric.
+- **Fix (script, API PUT to HEAD; backups `vantura_script_{before,after}_2026-12-14.json`):** `dailyFieldStatus` takes the newest Sunday from **K2** (a real date). The J2 label and then B2 are only fallbacks.
+- **Data fix the same day:** col N on NDS (29 cells) and Verizon (24 cells), recomputed by a Python copy of the function's rules (earliest Roll Call week, unique-prefix name match, ordinal). Verizon P12 Jared Levi Martinez went to Entry Level, which is the `progressTrainingStatus` rule at 3rd Wk. A re-run of the copy showed 0 changes. Car rides checked afterwards: the 2nd weeks show yellow.
+- **Still open:** the webapp deployment, which is the code the Monday flip poke (`?action=rollcallflip`) runs, still has the old line until someone clicks Deploy → Manage deployments → New version.
+  - That matters only on a Monday whose new week ends on the 10th, 20th or 30th. The next one is Mon 1/4/2027 (WE 1.10). The counts would be 1 short from about 6:30am until the 9am HEAD trigger re-runs the function.
