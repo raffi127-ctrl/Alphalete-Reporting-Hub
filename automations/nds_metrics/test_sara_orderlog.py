@@ -1,0 +1,235 @@
+"""The SaraPlus stand-in for a day Tableau is down (sara_orderlog). No network; made-up people.
+
+  python -m unittest automations.nds_metrics.test_sara_orderlog
+"""
+import datetime as dt
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from automations.nds_metrics import run as R
+from automations.nds_metrics import sara_fill
+from automations.nds_metrics import sara_orderlog as SO
+
+D = dt.date
+TODAY = D(2026, 12, 15)
+HEADER = ["Owner & Office", "Rep", "rep.Rep Number", "sp.Order Date (copy)", "Customer Name", "sp.SPM Number",
+          "Product Type (Broken Out)", "spe.Name", "spe.TN", "spe.TN Type", "spe.Wireless Type", "Device Description",
+          "Wireless Installment Plan", "Package", "DTR Status", "spe.Status", "DTR Active Date", "spe.dtr Posted Date",
+          "Status Date", "IF/OOF", "Auto Bill Pay", "cl.DD Date", "Rep Tier Bonus Status", "Measure Names", "Measure Values"]
+OWNER = "CARLOS HIDALGO TX [office]"
+
+
+def row(order, tn, dtr="Confirmed", spe="Shipped", sold="12/10/2026", line="", act="", prod="WIRELESS", owner=OWNER, dd=""):
+    one = [owner, "Ana Maria Lopez", "111", sold, "Pat Doe", order, prod, line or "SPE-%s-%s" % (order, tn), tn, "Port",
+           "Phone", "iPhone 18 - 256GB - Black", "Pending", "AT&T Premium 2.0", dtr, spe, act, act, "", "IF", "", dd, "",
+           "Unit Count", "1"]
+    return [one, one[:-2] + ["Sales (All) (1)", "1"]]
+
+
+def feed(order, tn, status, sold="12/10/2026", idx="1", rep="Ana Maria Lopez", device="iPhone 18 - 256GB - Black",
+         plan="AT&T Extra 2.0", kind="Port"):
+    return {"order_id": order, "customer": "Pat Doe", "order_date": sold, "salesperson": rep, "order_status": "",
+            "line_idx": idx, "line_type": kind, "device_type": "Smartphone", "tn": tn, "device": device, "plan": plan,
+            "line_status": status, "ship_date": "", "delivered": "", "port_status": ""}
+
+
+class Rebuild(unittest.TestCase):
+    def make(self, rows, lines, act=None, dead=None, **kw):
+        header, out, c = SO.rebuild(HEADER, [r for pair in rows for r in pair], lines, act or {}, dead or {}, **kw)
+        self.assertEqual(header, HEADER + [sara_fill.SOURCE_COL])
+        self.assertTrue(all(len(r) == len(header) for r in out))
+        unit = [r for r in out if r[HEADER.index("Measure Names")] == "Unit Count"]
+        self.assertEqual(len(out), 2 * len(unit))
+        return [dict(zip(header, r)) for r in unit], c
+
+    def test_active_on_saraplus_is_posted_on_its_day(self):
+        got, c = self.make([row("DSI1", "2145550101")], [feed("DSI1", "2145550101", "Active")], act={0: D(2026, 12, 13)})
+        self.assertEqual((got[0]["DTR Status"], got[0]["DTR Active Date"], got[0]["spe.Status"]), ("Posted", "12/13/2026", "Active"))
+        self.assertEqual((c["activated"], got[0]["Active Source"]), (1, "SaraPlus"))
+
+    def test_att_posting_stands(self):
+        got, _c = self.make([row("DSI1", "2145550101", "Posted", "Active", act="12/11/26")],
+                            [feed("DSI1", "2145550101", "Active")], act={0: D(2026, 12, 13)})
+        self.assertEqual((got[0]["DTR Active Date"], got[0]["Active Source"]), ("12/11/26", ""))
+
+    def test_disconnected_after_posting(self):
+        got, c = self.make([row("DSI1", "2145550101", "Posted", "Active", act="11/20/26")],
+                           [feed("DSI1", "2145550101", "Disconnected")], dead={0: D(2026, 12, 12)})
+        self.assertEqual((got[0]["DTR Status"], got[0]["Status Date"], got[0]["DTR Active Date"]),
+                         ("Disconnected", "12/12/2026", "11/20/26"))
+        self.assertEqual(c["disconnected"], 1)
+
+    def test_cancelled_before_posting_and_dead_stays_dead(self):
+        got, c = self.make([row("DSI1", "2145550101"), row("DSI2", "2145550102", "Canceled", "Cancelled")],
+                           [feed("DSI1", "2145550101", "Cancelled"), feed("DSI2", "2145550102", "Active")],
+                           act={1: D(2026, 12, 13)}, dead={0: D(2026, 12, 13)})
+        self.assertEqual([g["DTR Status"] for g in got], ["Canceled", "Canceled"])
+        self.assertEqual((c["canceled"], c["activated"]), (1, 0))
+
+    def test_a_line_sold_since_is_added_once_per_measure(self):
+        got, c = self.make([row("DSI1", "2145550101", sold="12/13/2026")],
+                           [feed("DSI1", "2145550101", "Shipped", sold="12/13/2026"),
+                            feed("DSI9", "2145550109", "Port Approved", sold="12/14/2026", rep="ANA LOPEZ"),
+                            feed("DSI9", "", "", sold="12/14/2026", idx="2", device="BYOD", plan="AT&T Value 2.0")],
+                           footprint=lambda login, day: "IF" if day == D(2026, 12, 14) else "OOF")
+        new = [g for g in got if g["sp.SPM Number"] == "DSI9"]
+        self.assertEqual((len(got), len(new), c["sold since"]), (3, 2, 2))
+        self.assertEqual({g["Rep"] for g in new}, {"Ana Maria Lopez"})            # the export's spelling
+        self.assertEqual({(g["IF/OOF"], g["sp.Order Date (copy)"], g["rep.Rep Number"]) for g in new}, {("IF", "12/14/2026", "111")})
+        self.assertEqual(sorted(g["Device Description"] for g in new), ["BYOD", "iPhone 18 - 256GB - Black"])
+        self.assertEqual(len({g["spe.Name"] for g in new}), 2)                    # each its own line
+
+    def test_older_orders_tableau_never_had_stay_out(self):
+        got, c = self.make([row("DSI1", "2145550101", sold="12/13/2026")],
+                           [feed("DSI1", "2145550101", "Shipped", sold="12/13/2026"), feed("DSI5", "2145550105", "Shipped", sold="12/08/2026")])
+        self.assertEqual((len(got), c["older, never on Tableau's log (left out)"]), (1, 1))
+
+    def test_numbers(self):
+        # an SPM order SaraPlus files under its own id; a number not given yet when Tableau pulled
+        rows = row("SPM7", "2145550107") + row("DSI2", "")
+        sh = SO._Sheet(HEADER)
+        hit, new = SO.pair(sh, rows, [feed("DSI70", "2145550107", "Active"), feed("DSI2", "2145550102", "Shipped")])
+        self.assertEqual((hit, new), ({0: 0, 1: 0, 2: 1, 3: 1}, []))
+        # the same number on a newer order is another sale, never the old row's status
+        rows = row("DSI1", "2145550101", "Canceled", "Cancelled")
+        hit, new = SO.pair(sh, rows, [feed("DSI1", "2145550199", "Cancelled"), feed("DSI8", "2145550101", "Active")])
+        self.assertEqual((hit, new), ({0: 0, 1: 0}, [1]))
+
+    def test_other_owners_are_left_out(self):
+        got, _c = self.make([row("DSI1", "2145550101"), row("DSI4", "2145550104", owner="SOMEONE ELSE")], [feed("DSI1", "2145550101", "Shipped")])
+        self.assertEqual([g["sp.SPM Number"] for g in got], ["DSI1"])
+
+    def test_internet_air_comes_off_the_order_history(self):
+        air = [{"order_id": "DSI6", "rep": "Ana Lopez", "order_date": "12/14/2026", "customer": "Sam Poe", "status": "Scheduled",
+                "installed": None, "canceled": None, "abp": "Y"},
+               {"order_id": "DSI3", "rep": "Ana Lopez", "order_date": "12/09/2026", "customer": "Lee Roe", "status": "Active",
+                "installed": D(2026, 12, 12), "canceled": None, "abp": "Y"}]
+        got, c = self.make([row("DSI1", "2145550101", sold="12/13/2026"), row("DSI3", "", "Confirmed", "Scheduled", prod="AIR")],
+                           [feed("DSI1", "2145550101", "Shipped", sold="12/13/2026")], air=air)
+        by = {g["sp.SPM Number"]: g for g in got}
+        self.assertEqual((by["DSI3"]["DTR Status"], by["DSI3"]["DTR Active Date"]), ("Posted", "12/12/2026"))
+        self.assertEqual((by["DSI6"]["Product Type (Broken Out)"], by["DSI6"]["Auto Bill Pay"]), ("AIR", "Y"))
+        self.assertEqual((c["Air sold since"], c["Air activated"]), (1, 1))
+
+
+class Days(unittest.TestCase):
+    def test_activation_never_before_the_sale(self):
+        lines = [feed("DSI1", "2145550101", "Active", sold="12/14/2026"), feed("DSI2", "2145550102", "Active", sold="12/14/2026"),
+                 feed("DSI3", "2145550103", "Cancelled", sold="12/01/2026")]
+        state = {"2145550101": {"order_id": "DSI1", "first_active": "2026-12-15", "src": "live"},
+                 "2145550102": {"order_id": "DSI0", "first_active": "2026-11-02", "src": "order"},
+                 "2145550103": {"order_id": "DSI3", "first_dead": "2026-12-15"}}
+        with mock.patch("automations.nds_metrics.line_revenue.replay", return_value=(state, TODAY, lines)), \
+                mock.patch("automations.nds_metrics.line_revenue.cached_feeds", return_value=[]), \
+                mock.patch.object(SO, "soh", return_value=({}, [])):
+            act, dead = SO.ledger(TODAY, lines, log=lambda *_a: None)
+        self.assertEqual(act, {0: D(2026, 12, 14)})           # the lag ran past the sale day; the old order's day is not this line's
+        self.assertEqual(dead, {2: D(2026, 12, 13)})
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        for mod in (SO, R):
+            p = mock.patch.object(mod, "OUT_DIR", self.tmp)
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(os.environ.pop, SO.ENV, None)
+
+    def test_base_is_the_newest_real_export(self):
+        for name in ("nds_orderlog_2026-12-12.csv", "nds_orderlog_2026-12-13.csv", "nds_raw_orderlog_2026-12-13.csv",
+                     "nds_orderlog_2026-12-14.csv"):
+            (self.tmp / name).write_text("x" * 6000)
+        SO.mark_path(D(2026, 12, 14)).write_text("{}")                       # that day was a stand-in itself
+        self.assertEqual(SO.base_export(TODAY), (D(2026, 12, 13), self.tmp / "nds_raw_orderlog_2026-12-13.csv"))
+
+    def test_only_a_from_sara_run_reads_the_stand_in(self):
+        SO.day_path(TODAY).write_text("Rep,a,b,c,d,e,f\n" + "x" * 600)
+        SO.mark_path(TODAY).write_text("{}")
+        os.environ[SO.ENV] = "1"
+        self.assertEqual(R.pull(TODAY, log=lambda *_a: None), SO.day_path(TODAY))
+        del os.environ[SO.ENV]
+        with mock.patch("automations.shared.tableau_patchright.tableau_session", side_effect=RuntimeError("down")), \
+                self.assertRaises(RuntimeError):
+            R.pull(TODAY, log=lambda *_a: None)
+        self.assertTrue(SO.day_path(TODAY).exists() and SO.is_standin(TODAY))     # still there for the next from-sara run
+
+    def test_build_never_writes_over_tableau(self):
+        SO.day_path(TODAY).write_text("real")
+        with self.assertRaises(RuntimeError):
+            SO.build(TODAY, log=lambda *_a: None)
+
+
+class Words(unittest.TestCase):
+    def tearDown(self):
+        os.environ.pop(SO.ENV, None)
+
+    def test_pictures_and_captions_name_the_source(self):
+        text = "x (Tableau's order log). Order log pulled 12/15 6:10am."
+        self.assertEqual(SO.words(text), text)
+        self.assertEqual(R.source_for("activation_by_team"), "Tableau")
+        os.environ[SO.ENV] = "1"
+        self.assertEqual(SO.words(text), "x (SaraPlus, Tableau is down). SaraPlus pulled 12/15 6:10am.")
+        self.assertEqual(R.source_for("activation_by_team"), "Sara (Tableau is down)")
+        self.assertEqual(R.source_for("revenue_board"), "Sara (Tableau is down)")
+        self.assertEqual(R.source_for("activation_by_week"), "Sara")
+        self.assertIsNone(R.source_for("team_tree"))
+
+
+class Thread(unittest.TestCase):
+    """The SaraPlus thread says what it is; Tableau's copies post again under it, nothing deleted."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.client = mock.Mock()
+        self.client.chat_postMessage.return_value = {"ts": "1.1"}
+        self.texts = []
+        for p in (mock.patch.object(R, "OUT_DIR", self.tmp), mock.patch.object(R, "POST_GAP_SECONDS", 0),
+                  mock.patch("automations.shared.slack_metrics_post._client", return_value=self.client),
+                  mock.patch("automations.shared.slack_metrics_post.pin_message"),
+                  mock.patch.object(R, "_text_section", side_effect=lambda sid, *a, **k: self.texts.append(sid) or True),
+                  mock.patch("automations.text_bundles.store.reopen", return_value="reopened")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(os.environ.pop, SO.ENV, None)
+        self.pics = {s: self.tmp / (s + ".png") for s in ("day_board", "revenue_board", "activation_by_team", "top_reps")}
+        for p in self.pics.values():
+            p.write_text("x")
+
+    def posted(self):
+        return [c.kwargs["initial_comment"] for c in self.client.files_upload_v2.call_args_list]
+
+    def test_sara_then_tableau(self):
+        os.environ[SO.ENV] = "1"
+        first = {k: v for k, v in self.pics.items() if k != "top_reps"}
+        R.post_thread(first, TODAY, log=lambda *_a: None)
+        intro = self.client.chat_postMessage.call_args_list[1].kwargs["text"]
+        self.assertIn("Tableau is down this morning", intro)
+        self.assertIn("NDS Top 50 Reps", intro.split("Waiting on Tableau")[1])
+        self.assertNotIn("NDS Rep Tiered Ranking", intro.split("Waiting on Tableau")[0])
+        self.assertIn("Source: Sara (Tableau is down)", self.posted()[1])
+        state = json.loads(R._state_path(TODAY).read_text())
+        self.assertEqual(sorted(state["from_sara"]), ["activation_by_team", "revenue_board"])
+        self.assertEqual(sorted(self.texts), ["activation_by_team", "revenue_board"])
+
+        del os.environ[SO.ENV]
+        self.client.files_upload_v2.reset_mock()
+        self.texts.clear()
+        R.post_thread(self.pics, TODAY, log=lambda *_a: None)
+        self.assertEqual([p.split("*")[1] for p in self.posted()],
+                         ["NDS Revenue Board", "NDS Activation Rate by Week Ending — by Team", "NDS Top 50 Reps"])
+        self.assertIn("Tableau is back", self.client.chat_postMessage.call_args_list[-1].kwargs["text"])
+        self.assertEqual(sorted(self.texts), ["activation_by_team", "revenue_board"])
+        self.client.chat_delete.assert_not_called()
+
+        self.client.files_upload_v2.reset_mock()                # and only once
+        R.post_thread(self.pics, TODAY, log=lambda *_a: None)
+        self.assertEqual(self.posted(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

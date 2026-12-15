@@ -32,6 +32,15 @@ EXPORT = [HDR,
           _line("GAMMA OWNER [gamma]", "Di Four", "12/9/2026", "S4")]
 
 
+def on_monday(test):
+    """store.drop files a part under the CLOCK's day; these tests live on MON (they passed only on 12/14/2026)."""
+    from automations.text_bundles import store as BS
+    real = BS.drop
+    p = mock.patch.object(BS, "drop", lambda *a, **k: real(*a, **{"now": dt.datetime(2026, 12, 14, 6, 0), **k}))
+    p.start()
+    test.addCleanup(p.stop)
+
+
 class Read(unittest.TestCase):
     def test_each_owner_counted_like_carlos_page_and_a_missing_one_named(self):
         with mock.patch("automations.office_metrics.nds_orderlog._read_csv", return_value=EXPORT), \
@@ -70,6 +79,7 @@ class Payload(unittest.TestCase):
 
 class Deliver(unittest.TestCase):
     def setUp(self):
+        on_monday(self)
         self.tmp = Path(tempfile.mkdtemp())
         p = mock.patch("automations.text_bundles.config.ROOT", self.tmp / "bundles")
         p.start()
@@ -239,6 +249,7 @@ class CopyToThread(ThreadBase):
 class DeliverToThread(ThreadBase):
     def setUp(self):
         super().setUp()
+        on_monday(self)
         owners = [{"label": "Alpha", "reps": [{"rep": "Ann One", "customers": 5, "lines": 9, "revenue": 900.0}]},
                   {"label": "Beta", "reps": [{"rep": "Cy Three", "customers": 1, "lines": 1, "revenue": 213.0}]}]
         self.payload = dict(OL.to_payload(owners, dt.date(2026, 12, 7), dt.date(2026, 12, 13), MON),

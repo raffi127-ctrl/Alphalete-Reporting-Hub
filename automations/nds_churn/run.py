@@ -284,6 +284,9 @@ def main(argv=None) -> int:
                     help="write even when the CHURNRATES view disagrees")
     ap.add_argument("--from-file", default=None, metavar="CSV",
                     help="use this export instead of pulling Tableau")
+    ap.add_argument("--from-sara", action="store_true",
+                    help="Tableau is down: read today's SaraPlus stand-in order log (nds_metrics --from-sara "
+                         "built it), no reconcile, and say so on the tab's status line")
     ap.add_argument("--refresh", action="store_true",
                     help="pull today's order log again over this morning's copy first "
                          "(SCI corrected it during the day); every later reader of the "
@@ -346,6 +349,12 @@ def main(argv=None) -> int:
 
     if a.view_probe:
         return view_probe(today, log=log)
+    if a.from_sara:
+        # Carlos 2026-12-15: "Tableau is down ... do as many of the reports as possible based off of Sara Plus"
+        from automations.nds_metrics import sara_orderlog
+        if not sara_orderlog.is_standin(today):
+            sara_orderlog.build(today, log=log)
+        a.from_file, a.skip_reconcile = str(sara_orderlog.day_path(today)), True
     path = Path(a.from_file) if a.from_file else pull(today, log, refresh=a.refresh)
     header, ix, lines = C.load_owner_lines(path, log=log)
     if a.rep:
@@ -450,6 +459,8 @@ def main(argv=None) -> int:
     except Exception as e:  # noqa: BLE001 -- a colour never blocks the numbers
         log(f"  ⚠ recent-disconnect highlight skipped: {e}")
     S.write_rep_list(ws, office, reps, log=log)      # office total + reps (Carlos 11/14)
+    if a.from_sara:
+        status = "SARAPLUS NUMBERS (Tableau is down; redone from Tableau when it is back).  " + status
     S.write_status(ws, status + "  " + S.BOX_NOTE, log=log)
     # Rows 4-12 in one batch: the box (a row per product -- Disconnects |
     # Activations | Pending | Churn % | the two activation rates, Carlos

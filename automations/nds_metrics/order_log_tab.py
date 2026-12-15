@@ -455,7 +455,11 @@ class ZipIndex:
         pulls Tableau itself: --tab alone promises no pull."""
         from automations.nds_metrics.run import OUT_DIR
         from automations.office_metrics.nds_orderlog import _read_csv
+        from automations.nds_metrics import sara_orderlog
         path = OUT_DIR / f"nds_orderlog_{today.isoformat()}.csv"
+        if sara_orderlog.is_standin(today):        # Tableau is down: its dates there are SaraPlus's own, not AT&T's
+            log("[nds] NDS Order Log tab: today's order log is the SaraPlus stand-in -- zips and dates kept as they were")
+            return None
         if not path.exists() or path.stat().st_size < 500:
             log("[nds] NDS Order Log tab: no Tableau export cached for %s -- zips kept as they were"
                 % today)

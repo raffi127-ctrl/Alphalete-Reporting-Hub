@@ -67,6 +67,8 @@ def _pull_window(start: dt.date, end: dt.date, log=print) -> bytes:
         _dump_tab_strip, _wireless_panel_dump)
     cr = _json.loads(NDS_SARA_CREDS.read_text())
     NDS_SARA_PROFILE.mkdir(parents=True, exist_ok=True)
+    from automations.nds_metrics.run import wait_for_profile
+    wait_for_profile(log=log)
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
             str(NDS_SARA_PROFILE), headless=True, args=["--disable-sync"],

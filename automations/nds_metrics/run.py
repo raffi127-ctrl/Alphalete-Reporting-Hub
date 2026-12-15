@@ -92,7 +92,17 @@ SOURCES: Dict[str, str] = {
 }
 
 
+# Carlos 2026-12-15 ("Tableau is down ... do as many of the reports as possible based off of Sara Plus reporting"):
+# the boards a --from-sara run builds off the stand-in order log (sara_orderlog), and the ones only Tableau can draw.
+FROM_LOG = {"revenue_board", "team_leaderboard"} | {
+    sid for sid, src in SOURCES.items() if src == "Tableau" and sid != "activation_by_week_tableau"}
+TABLEAU_ONLY = {"activation_by_week_tableau", "rep_tiers", "top_reps"}
+
+
 def source_for(sid: str) -> Optional[str]:
+    from automations.nds_metrics import sara_orderlog
+    if sid in FROM_LOG and sara_orderlog.on():
+        return "Sara (Tableau is down)"
     return SOURCES.get(sid)
 
 
@@ -152,11 +162,19 @@ def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS,
         # A real export's FIRST LINE is a comma-separated header.
         return ("<html" not in low and "<!doctype" not in low
                 and first.count(",") >= 5)
-    if not fresh and out.exists() and out.stat().st_size > 500 \
+    # Tableau down (2026-12-15): the day's file may be the SaraPlus stand-in. Only a --from-sara run reads it; anyone
+    # else asks Tableau again, and the stand-in stays until Tableau answers.
+    from automations.nds_metrics import sara_orderlog
+    standin = not fresh and days == LOOKBACK_DAYS and sara_orderlog.is_standin(today)
+    if not fresh and days == LOOKBACK_DAYS and sara_orderlog.on():
+        if not standin:
+            raise RuntimeError("--from-sara: no SaraPlus stand-in for today (sara_orderlog.build)")
+        return out
+    if not fresh and not standin and out.exists() and out.stat().st_size > 500 \
             and _looks_like_csv(out.read_bytes()):
         log(f"[nds] reusing today's pull ({out.stat().st_size:,} bytes)")
         return _sara_filled(out, today, log) if days == LOOKBACK_DAYS else out
-    if out.exists():
+    if out.exists() and not standin:
         out.unlink()                      # a cached bad download must die
     url = NO._orderlog_url(start, today)
     last = ""
@@ -172,6 +190,9 @@ def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS,
                 # SCI's 12/1/26 Order Log layout -> old names too (no-op otherwise).
                 from automations.shared import order_log_columns as _olc
                 out.write_bytes(_olc.translate_bytes(body)[0])
+                if standin:
+                    sara_orderlog.clear(today)
+                    log("[nds] Tableau is back: today's SaraPlus stand-in replaced by its own export")
                 return _sara_filled(out, today, log) if (days == LOOKBACK_DAYS and not fresh) else out
             last = (f"status={r.status} bytes={len(body)} "
                     f"csv-like={_looks_like_csv(body)}")
@@ -348,6 +369,12 @@ def load_crew(path: Path, log=print):
     return cols, crew
 
 
+def _src(text: str) -> str:
+    """A picture's source words: SaraPlus on a --from-sara run."""
+    from automations.nds_metrics import sara_orderlog
+    return sara_orderlog.words(text)
+
+
 def _c(cols: Cols, r, i: Optional[int]) -> str:
     return (str(r[i]).strip() if i is not None and len(r) > i and r[i]
             else "")
@@ -359,6 +386,21 @@ NDS_SARA_CREDS = (Path.home() / ".config" / "recruiting-report"
                   / "saraplus-creds-nds.json")
 NDS_SARA_PROFILE = (REPO_ROOT / "automations" / "uploaded"
                     / ".saraplus_nds_profile")
+
+
+def wait_for_profile(limit_s: int = 420, log=print) -> bool:
+    """From 10am the live sales text checks SaraPlus every 2 minutes on this same Chrome profile (sale_revenue, about
+    a minute each), and a profile opens only once: wait for it to let go. -> False when it never did."""
+    from automations.nds_metrics.sale_revenue import profile_busy
+    t0 = time.time()
+    while profile_busy(NDS_SARA_PROFILE):
+        if time.time() - t0 > limit_s:
+            log(f"[nds] the SaraPlus profile is still open in another job after {limit_s}s -- trying anyway")
+            return False
+        time.sleep(3)
+    if time.time() - t0 > 3:
+        log(f"[nds] waited {time.time() - t0:.0f}s for the SaraPlus profile")
+    return True
 
 
 def _pull_nds_soh(start: dt.date, end: dt.date, log=print) -> bytes:
@@ -377,6 +419,7 @@ def _pull_nds_soh(start: dt.date, end: dt.date, log=print) -> bytes:
     from automations.rc_contact_sync.status_probe import _export_csv
     cr = _json.loads(NDS_SARA_CREDS.read_text())
     NDS_SARA_PROFILE.mkdir(parents=True, exist_ok=True)
+    wait_for_profile(log=log)
     with sync_playwright() as p:
         # rc sara.login, not login_healing: it CLEARS the emailed-passcode
         # wall (first login hit SaraPasscodeWall 2026-10-22) by reading the
@@ -1073,10 +1116,10 @@ def build_activation_png(cols, crew, today, log=print) -> Path:
     log(f"[nds] activation by rep: {excluded} tablet/wearable/upgrade line(s) not counted")
     return render_table_png(
         "NDS — ACTIVATION RATES BY REP",
-        f"Carlos's crew on his own NDS code — {today.strftime('%B %d, %Y')} "
-        "(activated/sold by sale-date age from the D2D order log; phones, Air "
-        "and Internet only — tablets, watches and upgrades not counted; cancels "
-        "count as sold; Posted = activated; total = whole crew)",
+        _src(f"Carlos's crew on his own NDS code — {today.strftime('%B %d, %Y')} "
+             "(activated/sold by sale-date age from the D2D order log; phones, Air "
+             "and Internet only — tablets, watches and upgrades not counted; cancels "
+             "count as sold; Posted = activated; total = whole crew)"),
         list(BUCKETS), rows, OUT_DIR / "nds_activation_by_rep.png")
 
 
@@ -1291,7 +1334,17 @@ def _national_churn_cells(today, log=print):
     lines together -- it does not split BYOD from non-BYOD or carry Air."""
     from automations.nds_churn.run import OUT_DIR as CHURN_OUT
     from automations.office_metrics import nds_churn as NC
-    path = CHURN_OUT / f"nds_churn_view_{today.isoformat()}.csv"
+    from automations.nds_metrics import sara_orderlog
+    path, asof = CHURN_OUT / f"nds_churn_view_{today.isoformat()}.csv", ""
+    if sara_orderlog.on() and not path.exists():      # Tableau is down: the last view it gave us, dated
+        for back in range(1, 4):
+            d = today - dt.timedelta(days=back)
+            p = CHURN_OUT / f"nds_churn_view_{d.isoformat()}.csv"
+            if p.exists() and p.stat().st_size > 200:
+                path, asof = p, f"as of {d.month}/{d.day}, "
+                break
+        else:
+            return {}, "view not available today"
     try:
         if not (path.exists() and path.stat().st_size > 200):
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1319,7 +1372,7 @@ def _national_churn_cells(today, log=print):
                          if num is not None and den else {})}
     log(f"[nds] churn by rep: national average {cells.get('0-30 Day', {}).get('rate', 'n/a')} 0-30 "
         f"({nat['owners']} office(s), {nat['reps']} rep(s) on the view)")
-    return cells, f"{nat['owners']} offices, {nat['reps']} reps"
+    return cells, f"{asof}{nat['owners']} offices, {nat['reps']} reps"
 
 
 def build_churn_by_rep_png(cols, crew, today, log=print) -> Path:
@@ -2575,6 +2628,9 @@ def _text_section(sid, title, paths, today, log=print, headings=None) -> bool:
         from automations.day_orchestrator import text_outbox as tob
         kind = "nds_" + sid
         when = f"{today.strftime('%B')} {today.day}"
+        from automations.nds_metrics import sara_orderlog
+        if sara_orderlog.on():
+            when += " (SaraPlus)"
         # `headings` = one per picture (team_activation.Pages): the morning
         # file gives each its own page under its own heading, a line each.
         spec = {"kind": kind,
@@ -2636,23 +2692,61 @@ def _post_at_slot(sid, client, today, sp: Path, state: dict, log=print,
     return json.loads(sp.read_text()) if sp.exists() else state
 
 
+def thread_contents(artifacts) -> str:
+    """The thread's first reply: what is in it. When Tableau is down (--from-sara, Carlos 2026-12-15) it says so,
+    and which boards are still waiting for it."""
+    from automations.nds_metrics import sara_orderlog
+    secs = thread_sections()
+    if not sara_orderlog.on():
+        return "In this thread:\n" + "\n".join(f"{emoji} {title}" for _id, emoji, title, _fn in secs)
+    here = [s for s in secs if s[0] in artifacts]
+    wait = [s for s in secs if s[0] not in artifacts and s[0] in TABLEAU_ONLY | AT_POST_TIME]
+    return ("*Tableau is down this morning. These boards run on SaraPlus and get redone here when Tableau is back.*\n\n"
+            "In this thread:\n" + "\n".join(f"{emoji} {title}" for _id, emoji, title, _fn in here)
+            + ("\n\nWaiting on Tableau:\n" + "\n".join(f"{emoji} {title}" for _id, emoji, title, _fn in wait) if wait else ""))
+
+
+def _redo_from_tableau(client, ts, sp: Path, state: dict, artifacts, today, log=print) -> None:
+    """Tableau is back on a day whose boards went out off SaraPlus (Carlos 2026-12-15: "Once Tableau is up and
+    running, redo everything"): say so in the thread and let each of those boards post and text again. Nothing is
+    deleted. The texts go into the morning file (reopened), not one by one: send it once the last page is in --
+    `rerun text_bundles --bundle morning --send --final --note ...`."""
+    again = [sid for sid in state["from_sara"] if artifacts.get(sid)]
+    if not again:
+        return
+    client.chat_postMessage(channel=CHANNEL[1], thread_ts=ts,
+                            text="*Tableau is back. The boards below are redone from Tableau and replace the SaraPlus "
+                                 "ones above.*")
+    state["posted"] = [x for x in state.get("posted", []) if x not in again]
+    state["texted"] = [x for x in state.get("texted", []) if x not in again]
+    state["from_sara"] = [x for x in state["from_sara"] if x not in again]
+    sp.write_text(json.dumps(state))
+    try:
+        from automations.text_bundles import store
+        log("[nds] " + store.reopen("morning", today))
+    except Exception as e:  # noqa: BLE001 -- the thread still gets them; the pages then text alone
+        log(f"[nds] morning file not reopened ({type(e).__name__}: {str(e)[:100]})")
+    log(f"[nds] redo from Tableau: {', '.join(again)}")
+
+
 def post_thread(artifacts, today, log=print, force: bool = False,
                 slot=(), named=()) -> None:
     """Open (once a day) or extend today's thread. `slot` = the AT_POST_TIME
     sections this run fetches at their slot: all of them on the morning run,
     only the named ones on an --only run."""
     from automations.shared.slack_metrics_post import _client
+    from automations.nds_metrics import sara_orderlog
     client = _client()
     sp = _state_path(today)
     state = json.loads(sp.read_text()) if sp.exists() else {}
     ts = state.get("ts")
+    if ts and state.get("from_sara") and not sara_orderlog.on():
+        _redo_from_tableau(client, ts, sp, state, artifacts, today, log=log)
     if not ts:
         header = thread_header(today)
         ts = client.chat_postMessage(channel=CHANNEL[1], text=header)["ts"]
-        contents = "\n".join(f"{emoji} {title}"
-                             for _id, emoji, title, _fn in thread_sections())
         client.chat_postMessage(channel=CHANNEL[1], thread_ts=ts,
-                                text="In this thread:\n" + contents)
+                                text=thread_contents(artifacts))
         state = {"ts": ts, "posted": []}
         # Saved now, not after the first upload: a `text_tracker nds` row
         # (tracker_copy, another process) finds the thread through this file.
@@ -2681,6 +2775,8 @@ def post_thread(artifacts, today, log=print, force: bool = False,
         time.sleep(POST_GAP_SECONDS)
         if sid not in state["posted"]:
             state["posted"].append(sid)
+        if sid in FROM_LOG and sara_orderlog.on() and sid not in state.setdefault("from_sara", []):
+            state["from_sara"].append(sid)         # Tableau's copy posts again when it is back
         sp.write_text(json.dumps(state))
         log(f"[nds] posted {sid}")
     # The texts ride on the same pass: right after the thread, same picture.
@@ -2811,6 +2907,13 @@ def main(argv=None) -> int:
                     help="build only: cancels the --post `rerun nds_metrics` always carries, so a "
                          "new board can be looked at first (`rerun preview_tab "
                          "output/nds_metrics/<png>` brings it back to the laptop)")
+    ap.add_argument("--from-sara", action="store_true",
+                    help="Tableau is down: build every board the order log feeds off yesterday's export brought up "
+                         "to this morning's SaraPlus (sara_orderlog). The boards only Tableau draws are left out; "
+                         "the first run after Tableau is back posts them all again")
+    ap.add_argument("--sara-check", action="store_true",
+                    help="READ-ONLY: that stand-in built for the last days Tableau did answer, next to Tableau's own. "
+                         "Logs only")
     ap.add_argument("--delete-today", action="store_true",
                     help="delete today's NDS Metrics thread (Lucy's own "
                          "posts) and clear its state; pair with --repull "
@@ -2888,6 +2991,10 @@ def main(argv=None) -> int:
             print("=== done ===", flush=True)
             return 0
 
+    if a.sara_check:
+        from automations.nds_metrics import sara_orderlog
+        return sara_orderlog.check(today)
+
     if a.orderlog_scrub:
         # Carlos 2026-12-09: "scrub the order log, and cross-reference with
         # Sara Plus and what you've been posting" -- read-only.
@@ -2930,6 +3037,12 @@ def main(argv=None) -> int:
         for f in OUT_DIR.glob(f"*_{today.isoformat()}.csv"):
             f.unlink()
             print(f"[nds] --repull: dropped {f.name}")
+    if a.from_sara:
+        # Carlos 2026-12-15: the SaraPlus history first (it dates the activations), then the stand-in
+        from automations.nds_metrics import sara_orderlog
+        load_soh()
+        sara_orderlog.build(today)
+        sara_orderlog.os.environ[sara_orderlog.ENV] = "1"
     path = pull(today)
     cols, crew = load_crew(path)
     if a.rep_check:
@@ -3021,6 +3134,9 @@ def main(argv=None) -> int:
             continue                      # cancelled / on request: built only when named by --only
         if sid in AT_POST_TIME and not only:
             continue                      # fetched at its slot by post_thread
+        if a.from_sara and sid in TABLEAU_ONLY:
+            print(f"[nds] {sid}: only Tableau draws it -- waiting")
+            continue
         try:
             artifacts[sid] = fn(cols, crew, today)
         except Exception as e:  # noqa: BLE001 — one board never sinks the rest

@@ -214,13 +214,17 @@ def fetch_tracker(day: dt.date, now: dt.datetime) -> bool:
 def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
                 force: bool = False, dm: Optional[str] = None,
                 now: Optional[dt.datetime] = None, extra: Optional[Dict[str, Path]] = None,
-                tag: str = "preview", preview_tab: bool = False, reshoot_boards: bool = False) -> int:
+                tag: str = "preview", preview_tab: bool = False, reshoot_boards: bool = False,
+                note: str = "") -> int:
     """`now` (the --due ticks) turns on the Slack fetch of a FETCHABLE part.
     `extra` (--with) = {part: picture} for a preview; a real send refuses it.
     `tag` = the word on that copy's name and message. `preview_tab` = build the
     PDF with whatever arrived and hand it to the laptop session through the
     control sheet (shared.preview_tab; Carlos 2026-12-14: "Send me the preview
-    here not on slack") -- texts nobody, DMs nobody."""
+    here not on slack") -- texts nobody, DMs nobody. `note` (--note) = words
+    after the date on the message and, up to its first comma, the file's name:
+    a second file the same day says what it is (Carlos 2026-12-15: the morning
+    file off SaraPlus while Tableau was down, then again off Tableau)."""
     if extra and send and not (dm or preview_tab):
         raise ValueError("--with is for a preview (--preview-tab, --dm or a dry run)")
     if preview_tab:
@@ -259,9 +263,11 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
         if send:
             ST.mark_sent(bundle, day, "empty")
         return 0
-    title = "%s — %s %d" % (b["label"], day.strftime("%B"), day.day)
-    out = ST.bundle_dir(bundle, day) / ("%s %s%s.pdf" % (b["label"], day.strftime("%-m-%-d"),
-                                                          " " + tag if (extra or preview_tab) else ""))
+    note = " ".join(note.replace("_", " ").split())
+    title = "%s — %s %d%s" % (b["label"], day.strftime("%B"), day.day, " (%s)" % note if note else "")
+    out = ST.bundle_dir(bundle, day) / ("%s %s%s%s.pdf" % (b["label"], day.strftime("%-m-%-d"),
+                                                            " " + note.split(",")[0] if note else "",
+                                                            " " + tag if (extra or preview_tab) else ""))
     PDF.build(pages, out)
     _log("%s: built %s (%d page(s))" % (bundle, out.name, len(pages)))
     if preview_tab:
@@ -305,6 +311,9 @@ def main(argv=None) -> int:
     ap.add_argument("--with", dest="extra", action="append", default=[], metavar="PART=PICTURE",
                     help="preview only: that picture on that page (--dm or a dry run)")
     ap.add_argument("--tag", default="preview", help="with --with: the word on the copy's name (updated, preview)")
+    ap.add_argument("--note", default="", metavar="WORDS",
+                    help="words after the date on the message and in the file's name, for a second file the same "
+                         "day ('SaraPlus, Tableau is down'; _ = space)")
     ap.add_argument("--preview-tab", action="store_true",
                     help="build the PDF with whatever arrived and put it in the control sheet's "
                          "'Claude Preview' tab for the laptop session (texts nobody)")
@@ -346,7 +355,7 @@ def main(argv=None) -> int:
     if not a.bundle:
         ap.error("--bundle or --due")
     return send_bundle(a.bundle, day, final=a.final, send=a.send, force=a.force, dm=a.dm, extra=extra,
-                       tag=a.tag, preview_tab=a.preview_tab, reshoot_boards=a.reshoot_boards)
+                       tag=a.tag, preview_tab=a.preview_tab, reshoot_boards=a.reshoot_boards, note=a.note)
 
 
 if __name__ == "__main__":

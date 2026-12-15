@@ -193,7 +193,13 @@ def render(all_weeks: Sequence[dt.date], data: dict, out: Path, *, today: dt.dat
            "the left; export pulled %s)"
            % (today.strftime("%B %d, %Y"), len(weeks),
               pulled_at.strftime("%m/%d %H:%M") if pulled_at else "n/a"))
-    return render_table_png(TITLE, sub, columns, rows, out)
+    return render_table_png(TITLE, _words(sub), columns, rows, out)
+
+
+def _words(text: str) -> str:
+    """The source a picture names: SaraPlus when this run stands in for Tableau (sara_orderlog)."""
+    from automations.nds_metrics import sara_orderlog
+    return sara_orderlog.words(text)
 
 
 def build(cols, crew, today: dt.date, out: Path, *, pulled_at=None, log=print,
@@ -590,7 +596,7 @@ def build_week4(res_now: dict, res_back: dict, today: dt.date, out: Path, *, log
                                                     ", ".join("%s %s" % (r["rep"], r["posted"]) for r in rows),
                                                     tables[-1]["totals"]["posted"]))
     when = log_pulled.strftime("%-m/%-d %-I:%M%p").lower() if log_pulled else "today"
-    return grid_png(tables, out, subtitle=SUMMARY4_SUB % when, first_col="Team",
+    return grid_png(tables, out, subtitle=_words(SUMMARY4_SUB % when), first_col="Team",
                     footer=[short_name(n) for n in sorted(loose, key=str.lower)], footer_label=NO_TEAM_LABEL)
 
 
@@ -631,7 +637,7 @@ def build_team_pages4(res_now: dict, res_back: dict, today: dt.date, out_dir: Pa
                                "rows": _rows(agg, wk["open"]), "totals": _fmt_totals(_sum(agg))})
             slug = re.sub(r"[^a-z0-9]+", "_", team.lower()).strip("_")
             parts.append(grid_png(tables, out_dir / ("_team_rep4_%s.png" % slug),
-                                  subtitle=TEAM4_SUB % (team.upper(), when), prefix="%s · " % team.upper()))
+                                  subtitle=_words(TEAM4_SUB % (team.upper(), when)), prefix="%s · " % team.upper()))
         out = out_dir / ("nds_team_rep_activation_%s_%d.png" % (today.isoformat(), n))
         pages.append(stack_pictures(parts, out, gap=60))
         pages.headings.append(PAGE_HEADING % " + ".join(group))
