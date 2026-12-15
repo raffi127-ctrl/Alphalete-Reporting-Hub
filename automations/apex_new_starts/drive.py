@@ -2432,7 +2432,14 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
             # Active off a save this called a failure (2026-11-15). A false
             # negative is the safe direction, but it would make every tax tab
             # look broken.
-            if want in url or "apex.herbjoyent.com" in url:
+            # THE API IS ON ITS OWN HOST. Apex's pages are served from
+            # apex.herbjoyent.com but its writes go to apexapi.herbjoyent.com
+            # -- and "apex.herbjoyent.com" is NOT a substring of that, so
+            # every save on the tax tab was watched for on the wrong host and
+            # reported "pressed Save and nothing was posted" on a tab that
+            # had just been filled correctly (2026-12-15). Matching the
+            # domain catches both.
+            if want in url or "herbjoyent.com" in url:
                 posted.append(res.status)
         except Exception:      # noqa: BLE001 -- mid-navigation
             pass

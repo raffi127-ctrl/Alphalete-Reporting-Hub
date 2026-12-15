@@ -2034,3 +2034,12 @@ def test_an_unknown_roster_still_never_creates():
     near = src[where - 400:where + 200]
     assert "BY_HAND" in near, (
         "when it cannot be checked, it must not be created")
+
+
+def test_a_save_is_watched_for_on_the_api_host_too():
+    """Apex serves pages from apex.* and takes writes on apexapi.*."""
+    import inspect
+    src = inspect.getsource(drive)
+    assert '"apex.herbjoyent.com" in url' not in src, (
+        "apexapi.herbjoyent.com does not contain apex.herbjoyent.com")
+    assert '"herbjoyent.com" in url' in src
