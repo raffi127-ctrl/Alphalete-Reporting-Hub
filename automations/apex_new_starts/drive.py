@@ -280,11 +280,23 @@ def to_roster(page, log=print) -> bool:
             # works the way it does on any other page.
             log("  nothing in the page was holding it -- reloading to drop "
                 "the half-filled form")
-            try:
-                page.reload(wait_until="domcontentloaded", timeout=30000)
-                page.wait_for_timeout(1500)
-            except Exception as e:   # noqa: BLE001
-                log("  the reload itself failed: %s" % type(e).__name__)
+            #
+            # "commit", NOT "domcontentloaded". The first reload timed out at
+            # 30s and left the run exactly where it was (2026-12-14): Apex's
+            # create form is a heavy Angular boot, and waiting for the DOM to
+            # finish is waiting for the thing we do not care about. What
+            # matters is that the navigation HAPPENED -- at commit the old
+            # document, and its dirty form with it, is already gone.
+            done = False
+            for how, ms in (("commit", 45000), ("domcontentloaded", 20000)):
+                try:
+                    page.reload(wait_until=how, timeout=ms)
+                    done = True
+                    break
+                except Exception as e:   # noqa: BLE001
+                    log("  reload (%s) failed: %s" % (how, type(e).__name__))
+            if done:
+                page.wait_for_timeout(2500)
         if said:
             log("  a page modal was holding it -- %s" % said)
             page.wait_for_timeout(900)

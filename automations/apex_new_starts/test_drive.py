@@ -1668,6 +1668,7 @@ def test_a_guard_that_draws_nothing_is_answered_by_reloading():
         def wait_for_timeout(self, *a, **k): pass
         def reload(self, *a, **k):
             did["reload"] += 1
+            did["how"] = k.get("wait_until")
         def wait_for_url(self, *a, **k):
             if did["reload"]:
                 self.url = "https://apex.example/roster"
@@ -1684,4 +1685,7 @@ def test_a_guard_that_draws_nothing_is_answered_by_reloading():
     p = _P()
     assert drive.to_roster(p, log=lambda *a: None) is True
     assert did["reload"] == 1, "it never reloaded"
+    assert did["how"] == "commit", (
+        "waiting for the DOM is waiting for the Angular boot we do not need; "
+        "at commit the dirty form is already gone")
     assert did["nav"] == 2, "the nav link was not tried again after the reload"
