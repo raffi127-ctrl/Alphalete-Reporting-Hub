@@ -489,13 +489,16 @@ def table_html(offices: Sequence["OfficeChurn"]) -> str:
             % (head1, head2, "".join(trs)))
 
 
-def picture_html(offices: Sequence["OfficeChurn"], today: dt.date, who: str = "OWNERS", tail: str = "") -> str:
+def picture_html(offices: Sequence["OfficeChurn"], today: dt.date, who: str = "OWNERS", tail: str = "",
+                 charts: bool = True) -> str:
     """The whole picture: title with the date, the table, the two tier charts
-    stacked on its right (Non-BYOD on top). No subtitle (Carlos 12/06)."""
+    stacked on its right (Non-BYOD on top). No subtitle (Carlos 12/06).
+    `charts=False` = the table alone (office_boards, for an office whose Churn
+    Notice isn't known: the charts' dollars are the notice's)."""
     from automations.b2b_metrics.rep_boards import _CSS
     charts = ('<div class="charts">%s%s</div>'
               % (tier_chart_html(False, our_tier(offices, "nonbyod")),
-                 tier_chart_html(True, our_tier(offices, "byod"))))
+                 tier_chart_html(True, our_tier(offices, "byod")))) if charts else ""
     title = "WIRELESS CHURN — %s — %s %d, %d%s" % (who, today.strftime("%B").upper(), today.day,
                                                     today.year, tail)
     return ("<html><head><meta charset='utf-8'>%s%s</head><body>"
