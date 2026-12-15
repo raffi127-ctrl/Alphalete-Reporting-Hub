@@ -273,7 +273,7 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
     if preview_tab:
         from automations.shared import preview_tab as PT
         PT.upload(out, log=_log)
-        _log("%s: preview in the control sheet's %r tab (texted nobody)" % (bundle, PT.TAB))
+        _log("%s: preview in this machine's own workbook, %r tab (texted nobody)" % (bundle, PT.TAB))
         return 0
     if dm:
         from automations.shared import slack_metrics_post as smp

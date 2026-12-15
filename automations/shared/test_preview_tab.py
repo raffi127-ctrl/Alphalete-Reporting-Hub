@@ -28,6 +28,58 @@ class Encoding(unittest.TestCase):
             PT.decode([])
 
 
+class FakeTab:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def acell(self, _a1):
+        return mock.Mock(value=self.rows[0][0] if self.rows else None)
+
+    def get_all_values(self):
+        return self.rows
+
+    def clear(self):
+        self.rows = []
+
+
+class WhichWorkbook(unittest.TestCase):
+    """Each Lucy leaves hers in her own workbook (12/15: the shared one hung all afternoon)."""
+
+    def books(self, **tabs):
+        from automations.day_orchestrator import control_books as CB
+        by_key = {CB.BOOKS["Lucy %s" % k[-1]]: v for k, v in tabs.items()}
+
+        def open_by_key(key):
+            self.assertNotEqual(key, CB.LEGACY_BOOK)
+            if key not in by_key:
+                raise RuntimeError("APIError 404")
+            return mock.Mock(worksheet=lambda _tab: by_key[key])
+        return mock.patch("automations.recruiting_report.fill._client", return_value=mock.Mock(open_by_key=open_by_key))
+
+    def tab(self, name, at):
+        rows = PT.encode(name.encode(), name)
+        rows[0][0] = rows[0][0].replace('"at": "', '"at": "%s' % at, 1)
+        return FakeTab(rows)
+
+    def test_the_newest_one_and_its_tab_is_emptied(self):
+        one, two = self.tab("old.png", "2026-12-15T08:00:00"), self.tab("new.png", "2026-12-15T17:00:00")
+        with self.books(lucy1=one, lucy2=two):
+            self.assertEqual(PT.read(), ("new.png", b"new.png"))
+            self.assertEqual((two.rows, len(one.rows)), ([], 2))
+            self.assertEqual(PT.read(machine="Lucy 1", keep=True)[0], "old.png")
+            self.assertEqual(len(one.rows), 2)
+
+    def test_nothing_waiting(self):
+        with self.books(lucy2=FakeTab([])), self.assertRaises(ValueError):
+            PT.read()
+
+    def test_a_lucy_writes_in_her_own(self):
+        from automations.day_orchestrator import control_books as CB
+        from automations.day_orchestrator import mini_control as MC
+        with mock.patch.object(MC, "_machine_profile", return_value="Lucy 2"):
+            self.assertEqual(PT._own_book(), CB.BOOKS["Lucy 2"])
+
+
 class OnlyOutputPicturesAndPdfs(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
