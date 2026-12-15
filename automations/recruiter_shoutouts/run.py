@@ -1035,7 +1035,8 @@ ICE_QUESTIONS = [                       # in list order (Eve 12/10); add new one
     # slot 0 was Spotify Wrapped (went out 12/11, the team had already talked about it);
     # replaced IN PLACE so the order of everything after it stays the same
     "🎬 ¿Cuál fue la última película que vieron?",
-    "🔇 Confiesen: ¿cuántas veces hoy hablaron con el mic en mute?",
+    # slot 1 was the mic-on-mute question (went out 12/15, Eve: "muy mala") -> replaced IN PLACE
+    "😴 ¿Son team siesta? ¿Cuánto dura la suya?",
     "🎂 ¿Cuál es su comida favorita de las fiestas?",
     "📺 ¿Qué serie están mirando?",
     "☕ ¿Qué están tomando ahora mismo?",
