@@ -220,3 +220,14 @@ class Stop(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ResetClearsDayInputs(unittest.TestCase):
+    """12/14: reset moved the totals + header but left last week's day numbers,
+    because the ranges went to gspread's `params` slot instead of the body."""
+
+    def test_clear_sends_ranges_in_body(self):
+        import inspect
+        src = inspect.getsource(R.reset_week)
+        self.assertIn('values_batch_clear(body={"ranges": ranges})', src)
+        self.assertNotIn("values_batch_clear(ranges)", src)

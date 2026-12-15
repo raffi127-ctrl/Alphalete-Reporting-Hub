@@ -611,7 +611,9 @@ def reset_week(sh, tab: str, lay: dict, new_we: dt.date) -> None:
         for r1, r2 in _formula_free(cells, 4, c, range(4, last_row + 1)):
             ranges.append(t + f"{a1(r1, c)}:{a1(r2, c)}")
     if ranges:
-        sh.values_batch_clear(ranges)
+        # gspread's first positional arg is the QUERY PARAMS: a bare list there
+        # cleared nothing (12/14: the week rolled but last week's days stayed)
+        sh.values_batch_clear(body={"ranges": ranges})
     print(f"  reset: {len(ranges)} day-input range(s) cleared -- {tab!r} now holds "
           f"{week_header(new_we)}")
 
