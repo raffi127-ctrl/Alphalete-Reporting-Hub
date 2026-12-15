@@ -98,6 +98,33 @@ def ad_of(rows: List[List[str]], name: str) -> List[str]:
     return out
 
 
+# Eve 12/15 (an office's "no ad" thread): what ad_of_close still missed --
+# a doubled letter or a -y/-ie ending in the first name (under the 0.85
+# ratio), a second last name on AppStream's side only, and a short form of
+# the first name. The short forms are only the ones seen; add one here when
+# a channel shows it.
+NICKNAMES = {
+    "saif": ("seif", "seifeldin", "saifeldin", "saifuddin"),
+}
+
+
+def _sound(s: str) -> str:
+    """A folded name part with doubled letters single and a -ie/-i/-ey/-ee
+    ending as -y: Kelly = Kellie, Philipp = Phillip."""
+    s = re.sub(r"(.)\1+", r"\1", s)
+    return re.sub(r"(ie|ey|ee|i)$", "y", s)
+
+
+def _first_close(a: str, b: str) -> bool:
+    """Two first names that are one person spelled differently or shortened."""
+    import difflib
+    if a == b or _sound(a) == _sound(b):
+        return True
+    if b in NICKNAMES.get(a, ()) or a in NICKNAMES.get(b, ()):
+        return True
+    return difflib.SequenceMatcher(None, a, b).ratio() >= CLOSE_RATIO
+
+
 def ad_of_close(rows: List[List[str]], name: str) -> List[str]:
     """Like ad_of with one name part spelled a little differently (the other
     exact). Only for who nothing exact was found for."""
@@ -113,9 +140,11 @@ def ad_of_close(rows: List[List[str]], name: str) -> List[str]:
         first, last = _fold(r[0]).split(), _fold(r[1]).split()
         if not first or not last:
             continue
-        a = difflib.SequenceMatcher(None, first[0], parts[0]).ratio()
+        # The last name as ad_of takes it (a second one on either side).
+        last_same = (last[-1] == parts[-1] or last[-1] in parts[1:] or parts[-1] in last)
         b = difflib.SequenceMatcher(None, last[-1], parts[-1]).ratio()
-        if (a == 1 and b >= CLOSE_RATIO) or (b == 1 and a >= CLOSE_RATIO):
+        if ((first[0] == parts[0] and b >= CLOSE_RATIO)
+                or (last_same and _first_close(first[0], parts[0]))):
             ad = strip_wrapper(r[N_CALL_COLS - 1]).strip()
             if ad and ad not in out:
                 out.append(ad)

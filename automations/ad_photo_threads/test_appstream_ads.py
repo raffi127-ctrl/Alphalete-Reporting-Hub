@@ -40,6 +40,19 @@ class ReportRowsTests(unittest.TestCase):
         self.assertEqual(aa.ad_of_close(rows, "Jodens Hyacinthie"), ["AT&T Team Member"])
         self.assertEqual(aa.ad_of_close(rows, "Jordan Hyacinthie"), [])
 
+    def test_close_spelling_doubled_letters_nicknames_two_last_names(self):
+        """Eve 12/15: spellings AppStream had and ad_of_close missed."""
+        rows = [self.row("Kellie", "Sample", "AT&T Sales Rep, Houston, TX"),
+                self.row("Tom", "Sample", "Other, Houston, TX"),
+                self.row("Phillip", "Testone-Exampla", "AT&T Team Member, Katy, TX"),
+                self.row("Ana", "Testone", "Other, Katy, TX"),
+                self.row("Seifeldin", "Placeholder", "AT&T Retail, Houston, TX")]
+        self.assertEqual(aa.ad_of_close(rows, "Kelly Sample"), ["AT&T Sales Rep, Houston, TX"])
+        self.assertEqual(aa.ad_of_close(rows, "Philipp Testone"), ["AT&T Team Member, Katy, TX"])
+        self.assertEqual(aa.ad_of_close(rows, "Saif Placeholder"), ["AT&T Retail, Houston, TX"])
+        self.assertEqual(aa.ad_of_close(rows, "Karen Sample"), [])
+        self.assertEqual(aa.ad_of_close(rows, "Saif Testone"), [])
+
     def test_interview_table_ad_column(self):
         head = ["", "First Name", "Last Name", "Email", "Phone", "Rating", "Job Board",
                 "Date and Time", "Ad (Subject Line)", ""]
