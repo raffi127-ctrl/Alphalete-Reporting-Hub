@@ -250,10 +250,12 @@ else
   # Retail/Box numbers until the NEXT morning's fill — and since that fill also
   # runs before the 06:52 Box top-off, yesterday's Box never landed at all.
   # Measured 2026-08-27: board 2278, tab 2234, the whole 44 missing being Box.
-  # Same flags and same reasoning as the Monday branch: no --enable-rollover
-  # (Tuesday's roll already fired at 05:20), and non-fatal to $ST, because a
-  # stale All Units section is not a failed board pull.
-  if [ "$#" -eq 0 ]; then ACB_ARGS="--apply"; else ACB_ARGS=""; fi
+  # Non-fatal to $ST like the Monday branch, because a stale All Units section
+  # is not a failed board pull. But WITH --enable-rollover (2026-12-15): when
+  # Tableau is late, Tuesday's 05:20 roll has not fired by 14:30 either (11/17,
+  # 12/8, 12/15). The roll is a no-op unless the board is really on the wrong
+  # week, so it never fires twice.
+  if [ "$#" -eq 0 ]; then ACB_ARGS="--apply --enable-rollover"; else ACB_ARGS=""; fi
   echo "[$(date)] re-filling the All Campaigns board (${ACB_ARGS:-dry-run})" >> "$LOG_FILE"
   "$VENV_PY" -u -m automations.all_campaigns_board.run $ACB_ARGS >> "$LOG_FILE" 2>&1 || \
     echo "[$(date)] All Campaigns re-fill exited non-zero — that tab may still be short the sections re-pulled above" >> "$LOG_FILE"

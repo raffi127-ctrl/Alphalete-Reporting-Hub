@@ -124,14 +124,18 @@ echo "[$(date)] BOX top-off finished exit=$ST" >> "$LOG_FILE"
 # Units section LIVE off this tab (screenshot_email.capture_all_units): without
 # this the morning email shipped the pre-Box numbers every single day.
 #
-# NOT --enable-rollover: the roll is the Tuesday 05:20 run's job and has already
-# happened by now. Re-running the fill is idempotent (it rewrites the same
+# --enable-rollover TOO (2026-12-15): the roll is meant to be the Tuesday 05:20
+# run's job, but that run waits on org_sales_board, and when Tableau is late it
+# has NOT happened by 6:52. This fill then wrote into last week's board and
+# raised "day <Mon> (no column on the board)" -- 11/17, 12/8, 12/15. The roll is
+# a no-op unless the board is really on the wrong week, so it is safe here.
+# Re-running the fill is idempotent (it rewrites the same
 # completed-day cells) and NON-FATAL to $ST — 75 is this module's ordinary
 # INCOMPLETE, and a stale All Units section must never be reported as a failed
 # Box pull. --apply is what makes it write; a `--dry-run` test of this script
 # must not, and all_campaigns_board.run has no --dry-run flag (dry IS the
 # default), so pass nothing at all in that case.
-if [ "$#" -eq 0 ]; then ACB_ARGS="--apply"; else ACB_ARGS=""; fi
+if [ "$#" -eq 0 ]; then ACB_ARGS="--apply --enable-rollover"; else ACB_ARGS=""; fi
 echo "[$(date)] re-filling the All Campaigns board (${ACB_ARGS:-dry-run})" >> "$LOG_FILE"
 "$VENV_PY" -u -m automations.all_campaigns_board.run $ACB_ARGS >> "$LOG_FILE" 2>&1
 ACB_ST=$?
