@@ -1230,3 +1230,30 @@ def test_the_probe_reports_the_form_and_what_blocks_leaving(monkeypatch):
     src = inspect.getsource(eco_run.probe_create)
     for want in ("__ansFormDump", "dialogs", "reload", "ProbeDirty"):
         assert want in src, "the probe must report %r" % want
+
+
+def test_reading_a_stuck_record_never_types_or_saves():
+    """_why_not_active opens a record and reads it. Nothing else.
+
+    IT RUNS ON REAL PAYROLL RECORDS of people who are already in Apex, so
+    the one thing it must not do is change one. It presses Edit to see the
+    record and reads labels; a fill, a dropdown or a Save in here would be
+    editing somebody's record to find out what is wrong with it.
+    """
+    import inspect
+    src = inspect.getsource(eco_run._why_not_active)
+    for banned in ("fill_one(", "set_dropdown(", "save_tab(", "find_save(",
+                   "complete_person(", ".fill(", ".type(", "press("):
+        assert banned not in src, "%s edits the record" % banned
+    assert "open_from_roster(" in src, "it has to open the record to read it"
+    assert "roster_statuses(" in src, "and read what the row says"
+
+
+def test_the_dry_run_reads_the_records_it_cannot_place():
+    """BY_HAND is where a dozen people a week stop; the dry run says why."""
+    import inspect
+    src = inspect.getsource(eco_run._apex_state)
+    assert "_why_not_active(" in src
+    assert "drive.BY_HAND" in src, "it reads the ones triage put aside"
+    assert src.index("triage(") < src.index("_why_not_active("), (
+        "triage decides who is stuck before any record is opened")

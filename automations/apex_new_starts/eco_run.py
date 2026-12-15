@@ -451,16 +451,111 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
                    added=added, blocked=blocked)
 
 
+def _why_not_active(page, names, log=print) -> Dict:
+    """READ-ONLY. What stands between each of these people and ACTIVE.
+
+    WHY THIS EXISTS. A run can say "in Apex but not on Pending -- find them
+    on All Employees" for a dozen people at once, and that sentence is the
+    end of the line: nobody knows whether the record is terminated, half
+    finished or waiting on one box, so nobody can say what would fix it.
+    Megan asked for them active, not triaged (2026-12-15), and a guess at
+    which control does that on somebody's real payroll record is the one
+    guess worth nothing.
+
+    So this OPENS each record and READS it. It presses Edit and nothing
+    else: no box is typed, no dropdown opened, no Save pressed. What comes
+    back is the Status the record itself shows and the labels of the actions
+    it offers, which is what a person would look at.
+
+    The names come from the office's own board by way of triage -- a list
+    cannot be posted in from outside, same as the rest of this job.
+    """
+    from automations.apex_new_starts import drive
+    out: Dict = {}
+    for name in (names or []):
+        parts = [x for x in str(name or "").split() if x]
+        if len(parts) < 2:
+            out[name] = {"read": "no surname to search on"}
+            continue
+        given, surname = parts[0], parts[-1]
+        try:
+            if not drive.open_roster_tab(page, "All Employees", log=log):
+                out[name] = {"read": "could not open All Employees"}
+                continue
+            rows = drive.search_roster(page, surname, given, log=log)
+            if rows is None:
+                out[name] = {"read": "the search could not be run"}
+                continue
+            if not rows:
+                out[name] = {"read": "no row on All Employees"}
+                continue
+            says = drive.roster_statuses(page, surname) or []
+            if not drive.open_from_roster(page, [{"name": name}], log=log):
+                out[name] = {"read": "row found but Edit did not open",
+                             "roster_status": sorted(set(says))}
+                continue
+            # THE RECORD ITSELF, as a person would read it. Labels only --
+            # nothing here presses anything.
+            seen = page.evaluate(
+                r"""() => {
+                     const vis = e => e.offsetParent !== null;
+                     const txt = e => ((e.innerText || e.value || '')
+                       .replace(/\s+/g, ' ').trim());
+                     const acts = [...document.querySelectorAll(
+                       'button, a[ng-click], input[type=submit], [ng-click]')]
+                       .filter(vis).map(txt)
+                       .filter(t => t && t.length < 40);
+                     const fields = {};
+                     [...document.querySelectorAll('select, input')]
+                       .filter(vis).forEach(e => {
+                         const lab = ((e.getAttribute('name') || '') + ' ' +
+                           (e.getAttribute('ng-model') || '')).toLowerCase();
+                         if (/status|active|terminat|hire|rehire/.test(lab)) {
+                           const v = e.tagName === 'SELECT'
+                             ? (e.options[e.selectedIndex] || {}).text
+                             : e.value;
+                           fields[lab.trim()] = (v || '').trim();
+                         }
+                       });
+                     return {actions: [...new Set(acts)].slice(0, 40),
+                             fields: fields,
+                             url: location.href}; }""")
+            out[name] = {"read": "opened",
+                         "roster_status": sorted(set(says)),
+                         "actions": (seen or {}).get("actions") or [],
+                         "fields": (seen or {}).get("fields") or {},
+                         "url": (seen or {}).get("url") or ""}
+            log("    %s: %s | actions: %s"
+                % (name, ", ".join(sorted(set(says))) or "status unread",
+                   "; ".join((seen or {}).get("actions") or [])[:160]))
+        except Exception as e:          # noqa: BLE001
+            out[name] = {"read": "raised %s" % type(e).__name__}
+        # BACK TO THE ROSTER between people, or the next search runs on a
+        # record page and finds no filter boxes at all.
+        try:
+            drive.to_roster(page, log=lambda *a: None)
+        except Exception:               # noqa: BLE001
+            pass
+    return out
+
+
 def _apex_state(ready, log=print) -> Dict:
     """{verdict: [name, ...]} for the people the data says are ready.
 
-    READS ONLY. It opens Apex, triages, and closes -- no record is opened and
-    nothing is typed. The point is to answer "who is actually left" without
-    somebody sitting through one supervised run per name.
+    READS ONLY. It opens Apex, triages, opens the records of the people it
+    cannot place, and closes -- nothing is typed and no Save is pressed. The
+    point is to answer "who is actually left" without somebody sitting
+    through one supervised run per name.
+
+    IT ALSO SAYS WHY. "in Apex but not on Pending" is where a dozen people a
+    week stop, and on its own it tells nobody what would move them -- so the
+    record itself is read for the ones triage puts aside; see
+    _why_not_active.
     """
     names = [p.name for p in (ready or [])]
     if not names:
         return {}
+    stuck: Dict = {}
     try:
         with apex.ApexSession(log=log, visible=False, auto_login=True) as s:
             s.require_login()
@@ -468,6 +563,12 @@ def _apex_state(ready, log=print) -> Dict:
             if not drive.to_roster(s.page, log=log):
                 return {"unknown": names}
             need = drive.triage(s.page, [{"name": n} for n in names], log=log)
+            aside = [n for n in names
+                     if (need.get(n) or {}).get("need") == drive.BY_HAND]
+            if aside:
+                log("  reading the %d record(s) triage could not place"
+                    % len(aside))
+                stuck = _why_not_active(s.page, aside, log=log)
     except Exception as e:          # noqa: BLE001
         # NOT A FAILED DRY RUN. The data half is still worth having, and an
         # unreachable Apex is reported as unknown rather than as nobody
@@ -483,6 +584,8 @@ def _apex_state(ready, log=print) -> Dict:
         log("  Apex says %d %s: %s"
             % (len(who), what,
                ", ".join(who[:6]) + (" ..." if len(who) > 6 else "")))
+    if stuck:
+        out["_records"] = stuck          # noqa: E501 -- read by the caller
     return out
 
 
