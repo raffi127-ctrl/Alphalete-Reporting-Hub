@@ -136,6 +136,28 @@ def mem_rules(sh):
     return [(str(r[0]).strip(), pkey(r[1]), str(r[2]).strip()) for r in ws.get('G2:I200') if len(r) > 2 and pkey(r[1]) and r[2]]
 
 
+def mem_name_rules(sh):
+    """Name rules (Maud 2026-12-15), hidden memory tab K:N = Card ('*' = any) | Merchant text | Amount (blank = any)
+    | Name. For one merchant that bills several things (Apple Bill $9.99 = iCloud, $16.23 = Apple TV ...)."""
+    ws = mem_ws(sh)
+    if ws.col_count < 14: return []
+    out = []
+    for r in ws.get('K2:N200'):
+        r = (list(r) + [''] * 4)[:4]
+        try: amt = round(float(str(r[2]).replace('$', '').replace(',', '')), 2) if str(r[2]).strip() else None
+        except ValueError: continue
+        if pkey(r[1]) and str(r[3]).strip(): out.append((str(r[0]).strip(), pkey(r[1]), amt, str(r[3]).strip()))
+    return out
+
+
+def rule_name(nrules, card, amt, *texts):
+    """(has rules, name): a merchant with name rules gets the rule's name for that amount; any other amount keeps
+    the bank's name (one typed name must not spread to the merchant's other bills)."""
+    hit = [x for x in nrules if rule_cat([(x[0], x[1], x[3])], card, *texts)]
+    exact = [x for x in hit if x[2] is not None and abs(x[2] - round(amt, 2)) < .005] or [x for x in hit if x[2] is None]
+    return bool(hit), (exact[0][3] if exact else None)
+
+
 def rule_cat(rules, card, *texts):
     """Category of the first rule whose merchant text is in one of the names (whole word; 6+ letters may also
     just start a word, so 'CANVA' does not catch 'CANVAS' but 'ERENTERPLAN' catches 'ERENTERPLANCOM')."""
@@ -322,6 +344,48 @@ def learned_names(rows, raw=None):
     return {**{k: next(iter(v)) for k, v in plain.items() if len(v) == 1}, **typed}
 
 
+def realign(ws, tiller):
+    """Maud 2026-12-15: a sort from the filter moved only A:H, so the hidden I:K (Tiller id, auto category,
+    merchant key) no longer sat with their rows. Each I:K belongs to the row with the same card + date +
+    amount (the id says which). Puts every I:K back with its row; returns how many rows it moved."""
+    T = {str(x['tid']): x for x in tiller}
+    v = ws.get(f'A2:{col(NCOL - 1)}5000', value_render_option='UNFORMATTED_VALUE')
+    v = [(list(r) + [''] * NCOL)[:NCOL] for r in v]
+
+    def says(r):                       # what the hidden id says the row is
+        tid = str(r[8]).strip()
+        try:
+            if tid.startswith('ledger|'):
+                p = tid.split('|'); return (SEC_CARD, to_serial(dt.date.fromisoformat(p[2])), round(-float(p[3]), 2))
+            x = T.get(tid)
+            return x and (x['acct4'], to_serial(x['date']), round(-x['amt'], 2))
+        except (ValueError, IndexError):
+            return None
+
+    def shows(r):                      # what the visible columns say
+        try: return (str(r[1]).strip() if str(r[1]).strip() == SEC_CARD else str(r[1]).strip().zfill(4), int(r[5]), round(float(r[3]), 2))
+        except (TypeError, ValueError): return None
+
+    ids = [r for r in v if str(r[8]).strip()]
+    if all(says(r) in (None, shows(r)) for r in ids): return 0
+    pool = {}
+    for r in ids: pool.setdefault(says(r) or ('?',), []).append(r[8:NCOL])
+    out, moved, left = [], 0, []
+    for i, r in enumerate(v):
+        c = pool.get(shows(r)) if any(str(x).strip() for x in r[:8]) else None
+        if not c: out.append(None); left.append(i); continue
+        name = pkey(r[2]).split(' ')[0]   # same day + card + amount: prefer the one whose merchant key starts like the name
+        best = max(c, key=lambda t: str(t[2]).split('|', 1)[-1].startswith(name))
+        c.remove(best); out.append(best); moved += best[0] != r[8]
+    rest = [t for c in pool.values() for t in c]
+    for i in left:                      # no match (amount/date changed by hand): blank, rather than a wrong id
+        out[i] = ['', '', '']
+    if rest: print(f'REALIGN: {len(rest)} hidden id(s) had no row (row deleted by hand); dropped')
+    ws.update(range_name='I2', values=[list(t) for t in out], value_input_option='RAW')
+    print(f'REALIGN: hidden I:K put back with their rows ({moved} moved, {len(left)} without a match)')
+    return moved
+
+
 def init_tab(sh, ws):
     meta = sh.fetch_sheet_metadata({'includeGridData': False})
     old = next(s for s in meta['sheets'] if s['properties']['sheetId'] == ws.id)
@@ -387,6 +451,7 @@ def main(argv=None):
     tiller, newest = pull_tiller(gc)
     mem = mem_read(sh)
     ws = sh.worksheet(TAB)
+    if '--reset' not in a and not dry and read_list(ws) is not None: realign(ws, tiller)
     rows = None if '--reset' in a else read_list(ws)
     if '--if-new' in a and rows is not None and newest <= mem['stamp']:
         print(f'no new Tiller rows since last build (last added {mem["stamp"]}) — nothing to do')
@@ -396,7 +461,7 @@ def main(argv=None):
     have = {str(r[8]) for r in (rows or []) if str(r[8]).strip()} | (set() if rows is None else mem['tids'])
     raw = {str(r['tid']): f"{r['acct4']}|{pkey(r['full'], None)}" for r in tiller if r['tid'] and pkey(r['full'], None)}   # whole text: a wire's payee comes late
     teach, names = learned(rows or [], raw), learned_names(rows or [], raw)
-    rules, full = mem_rules(sh), {str(r['tid']): r['full'] for r in tiller if r['tid']}
+    rules, nrules, full = mem_rules(sh), mem_name_rules(sh), {str(r['tid']): r['full'] for r in tiller if r['tid']}
     seen = {k for r in rows or [] for k in [*_keys(r, raw), zelle_key(r[1], str(r[2]))] if k}
     old = {k: OLD_NAMES.get(v, v) for k, v in mem['cat'].items()}          # keys cut at 30 chars (1st layout)          # 1st-layout moves, e.g. 0339|ZELLE PAYMENT TO SOSA
     cards4 = set(CARDS)
@@ -421,7 +486,8 @@ def main(argv=None):
         # e.g. a Zelle to someone new -> 'To Delete' (Maud 2026-12-15), while Megan's weekly Zelle stays put
         if not {mk, rk, zelle_key(card, m)} & seen:
             cat = rule_cat(rules, card, m, x['desc'], full.get(str(x['tid']), '')) or cat
-        m = names.get(mk) or names.get(rk) or m
+        has, nm = rule_name(nrules, card, -x['amt'], m, x['desc'], full.get(str(x['tid']), ''))
+        m = nm or (m if has else names.get(mk) or names.get(rk) or m)
         d = dt.date.fromisoformat(x['date'])
         new.append([CARDS[card][1], card, m, round(-x['amt'], 2), cat, to_serial(d), '', '', x['tid'], auto, mk])
         if cat == UNS: uns.append((x['date'], card, m, -x['amt']))
@@ -494,7 +560,8 @@ def main(argv=None):
     bf = next((x for x in sh.fetch_sheet_metadata({'fields': 'sheets(properties.sheetId,basicFilter)'})['sheets']
                if x['properties']['sheetId'] == gid), {}).get('basicFilter')
     if bf:
-        bf = {**bf, 'range': {**bf['range'], 'sheetId': gid, 'startRowIndex': 0, 'endRowIndex': n_list + 1}}
+        bf = {**bf, 'range': {**bf['range'], 'sheetId': gid, 'startRowIndex': 0, 'endRowIndex': n_list + 1,
+                              'startColumnIndex': 0, 'endColumnIndex': NCOL}}   # A:K: a sort from it moves the hidden columns too
         bf.pop('sortSpecs', None)                               # the list keeps its own order, newest first
         sh.batch_update({'requests': [{'clearBasicFilter': {'sheetId': gid}}]})
     req = [{'sortRange': {'range': {'sheetId': gid, 'startRowIndex': 1, 'endRowIndex': n_list + 1, 'startColumnIndex': 0, 'endColumnIndex': NCOL},
