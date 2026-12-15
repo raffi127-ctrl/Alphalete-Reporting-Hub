@@ -2013,3 +2013,24 @@ def test_a_masked_social_is_counted_in_digits_not_characters():
     assert 'state["filled"] == want' in near
     # And still never logs either value.
     assert "state[\"filled\"], want" in src
+
+
+def test_a_missing_roster_tab_goes_back_to_the_roster_once():
+    """The tabs only exist on the roster; a search leaves the page elsewhere."""
+    import inspect
+    src = inspect.getsource(drive.open_roster_tab)
+    assert "_back_on_roster" in src, "one retry, from the roster"
+    assert "to_roster(page" in src
+    # Exactly one retry -- the flag stops it recursing.
+    assert "_back_on_roster=True" in src
+    assert src.index("if not _back_on_roster") < src.index("to_roster(page")
+
+
+def test_an_unknown_roster_still_never_creates():
+    """Creating blind is how somebody gets a second payroll record."""
+    import inspect
+    src = inspect.getsource(drive)
+    where = src.index("could not open All Employees")
+    near = src[where - 400:where + 200]
+    assert "BY_HAND" in near, (
+        "when it cannot be checked, it must not be created")

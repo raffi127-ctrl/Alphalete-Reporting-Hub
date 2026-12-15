@@ -2498,7 +2498,8 @@ def _roster_rows(page) -> int:
         return 0
 
 
-def open_roster_tab(page, label: str, log=print) -> bool:
+def open_roster_tab(page, label: str, log=print,
+                    _back_on_roster: bool = False) -> bool:
     """Click one of the roster's own tabs, for real.
 
     The engine clicks these from inside the page, and this rewrite ignores
@@ -2528,6 +2529,21 @@ def open_roster_tab(page, label: str, log=print) -> bool:
              hit.setAttribute('data-ans-tabmark', '1');
              return hit.tagName.toLowerCase(); }""", label)
     if not found:
+        if not _back_on_roster:
+            # GET BACK TO THE ROSTER AND LOOK AGAIN. These tabs exist only on
+            # the roster, and a search leaves the page elsewhere -- so after
+            # the first person or two the tab was simply not there, and every
+            # name after them came back "whether they are in Apex is UNKNOWN":
+            # no match found, and no create either, because creating blind is
+            # how somebody ends up with a second payroll record. That was 25
+            # of 31 on the 2026-12-15 run (Megan: "you should also be creating
+            # from scratch if they aren't in there" -- this is what stopped
+            # it).
+            log("    no %r tab here -- back to the roster to look again"
+                % label)
+            if to_roster(page, log=log):
+                return open_roster_tab(page, label, log=log,
+                                       _back_on_roster=True)
         log("    no %r tab on this page" % label)
         return False
     try:
