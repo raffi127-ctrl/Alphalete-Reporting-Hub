@@ -73,11 +73,33 @@ class FathomLinks(unittest.TestCase):
                          .replace("Carlos Hidalgo", "Isaiah Revelle"))
 
 
-class NoScores(unittest.TestCase):
-    """Camila, 2026-12-01: scores for her + Perla, not for the interviewers."""
+class Scores(unittest.TestCase):
+    """Megan, 2026-12-14: "their grades should also be shown on the cards
+    posted in the recruiting chats"."""
 
-    def test_office_threads_hide_scores_by_default(self):
-        self.assertFalse(op.SHOW_SCORES)
+    def test_office_threads_show_scores(self):
+        self.assertTrue(op.SHOW_SCORES)
+
+    def test_scores_in_the_overview_and_the_pdf_note(self):
+        rows = [_row("Carlos Hidalgo", "10:00", who="Zoe"), _row("Carlos Hidalgo", "11:00", who="Bo")]
+        rows[0]["score"], rows[1]["score"] = 30, 90
+        _, _, _, replies = op.posts(rows, DAY)[0]
+        self.assertIn("/100", replies[0][1])
+        self.assertIn("🟢  Bo — *90*", replies[0][1])
+        self.assertEqual(op.pdf_note("Bo", [rows[1]]).split("\n")[0],
+                         "*Bo* — 90/100 🟢  ·  1 interview")
+
+
+class NoScores(unittest.TestCase):
+    """Camila, 2026-12-01: scores for her + Perla, not for the interviewers.
+    Megan, 2026-12-14: scores back on in the office threads. The no-score
+    format stays one switch away, so these run it with the switch off."""
+
+    def setUp(self):
+        self._show, op.SHOW_SCORES = op.SHOW_SCORES, False
+
+    def tearDown(self):
+        op.SHOW_SCORES = self._show
 
     def test_no_score_color_or_ranking_in_the_thread(self):
         rows = [_row("Carlos Hidalgo", "10:00", who="Zoe"), _row("Carlos Hidalgo", "11:00", who="Bo")]
@@ -92,6 +114,10 @@ class NoScores(unittest.TestCase):
                 self.assertNotIn(dot, text)
         self.assertTrue(replies[1][1].startswith(op.DIVIDER + "\n*Bo* — 1 interview"))
         self.assertEqual(op._reply_name(replies[1][1]), "Bo")      # restyle still finds it
+
+    def test_pdf_note_has_no_score(self):
+        self.assertEqual(op.pdf_note("Ana", [_row("Carlos Hidalgo", "10:00")]).split("\n")[0],
+                         "*Ana* — 1 interview")
 
     def test_summary_keeps_the_scores(self):
         text = op.summary_text([_row("Carlos Hidalgo", "10:00")], DAY)

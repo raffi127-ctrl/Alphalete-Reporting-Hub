@@ -132,12 +132,16 @@ SAME_OFFICE = {"Raf Hidalgo 2nd funnel": "Rafael Hidalgo",
 # the interviewers". The office threads (interviewers read them) show the
 # feedback with NO score, color or ranking; #ars-recruiting-numbers (the
 # summary + per-interview posts) and the board keep the scores.
-SHOW_SCORES = False
+# Megan, 2026-12-14: "their grades should also be shown on the cards posted in
+# the recruiting chats" -- scores back on in the office threads: the overview's
+# averages, each reply's note, and the PDF's score ring + tab scores. Off again
+# = False here (the no-score format is kept and tested).
+SHOW_SCORES = True
 
 # Megan, 2026-12-10: "These grade cards should be going into the ICD recruiting
 # channels as well in this new format, so they're easier for everyone to read."
 # Each interviewer's reply is her day PDF -- only this office's interviews, and
-# no scores while SHOW_SCORES is off -- with her name and the Fathom links as
+# no scores while SHOW_SCORES is off -- with their name and the Fathom links as
 # its note (the owner is tagged for the recordings; links don't click inside
 # Slack's PDF viewer). No PDF (the day's grades aren't on this machine, one of
 # her interviews can't be matched, or it can't be drawn) = the text card.
@@ -443,6 +447,9 @@ def pdf_rows(mine: List[Dict], cache: List[tuple]) -> List[tuple]:
 def pdf_note(name: str, mine: List[Dict]) -> str:
     """The PDF's note: who + how many, and the recordings (clickable in Slack)."""
     lines = [f"*{name}* — {_plural(len(mine))}"]
+    if SHOW_SCORES and mine:
+        avg = board._avg([int(r["score"]) for r in mine])
+        lines = [f"*{name}* — {avg}/100 {emoji(avg)}  ·  {_plural(len(mine))}"]
     videos = [f"<{r['fathom']}|{_clock(r.get('time'))}>" for r in mine if r.get("fathom")]
     if videos:
         lines.append("🎥 *Fathom recordings:*  " + "  ·  ".join(videos))
