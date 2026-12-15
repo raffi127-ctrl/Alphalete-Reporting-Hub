@@ -62,6 +62,7 @@ BANKS = {'B1096', 'P0339', 'P5180'}
 LO, REC, PROMO, OWN, OWN_SEC = ('Local Office', 'Recruiting', 'Promotion', 'Money Sent to owners Not Security',
                                 'Money sent to owners from Security')
 MISC_CAT, PAY_CAT, UNS = 'Raf MISC / Personal', 'Payroll & Fees', 'Unsorted (check)'
+DEL = 'To Delete'      # Maud 2026-12-15: rows she checks, then deletes by hand (red, like Unsorted)
 # Maud's mock rows first (same order), then the extra ones so the day total adds up
 CATS = [REC, LO, PROMO, OWN, OWN_SEC, MISC_CAT, PAY_CAT, UNS]
 MISC = {'FOOD', 'SHOPPING', 'CAR & GAS', 'GROCERY STORES', 'PERSONAL EXPENSES', 'AMEX PERSONAL EXPENSES'}
@@ -396,7 +397,7 @@ def main(argv=None):
     raw = {str(r['tid']): f"{r['acct4']}|{pkey(r['full'], None)}" for r in tiller if r['tid'] and pkey(r['full'], None)}   # whole text: a wire's payee comes late
     teach, names = learned(rows or [], raw), learned_names(rows or [], raw)
     rules, full = mem_rules(sh), {str(r['tid']): r['full'] for r in tiller if r['tid']}
-    seen = {k for r in rows or [] for k in _keys(r, raw)}
+    seen = {k for r in rows or [] for k in [*_keys(r, raw), zelle_key(r[1], str(r[2]))] if k}
     old = {k: OLD_NAMES.get(v, v) for k, v in mem['cat'].items()}          # keys cut at 30 chars (1st layout)          # 1st-layout moves, e.g. 0339|ZELLE PAYMENT TO SOSA
     cards4 = set(CARDS)
     last = max(r['date'] for r in tiller if r['acct4'] in cards4)
@@ -415,7 +416,11 @@ def main(argv=None):
         rk = raw.get(str(x['tid']), '')
         if card == PROMO_CARD and mk not in seen and rk not in seen and cat not in (REC, PAY_CAT): cat = PROMO
         cat = teach.get(rk) or teach.get(mk) or teach.get(zelle_key(card, m)) \
-            or rule_cat(rules, card, m, x['desc'], full.get(str(x['tid']), '')) or old.get(f'{card}|{pkey(m)[:30].strip()}') or cat
+            or old.get(f'{card}|{pkey(m)[:30].strip()}') or cat
+        # a merchant RULE only for a merchant not on the tab yet (one already there keeps how it's sorted);
+        # e.g. a Zelle to someone new -> 'To Delete' (Maud 2026-12-15), while Megan's weekly Zelle stays put
+        if not {mk, rk, zelle_key(card, m)} & seen:
+            cat = rule_cat(rules, card, m, x['desc'], full.get(str(x['tid']), '')) or cat
         m = names.get(mk) or names.get(rk) or m
         d = dt.date.fromisoformat(x['date'])
         new.append([CARDS[card][1], card, m, round(-x['amt'], 2), cat, to_serial(d), '', '', x['tid'], auto, mk])
@@ -449,7 +454,9 @@ def main(argv=None):
     for r in allrows:
         c = str(r[4]).strip()
         if c and c.lower() not in known: known.add(c.lower()); extra.append(c)
-    cats_all = [c for c in CATS if c not in (PAY_CAT, UNS)] + sorted(extra) + [PAY_CAT, UNS]
+    extra = [c for c in extra if c != DEL]
+    cats_all = [c for c in CATS if c not in (PAY_CAT, UNS)] + sorted(extra) + [PAY_CAT, DEL, UNS]
+    if not any(str(r[4]).strip() == DEL for r in allrows): cats_all.remove(DEL)   # its weekly row only when there are some
     box, ncols, nrows = week_table(weeks, bool(uns_weeks), cats_all)
     print(f'{len(new)} new row(s), {len(rows or [])} already on the tab; weeks {", ".join(f"{w.month}/{w.day}" for w in weeks)}')
     if dry:
@@ -482,6 +489,14 @@ def main(argv=None):
     pre.append({'updateDimensionProperties': {'range': {'sheetId': gid, 'dimension': 'COLUMNS', 'startIndex': BOX, 'endIndex': ncol_grid},
                                               'properties': {'hiddenByUser': False}, 'fields': 'hiddenByUser'}})
     sh.batch_update({'requests': pre})
+    # Maud 2026-12-15: she filters the list (hides charges already reviewed). Lift the filter, sort, then put it
+    # back over the whole list (new rows included) with her settings, so it keeps hiding what she hid.
+    bf = next((x for x in sh.fetch_sheet_metadata({'fields': 'sheets(properties.sheetId,basicFilter)'})['sheets']
+               if x['properties']['sheetId'] == gid), {}).get('basicFilter')
+    if bf:
+        bf = {**bf, 'range': {**bf['range'], 'sheetId': gid, 'startRowIndex': 0, 'endRowIndex': n_list + 1}}
+        bf.pop('sortSpecs', None)                               # the list keeps its own order, newest first
+        sh.batch_update({'requests': [{'clearBasicFilter': {'sheetId': gid}}]})
     req = [{'sortRange': {'range': {'sheetId': gid, 'startRowIndex': 1, 'endRowIndex': n_list + 1, 'startColumnIndex': 0, 'endColumnIndex': NCOL},
                           'sortSpecs': [{'dimensionIndex': 5, 'sortOrder': 'DESCENDING'}, {'dimensionIndex': 1, 'sortOrder': 'ASCENDING'},
                                         {'dimensionIndex': 3, 'sortOrder': 'DESCENDING'}]}},
@@ -500,10 +515,13 @@ def main(argv=None):
            fmt(rc(1, 5000, 5, 6), {'numberFormat': {'type': 'DATE', 'pattern': 'mm/dd/yy'}, 'horizontalAlignment': 'CENTER'}, 'numberFormat,horizontalAlignment'),
            fmt(rc(1, 5000, 1, 2), {'horizontalAlignment': 'CENTER'}, 'horizontalAlignment'),
            {'addConditionalFormatRule': {'index': 0, 'rule': {'ranges': [rc(1, 5000, 0, 8)], 'booleanRule': {
+               'condition': {'type': 'CUSTOM_FORMULA', 'values': [{'userEnteredValue': f'=$E2="{DEL}"'}]},
+               'format': {'backgroundColor': rgb(.96, .45, .45), 'textFormat': {'bold': True}}}}}},
+           {'addConditionalFormatRule': {'index': 1, 'rule': {'ranges': [rc(1, 5000, 0, 8)], 'booleanRule': {
                'condition': {'type': 'CUSTOM_FORMULA', 'values': [{'userEnteredValue': f'=$E2="{UNS}"'}]},
                'format': {'backgroundColor': rgb(1, .8, .6), 'textFormat': {'bold': True}}}}}},
            {'setDataValidation': {'range': rc(1, 5000, 4, 5), 'rule': {
-               'condition': {'type': 'ONE_OF_LIST', 'values': [{'userEnteredValue': c} for c in cats_all]},
+               'condition': {'type': 'ONE_OF_LIST', 'values': [{'userEnteredValue': c} for c in cats_all + [DEL] * (DEL not in cats_all)]},
                'showCustomUi': True, 'strict': False}}},
            fmt(rc(1, nrows, BOX + 1, BOX + ncols), {'numberFormat': {'type': 'CURRENCY', 'pattern': '$#,##0.00;[Red]-$#,##0.00'}}, 'numberFormat'),
            {'updateDimensionProperties': {'range': {'sheetId': gid, 'dimension': 'COLUMNS', 'startIndex': 8, 'endIndex': 11},
@@ -544,6 +562,7 @@ def main(argv=None):
     n_cf = len(next(x for x in meta['sheets'] if x['properties']['sheetId'] == gid).get('conditionalFormats', []))
     req = [{'deleteConditionalFormatRule': {'sheetId': gid, 'index': 0}} for _ in range(n_cf)] + req   # one rule, not one per run
     sh.batch_update({'requests': req})
+    if bf: sh.batch_update({'requests': [{'setBasicFilter': {'filter': bf}}]})
     shade_days(sh, ws)
     mem['stamp'] = newest; mem['tids'] |= {r[8] for r in allrows if r[8]}; mem_write(sh, mem)
     if uns:
