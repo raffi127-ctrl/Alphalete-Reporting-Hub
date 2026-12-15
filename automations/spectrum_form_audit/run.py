@@ -197,12 +197,13 @@ def run(today: Optional[dt.date] = None, *, night: bool = False,
                                     text=head + "\n\n" + text)
             log("preview sent to Eve's self-DM")
             return 0
-        ts = day_state.get("thread_ts")
+        # Find today's thread by its title every time, never from state.json:
+        # if someone deletes the title post, a saved ts makes the reply land
+        # loose in the channel (12/15). No title found -> a new one is posted.
+        head = smp.ensure_named_thread(TITLE, today, channel_id=CHANNEL)
+        ts = head.get("thread_ts")
         if not ts:
-            head = smp.ensure_named_thread(TITLE, today, channel_id=CHANNEL)
-            ts = head.get("thread_ts")
-            if not ts:
-                raise RuntimeError("no thread_ts: %s" % head)
+            raise RuntimeError("no thread_ts: %s" % head)
         out = smp.post_reply_text_only(text, thread_ts=ts, channel_id=CHANNEL)
         log("posted (reply ts=%s)" % out.get("ts"))
         day_state["thread_ts"] = ts
