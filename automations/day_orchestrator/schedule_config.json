@@ -21474,6 +21474,28 @@
    "depends_on": [],
    "verify": null
   },
+  "nds_office_boards": {
+   "hand_run_only": true,
+   "close_on": "exit_zero",
+   "on_scheduler": false,
+   "machine": "Lucy 1",
+   "_note": "Carlos 2026-12-15: \"i want another office to use similar reports to these ... i want everything done through the relay\". The NDS activation + churn boards for ANY other NDS office, as pictures on this machine: `rerun nds_office_boards --owner \"First Last\" [--owners \"A;B\"] [--tiers 3-3,4-3] [--check]`. Writes no sheet, posts nothing. LUCY 1 because its Tableau login sees every NDS owner (Lucy 2's sees a handful). Pictures land in output/nds_office/<owner>/; `rerun preview_tab <that path>` on the same machine brings one back to the laptop. Guide: docs/NDS-REPORTS-FOR-ANOTHER-OFFICE.md.",
+   "display_name": "NDS boards for another office (pictures only)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.nds_metrics.office_boards"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 30
+  },
   "nds_metrics_probe": {
    "on_scheduler": false,
    "_note": "READ-ONLY probe (Carlos 2026-10-21: turn the Fiber Metrics thread into an NDS Metrics thread — the crew moved to his own office 11580 / RES AT&T OOF on 10/19, Raf's login retired). Proves the two retargeted legs before any board moves: NDS-SN ORDERLOG owner=Carlos (rows/measures/crew/status vocab) and his OWN SaraPlus SOH (do the crew's RES orders appear; which column splits them from B2B). Prints only.",

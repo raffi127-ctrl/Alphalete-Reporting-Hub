@@ -1,7 +1,8 @@
 """The NDS Metrics activation and churn boards for ANY NDS office, as pictures.
 
-Carlos 2026-12-15: "i want another office to use similar reports to these ... the other office has a device set up
-on lucy eco". His own boards (run.py, nds_churn) are tied to his crew's roster, his Google Sheet and his Slack
+Carlos 2026-12-15: "i want another office to use similar reports to these ... i want updates and automations through
+the other machine". It runs on a Lucy (`lucy rerun nds_office_boards -- --owner "First Last"`, Lucy 1: its Tableau
+login sees every NDS office). His own boards (run.py, nds_churn) are tied to his crew's roster, his Google Sheet and his Slack
 thread. This builds the same ones for one owner's WHOLE office with none of that: one Tableau order-log export in,
 pictures out. It writes no Google Sheet and sends nothing to anybody.
 
@@ -13,9 +14,7 @@ the SaraPlus board, posting, traps).
                                              payout charts. Left out without it, never another office's
   ... --owners "First Last;Second Owner"     the two owners' tables too (activation by week, wireless churn)
   ... --check                                0-30 day churn next to Smart Circle's own Churn Rates view
-  ... --eco                                  on a LucyECO office computer: sign in to Tableau with the OwnerVille
-                                             login LucyECO saved there (the office's own)
-  ... --sara-files FOLDER                    the SaraPlus week board too, off today's two SaraPlus files in FOLDER
+  ... --sara-files FOLDER                    the SaraPlus week board too, off the daily line files in FOLDER
   ... --from-file export.csv --today 2026-11-15     a saved export; nothing is pulled
   ... --out FOLDER                           default output/nds_office/<owner>
 
@@ -36,8 +35,6 @@ import contextlib
 import csv
 import datetime as dt
 import html
-import io
-import os
 import re
 import sys
 from pathlib import Path
@@ -51,22 +48,14 @@ from automations.nds_metrics import run as R
 
 Tiers = Tuple[str, str]                      # (Non-BYOD, BYOD), as a Churn Notice prints them: ("3-3", "4-3")
 TIER_RE = re.compile(r"^[1-4]-[1-4]$")
-# How far back both SaraPlus pulls have to reach for six whole Mon-Sun weeks. Carlos's own pull goes back 31 days, so
-# on 12/14/2026 his board's oldest week held 10 of its 30 sales.
+# How far back a SaraPlus pull has to reach for six whole Mon-Sun weeks. Carlos's own goes back 31 days, so on
+# 12/14/2026 his board's oldest week held 10 of its 30 sales.
 SARA_DAYS = 50
+SARA_COLS = ("Order", "Rep", "Order Date", "Line", "Line Status")
 
 
 def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-
-
-def use_eco_login(log=print) -> None:
-    """On a LucyECO office computer: hand the OwnerVille login saved there (icd_alerts.config, the office's own) to the
-    Tableau sign-in, for this run only. Nothing is copied or printed."""
-    from automations.icd_alerts import config as EC
-    cr = EC.ownerville_creds()
-    os.environ["OWNERVILLE_USERNAME"], os.environ["OWNERVILLE_PASSWORD"] = cr["username"], cr["password"]
-    log("[office] Tableau: signing in with the OwnerVille login LucyECO saved on this computer")
 
 
 # --------------------------------------------------------------- the data ----
@@ -146,36 +135,47 @@ def activation_by_week(path: Path, owner: str, today: dt.date, out: Path, log=pr
 
 
 def activation_by_week_sara(folder: Path, name: str, today: dt.date, out: Path, log=print) -> Path:
-    """The same weeks off the office's OWN SaraPlus, which is a day or more ahead of Tableau: the two files of the day
-    in `folder`, named like Carlos's, each reaching SARA_DAYS back --
-      nds_soh_<day>.csv         the Sales Order History export (an order per row)
-      nds_wireless_<day>.html   the Wireless Dashboard grid (a row per phone line, with its own status)
-    Keep every day's file: a line that went active and later died is only known from the day it read Active."""
+    """The same weeks off the office's OWN SaraPlus, which runs ahead of Tableau: one sara_lines_<day>.csv a day in
+    `folder`, a row per phone line on SaraPlus's Wireless Dashboard going SARA_DAYS back (SARA_COLS; Order is any id
+    that stays the same from day to day). No customer is on it, so the office's computer can hand it over the relay.
+    Keep every day's file: a line that went active and was canceled later is only known from the day it read Active."""
     from automations.nds_metrics import activation_by_week as AW
-    from automations.nds_metrics import line_revenue as LR
-    soh = Path(folder) / ("nds_soh_%s.csv" % today.isoformat())
-    rows = list(csv.reader(io.StringIO(soh.read_bytes().decode("utf-8-sig", errors="replace"))))
-    ix = {str(h).strip(): i for i, h in enumerate(rows[0] if rows else [])}
-    short = [h for h in ("Order ID", "User Name", "Order Date", "Wireless Status", "Wireless Line Count") if h not in ix]
-    if short:
-        raise RuntimeError("%s has no %s column: not a Sales Order History export" % (soh.name, " / ".join(short)))
-    orders = [r for r in rows[1:] if any(str(c).strip() for c in r)]
-    pulled = dt.datetime.fromtimestamp(soh.stat().st_mtime)
-    active, _cancel = LR.soh_dates(ix, orders)
-    state, feed_day, lines = LR.replay(LR.cached_feeds(Path(folder)), active, log=log, save=False)
-    if feed_day != today:
-        raise RuntimeError("no Wireless Dashboard file for %s in %s (newest: %s)" % (today, folder, feed_day))
-    weeks, data = AW.aggregate((ix, orders, pulled), lines, state, today)
+    from automations.sp_order_log import wireless_lines as WL
+    files = sorted((day, p) for p in Path(folder).glob("sara_lines_*.csv")
+                   for day in [R._parse_date(p.stem[-10:])] if day and day <= today)
+    if not files or files[-1][0] != today:
+        raise RuntimeError("no sara_lines_%s.csv in %s (newest: %s)" % (today, folder, files[-1][1].name if files else "none"))
+    state: Dict[str, dict] = {}
+    rows: List[dict] = []
+    lines: List[dict] = []
+    for day, path in files:
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            read = csv.DictReader(f)
+            short = [c for c in SARA_COLS if c not in (read.fieldnames or [])]
+            if short:
+                raise RuntimeError("%s has no %s column" % (path.name, " / ".join(short)))
+            rows = [r for r in read if (r["Order"] or "").strip()]
+        lines = [{"order_id": r["Order"], "line_idx": r["Line"], "line_status": r["Line Status"], "tn": ""} for r in rows]
+        for ln in lines:
+            if ln["line_status"].strip().lower() == "active":
+                state.setdefault(WL.line_key(ln), {"first_active": day.isoformat()})
+    ix = {"Order ID": 0, "User Name": 1, "Order Date": 2, "Wireless Status": 3, "Wireless Line Count": 4}
+    orders = list({r["Order"]: [r["Order"], r["Rep"], r["Order Date"], "", "0"] for r in rows}.values())
+    read_at = dt.datetime.fromtimestamp(files[-1][1].stat().st_mtime)
+    weeks, data = AW.aggregate((ix, orders, read_at), lines, state, today)
     if not weeks:
-        raise RuntimeError("no wireless orders on %s" % soh.name)
-    days = [d for d in (R._parse_date(r[ix["Order Date"]]) for r in orders if len(r) > ix["Order Date"]) if d]
+        raise RuntimeError("no wireless orders on %s" % files[-1][1].name)
     AW.log_rows(AW.rows_from(weeks, data, today), log=log)
-    log("[office] SaraPlus: %d order(s), %s to %s" % (len(orders), min(days), max(days)))
+    first = min(d for d in (R._parse_date(o[2]) for o in orders) if d)
+    log("[office] SaraPlus: %d order(s), %d line(s), the oldest sold %s" % (len(orders), len(lines), first))
+    if len(weeks) == AW.WEEKS and first > weeks[0] - dt.timedelta(days=6):
+        log("[office] NOTE: nothing before %s, so the week ending %s may be cut short. The pull has to go %d days back"
+            % (first, weeks[0], SARA_DAYS))
     sub = ("%s (of the sales made each Mon–Sun week: activated/sold lines + rate off SaraPlus's own line statuses; "
            "churned-after still counts as activated; cancels count as sold; * = week in progress; newest on the left; "
-           "SaraPlus read %s)" % (stamp(today), pulled.strftime("%H:%M")))
-    return AW.render(AW.newest_first(weeks), data, out / "activation_by_week_sara.png", today=today, pulled_at=pulled,
-                     feed_date=feed_day, title="%s — ACTIVATION RATE BY WEEK ENDING (SARAPLUS)" % name.upper(), sub=sub,
+           "SaraPlus read %s)" % (stamp(today), read_at.strftime("%H:%M")))
+    return AW.render(AW.newest_first(weeks), data, out / "activation_by_week_sara.png", today=today, pulled_at=read_at,
+                     feed_date=today, title="%s — ACTIVATION RATE BY WEEK ENDING (SARAPLUS)" % name.upper(), sub=sub,
                      total_label="Office Total")
 
 
@@ -296,7 +296,8 @@ def customer_churn(lines: List[dict], name: str, today: dt.date, out: Path, tier
                    log=print) -> Path:
     from automations.b2b_metrics.rep_boards import _capture_board
     for key, d in C.product_box(lines, today).items():
-        log("[office] churn box %-10s %3d disconnected of %4d activated, %d pending" % (key, d["disc"], d["act"], d["pend"]))
+        log("[office] churn box %-10s %3d disconnected of %4d activated, %d pending"
+            % (key, d["disc"], d["act"], d["pend"]))
     if not tiers:
         log("[office] no --tiers: the payout charts are left out (they need this office's own Churn Notice)")
     return _capture_board(customer_churn_html(lines, name, today, tiers), out / "customer_churn.png", width=2600)
@@ -398,8 +399,8 @@ def main(argv=None) -> int:
     ap.add_argument("--owners", default="", help="';'-separated owners for the two owners' tables")
     ap.add_argument("--tiers", default=None, help="this office's Churn Notice tiers, Non-BYOD,BYOD (3-3,4-3)")
     ap.add_argument("--check", action="store_true", help="compare the 0-30 day churn with Smart Circle's view")
-    ap.add_argument("--eco", action="store_true", help="a LucyECO computer: sign in with the login saved there")
-    ap.add_argument("--sara-files", default=None, metavar="FOLDER", help="the SaraPlus week board off today's files here")
+    ap.add_argument("--sara-files", default=None, metavar="FOLDER",
+                    help="the SaraPlus week board too, off the sara_lines_<day>.csv files here")
     ap.add_argument("--from-file", default=None, metavar="CSV", help="a saved export; nothing is pulled")
     ap.add_argument("--today", default=None, metavar="YYYY-MM-DD")
     ap.add_argument("--out", default=None, metavar="FOLDER")
@@ -407,8 +408,6 @@ def main(argv=None) -> int:
     today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
     out = Path(a.out) if a.out else R.REPO_ROOT / "output" / "nds_office" / slug(a.owner)
     tiers = parse_tiers(a.tiers)
-    if a.eco:
-        use_eco_login()
     made, bad = build(a.owner, today, out, path=Path(a.from_file) if a.from_file else None,
                       owners=[o.strip() for o in a.owners.split(";") if o.strip()], tiers=tiers,
                       with_check=a.check, sara_files=Path(a.sara_files) if a.sara_files else None)

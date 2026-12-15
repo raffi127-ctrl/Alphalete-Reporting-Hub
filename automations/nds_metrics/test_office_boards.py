@@ -5,8 +5,6 @@ office to use similar reports to these"). Made-up people, no Chrome, no Tableau,
 """
 import csv
 import datetime as dt
-import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -159,62 +157,54 @@ class Check(Case):
 
 
 class SaraPlus(Case):
-    SOH = ["User Name", "Order ID", "Order Date", "Wireless Status", "Wireless Active Date", "Wireless Line Count"]
-
-    def files(self, day=DAY):
-        with open(self.dir / ("nds_soh_%s.csv" % DAY), "w", newline="") as f:
-            csv.writer(f).writerows([self.SOH,
-                                     ["Ana A", "DSI1", "12/8/2026", "Active", "12/10/2026", "2"],
-                                     ["Ben B", "DSI2", "11/3/2026", "Shipped", "", "1"]])
-        tr = lambda cells: "<tr>%s</tr>" % "".join("<td>%s</td>" % c for c in cells)      # noqa: E731
-        order = ["", "PAT P", "214-555-0100", "DSI1", "12/08/2026", "99-1", "BAN1", "2", "Ana A", "1D2D", "NORA NORTH",
-                 "NORTH SALES", "Dealer", "D1", "Approved", "x"]
-        heads = ["", "Customer Name", "Contact Phone", "Order Number", "Order Date", "Wireless Order Number",
-                 "Wireless Account Number", "Lines", "Salesperson", "ICD Company ID", "ICD Owner", "Employer",
-                 "Dealer Name", "Dealer Code", "Order Status", "Submitted"]
-        line_heads = ["", "Line", "Line Type", "Device Type", "Line Number", "Phone", "Plan", "Line Status",
-                      "Est. Shipping Range", "Ship Date", "Delieverd Date", "Port Status"]
-        phones = [["1", "port", "Phone", "iPhone 18", "2145550101", "Unlimited", "Active", "", "", "", ""],
-                  ["2", "port", "Phone", "iPhone 18", "2145550102", "Unlimited", "Shipped", "", "", "", ""]]
-        page = "<table>%s</table>" % "".join(tr(r) for r in [heads, order, line_heads] + phones)
-        (self.dir / ("nds_wireless_%s.html" % day)).write_text(page + "<!-- %s -->" % (" " * 2000))
+    def day_file(self, day, *lines, cols=OB.SARA_COLS):
+        with open(self.dir / ("sara_lines_%s.csv" % day), "w", newline="") as f:
+            csv.writer(f).writerows([cols] + list(lines))
 
     def board(self):
         return OB.activation_by_week_sara(self.dir, "Nora North", DAY, self.dir, log=self.log)
 
-    def test_counts_by_line_and_keeps_the_whole_office(self):
-        self.files()
-        with mock.patch("automations.sp_order_log.wireless_lines.load_state", return_value={}):
-            self.assertEqual(self.board().name, "activation_by_week_sara.png")
+    def test_counts_every_line_of_the_whole_office(self):
+        self.day_file(DAY, ("o1", "Ana A", "12/8/2026", "1", "Active"), ("o1", "Ana A", "12/8/2026", "2", "Shipped"),
+                      ("o2", "Ben B", "11/3/2026", "1", "Disconnected"))
+        self.assertEqual(self.board().name, "activation_by_week_sara.png")
         page = self.page("activation_by_week_sara")
         self.assertIn("(1/2)", page)                  # Ana: one of her two lines is live
+        self.assertIn("(1/1)", page)                  # Ben's went live before it died
         self.assertIn("Ben B", page)                  # six weeks back, still on it
         self.assertIn("Office Total", page)
 
-    def test_yesterdays_grid_is_not_todays(self):
-        self.files(day=DAY - dt.timedelta(days=1))
-        with mock.patch("automations.sp_order_log.wireless_lines.load_state", return_value={}):
-            with self.assertRaises(RuntimeError) as e:
-                self.board()
-        self.assertIn("no Wireless Dashboard file", str(e.exception))
+    def test_a_line_that_was_live_once_counts_even_after_it_is_canceled(self):
+        sold = ("o1", "Ana A", "12/8/2026", "1")
+        self.day_file(DAY, sold + ("Canceled",))
+        self.board()
+        self.assertIn("(0/1)", self.page("activation_by_week_sara"))
+        self.day_file(DAY - dt.timedelta(days=3), sold + ("Active",))
+        self.board()
+        self.assertIn("(1/1)", self.page("activation_by_week_sara"))
 
-    def test_both_pulls_have_to_reach_six_whole_weeks(self):
+    def test_a_pull_that_stops_short_says_so(self):
+        weeks = [("o%d" % n, "Ana A", (DAY - dt.timedelta(days=7 * n)).strftime("%m/%d/%Y"), "1", "Active") for n in range(6)]
+        self.day_file(DAY, *weeks)
+        self.board()
+        self.assertIn("may be cut short", " ".join(self.said))
+
+    def test_yesterdays_file_is_not_todays(self):
+        self.day_file(DAY - dt.timedelta(days=1), ("o1", "Ana A", "12/8/2026", "1", "Active"))
+        with self.assertRaises(RuntimeError) as e:
+            self.board()
+        self.assertIn("no sara_lines_2026-12-15.csv", str(e.exception))
+
+    def test_a_file_with_the_wrong_columns_is_refused(self):
+        self.day_file(DAY, ("o1", "Ana A"), cols=("Order", "Rep"))
+        with self.assertRaises(RuntimeError) as e:
+            self.board()
+        self.assertIn("Order Date", str(e.exception))
+
+    def test_the_pull_has_to_reach_six_whole_weeks(self):
         for day in (DAY + dt.timedelta(days=n) for n in range(7)):
             oldest = day - dt.timedelta(days=day.weekday() + 7 * 6)        # a week with no sale yet pushes one more in
             self.assertGreaterEqual(OB.SARA_DAYS, (day - oldest).days)
-
-
-class EcoComputer(Case):
-    def test_uses_the_login_saved_there_and_never_says_it(self):
-        from automations.icd_alerts import config as EC
-        saved = self.dir / "ownerville-creds.json"
-        saved.write_text(json.dumps({"username": "nora", "password": "pw-nobody-sees"}))
-        with mock.patch.object(EC, "OV_CREDS_PATH", saved), mock.patch.dict(os.environ, {}, clear=False):
-            for k in ("OWNERVILLE_USERNAME", "OWNERVILLE_PASSWORD"):
-                os.environ.pop(k, None)
-            OB.use_eco_login(log=self.log)
-            self.assertEqual(os.environ["OWNERVILLE_USERNAME"], "nora")
-        self.assertNotIn("pw-nobody-sees", " ".join(self.said))
 
 
 if __name__ == "__main__":
