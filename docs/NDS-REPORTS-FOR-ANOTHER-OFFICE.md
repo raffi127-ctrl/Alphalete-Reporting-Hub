@@ -32,7 +32,7 @@ The numbers are the ones in Carlos's request. His number 1 was blank, so ask him
 | 7 | Owners: Activation Rate by Week Ending | One row per owner, last 6 weeks | Tableau order log | Lucy 1 already makes it every morning |
 | 8 | Owners: Wireless Churn | One row per owner: 0-30, 30, 60 and 90 day churn | Smart Circle's Churn Rates view | Lucy 1 already makes it every morning |
 
-"Ready" means `automations/nds_metrics/office_boards.py` draws it for any owner with one command. It posts nothing and writes no Google Sheet. It was tested on 12/15 for all 66 NDS offices on an export saved 11/15.
+"Ready" means `automations/nds_metrics/office_boards.py` draws it for any owner with one command. It posts nothing and writes no Google Sheet. It was tested on 12/15: on Lucy 1 for one office, with the order log from 12/14, and on this laptop for all 66 NDS offices, with one from 11/15. The live download is untested, because Tableau was down that day.
 
 ## 3. Ask Carlos first, all in one message
 
@@ -54,27 +54,40 @@ Work in your own copy of the code. `~/recruiting-report` is an old checkout that
 cd ~/recruiting-report && git fetch -q origin main && git worktree add --detach ~/nds-office-work origin/main
 ```
 
-Lucy 1 is the right machine because its Tableau login sees every NDS office. You send it work through the queue (read `docs/operating-lucy2.md`; the same queue works for every Lucy):
+Lucy 1 is the right machine because its Tableau login sees every NDS office. You send it work by adding a row to its queue, and it answers on the same row. Save this as `~/scratch/send.py`:
 
-```bash
-cd ~/nds-office-work && PYTHONPATH=$PWD ~/recruiting-report/.venv/bin/python -m automations.day_orchestrator.mini_control --machine "Lucy 1" --enqueue rerun nds_office_boards --owner "First Last" --check
+```python
+import sys, time
+from automations.day_orchestrator import mini_control as mc
+lucy, action, args = sys.argv[1:4]
+ws = mc._open(False, lucy, legacy=False)
+ws.append_row([mc._now_tz(), action, args, "Claude (laptop)", "queued", "", ""], value_input_option="RAW")
+n = len(ws.col_values(1))
+while True:
+    time.sleep(15)
+    row = (ws.row_values(n) + [""] * 7)[:7]
+    if row[4] in ("done", "failed"):
+        print(row[4], "|", row[5])
+        break
 ```
 
-See how it went:
+Then, for the office's four main pictures:
 
 ```bash
-cd ~/nds-office-work && PYTHONPATH=$PWD ~/recruiting-report/.venv/bin/python -m automations.day_orchestrator.mini_control --machine "Lucy 1" --status 3
+cd ~/nds-office-work && PYTHONPATH=$PWD ~/recruiting-report/.venv/bin/python ~/scratch/send.py "Lucy 1" rerun 'nds_office_boards --owner "First Last" --check'
 ```
+
+Lucy 1 runs one job at a time, so a busy morning can hold it up. Don't use `mini_control --enqueue` from this laptop: it opens an old, slow workbook first and hangs. `docs/operating-lucy2.md` explains the queue's other actions, such as `update` and `logtail`.
 
 - `--check` compares the office's 0-30 day churn with Smart Circle's own view. On `MISMATCH`, post nothing until you know why.
 - `--tiers 3-3,4-3` adds the payout charts. They are left out until you have that office's own tiers.
 - If the owner isn't on the export, the error lists the owners who are.
 - `--from-file output/nds_metrics/nds_orderlog_2026-12-14.csv --today 2026-12-14` uses a day Lucy 1 already downloaded. Use this while Tableau is down (it was down all day on 12/15).
 
-The pictures land on Lucy 1 in `output/nds_office/first_last/`. Bring one back to show Carlos in the chat, never in Slack:
+The pictures land on Lucy 1 in `output/nds_office/first_last/`. To show Carlos one, bring it back here and put it in the chat, never in Slack:
 
 ```bash
-cd ~/nds-office-work && PYTHONPATH=$PWD ~/recruiting-report/.venv/bin/python -m automations.day_orchestrator.mini_control --machine "Lucy 1" --enqueue rerun preview_tab output/nds_office/first_last/customer_churn.png
+cd ~/nds-office-work && PYTHONPATH=$PWD ~/recruiting-report/.venv/bin/python ~/scratch/send.py "Lucy 1" rerun "preview_tab output/nds_office/first_last/customer_churn.png"
 ```
 
 ```bash
