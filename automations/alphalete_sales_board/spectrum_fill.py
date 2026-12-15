@@ -46,6 +46,15 @@ from automations.rep_sales_fill import board as B
 STATE_PATH = (Path.home() / ".config" / "recruiting-report"
               / "spectrum_fill_written.json")
 
+# OFF (Megan 2026-12-14, for Raf: "Raf DOES NOT want the sales board updated
+# with spectrum numbers"). Raf types Spectrum into the sheet himself. While
+# off, run() writes nothing, and the first sweep after takes back whatever
+# Lucy wrote (undo): every cell that still holds exactly her number goes back
+# to blank; a cell a person changed since is theirs and stays. The live Slack
+# board still counts Spectrum off the posts (spectrum_slack) -- only the sheet
+# write is off. Turning it back on is Raf's call, not ours.
+FILL = False
+
 # Slack product -> the board's column.
 TO_BOARD = {"Int": "Int", "TV": "DTV", "NL": "NL"}
 WRITES = ("Int", "DTV", "NL")
@@ -216,6 +225,8 @@ def run(ws, grid, day: dt.date, *, skip: Sequence[str] = (), apply_writes: bool,
     """Read Slack, write the day's Spectrum onto the tab. Returns cells written
     (0 on a preview). Never raises on its own account -- the caller wraps it
     anyway, because the AT&T write is what the sweep exists for."""
+    if not FILL:
+        return undo(ws, grid, day, apply_writes=apply_writes, log=log, path=path)
     if rows is None:
         rows = S.read_today(day, log=log)
     if rows is None:
@@ -246,4 +257,62 @@ def run(ws, grid, day: dt.date, *, skip: Sequence[str] = (), apply_writes: bool,
         log("spectrum fill: %s already matches Slack" % ws.title)
     written.update(owned)
     save_written(day, written, path)
+    return len(updates)
+
+
+def undo(ws, grid, day: dt.date, *, apply_writes: bool, log=print,
+         path: Path = STATE_PATH) -> int:
+    """Take back what Lucy wrote, while FILL is off. Returns cells blanked.
+
+    Only cells that STILL hold exactly the number Lucy wrote (STATE_PATH) are
+    blanked; one a person changed since is theirs and is only logged. Works off
+    the state file's own day, as long as that day is on this week's tab (the
+    sweep's tab runs Monday-Sunday); an older one is just forgotten. Once
+    applied the state is emptied, so later sweeps do nothing at all."""
+    try:
+        d = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return 0
+    cells = dict(d.get("cells") or {})
+    try:
+        was = dt.date.fromisoformat(d.get("day") or "")
+    except ValueError:
+        was = None
+    if not cells or was is None:
+        return 0
+    if not (0 <= (day - was).days < 7 and was.weekday() <= day.weekday()):
+        log("spectrum fill off: Lucy's %s cells are on an older tab -- left; "
+            "forgetting them" % was.isoformat())
+        if apply_writes:
+            save_written(was, {}, path)
+        return 0
+    cols = B.day_blocks(grid).get(was.strftime("%A")) or {}
+    rows = {" ".join(B.cell(grid, r, B.NAME_COL).split()): r
+            for r in range(B.SUB_ROW + 1, B.last_rep_row(grid) + 1)
+            if B.cell(grid, r, B.NAME_COL).strip()}
+    updates: List[Dict] = []
+    for key, mine in sorted(cells.items()):
+        label, _, m = key.rpartition("|")
+        r, c = rows.get(label), cols.get(m)
+        if not r or not c:
+            log("  spectrum undo: %s %s -- row or column not found, left" % (label, m))
+            continue
+        now = B.cell(grid, r, c).strip()
+        if now == mine:
+            updates.append({"range": F._a1(r, c), "values": [[""]]})
+        elif now:
+            log("  spectrum undo: %s %s holds %r (Lucy wrote %r) -- a person's "
+                "number, left" % (label, m, now, mine))
+    if not apply_writes:
+        log("spectrum fill off: %d cell(s) Lucy wrote would go back to blank "
+            "(preview)" % len(updates))
+        for u in updates[:20]:
+            log("    %s -> ''" % u["range"])
+        return 0
+    if updates:
+        F.apply(ws, updates)
+        _patch(grid, updates)
+        log("spectrum fill off: took back %d cell(s) Lucy wrote on %s" % (
+            len(updates), ws.title))
+    save_written(was, {}, path)
     return len(updates)

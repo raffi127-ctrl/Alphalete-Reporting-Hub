@@ -147,9 +147,12 @@ class Runs(unittest.TestCase):
         self.path = Path(self.tmp.name) / "written.json"
         self._fg = T.from_grid
         T.from_grid = lambda g, tab="": book()
+        self._fill = SF.FILL
+        SF.FILL = True                      # these test the writer itself
 
     def tearDown(self):
         T.from_grid = self._fg
+        SF.FILL = self._fill
         self.tmp.cleanup()
 
     def run_once(self, g, rows, apply=True):
@@ -217,3 +220,81 @@ class HeadcountNotTwice(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SwitchedOff(unittest.TestCase):
+    """Raf doesn't want Spectrum written to the sheet (Megan 2026-12-14)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "written.json"
+        self._fg = T.from_grid
+        T.from_grid = lambda g, tab="": book()
+        self._fill = SF.FILL
+
+    def tearDown(self):
+        T.from_grid = self._fg
+        SF.FILL = self._fill
+        self.tmp.cleanup()
+
+    def sweep(self, g, rows, day=MON, apply=True):
+        ws = FakeWs()
+        n = SF.run(ws, g, day, rows=rows, apply_writes=apply,
+                   log=lambda *_: None, path=self.path)
+        return n, ws.batches
+
+    def write_as_lucy(self, g, rows):
+        SF.FILL = True
+        self.sweep(g, rows)
+        SF.FILL = False
+
+    def test_it_ships_off(self):
+        self.assertFalse(self._fill)
+
+    def test_off_writes_nothing(self):
+        SF.FILL = False
+        self.assertEqual(self.sweep(grid(), [line("Tori", Int=1, NL=2)]), (0, []))
+        self.assertFalse(self.path.exists())
+
+    def test_off_takes_back_lucys_cells_once(self):
+        g = grid()
+        self.write_as_lucy(g, [line("Tori", Int=1, NL=2), line("Ronnae", Int=1)])
+        self.assertEqual((g[3][4], g[3][7], g[5][4]), ("1", "2", "1"))
+        n, batches = self.sweep(g, [line("Tori", Int=5)])
+        self.assertEqual(n, 3)
+        self.assertEqual(sorted(batches[0]), [("E4", ""), ("E6", ""), ("H4", "")])
+        self.assertEqual((g[3][4], g[3][7], g[5][4]), ("", "", ""))
+        self.assertEqual(self.sweep(g, []), (0, []))         # once, then quiet
+
+    def test_a_cell_a_person_changed_is_left(self):
+        g = grid()
+        self.write_as_lucy(g, [line("Tori", Int=1, NL=2)])
+        g[3][4] = "3"                                        # Raf typed his own
+        n, batches = self.sweep(g, [])
+        self.assertEqual((n, batches), (1, [[("H4", "")]]))
+        self.assertEqual(g[3][4], "3")
+
+    def test_a_number_that_was_there_before_lucy_is_never_touched(self):
+        g = grid()                                           # Erron's 2 is a person's
+        self.write_as_lucy(g, [line("Tori", Int=1)])
+        self.sweep(g, [])
+        self.assertEqual(g[7][4], "2")
+
+    def test_a_preview_takes_back_nothing(self):
+        g = grid()
+        self.write_as_lucy(g, [line("Tori", Int=1)])
+        self.assertEqual(self.sweep(g, [], apply=False), (0, []))
+        self.assertEqual(g[3][4], "1")
+        self.assertEqual(self.sweep(g, [])[0], 1)            # the real sweep still does
+
+    def test_later_that_week_still_finds_mondays_cells(self):
+        g = grid()
+        self.write_as_lucy(g, [line("Tori", Int=1)])
+        n, batches = self.sweep(g, [], day=MON + dt.timedelta(days=1))
+        self.assertEqual((n, batches), (1, [[("E4", "")]]))
+
+    def test_a_new_week_leaves_last_weeks_tab_alone(self):
+        g = grid()
+        self.write_as_lucy(g, [line("Tori", Int=1)])
+        self.assertEqual(self.sweep(g, [], day=MON + dt.timedelta(days=7)), (0, []))
+        self.assertEqual(SF.load_written(MON, self.path), {})
