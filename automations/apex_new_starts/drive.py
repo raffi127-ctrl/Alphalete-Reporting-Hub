@@ -209,6 +209,40 @@ def to_roster(page, log=print) -> bool:
     except Exception:          # noqa: BLE001
         _leave = None
 
+    # ON A CREATE FORM, RELOAD FIRST -- it is the one thing measured to work.
+    # The probe did exactly this on the real site: dirty the form, register a
+    # handler, reload. 0.1s, one beforeunload accepted, page clean. The run
+    # did it LAST instead -- SPA hop, nav-link click, then wait_for_url for
+    # 12s on a URL that never changes -- and by then the reload timed out at
+    # 45s. Same page, same code, different order; the order is what was
+    # wrong (2026-12-14).
+    if "/employees/new" in (page.url or "").lower():
+        log("  on a create form -- reloading first, which is what works here")
+        for how, ms in (("commit", 25000), ("domcontentloaded", 15000)):
+            try:
+                page.reload(wait_until=how, timeout=ms)
+                break
+            except Exception as e:       # noqa: BLE001
+                log("  reload (%s) failed: %s" % (how, type(e).__name__))
+        page.wait_for_timeout(2500)
+        if reinject(page, log=log):
+            try:
+                page.evaluate(
+                    "() => window.__ansGoSpa && window.__ansGoSpa('/roster')")
+                page.wait_for_url("**/roster**", timeout=12000)
+            except Exception:            # noqa: BLE001
+                pass
+        else:
+            log("  the engine did not come back after the reload")
+        if "/roster" in (page.url or "").lower():
+            log("  left the create form and landed on the roster")
+            if _leave is not None:
+                try:
+                    page.remove_listener("dialog", _leave)
+                except Exception:        # noqa: BLE001
+                    pass
+            return True
+
     def _done(ok):
         if _leave is not None:
             try:

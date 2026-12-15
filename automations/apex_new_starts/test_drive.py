@@ -1688,7 +1688,13 @@ def test_a_guard_that_draws_nothing_is_answered_by_reloading():
     assert did["how"] == "commit", (
         "waiting for the DOM is waiting for the Angular boot we do not need; "
         "at commit the dirty form is already gone")
-    assert did["nav"] == 2, "the nav link was not tried again after the reload"
+    # THE RELOAD NOW COMES FIRST on a create form, so the nav link is a
+    # fallback rather than the opening move -- the probe measured the reload
+    # at 0.1s there, while doing it after the hop and a 12s wait_for_url
+    # timed out at 45s (2026-12-14). What this test holds is unchanged: a
+    # guard that draws nothing is answered by reloading, not by pressing
+    # something that is not there.
+    assert did["nav"] >= 1, "the nav link was never tried"
 
 
 def test_the_engine_is_put_back_after_a_reload():
@@ -1737,3 +1743,41 @@ def test_a_page_that_never_loaded_the_engine_is_simply_false():
             raise AssertionError("must not be called")
 
     assert drive.reinject(Bare(), log=lambda *a: None) is False
+
+
+def test_a_create_form_is_reloaded_before_anything_else_is_tried():
+    """ORDER, NOT MECHANISM. The probe reloaded a dirty create form on the
+    real site in 0.1s. The run did the same reload LAST -- after an SPA hop
+    and a 12s wait_for_url on a URL that never changes -- and it timed out at
+    45s. So on a create form the reload comes first."""
+    order = []
+
+    class Pg:
+        url = "https://apex.herbjoyent.com/employees/new"
+        _ans_script = "window.__ansGoSpa = () => {};"
+
+        def on(self, *a, **k):
+            pass
+
+        def remove_listener(self, *a, **k):
+            pass
+
+        def evaluate(self, js, *a):
+            if "names.filter" in js:
+                return list(drive.ENTRY_POINTS)
+            order.append("goSpa" if "__ansGoSpa" in js else "js")
+            return None
+
+        def reload(self, *a, **k):
+            order.append("reload")
+
+        def wait_for_timeout(self, *a):
+            pass
+
+        def wait_for_url(self, *a, **k):
+            Pg.url = "https://apex.herbjoyent.com/roster"
+
+    assert drive.to_roster(Pg(), log=lambda *a: None) is True
+    assert order and order[0] == "reload", (
+        "the reload must come first on a create form, not after a hop and a "
+        "12s wait: %r" % order)
