@@ -109,3 +109,10 @@ def test_near_search_needs_exactly_one_close_person(monkeypatch):
     assert BID._search_for("Ortencia Denice Martinez", near=True)["id"] == 2
     hits.append(bundle(3, "Ortenzia Martinez"))
     assert BID._search_for("Ortencia Denice Martinez", near=True) is None
+
+
+def test_jd_mascorro_is_never_in_the_dm():
+    # Eve 2026-12-15: the manager, never has a Blue Ink packet
+    assert not CC.asked("Joshua Mascorro")
+    assert not CC.asked("JD Mascorro (Wk 2)")
+    assert CC.asked("Thafer Abdallaali (Wk 2)")

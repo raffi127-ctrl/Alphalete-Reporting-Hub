@@ -53,6 +53,14 @@ HUB_PHASE = "sales-board-city-check"
 # sends, Alisson + Evelyn in it. Lucy is the token's owner, so she is implied.
 DM_USERS = ("U0BBG374GE9",   # Alisson Rodriguez
             "U088E2KJEV8")   # Evelyn (Eve)
+# Never in the "add it by hand" DM. Eve 2026-12-15: JD (Joshua) Mascorro is
+# the manager, not a new hire -- he will never have a Blue Ink packet.
+# Bare names, lowercase ('(Wk 2)' etc. come off before comparing).
+NOT_ASKED = {"joshua mascorro", "jd mascorro"}
+
+
+def asked(name: str) -> bool:
+    return " ".join(base_name(name).split()).lower() not in NOT_ASKED
 
 
 class Change(NamedTuple):
@@ -340,7 +348,7 @@ def main(argv=None) -> int:
         print("  escritas: %d" % len(done))
     if a.apply and extra:
         print("  Email/DD escritas: %d" % apply_extra(ws, extra))
-    blanks = [m for m in missing if not m[2]]
+    blanks = [m for m in missing if not m[2] and asked(m[1])]
     text = dm_text(title, blanks, {n: v["why"] for n, v in info.items()})
     if text and a.apply and not a.no_dm and a.sheet_id == R.SHEET_ID and not a.date:
         try:
