@@ -1397,6 +1397,55 @@ def probe_create(office_key: str = "raf", log=print) -> Dict:
             out["url_after_reload"] = page.url
             out["left_by_to_roster"] = D.to_roster(page, log=log)
             out["url_at_end"] = page.url
+
+            # EVERY ESCAPE, MEASURED, IN ONE RUN. The reload takes 0.1s here
+            # and times out in the real run on the same page, so the page the
+            # run is standing on is wedged in a way this one is not. Rather
+            # than a ninth guess: dirty the form again and try each way out,
+            # reporting which actually moves.
+            try:
+                page.goto("https://apex.herbjoyent.com/employees/new",
+                          wait_until="domcontentloaded", timeout=45000)
+                page.wait_for_timeout(3000)
+                page.evaluate("""() => {
+                    const i = [...document.querySelectorAll(
+                        'input[type=text], input:not([type])')]
+                        .find(x => x.offsetParent);
+                    if (i) { i.focus(); i.value = 'ProbeDirty2';
+                        i.dispatchEvent(new Event('input', {bubbles: true})); }
+                }""")
+                page.wait_for_timeout(1000)
+            except Exception as e:      # noqa: BLE001
+                out["redirty"] = "%s" % type(e).__name__
+
+            t1 = time.time()
+            try:
+                page.goto("https://apex.herbjoyent.com/roster",
+                          wait_until="domcontentloaded", timeout=25000)
+                out["escape_goto"] = "ok in %.1fs -> %s" % (
+                    time.time() - t1, page.url)
+            except Exception as e:      # noqa: BLE001
+                out["escape_goto"] = "FAILED after %.1fs: %s" % (
+                    time.time() - t1, type(e).__name__)
+
+            # A FRESH TAB CANNOT BE HELD BY ANOTHER TAB'S FORM. Same context,
+            # so the same sign-in; the stuck one can simply be abandoned.
+            t2 = time.time()
+            try:
+                ctx = page.context
+                nt = ctx.new_page()
+                nt.goto("https://apex.herbjoyent.com/roster",
+                        wait_until="domcontentloaded", timeout=25000)
+                nt.wait_for_timeout(2000)
+                out["escape_new_tab"] = "ok in %.1fs -> %s" % (
+                    time.time() - t2, nt.url)
+                out["new_tab_engine"] = len(D.load(
+                    nt, [{"first": "A", "last": "B", "name": "A B"}],
+                    dt.date.today().isoformat(), log=log))
+                nt.close()
+            except Exception as e:      # noqa: BLE001
+                out["escape_new_tab"] = "FAILED after %.1fs: %s: %s" % (
+                    time.time() - t2, type(e).__name__, str(e)[:90])
     except Exception as e:              # noqa: BLE001
         out["status"] = "error"
         out["error"] = "%s: %s" % (type(e).__name__, str(e)[:300])
