@@ -607,7 +607,10 @@ def test_a_save_is_only_a_save_when_the_post_comes_back():
     page = _Saver(post=False)
     said = []
     assert not drive.save_tab(page, 42, {}, log=said.append, seconds=1)
-    assert "nothing was posted" in said[-1]
+    # No write seen AND the record does not read back filled. Either one
+    # alone is not enough to call it saved -- see _tab_reads_back_saved.
+    assert "NOT SAVED" in said[-1]
+    assert "nothing posted" in said[-1]
     assert drive.save_tab(_Saver(post=True), 42, {}, log=lambda *a: None)
 
 
@@ -2043,3 +2046,33 @@ def test_a_save_is_watched_for_on_the_api_host_too():
     assert '"apex.herbjoyent.com" in url' not in src, (
         "apexapi.herbjoyent.com does not contain apex.herbjoyent.com")
     assert '"herbjoyent.com" in url' in src
+
+
+def test_a_save_with_no_write_seen_is_checked_against_the_record():
+    """The tax tab's Save is a submit on a GET form; the wire proves nothing."""
+    import inspect
+    src = inspect.getsource(drive)
+    assert "_tab_reads_back_saved" in src
+    where = src.index("nothing posted and the record")
+    before = src[where - 900:where]
+    assert "_tab_reads_back_saved(page" in before, (
+        "read the record back before calling it unsaved")
+
+
+def test_reading_a_tab_back_never_calls_an_invalid_tab_saved():
+    """A field Apex marks invalid was not written."""
+    import inspect
+    src = inspect.getsource(drive._tab_reads_back_saved)
+    assert 'state["empty"] == 0' in src and 'state["bad"] == 0' in src
+    assert 'state["errs"] == 0' in src
+    # An unreadable tab is never a save.
+    assert "return False" in src
+
+
+def test_reading_a_tab_back_never_logs_a_social():
+    """Only whether the box is empty, never what is in it."""
+    import inspect
+    src = inspect.getsource(drive._tab_reads_back_saved)
+    assert "e.value" in src, "it does look at values"
+    for leak in ("log(\"    SSN", "% e.value", "str(e.value)"):
+        assert leak not in src

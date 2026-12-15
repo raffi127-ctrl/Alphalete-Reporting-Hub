@@ -2474,8 +2474,18 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
                  .filter(Boolean).slice(0, 8)""")
         if bad:
             log("    NOT SAVED -- Apex still wants: %s" % ", ".join(bad))
-        else:
-            log("    NOT SAVED -- pressed %r and nothing was posted" % which)
+            return False
+        # ASK THE RECORD, NOT THE WIRE. The tax tab's Save is a plain submit
+        # on a form whose method is GET (read off Apex itself, 2026-12-15),
+        # and a GET is skipped by the watcher above -- so a tab that saved
+        # perfectly well was called "nothing was posted", reloaded, and the
+        # person left on Pending. Watching the network is a guess about HOW
+        # Apex saves; reading the record back is the thing itself.
+        if _tab_reads_back_saved(page, log=log):
+            log("    saved (read back from the record, no write seen)")
+            return True
+        log("    NOT SAVED -- pressed %r, nothing posted and the record "
+            "still reads empty" % which)
         return False
     page.wait_for_timeout(1500)
     # AND APEX MUST NOT BE OBJECTING. A validation failure posts too, and a
@@ -2491,6 +2501,45 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         return False
     log("    saved (%r)" % which)
     return True
+
+
+def _tab_reads_back_saved(page, log=print) -> bool:
+    """Reload the tab and see whether what was typed is actually on it.
+
+    The one check that does not depend on knowing how Apex saves. A field
+    that comes back holding a value was written; one that comes back empty,
+    or that Apex marks invalid, was not. Nothing about a Social is read,
+    returned or logged -- only whether its box is empty.
+    """
+    try:
+        _LEAVING_ON_PURPOSE.add(id(page))
+        page.reload(wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_timeout(2500)
+        state = page.evaluate(
+            r"""() => {
+                 const req = [...document.querySelectorAll('input, select')]
+                   .filter(e => e.offsetParent && (e.required
+                       || /ng-invalid-required/.test(e.className || '')));
+                 let empty = 0, bad = 0;
+                 for (const e of req) {
+                   if (!String(e.value || '').trim()) empty++;
+                   if (/ng-invalid/.test(e.className || '')) bad++;
+                 }
+                 const errs = [...document.querySelectorAll(
+                     '.field-validation-error, .validation-summary-errors,'
+                     + ' .alert-danger')]
+                   .map(e => (e.innerText || '').trim()).filter(Boolean);
+                 return {empty: empty, bad: bad, errs: errs.length,
+                         seen: req.length}; }""")
+    except Exception as e:     # noqa: BLE001
+        log("    (could not read the tab back: %s)" % type(e).__name__)
+        return False
+    finally:
+        _LEAVING_ON_PURPOSE.discard(id(page))
+    if not isinstance(state, dict) or not state.get("seen"):
+        return False
+    return (state["empty"] == 0 and state["bad"] == 0
+            and state["errs"] == 0)
 
 
 # ------------------------------------------------- searching the roster
