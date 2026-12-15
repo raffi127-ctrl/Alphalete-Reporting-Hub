@@ -462,5 +462,17 @@ class Routes(_Tmp):
         self.assertEqual(RD.sender_for("raf", "morning"), "Lucy 1")
 
 
+class Headings(unittest.TestCase):
+    def test_a_long_heading_takes_a_second_line(self):
+        from automations.text_bundles import pdf
+        short = pdf.text_block("", 1200, heading="NDS Revenue Board")
+        long = pdf.text_block("", 1200, heading="NDS Activation Report + Revenue — Direct Hit + Andrew + Generational "
+                                                "— December 15 (SaraPlus)")
+        self.assertGreater(long.height, short.height)
+        # nothing is drawn against the right edge
+        edge = long.crop((long.width - 8, 0, long.width, long.height)).convert("L")
+        self.assertEqual(edge.getextrema(), (255, 255))
+
+
 if __name__ == "__main__":
     unittest.main()

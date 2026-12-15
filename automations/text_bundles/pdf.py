@@ -50,13 +50,15 @@ def text_block(text: str, width: int, heading: Optional[str] = None) -> Image.Im
     pad = size
     lines = _wrap(probe, text, font, width - 2 * pad) if text else []
     line_h = int(size * 1.4)
-    head_h = int(size * 1.25 * 1.6) if heading else 0
-    h = pad + head_h + line_h * len(lines) + pad
+    # a heading wider than the page takes a second line (12/15: three ran off the edge)
+    heads = _wrap(probe, heading, bold, width - 2 * pad) if heading else []
+    head_h = int(size * 1.25 * 1.6)
+    h = pad + head_h * len(heads) + line_h * len(lines) + pad
     im = Image.new("RGB", (width, h), "white")
     dr = ImageDraw.Draw(im)
     y = pad
-    if heading:
-        dr.text((pad, y), clean(heading), font=bold, fill=(20, 20, 20))
+    for hd in heads:
+        dr.text((pad, y), hd, font=bold, fill=(20, 20, 20))
         y += head_h
     for ln in lines:
         dr.text((pad, y), ln, font=font, fill=(30, 30, 30))
