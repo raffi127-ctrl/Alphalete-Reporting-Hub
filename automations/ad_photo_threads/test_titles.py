@@ -105,6 +105,60 @@ class FirstNameFallbackTests(unittest.TestCase):
         self.assertEqual(collect.first_name_matches(self.msgs, two, self.book), {})
 
 
+class NoAdNameTests(unittest.TestCase):
+    """Drew 12/14: replies with a photo that never name the ad, and only a
+    first name or a misspelled full name."""
+    IMG = [{"mimetype": "image/png"}]
+
+    def _c(self, name):
+        from automations.ad_photo_threads import collect
+        return collect.Candidate(name, "", "", "Qualify", "", "x", ad=None)
+
+    def _book(self):
+        from automations.ad_photo_threads.titles import TitleBook
+        return TitleBook([])
+
+    def test_drew_first_names_and_typos(self):
+        from automations.ad_photo_threads import collect
+        msgs = [{"text": "9:15AM No Shows", "files": self.IMG},
+                {"text": "Ana 2:45\nhighly motivated", "files": self.IMG},
+                {"text": "3:15 JOSEF Okafor\nreally sharp", "files": self.IMG},
+                {"text": "415 Mark Tolen\ninvite to next", "files": self.IMG}]
+        ppl = [self._c(n) for n in ("Ana Ruiz", "Joseph Okafor", "Mark Tolan", "Rita Moss")]
+        got = collect.first_name_matches(msgs, ppl, self._book())
+        self.assertEqual({i: [c.name for _, c in v] for i, v in got.items()},
+                         {1: ["Ana Ruiz"], 2: ["Joseph Okafor"], 3: ["Mark Tolan"]})
+
+    def test_not_when_two_people_share_the_name(self):
+        from automations.ad_photo_threads import collect
+        msgs = [{"text": "Ana 2:45", "files": self.IMG}]
+        two = [self._c("Ana Ruiz"), self._c("Ana Vega")]
+        self.assertEqual(collect.first_name_matches(msgs, two, self._book()), {})
+
+    def test_not_when_two_replies_carry_the_name(self):
+        from automations.ad_photo_threads import collect
+        msgs = [{"text": "Ana 2:45", "files": self.IMG},
+                {"text": "Ana again", "files": self.IMG}]
+        self.assertEqual(collect.first_name_matches(msgs, [self._c("Ana Ruiz")],
+                                                    self._book()), {})
+
+    def test_not_without_a_photo_or_when_the_reply_names_someone(self):
+        from automations.ad_photo_threads import collect
+        ppl = [self._c("Ana Ruiz"), self._c("Joseph Okafor")]
+        msgs = [{"text": "Ana 2:45"},
+                {"text": "Joseph Okafor and Ana", "files": self.IMG}]
+        got = collect.first_name_matches(msgs, ppl, self._book())
+        self.assertEqual(got, {})
+
+
+    def test_not_when_the_reply_holds_two_slots(self):
+        from automations.ad_photo_threads import collect
+        msgs = [{"text": "3:45\nlena hours did not work\n\nzoe: 3:45\nlooks good",
+                 "files": self.IMG}]
+        self.assertEqual(collect.first_name_matches(msgs, [self._c("Zoe Park")],
+                                                    self._book()), {})
+
+
 class CityOfARoleAd(unittest.TestCase):
     """Kash 11/2: a real city next to the same title's "... role" spelling."""
     ROLE = "Entry Level AT&T Retail Associate (Spanish Needed) role"

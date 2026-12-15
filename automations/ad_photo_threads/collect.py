@@ -249,7 +249,45 @@ def first_name_matches(msgs: List[dict], todays: List[Candidate],
             spelled = re.split(r"\s[-–—]\s|:", ln.strip(" •*-\t"), maxsplit=1)[0].strip()
             if spelled and _fold(spelled) != _fold(c.name) and len(spelled) <= 40:
                 c.alt_names.append(spelled)
+    _no_ad_pass(msgs, todays, full, out)
     return out
+
+
+_TIMES = re.compile(r"\b\d{1,2}[:.]\d{2}\b")
+
+
+def _no_ad_pass(msgs: List[dict], todays: List[Candidate], full: set,
+                out: Dict[int, List[tuple]]) -> None:
+    """Second try, for replies that never name the ad (Drew 12/14: only a
+    first name, or the full name misspelled, next to the time). The first
+    or else the last name, as a whole word, and only with no doubt: the reply
+    has a photo and names nobody else, the word belongs to ONE person still
+    without a reply that day, and ONE such reply carries it."""
+    taken = {id(c) for v in out.values() for _, c in v} | full
+    free = [i for i, m in enumerate(msgs) if _images(m) and i not in out
+            and not _full_named(m, todays)
+            # Drew 12/10: "3:45 / <name> ... / <name>: 3:45" is TWO people in one
+            # reply -- whose photo it is can't be told, so a reply with two
+            # times in it is left alone.
+            and len(_TIMES.findall(m.get("text") or "")) <= 1]
+    loose = [c for c in todays if id(c) not in taken and _fold(c.name).split()]
+    for c in loose:
+        for part in (0, -1):
+            word = _fold(c.name).split()[part]
+            if len(word) < 3 or sum(1 for o in loose
+                                    if word in _fold(o.name).split()) > 1:
+                continue
+            hits = [i for i in free
+                    if re.search(rf"\b{re.escape(word)}\b", _fold(msgs[i].get("text", "")))]
+            if len(hits) == 1:
+                out[hits[0]] = [(0, c)]
+                free.remove(hits[0])
+                ln = next((ln for ln in (msgs[hits[0]].get("text") or "").splitlines()
+                           if re.search(rf"\b{re.escape(word)}\b", _fold(ln))), "")
+                spelled = re.split(r"\s[-–—]\s|:", ln.strip(" •*-\t"), maxsplit=1)[0].strip()
+                if spelled and _fold(spelled) != _fold(c.name) and len(spelled) <= 40:
+                    c.alt_names.append(spelled)     # the audit finds the ad under it
+                break
 
 
 # ---- the interviewer's description -----------------------------------------
