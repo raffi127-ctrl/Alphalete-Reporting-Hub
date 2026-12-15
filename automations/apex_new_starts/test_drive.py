@@ -2000,3 +2000,16 @@ def test_the_recovery_reload_tells_the_guard_before_it_reloads():
     assert "_LEAVING_ON_PURPOSE.add" in after, (
         "our own guard dismisses the box and answers first")
     assert after.index("_LEAVING_ON_PURPOSE.add") < after.index("page.reload")
+
+
+def test_a_masked_social_is_counted_in_digits_not_characters():
+    """123-45-6789 is nine digits; the box reads back nine, not eleven."""
+    import inspect
+    src = inspect.getsource(drive)
+    where = src.index('state["blanks"] == 0')
+    near = src[where - 600:where + 300]
+    assert "c.isdigit()" in near, (
+        "the mask's punctuation is stripped from one side, so strip it from both")
+    assert 'state["filled"] == want' in near
+    # And still never logs either value.
+    assert "state[\"filled\"], want" in src

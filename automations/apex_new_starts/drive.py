@@ -1500,18 +1500,25 @@ def type_by_name(page, name: str, value, log=print, *, secret: bool = False) -> 
         if not isinstance(state, dict):
             log("    %s: cannot be read back at all -- NOT SAVED" % name)
             return False
+        # COUNT THE SAME THING ON BOTH SIDES. `filled` has had the mask's
+        # own punctuation stripped out of it, so a Social typed as
+        # 123-45-6789 is eleven characters here and nine there: a CORRECT
+        # entry read back as "holds 9 of 11" and the tab was refused, which
+        # is what held the last records on Pending after Position was fixed
+        # (2026-12-15). Nothing about either value is logged, as before.
+        want = len([c for c in raw if c.isdigit()])
         ok = (not state["bad"]) and state["blanks"] == 0 \
-            and state["filled"] == len(raw)
+            and state["filled"] == want
         if ok:
             log("    %s: set" % name)
         elif state["blanks"]:
             log("    %s: %d of %d typed -- the box still shows blanks, "
-                "NOT SAVED" % (name, state["filled"], len(raw)))
+                "NOT SAVED" % (name, state["filled"], want))
         elif state["bad"]:
             log("    %s: Apex marks it invalid -- NOT SAVED" % name)
         else:
             log("    %s: holds %d of %d -- NOT SAVED"
-                % (name, state["filled"], len(raw)))
+                % (name, state["filled"], want))
         return ok
     ok = same_value(raw, got)
     log("    %s: %r -> %r%s" % (name, raw, got,
