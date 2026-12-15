@@ -607,9 +607,12 @@ _DUP_ROWS_JS = """() => { const out=[]; const norm=s=>(s||'').replace(/\\s+/g,' 
     const si=h.findIndex(x=>x.indexOf('status')>=0);
     const di=h.findIndex(x=>x.indexOf('date entered')>=0);
     if (si<0 || di<0) continue;
+    const pi=h.indexOf('phone'), ci=h.indexOf('cell phone'), ei=h.indexOf('email');
+    const cell=(r,i)=>i<0?'':norm((r.cells[i]||{}).innerText);
     for (const r of [...t.rows].slice(1)) {
       const st=norm((r.cells[si]||{}).innerText), de=norm((r.cells[di]||{}).innerText);
-      if (st || de) out.push({status: st, entered: de}); } }
+      if (st || de) out.push({status: st, entered: de, phone: cell(r,pi),
+                              cell: cell(r,ci), email: cell(r,ei)}); } }
   return out; }"""
 
 
@@ -646,6 +649,71 @@ def _months_before(day: dt.date, months: int) -> dt.date:
     y, m = day.year + y, m + 1
     import calendar
     return dt.date(y, m, min(day.day, calendar.monthrange(y, m)[1]))
+
+
+# CARLOS'S "PUSH THIS ONE" LIST (2026-12-14). He looked at a re-applicant the
+# walk was holding -- a former rep inside the 9-month wait, "Brought On Board
+# (Retired)" 3/17 -- and said: overwrite and send. One JSON list per office in
+# output/oat-push-ok<suffix>.json; each entry
+#     {"phone": "...", "email": "...", "from": "YYYY-MM-DD", "why": "...", "done": ""}
+# A duplicate whose own number, or any number / email in its duplicate table,
+# matches an entry dated today or earlier and not yet done is overwritten and
+# sent, ahead of the 9-month rule. The file holds contact details, so it lives
+# on the office computer only, never in the repo.
+def _push_ok_path():
+    from pathlib import Path as _P
+    root = _P(__file__).resolve().parents[2]
+    return root / "output" / f"oat-push-ok{config.FILE_SUFFIX}.json"
+
+
+def _push_ok_rows() -> list:
+    import json as _json
+    try:
+        rows = _json.loads(_push_ok_path().read_text())
+        return rows if isinstance(rows, list) else []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _tail10(s: str) -> str:
+    d = re.sub(r"\D", "", s or "")
+    return d[-10:] if len(d) >= 10 else ""
+
+
+def push_ok_index(a, dups: list, today: dt.date = None, rows: list = None):
+    """Index of the open push-list entry this re-applicant matches, else None."""
+    rows = _push_ok_rows() if rows is None else rows
+    if not rows:
+        return None
+    today = today or dt.date.today()
+    phones = {_tail10(x) for x in [getattr(a, "phone", ""), getattr(a, "cell_phone", "")]
+              + [d.get(k, "") for d in (dups or []) for k in ("phone", "cell")]}
+    phones.discard("")
+    emails = {(d.get("email") or "").strip().lower() for d in (dups or [])}
+    emails.discard("")
+    for i, r in enumerate(rows):
+        if not isinstance(r, dict) or r.get("done"):
+            continue
+        try:
+            if dt.date.fromisoformat(str(r.get("from") or "")[:10]) > today:
+                continue
+        except ValueError:
+            continue                      # no readable start date -> never
+        if (_tail10(r.get("phone", "")) in phones
+                or (r.get("email") or "").strip().lower() in emails):
+            return i
+    return None
+
+
+def _mark_push_ok_done(i: int) -> None:
+    import json as _json
+    rows = _push_ok_rows()
+    if 0 <= i < len(rows) and isinstance(rows[i], dict):
+        rows[i]["done"] = dt.datetime.now().isoformat(timespec="seconds")
+        try:
+            _push_ok_path().write_text(_json.dumps(rows, indent=1))
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def former_rep_ok(rows: list, today: dt.date = None) -> bool:
@@ -1204,6 +1272,15 @@ def do_send_ai(page, a: Applicant, live: bool) -> str:
         if _dups:
             _seen = "; ".join("%s (%s)" % (d.get("status", "")[:40],
                                            d.get("entered", "")) for d in _dups[:4])
+            _pk = push_ok_index(a, _dups)
+            if _pk is not None:
+                _log(f"    on Carlos's push list — overwriting and sending: "
+                     f"{_who} [{_seen}]")
+                if _try_overwrite_send(page):
+                    _mark_push_ok_done(_pk)
+                    _log(f"    ✅ SENT via overwrite (push list): {_who}")
+                    return "sent_override"
+                _log(f"    push-list overwrite did not go through: {_who}")
             if former_rep_ok(_dups):
                 _log(f"    former rep, last on file more than "
                      f"{config.FORMER_REP_REPUSH_MONTHS} months ago — "
