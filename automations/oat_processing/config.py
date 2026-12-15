@@ -221,6 +221,16 @@ REMOVE_BLOCKED_READ = os.environ.get("OAT_REMOVE_BLOCKED_READ", "0") == "1"
 # (Send to AI)". Newer, or any other status, is left for a person.
 FORMER_REP_REPUSH_MONTHS = int(os.environ.get("OAT_FORMER_REP_REPUSH_MONTHS", "9"))
 
+# Carlos 2026-12-14, his own office: "if it gives you the option to override
+# then we should override unless the error says open and it was sent to ai that
+# day which you could tell by reading the info that comes up at the top when you
+# try and send it to AI." On = when Send to AI answers with the duplicate table
+# and an Overwrite button, overwrite and send -- no 9-month wait, any status --
+# EXCEPT when a row there is "Open" entered today (the AI already has them).
+# Off here; the office computer turns it on for his office
+# (icd_alerts/resume_push._point_walk_here).
+OVERRIDE_WHEN_OFFERED = False
+
 # Carlos 2026-12-13. Off here; the office computer turns them on for his office
 # (icd_alerts/resume_push._point_walk_here).
 #   REMOVE_NO_CONTACT_CONFIRMED: remove an applicant for no contact info when the

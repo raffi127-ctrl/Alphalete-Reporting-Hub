@@ -716,6 +716,17 @@ def _mark_push_ok_done(i: int) -> None:
             pass
 
 
+def open_sent_today(rows: list, today: dt.date = None) -> bool:
+    """A duplicate row "Open" entered today = sent to AI today already (Carlos
+    2026-12-14: the one case where an offered overwrite is NOT used)."""
+    today = today or dt.date.today()
+    for r in rows or []:
+        if (r.get("status") or "").strip().lower().startswith("open") \
+                and _parse_entered(r.get("entered")) == today:
+            return True
+    return False
+
+
 def former_rep_ok(rows: list, today: dt.date = None) -> bool:
     """May this re-applicant be pushed again? Only when EVERY duplicate row is
     a former rep ("Brought On Board ...") entered more than
@@ -1281,7 +1292,18 @@ def do_send_ai(page, a: Applicant, live: bool) -> str:
                     _log(f"    ✅ SENT via overwrite (push list): {_who}")
                     return "sent_override"
                 _log(f"    push-list overwrite did not go through: {_who}")
-            if former_rep_ok(_dups):
+            if getattr(config, "OVERRIDE_WHEN_OFFERED", False):
+                # Carlos 12/14: offered -> overwrite, unless Open + sent today.
+                if open_sent_today(_dups):
+                    _log(f"    already sent to AI today (Open, entered today) — "
+                         f"not overwritten: {_who} [{_seen}]")
+                elif _try_overwrite_send(page):
+                    _log(f"    ✅ SENT via overwrite (offered): {_who} [{_seen}]")
+                    return "sent_override"
+                else:
+                    _log(f"    no overwrite offered — left for a person: "
+                         f"{_who} [{_seen}]")
+            elif former_rep_ok(_dups):
                 _log(f"    former rep, last on file more than "
                      f"{config.FORMER_REP_REPUSH_MONTHS} months ago — "
                      f"overwriting and sending: {_who} [{_seen}]")
@@ -1441,6 +1463,15 @@ def do_override_send_ai(page, a: Applicant, live: bool) -> str:
     if not live:
         _pad_short_last_name(page, a, False)
         return "dry"
+    if getattr(config, "OVERRIDE_WHEN_OFFERED", False):
+        try:
+            _d = read_dup_rows(page)
+        except Exception:  # noqa: BLE001
+            _d = []
+        if open_sent_today(_d):
+            _log(f"    already sent to AI today (Open, entered today) — not "
+                 f"overwritten: {a.first_name} {a.last_name}")
+            return "left"
     _pad_short_last_name(page, a, live=True)
     if _try_overwrite_send(page):
         _log(f"    ✅ SENT via overwrite: {a.first_name} {a.last_name}")

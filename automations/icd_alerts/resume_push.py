@@ -262,6 +262,9 @@ PREFILL_OFFICES = {"11580"}
 # week), and Google/Indeed no-reply notices removed as Spam after each walk.
 NO_CONTACT_OFFICES = {"11580"}
 SPAM_SWEEP_OFFICES = {"11580"}
+# Carlos 2026-12-14: overwrite whenever AppStream offers it, unless the old
+# record is "Open" and was sent to AI today (oat_processing/config.py).
+OVERRIDE_OFFICES = {"11580"}
 PREFILL = False
 
 
@@ -1478,6 +1481,7 @@ def _point_walk_here(office_id: str, record: dict) -> None:
     # one a week; the 9/13 "no one removed for no contact info" stays for
     # every other office.
     OC.REMOVE_NO_CONTACT_CONFIRMED = str(office_id) in NO_CONTACT_OFFICES
+    OC.OVERRIDE_WHEN_OFFERED = str(office_id) in OVERRIDE_OFFICES
     _wm = walk_minutes(record)
     OC.MAX_WALK_SECONDS = _wm * 60
     OC.WALK_DEADLINE_EPOCH = time.time() + _wm * 60
