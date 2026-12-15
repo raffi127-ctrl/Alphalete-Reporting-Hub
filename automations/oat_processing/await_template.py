@@ -382,6 +382,11 @@ def parse_ai_hours(text: str):
 # schedule yet = no stop yet, so that first push still runs and reads it.
 STOP_BEFORE_LAST_MIN = 30
 
+# A FIXED STOP FOR ONE OFFICE (Carlos 2026-12-15: "stop at 2:55 moving
+# forward"). Minutes after midnight on the OFFICE's clock; never later than the
+# 30-min-before-last-slot stop, so a short day still stops early.
+STOP_AT_BY_OFFICE = {"11580": 14 * 60 + 55}
+
 
 def stop_at_today(office_id: str, now=None):
     """Today's stop time for this office, or None (no schedule read yet
@@ -404,6 +409,9 @@ def stop_at_today(office_id: str, now=None):
     if not starts:
         return None
     stop = max(starts) - STOP_BEFORE_LAST_MIN
+    fixed = STOP_AT_BY_OFFICE.get(str(office_id))
+    if fixed is not None:
+        stop = min(stop, fixed)
     # The office's stop time, said on THIS computer's clock.
     return office.replace(hour=stop // 60, minute=stop % 60, second=0,
                           microsecond=0) - dt.timedelta(minutes=shift)

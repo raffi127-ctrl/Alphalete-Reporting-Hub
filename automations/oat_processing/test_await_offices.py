@@ -348,13 +348,27 @@ class StopsThirtyBeforeTheLastSlot(unittest.TestCase):
         json.dump({"slots": slots, "step": step}, open(path, "w"))
         return mock.patch.object(AT, "_sched_path", return_value=path)
 
-    def test_carlos_stops_at_3_15(self):
+    def test_carlos_stops_at_2_55(self):
+        # Carlos 12/15: "stop at 2:55 moving forward" (was 3:15, 30 min
+        # before his 3:45 slot).
         slots, step = AT.parse_ai_hours(_hours_page(CARLOS))
         with self._saved(slots, step):
             self.assertEqual(AT.stop_at_today("11580", at("2026-10-29 09:00")).strftime("%H:%M"),
+                             "14:55")
+            self.assertFalse(AT.past_stop("11580", at("2026-10-29 14:54")))
+            self.assertTrue(AT.past_stop("11580", at("2026-10-29 14:55")))
+
+    def test_fixed_stop_never_later_than_a_short_day(self):
+        # last slot 1:45 PM -> 30 min before = 1:15 PM, earlier than 2:55
+        with self._saved({"Thursday": [(13 * 60 + 15, 14 * 60 + 15)]}):
+            self.assertEqual(AT.stop_at_today("11580", at("2026-10-29 09:00")).strftime("%H:%M"),
+                             "13:15")
+
+    def test_other_offices_keep_thirty_before(self):
+        slots, step = AT.parse_ai_hours(_hours_page(CARLOS))
+        with self._saved(slots, step):
+            self.assertEqual(AT.stop_at_today("23965", at("2026-10-29 09:00")).strftime("%H:%M"),
                              "15:15")
-            self.assertFalse(AT.past_stop("11580", at("2026-10-29 15:14")))
-            self.assertTrue(AT.past_stop("11580", at("2026-10-29 15:15")))
 
     def test_atef_stops_at_2_15(self):
         slots, step = AT.parse_ai_hours(_hours_page(ATEF))
