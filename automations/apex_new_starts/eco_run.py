@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
@@ -1251,6 +1252,10 @@ def main(argv=None) -> int:
     ap.add_argument("--office-settings", default="", dest="office_settings",
                     help="this office's enrolment answers as JSON, for a "
                          "machine with no Google access (see apex_values)")
+    ap.add_argument("--probe-create", action="store_true", dest="probe_create",
+                    help="open the create form, describe every field, and "
+                         "report what blocks leaving a half-filled one. "
+                         "Saves nothing.")
     ap.add_argument("--report", default="",
                     help="write the result here as JSON")
     ap.add_argument("--answer-job", default="", dest="answer_job",
@@ -1309,11 +1314,95 @@ def _from_args(args, log=print) -> Dict:
             return {"status": "error", "refused": True,
                     "error": "refused: --office-settings is not a JSON "
                              "object. Nothing was opened."}
+    if args.probe_create:
+        return probe_create(args.office_key or "raf", log=log)
     start = dt.date.fromisoformat(args.week) if args.week else dt.date.today()
     return run_week(start, office_appstream=args.office,
                     office_key=args.office_key, live=args.live,
                     genders=genders, preview=args.preview, log=log,
                     office_settings=settings)
+
+
+def probe_create(office_key: str = "raf", log=print) -> Dict:
+    """ONE RUN THAT ANSWERS THE WHOLE QUESTION, instead of one field a day.
+
+    Five rounds went on one guess each -- the roster search, the <li> tab, the
+    leave guard, the disabled Save, the reload -- because the only thing that
+    can see Apex's create form is an office box, and every question cost a
+    release and a run. This opens the form once and reports ALL of it: every
+    control with its type and value, what a dropdown offers, and then the part
+    no fake page can answer -- what actually happens when a HALF-FILLED form
+    is asked to leave.
+
+    Opens nothing a person sees and SAVES NOTHING: it types into one field to
+    make the form dirty, which is the state the real run is stuck in, and
+    never presses Save. Read-only in the sense that matters -- no record is
+    created, so nothing lands on payroll.
+    """
+    from automations.apex_new_starts import apex as A, drive as D
+    out: Dict = {"status": "ok", "probe": "create-form"}
+    try:
+        with A.ApexSession(log=log, visible=False, auto_login=True) as s:
+            page = s.page
+            out["signed_in_at"] = page.url
+            out["to_roster"] = D.to_roster(page, log=log)
+            # the engine needs somebody, or it defines nothing
+            D.load(page, [{"first": "A", "last": "B", "name": "A B"}],
+                   dt.date.today().isoformat(), log=log)
+            try:
+                page.goto("https://apex.herbjoyent.com/employees/new",
+                          wait_until="domcontentloaded", timeout=45000)
+                page.wait_for_timeout(5000)
+            except Exception as e:      # noqa: BLE001
+                out["open_create"] = "%s: %s" % (type(e).__name__, str(e)[:120])
+            out["create_url"] = page.url
+
+            try:
+                out["form"] = page.evaluate(
+                    "() => window.__ansFormDump ? window.__ansFormDump() : null")
+            except Exception as e:      # noqa: BLE001
+                out["form"] = "dump failed: %s" % type(e).__name__
+
+            # MAKE IT DIRTY -- the state the stuck runs are in.
+            try:
+                out["dirty"] = page.evaluate("""() => {
+                    const i = [...document.querySelectorAll(
+                        'input[type=text], input:not([type])')]
+                        .find(x => x.offsetParent);
+                    if (!i) return 'no visible text input';
+                    i.focus(); i.value = 'ProbeDirty';
+                    i.dispatchEvent(new Event('input', {bubbles: true}));
+                    i.dispatchEvent(new Event('change', {bubbles: true}));
+                    return 'typed into ' + (i.name || i.id || '?');
+                }""")
+            except Exception as e:      # noqa: BLE001
+                out["dirty"] = "could not dirty it: %s" % type(e).__name__
+            page.wait_for_timeout(1200)
+
+            # WHAT DIALOGS DOES IT RAISE? Counted, not guessed.
+            seen = []
+            try:
+                page.on("dialog", lambda d: (seen.append(d.type), d.accept()))
+            except Exception:           # noqa: BLE001
+                pass
+
+            t0 = time.time()
+            try:
+                page.reload(wait_until="commit", timeout=25000)
+                out["reload"] = "ok in %.1fs" % (time.time() - t0)
+            except Exception as e:      # noqa: BLE001
+                out["reload"] = "FAILED after %.1fs: %s" % (
+                    time.time() - t0, type(e).__name__)
+            out["dialogs"] = seen
+            out["url_after_reload"] = page.url
+            out["left_by_to_roster"] = D.to_roster(page, log=log)
+            out["url_at_end"] = page.url
+    except Exception as e:              # noqa: BLE001
+        out["status"] = "error"
+        out["error"] = "%s: %s" % (type(e).__name__, str(e)[:300])
+    for k, v in out.items():
+        log("  %-20s %s" % (k, str(v)[:400]))
+    return out
 
 
 def _drop_our_lock() -> None:

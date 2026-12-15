@@ -925,6 +925,13 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                 args.append("--live")   # eco_run asks apex_mode again itself
             if payload.get("preview"):
                 args.append("--preview")
+            # A LOOK AT THE CREATE FORM, not a week. Saves nothing and makes
+            # no record: it opens the form, describes every field, and reports
+            # what blocks leaving a half-filled one. Here because the form can
+            # only be seen from an office box, and asking it one question per
+            # release is what made this take days.
+            if payload.get("probe_create"):
+                args.append("--probe-create")
             root = pathlib.Path(__file__).resolve().parents[2]
             kw: Dict = {"cwd": str(root), "stdin": _sp.DEVNULL}
             if os.name == "nt":

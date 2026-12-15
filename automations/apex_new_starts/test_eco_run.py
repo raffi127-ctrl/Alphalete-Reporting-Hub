@@ -1210,3 +1210,23 @@ def test_both_paths_type_the_packets_name_and_create_everybody():
     create = "\n".join(code[at:at + 4])
     assert "disputed" not in create, \
         "nobody is kept out of a new record over a spelling"
+
+
+def test_the_create_form_probe_never_presses_save(monkeypatch):
+    """IT LOOKS; IT DOES NOT FILE. The probe exists to answer what the create
+    form is refusing -- if it could save, a look would put somebody on
+    payroll."""
+    import inspect
+    src = inspect.getsource(eco_run.probe_create)
+    for bad in ("saveHere", "__ansSave", "addMissing", "click()"):
+        assert bad not in src, (
+            "the probe is a look at the form: %r would make it act" % bad)
+
+
+def test_the_probe_reports_the_form_and_what_blocks_leaving(monkeypatch):
+    """One run, every answer: the fields AND the leave behaviour. Asking one
+    question per release is what made this take days."""
+    import inspect
+    src = inspect.getsource(eco_run.probe_create)
+    for want in ("__ansFormDump", "dialogs", "reload", "ProbeDirty"):
+        assert want in src, "the probe must report %r" % want
