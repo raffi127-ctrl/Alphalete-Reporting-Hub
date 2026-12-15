@@ -74,13 +74,24 @@ class PreviewGate(unittest.TestCase):
     def test_scheduled_capture_skips_b2b(self):
         from automations.captainship_drafts.knocks_capture import captains_for
         with mock.patch.dict(os.environ, {config.PREVIEW_ENV: ""}):
-            flavors = {c.flavor for c, _w in captains_for(SUN)}
-        self.assertNotIn("b2b", flavors)
+            b2b = {c.key for c, _w in captains_for(SUN) if c.flavor == "b2b"}
+        self.assertLessEqual(b2b, {"jamis"})
+
+    def test_jamis_alone_has_the_knocks_on(self):
+        # Eve 2026-12-14: his captainship only; the others wait for her OK.
+        with mock.patch.dict(os.environ, {config.PREVIEW_ENV: ""}):
+            for c in config.BY_KEY.values():
+                if c.flavor != "b2b":
+                    continue
+                kinds = {k for _h, k in c.sections_on(SUN)}
+                self.assertEqual(c.key == "jamis", "daily_knocks" in kinds)
+                self.assertEqual(c.key == "jamis", "knock_dispo" in kinds)
 
     def test_access_watch_skips_preview_kinds(self):
         from automations.knocks_access_watch import audit
         b2b_keys = {c.key for c in config.CAPTAINS if c.flavor == "b2b"}
-        self.assertFalse(b2b_keys & set(audit._captains_with_knocks()))
+        self.assertLessEqual(b2b_keys & set(audit._captains_with_knocks()),
+                             {"jamis"})
 
 
 class OwnerCfgs(unittest.TestCase):

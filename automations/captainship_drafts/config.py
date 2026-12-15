@@ -549,6 +549,9 @@ class Captain:
     # asked for it — Eve 2026-10-19). Dropped in `sections`, so the capture,
     # the body, the intro bullets and the PDF attachments all skip them.
     skip_kinds: frozenset = frozenset()
+    # The opposite: kinds still held for the flavor in PREVIEW_KINDS that this
+    # ONE captain already gets (Jamis' knocks, Eve 2026-12-14).
+    live_kinds: frozenset = frozenset()
 
     def band_kwargs(self) -> dict:
         """Render kwargs for the optional per-captain 'Date' band / avg row
@@ -586,7 +589,7 @@ class Captain:
         would attach them to the real email."""
         _, items = _INTRO[self.flavor]
         held = (set() if previews_on()
-                else PREVIEW_KINDS.get(self.flavor, set()))
+                else PREVIEW_KINDS.get(self.flavor, set()) - self.live_kinds)
         return [(h, k) for h, k in zip(items, SECTION_KINDS[self.flavor])
                 if k not in held and k not in self.skip_kinds]
 
@@ -1262,7 +1265,11 @@ PREVIEW_CAPTAINS: List[Captain] = [
     # letters, owner names, day cells. Live from 2026-12-15 (Eve's OK), see
     # _LIVE_FROM.
     Captain("jamis", "Jamis", "b2b", title_bg="#2E7D32", title_fg="#F1C232",
-            date_bg="#8BC34A", avg_bg="#BADABC", to=_to("jamis"), churn=[
+            date_bg="#8BC34A", avg_bg="#BADABC", to=_to("jamis"),
+            # Knocks on for him only (Eve 2026-12-14). Darius has granted
+            # Office Access; Jamis and Ben have not, so they stay out as access
+            # gaps and come in by themselves the day they do.
+            live_kinds=frozenset({"daily_knocks", "knock_dispo"}), churn=[
         ChurnSource(_own.open_ws_b2b_jamis, _ni_render, "Wireless Churn",
                     title_prefix="WIRELESS CHURN"),
     ]),

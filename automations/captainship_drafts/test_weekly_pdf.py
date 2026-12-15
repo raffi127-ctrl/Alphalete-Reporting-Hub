@@ -208,10 +208,12 @@ class TheHookInRunPy(unittest.TestCase):
 
     def test_only_the_flavors_with_weekly_boards_get_an_attachment(self):
         """B2B no tiene board semanal: no le puede colgar un adjunto. NDS si,
-        desde el 2026-09-15."""
+        desde el 2026-09-15. Jamis es el unico B2B que lo tiene (live_kinds,
+        Eve 2026-12-14)."""
         from automations.captainship_drafts import config
         with_weekly = {c.flavor for c in config.CAPTAINS
-                       if "knock_dispo" in {k for _h, k in c.sections}}
+                       if "knock_dispo" in {k for _h, k in c.sections}
+                       and c.key != "jamis"}
         self.assertEqual(with_weekly, {"rafael", "fiber", "nds"})
 
 
