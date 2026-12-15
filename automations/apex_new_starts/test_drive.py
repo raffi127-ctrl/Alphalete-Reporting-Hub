@@ -498,7 +498,17 @@ def test_the_unsaved_changes_confirm_is_always_dismissed():
     import inspect
     src = inspect.getsource(drive.guard_unsaved)
     assert "d.dismiss()" in src
-    assert "d.accept()" not in src, "accepting discards what was typed"
+    # IT MAY ACCEPT, BUT ONLY FOR A LEAVE WE ASKED FOR. The flat ban on
+    # accept() here is what stopped the guard ever letting go of a create
+    # form, and the ban outlived the reason for it: an abandoned create form
+    # has nothing to lose, a tab mid-fill has everything. The behaviour is
+    # pinned by test_the_unsaved_guard_holds_a_tab_but_lets_a_meant_leave
+    # _through; what this holds is that accepting is never unconditional
+    # (2026-12-15).
+    if "d.accept()" in src:
+        assert "_LEAVING_ON_PURPOSE" in src, (
+            "accepting discards what was typed unless we asked to leave")
+        assert src.index("_LEAVING_ON_PURPOSE") < src.index("d.accept()")
     walk = inspect.getsource(drive.complete_person)
     assert walk.index("guard_unsaved(") < walk.index("for tab, path, prove")
 
@@ -1900,3 +1910,65 @@ def test_a_stuck_create_form_is_left_by_address():
     drive.go_tab(page, "77", "employment-record", people=[{"name": "A B"}],
              log=lambda *a: None)
     assert went == ["/employees/77/edit/employment-record"], went
+
+
+def test_the_unsaved_guard_holds_a_tab_but_lets_a_meant_leave_through():
+    """The guard dismisses by default and accepts only when we asked to go.
+
+    IT IS THE GUARD THAT BLOCKED EVERY ESCAPE FROM A CREATE FORM. It is
+    installed once per person and never taken off, Playwright calls every
+    dialog listener in registration order, and the first to answer wins --
+    so a handler added later to accept the beforeunload never saw it. The
+    reload timed out and the typed address raised because our own code had
+    already said "stay" (2026-12-15).
+    """
+    class Dialog:
+        def __init__(self):
+            self.type = "beforeunload"
+            self.answer = None
+
+        def accept(self):
+            self.answer = "accept"
+
+        def dismiss(self):
+            self.answer = "dismiss"
+
+    class Page:
+        def __init__(self):
+            self.handlers = []
+
+        def on(self, what, fn):
+            if what == "dialog":
+                self.handlers.append(fn)
+
+    page = Page()
+    drive.guard_unsaved(page, log=lambda *a: None)
+    assert page.handlers, "the guard did not register"
+
+    # A tab mid-fill: the dialog is dismissed, so nothing typed is lost.
+    held = Dialog()
+    page.handlers[0](held)
+    assert held.answer == "dismiss", held.answer
+
+    # A create form we have asked to leave: the navigation goes through.
+    drive._LEAVING_ON_PURPOSE.add(id(page))
+    try:
+        meant = Dialog()
+        page.handlers[0](meant)
+        assert meant.answer == "accept", meant.answer
+    finally:
+        drive._LEAVING_ON_PURPOSE.discard(id(page))
+
+    # And the default is back once the leave is over.
+    again = Dialog()
+    page.handlers[0](again)
+    assert again.answer == "dismiss", again.answer
+
+
+def test_leaving_a_create_form_tells_the_guard_before_it_reloads():
+    """The flag is set BEFORE the reload, not after it fails."""
+    import inspect
+    src = inspect.getsource(drive.to_roster)
+    assert "_LEAVING_ON_PURPOSE.add" in src, "to_roster never declares it"
+    assert (src.index("_LEAVING_ON_PURPOSE.add")
+            < src.index("page.reload(")), "declared after the reload"

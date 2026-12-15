@@ -222,6 +222,27 @@ BY_HAND = "by_hand"        # in Apex but not on Pending, or we could not tell
 ALREADY = "already done"   # on Active: the record exists and is finished
 
 
+# PAGES WE HAVE ASKED TO LEAVE. guard_unsaved() dismisses the leave-confirm so
+# that a half-typed tab is never thrown away, and it is installed once per
+# person and never taken off -- so by the eleventh person eleven dismissing
+# handlers sit on the page. Playwright calls EVERY dialog listener in the
+# order they were registered, and the first one to answer wins: the guard,
+# always, because it was there first.
+#
+# That is why leaving a create form never worked. The reload, the address bar
+# and the nav link were each blamed and each "fixed"; what actually happened
+# every time was our own guard dismissing the beforeunload, cancelling the
+# navigation, and leaving the page wedged -- reload timing out, goto raising.
+# The isolated probe measured 0.1s because no guard was installed in it
+# (2026-12-15).
+#
+# So a deliberate leave says so, and the guard accepts for that page alone.
+# Nothing else changes: an unsaved TAB is still held, which is the whole
+# point of the guard -- a create form we are abandoning has nothing worth
+# keeping, and a tab mid-fill has everything.
+_LEAVING_ON_PURPOSE: set = set()
+
+
 def to_roster(page, log=print) -> bool:
     """Get to Roster -> Employees, the way the engine does.
 
@@ -269,6 +290,8 @@ def to_roster(page, log=print) -> bool:
     # wrong (2026-12-14).
     if "/employees/new" in (page.url or "").lower():
         log("  on a create form -- reloading first, which is what works here")
+        # SAY SO, so our own unsaved-guard lets the navigation through.
+        _LEAVING_ON_PURPOSE.add(id(page))
         for how, ms in (("commit", 25000), ("domcontentloaded", 15000)):
             try:
                 page.reload(wait_until=how, timeout=ms)
@@ -287,6 +310,7 @@ def to_roster(page, log=print) -> bool:
             log("  the engine did not come back after the reload")
         if "/roster" in (page.url or "").lower():
             log("  left the create form and landed on the roster")
+            _LEAVING_ON_PURPOSE.discard(id(page))
             if _leave is not None:
                 try:
                     page.remove_listener("dialog", _leave)
@@ -295,6 +319,7 @@ def to_roster(page, log=print) -> bool:
             return True
 
     def _done(ok):
+        _LEAVING_ON_PURPOSE.discard(id(page))
         if _leave is not None:
             try:
                 page.remove_listener("dialog", _leave)
@@ -1932,6 +1957,10 @@ def go_tab(page, apex_id, path: str, *, people=None, log=print) -> bool:
                         page.on("dialog", _leaving)
                     except Exception:              # noqa: BLE001
                         _leaving = None
+                    # Our own unsaved-guard answers first and dismisses, so
+                    # a handler added here never got to see the dialog. It
+                    # has to be told this leave is meant (2026-12-15).
+                    _LEAVING_ON_PURPOSE.add(id(page))
                     try:
                         page.goto(where, wait_until="commit", timeout=20000)
                         page.wait_for_timeout(1500)
@@ -1943,6 +1972,7 @@ def go_tab(page, apex_id, path: str, *, people=None, log=print) -> bool:
                         log("    leaving the create form by address raised "
                             "(%s)" % type(e).__name__)
                     finally:
+                        _LEAVING_ON_PURPOSE.discard(id(page))
                         if _leaving is not None:
                             try:
                                 page.remove_listener("dialog", _leaving)
@@ -1972,7 +2002,10 @@ def guard_unsaved(page, log=print) -> list:
     def _on(d):
         seen.append(d.type)
         try:
-            d.dismiss()        # STAY. Accepting discards the fill.
+            if id(page) in _LEAVING_ON_PURPOSE:
+                d.accept()     # WE asked to leave -- let the navigation go.
+            else:
+                d.dismiss()    # STAY. Accepting discards the fill.
         except Exception:      # noqa: BLE001 -- already handled elsewhere
             pass
 
