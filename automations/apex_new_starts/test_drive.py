@@ -1972,3 +1972,31 @@ def test_leaving_a_create_form_tells_the_guard_before_it_reloads():
     assert "_LEAVING_ON_PURPOSE.add" in src, "to_roster never declares it"
     assert (src.index("_LEAVING_ON_PURPOSE.add")
             < src.index("page.reload(")), "declared after the reload"
+
+
+def test_a_long_dropdown_is_typed_for_when_its_row_is_not_rendered():
+    """Position's list arrives a page at a time; the row has to be typed for."""
+    import inspect
+    src = inspect.getsource(drive.set_dropdown)
+    assert "_filter_to" in src, "a list too long to render needs typing for"
+    # The fallback runs only AFTER both exact-text clicks have failed.
+    assert src.index("text-is") < src.index("_filter_to")
+
+
+def test_typing_for_a_row_never_settles_for_a_near_miss():
+    """A payroll position is never a close-enough match."""
+    import inspect
+    src = inspect.getsource(drive._filter_to)
+    assert ".strip().lower() != value.strip().lower()" in src, (
+        "the only row left must really be the value asked for")
+
+
+def test_the_recovery_reload_tells_the_guard_before_it_reloads():
+    """A reload meant to drop a dirty form must not be answered with 'stay'."""
+    import inspect
+    src = inspect.getsource(drive.to_roster)
+    where = src.index("reloading to drop")
+    after = src[where:where + 1200]
+    assert "_LEAVING_ON_PURPOSE.add" in after, (
+        "our own guard dismisses the box and answers first")
+    assert after.index("_LEAVING_ON_PURPOSE.add") < after.index("page.reload")

@@ -1259,3 +1259,13 @@ def test_the_dry_run_reads_the_records_it_cannot_place():
         "'added' has never meant active")
     assert src.index("triage(") < src.index("_why_not_active("), (
         "triage decides who is stuck before any record is opened")
+
+
+def test_a_guessed_gender_reaches_the_page_not_just_the_person():
+    """Apex will not complete a profile tab without one."""
+    import inspect
+    src = inspect.getsource(eco_run.fill_week)
+    assert "p.gender for p, _v in ready" in src, (
+        "the guesser's answer has to travel to the page, not stop at the person")
+    # A person's own answer still wins: applied after the guess.
+    assert src.index("p.gender for p, _v in ready") < src.index("say.update(")

@@ -1048,7 +1048,18 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
         sec = getattr(hire, "ssn", None) if hire is not None else None
         if sec is not None:
             socials[person.name] = sec
-    drive.hand_over(page, genders=genders or {}, socials=socials, log=log)
+    # THE GUESS HAS TO TRAVEL TOO. `genders` is only what a PERSON confirmed,
+    # and on an ordinary send that is empty -- the guesser's answer was written
+    # onto each person back in `run_week` and went no further, so the page was
+    # handed 0 gender(s) for a week whose 31 names had all been guessed
+    # (2026-12-15). Apex will not complete a profile tab without one, which is
+    # how a record that filled fine still sat on Pending.
+    #
+    # A person's answer still wins: it is applied last.
+    say = {p.name: p.gender for p, _v in ready if getattr(p, "gender", "")}
+    say.update({str(k): str(v) for k, v in (genders or {}).items()
+                if str(v or "").strip()})
+    drive.hand_over(page, genders=say, socials=socials, log=log)
 
     # WHICH OF THE TWO EACH PERSON NEEDS, decided before anything is typed
     # (Megan, 2026-11-11). Completing is the common case: an ICD's people

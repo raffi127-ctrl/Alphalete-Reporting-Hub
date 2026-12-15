@@ -418,6 +418,13 @@ def to_roster(page, log=print) -> bool:
             # works the way it does on any other page.
             log("  nothing in the page was holding it -- reloading to drop "
                 "the half-filled form")
+            # SAY SO FIRST. Our own guard dismisses the beforeunload, and it
+            # answers before any handler added later, so a reload that is meant
+            # was told to stay and timed out -- three times over, leaving the
+            # run parked on one record and every person after it untried
+            # (2026-12-15). The create-form path already says so; this one,
+            # reached after a save that did not take, never did.
+            _LEAVING_ON_PURPOSE.add(id(page))
             #
             # "commit", NOT "domcontentloaded". The first reload timed out at
             # 30s and left the run exactly where it was (2026-12-14): Apex's
@@ -837,6 +844,58 @@ def _rule_out_the_active(page, out: Dict[str, dict], log=print) -> None:
         log("    %s: ACTIVE already — not touching the record" % name)
 
 
+def _filter_to(page, value: str, log=print) -> bool:
+    """Type into an OPEN filtering combobox until its row exists, then click it.
+
+    Kendo renders a filterable list a page at a time. For a long list the row
+    wanted is not in the DOM at all, so clicking it by its words can never
+    work -- it has to be typed for first.
+
+    The caller has already opened the widget; this types into whichever input
+    the widget put the caret in and waits for the row to appear.
+    """
+    try:
+        box = page.evaluate(
+            """() => { const sp = document.querySelector('[data-ans-pick="1"]');
+                 if (!sp) return '';
+                 const vis = [...sp.querySelectorAll('input')]
+                   .filter(i => i.offsetParent && i.type !== 'hidden');
+                 const inp = vis[0]
+                   || document.querySelector('.k-list-container input.k-textbox');
+                 if (!inp) return '';
+                 inp.setAttribute('data-ans-filter', '1');
+                 return '1'; }""")
+        if not box:
+            return False
+        page.fill("[data-ans-filter='1']", "")
+        page.type("[data-ans-filter='1']", value, delay=40)
+        page.wait_for_timeout(900)
+        try:
+            page.click("ul.k-list li:text-is(%r)" % value, timeout=4000)
+        except Exception:      # noqa: BLE001
+            # Typed in full, the list is usually one row. Take it only when
+            # its words really are the value -- never a near miss, because
+            # this is a payroll position.
+            first = (page.evaluate(
+                """() => { const li = document.querySelector('ul.k-list li');
+                     return li ? (li.innerText || '').trim() : ''; }""") or "")
+            if first.strip().lower() != value.strip().lower():
+                log("    (filtered to %r, which is not %r)" % (first[:40], value))
+                return False
+            page.click("ul.k-list li", timeout=3000)
+        log("    (found %r by typing for it)" % value)
+        return True
+    except Exception as e:     # noqa: BLE001
+        log("    (typing for %r raised %s)" % (value, type(e).__name__))
+        return False
+    finally:
+        try:
+            page.evaluate("() => document.querySelectorAll('[data-ans-filter]')"
+                          ".forEach(e => e.removeAttribute('data-ans-filter'))")
+        except Exception:      # noqa: BLE001
+            pass
+
+
 def set_dropdown(page, label: str, value: str, log=print) -> bool:
     """Set one of Apex's dropdowns with a REAL browser click.
 
@@ -884,7 +943,20 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
         try:
             page.click("ul.k-list li:text-is(%r)" % value, timeout=4000)
         except Exception:      # noqa: BLE001
-            page.click("li:text-is(%r)" % value, timeout=3000)
+            try:
+                page.click("li:text-is(%r)" % value, timeout=3000)
+            except Exception:  # noqa: BLE001
+                # TYPE TO NARROW IT. Position is a FILTERING combobox: its
+                # list arrives a page at a time, so 'Sales Rep' is simply not
+                # in the DOM to be clicked and both selectors above time out
+                # -- every person on the 2026-12-15 run died on this one
+                # field, which left the employment tab unsaved and therefore
+                # all three tabs unsaved, and the record on Pending.
+                #
+                # The other four dropdowns are short enough that their rows
+                # are all present, which is why only this one ever failed.
+                if not _filter_to(page, value, log=log):
+                    raise
         page.wait_for_timeout(700)
     except Exception as e:     # noqa: BLE001
         log("    %s: could not pick %r (%s)" % (label, value, type(e).__name__))
