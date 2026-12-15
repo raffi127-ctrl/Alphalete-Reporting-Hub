@@ -565,11 +565,15 @@ _MORE = [
     # 12/12): the wording changes every day, so after the weekday + date
     # any mix of 1st / first / rounds / rnds / interviews / zooms / slots goes
     # ("2nd rounds" and "orientation" still don't).
+    # 12/14 "First Rounds 12/14" (audit RED 12/15): the words first, then the
+    # date, no weekday -- that order counts too.
     ("tre", "Tre Mitchell", ARS_R_TO_Z, "Tre Mitchell", "21182", "Mission III Management",
      "C0AUG0B5SKC", "C0CHK69GCSE",
      r"mission\s*iii\s*management.*1st\s*round"
      r"|^\W*(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W*\d{1,2}/\d{1,2}(?:/\d{2,4})?"
-     r"(?:\W+(?:1st|first|rounds?|rnds?|rds?|interviews?|zooms?|slots?))*\W*$"),
+     r"(?:\W+(?:1st|first|rounds?|rnds?|rds?|interviews?|zooms?|slots?))*\W*$"
+     r"|^\W*(?:1st|first)\W*(?:rounds?|rnds?|rds?|interviews?|zooms?)\W*"
+     r"(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W*)?\d{1,2}/\d{1,2}(?:/\d{2,4})?\W*$"),
     # Algemar Kennel (Se7en Summit Acquisitions, El Paso TX): Maddie asked
     # 11/16. Daily thread "*SE7EN SUMMIT ACQUISITIONS - November 12th - 1st
     # Rounds*" in #aglemar-kennel-recruiting from 11/11 (the "EOD - 11/13 -

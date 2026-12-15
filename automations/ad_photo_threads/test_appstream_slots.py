@@ -24,10 +24,11 @@ class SlotMinutes(unittest.TestCase):
     def test_tre_titles(self):
         rx = config.office("tre")["sources"][0]["thread_re"]
         for t in ("WEDNESDY 12/9", "THURSDAY 12/10 FIRST RNDS", "FRIDAY 12/11 INTERVIEWS",
-                  "MISSION III MANAGEMENT - 1st Rounds - November 13"):
+                  "MISSION III MANAGEMENT - 1st Rounds - November 13",
+                  "First Rounds 12/14", "1st rounds - Tuesday 12/15"):
             self.assertTrue(rx.search(t), t)
         for t in ("FRIDAY 12/11 2ND RNDS", "Friday 12/11 orientation", "End of Day Report",
-                  "1st Round Scorecards — Tre — Mon 11/30"):
+                  "1st Round Scorecards — Tre — Mon 11/30", "First Rounds recap 12/14"):
             self.assertFalse(rx.search(t), t)
 
     def test_audit_sees_a_new_wording(self):
