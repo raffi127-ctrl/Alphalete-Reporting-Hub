@@ -994,7 +994,10 @@ def _plain(s: str) -> str:
     """Lower case, accents off: 'ZOÉ SAMPLÉ' -> 'zoe sample'."""
     import unicodedata
     t = unicodedata.normalize("NFKD", str(s or ""))
-    return "".join(c for c in t if not unicodedata.combining(c)).lower().strip()
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    # APOSTROPHES (2026-12-15): "Da'Nae" / "Da’Nae" / "DaNae" are one name.
+    t = re.sub(r"['‘’`´]", "", t)
+    return t.lower().strip()
 
 
 def _pick_candidate(page, name: str):
@@ -1126,6 +1129,18 @@ def lookup_names_on(ctx, items: List[Dict], log=_log,
             if (box is not None and len(first) > 2 and first != name
                     and page.locator('a[data-testid="NameCell"]').count() == 0):
                 _type_search(page, box, first)
+                time.sleep(7)
+                if not wait_clear(page, log):
+                    rec["status"] = stopped = "walled"
+                    results.append(rec)
+                    continue
+            # A FIRST NAME WITH AN APOSTROPHE FINDS NOBODY EITHER (2026-12-15:
+            # two names like "Da'Nae ..." came back "not in the list" every
+            # round): ask once more by the last name and match the rest here.
+            last = re.sub(r"['‘’`´]", "", name.split()[-1]) if name.split() else ""
+            if (box is not None and len(last) > 2 and last.lower() != first.lower()
+                    and page.locator('a[data-testid="NameCell"]').count() == 0):
+                _type_search(page, box, last)
                 time.sleep(7)
                 if not wait_clear(page, log):
                     rec["status"] = stopped = "walled"
