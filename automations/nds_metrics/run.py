@@ -2701,6 +2701,9 @@ def thread_contents(artifacts) -> str:
         return "In this thread:\n" + "\n".join(f"{emoji} {title}" for _id, emoji, title, _fn in secs)
     here = [s for s in secs if s[0] in artifacts]
     wait = [s for s in secs if s[0] not in artifacts and s[0] in TABLEAU_ONLY | AT_POST_TIME]
+    # Lucy 1 posts these two in here at 9:00; SaraPlus only shows Carlos's own office
+    wait += [("", "\U0001F4C5", "Owners — Activation Rate by Week Ending", None),
+             ("", "\U0001F43A", "Owners — Wireless Churn", None)]
     return ("*Tableau is down this morning. These boards run on SaraPlus and get redone here when Tableau is back.*\n\n"
             "In this thread:\n" + "\n".join(f"{emoji} {title}" for _id, emoji, title, _fn in here)
             + ("\n\nWaiting on Tableau:\n" + "\n".join(f"{emoji} {title}" for _id, emoji, title, _fn in wait) if wait else ""))
