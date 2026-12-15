@@ -213,13 +213,21 @@ def fill_file(path: Path, today: dt.date, log=print, sara: Optional[dict] = None
     if not sara:
         log(f"[nds] SaraPlus fill: no SaraPlus activations readable -- {path.name} left as Tableau has it")
         return 0
+    late = []
+    try:                        # an order SaraPlus has and this export doesn't yet (12/15: 5 of Monday's 6)
+        from automations.nds_metrics import sara_orderlog
+        late = sara_orderlog.late_for(header, data, today, log=log)
+    except Exception as e:  # noqa: BLE001 -- Tableau's own lines never wait on it
+        log(f"[nds] SaraPlus fill: NOTE late orders not looked for ({type(e).__name__}: {str(e)[:120]})")
     new_header, c = fill_rows(header, data, sara,
                               disc_days=disconnect_days(log=log) if disc_days is None else disc_days)
     keep = raw_path(path)
     if not keep.exists():
         shutil.copy2(path, keep)
-    _write(path, raw, rows[:hi] + [new_header] + data)
-    n = c.get("SaraPlus", 0) + c.get(DISC_DATED, 0)
+    _write(path, raw, rows[:hi] + [new_header] + data + late)
+    if late:
+        c["order rows Tableau does not have yet"] = len(late)
+    n = c.get("SaraPlus", 0) + c.get(DISC_DATED, 0) + len(late)
     log(f"[nds] SaraPlus fill ({path.name}): "
         + (", ".join("%s %d" % (k, v) for k, v in sorted(c.items())) + " row(s)" if c
            else "nothing to fill, AT&T has posted every active line")

@@ -2,6 +2,7 @@
 
   python -m unittest automations.nds_metrics.test_sara_orderlog
 """
+import csv
 import datetime as dt
 import json
 import os
@@ -114,6 +115,77 @@ class Rebuild(unittest.TestCase):
         self.assertEqual((by["DSI3"]["DTR Status"], by["DSI3"]["DTR Active Date"]), ("Posted", "12/12/2026"))
         self.assertEqual((by["DSI6"]["Product Type (Broken Out)"], by["DSI6"]["Auto Bill Pay"]), ("AIR", "Y"))
         self.assertEqual((c["Air sold since"], c["Air activated"]), (1, 1))
+
+
+class LateOrders(unittest.TestCase):
+    """Tableau's own export can stop short of the night before (12/15/2026: 5 of Monday's 6 orders)."""
+    MON = "12/14/2026"
+
+    def late(self, rows, lines, act=None):
+        said = []
+        got = SO.late_orders(HEADER, [r for pair in rows for r in pair], lines, act or {}, {}, TODAY, log=said.append)
+        self.assertTrue(all(len(r) == len(HEADER) + 1 and r[-1] == SO.LATE for r in got))
+        return [dict(zip(HEADER, r)) for r in got if r[HEADER.index("Measure Names")] == "Unit Count"], " ".join(said)
+
+    def test_the_order_is_added_and_the_ones_tableau_has_are_not(self):
+        got, said = self.late([row("DSI1", "2145550101", sold=self.MON)],
+                              [feed("DSI1", "2145550101", "Active", sold=self.MON),
+                               feed("DSI2", "2145550102", "Active", sold=self.MON, device="BYOD"),
+                               feed("DSI2", "", "", sold=self.MON, idx="2", device="BYOD")], act={1: D(2026, 12, 14)})
+        self.assertEqual([g["sp.SPM Number"] for g in got], ["DSI2", "DSI2"])
+        self.assertEqual(sorted(g["DTR Status"] for g in got), ["", "Posted"])
+        self.assertIn("does not have order DSI2 yet: 2 line(s)", said)
+
+    def test_nothing_to_add_on_a_normal_morning(self):
+        got, said = self.late([row("DSI1", "2145550101", sold=self.MON)], [feed("DSI1", "2145550101", "Shipped", sold=self.MON)])
+        self.assertEqual((got, said), ([], ""))
+
+    def test_an_afternoon_export_with_todays_sales_still_gets_mondays(self):
+        got, _said = self.late([row("DSI1", "2145550101", sold=self.MON), row("DSI7", "2145550107", sold="12/15/2026")],
+                               [feed("DSI1", "2145550101", "Shipped", sold=self.MON), feed("DSI2", "2145550102", "Shipped", sold=self.MON)])
+        self.assertEqual([g["sp.SPM Number"] for g in got], ["DSI2"])
+
+    def test_an_older_order_tableau_never_had_stays_out(self):
+        got, _said = self.late([row("DSI1", "2145550101", sold=self.MON)], [feed("DSI2", "2145550102", "Shipped", sold="12/11/2026")])
+        self.assertEqual(got, [])
+
+    def test_one_that_may_be_there_under_another_id_is_left_alone(self):
+        # SPM orders: Tableau's id is not SaraPlus's, and no number is on it yet to tell them apart
+        same = [row("SPM9", "", sold=self.MON)]
+        got, said = self.late(same, [feed("DSI2", "2145550102", "Shipped", sold=self.MON)])
+        self.assertEqual(got, [])
+        self.assertIn("may be on Tableau under another id", said)
+        got, _said = self.late(same, [feed("DSI2", "2145550102", "Shipped", sold=self.MON), feed("DSI2", "2145550103", "Shipped", sold=self.MON, idx="2")])
+        self.assertEqual(len(got), 2)                     # two lines there, one here: not the same sale
+
+    def test_a_normal_morning_reads_nothing_else(self):
+        from automations.nds_metrics import wireless_pull as WP
+        rows = row("DSI1", "2145550101", sold=self.MON)
+        lines = [feed("DSI1", "2145550101", "Shipped", sold=self.MON), feed("DSI0", "2145550100", "Active", sold="12/02/2026"),
+                 feed("DSI8", "2145550108", "Shipped", sold="12/15/2026")]                 # an old one, and today's
+        with mock.patch.object(WP, "cached", return_value=Path("x")), mock.patch.object(SO, "feed", return_value=lines), \
+                mock.patch.object(SO, "ledger") as ledger, mock.patch.object(SO, "footprints") as prints:
+            self.assertEqual(SO.late_for(HEADER, rows, TODAY, log=lambda *_a: None), [])
+            ledger.assert_not_called()
+            prints.assert_not_called()
+            ledger.return_value, prints.return_value = ({}, {}), (lambda login, day: "IF")
+            lines.append(feed("DSI2", "2145550102", "Shipped", sold=self.MON))
+            got = SO.late_for(HEADER, rows, TODAY, log=lambda *_a: None)
+            self.assertEqual({r[HEADER.index("sp.SPM Number")] for r in got}, {"DSI2"})
+
+    def test_the_days_file_gets_them_and_the_raw_copy_does_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / ("nds_orderlog_%s.csv" % TODAY)
+            with open(p, "w", newline="") as f:
+                csv.writer(f).writerows([HEADER] + row("DSI1", "2145550101", sold=self.MON))
+            extra = [["x"] * len(HEADER) + [SO.LATE]]
+            with mock.patch.object(SO, "late_for", return_value=extra):
+                n = sara_fill.fill_file(p, TODAY, log=lambda *_a: None, sara={("DSI1", "2145550101"): D(2026, 12, 14)}, disc_days={})
+            self.assertEqual(n, 1)
+            h, rows = SO._read(p)
+            self.assertEqual((h, len(rows)), (HEADER, 2))                      # read back as Tableau sent it
+            self.assertIn(SO.LATE, p.read_text())
+            self.assertNotIn(SO.LATE, sara_fill.raw_path(p).read_text())
 
 
 class Days(unittest.TestCase):

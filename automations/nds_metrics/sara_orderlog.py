@@ -47,6 +47,8 @@ ENV = "NDS_FROM_SARA"         # set by --from-sara; an env var because `python -
                               # import the runner a second time, so a module flag would not reach them
 BASE_DAYS = 7                 # how old the last real export may be
 WORDS = "SaraPlus, Tableau is down"
+SOLD_SINCE = "SaraPlus, sold since"            # the source cell of a line this module adds ...
+LATE = "SaraPlus, not on Tableau yet"         # ... and of one added to Tableau's own export (late_orders)
 POSTED, DEAD = sara_fill.POSTED_WORDS, sara_fill.DEAD_WORDS
 OWNER = ("CARLOS", "HIDALGO")
 
@@ -307,10 +309,11 @@ def _modal(values) -> str:
 
 
 def rebuild(header: Sequence[str], rows: Sequence[Sequence[str]], lines: Sequence[dict], act: Dict[int, dt.date],
-            dead: Dict[int, dt.date], footprint=None, air: Sequence[dict] = ()
+            dead: Dict[int, dt.date], footprint=None, air: Sequence[dict] = (), since: Optional[dt.date] = None
             ) -> Tuple[List[str], List[list], collections.Counter]:
     """The export's rows on Carlos's owner + SaraPlus -> (header, rows, what was done). Pure. `footprint(login, day)`
-    = 'IF' / 'OOF' for a line sold since the export; `air` = air_orders()."""
+    = 'IF' / 'OOF' for a line sold since the export; `air` = air_orders(); `since` = the first sale day a line may be
+    added for (default: the last one on the export)."""
     from automations.nds_metrics import line_revenue as LR
     from automations.nds_metrics import revenue_extras as RX
     from automations.nds_metrics.log_revenue import pretty
@@ -337,7 +340,7 @@ def rebuild(header: Sequence[str], rows: Sequence[Sequence[str]], lines: Sequenc
     c["not on SaraPlus's report"] = len({sh.get(mine[n], "line") or n for k, n in enumerate(wireless) if k not in hit})
 
     # ---- lines sold since the export
-    last = max((d for d in (_parse_date(sh.get(r, "od")) for r in mine) if d), default=None)
+    last = since or max((d for d in (_parse_date(sh.get(r, "od")) for r in mine) if d), default=None)
     known = {_order(sh.get(r, "spm")) for r in mine}
     reps = [n for n, _k in collections.Counter(sh.get(r, "rep") for r in mine).most_common() if n]
     rep_no = {n: _modal(sh.get(r, "rep_no") for r in mine if sh.get(r, "rep") == n) for n in reps}
@@ -353,7 +356,7 @@ def rebuild(header: Sequence[str], rows: Sequence[Sequence[str]], lines: Sequenc
                 sh.put(r, k, v)
             sh.put(r, "both", sh.get(r, "dtr") or sh.get(r, "spe"))
             mine.append(r)
-            source.append("SaraPlus, sold since")
+            source.append(SOLD_SINCE)
 
     for i in new:
         ln = lines[i]
@@ -457,20 +460,93 @@ def footprints(log=print):
     return of
 
 
+# ---------------------------------------------------------------- late orders ----
+
+def _last_sale(header: Sequence[str], rows: Sequence[Sequence[str]], day: dt.date) -> Optional[dt.date]:
+    """The last day before `day` Carlos's office has a sale on the export."""
+    sh = _Sheet(header)
+    return max((d for d in (_parse_date(sh.get(r, "od")) for r in rows if all(t in sh.get(r, "owner").upper() for t in OWNER))
+                if d and d < day), default=None)
+
+
+def late_orders(header: Sequence[str], rows: Sequence[Sequence[str]], lines: Sequence[dict], act: Dict[int, dt.date],
+                dead: Dict[int, dt.date], day: dt.date, footprint=None, log=print) -> List[list]:
+    """The orders SaraPlus has and Tableau's OWN export of `day` does not yet, as rows for it (source cell LATE).
+    Pure; `lines` = the day's SaraPlus lines sold before it.
+
+    2026-12-15: Tableau's first answer after the outage (4:42pm) had 5 of Monday's 6 orders, so the redone Revenue Board
+    said $3,997 for a $4,749 week, under boards that had it right off SaraPlus. Only the last sale day on the export
+    before `day`, and later, is looked at: an older order it never had is another campaign's. An order the export may
+    carry under an id SaraPlus does not know, with no number on it to tell, is left alone: same rep, same day, same
+    line count."""
+    sh, since = _Sheet(header), _last_sale(header, rows, day)
+    if since is None:
+        return []
+    _h, out, _c = rebuild(header, rows, lines, act, dead, footprint=footprint, since=since)
+    by_order: Dict[str, List[list]] = collections.OrderedDict()
+    for r in out:
+        if r[-1] == SOLD_SINCE:
+            by_order.setdefault(_order(sh.get(r, "spm")), []).append(r)
+    if not by_order:
+        return []
+    ids, numbers = {_order(ln["order_id"]) for ln in lines}, {_digits(ln.get("tn")) for ln in lines} - {""}
+    alone: Dict[tuple, set] = collections.defaultdict(set)
+    for r in rows:
+        if all(t in sh.get(r, "owner").upper() for t in OWNER) and _order(sh.get(r, "spm")) not in ids:
+            alone[(sh.get(r, "rep"), _parse_date(sh.get(r, "od")), _order(sh.get(r, "spm")))].add(
+                (sh.get(r, "line"), _digits(sh.get(r, "tn")) in numbers))
+    maybe = collections.Counter((rep, day, len(ls)) for (rep, day, _spm), ls in alone.items()
+                                if not any(known for _line, known in ls))
+    late: List[list] = []
+    for spm, rs in by_order.items():
+        n = len({sh.get(r, "line") for r in rs})
+        key = (sh.get(rs[0], "rep"), _parse_date(sh.get(rs[0], "od")), n)
+        if maybe[key]:
+            maybe[key] -= 1
+            log("[sara-log] order %s (%d line(s), %s) may be on Tableau under another id -- left alone"
+                % (spm, n, key[1]))
+            continue
+        late += [r[:-1] + [LATE] for r in rs]
+        log("[sara-log] Tableau does not have order %s yet: %d line(s) sold %s added from SaraPlus" % (spm, n, key[1]))
+    return late
+
+
+def late_for(header: Sequence[str], rows: Sequence[Sequence[str]], day: dt.date, log=print, footprint=None) -> List[list]:
+    """late_orders off the day's own SaraPlus report; [] when there is none."""
+    from automations.nds_metrics import wireless_pull as WP
+    quiet = lambda *_a, **_k: None   # noqa: E731
+    if not WP.cached(day):
+        return []
+    lines = [ln for ln in feed(day, log=quiet) if (_parse_date(ln["order_date"]) or day) < day]
+    since, sh = _last_sale(header, rows, day), _Sheet(header)
+    have = {_order(sh.get(r, "spm")) for r in rows}
+    if since is None or not any(_order(ln["order_id"]) not in have and _parse_date(ln["order_date"]) >= since for ln in lines):
+        return []                              # every normal morning: nothing else is read
+    act, dead = ledger(day, lines, log=quiet)
+    return late_orders(header, rows, lines, act, dead, day, footprint=footprint or footprints(log=quiet), log=log)
+
+
 # -------------------------------------------------------------------- build ----
+
+def _read(path: Path) -> Tuple[List[str], List[list]]:
+    """(header, data rows) of an export as Tableau sent it: without the source column when only the filled copy was
+    kept, and without what SaraPlus added to it."""
+    from automations.office_metrics import nds_orderlog as NO
+    grid = NO._read_csv(path)
+    hi = next(i for i, r in enumerate(grid) if any(str(x).strip().lower() == "rep" for x in r))
+    header, rows = [str(h).strip() for h in grid[hi]], grid[hi + 1:]
+    if header and header[-1].lower() == sara_fill.SOURCE_COL.lower():
+        rows = [r[:len(header) - 1] for r in rows if not (len(r) == len(header) and r[-1] == LATE)]
+        header = header[:-1]
+    return header, rows
+
 
 def make(day: dt.date, log=print, footprint=None):
     """-> (header, rows, counts, (base day, base file)) for `day`; nothing written."""
-    from automations.office_metrics import nds_orderlog as NO
     base = base_export(day)
     if not base:
         raise RuntimeError("no real order log from the last %d days to start from" % BASE_DAYS)
-    grid = NO._read_csv(base[1])
-    hi = next(i for i, r in enumerate(grid) if any(str(x).strip().lower() == "rep" for x in r))
-    header = [str(h).strip() for h in grid[hi]]
-    rows = grid[hi + 1:]
-    if header and header[-1].lower() == sara_fill.SOURCE_COL.lower():      # only the filled copy was kept
-        header, rows = header[:-1], [r[:len(header) - 1] for r in rows]
+    header, rows = _read(base[1])
     lines = feed(day, log=log)
     act, dead = ledger(day, lines, log=log)
     h, out, c = rebuild(header, rows, lines, act, dead, footprint=footprint, air=air_orders(*soh(day)))
@@ -529,13 +605,19 @@ def check(today: dt.date, days: int = 4, log=print) -> int:
     from automations.nds_metrics import run as R
     quiet = lambda *_a, **_k: None   # noqa: E731
     fp = footprints(log=quiet)
-    for back in range(1, days + 1):
+    for back in range(0, days + 1):
         day = today - dt.timedelta(days=back)
         p = day_path(day)
         if not p.exists() or is_standin(day):
             log("[sara-check] %s: no real export that day" % day)
             continue
         try:
+            own = sara_fill.raw_path(p) if sara_fill.raw_path(p).exists() else p
+            h0, r0 = _read(own)
+            late = late_for(h0, r0, day, log=log, footprint=fp)
+            log("[sara-check] %s: %d row(s) SaraPlus has that Tableau's own export did not" % (day, len(late)))
+            if back == 0:
+                continue
             cols, crew = R.load_crew(p, log=quiet)
             real = _figures(cols, cols.owner_lines, day)
             header, rows, c, base = make(day, log=log, footprint=fp)
