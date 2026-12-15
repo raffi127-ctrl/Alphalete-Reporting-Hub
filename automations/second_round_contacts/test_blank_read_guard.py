@@ -178,3 +178,42 @@ def test_put_back_still_creates_when_nobody_else_did(monkeypatch):
     made, entry = _put_back_once(monkeypatch, {})
     assert made == [1]
     assert entry["status"] == "tracked" and entry["resourceName"] == "people/new"
+
+
+# ------------- a held office's blank BOB read is not a failure (2026-12-15)
+
+def _evening_blank_bob(monkeypatch, held):
+    """Kareem 12/14 7pm: his removals are HELD (Megan), the BOB list came back
+    empty, nothing was removed -- and the pass still exited 1, so the card
+    went red every night."""
+    from automations.second_round_contacts import run as RUN
+
+    entry = {"status": "tracked", "second_round": "2026-12-14",
+             "display": "Ada Fournier (2R 12/14)", "resourceName": "people/c1",
+             "first_name": "Ada", "last_name": "Fournier"}
+    monkeypatch.setattr(RUN.S, "load",
+                        lambda: {"a@x.com": {"p:5550100001": entry}})
+    monkeypatch.setattr(RUN.S, "save", lambda st: None)
+    monkeypatch.setattr(RUN, "gather_facts",
+                        lambda *a, **k: ({"p:5550100001": {}}, {"offered"}))
+    monkeypatch.setattr(RUN.K, "service", lambda a: object())
+    monkeypatch.setattr(RUN.K, "ensure_group", lambda *a, **k: {})
+    monkeypatch.setattr("automations.applicant_tracker.applicantstream.session",
+                        lambda *a, **k: _FakeSession())
+    monkeypatch.setattr(RUN.K, "still_exists", lambda svc, rn: True)
+    monkeypatch.setattr(RUN.K, "delete", lambda svc, rn: None)
+    monkeypatch.setattr(RUN.rules, "removals_held",
+                        lambda owner: "held on purpose (test)" if held else "")
+    o = type("O", (), {"owner": "Kareem", "label": "Kareem",
+                       "account": "a@x.com", "offices": ["20633"],
+                       "ov_campaign": "RES-AT&T", "active": True})()
+    return RUN.run_audit([o], write=True, ownerville=False, evening=True,
+                         today=dt.date(2026, 12, 14))
+
+
+def test_held_office_blank_bob_is_not_a_failure(monkeypatch):
+    assert _evening_blank_bob(monkeypatch, held=True) == 0
+
+
+def test_unheld_office_blank_bob_still_fails(monkeypatch):
+    assert _evening_blank_bob(monkeypatch, held=False) >= 1

@@ -730,7 +730,13 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
                  "back empty for every office and day read, so a missing mark "
                  "cannot be told apart from a missing read"
                  % (o.owner, C.EVENING_KEEPER))
-            failed += 1
+            # Not a failure when this office's removals are HELD on purpose
+            # (2026-12-15): nobody of theirs is removed tonight anyway, so a
+            # blank BOB read costs nothing -- and counting it turned the card
+            # red every night (Kareem, held by Megan 12/14) with nothing wrong.
+            # Once the hold lifts this counts again, which is when it matters.
+            if not held_why:
+                failed += 1
         # AND THE SAME RULE FOR THE DAYTIME PASS (2026-11-22). The guard
         # above was written for the evening keeper and never covered the
         # read as a whole, so a pass that found NOBODY on ANY list -- not

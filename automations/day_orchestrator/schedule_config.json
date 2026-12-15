@@ -11843,7 +11843,8 @@
    "freshness_target": null,
    "priority": "P3",
    "source_type": "appstream",
-   "timeout_minutes": 20,
+   "timeout_minutes": 45,
+   "_timeout_note": "45 not 20 (2026-12-15): at 15:30 Lucy 1's AppStream profile is often held by recruiting_day_texts (14:45/15:45, ~20m) or ad_photo_threads (every 30m). A run may wait 40% of its budget for the profile: 20m gave 8m and it died on 12/14 with the profile still busy; 45m gives 18m.",
    "verify": null,
    "report_id": "linkedin-2nd-round-contacts"
   },
