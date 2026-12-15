@@ -568,8 +568,8 @@ def _apex_state(ready, log=print) -> Dict:
             # the three tabs and saves them, and there is no step anywhere in
             # this package that moves a record from Pending to Active -- so a
             # person can be saved twice over and still read "pending" on the
-            # roster, which is exactly what Angeline Santis did (Megan,
-            # 2026-12-15: "still shows as pending").
+            # roster, which is exactly what one of this week's people did
+            # (Megan, 2026-12-15: "still shows as pending").
             #
             # So the read covers a Pending record too, because the action
             # that moves one is the thing nobody here knows yet.
@@ -1658,11 +1658,17 @@ def _answer_job(args) -> int:
                 # enough that the walk pushed the triage off the top -- so
                 # five "the All Employees search could not be run" verdicts
                 # came back with the lines that explain them already gone.
-                lines = [str(x)[:4000] for x in said]
-                if len(lines) > 120:
-                    lines = (lines[:60]
-                             + ["… %d line(s) left out …" % (len(lines) - 120)]
-                             + lines[-60:])
+                # THE MIDDLE IS WHERE THE PEOPLE ARE. 60 head + 60 tail kept
+                # the triage and the last person and threw away everybody in
+                # between -- so three rounds of looking at why one person's
+                # tax & bank tab did not stick read the lines of a different
+                # person each time (2026-12-15). A week is
+                # a few hundred short lines; keep them.
+                lines = [str(x)[:600] for x in said]
+                if len(lines) > 1500:
+                    lines = (lines[:250]
+                             + ["… %d line(s) left out …" % (len(lines) - 1500)]
+                             + lines[-1250:])
                 res["log_tail"] = lines
             ok = OJ.send_result(rec, args.answer_job, res)
             sent.append(bool(ok))
