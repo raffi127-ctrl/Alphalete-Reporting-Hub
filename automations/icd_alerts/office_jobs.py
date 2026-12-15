@@ -105,7 +105,9 @@ PASS_TIMEOUT_MARGIN_S = 5 * 60
 # next ask (3 minutes) tries again. The push holds the lock about 25 minutes
 # in every 30 and the board pass runs half-hourly, so a turn comes round well
 # inside this; past it the job is answered, never left bouncing all night.
-APEX_WAIT_MAX_S = 90 * 60
+# Longer than APEX_RUN_MAX_S, always: a job that gives up while a
+# legitimate run is still typing reports a failure that is not one.
+APEX_WAIT_MAX_S = 130 * 60
 
 # A JOB THAT ANSWERS FOR ITSELF. `work` returns this for new starts -> Apex,
 # which runs detached and sends its own answer (`eco_run --answer-job`), so
@@ -119,7 +121,14 @@ APEX_LOG = C.APP_DIR / "apex-job.log"
 # pass's 13 minutes: nothing waits on it now (the agent's tick moved on), and
 # a live week fills every ready person in Apex one at a time. Past this it
 # answers "stopped -- check Apex before pressing again" and frees the lock.
-APEX_RUN_MAX_S = 40 * 60
+# 2026-12-14: raised from 40. The first run that actually walked people was
+# stopped by this ceiling rather than by a fault -- every earlier one died in
+# ~25 minutes because each person bailed at a stuck page, so 40 had never
+# been reached by a run that was working. A week of 26 at a minute or two
+# each does not fit in 40 minutes, and being stopped midway is the worst
+# ending: some records exist, some do not, and nobody knows which without
+# looking.
+APEX_RUN_MAX_S = 110 * 60
 
 
 def _apex_run_alive(rec, now: Optional[float] = None) -> str:

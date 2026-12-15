@@ -36,3 +36,25 @@ class RelayQueuesEveryKind(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_a_queued_apex_job_outlasts_a_running_one():
+    """A JOB MUST NOT GIVE UP WHILE A LEGITIMATE RUN IS STILL TYPING. If the
+    wait is shorter than the run, a week that is going fine reports itself as
+    a failure, and whoever reads that presses again -- onto a run that is
+    still working."""
+    from automations.icd_alerts import office_jobs as OJ
+    assert OJ.APEX_WAIT_MAX_S > OJ.APEX_RUN_MAX_S, (
+        "the wait (%ds) must outlast the run (%ds)"
+        % (OJ.APEX_WAIT_MAX_S, OJ.APEX_RUN_MAX_S))
+
+
+def test_a_full_week_fits_inside_the_apex_ceiling():
+    """26 people at a minute or two each does not fit in 40 minutes. The
+    first run that actually walked people was stopped by that ceiling rather
+    than by a fault, which is the worst ending: some records exist, some do
+    not, and nobody knows which without looking (2026-12-14)."""
+    from automations.icd_alerts import office_jobs as OJ
+    assert OJ.APEX_RUN_MAX_S >= 26 * 2 * 60, (
+        "a full week at two minutes a person needs %ds; the ceiling is %ds"
+        % (26 * 2 * 60, OJ.APEX_RUN_MAX_S))
