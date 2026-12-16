@@ -934,6 +934,12 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                 args.append("--live")   # eco_run asks apex_mode again itself
             if payload.get("preview"):
                 args.append("--preview")
+            # NAMED BY A PERSON, one at a time: create these rather than
+            # matching whatever record a name search turns up. Apex holds
+            # years of people and a name is not a person -- see drive.triage.
+            if payload.get("create_new"):
+                args += ["--create-new",
+                         json.dumps(list(payload.get("create_new") or []))]
             # A LOOK AT THE CREATE FORM, not a week. Saves nothing and makes
             # no record: it opens the form, describes every field, and reports
             # what blocks leaving a half-filled one. Here because the form can

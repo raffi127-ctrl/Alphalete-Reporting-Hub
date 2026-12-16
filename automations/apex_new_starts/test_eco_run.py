@@ -208,7 +208,7 @@ def _armed(monkeypatch, *, added=(), blocked=()):
             return False
     monkeypatch.setattr(eco_run.apex, "ApexSession", lambda *a, **k: _S())
     monkeypatch.setattr(eco_run, "fill_week",
-                        lambda page, ready, hires, week, genders=None, log=print:
+                        lambda page, ready, hires, week, genders=None, log=print, create_new=():
                         {"added": list(added), "blocked": [dict(b) for b in blocked]})
 
 

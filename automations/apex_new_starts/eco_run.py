@@ -331,7 +331,8 @@ def _result(week_start: dt.date, *, status: str, added=(), blocked=(),
 
 def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = "",
              live: bool = False, log=print, genders: Dict = None,
-             preview: bool = False, office_settings: Dict = None) -> Dict:
+             preview: bool = False, office_settings: Dict = None,
+             create_new=()) -> Dict:
     """The whole job. Returns a result dict; raises nothing the caller must
     catch for correctness (office_jobs also guards, belt and braces).
 
@@ -440,7 +441,7 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
     with apex.ApexSession(log=log, visible=False, auto_login=True) as s:
         s.require_login()
         out = fill_week(s.page, got["ready"], hires, monday,
-                        genders=genders, log=log)
+                        genders=genders, log=log, create_new=create_new)
     added = out["added"]
     blocked = list(got["blocked"]) + out["blocked"]
     _tell_the_board(office_key, monday, added, log=log)
@@ -976,7 +977,7 @@ def payload_for(ready, hires, week_start: dt.date) -> List[Dict]:
 
 
 def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
-              log=print) -> Dict:
+              log=print, create_new=()) -> Dict:
     """Drive the ENGINE over a whole week, the way the panel's own run does.
 
     Megan, 2026-11-10: "look at pending and complete if existing or create if
@@ -1079,7 +1080,7 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
                              log=log):
         raise RuntimeError("the Apex engine did not survive the move to the "
                            "roster — nothing was touched")
-    need = drive.triage(page, people, log=log)
+    need = drive.triage(page, people, log=log, create_new=create_new)
 
     by_name = {pp.name: vv for pp, vv in ready}
     by_hand = [{"name": n, "why": v["why"]}
@@ -1387,6 +1388,12 @@ def main(argv=None) -> int:
                     help="just the week's names and genders; opens nothing")
     ap.add_argument("--genders", default="",
                     help='confirmed genders as JSON, e.g. {"Ada Fournier": "Female"}')
+    ap.add_argument("--create-new", default="", dest="create_new",
+                    help='names a person has said are NEW, as a JSON list, '
+                         'e.g. ["Ada Fournier"]. Each is created rather than '
+                         'matched to whatever record a name search finds. '
+                         'Per-name on purpose: this skips the search that '
+                         'stops a second payroll record.')
     ap.add_argument("--office-settings", default="", dest="office_settings",
                     help="this office's enrolment answers as JSON, for a "
                          "machine with no Google access (see apex_values)")
@@ -1455,10 +1462,18 @@ def _from_args(args, log=print) -> Dict:
     if args.probe_create:
         return probe_create(args.office_key or "raf", log=log)
     start = dt.date.fromisoformat(args.week) if args.week else dt.date.today()
+    fresh = []
+    if args.create_new:
+        try:
+            fresh = [str(n) for n in (json.loads(args.create_new) or [])]
+        except (ValueError, AttributeError):
+            return {"status": "error", "refused": True,
+                    "error": "refused: --create-new is not a JSON list. "
+                             "Nothing was opened."}
     return run_week(start, office_appstream=args.office,
                     office_key=args.office_key, live=args.live,
                     genders=genders, preview=args.preview, log=log,
-                    office_settings=settings)
+                    office_settings=settings, create_new=fresh)
 
 
 def probe_create(office_key: str = "raf", log=print) -> Dict:

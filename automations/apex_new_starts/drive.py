@@ -560,7 +560,18 @@ def wait_for_roster(page, *, seconds: int = 25, log=print) -> bool:
     return False
 
 
-def triage(page, people, log=print) -> Dict[str, dict]:
+def _named(text) -> str:
+    """One spelling of a name, for comparing what a person typed with a row.
+
+    Case and punctuation only. Deliberately NOT board.name_keys: this is
+    somebody naming one person on purpose, and a fuzzy match here would let
+    an override meant for one human create a record for another.
+    """
+    import re as _re
+    return _re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+
+
+def triage(page, people, log=print, create_new=()) -> Dict[str, dict]:
     """{name: {"need": COMPLETE|ADD|BY_HAND, "why": str}} for the whole week.
 
     Megan, 2026-11-11: "Lucy Eco Machine needs to be able to know if they need
@@ -611,6 +622,28 @@ def triage(page, people, log=print) -> Dict[str, dict]:
     for p in people or []:
         name = str((p or {}).get("name") or "").strip()
         if not name:
+            continue
+        # AN ADMIN SAID THIS IS A NEW PERSON, so the name match that would
+        # otherwise find somebody is the wrong answer.
+        #
+        # Apex holds years of records and a name is not a person. On
+        # 2026-12-16 a week-2 starter was matched to a record hired
+        # 09/22/2025 and the run filled that record with the new person's
+        # address, birthday and Social -- a different human being's payroll
+        # record. The triage had no way to tell "terminated during their
+        # start week", which must still be completed so the days worked get
+        # paid, from "a different person entirely".
+        #
+        # Until it can, a human can say so. Deliberately per-name and never
+        # a blanket flag: the whole reason the search exists is that a create
+        # on somebody already in Apex is a second payroll record, and this
+        # skips that search. It is logged loudly for the same reason.
+        if _named(name) in {_named(n) for n in (create_new or ())}:
+            log("    %s: an admin said this is a NEW person -- creating "
+                "rather than matching an existing record" % name)
+            out[name] = {"need": ADD, "why": "an admin said this is a new "
+                                             "person, not the record a name "
+                                             "search finds"}
             continue
         # THE ENGINE FINDS PEOPLE ON PENDING, because it does. Kyle, Stacy
         # and Alexandria were all found and completed this way. Replacing it
