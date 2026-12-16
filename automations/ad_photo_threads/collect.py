@@ -355,6 +355,10 @@ def note_from_line(line: str, c: Candidate, book: Optional[TitleBook] = None) ->
         if m:
             t = t[m.end():]
             break
+    # A "Job Title:" / "job ad" label starts the ad, never the note -- Tre
+    # 12/15: "• Name - Navy. Looking for a change. Job Title: X ✅ (3⭐)"
+    # left "... change. Job Title" when the ad itself didn't match a key.
+    t = _AD_LABEL.split(t, 1)[0]
     # The ad title: cut at the first word where the rest of the line starts
     # with an ad: this candidate's (the book's key or the sheet's own typing)
     # or any running ad — 9/21 Shane Patrick's sheet row named a different ad

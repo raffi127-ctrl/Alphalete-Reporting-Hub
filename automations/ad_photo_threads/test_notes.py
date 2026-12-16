@@ -49,6 +49,17 @@ class NoteTests(unittest.TestCase):
         self.assertEqual(collect.note_from_line(ln, c, book),
                          "pringston, sales, car dealer - can start asap")
 
+    def test_job_title_label_never_in_note(self):
+        # Tre 12/15 shape (made-up names): the ad behind a "Job Title:" label,
+        # sometimes spelled unlike any running ad, sometimes cut to "( )".
+        c = _c("Sam Rivers", "Entry-Level Sales Associate")
+        ln = "• Sam Rivers - Navy. Looking for a change.Job Title: Sales Assoc ✅ (3⭐)"
+        self.assertEqual(collect.note_from_line(ln, c), "Navy. Looking for a change")
+        ln = "• Sam Rivers - Target. ASAP. Job Title:Entry-Level Sales Associate ( ) ✅ (5⭐)"
+        self.assertEqual(collect.note_from_line(ln, c), "Target. ASAP")
+        ln = "• Sam Rivers - Job Title: Sales Assoc ✅ (4⭐)"
+        self.assertEqual(collect.note_from_line(ln, c), "")
+
     def test_slack_markup_is_flattened(self):
         ln = "*Zoe Brooks: never turned on her camera <@U0BG45UHGLC|Jorge Pena>*"
         c = _c("Zoe Brooks", "AT&T Sales Agent ? Arlington TX")
