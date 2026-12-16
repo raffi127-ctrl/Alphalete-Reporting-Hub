@@ -712,7 +712,8 @@ GUARANTEE_SET = {
 
 
 #: Training Bonus for new starts (Maud's Loom 2026-12-10, from WE 12/13 on):
-#: on the DD week's board, "(Wk 2)" = their first paid week -> Total Apps +
+#: only reps on the NS list (New Starts box): week 1 = last week's board's box,
+#: week 2 = the box the week before. On the DD week's board, "(Wk 2)" = their first paid week -> Total Apps +
 #: Last Week's Apps; "(Wk 3)" = second week -> Total Apps only. 3+ apps = $300
 #: on top of commission. Fewer = commission only. No $300 with a guarantee or a
 #: T that week (commission as usual). A Training Bonus typed in wins.
@@ -724,8 +725,23 @@ TRAINING_SKIP = {"jay turnage", "amarea johnson", "aric dale", "kaniyah moore",
 _WK_RE = re.compile(r"\(\s*wk\s*(\d+)\s*\)", re.I)
 
 
-def _training_bonus(b, sh, title):
+def _ns_box(sh, title):
+    """Names in the New Starts boxes ("NS list") of one board."""
     from automations.terminated_reps import board as BD
+    if not title:
+        return set()
+    grid = _grid(sh, title)
+    lay = BD.find_layout(grid)
+    return {_name_key(BD._cell(grid, r, lay.box_name_col)) for r in _box_rows(BD, grid, lay)}
+
+
+def _training_bonus(b, sh, title, by_date, dd_sunday):
+    from automations.terminated_reps import board as BD
+    # Only new starts on the NS list (Maud 2026-12-16: Samajai Hoy showed "(Wk 2)"
+    # but was never in a New Starts box): week 1 = the box on last week's
+    # board, week 2 = the box the week before.
+    ns = {1: _ns_box(sh, by_date.get(dd_sunday - dt.timedelta(days=7))),
+          2: _ns_box(sh, by_date.get(dd_sunday - dt.timedelta(days=14)))}
     grid = _grid(sh, title)
     lay = BD.find_layout(grid)
     ti = _titles(BD, grid)
@@ -740,6 +756,8 @@ def _training_bonus(b, sh, title):
         if not m or m.group(1) not in ("2", "3") or not key or key in TRAINING_SKIP:
             continue
         week = int(m.group(1)) - 1
+        if key not in ns[week]:
+            continue
         apps = money(BD._cell(grid, r, c_now))
         if week == 1 and c_last:
             apps += money(BD._cell(grid, r, c_last))
@@ -843,7 +861,7 @@ def read_board(dd_sunday, run_date=None):
                 b.linkedin.setdefault(key, title)
 
     if dd_sunday >= TRAINING_FROM and by_date.get(dd_sunday):
-        _training_bonus(b, sh, by_date[dd_sunday])
+        _training_bonus(b, sh, by_date[dd_sunday], by_date, dd_sunday)
 
     # lost leadership pay: the DD week's board
     title = by_date.get(dd_sunday)
