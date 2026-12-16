@@ -7,7 +7,7 @@ owner mails (scheduled_6_days_out.email_send). One email per owner per week
 without ever sending twice.
 
   To  OWNERS[owner]["to"]        (Hammad: Hammad + Salik)
-  CC  OWNERS[owner]["cc"] + Raf + Maud (owner_pct.ALWAYS_CC)
+  CC  OWNERS[owner]["cc"] + Maud (owner_pct.ALWAYS_CC; Raf dropped 12/16)
 
 Body (Maud 12/7): link to the week's sheet, the how-it-works Loom, submit
 Payroll by Wednesday noon, issues / changes -> Maudy.
@@ -16,7 +16,7 @@ The sheet is shared (writer, no Google notice) with the "to" addresses that
 can't already open it — e.g. Vincent, whose folder sits in Rashad's.
 
     python -m automations.commission_sheet.owner_email --owner "Cyrus Wade" \\
-        --sheet <id> --sample      # only Maud + Raf, subject tagged [APPROVAL]
+        --sheet <id> --sample      # only Maud, subject tagged [APPROVAL]
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ LOOM = "https://www.loom.com/share/015e422aca7e4c49ab79af2f781eb629"
 #: org owners (Downline) get their own Loom and no PNL line (Maud 12/7)
 LOOM_ORG = "https://www.loom.com/share/66d9c2c78156439ea058b6550b755d11"
 SENT_STATE = Path.home() / ".config" / "recruiting-report" / "owner_comm_emails.json"
-SAMPLE_TO = O.ALWAYS_CC                     # Raf + Maud: the approval copy
+SAMPLE_TO = O.ALWAYS_CC                     # Maud: the approval copy
 
 
 def sheet_url(sheet_id):
@@ -190,7 +190,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--owner", required=True)
     ap.add_argument("--sheet", required=True, help="commission sheet id")
-    ap.add_argument("--sample", action="store_true", help="only Maud + Raf, [APPROVAL]")
+    ap.add_argument("--sample", action="store_true", help="only Maud, [APPROVAL]")
     a = ap.parse_args(argv)
     from automations.commission_sheet.owner_pct import open_by_key
     m = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{2})\b", open_by_key(a.sheet).title)

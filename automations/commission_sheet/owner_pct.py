@@ -62,7 +62,7 @@ from automations.commission_sheet.sources import read_crosstab
 #: Emails (Maud 2026-12-07): To = "to", CC = "cc" + ALWAYS_CC. Addresses from
 #: captainship_night_knocks/owners.py + the org owners distro (Vincent).
 RAF, MAUD, SALIK = "raffi127@gmail.com", "maudmiller4@gmail.com", "salikmallick6@gmail.com"
-ALWAYS_CC = (RAF, MAUD)
+ALWAYS_CC = (MAUD,)                 # Raf dropped from the emails (Maud 12/16)
 HAMMAD = "m.hammad.malikk@gmail.com"
 HAYTHAM, RASHAD = "haythamnagi1@gmail.com", "rashadreed715@gmail.com"
 
