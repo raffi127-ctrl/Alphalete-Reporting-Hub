@@ -272,6 +272,92 @@ class LoginsInUse(unittest.TestCase):
         self.assertEqual(RL.login_owners(vals), ["Lena Quiroz"])
 
 
+class SlackByListedId(unittest.TestCase):
+    """The order-log list's Slack ID, for when OwnerVille can't lead to the account."""
+    G = RL.Gone("Lena Quiroz", "NDS", D(2026, 12, 14), "12.6", 3)
+    TWO = [rep("Lena Quiroz", email="old@x.com", start="08/01/2026"),
+           rep("Lena quiroz", pk="2", email="new@x.com", start="10-13-2026")]
+
+    class Cli(Cli):
+        def __init__(self, member=None, chans=()):
+            super().__init__(chans)
+            self.member, self.asked = member, []
+
+        def users_info(self, user):
+            self.asked.append(user)
+            return {"user": self.member}
+
+    @staticmethod
+    def member(**kw):
+        return {"id": "U7", "profile": {"real_name": "Lena Quiroz", "email": "lq@y.com"}, **kw}
+
+    def go(self, cli, reps, users_by_email=None, ids=None, **kw):
+        return RN.decide(self.G, reps, [], cli, users_by_email if users_by_email is not None else {},
+                         slack_ids={"Lena Quiroz": "U7"} if ids is None else ids, **kw)
+
+    def test_two_records_still_loses_slack(self):
+        o, rec, acct = self.go(self.Cli(self.member()), self.TWO)
+        self.assertEqual((o.slack, acct["id"], rec), ("would deactivate", "U7", None))
+        self.assertEqual(o.ov, "2 live people named like this in OwnerVille (started 08/01 and 10/13)")
+
+    def test_two_records_and_a_login_in_use_is_kept_quietly(self):
+        o, rec, acct = self.go(self.Cli(self.member()), self.TWO, logins=["Lena Quiroz"])
+        self.assertEqual((o.ov, rec), (RN.OV_KEPT, None))
+        self.assertIsNotNone(acct)
+        self.assertTrue(RN.settled(o.ov))
+
+    def test_email_with_no_account_falls_back_to_the_list(self):
+        o, rec, acct = self.go(self.Cli(self.member()), [rep("Lena Quiroz", email="other@x.com")])
+        self.assertEqual((o.ov, o.slack, acct["id"]), ("would retire", "would deactivate", "U7"))
+
+    def test_the_email_wins_when_it_finds_the_account(self):
+        cli = self.Cli(self.member())
+        _, _, acct = self.go(cli, [rep("Lena Quiroz", email="lq@x.com")], users())
+        self.assertEqual((acct["id"], cli.asked), ("U1", []))
+
+    def test_already_off_by_email_never_asks_the_list(self):
+        cli = self.Cli(self.member())
+        o, _, acct = self.go(cli, [rep("Lena Quiroz", email="lq@x.com")], users(deleted=True))
+        self.assertEqual((o.slack, acct, cli.asked), ("already", None, []))
+
+    def test_already_off_is_already(self):
+        o, _, acct = self.go(self.Cli(self.member(deleted=True)), self.TWO)
+        self.assertEqual((o.slack, acct), ("already", None))
+
+    def test_same_checks_as_by_email(self):
+        for member, chans, why in (
+                (self.member(is_admin=True), (), "admin"),
+                (self.member(profile={"real_name": "Office Hiring Desk"}), (), "not them"),
+                (self.member(), ["some-office-recruiting-22177"], "moved office"),
+                (self.member(), ["domin8-nds-sales"], "Atef's office")):
+            o, _, acct = self.go(self.Cli(member, chans), self.TWO)
+            self.assertIsNone(acct)
+            self.assertIn(why, o.slack)
+
+    def test_not_on_the_list_is_unchanged(self):
+        cli = self.Cli(self.member())
+        o, _, acct = self.go(cli, self.TWO, ids={"Omar Vale": "U7"})
+        self.assertEqual((o.slack, acct, cli.asked), (RN.NO_EMAIL, None, []))
+
+    def test_read_slack_ids(self):
+        rows = [["Key", "Slack ID", "Name"], ["ALL", "UBOSS0001", "Boss One"],
+                ["lena_quiroz", "U0AAAAAA1", "Lena Quiroz"], ["omar_vale", "not yet", "Omar Vale"],
+                ["cy", "U0AAAAAA2", "Cy"], ["eve_fox", "U0AAAAAA3", "Eve Fox"],
+                ["eve_fox2", "U0AAAAAA4", "Eve Fox"], ["", "", ""]]
+
+        class GC:
+            def open_by_key(self, key):
+                return self
+
+            def worksheet(self, title):
+                return self
+
+            def get_all_values(self):
+                return rows
+
+        self.assertEqual(RN.read_slack_ids(GC()), {"Lena Quiroz": "U0AAAAAA1"})
+
+
 class KeepAndAtef(unittest.TestCase):
     G = RL.Gone("Lena Quiroz", "NDS", D(2026, 11, 25), "11.29", 3)
 

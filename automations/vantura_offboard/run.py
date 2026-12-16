@@ -25,7 +25,12 @@ only on exactly ONE live match in the active/lead lists, and never when:
     channel (moved office, not gone -- the terminated_reps rule).
 
 SLACK (AO workspace). Found by the EMAIL OwnerVille has for the rep, never by
-name alone (a name-only match deactivated the wrong Logan Ellis on 10/1).
+name alone (a name-only match deactivated the wrong Logan Ellis on 10/1). When
+that email leads to no live account (two live records with one name, no email,
+or an old one), the Slack ID on the control workbook's 'NDS Rep Slack IDs' tab
+is used instead: the account that rep's own 9am order log goes to (2026-12-16,
+a rep with two OwnerVille records stayed on Slack after their T). Every check
+below still runs on it.
 Deactivated through SCIM with the AO admin token; admins/owners are left for
 a person. Done only after users.info reads the account back as deactivated.
 
@@ -76,6 +81,11 @@ SLACK_DONE = ("done", "already", "none")
 # edit it): Name | Keep in OwnerVille | Keep on Slack | Why | Added.
 CONTROL_SHEET = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
 KEEP_TAB = "Roll Call Cleanup Keep"
+# Key | Slack ID | Name: who gets which rep's 9am NDS order log
+# (nds_metrics.rep_order_log.SLACK_MAP_TAB; key ALL = gets everybody's).
+REP_SLACK_TAB = "NDS Rep Slack IDs"
+NO_EMAIL = "no email in OwnerVille to find their Slack"
+SEVERAL = "live people named like this in OwnerVille"
 KEEP_OV = "kept in OwnerVille (Carlos's call)"
 KEEP_SLACK = "kept on Slack (Carlos's call)"
 # Carlos 12/13: "check for names that have active selling under atef C ... if
@@ -149,7 +159,9 @@ def pick_ov(name: str, gone: Optional[dt.date], reps: List[dict],
             return "already", None, email
         return NOT_FOUND, None, ""
     if len(live) > 1:
-        return f"{len(live)} live people named like this in OwnerVille", None, ""
+        when = [f"{d:%m/%d}" for d in sorted(d for d in map(_start_date, live) if d)]
+        return (f"{len(live)} {SEVERAL}"
+                + (f" (started {' and '.join(when)})" if len(when) == len(live) else "")), None, ""
     rec = live[0]
     # candidates() already dropped anyone whose own name matches someone here,
     # so a hit now means the RECORD is (or could be) an active person's.
@@ -287,6 +299,37 @@ def read_keep(gc) -> Dict[str, Tuple[bool, bool]]:
     return out
 
 
+def read_slack_ids(gc) -> Dict[str, str]:
+    """{rep: Slack ID} from the control workbook's 'NDS Rep Slack IDs' tab.
+    A name that has two different IDs on it is left out."""
+    try:
+        vals = gc.open_by_key(CONTROL_SHEET).worksheet(REP_SLACK_TAB).get_all_values()
+    except Exception:                                           # noqa: BLE001
+        return {}
+    out: Dict[str, set] = {}
+    for r in vals[1:]:
+        key, uid, name = (str(c).strip() for c in (list(r) + ["", "", ""])[:3])
+        if key.upper() != "ALL" and re.fullmatch(r"[UW][A-Z0-9]{6,}", uid) and len(RL.toks(name)) >= 2:
+            out.setdefault(name, set()).add(uid)
+    return {n: next(iter(ids)) for n, ids in out.items() if len(ids) == 1}
+
+
+def listed_id(name: str, slack_ids: Optional[Dict[str, str]]) -> str:
+    """That person's Slack ID on the order-log list, or '' (nobody, or two people it could be)."""
+    ids = {uid for n, uid in (slack_ids or {}).items() if RL.same_person(name, n)}
+    return ids.pop() if len(ids) == 1 else ""
+
+
+def pick_slack_id(uid: str, cli, names: Tuple[str, ...] = ()) -> Tuple[str, Optional[dict]]:
+    """pick_slack for an account we already have the ID of: same answers, same checks."""
+    from automations.terminated_reps.auto_deactivate import _retry
+    try:
+        u = (_retry(lambda: cli.users_info(user=uid)) or {}).get("user")
+    except Exception as e:                                      # noqa: BLE001
+        return f"couldn't read Slack ({type(e).__name__}), next run retries", None
+    return _judge(u, cli, names) if u else ("none", None)
+
+
 def pick_slack(email: str, cli, users: Optional[dict],
                names: Tuple[str, ...] = ()) -> Tuple[str, Optional[dict]]:
     """(status, account to deactivate). status: 'ok', 'already', 'none' (no
@@ -295,7 +338,7 @@ def pick_slack(email: str, cli, users: Optional[dict],
     shared or mistyped email in OwnerVille can't take out somebody else."""
     from automations.terminated_reps.auto_deactivate import _retry
     if not email:
-        return "no email in OwnerVille to find their Slack", None
+        return NO_EMAIL, None
     if users is not None:
         same = users.get(email, [])
         live = [u for u in same if not u.get("deleted")]
@@ -310,8 +353,11 @@ def pick_slack(email: str, cli, users: Optional[dict],
         except Exception as e:                                  # noqa: BLE001
             return f"couldn't read Slack ({type(e).__name__}), next run retries", None
         u = (r or {}).get("user") if r else None
-    if not u:
-        return "none", None
+    return _judge(u, cli, names) if u else ("none", None)
+
+
+def _judge(u: dict, cli, names: Tuple[str, ...]) -> Tuple[str, Optional[dict]]:
+    """The checks every account goes through before it can be turned off."""
     if u.get("deleted"):
         return "already", None
     name = (u.get("profile") or {}).get("real_name") or u.get("real_name") or u.get("name")
@@ -355,6 +401,7 @@ def decide(g: RL.Gone, reps: List[dict], here: List[str], cli,
            users: Optional[dict], logins: List[str] = (),
            keep: Optional[Dict[str, Tuple[bool, bool]]] = None,
            atef: Optional[Dict[str, dt.date]] = None,
+           slack_ids: Optional[Dict[str, str]] = None,
            ) -> Tuple[Outcome, Optional[dict], Optional[dict]]:
     """LOOK only: (outcome with what WOULD happen, record to retire, account to
     deactivate). A moved-office Slack veto stops the OwnerVille retire too;
@@ -362,7 +409,8 @@ def decide(g: RL.Gone, reps: List[dict], here: List[str], cli,
     comes off)."""
     o = Outcome(g.name, g.campaign, g.gone.isoformat() if g.gone else "")
     ov_status, rec, email = pick_ov(g.name, g.gone, reps, here)
-    if ov_status == "ok" and any(RL.same_person(g.name, x) for x in logins):
+    if ((ov_status == "ok" or SEVERAL in ov_status)
+            and any(RL.same_person(g.name, x) for x in logins)):
         ov_status = OV_KEPT
     o.email = email
     if rec:
@@ -370,8 +418,13 @@ def decide(g: RL.Gone, reps: List[dict], here: List[str], cli,
     if cli is None:
         s_status, acct = "no Slack admin token on this machine", None
     else:
-        s_status, acct = pick_slack(email, cli, users,
-                                    tuple(x for x in (g.name, o.ov_record) if x))
+        mine = tuple(x for x in (g.name, o.ov_record) if x)
+        s_status, acct = pick_slack(email, cli, users, mine)
+        uid = listed_id(g.name, slack_ids)
+        # Not on "already": that account was theirs and is off, and the list can
+        # hold somebody else's ID for a login another rep sells under.
+        if uid and s_status in (NO_EMAIL, "none"):
+            s_status, acct = pick_slack_id(uid, cli, mine)
         if acct:
             o.slack_name = acct["name"]
     moved = s_status.startswith("also in")
@@ -741,6 +794,8 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
     logfn(f"  keep list ({KEEP_TAB}): {len(keep)} name(s)"
           + (": " + "; ".join(f"{n} [OV {'keep' if a else 'go'} / Slack {'keep' if b else 'go'}]"
                               for n, (a, b) in keep.items()) if keep else ""))
+    slack_ids = read_slack_ids(gc)
+    logfn(f"  order-log list ({REP_SLACK_TAB}): {len(slack_ids)} rep(s) with a Slack ID")
     atef, atef_err = atef_sellers(today, logfn)
     if atef_err:
         logfn(f"  ⚠ Atef check unavailable: {atef_err}")
@@ -805,7 +860,7 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
                 raise RuntimeError(f"this doesn't look like office {OFFICE} ({why}) -- "
                                    "nothing touched")
             decided = [(g, *decide(g, reps, here, cli, users, sheet["login_owners"],
-                                   keep=keep, atef=atef))
+                                   keep=keep, atef=atef, slack_ids=slack_ids))
                        for g in todo]
             shared_dedupe(decided)
             for _, o, _, _ in decided:
