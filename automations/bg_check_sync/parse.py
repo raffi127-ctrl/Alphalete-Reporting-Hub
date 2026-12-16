@@ -58,7 +58,23 @@ RANK = {
     SCORE_FAIL: 5,
     PASSED: 6,
     FAILED: 6,
-    UNPERFORMABLE: 6,
+    # UNPERFORMABLE BEATS PASSED, and is the one terminal word that does.
+    #
+    # Sterling orders several searches per person and mails a result for each.
+    # One person's order came back with the identity search UnPerformable
+    # and the county criminal Passed, and with both ranked 6 the roll-up's
+    # `>=` simply kept whichever was read last -- so the OBCL said "Passed"
+    # on somebody whose identity search could not be run at all
+    # (Alisson, 2026-12-16).
+    #
+    # UnPerformable is not a verdict. It says a search COULD NOT BE RUN, and
+    # another search passing says nothing about it: documents still have to go
+    # in. A Passed must never hide it, whichever mail lands second.
+    #
+    # Failed stays level with Passed on purpose -- that pair is adjudication
+    # (a Score PASS after a FAIL is the later, truer answer), not two
+    # independent searches, and reordering it would change who reads as hired.
+    UNPERFORMABLE: 7,
 }
 
 FADV_SENDER = "fadv.co"

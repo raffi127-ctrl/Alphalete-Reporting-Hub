@@ -2492,7 +2492,7 @@ var BOARD_NO_SHOW = 'no show';
 var BOARD_GREEN = '#b5dea8';
 var BOARD_STATUS_RANK = {
   'sent': 1, 'taken - pending': 2, 'review': 3, 'complete': 4,
-  'score fail': 5, 'passed': 6, 'failed': 6, 'unperformable': 6
+  'score fail': 5, 'passed': 6, 'failed': 6, 'unperformable': 7
 };
 
 function _boardRank(text, column) {

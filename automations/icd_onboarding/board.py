@@ -346,13 +346,20 @@ def uid_rank(text) -> int:
 
 
 def status_top(column: str = "") -> int:
-    """The highest rank this column's scale can reach."""
+    """The rank at which this column's scale stops advancing.
+
+    NOT THE MAXIMUM. The background-check scale has a terminal BAND, not a
+    single top value: Passed, Failed and UnPerformable all end the story, and
+    UnPerformable outranks the other two only so that a second search passing
+    cannot bury it (parse.RANK, 2026-12-16). Reading the maximum here made
+    "Passed" unsettled, which would re-ask about every cleared check for ever.
+    """
     if column == SHOWED_UP:
         return 2
     if column == UID_REQUEST:
         return 2
     from automations.bg_check_sync import parse
-    return max(parse.RANK.values())
+    return parse.RANK[parse.PASSED]
 
 
 def status_settled(text, column: str = "") -> bool:
