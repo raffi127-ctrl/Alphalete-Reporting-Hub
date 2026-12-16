@@ -5855,7 +5855,7 @@
     "not_before": "09:00"
    },
    "_note": "Raf, Slack 2026-12-11: 'have Lucy check who the trainer is on Wednesday morning and add the upline as well as the upline team leader... base it off the mind map'. Eve: name them in the chat. Tuesday's upline_chat now runs --no-leave so Lucy is still in every chat; this posts 'meet your leaders' (trainer from the New Starts box, their upline + the team leader off the mind map's own tree, upline_chat/leaders.py) and then leaves. Adds a missing trainer only once config.ADD_TRAINER is on (untested click on Lucy 1 as of 12/11). Lucy 1 ONLY, same reasons as upline_chat. Posted once per chat (leaders_sent in upline-chats-made.json). Rehearsal: lucy rerun upline_chat_wednesday --dry-run.",
-   "timeout_minutes": 120,
+   "timeout_minutes": 180,
    "priority": "P2",
    "freshness_target": null,
    "depends_on": [],
