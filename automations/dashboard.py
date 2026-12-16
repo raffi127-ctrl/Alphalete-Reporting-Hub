@@ -1220,6 +1220,12 @@ MEMBERS = [
     # profile card here is the correct state at first, not a fault.
     {"name": "Lucy 4", "emoji": "🐶", "color": "#EC4899", "email": "",
      "badge": "4"},   # bright pink
+    # Lucy 5 & 6 — added 2026-12-16 on Raf's accounts (2020 M1 minis, spare
+    # capacity). Not set up yet, so empty profile cards are correct at first.
+    {"name": "Lucy 5", "emoji": "🐶", "color": "#06B6D4", "email": "",
+     "badge": "5"},   # bright teal
+    {"name": "Lucy 6", "emoji": "🐶", "color": "#8B5CF6", "email": "",
+     "badge": "6"},   # bright violet
     # Office Operations — a functional profile (not a single person) that holds
     # office-run workflows anyone on staff can pick up: new-hire swag texts,
     # etc. People navigate here to find those cards. (Megan 2026-07-13)

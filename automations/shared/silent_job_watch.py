@@ -434,7 +434,10 @@ del _ob_machine, _ob_steps
 # so it cannot report Lucy 1 itself dying. `watched_by` hands that one row to
 # Lucy 3's read lane (watch_peers); every other row stays with the mini.
 _PULSE_WATCHER = {"Lucy 1": "Lucy 3"}
-for _mc_machine in _fleet.RUNNERS:
+# ONLINE_RUNNERS, not RUNNERS: a Lucy is in the roster before it is set up (the
+# walkthrough checks for it), and watching a box still in its box pages every
+# 25 minutes about nothing. Its watch starts the day `online_since` says.
+for _mc_machine in _fleet.ONLINE_RUNNERS:
     JOBS["mini_control_%s" % _mc_machine.lower().replace(" ", "_")] = {
         "name": "Mini Control queue (%s)" % _mc_machine,
         "machine": _mc_machine,
@@ -442,7 +445,9 @@ for _mc_machine in _fleet.RUNNERS:
         "max_gap_min": 25,         # beat every 10 min: two missed + slack
         "active_until": None,
         "weekdays": None,
-        "watch_from": "2026-10-20",   # one day to pull + restart the pollers
+        # The day the box came online (2026-10-20 for Lucy 1-4: one day to
+        # pull + restart the pollers when this watch first shipped).
+        "watch_from": _fleet.get(_mc_machine).online_since,
         "watched_by": _PULSE_WATCHER.get(_mc_machine),
         "means": ("%s is not taking anything from its Mini Control queue: "
                   "reruns, updates and fixes sent to it sit as 'queued' and "

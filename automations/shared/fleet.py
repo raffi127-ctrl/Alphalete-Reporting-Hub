@@ -24,6 +24,9 @@ HOW TO ADD LUCY 5
    badge; `test_fleet` fails if you forget).
 3. That is all. Every roster below is derived.
 
+Leave `online_since=None` until the box is actually set up and its queue
+answers — see `online_since` for why (Lucy 5 & 6, 2026-12-16).
+
 At GO-LIVE (not at provisioning), flip its capability flags:
 `holds_appstream` / `runs_appstream` when its first AppStream report is routed
 there, and `morning_clock_since` when it joins the 4am batch.
@@ -53,14 +56,23 @@ class Machine:
     __slots__ = ("name", "badge", "ownerville_account", "owner_display_name",
                  "hostnames", "holds_appstream", "runs_appstream",
                  "morning_clock_since", "office_onboarding_choice", "can_text",
-                 "google_account", "note")
+                 "google_account", "online_since", "note")
 
     def __init__(self, name, badge, ownerville_account, owner_display_name="",
                  hostnames=(), holds_appstream=False, runs_appstream=False,
                  morning_clock_since=None, office_onboarding_choice=False,
-                 can_text=False, google_account="", note=""):
+                 can_text=False, google_account="", online_since=None, note=""):
         self.name = name
         self.badge = badge
+        #: ISO date this box was set up and its Mini Control queue first
+        #: answered, or None while it is still in the box / mid-setup.
+        #: The roster entry has to exist BEFORE setup (the walkthrough checks it),
+        #: but the queue watch in silent_job_watch pages "X is not taking
+        #: anything from its queue" for every machine it knows about — so without
+        #: this, adding Lucy 5 & 6 on 2026-12-16 would have paged about two
+        #: machines that were never plugged in, every 25 minutes. Set it in the
+        #: same commit that records the box's hostnames (setup step 3).
+        self.online_since = online_since
         #: The PERSON whose OwnerVille login this box uses, spelled as people
         #: write it. Same fact as `ownerville_account`, different spelling, and
         #: it was tracked separately in gap_alerts with Lucy 3 and Lucy 4 simply
@@ -129,7 +141,7 @@ MACHINES: Tuple[Machine, ...] = (
         hostnames=("Alphaletes-Mac-mini.local",),
         holds_appstream=True, runs_appstream=True, can_text=True,
         morning_clock_since="2026-08-29", office_onboarding_choice=True,
-        google_account="raffi127@gmail.com",
+        google_account="raffi127@gmail.com", online_since="2026-10-20",
         note="the original mini; D2D / Raf's org. Reachable by SSH.",
     ),
     Machine(
@@ -153,7 +165,7 @@ MACHINES: Tuple[Machine, ...] = (
         hostnames=("Lucys-MacBook-Neo.local", "Carloss-Mac-mini-2"),
         holds_appstream=True, runs_appstream=True, can_text=False,
         morning_clock_since="2026-08-29", office_onboarding_choice=True,
-        google_account="alphaletereporting@gmail.com",
+        google_account="alphaletereporting@gmail.com", online_since="2026-10-20",
         note="Carlos's org / B2B — the DATA it works, not who holds it. A "
              "LAPTOP: caffeinate does not survive a shut lid. SSH (lucy2@) "
              "since 2026-09-19, same network as the rest.",
@@ -164,7 +176,7 @@ MACHINES: Tuple[Machine, ...] = (
         hostnames=("Lucys-Mac-mini.local",),
         holds_appstream=True, runs_appstream=True, can_text=True,
         morning_clock_since="2026-08-29", office_onboarding_choice=False,
-        google_account="alphaletereporting@gmail.com",
+        google_account="alphaletereporting@gmail.com", online_since="2026-10-20",
         note="rerun/overflow box on Raf's accounts. SSH (lucy3@) since 2026-09-19.",
     ),
     Machine(
@@ -189,9 +201,36 @@ MACHINES: Tuple[Machine, ...] = (
         # day, so 9/30 is its first 4am batch — watched from that first morning.
         holds_appstream=False, runs_appstream=False, can_text=True,
         morning_clock_since="2026-09-30", office_onboarding_choice=False,
-        google_account="alphaletereporting@gmail.com",
+        google_account="alphaletereporting@gmail.com", online_since="2026-10-20",
         note="provisioned 2026-09-17; workflows/lucy4-provisioning.md. "
              "Capabilities flip at go-live, one at a time.",
+    ),
+    # Lucy 5 & 6 — added 2026-12-16, before setup (Megan: "I'm going to launch 2
+    # of them - 5 & 6"). Both are 2020 M1 Mac minis (model A2348), spare
+    # capacity: Lucy 5 = the one with no sticker on the bottom, Lucy 6 = the one
+    # with the "256GB SSD" sticker; the third (bottom cover missing) is the
+    # spare. Raf's OwnerVille like
+    # Lucy 3 and 4. EVERYTHING OFF, including `online_since` — set it, and
+    # `hostnames` from the box's own `ping`, once workflows/new-lucy-setup.md
+    # step 3 passes.
+    Machine(
+        name="Lucy 5", badge="5",
+        ownerville_account="rhidalgo", owner_display_name="Rafael Hidalgo",
+        hostnames=(),
+        holds_appstream=False, runs_appstream=False, can_text=False,
+        morning_clock_since=None, office_onboarding_choice=False,
+        google_account="alphaletereporting@gmail.com", online_since=None,
+        note="added 2026-12-16, not set up yet; workflows/new-lucy-setup.md.",
+    ),
+    Machine(
+        name="Lucy 6", badge="6",
+        ownerville_account="rhidalgo", owner_display_name="Rafael Hidalgo",
+        hostnames=(),
+        holds_appstream=False, runs_appstream=False, can_text=False,
+        morning_clock_since=None, office_onboarding_choice=False,
+        google_account="alphaletereporting@gmail.com", online_since=None,
+        note="added 2026-12-16, not set up yet; workflows/new-lucy-setup.md. "
+             "256 GB drive: watch free space.",
     ),
 )
 
@@ -211,6 +250,10 @@ def _names(**flags) -> Tuple[str, ...]:
 
 #: EVERY runner, live or not. The answer to "is this a Lucy machine?".
 RUNNERS: Tuple[str, ...] = tuple(m.name for m in MACHINES)
+
+#: Runners that are set up and plugged in (`online_since` set). The answer to
+#: "which boxes should be answering right now?" — what to watch and to show.
+ONLINE_RUNNERS: Tuple[str, ...] = tuple(m.name for m in MACHINES if m.online_since)
 
 #: Machines that hold their OWN warm AppStream console.
 APPSTREAM_HOLD_MACHINES: Tuple[str, ...] = _names(holds_appstream=True)

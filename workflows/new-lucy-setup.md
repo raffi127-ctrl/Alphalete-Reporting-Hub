@@ -15,7 +15,10 @@ checklist.
    Copy Lucy 4's entry and change the name, badge and OwnerVille account.
    **Every capability flag stays OFF** (`holds_appstream`, `runs_appstream`,
    `can_text`, `morning_clock_since=None`). They're turned on at go-live, one at a
-   time.
+   time. **`online_since=None` too**: until it's set, nothing watches the box's
+   queue or gives it a column on the Reports Today screen. Without it, the
+   queue watch pages "Lucy N is not taking anything" every 25 minutes for a
+   box that's still in its box (added for Lucy 5 & 6, 2026-12-16).
 2. **`automations/dashboard.py` `MEMBERS`**: add its profile card with a new
    ring colour and badge. The Pack's top row fills itself in from this list.
 3. Run `python -m unittest automations.shared.test_fleet`. It fails if either
@@ -69,6 +72,7 @@ Each of these is a real check, and passing the step before doesn't count:
 | Session refreshing | `diag` twice, 6+ min apart | the age is **younger** the second time |
 | Texting | re-run the Messages step (**ask Megan first**: it posts a line and a picture to Admin Staff) | both arrive → set `can_text=True` in fleet.py |
 | **Survives a restart** | `sudo -n /sbin/shutdown -r now` over SSH | **uptime shows a fresh start**, the screen user is the Lucy, all 5 jobs are loaded, the session file is fresh, the queue answers |
+| **Marked online** | in `fleet.py`: `online_since` = today, `hostnames` = what the box's own `ping` answers; commit, push, `lucy update` | `test_fleet` passes; the box has a column on Reports Today and its queue is watched from today |
 
 Prove the restart with **uptime**. "The jobs are loaded" is also true of a
 machine that never went down. On Lucy 4 it was called passed before it had

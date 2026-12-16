@@ -93,6 +93,53 @@ class TheHeartbeatFollowsTheClock(unittest.TestCase):
                 self.assertNotIn(name, watched)
 
 
+class ABoxStillInItsBoxIsQuiet(unittest.TestCase):
+    """Lucy 5 & 6 went into the roster (2026-12-16) before anyone plugged them
+    in, because the setup walkthrough checks the roster. Nothing may page, show
+    a column, or route work to a box whose `online_since` is still empty."""
+
+    def test_only_online_boxes_get_a_queue_watch(self):
+        from automations.shared import silent_job_watch as sjw
+        watched = {v["machine"] for k, v in sjw.JOBS.items()
+                   if k.startswith("mini_control_")}
+        self.assertEqual(watched, set(fleet.ONLINE_RUNNERS))
+
+    def test_each_queue_watch_starts_the_day_its_box_came_online(self):
+        from automations.shared import silent_job_watch as sjw
+        for key, job in sjw.JOBS.items():
+            if key.startswith("mini_control_"):
+                with self.subTest(job=key):
+                    self.assertEqual(job["watch_from"],
+                                     fleet.get(job["machine"]).online_since)
+
+    def test_online_dates_are_iso(self):
+        for m in fleet.MACHINES:
+            if m.online_since:
+                with self.subTest(machine=m.name):
+                    self.assertRegex(m.online_since, r"^\d{4}-\d{2}-\d{2}$")
+
+    def test_a_box_not_set_up_has_every_capability_off(self):
+        """Holding AppStream, the 4am clock and texting all assume a box that
+        answers. Turn them on after `online_since`, one at a time."""
+        for m in fleet.MACHINES:
+            if not m.online_since:
+                with self.subTest(machine=m.name):
+                    self.assertFalse(m.holds_appstream)
+                    self.assertFalse(m.runs_appstream)
+                    self.assertFalse(m.can_text)
+                    self.assertIsNone(m.morning_clock_since)
+                    self.assertFalse(m.office_onboarding_choice)
+
+    def test_the_screen_shows_only_online_boxes(self):
+        from automations.lucy_screens import run as screens
+        page = screens.runs_page({}, 0.0)
+        self.assertIn("repeat(%d,1fr)" % len(fleet.ONLINE_RUNNERS), page)
+        for m in fleet.MACHINES:
+            with self.subTest(machine=m.name):
+                shown = "<h2>%s</h2>" % m.name in page
+                self.assertEqual(shown, bool(m.online_since))
+
+
 class TheHubShowsEveryMachine(unittest.TestCase):
     """dashboard.MEMBERS is DISPLAY data (colour, badge), so it stays in
     dashboard.py — but it must not silently omit a machine, which is exactly

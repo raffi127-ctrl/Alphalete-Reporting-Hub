@@ -478,15 +478,19 @@ def _column(machine: str, snap: Optional[dict], now: float) -> str:
 
 
 def runs_page(fleet: dict, now: float) -> str:
-    from automations.shared.fleet import RUNNERS
+    # ONLINE_RUNNERS: a Lucy still being set up has no column yet, and the
+    # grid is as wide as the boxes that are actually running (it was a fixed
+    # 4 until Lucy 5 & 6, 2026-12-16).
+    from automations.shared.fleet import ONLINE_RUNNERS
     stamp = dt.datetime.fromtimestamp(now).strftime("%I:%M %p").lstrip("0")
-    cols = "".join(_column(m, fleet.get(m), now) for m in RUNNERS)
+    cols = "".join(_column(m, fleet.get(m), now) for m in ONLINE_RUNNERS)
+    n_cols = max(1, len(ONLINE_RUNNERS))
     return f"""<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="refresh" content="60"><title>Reports Today</title><style>
 html,body{{height:100%}}
 body{{margin:0;background:{PINK_BG};color:#4a1f33;font:bold 15px Georgia,serif;padding:28px 22px 18px;box-sizing:border-box;overflow:hidden}}
 h1{{margin:0;font:700 40px "Snell Roundhand","Brush Script MT",cursive;line-height:1;color:#c2185b}} .sub{{color:#b0477a;margin:2px 0 10px}}
-.stale{{display:none;color:#b3122e}} .cols{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;height:calc(100% - 80px)}}
+.stale{{display:none;color:#b3122e}} .cols{{display:grid;grid-template-columns:repeat({n_cols},1fr);gap:12px;height:calc(100% - 80px)}}
 .col{{background:#fff;border:1px solid #f3bfd3;border-radius:14px;padding:10px 12px;overflow:hidden;box-shadow:0 2px 10px rgba(224,90,141,.12)}}
 h2{{margin:0 0 6px;font-size:24px;color:#d6337f}} .n{{margin:4px 0 8px}}
 .bar{{height:14px;background:#f8d7e4;border-radius:99px;overflow:hidden}} .bar i{{display:block;height:100%;background:linear-gradient(90deg,#f39bbd,#e05a8d)}}
