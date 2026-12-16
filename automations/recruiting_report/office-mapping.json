@@ -202,13 +202,6 @@
       "confidence": 1.0
     },
     {
-      "sheet_tab": "Jeremiah Minor",
-      "office_id": "23285",
-      "as_owner": "Jeremiah Minor",
-      "as_company": "KEYNETIC, INC.",
-      "confidence": 0.7
-    },
-    {
       "sheet_tab": "Haytham Nagi",
       "office_id": "22524",
       "as_owner": "Haytham Nagi",
@@ -447,6 +440,12 @@
   ],
   "needs_review": [],
   "skip": [
+    {
+      "sheet_tab": "Jeremiah Minor",
+      "office_id": "23285",
+      "reason": "sin ventas desde agosto (fuera de la vista de Metrics desde 2026-08-20) y AppStream ya no muestra la oficina 23285 (daily focus 'not accessible' 12/15 y 12/16). Eve 2026-12-16: sacarlo. Tab sin borrar (cierre no confirmado).",
+      "retired": "2026-12-16"
+    },
     {
       "sheet_tab": "Brian Tran",
       "office_id": "23082",

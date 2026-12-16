@@ -133,14 +133,6 @@
       "campaign": "NDS"
     },
     {
-      "sheet_tab": "Kyle Campas - NDS",
-      "office_id": "23230",
-      "as_owner": "Kyle Campas",
-      "as_company": "Palm City Management, Inc.",
-      "confidence": 1.0,
-      "campaign": "NDS"
-    },
-    {
       "sheet_tab": "LJ Brown - NDS",
       "office_id": "22232",
       "as_owner": "Lajavius Brown",
@@ -202,6 +194,12 @@
     {
       "sheet_tab": "NDS Template",
       "reason": "template tab, not an office"
+    },
+    {
+      "sheet_tab": "Kyle Campas - NDS",
+      "office_id": "23230",
+      "reason": "2026-12-09: Kyle Campas cerro su oficina (23230). AppStream ya no la muestra (daily focus 'not accessible' 12/15 y 12/16). Eve 2026-12-16: sacarlo. Tab kept as-is (not deleted).",
+      "retired": "2026-12-16"
     },
     {
       "sheet_tab": "Isaac Amissah - NDS",
