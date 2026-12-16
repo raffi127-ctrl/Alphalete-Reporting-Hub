@@ -19,6 +19,11 @@ The memory only ever grows; it lives in output/ (git-ignored), one file per
 machine. A line that was already Active before this existed has nothing to
 remember — it keeps saying "(no package in Tableau)".
 
+Tableau FIXED it 2026-12-14 (Gauraang): Package now stays after a line
+activates (checked 12/15 Kash 0/0, 12/16 Aya 0/0). This stays as the fallback,
+and when it has to act it DMs Eve (warn_if_tableau_blanks), so she can tell
+Tableau it broke again (Eve 2026-12-16).
+
     python -m automations.uploaded.package_memory --show SPE-09602058
 """
 from __future__ import annotations
@@ -184,6 +189,55 @@ def fill_blanks(df, path: Optional[Path] = None) -> int:
     except Exception as e:
         print(f"  (package memory: could not fill — {e})")
         return 0
+
+
+# Below this many blank internet packages in one log, it is a stray line, not
+# Tableau blanking Package again. On 12/15-12/16 a good log had 0.
+ALERT_MIN_BLANK = 5
+EVE = "U088E2KJEV8"
+ALERT_MARK_DIR = MEMORY_PATH.parent / "package_memory_alerts"
+
+
+def alert_text(owner: str, filled: int, missing: int, internet: int) -> str:
+    return ("Heads up: Tableau is blanking the internet Package on the Order "
+            "Log again (%s: %d of %d internet line(s) came with no package). "
+            "Lucy filled %d from memory, %d still show \"(no package in "
+            "Tableau)\". Worth telling Gauraang it broke again."
+            % (owner, filled + missing, internet, filled, missing))
+
+
+def warn_if_tableau_blanks(owner: str, filled: int, missing: int,
+                           internet: int, today=None, send=None) -> bool:
+    """DM Eve (as Lucy) when an Order Log came with blank packages. Once a day
+    per machine, the first office that shows it; never fails the run.
+    Returns True when a DM went out."""
+    import datetime as _dt
+    blank = filled + missing
+    if blank < ALERT_MIN_BLANK:
+        return False
+    today = today or _dt.date.today()
+    mark = ALERT_MARK_DIR / ("%s.txt" % today.isoformat())
+    if mark.exists():
+        print("  (package memory: Eve already warned today)")
+        return False
+    text = alert_text(owner, filled, missing, internet)
+    try:
+        if send is None:
+            from automations.icd_alerts.post import assert_posting_as_lucy
+            from automations.shared import slack_metrics_post as smp
+            assert_posting_as_lucy(log=print)
+            cl = smp._client()
+            ch = cl.conversations_open(users=EVE)["channel"]["id"]
+            cl.chat_postMessage(channel=ch, text=text)
+        else:
+            send(text)
+        ALERT_MARK_DIR.mkdir(parents=True, exist_ok=True)
+        mark.write_text(owner, encoding="utf-8")
+        print("  -> DM to Eve: Tableau is blanking packages again")
+        return True
+    except Exception as e:
+        print(f"  (package memory: could not DM Eve — {e})")
+        return False
 
 
 def _sara_get(row, *names) -> str:

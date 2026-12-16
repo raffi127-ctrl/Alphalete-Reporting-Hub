@@ -134,5 +134,47 @@ class OldLogsTest(unittest.TestCase):
                  "NEW INT (no package in Tableau)"])
 
 
+
+class TableauRelapseAlertTest(unittest.TestCase):
+    """Tableau fixed Package 12/14; if it blanks again Eve hears it (12/16)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.p = mock.patch.object(pm, "ALERT_MARK_DIR", Path(self.tmp.name))
+        self.p.start()
+        self.sent = []
+
+    def tearDown(self):
+        self.p.stop()
+        self.tmp.cleanup()
+
+    def test_clean_log_says_nothing(self):
+        self.assertFalse(pm.warn_if_tableau_blanks(
+            "Kash", 0, 0, 616, send=self.sent.append))
+        self.assertFalse(pm.warn_if_tableau_blanks(
+            "Kash", 2, 1, 616, send=self.sent.append))
+        self.assertEqual(self.sent, [])
+
+    def test_relapse_warns_once_a_day(self):
+        import datetime as dt
+        d = dt.date(2026, 12, 20)
+        self.assertTrue(pm.warn_if_tableau_blanks(
+            "Kash", 300, 10, 600, today=d, send=self.sent.append))
+        self.assertFalse(pm.warn_if_tableau_blanks(
+            "Aya", 200, 5, 350, today=d, send=self.sent.append))
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("Kash: 310 of 600", self.sent[0])
+        self.assertIn("filled 300 from memory", self.sent[0])
+        self.assertTrue(pm.warn_if_tableau_blanks(
+            "Aya", 200, 5, 350, today=dt.date(2026, 12, 21),
+            send=self.sent.append))
+
+    def test_failed_send_never_breaks_the_run(self):
+        def boom(_):
+            raise RuntimeError("slack down")
+        self.assertFalse(pm.warn_if_tableau_blanks("Kash", 50, 0, 600,
+                                                   send=boom))
+
+
 if __name__ == "__main__":
     unittest.main()
