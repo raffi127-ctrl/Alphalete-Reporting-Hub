@@ -97,6 +97,16 @@ class MultiSlackRowTest(unittest.TestCase):
                          [("Jane Doe", "", "Disqualify", ""),
                           ("Xxavi Roe", "AT&T Sales Agent", "", "")])
 
+    def test_hopped_off_and_reschedule_are_no_interview(self):
+        self.assertEqual(self.rows(
+            "1pm\n:white_check_mark:Jane Doe//Billing//:star: 2//Schedule Yes\n"
+            ":x: Ann Roe//Hopped Off\n:x:Bo Poe//Hop off\n"
+            ":x: Cy Loe // Hop Off - Improper Meeting Etiquette\n"
+            ":x: Di Moe-hop off//AT&amp;T Retail Sales Associate //\n"
+            ":double_vertical_bar: Ed Noe // Reschedule Requested - Camera Issue\n"
+            "Fay Hoe//Driving, rescheduled"),
+            [("Jane Doe", "", "Qualify", "2")])
+
     def test_valeria_line_is_not_multi(self):
         self.assertEqual(self.rows("Devin Hyatt – AT&amp;T Team Member – YES – 1:15 – :star:"), [])
         self.assertEqual(self.rows("no one showed up"), [])

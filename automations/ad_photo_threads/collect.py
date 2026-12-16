@@ -421,6 +421,7 @@ _AD_WORD = re.compile(r"at\s*&\s*t|sales|marketing|representative|associate|team
                       r"|assistant|manager|agent|trainee", re.I)
 _NOT_AD = re.compile(r"\bstart\b|schedule|:?star|\basap\b|\bweeks?\b|\bmonth\b", re.I)
 _NAME_CUT = re.compile(r"\s*-\s+|\s+-\s*|\s*\(|(?<=[a-z])-(?=[A-Z])")
+_NO_INTERVIEW = re.compile(r"\bhop(?:ped)?\s*off\b|\breschedul", re.I)
 
 
 def _row_stars(ln: str) -> str:
@@ -459,6 +460,11 @@ def multi_slack_rows(text: str, day: dt.date) -> List[Dict[str, str]]:
         else:
             continue
         if not re.match(r"[A-Za-z]", name) or len(name.split()) < 2:
+            continue
+        # Eve 12/16: "Jane Doe//Hopped Off", "Jane Doe//Technical Difficulties//
+        # Reschedule" -- no interview happened, so not a 1st round (they landed
+        # on the "no ad" list and counted as "No screenshot").
+        if _NO_INTERVIEW.search(ln):
             continue
         # "_A_T&T Retail ...", ":_Entry Level ...", "Qualified ... || Ad": Slack italics leftovers.
         title = title.split("||")[-1].replace("_", "").strip(" :")
