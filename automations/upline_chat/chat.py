@@ -1179,11 +1179,17 @@ END_SAME = 15   # unchanged steps in a row = the end of the list (13 rows show)
 
 
 def finish_pending(only: str = "", leave: bool = True, click: bool = True,
-                   max_steps: int = 900, passes: int = 2, log=print,
+                   max_steps: int = 1500, passes: int = 5, log=print,
                    on_done=None, act=None, names=None) -> Dict[str, Dict]:
     """Walk Messages' chat list from the TOP, and at every chat whose members
     are EXACTLY one of this week's unfinished upline chats, name it and leave
     it. click=False = rehearsal: find them, touch nothing.
+
+    Passes: 5 (was 2). One walk down the list misses chats -- 12/15 pass 1
+    saw 14 of the week's 30 and pass 2 the rest; on 12/16, with posts and
+    leaves moving chats around, 2 passes left 18 of 29 "not found". A pass
+    stops as soon as nothing is left to do, so extra passes cost nothing on
+    a good day.
 
     Position bookkeeping: a rename (and a leave) posts a line in the chat,
     which can move it to the top of the list. Either way the next unread chat
