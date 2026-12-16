@@ -682,19 +682,21 @@ FIT_PAD, FIT_MAX = 18, 420
 
 
 def open_by_key(key):
-    """Open a sheet with the Hub's Sheets login, falling back to the raffi127
-    Drive login (which owns the owner sheets). Lucy 4's Sheets login can't see
-    every owner's folder: 11 owners failed WE 12/6 with PermissionError."""
+    """Open a sheet with the raffi127 Drive login (it owns the owner comm
+    sheets and edits the owners' folders), falling back to the Hub's Sheets
+    login. Lucy 4's Sheets login can't see every owner's folder (11 owners
+    failed WE 12/6) and only has VIEW access to some (Frank Matos WE 12/13:
+    opened fine, then 403 on the first write)."""
     import gspread
     from automations.recruiting_report import fill
     try:
-        return fill.open_by_key(key)
+        from automations.commission_sheet.drive_auth import load_credentials
+        return fill.open_by_key(key, client=gspread.authorize(load_credentials()))
     except (PermissionError, gspread.exceptions.APIError) as e:
         if isinstance(e, gspread.exceptions.APIError) and \
                 getattr(e.response, "status_code", 0) not in (403, 404):
             raise
-        from automations.commission_sheet.drive_auth import load_credentials
-        return fill.open_by_key(key, client=gspread.authorize(load_credentials()))
+        return fill.open_by_key(key)
 
 
 def fit_columns(sh, titles=None):
