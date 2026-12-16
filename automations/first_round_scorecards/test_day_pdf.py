@@ -197,7 +197,10 @@ class ScriptDocTest(unittest.TestCase):
         self.assertIn("Hey everyone, hope you're doing great", text)
         self.assertIn(lines["pay_entry"], text)
         self.assertIn(lines["wrap_up"], text)
-        self.assertIn("Overall, is this a comfortable compensation rate for you?", text)
+        # Atef's PDF goes from the pay straight to the schedule (12/16)
+        self.assertNotIn("comfortable compensation rate", text)
+        rafael = " ".join(t for _, segs in script_doc.blocks("Rafael Hidalgo") for t, _ in segs)
+        self.assertIn("Overall, is this a comfortable compensation rate for you?", rafael)
 
     def test_other_shaped_script_shows_its_graded_lines(self):
         from automations.first_round_scorecards import grade, script_doc

@@ -81,11 +81,15 @@ _STD_40 = ("All the positions we are looking to fill in are FULL TIME, IN PERSON
            "possibility of working on Saturdays to make more bonuses.")
 _STD_PAY = {"entry": "$900 - $1200", "assistant": "65k - 75k",
             "executive": "between $110k - $150k plus bonuses and commission and the "
-                         "profits from the team", "executive_short": "$110-150k"}
+                         "profits from the team", "executive_short": "$110-150k",
+            # 2026-12-16: these offices' PDFs go from the pay straight to the
+            # schedule -- no "is this a comfortable compensation rate?"
+            "pay_check_in": False}
 DEFAULT = {"entry": "$1000 - $1500", "assistant": "65k - 80k",
            "executive": "$250k plus bonuses and commission plus the profits from the revenue",
            "executive_short": "$250k", "schedule": _STD_40,
-           "schedule_check": "Is that alright with you?", "mon_fri_ok": False}
+           "schedule_check": "Is that alright with you?", "mon_fri_ok": False,
+           "pay_check_in": True}
 OFFICES = {
     "Rafael Hidalgo": {},
     "Atef Choudhury": dict(_STD_PAY),
@@ -134,9 +138,12 @@ OFFICES = {
     # script_watch reads it there, he's on Rafael's (so it reads it on first look)
     # Andre Burton out 2026-12-09: office closed (Eve).
     # 2026-10-29 (Eve): same for the offices added to office_post 10/28
-    "Frank Matos": {},
-    "Nicolas Lujan": {},
-    "Hasan Salame": {},
+    # 2026-12-16: the script on Camila's office sheet is the Profits one
+    # (books the 2nd round on the call, no pay in the 1st round)
+    "Frank Matos": {"format": "profits"},
+    # 2026-12-16: their PDFs on Camila's sheet carry the standard pay
+    "Nicolas Lujan": dict(_STD_PAY),
+    "Hasan Salame": dict(_STD_PAY),
     # 2026-11-23 (Eve): no script of their own yet -> Rafael's. Listed so
     # script_watch reads their channel and switches them (and re-grades the
     # last 14 days) the day one is filed there.
@@ -147,9 +154,9 @@ OFFICES = {
                                     "to 8:30 PM and Saturdays 9:00 AM to 4:00 PM."),
     # 2026-12-16 Camila's office sheet: offices that were graded as "standard"
     # with no entry. Their pay / hours / city come from office_facts.json.
-    "José Velazquez": {},
-    "Miguel Zaragoza": {},
-    "Joshua Ghorbani": {},
+    "José Velazquez": {"format": "profits"},      # his sheet script = Profits (12/16)
+    "Miguel Zaragoza": {"entry": "$800 - $1200"},     # his PDF (10/22)
+    "Joshua Ghorbani": dict(_STD_PAY),
     "Oren Shezab": {},
     "Kareem Sultan": {},
     # 2026-10-09: Tre's new script (Eve) -- no pay, 40 hrs + Saturdays, North Houston
@@ -157,8 +164,10 @@ OFFICES = {
     # Scripts shaped differently from Rafael's -- see FORMATS below.
     # 2026-10-12: Colten's new script (Eve) -- Rafael's shape minus the pay
     "Colten Wright": {"format": "colten"},
-    **{o: {"format": "profits"} for o in ("Jairo Ruiz", "Drew Tepper", "George Delgado",
-                                         "Samuel Acay")},
+    **{o: {"format": "profits"} for o in ("Jairo Ruiz", "George Delgado", "Samuel Acay")},
+    # 2026-12-16: Drew's script on Camila's office sheet is Eveliz's word for
+    # word (the call before 5pm, nothing booked on the call)
+    "Drew Tepper": {"format": "profits_no_booking"},
     # 2026-11-04 (Camila): Eveliz's new script -- same Profits lines, but the 2nd
     # round is no longer booked on the call (the standard 5pm wrap-up instead)
     "Eveliz Wright": {"format": "profits_no_booking"},
@@ -207,12 +216,16 @@ _PROFITS_WRAP = ("The second interview will be in person, so you can come to the
                  "interview? Are you available tomorrow or the day after? ... Which time "
                  "works best for you? ... You will receive all the important information, "
                  "including the office address and interview details, by email and text "
-                 "message.")
-_NO_PAY_RULE = ("YES if she quoted any pay number at all -- this script leaves the pay "
+                 "message. If you have any problems before your second interview, please let "
+                 "us know as soon as possible, since the hiring manager will be expecting you.")
+_NO_PAY_RULE = ("YES if she quoted any pay number at all -- this office leaves the pay "
                 "for the 2nd round. NO if she quoted none.")
 FORMATS = {
     "profits": {
         "na": {"pay"},
+        # its intro: the 2nd round "cover[s] more of the day to day ... the
+        # advancements and promotions someone can expect within their 1st year"
+        "later": ["the day-to-day details", "the promotions in the 1st year"],
         "drop": {"pay_entry", "pay_assistant", "pay_executive"},
         "lines": {
             "face_to_face": "All interactions with them are face to face, so we do not do "
@@ -228,16 +241,26 @@ FORMATS = {
         "keys": {
             "face_to_face": "face to face with clients / not a call center",
             "check_ins": "both questions",
-            "wrap_up": "offering the 2nd interview, booking a day and time for it, and "
-                       "that the address and details come by email and text",
+            "wrap_up": "offering the 2nd interview for tomorrow or the day after, booking a "
+                       "day and time for it, that the address and details come by email and "
+                       "text, and 'the hiring manager will be expecting you'",
         },
         "rules": {
             "off_script_pay": _NO_PAY_RULE,
             "management": "YES if she said the goal is a management role within about 6 "
                           "months.",
-            "wrap_up": "YES only if she offered the 2nd interview, booked a day and time "
-                       "for it on the call, and said the details come by email and text. "
-                       "Missing any = NO.",
+            "wrap_up": "YES only if she offered the 2nd interview, offered tomorrow or the "
+                       "day after for it, booked a day and time on the call, said the details "
+                       "come by email and text, and asked them to let you know of any problem "
+                       "because the hiring manager will be expecting them. Missing any = NO. "
+                       "(An applicant who can't make tomorrow or the day after may book a "
+                       "later day: offering the soon days first is what counts.)",
+            "cancel_ok": "YES if she told applicants it's fine, okay or no problem to cancel or "
+                         "reschedule the 2nd interview. The script's \"if you have any problems "
+                         "before your second interview, please let us know as soon as "
+                         "possible, since the hiring manager will be expecting you\" is NOT "
+                         "this flag. NO if she only offered another day or time to an "
+                         "applicant who said the one offered doesn't work for them.",
             "check_ins": "YES only if she asked both check-in questions (aligned with what "
                          "you're looking for? / schedule alright?). Missing any = NO.",
         },
@@ -263,16 +286,18 @@ FORMATS = {
             "face_to_face": "everything is person to person, face to face (no cold calls)",
             "management": "growing into management, promoting from within",
             "check_ins": "both questions",
-            "wrap_up": "the call or text before 5pm today to book the 2nd interview, and "
-                       "'if you don't hear back we went a different direction'",
+            "wrap_up": "the 2nd round is tomorrow, the call or text before 5pm today to book "
+                       "it, keep your phone on you, and 'if you don't hear back we went a "
+                       "different direction'",
         },
         "rules": {
             "off_script_pay": _NO_PAY_RULE,
             "management": "YES if she said they promote from within and the goal is to grow "
                           "into management.",
-            "wrap_up": "YES only if she said they reach out before 5pm today to book the 2nd "
-                       "interview and that no call/text means a different direction. "
-                       "Missing any = NO.",
+            "wrap_up": "YES only if she said the 2nd round is tomorrow (anywhere in the "
+                       "interview -- the script says it in the intro), that they reach out "
+                       "before 5pm today to book it, to keep their phone on them, and that no "
+                       "call/text means a different direction. Missing any = NO.",
             "check_ins": "YES only if she asked both (comfortable with the face to face "
                          "side? / does management align with your goals?). Missing any = NO.",
         },
@@ -330,10 +355,15 @@ FORMATS = {
         },
         "keys": {"check_ins": "both questions"},
         "rules": {
-            "off_script_pay": "YES if any pay number she quoted differs from the script (paid "
-                              "training, then performance-based, averaging $1,000-2,500 a "
-                              "week, uncapped -- said only if they ask). NO if she quoted no "
-                              "numbers at all.",
+            "off_script_pay": "YES if any pay number she quoted differs from the script (said "
+                              "only if they ask: paid weekly; 2 weeks of paid training at $800 "
+                              "a week; then performance-based with no cap -- average "
+                              "performers $1,500+ a week, top performers $2,500, some $3,000 "
+                              "a week; management $160,000-180,000 a year). NO if she quoted "
+                              "no numbers at all.",
+            "base_pay": "YES if she offered a base pay, hourly pay or salary for the "
+                        "ENTRY-LEVEL role. The script's paid training ($800 a week for the first "
+                        "2 weeks) is NOT a flag.",
             "management": "YES if she said the goal is a management role within about 6 "
                           "months.",
             "check_ins": "YES only if she asked both check-in questions (aligned with what "
@@ -439,9 +469,9 @@ FORMATS = {
 }
 
 # Everything in "profits" except its wrap-up: no wrap_up entry here = the
-# standard one in build().
+# standard one in build() (and the standard cancel rule: no "let us know").
 FORMATS["profits_no_booking"] = {
-    part: ({k: v for k, v in FORMATS["profits"][part].items() if k != "wrap_up"}
+    part: ({k: v for k, v in FORMATS["profits"][part].items() if k not in ("wrap_up", "cancel_ok")}
            if isinstance(FORMATS["profits"][part], dict) else FORMATS["profits"][part])
     for part in FORMATS["profits"]}
 
@@ -510,6 +540,8 @@ def _with_facts(office: str, o: Dict, fmt: Dict) -> tuple:
     if f.get("schedule") and not own_hours:
         o["schedule"] = f["schedule"]
         o["schedule_check"] = "Would that schedule work for you?"
+        # some of these offices' PDFs still read the 40-hours line: either counts
+        o["schedule_alt"] = _STD_40
     if not f.get("pay", True) and "pay" not in fmt.get("na", ()):
         fmt = {"na": set(fmt.get("na", ())) | {"pay"},
                "drop": set(fmt.get("drop", ())) | _PAY_PORTIONS,
@@ -539,6 +571,8 @@ def _pushed_rule(later: List[str]) -> str:
            "that in the 2nd interview\", \"the manager will explain that\") or a part of "
            "the script (\"pay will be covered in the second interview\"). NO if she "
            "answered every question and covered the script herself.")
+    out += (" The script's own intro saying the 2nd interview goes into more detail (the "
+            "day-to-day, promotions, more on the schedule and pay) is NOT this flag.")
     if later:
         out += (f" This office's script itself leaves these for the 2nd round: "
                 f"{', '.join(later)}. Saying those come in the 2nd interview is following "
@@ -578,8 +612,9 @@ def build(office: str = "") -> Dict:
     # like the must-dos. Not scored -- it's the list she re-reads before the
     # next interview. The line shown is copied from here, never written by the model.
     portions = [
+        # every office's PDF (Camila's sheet, 12/16) says it this way
         ("face_to_face", "All interactions with them are face to face, so we do not do "
-                         "call center or inside of a retailer type of work."),
+                         "call center work or anything like that."),
         ("management", "Ultimately we want to put someone into a Management role within "
                        "6-8 months to manage their own team and clients."),
         ("pay_entry", "For entry level team members we start with a weekly paycheck, this "
@@ -593,8 +628,9 @@ def build(office: str = "") -> Dict:
         ("schedule", o["schedule"]),
         ("commute", "Remember that we are located in (CITY), is that a sustainable commute "
                     "for you for an everyday job?"),
-        ("check_ins", "Does this sound aligned with what you are looking for? / Overall, is "
-                      f"this a comfortable compensation rate for you? / {o['schedule_check']}"),
+        ("check_ins", "Does this sound aligned with what you are looking for? / "
+                      + ("Overall, is this a comfortable compensation rate for you? / "
+                         if o["pay_check_in"] else "") + o["schedule_check"]),
         # Megan 2026-12-09: the new ending books a time (tomorrow, morning or
         # afternoon) and says what happens there; attire, notebook and
         # "different direction" stay. Offices with a wrap-up of their own
@@ -642,6 +678,10 @@ WRAP UP
                   "hours (Saturdays for bonuses)" if o["schedule"] == _STD_40 else
                   "YES only if she covered the schedule as the script says it (the days "
                   "and the hours)")
+    if o.get("schedule_alt"):
+        sched_rule += (" -- or the 40-hours line its PDF also has (full time, in person / "
+                       "day shifts, 40 hours, Saturdays for bonuses): either counts")
+        sched_bits += " (or: day shifts, 40 hours a week and Saturdays)"
     rule = {
         "retail": "YES only if she said the job is inside a retail store.",
         "office_job": "YES if she described the JOB itself as office work: an office job, "
@@ -683,12 +723,13 @@ WRAP UP
     }
     rule.update(fmt.get("rules", {}))
     na = set(fmt.get("na", ()))
-    rule["pushed_to_2nd"] = _pushed_rule([SHORT[k] for k, _, _ in ITEMS if k in na])
+    rule["pushed_to_2nd"] = _pushed_rule([SHORT[k] for k, _, _ in ITEMS if k in na]
+                                         + list(fmt.get("later", ())))
     # Megan, 2026-12-09: any check-in in her own words counts ("Does this make
     # sense so far?" is the same as "Does this sound aligned?"), for every
     # office. The pay check-in only counts once she explained the pay -- a
     # missing pay section is already "explaining the pay", not marked twice.
-    rule["check_ins"] = _check_ins_rule("pay" not in na)
+    rule["check_ins"] = _check_ins_rule("pay" not in na and o["pay_check_in"])
     for k in na:
         rule[k] = ("NO -- this office's script leaves it for the 2nd round, so it isn't "
                    "counted. Note: \"Not in this office's 1st round script.\"")
@@ -701,7 +742,7 @@ WRAP UP
     # (9/30 first run: the right $65-80k without "within 4-6 months" came back
     # as a skip -- Rafael counts that as said, just not word for word.)
     key_pieces = {
-        "face_to_face": "face to face with clients / not a call center or retail job",
+        "face_to_face": "face to face with clients / not a call center",
         "management": "a management role, with a time frame",
         "pay_entry": f"a weekly, performance-based paycheck with the {_money(o['entry'])} average",
         "pay_assistant": f"the {_money(o['assistant'])} salary for assistant manager",
@@ -718,7 +759,8 @@ WRAP UP
     key_pieces["check_ins"] = ("a check-in asking if this fits them, in any words (a reworded "
                                "check-in is never incorrect verbiage)"
                                + ("; and, once she explained the pay, one asking if the pay "
-                                  "works for them" if "pay" not in na else ""))
+                                  "works for them" if "pay" not in na and o["pay_check_in"]
+                                  else ""))
     key_pieces = {k: key_pieces[k] for k, _ in portions}
     portion_keys = "\n".join(f"- {k}: {key_pieces[k]}" for k, _ in portions)
     whose = (f"This interview is for {office}'s office: grade it against THEIR script "
