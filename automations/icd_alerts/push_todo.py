@@ -70,9 +70,27 @@ def slot_for(now: dt.datetime) -> Optional[str]:
 # account's recruiting channel"). They were skipped as a "post group", so NLR
 # never saw who needed a number and Jen processed them by hand. The same
 # channels the hourly push report threads into (push_report.REPORT_CHANNEL).
+# EVERY OFFICE LUCY PUSHES LIVE GETS IT (Megan 2026-12-16: "anyone getting
+# resumes pushed should get the same thing"). An office's channel: this map,
+# else its offices.py post_channel. Colten's 14733 = his recruiting channel.
 TODO_CHANNEL = {"11280": "C0AUAS88FGW",   # #rafs-office-recruiting-11280
                 "23965": "C0CFLK9MK4H",   # #aglemar-kennel-recruiting
-                "24065": "C0CBEDBFXM2"}   # 24065's recruiting channel
+                "24065": "C0CBEDBFXM2",   # 24065's recruiting channel
+                "14733": "C0AUAPMEF37"}   # #colten-wrights-office-recruiting-14733
+
+
+def _pushed_live(oid) -> bool:
+    """Is this office's resume push LIVE on its own computer
+    (resume_push.PUSH_OFFICES)? A dry/test office has nobody to hand a list."""
+    try:
+        from automations.icd_alerts import resume_push as RP
+        for _key, (ids, mode) in RP.PUSH_OFFICES.items():
+            ids = ids if isinstance(ids, (tuple, list)) else (ids,)
+            if mode == "live" and str(oid) in [str(i) for i in ids]:
+                return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
 
 
 def relay_offices() -> List[dict]:
@@ -86,7 +104,7 @@ def relay_offices() -> List[dict]:
         for oid in O.ROTATION_BY_MACHINE.get(machine, []):
             o = O.get(oid)
             ch = TODO_CHANNEL.get(str(oid)) or o.get("post_channel")
-            if (o.get("post_todo") or str(oid) in TODO_CHANNEL) and ch:
+            if ch and _pushed_live(oid):
                 out.append(dict(o, post_channel=ch))
     return out
 
