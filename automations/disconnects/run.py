@@ -32,7 +32,7 @@ RAF_OWNERS = {
     "Cyrus Wade", "Edgar Muniz II", "Eric Martinez", "Fnu Stephen Sharon",
     "German Lopez", "Hammad Haque", "Haytham Nagi", "Jacob Dover",
     "Jacob Morgan", "Jennifer Figueroa", "John Richard Young",
-    "Jonathan Franco", "Joseph Logan", "Kash Rai", "Kiarri Mcbroom",
+    "Jonathan Franco", "Joseph Logan", "Kash Rai",
     "Kimberly Rodriguez", "Marcellus Butler", "Marcial Rodriguez",
     "Melik El Jaiez", "Tony Chavez", "Trang Canavan", "Tre Mitchell",
     "Zachary Hogue",

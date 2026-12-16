@@ -55,7 +55,6 @@ OWNERS = sorted([
     "German Lopez",
     "Joseph Logan",
     "Sam Park",
-    "Kiarri McBroom",
     "Jennifer Figueroa",
     "Carissa Ng",
     "Kim Rodriguez",
