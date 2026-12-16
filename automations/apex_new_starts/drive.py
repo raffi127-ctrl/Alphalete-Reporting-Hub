@@ -2566,7 +2566,19 @@ def _tab_reads_back_saved(page, log=print) -> bool:
     try:
         _LEAVING_ON_PURPOSE.add(id(page))
         page.reload(wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_timeout(2500)
+        # WAIT FOR THE RECORD, NOT A STOPWATCH. The tax form is
+        # <form ng-if="vm.employeeBankInfo">, so until Angular has fetched
+        # the record there is no form on the page at all -- and a read taken
+        # then finds zero fields and calls a perfectly saved tab empty.
+        # A fixed 2.5s pause was losing that race (2026-12-16).
+        try:
+            page.wait_for_selector(
+                "[name=MaritalStatus], [name=StateToBeTaxedIn],"
+                " [name=ClaimDependants]",
+                state="attached", timeout=20000)
+        except Exception:      # noqa: BLE001 -- reported by seen == 0 below
+            pass
+        page.wait_for_timeout(1200)
         state = page.evaluate(
             r"""() => {
                  /* A SOCIAL IS WRITE-ONLY. Apex never sends a stored one
@@ -2600,9 +2612,16 @@ def _tab_reads_back_saved(page, log=print) -> bool:
     finally:
         _LEAVING_ON_PURPOSE.discard(id(page))
     if not isinstance(state, dict) or not state.get("seen"):
+        # SAY SO. A silent False here is indistinguishable from a genuine
+        # empty record, which is what made this take a day of runs.
+        log("    (read the tab back and found no form on it -- "
+            "the record had not loaded)")
         return False
-    return (state["empty"] == 0 and state["bad"] == 0
-            and state["errs"] == 0)
+    ok = (state["empty"] == 0 and state["bad"] == 0
+          and state["errs"] == 0)
+    log("    (read back: %d field(s), %d empty, %d invalid, %d error(s))"
+        % (state["seen"], state["empty"], state["bad"], state["errs"]))
+    return ok
 
 
 # ------------------------------------------------- searching the roster

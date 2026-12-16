@@ -2117,3 +2117,23 @@ def test_reading_a_tab_back_ignores_the_write_only_social():
         "counting the Social boxes makes every saved tax tab look unsaved")
     for model in ("MaritalStatus", "ClaimDependants", "StateToBeTaxedIn"):
         assert model in src, "%s is what actually reads back" % model
+
+
+def test_the_read_back_waits_for_the_record_before_calling_a_tab_empty():
+    """<form ng-if="vm.employeeBankInfo"> -- no record, no form, no fields.
+
+    A read taken before Angular has the record finds nothing and would call
+    a saved tab empty, which is the 2026-12-16 false negative.
+    """
+    body = inspect.getsource(drive._tab_reads_back_saved)
+    assert "wait_for_selector" in body, body[:400]
+    assert "MaritalStatus" in body
+    # and it must not be deciding on a bare stopwatch alone
+    assert body.index("wait_for_selector") < body.index("page.evaluate")
+
+
+def test_a_read_back_that_finds_no_form_says_so():
+    """A silent False reads exactly like a genuinely empty record."""
+    body = inspect.getsource(drive._tab_reads_back_saved)
+    assert "no form on it" in body, body[-600:]
+    assert "read back:" in body
