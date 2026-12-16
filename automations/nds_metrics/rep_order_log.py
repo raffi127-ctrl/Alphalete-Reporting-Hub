@@ -1026,12 +1026,14 @@ def _fmt_cell(col: str, v) -> str:
 
 def track_cell(text: str) -> str:
     """The Tracking Number cell: each package's full number on its own line,
-    its carrier small under it (one carrier, one word)."""
+    its carrier small under it (one carrier, one word). In the title's plain
+    font: Georgia's old-style 0 reads like an o, and this gets typed in."""
     from automations.nds_metrics import att_order_status as A
     by: Dict[str, list] = {}
     for n in A.split_numbers(text):
         by.setdefault(A.carrier_of(n), []).append(n)
-    return "<br>".join("<br>".join(nums) + f'<br><span class="dz">{c}</span>' for c, nums in by.items())
+    return "<br>".join(f'<span class="trk">{"<br>".join(nums)}</span><br><span class="dz">{c}</span>'
+                       for c, nums in by.items())
 
 
 _CSS = """
@@ -1049,6 +1051,7 @@ _CSS = """
  td.tot.lbl{text-align:right}
  tr.gap td{border:none;background:#fff;height:18px;padding:0}
  .dz{font-size:11px;opacity:.85}
+ .trk{font-family:'Helvetica Neue',Arial,sans-serif;font-size:12px}
  .row{display:flex;gap:16px;align-items:flex-start;margin-top:6px}
  .cal{margin-top:0}
  .cal td.l{text-align:left}

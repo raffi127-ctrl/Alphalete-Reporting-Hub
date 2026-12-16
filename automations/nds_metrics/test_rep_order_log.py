@@ -70,10 +70,11 @@ class Tracking(unittest.TestCase):
 
     def test_cell(self):
         self.assertEqual(ROL.track_cell(""), "")
-        self.assertEqual(ROL.track_cell("872000000001"), '872000000001<br><span class="dz">FedEx</span>')
+        self.assertEqual(ROL.track_cell("872000000001"),
+                         '<span class="trk">872000000001</span><br><span class="dz">FedEx</span>')
         self.assertEqual(ROL.track_cell(self.TAB[1][5]),
-                         '1Z999AA10123456784<br><span class="dz">UPS</span>'
-                         '<br>872000000002<br>872000000003<br><span class="dz">FedEx</span>')
+                         '<span class="trk">1Z999AA10123456784</span><br><span class="dz">UPS</span>'
+                         '<br><span class="trk">872000000002<br>872000000003</span><br><span class="dz">FedEx</span>')
 
     def test_preview_layout_only_when_asked(self):
         cols = Cols(HDR)
@@ -87,7 +88,7 @@ class Tracking(unittest.TestCase):
         with mock.patch.object(ROL, "COLUMNS", ROL.COLUMNS_TRACKING):
             page = ROL.html_for("Esmeralda Gonzalez", lines, TODAY)
         self.assertIn("<th>Tier</th><th>Tracking Number</th><th>Est. Revenue</th>", page)
-        self.assertIn('>872000000001<br><span class="dz">FedEx</span></td>', page)
+        self.assertIn('><span class="trk">872000000001</span><br><span class="dz">FedEx</span></td>', page)
         self.assertIn('<td class="tot lbl" colspan="8">Total</td>', page)       # the Total stays under the money
         self.assertIn('<tr class="gap"><td colspan="13"></td></tr>', page)
 
