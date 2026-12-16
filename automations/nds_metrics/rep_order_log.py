@@ -155,6 +155,13 @@ MONEY_COLS = ("Est. Revenue",) + PAYOUT_COLS
 DEVICE_COL = "Device \u00b7 Phone \u00b7 Zip"
 COLUMNS = (("Order Date", "Activation Date", "Customer Name", "Status",
             DEVICE_COL, "Plan", "Tier") + MONEY_COLS)
+# Carlos 2026-12-16: "on the reps order log let's create a column for the
+# tracking number to the left of estimated revenue. Show me a preview." The
+# full number(s) off the 'NDS Order Log' tab (TabPlans.tracking), the carrier
+# small under them: a picture can't be tapped. Drawn only by --tracking-col
+# until he has seen it; then this becomes COLUMNS and the switch goes.
+TRACK_COL = "Tracking Number"
+COLUMNS_TRACKING = COLUMNS[:-len(MONEY_COLS)] + (TRACK_COL,) + MONEY_COLS
 
 
 def payouts(revenue: float) -> Dict[str, float]:
@@ -195,8 +202,11 @@ class TabPlans:
         def col(name):
             return hdr.index(name) if name in hdr else None
         ip, idsi, ipl, idv = col("phone #"), col("dsi #"), col("plan"), col("device")
+        itr = col("tracking number")
         self.by_phone: Dict[str, dict] = {}
         self.by_dsi: Dict[str, list] = {}
+        self.track: Dict[tuple, str] = {}        # (DSI #, phone) -> the Tracking Number cell
+        self.track_order: Dict[str, set] = {}    # DSI # -> every different cell on that order
         for r in rows:
             def g(i, r=r):
                 return str(r[i]).strip() if i is not None and i < len(r) else ""
@@ -207,6 +217,8 @@ class TabPlans:
             dsi = g(idsi).upper()
             if dsi:
                 self.by_dsi.setdefault(dsi, []).append(rec)
+                self.track[(dsi, ph)] = g(itr)
+                self.track_order.setdefault(dsi, set()).add(g(itr))
         self.filled = self.missed = 0
 
     @classmethod
@@ -233,6 +245,18 @@ class TabPlans:
             return rec[key]
         self.missed += 1
         return ""
+
+    def tracking(self, phone="", dsi="") -> str:
+        """The line's Tracking Number cell, '' when it has none yet. By the
+        order AND the phone number: a number ordered twice ships in two boxes
+        (9 such numbers on the tab, 12/16). A line the order has no row for
+        takes the order's number only when every line of it has the same one."""
+        dsi = str(dsi or "").strip().upper()
+        own = self.track.get((dsi, self._digits(phone)))
+        if own is not None:
+            return own
+        same = self.track_order.get(dsi, set())
+        return next(iter(same)) if len(same) == 1 else ""
 
 
 def _filled_rec(cols, r, idx, tab, i_tn, i_spm) -> dict:
@@ -945,6 +969,7 @@ def rep_lines(cols, crew: Sequence, today: dt.date, log=print, tab=None,
             "Phone Number": g(r, "tn"),
             "Zip Code": g(r, "zip"),
             "Tier": tier_name_for(f["tier"]),
+            TRACK_COL: tab.tracking(g(r, "tn"), g(r, "spm")) if tab is not None else "",
             "DD Week": f["dd"],               # the deposit that paid it (cl.DD Date, a Sunday), if any
             "Order": g(r, "spm"),             # not shown; the cross-check matches orders by it
         }
@@ -997,6 +1022,16 @@ def _fmt_cell(col: str, v) -> str:
     if col in PAYOUT_COLS:
         return f"${float(v):,.2f}"
     return _html.escape(str(v))
+
+
+def track_cell(text: str) -> str:
+    """The Tracking Number cell: each package's full number on its own line,
+    its carrier small under it (one carrier, one word)."""
+    from automations.nds_metrics import att_order_status as A
+    by: Dict[str, list] = {}
+    for n in A.split_numbers(text):
+        by.setdefault(A.carrier_of(n), []).append(n)
+    return "<br>".join("<br>".join(nums) + f'<br><span class="dz">{c}</span>' for c, nums in by.items())
 
 
 _CSS = """
@@ -1118,6 +1153,8 @@ def html_for(rep: str, lines: List[dict], today: dt.date, weekly=None, tier=None
         bg = STATUS_COLORS.get("Active" if st == ACT_DISC else st, "FFD666")   # paid: green, like Active
         fg = STATUS_TEXT_COLORS.get(st, "000000")
         def cell(c):
+            if c == TRACK_COL:
+                return track_cell(ln.get(c))
             if c != DEVICE_COL:
                 return _fmt_cell(c, ln.get(c))
             under = " \u00b7 ".join(v for v in (fmt_phone(ln.get("Phone Number")), str(ln.get("Zip Code") or "")) if v)

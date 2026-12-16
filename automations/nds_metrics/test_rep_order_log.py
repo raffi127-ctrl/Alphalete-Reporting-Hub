@@ -50,6 +50,48 @@ def _crew():
             _row(**{"Rep": "Someone Else", "spe.TN": "2145550109", "sp.SPM Number": "DSI9"})]
 
 
+class Tracking(unittest.TestCase):
+    """Carlos 12/16: "create a column for the tracking number to the left of estimated revenue"."""
+    TAB_HDR = ["Order Date", "Phone #", "DSI #", "Plan", "Device", "Tracking Number"]
+    TAB = [["11/01/2026", "214-555-0100", "DSI1", "", "", "872000000001"],
+           ["11/12/2026", "214-555-0101", "DSI2", "", "", "1Z999AA10123456784, 872000000002, 872000000003"],
+           ["11/12/2026", "214-555-0102", "DSI2", "", "", ""],
+           ["11/20/2026", "214-555-0100", "DSI7", "", "", "872000000009"]]      # the same number, ordered again
+
+    def test_by_order_and_phone(self):
+        tab = ROL.TabPlans(self.TAB_HDR, self.TAB)
+        self.assertEqual(tab.tracking("2145550100", "DSI1"), "872000000001")
+        self.assertEqual(tab.tracking("2145550100", "dsi7 "), "872000000009")   # each order its own box
+        self.assertEqual(tab.tracking("2145550102", "DSI2"), "")                # its own row says none yet
+        self.assertEqual(tab.tracking("2145550999", "DSI2"), "")                # that order's lines differ: no guess
+        self.assertEqual(tab.tracking("2145550999", "DSI1"), "872000000001")    # one number on the whole order
+        self.assertEqual(tab.tracking("2145550100", ""), "")                    # no order: the phone alone won't do
+        self.assertEqual(ROL.TabPlans(self.TAB_HDR[:-1], [r[:-1] for r in self.TAB]).tracking("2145550100", "DSI1"), "")
+
+    def test_cell(self):
+        self.assertEqual(ROL.track_cell(""), "")
+        self.assertEqual(ROL.track_cell("872000000001"), '872000000001<br><span class="dz">FedEx</span>')
+        self.assertEqual(ROL.track_cell(self.TAB[1][5]),
+                         '1Z999AA10123456784<br><span class="dz">UPS</span>'
+                         '<br>872000000002<br>872000000003<br><span class="dz">FedEx</span>')
+
+    def test_preview_layout_only_when_asked(self):
+        cols = Cols(HDR)
+        tab = ROL.TabPlans(self.TAB_HDR, self.TAB)
+        with mock.patch("automations.nds_metrics.run.sow_rates", lambda: RATES):
+            lines = ROL.rep_lines(cols, _crew(), TODAY, tab=tab)["Esmeralda Gonzalez"]
+        plain = ROL.html_for("Esmeralda Gonzalez", lines, TODAY)
+        self.assertNotIn("Tracking Number", plain)                              # the 9am send, until he says yes
+        self.assertNotIn("872000000001", plain)
+        self.assertEqual(ROL.COLUMNS_TRACKING[6:9], ("Tier", "Tracking Number", "Est. Revenue"))
+        with mock.patch.object(ROL, "COLUMNS", ROL.COLUMNS_TRACKING):
+            page = ROL.html_for("Esmeralda Gonzalez", lines, TODAY)
+        self.assertIn("<th>Tier</th><th>Tracking Number</th><th>Est. Revenue</th>", page)
+        self.assertIn('>872000000001<br><span class="dz">FedEx</span></td>', page)
+        self.assertIn('<td class="tot lbl" colspan="8">Total</td>', page)       # the Total stays under the money
+        self.assertIn('<tr class="gap"><td colspan="13"></td></tr>', page)
+
+
 class Money(unittest.TestCase):
     def test_columns_in_carlos_order(self):
         # 11/20: Ported From / SPM Number / Wireless Order # / BAN gone; "Package" is headed "Plan" and sits

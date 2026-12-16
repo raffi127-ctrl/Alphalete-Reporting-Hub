@@ -2993,6 +2993,9 @@ def main(argv=None) -> int:
                     help="with --rep-shot: also send the AT&T comp grid picture (nds_churn.comp_grid) to "
                          "everyone who gets an order log, and with --thread-pdf post it in the thread too. "
                          "--daily does the DMs by itself on COMP_GRID_DAYS (Mon, Fri)")
+    ap.add_argument("--tracking-col", action="store_true",
+                    help="with --rep-shot: PREVIEW the Tracking Number column left of Est. Revenue (Carlos "
+                         "2026-12-16); without it the pictures keep their layout")
     ap.add_argument("--tab", action="store_true",
                     help="refresh the 'NDS Order Log' tab on the Vantura board from "
                          "today's wireless feed; alone = ONLY that, no pull, no post")
@@ -3084,6 +3087,8 @@ def main(argv=None) -> int:
         from automations.nds_metrics import rep_order_log as ROL
         which = a.rep_shot.strip().lower()
         reps = None if which in ("all", "active") else [a.rep_shot]
+        if a.tracking_col:
+            ROL.COLUMNS = ROL.COLUMNS_TRACKING
         # Carlos 11/20: "send me everything actives reps order log sheet" /
         # "send to sebastian and I" -- `active` = not Terminated on the NDS
         # Sales Board; --dm takes several Slack ids, comma-separated.
