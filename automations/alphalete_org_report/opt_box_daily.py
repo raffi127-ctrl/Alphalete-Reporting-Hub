@@ -301,8 +301,14 @@ def pull(dest_dir: Path, verbose: bool = True) -> Tuple[Path, Path]:
 
 def run(dry_run: bool = True, from_sales: str = "", from_metrics: str = "",
         targets: Optional[List[Tuple[str, str, str]]] = None,
-        logfn=print) -> int:
+        logfn=print, outcome: Optional[dict] = None) -> int:
+    """`outcome`, when given, is filled with what happened to each target:
+    {"week", "written", "missing", "failed"} — what main() records as today's
+    delivery."""
     targets = targets if targets is not None else TARGETS
+    if outcome is None:
+        outcome = {}
+    outcome.update(week=None, written=[], missing=[], failed=[])
     out_dir = Path(__file__).resolve().parents[2] / "output" / "_box_daily"
     if from_sales and from_metrics:
         sales_csv, metrics_csv = Path(from_sales), Path(from_metrics)
@@ -320,6 +326,7 @@ def run(dry_run: bool = True, from_sales: str = "", from_metrics: str = "",
         return 1
     logfn("OPT BOX-daily: week = {}; {} owner(s) with sales, national={}"
           .format(week, len(totals), national))
+    outcome["week"] = week
 
     rc = 0
     client = rfill._client()
@@ -328,17 +335,54 @@ def run(dry_run: bool = True, from_sales: str = "", from_metrics: str = "",
         if key not in totals and key not in per:
             logfn("OPT BOX-daily: {!r} not in the tracker this week — "
                   "left untouched".format(owner))
+            outcome["missing"].append(owner)
             continue
         try:
             ws = rfill.open_by_key(sheet_id, client).worksheet(tab)
         except Exception as exc:                             # noqa: BLE001
             logfn("OPT BOX-daily: x {!r}: {}".format(tab, exc))
+            outcome["failed"].append(owner)
             rc = 1
             continue
         for ln in fill_tab(ws, totals.get(key), per.get(key, {}), national,
                            week, dry_run=dry_run, logfn=logfn):
             logfn("OPT BOX-daily: {}".format(ln))
+        outcome["written"].append(owner)
     return rc
+
+
+REPORT_ID = "box_daily_calvin"
+
+
+def _record(outcome: dict) -> None:
+    """Today's delivery record: whose tab got this week's BOX numbers.
+
+    WHY (Megan 2026-12-16). This fill exited 0 whether it wrote Calvin's tab
+    or not. On 12/16 it read "'Calvin Ribera' not in the tracker this week —
+    left untouched", wrote nothing, exited 0, and that counted as a clean run.
+    A run that left the tab untouched did not deliver, so it says so here and
+    the ticket stays open with the reason instead of "nothing can confirm".
+
+    A run that never got as far as reading the week records nothing: it
+    already exits 1, and the orchestrator's alert names that.
+
+    No new ping for a miss (alert=False): a missing owner is a fact about
+    SCI's data that repeats every day until it changes, and a daily alert
+    about it is noise. Clean is the branch that closes the thread."""
+    if not outcome.get("week"):
+        return
+    from automations.shared import run_manifest
+    week = outcome["week"]
+    failed = (["{} (couldn't open the tab)".format(o)
+               for o in outcome.get("failed") or []]
+              + ["{} (not in SCI's BOX tracker, week ending {})".format(o, week)
+                 for o in outcome.get("missing") or []])
+    run_manifest.write_manifest(
+        REPORT_ID, failed=failed, succeeded=list(outcome.get("written") or []),
+        kind="part",
+        note="week ending {}: {} tab(s) filled".format(
+            week, len(outcome.get("written") or [])),
+        alert=not failed)
 
 
 def main(argv=None) -> int:
@@ -351,8 +395,16 @@ def main(argv=None) -> int:
     ap.add_argument("--from-metrics", default="",
                     help="skip the pull; read this 'Daily Tracker Metrics' csv")
     args = ap.parse_args(argv)
-    return run(dry_run=not args.write, from_sales=args.from_sales,
-               from_metrics=args.from_metrics)
+    outcome: dict = {}
+    rc = run(dry_run=not args.write, from_sales=args.from_sales,
+             from_metrics=args.from_metrics, outcome=outcome)
+    if args.write:
+        try:
+            _record(outcome)
+        except Exception as exc:  # noqa: BLE001 — the tab is already written
+            print("OPT BOX-daily: (delivery record not written: {}: {})"
+                  .format(type(exc).__name__, exc))
+    return rc
 
 
 if __name__ == "__main__":

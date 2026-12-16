@@ -30,6 +30,45 @@ WORKSHEET = "Office New Fiber Lead Penetration By Zip"
 TITLES = {k: f"{v} - Captainship Penetration Rate (ongoing)"
           for k, v in core.CAPTAIN_OWNER.items()}
 
+REPORT_ID = "captainship_penetration"
+
+
+def _record(ok: list, failed: list, scoped: bool) -> None:
+    """Today's delivery record: which captains' tabs got today's column.
+
+    WHY (Megan 2026-12-16). This report wrote nothing anyone could check, so a
+    clean run could not close its ticket: it ran clean at 05:41 and the 12/15
+    alert still read "nothing can confirm it DELIVERED". The tab column IS the
+    delivery, so the record names the captains whose column landed.
+
+    A scoped `--only` run is folded into today's earlier record. Retrying the
+    one captain that failed must close the day; a hand run of one captain must
+    not close a day another captain is still failing.
+
+    Clean is the only branch that pings (it closes the open thread). A failure
+    already exits 1, and the orchestrator alerts on that; a second voice for
+    one miss is the duplicate post incident_thread exists to stop."""
+    from automations.shared import run_manifest
+    ok, failed = list(ok), list(failed)
+    if scoped:
+        prior = run_manifest.read_manifest(REPORT_ID) or {}
+        try:
+            same_day = (dt.datetime.fromisoformat(prior.get("run_ts", "")).date()
+                        == dt.date.today())
+        except ValueError:
+            same_day = False
+        if same_day:
+            failed = sorted((set(prior.get("failed") or []) - set(ok))
+                            | set(failed))
+            ok = sorted((set(prior.get("succeeded") or []) | set(ok))
+                        - set(failed))
+    run_manifest.write_manifest(
+        REPORT_ID, failed=failed, succeeded=ok, kind="part",
+        retry_args=["--only", ",".join(failed)] if failed else [],
+        note="{} of {} captain tab(s) got today's column".format(
+            len(ok), len(ok) + len(failed)),
+        alert=not failed)
+
 
 def _download() -> str:
     from automations.shared.tableau_patchright import download_crosstab_patchright
@@ -74,9 +113,14 @@ def main(argv=None) -> int:
         print(f"  crosstab saved: {keep}")
     owners = core.parse_owners(text)
     print(f"  crosstab: {len(owners)} owners")
+    # Only a live run for TODAY is a delivery: a --dry-run wrote nothing, and a
+    # --date backfill is not today's column.
+    record = not args.dry_run and today == dt.date.today()
     if len(owners) < core.MIN_OWNERS:
         print(f"  !! only {len(owners)} owner(s) — a Tableau filter is stuck; "
               f"nothing written")
+        if record:
+            _record([], keys, scoped=bool(args.only))
         return 1
 
     failed = []
@@ -98,6 +142,12 @@ def main(argv=None) -> int:
             print(f"  ✗ {k}: {type(e).__name__}: {e}")
     print(f"\n=== done: {len(keys) - len(failed)}/{len(keys)} ok"
           f"{' — FAILED: ' + ', '.join(failed) if failed else ''} ===")
+    if record:
+        try:
+            _record([k for k in keys if k not in failed], failed,
+                    scoped=bool(args.only))
+        except Exception as e:  # noqa: BLE001 — the tabs are already written
+            print(f"  (delivery record not written: {type(e).__name__}: {e})")
     return 1 if failed else 0
 
 

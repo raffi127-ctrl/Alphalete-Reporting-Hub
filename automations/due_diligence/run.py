@@ -39,6 +39,31 @@ def _one_rep(rep: str, icd: str, *, write: bool, verbose: bool) -> int:
     return 0 if dd.found else 2
 
 
+HARVEST_REPORT_ID = "due_diligence_harvest"
+
+
+def _record_harvest(out: dict) -> None:
+    """Today's delivery record for the nightly harvest: is /dd's cache whole?
+
+    WHY (Megan 2026-12-16). The harvest's whole job is a complete cache for the
+    day, and it wrote nothing that said so, so a clean rerun could not close
+    its ticket: 12/15's reran clean at 22:41 and stayed open on "nothing can
+    confirm it DELIVERED". `complete` is the cache's own check of itself, so
+    it is the proof; the gaps are what is missing when it is not.
+
+    Clean is the only branch that pings (it closes the thread). An incomplete
+    cache already exits 1, which the orchestrator alerts on."""
+    from automations.shared import run_manifest
+    complete = bool(out.get("complete"))
+    failed = [] if complete else (
+        [str(g)[:160] for g in out.get("gaps") or []] or ["cache incomplete"])
+    run_manifest.write_manifest(
+        HARVEST_REPORT_ID, failed=failed, kind="part",
+        succeeded=["cache"] if complete else [],
+        note="DD cache complete" if complete else "DD cache incomplete",
+        alert=complete)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Due Diligence per-rep report")
     ap.add_argument("--rep", help="pull one rep and print (preview)")
@@ -88,6 +113,10 @@ def main(argv=None) -> int:
         out = harvest_dd(verbose=args.verbose)
         print(f"harvest -> {out['dir']} complete={out['complete']}"
               + (f" gaps={out['gaps']}" if out.get("gaps") else ""))
+        try:
+            _record_harvest(out)
+        except Exception as e:  # noqa: BLE001 — the cache is already written
+            print(f"  (delivery record not written: {type(e).__name__}: {e})")
         return 0 if out["complete"] else 1
 
     if args.rep:

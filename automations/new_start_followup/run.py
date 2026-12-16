@@ -215,6 +215,38 @@ def _run_funnel(args, funnel, monday, when) -> int:
     return _post(rec, body, args.live)
 
 
+# The weekday reminder publishes under the CARD id (new_start_followup, which
+# is what the "didn't run today" ticket is keyed on) and runs under its own
+# schedule id. Both read the same record.
+_REMINDER_IDS = ("new_start_followup", "new_start_daily_reminder")
+
+
+def _record_reminder(out: dict) -> None:
+    """Today's delivery record for the weekday reminder: did the post land?
+
+    WHY (Megan 2026-12-16). Nothing this mode did was written anywhere a
+    ticket could read, so a clean run could not close one: 12/15's "didn't
+    run today" stayed open after a 19:24 rerun that, being the status handle,
+    posted nothing at all. The Slack post's ts is the proof; an error on any
+    half that is switched on is a miss.
+
+    A run that found today's marker ("already sent") records nothing: the run
+    that sent it wrote today's record, and that one stays.
+
+    Clean is the only branch that pings (it closes the thread). A failed send
+    already exits 1, and the Hub publish alerts on that."""
+    from automations.shared import run_manifest
+    posted = str(out.get("slack") or "").startswith("POSTED")
+    failed = sorted({str(e).split(":", 1)[0] for e in out.get("errors") or []})
+    if not posted and "slack" not in failed:
+        failed.append("slack")
+    for rid in _REMINDER_IDS:
+        run_manifest.write_manifest(
+            rid, failed=failed, succeeded=["slack"] if posted else [],
+            kind="part", note=str(out.get("slack") or "")[:200],
+            alert=not failed)
+
+
 def _run(args) -> int:
     monday = dt.date.fromisoformat(args.monday) if args.monday else None
     when = args.when
@@ -231,6 +263,12 @@ def _run(args) -> int:
         out = group_reminders.send_all("daily", group_reminders.daily_message(),
                                        dry_run=not args.live)
         print(group_reminders.describe(out))
+        if args.live and not out.get("skipped"):
+            try:
+                _record_reminder(out)
+            except Exception as exc:  # noqa: BLE001 — the post already went out
+                print("(delivery record not written: {}: {})".format(
+                    type(exc).__name__, exc))
         return 1 if out["errors"] else 0
 
     from automations.new_start_followup import thread as thread_mod
