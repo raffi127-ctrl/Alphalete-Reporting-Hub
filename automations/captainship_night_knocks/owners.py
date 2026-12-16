@@ -78,6 +78,10 @@ OWNER_EMAILS: Dict[str, str] = {
     # captainship, doing Spectrum (Tony).
     "Kobe Cireus":         "kcireus@gmail.com",
     "Tony Chavez":         "tonycv1920@gmail.com",
+    # raf — IN 2026-12-16 (Eve OK). Vincent: captainship_drafts/config.py;
+    # Ryan: resources/owner-slack-ids.md.
+    "Vincent Dodson":      "vincentroisdodsonjr@gmail.com",
+    "Ryan Mcspadden":      "rmcspadden95@gmail.com",
     # sahil
     # Andre Burton (andre082702@gmail.com) OUT 2026-12-09: office 22041 closed
     # (Eve). Also on run.CLOSED_OFFICES so the board roster can't bring him back.
@@ -89,6 +93,11 @@ OWNER_EMAILS: Dict[str, str] = {
     "Jennifer Figueroa":   "jenniferfigueroa55@gmail.com",
     "Mercy Ohiokhai":      "mercel.management@gmail.com",
     "Sebastian Gutierrez": "sebbogutierrez@gmail.com",
+    # IN 2026-12-16 (Eve OK): placed by that day's harvest. Same addresses
+    # as captainship_drafts/config.py.
+    "Jess Lieberman":      "jlieberman5m@gmail.com",
+    "Ozzy Centeno":        "osvaldocenteno101@gmail.com",
+    "Sheree Rodriguez":    "sheree0795@gmail.com",
     # pat
     "Eric Zech":           "ericzech23@gmail.com",
     "Francisco Castillo":  "f.castillo0021@gmail.com",
@@ -111,6 +120,9 @@ OWNER_EMAILS: Dict[str, str] = {
     "Maxamad Aden":        "maxamed.hersi6292@gmail.com",  # Contacts: "Max Aden"
     "Juan Lucio":          "n.lucio326@gmail.com",
     "Zaid Arabiyat":       "zaid.m.arabiyat@gmail.com",
+    # IN 2026-12-16 (Eve OK), addresses from captainship_drafts/config.py.
+    "Atef Choudhury":      "atefchoudhury349@gmail.com",
+    "Carlos Hidalgo":      "CarlosHidalgo349@gmail.com",
     # colten
     "Colten Wright":       "coltenwrightsc@gmail.com",
     "Jose Velasquez":      "josevelasquezlsm@gmail.com",

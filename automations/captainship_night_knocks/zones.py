@@ -175,12 +175,16 @@ ICD_TIMEZONES: Dict[str, str] = {
     "George Delgado":   "America/New_York",              # Fort Myers, FL
     "Joseph Delgado":   "America/New_York",              # Fort Myers, FL
     "Jairo Ruiz":       "America/New_York",              # Doral, FL
-    # Placed by the same harvest but WAITING on Eve: no owner email on file,
-    # and adding one starts mailing a new person. Atef Choudhury Denver, CO
-    # (Mountain); Ozzy Centeno Milwaukee, WI; Vincent Dodson Lubbock, TX;
-    # Carlos Hidalgo Grand Prairie, TX; Ryan Mcspadden Plano, TX; Sheree
-    # Rodriguez Midland, TX (all Central); Jess Lieberman Boca Raton, FL
-    # (Eastern).
+    # Same harvest; owner email approved by Eve 2026-12-16.
+    "Atef Choudhury":   "America/Denver",                # Denver, CO
+    "Ozzy Centeno":     "America/Chicago",               # Milwaukee, WI
+    "Vincent Dodson":   "America/Chicago",               # Lubbock, TX
+    "Carlos Hidalgo":   "America/Chicago",               # Grand Prairie, TX
+    "Ryan Mcspadden":   "America/Chicago",               # Plano, TX
+    "Sheree Rodriguez": "America/Chicago",               # Midland, TX
+    "Jess Lieberman":   "America/New_York",              # Boca Raton, FL
+    # Muhammad Haque: the harvest read Houston, TX; Eve 2026-12-16 "haque es
+    # michigan" — the Southfield line above stands.
 }
 
 # What a wave is CALLED in the email subject and in the log. Keyed by zone so a
