@@ -2107,3 +2107,13 @@ def test_a_held_submit_names_the_control():
     assert "controller('form')" in src and "$error" in src
     # Never raises into the run -- a diagnostic must not become the failure.
     assert "except Exception" in src and "return []" in src
+
+
+def test_reading_a_tab_back_ignores_the_write_only_social():
+    """Apex never sends a stored Social back, so an empty box proves nothing."""
+    import inspect
+    src = inspect.getsource(drive._tab_reads_back_saved)
+    assert "/ssn|social/i.test" in src, (
+        "counting the Social boxes makes every saved tax tab look unsaved")
+    for model in ("MaritalStatus", "ClaimDependants", "StateToBeTaxedIn"):
+        assert model in src, "%s is what actually reads back" % model

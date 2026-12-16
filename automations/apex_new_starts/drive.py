@@ -2569,9 +2569,20 @@ def _tab_reads_back_saved(page, log=print) -> bool:
         page.wait_for_timeout(2500)
         state = page.evaluate(
             r"""() => {
+                 /* A SOCIAL IS WRITE-ONLY. Apex never sends a stored one
+                    back to the page: on a record that HAS saved, the SSN and
+                    ConfirmSSN boxes are empty and no longer required
+                    (ng-required="!vm.employeeBankInfo.CurrentSSN", read off
+                    a saved record, 2026-12-15). Counting them made every
+                    saved tax tab look unsaved. The fields that do read back
+                    are the model ones -- MaritalStatus, ClaimDependants,
+                    StateToBeTaxedIn -- and those are what is checked. */
                  const req = [...document.querySelectorAll('input, select')]
-                   .filter(e => e.offsetParent && (e.required
-                       || /ng-invalid-required/.test(e.className || '')));
+                   .filter(e => !/ssn|social/i.test(e.name || e.id || ''))
+                   .filter(e => e.offsetParent || /^(MaritalStatus|ClaimDependants|StateToBeTaxedIn)$/.test(e.name || ''))
+                   .filter(e => e.required
+                       || /ng-invalid-required/.test(e.className || '')
+                       || /^(MaritalStatus|ClaimDependants|StateToBeTaxedIn)$/.test(e.name || ''));
                  let empty = 0, bad = 0;
                  for (const e of req) {
                    if (!String(e.value || '').trim()) empty++;
