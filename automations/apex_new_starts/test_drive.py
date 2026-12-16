@@ -2137,3 +2137,21 @@ def test_a_read_back_that_finds_no_form_says_so():
     body = inspect.getsource(drive._tab_reads_back_saved)
     assert "no form on it" in body, body[-600:]
     assert "read back:" in body
+
+
+def test_a_dropdown_pick_is_committed_with_a_real_key_not_a_dispatched_one():
+    """The Beta rewrite ignores events JavaScript makes.
+
+    A JS `change` + `blur()` left Angular's model empty while the box showed
+    the word, so Apex held the tab's submit with nothing marked invalid --
+    which read as "pressed Save and nothing was posted" (2026-12-16).
+    """
+    import inspect
+    src = inspect.getsource(drive.close_list)
+    assert 'keyboard.press("Tab")' in src, "close_list must blur for real"
+    assert src.index('keyboard.press("Tab")') < src.index("dispatchEvent"), (
+        "the real key has to go first; the dispatched pair is only a fallback")
+    code = [l for l in src.splitlines()
+            if l.strip() and not l.strip().startswith("#")]
+    assert not any("keyboard.press(\"Escape\")" in l for l in code), (
+        "Escape reverts a combobox")

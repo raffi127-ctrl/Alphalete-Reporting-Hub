@@ -1306,6 +1306,23 @@ def close_list(page, *, seconds: float = 3.0) -> bool:
     A blur closes the list and KEEPS the choice -- and it is also what makes
     Apex write the hidden ...ID, which it does on blur or submit.
     """
+    # A REAL TAB, NOT A DISPATCHED ONE. Everything below used to be a
+    # JS-made `change` plus `b.blur()`, and the Beta rewrite IGNORES events
+    # JavaScript makes -- the same rule that made the dropdowns need real
+    # clicks and Rate of Pay need real keystrokes. So the row was clicked,
+    # the box showed the word, and Angular's model stayed empty: Apex then
+    # refused the tab's submit with nothing marked invalid and no request
+    # sent, which read here as "pressed Save and nothing was posted".
+    #
+    # Watched by hand on Apex's own create form (2026-12-16): a real Tab
+    # commits the pick and fills the hidden ...ID; the dispatched pair does
+    # not. Escape still must not be used -- it reverts a combobox.
+    try:
+        page.focus("[%s]" % _MARK)
+        page.keyboard.press("Tab")
+        page.wait_for_timeout(250)
+    except Exception:      # noqa: BLE001 -- not focusable, or mid-navigation
+        pass
     try:
         page.evaluate(
             """(m) => { const b = document.querySelector('[' + m + ']');
