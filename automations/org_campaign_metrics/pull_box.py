@@ -357,7 +357,7 @@ def _drops_hook(log):
     def _hook(page, viz):
         from automations.box_order_log import window
         verdicts = window.release_pinned_filters(
-            page, viz, fields=DROPS_WEEK_FILTERS, verbose=False,
+            page, viz, fields=DROPS_WEEK_FILTERS, verbose=True,
             hydrate_timeout_ms=10_000)
         log("  [box] drops weekending filter: %s" % verdicts)
         if not any(v in window.CONFIRMED_CLEAN for v in verdicts.values()):
@@ -366,7 +366,62 @@ def _drops_hook(log):
                     % window.describe_filters(page, viz))
             except Exception as exc:                        # noqa: BLE001
                 log("  [box] drops filter probe failed: %r" % (exc,))
+        _back_to_toolbar(page, viz, log)
     return _hook
+
+
+DOWNLOAD_BTN = '[data-tb-test-id="viz-viewer-toolbar-button-download"]'
+
+
+def _back_to_toolbar(page, viz, log, wait_s: int = 90) -> bool:
+    """After the release: close what it left open and wait for Download.
+
+    First live run (Lucy 2, 2026-12-16 12:40): the filter went to (All), then
+    the export's Download click timed out three times running, and Playwright
+    never even resolved the button -- the toolbar was gone from the page, not
+    just disabled. So: Escape (the release has already applied its tick), wait
+    for the button to come back, and let the requery settle. If it never does,
+    log what IS on the page and keep a screenshot, so the next fix is not a
+    guess. Never raises: the export's own attempt is what fails, loudly."""
+    import time
+    try:
+        page.keyboard.press("Escape")
+    except Exception:                                       # noqa: BLE001
+        pass
+    t0 = time.time()
+    try:
+        viz.locator(DOWNLOAD_BTN).first.wait_for(state="visible",
+                                                 timeout=wait_s * 1000)
+        page.wait_for_timeout(6000)
+        log("  [box] drops: Download button back after %ds" % (time.time() - t0))
+        return True
+    except Exception:                                       # noqa: BLE001
+        pass
+    bits = []
+    probes = (
+        ("toolbar buttons", lambda: viz.locator(
+            '[data-tb-test-id^="viz-viewer-toolbar-button"]').count()),
+        ("dialogs", lambda: viz.locator('[role="dialog"]').count()),
+        ("error banner", lambda: viz.locator(
+            '[data-tb-test-id^="banner-error-toast"]').first.inner_text(
+                timeout=2000)),
+        ("page text", lambda: " ".join(viz.locator("body").inner_text(
+            timeout=3000).split())[:300]),
+    )
+    for label, fn in probes:
+        try:
+            bits.append("%s: %s" % (label, fn()))
+        except Exception as exc:                            # noqa: BLE001
+            bits.append("%s: <%s>" % (label, type(exc).__name__))
+    log("  [box] drops: Download button still missing after %ds -- %s"
+        % (wait_s, " | ".join(bits)))
+    try:
+        shot = OUTPUT_DIR / "org_campaign_box_drops_no_toolbar.png"
+        page.screenshot(path=str(shot))
+        log("  [box] drops: screenshot kept at %s" % shot)
+    except Exception:                                       # noqa: BLE001
+        pass
+    return False
 
 
 def _drops(page, monday, sunday, log):
