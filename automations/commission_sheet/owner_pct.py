@@ -981,7 +981,8 @@ def all_in_one(svc, folder, owner):
         return {"id": aio, "name": svc.files().get(fileId=aio, fields="name",
                                                    supportsAllDrives=True).execute()["name"]}
     hits = [x for x in _children(svc, folder, f"mimeType='{SHEET_MIME}'")
-            if "all in one" in _norm(x["name"])]
+            if "all in one" in _norm(x["name"])
+            and not _norm(x["name"]).startswith("copy of")]   # version-history backups (Cy 12/16)
     if len(hits) != 1:
         raise NeedsMaud(f"{owner!r} folder has {len(hits)} 'All in One' sheets "
                         f"{[h['name'] for h in hits]} — which one gets the PNL?")
