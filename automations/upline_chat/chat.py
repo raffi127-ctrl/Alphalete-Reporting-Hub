@@ -406,9 +406,17 @@ def write_dump(els: List[Dict], tag: str) -> Path:
     DUMP_DIR.mkdir(parents=True, exist_ok=True)
     path = DUMP_DIR / "ui_{}_{}.tsv".format(
         tag, dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
-    path.write_text("\n".join("{w}\t{i}\t{role}\t{name}\t{desc}\t{value}".format(
-                                  **dict({"w": 1}, **e))
-                              for e in els), encoding="utf-8")
+    # ax.walk() rows carry no w/i/name (only the System Events dump does):
+    # the bare **e format raised KeyError 'i' on Lucy 1 (2026-12-16), which
+    # turned every failed trainer add into "stopped on this chat" -- no
+    # leaders message, Lucy never left. A dump must never stop the run.
+    rows = []
+    for n, e in enumerate(els, 1):
+        rows.append("\t".join(str(x).replace("\t", " ").replace("\n", " ") for x in (
+            e.get("w", 1), e.get("i", n), e.get("role", ""),
+            e.get("name") or e.get("title", ""), e.get("desc", ""),
+            e.get("value", ""))))
+    path.write_text("\n".join(rows), encoding="utf-8")
     return path
 
 

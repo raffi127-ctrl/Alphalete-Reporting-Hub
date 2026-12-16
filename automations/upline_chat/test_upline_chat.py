@@ -540,3 +540,18 @@ class WednesdayWhoGoesIn(unittest.TestCase):
         self.assertTrue(R._with_ask("hi", ["Zoria Johnson", "Jay Turnage"])
                         .endswith("add Zoria Johnson and Jay Turnage to this chat? 🙂"))
         self.assertEqual(R._with_ask("hi", []), "hi")
+
+
+class WriteDumpTakesWalkRows(unittest.TestCase):
+    """12/16 Lucy 1: ax.walk() rows have no 'i'/'name' -> KeyError 'i' in
+    write_dump stopped every chat whose trainer add missed."""
+
+    def test_walk_rows_dump_without_error(self):
+        from automations.upline_chat import chat as CH
+        rows = [{"role": "AXButton", "sub": "", "title": "Add Member", "desc": "",
+                 "value": "a\tb", "id": "x", "help": "", "el": object(), "depth": 2}]
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(CH, "DUMP_DIR", Path(d)):
+            path = CH.write_dump(rows, "no-add")
+            text = path.read_text(encoding="utf-8")
+        self.assertEqual(text, "1\t1\tAXButton\tAdd Member\t\ta b")
