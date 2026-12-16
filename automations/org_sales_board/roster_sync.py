@@ -108,5 +108,9 @@ EXCLUDE = (
     # --- two-week zero rule, 2026-12-08 (Eve OK). Cero WE 11.29 + 12.06, ult. venta WE 11.22.
     "Steven Rogers",        # Pat's captainship (both boxes)
     "Steven Sykes",         # Wayne's captainship (both boxes)
+    # --- two-week zero rule, 2026-12-16 (Eve). Cero en WE 12.13 y WE 12.06,
+    # ult. venta WE 11.29.
+    "Derrick Marble",       # Blake's captainship — B2B - All Units
+    "Francisco Castillo",   # Pat's captainship — Fiber New Internet + All Units
 )
 

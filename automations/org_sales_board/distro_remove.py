@@ -160,6 +160,9 @@ REMOVALS: dict = {
         # 2026-12-14 (Eve): pasan a "Jamis' Captainship", capitania nueva.
         ("Jamis Garay", "jamisgaray18@gmail.com"),
         ("Ben Krownbell", "krownbellbenjamin@gmail.com"),
+        # 2026-12-16 (Eve), regla de dos semanas: Derrick Marble (B2B - All
+        # Units, cero en WE 12.13 y WE 12.06). Sale de RECIPIENTS["blake"].
+        ("Derrick Marble", "derrick.marble@marbleconsulting.co"),
     ],
     # 2026-11-25 (Jairo, por mail): "can we remove Isaac Amish". Sale de
     # config.RECIPIENTS["jairo"] tambien.
@@ -206,6 +209,9 @@ REMOVALS: dict = {
         ("Roberto Luconi", "rluconi17@gmail.com"),
         # 2026-11-30 (Tony/Eve): Alex Touati vuelve a la capitania de Tony.
         ("Alex Touati", "skandertouati77@gmail.com"),
+        # 2026-12-16 (Eve), regla de dos semanas: Francisco Castillo (las dos
+        # cajas fiber, cero en WE 12.13 y WE 12.06). Sale de RECIPIENTS["pat"].
+        ("Francisco Castillo", "f.castillo0021@gmail.com"),
     ],
     "Khalil's Captainship": [
         ("Ayleen Gonzalez", "agonzalezz25@outlook.com"),

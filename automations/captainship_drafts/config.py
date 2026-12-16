@@ -993,7 +993,9 @@ RECIPIENTS["pat"] = [
     # OUT 2026-11-30: skandertouati77@ — Alex Touati vuelve a Tony.
     "tre.mitchell60@gmail.com",      # Tre Mitchell
     "bill@zenithmgmtinc.com",        # Bill Fischer
-    "f.castillo0021@gmail.com",      # Francisco Castillo
+    # OUT 2026-12-16 (Eve): f.castillo0021@ — Francisco Castillo, two-week zero
+    # rule (las dos cajas Fiber de Pat en 0 WE 12.13 / 12.06). Sale tambien del
+    # grupo vivo "Pat's Captainship"; si queda aca seed_groups lo repone.
     "npgilbert00@gmail.com",         # Nigel Gilbert
     "jarredhill1906@gmail.com",      # Jarred Hill
     # OUT 2026-09-08: Roberto Luconi (rluconi17@) — regla de dos semanas, fuera
@@ -1040,7 +1042,9 @@ RECIPIENTS["blake"] = [
     "jackieleroyatt@gmail.com",         # Jackie LeRoy
     "alexvcensi@gmail.com",             # Alex Censi
     "nicolaslujan17@icloud.com",        # Nicolas Lujan
-    "derrick.marble@marbleconsulting.co",  # Derrick Marble
+    # OUT 2026-12-16 (Eve): derrick.marble@ — Derrick Marble, two-week zero rule
+    # (B2B - All Units de Blake en 0 WE 12.13 / 12.06). Sale tambien del grupo
+    # vivo "Blake's Captainship"; si queda aca seed_groups lo repone.
     "mdiallo.mobility@gmail.com",       # Mamadou Diallo
     # OUT 2026-12-14 (Eve): Jamis Garay y Ben Krownbell pasan a la capitania
     # nueva de Jamis (RECIPIENTS["jamis"]). Salieron tambien del grupo vivo.

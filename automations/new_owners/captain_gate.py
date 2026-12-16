@@ -134,7 +134,8 @@ EXCLUDE: Dict[str, tuple] = {
                "Roberto Luconi",                         # 2026-09-08
                "Alex Touati",                            # 2026-11-30 -> Tony
                "Mark Anthony Ergino",                    # 2026-12-07 zero rule
-               "Steven Rogers"),                         # 2026-12-08 zero rule
+               "Steven Rogers",                          # 2026-12-08 zero rule
+               "Francisco Castillo"),                    # 2026-12-16 zero rule
     "Jess":   ("Angel Arias", "Mary Maya"),              # 2026-09-07
     # 2026-09-15 (Eve), two-week zero rule: Max Powell cerro WE 09.13 y WE 09.06
     # en 0 en B2B - All Units de Luis (ultima venta WE 08.30) y no tiene filas
@@ -168,7 +169,10 @@ EXCLUDE: Dict[str, tuple] = {
     # captainship and from these emails?" Sigue siendo ICD (oficina 17274).
     # 2026-12-14 (Eve): Jamis Garay y Ben Krownbell pasan a la capitania de Jamis.
     "Blake":  ("Alex Roberts",                           # 2026-11-24
-               "Jamis Garay", "Ben Krownbell"),          # 2026-12-14
+               "Jamis Garay", "Ben Krownbell",           # 2026-12-14
+               # 2026-12-16 (Eve), two-week zero rule: B2B - All Units en 0
+               # WE 12.13 y WE 12.06, ult. venta WE 11.29.
+               "Derrick Marble"),                        # 2026-12-16
     # 2026-11-25 (Jairo, por mail): "can we remove Isaac Amish". Oficina
     # AppStream 21190 ya en `skip` (Raf 11/23: "assume shutting down").
     "Jairo":  ("Isaac Amissah",),                        # 2026-11-25
