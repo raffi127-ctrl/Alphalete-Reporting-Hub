@@ -329,10 +329,16 @@ def _result(week_start: dt.date, *, status: str, added=(), blocked=(),
     return out
 
 
+def _fold(text) -> str:
+    """One spelling of a name, for matching what a person typed to a row."""
+    import re as _re
+    return _re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+
+
 def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = "",
              live: bool = False, log=print, genders: Dict = None,
              preview: bool = False, office_settings: Dict = None,
-             create_new=()) -> Dict:
+             create_new=(), only=()) -> Dict:
     """The whole job. Returns a result dict; raises nothing the caller must
     catch for correctness (office_jobs also guards, belt and braces).
 
@@ -350,6 +356,25 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
                        error="could not read the onboarding board: %s: %s"
                              % (type(e).__name__, str(e)[:300]))
     people = starters(from_the_board(board_rows, log=log), day=monday)
+    # ONE PERSON, WHEN ONE PERSON IS WHAT IS MISSING. Megan, 2026-12-16:
+    # "why are we running all of them when we know just one is missing".
+    # A week is thirty-odd people and forty minutes; a name that is already
+    # done is opened, read and closed again for nothing, and the answer
+    # about the one who matters arrives at the end of all of it.
+    #
+    # It FILTERS the week, never adds to it: a name the board does not
+    # carry is said out loud rather than invented, because the board is
+    # what decides who is in a week.
+    if only:
+        want = {_fold(n) for n in only}
+        keep = [p for p in people if _fold(p.get("name")) in want]
+        missed = sorted(want - {_fold(p.get("name")) for p in keep})
+        for m in missed:
+            log("  asked for %r, who is not on this week's board -- skipped"
+                % m)
+        log("  running %d of %d on the board, by name" % (len(keep),
+                                                          len(people)))
+        people = keep
     if not people:
         return _result(monday, status="none", live=live, counted=0)
 
@@ -1388,6 +1413,10 @@ def main(argv=None) -> int:
                     help="just the week's names and genders; opens nothing")
     ap.add_argument("--genders", default="",
                     help='confirmed genders as JSON, e.g. {"Ada Fournier": "Female"}')
+    ap.add_argument("--only", default="", dest="only",
+                    help='run ONLY these people from the week, as a JSON '
+                         'list, e.g. ["Ada Fournier"]. Filters the board; '
+                         'never adds anybody to it.')
     ap.add_argument("--create-new", default="", dest="create_new",
                     help='names a person has said are NEW, as a JSON list, '
                          'e.g. ["Ada Fournier"]. Each is created rather than '
@@ -1462,6 +1491,14 @@ def _from_args(args, log=print) -> Dict:
     if args.probe_create:
         return probe_create(args.office_key or "raf", log=log)
     start = dt.date.fromisoformat(args.week) if args.week else dt.date.today()
+    picked = []
+    if args.only:
+        try:
+            picked = [str(n) for n in (json.loads(args.only) or [])]
+        except (ValueError, AttributeError):
+            return {"status": "error", "refused": True,
+                    "error": "refused: --only is not a JSON list. "
+                             "Nothing was opened."}
     fresh = []
     if args.create_new:
         try:
@@ -1473,7 +1510,8 @@ def _from_args(args, log=print) -> Dict:
     return run_week(start, office_appstream=args.office,
                     office_key=args.office_key, live=args.live,
                     genders=genders, preview=args.preview, log=log,
-                    office_settings=settings, create_new=fresh)
+                    office_settings=settings, create_new=fresh,
+                    only=picked)
 
 
 def probe_create(office_key: str = "raf", log=print) -> Dict:

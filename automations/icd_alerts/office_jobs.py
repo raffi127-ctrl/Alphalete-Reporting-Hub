@@ -937,6 +937,11 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # NAMED BY A PERSON, one at a time: create these rather than
             # matching whatever record a name search turns up. Apex holds
             # years of people and a name is not a person -- see drive.triage.
+            # ONE PERSON, WHEN ONE PERSON IS WHAT IS MISSING -- see
+            # eco_run.run_week. Filters the week; never adds to it.
+            if payload.get("only"):
+                args += ["--only",
+                         json.dumps(list(payload.get("only") or []))]
             if payload.get("create_new"):
                 args += ["--create-new",
                          json.dumps(list(payload.get("create_new") or []))]

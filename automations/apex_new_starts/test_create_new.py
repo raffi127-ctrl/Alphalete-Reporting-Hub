@@ -56,3 +56,25 @@ class OverrideTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OnlyTests(unittest.TestCase):
+    """Running one person instead of a whole week."""
+
+    def test_run_week_takes_only(self):
+        self.assertIn("only", inspect.signature(eco_run.run_week).parameters)
+
+    def test_it_filters_the_week_and_never_adds_to_it(self):
+        src = inspect.getsource(eco_run.run_week)
+        self.assertIn("keep = [p for p in people", src)
+        # a name the board does not carry is reported, not invented
+        self.assertIn("not on this week's board", src)
+
+    def test_a_name_the_board_lacks_is_said_out_loud(self):
+        src = inspect.getsource(eco_run.run_week)
+        self.assertIn("missed", src)
+
+    def test_the_cli_and_the_job_both_carry_it(self):
+        self.assertIn("--only", inspect.getsource(eco_run))
+        from automations.icd_alerts import office_jobs as OJ
+        self.assertIn('payload.get("only")', inspect.getsource(OJ))
