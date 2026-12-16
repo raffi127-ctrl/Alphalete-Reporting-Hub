@@ -86,6 +86,10 @@ KEEP_TAB = "Roll Call Cleanup Keep"
 REP_SLACK_TAB = "NDS Rep Slack IDs"
 NO_EMAIL = "no email in OwnerVille to find their Slack"
 SEVERAL = "live people named like this in OwnerVille"
+# The looser OwnerVille name match (a Jr / II on the record) acts only on people
+# gone since the job went live. It also finds four who left long before that and
+# are still on Slack (look run 12/16): they wait for Carlos's OK.
+LOOSE_SINCE = dt.date(2026, 12, 14)
 KEEP_OV = "kept in OwnerVille (Carlos's call)"
 KEEP_SLACK = "kept on Slack (Carlos's call)"
 # Carlos 12/13: "check for names that have active selling under atef C ... if
@@ -149,7 +153,9 @@ def pick_ov(name: str, gone: Optional[dt.date], reps: List[dict],
     from automations.terminated_reps.ov_retire import matches
     # matches() keeps a Jr / II as a name word, so OwnerVille's 'Cole Vane II'
     # was nobody's record for the Roll Call's 'Cole Ray Vane' (12/16).
-    hits = matches(name, reps) or [r for r in reps if RL.same_person(name, r["name"])]
+    hits = matches(name, reps)
+    if not hits and gone and gone >= LOOSE_SINCE:
+        hits = [r for r in reps if RL.same_person(name, r["name"])]
     live = [h for h in hits if h.get("roster") in LIVE_ROSTERS]
     admin = [h for h in hits if h.get("roster") == "admin"]
     if admin:

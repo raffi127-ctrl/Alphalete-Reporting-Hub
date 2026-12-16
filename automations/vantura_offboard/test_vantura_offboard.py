@@ -147,6 +147,11 @@ class PickOwnerVille(unittest.TestCase):
         st, rec, email = RN.pick_ov("Cole Ray Vane", D(2026, 12, 14), reps, [])
         self.assertEqual((st, rec["pk"], email), ("ok", "1", "cv@x.com"))
 
+    def test_the_looser_match_leaves_old_leavers_alone(self):
+        reps = [rep("Cole Vane Ii", email="cv@x.com")]
+        for gone in (D(2026, 8, 10), None):
+            self.assertEqual(RN.pick_ov("Cole Ray Vane", gone, reps, [])[0], RN.NOT_FOUND)
+
     def test_the_retire_goes_by_the_records_own_name(self):
         from automations.terminated_reps.ov_retire import retire_one
         reps = [rep("Cole Vane Ii", email="cv@x.com"), rep("Cole Vance", pk="2")]
