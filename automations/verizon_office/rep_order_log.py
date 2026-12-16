@@ -65,7 +65,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from automations.nds_metrics.rep_order_log import (_CSS, DEVICE_COL, PAYOUT_COLS, PAYOUT_PCTS,
+from automations.nds_metrics.rep_order_log import (_CSS, PAYOUT_COLS, PAYOUT_PCTS,
                                                    _fmt_cell, fmt_phone)
 from automations.verizon_office import comp as C
 from automations.verizon_office import order_log_tab as OL
@@ -86,6 +86,10 @@ OUT_DIR = ROOT / "output" / "verizon_office" / "rep_order_log"
 # 2026-12-06: "can order date, activation date, approval date be in one
 # column so it takes up less space?")
 DATES_COL = "Ordered \u00b7 Activated \u00b7 Approved"
+# Its own heading: on the NDS picture the plan moved into this cell and a
+# Tracking Number column came in (Carlos 2026-12-16); Credico's file carries
+# no tracking number, and here the plan keeps its column.
+DEVICE_COL = "Device \u00b7 Phone \u00b7 Zip"
 COLUMNS = (DATES_COL, "Customer Name", "Status", DEVICE_COL, "Plan", "Tier",
            "Est. Revenue") + PAYOUT_COLS
 MONEY_COLS = ("Est. Revenue",) + PAYOUT_COLS

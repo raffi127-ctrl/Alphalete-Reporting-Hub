@@ -76,38 +76,25 @@ class Tracking(unittest.TestCase):
                          '<span class="trk">1Z999AA10123456784</span><br><span class="dz">UPS</span>'
                          '<br><span class="trk">872000000002<br>872000000003</span><br><span class="dz">FedEx</span>')
 
-    def test_preview_layout_only_when_asked(self):
-        cols = Cols(HDR)
-        tab = ROL.TabPlans(self.TAB_HDR, self.TAB)
+    def test_on_the_picture(self):
+        """The number left of Est. Revenue; the plan between the phone and the zip, no column of its own."""
         with mock.patch("automations.nds_metrics.run.sow_rates", lambda: RATES):
-            lines = ROL.rep_lines(cols, _crew(), TODAY, tab=tab)["Esmeralda Gonzalez"]
-        plain = ROL.html_for("Esmeralda Gonzalez", lines, TODAY)
-        self.assertNotIn("Tracking Number", plain)                              # the 9am send, until he says yes
-        self.assertNotIn("872000000001", plain)
-        self.assertIn("<th>Device \u00b7 Phone \u00b7 Zip</th><th>Plan</th>", plain)
-        self.assertEqual(ROL.COLUMNS_TRACKING[4:8], ("Device \u00b7 Phone \u00b7 Plan \u00b7 Zip", "Tier",
-                                                     "Tracking Number", "Est. Revenue"))
-        with mock.patch.object(ROL, "COLUMNS", ROL.COLUMNS_TRACKING):
-            page = ROL.html_for("Esmeralda Gonzalez", lines, TODAY)
-        self.assertIn("<th>Tier</th><th>Tracking Number</th><th>Est. Revenue</th>", page)
+            lines = ROL.rep_lines(Cols(HDR), _crew(), TODAY, tab=ROL.TabPlans(self.TAB_HDR, self.TAB))["Esmeralda Gonzalez"]
+        page = ROL.html_for("Esmeralda Gonzalez", lines, TODAY)
         self.assertIn('><span class="trk">872000000001</span><br><span class="dz">FedEx</span></td>', page)
-        # the plan sits between the phone and the zip; no column of its own, nothing left dangling without one
-        self.assertNotIn("<th>Plan</th>", page)
         self.assertIn('iPhone 18 Pro - 256GB - Black<br><span class="dz">214-555-0100 \u00b7 Extra \u00b7 75060</span>', page)
-        with mock.patch.object(ROL, "COLUMNS", ROL.COLUMNS_TRACKING):
-            bare = ROL.html_for("Esmeralda Gonzalez", [dict(lines[0], Plan="")], TODAY)
-        self.assertIn('<span class="dz">214-555-0100 \u00b7 75060</span>', bare)
-        self.assertIn('<td class="tot lbl" colspan="7">Total</td>', page)       # the Total stays under the money
-        self.assertIn('<tr class="gap"><td colspan="12"></td></tr>', page)
+        bare = ROL.html_for("Esmeralda Gonzalez", [dict(lines[0], Plan="")], TODAY)
+        self.assertIn('<span class="dz">214-555-0100 \u00b7 75060</span>', bare)   # no plan: nothing left dangling
+        self.assertNotIn("872000", ROL.html_for("Esmeralda Gonzalez", [dict(lines[0], **{ROL.TRACK_COL: ""})], TODAY))
 
 
 class Money(unittest.TestCase):
     def test_columns_in_carlos_order(self):
-        # 11/20: Ported From / SPM Number / Wireless Order # / BAN gone; "Package" is headed "Plan" and sits
-        # next to Next Up; Est. Revenue + the four payout columns close the table, far right
+        # 11/20: Ported From / SPM Number / Wireless Order # / BAN gone; Est. Revenue + the four payout columns
+        # close the table, far right. 12/16: the plan sits in the device's cell, Tracking Number left of Est. Revenue
         self.assertEqual(ROL.COLUMNS, ("Order Date", "Activation Date", "Customer Name", "Status",
-                                       "Device \u00b7 Phone \u00b7 Zip", "Plan", "Tier", "Est. Revenue",
-                                       "30% Payout", "40% Payout", "45% Payout", "50% Payout"))
+                                       "Device \u00b7 Phone \u00b7 Plan \u00b7 Zip", "Tier", "Tracking Number",
+                                       "Est. Revenue", "30% Payout", "40% Payout", "45% Payout", "50% Payout"))
 
     def test_payouts_and_totals(self):
         self.assertEqual(ROL.payouts(213), {"30% Payout": 63.9, "40% Payout": 85.2, "45% Payout": 95.85,
@@ -462,12 +449,13 @@ class Lines(unittest.TestCase):
         self.assertIn('</tr><tr class="gap"><td colspan="12"></td></tr><tr><td class="pdc"', page)
         self.assertLess(page.rindex(">Total</td>"), page.index("Pending / Disconnect / Cancel"))
         self.assertIn(">$66.90</td>", page)                                # 30% of 213 + the Extra plan's 10
-        self.assertIn("<th>Device \u00b7 Phone \u00b7 Zip</th><th>Plan</th><th>Tier</th>", page)
-        self.assertIn("iPhone 18 Pro - 256GB - Black<br><span class=\"dz\">214-555-0100 \u00b7 75060</span>", page)
-        self.assertIn("<th>Tier</th><th>Est. Revenue</th><th>30% Payout</th><th>40% Payout</th>"
+        self.assertIn("<th>Device \u00b7 Phone \u00b7 Plan \u00b7 Zip</th><th>Tier</th><th>Tracking Number</th>", page)
+        self.assertIn("iPhone 18 Pro - 256GB - Black<br><span class=\"dz\">214-555-0100 \u00b7 Extra \u00b7 75060</span>",
+                      page)
+        self.assertIn("<th>Tracking Number</th><th>Est. Revenue</th><th>30% Payout</th><th>40% Payout</th>"
                       "<th>45% Payout</th><th>50% Payout</th></tr>", page)          # the money is far right
         for gone in ("Ported From", "SPM Number", "Wireless Order", ">BAN<", "<th>Package</th>", "<th>Next Up</th>",
-                     "<th>Zip Code</th>", "<th>Phone Number</th>"):
+                     "<th>Zip Code</th>", "<th>Phone Number</th>", "<th>Plan</th>"):
             self.assertNotIn(gone, page)
         # the Activation/Pay Week box: 5 weeks, the current one last and highlighted (Carlos 11/20)
         cal = page[page.index("Activation/Pay Week"):page.index("Payout Levels")]

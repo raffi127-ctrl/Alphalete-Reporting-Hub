@@ -17,12 +17,21 @@ payout, 40%, 45%, and 50%, and then underneath it a total row that adds all
 those up"):
 
   Order Date | Activation Date | Customer Name | Status |
-  Device · Phone · Zip | Plan | Tier |
+  Device · Phone · Plan · Zip | Tier | Tracking Number |
   Est. Revenue | 30% Payout | 40% Payout | 45% Payout | 50% Payout
 
 (Device / Phone Number / Zip Code were three columns and Next Up its own
-until 11/20 night: Plan reads "Extra + Next Up" or just "Extra"; a BYOD line
-says "(BYOD)" on the device, an upgrade "(Upgrade)".)
+until 11/20 night, the Plan its own until 12/16: the plan reads "Extra + Next
+Up" or just "Extra"; a BYOD line says "(BYOD)" on the device, an upgrade
+"(Upgrade)".)
+
+Tracking Number (Carlos 12/16: "let's create a column for the tracking number
+to the left of estimated revenue", then on the preview "moving forward, let's
+make every version like this") = the line's full number(s) off the 'NDS Order
+Log' tab (att_order_status puts them there, Mon-Sat from 6:50), matched by
+order AND phone number (TabPlans.tracking); the carrier is small under them,
+because a picture can't be tapped. Blank = none on the tab: mostly BYOD lines
+and orders that have not shipped.
 
 Tier = the tier bonus that line pays at ("Tier 1" $30 ... "Tier 4" $110, the
 rep_tier bands; blank when it earns none -- not a port line, below Tier 1,
@@ -60,8 +69,9 @@ where Tableau shows it).
 Each payout column is that share of the line's Est. Revenue.
 The Total row sums the five money columns for the ACTIVATED week above it
 (what that Friday pays); the Pending / Disconnect / Cancel band carries no
-total -- nothing in it is paid. Everything comes off Tableau (the NDS Order
-Log tab join went with the Wireless Order # column).
+total -- nothing in it is paid. Everything comes off Tableau but the tracking
+numbers, and the plan / device of a line too new for Tableau to have them
+(both off the NDS Order Log tab).
 
 PAY WEEKS ARE THE DEPOSIT'S: Monday..Sunday, paid the Friday after that
 Sunday (Carlos 11/20 night: "It shows that Jacob got paid for Georgette M. and
@@ -152,21 +162,13 @@ MONEY_COLS = ("Est. Revenue",) + PAYOUT_COLS
 # column ("Extra + Next Up", just "Extra" without it) and "put the device,
 # phone number, and zip code all together" (device on top, number and zip
 # under it). Zip stays: reps use it to help activate a customer.
-DEVICE_COL = "Device \u00b7 Phone \u00b7 Zip"
-COLUMNS = (("Order Date", "Activation Date", "Customer Name", "Status",
-            DEVICE_COL, "Plan", "Tier") + MONEY_COLS)
-# Carlos 2026-12-16: "on the reps order log let's create a column for the
-# tracking number to the left of estimated revenue. Show me a preview." The
-# full number(s) off the 'NDS Order Log' tab (TabPlans.tracking), the carrier
-# small under them: a picture can't be tapped. Drawn only by --tracking-col
-# until he has seen it; then this becomes COLUMNS and the switch goes.
-# Same morning, after the first preview: "what it would look like if the plan
-# was put into the column that has the device, the phone, and the zip code ...
-# device, phone, plan, zip code" -- the Plan column folds into the device's.
+# Carlos 2026-12-16: "create a column for the tracking number to the left of
+# estimated revenue", and the plan "put into the column that has the device
+# ... device, phone, plan, zip code" -- no Plan column of its own any more.
+DEVICE_COL = "Device \u00b7 Phone \u00b7 Plan \u00b7 Zip"
 TRACK_COL = "Tracking Number"
-DEVICE_PLAN_COL = "Device \u00b7 Phone \u00b7 Plan \u00b7 Zip"
-COLUMNS_TRACKING = (("Order Date", "Activation Date", "Customer Name", "Status",
-                     DEVICE_PLAN_COL, "Tier", TRACK_COL) + MONEY_COLS)
+COLUMNS = (("Order Date", "Activation Date", "Customer Name", "Status",
+            DEVICE_COL, "Tier", TRACK_COL) + MONEY_COLS)
 
 
 def payouts(revenue: float) -> Dict[str, float]:
@@ -1163,10 +1165,9 @@ def html_for(rep: str, lines: List[dict], today: dt.date, weekly=None, tier=None
         def cell(c):
             if c == TRACK_COL:
                 return track_cell(ln.get(c))
-            if c not in (DEVICE_COL, DEVICE_PLAN_COL):
+            if c != DEVICE_COL:
                 return _fmt_cell(c, ln.get(c))
-            plan = str(ln.get("Plan") or "") if c == DEVICE_PLAN_COL else ""
-            under = " \u00b7 ".join(v for v in (fmt_phone(ln.get("Phone Number")), plan,
+            under = " \u00b7 ".join(v for v in (fmt_phone(ln.get("Phone Number")), str(ln.get("Plan") or ""),
                                                str(ln.get("Zip Code") or "")) if v)
             return (_html.escape(str(ln.get("Device") or ""))
                     + (f'<br><span class="dz">{_html.escape(under)}</span>' if under else ""))
