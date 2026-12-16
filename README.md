@@ -2,7 +2,7 @@
 
 Every operational README from Carlos's MacBook, gathered in one place so any device can read them. Synced twice a day (7:30am and 8:00pm Central) by `sync_readmes.sh`, after the 7pm README-updater tasks have run.
 
-_Last sync: 2026-12-15 20:00 CST_
+_Last sync: 2026-12-16 07:30 CST_
 
 **Read-only mirror.** Edit the source file on the MacBook (path shown per section), not this repo; the next sync overwrites everything here.
 
@@ -19,7 +19,7 @@ Source: `~/alphalete-readmes/`
 | [FOCUS-REPORT-CAMPAIGN-README.md](ops/FOCUS-REPORT-CAMPAIGN-README.md) | Focus Report Campaign Metrics — System README | 2026-11-29 |
 | [INDEED-ACCOUNTS-OCTO-SESSION-README.md](ops/INDEED-ACCOUNTS-OCTO-SESSION-README.md) | Indeed Accounts through Octo — session README (Nov 16 → Nov 25, 2026) | 2026-11-25 |
 | [LOCAL-OFFICE-RECRUITING-README.md](ops/LOCAL-OFFICE-RECRUITING-README.md) | Local Office Recruiting (11580) — How It Works | 2026-12-06 |
-| [LOCAL-OFFICE-SALES-CALLOUTS-README.md](ops/LOCAL-OFFICE-SALES-CALLOUTS-README.md) | Local Office Sales Call Outs — README | 2026-12-11 |
+| [LOCAL-OFFICE-SALES-CALLOUTS-README.md](ops/LOCAL-OFFICE-SALES-CALLOUTS-README.md) | Local Office Sales Call Outs — README | 2026-12-16 |
 | [LOCAL-OFFICE-SALES-CALLOUTS-SESSION-README.md](ops/LOCAL-OFFICE-SALES-CALLOUTS-SESSION-README.md) | Local Office Sales Call Outs — session README (Sep 29 → Oct 19, 2026) | 2026-10-21 |
 | [LUCY2-OPERATIONS-README.md](ops/LUCY2-OPERATIONS-README.md) | Sheets identity per machine (11/4/2026) | 2026-11-23 |
 | [ONE-ON-ONES-README.md](ops/ONE-ON-ONES-README.md) | ONE-ON-ONES README — Carlos's Monday 1:1 call | 2026-10-19 |
