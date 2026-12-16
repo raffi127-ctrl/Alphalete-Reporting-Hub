@@ -788,7 +788,9 @@ def slack_rows(cl=None, multi_only: bool = False) -> List[Dict[str, str]]:
                     many = multi_slack_rows(reply.get("text") or "", day)
                     if not many and getattr(config, "COLON_ROWS", False):
                         many = colon_slack_rows(reply.get("text") or "", day)
-                    if not multi_only:
+                    # Tre 12/15: "• Name - notes. Job Title: X ✅ (3⭐)" lines --
+                    # labeled, so never a guess; read even with multi_only.
+                    if not multi_only or getattr(config, "COLON_ROWS", False):
                         many = many or labeled_slack_rows(reply.get("text") or "", day)
                     row = None if many or multi_only else slack_row(reply.get("text") or "", day)
                     rows += many or ([row] if row else [])

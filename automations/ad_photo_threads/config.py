@@ -582,7 +582,11 @@ _MORE = [
     # #indeed-photos-algemar-kennels-office created by Eve 11/6.
     ("algemar", "Algemar Kennel", ARS_A_TO_C, "Algemar Kennel", "23965", "Se7en Summit Acquisitions",
      "C0CPJ333UQ7", "C0CGFV9U6DN",   # room moved 12/7 to #24362-algemar-kennel-24362 (Eve 12/9); was C0CFLK9MK4H
-     r"se7en\s*summit.*1st\s*round"),
+     # 12/15 the interviewer titled the morning 1st-rounds thread "EOD - 12/15 - SE7EN
+     # SUMMIT ACQUISITIONS" (and posted the real EOD recap at 4 PM under the
+     # same words). find_thread takes the day's EARLIEST match, so the morning
+     # thread wins; on a normal day the "1st Rounds" thread is earlier anyway.
+     r"se7en\s*summit.*1st\s*round|^\W*eod\W+\d{1,2}/\d{1,2}\W+se7en\s*summit"),
     # Vincent Dodson (Maddie 11/16), Relevant Specialized Connections, Lubbock
     # TX. Daily thread ":zap:*RELEVANT SPECIALIZED CONNECTIONS- 1st ROUNDS -
     # NOVEMBER 16TH*:zap:" in #24290-vincent-s-funnel-rafael-hidalgo since
