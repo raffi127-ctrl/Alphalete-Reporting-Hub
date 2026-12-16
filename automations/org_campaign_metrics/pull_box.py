@@ -31,11 +31,14 @@ Sources (all in the B2BBOXEnergyTracker workbook on the sci site; probed
       Still Open / Pending count.
   DropsTracker → 'Drops Pull' crosstab, UNPINNED. Pinning '?Dropped Date
       Weekending=<ISO>' breaks the load outright (probed 2026-08-23: the
-      crosstab dialog opens empty on every attempt), while the bare view
-      loads fine and is saved scoped to the current week. One row per
-      dropped sale with an 'Owner & Office' column and a 'Dropped Date' we
-      filter to the Mon-Sun window client-side — so a drift in the view's
-      saved scope can only ever undercount, never leak another week in.
+      crosstab dialog opens empty on every attempt), so the URL stays bare.
+      The view's SAVED weekending filter is released to (All) before the
+      export instead (Alice Cao, SCI, 2026-12-16: "clear the dropped
+      weekending filter and you'll see most recent drops" — the saved
+      value had held the export at 12/04 since 12/08). One row per dropped
+      sale with an 'Owner & Office' column and a 'Dropped Date' we filter
+      to the Mon-Sun window client-side, so (All) can't leak another week
+      in.
 
 Weeks are Mon-Sun and stamped under their SUNDAY (run.week_sunday). Values
 are display TEXT per layout.py: counts plain ints, Sales per Rep one decimal,
@@ -77,7 +80,11 @@ DROPS_SHEET = "Drops Pull"
 
 WEEK_PIN_FIELD = "Selected Weekending"       # this workbook's own caption (was "Sale Date Weekending" until 2026-09-22)
 # (No pin for DropsTracker — 'Dropped Date Weekending' in the URL kills the
-# load; see _drops.)
+# load; see _drops.) Its saved weekending filter is released to (All) in the
+# page instead. Both spellings: the URL probe used 'Dropped Date Weekending',
+# SCI calls it the "dropped weekending filter"; the one that isn't on the view
+# comes back 'absent' and costs nothing.
+DROPS_WEEK_FILTERS = ("Dropped Date Weekending", "Dropped Weekending")
 
 
 # --------------------------------------------------------------- helpers
@@ -340,18 +347,42 @@ def _download_hooked(page, url, sheet, dest, hook):
                                  pre_export=hook)
 
 
+def _drops_hook(log):
+    """pre_export(page, viz): release the saved weekending filter to (All).
+
+    Fail-soft like the order-log hook: a filter we can't reach still exports
+    (the freshness check on the CSV is what catches a capped pull), but the
+    log says which way it went, and lists the view's real filters when it
+    couldn't confirm, so the next fix doesn't start from a guess."""
+    def _hook(page, viz):
+        from automations.box_order_log import window
+        verdicts = window.release_pinned_filters(
+            page, viz, fields=DROPS_WEEK_FILTERS, verbose=False,
+            hydrate_timeout_ms=10_000)
+        log("  [box] drops weekending filter: %s" % verdicts)
+        if not any(v in window.CONFIRMED_CLEAN for v in verdicts.values()):
+            try:
+                log("  [box] drops view filters (none confirmed (All)):\n%s"
+                    % window.describe_filters(page, viz))
+            except Exception as exc:                        # noqa: BLE001
+                log("  [box] drops filter probe failed: %r" % (exc,))
+    return _hook
+
+
 def _drops(page, monday, sunday, log):
     """{manager: drop count} — DropsTracker rows whose Dropped Date falls in
     the Mon-Sun window.
 
     UNPINNED on purpose: '?Dropped Date Weekending=<ISO>' breaks the view
-    load outright (2026-08-23: crosstab dialog empty on 3/3 attempts) while
-    the bare view loads fine, saved scoped to the current week. The Dropped
-    Date column is REQUIRED — without it a scope drift on the saved view
-    would silently count other weeks' drops, which is worse than a logged
-    miss."""
+    load outright (2026-08-23: crosstab dialog empty on 3/3 attempts). The
+    saved weekending filter is what drifts instead: from 12/08 to 12/16 it
+    held the export at 12/04, so every week since read as zero drops and the
+    freshness check flagged the workbook daily (Alice Cao, SCI, 2026-12-16).
+    So the filter goes to (All) in the page before the export. The Dropped
+    Date column is REQUIRED — it is what keeps (All) to this week."""
     dest = OUTPUT_DIR / "org_campaign_box_drops.csv"
-    _download(page, BASE + "DropsTracker?:refresh=yes", DROPS_SHEET, dest, log)
+    _download_hooked(page, BASE + "DropsTracker?:refresh=yes", DROPS_SHEET,
+                     dest, _drops_hook(log))
     rows = _read(dest)
     if not rows:
         raise RuntimeError("Drops Pull export came back empty")
