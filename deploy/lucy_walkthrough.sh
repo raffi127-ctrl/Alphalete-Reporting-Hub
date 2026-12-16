@@ -90,6 +90,26 @@ Nothing here needs a password except step 1, which asks for this Mac's.
 TXT
 pause "Press Return to start."
 
+# ---------------------------------------------------------------- 0. macOS
+# Every running Lucy is on macOS 26 (Lucy 3 — also a 2020 M1 — on 26.6.2,
+# 2026-12-16). Lucy 5 & 6 came used, likely on something older. An older macOS
+# asks for permissions differently (Messages, Full Disk Access) and is not what
+# the rest of this was proven on, so it is updated FIRST, not "close enough".
+MIN_MACOS=26
+MAC_VER="$(sw_vers -productVersion 2>/dev/null)"
+MAC_MAJOR="${MAC_VER%%.*}"
+case "$MAC_MAJOR" in
+    ''|*[!0-9]*) ;;   # unreadable: don't block on it
+    *) if [ "$MAC_MAJOR" -lt "$MIN_MACOS" ]; then
+           head2 "Before anything: update macOS"
+           bad "This Mac is on macOS $MAC_VER. The other Lucys are on macOS $MIN_MACOS."
+           say "Open System Settings → General → Software Update and install the"
+           say "newest macOS (the Mac restarts). Then open Terminal and run this"
+           say "same line again."
+           exit 1
+       fi ;;
+esac
+
 # ---------------------------------------------------------------- 1. install
 head2 "1 of 5 · Install the Hub"
 

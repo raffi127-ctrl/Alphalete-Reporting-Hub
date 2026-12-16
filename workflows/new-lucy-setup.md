@@ -68,6 +68,7 @@ Each of these is a real check, and passing the step before doesn't count:
 |---|---|---|
 | Logins | `lucy login_check --machine "Lucy N"` | "BOTH logins are live" (AppStream reads "off on purpose") |
 | Setup | over SSH | autoLoginUser set · `fdesetup` Off · `pmset autorestart 1` |
+| Same as Lucy 3 & 4 | over SSH, side by side with Lucy 3: `sw_vers`, `pmset -g custom`, `defaults -currentHost read com.apple.screensaver idleTime`, `defaults read /Library/Preferences/com.apple.SoftwareUpdate`, `launchctl list \| grep alphalete` | macOS 26+ · sleep/displaysleep/disksleep/standby 0, autorestart/womp/powernap/tcpkeepalive 1 · screen saver 0 · the four auto-update switches on · wifi-selfheal loaded (Megan 2026-12-16: "EXACTLY like the others") |
 | Remote restart allowed | `sudo -n /usr/bin/pmset -g` over SSH | succeeds. **Don't test with `sudo -n true`**: the rule only covers pmset/shutdown/reboot, so that test fails even when it's set up right |
 | Session refreshing | `diag` twice, 6+ min apart | the age is **younger** the second time |
 | Texting | re-run the Messages step (**ask Megan first**: it posts a line and a picture to Admin Staff) | both arrive → set `can_text=True` in fleet.py |

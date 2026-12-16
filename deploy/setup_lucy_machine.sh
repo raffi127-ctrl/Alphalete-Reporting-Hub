@@ -100,6 +100,34 @@ bold "[3b] Restart automatically after a power failure"
 sudo pmset -a autorestart 1 >/dev/null 2>&1 \
     || MANUAL+=("System Settings → Energy → 'Start up automatically after a power failure'")
 
+# ----- EXACTLY like the running Lucys (Megan 2026-12-16: "set up EXACTLY like
+# the others"). Everything below was read off Lucy 3 and Lucy 4 over SSH that
+# day and was set nowhere in this script, so a new box only matched them where
+# macOS defaults happened to agree.
+#
+# The rest of their power settings. Its own line: a key this Mac doesn't know
+# must not undo the sleep line above.
+bold "[3c] The rest of the power settings, as on Lucy 3 and 4"
+sudo pmset -a standby 0 powernap 1 tcpkeepalive 1 networkoversleep 0 ttyskeepawake 1 \
+    >/dev/null 2>&1 \
+    || MANUAL+=("couldn't set standby/powernap/tcpkeepalive — compare 'pmset -g' with Lucy 3")
+
+# No screen saver (both: idleTime 0). Display sleep is off above, but the screen
+# saver is a separate per-USER switch — no sudo — and the screen lock follows it.
+bold "[3d] Screen saver off"
+defaults -currentHost write com.apple.screensaver idleTime -int 0 \
+    || MANUAL+=("System Settings → Lock Screen → 'Start Screen Saver when inactive' → Never")
+
+# Software updates the way both have them.
+bold "[3e] Automatic updates, as on Lucy 3 and 4"
+_UPD_OK=1
+for _k in AutomaticDownload AutomaticallyInstallMacOSUpdates ConfigDataInstall CriticalUpdateInstall; do
+    sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate "$_k" -bool true \
+        >/dev/null 2>&1 || _UPD_OK=0
+done
+[ "$_UPD_OK" = 1 ] \
+    || MANUAL+=("System Settings → General → Software Update → Automatic Updates: turn all of them on")
+
 # ----- Passwordless sudo for pmset/shutdown/reboot, so sleep and reboots can be
 # driven through the queue later. Lucy 2 and Lucy 3 both refuse SSH, so a box
 # with no NOPASSWD entry has NO remote path to these at all — and adding one
@@ -187,10 +215,14 @@ cd "$HOME/recruiting-report"
 # keep-awake          caffeinate -s, so launchd's 4am job isn't deferred
 # orchestrator-schedule-guard  nightly 02:45 re-bootstrap so launchd can't hold
 #                     a stale schedule after a git pull
+# wifi-selfheal       every 2 min an internet check; after ~6 min offline it
+#                     turns Wi-Fi off and on. On every Lucy since 2026-10-20 but
+#                     installed by hand until Lucy 5 & 6 (2026-12-16). Leaves a
+#                     wired box alone, no root.
 # day-orchestrator is deliberately NOT installed here — putting a machine on the
 # 4am clock is a separate "this box is live now" decision:
 #     lucy rerun install_orchestrator_agent --machine "<name>"
-for agent in mini-control mini-control-read mini-control-text session-holder keep-awake orchestrator-schedule-guard; do
+for agent in mini-control mini-control-read mini-control-text session-holder keep-awake orchestrator-schedule-guard wifi-selfheal; do
     if ./.venv/bin/python automations/day_orchestrator/install_agent.py "$agent"; then
         echo "  $agent ✓"
     else
