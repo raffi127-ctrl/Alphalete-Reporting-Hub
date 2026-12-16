@@ -132,8 +132,23 @@ def is_new_failure(data: dict, *, captain_key: str, label: str,
                    for f in (data.get("failures") or []))
 
 
+def _failure_office(f: dict) -> str:
+    """The office an office failure is about: every reason starts with the
+    office's display name and " — " (run.py capture_boards / send_wave)."""
+    return " ".join((f.get("reason") or "").split(" — ", 1)[0].lower().split())
+
+
 def office_failures(data: dict) -> List[Dict[str, str]]:
-    return [f for f in (data.get("failures") or []) if f.get("kind") == "office"]
+    """Office failures whose owner STILL has no mail tonight.
+
+    A failure a later tick fixed is not one: on 12/15 Sebastian Gutierrez's
+    board failed and Mercy Ohiokhai's send hit a DNS blip, the next tick
+    mailed both, and the morning notice still told Eve they "got no email".
+    The state file is one night's, so the office name alone identifies its
+    sent marker."""
+    sent = {m.rsplit(":", 1)[0] for m in (data.get("offices") or {})}
+    return [f for f in (data.get("failures") or [])
+            if f.get("kind") == "office" and _failure_office(f) not in sent]
 
 
 def wave_failures(data: dict) -> List[Dict[str, str]]:
