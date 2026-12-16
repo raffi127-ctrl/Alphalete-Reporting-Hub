@@ -415,7 +415,7 @@ def write_dump(els: List[Dict], tag: str) -> Path:
         rows.append("\t".join(str(x).replace("\t", " ").replace("\n", " ") for x in (
             e.get("w", 1), e.get("i", n), e.get("role", ""),
             e.get("name") or e.get("title", ""), e.get("desc", ""),
-            e.get("value", ""))))
+            e.get("value", ""), e.get("id", ""))))
     path.write_text("\n".join(rows), encoding="utf-8")
     return path
 
@@ -849,6 +849,25 @@ def _member_nums(els: List[Dict]) -> set:
             if len(re.sub(r"\D", "", d["desc"])) >= 10}
 
 
+def _panel_add_btn(els: List[Dict]) -> Optional[Dict]:
+    """The details panel's plain 'Add' button (Lucy 1, 12/16: the label is
+    'Add', not 'Add Member'). The message bar has an 'add' button too (the
+    attachments +), so only an 'add' that sits AFTER the last member and
+    BEFORE 'Leave this Conversation' in the panel counts -- never the one by
+    the message box."""
+    from automations.upline_chat import ax
+    pos = {id(d): n for n, d in enumerate(els)}
+    members = _members(els)
+    leave = _leave_btn(els)
+    if not members or not leave:
+        return None
+    lo = max(pos[id(m)] for m in members)
+    hi = pos[id(leave[0])]
+    hits = [d for d in ax.find(els, role="AXButton", label="add", exact=True)
+            if lo < pos[id(d)] < hi]
+    return hits[0] if len(hits) == 1 else None
+
+
 def add_member_open_chat(phone: str, log=print) -> str:
     """Add `phone` to the chat whose details panel is open. '' only when the
     panel then shows one more member (or their number). NOT YET RUN ON LUCY 1
@@ -874,6 +893,8 @@ def add_member_open_chat(phone: str, log=print) -> str:
             btn = hit[0]
             break
     if btn is None:
+        btn = _panel_add_btn(els)
+    if btn is None:
         return "no Add Member button on the details panel (layout saved: %s)" \
             % write_dump(els, "no-add")
     ax.press(btn["el"])
@@ -884,6 +905,9 @@ def add_member_open_chat(phone: str, log=print) -> str:
         els.extend(pool)
     boxes = [d for d in els if d["role"] in ("AXTextField", "AXTextArea")
              and "messageBodyField" not in d["id"]
+             # Lucy 1's message box reads desc 'Message' (12/16 layout); the
+             # id alone isn't proof, so never type into anything called that.
+             and (d["desc"] + d["title"]).strip().lower() not in ("message", "imessage")
              and "search" not in (d["desc"] + d["title"] + d["id"]).lower()]
     if not boxes:
         path = write_dump(els, "add-no-box")

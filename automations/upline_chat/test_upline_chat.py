@@ -554,4 +554,57 @@ class WriteDumpTakesWalkRows(unittest.TestCase):
                 mock.patch.object(CH, "DUMP_DIR", Path(d)):
             path = CH.write_dump(rows, "no-add")
             text = path.read_text(encoding="utf-8")
-        self.assertEqual(text, "1\t1\tAXButton\tAdd Member\t\ta b")
+        self.assertEqual(text, "1\t1\tAXButton\tAdd Member\t\ta b\tx")
+
+
+def _pure_find(els, role="", ident="", label="", exact=False):
+    # ax.find's own logic; the real ax module loads macOS frameworks.
+    lab = label.lower()
+    out = []
+    for d in els:
+        if role and d["role"] != role:
+            continue
+        if ident and ident not in d["id"]:
+            continue
+        texts = [d["title"].strip().lower(), d["desc"].strip().lower()]
+        if lab and ((exact and lab not in texts)
+                    or (not exact and not any(lab in x for x in texts))):
+            continue
+        out.append(d)
+    return out
+
+
+class PanelAddButton(unittest.TestCase):
+    """12/16 Lucy 1: the panel's button reads 'Add'; the message bar's
+    attachments button reads 'add' too and must never be the one pressed."""
+
+    def setUp(self):
+        import sys
+        fake = SimpleNamespace(find=_pure_find)
+        p = mock.patch.dict(sys.modules, {"automations.upline_chat.ax": fake})
+        p.start()
+        self.addCleanup(p.stop)
+        import automations.upline_chat as pkg
+        q = mock.patch.object(pkg, "ax", fake, create=True)
+        q.start()
+        self.addCleanup(q.stop)
+
+    def _el(self, role, desc="", ident=""):
+        return {"role": role, "title": "", "desc": desc, "id": ident,
+                "value": "", "sub": "", "help": "", "el": object()}
+
+    def test_picks_the_add_under_the_members(self):
+        from automations.upline_chat import chat as CH
+        bar = self._el("AXButton", "add")
+        panel = self._el("AXButton", "Add")
+        els = [bar, self._el("AXTextField", "Message"),
+               self._el("AXButton", "+1 (210) 555-0100", "AvatarView-GroupParticipant-1"),
+               self._el("AXButton", "+1 (432) 555-0101", "AvatarView-GroupParticipant-2"),
+               panel, self._el("AXCheckBox", "Hide Alerts"),
+               self._el("AXButton", "Leave this Conversation")]
+        self.assertIs(CH._panel_add_btn(els), panel)
+
+    def test_no_members_or_no_leave_presses_nothing(self):
+        from automations.upline_chat import chat as CH
+        els = [self._el("AXButton", "add"), self._el("AXButton", "Add")]
+        self.assertIsNone(CH._panel_add_btn(els))
