@@ -62,6 +62,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from automations.ad_ledger import indeed, store
+from automations.oat_processing import indeed_signin as S
 from automations.oat_processing import octo_lookup as O
 
 OFFICE_ID = "11580"
@@ -255,7 +256,8 @@ def _cookie_note(browser, title: str) -> None:
 
 def one_account(p, prof: Dict, st: Dict, today: dt.date, backfill_from: Optional[dt.date],
                 redo: bool, bill: Optional[Dict] = None, shot_dir=None,
-                names: Optional[List[Dict]] = None, look: Optional[Dict] = None) -> str:
+                names: Optional[List[Dict]] = None, look: Optional[Dict] = None,
+                office_id: str = "") -> str:
     title = prof["title"]
     account = store.account_name(title)
     ws = O.octo_start(prof["uuid"], _log)
@@ -271,6 +273,11 @@ def one_account(p, prof: Dict, st: Dict, today: dt.date, backfill_from: Optional
     browser = None
     try:
         browser = p.chromium.connect_over_cdp(ws, timeout=60000)
+        if office_id in S.AUTO_SIGNIN_OFFICES:
+            # SIGNED OUT = NOTHING BELOW CAN BE READ (Carlos 2026-12-16; the 8pm and
+            # 4am sweeps had read 1 account of 17). Back in with its own Google
+            # account first; what needs a person is skipped as before.
+            S.ensure_signed_in(browser.contexts[0], prof, _log, O)
         if bill is not None:
             # first, and on its own tab: a ledger read that fails below must not cost the billing check
             b = bill[title] = O.billing_on(browser.contexts[0], title, shot_dir, _log)
@@ -390,7 +397,7 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
                 O._write_lock()                         # keep the lock young on a long backfill
                 t1 = time.time()
                 result[prof["title"]] = one_account(p, prof, st, today, backfill_from, redo, bill, shot_dir,
-                                                    names, look)
+                                                    names, look, office_id=str(office_id))
                 store.save(office_id, st)
                 _log("%-30s %s  (%.0fs)" % (prof["title"], result[prof["title"]], time.time() - t1))
                 # EACH ACCOUNT'S NUMBERS GO ON THE LIST AS SOON AS IT IS DONE

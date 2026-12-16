@@ -267,11 +267,33 @@ SPAM_SWEEP_OFFICES = {"11580"}
 OVERRIDE_OFFICES = {"11580"}
 PREFILL = False
 
+# NIGHT PREFILL (Carlos 2026-12-16: "starting at 1 a.m., what you do is every
+# hour you go through and you see all of the names ... ready to be sent to the
+# call list ... and then you grab all the phone numbers and the emails. That
+# way, once the time for you to start sending ... hits, you have all the phone
+# numbers and the emails ready to go. Kind of how we planned out for Friday").
+# The weekend prefill, once an hour from 1 AM to the first push. Each pass also
+# leaves the list of who still has no number; the Octo lookup that follows it at
+# :20 (oat_processing/octo_lookup.NIGHT_SLOTS) reads those off Indeed.
+NIGHT_PREFILL_OFFICES = {"11580"}
+NIGHT_START = (1, 0)
+NIGHT_LAST_START = (5, 5)        # a later pass would still be walking at the first push
+
+
+def night_now(now: Optional[dt.datetime] = None, office=None) -> bool:
+    """Is it the prefill part of the night for this office (1 AM to DAY_START)?"""
+    now = now or dt.datetime.now()
+    return (str(office or "") in NIGHT_PREFILL_OFFICES
+            and NIGHT_START <= (now.hour, now.minute) < DAY_START)
+
 
 def weekend_mode(live: bool, office, now: Optional[dt.datetime] = None):
     """(live, prefill, log line). In the quiet window an office in
     PREFILL_OFFICES walks with live=False and prefill=True (reads, sends
     nobody); any other office gets prefill=None = skip the run, as before."""
+    if live and night_now(now, office):
+        return (False, True, "night: nobody is sent before %d:%02d -- reading numbers "
+                "and emails off resumes for the morning push (prefill)" % DAY_START)
     if not (live and quiet_now(now)):
         return live, False, ""
     if str(office or "") in PREFILL_OFFICES:
@@ -427,7 +449,15 @@ def pick_office(now: Optional[dt.datetime] = None,
         if _past_stop(now, oid):
             continue
         gap = _since(_office_last_start(st, oid, len(ids) == 1), now)
-        if gap is not None and gap < dt.timedelta(minutes=EVERY_MINUTES):
+        if night_now(now, oid):
+            # once per clock hour, on the hour
+            if ((now.hour, now.minute) > NIGHT_LAST_START
+                    or (gap is not None
+                        and now - gap >= now.replace(minute=0, second=0, microsecond=0))):
+                continue
+        elif not in_window(now):
+            continue
+        elif gap is not None and gap < dt.timedelta(minutes=EVERY_MINUTES):
             continue
         due_now.append((oid, gap if gap is not None else dt.timedelta(days=999)))
     if not due_now:
@@ -441,7 +471,9 @@ def pick_office(now: Optional[dt.datetime] = None,
 
 def due(now: Optional[dt.datetime] = None) -> bool:
     now = now or dt.datetime.now()
-    if not in_window(now) or _lock_held(now.timestamp()):
+    if not in_window(now) and not any(night_now(now, o) for o in office_ids()):
+        return False
+    if _lock_held(now.timestamp()):
         return False
     return pick_office(now) is not None
 
@@ -1817,6 +1849,8 @@ def _note_wall(walled: bool, office=None) -> None:
     today = dt.date.today().isoformat()
     if st.get("wall_alert_day") == today:
         return
+    if night_now(None, key):
+        return                  # nobody is at that desk at 2 AM; the first push alerts
     st["wall_alert_day"] = today
     _save_state(st)
     try:

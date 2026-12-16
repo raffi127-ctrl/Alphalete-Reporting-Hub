@@ -421,7 +421,8 @@ class TheWholeMorning(unittest.TestCase):
                 {"snapshot": "oat-flagged-2026-11-16.json", "listed": 1, "skipped_recent": 0})
         order = []
 
-        def fake_lookup(ws, items, log, deadline=None):
+        def fake_lookup(ws, items, log, deadline=None, prof=None):
+            self.assertEqual(prof["title"], "Peak Sales Strategies", "his office: signed back in if needed")
             order.append(("names", [i["name"] for i in items]))
             return [dict(items[0], status="found", phone="817-555-1234", shown_as="Edgar H")]
 
@@ -642,6 +643,7 @@ class ItShips(unittest.TestCase):
         listed = (REPO / "automations/icd_alerts/agent_files.txt").read_text()
         for rel in ("automations/oat_processing/octo_lookup.py",
                     "automations/oat_processing/octo_profiles.json",
+                    "automations/oat_processing/indeed_signin.py",
                     "automations/oat_processing/octo_kick.json"):
             self.assertIn(rel, AGENT_FILES)
             self.assertIn(rel + "\n", listed)
@@ -653,7 +655,8 @@ class ItShips(unittest.TestCase):
         self.assertEqual([m for m in top if m.startswith("automations")], [])
         lazy = {n.module for n in ast.walk(tree)
                 if isinstance(n, ast.ImportFrom) and n.module and n.module.startswith("automations")}
-        self.assertEqual(lazy, {"automations.icd_alerts"}, "config, relay, resume_push: all shipped")
+        self.assertEqual(lazy, {"automations.icd_alerts", "automations.oat_processing"},
+                         "config, relay, resume_push, indeed_signin: all shipped")
 
     def test_the_agents_tick_kicks_it_inside_a_try(self):
         src = (REPO / "automations/icd_alerts/run.py").read_text()

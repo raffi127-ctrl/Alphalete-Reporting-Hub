@@ -121,6 +121,9 @@ AGENT_FILES = [
     # computer at 5am for the walk's no-number list (Carlos 2026-11-16).
     "automations/oat_processing/octo_lookup.py",
     "automations/oat_processing/octo_profiles.json",
+    # Signs a signed-out Indeed account back in with its own Google account
+    # before its lookups; types nothing (Carlos 2026-12-16).
+    "automations/oat_processing/indeed_signin.py",
     # A run-now request for that run, read by every tick (octo_lookup.kick_request).
     "automations/oat_processing/octo_kick.json",
     # The Await text's interview times, retuned to the clock before each live

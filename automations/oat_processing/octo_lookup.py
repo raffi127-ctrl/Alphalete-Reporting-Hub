@@ -107,6 +107,17 @@ API_PORT = int(os.environ.get("OCTO_API_PORT", "58888"))
 # accounts get opened twice in one afternoon.
 SLOTS = (("am", (5, 0), (7, 0), True),
          ("pm", (15, 30), (17, 30), False))
+# THE NIGHT LOOKUPS (Carlos 2026-12-16: "starting at 1 a.m. ... every hour ...
+# see all the names, and then you grab all the phone numbers and the emails ...
+# you can just start it at 1 a.m. every day"). Twenty minutes after each night
+# prefill pass (resume_push.NIGHT_PREFILL_OFFICES) has listed who still has no
+# number: those people only, no billing, and only the accounts they applied
+# through are opened. The 4am hour is the ad ledger's sweep, which does the same
+# lookups in its own opening, and 5am is the "am" slot above.
+NIGHT_OFFICES = {"11580"}
+NIGHT_SLOTS = (("night1", (1, 20), (2, 0), True),
+               ("night2", (2, 20), (3, 0), True),
+               ("night3", (3, 20), (3, 50), True))
 # ONE OPENING PER ACCOUNT, NOT TWO (Carlos 2026-12-01, told his accounts were
 # opened five times a day -- this run at 5am and 1pm, the ad ledger at 6:15,
 # 2:15 and 9:15: "why so often? lets do once at 4am, once at 12pm, and then
@@ -1020,8 +1031,43 @@ def _pick_candidate(page, name: str):
     return None, shown
 
 
+# An address in the resume Indeed shows on the candidate's own page. Indeed's
+# relay addresses ("conversation-...@indeedemail.com") are already on the
+# applicant's AppStream record, so they are not news.
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+
+
+def pick_email(text, own_domains=()) -> str:
+    """The applicant's own address out of a page's words, or ''. Skips Indeed's
+    and the hiring account's. Two different ones = unsure = ''."""
+    own = {domain(d) for d in own_domains or () if d}
+    got = []
+    for m in EMAIL_RE.findall(str(text or "")):
+        e = m.strip(".").lower()
+        dom = e.split("@")[-1]
+        if dom in own or dom.endswith("indeed.com") or dom.endswith("indeedemail.com"):
+            continue
+        if e not in got:
+            got.append(e)
+    return got[0] if len(got) == 1 else ""
+
+
+def candidate_email(page, own_domains=()) -> str:
+    """pick_email over the candidate page and the resume frame in it. Never raises."""
+    words = [body_text(page)]
+    try:
+        for fr in page.frames[1:]:
+            try:
+                words.append(fr.evaluate("() => document.body ? document.body.innerText : ''") or "")
+            except Exception:  # noqa: BLE001 -- a frame that is gone or not ours
+                continue
+    except Exception:  # noqa: BLE001
+        pass
+    return pick_email("\n".join(words), own_domains)
+
+
 def lookup_names(ws: str, items: List[Dict], log=_log,
-                 deadline: Optional[float] = None) -> List[Dict]:
+                 deadline: Optional[float] = None, prof: Optional[Dict] = None) -> List[Dict]:
     """One account: Playwright on the profile's debug endpoint, the Candidates
     list once, then per name: search box -> the row -> Call -> the pop-up.
     Returns one result per item: status in found / not_in_account /
@@ -1031,7 +1077,7 @@ def lookup_names(ws: str, items: List[Dict], log=_log,
     sync_playwright = _sync_playwright()
     with sync_playwright() as p:
         browser = p.chromium.connect_over_cdp(ws, timeout=60000)
-        return lookup_names_on(browser.contexts[0], items, log, deadline)
+        return lookup_names_on(browser.contexts[0], items, log, deadline, prof)
 
 
 def _tidy_tabs(ctx, mine=None) -> int:
@@ -1053,13 +1099,16 @@ def _tidy_tabs(ctx, mine=None) -> int:
 
 
 def lookup_names_on(ctx, items: List[Dict], log=_log,
-                    deadline: Optional[float] = None) -> List[Dict]:
+                    deadline: Optional[float] = None, prof: Optional[Dict] = None) -> List[Dict]:
     """lookup_names on a context somebody else already holds -- the ad
     ledger's sweep, which has every account open at its own times anyway
     (Carlos 2026-12-02: "why don't you see what indeed account the ad came
     from and go straight to the octobrowser account to grab the phone
-    number?" ... "check it at the new times"). Same steps, same results."""
+    number?" ... "check it at the new times"). Same steps, same results.
+    `prof` (the Octo profile) lets a signed-out account be signed back in with
+    its own Google account first (indeed_signin); without it, it is skipped."""
     results: List[Dict] = []
+    signin = ""
     deadline = deadline or (time.time() + ACCOUNT_BUDGET_MIN * 60)
     pages = [pg for pg in ctx.pages if "employers.indeed.com/candidates" in pg.url]
     page = pages[-1] if pages else ctx.new_page()
@@ -1102,8 +1151,14 @@ def lookup_names_on(ctx, items: List[Dict], log=_log,
             # has no candidates either, and Carlos's rule for a person who is not
             # on Indeed is to remove them: five signed-out accounts read "not in
             # the list" that day for six people nobody had looked at.
+            if signed_out(page) and prof is not None and not signin:
+                from automations.oat_processing import indeed_signin
+                signin = indeed_signin.ensure_signed_in(ctx, prof, log)
+                page.goto(LIST_URL, wait_until="domcontentloaded", timeout=60000)
+                time.sleep(8)
             if signed_out(page):
                 rec["status"] = stopped = "signed_out"
+                rec["signin"] = signin
                 results.append(rec)
                 log("    %-28s not looked up: this account is signed out of Indeed" % name)
                 continue
@@ -1186,10 +1241,11 @@ def lookup_names_on(ctx, items: List[Dict], log=_log,
                 time.sleep(3)
                 pop = dialog_text(page)
             phone = parse_phone(pop)
+            rec["email"] = candidate_email(page, (prof or {}).get("domains") or [it.get("domain")])
             if phone:
                 rec["phone"] = phone
                 rec["status"] = "found"
-                log("    %-28s number read off the Call pop-up" % name)
+                log("    %-28s number read off the Call pop-up%s" % (name, " + email" if rec["email"] else ""))
             else:
                 rec["status"] = "popup_no_number"
                 rec["popup"] = pop[:200]
@@ -1209,7 +1265,8 @@ def lookup_names_on(ctx, items: List[Dict], log=_log,
                 pass
         results.append(rec)
         time.sleep(PAUSE_S)
-    _tidy_tabs(ctx, None if pages else page)
+    if not signin.startswith("NEEDS A PERSON"):     # that page is the one they have to finish
+        _tidy_tabs(ctx, None if pages else page)
     return results
 
 
@@ -1585,6 +1642,9 @@ def run(office_id, *, names: Optional[List[str]] = None, account: str = "",
         found_rows: List[Dict] = []
         walled_accounts = 0
         restarted = False
+        needs_person: List[str] = []
+        from automations.oat_processing import indeed_signin
+        auto_signin = office_id in indeed_signin.AUTO_SIGNIN_OFFICES
         shot_dir = (_out_dir() / ("octo-billing-%s" % today.isoformat())) if billing else None
         for pr, its in plan:
             title = pr["title"]
@@ -1632,13 +1692,15 @@ def run(office_id, *, names: Optional[List[str]] = None, account: str = "",
                     summary["billing"][title] = label
                 continue
             # the names
+            stuck_signin = ""
             results: List[Dict] = []
             if its:
                 for attempt in range(2):
                     try:
                         results = lookup_names(ws, its, log,
                                                deadline=min(run_deadline,
-                                                            time.time() + ACCOUNT_BUDGET_MIN * 60))
+                                                            time.time() + ACCOUNT_BUDGET_MIN * 60),
+                                               prof=pr if auto_signin else None)
                         break
                     except Exception as e:  # noqa: BLE001
                         msg = "%s: %s" % (type(e).__name__, str(e)[:160])
@@ -1663,6 +1725,16 @@ def run(office_id, *, names: Optional[List[str]] = None, account: str = "",
                     walled_accounts += 1
                 summary["accounts"][title] = "%d of %d found" % (n_found, len(its))
                 log("[octo] %s: %d of %d found" % (title, n_found, len(its)))
+                stuck_signin = next((r["signin"] for r in results
+                                     if str(r.get("signin") or "").startswith("NEEDS A PERSON")), "")
+                if n_found and not dry:
+                    # ON THE LIST AS SOON AS THE ACCOUNT IS DONE (2026-12-16), as the
+                    # ad ledger's sweep does: a run cut short keeps what it read. The
+                    # merge is by name + account, so the save at the end is safe.
+                    try:
+                        write_csv(csv_path(), merge_rows(read_csv(csv_path()), found_rows, today))
+                    except OSError as e:
+                        log("    early save failed (%s)" % type(e).__name__)
             # the billing
             if billing and time.time() < run_deadline:
                 b = check_billing(ws, title, shot_dir, log)
@@ -1681,7 +1753,13 @@ def run(office_id, *, names: Optional[List[str]] = None, account: str = "",
                     log("[octo] %s: billing not read (%s)" % (title, summary["billing"][title][:100]))
                 if not its:
                     summary["accounts"][title] = "billing only"
-            if started_here:
+            if started_here and stuck_signin and scheduled and dt.datetime.now().hour >= 5:
+                # Carlos 2026-12-15: "if an octo account page isnt loading or its not
+                # logged in keep it open and ill get it to work". The morning run only:
+                # the night ones close it and try again an hour later.
+                needs_person.append(title)
+                log("    left open for a person: %s" % stuck_signin)
+            elif started_here:
                 octo_close_ws(pr["uuid"], ws, log)     # the browser quits by itself (2026-12-08 sign-outs)
                 time.sleep(4)
 
@@ -1720,6 +1798,10 @@ def run(office_id, *, names: Optional[List[str]] = None, account: str = "",
                     "(%d of %d): \"%s\". Open Octo Browser there and apply the update it is asking "
                     "for; the lookups and the billing check pick up again on the next run."
                     % (len(stuck), len(summary["accounts"]), why))
+        if not loud and needs_person:
+            loud = ("These Indeed accounts are signed out and Google wants a person to finish the "
+                    "sign-in: %s. Each is open in Octo Browser on the office computer -- sign it in "
+                    "there and close it." % ", ".join(needs_person))
         named = [pr["title"] for pr, _ in plan if groups.get(pr["title"])]
         if not loud and named and walled_accounts == len(named):
             loud = ("Every Indeed account with a name to look up hit a 'Verify you are human' box "
@@ -1792,10 +1874,10 @@ def mark_billing_swept(now: Optional[dt.datetime] = None) -> None:
 
 
 def slot_now(now: Optional[dt.datetime] = None) -> Optional[str]:
-    """The slot this minute falls in ('am', 'pm'), or None."""
+    """The slot this minute falls in ('am', 'pm', 'night1' ...), or None."""
     now = now or dt.datetime.now()
     hm = (now.hour, now.minute)
-    for name, start, until, _ in SLOTS:
+    for name, start, until, _ in SLOTS + NIGHT_SLOTS:
         if start <= hm < until:
             return name
     return None
@@ -1806,7 +1888,11 @@ def in_window(now: Optional[dt.datetime] = None) -> bool:
 
 
 def slot_has_lookups(slot: str) -> bool:
-    return any(name == slot and with_lookups for name, _, _, with_lookups in SLOTS)
+    return any(name == slot and with_lookups for name, _, _, with_lookups in SLOTS + NIGHT_SLOTS)
+
+
+def is_night(slot: Optional[str]) -> bool:
+    return any(name == slot for name, _, _, _ in NIGHT_SLOTS)
 
 
 def due(now: Optional[dt.datetime] = None) -> Optional[str]:
@@ -1871,7 +1957,11 @@ def maybe_kick(log=print) -> bool:
     if not slot and not kick:
         return False
     with_lookups = slot_has_lookups(slot) if slot else kick["lookups"]
-    with_billing = True if slot else kick["billing"]
+    with_billing = (not is_night(slot)) if slot else kick["billing"]
+    if is_night(slot):
+        offices = [o for o in offices if o in NIGHT_OFFICES]
+        if not offices:
+            return False
     if slot and with_billing and billing_swept_recently():
         with_billing = False            # the ad ledger's sweep had every account open (BILLING_FRESH_H)
         if not with_lookups:
