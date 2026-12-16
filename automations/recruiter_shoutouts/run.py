@@ -758,12 +758,33 @@ def to_blocks(msgs: list) -> list:
     return blocks
 
 
+IDS_FILE = Path(__file__).with_name("slack_ids.json")
+
+
+def load_slack_ids() -> dict:
+    """{_key(interviewer): Slack id} from slack_ids.json (Camila 12/16: tag them)."""
+    try:
+        raw = json.loads(IDS_FILE.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+    return {_key(k): v for k, v in raw.items() if not k.startswith("_")}
+
+
+def who(name: str, ids: dict) -> str:
+    """'<@U...>' when we know her Slack id, else the bold name as before."""
+    uid = ids.get(_key(name))
+    return f"<@{uid}>" if uid else f"*{name}*"
+
+
 def build(data: dict, D: dt.date, sample: bool = False) -> list:
     """Return the shoutout messages (Slack mrkdwn) for day D, in post order."""
     people, names = by_person_day(data["rows"])
     pct = lambda x: f"{round(x * 100)}%"
     day_lbl = f"{D.strftime('%a')} {D.month}/{D.day}"
     msgs = []
+    # Camila 12/16: @-tag the names in the 5 PM post ("más interacción").
+    # The sample DM keeps plain bold names (no pings from a test).
+    ids = {} if sample else load_slack_ids()
 
     # 1. Top 3 SHOWED UP retention (2nd rounds that day: showed / booked).
     #    Perla 12/2: the Top 3 is show-up, the green list is qualified.
@@ -779,7 +800,7 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
     if shown:
         medals = ["🥇", "🥈", "🥉"]
         msgs.append(f"🏆 *Top 3 showed up retention — {day_lbl}* {pick(TITLES['top'], D)}\n" + " · ".join(
-            f"{medals[i]} *{names[k]}* {pct(x.sr)}" for i, (k, x) in enumerate(shown[:3])))
+            f"{medals[i]} {who(names[k], ids)} {pct(x.sr)}" for i, (k, x) in enumerate(shown[:3])))
     n_q = sum(d[D].Q for d in people.values() if D in d)
     if n_q:
         msgs.append(f"✅ *{n_q}* qualified today as a team")
@@ -803,7 +824,7 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
         streaks = sorted(streaks, reverse=True)[:3]   # sample: just show the look
     if streaks:
         msgs.append("🔥 *Green streak:* " + " · ".join(
-            f"*{names[k]}* {n} days" for n, k in sorted(streaks, reverse=True)))
+            f"{who(names[k], ids)} {n} days" for n, k in sorted(streaks, reverse=True)))
     # 5. Personal best week — sent on Fridays for the week just ending.
     #    In the sample (not a Friday) it shows last week, labelled as such.
     if D.weekday() == 4 or sample:
@@ -819,7 +840,7 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
                 bests.append((this, k))
         if bests:
             msgs.append(f"📈 *Best week in {RECORD_LOOKBACK} weeks:* " + " · ".join(
-                f"*{names[k]}* {pct(q)}" for q, k in sorted(bests, reverse=True)))
+                f"{who(names[k], ids)} {pct(q)}" for q, k in sorted(bests, reverse=True)))
     # The everyday sign-off line is gone (Megan 12/3: bulky; the title's
     # "¡Qué nivel!" carries Lucy's voice). Only the 2 days after Christmas
     # keep theirs -- it's the point of those days.

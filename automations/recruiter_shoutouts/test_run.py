@@ -166,6 +166,20 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertIn("showed up retention", top)
         self.assertIn("🥇 *A* 100% · 🥈 *B* 67%", top)          # one line (Megan 12/3)
 
+    def test_top3_tags_known_recruiters(self):
+        """Camila 12/16: the 5 PM post @-tags who has a Slack id; the rest stay bold."""
+        def r2(who, showed):
+            x = row(who, "11/30/2026", "Qualify", "3 Star")
+            x.update(booked="Booked", date2="12/1/2026", showed=showed)
+            return x
+        rows = [r2("Mariana", "Showed")] * 3 + [r2("Nobody Known", "Showed")] * 3
+        top = r.build({"rows": rows}, self.D)[0]
+        self.assertIn("<@U0BJBRGFGA3> 100%", top)
+        self.assertIn("*Nobody Known* 100%", top)
+        self.assertNotIn("<@", r.build({"rows": rows}, self.D, sample=True)[0])
+        ids = r.load_slack_ids()
+        self.assertEqual(ids[r._key("Lucía")], ids[r._key("Lucia")])   # accents ignored
+
     def test_evening_is_short_no_name_lists(self):
         rows = []
         for who in ("Ana", "Bea", "Cy"):
