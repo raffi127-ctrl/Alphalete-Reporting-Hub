@@ -162,8 +162,10 @@ OFFICES = {
     # 2026-10-09: Tre's new script (Eve) -- no pay, 40 hrs + Saturdays, North Houston
     "Tre Mitchell": {"format": "tre"},
     # Scripts shaped differently from Rafael's -- see FORMATS below.
-    # 2026-10-12: Colten's new script (Eve) -- Rafael's shape minus the pay
-    "Colten Wright": {"format": "colten"},
+    # 2026-12-16 (Megan: "use whatever is linked on the sheet"): the script on
+    # Camila's office sheet is the Profits one word for word -- books the 2nd
+    # round on the call (9:30, 10 or 10:30). The 10/12 "colten" format is unused.
+    "Colten Wright": {"format": "profits"},
     **{o: {"format": "profits"} for o in ("Jairo Ruiz", "George Delgado", "Samuel Acay")},
     # 2026-12-16: Drew's script on Camila's office sheet is Eveliz's word for
     # word (the call before 5pm, nothing booked on the call)
@@ -172,8 +174,10 @@ OFFICES = {
     # round is no longer booked on the call (the standard 5pm wrap-up instead)
     "Eveliz Wright": {"format": "profits_no_booking"},
     "Roshan Ahmad": {"format": "highline"},
-    # 2026-10-19 (Camila): Priscilla's revised script, Highline in Plano
-    "Ryan McSpadden": {"format": "highline_ryan"},
+    # 2026-12-16 (Megan: "use whatever is linked on the sheet"): the sheet links
+    # the BOX script, Roshan's word for word. Priscilla's 10/19 revision
+    # ("highline_ryan") is unused.
+    "Ryan McSpadden": {"format": "highline"},
     "Ellen Dent": {"format": "ellen", "schedule_check": "Is that alright with you?",
                    "schedule": "So regarding schedule, we work Mondays through Fridays "
                                "8:00 to 6:00, Saturdays 9:00 to 6:00."},

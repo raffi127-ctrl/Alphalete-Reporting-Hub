@@ -92,7 +92,7 @@ class CancelOkTest(unittest.TestCase):
 class NewWrapUpTest(unittest.TestCase):
     """Megan 2026-12-09: the ending books tomorrow and says what happens there."""
     def test_standard_offices_get_the_new_ending(self):
-        for office in ("", "Rafael Hidalgo", "Joe Logan", "Colten Wright", "Eveliz Wright"):
+        for office in ("", "Rafael Hidalgo", "Joe Logan", "Drew Tepper", "Eveliz Wright"):
             b = grade.build(office)
             wrap = dict(b["portions"])["wrap_up"]
             self.assertIn("we'll aim for tomorrow. Is morning or afternoon better?", wrap, office)

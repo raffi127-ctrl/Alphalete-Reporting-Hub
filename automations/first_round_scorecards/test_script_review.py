@@ -21,6 +21,16 @@ class Formats(unittest.TestCase):
             self.assertIn("Are you available tomorrow or the day after?", p["wrap_up"])
             self.assertIn("within 6 months to oversee one of our big clients", p["management"])
 
+    def test_colten_and_ryan_on_the_scripts_the_sheet_links(self):
+        # Megan 12/16: "use whatever is linked on the sheet"
+        self.assertEqual(grade.build("Colten Wright")["rules"].replace("Doral", ""),
+                         grade.build("Jairo Ruiz")["rules"].replace("Doral", ""))
+        self.assertIn("Are you available tomorrow or the day after?",
+                      portions("Colten Wright")["wrap_up"])
+        ryan, roshan = grade.build("Ryan McSpadden"), grade.build("Roshan Ahmad")
+        self.assertEqual(ryan["portions"], roshan["portions"])
+        self.assertEqual(ryan["rules"], roshan["rules"])
+
     def test_drew_gets_the_call_before_5pm(self):
         self.assertEqual(portions("Drew Tepper")["wrap_up"], grade.WRAP_UP)
         self.assertNotIn("hiring manager will be expecting", rules("Drew Tepper")["cancel_ok"])
