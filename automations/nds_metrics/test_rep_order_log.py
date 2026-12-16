@@ -84,13 +84,21 @@ class Tracking(unittest.TestCase):
         plain = ROL.html_for("Esmeralda Gonzalez", lines, TODAY)
         self.assertNotIn("Tracking Number", plain)                              # the 9am send, until he says yes
         self.assertNotIn("872000000001", plain)
-        self.assertEqual(ROL.COLUMNS_TRACKING[6:9], ("Tier", "Tracking Number", "Est. Revenue"))
+        self.assertIn("<th>Device \u00b7 Phone \u00b7 Zip</th><th>Plan</th>", plain)
+        self.assertEqual(ROL.COLUMNS_TRACKING[4:8], ("Device \u00b7 Phone \u00b7 Plan \u00b7 Zip", "Tier",
+                                                     "Tracking Number", "Est. Revenue"))
         with mock.patch.object(ROL, "COLUMNS", ROL.COLUMNS_TRACKING):
             page = ROL.html_for("Esmeralda Gonzalez", lines, TODAY)
         self.assertIn("<th>Tier</th><th>Tracking Number</th><th>Est. Revenue</th>", page)
         self.assertIn('><span class="trk">872000000001</span><br><span class="dz">FedEx</span></td>', page)
-        self.assertIn('<td class="tot lbl" colspan="8">Total</td>', page)       # the Total stays under the money
-        self.assertIn('<tr class="gap"><td colspan="13"></td></tr>', page)
+        # the plan sits between the phone and the zip; no column of its own, nothing left dangling without one
+        self.assertNotIn("<th>Plan</th>", page)
+        self.assertIn('iPhone 18 Pro - 256GB - Black<br><span class="dz">214-555-0100 \u00b7 Extra \u00b7 75060</span>', page)
+        with mock.patch.object(ROL, "COLUMNS", ROL.COLUMNS_TRACKING):
+            bare = ROL.html_for("Esmeralda Gonzalez", [dict(lines[0], Plan="")], TODAY)
+        self.assertIn('<span class="dz">214-555-0100 \u00b7 75060</span>', bare)
+        self.assertIn('<td class="tot lbl" colspan="7">Total</td>', page)       # the Total stays under the money
+        self.assertIn('<tr class="gap"><td colspan="12"></td></tr>', page)
 
 
 class Money(unittest.TestCase):

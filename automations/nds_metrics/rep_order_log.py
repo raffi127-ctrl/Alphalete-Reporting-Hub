@@ -160,8 +160,13 @@ COLUMNS = (("Order Date", "Activation Date", "Customer Name", "Status",
 # full number(s) off the 'NDS Order Log' tab (TabPlans.tracking), the carrier
 # small under them: a picture can't be tapped. Drawn only by --tracking-col
 # until he has seen it; then this becomes COLUMNS and the switch goes.
+# Same morning, after the first preview: "what it would look like if the plan
+# was put into the column that has the device, the phone, and the zip code ...
+# device, phone, plan, zip code" -- the Plan column folds into the device's.
 TRACK_COL = "Tracking Number"
-COLUMNS_TRACKING = COLUMNS[:-len(MONEY_COLS)] + (TRACK_COL,) + MONEY_COLS
+DEVICE_PLAN_COL = "Device \u00b7 Phone \u00b7 Plan \u00b7 Zip"
+COLUMNS_TRACKING = (("Order Date", "Activation Date", "Customer Name", "Status",
+                     DEVICE_PLAN_COL, "Tier", TRACK_COL) + MONEY_COLS)
 
 
 def payouts(revenue: float) -> Dict[str, float]:
@@ -1158,9 +1163,11 @@ def html_for(rep: str, lines: List[dict], today: dt.date, weekly=None, tier=None
         def cell(c):
             if c == TRACK_COL:
                 return track_cell(ln.get(c))
-            if c != DEVICE_COL:
+            if c not in (DEVICE_COL, DEVICE_PLAN_COL):
                 return _fmt_cell(c, ln.get(c))
-            under = " \u00b7 ".join(v for v in (fmt_phone(ln.get("Phone Number")), str(ln.get("Zip Code") or "")) if v)
+            plan = str(ln.get("Plan") or "") if c == DEVICE_PLAN_COL else ""
+            under = " \u00b7 ".join(v for v in (fmt_phone(ln.get("Phone Number")), plan,
+                                               str(ln.get("Zip Code") or "")) if v)
             return (_html.escape(str(ln.get("Device") or ""))
                     + (f'<br><span class="dz">{_html.escape(under)}</span>' if under else ""))
         tds = "".join(f'<td style="background:#{bg};color:#{fg}">{cell(c)}</td>' for c in COLUMNS)
