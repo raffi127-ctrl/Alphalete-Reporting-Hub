@@ -56,6 +56,43 @@ OUT_DIR = Path.home() / "Library/Application Support/carlos_security_ledger"
 TOKEN = Path.home() / ".config/recruiting-report/oauth-token.json"
 OWNER = "carlos hidalgo"
 EPOCH = dt.date(1899, 12, 30)
+
+# SCI's retail year is 13 periods ('Period 2026-13' is followed by
+# 'Period 2027-1'). The runs below guess "this month's period ± 1"; before
+# 2027 they used TODAY's year and dropped anything below 1, so on 1/4/27 the
+# still-settling December periods (2026-12 / 2026-13) were never pulled again.
+# A period is (year, number); a bare number still means this year (CLI flags).
+PERIODS_PER_YEAR = 13
+
+
+def periods_around(today: dt.date, offsets) -> list:
+    """[(year, n)] for today's month + each offset, wrapping across years.
+    January also reaches one period further back: December's money lands
+    in P12 or P13 depending on the week."""
+    offsets = list(offsets)
+    if today.month == 1 and min(offsets) > -2:
+        offsets.append(min(offsets) - 1)
+    out = []
+    for off in offsets:
+        y, n = today.year, today.month + off
+        if n < 1:
+            y, n = y - 1, n + PERIODS_PER_YEAR
+        elif n > PERIODS_PER_YEAR:
+            y, n = y + 1, n - PERIODS_PER_YEAR
+        if (y, n) not in out:
+            out.append((y, n))
+    return out
+
+
+def period_label(p) -> str:
+    """(2026, 13) -> 'Period 2026-13'; a bare 7 -> 'Period <this year>-7'."""
+    y, n = p if isinstance(p, (tuple, list)) else (dt.date.today().year, p)
+    return f"Period {int(y)}-{int(n)}"
+
+
+def _period_file(p) -> str:
+    """File-name tag: (2026, 13) -> '2026-13', 7 -> '7' (as before)."""
+    return "%d-%d" % tuple(p) if isinstance(p, (tuple, list)) else str(p)
 HEADER = ["Date", "Explanation", "Kind", "Campaign", "Amount", "Running balance", "Document", "Week ending (Sat)", "Month", "Pulled"]
 
 
@@ -376,15 +413,15 @@ def override_weeks(rows: list[list]) -> dict:
     return out if seen else {}
 
 
-def pull_overrides_hub(periods: list[int], page=None) -> list[list]:
+def pull_overrides_hub(periods: list, page=None) -> list[list]:
     """[week serial, period label, amount] per (week, period) from Tableau. A week near a month edge sits in two periods; both count."""
     from automations.shared.tableau_patchright import download_crosstab_patchright
     from automations.override_bulletin.pulls import read_crosstab, _with_filter, ORG_SUMMARY_VIEW, ORG_SUMMARY_SHEET
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out = []
     for n in periods:
-        label = f"Period {dt.date.today().year}-{n}"
-        path = OUT_DIR / f"Override_Summary_P{n}.csv"
+        label = period_label(n)
+        path = OUT_DIR / f"Override_Summary_P{_period_file(n)}.csv"
         try:
             download_crosstab_patchright(_with_filter(ORG_SUMMARY_VIEW, "Period", label), ORG_SUMMARY_SHEET, path, verbose=False, page=page)
             got = override_weeks(read_crosstab(path))
@@ -402,9 +439,8 @@ def write_overrides(svc, via_hub: bool, only_periods=None) -> str:
     have = [r for r in have if len(r) >= 4 and isinstance(r[0], (int, float))]
     if not via_hub:
         return f"override weekly: skipped (Lucy pulls it); {len(have)} rows on the tab"
-    m = dt.date.today().month
     # newest first; each period is its own Tableau session (~1-4 min), so save after every one — a timeout keeps what it got
-    periods = [x for x in ((m, m - 1, m + 1) if have else (m, m - 1, m - 2, m + 1)) if 1 <= x <= 13]
+    periods = periods_around(dt.date.today(), (0, -1, 1) if have else (0, -1, -2, 1))
     if only_periods:
         periods = list(only_periods)
     today = dt.date.today().isoformat()
@@ -552,8 +588,7 @@ def write(rows: list[list], balance: float | None, via_hub: bool = False):
         log(f"override weekly failed (rest of the run is fine): {str(e)[:160]}")
     if via_hub:
         try:
-            m = dt.date.today().month
-            log(write_override_by_icd(svc, [x for x in (m + 1, m, m - 1) if 1 <= x <= 13]))
+            log(write_override_by_icd(svc, periods_around(dt.date.today(), (1, 0, -1))))
         except Exception as e:  # noqa: BLE001
             log(f"override by icd failed (rest of the run is fine): {str(e)[:160]}")
         try:
@@ -613,7 +648,7 @@ def icd_weeks(rows: list[list]) -> list[list]:
     return out
 
 
-def write_override_by_icd(svc, periods: list[int], sheet_id: str = PNL_SHEET_ID, out_dir: Path = OUT_DIR) -> str:
+def write_override_by_icd(svc, periods: list, sheet_id: str = PNL_SHEET_ID, out_dir: Path = OUT_DIR) -> str:
     """Upsert the signed-in owner's weekly override per downline ICD (Tableau 'MY OVERRIDE SUMMARY') keyed by (week, period, owner, office).
     sheet_id/out_dir default to Carlos (Lucy 2 = his login); raf_override_by_icd passes Raf's sheet on a Raf-login box."""
     from automations.shared.tableau_patchright import download_crosstab_patchright, tableau_session
@@ -627,8 +662,8 @@ def write_override_by_icd(svc, periods: list[int], sheet_id: str = PNL_SHEET_ID,
     today, got = dt.date.today().isoformat(), 0
     with tableau_session(headless=True, verbose=False) as pg:
         for n in periods:
-            label = f"Period {dt.date.today().year}-{n}"
-            path = out_dir / f"Override_by_ICD_P{n}.csv"
+            label = period_label(n)
+            path = out_dir / f"Override_by_ICD_P{_period_file(n)}.csv"
             try:
                 download_crosstab_patchright(_with_filter(ICD_VIEW, "Period", label), "My Override Summary", path, verbose=False, page=pg)
                 rows = icd_weeks(read_crosstab(path))

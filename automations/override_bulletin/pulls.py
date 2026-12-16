@@ -453,8 +453,10 @@ def regular_overrides(week_header, out_path, *, period, page=None, verbose=True)
 def period_for(week_mdy, *, style="num"):
     """Period-filter value for a sheet week. 'Period 2026-7' (style='year') or
     'Period 7' (style='num') — the month drives the period number."""
-    m = int(week_mdy.split(".")[0])
-    return f"Period 2026-{m}" if style == "year" else f"Period {m}"
+    parts = week_mdy.split(".")
+    m = int(parts[0])
+    y = 2000 + int(parts[2]) % 100 if len(parts) > 2 else dt.date.today().year
+    return f"Period {y}-{m}" if style == "year" else f"Period {m}"
 
 
 def summary_weeks(rows):

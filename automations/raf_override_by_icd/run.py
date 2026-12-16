@@ -42,6 +42,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import tempfile
 from pathlib import Path
 
@@ -136,13 +137,13 @@ def write_special(svc, periods: list) -> str:
     WORK.mkdir(parents=True, exist_ok=True)
     with tableau_session(headless=True, verbose=False) as page:
         for n in periods:
-            out = WORK / ("special_P%d.csv" % n)
+            out = WORK / ("special_P%s.csv" % ledger._period_file(n))
             try:
                 weeks, used = P._download_first_nonempty(P.RAF_BONUS_VIEW, P.RAF_BONUS_SHEET, out,
-                                                         P.period_candidates("Period %d" % n), page=page,
+                                                         P.period_candidates(ledger.period_label(n)), page=page,
                                                          verbose=False, accept=lambda rs: parse_weeks(rs) or None)
             except Exception as e:  # noqa: BLE001 — an empty future period is normal
-                log("special P%d: nothing (%s)" % (n, str(e)[:80]))
+                log("special %s: nothing (%s)" % (ledger.period_label(n), str(e)[:80]))
                 continue
             for d, v in (weeks or {}).items():
                 if v.get("total") is None:
@@ -151,7 +152,7 @@ def write_special(svc, periods: list) -> str:
                 keep[wk] = [wk, d.isoformat(), v.get("fiber", ""), v.get("units", ""), v.get("rate", ""),
                             round(v["total"], 2), today]
                 got += 1
-            log("special P%d (%s): %s" % (n, used, ", ".join("%s $%s" % (d.strftime("%m/%d"), v.get("total"))
+            log("special %s (%s): %s" % (ledger.period_label(n), used, ", ".join("%s $%s" % (d.strftime("%m/%d"), v.get("total"))
                                                           for d, v in sorted((weeks or {}).items()))))
     rows = sorted(keep.values(), key=lambda r: -r[0])
     svc.values().clear(spreadsheetId=RAF_PNL, range="'%s'!A2:G500" % SPECIAL_TAB).execute()
@@ -273,14 +274,17 @@ def main(argv=None) -> int:
         if not periods:
             have = svc.values().get(spreadsheetId=RAF_PNL, range="'%s'!A2:A3" % ICD_TAB).execute().get("values", [])
             # empty tab = first run on the Lucy box → backfill the whole year so the grid has history
-            periods = [x for x in (m + 1, m, m - 1) if 1 <= x <= 13] if have else list(range(min(m + 1, 13), 0, -1))
+            periods = (ledger.periods_around(dt.date.today(), (1, 0, -1)) if have
+                       else list(range(min(m + 1, 13), 0, -1)))
         log(ledger.write_override_by_icd(svc, periods, sheet_id=RAF_PNL, out_dir=WORK))
         # each extra pull is its own try: one Tableau view failing must not cost the picture
-        icd_periods = sorted({int(str(r[0]).rsplit("-", 1)[-1]) for r in svc.values().get(
-            spreadsheetId=RAF_PNL, range="'%s'!C2:C5000" % ICD_TAB).execute().get("values", []) if r and r[0]})
+        icd_periods = sorted({tuple(int(x) for x in re.findall(r"\d+", str(r[0]))[-2:]) for r in svc.values().get(
+            spreadsheetId=RAF_PNL, range="'%s'!C2:C5000" % ICD_TAB).execute().get("values", [])
+            if r and len(re.findall(r"\d+", str(r[0]))) >= 2})
         try:
             have = svc.values().get(spreadsheetId=RAF_PNL, range="'%s'!A2:A3" % SPECIAL_TAB).execute().get("values", [])
-            sp = [x for x in (m + 1, m, m - 1) if 1 <= x <= 13] if have else sorted(set(icd_periods) | {m}, reverse=True)
+            sp = (ledger.periods_around(dt.date.today(), (1, 0, -1)) if have
+                  else sorted(set(icd_periods) | {(dt.date.today().year, m)}, reverse=True))
             log(write_special(svc, sp))
         except Exception as e:  # noqa: BLE001
             log("special failed (rest of the run is fine): %s" % str(e)[:160])
