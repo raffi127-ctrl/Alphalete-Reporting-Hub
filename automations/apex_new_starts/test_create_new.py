@@ -78,3 +78,16 @@ class OnlyTests(unittest.TestCase):
         self.assertIn("--only", inspect.getsource(eco_run))
         from automations.icd_alerts import office_jobs as OJ
         self.assertIn('payload.get("only")', inspect.getsource(OJ))
+
+
+class OnlyShapeTests(unittest.TestCase):
+    def test_the_filter_reads_a_starter_not_a_dict(self):
+        """`people` are Starters at that point; `.get` on one raises."""
+        src = inspect.getsource(eco_run.run_week)
+        line = [l for l in src.splitlines() if "keep = [p for p in people" in l]
+        self.assertTrue(line, "the only-filter line went missing")
+        self.assertIn('getattr(p, "name"', line[0])
+        self.assertNotIn('p.get(', line[0])
+
+    def test_a_starter_really_has_no_get(self):
+        self.assertFalse(hasattr(eco_run.Starter(name="Ada Fournier"), "get"))

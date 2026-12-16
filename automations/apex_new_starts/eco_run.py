@@ -367,8 +367,11 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
     # what decides who is in a week.
     if only:
         want = {_fold(n) for n in only}
-        keep = [p for p in people if _fold(p.get("name")) in want]
-        missed = sorted(want - {_fold(p.get("name")) for p in keep})
+        # A Starter, NOT a dict -- `people` here is still board-shaped and
+        # only becomes dicts further down. `.get` on one raises, which is
+        # what turned a one-name run into an AttributeError (2026-12-16).
+        keep = [p for p in people if _fold(getattr(p, "name", "")) in want]
+        missed = sorted(want - {_fold(getattr(p, "name", "")) for p in keep})
         for m in missed:
             log("  asked for %r, who is not on this week's board -- skipped"
                 % m)
