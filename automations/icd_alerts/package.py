@@ -408,6 +408,12 @@ AGENT_FILES = [
     # with no Google access. `run.py` delegates to it, so a step has one
     # implementation and not a Hub copy beside an office copy.
     "automations/icd_onboarding/fillers.py",
+    # The office's own D2D OBCL copy, written alongside the real board
+    # until the Google one retires (Megan, 2026-12-16). Imported by
+    # fillers.apply inside a try, so a machine without it only goes
+    # quiet about the copy -- but it ships, because a mirror nobody
+    # has is a mirror that never updates.
+    "automations/icd_onboarding/legacy_mirror.py",
     # WHICH SITTING SOMEBODY IS IN, and what it teaches. `eco_steps.seed`
     # calls it to put the scheduled time on the rows already on the board,
     # so it ships or the seed raises ImportError on every office box. On an

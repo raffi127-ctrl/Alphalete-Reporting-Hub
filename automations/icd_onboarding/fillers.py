@@ -272,6 +272,16 @@ def apply(workbook, week_start, source: str,
         n += S.write_step(workbook, week_start, column, people, ws=ws,
                           log=lambda *a: None)
     log("  ticked %d" % n)
+    # AND THE OFFICE'S OWN COPY. Megan, 2026-12-16: "both until we do away
+    # with the google one". Raf reads the D2D OBCL tab in his own workbook
+    # while the automation writes the LucyECO book, so a correction was
+    # right on one board and stale on the other. Never raises -- the office
+    # copy going stale must not cost the tick on the real board.
+    try:
+        from automations.icd_onboarding import legacy_mirror as LM
+        LM.mirror(workbook, week_start, got, log=log)
+    except Exception as e:     # noqa: BLE001 -- see legacy_mirror's docstring
+        log("  (office copy not mirrored: %s)" % type(e).__name__)
     # AFTER the ticks, never instead of them. A clear is the small half of
     # this and the one that can take something away, so it runs last and its
     # count is kept separate -- a run that cleared four and ticked nothing
