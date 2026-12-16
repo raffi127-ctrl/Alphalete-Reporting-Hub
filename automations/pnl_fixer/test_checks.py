@@ -205,6 +205,39 @@ class PctPaid(unittest.TestCase):
         found = P.check_pct(f, f)
         self.assertEqual([(x.where, x.value) for x in found], [("H4", "=iferror(F4/E4,0)")])
 
+    def pct_setup(self):
+        f = self.with_pct([("Rep%d" % i, "", {0: ("100", "40")}, ()) for i in range(6)])
+        lay = P.layout(f)
+        return f, lay, P.pct_cols(f, lay), lay.pl_cols
+
+    def test_pct_colors_are_removed(self):
+        """Maud 12/16: no color on % Paid to Rep. A rule painting only it goes."""
+        f, lay, pcs, pl = self.pct_setup()
+        first, spacer = lay.reps
+        cfs = [rule(t, v, [rng(first, spacer - 1, c) for c in pl]) for _, t, v, _ in P.PL_RULES]
+        cfs.append(rule("NUMBER_GREATER_THAN_EQ", ["0.55"], [rng(first, spacer - 1, c) for c in pcs]))
+        found = P.check_colors(f, cfs, 7)
+        self.assertEqual([x.kind for x in found], ["pct_colors"])
+        self.assertEqual(found[0].extra["request"], {"deleteConditionalFormatRule": {"index": 2, "sheetId": 7}})
+
+    def test_shared_rule_keeps_its_other_columns(self):
+        f, lay, pcs, pl = self.pct_setup()
+        first, spacer = lay.reps
+        # one range covering Profit/Loss AND % Paid of the first week side by side
+        wide = rng(first, spacer - 1, pl[0], pcs[0])
+        cfs = [rule(t, v, [rng(first, spacer - 1, c) for c in pl]) for _, t, v, _ in P.PL_RULES]
+        cfs.append(rule("NUMBER_GREATER", ["0"], [wide]))
+        found = [x for x in P.check_colors(f, cfs, 7) if x.kind == "pct_colors"]
+        self.assertEqual(len(found), 1)
+        kept = found[0].extra["request"]["updateConditionalFormatRule"]["rule"]["ranges"]
+        self.assertEqual(kept, [rng(first, spacer - 1, pl[0])])
+
+    def test_no_pct_rule_is_ever_added(self):
+        f, lay, pcs, pl = self.pct_setup()
+        first, spacer = lay.reps
+        cfs = [rule(t, v, [rng(first, spacer - 1, c) for c in pl]) for _, t, v, _ in P.PL_RULES]
+        self.assertEqual(P.check_colors(f, cfs, 7), [])
+
 
 if __name__ == "__main__":
     unittest.main()

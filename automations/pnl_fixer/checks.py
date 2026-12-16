@@ -399,9 +399,14 @@ def check_errors(values, formulas, skip=frozenset()) -> List[Finding]:
 # --- % Paid to Rep + colors (Rafael / Maud, 2026-11-11) ----------------------
 #
 # Maud added a 4th column per week, '% Paid to Rep' (=iferror(Got Paid /
-# Brought In, 0)), to the template, Cy and Kash. Rafael's colors for it:
-# green 49.9% or less, grey 50-54.9%, red 55% or more. Profit/Loss keeps its
+# Brought In, 0)), to the template, Cy and Kash. Profit/Loss keeps its
 # green (made money) / red (lost money).
+#
+# % Paid to Rep has NO colors (Maud, 2026-12-16: "make sure there is no
+# color formatting for all the % Paid to Rep columns"). It used to get
+# Rafael's green / grey / red tiers; now any color rule that paints a
+# % Paid to Rep cell loses those cells -- the whole rule goes when it only
+# painted % Paid to Rep.
 #
 # Colors are conditional-format rules. What goes wrong (Cy, 11/11): a rule
 # that stops before the newest reps, or that also paints Brought In / Got
@@ -412,14 +417,10 @@ def check_errors(values, formulas, skip=frozenset()) -> List[Finding]:
 
 GREEN = {"red": 0.7176471, "green": 0.88235295, "blue": 0.8039216}
 RED = {"red": 0.95686275, "green": 0.78039217, "blue": 0.7647059}
-GREY = {"red": 0.7137255, "green": 0.7137255, "blue": 0.7137255}
 
 # (name, condition type, values, color) -- the rules every PNL should have
 PL_RULES = (("verde (gana)", "NUMBER_GREATER", ["0"], GREEN),
             ("rojo (pierde)", "NUMBER_LESS", ["0"], RED))
-PCT_RULES = (("rojo 55% o más", "NUMBER_GREATER_THAN_EQ", ["0.55"], RED),
-             ("gris 50-54.9%", "NUMBER_BETWEEN", ["0.5", "0.549999999"], GREY),
-             ("verde 49.9% o menos", "NUMBER_BETWEEN", ["0.000000001", "0.499999999"], GREEN))
 PCT_HEADER = "% paid to rep"
 
 KIND_LABEL.update({
@@ -427,6 +428,7 @@ KIND_LABEL.update({
     "pct_formula": "% Paid to Rep sin fórmula / distinta",
     "colors_wrong": "colores que no cubren a todos los reps o pintan otra columna",
     "colors_missing": "falta la regla de color",
+    "pct_colors": "% Paid to Rep con color (Maud: sin colores)",
 })
 NOTE_LABEL["pct_formula"] = "% Paid to Rep formula was missing"
 
@@ -538,8 +540,47 @@ def _color_findings(values, lay, cfs, sheet_id, rows, cols, rules, what) -> List
     return out
 
 
+def _drop_cols(rng: dict, cols: Tuple[int, ...]) -> List[dict]:
+    """A rule range minus the given 1-based columns (split around them)."""
+    c0, c1 = rng.get("startColumnIndex", 0), rng.get("endColumnIndex")
+    out, start = [], c0
+    for c in sorted(c - 1 for c in cols):
+        if c < start or (c1 is not None and c >= c1):
+            continue
+        if c > start:
+            out.append(dict(rng, startColumnIndex=start, endColumnIndex=c))
+        start = c + 1
+    if c1 is None or start < c1:
+        piece = dict(rng, startColumnIndex=start)
+        if c1 is None:
+            piece.pop("endColumnIndex", None)
+        out.append(piece)
+    return out
+
+
+def _pct_color_findings(cfs, sheet_id, pcs) -> List[Finding]:
+    """Every color rule that paints a % Paid to Rep cell, any row."""
+    out = []
+    for i, cf in enumerate(cfs):
+        kept = [x for r in cf.get("ranges", []) for x in _drop_cols(r, pcs)]
+        if kept == cf.get("ranges", []):
+            continue
+        cond = (cf.get("booleanRule") or {}).get("condition", {})
+        name = " ".join([cond.get("type", "regla")] + [v.get("userEnteredValue", "") for v in cond.get("values", [])])
+        if kept:
+            req = {"updateConditionalFormatRule": {"index": i, "sheetId": sheet_id, "rule": dict(cf, ranges=kept)}}
+            after = "se saca solo de % Paid to Rep"
+        else:
+            req = {"deleteConditionalFormatRule": {"index": i, "sheetId": sheet_id}}
+            after = "regla borrada"
+        out.append(Finding("pct_colors", "% Paid to Rep", "%s · %s" % (KIND_LABEL["pct_colors"], name),
+                           before="%d rangos" % len(cf.get("ranges", [])), after=after, value="cf",
+                           extra={"request": req}))
+    return out
+
+
 def check_colors(values, cfs, sheet_id) -> List[Finding]:
-    """Profit/Loss green/red and % Paid to Rep tiers, over every rep row."""
+    """Profit/Loss green/red over every rep row; % Paid to Rep without colors."""
     lay = layout(values)
     if not lay or cfs is None:
         return []
@@ -549,7 +590,7 @@ def check_colors(values, cfs, sheet_id) -> List[Finding]:
                           PL_RULES, "Profit/Loss")
     pcs = pct_cols(values, lay)
     if pcs:
-        out += _color_findings(values, lay, cfs, sheet_id, rows, pcs, PCT_RULES, "% Paid to Rep")
+        out += _pct_color_findings(cfs, sheet_id, pcs)
     return out
 
 

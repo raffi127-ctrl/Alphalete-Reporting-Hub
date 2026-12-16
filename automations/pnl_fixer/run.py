@@ -107,9 +107,12 @@ def apply(t: dict, found: list) -> list:
         notes = P.note_requests(cells, t["sheet_id"], t["notes"], dt.date.today().strftime("%m/%d"))
         if notes:
             t["ws"].spreadsheet.batch_update({"requests": notes})
-    # colors: rule updates keep their index; added rules go last
+    # colors: rule updates keep their index; added rules go last; deletes
+    # (% Paid to Rep, Maud 12/16) after that, highest index first so the
+    # indexes above stay right
     reqs = [x.extra["request"] for x in todo if "request" in x.extra]
-    reqs.sort(key=lambda q: "addConditionalFormatRule" in q)
+    reqs.sort(key=lambda q: ("deleteConditionalFormatRule" in q, "addConditionalFormatRule" in q,
+                             -q.get("deleteConditionalFormatRule", {}).get("index", 0)))
     for q in reqs:
         if "addConditionalFormatRule" in q:
             q["addConditionalFormatRule"]["index"] = len(t.get("cfs", []))
