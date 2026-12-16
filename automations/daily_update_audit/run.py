@@ -17,6 +17,11 @@ Tests: --post-to D087ZGE2B0F (Eve's self-DM) — never anyone else.
     python -m automations.daily_update_audit.run --sheet-only    # no AppStream
     python -m automations.daily_update_audit.run --post          # nightly
     python -m automations.daily_update_audit.run --post-to D087ZGE2B0F  # test
+    python -m automations.daily_update_audit.run --followups-only --post-to D087ZGE2B0F
+
+After the alerts, the nightly --post pass also does the follow-ups
+(followups.py, Eve 2026-12-16): replies in the office group DMs and a
+re-audit 2 days after each alert, both to EVE ONLY.
 """
 from __future__ import annotations
 
@@ -30,6 +35,7 @@ from zoneinfo import ZoneInfo
 
 from automations.daily_update_audit import audit as A
 from automations.daily_update_audit import config as C
+from automations.daily_update_audit import followups as F
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -73,16 +79,22 @@ def dm_users(o: C.Office) -> str:
     return ",".join(dict.fromkeys(who))
 
 
+def _slack():
+    from automations.shared import slack_metrics_post as smp
+    return smp._client()
+
+
 def post(o: C.Office, text: str, channel: Optional[str] = None) -> None:
     """As this machine's Slack login (Lucy on a Lucy)."""
-    from automations.shared import slack_metrics_post as smp
-    client = smp._client()
+    client = _slack()
     ch = channel or client.conversations_open(users=dm_users(o))["channel"]["id"]
     client.chat_postMessage(channel=ch, text=text)
     log("  posted to %s" % ch)
 
 
 SENT = OUT_DIR / "sent.json"
+PENDING = OUT_DIR / "pending.json"          # alerts waiting for the recheck
+SEEN = OUT_DIR / "replies_seen.json"        # replies already sent to Eve
 REPEAT_DAYS = 7
 
 
@@ -148,8 +160,105 @@ def run_office(o: C.Office, day: Optional[dt.date], sheet_only: bool,
             for f in new:
                 sent[_key(o, f)] = today.isoformat()
             SENT.write_text(json.dumps(sent, indent=1), encoding="utf-8")
+            pending = _load_pending(today)
+            F.add_pending(pending, o.key, day, [f.name for f in new], today)
+            F.save_json(PENDING, pending)
         else:
             log("  nothing new to post (already sent)")
+    return text
+
+
+def _load_pending(today: dt.date) -> List[dict]:
+    """pending.json; on the very first run, seeded from sent.json so alerts
+    sent before the follow-ups existed get rechecked."""
+    if PENDING.exists():
+        return F.load_json(PENDING, [])
+    return F.seed_from_sent(_load_sent(), today)
+
+
+def _user_names(client, ids) -> dict:
+    out = {}
+    for uid in set(ids):
+        try:
+            u = client.users_info(user=uid)["user"]
+            out[uid] = (u.get("real_name") or u.get("profile", {}).get(
+                "real_name") or u.get("name") or uid)
+        except Exception:  # noqa: BLE001
+            out[uid] = uid
+    return out
+
+
+def run_followups(today: Optional[dt.date] = None,
+                  send_to: Optional[str] = None) -> str:
+    """Replies + 2-day rechecks -> one DM to Eve. send_to = test channel:
+    the message goes there and no state is saved (nothing is used up)."""
+    today = today or dt.date.today()
+    client = _slack()
+    blocks: List[List[str]] = []
+
+    # 1. replies in the group DMs of offices alerted in the last 10 days
+    sent = _load_sent()
+    seen = F.load_json(SEEN, [])
+    new_seen = []
+    alerted = {k.split("|", 1)[0] for k, when in sent.items()
+               if (today - dt.date.fromisoformat(when)).days
+               <= F.REPLY_WINDOW_DAYS}
+    if alerted:
+        bot_user = client.auth_test()["user_id"]
+        oldest = (dt.datetime.now() - dt.timedelta(
+            days=F.REPLY_WINDOW_DAYS)).timestamp()
+        for key in sorted(alerted):
+            o = C.office(key)
+            if not o:
+                continue
+            try:
+                ch = client.conversations_open(
+                    users=dm_users(o))["channel"]["id"]
+                got = [m for m in F.human_replies(
+                    F.read_group(client, ch, oldest), bot_user, seen)
+                    if m.get("user") != C.EVE]   # Eve's own words: she knows
+            except Exception as e:  # noqa: BLE001
+                log("  !! replies %s: %s: %s" % (key, type(e).__name__, e))
+                continue
+            log("  replies %s: %d new" % (key, len(got)))
+            if got:
+                names = _user_names(client, [m["user"] for m in got])
+                blocks.append(F.reply_lines(o.owner, got, names))
+                new_seen += [m["ts"] for m in got]
+
+    # 2. re-audit what was flagged 2 days ago
+    pending = _load_pending(today)
+    keep = [p for p in pending if p not in F.due(pending, today)]
+    for p in F.due(pending, today):
+        o = C.office(p["office"])
+        if not o:
+            continue
+        day = dt.date.fromisoformat(p["day"])
+        try:
+            typed, nearby = read_sheet(o, day)
+            findings = A.audit(read_appstream(o, day), typed, nearby,
+                               o.logs_no_shows)
+        except Exception as e:  # noqa: BLE001 — try again tomorrow, max 5 days
+            log("  !! recheck %s %s: %s: %s" % (o.key, day,
+                                                type(e).__name__, e))
+            if (today - dt.date.fromisoformat(p["posted_on"])).days < 5:
+                keep.append(p)
+            continue
+        wrong = F.still_wrong(p["names"], findings)
+        log("  recheck %s %s: %d of %d still wrong" % (
+            o.key, day, len(wrong), len(p["names"])))
+        blocks.append(F.recheck_lines(o.owner, day, p["names"], wrong))
+
+    text = F.eve_message(blocks)
+    if text:
+        ch = send_to or client.conversations_open(users=C.EVE)["channel"]["id"]
+        client.chat_postMessage(channel=ch, text=text)
+        log("  follow-up posted to %s" % ch)
+    else:
+        log("  follow-ups: nothing to tell Eve")
+    if not send_to:
+        F.save_json(PENDING, keep)
+        F.save_json(SEEN, (seen + new_seen)[-500:])
     return text
 
 
@@ -165,7 +274,12 @@ def main(argv=None) -> int:
                     help="DM the office admin + Eve when something needs fixing")
     ap.add_argument("--post-to", help="send to this one channel instead "
                     "(tests: D087ZGE2B0F, Eve's self-DM)")
+    ap.add_argument("--followups-only", action="store_true",
+                    help="only the follow-ups (replies + 2-day rechecks)")
     a = ap.parse_args(argv)
+    if a.followups_only:
+        print(run_followups(send_to=a.post_to), flush=True)
+        return 0
     day = dt.date.fromisoformat(a.date) if a.date else None
     keys = list(C.OFFICES) if a.office == "all" else [a.office]
     failed = 0
@@ -180,6 +294,13 @@ def main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001 — one office never stops the rest
             failed += 1
             log("  !! %s failed: %s: %s" % (o.key, type(e).__name__, e))
+    if a.post and a.office == "all" and not a.date:
+        try:
+            log("follow-ups (replies + 2-day rechecks, to Eve only)")
+            print(run_followups(), flush=True)
+        except Exception as e:  # noqa: BLE001
+            failed += 1
+            log("  !! follow-ups failed: %s: %s" % (type(e).__name__, e))
     return 1 if failed else 0
 
 
