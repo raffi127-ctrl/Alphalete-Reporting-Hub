@@ -91,6 +91,23 @@ KNOWN_CITIES: Dict[Tuple[str, str], str] = {
     ("FL", "pensacola"): "America/Chicago",        # panhandle — Central
     ("KY", "louisville"): "America/New_York",
     ("KY", "lexington"): "America/New_York",
+    # Added 2026-12-16 from the all-captainship harvest. FL peninsula = Eastern;
+    # TX outside El Paso/Hudspeth = Central; Wichita is Sedgwick County, far
+    # from the four Mountain counties on KS's western edge; Portland is west of
+    # the Cascades, Malheur County is the only Mountain part of OR.
+    ("FL", "doral"): "America/New_York",
+    ("FL", "maitland"): "America/New_York",
+    ("FL", "fort myers"): "America/New_York",
+    ("FL", "ft myers"): "America/New_York",
+    ("FL", "boca raton"): "America/New_York",
+    ("TX", "midland"): C,
+    ("TX", "grand prairie"): C,
+    ("TX", "plano"): C,
+    ("TX", "waco"): C,
+    ("TX", "abilene"): C,
+    ("TX", "mcallen"): C,
+    ("KS", "wichita"): C,
+    ("OR", "portland"): "America/Los_Angeles",
 }
 
 

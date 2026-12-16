@@ -164,6 +164,23 @@ ICD_TIMEZONES: Dict[str, str] = {
     # Participants October 12-16". Austin is on Pat's roster; harvest 11/5 = Pacific.
     "Alex Roberts":     "America/Los_Angeles",           # Portland, OR
     "Austin Eldredge":  "America/Los_Angeles",           # Anaheim, CA
+    # harvest_zones (all captainships) on Lucy 3, 2026-12-16 — the 12/15 notice
+    # left 31 offices out of every wave: the harvest only ran on its own once
+    # (run.harvest_landed), so offices added to a captainship later were never
+    # read. Only offices whose owner already has an address in owners.py go in;
+    # read by the harvest, or a split-state city checked by hand (FL: only the
+    # western panhandle is Central).
+    "Zaid Arabiyat":    "America/New_York",              # Woburn, MA
+    "Karrington Moody": "America/Los_Angeles",           # Orange, CA (DROP_KNOCK_OWNERS for now)
+    "George Delgado":   "America/New_York",              # Fort Myers, FL
+    "Joseph Delgado":   "America/New_York",              # Fort Myers, FL
+    "Jairo Ruiz":       "America/New_York",              # Doral, FL
+    # Placed by the same harvest but WAITING on Eve: no owner email on file,
+    # and adding one starts mailing a new person. Atef Choudhury Denver, CO
+    # (Mountain); Ozzy Centeno Milwaukee, WI; Vincent Dodson Lubbock, TX;
+    # Carlos Hidalgo Grand Prairie, TX; Ryan Mcspadden Plano, TX; Sheree
+    # Rodriguez Midland, TX (all Central); Jess Lieberman Boca Raton, FL
+    # (Eastern).
 }
 
 # What a wave is CALLED in the email subject and in the log. Keyed by zone so a
