@@ -2058,14 +2058,17 @@ def _account_domain(account) -> str:
 
 
 def _todo_entries(bucket) -> list:
-    """[(name, domain, days)] for one snapshot bucket. Tolerates the older
-    shapes the snapshot has had (bare names; entries without days)."""
+    """[(name, domain, days, ad)] for one snapshot bucket. Tolerates the
+    older shapes the snapshot has had (bare names; entries without days or
+    ad)."""
     out = []
     for it in bucket or []:
+        ad = ""
         if isinstance(it, dict):
             nm = str(it.get("name") or "").strip()
             dom = _account_domain(it.get("account"))
             days = it.get("days")
+            ad = str(it.get("ad") or "").strip()[:40]
         else:
             nm, dom, days = str(it or "").strip(), "", None
         if not nm:
@@ -2074,7 +2077,7 @@ def _todo_entries(bucket) -> list:
             nm = UNREADABLE_NAME
         if not isinstance(days, int) or isinstance(days, bool):
             days = None
-        out.append((nm, dom, days))
+        out.append((nm, dom, days, ad))
     return out
 
 
@@ -2107,8 +2110,8 @@ def pack_todo(snap: dict, office, live: bool) -> dict:
 
     def _grouped(entries):
         groups = {}
-        for nm, dom, days in entries:
-            groups.setdefault(dom, []).append([nm, days])
+        for nm, dom, days, ad in entries:
+            groups.setdefault(dom, []).append([nm, days, ad] if ad else [nm, days])
         return groups
 
     while True:
@@ -2138,7 +2141,10 @@ def unpack_todo(body: dict) -> dict:
             for dom, people in groups.items():
                 for p in people or []:
                     if isinstance(p, (list, tuple)) and p:
-                        entries.append({"name": str(p[0]),
+                        ad = str(p[2]).strip() if len(p) > 2 and p[2] else ""
+                        # "Name — Ad" so the person knows which posting to
+                        # open; render_section adds "— N days" after it.
+                        entries.append({"name": str(p[0]) + (" — " + ad if ad else ""),
                                         "account": str(dom or ""),
                                         "days": p[1] if len(p) > 1 else None})
         out[bucket] = entries

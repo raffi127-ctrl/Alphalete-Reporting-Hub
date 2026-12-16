@@ -277,9 +277,13 @@ class Posting(unittest.TestCase):
 
     def test_the_offices_that_post_are_the_relay_ones_with_post_todo(self):
         ids = {o["office_id"] for o in PT.relay_offices()}
-        self.assertEqual(ids, {"11580", "23467", "11901"})
-        for oid in ("14733", "11280", "23965", "24065"):
-            self.assertNotIn(oid, ids, "post_todo is off for %s" % oid)
+        # Raf's three joined 2026-12-16, each in its own recruiting channel.
+        self.assertEqual(ids, {"11580", "23467", "11901", "11280", "23965", "24065"})
+        self.assertNotIn("14733", ids, "post_todo is off for 14733")
+        ch = {o["office_id"]: o["post_channel"] for o in PT.relay_offices()}
+        self.assertEqual(ch["11280"], "C0AUAS88FGW")
+        self.assertEqual(ch["23965"], "C0CFLK9MK4H")
+        self.assertEqual(ch["24065"], "C0CBEDBFXM2")
 
     def test_the_noon_tick_posts_carlos_into_his_channel(self):
         out, lines, _ = self._tick([_row("carlos", "11580", "11:58")], "12:03")
@@ -360,7 +364,6 @@ class Posting(unittest.TestCase):
     def test_rows_for_other_offices_other_days_other_stages_are_ignored(self):
         rows = [
             _row("colten", "14733", "11:00"),                     # post_todo off
-            _row("raf", "11280", "11:00"),                         # grouped, off
             _row("carlos", "11580", "11:58", day="2026-11-14"),    # yesterday
             ["carlos", DAY.isoformat(), "probe-push-stats", "push stats",
              json.dumps({"office": "11580", "end": 3}), "1", "", "", "", "", "", ""],
@@ -420,6 +423,21 @@ class StaysOnOurSide(unittest.TestCase):
             rc = PT.main(["--at", "09:30"])
         self.assertEqual(rc, 0)
         self.assertIn("not a posting hour", buf.getvalue())
+
+
+
+class AdOnTheList(unittest.TestCase):
+    """Carlos 2026-12-16: the list says which ad each person applied to."""
+    def test_ad_rides_from_the_walk_to_the_post(self):
+        snap = {"nophone": [{"name": "Dana Reyes", "account": "a@fasttrack-strategies.com",
+                             "days": 2, "ad": "Entry Level Sales Rep"},
+                            {"name": "Al Burke", "account": "a@fasttrack-strategies.com",
+                             "days": 0}],
+                "retext": []}
+        body = RP.pack_todo(snap, "11280", True)
+        names = [e["name"] for e in RP.unpack_todo(body)["nophone"]]
+        self.assertIn("Dana Reyes — Entry Level Sales Rep", names)
+        self.assertIn("Al Burke", names)
 
 
 if __name__ == "__main__":

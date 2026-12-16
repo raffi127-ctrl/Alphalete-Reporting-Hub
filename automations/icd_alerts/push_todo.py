@@ -66,6 +66,15 @@ def slot_for(now: dt.datetime) -> Optional[str]:
     return SLOT_HOURS.get(now.hour)
 
 
+# RAF'S THREE, EACH IN ITS OWN RECRUITING CHANNEL (Megan 2026-12-16: "each
+# account's recruiting channel"). They were skipped as a "post group", so NLR
+# never saw who needed a number and Jen processed them by hand. The same
+# channels the hourly push report threads into (push_report.REPORT_CHANNEL).
+TODO_CHANNEL = {"11280": "C0AUAS88FGW",   # #rafs-office-recruiting-11280
+                "23965": "C0CFLK9MK4H",   # #aglemar-kennel-recruiting
+                "24065": "C0CBEDBFXM2"}   # 24065's recruiting channel
+
+
 def relay_offices() -> List[dict]:
     """The offices pushed from their own computer that post a per-office
     to-do list: ROTATION_BY_MACHINE's relay machines, filtered by post_todo
@@ -76,8 +85,9 @@ def relay_offices() -> List[dict]:
     for machine in sorted(O.RELAY_MACHINES):
         for oid in O.ROTATION_BY_MACHINE.get(machine, []):
             o = O.get(oid)
-            if o.get("post_todo") and o.get("post_channel"):
-                out.append(o)
+            ch = TODO_CHANNEL.get(str(oid)) or o.get("post_channel")
+            if (o.get("post_todo") or str(oid) in TODO_CHANNEL) and ch:
+                out.append(dict(o, post_channel=ch))
     return out
 
 

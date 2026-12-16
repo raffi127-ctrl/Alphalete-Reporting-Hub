@@ -4934,7 +4934,10 @@ def run_walk(page, live: bool = False, limit: int = None,
             # hand. Identify them by whatever we DO have so they always appear.
             _nm = (a.email or "").strip() or "(name unreadable — find them in the queue)"
         _days = (today - a.applied_date).days if a.applied_date else None
-        _entry = {"name": _nm, "account": a.account or "", "days": _days}
+        # THE AD they applied to (Carlos 2026-12-16: "send a list of all the
+        # applicants with no phone number and what account / ad they're on").
+        _entry = {"name": _nm, "account": a.account or "", "days": _days,
+                  "ad": (a.position or "").strip()[:40]}
         # OUTCOME first, action only as a fallback. `d.action` is where the
         # applicant ENTERED the flow; `outcome` is where they ended up, and for
         # this post only the ending matters — it tells a human what to DO.
