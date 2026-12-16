@@ -1053,17 +1053,17 @@ def pick_email(text, own_domains=()) -> str:
 
 
 def candidate_email(page, own_domains=()) -> str:
-    """pick_email over the candidate page and the resume frame in it. Never raises."""
-    words = [body_text(page)]
+    """pick_email over the applicant's part of the candidate page, which holds
+    the contact line and the resume's own words. <main> ONLY: the page's header
+    carries the hiring account's login, which must never be saved as the
+    applicant's (2026-12-16; the same slip as Carlos 2026-08-29, "why are you
+    putting in my email?"). Most people show only Indeed's relay address, on the
+    resume too -- then there is no real one to save. Never raises."""
     try:
-        for fr in page.frames[1:]:
-            try:
-                words.append(fr.evaluate("() => document.body ? document.body.innerText : ''") or "")
-            except Exception:  # noqa: BLE001 -- a frame that is gone or not ours
-                continue
+        words = page.evaluate("() => { const m = document.querySelector('main'); return m ? m.innerText : ''; }")
     except Exception:  # noqa: BLE001
-        pass
-    return pick_email("\n".join(words), own_domains)
+        return ""
+    return pick_email(words, own_domains)
 
 
 def lookup_names(ws: str, items: List[Dict], log=_log,

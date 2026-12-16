@@ -103,6 +103,16 @@ class Email(unittest.TestCase):
         self.assertEqual(O.pick_email("a@example.com b@example.org"), "")
 
 
+    def test_only_the_applicants_part_of_the_page_is_read(self):
+        asked = []
+        class Page:
+            def evaluate(self, js):
+                asked.append(js)
+                return "pat.sample@example.com"
+        self.assertEqual(O.candidate_email(Page()), "pat.sample@example.com")
+        self.assertIn("querySelector('main')", asked[0])
+
+
 class SignIn(unittest.TestCase):
     def test_one_tile_or_the_profiles_own_domain(self):
         self.assertEqual(S.pick_tile(["someone@gmail.com"], ["titanium-tx.com"]), 0)
