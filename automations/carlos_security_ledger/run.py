@@ -40,7 +40,19 @@ DATES_TAB = "Override Dates (Tableau)"
 ICD_TAB = "Override by ICD (Tableau)"
 ICD_HEADER = ["Week (Sun)", "P&L week ending (Sat)", "Period", "ICD owner", "ICD office", "Override", "Pulled"]
 ICD_VIEW = VIEW.rsplit("/", 1)[0] + "/MYOVERRIDESUMMARY"
-DATES_VIEWS = [VIEW.rsplit("/", 1)[0] + "/" + v for v in ("DATESTOREMEMBER-2026", "DATESTOREMEMBER2026", "DatestoRemember2026")] + [VIEW]
+
+
+def dates_views(year: int) -> list[str]:
+    """Guessed view URLs for the 'Dates to Remember <year>' sheet (Tableau names it per year)."""
+    base = VIEW.rsplit("/", 1)[0] + "/"
+    return [base + v for v in (f"DATESTOREMEMBER-{year}", f"DATESTOREMEMBER{year}", f"DatestoRemember{year}")]
+
+
+def dates_years(today: dt.date | None = None) -> list[int]:
+    """Years to pull, newest first. Jan-Feb also pull last year: December closes in January
+    (WE 1/3/2027 still counts as 2026, Maud 2026-12-16), and the new year's view may not exist yet."""
+    today = today or dt.date.today()
+    return [today.year] + ([today.year - 1] if today.month <= 2 else [])
 OVR_HEADER = ["Week (Sun)", "P&L week ending (Sat)", "Period", "Standard override", "Pulled", "Source"]
 OVR_SOURCE = "Tableau → Overrides ICD View → ORG Override Summary (Carlos Hidalgo, all campaign rows)"
 TILLER_ID = "1D2mjKSRNCM3fleq8e7uJyRuIotVqMfEW6baC7DV9fAE"
@@ -474,8 +486,9 @@ def write_overrides(svc, via_hub: bool, only_periods=None) -> str:
 
 
 def pull_dates_hub() -> tuple[str, str, list]:
-    """Find the 'Dates to Remember 2026' sheet in the Overrides ICD View workbook and return (view, sheet, rows).
-    Tries the sheet as its own view first, then as a crosstab sheet of the security-ledger dashboard."""
+    """Find the 'Dates to Remember <year>' sheet(s) in the Overrides ICD View workbook and return (views, sheets, blocks).
+    Current year first (plus last year in Jan-Feb, see dates_years); each year tries the views Tableau lists, then
+    guessed URLs. Only if no year is found at all, falls back to the security-ledger dashboard itself."""
     from automations.shared.tableau_patchright import download_crosstab_patchright, tableau_session
     from automations.recruiting_report.opt_phase import list_crosstab_sheets
     from automations.override_bulletin.pulls import read_crosstab
@@ -528,30 +541,41 @@ def pull_dates_hub() -> tuple[str, str, list]:
                 log(f"dates: candidate views {found[:10]}")
         except Exception as e:  # noqa: BLE001
             log(f"dates: workbook walk failed ({str(e)[:120]})")
-        candidates = [h for _, h in found] + DATES_VIEWS
-        seen = set()
-        for view in candidates:
-            if not view or view in seen:
-                continue
-            seen.add(view)
+        def try_view(view, tag):
             try:
                 sheets = list_crosstab_sheets(view, page=pg, verbose=False)
             except Exception as e:  # noqa: BLE001
                 log(f"dates: {view.rsplit('/', 1)[1][:40]} -> no crosstab dialog ({str(e)[:60]})")
-                continue
+                return []
             log(f"dates: {view.rsplit('/', 1)[1][:40]} offers sheets {sheets}")
-            if not sheets:
-                continue
             blocks = []
-            for sh in sheets:   # every sheet on the dates dashboard: 'Available for Payments', 'Credico Dates', 'Period Dates', …
-                out = OUT_DIR / f"Dates_{re.sub(r'[^A-Za-z0-9]+', '_', sh)}.csv"
+            for sh in sheets or []:   # every sheet on the dates dashboard: 'Available for Payments', 'Credico Dates', 'Period Dates', …
+                out = OUT_DIR / f"Dates_{tag}_{re.sub(r'[^A-Za-z0-9]+', '_', sh)}.csv"
                 try:
                     download_crosstab_patchright(view, sh, out, verbose=False, page=pg)
-                    blocks.append((sh, read_crosstab(out)))
+                    blocks.append((f"{tag} · {sh}" if tag else sh, read_crosstab(out)))
                 except Exception as e:  # noqa: BLE001
                     log(f"dates: sheet {sh!r} failed ({str(e)[:80]})")
-            if blocks:
-                return view, " + ".join(sh for sh, _ in blocks), blocks
+            return blocks
+
+        seen, views, all_blocks = set(), [], []
+        for year in dates_years():
+            # Tableau-listed views naming this year first, then year-less 'dates' views, then guessed URLs
+            named = [h for n, h in found if str(year) in n or str(year) in h]
+            plain = [h for n, h in found if not re.search(r"20\d\d", n + h)] if year == dt.date.today().year else []
+            for view in named + plain + dates_views(year):
+                if not view or view in seen:
+                    continue
+                seen.add(view)
+                blocks = try_view(view, str(year))
+                if blocks:
+                    views.append(view); all_blocks += blocks
+                    break
+        if not all_blocks and VIEW not in seen:   # last resort: the sheet as a crosstab of the ledger dashboard
+            all_blocks = try_view(VIEW, "")
+            views = [VIEW] if all_blocks else []
+        if all_blocks:
+            return " + ".join(v.rsplit("/", 1)[1] for v in views), " + ".join(sh for sh, _ in all_blocks), all_blocks
     return "", "", []
 
 
@@ -560,7 +584,7 @@ def write_dates(svc) -> str:
     view, label, blocks = pull_dates_hub()
     if not blocks:
         return "dates: nothing found in Tableau — tab left as is"
-    body = [["Pulled", dt.date.today().isoformat(), "View", view.rsplit("/", 1)[1], "Sheets", label], []]
+    body = [["Pulled", dt.date.today().isoformat(), "View", view, "Sheets", label], []]
     for sh, rows in blocks:
         rows = [list(r) for r in rows if any(str(c).strip() for c in r)]
         body += [[f"## {sh}"]] + rows + [[]]
