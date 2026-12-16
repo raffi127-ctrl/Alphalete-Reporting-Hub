@@ -1145,11 +1145,40 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
     to_add = [p for p in people
               if need.get(p["name"], {}).get("need") == drive.ADD]
     if to_add:
-        made = page.evaluate(
-            "async (d) => { const said = [];"
-            " const n = await window.__ansAddMissing(d, m => said.push(String(m)));"
-            " return {made: n, said: said}; }", to_add)
-        n = (made or {}).get("made", 0)
+        # NOT `__ansAddMissing`. Apex's own engine cannot fill Apex's own
+        # create form: every run this week ended `created 0 of N`, refused
+        # on user name, hire date and rate of pay -- all Kendo pairs, all
+        # set with events JavaScript makes, which the Beta rewrite ignores.
+        # `drive.create_person` types them the way a person does, which was
+        # watched working on the real form (2026-12-16).
+        #
+        # ONE PERSON AT A TIME, and a refusal does not stop the rest: the
+        # engine abandoned the whole batch on the first one it could not
+        # save, so six people waited on one duplicate user name.
+        n = 0
+        for one in to_add:
+            nm = one.get("name") or ""
+            vals = dict(by_name.get(nm) or {})
+            if not vals:
+                log("    create: %s: nothing to type -- no packet" % nm)
+                continue
+            log("    create: %s" % nm)
+            try:
+                if not drive.open_create_form(page, log=log):
+                    log("      could not open the create form")
+                    continue
+                res = drive.create_person(page, vals, log=log)
+            except Exception as e:      # noqa: BLE001 -- one must not stop six
+                log("      %s: %s" % (type(e).__name__, str(e)[:120]))
+                res = {"saved": False, "id": "", "why": type(e).__name__}
+            if res.get("saved"):
+                n += 1
+                # THE ID APEX JUST GAVE, so they can be completed in this
+                # same run instead of waiting for the next one to find them.
+                need[nm] = {"need": drive.COMPLETE, "why": "created this run",
+                            "id": res.get("id") or ""}
+            else:
+                log("      not created: %s" % res.get("why", "?"))
         log("  created %s of %d in Apex" % (n, len(to_add)))
         # THE ENGINE'S OWN WORDS, when it did not make everybody. They were
         # being collected and thrown away: three runs in a row reported

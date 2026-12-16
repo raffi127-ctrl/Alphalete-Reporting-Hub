@@ -2180,3 +2180,58 @@ def test_the_pending_fallback_refuses_to_guess_between_two_live_records():
     assert "not guessing which" in src
     # the id comes off the row's own link, never from a counter or an index
     assert "employees" in src and "href" in src
+
+
+def test_the_create_is_driven_here_not_by_apexs_own_engine():
+    """Apex's engine cannot fill Apex's own create form: every run ended
+    `created 0 of N`, refused on the three Kendo pairs."""
+    import inspect
+    from automations.apex_new_starts import eco_run
+    src = inspect.getsource(eco_run.fill_week)
+    code = [l for l in src.splitlines()
+            if l.strip() and not l.strip().startswith("#")]
+    assert not any("__ansAddMissing" in l for l in code), (
+        "the engine's create is the broken one")
+    assert "drive.create_person" in src
+
+
+def test_one_refusal_does_not_stop_the_rest_of_the_creates():
+    import inspect
+    from automations.apex_new_starts import eco_run
+    src = inspect.getsource(eco_run.fill_week)
+    i = src.index("for one in to_add:")
+    body = src[i:i + 1800]
+    assert "except Exception" in body, "a refusal must not end the batch"
+    assert "continue" in body
+
+
+def test_a_created_person_is_completed_in_the_same_run():
+    import inspect
+    from automations.apex_new_starts import eco_run
+    src = inspect.getsource(eco_run.fill_week)
+    assert 'need[nm] = {"need": drive.COMPLETE' in src, (
+        "the id Apex just gave is what completes them, not another run")
+
+
+def test_the_username_falls_back_to_the_form_apex_itself_suggests():
+    import inspect
+    src = inspect.getsource(drive.create_person)
+    assert "_house_username" in src
+    assert "refused both" in src, "two refusals is a stop, never a third guess"
+
+
+def test_a_dropdown_with_no_name_is_picked_by_typing_then_enter():
+    """Clicking the row does not stick on the create form (watched)."""
+    import inspect
+    src = inspect.getsource(drive.pick_by_label)
+    assert 'keyboard.press("Enter")' in src
+    assert "keyboard.type" in src
+
+
+def test_the_create_never_touches_a_social():
+    import inspect
+    src = inspect.getsource(drive.create_person)
+    # the docstring says so; what matters is that no CODE line touches one
+    body = src.split('"""')[2].lower()
+    for word in ("ssn", "social"):
+        assert word not in body, "the create form does not ask for one"

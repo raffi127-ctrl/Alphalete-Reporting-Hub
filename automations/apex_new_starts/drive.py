@@ -3122,3 +3122,240 @@ def search_roster(page, surname: str, given: str = "", *, log=print):
                .filter(r => (r.innerText || '').toLowerCase().includes(want))
                .length; }""", surname or given)
     return int(hits)
+
+
+def open_create_form(page, log=print) -> bool:
+    """Stand on Apex's Add Employee form, whatever page we are on now.
+
+    The Add Employee link only exists on the roster, and leaving a half
+    filled form raises Apex's own "leave this page?" prompt -- which the
+    unsaved guard answers with "stay" unless it is told the leaving is
+    meant. So it is told.
+    """
+    _LEAVING_ON_PURPOSE.add(id(page))
+    try:
+        page.goto("https://apex.herbjoyent.com/employees/new",
+                  wait_until="domcontentloaded", timeout=45000)
+    except Exception as e:     # noqa: BLE001
+        log("      could not reach the create form (%s)" % type(e).__name__)
+        return False
+    finally:
+        _LEAVING_ON_PURPOSE.discard(id(page))
+    try:
+        page.wait_for_selector("[name=FirstName]", state="attached",
+                               timeout=25000)
+    except Exception:          # noqa: BLE001
+        return False
+    page.wait_for_timeout(800)
+    return True
+
+
+# ---------------------------------------------------------------- creating
+# APEX'S OWN ENGINE CANNOT FILL ITS OWN CREATE FORM. Every run this week
+# ended `created 0 of N`, refused on the same three boxes: user name, hire
+# date, rate of pay. The reason is the one that has bitten every other tab --
+# the Beta rewrite IGNORES events JavaScript makes -- and the create form is
+# nothing but Kendo pairs: a visible box over the hidden one that submits.
+# The engine sets the visible half, Angular's model stays empty, and Save
+# stays disabled with nothing marked wrong.
+#
+# Watched by hand on Apex's own form (2026-12-16): typed with real
+# keystrokes and picked with click-type-Enter, every box takes and the
+# record saves. So the create is driven here, the same way a person does it.
+CREATE_TEXT = (("FirstName", "first_name"),
+               ("MiddleName", "middle_name"),
+               ("LastName", "last_name"))
+CREATE_PICKS = (("Pay Frequency", "pay_frequency"),
+                ("Position", "position"),
+                ("Basis of Pay", "pay_basis"),
+                ("State Working In", "pay_state"),
+                ("Department", "department"))
+
+
+def _username_taken(page) -> bool:
+    """Apex says so in words, under the box."""
+    try:
+        return bool(page.evaluate(
+            "() => /not available as it is currently being used/i"
+            ".test(document.body.innerText)"))
+    except Exception:      # noqa: BLE001
+        return False
+
+
+def _house_username(values) -> str:
+    """The form Apex itself suggests when an email is taken: name@company."""
+    first = str(values.get("first_name") or "").strip().lower()
+    last = str(values.get("last_name") or "").strip().lower()
+    bare = "".join(c for c in (first + last) if c.isalnum())
+    return "%s@alphalete" % bare if bare else ""
+
+
+def pick_by_label(page, label: str, value: str, log=print) -> bool:
+    """Set a Kendo dropdown that has no name -- click, type, Enter.
+
+    Clicking the row in the list does NOT stick on this form (watched,
+    2026-12-16): the list closes and the box goes back to Select. Typing the
+    value and pressing Enter is what a person does and what Kendo commits.
+    """
+    try:
+        ok = page.evaluate(
+            """([L, m]) => {
+                 document.querySelectorAll('[' + m + '], [' + m + '-widget]')
+                   .forEach(e => { e.removeAttribute(m);
+                                   e.removeAttribute(m + '-widget'); });
+                 const el = window.__ansFieldFor(L);
+                 if (!el) return '';
+                 const w = el.closest('.k-widget')
+                        || (el.parentElement
+                            && el.parentElement.closest('.k-widget'));
+                 if (!w) return '';
+                 w.setAttribute(m + '-widget', '1');
+                 return 'ok'; }""", [label, _MARK])
+    except Exception as e:     # noqa: BLE001
+        log("    %s: could not find its dropdown (%s)" % (label, type(e).__name__))
+        return False
+    if not ok:
+        log("    %s: no dropdown" % label)
+        return False
+    try:
+        page.click("[%s-widget]" % _MARK, timeout=4000)
+        page.wait_for_timeout(500)
+        page.keyboard.type(str(value), delay=25)
+        page.wait_for_timeout(500)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(400)
+    except Exception as e:     # noqa: BLE001
+        log("    %s: could not pick %r (%s)" % (label, value, type(e).__name__))
+        return False
+    shown = page.evaluate(
+        "(m) => { const w = document.querySelector('[' + m + '-widget]');"
+        " return w ? (w.innerText || '').trim() : ''; }", _MARK)
+    if not same_value(shown, value):
+        box = page.evaluate(
+            "(m) => { const w = document.querySelector('[' + m + '-widget]');"
+            " const i = w && w.querySelector('input');"
+            " return i ? (i.value || '') : ''; }", _MARK)
+        if not same_value(box, value):
+            log("    %s: still does not read %r" % (label, value))
+            return False
+    return True
+
+
+def create_person(page, values, log=print) -> dict:
+    """Fill and save Apex's Add Employee form for one person.
+
+    Returns {"saved": bool, "id": str, "why": str}. Never touches a Social:
+    the create form does not ask for one, and the tax tab fills it later.
+    """
+    set_, miss = [], []
+    for name, key in CREATE_TEXT:
+        v = str(values.get(key) or "").strip()
+        if not v:
+            continue
+        (set_ if type_by_name(page, name, v, log=log) else miss).append(name)
+
+    # USER NAME FIRST, THEN THE EMAIL. Apex copies the username into Account
+    # Email as you type it, so an email typed first comes out doubled
+    # (watched, 2026-12-16).
+    email = str(values.get("email") or "").strip()
+    user = email
+    if not type_by_name(page, "UserName", user, log=log):
+        miss.append("UserName")
+    page.wait_for_timeout(1500)
+    if _username_taken(page):
+        house = _house_username(values)
+        log("    Apex will not take %r as a user name -- it belongs to "
+            "another Apex account. Trying %r, the form Apex itself "
+            "suggests." % (user, house))
+        if not house or not type_by_name(page, "UserName", house, log=log):
+            return {"saved": False, "id": "",
+                    "why": "Apex refused the user name and no other one "
+                           "could be made"}
+        user = house
+        page.wait_for_timeout(1500)
+        if _username_taken(page):
+            return {"saved": False, "id": "",
+                    "why": "Apex refused both %r and %r as user names"
+                           % (email, house)}
+    set_.append("UserName")
+    if email and type_by_name(page, "EmailAddress", email, log=log):
+        set_.append("EmailAddress")
+    elif email:
+        miss.append("EmailAddress")
+
+    hire = values.get("hire_date")
+    if hire:
+        shown = hire.strftime("%m/%d/%Y") if hasattr(hire, "strftime") else str(hire)
+        (set_ if type_into(page, "Hire Date", shown, log=log)
+         else miss).append("Hire Date")
+    for label, key in CREATE_PICKS:
+        v = str(values.get(key) or "").strip()
+        if not v:
+            continue
+        (set_ if pick_by_label(page, label, v, log=log) else miss).append(label)
+    rate = str(values.get("rate") or "").strip()
+    if rate:
+        (set_ if type_into(page, "Rate of Pay", rate, log=log)
+         else miss).append("Rate of Pay")
+    # THE RADIO IS apex.set_security_role's JOB, and it refuses to click
+    # anything when more than one label matches -- the wrong radio here is
+    # somebody seeing the whole office's payroll instead of their own.
+    from automations.apex_new_starts import apex as _apex
+    try:
+        ok_role = _apex.set_security_role(page)
+    except Exception as e:     # noqa: BLE001
+        log("    Sales Rep role: could not tick it (%s)" % type(e).__name__)
+        ok_role = False
+    (set_ if ok_role else miss).append("Sales Rep role")
+    log("    filled: %s" % ", ".join(set_))
+    if miss:
+        log("    DID NOT TAKE: %s" % ", ".join(miss))
+    return _press_create_save(page, user, log=log)
+
+
+def _press_create_save(page, user: str, log=print) -> dict:
+    """Press Save on the create form and report what Apex did with it."""
+    try:
+        state = page.evaluate(
+            """() => {
+                 const b = [...document.querySelectorAll(
+                   'button, input[type=submit]')]
+                   .find(e => e.offsetParent
+                              && /^save$/i.test((e.innerText || e.value || '')
+                                 .trim()));
+                 if (!b) return {no: 1};
+                 if (b.disabled) return {off: 1};
+                 b.setAttribute('data-ans-save', '1');
+                 return {ok: 1}; }""")
+    except Exception as e:     # noqa: BLE001
+        return {"saved": False, "id": "",
+                "why": "could not look for Save (%s)" % type(e).__name__}
+    if state.get("no"):
+        return {"saved": False, "id": "", "why": "no Save on the create form"}
+    if state.get("off"):
+        # WHICH BOXES, not just "disabled". A refusal that does not name the
+        # box is a day of guessing -- that is how this took a week.
+        bad = page.evaluate(
+            """() => [...document.querySelectorAll('.ng-invalid')]
+                 .filter(e => e.tagName === 'INPUT' || e.tagName === 'SELECT')
+                 .map(e => (e.name || e.id || e.type || '?'))
+                 .slice(0, 8)""")
+        return {"saved": False, "id": "",
+                "why": "Apex kept Save disabled. It will not accept: %s"
+                       % (", ".join(bad) or "nothing it will name")}
+    try:
+        page.click("[data-ans-save]", timeout=8000)
+    except Exception as e:     # noqa: BLE001
+        return {"saved": False, "id": "",
+                "why": "could not press Save (%s)" % type(e).__name__}
+    # APEX GOES TO THE NEW RECORD, and its id is in the address. That is the
+    # id to complete them with, and the only one that is certainly theirs.
+    for _ in range(40):
+        page.wait_for_timeout(500)
+        url = str(page.url or "")
+        m = re.search(r"/employees/(\d+)/", url)
+        if m:
+            log("    created and saved (%s)" % user)
+            return {"saved": True, "id": m.group(1), "why": ""}
+    return {"saved": False, "id": "",
+            "why": "pressed Save and Apex never opened the new record"}
