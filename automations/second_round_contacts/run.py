@@ -47,6 +47,12 @@ def _log(msg: str) -> None:
 # How many times one office is read again when ApplicantStream turns out to be
 # on another office. Same number the Daily Focus post settled on.
 OFFICE_TRIES = 3
+# An owner whose office another job kept switching is read ONCE more at the end
+# of the audit, after this wait, instead of failing the pass (12/15 7 PM:
+# Vincent and Algemar both lost their office to another Lucy 1 job, the audit
+# skipped them and the whole evening pass went red). By then the other job has
+# usually let go of the session.
+WRONG_OFFICE_WAIT_S = 120
 _OFFICE_BANNER = re.compile(r"Office ID:\s*(\d+)")
 
 
@@ -585,6 +591,7 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
     # 1. ApplicantStream facts, one session for every office
     facts_all: Dict[str, Dict[str, dict]] = {}
     seen_all: Dict[str, set] = {}
+    later: List[tuple] = []           # (account, owner, offices, keys) — WrongOffice
     with session() as app:
         for account, entries in list(st.items()):
             o = by_account.get(account)
@@ -613,8 +620,24 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
             try:
                 facts_all[account], seen_all[account] = gather_facts(
                     app, o.offices, keys, today)
+            except WrongOffice:
+                _log("  %s: another job kept switching the office -- trying "
+                     "this owner again at the end" % o.owner)
+                later.append((account, o.owner, o.offices, keys))
             except Exception as e:  # noqa: BLE001
                 _log("  %s: ApplicantStream read failed (%s) -- audit skipped for this owner" % (o.owner, type(e).__name__))
+                failed += 1
+        if later:
+            _log("  waiting %ds for the other job to let go of the office, then "
+                 "%d owner(s) again" % (WRONG_OFFICE_WAIT_S, len(later)))
+            time.sleep(WRONG_OFFICE_WAIT_S)
+        for account, owner, offices, keys in later:
+            try:
+                facts_all[account], seen_all[account] = gather_facts(
+                    app, offices, keys, today)
+                _log("  %s: read fine on the second try" % owner)
+            except Exception as e:  # noqa: BLE001
+                _log("  %s: ApplicantStream read failed (%s) -- audit skipped for this owner" % (owner, type(e).__name__))
                 failed += 1
     # 2. OwnerVille progress, only for the people who showed up to a start
     progress: Dict[str, Optional[int]] = {}

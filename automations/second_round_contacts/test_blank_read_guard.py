@@ -217,3 +217,54 @@ def test_held_office_blank_bob_is_not_a_failure(monkeypatch):
 
 def test_unheld_office_blank_bob_still_fails(monkeypatch):
     assert _evening_blank_bob(monkeypatch, held=False) >= 1
+
+
+# ---- another job switched the office: try once more at the end (2026-12-16)
+
+def _audit_with_office_switch(monkeypatch, wrong_times):
+    """12/15 7pm: Vincent and Algemar lost their office to another job on
+    Lucy 1, the audit skipped them, and the whole evening pass went red."""
+    from automations.second_round_contacts import run as RUN
+
+    entry = {"status": "tracked", "second_round": "2026-12-14",
+             "display": "Ada Fournier (2R 12/14)", "resourceName": "people/c1",
+             "first_name": "Ada", "last_name": "Fournier"}
+    monkeypatch.setattr(RUN.S, "load",
+                        lambda: {"a@x.com": {"p:5550100001": entry}})
+    monkeypatch.setattr(RUN.S, "save", lambda st: None)
+    calls = []
+
+    def gather(*a, **k):
+        calls.append(1)
+        if len(calls) <= wrong_times:
+            raise RUN.WrongOffice("office 24290")
+        return {"p:5550100001": {"bob": dt.date(2026, 12, 15)}}, {C.EVENING_KEEPER}
+    monkeypatch.setattr(RUN, "gather_facts", gather)
+    slept = []
+    monkeypatch.setattr(RUN.time, "sleep", lambda s: slept.append(s))
+    monkeypatch.setattr(RUN.K, "service", lambda a: object())
+    monkeypatch.setattr(RUN.K, "ensure_group", lambda *a, **k: {})
+    monkeypatch.setattr("automations.applicant_tracker.applicantstream.session",
+                        lambda *a, **k: _FakeSession())
+    monkeypatch.setattr(RUN.K, "still_exists", lambda svc, rn: True)
+    monkeypatch.setattr(RUN.K, "delete", lambda svc, rn: None)
+    o = type("O", (), {"owner": "Vincent", "label": "Vincent",
+                       "account": "a@x.com", "offices": ["24290"],
+                       "ov_campaign": "RES-AT&T", "active": True})()
+    failed = RUN.run_audit([o], write=True, ownerville=False, evening=True,
+                           today=dt.date(2026, 12, 15))
+    return failed, calls, slept
+
+
+def test_office_switched_once_is_read_again_and_not_a_failure(monkeypatch):
+    from automations.second_round_contacts import run as RUN
+    failed, calls, slept = _audit_with_office_switch(monkeypatch, wrong_times=1)
+    assert failed == 0
+    assert len(calls) == 2
+    assert slept == [RUN.WRONG_OFFICE_WAIT_S]
+
+
+def test_office_still_switched_on_the_second_try_still_fails(monkeypatch):
+    failed, calls, _slept = _audit_with_office_switch(monkeypatch, wrong_times=2)
+    assert failed == 1
+    assert len(calls) == 2, "only ONE extra try, never a loop"
