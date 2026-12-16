@@ -823,6 +823,118 @@ def slack_rows(cl=None, multi_only: bool = False) -> List[Dict[str, str]]:
     return rows
 
 
+# ---- people the office's own thread doesn't settle ---------------------------
+# Eve 12/16: two El Paso people (Algemar's interviewer)
+# were ALSO typed on Raf's tab on 12/15; their screenshots are in Algemar's
+# 1st-rounds thread, so Raf's channel listed them "no photo". Their photo is
+# now taken from any other live office's thread that same day.
+_OTHER_DAY_REPLIES: Dict[dt.date, List[dict]] = {}
+
+
+def other_offices_replies(cl, day: dt.date) -> List[dict]:
+    """Every live office's 1st-rounds replies that day, each with `_channel`
+    (read once per day per process: the nightly loops all offices in one)."""
+    if day not in _OTHER_DAY_REPLIES:
+        lo, hi = _day_bounds(day)
+        out, seen = [], set()
+        for o in config.OFFICES:
+            if not o.get("live"):
+                continue
+            chans = o.get("source_channel") or []
+            for ch in ([chans] if isinstance(chans, str) else list(chans)):
+                try:
+                    msgs = cl.conversations_history(channel=ch, oldest=str(lo), latest=str(hi),
+                                                    limit=200).get("messages", [])
+                    for src in o.get("sources") or []:
+                        hits = [m for m in msgs if src["thread_re"].search(m.get("text", "") or "")]
+                        if not hits:
+                            continue
+                        parent = min(hits, key=lambda m: float(m["ts"]))
+                        if (ch, parent["ts"]) in seen:
+                            continue
+                        seen.add((ch, parent["ts"]))
+                        out += [dict(r, _channel=ch) for r in _replies(cl, parent["ts"], ch)]
+                except Exception as e:           # noqa: BLE001 -- a room Lucy can't read
+                    print(f"  other office {o['key']} {ch}: {type(e).__name__}: {str(e)[-80:]}")
+        _OTHER_DAY_REPLIES[day] = out
+    return _OTHER_DAY_REPLIES[day]
+
+
+def photos_from_other_offices(cl, day: dt.date, rep: "DayReport") -> None:
+    """Sheet people with no photo whose full name is in ANOTHER office's thread
+    that day, in a reply with screenshots: that photo is theirs."""
+    lost = [c for c in rep.candidates if not c.images and not c.slot_ts and _fold(c.name)]
+    if not lost:
+        return
+    own = set(source_channels())
+    for msg in other_offices_replies(cl, day):
+        if msg.get("_channel") in own or not _images(msg):
+            continue
+        for _, c in _full_named(msg, [c for c in lost if not c.images]):
+            imgs = _images(msg)
+            c.images += imgs
+            c.shared = len(imgs) > 1
+            _add_note(c, msg.get("text", ""), rep.book)
+            print(f"  photo from another office's thread: {c.name} ({msg['_channel']})")
+
+
+# Eve 12/16: an Eveliz candidate (12/15) had a screenshot and a
+# ✅ line in the thread but no sheet row -> he was left out. A screenshot
+# reply that names nobody on the sheet, with ONE line carrying a ✅/❌, adds
+# that person. No verdict = no row (reschedules "can we RR?", team chatter).
+_VERDICT = re.compile(r":white_check_mark:|:heavy_check_mark:|✅|✔|:x:|❌|:no_entry:", re.I)
+_NO_MARK = re.compile(r":x:|❌|:no_entry:", re.I)
+_LEAD_TIME = re.compile(r"^[\W_]*(?:\d{1,2}(?:[:.]\d{2})?\s*(?:[ap]\.?\s*m\.?)?\b)?[\W_]*", re.I)
+_PERSON = re.compile(r"^([A-Z][A-Za-z'’]+(?:(?: |-)[A-Z][A-Za-z'’]+){1,3})(?![A-Za-z])")
+_NOT_A_NAME = re.compile(r"\b(no\s*show|resched|cancel|late\s*join|hopped|eod|end\s*of\s*day|"
+                         r"good\s*morning|hey|hi|team|interview|slot|zoom)\b", re.I)
+
+
+def unlisted_person(text: str) -> Optional[Dict[str, str]]:
+    """{name, qualify, stars, line} of the one person a screenshot reply rates."""
+    lines = [ln for ln in (text or "").splitlines() if _VERDICT.search(ln)]
+    if len(lines) != 1:
+        return None
+    ln = lines[0]
+    plain = _LEAD_TIME.sub("", re.sub(r"[*_~`]", "", ln).replace("•", " ").strip())
+    m = _PERSON.match(plain)
+    if not m or _NOT_A_NAME.search(m.group(1)):
+        return None
+    star = re.search(r"(\d)\s*:star:|:star:\s*(\d)|(\d)\s*stars?\b", ln, re.I)
+    return {"name": m.group(1).strip(),
+            "qualify": "Disqualify" if _NO_MARK.search(ln) else "Qualify",
+            "stars": next((g for g in (star.groups() if star else ()) if g), ""),
+            "line": ln}
+
+
+def add_unlisted(rep: "DayReport", tabs: Optional[Dict[str, List[Dict[str, str]]]] = None) -> None:
+    """Unpaired screenshot replies that rate one person not on the sheet.
+    Not someone the sheet has on ANOTHER day within two weeks (Raf 12/14:
+    a candidate typed 12/11, interviewed again 12/14) -- no double count."""
+    near = set()
+    for rows in (tabs or {}).values():
+        for r in rows:
+            d = _parse_date(r.get(config.COL_DATE, ""))
+            if r.get(config.COL_NAME) and d and abs((d - rep.day).days) <= 14:
+                near.add(_fold(r[config.COL_NAME]))
+    keep = []
+    for u in rep.unpaired:
+        p = unlisted_person(u.get("text") or "")
+        known = p and (_fold(p["name"]) in near
+                       or any(_fold(c.name) == _fold(p["name"]) for c in rep.candidates))
+        if not p or known or not u.get("images"):
+            keep.append(u)
+            continue
+        c = Candidate(name=p["name"], title_raw="", interviewer="", qualify=p["qualify"],
+                      stars=p["stars"], source=u["source"], images=list(u["images"]),
+                      reply_ts=u.get("ts"))
+        c.ad = rep.book.find_in_text(p["line"])
+        _add_note(c, u.get("text", ""), rep.book)
+        rep.candidates.append(c)
+        print(f"  in the thread, not on the sheet: {c.name} ({c.qualify})")
+    rep.unpaired = keep
+
+
 # ---- the day -----------------------------------------------------------------
 def read_tabs(sh, cache: Optional[dict] = None) -> Dict[str, List[Dict[str, str]]]:
     """The office's source tabs that exist, {tab: rows}. With `cache` (a dict
@@ -1079,6 +1191,8 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
                                      "images": imgs, "ts": msg["ts"],
                                      "text": msg.get("text", "")})
 
+    add_unlisted(rep, tabs)
+    photos_from_other_offices(cl, day, rep)
     from automations.ad_photo_threads import appstream_ads as _aa
     for c in rep.candidates:
         twin = config.NO_AD_SAME_PERSON.get(_aa.key(day, c.name))
