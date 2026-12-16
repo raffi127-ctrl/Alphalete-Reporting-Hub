@@ -2155,3 +2155,28 @@ def test_a_dropdown_pick_is_committed_with_a_real_key_not_a_dispatched_one():
             if l.strip() and not l.strip().startswith("#")]
     assert not any("keyboard.press(\"Escape\")" in l for l in code), (
         "Escape reverts a combobox")
+
+
+def test_a_name_with_two_records_falls_back_to_reading_the_pending_tab():
+    """Apex's engine answers with nothing when a name has more than one
+    record -- every rehire, and everybody whose old record was terminated.
+    """
+    import inspect
+    src = inspect.getsource(drive.triage)
+    assert "_only_pending_row" in src, (
+        "triage must look on Pending itself when the engine gives up")
+    # it runs on the "engine found nobody" branch, before the All Employees
+    # search that decides whether to offer a create
+    assert src.index("if not found:") < src.index("_only_pending_row")
+    assert src.index("_only_pending_row") < src.index(
+        "could not open All Employees"), (
+        "the Pending look has to come before offering to create anybody")
+
+
+def test_the_pending_fallback_refuses_to_guess_between_two_live_records():
+    import inspect
+    src = inspect.getsource(drive._only_pending_row)
+    assert "len(ids) == 1" in src, "exactly one pending row, or nothing"
+    assert "not guessing which" in src
+    # the id comes off the row's own link, never from a counter or an index
+    assert "employees" in src and "href" in src

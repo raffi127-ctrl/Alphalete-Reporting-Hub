@@ -671,6 +671,20 @@ def triage(page, people, log=print, create_new=()) -> Dict[str, dict]:
                          "why": "could not look on Pending (%s)"
                                 % type(e).__name__}
             continue
+        if not found:
+            # APEX'S ENGINE GAVE UP -- LOOK ON PENDING OURSELVES. A name is
+            # not a person, and Apex holds years of them: a week-2 starter
+            # sat on Pending while an older, terminated record of the same
+            # name sat on the same roster, and __ansOpen answered with
+            # nothing rather than pick between them. Reported as "in Apex
+            # but not on Pending", which sent somebody who WAS on Pending
+            # to by_hand three runs running (2026-12-16).
+            #
+            # So the Pending tab is read directly, and the one row that is
+            # actually Pending wins. Deliberately narrow: ONE pending row,
+            # or this gives up again. Two live records under one name is
+            # exactly the case nobody should guess at.
+            found = _only_pending_row(page, surname, given, log=log) or ""
         if found:
             # KEEP THE ID. Completing somebody means going to
             # /employees/<id>/edit/..., so throwing it away here means looking
@@ -2742,6 +2756,50 @@ def open_roster_tab(page, label: str, log=print,
         log("    could not click the %r tab, a <%s> (%s)"
             % (label, found, type(e).__name__))
         return False
+
+
+def _only_pending_row(page, surname: str, given: str = "", *, log=print) -> str:
+    """The Apex id of the ONE Pending row matching this name, or "".
+
+    Reads the Pending tab itself, because Apex's engine answers with nothing
+    when a name has more than one record -- which is every rehire, and every
+    person whose old record was terminated.
+
+    Narrow on purpose: one pending row or nothing. The id comes off the row's
+    own Edit link, so it is Apex's id for THAT row and never a guess.
+    """
+    try:
+        if not open_roster_tab(page, "Pending", log=log):
+            return ""
+        if not search_roster(page, surname, given, log=log):
+            return ""
+        ids = page.evaluate(
+            r"""(w) => {
+                 const want = String(w || '').toLowerCase();
+                 const out = [];
+                 for (const r of document.querySelectorAll('table tr')) {
+                   const t = (r.innerText || '').toLowerCase();
+                   if (!want || !t.includes(want)) continue;
+                   if (!/pending/.test(t)) continue;
+                   for (const a of r.querySelectorAll('a[href]')) {
+                     const m = (a.getAttribute('href') || '')
+                       .match(/employees\/(\d+)/);
+                     if (m) { out.push(m[1]); break; }
+                   }
+                 }
+                 return [...new Set(out)]; }""", surname or given)
+    except Exception as e:      # noqa: BLE001 -- a failed look is not a miss
+        log("    could not read the Pending tab (%s)" % type(e).__name__)
+        return ""
+    ids = [str(i) for i in (ids or [])]
+    if len(ids) == 1:
+        log("    found them on Pending by reading the tab (Apex's own "
+            "lookup could not choose between records of that name)")
+        return ids[0]
+    if len(ids) > 1:
+        log("    %d PENDING records share that name -- not guessing which "
+            "one is this person" % len(ids))
+    return ""
 
 
 def _close_surname(want: str, saw: str) -> bool:
