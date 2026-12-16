@@ -50,7 +50,7 @@ THE % RULES (Maud 2026-11-24, "How You Get Paid" grid). First match wins:
   BASE PAY + BONUS (BASE_PAY / BONUS_ROWS): Bas El Hassan $1,000 + "Bas'
   Total Bonus" + 70% commission; Algemar Kennel $1,000 + "Algemar's 5% from
   everyone else's Gross Profit" + 70% commission if any; Willie Henderson + "Willie's
-  Partner Pay". Bonuses come from "RAF PNL 2026 (NEW)" (All in One - Raf),
+  Partner Pay". Bonuses come from "RAF PNL (NEW)" (All in One - Raf),
   the column for the week before the DD week (DD WE 11/22 -> WE 11/15),
   found by row label so inserted rows don't break it.
   SUNDAY OWNER'S PAY: new-internet lines (Internet 25/300/500/1000/5000, not
@@ -198,7 +198,7 @@ SPECIAL_PCT_UNTIL = {"Mason Odonnell": (0.70, dt.date(2026, 12, 6)),
                      "Pranish Shrestha": (0.70, dt.date(2026, 12, 6))}
 #: Fixed weekly base pay, on top of everything else.
 BASE_PAY = {"Bas El Hassan": 1000.0, "Algemar Kennel": 1000.0}
-#: Weekly bonus from RAF PNL 2026 (NEW), matched on the start of the row label.
+#: Weekly bonus from RAF PNL (NEW), matched on the start of the row label.
 BONUS_ROWS = {
     "Bas El Hassan": "Bas' Total Bonus",                              # row 31
     "Algemar Kennel": "Algemar's 5% from everyone else",              # row 39
@@ -206,7 +206,7 @@ BONUS_ROWS = {
 }
 #: Paid base + bonus only — no % on their own sales. (Empty: Algemar now 70%.)
 NO_COMMISSION: set = set()
-BONUS_TAB = "RAF PNL 2026 (NEW)"
+BONUS_TAB = "RAF PNL (NEW)"
 LINKEDIN_PCT = 0.70
 #: Sunday new internet = Owner Pay, 70% (Maud 2026-12-08; was 85%).
 #: "Owner Pay" is always 70% and only on internet lines.
@@ -650,7 +650,7 @@ def _display(raw):
 
 
 def read_bonuses(dd_sunday):
-    """{rep: (amount, 'WE m/d')} from RAF PNL 2026 (NEW), week before the DD week."""
+    """{rep: (amount, 'WE m/d')} from RAF PNL (NEW), week before the DD week."""
     from automations.recruiting_report.fill import open_by_key
     from automations.shared.workbooks import ALL_IN_ONE_RAF
     week = dd_sunday - dt.timedelta(days=7)

@@ -36,7 +36,7 @@ EPOCH = dt.date(1899, 12, 30)
 BAS_ANCHOR = dt.date(2026, 8, 2)   # a week with a Bas override; they repeat every 28 days
 
 VANTURA = "1Hltk25zTudsaoYJFKvKqWlpT_4MF5_ZZq734XKVCJKY"     # Vantura Master Sales Board, tab P&L 2026
-AIO_RAF = "1Ez-mbROADd5aCWbLak6kQkNapb-BEk9W81n2ln6DVB4"     # All in One - local office Raf, tab RAF PNL 2026 (NEW)
+AIO_RAF = "1Ez-mbROADd5aCWbLak6kQkNapb-BEk9W81n2ln6DVB4"     # All in One - local office Raf, tab RAF PNL (NEW)
 ARS = "14yfjKXm00Lz_ewF0_hMFEo6ZVKgZOAizXl3GmwfTGHk"         # All in One - ARS, tab ARS PNL
 
 PEOPLE = {
@@ -335,35 +335,42 @@ PROFIT_SHARE = "ATT - NDS 2% Profit Share"   # Raf row (renamed from "Profit Sha
 
 
 def raf_profit_share(we: dt.date) -> tuple[dict, list]:
-    """Raf Profit Share: 'Running TOTALS 2026' → 2026 PERIODS table → 'Profit Sharing' (filled once per 4-week period).
-    It goes in the WE column of the week it was paid — the 'Profit Sharing Override 2026-N' row in Raf's month tab
-    gives the date (P10 = 24,246 paid Mon 11/9 → WE 11.15). Returns {WE date: amount} for the 4 newest weeks."""
+    """Raf Profit Share: 'Running TOTALS <year>' → '<year> PERIODS' table → 'Profit Sharing' (filled once per 4-week period).
+    It goes in the WE column of the week it was paid — the 'Profit Sharing Override <year>-N' row in Raf's month tab
+    gives the date (P10 = 24,246 paid Mon 11/9 → WE 11.15). Returns {WE date: amount} for the 4 newest weeks.
+    Reads every year the 4-week window touches (each year has its own Running TOTALS tab; a missing one is skipped)."""
     s, sid = bank.sheets(), PEOPLE["raf"]["sheet"]
-    v = s.values().get(spreadsheetId=sid, range="'Running TOTALS 2026'!A1:H60",
-                       valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
-    top = next((i for i, r in enumerate(v) if r and _n(r[0]) == "2026 periods"), None)
-    if top is None:
-        return {}, ["raf Profit Share: no '2026 PERIODS' table on Running TOTALS 2026"]
-    pc = [_n(x) for x in v[top]].index("profit sharing")
-    filled = {int(r[0]): r[pc] for r in v[top + 1:] if r and isinstance(r[0], (int, float))
-              and len(r) > pc and isinstance(r[pc], (int, float)) and r[pc]}
-    if not filled:
-        return {}, []
     titles = [sh["properties"]["title"] for sh in s.get(spreadsheetId=sid, fields="sheets.properties.title").execute()["sheets"]]
-    paid = {}   # period -> date paid
+    filled, notes = {}, []   # (year, period) -> amount
+    for year in sorted({(we - dt.timedelta(days=27)).year, we.year}):
+        tab = f"Running TOTALS {year}"
+        if tab not in titles:
+            continue
+        v = s.values().get(spreadsheetId=sid, range=f"'{tab}'!A1:H60",
+                           valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
+        top = next((i for i, r in enumerate(v) if r and _n(r[0]) == f"{year} periods"), None)
+        if top is None:
+            notes.append(f"raf Profit Share: no '{year} PERIODS' table on {tab}")
+            continue
+        pc = [_n(x) for x in v[top]].index("profit sharing")
+        filled.update({(year, int(r[0])): r[pc] for r in v[top + 1:] if r and isinstance(r[0], (int, float))
+                       and len(r) > pc and isinstance(r[pc], (int, float)) and r[pc]})
+    if not filled:
+        return {}, notes
+    paid = {}   # (year, period) -> date paid
     for tab in [t for t in titles if re.match(r"^[A-Z][a-z]+ \d{4}$", t)][:3]:
         for r in s.values().get(spreadsheetId=sid, range=f"'{tab}'!A1:L400",
                                 valueRenderOption="UNFORMATTED_VALUE").execute().get("values", []):
             r = r + [""] * 4
-            m = re.match(r"profit shar\w* override \d{4}-(\d+)", _n(r[1]))
+            m = re.match(r"profit shar\w* override (\d{4})-(\d+)", _n(r[1]))
             if m and isinstance(r[2], (int, float)):
-                paid.setdefault(int(m.group(1)), EPOCH + dt.timedelta(days=int(r[2])))
-    out, notes = {}, []
-    for n, amt in filled.items():
-        d = paid.get(n)
+                paid.setdefault((int(m.group(1)), int(m.group(2))), EPOCH + dt.timedelta(days=int(r[2])))
+    out = {}
+    for (year, n), amt in filled.items():
+        d = paid.get((year, n))
         if d is None:
-            if n == max(filled):   # newest period's profit share is in, but the payment isn't in the month tab yet
-                notes.append(f"raf Profit Share P{n} {amt:,.2f} is on Running TOTALS but no 'Profit Sharing Override 2026-{n}' "
+            if (year, n) == max(filled):   # newest period's profit share is in, but the payment isn't in the month tab yet
+                notes.append(f"raf Profit Share P{n} {amt:,.2f} is on Running TOTALS {year} but no 'Profit Sharing Override {year}-{n}' "
                              f"row in the month tab yet — ask Maud which week it goes in (Maud 2026-12-11)")
             continue   # older periods (already off the 4-week window) or not in the month tab yet
         wk = d + dt.timedelta(days=(6 - d.weekday()) % 7)   # the Sunday that ends the week it was paid
@@ -406,13 +413,13 @@ def raf_personal_pay(apex_we: dt.date) -> tuple[float | None, str]:
 
 
 def raf_local_office(week: dt.date) -> dict:
-    """Raf: 'Raf's Gross Profit from Local Office' (was '… Net Profit …', renamed 12/2026) for the week prior, RAF PNL 2026 (NEW)."""
-    v = bank.sheets().values().get(spreadsheetId=AIO_RAF, range="'RAF PNL 2026 (NEW)'!A1:FZ60",
+    """Raf: 'Raf's Gross Profit from Local Office' (was '… Net Profit …', renamed 12/2026) for the week prior, RAF PNL (NEW)."""
+    v = bank.sheets().values().get(spreadsheetId=AIO_RAF, range="'RAF PNL (NEW)'!A1:FZ60",
                                    valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
     j = _serial_cols(v[0]).get(week)
     r = next((r for r in v if r and re.match(r"raf's (net|gross) profit from local office", _n(r[0]))), None)
     if j is None or r is None or j >= len(r) or not isinstance(r[j], (int, float)):
-        print(f"  RAF PNL 2026 (NEW): nothing for {week}")
+        print(f"  RAF PNL (NEW): nothing for {week}")
         return {}
     print(f"  RAF PNL WE {week:%m/%d}: local office {r[j]:,.2f}")
     return {"Local Office Gross Profits": round(r[j], 2)}
@@ -473,7 +480,7 @@ def loans() -> tuple[dict, list]:
 
 def carlos_capital(b: dict) -> dict:
     """Carlos's Capital card isn't updating in Tiller. While Tiller's balance is more than 2 days old, use the number Maud
-    types on Mondays in 'Weekly Totals 24-26' (newest column, row 'Capital') instead (Maud 2026-12-11)."""
+    types on Mondays in 'Weekly Totals 24-27' (newest column, row 'Capital') instead (Maud 2026-12-11)."""
     p = bank.PEOPLE["carlos"]
     s = bank.sheets()
     acc = s.values().get(spreadsheetId=p["tiller"], range="Accounts!A1:R100", valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
@@ -670,7 +677,7 @@ def pull(we: dt.date) -> Path:
         got = ars(wk)
         if got:
             data["prior"]["raf"].setdefault(hdr(wk), {}).update(got)
-    for back in range(1, 5):   # RAF PNL 2026 (NEW) local office profit changes after the fact too — refresh 4 prior weeks (Maud 2026-12-11)
+    for back in range(1, 5):   # RAF PNL (NEW) local office profit changes after the fact too — refresh 4 prior weeks (Maud 2026-12-11)
         wk = we - dt.timedelta(days=7 * back)
         got = raf_local_office(wk - dt.timedelta(days=7))
         if got:
@@ -865,7 +872,7 @@ def raf_checks(s, p: dict, tab: str, we: dt.date) -> list[str]:
         ok = ap is not None and abs(ap - actual) < 0.01
         out.append(f"{'OK ' if ok else 'FLAG'} Aptel {ap:,.2f} vs paid {lo:%m/%d}–{hi:%m/%d}: {actual:,.2f} "
                    f"(main payment {main:,.2f} + fees {actual - main:,.2f}) — if changed, also update Recruiter Spend "
-                   "on RAF PNL 2026 (NEW)")
+                   "on RAF PNL (NEW)")
     except Exception as e:  # noqa: BLE001
         out.append(f"FLAG Aptel: couldn't read Raf's Tiller ({str(e)[:80]})")
     # 3. Interviewers vs ARS Check Payments

@@ -439,7 +439,7 @@ two-row header per block, never from an offset.
 ## The three P&Ls — named and confirmed
 
 Same workbook. `Raf PNL 2026` (gid 1300001293),
-`MJ-Alphaletes PNL 2026` (325879371), `OG-Alphaletes PNL 2026`
+`MJ-Alphaletes PNL` (325879371), `OG-Alphaletes PNL`
 (1122999014). Ignore `TEST pnl Raf`.
 
 All three are **byte-identical in layout** — verified r1-2:
@@ -855,7 +855,7 @@ workbook needs, since a copy keeps titles but not gids. Verified live:
 `reps_gross_paycheck.pnl.load()` reads 408 people / 53 weeks, and
 `pnl_office._tab()` returns `'RAF PNL 2026'`.
 
-There are now FOUR P&L books, not three — a `Bas-Alphaletes PNL 2026`
+There are now FOUR P&L books, not three — a `Bas-Alphaletes PNL`
 (gid 721228956) appeared the same day. `local_office_1on1s/paycheck.py`
 reads all four by gid: 2,111 cells, 0 conflicts.
 
@@ -886,7 +886,7 @@ earlier. A hardcoded list was already out of date twice in one day.
 ### And it caught a broken book: Bas-Alphaletes is 7 weeks offset
 
 Discovery took conflicts from 0 to **19** — all on **WE 9/20**, all
-between `RAF PNL 2026` and `Bas-Alphaletes PNL 2026`, across five
+between `RAF PNL 2026` and `Bas-Alphaletes PNL`, across five
 different teams. Systematic, not data entry.
 
 Tested on six people, 6/6: **Bas-Alphaletes' `WE 9/20` column holds
@@ -919,7 +919,7 @@ Verified after the change: Hayden Wilson still reads WE 8/30 $800 from
 RAF and WE 9/13 $1,460 / WE 9/20 $750 from OG-Alphaletes; Ana Griffin
 still reads September from MJ. 2,114 cells, 19 overridden.
 
-**Still worth Raf fixing:** `Bas-Alphaletes PNL 2026`'s week columns are
+**Still worth Raf fixing:** `Bas-Alphaletes PNL`'s week columns are
 7 to the right of where its headers say. The override makes the 1on1
 report correct; it does not make that book correct.
 

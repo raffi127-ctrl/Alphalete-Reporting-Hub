@@ -21,7 +21,7 @@ What it writes, and what it never touches:
 Raf's Loom 2026-11-20 ("New Focus Report"): the money rows come from Raf's
 "Monthly PNL - Raf's Accounts" -> tab "Hidalgo's finances" (header row
 'Fixed Expenses'), column WE X+7 for this tab's WE X (same shift as the
-RAF PNL 2026 (NEW) Local Office rows). All positive:
+RAF PNL (NEW) Local Office rows). All positive:
   * Indeed Spending (top block)   = 'Indeed'                     (from WE 8/16/26 on;
     older weeks are Raf's own history and stay as typed)
   * Indeed Spend (cost block)     = Indeed Spending, same week

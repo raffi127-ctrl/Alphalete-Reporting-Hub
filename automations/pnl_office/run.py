@@ -1,10 +1,10 @@
 """PNL for the Office — weekly Slack post (Item 3 of the VA-Slack replacements).
 
 Screenshots the office P&L summary (Total Loss - Reps / Total Profit / Gross
-Profit) for a given week-ending from the `RAF PNL 2026 (NEW)` tab, as an
+Profit) for a given week-ending from the `RAF PNL (NEW)` tab, as an
 exact-sheet PNG, and posts it to Slack as Lucy.
 
-Source: 'All in One Local Office - Raf' workbook -> tab 'RAF PNL 2026 (NEW)'
+Source: 'All in One Local Office - Raf' workbook -> tab 'RAF PNL (NEW)'
 (Eve, 2026-09-29; the old 3-cols-per-week tab is now 'RAF PNL 2026 (OLD)').
   - Labels live in column A; row 1 has one "WE 9/27" header per week column.
     e.g. WE 9/20 = column DI -> labels A38:A40, values DI38:DI40.
@@ -47,7 +47,7 @@ SHEET_ID = ALL_IN_ONE_RAF
 # The screenshot moved to the NEW tab on 2026-09-29. Only this report did: the
 # other P&L readers (workbooks.main_pnl_tab) still point at the OLD tab's gid.
 TAB_GID = 821853035
-TAB = "RAF PNL 2026 (NEW)"          # fallback for a sandbox copy (gids differ)
+TAB = "RAF PNL (NEW)"          # fallback for a sandbox copy (gids differ)
 _TAB_CACHED = None
 
 

@@ -30,7 +30,7 @@ Overrides and the Profit Sharing she posts — "add to ICD picture"):
   (layout, Maud 12/11) ICD rows, then STANDARD + CREDICO (blue bar), then Special (purple bar) + Profit Sharing (maroon bar), then ALL OVERRIDES (navy):
   Special Override   Tableau ResATTSpecialDealOverride-Raf / RafOverrideBonus, sheet 'Payout- Raf wow' (same view
                        raf_special_slack reads) -> tab 'Special Override (Tableau)', 'Raf Payout Total' per week.
-  Profit Sharing       read from Running TOTALS 2026 '2026 PERIODS' table (col D, typed by Maud); shown once per
+  Profit Sharing       read from Running TOTALS <year> '<year> PERIODS' table (year from the period label) (col D, typed by Maud); shown once per
                        period, in that period's newest week column.
   ALL OVERRIDES        standard + the three above.
 The grid formula + the row styling are (re)written every run, so the sheet can't drift from this file.
@@ -61,7 +61,7 @@ CREDICO_TAB = ledger.CREDICO_TAB                            # 'Credico Overrides
 SPECIAL_TAB = "Special Override (Tableau)"
 SPECIAL_HEADER = ["Week (Sun)", "Processed week", "New Fiber Estimate", "Override Estimate (units)",
                   "Raf Bonus Payout ($/unit)", "Raf Payout Total", "Pulled"]
-TOTALS_TAB = "Running TOTALS 2026"                          # '2026 PERIODS' table: A17:A29 period, D Profit Sharing
+TOTALS_PREFIX = "Running TOTALS "     # + the period's year: '<year> PERIODS' table, A17:A29 period, D Profit Sharing
 EPOCH = dt.date(1899, 12, 30)
 
 C, S = "'%s'!" % CREDICO_TAB, "'%s'!" % SPECIAL_TAB
@@ -85,7 +85,9 @@ GRID_FORMULA = (
     'spec,TRANSPOSE(MAP(wk,LAMBDA(w,SUMIFS(' + S + 'F2:F,' + S + 'A2:A,w)))),'
     'pls,MAP(wk,LAMBDA(w,XLOOKUP(w,A2:A,C2:C))),'
     "ps,TRANSPOSE(MAP(wk,pls,LAMBDA(w,pl,IF(w=MAX(FILTER(wk,pls=pl)),"
-    "SUMIFS('" + TOTALS_TAB + "'!D17:D29,'" + TOTALS_TAB + "'!A17:A29,VALUE(REGEXEXTRACT(pl,\"\\d+$\"))),0)))),"
+    # 'Period 2026-13' -> Running TOTALS 2026 (each year has its own tab; missing tab = 0)
+    "IFERROR(SUMIFS(INDIRECT(\"'" + TOTALS_PREFIX + "\"&REGEXEXTRACT(pl,\"(\\d{4})-\")&\"'!D17:D29\"),"
+    "INDIRECT(\"'" + TOTALS_PREFIX + "\"&REGEXEXTRACT(pl,\"(\\d{4})-\")&\"'!A17:A29\"),VALUE(REGEXEXTRACT(pl,\"\\d+$\"))),0),0)))),"
     'all,ARRAYFORMULA(std+spec+ps),'
     'VSTACK(HSTACK("ICD  ·  every week on file"&CHAR(10)&"color = pay period","Total",TRANSPOSE(hdr)),'
     'body,HSTACK("' + STD_LABEL + '",SUM(std),std),'

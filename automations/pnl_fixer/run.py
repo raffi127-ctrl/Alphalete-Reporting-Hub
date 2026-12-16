@@ -51,7 +51,7 @@ def tab_name(today: dt.date) -> re.Pattern:
 def load(sh, today: dt.date, title: str = None) -> dict:
     """This year's visible PNL tab: formulas, what it shows, notes.
     `title` names the tab exactly -- Raf's book has several PNL tabs
-    ("Raf PNL 2026", "Bas-Alphaletes PNL 2026", ...), none plain "PNL 2026"."""
+    ("Raf PNL 2026", "Bas-Alphaletes PNL", ...), none plain "PNL 2026"."""
     meta = sh.fetch_sheet_metadata({"fields": "sheets(properties(sheetId,title,hidden),conditionalFormats)"})
     want = tab_name(today)
     sheet = next((s for s in meta["sheets"]

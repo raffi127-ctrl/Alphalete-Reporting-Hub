@@ -1,6 +1,6 @@
 # R&C Weekly Bank Account Totals — Monday runbook
 
-Sheets (tab **Weekly Totals 24-26**):
+Sheets (tab **Weekly Totals 24-27**):
 - Carlos: Monthly PNL - Carlos' Accounts — `1HYnmAVCZn6LaWgXEPZItCB9E2bMdXFBxBwbXorkScm8`
 - Raf: Monthly PNL - Raf's Accounts — `1M2Vy2qo3N1AND1tVuKugtT_FizYw_6lBD3t2tcRLFYg`
 

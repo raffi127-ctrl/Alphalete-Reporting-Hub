@@ -4,8 +4,8 @@ Raf's Loom: "there's a couple different PLs here, so it would have to search
 the three PLs, and then it would just grab got paid."
 
     Raf PNL 2026            gid 1300001293    ~440 named reps
-    MJ-Alphaletes PNL 2026  gid 325879371       3 named reps
-    OG-Alphaletes PNL 2026  gid 1122999014      3 named reps
+    MJ-Alphaletes PNL  gid 325879371       3 named reps
+    OG-Alphaletes PNL  gid 1122999014      3 named reps
 
 THEY ARE A HANDOFF, NOT THREE PLACES TO SEARCH. Measured 2026-09-27:
 
@@ -44,7 +44,7 @@ SHEET_ID = "1Ez-mbROADd5aCWbLak6kQkNapb-BEk9W81n2ln6DVB4"
 # P&L TABS ARE DISCOVERED, NOT LISTED.
 #
 # A hardcoded list is wrong the day a new sub-P&L appears — and one did, mid
-# build: 'Bas-Alphaletes PNL 2026' showed up on 2026-09-28, hours after the
+# build: 'Bas-Alphaletes PNL' showed up on 2026-09-28, hours after the
 # other three were written down. The failure is SILENT in the worst way: a rep
 # whose money moved to the new book simply reads as an empty paycheck, which
 # looks exactly like a week they earned nothing. [[feedback_dont_explain_away_a_zero]]

@@ -41,7 +41,7 @@ Re-running fill for a week that already has its column refreshes it in place (no
 | Zach's Pay (overrides / true up) | **manual** (Slack Raf↔Zach) |
 | ARS (PNL Shows) | All in One - ARS → ARS PNL → Gross Profit, SAME week; the 5 prior weeks are re-checked and updated if the ARS PNL changed |
 | Captainship | Tableau ORG DD Detail → Captain Bonus (Raf), DD week ending the Saturday 8 days before the WE (WE 10.25 = DD wk 10/17 = 18,806.50, Maud 2026-10-23); blank if that DD week isn't there |
-| Local Office Gross Profits | All in One Raf → RAF PNL 2026 (NEW) → "Raf's Net Profit from Local Office", week back |
+| Local Office Gross Profits | All in One Raf → RAF PNL (NEW) → "Raf's Net Profit from Local Office", week back |
 | NC over rides | 0 new week; Tableau ORG Override Summary (Raf) re-checks the 4 prior weeks. A week on a period edge shows in both periods — the number is the SUM (WE 10.11 = 14,588.59 + 74.70) |
 | ATT Program over ride | 0 new week; Tableau Raf Override Bonus ("Raf Payout Total") fills last week + the week before |
 | Bas Overrides | 0, except every 4th week (8.2, 8.30, 9.27, 10.25 …) left blank for Maud |
@@ -54,7 +54,7 @@ Re-running fill for a week that already has its column refreshes it in place (no
 
 ## Raf Friday checks (Maud's Loom 2026-11-27) — printed after `fill --who raf`, never auto-changed
 - **Personal Pay** = −(Apex Owner salary × 1.12 + owner's draw), filled by the pull. Source: the Raf Admin Pay workbook (Thursday, from Apex **Admins**), line 'Rafael Hidalgo (Owner)', Apex week one back. The draw varies — it's read from the **Apex Notes** column (Apex's note says how much of the net pay addition was owner's draw); the rest of the net pay addition doesn't count (Maud 2026-12-11). No note / no draw in it → flagged, set by hand. 'Rafael Hidalgo' without (Owner) is Raf's dad — never counted.
-- **Aptel - Call Center** = what Raf's Tiller shows paid to Aptel the week prior (week ending the Sunday before the WE), not a flat 1,800. Changing it also changes Recruiter Spend on RAF PNL 2026 (NEW) → update that too.
+- **Aptel - Call Center** = what Raf's Tiller shows paid to Aptel the week prior (week ending the Sunday before the WE), not a flat 1,800. Changing it also changes Recruiter Spend on RAF PNL (NEW) → update that too.
 - **Interviewer #1–#5** total = ARS sheet → Check Payments → row "Raf Hidalgo", same WE column − Aisha's pay (1,120). E.g. 3,245 − 1,120 = 2,125.
 - Parents, Megan's Budget, Personal Trainer, Maud stay the same week to week.
 

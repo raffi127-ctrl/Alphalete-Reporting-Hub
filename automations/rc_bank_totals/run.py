@@ -1,4 +1,4 @@
-"""Weekly bank-account totals for Carlos + Raf ("Weekly Totals 24-26" tab).
+"""Weekly bank-account totals for Carlos + Raf ("Weekly Totals 24-27" tab).
 
 Mirrors the Loom steps:
   1. add  -> insert a fresh column B (copy of last week: formats + total formulas), set the WE header,
@@ -32,7 +32,7 @@ from googleapiclient.discovery import build
 TOKEN = Path.home() / ".config" / "recruiting-report" / "oauth-token.json"
 REPO = Path(__file__).resolve().parents[2]
 OUT = REPO / "output" / "rc_bank_totals"   # git-ignored: balances + screenshots never go in the repo
-TAB = "Weekly Totals 24-26"
+TAB = "Weekly Totals 24-27"
 
 PEOPLE = {
     "carlos": {
