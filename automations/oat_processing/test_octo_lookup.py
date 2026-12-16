@@ -180,6 +180,10 @@ class WhenTheTickFires(unittest.TestCase):
         self.p = mock.patch.object(OL, "_app_dir", return_value=self.tmp)
         self.p.start()
         self.addCleanup(self.p.stop)
+        # whatever time this test runs at (test_night_prefill.OffHisScreen has the stop)
+        q = mock.patch.object(OL, "morning_over", return_value=False)
+        q.start()
+        self.addCleanup(q.stop)
 
     def test_the_five_am_and_half_past_three_slots(self):
         d = dt.datetime

@@ -118,6 +118,37 @@ NIGHT_OFFICES = {"11580"}
 NIGHT_SLOTS = (("night1", (1, 20), (2, 0), True),
                ("night2", (2, 20), (3, 0), True),
                ("night3", (3, 20), (3, 50), True))
+# OFF HIS SCREEN ONCE THE PUSH STARTS (Carlos 2026-12-16: "once that time starts,
+# then you stop grabbing numbers and everything from Octobrowser every hour,
+# because then at that point I'll be using my computer"). No account is opened in
+# the last minutes before the first push, so the one that is open has closed by
+# then. Follows resume_push.DAY_START if that ever moves.
+HANDS_OFF_BEFORE_MIN = 10
+
+
+def hands_off_at(office_id, now: Optional[dt.datetime] = None) -> Optional[dt.datetime]:
+    """When this morning's Octo work has to stop opening accounts, for an office
+    with night lookups and a run that begins before its first push. None = no
+    such limit (another office, or a run that starts later in the day)."""
+    if str(office_id or "") not in NIGHT_OFFICES:
+        return None
+    now = now or dt.datetime.now()
+    try:
+        from automations.icd_alerts import resume_push as RP
+        start = RP.DAY_START
+    except Exception:  # noqa: BLE001 -- the time it has been since 10/28
+        start = (5, 30)
+    first = now.replace(hour=start[0], minute=start[1], second=0, microsecond=0)
+    return first - dt.timedelta(minutes=HANDS_OFF_BEFORE_MIN) if now < first else None
+
+
+def morning_over(office_id, now: Optional[dt.datetime] = None) -> bool:
+    """Past that stop, with the "am" slot still open: start nothing for this office."""
+    if str(office_id or "") not in NIGHT_OFFICES:
+        return False
+    now = now or dt.datetime.now()
+    stop = hands_off_at(office_id, now)
+    return slot_now(now) == "am" and (stop is None or now >= stop)
 # ONE OPENING PER ACCOUNT, NOT TWO (Carlos 2026-12-01, told his accounts were
 # opened five times a day -- this run at 5am and 1pm, the ad ledger at 6:15,
 # 2:15 and 9:15: "why so often? lets do once at 4am, once at 12pm, and then
@@ -1639,6 +1670,9 @@ def run(office_id, *, names: Optional[List[str]] = None, account: str = "",
         guard = _focus_guard()
 
         run_deadline = t0 + RUN_BUDGET_MIN * 60
+        stop = hands_off_at(office_id) if scheduled else None
+        if stop is not None:
+            run_deadline = min(run_deadline, stop.timestamp())
         found_rows: List[Dict] = []
         walled_accounts = 0
         restarted = False
@@ -1960,8 +1994,10 @@ def maybe_kick(log=print) -> bool:
     with_billing = (not is_night(slot)) if slot else kick["billing"]
     if is_night(slot):
         offices = [o for o in offices if o in NIGHT_OFFICES]
-        if not offices:
-            return False
+    elif slot == "am":
+        offices = [o for o in offices if not morning_over(o)]
+    if not offices:
+        return False
     if slot and with_billing and billing_swept_recently():
         with_billing = False            # the ad ledger's sweep had every account open (BILLING_FRESH_H)
         if not with_lookups:

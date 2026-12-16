@@ -381,6 +381,9 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
         look.update({"": look_info.pop("no_profile")} if look_info.get("no_profile") else {})
         profs = sorted(profs, key=lambda x: -len(by_title.get(x["title"]) or []))
     t0 = time.time()
+    # THE 4AM SWEEP IS OFF HIS SCREEN BEFORE THE FIRST PUSH (Carlos 2026-12-16):
+    # it can start late behind a night lookup, so the clock stops it too.
+    stop = O.hands_off_at(office_id)
     # Octo cannot run headless (Indeed walls a headless browser), so do what the
     # 5am run does: keep its windows behind everything, off the owner's screen.
     guard = O._focus_guard()
@@ -389,7 +392,8 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
         with O._sync_playwright()() as p:
             for prof in profs:
                 names = by_title.get(prof["title"])
-                if max_min and (time.time() - t0) > max_min * 60:
+                if ((max_min and (time.time() - t0) > max_min * 60)
+                        or (stop is not None and time.time() >= stop.timestamp())):
                     result[prof["title"]] = "not reached: out of time"
                     if names:
                         look[prof["title"]] = [dict(it, status="out_of_time") for it in names]

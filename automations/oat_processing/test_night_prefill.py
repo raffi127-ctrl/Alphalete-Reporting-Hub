@@ -91,6 +91,49 @@ class NightLookup(unittest.TestCase):
         self.assertEqual(self._kick(["11280"]), [])
 
 
+class OffHisScreen(unittest.TestCase):
+    """Carlos 2026-12-16: no Octo windows once the 5:30 push starts."""
+
+    def test_the_stop_is_ten_minutes_before_the_first_push(self):
+        self.assertEqual(O.hands_off_at("11580", at(4, 0)), at(5, 20))
+        self.assertIsNone(O.hands_off_at("11580", at(14, 30)))     # the afternoon sweep keeps its time
+        self.assertIsNone(O.hands_off_at("11280", at(4, 0)))
+
+    def test_it_follows_the_push_time(self):
+        with mock.patch.object(P, "DAY_START", (6, 0)):
+            self.assertEqual(O.hands_off_at("11580", at(4, 0)), at(5, 50))
+
+    def test_the_five_am_slot_does_not_start_late(self):
+        self.assertFalse(O.morning_over("11580", at(5, 0)))
+        self.assertTrue(O.morning_over("11580", at(5, 20)))
+        self.assertTrue(O.morning_over("11580", at(6, 30)))
+        self.assertFalse(O.morning_over("11280", at(6, 30)))
+
+    def _kick_at(self, now):
+        got, saved = [], []
+
+        class Clock(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now
+        with mock.patch.object(O, "enabled", lambda: ["11580"]), \
+             mock.patch.object(O.dt, "datetime", Clock), \
+             mock.patch.object(O, "_lock_held", lambda n=None: False), \
+             mock.patch.object(O, "kick_request", lambda now=None: None), \
+             mock.patch.object(O, "billing_swept_recently", lambda now=None: True), \
+             mock.patch.object(O, "_state", dict), \
+             mock.patch.object(O, "_save_state", saved.append), \
+             mock.patch.object(O, "_log_path", lambda: "/dev/null"), \
+             mock.patch.object(O.subprocess, "Popen", lambda argv, **k: got.append(argv)):
+            O.maybe_kick(log=lambda m: None)
+        return len(got)
+
+    def test_nothing_opens_between_the_push_start_and_the_afternoon(self):
+        self.assertEqual(self._kick_at(at(5, 0)), 1)
+        for h, m in ((5, 20), (5, 30), (6, 15), (6, 59), (9, 0), (12, 0)):
+            self.assertEqual(self._kick_at(at(h, m)), 0, (h, m))
+
+
 class Email(unittest.TestCase):
     def test_the_applicants_own_address(self):
         self.assertEqual(O.pick_email("Pat Sample\npat.sample@example.com\nDallas"), "pat.sample@example.com")

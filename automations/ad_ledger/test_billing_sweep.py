@@ -102,6 +102,10 @@ class Swept(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.addCleanup(self.dir.cleanup)
+        # whatever time this test runs at (test_night_prefill.OffHisScreen has the stop)
+        over = mock.patch.object(O, "morning_over", return_value=False)
+        over.start()
+        self.addCleanup(over.stop)
 
     def test_fresh_then_stale(self):
         self.assertFalse(O.billing_swept_recently(NOW))
