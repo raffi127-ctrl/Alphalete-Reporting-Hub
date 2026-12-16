@@ -519,8 +519,11 @@ _MORE = [
      "C0AUUSV77TK", "C0CAXGDTJ67", r"first\s*round\s*thread\W*takeoff"),
     ("mercy", "Mercy Ohiokhai", ARS_M_TO_Q, "Mercy Ohiokhai", "23888", "Mercel Management",
      "C0BLZTZKDDE", "C0CBY4RSE2U", r"mercel\s*management.*1st\s*round"),
+    # Eve 12/16: 1st rounds move to #figspire-recruiting (C0CSL5HN3DX); the old
+    # room C0AU0G3M2NT was deleted 11/24. Jenny pulled everyone in 12/16, no
+    # threads there yet.
     ("jennifer", "Jennifer Figueroa", ARS_J_TO_L, "Jennifer Figueroa", "23132", "Figspire Management",
-     "C0AU0G3M2NT", "C0CAXGF4B43", r"figspire\s*management.*1st\s*round"),
+     "C0CSL5HN3DX", "C0CAXGF4B43", r"figspire\s*management.*1st\s*round"),
     ("miguel", "Miguel Zaragoza", ARS_M_TO_Q, "Miguel Zaragoza", "24145", "Nobilis Marketing Group",
      "C0C74FUGXP0", "C0CB7E7TRJ8", r"first\s*round\s*thread"),
     ("joshua", "Joshua Ghorbani", ARS_J_TO_L, "Joshua Ghorbani", "24119", "First Harvest Sales Group",
@@ -650,10 +653,7 @@ _LIVE = {
     "valeria",                         # 10/22: 10/15-10/22 loaded from Slack rows, 5 threads, 29 photos, Eastern
     "luke",                            # 10/22: loaded, marks on (7 live, 8 closed)
     "mercy",                           # 10/22: loaded, marks on (5 live, 3 closed)
-    # "jennifer" OFF 11/25: recruiting room C0AU0G3M2NT deleted (channel_not_found
-    # for Lucy too), #23132-figspire-management-inc-jennifer-figueroa archived, and
-    # Eve told her photos channel 11/24 it is no longer posting. Every nightly
-    # pass failed (10x on 11/24). Back on = new room id in OFFICES + this line.
+    "jennifer",                        # back on 12/16: new room #figspire-recruiting (was OFF 11/25, old room deleted)
     "joshua",                          # 10/22: 10/1-10/22 loaded, 9 threads, 60 photos, marks on
     "omar",                            # 10/19: 10/7-10/19 loaded from Lucy 1, 9 threads, Eastern
     "frank",                           # 10/29: 10/1-10/29 loaded from Lucy 1, Eastern (Eve: "dejalo corriendo diario")
