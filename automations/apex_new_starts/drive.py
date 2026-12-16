@@ -1055,9 +1055,14 @@ def type_into(page, label: str, value: str, log=print) -> bool:
             page.keyboard.press("ControlOrMeta+a")
             page.keyboard.press("Backspace")
             page.type("[data-ans-type='1']", str(value), delay=60)
-            page.evaluate(
-                """() => { const e = document.querySelector('[data-ans-type]');
-                     if (e) e.dispatchEvent(new Event('blur', {bubbles: true})); }""")
+            # BLUR FOR REAL. A JavaScript-made blur is untrusted, and
+            # this rewrite ignores events JavaScript makes -- the same
+            # finding as the dropdowns and as Rate of Pay. So the box
+            # showed the digits while Angular's own model stayed empty,
+            # Angular held its submit, and the tab reported "pressed
+            # Save and nothing was posted" (2026-12-15). Tab is what a
+            # person presses, and it is trusted.
+            page.keyboard.press("Tab")
             page.wait_for_timeout(600)
             got = page.evaluate(
                 "() => { const e = document.querySelector('[data-ans-type]');"
@@ -1454,9 +1459,10 @@ def type_by_name(page, name: str, value, log=print, *, secret: bool = False) -> 
                     page.wait_for_timeout(90)
         else:
             page.type("[%s]" % _MARK, raw, delay=30)
-        page.evaluate("(m) => { const e = document.querySelector('[' + m + ']');"
-                      " if (e) e.dispatchEvent(new Event('blur', {bubbles: true})); }",
-                      _MARK)
+        # BLUR FOR REAL -- see the note in type_into. A JavaScript blur is
+        # untrusted, so a Social could sit in the box with Angular's model
+        # still empty and the Save silently held.
+        page.keyboard.press("Tab")
         page.wait_for_timeout(400)
         got = page.evaluate("(m) => { const e = document.querySelector('[' + m + ']');"
                             " return e ? (e.value || '') : ''; }", _MARK)
@@ -2484,8 +2490,16 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         if _tab_reads_back_saved(page, log=log):
             log("    saved (read back from the record, no write seen)")
             return True
-        log("    NOT SAVED -- pressed %r, nothing posted and the record "
-            "still reads empty" % which)
+        # NAME THE CONTROL. Angular blocks its own submit silently, so
+        # without this the log says only that nothing happened -- which is
+        # what left this being diagnosed a day at a time.
+        blockers = _angular_blockers(page)
+        if blockers:
+            log("    NOT SAVED -- Angular holds the submit: %s"
+                % ", ".join(blockers))
+        else:
+            log("    NOT SAVED -- pressed %r, nothing posted and the record "
+                "still reads empty" % which)
         return False
     page.wait_for_timeout(1500)
     # AND APEX MUST NOT BE OBJECTING. A validation failure posts too, and a
@@ -2501,6 +2515,44 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         return False
     log("    saved (%r)" % which)
     return True
+
+
+def _angular_blockers(page) -> list:
+    """Which controls AngularJS itself considers invalid, by name.
+
+    Apex's tabs are AngularJS forms (`ng-submit="vm.onSubmit()"`, read off
+    the page 2026-12-15). Angular keeps its own validity, and a control it
+    calls invalid stops the submit expression from ever running -- with no
+    dialog, no error and no request, which is every "pressed Save and
+    nothing was posted" in the log.
+
+    Scanning CSS classes only sees what Angular chose to paint. Asking the
+    form controller names the control and the rule it broke, which is what
+    somebody needs to fix it.
+
+    The model field is often a HIDDEN input beside the visible widget
+    (MaritalStatus vs MaritalStatus_input), so the name reported here is the
+    one Apex validates, not the one a person types in.
+    """
+    try:
+        return page.evaluate(
+            r"""() => {
+                 if (!window.angular) return [];
+                 const f = document.querySelector('form');
+                 if (!f) return [];
+                 const ctrl = window.angular.element(f).controller('form');
+                 if (!ctrl || !ctrl.$error) return [];
+                 const out = [];
+                 for (const rule in ctrl.$error) {
+                   const list = ctrl.$error[rule] || [];
+                   for (const c of list) {
+                     const n = (c && c.$name) ? c.$name : '?';
+                     out.push(n + ' (' + rule + ')');
+                   }
+                 }
+                 return out.slice(0, 8); }""") or []
+    except Exception:          # noqa: BLE001
+        return []
 
 
 def _tab_reads_back_saved(page, log=print) -> bool:

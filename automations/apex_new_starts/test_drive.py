@@ -327,9 +327,19 @@ def test_keep_loaded_does_nothing_when_the_engine_is_already_there():
 class _Tabs:
     """A page that answers the by-name driver, and records every click."""
 
+    class _Keys:
+        """A real page blurs by keypress, so the double has a keyboard."""
+
+        def __init__(self):
+            self.pressed = []
+
+        def press(self, key, **_kw):
+            self.pressed.append(key)
+
     def __init__(self, *, shown="", typed="", pw_on=False):
         self.clicks, self.typed_into, self.shown, self.value = [], [], shown, typed
         self.pw_on = pw_on
+        self.keyboard = _Tabs._Keys()
 
     def evaluate(self, js, arg=None):
         if "data-ans-pw" in js and "override" in js.lower():
@@ -2076,3 +2086,24 @@ def test_reading_a_tab_back_never_logs_a_social():
     assert "e.value" in src, "it does look at values"
     for leak in ("log(\"    SSN", "% e.value", "str(e.value)"):
         assert leak not in src
+
+
+def test_a_typed_box_is_blurred_with_a_real_keypress():
+    """This rewrite ignores events JavaScript makes -- blur included."""
+    import inspect
+    src = inspect.getsource(drive)
+    assert "new Event('blur'" not in src, (
+        "a JavaScript blur is untrusted, so the model never commits")
+    for fn in (drive.type_into, drive.type_by_name):
+        assert 'keyboard.press("Tab")' in inspect.getsource(fn), (
+            "%s must blur for real" % fn.__name__)
+
+
+def test_a_held_submit_names_the_control():
+    """Angular blocks its own submit silently; the log has to say which field."""
+    import inspect
+    assert "Angular holds the submit" in inspect.getsource(drive)
+    src = inspect.getsource(drive._angular_blockers)
+    assert "controller('form')" in src and "$error" in src
+    # Never raises into the run -- a diagnostic must not become the failure.
+    assert "except Exception" in src and "return []" in src
