@@ -112,7 +112,7 @@ BORROWED_ROWS = {"rafael": ["Cinthya Reyes", "Anette Climaco",       # Raf's row
 # Carlos 2026-11-14: "the people in Cynthia's car ride, those people are going
 # to be on Raf's ownerville today, and the rest of them you'll see on my
 # ownerville". So whoever rides with these leaders on the Stations car-ride
-# grid (NO_DISPO_RANGE, Territory Leader + Rep #1-#3) is ALSO looked for on
+# grid (Territory Leader + Rep #1-#3) is ALSO looked for on
 # that owner's rows. Safe every day: a name already on our own rows is never
 # doubled, and a car member with no row on Raf's side is just a log line.
 BORROWED_RIDE_LEADERS = {"rafael": ["Cinthya Reyes"]}
@@ -149,8 +149,9 @@ BORROWED_ICD_OFFICES = {"rafael": "raf"}   # ICD office key read off the relay 2
 RELAY_OFFICE_KEY = "carlos-b2batt"
 
 # "No dispositions from" (Carlos 2026-11-06): at these weekday slots, every
-# rep in the Stations tab's car-ride grid (Vantura master, C6:F15 = Territory
-# Leader + Rep #1-#3 under ALPHALETE NDS) who has no dispositions yet is
+# rep in the Stations tab's car-ride grid (Vantura master, Territory Leader +
+# Rep #1-#3 under ALPHALETE NDS; the box is found by its labels, rows get added:
+# shared/vantura_stations) who has no dispositions yet is
 # named in one message. Reads the same pull the gaps use (our Ownerville +
 # the borrowed rows off Raf's relay for Cinthya/Nathaly). Slots that fall on
 # a board draw (2:30, 3:00) post right after the board's wait for Raf's
@@ -160,7 +161,6 @@ NO_DISPO_SAT_SLOTS = [(12, 15), (12, 30), (12, 45), (13, 0), (13, 15)]   # Satur
 NO_DISPO_WEEKDAYS = [0, 1, 2, 3, 4, 5]         # Mon-Sat (Carlos 2026-11-07: Saturday too)
 NO_DISPO_SHEET_ID = "1Hltk25zTudsaoYJFKvKqWlpT_4MF5_ZZq734XKVCJKY"   # Vantura master
 NO_DISPO_TAB = "Stations"
-NO_DISPO_RANGE = "C6:F15"
 NO_DISPO_SLOT_GRACE_MIN = 14                   # anything before the next slot still counts (a slow tick)
 KIND_NO_DISPO = "nds_no_dispo"
 # Carlos 2026-11-06: "just on the att b2b leaders text chain" -- a text to

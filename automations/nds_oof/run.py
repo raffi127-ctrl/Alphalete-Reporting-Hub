@@ -564,9 +564,7 @@ def borrowed_wanted() -> Dict[str, List[str]]:
     leaders = getattr(C, "BORROWED_RIDE_LEADERS", {}) or {}
     if leaders:
         try:
-            from automations.recruiting_report import fill as _fill
-            ws = _fill.open_by_key(C.NO_DISPO_SHEET_ID).worksheet(C.NO_DISPO_TAB)
-            grid = ws.get(C.NO_DISPO_RANGE)
+            grid = _car_ride_grid()
         except Exception as e:  # noqa: BLE001
             _log("borrowed: car-ride grid unavailable (%s) -- static names only" % type(e).__name__)
             grid = []
@@ -987,10 +985,16 @@ def station_names(values: List[List[str]]) -> List[str]:
     return out
 
 
-def _read_station_names() -> List[str]:
+def _car_ride_grid() -> List[List[str]]:
+    """Leader + Rep #1-#3 per car ride, the AT&T box found by its labels."""
     from automations.recruiting_report import fill as _fill
+    from automations.shared import vantura_stations as VS
     ws = _fill.open_by_key(C.NO_DISPO_SHEET_ID).worksheet(C.NO_DISPO_TAB)
-    return station_names(ws.get(C.NO_DISPO_RANGE))
+    return VS.ride_grid(ws.get(VS.READ_RANGE))
+
+
+def _read_station_names() -> List[str]:
+    return station_names(_car_ride_grid())
 
 
 def _knocks(row: Dict) -> int:
@@ -1061,11 +1065,11 @@ def _no_dispo_message(today: dt.date, now: dt.datetime, rows: List[Dict],
     try:
         names = _read_station_names()
     except Exception as e:  # noqa: BLE001
-        _log("no-dispo: Stations %s unreadable (%s) -- skipped this slot"
-             % (C.NO_DISPO_RANGE, type(e).__name__))
+        _log("no-dispo: Stations car rides unreadable (%s) -- skipped this slot"
+             % type(e).__name__)
         return ""
     if not names:
-        _log("no-dispo: no names in Stations %s -- nothing to check" % C.NO_DISPO_RANGE)
+        _log("no-dispo: no names in the Stations car rides -- nothing to check")
         return ""
     everyone = rows + borrowed_rows(today, rows)
     if not everyone:

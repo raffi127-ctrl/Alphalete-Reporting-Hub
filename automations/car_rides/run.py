@@ -15,8 +15,8 @@ Reuses the existing Lucy 2 routes (do NOT rebuild these):
                        this run FLAGS it and stops (never touches the Turnstile).
 
 WHAT A RUN DOES:
-  1. Read the car-ride boxes — AT&T on "Stations" A5:F14 (a NOTES column
-     sits at B since 2026-11-02; the box is read one column wider), BOX on
+  1. Read the car-ride boxes — AT&T on "Stations", found by its labels
+     (shared/vantura_stations, since 2026-12-16: rows get added), BOX on
      "BOX Stations" A5:E15 (the renamed 'D2D Stations' tab, 2026-10-02; the
      tab was retired with BOX on 2026-10-28 — a missing tab skips that
      campaign instead of failing the AT&T half) -> leader -> [riders],
@@ -89,8 +89,8 @@ STATIONS_GID = 1999003555
 # explicitly excluded — it is a spill formula, not a car-ride rider).
 # Stations tab re-laid-out 2026-09-03 (Carlos): stations stacked UNDER the
 # car rides, Rep #4 dropped, boxes tightened. Headers still found by name.
-# Ride boxes sized leaders-minus-2 (Carlos 2026-09-03 pm): ATT 9 rows,
-# BOX 11. Headers still found by name inside the range.
+# Ride boxes sized leaders-minus-2 (Carlos 2026-09-03 pm), so the AT&T box keeps
+# growing (17 rows on 2026-12-16) and is found by label, not by a range.
 # 2026-10-02 (three-board split): the BOX box moved to its OWN tab, "BOX
 # Stations" (the old 'D2D Stations' tab renamed, same gid 1984019054):
 # header row 5 ('Car Ride Leader | Rep #2 | Rep #3 | Rep #4', col A blank),
@@ -99,7 +99,7 @@ STATIONS_GID = 1999003555
 # tab by gid (title as the fallback).
 BOX_STATIONS_GID = 1984019054
 BOXES = {
-    "att": {"range": "A5:F14", "campaign": "B2B AT&T SBS",   # 2026-11-02: Notes column at B pushed Rep #3 to F
+    "att": {"range": "car rides", "campaign": "B2B AT&T SBS",   # by label: vantura_stations.ride_box
             "gid": STATIONS_GID, "tab": "Stations"},
     "box": {"range": "A5:E15", "campaign": "B2B-BOX-Energy",
             "gid": BOX_STATIONS_GID, "tab": "BOX Stations"},
@@ -204,6 +204,7 @@ def is_skip_territory(name: str) -> bool:
 def read_expected(log=_log) -> dict[str, dict[str, list[str]]]:
     """-> {"att": {leader: [riders]}, "box": {...}} from the live board."""
     from automations.recruiting_report.fill import open_by_key
+    from automations.shared import vantura_stations
     sh = open_by_key(SHEET_ID)
     tabs = list(sh.worksheets())
     out: dict[str, dict[str, list[str]]] = {}
@@ -219,7 +220,10 @@ def read_expected(log=_log) -> dict[str, dict[str, list[str]]]:
                 log(f"{key.upper()} box: no {box['tab']!r} tab "
                     f"({type(e).__name__}) — campaign skipped")
                 continue
-        rows = ws.get(box["range"]) or []
+        if key == "att":
+            rows = vantura_stations.ride_box(ws.get(vantura_stations.READ_RANGE))
+        else:
+            rows = ws.get(box["range"]) or []
         if not rows:
             raise RuntimeError(f"{ws.title} {box['range']} came back empty — "
                                "range/tab drift, refusing to reconcile.")

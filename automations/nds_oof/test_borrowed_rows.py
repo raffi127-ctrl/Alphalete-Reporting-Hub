@@ -260,7 +260,9 @@ class CarRideBorrowing(unittest.TestCase):
 
     def test_borrowed_wanted_adds_the_car_to_the_static_names(self):
         class _WSG:
-            def get(self, rng): return CarRideBorrowing.GRID
+            def get(self, rng):              # the tab's A:F: Status and Notes first, the box ends at 'Stations'
+                return ([["CAR RIDES"]] + [["", "a note"] + r for r in CarRideBorrowing.GRID]
+                        + [[], ["Stations"], ["Pitch"], ["Cinthya Reyes"]])
         class _Book:
             def worksheet(self, name): return _WSG()
         with mock.patch("automations.recruiting_report.fill.open_by_key", lambda key: _Book()), \
