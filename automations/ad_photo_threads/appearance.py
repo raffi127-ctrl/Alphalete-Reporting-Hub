@@ -607,6 +607,22 @@ def _approved(m: dict) -> bool:
     return False
 
 
+def _had_warnings(thread: str) -> bool:
+    """Lucy posted at least one day's block in this thread (`_appearance_listed`)."""
+    listed = post._load_state().get("_appearance_listed", {})
+    return any(k.startswith(f"{thread}|") and n for k, n in listed.items())
+
+
+def _forget_thread(key: str, thread: str) -> None:
+    state = post._load_state()
+    if state.get("_appearance_threads", {}).get(key) == thread:
+        del state["_appearance_threads"][key]
+    listed = state.get("_appearance_listed", {})
+    for k in [k for k in listed if k.startswith(f"{thread}|")]:
+        del listed[k]
+    post._save_state(state)
+
+
 def _header_text(day: dt.date, n: int) -> str:
     return block(day, [None] * n, [])
 
@@ -713,6 +729,21 @@ def sweep_ok(cl=None, today: Optional[dt.date] = None) -> List[str]:
                                    text=_header_text(day, left))
                 else:
                     cl.chat_delete(channel=config.APPEARANCE_CHANNEL, ts=m["ts"])
+                    m["_gone"] = True
+        # Eve 12/16: nothing left inside the thread (no warning, no header, no
+        # one's reply) = the thread itself goes too. Only a thread that once
+        # had warnings (cleared now, or listed in state): a brand-new opener
+        # is never touched. Forgotten in state, so a later warning that week
+        # opens (and pins) a new one.
+        left_in_thread = [m for m in msgs if m.get("ts") != thread and not m.get("_gone")]
+        if not left_in_thread and (touched or _had_warnings(thread)):
+            try:
+                cl.chat_delete(channel=config.APPEARANCE_CHANNEL, ts=thread)
+            except Exception as e:            # noqa: BLE001 -- the ✅s already cleared
+                print(f"  appearance: empty thread {key} not deleted: {type(e).__name__}")
+                continue
+            _forget_thread(key, thread)
+            print(f"  appearance: empty thread deleted ({key})")
     if cleared:
         state = post._load_state()
         ok = state.get("_appearance_ok")

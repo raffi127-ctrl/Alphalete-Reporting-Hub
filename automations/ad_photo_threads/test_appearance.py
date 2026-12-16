@@ -406,6 +406,33 @@ class SweepTests(Base):
         appearance.sweep_ok(cl=cl, today=D)
         self.assertEqual(post._load_state()["_appearance_threads"], {"t|2026-11-30": "TS1"})
 
+    def test_empty_thread_is_deleted_and_forgotten(self):
+        # Eve 12/16: last ✅ cleared and nobody else wrote in it = thread goes.
+        msgs = self.msgs(rx_b=CAMILA, rx_c=CAMILA)[:-1]          # no Camila reply
+        cl = self.thread(msgs)
+        appearance.sweep_ok(cl=cl, today=D)
+        self.assertEqual(sorted(cl.deleted), ["TS1", "b", "c", "h"])
+        self.assertEqual(post._load_state()["_appearance_threads"], {})
+
+    def test_thread_with_someones_reply_stays(self):
+        cl = self.thread(self.msgs(rx_b=CAMILA, rx_c=CAMILA))
+        appearance.sweep_ok(cl=cl, today=D)
+        self.assertNotIn("TS1", cl.deleted)
+        self.assertIn("t|2026-11-30", post._load_state()["_appearance_threads"])
+
+    def test_already_empty_thread_that_had_warnings_goes(self):
+        cl = self.thread([{"ts": "TS1", "user": "LUCY", "text": "opener"}])
+        state = post._load_state()
+        state["_appearance_listed"] = {"TS1|2026-11-30": 1}
+        post._save_state(state)
+        appearance.sweep_ok(cl=cl, today=D)
+        self.assertEqual(cl.deleted, ["TS1"])
+
+    def test_brand_new_empty_thread_is_left_alone(self):
+        cl = self.thread([{"ts": "TS1", "user": "LUCY", "text": "opener"}])
+        appearance.sweep_ok(cl=cl, today=D)
+        self.assertEqual(cl.deleted, [])
+
     def test_old_threads_are_left_alone(self):
         cl = self.thread(self.msgs(rx_b=CAMILA))
         self.assertEqual(appearance.sweep_ok(cl=cl, today=D + dt.timedelta(days=21)), [])
