@@ -142,6 +142,16 @@ class PickOwnerVille(unittest.TestCase):
         st, rec, _ = RN.pick_ov("Lena Quiroz", None, [rep("Omar Vale")], [])
         self.assertEqual((st, rec), (RN.NOT_FOUND, None))
 
+    def test_a_suffix_in_ownerville_is_still_them(self):
+        reps = [rep("Cole Vane Ii", email="cv@x.com"), rep("Cole Vance", pk="2"), rep("Nicole Vane", pk="3")]
+        st, rec, email = RN.pick_ov("Cole Ray Vane", D(2026, 12, 14), reps, [])
+        self.assertEqual((st, rec["pk"], email), ("ok", "1", "cv@x.com"))
+
+    def test_the_retire_goes_by_the_records_own_name(self):
+        from automations.terminated_reps.ov_retire import retire_one
+        reps = [rep("Cole Vane Ii", email="cv@x.com"), rep("Cole Vance", pk="2")]
+        self.assertEqual(retire_one(None, "", "Cole Vane Ii", reps, apply=False, note="")[0], "ok")
+
     def test_started_after_they_left_is_someone_else(self):
         st, rec, _ = RN.pick_ov("Lena Quiroz", D(2026, 6, 1), [rep("Lena Quiroz", start="11/30/2026")], [])
         self.assertIsNone(rec)

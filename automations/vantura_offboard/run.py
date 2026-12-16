@@ -147,7 +147,9 @@ def pick_ov(name: str, gone: Optional[dt.date], reps: List[dict],
     status: 'ok' (exactly one safe live match), 'already' (only retired
     records), or a plain-English reason nothing will be done."""
     from automations.terminated_reps.ov_retire import matches
-    hits = matches(name, reps)
+    # matches() keeps a Jr / II as a name word, so OwnerVille's 'Cole Vane II'
+    # was nobody's record for the Roll Call's 'Cole Ray Vane' (12/16).
+    hits = matches(name, reps) or [r for r in reps if RL.same_person(name, r["name"])]
     live = [h for h in hits if h.get("roster") in LIVE_ROSTERS]
     admin = [h for h in hits if h.get("roster") == "admin"]
     if admin:
@@ -874,8 +876,8 @@ def run(today: dt.date, *, live: bool, since: Optional[dt.date] = None,
                 if live and (rec or acct) and (not limit or acted < limit):
                     acted += 1
                     if rec:
-                        st, _ = ov_retire.retire_one(
-                            page, rqst, g.name, reps, apply=True,
+                        st, _ = ov_retire.retire_one(   # by the record's own spelling
+                            page, rqst, rec["name"], reps, apply=True,
                             note=NOTE.format(date=(g.gone or today).strftime("%m/%d/%Y")))
                         o.ov = "done" if st == "RETIRED" else OV_REASON.get(st, st)
                     if acct:
