@@ -28,6 +28,7 @@ hidden rows, formatting needs updateCells (see raf-rep-pnl-tabs memory).
 from __future__ import annotations
 
 import argparse
+import re
 import datetime as dt
 import sys
 
@@ -144,6 +145,8 @@ def trainer_info(dd_sunday):
                 if not k or k in out:
                     continue
                 tr = str(BD._cell(g, r, tc) or "").strip() if tc else ""
+                # "Austin Eubanks (Wk 3)" / "Danneh (DJ) Alpha" -> the plain name
+                tr = " ".join(re.sub(r"\([^)]*\)", " ", tr).split())
                 if tr:
                     out[k] = (tr, str(BD._cell(g, r, mc) or "").strip() if mc else "",
                               str(BD._cell(g, r, lc) or "").strip() if lc else "")

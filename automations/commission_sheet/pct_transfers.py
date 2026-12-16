@@ -239,10 +239,35 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
             hits = by_cust.get(k, [])
             if hits:
                 break
+        # Maud 2026-12-16: a transfer needs the customer AND who the sale is
+        # under to match. Same customer under someone else: on the same sale
+        # date -> Transfers to Check; on another date -> a sale for another
+        # week (not checked, waits like any sale not on the DD yet).
+        sale = _date(cells[c_date])
+        if hits:
+            under = [i for i in hits
+                     if match_person(frm, [edited[i]["Rep Full Name"]])[0]
+                     or nrm(frm) == nrm(edited[i]["Rep Full Name"])
+                     # already under the person asking -> nothing to move (r336)
+                     or match_person(to_rep, [edited[i]["Rep Full Name"]])[0]]
+            if not under:
+                same_day = [i for i in hits if sale and _date(edited[i].get("Sale Date")) == sale]
+                if same_day:
+                    reps_ = sorted({edited[i]["Rep Full Name"] for i in same_day})
+                    check(f"DD has this sale under {', '.join(map(repr, reps_))}, not {frm!r}")
+                    continue
+                hits = []                         # another week's sale
+            else:
+                hits = under
         full = {str(edited[i]["Customer Name"]).strip().lower() for i in hits}
-        if len(full) > 1:
-            check(f"customer name matches more than one DD customer: {sorted(full)}")
-            continue
+        if len(full) > 1:                         # exact customer name wins (Caleb Cossio)
+            want = " ".join(str(cust).lower().split())
+            exact = [i for i in hits if " ".join(str(edited[i]["Customer Name"]).lower().split()) == want]
+            if not exact:
+                check(f"customer name matches more than one DD customer under {frm!r}: {sorted(full)}")
+                continue
+            hits = exact
+            full = {want}
         units = len({edited[i].get("_spe") for i in hits
                      if edited[i].get("_ctype") == "Base" and edited[i].get("_spe")})
         if not hits or not units:
