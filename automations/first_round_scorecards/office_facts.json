@@ -1,0 +1,233 @@
+{
+ "Algemar Kennel": {
+  "city": "El Paso",
+  "pay": true,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "RAFAEL HIDALGO - Script.pdf"
+ },
+ "Atef Choudhury": {
+  "city": "Denver",
+  "pay": true,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "Atef Choudhury- Script.pdf"
+ },
+ "Blue Mendoza": {
+  "city": "Charlotte",
+  "pay": true,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "Blue Mendoza- Script.pdf"
+ },
+ "Carlos Hidalgo": {
+  "city": "Grand Prairie",
+  "pay": true,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "1ST ROUND NEW SCRIPT.pdf"
+ },
+ "Cody Cannon": {
+  "city": "Corpus Christi",
+  "pay": true,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "CODY CANNON - Script.pdf"
+ },
+ "Colten Wright": {
+  "city": "Doral",
+  "pay": false,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "COLTEN WRIGHT - Script.pdf"
+ },
+ "Cyrus Wade": {
+  "city": "Tyler",
+  "pay": true,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "CYRUS WADE - Script.pdf"
+ },
+ "Drew Tepper": {
+  "city": "Maitland",
+  "pay": false,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "DREW TEPPER - Script (1).pdf"
+ },
+ "Ellen Dent": {
+  "city": "Tampa",
+  "pay": false,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "Ellen Dent's Script (2).pdf"
+ },
+ "Eveliz Wright": {
+  "city": "Doral",
+  "pay": false,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "EVELIZ WRIGHT - Script (1).pdf"
+ },
+ "Frank Matos": {
+  "city": "Deerfield Beach",
+  "pay": false,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "Frank Matos - Script.pdf"
+ },
+ "George Delgado": {
+  "city": "Fort Myers",
+  "pay": false,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "GEORGE DELGADO - Script (1).pdf"
+ },
+ "Hasan Salame": {
+  "city": "Waco",
+  "pay": true,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "HASAN SALAME - Script.pdf"
+ },
+ "Isaiah Revelle": {
+  "city": "Dallas",
+  "pay": true,
+  "schedule": "All the positions we are looking to fill in are FULL TIME, IN PERSON, DAY SHIFTS. We are talking about an 11am to 8pm schedule with the possibility of working on Saturdays 9 to 4 to make more bonuses.",
+  "schedule_raw": "11-8",
+  "script_raw": "ISAIAH REVELLE - Script.pdf"
+ },
+ "Jairo Ruiz": {
+  "city": "Doral",
+  "pay": false,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "JAIRO RUIZ - Script.pdf"
+ },
+ "Jamis Garay": {
+  "city": "Schaumburg",
+  "pay": false,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "JAMIS GARAY - Script.pdf"
+ },
+ "Joe Logan": {
+  "city": "Grandville",
+  "pay": true,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "Joseph Logan- Script.pdf"
+ },
+ "Joshua Ghorbani": {
+  "city": "Gretna",
+  "pay": true,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "Joshua Ghorbani- Script.pdf"
+ },
+ "José Velazquez": {
+  "city": "Sacramento",
+  "pay": false,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "JOSÉ VELASQUEZ - Script (1).pdf"
+ },
+ "Kareem Sultan": {
+  "city": "Canoga Park",
+  "pay": true,
+  "schedule": "The schedule is Monday through Friday, from 10:00 AM to 8:00 PM, and Saturdays 9:00 AM to 5:00 PM.",
+  "schedule_raw": "Mon to Fri 10 to 8 and Sat 9 to 5",
+  "script_raw": "RAFAEL HIDALGO - Script.pdf"
+ },
+ "Khalil Mansour": {
+  "city": "Dallas",
+  "pay": false,
+  "schedule": "The schedule is Monday through Friday, from 11:45 AM to 8:30 PM, and Saturdays 10:00 AM to 6:00 PM.",
+  "schedule_raw": "NO PAY. M-F 11:45 to 8:30 S 10 to 6",
+  "script_raw": "KHALIL MANSOUR - Script.pdf"
+ },
+ "Max Aden": {
+  "city": "San Antonio",
+  "pay": true,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "MAX ADEN - Script.pdf"
+ },
+ "Miguel Zaragoza": {
+  "city": "Gold River",
+  "pay": true,
+  "schedule": "The schedule is Monday through Friday, from 11:30 AM to 8:30 PM, and Saturdays 9:30 AM to 4:30 PM.",
+  "schedule_raw": "M - F 11:30 to 8:30 S 9:30 to 4:30",
+  "script_raw": "MIGUEL ZARAGOZA - Script.pdf"
+ },
+ "Nicolas Lujan": {
+  "city": "Ontario",
+  "pay": true,
+  "schedule": "The schedule is Monday through Friday, from 9:00 AM to 6:00 PM, and Saturdays 9:00 AM to 4:00 PM.",
+  "schedule_raw": "M to F 9 to 6 S 9 to 4",
+  "script_raw": "Nicolas Lujan- Script.pdf"
+ },
+ "Nii Teiko": {
+  "city": "Wilkes-Barre",
+  "pay": true,
+  "schedule": "The schedule is Monday through Friday, from 10:30 to 8pm.",
+  "schedule_raw": "Scheulde M - F 10:30 to 8pm",
+  "script_raw": "Nii Teiko- Script (1).pdf"
+ },
+ "Omar Mohammad": {
+  "city": "Southfield",
+  "pay": true,
+  "schedule": "The schedule is Monday through Friday, from 10:00 AM to 8:00 PM, and Saturdays 9:00 AM to 7:30 PM.",
+  "schedule_raw": "M - F 10 to 8 / S 9 to 7:30",
+  "script_raw": "Omar Mohammed - Script.pdf"
+ },
+ "Oren Shezab": {
+  "city": "Kansas City",
+  "pay": true,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "RAFAEL HIDALGO - Script.pdf"
+ },
+ "Rafael Hidalgo": {
+  "city": "Plano",
+  "pay": true,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "RAFAEL HIDALGO - Script.pdf"
+ },
+ "Rashad Reed": {
+  "city": "San Antonio",
+  "pay": true,
+  "schedule": "The schedule is Monday through Friday, from 11:00 AM to 8:30 PM and Saturdays 9:00 AM to 4:00 PM.",
+  "schedule_raw": "Schedule; M to F 11 to 8:30 S 9 to 4pm",
+  "script_raw": "Rashad Reed- Script.pdf"
+ },
+ "Roshan Ahmad": {
+  "city": "Houston",
+  "pay": false,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "Roshan Ahmad"
+ },
+ "Ryan McSpadden": {
+  "city": "Plano",
+  "pay": false,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "BOX script.pdf"
+ },
+ "Samuel Acay": {
+  "city": "Orlando",
+  "pay": false,
+  "schedule": null,
+  "schedule_raw": "PLUS 40 HS",
+  "script_raw": "Samuel Acay- Script.pdf"
+ },
+ "Vincent Dodson": {
+  "city": "Lubbock",
+  "pay": true,
+  "schedule": "The schedule is Monday through Friday, from 11:00 AM to 8:30 PM and Saturdays 9:00 AM to 4:00 PM.",
+  "schedule_raw": "Schedule; M to F 11 to 8:30 S 9 to 4pm",
+  "script_raw": "Rashad Reed- Script.pdf"
+ }
+}

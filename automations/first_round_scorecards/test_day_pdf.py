@@ -190,8 +190,10 @@ class YouTest(unittest.TestCase):
 class ScriptDocTest(unittest.TestCase):
     def test_whole_script_with_the_offices_own_lines(self):
         from automations.first_round_scorecards import grade, script_doc
-        lines = dict(grade.build("Jamis Garay")["portions"])
-        text = " ".join(t for _, segs in script_doc.blocks("Jamis Garay") for t, _ in segs)
+        # Atef: Rafael's shape with his own pay (Jamis's office skips the pay
+        # since Camila's office sheet, 2026-12-16)
+        lines = dict(grade.build("Atef Choudhury")["portions"])
+        text = " ".join(t for _, segs in script_doc.blocks("Atef Choudhury") for t, _ in segs)
         self.assertIn("Hey everyone, hope you're doing great", text)
         self.assertIn(lines["pay_entry"], text)
         self.assertIn(lines["wrap_up"], text)

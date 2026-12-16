@@ -21,6 +21,8 @@ import re
 from pathlib import Path
 from typing import Dict, List
 
+from automations.first_round_scorecards import office_facts
+
 MODEL = "claude-opus-5-5"
 
 # (key, question, kind). kind "red" = YES is bad; "must" = YES is good.
@@ -139,7 +141,17 @@ OFFICES = {
     # script_watch reads their channel and switches them (and re-grades the
     # last 14 days) the day one is filed there.
     "Algemar Kennel": {},
-    "Vincent Dodson": {},
+    # 2026-12-16 Camila's office sheet: Vincent's office uses Rashad's script
+    "Vincent Dodson": dict(_STD_PAY, schedule_check="Would that schedule work for you?",
+                           schedule="The schedule is Monday through Friday, from 11:00 AM "
+                                    "to 8:30 PM and Saturdays 9:00 AM to 4:00 PM."),
+    # 2026-12-16 Camila's office sheet: offices that were graded as "standard"
+    # with no entry. Their pay / hours / city come from office_facts.json.
+    "José Velazquez": {},
+    "Miguel Zaragoza": {},
+    "Joshua Ghorbani": {},
+    "Oren Shezab": {},
+    "Kareem Sultan": {},
     # 2026-10-09: Tre's new script (Eve) -- no pay, 40 hrs + Saturdays, North Houston
     "Tre Mitchell": {"format": "tre"},
     # Scripts shaped differently from Rafael's -- see FORMATS below.
@@ -162,7 +174,13 @@ OFFICES = {
 # ZOOMS INFO spells some owners differently from the script's file name
 OWNER_ALIASES = {"raf hidalgo": "Rafael Hidalgo", "nii tagoe": "Nii Teiko",
                  "max amed": "Max Aden", "geoge delgado": "George Delgado",
-                 "joseph logan": "Joe Logan", "lamar mitchell": "Tre Mitchell"}
+                 "joseph logan": "Joe Logan", "lamar mitchell": "Tre Mitchell",
+                 # Camila's office sheet (2026-12-16) and other spellings
+                 "omar mohammed": "Omar Mohammad", "jose velazquez": "José Velazquez",
+                 "jose velasquez": "José Velazquez", "josé velasquez": "José Velazquez",
+                 "oren shesab": "Oren Shezab", "oren shezaf": "Oren Shezab",
+                 "oren shesab/jean": "Oren Shezab", "kareen sultan": "Kareem Sultan",
+                 "kareem abdul sultan": "Kareem Sultan"}
 
 # Offices whose script isn't Rafael's shape (Camila's PDFs, 2026-10-07). Each
 # one says which scorecard items its script doesn't have ("na": not counted,
@@ -473,6 +491,35 @@ def _money(x: str) -> str:
     return f"${int(a):,}-{int(b):,}"
 
 
+# Camila's office sheet (office_facts.py): pay yes/no, hours and city per office
+FACTS = office_facts.load()
+_PAY_PORTIONS = {"pay_entry", "pay_assistant", "pay_executive"}
+
+
+def _with_facts(office: str, o: Dict, fmt: Dict) -> tuple:
+    """The office's script with Camila's sheet laid on top (copies; the tables
+    above are never changed). Pay NO = pay not graded, like the scripts that
+    save it for the 2nd round. Her hours replace only the standard 40-hours
+    line: an office whose own script spells out its hours keeps them."""
+    f = FACTS.get(office)
+    if not f:
+        return o, fmt
+    o = dict(o)
+    own_hours = (o["schedule"] != _STD_40 or "schedule" in fmt.get("lines", {})
+                 or "schedule" in fmt.get("na", ()))
+    if f.get("schedule") and not own_hours:
+        o["schedule"] = f["schedule"]
+        o["schedule_check"] = "Would that schedule work for you?"
+    if not f.get("pay", True) and "pay" not in fmt.get("na", ()):
+        fmt = {"na": set(fmt.get("na", ())) | {"pay"},
+               "drop": set(fmt.get("drop", ())) | _PAY_PORTIONS,
+               "lines": dict(fmt.get("lines", {})), "keys": dict(fmt.get("keys", {})),
+               "rules": {**fmt.get("rules", {}), "off_script_pay": _NO_PAY_RULE}}
+        fmt["lines"].setdefault("check_ins", "Does this sound aligned with what you are "
+                                             f"looking for? / {o['schedule_check']}")
+    return o, fmt
+
+
 VERBIAGE_COST = 0.5                 # items lost per portion in the wrong words
 
 # The standard ending (Megan, 2026-12-09)
@@ -521,6 +568,7 @@ def build(office: str = "") -> Dict:
     ('' or an office with no script of its own = Rafael's)."""
     office = office if office in OFFICES else ""
     o = {**DEFAULT, **OFFICES.get(office, {})}
+    o, fmt = _with_facts(office, o, FORMATS.get(o.get("format", ""), {}))
     sched_bits = ("day shifts, 40 hours a week and Saturdays" if o["schedule"] == _STD_40
                   else "the days and hours of this schedule")
     # The script, cut into the portions an interviewer can skip (Rafael,
@@ -553,10 +601,13 @@ def build(office: str = "") -> Dict:
         # (FORMATS lines, a script read by script_watch) keep theirs.
         ("wrap_up", WRAP_UP),
     ]
-    fmt = FORMATS.get(o.get("format", ""), {})
     if fmt:
         portions = [(k, fmt.get("lines", {}).get(k, text)) for k, text in portions
                     if k not in fmt.get("drop", ())]
+    city = (FACTS.get(office) or {}).get("city")
+    if city:          # the commute line names the office's own city
+        portions = [(k, t.replace("(CITY)", city).replace("in CITY ", f"in {city} ")
+                     if k == "commute" else t) for k, t in portions]
     line = dict(portions)
     if not fmt:
         script = f"""\

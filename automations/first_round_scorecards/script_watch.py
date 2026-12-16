@@ -56,6 +56,11 @@ FILE_ID = re.compile(r"\b(F[A-Z0-9]{8,})\b")
 # Offices whose script really IS Rafael's word for word (an empty OFFICES entry
 # on purpose): their first look is only remembered, never read
 ON_RAFAELS = {"Rafael Hidalgo", "Omar Mohammad"}
+# Offices added from Camila's office sheet (2026-12-16): their pay and hours
+# come from it, so their first look is only remembered too -- no read and no
+# re-grade of the last two weeks. Their script is read the day it changes.
+FROM_SHEET = {"José Velazquez", "Miguel Zaragoza", "Joshua Ghorbani", "Oren Shezab",
+              "Kareem Sultan"}
 # Offices whose FIRST own script the last check() read (they were on
 # Rafael's until now) -- run.py re-grades their past days on it
 FIRST_READ: List[str] = []
@@ -379,7 +384,7 @@ def check(*, client=None, today: Optional[dt.date] = None) -> int:
         # first look: the code already grades on this one -- unless the office
         # has no script written in yet and sits on Rafael's (Andre, 2026-10-29)
         if not was and (grade._HAND_OFFICES.get(office) or office in _load(grade.OVERRIDES)
-                         or office in ON_RAFAELS):
+                         or office in ON_RAFAELS or office in FROM_SHEET):
             print(f"script watch: {office}: remembered {b.get('title')!r}")
             continue
         try:
