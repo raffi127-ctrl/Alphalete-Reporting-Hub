@@ -284,11 +284,17 @@ def _raw_owners(spec, path: Path) -> Dict[str, str]:
     return out
 
 
-def _team_list_owners(path: Path, team: str) -> Dict[str, str]:
+def _team_list_owners(path: Path, team: str, logfn=print) -> Dict[str, str]:
     """{normalized owner -> display} from a headerless team list: each data row
-    is `<team> | <owner> | …`. Every row must carry the team we asked for — a
-    row from another team means the URL filter didn't take, and reading on
-    would propose the whole program."""
+    is `<team> | <owner> | …`.
+
+    Every row names its team, so only rows for the team we asked for are kept.
+    A row from another team means the URL filter didn't take (12/17: the B2B
+    filter stopped honouring the URL overnight and Eveliz's scan failed) -- but
+    because the team column is read row by row, the other teams never reach
+    the answer and the scan carries on. What still fails is NO row for our team:
+    the team is gone or renamed in Tableau, and that must never read as
+    "0 new reps"."""
     from automations.org_sales_board import sara_pull
     rows = sara_pull._read_rows(path)
     out: Dict[str, str] = {}
@@ -306,13 +312,16 @@ def _team_list_owners(path: Path, team: str) -> Dict[str, str]:
         key = sp._norm_section_owner(raw, False)
         if key:
             out.setdefault(key, _display(raw))
-    if other:
-        raise RuntimeError(f"the team filter didn't take — export also has "
-                           f"{sorted(other)}")
+    if not out and other:
+        raise RuntimeError(f"no {team!r} in the export — Tableau has only "
+                           f"{sorted(other)} (renamed or removed?)")
     if not out:
         raise RuntimeError(f"no '<team> | <owner>' rows for {team!r} in "
                            f"{path.name} — first rows: "
                            f"{[r[:4] for r in rows[:3]]}")
+    if other:
+        logfn(f"    (the team filter didn't take; kept only the {len(out)} "
+              f"{team!r} row(s), ignored {len(other)} other team(s))")
     return out
 
 
@@ -370,7 +379,7 @@ def roster_for(captain: str, page, *, today: Optional[dt.date] = None,
     logfn(f"  pulling {captain}'s roster ({prog}, {how})…")
     download_crosstab_patchright(url, pull["sheet"], out, page=page,
                                  verbose=False)
-    owners = (_team_list_owners(out, team) if pull.get("team_list")
+    owners = (_team_list_owners(out, team, logfn) if pull.get("team_list")
               else _raw_owners(spec, out))
     if pull.get("sold_this_week"):
         if not owners:

@@ -31,11 +31,22 @@ class TeamListOwners(unittest.TestCase):
         p = _file("Carlos’s Team\tJoey Ramirez\t2.9%\t79.3%\n")
         self.assertEqual(len(cr._team_list_owners(p, "Carlos's Team")), 1)
 
-    def test_filter_not_applied_fails(self):
+    def test_filter_not_applied_keeps_only_this_team(self):
+        # 12/17: the URL filter stopped taking and the export came back with
+        # every team. Each row names its team, so the other teams are dropped
+        # and the scan still answers for this one.
         p = _file("Carlos's Team\tJoey Ramirez\t2.9%\t79.3%\n"
                   "Luis's Team\tSomeone Else\t1.0%\t70.0%\n")
-        with self.assertRaises(RuntimeError):
-            cr._team_list_owners(p, "Carlos's Team")
+        got = cr._team_list_owners(p, "Carlos's Team", logfn=lambda *_: None)
+        self.assertEqual(list(got.values()), ["Joey Ramirez"])
+
+    def test_team_missing_from_export_fails_and_names_what_is_there(self):
+        # Gone or renamed in Tableau: never "0 new reps".
+        p = _file("Blake's Team\tSomeone Else\t1.0%\t70.0%\n"
+                  "Jamis's Team\tAnother One\t1.0%\t70.0%\n")
+        with self.assertRaises(RuntimeError) as cm:
+            cr._team_list_owners(p, "Eveliz's Team", logfn=lambda *_: None)
+        self.assertIn("Jamis's Team", str(cm.exception))
 
     def test_empty_export_fails_not_zero(self):
         with self.assertRaises(RuntimeError):

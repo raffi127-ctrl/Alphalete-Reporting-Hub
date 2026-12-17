@@ -41,8 +41,17 @@ ARGS=("$@")
 LOG_FILE="$LOG_DIR/bg-check-sync-$(date +%Y-%m-%d-%H%M%S).log"
 echo "[$(date)] bg-check-sync starting (args: ${ARGS[*]})" > "$LOG_FILE"
 
-"$VENV_PY" -m automations.bg_check_sync.run "${ARGS[@]}" >> "$LOG_FILE" 2>&1
+# TIME CAP (2026-12-17): the 12/16 1 PM run hung after a Google Sheets "too
+# many requests" wait and was still alive the next noon. launchd never starts
+# a second copy of a job that is still running, so that one hung run silently
+# cost the 4 PM run and all of 12/17's. A normal run takes minutes; 45 min is
+# far past any real one and still well before the next fire. perl alarm =
+# portable timeout (macOS ships no `timeout`); SIGALRM ends the run.
+BG_SYNC_MAX_S="${BG_SYNC_MAX_S:-2700}"
+perl -e 'alarm shift; exec @ARGV' "$BG_SYNC_MAX_S" \
+  "$VENV_PY" -m automations.bg_check_sync.run "${ARGS[@]}" >> "$LOG_FILE" 2>&1
 ST=$?
+[ "$ST" -eq 142 ] && echo "[$(date)] bg-check-sync ENDED at the ${BG_SYNC_MAX_S}s cap (hung)" >> "$LOG_FILE"
 
 echo "[$(date)] bg-check-sync finished exit=$ST" >> "$LOG_FILE"
 if [ "$ST" -ne 0 ]; then
