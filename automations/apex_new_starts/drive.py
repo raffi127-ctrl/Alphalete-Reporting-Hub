@@ -733,6 +733,23 @@ def triage(page, people, log=print, create_new=()) -> Dict[str, dict]:
                                 "so whether they are in Apex is UNKNOWN"}
             continue
         if there:
+            # THE ROW ITSELF SAYS PENDING. The Pending TAB does not filter --
+            # clicking it leaves the same grid showing, Active rows and all
+            # (watched on the real roster, 2026-12-17) -- so the lookup that
+            # reads that tab finds nothing and this used to report "in Apex
+            # but not on Pending" about somebody whose own matched row reads
+            # Pending. Eleven of one week's people were sent to by_hand that
+            # way, with the evidence printed one line above the verdict.
+            #
+            # So the verdict is taken from the row. Narrow, like the tab
+            # lookup it replaces: exactly ONE Pending row for the name, and
+            # the id comes off that row's own Edit link.
+            onp = _pending_in_view(page, surname, given, log=log)
+            if onp:
+                out[name] = {"need": COMPLETE,
+                             "why": "on Pending (read off the roster row)",
+                             "id": onp}
+                continue
             out[name] = {"need": BY_HAND,
                          "why": "in Apex but not on Pending — find them on "
                                 "All Employees"}
@@ -2756,6 +2773,61 @@ def open_roster_tab(page, label: str, log=print,
         log("    could not click the %r tab, a <%s> (%s)"
             % (label, found, type(e).__name__))
         return False
+
+
+def _pending_in_view(page, surname: str, given: str = "", *, log=print) -> str:
+    """The Apex id of the ONE Pending row for this name in the grid as shown.
+
+    NOT a tab click and not a search: whatever the roster is displaying right
+    now has a Status column, and a row that reads Pending is the answer. This
+    exists because the Pending tab does not actually filter -- the grid stays
+    as it was, so a lookup that trusts the tab reads Active rows and gives up.
+
+    One Pending row or "". Two live records under one name is exactly the
+    case nobody should guess at.
+    """
+    want = (surname or given or "").strip().lower()
+    if not want:
+        return ""
+    try:
+        ids = page.evaluate(
+            r"""(w) => {
+                 const want = String(w || '').toLowerCase();
+                 const out = [];
+                 for (const r of document.querySelectorAll('table tr')) {
+                   const cells = [...r.querySelectorAll('td')]
+                     .map(c => (c.innerText || '').trim());
+                   if (cells.length < 3) continue;
+                   const t = cells.join(' ').toLowerCase();
+                   if (!t.includes(want)) continue;
+                   // The STATUS CELL, not the row text: a surname or an
+                   // email can hold the word and an Edit link's title can
+                   // too. Apex puts Status last of the plain cells.
+                   const st = (cells.find(c => /^(active|pending|terminated)$/i
+                                               .test(c)) || '').toLowerCase();
+                   if (st !== 'pending') continue;
+                   for (const a of r.querySelectorAll('a[href]')) {
+                     const m = (a.getAttribute('href') || '')
+                       .match(/employees\/(\d+)/);
+                     if (m) { out.push(m[1]); break; }
+                   }
+                 }
+                 return [...new Set(out)]; }""", want)
+    except Exception as e:      # noqa: BLE001 -- a failed look is not a miss
+        log("    could not read the roster rows (%s)" % type(e).__name__)
+        return ""
+    # ONLY A LIST IS AN ANSWER. A page -- or a caller that stubbed the
+    # evaluate -- can hand back a number or a string; iterating that either
+    # explodes or walks it character by character, and neither is an id.
+    if not isinstance(ids, (list, tuple)):
+        return ""
+    ids = [str(i) for i in ids if str(i).strip().isdigit()]
+    if len(ids) == 1:
+        return ids[0]
+    if len(ids) > 1:
+        log("    %d Pending rows for %r -- not guessing between them"
+            % (len(ids), surname or given))
+    return ""
 
 
 def _only_pending_row(page, surname: str, given: str = "", *, log=print) -> str:

@@ -2235,3 +2235,37 @@ def test_the_create_never_touches_a_social():
     body = src.split('"""')[2].lower()
     for word in ("ssn", "social"):
         assert word not in body, "the create form does not ask for one"
+
+
+def test_a_row_that_reads_pending_is_completed_not_sent_to_a_person():
+    """The matched roster row is evidence; the Pending tab is not.
+
+    Clicking Pending does not filter the grid -- it stays as it was,
+    Active rows and all -- so the lookup that reads that tab finds
+    nobody and eleven of one week's people were reported "in Apex but
+    not on Pending" while their own matched row read Pending, printed
+    one line above the verdict (2026-12-17).
+    """
+    class P:
+        def __init__(self):
+            self.asked = []
+
+        def evaluate(self, js, arg=None):
+            self.asked.append(js)
+            # One Pending row for this surname, with its Edit link.
+            return ["3463776"]
+
+    got = drive._pending_in_view(P(), "Hudson", "John", log=lambda *a: None)
+    assert got == "3463776"
+
+
+def test_two_pending_rows_under_one_name_are_never_guessed_between():
+    class P:
+        def evaluate(self, js, arg=None):
+            return ["111", "222"]
+
+    said = []
+    got = drive._pending_in_view(P(), "Hadiy", "Adam",
+                                 log=lambda *a: said.append(" ".join(map(str, a))))
+    assert got == ""
+    assert any("not guessing" in s for s in said), said
