@@ -489,7 +489,13 @@ def moved(day: dt.date, rows: Optional[Sequence[Dict]], *, save: bool,
 # for an AT&T sale is not repeated for a Spectrum one, and the first-sale and
 # back-to-back lines work the same way. The :wireless: in front is the room's
 # own Spectrum mark, so it reads as a Spectrum sale.
-HYPE = True
+#
+# OFF (Megan 2026-12-17, for Raf, who asked in #alphalete-sales: "Can we
+# have LUCY stop posting spectrum hypes since she can technically only post
+# it after the rep post?"). A cheer that lands after the rep's own post
+# reads as an echo, not hype. The scoreboard still counts Spectrum off the
+# posts; only the cheers are off. Turning them back on is Raf's call.
+HYPE = False
 HYPE_MARK = ":wireless: "
 # MORE LINES THAN THIS GROWING IN ONE READ IS A BACKLOG, NOT NEWS. Two reps
 # selling in the same minute is two lines; a pile means the read was dark for

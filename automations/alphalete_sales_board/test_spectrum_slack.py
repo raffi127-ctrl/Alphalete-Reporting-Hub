@@ -376,6 +376,9 @@ class Cheer(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(self._d.cleanup)
+        on = mock.patch.object(S, "HYPE", True)   # these test the cheer itself
+        on.start()
+        self.addCleanup(on.stop)
         self.logs = []
 
     def cheer(self, rows, att=0, save=True):
@@ -463,3 +466,13 @@ class Cheer(unittest.TestCase):
         self.cheer([], att=1)
         with mock.patch.object(S, "HYPE", False):
             self.assertEqual(self.cheer([self.row(["Gage"], Int=1)], att=1), [])
+
+
+class CheersOff(unittest.TestCase):
+    def test_raf_turned_the_cheers_off(self):
+        # Raf 2026-12-17: Lucy's Spectrum cheer only ever lands after the rep's
+        # own post. Ships off; the scoreboard still counts Spectrum.
+        self.assertFalse(S.HYPE)
+        self.assertEqual(S.hype_lines(dt.date(2026, 12, 17),
+                                      [dict(names=["Alex"], Int=1, TV=0, NL=0)],
+                                      room="test-room", save=False), [])
