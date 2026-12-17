@@ -88,7 +88,8 @@ Monday week roll: board → WeekData archive, day cells reset, week label flips 
   Mon–Sun, L campaign, M trainer, N field status, O team, P leadership,
   AE start date. Day-cell vocab: number = sales, 0 = worked no sale,
   X = off, T = terminated, F = floater.
-- **Stations**: ride rows = leaders − 2 per campaign; ALL content must end
+- **Stations** (rows below are the 12/16 layout; the script and the Lucy jobs find
+  them by LABEL since then, see the 2026-12-16 entry): ride rows = leaders − 2 per campaign; ALL content must end
   at or above **row 52** (the script writes "MONDAY LINEUP" at fixed A53
   daily — rows 53+ are hidden to bury it). Week label at **R2** (week_roll
   writes it; Q2 until the 2026-11-02 Notes column). **Column B is NOTES
@@ -153,7 +154,13 @@ name-clash checks, the Commission ACTIVE/NOT-ACTIVE panel builder.
   whitelist entry. The "Add New Starts to Roll Call" menu now finds the tab,
   and cleanupTabs now protects "Daily Update". Never rename the tab back.
 
-## Stations layout — CURRENT (restructured 2026-09-09; Notes column added 2026-11-02)
+## Stations layout — CURRENT (restructured 2026-09-09; Notes column added 2026-11-02; 17 AT&T car rides since 2026-12-16)
+
+**Rows since 12/16** (AT&T / Verizon): title 4 / 36 · header 5 / 37 · car rides 6–22 / 38–48 ·
+"Stations" title 23 / 49 · station titles 24 / 50 · stations 25–34 / 51–63 · rep list H6:J34 / H38:J56 ·
+MARK OFF L5:L25 / L37:L50 (auto Off list at L12 / L44) · WEEKLY MEETING PLAN from 67.
+**To add rows: insert them INSIDE a section in the sheet. Nothing in the script or on the Lucys has to
+change** (2026-12-16 entry). Row numbers further down this section are from before 12/16.
 
 Per campaign section: **A Territory Status, B NOTES (free text, 2026-11-02),
 C:F car rides (Territory Leader, Rep #1-3)**, STATIONS below in the same
@@ -2261,5 +2268,32 @@ Carlos: "Looks like the dropdown menu on the NDS sales board for the team select
   - Do NOT "fix" J2 to text. The board's AS3 is `INDEX(K, MATCH(VALUE($B$2), WeekData!$J$2:$J$200, 0))`, so J must stay numeric.
 - **Fix (script, API PUT to HEAD; backups `vantura_script_{before,after}_2026-12-14.json`):** `dailyFieldStatus` takes the newest Sunday from **K2** (a real date). The J2 label and then B2 are only fallbacks.
 - **Data fix the same day:** col N on NDS (29 cells) and Verizon (24 cells), recomputed by a Python copy of the function's rules (earliest Roll Call week, unique-prefix name match, ordinal). Verizon P12 Jared Levi Martinez went to Entry Level, which is the `progressTrainingStatus` rule at 3rd Wk. A re-run of the copy showed 0 changes. Car rides checked afterwards: the 2nd weeks show yellow.
-- **Still open:** the webapp deployment, which is the code the Monday flip poke (`?action=rollcallflip`) runs, still has the old line until someone clicks Deploy → Manage deployments → New version.
+- **CLOSED 12/16 (webapp version 23 carries the fix).** Was open: the webapp deployment, which is the code the Monday flip poke (`?action=rollcallflip`) runs, still had the old line until someone clicked Deploy → Manage deployments → New version.
   - That matters only on a Monday whose new week ends on the 10th, 20th or 30th. The next one is Mon 1/4/2027 (WE 1.10). The counts would be 1 short from about 6:30am until the 9am HEAD trigger re-runs the function.
+
+## 2026-12-16 — a rep who left stayed on the Stations rep list; 17 AT&T car rides; rows found by label
+
+Carlos: a rep is gone, "why is he still showing here. and looks we need more room here" → "we also need more room for car rides" → "Yes, 17 rows" (to "OK to change the Stations sheet's script so I can add more AT&T car-ride rows?").
+
+**1. The rep who left** (names are in the local notes, this file is mirrored publicly). Marked T + Date Gone on Monday 12/14 on the original Roll Call row (WE 8.23), but a SECOND row (WE 12.13, Active, Off Tue–Sat) was still live, so the board kept Level 1 and X's, and Stations reads the board.
+- Where the second row came from: `_ensureBoardRepsOnRoll` gives a board rep with no live roll row an Active one. The old row already read Terminated with no Date Gone before the 12/14 flip.
+- Why the Monday T never reached the board: the T/Off sync only runs while Status is still Active / New Start. **Changing Status to Terminated first (or only) sets Date Gone and nothing else: no T on the board, so the rep stays on Stations until Monday's flip.** Right way to mark somebody gone: type **T** in their day on the Roll Call (or on the board), not the Status.
+- With the extra Active row the Monday flip would not have removed them either (`alive` beats `term`), and the 3:30pm offboard skipped them ("still around").
+- **Fixed (API):** extra row deleted; board row = T Mon–Sun, Leadership = Terminated (note `prevlead:Level 1`). Backup in `~/.config/recruiting-report/backups/` (the `*_gone_2026-12-16.json` file).
+- Same gap, four Verizon reps (Terminated / gone 12/14 on the Roll Call, no T on the Verizon board). Carlos 12/16 4:00pm: "those 4 verizon reps are gone yes" → T Mon–Sun + Leadership Terminated on their board rows (backup `verizon_four_gone_2026-12-16.json`), then `rerun vantura_offboard --since 2026-12-14` (Lucy 1, 4:49pm): all four retired in OwnerVille, Slack off.
+- A fifth person has it too: T Tue–Sat + Date Gone 12/15 on the Roll Call, nothing on the board. Waiting on Carlos, who was also offered a sweep that carries Terminated from the Roll Call to the board. **How to spot it: the 3:30 offboard log says "skip X: still around as 'X'" (the same name twice).**
+- A T that is pasted (not typed) reaches the board through `rollAttendanceSweep`, which fills the T's but leaves Leadership alone, so the rep stays on Stations until `refreshTerminatedLead` at 5am.
+- **3:30 offboard, two fixes the same day** (`vantura_offboard`, main `1cf80d892`, `786a53e65`, `7fa50c87c`): (a) two live OwnerVille records with one name gave no email, so Slack stayed on; it now falls back to the Slack ID on the control workbook's 'NDS Rep Slack IDs' tab, same checks; (b) a Jr / II in OwnerVille's spelling hid the record; the looser match acts only on people gone since 12/14 (`LOOSE_SINCE`), because it also reaches a few older leavers whose Slack is still on and who need Carlos's OK.
+
+**2. Rows.** 7 rows inserted before row 15: car rides 10 → 17 (his 9/4 rule: 2 fewer than leaders, 19 leaders), rep list 19 → 29 rows (it had already been stretched to the bottom of the section), AT&T MARK OFF 14 → 21 cells, Verizon and the meeting plan 7 rows lower. Colour rules, dropdowns and formulas followed by themselves; by hand: borders, leftover fills, strike-throughs per name, and the one cross-tab rule (Verizon Sales Board rule 22, `INDIRECT('Stations'!$L$37:$L$50)` — an INDIRECT string never follows an insert). Backup `stations_before_17_rows_2026-12-16.json` (+ `stations_before_rep_list_rows_…`).
+
+**3. The script finds the rows by label now** (Code.gs + RollWeek.gs, HEAD 12/16 11:23, webapp **version 23** 11:34, same deployment, same access, checked byte for byte against HEAD; Payroll.gs and Verizon.gs unchanged; backups `vantura_script_{before,after}_2026-12-16.json`). `stationsHelperGuard` and `recolorRepList` were run once by hand from the editor on the new layout: both finished, nothing out of place.
+- `_stnGeo(stn)` reads col A "CAR RIDES" / "Stations" / "VERIZON…" / "WEEKLY MEETING PLAN…" and col L "MARK OFF"; each rep list's last row comes off its own count formula in H. `_stnOffZones(stn)` = the unbroken run of dropdown cells under each MARK OFF title. A label that is missing falls back to the 12/16 rows.
+- Users: `recolorRepList`, `recolorCarNewStarts`, `_strikeStations`, `onEdit`, `stnBandRecolor`, `stnAutocomplete`, `assignNewStartsToCarRides`, `resetOffList`, `unK` / MARK OFF sync, `stationsHelperGuard`.
+- **Don't rename those titles.** Don't type over them either.
+- Fixed on the way: the Verizon "REP LIST" title was painted white on white (band 29–40 included it); the first MARK OFF cell (L5 / L30, now L37) was never cleared at 4am, so a name picked there stayed off the next day; a 20th leader fell out of the name dropdown (S5/V5 stopped at row 24).
+- Tests: JXA bench with the live tab as fixture, both layouts, 45 checks.
+
+**4. Lucy jobs, same idea** (main `add102830`): `shared/vantura_stations.py` (`ride_box` / `ride_grid`) is used by `car_rides` (was A5:F14, so a 10th car in row 15 was never reconciled) and `nds_oof` (no-dispositions text + borrowed car rides; was C6:F15). No "Stations" title = they read nothing, so station names can never be taken for car rides.
+
+**5. Verizon auto Off list (now L44)** had slid to `'Roll Call'!$E$88:…`, so anyone marked Off above row 88 did not show (2 of 3 on 12/16). Rewritten with INDIRECT on rows 3–1500; `stationsHelperGuard` only fills it when empty, so it stays.
