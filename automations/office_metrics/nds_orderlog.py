@@ -900,12 +900,22 @@ def _render_team_leaderboard(owner, csv_path, target, out_dir):
     from automations.nds_metrics import leaderboard as LB
     from automations.nds_metrics import owner_leaders as OL
     from automations.nds_metrics.run import tier_bands
-    monday, asof, owners, _missing = OL.read(
-        [owner], target, log=lambda m: print(m, flush=True), nds_path=csv_path)
+    from automations.office_metrics.owner_match import accepted_spellings
+    log = lambda m: print(m, flush=True)  # noqa: E731
+    # The office's name first, then its ICD Aliases spellings: Tableau spells
+    # some owners differently ('ZAID ARABYAT' for Zaid Arabiyat, 12/17 dry run).
+    tries = [owner] + sorted(a for a in accepted_spellings(owner)
+                             if a and a.lower() != owner.lower())
+    owners: list = []
+    for q in tries:
+        monday, asof, owners, _missing = OL.read([q], target, log=log, nds_path=csv_path)
+        if owners:
+            break
     if not owners:
-        raise RuntimeError(f"{owner} is not on the NDS ORDER LOG export -- "
-                           f"no Team Leaderboard (not posting a blank one)")
-    label, reps = owners[0]["label"], owners[0]["reps"]
+        raise RuntimeError(f"{owner} is not on the NDS ORDER LOG export (tried "
+                           f"{', '.join(tries)}) -- no Team Leaderboard (not "
+                           f"posting a blank one)")
+    label, reps = owner, owners[0]["reps"]     # the office's own spelling on the page
     if not reps:
         return None, 0
     out = out_dir / OL.file_name(label, target)

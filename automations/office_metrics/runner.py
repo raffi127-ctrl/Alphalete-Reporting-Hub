@@ -247,7 +247,7 @@ def _nds_metrics(o: Office) -> list[dict]:
         # 🏆 Team Leaderboard — reps in rep-tier sections by customers, lines
         # sold and revenue, week to date (Monday: last week's final). The page
         # Carlos's NDS Metrics thread carries for this owner, in his own thread
-        # (Khalil 2026-12-17). Only offices in offices.TEAM_LEADERBOARD_OFFICES.
+        # (Khalil 2026-12-17). Every NDS office (Megan, same day).
         dict(slug="team_leaderboard", label="🏆 Team Leaderboard",
              module="automations.office_metrics.nds_orderlog",
              owner_args=["--owner", o.owner, "--board", "team_leaderboard"], env={},

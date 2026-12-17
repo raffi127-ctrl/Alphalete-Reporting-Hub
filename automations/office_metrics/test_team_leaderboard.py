@@ -40,6 +40,8 @@ class Board(unittest.TestCase):
         for p in (mock.patch.object(NO, "pull", return_value=self.tmp / "x.csv"),
                   mock.patch.object(NO, "_read_csv", return_value=EXPORT),
                   mock.patch.object(NO, "load", return_value=(HDR, [])),
+                  mock.patch("automations.office_metrics.owner_match.accepted_spellings",
+                             lambda owner: {owner.lower()}),       # no alias-sheet read
                   mock.patch("automations.nds_metrics.double_tier.days", lambda seed, log=print: set()),
                   mock.patch("automations.nds_metrics.leaderboard.render",
                              side_effect=lambda reps, *a, **k: a[3])):
@@ -85,14 +87,34 @@ class Board(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
-    def test_khalil_colten_jairo_get_it_and_other_nds_owners_do_not(self):
+    def test_every_nds_office_gets_it_and_no_other_office_does(self):
         from automations.office_metrics import offices as OFF
-        for key in ("khalil", "colten", "jairo"):
-            self.assertIn(key, OFF.TEAM_LEADERBOARD_OFFICES)
-            self.assertIn("team_leaderboard", OFF.SECTION_OVERRIDES[key])
-        for key in ("isaiah", "drew", "maxamad"):
-            if key in OFF.SECTION_OVERRIDES:
-                self.assertNotIn("team_leaderboard", OFF.SECTION_OVERRIDES[key])
+        from automations.office_metrics import runner as R
+        for key, o in OFF.OFFICES.items():
+            slugs = [m["slug"] for m in R.default_metrics(o)]
+            if getattr(o, "nds", False) and "rep_activations" in slugs:
+                self.assertIn("team_leaderboard", slugs, key)
+            elif not getattr(o, "nds", False):
+                self.assertNotIn("team_leaderboard", slugs, key)
+
+    def test_a_tableau_spelling_from_the_alias_sheet_is_found(self):
+        tmp = Path(tempfile.mkdtemp())
+        export = EXPORT + [_line("ZAID ARABYAT [aces acquisitions, inc.]", "Zed Rep", "12/15/2026", "Z1")]
+        out = io.StringIO()
+        with mock.patch.object(NO, "pull", return_value=tmp / "x.csv"), \
+                mock.patch.object(NO, "_read_csv", return_value=export), \
+                mock.patch.object(NO, "load", return_value=(HDR, [])), \
+                mock.patch("automations.office_metrics.owner_match.accepted_spellings",
+                           return_value={"zaid arabiyat", "zaid arabyat"}), \
+                mock.patch("automations.nds_metrics.double_tier.days", lambda seed, log=print: set()), \
+                mock.patch("automations.nds_metrics.leaderboard.render",
+                           side_effect=lambda reps, *a, **k: a[3]) as render, \
+                redirect_stdout(out):
+            rc = NO.run("Zaid Arabiyat", "team_leaderboard", target=WED, dry_run=True, out_dir=tmp)
+        self.assertEqual(rc, 0)
+        (reps, *_rest), kw = render.call_args
+        self.assertEqual([r["rep"] for r in reps], ["Zed Rep"])
+        self.assertEqual(kw["kicker"], "ZAID ARABIYAT · SALES PERFORMANCE TIERS")
 
     def test_runner_posts_it_in_khalils_thread(self):
         from automations.office_metrics import offices as OFF

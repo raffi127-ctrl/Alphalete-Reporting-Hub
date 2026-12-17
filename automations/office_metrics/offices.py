@@ -325,8 +325,9 @@ SECTION_OVERRIDES: dict = {
     # lists exactly these; cancels/disconnects post "No new ... orders" on empty
     # days. Rep Activations + Order Log are SEPARATE boards (Megan 2026-08-07 —
     # both shown, not combined).
-    "isaiah": ("knocks_gaps", "churn", "rep_activations", "pending_orders",
-               "activation_rate", "order_log", "cancels", "disconnects"),
+    "isaiah": ("knocks_gaps", "churn", "team_leaderboard", "rep_activations",
+               "pending_orders", "activation_rate", "order_log", "cancels",
+               "disconnects"),
     # drew (Precision, #precisionmanagement-nds-sales) is WIRELESS/NDS — owner
     # "DREW TEPPER[precision management team, inc.]" in the NDS-SN workbook (572
     # wireless orders, verified 2026-08-12). Wired like isaiah. Churn = per-rep,
@@ -337,8 +338,8 @@ SECTION_OVERRIDES: dict = {
     # BACK 2026-09-28 in #precision-management-att-sales (C0C4YKN7QGJ); the
     # same boards as isaiah/khalil MINUS Time Gaps -- he does not disposition
     # in OwnerVille, so there are no knocks to draw (Megan 2026-09-28).
-    "drew": ("churn", "rep_activations", "pending_orders", "activation_rate",
-             "order_log", "cancels", "disconnects"),
+    "drew": ("churn", "team_leaderboard", "rep_activations", "pending_orders",
+             "activation_rate", "order_log", "cancels", "disconnects"),
 }
 
 # Onboarded office keys whose metrics come from the NDS-SN (RES-ATT-OOF) workbook
@@ -346,12 +347,6 @@ SECTION_OVERRIDES: dict = {
 # each mini's onboarded_offices.json) so it deploys via git like SECTION_OVERRIDES.
 NDS_OFFICES: set = {"isaiah", "drew"}
 
-# NDS offices whose thread carries the 🏆 Team Leaderboard (runner slug
-# team_leaderboard), next to Rep Activations. Khalil 2026-12-17, with a photo
-# of his page in Carlos's NDS Metrics thread: "Where I can get it in my
-# metrics?" Colten + Jairo the same day (Megan 2026-12-17: "add it for colten
-# and jairo too"). Add a key here to give another NDS owner the same board.
-TEAM_LEADERBOARD_OFFICES: set = {"khalil", "colten", "jairo"}
 
 # Offices whose Slack channel lives in a DIFFERENT workspace than AO, so their
 # metrics must post with a workspace-specific BOT token instead of the machine's
@@ -606,8 +601,11 @@ def _merge_onboarded() -> None:
                 i = _slugs.index("rep_activations") + 1
                 _slugs = (_slugs[:i] + ("pending_orders", "activation_rate")
                           + _slugs[i:])
-                if key in TEAM_LEADERBOARD_OFFICES:
-                    _slugs = _slugs + ("team_leaderboard",)
+                # 🏆 Team Leaderboard rides with it too (Khalil 2026-12-17,
+                # a photo of his page in Carlos's NDS Metrics thread: "Where
+                # I can get it in my metrics?"; Megan the same day: "add for
+                # all nds offices").
+                _slugs = _slugs + ("team_leaderboard",)
             if _slugs:
                 SECTION_OVERRIDES[key] = _slugs
         for rk, url in (r.get("per_office_views") or {}).items():
