@@ -205,15 +205,30 @@ def log_ws(book, create_rows: int = 0):
                               cols=len(LOG_HEADER))
 
 
-def draw_tabs(book, ws=None, *, logfn=print) -> None:
-    """Style the log + redraw the 'Activation by Rep' captain tabs from it."""
+def draw_tabs(book, ws=None, *, logfn=print) -> List[str]:
+    """Style the log + redraw the 'Activation by Rep' captain tabs from it.
+    Returns the tab titles drawn."""
     from automations.new_internet_churn import fill as _shared
     from automations.fiber_activation_rate import sheet
     ws = ws or log_ws(book)
     grid = _shared._retry(ws.get_all_values)
     sheet.style_log(book, ws, len(grid))
-    for t in sheet.draw(book, grid, TAB_TEAMS, logfn=logfn):
+    drawn = sheet.draw(book, grid, TAB_TEAMS, logfn=logfn)
+    for t in drawn:
         logfn(f"  drew '{t}'")
+    return drawn
+
+
+def mirror_tabs(book, drawn: List[str]) -> int:
+    """Sahil's tab is also copied to Raf's "Sahils Cancels" sheet (Megan
+    2026-12-17). Only the REAL workbook has mirrors. 1 = a copy failed, so the
+    shared sheet is behind (a re-run redraws and copies again)."""
+    from automations.shared import tab_mirror
+    bad = tab_mirror.after_fill(book.id, drawn)
+    if bad:
+        print(f"INCOMPLETE — not copied to the shared sheet: {bad}")
+        return 1
+    return 0
 
 
 def _read_csv(path: Path) -> List[List[str]]:
@@ -234,8 +249,8 @@ def main(argv=None) -> int:
                     help="only restyle the log + redraw the captain tabs (no Tableau)")
     args = ap.parse_args(argv)
     if args.redraw:
-        draw_tabs(open_book(not args.real))
-        return 0
+        book = open_book(not args.real)
+        return mirror_tabs(book, draw_tabs(book))
     day = (dt.date.fromisoformat(args.date) if args.date
            else dt.datetime.now(TZ).date())
     where = "REAL" if args.real else "SANDBOX"
@@ -263,7 +278,8 @@ def main(argv=None) -> int:
         return 0
     book = open_book(not args.real)
     ws = write_log(book, day, log_rows(day, data))
-    draw_tabs(book, ws)
+    if mirror_tabs(book, draw_tabs(book, ws)):
+        return 1
     print("DONE")
     return 0
 

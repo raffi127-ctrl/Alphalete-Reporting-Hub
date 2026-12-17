@@ -206,6 +206,21 @@ class ExitCodeSemantics(unittest.TestCase):
         with self.assertRaises(KeyError):
             self._run(lambda *a, **k: _CLEAN_RESULT, parse=_parse_boom)
 
+    def test_sahil_tab_is_copied_to_the_shared_sheet(self):
+        sahil = C.Captain("sahil", "Cancel Rate - Sahil (ATT Fiber)", 367210987,
+                          "Sahil's Team")
+        for copy_failed, want_rc in ((False, 0), (True, 1)):
+            # _run() drives whichever captain _FAKE_CAP is
+            with mock.patch(f"{__name__}._FAKE_CAP", sahil), \
+                 mock.patch("automations.shared.tab_mirror.after_fill",
+                            return_value=[sahil.tab] if copy_failed else []) as af:
+                rc, wm, _ = self._run(lambda *a, **k: _CLEAN_RESULT)
+            self.assertEqual(rc, want_rc)
+            af.assert_called_once()
+            self.assertEqual(af.call_args.args, (C.REAL_SHEET_ID, [sahil.tab]))
+            if copy_failed:   # the retry targets Sahil, which refills + copies
+                self.assertEqual(wm.call_args.kwargs["failed"], ["sahil"])
+
     def test_clean_run_exits_zero_and_marks_clean(self):
         """(c) Nothing dark, nothing failed -> exit 0 and a clean manifest
         (clears any prior finding so the Hub's INCOMPLETE flag disappears)."""

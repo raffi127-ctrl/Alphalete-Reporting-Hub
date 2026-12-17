@@ -265,6 +265,14 @@ def main(argv=None) -> int:
         print(f"\n  ℹ {tab}: Tableau has ICD(s) with no row on the tab — a row "
               f"was appended for each: {', '.join(names)}")
 
+    # Sahil's tab is also copied to Raf's "Sahils Cancels" sheet (Megan
+    # 2026-12-17). Only from the live workbook. A copy that fails counts as
+    # that captain failing: the shared sheet is behind, and `--only <slug>`
+    # refills (same-day idempotent) and copies again.
+    from automations.shared import tab_mirror
+    for tab in tab_mirror.after_fill(target, filled_tabs, dry_run=args.dry_run):
+        failed.append(next(c.slug for c in selected if c.tab == tab))
+
     # --- Manifest (Hub 'Retry failed only' + failure-help callout) ---
     if not args.dry_run and args.only is None:
         _write_manifest(failed, went_dark_all, args, shape_warning,

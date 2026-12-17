@@ -208,12 +208,14 @@ def main(argv=None) -> int:
               f"({len(aliases)} canonical names).")
 
     failed: list = []
+    filled: list = []
     unmatched_all: dict = {}
     for slug, label in selected:
         try:
             parsed = pull.parse(csv_path, pull.CAPTAIN_TEAM[slug])
             parsed = _apply_aliases(parsed, aliases)
             _un = _run_fill_phase(label, slug, parsed, today, args)
+            filled.append((label, fill.TABS[slug]))
             if _un:
                 unmatched_all[label] = _un
                 print(f"  ⚠ {label}: in Tableau but NOT on the tab: "
@@ -222,6 +224,14 @@ def main(argv=None) -> int:
             msg = str(e).splitlines()[0][:200]
             print(f"  ⚠ {label}: FAILED — skipping (the rest continue). {msg}")
             failed.append(label)
+
+    # Sahil's tab is also copied to Raf's "Sahils Cancels" sheet (Megan
+    # 2026-12-17). A copy that fails counts as that captain failing: the
+    # shared sheet is behind, and a re-run refills in place and copies again.
+    from automations.shared import tab_mirror
+    for tab in tab_mirror.after_fill(fill.SHEET_ID, [t for _, t in filled],
+                                     dry_run=args.dry_run):
+        failed.append(next(lbl for lbl, t in filled if t == tab))
 
     _note = None
     if unmatched_all:
