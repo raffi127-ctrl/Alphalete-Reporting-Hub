@@ -93,6 +93,12 @@ def _run_single_owner(owner: str, order_start: dt.date, end: dt.date,
         persist=not dry_run)
     print(f"  ✓ {owner}: {len(rows)} in 30-day window, {len(new_rows)} new to post")
 
+    # Sahil's office: every order also lands, one row each with a Feedback
+    # column, on Raf's shared sheet (Raf 2026-12-17). No-op for other offices;
+    # never fails this run (a re-run would post the board twice).
+    from automations.shared import owner_order_tabs
+    owner_order_tabs.write("cancels", owner, rows, dry_run=dry_run)
+
     print("Step 3: Slack post to today's Metrics thread...")
     try:
         if new_rows:

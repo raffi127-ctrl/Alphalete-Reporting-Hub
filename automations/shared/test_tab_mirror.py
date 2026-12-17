@@ -8,6 +8,8 @@ from automations.shared import tab_mirror as T
 
 CANCEL = "Cancel Rate - Sahil (ATT Fiber)"
 ACT = "Activation Rate - Sahil (ATT Fiber)"
+CANCEL_DST = T.MIRRORS[0].dst_title      # its name on the shared sheet
+ACT_DST = T.MIRRORS[1].dst_title
 
 
 class FakeWs:
@@ -25,6 +27,7 @@ class FakeBook:
                        for i, t in enumerate(titles)]
         self.next_id = 900
         self.batches = []
+        self.meta = []          # spreadsheet-level developer metadata
         self.fail_batch = fail_batch
         world[key] = self
 
@@ -33,7 +36,8 @@ class FakeBook:
         return FakeWs(self, title)
 
     def fetch_sheet_metadata(self, params=None):
-        return {"sheets": [{"properties": dict(s)} for s in self.sheets]}
+        return {"sheets": [{"properties": dict(s)} for s in self.sheets],
+                "developerMetadata": [dict(d) for d in self.meta]}
 
     def receive_copy(self, title):
         name = T.COPY_PREFIX + title
@@ -64,6 +68,15 @@ class FakeBook:
                 if "index" in p:
                     self.sheets.remove(s)
                     self.sheets.insert(p["index"], s)
+            elif "createDeveloperMetadata" in r:
+                d = dict(r["createDeveloperMetadata"]["developerMetadata"])
+                d["metadataId"] = 5000 + len(self.meta)
+                self.meta.append(d)
+            elif "updateDeveloperMetadata" in r:
+                u = r["updateDeveloperMetadata"]
+                mid = u["dataFilters"][0]["developerMetadataLookup"]["metadataId"]
+                next(d for d in self.meta if d["metadataId"] == mid)[
+                    "metadataValue"] = u["developerMetadata"]["metadataValue"]
         for i, s in enumerate(self.sheets):
             s["index"] = i
 
@@ -99,10 +112,10 @@ class TabMirrorTest(unittest.TestCase):
         with _patched(world):
             self.assertEqual(T.mirror_tab(T.MIRRORS[0], logfn=lambda *_: None),
                              "created")
-        self.assertEqual(world[T.SAHIL_SHARED].titles(), ["Sheet1", CANCEL])
+        self.assertEqual(world[T.SAHIL_SHARED].titles(), ["Sheet1", CANCEL_DST])
 
     def test_next_copy_replaces_in_place_and_sweeps_leftovers(self):
-        world = _world(["Sheet1", CANCEL, ACT, T.COPY_PREFIX + CANCEL,
+        world = _world(["Sheet1", CANCEL_DST, ACT_DST, T.COPY_PREFIX + CANCEL,
                         T.COPY_PREFIX + CANCEL + " notes"])
         dst = world[T.SAHIL_SHARED]
         old_id = dst.sheets[1]["sheetId"]
@@ -111,13 +124,33 @@ class TabMirrorTest(unittest.TestCase):
                              "replaced")
         # same position, old one gone, the killed run's copy swept, a tab
         # someone merely NAMED alike is left alone
-        self.assertEqual(dst.titles(), ["Sheet1", CANCEL, ACT,
+        self.assertEqual(dst.titles(), ["Sheet1", CANCEL_DST, ACT_DST,
                                         T.COPY_PREFIX + CANCEL + " notes"])
         self.assertNotIn(old_id, [s["sheetId"] for s in dst.sheets])
         self.assertEqual(len(dst.batches), 1)   # one atomic swap
 
+    def test_a_renamed_and_moved_copy_keeps_its_name_and_place(self):
+        world = _world(["Sheet1"])
+        dst = world[T.SAHIL_SHARED]
+        quiet = dict(logfn=lambda *_: None)
+        with _patched(world):
+            T.mirror_tab(T.MIRRORS[0], **quiet)          # first copy
+            T.mirror_tab(T.MIRRORS[1], **quiet)
+            # a person renames the cancel tab and drags it to the front
+            s = next(x for x in dst.sheets if x["title"] == CANCEL_DST)
+            s["title"] = "Sahil - Cancels (renamed by hand)"
+            dst.sheets.remove(s)
+            dst.sheets.insert(0, s)
+            for i, x in enumerate(dst.sheets):
+                x["index"] = i
+            T.mirror_tab(T.MIRRORS[0], **quiet)          # next day
+            T.mirror_tab(T.MIRRORS[0], **quiet)          # and the day after
+        self.assertEqual(dst.titles(), ["Sahil - Cancels (renamed by hand)",
+                                        "Sheet1", ACT_DST])
+        self.assertEqual(len(dst.meta), 2)               # one note per mirror
+
     def test_failed_swap_keeps_old_tab_and_removes_the_copy(self):
-        world = _world(["Sheet1", CANCEL, ACT], fail_batch=True)
+        world = _world(["Sheet1", CANCEL_DST, ACT_DST], fail_batch=True)
         dst = world[T.SAHIL_SHARED]
         before = [dict(s) for s in dst.sheets]
         logs = []

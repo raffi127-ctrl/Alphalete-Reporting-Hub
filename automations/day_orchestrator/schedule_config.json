@@ -11641,6 +11641,27 @@
    "verify": null,
    "report_id": "fiber-activation-rate"
   },
+  "sahil_orders_backfill": {
+   "on_scheduler": false,
+   "display_name": "Sahil's orders -> shared sheet (one-time backfill)",
+   "source_type": "tableau",
+   "data_sources": [],
+   "command": [
+    "automations.shared.owner_order_tabs"
+   ],
+   "base_args": [
+    "--owner",
+    "Sahil Multani",
+    "--since",
+    "2025-10-01",
+    "--carry-feedback"
+   ],
+   "timeout_minutes": 120,
+   "cadence": {
+    "weekdays": []
+   },
+   "_note": "MANUAL ONLY, one-time (Megan 2026-12-17, Raf's ask: all of Sahil's cancelled + disconnected orders on the 'Sahils Cancels' sheet with a Feedback column). Pulls the ALLREPS Order Log in 60-day Order-Date chunks since 2025-10-01 (one download serves both lists), adds every order not already on the two 'Sahil's Office' tabs, then copies the feedback already typed on Raf's 'Starr Capi + Sahil' tabs. Safe to repeat: rows already there are skipped and typed feedback is never overwritten. No machine on purpose: build runs go to the least-loaded Lucy (routing.py). Daily upkeep needs nothing here: Sahil's own metrics run adds the last 30 days every morning (canceled_orders / disconnects single-owner mode)."
+  },
   "raf_activation_rate_board": {
    "close_on": "exit_zero",
    "order": 26.07,

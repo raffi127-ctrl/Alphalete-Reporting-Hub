@@ -16,6 +16,12 @@ copies. The new copy is swapped in where the old one sat in ONE batchUpdate
 missing. The tab's own link (#gid=...) changes each time; the spreadsheet link
 does not.
 
+RENAME / MOVE FREELY: the shared sheet remembers which tab is each copy
+(a hidden developer-metadata note per mirror, holding the tab's id), so a
+person can rename or reorder those tabs and the next copy keeps their name and
+place. The name in MIRRORS is only used the first time (or if the tab was
+deleted).
+
 Only the tabs listed in MIRRORS are copied, and only from the REAL workbook: a
 --sandbox or --dry-run fill never touches the shared sheet.
 
@@ -53,9 +59,13 @@ class Mirror:
 
 # Add a line here to copy another tab. Order = tab order on a first copy.
 MIRRORS: List[Mirror] = [
-    Mirror(CAPTAINSHIP_METRICS, "Cancel Rate - Sahil (ATT Fiber)", SAHIL_SHARED),
-    Mirror(CAPTAINSHIP_METRICS, "Activation Rate - Sahil (ATT Fiber)", SAHIL_SHARED),
-    Mirror(CAPTAINSHIP_METRICS, "Activation by Rep - Sahil (ATT Fiber)", SAHIL_SHARED),
+    # Names Megan gave them on the shared sheet (2026-12-17).
+    Mirror(CAPTAINSHIP_METRICS, "Cancel Rate - Sahil (ATT Fiber)", SAHIL_SHARED,
+           "Captainship Cancel Rate - Sahil (ATT Fiber)"),
+    Mirror(CAPTAINSHIP_METRICS, "Activation Rate - Sahil (ATT Fiber)", SAHIL_SHARED,
+           "Captainship Activation Rate - Sahil (ATT Fiber)"),
+    Mirror(CAPTAINSHIP_METRICS, "Activation by Rep - Sahil (ATT Fiber)", SAHIL_SHARED,
+           "Captainship Activation by Rep - Sahil (ATT Fiber)"),
     # His own office only (Megan 2026-12-17: "a tab that is just Sahil's
     # personal office"). Renamed: "Lucy ..." means nothing on Raf's sheet.
     Mirror(SAHIL_OFFICE, "Lucy New INT Churn", SAHIL_SHARED,
@@ -67,6 +77,11 @@ MIRRORS: List[Mirror] = [
 ]
 
 COPY_PREFIX = "Copy of "   # what copyTo names the new tab
+META_PREFIX = "tab_mirror:"   # developer-metadata key: META_PREFIX + src id + ':' + tab
+
+
+def _meta_key(m: Mirror) -> str:
+    return f"{META_PREFIX}{m.src_sheet}:{m.tab}"
 
 
 def mirrors_for(src_sheet: str, tabs: Iterable[str]) -> List[Mirror]:
@@ -74,12 +89,16 @@ def mirrors_for(src_sheet: str, tabs: Iterable[str]) -> List[Mirror]:
     return [m for m in MIRRORS if m.src_sheet == src_sheet and m.tab in want]
 
 
-def _tabs(book) -> list:
-    """[{sheetId, title, index}] read fresh (the book handle caches lookups)."""
+def _tabs(book) -> tuple:
+    """([{sheetId, title, index}], {metadataKey: {metadataId, metadataValue}}),
+    read fresh (the book handle caches lookups)."""
     from automations.recruiting_report.fill import _retry
-    meta = _retry(book.fetch_sheet_metadata,
-                  {"fields": "sheets.properties(sheetId,title,index)"})
-    return [s["properties"] for s in meta.get("sheets", [])]
+    meta = _retry(book.fetch_sheet_metadata, {"fields": (
+        "sheets.properties(sheetId,title,index),"
+        "developerMetadata(metadataId,metadataKey,metadataValue)")})
+    notes = {d.get("metadataKey"): d for d in meta.get("developerMetadata", [])
+             if str(d.get("metadataKey", "")).startswith(META_PREFIX)}
+    return [s["properties"] for s in meta.get("sheets", [])], notes
 
 
 def _is_leftover(title: str, tab: str) -> bool:
@@ -96,14 +115,20 @@ def mirror_tab(m: Mirror, *, logfn: Callable = print) -> str:
     dst_book = open_by_key(m.dst_sheet)
     src_ws = src_book.worksheet(m.tab)
 
-    tabs = _tabs(dst_book)
-    old = next((t for t in tabs if t["title"] == m.dst_title), None)
-    leftovers = [t for t in tabs if _is_leftover(t["title"], m.tab)]
+    tabs, notes = _tabs(dst_book)
+    note = notes.get(_meta_key(m))
+    remembered = str((note or {}).get("metadataValue", ""))
+    # The tab we copied last time (whatever it's called now), else by name.
+    old = (next((t for t in tabs if str(t["sheetId"]) == remembered), None)
+           or next((t for t in tabs if t["title"] == m.dst_title), None))
+    leftovers = [t for t in tabs if _is_leftover(t["title"], m.tab)
+                 and (old is None or t["sheetId"] != old["sheetId"])]
+    title = old["title"] if old is not None else m.dst_title
 
     new_id = _retry(src_ws.copy_to, m.dst_sheet)["sheetId"]
     try:
         reqs = [{"deleteSheet": {"sheetId": t["sheetId"]}} for t in leftovers]
-        props = {"sheetId": new_id, "title": m.dst_title}
+        props = {"sheetId": new_id, "title": title}
         fields = "title"
         if old is not None:
             reqs.append({"deleteSheet": {"sheetId": old["sheetId"]}})
@@ -111,6 +136,16 @@ def mirror_tab(m: Mirror, *, logfn: Callable = print) -> str:
             fields = "title,index"
         reqs.append({"updateSheetProperties": {"properties": props,
                                                "fields": fields}})
+        if note is not None:
+            reqs.append({"updateDeveloperMetadata": {
+                "dataFilters": [{"developerMetadataLookup": {
+                    "metadataId": note["metadataId"]}}],
+                "developerMetadata": {"metadataValue": str(new_id)},
+                "fields": "metadataValue"}})
+        else:
+            reqs.append({"createDeveloperMetadata": {"developerMetadata": {
+                "metadataKey": _meta_key(m), "metadataValue": str(new_id),
+                "location": {"spreadsheet": True}, "visibility": "DOCUMENT"}}})
         _retry(dst_book.batch_update, {"requests": reqs})
     except Exception:
         # The swap is one batchUpdate, so on failure the old tab is untouched;
@@ -123,9 +158,9 @@ def mirror_tab(m: Mirror, *, logfn: Callable = print) -> str:
         raise
     # Drop the cached title -> worksheet lookup so a later call in this
     # process can't resolve the deleted tab.
-    getattr(dst_book, "_memo_ws", {}).pop(m.dst_title, None)
+    getattr(dst_book, "_memo_ws", {}).pop(title, None)
     how = "replaced" if old is not None else "created"
-    logfn(f"  mirror: {m.dst_title!r} {how} on the shared sheet "
+    logfn(f"  mirror: {title!r} {how} on the shared sheet "
           f"(https://docs.google.com/spreadsheets/d/{m.dst_sheet}/edit"
           f"#gid={new_id})")
     return how
