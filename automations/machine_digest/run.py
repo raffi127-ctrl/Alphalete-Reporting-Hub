@@ -28,8 +28,6 @@ import html
 import socket
 import sys
 
-HUB_ACTIVITY_SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
-HUB_ACTIVITY_TAB = "Hub Activity"
 
 # Status → (icon, bucket). Unknown statuses pass through as-is / neutral.
 _OK = {"success", "done", "ok", "complete", "completed"}
@@ -37,11 +35,17 @@ _BAD = {"failed", "error", "fail"}
 _PARTIAL = {"partial", "incomplete"}
 
 
-def _read_activity() -> list[dict]:
+def _read_activity(target: dt.date | None = None) -> list[dict]:
+    """The runs of the weeks BEFORE `target` that this module learns from
+    (3 same-weekdays back, or the declared-schedule proof window), not the
+    whole log."""
     from automations.recruiting_report import fill as _fill
-    sh = _fill.open_by_key(HUB_ACTIVITY_SHEET_ID)
-    ws = sh.worksheet(HUB_ACTIVITY_TAB)
-    return ws.get_all_records()
+    from automations.shared import hub_log
+    ws = _fill.open_by_key(hub_log.SHEET_ID).worksheet(hub_log.TAB)
+    today = dt.date.today()
+    back = max(24, _DECLARED_PROOF_DAYS + 2)
+    return hub_log.recent(ws, (today - min(target or today, today)).days + back,
+                          today=today)
 
 
 def _stat(row: dict) -> str:
@@ -1651,7 +1655,7 @@ def _run_watch(day: str, day_human: str, lucy2_hosts: str, dry_run: bool, ts: st
         print(f"[{ts}] watch: no corrections channel set — nothing to do.", flush=True)
         return 0
     try:
-        rows = _read_activity()
+        rows = _read_activity(dt.date.fromisoformat(day))
     except Exception as e:
         print(f"[{ts}] watch: Hub Activity read failed: {type(e).__name__}: {e}",
               flush=True)
@@ -1926,7 +1930,7 @@ def main(argv=None) -> int:
     ts = dt.datetime.now().isoformat(timespec="seconds")
 
     try:
-        rows = _read_activity()
+        rows = _read_activity(dt.date.fromisoformat(day))
     except Exception as e:
         print(f"[{ts}] machine-digest: Hub Activity read failed: "
               f"{type(e).__name__}: {e}", flush=True)

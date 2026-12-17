@@ -301,10 +301,11 @@ def run(day: Optional[dt.date] = None, log=print) -> int:
     # ONE read of Hub Activity for the whole run, not one per office: the
     # Sheets read cap is per USER and the Lucys share a login
     # [[reference_sheets_per_user_read_cap]].
-    from automations.shared import hub_activity as HA
+    from automations.shared import hub_activity as HA, hub_log
     try:
         from automations.recruiting_report.fill import open_by_key
-        hub_values = open_by_key(HA.SHEET_ID).worksheet(HA.TAB).get_all_values()
+        hub_values = [HA.HEADERS] + hub_log.tail_since(
+            open_by_key(HA.SHEET_ID).worksheet(HA.TAB), day)[1]
     except Exception:           # noqa: BLE001
         hub_values = None
 

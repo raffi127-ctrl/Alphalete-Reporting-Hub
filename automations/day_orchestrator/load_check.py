@@ -23,8 +23,6 @@ import datetime as dt
 import sys
 from typing import Dict, Iterable, List, Optional
 
-HUB_ACTIVITY_SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
-HUB_ACTIVITY_TAB = "Hub Activity"
 TAIL_ROWS = 4000            # ~2 days of runs; the tab is far too big to read whole
 RATIO = 2.0                 # "twice the work of the lightest"
 CAP_MIN = 180.0             # one run counts at most 3 h: a hung run is a fault,
@@ -116,13 +114,9 @@ def message(load: Dict[str, dict], day: dt.date, runners: Iterable[str]) -> List
 
 def _read_tail(n: int = TAIL_ROWS) -> List[dict]:
     from automations.recruiting_report import fill as _fill
-    ws = _fill.open_by_key(HUB_ACTIVITY_SHEET_ID).worksheet(HUB_ACTIVITY_TAB)
-    header = ws.row_values(1)
-    last = len(ws.col_values(1))
-    start = max(2, last - n + 1)
-    values = ws.get("A%d:%s%d" % (start, chr(ord("A") + len(header) - 1), last))
-    return [dict(zip(header, row + [""] * (len(header) - len(row))))
-            for row in values]
+    from automations.shared import hub_log
+    ws = _fill.open_by_key(hub_log.SHEET_ID).worksheet(hub_log.TAB)
+    return hub_log.as_records(hub_log.tail(ws, n)[1])
 
 
 def main(argv=None) -> int:

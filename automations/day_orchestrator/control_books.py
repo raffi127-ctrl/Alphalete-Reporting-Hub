@@ -33,6 +33,11 @@ BOOKS = {
     "Lucy 2": "1DSKQth2UUBoqVN2HuUWEQiq2XDQmpY7Ec4IqQWEz440",  # LUCY 2 - Automations Master
     "Lucy 3": "1grUC4VY4-fsLK2HKsRu_lGOqiX8JojCA8gBNujELKAc",  # LUCY 3 - Automations Master
     "Lucy 4": "1zQhg4jhlLP8OM8SySlIA-VtDmXjKpZnSBcWDONx2suI",  # LUCY 4 - Automations Master
+    # Made 2026-12-17, before either box was set up: without a book of her own a
+    # Lucy falls back to AUTOMATION MASTER, and every "all the Lucys" status
+    # check hung there for minutes.
+    "Lucy 5": "1dFHKmJYrY4DITLClO6kTeAXImAYXXiYkfPXoCPBOGJA",  # LUCY 5 - Automations Master
+    "Lucy 6": "1GBInsB5aO_cHyV3tdSyCUuwIU-1du9HnWVxN1CJXaPk",  # LUCY 6 - Automations Master
 }
 
 #: The fleet heartbeats ("Job Heartbeats" tab). One book, not one per Lucy:
@@ -40,10 +45,11 @@ BOOKS = {
 #: would turn that one read into four.
 HEARTBEAT_BOOK = "1GpXR5jfIEoTijp8uv9HBJAg0Q4d_iR5bdH5CvumRcyk"   # LUCY FLEET - Heartbeats
 
-#: While some machine may still be on old code, beats are ALSO written to the
-#: old tab and reads merge both (newest beat wins). Turn off once every Lucy
-#: and every laptop that runs `lucy` has pulled this change.
-MIRROR_LEGACY_BEATS = True
+#: While some machine was still on old code, beats were ALSO written to the old
+#: tab and reads merged both (newest beat wins). OFF since 2026-12-17: every Lucy
+#: has been on the new book since 10/29, and the copy into AUTOMATION MASTER cost
+#: minutes per beat whenever that file jammed (167 s for five columns).
+MIRROR_LEGACY_BEATS = False
 
 
 def _canon(s: str) -> str:

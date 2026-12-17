@@ -24,12 +24,9 @@ def _row(card, name, status="success", at=DAY + " 09:21:26"):
             "Started At": at}
 
 
-class _Ws:
-    def __init__(self, rows):
-        self._rows = rows
-
-    def get_all_records(self):
-        return self._rows
+def _Ws(rows):
+    from automations.shared.test_hub_log import FakeLog
+    return FakeLog.from_records(rows)
 
 
 class SharedCardTest(unittest.TestCase):

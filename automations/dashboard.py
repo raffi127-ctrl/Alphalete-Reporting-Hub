@@ -48,6 +48,7 @@ WORKSPACE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(WORKSPACE))
 
 from automations.recruiting_report import fill as _fill  # noqa: E402
+from automations.shared import hub_log  # noqa: E402
 
 # Python interpreter for spawning report subprocesses. sys.executable is the
 # Python that's running this Streamlit process — on macOS it's .venv/bin/python,
@@ -2019,10 +2020,11 @@ def _sched_sorted(reports: list[dict], day: dt.date) -> list[dict]:
 # kick off the same report on top of each other), plus a unified "Last ran by"
 # timestamp regardless of which machine the run happened on.
 # --------------------------------------------------------------------------
-HUB_ACTIVITY_TAB = "Hub Activity"
-# Lives on the Hub's backend workbook (the "Automation Backlog" intake Sheet),
-# not on any individual report's deliverable sheet — see INTAKE_SPREADSHEET_ID.
-HUB_ACTIVITY_SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
+HUB_ACTIVITY_TAB = hub_log.TAB
+# A workbook of its own since 2026-12-17 ("LUCY HUB - Activity Log"). It used to
+# share AUTOMATION MASTER with everything else, and each open Hub re-reading all
+# 70k rows every 10 s helped jam that file. See automations/shared/hub_log.py.
+HUB_ACTIVITY_SHEET_ID = hub_log.SHEET_ID
 HUB_ACTIVITY_HEADERS = [
     "RunID", "Started At", "Report ID", "Report Name",
     "User", "Machine", "PID", "Status", "Ended At",
@@ -2037,6 +2039,7 @@ HUB_ACTIVITY_HEADERS = [
 HUB_STALE_AFTER = dt.timedelta(hours=2)
 
 
+@st.cache_resource(ttl=600, show_spinner=False)
 def _hub_activity_ws():
     import gspread as _gs
     sh = _fill.open_by_key(HUB_ACTIVITY_SHEET_ID)
@@ -2070,12 +2073,18 @@ def _hub_activity_ws():
     return ws
 
 
+@st.cache_resource(show_spinner=False)
+def _hub_activity_feed() -> hub_log.Feed:
+    return hub_log.Feed(days=15)        # _all_runs_merged looks back 14
+
+
 @st.cache_data(ttl=10)
 def _hub_activity_rows() -> list[dict]:
     """Cached read of the Hub Activity tab (10s TTL = how fast we see other
-    users' state changes)."""
+    users' state changes). Reads only the newest rows each time; the Feed keeps
+    the rest of the two weeks and refreshes it every 10 minutes."""
     try:
-        return _hub_activity_ws().get_all_records()
+        return _hub_activity_feed().read(_hub_activity_ws())
     except Exception:
         return []
 
@@ -2129,17 +2138,17 @@ def _hub_log_run_end(run_id: str, status: str) -> None:
         return
     try:
         ws = _hub_activity_ws()
-        cell = ws.find(str(run_id))
-        if not cell:
+        row = hub_log.find_run_row(ws, run_id)
+        if not row:
             return
         # Status is column 8, Ended At is column 9. Write the timestamp RAW
         # so Sheets stores the literal ISO string instead of auto-parsing it
         # into its own date format (which breaks fromisoformat on read; see
         # _parse_hub_ts).
-        ws.update_cell(cell.row, 8, status)
+        ws.update_cell(row, 8, status)
         ws.update(
             [[dt.datetime.now().isoformat(timespec="seconds")]],
-            f"I{cell.row}", value_input_option="RAW")
+            f"I{row}", value_input_option="RAW")
         _hub_activity_rows.clear()
     except Exception as ex:
         _log_hub_sync_error("hub_log_run_end", ex)

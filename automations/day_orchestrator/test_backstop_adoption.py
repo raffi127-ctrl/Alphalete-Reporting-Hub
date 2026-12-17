@@ -176,10 +176,8 @@ class SharedCardAdoptionTest(unittest.TestCase):
         self.H = H
         self._ws, self._card = H._ws, H.hub_card_id
 
-        class _WS:
-            def __init__(s, rows): s.rows = rows
-            def get_all_records(s): return s.rows
-        self._WS = _WS
+        from automations.shared.test_hub_log import FakeLog
+        self._WS = FakeLog.from_records
         H.hub_card_id = lambda rid: "dd_populate"
 
     def tearDown(self):

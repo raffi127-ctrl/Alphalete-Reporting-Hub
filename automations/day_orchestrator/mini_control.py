@@ -602,18 +602,28 @@ LEGACY_POLL_S = 180
 #: minutes at a time: jobs sat 'queued' in Lucy 2's and Lucy 4's OWN workbooks
 #: while their lanes waited on the old one.
 LEGACY_PEEK_S = 20
+#: How many of the old tab's last rows a peek looks at.
+LEGACY_PEEK_ROWS = 400
 
 
 def _legacy_has_work(machine: str, lane: str, wait_s: float | None = None) -> bool:
     """Is a row for this lane queued on the OLD tab? Read in a side thread with
     a hard wait, so a hung AUTOMATION MASTER skips a round instead of freezing
     the lane. False on a timeout or error — the next round looks again, and
-    the lane's own workbook is never held up by the old one."""
+    the lane's own workbook is never held up by the old one.
+
+    Only the LAST rows are read (2026-12-17): a new row always lands at the
+    bottom, and 4 Lucys x 3 lanes downloading a 16k-row tab every 3 minutes was
+    part of what jammed that file."""
     box: dict = {}
 
     def _peek():
         try:
-            box["rows"] = _open(False, machine, legacy=True).get_all_records()
+            ws = _open(False, machine, legacy=True)
+            start = max(2, int(ws.row_count) - LEGACY_PEEK_ROWS + 1)
+            # HEADERS order: Queued At, Action, Args, By, Status, ...
+            box["rows"] = [dict(zip(HEADERS, list(r) + [""] * (5 - len(r))))
+                           for r in (ws.get("A%d:E" % start) or [])]
         except Exception as e:  # noqa: BLE001
             box["err"] = e
     t = threading.Thread(target=_peek, daemon=True)

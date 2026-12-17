@@ -95,12 +95,9 @@ class AdoptRerunFixedDepsTest(unittest.TestCase):
         self.assertEqual(len(self.asked), 1)
 
 
-class _Ws:
-    def __init__(self, rows):
-        self._rows = rows
-
-    def get_all_records(self):
-        return self._rows
+def _Ws(rows):
+    from automations.shared.test_hub_log import FakeLog
+    return FakeLog.from_records(rows)
 
 
 class RanOkTodayAfterTest(unittest.TestCase):

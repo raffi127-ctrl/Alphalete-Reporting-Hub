@@ -166,7 +166,8 @@ class HeartbeatsHaveTheirOwnBook(unittest.TestCase):
         new = [{"Job ID": "mini_control_lucy_2", "Last Seen": "2026-10-29T11:00:00"}]
         old = [{"Job ID": "mini_control_lucy_2", "Last Seen": "2026-10-29T09:00:00"},
                {"Job ID": "mini_control_lucy_1", "Last Seen": "2026-10-29T10:30:00"}]
-        with mock.patch.object(sjw, "_ws", side_effect=self._ws_by_book(new, old)):
+        with mock.patch.object(cb, "MIRROR_LEGACY_BEATS", True), \
+             mock.patch.object(sjw, "_ws", side_effect=self._ws_by_book(new, old)):
             beats = sjw.read_beats()
         self.assertEqual(beats["mini_control_lucy_2"]["last_seen"].hour, 11)
         self.assertIn("mini_control_lucy_1", beats)   # still on old code
@@ -183,18 +184,25 @@ class HeartbeatsHaveTheirOwnBook(unittest.TestCase):
 
     def test_a_beat_lands_in_both_while_mirroring(self):
         seen = []
-        with mock.patch.object(sjw, "_beat_into",
+        with mock.patch.object(cb, "MIRROR_LEGACY_BEATS", True), \
+             mock.patch.object(sjw, "_beat_into",
                                side_effect=lambda k, j, r: seen.append(k) or True):
             sjw.beat("mini_control_lucy_2")
         self.assertEqual(seen, [sjw.SHEET_ID, sjw.LEGACY_SHEET_ID])
 
     def test_mirror_off_writes_only_the_new_book(self):
         seen = []
-        with mock.patch.object(cb, "MIRROR_LEGACY_BEATS", False), \
-             mock.patch.object(sjw, "_beat_into",
+        self.assertFalse(cb.MIRROR_LEGACY_BEATS)      # off for good, 2026-12-17
+        with mock.patch.object(sjw, "_beat_into",
                                side_effect=lambda k, j, r: seen.append(k) or True):
             sjw.beat("mini_control_lucy_2")
         self.assertEqual(seen, [sjw.SHEET_ID])
+
+    def test_every_lucy_has_a_book_of_her_own(self):
+        """A Lucy without one falls back to AUTOMATION MASTER (2026-12-17)."""
+        from automations.shared import fleet
+        for m in fleet.MACHINES:
+            self.assertIsNotNone(cb.book_for(m.name), m.name)
 
 
 class AHungOldTabNeverFreezesTheLane(unittest.TestCase):
@@ -206,9 +214,13 @@ class AHungOldTabNeverFreezesTheLane(unittest.TestCase):
         w = mock.MagicMock()
         if hang:
             ev = threading.Event()
-            w.get_all_records.side_effect = lambda: ev.wait(5) or []
+            w.row_count = 16639
+            w.get.side_effect = lambda a1: ev.wait(5) or []
         else:
-            w.get_all_records.return_value = rows or []
+            w.row_count = 16639            # the real old tab: only its end is read
+            w.get.side_effect = lambda a1: (
+                [["t", r["Action"], "", "", r["Status"]] for r in rows or []]
+                if a1 == "A%d:E" % (16639 - mc.LEGACY_PEEK_ROWS + 1) else None)
         return w
 
     def test_a_hung_read_gives_up_fast(self):

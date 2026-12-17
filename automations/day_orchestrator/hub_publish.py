@@ -23,12 +23,13 @@ import uuid
 from pathlib import Path
 
 from automations.recruiting_report import fill as _fill
+from automations.shared import hub_log
 from automations.shared.hub_identity import activity_machine as _activity_machine
 
 # The Hub Activity tab lives on the intake/backlog workbook (matches
 # dashboard.HUB_ACTIVITY_SHEET_ID / HUB_ACTIVITY_TAB).
-HUB_ACTIVITY_SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
-HUB_ACTIVITY_TAB = "Hub Activity"
+HUB_ACTIVITY_SHEET_ID = hub_log.SHEET_ID
+HUB_ACTIVITY_TAB = hub_log.TAB
 # Column order must match dashboard.HUB_ACTIVITY_HEADERS exactly.
 #   RunID, Started At, Report ID, Report Name, User, Machine, PID, Status, Ended At
 
@@ -533,6 +534,13 @@ def _ws():
     return _fill._client().open_by_key(HUB_ACTIVITY_SHEET_ID).worksheet(HUB_ACTIVITY_TAB)
 
 
+def _rows_since(day: str) -> list:
+    """The log's runs from `day` (YYYY-MM-DD) on, as dicts. Newest rows only,
+    never the whole log (see shared/hub_log)."""
+    return hub_log.as_records(
+        hub_log.tail_since(_ws(), dt.date.fromisoformat(day[:10]))[1])
+
+
 #: User-column stamp for a run a PERSON queued on a Lucy (Hub play / `lucy rerun`).
 #: Until 2026-10-05 these read "Mini (auto)", identical to a scheduled run, so the
 #: didn't-run watcher (machine_digest._historical_expected) learned a SCHEDULE
@@ -621,10 +629,10 @@ def publish_heartbeat(run_id: str) -> bool:
     now = dt.datetime.now().isoformat(timespec="seconds")
     try:
         ws = _ws()
-        cell = ws.find(str(run_id))
-        if not cell:
+        row = hub_log.find_run_row(ws, run_id)
+        if not row:
             return False
-        ws.update([[now]], f"B{cell.row}", value_input_option="RAW")   # Started At
+        ws.update([[now]], f"B{row}", value_input_option="RAW")   # Started At
         return True
     except Exception:
         return False
@@ -718,7 +726,7 @@ def ran_ok_today(report_id: str, day: str = "", report_name: str = "",
             return False
         want = report_name.strip().casefold()
         day = day or _dt.date.today().isoformat()
-        for r in _ws().get_all_records():
+        for r in _rows_since(day):
             if str(r.get("Report ID") or "").strip() != card:
                 continue
             if not str(r.get("Started At") or "").startswith(day):
@@ -774,11 +782,13 @@ def _find_open_row_for_card(ws, card: str, report_name: str = ""):
     Ink's row and stamp it with the wrong step's status. Callers that pass no
     name keep the old card-only behaviour."""
     try:
-        vals = ws.get_all_values()
+        # A run is closed within hours of opening; two days back is plenty.
+        start, vals = hub_log.tail_since(
+            ws, dt.date.today() - dt.timedelta(days=2))
     except Exception:
         return None
     hit = None
-    for i, row in enumerate(vals[1:], start=2):     # skip header row
+    for i, row in enumerate(vals, start=start):
         row = (row + [""] * 9)[:9]
         # cols: 0 RunID,1 Started,2 Report ID(card),3 Name,4 User,5 Machine,6 PID,7 Status,8 Ended
         if (row[2] == card and str(row[7]).lower() == "started"
@@ -968,7 +978,7 @@ def successful_runs_today(report_id: str, day: str = "") -> int:
         if not card:
             return 0
         day = day or _dt.date.today().isoformat()
-        for r in _ws().get_all_records():
+        for r in _rows_since(day):
             if str(r.get("Report ID") or "").strip() != card:
                 continue
             if not str(r.get("Started At") or "").startswith(day):
@@ -1116,8 +1126,7 @@ def publish_done(report_id: str, report_name: str, status: str = "success",
         ws = _ws()
         row = None
         if run_id:
-            cell = ws.find(str(run_id))
-            row = cell.row if cell else None
+            row = hub_log.find_run_row(ws, run_id)
         else:
             row = _find_open_row_for_card(ws, card, report_name)  # pair a wrapper's start/end
         if row:

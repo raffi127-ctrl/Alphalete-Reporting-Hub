@@ -25,13 +25,14 @@ import socket
 import uuid
 from typing import Optional
 
+from automations.shared import hub_log
 from automations.shared.hub_identity import activity_machine as _activity_machine
 
 # The Hub's backend workbook (the "Automation Backlog" intake Sheet), mirroring
 # dashboard.HUB_ACTIVITY_SHEET_ID / _TAB. Kept in sync by hand; a mismatch
 # means the row lands somewhere the Hub doesn't read.
-SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
-TAB = "Hub Activity"
+SHEET_ID = hub_log.SHEET_ID
+TAB = hub_log.TAB
 HEADERS = ["RunID", "Started At", "Report ID", "Report Name",
            "User", "Machine", "PID", "Status", "Ended At"]
 
@@ -130,8 +131,9 @@ def runs(report_name: str, *, since: Optional[dt.datetime] = None,
     if values is None:
         try:
             from automations.recruiting_report.fill import open_by_key
-            sh = open_by_key(SHEET_ID)
-            values = sh.worksheet(TAB).get_all_values()
+            ws = open_by_key(SHEET_ID).worksheet(TAB)
+            back = since.date() if since else dt.date.today() - dt.timedelta(days=45)
+            values = [HEADERS] + hub_log.tail_since(ws, back)[1]
         except Exception:       # noqa: BLE001
             return None
     if not values:
