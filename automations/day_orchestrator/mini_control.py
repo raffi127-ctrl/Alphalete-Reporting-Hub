@@ -10538,13 +10538,15 @@ def _rerun_home(args: str, by: str = "") -> str | None:
              .get(parts[0]) if r else None)
     if raw_r is not None and not str(by).startswith(AUTO_BY_PREFIX):
         try:
-            sh, _ = _book()
             history = {}
             for m in _fleet.RUNNERS:
                 try:
-                    tab = _control_tab_for(m)
-                    ws = _own_live_tab(m, tab) or sh.worksheet(tab)
-                    history[m] = ws.get_all_values()[1:]
+                    # Own workbooks only (2026-12-17): AUTOMATION MASTER used to
+                    # be opened first, so a jam there held up every rerun. A Lucy
+                    # with no live queue of her own just isn't a target.
+                    ws = _own_live_tab(m, _control_tab_for(m))
+                    if ws is not None:
+                        history[m] = ws.get_all_values()[1:]
                 except Exception:  # noqa: BLE001 — that box just isn't a target
                     pass
             from automations.shared import silent_job_watch as _sjw
@@ -10608,7 +10610,21 @@ def enqueue(action: str, args: str = "", by: str = "", *, sandbox: bool = False,
     # (case/space/hyphen-insensitive) against the tabs that already exist, so
     # 'lucy2' still routes to 'Mini Control - Lucy 2'. A genuinely NEW machine
     # bootstraps its own tab the first time ITS poller runs — never from here.
-    if machine is not None and not sandbox:
+    #
+    # HER OWN WORKBOOK FIRST, and then AUTOMATION MASTER is never touched
+    # (2026-12-17). It used to be opened for its tab list on every queue command,
+    # so when that file jammed, queueing to a perfectly healthy Lucy hung with
+    # it: Lucy 4 waited ten minutes for an `update`.
+    state, ws = (None, None) if machine is None or sandbox \
+        else _own_queue(machine)
+    if state == "idle":
+        print("[mini_control] {} has never run anything from her queue — nothing "
+              "queued, it would sit 'queued' forever. Is she set up yet?".format(
+                  control_books.name_for(machine)))
+        return
+    if state == "live":
+        machine = control_books.name_for(machine)
+    elif machine is not None and not sandbox:
         sh, sheets = _book()
         prefix = "{} - ".format(CONTROL_TAB)
         tabs = {t.title for t in sheets
@@ -10669,8 +10685,7 @@ def enqueue(action: str, args: str = "", by: str = "", *, sandbox: bool = False,
         for t in sheets:
             if t.title == target and (CONTROL_SHEET_ID, target) not in _WS_CACHE:
                 _WS_CACHE[(CONTROL_SHEET_ID, target)] = (time.time(), t)
-        own = _own_live_tab(machine, target)
-        ws = own if own is not None else _open(sandbox, machine, legacy=True)
+        ws = _open(sandbox, machine, legacy=True)
     else:
         ws = _open(sandbox, machine, legacy=True)
     if skip_if_waiting and _already_waiting(ws, action, args):
@@ -10742,21 +10757,34 @@ def _book(key: str = CONTROL_SHEET_ID):
     return sh, sheets
 
 
-def _own_live_tab(machine: str, tab: str):
-    """`machine`'s tab in her OWN workbook when a runner has proven it — else
-    None, and the row goes to the old tab. Any error is None: the old tab is
-    always drained, so falling back can never strand a row."""
-    key = control_books.book_for(machine)
-    if not key:
-        return None
+def _own_queue(machine: str):
+    """(state, tab) of `machine`'s queue in her OWN workbook:
+
+      "live"       a runner drains it — queue here.
+      "idle"       it reads fine and NO runner ever has: she isn't set up (a
+                   poller proves its own tab the first time it opens it).
+      "unreadable" Google didn't answer. The old tab is still drained, so
+                   falling back there can't strand a row.
+      None         no workbook of her own (a laptop, a typo)."""
+    name = control_books.name_for(machine)
+    if not name:
+        return None, None
+    tab = _control_tab_for(name)
     try:
-        osh, osheets = _book(key)
+        osh, osheets = _book(control_books.BOOKS[name])
         ws = next((t for t in osheets if t.title == tab), None)
-        if ws is not None and _tab_is_live(osh, tab):
-            return ws
+        live = False if ws is None else _tab_liveness(osh, tab)
     except Exception:  # noqa: BLE001
-        pass
-    return None
+        return "unreadable", None
+    if live is None:
+        return "unreadable", None
+    return ("live", ws) if live else ("idle", None)
+
+
+def _own_live_tab(machine: str, tab: str = ""):
+    """`machine`'s tab in her OWN workbook when a runner has proven it, else
+    None."""
+    return _own_queue(machine)[1]
 
 
 #: Tabs a runner has drained, remembered on disk so a queue command doesn't
@@ -11416,8 +11444,11 @@ def print_status(n: int = 10, *, sandbox: bool = False, machine: str | None = No
     above your prompt)."""
     ws = None
     if not sandbox:
-        mach = _machine_profile(machine)
-        ws = _own_live_tab(mach, _control_tab_for(mach))
+        state, ws = _own_queue(_machine_profile(machine))
+        if state == "idle":
+            print("{} isn't set up yet — nothing has ever run there.".format(
+                control_books.name_for(machine)))
+            return
     if ws is None:
         ws = _open(sandbox, machine, legacy=True)
     rows = ws.get_all_records()
@@ -11582,7 +11613,9 @@ def _last_answer(machine: str) -> dt.datetime | None:
     """When `machine`'s queue last FINISHED a row -- proof its poller is alive.
     None = unknown (unreadable or empty), not 'dead'."""
     try:
-        ws = _own_live_tab(machine, _control_tab_for(machine))
+        state, ws = _own_queue(machine)
+        if state == "idle":
+            return None               # not set up: never ran a row anywhere
         if ws is None:
             ws = _open(False, machine, legacy=True)
         vals = ws.get_all_values()[-60:]

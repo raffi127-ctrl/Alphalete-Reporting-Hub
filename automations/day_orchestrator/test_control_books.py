@@ -75,14 +75,17 @@ class EveryLucyHasHerOwnBook(unittest.TestCase):
 
 
 class QueueingNeverStrandsARow(Base):
-    def test_unproven_own_book_queues_to_the_old_tab(self):
-        """Her poller hasn't read her book yet (still on old code): the row
-        must land where she DOES read."""
+    def test_a_lucy_that_never_ran_anything_gets_no_row(self):
+        """Every poller proves its own book on its first look, so an unproven
+        one means nobody is there (Lucy 5/6 before setup). Say so; don't go
+        wait on AUTOMATION MASTER about it (2026-12-17)."""
         client = self._client([])
         with mock.patch.object(mc._fill, "_client", return_value=client):
             mc.enqueue("update", "", by="Megan", machine="Lucy 2")
-        self.assertEqual(self.old.append_row.call_count, 1)
+        self.assertEqual(self.old.append_row.call_count, 0)
         self.assertEqual(self.own.append_row.call_count, 0)
+        self.assertNotIn(mock.call(mc.CONTROL_SHEET_ID),
+                         client.open_by_key.call_args_list)
 
     def test_proven_own_book_gets_the_row(self):
         client = self._client(["done"])
@@ -90,6 +93,23 @@ class QueueingNeverStrandsARow(Base):
             mc.enqueue("update", "", by="Megan", machine="Lucy 2")
         self.assertEqual(self.own.append_row.call_count, 1)
         self.assertEqual(self.old.append_row.call_count, 0)
+
+    def test_a_jammed_automation_master_holds_up_nothing(self):
+        """2026-12-17: queueing to a healthy Lucy 4 hung ten minutes because
+        the old file was opened first."""
+        client = self._client(["done"])
+        real = client.open_by_key.side_effect
+
+        def jammed(k):
+            if k == mc.CONTROL_SHEET_ID:
+                raise AssertionError("AUTOMATION MASTER was opened")
+            return real(k)
+        client.open_by_key.side_effect = jammed
+        with mock.patch.object(mc._fill, "_client", return_value=client):
+            mc.enqueue("update", "", by="Megan", machine="lucy2")
+            self.assertIsNone(mc._last_answer("Lucy 2"))   # "t" isn't a time
+            mc.print_status(3, machine="Lucy 2")
+        self.assertEqual(self.own.append_row.call_count, 1)
 
     def test_an_unreadable_own_book_falls_back(self):
         client = self._client(["done"])

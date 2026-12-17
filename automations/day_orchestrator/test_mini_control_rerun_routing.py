@@ -76,9 +76,14 @@ def test_rerun_goes_to_the_least_loaded_lucy():
         "can_run_on": ["Lucy 1", "Lucy 3"]}}}
     loads = {"Mini Control - Lucy 2": 17, "Mini Control": 1,
              "Mini Control - Lucy 3": 0, "Mini Control - Lucy 4": 0}
+    # One finished row each: that is what makes a Lucy's own queue live.
+    tabs = {t: SimpleNamespace(title=t, get_all_values=lambda n=n: (
+        [["hdr"], ["", "", "", "", "done"]] + [["", "", "", "", "queued"]] * n))
+        for t, n in loads.items()}
     sheet = mock.MagicMock()
-    sheet.worksheet.side_effect = lambda tab: SimpleNamespace(
-        get_all_values=lambda: [["hdr"]] + [["", "", "", "", "queued"]] * loads[tab])
+    sheet.worksheets.return_value = list(tabs.values())
+    sheet.worksheet.side_effect = tabs.__getitem__
+    mc._BOOK_CACHE.clear()
     # A FIXED clock, and the idle notes stamped on that same clock. The first
     # version stamped them with the real time while faking 2pm, so it failed
     # every morning — and the 5:15am push gate (10/22) refused to ship over it.
@@ -98,6 +103,9 @@ def test_rerun_goes_to_the_least_loaded_lucy():
         assert mc._rerun_home("rc_contact_sync", "Megan") == "Lucy 3"
         # a watchdog's rerun is never moved
         assert mc._rerun_home("rc_contact_sync", "auto:watch") == "Lucy 2"
+        opened = [c.args[0] for c in client.return_value.open_by_key.call_args_list]
+        assert mc.CONTROL_SHEET_ID not in opened      # 2026-12-17
+    mc._BOOK_CACHE.clear()
 
 
 def test_queue_read_failure_keeps_it_home():

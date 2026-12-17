@@ -56,11 +56,14 @@ def _canon(s: str) -> str:
     return "".join(ch for ch in str(s or "").lower() if ch.isalnum())
 
 
-def book_for(machine: str | None) -> str | None:
-    """This machine's own queue workbook, or None (= stay on AUTOMATION MASTER).
+def name_for(machine: str | None) -> str | None:
+    """The roster spelling of a machine that has her own workbook, or None.
     Loose match, so 'lucy2' and 'Lucy 2' are the same machine."""
     want = _canon(machine or "")
-    for name, key in BOOKS.items():
-        if _canon(name) == want:
-            return key
-    return None
+    return next((name for name in BOOKS if _canon(name) == want), None)
+
+
+def book_for(machine: str | None) -> str | None:
+    """This machine's own queue workbook, or None (= stay on AUTOMATION MASTER)."""
+    name = name_for(machine)
+    return BOOKS[name] if name else None

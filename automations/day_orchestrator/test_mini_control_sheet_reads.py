@@ -133,10 +133,11 @@ class QueueingOnEveryLucyOpensTheWorkbookOnce(unittest.TestCase):
         with mock.patch.object(mc._fill, "_client", return_value=client):
             for m in ms:
                 mc.enqueue("update", "", by="Megan", machine=m)
-        # Each workbook is opened ONCE: the old one + each Lucy's own.
+        # Each Lucy's own workbook is opened ONCE, and the old one never.
         keys = [c.args[0] for c in client.open_by_key.call_args_list]
         self.assertEqual(sorted(keys), sorted(set(keys)))
-        self.assertEqual(len(keys), 1 + len(ms))
+        self.assertEqual(len(keys), len(ms))
+        self.assertNotIn(mc.CONTROL_SHEET_ID, keys)
         for w in tabs:
             self.assertEqual(w.append_row.call_count, 1)
 
