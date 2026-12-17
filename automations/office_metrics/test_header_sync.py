@@ -93,6 +93,27 @@ class Sync(unittest.TestCase):
         c = FakeClient([reply], [])
         self.assertEqual(self._sync(c), "no-header")
 
+    def test_waits_for_a_just_posted_board_to_show(self):
+        # 12/17: the reply showed a few seconds after the upload returned
+        class Late(FakeClient):
+            reads = 0
+
+            def conversations_replies(self, *, channel, ts, **_kw):
+                Late.reads += 1
+                shown = REPLIES if Late.reads >= 3 else REPLIES[:4]
+                return {"messages": [{"ts": ts, "text": "parent"}]
+                        + [{"ts": "3.0", "text": t} for t in shown]}
+        c, naps = Late([KHALIL], []), []
+        self.assertEqual(self._sync(c, expect=["🏆 Team Leaderboard"], sleep=naps.append), "edited")
+        self.assertEqual(len(naps), 2)
+        self.assertIn("🏆 Team Leaderboard", c.updates[0]["text"])
+
+    def test_gives_up_waiting_and_adds_nothing(self):
+        c, naps = FakeClient([KHALIL], [{"ts": "3.0", "text": t} for t in REPLIES[:4]]), []
+        self.assertEqual(self._sync(c, expect=["🏆 Team Leaderboard"], sleep=naps.append), "in-sync")
+        self.assertEqual(len(naps), HS.TRIES - 1)
+        self.assertEqual(c.updates, [])
+
     def test_office_failure_never_raises(self):
         from unittest import mock
         with mock.patch.object(HS, "sync", side_effect=RuntimeError("not_in_channel")):

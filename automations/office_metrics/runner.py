@@ -1724,7 +1724,9 @@ def main(argv=None, *, office_key: str | None = None) -> int:
         from automations.office_metrics import header_sync as _hs
         _hs.sync_office(destinations, [m["label"] for m in metrics
                                        if m["slug"] not in KNOCKS_SLUGS],
-                        log=lambda x: print(x, flush=True))
+                        log=lambda x: print(x, flush=True),
+                        expect=[lab for _c, slug, lab, ok, _n in results
+                                if ok and slug not in KNOCKS_SLUGS])
     # ---- DELIVER. Everything above rendered boards; for an email office
     # nothing has reached the owner yet, so this is the step that makes the day
     # real. It runs even when some metrics missed: an owner is better served by

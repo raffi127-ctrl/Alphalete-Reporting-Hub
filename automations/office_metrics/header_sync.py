@@ -90,10 +90,28 @@ def find_header(client, channel: str, header_label: str, day: dt.date):
     return chan, None
 
 
+# A picture's reply shows up in the thread a few seconds AFTER its upload
+# returns (Slack shares the file on its own clock): the 12/17 Colten/Jairo
+# re-runs read the thread right after posting, found no Team Leaderboard reply
+# yet, and added nothing. So a run that just posted boards (`expect`) re-reads
+# until they show, up to TRIES x WAIT_S.
+TRIES, WAIT_S = 8, 5.0
+
+
+def _replies(client, chan: str, ts: str) -> List[str]:
+    resp = client.conversations_replies(channel=chan, ts=ts, limit=200)
+    return [r.get("text") or "" for r in resp.get("messages", []) or [] if r.get("ts") != ts]
+
+
 def sync(channel: str, header_label: str, labels: Sequence[str], day: Optional[dt.date] = None,
-         *, client=None, dry_run: bool = False, log=print) -> str:
-    """-> 'edited' / 'would-edit' / 'in-sync' / 'no-header'. Raises only on a Slack error."""
+         *, client=None, dry_run: bool = False, log=print, expect: Sequence[str] = (),
+         sleep=None) -> str:
+    """-> 'edited' / 'would-edit' / 'in-sync' / 'no-header'. Raises only on a Slack error.
+    `expect` = boards this run just posted: wait (TRIES x WAIT_S) for their
+    replies to show before deciding."""
+    import time
     from automations.shared import slack_metrics_post as smp
+    sleep = sleep or time.sleep
     day = day or dt.date.today()
     client = client or smp._client()
     chan, msg = find_header(client, channel, header_label, day)
@@ -101,9 +119,14 @@ def sync(channel: str, header_label: str, labels: Sequence[str], day: Optional[d
     if msg is None:
         log("  [header-sync] %s: no Metrics header today -- nothing to add to" % where)
         return "no-header"
-    resp = client.conversations_replies(channel=chan, ts=msg["ts"], limit=200)
-    replies = [r.get("text") or "" for r in resp.get("messages", []) or []
-               if r.get("ts") != msg["ts"]]
+    replies = _replies(client, chan, msg["ts"])
+    want = [name_of(x) for x in expect]
+    for _try in range(TRIES - 1):
+        seen = [name_of(t.split("\n", 1)[0]) for t in replies]
+        if all(_in_thread(n, seen) for n in want):
+            break
+        sleep(WAIT_S)
+        replies = _replies(client, chan, msg["ts"])
     new = with_missing(msg.get("text") or "", replies, labels)
     if new is None:
         log("  [header-sync] %s: header already lists every board in the thread" % where)
@@ -118,14 +141,14 @@ def sync(channel: str, header_label: str, labels: Sequence[str], day: Optional[d
 
 
 def sync_office(destinations: Sequence[dict], labels: Sequence[str], *, dry_run: bool = False,
-                log=print) -> List[str]:
+                log=print, expect: Sequence[str] = ()) -> List[str]:
     """sync() for each of the office's channels. Best-effort: a failure is
     logged and never fails the run (the boards themselves are already in)."""
     out = []
     for d in destinations:
         try:
             out.append(sync(d["channel_id"], d.get("header_label") or "", labels,
-                            dry_run=dry_run, log=log))
+                            dry_run=dry_run, log=log, expect=expect))
         except Exception as e:  # noqa: BLE001
             log("  [header-sync] %s: could not update the header (%s: %s)"
                 % (d.get("channel_name") or d["channel_id"], type(e).__name__, str(e)[:160]))
