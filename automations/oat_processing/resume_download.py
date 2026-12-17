@@ -26,7 +26,8 @@ import tempfile
 import zipfile
 
 # Same shape the in-page reader uses, so both paths agree on what a phone is.
-PHONE_RE = re.compile(r"\+?1?[\s\-.]*\(?\d{3}\)?[\s\-.]*\d{3}[\s\-.]*\d{4}")
+PHONE_RE = re.compile(          # digit edges: see run._PHONE_RE
+    r"(?<!\d)\+?1?[\s\-.]*\(?\d{3}\)?[\s\-.]*\d{3}[\s\-.]*\d{4}(?!\d)")
 
 # Numbers that are never an applicant's cell. An Indeed "original message" is a
 # real email with Indeed's own branding and footers in it, so first-match-from-top

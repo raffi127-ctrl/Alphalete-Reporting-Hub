@@ -96,12 +96,13 @@ def domain(account) -> str:
 
 def digits10(phone) -> Optional[str]:
     """The ten digits the record's phone fields take, or None. A leading 1 is
-    dropped; anything else (a Mexico number, a partial) is not a US number
+    dropped; anything else (a Mexico number, a partial, an area code starting
+    with 0 or 1) is not a US number
     and is never typed in -- run._fill_phone_field would refuse it anyway."""
     d = re.sub(r"\D", "", str(phone or ""))
     if len(d) == 11 and d.startswith("1"):
         d = d[1:]
-    return d if len(d) == 10 else None
+    return d if len(d) == 10 and d[0] not in "01" else None
 
 
 def _row(name, phone, account="", office_id="", row=None, note="", email="") -> Dict:

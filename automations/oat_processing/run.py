@@ -2344,7 +2344,7 @@ def _fill_phone_field(page, phone: str) -> bool:
     d = re.sub(r"\D", "", phone or "")
     if len(d) == 11 and d.startswith("1"):
         d = d[1:]
-    if len(d) != 10:
+    if len(d) != 10 or d[0] in "01":   # no US area code starts with 0 or 1
         return False
     ok = False
     for sel in ("input[name='phone']", "input[name='cellPhone']"):
@@ -3967,7 +3967,12 @@ def health_check(page) -> None:
          f"rows={len(info.get('rows',[]))})")
 
 
-_PHONE_RE = re.compile(r"\+?1?[\s\-.]*\(?\d{3}\)?[\s\-.]*\d{3}[\s\-.]*\d{4}")
+# The digit edges matter (2026-12-17): a resume that prints its number twice on
+# lines of its own ("75xxx\n4695550198\n\n4695550198") was read as "198" + the
+# first seven digits of the second copy, and that person went to the AI with a
+# number nobody can dial.
+_PHONE_RE = re.compile(
+    r"(?<!\d)\+?1?[\s\-.]*\(?\d{3}\)?[\s\-.]*\d{3}[\s\-.]*\d{4}(?!\d)")
 
 
 def _view_resume_href(page):
@@ -4038,6 +4043,13 @@ def _office_emails(page) -> set:
     except Exception:  # noqa: BLE001
         pass
     return out
+
+
+def _real_phone(raw: str) -> bool:
+    """The same test the downloaded-resume reader uses: ten digits, a real area
+    code, not toll-free, not junk."""
+    from automations.oat_processing import resume_download as _rd
+    return _rd.looks_like_real_phone(raw)
 
 
 def _rd_email(text: str) -> str:
@@ -4254,8 +4266,7 @@ def lookup_resume_phone(page, attachment_tried: bool = False):
                 _mark_cf_cleared()
                 for _t in texts:
                     for m in _PHONE_RE.finditer(_t):
-                        digits = re.sub(r"\D", "", m.group(0))
-                        if 10 <= len(digits) <= 11:     # a real US number
+                        if _real_phone(m.group(0)):     # a real US number
                             # Email ONLY when it sits right next to the phone
                             # (same contact header, within ~300 chars). "Same
                             # frame" was NOT enough: the resume tab's top
