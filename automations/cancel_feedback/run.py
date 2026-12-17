@@ -175,8 +175,9 @@ def collect_responses(since: Optional[dt.date] = None, *, dry_run: bool = True,
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="cancel_feedback")
     ap.add_argument("date", nargs="?", default=None, help="YYYY-MM-DD (default: yesterday)")
-    ap.add_argument("--scope", choices=["test", "full"], default="test",
-                    help="test = Rafael Hidalgo's office only (default); full = whole captainship")
+    ap.add_argument("--scope", choices=["test", "full", "sahil"], default="test",
+                    help="test = Rafael Hidalgo's office only (default); full = whole "
+                         "captainship; sahil = Sahil Multani's office only")
     ap.add_argument("--live", action="store_true", help="actually SEND")
     ap.add_argument("--dry-run", action="store_true", help="the default: print, send nothing")
     ap.add_argument("--collect-responses", action="store_true",

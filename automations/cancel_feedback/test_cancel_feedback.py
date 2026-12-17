@@ -83,6 +83,13 @@ class TestScope(unittest.TestCase):
         self.assertNotIn("Jason Strid", full)     # Starr is a different captainship
         self.assertNotIn("Sahil Multani", full)
 
+    def test_sahil_scope_is_sahil_only(self):
+        try:
+            sahil = C.owners_for_scope("sahil")
+        except ModuleNotFoundError as e:   # Tableau browser dep (Lucy-only)
+            self.skipTest("source roster dep not installed locally: %s" % e)
+        self.assertEqual(sahil, {"Sahil Multani"})
+
 
 class TestSelect(unittest.TestCase):
     def _c(self, phone, name="Cust"):

@@ -89,6 +89,18 @@ def captainship_owners() -> set:
     return set(cr.RAF_OWNERS) | set(dr.RAF_OWNERS)
 
 
+def sahil_owners() -> set:
+    """Sahil Multani's office (Wayne's captainship in Tableau). Its own scope so
+    it can be previewed before it joins the daily send (Dylan 2026-12-17)."""
+    from automations.canceled_orders import run as cr
+    return set(cr.SAHIL_OWNER)
+
+
 def owners_for_scope(scope: str) -> set:
-    """'test' => Rafael's office only; 'full' => the whole captainship."""
-    return set(TEST_OWNERS) if scope == "test" else captainship_owners()
+    """'test' => Rafael's office only; 'sahil' => Sahil Multani's office only;
+    'full' => the whole captainship."""
+    if scope == "test":
+        return set(TEST_OWNERS)
+    if scope == "sahil":
+        return sahil_owners()
+    return captainship_owners()

@@ -551,6 +551,33 @@
    "timeout_minutes": 50,
    "verify": null
   },
+  "cancel_feedback_sahil_dry": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "PREVIEW ONLY (Dylan 2026-12-17): cancel_feedback for Sahil Multani's office (--scope sahil) with --dry-run in base_args, so it prints who WOULD be texted and sends nothing. Exists because `lucy rerun cancel_feedback` force-injects --live and so can never preview; here a stray --live makes run.py refuse (--live and --dry-run are mutually exclusive). Pass --from-date YYYY-MM-DD to preview a range. Runs only through `lucy rerun`.",
+   "machine": "Lucy 4",
+   "display_name": "Cancel/Disconnect Feedback - Sahil preview (dry run)",
+   "source_type": "tableau",
+   "data_sources": [],
+   "duplicate_guard_ignore_args": [
+    "--collect-responses"
+   ],
+   "command": [
+    "automations.cancel_feedback.run"
+   ],
+   "base_args": [
+    "--scope",
+    "sahil",
+    "--dry-run"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 50,
+   "verify": null
+  },
   "install_cancel_feedback_collect_agent": {
    "on_scheduler": false,
    "_off_scheduler_note": "Install/refresh com.alphalete.cancel-feedback-collect on LUCY 4 — the reply COLLECTOR for cancel_feedback, every 10 min on the :00/:10/.../:50 (same cadence as the wrap-up auto-read), 7am-midnight CST active window. The daily cancel_feedback entry does the SENDING (13:00); this reads inbound SMS back and logs written feedback + STOP opt-outs to the 'Cancel Feedback - Responses' tab. install_agent only rewrites + reloads the plist; it touches no Sheet and no report data. Needs cancel-feedback-rc-creds.json on this box (already there for the send).",
