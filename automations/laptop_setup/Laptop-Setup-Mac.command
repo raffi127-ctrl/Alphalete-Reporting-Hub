@@ -992,7 +992,7 @@ gmail_right_account() {   # wanted email
   # failed -- the address Google hands back can differ from the one typed
   # (an alias, a different spelling of the same Gmail). So a mismatch is a
   # QUESTION, not a wall: if they say it's the right Gmail, Lucy uses it.
-  local tries=0 b
+  local tries=0 b; ACCEPTED_AS=""
   [ $DRY_RUN = 1 ] && return 0
   while [ -n "$GTOKEN" ] && [ -n "$GMAIL_AS" ] && [ "$(gnorm "$GMAIL_AS")" != "$(gnorm "$1")" ] && [ $tries -lt 2 ]; do
     tries=$((tries+1))
@@ -1003,7 +1003,7 @@ Is that the Gmail where you set up the forwarding?
 (${WHOSE:-your} Sara+ email: ${1})" "No, pick again,Yes, that's it" "Yes, that's it")"
     _backing && return 1
     if [ "$b" = "Yes, that's it" ]; then
-      OWNER_EMAIL="$GMAIL_AS"; remember OWNER_EMAIL "$OWNER_EMAIL"
+      ACCEPTED_AS="$GMAIL_AS"
       echo "  (using $GMAIL_AS for the forwarding)"
       return 0
     fi
@@ -1037,8 +1037,9 @@ _fwd_status() {   # forward-to -> accepted | pending | (empty)
   rm -rf "$t"; echo "$st"
 }
 _gmail_read_problem() {   # -> a message if Lucy can't read the right Gmail, else nothing
-  if [ -n "$GMAIL_AS" ] && [ "$(gnorm "$GMAIL_AS")" != "$(gnorm "$OWNER_EMAIL")" ]; then
-    printf "Lucy has permission for %s, but the forwarding is in %s.\n\nClick Skip, then open this link again and pick %s on the Google page." "$GMAIL_AS" "$OWNER_EMAIL" "$OWNER_EMAIL"; return
+  local from="${FWD_FROM:-$OWNER_EMAIL}"
+  if [ -n "$GMAIL_AS" ] && [ "$(gnorm "$GMAIL_AS")" != "$(gnorm "$from")" ]; then
+    printf "Lucy has permission for %s, but the forwarding is in %s.\n\nClick Skip, then open this link again and pick %s on the Google page." "$GMAIL_AS" "$from" "$from"; return
   fi
   local t; t="$(mktemp -d)"
   if ! _gmail_get forwardingAddresses "$t/fa.json"; then
@@ -1671,10 +1672,11 @@ fi
 # signed-in account -- the reception one (Maud, 2026-11-17). Google's account
 # picker with the owner's email selects that account if it's signed in, or asks
 # them to sign in to it, then goes on to the Gmail page.
-owner_gmail() {   # gmail #fragment (e.g. settings/fwdandpop) -> URL
-  local cont="https://mail.google.com/mail/?authuser=${OWNER_EMAIL}#$1"
+owner_gmail() {   # gmail #fragment (e.g. settings/fwdandpop) [which gmail] -> URL
+  local who="${2:-$OWNER_EMAIL}"
+  local cont="https://mail.google.com/mail/?authuser=${who}#$1"
   cont="$(printf '%s' "$cont" | sed 's/%/%25/g; s/:/%3A/g; s#/#%2F#g; s/?/%3F/g; s/=/%3D/g; s/#/%23/g; s/@/%40/g; s/&/%26/g')"
-  printf 'https://accounts.google.com/AccountChooser?Email=%s&continue=%s' "$OWNER_EMAIL" "$cont"
+  printf 'https://accounts.google.com/AccountChooser?Email=%s&continue=%s' "$who" "$cont"
 }
 OWNER_GMAIL="https://mail.google.com/mail/?authuser=$OWNER_EMAIL"
 # ROLE: an admin/reception person often can't get into the ICD's Gmail
@@ -1698,64 +1700,101 @@ write_filters "$F_RECEPTION" \
   "$STERLING|Authentication Request|$RECEPTION_EMAIL"
 write_filters "$F_LUCY" "$STERLING||$LUCY_BG_INBOX"
 
-# ONE Google "Allow" covers this step and the next: Lucy checks the
-# forwarding, then makes the filters herself. No permission -> the old
-# import-the-file steps come back as the fallback.
-if ! is_done filters_reception || ! is_done filters_lucy; then
-  gmail_auth_retry "$OWNER_EMAIL" && gmail_right_account "$OWNER_EMAIL"
+# STERLING HAS ITS OWN EMAIL AND ITS OWN DESTINATION (Maud/Megan 2026-12-17:
+# "the sara plus email is not always the sterling email" / "we should still set
+# up forwarding of sterling emails to an account they pick"). Asked once each;
+# the defaults (same email as Sara+, codes to reception) keep the old one-pass
+# setup when they match.
+STERLING_EMAIL="$(one_email "$(recall STERLING_EMAIL)")"
+if [ -z "$STERLING_EMAIL" ]; then
+  if [ $DRY_RUN = 1 ] || [ "$(_dialog "Step $N of $TOTAL — $TITLE" "Is ${WHOSE} Sterling account set up with this same email?
+${OWNER_EMAIL}" "No,Yes" "Yes")" = "Yes" ]; then
+    STERLING_EMAIL="$OWNER_EMAIL"
+  else
+    STERLING_EMAIL="$(ask_email "What email is ${WHOSE} Sterling account set up with?" "")"
+  fi
+  _backing && return 0
+  remember STERLING_EMAIL "$STERLING_EMAIL"
 fi
-if is_done filters_reception; then
-  ok "Owner's Gmail forwards login codes to reception (done earlier)"
-else
-  open_chrome "$(owner_gmail settings/fwdandpop)"
-  human fwd_reception_added "Gmail is open for:
-${OWNER_EMAIL}
-(the email ${WHOSE} Sara+ account uses)
+STERLING_TO="$(one_email "$(recall STERLING_TO)")"
+if [ -z "$STERLING_TO" ]; then
+  STERLING_TO="$(ask_email "Where should Sterling's login codes go?
+(Reception is already filled in. Change it if they should go somewhere else.)" "$RECEPTION_EMAIL")"
+  _backing && return 0
+  remember STERLING_TO "$STERLING_TO"
+fi
+
+# forward_codes  key-prefix  from-gmail  to-email  label  "from|subject|Name"...
+# Add the forwarding address in FROM, approve it in TO, Lucy makes the
+# filter(s) and checks them. Same steps as before, for any pair.
+forward_codes() {
+  local pre="$1" from="$2" to="$3" label="$4"; shift 4
+  local k_add k_ok k_fil
+  if [ "$pre" = sara ]; then k_add=fwd_reception_added; k_ok=fwd_reception_confirmed; k_fil=filters_reception
+  else k_add="fwd_${pre}_added"; k_ok="fwd_${pre}_confirmed"; k_fil="filters_${pre}"; fi
+  if is_done "$k_fil"; then ok "$label forwarding to $to (done earlier)"; return 0; fi
+  FWD_FROM="$from"
+  [ -n "$GTOKEN" ] && [ "$(gnorm "$GMAIL_AS")" != "$(gnorm "$from")" ] && gmail_done
+  if gmail_auth_retry "$from" && gmail_right_account "$from"; then
+    [ -n "$ACCEPTED_AS" ] && { from="$ACCEPTED_AS"; FWD_FROM="$from"; }
+  fi
+  open_chrome "$(owner_gmail settings/fwdandpop "$from")"
+  human "$k_add" "Gmail is open for:
+${from}
+(the email ${label} is set up with)
 Sign in to it if it asks. The picture at the top right
-must be that email, not reception.
+must be that email.
 
 1. Click “Add a forwarding address”.
 2. Type:
-${RECEPTION_EMAIL}
+${to}
 3. Click Next. Then Proceed. Then OK.
 
-Don't change anything else." "Owner's Gmail: reception added as a forwarding address"
-  verify fwd_reception_added "reception added as a forwarding address" chk_fwd_added "$RECEPTION_EMAIL"
-  [ "$ROLE" = owner ] && pin_owner_gmail
-  # The person is already signed in to the RECEPTION Gmail, so they approve
-  # this forward themselves (Megan, 2026-11-12) -- no launch team needed.
-  if [ "$CHROME_EMAIL" = "$RECEPTION_EMAIL" ]; then
-    open_chrome "https://mail.google.com/mail/?authuser=$RECEPTION_EMAIL#search/forwarding+confirmation"
+Don't change anything else." "${label}: ${to} added as a forwarding address"
+  verify "$k_add" "${to} added as a forwarding address" chk_fwd_added "$to"
+  [ "$ROLE" = owner ] && [ "$pre" = sara ] && pin_owner_gmail
+  # approve it in the inbox it goes TO
+  if [ "$(gnorm "$CHROME_EMAIL")" = "$(gnorm "$to")" ]; then
+    open_chrome "https://mail.google.com/mail/?authuser=$to#search/forwarding+confirmation"
   else
-    open_chrome "$(OWNER_EMAIL="$RECEPTION_EMAIL" owner_gmail search/forwarding+confirmation)"
+    open_chrome "$(owner_gmail search/forwarding+confirmation "$to")"
   fi
-  human fwd_reception_confirmed "The reception Gmail is open (${RECEPTION_EMAIL}).
+  human "$k_ok" "The ${to} Gmail is open.
 
 Approve the forwarding:
 1. Open the email “Gmail Forwarding Confirmation”.
 2. Click the link inside. Then click “Confirm”.
 
-(Don't see it? Wait a minute and refresh.)" "Reception forwarding approved"
-  verify fwd_reception_confirmed "reception forwarding approved" chk_fwd_accepted "$RECEPTION_EMAIL"
-  if is_done fwd_reception_confirmed || [ $DRY_RUN = 1 ]; then
-    if make_filters "$RECEPTION_EMAIL" \
-         "security.info@saraplus.com||Sara+ codes" \
-         "$STERLING|Authentication Request|Sterling codes"; then
-      mark_done filters_reception
+(Don't see it? Wait a minute and refresh.)" "${label} forwarding approved"
+  verify "$k_ok" "${label} forwarding approved" chk_fwd_accepted "$to"
+  if is_done "$k_ok" || [ $DRY_RUN = 1 ]; then
+    if make_filters "$to" "$@"; then
+      mark_done "$k_fil"
     else
-      open_chrome "$(owner_gmail settings/filters)"
-      human filters_reception "Gmail is open.
+      open_chrome "$(owner_gmail settings/filters "$from")"
+      human "$k_fil" "Gmail is open for ${from}.
 
-1. Scroll to the bottom. Click “Import filters”.
-2. Click “Choose File”. Pick this from the Desktop:
-Gmail-Filters-1-Reception
-3. Click “Open file”. Then “Create filters”." "Owner's Gmail forwards Sara+, Sterling and OwnerVille login codes to reception"
+Make a filter for each of these, forwarding to ${to}:
+$(for e in "$@"; do IFS='|' read -r ff ss nn <<< "$e"; echo "• From: ${ff}${ss:+  Subject: $ss}"; done)
+
+1. Click the search options (☰ at the right of the search bar).
+2. Fill in From (and Subject). Click “Create filter”.
+3. Tick “Forward it to”, pick ${to}. Click “Create filter”." "${label} filters made"
     fi
-    verify filters_reception "Gmail forwards login codes to reception (forwarding approved, 2 filters)" \
-      chk_gmail_setup "$OWNER_EMAIL" "$RECEPTION_EMAIL" \
-      "security.info@saraplus.com||Sara+ codes" \
-      "$STERLING|Authentication Request|Sterling codes"
+    verify "$k_fil" "${label} codes forward to ${to}" chk_gmail_setup "$from" "$to" "$@"
   fi
+  FWD_FROM=""
+}
+
+if [ "$(gnorm "$STERLING_EMAIL")" = "$(gnorm "$OWNER_EMAIL")" ] && [ "$(gnorm "$STERLING_TO")" = "$(gnorm "$RECEPTION_EMAIL")" ]; then
+  forward_codes sara "$OWNER_EMAIL" "$RECEPTION_EMAIL" "Sara+ and Sterling" \
+    "security.info@saraplus.com||Sara+ codes" \
+    "$STERLING|Authentication Request|Sterling codes"
+else
+  forward_codes sara "$OWNER_EMAIL" "$RECEPTION_EMAIL" "Sara+" \
+    "security.info@saraplus.com||Sara+ codes"
+  forward_codes sterling "$STERLING_EMAIL" "$STERLING_TO" "Sterling" \
+    "$STERLING|Authentication Request|Sterling codes"
 fi
 
 # ------------------------------------------------------------------------
@@ -1778,15 +1817,20 @@ if [ "$(recall NO_ICD_GMAIL)" = 1 ]; then ok "Background-check forwarding: left 
 # For Lucy's, that means registering the owner on the "Sterling Results Mail"
 # tab (REGISTER_CMD, printed in Terminal + the report) so Lucy 1 confirms it;
 # a new laptop isn't enrolled and can't put itself there.
-REGISTER_CMD="lucy rerun icd_code_mail_register -- --service sterling_results --register <office-key> $OWNER_EMAIL"
+REGISTER_CMD="lucy rerun icd_code_mail_register -- --service sterling_results --register <office-key> ${STERLING_EMAIL:-$OWNER_EMAIL}"
 if is_done filters_lucy; then
   ok "Owner's Gmail forwards background checks to Lucy (done earlier)"
 else
   echo "  For the launch team: $REGISTER_CMD"
-  open_chrome "$(owner_gmail settings/fwdandpop)"
+  # Background-check results go to the STERLING account's email, which isn't
+# always the Sara+ one (Maud, 2026-12-17).
+  SG="${STERLING_EMAIL:-$OWNER_EMAIL}"; FWD_FROM="$SG"
+  [ -n "$GTOKEN" ] && [ "$(gnorm "$GMAIL_AS")" != "$(gnorm "$SG")" ] && gmail_done
+  if gmail_auth_retry "$SG" && gmail_right_account "$SG"; then [ -n "$ACCEPTED_AS" ] && { SG="$ACCEPTED_AS"; FWD_FROM="$SG"; }; fi
+  open_chrome "$(owner_gmail settings/fwdandpop "$SG")"
   human fwd_lucy_added "Gmail is open for:
-${OWNER_EMAIL}
-(the email ${WHOSE} Sara+ account uses)
+${SG}
+(the email ${WHOSE} Sterling account uses)
 Sign in to it if it asks. The picture at the top right
 must be that email, not reception.
 
@@ -1802,7 +1846,7 @@ Don't change anything else." "Owner's Gmail: Lucy added as a forwarding address"
     if make_filters "$LUCY_BG_INBOX" "$STERLING||Sterling background checks"; then
       mark_done filters_lucy
     else
-      open_chrome "$(owner_gmail settings/filters)"
+      open_chrome "$(owner_gmail settings/filters "$SG")"
       human filters_lucy "Gmail is open.
 
 1. Scroll to the bottom. Click “Import filters”.
@@ -1811,7 +1855,7 @@ Gmail-Filters-2-Lucy-Background-Checks
 3. Click “Open file”. Then “Create filters”." "Owner's Gmail forwards Sterling background checks to Lucy"
     fi
     verify filters_lucy "Gmail forwards background checks to Lucy (forwarding approved, filter)" \
-      chk_gmail_setup "$OWNER_EMAIL" "$LUCY_BG_INBOX" "$STERLING||Sterling background checks"
+      chk_gmail_setup "$SG" "$LUCY_BG_INBOX" "$STERLING||Sterling background checks"
   fi
 fi
 gmail_done
